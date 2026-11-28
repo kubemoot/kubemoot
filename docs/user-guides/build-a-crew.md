@@ -18,7 +18,7 @@ To see a complete small crew before writing your own, scaffold the
 | `Crew` | The team - groups agents by the `kubemoot.ai/crew` label, enables the discussion gateway, configures working memory. |
 | `Agent` | Each participant: one coordinator, plus Toolers (and optionally Analysts). Declares capabilities, tools, RAG, and prompt refs. |
 | `PromptModule` | Each agent's behavior, written in [ADL](../write-agents-and-adl/) and composed by reference. |
-| `Model` / `ModelServer` | The models (by capability label) and the accelerator-backed endpoints that serve them. |
+| `CrewSchedulingPolicy` | What each phase of the crew's agents needs from a model, stated as labels. The crew ships no `Model` or `ModelServer`: the cluster's catalog supplies them. |
 | `MCPServer` / `MCPGateway` | The tools Toolers use, reached through the gateway. |
 | `RAGSource` | Knowledge sources, indexed and made queryable. |
 | `EmbeddingModel` | The embedding model a RAGSource indexes with. It names the model and its dimensions, never a server. |
@@ -83,6 +83,40 @@ helm upgrade --install my-crew ./charts/my-crew \
   --namespace crew-my-crew --create-namespace
 kubectl get agents,crew -n crew-my-crew
 ```
+
+## Ask for capabilities, never a model
+
+A crew never names a model. An agent declares the capabilities it needs, the cluster's
+model catalog says which models carry which labels, and Kubemoot matches them on every
+call.
+
+Correct: the agent states what it needs.
+
+```yaml
+spec:
+  capabilities:
+    - tool-calling
+    - reasoning
+```
+
+Wrong: the agent or its policy names a model.
+
+```yaml
+spec:
+  model: example-model:14b      # do not do this
+```
+
+Naming a model breaks the crew in three ways:
+
+- **It is not portable.** The crew is tied to the hardware of the cluster it was written on.
+- **The cluster may not have that model.** The agent cannot run where the model is absent.
+- **The scheduler cannot place around it.** With a model named, Kubemoot cannot pick another
+  one that fits when the named model is busy or does not fit the accelerator.
+
+The catalog's labels describe size, context window, and abilities. They do not yet describe
+measured quality for a kind of work, so a crew cannot ask for "a good reviewer"; it asks for
+the abilities and size it needs. See [Models & Scheduling](../../concepts/models-and-scheduling/)
+and the [model catalog](../../reference/models/#the-model-catalog).
 
 ## Keep the crew portable
 

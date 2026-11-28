@@ -20,6 +20,30 @@ ModelServer (where - a model server endpoint)
 
 Agents declare **capabilities**; the scheduler matches them to a `Model` whose labels satisfy a `CrewSchedulingPolicy`'s `require` / `prefer` selectors. See [Scheduler](../../architecture/scheduler/) for the full algorithm.
 
+## Adding a model to the catalog
+
+The catalog, not the crews, is where a model change happens. A crew declares capabilities
+and Kubemoot matches them against this catalog on every call, so adding, replacing, or
+removing a model here changes what every crew runs on with no crew edited or redeployed. A
+crew never names a model (see [Models & Scheduling](../../concepts/models-and-scheduling/)).
+
+To add a model:
+
+1. Make it available on a server. An Ollama server downloads a model that a `Model` object
+   names; a vLLM server serves what it was started with (see
+   [vLLM models declared in the kubemoot-vllm chart](#vllm-models-declared-in-the-kubemoot-vllm-chart)).
+2. Create a `Model` in the operator's namespace, next to the servers, when the engine cannot
+   report everything. The model then carries these labels: a **size** derived from
+   `spec.parameters` (small under 12 billion, medium up to 30 billion, large above), its
+   **context window**, and its **abilities**.
+3. Declare an ability in `spec.capabilities` only once it is verified on that server. A model
+   labeled `tool-calling` is chosen for work that requires tool calling, so a wrong label sends
+   work to a model that cannot do it.
+
+The labels describe size, context, and abilities. They do not describe measured quality for a
+kind of work, such as a model that reviews well compared with one that gathers well, and a crew
+cannot yet ask for that.
+
 ## ModelServer
 
 Declares an inference server. The operator discovers accelerator capacity (VRAM, loaded models, agent count) via DCGM metrics and the engine's own APIs (vLLM and Ollama). vLLM is the currently preferred engine; Ollama is the engine of the quickstart and remains supported.
