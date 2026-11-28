@@ -377,6 +377,25 @@ of tools it sees. A Tooler with 3 tools makes obvious choices. A Tooler with 20 
 makes mistakes. Right-sizing tool scope is one of the most effective ways to improve
 a crew without upgrading hardware.
 
+### Ask for capabilities, never a model
+
+A crew never names a model, in an agent, a policy, or a prompt. Declare what the agent
+needs and let Kubemoot match it against the cluster's catalog:
+
+```yaml
+spec:
+  capabilities:
+    - tool-calling
+    - reasoning
+```
+
+Do not write `model: example-model:14b` anywhere in a crew. A named model ties the crew to one
+cluster's hardware, fails where that model is not in the catalog, and leaves the scheduler no
+other model to place around it. The catalog's labels cover size, context window, and abilities;
+they do not yet cover measured quality for a kind of work, so a crew cannot ask for a model
+that reviews well as against one that gathers well. See
+[Build a Crew](../build-a-crew/#ask-for-capabilities-never-a-model).
+
 ### Matching model tier to agent complexity
 
 Declare what an agent needs via `spec.capabilities`, not by naming a model. A

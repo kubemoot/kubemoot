@@ -4,6 +4,32 @@ weight: 40
 description: "Loose model coupling and just-in-time accelerator scheduling."
 ---
 
+A crew never names a model. It declares the capabilities its agents need, and Kubemoot
+does the matching. A crew that names a model is tied to one cluster's hardware; a crew that
+names capabilities runs anywhere.
+
+## Three layers
+
+| Layer | Who owns it | What it declares |
+|---|---|---|
+| The crew | The crew author | Capabilities and labels of need: `tool-calling`, `reasoning`, a preferred size. Never a model name and never a server. |
+| The catalog | The cluster owner | Which models exist, on which servers and accelerators, and the labels each carries: its size, its context window, and its abilities. |
+| Kubemoot | The scheduler | Matches the two on every call, by what is available right now and what fits. |
+
+The crew says what it needs, the catalog says what the cluster has, and the scheduler joins
+them. Changing a model happens in the catalog. No crew is edited or redeployed. See
+[Ask for capabilities, never a model](../../user-guides/build-a-crew/#ask-for-capabilities-never-a-model)
+for how a crew declares its needs, and
+[Adding a model to the catalog](../../reference/models/#adding-a-model-to-the-catalog) for how
+a cluster owner supplies one.
+
+### What a label can say today
+
+The catalog's labels describe a model's size, its context window, and its abilities. They do
+not describe measured quality for a kind of work, such as a model that reviews well compared
+with one that gathers well. A crew cannot yet ask for that. It asks for the abilities and the
+size it needs, and the scheduler matches those.
+
 Kubemoot composes capability from **many small models** rather than one large one,
 and it binds an agent to a model **as late as possible**. Two ideas make that work:
 loose model coupling and just-in-time scheduling.
