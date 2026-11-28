@@ -389,11 +389,13 @@ spec:
     - reasoning
 ```
 
-Do not write `model: example-model:14b` anywhere in a crew. A named model ties the crew to one
+Do not ship a `Model` of your own in a crew's chart. A named model ties the crew to one
 cluster's hardware, fails where that model is not in the catalog, and leaves the scheduler no
 other model to place around it. The catalog's labels cover size, context window, and abilities;
 they do not yet cover measured quality for a kind of work, so a crew cannot ask for a model
-that reviews well as against one that gathers well. See
+that reviews well as against one that gathers well. The one exception is an `EmbeddingModel` (and the `RAGSource` that uses it), which fixes its
+embedding model because stored vectors only match the model that made them: a property of the
+data, not a placement choice, and the only place a crew names a model. See
 [Build a Crew](../build-a-crew/#ask-for-capabilities-never-a-model).
 
 ### Matching model tier to agent complexity

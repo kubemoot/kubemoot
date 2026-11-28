@@ -99,12 +99,20 @@ spec:
     - reasoning
 ```
 
-Wrong: the agent or its policy names a model.
+Wrong: the crew's chart ships its own `Model`, which pins the crew to that model on that server.
 
 ```yaml
+apiVersion: kubemoot.ai/v1alpha1
+kind: Model
+metadata:
+  name: my-crew-model           # do not ship this in a crew
+  namespace: crew-my-crew
 spec:
-  model: example-model:14b      # do not do this
+  model: example-model:14b
+  serverRef: example-server
 ```
+
+A crew that ships a `Model` uses only its own Models instead of the cluster's catalog.
 
 Naming a model breaks the crew in three ways:
 
@@ -112,6 +120,10 @@ Naming a model breaks the crew in three ways:
 - **The cluster may not have that model.** The agent cannot run where the model is absent.
 - **The scheduler cannot place around it.** With a model named, Kubemoot cannot pick another
   one that fits when the named model is busy or does not fit the accelerator.
+
+The one exception is embedding. An `EmbeddingModel`, and the `RAGSource` that uses it, fixes
+its embedding model, because stored vectors only match the model that made them. That is a
+property of the data, not a placement choice, and it is the only place a crew names a model.
 
 The catalog's labels describe size, context window, and abilities. They do not yet describe
 measured quality for a kind of work, so a crew cannot ask for "a good reviewer"; it asks for
