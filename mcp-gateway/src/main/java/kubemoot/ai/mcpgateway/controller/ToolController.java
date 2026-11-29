@@ -67,7 +67,6 @@ public class ToolController {
 
         Map<String, Object> arguments = request.arguments() != null ? request.arguments() : Map.of();
         log.info("Tool call request: {}", toolName);
-        arguments = sanitizeArguments(toolName, arguments);
 
         // Check if it's a meta-tool
         if (metaToolsService != null && metaToolsService.isMetaTool(toolName)) {
@@ -82,36 +81,6 @@ public class ToolController {
         }
 
         return forwardToolCall(serverId, toolName, arguments, request.meta());
-    }
-
-    // Prometheus instant-query tool whose optional `time` arg the models frequently
-    // fill with an invalid PromQL-style "now"/"now()" token (Prometheus wants RFC3339
-    // or a unix timestamp, and defaults an OMITTED time to now). Left as-is it 400s an
-    // otherwise well-formed query. See [[Metrics Tooler Drills Before Declaring
-    // Unavailable]] - the drill helps the agent find the right metric name, but the
-    // corrected query still failed on time="now()".
-    private static final String PROM_INSTANT_QUERY_TOOL = "execute_query";
-    private static final java.util.Set<String> NOWISH_TIME = java.util.Set.of("now", "now()", "");
-
-    /**
-     * Drop an invalid now-ish `time` on a Prometheus instant query so it runs at now
-     * (an omitted time is exactly "now") instead of 400ing. Narrowly scoped to the
-     * verified failure; returns the input unchanged for every other tool/arg. Never
-     * touches execute_range_query (its start/end are required, so dropping them would
-     * break the call). Package-private for unit testing.
-     */
-    static Map<String, Object> sanitizeArguments(String toolName, Map<String, Object> arguments) {
-        if (!PROM_INSTANT_QUERY_TOOL.equals(toolName) || arguments == null) {
-            return arguments;
-        }
-        Object time = arguments.get("time");
-        if (time instanceof String s && NOWISH_TIME.contains(s.trim().toLowerCase(java.util.Locale.ROOT))) {
-            var copy = new java.util.HashMap<String, Object>(arguments);
-            copy.remove("time");
-            log.info("Sanitized invalid time='{}' on {} -> instant query at now", s, toolName);
-            return copy;
-        }
-        return arguments;
     }
 
     /**
