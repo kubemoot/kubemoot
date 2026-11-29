@@ -91,7 +91,7 @@ is still recorded, so you can compare it later with what Kubemoot would have cho
 Kubemoot keeps the fixed model resident. A vLLM model found asleep (when the server starts, or
 when `swappable` turns `false`) is woken once and never put to sleep again. An Ollama model is
 loaded with `keep_alive: -1`, so it stays loaded whatever the server's own `OLLAMA_KEEP_ALIVE`
-is. While the model is being made resident, or if that fails, the server is not ready and
+is, and sets that again after every call, because Ollama's chat API resets the expiry on each call. While the model is being made resident, or if that fails, the server is not ready and
 `status.message` says why; no work is placed on it until the model is resident.
 
 You can change `swappable` and `pinnedModel` at any time. Turning `swappable` to `false` wakes

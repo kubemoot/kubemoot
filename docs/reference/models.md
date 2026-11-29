@@ -96,7 +96,7 @@ spec:
   the catalog candidates of any crew, are not calibrated, and receive no calls.
 - **The fixed model stays resident.** Kubemoot wakes a vLLM fixed model found asleep, once, and
   loads an Ollama one with `keep_alive: -1` so it stays loaded whatever the server's own
-  keep-alive is. It never sleeps or unloads it, and it never switches another model onto the
+  keep-alive is (the runtime sets it again after every call, because Ollama's chat API resets the expiry on each call). It never sleeps or unloads it, and it never switches another model onto the
   server. While the fixed model is being made resident, or if that fails, the server is not ready
   (phase `FixedModelNotResident`, the reason in `status.message`) and nothing is placed on it.
   A request to put the fixed model to sleep is refused, and replies report the engine's real state.
