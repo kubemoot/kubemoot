@@ -48,6 +48,21 @@ Role this agent plays in a discussion thread.
 | `coordinator` | Receives user queries, generates advisory, runs triage, synthesizes responses. `KUBEMOOT_DISCUSS_COORDINATOR=true`, `KUBEMOOT_DISCUSS_TOOLER=false` |
 | `researcher` | Contributes to synthesis but excluded from settle triggers, fast path, and gap detection. Used for non-settle-gating agents such as internet search that augment the discussion without owning a definitive answer. |
 
+### `spec.work`
+Optional. The kind of work this agent does, in one word. It describes the agent's work, never a model: a crew declares what its agent does and Kubemoot, not the crew, decides which model does it.
+
+| Word | The agent's work |
+|------|------------------|
+| `gather` | Finds facts with tools and reports what it found. |
+| `calculate` | Computes a value, such as a count, a sum or a comparison. |
+| `review` | Checks what other agents found and flags what does not hold. |
+| `answer` | Composes the reply from what the crew found. |
+| `triage` | Decides whether to take part in a question. |
+
+Any other word is refused when the Agent is created. With no word, the agent runtime derives one from the discuss role and the phase it implies: the coordinator in synthesis `answer`s, an analyst in the review phase `review`s, every other agent in the evaluation phase `gather`s. A word you declare replaces the derived one for the agent's own turns. A triage call is always `triage`, whatever the agent declares. The operator passes the word to the agent as `KUBEMOOT_WORK`.
+
+The word is recorded on every model call and on the agent's line of the discussion receipt, next to the model it used. See [Models and scheduling](../../concepts/models-and-scheduling/#a-kind-of-work-is-declared-never-a-model).
+
 ### `spec.discussChannels[]`
 NATS discussion channels the agent subscribes to. The coordinator should list every channel the crew uses (e.g., `[kubernetes, observability, proxmox, general]`); a Tooler or Analyst lists only its domain (e.g., `[kubernetes]`). Channels are metadata, not routing gates - subcommittee selection is the coordinator's job (via the resume model), not channel routing.
 
@@ -530,6 +545,7 @@ Consumers judge staleness from the record itself: a heartbeat is stale once two 
 | Env Var | Applies To | Source |
 |---------|-----------|--------|
 | `NATS_URL` | All agents | Operator from NATS service |
+| `KUBEMOOT_WORK` | Agents that declare `spec.work` | `Agent.spec.work`; absent when none is declared |
 | `KUBEMOOT_DISCUSS_CHANNELS` | All agents | `Agent.spec.discussChannels` (comma-separated) |
 | `KUBEMOOT_DISCUSS_COORDINATOR` | Coordinators | Set `true` when `discussRole=coordinator` |
 | `KUBEMOOT_DISCUSS_TOOLER` | All agents | `false` for coordinators and researcher-role agents |
