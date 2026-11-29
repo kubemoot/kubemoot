@@ -91,14 +91,30 @@ The consensus archetype says how ([`review`](../../reference/mootarchetype/#revi
 
 When no Analyst matches, the archetype's `fallback` decides: `primary` convenes the single
 Analyst that shares the most words with the question and the gathering Toolers' domains, and
-`all` convenes everyone. When nothing ranks the Analysts, all of them review. A crew with
-Analysts therefore never reviews with none, and a crew that wants every Analyst to review sets
-`convene: all`.
+`all` convenes everyone. When even that ranks no Analyst (the answer touches no declared domain),
+nobody is relevant and, with `fallback: primary`, nobody is convened except the generalists the
+archetype keeps (below). A crew that wants every Analyst to review sets `convene: all`.
 
-An Analyst that declares no `domains` is a generalist and reviews every discussion, unless the archetype sets `generalists: selected`, which has it review only the discussions where the coordinator selected it; a Tooler that
+An Analyst that declares no `domains` is a generalist and reviews every discussion, unless the archetype sets `generalists: selected`, which has it review only the discussions where the coordinator selected it. A generalist that declares `work: calculate` is a calculator, not a fact-checker of every answer: it reviews when the coordinator selected it, or when the findings contain a calculation to check (an agent that declares `work: calculate` gathered one of them, or a finding's `[CALL ...]` line names a tool only calculating agents hold). A Tooler that
 declares none gathers data without domain context, so it adds nothing to the match. A crew gets
-the narrowing by declaring domains. The coordinator reports why it convened the reviewers in the `reviewBasis` of the `review_ready` message
-(`domain`, `selected`, `primary`, `fallback-all` or `all`) and in its log.
+the narrowing by declaring domains.
+
+### A simple answer finishes after evaluation
+
+When no Analyst is relevant (the answer touches no declared domain and no generalist is kept),
+every finding agrees (at least one agree; no concern, block or failure), the coordinator moves from
+`EVALUATING` straight to `SYNTHESIZING`: there is nobody to fact-check the answer. The synthesis is told
+that no review was convened, so the answer says what it rests on. A question in an Analyst's domain is never
+finished this way, and a concern, a block or a failure always brings a review (every Analyst when none ranks).
+
+### An answer from an agent that called no tool
+
+A finding by an agent that was offered tools and called none carries a `[NO CALL agent=...]` line. It is a
+statement about the answer's grounding for the reviewers and the synthesis to weigh (the finding rests on
+what the model already knew, not on anything read or computed in this discussion), not an error and not a retry.
+
+The coordinator reports why it convened the reviewers in the `reviewBasis` of the `review_ready` message
+(`domain`, `selected`, `primary`, `generalists`, `fallback-all` or `all`) and in its log.
 
 ### Ratifying the answer
 
@@ -197,6 +213,10 @@ mulling - a large reduction in how many agents queue for the primary accelerator
 wall-clock time.
 
 ### Queue, don't fail closed
+
+An agent the coordinator selected by name does not triage: triage decides whether an agent takes part,
+and a selected agent never stands aside after it, so its turn goes straight to the evaluation call
+that was planned when it was selected.
 
 Triage does not fail an agent out on a short fixed timeout. The accelerator is a shared
 resource, so an agent queued for triage publishes a `triaging` signal and keeps

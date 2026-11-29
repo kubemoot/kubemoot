@@ -2844,6 +2844,14 @@ public class DiscussionOrchestrator {
         var analysts = analystNamesFromResumes();
         var plan = reviewPlan(state, analysts);
         state.reviewBasis = plan.basis();
+        if (nobodyRelevant(plan)) {
+            // Every finding agrees and no analyst's domain is touched: there is nobody to fact-check
+            // the answer, and the synthesis says so (see buildSignalContext).
+            log.info("Thread {} - no analyst is relevant and every finding agrees, skipping review -> synthesis",
+                    state.threadId);
+            transitionToSynthesis(state, "skip_review");
+            return;
+        }
         var analystCircle = plan.circle();
         log.info("Thread {} - review convened by {} ({}): {}", state.threadId, plan.basis(),
                 reviewPolicy.convene(), analystCircle.isEmpty() ? "every analyst" : analystCircle);
@@ -4075,6 +4083,10 @@ public class DiscussionOrchestrator {
         }
         sb.append("\n");
         appendQuestions(sb, state);
+        if (ReviewConvening.BASIS_NONE.equals(state.reviewBasis)) {
+            sb.append("- Review: not convened; every finding agreed and no reviewer's declared domain is touched"
+                    + " by this answer, so nobody other than the agents named above checked it\n");
+        }
         sb.append("Original question: \"").append(state.userQuery).append("\"");
         return sb.toString();
     }
@@ -5486,8 +5498,14 @@ public class DiscussionOrchestrator {
             JsonNode resumes = raw == null || raw.isBlank() ? null : mapper.readTree(raw);
             var gatherers = ReviewConvening.gatherers(state.agreeSignals.keySet(), state.concernSignals.keySet(),
                     state.innerCircle, analysts);
-            return ReviewConvening.plan(reviewPolicy, resumes, state.advisoryTechnologies, gatherers,
-                    selected, state.userQuery);
+            var findings = new ArrayList<String>(state.agreeSignals.values());
+            findings.addAll(state.concernSignals.values());
+            findings.addAll(state.blockSignals.values());
+            boolean calculation = ReviewConvening.hasCalculation(resumes, gatherers, findings);
+            var plan = ReviewConvening.plan(reviewPolicy, resumes, state.advisoryTechnologies, gatherers,
+                    selected, state.userQuery, calculation);
+            return nobodyRelevant(plan) && !state.settlesWithoutReview()
+                    ? new ReviewConvening.Plan(List.of(), ReviewConvening.BASIS_FALLBACK_ALL) : plan;
         } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
             log.warn("Thread {} - review convening could not read the crew resumes ({}); using the coordinator's selection",
                     state.threadId, e.getMessage());
@@ -5497,6 +5515,11 @@ public class DiscussionOrchestrator {
     }
 
     // Visible for testing
+    /** True when no analyst is relevant to the answer (see {@link ReviewConvening#BASIS_NONE}). */
+    static boolean nobodyRelevant(ReviewConvening.Plan plan) {
+        return ReviewConvening.BASIS_NONE.equals(plan.basis());
+    }
+
     static class ThreadState {
         final String threadId;
         Instant threadCreated = Instant.now(); // not final: tests age a thread past the ceiling
@@ -5652,6 +5675,12 @@ public class DiscussionOrchestrator {
         /** Why these analysts were convened for review (see ReviewConvening); null before review. */
         volatile String reviewBasis;
         /** The analysts convened once the first review pass has replied (see ReviewConvening.Order); empty when none. */
+
+        /** True when at least one agent agreed and none raised a concern, a block or a failure. */
+        boolean settlesWithoutReview() {
+            return !agreeSignals.isEmpty() && concernSignals.isEmpty() && blockSignals.isEmpty()
+                    && failureSignals.isEmpty();
+        }
         final AtomicReference<List<String>> reviewSecondPass = new AtomicReference<>(List.of());
         /** The analysts of the review pass before this one, whose blocks, stand-asides and failures the second pass is shown. */
         final AtomicReference<List<String>> reviewFirstPass = new AtomicReference<>(List.of());
