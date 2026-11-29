@@ -132,7 +132,7 @@ export function isOffline(node: NodeLike): boolean {
 }
 
 /**
- * Why a node is not healthy: not Ready, a kubelet pressure condition, or cordoned. Busy CPU or memory is not a problem: the bars show use, and pressure says when a node is short.
+ * Why a node is not healthy: not Ready, or a kubelet pressure condition. A cordoned node that is Ready is the owner's choice: one idle entry, "Cordoned", shown quietly and not listed. Busy CPU or memory is not a problem: the bars show use, and pressure says when a node is short.
  * Empty when healthy. A cordoned node that is not Ready is offline on purpose: its one entry is idle.
  */
 export function nodeProblems(node: NodeLike): NodeProblem[] {
@@ -140,11 +140,11 @@ export function nodeProblems(node: NodeLike): NodeProblem[] {
 	return [
 		...readinessProblems(node),
 		...pressures(node).map((c) => ({ health: 'degraded' as const, text: c.type })),
-		...(node.spec?.unschedulable ? [{ health: 'degraded' as const, text: 'Cordoned, no new pods' }] : [])
+		...(node.spec?.unschedulable ? [{ health: 'idle' as const, text: 'Cordoned' }] : [])
 	];
 }
 
-/** The node's health: down when not Ready, degraded for any other problem, idle when offline on purpose, else healthy. */
+/** The node's health: down when not Ready, degraded under pressure, idle when cordoned (on purpose), else healthy. */
 export function nodeHealth(node: NodeLike): Health {
 	const problems = nodeProblems(node);
 	if (problems.some((p) => p.health === 'down')) return 'down';
