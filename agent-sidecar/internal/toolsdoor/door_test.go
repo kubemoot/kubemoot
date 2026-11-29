@@ -149,9 +149,10 @@ func TestMissingDeclaredToolsAreNamed(t *testing.T) {
 	}
 }
 
-func TestAllowedWithNoListMeansEverythingNotDisabled(t *testing.T) {
+func TestNoEnabledListMeansEverythingNotDisabled(t *testing.T) {
 	cfg := Config{Disabled: []string{"x"}}
-	if !cfg.Allowed("y") || cfg.Allowed("x") {
-		t.Fatal("empty enabled list should allow all but the disabled")
+	got := cfg.Scope([]GatewayTool{{Name: "x"}, {Name: "y"}}).Exposed
+	if len(got) != 1 || got[0].ModelName != "y" {
+		t.Fatalf("exposed %+v, want only y", got)
 	}
 }
