@@ -191,3 +191,18 @@ func TestResumeIgnoresPromptText(t *testing.T) {
 		t.Errorf("resume carries prompt text: %s", raw)
 	}
 }
+
+// TestBuildAgentResume_CarriesTheDeclaredWork: the resume names the kind of work the agent
+// declares, so the coordinator can tell a calculating analyst from a fact-checking one.
+func TestBuildAgentResume_CarriesTheDeclaredWork(t *testing.T) {
+	calc := mkResumeAgent(testCrewNamespace, "compute", testCrewName, "analyst", func(a *kubemootv1alpha1.Agent) {
+		a.Spec.Work = reviewTestCalculate
+	})
+	if got := buildAgentResume(calc).Work; got != reviewTestCalculate {
+		t.Errorf("work = %q, want calculate", got)
+	}
+	bare := mkResumeAgent(testCrewNamespace, "x", testCrewName, "", nil)
+	if got := buildAgentResume(bare).Work; got != "" {
+		t.Errorf("an agent that declares no work has none in its resume, got %q", got)
+	}
+}

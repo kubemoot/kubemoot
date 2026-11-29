@@ -36,6 +36,9 @@ type AgentResume struct {
 	Domains []string `json:"domains,omitempty"`
 	Role    string   `json:"role"`
 	Summary string   `json:"triageSummary,omitempty"`
+	// Work is the kind of work the agent declares (gather, calculate, fact-check, answer);
+	// the coordinator convenes a calculating analyst for review by it.
+	Work string `json:"work,omitempty"`
 }
 
 // writeAgentHashSection writes the deterministic hash contribution for each
@@ -54,6 +57,10 @@ func writeAgentHashSection(h io.Writer, agents []AgentResume) {
 		// them keeps the hash (and the embedding) it had.
 		if len(r.Domains) > 0 {
 			_, _ = fmt.Fprintf(h, "domains|%s|%s\n", r.Name, strings.Join(r.Domains, ","))
+		}
+		// Likewise for work: only a declared word adds to the hash.
+		if r.Work != "" {
+			_, _ = fmt.Fprintf(h, "work|%s|%s\n", r.Name, r.Work)
 		}
 	}
 }
