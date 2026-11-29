@@ -66,7 +66,7 @@ func TestFormatOf(t *testing.T) {
 		{"application/vnd.kubernetes+json", FormatJSON, true},
 		{"application/x-yaml", FormatYAML, true},
 		{"application/vnd.foo+yaml", FormatYAML, true},
-		{"text/plain; profile=kubectl-table", FormatKubectlTable, true},
+		{"text/plain; profile=aligned-table", FormatAlignedTable, true},
 		{"text/plain; profile=other", FormatText, true},
 		{"text/plain; charset=utf-8", FormatText, true},
 		{csvType, FormatCSV, true},
@@ -135,7 +135,7 @@ func TestPrepareAsDropsATypeTheBytesDoNotHold(t *testing.T) {
 		"JSON that is not JSON":    {FormatJSON, "plain words\nmore words\n", FormatText},
 		"Markdown without a table": {FormatMarkdownTable, "plain words\n", FormatText},
 		"YAML that does not parse": {FormatYAML, "a: b: c\n", FormatText},
-		"a table type over JSON":   {FormatKubectlTable, `[{"a":3}]`, FormatKubectlTable},
+		"a table type over JSON":   {FormatAlignedTable, `[{"a":3}]`, FormatAlignedTable},
 		"JSON over a CSV body":     {FormatJSON, "a,b\n1,2\n", FormatCSV},
 		"an empty body, text hint": {FormatText, "", FormatText},
 	}
@@ -151,8 +151,8 @@ func TestPrepareAsDropsATypeTheBytesDoNotHold(t *testing.T) {
 
 func TestReadTableAsBelievesTheRecordedType(t *testing.T) {
 	data := []byte("NAME   READY\nfoo    1/1\n")
-	format, rows, err := ReadTableAs(FormatKubectlTable, data, ',')
-	if err != nil || format != FormatKubectlTable || len(rows) != 2 {
+	format, rows, err := ReadTableAs(FormatAlignedTable, data, ',')
+	if err != nil || format != FormatAlignedTable || len(rows) != 2 {
 		t.Fatalf("format %q rows %v err %v", format, rows, err)
 	}
 	format, _, err = ReadTableAs(FormatText, data, ',')
@@ -160,7 +160,7 @@ func TestReadTableAsBelievesTheRecordedType(t *testing.T) {
 		t.Fatalf("a text type is not a table: %q, %v", format, err)
 	}
 	format, _, err = ReadTableAs("", data, ',')
-	if format != FormatKubectlTable || err != nil {
+	if format != FormatAlignedTable || err != nil {
 		t.Fatalf("no type sniffs: %q, %v", format, err)
 	}
 	if format, _, _ = ReadTableAs(FormatText, []byte("a;b\n1;2\n"), ';'); format != FormatCSV {

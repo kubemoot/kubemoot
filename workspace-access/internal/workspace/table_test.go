@@ -14,7 +14,7 @@ func TestReadTableFormats(t *testing.T) {
 		format Format
 		want   [][]string
 	}{
-		{"kubectl table", "NAME   NODE SELECTOR   UP-TO-DATE\nweb    disk=ssd        2\n", ',', FormatKubectlTable,
+		{"kubectl table", "NAME   NODE SELECTOR   UP-TO-DATE\nweb    disk=ssd        2\n", ',', FormatAlignedTable,
 			[][]string{{"name", "node_selector", "up_to_date"}, {"web", "disk=ssd", "2"}}},
 		{"markdown table", "| Node Name | Ready |\n|---|---|\n| a | yes |\n", ',', FormatMarkdownTable,
 			[][]string{{"node_name", "ready"}, {"a", "yes"}}},
@@ -24,7 +24,7 @@ func TestReadTableFormats(t *testing.T) {
 			[][]string{{"ns", "pod_count"}, {"a", "3"}}},
 		{"other delimiter skips detection", "A;B\n1;2\n", ';', FormatCSV,
 			[][]string{{"a", "b"}, {"1", "2"}}},
-		{"header only", "NAME   AGE\n", ',', FormatKubectlTable, [][]string{{"name", "age"}}},
+		{"header only", "NAME   AGE\n", ',', FormatAlignedTable, [][]string{{"name", "age"}}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

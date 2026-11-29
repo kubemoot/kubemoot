@@ -15,15 +15,15 @@ var ErrNotTable = errors.New("not a table")
 var tableReaders = map[Format]func(data []byte, comma rune) ([][]string, error){
 	FormatCSV:           readCSVRows,
 	FormatMarkdownTable: readMarkdownRows,
-	FormatKubectlTable:  readKubectlRows,
+	FormatAlignedTable:  readAlignedRows,
 }
 
 func readMarkdownRows(data []byte, _ rune) ([][]string, error) {
 	return normalizeHeader(parseMarkdownTable(string(data))), nil
 }
 
-func readKubectlRows(data []byte, _ rune) ([][]string, error) {
-	return normalizeHeader(parseKubectlTable(string(data))), nil
+func readAlignedRows(data []byte, _ rune) ([][]string, error) {
+	return normalizeHeader(parseAlignedTable(string(data))), nil
 }
 
 // ReadTable reads an artifact as a table the way workspace_query does: the format is detected

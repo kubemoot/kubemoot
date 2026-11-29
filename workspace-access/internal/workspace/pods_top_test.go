@@ -18,8 +18,8 @@ func podsTop(t *testing.T) []byte {
 }
 
 func TestDetectReadsPodsTopAsKubectlTable(t *testing.T) {
-	if got := Detect(podsTop(t)); got != FormatKubectlTable {
-		t.Fatalf("Detect = %q, want %q", got, FormatKubectlTable)
+	if got := Detect(podsTop(t)); got != FormatAlignedTable {
+		t.Fatalf("Detect = %q, want %q", got, FormatAlignedTable)
 	}
 }
 
@@ -35,7 +35,7 @@ func TestPreparePodsTopHasFieldColumns(t *testing.T) {
 	if !strings.HasPrefix(string(csv), "namespace,pod,name,cpu_cores,memory_bytes,swap_bytes\n") {
 		t.Fatalf("header = %q", strings.SplitN(string(csv), "\n", 2)[0])
 	}
-	rows := parseKubectlTable(string(podsTop(t)))
+	rows := parseAlignedTable(string(podsTop(t)))
 	want := []string{"NAMESPACE", "POD", "NAME", "CPU(cores)", "MEMORY(bytes)", "SWAP(bytes)"}
 	for i, w := range want {
 		if rows[0][i] != w {
@@ -60,7 +60,7 @@ func TestRealPodsTopOutputIsAKubectlTable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := DetectContentType(data); got != ContentType(FormatKubectlTable) {
+	if got := DetectContentType(data); got != ContentType(FormatAlignedTable) {
 		t.Fatalf("content type = %q", got)
 	}
 }
@@ -71,13 +71,13 @@ func TestTotalsRowUnderPodsTopIsNotAPod(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		rows := parseKubectlTable(string(data))
+		rows := parseAlignedTable(string(data))
 		last := rows[len(rows)-1]
 		if last[1] == "" || strings.Contains(strings.Join(last, ""), "_") {
 			t.Fatalf("%s: the totals rule and the total row must not be rows: %q", file, last)
 		}
 	}
-	rows := parseKubectlTable("NAME   MEMORY(bytes)\na      9Mi\n_____  ____\n       9Mi\n")
+	rows := parseAlignedTable("NAME   MEMORY(bytes)\na      9Mi\n_____  ____\n       9Mi\n")
 	if len(rows) != 2 {
 		t.Fatalf("rows = %v", rows)
 	}

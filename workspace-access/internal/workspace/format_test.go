@@ -15,8 +15,8 @@ func TestDetect(t *testing.T) {
 	}{
 		{"json list", jsonTwoA, FormatJSON},
 		{"json object", `{"items":[]}`, FormatJSON},
-		{"kubectl table", kubectlPods, FormatKubectlTable},
-		{"kubectl table with spaced titles", "NAME   NOMINATED NODE   AGE\nx      <none>           1d\n", FormatKubectlTable},
+		{"kubectl table", kubectlPods, FormatAlignedTable},
+		{"kubectl table with spaced titles", "NAME   NOMINATED NODE   AGE\nx      <none>           1d\n", FormatAlignedTable},
 		{"yaml mapping", podsYAML, FormatYAML},
 		{"yaml document stream", "---\na: 1\n---\na: 2\n", FormatYAML},
 		{"yaml list", "- a: 1\n- a: 2\n", FormatYAML},
@@ -40,8 +40,8 @@ func TestDetect(t *testing.T) {
 	}
 }
 
-func TestParseKubectlTable(t *testing.T) {
-	rows := parseKubectlTable(kubectlPods)
+func TestParseAlignedTable(t *testing.T) {
+	rows := parseAlignedTable(kubectlPods)
 	if len(rows) != 4 {
 		t.Fatalf("rows = %d, want 4", len(rows))
 	}
@@ -53,9 +53,9 @@ func TestParseKubectlTable(t *testing.T) {
 	}
 }
 
-func TestParseKubectlTableKeepsEmptyAndSpacedCells(t *testing.T) {
+func TestParseAlignedTableKeepsEmptyAndSpacedCells(t *testing.T) {
 	text := "NAME    NOMINATED NODE   AGE\nx       <none>           1d\ny                        2d\n"
-	rows := parseKubectlTable(text)
+	rows := parseAlignedTable(text)
 	if got := strings.Join(rows[2], "|"); got != "y||2d" {
 		t.Fatalf("empty cell row = %q", got)
 	}
@@ -64,8 +64,8 @@ func TestParseKubectlTableKeepsEmptyAndSpacedCells(t *testing.T) {
 	}
 }
 
-func TestParseKubectlTableShortLine(t *testing.T) {
-	rows := parseKubectlTable("NAME   STATUS\nx\n")
+func TestParseAlignedTableShortLine(t *testing.T) {
+	rows := parseAlignedTable("NAME   STATUS\nx\n")
 	if got := strings.Join(rows[1], "|"); got != "x|" {
 		t.Fatalf("short line = %q", got)
 	}
@@ -123,7 +123,7 @@ func TestPrepareWritesConvertedCopies(t *testing.T) {
 		wantKind Kind
 		wantFile string
 	}{
-		{"kubectl", kubectlPods, FormatKubectlTable, KindCSV, "kubectl.csv"},
+		{"kubectl", kubectlPods, FormatAlignedTable, KindCSV, "kubectl.csv"},
 		{"yaml", podsYAML, FormatYAML, KindJSONItems, "yaml.json"},
 		{"md", "| a | b |\n|---|---|\n| 1 | 2 |\n", FormatMarkdownTable, KindCSV, "md.csv"},
 		{"text", "one\ntwo\n", FormatText, KindCSV, "text.csv"},
@@ -168,7 +168,7 @@ func TestPreparedTablesHaveSQLSafeHeaders(t *testing.T) {
 		data string
 		want string
 	}{
-		"kubectl":  {prepareKubectlTable, kubectl, "namespace,name,up_to_date,node_selector,age\nkube-system,ds-a,1,disk=ssd,3d\n"},
+		"kubectl":  {prepareAlignedTable, kubectl, "namespace,name,up_to_date,node_selector,age\nkube-system,ds-a,1,disk=ssd,3d\n"},
 		"markdown": {prepareMarkdownTable, md, "node_selector,c_1st,col3\na,b,c\n"},
 		"csv":      {prepareCSV, csvIn, "node_selector,name,name_2\nx,y,z\n"},
 	}

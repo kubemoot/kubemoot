@@ -90,7 +90,7 @@ func TestSelectBelievesTheRecordedType(t *testing.T) {
 	s := New(describingFetcher{
 		fakeFetcher: fakeFetcher{data: map[string]string{"typed": body, "plain": body, "legacy": body}},
 		headers: map[string]map[string]string{
-			"typed":  callHeaders("Content-Type", "text/plain; profile=kubectl-table"),
+			"typed":  callHeaders("Content-Type", "text/plain; profile=aligned-table"),
 			"plain":  callHeaders("Content-Type", "text/plain"),
 			"legacy": callHeaders(),
 		},
@@ -115,7 +115,7 @@ func TestSelectReadsACutKubectlTableByWhatItHolds(t *testing.T) {
 	s := New(describingFetcher{
 		fakeFetcher: fakeFetcher{data: map[string]string{"cutkey": cut}},
 		headers: map[string]map[string]string{
-			"cutkey": callHeaders("Content-Type", "text/plain; profile=kubectl-table", "kubemoot.truncated", "true"),
+			"cutkey": callHeaders("Content-Type", "text/plain; profile=aligned-table", "kubemoot.truncated", "true"),
 		},
 	})
 

@@ -79,7 +79,7 @@ define use the convention's name; the rest sit in the `kubemoot.` namespace.
 | `kubemoot.error` | `true` or `false`. |
 | `kubemoot.bytes` | Size of the stored body. |
 | `kubemoot.rows` | Items in a JSON list, or in the `items` list of a JSON object; for a `kubectl` table the lines below its header (a `#` line, the server's continue token, does not count), counted in code; absent when unknown (other text). |
-| `Content-Type` | What the stored body is, decided once when it is stored: `application/json`, `text/csv`, `text/markdown` (a Markdown table), `application/yaml`, `text/plain; profile=kubectl-table`, or `text/plain` for anything else. Every reader believes it and looks at the bytes only when it is missing (an object stored before the header existed). See [Content type](#content-type). |
+| `Content-Type` | What the stored body is, decided once when it is stored: `application/json`, `text/csv`, `text/markdown` (a Markdown table), `application/yaml`, `text/plain; profile=aligned-table`, or `text/plain` for anything else. Every reader believes it and looks at the bytes only when it is missing (an object stored before the header existed). See [Content type](#content-type). |
 | `kubemoot.truncated` | `true` only when the result was cut at the size cap. |
 
 #### Header values that are not plain ASCII
@@ -124,7 +124,7 @@ instead, which counts against the 4,000 characters.
 Pod a-1 uses the most CPU, 0.9 cores (workspace_query over 001-pods_list).
 
 [WORKSPACE agent=k8s-workloads calls=4 errors=0 prefix=k8s-workloads/]
-[CALL key=k8s-workloads/001-pods_list tool=pods_list call=k8s-workloads/001-pods_list.call args={"namespace":"kube-system"} type=text/plain; profile=kubectl-table bytes=15210 rows=64 error=false columns=name,ready,status,restarts,age]
+[CALL key=k8s-workloads/001-pods_list tool=pods_list call=k8s-workloads/001-pods_list.call args={"namespace":"kube-system"} type=text/plain; profile=aligned-table bytes=15210 rows=64 error=false columns=name,ready,status,restarts,age]
 [CALL key=k8s-workloads/002-nodes_list tool=nodes_list call=k8s-workloads/002-nodes_list.call args={} type=application/json bytes=2210 rows=3 error=false fields=metadata,spec,status]
 [CALL key=k8s-workloads/003-events_list tool=events_list call=k8s-workloads/003-events_list.call args={} type=text/plain bytes=15 rows=unknown error=false]
 [RESULT]
@@ -165,7 +165,7 @@ The type of a result is decided once, when the runtime stores it, and recorded a
 |--------|----------------|
 | One JSON object or list (the whole text) | `application/json` |
 | A Markdown pipe table (a pipe row, then its separator row, in the first five lines) | `text/markdown` |
-| A `kubectl` style table (a first line of upper-case column titles separated by two or more spaces) | `text/plain; profile=kubectl-table` |
+| A column-aligned table, as a command line tool prints one (a first line of upper-case column titles separated by two or more spaces) | `text/plain; profile=aligned-table` |
 | YAML that parses as a mapping, a list or several documents, of at most 1,000,000 bytes; comment lines before the first YAML line are skipped only when the text is a list of mappings or a mapping that nests (a Markdown title over a bullet list stays text), and the first YAML line must be among the first five non-blank lines, comments included | `application/yaml` |
 | CSV (the first five lines hold the same number of fields, two or more) | `text/csv` |
 | Anything else, and any result cut at the size cap | `text/plain` |

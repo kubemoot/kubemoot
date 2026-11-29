@@ -28,7 +28,7 @@ const errWriteFmt = "write %s: %w"
 const (
 	FormatJSON          Format = "json"
 	FormatMarkdownTable Format = "markdown-table"
-	FormatKubectlTable  Format = "kubectl-table"
+	FormatAlignedTable  Format = "aligned-table"
 	FormatYAML          Format = "yaml"
 	FormatCSV           Format = "csv"
 	FormatText          Format = "text"
@@ -59,7 +59,7 @@ type detector struct {
 var detectors = []detector{
 	{FormatJSON, isJSON},
 	{FormatMarkdownTable, isMarkdownTable},
-	{FormatKubectlTable, isKubectlTable},
+	{FormatAlignedTable, isKubectlTable},
 	{FormatYAML, isYAML},
 	{FormatCSV, isCSV},
 }
@@ -196,7 +196,7 @@ var preparers = map[Format]func(name, src string, data []byte, workDir string) (
 	FormatCSV:           prepareCSV,
 	FormatYAML:          prepareYAML,
 	FormatMarkdownTable: prepareMarkdownTable,
-	FormatKubectlTable:  prepareKubectlTable,
+	FormatAlignedTable:  prepareAlignedTable,
 	FormatText:          prepareText,
 }
 
@@ -309,8 +309,8 @@ func prepareMarkdownTable(name, _ string, data []byte, workDir string) (Relation
 	return writeFields(name, workDir, rows)
 }
 
-func prepareKubectlTable(name, _ string, data []byte, workDir string) (Relation, error) {
-	rows, _ := readKubectlRows(data, 0)
+func prepareAlignedTable(name, _ string, data []byte, workDir string) (Relation, error) {
+	rows, _ := readAlignedRows(data, 0)
 	return writeFields(name, workDir, rows)
 }
 
@@ -358,10 +358,10 @@ func writeRows(name, workDir string, rows [][]string) (Relation, error) {
 // totalsRule is the line kubectl top --sum prints under the pods: only underscores and spaces.
 var totalsRule = regexp.MustCompile(`^[_ ]*_[_ ]*$`)
 
-// parseKubectlTable cuts each line at the column starts of the header, which is
+// parseAlignedTable cuts each line at the column starts of the header, which is
 // exact even when a cell is empty or holds spaces. The table ends at a totals rule
 // (kubectl top --sum): the total row under it is not a pod, so it is not a row.
-func parseKubectlTable(text string) [][]string {
+func parseAlignedTable(text string) [][]string {
 	var rows [][]string
 	var starts []int
 	for _, line := range strings.Split(text, "\n") {

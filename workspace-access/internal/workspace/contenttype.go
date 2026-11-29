@@ -12,12 +12,12 @@ import (
 // bytes only when it is missing (an object stored before the header existed).
 const HeaderContentType = "Content-Type"
 
-// mediaPlain is plain text; profileKubectlTable is the profile parameter that tells a kubectl
-// table from other plain text.
+// mediaPlain is plain text; profileAlignedTable is the profile parameter that tells a column-aligned
+// table (upper-case titles) from other plain text.
 const (
 	mediaPlain          = "text/plain"
 	profileParam        = "profile"
-	profileKubectlTable = "kubectl-table"
+	profileAlignedTable = "aligned-table"
 )
 
 // contentTypes is the one list of what each format is called as a content type. The agent
@@ -25,7 +25,7 @@ const (
 var contentTypes = map[Format]string{
 	FormatJSON:          "application/json",
 	FormatMarkdownTable: "text/markdown",
-	FormatKubectlTable:  mediaPlain + "; " + profileParam + "=" + profileKubectlTable,
+	FormatAlignedTable:  mediaPlain + "; " + profileParam + "=" + profileAlignedTable,
 	FormatYAML:          "application/yaml",
 	FormatCSV:           "text/csv",
 	FormatText:          mediaPlain,
@@ -65,8 +65,8 @@ func FormatOf(contentType string) (Format, bool) {
 	if err != nil {
 		return "", false
 	}
-	if media == mediaPlain && params[profileParam] == profileKubectlTable {
-		return FormatKubectlTable, true
+	if media == mediaPlain && params[profileParam] == profileAlignedTable {
+		return FormatAlignedTable, true
 	}
 	if f, ok := mediaFormats[media]; ok {
 		return f, true

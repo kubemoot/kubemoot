@@ -22,7 +22,7 @@ class StoredResultsTest {
 
     private static final String PREFIX = "ns/crew/t/";
     private static final Entry MEMORY = entry("k8s-metrics", "execute_query", 1, "application/json");
-    private static final Entry PODS = entry("k8s-workloads", "resources_list", 1, "text/plain; profile=kubectl-table");
+    private static final Entry PODS = entry("k8s-workloads", "resources_list", 1, "text/plain; profile=aligned-table");
 
     private static Entry entry(String agent, String tool, int n, String type) {
         return new Entry(PREFIX + agent + "/00" + n + "-" + tool, agent, tool, "{}", -1, 100, type, false);
@@ -61,7 +61,7 @@ class StoredResultsTest {
     void aTableKeepsItsTypeSoItReadsAsATable() {
         var result = render(List.of(PODS), Map.of(PODS.key(), "NAME READY\npod-a 1/1"), 1_000, 4_000);
 
-        assertTrue(result.text().contains("type=text/plain; profile=kubectl-table"), result.text());
+        assertTrue(result.text().contains("type=text/plain; profile=aligned-table"), result.text());
     }
 
     @Test

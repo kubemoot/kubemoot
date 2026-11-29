@@ -32,7 +32,7 @@ public final class CallHeaders {
     /**
      * What the stored body is, as a content type: {@code application/json}, {@code text/csv},
      * {@code text/markdown} (a table), {@code application/yaml}, {@code text/plain}, or
-     * {@code text/plain; profile=kubectl-table}. Decided once by {@code ResultType}; readers believe
+     * {@code text/plain; profile=aligned-table}. Decided once by {@code ResultType}; readers believe
      * it and look at the bytes only when it is missing.
      */
     public static final String CONTENT_TYPE = "Content-Type";

@@ -236,7 +236,7 @@
   },
   {
    "input": "NAME   READY   STATUS\nfoo    1/1     Running\nNAME\n",
-   "type": "text/plain; profile=kubectl-table"
+   "type": "text/plain; profile=aligned-table"
   },
   {
    "input": "# comment\nkey:\ng: \"a, b\"\ne: !!str 5\n",
@@ -364,7 +364,7 @@
   },
   {
    "input": "\t\nNAME   READY   STATUS\nbar    0/1     Pending\nNAME\nNAME   READY   STATUS\n",
-   "type": "text/plain; profile=kubectl-table"
+   "type": "text/plain; profile=aligned-table"
   },
   {
    "input": "false\n[null]\nfalse\n42",
@@ -524,7 +524,7 @@
   },
   {
    "input": "NAME   READY   STATUS\nname   ready",
-   "type": "text/plain; profile=kubectl-table"
+   "type": "text/plain; profile=aligned-table"
   },
   {
    "input": " x\n名前: 値\n",
@@ -552,7 +552,7 @@
   },
   {
    "input": "NAME   READY   STATUS\n x\nfoo    1/1     Running\nNAME",
-   "type": "text/plain; profile=kubectl-table"
+   "type": "text/plain; profile=aligned-table"
   },
   {
    "input": "c: *nope\n x\n---",
@@ -600,7 +600,7 @@
   },
   {
    "input": "NAME   READY   STATUS\nNAME   READY   STATUS\n",
-   "type": "text/plain; profile=kubectl-table"
+   "type": "text/plain; profile=aligned-table"
   },
   {
    "input": "NAME\nNAME\nNAME\n\t",
@@ -696,7 +696,7 @@
   },
   {
    "input": "NAME   READY   STATUS",
-   "type": "text/plain; profile=kubectl-table"
+   "type": "text/plain; profile=aligned-table"
   },
   {
    "input": "名前: 値",
@@ -952,7 +952,7 @@
   },
   {
    "input": "NAME   READY   STATUS\np,q\nfoo    1/1     Running\nNAME   READY   STATUS\nname   ready",
-   "type": "text/plain; profile=kubectl-table"
+   "type": "text/plain; profile=aligned-table"
   },
   {
    "input": "Error: failed\nError: failed",
@@ -964,7 +964,7 @@
   },
   {
    "input": "NAME   READY   STATUS\nNAME   READY   STATUS\nbar    0/1     Pending\n\u001c\nbar    0/1     Pending\n",
-   "type": "text/plain; profile=kubectl-table"
+   "type": "text/plain; profile=aligned-table"
   },
   {
    "input": "名前: 値",
@@ -1008,7 +1008,7 @@
   },
   {
    "input": "NAME   READY   STATUS\nfoo    1/1     Running\nNAME\n",
-   "type": "text/plain; profile=kubectl-table"
+   "type": "text/plain; profile=aligned-table"
   },
   {
    "input": "bar    0/1     Pending\np,q\n",
@@ -1100,7 +1100,7 @@
   },
   {
    "input": "NAME   READY   STATUS\nbar    0/1     Pending",
-   "type": "text/plain; profile=kubectl-table"
+   "type": "text/plain; profile=aligned-table"
   },
   {
    "input": "名前: 値\n名前: 値\né,ü\na:b\ntext with spaces",
@@ -1216,7 +1216,7 @@
   },
   {
    "input": "NAME   READY   STATUS\r\nNAME   READY   STATUS\r\nfoo    1/1     Running\r\nNAME\r\n \r\n",
-   "type": "text/plain; profile=kubectl-table"
+   "type": "text/plain; profile=aligned-table"
   },
   {
    "input": "x\"y,1\n\"q,r\",3\n1,2\n \n",
@@ -1328,7 +1328,7 @@
   },
   {
    "input": "NAME   READY   STATUS\nNAME   READY   STATUS\n\t\nfoo    1/1     Running\n",
-   "type": "text/plain; profile=kubectl-table"
+   "type": "text/plain; profile=aligned-table"
   },
   {
    "input": "foo    1/1     Running\nfoo    1/1     Running",
@@ -1520,7 +1520,7 @@
   },
   {
    "input": "NAME   READY   STATUS\r\nNAME   READY   STATUS\r\nname   ready\r\nfoo    1/1     Running\r\n",
-   "type": "text/plain; profile=kubectl-table"
+   "type": "text/plain; profile=aligned-table"
   },
   {
    "input": "a: \u0026x 1\nd: !!int abc\n\t\nb: [1, 2]",
@@ -1552,7 +1552,7 @@
   },
   {
    "input": "NAME   READY   STATUS\nNAME\nNAME   READY   STATUS\nname   ready",
-   "type": "text/plain; profile=kubectl-table"
+   "type": "text/plain; profile=aligned-table"
   },
   {
    "input": "\t\n- x\nc: *nope\nc: *nope\na: \u0026x 1",
@@ -1632,7 +1632,7 @@
   },
   {
    "input": "NAME   READY   STATUS\nNAME   READY   STATUS\nfoo    1/1     Running\nfoo    1/1     Running\n",
-   "type": "text/plain; profile=kubectl-table"
+   "type": "text/plain; profile=aligned-table"
   },
   {
    "input": "---\r\n",
@@ -1736,7 +1736,7 @@
   },
   {
    "input": "NAME   READY   STATUS\nNAME\n",
-   "type": "text/plain; profile=kubectl-table"
+   "type": "text/plain; profile=aligned-table"
   },
   {
    "input": "text with spaces\n\u001c",
@@ -2064,7 +2064,7 @@
   },
   {
    "input": "NAME   READY   STATUS\nNAME   READY   STATUS\nNAME\nfoo    1/1     Running\nbar    0/1     Pending",
-   "type": "text/plain; profile=kubectl-table"
+   "type": "text/plain; profile=aligned-table"
   },
   {
    "input": "a,b,c\n1,2\na,b\na,\"b",
@@ -2204,7 +2204,7 @@
   },
   {
    "input": "NAME   READY   STATUS\nNAME   READY   STATUS\n \nNAME   READY   STATUS",
-   "type": "text/plain; profile=kubectl-table"
+   "type": "text/plain; profile=aligned-table"
   },
   {
    "input": "é,ü\nError: failed\né,ü\ntext with spaces\n",
@@ -2524,7 +2524,7 @@
   },
   {
    "input": "NAME   READY   STATUS\nname   ready\nNAME",
-   "type": "text/plain; profile=kubectl-table"
+   "type": "text/plain; profile=aligned-table"
   },
   {
    "input": "| a | b |\n|a|b|\n| :--- | ---: |\n",
@@ -2664,7 +2664,7 @@
   },
   {
    "input": "NAME   READY   STATUS\nname   ready\nNAME\nNAME   READY   STATUS\n",
-   "type": "text/plain; profile=kubectl-table"
+   "type": "text/plain; profile=aligned-table"
   },
   {
    "input": "- name: a\n- x\n",
@@ -2736,7 +2736,7 @@
   },
   {
    "input": "NAME   READY   STATUS\nfoo    1/1     Running\nbar    0/1     Pending",
-   "type": "text/plain; profile=kubectl-table"
+   "type": "text/plain; profile=aligned-table"
   },
   {
    "input": "bar    0/1     Pending\nNAME   READY   STATUS\n",
@@ -3220,7 +3220,7 @@
   },
   {
    "input": "NAME   READY   STATUS\r\nNAME   READY   STATUS\r\nfoo    1/1     Running\r\n",
-   "type": "text/plain; profile=kubectl-table"
+   "type": "text/plain; profile=aligned-table"
   },
   {
    "input": "c: *nope",
@@ -3348,7 +3348,7 @@
   },
   {
    "input": "\r\nNAME   READY   STATUS",
-   "type": "text/plain; profile=kubectl-table"
+   "type": "text/plain; profile=aligned-table"
   },
   {
    "input": "a: 1\n",
@@ -3416,7 +3416,7 @@
   },
   {
    "input": "NAME   READY   STATUS\r\n\r\nname   ready\r\nname   ready\r\n",
-   "type": "text/plain; profile=kubectl-table"
+   "type": "text/plain; profile=aligned-table"
   },
   {
    "input": "[\n\"s\"\n[null]\n",
@@ -3452,7 +3452,7 @@
   },
   {
    "input": "NAME   READY   STATUS\r\nNAME\r\nbar    0/1     Pending\r\nbar    0/1     Pending\r\n",
-   "type": "text/plain; profile=kubectl-table"
+   "type": "text/plain; profile=aligned-table"
   },
   {
    "input": ": x\n",
@@ -3824,7 +3824,7 @@
   },
   {
    "input": "NAME   READY   STATUS",
-   "type": "text/plain; profile=kubectl-table"
+   "type": "text/plain; profile=aligned-table"
   },
   {
    "input": "name   ready\nname   ready\nbar    0/1     Pending\nname   ready\nNAME",
@@ -3900,7 +3900,7 @@
   },
   {
    "input": "NAME   READY   STATUS\nname   ready\nbar    0/1     Pending",
-   "type": "text/plain; profile=kubectl-table"
+   "type": "text/plain; profile=aligned-table"
   },
   {
    "input": "﻿\n\"s\"\n{\"a\":\n{\"items\": []}",
@@ -4140,7 +4140,7 @@
   },
   {
    "input": "NAME   READY   STATUS\nNAME   READY   STATUS\nNAME\nNAME\n",
-   "type": "text/plain; profile=kubectl-table"
+   "type": "text/plain; profile=aligned-table"
   },
   {
    "input": "a:b\nError: failed\nError: failed\nError: failed",
@@ -4436,7 +4436,7 @@
   },
   {
    "input": "NAME   READY   STATUS\nNAME   READY   STATUS\n \n",
-   "type": "text/plain; profile=kubectl-table"
+   "type": "text/plain; profile=aligned-table"
   },
   {
    "input": "| 1 | 2 |\n|---|---|\n| 1 | 2 |",
@@ -4512,7 +4512,7 @@
   },
   {
    "input": "NAME   READY   STATUS\n\u001c\nNAME   READY   STATUS\nNAME\n",
-   "type": "text/plain; profile=kubectl-table"
+   "type": "text/plain; profile=aligned-table"
   },
   {
    "input": "f: 'quoted: value'\nb: *x",
@@ -4556,7 +4556,7 @@
   },
   {
    "input": "NAME   READY   STATUS\nfoo    1/1     Running\nNAME\nname   ready\n",
-   "type": "text/plain; profile=kubectl-table"
+   "type": "text/plain; profile=aligned-table"
   },
   {
    "input": "a: b: c\nd: !!int abc\nf: 'quoted: value'\n",
@@ -4608,7 +4608,7 @@
   },
   {
    "input": "NAME   READY   STATUS\nNAME\n",
-   "type": "text/plain; profile=kubectl-table"
+   "type": "text/plain; profile=aligned-table"
   },
   {
    "input": "a,b\n",
@@ -4624,7 +4624,7 @@
   },
   {
    "input": "NAME   READY   STATUS\r\nNAME\r\nbar    0/1     Pending",
-   "type": "text/plain; profile=kubectl-table"
+   "type": "text/plain; profile=aligned-table"
   },
   {
    "input": "\u000b\r\na,b,c\r\n\"q,r\",3\r\na,b,c",
@@ -4668,7 +4668,7 @@
   },
   {
    "input": "NAME   READY   STATUS",
-   "type": "text/plain; profile=kubectl-table"
+   "type": "text/plain; profile=aligned-table"
   },
   {
    "input": "\n\na: \u0026x 1\n---\n",
@@ -4712,7 +4712,7 @@
   },
   {
    "input": "NAME   READY   STATUS\nfoo    1/1     Running\n",
-   "type": "text/plain; profile=kubectl-table"
+   "type": "text/plain; profile=aligned-table"
   },
   {
    "input": "|a|b|\n",
@@ -4808,7 +4808,7 @@
   },
   {
    "input": "\u000b\nNAME   READY   STATUS\nname   ready\nNAME",
-   "type": "text/plain; profile=kubectl-table"
+   "type": "text/plain; profile=aligned-table"
   },
   {
    "input": "\np,q\n\u001c\nError: failed\n\u000b",
@@ -4972,7 +4972,7 @@
   },
   {
    "input": "\t\n\t\nNAME   READY   STATUS\nname   ready\n",
-   "type": "text/plain; profile=kubectl-table"
+   "type": "text/plain; profile=aligned-table"
   },
   {
    "input": "Error: failed\ntext with spaces",
@@ -5364,7 +5364,7 @@
   },
   {
    "input": "NAME   READY   STATUS\nNAME\n\u001c\n \n",
-   "type": "text/plain; profile=kubectl-table"
+   "type": "text/plain; profile=aligned-table"
   },
   {
    "input": "a,\"b\nx,y\n,,\n",
@@ -5588,7 +5588,7 @@
   },
   {
    "input": "NAME   READY   STATUS\nfoo    1/1     Running\nname   ready\nfoo    1/1     Running\nNAME",
-   "type": "text/plain; profile=kubectl-table"
+   "type": "text/plain; profile=aligned-table"
   },
   {
    "input": "x: y\na,\"b\n",
@@ -5888,7 +5888,7 @@
   },
   {
    "input": "NAME   READY   STATUS\nfoo    1/1     Running\nNAME   READY   STATUS\n",
-   "type": "text/plain; profile=kubectl-table"
+   "type": "text/plain; profile=aligned-table"
   },
   {
    "input": "# comment\n- x\n",
@@ -5976,7 +5976,7 @@
   },
   {
    "input": " \nNAME   READY   STATUS\nbar    0/1     Pending\nfoo    1/1     Running\nNAME   READY   STATUS\n",
-   "type": "text/plain; profile=kubectl-table"
+   "type": "text/plain; profile=aligned-table"
   },
   {
    "input": "\t\n[1, 2]\n",

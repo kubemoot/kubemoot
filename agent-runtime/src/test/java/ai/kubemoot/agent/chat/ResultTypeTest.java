@@ -84,11 +84,11 @@ class ResultTypeTest {
     }
 
     @Test
-    void kubectlTitlesAreTheUpperCaseCellsOfTheHeaderLine() {
-        assertEquals(List.of("NAME", "NOMINATED NODE"), ResultType.kubectlTitles("NAME      NOMINATED NODE"));
-        assertTrue(ResultType.kubectlTitles("NAME").isEmpty(), "one column is not a table");
-        assertTrue(ResultType.kubectlTitles("NAME   ready").isEmpty(), "a lower case title is not a kubectl one");
-        assertTrue(ResultType.kubectlTitles("").isEmpty());
+    void alignedTitlesAreTheUpperCaseCellsOfTheHeaderLine() {
+        assertEquals(List.of("NAME", "NOMINATED NODE"), ResultType.alignedTitles("NAME      NOMINATED NODE"));
+        assertTrue(ResultType.alignedTitles("NAME").isEmpty(), "one column is not a table");
+        assertTrue(ResultType.alignedTitles("NAME   ready").isEmpty(), "a lower case title is not a kubectl one");
+        assertTrue(ResultType.alignedTitles("").isEmpty());
     }
 
     @Test
@@ -106,13 +106,13 @@ class ResultTypeTest {
     }
 
     @Test
-    void kubectlTitlesSplitOnTwoSpacesOrATabAndAllowLowerCaseOnlyInParentheses() {
-        assertEquals(List.of("NAME", "CPU(cores)", "MEMORY(bytes)"), ResultType.kubectlTitles("NAME  CPU(cores)\tMEMORY(bytes)"));
-        assertEquals(List.of("NAME", "READY"), ResultType.kubectlTitles("NAME   READY  "));
-        assertTrue(ResultType.kubectlTitles("NAME  CPU(co(res))").isEmpty(), "a nested parenthesis is not a title");
-        assertTrue(ResultType.kubectlTitles("NAME  CPU(cores").isEmpty(), "an unclosed parenthesis is not a title");
-        assertTrue(ResultType.kubectlTitles("NAME  1ST").isEmpty(), "a title starts with a capital letter");
-        assertTrue(ResultType.kubectlTitles("   ").isEmpty());
+    void alignedTitlesSplitOnTwoSpacesOrATabAndAllowLowerCaseOnlyInParentheses() {
+        assertEquals(List.of("NAME", "CPU(cores)", "MEMORY(bytes)"), ResultType.alignedTitles("NAME  CPU(cores)\tMEMORY(bytes)"));
+        assertEquals(List.of("NAME", "READY"), ResultType.alignedTitles("NAME   READY  "));
+        assertTrue(ResultType.alignedTitles("NAME  CPU(co(res))").isEmpty(), "a nested parenthesis is not a title");
+        assertTrue(ResultType.alignedTitles("NAME  CPU(cores").isEmpty(), "an unclosed parenthesis is not a title");
+        assertTrue(ResultType.alignedTitles("NAME  1ST").isEmpty(), "a title starts with a capital letter");
+        assertTrue(ResultType.alignedTitles("   ").isEmpty());
     }
 
     @Test

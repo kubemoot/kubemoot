@@ -8,9 +8,9 @@ import java.util.List;
 /**
  * What a tool result is, read once: its content type ({@link ResultType}), how many rows, and the
  * names of its columns or fields. The row count is the list length, or the length of the
- * {@code items} list of an object (a Kubernetes list), or the lines of a kubectl table below its
+ * {@code items} list of an object (a Kubernetes list), or the lines of an aligned table below its
  * header; any other result has an unknown count. The
- * names are a kubectl table's column titles as {@link ColumnNames} writes them (lowercase,
+ * names are an aligned table's column titles as {@link ColumnNames} writes them (lowercase,
  * underscores), or the top-level keys of the first JSON row as they are; either way the names a
  * query reads them by.
  */
@@ -37,14 +37,14 @@ record ToolResultShape(String type, int rows, List<String> columns) {
             return new ToolResultShape(ResultType.JSON, list.isArray() ? list.size() : -1, fieldNames(root, list));
         }
         String type = ResultType.ofNonJson(text);
-        if (!ResultType.KUBECTL_TABLE.equals(type)) {
+        if (!ResultType.ALIGNED_TABLE.equals(type)) {
             return new ToolResultShape(type, -1, List.of());
         }
         return new ToolResultShape(type, tableRows(text), tableColumns(text));
     }
 
     /**
-     * The rows of a kubectl table: the lines after its header, leaving out blank lines and a
+     * The rows of an aligned table: the lines after its header, leaving out blank lines and a
      * {@code #} line (the server's continue token), so the count is the objects the table lists.
      */
     private static int tableRows(String text) {
@@ -59,11 +59,11 @@ record ToolResultShape(String type, int rows, List<String> columns) {
         return rows;
     }
 
-    /** The names a query gives the columns of a kubectl table, not the titles as printed. */
+    /** The names a query gives the columns of an aligned table, not the titles as printed. */
     private static List<String> tableColumns(String text) {
         String t = ResultType.trim(text);
         int end = t.indexOf('\n');
-        return ColumnNames.normalize(ResultType.kubectlTitles((end < 0 ? t : t.substring(0, end)).stripTrailing()));
+        return ColumnNames.normalize(ResultType.alignedTitles((end < 0 ? t : t.substring(0, end)).stripTrailing()));
     }
 
     /** The keys of the first object of a JSON list, or of the object itself. */

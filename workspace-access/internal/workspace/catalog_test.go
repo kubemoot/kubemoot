@@ -66,7 +66,7 @@ func catalogStore() callStore {
 	return callStore{map[string]object{
 		callPods1:               call(toolPods, podsA, HeaderContentType, "application/json", headerRows, "2", headerStarted, "2026-11-15T10:00:00Z"),
 		callPods2:               call(toolPods, podsB, HeaderContentType, "application/json", headerRows, "1"),
-		callEvents:              call(toolEvents, eventsTable, HeaderContentType, "text/plain; profile=kubectl-table"),
+		callEvents:              call(toolEvents, eventsTable, HeaderContentType, "text/plain; profile=aligned-table"),
 		callBad:                 call(toolPods, errJS, headerError, "true"),
 		callOther:               call(toolPods, podsB),
 		callPrefix + "005-note": {body: "not a stored call", headers: map[string]string{}},
