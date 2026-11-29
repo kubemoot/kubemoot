@@ -64,11 +64,13 @@ class AgentWorkTest {
     void theBusSchemasListTheSameWords_theOperatorTestChecksTheCrdAgainstThem() throws Exception {
         var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
         var schemas = java.nio.file.Path.of("..", "operator", "pkg", "bus", "schema");
+        var shared = mapper.readTree(schemas.resolve("work.json").toFile());
         var call = mapper.readTree(schemas.resolve("placement-call.json").toFile());
         var metadata = mapper.readTree(schemas.resolve("discussion-metadata.json").toFile());
-        assertEquals(AgentWork.WORDS, enumAt(call.path("properties").path("work")), "placement-call.json");
-        assertEquals(AgentWork.WORDS, enumAt(metadata.path("properties").path("work")), "discussion-metadata.json work");
-        assertEquals(AgentWork.WORDS, enumAt(metadata.path("definitions").path("ReceiptAgent")
-                .path("properties").path("work")), "the receipt agent line");
+        assertEquals(AgentWork.WORDS, enumAt(shared), "work.json");
+        assertEquals("work.json", call.path("properties").path("work").path("$ref").asText(), "placement-call.json");
+        assertEquals("work.json", metadata.path("properties").path("work").path("$ref").asText(), "discussion-metadata.json");
+        assertEquals("work.json", metadata.path("definitions").path("ReceiptAgent")
+                .path("properties").path("work").path("$ref").asText(), "the receipt agent line");
     }
 }

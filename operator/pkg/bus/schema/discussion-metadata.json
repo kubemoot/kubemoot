@@ -13,8 +13,7 @@
       "description": "The sending agent's discussion role, such as tooler or analyst. Sent on agent signals."
     },
     "work": {
-      "type": "string",
-      "enum": ["gather", "calculate", "review", "answer", "triage"],
+      "$ref": "work.json",
       "description": "The kind of work the sending agent does in its own turns: its declared work, or the word derived from its discuss role. Sent on agent signals."
     },
     "modelName": {
@@ -469,7 +468,10 @@
         },
         "atMs": { "type": "integer", "description": "From the thread's start to that signal." },
         "models": { "type": "array", "items": { "type": "string" }, "description": "Where its calls ran, as model@server, from the signal's modelsUsed." },
-        "work": { "type": "string", "enum": ["gather", "calculate", "review", "answer", "triage"], "description": "The kind of work it did, from the signal's work; absent when the signal did not say." },
+        "work": {
+      "$ref": "work.json",
+      "description": "The kind of work it did, from the signal's work; absent when the signal did not say."
+    },
         "inputTokens": { "type": "integer", "description": "Input tokens of its calls over the round; 0 when not reported." },
         "outputTokens": { "type": "integer", "description": "Output tokens of its calls; 0 when not reported." },
         "inferenceMs": { "type": "integer", "description": "Time in model calls; 0 when not reported." },

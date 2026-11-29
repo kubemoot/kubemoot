@@ -123,21 +123,17 @@ func TestWorkEnumMatchesTheBusSchema(t *testing.T) {
 	}
 	fromCRD := crd.Spec.Versions[0].Schema.OpenAPIV3Schema.Properties.Spec.Properties["work"].Enum
 
-	schemaBytes, err := os.ReadFile(filepath.Join("..", "..", "pkg", "bus", "schema", "placement-call.json"))
+	schemaBytes, err := os.ReadFile(filepath.Join("..", "..", "pkg", "bus", "schema", "work.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	var call struct {
-		Properties struct {
-			Work struct {
-				Enum []string `json:"enum"`
-			} `json:"work"`
-		} `json:"properties"`
+		Enum []string `json:"enum"`
 	}
 	if err := json.Unmarshal(schemaBytes, &call); err != nil {
 		t.Fatal(err)
 	}
-	if len(fromCRD) != 5 || !reflect.DeepEqual(fromCRD, call.Properties.Work.Enum) {
-		t.Fatalf("CRD enum %v, bus schema enum %v", fromCRD, call.Properties.Work.Enum)
+	if len(fromCRD) != 5 || !reflect.DeepEqual(fromCRD, call.Enum) {
+		t.Fatalf("CRD enum %v, bus schema enum %v", fromCRD, call.Enum)
 	}
 }
