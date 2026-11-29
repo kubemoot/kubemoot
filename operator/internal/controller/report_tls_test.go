@@ -140,20 +140,23 @@ func TestReportCertificateNeedsACAAndAServiceName(t *testing.T) {
 	}
 }
 
-func freeAddr(t *testing.T) string {
+// openListener listens on a port the system picks and keeps it for the test, so no other
+// test binary can take it between choosing the port and serving on it.
+func openListener(t *testing.T) net.Listener {
 	t.Helper()
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = l.Close() }()
-	return l.Addr().String()
+	t.Cleanup(func() { _ = l.Close() })
+	return l
 }
 
 func TestTheReportServiceServesTLSToAClientThatTrustsTheCAAndRefusesOthers(t *testing.T) {
 	f := newCAFixture(t)
-	addr := freeAddr(t)
-	srv := &ReportServer{Addr: addr, Certificate: f.ca.ServingCertificate([]string{reportTestHost})}
+	l := openListener(t)
+	addr := l.Addr().String()
+	srv := &ReportServer{Listener: l, Certificate: f.ca.ServingCertificate([]string{reportTestHost})}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	go func() { _ = srv.Start(ctx) }()
@@ -262,15 +265,16 @@ func failingReads(t *testing.T, f *caFixture, reads *int) client.Client {
 }
 
 func TestTheReportServiceRefusesToStartWithoutACertificateUnlessToldTo(t *testing.T) {
-	srv := &ReportServer{Addr: freeAddr(t)}
+	srv := &ReportServer{Addr: "127.0.0.1:0"}
 	if err := srv.Start(context.Background()); !errors.Is(err, errReportNeedsTLS) {
 		t.Fatalf("Start with no certificate: %v", err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	opted := &ReportServer{Addr: freeAddr(t), AllowInsecure: true}
+	l := openListener(t)
+	opted := &ReportServer{Listener: l, AllowInsecure: true}
 	done := make(chan error, 1)
 	go func() { done <- opted.Start(ctx) }()
-	time.Sleep(100 * time.Millisecond)
+	waitServing(t, "http://"+l.Addr().String()+"/componentstatuses")
 	cancel()
 	select {
 	case err := <-done:
@@ -279,5 +283,22 @@ func TestTheReportServiceRefusesToStartWithoutACertificateUnlessToldTo(t *testin
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("Start did not stop")
+	}
+}
+
+// waitServing returns once the URL answers with any HTTP response.
+func waitServing(t *testing.T, url string) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		resp, err := http.Get(url)
+		if err == nil {
+			_ = resp.Body.Close()
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("nothing served %s: %v", url, err)
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 }
