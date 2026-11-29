@@ -155,9 +155,7 @@ public final class PlacedCall {
         }
         m.put("model", model);
         m.put("server", server);
-        if (build != null) {
-            m.put("build", build.toMap());
-        }
+        putBuild(m);
         m.put("policy", decision.policy());
         if (detailed) {
             putDetail(m);
@@ -172,6 +170,12 @@ public final class PlacedCall {
             m.put("error", errorMap(score));
         }
         return m;
+    }
+
+    private void putBuild(Map<String, Object> m) {
+        if (build != null) {
+            m.put("build", build.toMap());
+        }
     }
 
     private void putDetail(Map<String, Object> m) {

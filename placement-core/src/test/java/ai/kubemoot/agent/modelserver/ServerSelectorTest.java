@@ -1257,4 +1257,23 @@ class ServerSelectorTest {
 
         assertTrue(ServerSelector.fromJson(node).buildOf("a").isEmpty());
     }
+
+    @Test
+    void fromJson_ignoresFieldsItDoesNotKnow_inTheStateAndInABuild() throws Exception {
+        var node = new com.fasterxml.jackson.databind.ObjectMapper().readTree("""
+                {"name":"s","somethingNew":{"x":1},
+                 "modelBuilds":{"a":{"id":"hf:r/x@abc1234","futureField":[1,2],"repo":"r/x"}}}""");
+
+        var state = ServerSelector.fromJson(node);
+
+        assertEquals("s", state.name());
+        assertEquals("r/x", state.buildOf("a").orElseThrow().repo());
+    }
+
+    @Test
+    void fromJson_readsAModelBuildsFieldThatIsNotAnObjectAsNone() throws Exception {
+        var node = new com.fasterxml.jackson.databind.ObjectMapper().readTree("{\"name\":\"s\",\"modelBuilds\":[1]}");
+
+        assertTrue(ServerSelector.fromJson(node).buildOf("a").isEmpty());
+    }
 }
