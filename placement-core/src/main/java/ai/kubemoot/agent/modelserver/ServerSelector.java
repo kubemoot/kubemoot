@@ -483,6 +483,7 @@ public class ServerSelector {
     private PlacementCostModel.EvictionPlan planOn(ServerState p, String model, long footprintMiB,
                                                     java.util.Map<String, ModelDemand> demand) {
         long usable = StaticFitPredictor.usableVramMiB(p.totalVramMiB());
+        if (p.isFixed()) return null; // a fixed model is never evicted
         if (!p.engineFit().budgetsMemory() || !p.ready() || isCircuitOpen(p.name()) || usable < footprintMiB) return null;
         java.util.Map<String, Long> residents = new java.util.HashMap<>(
                 p.loadedModelFootprintsMiB() == null ? java.util.Map.of() : p.loadedModelFootprintsMiB());
@@ -528,6 +529,11 @@ public class ServerSelector {
      * other engine, so Ollama's endpoints are never called on another engine's server.
      */
     public EngineDriver driverFor(ServerState server) {
+        EngineDriver engineDriver = engineDriverFor(server);
+        return server.isFixed() ? new FixedModelDriver(engineDriver) : engineDriver;
+    }
+
+    private EngineDriver engineDriverFor(ServerState server) {
         if (ChatEngines.isOllama(server.engine())) {
             return driver;
         }
@@ -627,7 +633,7 @@ public class ServerSelector {
      * ticket loading it there ({@code loading}, the models in flight on {@code p}).
      */
     static boolean hasOrLoads(ServerState p, String model, Set<String> loading) {
-        return p.hasModel(model) || (loading != null && loading.contains(model));
+        return p.offers(model) && (p.hasModel(model) || (loading != null && loading.contains(model)));
     }
 
     /** The models calls hold tickets for on the server: loading or loaded. */
@@ -1478,7 +1484,8 @@ public class ServerSelector {
                 optionalDouble(n, "kvCacheUsage"),
                 longMapField(n, "switchCostMs"),
                 stringMapField(n, "modelStates"),
-                buildsField(n)
+                buildsField(n),
+                n.path("fixedModel").isTextual() ? n.path("fixedModel").asText() : null
         );
     }
 
