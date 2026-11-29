@@ -61,7 +61,7 @@ Optional. The kind of work this agent does, in one word. It describes the agent'
 
 Any other word is refused when the Agent is created. With no word, the agent runtime derives one from the discuss role and the phase it implies: the coordinator in synthesis `answer`s, an analyst in the review phase `review`s, every other agent in the evaluation phase `gather`s. A word you declare replaces the derived one for the agent's own turns. A triage call is always `triage`, whatever the agent declares. The operator passes the word to the agent as `KUBEMOOT_WORK`.
 
-The word is recorded on every model call and on the agent's line of the discussion receipt, next to the model it used. See [Models and scheduling](../../concepts/models-and-scheduling/#a-kind-of-work-is-declared-never-a-model).
+The word is recorded on every model call and on the agent's line of the discussion receipt, next to the model it used. At each call the scheduler also scores the available models by what was measured for that kind of work. See [Models and scheduling](../../concepts/models-and-scheduling/#a-kind-of-work-is-declared-never-a-model).
 
 ### `spec.discussChannels[]`
 NATS discussion channels the agent subscribes to. The coordinator should list every channel the crew uses (e.g., `[kubernetes, observability, proxmox, general]`); a Tooler or Analyst lists only its domain (e.g., `[kubernetes]`). Channels are metadata, not routing gates - subcommittee selection is the coordinator's job (via the resume model), not channel routing.

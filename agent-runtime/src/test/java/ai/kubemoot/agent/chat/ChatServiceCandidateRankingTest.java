@@ -121,6 +121,42 @@ class ChatServiceCandidateRankingTest {
                 .thenReturn(streaming);
     }
 
+    // ---- measured quality -----------------------------------------------------------
+
+    @Test
+    void triageUsesTheModelBuildMeasuredBestForTriageWhenAnAvailableServerHostsIt() {
+        // Size says the bound model (70 over 65); the evidence for the warm model's build says it
+        // triages perfectly and the bound model's build poorly.
+        var boundBuild = "hf:org/bound@1";
+        var fastBuild = "hf:org/fast@2";
+        var withBuilds = new ServerState("ollama-a", EP, 1, 0, 0, List.of(FAST), true, "2026-10-19T00:00:00Z", 32_768,
+                Map.of(FAST, 6_000L), Map.of(BOUND, 20_000L), 0L, Map.of(), Map.of(FAST, speed(60)), "ollama",
+                Map.of(), null, null, null, Map.of(), Map.of(),
+                Map.of(BOUND, new ai.kubemoot.agent.modelserver.ModelBuild(boundBuild, null, null, null, null, null),
+                        FAST, new ai.kubemoot.agent.modelserver.ModelBuild(fastBuild, null, null, null, null, null)));
+        when(selector.readState()).thenReturn(List.of(withBuilds));
+        when(selector.pickAndClaimWarm(eq(FAST), anyLong(), anyLong(), anyLong()))
+                .thenReturn(Optional.of(new Pick(withBuilds, fastPick.ticket())));
+        var evidence = ai.kubemoot.agent.modelserver.ModelQualityEvidence.fixed(Map.of(
+                ai.kubemoot.agent.modelserver.ModelQualityEvidence.key(boundBuild, "triage"),
+                new ai.kubemoot.agent.modelserver.QualityBlend.Evidence(10, 2),
+                ai.kubemoot.agent.modelserver.ModelQualityEvidence.key(fastBuild, "triage"),
+                new ai.kubemoot.agent.modelserver.QualityBlend.Evidence(10, 10)));
+        var policy = new CandidatePolicy(MAPPER, evidence, Optional.empty(), Optional.of(candidates(70, 65)), 10, 0, 0,
+                new ai.kubemoot.agent.modelserver.QualityBlend.Settings(10, 0.0), () -> 1.0);
+        var mcp = mock(McpClientService.class);
+        when(mcp.getToolSpecifications()).thenReturn(Map.of());
+        var chat = new ChatService(mock(ChatModel.class), mock(RagClient.class), mcp, mock(DiscussionOrchestrator.class),
+                ChatServiceToolLoopTest.stubProperties(3, "tooler"),
+                mock(AgentHeartbeatService.class), MAPPER, selector, pool, null, tickets, null,
+                null, policy, null, null);
+        poolServes("{}");
+
+        var result = chat.triageChatWithTokens("system", "conversation");
+
+        assertEquals(FAST, result.modelUse().model());
+    }
+
     // ---- triage ----------------------------------------------------------------
 
     @Test

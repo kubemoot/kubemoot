@@ -21,7 +21,7 @@
     },
     "work": {
       "$ref": "work.json",
-      "description": "The kind of work the call did for the agent: the agent's declared work, or the word derived from its discuss role and phase (gather for a worker in evaluation, review for an analyst, answer for the coordinator, triage for any triage call). Recorded, not yet used for placement."
+      "description": "The kind of work the call did for the agent: the agent's declared work, or the word derived from its discuss role and phase (gather for a worker in evaluation, review for an analyst, answer for the coordinator, triage for any triage call). The scheduler scores each available model by what was measured for this kind of work."
     },
     "at": {
       "type": "integer",
@@ -50,7 +50,7 @@
     },
     "reason": {
       "type": "string",
-      "description": "Why this placement, as the policy gave it: for the learned policy the predicted parts of the chosen option, for the algorithm the fit explanation of the server it picked. Under shadow, both, with the learned choice."
+      "description": "Why this placement, as the policy gave it: for the learned policy the predicted parts of the chosen option, for the algorithm the fit explanation of the server it picked. Under shadow, both, with the learned choice. When measured quality scored the candidate models it starts with `model: <why this model>;` (for example `review-measured+35 (n=12)`, `size+50 (no evidence)` or `explore`)."
     },
     "alternatives": {
       "type": "array",

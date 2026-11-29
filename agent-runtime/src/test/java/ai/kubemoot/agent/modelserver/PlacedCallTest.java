@@ -249,6 +249,24 @@ class PlacedCallTest {
     }
 
     @Test
+    void theReasonSaysWhyTheModelWasChosenAheadOfThePlacementsOwnReason() {
+        var call = new PlacedCall(SERVER, MODEL, decision(PREDICTION));
+        call.modelReason("review-measured+35 (n=12)");
+
+        var reason = (String) call.snapshot(true).get("reason");
+        assertTrue(reason.startsWith("model: review-measured+35 (n=12); "), reason);
+        assertTrue(reason.contains(decision(PREDICTION).reason()));
+        assertTrue(((String) call.plannedAtSelection().snapshot(true).get("reason")).startsWith("model: review-measured+35"),
+                "the plan made at selection keeps it");
+    }
+
+    @Test
+    void aCallWithNoModelReasonKeepsThePlacementReasonAlone() {
+        var call = new PlacedCall(SERVER, MODEL, decision(PREDICTION));
+        assertEquals(decision(PREDICTION).reason(), call.snapshot(true).get("reason"));
+    }
+
+    @Test
     void aCallWithNoPublishedBuildHasNoBuildOnItsSnapshot() {
         assertFalse(new PlacedCall(SERVER, MODEL, decision(PREDICTION)).snapshot(true).containsKey("build"));
     }

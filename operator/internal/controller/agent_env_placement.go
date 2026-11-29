@@ -12,6 +12,7 @@ package controller
 
 import (
 	"context"
+	"strconv"
 
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
 	corev1 "k8s.io/api/core/v1"
@@ -80,4 +81,36 @@ func (r *AgentReconciler) placementServiceEnvVars() []corev1.EnvVar {
 		return nil
 	}
 	return []corev1.EnvVar{{Name: envPlacementServiceURL, Value: url}}
+}
+
+// Env vars carrying the policy's qualityEvidence settings to the agent runtime. Each is
+// set only when the policy sets it; the runtime's defaults are 10 results and 0.05.
+const (
+	envModelQualityMinResults  = "KUBEMOOT_MODEL_QUALITY_MIN_RESULTS"
+	envModelQualityExploreRate = "KUBEMOOT_MODEL_QUALITY_EXPLORE_RATE"
+)
+
+// qualityEvidenceEnvVars returns the agent's measured-quality settings from the first
+// policy for its crew, by name, that sets spec.qualityEvidence. A min-results of 0 or less
+// and an explore rate that does not parse in [0.0, 1.0] are left out, so the runtime keeps
+// its defaults for them.
+func (r *AgentReconciler) qualityEvidenceEnvVars(ctx context.Context, agent *kubemootv1alpha1.Agent) []corev1.EnvVar {
+	for _, p := range r.matchingPolicies(ctx, agent) {
+		if p.Spec.QualityEvidence != nil {
+			return qualityEvidenceEnv(p.Spec.QualityEvidence)
+		}
+	}
+	return nil
+}
+
+// qualityEvidenceEnv renders the settings that are set and valid.
+func qualityEvidenceEnv(q *kubemootv1alpha1.QualityEvidence) []corev1.EnvVar {
+	var env []corev1.EnvVar
+	if q.MinResults != nil && *q.MinResults > 0 {
+		env = append(env, corev1.EnvVar{Name: envModelQualityMinResults, Value: strconv.Itoa(int(*q.MinResults))})
+	}
+	if rate, ok := parseQualityBias(q.ExploreRate); ok {
+		env = append(env, corev1.EnvVar{Name: envModelQualityExploreRate, Value: strconv.FormatFloat(rate, 'f', -1, 64)})
+	}
+	return env
 }

@@ -140,6 +140,8 @@ A warm copy another call plans to unload (see below) does not count as warm.
 
 The tolerance is `KUBEMOOT_MODEL_CANDIDATE_TOLERANCE`, default 10 points. Under `qualityBias`, one size tier is `|bias - 0.5| × 100` points from its neighbour at the extremes (the `medium` tent peaks at bias 0.5), so a balanced crew may use a warm neighbouring tier while a crew with a strong bias keeps its tier. Explicit `prefer` weights usually sit further apart than the tolerance. A crew keeps an agent on one model size by narrowing `require`, widening the `prefer` gap, or setting the tolerance to 0. The runtime reads the mulling list for mulling calls and the triage list for triage calls.
 
+**Measured quality.** For the call's kind of work the runtime replaces each available candidate's score with its blend of size and measured quality, drops candidates no ready server hosts, and ranks the rest, so the preferred model can differ from the operator's. With no evidence for any available candidate nothing changes, and every candidate's reason reads `size+<score> (no evidence)`. A call that may explore (gather or calculate work, by chance) puts the best-scored candidate with too little evidence first and the measured best behind it. The reason of the model placed is recorded on the placed call (`model: ...` at the start of its `reason`).
+
 The ChatModel for the call is built for the model actually picked, and the signal records it as `metadata.model`.
 
 #### Preferring the faster model
@@ -836,6 +838,17 @@ spec:
     topologyKey: server
     phaseKeys: [mulling, triage]
 ```
+
+A policy may also set `qualityEvidence`, which tunes how measured model quality blends with the size score at each call (see [Measured quality per kind of work](../../concepts/models-and-scheduling/#measured-quality-per-kind-of-work)):
+
+```yaml
+spec:
+  qualityEvidence:
+    minResults: 10      # results at which a build's measured quality fully replaces its size score; default 10
+    exploreRate: "0.05" # chance a gather or calculate call tries a build with too little evidence; default 0.05, "0" is off
+```
+
+Both are optional. `minResults` is 1 to 1000. `exploreRate` is a string in `[0.0, 1.0]`, as `qualityBias` values are; one that does not parse is ignored. The operator hands them to the agents as `KUBEMOOT_MODEL_QUALITY_MIN_RESULTS` and `KUBEMOOT_MODEL_QUALITY_EXPLORE_RATE`, set only when the policy sets them, from the first policy of the crew, by name, that sets `qualityEvidence`. The runtime reads the evidence itself from the `kubemoot_model_quality` bucket, so the candidate list above carries no measured quality.
 
 `require` is hard (no match → Unschedulable). `prefer` is soft (weighted hint to the scorer). Mirrors `nodeSelector` vs `preferredDuringSchedulingIgnoredDuringExecution`.
 

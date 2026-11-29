@@ -9,6 +9,7 @@ import org.slf4j.LoggerFactory;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.function.ToLongFunction;
 
@@ -37,7 +38,21 @@ public final class ModelCandidates {
      * The models one call may use: the one to place first and the others that may
      * stand in for it, best first.
      */
-    public record Ranking(String preferred, List<String> alternatives) {
+    public record Ranking(String preferred, List<String> alternatives, Map<String, String> reasons) {
+        public Ranking {
+            reasons = Map.copyOf(reasons);
+        }
+
+        /** A ranking that says nothing of why a model was chosen. */
+        public Ranking(String preferred, List<String> alternatives) {
+            this(preferred, alternatives, Map.of());
+        }
+
+        /** Why the model was chosen: its quality reason, or empty when none is known. */
+        public String reasonFor(String model) {
+            return reasons.getOrDefault(model, "");
+        }
+
         /** The preferred model, then the alternatives. */
         public List<String> acceptable() {
             List<String> all = new ArrayList<>();
@@ -131,7 +146,52 @@ public final class ModelCandidates {
         if (boundEntry.isEmpty() || preferFaster <= 0 || fastest <= 0) {
             return new Ranking(bound, warmAlternatives(bound, tolerance));
         }
-        List<Candidate> raised = ranked.stream()
+        return rankPool(ranked, bound, tolerance, preferFaster, speedOf);
+    }
+
+    /**
+     * {@link #rank(String, long, long, ToLongFunction)} with the call's measured quality
+     * blended in: see {@link QualityBlend}. With no {@code scoring}, or when no available
+     * candidate has evidence, size decides and the ranking is the one above, with the
+     * reasons added. With evidence, only available models are candidates, each scored
+     * by its blend, and a call that is in the exploration draw may try the best-scored
+     * model with too little evidence.
+     */
+    public Ranking rank(String bound, long tolerance, long preferFaster, ToLongFunction<String> speedOf,
+                        QualityBlend.Scoring scoring) {
+        if (scoring == null) {
+            return rank(bound, tolerance, preferFaster, speedOf);
+        }
+        QualityBlend.Outcome q = QualityBlend.score(ranked, scoring);
+        if (!q.active()) {
+            Ranking plain = rank(bound, tolerance, preferFaster, speedOf);
+            return new Ranking(plain.preferred(), plain.alternatives(), q.reasons());
+        }
+        Ranking byQuality = rankPool(q.pool(), bound, tolerance, preferFaster, speedOf);
+        String explore = QualityBlend.exploreTarget(q.pool(), scoring);
+        return explore == null || explore.equals(byQuality.preferred())
+                ? withReasons(byQuality, q.reasons())
+                : exploring(byQuality, explore, q.reasons());
+    }
+
+    private static Ranking withReasons(Ranking r, Map<String, String> reasons) {
+        return new Ranking(r.preferred(), r.alternatives(), reasons);
+    }
+
+    /** The explored model first, the ranking's own pick and alternatives behind it as the fallback. */
+    private static Ranking exploring(Ranking byQuality, String explore, Map<String, String> reasons) {
+        List<String> behind = new ArrayList<>(byQuality.acceptable());
+        behind.remove(explore);
+        Map<String, String> why = new java.util.HashMap<>(reasons);
+        why.put(explore, QualityBlend.EXPLORE);
+        return new Ranking(explore, behind, why);
+    }
+
+    /** The ranking over a scored pool: speed points raised on its scores, the best first, the rest within tolerance. */
+    private static Ranking rankPool(List<Candidate> pool, String bound, long tolerance, long preferFaster,
+                                    ToLongFunction<String> speedOf) {
+        long fastest = pool.stream().mapToLong(c -> speedOf.applyAsLong(c.model())).max().orElse(0L);
+        List<Candidate> raised = preferFaster <= 0 || fastest <= 0 ? pool : pool.stream()
                 .map(c -> new Candidate(c.model(), c.score() + speedPoints(speedOf.applyAsLong(c.model()), fastest, preferFaster)))
                 .toList();
         Candidate best = bestOf(raised, bound);

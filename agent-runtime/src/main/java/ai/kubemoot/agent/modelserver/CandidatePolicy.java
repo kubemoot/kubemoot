@@ -5,7 +5,9 @@ import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
 
+import java.util.List;
 import java.util.Optional;
+import java.util.function.DoubleSupplier;
 import java.util.function.ToLongFunction;
 
 /**
@@ -25,6 +27,15 @@ import java.util.function.ToLongFunction;
  * each phase may carry a {@code preferFaster} weight
  * ({@code KUBEMOOT_MODEL_PREFER_FASTER_MULLING} and {@code _TRIAGE}) that favors the
  * candidate measured faster; see {@link ModelCandidates#rank}.</p>
+ *
+ * <p>With a {@link QualityContext}, the call's kind of work is scored by what fitness runs
+ * measured about each available model build, blended with the size score (see
+ * {@link QualityBlend}). {@code KUBEMOOT_MODEL_QUALITY_MIN_RESULTS} (default
+ * {@value QualityBlend.Settings#DEFAULT_MIN_RESULTS}) is the results at which evidence
+ * fully replaces size, and {@code KUBEMOOT_MODEL_QUALITY_EXPLORE_RATE} (default
+ * {@value QualityBlend.Settings#DEFAULT_EXPLORE_RATE}) the chance that a gather or calculate
+ * call tries a build with too little evidence. Both come from the crew's
+ * CrewSchedulingPolicy {@code qualityEvidence}.</p>
  */
 @ApplicationScoped
 public class CandidatePolicy {
@@ -37,9 +48,32 @@ public class CandidatePolicy {
     private final long tolerance;
     private final long preferFasterMulling;
     private final long preferFasterTriage;
+    private final ModelQualityEvidence evidence;
+    private final QualityBlend.Settings settings;
+    private final DoubleSupplier random;
+
+    /**
+     * What a call needs to be scored by measured quality: its kind of work, the server
+     * state that says which models and builds are available, and whether it may take
+     * part in the exploration draw.
+     */
+    public record QualityContext(String work, List<ServerState> states, boolean mayExplore) {}
+
+    /** One phase's ranking of a bound model and its candidates, scored for the call in {@code ctx}. */
+    @FunctionalInterface
+    public interface PhaseRanker {
+        ModelCandidates.Ranking rank(String bound, ToLongFunction<String> speedOf, QualityContext ctx);
+    }
+
+    /** A policy that blends no measured quality. */
+    public CandidatePolicy(ObjectMapper mapper, Optional<String> mullingJson, Optional<String> triageJson,
+                           long tolerance, long preferFasterMulling, long preferFasterTriage) {
+        this(mapper, null, mullingJson, triageJson, tolerance, preferFasterMulling, preferFasterTriage,
+                new QualityBlend.Settings(QualityBlend.Settings.DEFAULT_MIN_RESULTS, 0.0), () -> 1.0);
+    }
 
     @Inject
-    public CandidatePolicy(ObjectMapper mapper,
+    public CandidatePolicy(ObjectMapper mapper, ModelQualityEvidence evidence,
                            @ConfigProperty(name = "kubemoot.model.candidates-mulling") Optional<String> mullingJson,
                            @ConfigProperty(name = "kubemoot.model.candidates-triage") Optional<String> triageJson,
                            @ConfigProperty(name = "kubemoot.model.candidate-tolerance",
@@ -47,12 +81,27 @@ public class CandidatePolicy {
                            @ConfigProperty(name = "kubemoot.model.prefer-faster-mulling",
                                    defaultValue = "0") long preferFasterMulling,
                            @ConfigProperty(name = "kubemoot.model.prefer-faster-triage",
-                                   defaultValue = "0") long preferFasterTriage) {
+                                   defaultValue = "0") long preferFasterTriage,
+                           @ConfigProperty(name = "kubemoot.model.quality-min-results",
+                                   defaultValue = "" + QualityBlend.Settings.DEFAULT_MIN_RESULTS) long minResults,
+                           @ConfigProperty(name = "kubemoot.model.quality-explore-rate",
+                                   defaultValue = "" + QualityBlend.Settings.DEFAULT_EXPLORE_RATE) double exploreRate) {
+        this(mapper, evidence, mullingJson, triageJson, tolerance, preferFasterMulling, preferFasterTriage,
+                new QualityBlend.Settings(minResults, exploreRate), java.util.concurrent.ThreadLocalRandom.current()::nextDouble);
+    }
+
+    /** With the evidence store and settings given; {@code random} draws the exploration chance, in [0, 1). */
+    public CandidatePolicy(ObjectMapper mapper, ModelQualityEvidence evidence, Optional<String> mullingJson,
+                    Optional<String> triageJson, long tolerance, long preferFasterMulling, long preferFasterTriage,
+                    QualityBlend.Settings settings, DoubleSupplier random) {
         this.mulling = ModelCandidates.parse(mullingJson, mapper);
         this.triage = ModelCandidates.parse(triageJson, mapper);
         this.tolerance = tolerance;
         this.preferFasterMulling = preferFasterMulling;
         this.preferFasterTriage = preferFasterTriage;
+        this.evidence = evidence;
+        this.settings = settings;
+        this.random = random;
     }
 
     /**
@@ -63,8 +112,49 @@ public class CandidatePolicy {
         return mulling.rank(bound, tolerance, preferFasterMulling, speedOf);
     }
 
+    /** {@link #mullingRanking(String, ToLongFunction)} with the call's measured quality blended in. */
+    public ModelCandidates.Ranking mullingRanking(String bound, ToLongFunction<String> speedOf, QualityContext ctx) {
+        return mulling.rank(bound, tolerance, preferFasterMulling, speedOf, scoring(ctx));
+    }
+
     /** The models a triage call may use, as {@link #mullingRanking} does for mulling. */
     public ModelCandidates.Ranking triageRanking(String bound, ToLongFunction<String> speedOf) {
         return triage.rank(bound, tolerance, preferFasterTriage, speedOf);
+    }
+
+    /** {@link #triageRanking(String, ToLongFunction)} with the call's measured quality blended in. */
+    public ModelCandidates.Ranking triageRanking(String bound, ToLongFunction<String> speedOf, QualityContext ctx) {
+        return triage.rank(bound, tolerance, preferFasterTriage, speedOf, scoring(ctx));
+    }
+
+    /**
+     * What scoring this call needs; null when there is no evidence store or no context, so
+     * size decides. The exploration draw is taken only for a call that may explore and does
+     * a kind of work a peer reviews, so other calls never consume it.
+     */
+    private QualityBlend.Scoring scoring(QualityContext ctx) {
+        if (evidence == null || ctx == null) {
+            return null;
+        }
+        boolean explore = ctx.mayExplore() && QualityBlend.EXPLORABLE.contains(ctx.work())
+                && random.getAsDouble() < settings.exploreRate();
+        return new QualityBlend.Scoring(ctx.work(), model -> hosted(ctx.states(), model),
+                model -> buildOf(ctx.states(), model), evidence::of, settings.minResults(), explore);
+    }
+
+    /** Whether a ready server hosts the model: the only candidates are what is available now. */
+    static boolean hosted(List<ServerState> states, String model) {
+        return states.stream().anyMatch(st -> st.ready() && st.hasModel(model));
+    }
+
+    /** The build the first ready server hosting the model published for it. */
+    static Optional<String> buildOf(List<ServerState> states, String model) {
+        return states.stream()
+                .filter(st -> st.ready() && st.hasModel(model))
+                .map(st -> st.buildOf(model))
+                .flatMap(Optional::stream)
+                .map(ModelBuild::id)
+                .filter(id -> !id.isEmpty())
+                .findFirst();
     }
 }

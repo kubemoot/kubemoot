@@ -123,6 +123,31 @@ spec:
                   don't parse as floats in [0.0, 1.0] are ignored. See
                   kubemoot/docs/scheduler.md "Quality bias" section.
                 type: object
+              qualityEvidence:
+                description: |-
+                  QualityEvidence tunes how what fitness runs measured about a model build
+                  (the kubemoot_model_quality evidence) blends with the size score at each call.
+                  Unset uses the defaults of its fields.
+                properties:
+                  exploreRate:
+                    description: |-
+                      ExploreRate is the chance, in [0.0, 1.0] as a string like qualityBias, that a
+                      call whose kind of work is gather or calculate (work a peer reviews) is placed
+                      on the best-ranked model build that has too little evidence, to gather
+                      some. Never for answer, review or triage. Default "0.05"; "0" turns it off.
+                      A value that does not parse as a number in [0.0, 1.0] is ignored.
+                    maxLength: 8
+                    type: string
+                  minResults:
+                    description: |-
+                      MinResults is how many results a model build needs for a kind of work before
+                      its measured quality fully replaces the size score; below it the two blend in
+                      proportion. Default 10.
+                    format: int32
+                    maximum: 1000
+                    minimum: 1
+                    type: integer
+                type: object
               rules:
                 description: Rules is the ordered list of per-phase scheduling rules.
                 items:

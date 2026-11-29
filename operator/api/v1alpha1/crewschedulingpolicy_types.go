@@ -91,6 +91,36 @@ type CrewSchedulingPolicySpec struct {
 	// +kubebuilder:validation:Minimum=0
 	// +kubebuilder:validation:Maximum=100
 	AbilityWeight *int32 `json:"abilityWeight,omitempty"`
+
+	// QualityEvidence tunes how what fitness runs measured about a model build
+	// (the kubemoot_model_quality evidence) blends with the size score at each call.
+	// Unset uses the defaults of its fields.
+	// +optional
+	QualityEvidence *QualityEvidence `json:"qualityEvidence,omitempty"`
+}
+
+// QualityEvidence is the policy's settings for measured model quality. The runtime
+// scores each available model build for the call's kind of work as
+// (1 - weight) * size score + weight * measured, where measured is the share of the
+// build's results that were right scaled to the size score's range, and weight is
+// min(1, results / minResults).
+type QualityEvidence struct {
+	// MinResults is how many results a model build needs for a kind of work before
+	// its measured quality fully replaces the size score; below it the two blend in
+	// proportion. Default 10.
+	// +optional
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=1000
+	MinResults *int32 `json:"minResults,omitempty"`
+
+	// ExploreRate is the chance, in [0.0, 1.0] as a string like qualityBias, that a
+	// call whose kind of work is gather or calculate (work a peer reviews) is placed
+	// on the best-ranked model build that has too little evidence, to gather
+	// some. Never for answer, review or triage. Default "0.05"; "0" turns it off.
+	// A value that does not parse as a number in [0.0, 1.0] is ignored.
+	// +optional
+	// +kubebuilder:validation:MaxLength=8
+	ExploreRate string `json:"exploreRate,omitempty"`
 }
 
 // SchedulingRule is the rule for a single discussion phase. Phase strings must

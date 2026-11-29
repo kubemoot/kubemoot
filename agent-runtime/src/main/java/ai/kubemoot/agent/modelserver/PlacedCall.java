@@ -46,6 +46,7 @@ public final class PlacedCall {
     private final String model;
     private final PlacementDecision decision;
     private String work;
+    private String modelReason = "";
     private final ModelBuild build;
     private long waitedMs;
     private CallObservation first;
@@ -78,12 +79,22 @@ public final class PlacedCall {
     public synchronized PlacedCall plannedAtSelection() {
         PlacedCall planned = new PlacedCall(server, model, decision.plannedAtSelection(), build);
         planned.work(work);
+        planned.modelReason(modelReason);
         return planned;
     }
 
     /** The kind of work this call does: see {@link AgentWork}. */
     public synchronized void work(String word) {
         work = word;
+    }
+
+    /**
+     * Why the model was chosen among the candidates, from the quality blend: for example
+     * {@code review-measured+35 (n=12)}, {@code size+50 (no evidence)} or {@code explore}. It
+     * is recorded with the placement's reason.
+     */
+    public synchronized void modelReason(String reason) {
+        modelReason = reason == null ? "" : reason;
     }
 
     /** The call waited {@code ms} for capacity before it was placed. */
@@ -178,8 +189,17 @@ public final class PlacedCall {
         }
     }
 
+    /** Why the model was chosen when that is known, then the placement's reason, so a long placement reason never cuts it. */
+    private String reasonWithModelChoice() {
+        String placement = decision.reason();
+        if (modelReason.isEmpty()) {
+            return placement;
+        }
+        return placement.isEmpty() ? "model: " + modelReason : "model: " + modelReason + "; " + placement;
+    }
+
     private void putDetail(Map<String, Object> m) {
-        String reason = decision.reason();
+        String reason = reasonWithModelChoice();
         if (!reason.isEmpty()) {
             m.put("reason", reason.length() <= REASON_MAX_CHARS ? reason : reason.substring(0, REASON_MAX_CHARS));
         }

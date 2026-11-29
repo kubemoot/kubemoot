@@ -27,8 +27,9 @@ a cluster owner supplies one.
 
 The catalog's labels describe a model's size, its context window, and its abilities. They do
 not describe measured quality for a kind of work, such as a model that reviews well compared
-with one that gathers well. A crew cannot yet ask for that. It asks for the abilities and the
-size it needs, and the scheduler matches those.
+with one that gathers well. A crew never asks for that either: it asks for the abilities and
+the size it needs, and Kubemoot [learns how well each model build does each kind of work](#measured-quality-per-kind-of-work)
+and weighs that against the size at each call.
 
 Kubemoot composes capability from **many small models** rather than one large one,
 and it binds an agent to a model **as late as possible**. Two ideas make that work:
@@ -56,12 +57,10 @@ about any model. With no word, Kubemoot derives one from the agent's discuss rol
 phase: a worker in evaluation gathers, an analyst in review reviews, the coordinator in
 synthesis answers, and a triage call triages.
 
-Today the word is recorded and not yet used for placement. Every model call carries it on
-its placement record, and the discussion receipt shows it on each agent's line next to the
-model it used, so what a model did is kept with how well it did it. The scheduler's choice
-of model does not read it yet. The purpose is that quality can later be measured per kind of
-work, since one model may gather well and review poorly, and the scheduler can then match a
-model to the work.
+The word is recorded on every model call, and the discussion receipt shows it on each
+agent's line next to the model it used. The scheduler also reads it: at each call it scores
+the available models by what was [measured about them for that kind of work](#measured-quality-per-kind-of-work),
+since one model may gather well and review poorly.
 
 One limit applies until finer words exist: all of a coordinator's non-triage calls (mulling, advisory and synthesis) are recorded as `answer`, and a declared word applies to all of an agent's non-triage calls, so data kept per kind of work mixes those calls.
 
@@ -132,6 +131,63 @@ takes the first that succeeds:
 
 If none of these has room, the agent waits (see below). The model a call actually ran
 on is recorded on its signal as `metadata.model`, next to `metadata.server`.
+
+### Measured quality per kind of work
+
+Size is a starting guess. A model of medium size may review far better than a large one, and
+gather worse, so Kubemoot measures instead of assuming.
+
+**What is measured.** A [fitness scenario](../../reference/crewfitnesssuite/#model-quality-evidence)
+can declare the kind of work it tests (`TESTS review`). Its own deterministic assertions are
+the rule of rightness, and for `review` one asserts that a reviewer flagged the planted claim.
+Each run records, for every model build that did that work in the run, one result: right or not.
+A build is the model's weights (a repository, revision and quantization, or an Ollama tag and
+digest), the same whichever server or accelerator serves them. A run in which no build is known
+for that work records nothing and says so in its status.
+
+**Where it is kept.** In the NATS KV bucket `kubemoot_model_quality`, one entry per build and
+kind of work, key `<build id>.<work>`: the number of results, how many were right, when it was
+last written, and the latest 20 results. It has no expiry. It is keyed by build and never by
+server or accelerator, because accelerators come and go: when the server that hosted a build
+leaves, the build keeps its evidence, and when a server brings the build back its evidence
+applies at once.
+
+**How it blends.** At each call the runtime scores every model an available server hosts, for
+the call's kind of work. A model with no results keeps its size score. A model with results
+gets `(1 - weight) x size + weight x measured`, where `measured` is the share of its results
+that were right, scaled to the size score's range (0 up to the highest size score among the
+candidates), and `weight` is `min(1, results / minResults)`. So measured quality takes over
+gradually and fully at `minResults` results, 10 by default; a crew's `CrewSchedulingPolicy`
+sets it with `spec.qualityEvidence.minResults`. The best blended score becomes the preferred
+model, and the quality tolerance and the placement order above apply to the blended scores.
+The runtime reads the bucket into a cache it refreshes every minute in the background, never per
+call, and the operator's static candidate list is not touched: measured quality never moves into
+the candidate list, so a server joining or leaving changes only which models are available.
+
+**When the best is absent.** Only models an available server hosts are candidates. If the
+build that reviews best is on no server now, the next best available build is used, by the
+same evidence, and a build with no evidence keeps its size score.
+
+**Exploration.** A model with too little evidence never gets any if it is never picked. So with a
+small chance per call (`spec.qualityEvidence.exploreRate`, 0.05 by default, 0 turns it off), a call
+whose kind of work is `gather` or `calculate`, work a peer reviews, is placed on the best-scored model
+with fewer than `minResults` results, with the measured best kept as the fallback. It is never done
+for `answer`, `review` or `triage`: those builds are compared in deliberate fitness runs, not on a
+person's question. The draw is taken for the placement of a call; a call that waits for capacity and
+is placed again draws again.
+
+**Every pick says why.** The reason is logged and recorded with the placement's reason on the call
+and the discussion receipt, in the form `model: <reason>; <placement reason>`:
+
+| Reason | Meaning |
+|--------|---------|
+| `review-measured+35 (n=12)` | The model's results for `review` decided it: 35 points on the size score's range, from 12 results. |
+| `review-blend+77 (n=4 of 10)` | Fewer results than `minResults`: the blend of size and measurement, 77 points. |
+| `size+50 (no evidence)` | The model has no results for this kind of work; its size score decided. |
+| `explore` | The call was in the exploration draw and the model has too little evidence. |
+
+A build can differ between two servers that serve the same model name; the runtime uses the build
+the first ready server hosting the model publishes.
 
 ### The quality tolerance
 
