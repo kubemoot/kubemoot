@@ -1,5 +1,6 @@
 package ai.kubemoot.agent.nats;
 
+import ai.kubemoot.agent.modelserver.AgentWork;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
@@ -141,7 +142,7 @@ final class DiscussionReceipt {
         line.signal = signal;
         line.at = at;
         line.reason = reasonOf(signal, meta);
-        if (meta != null && meta.hasNonNull("work")) {
+        if (meta != null && AgentWork.WORDS.contains(meta.path("work").asText())) {
             line.work = meta.get("work").asText();
         }
         if (meta != null) {

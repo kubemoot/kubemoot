@@ -2207,7 +2207,7 @@ public class ChatService {
         var model = chatModelPool.streamingForEndpoint(engineFor(pick.serverName()), pick.endpoint(),
                 pick.modelName(), agentTemperature(), maxTokens,
                 SIMPLE_CALL_TIMEOUT, properties.model().think().orElse(null));
-        var context = callContext(pick.serverName(), pick.modelName(),
+        var context = callContextTaggingWork(pick.serverName(), pick.modelName(),
                 CallObservation.KIND_SIMPLE, pick.coldLoad(), pick.call());
         lastSimpleCall.set(LastSimpleCall.NONE);
         var timed = sendTimed(model, messages, SIMPLE_CALL_TIMEOUT, context);
@@ -2267,7 +2267,7 @@ public class ChatService {
      * performance history; the bare model when nothing records or the pick is static.
      */
     private ChatModel observed(MullingPick pick, String kind) {
-        var context = callContext(pick.serverName(), pick.modelName(), kind, pick.coldLoad(), pick.call());
+        var context = callContextTaggingWork(pick.serverName(), pick.modelName(), kind, pick.coldLoad(), pick.call());
         return context == null ? pick.model()
                 : new ai.kubemoot.agent.modelserver.ObservedChatModel(pick.model(), performanceHistory, context);
     }
@@ -2280,10 +2280,11 @@ public class ChatService {
     }
 
     /**
-     * Where a call is placed, read once as it starts; null when nothing records or no
+     * Where a call is placed, read once as it starts. It also stamps the placed call with
+     * its kind of work, the one point where the call and its kind are bound; null when nothing records or no
      * server was chosen (the static fallback).
      */
-    private ai.kubemoot.agent.modelserver.CallContext callContext(String server, String model, String kind,
+    private ai.kubemoot.agent.modelserver.CallContext callContextTaggingWork(String server, String model, String kind,
                                                                 boolean coldLoad,
                                                                 ai.kubemoot.agent.modelserver.PlacedCall call) {
         if (call != null) {
@@ -2372,7 +2373,7 @@ public class ChatService {
         // triageEndpoint only when the scheduler cannot decide (NATS down, no fit).
         TriagePlacement placement = pickTriagePlacement(systemPrompt, conversation);
         String endpoint = placement.endpoint();
-        var observedCall = callContext(placement.pickedServer(), placement.model(),
+        var observedCall = callContextTaggingWork(placement.pickedServer(), placement.model(),
                 CallObservation.KIND_TRIAGE, placement.coldLoad(), placement.call());
 
         Duration timeout = Duration.ofSeconds(properties.triageModel().timeoutSeconds());

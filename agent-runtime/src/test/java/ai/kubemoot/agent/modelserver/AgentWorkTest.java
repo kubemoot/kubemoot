@@ -53,4 +53,22 @@ class AgentWorkTest {
         assertEquals("review", AgentWork.effective("summarize", "analyst", false, false));
         assertEquals("gather", AgentWork.effective("qwen3:14b", "tooler", false, false));
     }
+
+    private static java.util.List<String> enumAt(com.fasterxml.jackson.databind.JsonNode node) {
+        var words = new java.util.ArrayList<String>();
+        node.path("enum").forEach(w -> words.add(w.asText()));
+        return words;
+    }
+
+    @Test
+    void theBusSchemasListTheSameWords_theOperatorTestChecksTheCrdAgainstThem() throws Exception {
+        var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+        var schemas = java.nio.file.Path.of("..", "operator", "pkg", "bus", "schema");
+        var call = mapper.readTree(schemas.resolve("placement-call.json").toFile());
+        var metadata = mapper.readTree(schemas.resolve("discussion-metadata.json").toFile());
+        assertEquals(AgentWork.WORDS, enumAt(call.path("properties").path("work")), "placement-call.json");
+        assertEquals(AgentWork.WORDS, enumAt(metadata.path("properties").path("work")), "discussion-metadata.json work");
+        assertEquals(AgentWork.WORDS, enumAt(metadata.path("definitions").path("ReceiptAgent")
+                .path("properties").path("work")), "the receipt agent line");
+    }
 }
