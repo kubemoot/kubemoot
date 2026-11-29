@@ -44,6 +44,9 @@ type scenarioRollup struct {
 	assertionsPassed int32
 	assertionsTotal  int32
 	inventedRuns     int32
+	tests            string
+	qualityRecorded  int32
+	qualityMissed    int32
 	failureReason    string
 }
 
@@ -57,6 +60,21 @@ func (a *scenarioRollup) add(r IterationResult) {
 	}
 	if a.failureReason == "" {
 		a.failureReason = iterationFailureReason(r)
+	}
+	a.addQuality(r.Quality)
+}
+
+// addQuality counts an iteration's quality evidence: written, or declared and not
+// written. An iteration of a scenario that declares no work adds nothing.
+func (a *scenarioRollup) addQuality(q *kubemootv1alpha1.CrewFitnessQuality) {
+	if q == nil {
+		return
+	}
+	a.tests = q.Work
+	if q.Recorded {
+		a.qualityRecorded++
+	} else {
+		a.qualityMissed++
 	}
 }
 
@@ -103,6 +121,9 @@ func (a *scenarioRollup) result(name string) kubemootv1alpha1.SuiteScenarioResul
 	out.AssertionsPassed = a.assertionsPassed
 	out.AssertionsTotal = a.assertionsTotal
 	out.InventedNameRuns = a.inventedRuns
+	out.Tests = a.tests
+	out.QualityRecorded = a.qualityRecorded
+	out.QualityUnrecorded = a.qualityMissed
 	out.FailureReason = a.failureReason
 	out.PassRate = ptr.To(passRatePercent(out.Passed, out.Iterations))
 	out.PassAllK = ptr.To(passAllKPercent(out.Passed, out.Iterations))
@@ -150,12 +171,16 @@ func addInventedCounts(store objectStore, suite *kubemootv1alpha1.CrewFitnessSui
 // status row. The rows are rolled up by scenarioResults, the one place that counts
 // iterations, and only the count is copied.
 func setInventedCounts(suite *kubemootv1alpha1.CrewFitnessSuite, results []IterationResult) {
-	runs := map[string]int32{}
+	rows := map[string]kubemootv1alpha1.SuiteScenarioResult{}
 	for _, row := range scenarioResults(suite.Spec.Scripts, results) {
-		runs[row.Name] = row.InventedNameRuns
+		rows[row.Name] = row
 	}
 	for i := range suite.Status.Scenarios {
-		suite.Status.Scenarios[i].InventedNameRuns = runs[suite.Status.Scenarios[i].Name]
+		row := rows[suite.Status.Scenarios[i].Name]
+		suite.Status.Scenarios[i].InventedNameRuns = row.InventedNameRuns
+		suite.Status.Scenarios[i].Tests = row.Tests
+		suite.Status.Scenarios[i].QualityRecorded = row.QualityRecorded
+		suite.Status.Scenarios[i].QualityUnrecorded = row.QualityUnrecorded
 	}
 }
 

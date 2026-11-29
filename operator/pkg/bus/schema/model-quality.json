@@ -1,0 +1,44 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "ModelQuality",
+  "description": "An entry in the kubemoot_model_quality bucket: how often one model build did one kind of work right, as fitness scenarios with known answers judged it. Key: <build id>.<work>, the build id escaped as a key token. It is kept by build, never by server or accelerator, so it survives an accelerator leaving and applies again when the build returns. The scheduler blends it with a model's size score by count.",
+  "type": "object",
+  "required": ["build", "work", "count", "right", "lastUpdated"],
+  "properties": {
+    "build": {
+      "type": "string",
+      "description": "The build id (see model-build.json)."
+    },
+    "work": {
+      "$ref": "work.json",
+      "description": "The kind of work the results are for."
+    },
+    "count": {
+      "type": "integer",
+      "description": "How many results have been recorded for the build and the kind of work."
+    },
+    "right": {
+      "type": "integer",
+      "description": "How many of them were right."
+    },
+    "lastUpdated": {
+      "type": "integer",
+      "description": "When the entry was last written, epoch milliseconds."
+    },
+    "recent": {
+      "type": "array",
+      "description": "The most recent results, oldest first; a writer keeps at most 20.",
+      "items": {
+        "type": "object",
+        "required": ["at", "right"],
+        "properties": {
+          "at": { "type": "integer", "description": "When the result was recorded, epoch milliseconds." },
+          "right": { "type": "boolean", "description": "Whether the work was right." },
+          "source": { "type": "string", "description": "What judged it, such as the fitness scenario's name." }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false
+}

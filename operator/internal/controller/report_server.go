@@ -56,6 +56,10 @@ type transcriptDoc struct {
 	// InventedNames are the names the answer asserts that no tool result of the
 	// run held, as the fitness runner checked them (empty when none or not checked).
 	InventedNames []string `json:"inventedNames"`
+
+	// Quality is what the run did for the model quality evidence, as the runner
+	// recorded it; nil when the scenario declares no kind of work it tests.
+	Quality *kubemootv1alpha1.CrewFitnessQuality `json:"quality,omitempty"`
 }
 
 // transcriptAssertion is one assertion result in a persisted transcript.
@@ -167,6 +171,7 @@ func iterationFromTranscript(suite *kubemootv1alpha1.CrewFitnessSuite, key strin
 		Synthesis:     synthesis,
 		Calls:         callsFromEvents(doc.Events),
 		InventedNames: doc.InventedNames,
+		Quality:       doc.Quality,
 		Question:      doc.Question,
 		Correctness:   correctnessScore(passed, total),
 		Adherence:     adherenceScore(doc.Events),

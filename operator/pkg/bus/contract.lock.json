@@ -1,5 +1,5 @@
 {
-  "version": "2.12.0",
+  "version": "2.13.0",
   "surface": {
     "agent-activity.json#": {
       "type": "object"
@@ -1744,6 +1744,52 @@
     },
     "model-lifecycle-request.json#/ticketId": {
       "type": "string"
+    },
+    "model-quality.json#": {
+      "type": "object",
+      "constraints": {
+        "additionalProperties": "false"
+      }
+    },
+    "model-quality.json#/build": {
+      "type": "string",
+      "required": true
+    },
+    "model-quality.json#/count": {
+      "type": "integer",
+      "required": true
+    },
+    "model-quality.json#/lastUpdated": {
+      "type": "integer",
+      "required": true
+    },
+    "model-quality.json#/recent": {
+      "type": "array"
+    },
+    "model-quality.json#/recent[]": {
+      "type": "object",
+      "constraints": {
+        "additionalProperties": "false"
+      }
+    },
+    "model-quality.json#/recent[]/at": {
+      "type": "integer",
+      "required": true
+    },
+    "model-quality.json#/recent[]/right": {
+      "type": "boolean",
+      "required": true
+    },
+    "model-quality.json#/recent[]/source": {
+      "type": "string"
+    },
+    "model-quality.json#/right": {
+      "type": "integer",
+      "required": true
+    },
+    "model-quality.json#/work": {
+      "required": true,
+      "ref": "work.json"
     },
     "onboarding-deployed.json#": {
       "type": "object"

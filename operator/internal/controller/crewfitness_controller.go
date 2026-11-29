@@ -41,6 +41,10 @@ import (
 const (
 	fitnessResultAnnotation = "kubemoot.ai/fitness-result"
 
+	// fitnessQualityAnnotation carries what the runner did for the model quality
+	// evidence (a CrewFitnessQuality).
+	fitnessQualityAnnotation = "kubemoot.ai/fitness-quality"
+
 	// envNATSURL is the env var carrying the NATS address to the runner.
 	envNATSURL = "NATS_URL"
 	// dropAllCapability drops every Linux capability from the runner container.
@@ -271,6 +275,7 @@ func (r *CrewFitnessReconciler) checkJob(ctx context.Context, cf *kubemootv1alph
 		cf.Status.Error = reason
 	} else {
 		r.loadAssertionResults(cf, job)
+		loadQuality(cf, job)
 		r.determinePhase(cf, job, isComplete, isFailed)
 	}
 
@@ -312,6 +317,19 @@ func (r *CrewFitnessReconciler) loadAssertionResults(cf *kubemootv1alpha1.CrewFi
 	var assertions []kubemootv1alpha1.AssertionResult
 	if err := json.Unmarshal([]byte(resultJSON), &assertions); err == nil {
 		cf.Status.Assertions = assertions
+	}
+}
+
+// loadQuality copies what the runner recorded about the model quality evidence from
+// the Job's annotation to the status. An absent or unreadable annotation leaves it empty.
+func loadQuality(cf *kubemootv1alpha1.CrewFitness, job *batchv1.Job) {
+	raw, ok := job.Annotations[fitnessQualityAnnotation]
+	if !ok {
+		return
+	}
+	var q kubemootv1alpha1.CrewFitnessQuality
+	if err := json.Unmarshal([]byte(raw), &q); err == nil && q.Work != "" {
+		cf.Status.Quality = &q
 	}
 }
 

@@ -329,6 +329,9 @@ One row per distinct `testRef`, in the order of `spec.scripts`. A script with no
 | `passAllK` | The chance that all k iterations pass, 0 to 100, rounded. See [Consistency](#consistency-pass-and-pass-k). |
 | `checkScenario` | `true` when at least three iterations finished and none passed. See [Consistency](#consistency-pass-and-pass-k). |
 | `inventedNameRuns` | Finished iterations whose answer named a resource that no tool result of the run held (see [Invented names](#invented-names)). Counted from the run's transcripts when the suite is terminal; absent when none. |
+| `tests` | The kind of work the scenario declares it tests (see [Model quality evidence](#model-quality-evidence)); absent when it declares none. |
+| `qualityRecorded` | Finished iterations that wrote a result to the model quality evidence. |
+| `qualityUnrecorded` | Finished iterations of a scenario that declares its work but wrote nothing, because no model build was known for that work in the run. |
 
 On a re-judge suite the rows come from the copied transcripts, with the durations of the source run.
 
@@ -444,6 +447,28 @@ The status carries summaries. The per-iteration transcripts (question, answer, e
 ### Size bound
 
 Status is stored in etcd with the rest of the object, so both lists are capped at 300 entries (the first 300 distinct `testRef` values in spec order), scenario names at 253 bytes, and reasons at 200 characters (failure reasons at 160). The API server rejects a longer list. `judged`, `total`, `mean`, and `zeros` always cover every scenario, so `judged` greater than the length of `scores` means the list was cut. A `testRef` longer than 253 bytes is cut in status, so keep names shorter than that to keep them distinct. For 300 scenarios with 30-character names and full reasons, the two lists take about 125 KiB (failure reasons add up to 190 KiB if every scenario has one); at the field maximums (253-byte names, reasons of 200 four-byte characters, failure reasons of 160) they take under 650 KiB, well below the 1 MiB an object should stay under. A suite with inline `testContent` also stores its scripts in the spec, so keep very large script sets in a ConfigMap.
+
+## Model quality evidence
+
+A scenario can say which kind of work it tests, so a run teaches Kubemoot how well a model build does that work. The declaration is one word from the shared vocabulary of [kinds of work](../../concepts/models-and-scheduling/#a-kind-of-work-is-declared-never-a-model): `TESTS review` in an ADL scenario, or `Tests: review` in a Markdown one. A scenario never names a model.
+
+**What is right.** The scenario's own deterministic assertions are the rule: an iteration whose assertions all passed is right, and one with a failed assertion is not. For `review`, the assertion `a reviewer signals concern OR question OR block` checks that an agent whose work is `review` flagged the planted claim. It reads each agent's work and last signal from the receipt on the `done` event, and every `finding` event of such an agent. Name the signals the scenario accepts; an assertion that names none fails with an assertion error.
+
+**Which builds.** After an answered iteration the runner reads the calls of the receipt that did the declared work and takes the distinct model build ids of those calls (`work` and `build` on each placed call). It writes one result for each build. The key is the build, never the server or the accelerator, so the evidence applies whichever server serves those weights, and it stays when the accelerator leaves.
+
+**A run with no known build writes nothing.** When no call of the declared work reported a build (a server that publishes none), the run writes nothing and says so: `status.quality` of the `CrewFitness` and the row counters `qualityRecorded` and `qualityUnrecorded` of the suite carry `recorded: false` and a note. Calls with an unknown build, in a run where other calls had one, are left out of the count and named in the note. A scenario that declares a word outside the vocabulary also writes nothing, and says so.
+
+**Where it is kept.** The NATS KV bucket `kubemoot_model_quality`, created by the install's bootstrap job with no expiry (`--ttl=0`). One entry per model build and kind of work, key `<build id>.<work>` with the build id escaped as every key token is (`hf:Qwen/Qwen3.8-27B@abc#awq` becomes `hf_3aQwen_2fQwen3_2e8-27B_40abc_23awq`):
+
+```json
+{"build": "hf:Qwen/Qwen3.8-27B@abc#awq", "work": "review", "count": 12, "right": 9,
+ "lastUpdated": 1791000000000,
+ "recent": [{"at": 1790999990000, "right": true, "source": "peer-errors.adl"}]}
+```
+
+`count` is the results recorded, `right` how many were right, and `recent` the latest 20 results, oldest first. The entry is updated with a compare-and-set, so runs that finish together do not lose each other's result. The scheduler reads it at call time ([How a model is chosen](../../concepts/models-and-scheduling/#how-a-model-is-chosen)). It holds nothing of any crew's: the scenario's name is the only text.
+
+Only suite iterations write evidence: they are the runs the operator gives the message bus address. A standalone `CrewFitness` does not.
 
 ## Pause, resume and stop
 

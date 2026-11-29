@@ -142,6 +142,11 @@ func run() error {
 		return fmt.Errorf("patch job annotation with results: %w", err)
 	}
 
+	// Quality evidence: a scenario that declares the work it tests writes one result
+	// per model build that did that work. Best-effort; before the transcript so the
+	// transcript says what was recorded.
+	recordQuality(ctx, ft, outcome, testFile, namespace, jobName)
+
 	// Capture the full discussion transcript to NATS Object Store (suite
 	// iterations only; best-effort — never fails the run). Drill-down data for
 	// the merged Fitness dashboard.
@@ -155,6 +160,24 @@ func run() error {
 	// NOT re-run a scenario that already produced a real answer.
 	fmt.Println(verdict(results))
 	return nil
+}
+
+// recordQuality writes the run's quality evidence and names what it did on the Job,
+// where the operator reads it into status. It never fails the run.
+func recordQuality(
+	ctx context.Context, ft fitnessscript.FitnessTest, outcome *RunOutcome, testFile, namespace, jobName string,
+) {
+	outcome.Quality = recordQualityEvidence(ft, outcome, testFile, os.Getenv("NATS_URL"))
+	if outcome.Quality == nil {
+		return
+	}
+	blob, err := json.Marshal(outcome.Quality)
+	if err == nil {
+		err = patchJobAnnotationKey(ctx, namespace, jobName, fitnessQualityAnnotation, string(blob))
+	}
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "[fitness-runner] WARNING: record quality evidence on the Job: %v\n", err)
+	}
 }
 
 // recordRefusal names on the Job why the crew refused the runner, and ends the run with

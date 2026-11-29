@@ -500,6 +500,25 @@ type SuiteScenarioResult struct {
 	// +optional
 	InventedNameRuns int32 `json:"inventedNameRuns,omitempty"`
 
+	// Tests is the kind of work the scenario declares it tests (gather,
+	// calculate, review, answer or triage); absent when it declares none. Its own
+	// assertions are the rule of rightness for that work.
+	// +optional
+	// +kubebuilder:validation:MaxLength=32
+	Tests string `json:"tests,omitempty"`
+
+	// QualityRecorded counts the finished iterations that wrote a result to the
+	// model quality evidence (the kubemoot_model_quality bucket).
+	// +optional
+	QualityRecorded int32 `json:"qualityRecorded,omitempty"`
+
+	// QualityUnrecorded counts the finished iterations of a scenario that declares
+	// the work it tests but wrote nothing, because no model build was known for
+	// that work in the run. The CrewFitness status of an iteration says why while
+	// it exists; the transcript keeps the reason.
+	// +optional
+	QualityUnrecorded int32 `json:"qualityUnrecorded,omitempty"`
+
 	// PassRate is the share of the finished trials that passed, 0 to 100,
 	// rounded. Absent until a trial finishes.
 	// +optional

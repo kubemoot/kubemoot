@@ -181,6 +181,13 @@ spec:
               # the ModelServer is deleted, and a calibration reset forgets them.
               kv_bucket kubemoot_scheduler_performance --ttl=0 --history=1 --max-value-size=32KiB --max-bucket-size=64MiB
 
+              # kubemoot_model_quality - how often each model build did each kind of work right,
+              # as fitness scenarios with known answers judged it, key <build id>.<work>. One
+              # entry holds counts and the last 20 results (about 2 KiB). It is learning about
+              # models, kept by build and never by server, so it has no expiry (--ttl=0): an
+              # accelerator leaving does not forget what its model was measured to do.
+              kv_bucket kubemoot_model_quality --ttl=0 --history=1 --max-value-size=8KiB --max-bucket-size=16MiB
+
               # kubemoot_placement_leader - the placement service's leader lease. The leader renews
               # its key within the TTL; if it stops, the key expires and a standby takes over.
               # Small values (the holder identity). The TTL is placementService.leaseSeconds.

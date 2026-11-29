@@ -113,6 +113,16 @@
 			"defaultMaxBytes": 67108864
 		},
 		{
+			"name": "kubemoot_model_quality",
+			"kind": "kv",
+			"holds": "How often each model build did each kind of work right, from fitness runs",
+			"peoplesData": "no",
+			"owner": "system-learning",
+			"crewKey": null,
+			"crewPolicy": null,
+			"defaultMaxBytes": 16777216
+		},
+		{
 			"name": "kubemoot_crew_resumes",
 			"kind": "kv",
 			"holds": "What each crew's agents and skills offer",

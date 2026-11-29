@@ -1,0 +1,154 @@
+/*
+Copyright 2026.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package fitnessscript
+
+import (
+	"fmt"
+	"regexp"
+	"strings"
+)
+
+// WorkReview is the kind of work whose agents check other agents' findings.
+const WorkReview = "review"
+
+// workWords is the vocabulary of kinds of work (work.json in the bus contract).
+var workWords = []string{"gather", "calculate", "review", "answer", "triage"}
+
+// ValidWork reports whether word is one of the kinds of work.
+func ValidWork(word string) bool {
+	for _, w := range workWords {
+		if w == word {
+			return true
+		}
+	}
+	return false
+}
+
+// signalWord matches the signal names a reviewer assertion may list.
+var signalWord = regexp.MustCompile(`\b(agree|concern|question|block|stand_aside|failure)\b`)
+
+// classifyReviewerSignals matches `a reviewer signals concern OR question OR
+// block`: an agent whose work is review sent one of the listed signals.
+func classifyReviewerSignals(text, lower string) (Assertion, bool) {
+	i := strings.Index(lower, "reviewer")
+	if i < 0 || !strings.Contains(lower[i:], "signals") {
+		return Assertion{}, false
+	}
+	after := lower[i+strings.Index(lower[i:], "signals")+len("signals"):]
+	return Assertion{Raw: text, Kind: KindReviewerSignals, Terms: signalWord.FindAllString(after, -1)}, true
+}
+
+// evalReviewerSignals passes when an agent whose work is review sent one of the
+// assertion's signals. Which agents reviewed, and their last signal, come from the
+// receipt on the done event; every finding event of such an agent counts too.
+func evalReviewerSignals(a Assertion, events []SignalEvent) AssertionResult {
+	if len(a.Terms) == 0 {
+		return AssertionResult{Raw: a.Raw, Passed: false,
+			Message: "assertion error: the assertion names no signal (concern, question or block)"}
+	}
+	receipt := lastReceipt(events)
+	if receipt == nil {
+		return AssertionResult{Raw: a.Raw, Passed: false,
+			Message: "no receipt on the done event, so no agent is known to have reviewed"}
+	}
+	reviewers := reviewersOf(receipt)
+	if len(reviewers) == 0 {
+		return AssertionResult{Raw: a.Raw, Passed: false, Message: "no agent did the work review"}
+	}
+	if agent, sig, ok := firstReviewerSignal(a.Terms, reviewers, events); ok {
+		return reviewerPassed(a, agent, sig)
+	}
+	return AssertionResult{Raw: a.Raw, Passed: false,
+		Message: fmt.Sprintf("no reviewer signalled %s (%d reviewer(s))", strings.Join(a.Terms, ", "), len(reviewers))}
+}
+
+// reviewersOf maps each agent of the receipt whose work is review to its last signal.
+func reviewersOf(receipt *EventReceipt) map[string]string {
+	reviewers := map[string]string{}
+	for _, ag := range receipt.Agents {
+		if ag.Work == WorkReview {
+			reviewers[ag.Agent] = ag.Signal
+		}
+	}
+	return reviewers
+}
+
+// firstReviewerSignal finds a reviewer whose last signal, or any finding event, is
+// one of terms.
+func firstReviewerSignal(
+	terms []string, reviewers map[string]string, events []SignalEvent,
+) (agent, signal string, ok bool) {
+	for name, sig := range reviewers {
+		if hasTerm(terms, sig) {
+			return name, sig, true
+		}
+	}
+	for _, ev := range events {
+		if _, isReviewer := reviewers[ev.Agent]; isReviewer && ev.Type == "finding" && hasTerm(terms, ev.Signal) {
+			return ev.Agent, ev.Signal, true
+		}
+	}
+	return "", "", false
+}
+
+func reviewerPassed(a Assertion, agent, signal string) AssertionResult {
+	return AssertionResult{Raw: a.Raw, Passed: true,
+		Message: fmt.Sprintf("reviewer %s signalled %s", agent, signal)}
+}
+
+func hasTerm(terms []string, signal string) bool {
+	for _, t := range terms {
+		if t == signal {
+			return true
+		}
+	}
+	return false
+}
+
+// lastReceipt is the receipt of the last done event that carries one.
+func lastReceipt(events []SignalEvent) *EventReceipt {
+	for i := len(events) - 1; i >= 0; i-- {
+		if events[i].Type == "done" && events[i].Receipt != nil {
+			return events[i].Receipt
+		}
+	}
+	return nil
+}
+
+// WorkBuilds returns the distinct build ids of the calls that did the given kind
+// of work, in call order, and how many of those calls reported no build.
+func WorkBuilds(events []SignalEvent, work string) (builds []string, unknown int) {
+	receipt := lastReceipt(events)
+	if receipt == nil {
+		return nil, 0
+	}
+	seen := map[string]bool{}
+	for _, c := range receipt.Calls {
+		if c.Work != work {
+			continue
+		}
+		if c.Build == nil || c.Build.ID == "" {
+			unknown++
+			continue
+		}
+		if !seen[c.Build.ID] {
+			seen[c.Build.ID] = true
+			builds = append(builds, c.Build.ID)
+		}
+	}
+	return builds, unknown
+}

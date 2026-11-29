@@ -126,6 +126,9 @@ type IterationResult struct {
 	// of the run held. Empty when none, or when the run's tool results were not
 	// captured. A flag only: no score reads it.
 	InventedNames []string
+	// Quality is what the run did for the model quality evidence; nil when the
+	// scenario declares no kind of work it tests.
+	Quality *kubemootv1alpha1.CrewFitnessQuality
 }
 
 // HarvestIterationResults extracts an IterationResult per child CrewFitness
@@ -153,6 +156,7 @@ func HarvestIterationResults(children []kubemootv1alpha1.CrewFitness) []Iteratio
 			AssertionsTotal:  total,
 			Assertions:       c.Status.Assertions,
 			Error:            c.Status.Error,
+			Quality:          c.Status.Quality,
 			// No event stream on the harvest path: don't gate quality, and mark
 			// participation + selectivity unknown (-1) so they're skipped in the mean.
 			ConsensusOK:   true,
