@@ -19,6 +19,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -28,6 +29,7 @@ class OnboardingSubscriberTest {
     private static AgentProperties properties() {
         var props = mock(AgentProperties.class, Answers.RETURNS_DEEP_STUBS);
         when(props.onboarding().mode()).thenReturn(true);
+        when(props.agentName()).thenReturn("onboarding");
         when(props.discuss().channels()).thenReturn(Optional.of("general"));
         return props;
     }
@@ -100,5 +102,41 @@ class OnboardingSubscriberTest {
 
         verify(conn).closeDispatcher(first);
         verify(conn, org.mockito.Mockito.never()).closeDispatcher(second);
+    }
+
+    private static final String SYSTEM_PROMPT = "DEFINE DOMAIN onboarding";
+
+    private static ChatService chatReplying() {
+        var chat = mock(ChatService.class);
+        when(chat.agentSystemPrompt()).thenReturn(SYSTEM_PROMPT);
+        when(chat.simpleLlmCall(anyString(), anyString())).thenReturn("proposal");
+        return chat;
+    }
+
+    private static String message(String type, String content, String extra) {
+        return "{\"messageType\":\"" + type + "\",\"threadId\":\"t1\",\"agentName\":\"user\","
+                + "\"messageId\":\"m-" + type + "\",\"content\":\"" + content + "\"" + extra + "}";
+    }
+
+    @Test
+    void aGap_isHandedToTheModelAsFactsUnderTheAgentsOwnPrompt() {
+        var chat = chatReplying();
+        var subscriber = new OnboardingSubscriber(provider(null), chat, properties());
+
+        subscriber.handleMessage("subject.general", message("gap_detected", "is kafka lagging?", ""));
+
+        verify(chat).simpleLlmCall(SYSTEM_PROMPT, "[CAPABILITY GAP]\nQuestion: is kafka lagging?\nChannel: general");
+    }
+
+    @Test
+    void aConsent_waitsForTheAdvisoryThenNamesTheDomainAndLinks() {
+        var chat = chatReplying();
+        var subscriber = new OnboardingSubscriber(provider(null), chat, properties());
+
+        subscriber.handleMessage("subject.general", message("reply", "onboard kafka https://docs.example", ""));
+        verify(chat, never()).simpleLlmCall(anyString(), anyString());
+        subscriber.handleMessage("subject.general", message("advisory_ready", "", ""));
+
+        verify(chat).simpleLlmCall(SYSTEM_PROMPT, "[ONBOARD]\nDomain: kafka\nDocumentation URLs: https://docs.example");
     }
 }

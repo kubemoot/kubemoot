@@ -2659,6 +2659,14 @@ public class ChatService {
         return loadSystemPrompt().contains(text);
     }
 
+    /**
+     * This agent's whole system prompt, with the turn context line after it: what an agent that
+     * answers without tools is given, so its PromptModules govern the call.
+     */
+    public String agentSystemPrompt() {
+        return TurnContext.appendTo(loadSystemPrompt(), turnContextLine(null, null));
+    }
+
     private String loadSystemPrompt() {
         var promptFile = properties.systemPromptFile().orElse("");
         if (!promptFile.isEmpty()) {

@@ -14,6 +14,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -95,5 +96,19 @@ class RtfmSubscriberTest {
         } finally {
             subscriber.stopRetrying();
         }
+    }
+
+    @Test
+    void anOnboardedServer_isHandedToTheAgentAsFactsOnly() {
+        var chat = mock(ChatService.class);
+        var subscriber = new RtfmSubscriber(mock(NatsConnectionProvider.class), chat, rtfmProperties());
+
+        subscriber.handleDeploymentEvent("{\"serverName\":\"kafka-mcp\",\"domain\":\"kafka\","
+                + "\"docUrls\":[\"https://docs.example\"]}");
+
+        var request = org.mockito.ArgumentCaptor.forClass(ChatService.ChatRequest.class);
+        verify(chat).directChat(request.capture());
+        assertEquals("[INDEX DOCS]\nServer: kafka-mcp\nDomain: kafka\nDocumentation URLs: https://docs.example",
+                request.getValue().message());
     }
 }

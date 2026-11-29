@@ -3273,8 +3273,12 @@ public class DiscussionOrchestrator {
     /**
      * Three-tier gap detection: tool-gap vs tooler-gap vs no gap.
      * Only TOOLER agrees count — researcher agrees don't prevent gap detection.
-     * Appends onboarding hints to the response when a gap is detected.
+     * Appends onboarding hints to the response when a gap is detected and the crew has onboarding
+     * enabled; without it the user is not offered a reply nothing would answer.
      */
+    private static final String ONBOARD_DOC_HINT =
+            "You can optionally include a documentation URL: `onboard <domain> <docs-url>`";
+
     // Visible for testing
     String detectAndAppendGapHint(ThreadState state, String response,
                                            long toolerAgrees, String channel) {
@@ -3282,14 +3286,18 @@ public class DiscussionOrchestrator {
 
         if (gapType == GapType.TOOL_GAP) {
             metrics.toolGap();
-            response += "\n\n---\n"
-                      + "To expand coverage for this topic, reply: `onboard <tool-domain>`\n"
-                      + "You can optionally include a documentation URL: `onboard <domain> <docs-url>`";
+            if (properties.onboarding().enabled()) {
+                response += "\n\n---\n"
+                          + "To expand coverage for this topic, reply: `onboard <tool-domain>`\n"
+                          + ONBOARD_DOC_HINT;
+            }
             publishGapDetected(state.threadId, channel, state.userQuery, state.concernSignals, gapType);
         } else if (gapType == GapType.TOOLER_GAP) {
             metrics.toolerGap();
-            response += "\n\n---\nTo add a tooler for this domain, reply: `onboard <domain>`\n"
-                      + "You can optionally include a documentation URL: `onboard <domain> <docs-url>`";
+            if (properties.onboarding().enabled()) {
+                response += "\n\n---\nTo add a tooler for this domain, reply: `onboard <domain>`\n"
+                          + ONBOARD_DOC_HINT;
+            }
             publishGapDetected(state.threadId, channel, state.userQuery, Map.of(), gapType);
         } else if (gapType == GapType.INFRASTRUCTURE_GAP) {
             // Toolers tried to evaluate but their tools failed: an infrastructure problem

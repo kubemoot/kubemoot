@@ -57,10 +57,6 @@ public class OnboardingSubscriber {
 
     // Shared doc-URL hint appended to the onboarding prompt when the user supplies
     // documentation links; %s is the comma-separated URL list.
-    private static final String DOC_URL_HINT_FORMAT =
-            " The user provided documentation URLs: %s. " +
-            "Add annotation kubemoot.ai/doc-urls with these URLs (comma-separated) to the MCPServer CR.";
-
     private final NatsConnectionProvider natsProvider;
     private final ChatService chatService;
     private final AgentProperties properties;
@@ -179,7 +175,8 @@ public class OnboardingSubscriber {
         }
     }
 
-    private void handleMessage(String subject, String data) {
+    // Visible for testing
+    void handleMessage(String subject, String data) {
         try {
             var msg = mapper.readTree(data);
             String messageType = JsonFields.text(msg, FIELD_MESSAGE_TYPE);
@@ -266,35 +263,18 @@ public class OnboardingSubscriber {
 
     private void handleGap(String subject, String threadId, String userQuery, String channel,
                            Map<String, String> concerns) {
-        String prompt;
+        String request;
         if (concerns != null && !concerns.isEmpty()) {
             String toolNeeds = String.join("; ", concerns.values());
-            log.info("Tool gap detected for thread {} — toolers need: {}", threadId, toolNeeds);
-            prompt = String.format(
-                    "TOOL GAP DETECTED. Existing toolers recognized this query but need additional tools. " +
-                    "User asked: \"%s\" (channel: %s). " +
-                    "Toolers reported these needs: %s. " +
-                    "Search MCP registries for a server that provides these capabilities. " +
-                    "If you find one, propose it to the user with consent instructions. " +
-                    "Include the credential requirements if any. " +
-                    "Tip: tell the user they can include documentation links for a smarter tooler, like: " +
-                    "'onboard <domain> https://docs.example.com https://github.com/org/repo'",
-                    userQuery, channel, toolNeeds);
+            log.info("Tool gap detected for thread {} - toolers need: {}", threadId, toolNeeds);
+            request = OnboardingRequests.toolGap(userQuery, channel, toolNeeds);
         } else {
-            log.info("Tooler gap detected for thread {} — no tooler could handle the question", threadId);
+            log.info("Tooler gap detected for thread {} - no tooler could handle the question", threadId);
             LogContent.debug(log, "Thread {} unhandled question: {}", threadId, userQuery);
-            prompt = String.format(
-                    "CAPABILITY GAP DETECTED. The user asked: \"%s\" (channel: %s). " +
-                    "No tooler agent could directly answer this question. " +
-                    "Search MCP registries for a server that could handle this request. " +
-                    "If you find one, propose it to the user with consent instructions. " +
-                    "Include the credential requirements if any. " +
-                    "Tip: tell the user they can include documentation links for a smarter tooler, like: " +
-                    "'onboard <domain> https://docs.example.com https://github.com/org/repo'",
-                    userQuery, channel);
+            request = OnboardingRequests.capabilityGap(userQuery, channel);
         }
 
-        contributeToThread(subject, threadId, prompt);
+        contributeToThread(subject, threadId, request);
     }
 
     private void handleOnboardConsent(String subject, String threadId, String userQuery) {
@@ -326,32 +306,18 @@ public class OnboardingSubscriber {
                 "Setting up a tooler for " + domain + ". This will take a few minutes.");
 
         var proposal = gapDetector.findProposal(domain);
-        String prompt;
+        List<String> allDocUrls = new ArrayList<>(docUrls);
+        String serverName = "";
+        String registryUrl = "";
         if (proposal != null) {
-            List<String> allDocUrls = new ArrayList<>(docUrls);
+            serverName = proposal.serverName();
+            registryUrl = proposal.registryUrl();
             if (proposal.docUrls() != null) {
                 allDocUrls.addAll(proposal.docUrls());
             }
-            String docUrlHint = allDocUrls.isEmpty() ? "" : String.format(
-                    DOC_URL_HINT_FORMAT, String.join(", ", allDocUrls));
-
-            prompt = String.format(
-                    "The user has approved onboarding '%s'. " +
-                    "Previously proposed server: %s from %s. " +
-                    "Create the MCPServer CR now with labels: kubemoot.ai/onboarded=true, kubemoot.ai/domain=%s. " +
-                    "Use transport: stdio.%s",
-                    domain, proposal.serverName(), proposal.registryUrl(), domain, docUrlHint);
             gapDetector.removeProposal(domain);
-        } else {
-            String docUrlHint = docUrls.isEmpty() ? "" : String.format(
-                    DOC_URL_HINT_FORMAT, String.join(", ", docUrls));
-
-            prompt = String.format(
-                    "The user wants to onboard '%s'. Search registries for an MCP server for this domain, " +
-                    "evaluate quality, and create the MCPServer CR with labels: kubemoot.ai/onboarded=true, " +
-                    "kubemoot.ai/domain=%s. Use transport: stdio.%s",
-                    domain, domain, docUrlHint);
         }
+        String prompt = OnboardingRequests.consent(domain, serverName, registryUrl, allDocUrls);
 
         // Publish consent acknowledgement as agree signal so coordinator returns it to user
         String progressContent = "Setting up a tooler for " + domain + ".";
@@ -372,7 +338,7 @@ public class OnboardingSubscriber {
      */
     private String onboardingLlmCall(String threadId, String prompt) {
         try {
-            return chatService.simpleLlmCall(null, prompt);
+            return chatService.simpleLlmCall(chatService.agentSystemPrompt(), prompt);
         } catch (Exception e) {
             log.warn("Onboarding LLM call failed for thread {}: {}", threadId, LogContent.reason(e));
             return null;
