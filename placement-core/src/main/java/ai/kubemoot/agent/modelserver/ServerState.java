@@ -56,6 +56,12 @@ import java.util.Map;
  * calls since ({@link ModelSpeed}). The learned placement policy plans with it.
  * Absent means unknown.
  *
+ * <h3>Model builds</h3>
+ * {@link #modelBuilds} says which weights each model is (repository, revision,
+ * quantization; or Ollama tag and digest), by served name. Evidence about a model is
+ * kept by this build, never by the server or accelerator, which come and go. Absent
+ * means unknown.
+ *
  * <h3>Engine-reported load</h3>
  * {@link #switchCostMs} is how long the operator last saw each model take to become ready.
  * {@link #requestsRunning}, {@link #requestsWaiting} and {@link #kvCacheUsage} are what an
@@ -91,8 +97,39 @@ public record ServerState(
         Integer requestsWaiting,
         Double kvCacheUsage,
         Map<String, Long> switchCostMs,
-        Map<String, String> modelStates
+        Map<String, String> modelStates,
+        Map<String, ModelBuild> modelBuilds
 ) {
+    /**
+     * A state that publishes no model builds: a server whose operator pre-dates
+     * {@link #modelBuilds}, or one whose models nothing declares or reports a build for.
+     */
+    public ServerState(String name, String endpoint, int maxParallel,
+                         int activeCount, int queueDepth, List<String> loadedModels,
+                         boolean ready, String lastProbedAt, long totalVramMiB,
+                         Map<String, Long> loadedModelFootprintsMiB,
+                         Map<String, Long> availableModelFootprintsMiB,
+                         long contextLength, Map<String, Long> loadedModelContextLengths,
+                         Map<String, ModelSpeed> modelSpeeds, String engine,
+                         Map<String, String> modelEndpoints, Integer requestsRunning,
+                         Integer requestsWaiting, Double kvCacheUsage, Map<String, Long> switchCostMs,
+                         Map<String, String> modelStates) {
+        this(name, endpoint, maxParallel, activeCount, queueDepth, loadedModels,
+                ready, lastProbedAt, totalVramMiB, loadedModelFootprintsMiB,
+                availableModelFootprintsMiB, contextLength, loadedModelContextLengths, modelSpeeds, engine,
+                modelEndpoints, requestsRunning, requestsWaiting, kvCacheUsage, switchCostMs, modelStates,
+                Map.of());
+    }
+
+    /**
+     * The build of {@code modelName}: which weights it is, the same on any server. Empty
+     * when the operator published none for it.
+     */
+    public java.util.Optional<ModelBuild> buildOf(String modelName) {
+        if (modelName == null || modelBuilds == null) return java.util.Optional.empty();
+        return java.util.Optional.ofNullable(modelBuilds.get(modelName));
+    }
+
     /** The state a model is in while the operator is about to put it to sleep. */
     public static final String DRAINING = "draining";
 

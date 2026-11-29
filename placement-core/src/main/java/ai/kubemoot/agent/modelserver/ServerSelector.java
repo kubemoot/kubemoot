@@ -1477,7 +1477,8 @@ public class ServerSelector {
                 optionalInt(n, "requestsWaiting"),
                 optionalDouble(n, "kvCacheUsage"),
                 longMapField(n, "switchCostMs"),
-                stringMapField(n, "modelStates")
+                stringMapField(n, "modelStates"),
+                buildsField(n)
         );
     }
 
@@ -1501,6 +1502,23 @@ public class ServerSelector {
             node.fields().forEachRemaining(e -> {
                 if (e.getValue().isTextual()) {
                     out.put(e.getKey(), e.getValue().asText());
+                }
+            });
+        }
+        return out;
+    }
+
+    /** The {@code modelBuilds} object, by model; empty when absent or malformed. An entry with no id is skipped. */
+    static Map<String, ModelBuild> buildsField(JsonNode n) {
+        Map<String, ModelBuild> out = new HashMap<>();
+        JsonNode node = n.path("modelBuilds");
+        if (node.isObject()) {
+            node.fields().forEachRemaining(e -> {
+                JsonNode b = e.getValue();
+                if (b.isObject() && b.path("id").isTextual() && !b.path("id").asText().isEmpty()) {
+                    out.put(e.getKey(), new ModelBuild(b.path("id").asText(), b.path("repo").asText(""),
+                            b.path("revision").asText(""), b.path("quantization").asText(""),
+                            b.path("tag").asText(""), b.path("digest").asText("")));
                 }
             });
         }

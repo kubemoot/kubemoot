@@ -46,15 +46,22 @@ public final class PlacedCall {
     private final String model;
     private final PlacementDecision decision;
     private String work;
+    private final ModelBuild build;
     private long waitedMs;
     private CallObservation first;
     private int requests;
     private Score score;
 
     public PlacedCall(String server, String model, PlacementDecision decision) {
+        this(server, model, decision, null);
+    }
+
+    /** A call whose model has the {@code build} the server published; null when it published none. */
+    public PlacedCall(String server, String model, PlacementDecision decision, ModelBuild build) {
         this.server = server;
         this.model = model;
         this.decision = decision;
+        this.build = build;
     }
 
     /** The call for a placement; null when the placement has no decision to follow. */
@@ -62,12 +69,14 @@ public final class PlacedCall {
         if (placement == null || placement.decision() == null) {
             return null;
         }
-        return new PlacedCall(placement.pick().server().name(), placement.model(), placement.decision());
+        var server = placement.pick().server();
+        return new PlacedCall(server.name(), placement.model(), placement.decision(),
+                server.buildOf(placement.model()).orElse(null));
     }
 
     /** This call as planned at selection: see {@link PlacementDecision#plannedAtSelection}. */
     public synchronized PlacedCall plannedAtSelection() {
-        PlacedCall planned = new PlacedCall(server, model, decision.plannedAtSelection());
+        PlacedCall planned = new PlacedCall(server, model, decision.plannedAtSelection(), build);
         planned.work(work);
         return planned;
     }
@@ -80,6 +89,11 @@ public final class PlacedCall {
     /** The call waited {@code ms} for capacity before it was placed. */
     public synchronized void waited(long ms) {
         waitedMs = Math.max(ms, 0L);
+    }
+
+    /** The build of the model the call ran on, or null when the server published none. */
+    public ModelBuild build() {
+        return build;
     }
 
     /** The policy that placed the call. */
@@ -141,6 +155,9 @@ public final class PlacedCall {
         }
         m.put("model", model);
         m.put("server", server);
+        if (build != null) {
+            m.put("build", build.toMap());
+        }
         m.put("policy", decision.policy());
         if (detailed) {
             putDetail(m);

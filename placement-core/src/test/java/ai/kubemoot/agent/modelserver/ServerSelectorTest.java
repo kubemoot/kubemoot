@@ -1231,4 +1231,30 @@ class ServerSelectorTest {
                 n -> java.util.Set.of("qwen3:14b")), "a load in flight counts");
         assertFalse(ServerSelector.someServerHasAny(List.of(cpu), List.of("qwen3:14b"), n -> null));
     }
+
+    @Test
+    void fromJson_readsTheModelBuilds_andSkipsMalformedEntries() throws Exception {
+        var node = new com.fasterxml.jackson.databind.ObjectMapper().readTree("""
+                {"name":"s","modelBuilds":{
+                  "a":{"id":"hf:r/x@abc1234#awq","repo":"r/x","revision":"abc1234","quantization":"awq"},
+                  "b":{"id":"ollama:b@sha256:aa","tag":"b","digest":"sha256:aa"},
+                  "noid":{"repo":"r/y"},
+                  "junk":"text"}}""");
+
+        var state = ServerSelector.fromJson(node);
+
+        assertEquals("abc1234", state.buildOf("a").orElseThrow().revision());
+        assertEquals("sha256:aa", state.buildOf("b").orElseThrow().digest());
+        assertTrue(state.buildOf("noid").isEmpty(), "an entry with no id names no build");
+        assertTrue(state.buildOf("junk").isEmpty());
+        assertTrue(state.buildOf("unknown").isEmpty());
+        assertTrue(state.buildOf(null).isEmpty());
+    }
+
+    @Test
+    void fromJson_ofAnOperatorThatPublishesNoBuildsHasNone() throws Exception {
+        var node = new com.fasterxml.jackson.databind.ObjectMapper().readTree("{\"name\":\"s\"}");
+
+        assertTrue(ServerSelector.fromJson(node).buildOf("a").isEmpty());
+    }
 }
