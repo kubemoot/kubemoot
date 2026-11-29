@@ -160,7 +160,7 @@ What the operator does with the vLLM servers:
 
 - **Readiness.** The ModelServer is `Ready` while at least one vLLM server answers `/health` and lists its served name on `/v1/models`. The status message says how many answer, for example `1 of 2 vLLM servers answering`. A vLLM server that does not answer, or serves a different name than listed, is left out of the published state.
 - **State.** Each vLLM server's `/is_sleeping` becomes the model's `modelStates` entry in the server state, `awake` or `asleep`. A vLLM server that answers 404 on the sleep endpoints counts as awake. The awake models are the ModelServer's `loadedModels`.
-- **Load.** `/metrics` supplies `requestsRunning`, `requestsWaiting`, and `kvCacheUsage` (`vllm:num_requests_running`, `vllm:num_requests_waiting`, and the cache gauge `vllm:kv_cache_usage_perc`, or `vllm:gpu_cache_usage_perc` on older vLLM versions). The server state describes the whole ModelServer, so the request counts are summed over its vLLM servers and the cache use is the highest of them. A metric a vLLM server does not export stays absent; a reported 0 is published as 0.
+- **Load.** `/metrics` supplies `requestsRunning`, `requestsWaiting`, and `kvCacheUsage` (`vllm:num_requests_running`, `vllm:num_requests_waiting`, and the cache gauge `vllm:kv_cache_usage_perc`, or `vllm:gpu_cache_usage_perc` on older vLLM versions). The server state describes the whole ModelServer, so the request counts are summed over its vLLM servers and the cache use is the highest of them. A metric a vLLM server does not export stays absent; a reported 0 is published as 0. The state also carries `generationTokensPerSecond` and `healthReadAt` from the same reading (see [Engine health](#engine-health)).
 - **Placement.** An agent places a call on a `vllm` ModelServer that hosts the model, awake or asleep. The ModelServer needs no accelerator memory total and no per-model footprint: each vLLM server reserved its memory when it started. It has room while it holds no waiting request and its key-value cache is not nearly full; the number of calls in flight does not limit it, because they join the engine's batch. `maxParallel` is published as the engine's ceiling on concurrent sequences rather than one slot. See [How placement treats each engine](../../architecture/scheduler/#how-placement-treats-each-engine).
 - **Switching.** An agent asks the operator over NATS before a call to a model that is not awake (see [Waking and sleeping over NATS](../../architecture/scheduler/#waking-and-sleeping-over-nats)), and the operator replies when the ModelServer reports the state. The chart's launcher wakes nothing: every vLLM server starts asleep. To make a model ready, the adapter waits for any other awake vLLM server of the ModelServer to finish the requests it holds (read from `vllm:num_requests_running` and `vllm:num_requests_waiting` on its `/metrics`), puts it to sleep, then wakes the model's vLLM server. While it waits, the model's `modelStates` entry is `draining` and placement sends it no new call. A server that does not go idle within the safety limit, or whose request count cannot be read, stays awake and the switch fails with the reason. To release a model, it waits the same way, then puts that vLLM server to sleep. It never restarts a vLLM server, because a restart takes 34 to 47 seconds where a wake takes 0.7 to 4.9. At level 2 the wake restores the weight buffers, reloads the weights from disk, then restores the key-value cache, in that order.
 
@@ -172,6 +172,7 @@ An agent that uses a model on a `vllm` ModelServer calls that model's own vLLM s
 |-------|--------|-------------|
 | `phase` | Operator | `Pending`, `Ready`, `Unavailable` or `Failed`; see [Phases and reasons](#phases-and-reasons) |
 | `ready` | Operator probe | Endpoint reachable + API responding (for `vllm`, at least one server answering) |
+| `health` | Operator, from the engine's metrics | The engine's own figures for a ready server; see [Engine health](#engine-health) |
 | `vllmServers` | Operator, from `serviceRef` | For a `vllm` ModelServer with `serviceRef`: each server found, as its served name and URL. Empty with `servers`, where the spec says it. |
 | `capacity.acceleratorMemoryTotalMiB` | DCGM Prometheus | Total accelerator memory, in MiB |
 | `capacity.acceleratorMemoryUsedMiB` | The engine's report of its loaded models (Ollama `/api/ps`) | Accelerator memory the loaded models hold, in MiB |
@@ -194,16 +195,32 @@ An agent that uses a model on a `vllm` ModelServer calls that model's own vLLM s
 
 #### Phases and reasons
 
-For a `vllm` ModelServer with `serviceRef`, the operator reads the Service's EndpointSlices before it probes. The phase and the `Ready` condition's reason say what it found:
+For a `vllm` ModelServer with `serviceRef`, the operator reads the Service's EndpointSlices before it probes. The phase and the `Ready` condition's reason say what it found. Only what Kubernetes and the engine show is stated: the endpoints, the pods and their nodes, the health checks. An Ollama ModelServer names an endpoint address, not a Service, so the operator cannot see what is behind it: an endpoint that does not answer reads `Failed`.
 
 | Phase | `Ready` reason | When |
 |-------|----------------|------|
 | `Ready` | `Ready` | A server behind the Service answers its probe |
-| `Unavailable` | `NoReadyEndpoints` | The Service has no ready endpoint, so nothing runs behind it. The message says what Kubernetes shows: the backing pods are `Pending`, or their node is not ready or is cordoned. This is a state, not a fault: the scheduler skips the server, and an alert should not fire on it |
-| `Failed` | `ProbeFailed` | An endpoint is ready but the probe fails or no server answers. This is the phase an alert fires on |
+| `Unavailable` | `NoReadyEndpoints` | The Service has no ready endpoint and nothing behind it is broken: no pod matches its selector, a pod is `Pending`, a pod is still starting, or the node of a pod is not ready or is cordoned. The message says what Kubernetes shows. This is information, not a fault: the scheduler skips the server, the dashboard shows it in a neutral colour and does not list it under Needs attention, and an alert should not fire on it |
+| `Failed` | `PodBroken` | The Service has no ready endpoint because a pod behind it is present and broken: a container is in `CrashLoopBackOff`, or its image cannot be pulled (`ImagePullBackOff`, `ErrImagePull`). The message names the pod and the container |
+| `Failed` | `ProbeFailed` | An endpoint is ready but the probe fails, or no server answers or it serves a different model than the spec names. This is the phase an alert fires on |
 | `Pending` | `Pending` | The Service has ready endpoints but no port reports a model yet |
 
-While the server is `Unavailable` or `Failed`, the status drops `capacity.loadedModels`, the memory those models hold and the agent counts, so no reader takes them as live. Calibration and the accelerator facts stay, since they are still true when the server returns. The next successful probe writes the capacity again.
+While the server is not `Ready`, the status drops `capacity.loadedModels`, the memory those models hold, the agent counts and `health`, so no reader takes them as live. Calibration and the accelerator facts stay, since they are still true when the server returns. The next successful probe writes the capacity again.
+
+#### Engine health
+
+For a ready `vllm` ModelServer the operator reads each vLLM server's own Prometheus `/metrics` page every time it reconciles the server (no Prometheus server is needed) and writes `status.health`. The same figures go into the published server state (`requestsRunning`, `requestsWaiting`, `kvCacheUsage`, `generationTokensPerSecond`, `healthReadAt`), which agents and the dashboard read, so the status and the state agree.
+
+| Field | Meaning |
+|-------|---------|
+| `health.requestsRunning`, `health.requestsWaiting` | Requests the engine runs and holds in its queue, summed over the ModelServer's vLLM servers |
+| `health.kvCacheUsagePercent` | How much of the key-value cache is in use, 0 to 100; with several vLLM servers, the fullest |
+| `health.generationTokensPerSecond` | Tokens generated per second, averaged between this reading and the one before it, from each vLLM server's generated-token counter. A server that restarted or did not answer in either reading is left out of the rate, so it is never distorted by one server. Absent on the first reading, when no server has two readings to compare, and after a failed read |
+| `health.observedAt` | When the figures were read |
+| `health.unknownSince` | Set instead of the figures when the metrics page could not be read (no answer, a timeout, a page that does not parse): the time of the first failed read, kept while the reads keep failing. The server stays `Ready`; an unread engine is unknown, not faulty |
+| `health.message` | Why there are no figures, when the engine reports none |
+
+A metric the page does not carry is absent from the section, never 0; a reported 0 is shown as 0. An Ollama server reports `health.message` and no figures: its API lists the models it holds but not how busy the engine is. The figures are the latest reading, taken when the operator reconciles the server (every five minutes, or the probe interval the scheduler sets) and when it probes the server for a model switch, not a live feed; two readings less than five seconds apart keep the earlier rate.
 
 For a `vllm` ModelServer the operator publishes each served model's window in the server state from `max_model_len` on `/v1/models`, using the calibrated `contextLength` only for a server that could not be asked; agents use it to stop a prompt the server would reject.
 
