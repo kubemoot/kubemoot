@@ -60,7 +60,7 @@ Declares an inference server. The operator discovers accelerator capacity (VRAM,
 | `servers[].model` | string | Yes, within an entry | The served name of the model the vLLM server answers to: the `model` of the `Model` on it, and the `--served-model-name` the vLLM server runs with. Unique within the ModelServer. |
 | `servers[].endpoint` | string | Yes, within an entry | The vLLM server's OpenAI-compatible base URL without `/v1`, for example `http://vllm-qwen3-14b.models:8000`. Must start with `http://` or `https://`. |
 | `sleepLevel` | int | No | For a `vllm` ModelServer: how a vLLM server is put to sleep when another model takes the accelerator. `1` parks the weights in host memory (fast to wake), `2` drops them and reloads from disk on wake (holds no host memory). Unset means `1`. It cannot change once the ModelServer exists, so it must be the level the vLLM servers were installed with. Allowed only on a `vllm` ModelServer. |
-| `swappable` | bool | No | Whether Kubemoot may switch the models on this server. Default `true`. With `false` the server serves one fixed model, resident the whole time: Kubemoot never sleeps, wakes, loads or unloads a model on it, and only the fixed model is offered for placement. Crew work on it is still scheduled and its quality is still recorded. Can change at any time. See [A server that serves a fixed model](#a-server-that-serves-a-fixed-model). |
+| `swappable` | bool | No | Whether Kubemoot may switch the models on this server. Default `true`. With `false` the server serves one fixed model, resident the whole time: Kubemoot keeps it resident, never sleeps or unloads it, never switches another model onto the server, and only the fixed model is offered for placement. Crew work on it is still scheduled and its quality is still recorded. Can change at any time. See [A server that serves a fixed model](#a-server-that-serves-a-fixed-model). |
 | `pinnedModel` | string | Required when `swappable` is `false` and the server offers more than one model | The served name of the fixed model. Allowed only with `swappable: false`. Must name a model the server serves; otherwise the server's only model is the fixed one. |
 | `secretRef` | string | No | Reserved for future engine types; not used by `ollama` or `vllm` |
 | `scheduling.weight` | int | No | Preference between ModelServers for reasons other than capacity (higher is preferred); default 100 |
@@ -94,14 +94,18 @@ spec:
   nothing is placed on it.
 - **Only the fixed model is offered.** The server's other models stay where they are but are not in
   the catalog candidates of any crew, are not calibrated, and receive no calls.
-- **Nothing is switched.** Kubemoot asks the engine to sleep, wake, load or unload nothing on the
-  server. Keep the fixed model running yourself: an asleep vLLM model is not woken, and an Ollama
-  model stays loaded only with the engine's own keep-alive (`OLLAMA_KEEP_ALIVE=-1`).
+- **The fixed model stays resident.** Kubemoot wakes a vLLM fixed model found asleep, once, and
+  loads an Ollama one with `keep_alive: -1` so it stays loaded whatever the server's own
+  keep-alive is. It never sleeps or unloads it, and it never switches another model onto the
+  server. While the fixed model is being made resident, or if that fails, the server is not ready
+  (phase `FixedModelNotResident`, the reason in `status.message`) and nothing is placed on it.
+  A request to put the fixed model to sleep is refused, and replies report the engine's real state.
 - **Work is still scheduled.** Queueing, concurrency and which call goes next work as on any
   server, and the quality of the fixed model is recorded.
 - **Crews do not change.** A crew never names a model or sees this field.
 - **Changing it.** `swappable` and `pinnedModel` can change on a live server. Turning `swappable`
-  to `false` leaves each model as it is and stops Kubemoot from changing any of them. Turning it
+  to `false` wakes the fixed model if it is asleep, leaves the other models as they are, and
+  stops Kubemoot from changing any of them. Turning it
   to `true` offers the other models again and Kubemoot resumes switching them. `sleepLevel` stays
   immutable.
 
