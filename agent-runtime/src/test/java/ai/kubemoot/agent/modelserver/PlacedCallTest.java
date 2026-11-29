@@ -233,7 +233,9 @@ class PlacedCallTest {
         call.work(AgentWork.GATHER);
 
         assertEquals("gather", call.plannedAtSelection().snapshot(true).get("work"));
+    }
 
+    @Test
     void theSnapshotNamesTheBuildOfTheModelWhenTheServerPublishedOne() {
         var build = new ModelBuild("hf:acme/model@abc1234#awq", "acme/model", "abc1234", "awq", null, null);
 

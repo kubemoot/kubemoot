@@ -313,7 +313,9 @@ class DiscussionReceiptTest {
         r.observe("a", "agree", signal("{\"work\":\"summarize\",\"modelsUsed\":[\"m@p\"]}"), at(1_000));
 
         assertFalse(r.build(MAPPER, at(2_000), 0, 0, 0).path("agents").get(0).has("work"));
+    }
 
+    @Test
     void agentLines_nameTheBuildsOfTheModelsTheirCallsRanOn_eachOnce() throws Exception {
         var r = new DiscussionReceipt(T0);
         r.observe("rev", "contribution", signal("{\"modelsUsed\":[\"m@s\"],\"placementCalls\":["
