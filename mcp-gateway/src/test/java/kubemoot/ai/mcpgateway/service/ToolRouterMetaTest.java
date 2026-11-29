@@ -23,7 +23,7 @@ class ToolRouterMetaTest {
     private final ToolRouter router = new ToolRouter(manager, null);
 
     private McpMessage forwardedFor(Object meta) {
-        when(manager.findServerForTool("t")).thenReturn("s1");
+        when(manager.resolveTool(null, "t")).thenReturn(ToolResolution.found("s1", "t", "s1"));
         when(manager.forwardRequest(any(), any(), any())).thenReturn(Mono.just(McpMessage.response(1, Map.of())));
         var params = new LinkedHashMap<String, Object>();
         params.put("name", "t");

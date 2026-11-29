@@ -547,7 +547,7 @@ class CallerCredentialRequiredTest {
         call("conv-1", "principal-a", Map.of());
 
         assertTrue(leases.isEmpty());
-        assertEquals(server.id(), manager.findServerForTool("ping"));
+        assertEquals(server.id(), manager.resolveTool(null, "ping").serverId());
     }
 
     // ---- helpers ------------------------------------------------------------------------------

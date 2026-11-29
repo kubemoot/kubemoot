@@ -11,6 +11,7 @@ import kubemoot.ai.mcpgateway.model.McpMessage;
 import kubemoot.ai.mcpgateway.model.ToolInfo;
 import kubemoot.ai.mcpgateway.service.McpClientManager;
 import kubemoot.ai.mcpgateway.service.MetaToolsService;
+import kubemoot.ai.mcpgateway.service.ToolResolution;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -54,7 +55,8 @@ public class ToolController {
 
     /**
      * Call a tool by name with the provided arguments.
-     * Routes the call to the appropriate backend MCP server.
+     * Routes the call to the backend MCP server the request names, or to the one server that offers
+     * the tool; a name several servers offer is refused rather than routed to one of them.
      *
      * @param toolName The name of the tool to call
      * @param request The request containing tool arguments
@@ -73,14 +75,14 @@ public class ToolController {
             return callMetaTool(toolName, arguments);
         }
 
-        // Find which server has the tool
-        String serverId = clientManager.findServerForTool(toolName);
-        if (serverId == null) {
-            log.warn("Tool not found: {}", toolName);
-            return Mono.just(new ToolCallResponse(true, "Tool not found: " + toolName));
+        // The call goes to the server it names, or to the one server that offers the tool; never to a guess
+        ToolResolution resolution = clientManager.resolveTool(request.server(), toolName);
+        if (!resolution.isFound()) {
+            log.warn("Tool call not routed: {}", resolution.failure());
+            return Mono.just(new ToolCallResponse(true, resolution.failure()));
         }
 
-        return forwardToolCall(serverId, toolName, arguments, request.meta());
+        return forwardToolCall(resolution.serverId(), toolName, arguments, request.meta());
     }
 
     /**
@@ -174,10 +176,16 @@ public class ToolController {
     }
 
     // Request/Response DTOs
+    /** {@code server} is the registered name of the MCPServer the call is for; absent, the tool must have one owner. */
     public record ToolCallRequest(Map<String, Object> arguments,
-                                  @JsonProperty("_meta") Map<String, Object> meta) {
+                                  @JsonProperty("_meta") Map<String, Object> meta,
+                                  String server) {
+        public ToolCallRequest(Map<String, Object> arguments, Map<String, Object> meta) {
+            this(arguments, meta, null);
+        }
+
         public ToolCallRequest(Map<String, Object> arguments) {
-            this(arguments, null);
+            this(arguments, null, null);
         }
     }
     public record ToolCallResponse(boolean isError, String content) {}

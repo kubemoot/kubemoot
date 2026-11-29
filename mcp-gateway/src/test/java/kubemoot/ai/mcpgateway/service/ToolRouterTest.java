@@ -92,7 +92,7 @@ class ToolRouterTest {
 
     @Test
     void aToolNoServerOffersIsNotFoundAndNothingIsForwarded() {
-        when(manager.findServerForTool("ghost")).thenReturn(null);
+        when(manager.resolveTool(null, "ghost")).thenReturn(ToolResolution.notFound("ghost"));
         ToolRouter router = new ToolRouter(manager, null);
         assertEquals(-32602, code(handle(router, "tools/call", Map.of("name", "ghost"))));
         verify(manager, never()).forwardRequest(anyString(), any(), any());
@@ -110,7 +110,7 @@ class ToolRouterTest {
 
     @Test
     void aNonMapArgumentsValueBecomesEmptyArguments() {
-        when(manager.findServerForTool("t")).thenReturn("s1");
+        when(manager.resolveTool(null, "t")).thenReturn(ToolResolution.found("s1", "t", "s1"));
         when(manager.forwardRequest(anyString(), any(), any())).thenReturn(Mono.just(McpMessage.response(1, Map.of())));
         handle(new ToolRouter(manager, null), "tools/call", Map.of("name", "t", "arguments", "oops"));
         var captor = ArgumentCaptor.forClass(McpMessage.class);
