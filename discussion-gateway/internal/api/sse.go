@@ -187,8 +187,7 @@ func streamDiscussion(
 			"conversationId", req.conversationID, "threadId", f.tf.threadID, "afterSeq", lastSeq)
 		if consumer, err = recoverAfterPause(ctx, js, cfg, lastSeq, stalls); err != nil {
 			if ctx.Err() == nil {
-				emit(sseEvent(bus.StreamEventBase{Type: eventError, Error: fmt.Sprintf(
-					"The discussion stream was lost and did not come back: %v", err)}))
+				emitStreamLost(emit, err)
 			}
 			return err
 		}
@@ -280,10 +279,15 @@ func followConsumer(
 	f.lost = watchLink(watch, js, resumeBound)
 	err = processMessages(ctx, startMessagePump(ctx, iter), f, emit)
 	if errors.Is(err, errNATSLost) {
-		emit(sseEvent(bus.StreamEventBase{Type: eventError, Error: fmt.Sprintf(
-			"The discussion stream was lost and did not come back: %v", err)}))
+		emitStreamLost(emit, err)
 	}
 	return err
+}
+
+// emitStreamLost tells the client its stream ended because NATS did not come back.
+func emitStreamLost(emit func(SSEEvent), cause error) {
+	emit(sseEvent(bus.StreamEventBase{Type: eventError, Error: fmt.Sprintf(
+		"The discussion stream was lost and did not come back: %v", cause)}))
 }
 
 // recoverConsumer creates a consumer that continues after stream sequence afterSeq (or
