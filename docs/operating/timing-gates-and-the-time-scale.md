@@ -86,5 +86,42 @@ meets is a limit of the hardware, not a finding about the crew.
 Fitness results record the scale they ran with, so two results compare only when their scales
 match.
 
-A measured value is planned: the scale `auto`, derived from the measured speed of the models on
-the accelerators the cluster has. Until then you set the number by hand.
+### Letting the cluster derive it: `auto`
+
+Set `spec.timeScale` (or `spec.fitness.timeScale`, or a suite's or a run's own `spec.timeScale`) to
+`auto` and the operator derives the number from what it measured:
+
+```
+scale = timeScaleReference / median generation speed of the models the ready servers offer
+```
+
+The speeds are the generation speeds calibration measured, one per model (the fastest server
+that has it, since a call goes where it finishes soonest). A server that serves one fixed model
+offers only that model; a server that is not ready offers none. The result is rounded to three
+decimals and kept within 0.001 and 1000. `timeScaleReference` is the speed a scale of 1 stands
+for, in tokens per second. Its default, 78, is the median of the speeds recorded on the reference
+platform (an RTX 5090 and an RTX 4090): qwen3.8:27b 25, qwen3:32b 78 and qwen3:14b 100 tokens per
+second. A cluster whose models generate at 39 tokens per second gets a scale of 2, and one at 156
+gets 0.5.
+
+```yaml
+kubemootConfig:
+  timeScale: auto
+  timeScaleReference: 78
+```
+
+The operator publishes what it derived on the `KubemootConfig` status: `effectiveTimeScale` (the
+scale in force cluster-wide), `autoTimeScale` (what `auto` resolves to now) and `timeScaleNote`.
+It derives them again when a server's measured speeds change. Everything that needs the number
+reads these fields:
+
+- A fitness suite or run resolves `auto` once, when it starts, to a number, and records that
+  number in its status and its realm exactly as it records a fixed scale, so a later change in the
+  cluster's speeds never changes a run already planned and two results compare on their numbers.
+- The integration tests read `status.effectiveTimeScale` when `spec.timeScale` is `auto` and
+  print the operator's note; they do not compute it themselves.
+
+Until some model has a measured speed there is nothing to derive from: the scale is 1 and
+`timeScaleNote` says so, and a test log shows the note. Calibration measures a new server before a
+crew's first question, so this lasts until the first calibration ends. A derived scale held to a
+bound says so in the note, which usually means a model is stalled or a reference is mistyped.

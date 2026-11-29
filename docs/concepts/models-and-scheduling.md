@@ -245,6 +245,37 @@ takes the first that succeeds:
 If none of these has room, the agent waits (see below). The model a call actually ran
 on is recorded on its signal as `metadata.model`, next to `metadata.server`.
 
+### How a call is placed: quality, predicted completion, switch cost
+
+The order above is the `algorithm` placement policy. The default, `learned`, uses the same
+candidates and decides among them by measured time:
+
+1. **Quality first.** The candidates are the preferred model and the alternatives within the
+   quality tolerance of it. A model below that margin is never picked to save time.
+2. **Predicted completion decides among them.** For each server that could take the call, the
+   scheduler adds up the time the call would take there: the **switch cost** (nothing when the
+   model is resident on that server, otherwise the time that server measured to make this
+   model ready), the **wait** for a slot (from the requests the engine reports running and
+   waiting), and the **generation time** (the tokens the agent's calls of this kind usually
+   produce, over the measured generation speed). The soonest wins; the preferred model keeps a
+   tie. So a model that is already resident beats a marginally better one that must be loaded,
+   and a light call, such as a triage, goes to a slower device only when that device finishes
+   it sooner.
+3. **A switch must pay for itself.** Switching the model on an accelerator costs the load,
+   and then the calls that wanted the model it displaced pay to bring it back. The scheduler
+   makes a switch only when the time it saves over the calls expected in the near term (read
+   from the recent call mix) is larger than that cost, and records its reason on the call
+   (`kept <model> resident: switching to <model> would save 3.1s over ~1.0 calls against a 62.0s
+   switch`). Two models that a discussion alternates between therefore stay where they are
+   instead of trading places on every call. When a call has only one acceptable model, it gets
+   that model; the guard never trades quality for speed.
+
+With no measurement for the preferred model on a server, the `algorithm` order places the
+call. Measurements come from [calibration](../../architecture/scheduler/#calibration), which
+the operator runs for each server that has none, so a fresh install is measured before the
+first question, never during it. Details, the guard's arithmetic and the `shadow` mode are in
+[Placement policy](../../architecture/scheduler/#placement-policy).
+
 ### Measured quality per kind of work
 
 Size is a starting guess. A model of medium size may fact-check far better than a large one, and
