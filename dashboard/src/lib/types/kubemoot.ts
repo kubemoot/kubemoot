@@ -743,6 +743,8 @@ export interface CrewFitnessSpec {
 	testRef: string;
 	configMapRef: string;
 	ttl?: string;
+	/** Multiplies every time gate of the scenario, a decimal string such as "2.5". */
+	timeScale?: string;
 }
 
 export interface CrewFitnessAssertionResult {
@@ -788,6 +790,8 @@ export interface CrewFitnessSuiteSpec {
 	concurrency?: number;
 	scripts: SuiteScript[];
 	perIterationTimeout?: string;
+	/** Multiplies every time gate of every scenario, a decimal string such as "2.5". */
+	timeScale?: string;
 	artifactRetention?: string;
 	purgeMemory?: boolean;
 	/** PerTrial (default) clears crew memory before every trial; PerSuite once. */
@@ -803,6 +807,8 @@ export interface CrewFitnessSuiteSpec {
 /** One scenario's rollup in status.scenarios (consistency fields only). */
 export interface SuiteScenarioResult {
 	name: string;
+	/** The scenario's time gates with the run's time scale applied. */
+	limits?: { maxDuration: string; referenceMaxDuration: string; withinSeconds?: number[] };
 	iterations?: number;
 	passed?: number;
 	/** Share of finished trials that passed, 0-100. */
@@ -831,12 +837,16 @@ export interface RealmDigests {
 	versions: string;
 	resources: string;
 	isolation: string;
+	/** Absent on a run recorded before the time scale existed, which ran at 1. */
+	timeScale?: string;
 }
 
 export interface RealmSnapshot {
 	observedAt: string;
 	operatorVersion?: string;
 	crewVersion?: string;
+	/** The factor the run's time gates were multiplied by, such as "2.5". Absent means 1. */
+	timeScale?: string;
 	resourceNotes?: string[];
 	concurrentSuites?: string[];
 	concurrentRuns?: number;
@@ -869,6 +879,8 @@ export interface SuiteJudgeStatus {
 export interface CrewFitnessSuiteStatus {
 	phase?: 'Pending' | 'Running' | 'Paused' | 'Completed' | 'Failed' | 'Error' | 'Cancelled' | 'ToolSmokeFailed';
 	runId?: string;
+	/** The run's resolved time scale. */
+	timeScale?: string;
 	startedAt?: string;
 	completedAt?: string;
 	iterationsTotal?: number;
