@@ -8,6 +8,11 @@
 # platform and multiplied by KubemootConfig spec.timeScale, so the same tests judge a cluster
 # with more or less accelerator capacity fairly. The type, pattern and bounds are those of the
 # fitness time scale (operator/pkg/fitnessscript/timescale.go); keep the two in step.
+#
+# spec.timeScale may be "auto": the operator derives the scale from the measured generation
+# speeds and publishes it on KubemootConfig status.effectiveTimeScale. This resolver reads that
+# one published value; it never derives the scale itself, so the shell, the fitness controllers
+# and the realm record cannot disagree.
 
 TIME_SCALE_MIN="0.001"
 TIME_SCALE_MAX="1000"
@@ -28,7 +33,8 @@ time_scale_valid() {
 # Seconds to wait before the one retry of an unreadable KubemootConfig.
 TIME_SCALE_RETRY_DELAY="${TIME_SCALE_RETRY_DELAY:-2}"
 
-# Read the effective scale from KubemootConfig "default" (spec.timeScale) into TIME_SCALE.
+# Read the effective scale from KubemootConfig "default" (spec.timeScale, or the value the
+# operator published when that is "auto") into TIME_SCALE.
 # The read is tried twice. A missing or invalid value falls back to 1 and says so; so does a
 # KubemootConfig that cannot be read, except when TIME_SCALE_REQUIRED=true (CI and the test
 # Jobs set it): a run that cannot know its scale must not judge the crew on a guess, so it
@@ -49,12 +55,29 @@ resolve_time_scale() {
             return 0
         }
     fi
-    if [ -z "$raw" ]; then
+    if [ "$raw" = auto ]; then
+        resolve_published_time_scale
+    elif [ -z "$raw" ]; then
         echo "time scale: spec.timeScale not set, using 1"
     elif time_scale_valid "$raw"; then
         TIME_SCALE="$raw"
     else
         echo "time scale: spec.timeScale '${raw}' is not a decimal between ${TIME_SCALE_MIN} and ${TIME_SCALE_MAX}, using 1"
+    fi
+}
+
+# spec.timeScale is "auto": use the value the operator published on KubemootConfig status. A
+# value that is not published yet (no measured generation speed, or an operator that does not
+# derive it) is 1, and the operator's own note, when it left one, is printed.
+resolve_published_time_scale() {
+    local published note
+    published=$(kubectl get kubemootconfig default -o jsonpath='{.status.effectiveTimeScale}' 2>/dev/null) || published=""
+    note=$(kubectl get kubemootconfig default -o jsonpath='{.status.timeScaleNote}' 2>/dev/null) || note=""
+    if time_scale_valid "$published"; then
+        TIME_SCALE="$published"
+        [ -z "$note" ] || echo "time scale: auto is ${published} (${note})"
+    else
+        echo "time scale: spec.timeScale is auto but the operator has not published a scale, using 1${note:+ (${note})}"
     fi
 }
 

@@ -26,7 +26,14 @@ FAIL_FIRST=""
 TIME_SCALE_RETRY_DELAY=0
 # The reads happen in $(...) subshells, so they are counted in a file, one line per read.
 reads_file="$(mktemp)"
+# CONFIG_EFFECTIVE and CONFIG_NOTE stand for status.effectiveTimeScale and status.timeScaleNote.
+CONFIG_EFFECTIVE=""
+CONFIG_NOTE=""
 kubectl() {
+  case "$*" in
+    *status.effectiveTimeScale*) printf '%s' "${CONFIG_EFFECTIVE}"; return 0 ;;
+    *status.timeScaleNote*) printf '%s' "${CONFIG_NOTE}"; return 0 ;;
+  esac
   echo x >>"${reads_file}"
   [ -z "${CONFIG_FAIL}" ] || return 1
   [ -z "${FAIL_FIRST}" ] || [ "$(wc -l <"${reads_file}")" -gt 1 ] || return 1
@@ -70,6 +77,36 @@ for bad in fast 0 -1 1e2 2000 0.0001; do
   check "invalid scale [${bad}] falls back to 1" "1" "${TIME_SCALE}"
   check "invalid scale [${bad}] says so" "time scale: spec.timeScale '${bad}' is not a decimal between 0.001 and 1000, using 1" "${note}"
 done
+# --- auto: the operator's published value, never computed in the shell ---
+CONFIG_EFFECTIVE=2.5
+resolve auto
+check "auto uses the published scale" "2.5" "${TIME_SCALE}"
+check "auto with a clean publish prints no note" "" "${note}"
+check "auto reads the spec once" "1" "${READS}"
+CONFIG_NOTE="the derived scale 1200 was held to the largest allowed, 1000"
+CONFIG_EFFECTIVE=1000
+resolve auto
+check "auto uses a clamped published scale" "1000" "${TIME_SCALE}"
+check "auto prints the operator's note" "time scale: auto is 1000 (${CONFIG_NOTE})" "${note}"
+CONFIG_NOTE="no model has a measured generation speed yet, so the time scale is 1"
+CONFIG_EFFECTIVE=1
+resolve auto
+check "auto with no measured speed is 1" "1" "${TIME_SCALE}"
+check "auto with no measured speed carries the operator's note" "time scale: auto is 1 (${CONFIG_NOTE})" "${note}"
+CONFIG_NOTE=""
+CONFIG_EFFECTIVE=""
+resolve auto
+check "auto before the operator publishes falls back to 1" "1" "${TIME_SCALE}"
+check "auto before the operator publishes says so" "time scale: spec.timeScale is auto but the operator has not published a scale, using 1" "${note}"
+CONFIG_EFFECTIVE="fast"
+resolve auto
+check "an unreadable published scale falls back to 1" "1" "${TIME_SCALE}"
+CONFIG_EFFECTIVE=9
+resolve 3
+check "a fixed scale ignores the published one" "3" "${TIME_SCALE}"
+CONFIG_EFFECTIVE=""
+CONFIG_NOTE=""
+
 resolve "3" fail
 check "an unreadable KubemootConfig falls back to 1" "1" "${TIME_SCALE}"
 check "an unreadable KubemootConfig says so" "time scale: KubemootConfig 'default' not readable, using 1" "${note}"
