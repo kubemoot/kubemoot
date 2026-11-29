@@ -353,7 +353,37 @@ Each entry of `status.models`:
 | `contextLength` | Context window in tokens |
 | `capabilities` | `tool-calling`, `reasoning`, `vision` |
 | `modelRef` | The Model object that contributed, as `namespace/name` |
+| `build` | Which weights the model is: see [Model builds](#model-builds). Absent when nothing declares or reports it |
 | `labels` | The effective labels a scheduling rule matches: the derived ones above plus the Model's own |
+
+#### Model builds
+
+A model's build says which weights it is, the same on whichever server or accelerator serves
+them, so evidence about a model (the receipt, a fitness run) can be kept by build and not by
+the server it happened to run on. Accelerators come and go; the build stays.
+
+| Field | Description |
+|-------|-------------|
+| `id` | The stable key: `hf:<repo>@<revision>` (with `#<quantization>` when one is declared) for Hugging Face weights, `ollama:<tag>@<digest>` for an Ollama model. A missing revision or digest leaves the part after `@` empty, so builds that differ in it are never taken for one |
+| `repo`, `revision`, `quantization` | The Hugging Face repository, the commit it is pinned to, and the quantization as free text (`awq`, `q4_K_M`) |
+| `tag`, `digest` | The Ollama tag and the digest the engine reported (`/api/tags`), when it reports one |
+
+Where each part comes from:
+
+- **vLLM:** the repository is what the server reports it loaded (the `root` of its
+  `/v1/models` entry). A server cannot report the revision or the quantization, so they come
+  from the declaration: the `kubemoot-vllm` chart's `repo`, `revision` and `quantization`
+  (published on its Service, see below), or a Model's `spec.source.huggingFace`. A
+  declaration only fills in the build while its repository is the one the server reports; a
+  server that reports another repository gets that repository alone, with no revision or
+  quantization, and the Model's `ServedRepoMatches` condition says it differs. A path that is
+  not a repository (a local directory) names no build.
+- **Ollama:** the tag, the digest and the quantization level the engine reports.
+- A model with no declaration and nothing reported has no `build`; it is never guessed.
+
+The ModelServer also publishes each model's build in its server state (`modelBuilds`, by
+served name), which is where agents read it at call time. Quantization stays the free text
+the Model's `source.huggingFace.quantization` holds.
 
 The labels the catalog produces:
 
@@ -468,20 +498,23 @@ its parameters and capabilities (see below).
 #### vLLM models declared in the kubemoot-vllm chart
 
 A vLLM model is declared once, in the `kubemoot-vllm` chart that starts its server. Each
-entry of the chart's `models` takes optional `parameters` and `capabilities`:
+entry of the chart's `models` takes optional `quantization`, `parameters` and `capabilities`, beside the required `repo` and `revision`:
 
 ```yaml
 models:
   - servedName: qwen3:14b
     repo: Qwen/Qwen3-14B-AWQ
     revision: 31c69efc
+    quantization: awq
     parameters: 14B
     capabilities: [tool-calling, reasoning]
     args: [--enable-auto-tool-choice, --tool-call-parser=hermes, --reasoning-parser=qwen3]
 ```
 
 The chart publishes them on its Service as the annotation `kubemoot.ai/models`, a JSON list
-of `{name, parameters, capabilities}`. A ModelServer whose `serviceRef` names that Service
+of `{name, repo, revision, quantization, parameters, capabilities}`: the model's build
+(`repo` and `revision` are always there, `quantization` when declared) and what it declares.
+A ModelServer whose `serviceRef` names that Service
 reads the annotation, so the model joins the catalog with its size and abilities and no Model
 object is needed. Changing them does not restart the servers. A server that lists its
 `servers` has no Service to read; declare those models with a Model's `spec.parameters` and
