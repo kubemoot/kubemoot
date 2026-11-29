@@ -89,7 +89,7 @@ class BusContractTest {
         when(chat.getToolNames()).thenReturn(List.of());
         when(chat.triageChatWithTokens(anyString(), anyString())).thenThrow(NoFitException.promptTooLarge("m:8b", "too long"));
 
-        subscriber(conn, chat).runTriage(SUBJECT, "t1", "conversation", "4090", System.currentTimeMillis());
+        subscriber(conn, chat).runTriage(SUBJECT, "t1", "conversation", "4090", ai.kubemoot.agent.util.Stopwatch.start());
 
         var payload = ArgumentCaptor.forClass(byte[].class);
         verify(conn).publish(anyString(), payload.capture());

@@ -157,7 +157,7 @@ class DiscussionSubscriberCallerTest {
             subscriber.handleMessageForTest(SCOPE.broadcastSubject(thread), threadStart(thread, metadata));
         }
         subscriber.runTriage("kubemoot.discuss.ns-test.crew-x.general." + thread, thread, "conversation", "4090",
-                System.currentTimeMillis());
+                ai.kubemoot.agent.util.Stopwatch.start());
         var asked = ArgumentCaptor.forClass(ai.kubemoot.agent.requester.Principal.class);
         verify(chat).turnContextLine(any(), asked.capture());
         return asked.getValue();

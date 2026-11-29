@@ -23,7 +23,7 @@ public class DiscussionRateLimiter {
 
     private final ConcurrentHashMap<String, AtomicInteger> threadCounts = new ConcurrentHashMap<>();
     private final AtomicInteger minuteCount = new AtomicInteger(0);
-    private final AtomicLong windowStart = new AtomicLong(System.currentTimeMillis());
+    private final AtomicLong windowStart = new AtomicLong(System.nanoTime());
     private final int maxPerMinute;
     private final int maxPerThread;
 
@@ -45,9 +45,9 @@ public class DiscussionRateLimiter {
             return false;
         }
 
-        long now = System.currentTimeMillis();
+        long now = System.nanoTime();
         long start = windowStart.get();
-        if (now - start > RATE_WINDOW_MS) {
+        if (now - start > RATE_WINDOW_MS * 1_000_000L) {
             windowStart.set(now);
             minuteCount.set(1);
             return true;

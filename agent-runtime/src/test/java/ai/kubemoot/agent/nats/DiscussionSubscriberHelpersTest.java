@@ -729,7 +729,7 @@ class DiscussionSubscriberHelpersTest {
         var sub = createSubscriberWithConnection(conn, chat);
 
         assertNull(sub.runTriage("kubemoot.discuss.ns-a.nocrew.general.t1", "t1", "conversation", "4090",
-                System.currentTimeMillis()));
+                ai.kubemoot.agent.util.Stopwatch.start()));
 
         var payload = ArgumentCaptor.forClass(byte[].class);
         verify(conn).publish(anyString(), payload.capture());
@@ -764,7 +764,7 @@ class DiscussionSubscriberHelpersTest {
         var sub = createSubscriberWithConnection(conn, chat);
 
         assertNull(sub.runTriage("kubemoot.discuss.ns-a.nocrew.general.t1", "t1", "conversation", "4090",
-                System.currentTimeMillis()));
+                ai.kubemoot.agent.util.Stopwatch.start()));
 
         var payload = ArgumentCaptor.forClass(byte[].class);
         verify(conn).publish(anyString(), payload.capture());

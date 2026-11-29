@@ -1,5 +1,6 @@
 package ai.kubemoot.agent.modelserver;
 
+import ai.kubemoot.agent.util.Stopwatch;
 import ai.kubemoot.agent.logging.LogContent;
 import dev.langchain4j.model.chat.ChatModel;
 import dev.langchain4j.model.chat.ChatRequestOptions;
@@ -62,7 +63,7 @@ public final class ObservedChatModel implements ChatModel {
 
     private ChatResponse observe(Supplier<ChatResponse> send) {
         boolean coldNow = cold.get();
-        long start = System.currentTimeMillis();
+        var start = Stopwatch.start();
         ChatResponse response = null;
         try {
             response = send.get();
@@ -73,12 +74,12 @@ public final class ObservedChatModel implements ChatModel {
         }
     }
 
-    private void recordResponse(ChatResponse response, boolean coldNow, long start) {
+    private void recordResponse(ChatResponse response, boolean coldNow, Stopwatch start) {
         try {
             TokenUsage usage = response == null ? null : response.tokenUsage();
             CallContext sent = context.withColdStart(coldNow);
-            history.observe(sent.measured(response != null, start,
-                    System.currentTimeMillis() - start,
+            history.observe(sent.measured(response != null, start.startedAtMs(),
+                    start.elapsedMs(),
                     tokens(usage == null ? null : usage.inputTokenCount()),
                     tokens(usage == null ? null : usage.outputTokenCount())), sent.call());
         } catch (RuntimeException e) {
