@@ -996,6 +996,9 @@ public class DiscussionOrchestrator {
         var messageRecord = new MessageRecord(agentName, messageType, content, channel, Instant.now());
         state.messages.add(messageRecord);
         observeForReceipt(state, agentName, messageType, msg, messageRecord.timestamp());
+        if (DegradedNotices.MSG_NOTICE.equals(messageType)) {
+            return; // a statement for the table: read by the synthesis and the reviewers, never a signal
+        }
 
         trackThreadStart(state, msg, messageType, channel);
         takeUpExternalThreadStart(state, msg, agentName, messageType);
@@ -3973,6 +3976,7 @@ public class DiscussionOrchestrator {
             MSG_REVIEW_READY, "[REVIEW READY]",
             "reply", "[USER REPLY]",
             "follow_up", "[FACILITATOR FOLLOW-UP]",
+            DegradedNotices.MSG_NOTICE, "[NOTICE FROM KUBEMOOT]",
             MSG_SYNTHESIS, "[SYNTHESIS]",
             RatifyText.MSG_DRAFT, "[DRAFT]");
 

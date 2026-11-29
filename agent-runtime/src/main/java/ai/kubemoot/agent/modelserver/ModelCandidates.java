@@ -31,8 +31,43 @@ public final class ModelCandidates {
 
     private static final Logger log = LoggerFactory.getLogger(ModelCandidates.class);
 
-    /** One published candidate. */
-    public record Candidate(String model, long score) {}
+    /**
+     * One published candidate: its model, its score, and the capabilities the crew's scheduling
+     * rule requires that it lacks (empty when it has them all). A candidate with fewer missing
+     * capabilities always ranks before one with more, whatever their scores: see {@link #bestTier}.
+     */
+    public record Candidate(String model, long score, List<String> unmet) {
+        public Candidate {
+            unmet = unmet == null ? List.of() : List.copyOf(unmet);
+        }
+
+        /** A candidate that lacks nothing. */
+        public Candidate(String model, long score) {
+            this(model, score, List.of());
+        }
+
+        /** This candidate with another score, its missing capabilities kept. */
+        Candidate withScore(long newScore) {
+            return new Candidate(model, newScore, unmet);
+        }
+    }
+
+    /**
+     * The candidates that lack the fewest capabilities: the tier a call may use. A model that
+     * meets more of what the crew asked for is never passed over for one that scores higher
+     * but meets less. This is the runtime's half of the rule the operator applies when it
+     * orders the list; testdata/degraded-candidates.json holds the cases both sides read.
+     */
+    public static List<Candidate> bestTier(List<Candidate> candidates) {
+        int fewest = candidates.stream().mapToInt(c -> c.unmet().size()).min().orElse(0);
+        return candidates.stream().filter(c -> c.unmet().size() == fewest).toList();
+    }
+
+    /** The capabilities the crew asked for that {@code model} lacks; empty when it lacks none or is not listed. */
+    public List<String> unmetOf(String model) {
+        return ranked.stream().filter(c -> c.model().equals(model)).findFirst()
+                .map(Candidate::unmet).orElse(List.of());
+    }
 
     /**
      * The models one call may use: the one to place first and the others that may
@@ -98,7 +133,9 @@ public final class ModelCandidates {
     private static void addCandidate(JsonNode n, List<Candidate> out) {
         String model = n.path("model").asText("");
         if (!model.isBlank()) {
-            out.add(new Candidate(model, n.path("score").asLong(0L)));
+            List<String> unmet = new ArrayList<>();
+            n.path("unmet").forEach(u -> unmet.add(u.asText()));
+            out.add(new Candidate(model, n.path("score").asLong(0L), unmet));
         }
     }
 
@@ -119,8 +156,9 @@ public final class ModelCandidates {
             return List.of();
         }
         long floor = pref.get().score() - Math.max(0L, tolerance);
+        int missing = pref.get().unmet().size();
         return ranked.stream()
-                .filter(c -> !c.model().equals(preferred) && c.score() >= floor)
+                .filter(c -> !c.model().equals(preferred) && c.score() >= floor && c.unmet().size() <= missing)
                 .sorted(Comparator.comparingLong(Candidate::score).reversed())
                 .map(Candidate::model)
                 .distinct()
@@ -162,12 +200,18 @@ public final class ModelCandidates {
         if (scoring == null) {
             return rank(bound, tolerance, preferFaster, speedOf);
         }
-        QualityBlend.Outcome q = QualityBlend.score(ranked, scoring);
+        QualityBlend.Outcome q = QualityBlend.score(tierOf(ranked, scoring), scoring);
         Ranking base = q.active()
                 ? withReasons(rankPool(q.pool(), bound, tolerance, preferFaster, speedOf), q.reasons())
                 : withReasons(rank(bound, tolerance, preferFaster, speedOf), q.reasons());
         String explore = QualityBlend.exploreTarget(q.pool(), scoring, base.preferred());
         return explore == null ? base : exploring(base, explore, q.reasons());
+    }
+
+    /** The candidates of the best tier among the available ones (all of them when none is available). */
+    private static List<Candidate> tierOf(List<Candidate> ranked, QualityBlend.Scoring scoring) {
+        List<Candidate> available = ranked.stream().filter(c -> scoring.available().test(c.model())).toList();
+        return bestTier(available.isEmpty() ? ranked : available);
     }
 
     private static Ranking withReasons(Ranking r, Map<String, String> reasons) {
@@ -188,7 +232,7 @@ public final class ModelCandidates {
                                     ToLongFunction<String> speedOf) {
         long fastest = pool.stream().mapToLong(c -> speedOf.applyAsLong(c.model())).max().orElse(0L);
         List<Candidate> raised = preferFaster <= 0 || fastest <= 0 ? pool : pool.stream()
-                .map(c -> new Candidate(c.model(), c.score() + speedPoints(speedOf.applyAsLong(c.model()), fastest, preferFaster)))
+                .map(c -> c.withScore(c.score() + speedPoints(speedOf.applyAsLong(c.model()), fastest, preferFaster)))
                 .toList();
         Candidate best = bestOf(raised, bound);
         long floor = best.score() - Math.max(0L, tolerance);

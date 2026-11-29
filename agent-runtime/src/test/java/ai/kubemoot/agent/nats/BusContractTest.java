@@ -117,6 +117,74 @@ class BusContractTest {
         assertConforms(MESSAGE, msg);
     }
 
+    private static ChatService.ChatResult findingOn(String model) {
+        return new ChatService.ChatResult("c", "finding", model, "t1", 10, 5, "server-b", "warm",
+                List.of(), List.of(new ai.kubemoot.agent.chat.ModelUse(model, "server-b")));
+    }
+
+    private static List<JsonNode> publishedBy(Connection conn, int count) throws IOException {
+        var payloads = ArgumentCaptor.forClass(byte[].class);
+        verify(conn, times(count)).publish(anyString(), payloads.capture());
+        var out = new java.util.ArrayList<JsonNode>();
+        for (byte[] p : payloads.getAllValues()) {
+            out.add(MAPPER.readTree(p));
+        }
+        return out;
+    }
+
+    @Test
+    void aTurnOnAModelLackingAnAskedCapabilityPutsOneNoticeOnTheTableBeforeItsFinding() throws Exception {
+        var conn = mock(Connection.class);
+        var chat = mock(ChatService.class);
+        when(chat.unmetCapabilitiesOf(MODEL)).thenReturn(List.of("reasoning"));
+        var subscriber = subscriber(conn, chat);
+        var timing = new DiscussionSubscriber.SignalTiming(100, 1, 10, 5);
+
+        subscriber.classifyAndPublishResult(SUBJECT, "t1", findingOn(MODEL), timing, "4090");
+        subscriber.classifyAndPublishResult(SUBJECT, "t1", findingOn(MODEL), timing, "4090");
+
+        var sent = publishedBy(conn, 3);
+        JsonNode notice = sent.get(0);
+        assertEquals("notice", notice.path("messageType").asText());
+        assertEquals("kubemoot", notice.path("agentName").asText(), "from the platform, not an agent");
+        assertEquals("The capability test-agent asked for (reasoning) could not be matched by the accelerators "
+                + "available in the cluster. Its work ran on a lesser model (" + MODEL + "), so quality may be "
+                + "lower and it may take longer.", notice.path("content").asText());
+        assertEquals("test-agent", notice.path("metadata").path("noticeAbout").asText());
+        assertEquals("reasoning", notice.path("metadata").path("unmetCapabilities").get(0).asText());
+        assertConforms(MESSAGE, notice);
+        assertEquals("agree", sent.get(1).path("messageType").asText());
+        assertEquals("agree", sent.get(2).path("messageType").asText(), "the second turn adds no second notice");
+    }
+
+    @Test
+    void aTurnOnAnotherDegradedModelIsNoticedAgainAndAMetTurnIsNever() throws Exception {
+        var conn = mock(Connection.class);
+        var chat = mock(ChatService.class);
+        when(chat.unmetCapabilitiesOf(MODEL)).thenReturn(List.of("tool-calling"));
+        when(chat.unmetCapabilitiesOf("small:4b")).thenReturn(List.of("tool-calling"));
+        var subscriber = subscriber(conn, chat);
+        var timing = new DiscussionSubscriber.SignalTiming(100, 1, 10, 5);
+
+        subscriber.classifyAndPublishResult(SUBJECT, "t1", findingOn(MODEL), timing, "4090");
+        subscriber.classifyAndPublishResult(SUBJECT, "t1", findingOn("small:4b"), timing, "4090");
+        subscriber.classifyAndPublishResult(SUBJECT, "t1", findingOn("met:32b"), timing, "4090");
+
+        var sent = publishedBy(conn, 5);
+        assertEquals(List.of("notice", "agree", "notice", "agree", "agree"),
+                sent.stream().map(m -> m.path("messageType").asText()).toList());
+        assertTrue(sent.get(0).path("content").asText().endsWith("unverified."), "tool-calling adds the unverified note");
+        assertTrue(sent.get(2).path("content").asText().contains("small:4b"));
+    }
+
+    @Test
+    void aTurnThatLacksNothingPutsNoNoticeOnTheTable() throws Exception {
+        var conn = mock(Connection.class);
+        subscriber(conn, mock(ChatService.class)).classifyAndPublishResult(SUBJECT, "t1", findingOn(MODEL),
+                new DiscussionSubscriber.SignalTiming(100, 1, 10, 5), "4090");
+        assertEquals(List.of("agree"), publishedBy(conn, 1).stream().map(m -> m.path("messageType").asText()).toList());
+    }
+
     @Test
     void aHeartbeatMatchesTheContract() throws Exception {
         var service = new AgentHeartbeatService(mock(NatsConnectionProvider.class), mock(ModelWarmupService.class),
