@@ -1,0 +1,13 @@
+{
+  "description": "Pairs of model names and whether they are the same model once tagged: an untagged name is name:latest. The operator (Go) and the placement code (Java) both read this file.",
+  "pairs": [
+    { "a": "qwen3", "b": "qwen3:latest", "same": true },
+    { "a": "qwen3:latest", "b": "qwen3", "same": true },
+    { "a": "qwen3:14b", "b": "qwen3:14b", "same": true },
+    { "a": "qwen3:14b", "b": "qwen3", "same": false },
+    { "a": "qwen3:14b", "b": "qwen3:8b", "same": false },
+    { "a": "org/model", "b": "org/model:latest", "same": true },
+    { "a": "org/model:q4", "b": "org/model", "same": false },
+    { "a": "Qwen3", "b": "qwen3", "same": false }
+  ]
+}

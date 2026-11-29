@@ -209,6 +209,11 @@ var _ = Describe("ModelServer admission", func() {
 			rejected(create(fixed("adm-fixed-nopin", "", two...)), "spec.pinnedModel is required")
 		})
 
+		It("accepts a pinned model spelled without the latest tag", func() {
+			latest := []aiv1alpha1.VLLMServer{{Model: "qwen3:latest", Endpoint: vllmEndpoint14}, two[1]}
+			Expect(create(fixed("adm-fixed-latest", "qwen3", latest...))).To(Succeed())
+		})
+
 		It("rejects a pinned model the server does not serve", func() {
 			rejected(create(fixed("adm-fixed-unknown", "nope", two...)), "does not serve")
 		})

@@ -128,6 +128,7 @@ spec:
                       description: |-
                         Model is the served name of the model this server answers to: the Model's
                         spec.model, and the --served-model-name the server runs with.
+                      maxLength: 253
                       minLength: 1
                       type: string
                   required:
@@ -180,8 +181,8 @@ spec:
                   model onto the server. Only the fixed model (spec.pinnedModel, or the server's
                   only model) is offered for placement, and the server is not ready while the
                   model is being made resident. Crew work is still scheduled and its quality still
-                  recorded. It can be changed at any time: turning it to false wakes the fixed
-                  model if it is asleep and leaves the other models as they are, and turning it to
+                  recorded. It can be changed at any time: turning it to false puts the other awake
+                  models to sleep once and wakes the fixed model if it is asleep, and turning it to
                   true offers the server's other models again.
                 type: boolean
               type:
@@ -219,7 +220,8 @@ spec:
             - message: 'spec.pinnedModel names a model the server does not serve:
                 it must be the model of one of spec.servers'
               rule: '!has(self.pinnedModel) || !has(self.servers) || self.servers.exists(s,
-                s.model == self.pinnedModel)'
+                (s.model.contains('':'') ? s.model : s.model + '':latest'') == (self.pinnedModel.contains('':'')
+                ? self.pinnedModel : self.pinnedModel + '':latest''))'
             - message: 'spec.pinnedModel is required when a server with spec.swappable:
                 false offers more than one model'
               rule: '!(has(self.swappable) && !self.swappable) || has(self.pinnedModel)
@@ -858,6 +860,7 @@ spec:
                       description: |-
                         Model is the served name of the model this server answers to: the Model's
                         spec.model, and the --served-model-name the server runs with.
+                      maxLength: 253
                       minLength: 1
                       type: string
                   required:
