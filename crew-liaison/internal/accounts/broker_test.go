@@ -66,6 +66,20 @@ func plainClient() *Client {
 	return c
 }
 
+// awaitCall waits until a refresh call has reached the service, where the test holds it. A caller
+// that comes after the answer finds the renewed token and makes no call, so one call is the state
+// the assertions need.
+func (s *service) awaitCall(t *testing.T) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for s.calls.Load() == 0 {
+		if time.Now().After(deadline) {
+			t.Fatal("no refresh call reached the service")
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
 func newService(t *testing.T) *service {
 	s := &service{valid: "r1", expires: 3600}
 	s.srv = httptest.NewServer(http.HandlerFunc(s.serve))
@@ -221,7 +235,7 @@ func TestConcurrentLeasesShareOneRefresh(t *testing.T) {
 			}
 		}()
 	}
-	time.Sleep(150 * time.Millisecond)
+	r.svc.awaitCall(t)
 	close(release)
 	wg.Wait()
 	for i, got := range results {
