@@ -2,8 +2,13 @@ package api
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
+
+	"github.com/kubemoot/kubemoot/operator/pkg/bus"
+	"github.com/nats-io/nats.go"
+	"github.com/nats-io/nats.go/jetstream"
 )
 
 func TestLinkOutageIsLostOnlyAfterTheBoundOfAnUnbrokenOutage(t *testing.T) {
@@ -45,5 +50,51 @@ func TestWatchLinkFiresWhenTheConnectionIsGoneAndStaysQuietWhileItIsUp(t *testin
 	case <-lost:
 	case <-time.After(10 * time.Second):
 		t.Fatal("link not reported lost after the connection closed")
+	}
+}
+
+// downLink is a JetStream whose connection reports as down while the consumers it creates
+// still work, so a follower sees a lost link and nothing else.
+type downLink struct {
+	jetstream.JetStream
+	conn *nats.Conn
+}
+
+func (d downLink) Conn() *nats.Conn { return d.conn }
+
+func TestProcessMessagesReturnsNATSLostWhenTheLinkWatchFires(t *testing.T) {
+	lost := make(chan struct{})
+	close(lost)
+	f := follower{tf: &threadFinder{conversationID: "c"}, dedup: newMessageDeduper(),
+		activity: newActivityReporter(unknownLiveness{}), lost: lost}
+	err := processMessages(context.Background(), make(chan jetstream.Msg), f, func(SSEEvent) {})
+	if !errors.Is(err, errNATSLost) {
+		t.Fatalf("err = %v, want errNATSLost", err)
+	}
+}
+
+func TestNewsFollowerReturnsNATSLostWhenTheLinkStaysDown(t *testing.T) {
+	oldBound := resumeBound
+	resumeBound = 200 * time.Millisecond
+	t.Cleanup(func() { resumeBound = oldBound })
+	nc, js := jetStreamServer(t)
+	dead, err := nats.Connect(nc.URL())
+	if err != nil {
+		t.Fatal(err)
+	}
+	dead.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	scope := pilotScope()
+	cfg := eventsConsumerConfig(scope, 0)
+	consumer, err := js.CreateOrUpdateConsumer(ctx, streamName, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := &newsFollower{js: downLink{JetStream: js, conn: dead}, scope: scope, who: everyConversation,
+		threads: newThreadIndex(), seen: newMessageDeduper().bounded(maxSeenMessages)}
+	err = f.follow(ctx, consumer, func(string, bus.ConversationEvent) {})
+	if !errors.Is(err, errNATSLost) {
+		t.Fatalf("err = %v, want errNATSLost", err)
 	}
 }
