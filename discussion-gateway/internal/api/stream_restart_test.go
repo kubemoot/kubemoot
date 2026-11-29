@@ -28,16 +28,13 @@ type restartableNATS struct {
 
 func newRestartableNATS(t *testing.T) *restartableNATS {
 	t.Helper()
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	port := l.Addr().(*net.TCPAddr).Port
-	_ = l.Close()
+	// The first start takes a port the server picks itself; a restart reuses it. A port
+	// found free and released before the server binds it can be taken by another test.
 	r := &restartableNATS{t: t, opts: &server.Options{
-		Host: "127.0.0.1", Port: port, JetStream: true, StoreDir: t.TempDir(), NoLog: true, NoSigs: true,
+		Host: "127.0.0.1", Port: -1, JetStream: true, StoreDir: t.TempDir(), NoLog: true, NoSigs: true,
 	}}
 	r.start()
+	r.opts.Port = r.srv.Addr().(*net.TCPAddr).Port
 	t.Cleanup(func() { r.srv.Shutdown() })
 	return r
 }
