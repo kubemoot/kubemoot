@@ -296,7 +296,7 @@ type stragglerWait struct {
 	interval time.Duration
 }
 
-var defaultWait = stragglerWait{deadline: 30 * time.Second, interval: 2 * time.Second}
+var defaultWait = stragglerWait{deadline: fitnessscript.StragglerWait, interval: 2 * time.Second}
 
 // readOnce lists and reads the thread's calls once. ok is false when a list or
 // read failed or a result was cut.

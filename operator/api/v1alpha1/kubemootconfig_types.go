@@ -255,7 +255,7 @@ type FitnessConfig struct {
 	// them. Set it above 1 on a cluster with slow accelerators, below 1 on a
 	// fast one, so the same scenarios test fairly on either.
 	// +kubebuilder:validation:MaxLength=16
-	// +kubebuilder:validation:Pattern=`^(0*[1-9][0-9]*(\.[0-9]+)?|0+\.[0-9]*[1-9][0-9]*)$`
+	// +kubebuilder:validation:Pattern=`^(0*[1-9][0-9]*(\.[0-9]+)?|0+\.[0-9]{0,2}[1-9][0-9]*)$`
 	// +optional
 	TimeScale string `json:"timeScale,omitempty"`
 }

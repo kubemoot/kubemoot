@@ -17,6 +17,7 @@ limitations under the License.
 package fitnessscript
 
 import (
+	"math"
 	"testing"
 	"time"
 )
@@ -32,14 +33,14 @@ ASSERT(synthesis is non-empty)
 `
 
 func TestParseTimeScale(t *testing.T) {
-	valid := map[string]float64{"": 1, "1": 1, scaleTwoPointFive: 2.5, "0.5": 0.5, "010": 10, " 3 ": 3, "1000": 1000}
+	valid := map[string]float64{"": 1, "1": 1, scaleTwoPointFive: 2.5, "0.5": 0.5, "010": 10, " 3 ": 3, "1000": 1000, "0.001": 0.001, "0.0010": 0.001}
 	for in, want := range valid {
 		got, err := ParseTimeScale(in)
 		if err != nil || got != want {
 			t.Errorf("ParseTimeScale(%q) = %v, %v; want %v", in, got, err, want)
 		}
 	}
-	for _, in := range []string{"0", "0.0", "-1", "abc", "1e3", "inf", "NaN", "+2", "1.", ".5", "1001", "2 3", "0x10"} {
+	for _, in := range []string{"0", "0.0", "-1", "abc", "1e3", "inf", "NaN", "+2", "1.", ".5", "1001", "2 3", "0x10", "0.0009", "0.0001", "0.000"} {
 		if v, err := ParseTimeScale(in); err == nil {
 			t.Errorf("ParseTimeScale(%q) = %v, want an error", in, v)
 		}
@@ -149,6 +150,36 @@ func TestParseMaxDuration(t *testing.T) {
 	for _, in := range []string{"", "soon", "   "} {
 		if _, ok := ParseMaxDuration(in); ok {
 			t.Errorf("ParseMaxDuration(%q) should not be readable", in)
+		}
+	}
+}
+
+func TestScaleDurationSaturatesInsteadOfOverflowing(t *testing.T) {
+	huge := time.Duration(math.MaxInt64 / 2)
+	if got := ScaleDuration(huge, 1000); got != time.Duration(math.MaxInt64) {
+		t.Errorf("a huge limit at scale 1000 must saturate, got %v", got)
+	}
+	if got := ScaleDuration(time.Duration(math.MaxInt64), 1); got != time.Duration(math.MaxInt64) {
+		t.Errorf("the longest duration at scale 1 stays put, got %v", got)
+	}
+	if got := ScaleDuration(10*time.Second, MinTimeScale); got != 10*time.Millisecond {
+		t.Errorf("the tiniest scale = %v, want 10ms", got)
+	}
+	if got := AddDurations(time.Duration(math.MaxInt64), time.Hour); got != time.Duration(math.MaxInt64) {
+		t.Errorf("a sum saturates, got %v", got)
+	}
+	if got := AddDurations(time.Minute, time.Second); got != 61*time.Second {
+		t.Errorf("AddDurations = %v", got)
+	}
+}
+
+func TestHugeMaxDurationSaturatesAndNegativeIsUnreadable(t *testing.T) {
+	if got, ok := ParseMaxDuration("9999999999999 hours"); !ok || got != time.Duration(math.MaxInt64) {
+		t.Errorf("a huge MAX_DURATION saturates: %v, %v", got, ok)
+	}
+	for _, in := range []string{"-5 seconds", "-3m", "-1"} {
+		if _, ok := ParseMaxDuration(in); ok {
+			t.Errorf("ParseMaxDuration(%q) must be unreadable", in)
 		}
 	}
 }

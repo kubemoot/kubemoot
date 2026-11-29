@@ -69,7 +69,7 @@ const (
 	envTimeScale = "FITNESS_TIME_SCALE"
 
 	// defaultReadinessTimeout bounds the wait for the discussion gateway to be ready.
-	defaultReadinessTimeout = 120 * time.Second
+	defaultReadinessTimeout = fitnessscript.ReadinessWait
 
 	// constQuestion and constMaxDuration are the ADL constants that hold the
 	// question put to the crew and the longest the discussion may run.
