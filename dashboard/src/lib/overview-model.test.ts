@@ -137,6 +137,18 @@ describe('the Nodes and Accelerators tiles', () => {
 		]);
 	});
 
+	it('keeps a busy CPU on the tile and out of Needs attention, and lists real pressure', () => {
+		const busy = buildOverview(data({ nodes: [node('n1'), node('n2')] as never, metrics: metrics('7.9', '1Gi') }), NOW);
+		expect(busy.attention).toEqual([]);
+		expect(tile(busy, 'nodes')).toMatchObject({ health: 'healthy', line: 'All healthy' });
+		expect(tile(busy, 'nodes').bars[0]).toMatchObject({ label: 'CPU', level: 'normal' });
+		expect(tile(busy, 'nodes').bars[0].fraction).toBeGreaterThan(0.97);
+
+		const pressured = node('n2', { conditions: [{ type: 'Ready', status: 'True' }, { type: 'DiskPressure', status: 'True' }] });
+		const o = buildOverview(data({ nodes: [node('n1'), pressured] as never, metrics: metrics('7.9', '1Gi') }), NOW);
+		expect(o.attention.map((f) => [f.subject, f.problem])).toEqual([['Node n2', 'DiskPressure']]);
+	});
+
 	it('takes the accelerator tile from the nodes that carry accelerators, without listing the node twice', () => {
 		const gpu = { present: true, count: 1 };
 		const nodes = [node('cpu'), node('gpu1', { accelerator: gpu }), node('gpu2', { ready: false, accelerator: gpu })];

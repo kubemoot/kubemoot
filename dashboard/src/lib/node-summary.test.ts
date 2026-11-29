@@ -42,9 +42,16 @@ describe('summarizeNode', () => {
 	it('says why a node is not healthy and marks high use', () => {
 		const down = summarizeNode(node('n1', { conditions: [{ type: 'Ready', status: 'False', reason: 'KubeletNotReady' }] }), undefined, undefined, false);
 		expect(down).toMatchObject({ health: 'down', problems: ['Not Ready (KubeletNotReady)'] });
-		const hot = summarizeNode(node('n1'), { cpu: '7.9', memory: '1Gi' }, undefined, false);
-		expect(hot.cpu?.level).toBe('critical');
-		expect(hot.problems).toEqual(['CPU nearly all in use']);
+		const hot = summarizeNode(node('n1'), { cpu: '7.9', memory: '15.5Gi' }, undefined, false);
+		expect(hot.memory?.level).toBe('warning');
+		expect(hot.problems).toEqual(['Memory nearly all in use']);
+	});
+
+	it('keeps the CPU bar on the tile without calling a busy CPU a problem', () => {
+		const busy = summarizeNode(node('n1'), { cpu: '7.9', memory: '1Gi' }, undefined, false);
+		expect(busy.cpu).toMatchObject({ label: 'CPU', level: 'normal' });
+		expect(busy.cpu?.fraction).toBeGreaterThan(0.97);
+		expect(busy).toMatchObject({ health: 'healthy', problems: [] });
 	});
 
 	it('names the accelerator and says what holds it, with no allocation bar', () => {

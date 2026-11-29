@@ -127,12 +127,13 @@ function readinessProblems(node: NodeLike): NodeProblem[] {
 	return [{ health: 'down', text: reason ? `Not Ready (${reason})` : 'Not Ready' }];
 }
 
+/**
+ * Memory nearly all in use is a problem. CPU nearly all in use is not: a busy node is doing its work, and
+ * the CPU bar on its tile shows it. The kubelet's pressure conditions say when a node is really short.
+ */
 function useProblems(use: NodeUse): NodeProblem[] {
-	const high = (u: Usage | undefined) => u !== undefined && u.fraction >= HIGH_USE_FRACTION;
-	return [
-		...(high(use.cpu) ? [{ health: 'degraded' as const, text: 'CPU nearly all in use' }] : []),
-		...(high(use.memory) ? [{ health: 'degraded' as const, text: 'Memory nearly all in use' }] : [])
-	];
+	const high = use.memory !== undefined && use.memory.fraction >= HIGH_USE_FRACTION;
+	return high ? [{ health: 'degraded', text: 'Memory nearly all in use' }] : [];
 }
 
 /** A node that is cordoned and not Ready was taken out on purpose, such as an accelerator node whose VM is off. */
@@ -141,7 +142,7 @@ export function isOffline(node: NodeLike): boolean {
 }
 
 /**
- * Why a node is not healthy: not Ready, a pressure, cordoned, or CPU or memory nearly all in use.
+ * Why a node is not healthy: not Ready, a pressure, cordoned, or memory nearly all in use (busy CPU is not a problem).
  * Empty when healthy. A cordoned node that is not Ready is offline on purpose: its one entry is idle.
  */
 export function nodeProblems(node: NodeLike, use: NodeUse = {}): NodeProblem[] {
