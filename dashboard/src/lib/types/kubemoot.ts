@@ -401,6 +401,8 @@ export interface AgentStatus {
 	modelStatus?: ModelRefStatus[];
 	mcpServerStatus?: MCPServerRefStatus[];
 	ragSourceStatus?: RAGSourceRefStatus[];
+	/** Set while the agent runs on a model lacking a capability its crew requires (ModelDegraded). */
+	degraded?: { capabilities: string[]; models: string[] };
 }
 
 export interface ModelRef {
