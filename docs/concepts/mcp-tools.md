@@ -47,7 +47,7 @@ What an agent writes in `spec.enabledTools` decides which tool it means:
 - When a bare name is offered by two or more servers, the agent is not given it and nothing is
   called. The Agent's `ToolsResolved` condition says which servers offer the tool, and the
   agent's failure signal says the same when it is asked to work. Name a server to fix it. The
-  operator never guesses one.
+  operator never guesses one. The condition counts only the tools of MCPServers that are ready.
 
 What the model sees stays the plain name. The name changes only when two tools one agent can
 use share a name (an agent that lists no `enabledTools` and so receives every tool, or one that
