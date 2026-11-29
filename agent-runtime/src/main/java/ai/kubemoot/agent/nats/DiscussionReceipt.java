@@ -73,6 +73,7 @@ final class DiscussionReceipt {
         long outputTokens;
         long inferenceMs;
         final Set<String> models = new LinkedHashSet<>();
+        final Set<String> builds = new LinkedHashSet<>();
     }
 
     /** The token sums over the agent lines. */
@@ -150,13 +151,24 @@ final class DiscussionReceipt {
             line.outputTokens += meta.path("outputTokens").asLong(0);
             line.inferenceMs += meta.path("inferenceMs").asLong(0);
             meta.path("modelsUsed").forEach(m -> line.models.add(m.asText()));
-            meta.path("placementCalls").forEach(c -> observeCall(agent, c));
+            meta.path("placementCalls").forEach(c -> {
+                observeCall(agent, c);
+                observeBuild(line, c);
+            });
         }
         if (firstSignalAt == null) {
             firstSignalAt = at;
         }
         if (lastSignalAt == null || at.isAfter(lastSignalAt)) {
             lastSignalAt = at;
+        }
+    }
+
+    /** Notes the build of the model a placed call ran on, when the call names one. */
+    private static void observeBuild(AgentLine line, JsonNode call) {
+        JsonNode id = call.path("build").path("id");
+        if (id.isTextual() && !id.asText().isEmpty()) {
+            line.builds.add(id.asText());
         }
     }
 
@@ -285,6 +297,10 @@ final class DiscussionReceipt {
         a.models.forEach(models::add);
         if (a.work != null) {
             line.put("work", a.work);
+        }
+        if (!a.builds.isEmpty()) {
+            ArrayNode builds = line.putArray("builds");
+            a.builds.forEach(builds::add);
         }
         line.put("inputTokens", a.inputTokens);
         line.put("outputTokens", a.outputTokens);

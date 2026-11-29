@@ -313,5 +313,33 @@ class DiscussionReceiptTest {
         r.observe("a", "agree", signal("{\"work\":\"summarize\",\"modelsUsed\":[\"m@p\"]}"), at(1_000));
 
         assertFalse(r.build(MAPPER, at(2_000), 0, 0, 0).path("agents").get(0).has("work"));
+
+    void agentLines_nameTheBuildsOfTheModelsTheirCallsRanOn_eachOnce() throws Exception {
+        var r = new DiscussionReceipt(T0);
+        r.observe("rev", "contribution", signal("{\"modelsUsed\":[\"m@s\"],\"placementCalls\":["
+                + "{\"model\":\"m\",\"server\":\"s\",\"policy\":\"algorithm\",\"build\":{\"id\":\"hf:a/b@abc1234\"}},"
+                + "{\"model\":\"m\",\"server\":\"s\",\"policy\":\"algorithm\",\"build\":{\"id\":\"hf:a/b@abc1234\"}},"
+                + "{\"model\":\"n\",\"server\":\"s\",\"policy\":\"algorithm\",\"build\":{\"id\":\"ollama:n@sha256:aa\"}}]}"), at(1_000));
+
+        JsonNode line = r.build(MAPPER, at(2_000), 1, 0, 0).path("agents").get(0);
+
+        assertEquals(2, line.path("builds").size());
+        assertEquals("hf:a/b@abc1234", line.path("builds").get(0).asText());
+        assertEquals("ollama:n@sha256:aa", line.path("builds").get(1).asText());
+    }
+
+    @Test
+    void agentLines_haveNoBuildsWhenNoCallNamedOne() throws Exception {
+        var r = new DiscussionReceipt(T0);
+        r.observe("rev", "contribution", signal("{\"modelsUsed\":[\"m@s\"],\"placementCalls\":["
+                + "{\"model\":\"m\",\"server\":\"s\",\"policy\":\"algorithm\"},"
+                + "{\"model\":\"m\",\"server\":\"s\",\"policy\":\"algorithm\",\"build\":{\"id\":\"\"}},"
+                + "{\"model\":\"m\",\"server\":\"s\",\"policy\":\"algorithm\",\"build\":\"junk\"}]}"), at(1_000));
+        r.observe("old", "contribution", signal("{\"modelsUsed\":[\"m@s\"]}"), at(1_500));
+
+        JsonNode agents = r.build(MAPPER, at(2_000), 2, 0, 0).path("agents");
+
+        assertFalse(agents.get(0).has("builds"));
+        assertFalse(agents.get(1).has("builds"));
     }
 }

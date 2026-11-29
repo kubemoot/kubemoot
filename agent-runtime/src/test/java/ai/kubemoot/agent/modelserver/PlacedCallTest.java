@@ -233,5 +233,30 @@ class PlacedCallTest {
         call.work(AgentWork.GATHER);
 
         assertEquals("gather", call.plannedAtSelection().snapshot(true).get("work"));
+
+    void theSnapshotNamesTheBuildOfTheModelWhenTheServerPublishedOne() {
+        var build = new ModelBuild("hf:acme/model@abc1234#awq", "acme/model", "abc1234", "awq", null, null);
+
+        var snapshot = new PlacedCall(SERVER, MODEL, decision(PREDICTION), build).snapshot(false);
+
+        @SuppressWarnings("unchecked")
+        var named = (Map<String, Object>) snapshot.get("build");
+        assertEquals("hf:acme/model@abc1234#awq", named.get("id"));
+        assertEquals("abc1234", named.get("revision"));
+        assertFalse(named.containsKey("tag"), "a field the operator did not publish is left out");
+    }
+
+    @Test
+    void aCallWithNoPublishedBuildHasNoBuildOnItsSnapshot() {
+        assertFalse(new PlacedCall(SERVER, MODEL, decision(PREDICTION)).snapshot(true).containsKey("build"));
+    }
+
+    @Test
+    void thePlanAtSelectionKeepsTheBuild() {
+        var build = new ModelBuild("ollama:m:8b@sha256:aa", null, null, null, "m:8b", "sha256:aa");
+
+        var planned = new PlacedCall(SERVER, MODEL, decision(PREDICTION), build).plannedAtSelection();
+
+        assertSame(build, planned.build());
     }
 }
