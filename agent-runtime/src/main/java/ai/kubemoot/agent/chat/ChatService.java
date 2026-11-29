@@ -2335,16 +2335,22 @@ public class ChatService {
      * available model had it): see {@link ai.kubemoot.agent.modelserver.ToolLessChatModel}.
      */
     private ChatModel withoutToolsWhenUnmet(MullingPick pick) {
-        return unmetCapabilitiesOf(pick.modelName()).contains(ai.kubemoot.agent.modelserver.ToolLessChatModel.TOOL_CALLING)
-                ? new ai.kubemoot.agent.modelserver.ToolLessChatModel(pick.model()) : pick.model();
+        return withoutToolsWhenUnmet(pick.model(), unmetCapabilitiesOf(pick.modelName()));
+    }
+
+    /** {@code model}, or a model that sends no tools when {@code unmet} says it cannot call them. */
+    static ChatModel withoutToolsWhenUnmet(ChatModel model, List<String> unmet) {
+        return unmet.contains(ai.kubemoot.agent.modelserver.ToolLessChatModel.TOOL_CALLING)
+                ? new ai.kubemoot.agent.modelserver.ToolLessChatModel(model) : model;
     }
 
     /**
-     * The capabilities the crew's scheduling rule requires that {@code model} lacks, as the
-     * operator published them with the candidate models; empty when it lacks none.
+     * The capabilities the crew's mulling rule requires that {@code model} lacks, as the operator
+     * published them with the candidate models; empty when it lacks none. A mulling turn is the
+     * agent's work: the tool loop and the finding it gives.
      */
     public List<String> unmetCapabilitiesOf(String model) {
-        return candidatePolicy == null || model == null ? List.of() : candidatePolicy.unmetOf(model);
+        return candidatePolicy == null || model == null ? List.of() : candidatePolicy.mullingUnmetOf(model);
     }
 
     /** The kind of work a call of {@code kind} does for this agent: see {@link ai.kubemoot.agent.modelserver.AgentWork}. */

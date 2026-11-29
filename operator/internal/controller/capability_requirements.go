@@ -60,6 +60,17 @@ func addCapability(set map[string]bool, key string, wantsTrue bool) {
 	}
 }
 
+// isCapabilityKey reports whether a label key names a capability (capability/<name>).
+func isCapabilityKey(key string) bool {
+	return strings.HasPrefix(key, aiv1alpha1.CapabilityLabelPrefix)
+}
+
+// hasCapability reports whether a Model's labels carry the capability as "true". It is the one
+// test of "has this capability": the ability score and the unmet list both read it.
+func hasCapability(lbls map[string]string, name string) bool {
+	return lbls[aiv1alpha1.CapabilityLabelPrefix+name] == valueTrue
+}
+
 func selectorWantsTrue(e metav1.LabelSelectorRequirement) bool {
 	return e.Operator == metav1.LabelSelectorOpExists || (e.Operator == metav1.LabelSelectorOpIn && hasTrue(e.Values))
 }
@@ -81,7 +92,7 @@ func hasTrue(values []string) bool {
 func unmetCapabilities(required []string, lbls map[string]string) []string {
 	var out []string
 	for _, c := range required {
-		if lbls[aiv1alpha1.CapabilityLabelPrefix+c] != valueTrue {
+		if !hasCapability(lbls, c) {
 			out = append(out, c)
 		}
 	}
@@ -99,7 +110,7 @@ func relaxedRule(rule *aiv1alpha1.SchedulingRule) *aiv1alpha1.SchedulingRule {
 	relaxed.Require = withoutCapabilitySelector(rule.Require)
 	relaxed.RequireExpressions = nil
 	for _, e := range rule.RequireExpressions {
-		if !strings.HasPrefix(e.Key, aiv1alpha1.CapabilityLabelPrefix) {
+		if !isCapabilityKey(e.Key) {
 			relaxed.RequireExpressions = append(relaxed.RequireExpressions, e)
 		}
 	}
@@ -114,7 +125,7 @@ func withoutCapabilitySelector(sel *metav1.LabelSelector) *metav1.LabelSelector 
 	}
 	out := &metav1.LabelSelector{}
 	for k, v := range sel.MatchLabels {
-		if !strings.HasPrefix(k, aiv1alpha1.CapabilityLabelPrefix) {
+		if !isCapabilityKey(k) {
 			if out.MatchLabels == nil {
 				out.MatchLabels = map[string]string{}
 			}
@@ -122,7 +133,7 @@ func withoutCapabilitySelector(sel *metav1.LabelSelector) *metav1.LabelSelector 
 		}
 	}
 	for _, e := range sel.MatchExpressions {
-		if !strings.HasPrefix(e.Key, aiv1alpha1.CapabilityLabelPrefix) {
+		if !isCapabilityKey(e.Key) {
 			out.MatchExpressions = append(out.MatchExpressions, e)
 		}
 	}

@@ -105,12 +105,17 @@ public class CandidatePolicy {
     }
 
     /**
-     * The capabilities the crew's rule requires that {@code model} lacks, as the operator published
-     * them for the mulling and the triage phase; empty when it lacks none or is not listed.
+     * The capabilities the crew's mulling rule requires that {@code model} lacks, as the operator
+     * published them; empty when it lacks none or is not listed. The mulling phase is the agent's
+     * work, the turn that uses tools and gives the finding.
      */
-    public List<String> unmetOf(String model) {
-        List<String> unmet = mulling.unmetOf(model);
-        return unmet.isEmpty() ? triage.unmetOf(model) : unmet;
+    public List<String> mullingUnmetOf(String model) {
+        return mulling.unmetOf(model);
+    }
+
+    /** {@link #mullingUnmetOf(String)} for the triage rule; the two rules can differ. */
+    public List<String> triageUnmetOf(String model) {
+        return triage.unmetOf(model);
     }
 
     /**

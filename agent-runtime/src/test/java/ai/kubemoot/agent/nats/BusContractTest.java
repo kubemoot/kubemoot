@@ -178,6 +178,36 @@ class BusContractTest {
     }
 
     @Test
+    void aNoticeThatFailedToPublishIsTriedAgainWithTheNextTurnAndNeverStopsTheFinding() throws Exception {
+        var conn = mock(Connection.class);
+        var chat = mock(ChatService.class);
+        when(chat.unmetCapabilitiesOf(MODEL)).thenReturn(List.of("reasoning"));
+        org.mockito.Mockito.doThrow(new IllegalStateException("bus down")).doNothing().when(conn)
+                .publish(anyString(), org.mockito.ArgumentMatchers.any(byte[].class));
+        var subscriber = subscriber(conn, chat);
+        var timing = new DiscussionSubscriber.SignalTiming(100, 1, 10, 5);
+
+        subscriber.classifyAndPublishResult(SUBJECT, "t1", findingOn(MODEL), timing, "4090");
+        subscriber.classifyAndPublishResult(SUBJECT, "t1", findingOn(MODEL), timing, "4090");
+
+        assertEquals(List.of("notice", "agree", "notice", "agree"),
+                publishedBy(conn, 4).stream().map(m -> m.path("messageType").asText()).toList());
+    }
+
+    @Test
+    void aSignalThatDoesNotEndATurnWithRanCallsPutsNoNoticeOnTheTable() throws Exception {
+        var conn = mock(Connection.class);
+        var chat = mock(ChatService.class);
+        when(chat.unmetCapabilitiesOf(MODEL)).thenReturn(List.of("reasoning"));
+        var subscriber = subscriber(conn, chat);
+        var capacity = subscriber.new ThreadCapacityWait(SUBJECT, "t1");
+
+        capacity.onWaiting(MODEL);
+
+        assertEquals(List.of("waiting"), publishedBy(conn, 1).stream().map(m -> m.path("messageType").asText()).toList());
+    }
+
+    @Test
     void aTurnThatLacksNothingPutsNoNoticeOnTheTable() throws Exception {
         var conn = mock(Connection.class);
         subscriber(conn, mock(ChatService.class)).classifyAndPublishResult(SUBJECT, "t1", findingOn(MODEL),

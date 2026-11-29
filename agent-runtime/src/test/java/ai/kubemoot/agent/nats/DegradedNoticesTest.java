@@ -57,6 +57,25 @@ class DegradedNoticesTest {
     }
 
     @Test
+    void aNoticeThatCouldNotBePublishedIsSaidAgainNextTurn() {
+        var notices = new DegradedNotices();
+        assertTrue(notices.textFor("t1", "a", "m1", TOOLS).isPresent());
+        notices.retract("t1", "a", "m1");
+        assertTrue(notices.textFor("t1", "a", "m1", TOOLS).isPresent(), "the table was never told");
+        notices.retract("t1", "a", "other-model");
+        assertTrue(notices.textFor("t1", "a", "m1", TOOLS).isEmpty(), "retracting another model changes nothing");
+    }
+
+    @Test
+    void whatIsRememberedIsBounded() {
+        var notices = new DegradedNotices();
+        for (int i = 0; i < 5000; i++) {
+            notices.textFor("t" + i, "a", "m", TOOLS);
+        }
+        assertTrue(notices.textFor("t4999", "a", "m", TOOLS).isEmpty(), "recent pairs are kept");
+    }
+
+    @Test
     void endingAThreadForgetsItsNotices() {
         var notices = new DegradedNotices();
         notices.textFor("t1", "a", "m1", TOOLS);

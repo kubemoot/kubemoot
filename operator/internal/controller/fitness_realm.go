@@ -19,6 +19,7 @@ package controller
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -73,7 +74,7 @@ func realmDegraded(agents []kubemootv1alpha1.Agent) []kubemootv1alpha1.RealmDegr
 	for i := range agents {
 		if d := agents[i].Status.Degraded; d != nil && agents[i].DeletionTimestamp.IsZero() {
 			out = append(out, kubemootv1alpha1.RealmDegradedPlacement{
-				Agent: agents[i].Name, Missing: d.Capabilities, Models: d.Models})
+				Agent: agents[i].Name, Missing: slices.Clone(d.Capabilities), Models: slices.Clone(d.Models)})
 		}
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Agent < out[j].Agent })

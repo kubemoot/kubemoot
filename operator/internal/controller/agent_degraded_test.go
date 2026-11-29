@@ -150,6 +150,27 @@ func TestTheDegradedConditionClearsOnceAModelMeetsTheRequirement(t *testing.T) {
 	}
 }
 
+func TestAPickDegradesAndPublishesItsOwnCandidatesWhenTheCapableModelsServerIsDown(t *testing.T) {
+	capable := opServer("vllm-b", aiv1alpha1.ServerTypeVLLM, catEntryOf(candModel14, aiv1alpha1.SizeMedium, testToolCalling))
+	capable.Status.Ready = false
+	r, _ := catalogReconciler(t, append(weakCatalog(), capable)...)
+
+	pick, err := r.pickModel(context.Background(), pilotAgent("compute", testToolCalling), phaseMulling)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pick.Unmet) != 1 {
+		t.Fatalf("no feasible model has tool-calling, so the pick degrades: %+v", pick)
+	}
+	var published = map[string]int{}
+	for _, c := range pick.Candidates {
+		published[c.Model] = len(c.Unmet)
+	}
+	if published[pick.ModelID] != 1 {
+		t.Errorf("the published list says what the pick lacks: %+v", pick.Candidates)
+	}
+}
+
 func TestDegradedOfJoinsWhatBothPhasesLack(t *testing.T) {
 	if degradedOf(nil, nil) != nil || degradedOf(&modelPick{ModelID: "m"}, &modelPick{ModelID: "m"}) != nil {
 		t.Error("picks that lack nothing are not degraded")
