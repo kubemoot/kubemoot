@@ -3,7 +3,6 @@
 
 import type { Health } from './health.js';
 import type { NodeCondition } from './types/k8s.js';
-import { HIGH_USE_FRACTION } from './usage-bar.js';
 
 /** Conditions that mean the node is struggling when True (Ready is the opposite: it is bad when not True). */
 const PRESSURE_TYPES = ['MemoryPressure', 'DiskPressure', 'PIDPressure', 'NetworkUnavailable'] as const;
@@ -127,37 +126,27 @@ function readinessProblems(node: NodeLike): NodeProblem[] {
 	return [{ health: 'down', text: reason ? `Not Ready (${reason})` : 'Not Ready' }];
 }
 
-/**
- * Memory nearly all in use is a problem. CPU nearly all in use is not: a busy node is doing its work, and
- * the CPU bar on its tile shows it. The kubelet's pressure conditions say when a node is really short.
- */
-function useProblems(use: NodeUse): NodeProblem[] {
-	const high = use.memory !== undefined && use.memory.fraction >= HIGH_USE_FRACTION;
-	return high ? [{ health: 'degraded', text: 'Memory nearly all in use' }] : [];
-}
-
 /** A node that is cordoned and not Ready was taken out on purpose, such as an accelerator node whose VM is off. */
 export function isOffline(node: NodeLike): boolean {
 	return node.spec?.unschedulable === true && !isNodeReady(node);
 }
 
 /**
- * Why a node is not healthy: not Ready, a pressure, cordoned, or memory nearly all in use (busy CPU is not a problem).
+ * Why a node is not healthy: not Ready, a kubelet pressure condition, or cordoned. Busy CPU or memory is not a problem: the bars show use, and pressure says when a node is short.
  * Empty when healthy. A cordoned node that is not Ready is offline on purpose: its one entry is idle.
  */
-export function nodeProblems(node: NodeLike, use: NodeUse = {}): NodeProblem[] {
+export function nodeProblems(node: NodeLike): NodeProblem[] {
 	if (isOffline(node)) return [{ health: 'idle', text: 'Offline (cordoned)' }];
 	return [
 		...readinessProblems(node),
 		...pressures(node).map((c) => ({ health: 'degraded' as const, text: c.type })),
-		...(node.spec?.unschedulable ? [{ health: 'degraded' as const, text: 'Cordoned, no new pods' }] : []),
-		...useProblems(use)
+		...(node.spec?.unschedulable ? [{ health: 'degraded' as const, text: 'Cordoned, no new pods' }] : [])
 	];
 }
 
 /** The node's health: down when not Ready, degraded for any other problem, idle when offline on purpose, else healthy. */
-export function nodeHealth(node: NodeLike, use: NodeUse = {}): Health {
-	const problems = nodeProblems(node, use);
+export function nodeHealth(node: NodeLike): Health {
+	const problems = nodeProblems(node);
 	if (problems.some((p) => p.health === 'down')) return 'down';
 	if (problems.some((p) => p.health === 'degraded')) return 'degraded';
 	return problems.length > 0 ? 'idle' : 'healthy';

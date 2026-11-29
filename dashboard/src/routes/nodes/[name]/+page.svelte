@@ -9,7 +9,7 @@
 	import HealthBadge from '#lib/components/common/HealthBadge.svelte';
 	import { formatTimestamp } from '#lib/discussion-timing.js';
 	import { capacityRows, conditionRows, podPhaseOk, staticFacts, taintText } from '#lib/node-detail.js';
-	import { isNodeReady, nodeHealth, nodeProblems, nodeUse } from '#lib/node-usage.js';
+	import { isNodeReady, nodeHealth, nodeProblems } from '#lib/node-usage.js';
 	import { acceleratorStatus, PODS_OFFLINE_TEXT } from '#lib/accelerator-status.js';
 	import { measuredUse, useProblem, type AcceleratorUseResponse } from '#lib/accelerator-use.js';
 	import { fetchAcceleratorUse, fetchModelServers } from '#lib/client/accelerator-data.js';
@@ -63,9 +63,8 @@
 	const metric = $derived(metrics?.available && node ? metrics.data[node.metadata.name] : undefined);
 	const podList = $derived(pods?.available ? pods.data : undefined);
 	const running = $derived(podList?.filter((p) => p.phase === 'Running').length);
-	const use = $derived(node ? nodeUse(node, metric) : {});
-	const health = $derived(node ? nodeHealth(node, use) : 'unknown');
-	const problems = $derived(node ? nodeProblems(node, use) : []);
+	const health = $derived(node ? nodeHealth(node) : 'unknown');
+	const problems = $derived(node ? nodeProblems(node) : []);
 	const conditions = $derived(node ? conditionRows(node) : []);
 	const capacity = $derived(node ? capacityRows(node, metric, running) : []);
 	const ready = $derived(node ? isNodeReady(node) : true);

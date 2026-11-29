@@ -3,7 +3,7 @@
 // measurement helps, a small bar. The "Needs attention" list is every finding that is down or
 // degraded, each pointing at the page that explains it. Pure: the page fetches, this decides.
 
-import { clusterUse, cores, gib, nodeHealth, nodeProblems, nodeUse, type NodeMetric } from './node-usage.js';
+import { clusterUse, cores, gib, nodeHealth, nodeProblems, type NodeMetric } from './node-usage.js';
 import type { PodCount, Reading } from './reading.js';
 import { nodeAccelerator } from './node-accelerator.js';
 import { combinedUse, useBars } from './accelerator-status.js';
@@ -17,7 +17,7 @@ import { formatBytes, formatDuration, formatPercent, tileOf, type NatsStatus } f
 import { threadActivity, type Thread } from './stores/discussions.js';
 import type { NodeWithAccelerator } from './types/k8s.js';
 import type { Agent, Crew, CrewFitnessSuite, EmbeddingModel, MCPGateway, MCPServer, Model, ModelServer, RAGSource } from './types/kubemoot.js';
-import { bar, cpuBar, HIGH_USE_FRACTION, usageBar, type TileBar } from './usage-bar.js';
+import { bar, calmBar, HIGH_USE_FRACTION, type TileBar } from './usage-bar.js';
 import { catalogEntries } from './model-catalog.js';
 import { roleSearch } from './node-role.js';
 import { operatorFacts, type Fact, type OperatorDetail } from './operator-detail.js';
@@ -172,12 +172,12 @@ function nodeLink(name: string): Link {
 	return { path: `/nodes/${encoded(name)}` };
 }
 
-function judgeNodes(nodes: NodeWithAccelerator[], metrics: Record<string, NodeMetric> | undefined): Judged[] {
+function judgeNodes(nodes: NodeWithAccelerator[]): Judged[] {
 	return nodes.map((node) => {
 		const name = node.metadata.name;
-		const problems = nodeProblems(node, nodeUse(node, metrics?.[name]));
+		const problems = nodeProblems(node);
 		if (problems.length === 0) return OK;
-		const health = nodeHealth(node, nodeUse(node, metrics?.[name]));
+		const health = nodeHealth(node);
 		// A node taken out on purpose is idle and is not listed as a problem.
 		if (health === 'idle') return { health };
 		return problem(health === 'down' ? 'down' : 'degraded', `Node ${name}`, problems.map((p) => p.text).join(', '), nodeLink(name));
@@ -192,13 +192,13 @@ function nodeTiles(data: OverviewData): Tile[] {
 	const nodes = data.nodes;
 	if (!nodes) return [pending('nodes', 'Nodes', link, nodes), pending('accelerators', 'Accelerators', ACCELERATOR_LINK, nodes)];
 	const measured = data.metrics?.available ? data.metrics.data : undefined;
-	const judged = judgeNodes(nodes, measured);
+	const judged = judgeNodes(nodes);
 	const bars: TileBar[] = [];
 	let note: string | undefined;
 	if (measured) {
 		const use = clusterUse(nodes, measured);
-		if (use.cpu) bars.push(cpuBar(use.cpu, cores));
-		if (use.memory) bars.push(usageBar('Memory', use.memory, gib));
+		if (use.cpu) bars.push(calmBar('CPU', use.cpu, cores, ' cores'));
+		if (use.memory) bars.push(calmBar('Memory', use.memory, gib));
 	} else if (data.metrics) {
 		note = data.metrics.available ? undefined : data.metrics.reason;
 	}
@@ -474,9 +474,8 @@ function over<T>(source: Source<T[]>, judge: (items: T[]) => Judged[]): Listed {
 }
 
 function judgeAll(data: OverviewData): Judgments {
-	const measured = data.metrics?.available ? data.metrics.data : undefined;
 	return {
-		nodes: over(data.nodes, (n) => judgeNodes(n, measured)),
+		nodes: over(data.nodes, (n) => judgeNodes(n)),
 		crews: over(data.crews, (c) => judgeResources(c, 'Crew', '/crews')),
 		servers: over(data.modelServers, judgeServers),
 		models: modelsJudged(data),
