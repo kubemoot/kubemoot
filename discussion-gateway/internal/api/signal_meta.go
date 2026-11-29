@@ -42,6 +42,7 @@ func signalMetaOf(data bus.DiscussionMessage) *bus.SignalMeta {
 		TotalTokens:  metaInt(data, "totalTokens"),
 		InferenceMs:  metaInt(data, "inferenceMs"),
 		ToolsUsed:    metaStrings(data, "toolsUsed"),
+		SignalTo:     metaString(data, "signalTo"),
 		FailureType:  metaString(data, "failureType"),
 		FailedTool:   metaString(data, "failedTool"),
 		FailureCount: metaInt(data, "failureCount"),

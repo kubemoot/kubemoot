@@ -2467,6 +2467,9 @@
     "signal-meta.json#/placementCalls[]": {
       "ref": "placement-call.json"
     },
+    "signal-meta.json#/signalTo": {
+      "type": "string"
+    },
     "signal-meta.json#/toolsUsed": {
       "type": "array"
     },

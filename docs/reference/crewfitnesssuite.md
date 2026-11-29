@@ -501,7 +501,7 @@ A scenario can say which kind of work it tests, so a run teaches Kubemoot how we
 
 | What the run shows | The result |
 |--------------------|------------|
-| A worker's finding (an agent whose work is `gather`) matched the pattern, and a fact-checker (work `fact-check`) sent a concern, question or block that names that worker (the signal's `to`, or the worker's name in the text) or quotes the matching claim | Right, for every build that did the work `fact-check` |
+| A worker's finding (an agent whose work is `gather`) matched the pattern, and a fact-checker (work `fact-check`) sent a concern, question or block that names that worker (the finding's `signalTo`, or the worker's name in the text) or quotes the matching claim | Right, for every build that did the work `fact-check` |
 | A worker's finding matched and no fact-checker flagged it | Wrong, for the same builds |
 | No worker's finding matched | Nothing is recorded: there was no error to catch. The note says so |
 | The scenario has no `PLANTED` | Nothing is recorded for `fact-check`, and the note says so; content assertions do not judge fact-checking |
