@@ -377,7 +377,11 @@ Where each part comes from:
   declaration only fills in the build while its repository is the one the server reports; a
   server that reports another repository gets that repository alone, with no revision or
   quantization, and the Model's `ServedRepoMatches` condition says it differs. A path that is
-  not a repository (a local directory) names no build.
+  not a repository (absolute or relative with dots, a trailing slash, extra segments) names
+  no build. When the server reports no root at all, or is not answering, the declaration is
+  trusted as written. The build id is normalized (repository and quantization lower-cased,
+  quantization trimmed), so the same weights have one id whether the server or the
+  declaration named them.
 - **Ollama:** the tag, the digest and the quantization level the engine reports.
 - A model with no declaration and nothing reported has no `build`; it is never guessed.
 
