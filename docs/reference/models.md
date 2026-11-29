@@ -195,7 +195,7 @@ An agent that uses a model on a `vllm` ModelServer calls that model's own vLLM s
 
 #### Phases and reasons
 
-For a `vllm` ModelServer with `serviceRef`, the operator reads the Service's EndpointSlices before it probes. The phase and the `Ready` condition's reason say what it found. Only what Kubernetes and the engine show is stated: the endpoints, the pods and their nodes, the health checks. An Ollama ModelServer names an endpoint address, not a Service, so the operator cannot see what is behind it: an endpoint that does not answer reads `Failed`.
+For a `vllm` ModelServer with `serviceRef`, the operator reads the Service's EndpointSlices before it probes. The phase and the `Ready` condition's reason say what it found. Only what Kubernetes and the engine show is stated: the endpoints, the pods and their nodes, the health checks. An Ollama ModelServer names an endpoint address, not a Service, so the operator cannot see what is behind it; see the Ollama rows below.
 
 | Phase | `Ready` reason | When |
 |-------|----------------|------|
@@ -204,6 +204,8 @@ For a `vllm` ModelServer with `serviceRef`, the operator reads the Service's End
 | `Failed` | `PodBroken` | The Service has no ready endpoint because a pod behind it is present and broken: a container is in `CrashLoopBackOff`, or its image cannot be pulled (`ImagePullBackOff`, `ErrImagePull`). The message names the pod and the container |
 | `Failed` | `ProbeFailed` | An endpoint is ready but the probe fails, or no server answers or it serves a different model than the spec names. This is the phase an alert fires on |
 | `Pending` | `Pending` | The Service has ready endpoints but no port reports a model yet |
+| `Unavailable` | `NoAnswer` | An Ollama ModelServer whose address does not answer (no connection, a timeout). The message is `no answer at <address>`. Kubemoot cannot see behind an address, and an absent server is not a broken one |
+| `Failed` | none | An Ollama ModelServer that answers wrongly (an error status, a reply that is not Ollama's) or has no address in its spec |
 
 While the server is not `Ready`, the status drops `capacity.loadedModels`, the memory those models hold, the agent counts and `health`, so no reader takes them as live. Calibration and the accelerator facts stay, since they are still true when the server returns. The next successful probe writes the capacity again.
 

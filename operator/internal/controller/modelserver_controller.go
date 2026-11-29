@@ -292,7 +292,8 @@ func (r *ModelServerReconciler) reconcileOllama(ctx context.Context, server *aiv
 	resp, err := httpClient.Get(versionURL)
 	if err != nil {
 		log.Error(err, "Failed to connect to Ollama", "endpoint", server.Spec.Endpoint)
-		return r.updateStatus(ctx, server, false, phaseFailed, fmt.Sprintf("Failed to connect to Ollama: %v", err))
+		// An address that does not answer is absent, not broken: Kubemoot cannot see behind it.
+		return r.updateStatusReason(ctx, server, phaseUnavailable, reasonNoAnswer, fmt.Sprintf("no answer at %s", server.Spec.Endpoint))
 	}
 	defer func() { _ = resp.Body.Close() }()
 
@@ -695,10 +696,10 @@ func (r *ModelServerReconciler) updateStatusWaiting(ctx context.Context, server 
 	return r.writeStatus(ctx, server, ready, phase, phase, message, waiting)
 }
 
-// updateStatusReason is updateStatus for a phase whose Ready condition gives its
+// updateStatusReason is updateStatus, for a server that is not ready, with a phase whose Ready condition gives its
 // own reason.
-func (r *ModelServerReconciler) updateStatusReason(ctx context.Context, server *aiv1alpha1.ModelServer, ready bool, phase, reason, message string) (ctrl.Result, error) {
-	return r.writeStatus(ctx, server, ready, phase, reason, message, nil)
+func (r *ModelServerReconciler) updateStatusReason(ctx context.Context, server *aiv1alpha1.ModelServer, phase, reason, message string) (ctrl.Result, error) {
+	return r.writeStatus(ctx, server, false, phase, reason, message, nil)
 }
 
 // writeStatus records the phase, the Ready condition (with its reason) and the

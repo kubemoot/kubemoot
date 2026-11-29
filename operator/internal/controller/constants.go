@@ -108,6 +108,10 @@ const (
 	phaseUnavailable = "Unavailable"
 	// reasonNoReadyEndpoints is the Ready condition's reason for phaseUnavailable.
 	reasonNoReadyEndpoints = "NoReadyEndpoints"
+	// reasonNoAnswer is the Ready condition's reason for an Ollama ModelServer whose
+	// address does not answer: nothing can be seen behind an address, and absence is
+	// not breakage.
+	reasonNoAnswer = "NoAnswer"
 	// reasonPodBroken is the Ready condition's reason for a ModelServer whose Service has
 	// no ready endpoint because a pod behind it is crash looping or cannot pull its image:
 	// it is present and broken, not absent.
