@@ -618,53 +618,54 @@ func (r *AgentReconciler) ensurePolicyConfigMap(ctx context.Context, agent *kube
 	return r.Update(ctx, existing)
 }
 
-// assembleSystemPrompt resolves PromptModule references, sorts by Order, and
+// assembleSystemPrompt resolves PromptModule references, adds Kubemoot's default module for an
+// onboarding or documentation agent that names none of its own, sorts by Order, and
 // concatenates their content into a single system prompt string.
 func (r *AgentReconciler) assembleSystemPrompt(ctx context.Context, agent *kubemootv1alpha1.Agent) (string, error) {
-	return r.assemblePromptModules(ctx, agent.Namespace, agent.Spec.PromptRefs)
+	modules, err := r.loadPromptModules(ctx, agent.Namespace, agent.Spec.PromptRefs)
+	if err != nil {
+		return "", err
+	}
+	defaults, err := r.defaultInternalModules(ctx, agent, modules)
+	if err != nil {
+		return "", err
+	}
+	return joinPromptModules(append(modules, defaults...)), nil
 }
 
-// assemblePromptModules resolves the named PromptModules in a namespace, sorts
-// them by Order, and concatenates their content. A module that does not exist
-// is skipped.
-func (r *AgentReconciler) assemblePromptModules(ctx context.Context, namespace string, refs []string) (string, error) {
-	if len(refs) == 0 {
-		return "", nil
-	}
-	type orderedModule struct {
-		order   int32
-		content string
-		name    string
-	}
-	var modules []orderedModule
+// loadPromptModules resolves the named PromptModules in a namespace. A module that does not
+// exist is skipped.
+func (r *AgentReconciler) loadPromptModules(ctx context.Context, namespace string, refs []string) ([]kubemootv1alpha1.PromptModule, error) {
+	var modules []kubemootv1alpha1.PromptModule
 	for _, ref := range refs {
 		pm := &kubemootv1alpha1.PromptModule{}
 		if err := r.Get(ctx, types.NamespacedName{Name: ref, Namespace: namespace}, pm); err != nil {
 			if apierrors.IsNotFound(err) {
 				continue
 			}
-			return "", err
+			return nil, err
 		}
-		modules = append(modules, orderedModule{
-			order:   pm.Spec.Order,
-			content: pm.Spec.Content,
-			name:    pm.Name,
-		})
+		modules = append(modules, *pm)
 	}
+	return modules, nil
+}
+
+// joinPromptModules concatenates the modules' content by Order, then by name.
+func joinPromptModules(modules []kubemootv1alpha1.PromptModule) string {
 	sort.SliceStable(modules, func(i, j int) bool {
-		if modules[i].order != modules[j].order {
-			return modules[i].order < modules[j].order
+		if modules[i].Spec.Order != modules[j].Spec.Order {
+			return modules[i].Spec.Order < modules[j].Spec.Order
 		}
-		return modules[i].name < modules[j].name
+		return modules[i].Name < modules[j].Name
 	})
 	var sb strings.Builder
 	for i, m := range modules {
 		if i > 0 {
 			sb.WriteString("\n\n")
 		}
-		sb.WriteString(m.content)
+		sb.WriteString(m.Spec.Content)
 	}
-	return sb.String(), nil
+	return sb.String()
 }
 
 // ensureDeployment creates or updates the agent's Deployment.
@@ -1152,6 +1153,7 @@ func (r *AgentReconciler) agentDiscussRoleEnvVars(ctx context.Context, agent *ku
 			Name:  "KUBEMOOT_RESUME_SEARCH_ENDPOINT",
 			Value: resumeSearchEndpoint(r.ConfigCache.GetQueryServiceEngine(), agent, crew),
 		})
+		env = append(env, onboardingEnabledEnvVars()...)
 		env = append(env, r.coordinatorEventLogEnvVars()...)
 		env = append(env, r.coordinatorResumeEnvVars()...)
 		env = append(env, r.coordinatorLeaseEnvVars()...)
