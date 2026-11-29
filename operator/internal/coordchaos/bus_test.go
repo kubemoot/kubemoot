@@ -13,45 +13,22 @@ package coordchaos
 import (
 	"context"
 	"fmt"
-	"os/exec"
 	"testing"
 	"time"
 
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
+
+	"github.com/kubemoot/kubemoot/operator/pkg/natsconn/natstest"
 )
 
-// startNATS runs a real nats-server with JetStream and returns its URL. The test is
-// skipped when the binary is not installed; the agent-runtime CI job installs the
-// server and the operator job does not, so this runs where the server exists.
+// startNATS runs an in-process NATS server with JetStream on a port it picks itself and
+// returns its URL. A port found free and handed to a separate process can be taken by
+// another test binary before the server binds it, and the test then reads that binary's
+// streams.
 func startNATS(t *testing.T) string {
 	t.Helper()
-	bin, err := exec.LookPath("nats-server")
-	if err != nil {
-		t.Skip("nats-server is not installed")
-	}
-	port, err := freePort()
-	if err != nil {
-		t.Fatal(err)
-	}
-	cmd := exec.Command(bin, "-js", "-a", "127.0.0.1", "-p", fmt.Sprint(port), "-sd", t.TempDir())
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
-	url := fmt.Sprintf("nats://127.0.0.1:%d", port)
-	deadline := time.Now().Add(10 * time.Second)
-	for {
-		nc, err := nats.Connect(url)
-		if err == nil {
-			nc.Close()
-			return url
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("nats-server did not start: %v", err)
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
+	return natstest.Start(t, natstest.Options{JetStream: true}).URL
 }
 
 func provision(t *testing.T, url string) (jetstream.JetStream, *nats.Conn) {
