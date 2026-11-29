@@ -56,16 +56,59 @@ need an edit each time the topology changed.
 
 ### Taking charge as an owner
 
-An owner who wants one fixed model on an accelerator offers only that model on that server's
-catalog entry. Nothing else on that server is a candidate, so every call that lands there
-runs that model, and no crew is edited.
+An owner who wants one fixed model on an accelerator sets `swappable: false` on that
+accelerator's `ModelServer`. Kubemoot then keeps that model resident the whole time: it never
+puts it to sleep, wakes it, loads it or unloads it, and it offers only that model for
+placement. Every call that lands on that server runs that model, and no crew is edited and no
+crew ever sees the field.
 
-- **vLLM:** a server serves the models it was started with, so the owner starts it with only
-  that model (one model in the server's model list).
-- **Ollama:** a server reports every model it has, so the owner sets `disabled: true` on a
-  `Model` object bound to that server for each other model it holds.
+```yaml
+apiVersion: kubemoot.ai/v1alpha1
+kind: ModelServer
+metadata:
+  name: my-gpu
+spec:
+  type: vllm
+  swappable: false
+  pinnedModel: qwen3:14b      # the served name; needed only when the server offers several
+  serviceRef:
+    name: vllm
+```
 
-See [Adding a model to the catalog](../../reference/models/#adding-a-model-to-the-catalog).
+- **One model on the server:** `pinnedModel` is optional, and the server's only model is the
+  fixed one.
+- **Several models on the server:** `pinnedModel` is required and names the one to serve. The
+  other models stay on the server but are not offered by it. A `pinnedModel` the server does not
+  serve is rejected, and a server that offers several models with no pin reports
+  `status.phase: InvalidPinnedModel` and takes no work until it is named.
+- **Per accelerator or all of them:** set it on one `ModelServer`, or on every one to make all
+  of the model choices yourself. A server left swappable is scheduled by Kubemoot as before.
+
+Only the model choice on that accelerator is fixed. Crew work on it is still scheduled:
+queueing, how many calls run at once, and which call goes next. The quality of the fixed model
+is still recorded, so you can compare it later with what Kubemoot would have chosen.
+
+The fixed model is yours to keep running. A vLLM server started in sleep mode with its model
+asleep is not woken by Kubemoot once `swappable` is `false`: start it awake. An Ollama server
+unloads an idle model on its own timer, so set its keep-alive (`OLLAMA_KEEP_ALIVE=-1`) if the
+model must stay loaded.
+
+You can change `swappable` and `pinnedModel` at any time. Turning `swappable` to `false` leaves
+every model as it is, asleep ones included, and stops Kubemoot from changing any of them. Turning
+it back on (or removing the field) offers the server's other models again, and Kubemoot resumes
+sleeping and waking them as calls need them.
+
+#### How people grow into scheduling
+
+Most first-time users define their own models on their own single GPU. Naming the model that
+GPU serves, with `swappable: false`, is the simplest way to start: the model stays loaded and
+nothing switches. As you add accelerators you may find Kubemoot schedules them better than you
+do by hand, because it can place each call on the accelerator that already holds the right
+model and switch models only when that pays. You can turn swapping on for one accelerator at a
+time, whenever you choose, by removing `swappable: false` from that `ModelServer`.
+
+See [Adding a model to the catalog](../../reference/models/#adding-a-model-to-the-catalog) and
+the [`swappable` and `pinnedModel` fields](../../reference/models/#a-server-that-serves-a-fixed-model).
 
 ### When no model has a required ability
 
