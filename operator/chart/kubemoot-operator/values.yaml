@@ -732,6 +732,12 @@ placementService:
 kubemootConfig:
   # Whether to create the default KubemootConfig singleton
   create: true
+  # Cluster-wide defaults of fitness runs. timeScale multiplies every time gate of a
+  # scenario (MAX_DURATION and each "within N seconds"), a decimal string such as "2.5":
+  # above 1 on a cluster with slow accelerators, below 1 on a fast one, so the same
+  # scenarios test fairly on either. A suite's own spec.timeScale wins. Empty means "1".
+  fitness:
+    timeScale: ""
   # Default container images for Kubemoot components
   # Kubemoot images are "name:version" and get global.imageRegistry prefixed at render.
   # The tags are 0.0.0 in git: every chart build stamps each component's version from
