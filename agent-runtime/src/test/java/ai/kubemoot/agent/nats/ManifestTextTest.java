@@ -106,4 +106,13 @@ class ManifestTextTest {
             assertEquals(e.getValue(), DiscussionArtifacts.callNumberOf(e.getKey(), prefix), e.getKey());
         }
     }
+
+    @Test
+    void theNoCallLineStaysForTheSynthesisAndGoesFromTheUserFacingAnswer() {
+        String line = CallManifest.noCallLine("compute", 8);
+        String text = "There are 12 pods.\n\n" + line;
+
+        assertTrue(ManifestText.strip(text, false).contains(line), "the synthesis sees what the finding rests on");
+        assertEquals("There are 12 pods.", ManifestText.strip(text, true).strip());
+    }
 }

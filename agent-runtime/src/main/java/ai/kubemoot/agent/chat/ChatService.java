@@ -452,7 +452,26 @@ public class ChatService {
                 loopResult.inputTokens(), loopResult.outputTokens(),
                 serverName, loopResult.pickReason(), pick.evicted(),
                 List.of(new ModelUse(pick.modelName(), serverName, pick.call())),
-                filesOf(loopResult, ledger));
+                filesAndGrounding(loopResult, ledger));
+    }
+
+    /** The files of the agent's calls; for an agent with tools that called none, the line that says so. */
+    private String filesAndGrounding(ToolLoopResult loopResult, ToolCallLedger ledger) {
+        String files = filesOf(loopResult, ledger);
+        return files.isEmpty() ? noCallOf(loopResult, ledger, properties.agentName(), tools().specs().size()) : files;
+    }
+
+    /**
+     * A finding by an agent that was offered tools and called none says so, in the finding the fact-checkers
+     * read: the answer's grounding is a fact about it, recorded for them to weigh. Empty when the agent made a
+     * call, was offered no tool, wrote nothing, or has no ledger (a tooler that keeps its raw output).
+     */
+    static String noCallOf(ToolLoopResult loopResult, ToolCallLedger ledger, String agent, int toolCount) {
+        boolean called = ledger == null || ledger.holdsOutput() || loopResult.contributionIsToolOutput();
+        if (called || toolCount == 0 || loopResult.text() == null || loopResult.text().isBlank()) {
+            return "";
+        }
+        return CallManifest.noCallLine(agent, toolCount);
     }
 
     /**

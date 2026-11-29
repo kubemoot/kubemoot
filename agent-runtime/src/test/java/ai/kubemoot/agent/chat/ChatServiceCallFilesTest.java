@@ -470,6 +470,31 @@ class ChatServiceCallFilesTest {
     }
 
     @Test
+    void anAgentWithToolsThatCalledNone_saysSoInItsFinding() {
+        var ledger = ToolCallLedger.forLoop(store, THREAD, AGENT, java.util.OptionalLong.empty());
+        var result = new ChatService.ToolLoopResult("There are 12 pods.", "x", false, 1, 1, "s", "r");
+
+        String line = ChatService.noCallOf(result, ledger, AGENT, 8);
+
+        assertTrue(line.startsWith(CallManifest.NO_CALL_PREFIX + AGENT + " tools=8"), line);
+        assertTrue(CallManifest.NO_CALL_LINE.matcher(line).matches(), "one line, closed by a bracket");
+    }
+
+    @Test
+    void noNoCallLine_whenTheAgentCalledAToolWasOfferedNoneWroteNothingOrKeepsNoLedger() {
+        var ledger = ToolCallLedger.forLoop(store, THREAD, AGENT, java.util.OptionalLong.empty());
+        ledger.recordCall(new ToolCallLedger.Call("pods_list", "c1", "{}", Instant.now(), 5), "ok", false, 1000);
+        var wrote = new ChatService.ToolLoopResult("text", "x", false, 1, 1, "s", "r");
+        var silent = new ChatService.ToolLoopResult(" ", "x", false, 1, 1, "s", "r");
+        var emptyLedger = ToolCallLedger.forLoop(store, THREAD, AGENT, java.util.OptionalLong.empty());
+
+        assertEquals("", ChatService.noCallOf(wrote, ledger, AGENT, 8), "it called a tool");
+        assertEquals("", ChatService.noCallOf(wrote, emptyLedger, AGENT, 0), "it was offered no tool");
+        assertEquals("", ChatService.noCallOf(silent, emptyLedger, AGENT, 8), "it wrote nothing");
+        assertEquals("", ChatService.noCallOf(wrote, null, AGENT, 8), "no ledger: a tooler that keeps its raw output");
+    }
+
+    @Test
     void everyCallAnError_theGatherStillFails() {
         registerTools(r -> "{\"error\": \"boom\"}", "pods_list");
         modelCalls(call("c1", "pods_list", "{}"));
