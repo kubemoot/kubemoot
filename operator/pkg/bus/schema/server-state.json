@@ -45,6 +45,8 @@
     "requestsRunning": { "type": "integer", "goJSONSchema": { "pointer": true }, "description": "Requests the engine is running now, across the whole server. Filled by engines that export it (the Model Server Protocol metrics); Ollama exports none, so it is absent and the tickets carry the live count." },
     "requestsWaiting": { "type": "integer", "goJSONSchema": { "pointer": true }, "description": "Requests the engine holds in its own queue, across the whole server. Filled by engines that export it; absent for Ollama." },
     "kvCacheUsage": { "type": "number", "minimum": 0, "maximum": 1, "goJSONSchema": { "pointer": true }, "description": "Fraction of the engine's key-value cache in use, 0 to 1, across the whole server. Filled by engines that export it; absent for Ollama, which does not." },
+    "generationTokensPerSecond": { "type": "number", "minimum": 0, "goJSONSchema": { "pointer": true }, "description": "Tokens the engine generated per second, averaged between its last two metrics readings, across the whole server. Filled by engines that export a generation counter; absent when there is no earlier reading to compare, the counter restarted, or the engine exports none (Ollama)." },
+    "healthReadAt": { "type": "string", "description": "When the operator last read the engine's own metrics, RFC 3339 in UTC; the request counts, cache use and generation speed above are from that reading. Absent when the engine exports none or the last read failed." },
     "switchCostMs": {
       "type": "object",
       "additionalProperties": { "type": "integer" },

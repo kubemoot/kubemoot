@@ -2277,6 +2277,15 @@
     "server-state.json#/fixedModel": {
       "type": "string"
     },
+    "server-state.json#/generationTokensPerSecond": {
+      "type": "number",
+      "constraints": {
+        "minimum": "0"
+      }
+    },
+    "server-state.json#/healthReadAt": {
+      "type": "string"
+    },
     "server-state.json#/hostMemoryParkedMiB": {
       "type": "integer"
     },
