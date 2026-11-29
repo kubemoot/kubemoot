@@ -57,7 +57,10 @@ func TestATurnWaitingForASlotSaysSoAndCanBeStoppedWhileItWaits(t *testing.T) {
 		}
 	}
 	p.send(t, "stop_requested", "human", "q2", nil)
-	time.Sleep(400 * time.Millisecond) // the stop is delivered separately from the slot coming free
+	// A stop that reaches a queued turn leaves nothing to observe: no signal, no settled delivery, and
+	// the "ignored" count also takes the agent's own echoed signals. The pause stands for the stop
+	// being delivered before the slot comes free; the check below fails if it was not.
+	time.Sleep(400 * time.Millisecond)
 	close(gate)
 	p.nextOf(t, agree) // q1 finishes
 	p.quiet(t, 500*time.Millisecond)

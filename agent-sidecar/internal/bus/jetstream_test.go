@@ -54,7 +54,7 @@ func TestTheOperatorsDurableConsumerIsBoundAndTheMessageSettledAfterTheSignal(t 
 func TestAProgressAckKeepsALongTurnFromBeingDeliveredAgain(t *testing.T) {
 	p := newPod(t, options{consumer: true, ackWait: 3 * time.Second, progressSec: 1}, func(ctx context.Context, _ *sdk.Message,
 		_ *turn.Meter) (a2a.Result, error) {
-		time.Sleep(5 * time.Second)
+		time.Sleep(5 * time.Second) // the behavior under test: a turn longer than the AckWait
 		return answer("worth the wait")(nil, nil, nil)
 	})
 	p.advisory(t, "j2", agent)
@@ -73,7 +73,7 @@ func TestAProgressAckKeepsALongTurnFromBeingDeliveredAgain(t *testing.T) {
 func TestWithoutProgressAcksTheSameTurnIsDeliveredAgain(t *testing.T) {
 	p := newPod(t, options{consumer: true, ackWait: time.Second, progressSec: 3600}, func(ctx context.Context, _ *sdk.Message,
 		_ *turn.Meter) (a2a.Result, error) {
-		time.Sleep(2500 * time.Millisecond)
+		time.Sleep(2500 * time.Millisecond) // the behavior under test: a turn longer than the AckWait
 		return answer("slow")(nil, nil, nil)
 	})
 	p.advisory(t, "j3", agent)
@@ -88,7 +88,7 @@ func TestAMalformedMessageIsTerminatedNotRedelivered(t *testing.T) {
 	if err := p.nc.Publish(id.DiscussSubject(general, "j4"), []byte("{not json")); err != nil {
 		t.Fatal(err)
 	}
-	time.Sleep(2500 * time.Millisecond)
+	awaitSettled(t, p) // a settled message cannot be delivered again
 	ci := consumerInfo(t, p)
 	if ci.NumRedelivered != 0 || ci.NumAckPending != 0 {
 		t.Fatalf("a message that can never be processed must be settled: %+v", ci)
@@ -101,7 +101,7 @@ func TestAMalformedMessageIsTerminatedNotRedelivered(t *testing.T) {
 func TestAMessageForAnotherAgentIsAcknowledgedAtOnce(t *testing.T) {
 	p := newPod(t, options{consumer: true, ackWait: time.Second}, answer("never"))
 	p.advisory(t, "j5", "someone-else")
-	time.Sleep(2500 * time.Millisecond)
+	awaitSettled(t, p)
 	if ci := consumerInfo(t, p); ci.NumPending != 0 || ci.NumAckPending != 0 || ci.NumRedelivered != 0 {
 		t.Fatalf("%+v", ci)
 	}
@@ -117,7 +117,7 @@ func TestOneTurnAtATimeAndTheWaitingMessageIsKeptAlive(t *testing.T) {
 	p.advisory(t, "k1", agent)
 	p.nextOf(t, evaluating)
 	p.advisory(t, "k2", agent)
-	time.Sleep(4500 * time.Millisecond) // longer than AckWait: the queued message must still be kept alive
+	time.Sleep(4500 * time.Millisecond) // the behavior under test: the queued message outlives the 3s AckWait
 	if n := p.h.calls.Load(); n != 1 {
 		t.Fatalf("concurrency 1 allows one running turn, %d are", n)
 	}

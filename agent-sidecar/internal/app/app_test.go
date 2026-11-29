@@ -12,6 +12,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -408,7 +409,8 @@ func TestTheSidecarRunsWithOnlyThePermissionsTheContractGivesIt(t *testing.T) {
 }
 
 func TestBadCredentialsKeepTheSidecarOutOfTheBus(t *testing.T) {
-	opts := &server.Options{Port: -1, NoLog: true, NoSigs: true, Users: []*server.User{{Username: "u", Password: "right"}}}
+	attempts := &countingAuth{}
+	opts := &server.Options{Port: -1, NoLog: true, NoSigs: true, CustomClientAuthentication: attempts}
 	s, err := server.NewServer(opts)
 	if err != nil {
 		t.Fatal(err)
@@ -432,10 +434,29 @@ func TestBadCredentialsKeepTheSidecarOutOfTheBus(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(a.Stop)
-	time.Sleep(1500 * time.Millisecond)
+	// Two refused attempts show the sidecar tried, was refused and tried again.
+	deadline := time.Now().Add(10 * time.Second)
+	for attempts.refused.Load() < 2 {
+		if time.Now().After(deadline) {
+			t.Fatal("the sidecar never tried to connect")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 	if a.Ready() {
 		t.Fatal("a sidecar the server refused must not be ready")
 	}
+}
+
+// countingAuth accepts only the password "right" and counts the attempts it refused.
+type countingAuth struct{ refused atomic.Int32 }
+
+// Check implements server.Authentication.
+func (c *countingAuth) Check(client server.ClientAuthentication) bool {
+	if client.GetOpts().Password == "right" {
+		return true
+	}
+	c.refused.Add(1)
+	return false
 }
 
 func writeFile(t *testing.T, path, body string) {
