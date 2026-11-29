@@ -78,7 +78,7 @@ public class NativeSelfTest {
         checks.put("yaml list", () -> expectType(ResultType.YAML, "- name: a\n  ready: true\n- name: b\n  ready: false\n"));
         checks.put("yaml documents", () -> expectType(ResultType.YAML, "kind: Pod\n---\nkind: Service\n"));
         checks.put("yaml duplicate key", () -> expectType(ResultType.TEXT, "name: a\nname: b\n"));
-        checks.put("kubectl table", () -> expectType(ResultType.KUBECTL_TABLE, "NAME    STATUS   AGE\nweb-1   Running  3d\n"));
+        checks.put("aligned table", () -> expectType(ResultType.ALIGNED_TABLE, "NAME    STATUS   AGE\nweb-1   Running  3d\n"));
         checks.put("markdown table", () -> expectType(ResultType.MARKDOWN_TABLE, "| a | b |\n|---|---|\n| 1 | 2 |\n"));
         checks.put("csv", () -> expectType(ResultType.CSV, "a,b\n1,2\n3,4\n"));
         checks.put("readTree of a tool schema", NativeSelfTest::readTreeOfToolSchema);

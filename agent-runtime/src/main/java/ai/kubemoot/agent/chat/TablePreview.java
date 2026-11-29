@@ -4,7 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * A bounded view of a {@code kubectl} style table that did not fit an agent's window: the header
+ * A bounded view of a column-aligned table that did not fit an agent's window: the header
  * and the leading columns that fit {@link #MAX_WIDTH} characters, for every row up to
  * {@link #MAX_ROWS}, with the row count and the names of the columns left out. A wide table ends in
  * a column such as {@code LABELS} that is thousands of characters a row; cutting the text by
@@ -27,7 +27,7 @@ final class TablePreview {
 
     private TablePreview() {}
 
-    /** The preview of {@code text}, or null when it is not a {@code kubectl} table. */
+    /** The preview of {@code text}, or null when it is not an aligned table. */
     static String of(String text) {
         if (text == null) {
             return null;
@@ -41,7 +41,7 @@ final class TablePreview {
         if (lines.isEmpty()) {
             return null;
         }
-        List<String> titles = ResultType.kubectlTitles(lines.get(0));
+        List<String> titles = ResultType.alignedTitles(lines.get(0));
         if (titles.isEmpty()) {
             return null;
         }

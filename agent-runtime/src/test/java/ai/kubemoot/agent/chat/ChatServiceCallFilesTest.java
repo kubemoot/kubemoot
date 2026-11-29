@@ -211,10 +211,10 @@ class ChatServiceCallFilesTest {
         var result = run(service(), 0);
 
         var h = store.headers.values().iterator().next();
-        assertEquals("text/plain; profile=kubectl-table", h.get(CallHeaders.CONTENT_TYPE));
+        assertEquals("text/plain; profile=aligned-table", h.get(CallHeaders.CONTENT_TYPE));
         assertEquals("2", h.get(CallHeaders.ROWS), "the lines below the header, counted in code, not by a model");
         assertTrue(result.text().contains("rows=2"));
-        assertTrue(result.text().contains("type=text/plain; profile=kubectl-table"), "the [CALL] line shows the stored type");
+        assertTrue(result.text().contains("type=text/plain; profile=aligned-table"), "the [CALL] line shows the stored type");
     }
 
     @Test

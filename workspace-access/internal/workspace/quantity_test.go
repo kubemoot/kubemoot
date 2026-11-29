@@ -86,7 +86,7 @@ func TestPodsTopSortsByMemoryNumerically(t *testing.T) {
 	s := newService(t, engineSQLite, map[string]string{"k/001-pods_top": string(data)})
 	got := query(t, s, map[string]string{"p": "k/001-pods_top"},
 		"SELECT pod, memory_bytes FROM p ORDER BY memory_bytes DESC LIMIT 1")
-	rows := parseKubectlTable(string(data))
+	rows := parseAlignedTable(string(data))
 	best, bestBytes := "", float64(-1)
 	for _, r := range rows[1:] {
 		v, _, ok := parseQuantity(r[4])

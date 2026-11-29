@@ -249,7 +249,7 @@ class ToolCallLedgerTest {
     @Test
     void shapeReadsTheColumnsOfATableAndTheFieldsOfAJsonList() {
         var table = ToolResultShape.of("NAME      READY   NOMINATED NODE\npod-a     1/1     <none>\n");
-        assertEquals("text/plain; profile=kubectl-table", table.type());
+        assertEquals("text/plain; profile=aligned-table", table.type());
         assertEquals(java.util.List.of("name", "ready", "nominated_node"), table.columns());
 
         var list = ToolResultShape.of("[{\"name\":\"a\",\"ns\":\"x\"},{\"name\":\"b\",\"extra\":1}]");
@@ -270,7 +270,7 @@ class ToolCallLedgerTest {
 
         String manifest = ledger.manifest();
 
-        assertTrue(manifest.contains("type=text/plain; profile=kubectl-table bytes=") && manifest.contains("columns=name,ready,status]"), manifest);
+        assertTrue(manifest.contains("type=text/plain; profile=aligned-table bytes=") && manifest.contains("columns=name,ready,status]"), manifest);
         assertTrue(manifest.contains("type=application/json bytes=") && manifest.contains("fields=name,taints]"), manifest);
         assertTrue(manifest.contains("tool=logs call=agent-x/003-logs.call args={} type=text/plain bytes=14 rows=unknown error=false]"), manifest);
     }

@@ -308,7 +308,7 @@ func TestRowsHeader(t *testing.T) {
 
 func TestARecordedKubectlTableTypeReadsTheTable(t *testing.T) {
 	s := callService(t, map[string]object{
-		callPods1: call(toolPods, podsListTable, HeaderContentType, "text/plain; profile=kubectl-table"),
+		callPods1: call(toolPods, podsListTable, HeaderContentType, "text/plain; profile=aligned-table"),
 	})
 
 	if got := query(t, s, map[string]string{tblPods: callPods1}, countPodsSQL); got != oneRowFive {

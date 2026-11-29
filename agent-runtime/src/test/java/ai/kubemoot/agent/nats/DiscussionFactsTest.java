@@ -16,9 +16,9 @@ class DiscussionFactsTest {
 
     private static final String HEADER = "[WORKSPACE agent=k8s-workloads calls=3 errors=0 prefix=k8s-workloads/]\n";
     private static final String CALL1 = "[CALL key=k8s-workloads/001-resources_list tool=resources_list "
-            + "args={\"kind\": \"CronJob\"} type=text/plain; profile=kubectl-table bytes=856 rows=unknown error=false columns=NAMESPACE,NAME]";
+            + "args={\"kind\": \"CronJob\"} type=text/plain; profile=aligned-table bytes=856 rows=unknown error=false columns=NAMESPACE,NAME]";
     private static final String CALL2 = "[CALL key=k8s-workloads/002-resources_list tool=resources_list "
-            + "args={\"kind\": \"Job\"} type=text/plain; profile=kubectl-table bytes=25662 rows=unknown error=false columns=NAMESPACE,NAME]";
+            + "args={\"kind\": \"Job\"} type=text/plain; profile=aligned-table bytes=25662 rows=unknown error=false columns=NAMESPACE,NAME]";
     private static final String CALL3 = "[CALL key=k8s-workloads/003-events_list tool=events_list args={} "
             + "type=text/plain bytes=17 rows=unknown error=false]";
     private static final String FOOTER = "\nThe results are stored under these keys; a result not shown above is only in its "

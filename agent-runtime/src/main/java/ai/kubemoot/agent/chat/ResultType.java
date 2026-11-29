@@ -22,7 +22,7 @@ import org.yaml.snakeyaml.constructor.SafeConstructor;
  *
  * <p>The rule is the one in workspace-access ({@code internal/workspace/format.go}, {@code Detect}
  * and {@code contenttype.go}): JSON when the whole text is one JSON object or list; otherwise the
- * first five non-blank lines decide, in this order: a Markdown table, a kubectl table, YAML, CSV;
+ * first five non-blank lines decide, in this order: a Markdown table, an aligned table, YAML, CSV;
  * anything else is plain text. The workspace-access test and {@code ResultTypeTest} run the same
  * cases from {@code test/fixtures/result-types.json}, so the type shown on a {@code [CALL ...]}
  * line and the one a query reads cannot drift apart.
@@ -34,8 +34,8 @@ final class ResultType {
     static final String CSV = "text/csv";
     static final String MARKDOWN_TABLE = "text/markdown";
     static final String TEXT = "text/plain";
-    /** A kubectl style table is plain text with this profile. */
-    static final String KUBECTL_TABLE = "text/plain; profile=kubectl-table";
+    /** A column-aligned table (upper-case titles, as a command line tool prints one) is plain text with this profile. */
+    static final String ALIGNED_TABLE = "text/plain; profile=aligned-table";
 
     private static final int SNIFF_LINES = 5;
     private static final int MIN_CSV_FIELDS = 2;
@@ -118,8 +118,8 @@ final class ResultType {
         if (isMarkdownTable(lines)) {
             return MARKDOWN_TABLE;
         }
-        if (!kubectlTitles(lines.get(0)).isEmpty()) {
-            return KUBECTL_TABLE;
+        if (!alignedTitles(lines.get(0)).isEmpty()) {
+            return ALIGNED_TABLE;
         }
         if (isYaml(text, lines)) {
             return YAML;
@@ -145,13 +145,13 @@ final class ResultType {
     }
 
     /**
-     * The column titles of a kubectl table's header line (upper-case titles separated by two or
+     * The column titles of an aligned table's header line (upper-case titles separated by two or
      * more spaces, at least two of them), as printed; empty when the line is not one.
      */
-    static List<String> kubectlTitles(String firstLine) {
+    static List<String> alignedTitles(String firstLine) {
         List<String> cells = headerCells(firstLine);
         for (String cell : cells) {
-            if (!isKubectlTitle(cell)) {
+            if (!isAlignedTitle(cell)) {
                 return List.of();
             }
         }
@@ -184,7 +184,7 @@ final class ResultType {
     }
 
     /** Capital letters, with lower case only inside parentheses (the unit of CPU(cores), MEMORY(bytes)). */
-    private static boolean isKubectlTitle(String cell) {
+    private static boolean isAlignedTitle(String cell) {
         if (cell.isEmpty() || cell.charAt(0) < 'A' || cell.charAt(0) > 'Z') {
             return false;
         }

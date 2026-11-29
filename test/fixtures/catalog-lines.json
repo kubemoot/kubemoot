@@ -26,11 +26,11 @@
     "gen_ai.operation.name": "execute_tool",
     "gen_ai.tool.name": "pods_list",
     "gen_ai.tool.call.arguments": "{}",
-    "Content-Type": "text/plain; profile=kubectl-table",
+    "Content-Type": "text/plain; profile=aligned-table",
     "kubemoot.bytes": "15210",
     "kubemoot.error": "false"
    },
-   "line": "[CATALOG-CALL key=k8s/002-pods_list tool=pods_list args={} type=text/plain; profile=kubectl-table rows=unknown bytes=15210 error=false]"
+   "line": "[CATALOG-CALL key=k8s/002-pods_list tool=pods_list args={} type=text/plain; profile=aligned-table rows=unknown bytes=15210 error=false]"
   },
   {
    "name": "a failed call",

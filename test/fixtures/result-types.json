@@ -49,17 +49,17 @@
   {
    "name": "kubectl pods table",
    "input": "NAME      READY   STATUS    RESTARTS   AGE\ncoredns   1/1     Running   0          5d\netcd      1/1     Running   2          5d\n",
-   "type": "text/plain; profile=kubectl-table"
+   "type": "text/plain; profile=aligned-table"
   },
   {
    "name": "kubectl table with a two word title",
    "input": "NAMESPACE   NAME   NOMINATED NODE   READINESS GATES\nkube-system   coredns   <none>   <none>\n",
-   "type": "text/plain; profile=kubectl-table"
+   "type": "text/plain; profile=aligned-table"
   },
   {
    "name": "kubectl table with CRLF line endings",
    "input": "NAME      READY   STATUS    RESTARTS   AGE\r\ncoredns   1/1     Running   0          5d\r\netcd      1/1     Running   2          5d\r\n",
-   "type": "text/plain; profile=kubectl-table"
+   "type": "text/plain; profile=aligned-table"
   },
   {
    "name": "a single upper case word is not a table",
@@ -264,7 +264,7 @@
   {
     "name": "kubectl top table with unit titles",
     "input": "NAMESPACE   POD     NAME   CPU(cores)   MEMORY(bytes)\nkube-system   etcd-a   etcd   9m   101Mi\n",
-    "type": "text/plain; profile=kubectl-table"
+    "type": "text/plain; profile=aligned-table"
   }
  ]
 }
