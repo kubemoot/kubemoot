@@ -1,5 +1,6 @@
 package ai.kubemoot.agent.nats;
 
+import ai.kubemoot.agent.util.Stopwatch;
 import java.time.Duration;
 import java.time.Instant;
 
@@ -51,7 +52,7 @@ final class OutageBackoff {
 
     /** Begins a wait whose deadline is the bound from now. */
     Wait start() {
-        return new Wait(Instant.now().plus(bound), firstPause, maxPause);
+        return new Wait(Stopwatch.monotonicNow().plus(bound), firstPause, maxPause);
     }
 
     /** One decision's wait: the shared deadline and the current pause. */
@@ -85,7 +86,7 @@ final class OutageBackoff {
         boolean next() {
             Duration current;
             synchronized (this) {
-                if (!Instant.now().plus(pause).isBefore(deadline)) {
+                if (!Stopwatch.monotonicNow().plus(pause).isBefore(deadline)) {
                     return false;
                 }
                 current = pause;

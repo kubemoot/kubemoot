@@ -39,4 +39,20 @@ class StopwatchTest {
         assertTrue(started >= before && started <= after, "started at " + started);
         assertEquals(started, Stopwatch.start().startedAtMs(), 1_000L);
     }
+
+    @Test
+    @Timeout(10)
+    void monotonicNowNeverMovesBackAndStartsNearTheWallClock() {
+        var first = Stopwatch.monotonicNow();
+        assertTrue(Math.abs(first.toEpochMilli() - System.currentTimeMillis()) < 60_000L);
+        var previous = first;
+        long startMs = Stopwatch.monotonicMs();
+        while (Stopwatch.monotonicMs() - startMs < 3L) {
+            var now = Stopwatch.monotonicNow();
+            assertFalse(now.isBefore(previous));
+            previous = now;
+            Thread.onSpinWait();
+        }
+        assertTrue(Stopwatch.monotonicNow().isAfter(first));
+    }
 }

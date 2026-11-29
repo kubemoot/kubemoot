@@ -1,5 +1,6 @@
 package ai.kubemoot.agent.nats;
 
+import ai.kubemoot.agent.util.Stopwatch;
 import java.time.Instant;
 import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
@@ -65,14 +66,14 @@ public class GapDetector {
      * Periodic cleanup of old entries to prevent memory growth.
      */
     public void cleanup() {
-        long now = Instant.now().getEpochSecond();
+        long now = Stopwatch.monotonicNow().getEpochSecond();
         pendingProposals.entrySet().removeIf(e ->
                 now - e.getValue().proposedAt.getEpochSecond() > PROPOSAL_TTL_SECONDS);
     }
 
     public record ProposalState(String domain, String serverName, String registryUrl, List<String> docUrls, Instant proposedAt) {
         public ProposalState(String domain, String serverName, String registryUrl, List<String> docUrls) {
-            this(domain, serverName, registryUrl, docUrls != null ? docUrls : List.of(), Instant.now());
+            this(domain, serverName, registryUrl, docUrls != null ? docUrls : List.of(), Stopwatch.monotonicNow());
         }
     }
 }
