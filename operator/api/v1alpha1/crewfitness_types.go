@@ -85,7 +85,7 @@ const (
 // kubemoot_model_quality bucket.
 type CrewFitnessQuality struct {
 	// Work is the kind of work the scenario declares it tests (tests: gather,
-	// calculate, review, answer or triage).
+	// calculate, fact-check, answer or triage).
 	// +kubebuilder:validation:MaxLength=32
 	Work string `json:"work"`
 

@@ -308,13 +308,16 @@ type AgentSpec struct {
 	DiscussRole string `json:"discussRole,omitempty"`
 
 	// Work is the kind of work this agent does, in one word: gather (find
-	// facts with tools), calculate (compute a value), review (check other
-	// agents' findings), answer (compose the reply) or triage (decide whether
-	// to take part). It describes the agent's work, never a model; Kubemoot
-	// records it on every model call so quality can be measured per kind of
-	// work. With no word, the runtime derives one from the agent's discuss
-	// role: coordinator answers, analyst reviews, anything else gathers.
-	// +kubebuilder:validation:Enum=gather;calculate;review;answer;triage
+	// facts with tools), calculate (compute a value), fact-check (check the
+	// workers' findings against the stored results and the live source),
+	// answer (compose the reply) or triage (decide whether to take part). It
+	// describes the agent's work, never a model; Kubemoot records it on every
+	// model call so quality can be measured per kind of work. With no word,
+	// the runtime derives one from the agent's discuss role: coordinator
+	// answers, analyst fact-checks, anything else gathers. The old word for
+	// fact-check, review, is still accepted for one release and reads as
+	// fact-check; use fact-check.
+	// +kubebuilder:validation:Enum=gather;calculate;fact-check;answer;triage;review
 	// +optional
 	Work string `json:"work,omitempty"`
 

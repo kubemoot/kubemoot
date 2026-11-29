@@ -8,8 +8,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 class AgentWorkTest {
 
     @Test
-    void theVocabularyIsTheFiveWordsTheCrdAllows() {
-        assertEquals(java.util.List.of("gather", "calculate", "review", "answer", "triage"), AgentWork.WORDS);
+    void theVocabularyIsTheFiveWordsAnAgentDeclares() {
+        assertEquals(java.util.List.of("gather", "calculate", "fact-check", "answer", "triage"), AgentWork.WORDS);
     }
 
     @Test
@@ -21,8 +21,8 @@ class AgentWorkTest {
     }
 
     @Test
-    void withNoWordDeclared_anAnalystInReviewReviews() {
-        assertEquals("review", AgentWork.effective(null, "analyst", false, false));
+    void withNoWordDeclared_anAnalystInTheCheckingStepFactChecks() {
+        assertEquals("fact-check", AgentWork.effective(null, "analyst", false, false));
     }
 
     @Test
@@ -43,14 +43,20 @@ class AgentWorkTest {
     @Test
     void aDeclaredWordOverridesTheDerivedOneForTheAgentsOwnTurns() {
         assertEquals("calculate", AgentWork.effective("calculate", "analyst", false, false));
-        assertEquals("review", AgentWork.effective("review", "tooler", false, false));
+        assertEquals("fact-check", AgentWork.effective("fact-check", "tooler", false, false));
         assertEquals("gather", AgentWork.effective("gather", "coordinator", true, false));
         assertEquals("calculate", AgentWork.effective(" Calculate ", "tooler", false, false));
     }
 
     @Test
+    void theOldWordForFactCheckReadsAsFactCheck() {
+        assertEquals("fact-check", AgentWork.effective("review", "tooler", false, false));
+        assertEquals("fact-check", AgentWork.effective(" Review ", "coordinator", true, false));
+    }
+
+    @Test
     void aWordOutsideTheVocabularyIsIgnored_theDerivedOneStands() {
-        assertEquals("review", AgentWork.effective("summarize", "analyst", false, false));
+        assertEquals("fact-check", AgentWork.effective("summarize", "analyst", false, false));
         assertEquals("gather", AgentWork.effective("qwen3:14b", "tooler", false, false));
     }
 
@@ -67,7 +73,9 @@ class AgentWorkTest {
         var shared = mapper.readTree(schemas.resolve("work.json").toFile());
         var call = mapper.readTree(schemas.resolve("placement-call.json").toFile());
         var metadata = mapper.readTree(schemas.resolve("discussion-metadata.json").toFile());
-        assertEquals(AgentWork.WORDS, enumAt(shared), "work.json");
+        var withOldWord = new java.util.ArrayList<>(AgentWork.WORDS);
+        withOldWord.add(AgentWork.LEGACY_REVIEW);
+        assertEquals(withOldWord, enumAt(shared), "work.json: the vocabulary and the old word kept for one release");
         assertEquals("work.json", call.path("properties").path("work").path("$ref").asText(), "placement-call.json");
         assertEquals("work.json", metadata.path("properties").path("work").path("$ref").asText(), "discussion-metadata.json");
         assertEquals("work.json", metadata.path("definitions").path("ReceiptAgent")

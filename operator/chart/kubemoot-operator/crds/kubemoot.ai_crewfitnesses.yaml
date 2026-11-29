@@ -228,7 +228,7 @@ spec:
                   work:
                     description: |-
                       Work is the kind of work the scenario declares it tests (tests: gather,
-                      calculate, review, answer or triage).
+                      calculate, fact-check, answer or triage).
                     maxLength: 32
                     type: string
                 required:

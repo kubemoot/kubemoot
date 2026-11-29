@@ -16,11 +16,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class ModelQualityEvidenceTest {
 
     private static final String BUILD = "hf:Qwen/Qwen3.8-27B@abc#awq";
-    private static final String KEY = "hf_3aQwen_2fQwen3_2e8-27B_40abc_23awq.review";
+    private static final String KEY = "hf_3aQwen_2fQwen3_2e8-27B_40abc_23awq.fact-check";
 
     @Test
     void theKeyIsTheEscapedBuildIdAndTheKindOfWork() {
-        assertEquals(KEY, ModelQualityEvidence.key(BUILD, "review"), "the fitness runner writes this key");
+        assertEquals(KEY, ModelQualityEvidence.key(BUILD, "fact-check"), "the fitness runner writes this key");
     }
 
     @Test
@@ -33,16 +33,16 @@ class ModelQualityEvidenceTest {
             return bucket.get();
         }, now::get, Runnable::run);
 
-        evidence.of(BUILD, "review");
-        assertEquals(new Evidence(12, 9), evidence.of(BUILD, "review").orElseThrow());
+        evidence.of(BUILD, "fact-check");
+        assertEquals(new Evidence(12, 9), evidence.of(BUILD, "fact-check").orElseThrow());
         assertEquals(1, reads.get(), "many calls inside the interval read the bucket once");
 
         bucket.set(Map.of(KEY, new Evidence(13, 9)));
         now.addAndGet(ModelQualityEvidence.REFRESH_MS - 1);
-        assertEquals(12, evidence.of(BUILD, "review").orElseThrow().count());
+        assertEquals(12, evidence.of(BUILD, "fact-check").orElseThrow().count());
         now.addAndGet(1);
-        evidence.of(BUILD, "review");
-        assertEquals(13, evidence.of(BUILD, "review").orElseThrow().count(), "the next read is picked up");
+        evidence.of(BUILD, "fact-check");
+        assertEquals(13, evidence.of(BUILD, "fact-check").orElseThrow().count(), "the next read is picked up");
         assertEquals(2, reads.get());
     }
 
@@ -56,15 +56,15 @@ class ModelQualityEvidenceTest {
             }
             return Map.of(KEY, new Evidence(10, 5));
         }, now::get, Runnable::run);
-        evidence.of(BUILD, "review");
+        evidence.of(BUILD, "fact-check");
 
         fail[0] = true;
         now.addAndGet(ModelQualityEvidence.REFRESH_MS);
-        assertEquals(new Evidence(10, 5), evidence.of(BUILD, "review").orElseThrow(),
+        assertEquals(new Evidence(10, 5), evidence.of(BUILD, "fact-check").orElseThrow(),
                 "a build keeps its evidence while the bucket cannot be read");
         now.addAndGet(ModelQualityEvidence.REFRESH_MS);
         fail[0] = false;
-        assertTrue(evidence.of(BUILD, "review").isPresent());
+        assertTrue(evidence.of(BUILD, "fact-check").isPresent());
     }
 
     @Test
@@ -72,11 +72,11 @@ class ModelQualityEvidenceTest {
         var queued = new java.util.ArrayList<Runnable>();
         var evidence = new ModelQualityEvidence(() -> Map.of(KEY, new Evidence(10, 5)), () -> 0L, queued::add);
 
-        assertTrue(evidence.of(BUILD, "review").isEmpty(), "the call is not held for the read");
+        assertTrue(evidence.of(BUILD, "fact-check").isEmpty(), "the call is not held for the read");
         queued.forEach(Runnable::run);
-        assertTrue(evidence.of(BUILD, "review").isPresent());
+        assertTrue(evidence.of(BUILD, "fact-check").isPresent());
         assertTrue(evidence.of(BUILD, "gather").isEmpty(), "another kind of work has none");
-        assertTrue(evidence.of("hf:other@x", "review").isEmpty(), "another build has none");
+        assertTrue(evidence.of("hf:other@x", "fact-check").isEmpty(), "another build has none");
     }
 
     @Test

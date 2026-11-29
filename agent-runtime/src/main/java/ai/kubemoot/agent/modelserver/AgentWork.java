@@ -12,7 +12,7 @@ import java.util.Locale;
  * call's kind together at call time. An agent's declared word ({@code Agent.spec.work},
  * {@code KUBEMOOT_WORK}) wins for its own turns. With none, the word comes from the role
  * and the phase it implies: the coordinator composes the answer ({@value #ANSWER}), an
- * analyst acts only in the review phase ({@value #REVIEW}), any other agent works in the
+ * analyst acts only in the review phase and fact-checks ({@value #FACT_CHECK}), any other agent works in the
  * evaluation phase ({@value #GATHER}). A triage call is {@value #TRIAGE} for every agent,
  * whatever it declared.</p>
  */
@@ -20,12 +20,14 @@ public final class AgentWork {
 
     public static final String GATHER = "gather";
     public static final String CALCULATE = "calculate";
-    public static final String REVIEW = "review";
+    public static final String FACT_CHECK = "fact-check";
+    /** The old word for fact-check, read as fact-check for one release. */
+    static final String LEGACY_REVIEW = "review";
     public static final String ANSWER = "answer";
     public static final String TRIAGE = "triage";
 
     /** Every word the vocabulary has, as the Agent CRD's enum lists them. */
-    public static final List<String> WORDS = List.of(GATHER, CALCULATE, REVIEW, ANSWER, TRIAGE);
+    public static final List<String> WORDS = List.of(GATHER, CALCULATE, FACT_CHECK, ANSWER, TRIAGE);
 
     private static final String ROLE_COORDINATOR = "coordinator";
     private static final String ROLE_ANALYST = "analyst";
@@ -43,6 +45,9 @@ public final class AgentWork {
             return TRIAGE;
         }
         String word = declared == null ? "" : declared.trim().toLowerCase(Locale.ROOT);
+        if (LEGACY_REVIEW.equals(word)) {
+            word = FACT_CHECK;
+        }
         if (WORDS.contains(word)) {
             return word;
         }
@@ -54,6 +59,6 @@ public final class AgentWork {
         if (coordinator || ROLE_COORDINATOR.equals(role)) {
             return ANSWER;
         }
-        return ROLE_ANALYST.equals(role) ? REVIEW : GATHER;
+        return ROLE_ANALYST.equals(role) ? FACT_CHECK : GATHER;
     }
 }

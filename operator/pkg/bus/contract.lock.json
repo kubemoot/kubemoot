@@ -2611,6 +2611,7 @@
       "enum": [
         "answer",
         "calculate",
+        "fact-check",
         "gather",
         "review",
         "triage"

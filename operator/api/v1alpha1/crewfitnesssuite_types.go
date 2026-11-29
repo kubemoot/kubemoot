@@ -537,7 +537,7 @@ type SuiteScenarioResult struct {
 	InventedNameRuns int32 `json:"inventedNameRuns,omitempty"`
 
 	// Tests is the kind of work the scenario declares it tests (gather,
-	// calculate, review, answer or triage); absent when it declares none. Its own
+	// calculate, fact-check, answer or triage); absent when it declares none. Its own
 	// assertions are the rule of rightness for that work.
 	// +optional
 	// +kubebuilder:validation:MaxLength=32

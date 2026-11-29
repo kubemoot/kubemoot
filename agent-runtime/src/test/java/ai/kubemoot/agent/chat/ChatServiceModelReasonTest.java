@@ -50,7 +50,7 @@ class ChatServiceModelReasonTest {
     void aHeldPlanedModelOutsideTheRankingIsAnExplorationOnlyForExplorableWork() {
         var ranking = new Ranking("big", List.of("mid"), Map.of("big", "x", "mid", "y", "tiny", "z"));
         assertTrue(ChatService.explorationPick(ranking, "tiny", "gather"));
-        assertFalse(ChatService.explorationPick(ranking, "tiny", "review"));
+        assertFalse(ChatService.explorationPick(ranking, "tiny", "fact-check"));
         assertFalse(ChatService.explorationPick(ranking, "mid", "gather"), "an accepted model is a plain pick");
         assertFalse(ChatService.explorationPick(new Ranking("big", List.of()), "tiny", "gather"), "no reasons, no quality scoring");
     }

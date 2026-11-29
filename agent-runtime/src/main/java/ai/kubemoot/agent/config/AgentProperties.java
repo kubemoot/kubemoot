@@ -29,7 +29,7 @@ public interface AgentProperties {
     Optional<String> namespace();
 
     /**
-     * The kind of work this agent declares (gather, calculate, review, answer or triage),
+     * The kind of work this agent declares (gather, calculate, fact-check, answer or triage),
      * from KUBEMOOT_WORK (the operator sets it from the Agent's spec.work). Absent: the
      * runtime derives it from the discuss role; see {@link ai.kubemoot.agent.modelserver.AgentWork}.
      */

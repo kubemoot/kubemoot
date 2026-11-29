@@ -16,7 +16,7 @@ func doneWith(r *EventReceipt, more ...SignalEvent) []SignalEvent {
 
 func TestTestsDeclaration(t *testing.T) {
 	adl := ParseFitnessTest("DESCRIPTION d\nTESTS Review\nDEFINE CONST QUESTION AS \"q\"\nASSERT(synthesis is non-empty)\n")
-	if adl.Tests != WorkReview {
+	if adl.Tests != WorkFactCheck {
 		t.Errorf("adl Tests = %q", adl.Tests)
 	}
 	md := ParseFitnessTest("# Title\n\nTests: `calculate`\n\nWhat is 2+2?\n\n- synthesis is non-empty\n")
@@ -37,7 +37,7 @@ func TestReviewerSignalsAssertion(t *testing.T) {
 		t.Fatalf("parsed %v %v", a.Kind, a.Terms)
 	}
 	agents := []ReceiptAgent{
-		{Agent: "k8s-advisor", Signal: sigConcern, Work: WorkReview},
+		{Agent: "k8s-advisor", Signal: sigConcern, Work: WorkFactCheck},
 		{Agent: "worker", Signal: sigAgree, Work: workGather},
 	}
 	cases := []struct {
@@ -47,12 +47,12 @@ func TestReviewerSignalsAssertion(t *testing.T) {
 	}{
 		{"a reviewer raised a concern", doneWith(&EventReceipt{Agents: agents}), true},
 		{"only a worker concerned", doneWith(&EventReceipt{Agents: []ReceiptAgent{
-			{Agent: "w", Signal: sigConcern, Work: workGather}, {Agent: "r", Signal: sigAgree, Work: WorkReview}}}), false},
+			{Agent: "w", Signal: sigConcern, Work: workGather}, {Agent: "r", Signal: sigAgree, Work: WorkFactCheck}}}), false},
 		{"an earlier finding by the reviewer counts", doneWith(&EventReceipt{Agents: []ReceiptAgent{
-			{Agent: "r", Signal: sigAgree, Work: WorkReview}}},
-			SignalEvent{Type: "finding", Agent: "r", Signal: "block"}), true},
+			{Agent: "r", Signal: sigAgree, Work: WorkFactCheck}}},
+			SignalEvent{Type: evFinding, Agent: "r", Signal: "block"}), true},
 		{"no reviewer", doneWith(&EventReceipt{Agents: []ReceiptAgent{{Agent: "w", Signal: sigConcern, Work: workGather}}}), false},
-		{"no receipt", []SignalEvent{{Type: "done"}}, false},
+		{"no receipt", []SignalEvent{{Type: evDone}}, false},
 	}
 	for _, c := range cases {
 		if r := EvaluateAssertion(a, RunState{Events: c.events}); r.Passed != c.want {
@@ -67,17 +67,17 @@ func TestReviewerSignalsAssertion(t *testing.T) {
 
 func TestWorkBuilds(t *testing.T) {
 	events := doneWith(&EventReceipt{Calls: []PlacedCall{
-		{Work: WorkReview, Build: &CallBuild{ID: "hf:a@1"}},
-		{Work: WorkReview, Build: &CallBuild{ID: "hf:a@1"}},
-		{Work: WorkReview, Build: &CallBuild{ID: "hf:b@2"}},
-		{Work: WorkReview},
+		{Work: WorkFactCheck, Build: &CallBuild{ID: "hf:a@1"}},
+		{Work: WorkFactCheck, Build: &CallBuild{ID: "hf:a@1"}},
+		{Work: WorkFactCheck, Build: &CallBuild{ID: "hf:b@2"}},
+		{Work: WorkFactCheck},
 		{Work: workGather, Build: &CallBuild{ID: "hf:c@3"}},
 	}})
-	builds, unknown := WorkBuilds(events, "review")
+	builds, unknown := WorkBuilds(events, "fact-check")
 	if strings.Join(builds, ",") != "hf:a@1,hf:b@2" || unknown != 1 {
 		t.Errorf("builds=%v unknown=%d", builds, unknown)
 	}
-	if b, u := WorkBuilds([]SignalEvent{{Type: "done"}}, "review"); b != nil || u != 0 {
+	if b, u := WorkBuilds([]SignalEvent{{Type: evDone}}, "fact-check"); b != nil || u != 0 {
 		t.Error("no receipt, no builds")
 	}
 }
@@ -85,8 +85,8 @@ func TestWorkBuilds(t *testing.T) {
 func TestTheReviewerNamedIsTheFirstByName(t *testing.T) {
 	a := classifyAssertion("a reviewer signals concern")
 	receipt := &EventReceipt{Agents: []ReceiptAgent{
-		{Agent: "zeta", Signal: sigConcern, Work: WorkReview},
-		{Agent: "alpha", Signal: sigConcern, Work: WorkReview},
+		{Agent: "zeta", Signal: sigConcern, Work: WorkFactCheck},
+		{Agent: "alpha", Signal: sigConcern, Work: WorkFactCheck},
 	}}
 	for i := 0; i < 20; i++ {
 		if r := EvaluateAssertion(a, RunState{Events: doneWith(receipt)}); r.Message != "reviewer alpha signalled concern" {

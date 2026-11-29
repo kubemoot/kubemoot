@@ -51,7 +51,7 @@ const (
 	// NOT match) an RE2 pattern; the pattern form of CONTAINS.
 	KindSynthesisMatches
 	KindSynthesisNotMatches
-	// KindReviewerSignals - an agent whose work is review signalled one of Terms
+	// KindReviewerSignals - an agent whose work is fact-check signalled one of Terms
 	// (concern, question, block), read from the thread's receipt and findings.
 	KindReviewerSignals
 	KindDeferred
@@ -103,6 +103,11 @@ type FitnessTest struct {
 	// when the scenario declares none. The scenario's own deterministic
 	// assertions are its rule of rightness for that work.
 	Tests string
+
+	// Planted is the RE2 pattern of the wrong claim a fact-check scenario plants in a
+	// worker's finding (ADL `PLANTED "<pattern>"`, Markdown `Planted:`); empty when the
+	// scenario plants none. It is how a fact-check run is told right from wrong.
+	Planted string
 }
 
 // ParseFitnessTest parses a fitness scenario into a FitnessTest. A scenario may
@@ -160,6 +165,11 @@ func parseADLFitnessTest(content string) FitnessTest {
 
 		if rest, ok := cutPrefix(line, "TESTS "); ok {
 			ft.Tests = parseTests(rest)
+			continue
+		}
+
+		if rest, ok := cutPrefix(line, "PLANTED "); ok {
+			ft.Planted = parsePlanted(rest)
 			continue
 		}
 
@@ -319,6 +329,10 @@ func (p *markdownParser) consumeContentLine(t string) {
 // consumeLabel handles an explicit "Tests:" or "Question:" label line and reports
 // whether t was one.
 func (p *markdownParser) consumeLabel(t string) bool {
+	if rest, ok := cutPlantedLabel(t); ok {
+		p.ft.Planted = rest
+		return true
+	}
 	if rest, ok := cutTestsLabel(t); ok {
 		p.ft.Tests = parseTests(rest)
 		return true
@@ -396,7 +410,29 @@ func parseTests(s string) string {
 	if len(fields) == 0 {
 		return ""
 	}
-	return strings.ToLower(strings.Trim(fields[0], "\"`'*"))
+	return NormalizeWork(strings.ToLower(strings.Trim(fields[0], "\"`'*")))
+}
+
+// parsePlanted reads the planted wrong claim: an RE2 pattern, with one pair of
+// surrounding quotes or backticks dropped.
+func parsePlanted(s string) string {
+	s = strings.TrimSpace(s)
+	if len(s) >= 2 {
+		if first, last := s[0], s[len(s)-1]; first == last && (first == '"' || first == '`') {
+			s = s[1 : len(s)-1]
+		}
+	}
+	return s
+}
+
+// cutPlantedLabel pulls the pattern off a "Planted:" / "**Planted:**" line.
+func cutPlantedLabel(t string) (string, bool) {
+	for _, p := range []string{"**Planted:**", "Planted:", "**Planted**:"} {
+		if rest, ok := cutPrefix(t, p); ok {
+			return parsePlanted(rest), true
+		}
+	}
+	return "", false
 }
 
 // collapseSpaces trims and collapses internal whitespace runs to single spaces,
