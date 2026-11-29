@@ -58,8 +58,14 @@ need an edit each time the topology changed.
 
 An owner who wants one fixed model on an accelerator offers only that model on that server's
 catalog entry. Nothing else on that server is a candidate, so every call that lands there
-runs that model, and no crew is edited. See
-[Adding a model to the catalog](../../reference/models/#adding-a-model-to-the-catalog).
+runs that model, and no crew is edited.
+
+- **vLLM:** a server serves the models it was started with, so the owner starts it with only
+  that model (one model in the server's model list).
+- **Ollama:** a server reports every model it has, so the owner sets `disabled: true` on a
+  `Model` object bound to that server for each other model it holds.
+
+See [Adding a model to the catalog](../../reference/models/#adding-a-model-to-the-catalog).
 
 ### When no model has a required ability
 
