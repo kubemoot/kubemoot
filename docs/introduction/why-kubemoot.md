@@ -56,6 +56,10 @@ be **operable infrastructure**.
    A Kubemoot crew **deliberates**: Toolers and Analysts raise `concern` or `block`,
    abstain with `stand_aside`, and a coordinator synthesizes. Failure is first-class
    signal, not silence.
+5. **Hardware that changes.** A crew declares what its agents need and never which
+   accelerators exist, so the same crew runs on one machine or a large cluster while
+   accelerators come and go. See
+   [Crews do not know the accelerator topology](../../concepts/models-and-scheduling/#crews-do-not-know-the-accelerator-topology).
 
 ## What differentiates it
 

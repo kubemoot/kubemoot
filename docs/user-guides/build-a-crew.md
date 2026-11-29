@@ -132,6 +132,10 @@ and the [model catalog](../../reference/models/#the-model-catalog).
 
 ## Keep the crew portable
 
+Declare needs, never topology: a crew does not name accelerators, their count, their place or
+whether a model was fixed by the owner. See
+[Crews do not know the accelerator topology](../../concepts/models-and-scheduling/#crews-do-not-know-the-accelerator-topology).
+
 Don't bake anything cluster-specific (node names, label schemes, topology) into
 prompts. A crew should discover those at runtime and keep them in working memory, so
 the same crew chart runs unchanged on another cluster. See the working-memory section

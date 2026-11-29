@@ -398,6 +398,9 @@ embedding model because stored vectors only match the model that made them: a pr
 data, not a placement choice, and the only place a crew names a model. See
 [Build a Crew](../build-a-crew/#ask-for-capabilities-never-a-model).
 
+The takeaway for a crew author: declare needs, never topology. See
+[Crews do not know the accelerator topology](../../concepts/models-and-scheduling/#crews-do-not-know-the-accelerator-topology).
+
 ### Matching model tier to agent complexity
 
 Declare what an agent needs via `spec.capabilities`, not by naming a model. A

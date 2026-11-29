@@ -35,6 +35,41 @@ Kubemoot composes capability from **many small models** rather than one large on
 and it binds an agent to a model **as late as possible**. Two ideas make that work:
 loose model coupling and just-in-time scheduling.
 
+## Crews do not know the accelerator topology
+
+A crew is agnostic of the accelerator topology. It declares what its agents need (abilities,
+and a kind of work such as `gather`, `calculate`, `review`, `answer` or `triage`) and never
+which accelerators exist, how many there are, where they run, whether they are owned or
+leased, or whether the model on an accelerator was fixed by the cluster owner or chosen by
+Kubemoot. The same crew runs unchanged on one machine with one accelerator and on a large
+cluster.
+
+The reason is portability. Accelerators come and go: leased capacity stops, a node goes down,
+an accelerator is lent to another workload. An owner may run every model by hand or let
+Kubemoot schedule them, and the crew must not care which. A crew that knew the topology would
+need an edit each time the topology changed.
+
+- **The crew author** owns the needs: capabilities and a kind of work.
+- **The cluster owner** owns the catalog and the accelerators behind it: which models, on
+  which servers.
+- **Kubemoot** owns the matching, on every call, against what is available at that moment.
+
+### Taking charge as an owner
+
+An owner who wants one fixed model on an accelerator offers only that model on that server's
+catalog entry. Nothing else on that server is a candidate, so every call that lands there
+runs that model, and no crew is edited. See
+[Adding a model to the catalog](../../reference/models/#adding-a-model-to-the-catalog).
+
+### When no model has a required ability
+
+Kubemoot does not place a call on a model that lacks an ability the agent requires. A
+requirement no model in the catalog meets is reported, not worked around: the `Agent` shows
+`status.phase: Unschedulable` with the reason in `status.message`, and its `Crew` shows
+`CapacityAvailable=False` (reason `NoModelAvailable`) with the scheduler's reason in the
+condition message. The crew stays declared and becomes able to answer when a model with the
+ability joins the catalog. See [Crew status and conditions](../../reference/crew/#status-and-conditions).
+
 ## Loose model coupling
 
 An `Agent` spec names no model. It declares abstract **capabilities** -
