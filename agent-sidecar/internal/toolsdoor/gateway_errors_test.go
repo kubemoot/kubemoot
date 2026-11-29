@@ -31,7 +31,7 @@ func TestAGatewayErrorIsNotAnEmptySuccess(t *testing.T) {
 	if _, err := d.List(context.Background()); err == nil {
 		t.Error("a gateway that answers 500 lists no tools; that is an error, not an empty list")
 	}
-	text, failed, err := d.call(context.Background(), toolFetch, nil, nil)
+	text, failed, err := d.call(context.Background(), "", toolFetch, nil, nil)
 	if err != nil || !failed || !strings.Contains(text, "500") || !strings.Contains(text, "upstream is down") {
 		t.Errorf("a tool call the gateway failed must be a failed call that says why: %q %v %v", text, failed, err)
 	}

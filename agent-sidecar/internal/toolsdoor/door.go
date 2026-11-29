@@ -10,7 +10,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"slices"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -38,23 +37,13 @@ type Config struct {
 	Disabled    []string
 }
 
-// Allowed reports whether the agent may use the tool: not disabled, and enabled when a list is given.
-func (c Config) Allowed(name string) bool {
-	if slices.Contains(c.Disabled, name) {
-		return false
-	}
-	return len(c.Enabled) == 0 || slices.Contains(c.Enabled, name)
-}
-
-// MissingDeclared returns the declared tools the gateway does not list.
+// MissingDeclared returns the declared tools the gateway does not list, or lists under several
+// servers while the entry names none (an ambiguous entry is not given to the agent).
 func (c Config) MissingDeclared(listed []GatewayTool) []string {
-	have := map[string]bool{}
-	for _, t := range listed {
-		have[t.Name] = true
-	}
+	scope := c.Scope(listed)
 	var missing []string
 	for _, e := range c.Enabled {
-		if !have[e] {
+		if !scope.Declares(e) {
 			missing = append(missing, e)
 		}
 	}
@@ -63,8 +52,10 @@ func (c Config) MissingDeclared(listed []GatewayTool) []string {
 
 // GatewayTool is one entry of the gateway's tool list.
 type GatewayTool struct {
-	Name        string         `json:"name"`
-	ServerID    string         `json:"serverId,omitempty"`
+	Name     string `json:"name"`
+	ServerID string `json:"serverId,omitempty"`
+	// ServerName is the registered name of the MCPServer that offers the tool, the server a call names.
+	ServerName  string         `json:"serverName,omitempty"`
 	Description string         `json:"description"`
 	InputSchema map[string]any `json:"inputSchema"`
 	// Annotations are the tool's MCP annotations (readOnlyHint, idempotentHint), when the gateway
@@ -126,12 +117,10 @@ func (d *Door) Handler() http.Handler {
 			return srv
 		}
 		names := nameCounts(tools)
-		for _, t := range tools {
-			if !d.cfg.Allowed(t.Name) {
-				continue
-			}
-			tool := &mcp.Tool{Name: t.Name, Description: t.Description, InputSchema: schemaOf(t)}
-			srv.AddTool(tool, d.callHandler(t.Name, key, t.ServerID, t.Reusable() && names[t.Name] == 1))
+		for _, e := range d.cfg.Scope(tools).Exposed {
+			t := e.Tool
+			tool := &mcp.Tool{Name: e.ModelName, Description: t.Description, InputSchema: schemaOf(t)}
+			srv.AddTool(tool, d.callHandler(t, key, t.Reusable() && names[t.Name] == 1))
 		}
 		return srv
 	}, &mcp.StreamableHTTPOptions{Stateless: true})
@@ -153,34 +142,32 @@ func bearerKey(r *http.Request) string {
 	return ""
 }
 
-func (d *Door) callHandler(name, key, serverID string, reusable bool) mcp.ToolHandler {
+// callHandler answers a call to one exposed tool. The call goes to the tool's own server and name,
+// whatever name the harness was given it under.
+func (d *Door) callHandler(t GatewayTool, key string, reusable bool) mcp.ToolHandler {
 	return func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		if !d.cfg.Allowed(name) {
-			d.count("denied")
-			return nil, fmt.Errorf("tool %q is not allowed for this agent", name)
-		}
 		meter := d.registry.Lookup(key)
 		if d.cfg.RequireTurn && meter == nil {
 			d.count("no_turn")
-			return nil, fmt.Errorf("tool %q was called outside a turn", name)
+			return nil, fmt.Errorf("tool %q was called outside a turn", t.Name)
 		}
-		return d.run(ctx, meter, name, req.Params.Arguments, serverID, reusable)
+		return d.run(ctx, meter, t, req.Params.Arguments, reusable)
 	}
 }
 
 // run answers a repeat of a reusable call from the turn, and otherwise calls the gateway and
 // records the outcome on the turn.
-func (d *Door) run(ctx context.Context, meter *turn.Meter, name string, args json.RawMessage,
-	serverID string, reusable bool) (*mcp.CallToolResult, error) {
-	ck := callKey(serverID, name, args)
+func (d *Door) run(ctx context.Context, meter *turn.Meter, t GatewayTool, args json.RawMessage,
+	reusable bool) (*mcp.CallToolResult, error) {
+	ck := callKey(t.ServerID, t.Name, args)
 	if _, seen := answeredIn(meter, reusable, ck); seen {
 		d.count("reused")
 		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: reusedNote}}}, nil
 	}
-	text, failed, err := d.call(ctx, name, args, requesterMeta(meter))
+	text, failed, err := d.call(ctx, t.ServerName, t.Name, args, requesterMeta(meter))
 	ok := !failed && err == nil
 	if meter != nil {
-		meter.ToolCall(name, !ok)
+		meter.ToolCall(t.Name, !ok)
 		if reusable && ok {
 			meter.Remember(ck, text)
 		}
@@ -266,7 +253,9 @@ func (d *Door) List(ctx context.Context) ([]GatewayTool, error) {
 	return out.Tools, nil
 }
 
-func (d *Door) call(ctx context.Context, name string, args json.RawMessage,
+// call posts the tool call to the gateway, naming the server so the gateway routes it to that server
+// only. A tool the gateway did not name a server for goes by its bare name.
+func (d *Door) call(ctx context.Context, server, name string, args json.RawMessage,
 	meta map[string]string) (string, bool, error) {
 	var arguments map[string]any
 	if len(args) > 0 {
@@ -275,6 +264,9 @@ func (d *Door) call(ctx context.Context, name string, args json.RawMessage,
 		}
 	}
 	call := map[string]any{"arguments": arguments}
+	if server != "" {
+		call["server"] = server
+	}
 	if len(meta) > 0 {
 		call["_meta"] = meta
 	}
