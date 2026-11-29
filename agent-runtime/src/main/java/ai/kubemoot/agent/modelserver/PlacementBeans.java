@@ -45,7 +45,7 @@ public class PlacementBeans {
                                     AgentProperties props, MeterRegistry registry) {
         PlacementPolicy policy = PlacementPolicies.create(props.scheduler().placementPolicy(),
                 new AlgorithmPlacement(selector, tickets, demand), selector,
-                PlacementPolicies.shadowRecorder(registry));
+                PlacementPolicies.shadowRecorder(registry), demand);
         log.info("Placement policy: {}", policy.mode().configName());
         return policy;
     }

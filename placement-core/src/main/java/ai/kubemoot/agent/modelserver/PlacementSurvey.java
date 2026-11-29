@@ -33,24 +33,29 @@ final class PlacementSurvey {
         }
 
         /**
-         * The option predicted to finish soonest; empty when there is none or when any
-         * option is unmeasured, so an unmeasured server is never guessed fast.
+         * The options a call may be placed on, each with its prediction: the crew's
+         * model first, then the other acceptable models, which the ranking already
+         * holds within the quality margin of the best. Empty when any option of the
+         * crew's model is unmeasured, so an unmeasured server is never guessed fast;
+         * an unmeasured option of another model is left out of the contest instead.
+         */
+        Optional<List<Surveyed>> contenders() {
+            List<Surveyed> out = new ArrayList<>(options);
+            if (out.stream().anyMatch(s -> s.prediction().isEmpty())) {
+                return Optional.empty();
+            }
+            elsewhere.stream().filter(s -> s.prediction().isPresent()).forEach(out::add);
+            return Optional.of(out);
+        }
+
+        /**
+         * The contender predicted to finish soonest, ignoring what a switch costs the
+         * calls after this one ({@link SwitchGuard} weighs that); the crew's model
+         * wins a tie. Empty when there is none or the crew's model is unmeasured.
          */
         Optional<Surveyed> soonest() {
-            Surveyed best = null;
-            double bestTotal = 0;
-            for (Surveyed s : options) {
-                Optional<Prediction> prediction = s.prediction();
-                if (prediction.isEmpty()) {
-                    return Optional.empty();
-                }
-                double total = prediction.get().total();
-                if (best == null || total < bestTotal) {
-                    best = s;
-                    bestTotal = total;
-                }
-            }
-            return Optional.ofNullable(best);
+            return contenders().flatMap(c -> c.stream()
+                    .min(java.util.Comparator.comparingDouble(s -> s.prediction().orElseThrow().total())));
         }
 
         /** The option of {@code model} on {@code server}, when this survey weighed it. */

@@ -42,7 +42,13 @@ final class PlacementDecisions {
 
     /** The decision of a call the learned policy placed on {@code chosen}. */
     static PlacementDecision learned(Surveyed chosen, Survey survey) {
-        return new PlacementDecision(PlacementDecision.LEARNED, chosen.prediction().orElseThrow().explain(),
+        return learned(chosen, survey, "");
+    }
+
+    /** {@link #learned(Surveyed, Survey)} with the thrash guard's note, when it decided. */
+    static PlacementDecision learned(Surveyed chosen, Survey survey, String guardNote) {
+        String reason = chosen.prediction().orElseThrow().explain() + (guardNote.isEmpty() ? "" : "; " + guardNote);
+        return new PlacementDecision(PlacementDecision.LEARNED, reason,
                 survey.alternativesTo(chosen.model(), chosen.server()), chosen.prediction().orElse(null));
     }
 

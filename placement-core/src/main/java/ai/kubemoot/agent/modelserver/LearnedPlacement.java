@@ -9,7 +9,9 @@ import org.slf4j.LoggerFactory;
 
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
+import java.util.function.Supplier;
 
 /**
  * The learned placement policy: places each call where it is predicted to finish
@@ -22,15 +24,21 @@ import java.util.Optional;
  * default, and a slower server (a CPU) only when the fast ones are busy enough
  * that it finishes first; no rule names a call type or a server.</p>
  *
- * <p>It keeps the crew's model choice: the preferred model is placed on its soonest
- * server, and an alternative is considered only when the preferred model has no
- * option at all, so this policy changes where calls run, not which model answers.
- * It has no opinion, and the fallback places the call, when any option of the model
- * is unmeasured (an unmeasured server is never guessed fast or slow), when its
- * soonest option has to wait for a slot (the fallback weighs queueing against
- * unloading idle models), or when another call takes the chosen slot or load first.
- * A cold load yields to a load of the same model already in progress anywhere, so
- * concurrent calls still converge on one copy.</p>
+ * <p>Quality decides first and speed second. The request's acceptable models are the
+ * crew's model and the alternatives the ranking holds within the quality margin of the
+ * best, so every one meets what the agent needs; among them the option predicted to finish
+ * soonest wins, the crew's model on a tie. A model already resident therefore beats a
+ * marginally better one that has to be loaded, and a slower device wins a light call only
+ * when it finishes sooner. {@link SwitchGuard} adds the thrash guard: a switch is chosen
+ * only when its saving over the calls expected in the near term exceeds its cost, and the
+ * placed call's reason says so.</p>
+ *
+ * <p>It has no opinion, and the fallback places the call, when any option of the crew's
+ * model is unmeasured (an unmeasured server is never guessed fast or slow; an unmeasured
+ * alternative is left out), when its choice has to wait for a slot (the fallback weighs
+ * queueing against unloading idle models), or when another call takes the chosen slot or
+ * load first. A cold load yields to a load of the same model already in progress anywhere,
+ * so concurrent calls still converge on one copy.</p>
  *
  * <p>The wait for a slot comes from the server's recent call time, which reflects
  * real output lengths; the generation term plans a fixed output length
@@ -69,6 +77,7 @@ public class LearnedPlacement implements PlacementPolicy {
 
     private final PlacementPolicy fallback;
     private final ServerSelector selector;
+    private final Supplier<Map<String, ModelDemand>> demand;
 
     /**
      * {@code fallback} places every call this policy has no opinion on or cannot
@@ -76,8 +85,18 @@ public class LearnedPlacement implements PlacementPolicy {
      * policy with no opinion.
      */
     public LearnedPlacement(PlacementPolicy fallback, ServerSelector selector) {
+        this(fallback, selector, null);
+    }
+
+    /**
+     * {@code demand} gives the near-term demand per model the thrash guard weighs a switch
+     * against (the shared demand board's snapshot); null weighs a switch by the one call.
+     */
+    public LearnedPlacement(PlacementPolicy fallback, ServerSelector selector,
+                            Supplier<Map<String, ModelDemand>> demand) {
         this.fallback = fallback;
         this.selector = selector;
+        this.demand = demand;
     }
 
     /** A policy with no opinion of its own: every call goes to {@code fallback}. */
@@ -98,11 +117,12 @@ public class LearnedPlacement implements PlacementPolicy {
     @Override
     public Optional<Placement> place(PlacementRequest request) {
         Optional<Survey> survey = PlacementSurvey.of(selector, request);
-        Optional<Surveyed> best = survey.flatMap(Survey::soonest).filter(s -> s.option().startsNow());
-        if (best.isEmpty()) {
+        Optional<SwitchGuard.Choice> choice = survey.flatMap(this::choose)
+                .filter(c -> c.pick().option().startsNow());
+        if (choice.isEmpty()) {
             return placeByFallback(request, survey);
         }
-        Surveyed r = best.get();
+        Surveyed r = choice.get().pick();
         long fp = request.footprint().applyAsLong(r.model());
         Optional<Pick> pick = selector.pickAndClaimOn(r.server(), startOf(r.option()), r.model(),
                 fp, request.kv().applyAsLong(r.model()), request.promptTokens());
@@ -113,7 +133,7 @@ public class LearnedPlacement implements PlacementPolicy {
         Prediction prediction = r.prediction().orElseThrow();
         log.info("Learned placement: {} on {}, {}", r.model(), r.server(), prediction.explain());
         return Optional.of(new Placement(pick.get(), r.model(), fp, List.of(),
-                PlacementDecisions.learned(r, survey.orElseThrow())));
+                PlacementDecisions.learned(r, survey.orElseThrow(), choice.get().note())));
     }
 
     /** The fallback's placement, explained with what this policy thought of the call. */
@@ -132,8 +152,13 @@ public class LearnedPlacement implements PlacementPolicy {
      * its options is on a server that has it, or when no model has an option.
      */
     Optional<Ranked> best(PlacementRequest request) {
-        return PlacementSurvey.of(selector, request).flatMap(Survey::soonest)
-                .map(s -> new Ranked(s.model(), s.option(), s.prediction().orElseThrow()));
+        return PlacementSurvey.of(selector, request).flatMap(this::choose)
+                .map(c -> new Ranked(c.pick().model(), c.pick().option(), c.pick().prediction().orElseThrow()));
+    }
+
+    /** The option to place on, after the thrash guard; empty with no opinion. */
+    private Optional<SwitchGuard.Choice> choose(Survey survey) {
+        return survey.contenders().flatMap(c -> SwitchGuard.choose(c, demand == null ? Map.of() : demand.get()));
     }
 
     /**
@@ -159,7 +184,7 @@ public class LearnedPlacement implements PlacementPolicy {
             return Optional.empty();
         }
         ModelSpeed s = speed.get();
-        double load = o.warm() ? 0.0 : o.server().switchSeconds(model).orElse(s.loadMs() / 1000.0);
+        double load = o.warm() ? 0.0 : o.server().loadSeconds(model).orElse(0.0);
         double prompt = Math.max(promptTokens, 0L) / (double) s.promptTokensPerSecond();
         double generate = (outputTokens > 0 ? outputTokens : EXPECTED_OUTPUT_TOKENS) / (double) s.generateSpeed();
         double sharing = o.freeSlot() ? (prompt + generate) * (s.slowdown(o.activeCalls() + 1L) - 1.0) : 0.0;

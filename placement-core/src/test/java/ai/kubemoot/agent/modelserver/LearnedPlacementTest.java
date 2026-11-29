@@ -16,8 +16,9 @@ import static org.junit.jupiter.api.Assertions.*;
  * The learned policy places a call where it is predicted to finish soonest: a fast
  * accelerator by default, a slow server only when the fast ones are busy enough
  * that it finishes first, and never a long prompt on a slow server when a fast one
- * finishes first. It keeps the crew's model choice and has no opinion without
- * measurements.
+ * finishes first. Among the models the ranking holds within the quality margin the
+ * soonest finish wins, the crew's model on a tie; it has no opinion without
+ * measurements of the crew's model.
  */
 class LearnedPlacementTest {
 
@@ -159,20 +160,61 @@ class LearnedPlacementTest {
     }
 
     @Test
-    void itKeepsThePreferredModel_andUsesAnAlternativeOnlyWhenThePreferredIsUnmeasured() {
+    void anAlternativeWithinTheMarginThatFinishesSoonerWinsAndTheCrewsModelWinsATie() {
         ServerState fastOther = server(GPU, List.of(OTHER), Map.of(OTHER, new ModelSpeed(1, 99_999, 999, 0, 0)));
         var both = new FixedSelector(Map.of(SMALL, List.of(idle(cpuWarm, true)), OTHER, List.of(idle(fastOther, true))));
-        assertEquals(SMALL, new LearnedPlacement(new Fallback(), both).propose(request(100)).orElseThrow().model(),
-                "a faster alternative model must not replace the crew's preferred model");
+        assertEquals(OTHER, new LearnedPlacement(new Fallback(), both).propose(request(100)).orElseThrow().model(),
+                "an acceptable model that finishes sooner is placed");
+
+        ServerState sameOther = server(CPU, List.of(OTHER), Map.of(OTHER, CPU_SPEED));
+        var tie = new FixedSelector(Map.of(SMALL, List.of(idle(cpuWarm, true)), OTHER, List.of(idle(sameOther, true))));
+        assertEquals(SMALL, new LearnedPlacement(new Fallback(), tie).propose(request(100)).orElseThrow().model(),
+                "the crew's model keeps a tie");
 
         ServerState unmeasured = server(CPU, List.of(SMALL), Map.of());
         var preferredUnmeasured = new FixedSelector(Map.of(SMALL, List.of(idle(unmeasured, true)),
                 OTHER, List.of(idle(fastOther, true))));
         assertTrue(new LearnedPlacement(new Fallback(), preferredUnmeasured).propose(request(100)).isEmpty(),
-                "a placeable preferred model is not swapped for a measured alternative");
+                "an unmeasured crew model leaves the call to the fallback, not to a measured alternative");
+
+        ServerState unmeasuredOther = server(GPU, List.of(OTHER), Map.of());
+        var alternativeUnmeasured = new FixedSelector(Map.of(SMALL, List.of(idle(cpuWarm, true)),
+                OTHER, List.of(idle(unmeasuredOther, true))));
+        assertEquals(SMALL, new LearnedPlacement(new Fallback(), alternativeUnmeasured).propose(request(100))
+                .orElseThrow().model(), "an unmeasured alternative is left out, never guessed fast");
 
         var preferredNowhere = new FixedSelector(Map.of(OTHER, List.of(idle(fastOther, true))));
         assertEquals(OTHER, new LearnedPlacement(new Fallback(), preferredNowhere).propose(request(100)).orElseThrow().model());
+    }
+
+    @Test
+    void theResidentModelIsPlacedWhenASwitchWouldNotPayForItself() {
+        // qwen3:8b is resident on the GPU; qwen3:14b is faster to answer but cold, so its load is paid by this call
+        // and by bringing the 8b back.
+        ServerState gpu = server(GPU, List.of(SMALL), Map.of(SMALL, new ModelSpeed(60_000, 15_162, 100, 0, 0),
+                OTHER, new ModelSpeed(60_000, 15_162, 110, 0, 0)));
+        var selector = new FixedSelector(Map.of(SMALL, List.of(idle(gpu, true)), OTHER, List.of(idle(gpu, false))));
+        var demand = Map.of(SMALL, new ModelDemand(0, 0, 4.0, 0.0, 0L));
+
+        var placed = new LearnedPlacement(new Fallback(), selector, () -> demand).place(request(100)).orElseThrow();
+
+        assertEquals(SMALL, placed.model());
+        assertEquals(List.of(SMALL + "@" + GPU + " SLOT"), selector.claims);
+    }
+
+    @Test
+    void aSwitchIsMadeWhenItsSavingOverTheExpectedCallsExceedsItsCost() {
+        // The resident copy on the CPU is slow; the GPU is cold but fast to load, and calls for the 14b keep coming.
+        ServerState gpu = server(GPU, List.of(), Map.of(OTHER, new ModelSpeed(1_000, 15_162, 235, 0, 0)));
+        ServerState cpu = server(CPU, List.of(OTHER), Map.of(OTHER, CPU_SPEED));
+        var selector = new FixedSelector(Map.of(SMALL, List.of(), OTHER, List.of(idle(cpu, true), idle(gpu, false))));
+        var demand = Map.of(OTHER, new ModelDemand(0, 0, 6.0, 0.0, 0L));
+
+        var placed = new LearnedPlacement(new Fallback(), selector, () -> demand)
+                .place(new PlacementRequest(OTHER, List.of(), List.of(), m -> 9_000, m -> 0L, 100)).orElseThrow();
+
+        assertEquals(GPU, placed.pick().server().name());
+        assertEquals(List.of(OTHER + "@" + GPU + " LOAD"), selector.claims);
     }
 
     @Test
@@ -546,13 +588,13 @@ class LearnedPlacementTest {
     }
 
     @Test
-    void theOtherAcceptableModelsAreAlternatives_butTheCrewsModelIsStillTheOneChosen() {
-        ServerState fastOther = server(GPU, List.of(OTHER), Map.of(OTHER, new ModelSpeed(1, 99_999, 999, 0, 0)));
-        var selector = new FixedSelector(Map.of(SMALL, List.of(idle(cpuWarm, true)), OTHER, List.of(idle(fastOther, true))));
+    void theOtherAcceptableModelsAreWeighedAndTheLosersAreAlternatives() {
+        ServerState slowerOther = server(GPU, List.of(OTHER), Map.of(OTHER, new ModelSpeed(1, 8_000, 5, 0, 0)));
+        var selector = new FixedSelector(Map.of(SMALL, List.of(idle(cpuWarm, true)), OTHER, List.of(idle(slowerOther, true))));
 
         var placed = new LearnedPlacement(new Fallback(), selector).place(request(100)).orElseThrow();
 
-        assertEquals(SMALL, placed.model(), "the learned policy keeps the crew's model");
+        assertEquals(SMALL, placed.model());
         var alternatives = placed.decision().alternatives();
         assertEquals(1, alternatives.size());
         assertEquals(OTHER, alternatives.get(0).model());
