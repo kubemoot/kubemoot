@@ -25,7 +25,11 @@ import (
 	"testing"
 	"time"
 
+	batchv1 "k8s.io/api/batch/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/yaml"
 
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
@@ -351,4 +355,135 @@ func findTimeScalePattern(node any) string {
 		}
 	}
 	return ""
+}
+
+func runningIteration(name, job string, startedAgo time.Duration) *kubemootv1alpha1.CrewFitness {
+	started := metav1.NewTime(time.Now().Add(-startedAgo))
+	return &kubemootv1alpha1.CrewFitness{
+		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: tierTestNS},
+		Spec:       kubemootv1alpha1.CrewFitnessSpec{CrewRef: tierTestCrew},
+		Status: kubemootv1alpha1.CrewFitnessStatus{
+			Phase: kubemootv1alpha1.CrewFitnessPhaseRunning, StartedAt: &started, JobRef: job,
+		},
+	}
+}
+
+func iterationJob(name string) *batchv1.Job {
+	return &batchv1.Job{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: tierTestNS}}
+}
+
+func timeoutSuite(timeout time.Duration, scale string) *kubemootv1alpha1.CrewFitnessSuite {
+	suite := tierSuite("", kubemootv1alpha1.SuiteScript{TestRef: "a", TestContent: scaleTestScenario})
+	suite.Spec.PerIterationTimeout = &metav1.Duration{Duration: timeout}
+	suite.Status.TimeScale = scale
+	return suite
+}
+
+func TestIterationOverdue(t *testing.T) {
+	now := time.Now()
+	run := runningIteration("r", "j", 11*time.Minute)
+	if !iterationOverdue(run, 10*time.Minute, now) {
+		t.Error("a running iteration past the limit is overdue")
+	}
+	if iterationOverdue(runningIteration("r", "j", time.Minute), 10*time.Minute, now) {
+		t.Error("an iteration inside the limit is not overdue")
+	}
+	run.Status.Phase = kubemootv1alpha1.CrewFitnessPhasePassed
+	if iterationOverdue(run, time.Second, now) {
+		t.Error("a finished iteration is never overdue")
+	}
+	pending := runningIteration("p", "", time.Hour)
+	pending.Status.StartedAt = nil
+	if iterationOverdue(pending, time.Second, now) {
+		t.Error("an iteration that has not started has no start to measure from")
+	}
+}
+
+func TestAnOverdueIterationIsStoppedAndRecordedWithItsLimit(t *testing.T) {
+	suite := timeoutSuite(4*time.Minute, scaleTwoPointFive) // limit 10m
+	slow := runningIteration("slow", "job-slow", 11*time.Minute)
+	fresh := runningIteration("fresh", "job-fresh", time.Minute)
+	r := timeoutReconciler(t, slow, fresh, iterationJob("job-slow"), iterationJob("job-fresh"))
+	children := []kubemootv1alpha1.CrewFitness{*slow, *fresh}
+
+	progress, err := r.enforceIterationTimeouts(context.Background(), suite, children, summarizeChildren(children))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if progress.errored != 1 || progress.inFlight != 1 {
+		t.Errorf("progress = %+v, want one errored and one still in flight", progress)
+	}
+	assertStopped(t, r, slow)
+	assertJobs(t, r)
+}
+
+func assertStopped(t *testing.T, r *CrewFitnessSuiteReconciler, slow *kubemootv1alpha1.CrewFitness) {
+	t.Helper()
+	got := &kubemootv1alpha1.CrewFitness{}
+	if err := r.Get(context.Background(), client.ObjectKeyFromObject(slow), got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Status.Phase != kubemootv1alpha1.CrewFitnessPhaseError || got.Status.CompletedAt == nil || got.Status.DurationMs < 11*60*1000 {
+		t.Errorf("slow iteration not recorded as stopped: %+v", got.Status)
+	}
+	for _, want := range []string{"timed out", "10m0s", "4m0s", scaleTwoPointFive} {
+		if !strings.Contains(got.Status.Error, want) {
+			t.Errorf("the result must name the limit; %q missing from %q", want, got.Status.Error)
+		}
+	}
+}
+
+func assertJobs(t *testing.T, r *CrewFitnessSuiteReconciler) {
+	t.Helper()
+	if err := r.Get(context.Background(), client.ObjectKey{Namespace: tierTestNS, Name: "job-slow"}, &batchv1.Job{}); err == nil {
+		t.Error("the stopped iteration's Job must be deleted")
+	}
+	if err := r.Get(context.Background(), client.ObjectKey{Namespace: tierTestNS, Name: "job-fresh"}, &batchv1.Job{}); err != nil {
+		t.Errorf("an iteration inside its limit keeps its Job: %v", err)
+	}
+}
+
+func TestTheNormalPathNeverReachesTheIterationLimit(t *testing.T) {
+	suite := timeoutSuite(10*time.Minute, "1")
+	inside := runningIteration("inside", "job-inside", 9*time.Minute)
+	r := timeoutReconciler(t, inside, iterationJob("job-inside"))
+	children := []kubemootv1alpha1.CrewFitness{*inside}
+	before := summarizeChildren(children)
+	after, err := r.enforceIterationTimeouts(context.Background(), suite, children, before)
+	if err != nil || after != before {
+		t.Fatalf("nothing is stopped inside the limit: %+v, %v", after, err)
+	}
+	// The scale widens the limit: the same age is overdue at scale 1 and not at 2.
+	old := runningIteration("old", "job-old", 11*time.Minute)
+	if !iterationOverdue(old, scaledPerIterationTimeout(timeoutSuite(10*time.Minute, "1")), time.Now()) ||
+		iterationOverdue(old, scaledPerIterationTimeout(timeoutSuite(10*time.Minute, "2")), time.Now()) {
+		t.Error("the limit must scale with the time scale")
+	}
+}
+
+func TestAMissingJobStillRecordsTheTimeout(t *testing.T) {
+	suite := timeoutSuite(time.Minute, "1")
+	slow := runningIteration("slow", "gone", 5*time.Minute)
+	r := timeoutReconciler(t, slow)
+	children := []kubemootv1alpha1.CrewFitness{*slow}
+	if _, err := r.enforceIterationTimeouts(context.Background(), suite, children, summarizeChildren(children)); err != nil {
+		t.Fatal(err)
+	}
+	if children[0].Status.Phase != kubemootv1alpha1.CrewFitnessPhaseError {
+		t.Errorf("phase = %s", children[0].Status.Phase)
+	}
+}
+
+func timeoutReconciler(t *testing.T, objs ...client.Object) *CrewFitnessSuiteReconciler {
+	t.Helper()
+	scheme := runtime.NewScheme()
+	if err := kubemootv1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	if err := batchv1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	cli := fake.NewClientBuilder().WithScheme(scheme).WithObjects(objs...).
+		WithStatusSubresource(&kubemootv1alpha1.CrewFitness{}).Build()
+	return &CrewFitnessSuiteReconciler{Client: cli, Scheme: scheme}
 }

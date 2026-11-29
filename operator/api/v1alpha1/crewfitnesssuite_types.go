@@ -73,10 +73,11 @@ type CrewFitnessSuiteSpec struct {
 	// +kubebuilder:validation:Minimum=1
 	Concurrency int32 `json:"concurrency,omitempty"`
 
-	// PerIterationTimeout caps the wall-clock for a single iteration's
-	// CrewFitness CR. If an iteration doesn't reach a terminal phase
-	// within this duration the reconciler records an error result for
-	// that iteration and continues. Default 10m.
+	// PerIterationTimeout is a safety net: the wall-clock limit for a single
+	// iteration's CrewFitness CR, multiplied by the time scale. An iteration still
+	// running past it is stopped (its Job is deleted) and recorded as an Error that
+	// says it timed out and names the limit; the suite moves on. A normal iteration
+	// ends at the scenario's own MAX_DURATION and never reaches it. Default 10m.
 	// +optional
 	// +kubebuilder:default="10m"
 	PerIterationTimeout *metav1.Duration `json:"perIterationTimeout,omitempty"`
