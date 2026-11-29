@@ -68,6 +68,9 @@ type gatewayTool struct {
 
 // smokeCall is a tool call to make; a smokeItem without one is a result already settled.
 type smokeCall struct {
+	// server is the MCPServer the tool is on; the call names it so the gateway routes to that
+	// server and no other, even when a second server offers a tool of the same name.
+	server  string
 	tool    string
 	args    map[string]any
 	timeout time.Duration
@@ -304,7 +307,9 @@ func planToolSmokeItem(server, tool string, isListed bool, inputs map[string]kub
 		return smokeItem{result: row}
 	}
 	row.Invoked = true
-	return smokeItem{result: row, call: newSmokeCall(in)}
+	call := newSmokeCall(in)
+	call.server = server
+	return smokeItem{result: row, call: call}
 }
 
 // newSmokeCall turns a declared input into a call. Arguments go as text, as an
@@ -354,7 +359,11 @@ func executeSmokeCalls(ctx context.Context, hc *http.Client, base string, items 
 // callGatewayTool calls POST /tools/{tool}/call and returns nil for a non-error
 // answer within the call's timeout.
 func callGatewayTool(ctx context.Context, hc *http.Client, base string, call *smokeCall) error {
-	payload, err := json.Marshal(map[string]any{"arguments": call.args})
+	request := map[string]any{"arguments": call.args}
+	if call.server != "" {
+		request["server"] = call.server
+	}
+	payload, err := json.Marshal(request)
 	if err != nil {
 		return err
 	}
