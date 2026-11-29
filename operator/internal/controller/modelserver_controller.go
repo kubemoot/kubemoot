@@ -72,7 +72,10 @@ type ServerState struct {
 	ModelEndpoints map[string]string `json:"modelEndpoints,omitempty"`
 	// Engine is the model server's engine type (ModelServer spec.type); agents
 	// pick how to call the server by it.
-	Engine       string   `json:"engine,omitempty"`
+	Engine string `json:"engine,omitempty"`
+	// FixedModel is the one model a server with swappable: false serves; absent for
+	// a server whose models are swapped. See ModelServerSpec.Swappable.
+	FixedModel   string   `json:"fixedModel,omitempty"`
 	MaxParallel  int      `json:"maxParallel"`
 	ActiveCount  int      `json:"activeCount"`
 	QueueDepth   int      `json:"queueDepth"`
@@ -666,6 +669,7 @@ func (r *ModelServerReconciler) updateStatus(ctx context.Context, server *aiv1al
 func (r *ModelServerReconciler) updateStatusWaiting(ctx context.Context, server *aiv1alpha1.ModelServer, ready bool, phase, message string, waiting error) (ctrl.Result, error) {
 	log := logf.FromContext(ctx)
 	setCalibratedCondition(server, waiting)
+	ready, phase, message = settleFixedModel(server, ready, phase, message)
 
 	server.Status.Ready = ready
 	server.Status.Phase = phase
@@ -705,6 +709,18 @@ func (r *ModelServerReconciler) updateStatusWaiting(ctx context.Context, server 
 	}
 
 	return ctrl.Result{RequeueAfter: requeueAfter}, nil
+}
+
+// settleFixedModel turns a ready server with swappable: false whose fixed model cannot be
+// settled into a not ready one that says why, so nothing is placed on it.
+func settleFixedModel(server *aiv1alpha1.ModelServer, ready bool, phase, message string) (bool, string, string) {
+	if !ready {
+		return ready, phase, message
+	}
+	if _, err := server.FixedModel(); err != nil {
+		return false, "InvalidPinnedModel", err.Error()
+	}
+	return ready, phase, message
 }
 
 // publishStateToKV writes a snapshot of the server's live capacity to
@@ -842,6 +858,7 @@ func buildServerState(server *aiv1alpha1.ModelServer) ServerState {
 		state.ModelEndpoints = modelEndpoints(server.VLLMServers())
 	}
 	state.ModelBuilds = catalogBuilds(server.Status.Models)
+	applyFixedModel(&state, server)
 	if cap := server.Status.Capacity; cap != nil {
 		applyCapacityToState(&state, cap)
 	}
@@ -852,6 +869,18 @@ func buildServerState(server *aiv1alpha1.ModelServer) ServerState {
 		state.MaxParallel = defaultMaxParallel(server.Spec.Type) // defensive: agents divide by this
 	}
 	return state
+}
+
+// applyFixedModel publishes the fixed model of a server with swappable: false. A server
+// whose fixed model cannot be settled is published not ready: reading it as swappable
+// would put its models to sleep, which its owner has said Kubemoot must not do.
+func applyFixedModel(state *ServerState, server *aiv1alpha1.ModelServer) {
+	fixed, err := server.FixedModel()
+	if err != nil {
+		state.Ready = false
+		return
+	}
+	state.FixedModel = fixed
 }
 
 // defaultMaxParallel is the parallelism published for a server that discovered

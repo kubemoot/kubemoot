@@ -135,11 +135,11 @@ func catalogNamespaces(namespace string) []string {
 }
 
 // serverCandidates are the in-memory Models for the available entries of one
-// server's catalog.
+// server's catalog; a server with swappable: false offers only its fixed model.
 func serverCandidates(p *aiv1alpha1.ModelServer) []aiv1alpha1.Model {
 	var out []aiv1alpha1.Model
 	for _, e := range p.Status.Models {
-		if !e.Present || calibrationSaysNoFit(p, e.Name) {
+		if !e.Present || !p.OffersModel(e.Name) || calibrationSaysNoFit(p, e.Name) {
 			continue
 		}
 		out = append(out, catalogEntryModel(p, e))

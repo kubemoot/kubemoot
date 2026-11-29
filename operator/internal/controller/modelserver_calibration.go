@@ -339,7 +339,7 @@ func (r *ModelServerReconciler) boundModels(ctx context.Context, p *aiv1alpha1.M
 		if m.Spec.ServerRef != p.Name || m.Spec.Disabled || !m.DeletionTimestamp.IsZero() {
 			continue
 		}
-		if name := catalogModelName(p, &m); name != "" {
+		if name := catalogModelName(p, &m); name != "" && p.OffersModel(name) {
 			out = append(out, name)
 		}
 	}
@@ -354,7 +354,7 @@ func withCatalogModels(names []string, p *aiv1alpha1.ModelServer) []string {
 		have[n] = true
 	}
 	for _, name := range p.PresentCatalogModels() {
-		if !have[name] {
+		if !have[name] && p.OffersModel(name) {
 			names = append(names, name)
 			have[name] = true
 		}
