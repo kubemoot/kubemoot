@@ -331,10 +331,18 @@ type AgentSpec struct {
 	// EnabledTools is the allow-list of MCP tools this agent may invoke.
 	// When non-empty, the agent-runtime restricts tool calling to this set
 	// (set as KUBEMOOT_ENABLED_TOOLS env var).
+	// An entry is a tool name ("search") or a tool and its MCPServer ("server/search").
+	// A tool is keyed by its server and name: a call goes only to the server the tool
+	// came from. A bare name that two or more servers offer is ambiguous: the agent is
+	// not given it and the ToolsResolved condition says which servers offer it, until
+	// the entry names a server.
+	// +kubebuilder:validation:items:Pattern=`^[^\s/]+(/[^\s/]+)?$`
 	// +optional
 	EnabledTools []string `json:"enabledTools,omitempty"`
 
-	// DisabledTools is the deny-list of MCP tools this agent must not invoke.
+	// DisabledTools is the deny-list of MCP tools this agent must not invoke. An entry
+	// is a tool name (every server's tool of that name) or "server/tool" (that server's).
+	// +kubebuilder:validation:items:Pattern=`^[^\s/]+(/[^\s/]+)?$`
 	// +optional
 	DisabledTools []string `json:"disabledTools,omitempty"`
 

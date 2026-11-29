@@ -232,6 +232,9 @@ func (r *AgentReconciler) syncAgentConditions(ctx context.Context, agent *kubemo
 	if err := r.syncReplicasLimitedCondition(ctx, agent); err != nil {
 		return err
 	}
+	if err := r.syncToolsResolved(ctx, agent); err != nil {
+		return err
+	}
 	if err := r.syncWorkspaceAccess(ctx, agent); err != nil {
 		return err
 	}
@@ -1479,11 +1482,12 @@ func (r *AgentReconciler) SetupWithManager(mgr ctrl.Manager) error {
 			builder.WithPredicates(onboardingAgentChanged()),
 		).
 		// Re-reconcile a namespace's Agents when an MCPServer appears or changes, so the
-		// WorkspaceAccessResolved condition follows whether a workspace server exists.
+		// WorkspaceAccessResolved condition follows whether a workspace server exists and
+		// the ToolsResolved condition follows the tools the servers offer.
 		Watches(
 			&kubemootv1alpha1.MCPServer{},
 			enqueueNamespaceAgents[*kubemootv1alpha1.MCPServer](mgr.GetClient(), "MCPServer"),
-			builder.WithPredicates(workspaceServerChanged()),
+			builder.WithPredicates(predicate.Or(workspaceServerChanged(), serverToolsChanged())),
 		).
 		// Re-reconcile the Agents that ask for a RuntimeClass when it is created or
 		// deleted, so the RuntimeClassAvailable condition and the held Deployment follow

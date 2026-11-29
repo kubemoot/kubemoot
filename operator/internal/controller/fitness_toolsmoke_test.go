@@ -517,3 +517,30 @@ func TestExecuteSmokeCallsCapsParallelism(t *testing.T) {
 		}
 	}
 }
+
+func TestASmokeCallNamesTheServerItIsFor(t *testing.T) {
+	var seen []map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		seen = append(seen, body)
+		_, _ = w.Write([]byte(`{"isError":false,"content":""}`))
+	}))
+	defer srv.Close()
+
+	named := planToolSmokeItem("person-mcp", "t", true, map[string]kubemootv1alpha1.ToolSmokeInput{"t": smokeInput("t")})
+	if named.call.server != "person-mcp" {
+		t.Fatalf("planned call server = %q, want person-mcp", named.call.server)
+	}
+	for _, call := range []*smokeCall{named.call, {tool: "t", args: map[string]any{}, timeout: time.Second}} {
+		if err := callGatewayTool(context.Background(), srv.Client(), srv.URL, call); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if seen[0]["server"] != "person-mcp" {
+		t.Errorf("body = %v, want server person-mcp", seen[0])
+	}
+	if _, has := seen[1]["server"]; has {
+		t.Errorf("a call with no server names one: %v", seen[1])
+	}
+}

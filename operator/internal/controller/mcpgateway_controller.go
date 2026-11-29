@@ -158,6 +158,7 @@ func (r *MCPGatewayReconciler) registerAndReport(ctx context.Context, gateway *k
 	if err != nil {
 		return r.failRegistration(ctx, gateway, err)
 	}
+	r.syncToolInventory(ctx, gateway, mcpServers, registeredServers)
 	return r.updateStatusFromDeployment(ctx, gateway, deployment, registeredServers)
 }
 
