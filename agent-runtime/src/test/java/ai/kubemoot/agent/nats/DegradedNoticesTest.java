@@ -23,6 +23,26 @@ class DegradedNoticesTest {
     }
 
     @Test
+    void anUnmetSizeIsWordedAsAModelOfAtLeastThatClass() {
+        assertEquals("The capability worker asked for (a model of at least large) could not be matched by the "
+                        + "accelerators available in the cluster. Its work ran on a lesser model (m:4b), so quality may "
+                        + "be lower and it may take longer.",
+                DegradedNotices.text("worker", "m:4b", List.of("size:large")));
+    }
+
+    @Test
+    void unmetRequirementsAreWordedAsTheSharedFixtureSays() throws Exception {
+        var doc = new com.fasterxml.jackson.databind.ObjectMapper().readTree(java.nio.file.Files.readString(
+                java.nio.file.Path.of("..", "testdata", "degraded-candidates.json")));
+        assertTrue(doc.path("descriptions").size() > 0);
+        for (var d : doc.path("descriptions")) {
+            var unmet = new java.util.ArrayList<String>();
+            d.path("unmet").forEach(u -> unmet.add(u.asText()));
+            assertEquals(d.path("text").asText(), DegradedNotices.describe(unmet), unmet.toString());
+        }
+    }
+
+    @Test
     void aMissingToolCallingAddsThatTheFindingsAreUnverified() {
         String text = DegradedNotices.text("worker", "m:4b", TOOLS);
         assertTrue(text.endsWith("It had no tool-capable model, so its findings come from general knowledge and are unverified."), text);

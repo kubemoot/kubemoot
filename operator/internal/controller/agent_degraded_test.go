@@ -15,6 +15,8 @@ import (
 	"strings"
 	"testing"
 
+	corev1 "k8s.io/api/core/v1"
+
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
@@ -33,7 +35,7 @@ func weakCatalog() []client.Object {
 
 func TestPhaseDegradesToTheModelMeetingTheMostInsteadOfFailing(t *testing.T) {
 	r, _ := catalogReconciler(t, weakCatalog()...)
-	agent := pilotAgent("compute", testToolCalling, candReasoning)
+	agent := pilotAgent(computeAgent, testToolCalling, candReasoning)
 
 	pick, err := r.pickModel(context.Background(), agent, phaseMulling)
 	if err != nil {
@@ -62,7 +64,7 @@ func TestADegradedPickPrefersTheModelWithMoreOfWhatWasAsked(t *testing.T) {
 	policy.Spec.Rules[0].Require = toolsAndReasoning
 	r, _ := catalogReconciler(t, objs...)
 
-	pick, err := r.pickModel(context.Background(), pilotAgent("compute", testToolCalling, candReasoning), phaseMulling)
+	pick, err := r.pickModel(context.Background(), pilotAgent(computeAgent, testToolCalling, candReasoning), phaseMulling)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,7 +76,7 @@ func TestADegradedPickPrefersTheModelWithMoreOfWhatWasAsked(t *testing.T) {
 func TestAMetRequirementIsNotDegraded(t *testing.T) {
 	objs := append(weakCatalog(), opServer("vllm-b", aiv1alpha1.ServerTypeVLLM, catEntryOf(candModel14, aiv1alpha1.SizeMedium, testToolCalling)))
 	r, _ := catalogReconciler(t, objs...)
-	pick, err := r.pickModel(context.Background(), pilotAgent("compute", testToolCalling), phaseMulling)
+	pick, err := r.pickModel(context.Background(), pilotAgent(computeAgent, testToolCalling), phaseMulling)
 	if err != nil || pick.ModelID != candModel14 || len(pick.Unmet) != 0 {
 		t.Fatalf("pick %+v err %v", pick, err)
 	}
@@ -85,19 +87,40 @@ func TestAMetRequirementIsNotDegraded(t *testing.T) {
 
 func TestOnlyNoModelAtAllLeavesAnAgentUnschedulable(t *testing.T) {
 	r, _ := catalogReconciler(t, pilotComputePolicy(aiv1alpha1.SchedulingRule{PreferFaster: 50}))
-	if _, err := r.pickModel(context.Background(), pilotAgent("compute", testToolCalling), phaseMulling); err == nil {
+	if _, err := r.pickModel(context.Background(), pilotAgent(computeAgent, testToolCalling), phaseMulling); err == nil {
 		t.Fatal("no model available at all is still unschedulable")
 	}
 }
 
-func TestASizeRequirementStaysHardWhenCapabilitiesDegrade(t *testing.T) {
+func TestARequiredSizeDegradesLikeACapabilityAndIsNamed(t *testing.T) {
+	policy := pilotComputePolicy(aiv1alpha1.SchedulingRule{PreferFaster: 50})
+	large := &metav1.LabelSelector{MatchLabels: map[string]string{aiv1alpha1.LabelSize: aiv1alpha1.SizeLarge}}
+	policy.Spec.Rules[0].Require, policy.Spec.Rules[1].Require = large, large
+	small := opServer("ollama-s", aiv1alpha1.ServerTypeOllama, catEntryOf("tiny:1b", aiv1alpha1.SizeSmall))
+	r, cli := catalogReconciler(t, policy, small, pilotAgent(computeAgent))
+
+	got := reconcileAgentOnce(t, r, cli, types.NamespacedName{Name: computeAgent, Namespace: selNS})
+	cond := agentCondition(got)
+	if got.Status.Phase != agentPhaseRunning {
+		t.Fatalf("a smaller model than asked for does not leave the agent unschedulable: %q %q", got.Status.Phase, got.Status.Message)
+	}
+	if cond == nil || !strings.Contains(cond.Message, "a model of at least large") {
+		t.Errorf("the condition names the size asked for: %+v", cond)
+	}
+	if got.Status.Degraded == nil || got.Status.Degraded.Capabilities[0] != unmetLargeSize {
+		t.Errorf("status.degraded = %+v", got.Status.Degraded)
+	}
+}
+
+func TestAContextWindowRequirementStaysHard(t *testing.T) {
 	objs := weakCatalog()
 	policy := objs[2].(*aiv1alpha1.CrewSchedulingPolicy)
-	policy.Spec.Rules[0].Require = &metav1.LabelSelector{MatchLabels: map[string]string{
-		selToolLabel: valueTrue, aiv1alpha1.LabelSize: aiv1alpha1.SizeMedium}}
+	policy.Spec.Rules[0].RequireExpressions = []corev1.NodeSelectorRequirement{
+		{Key: aiv1alpha1.LabelContextTokens, Operator: corev1.NodeSelectorOpGt, Values: []string{"1000000"}}}
 	r, _ := catalogReconciler(t, objs...)
-	if _, err := r.pickModel(context.Background(), pilotAgent("compute", testToolCalling), phaseMulling); err == nil {
-		t.Error("no model has the required size, so degrading capabilities cannot help")
+	_, err := r.pickModel(context.Background(), pilotAgent(computeAgent, testToolCalling), phaseMulling)
+	if err == nil || !strings.Contains(err.Error(), aiv1alpha1.LabelContextTokens) {
+		t.Errorf("no model holds the agent's context, so the agent is unschedulable: %v", err)
 	}
 }
 
@@ -119,8 +142,8 @@ func reconcileAgentOnce(t *testing.T, r *AgentReconciler, cli client.Client, key
 }
 
 func TestADegradedAgentStaysRunningAndSaysSo(t *testing.T) {
-	r, cli := catalogReconciler(t, append(weakCatalog(), pilotAgent("compute", testToolCalling))...)
-	got := reconcileAgentOnce(t, r, cli, types.NamespacedName{Name: "compute", Namespace: selNS})
+	r, cli := catalogReconciler(t, append(weakCatalog(), pilotAgent(computeAgent, testToolCalling))...)
+	got := reconcileAgentOnce(t, r, cli, types.NamespacedName{Name: computeAgent, Namespace: selNS})
 	cond := agentCondition(got)
 	if got.Status.Phase != agentPhaseRunning || !got.Status.Ready {
 		t.Errorf("a degraded agent stays Running: phase %q ready %v", got.Status.Phase, got.Status.Ready)
@@ -135,8 +158,8 @@ func TestADegradedAgentStaysRunningAndSaysSo(t *testing.T) {
 }
 
 func TestTheDegradedConditionClearsOnceAModelMeetsTheRequirement(t *testing.T) {
-	r, cli := catalogReconciler(t, append(weakCatalog(), pilotAgent("compute", testToolCalling))...)
-	key := types.NamespacedName{Name: "compute", Namespace: selNS}
+	r, cli := catalogReconciler(t, append(weakCatalog(), pilotAgent(computeAgent, testToolCalling))...)
+	key := types.NamespacedName{Name: computeAgent, Namespace: selNS}
 	if agentCondition(reconcileAgentOnce(t, r, cli, key)) == nil {
 		t.Fatal("the agent starts degraded")
 	}
@@ -155,7 +178,7 @@ func TestAPickDegradesAndPublishesItsOwnCandidatesWhenTheCapableModelsServerIsDo
 	capable.Status.Ready = false
 	r, _ := catalogReconciler(t, append(weakCatalog(), capable)...)
 
-	pick, err := r.pickModel(context.Background(), pilotAgent("compute", testToolCalling), phaseMulling)
+	pick, err := r.pickModel(context.Background(), pilotAgent(computeAgent, testToolCalling), phaseMulling)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -211,3 +234,8 @@ func TestTheRealmSnapshotCarriesTheDegradedPlacementsOfTheCrew(t *testing.T) {
 }
 
 const degradedAgent = "degraded-one"
+
+const (
+	unmetLargeSize = sizeRequirementPrefix + aiv1alpha1.SizeLarge
+	computeAgent   = "compute"
+)

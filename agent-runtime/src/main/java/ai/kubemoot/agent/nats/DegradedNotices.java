@@ -58,9 +58,19 @@ final class DegradedNotices {
         lastModel.keySet().removeIf(k -> k.startsWith(prefix));
     }
 
+    /** The prefix of an unmet size requirement: {@code size:large} is a model of at least the large class. */
+    static final String SIZE_PREFIX = "size:";
+
+    /** The unmet requirements worded for people: a capability by name, a size as "a model of at least <class>". */
+    static String describe(List<String> unmet) {
+        return unmet.stream()
+                .map(u -> u.startsWith(SIZE_PREFIX) ? "a model of at least " + u.substring(SIZE_PREFIX.length()) : u)
+                .collect(java.util.stream.Collectors.joining(", "));
+    }
+
     /** The notice wording; a missing tool-calling adds that the findings are unverified. */
     static String text(String agent, String model, List<String> unmet) {
-        String text = "The capability " + agent + " asked for (" + String.join(", ", unmet)
+        String text = "The capability " + agent + " asked for (" + describe(unmet)
                 + ") could not be matched by the accelerators available in the cluster. Its work ran on a lesser model ("
                 + model + "), so quality may be lower and it may take longer.";
         if (unmet.contains(ToolLessChatModel.TOOL_CALLING)) {

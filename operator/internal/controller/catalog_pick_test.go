@@ -3,7 +3,6 @@ package controller
 import (
 	"context"
 	"reflect"
-	"strings"
 	"testing"
 
 	appsv1 "k8s.io/api/apps/v1"
@@ -173,21 +172,23 @@ func TestPickModelRequireExpressionsFilterByContext(t *testing.T) {
 	}
 }
 
-// A hard size need the cluster cannot meet is unschedulable, and the message names
-// the missing label and the models whose size is unknown.
-func TestPickModelZeroMatchMessageNamesTheMissingSize(t *testing.T) {
+// A size the cluster cannot meet degrades like a missing capability: the agent runs on the
+// best model there is, and the pick says which size it lacks. A model with no size class does
+// not meet it either.
+func TestPickModelDegradesWhenNoModelHasTheRequiredSize(t *testing.T) {
 	policy := pilotPolicy()
 	policy.Spec.Rules[0].Require = &metav1.LabelSelector{MatchLabels: map[string]string{aiv1alpha1.LabelSize: aiv1alpha1.SizeLarge}}
 	r, _ := catalogReconciler(t,
 		opServer(selOllama, aiv1alpha1.ServerTypeOllama, catEntryOf(selModel8, aiv1alpha1.SizeSmall), catEntryOf("mystery", "")), policy)
-	_, err := r.pickModel(context.Background(), pilotAgent(candAgent), phaseMulling)
-	if err == nil {
-		t.Fatal("want unschedulable")
+	pick, err := r.pickModel(context.Background(), pilotAgent(candAgent), phaseMulling)
+	if err != nil {
+		t.Fatalf("a smaller model than asked for is a degraded pick, not a failure: %v", err)
 	}
-	for _, want := range []string{"kubemoot.ai/size=large", "2 available", "1 model(s) have no known size"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("message %q lacks %q", err.Error(), want)
-		}
+	if pick.ModelID != selModel8 || len(pick.Unmet) != 1 || pick.Unmet[0] != unmetLargeSize {
+		t.Errorf("pick = %s unmet %v", pick.ModelID, pick.Unmet)
+	}
+	if len(pick.Candidates) != 2 {
+		t.Errorf("every available model is a candidate: %+v", pick.Candidates)
 	}
 }
 

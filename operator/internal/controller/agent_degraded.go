@@ -68,7 +68,7 @@ func degradedOf(mulling, triage *modelPick) *degradedPlacement {
 // message is the condition message: the missing capabilities and the model used.
 func (d *degradedPlacement) message() string {
 	return fmt.Sprintf("No available model has %s. The agent runs on %s, so its quality may be lower and it may take longer.",
-		strings.Join(d.missing, ", "), strings.Join(d.models, " and "))
+		strings.Join(describeUnmet(d.missing), ", "), strings.Join(d.models, " and "))
 }
 
 // syncModelDegraded sets the ModelDegraded condition from the picks, and clears it when

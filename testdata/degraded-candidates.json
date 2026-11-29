@@ -1,5 +1,5 @@
 {
-  "description": "How candidate models are ordered when the capabilities a rule requires are not all met by one model. The operator (Go) computes each candidate's unmet capabilities from `required` and each model's `abilities`, and orders by fewest unmet, then higher score, then name. The runtime (Java) reads the published list and may only use the candidates of the best tier. Both read this file.",
+  "description": "How candidate models are ordered when the requirements a rule makes (capabilities, and a size class written \"size:<class>\", meaning a model of at least that class) are not all met by one model. The operator (Go) computes each candidate's unmet requirements from `required` and each model's `abilities` and `size`, and orders by fewest unmet, then higher score, then name. The runtime (Java) reads the published list and may only use the candidates of the best tier. `descriptions` is how an unmet list is worded for people. Both sides read this file.",
   "cases": [
     {
       "name": "one model meets the requirement, so only it is a candidate",
@@ -177,6 +177,236 @@
       "models": [],
       "published": [],
       "tier": []
+    },
+    {
+      "name": "a required size degrades like a capability",
+      "required": [
+        "size:large"
+      ],
+      "models": [
+        {
+          "name": "small-m",
+          "abilities": [],
+          "size": "small",
+          "score": 5
+        },
+        {
+          "name": "mid-m",
+          "abilities": [],
+          "size": "medium",
+          "score": 3
+        }
+      ],
+      "published": [
+        {
+          "model": "small-m",
+          "score": 5,
+          "unmet": [
+            "size:large"
+          ]
+        },
+        {
+          "model": "mid-m",
+          "score": 3,
+          "unmet": [
+            "size:large"
+          ]
+        }
+      ],
+      "tier": [
+        "small-m",
+        "mid-m"
+      ]
+    },
+    {
+      "name": "a model of the required size is the only candidate while one exists",
+      "required": [
+        "size:medium"
+      ],
+      "models": [
+        {
+          "name": "small-m",
+          "abilities": [],
+          "size": "small",
+          "score": 9
+        },
+        {
+          "name": "big-m",
+          "abilities": [],
+          "size": "large",
+          "score": 1
+        },
+        {
+          "name": "mid-m",
+          "abilities": [],
+          "size": "medium",
+          "score": 2
+        }
+      ],
+      "published": [
+        {
+          "model": "mid-m",
+          "score": 2
+        },
+        {
+          "model": "big-m",
+          "score": 1
+        }
+      ],
+      "tier": [
+        "mid-m",
+        "big-m"
+      ]
+    },
+    {
+      "name": "a size and a capability together count as two",
+      "required": [
+        "size:large",
+        "tool-calling"
+      ],
+      "models": [
+        {
+          "name": "plain-big",
+          "abilities": [],
+          "size": "large",
+          "score": 1
+        },
+        {
+          "name": "small-caller",
+          "abilities": [
+            "tool-calling"
+          ],
+          "size": "small",
+          "score": 50
+        },
+        {
+          "name": "tiny",
+          "abilities": [],
+          "size": "small",
+          "score": 99
+        }
+      ],
+      "published": [
+        {
+          "model": "small-caller",
+          "score": 50,
+          "unmet": [
+            "size:large"
+          ]
+        },
+        {
+          "model": "plain-big",
+          "score": 1,
+          "unmet": [
+            "tool-calling"
+          ]
+        },
+        {
+          "model": "tiny",
+          "score": 99,
+          "unmet": [
+            "size:large",
+            "tool-calling"
+          ]
+        }
+      ],
+      "tier": [
+        "small-caller",
+        "plain-big"
+      ]
+    },
+    {
+      "name": "a model with no size class is not one of the required size",
+      "required": [
+        "size:small"
+      ],
+      "models": [
+        {
+          "name": "unsized",
+          "abilities": [],
+          "score": 4
+        },
+        {
+          "name": "tiny",
+          "abilities": [],
+          "size": "small",
+          "score": 1
+        }
+      ],
+      "published": [
+        {
+          "model": "tiny",
+          "score": 1
+        }
+      ],
+      "tier": [
+        "tiny"
+      ]
+    },
+    {
+      "name": "no model has a size class that meets the requirement, an unsized one counts as unmet",
+      "required": [
+        "size:medium"
+      ],
+      "models": [
+        {
+          "name": "unsized",
+          "abilities": [],
+          "score": 4
+        },
+        {
+          "name": "tiny",
+          "abilities": [],
+          "size": "small",
+          "score": 1
+        }
+      ],
+      "published": [
+        {
+          "model": "unsized",
+          "score": 4,
+          "unmet": [
+            "size:medium"
+          ]
+        },
+        {
+          "model": "tiny",
+          "score": 1,
+          "unmet": [
+            "size:medium"
+          ]
+        }
+      ],
+      "tier": [
+        "unsized",
+        "tiny"
+      ]
+    }
+  ],
+  "descriptions": [
+    {
+      "unmet": [],
+      "text": ""
+    },
+    {
+      "unmet": [
+        "tool-calling"
+      ],
+      "text": "tool-calling"
+    },
+    {
+      "unmet": [
+        "size:large",
+        "tool-calling"
+      ],
+      "text": "a model of at least large, tool-calling"
+    },
+    {
+      "unmet": [
+        "reasoning",
+        "size:medium"
+      ],
+      "text": "reasoning, a model of at least medium"
     }
   ]
 }
