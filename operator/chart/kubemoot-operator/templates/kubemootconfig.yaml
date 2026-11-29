@@ -34,6 +34,7 @@ spec:
     resume: {{ include "kubemoot-operator.coordinatorResume" . }}
     resumeMaxAge: {{ include "kubemoot-operator.coordinatorResumeMaxAge" . | quote }}
     lease: {{ include "kubemoot-operator.coordinatorLease" . }}
+  timeScale: {{ .Values.kubemootConfig.timeScale | default "1" | quote }}
   {{- with ((.Values.kubemootConfig.fitness | default dict).timeScale) }}
   fitness:
     timeScale: {{ . | quote }}

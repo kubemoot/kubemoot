@@ -244,6 +244,19 @@ type KubemootConfigSpec struct {
 	// Fitness holds the cluster-wide defaults of fitness runs.
 	// +optional
 	Fitness *FitnessConfig `json:"fitness,omitempty"`
+
+	// TimeScale is the factor every test time gate is multiplied by, a decimal string
+	// such as "2". Test time gates are written for a reference platform (a 24 GB and a
+	// 32 GB consumer accelerator); set it above 1 on a cluster with less accelerator
+	// capacity, below 1 on one with more. The fitness runner reads it as the cluster
+	// default (spec.fitness.timeScale overrides it for fitness, a suite's or a run's own
+	// spec.timeScale overrides both) and the integration tests scale their answer waits
+	// by it. Internal safety timeouts of the operator and runtime are not scaled.
+	// +kubebuilder:default="1"
+	// +kubebuilder:validation:MaxLength=16
+	// +kubebuilder:validation:Pattern=`^(0*[1-9][0-9]*(\.[0-9]+)?|0+\.[0-9]{0,2}[1-9][0-9]*)$`
+	// +optional
+	TimeScale string `json:"timeScale,omitempty"`
 }
 
 // FitnessConfig holds the cluster-wide defaults of fitness runs.
@@ -251,9 +264,10 @@ type FitnessConfig struct {
 	// TimeScale is the default time scale of a fitness run: the factor every
 	// time gate of a scenario (MAX_DURATION and each "within N seconds") is
 	// multiplied by, a decimal string such as "2.5". A suite's or a run's own
-	// spec.timeScale wins. Unset means "1": the limits as the scenario declares
-	// them. Set it above 1 on a cluster with slow accelerators, below 1 on a
-	// fast one, so the same scenarios test fairly on either.
+	// spec.timeScale wins. Unset means the cluster-wide spec.timeScale, which is
+	// "1" (the limits as the scenario declares them) unless set. Set it above 1 on
+	// a cluster with slow accelerators, below 1 on a fast one, so the same
+	// scenarios test fairly on either.
 	// +kubebuilder:validation:MaxLength=16
 	// +kubebuilder:validation:Pattern=`^(0*[1-9][0-9]*(\.[0-9]+)?|0+\.[0-9]{0,2}[1-9][0-9]*)$`
 	// +optional

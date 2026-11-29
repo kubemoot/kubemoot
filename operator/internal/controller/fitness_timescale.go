@@ -18,8 +18,8 @@ limitations under the License.
 // declares reference time gates (MAX_DURATION, "within N seconds"); the scale
 // multiplies every one of them so the same scenario tests fairly on a slow single
 // accelerator and on a large cluster. The scale comes from the run's own spec, else
-// the suite's, else the cluster default (KubemootConfig spec.fitness.timeScale),
-// else 1. The runner applies it to the gates (FITNESS_TIME_SCALE); internal safety
+// the suite's, else the cluster default (KubemootConfig spec.fitness.timeScale, else
+// spec.timeScale), else 1. The runner applies it to the gates (FITNESS_TIME_SCALE); internal safety
 // timeouts are not scaled.
 package controller
 
@@ -39,17 +39,22 @@ import (
 // envFitnessTimeScale is the runner env var that carries the effective scale.
 const envFitnessTimeScale = "FITNESS_TIME_SCALE"
 
-// GetFitnessTimeScale returns the cluster default time scale, or "" when none is set.
+// GetFitnessTimeScale returns the cluster default time scale of fitness runs:
+// spec.fitness.timeScale when set, else the cluster-wide spec.timeScale. It is ""
+// when neither is set.
 func (c *ConfigCache) GetFitnessTimeScale() string {
 	if c == nil {
 		return ""
 	}
 	c.mu.RLock()
 	defer c.mu.RUnlock()
-	if c.config != nil && c.config.Spec.Fitness != nil {
+	if c.config == nil {
+		return ""
+	}
+	if c.config.Spec.Fitness != nil && c.config.Spec.Fitness.TimeScale != "" {
 		return c.config.Spec.Fitness.TimeScale
 	}
-	return ""
+	return c.config.Spec.TimeScale
 }
 
 // resolveTimeScale picks the first non-empty scale of own and fallback, validates

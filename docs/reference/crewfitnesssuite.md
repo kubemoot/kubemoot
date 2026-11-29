@@ -368,11 +368,12 @@ Crew memory is not the only state a trial can leave behind. The harness pods are
 
 A scenario declares its time gates as reference limits: `MAX_DURATION` (and the `completes within` gate that seeds it) and each `within N seconds` assertion. On a slow single accelerator those limits fail a run for time, not for quality; on a large cluster they are loose. A time scale multiplies every time gate, so the scenarios stay as written and test fairly on any hardware.
 
-The scale is a decimal string. A value above `1` loosens the gates (a slow accelerator), a value below `1` tightens them (a fast cluster). It is set in three places, and the first that is set wins:
+The scale is a decimal string. A value above `1` loosens the gates (a slow accelerator), a value below `1` tightens them (a fast cluster). It is set in four places, and the first that is set wins:
 
 1. `spec.timeScale` of a `CrewFitnessSuite` or of a standalone `CrewFitness`.
-2. The cluster default, `spec.fitness.timeScale` of the [KubemootConfig](../kubemootconfig-guide/#fitness) (the operator chart value `kubemootConfig.fitness.timeScale`).
-3. `"1"`: the limits as the scenario declares them.
+2. The fitness default, `spec.fitness.timeScale` of the [KubemootConfig](../kubemootconfig-guide/#fitness) (the operator chart value `kubemootConfig.fitness.timeScale`), which overrides the cluster-wide value.
+3. The cluster-wide `spec.timeScale` of the KubemootConfig (the operator chart value `kubemootConfig.timeScale`), which the integration tests read as well. See [Timing gates and the time scale](../../operating/timing-gates-and-the-time-scale/).
+4. `"1"`: the limits as the scenario declares them.
 
 A suite resolves its scale once, when it starts, and records it in `status.timeScale`. Every run of the suite uses that value, so a later change to the spec or the cluster default does not reach a run already planned. Zero, negative, non-numeric and exponent forms are rejected by the API server; a cluster default that is not valid fails a suite at start with an `Error` phase before any run is created.
 
