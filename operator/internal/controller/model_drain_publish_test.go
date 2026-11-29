@@ -211,7 +211,7 @@ func TestAReconcileThatReadTheLogBeforeAMarkCannotEraseItWithALaterWrite(t *test
 
 	marked := make(chan error, 1)
 	go func() { marked <- r.SetDraining(context.Background(), p, []string{vllmModel14}, true) }()
-	time.Sleep(50 * time.Millisecond) // the mark is set; its publish must wait for the reconcile's write
+	eventually(t, "the mark to be set", func() bool { return len(r.drains.For(p.Name)) > 0 })
 	close(kv.release)
 	<-reconcile
 	if err := <-marked; err != nil {
@@ -237,7 +237,7 @@ func TestAReconcileThatReadTheMarkCannotRestoreItAfterTheClear(t *testing.T) {
 
 	cleared := make(chan error, 1)
 	go func() { cleared <- r.SetDraining(context.Background(), p, []string{vllmModel14}, false) }()
-	time.Sleep(50 * time.Millisecond)
+	eventually(t, "the mark to be cleared", func() bool { return len(r.drains.For(p.Name)) == 0 })
 	close(kv.release)
 	<-reconcile
 	if err := <-cleared; err != nil {
