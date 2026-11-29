@@ -30,6 +30,7 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	logf "sigs.k8s.io/controller-runtime/pkg/log"
 
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
 	"github.com/kubemoot/kubemoot/operator/pkg/fitnessscript"
@@ -84,17 +85,41 @@ func timeScaleEnv(scale string) []corev1.EnvVar {
 	return []corev1.EnvVar{{Name: envFitnessTimeScale, Value: scale}}
 }
 
-// scaledPerIterationTimeout is the per-iteration timeout with the scale applied.
-func scaledPerIterationTimeout(suite *kubemootv1alpha1.CrewFitnessSuite) time.Duration {
-	timeout := defaultPerIterationTimeout
+// declaredPerIterationTimeout is spec.perIterationTimeout, or its default.
+func declaredPerIterationTimeout(suite *kubemootv1alpha1.CrewFitnessSuite) time.Duration {
 	if suite.Spec.PerIterationTimeout != nil {
-		timeout = suite.Spec.PerIterationTimeout.Duration
+		return suite.Spec.PerIterationTimeout.Duration
 	}
+	return defaultPerIterationTimeout
+}
+
+// scaledPerIterationTimeout is the per-iteration timeout with the scale applied. A
+// scale below 1 never takes it under the declared value: the fixed costs of an
+// iteration do not shrink with the scale.
+func scaledPerIterationTimeout(suite *kubemootv1alpha1.CrewFitnessSuite) time.Duration {
+	declared := declaredPerIterationTimeout(suite)
 	scale, err := fitnessscript.ParseTimeScale(suite.Status.TimeScale)
 	if err != nil {
-		return timeout
+		return declared
 	}
-	return fitnessscript.ScaleDuration(timeout, scale)
+	return max(declared, fitnessscript.ScaleDuration(declared, scale))
+}
+
+// ensureTimeScale resolves and records the scale of a running suite that has none: a
+// suite already running when the operator was upgraded started without one. Its
+// runs get the scale from the first tick on, and its scenario rows their limits. An
+// invalid cluster default leaves the default scale of 1. The caller saves status.
+func (r *CrewFitnessSuiteReconciler) ensureTimeScale(ctx context.Context, suite *kubemootv1alpha1.CrewFitnessSuite) {
+	if suite.Status.TimeScale != "" {
+		return
+	}
+	scale, err := r.suiteTimeScale(suite)
+	if err != nil {
+		logf.FromContext(ctx).Info("time scale not resolved for a running suite; using 1", "suite", suite.Name, "err", err.Error())
+		scale = fitnessscript.DefaultTimeScale
+	}
+	suite.Status.TimeScale = scale
+	r.recordScenarioLimits(ctx, suite)
 }
 
 // scenarioLimits turns a scenario's time gates, scaled, into the status row form.
