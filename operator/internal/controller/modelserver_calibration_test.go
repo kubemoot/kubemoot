@@ -54,7 +54,8 @@ func calibrated(engine string, models ...string) *aiv1alpha1.ServerCalibration {
 	done := metav1.Now()
 	cal := &aiv1alpha1.ServerCalibration{Phase: "Calibrated", EngineVersion: engine, CompletedAt: &done}
 	for _, m := range models {
-		cal.Models = append(cal.Models, aiv1alpha1.ModelCalibration{Model: m, Fits: true})
+		cal.Models = append(cal.Models, aiv1alpha1.ModelCalibration{Model: m, Fits: true, LoadMs: 5_000,
+			PromptTokensPerSecond: 900, GenerateTokensPerSecond: 50})
 	}
 	return cal
 }
