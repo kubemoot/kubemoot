@@ -20,6 +20,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"sort"
 	"strings"
@@ -403,6 +404,9 @@ type ReportServer struct {
 	// the routes that narrow a caller to what they own. Nil admits none.
 	Hops *hopDirectory
 	Addr string
+	// Listener, when set, is served instead of listening on Addr: the caller opened it, so
+	// it already holds its port. Tests use it to take a port from the system.
+	Listener net.Listener
 	// Certificate is the serving certificate source. The service carries callers' bearer tokens,
 	// so it serves TLS, and Start refuses to run without one unless AllowInsecure says otherwise.
 	Certificate func(*tls.ClientHelloInfo) (*tls.Certificate, error)
@@ -534,6 +538,12 @@ var errReportNeedsTLS = errors.New("the report service carries bearer tokens and
 
 // listen serves on srv over TLS when there is a certificate source, else plain.
 func (s *ReportServer) listen(srv *http.Server) error {
+	if s.Listener != nil {
+		if s.Certificate != nil {
+			return srv.ServeTLS(s.Listener, "", "")
+		}
+		return srv.Serve(s.Listener)
+	}
 	if s.Certificate != nil {
 		return srv.ListenAndServeTLS("", "")
 	}
