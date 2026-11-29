@@ -24,6 +24,7 @@
       "items": { "type": "string" },
       "description": "The tools the agent has enabled, sent with agree."
     },
+    "signalTo": { "type": "string", "description": "The agent the signal is addressed to, when the agent that sent it named one: a fact-checker's concern about a worker names that worker." },
     "failureType": { "type": "string", "description": "The kind of failure, on a failure." },
     "failedTool": { "type": "string", "description": "The tool that failed." },
     "failureCount": { "type": "integer", "description": "How many tool calls failed." },

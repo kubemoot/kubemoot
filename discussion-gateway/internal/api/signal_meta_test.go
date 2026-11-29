@@ -213,3 +213,19 @@ func TestDoneCarriesTheReceiptOfTheClosingMessage(t *testing.T) {
 		}
 	}
 }
+
+func TestAFindingCarriesTheAgentItIsAddressedTo(t *testing.T) {
+	m := bus.DiscussionMessage{MessageType: signalConcern, AgentName: "k8s-advisor", Content: "the node count is wrong",
+		Metadata: map[string]interface{}{"signalTo": "k8s-worker"}}
+	e := emitted(t, m)
+	if e.SignalMeta == nil || e.SignalTo != "k8s-worker" {
+		t.Fatalf("a concern naming a worker must carry signalTo: %+v", e.SignalMeta)
+	}
+	if data, _ := json.Marshal(e); !strings.Contains(string(data), `"signalTo":"k8s-worker"`) {
+		t.Errorf("JSON lacks signalTo: %s", data)
+	}
+	m.Metadata = nil
+	if e = emitted(t, m); e.SignalMeta != nil {
+		t.Errorf("no metadata, no signal metadata: %+v", e.SignalMeta)
+	}
+}

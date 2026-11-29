@@ -194,6 +194,7 @@ each field only when the agent sent it:
 | `accelerator` | The accelerator the agent ran on (findings; phase events already had it). |
 | `gpu` | Deprecated old name of `accelerator`, sent with it in this release and removed in the next. |
 | `toolsUsed` | The tools the agent has enabled, sent with `agree`. It lists what the agent could call, not the calls it made. |
+| `signalTo` | The agent the signal is addressed to, when its sender named one: a fact-checker's concern about a worker names that worker. |
 | `failureType`, `failedTool`, `failureCount`, `lastError` | For a `failure`: the kind of failure, the tool that failed, how many tool calls failed, and the last error. |
 
 ```json
