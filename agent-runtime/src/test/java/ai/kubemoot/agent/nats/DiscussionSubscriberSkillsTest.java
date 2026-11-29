@@ -318,6 +318,7 @@ class DiscussionSubscriberSkillsTest {
             }
             @Override public String agentName() { return agentName; }
             @Override public String agentDescription() { return "test agent"; }
+            @Override public Optional<String> work() { return Optional.empty(); }
             @Override public String agentType() { return "chat"; }
             @Override public Optional<String> systemPrompt() { return Optional.empty(); }
             @Override public Optional<String> systemPromptFile() { return Optional.empty(); }

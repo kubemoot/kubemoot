@@ -67,6 +67,7 @@ final class DiscussionReceipt {
         String signal;
         Instant at;
         String reason;
+        String work;
         long inputTokens;
         long outputTokens;
         long inferenceMs;
@@ -140,6 +141,9 @@ final class DiscussionReceipt {
         line.signal = signal;
         line.at = at;
         line.reason = reasonOf(signal, meta);
+        if (meta != null && meta.hasNonNull("work")) {
+            line.work = meta.get("work").asText();
+        }
         if (meta != null) {
             line.inputTokens += meta.path("inputTokens").asLong(0);
             line.outputTokens += meta.path("outputTokens").asLong(0);
@@ -278,6 +282,9 @@ final class DiscussionReceipt {
         line.put("atMs", millis(started, a.at));
         ArrayNode models = line.putArray("models");
         a.models.forEach(models::add);
+        if (a.work != null) {
+            line.put("work", a.work);
+        }
         line.put("inputTokens", a.inputTokens);
         line.put("outputTokens", a.outputTokens);
         line.put("inferenceMs", a.inferenceMs);

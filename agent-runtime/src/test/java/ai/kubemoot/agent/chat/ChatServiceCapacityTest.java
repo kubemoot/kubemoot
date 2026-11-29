@@ -226,6 +226,7 @@ class ChatServiceCapacityTest {
         var call = result.modelsUsed().get(0).call().snapshot(true);
         assertEquals("algorithm", call.get("policy"));
         assertEquals("tool-turn", call.get("kind"));
+        assertEquals("gather", call.get("work"), "a tooler with no declared word gathers");
         assertEquals(WARM_CANDIDATE, call.get("model"));
         assertEquals("ollama-a", call.get("server"));
         @SuppressWarnings("unchecked")
@@ -664,6 +665,7 @@ class ChatServiceCapacityTest {
             assertEquals(7, result.inputTokens());
             assertEquals(PREFERRED + "@ollama-b", result.modelUse().label());
             assertEquals("algorithm", result.modelUse().call().policy(), "triage is placed and explained like any call");
+            assertEquals("triage", result.modelUse().call().snapshot(true).get("work"));
             assertEquals(PREFERRED, service(null, null).getTriageModelId(),
                     "with no triage model configured, triage runs on the agent's model");
         } finally {

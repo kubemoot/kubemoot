@@ -2272,6 +2272,13 @@ public class ChatService {
                 : new ai.kubemoot.agent.modelserver.ObservedChatModel(pick.model(), performanceHistory, context);
     }
 
+    /** The kind of work a call of {@code kind} does for this agent: see {@link ai.kubemoot.agent.modelserver.AgentWork}. */
+    private String workOf(String kind) {
+        var discuss = properties.discuss();
+        return ai.kubemoot.agent.modelserver.AgentWork.effective(properties.work().orElse(null), discuss.role(),
+                discuss.coordinator(), CallObservation.KIND_TRIAGE.equals(kind));
+    }
+
     /**
      * Where a call is placed, read once as it starts; null when nothing records or no
      * server was chosen (the static fallback).
@@ -2279,6 +2286,9 @@ public class ChatService {
     private ai.kubemoot.agent.modelserver.CallContext callContext(String server, String model, String kind,
                                                                 boolean coldLoad,
                                                                 ai.kubemoot.agent.modelserver.PlacedCall call) {
+        if (call != null) {
+            call.work(workOf(kind));
+        }
         if (performanceHistory == null || server == null || server.isEmpty()) {
             return null;
         }

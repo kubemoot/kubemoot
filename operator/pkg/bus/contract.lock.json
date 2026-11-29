@@ -1239,6 +1239,16 @@
       "type": "integer",
       "required": true
     },
+    "discussion-metadata.json#/definitions/ReceiptAgent/work": {
+      "type": "string",
+      "enum": [
+        "answer",
+        "calculate",
+        "gather",
+        "review",
+        "triage"
+      ]
+    },
     "discussion-metadata.json#/definitions/ReceiptPlacement": {
       "type": "object",
       "constraints": {
@@ -1571,6 +1581,16 @@
     },
     "discussion-metadata.json#/wisdom": {
       "type": "string"
+    },
+    "discussion-metadata.json#/work": {
+      "type": "string",
+      "enum": [
+        "answer",
+        "calculate",
+        "gather",
+        "review",
+        "triage"
+      ]
     },
     "discussion-request.json#": {
       "type": "object"
@@ -1958,6 +1978,16 @@
     "placement-call.json#/server": {
       "type": "string",
       "required": true
+    },
+    "placement-call.json#/work": {
+      "type": "string",
+      "enum": [
+        "answer",
+        "calculate",
+        "gather",
+        "review",
+        "triage"
+      ]
     },
     "post-discussion-request.json#": {
       "type": "object"

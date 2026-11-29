@@ -112,6 +112,8 @@ class BusContractTest {
         verify(conn).publish(anyString(), payload.capture());
         JsonNode msg = MAPPER.readTree(payload.getValue());
         assertEquals(2, msg.path("metadata").path("modelsUsed").size());
+        assertTrue(Set.of("gather", "calculate", "review", "answer").contains(msg.path("metadata").path("work").asText()),
+                "a finding says the kind of work it did");
         assertConforms(MESSAGE, msg);
     }
 

@@ -293,4 +293,17 @@ class DiscussionReceiptTest {
         r.startRound(at(2_000));
         assertFalse(r.build(MAPPER, at(3_000), 0, 0, 0).has("calls"));
     }
+
+    @Test
+    void anAgentLineSaysItsKindOfWork_nextToTheModelsItUsed() throws Exception {
+        var r = new DiscussionReceipt(T0);
+        r.observe("rev", "concern", signal("{\"work\":\"review\",\"modelsUsed\":[\"m@p\"]}"), at(1_000));
+        r.observe("old", "agree", signal("{\"modelsUsed\":[\"m@p\"]}"), at(2_000));
+
+        JsonNode lines = r.build(MAPPER, at(3_000), 0, 0, 0).path("agents");
+
+        assertEquals("review", lines.get(0).path("work").asText());
+        assertEquals("m@p", lines.get(0).path("models").get(0).asText());
+        assertFalse(lines.get(1).has("work"), "a signal that did not say its work adds none");
+    }
 }
