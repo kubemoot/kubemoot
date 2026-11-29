@@ -223,7 +223,7 @@ func TestTwoBrokersOnOneStoreRefreshOnce(t *testing.T) {
 			results <- l.Token
 		}()
 	}
-	time.Sleep(300 * time.Millisecond) // the loser is waiting for the winner
+	r.svc.awaitCall(t) // the winner is at the service; the loser waits for it or finds its token
 	close(release)
 	for range 2 {
 		if got := <-results; got != accessR2 {
