@@ -21,7 +21,7 @@
 	</header>
 
 	{#if summary.problems.length > 0}
-		<ul class="problems" class:offline={summary.offline}>
+		<ul class="problems" class:offline={summary.offline || summary.health === 'idle'}>
 			{#each summary.problems as p (p)}<li>{p}</li>{/each}
 		</ul>
 	{/if}

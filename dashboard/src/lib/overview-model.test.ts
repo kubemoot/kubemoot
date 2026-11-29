@@ -150,6 +150,15 @@ describe('the Nodes and Accelerators tiles', () => {
 		expect(o.attention.map((f) => [f.subject, f.problem])).toEqual([['Node n2', 'DiskPressure']]);
 	});
 
+	it('does not list a node cordoned while Ready, and still lists a NotReady one as down', () => {
+		const cordoned = { ...node('n1'), spec: { unschedulable: true } };
+		const quiet = buildOverview(data({ nodes: [cordoned, node('n2')] as never }), NOW);
+		expect(quiet.attention).toEqual([]);
+		expect(tile(quiet, 'nodes').health).not.toBe('degraded');
+		const down = buildOverview(data({ nodes: [cordoned, node('n3', { ready: false })] as never }), NOW);
+		expect(down.attention.map((f) => [f.health, f.subject])).toEqual([['down', 'Node n3']]);
+	});
+
 	it('takes the accelerator tile from the nodes that carry accelerators, without listing the node twice', () => {
 		const gpu = { present: true, count: 1 };
 		const nodes = [node('cpu'), node('gpu1', { accelerator: gpu }), node('gpu2', { ready: false, accelerator: gpu })];
@@ -394,9 +403,9 @@ describe('a node taken out on purpose', () => {
 		expect(o.attention.map((f) => f.subject)).toEqual(['Node n2']);
 	});
 
-	it('is still Degraded when cordoned but Ready', () => {
+	it('is quiet, not Degraded, when cordoned but Ready', () => {
 		const o = buildOverview(data({ nodes: [{ ...node('n1'), spec: { unschedulable: true } }] as never }), NOW);
-		expect(o.attention).toEqual([expect.objectContaining({ health: 'degraded', problem: 'Cordoned, no new pods' })]);
+		expect(o.attention).toEqual([]);
 	});
 });
 
