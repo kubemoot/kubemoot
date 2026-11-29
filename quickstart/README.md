@@ -51,6 +51,15 @@ candidate, built from its newest rc tag by `kmctl-ref.sh`), installs it, waits f
 CapacityAvailable True, asks which pods run in its namespace, and checks that the answer names at least
 one pod `kubectl get pods` lists there by its full generated name and invents none. To run it by hand after the quickstart, with a `kmctl` on your path: `./quickstart/test-scaffolded-crew.sh`.
 
+## One model on one machine
+
+The quickstart declares one server with one model, so there is nothing for Kubemoot to switch.
+On your own GPU you can keep it that way: set `swappable: false` and `pinnedModel: <the model>`
+on your `ModelServer` and that model stays loaded, with no model scheduling involved. As you add
+accelerators you may find Kubemoot schedules them better, and you can turn swapping on for any
+one of them by removing `swappable: false`. See
+[Taking charge as an owner](../docs/concepts/models-and-scheduling.md#taking-charge-as-an-owner).
+
 ## Then
 
 ```bash
