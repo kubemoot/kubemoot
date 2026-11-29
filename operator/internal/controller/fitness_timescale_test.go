@@ -509,8 +509,9 @@ func TestTheLimitNeverFallsBelowTheDeclaredTimeoutAtASmallScale(t *testing.T) {
 		t.Errorf("scale 0.1 must not shorten the declared 10m, got %v", got)
 	}
 	withScenarioLimit(suite, 30*time.Second) // MAX_DURATION 300s at scale 0.1
-	if got := iterationLimit(suite, iterationOf("x", 0)); got != 10*time.Minute {
-		t.Errorf("limit = %v, want the declared 10m", got)
+	want := scenarioBudget(30 * time.Second) // three short attempts, still above the declared 10m
+	if got := iterationLimit(suite, iterationOf("x", 0)); got != want || got < 10*time.Minute {
+		t.Errorf("limit = %v, want %v and never below the declared 10m", got, want)
 	}
 	// A normal iteration at scale 0.1 spends its fixed waits: it is not killed.
 	r := timeoutReconciler(t, iterationOf("x", 4*time.Minute), iterationJob("job-x"))
@@ -523,11 +524,11 @@ func TestTheLimitNeverFallsBelowTheDeclaredTimeoutAtASmallScale(t *testing.T) {
 func TestTheLimitFollowsAScenarioLongerThanThePerIterationTimeout(t *testing.T) {
 	suite := timeoutSuite(10*time.Minute, "1")
 	withScenarioLimit(suite, 30*time.Minute)
-	want := 30*time.Minute + fitnessscript.ReadinessWait + fitnessscript.StragglerWait + iterationMargin
+	want := 3*(30*time.Minute+fitnessscript.ReadinessWait+fitnessscript.StragglerWait) + 30*time.Second + iterationMargin
 	if got := iterationLimit(suite, iterationOf("x", 0)); got != want {
-		t.Fatalf("limit = %v, want %v: scenario MAX_DURATION plus the fixed waits and a margin", got, want)
+		t.Fatalf("limit = %v, want %v: three attempts of MAX_DURATION plus the fixed waits, the backoff delays and a margin", got, want)
 	}
-	r := timeoutReconciler(t, iterationOf("x", 20*time.Minute), iterationOf("y", 40*time.Minute), iterationJob("job-x"), iterationJob("job-y"))
+	r := timeoutReconciler(t, iterationOf("x", 20*time.Minute), iterationOf("y", 110*time.Minute), iterationJob("job-x"), iterationJob("job-y"))
 	list := &kubemootv1alpha1.CrewFitnessList{}
 	if err := r.List(context.Background(), list); err != nil {
 		t.Fatal(err)
@@ -540,7 +541,7 @@ func TestTheLimitFollowsAScenarioLongerThanThePerIterationTimeout(t *testing.T) 
 		t.Error("20m is inside a 30m scenario: it must keep running")
 	}
 	if children[1].Status.Phase != kubemootv1alpha1.CrewFitnessPhaseError {
-		t.Error("40m is past the scenario's limit and the fixed waits: it must be stopped")
+		t.Error("110m is past three attempts of the scenario: it must be stopped")
 	}
 	// A scenario with no recorded limit falls back to the scaled timeout.
 	suite.Status.Scenarios = nil
@@ -613,5 +614,33 @@ func TestARunningSuiteWithoutAScaleResolvesAndRecordsItOnTheFirstTick(t *testing
 	r.ensureTimeScale(context.Background(), bad)
 	if bad.Status.TimeScale != "1" {
 		t.Errorf("an invalid default leaves scale 1, got %q", bad.Status.TimeScale)
+	}
+}
+
+func TestAnIterationBetweenOneAndThreeAttemptsIsNotStopped(t *testing.T) {
+	suite := timeoutSuite(10*time.Minute, "1")
+	withScenarioLimit(suite, 30*time.Minute)
+	oneAttempt := 30*time.Minute + fitnessscript.ReadinessWait + fitnessscript.StragglerWait
+	for _, age := range []time.Duration{oneAttempt + time.Minute, 2*oneAttempt + 5*time.Minute, 3*oneAttempt + time.Minute} {
+		it := iterationOf("x", age)
+		r := timeoutReconciler(t, it, iterationJob("job-x"))
+		children := []kubemootv1alpha1.CrewFitness{*it}
+		if stopped, err := r.stopOverdueIterations(context.Background(), suite, children); err != nil || stopped {
+			t.Errorf("age %v: a Job retrying within its backoff limit was stopped: %v, %v", age, stopped, err)
+		}
+	}
+	if got := jobBackoffDelays(JobBackoffLimit); got != 30*time.Second {
+		t.Errorf("backoff delays for %d retries = %v, want 30s", JobBackoffLimit, got)
+	}
+	if got := jobBackoffDelays(10); got != 34*time.Minute+30*time.Second {
+		t.Errorf("each delay is capped at 6m: %v", got)
+	}
+}
+
+func TestTheJobBackoffLimitIsSharedWithBuildJob(t *testing.T) {
+	cf := &kubemootv1alpha1.CrewFitness{ObjectMeta: metav1.ObjectMeta{Name: "x", Namespace: "ns"}, Spec: kubemootv1alpha1.CrewFitnessSpec{CrewRef: "c"}}
+	job := (&CrewFitnessReconciler{ConfigCache: NewConfigCache()}).buildJob(cf, "j", "http://gw", "k", "cm")
+	if job.Spec.BackoffLimit == nil || *job.Spec.BackoffLimit != JobBackoffLimit {
+		t.Errorf("Job backoffLimit = %v, want %d", job.Spec.BackoffLimit, JobBackoffLimit)
 	}
 }

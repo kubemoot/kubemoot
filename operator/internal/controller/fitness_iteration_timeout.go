@@ -48,15 +48,44 @@ func iterationOverdue(cf *kubemootv1alpha1.CrewFitness, limit time.Duration, now
 // scheduling and the image pull.
 const iterationMargin = 2 * time.Minute
 
+// JobBackoffLimit is how many times a fitness Job retries a runner that exited
+// without a crew answer, so a Job makes at most JobBackoffLimit+1 attempts.
+const JobBackoffLimit = 2
+
+// jobBackoffDelays is the time the Job controller waits between those attempts: 10s,
+// doubling each retry, at most 6m.
+func jobBackoffDelays(retries int) time.Duration {
+	var total time.Duration
+	delay := 10 * time.Second
+	for i := 0; i < retries; i++ {
+		total += delay
+		delay = min(delay*2, 6*time.Minute)
+	}
+	return total
+}
+
+// scenarioBudget is what a scenario may take across every attempt of its Job: each
+// attempt may spend the scaled MAX_DURATION and the fixed waits, with the Job's
+// backoff delays between attempts and one margin for scheduling and the image pull.
+func scenarioBudget(own time.Duration) time.Duration {
+	attempt := fitnessscript.AddDurations(own, fitnessscript.ReadinessWait, fitnessscript.StragglerWait)
+	total := iterationMargin + jobBackoffDelays(JobBackoffLimit)
+	for i := 0; i <= JobBackoffLimit; i++ {
+		total = fitnessscript.AddDurations(total, attempt)
+	}
+	return total
+}
+
 // iterationLimit is the longest one iteration may run before it is stopped. It is
 // the scaled perIterationTimeout, and never less than what the scenario itself may
-// take: its scaled MAX_DURATION plus the waits no scale changes (the runner's
-// readiness wait and evidence wait) and a margin. So a scenario whose MAX_DURATION
+// take across every attempt of its Job: its scaled MAX_DURATION plus the waits no
+// scale changes (the runner's readiness wait and evidence wait), for JobBackoffLimit+1
+// attempts, plus the Job's backoff delays and a margin. So a scenario whose MAX_DURATION
 // is above perIterationTimeout, or a scale below 1, never kills a normal iteration.
 func iterationLimit(suite *kubemootv1alpha1.CrewFitnessSuite, cf *kubemootv1alpha1.CrewFitness) time.Duration {
 	limit := scaledPerIterationTimeout(suite)
 	if own := scenarioMaxDuration(suite, cf); own > 0 {
-		limit = max(limit, fitnessscript.AddDurations(own, fitnessscript.ReadinessWait, fitnessscript.StragglerWait, iterationMargin))
+		limit = max(limit, scenarioBudget(own))
 	}
 	return limit
 }
