@@ -12,6 +12,8 @@ import dev.langchain4j.model.chat.response.PartialToolCallContext;
 import dev.langchain4j.model.chat.response.StreamingChatResponseHandler;
 import dev.langchain4j.model.chat.response.StreamingHandle;
 
+import ai.kubemoot.agent.util.Stopwatch;
+
 import java.time.Duration;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
@@ -66,13 +68,13 @@ public final class StreamedChat {
      * short grace throws {@link IllegalStateException}.
      */
     public static Timed send(StreamingChatModel model, ChatRequest request, Duration timeout) {
-        long start = System.currentTimeMillis();
+        var start = Stopwatch.start();
         var handler = new Handler(start, new AtomicLong(-1L), new AtomicReference<>(), new CompletableFuture<>(),
                 new AtomicLong());
         model.chat(request, handler);
         try {
             ChatResponse response = handler.done().get(timeout.plus(GRACE).toMillis(), TimeUnit.MILLISECONDS);
-            long total = System.currentTimeMillis() - start;
+            long total = start.elapsedMs();
             long first = handler.firstAt().get();
             return new Timed(response, first < 0 ? total : first, total, handler.chunks().get());
         } catch (ExecutionException e) {
@@ -92,13 +94,13 @@ public final class StreamedChat {
      * Marks the first token of any kind, keeps the stream's cancel handle, and completes
      * on the whole reply or an error.
      */
-    private record Handler(long start, AtomicLong firstAt, AtomicReference<StreamingHandle> handle,
+    private record Handler(Stopwatch start, AtomicLong firstAt, AtomicReference<StreamingHandle> handle,
                            CompletableFuture<ChatResponse> done, AtomicLong chunks)
             implements StreamingChatResponseHandler {
 
         private void mark(StreamingHandle h) {
             handle.compareAndSet(null, h);
-            firstAt.compareAndSet(-1L, System.currentTimeMillis() - start);
+            firstAt.compareAndSet(-1L, start.elapsedMs());
         }
 
         /** Cancels the stream when its handle has arrived. */

@@ -1,5 +1,6 @@
 package ai.kubemoot.agent.nats;
 
+import ai.kubemoot.agent.util.Stopwatch;
 import ai.kubemoot.agent.signal.SignalEffect;
 import ai.kubemoot.agent.tracing.AgentTrace;
 import ai.kubemoot.agent.tracing.DiscussionSpans;
@@ -2248,11 +2249,11 @@ public class DiscussionOrchestrator {
 
         String advisoryPrompt = buildLegacyAdvisoryPrompt(state.userQuery, state);
         String systemPrompt = systemPromptFor(state);
-        long inferenceStart = System.currentTimeMillis();
+        var inferenceStart = Stopwatch.start();
         var advisoryResult = chatService.hasDistinctTriageModel()
                 ? chatService.triageChatWithTokens(systemPrompt, advisoryPrompt)
                 : chatService.simpleLlmCallWithTokens(systemPrompt, advisoryPrompt);
-        long inferenceMs = System.currentTimeMillis() - inferenceStart;
+        long inferenceMs = inferenceStart.elapsedMs();
         state.advisoryModelUse.set(advisoryResult.modelUse());
         recordPlacedCall(state, PHASE_ADVISORY, advisoryResult);
         state.advisoryInputTokens = advisoryResult.inputTokens();
@@ -2413,11 +2414,11 @@ public class DiscussionOrchestrator {
         try {
             String prompt = buildReasoningSelectPrompt(state.userQuery, resumes, state);
             String systemPrompt = systemPromptFor(state);
-            long inferenceStart = System.currentTimeMillis();
+            var inferenceStart = Stopwatch.start();
             // This is a reasoning call (not a fast classification) - use the main model,
             // not the triage model, so the coordinator has full reasoning capacity.
             var result = chatService.simpleLlmCallWithTokens(systemPrompt, prompt);
-            long inferenceMs = System.currentTimeMillis() - inferenceStart;
+            long inferenceMs = inferenceStart.elapsedMs();
             state.advisoryModelUse.set(result.modelUse());
             recordPlacedCall(state, PHASE_ADVISORY, result);
 

@@ -1,5 +1,6 @@
 package ai.kubemoot.agent.nats;
 
+import ai.kubemoot.agent.util.Stopwatch;
 import ai.kubemoot.agent.modelserver.AgentWork;
 import ai.kubemoot.agent.tracing.AgentTrace;
 import io.opentelemetry.context.Context;
@@ -846,7 +847,7 @@ public class DiscussionSubscriber {
         if (closedThreads.contains(threadId)) {
             return;
         }
-        long startMs = System.currentTimeMillis();
+        Stopwatch startMs = Stopwatch.start();
         runTurn(threadId, "Ratification round " + round, () -> {
             var heartbeat = startHeartbeat(subject, threadId);
             try {
@@ -862,11 +863,11 @@ public class DiscussionSubscriber {
 
     /** Publishes the verdict in the model's reply, or a failure when the reply holds none. */
     private void publishRatification(String subject, String threadId, int round, String draftId,
-                                     ChatService.ChatResult result, long startMs) {
+                                     ChatService.ChatResult result, Stopwatch startMs) {
         var reply = RatifyReply.parse(result == null ? null : result.response());
         long inTok = result != null ? result.inputTokens() : 0;
         long outTok = result != null ? result.outputTokens() : 0;
-        var timing = new SignalTiming(System.currentTimeMillis() - startMs, startMs, inTok, outTok);
+        var timing = new SignalTiming(startMs.elapsedMs(), startMs.startedAtMs(), inTok, outTok);
         var meta = new HashMap<String, Object>(findingMetadata(result));
         meta.put(RatifyText.FIELD_RATIFIES, round);
         meta.put(RatifyText.FIELD_DRAFT_ID, draftId);
@@ -881,7 +882,7 @@ public class DiscussionSubscriber {
     }
 
     private void publishRatifyFailure(String subject, String threadId, int round, String draftId, Exception e,
-                                      long startMs) {
+                                      Stopwatch startMs) {
         String message = e.getMessage() != null ? e.getMessage() : e.getClass().getName();
         var meta = new HashMap<String, Object>();
         meta.put(RatifyText.FIELD_RATIFIES, round);
@@ -889,7 +890,7 @@ public class DiscussionSubscriber {
         meta.put(MetaKeys.FAILURE_TYPE, classifyException(e.getClass().getName(), message));
         meta.put(MetaKeys.LAST_ERROR, truncate(message, ERROR_DETAIL_CHARS));
         publishSignal(subject, threadId, SIGNAL_FAILURE, "Ratification failed: " + truncate(message, FAILURE_CONTENT_CHARS),
-                SignalTiming.of(System.currentTimeMillis() - startMs, startMs), NOT_PLACED, meta);
+                SignalTiming.of(startMs.elapsedMs(), startMs.startedAtMs()), NOT_PLACED, meta);
     }
 
     /**
@@ -913,7 +914,7 @@ public class DiscussionSubscriber {
                           boolean explicitlySelected) {
         // Like a failed triage or mulling call: a failure signal with its cause, not a stand-aside.
         runTurn(threadId, "Evaluation", () -> evaluate(subject, threadId, conversation, explicitlySelected),
-                e -> publishExceptionAsFailure(subject, threadId, e, "Evaluation", 0L, System.currentTimeMillis(),
+                e -> publishExceptionAsFailure(subject, threadId, e, "Evaluation", 0L, Stopwatch.start(),
                         NOT_PLACED));
     }
 
@@ -930,12 +931,12 @@ public class DiscussionSubscriber {
         publishSignal(subject, threadId, "triaging", "Queued for triage assessment",
                 SignalTiming.of(0, System.currentTimeMillis()), NOT_PLACED, plannedTriageModel());
 
-        long triageStartMs = System.currentTimeMillis();
+        Stopwatch triageStartMs = Stopwatch.start();
         ChatService.SimpleLlmResult triage = runTriage(subject, threadId, conversation, triageGpuLabel,
                 triageStartMs);
         if (triage == null) return;
-        var outcome = TriageOutcome.of(triage, SignalTiming.of(System.currentTimeMillis() - triageStartMs,
-                triageStartMs), triageGpuLabel);
+        var outcome = TriageOutcome.of(triage, SignalTiming.of(triageStartMs.elapsedMs(),
+                triageStartMs.startedAtMs()), triageGpuLabel);
 
         if (standsAsideAfterTriage(subject, threadId, outcome, explicitlySelected)) return;
 
@@ -960,7 +961,7 @@ public class DiscussionSubscriber {
      */
     // Visible for testing
     ChatService.SimpleLlmResult runTriage(String subject, String threadId, String conversation,
-                                          String triageGpuLabel, long triageStartMs) {
+                                          String triageGpuLabel, Stopwatch triageStartMs) {
         try {
             String triagePrompt = TurnContext.appendTo(buildTriagePrompt(threadId),
                     chatService.turnContextLine(requesterFor(threadId), principalFor(threadId)));
@@ -974,7 +975,7 @@ public class DiscussionSubscriber {
             // A failed call is a failure signal with its cause, never a stand-aside: standing
             // aside says "nothing to add", and the coordinator could not tell a crew whose
             // models are down from a question no agent covers.
-            long triageMs = System.currentTimeMillis() - triageStartMs;
+            long triageMs = triageStartMs.elapsedMs();
             log.warn("Triage failed for {} on thread {} ({}ms): {}",
                     properties.agentName(), threadId, triageMs, LogContent.reason(e));
             publishExceptionAsFailure(subject, threadId, e, "Triage", triageMs, triageStartMs, triageGpuLabel);
@@ -1026,19 +1027,19 @@ public class DiscussionSubscriber {
     }
 
     private void runMullingPhase(String subject, String threadId, String conversation,
-                                  long triageMs, long triageStartMs) {
+                                  long triageMs, Stopwatch triageStartMs) {
         // The coordinator already judged this agent relevant, so it always runs
         // the full tool-calling evaluation on the primary GPU.
         String mullingGpuLabel = AcceleratorLabels.fromEndpoint(ollamaBaseUrl);
 
         publishSignal(subject, threadId, SIGNAL_EVALUATING, "Running tool-calling evaluation",
-                SignalTiming.of(triageMs, triageStartMs), NOT_PLACED);
+                SignalTiming.of(triageMs, triageStartMs.startedAtMs()), NOT_PLACED);
         log.info("Agent {} passed triage ({}ms), running full evaluation for thread {} (accelerator={})",
                 properties.agentName(), triageMs, threadId, mullingGpuLabel);
 
         var heartbeat = startHeartbeat(subject, threadId);
 
-        long mullingStartMs = System.currentTimeMillis();
+        Stopwatch mullingStartMs = Stopwatch.start();
         ChatService.ChatResult result = null;
         SignalCall verdict = null;
         boolean failed = false;
@@ -1055,7 +1056,7 @@ public class DiscussionSubscriber {
         if (failed) {
             return;
         }
-        long mullingMs = System.currentTimeMillis() - mullingStartMs;
+        long mullingMs = mullingStartMs.elapsedMs();
         long totalMs = triageMs + mullingMs;
         long inTok = result != null ? result.inputTokens() : 0;
         long outTok = result != null ? result.outputTokens() : 0;
@@ -1063,7 +1064,7 @@ public class DiscussionSubscriber {
         metrics.recordTokens(inTok, outTok);
 
         classifyAndPublishResult(subject, threadId, result,
-                new SignalTiming(totalMs, triageStartMs, inTok, outTok), mullingGpuLabel, verdict);
+                new SignalTiming(totalMs, triageStartMs.startedAtMs(), inTok, outTok), mullingGpuLabel, verdict);
     }
 
     /**
@@ -1085,7 +1086,7 @@ public class DiscussionSubscriber {
         if (asked && !recheck.questionId().isEmpty()) {
             answering.set(recheck.questionId());
         }
-        long startMs = System.currentTimeMillis();
+        Stopwatch startMs = Stopwatch.start();
         try {
             runTurn(threadId, "Recheck",
                     () -> runMullingPhase(subject, threadId, evaluation.conversation() + "\n\n" + instruction, 0L,
@@ -1097,7 +1098,7 @@ public class DiscussionSubscriber {
     }
 
     private void handleMullingFailure(String subject, String threadId, Exception failure,
-                                      long triageMs, long triageStartMs, long mullingStartMs, String mullingGpuLabel) {
+                                      long triageMs, Stopwatch triageStartMs, Stopwatch mullingStartMs, String mullingGpuLabel) {
         if (failure instanceof ToolCallFailure tcf) {
             handleToolCallFailure(subject, threadId, tcf, triageMs, triageStartMs, mullingStartMs, mullingGpuLabel);
         } else if (failure instanceof ai.kubemoot.agent.modelserver.NoFitException nfe) {
@@ -1117,8 +1118,8 @@ public class DiscussionSubscriber {
      * (don't wait) but counts it separately for gap detection.
      */
     private void handleToolCallFailure(String subject, String threadId, ToolCallFailure tcf,
-                                       long triageMs, long triageStartMs, long mullingStartMs, String mullingGpuLabel) {
-        long mullingMs = System.currentTimeMillis() - mullingStartMs;
+                                       long triageMs, Stopwatch triageStartMs, Stopwatch mullingStartMs, String mullingGpuLabel) {
+        long mullingMs = mullingStartMs.elapsedMs();
         long totalMs = triageMs + mullingMs;
         publishFailure(subject, threadId, tcf, totalMs, triageStartMs, mullingGpuLabel);
     }
@@ -1135,13 +1136,13 @@ public class DiscussionSubscriber {
      * broke during the call).
      */
     private void handleNoFit(String subject, String threadId, ai.kubemoot.agent.modelserver.NoFitException nfe,
-                             long triageMs, long triageStartMs, long mullingStartMs, String mullingGpuLabel) {
-        long mullingMs = System.currentTimeMillis() - mullingStartMs;
+                             long triageMs, Stopwatch triageStartMs, Stopwatch mullingStartMs, String mullingGpuLabel) {
+        long mullingMs = mullingStartMs.elapsedMs();
         long totalMs = triageMs + mullingMs;
         log.info("Agent {} stand-aside ({}) on thread {}: {}",
                 properties.agentName(), nfe.reason(), threadId, nfe.predictorReason());
         publishSignal(subject, threadId, SIGNAL_STAND_ASIDE, noFitContent(nfe),
-                SignalTiming.of(totalMs, triageStartMs), mullingGpuLabel, noFitMetadata(nfe));
+                SignalTiming.of(totalMs, triageStartMs.startedAtMs()), mullingGpuLabel, noFitMetadata(nfe));
     }
 
     // Visible for testing
@@ -1229,8 +1230,8 @@ public class DiscussionSubscriber {
      * → coordinator wait → discussion stuck.
      */
     private void handleMullingException(String subject, String threadId, Exception other,
-                                        long triageMs, long triageStartMs, long mullingStartMs, String mullingGpuLabel) {
-        long mullingMs = System.currentTimeMillis() - mullingStartMs;
+                                        long triageMs, Stopwatch triageStartMs, Stopwatch mullingStartMs, String mullingGpuLabel) {
+        long mullingMs = mullingStartMs.elapsedMs();
         long totalMs = triageMs + mullingMs;
         publishExceptionAsFailure(subject, threadId, other, "Mulling", totalMs, triageStartMs, mullingGpuLabel);
     }
@@ -1310,7 +1311,7 @@ public class DiscussionSubscriber {
      * GapDetector understand. Unknown exceptions get "internal_exception".
      */
     private void publishExceptionAsFailure(String subject, String threadId, Exception e, String stage,
-                                           long totalMs, long triageStartMs, String gpuLabel) {
+                                           long totalMs, Stopwatch triageStartMs, String gpuLabel) {
         String exceptionClass = e.getClass().getName();
         String message = e.getMessage() != null ? e.getMessage() : exceptionClass;
         String failureType = classifyException(exceptionClass, message);
@@ -1323,7 +1324,7 @@ public class DiscussionSubscriber {
         LogContent.debug(log, "Agent {} failure on thread {}: {}",
                 properties.agentName(), threadId, truncate(message, ERROR_LOG_PREVIEW_CHARS));
         publishSignal(subject, threadId, SIGNAL_FAILURE, stage + " failed: " + truncate(message, FAILURE_CONTENT_CHARS),
-                SignalTiming.of(totalMs, triageStartMs), gpuLabel, meta);
+                SignalTiming.of(totalMs, triageStartMs.startedAtMs()), gpuLabel, meta);
     }
 
     /**
@@ -1335,7 +1336,7 @@ public class DiscussionSubscriber {
      * their tools failed."
      */
     private void publishFailure(String subject, String threadId, ToolCallFailure tcf,
-                                long totalMs, long triageStartMs, String gpuLabel) {
+                                long totalMs, Stopwatch triageStartMs, String gpuLabel) {
         var failureMeta = new HashMap<String, Object>();
         failureMeta.put(MetaKeys.FAILURE_TYPE, tcf.failureType().name().toLowerCase());
         if (tcf.toolName() != null) {
@@ -1349,7 +1350,7 @@ public class DiscussionSubscriber {
                 properties.agentName(), threadId, tcf.failureType(),
                 tcf.toolName(), tcf.failureCount());
         publishSignal(subject, threadId, SIGNAL_FAILURE, tcf.postedContent(),
-                SignalTiming.of(totalMs, triageStartMs), gpuLabel, failureMeta);
+                SignalTiming.of(totalMs, triageStartMs.startedAtMs()), gpuLabel, failureMeta);
     }
 
     private java.util.concurrent.ScheduledFuture<?> startHeartbeat(String subject, String threadId) {

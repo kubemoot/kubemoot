@@ -1,5 +1,6 @@
 package ai.kubemoot.agent.chat;
 
+import ai.kubemoot.agent.util.Stopwatch;
 import ai.kubemoot.agent.logging.LogContent;
 import ai.kubemoot.agent.requester.Caller;
 import ai.kubemoot.agent.requester.CallerScope;
@@ -389,7 +390,7 @@ public class ChatService {
         log.info("OUTBOUND inference (tool-loop): agent={} endpoint={} model={} server={} reason={}",
                 properties.agentName(), pick.endpoint(), pick.modelName(),
                 serverName.isEmpty() ? "static" : serverName, pick.pickReason());
-        long callStartMs = System.currentTimeMillis();
+        var callStart = Stopwatch.start();
         ToolLoopResult loopResult;
         ToolCallLedger ledger = null;
         // Stays true for any Throwable escaping the loop (timeouts, 5xx, ToolCallFailure
@@ -407,7 +408,7 @@ public class ChatService {
             // ALWAYS record observed latency, even on ToolCallFailure -
             // the failed-call duration is exactly the signal we need to
             // steer subsequent picks away from the bad server.
-            long callDurationMs = System.currentTimeMillis() - callStartMs;
+            long callDurationMs = callStart.elapsedMs();
             recordSchedulerOutcome(pick, serverName, callDurationMs, callFailed);
         }
         heartbeatService.recordInference();
@@ -618,12 +619,11 @@ public class ChatService {
 
         // Wall-clock deadline for the entire loop — bounds elapsed time
         // across slow iterations. See MAX_LOOP_WALL_CLOCK_MS for rationale.
-        long loopStartMs = System.currentTimeMillis();
-        long loopDeadlineMs = loopStartMs + MAX_LOOP_WALL_CLOCK_MS;
+        var loopStart = Stopwatch.start();
 
         for (int i = 0; i < maxIterations; i++) {
             var result = toolLoopIteration(state, modelForThisCall, serverName, pickReason,
-                    toolerRawOutput, contextLength, loopStartMs, loopDeadlineMs, i);
+                    toolerRawOutput, contextLength, loopStart, i);
             if (result.isPresent()) {
                 return result.get();
             }
@@ -641,12 +641,12 @@ public class ChatService {
     private Optional<ToolLoopResult> toolLoopIteration(ToolLoopState state, ChatModel modelForThisCall,
                                                                   String serverName, String pickReason,
                                                                   boolean toolerRawOutput, long contextLength,
-                                                                  long loopStartMs, long loopDeadlineMs, int i) {
+                                                                  Stopwatch loopStart, int i) {
         // Wall-clock check FIRST in the iteration so the bound is
         // enforced even when LLM/tool calls are slow but non-erroring.
         // The check is BEFORE the LLM call so we never start a fresh
         // 120s-timeout call that would push past the deadline.
-        checkLoopDeadline(loopStartMs, loopDeadlineMs, i);
+        checkLoopDeadline(loopStart, i);
         var gathered = contributionWhenContextIsFull(state, contextLength, i, toolerRawOutput,
                 serverName, pickReason);
         if (gathered.isPresent()) {
@@ -685,9 +685,9 @@ public class ChatService {
     }
 
     /** Throw LOOP_TIME_EXCEEDED when the wall-clock deadline has passed. */
-    private static void checkLoopDeadline(long loopStartMs, long loopDeadlineMs, int iteration) {
-        if (System.currentTimeMillis() > loopDeadlineMs) {
-            long elapsed = System.currentTimeMillis() - loopStartMs;
+    private static void checkLoopDeadline(Stopwatch loopStart, int iteration) {
+        if (loopStart.passed(MAX_LOOP_WALL_CLOCK_MS)) {
+            long elapsed = loopStart.elapsedMs();
             throw new ToolCallFailure(
                     ToolCallFailure.FailureType.LOOP_TIME_EXCEEDED,
                     null, null, iteration,
@@ -1710,13 +1710,13 @@ public class ChatService {
             throw ai.kubemoot.agent.modelserver.NoFitException.acceleratorBusy(model, busy);
         }
         callPlanner.waitStarted(model);
-        long waitStartMs = System.currentTimeMillis();
+        var waitStart = Stopwatch.start();
         try {
             MullingPick placed = capacityWaiter.await(model, () -> {
                 serverSelector.invalidateCache();
                 return placeCall(serverSelector.readState(), promptCharCount, kind);
             }, wait);
-            long waitedMs = System.currentTimeMillis() - waitStartMs;
+            long waitedMs = waitStart.elapsedMs();
             if (placed.call() != null) {
                 placed.call().waited(waitedMs);
             }
@@ -1726,7 +1726,7 @@ public class ChatService {
             return placed;
         } catch (RuntimeException e) {
             if (performanceHistory != null) {
-                performanceHistory.recordUnplacedWait(model, System.currentTimeMillis() - waitStartMs);
+                performanceHistory.recordUnplacedWait(model, waitStart.elapsedMs());
             }
             throw e;
         } finally {
@@ -2145,7 +2145,7 @@ public class ChatService {
         log.info("OUTBOUND inference (simple): agent={} endpoint={} model={} server={} reason={}",
                 properties.agentName(), pick.endpoint(), pick.modelName(),
                 serverName.isEmpty() ? "static" : serverName, pick.pickReason());
-        long callStartMs = System.currentTimeMillis();
+        var callStart = Stopwatch.start();
         // Assume failure and flip to success only after the call returns normally.
         // This records a failed scheduler outcome for ANY throwable (including Error)
         // without catching Error (S1181) - the throwable propagates untouched.
@@ -2157,7 +2157,7 @@ public class ChatService {
             callFailed = false;
             return result;
         } finally {
-            long callDurationMs = System.currentTimeMillis() - callStartMs;
+            long callDurationMs = callStart.elapsedMs();
             recordSchedulerOutcome(pick, serverName, callDurationMs, callFailed);
         }
     }
@@ -2280,7 +2280,7 @@ public class ChatService {
      */
     private StreamedChat.Timed sendTimed(StreamingChatModel model, List<ChatMessage> messages, Duration timeout,
                                          ai.kubemoot.agent.modelserver.CallContext context) {
-        long start = System.currentTimeMillis();
+        var start = Stopwatch.start();
         StreamedChat.Timed timed = null;
         try {
             timed = StreamedChat.send(model, dev.langchain4j.model.chat.request.ChatRequest.builder().messages(messages).build(), timeout);
@@ -2288,8 +2288,8 @@ public class ChatService {
         } finally {
             if (context != null) {
                 performanceHistory.observe(timed == null
-                        ? context.measured(false, start, System.currentTimeMillis() - start, 0L, 0L)
-                        : context.streamed(true, start, timed, inputTokens(timed.response().tokenUsage()),
+                        ? context.measured(false, start.startedAtMs(), start.elapsedMs(), 0L, 0L)
+                        : context.streamed(true, start.startedAtMs(), timed, inputTokens(timed.response().tokenUsage()),
                                 outputTokens(timed.response().tokenUsage())), context.call());
             }
         }
@@ -2466,7 +2466,7 @@ public class ChatService {
         }
         messages.add(UserMessage.from(conversation));
 
-        long startMs = System.currentTimeMillis();
+        var start = Stopwatch.start();
         boolean ok = false;
         try {
             var timed = sendTimed(model, messages, timeout, observedCall);
@@ -2477,7 +2477,7 @@ public class ChatService {
         } catch (RuntimeException e) {
             throw new java.io.UncheckedIOException("Triage call failed: " + e.getMessage(), new IOException(e));
         } finally {
-            recordTriageOutcome(placement, System.currentTimeMillis() - startMs, ok);
+            recordTriageOutcome(placement, start.elapsedMs(), ok);
         }
     }
 
