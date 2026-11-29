@@ -3,7 +3,9 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -28,6 +30,7 @@ func (e fakeEntry) Operation() nats.KeyValueOp { return nats.KeyValuePut }
 
 // fakeKV is an in-memory bucket; conflicts makes the first n writes lose the race.
 type fakeKV struct {
+	mu        sync.Mutex
 	data      map[string]fakeEntry
 	conflicts int
 	writes    int
@@ -36,6 +39,8 @@ type fakeKV struct {
 func newFakeKV() *fakeKV { return &fakeKV{data: map[string]fakeEntry{}} }
 
 func (k *fakeKV) Get(key string) (nats.KeyValueEntry, error) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
 	e, ok := k.data[key]
 	if !ok {
 		return nil, nats.ErrKeyNotFound
@@ -44,6 +49,8 @@ func (k *fakeKV) Get(key string) (nats.KeyValueEntry, error) {
 }
 
 func (k *fakeKV) Create(key string, value []byte) (uint64, error) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
 	k.writes++
 	if _, ok := k.data[key]; ok {
 		return 0, nats.ErrKeyExists
@@ -53,6 +60,8 @@ func (k *fakeKV) Create(key string, value []byte) (uint64, error) {
 }
 
 func (k *fakeKV) Update(key string, value []byte, last uint64) (uint64, error) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
 	k.writes++
 	if k.conflicts > 0 {
 		k.conflicts--
@@ -79,7 +88,14 @@ func (k *fakeKV) read(t *testing.T, build string, work bus.Work) bus.ModelQualit
 	return q
 }
 
-const testWork = "review"
+const (
+	testWork  = "review"
+	testBuild = "hf:m@r"
+)
+
+func init() { retryDelay = func(int) time.Duration { return 0 } }
+
+var contentScenario = scenario(fitnessscript.KindSynthesisContains)
 
 var t0 = time.UnixMilli(1_790_000_000_000)
 
@@ -154,17 +170,34 @@ func outcomeOf(passed bool, events []SignalEvent) *RunOutcome {
 	return &RunOutcome{Assertions: []AssertionResult{{Raw: "a", Passed: passed}}, Events: events}
 }
 
+// scenario is a FitnessTest testing testWork, with one assertion of each given kind.
+func scenario(kinds ...fitnessscript.AssertionKind) fitnessscript.FitnessTest {
+	ft := fitnessscript.FitnessTest{Tests: testWork}
+	for _, k := range kinds {
+		ft.Assertions = append(ft.Assertions, fitnessscript.Assertion{Kind: k})
+	}
+	return ft
+}
+
+func resultsOf(passed ...bool) []AssertionResult {
+	out := make([]AssertionResult, len(passed))
+	for i, p := range passed {
+		out[i] = AssertionResult{Passed: p}
+	}
+	return out
+}
+
 func TestQualityRecordForDeclaredWork(t *testing.T) {
-	build := &fitnessscript.CallBuild{ID: "hf:m@r"}
+	build := &fitnessscript.CallBuild{ID: testBuild}
 	events := receiptEvents(
 		fitnessscript.PlacedCall{Work: testWork, Build: build},
 		fitnessscript.PlacedCall{Work: "gather", Build: &fitnessscript.CallBuild{ID: "hf:other@r"}},
 	)
-	rec, builds := qualityRecordFor(fitnessscript.FitnessTest{Tests: testWork}, outcomeOf(true, events))
-	if rec == nil || !rec.Right || strings.Join(builds, ",") != "hf:m@r" || rec.Work != testWork {
+	rec, builds := qualityRecordFor(contentScenario, outcomeOf(true, events))
+	if rec == nil || !rec.Right || strings.Join(builds, ",") != testBuild || rec.Work != testWork {
 		t.Fatalf("rec=%+v builds=%v", rec, builds)
 	}
-	if rec, _ := qualityRecordFor(fitnessscript.FitnessTest{Tests: testWork}, outcomeOf(false, events)); rec.Right {
+	if rec, _ := qualityRecordFor(contentScenario, outcomeOf(false, events)); rec.Right {
 		t.Error("a failed assertion is not right")
 	}
 	if rec, builds := qualityRecordFor(fitnessscript.FitnessTest{}, outcomeOf(true, events)); rec != nil || builds != nil {
@@ -174,11 +207,11 @@ func TestQualityRecordForDeclaredWork(t *testing.T) {
 
 func TestQualityRecordForUnknownBuildWritesNothingAndSaysSo(t *testing.T) {
 	events := receiptEvents(fitnessscript.PlacedCall{Work: testWork})
-	rec, builds := qualityRecordFor(fitnessscript.FitnessTest{Tests: testWork}, outcomeOf(true, events))
+	rec, builds := qualityRecordFor(contentScenario, outcomeOf(true, events))
 	if len(builds) != 0 || rec.Recorded || !strings.Contains(rec.Note, "no model build is known") {
 		t.Errorf("rec=%+v builds=%v", rec, builds)
 	}
-	rec, builds = qualityRecordFor(fitnessscript.FitnessTest{Tests: testWork}, outcomeOf(true, nil))
+	rec, builds = qualityRecordFor(contentScenario, outcomeOf(true, nil))
 	if len(builds) != 0 || rec.Note == "" {
 		t.Error("a run without a receipt has no build and says so")
 	}
@@ -199,5 +232,74 @@ func TestWriteBuildsWritesEveryBuildAndReportsFailure(t *testing.T) {
 	rec = &QualityRecord{Work: testWork, Right: true}
 	if writeBuilds(kv, rec, []string{"hf:a@1"}, "s.adl") || rec.Note == "" {
 		t.Error("a failed write is reported in the record")
+	}
+}
+
+func TestRightIsTheContentAssertionsOnly(t *testing.T) {
+	build := &fitnessscript.CallBuild{ID: testBuild}
+	events := receiptEvents(fitnessscript.PlacedCall{Work: testWork, Build: build})
+	ft := scenario(fitnessscript.KindPostReturns200, fitnessscript.KindCompletesWithin, fitnessscript.KindSynthesisContains,
+		fitnessscript.KindDeferred, fitnessscript.KindReviewerSignals)
+
+	// A timing failure and a failed deferred placeholder are not the work; both content assertions held.
+	rec, builds := qualityRecordFor(ft, &RunOutcome{Assertions: resultsOf(true, false, true, false, true), Events: events})
+	if !rec.Right || len(builds) != 1 {
+		t.Errorf("a timing failure must not make the work wrong: %+v", rec)
+	}
+	// A deferred assertion passing does not make a failed content assertion right.
+	rec, _ = qualityRecordFor(ft, &RunOutcome{Assertions: resultsOf(true, true, true, true, false), Events: events})
+	if rec.Right {
+		t.Errorf("a failed content assertion makes the work wrong: %+v", rec)
+	}
+}
+
+func TestAScenarioWithNoContentAssertionRecordsNothing(t *testing.T) {
+	events := receiptEvents(fitnessscript.PlacedCall{Work: testWork, Build: &fitnessscript.CallBuild{ID: testBuild}})
+	ft := scenario(fitnessscript.KindPostReturns200, fitnessscript.KindDeferred, fitnessscript.KindSynthesisNonEmpty)
+	rec, builds := qualityRecordFor(ft, &RunOutcome{Assertions: resultsOf(true, true, true), Events: events})
+	if len(builds) != 0 || rec.Recorded || !strings.Contains(rec.Note, "no content assertion") {
+		t.Errorf("rec=%+v builds=%v", rec, builds)
+	}
+}
+
+func TestAStandaloneRunWritesNothingAndSaysWhy(t *testing.T) {
+	events := receiptEvents(fitnessscript.PlacedCall{Work: testWork, Build: &fitnessscript.CallBuild{ID: testBuild}})
+	rec := recordQualityEvidence(contentScenario, outcomeOf(true, events), "s.adl", "nats://x:4222", false)
+	if rec.Recorded || !strings.Contains(rec.Note, "standalone run") {
+		t.Errorf("rec = %+v", rec)
+	}
+}
+
+func TestConcurrentWritersAllLand(t *testing.T) {
+	kv := newFakeKV()
+	const writers = 8
+	var wg sync.WaitGroup
+	errs := make(chan error, writers)
+	for i := 0; i < writers; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			errs <- writeResult(kv, testBuild, bus.WorkReview, true, t0, "s")
+		}()
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if q := kv.read(t, testBuild, bus.WorkReview); q.Count != writers || q.Right != writers {
+		t.Errorf("entry = %+v, want %d results", q, writers)
+	}
+}
+
+func TestAConflictIsRecognizedByItsJetStreamErrorCode(t *testing.T) {
+	api := &nats.APIError{ErrorCode: nats.JSErrCodeStreamWrongLastSequence, Description: "something else"}
+	if !isWrongSequence(api) || !isWrongSequence(fmt.Errorf("wrapped: %w", api)) {
+		t.Error("error code 10071 is a lost compare-and-set")
+	}
+	if isWrongSequence(errors.New("connection refused")) || isWrongSequence(nil) {
+		t.Error("another error is not a conflict")
 	}
 }

@@ -167,7 +167,8 @@ func run() error {
 func recordQuality(
 	ctx context.Context, ft fitnessscript.FitnessTest, outcome *RunOutcome, testFile, namespace, jobName string,
 ) {
-	outcome.Quality = recordQualityEvidence(ft, outcome, testFile, os.Getenv("NATS_URL"))
+	suite := os.Getenv("CREWFITNESS_SUITE") != "" || os.Getenv("TRANSCRIPT_KEY") != ""
+	outcome.Quality = recordQualityEvidence(ft, outcome, testFile, os.Getenv("NATS_URL"), suite)
 	if outcome.Quality == nil {
 		return
 	}

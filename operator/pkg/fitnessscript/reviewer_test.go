@@ -81,3 +81,31 @@ func TestWorkBuilds(t *testing.T) {
 		t.Error("no receipt, no builds")
 	}
 }
+
+func TestTheReviewerNamedIsTheFirstByName(t *testing.T) {
+	a := classifyAssertion("a reviewer signals concern")
+	receipt := &EventReceipt{Agents: []ReceiptAgent{
+		{Agent: "zeta", Signal: sigConcern, Work: WorkReview},
+		{Agent: "alpha", Signal: sigConcern, Work: WorkReview},
+	}}
+	for i := 0; i < 20; i++ {
+		if r := EvaluateAssertion(a, RunState{Events: doneWith(receipt)}); r.Message != "reviewer alpha signalled concern" {
+			t.Fatalf("message = %q", r.Message)
+		}
+	}
+}
+
+func TestIsContentSeparatesTheWorkFromThePlumbing(t *testing.T) {
+	for _, k := range []AssertionKind{KindSynthesisContains, KindSynthesisNotContains, KindSynthesisMatches,
+		KindSynthesisNotMatches, KindSynthesisMatchCount, KindReviewerSignals, KindMinSpecialistAgrees} {
+		if !IsContent(k) {
+			t.Errorf("kind %v judges content", k)
+		}
+	}
+	for _, k := range []AssertionKind{KindPostReturns200, KindSseEmits, KindSseEmitsWithin, KindCompletesWithin,
+		KindCoordinatorSynthesizes, KindSynthesisNonEmpty, KindDeferred, KindCustom} {
+		if IsContent(k) {
+			t.Errorf("kind %v is not the work", k)
+		}
+	}
+}
