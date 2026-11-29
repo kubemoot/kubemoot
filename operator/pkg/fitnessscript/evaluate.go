@@ -115,6 +115,12 @@ var evaluators = map[AssertionKind]func(Assertion, RunState) AssertionResult{
 	KindSynthesisMatchCount: func(a Assertion, s RunState) AssertionResult {
 		return evalSynthesisMatchCount(a, s.Synthesis)
 	},
+	KindSynthesisMatches: func(a Assertion, s RunState) AssertionResult {
+		return evalSynthesisPattern(a, s.Synthesis, true)
+	},
+	KindSynthesisNotMatches: func(a Assertion, s RunState) AssertionResult {
+		return evalSynthesisPattern(a, s.Synthesis, false)
+	},
 	KindDeferred: func(a Assertion, _ RunState) AssertionResult { return evalDeferred(a) },
 }
 
@@ -247,6 +253,28 @@ func evalSynthesisMatchCount(a Assertion, synthesis string) AssertionResult {
 	}
 	return AssertionResult{Raw: a.Raw, Passed: false,
 		Message: fmt.Sprintf("only %d matches of /%s/ (need >= %d) - likely an under-report", n, a.Pattern, a.MinCount)}
+}
+
+// evalSynthesisPattern checks the synthesis against an RE2 pattern
+// (case-insensitive, like CONTAINS): want=true passes when it matches, false
+// when it does not. An empty or invalid pattern is an assertion error, which
+// fails with a message naming the pattern; it never passes.
+func evalSynthesisPattern(a Assertion, synthesis string, want bool) AssertionResult {
+	if a.Pattern == "" {
+		return AssertionResult{Raw: a.Raw, Passed: false,
+			Message: "assertion error: no quoted RE2 pattern in the assertion"}
+	}
+	re, err := regexp.Compile("(?i)" + a.Pattern)
+	if err != nil {
+		return AssertionResult{Raw: a.Raw, Passed: false,
+			Message: fmt.Sprintf("assertion error: invalid RE2 pattern %q: %v", a.Pattern, err)}
+	}
+	got := re.MatchString(synthesis)
+	msg := fmt.Sprintf("synthesis matches /%s/", a.Pattern)
+	if !got {
+		msg = fmt.Sprintf("synthesis does not match /%s/", a.Pattern)
+	}
+	return AssertionResult{Raw: a.Raw, Passed: got == want, Message: msg}
 }
 
 // hasEventType returns true if any event in the slice has the given type.
