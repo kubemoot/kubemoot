@@ -17,7 +17,7 @@ import { formatBytes, formatDuration, formatPercent, tileOf, type NatsStatus } f
 import { threadActivity, type Thread } from './stores/discussions.js';
 import type { NodeWithAccelerator } from './types/k8s.js';
 import type { Agent, Crew, CrewFitnessSuite, EmbeddingModel, MCPGateway, MCPServer, Model, ModelServer, RAGSource } from './types/kubemoot.js';
-import { bar, HIGH_USE_FRACTION, usageBar, type TileBar } from './usage-bar.js';
+import { bar, cpuBar, HIGH_USE_FRACTION, usageBar, type TileBar } from './usage-bar.js';
 import { catalogEntries } from './model-catalog.js';
 import { roleSearch } from './node-role.js';
 import { operatorFacts, type Fact, type OperatorDetail } from './operator-detail.js';
@@ -197,7 +197,7 @@ function nodeTiles(data: OverviewData): Tile[] {
 	let note: string | undefined;
 	if (measured) {
 		const use = clusterUse(nodes, measured);
-		if (use.cpu) bars.push(usageBar('CPU', use.cpu, cores, ' cores'));
+		if (use.cpu) bars.push(cpuBar(use.cpu, cores));
 		if (use.memory) bars.push(usageBar('Memory', use.memory, gib));
 	} else if (data.metrics) {
 		note = data.metrics.available ? undefined : data.metrics.reason;

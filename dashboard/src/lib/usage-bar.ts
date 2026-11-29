@@ -30,3 +30,11 @@ export function bar(label: string, text: string, fraction: number): TileBar {
 export function usageBar(label: string, use: Usage, format: (n: number) => string, unit = ''): TileBar {
 	return bar(label, `${format(use.used)} of ${format(use.allocatable)}${unit}`, use.fraction);
 }
+
+/**
+ * The CPU bar: a measurement, never a warning. A busy CPU is a node doing its work, so the bar is
+ * not drawn as high or critical the way memory and storage are.
+ */
+export function cpuBar(use: Usage, format: (n: number) => string): TileBar {
+	return { ...usageBar('CPU', use, format, ' cores'), level: 'normal' };
+}
