@@ -211,7 +211,7 @@ func (r *AgentReconciler) compileCrewResumes(ctx context.Context, coordinator *k
 
 // buildAgentResume projects an Agent spec into the resume the indexer embeds and
 // the triage selector reads: the declarative fields (description, triage summary,
-// keywords, tools, channels, domains, role). The agent's prompt text is left out: a
+// keywords, tools, channels, domains, work, role). The agent's prompt text is left out: a
 // long prompt buries the short statement of what the agent answers, so the
 // embedding ranks by what the author declared the agent is for.
 func buildAgentResume(agent *kubemootv1alpha1.Agent) AgentResume {
@@ -232,6 +232,7 @@ func buildAgentResume(agent *kubemootv1alpha1.Agent) AgentResume {
 		Domains:     agent.Spec.Domains,
 		Role:        role,
 		Summary:     summary,
+		Work:        agent.Spec.Work,
 	}
 }
 

@@ -12,6 +12,7 @@ package controller
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -28,6 +29,7 @@ const (
 	reviewTestPanel     = "panel"
 	reviewTestAll       = "all"
 	reviewTestAnalyst   = "analyst"
+	reviewTestCalculate = "calculate"
 )
 
 func reviewTestReconciler(t *testing.T, objs ...runtime.Object) *AgentReconciler {
@@ -179,5 +181,21 @@ func TestHashResumes_NoDomainsAddNothingToTheHash(t *testing.T) {
 	const golden = "1e7b2a391bf124a7f07b12eb0de41585c1d0bcea340a2894c2edcd32e3dc6b8c" // the hash of these resumes with no domains declared; domains add to it only when declared
 	if got := HashResumes(resumes); got != golden {
 		t.Fatalf("declaring no domains must add nothing to the resume hash: want %s, got %s", golden, got)
+	}
+}
+
+func TestResumeWork_ReachesTheResumeAndTheHashOnlyWhenDeclared(t *testing.T) {
+	plain := []AgentResume{{Name: testAlpha, Role: reviewTestAnalyst}}
+	calculating := []AgentResume{{Name: testAlpha, Role: reviewTestAnalyst, Work: reviewTestCalculate}}
+	if HashResumes(plain) == HashResumes(calculating) {
+		t.Error("declaring work must change the resume hash so the resume reaches the coordinator")
+	}
+	body, err := json.Marshal(calculating[0])
+	if err != nil || !strings.Contains(string(body), `"work":"`+reviewTestCalculate+`"`) {
+		t.Errorf("the resume JSON lacks the work: %s (%v)", body, err)
+	}
+	body, _ = json.Marshal(plain[0])
+	if strings.Contains(string(body), "work") {
+		t.Errorf("an agent that declares no work adds no work field: %s", body)
 	}
 }
