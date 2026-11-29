@@ -185,7 +185,7 @@ type SchedulerConfig struct {
 	// it). A crew's CrewSchedulingPolicy spec.placementPolicy overrides it.
 	// Independent of Enabled.
 	// +kubebuilder:validation:Enum=algorithm;learned;shadow
-	// +kubebuilder:default=algorithm
+	// +kubebuilder:default=learned
 	// +optional
 	PlacementPolicy string `json:"placementPolicy,omitempty"`
 
@@ -252,11 +252,28 @@ type KubemootConfigSpec struct {
 	// default (spec.fitness.timeScale overrides it for fitness, a suite's or a run's own
 	// spec.timeScale overrides both) and the integration tests scale their answer waits
 	// by it. Internal safety timeouts of the operator and runtime are not scaled.
+	//
+	// "auto" derives the scale from what the cluster measured: spec.timeScaleReference
+	// over the median generation speed of the models the catalog serves, kept within the
+	// bounds a scale may have. The operator publishes the value it derived in
+	// status.effectiveTimeScale, and every reader (the fitness controllers and the shell
+	// test scripts) uses that one value. With no measured speed the scale is 1.
 	// +kubebuilder:default="1"
 	// +kubebuilder:validation:MaxLength=16
-	// +kubebuilder:validation:Pattern=`^(0*[1-9][0-9]*(\.[0-9]+)?|0+\.[0-9]{0,2}[1-9][0-9]*)$`
+	// +kubebuilder:validation:Pattern=`^(auto|0*[1-9][0-9]*(\.[0-9]+)?|0+\.[0-9]{0,2}[1-9][0-9]*)$`
 	// +optional
 	TimeScale string `json:"timeScale,omitempty"`
+
+	// TimeScaleReference is the generation speed, in tokens per second, that a time scale
+	// of 1 stands for, used when a time scale is "auto". The default, 78, is the median of
+	// the generation speeds calibration recorded for the three models the reference platform
+	// serves (an RTX 5090 with 32 GB and an RTX 4090 with 24 GB): 25, 78 and 100 tokens per
+	// second. A cluster whose models generate at half this speed gets a scale of 2.
+	// +kubebuilder:default=78
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=100000
+	// +optional
+	TimeScaleReference int32 `json:"timeScaleReference,omitempty"`
 }
 
 // FitnessConfig holds the cluster-wide defaults of fitness runs.
@@ -269,7 +286,7 @@ type FitnessConfig struct {
 	// a cluster with slow accelerators, below 1 on a fast one, so the same
 	// scenarios test fairly on either.
 	// +kubebuilder:validation:MaxLength=16
-	// +kubebuilder:validation:Pattern=`^(0*[1-9][0-9]*(\.[0-9]+)?|0+\.[0-9]{0,2}[1-9][0-9]*)$`
+	// +kubebuilder:validation:Pattern=`^(auto|0*[1-9][0-9]*(\.[0-9]+)?|0+\.[0-9]{0,2}[1-9][0-9]*)$`
 	// +optional
 	TimeScale string `json:"timeScale,omitempty"`
 }
@@ -381,6 +398,24 @@ type KubemootConfigStatus struct {
 	// an operator that reports it has reconciled this object.
 	// +optional
 	Release string `json:"release,omitempty"`
+
+	// EffectiveTimeScale is the time scale in force cluster-wide: spec.timeScale, or the
+	// scale derived from measured generation speeds when that is "auto". The fitness
+	// controllers and the shell test scripts read this one value instead of deriving it
+	// again.
+	// +optional
+	EffectiveTimeScale string `json:"effectiveTimeScale,omitempty"`
+
+	// AutoTimeScale is the scale "auto" resolves to now, whether spec.timeScale or a
+	// fitness override asks for it. Empty until the operator has derived it.
+	// +optional
+	AutoTimeScale string `json:"autoTimeScale,omitempty"`
+
+	// TimeScaleNote says what the derived scale rests on when that is more than the
+	// measured speeds: no model has a measured speed yet (the scale is then 1), or the
+	// derived value was held to the bounds a scale may have.
+	// +optional
+	TimeScaleNote string `json:"timeScaleNote,omitempty"`
 
 	// Conditions represent the latest available observations
 	// +optional

@@ -19,7 +19,9 @@ limitations under the License.
 // multiplies every one of them so the same scenario tests fairly on a slow single
 // accelerator and on a large cluster. The scale comes from the run's own spec, else
 // the suite's, else the cluster default (KubemootConfig spec.fitness.timeScale, else
-// spec.timeScale), else 1. The runner applies it to the gates (FITNESS_TIME_SCALE); internal safety
+// spec.timeScale), else 1. "auto" at any of these is the scale the operator derived from
+// the measured generation speeds and published on KubemootConfig status (a number from then
+// on: the run records it exactly as it records a fixed scale). The runner applies it to the gates (FITNESS_TIME_SCALE); internal safety
 // timeouts are not scaled.
 package controller
 
@@ -40,7 +42,8 @@ import (
 const envFitnessTimeScale = "FITNESS_TIME_SCALE"
 
 // GetFitnessTimeScale returns the cluster default time scale of fitness runs:
-// spec.fitness.timeScale when set, else the cluster-wide spec.timeScale. It is ""
+// spec.fitness.timeScale when set, else the cluster-wide spec.timeScale, with "auto"
+// replaced by the scale the operator derived and published (1 before it has). It is ""
 // when neither is set.
 func (c *ConfigCache) GetFitnessTimeScale() string {
 	if c == nil {
@@ -51,10 +54,17 @@ func (c *ConfigCache) GetFitnessTimeScale() string {
 	if c.config == nil {
 		return ""
 	}
+	raw := c.config.Spec.TimeScale
 	if c.config.Spec.Fitness != nil && c.config.Spec.Fitness.TimeScale != "" {
-		return c.config.Spec.Fitness.TimeScale
+		raw = c.config.Spec.Fitness.TimeScale
 	}
-	return c.config.Spec.TimeScale
+	if fitnessscript.IsAutoTimeScale(raw) && c.config.Status.AutoTimeScale != "" {
+		return c.config.Status.AutoTimeScale
+	}
+	if fitnessscript.IsAutoTimeScale(raw) {
+		return fitnessscript.DefaultTimeScale
+	}
+	return raw
 }
 
 // resolveTimeScale picks the first non-empty scale of own and fallback, validates
@@ -73,13 +83,13 @@ func resolveTimeScale(own, fallback string) (string, error) {
 
 // suiteTimeScale is the scale a suite starts with: its spec, else the cluster default.
 func (r *CrewFitnessSuiteReconciler) suiteTimeScale(suite *kubemootv1alpha1.CrewFitnessSuite) (string, error) {
-	return resolveTimeScale(suite.Spec.TimeScale, r.ConfigCache.GetFitnessTimeScale())
+	return resolveTimeScale(r.ConfigCache.ResolveAutoTimeScale(suite.Spec.TimeScale), r.ConfigCache.GetFitnessTimeScale())
 }
 
 // runnerTimeScale is the scale a standalone or suite-owned run gives its runner. A
 // suite child carries the scale its suite resolved in spec.timeScale.
 func (r *CrewFitnessReconciler) runnerTimeScale(cf *kubemootv1alpha1.CrewFitness) (string, error) {
-	return resolveTimeScale(cf.Spec.TimeScale, r.ConfigCache.GetFitnessTimeScale())
+	return resolveTimeScale(r.ConfigCache.ResolveAutoTimeScale(cf.Spec.TimeScale), r.ConfigCache.GetFitnessTimeScale())
 }
 
 // timeScaleEnv is the runner env var for a scale; none for an empty scale.

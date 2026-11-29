@@ -86,12 +86,14 @@ type CrewFitnessSuiteSpec struct {
 	// "within N seconds" assertion. The scenario keeps its reference limits; the
 	// scale lets the same scenario test fairly on a slow single accelerator (a
 	// scale above 1) and on a large cluster (a scale below 1). A decimal string
-	// such as "2.5"; zero, negative and non-numeric values are rejected. Empty
+	// such as "2.5", or "auto" for the scale the operator derives from the measured
+	// generation speeds (KubemootConfig status.autoTimeScale); zero, negative and
+	// other non-numeric values are rejected. Empty
 	// means the cluster default (spec.fitness.timeScale of the KubemootConfig),
 	// and "1" when that is unset. Every run of the suite gets the scale the suite resolved when it started (status.timeScale).
 	// +optional
 	// +kubebuilder:validation:MaxLength=16
-	// +kubebuilder:validation:Pattern=`^(0*[1-9][0-9]*(\.[0-9]+)?|0+\.[0-9]{0,2}[1-9][0-9]*)$`
+	// +kubebuilder:validation:Pattern=`^(auto|0*[1-9][0-9]*(\.[0-9]+)?|0+\.[0-9]{0,2}[1-9][0-9]*)$`
 	TimeScale string `json:"timeScale,omitempty"`
 
 	// ArtifactRetention is the NATS Object Store TTL for the produced
