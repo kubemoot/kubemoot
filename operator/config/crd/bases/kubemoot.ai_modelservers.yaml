@@ -652,6 +652,53 @@ spec:
                 x-kubernetes-list-map-keys:
                 - name
                 x-kubernetes-list-type: map
+              health:
+                description: |-
+                  Health is what the engine itself reports about how busy it is, read from its own
+                  metrics each time the operator reconciles a ready server. It is absent while the
+                  server is not ready.
+                properties:
+                  generationTokensPerSecond:
+                    description: |-
+                      GenerationTokensPerSecond is the tokens the engine generated per second, averaged
+                      between this reading and the one before it. Absent on the first reading and after
+                      the engine restarted.
+                    format: int32
+                    type: integer
+                  kvCacheUsagePercent:
+                    description: |-
+                      KVCacheUsagePercent is how much of the engine's key-value cache is in use, 0 to 100;
+                      for several servers, the fullest
+                    format: int32
+                    maximum: 100
+                    minimum: 0
+                    type: integer
+                  message:
+                    description: Message says why there are no figures when the engine
+                      reports none
+                    type: string
+                  observedAt:
+                    description: ObservedAt is when the figures above were read
+                    format: date-time
+                    type: string
+                  requestsRunning:
+                    description: RequestsRunning is the requests the engine is running
+                      now, across the server
+                    format: int32
+                    type: integer
+                  requestsWaiting:
+                    description: RequestsWaiting is the requests the engine holds
+                      in its own queue
+                    format: int32
+                    type: integer
+                  unknownSince:
+                    description: |-
+                      UnknownSince is set when the metrics could not be read, and is when the first read
+                      that failed was made. The figures are absent then; the server is not marked failed
+                      for it.
+                    format: date-time
+                    type: string
+                type: object
               message:
                 description: Message provides additional status information
                 type: string

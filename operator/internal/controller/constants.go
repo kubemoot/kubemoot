@@ -108,6 +108,10 @@ const (
 	phaseUnavailable = "Unavailable"
 	// reasonNoReadyEndpoints is the Ready condition's reason for phaseUnavailable.
 	reasonNoReadyEndpoints = "NoReadyEndpoints"
+	// reasonPodBroken is the Ready condition's reason for a ModelServer whose Service has
+	// no ready endpoint because a pod behind it is crash looping or cannot pull its image:
+	// it is present and broken, not absent.
+	reasonPodBroken = "PodBroken"
 	// reasonProbeFailed is the Ready condition's reason for a ModelServer whose
 	// endpoints are ready but whose probe fails.
 	reasonProbeFailed = "ProbeFailed"
