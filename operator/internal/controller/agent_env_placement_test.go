@@ -57,7 +57,10 @@ func placementEnv(t *testing.T, realm string, objs ...client.Object) string {
 	return e.Value
 }
 
-func TestPlacementPolicyEnv_DefaultsToAlgorithm(t *testing.T) {
+func TestPlacementPolicyEnv_DefaultsToLearned(t *testing.T) {
+	if defaultPlacementPolicy != "learned" {
+		t.Fatalf("the default policy is %q; the learned policy places by predicted completion and defers to the algorithm when it has no measurement", defaultPlacementPolicy)
+	}
 	if got := placementEnv(t, ""); got != defaultPlacementPolicy {
 		t.Fatalf("no realm or crew setting: got %q, want %q", got, defaultPlacementPolicy)
 	}

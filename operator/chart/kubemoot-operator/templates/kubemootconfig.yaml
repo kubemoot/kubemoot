@@ -55,7 +55,7 @@ spec:
       enabled: {{ $sched.enabled | default false }}
       strategy: {{ $sched.strategy | default "spread" | quote }}
       probeIntervalSeconds: {{ $sched.probeIntervalSeconds | default 30 }}
-      placementPolicy: {{ $sched.placementPolicy | default "algorithm" | quote }}
+      placementPolicy: {{ $sched.placementPolicy | default "learned" | quote }}
       {{- if $sched.prometheusEndpoint }}
       prometheusEndpoint: {{ $sched.prometheusEndpoint | quote }}
       {{- end }}

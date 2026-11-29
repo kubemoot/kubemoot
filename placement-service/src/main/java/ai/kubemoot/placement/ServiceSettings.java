@@ -35,7 +35,7 @@ public class ServiceSettings {
                            int leaseSeconds,
                            @ConfigProperty(name = "kubemoot.placement.ticket-ttl-seconds", defaultValue = "600")
                            int ticketTtlSeconds,
-                           @ConfigProperty(name = "kubemoot.placement.default-policy", defaultValue = "algorithm")
+                           @ConfigProperty(name = "kubemoot.placement.default-policy", defaultValue = "learned")
                            String defaultPolicy) {
         this(natsUrl, natsUser, natsPassword, holderId, Duration.ofSeconds(Math.max(3, leaseSeconds)),
                 Duration.ofSeconds(Math.max(10, ticketTtlSeconds)), defaultPolicy);
