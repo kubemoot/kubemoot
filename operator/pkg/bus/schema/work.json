@@ -1,7 +1,7 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "Work",
-  "description": "The kind of work a model call does for an agent, in one word. It describes the agent's work, never a model. gather: find facts with tools. calculate: compute a value. review: check other agents' findings. answer: compose the reply. triage: decide whether to take part. An agent declares it (Agent spec.work) or the runtime derives it from the agent's discuss role and phase. Recorded, not yet used for placement.",
+  "description": "The kind of work a model call does for an agent, in one word. It describes the agent's work, never a model. gather: find facts with tools. calculate: compute a value. review: check other agents' findings. answer: compose the reply. triage: decide whether to take part. An agent declares it (Agent spec.work) or the runtime derives it from the agent's discuss role and phase. The scheduler scores each available model by what was measured for this kind of work.",
   "type": "string",
   "enum": ["gather", "calculate", "review", "answer", "triage"]
 }

@@ -13,6 +13,7 @@ import ai.kubemoot.agent.mcp.WorkspaceTools;
 import ai.kubemoot.agent.mcp.WorkspaceScope;
 import ai.kubemoot.agent.nats.AgentHeartbeatService;
 import ai.kubemoot.agent.nats.DiscussionOrchestrator;
+import ai.kubemoot.agent.modelserver.CandidatePolicy;
 import ai.kubemoot.agent.modelserver.ChatModelPool;
 import ai.kubemoot.agent.tracing.AgentTrace;
 import ai.kubemoot.agent.modelserver.OllamaDirectProber;
@@ -107,6 +108,8 @@ public class ChatService {
     private final ai.kubemoot.agent.modelserver.GpuCapacityWaiter capacityWaiter;
     /** Other models a mulling call may use when one is warm with room. Null: bound model only. */
     private final ai.kubemoot.agent.modelserver.CandidatePolicy candidatePolicy;
+    /** Why each model was chosen in the latest ranking a call was placed by, model to reason; see recordModelChoice. */
+    private volatile java.util.Map<String, String> modelReasons = java.util.Map.of();
     /** Places mulling calls and plans an agent's first call at selection. */
     private final CallPlacement callPlanner;
     /** Records each model request for the scheduler's learned history; null in tests that do not need it. */
@@ -1778,13 +1781,29 @@ public class ChatService {
         String bound = properties.model().model();
         // Phase D: each model's KV-cache need for this call, so the predictor's gate
         // factors in in-flight context-size pressure. Conservative (overestimate).
-        return requestFor(mullingRanking(states), states, m -> placementFootprintMiB(states, bound, m),
+        return requestFor(mullingRanking(states, true), states, m -> placementFootprintMiB(states, bound, m),
                 promptCharCount, properties.model().maxTokens(), true, kind);
     }
 
+    /**
+     * Records, and logs, why the model was chosen among the candidates (see QualityBlend):
+     * the reason of the latest ranking a call was placed by, for the model that was placed.
+     */
+    private void recordModelChoice(ai.kubemoot.agent.modelserver.PlacedCall call, String model) {
+        String reason = modelReasons.getOrDefault(model, "");
+        if (!reason.isEmpty()) {
+            log.info("Model {} chosen: {}", model, reason);
+            if (call != null) {
+                call.modelReason(reason);
+            }
+        }
+    }
+
     private MullingPick fromPlacement(CallPlanner.Placement p) {
+        var call = ai.kubemoot.agent.modelserver.PlacedCall.of(p);
+        recordModelChoice(call, p.model());
         MullingPick pick = buildScheduledMullingPick(p.pick(), p.model(), p.footprintMiB())
-                .withCall(ai.kubemoot.agent.modelserver.PlacedCall.of(p));
+                .withCall(call);
         return p.evicted().isEmpty() ? pick : pick.withEvicted(p.evicted());
     }
 
@@ -1795,8 +1814,25 @@ public class ChatService {
      * the bound model and its in-tolerance alternatives.
      */
     private ai.kubemoot.agent.modelserver.ModelCandidates.Ranking mullingRanking(java.util.List<ServerState> states) {
-        return rankPhase(properties.model().model(), states,
-                candidatePolicy == null ? null : candidatePolicy::mullingRanking);
+        return mullingRanking(states, false);
+    }
+
+    /**
+     * The mulling ranking for this agent's kind of work, scored by what fitness runs
+     * measured about each available model build. {@code mayExplore} is true only for the
+     * ranking a call is placed by, which is the one that may take the exploration draw; the
+     * reasons of that ranking are kept to record with the call it places.
+     */
+    private ai.kubemoot.agent.modelserver.ModelCandidates.Ranking mullingRanking(java.util.List<ServerState> states,
+                                                                              boolean mayExplore) {
+        var ctx = candidatePolicy == null ? null
+                : new CandidatePolicy.QualityContext(workOf(CallObservation.KIND_TOOL_TURN), states, mayExplore);
+        var ranking = rankPhase(properties.model().model(), states,
+                candidatePolicy == null ? null : candidatePolicy::mullingRanking, ctx);
+        if (mayExplore) {
+            modelReasons = ranking.reasons();
+        }
+        return ranking;
     }
 
     /**
@@ -1804,13 +1840,12 @@ public class ChatService {
      * {@code states}; the bound model alone when the phase has no policy ({@code phase} null).
      */
     private ai.kubemoot.agent.modelserver.ModelCandidates.Ranking rankPhase(String bound,
-            java.util.List<ServerState> states,
-            java.util.function.BiFunction<String, java.util.function.ToLongFunction<String>,
-                    ai.kubemoot.agent.modelserver.ModelCandidates.Ranking> phase) {
+            java.util.List<ServerState> states, CandidatePolicy.PhaseRanker phase,
+            CandidatePolicy.QualityContext ctx) {
         if (phase == null) {
             return new ai.kubemoot.agent.modelserver.ModelCandidates.Ranking(bound, java.util.List.of());
         }
-        return phase.apply(bound, m -> measuredSpeed(states, m));
+        return phase.rank(bound, m -> measuredSpeed(states, m), ctx);
     }
 
     /**
@@ -2446,7 +2481,9 @@ public class ChatService {
      * candidate policy, or without a candidate list, it is the bound triage model alone.
      */
     private ai.kubemoot.agent.modelserver.ModelCandidates.Ranking triageRanking(java.util.List<ServerState> states) {
-        return rankPhase(triageModelId, states, candidatePolicy == null ? null : candidatePolicy::triageRanking);
+        var ctx = candidatePolicy == null ? null
+                : new CandidatePolicy.QualityContext(workOf(CallObservation.KIND_TRIAGE), states, false);
+        return rankPhase(triageModelId, states, candidatePolicy == null ? null : candidatePolicy::triageRanking, ctx);
     }
 
     private static int lengthOrZero(String text) {
