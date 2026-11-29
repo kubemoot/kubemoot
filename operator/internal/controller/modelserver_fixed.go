@@ -153,14 +153,28 @@ func (r *ModelServerReconciler) holdFixedModel(ctx context.Context, server *aiv1
 	if err != nil {
 		return ""
 	}
-	// An Ollama model that is loaded still has its keep_alive -1 asserted, without
-	// holding the server not ready.
+	// The server is not ready while the fixed model is not resident. The work also runs, with
+	// the server ready, for an Ollama model that is loaded (its keep_alive -1 is asserted
+	// again) and for a vLLM server where another model is still awake: the first wake after
+	// a server became fixed puts those to sleep, and nothing else would when the fixed model
+	// is already awake.
 	needed := snap.ModelStates[model] != engine.StateAwake
-	if !needed && server.Spec.Type != aiv1alpha1.ServerTypeOllama {
+	if !needed && server.Spec.Type != aiv1alpha1.ServerTypeOllama && !otherModelAwake(snap, model) {
 		r.residency.forget(server.Name)
 		return ""
 	}
 	return r.residencyVerdict(ctx, server, adapter, model, needed)
+}
+
+// otherModelAwake reports whether a model other than the fixed one is awake and so holds
+// accelerator memory the fixed server must give up.
+func otherModelAwake(snap engine.Snapshot, fixed string) bool {
+	for name, state := range snap.ModelStates {
+		if !aiv1alpha1.SameModel(name, fixed) && (state == engine.StateAwake || state == engine.StateDraining) {
+			return true
+		}
+	}
+	return false
 }
 
 // residencyVerdict starts an attempt at making the model resident unless one runs, and
@@ -226,21 +240,49 @@ func fixedRefreshAfter(server *aiv1alpha1.ModelServer, requeue time.Duration) ti
 
 // restrictToFixedModel leaves only the fixed model in what a server with swappable: false
 // publishes about its models, so a reader that does not know fixedModel (an older runtime)
-// still sees one model there and places nothing else on it.
+// still sees one model there and places nothing else on it. It restricts what is offered,
+// not memory: the footprint of another model that is still awake stays in
+// loadedModelFootprintsMiB until the model is asleep, since it still holds the accelerator.
 func restrictToFixedModel(state *ServerState) {
 	fixed := state.FixedModel
 	if fixed == "" {
 		return
 	}
+	held := awakeOthers(state, fixed)
 	state.LoadedModels = keepFixed(state.LoadedModels, fixed)
 	state.ModelEndpoints = keepFixedKey(state.ModelEndpoints, fixed)
-	state.LoadedModelFootprintsMiB = keepFixedKey(state.LoadedModelFootprintsMiB, fixed)
+	state.LoadedModelFootprintsMiB = keepFootprints(state.LoadedModelFootprintsMiB, fixed, held)
 	state.AvailableModelFootprintsMiB = keepFixedKey(state.AvailableModelFootprintsMiB, fixed)
 	state.LoadedModelContextLengths = keepFixedKey(state.LoadedModelContextLengths, fixed)
 	state.ModelSpeeds = keepFixedKey(state.ModelSpeeds, fixed)
 	state.ModelBuilds = keepFixedKey(state.ModelBuilds, fixed)
 	state.ModelStates = keepFixedKey(state.ModelStates, fixed)
 	state.SwitchCostMs = keepFixedKey(state.SwitchCostMs, fixed)
+}
+
+// awakeOthers is the models other than the fixed one that the state reports awake or draining.
+func awakeOthers(state *ServerState, fixed string) map[string]bool {
+	held := map[string]bool{}
+	for name, st := range state.ModelStates {
+		if !aiv1alpha1.SameModel(name, fixed) && (st == string(engine.StateAwake) || st == string(engine.StateDraining)) {
+			held[name] = true
+		}
+	}
+	return held
+}
+
+// keepFootprints keeps the fixed model's footprint and those of the models still held awake.
+func keepFootprints(m map[string]int64, fixed string, held map[string]bool) map[string]int64 {
+	out := keepFixedKey(m, fixed)
+	for name, v := range m {
+		if held[name] {
+			if out == nil {
+				out = map[string]int64{}
+			}
+			out[name] = v
+		}
+	}
+	return out
 }
 
 func keepFixed(models []string, fixed string) []string {

@@ -111,7 +111,8 @@ spec:
 
 The operator publishes the fixed model as `fixedModel` in the server state, and lists only that
 model in the state's loaded, available and per-model fields, so a reader that does not know
-`fixedModel` still places nothing else there. It is absent for a server whose models are switched.
+`fixedModel` still places nothing else there. The memory footprint of another model that is
+still awake stays in the state until it is asleep, since it still holds the accelerator. It is absent for a server whose models are switched.
 A failed attempt to make the fixed model resident is retried with a growing delay, and the
 server's `status.message` shows the last failure while it waits.
 

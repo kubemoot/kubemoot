@@ -43,7 +43,13 @@ type sleepyVLLM struct {
 
 func newSleepyVLLM(t *testing.T) *sleepyVLLM {
 	t.Helper()
-	f := &sleepyVLLM{asleep: true}
+	return newVLLMAt(t, vllmModel14, true)
+}
+
+// newVLLMAt is a sleepyVLLM serving model, asleep or awake at start.
+func newVLLMAt(t *testing.T, model string, asleep bool) *sleepyVLLM {
+	t.Helper()
+	f := &sleepyVLLM{asleep: asleep}
 	f.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
 		defer f.mu.Unlock()
@@ -51,7 +57,7 @@ func newSleepyVLLM(t *testing.T) *sleepyVLLM {
 		case r.Method == http.MethodPost:
 			f.post(w, r)
 		case r.URL.Path == "/v1/models":
-			_, _ = fmt.Fprintf(w, `{"data":[{"id":%q}]}`, vllmModel14)
+			_, _ = fmt.Fprintf(w, `{"data":[{"id":%q}]}`, model)
 		case r.URL.Path == sleepingPath:
 			_, _ = fmt.Fprintf(w, `{"is_sleeping":%t}`, f.asleep)
 		case r.URL.Path == "/metrics":
@@ -445,3 +451,63 @@ func wantOnlyThePinnedModel(t *testing.T, got ServerState) {
 		}
 	}
 }
+
+// twoAwakeServers is a fixed vLLM server pinned to the first of two models, both awake.
+func twoAwakeServers(t *testing.T) (*aiv1alpha1.ModelServer, *sleepyVLLM, *sleepyVLLM, engine.Snapshot) {
+	t.Helper()
+	pinned, other := newVLLMAt(t, vllmModel14, false), newVLLMAt(t, vllmModel8, false)
+	p := fixedVLLMOf(pinned.URL)
+	p.Spec.Servers = append(p.Spec.Servers, server(vllmModel8, other.URL))
+	p.Spec.PinnedModel = vllmModel14
+	snap := engine.Snapshot{ModelStates: map[string]engine.ModelState{
+		vllmModel14: engine.StateAwake, vllmModel8: engine.StateAwake}}
+	return p, pinned, other, snap
+}
+
+func TestAnAwakeFixedModelWithAnotherAwakeModelPutsTheOtherToSleepOnce(t *testing.T) {
+	p, pinned, other, snap := twoAwakeServers(t)
+	r, _, _ := inlineReconciler(t, p)
+	ctx := context.Background()
+
+	if msg := r.holdFixedModel(ctx, p, http.DefaultClient, snap); msg != "" {
+		t.Errorf("the pinned model is awake, so the server stays ready: %q", msg)
+	}
+	if got := other.posted(); len(got) != 1 || got[0] != sleepPath {
+		t.Errorf("the other awake model is put to sleep once, posts = %v", got)
+	}
+	if len(pinned.posted()) != 0 {
+		t.Errorf("the pinned model is left alone: %v", pinned.posted())
+	}
+
+	snap.ModelStates[vllmModel8] = engine.StateAsleep
+	r.holdFixedModel(ctx, p, http.DefaultClient, snap)
+	r.holdFixedModel(ctx, p, http.DefaultClient, snap)
+	if got := other.posted(); len(got) != 1 {
+		t.Errorf("nothing more once it is asleep, posts = %v", got)
+	}
+}
+
+func TestAnotherAwakeModelKeepsItsFootprintInTheStateUntilItSleeps(t *testing.T) {
+	state := ServerState{
+		FixedModel:               vllmModel14,
+		LoadedModels:             []string{vllmModel14, vllmModel8},
+		LoadedModelFootprintsMiB: map[string]int64{vllmModel14: 12_000, vllmModel8: 6_000},
+		ModelStates:              map[string]string{vllmModel14: awakeState, vllmModel8: awakeState},
+	}
+	restrictToFixedModel(&state)
+	if state.LoadedModelFootprintsMiB[vllmModel8] != 6_000 || len(state.LoadedModels) != 1 || len(state.ModelStates) != 1 {
+		t.Errorf("the awake model's memory stays visible, not its offer: %+v", state)
+	}
+
+	asleep := ServerState{
+		FixedModel:               vllmModel14,
+		LoadedModelFootprintsMiB: map[string]int64{vllmModel14: 12_000, vllmModel8: 6_000},
+		ModelStates:              map[string]string{vllmModel14: awakeState, vllmModel8: "asleep"},
+	}
+	restrictToFixedModel(&asleep)
+	if _, held := asleep.LoadedModelFootprintsMiB[vllmModel8]; held || asleep.LoadedModelFootprintsMiB[vllmModel14] != 12_000 {
+		t.Errorf("a sleeping model's footprint is dropped: %v", asleep.LoadedModelFootprintsMiB)
+	}
+}
+
+const awakeState = string(engine.StateAwake)
