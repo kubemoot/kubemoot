@@ -108,7 +108,12 @@ const (
 // callsKeptNote is said on every tool that reads a key: a finding's calls are kept with their results.
 const callsKeptNote = "Every call of a finding is kept: its result under the key on its [CALL ...] line, and the " +
 	"call itself (the program of execute_code, the query, the parameters) under that key followed by .call " +
-	"(the call= key); read both like any result."
+	"(the call= key); read both like any result. A call line carries no data; a [RESULT] block after it holds " +
+	"the same data as the stored result under its key, an [EMPTY RESULT] block means the call succeeded and " +
+	"returned nothing, and a [FAILED RESULT] block is the error text of a failed call. args= may end with " +
+	"\"(args cut at <n> of <m> chars)\": the call ran with the full arguments. A finding from an agent that " +
+	"stores nothing has [CALL tool=<tool> ... stored=no] lines with no key: its [RESULT] block is the only " +
+	"place the result exists, and a [NOT STORED ...] line marks a result nobody can read."
 
 // The text read tools are served under both names while the old names are retired: the
 // workspace_* tool is the one to use, and the artifact_* tool is the same handler and says so.
