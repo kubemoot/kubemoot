@@ -13,6 +13,7 @@ package coordchaos
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sync/atomic"
 	"time"
@@ -38,6 +39,9 @@ type NATSBus struct {
 type watcher struct {
 	cons      jetstream.Consumer
 	ctx       jetstream.ConsumeContext
+	stream    jetstream.Stream
+	subject   string
+	from      time.Time // messages the stream stored before this are not the consumer's to read
 	processed atomic.Uint64
 }
 
@@ -75,7 +79,17 @@ func (b *NATSBus) watch(ctx context.Context, stream, subject string, since time.
 	if err != nil {
 		return nil, fmt.Errorf("reading stream %s: %w", stream, err)
 	}
-	w := &watcher{cons: cons}
+	w := &watcher{cons: cons, subject: subject, from: since}
+	if w.stream, err = b.js.Stream(ctx, stream); err != nil {
+		return nil, fmt.Errorf("reading stream %s: %w", stream, err)
+	}
+	if since.IsZero() {
+		info, err := cons.Info(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("reading stream %s: %w", stream, err)
+		}
+		w.from = info.Created
+	}
 	w.ctx, err = cons.Consume(func(m jetstream.Msg) {
 		h(m)
 		if md, err := m.Metadata(); err == nil {
@@ -143,8 +157,7 @@ func (b *NATSBus) onMsg(m jetstream.Msg) {
 }
 
 // CatchUp returns once both consumers have handled everything their streams hold for the
-// crew: the server has nothing pending for them and the handler reached the last
-// sequence the server delivered.
+// crew: the handler reached the last message the stream stored on the crew's subjects.
 func (b *NATSBus) CatchUp(ctx context.Context) error {
 	for _, w := range []*watcher{b.events, b.discuss} {
 		if err := w.caughtUp(ctx); err != nil {
@@ -154,12 +167,16 @@ func (b *NATSBus) CatchUp(ctx context.Context) error {
 	return nil
 }
 
+// caughtUp waits for the handler to reach the stream's last stored message on the
+// subject. The stream is the authority on what was written: the consumer's own pending
+// count lags a publish, so a write acknowledged just before the call could read as nothing
+// left to handle.
 func (w *watcher) caughtUp(ctx context.Context) error {
 	tick := time.NewTicker(25 * time.Millisecond)
 	defer tick.Stop()
 	for {
-		info, err := w.cons.Info(ctx)
-		if err == nil && info.NumPending == 0 && w.processed.Load() >= info.Delivered.Stream {
+		last, err := w.lastToRead(ctx)
+		if err == nil && w.processed.Load() >= last {
 			return nil
 		}
 		select {
@@ -168,6 +185,22 @@ func (w *watcher) caughtUp(ctx context.Context) error {
 		case <-tick.C:
 		}
 	}
+}
+
+// lastToRead is the sequence of the newest message on the subject that this consumer is
+// to read, 0 when there is none.
+func (w *watcher) lastToRead(ctx context.Context) (uint64, error) {
+	msg, err := w.stream.GetLastMsgForSubject(ctx, w.subject)
+	if errors.Is(err, jetstream.ErrMsgNotFound) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	if msg.Time.Before(w.from) {
+		return 0, nil
+	}
+	return msg.Sequence, nil
 }
 
 // LeaseHolder returns the pod name stored under the thread's lease key.
