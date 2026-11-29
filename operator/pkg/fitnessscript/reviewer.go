@@ -21,27 +21,32 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+
+	"github.com/kubemoot/kubemoot/operator/pkg/bus"
 )
 
+// The kinds of work, from the bus contract's generated vocabulary (work.json).
 const (
 	// WorkFactCheck is the kind of work whose agents check the workers' findings
 	// against the stored results and the live source.
-	WorkFactCheck = "fact-check"
-
-	// workReviewLegacy is the old word for fact-check. A message or a scenario from
-	// before the rename may still carry it; it reads as fact-check for one release.
-	workReviewLegacy = "review"
+	WorkFactCheck = string(bus.WorkFactCheck)
 
 	// WorkGather is the kind of work whose agents find facts with their tools.
-	WorkGather = "gather"
+	WorkGather = string(bus.WorkGather)
 )
 
-// workWords is the vocabulary of kinds of work (work.json in the bus contract).
-var workWords = []string{WorkGather, "calculate", WorkFactCheck, "answer", "triage"}
+// workWords is the vocabulary a scenario or an agent may declare: every word of the
+// contract but the old word for fact-check.
+var workWords = []string{
+	WorkGather, string(bus.WorkCalculate), WorkFactCheck, string(bus.WorkAnswer), string(bus.WorkTriage),
+}
 
-// NormalizeWork reads the old word for fact-check as fact-check.
+// NormalizeWork is the one place the old word for fact-check, review, is read as
+// fact-check; the contract keeps it for one release so a message from an older agent
+// still reads. Surrounding space and case are ignored, as the agent runtime ignores them.
 func NormalizeWork(word string) string {
-	if word == workReviewLegacy {
+	word = strings.ToLower(strings.TrimSpace(word))
+	if word == string(bus.WorkReview) {
 		return WorkFactCheck
 	}
 	return word

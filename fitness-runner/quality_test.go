@@ -119,6 +119,16 @@ func TestWriteResultCountsAndKeysByBuildAndWork(t *testing.T) {
 	}
 }
 
+func TestFactCheckEvidenceIsNeverWrittenUnderTheOldWord(t *testing.T) {
+	kv := newFakeKV()
+	if err := writeResult(kv, "b", bus.WorkFactCheck, true, t0, "x"); err != nil {
+		t.Fatal(err)
+	}
+	if _, old := kv.data[bus.KeyToken("b")+".review"]; old {
+		t.Error("fact-check evidence is never written under the old word")
+	}
+}
+
 func TestWriteResultKeepsEachKindOfWorkSeparate(t *testing.T) {
 	kv := newFakeKV()
 	_ = writeResult(kv, "b", bus.WorkFactCheck, true, t0, "x")

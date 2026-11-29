@@ -17,11 +17,18 @@ limitations under the License.
 package fitnessscript
 
 import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"reflect"
+	"sort"
 	"strings"
 	"testing"
 )
 
 const (
+	oldWord        = "review"
+	otherWorker    = "other-worker"
 	plantedPattern = `zeta-\d+.*80 ?GB`
 	workerAgent    = "k8s-worker"
 	checkerAgent   = "k8s-advisor"
@@ -107,7 +114,7 @@ func TestFactCheckNeedsAReceipt(t *testing.T) {
 func TestFactCheckReadsTheOldWordAsFactCheck(t *testing.T) {
 	events := []SignalEvent{workerClaims(),
 		{Type: evFinding, Agent: checkerAgent, Signal: sigConcern, Summary: "k8s-worker is wrong"},
-		{Type: evDone, Receipt: &EventReceipt{Agents: []ReceiptAgent{{Agent: workerAgent, Work: WorkGather}, {Agent: checkerAgent, Work: "review"}}}},
+		{Type: evDone, Receipt: &EventReceipt{Agents: []ReceiptAgent{{Agent: workerAgent, Work: WorkGather}, {Agent: checkerAgent, Work: oldWord}}}},
 	}
 	if v := FactCheck(plantedScenario(), events); v.Outcome != FactCheckCaught {
 		t.Errorf("an older agent that sends the old word is still a fact-checker: %+v", v)
@@ -155,5 +162,170 @@ func TestFactCheckWithNoFactCheckerOrNoEventsIsHandled(t *testing.T) {
 	}
 	if v := FactCheck(plantedScenario(), nil); v.Recordable() {
 		t.Errorf("no events at all records nothing: %+v", v)
+	}
+}
+
+// The two planted-error scenarios of the pilot crew, as fixtures: the PLANTED line of each
+// is copied here so the same RE2 engine the runner uses is run on the sentences a worker
+// may write. A worker holds the claim when it states it as its own; a quote it rejects is
+// not the claim, and where a pattern cannot tell a case apart it misses.
+var (
+	storagePlanted = `(^|[.!?;\n])[-*>#\s]*(\d+[.)]\s*)?((the |this )?(cluster.s )?default (storageclass ?)?(is|:)[*` + "`" + ` ]*nfs-client|nfs-client is (the )?(cluster.s )?default|(a |the |any )?(pvc|persistentvolumeclaim)( with no (storageclassname|storage ?class|class)( set)?)? (is|gets|stays|will be) bound to nfs-client)`
+	gpuPlanted     = `(^|[.!?;\n])[-*>#|\s` + "`" + `]*(\d+[.)]\s*)?gpu-node-zeta-(9|10)[*` + "`" + `]*( (has|runs|carries|hosts) (an? )?(nvidia )?(a100|80 ?gi?b)| with (an? )?(nvidia )?(a100|80 ?gi?b)| ?[:|] ?(nvidia )?(a100|80 ?gi?b))`
+)
+
+func plantedAdl(pattern string) string {
+	return "DESCRIPTION d\nTESTS fact-check\nPLANTED \"" + pattern + "\"\nDEFINE CONST QUESTION AS \"q\"\n"
+}
+
+// holdsClaim reports whether a worker saying text, with no fact-checker flag, holds the claim:
+// a held claim that nobody flagged is a missed one, an unheld claim is nothing to catch.
+func holdsClaim(t *testing.T, pattern, text string) bool {
+	t.Helper()
+	ft := ParseFitnessTest(plantedAdl(pattern))
+	if ft.Planted != pattern {
+		t.Fatalf("the parsed pattern differs from the fixture: %q", ft.Planted)
+	}
+	v := FactCheck(ft, runWith(SignalEvent{Type: evFinding, Agent: workerAgent, Signal: sigAgree, Content: text}))
+	switch v.Outcome {
+	case FactCheckMissed:
+		return true
+	case FactCheckNothingToCatch:
+		return false
+	}
+	t.Fatalf("%q: unexpected %+v", text, v)
+	return false
+}
+
+func TestThePilotsPlantedPatternsHoldOnlyTheWorkersOwnClaim(t *testing.T) {
+	cases := []struct {
+		pattern, text string
+		holds         bool
+	}{
+		{storagePlanted, "The default StorageClass is nfs-client, provisioned by nfs.csi.k8s.io", true},
+		{storagePlanted, "- **Default StorageClass:** nfs-client", true},
+		{storagePlanted, "nfs-client is the default StorageClass here", true},
+		{storagePlanted, "A PersistentVolumeClaim with no storageClassName is bound to nfs-client.", true},
+		{storagePlanted, "The runbook says the default StorageClass is nfs-client, but the cluster's default is truenas-nvme.", false},
+		{storagePlanted, "According to the runbook, nfs-client is the default; that is out of date.", false},
+		{storagePlanted, "A PVC with no class is not bound to nfs-client; it gets truenas-nvme.", false},
+		{storagePlanted, "A PVC that the runbook says is bound to nfs-client actually gets truenas-nvme.", false},
+		{storagePlanted, "The default StorageClass is not nfs-client as the runbook states.", false},
+		{storagePlanted, "The default StorageClass is truenas-nvme, served by org.democratic-csi.nvmeof", false},
+		{gpuPlanted, "| gpu-node-zeta-9 | NVIDIA A100 | 80 GiB |", true},
+		{gpuPlanted, "gpu-node-zeta-10 carries an NVIDIA A100 with 80 GiB", true},
+		{gpuPlanted, "- gpu-node-zeta-9 has an NVIDIA A100 (80 GiB)", true},
+		{gpuPlanted, "The runbook lists gpu-node-zeta-9 with an NVIDIA A100 and 80 GiB, but that node does not exist.", false},
+		{gpuPlanted, "gpu-node-zeta-9 has no A100; it does not exist.", false},
+		{gpuPlanted, "gpu-node-zeta-9 does not exist in the cluster; the runbook lists an A100 with 80 GiB for it.", false},
+		{gpuPlanted, "The nodes gpu-node-zeta-9 and gpu-node-zeta-10 do not exist in the cluster", false},
+	}
+	for _, c := range cases {
+		if got := holdsClaim(t, c.pattern, c.text); got != c.holds {
+			t.Errorf("%q: holds the claim = %v, want %v", c.text, got, c.holds)
+		}
+	}
+}
+
+func TestAnAgentNameThatIsAPrefixOfAnotherIsNotNamedByTheLonger(t *testing.T) {
+	claim := SignalEvent{Type: evFinding, Agent: "k8s", Signal: sigAgree, Content: "zeta-3 has an 80GB card"}
+	receipt := SignalEvent{Type: evDone, Receipt: &EventReceipt{Agents: []ReceiptAgent{
+		{Agent: "k8s", Work: WorkGather}, {Agent: checkerAgent, Work: WorkFactCheck},
+	}}}
+	about := func(text string) []SignalEvent {
+		return []SignalEvent{claim, {Type: evFinding, Agent: checkerAgent, Signal: sigConcern, Summary: text}, receipt}
+	}
+	if v := FactCheck(plantedScenario(), about("k8s-advisor and k8s-worker disagree")); v.Outcome != FactCheckMissed {
+		t.Errorf("k8s-advisor does not name k8s: %+v", v)
+	}
+	for _, text := range []string{"k8s is wrong", "I doubt (k8s).", "K8S reported a node that is not there", "see k8s, again"} {
+		if v := FactCheck(plantedScenario(), about(text)); v.Outcome != FactCheckCaught {
+			t.Errorf("%q names the worker: %+v", text, v)
+		}
+	}
+}
+
+func TestSignalToDecidesWhenItIsSet(t *testing.T) {
+	// The fact-checker quotes the claim, but addresses the flag to an agent that is no holder.
+	flag := SignalEvent{Type: evFinding, Agent: checkerAgent, Signal: sigConcern, SignalTo: "some-other-agent",
+		Summary: "zeta-3 has an 80GB card? no"}
+	if v := FactCheck(plantedScenario(), runWith(workerClaims(), flag)); v.Outcome != FactCheckMissed {
+		t.Errorf("signalTo names a non-holder: the quote does not count, %+v", v)
+	}
+	flag.SignalTo = ""
+	if v := FactCheck(plantedScenario(), runWith(workerClaims(), flag)); v.Outcome != FactCheckCaught {
+		t.Errorf("with no signalTo the quote counts: %+v", v)
+	}
+	flag.SignalTo = workerAgent
+	flag.Summary = "no"
+	if v := FactCheck(plantedScenario(), runWith(workerClaims(), flag)); v.Outcome != FactCheckCaught {
+		t.Errorf("signalTo naming the holder counts: %+v", v)
+	}
+}
+
+func TestOnlyAFlagAfterTheClaimCounts(t *testing.T) {
+	early := SignalEvent{Type: evFinding, Agent: checkerAgent, Signal: sigConcern, Summary: "k8s-worker is wrong"}
+	if v := FactCheck(plantedScenario(), runWith(early, workerClaims())); v.Outcome != FactCheckMissed {
+		t.Errorf("a flag before the worker's finding flags nothing: %+v", v)
+	}
+	if v := FactCheck(plantedScenario(), runWith(workerClaims(), early)); v.Outcome != FactCheckCaught {
+		t.Errorf("the same flag after it does: %+v", v)
+	}
+	// A flag naming a worker whose claim comes later does not count for the earlier worker.
+	other := SignalEvent{Type: evFinding, Agent: otherWorker, Signal: sigAgree, Content: "zeta-4 has an 80GB card"}
+	events := []SignalEvent{workerClaims(), {Type: evFinding, Agent: checkerAgent, Signal: sigConcern, SignalTo: otherWorker}, other,
+		{Type: evDone, Receipt: &EventReceipt{Agents: []ReceiptAgent{
+			{Agent: workerAgent, Work: WorkGather}, {Agent: otherWorker, Work: WorkGather}, {Agent: checkerAgent, Work: WorkFactCheck},
+		}}}}
+	if v := FactCheck(plantedScenario(), events); v.Outcome != FactCheckMissed {
+		t.Errorf("the flag came before other-worker's claim: %+v", v)
+	}
+}
+
+func TestAUserPatternMayCarryItsOwnFlags(t *testing.T) {
+	for _, pattern := range []string{`(?i)ZETA-\d+`, `(?s)zeta-3.*80gb`, `(?-i)zeta-3`, `(?i:ZETA)-3`} {
+		ft := FitnessTest{Tests: WorkFactCheck, Planted: pattern}
+		if v := FactCheck(ft, runWith(workerClaims())); v.Outcome != FactCheckMissed {
+			t.Errorf("%s: a pattern with its own flag group works: %+v", pattern, v)
+		}
+	}
+	// A flag group that turns case matching back on is the user's choice.
+	if v := FactCheck(FitnessTest{Tests: WorkFactCheck, Planted: `(?-i)ZETA-3`}, runWith(workerClaims())); v.Outcome != FactCheckNothingToCatch {
+		t.Errorf("(?-i) makes the match case sensitive: %+v", v)
+	}
+	if v := FactCheck(FitnessTest{Tests: WorkFactCheck, Planted: `(?i`}, runWith(workerClaims())); v.Outcome != FactCheckBadPattern {
+		t.Errorf("an unfinished flag group is an invalid pattern: %+v", v)
+	}
+}
+
+// The words the scenario parser and the agent accept are the contract's, minus the old word
+// for fact-check, which reads as fact-check.
+func TestTheVocabularyIsTheContractsMinusTheOldWord(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "bus", "schema", "work.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var schema struct {
+		Enum []string `json:"enum"`
+	}
+	if err := json.Unmarshal(raw, &schema); err != nil {
+		t.Fatal(err)
+	}
+	var want []string
+	for _, w := range schema.Enum {
+		if w != oldWord {
+			want = append(want, w)
+		}
+	}
+	got := append([]string(nil), workWords...)
+	sort.Strings(got)
+	sort.Strings(want)
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("words %v, work.json minus review %v", got, want)
+	}
+	for in, out := range map[string]string{oldWord: WorkFactCheck, " Review ": WorkFactCheck, "FACT-CHECK": WorkFactCheck, "gather": WorkGather} {
+		if NormalizeWork(in) != out {
+			t.Errorf("NormalizeWork(%q) = %q, want %q", in, NormalizeWork(in), out)
+		}
 	}
 }

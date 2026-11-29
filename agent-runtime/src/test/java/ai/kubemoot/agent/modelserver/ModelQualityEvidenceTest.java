@@ -24,6 +24,15 @@ class ModelQualityEvidenceTest {
     }
 
     @Test
+    void evidenceKeptUnderTheOldWordForFactCheckIsNotRead() {
+        var oldKey = "hf_3aQwen_2fQwen3_2e8-27B_40abc_23awq.review";
+        var evidence = new ModelQualityEvidence(() -> Map.of(oldKey, new Evidence(12, 12)), () -> 0L, Runnable::run);
+        evidence.of(BUILD, "fact-check");
+        assertTrue(evidence.of(BUILD, "fact-check").isEmpty(),
+                "an entry keyed review was measured by another rule of rightness and is left unused");
+    }
+
+    @Test
     void aSnapshotAnswersWithoutReadingPerCallAndRefreshesAfterTheInterval() {
         var reads = new AtomicInteger();
         var now = new AtomicLong(1_000_000L);

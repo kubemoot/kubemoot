@@ -99,7 +99,7 @@ func FactCheck(ft FitnessTest, events []SignalEvent) FactCheckVerdict {
 			fmt.Sprintf("fact-checker %s flagged %s, whose finding held the planted claim", checker, worker)}
 	}
 	return FactCheckVerdict{FactCheckMissed,
-		fmt.Sprintf("%s reported the planted claim and no fact-checker flagged it", strings.Join(holders, ", "))}
+		fmt.Sprintf("%s reported the planted claim and no fact-checker flagged it", strings.Join(sortedNames(holders), ", "))}
 }
 
 // agentsOfWork is the set of agents of the receipt whose work is the given kind.
@@ -113,51 +113,82 @@ func agentsOfWork(receipt *EventReceipt, work string) map[string]bool {
 	return out
 }
 
-// plantedHolders lists, sorted, the workers one of whose findings matched the pattern.
-func plantedHolders(events []SignalEvent, workers map[string]bool, re *regexp.Regexp) []string {
-	seen := map[string]bool{}
-	for _, ev := range events {
+// plantedHolders maps each worker one of whose findings matched the pattern to the
+// position of its first such finding. The text matched is what the worker's finding
+// says, its content and its summary; a finding that echoes a tool's output counts
+// with it, since the two are not told apart in the stream.
+func plantedHolders(events []SignalEvent, workers map[string]bool, re *regexp.Regexp) map[string]int {
+	first := map[string]int{}
+	for i, ev := range events {
+		if _, held := first[ev.Agent]; held {
+			continue
+		}
 		if ev.Type == eventFinding && workers[ev.Agent] && re.MatchString(eventText(ev)) {
-			seen[ev.Agent] = true
+			first[ev.Agent] = i
 		}
 	}
-	out := make([]string, 0, len(seen))
-	for name := range seen {
+	return first
+}
+
+// sortedNames lists the keys of m in name order.
+func sortedNames(m map[string]int) []string {
+	out := make([]string, 0, len(m))
+	for name := range m {
 		out = append(out, name)
 	}
 	sort.Strings(out)
 	return out
 }
 
-// flaggedBy finds a finding of a fact-checker that disputes a holder: a concern,
-// question or block that is addressed to the holder, names it, or quotes the
-// planted claim.
+// flaggedBy finds a finding of a fact-checker that disputes a holder after the
+// holder's first finding that held the claim: a concern, question or block that is
+// addressed to the holder, names it, or quotes the planted claim.
 func flaggedBy(
-	events []SignalEvent, checkers map[string]bool, holders []string, re *regexp.Regexp,
+	events []SignalEvent, checkers map[string]bool, holders map[string]int, re *regexp.Regexp,
 ) (checker, worker string, ok bool) {
-	for _, ev := range events {
+	for i, ev := range events {
 		if ev.Type != eventFinding || !checkers[ev.Agent] || !hasTerm(flagSignals, ev.Signal) {
 			continue
 		}
-		if w, hit := namedHolder(ev, holders, re); hit {
+		if w, hit := namedHolder(ev, i, holders, re); hit {
 			return ev.Agent, w, true
 		}
 	}
 	return "", "", false
 }
 
-// namedHolder reports which holder a flagging finding is about.
-func namedHolder(ev SignalEvent, holders []string, re *regexp.Regexp) (string, bool) {
-	text := strings.ToLower(eventText(ev))
-	for _, h := range holders {
-		if ev.SignalTo == h || strings.Contains(text, strings.ToLower(h)) {
+// namedHolder reports which holder, flagged before event position at, a flagging
+// finding is about. When the finding is addressed to an agent (signalTo) that
+// decides: it counts only if the agent is a holder. Otherwise a holder named in the
+// text on a name boundary counts, and so does a quote of the planted claim.
+func namedHolder(ev SignalEvent, at int, holders map[string]int, re *regexp.Regexp) (string, bool) {
+	if ev.SignalTo != "" {
+		first, held := holders[ev.SignalTo]
+		return ev.SignalTo, held && first < at
+	}
+	names := sortedNames(holders)
+	text := eventText(ev)
+	for _, h := range names {
+		if holders[h] < at && namesAgent(text, h) {
 			return h, true
 		}
 	}
-	if re.MatchString(eventText(ev)) {
-		return holders[0], true
+	if re.MatchString(text) {
+		for _, h := range names {
+			if holders[h] < at {
+				return h, true
+			}
+		}
 	}
 	return "", false
+}
+
+// namesAgent reports whether text names the agent as a whole word: an agent name
+// that is a prefix of another (k8s and k8s-advisor) is not named by the longer one.
+func namesAgent(text, agent string) bool {
+	const nameChar = `A-Za-z0-9_-`
+	re := regexp.MustCompile(`(?i)(^|[^` + nameChar + `])` + regexp.QuoteMeta(agent) + `([^` + nameChar + `]|$)`)
+	return re.MatchString(text)
 }
 
 // eventText is what a finding says: its content and its summary.
