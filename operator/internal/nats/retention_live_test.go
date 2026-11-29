@@ -11,46 +11,21 @@ You may obtain a copy of the License at
 package nats
 
 import (
-	"fmt"
-	"net"
-	"os/exec"
 	"testing"
 	"time"
 
 	"github.com/nats-io/nats.go"
 
 	"github.com/kubemoot/kubemoot/operator/internal/retention"
+	"github.com/kubemoot/kubemoot/operator/pkg/natsconn/natstest"
 )
 
-// startServer runs a throwaway nats-server with JetStream and returns its URL. The test
-// is skipped when no nats-server binary is on the PATH.
+// startServer runs a throwaway in-process NATS server with JetStream and returns its URL.
 func startServer(t *testing.T) string {
 	t.Helper()
-	bin, err := exec.LookPath("nats-server")
-	if err != nil {
-		t.Skip("nats-server is not on the PATH")
-	}
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	port := l.Addr().(*net.TCPAddr).Port
-	_ = l.Close()
-	cmd := exec.Command(bin, "-js", "-a", "127.0.0.1", "-p", fmt.Sprint(port), "-sd", t.TempDir())
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
-	url := fmt.Sprintf("nats://127.0.0.1:%d", port)
-	for i := 0; i < 50; i++ {
-		if c, err := nats.Connect(url); err == nil {
-			c.Close()
-			return url
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
-	t.Fatal("nats-server did not start")
-	return ""
+	// In process, on a port the server picks itself: a port found free and handed to a
+	// separate process can be taken by another test binary before the server binds it.
+	return natstest.Start(t, natstest.Options{JetStream: true}).URL
 }
 
 func TestKVEntriesListsOnlyThePrefixWithItsWriteTime(t *testing.T) {
@@ -102,20 +77,29 @@ func TestPurgeStreamBeforeRemovesOnlyOldMessagesOfTheSubject(t *testing.T) {
 	if _, err := js.AddStream(&nats.StreamConfig{Name: "KUBEMOOT_DISCUSS", Subjects: []string{"kubemoot.discuss.>"}}); err != nil {
 		t.Fatal(err)
 	}
-	pub := func(subject string, n int) {
+	pub := func(subject string, n int) (last uint64) {
 		for i := 0; i < n; i++ {
-			if _, err := js.Publish(subject, []byte("m")); err != nil {
+			ack, err := js.Publish(subject, []byte("m"))
+			if err != nil {
 				t.Fatal(err)
 			}
+			last = ack.Sequence
 		}
+		return last
 	}
 	mine, other := "kubemoot.discuss.ns.a.general.t1", "kubemoot.discuss.ns.b.general.t1"
 	pub(mine, 3)
 	pub(other, 2)
-	time.Sleep(1500 * time.Millisecond)
-	cutoff := time.Now()
-	time.Sleep(200 * time.Millisecond)
-	pub(mine, 2)
+	// The cutoff sits just before the time the server stored the first newer message: the
+	// old ones are before it and the new ones after it, whatever the pace of the machine.
+	// Publishes are acknowledged one after another, so the old ones are microseconds older.
+	first := pub(mine, 1)
+	stored, err := js.GetMsg("KUBEMOOT_DISCUSS", first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cutoff := stored.Time.Add(-time.Nanosecond)
+	pub(mine, 1)
 
 	p := NewPublisher(url)
 	defer p.Close()
