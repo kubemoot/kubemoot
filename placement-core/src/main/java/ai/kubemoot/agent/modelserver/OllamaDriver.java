@@ -76,4 +76,11 @@ public class OllamaDriver implements EngineDriver {
     public boolean release(String endpoint, String model) {
         return control != null && control.unload(endpoint, model);
     }
+
+    @Override
+    public void keepResident(ServerState server, String model) {
+        if (control != null) {
+            control.keepResident(server.endpoint(), model);
+        }
+    }
 }

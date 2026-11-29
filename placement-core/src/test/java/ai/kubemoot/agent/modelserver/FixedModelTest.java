@@ -67,6 +67,11 @@ class FixedModelTest {
             calls.add("unload " + model);
             return true;
         }
+
+        @Override
+        public void keepResident(String endpoint, String model) {
+            calls.add("keep " + model);
+        }
     }
 
     @Test
@@ -167,5 +172,52 @@ class FixedModelTest {
         assertEquals(selector.driver().costProfile(), d.costProfile());
         assertEquals(selector.driver().hasFreeCapacity(fixed, 0), d.hasFreeCapacity(fixed, 0));
         assertEquals(selector.driver().hasFreeCapacity(fixed, 9), d.hasFreeCapacity(fixed, 9));
+    }
+
+    private static List<String> callsAfterOneCallOn(ServerState state, String model) {
+        RecordingControl control = new RecordingControl();
+        ServerSelector selector = new ServerSelector(null, new ObjectMapper(), null, null, new OllamaDriver(control));
+        selector.useStatesForTest(List.of(state));
+        selector.recordCallOutcome(state.name(), model, 500L, true);
+        return control.calls;
+    }
+
+    @Test
+    void everyCallOnAFixedOllamaServerKeepsItsModelResident() {
+        assertEquals(List.of("keep " + PINNED), callsAfterOneCallOn(server("ollama", PINNED), PINNED),
+                "the chat call reset the expiry, so keep_alive -1 is sent again");
+    }
+
+    @Test
+    void aFailedCallOnAFixedOllamaServerKeepsItResidentToo() {
+        RecordingControl control = new RecordingControl();
+        ServerSelector selector = new ServerSelector(null, new ObjectMapper(), null, null, new OllamaDriver(control));
+        selector.useStatesForTest(List.of(server("ollama", PINNED)));
+        selector.recordCallOutcome("rig", PINNED, 500L, false);
+        assertEquals(List.of("keep " + PINNED), control.calls);
+    }
+
+    @Test
+    void aCallOnASwappableOllamaServerSendsNoKeepAlive() {
+        assertTrue(callsAfterOneCallOn(server("ollama", null), PINNED).isEmpty());
+    }
+
+    @Test
+    void aCallOnAFixedVllmServerSendsNoKeepAlive() {
+        assertTrue(callsAfterOneCallOn(server("vllm", PINNED), PINNED).isEmpty(),
+                "a woken vLLM model stays awake: nothing resets it");
+    }
+
+    @Test
+    void aCallForAModelTheFixedServerDoesNotOfferSendsNothing() {
+        assertTrue(callsAfterOneCallOn(server("ollama", PINNED), OTHER).isEmpty());
+    }
+
+    @Test
+    void theKeepAliveRequestCarriesMinusOneAndNothingElseDoes() throws Exception {
+        OllamaModelControl control = new OllamaModelControl(new ObjectMapper());
+        assertEquals("{\"model\":\"m\",\"keep_alive\":-1}", control.body("m", -1));
+        assertEquals("{\"model\":\"m\",\"keep_alive\":0}", control.body("m", true));
+        assertEquals("{\"model\":\"m\"}", control.body("m", false));
     }
 }
