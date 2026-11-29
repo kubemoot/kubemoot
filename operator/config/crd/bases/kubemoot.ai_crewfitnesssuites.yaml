@@ -140,10 +140,11 @@ spec:
               perIterationTimeout:
                 default: 10m
                 description: |-
-                  PerIterationTimeout caps the wall-clock for a single iteration's
-                  CrewFitness CR. If an iteration doesn't reach a terminal phase
-                  within this duration the reconciler records an error result for
-                  that iteration and continues. Default 10m.
+                  PerIterationTimeout is a safety net: the wall-clock limit for a single
+                  iteration's CrewFitness CR, multiplied by the time scale. An iteration still
+                  running past it is stopped (its Job is deleted) and recorded as an Error that
+                  says it timed out and names the limit; the suite moves on. A normal iteration
+                  ends at the scenario's own MAX_DURATION and never reaches it. Default 10m.
                 type: string
               purgeMemory:
                 default: true
