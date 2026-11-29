@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { errorOnFailure, loadingOnStart } from '#lib/client/refresh-state.js';
 	import { modelServerStatus } from '#lib/resource-status.js';
+	import { healthNote, healthRows } from '#lib/engine-health.js';
 	import { onMount } from 'svelte';
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
@@ -62,6 +63,15 @@
 
 	const status = $derived(modelServerStatus(server?.status));
 
+	// "3 min ago" keeps up with the clock, not only with a refresh of the server.
+	let nowMs = $state(Date.now());
+	$effect(() => {
+		const tick = setInterval(() => (nowMs = Date.now()), 30_000);
+		return () => clearInterval(tick);
+	});
+	const healthFigures = $derived(healthRows(server?.status?.health, nowMs));
+	const healthLine = $derived(healthNote(server?.status?.health, nowMs));
+
 	const capacity = $derived(server?.status?.capacity);
 	const calibration = $derived(server?.status?.calibration);
 	const calibrationTable = $derived(calibrationRows(calibration));
@@ -108,6 +118,17 @@
 					<InfoRow label="Phase" value={server.status?.phase} />
 					<InfoRow label="Message" value={server.status?.message} />
 				</Section>
+
+				{#if healthFigures.length > 0 || healthLine}
+					<Section title="Engine health">
+						{#each healthFigures as row (row.label)}
+							<InfoRow label={row.label} value={row.value} />
+						{/each}
+						{#if healthLine}
+							<InfoRow label="Health" value={healthLine} />
+						{/if}
+					</Section>
+				{/if}
 
 				{#if server.status?.serverInfo}
 					<Section title="Server Info">

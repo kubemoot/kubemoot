@@ -2,6 +2,7 @@
 	import { formatBytes, formatMiB } from '#lib/format.js';
 	import { acceleratorMemoryTotalMiB, acceleratorMemoryUsedMiB, loadedAcceleratorMemory } from '#lib/accelerator-capacity.js';
 	import { modelServerStatus } from '#lib/resource-status.js';
+	import { healthNote, healthRows } from '#lib/engine-health.js';
 	import { resolve } from '$app/paths';
 	import type { ModelServer, ModelServerLoadedModel } from '#lib/types/kubemoot.js';
 	import ResourceCard from './ResourceCard.svelte';
@@ -29,6 +30,10 @@
 	const statusLabel = $derived(server.status?.phase || 'Unknown');
 	const capacity = $derived(server.status?.capacity);
 	const weight = $derived(server.spec.scheduling?.weight);
+	const healthFigures = $derived(healthRows(server.status?.health, now));
+	const healthLine = $derived(healthNote(server.status?.health, now));
+	// A server that is not ready says why in the operator's words: what is missing, or what failed.
+	const notReadyMessage = $derived(server.status?.ready ? undefined : server.status?.message);
 
 	// What is loaded right now, per the operator's latest capacity probe.
 	const baseLoadedModels = $derived<ModelServerLoadedModel[]>(capacity?.loadedModels ?? []);
@@ -118,6 +123,18 @@
 					<span class="label">Version</span>
 					<span class="value">{server.status.serverInfo.version}</span>
 				</div>
+			{/if}
+			{#if notReadyMessage}
+				<p class="note" data-testid="server-message">{notReadyMessage}</p>
+			{/if}
+			{#each healthFigures as row (row.label)}
+				<div class="row" data-testid="server-health">
+					<span class="label">{row.label}</span>
+					<span class="value">{row.value}</span>
+				</div>
+			{/each}
+			{#if healthLine}
+				<p class="note" data-testid="server-health-note">{healthLine}</p>
 			{/if}
 			{#if capacity?.nodeName}
 				<div class="row">
@@ -215,6 +232,7 @@
 		color: var(--color-text-muted);
 	}
 
+	.note,
 	.unavailable {
 		margin: 0;
 		font-size: 0.8rem;
