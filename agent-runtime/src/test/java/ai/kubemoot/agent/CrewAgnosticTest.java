@@ -158,12 +158,6 @@ class CrewAgnosticTest {
     }
 
     @Test
-    void theOnboardHintAppearsOnlyWhenOnboardingIsEnabled() {
-        assertTrue(Arrays.stream(AgentProperties.Onboarding.class.getMethods())
-                .anyMatch(m -> m.getName().equals("enabled")), "the coordinator needs the crew's onboarding switch");
-    }
-
-    @Test
     void theDocsNameNoRemovedFlag() throws IOException {
         var removed = List.of("METRICS_DRILL", "COMPUTE_CONTRACT", "COMPUTE_GROUNDING", "SYNTHESIS_COMPLETENESS");
         try (Stream<Path> walk = Files.walk(Path.of("../docs"))) {

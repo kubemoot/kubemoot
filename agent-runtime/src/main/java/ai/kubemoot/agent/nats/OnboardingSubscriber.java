@@ -55,8 +55,6 @@ public class OnboardingSubscriber {
     // Max chars of the onboarding proposal content published inline.
     private static final int PROPOSAL_CONTENT_CHARS = 5000;
 
-    // Shared doc-URL hint appended to the onboarding prompt when the user supplies
-    // documentation links; %s is the comma-separated URL list.
     private final NatsConnectionProvider natsProvider;
     private final ChatService chatService;
     private final AgentProperties properties;

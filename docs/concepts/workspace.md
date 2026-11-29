@@ -78,7 +78,7 @@ define use the convention's name; the rest sit in the `kubemoot.` namespace.
 | `kubemoot.duration_ms` | How long the call took. |
 | `kubemoot.error` | `true` or `false`. |
 | `kubemoot.bytes` | Size of the stored body. |
-| `kubemoot.rows` | Items in a JSON list, or in the `items` list of a JSON object; for a `kubectl` table the lines below its header (a `#` line, the server's continue token, does not count), counted in code; absent when unknown (other text). |
+| `kubemoot.rows` | Items in a JSON list, or in the `items` list of a JSON object; for an aligned table the lines below its header (a `#` line, the server's continue token, does not count), counted in code; absent when unknown (other text). |
 | `Content-Type` | What the stored body is, decided once when it is stored: `application/json`, `text/csv`, `text/markdown` (a Markdown table), `application/yaml`, `text/plain; profile=aligned-table`, or `text/plain` for anything else. Every reader believes it and looks at the bytes only when it is missing (an object stored before the header existed). See [Content type](#content-type). |
 | `kubemoot.truncated` | `true` only when the result was cut at the size cap. |
 
@@ -277,7 +277,7 @@ and part of one row, because each row ends in a `LABELS` column of 2,000 charact
 agent that has seen no row cannot state a count or a status, and a crew that agrees on that basis
 agrees on nothing.
 
-The runtime now builds a **table preview** in code from the result, for a `kubectl` table (the
+The runtime now builds a **table preview** in code from the result, for an aligned table (the
 profile in [Content type](#content-type); a Markdown table or CSV keeps the head for now):
 
 - the header and the **leading columns** that fit a width of 160 characters (the last column counts

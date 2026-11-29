@@ -3271,15 +3271,15 @@ public class DiscussionOrchestrator {
         return "No agent found information about this topic.";
     }
 
+    private static final String ONBOARD_DOC_HINT =
+            "You can optionally include a documentation URL: `onboard <domain> <docs-url>`";
+
     /**
      * Three-tier gap detection: tool-gap vs tooler-gap vs no gap.
      * Only TOOLER agrees count — researcher agrees don't prevent gap detection.
      * Appends onboarding hints to the response when a gap is detected and the crew has onboarding
      * enabled; without it the user is not offered a reply nothing would answer.
      */
-    private static final String ONBOARD_DOC_HINT =
-            "You can optionally include a documentation URL: `onboard <domain> <docs-url>`";
-
     // Visible for testing
     String detectAndAppendGapHint(ThreadState state, String response,
                                            long toolerAgrees, String channel) {
