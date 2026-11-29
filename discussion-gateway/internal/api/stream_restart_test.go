@@ -61,6 +61,20 @@ func (r *restartableNATS) stop() {
 // waits for NATS, continues after the last message it handled, and delivers the answer
 // published once NATS is back, then done. It never ends without a terminal event.
 func TestStreamSurvivesANATSRestartBeforeTheAnswer(t *testing.T) {
+	streamSurvivesARestart(t)
+}
+
+// The same restart with the resume bound and the pull heartbeat short: the link watch must
+// not end a stream whose NATS is back inside the bound.
+func TestStreamSurvivesANATSRestartWithinTheResumeBound(t *testing.T) {
+	oldBound, oldBeat := resumeBound, pullHeartbeat
+	resumeBound, pullHeartbeat = 20*time.Second, 500*time.Millisecond
+	t.Cleanup(func() { resumeBound, pullHeartbeat = oldBound, oldBeat })
+	streamSurvivesARestart(t)
+}
+
+func streamSurvivesARestart(t *testing.T) {
+	t.Helper()
 	nats := newRestartableNATS(t)
 	nc := natsclient.NewClient(nats.srv.ClientURL())
 	if err := nc.Start(); err != nil {
