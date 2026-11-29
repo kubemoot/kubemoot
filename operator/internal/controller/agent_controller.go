@@ -42,6 +42,7 @@ import (
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
 	kubemootnats "github.com/kubemoot/kubemoot/operator/internal/nats"
 	"github.com/kubemoot/kubemoot/operator/pkg/crewscope"
+	"github.com/kubemoot/kubemoot/operator/pkg/fitnessscript"
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
@@ -1087,7 +1088,7 @@ func agentDiscussRelevanceEnvVars(agent *kubemootv1alpha1.Agent) []corev1.EnvVar
 		env = append(env, corev1.EnvVar{Name: "KUBEMOOT_DISCUSS_ROLE", Value: agent.Spec.DiscussRole})
 	}
 	if agent.Spec.Work != "" {
-		env = append(env, corev1.EnvVar{Name: "KUBEMOOT_WORK", Value: agent.Spec.Work})
+		env = append(env, corev1.EnvVar{Name: "KUBEMOOT_WORK", Value: fitnessscript.NormalizeWork(agent.Spec.Work)})
 	}
 	if agent.Spec.TriageSummary != "" {
 		env = append(env, corev1.EnvVar{Name: "KUBEMOOT_TRIAGE_SUMMARY", Value: agent.Spec.TriageSummary})

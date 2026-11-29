@@ -221,10 +221,10 @@ class PlacedCallTest {
         var call = new PlacedCall(SERVER, MODEL, decision(PREDICTION));
         assertFalse(call.snapshot(false).containsKey("work"), "no word is invented before one is set");
 
-        call.work(AgentWork.REVIEW);
+        call.work(AgentWork.FACT_CHECK);
 
-        assertEquals("review", call.snapshot(true).get("work"));
-        assertEquals("review", call.snapshot(false).get("work"));
+        assertEquals("fact-check", call.snapshot(true).get("work"));
+        assertEquals("fact-check", call.snapshot(false).get("work"));
     }
 
     @Test

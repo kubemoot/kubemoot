@@ -35,6 +35,9 @@ type SignalEvent struct {
 	ThreadID    string `json:"threadId,omitempty"`
 	StoodAside  bool   `json:"stood_aside,omitempty"`
 	Error       string `json:"error,omitempty"`
+	// SignalTo is the agent a signal is addressed to (metadata.signalTo), when the
+	// event carries it.
+	SignalTo string `json:"signalTo,omitempty"`
 
 	// Receipt is what the "done" event carries of the thread's receipt: where each
 	// model call ran. Only the fields path coverage reads are kept, so a stored
@@ -337,7 +340,7 @@ func FindSynthesis(events []SignalEvent) string {
 func CountAgreeSignals(events []SignalEvent) int {
 	count := 0
 	for _, ev := range events {
-		if ev.Type == "finding" && ev.Signal == "agree" {
+		if ev.Type == eventFinding && ev.Signal == "agree" {
 			count++
 		}
 	}

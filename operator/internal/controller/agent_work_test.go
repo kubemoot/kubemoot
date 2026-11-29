@@ -45,10 +45,15 @@ func workEnv(work string) map[string]string {
 // A declared work word reaches the runtime as KUBEMOOT_WORK; with none declared
 // the variable is absent, so the runtime derives the word from the discuss role.
 func TestWorkEnv(t *testing.T) {
-	for _, word := range []string{"gather", "calculate", "review", "answer", "triage"} {
+	for _, word := range []string{"gather", "calculate", "fact-check", "answer", "triage"} {
 		if got := workEnv(word)[workEnvName]; got != word {
 			t.Errorf("work %q: env = %q", word, got)
 		}
+	}
+	// The old word for fact-check is accepted for one release and reaches the runtime
+	// as fact-check, so no runtime has to know it.
+	if got := workEnv("review")[workEnvName]; got != "fact-check" {
+		t.Errorf("work review: env = %q, want fact-check", got)
 	}
 	if v, set := workEnv("")[workEnvName]; set {
 		t.Errorf("no work declared must set no env, got %q", v)
@@ -69,14 +74,14 @@ var _ = Describe("Agent spec.work", func() {
 		return u
 	}
 
-	DescribeTable("accepts each of the five words",
+	DescribeTable("accepts each of the five words and the old word for fact-check",
 		func(word string) {
 			u := agent("work-ok-"+word, word)
 			Expect(k8sClient.Create(ctx, u)).To(Succeed())
 			DeferCleanup(func() { _ = k8sClient.Delete(ctx, u) })
 		},
-		Entry("gather", "gather"), Entry("calculate", "calculate"), Entry("review", "review"),
-		Entry("answer", "answer"), Entry("triage", "triage"),
+		Entry("gather", "gather"), Entry("calculate", "calculate"), Entry("fact-check", "fact-check"),
+		Entry("the old word", "review"), Entry("answer", "answer"), Entry("triage", "triage"),
 	)
 
 	DescribeTable("refuses",
@@ -133,7 +138,8 @@ func TestWorkEnumMatchesTheBusSchema(t *testing.T) {
 	if err := json.Unmarshal(schemaBytes, &call); err != nil {
 		t.Fatal(err)
 	}
-	if len(fromCRD) != 5 || !reflect.DeepEqual(fromCRD, call.Enum) {
+	// Five words an agent declares, and the old word for fact-check kept for one release.
+	if len(fromCRD) != 6 || fromCRD[5] != "review" || !reflect.DeepEqual(fromCRD, call.Enum) {
 		t.Fatalf("CRD enum %v, bus schema enum %v", fromCRD, call.Enum)
 	}
 }

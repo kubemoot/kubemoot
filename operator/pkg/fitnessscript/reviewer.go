@@ -23,14 +23,33 @@ import (
 	"strings"
 )
 
-// WorkReview is the kind of work whose agents check other agents' findings.
-const WorkReview = "review"
+const (
+	// WorkFactCheck is the kind of work whose agents check the workers' findings
+	// against the stored results and the live source.
+	WorkFactCheck = "fact-check"
+
+	// workReviewLegacy is the old word for fact-check. A message or a scenario from
+	// before the rename may still carry it; it reads as fact-check for one release.
+	workReviewLegacy = "review"
+
+	// WorkGather is the kind of work whose agents find facts with their tools.
+	WorkGather = "gather"
+)
 
 // workWords is the vocabulary of kinds of work (work.json in the bus contract).
-var workWords = []string{"gather", "calculate", "review", "answer", "triage"}
+var workWords = []string{WorkGather, "calculate", WorkFactCheck, "answer", "triage"}
+
+// NormalizeWork reads the old word for fact-check as fact-check.
+func NormalizeWork(word string) string {
+	if word == workReviewLegacy {
+		return WorkFactCheck
+	}
+	return word
+}
 
 // ValidWork reports whether word is one of the kinds of work.
 func ValidWork(word string) bool {
+	word = NormalizeWork(word)
 	for _, w := range workWords {
 		if w == word {
 			return true
@@ -43,7 +62,7 @@ func ValidWork(word string) bool {
 var signalWord = regexp.MustCompile(`\b(agree|concern|question|block|stand_aside|failure)\b`)
 
 // classifyReviewerSignals matches `a reviewer signals concern OR question OR
-// block`: an agent whose work is review sent one of the listed signals.
+// block`: an agent whose work is fact-check sent one of the listed signals.
 func classifyReviewerSignals(text, lower string) (Assertion, bool) {
 	i := strings.Index(lower, "reviewer")
 	if i < 0 || !strings.Contains(lower[i:], "signals") {
@@ -53,7 +72,7 @@ func classifyReviewerSignals(text, lower string) (Assertion, bool) {
 	return Assertion{Raw: text, Kind: KindReviewerSignals, Terms: signalWord.FindAllString(after, -1)}, true
 }
 
-// evalReviewerSignals passes when an agent whose work is review sent one of the
+// evalReviewerSignals passes when an agent whose work is fact-check sent one of the
 // assertion's signals. Which agents reviewed, and their last signal, come from the
 // receipt on the done event; every finding event of such an agent counts too.
 func evalReviewerSignals(a Assertion, events []SignalEvent) AssertionResult {
@@ -68,7 +87,7 @@ func evalReviewerSignals(a Assertion, events []SignalEvent) AssertionResult {
 	}
 	reviewers := reviewersOf(receipt)
 	if len(reviewers) == 0 {
-		return AssertionResult{Raw: a.Raw, Passed: false, Message: "no agent did the work review"}
+		return AssertionResult{Raw: a.Raw, Passed: false, Message: "no agent did the work fact-check"}
 	}
 	if agent, sig, ok := firstReviewerSignal(a.Terms, reviewers, events); ok {
 		return reviewerPassed(a, agent, sig)
@@ -77,11 +96,11 @@ func evalReviewerSignals(a Assertion, events []SignalEvent) AssertionResult {
 		Message: fmt.Sprintf("no reviewer signalled %s (%d reviewer(s))", strings.Join(a.Terms, ", "), len(reviewers))}
 }
 
-// reviewersOf maps each agent of the receipt whose work is review to its last signal.
+// reviewersOf maps each agent of the receipt whose work is fact-check to its last signal.
 func reviewersOf(receipt *EventReceipt) map[string]string {
 	reviewers := map[string]string{}
 	for _, ag := range receipt.Agents {
-		if ag.Work == WorkReview {
+		if NormalizeWork(ag.Work) == WorkFactCheck {
 			reviewers[ag.Agent] = ag.Signal
 		}
 	}
@@ -104,7 +123,7 @@ func firstReviewerSignal(
 		}
 	}
 	for _, ev := range events {
-		if _, isReviewer := reviewers[ev.Agent]; isReviewer && ev.Type == "finding" && hasTerm(terms, ev.Signal) {
+		if _, isReviewer := reviewers[ev.Agent]; isReviewer && ev.Type == eventFinding && hasTerm(terms, ev.Signal) {
 			return ev.Agent, ev.Signal, true
 		}
 	}
@@ -157,7 +176,7 @@ func WorkBuilds(events []SignalEvent, work string) (builds []string, unknown int
 	}
 	seen := map[string]bool{}
 	for _, c := range receipt.Calls {
-		if c.Work != work {
+		if NormalizeWork(c.Work) != NormalizeWork(work) {
 			continue
 		}
 		if c.Build == nil || c.Build.ID == "" {

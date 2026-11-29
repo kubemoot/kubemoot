@@ -116,7 +116,7 @@ type QualityEvidence struct {
 	// ExploreRate is the chance, in [0.0, 1.0] as a string like qualityBias, that a
 	// call whose kind of work is gather or calculate (work a peer reviews) is placed
 	// on the best-ranked model build that has too little evidence, to gather
-	// some. Never for answer, review or triage. Default "0.05"; "0" turns it off.
+	// some. Never for answer, fact-check or triage. Default "0.05"; "0" turns it off.
 	// A value that does not parse as a number in [0.0, 1.0] is ignored.
 	// +optional
 	// +kubebuilder:validation:MaxLength=8

@@ -21,7 +21,7 @@
     },
     "work": {
       "$ref": "work.json",
-      "description": "The kind of work the call did for the agent: the agent's declared work, or the word derived from its discuss role and phase (gather for a worker in evaluation, review for an analyst, answer for the coordinator, triage for any triage call). The scheduler scores each available model by what was measured for this kind of work."
+      "description": "The kind of work the call did for the agent: the agent's declared work, or the word derived from its discuss role and phase (gather for a worker in evaluation, fact-check for an analyst, answer for the coordinator, triage for any triage call). The scheduler scores each available model by what was measured for this kind of work."
     },
     "at": {
       "type": "integer",

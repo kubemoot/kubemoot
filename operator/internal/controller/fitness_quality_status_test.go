@@ -11,7 +11,7 @@ import (
 )
 
 const (
-	qualityTestWork     = "review"
+	qualityTestWork     = "fact-check"
 	qualityTestScenario = "peer-errors"
 	qualityTestPlain    = "untested-scenario"
 )
@@ -19,7 +19,7 @@ const (
 func TestLoadQualityReadsTheRunnersAnnotation(t *testing.T) {
 	cf := &kubemootv1alpha1.CrewFitness{}
 	job := &batchv1.Job{ObjectMeta: metav1.ObjectMeta{Annotations: map[string]string{
-		fitnessQualityAnnotation: `{"work":"review","builds":["hf:m@r"],"right":true,"recorded":true}`,
+		fitnessQualityAnnotation: `{"work":"fact-check","builds":["hf:m@r"],"right":true,"recorded":true}`,
 	}}}
 	loadQuality(cf, job)
 	q := cf.Status.Quality
