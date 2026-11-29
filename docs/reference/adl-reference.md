@@ -108,6 +108,8 @@ the runner:
 | `synthesis is non-empty` | The synthesis has content. |
 | `synthesis CONTAINS "term"` | The synthesis includes a term. |
 | `synthesis does NOT CONTAIN "term"` | The synthesis excludes a term. |
+| `synthesis MATCHES "<RE2 pattern>"` | The synthesis matches an RE2 pattern, ignoring case. |
+| `synthesis does NOT MATCH "<RE2 pattern>"` | The synthesis does not match the pattern. |
 
 A custom assertion that matches no known pattern and is not a `DEFER` is passed through
 as advisory: recorded but flagged for manual review.

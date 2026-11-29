@@ -118,6 +118,8 @@ ASSERT(synthesis is non-empty)
 | `coordinator produces synthesis` | Non-empty synthesis |
 | `synthesis CONTAINS "term"` | Content includes expected terms |
 | `synthesis does NOT CONTAIN "term"` | Content excludes prohibited terms |
+| `synthesis MATCHES "<RE2 pattern>"` | Content matches the pattern (case-insensitive) |
+| `synthesis does NOT MATCH "<RE2 pattern>"` | Content does not match the pattern |
 | `synthesis is non-empty` | Synthesis exists |
 | `DEFER synthesis <KEYWORD> "<reference>"` | Deferred, crew-judged quality score (see below) |
 

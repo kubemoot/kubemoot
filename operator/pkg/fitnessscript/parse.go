@@ -47,6 +47,10 @@ const (
 	// matching entries, so a gross under-report (e.g. 4 of 141 deployments) falls
 	// below the bound while a few added/removed entries do not.
 	KindSynthesisMatchCount
+	// KindSynthesisMatches / KindSynthesisNotMatches - synthesis matches (or does
+	// NOT match) an RE2 pattern; the pattern form of CONTAINS.
+	KindSynthesisMatches
+	KindSynthesisNotMatches
 	KindDeferred
 	KindCustom
 )
@@ -69,6 +73,7 @@ type Assertion struct {
 	// KindSynthesisContains / KindSynthesisNotContains
 	Terms []string
 
+	// KindSynthesisMatches / KindSynthesisNotMatches - Pattern is the RE2 pattern.
 	// KindSynthesisMatchCount — Pattern is a regex, MinCount the inclusive lower
 	// bound on the number of matches in the synthesis.
 	Pattern  string
@@ -595,8 +600,12 @@ func classifySynthesis(text, lower string) (Assertion, bool) {
 		return Assertion{Raw: text, Kind: KindSynthesisNonEmpty}, true
 	}
 
+	// Keywords are read outside quoted spans, so a pattern or term that holds
+	// the word "times" or "match" never changes the assertion's form.
+	words := strings.ToLower(stripQuoted(text))
+
 	// synthesis matches "<regex>" at least N times — a numeric-bound count check.
-	if strings.Contains(lower, "matches") && strings.Contains(lower, "times") {
+	if strings.Contains(words, "matches") && strings.Contains(words, "times") {
 		pattern := extractFirstQuoted(text)
 		// Read the bound AFTER the quoted regex so a digit inside the pattern is
 		// never mistaken for the count.
@@ -606,6 +615,11 @@ func classifySynthesis(text, lower string) (Assertion, bool) {
 		}
 		minCount := extractFirstInt(strings.ToLower(after))
 		return Assertion{Raw: text, Kind: KindSynthesisMatchCount, Pattern: pattern, MinCount: minCount}, true
+	}
+
+	// synthesis does NOT MATCH "<pattern>" / synthesis MATCHES "<pattern>"
+	if a, ok := classifySynthesisPattern(text, words); ok {
+		return a, true
 	}
 
 	// synthesis does NOT CONTAIN — must be checked before CONTAINS
@@ -621,6 +635,37 @@ func classifySynthesis(text, lower string) (Assertion, bool) {
 	}
 
 	return Assertion{}, false
+}
+
+// classifySynthesisPattern matches `synthesis MATCHES "<pattern>"` and
+// `synthesis does NOT MATCH "<pattern>"`. words is the assertion text outside
+// quoted spans, lowercased.
+func classifySynthesisPattern(text, words string) (Assertion, bool) {
+	kind := KindSynthesisMatches
+	switch {
+	case strings.Contains(words, "not match"):
+		kind = KindSynthesisNotMatches
+	case strings.Contains(words, "matches"):
+	default:
+		return Assertion{}, false
+	}
+	return Assertion{Raw: text, Kind: kind, Pattern: extractFirstQuoted(text)}, true
+}
+
+// stripQuoted removes every double-quoted span from s.
+func stripQuoted(s string) string {
+	var b strings.Builder
+	inQuote := false
+	for _, r := range s {
+		if r == '"' {
+			inQuote = !inQuote
+			continue
+		}
+		if !inQuote {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
 }
 
 // extractFirstQuoted returns the content of the first double-quoted substring in s.
