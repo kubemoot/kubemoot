@@ -1,5 +1,6 @@
 package ai.kubemoot.agent.nats;
 
+import ai.kubemoot.agent.util.Stopwatch;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -23,7 +24,7 @@ public class DiscussionRateLimiter {
 
     private final ConcurrentHashMap<String, AtomicInteger> threadCounts = new ConcurrentHashMap<>();
     private final AtomicInteger minuteCount = new AtomicInteger(0);
-    private final AtomicLong windowStart = new AtomicLong(System.nanoTime());
+    private final AtomicLong windowStart = new AtomicLong(Stopwatch.monotonicMs());
     private final int maxPerMinute;
     private final int maxPerThread;
 
@@ -45,9 +46,9 @@ public class DiscussionRateLimiter {
             return false;
         }
 
-        long now = System.nanoTime();
+        long now = Stopwatch.monotonicMs();
         long start = windowStart.get();
-        if (now - start > RATE_WINDOW_MS * 1_000_000L) {
+        if (now - start > RATE_WINDOW_MS) {
             windowStart.set(now);
             minuteCount.set(1);
             return true;
