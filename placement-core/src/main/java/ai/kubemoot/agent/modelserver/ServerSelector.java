@@ -482,8 +482,8 @@ public class ServerSelector {
 
     private PlacementCostModel.EvictionPlan planOn(ServerState p, String model, long footprintMiB,
                                                     java.util.Map<String, ModelDemand> demand) {
-        long usable = StaticFitPredictor.usableVramMiB(p.totalVramMiB());
         if (p.isFixed()) return null; // a fixed model is never evicted
+        long usable = StaticFitPredictor.usableVramMiB(p.totalVramMiB());
         if (!p.engineFit().budgetsMemory() || !p.ready() || isCircuitOpen(p.name()) || usable < footprintMiB) return null;
         java.util.Map<String, Long> residents = new java.util.HashMap<>(
                 p.loadedModelFootprintsMiB() == null ? java.util.Map.of() : p.loadedModelFootprintsMiB());
@@ -1578,11 +1578,12 @@ public class ServerSelector {
         return out;
     }
 
-    /** Force the cache to refresh on next call. Test-only; not part of normal use. */
+    /** Serves {@code states} as the fresh server-state snapshot. Test-only. */
     void useStatesForTest(List<ServerState> states) {
         cache.set(new CachedSnapshot(states, Instant.now()));
     }
 
+    /** Force the cache to refresh on next call. Test-only; not part of normal use. */
     void invalidateCacheForTest() {
         cache.set(null);
     }

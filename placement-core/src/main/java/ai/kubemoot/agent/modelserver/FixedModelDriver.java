@@ -34,6 +34,9 @@ final class FixedModelDriver implements EngineDriver {
         return engineDriver.expectedWaitSeconds(server, inFlightElapsedSeconds, callSeconds);
     }
 
+    // The other forms of warm, release and ensureReady that EngineDriver defaults end in these
+    // two or answer "nothing to do", so nothing else needs overriding.
+
     @Override
     public void warm(String endpoint, String model) {
         // the fixed model stays resident: nothing to start
@@ -45,37 +48,12 @@ final class FixedModelDriver implements EngineDriver {
     }
 
     @Override
-    public void warm(ServerState server, String model) {
-        // the fixed model stays resident: nothing to start
-    }
-
-    @Override
-    public void warm(ServerState server, String model, String ticketId) {
-        // the fixed model stays resident: nothing to start
-    }
-
-    @Override
-    public boolean release(ServerState server, String model) {
-        return false; // never freed
-    }
-
-    @Override
-    public boolean ensureReady(ServerState server, String model) {
-        return false; // nothing to wake: the call goes straight to the server
-    }
-
-    @Override
-    public boolean ensureReady(ServerState server, String model, String ticketId) {
-        return false;
+    public void keepResident(ServerState server, String model) {
+        engineDriver.keepResident(server, model);
     }
 
     @Override
     public boolean canRelease() {
         return false;
-    }
-
-    @Override
-    public void keepResident(ServerState server, String model) {
-        engineDriver.keepResident(server, model);
     }
 }
