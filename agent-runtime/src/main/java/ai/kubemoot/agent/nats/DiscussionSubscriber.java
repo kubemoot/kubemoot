@@ -194,6 +194,8 @@ public class DiscussionSubscriber {
     // Ensure the artifact Object Store bucket once per process (idempotent create).
 
     private final ScheduledExecutorService scheduler = Executors.newScheduledThreadPool(2);
+    // Visible for testing
+    volatile long heartbeatInitialDelaySeconds = HEARTBEAT_INITIAL_DELAY_SECONDS;
     /**
      * Plans first calls at selection on its own thread, so a plan never queues behind
      * a long-running evaluation and a needed load still overlaps triage.
@@ -927,18 +929,31 @@ public class DiscussionSubscriber {
         }
 
         commitToThread(threadId, conversation);
+        if (explicitlySelected) {
+            // The coordinator named this agent, so triage could only confirm it: a selected agent
+            // never stands aside after it. The turn goes straight to the call the plan at selection made.
+            runMullingPhase(subject, threadId, conversation, 0L, Stopwatch.start());
+            return;
+        }
         String triageGpuLabel = AcceleratorLabels.fromEndpoint(chatService.getTriageEndpoint());
         publishSignal(subject, threadId, "triaging", "Queued for triage assessment",
                 SignalTiming.of(0, System.currentTimeMillis()), NOT_PLACED, plannedTriageModel());
 
         Stopwatch triageStartMs = Stopwatch.start();
-        ChatService.SimpleLlmResult triage = runTriage(subject, threadId, conversation, triageGpuLabel,
-                triageStartMs);
+        ChatService.SimpleLlmResult triage;
+        // An agent queued for an accelerator is alive: it says so, so the coordinator does not
+        // fail it at the triage deadline while it waits its turn.
+        var heartbeat = startHeartbeat(subject, threadId);
+        try {
+            triage = runTriage(subject, threadId, conversation, triageGpuLabel, triageStartMs);
+        } finally {
+            heartbeat.cancel(false);
+        }
         if (triage == null) return;
         var outcome = TriageOutcome.of(triage, SignalTiming.of(triageStartMs.elapsedMs(),
                 triageStartMs.startedAtMs()), triageGpuLabel);
 
-        if (standsAsideAfterTriage(subject, threadId, outcome, explicitlySelected)) return;
+        if (standsAsideAfterTriage(subject, threadId, outcome)) return;
 
         if (triage.modelUse() != null) {
             triageUses.put(threadId, triage.modelUse());
@@ -1003,22 +1018,15 @@ public class DiscussionSubscriber {
 
     /**
      * Publish the stand-aside, naming where triage ran, when the thread closed
-     * during triage or the agent has nothing to add and was not explicitly selected;
-     * true when it did.
+     * during triage or the agent has nothing to add; true when it did.
      */
-    private boolean standsAsideAfterTriage(String subject, String threadId, TriageOutcome outcome,
-                                           boolean explicitlySelected) {
+    private boolean standsAsideAfterTriage(String subject, String threadId, TriageOutcome outcome) {
         if (closedThreads.contains(threadId)) {
             log.info("Thread {} closed during triage - {} standing aside", threadId, properties.agentName());
-        } else if (outcome.nothingToAdd() && !explicitlySelected) {
+        } else if (outcome.nothingToAdd()) {
             log.debug("Agent {} standing aside after triage for thread {} ({}ms)",
                     properties.agentName(), threadId, outcome.timing().inferenceMs());
         } else {
-            if (outcome.nothingToAdd()) {
-                log.info("Agent {} triaged NOTHING_TO_ADD but was coordinator-selected for thread {} - "
-                        + "gathering with tools instead of vetoing on the lightweight model",
-                        properties.agentName(), threadId);
-            }
             return false;
         }
         publishSignal(subject, threadId, SIGNAL_STAND_ASIDE, "", outcome.timing(), outcome.gpuLabel(),
@@ -1369,7 +1377,7 @@ public class DiscussionSubscriber {
             } catch (Exception e) {
                 log.warn("Heartbeat publish failed for {} on thread {}: {}", properties.agentName(), threadId, LogContent.reason(e));
             }
-        }, HEARTBEAT_INITIAL_DELAY_SECONDS, HEARTBEAT_PERIOD_SECONDS, TimeUnit.SECONDS));
+        }, heartbeatInitialDelaySeconds, HEARTBEAT_PERIOD_SECONDS, TimeUnit.SECONDS));
         return heartbeatRef.get();
     }
 

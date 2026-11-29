@@ -609,7 +609,7 @@ class DiscussionSubscriberHelpersTest {
                     new ai.kubemoot.agent.chat.ModelUse("triage-model:4b", "server-c"));
         });
 
-        sub.evaluateSelected(SUBJECT_T1, "t1", "conversation", true);
+        sub.evaluateSelected(SUBJECT_T1, "t1", "conversation", false);
 
         var msgs = published(conn, 2);
         assertEquals("qwen2.5:32b", msgs.get(0).path("metadata").path("modelName").asText(),
@@ -966,7 +966,7 @@ class DiscussionSubscriberHelpersTest {
         when(chat.directChat(any(), anyBoolean(), any())).thenReturn(evaluation);
         var sub = createSubscriberWithConnection(conn, chat);
 
-        sub.evaluateSelected(SUBJECT_T1, "t1", "conversation", true);
+        sub.evaluateSelected(SUBJECT_T1, "t1", "conversation", false);
 
         var agree = lastPublished(conn);
         assertEquals("agree", agree.path("messageType").asText());
@@ -975,6 +975,43 @@ class DiscussionSubscriberHelpersTest {
         assertEquals("triage-model:4b", calls.get(0).path("model").asText(), "the triage call comes first");
         assertEquals("learned", calls.get(1).path("policy").asText());
         assertEquals(List.of("qwen:14b@server-b"), modelsUsed(agree), "the evaluation's own places are unchanged");
+    }
+
+    @Test
+    void aSelectedAgent_skipsTriageAndGoesStraightToItsEvaluation() throws Exception {
+        var conn = mock(Connection.class);
+        var chat = mock(ChatService.class);
+        when(chat.getToolNames()).thenReturn(List.of());
+        var evaluation = new ChatService.ChatResult("c", "the finding", "qwen:14b", "t1", 10, 5, "server-b", "");
+        when(chat.directChat(any(), anyBoolean(), any())).thenReturn(evaluation);
+        var sub = createSubscriberWithConnection(conn, chat);
+
+        sub.evaluateSelected(SUBJECT_T1, "t1", "conversation", true);
+
+        verify(chat, never()).triageChatWithTokens(anyString(), anyString());
+        var types = new java.util.ArrayList<String>();
+        published(conn, 2).forEach(m -> types.add(m.path("messageType").asText()));
+        assertEquals(List.of("evaluating", "agree"), types, "no triaging signal: the coordinator named this agent");
+    }
+
+    @Test
+    void anAgentQueuedInTriage_saysItIsAliveSoTheCoordinatorDoesNotFailItAtTheTriageDeadline() throws Exception {
+        var conn = mock(Connection.class);
+        var chat = mock(ChatService.class);
+        when(chat.getToolNames()).thenReturn(List.of());
+        var sub = createSubscriberWithConnection(conn, chat);
+        sub.heartbeatInitialDelaySeconds = 1;
+        when(chat.triageChatWithTokens(anyString(), anyString())).thenAnswer(inv -> {
+            Thread.sleep(2_200);
+            return new ChatService.SimpleLlmResult("NOTHING_TO_ADD", 5, 1);
+        });
+
+        sub.evaluateSelected(SUBJECT_T1, "t1", "conversation", false);
+
+        var types = new java.util.ArrayList<String>();
+        published(conn, 3).forEach(m -> types.add(m.path("messageType").asText()));
+        assertEquals(List.of("triaging", "heartbeat", "stand_aside"), types,
+                "a heartbeat went out while triage waited");
     }
 
     @Test
