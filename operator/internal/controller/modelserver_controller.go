@@ -314,7 +314,7 @@ func (r *ModelServerReconciler) reconcileOllama(ctx context.Context, server *aiv
 
 	if snap, ok := r.probes.Load(server.Name); ok {
 		if pending := r.holdFixedModel(ctx, server, httpClient, snap.(engine.Snapshot)); pending != "" {
-			return r.updateStatus(ctx, server, false, phaseFixedModelPending, pending)
+			return r.pendingFixedModel(ctx, server, pending)
 		}
 	}
 
@@ -798,6 +798,7 @@ func (r *ModelServerReconciler) publishState(ctx context.Context, server *aiv1al
 	applyContextWindows(&state, server, reported)
 	state.SwitchCostMs = mergeSwitchCosts(state.SwitchCostMs, r.switches.For(server.Name))
 	applyDraining(&state, r.drains.For(server.Name))
+	restrictToFixedModel(&state)
 
 	payload, err := json.Marshal(state)
 	if err != nil {

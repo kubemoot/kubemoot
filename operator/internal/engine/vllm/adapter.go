@@ -125,10 +125,11 @@ func (a *Adapter) Ready(ctx context.Context, spec aiv1alpha1.ModelServerSpec, mo
 		return err
 	}
 	level := spec.SleepLevelOrDefault()
-	// A fixed model is woken when it is asleep and never costs another model its place:
-	// the other servers are left as they are.
+	// Waking the model first puts the other awake models to sleep, also for a fixed model:
+	// the first wake of a server that became fixed is a transition, and the accelerator
+	// may not hold both. Once the fixed model is awake nothing puts it or the rest to sleep.
 	for _, other := range byEndpoint(serversOf(spec)) {
-		if !spec.IsSwappable() || other.endpoint == target.Endpoint {
+		if other.endpoint == target.Endpoint {
 			continue // the target's own server, whatever alias it is asked for by
 		}
 		if err := a.sleepIfAwake(ctx, other, level); err != nil {

@@ -17,6 +17,8 @@ import (
 	"sync"
 	"time"
 
+	ctrl "sigs.k8s.io/controller-runtime"
+
 	aiv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
 	"github.com/kubemoot/kubemoot/operator/internal/engine"
 )
@@ -32,55 +34,107 @@ const (
 	fixedModelRefresh = time.Minute
 )
 
+// Backoff between failed attempts at making a fixed model resident: it starts short and
+// doubles up to a ceiling, and the server is not ready, with the reason, meanwhile.
+const (
+	residencyBackoffStart = 5 * time.Second
+	residencyBackoffMax   = 2 * time.Minute
+	// residencyRequeue is how soon a reconcile looks again while the work runs, so the
+	// server turns ready promptly once it is done.
+	residencyRequeue = 5 * time.Second
+)
+
 // residencyLog tracks the work that makes each fixed model resident, by server name: the
-// attempt in progress, and the failure of the last one.
+// job running (by generation), and the failure of the last one with its backoff. A
+// generation ends when the fixed model changes, so the result of a job of an older
+// generation is dropped; a job that still runs is never joined by a second one.
 type residencyLog struct {
 	mu       sync.Mutex
-	inFlight map[string]bool
-	failures map[string]string
+	now      func() time.Time
+	gen      map[string]int
+	running  map[string]int
+	failures map[string]residencyFailure
 }
 
-// begin marks an attempt on the server started; it is false when one is already running.
-func (l *residencyLog) begin(server string) bool {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if l.inFlight[server] {
-		return false
-	}
-	if l.inFlight == nil {
-		l.inFlight = map[string]bool{}
-	}
-	l.inFlight[server] = true
-	return true
+// residencyFailure is the last failed attempt of a server.
+type residencyFailure struct {
+	message  string
+	attempts int
+	retryAt  time.Time
 }
 
-// finish ends the attempt and records its failure, or clears the last one.
-func (l *residencyLog) finish(server string, err error) {
+func (l *residencyLog) clock() time.Time {
+	if l.now != nil {
+		return l.now()
+	}
+	return time.Now()
+}
+
+// begin starts an attempt on the server and returns its generation. It is false when a
+// job already runs, or the last attempt failed less than its backoff ago. Starting an
+// attempt clears the failure message, since it no longer describes what is happening.
+func (l *residencyLog) begin(server string) (int, bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	delete(l.inFlight, server)
-	if l.failures == nil {
-		l.failures = map[string]string{}
+	if _, busy := l.running[server]; busy {
+		return 0, false
 	}
-	if err != nil {
-		l.failures[server] = err.Error()
+	f, failed := l.failures[server]
+	if failed && l.clock().Before(f.retryAt) {
+		return 0, false
+	}
+	if l.running == nil {
+		l.running = map[string]int{}
+	}
+	l.running[server] = l.gen[server]
+	if failed {
+		f.message = ""
+		l.failures[server] = f
+	}
+	return l.gen[server], true
+}
+
+// finish ends the attempt of generation gen. A result of an older generation is dropped.
+// A failure is recorded with a growing backoff, a success clears the failures.
+func (l *residencyLog) finish(server string, gen int, err error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	delete(l.running, server)
+	if gen != l.gen[server] {
 		return
 	}
-	delete(l.failures, server)
+	if err == nil {
+		delete(l.failures, server)
+		return
+	}
+	if l.failures == nil {
+		l.failures = map[string]residencyFailure{}
+	}
+	f := l.failures[server]
+	f.attempts++
+	f.message = err.Error()
+	f.retryAt = l.clock().Add(min(residencyBackoffStart<<(f.attempts-1), residencyBackoffMax))
+	l.failures[server] = f
 }
 
-// state is whether an attempt runs and the failure of the last one.
+// state is whether a job runs and the failure message of the last attempt.
 func (l *residencyLog) state(server string) (bool, string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return l.inFlight[server], l.failures[server]
+	_, busy := l.running[server]
+	return busy, l.failures[server].message
 }
 
-// forget drops what is known about the server.
+// forget ends the generation: what is known about the server's failures is dropped, and
+// a job that still runs is left to finish (its result is dropped), never joined by a
+// second one.
 func (l *residencyLog) forget(server string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	delete(l.inFlight, server)
+	if l.gen == nil {
+		l.gen = map[string]int{}
+	}
+	l.gen[server]++
 	delete(l.failures, server)
 }
 
@@ -113,34 +167,52 @@ func (r *ModelServerReconciler) holdFixedModel(ctx context.Context, server *aiv1
 // says why the server is not ready: the attempt is in progress, or the last one failed.
 // A model that is already resident holds the server ready.
 func (r *ModelServerReconciler) residencyVerdict(ctx context.Context, server *aiv1alpha1.ModelServer, adapter engine.Adapter, model string, needed bool) string {
-	running, failure := r.residency.state(server.Name)
-	if !running && r.residency.begin(server.Name) {
-		r.spawnResidency(ctx, server.Name, adapter, server.EffectiveSpec(), model)
-		running = true
+	gen, started := r.residency.begin(server.Name)
+	if started {
+		r.spawnResidency(ctx, server.Name, gen, adapter, server.EffectiveSpec(), model)
 	}
+	running, failure := r.residency.state(server.Name)
+	running = running || started // the probe that found it not resident is older than the work
 	switch {
 	case !needed:
 		return ""
-	case failure != "":
-		return fmt.Sprintf("making the fixed model %s resident failed: %s", model, failure)
 	case running:
 		return fmt.Sprintf("making the fixed model %s resident", model)
+	case failure != "":
+		return fmt.Sprintf("making the fixed model %s resident failed: %s", model, failure)
 	}
 	return ""
 }
 
-// spawnResidency asks the engine to make model ready, off the reconcile.
-func (r *ModelServerReconciler) spawnResidency(ctx context.Context, name string, adapter engine.Adapter, spec aiv1alpha1.ModelServerSpec, model string) {
+// spawnResidency asks the engine to make model ready, off the reconcile, on the server's
+// turn: the lifecycle server serves wake and sleep requests of the same accelerator, and
+// two must not interleave.
+func (r *ModelServerReconciler) spawnResidency(ctx context.Context, name string, gen int, adapter engine.Adapter, spec aiv1alpha1.ModelServerSpec, model string) {
 	work := func() {
 		runCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), lifecycleSafetyLimit)
 		defer cancel()
-		r.residency.finish(name, adapter.Ready(runCtx, spec, model))
+		release, err := lifecycleTurns.lock(runCtx, name)
+		if err == nil {
+			err = adapter.Ready(runCtx, spec, model)
+			release()
+		}
+		r.residency.finish(name, gen, err)
 	}
 	if r.Spawn != nil {
 		r.Spawn(work)
 		return
 	}
 	go work()
+}
+
+// pendingFixedModel is the status of a server whose fixed model is being made resident:
+// not ready, looked at again soon.
+func (r *ModelServerReconciler) pendingFixedModel(ctx context.Context, server *aiv1alpha1.ModelServer, message string) (ctrl.Result, error) {
+	result, err := r.updateStatus(ctx, server, false, phaseFixedModelPending, message)
+	if err == nil && (result.RequeueAfter == 0 || result.RequeueAfter > residencyRequeue) {
+		result.RequeueAfter = residencyRequeue
+	}
+	return result, err
 }
 
 // fixedRefreshAfter is the requeue of a reconcile of a fixed Ollama server, shortened so
@@ -150,4 +222,49 @@ func fixedRefreshAfter(server *aiv1alpha1.ModelServer, requeue time.Duration) ti
 		return fixedModelRefresh
 	}
 	return requeue
+}
+
+// restrictToFixedModel leaves only the fixed model in what a server with swappable: false
+// publishes about its models, so a reader that does not know fixedModel (an older runtime)
+// still sees one model there and places nothing else on it.
+func restrictToFixedModel(state *ServerState) {
+	fixed := state.FixedModel
+	if fixed == "" {
+		return
+	}
+	state.LoadedModels = keepFixed(state.LoadedModels, fixed)
+	state.ModelEndpoints = keepFixedKey(state.ModelEndpoints, fixed)
+	state.LoadedModelFootprintsMiB = keepFixedKey(state.LoadedModelFootprintsMiB, fixed)
+	state.AvailableModelFootprintsMiB = keepFixedKey(state.AvailableModelFootprintsMiB, fixed)
+	state.LoadedModelContextLengths = keepFixedKey(state.LoadedModelContextLengths, fixed)
+	state.ModelSpeeds = keepFixedKey(state.ModelSpeeds, fixed)
+	state.ModelBuilds = keepFixedKey(state.ModelBuilds, fixed)
+	state.ModelStates = keepFixedKey(state.ModelStates, fixed)
+	state.SwitchCostMs = keepFixedKey(state.SwitchCostMs, fixed)
+}
+
+func keepFixed(models []string, fixed string) []string {
+	var out []string
+	for _, m := range models {
+		if aiv1alpha1.SameModel(m, fixed) {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+func keepFixedKey[T any](m map[string]T, fixed string) map[string]T {
+	if m == nil {
+		return nil
+	}
+	out := map[string]T{}
+	for k, v := range m {
+		if aiv1alpha1.SameModel(k, fixed) {
+			out[k] = v
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
 }
