@@ -12,9 +12,12 @@ import java.util.Locale;
  * call's kind together at call time. An agent's declared word ({@code Agent.spec.work},
  * {@code KUBEMOOT_WORK}) wins for its own turns. With none, the word comes from the role
  * and the phase it implies: the coordinator composes the answer ({@value #ANSWER}), an
- * analyst acts only in the review phase and fact-checks ({@value #FACT_CHECK}), any other agent works in the
- * evaluation phase ({@value #GATHER}). A triage call is {@value #TRIAGE} for every agent,
- * whatever it declared.</p>
+ * analyst acts only in the review phase and fact-checks ({@value #FACT_CHECK}), any other
+ * agent works in the evaluation phase ({@value #GATHER}). A triage call is {@value #TRIAGE}
+ * for every agent, whatever it declared.</p>
+ *
+ * <p>The Agent CRD and the bus schema also list {@code review}, the old word for fact-check,
+ * for one release; it is read as {@value #FACT_CHECK} and is not part of {@link #WORDS}.</p>
  */
 public final class AgentWork {
 

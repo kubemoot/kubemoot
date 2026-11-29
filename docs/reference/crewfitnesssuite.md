@@ -501,11 +501,13 @@ A scenario can say which kind of work it tests, so a run teaches Kubemoot how we
 
 | What the run shows | The result |
 |--------------------|------------|
-| A worker's finding (an agent whose work is `gather`) matched the pattern, and a fact-checker (work `fact-check`) sent a concern, question or block that names that worker (the finding's `signalTo`, or the worker's name in the text) or quotes the matching claim | Right, for every build that did the work `fact-check` |
+| A worker's finding (an agent whose work is `gather`) matched the pattern, and afterwards a fact-checker (work `fact-check`) sent a concern, question or block about that worker | Right, for every build that did the work `fact-check` |
 | A worker's finding matched and no fact-checker flagged it | Wrong, for the same builds |
 | No worker's finding matched | Nothing is recorded: there was no error to catch. The note says so |
 | The scenario has no `PLANTED` | Nothing is recorded for `fact-check`, and the note says so; content assertions do not judge fact-checking |
 | The pattern is not a valid RE2 pattern | Nothing is recorded, and the note says so |
+
+A flag is about a worker when it is addressed to it (`signalTo`), or, when it has no `signalTo`, when it names the worker as a whole word in its text (`k8s` is not named by `k8s-advisor`) or quotes the matching claim. When a flag has a `signalTo`, that alone decides: a flag addressed to an agent that did not report the claim does not count, whatever it quotes. Only a flag that comes after the worker's finding counts. The text of a worker's finding is its content and its summary; a finding that echoes a tool's output counts with it, because the stream does not tell the two apart. The pattern is added to `(?i)`, so it may carry flag groups of its own.
 
 Every other kind of work keeps the content-assertion rule above.
 
