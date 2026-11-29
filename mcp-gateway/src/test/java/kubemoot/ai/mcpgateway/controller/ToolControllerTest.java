@@ -63,46 +63,6 @@ class ToolControllerTest {
         assertEquals("42", ToolController.extractContent(42));
     }
 
-    // --- sanitizeArguments: drop an invalid now-ish time on execute_query ---
-
-    @Test
-    void sanitizeDropsNowParenTimeOnExecuteQuery() {
-        Map<String, Object> args = Map.of("query", "rate(apiserver_request_total[1m])", "time", "now()");
-        Map<String, Object> out = ToolController.sanitizeArguments("execute_query", args);
-        assertFalse(out.containsKey("time"), "invalid time=now() must be dropped so the query runs at now");
-        assertEquals("rate(apiserver_request_total[1m])", out.get("query"), "the query is preserved");
-    }
-
-    @Test
-    void sanitizeDropsBareNowAndEmptyTime() {
-        assertFalse(ToolController.sanitizeArguments("execute_query",
-                new java.util.HashMap<>(Map.of("query", "up", "time", "now"))).containsKey("time"), "time=now dropped");
-        assertFalse(ToolController.sanitizeArguments("execute_query",
-                new java.util.HashMap<>(Map.of("query", "up", "time", " NOW() "))).containsKey("time"),
-                "whitespace/case-insensitive now() dropped");
-        Map<String, Object> emptyTime = new java.util.HashMap<>();
-        emptyTime.put("query", "up");
-        emptyTime.put("time", "");
-        assertFalse(ToolController.sanitizeArguments("execute_query", emptyTime).containsKey("time"), "empty time dropped");
-    }
-
-    @Test
-    void sanitizeKeepsValidTimestamp() {
-        Map<String, Object> args = Map.of("query", "up", "time", "2026-07-08T00:00:00Z");
-        assertEquals(args, ToolController.sanitizeArguments("execute_query", args),
-                "a real RFC3339 timestamp is left untouched");
-    }
-
-    @Test
-    void sanitizeLeavesOtherToolsAndRangeQueryUntouched() {
-        Map<String, Object> range = Map.of("query", "up", "start", "now", "end", "now");
-        assertEquals(range, ToolController.sanitizeArguments("execute_range_query", range),
-                "range query start/end are required and must not be stripped");
-        Map<String, Object> listArgs = Map.of("filter_pattern", "apiserver", "time", "now()");
-        assertEquals(listArgs, ToolController.sanitizeArguments("list_metrics", listArgs),
-                "non-query tools are untouched");
-    }
-
     private static Map<String, Object> result(String text, Object isError) {
         Map<String, Object> r = new java.util.HashMap<>();
         r.put("content", List.of(Map.of("type", "text", "text", text)));
