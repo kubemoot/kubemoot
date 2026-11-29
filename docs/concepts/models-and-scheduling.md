@@ -63,6 +63,8 @@ of model does not read it yet. The purpose is that quality can later be measured
 work, since one model may gather well and review poorly, and the scheduler can then match a
 model to the work.
 
+One limit applies until finer words exist: all of a coordinator's non-triage calls (mulling, advisory and synthesis) are recorded as `answer`, and a declared word applies to all of an agent's non-triage calls, so data kept per kind of work mixes those calls.
+
 ## The model catalog
 
 The cluster owns its models, not the crews. Every model server reports the models it has, and
