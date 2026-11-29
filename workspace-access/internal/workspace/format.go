@@ -59,7 +59,7 @@ type detector struct {
 var detectors = []detector{
 	{FormatJSON, isJSON},
 	{FormatMarkdownTable, isMarkdownTable},
-	{FormatAlignedTable, isKubectlTable},
+	{FormatAlignedTable, isAlignedTable},
 	{FormatYAML, isYAML},
 	{FormatCSV, isCSV},
 }
@@ -106,7 +106,7 @@ func isMarkdownTable(_ []byte, lines []string) bool {
 	return false
 }
 
-func isKubectlTable(_ []byte, lines []string) bool {
+func isAlignedTable(_ []byte, lines []string) bool {
 	cells := headerCell.FindAllString(lines[0], -1)
 	if len(cells) < 2 {
 		return false

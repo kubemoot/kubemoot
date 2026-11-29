@@ -50,6 +50,9 @@ func mapPromptModuleToAgentRequests(ctx context.Context, cli client.Client, obj 
 		return nil
 	}
 	log := logf.FromContext(ctx)
+	if kind, isDefault := defaultModuleKind(pm); isDefault {
+		return defaultModuleRequests(ctx, cli, kind)
+	}
 	agents := &kubemootv1alpha1.AgentList{}
 	if err := cli.List(ctx, agents, client.InNamespace(pm.Namespace)); err != nil {
 		log.Error(err, "PromptModule propagation: list agents failed", "promptModule", pm.Name)
@@ -79,4 +82,32 @@ func referencesPromptModule(agent *kubemootv1alpha1.Agent, name string) bool {
 		}
 	}
 	return false
+}
+
+// defaultModuleRequests enqueues the Agents of every namespace that are in the kind's mode and
+// have no module of their own for it: the module they are given is the changed default, though
+// no promptRefs lists it.
+func defaultModuleRequests(ctx context.Context, cli client.Client, kind internalKind) []reconcile.Request {
+	log := logf.FromContext(ctx)
+	agents := &kubemootv1alpha1.AgentList{}
+	if err := cli.List(ctx, agents); err != nil {
+		log.Error(err, "Default PromptModule propagation: list agents failed", "kind", kind.name)
+		return nil
+	}
+	reqs := make([]reconcile.Request, 0)
+	for i := range agents.Items {
+		a := &agents.Items[i]
+		if !kind.in(internalAgentKinds(a)) {
+			continue
+		}
+		own, err := loadPromptModules(ctx, cli, a.Namespace, a.Spec.PromptRefs)
+		if err != nil || answersKind(own, kind) {
+			continue
+		}
+		reqs = append(reqs, reconcile.Request{NamespacedName: client.ObjectKeyFromObject(a)})
+	}
+	if len(reqs) > 0 {
+		log.Info("Default PromptModule changed; enqueueing agent reconciles", "kind", kind.name, "count", len(reqs))
+	}
+	return reqs
 }

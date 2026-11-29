@@ -18,6 +18,8 @@ const (
 	mediaPlain          = "text/plain"
 	profileParam        = "profile"
 	profileAlignedTable = "aligned-table"
+	// profileLegacyKubectlTable is the profile an object stored before the rename carries.
+	profileLegacyKubectlTable = "kubectl-table"
 )
 
 // contentTypes is the one list of what each format is called as a content type. The agent
@@ -57,6 +59,12 @@ func DetectContentType(data []byte) string {
 	return ContentType(Detect(data))
 }
 
+// isAlignedProfile reports whether a profile parameter names the aligned table, under its
+// current name or the one an already stored object carries.
+func isAlignedProfile(profile string) bool {
+	return profile == profileAlignedTable || profile == profileLegacyKubectlTable
+}
+
 // FormatOf is the format a content type names. False for an empty or unparsable value and for a
 // type that is not one of the formats a query reads (an image, HTML); the caller then looks at
 // the bytes. A +json or +yaml suffix type is the format of its suffix.
@@ -65,7 +73,7 @@ func FormatOf(contentType string) (Format, bool) {
 	if err != nil {
 		return "", false
 	}
-	if media == mediaPlain && params[profileParam] == profileAlignedTable {
+	if media == mediaPlain && isAlignedProfile(params[profileParam]) {
 		return FormatAlignedTable, true
 	}
 	if f, ok := mediaFormats[media]; ok {
