@@ -13,6 +13,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.when;
 
@@ -106,8 +107,7 @@ class DiscussionOrchestratorReviewOrderTest extends CoordinatorThreadTestBase {
 
         send("t1", ADVISOR, AGREE, "checked", null);
         settle("t1", REVIEW_TO_SYNTHESIS);
-        await(() -> !publishedOfType("thread_close").isEmpty(), "the thread did not close: " + timeline);
-        assertEquals(DiscussionOrchestrator.Phase.CLOSED, phase("t1"));
+        await(() -> phase("t1") == DiscussionOrchestrator.Phase.CLOSED, "the thread did not close: " + timeline);
         assertEquals(2, publishedOfType(REVIEW_READY).size(), "no third wake");
     }
 
@@ -309,7 +309,17 @@ class DiscussionOrchestratorReviewOrderTest extends CoordinatorThreadTestBase {
         assertEquals(List.of(COMPUTE), state.reviewFirstPass.get());
         assertEquals(List.of(ADVISOR), circle(publishedOfType(REVIEW_READY).get(0)));
         orchestrator.finishReviewPass(state);
-        assertEquals(DiscussionOrchestrator.Phase.SYNTHESIZING, state.phase);
+        assertLeftReview(state);
+        assertEquals(1, publishedOfType(REVIEW_READY).size(), "no further review wake");
+    }
+
+    /**
+     * The thread has left REVIEW for synthesis. The synthesis runs on its own executor and may
+     * already have moved the thread on (RATIFY or CLOSED) by the time this reads it, so the state
+     * asserted is "not in REVIEW", never "still in SYNTHESIZING".
+     */
+    private static void assertLeftReview(DiscussionOrchestrator.ThreadState state) {
+        assertNotEquals(DiscussionOrchestrator.Phase.REVIEW, state.phase);
     }
 
     @Test
@@ -401,7 +411,7 @@ class DiscussionOrchestratorReviewOrderTest extends CoordinatorThreadTestBase {
         var state = new DiscussionOrchestrator.ThreadState("t7");
         state.phase = DiscussionOrchestrator.Phase.REVIEW;
         orchestrator.finishReviewPass(state);
-        assertEquals(DiscussionOrchestrator.Phase.SYNTHESIZING, state.phase);
+        assertLeftReview(state);
     }
 
     @Test
