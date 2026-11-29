@@ -463,7 +463,7 @@ func (r *CrewFitnessReconciler) buildJob(cf *kubemootv1alpha1.CrewFitness, jobNa
 	// retry can yield a real result instead of freezing a spurious zero into the
 	// suite. Bounded at 2 so a genuinely broken scenario still settles to Error.
 	// See [[Rollout-Safety Fitness Job Fails BackoffLimitExceeded]].
-	backoffLimit := int32(2)
+	backoffLimit := int32(JobBackoffLimit)
 	scale, _ := r.runnerTimeScale(cf) // validated in startTest; an invalid one sets no env
 	ttlSeconds := int32(3600)
 

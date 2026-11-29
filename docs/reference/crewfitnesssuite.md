@@ -397,7 +397,7 @@ A suite resolves its scale once, when it starts, and records it in `status.timeS
 The limit follows the scenario. It is the larger of:
 
 - `perIterationTimeout` (default `10m`) multiplied by the run's time scale, and never less than the declared `perIterationTimeout`, so a scale below 1 does not shorten it;
-- the scenario's own scaled `MAX_DURATION` (see `status.scenarios[].limits`), plus the waits no scale changes (the runner's 120 second readiness wait and 30 second evidence wait), plus a margin of two minutes for scheduling and the image pull.
+- the scenario's own scaled `MAX_DURATION` (see `status.scenarios[].limits`) plus the waits no scale changes (the runner's 120 second readiness wait and 30 second evidence wait), for each of the three attempts a Job makes (it retries a runner that got no crew answer twice), plus the Job's backoff delays between attempts and a margin of two minutes for scheduling and the image pull.
 
 So a scenario that needs a long `MAX_DURATION` raises its own limit; nothing else has to change. The operator measures the limit from the moment the iteration's Job was created.
 
