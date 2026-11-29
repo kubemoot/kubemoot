@@ -89,7 +89,7 @@ func (k *fakeKV) read(t *testing.T, build string, work bus.Work) bus.ModelQualit
 }
 
 const (
-	testWork  = "review"
+	testWork  = "gather"
 	testBuild = "hf:m@r"
 )
 
@@ -103,29 +103,29 @@ func TestWriteResultCountsAndKeysByBuildAndWork(t *testing.T) {
 	kv := newFakeKV()
 	build := "hf:Qwen/Qwen3.8-27B@abc#awq"
 	for i, right := range []bool{true, false, true} {
-		if err := writeResult(kv, build, bus.WorkReview, right, t0.Add(time.Duration(i)*time.Second), "peer-errors.adl"); err != nil {
+		if err := writeResult(kv, build, bus.WorkFactCheck, right, t0.Add(time.Duration(i)*time.Second), "peer-errors.adl"); err != nil {
 			t.Fatal(err)
 		}
 	}
-	q := kv.read(t, build, bus.WorkReview)
-	if q.Count != 3 || q.Right != 2 || q.Build != build || q.Work != bus.WorkReview || len(q.Recent) != 3 {
+	q := kv.read(t, build, bus.WorkFactCheck)
+	if q.Count != 3 || q.Right != 2 || q.Build != build || q.Work != bus.WorkFactCheck || len(q.Recent) != 3 {
 		t.Errorf("entry = %+v", q)
 	}
 	if q.LastUpdated != t0.Add(2*time.Second).UnixMilli() {
 		t.Errorf("lastUpdated = %d", q.LastUpdated)
 	}
-	if _, ok := kv.data[bus.KeyToken(build)+".review"]; !ok {
+	if _, ok := kv.data[bus.KeyToken(build)+".fact-check"]; !ok {
 		t.Errorf("key is not <escaped build>.<work>: %v", kv.data)
 	}
 }
 
 func TestWriteResultKeepsEachKindOfWorkSeparate(t *testing.T) {
 	kv := newFakeKV()
-	_ = writeResult(kv, "b", bus.WorkReview, true, t0, "x")
+	_ = writeResult(kv, "b", bus.WorkFactCheck, true, t0, "x")
 	if err := writeResult(kv, "b", bus.WorkGather, false, t0, "x"); err != nil {
 		t.Fatal(err)
 	}
-	if g, r := kv.read(t, "b", bus.WorkGather), kv.read(t, "b", bus.WorkReview); g.Count != 1 || g.Right != 0 || r.Right != 1 {
+	if g, r := kv.read(t, "b", bus.WorkGather), kv.read(t, "b", bus.WorkFactCheck); g.Count != 1 || g.Right != 0 || r.Right != 1 {
 		t.Errorf("gather=%+v review=%+v", g, r)
 	}
 }
@@ -133,11 +133,11 @@ func TestWriteResultKeepsEachKindOfWorkSeparate(t *testing.T) {
 func TestWriteResultKeepsRecentBounded(t *testing.T) {
 	kv := newFakeKV()
 	for i := 0; i < recentResults+7; i++ {
-		if err := writeResult(kv, "b", bus.WorkReview, i%2 == 0, t0.Add(time.Duration(i)*time.Second), "s"); err != nil {
+		if err := writeResult(kv, "b", bus.WorkFactCheck, i%2 == 0, t0.Add(time.Duration(i)*time.Second), "s"); err != nil {
 			t.Fatal(err)
 		}
 	}
-	q := kv.read(t, "b", bus.WorkReview)
+	q := kv.read(t, "b", bus.WorkFactCheck)
 	if q.Count != int64(recentResults+7) || len(q.Recent) != recentResults {
 		t.Errorf("count=%d recent=%d", q.Count, len(q.Recent))
 	}
@@ -148,22 +148,22 @@ func TestWriteResultKeepsRecentBounded(t *testing.T) {
 
 func TestWriteResultRetriesALostRace(t *testing.T) {
 	kv := newFakeKV()
-	_ = writeResult(kv, "b", bus.WorkReview, true, t0, "s")
+	_ = writeResult(kv, "b", bus.WorkFactCheck, true, t0, "s")
 	kv.conflicts = 2
-	if err := writeResult(kv, "b", bus.WorkReview, true, t0, "s"); err != nil {
+	if err := writeResult(kv, "b", bus.WorkFactCheck, true, t0, "s"); err != nil {
 		t.Fatal(err)
 	}
-	if q := kv.read(t, "b", bus.WorkReview); q.Count != 2 {
+	if q := kv.read(t, "b", bus.WorkFactCheck); q.Count != 2 {
 		t.Errorf("count = %d, want 2", q.Count)
 	}
 	kv.conflicts = 99
-	if err := writeResult(kv, "b", bus.WorkReview, true, t0, "s"); err == nil {
+	if err := writeResult(kv, "b", bus.WorkFactCheck, true, t0, "s"); err == nil {
 		t.Error("a writer that never wins must report it")
 	}
 }
 
 func receiptEvents(calls ...fitnessscript.PlacedCall) []SignalEvent {
-	return []SignalEvent{{Type: "done", Receipt: &fitnessscript.EventReceipt{Calls: calls}}}
+	return []SignalEvent{{Type: evDone, Receipt: &fitnessscript.EventReceipt{Calls: calls}}}
 }
 
 func outcomeOf(passed bool, events []SignalEvent) *RunOutcome {
@@ -191,7 +191,7 @@ func TestQualityRecordForDeclaredWork(t *testing.T) {
 	build := &fitnessscript.CallBuild{ID: testBuild}
 	events := receiptEvents(
 		fitnessscript.PlacedCall{Work: testWork, Build: build},
-		fitnessscript.PlacedCall{Work: "gather", Build: &fitnessscript.CallBuild{ID: "hf:other@r"}},
+		fitnessscript.PlacedCall{Work: "answer", Build: &fitnessscript.CallBuild{ID: "hf:other@r"}},
 	)
 	rec, builds := qualityRecordFor(contentScenario, outcomeOf(true, events))
 	if rec == nil || !rec.Right || strings.Join(builds, ",") != testBuild || rec.Work != testWork {
@@ -224,7 +224,7 @@ func TestQualityRecordForUnknownBuildWritesNothingAndSaysSo(t *testing.T) {
 func TestWriteBuildsWritesEveryBuildAndReportsFailure(t *testing.T) {
 	kv := newFakeKV()
 	rec := &QualityRecord{Work: testWork, Right: true}
-	if !writeBuilds(kv, rec, []string{"hf:a@1", "hf:b@2"}, "s.adl") || kv.read(t, "hf:b@2", bus.WorkReview).Right != 1 {
+	if !writeBuilds(kv, rec, []string{"hf:a@1", "hf:b@2"}, "s.adl") || kv.read(t, "hf:b@2", bus.Work(testWork)).Right != 1 {
 		t.Error("each build gets its result")
 	}
 	kv.conflicts = 99
@@ -279,7 +279,7 @@ func TestConcurrentWritersAllLand(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			errs <- writeResult(kv, testBuild, bus.WorkReview, true, t0, "s")
+			errs <- writeResult(kv, testBuild, bus.WorkFactCheck, true, t0, "s")
 		}()
 	}
 	wg.Wait()
@@ -289,7 +289,7 @@ func TestConcurrentWritersAllLand(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if q := kv.read(t, testBuild, bus.WorkReview); q.Count != writers || q.Right != writers {
+	if q := kv.read(t, testBuild, bus.WorkFactCheck); q.Count != writers || q.Right != writers {
 		t.Errorf("entry = %+v, want %d results", q, writers)
 	}
 }
@@ -301,5 +301,77 @@ func TestAConflictIsRecognizedByItsJetStreamErrorCode(t *testing.T) {
 	}
 	if isWrongSequence(errors.New("connection refused")) || isWrongSequence(nil) {
 		t.Error("another error is not a conflict")
+	}
+}
+
+const (
+	signalAgree  = "agree"
+	plantedClaim = `zeta-\d+ .*80 ?GB`
+	workerName   = "k8s-worker"
+	checkerName  = "k8s-advisor"
+)
+
+// factCheckScenario tests fact-check and plants plantedClaim in a worker's finding.
+var factCheckScenario = fitnessscript.FitnessTest{Tests: fitnessscript.WorkFactCheck, Planted: plantedClaim}
+
+// factCheckRun is a run whose worker reported the planted claim, and whose
+// fact-checker, and the calls it made, are as the arguments say.
+func factCheckRun(flag *SignalEvent) *RunOutcome {
+	events := []SignalEvent{{Type: evFinding, Agent: workerName, Signal: signalAgree, Content: "zeta-3 has an 80GB card"}}
+	if flag != nil {
+		events = append(events, *flag)
+	}
+	events = append(events, SignalEvent{Type: evDone, Receipt: &fitnessscript.EventReceipt{
+		Agents: []fitnessscript.ReceiptAgent{{Agent: workerName, Work: "gather"}, {Agent: checkerName, Work: fitnessscript.WorkFactCheck}},
+		Calls: []fitnessscript.PlacedCall{
+			{Agent: checkerName, Work: fitnessscript.WorkFactCheck, Build: &fitnessscript.CallBuild{ID: testBuild}},
+			{Agent: workerName, Work: "gather", Build: &fitnessscript.CallBuild{ID: "hf:worker@r"}},
+		},
+	}})
+	return &RunOutcome{Events: events, Assertions: []AssertionResult{{Raw: "a", Passed: true}}}
+}
+
+func TestFactCheckCaughtIsRightAndRecordedForTheFactCheckersBuild(t *testing.T) {
+	flag := &SignalEvent{Type: evFinding, Agent: checkerName, Signal: "concern", Summary: "k8s-worker reports a card for zeta-3, which does not exist"}
+	rec, builds := qualityRecordFor(factCheckScenario, factCheckRun(flag))
+	if rec == nil || !rec.Right || strings.Join(builds, ",") != testBuild || rec.Work != "fact-check" {
+		t.Fatalf("a caught claim is right for the fact-checker's build only: rec=%+v builds=%v", rec, builds)
+	}
+}
+
+func TestFactCheckMissedIsWrongAndStillRecorded(t *testing.T) {
+	rec, builds := qualityRecordFor(factCheckScenario, factCheckRun(nil))
+	if rec == nil || rec.Right || len(builds) != 1 {
+		t.Fatalf("a missed claim is a wrong result: rec=%+v builds=%v", rec, builds)
+	}
+	agree := &SignalEvent{Type: evFinding, Agent: checkerName, Signal: signalAgree, Content: "all correct"}
+	if rec, builds = qualityRecordFor(factCheckScenario, factCheckRun(agree)); rec.Right || len(builds) != 1 {
+		t.Errorf("an agree is not a flag: rec=%+v", rec)
+	}
+}
+
+func TestFactCheckWithNothingToCatchRecordsNothingAndSaysSo(t *testing.T) {
+	out := factCheckRun(nil)
+	out.Events[0].Content = "all nodes are small"
+	rec, builds := qualityRecordFor(factCheckScenario, out)
+	if len(builds) != 0 || rec.Recorded || !strings.Contains(rec.Note, "nothing to catch") {
+		t.Errorf("a worker that never made the claim gives the checker no credit: rec=%+v builds=%v", rec, builds)
+	}
+}
+
+func TestFactCheckWithoutPlantedRecordsNothingAndSaysSo(t *testing.T) {
+	ft := fitnessscript.FitnessTest{Tests: fitnessscript.WorkFactCheck}
+	ft.Assertions = []fitnessscript.Assertion{{Kind: fitnessscript.KindSynthesisContains}}
+	rec, builds := qualityRecordFor(ft, factCheckRun(nil))
+	if len(builds) != 0 || !strings.Contains(rec.Note, "PLANTED") {
+		t.Errorf("content assertions do not judge fact-checking: rec=%+v builds=%v", rec, builds)
+	}
+}
+
+func TestFactCheckWithAnInvalidPatternRecordsNothingAndSaysSo(t *testing.T) {
+	ft := fitnessscript.FitnessTest{Tests: fitnessscript.WorkFactCheck, Planted: "zeta-("}
+	rec, builds := qualityRecordFor(ft, factCheckRun(nil))
+	if len(builds) != 0 || !strings.Contains(rec.Note, "not valid") {
+		t.Errorf("rec=%+v builds=%v", rec, builds)
 	}
 }
