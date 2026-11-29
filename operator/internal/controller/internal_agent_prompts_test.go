@@ -2,6 +2,7 @@ package controller
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 
@@ -11,6 +12,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
 )
@@ -120,24 +122,57 @@ func TestNoDefaultModuleWhenDisabledOrNotInternal(t *testing.T) {
 	}
 }
 
+func hintFor(t *testing.T, r *AgentReconciler, namespace string) []corev1.EnvVar {
+	t.Helper()
+	coordinator := &kubemootv1alpha1.Agent{ObjectMeta: metav1.ObjectMeta{Name: coordinatorAgentName, Namespace: namespace}}
+	coordinator.Spec.DiscussRole = roleCoordinator
+	ctx, err := r.withOnboardingHint(context.Background(), coordinator)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return onboardingEnabledEnvVars(ctx)
+}
+
 // The hint follows the crew: on for a coordinator whose namespace has an onboarding-mode Agent.
 func TestCoordinatorHintFollowsTheCrewsOnboardingAgent(t *testing.T) {
 	scheme := runtime.NewScheme()
 	if err := kubemootv1alpha1.AddToScheme(scheme); err != nil {
 		t.Fatal(err)
 	}
-	withOnboarder := internalAgent(envOnboardingMode)
 	rtfmOnly := internalAgent(envRtfmMode)
 	rtfmOnly.Namespace = "crew-b"
-	r := &AgentReconciler{Client: fake.NewClientBuilder().WithScheme(scheme).WithObjects(withOnboarder, rtfmOnly).Build(), Scheme: scheme}
-	if env := r.onboardingEnabledEnvVars(context.Background(), testCrewNS); len(env) != 1 || env[0].Name != envOnboardingEnabled || env[0].Value != valueTrue {
+	r := &AgentReconciler{Client: fake.NewClientBuilder().WithScheme(scheme).WithObjects(internalAgent(envOnboardingMode), rtfmOnly).Build(), Scheme: scheme}
+	if env := hintFor(t, r, testCrewNS); len(env) != 1 || env[0].Name != envOnboardingEnabled || env[0].Value != valueTrue {
 		t.Errorf("crew with an onboarding agent: env = %v", env)
 	}
-	if env := r.onboardingEnabledEnvVars(context.Background(), "crew-b"); len(env) != 0 {
+	if env := hintFor(t, r, "crew-b"); len(env) != 0 {
 		t.Errorf("crew with only an RTFM agent: env = %v", env)
 	}
-	if env := r.onboardingEnabledEnvVars(context.Background(), "crew-c"); len(env) != 0 {
+	if env := hintFor(t, r, "crew-c"); len(env) != 0 {
 		t.Errorf("crew with no onboarding agent: env = %v", env)
+	}
+}
+
+// A failed list is an error, not "no onboarding agent": the reconcile retries and the env is not dropped.
+func TestCoordinatorHintListErrorIsReturned(t *testing.T) {
+	scheme := runtime.NewScheme()
+	if err := kubemootv1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	failing := fake.NewClientBuilder().WithScheme(scheme).WithInterceptorFuncs(interceptor.Funcs{
+		List: func(context.Context, client.WithWatch, client.ObjectList, ...client.ListOption) error {
+			return errors.New("apiserver unavailable")
+		},
+	}).Build()
+	coordinator := &kubemootv1alpha1.Agent{ObjectMeta: metav1.ObjectMeta{Name: coordinatorAgentName, Namespace: testCrewNS}}
+	coordinator.Spec.DiscussRole = roleCoordinator
+	r := &AgentReconciler{Client: failing, Scheme: scheme}
+	if _, err := r.withOnboardingHint(context.Background(), coordinator); err == nil {
+		t.Fatal("a failed list must be returned")
+	}
+	other := &kubemootv1alpha1.Agent{ObjectMeta: metav1.ObjectMeta{Name: roleToolerResume, Namespace: testCrewNS}}
+	if _, err := r.withOnboardingHint(context.Background(), other); err != nil {
+		t.Errorf("only a coordinator reads the crew: %v", err)
 	}
 }
 
