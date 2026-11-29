@@ -380,3 +380,20 @@ func TestTheSummaryIsTheWorkersOwnWords(t *testing.T) {
 		t.Error("a claim in the summary is the worker's own")
 	}
 }
+
+func TestAppendedMarkersAreStillWrittenByTheRuntime(t *testing.T) {
+	base := filepath.Join("..", "..", "..", "agent-runtime", "src", "main", "java", "ai", "kubemoot", "agent")
+	var src strings.Builder
+	for _, f := range []string{"chat/CallManifest.java", "nats/StoredResults.java", "nats/ReviewWorking.java"} {
+		b, err := os.ReadFile(filepath.Join(base, f))
+		if err != nil {
+			t.Fatalf("the runtime source that defines the markers is unreadable: %v", err)
+		}
+		src.Write(b)
+	}
+	for _, m := range appendedMarkers {
+		if !strings.Contains(src.String(), m) {
+			t.Errorf("marker %q is no longer in the runtime sources; update appendedMarkers or tool output counts as the worker's words again", m)
+		}
+	}
+}
