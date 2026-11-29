@@ -24,6 +24,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
+	"github.com/kubemoot/kubemoot/operator/pkg/toolentry"
 )
 
 const (
@@ -31,22 +32,11 @@ const (
 	// cannot be given because it names no server and two or more MCPServers offer the tool. It is
 	// present only while there is such an entry: the agent is not offered the tool, and nothing is
 	// called, until the entry is written <server>/<tool>.
+	// Only the tools of ready MCPServers count: a tool on a server that is not ready is not counted.
 	ConditionToolsResolved = "ToolsResolved"
 
 	reasonAmbiguousTool = "AmbiguousTool"
-
-	// toolServerSeparator joins the MCPServer and the tool in an enabledTools or disabledTools entry.
-	toolServerSeparator = "/"
 )
-
-// splitToolEntry separates an enabledTools entry into its server and tool; the server is empty for
-// a bare tool name.
-func splitToolEntry(entry string) (server, tool string) {
-	if i := strings.Index(entry, toolServerSeparator); i > 0 && i < len(entry)-1 {
-		return entry[:i], entry[i+1:]
-	}
-	return "", entry
-}
 
 // toolInventory maps each tool name to the sorted names of the ready MCPServers that offer it, as
 // the gateway reported them in status.tools.
@@ -72,7 +62,7 @@ func toolInventory(servers []kubemootv1alpha1.MCPServer) map[string][]string {
 func ambiguousToolEntries(enabled []string, inventory map[string][]string) map[string][]string {
 	out := map[string][]string{}
 	for _, entry := range enabled {
-		if server, tool := splitToolEntry(entry); server == "" && len(inventory[tool]) > 1 {
+		if server, tool := toolentry.Split(entry); server == "" && len(inventory[tool]) > 1 {
 			out[tool] = inventory[tool]
 		}
 	}

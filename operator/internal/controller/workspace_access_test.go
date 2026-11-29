@@ -387,3 +387,36 @@ func TestCanonicalWorkspaceToolMatchesExactlyAndTheServerPrefixIsNotOne(t *testi
 		t.Error("pods_list is not a workspace tool")
 	}
 }
+
+func TestAServerQualifiedEntryIsReadAsItsTool(t *testing.T) {
+	const server = "workspace-mcp/"
+	denied := applyWorkspaceAccess([]string{server + wsHeadTool, server + wsLegacyHead, wsDomainTool}, nil,
+		resolveWorkspaceAccess(kubemootv1alpha1.WorkspaceAccessNone, "", ""), kubemootv1alpha1.WorkspaceQueryEngineSQLite)
+	if want := []string{server + wsHeadTool, server + wsLegacyHead}; !slices.Equal(denied.overruled, want) {
+		t.Errorf("overruled = %v, want %v", denied.overruled, want)
+	}
+	readTools(t, denied.disabled, wsHeadTool, wsLegacyHead)
+
+	granted := applyWorkspaceAccess([]string{server + wsHeadTool}, nil,
+		resolveWorkspaceAccess(kubemootv1alpha1.WorkspaceAccessRead, "", ""), kubemootv1alpha1.WorkspaceQueryEngineSQLite)
+	if slices.Contains(granted.enabled, wsHeadTool) {
+		t.Errorf("workspace_head was added beside %sworkspace_head: %v", server, granted.enabled)
+	}
+	if len(granted.overruled) != 0 {
+		t.Errorf("overruled = %v", granted.overruled)
+	}
+	readTools(t, granted.enabled, server+wsHeadTool, wsGrepTool)
+}
+
+func TestACanonicalWorkspaceToolReadsTheToolOfAServerQualifiedEntry(t *testing.T) {
+	for entry, want := range map[string]string{
+		wsHeadTool: wsHeadTool, "ws/" + wsHeadTool: wsHeadTool, "ws/" + wsLegacyHead: wsHeadTool,
+	} {
+		if got, ok := canonicalWorkspaceTool(entry); !ok || got != want {
+			t.Errorf("canonicalWorkspaceTool(%q) = %q, %v, want %q", entry, got, ok, want)
+		}
+	}
+	if _, ok := canonicalWorkspaceTool("ws/" + wsDomainTool); ok {
+		t.Error("a qualified domain tool is not a workspace tool")
+	}
+}
