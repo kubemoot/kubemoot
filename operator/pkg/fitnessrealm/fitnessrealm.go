@@ -157,6 +157,9 @@ func modelLines(s *kubemootv1alpha1.RealmSnapshot) []string {
 	var out []string
 	for _, m := range s.ModelServers {
 		for _, mod := range m.Models {
+			if mod.FromCatalog && mod.Build == nil {
+				continue // listed for reading; only a build makes it part of what makes runs comparable
+			}
 			line := fmt.Sprintf("%s/%s %s digest=%s quant=%s context=%d",
 				m.Namespace, m.Name, mod.Name, mod.Digest, mod.Quantization, mod.ContextLength)
 			if mod.Build != nil { // a model with no build keeps the line earlier runs hashed

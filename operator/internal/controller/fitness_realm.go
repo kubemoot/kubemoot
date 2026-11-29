@@ -217,7 +217,7 @@ func catalogByName(s *kubemootv1alpha1.ModelServer) map[string]kubemootv1alpha1.
 
 // catalogRealmModel is a model only the server's catalog knows.
 func catalogRealmModel(c kubemootv1alpha1.CatalogModel, resident bool) kubemootv1alpha1.RealmModel {
-	out := kubemootv1alpha1.RealmModel{Name: c.Name, ContextLength: int32(c.ContextLength), Resident: resident, Build: c.Build}
+	out := kubemootv1alpha1.RealmModel{Name: c.Name, ContextLength: int32(c.ContextLength), Resident: resident, Build: c.Build, FromCatalog: true}
 	if c.Build != nil {
 		out.Digest, out.Quantization = c.Build.Digest, c.Build.Quantization
 	}

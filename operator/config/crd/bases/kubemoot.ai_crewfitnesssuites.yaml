@@ -970,6 +970,12 @@ spec:
                                     description: Digest is the content digest the
                                       engine reported; absent when it reported none.
                                     type: string
+                                  fromCatalog:
+                                    description: |-
+                                      FromCatalog is true for a model only the server's catalog knows (no Model
+                                      object names it). Such a model without a build is listed but left out of the
+                                      models digest, so runs recorded before the catalog was listed stay comparable.
+                                    type: boolean
                                   name:
                                     description: Name is the model identifier on the
                                       server.
@@ -1187,6 +1193,12 @@ spec:
                                     description: Digest is the content digest the
                                       engine reported; absent when it reported none.
                                     type: string
+                                  fromCatalog:
+                                    description: |-
+                                      FromCatalog is true for a model only the server's catalog knows (no Model
+                                      object names it). Such a model without a build is listed but left out of the
+                                      models digest, so runs recorded before the catalog was listed stay comparable.
+                                    type: boolean
                                   name:
                                     description: Name is the model identifier on the
                                       server.

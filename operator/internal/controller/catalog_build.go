@@ -22,21 +22,27 @@ limitations under the License.
 package controller
 
 import (
+	"regexp"
 	"strings"
 
 	aiv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
 	ollamaengine "github.com/kubemoot/kubemoot/operator/internal/engine/ollama"
+	"github.com/kubemoot/kubemoot/operator/internal/engine/vllm"
 )
 
-// buildID is the stable key of a build; empty for a build that names nothing.
+// buildID is the stable key of a build; empty for a build that names nothing. The key
+// is normalized (repository and quantization lower-cased, quantization trimmed) so the
+// same weights get one id whether the repository came from the server or the
+// declaration and however the quantization was written; the build's own fields keep
+// what was declared or reported, for display.
 func buildID(b *aiv1alpha1.ModelBuild) string {
 	switch {
 	case b.Tag != "":
 		return "ollama:" + b.Tag + "@" + b.Digest
 	case b.Repo != "":
-		id := "hf:" + b.Repo + "@" + b.Revision
-		if b.Quantization != "" {
-			id += "#" + b.Quantization
+		id := "hf:" + strings.ToLower(b.Repo) + "@" + b.Revision
+		if q := strings.ToLower(strings.TrimSpace(b.Quantization)); q != "" {
+			id += "#" + q
 		}
 		return id
 	}
@@ -54,12 +60,29 @@ func finishBuild(b *aiv1alpha1.ModelBuild) *aiv1alpha1.ModelBuild {
 	return b
 }
 
+// repoPattern is a Hugging Face repository name: owner/name, each part of letters,
+// digits, dots, underscores and hyphens, starting with a letter or digit.
+var repoPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9][A-Za-z0-9._-]*$`)
+
 // looksLikeRepo reports whether a path a server says it loaded from is a repository
-// (owner/name), not a local directory, which names no build.
+// (owner/name), not a local path (absolute, relative with dots, trailing slash or
+// more segments), which names no build. A relative directory shaped exactly like
+// owner/name cannot be told from a repository; a declaration for the model resolves
+// it, because a root that differs from the declared repository is reported as it is.
 func looksLikeRepo(root string) bool {
-	owner, name, ok := strings.Cut(root, "/")
-	return ok && owner != "" && name != "" && !strings.ContainsAny(root, " \\") &&
-		!strings.HasPrefix(root, "/") && !strings.HasPrefix(root, ".") && !strings.Contains(name, "/")
+	return repoPattern.MatchString(root)
+}
+
+// servedIndex is what a server's /v1/models says, by served name; a name listed twice
+// keeps its first entry. A name not listed has the zero entry.
+func servedIndex(served []vllm.ServedModel) map[string]vllm.ServedModel {
+	out := make(map[string]vllm.ServedModel, len(served))
+	for _, m := range served {
+		if _, ok := out[m.ID]; !ok {
+			out[m.ID] = m
+		}
+	}
+	return out
 }
 
 // vllmBuild is the build of a vLLM served model from its declaration (the chart's

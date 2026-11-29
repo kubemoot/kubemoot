@@ -11,6 +11,7 @@ import (
 	aiv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
 	"github.com/kubemoot/kubemoot/operator/internal/engine"
 	"github.com/kubemoot/kubemoot/operator/internal/engine/ollama"
+	"github.com/kubemoot/kubemoot/operator/internal/engine/vllm"
 )
 
 const (
@@ -19,11 +20,13 @@ const (
 	buildRev   = "0123abc"
 	buildQuant = "awq"
 	buildID1   = "hf:acme/model-awq@0123abc#awq"
+	buildIDRev = "hf:acme/model-awq@0123abc"
+	buildSHA   = "sha256:aa"
 )
 
 func TestVLLMBuildIsTheDeclarationWhenTheServerReportsTheSameRepository(t *testing.T) {
 	got := vllmBuild(declaredModel{Repo: buildRepo, Revision: buildRev, Quantization: buildQuant}, "ACME/model-awq")
-	if got == nil || got.Revision != buildRev || got.Quantization != buildQuant || got.ID != "hf:ACME/model-awq@0123abc#awq" {
+	if got == nil || got.Revision != buildRev || got.Quantization != buildQuant || got.ID != buildID1 {
 		t.Errorf("build = %+v", got)
 	}
 }
@@ -57,7 +60,8 @@ func TestVLLMBuildFromTheReportedRepositoryWhenNothingIsDeclared(t *testing.T) {
 }
 
 func TestVLLMBuildIgnoresARootThatIsNotARepository(t *testing.T) {
-	for _, root := range []string{"/models/local", "./weights", "noslash", "a/b/c", "has space/x", "/"} {
+	for _, root := range []string{"/models/local", "./weights", "./models/llama", "../x/y", "noslash", "a/b/c",
+		"models/llama/", "has space/x", "/", "a/", "/a", "a//b", "-a/b", "a/.."} {
 		if got := vllmBuild(declaredModel{}, root); got != nil {
 			t.Errorf("root %q: build = %+v, want none", root, got)
 		}
@@ -74,8 +78,8 @@ func TestVLLMBuildNilWhenNothingIsDeclaredOrReported(t *testing.T) {
 }
 
 func TestOllamaBuildIsTheTagAndDigest(t *testing.T) {
-	got := ollamaBuild(ollama.ModelInfo{Name: "m:8b", Digest: "sha256:aa", Details: ollama.ModelDetails{QuantizationLevel: "Q4_K_M"}})
-	if got == nil || got.ID != "ollama:m:8b@sha256:aa" || got.Digest != "sha256:aa" || got.Quantization != "Q4_K_M" {
+	got := ollamaBuild(ollama.ModelInfo{Name: "m:8b", Digest: buildSHA, Details: ollama.ModelDetails{QuantizationLevel: "Q4_K_M"}})
+	if got == nil || got.ID != "ollama:m:8b@sha256:aa" || got.Digest != buildSHA || got.Quantization != "Q4_K_M" {
 		t.Errorf("build = %+v", got)
 	}
 	noDigest := ollamaBuild(ollama.ModelInfo{Name: "m:8b"})
@@ -102,7 +106,7 @@ func TestOverlayBuildFillsWhatTheEngineLeftOut(t *testing.T) {
 
 func TestOverlayBuildIsTheModelSourceWhenTheEngineSaidNothing(t *testing.T) {
 	got := overlayBuild(nil, hfModel(buildRev, ""))
-	if got == nil || got.ID != "hf:acme/model-awq@0123abc" {
+	if got == nil || got.ID != buildIDRev {
 		t.Errorf("build = %+v", got)
 	}
 }
@@ -187,5 +191,55 @@ func TestServerStatePublishesTheBuildOfEachModelThatHasOne(t *testing.T) {
 	got := buildServerState(s).ModelBuilds
 	if len(got) != 1 || got["a"].ID != buildID1 {
 		t.Errorf("builds = %+v, want only a", got)
+	}
+}
+
+func TestBuildIDIsNormalized(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		b    aiv1alpha1.ModelBuild
+		want string
+	}{
+		{"quantization case", aiv1alpha1.ModelBuild{Repo: buildRepo, Revision: buildRev, Quantization: "AWQ"}, buildID1},
+		{"quantization whitespace", aiv1alpha1.ModelBuild{Repo: buildRepo, Revision: buildRev, Quantization: " awq "}, buildID1},
+		{"repository case", aiv1alpha1.ModelBuild{Repo: "ACME/Model-AWQ", Revision: buildRev, Quantization: buildQuant}, buildID1},
+		{"blank quantization is absent", aiv1alpha1.ModelBuild{Repo: buildRepo, Revision: buildRev, Quantization: "  "}, buildIDRev},
+		{"absent quantization", aiv1alpha1.ModelBuild{Repo: buildRepo, Revision: buildRev}, buildIDRev},
+		{"ollama tag keeps its case", aiv1alpha1.ModelBuild{Tag: "M:8B", Digest: buildSHA}, "ollama:M:8B@sha256:aa"},
+		{"nothing", aiv1alpha1.ModelBuild{}, ""},
+	} {
+		if got := buildID(&tc.b); got != tc.want {
+			t.Errorf("%s: id = %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestTheSameWeightsGetOneIDWhetherReportedOrDeclared(t *testing.T) {
+	declared := declaredModel{Repo: "Acme/Model-AWQ", Revision: buildRev, Quantization: "AWQ"}
+	a := vllmBuild(declared, "acme/model-awq") // the server reports it in lower case
+	b := vllmBuild(declared, "")               // the server is down: the declaration alone
+	c := vllmBuild(declared, "Acme/Model-AWQ")
+	if a.ID != b.ID || b.ID != c.ID || a.ID != buildID1 {
+		t.Errorf("ids = %q, %q, %q, want one: %s", a.ID, b.ID, c.ID, buildID1)
+	}
+}
+
+func TestVLLMFactsOfAServerThatDoesNotAnswerStillHaveTheDeclaredBuild(t *testing.T) {
+	svc := refService1(8000)
+	svc.Annotations = map[string]string{AnnotationVLLMModels: `[{"name":"qwen3:14b","repo":"acme/model-awq","revision":"0123abc"}]`}
+	cli := fake.NewClientBuilder().WithScheme(refScheme(t)).WithObjects(svc).Build()
+	p := refServer()
+	p.Status.VLLMServers = []aiv1alpha1.VLLMServer{{Model: candModel14, Endpoint: fmt.Sprintf(refEndpoint, 8000)}}
+	r := &ModelServerReconciler{Client: cli}
+	facts := r.vllmFacts(context.Background(), servedRoots{}.client(), p, engine.Snapshot{})
+	if len(facts) != 1 || facts[0].Present || facts[0].Build == nil || facts[0].Build.ID != buildIDRev {
+		t.Errorf("facts = %+v, want the declared build on a model that is not answering", facts)
+	}
+}
+
+func TestServedIndexKeepsTheFirstEntryAndAnUnlistedNameIsEmpty(t *testing.T) {
+	idx := servedIndex([]vllm.ServedModel{{ID: "a", Root: "x/first"}, {ID: "a", Root: "x/second"}})
+	if idx["a"].Root != "x/first" || idx["missing"].Root != "" {
+		t.Errorf("index = %+v", idx)
 	}
 }
