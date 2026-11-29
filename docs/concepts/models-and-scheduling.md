@@ -164,14 +164,16 @@ The runtime reads the bucket into a cache it refreshes every minute in the backg
 call, and the operator's static candidate list is not touched: measured quality never moves into
 the candidate list, so a server joining or leaving changes only which models are available.
 
+**What a middling measurement means.** Measured quality is the share of results that were right, scaled against the *top* size score among the candidates, so it is not compared with the model's own size score. With the top size score at 100, a build that was right 6 of 12 times scores 50 at full weight, half the top, whatever its own size score was. A build with no results keeps its own size score, so a measured but mediocre build can rank below a similar build nobody has measured: with no evidence, Kubemoot does not assume the unmeasured one is bad, and a measurement that says "right half the time" counts against the build. A build that has no results is tried only by [exploration](#measured-quality-per-kind-of-work) and by deliberate fitness runs, which is how it earns a measured score.
+
 **When the best is absent.** Only models an available server hosts are candidates. If the
 build that reviews best is on no server now, the next best available build is used, by the
 same evidence, and a build with no evidence keeps its size score.
 
 **Exploration.** A model with too little evidence never gets any if it is never picked. So with a
 small chance per call (`spec.qualityEvidence.exploreRate`, 0.05 by default, 0 turns it off), a call
-whose kind of work is `gather` or `calculate`, work a peer reviews, is placed on the best-scored model
-with fewer than `minResults` results, with the measured best kept as the fallback. It is never done
+whose kind of work is `gather` or `calculate`, work a peer reviews, is placed on the best-scored other model
+with fewer than `minResults` results other than the one the ranking would pick, with that pick kept as the fallback. It does not need any build to have evidence, so it also runs when none has, which is how the first results come in. It is never done
 for `answer`, `review` or `triage`: those builds are compared in deliberate fitness runs, not on a
 person's question. The draw is taken for the placement of a call; a call that waits for capacity and
 is placed again draws again.

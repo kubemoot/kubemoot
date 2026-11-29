@@ -183,6 +183,31 @@ class QualityBlendTest {
     }
 
     @Test
+    void explorationFiresAtColdStartWhenNoBuildHasAnyEvidence() {
+        var world = new World();
+
+        var calm = world.rank("gather", false);
+        assertEquals(LARGE, calm.preferred());
+        assertEquals("size+110 (no evidence)", calm.reasonFor(LARGE));
+
+        var explored = world.rank("gather", true);
+        assertEquals(MEDIUM, explored.preferred(), "the best-scored other build: the first at 100, in list order");
+        assertEquals("explore", explored.reasonFor(MEDIUM));
+        assertEquals(LARGE, explored.alternatives().get(0), "the size pick stays behind it as the fallback");
+
+        assertEquals(LARGE, world.rank("review", true).preferred(), "review never explores, even cold");
+        assertEquals(LARGE, world.rank("answer", true).preferred(), "answer never explores, even cold");
+    }
+
+    @Test
+    void coldStartExplorationOnlyTriesAvailableBuilds() {
+        var world = new World();
+        world.available.remove(MEDIUM);
+        world.available.remove(SMALL);
+        assertEquals(LARGE, world.rank("gather", true).preferred(), "nothing else is available to try");
+    }
+
+    @Test
     void settingsAreClamped() {
         assertEquals(1, new QualityBlend.Settings(0, 0.5).minResults());
         assertEquals(1.0, new QualityBlend.Settings(5, 7).exploreRate());

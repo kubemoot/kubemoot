@@ -153,7 +153,7 @@ public final class ModelCandidates {
      * {@link #rank(String, long, long, ToLongFunction)} with the call's measured quality
      * blended in: see {@link QualityBlend}. With no {@code scoring}, or when no available
      * candidate has evidence, size decides and the ranking is the one above, with the
-     * reasons added. With evidence, only available models are candidates, each scored
+     * reasons added (and a call in the exploration draw may still try another model). With evidence, only available models are candidates, each scored
      * by its blend, and a call that is in the exploration draw may try the best-scored
      * model with too little evidence.
      */
@@ -163,15 +163,11 @@ public final class ModelCandidates {
             return rank(bound, tolerance, preferFaster, speedOf);
         }
         QualityBlend.Outcome q = QualityBlend.score(ranked, scoring);
-        if (!q.active()) {
-            Ranking plain = rank(bound, tolerance, preferFaster, speedOf);
-            return new Ranking(plain.preferred(), plain.alternatives(), q.reasons());
-        }
-        Ranking byQuality = rankPool(q.pool(), bound, tolerance, preferFaster, speedOf);
-        String explore = QualityBlend.exploreTarget(q.pool(), scoring);
-        return explore == null || explore.equals(byQuality.preferred())
-                ? withReasons(byQuality, q.reasons())
-                : exploring(byQuality, explore, q.reasons());
+        Ranking base = q.active()
+                ? withReasons(rankPool(q.pool(), bound, tolerance, preferFaster, speedOf), q.reasons())
+                : withReasons(rank(bound, tolerance, preferFaster, speedOf), q.reasons());
+        String explore = QualityBlend.exploreTarget(q.pool(), scoring, base.preferred());
+        return explore == null ? base : exploring(base, explore, q.reasons());
     }
 
     private static Ranking withReasons(Ranking r, Map<String, String> reasons) {
