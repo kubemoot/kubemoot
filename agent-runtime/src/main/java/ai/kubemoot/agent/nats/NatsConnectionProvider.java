@@ -1,5 +1,6 @@
 package ai.kubemoot.agent.nats;
 
+import ai.kubemoot.agent.util.Stopwatch;
 import ai.kubemoot.agent.logging.LogContent;
 import ai.kubemoot.agent.config.AgentProperties;
 import io.nats.client.Connection;
@@ -137,7 +138,7 @@ public class NatsConnectionProvider implements NatsLink {
 
     private boolean inBackoff() {
         var failed = lastFailedAttempt;
-        return failed != null && Instant.now().isBefore(failed.plus(reconnectBackoff));
+        return failed != null && Stopwatch.monotonicNow().isBefore(failed.plus(reconnectBackoff));
     }
 
     private Connection replaceWith(Connection fresh, Connection old) {
@@ -192,7 +193,7 @@ public class NatsConnectionProvider implements NatsLink {
         if (attempt >= MAX_INITIAL_RETRIES) {
             log.warn("NATS connection failed after {} attempts: {} - will retry in {}s",
                     MAX_INITIAL_RETRIES, LogContent.reason(e), reconnectBackoff.toSeconds());
-            lastFailedAttempt = Instant.now();
+            lastFailedAttempt = Stopwatch.monotonicNow();
             return false;
         }
         log.warn("NATS connection attempt {}/{} failed: {} - retrying in {}s",

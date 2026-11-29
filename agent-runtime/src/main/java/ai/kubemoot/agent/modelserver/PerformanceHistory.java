@@ -1,5 +1,6 @@
 package ai.kubemoot.agent.modelserver;
 
+import ai.kubemoot.agent.util.Stopwatch;
 import ai.kubemoot.agent.logging.LogContent;
 import ai.kubemoot.agent.config.AgentProperties;
 import ai.kubemoot.agent.nats.KvKeys;
@@ -79,8 +80,8 @@ public class PerformanceHistory {
     private final AtomicLong dropped = new AtomicLong();
     /** What this agent's calls have been generating, per model and kind. */
     private final OutputLengths outputLengths = new OutputLengths();
-    /** When the agent's stored history was last asked to be read for output lengths; 0 before the first time. */
-    private final AtomicLong lengthsAskedAt = new AtomicLong();
+    /** When the agent's stored history was last asked to be read for output lengths; a reading of the monotonic clock. */
+    private final AtomicLong lengthsAskedAt = new AtomicLong(Stopwatch.monotonicMs() - SEED_RETRY_MS);
     /** True once the stored history has been read into the output lengths. */
     private final java.util.concurrent.atomic.AtomicBoolean lengthsSeeded =
             new java.util.concurrent.atomic.AtomicBoolean();
@@ -126,7 +127,7 @@ public class PerformanceHistory {
      * what it generated since.
      */
     public long expectedOutputTokens(String model, String kind) {
-        long now = System.currentTimeMillis();
+        long now = Stopwatch.monotonicMs();
         long asked = lengthsAskedAt.get();
         if (!lengthsSeeded.get() && now - asked >= SEED_RETRY_MS && lengthsAskedAt.compareAndSet(asked, now)) {
             writer.execute(this::seedOutputLengths);

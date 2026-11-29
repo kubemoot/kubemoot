@@ -1,5 +1,6 @@
 package ai.kubemoot.agent.modelserver;
 
+import ai.kubemoot.agent.util.Stopwatch;
 import ai.kubemoot.agent.logging.LogContent;
 import ai.kubemoot.agent.modelserver.PlacementWire.PlaceReply;
 import ai.kubemoot.agent.modelserver.PlacementWire.PlaceRequest;
@@ -57,7 +58,7 @@ public class RemoteCallPlanner implements CallPlacement {
                 t.setDaemon(true);
                 return t;
             }, new ThreadPoolExecutor.DiscardPolicy());
-    private volatile long lastWarnMs;
+    private volatile long lastWarnMs = Stopwatch.monotonicMs() - WARN_INTERVAL_MS;
 
     public RemoteCallPlanner(PlacementClient client, ServerSelector selector, AgentIdentity identity, String policy,
                              ObjectMapper mapper, MeterRegistry registry) {
@@ -270,7 +271,7 @@ public class RemoteCallPlanner implements CallPlacement {
         Counter.builder("kubemoot_placement_client_unavailable_total")
                 .description("Calls to the placement service that got no answer, by operation")
                 .tag("op", op).register(registry).increment();
-        long now = System.currentTimeMillis();
+        long now = Stopwatch.monotonicMs();
         if (now - lastWarnMs >= WARN_INTERVAL_MS) {
             lastWarnMs = now;
             log.warn("Placement service did not answer {} ({}); calls fall back to the declared or last-known server",

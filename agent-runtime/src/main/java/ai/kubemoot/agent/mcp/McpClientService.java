@@ -1,5 +1,6 @@
 package ai.kubemoot.agent.mcp;
 
+import ai.kubemoot.agent.util.Stopwatch;
 import ai.kubemoot.agent.logging.LogContent;
 import ai.kubemoot.agent.config.AgentProperties;
 import ai.kubemoot.agent.gateway.GatewayClient;
@@ -113,7 +114,7 @@ public class McpClientService {
 
         try {
             var toolsList = gatewayClient.listTools();
-            gatewayToolsLoadedAt = Instant.now();
+            gatewayToolsLoadedAt = Stopwatch.monotonicNow();
             if (toolsList != null) {
                 for (var tool : toolsList) {
                     gatewayTools.put(tool.name(), tool);
@@ -137,7 +138,7 @@ public class McpClientService {
      * known: the gateway client answers an error with an empty list.
      */
     public boolean refreshGatewayToolsIfStale() {
-        return refreshGatewayToolsIfStale(Instant.now());
+        return refreshGatewayToolsIfStale(Stopwatch.monotonicNow());
     }
 
     boolean refreshGatewayToolsIfStale(Instant now) {
