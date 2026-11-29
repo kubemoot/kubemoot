@@ -228,7 +228,10 @@ func (r *AgentReconciler) syncAgentConditions(ctx context.Context, agent *kubemo
 	if err := r.syncReplicasLimitedCondition(ctx, agent); err != nil {
 		return err
 	}
-	return r.syncWorkspaceAccess(ctx, agent)
+	if err := r.syncWorkspaceAccess(ctx, agent); err != nil {
+		return err
+	}
+	return r.syncDefaultModuleCondition(ctx, agent)
 }
 
 // phasePicks is the model choice a reconcile builds with. While no model is feasible the
@@ -619,27 +622,27 @@ func (r *AgentReconciler) ensurePolicyConfigMap(ctx context.Context, agent *kube
 }
 
 // assembleSystemPrompt resolves PromptModule references, adds Kubemoot's default module for an
-// onboarding or documentation agent that names none of its own, sorts by Order, and
-// concatenates their content into a single system prompt string.
+// onboarding or documentation agent that has no module of its own for the kind, sorts by Order,
+// and concatenates their content into a single system prompt string.
 func (r *AgentReconciler) assembleSystemPrompt(ctx context.Context, agent *kubemootv1alpha1.Agent) (string, error) {
-	modules, err := r.loadPromptModules(ctx, agent.Namespace, agent.Spec.PromptRefs)
+	modules, err := loadPromptModules(ctx, r.Client, agent.Namespace, agent.Spec.PromptRefs)
 	if err != nil {
 		return "", err
 	}
-	defaults, err := r.defaultInternalModules(ctx, agent, modules)
+	internal, err := defaultInternalModules(ctx, r.Client, agent, modules)
 	if err != nil {
 		return "", err
 	}
-	return joinPromptModules(append(modules, defaults...)), nil
+	return joinPromptModules(append(modules, internal.defaults...)), nil
 }
 
 // loadPromptModules resolves the named PromptModules in a namespace. A module that does not
 // exist is skipped.
-func (r *AgentReconciler) loadPromptModules(ctx context.Context, namespace string, refs []string) ([]kubemootv1alpha1.PromptModule, error) {
+func loadPromptModules(ctx context.Context, cli client.Client, namespace string, refs []string) ([]kubemootv1alpha1.PromptModule, error) {
 	var modules []kubemootv1alpha1.PromptModule
 	for _, ref := range refs {
 		pm := &kubemootv1alpha1.PromptModule{}
-		if err := r.Get(ctx, types.NamespacedName{Name: ref, Namespace: namespace}, pm); err != nil {
+		if err := cli.Get(ctx, types.NamespacedName{Name: ref, Namespace: namespace}, pm); err != nil {
 			if apierrors.IsNotFound(err) {
 				continue
 			}
@@ -1153,7 +1156,7 @@ func (r *AgentReconciler) agentDiscussRoleEnvVars(ctx context.Context, agent *ku
 			Name:  "KUBEMOOT_RESUME_SEARCH_ENDPOINT",
 			Value: resumeSearchEndpoint(r.ConfigCache.GetQueryServiceEngine(), agent, crew),
 		})
-		env = append(env, onboardingEnabledEnvVars()...)
+		env = append(env, r.onboardingEnabledEnvVars(ctx, agent.Namespace)...)
 		env = append(env, r.coordinatorEventLogEnvVars()...)
 		env = append(env, r.coordinatorResumeEnvVars()...)
 		env = append(env, r.coordinatorLeaseEnvVars()...)
@@ -1463,6 +1466,13 @@ func (r *AgentReconciler) SetupWithManager(mgr ctrl.Manager) error {
 			&kubemootv1alpha1.Crew{},
 			enqueueNamespaceAgents[*kubemootv1alpha1.Crew](mgr.GetClient(), "Crew"),
 			builder.WithPredicates(crewAgentWiringChanged()),
+		).
+		// Re-reconcile a namespace's Agents when an Agent in onboarding mode appears or goes, so a
+		// coordinator's reply-onboard hint follows whether the crew has an onboarding agent.
+		Watches(
+			&kubemootv1alpha1.Agent{},
+			enqueueNamespaceAgents[*kubemootv1alpha1.Agent](mgr.GetClient(), "Agent"),
+			builder.WithPredicates(onboardingAgentChanged()),
 		).
 		// Re-reconcile a namespace's Agents when an MCPServer appears or changes, so the
 		// WorkspaceAccessResolved condition follows whether a workspace server exists.

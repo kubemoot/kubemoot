@@ -2,12 +2,15 @@
 The role of the onboarding agent and of the documentation-indexing agent, in ADL. The agent
 runtime hands each agent only the facts of a request under a marker line ([TOOL GAP],
 [CAPABILITY GAP], [ONBOARD], [INDEX DOCS]); what the agent is for and what it produces is
-written here, where a cluster can read and change it. An Agent references one of these modules
-in spec.promptRefs. A crew that wants other wording ships a PromptModule of its own, speaking to
-the same markers, and references that one instead.
+written here, where a cluster can read and change it. The modules are always rendered: they are
+inert text until an Agent is in onboarding or RTFM mode (KUBEMOOT_ONBOARDING_MODE or
+KUBEMOOT_RTFM_MODE), and the operator then adds the module to that agent's prompt with no
+promptRefs entry. A crew that wants other wording ships a PromptModule of its own, speaking to
+the same markers and labelled kubemoot.ai/answers: onboarding (or rtfm), and lists it in the
+agent's spec.promptRefs; the default is then left out. A passing mention of a marker does not
+replace it.
 */ -}}
-{{- if .Values.internalAgents.enabled }}
-{{- if .Values.internalAgents.onboardingAgent.enabled }}
+
 ---
 apiVersion: kubemoot.ai/v1alpha1
 kind: PromptModule
@@ -17,6 +20,7 @@ metadata:
   labels:
     {{- include "kubemoot-operator.labels" . | nindent 4 }}
     kubemoot.ai/internal: "true"
+    kubemoot.ai/answers: onboarding
 spec:
   order: 30
   content: |
@@ -38,8 +42,6 @@ spec:
     ASSERT answer it with the MCPServer manifest to apply: apiVersion kubemoot.ai/v1alpha1, kind MCPServer, labels kubemoot.ai/onboarded: "true" and kubemoot.ai/domain set to the domain, transport stdio
     ASSERT record the documentation links the user gave in the annotation kubemoot.ai/doc-urls, comma separated
     ASSERT take the server from the earlier proposal when the request names one; otherwise choose one for the domain and say how you judged its quality
-{{- end }}
-{{- if .Values.internalAgents.rtfmAgent.enabled }}
 ---
 apiVersion: kubemoot.ai/v1alpha1
 kind: PromptModule
@@ -49,6 +51,7 @@ metadata:
   labels:
     {{- include "kubemoot-operator.labels" . | nindent 4 }}
     kubemoot.ai/internal: "true"
+    kubemoot.ai/answers: rtfm
 spec:
   order: 30
   content: |
@@ -70,5 +73,3 @@ spec:
 
     DEFINE COMPONENT report
     ASSERT say what you created, or say clearly that you found no documentation
-{{- end }}
-{{- end }}

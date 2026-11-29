@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -14,12 +15,20 @@ import (
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
 )
 
+// answering marks a module as the crew's replacement for a kind of internal agent.
+func answering(pm *kubemootv1alpha1.PromptModule, kind string) *kubemootv1alpha1.PromptModule {
+	pm.Labels = map[string]string{labelAnswers: kind}
+	return pm
+}
+
 const (
-	testOpNS        = "kubemoot-system"
-	testCrewNS      = "crew-a"
-	defaultOnboard  = "DEFAULT ONBOARDING " + markerOnboarding
-	defaultRtfm     = "DEFAULT RTFM " + markerRtfm
-	crewOverrideTxt = "CREW OVERRIDE " + markerOnboarding
+	testOpNS         = "kubemoot-system"
+	markerOnboarding = "[TOOL GAP]"
+	markerRtfm       = "[INDEX DOCS]"
+	testCrewNS       = "crew-a"
+	defaultOnboard   = "DEFAULT ONBOARDING " + markerOnboarding
+	defaultRtfm      = "DEFAULT RTFM " + markerRtfm
+	crewOverrideTxt  = "CREW OVERRIDE " + markerOnboarding
 )
 
 func module(ns, name string, order int32, content string) *kubemootv1alpha1.PromptModule {
@@ -74,7 +83,7 @@ func TestInternalAgentGetsTheDefaultModule(t *testing.T) {
 func TestInternalAgentOverrideKeepsTheCrewsModule(t *testing.T) {
 	got := promptFor(t, internalAgent(envOnboardingMode, "crew-onboarding", "identity"),
 		module(testOpNS, moduleOnboarding, 30, defaultOnboard),
-		module(testCrewNS, "crew-onboarding", 30, crewOverrideTxt),
+		answering(module(testCrewNS, "crew-onboarding", 30, crewOverrideTxt), kindOnboarding),
 		module(testCrewNS, "identity", 10, "IDENTITY"))
 	if got != "IDENTITY\n\n"+crewOverrideTxt {
 		t.Errorf("prompt = %q", got)
@@ -84,12 +93,18 @@ func TestInternalAgentOverrideKeepsTheCrewsModule(t *testing.T) {
 	}
 }
 
-// A module that does not speak to the marker does not count as an override; the default joins it by order.
-func TestInternalAgentKeepsItsOtherModulesBesideTheDefault(t *testing.T) {
-	got := promptFor(t, internalAgent(envOnboardingMode, "identity"),
-		module(testOpNS, moduleOnboarding, 30, defaultOnboard), module(testCrewNS, "identity", 10, "IDENTITY"))
-	if got != "IDENTITY\n\n"+defaultOnboard {
+// A module that only mentions a marker is not an override: the default joins it by order, and
+// a module labelled for the other kind does not replace this one.
+func TestInternalAgentOverrideIsTheLabelNotTheMarker(t *testing.T) {
+	mention := module(testCrewNS, "identity", 10, "IDENTITY mentions "+markerOnboarding)
+	got := promptFor(t, internalAgent(envOnboardingMode, "identity"), module(testOpNS, moduleOnboarding, 30, defaultOnboard), mention)
+	if got != mention.Spec.Content+"\n\n"+defaultOnboard {
 		t.Errorf("prompt = %q", got)
+	}
+	other := answering(module(testCrewNS, "docs", 10, "DOCS"), kindRtfm)
+	got = promptFor(t, internalAgent(envOnboardingMode, "docs"), module(testOpNS, moduleOnboarding, 30, defaultOnboard), other)
+	if got != "DOCS\n\n"+defaultOnboard {
+		t.Errorf("a module for the other kind replaced the default: %q", got)
 	}
 }
 
@@ -105,14 +120,76 @@ func TestNoDefaultModuleWhenDisabledOrNotInternal(t *testing.T) {
 	}
 }
 
-// The coordinator hint follows the chart: the operator passes the switch on only when it has it.
-func TestCoordinatorOnboardingEnabledFollowsTheChart(t *testing.T) {
-	t.Setenv(envOnboardingEnabled, valueTrue)
-	if env := onboardingEnabledEnvVars(); len(env) != 1 || env[0].Name != envOnboardingEnabled || env[0].Value != valueTrue {
-		t.Errorf("enabled: env = %v", env)
+// The hint follows the crew: on for a coordinator whose namespace has an onboarding-mode Agent.
+func TestCoordinatorHintFollowsTheCrewsOnboardingAgent(t *testing.T) {
+	scheme := runtime.NewScheme()
+	if err := kubemootv1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
 	}
-	t.Setenv(envOnboardingEnabled, "")
-	if env := onboardingEnabledEnvVars(); len(env) != 0 {
-		t.Errorf("disabled: env = %v", env)
+	withOnboarder := internalAgent(envOnboardingMode)
+	rtfmOnly := internalAgent(envRtfmMode)
+	rtfmOnly.Namespace = "crew-b"
+	r := &AgentReconciler{Client: fake.NewClientBuilder().WithScheme(scheme).WithObjects(withOnboarder, rtfmOnly).Build(), Scheme: scheme}
+	if env := r.onboardingEnabledEnvVars(context.Background(), testCrewNS); len(env) != 1 || env[0].Name != envOnboardingEnabled || env[0].Value != valueTrue {
+		t.Errorf("crew with an onboarding agent: env = %v", env)
+	}
+	if env := r.onboardingEnabledEnvVars(context.Background(), "crew-b"); len(env) != 0 {
+		t.Errorf("crew with only an RTFM agent: env = %v", env)
+	}
+	if env := r.onboardingEnabledEnvVars(context.Background(), "crew-c"); len(env) != 0 {
+		t.Errorf("crew with no onboarding agent: env = %v", env)
+	}
+}
+
+// An onboarding agent with no module at all says so in its status, and the condition clears when the module appears.
+func TestMissingDefaultModuleIsACondition(t *testing.T) {
+	t.Setenv("OPERATOR_NAMESPACE", testOpNS)
+	scheme := runtime.NewScheme()
+	if err := kubemootv1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	agent := internalAgent(envOnboardingMode)
+	cli := fake.NewClientBuilder().WithScheme(scheme).WithObjects(agent).WithStatusSubresource(agent).Build()
+	r := &AgentReconciler{Client: cli, Scheme: scheme}
+	ctx := context.Background()
+	if err := r.syncDefaultModuleCondition(ctx, agent); err != nil {
+		t.Fatal(err)
+	}
+	c := meta.FindStatusCondition(agent.Status.Conditions, ConditionDefaultModule)
+	if c == nil || c.Status != metav1.ConditionFalse || c.Reason != "DefaultModuleMissing" {
+		t.Fatalf("condition = %+v", c)
+	}
+	if err := cli.Create(ctx, module(testOpNS, moduleOnboarding, 30, defaultOnboard)); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.syncDefaultModuleCondition(ctx, agent); err != nil {
+		t.Fatal(err)
+	}
+	if meta.FindStatusCondition(agent.Status.Conditions, ConditionDefaultModule) != nil {
+		t.Error("the condition must clear once the default module exists")
+	}
+}
+
+// Creating or editing a default module enqueues an onboarding-mode agent that lists no module, in any namespace,
+// and not one with its own labelled module or one that is not in the mode.
+func TestDefaultModuleChangeEnqueuesTheAgentsItServes(t *testing.T) {
+	t.Setenv("OPERATOR_NAMESPACE", testOpNS)
+	scheme := runtime.NewScheme()
+	if err := kubemootv1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	unlisted := internalAgent(envOnboardingMode)
+	overridden := internalAgent(envOnboardingMode, "mine")
+	overridden.Name = "overridden"
+	ordinary := internalAgent("")
+	ordinary.Name = "ordinary"
+	cli := fake.NewClientBuilder().WithScheme(scheme).WithObjects(unlisted, overridden, ordinary,
+		answering(module(testCrewNS, "mine", 30, "MINE"), kindOnboarding)).Build()
+	reqs := mapPromptModuleToAgentRequests(context.Background(), cli, module(testOpNS, moduleOnboarding, 30, defaultOnboard))
+	if len(reqs) != 1 || reqs[0].Name != "onboarder" || reqs[0].Namespace != testCrewNS {
+		t.Errorf("requests = %v", reqs)
+	}
+	if reqs := mapPromptModuleToAgentRequests(context.Background(), cli, module(testOpNS, moduleRtfm, 30, defaultRtfm)); len(reqs) != 0 {
+		t.Errorf("an RTFM default must not enqueue an onboarding agent: %v", reqs)
 	}
 }

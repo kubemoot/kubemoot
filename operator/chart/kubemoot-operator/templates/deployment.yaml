@@ -90,12 +90,6 @@ spec:
               valueFrom:
                 fieldRef:
                   fieldPath: metadata.namespace
-            {{- if and .Values.internalAgents.enabled .Values.internalAgents.onboardingAgent.enabled }}
-            # The crew has an onboarding agent: the operator tells every coordinator it renders, so the
-            # answer to a capability gap ends with the reply-onboard hint.
-            - name: KUBEMOOT_ONBOARDING_ENABLED
-              value: "true"
-            {{- end }}
             # The Kubemoot release: the chart's own version, stamped when the chart is packaged.
             # The operator writes it to the KubemootConfig status.
             - name: KUBEMOOT_RELEASE

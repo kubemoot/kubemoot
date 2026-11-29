@@ -67,6 +67,7 @@ func TestFormatOf(t *testing.T) {
 		{"application/x-yaml", FormatYAML, true},
 		{"application/vnd.foo+yaml", FormatYAML, true},
 		{"text/plain; profile=aligned-table", FormatAlignedTable, true},
+		{"text/plain; profile=kubectl-table", FormatAlignedTable, true}, // stored before the rename
 		{"text/plain; profile=other", FormatText, true},
 		{"text/plain; charset=utf-8", FormatText, true},
 		{csvType, FormatCSV, true},

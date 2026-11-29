@@ -88,13 +88,13 @@ Onboarding mode is a property of an `Agent`, set through environment variables i
 | Env var | Effect |
 |---------|--------|
 | `KUBEMOOT_ONBOARDING_MODE=true` | Activates `OnboardingSubscriber` on the onboarding agent |
-| `KUBEMOOT_ONBOARDING_ENABLED=true` | On a coordinator: the crew has an onboarding agent, so an answer that found a gap ends with the reply-`onboard` hint. The operator sets it on every coordinator it renders when the chart's `internalAgents.onboardingAgent.enabled` is on; you do not set it. Without it the answer carries no hint, since nobody would answer the reply |
+| `KUBEMOOT_ONBOARDING_ENABLED=true` | Set by the operator on a coordinator whose namespace has an agent in onboarding mode, so an answer that found a gap ends with the reply-`onboard` hint. A crew with no onboarding agent gets no hint, since nobody would answer the reply. You do not set it |
 | `KUBEMOOT_RTFM_MODE=true` | Activates `RtfmSubscriber` |
 | `KUBEMOOT_DISCUSS_PRIORITY=low` | Observer priority |
 
 Leave `discussRole` unset (the runtime default is `generic`) so the onboarding agent does not also act as a Tooler.
 
-The onboarding agent's instructions are the `kubemoot-onboarding` PromptModule and the documentation agent's are `kubemoot-rtfm`; the chart renders each with its agent's toggle, and the operator adds it to the agent's prompt automatically. To change the wording for a crew, list a module of your own that speaks to the same request markers in `spec.promptRefs`; the default is then left out. See [Modules Kubemoot ships](../../reference/agent/#modules-kubemoot-ships).
+The onboarding agent's instructions are the `kubemoot-onboarding` PromptModule and the documentation agent's are `kubemoot-rtfm`; the operator adds each to the prompt of an agent in that mode. To change the wording for a crew, list a module of your own labelled `kubemoot.ai/answers: onboarding` (or `rtfm`) in `spec.promptRefs`; the default is then left out. See [Modules Kubemoot ships](../../reference/agent/#modules-kubemoot-ships).
 
 The operator chart's `internalAgents` values control the shared MCP servers, catalog, and quality policy. The `onboardingAgent` and `rtfmAgent` toggles default to off.
 

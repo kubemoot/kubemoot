@@ -824,12 +824,14 @@ The text `${agent.tools}` in `content` is replaced by the agent runtime with the
 
 The operator chart ships the role of two of Kubemoot's own agents as PromptModules, so a cluster can read and change what they are told. The agent runtime hands each agent only the facts of a request under a marker line; the module says what the agent is for and what it produces. Neither the runtime nor the modules name a namespace or a tool: the agent creates what it makes in the namespace it runs in and chooses its tools by their own descriptions.
 
-| Module | Rendered when | Speaks to |
-|--------|---------------|-----------|
-| `kubemoot-onboarding` | `internalAgents.enabled` and `internalAgents.onboardingAgent.enabled` | `[TOOL GAP]`, `[CAPABILITY GAP]`, `[ONBOARD]` |
-| `kubemoot-rtfm` | `internalAgents.enabled` and `internalAgents.rtfmAgent.enabled` | `[INDEX DOCS]` |
+| Module | Speaks to |
+|--------|-----------|
+| `kubemoot-onboarding` | `[TOOL GAP]`, `[CAPABILITY GAP]`, `[ONBOARD]` |
+| `kubemoot-rtfm` | `[INDEX DOCS]` |
 
-Each module is in the release namespace at order 30 (per-agent identity). The operator adds the default to the system prompt of every agent in onboarding mode (`KUBEMOOT_ONBOARDING_MODE=true`) or RTFM mode (`KUBEMOOT_RTFM_MODE=true`, in the agent's `spec.deployment.env`, or the `kubemoot.ai/onboarding-mode` and `kubemoot.ai/rtfm-mode` annotations), so an agent that exists before an upgrade gets it with no change. It does so unless one of the agent's own `spec.promptRefs` modules already contains the kind's first marker (`[TOOL GAP]` for onboarding, `[INDEX DOCS]` for RTFM). To change the wording for a crew, ship a PromptModule of your own in the crew's namespace that speaks to the same markers and list it in `promptRefs`; the default is then not added, and is never merged with yours. When the chart's agent toggle is off the module is not rendered and nothing is added. A request carries the facts under its marker, one `Name: value` per line:
+Both modules are always rendered in the release namespace at order 30 (per-agent identity); they are inert text until an agent is in a mode. The operator adds `kubemoot-onboarding` to the system prompt of every agent in onboarding mode and `kubemoot-rtfm` to every agent in RTFM mode, with no `promptRefs` entry. An agent is in a mode when `KUBEMOOT_ONBOARDING_MODE=true` or `KUBEMOOT_RTFM_MODE=true` is in its `spec.deployment.env`, or it carries the annotation `kubemoot.ai/onboarding-mode` or `kubemoot.ai/rtfm-mode` set to `true`. An agent in a mode whose module is not in the operator's namespace and that names no module of its own has the condition `DefaultPromptModule` False with reason `DefaultModuleMissing`.
+
+To change the wording for a crew, ship a PromptModule of your own that speaks to the same markers, label it `kubemoot.ai/answers: onboarding` (or `rtfm`), and list it in the agent's `spec.promptRefs`. The default is then left out and never merged with yours. Only the label replaces the default: a module that mentions a marker does not. A request carries the facts under its marker, one `Name: value` per line:
 
 | Marker | Facts |
 |--------|-------|
