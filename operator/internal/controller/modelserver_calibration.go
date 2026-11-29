@@ -36,7 +36,7 @@ import (
 
 // The operator calibrates a server when it needs it: it was never calibrated, a
 // reset was requested, its engine changed, or Models were bound to it that the
-// calibration has not measured. It asks once per need, and again for the same need
+// calibration has not measured or measured without a speed or load time. It asks once per need, and again for the same need
 // only after the calibration paused as Waiting (crew calls were using the server,
 // or the server stopped) and the server has since fallen idle, or after it Failed
 // and the server has since become ready again. It asks the accelerator-mcp core server,
@@ -91,7 +91,34 @@ func needOf(p *aiv1alpha1.ModelServer, bound []string) calibrationNeed {
 		return calibrationNeed{Key: "models/" + digest(missing),
 			Reason: "models bound to it are not calibrated: " + strings.Join(missing, ", ")}
 	}
+	if gaps := unmeasuredCosts(p, bound); len(gaps) > 0 {
+		return calibrationNeed{Key: "costs/" + digest(gaps),
+			Reason: "models bound to it have no measured speed or load time: " + strings.Join(gaps, ", ")}
+	}
 	return calibrationNeed{}
+}
+
+// unmeasuredCosts is the bound models the calibration answered as measured and fitting but
+// left without what placement predicts from: a generation speed, and, on a server whose
+// models are switched, the time to load the model. A scheduler with no such number for a
+// model would guess, so the first question never meets an empty scheduler. A fixed server
+// never switches a model, so its load time is not needed. Sorted.
+func unmeasuredCosts(p *aiv1alpha1.ModelServer, bound []string) []string {
+	cal := p.Status.Calibration
+	if cal == nil {
+		return nil
+	}
+	var gaps []string
+	for _, m := range cal.Models {
+		if !m.Fits || !m.HasSpeeds() || !slices.Contains(bound, m.Model) || slices.Contains(gaps, m.Model) {
+			continue
+		}
+		if m.GenerateTokensPerSecond <= 0 || (p.Spec.IsSwappable() && m.LoadMs <= 0) {
+			gaps = append(gaps, m.Model)
+		}
+	}
+	slices.Sort(gaps)
+	return gaps
 }
 
 // pendingReset is the reset token a person set that no calibration has acted on yet.
