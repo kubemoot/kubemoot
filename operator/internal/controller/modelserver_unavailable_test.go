@@ -23,6 +23,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	discoveryv1 "k8s.io/api/discovery/v1"
@@ -487,5 +488,68 @@ func TestPhaseMapping(t *testing.T) {
 				t.Errorf("a server that is not ready has no health: %+v", got.Status.Health)
 			}
 		})
+	}
+}
+
+// reconcileOllamaAt reconciles an Ollama ModelServer whose address is endpoint.
+func reconcileOllamaAt(t *testing.T, endpoint string) *aiv1alpha1.ModelServer {
+	t.Helper()
+	p := &aiv1alpha1.ModelServer{
+		ObjectMeta: metav1.ObjectMeta{Name: "ollama-silent", Namespace: testNS1},
+		Spec:       aiv1alpha1.ModelServerSpec{Type: aiv1alpha1.ServerTypeOllama, Endpoint: endpoint},
+	}
+	scheme := refScheme(t)
+	cli := fake.NewClientBuilder().WithScheme(scheme).WithObjects(p).WithStatusSubresource(p).Build()
+	r := &ModelServerReconciler{Client: cli, Scheme: scheme, ConfigCache: NewConfigCache(), HTTPClient: &http.Client{Timeout: 5 * time.Second}}
+	key := types.NamespacedName{Name: p.Name, Namespace: p.Namespace}
+	if _, err := r.Reconcile(context.Background(), ctrl.Request{NamespacedName: key}); err != nil {
+		t.Fatal(err)
+	}
+	got := &aiv1alpha1.ModelServer{}
+	if err := cli.Get(context.Background(), key, got); err != nil {
+		t.Fatal(err)
+	}
+	return got
+}
+
+func TestOllamaWithASilentAddressIsUnavailableNotFailed(t *testing.T) {
+	srv := httptest.NewServer(http.NotFoundHandler())
+	address := srv.URL
+	srv.Close() // nothing listens here any more
+	got := reconcileOllamaAt(t, address)
+	if got.Status.Ready || got.Status.Phase != phaseUnavailable {
+		t.Fatalf("ready %v phase %q (%s), want Unavailable", got.Status.Ready, got.Status.Phase, got.Status.Message)
+	}
+	if c := readyCondition(t, got); c.Reason != reasonNoAnswer {
+		t.Errorf("reason %q, want %q", c.Reason, reasonNoAnswer)
+	}
+	if want := "no answer at " + address; got.Status.Message != want {
+		t.Errorf("message %q, want %q", got.Status.Message, want)
+	}
+}
+
+func TestOllamaThatAnswersWrongIsFailed(t *testing.T) {
+	cases := map[string]http.HandlerFunc{
+		"an error status": func(w http.ResponseWriter, _ *http.Request) { http.Error(w, "boom", http.StatusInternalServerError) },
+		"a body that is not Ollama's": func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = w.Write([]byte("<html>not json</html>"))
+		},
+	}
+	for name, handler := range cases {
+		t.Run(name, func(t *testing.T) {
+			srv := httptest.NewServer(handler)
+			defer srv.Close()
+			got := reconcileOllamaAt(t, srv.URL)
+			if got.Status.Ready || got.Status.Phase != phaseFailed {
+				t.Errorf("ready %v phase %q, want Failed", got.Status.Ready, got.Status.Phase)
+			}
+		})
+	}
+}
+
+func TestOllamaWithNoEndpointIsFailed(t *testing.T) {
+	got := reconcileOllamaAt(t, "")
+	if got.Status.Phase != phaseFailed {
+		t.Errorf("phase %q: a spec with no address is a mistake, not an absence", got.Status.Phase)
 	}
 }

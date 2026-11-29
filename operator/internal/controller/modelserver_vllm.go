@@ -48,9 +48,9 @@ func (r *ModelServerReconciler) reconcileVLLM(ctx context.Context, server *aiv1a
 	if found, none := r.noReadyEndpoints(ctx, server); none {
 		log.Info("No ready endpoint behind the Service", "server", server.Name, "broken", found.broken)
 		if found.broken {
-			return r.updateStatusReason(ctx, server, false, phaseFailed, reasonPodBroken, found.message)
+			return r.updateStatusReason(ctx, server, phaseFailed, reasonPodBroken, found.message)
 		}
-		return r.updateStatusReason(ctx, server, false, phaseUnavailable, reasonNoReadyEndpoints, found.message)
+		return r.updateStatusReason(ctx, server, phaseUnavailable, reasonNoReadyEndpoints, found.message)
 	}
 
 	if done, result, err := r.discoverServers(ctx, server, httpClient); done {
@@ -64,7 +64,7 @@ func (r *ModelServerReconciler) reconcileVLLM(ctx context.Context, server *aiv1a
 	snap, err := r.probeSnapshot(ctx, server, httpClient)
 	if err != nil {
 		log.Error(err, "No vLLM server answered", "server", server.Name)
-		return r.updateStatusReason(ctx, server, false, phaseFailed, reasonProbeFailed, fmt.Sprintf("No vLLM server answered: %v", err))
+		return r.updateStatusReason(ctx, server, phaseFailed, reasonProbeFailed, fmt.Sprintf("No vLLM server answered: %v", err))
 	}
 
 	server.Status.ServerInfo = &aiv1alpha1.ServerInfo{LastChecked: time.Now().UTC().Format(time.RFC3339)}
