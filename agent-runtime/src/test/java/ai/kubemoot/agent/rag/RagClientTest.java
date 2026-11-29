@@ -203,7 +203,7 @@ class RagClientTest {
                 @Override public String conversationKvBucket() { return "kubemoot_conversations"; }
                 @Override public int resumePreFilterTopK() { return 5; }
             }; }
-            @Override public Onboarding onboarding() { return new Onboarding() {
+            @Override public Onboarding onboarding() { return new Onboarding() { @Override public boolean enabled() { return false; }
                 @Override public boolean mode() { return false; }
                 @Override public int gapDetectionTimeoutSeconds() { return 10; }
             }; }

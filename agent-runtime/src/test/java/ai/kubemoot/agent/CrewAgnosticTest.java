@@ -86,15 +86,6 @@ class CrewAgnosticTest {
             "mcp/WorkspaceTools.java", Map.of("execute_code",
                     "the registry of the moot's own workspace tools; the one place the runtime names the"
                             + " code-sandbox tool, and every prompt takes it from here"),
-            "chat/ResultType.java", Map.of("kubectl",
-                    "the media-type profile token 'kubectl-table' is a wire contract shared with the"
-                            + " workspace-access server and its fixtures; renaming it changes both components"),
-            "chat/NativeSelfTest.java", Map.of("kubectl",
-                    "a start-up check that the native image detects that same media-type profile token"),
-            // Follow-up card: "Onboarding and RTFM Prompts Become PromptModules".
-            "nats/RtfmSubscriber.java", Map.of("fetch-mcp",
-                    "Kubemoot's own documentation-indexing feature names the fetch tool; it becomes a"
-                            + " PromptModule of the onboarding agent (card above)"),
             "application.properties", Map.of(
                     "ollama_base_url", "the engine's endpoint setting; configuration, no text reaches a model",
                     "ollama_chat_model_model_id", "the engine's default model setting; configuration",
@@ -131,6 +122,45 @@ class CrewAgnosticTest {
         ALLOWED.forEach((file, tokens) -> tokens.keySet().forEach(t -> unused.add(file + " " + t)));
         unused.removeAll(used);
         assertEquals(Set.of(), unused, "allowlist entries that no longer match anything must be removed");
+    }
+
+    /** What an onboarding or documentation request may not carry: the agent's instructions live in its PromptModule. */
+    private static final Pattern INSTRUCTION = Pattern.compile(
+            "ragsource|mcpserver|namespace|fetch|glob|label|transport|kubemoot\\.ai/", Pattern.CASE_INSENSITIVE);
+
+    @Test
+    void theOnboardingAndRtfmCodeCarriesFactsAndNoInstructions() throws IOException {
+        var hits = new ArrayList<String>();
+        for (String name : List.of("OnboardingSubscriber", "RtfmSubscriber", "OnboardingRequests")) {
+            Path file = MAIN.resolve("ai/kubemoot/agent/nats/" + name + ".java");
+            for (String piece : literals(Files.readString(file))) {
+                if (INSTRUCTION.matcher(piece).find()) {
+                    hits.add(name + ": " + abbreviate(piece));
+                }
+            }
+        }
+        assertTrue(hits.isEmpty(), "these texts instruct an agent; they belong in the chart's PromptModules:\n  "
+                + String.join("\n  ", hits));
+    }
+
+    @Test
+    void theChartModulesSpeakToEveryRequestMarker() throws IOException {
+        Path chart = Path.of("../operator/chart/kubemoot-operator/templates/internal-agent-prompts.yaml");
+        String modules = Files.readString(chart);
+        for (String marker : List.of("[TOOL GAP]", "[CAPABILITY GAP]", "[ONBOARD]", "[INDEX DOCS]")) {
+            assertTrue(modules.contains(marker), "no module speaks to " + marker);
+        }
+        for (String name : List.of("kubemoot-onboarding", "kubemoot-rtfm")) {
+            assertTrue(modules.contains("name: " + name), name + " is not shipped");
+        }
+        assertFalse(FORBIDDEN.matcher(modules).find(), "the modules name a tool or a domain: "
+                + FORBIDDEN.matcher(modules).results().map(r -> r.group()).toList());
+    }
+
+    @Test
+    void theOnboardHintAppearsOnlyWhenOnboardingIsEnabled() {
+        assertTrue(Arrays.stream(AgentProperties.Onboarding.class.getMethods())
+                .anyMatch(m -> m.getName().equals("enabled")), "the coordinator needs the crew's onboarding switch");
     }
 
     @Test

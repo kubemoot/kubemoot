@@ -820,6 +820,26 @@ The text `${agent.tools}` in `content` is replaced by the agent runtime with the
 | 30-39 | Per-agent identity | `k8s-workloads-system` (30) |
 | 40-59 | Coordinator logic | `coordinator-decision-logic` (45), `synthesis-prompt` (50) |
 
+### Modules Kubemoot ships
+
+The operator chart ships the role of two of Kubemoot's own agents as PromptModules, so a cluster can read and change what they are told. The agent runtime hands each agent only the facts of a request under a marker line; the module says what the agent is for and what it produces. Neither the runtime nor the modules name a namespace or a tool: the agent creates what it makes in the namespace it runs in and chooses its tools by their own descriptions.
+
+| Module | Rendered when | Speaks to |
+|--------|---------------|-----------|
+| `kubemoot-onboarding` | `internalAgents.enabled` and `internalAgents.onboardingAgent.enabled` | `[TOOL GAP]`, `[CAPABILITY GAP]`, `[ONBOARD]` |
+| `kubemoot-rtfm` | `internalAgents.enabled` and `internalAgents.rtfmAgent.enabled` | `[INDEX DOCS]` |
+
+Each module is in the release namespace at order 30 (per-agent identity). To use one, list it in the agent's `spec.promptRefs`. To change the wording for a crew, ship a PromptModule of your own in the crew's namespace that speaks to the same markers and reference it in place of the default; the default is never merged with it. A request carries the facts under its marker, one `Name: value` per line:
+
+| Marker | Facts |
+|--------|-------|
+| `[TOOL GAP]` | `Question`, `Channel`, `Needs reported` (what the toolers said they lack) |
+| `[CAPABILITY GAP]` | `Question`, `Channel` |
+| `[ONBOARD]` | `Domain`, and when known `Proposed server`, `Registry`, `Documentation URLs` |
+| `[INDEX DOCS]` | `Server`, `Domain`, and when known `GitHub repository`, `Documentation URLs` |
+
+A line whose value is not known is left out.
+
 ### Example
 
 ```yaml

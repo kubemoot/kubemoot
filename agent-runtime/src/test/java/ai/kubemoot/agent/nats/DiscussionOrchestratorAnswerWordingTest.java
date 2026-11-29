@@ -27,15 +27,19 @@ class DiscussionOrchestratorAnswerWordingTest {
     private static final String ANSWER = "Here is what I found.";
 
     private DiscussionOrchestrator orchestrator;
+    private AgentProperties.Onboarding onboarding;
 
     @BeforeEach
     void setUp() {
         var properties = mock(AgentProperties.class);
         var discuss = mock(AgentProperties.Discuss.class);
         var triageModel = mock(AgentProperties.TriageModel.class);
+        onboarding = mock(AgentProperties.Onboarding.class);
         when(properties.discuss()).thenReturn(discuss);
         when(properties.agentName()).thenReturn("coordinator");
         when(properties.triageModel()).thenReturn(triageModel);
+        when(properties.onboarding()).thenReturn(onboarding);
+        when(onboarding.enabled()).thenReturn(true);
         when(triageModel.timeoutSeconds()).thenReturn(120);
         when(discuss.coordinator()).thenReturn(true);
         when(discuss.channels()).thenReturn(Optional.of("general"));
@@ -146,6 +150,18 @@ class DiscussionOrchestratorAnswerWordingTest {
 
         assertTrue(answer.startsWith(response), answer);
         assertTrue(answer.contains("reply: `onboard <domain>`"), answer);
+    }
+
+    @Test
+    void withoutOnboarding_aGapOffersNoReplyNobodyWouldAnswer() {
+        when(onboarding.enabled()).thenReturn(false);
+        var toolGap = new DiscussionOrchestrator.ThreadState("t1");
+        toolGap.concernSignals.put("tooler", "needs a calendar tool");
+        var toolerGap = new DiscussionOrchestrator.ThreadState("t2");
+        toolerGap.standAsideSignals.add("tooler");
+
+        assertEquals(ANSWER, publish(toolGap, ANSWER));
+        assertEquals(ANSWER, publish(toolerGap, ANSWER));
     }
 
     @Test

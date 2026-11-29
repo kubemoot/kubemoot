@@ -309,8 +309,16 @@ public interface AgentProperties {
     }
 
     interface Onboarding {
+        /** This agent is the crew's onboarding agent: it proposes a server for a capability gap. */
         @WithDefault("false")
         boolean mode();
+
+        /**
+         * The crew has an onboarding agent. The coordinator offers the reply-onboard hint under an
+         * answer that found a gap only when this is true, so the user is not told to reply to nobody.
+         */
+        @WithDefault("false")
+        boolean enabled();
 
         @WithDefault("10")
         int gapDetectionTimeoutSeconds();

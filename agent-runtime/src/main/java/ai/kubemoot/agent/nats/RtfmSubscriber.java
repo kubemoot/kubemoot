@@ -102,7 +102,8 @@ public class RtfmSubscriber {
         return true;
     }
 
-    private void handleDeploymentEvent(String data) {
+    // Visible for testing
+    void handleDeploymentEvent(String data) {
         try {
             var event = mapper.readTree(data);
             String serverName = event.has(FIELD_SERVER_NAME) ? event.get(FIELD_SERVER_NAME).asText() : "";
@@ -124,7 +125,7 @@ public class RtfmSubscriber {
             publishProgress(domain, "indexing-docs",
                     "Indexing documentation for " + domain + (docUrls.isEmpty() ? " (discovering docs via LLM)" : " from " + docUrls.size() + " provided link(s)"));
 
-            String prompt = buildPrompt(serverName, domain, githubUrl, docUrls);
+            String prompt = OnboardingRequests.indexDocs(serverName, domain, githubUrl, docUrls);
 
             var request = new ChatService.ChatRequest("rtfm-" + serverName, prompt);
             var result = chatService.directChat(request);
@@ -148,15 +149,6 @@ public class RtfmSubscriber {
         return docUrls;
     }
 
-    private String buildPrompt(String serverName, String domain, String githubUrl, List<String> docUrls) {
-        if (!docUrls.isEmpty()) {
-            // User provided doc URLs — use them as primary sources
-            return buildDocUrlPrompt(serverName, domain, docUrls);
-        }
-        // No doc URLs — fall back to LLM discovery
-        return buildDiscoveryPrompt(serverName, domain, githubUrl);
-    }
-
     private void handleChatResult(ChatService.ChatResult result, String serverName, String domain) {
         if (result != null && result.response() != null) {
             String resultText = result.response();
@@ -169,42 +161,6 @@ public class RtfmSubscriber {
             publishProgress(domain, "ready",
                     "Documentation indexed for " + domain + ". Tooler agent is ready.");
         }
-    }
-
-    private String buildDocUrlPrompt(String serverName, String domain, List<String> docUrls) {
-        StringBuilder urlList = new StringBuilder();
-        for (String url : docUrls) {
-            urlList.append("- ").append(url).append("\n");
-        }
-
-        return String.format(
-                "A new MCP server '%s' has been onboarded for the '%s' domain. " +
-                "The user provided these documentation URLs:\n%s\n" +
-                "Create RAGSource CR(s) for these documentation sources. " +
-                "Requirements: " +
-                "- Collection name must use underscores (e.g., %s_reference), never hyphens " +
-                "- For GitHub URLs, extract the repo and docs path to create a git-type RAGSource " +
-                "- For web URLs, use the fetch-mcp tool to verify the URL is accessible, then create a web-type RAGSource " +
-                "- Use namespace: kubemoot " +
-                "- Use plain directory paths, never glob patterns " +
-                "- One RAGSource per domain (combine multiple URLs into paths if from same repo)",
-                serverName, domain, urlList, domain.replace("-", "_"));
-    }
-
-    private String buildDiscoveryPrompt(String serverName, String domain, String githubUrl) {
-        return String.format(
-                "A new MCP server '%s' has been onboarded for the '%s' domain. " +
-                "%s" +
-                "Find documentation for this tool and create a RAGSource CR. " +
-                "Requirements: " +
-                "- Collection name must use underscores (e.g., %s_reference), never hyphens " +
-                "- Verify the docs directory exists before creating the CR " +
-                "- Use namespace: kubemoot " +
-                "- Use plain directory paths, never glob patterns " +
-                "- If no documentation found, report that clearly",
-                serverName, domain,
-                githubUrl.isEmpty() ? "" : String.format("GitHub repo: %s. ", githubUrl),
-                domain.replace("-", "_"));
     }
 
     private void publishEvent(String serverName, String domain, String result) {
