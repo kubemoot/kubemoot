@@ -15,15 +15,25 @@ function suite(name: string, startedAt: string | undefined, status: Partial<NonN
 }
 
 describe('differingParts', () => {
+	const R = (digests: RealmDigests, timeScale?: string) => ({ digests, start: { observedAt: 't', timeScale } });
+
 	it('is empty for equal digests and names each differing part', () => {
-		expect(differingParts(D, { ...D })).toEqual([]);
-		expect(differingParts(D, { ...D, versions: 'x', servers: 'y' })).toEqual(['servers', 'versions']);
-		expect(differingParts(D, { ...D, isolation: 'z' })).toEqual(['isolation']);
+		expect(differingParts(R(D), R({ ...D }))).toEqual([]);
+		expect(differingParts(R(D), R({ ...D, versions: 'x', servers: 'y' }))).toEqual(['servers', 'versions']);
+		expect(differingParts(R(D), R({ ...D, isolation: 'z' }))).toEqual(['isolation']);
+	});
+
+	it('compares the time scale, an absent scale being 1', () => {
+		expect(differingParts(R(D), R(D, '1'))).toEqual([]);
+		expect(differingParts(R(D, '2.5'), R(D, '2.5'))).toEqual([]);
+		expect(differingParts(R(D), R(D, '2.5'))).toEqual(['timeScale']);
+		expect(differingParts(R(D, '0.5'), R({ ...D, models: 'm' }, '2'))).toEqual(['models', 'timeScale']);
 	});
 
 	it('is unknown when either run has no realm', () => {
-		expect(differingParts(undefined, D)).toEqual(['unknown']);
-		expect(differingParts(D, undefined)).toEqual(['unknown']);
+		expect(differingParts(undefined, R(D))).toEqual(['unknown']);
+		expect(differingParts(R(D), undefined)).toEqual(['unknown']);
+		expect(differingParts({}, R(D))).toEqual(['unknown']);
 	});
 });
 

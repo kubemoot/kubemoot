@@ -7,12 +7,24 @@ import type { CrewFitnessSuite, FitnessRealm, RealmDigests } from '#lib/types/ku
 
 type SuiteLike = Pick<CrewFitnessSuite, 'metadata' | 'spec' | 'status'>;
 
-const PARTS: ReadonlyArray<keyof RealmDigests> = ['servers', 'models', 'versions', 'resources', 'isolation'];
+const DIGEST_PARTS: ReadonlyArray<keyof RealmDigests> = ['servers', 'models', 'versions', 'resources', 'isolation'];
 
-/** The parts of two realms that differ, in a fixed order; ['unknown'] when either run recorded none. */
-export function differingParts(a: RealmDigests | undefined, b: RealmDigests | undefined): string[] {
-	if (!a || !b) return ['unknown'];
-	return PARTS.filter((p) => a[p] !== b[p]);
+/** The time scale a run used; a run recorded before the scale existed ran at 1. */
+function timeScaleOf(realm: FitnessRealm | undefined): string {
+	return realm?.start?.timeScale ?? '1';
+}
+
+/**
+ * The parts of two realms that differ, in a fixed order; ['unknown'] when either run recorded none.
+ * The time scale is compared as recorded, an absent scale being 1.
+ */
+export function differingParts(a: FitnessRealm | undefined, b: FitnessRealm | undefined): string[] {
+	if (!a?.digests || !b?.digests) return ['unknown'];
+	const da = a.digests;
+	const db = b.digests;
+	const parts: string[] = DIGEST_PARTS.filter((p) => da[p] !== db[p]);
+	if (timeScaleOf(a) !== timeScaleOf(b)) parts.push('timeScale');
+	return parts;
 }
 
 export interface RealmView {
@@ -38,17 +50,11 @@ export function previousRun(suite: SuiteLike, all: SuiteLike[]): SuiteLike | und
 	return earlier[0];
 }
 
-/** The time scale a run used; a run recorded before the scale existed ran at 1. */
-function timeScaleOf(suite: SuiteLike): string {
-	return suite.status?.realm?.start?.timeScale ?? '1';
-}
-
 /** The warning when this run's realm differs from the previous run of the same crew. */
 function comparisonWarning(suite: SuiteLike, all: SuiteLike[]): string[] {
 	const prev = previousRun(suite, all);
 	if (!prev) return [];
-	const parts = differingParts(prev.status?.realm?.digests, suite.status?.realm?.digests);
-	if (parts[0] !== 'unknown' && timeScaleOf(prev) !== timeScaleOf(suite)) parts.push('timeScale');
+	const parts = differingParts(prev.status?.realm, suite.status?.realm);
 	return parts.length > 0
 		? [`realm differs from ${prev.metadata.name} (${parts.join(', ')}): do not compare the scores`]
 		: [];
