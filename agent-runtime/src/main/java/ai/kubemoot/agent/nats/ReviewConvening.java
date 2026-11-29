@@ -13,6 +13,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.regex.Pattern;
 
 /**
  * Which analysts the coordinator convenes for the review phase, as the crew's consensus
@@ -25,7 +26,12 @@ import java.util.TreeSet;
  * <p>An agent's domains are the {@code domains} of its resume. An analyst that declares none is a
  * generalist (a cross-cutting reviewer such as arithmetic over any data) and reviews every
  * discussion in domain mode, unless the archetype sets {@link Generalists#SELECTED}: it then reviews
- * only when the coordinator selected it for the question. Terms are compared as lower-case alphanumeric tokens.
+ * only when the coordinator selected it for the question. A generalist that declares {@code work: calculate}
+ * is a calculator, not a fact-checker of every answer: it reviews when the coordinator selected it or when
+ * the findings contain a calculation ({@link #hasCalculation}). When no analyst's domain is touched, no
+ * generalist is convened and the crew's fallback is not set to {@code all}, the plan is {@link #BASIS_NONE}: nobody is
+ * relevant, and the coordinator may finish without a review when every finding agrees.
+ * Terms are compared as lower-case alphanumeric tokens.
  * Parsed with readTree only, never records or readValue (GraalVM native).
  */
 final class ReviewConvening {
@@ -79,8 +85,15 @@ final class ReviewConvening {
     static final String BASIS_DOMAIN = "domain";
     static final String BASIS_PRIMARY = "primary";
     static final String BASIS_FALLBACK_ALL = "fallback-all";
+    /** No analyst is relevant to the answer: no review is convened. */
+    static final String BASIS_NONE = "none";
+    static final String BASIS_GENERALISTS = "generalists";
 
     private static final String FIELD_NAME = "name";
+    private static final String FIELD_WORK = "work";
+    private static final String FIELD_TOOLS = "tools";
+    private static final String WORK_CALCULATE = "calculate";
+    private static final Pattern CALL_TOOL = Pattern.compile("\\[CALL [^\\]]*?\\btool=([^\\]\\s]+)");
     private static final String FIELD_DOMAINS = "domains";
     private static final String TOKEN_SEPARATOR = "[^a-z0-9]+";
     private static final int MIN_TOKEN_CHARS = 2;
@@ -127,17 +140,27 @@ final class ReviewConvening {
         return new Passes(List.copyOf(generalists), List.copyOf(domain));
     }
 
+    /** {@link #plan} for findings that hold no calculation. */
+    static Plan plan(Policy policy, JsonNode resumes, Collection<String> questionDomains,
+                     Collection<String> gatherers, Collection<String> selected, String userQuery) {
+        return plan(policy, resumes, questionDomains, gatherers, selected, userQuery, false);
+    }
+
     /**
-     * Plans the review. In domain mode an analyst that declares no domains reviews every discussion.
+     * Plans the review. In domain mode an analyst that declares no domains reviews every discussion,
+     * except a calculating one, which reviews when selected or when {@code calculation} says the findings
+     * hold a calculation to check.
      *
      * @param resumes         the crew resumes array (agents and skills)
      * @param questionDomains the domains the coordinator named for the question
      * @param gatherers       the agents that gathered data in this discussion
      * @param selected        the analysts the coordinator itself selected, possibly none
      * @param userQuery       the question, used only to rank a fallback
+     * @param calculation     whether the findings contain a calculation ({@link #hasCalculation})
      */
     static Plan plan(Policy policy, JsonNode resumes, Collection<String> questionDomains,
-                     Collection<String> gatherers, Collection<String> selected, String userQuery) {
+                     Collection<String> gatherers, Collection<String> selected, String userQuery,
+                     boolean calculation) {
         var analysts = CrewAnalysts.analysts(resumes);
         if (analysts.isEmpty()) return new Plan(List.of(), BASIS_ALL);
         var chosen = new ArrayList<String>(selected);
@@ -148,23 +171,80 @@ final class ReviewConvening {
         var context = context(questionDomains, gatherers, terms);
         var base = new LinkedHashSet<>(chosen);
         base.addAll(namesWithOverlap(analysts, terms, context));
-        String basis = BASIS_DOMAIN;
-        if (base.isEmpty()) {
-            var fallback = fallback(policy.fallback(), analysts, terms, context, userQuery);
-            if (fallback.circle().isEmpty()) return fallback;
-            base.addAll(fallback.circle());
-            basis = fallback.basis();
-        }
-        if (policy.generalists() == Generalists.ALWAYS) base.addAll(generalists(analysts, terms));
-        return new Plan(List.copyOf(base), basis);
+        var always = policy.generalists() == Generalists.ALWAYS ? generalists(analysts, terms, calculation)
+                : List.<String>of();
+        if (!base.isEmpty()) return withGeneralists(base, always, BASIS_DOMAIN);
+        var fallback = fallback(policy.fallback(), analysts, terms, context, userQuery);
+        if (!fallback.circle().isEmpty()) return withGeneralists(new LinkedHashSet<>(fallback.circle()), always, fallback.basis());
+        return policy.fallback() == Fallback.PRIMARY ? unmatched(always, analysts.size()) : fallback;
     }
 
-    /** The analysts that declare no domain: they review every discussion in domain mode. */
-    private static List<String> generalists(List<JsonNode> analysts, Map<String, Set<String>> terms) {
+    private static Plan withGeneralists(Set<String> base, List<String> generalists, String basis) {
+        var names = new LinkedHashSet<>(base);
+        names.addAll(generalists);
+        return new Plan(List.copyOf(names), basis);
+    }
+
+    /**
+     * The plan for an answer that touches no analyst's domain: the generalists that review anyway, every analyst
+     * when they all are generalists, else nobody.
+     */
+    private static Plan unmatched(List<String> generalists, int analystCount) {
+        if (generalists.isEmpty()) return new Plan(List.of(), BASIS_NONE);
+        if (generalists.size() == analystCount) return new Plan(List.of(), BASIS_FALLBACK_ALL);
+        return new Plan(generalists, BASIS_GENERALISTS);
+    }
+
+    /**
+     * Whether the findings contain a calculation to check: an agent that declares {@code work: calculate}
+     * gathered one of them, or a finding's {@code [CALL ...]} line names a tool that only calculating agents
+     * hold (a tool in no other agent's resume, so it is declared, not named here).
+     */
+    static boolean hasCalculation(JsonNode resumes, Collection<String> gatherers, Collection<String> findings) {
+        var calculators = new TreeSet<String>();
+        var calculatorTools = new TreeSet<String>();
+        var otherTools = new TreeSet<String>();
+        sortTools(resumes, calculators, calculatorTools, otherTools);
+        if (calculators.isEmpty()) return false;
+        if (gatherers != null && gatherers.stream().anyMatch(calculators::contains)) return true;
+        calculatorTools.removeAll(otherTools);
+        for (String finding : findings) {
+            var matcher = CALL_TOOL.matcher(finding == null ? "" : finding);
+            while (matcher.find()) {
+                if (calculatorTools.contains(matcher.group(1))) return true;
+            }
+        }
+        return false;
+    }
+
+    private static void sortTools(JsonNode resumes, Set<String> calculators, Set<String> calculatorTools,
+                                  Set<String> otherTools) {
+        if (resumes == null || !resumes.isArray()) return;
+        for (var node : resumes) {
+            boolean calculates = isCalculator(node);
+            if (calculates) calculators.add(node.path(FIELD_NAME).asText(""));
+            var tools = node.path(FIELD_TOOLS);
+            if (!tools.isArray()) continue;
+            tools.forEach(t -> (calculates ? calculatorTools : otherTools).add(t.asText("")));
+        }
+    }
+
+    private static boolean isCalculator(JsonNode resume) {
+        return WORK_CALCULATE.equalsIgnoreCase(resume.path(FIELD_WORK).asText("").strip());
+    }
+
+    /**
+     * The analysts that declare no domain: they review every discussion in domain mode. A calculating
+     * generalist is left out unless the findings hold a calculation.
+     */
+    private static List<String> generalists(List<JsonNode> analysts, Map<String, Set<String>> terms,
+                                            boolean calculation) {
         var names = new ArrayList<String>();
         for (var node : analysts) {
             String name = node.path(FIELD_NAME).asText();
-            if (terms.getOrDefault(name, Set.of()).isEmpty()) names.add(name);
+            if (!terms.getOrDefault(name, Set.of()).isEmpty()) continue;
+            if (isCalculator(node) && !calculation) continue;
+            names.add(name);
         }
         return names;
     }

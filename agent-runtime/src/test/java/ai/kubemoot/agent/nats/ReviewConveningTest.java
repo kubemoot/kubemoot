@@ -102,12 +102,12 @@ class ReviewConveningTest {
     }
 
     @Test
-    void mixedCrew_withNothingToRankByEveryAnalystReviews() throws Exception {
+    void mixedCrew_withNothingToRankByOnlyTheGeneralistReviews() throws Exception {
         var plan = ReviewConvening.plan(DOMAIN_PRIMARY, MAPPER.readTree(MIXED_CREW), List.of(), List.of(),
                 List.of(), "Hello");
 
-        assertTrue(plan.circle().isEmpty());
-        assertEquals(ReviewConvening.BASIS_FALLBACK_ALL, plan.basis());
+        assertEquals(List.of("compute"), plan.circle(), "an unrelated domain advisor has nothing to check");
+        assertEquals(ReviewConvening.BASIS_GENERALISTS, plan.basis());
     }
 
     @Test
@@ -145,11 +145,11 @@ class ReviewConveningTest {
     }
 
     @Test
-    void noMatch_primaryFallbackWithNothingToRankByConvenesEveryAnalystNeverNone() throws Exception {
+    void noMatch_primaryFallbackWithNothingToRankByAndNoGeneralistConvenesNobody() throws Exception {
         var plan = plan(DOMAIN_PRIMARY, List.of(), List.of(), List.of(), "Hello there");
 
-        assertTrue(plan.circle().isEmpty(), "an empty circle wakes every analyst");
-        assertEquals(ReviewConvening.BASIS_FALLBACK_ALL, plan.basis());
+        assertTrue(plan.circle().isEmpty());
+        assertEquals(ReviewConvening.BASIS_NONE, plan.basis(), "nobody is relevant: the answer may finish without review");
     }
 
     @Test
@@ -216,12 +216,13 @@ class ReviewConveningTest {
     }
 
     @Test
-    void generalistsSelected_aCrewOfGeneralistsOnlyStillHasEveryAnalystReview() throws Exception {
+    void generalistsSelected_aCrewOfGeneralistsOnlyHasNobodyReviewWhenNoneWasSelected() throws Exception {
         var crew = MAPPER.readTree("[{\"name\":\"a\",\"role\":\"analyst\"},{\"name\":\"b\",\"role\":\"analyst\"}]");
 
         var plan = ReviewConvening.plan(DOMAIN_SELECTED, crew, List.of("x"), List.of(), List.of(), "q");
 
-        assertTrue(plan.circle().isEmpty(), "an empty circle means every analyst reviews");
+        assertTrue(plan.circle().isEmpty());
+        assertEquals(ReviewConvening.BASIS_NONE, plan.basis(), "a generalist reviews only when selected");
     }
 
     @Test
@@ -308,5 +309,87 @@ class ReviewConveningTest {
         assertEquals(Set.of("proxmox", "ve"), ReviewConvening.tokens("Proxmox-VE 8"));
         assertTrue(ReviewConvening.tokens(null).isEmpty());
         assertTrue(ReviewConvening.tokens("").isEmpty());
+    }
+
+    private static final String CALC_CREW = """
+            [{"name":"proxmox-pve","role":"tooler","domains":["proxmox"],"tools":["proxmox_nodes","workspace_head"]},
+             {"name":"k8s-config","role":"tooler","domains":["kubernetes"],"tools":["resources_list","workspace_head"]},
+             {"name":"proxmox-advisor","role":"analyst","domains":["proxmox"]},
+             {"name":"k8s-advisor","role":"analyst","domains":["kubernetes"]},
+             {"name":"compute","role":"analyst","work":"calculate",
+              "tools":["execute_code","validate_code","workspace_head"]},
+             {"name":"referee","role":"analyst","work":"fact-check"}]
+            """;
+
+    private static ReviewConvening.Plan calcPlan(List<String> gatherers, List<String> selected, boolean calculation)
+            throws Exception {
+        return ReviewConvening.plan(DOMAIN_PRIMARY, MAPPER.readTree(CALC_CREW), List.of("proxmox"), gatherers,
+                selected, "Describe the proxmox nodes.", calculation);
+    }
+
+    @Test
+    void aCalculatingGeneralist_doesNotReviewAnAnswerWithNothingToCalculate() throws Exception {
+        var plan = calcPlan(List.of(PROXMOX_PVE), List.of(), false);
+
+        assertEquals(Set.of(PROXMOX_ADVISOR, "referee"), Set.copyOf(plan.circle()),
+                "the domain advisor and the generalist fact-checker review; the calculator does not");
+    }
+
+    @Test
+    void aCalculatingGeneralist_reviewsWhenTheFindingsHoldACalculation() throws Exception {
+        var plan = calcPlan(List.of(PROXMOX_PVE), List.of(), true);
+
+        assertEquals(Set.of(PROXMOX_ADVISOR, "referee", "compute"), Set.copyOf(plan.circle()));
+    }
+
+    @Test
+    void aCalculatingGeneralist_theCoordinatorSelectedStillReviews() throws Exception {
+        var plan = calcPlan(List.of("k8s-config"), List.of("compute"), false);
+
+        assertTrue(plan.circle().contains("compute"), "the coordinator's own selection is kept");
+    }
+
+    @Test
+    void aQuestionNoAnalystsDomainTouches_andNoGeneralistReviews_convenesNobody() throws Exception {
+        var crew = MAPPER.readTree("""
+                [{"name":"internet-search","role":"tooler"},
+                 {"name":"k8s-advisor","role":"analyst","domains":["kubernetes"]},
+                 {"name":"compute","role":"analyst","work":"calculate","tools":["execute_code"]}]""");
+
+        var plan = ReviewConvening.plan(DOMAIN_PRIMARY, crew, List.of("weather"), List.of("internet-search"),
+                List.of(), "What is the weather?", false);
+
+        assertEquals(ReviewConvening.BASIS_NONE, plan.basis());
+        assertTrue(plan.circle().isEmpty());
+    }
+
+    @Test
+    void aQuestionInAnAnalystsDomain_isNeverLeftWithoutItsFactChecker() throws Exception {
+        var plan = ReviewConvening.plan(DOMAIN_PRIMARY, MAPPER.readTree(CALC_CREW), List.of(), List.of("k8s-config"),
+                List.of(), "How many namespaces?", false);
+
+        assertTrue(plan.circle().contains(K8S_ADVISOR));
+        assertTrue(!ReviewConvening.BASIS_NONE.equals(plan.basis()));
+    }
+
+    @Test
+    void hasCalculation_isTrueWhenACalculatingAgentGatheredOrACallNamesItsOwnTool() throws Exception {
+        var crew = MAPPER.readTree(CALC_CREW);
+
+        assertTrue(ReviewConvening.hasCalculation(crew, List.of("compute"), List.of("x")));
+        assertTrue(ReviewConvening.hasCalculation(crew, List.of(PROXMOX_PVE),
+                List.of("[CALL key=a/001-execute_code tool=execute_code args=x]")));
+    }
+
+    @Test
+    void hasCalculation_isFalseForReadsAndForAToolEveryoneHolds() throws Exception {
+        var crew = MAPPER.readTree(CALC_CREW);
+
+        assertTrue(!ReviewConvening.hasCalculation(crew, List.of(PROXMOX_PVE),
+                List.of("[CALL key=a/001-proxmox_nodes tool=proxmox_nodes args=x]",
+                        "[CALL key=a/002-workspace_head tool=workspace_head args=x]")));
+        assertTrue(!ReviewConvening.hasCalculation(MAPPER.readTree(MIXED_CREW), List.of("compute"), List.of()),
+                "a crew that declares no calculating work has no calculation to find");
+        assertTrue(!ReviewConvening.hasCalculation(null, null, List.of("[CALL tool=execute_code]")));
     }
 }

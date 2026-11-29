@@ -90,10 +90,14 @@ spec:
 | `generalists` | `always` or `selected` | `always` | Applies when `convene` is `domain`. `always`: an analyst that declares no `domains` (a generalist, such as the arithmetic analyst) reviews every discussion. `selected`: a generalist reviews only the discussions where the coordinator selected it for the question, so a question that needs no computation does not wait on it. |
 | `order` | `together` or `generalistsFirst` | `together` | `together`: every convened analyst reviews at once. `generalistsFirst`: the convened generalists review first; the convened analysts that declare `domains` review after every generalist has replied, and see the generalists' findings, with their `[CALL ...]` lines, as they see the toolers'. See [Review order](#review-order). |
 
-A crew that has analysts never reviews with none. With `generalists: always` (the default), an analyst that declares no `domains` is a generalist and reviews every discussion in `domain` mode. When `domain` matches nothing and nothing
-ranks the analysts either (no analyst declares a domain the question or the data touches), every
-analyst reviews, because choosing one would be arbitrary. See
-[Who reviews](../../architecture/tooler-analyst-architecture/#who-reviews) for how the match works.
+With `generalists: always` (the default), an analyst that declares no `domains` is a generalist and
+reviews every discussion in `domain` mode, except one that declares `work: calculate`: a calculator
+reviews when the coordinator selected it or when the findings contain a calculation to check. When
+`domain` matches nothing and nothing ranks the analysts either (no analyst declares a domain the
+question or the data touches), no analyst is relevant. If every finding agrees, the discussion goes
+from evaluation straight to the answer, and the answer says no reviewer checked it; a concern, a block or a failure
+convenes every analyst instead. A question in an analyst's domain is never finished without that
+analyst. See [Who reviews](../../architecture/tooler-analyst-architecture/#who-reviews) for how the match works.
 
 ```yaml
 spec:
