@@ -307,6 +307,17 @@ type AgentSpec struct {
 	// +optional
 	DiscussRole string `json:"discussRole,omitempty"`
 
+	// Work is the kind of work this agent does, in one word: gather (find
+	// facts with tools), calculate (compute a value), review (check other
+	// agents' findings), answer (compose the reply) or triage (decide whether
+	// to take part). It describes the agent's work, never a model; Kubemoot
+	// records it on every model call so quality can be measured per kind of
+	// work. With no word, the runtime derives one from the agent's discuss
+	// role: coordinator answers, analyst reviews, anything else gathers.
+	// +kubebuilder:validation:Enum=gather;calculate;review;answer;triage
+	// +optional
+	Work string `json:"work,omitempty"`
+
 	// PromptRefs is an ordered list of PromptModule names in the same
 	// namespace. The operator resolves them and concatenates their content
 	// into a `system.txt` file in the agent's policy ConfigMap. The
