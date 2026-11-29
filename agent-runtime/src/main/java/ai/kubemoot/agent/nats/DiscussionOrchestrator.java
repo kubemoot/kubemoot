@@ -3037,7 +3037,8 @@ public class DiscussionOrchestrator {
         return ReviewWorking.of(conn, DiscussionArtifacts.threadPrefix(natsProvider.scope(), state.threadId));
     }
 
-    private static final java.util.regex.Pattern CALL_LINE = java.util.regex.Pattern.compile("\\[CALL [^\\]]*+\\]");
+    private static final java.util.regex.Pattern CALL_LINE =
+            java.util.regex.Pattern.compile("\\[(?:CALL|NO CALL) [^\\]]*+\\]");
 
     /** {@code text} cut to the review's snippet size, with its {@code [CALL ...]} lines kept after the cut. */
     // Visible for testing
@@ -4082,11 +4083,11 @@ public class DiscussionOrchestrator {
             sb.append(" (sources not reached: ").append(phrases).append(")");
         }
         sb.append("\n");
-        appendQuestions(sb, state);
         if (ReviewConvening.BASIS_NONE.equals(state.reviewBasis)) {
             sb.append("- Review: not convened; every finding agreed and no reviewer's declared domain is touched"
                     + " by this answer, so nobody other than the agents named above checked it\n");
         }
+        appendQuestions(sb, state);
         sb.append("Original question: \"").append(state.userQuery).append("\"");
         return sb.toString();
     }
@@ -5514,12 +5515,12 @@ public class DiscussionOrchestrator {
         }
     }
 
-    // Visible for testing
     /** True when no analyst is relevant to the answer (see {@link ReviewConvening#BASIS_NONE}). */
     static boolean nobodyRelevant(ReviewConvening.Plan plan) {
         return ReviewConvening.BASIS_NONE.equals(plan.basis());
     }
 
+    // Visible for testing
     static class ThreadState {
         final String threadId;
         Instant threadCreated = Instant.now(); // not final: tests age a thread past the ceiling
@@ -5674,13 +5675,13 @@ public class DiscussionOrchestrator {
         volatile String synthesisInput = "";
         /** Why these analysts were convened for review (see ReviewConvening); null before review. */
         volatile String reviewBasis;
-        /** The analysts convened once the first review pass has replied (see ReviewConvening.Order); empty when none. */
 
         /** True when at least one agent agreed and none raised a concern, a block or a failure. */
         boolean settlesWithoutReview() {
             return !agreeSignals.isEmpty() && concernSignals.isEmpty() && blockSignals.isEmpty()
                     && failureSignals.isEmpty();
         }
+        /** The analysts convened once the first review pass has replied (see ReviewConvening.Order); empty when none. */
         final AtomicReference<List<String>> reviewSecondPass = new AtomicReference<>(List.of());
         /** The analysts of the review pass before this one, whose blocks, stand-asides and failures the second pass is shown. */
         final AtomicReference<List<String>> reviewFirstPass = new AtomicReference<>(List.of());

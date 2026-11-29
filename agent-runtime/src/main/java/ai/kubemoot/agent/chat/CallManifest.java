@@ -76,6 +76,22 @@ public final class CallManifest {
     /** A call line of an agent that stores nothing. */
     public static final Pattern UNSTORED_CALL_LINE = Pattern.compile("\\[CALL tool=[^\\]]*+\\]");
 
+    /**
+     * Opens the line of an agent that had tools and called none: {@code [NO CALL agent=<name> tools=<n>: ...]}.
+     * It tells the readers of the finding (the fact-checkers, the synthesis) what the finding does not
+     * rest on; it is a statement about the answer's grounding, not an error and not a retry.
+     */
+    public static final String NO_CALL_PREFIX = "[NO CALL agent=";
+
+    /** A no-call line. */
+    public static final Pattern NO_CALL_LINE = Pattern.compile("\\n?\\[NO CALL agent=[^\\]]*+\\]");
+
+    /** The no-call line of {@code agent}, which was offered {@code toolCount} tools and called none. */
+    public static String noCallLine(String agent, int toolCount) {
+        return NO_CALL_PREFIX + agent + " tools=" + toolCount + ": the agent called none of its tools, so this finding"
+                + " rests on what the model already knew, not on anything read or computed in this discussion]";
+    }
+
     /** A not-stored line. */
     public static final Pattern NOT_STORED_LINE = Pattern.compile("\\[NOT STORED tool=[^\\]]*+\\]");
 

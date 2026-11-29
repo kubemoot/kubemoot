@@ -407,6 +407,15 @@ class DiscussionOrchestratorReviewOrderTest extends CoordinatorThreadTestBase {
     }
 
     @Test
+    void aLongFindingKeepsItsNoCallLinePastTheCut() {
+        String line = ai.kubemoot.agent.chat.CallManifest.noCallLine("compute", 8);
+
+        String cut = DiscussionOrchestrator.cutKeepingCalls("x".repeat(3000) + "\n\n" + line);
+
+        assertTrue(cut.endsWith(line), "the fact-checkers see that no tool was called");
+    }
+
+    @Test
     void finishReviewPass_withNoSecondPassGoesToSynthesis() {
         var state = new DiscussionOrchestrator.ThreadState("t7");
         state.phase = DiscussionOrchestrator.Phase.REVIEW;
