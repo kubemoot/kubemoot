@@ -469,7 +469,7 @@ func (r *RAGSourceReconciler) runIndexingJob(ctx context.Context, ragSource *kub
 	recordFirstBuild(ragSource, embeddingModel)
 
 	// Generate job name
-	jobName := fmt.Sprintf("%s-indexer-%d", ragSource.Name, time.Now().Unix())
+	jobName := jobNameFor(ragSource.Name, "indexer")
 
 	// The indexer annotates its own Job with its results; the default ServiceAccount
 	// may not, so it runs as one allowed to.
