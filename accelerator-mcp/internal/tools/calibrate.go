@@ -172,6 +172,9 @@ func (s *Set) targets(ctx context.Context, p *aiv1alpha1.ModelServer, asked []st
 			if _, ok := sizeOf(p, m); !ok {
 				return nil, fmt.Errorf("%s has not reported %s among its downloaded models", p.Name, m)
 			}
+			if !p.OffersModel(m) {
+				return nil, fmt.Errorf("%s serves a fixed model (swappable: false) and does not offer %s", p.Name, m)
+			}
 		}
 		return dedupe(asked), nil
 	}
@@ -181,7 +184,7 @@ func (s *Set) targets(ctx context.Context, p *aiv1alpha1.ModelServer, asked []st
 	}
 	var downloaded []string
 	for _, m := range dedupe(append(bound, presentCatalog(p)...)) {
-		if _, ok := sizeOf(p, m); ok {
+		if _, ok := sizeOf(p, m); ok && p.OffersModel(m) {
 			downloaded = append(downloaded, m)
 		}
 	}
@@ -198,7 +201,13 @@ func (s *Set) targets(ctx context.Context, p *aiv1alpha1.ModelServer, asked []st
 // object names is measured too, as the operator counts it when it decides a
 // calibration is needed. Embedding models are not in the catalog; measure skips them.
 func presentCatalog(p *aiv1alpha1.ModelServer) []string {
-	return p.PresentCatalogModels()
+	var out []string
+	for _, name := range p.PresentCatalogModels() {
+		if p.OffersModel(name) {
+			out = append(out, name)
+		}
+	}
+	return out
 }
 
 func dedupe(models []string) []string {

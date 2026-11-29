@@ -2264,6 +2264,9 @@
     "server-state.json#/engine": {
       "type": "string"
     },
+    "server-state.json#/fixedModel": {
+      "type": "string"
+    },
     "server-state.json#/hostMemoryParkedMiB": {
       "type": "integer"
     },
