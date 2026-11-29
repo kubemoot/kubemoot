@@ -654,7 +654,7 @@ func TestEffectiveIsolation(t *testing.T) {
 }
 
 func TestRealmModelsCarryTheBuildFromTheCatalog(t *testing.T) {
-	build := &kubemootv1alpha1.ModelBuild{ID: "hf:r/x@abc1234", Repo: "r/x", Revision: "abc1234", Quantization: "awq"}
+	build := &kubemootv1alpha1.ModelBuild{ID: "hf:r/x@abc1234", Repo: "r/x", Revision: "abc1234", Quantization: buildQuant}
 	s := realmServerCR(realmServer1, 24000)
 	s.Status.Models = []kubemootv1alpha1.CatalogModel{
 		{Name: "catalog-only", Present: true, ContextLength: 8192, Build: build},
@@ -673,13 +673,21 @@ func TestRealmModelsCarryTheBuildFromTheCatalog(t *testing.T) {
 	if len(got) != 3 {
 		t.Fatalf("models = %+v, want the Model-backed one and both catalog-only ones", got)
 	}
-	if m := byName["catalog-only"]; m.Build == nil || m.Build.ID != build.ID || m.Quantization != buildQuant || m.ContextLength != 8192 {
-		t.Errorf("catalog-only = %+v", m)
-	}
-	if m := byName["modeled"]; m.Build == nil || m.Build.ID != build.ID {
-		t.Errorf("modeled = %+v, want the catalog's build", m)
-	}
+	checkCatalogOnlyRealmModel(t, byName["catalog-only"], byName["modeled"], build)
 	if m := byName["unbuilt"]; m.Build != nil {
 		t.Errorf("unbuilt = %+v, want no build", m)
+	}
+}
+
+func checkCatalogOnlyRealmModel(t *testing.T, only, modeled kubemootv1alpha1.RealmModel, build *kubemootv1alpha1.ModelBuild) {
+	t.Helper()
+	if !only.FromCatalog || modeled.FromCatalog {
+		t.Errorf("fromCatalog: catalog-only=%v modeled=%v", only.FromCatalog, modeled.FromCatalog)
+	}
+	if only.Build == nil || only.Build.ID != build.ID || only.Quantization != buildQuant || only.ContextLength != 8192 {
+		t.Errorf("catalog-only = %+v", only)
+	}
+	if modeled.Build == nil || modeled.Build.ID != build.ID {
+		t.Errorf("modeled = %+v, want the catalog's build", modeled)
 	}
 }

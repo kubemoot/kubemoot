@@ -178,3 +178,17 @@ func TestDigestsMoveWithTheModelBuildAndNotWithoutOne(t *testing.T) {
 		t.Error("a model with no build must keep the digest earlier runs recorded")
 	}
 }
+
+func TestCatalogOnlyModelsWithoutABuildLeaveTheDigestAsEarlierRunsRecordedIt(t *testing.T) {
+	old := snapshot()
+	now := snapshot()
+	now.ModelServers[0].Models = append(now.ModelServers[0].Models,
+		kubemootv1alpha1.RealmModel{Name: "catalog-only", FromCatalog: true, ContextLength: 4096})
+	if DigestsOf(now).Models != DigestsOf(old).Models {
+		t.Error("a build-less catalog-only model must not change the models digest")
+	}
+	now.ModelServers[0].Models[len(now.ModelServers[0].Models)-1].Build = &kubemootv1alpha1.ModelBuild{ID: "hf:r/x@abc1234"}
+	if DigestsOf(now).Models == DigestsOf(old).Models {
+		t.Error("a catalog-only model with a build must change the models digest")
+	}
+}

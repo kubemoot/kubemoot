@@ -213,6 +213,12 @@ type RealmModel struct {
 	// +optional
 	Build *ModelBuild `json:"build,omitempty"`
 
+	// FromCatalog is true for a model only the server's catalog knows (no Model
+	// object names it). Such a model without a build is listed but left out of the
+	// models digest, so runs recorded before the catalog was listed stay comparable.
+	// +optional
+	FromCatalog bool `json:"fromCatalog,omitempty"`
+
 	// Resident is true when the model was loaded on the accelerator at the
 	// moment of the snapshot. At Start it tells a cold run from a warm one.
 	// +optional

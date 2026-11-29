@@ -142,12 +142,7 @@ func servedRoot(ctx context.Context, httpClient *http.Client, endpoint, model st
 	if err != nil {
 		return ""
 	}
-	for _, m := range served {
-		if m.ID == model {
-			return m.Root
-		}
-	}
-	return ""
+	return servedIndex(served)[model].Root
 }
 
 // probeVLLMServer probes only the server that serves model, not the whole server.

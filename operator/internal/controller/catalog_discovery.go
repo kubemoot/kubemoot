@@ -22,9 +22,7 @@ package controller
 import (
 	"context"
 	"encoding/json"
-	"maps"
 	"net/http"
-	"slices"
 	"strings"
 
 	corev1 "k8s.io/api/core/v1"
@@ -222,22 +220,10 @@ func servedByName(ctx context.Context, httpClient *http.Client, servers []aiv1al
 		if err != nil {
 			continue
 		}
-		for _, m := range served {
-			if _, ok := out[m.ID]; !ok {
-				out[m.ID] = m
+		for id, m := range servedIndex(served) {
+			if _, ok := out[id]; !ok {
+				out[id] = m
 			}
-		}
-	}
-	return out
-}
-
-// servedContexts is the context window, in tokens, each server reports for its
-// served names, by served name. A server that does not answer contributes none.
-func servedContexts(ctx context.Context, httpClient *http.Client, servers []aiv1alpha1.VLLMServer) map[string]int {
-	out := map[string]int{}
-	for id, window := range vllm.ServedContexts(slices.Collect(maps.Values(servedByName(ctx, httpClient, servers))), nil) {
-		if window > 0 {
-			out[id] = window
 		}
 	}
 	return out

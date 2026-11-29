@@ -86,18 +86,18 @@ func TestShowCachePrunesAndSkipsEmptyDigests(t *testing.T) {
 }
 
 // A server's context window is read once per endpoint, however many names it serves.
-func TestServedContextsAsksEachEndpointOnce(t *testing.T) {
+func TestServedByNameAsksEachEndpointOnce(t *testing.T) {
 	var calls atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		calls.Add(1)
 		_, _ = w.Write([]byte(`{"data":[{"id":"a","max_model_len":4096},{"id":"alias","max_model_len":4096}]}`))
 	}))
 	defer srv.Close()
-	got := servedContexts(context.Background(), srv.Client(), []aiv1alpha1.VLLMServer{
+	got := servedByName(context.Background(), srv.Client(), []aiv1alpha1.VLLMServer{
 		{Model: "a", Endpoint: srv.URL}, {Model: "alias", Endpoint: srv.URL},
 	})
-	if calls.Load() != 1 || got["a"] != 4096 || got["alias"] != 4096 {
-		t.Errorf("calls=%d contexts=%v", calls.Load(), got)
+	if calls.Load() != 1 || got["a"].MaxModelLen != 4096 || got["alias"].MaxModelLen != 4096 {
+		t.Errorf("calls=%d served=%v", calls.Load(), got)
 	}
 }
 
