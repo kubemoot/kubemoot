@@ -144,8 +144,15 @@ func assertOnceAndInOrder(t *testing.T, stream string) {
 // first, or no terminal event in time, fails the test.
 func readToTerminal(t *testing.T, lines <-chan string) string {
 	t.Helper()
+	return readToTerminalWithin(t, lines, 30*time.Second)
+}
+
+// readToTerminalWithin is readToTerminal with its own deadline, so a stream the gateway
+// never closes fails the test at the deadline, not at the package timeout.
+func readToTerminalWithin(t *testing.T, lines <-chan string, within time.Duration) string {
+	t.Helper()
 	var got []string
-	deadline := time.After(30 * time.Second)
+	deadline := time.After(within)
 	for {
 		select {
 		case l, ok := <-lines:
@@ -240,16 +247,20 @@ func TestStreamReportsAnErrorWhenNATSDoesNotComeBack(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = resp.Body.Close() }()
-	sc := bufio.NewScanner(resp.Body)
-	sc.Scan()
-	for !strings.Contains(sc.Text(), `"type":"connected"`) && sc.Scan() {
-	}
+	lines := make(chan string, 64)
+	go func() {
+		defer close(lines)
+		sc := bufio.NewScanner(resp.Body)
+		for sc.Scan() {
+			lines <- sc.Text()
+		}
+	}()
+	waitForLine(t, lines, `"type":"connected"`)
 	nats.stop()
-	var all []string
-	for sc.Scan() {
-		all = append(all, sc.Text())
+	stopped := time.Now()
+	got := readToTerminalWithin(t, lines, 10*time.Second)
+	if !strings.Contains(got, `"type":"error"`) {
+		t.Fatalf("stream ended without an error event: %s", got)
 	}
-	if !strings.Contains(strings.Join(all, "\n"), `"type":"error"`) {
-		t.Fatalf("stream ended without an error event: %v", all)
-	}
+	t.Logf("error event %v after NATS stopped", time.Since(stopped))
 }
