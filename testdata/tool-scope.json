@@ -1,0 +1,311 @@
+{
+  "description": "Tool lists per server and what each reader of the scoping rule must make of them. Per case: listed (the gateway's tools, by server), enabled and disabled (an Agent's lists: tool, or server/tool), exposed (model-facing name -> the server/tool a call goes to), ambiguous (each bare enabled entry that several servers offer -> those servers, sorted) and all (the names with no lists, as the gateway's MCP endpoint lists them). The Java runtime, the Go sidecar, the operator and the gateway all read this file.",
+  "cases": [
+    {
+      "name": "two servers share one name, nothing declared",
+      "listed": [
+        {
+          "server": "oreilly-mcp",
+          "tool": "search"
+        },
+        {
+          "server": "oreilly-person-mcp",
+          "tool": "search"
+        },
+        {
+          "server": "oreilly-person-mcp",
+          "tool": "ask"
+        }
+      ],
+      "enabled": [],
+      "disabled": [],
+      "exposed": {
+        "oreilly-mcp__search": "oreilly-mcp/search",
+        "oreilly-person-mcp__search": "oreilly-person-mcp/search",
+        "ask": "oreilly-person-mcp/ask"
+      },
+      "ambiguous": {},
+      "all": {
+        "oreilly-mcp__search": "oreilly-mcp/search",
+        "oreilly-person-mcp__search": "oreilly-person-mcp/search",
+        "ask": "oreilly-person-mcp/ask"
+      }
+    },
+    {
+      "name": "no name is shared",
+      "listed": [
+        {
+          "server": "oreilly-mcp",
+          "tool": "search"
+        },
+        {
+          "server": "oreilly-person-mcp",
+          "tool": "ask"
+        }
+      ],
+      "enabled": [],
+      "disabled": [],
+      "exposed": {
+        "search": "oreilly-mcp/search",
+        "ask": "oreilly-person-mcp/ask"
+      },
+      "ambiguous": {},
+      "all": {
+        "search": "oreilly-mcp/search",
+        "ask": "oreilly-person-mcp/ask"
+      }
+    },
+    {
+      "name": "a declared server and tool is the only one given and keeps its plain name",
+      "listed": [
+        {
+          "server": "oreilly-mcp",
+          "tool": "search"
+        },
+        {
+          "server": "oreilly-person-mcp",
+          "tool": "search"
+        },
+        {
+          "server": "oreilly-person-mcp",
+          "tool": "ask"
+        }
+      ],
+      "enabled": [
+        "oreilly-person-mcp/search"
+      ],
+      "disabled": [],
+      "exposed": {
+        "search": "oreilly-person-mcp/search"
+      },
+      "ambiguous": {},
+      "all": {
+        "oreilly-mcp__search": "oreilly-mcp/search",
+        "oreilly-person-mcp__search": "oreilly-person-mcp/search",
+        "ask": "oreilly-person-mcp/ask"
+      }
+    },
+    {
+      "name": "a bare name two servers offer is ambiguous and not given",
+      "listed": [
+        {
+          "server": "oreilly-mcp",
+          "tool": "search"
+        },
+        {
+          "server": "oreilly-person-mcp",
+          "tool": "search"
+        },
+        {
+          "server": "oreilly-person-mcp",
+          "tool": "ask"
+        }
+      ],
+      "enabled": [
+        "search",
+        "ask"
+      ],
+      "disabled": [],
+      "exposed": {
+        "ask": "oreilly-person-mcp/ask"
+      },
+      "ambiguous": {
+        "search": [
+          "oreilly-mcp",
+          "oreilly-person-mcp"
+        ]
+      },
+      "all": {
+        "oreilly-mcp__search": "oreilly-mcp/search",
+        "oreilly-person-mcp__search": "oreilly-person-mcp/search",
+        "ask": "oreilly-person-mcp/ask"
+      }
+    },
+    {
+      "name": "a bare name one server offers works unchanged",
+      "listed": [
+        {
+          "server": "oreilly-mcp",
+          "tool": "search"
+        },
+        {
+          "server": "oreilly-person-mcp",
+          "tool": "search"
+        },
+        {
+          "server": "oreilly-person-mcp",
+          "tool": "ask"
+        }
+      ],
+      "enabled": [
+        "ask"
+      ],
+      "disabled": [],
+      "exposed": {
+        "ask": "oreilly-person-mcp/ask"
+      },
+      "ambiguous": {},
+      "all": {
+        "oreilly-mcp__search": "oreilly-mcp/search",
+        "oreilly-person-mcp__search": "oreilly-person-mcp/search",
+        "ask": "oreilly-person-mcp/ask"
+      }
+    },
+    {
+      "name": "a bare disabled name turns the tool off on every server",
+      "listed": [
+        {
+          "server": "oreilly-mcp",
+          "tool": "search"
+        },
+        {
+          "server": "oreilly-person-mcp",
+          "tool": "search"
+        },
+        {
+          "server": "oreilly-person-mcp",
+          "tool": "ask"
+        }
+      ],
+      "enabled": [],
+      "disabled": [
+        "search"
+      ],
+      "exposed": {
+        "ask": "oreilly-person-mcp/ask"
+      },
+      "ambiguous": {},
+      "all": {
+        "oreilly-mcp__search": "oreilly-mcp/search",
+        "oreilly-person-mcp__search": "oreilly-person-mcp/search",
+        "ask": "oreilly-person-mcp/ask"
+      }
+    },
+    {
+      "name": "a disabled server and tool turns off one server's tool, so the other keeps its plain name",
+      "listed": [
+        {
+          "server": "oreilly-mcp",
+          "tool": "search"
+        },
+        {
+          "server": "oreilly-person-mcp",
+          "tool": "search"
+        },
+        {
+          "server": "oreilly-person-mcp",
+          "tool": "ask"
+        }
+      ],
+      "enabled": [],
+      "disabled": [
+        "oreilly-mcp/search"
+      ],
+      "exposed": {
+        "search": "oreilly-person-mcp/search",
+        "ask": "oreilly-person-mcp/ask"
+      },
+      "ambiguous": {},
+      "all": {
+        "oreilly-mcp__search": "oreilly-mcp/search",
+        "oreilly-person-mcp__search": "oreilly-person-mcp/search",
+        "ask": "oreilly-person-mcp/ask"
+      }
+    },
+    {
+      "name": "a bare entry stays ambiguous beside a qualified entry for the same tool",
+      "listed": [
+        {
+          "server": "oreilly-mcp",
+          "tool": "search"
+        },
+        {
+          "server": "oreilly-person-mcp",
+          "tool": "search"
+        },
+        {
+          "server": "oreilly-person-mcp",
+          "tool": "ask"
+        }
+      ],
+      "enabled": [
+        "search",
+        "oreilly-person-mcp/search"
+      ],
+      "disabled": [],
+      "exposed": {
+        "search": "oreilly-person-mcp/search"
+      },
+      "ambiguous": {
+        "search": [
+          "oreilly-mcp",
+          "oreilly-person-mcp"
+        ]
+      },
+      "all": {
+        "oreilly-mcp__search": "oreilly-mcp/search",
+        "oreilly-person-mcp__search": "oreilly-person-mcp/search",
+        "ask": "oreilly-person-mcp/ask"
+      }
+    },
+    {
+      "name": "three servers share one name",
+      "listed": [
+        {
+          "server": "a",
+          "tool": "t"
+        },
+        {
+          "server": "b",
+          "tool": "t"
+        },
+        {
+          "server": "c",
+          "tool": "t"
+        }
+      ],
+      "enabled": [],
+      "disabled": [],
+      "exposed": {
+        "a__t": "a/t",
+        "b__t": "b/t",
+        "c__t": "c/t"
+      },
+      "ambiguous": {},
+      "all": {
+        "a__t": "a/t",
+        "b__t": "b/t",
+        "c__t": "c/t"
+      }
+    },
+    {
+      "name": "a declared tool no server offers gives nothing",
+      "listed": [
+        {
+          "server": "oreilly-mcp",
+          "tool": "search"
+        },
+        {
+          "server": "oreilly-person-mcp",
+          "tool": "search"
+        },
+        {
+          "server": "oreilly-person-mcp",
+          "tool": "ask"
+        }
+      ],
+      "enabled": [
+        "ghost",
+        "oreilly-mcp/ask"
+      ],
+      "disabled": [],
+      "exposed": {},
+      "ambiguous": {},
+      "all": {
+        "oreilly-mcp__search": "oreilly-mcp/search",
+        "oreilly-person-mcp__search": "oreilly-person-mcp/search",
+        "ask": "oreilly-person-mcp/ask"
+      }
+    }
+  ]
+}
