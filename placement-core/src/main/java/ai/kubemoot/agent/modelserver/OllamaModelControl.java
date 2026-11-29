@@ -70,14 +70,59 @@ public class OllamaModelControl {
      * resets the model's expiry to the server's default; this native request sets it back.
      */
     public void keepResident(String endpoint, String model) {
+        String key = endpoint + "|" + model;
+        if (!admitKeepResident(key)) {
+            return;
+        }
         try {
             http.sendAsync(request(endpoint, model, KEEP_ALIVE_NEVER_EXPIRES, UNLOAD_TIMEOUT),
                             HttpResponse.BodyHandlers.discarding())
-                    .whenComplete((r, e) -> log.debug("Kept {} resident on {} ({})", model, endpoint,
-                            e == null ? "status " + r.statusCode() : e.getMessage()));
+                    .whenComplete((r, e) -> {
+                        keepResidentInFlight.remove(key);
+                        log.debug("Kept {} resident on {} ({})", model, endpoint,
+                                e == null ? "status " + r.statusCode() : e.getMessage());
+                    });
         } catch (Exception e) {
+            keepResidentInFlight.remove(key);
             log.warn("Keeping {} resident on {} failed: {}", model, endpoint, e.getMessage());
         }
+    }
+
+    /** At most one keep-alive request per server and model in flight, and one per interval. */
+    static final Duration KEEP_RESIDENT_INTERVAL = Duration.ofSeconds(10);
+
+    private final java.util.Set<String> keepResidentInFlight = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private final java.util.Map<String, Long> keepResidentSentAtNanos = new java.util.concurrent.ConcurrentHashMap<>();
+    private java.util.function.LongSupplier nanoClock = System::nanoTime;
+
+    // Visible for testing
+    void keepResidentInFlightForTest(String key, boolean inFlight) {
+        if (inFlight) {
+            keepResidentInFlight.add(key);
+        } else {
+            keepResidentInFlight.remove(key);
+        }
+    }
+
+    // Visible for testing
+    void useNanoClock(java.util.function.LongSupplier clock) {
+        this.nanoClock = clock;
+    }
+
+    /** True, and counts the request as sent, when none is in flight for {@code key} and the interval has passed. */
+    // Visible for testing
+    boolean admitKeepResident(String key) {
+        long now = nanoClock.getAsLong();
+        boolean[] admitted = {false};
+        keepResidentSentAtNanos.compute(key, (k, sentAt) -> {
+            boolean due = sentAt == null || now - sentAt >= KEEP_RESIDENT_INTERVAL.toNanos();
+            if (due && keepResidentInFlight.add(k)) {
+                admitted[0] = true;
+                return now;
+            }
+            return sentAt;
+        });
+        return admitted[0];
     }
 
     private static final int KEEP_ALIVE_NEVER_EXPIRES = -1;

@@ -220,4 +220,35 @@ class FixedModelTest {
         assertEquals("{\"model\":\"m\",\"keep_alive\":0}", control.body("m", true));
         assertEquals("{\"model\":\"m\"}", control.body("m", false));
     }
+
+    @Test
+    void keepAliveRequestsAreThrottledPerServerAndModel() {
+        OllamaModelControl control = new OllamaModelControl(new ObjectMapper());
+        long[] now = {0L};
+        control.useNanoClock(() -> now[0]);
+        String key = "http://rig:11434|" + PINNED;
+        assertTrue(control.admitKeepResident(key));
+        control.keepResidentInFlightForTest(key, false);
+        assertFalse(control.admitKeepResident(key), "one per interval");
+        now[0] += java.time.Duration.ofSeconds(9).toNanos();
+        assertFalse(control.admitKeepResident(key));
+        now[0] += java.time.Duration.ofSeconds(1).toNanos();
+        assertTrue(control.admitKeepResident("http://rig:11434|" + OTHER), "another model is its own key");
+        assertTrue(control.admitKeepResident(key), "due again after the interval");
+        assertFalse(control.admitKeepResident(key), "and the request just admitted is still in flight");
+    }
+
+    @Test
+    void theSameNamesAreTheSameModelAsInTheOperator() throws Exception {
+        var doc = new ObjectMapper().readTree(java.nio.file.Files.readString(
+                java.nio.file.Path.of("..", "testdata", "model-names.json")));
+        assertTrue(doc.path("pairs").size() > 0);
+        for (var pair : doc.path("pairs")) {
+            String a = pair.path("a").asText();
+            String b = pair.path("b").asText();
+            ServerState fixedOnA = server("vllm", a);
+            assertEquals(pair.path("same").asBoolean(), fixedOnA.offers(b), a + " vs " + b);
+            assertEquals(pair.path("same").asBoolean(), ServerState.withTag(a).equals(ServerState.withTag(b)), a + " vs " + b);
+        }
+    }
 }
