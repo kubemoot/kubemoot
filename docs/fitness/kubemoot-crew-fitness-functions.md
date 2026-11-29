@@ -33,7 +33,10 @@ spec:
   testRef: discussion-health               # key in ConfigMap (without .adl)
   configMapRef: hello-world-fitness-tests   # ConfigMap with ADL tests
   ttl: 24h                                 # auto-delete after completion
+  timeScale: "1"                           # optional: multiplies every time gate
 ```
+
+A scenario keeps its reference time limits (`MAX_DURATION`, each `within N seconds`). The optional `timeScale`, set on a run, a suite or the cluster, multiplies all of them, so the same scenarios test fairly on a slow single accelerator and on a large cluster. The scale is recorded with the run's realm, so runs at different scales are never compared as equal. See [Time scale](../../reference/crewfitnesssuite/#time-scale-the-same-scenarios-on-any-hardware).
 
 ### Status
 

@@ -88,7 +88,7 @@ also accepts the same scenario as prose Markdown and auto-detects the form.
 | `DESCRIPTION` | `DESCRIPTION <text>` | What the scenario verifies. |
 | `REQUIRES` | `REQUIRES <precondition>` | A precondition for the run, for example `deployed crew with discussion.enabled`. |
 | `TESTS` | `TESTS <work>` | The kind of work the scenario tests: `gather`, `calculate`, `review`, `answer` or `triage`. See [Model quality evidence](../crewfitnesssuite/#model-quality-evidence). |
-| `DEFINE CONST` | `DEFINE CONST <NAME> AS <value>` | A named constant. `QUESTION` is the prompt sent to the crew; `MAX_DURATION` seeds the wall-clock deadline. |
+| `DEFINE CONST` | `DEFINE CONST <NAME> AS <value>` | A named constant. `QUESTION` is the prompt sent to the crew; `MAX_DURATION` seeds the wall-clock deadline, a reference limit that a [time scale](../crewfitnesssuite/#time-scale-the-same-scenarios-on-any-hardware) multiplies. |
 | `ASSERT(...)` | `ASSERT(<gate>)` | An assertion the runner evaluates. Inline gates are checked during the run; `DEFER` gates are scored afterward. |
 | `#` | `# <text>` | A comment. |
 
