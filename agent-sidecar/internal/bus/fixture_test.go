@@ -108,6 +108,23 @@ type pod struct {
 }
 
 // deliveries is how many bus messages the sidecar counted with the given result.
+// awaitSettled waits until the durable consumer has nothing pending and no message waiting
+// for an acknowledgement, and has settled at least one message.
+func awaitSettled(t *testing.T, p *pod) {
+	t.Helper()
+	deadline := time.Now().Add(waitFor)
+	for {
+		ci := consumerInfo(t, p)
+		if ci.NumPending == 0 && ci.NumAckPending == 0 && ci.AckFloor.Consumer > 0 {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the message was never settled: %+v", ci)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
 func (p *pod) deliveries(t *testing.T, result string) float64 {
 	t.Helper()
 	families, err := p.metrics.Registry.Gather()
