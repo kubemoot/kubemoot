@@ -23,7 +23,10 @@ permissions:
 jobs:
   smoke-test:
     runs-on: homelab-runners
-    timeout-minutes: 30
+    # The job's ceiling is 60 minutes. The smoke wait step below fails early, naming the time
+    # scale, when its computed wait would not fit; raise this limit and MAX_SMOKE_WAIT there
+    # together when a cluster needs a larger time scale.
+    timeout-minutes: 60
 
     steps:
       - name: Log trigger context
@@ -108,10 +111,29 @@ jobs:
               k8s/tests/job/job-smoke.yaml | kubectl create -f -
 
       - name: Wait for smoke test completion
+        env:
+          # Both the runner and the test Job's pod resolve the scale from KubemootConfig
+          # "default", and fail rather than guess when it cannot be read.
+          TIME_SCALE_REQUIRED: "true"
+          # The largest wait that fits the job's 60 minutes with the steps before it: 50 minutes.
+          MAX_SMOKE_WAIT: "3000"
         run: |
-          # The crew-answer check waits up to 8 minutes for each of its two questions
-          # (a safety net; an answering crew finishes in seconds to a few minutes).
-          kubectl wait --for=condition=complete job/kubemoot-test-smoke -n kubemoot --timeout=1200s
+          # The crew-answer check waits for each of its two questions up to the reference
+          # time (a safety net; an answering crew finishes in seconds to a few minutes)
+          # times the cluster's time scale; the rest of the smoke test gets 4 minutes.
+          # The reference is the one the smoke test reads (SMOKE_ASK_REFERENCE).
+          # shellcheck source=/dev/null
+          source k8s/tests/lib-ask.sh
+          # shellcheck source=/dev/null
+          source k8s/tests/lib-timescale.sh
+          resolve_time_scale
+          scale_wait "${SMOKE_ASK_REFERENCE}" ask_wait
+          total=$((2 * ask_wait + 240))
+          if [ "${total}" -gt "${MAX_SMOKE_WAIT}" ]; then
+            echo "::error::The smoke test would wait ${total}s at time scale ${TIME_SCALE}, more than the ${MAX_SMOKE_WAIT}s this job allows. Raise timeout-minutes and MAX_SMOKE_WAIT in integration-test.yaml with the scale."
+            exit 1
+          fi
+          kubectl wait --for=condition=complete job/kubemoot-test-smoke -n kubemoot --timeout="${total}s"
 
       - name: Collect test logs
         if: always()

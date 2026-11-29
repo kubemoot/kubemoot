@@ -25,6 +25,8 @@ on:
       - 'k8s/tests/lib.sh'
       - 'k8s/tests/lib.test.sh'
       - 'k8s/tests/lib-ask.sh'
+      - 'k8s/tests/lib-timescale.sh'
+      - 'k8s/tests/timescale.test.sh'
       - 'k8s/tests/lib-modelserver.sh'
       - 'k8s/tests/ask.test.sh'
       - '**/go.mod'
@@ -65,6 +67,8 @@ on:
       - 'k8s/tests/lib.sh'
       - 'k8s/tests/lib.test.sh'
       - 'k8s/tests/lib-ask.sh'
+      - 'k8s/tests/lib-timescale.sh'
+      - 'k8s/tests/timescale.test.sh'
       - 'k8s/tests/lib-modelserver.sh'
       - 'k8s/tests/ask.test.sh'
       - '**/go.mod'
@@ -106,7 +110,7 @@ jobs:
       - name: Set up the release helpers
         uses: kubemoot/release-actions/setup@899dec57c20fafcccae4120d20bfd88e454f0a0f # v0.12.2
       - name: Shellcheck
-        run: shellcheck -x .github/scripts/*.sh harness-shim/*.sh scripts/check-neutral-names.sh scripts/check-neutral-names.test.sh k8s/tests/job/*.sh k8s/tests/lib.test.sh k8s/tests/lib-modelserver.sh k8s/tests/lib-ask.sh k8s/tests/ask.test.sh
+        run: shellcheck -x .github/scripts/*.sh harness-shim/*.sh scripts/check-neutral-names.sh scripts/check-neutral-names.test.sh k8s/tests/job/*.sh k8s/tests/lib.test.sh k8s/tests/lib-modelserver.sh k8s/tests/lib-ask.sh k8s/tests/lib-timescale.sh k8s/tests/ask.test.sh k8s/tests/timescale.test.sh
       # The stub MCP server test runs python3; pin it as the native check job does.
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -156,5 +160,6 @@ jobs:
           bash k8s/tests/job/run.test.sh
           bash k8s/tests/lib.test.sh
           bash k8s/tests/ask.test.sh
+          bash k8s/tests/timescale.test.sh
           bash .github/scripts/test-osv-ignores.sh --self
           bash .github/scripts/test-osv-ignores.sh
