@@ -232,7 +232,7 @@ to favor the model calibration measured fastest. The scheduler matches those rul
 the cluster's [model catalog](../models/#the-model-catalog), so the same crew installs on any
 cluster with a model that can call tools. Scaffolding needs no cluster. When the current
 cluster can be read, `kmctl create` reads its catalog and warns when no model in it can call
-tools; such a crew applies Ready but stays Unschedulable until a model server offers one.
+tools; such a crew applies Ready and runs, degraded and without tools, on the best model the catalog has until a model server offers one that calls tools.
 See [kmctl model list](#kmctl-model-list).
 
 Output is written to `<dir>/<name>/` and includes:
@@ -584,8 +584,8 @@ namespace `-n` names; `-o yaml|json|kyaml` prints the entries as a list.
 | `PRESENT` | `no` for a model the cluster owner asked for that the server does not have yet |
 
 When no model in the catalog can call tools, it warns: a crew that requires one, as every
-crew `kmctl create` scaffolds does, applies Ready but stays Unschedulable until a model
-server offers one.
+crew `kmctl create` scaffolds does, applies Ready and runs, degraded and without tools, on the best model the catalog
+has until a model server offers one.
 
 **Example:**
 

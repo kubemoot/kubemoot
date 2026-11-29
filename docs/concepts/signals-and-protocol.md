@@ -185,6 +185,17 @@ When no agent contributed and at least one stood aside for one of these reasons 
 still waiting), the crew's answer says the accelerators were the limit, not the crew's design.
 See [Models & Scheduling](../models-and-scheduling/#when-every-accelerator-is-busy).
 
+## Notices from Kubemoot
+
+A `notice` is a message on the thread from Kubemoot (`agentName: kubemoot`), never from an
+agent. Today it says that an agent's turn ran on a model lacking a capability the agent asked
+for, because no available model had it; `metadata.noticeAbout` names the agent and
+`metadata.unmetCapabilities` the missing capabilities. It is read like any message on the
+table: the reviewers see it with the findings, and the coordinator's synthesis input includes
+it. It is not a signal: it moves no phase and counts toward no tally. The agent's runtime posts
+it before the finding of the turn, once per agent per discussion, and again only when the model
+the agent used changes. See [When no model has a required ability](../models-and-scheduling/#when-no-model-has-a-required-ability).
+
 ## Discussion phases
 
 A discussion advances by **state**, not by a fixed timer. The coordinator runs a

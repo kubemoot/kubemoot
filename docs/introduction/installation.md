@@ -405,7 +405,8 @@ that state looks like saves you from wondering whether the install is broken:
 - **`Agent`** reports `status.phase: Unschedulable` and `status.ready: false` with
   a message such as `no model in the cluster catalog ... satisfies the require of
   phase=mulling` (or a more specific scheduling reason) when the model catalog holds no
-  model that satisfies its declared capabilities; an empty catalog says that no server
+  model that can run it (a model that only lacks a required capability still runs it, and the
+  agent carries `ModelDegraded`); an empty catalog says that no server
   reports a model. An
   unschedulable agent still gets its Deployment, Service and ConfigMaps, so its pods are
   ready when capacity returns; a legacy-runtime agent that has never had a model starts

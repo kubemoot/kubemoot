@@ -115,12 +115,37 @@ the [`swappable` and `pinnedModel` fields](../../reference/models/#a-server-that
 
 ### When no model has a required ability
 
-Kubemoot does not place a call on a model that lacks an ability the agent requires. A
-requirement no model in the catalog meets is reported, not worked around: the `Agent` shows
-`status.phase: Unschedulable` with the reason in `status.message`, and its `Crew` shows
-`CapacityAvailable=False` (reason `NoModelAvailable`) with the scheduler's reason in the
-condition message. The crew stays declared and becomes able to answer when a model with the
-ability joins the catalog. See [Crew status and conditions](../../reference/crew/#status-and-conditions).
+When the accelerators available cannot match a capability an agent requires, Kubemoot does
+the best it can with what it has, and says so. It does not fail the agent.
+
+- **The call goes to the best available model.** Every available model becomes a candidate,
+  ranked by how many of the required capabilities it has, then by the measured quality of the
+  kind of work the agent does, then by size. While any model meets every requirement, only the
+  models that do are candidates, as before.
+- **The status says so as information.** The `Agent` stays `Running` and gains the condition
+  `ModelDegraded=True` (reason `UnmetCapability`) naming the missing capabilities and the model
+  used. Its `Crew` keeps `CapacityAvailable=True`. The condition clears when a placement meets
+  every requirement again.
+- **The discussion table says so.** When an agent's turn runs on a model missing a capability it
+  asked for, Kubemoot puts one plain notice on the table, from Kubemoot rather than from an
+  agent: "The capability the agent asked for (tool-calling) could not be matched by the
+  accelerators available in the cluster. Its work ran on a lesser model (the model), so quality
+  may be lower and it may take longer." The reviewers and the coordinator read it like any
+  message on the table. It is posted once per agent per discussion, and again only if the model
+  the agent used changes.
+- **A missing tool-calling means no tools.** A model that cannot call tools cannot gather. The
+  call is sent without tool definitions, the agent is told that no tool-capable model was
+  available, and it answers from general knowledge and says so. The notice adds that its
+  findings are unverified.
+- **The evidence is kept apart.** Quality evidence is recorded as usual, since it measures that
+  model on that work. A fitness run records each degraded placement (the agent, the missing
+  capabilities and the model used), so a run with degradation never compares as equal to one
+  without.
+
+`Unschedulable` now means no model can run the agent at all: none is available, or none meets
+a limit that is not a capability, such as a required size or context window. A runtime that
+predates the notice still calls the degraded candidate, and only the notice is missing.
+See [Crew status and conditions](../../reference/crew/#status-and-conditions).
 
 ## Loose model coupling
 
