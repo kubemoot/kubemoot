@@ -6,6 +6,8 @@ import dev.langchain4j.data.message.SystemMessage;
 import dev.langchain4j.data.message.UserMessage;
 import dev.langchain4j.model.chat.ChatModel;
 import dev.langchain4j.model.chat.request.ChatRequest;
+import dev.langchain4j.model.chat.request.ToolChoice;
+import dev.langchain4j.model.openai.OpenAiChatRequestParameters;
 import dev.langchain4j.model.chat.response.ChatResponse;
 import org.junit.jupiter.api.Test;
 
@@ -64,5 +66,45 @@ class ToolLessChatModelTest {
         assertEquals("ok", reply.aiMessage().text());
         assertEquals(ToolLessChatModel.FACT, ((SystemMessage) inner.sent.get(0).messages().get(0)).text());
         assertEquals(2, inner.sent.get(0).messages().size());
+    }
+
+    @Test
+    void everyOtherRequestParameterSurvives() {
+        var spec = ToolSpecification.builder().name("lookup").description("d").build();
+        var parameters = OpenAiChatRequestParameters.builder()
+                .modelName("m").temperature(0.3).topP(0.9).maxOutputTokens(77).stopSequences(List.of("END"))
+                .seed(42).reasoningEffort("low").user("u").customParameters(java.util.Map.of("k", "v"))
+                .toolSpecifications(spec).toolChoice(ToolChoice.REQUIRED).parallelToolCalls(true).build();
+        var inner = new Recording();
+
+        new ToolLessChatModel(inner).chat(ChatRequest.builder().messages(UserMessage.from("q")).parameters(parameters).build());
+
+        var sent = (OpenAiChatRequestParameters) inner.sent.get(0).parameters();
+        assertEquals("m", sent.modelName());
+        assertEquals(0.3, sent.temperature());
+        assertEquals(0.9, sent.topP());
+        assertEquals(77, sent.maxOutputTokens());
+        assertEquals(List.of("END"), sent.stopSequences());
+        assertEquals(42, sent.seed());
+        assertEquals("low", sent.reasoningEffort());
+        assertEquals("u", sent.user());
+        assertEquals(java.util.Map.of("k", "v"), sent.customParameters());
+        assertTrue(sent.toolSpecifications() == null || sent.toolSpecifications().isEmpty());
+        assertEquals(null, sent.toolChoice(), "no tool choice without tools");
+        assertEquals(null, sent.parallelToolCalls(), "no parallel tool calls without tools");
+    }
+
+    @Test
+    void plainParametersLoseOnlyTheirToolFields() {
+        var spec = ToolSpecification.builder().name("lookup").description("d").build();
+        var parameters = dev.langchain4j.model.chat.request.ChatRequestParameters.builder()
+                .temperature(0.5).maxOutputTokens(10).toolSpecifications(spec).toolChoice(ToolChoice.AUTO).build();
+
+        var kept = ToolLessChatModel.withoutToolFields(parameters);
+
+        assertEquals(0.5, kept.temperature());
+        assertEquals(10, kept.maxOutputTokens());
+        assertTrue(kept.toolSpecifications() == null || kept.toolSpecifications().isEmpty());
+        assertEquals(null, kept.toolChoice());
     }
 }
