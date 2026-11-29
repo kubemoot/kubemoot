@@ -50,6 +50,11 @@
       "description": "How long the server last took to make each model ready, in milliseconds, by model, as observed (a load, or a wake from sleep). Absent means not observed; the calibrated loadMs in modelSpeeds is the fallback."
     },
     "hostMemoryParkedMiB": { "type": "integer", "goJSONSchema": { "pointer": true }, "description": "Host memory in MiB holding the weights of models the engine has put to sleep. Filled by engines that park weights in host memory; absent for Ollama." },
+    "modelBuilds": {
+      "type": "object",
+      "additionalProperties": { "$ref": "model-build.json" },
+      "description": "Which weights each served model is, by model, from the ModelServer's catalog. A model whose build nothing declares or reports is absent. Evidence about a model is kept by this build, never by the server."
+    },
     "modelSpeeds": {
       "type": "object",
       "additionalProperties": {

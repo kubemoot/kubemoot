@@ -161,3 +161,20 @@ func TestResourceNotes(t *testing.T) {
 		t.Error("no containers, no notes")
 	}
 }
+
+func TestDigestsMoveWithTheModelBuildAndNotWithoutOne(t *testing.T) {
+	a, b := snapshot(), snapshot()
+	before := DigestsOf(a).Models
+	a.ModelServers[0].Models[0].Build = &kubemootv1alpha1.ModelBuild{ID: "hf:r/x@abc1234"}
+	withBuild := DigestsOf(a).Models
+	if withBuild == before {
+		t.Error("declaring a build must change the models digest")
+	}
+	b.ModelServers[0].Models[0].Build = &kubemootv1alpha1.ModelBuild{ID: "hf:r/x@def5678"}
+	if DigestsOf(b).Models == withBuild {
+		t.Error("a different revision must change the models digest")
+	}
+	if got := DigestsOf(snapshot()).Models; got != before {
+		t.Error("a model with no build must keep the digest earlier runs recorded")
+	}
+}

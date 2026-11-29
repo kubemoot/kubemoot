@@ -1,0 +1,15 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "ModelBuild",
+  "description": "Which weights a served model is, the same on whichever server or accelerator serves them, so evidence about a model can be kept by build. A Hugging Face build is its repository, revision and quantization; an Ollama build is its tag and digest. Published per model in a server's state (modelBuilds) and named on each placed call.",
+  "type": "object",
+  "required": ["id"],
+  "properties": {
+    "id": { "type": "string", "description": "The stable key of the build: hf:<repo>@<revision>, with #<quantization> when one is declared, or ollama:<tag>@<digest>. Derived from the other fields; a missing revision or digest leaves the part after @ empty." },
+    "repo": { "type": "string", "description": "The Hugging Face repository: what the server reports it loaded, else what the declaration names." },
+    "revision": { "type": "string", "description": "The commit the weights are pinned to. A server cannot report it, so it comes from the declaration, and only while the declared repository is the one the server reports." },
+    "quantization": { "type": "string", "description": "The quantization of the weights, as declared (free text, such as awq) or as Ollama reports its level." },
+    "tag": { "type": "string", "description": "The Ollama tag." },
+    "digest": { "type": "string", "description": "The content digest the engine reported (Ollama); absent when it reported none." }
+  }
+}

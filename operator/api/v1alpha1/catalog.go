@@ -167,6 +167,48 @@ type CatalogModel struct {
 	// family, engine and capability labels plus every label on the Model object.
 	// +optional
 	Labels map[string]string `json:"labels,omitempty"`
+
+	// Build is which weights the model is: the identity evidence about the model is
+	// kept under, the same on whichever server or accelerator serves it. Absent when
+	// nothing declares or reports it.
+	// +optional
+	Build *ModelBuild `json:"build,omitempty"`
+}
+
+// ModelBuild identifies the weights behind a served model, independent of the
+// server and the accelerator that serves them. A Hugging Face build is its
+// repository, revision and quantization; an Ollama build is its tag and digest.
+// Quantization is the same free text Model.spec.source.huggingFace.quantization
+// holds.
+type ModelBuild struct {
+	// ID is the stable key of the build, derived from the other fields: hf:<repo>@<revision>,
+	// with #<quantization> when one is declared, or ollama:<tag>@<digest>. A build with no
+	// revision or digest is keyed by what it has, so two builds that differ in a missing
+	// part are never mistaken for one another.
+	ID string `json:"id"`
+
+	// Repo is the Hugging Face repository (for a vLLM model: what the server reports it
+	// loaded, else what the declaration names).
+	// +optional
+	Repo string `json:"repo,omitempty"`
+
+	// Revision is the commit the weights are pinned to. A server cannot report it, so it
+	// comes from a declaration, and only while the declared repository is the one the
+	// server reports.
+	// +optional
+	Revision string `json:"revision,omitempty"`
+
+	// Quantization of the weights, as declared.
+	// +optional
+	Quantization string `json:"quantization,omitempty"`
+
+	// Tag is the Ollama tag.
+	// +optional
+	Tag string `json:"tag,omitempty"`
+
+	// Digest is the content digest the engine reported (Ollama).
+	// +optional
+	Digest string `json:"digest,omitempty"`
 }
 
 // EmbeddingCatalogModel is an embedding model a ModelServer has, as its engine
