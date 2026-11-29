@@ -37,6 +37,7 @@ spec:
 | `tier` | `smoke`, `standard` or `full` | | Run a named part of the crew's own scenarios instead of listing scripts. Set at creation, immutable. See [Tiers](#tiers). |
 | `concurrency` | int | `1` | Maximum runs in flight at once. Keep it at 1 for baselines: parallel runs share the crew and its model servers, so they measure contention. |
 | `perIterationTimeout` | duration | `10m` | Wall-clock cap for one iteration. |
+| `timeScale` | decimal string | the cluster default, else `"1"` | Multiplies every time gate of every scenario, for example `"2.5"`. A value of zero, a negative value, or one that is not a plain decimal is rejected. See [Time scale](#time-scale). |
 | `artifactRetention` | duration | `168h` | Object Store TTL for the XLSX, used only when the suite creates the shared bucket. The install creates it with the limit of the chart value `nats.stores.fitnessArtifacts`, and an existing bucket keeps that limit. |
 | `purgeMemory` | bool | `true` | Clear the crew's working memory before the run. Set it to `false` to leave the crew's memory alone for the whole run. |
 | `trialIsolation` | `PerTrial` or `PerSuite` | `PerTrial` | `PerTrial` clears the crew's working memory before every trial and runs the trials one at a time, so a trial cannot use what an earlier one taught the crew. `PerSuite` clears it once before the first trial: use it to measure learning. See [Independent trials](#independent-trials). |
@@ -52,6 +53,7 @@ spec:
 |-------|-------------|
 | `phase` | `Pending`, `Running`, `Paused`, `Completed`, `Cancelled`, `ToolSmokeFailed`, `Failed`, or `Error`. |
 | `runId` | Identifies this execution. Used in iteration names and in the artifact key. |
+| `timeScale` | The time scale of this run, resolved when it started: `spec.timeScale`, else the cluster default, else `"1"`. See [Time scale](#time-scale). |
 | `startedAt` | When scheduling began. |
 | `completedAt` | When the last iteration finished, or when the suite was cancelled. |
 | `iterationsTotal` | `len(scripts) x iterations`. It keeps the planned total after a cancel, so `iterationsCompleted < iterationsTotal` marks a partial run. |
@@ -320,6 +322,7 @@ One row per distinct `testRef`, in the order of `spec.scripts`. A script with no
 | Field | Description |
 |-------|-------------|
 | `name` | The script's `testRef`. |
+| `limits` | The scenario's time gates as this run applies them: `maxDuration` (the scaled `MAX_DURATION`), `referenceMaxDuration` (as the scenario declares it), and `withinSeconds` (the scaled seconds of each `within N seconds` assertion, in order). Set when the run starts. See [Time scale](#time-scale). |
 | `iterations` | Finished iterations of this scenario. |
 | `passed`, `failed`, `errored` | `iterations` broken down by outcome of the gates. A passed iteration can still score low with the judge. |
 | `failureReason` | One line, at most 160 characters: the message of the first failed assertion of the first failed iteration, or the error of the first errored one. Absent when every finished iteration passed. |
@@ -361,6 +364,32 @@ With the default `trialIsolation: PerTrial`, the operator clears the crew's work
 The suite's `TrialsIndependent` condition says what held, from the moment the suite starts: `True` with reason `PerTrialPurge`, or `False` with reason `SharedAcrossTrials` (`PerSuite`), `PurgeDisabled` (`purgeMemory: false`), `NoMemoryStore` (the operator has no message bus to clear memory with), or `PurgeFailed` (a clear failed and the next trial is held). The XLSX Overview tab repeats it, so a result says whether its trials were independent.
 
 Crew memory is not the only state a trial can leave behind. The harness pods are per iteration, and the thread's workspace is deleted when the iteration ends.
+### Time scale: the same scenarios on any hardware
+
+A scenario declares its time gates as reference limits: `MAX_DURATION` (and the `completes within` gate that seeds it) and each `within N seconds` assertion. On a slow single accelerator those limits fail a run for time, not for quality; on a large cluster they are loose. A time scale multiplies every time gate, so the scenarios stay as written and test fairly on any hardware.
+
+The scale is a decimal string. A value above `1` loosens the gates (a slow accelerator), a value below `1` tightens them (a fast cluster). It is set in three places, and the first that is set wins:
+
+1. `spec.timeScale` of a `CrewFitnessSuite` or of a standalone `CrewFitness`.
+2. The cluster default, `spec.fitness.timeScale` of the [KubemootConfig](../kubemootconfig-guide/#fitness) (the operator chart value `kubemootConfig.fitness.timeScale`).
+3. `"1"`: the limits as the scenario declares them.
+
+A suite resolves its scale once, when it starts, and records it in `status.timeScale`. Every run of the suite uses that value, so a later change to the spec or the cluster default does not reach a run already planned. Zero, negative, non-numeric and exponent forms are rejected by the API server; a cluster default that is not valid fails a suite at start with an `Error` phase before any run is created.
+
+**What it scales.**
+
+| Gate | Where it is declared |
+|------|----------------------|
+| `MAX_DURATION`, and the default of 120 seconds a scenario that declares none gets | The scenario. The runner multiplies it and applies it to the discussion stream. |
+| Each `within N seconds` assertion | The scenario. A result never scales a gate below one second. |
+| `perIterationTimeout` | The suite. The XLSX Overview tab shows the scaled value. |
+
+`status.scenarios[].limits` shows each scenario's effective limits next to the reference `MAX_DURATION`.
+
+**What it does not scale.** Internal safety nets are not gates and keep their values at any scale: the wait for the crew's gateway to become ready, the wait for a tool call's evidence to land, the tool smoke limits, and the operator's own write timeouts. They exist so a stuck component ends a run, and the normal path never reaches them.
+
+**The realm.** The scale used is part of the run's realm: `status.realm.start.timeScale`, and `timeScale` among the `digests`. Two runs at different scales never digest alike, so they never compare as equal, and the part that differs is named `timeScale`. Write the scale as a plain decimal; `2.50` and `2.5` are the same scale and read the same.
+
 ### Realm: what a run ran on
 
 Infrastructure alone moves agentic eval scores by several points, more than the gap between many models. A score is only comparable to another that ran on the same realm, so every run records its realm in `status.realm`, and the XLSX carries it.
@@ -371,6 +400,7 @@ The operator takes one snapshot when the run starts (`status.realm.start`) and o
 |-------|-----------------|
 | `operatorVersion`, `crewVersion` | The operator build version, and the crew chart version from the crew's `kubemoot.ai/crew-version` label. |
 | `trialIsolation` | How the run's trials were isolated: `PerTrial`, `PerSuite`, or `None` (see [Independent trials](#independent-trials)). |
+| `timeScale` | The factor the run's time gates were multiplied by, as a canonical decimal such as `2.5` (see [Time scale](#time-scale)). Absent on a run recorded before the scale existed, which ran at `1`. |
 | `modelServers[]` | The model servers the crew can use: those hosting a model that a rule of a `CrewSchedulingPolicy` for the crew can select; every model server when no policy applies to the crew or no rule matches a model. Each model server: engine, engine version, readiness, and its `accelerator` capability: `memoryMiB`, `memoryUsedMiB`, `maxParallel`, `contextLength`. The accelerator is described by capability, never by vendor or device name. |
 | `modelServers[].models[]` | Each model on the server: name, `digest`, `quantization`, `contextLength`, its `build`, and `resident`, whether it was loaded on the accelerator at that moment. At the start, `resident` tells a cold run from a warm one. The models are those with a Model object and those only the server's catalog knows (`fromCatalog: true`; a server that reports what it serves needs no Model objects). A catalog-only model with no build is listed but left out of the `models` digest, so a run stays comparable with runs recorded before the catalog was listed. |
 | `modelServers[].models[].build` | Which weights the model is: `id`, and the `repo`, `revision` and `quantization` of a Hugging Face build or the `tag` and `digest` of an Ollama one, as in the [model catalog](../models/#model-builds). It is the same on any server, so a run on a different server or accelerator that served the same weights is recognizably the same build. Absent when nothing declares or reports it. |
@@ -380,7 +410,7 @@ The operator takes one snapshot when the run starts (`status.realm.start`) and o
 
 The operator reads model server and model status as the model server controller last probed it, so residency and memory in use can lag the engine by one probe interval. Which model serves each call is chosen per call by the scheduler, so the realm records what was available and resident, not a per-call log. Other discussions on the crew are not recorded: they are not Kubernetes objects.
 
-`status.realm.digests` hashes the parts of the start snapshot that decide comparability, one hash each: `servers` (name, engine, engine version, accelerator capability), `models` (name, digest, quantization, context length, and the build id when there is one), `versions` (operator, crew chart, container images), `resources` (requests and limits), and `isolation` (the trial isolation). Time, residency, memory in use, pod counts, and concurrent activity are recorded but left out of the digests, because they change between runs on an unchanged system.
+`status.realm.digests` hashes the parts of the start snapshot that decide comparability, one hash each: `servers` (name, engine, engine version, accelerator capability), `models` (name, digest, quantization, context length, and the build id when there is one), `versions` (operator, crew chart, container images), `resources` (requests and limits), `isolation` (the trial isolation), and `timeScale` (the time scale). A run recorded without a time scale digests like a run at `1`. Time, residency, memory in use, pod counts, and concurrent activity are recorded but left out of the digests, because they change between runs on an unchanged system.
 
 **Comparing runs.** Two runs are comparable when their digests are equal. When a digest differs, the part that differs names what to look at, and a score gap between the runs may be the realm rather than the crew. The dashboard Fitness Suites page shows each run's realm and warns when it differs from the previous run of the same crew, naming the parts. A run with no realm (it ran before this field existed, or the operator could not read the cluster) cannot be compared and the page says so. The comparison rules live in the `pkg/fitnessrealm` package, which any client of the status can import: `DigestsOf`, `DifferingParts`, `Differences`, `Drift`, and `ResourceNotes`.
 
