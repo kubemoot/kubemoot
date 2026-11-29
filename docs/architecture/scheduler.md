@@ -850,7 +850,7 @@ spec:
 
 Both are optional. `minResults` is 1 to 1000. `exploreRate` is a string in `[0.0, 1.0]`, as `qualityBias` values are; one that does not parse is ignored. The operator hands them to the agents as `KUBEMOOT_MODEL_QUALITY_MIN_RESULTS` and `KUBEMOOT_MODEL_QUALITY_EXPLORE_RATE`, set only when the policy sets them, from the first policy of the crew, by name, that sets `qualityEvidence`. The runtime reads the evidence itself from the `kubemoot_model_quality` bucket, so the candidate list above carries no measured quality.
 
-`require` is hard for what a model is allowed to be (a size, a context window): no match → Unschedulable. A required capability (`capability/<name>`) degrades instead: when no available model carries them all, every available model is a candidate, ranked by how many of the required capabilities it has, then by quality and size, and the agent carries `ModelDegraded`. `prefer` is soft (weighted hint to the scorer). Mirrors `nodeSelector` vs `preferredDuringSchedulingIgnoredDuringExecution`.
+`require` on a context window is hard: a prompt that does not fit fails outright, so no match → Unschedulable. A required capability (`capability/<name>`) or size class (`kubemoot.ai/size`) degrades instead: when no available model meets them all, every available model is a candidate, ranked by how many of the requirements it meets (a size counts as one: a model of at least that class), then by quality and size, and the agent carries `ModelDegraded`. `prefer` is soft (weighted hint to the scorer). Mirrors `nodeSelector` vs `preferredDuringSchedulingIgnoredDuringExecution`.
 
 #### Comparisons
 
@@ -950,7 +950,7 @@ A crew that has any Model in its own namespace keeps using exactly those Models 
 
 Mirror `FailedScheduling` from kube-scheduler.
 
-When `rule.require` has no matching feasible Model for a phase, once the required capabilities have been waived (see above), that is, when no model is available that meets the size and context requirements:
+When `rule.require` has no matching feasible Model for a phase, once the required capabilities and size have been waived (see above), that is, when no model is available that can hold the context window:
 
 - The scheduler writes a status condition on the Agent and on the CrewSchedulingPolicy
 - A Kubernetes Event `reason: FailedScheduling` is emitted on the CrewSchedulingPolicy

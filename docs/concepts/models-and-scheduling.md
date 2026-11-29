@@ -115,20 +115,20 @@ the [`swappable` and `pinnedModel` fields](../../reference/models/#a-server-that
 
 ### When no model has a required ability
 
-When the accelerators available cannot match a capability an agent requires, Kubemoot does
+When the accelerators available cannot match a capability or a size an agent requires, Kubemoot does
 the best it can with what it has, and says so. It does not fail the agent.
 
 - **The call goes to the best available model.** Every available model becomes a candidate,
-  ranked by how many of the required capabilities it has, then by the measured quality of the
-  kind of work the agent does, then by size. While any model meets every requirement, only the
+  ranked by how many of the requirements it meets, then by the measured quality of the
+  kind of work the agent does, then by size. A required size counts as one requirement: a model of at least that size class, so a smaller model is the lesser model the notice names. While any model meets every requirement, only the
   models that do are candidates, as before.
 - **The status says so as information.** The `Agent` stays `Running` and gains the condition
-  `ModelDegraded=True` (reason `UnmetCapability`) naming the missing capabilities and the model
+  `ModelDegraded=True` (reason `UnmetCapability`) naming the missing capabilities (a size as "a model of at least large") and the model
   used. Its `Crew` keeps `CapacityAvailable=True`. The condition clears when a placement meets
   every requirement again.
 - **The discussion table says so.** When an agent's turn runs on a model missing a capability it
   asked for, Kubemoot puts one plain notice on the table, from Kubemoot rather than from an
-  agent: "The capability the agent asked for (tool-calling) could not be matched by the
+  agent: "The capability the agent asked for (tool-calling, or a model of at least large) could not be matched by the
   accelerators available in the cluster. Its work ran on a lesser model (the model), so quality
   may be lower and it may take longer." The reviewers and the coordinator read it like any
   message on the table. It is posted once per agent per discussion, and again only if the model
@@ -142,8 +142,9 @@ the best it can with what it has, and says so. It does not fail the agent.
   capabilities and the model used), so a run with degradation never compares as equal to one
   without.
 
-`Unschedulable` now means no model can run the agent at all: none is available, or none meets
-a limit that is not a capability, such as a required size or context window. A runtime that
+`Unschedulable` now means no available model can run the agent at all: none is available, or
+none can hold the agent's context window (a required `kubemoot.ai/context-tokens`), since a
+prompt that does not fit fails outright. A runtime that
 predates the notice still calls the degraded candidate, and only the notice is missing.
 See [Crew status and conditions](../../reference/crew/#status-and-conditions).
 
