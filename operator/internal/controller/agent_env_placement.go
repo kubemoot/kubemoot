@@ -27,7 +27,7 @@ const envSchedulerPlacementPolicy = "KUBEMOOT_SCHEDULER_PLACEMENT_POLICY"
 const envPlacementServiceURL = "KUBEMOOT_PLACEMENT_SERVICE_URL"
 
 // defaultPlacementPolicy applies when neither the crew nor the realm sets one.
-const defaultPlacementPolicy = "algorithm"
+const defaultPlacementPolicy = "learned"
 
 // policyAppliesTo reports whether a CrewSchedulingPolicy governs agents of crew.
 // An agent without a crew label, or a policy without a crewRef, matches any.

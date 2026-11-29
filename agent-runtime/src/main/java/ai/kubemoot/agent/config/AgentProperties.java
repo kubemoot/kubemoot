@@ -370,7 +370,7 @@ public interface AgentProperties {
      * {@code spec.defaults.scheduler.placementPolicy}; one of algorithm, learned, shadow.
      */
     interface Scheduler {
-        @WithDefault("algorithm")
+        @WithDefault("learned")
         String placementPolicy();
     }
 
