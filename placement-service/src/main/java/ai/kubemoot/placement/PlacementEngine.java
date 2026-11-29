@@ -295,7 +295,7 @@ public class PlacementEngine {
         DemandBoard demand = new DemandBoard(nats, mapper, identity);
         PlacementPolicy policy = PlacementPolicies.create(policyName,
                 new AlgorithmPlacement(selector, tickets, demand), selector,
-                PlacementPolicies.shadowRecorder(registry));
+                PlacementPolicies.shadowRecorder(registry), demand);
         String canonical = PlacementMode.parse(policyName).orElse(PlacementMode.ALGORITHM).configName();
         return new AgentPlacement(canonical, new CallPlanner(selector, tickets, demand, policy));
     }

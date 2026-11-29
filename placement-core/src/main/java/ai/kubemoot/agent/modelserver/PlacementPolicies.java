@@ -24,6 +24,16 @@ public final class PlacementPolicies {
      */
     public static PlacementPolicy create(String configured, PlacementPolicy algorithm, ServerSelector selector,
                                   Consumer<ShadowPlacement.Decision> recorder) {
+        return create(configured, algorithm, selector, recorder, null);
+    }
+
+    /**
+     * {@link #create(String, PlacementPolicy, ServerSelector, Consumer)} whose learned policy
+     * weighs a model switch against {@code demand}, the near-term demand of each model
+     * (null weighs a switch by the one call).
+     */
+    public static PlacementPolicy create(String configured, PlacementPolicy algorithm, ServerSelector selector,
+                                  Consumer<ShadowPlacement.Decision> recorder, DemandBoard demand) {
         PlacementMode mode = PlacementMode.parse(configured).orElseGet(() -> {
             log.warn("Unknown placement policy '{}', using algorithm", configured);
             return PlacementMode.ALGORITHM;
@@ -31,7 +41,7 @@ public final class PlacementPolicies {
         if (mode == PlacementMode.ALGORITHM) {
             return algorithm;
         }
-        LearnedPlacement learned = new LearnedPlacement(algorithm, selector);
+        LearnedPlacement learned = new LearnedPlacement(algorithm, selector, demand == null ? null : demand::snapshot);
         return mode == PlacementMode.LEARNED ? learned : new ShadowPlacement(algorithm, learned, recorder);
     }
 

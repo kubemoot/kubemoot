@@ -282,6 +282,17 @@ public record ServerState(
         return ms == null || ms <= 0 ? java.util.Optional.empty() : java.util.Optional.of(ms / 1000.0);
     }
 
+    /**
+     * Seconds to make {@code modelName} ready here when it is not resident: the switch time
+     * the operator last observed, else the load time calibration measured; empty when
+     * neither is known. The one place a switch's cost is read, for the prediction of a
+     * call and for the guard that weighs a switch.
+     */
+    public java.util.Optional<Double> loadSeconds(String modelName) {
+        return switchSeconds(modelName)
+                .or(() -> speedOf(modelName).filter(s -> s.loadMs() > 0).map(s -> s.loadMs() / 1000.0));
+    }
+
     /** How placement judges fit, crowding, and ticket budget on this server, by its engine type. */
     public EngineFit engineFit() {
         return EngineFits.forType(engine);
