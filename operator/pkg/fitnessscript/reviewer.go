@@ -19,6 +19,7 @@ package fitnessscript
 import (
 	"fmt"
 	"regexp"
+	"sort"
 	"strings"
 )
 
@@ -92,8 +93,13 @@ func reviewersOf(receipt *EventReceipt) map[string]string {
 func firstReviewerSignal(
 	terms []string, reviewers map[string]string, events []SignalEvent,
 ) (agent, signal string, ok bool) {
-	for name, sig := range reviewers {
-		if hasTerm(terms, sig) {
+	names := make([]string, 0, len(reviewers))
+	for name := range reviewers {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		if sig := reviewers[name]; hasTerm(terms, sig) {
 			return name, sig, true
 		}
 	}
@@ -127,6 +133,19 @@ func lastReceipt(events []SignalEvent) *EventReceipt {
 		}
 	}
 	return nil
+}
+
+// IsContent reports whether an assertion kind judges the answer's content or the
+// agents' signals, as opposed to the run's plumbing (the request, the stream, the
+// clock, a synthesis existing) or a deferred judgment. Only content assertions say
+// whether the work was right.
+func IsContent(k AssertionKind) bool {
+	switch k {
+	case KindSynthesisContains, KindSynthesisNotContains, KindSynthesisMatchCount,
+		KindSynthesisMatches, KindSynthesisNotMatches, KindReviewerSignals, KindMinSpecialistAgrees:
+		return true
+	}
+	return false
 }
 
 // WorkBuilds returns the distinct build ids of the calls that did the given kind

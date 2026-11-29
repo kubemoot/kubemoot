@@ -20,6 +20,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math/rand"
 	"os"
 	"path/filepath"
 	"strings"
@@ -40,8 +41,9 @@ const (
 	// recentResults is how many of the latest results an entry keeps.
 	recentResults = 20
 
-	// writeAttempts bounds the compare-and-set retries of one entry.
-	writeAttempts = 5
+	// writeAttempts bounds the compare-and-set retries of one entry; suites write the
+	// same key from many runs at once, so it is generous and the retries back off.
+	writeAttempts = 10
 )
 
 // QualityRecord says what a run did for the model quality evidence: the kind of
@@ -53,12 +55,19 @@ type QualityRecord struct {
 	Work string `json:"work"`
 	// Builds are the model builds that did that work in the run.
 	Builds []string `json:"builds,omitempty"`
-	// Right is whether the scenario's assertions all passed.
+	// Right is whether the scenario's content assertions all passed.
 	Right bool `json:"right"`
 	// Recorded is true when a result was written for every build.
 	Recorded bool `json:"recorded"`
 	// Note says why nothing was written, or what was left out.
 	Note string `json:"note,omitempty"`
+}
+
+// retryDelay is the jittered exponential wait before compare-and-set attempt n+1:
+// up to 20 ms doubling to 640 ms, at least half of it. A variable so tests do not sleep.
+var retryDelay = func(attempt int) time.Duration {
+	ceiling := 20 * time.Millisecond << min(attempt, 5)
+	return ceiling/2 + time.Duration(rand.Int63n(int64(ceiling/2)+1))
 }
 
 // qualityKV is the slice of a NATS KV bucket the writer uses.
@@ -68,15 +77,20 @@ type qualityKV interface {
 	Update(key string, value []byte, last uint64) (uint64, error)
 }
 
-// allPassed is true when every assertion of the run passed: the scenario's own rule
-// of rightness for the work it tests.
-func allPassed(results []AssertionResult) bool {
-	for _, r := range results {
-		if !r.Passed {
-			return false
+// contentVerdict says whether the scenario's content assertions all passed, and how many
+// there are. Only those judge the work: a deferred assertion passes as a placeholder, and
+// the request, the stream, the clock and a synthesis existing fail for reasons that are not
+// the model's work. Results are in the order of the scenario's assertions.
+func contentVerdict(assertions []fitnessscript.Assertion, results []AssertionResult) (right bool, n int) {
+	right = true
+	for i, a := range assertions {
+		if i >= len(results) || !fitnessscript.IsContent(a.Kind) {
+			continue
 		}
+		n++
+		right = right && results[i].Passed
 	}
-	return len(results) > 0
+	return right && n > 0, n
 }
 
 // qualityRecordFor decides what a finished run says about the model builds that did
@@ -86,9 +100,15 @@ func qualityRecordFor(ft fitnessscript.FitnessTest, outcome *RunOutcome) (*Quali
 	if ft.Tests == "" {
 		return nil, nil
 	}
-	rec := &QualityRecord{Work: ft.Tests, Right: allPassed(outcome.Assertions)}
+	right, contentN := contentVerdict(ft.Assertions, outcome.Assertions)
+	rec := &QualityRecord{Work: ft.Tests, Right: right}
 	if !fitnessscript.ValidWork(ft.Tests) {
 		rec.Note = fmt.Sprintf("the scenario tests %q, which is not a kind of work; nothing recorded", ft.Tests)
+		return rec, nil
+	}
+	if contentN == 0 {
+		rec.Note = "the scenario has no content assertion (CONTAINS, MATCHES, a signal assertion), " +
+			"so nothing says whether the work was right; nothing recorded"
 		return rec, nil
 	}
 	builds, unknown := fitnessscript.WorkBuilds(outcome.Events, ft.Tests)
@@ -160,12 +180,17 @@ func writeResult(kv qualityKV, build string, work bus.Work, right bool, at time.
 		if !errors.Is(err, nats.ErrKeyExists) && !isWrongSequence(err) {
 			return fmt.Errorf("write %s: %w", key, err)
 		}
+		time.Sleep(retryDelay(attempt))
 	}
 	return fmt.Errorf("write %s: another writer kept changing it", key)
 }
 
 // isWrongSequence is true for the error of a compare-and-set that lost the race.
 func isWrongSequence(err error) bool {
+	var api *nats.APIError
+	if errors.As(err, &api) && api.ErrorCode == nats.JSErrCodeStreamWrongLastSequence {
+		return true
+	}
 	return err != nil && strings.Contains(err.Error(), "wrong last sequence")
 }
 
@@ -191,9 +216,15 @@ func openQualityBucket(natsURL string) (qualityKV, func(), error) {
 
 // recordQualityEvidence writes one result per build that did the scenario's work.
 // It is best-effort: a failure is named in the record and never fails the run.
-func recordQualityEvidence(ft fitnessscript.FitnessTest, outcome *RunOutcome, testFile, natsURL string) *QualityRecord {
+func recordQualityEvidence(
+	ft fitnessscript.FitnessTest, outcome *RunOutcome, testFile, natsURL string, suiteIteration bool,
+) *QualityRecord {
 	rec, builds := qualityRecordFor(ft, outcome)
 	if rec == nil || len(builds) == 0 {
+		return rec
+	}
+	if !suiteIteration {
+		rec.Note = "a standalone run records no quality evidence; only a suite iteration does; nothing recorded"
 		return rec
 	}
 	if natsURL == "" {
