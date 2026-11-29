@@ -168,13 +168,8 @@ func calibratable(p *aiv1alpha1.ModelServer) error {
 // that Models bind to the server, else the smallest downloaded models that fit.
 func (s *Set) targets(ctx context.Context, p *aiv1alpha1.ModelServer, asked []string) ([]string, error) {
 	if len(asked) > 0 {
-		for _, m := range asked {
-			if _, ok := sizeOf(p, m); !ok {
-				return nil, fmt.Errorf("%s has not reported %s among its downloaded models", p.Name, m)
-			}
-			if !p.OffersModel(m) {
-				return nil, fmt.Errorf("%s serves a fixed model (swappable: false) and does not offer %s", p.Name, m)
-			}
+		if err := checkAsked(p, asked); err != nil {
+			return nil, err
 		}
 		return dedupe(asked), nil
 	}
@@ -195,6 +190,20 @@ func (s *Set) targets(ctx context.Context, p *aiv1alpha1.ModelServer, asked []st
 		return smallest, nil
 	}
 	return nil, fmt.Errorf("%s has no downloaded model that fits its memory to calibrate", p.Name)
+}
+
+// checkAsked refuses a model the server has not reported downloading, or does not offer
+// because it serves a fixed model.
+func checkAsked(p *aiv1alpha1.ModelServer, asked []string) error {
+	for _, m := range asked {
+		if _, ok := sizeOf(p, m); !ok {
+			return fmt.Errorf("%s has not reported %s among its downloaded models", p.Name, m)
+		}
+		if !p.OffersModel(m) {
+			return fmt.Errorf("%s serves a fixed model (swappable: false) and does not offer %s", p.Name, m)
+		}
+	}
+	return nil
 }
 
 // presentCatalog is the models the server's catalog says it has, so a model no Model
