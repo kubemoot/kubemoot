@@ -193,6 +193,10 @@ func (r *AgentReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 
 	// Resolve the workspace access once; the env, the contract and the status all read this answer.
 	ctx = r.withWorkspace(ctx, agent)
+	ctx, err := r.withOnboardingHint(ctx, agent)
+	if err != nil {
+		return ctrl.Result{}, err
+	}
 
 	if err := r.syncAgentConditions(ctx, agent); err != nil {
 		return ctrl.Result{}, err
@@ -1156,7 +1160,7 @@ func (r *AgentReconciler) agentDiscussRoleEnvVars(ctx context.Context, agent *ku
 			Name:  "KUBEMOOT_RESUME_SEARCH_ENDPOINT",
 			Value: resumeSearchEndpoint(r.ConfigCache.GetQueryServiceEngine(), agent, crew),
 		})
-		env = append(env, r.onboardingEnabledEnvVars(ctx, agent.Namespace)...)
+		env = append(env, onboardingEnabledEnvVars(ctx)...)
 		env = append(env, r.coordinatorEventLogEnvVars()...)
 		env = append(env, r.coordinatorResumeEnvVars()...)
 		env = append(env, r.coordinatorLeaseEnvVars()...)

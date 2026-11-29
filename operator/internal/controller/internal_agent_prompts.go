@@ -168,19 +168,35 @@ func (r *AgentReconciler) syncDefaultModuleCondition(ctx context.Context, agent 
 	return nil
 }
 
-// onboardingEnabledEnvVars tells a coordinator its crew has an onboarding agent: an Agent of its
-// namespace is in onboarding mode. The crew is the namespace, so no chart switch decides it.
-func (r *AgentReconciler) onboardingEnabledEnvVars(ctx context.Context, namespace string) []corev1.EnvVar {
+type onboardingHintKey struct{}
+
+// withOnboardingHint reads, once per reconcile, whether the crew of a coordinator has an agent in
+// onboarding mode (the crew is the namespace, so no chart switch decides it) and carries the
+// answer in the context for the environment. A list error is returned, so the reconcile retries
+// and the pod spec is not changed by a read that failed.
+func (r *AgentReconciler) withOnboardingHint(ctx context.Context, agent *kubemootv1alpha1.Agent) (context.Context, error) {
+	if agent.Spec.DiscussRole != roleCoordinator {
+		return ctx, nil
+	}
 	list := &kubemootv1alpha1.AgentList{}
-	if err := r.List(ctx, list, client.InNamespace(namespace)); err != nil {
-		return nil
+	if err := r.List(ctx, list, client.InNamespace(agent.Namespace)); err != nil {
+		return ctx, fmt.Errorf("listing the crew's agents for the onboarding hint: %w", err)
 	}
 	for i := range list.Items {
 		if kindOnboardingAgent.in(internalAgentKinds(&list.Items[i])) {
-			return []corev1.EnvVar{{Name: envOnboardingEnabled, Value: valueTrue}}
+			return context.WithValue(ctx, onboardingHintKey{}, true), nil
 		}
 	}
-	return nil
+	return ctx, nil
+}
+
+// onboardingEnabledEnvVars tells a coordinator its crew has an onboarding agent, as
+// withOnboardingHint found.
+func onboardingEnabledEnvVars(ctx context.Context) []corev1.EnvVar {
+	if on, _ := ctx.Value(onboardingHintKey{}).(bool); !on {
+		return nil
+	}
+	return []corev1.EnvVar{{Name: envOnboardingEnabled, Value: valueTrue}}
 }
 
 // onboardingAgentChanged selects the events of Agents in onboarding mode, so the coordinators of
