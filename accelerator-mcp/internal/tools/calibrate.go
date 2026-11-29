@@ -430,6 +430,7 @@ func requestFor(p *aiv1alpha1.ModelServer, model, kind string) probe.Request {
 	}
 	return probe.Request{
 		Server: p.Name, Endpoint: p.EndpointFor(model), Model: model, Kind: kind, EngineType: engineType,
+		Fixed:       !p.Spec.IsSwappable(),
 		MaxParallel: cluster.MaxParallel(p), SizeMiB: size,
 		MemoryMiB: cluster.UsableMemoryMiB(p), Accelerator: cluster.HasAccelerator(p),
 	}

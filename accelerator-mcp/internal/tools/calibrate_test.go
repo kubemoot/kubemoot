@@ -391,3 +391,23 @@ func getNamedServer(t *testing.T, f fixture, name string) *aiv1alpha1.ModelServe
 	}
 	return p
 }
+
+func TestCalibrateServer_aFixedServerKeepsItsModelResident(t *testing.T) {
+	off := false
+	p := withAvailable(map[string]int64{model: 9_000, small: 800})
+	p.Status.Models = []aiv1alpha1.CatalogModel{{Name: model, Present: true}, {Name: small, Present: true}}
+	p.Spec.Swappable = &off
+	p.Spec.PinnedModel = model
+	f := newFixture(t, p)
+	f.eng.Sizes[model], f.eng.Sizes[small] = 9_000, 800
+
+	out, err := calibrate(t, f, map[string]any{argServer: gpu})
+	check(t, "started", err == nil && out["started"] == true, out)
+
+	cal := getServer(t, f).Status.Calibration
+	check(t, "only the fixed model is measured", cal.Phase == PhaseCalibrated && len(cal.Models) == 1 && cal.Models[0].Model == model, cal)
+	check(t, "nothing is unloaded or put to sleep", len(f.eng.Unloads) == 0, f.eng.Unloads)
+	check(t, "a probe request is marked fixed", requestFor(p, model, "load").Fixed, p.Spec)
+	p.Spec.Swappable = nil
+	check(t, "a swappable server's request is not", !requestFor(p, model, "load").Fixed, p.Spec)
+}

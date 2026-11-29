@@ -82,6 +82,10 @@ type Request struct {
 	// EngineType is the server's engine (spec.type); empty is Ollama. Prober.For picks
 	// the engine client by it.
 	EngineType string
+	// Fixed is true when the server serves a fixed model (spec.swappable: false): the model
+	// stays resident, so the prober never remembers it as one it loaded and never unloads
+	// or puts it to sleep, when the calibration ends or when it sits idle.
+	Fixed bool
 }
 
 // Result is what one probe measured. Times are milliseconds, speeds tokens per second.
@@ -226,6 +230,9 @@ func (p *Prober) isLoaded(ctx context.Context, eng engine.Engine, model string) 
 // a load that succeeds after a failed reply is still unloaded later; and refreshes
 // the idle clock of a model it loaded earlier.
 func (p *Prober) touch(req Request, eng engine.Engine, loading bool) {
+	if req.Fixed {
+		return
+	}
 	models := p.loaded[req.Server]
 	if _, remembered := models[req.Model]; !remembered && !loading {
 		return
