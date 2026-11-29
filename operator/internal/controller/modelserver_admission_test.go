@@ -179,4 +179,56 @@ var _ = Describe("ModelServer admission", func() {
 			Expect(err.Error()).To(ContainSubstring(aiv1alpha1.UnsupportedServerTypeMessage))
 		})
 	}
+
+	Context("a server that serves a fixed model", func() {
+		two := []aiv1alpha1.VLLMServer{oneServer, {Model: vllmModel8, Endpoint: "https://vllm-8b.models:8000"}}
+		fixed := func(name, pinned string, servers ...aiv1alpha1.VLLMServer) *aiv1alpha1.ModelServer {
+			mp := newVLLM(name, servers...)
+			off := false
+			mp.Spec.Swappable = &off
+			mp.Spec.PinnedModel = pinned
+			return mp
+		}
+
+		It("is swappable unless swappable is false", func() {
+			mp := newVLLM("adm-default-swappable", oneServer)
+			Expect(create(mp)).To(Succeed())
+			Expect(mp.Spec.Swappable).NotTo(BeNil())
+			Expect(mp.Spec.IsSwappable()).To(BeTrue())
+		})
+
+		It("accepts a pinned model the server serves", func() {
+			Expect(create(fixed("adm-fixed-ok", vllmModel8, two...))).To(Succeed())
+		})
+
+		It("accepts a fixed server of one model with no pin", func() {
+			Expect(create(fixed("adm-fixed-one", "", oneServer))).To(Succeed())
+		})
+
+		It("requires the pin when the server offers more than one model", func() {
+			rejected(create(fixed("adm-fixed-nopin", "", two...)), "spec.pinnedModel is required")
+		})
+
+		It("rejects a pinned model the server does not serve", func() {
+			rejected(create(fixed("adm-fixed-unknown", "nope", two...)), "does not serve")
+		})
+
+		It("rejects a pinned model on a swappable server", func() {
+			mp := newVLLM("adm-pin-swappable", two...)
+			mp.Spec.PinnedModel = vllmModel8
+			rejected(create(mp), "only for a server with spec.swappable: false")
+		})
+
+		It("lets swappable and pinnedModel change, and still holds sleepLevel", func() {
+			mp := fixed("adm-fixed-mutable", vllmModel8, two...)
+			Expect(create(mp)).To(Succeed())
+			mp.Spec.PinnedModel = vllmModel14
+			Expect(k8sClient.Update(ctx, mp)).To(Succeed())
+			mp.Spec.Swappable = nil
+			mp.Spec.PinnedModel = ""
+			Expect(k8sClient.Update(ctx, mp)).To(Succeed())
+			mp.Spec.SleepLevel = 2
+			rejected(k8sClient.Update(ctx, mp), "spec.sleepLevel is immutable")
+		})
+	})
 })

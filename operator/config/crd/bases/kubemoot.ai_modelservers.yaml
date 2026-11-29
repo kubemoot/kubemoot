@@ -75,6 +75,15 @@ spec:
                   allowed only there). A vllm server has no single endpoint: its servers
                   come from serviceRef or servers.
                 type: string
+              pinnedModel:
+                description: |-
+                  PinnedModel is the served name of the model a server with swappable: false
+                  serves. It is required when the server offers more than one model, and is
+                  otherwise the server's only model. It must name a model the server serves, and
+                  is allowed only with swappable: false.
+                maxLength: 253
+                minLength: 1
+                type: string
               scheduling:
                 description: Scheduling contains optional scheduling preferences for
                   this server
@@ -161,6 +170,17 @@ spec:
                 - 1
                 - 2
                 type: integer
+              swappable:
+                default: true
+                description: |-
+                  Swappable says whether Kubemoot may switch the models on this server. It is
+                  true unless set to false. With false the server serves one fixed model, resident
+                  the whole time: Kubemoot never sleeps, wakes, loads or unloads a model on it, and
+                  only the fixed model (spec.pinnedModel, or the server's only model) is offered
+                  for placement. Crew work is still scheduled and its quality still recorded. It
+                  can be changed at any time: turning it to false leaves each model as it is, and
+                  turning it to true offers the server's other models again.
+                type: boolean
               type:
                 description: 'Type specifies the server type: ollama or vllm.'
                 type: string
@@ -190,6 +210,17 @@ spec:
                 to change it'
               rule: '(has(self.sleepLevel) ? self.sleepLevel : 1) == (has(oldSelf.sleepLevel)
                 ? oldSelf.sleepLevel : 1)'
+            - message: 'spec.pinnedModel is only for a server with spec.swappable:
+                false'
+              rule: '!has(self.pinnedModel) || (has(self.swappable) && !self.swappable)'
+            - message: 'spec.pinnedModel names a model the server does not serve:
+                it must be the model of one of spec.servers'
+              rule: '!has(self.pinnedModel) || !has(self.servers) || self.servers.exists(s,
+                s.model == self.pinnedModel)'
+            - message: 'spec.pinnedModel is required when a server with spec.swappable:
+                false offers more than one model'
+              rule: '!(has(self.swappable) && !self.swappable) || has(self.pinnedModel)
+                || !has(self.servers) || size(self.servers) <= 1'
           status:
             description: ModelServerStatus defines the observed state of ModelServer.
             properties:
