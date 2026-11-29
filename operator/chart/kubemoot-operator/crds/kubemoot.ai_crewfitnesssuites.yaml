@@ -1394,6 +1394,27 @@ spec:
                         by outcome.
                       format: int32
                       type: integer
+                    qualityRecorded:
+                      description: |-
+                        QualityRecorded counts the finished iterations that wrote a result to the
+                        model quality evidence (the kubemoot_model_quality bucket).
+                      format: int32
+                      type: integer
+                    qualityUnrecorded:
+                      description: |-
+                        QualityUnrecorded counts the finished iterations of a scenario that declares
+                        the work it tests but wrote nothing, because no model build was known for
+                        that work in the run. The CrewFitness status of an iteration says why while
+                        it exists; the transcript keeps the reason.
+                      format: int32
+                      type: integer
+                    tests:
+                      description: |-
+                        Tests is the kind of work the scenario declares it tests (gather,
+                        calculate, review, answer or triage); absent when it declares none. Its own
+                        assertions are the rule of rightness for that work.
+                      maxLength: 32
+                      type: string
                   required:
                   - name
                   type: object

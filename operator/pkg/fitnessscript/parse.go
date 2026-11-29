@@ -51,6 +51,9 @@ const (
 	// NOT match) an RE2 pattern; the pattern form of CONTAINS.
 	KindSynthesisMatches
 	KindSynthesisNotMatches
+	// KindReviewerSignals - an agent whose work is review signalled one of Terms
+	// (concern, question, block), read from the thread's receipt and findings.
+	KindReviewerSignals
 	KindDeferred
 	KindCustom
 )
@@ -94,6 +97,12 @@ type FitnessTest struct {
 	Description string
 	Constants   map[string]string
 	Assertions  []Assertion
+
+	// Tests is the kind of work the scenario tests, one word of the work
+	// vocabulary (gather, calculate, review, answer, triage), lowercased; empty
+	// when the scenario declares none. The scenario's own deterministic
+	// assertions are its rule of rightness for that work.
+	Tests string
 }
 
 // ParseFitnessTest parses a fitness scenario into a FitnessTest. A scenario may
@@ -146,6 +155,11 @@ func parseADLFitnessTest(content string) FitnessTest {
 	for _, line := range logicalLines(content) {
 		if rest, ok := cutPrefix(line, "DESCRIPTION "); ok {
 			ft.Description = strings.TrimSpace(rest)
+			continue
+		}
+
+		if rest, ok := cutPrefix(line, "TESTS "); ok {
+			ft.Tests = parseTests(rest)
 			continue
 		}
 
@@ -286,9 +300,7 @@ func (p *markdownParser) consumeContentLine(t string) {
 		return
 	}
 
-	if rest, ok := cutQuestionLabel(t); ok {
-		p.ft.Constants["QUESTION"] = strings.TrimSpace(rest)
-		p.gotQuestion = true
+	if p.consumeLabel(t) {
 		return
 	}
 
@@ -302,6 +314,21 @@ func (p *markdownParser) consumeContentLine(t string) {
 	if !p.gotQuestion {
 		p.questionLines = append(p.questionLines, t)
 	}
+}
+
+// consumeLabel handles an explicit "Tests:" or "Question:" label line and reports
+// whether t was one.
+func (p *markdownParser) consumeLabel(t string) bool {
+	if rest, ok := cutTestsLabel(t); ok {
+		p.ft.Tests = parseTests(rest)
+		return true
+	}
+	if rest, ok := cutQuestionLabel(t); ok {
+		p.ft.Constants["QUESTION"] = strings.TrimSpace(rest)
+		p.gotQuestion = true
+		return true
+	}
+	return false
 }
 
 // appendListItem classifies a list item as an inline assertion and seeds
@@ -350,6 +377,26 @@ func cutQuestionLabel(t string) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+// cutTestsLabel pulls the kind of work off a "Tests:" / "**Tests:**" line.
+func cutTestsLabel(t string) (string, bool) {
+	for _, p := range []string{"**Tests:**", "Tests:", "**Tests**:"} {
+		if rest, ok := cutPrefix(t, p); ok {
+			return strings.TrimSpace(rest), true
+		}
+	}
+	return "", false
+}
+
+// parseTests reads the declared kind of work: the first word, lowercased, with
+// quotes and backticks dropped. The vocabulary is checked where the word is used.
+func parseTests(s string) string {
+	fields := strings.Fields(strings.Trim(s, "\"`'*"))
+	if len(fields) == 0 {
+		return ""
+	}
+	return strings.ToLower(strings.Trim(fields[0], "\"`'*"))
 }
 
 // collapseSpaces trims and collapses internal whitespace runs to single spaces,
@@ -453,6 +500,7 @@ type assertionClassifier func(text, lower string) (Assertion, bool)
 // reallocated on every classifyAssertion call (a hot path during parsing).
 var assertionClassifiers = []assertionClassifier{
 	classifyDefer,
+	classifyReviewerSignals,
 	classifyPostReturns200,
 	classifyCompletesWithin,
 	classifySseEmit,

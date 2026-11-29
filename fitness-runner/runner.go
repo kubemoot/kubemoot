@@ -62,6 +62,9 @@ type RunOutcome struct {
 	// Refusal names why the crew turned the runner away, empty when it did not. A
 	// refused scenario is not retried and has no measurement.
 	Refusal string `json:"-"`
+	// Quality is what the run did for the model quality evidence; nil when the
+	// scenario declares no kind of work it tests.
+	Quality *QualityRecord `json:"quality,omitempty"`
 	// Evidence is the names the run's tool results held, captured before the
 	// thread's workspace is deleted (see captureEvidence).
 	Evidence

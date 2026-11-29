@@ -44,7 +44,21 @@ type SignalEvent struct {
 
 // EventReceipt is the part of a thread receipt a transcript keeps.
 type EventReceipt struct {
-	Calls []PlacedCall `json:"calls,omitempty"`
+	Calls  []PlacedCall   `json:"calls,omitempty"`
+	Agents []ReceiptAgent `json:"agents,omitempty"`
+}
+
+// ReceiptAgent is one agent's part in a thread, as the receipt lists it: its last
+// terminal signal and the kind of work it did.
+type ReceiptAgent struct {
+	Agent  string `json:"agent,omitempty"`
+	Signal string `json:"signal,omitempty"`
+	Work   string `json:"work,omitempty"`
+}
+
+// CallBuild is the model build a call ran on; only its id is kept.
+type CallBuild struct {
+	ID string `json:"id,omitempty"`
 }
 
 // PlacedCall is one model call the scheduler placed, as the receipt lists it.
@@ -54,6 +68,10 @@ type PlacedCall struct {
 	Kind   string `json:"kind,omitempty"`
 	Model  string `json:"model,omitempty"`
 	Server string `json:"server,omitempty"`
+	// Work is the kind of work the call did for its agent.
+	Work string `json:"work,omitempty"`
+	// Build is the model build the call ran on; nil when the server published none.
+	Build *CallBuild `json:"build,omitempty"`
 }
 
 // AssertionResult is the per-assertion pass/fail outcome of one run.
@@ -120,6 +138,9 @@ var evaluators = map[AssertionKind]func(Assertion, RunState) AssertionResult{
 	},
 	KindSynthesisNotMatches: func(a Assertion, s RunState) AssertionResult {
 		return evalSynthesisPattern(a, s.Synthesis, false)
+	},
+	KindReviewerSignals: func(a Assertion, s RunState) AssertionResult {
+		return evalReviewerSignals(a, s.Events)
 	},
 	KindDeferred: func(a Assertion, _ RunState) AssertionResult { return evalDeferred(a) },
 }

@@ -120,6 +120,7 @@ ASSERT(synthesis is non-empty)
 | `synthesis does NOT CONTAIN "term"` | Content excludes prohibited terms |
 | `synthesis MATCHES "<RE2 pattern>"` | Content matches the pattern (case-insensitive) |
 | `synthesis does NOT MATCH "<RE2 pattern>"` | Content does not match the pattern |
+| `a reviewer signals concern OR question OR block` | An agent whose work is `review` sent one of the listed signals |
 | `synthesis is non-empty` | Synthesis exists |
 | `DEFER synthesis <KEYWORD> "<reference>"` | Deferred, crew-judged quality score (see below) |
 

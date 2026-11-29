@@ -69,6 +69,33 @@ const (
 	CrewFitnessPhaseError   CrewFitnessPhase = "Error"
 )
 
+// CrewFitnessQuality is what a run did for the model quality evidence kept in the
+// kubemoot_model_quality bucket.
+type CrewFitnessQuality struct {
+	// Work is the kind of work the scenario declares it tests (tests: gather,
+	// calculate, review, answer or triage).
+	// +kubebuilder:validation:MaxLength=32
+	Work string `json:"work"`
+
+	// Builds are the model builds that did that work in the run.
+	// +optional
+	// +kubebuilder:validation:MaxItems=16
+	Builds []string `json:"builds,omitempty"`
+
+	// Right is whether the scenario's own assertions all passed: the rule of
+	// rightness for the work.
+	Right bool `json:"right"`
+
+	// Recorded is true when a result was written for every build. A run whose work
+	// had no known model build writes nothing, and Note says so.
+	Recorded bool `json:"recorded"`
+
+	// Note says why nothing was written, or what was left out.
+	// +optional
+	// +kubebuilder:validation:MaxLength=512
+	Note string `json:"note,omitempty"`
+}
+
 // CrewFitnessStatus defines the observed state of CrewFitness
 type CrewFitnessStatus struct {
 	// Phase is the current lifecycle phase
@@ -96,6 +123,11 @@ type CrewFitnessStatus struct {
 	// Error provides details when Phase is Error
 	// +optional
 	Error string `json:"error,omitempty"`
+
+	// Quality says what the run did for the model quality evidence: present only
+	// when the scenario declares the kind of work it tests.
+	// +optional
+	Quality *CrewFitnessQuality `json:"quality,omitempty"`
 
 	// Conditions represent the latest available observations
 	// +optional

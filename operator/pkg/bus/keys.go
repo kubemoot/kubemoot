@@ -29,6 +29,16 @@ func PerformanceKey(server, model, agent string) string {
 // PerformanceKeyPrefix starts the key of every entry about the server.
 func PerformanceKeyPrefix(server string) string { return KeyToken(server) + "." }
 
+// QualityBucket is the NATS KV bucket holding ModelQuality entries, one per model
+// build and kind of work.
+const QualityBucket = "kubemoot_model_quality"
+
+// QualityKey is the key of a model build's entry for a kind of work:
+// <build id escaped>.<work>. The build id is a model's weights, never a server.
+func QualityKey(buildID string, work Work) string {
+	return KeyToken(buildID) + "." + string(work)
+}
+
 // ConversationsBucket is the NATS KV bucket holding each conversation's history and owner.
 const ConversationsBucket = "kubemoot_conversations"
 

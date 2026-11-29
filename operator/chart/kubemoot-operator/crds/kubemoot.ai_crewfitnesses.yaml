@@ -186,6 +186,44 @@ spec:
               phase:
                 description: Phase is the current lifecycle phase
                 type: string
+              quality:
+                description: |-
+                  Quality says what the run did for the model quality evidence: present only
+                  when the scenario declares the kind of work it tests.
+                properties:
+                  builds:
+                    description: Builds are the model builds that did that work in
+                      the run.
+                    items:
+                      type: string
+                    maxItems: 16
+                    type: array
+                  note:
+                    description: Note says why nothing was written, or what was left
+                      out.
+                    maxLength: 512
+                    type: string
+                  recorded:
+                    description: |-
+                      Recorded is true when a result was written for every build. A run whose work
+                      had no known model build writes nothing, and Note says so.
+                    type: boolean
+                  right:
+                    description: |-
+                      Right is whether the scenario's own assertions all passed: the rule of
+                      rightness for the work.
+                    type: boolean
+                  work:
+                    description: |-
+                      Work is the kind of work the scenario declares it tests (tests: gather,
+                      calculate, review, answer or triage).
+                    maxLength: 32
+                    type: string
+                required:
+                - recorded
+                - right
+                - work
+                type: object
               startedAt:
                 description: StartedAt records when the fitness test Job was created
                 format: date-time

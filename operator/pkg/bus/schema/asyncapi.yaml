@@ -1,7 +1,7 @@
 asyncapi: 3.1.0
 info:
   title: Kubemoot bus contract
-  version: 2.12.0
+  version: 2.13.0
   description: |
     The messages agents and Kubemoot exchange over NATS, the key-value entries they
     share, and the event stream the discussion gateway serves. Payloads are JSON
@@ -285,6 +285,22 @@ channels:
     messages:
       schedulerPerformance:
         $ref: '#/components/messages/SchedulerPerformance'
+
+  modelQuality:
+    address: $KV.kubemoot_model_quality.{entry}
+    title: KV kubemoot_model_quality
+    description: |
+      How often each model build did each kind of work right, as fitness scenarios
+      with known answers judged it. Keys are <build id>.<work>, the build id escaped
+      as a key token. Kept by build, never by server; no expiry.
+    servers:
+      - $ref: '#/servers/nats'
+    parameters:
+      entry:
+        description: The entry key.
+    messages:
+      modelQuality:
+        $ref: '#/components/messages/ModelQuality'
 
   latency:
     address: $KV.kubemoot_latency.latency.{namespace}.{agent}.{server}
@@ -577,6 +593,11 @@ components:
       title: Scheduler performance
       payload:
         $ref: './scheduler-performance.json'
+    ModelQuality:
+      name: ModelQuality
+      title: Model quality
+      payload:
+        $ref: './model-quality.json'
     LatencySamples:
       name: LatencySamples
       title: Latency samples

@@ -87,6 +87,7 @@ also accepts the same scenario as prose Markdown and auto-detects the form.
 |---|---|---|
 | `DESCRIPTION` | `DESCRIPTION <text>` | What the scenario verifies. |
 | `REQUIRES` | `REQUIRES <precondition>` | A precondition for the run, for example `deployed crew with discussion.enabled`. |
+| `TESTS` | `TESTS <work>` | The kind of work the scenario tests: `gather`, `calculate`, `review`, `answer` or `triage`. See [Model quality evidence](../crewfitnesssuite/#model-quality-evidence). |
 | `DEFINE CONST` | `DEFINE CONST <NAME> AS <value>` | A named constant. `QUESTION` is the prompt sent to the crew; `MAX_DURATION` seeds the wall-clock deadline. |
 | `ASSERT(...)` | `ASSERT(<gate>)` | An assertion the runner evaluates. Inline gates are checked during the run; `DEFER` gates are scored afterward. |
 | `#` | `# <text>` | A comment. |
@@ -110,6 +111,7 @@ the runner:
 | `synthesis does NOT CONTAIN "term"` | The synthesis excludes a term. |
 | `synthesis MATCHES "<RE2 pattern>"` | The synthesis matches an RE2 pattern, ignoring case. |
 | `synthesis does NOT MATCH "<RE2 pattern>"` | The synthesis does not match the pattern. |
+| `a reviewer signals concern OR question OR block` | An agent whose work is `review` sent one of the listed signals. |
 
 A custom assertion that matches no known pattern and is not a `DEFER` is passed through
 as advisory: recorded but flagged for manual review.

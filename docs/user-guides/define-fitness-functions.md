@@ -32,6 +32,29 @@ budget; at least N specialists (Toolers) agree (or, for an out-of-scope smoke te
 the coordinator produces a synthesis; and the synthesis contains or does **not** contain
 specific terms. In an assertion, write "specialist" for a Tooler: the runner's agree-floor assertion matches that word, even though the docs call them Toolers.
 
+## Say which kind of work a scenario tests
+
+A scenario can declare the kind of work it tests, one word from the shared vocabulary
+(`gather`, `calculate`, `review`, `answer`, `triage`). Its own deterministic assertions are
+then the rule of rightness: when they all pass, the model builds that did that work in the run
+did it right, and when one fails they did not. Kubemoot keeps the tally per model build and kind
+of work, and the scheduler uses it once enough results have accumulated (see
+[Model quality evidence](../../reference/crewfitnesssuite/#model-quality-evidence)).
+
+```text
+DESCRIPTION A planted error is caught by a reviewer.
+TESTS review
+
+DEFINE CONST QUESTION AS "..."
+
+ASSERT(coordinator produces synthesis)
+ASSERT(a reviewer signals concern OR question OR block)
+ASSERT(synthesis does NOT MATCH "(?i)the planted claim is correct")
+```
+
+In a Markdown scenario write `Tests: review` on a line of its own. A scenario that declares
+no work records nothing. A scenario never names a model.
+
 ## Run one scenario
 
 Store scenarios as a ConfigMap alongside the crew and declare a `CrewFitness` resource
