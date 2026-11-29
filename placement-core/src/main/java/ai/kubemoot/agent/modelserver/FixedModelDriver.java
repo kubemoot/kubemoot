@@ -4,9 +4,10 @@ import java.util.List;
 
 /**
  * The driver for a server that serves one fixed model ({@link ServerState#isFixed()}, the
- * operator's {@code swappable: false}). Its owner decided which model is resident there, so
- * nothing is woken, slept, loaded or unloaded on it: {@link #warm}, {@link #release} and
- * {@link #ensureReady} do nothing, and {@link #canRelease()} is false, so no eviction is ever
+ * operator's {@code swappable: false}). Its owner decided which model is resident there, and the
+ * operator keeps it so (it wakes or loads it once and never sleeps or unloads it, and holds the
+ * server not ready meanwhile), so the runtime asks for nothing: {@link #warm}, {@link #release}
+ * and {@link #ensureReady} do nothing, and {@link #canRelease()} is false, so no eviction is ever
  * planned on it. Capacity and wait questions still come from the engine's own driver, since
  * the work on the server is scheduled as before.
  */

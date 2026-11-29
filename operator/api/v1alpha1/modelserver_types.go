@@ -100,11 +100,14 @@ type ModelServerSpec struct {
 
 	// Swappable says whether Kubemoot may switch the models on this server. It is
 	// true unless set to false. With false the server serves one fixed model, resident
-	// the whole time: Kubemoot never sleeps, wakes, loads or unloads a model on it, and
-	// only the fixed model (spec.pinnedModel, or the server's only model) is offered
-	// for placement. Crew work is still scheduled and its quality still recorded. It
-	// can be changed at any time: turning it to false leaves each model as it is, and
-	// turning it to true offers the server's other models again.
+	// the whole time: Kubemoot wakes it (vllm) or loads it with keep_alive -1 (ollama)
+	// when it is not resident, never sleeps or unloads it, and never switches another
+	// model onto the server. Only the fixed model (spec.pinnedModel, or the server's
+	// only model) is offered for placement, and the server is not ready while the
+	// model is being made resident. Crew work is still scheduled and its quality still
+	// recorded. It can be changed at any time: turning it to false wakes the fixed
+	// model if it is asleep and leaves the other models as they are, and turning it to
+	// true offers the server's other models again.
 	// +kubebuilder:default=true
 	// +optional
 	Swappable *bool `json:"swappable,omitempty"`
