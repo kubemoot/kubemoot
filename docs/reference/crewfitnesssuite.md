@@ -36,8 +36,8 @@ spec:
 | `scripts` | list | required, at least 1, unless `tier` is set | The scripts to run, in order. Each entry has a `testRef` and exactly one of `testContent` (inline script) or `configMapRef` (ConfigMap holding `<testRef>.adl`). With `tier` set, leave it out: the operator writes the scripts it resolves here when the suite starts. |
 | `tier` | `smoke`, `standard` or `full` | | Run a named part of the crew's own scenarios instead of listing scripts. Set at creation, immutable. See [Tiers](#tiers). |
 | `concurrency` | int | `1` | Maximum runs in flight at once. Keep it at 1 for baselines: parallel runs share the crew and its model servers, so they measure contention. |
-| `perIterationTimeout` | duration | `10m` | A safety net: the wall-clock limit for one iteration, multiplied by the [time scale](#time-scale-the-same-scenarios-on-any-hardware). An iteration still running past it is stopped and recorded as an error that says it timed out. See [The per-iteration limit](#the-per-iteration-limit). |
-| `timeScale` | decimal string | the cluster default, else `"1"` | Multiplies every time gate of every scenario, for example `"2.5"`. A value of zero, a negative value, or one that is not a plain decimal is rejected. See [Time scale](#time-scale). |
+| `perIterationTimeout` | duration | `10m` | A safety net: the wall-clock limit for one iteration, multiplied by the [time scale](#time-scale-the-same-scenarios-on-any-hardware) and raised to fit a scenario that needs longer. An iteration still running past it is stopped and recorded as an error that says it timed out. See [The per-iteration limit](#the-per-iteration-limit). |
+| `timeScale` | decimal string | the cluster default, else `"1"` | Multiplies every time gate of every scenario, for example `"2.5"`. A value of zero, a negative value, one that is not a plain decimal, or one outside 0.001 to 1000 is rejected. See [Time scale](#time-scale). |
 | `artifactRetention` | duration | `168h` | Object Store TTL for the XLSX, used only when the suite creates the shared bucket. The install creates it with the limit of the chart value `nats.stores.fitnessArtifacts`, and an existing bucket keeps that limit. |
 | `purgeMemory` | bool | `true` | Clear the crew's working memory before the run. Set it to `false` to leave the crew's memory alone for the whole run. |
 | `trialIsolation` | `PerTrial` or `PerSuite` | `PerTrial` | `PerTrial` clears the crew's working memory before every trial and runs the trials one at a time, so a trial cannot use what an earlier one taught the crew. `PerSuite` clears it once before the first trial: use it to measure learning. See [Independent trials](#independent-trials). |
@@ -382,7 +382,7 @@ A suite resolves its scale once, when it starts, and records it in `status.timeS
 |------|----------------------|
 | `MAX_DURATION`, and the default of 120 seconds a scenario that declares none gets | The scenario. The runner multiplies it and applies it to the discussion stream. |
 | Each `within N seconds` assertion | The scenario. A result never scales a gate below one second. |
-| `perIterationTimeout` | The suite. See [The per-iteration limit](#the-per-iteration-limit). The XLSX Overview tab shows the scaled value. |
+| `perIterationTimeout` | The suite. See [The per-iteration limit](#the-per-iteration-limit). The XLSX Overview tab shows the scaled value before it is raised for a scenario. |
 
 `status.scenarios[].limits` shows each scenario's effective limits next to the reference `MAX_DURATION`.
 
@@ -394,7 +394,14 @@ A suite resolves its scale once, when it starts, and records it in `status.timeS
 
 `perIterationTimeout` bounds one iteration the way a Job deadline bounds a Job: it is a safety net, not flow control. The runner ends a normal iteration at the scenario's own `MAX_DURATION`, so the normal path never reaches the limit. It exists for an iteration the runner never ends, such as a stuck Job.
 
-The limit is `perIterationTimeout` (default `10m`) multiplied by the run's time scale. The operator measures it from the moment the iteration's Job was created. An iteration still running past it is stopped: the operator deletes its Job, and records the iteration with phase `Error` and an `error` that begins `timed out` and names the limit, for example `timed out: the iteration ran past the per-iteration limit of 25m0s (perIterationTimeout 10m0s x time scale 2.5)`. The suite counts it as errored and moves on to the next iteration. Raising the limit is not a fix for a scenario that needs longer: give that scenario a larger `MAX_DURATION`, or use a larger time scale.
+The limit follows the scenario. It is the larger of:
+
+- `perIterationTimeout` (default `10m`) multiplied by the run's time scale, and never less than the declared `perIterationTimeout`, so a scale below 1 does not shorten it;
+- the scenario's own scaled `MAX_DURATION` (see `status.scenarios[].limits`), plus the waits no scale changes (the runner's 120 second readiness wait and 30 second evidence wait), plus a margin of two minutes for scheduling and the image pull.
+
+So a scenario that needs a long `MAX_DURATION` raises its own limit; nothing else has to change. The operator measures the limit from the moment the iteration's Job was created.
+
+An iteration still running past its limit is stopped: the operator deletes its Job and records the iteration with phase `Error` and an `error` that begins `timed out` and names the limit. The suite counts it as errored and moves on to the next iteration. A Job that has already ended, complete or failed, is never stopped: its result is recorded as usual, even when it ended late. Once an iteration is recorded as timed out, nothing the stopped Job left behind is read into it.
 
 ### Realm: what a run ran on
 
