@@ -3683,6 +3683,11 @@ func (in *ModelServerSpec) DeepCopyInto(out *ModelServerSpec) {
 		*out = make([]VLLMServer, len(*in))
 		copy(*out, *in)
 	}
+	if in.Swappable != nil {
+		in, out := &in.Swappable, &out.Swappable
+		*out = new(bool)
+		**out = **in
+	}
 	if in.Scheduling != nil {
 		in, out := &in.Scheduling, &out.Scheduling
 		*out = new(ServerScheduling)
