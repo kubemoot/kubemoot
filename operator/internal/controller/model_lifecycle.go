@@ -83,11 +83,6 @@ type ModelLifecycleServer struct {
 	PollInterval time.Duration
 	SafetyLimit  time.Duration
 
-	// locks serializes the requests of one server (a channel of one turn per server
-	// name, so a waiter can give up with its context): waking a model first puts the
-	// awake one to sleep, so two requests on one accelerator must not interleave.
-	locks sync.Map
-
 	// waiting counts the ready requests waiting for a server's turn, by server and the ticket
 	// of the call they are made for.
 	waitMu  sync.Mutex
@@ -219,7 +214,20 @@ func (s *ModelLifecycleServer) safetyLimit() time.Duration {
 // lockServer waits for the server's turn, or for ctx. It returns the function that
 // gives the turn up.
 func (s *ModelLifecycleServer) lockServer(ctx context.Context, name string) (func(), error) {
-	slot, _ := s.locks.LoadOrStore(name, make(chan struct{}, 1))
+	return lifecycleTurns.lock(ctx, name)
+}
+
+// serverTurns serializes the work on one server (a channel of one turn per server name,
+// so a waiter can give up with its context): waking a model first puts the awake one to
+// sleep, so two requests on one accelerator must not interleave. The lifecycle server and
+// the reconcile's work on a fixed model take the same turns.
+type serverTurns struct{ slots sync.Map }
+
+// lifecycleTurns is the turns of every server the operator wakes and sleeps models on.
+var lifecycleTurns serverTurns
+
+func (t *serverTurns) lock(ctx context.Context, name string) (func(), error) {
+	slot, _ := t.slots.LoadOrStore(name, make(chan struct{}, 1))
 	turn := slot.(chan struct{})
 	select {
 	case turn <- struct{}{}:

@@ -564,7 +564,7 @@ func TestEndpointWithTrailingSlash(t *testing.T) {
 	}
 }
 
-func TestAFixedModelIsWokenWhenAsleepAndNothingElseIsSlept(t *testing.T) {
+func TestTheFirstWakeOfAFixedModelPutsTheOtherAwakeModelsToSleep(t *testing.T) {
 	off := false
 	a := newFake(t, qwen14, true)
 	b := newFake(t, qwen8, false)
@@ -578,8 +578,8 @@ func TestAFixedModelIsWokenWhenAsleepAndNothingElseIsSlept(t *testing.T) {
 	if got := a.posts(); len(got) != 1 || got[0] != postWakeUp {
 		t.Errorf("the fixed model is woken once, posts = %v", got)
 	}
-	if len(b.posts()) != 0 || b.isAsleep() {
-		t.Errorf("another model is left as it is, posts = %v", b.posts())
+	if got := b.posts(); len(got) != 1 || got[0] != postSleepLevelOne {
+		t.Errorf("the other awake model is put to sleep once, posts = %v", got)
 	}
 }
 
