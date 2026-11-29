@@ -88,13 +88,15 @@ Only the model choice on that accelerator is fixed. Crew work on it is still sch
 queueing, how many calls run at once, and which call goes next. The quality of the fixed model
 is still recorded, so you can compare it later with what Kubemoot would have chosen.
 
-The fixed model is yours to keep running. A vLLM server started in sleep mode with its model
-asleep is not woken by Kubemoot once `swappable` is `false`: start it awake. An Ollama server
-unloads an idle model on its own timer, so set its keep-alive (`OLLAMA_KEEP_ALIVE=-1`) if the
-model must stay loaded.
+Kubemoot keeps the fixed model resident. A vLLM model found asleep (when the server starts, or
+when `swappable` turns `false`) is woken once and never put to sleep again. An Ollama model is
+loaded with `keep_alive: -1`, so it stays loaded whatever the server's own `OLLAMA_KEEP_ALIVE`
+is. While the model is being made resident, or if that fails, the server is not ready and
+`status.message` says why; no work is placed on it until the model is resident.
 
-You can change `swappable` and `pinnedModel` at any time. Turning `swappable` to `false` leaves
-every model as it is, asleep ones included, and stops Kubemoot from changing any of them. Turning
+You can change `swappable` and `pinnedModel` at any time. Turning `swappable` to `false` wakes
+the fixed model if it is asleep, leaves the other models as they are, and stops Kubemoot from
+changing any of them. Turning
 it back on (or removing the field) offers the server's other models again, and Kubemoot resumes
 sleeping and waking them as calls need them.
 
