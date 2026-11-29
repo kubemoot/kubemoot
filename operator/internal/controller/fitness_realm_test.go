@@ -652,3 +652,34 @@ func TestEffectiveIsolation(t *testing.T) {
 		t.Error("purge off is None")
 	}
 }
+
+func TestRealmModelsCarryTheBuildFromTheCatalog(t *testing.T) {
+	build := &kubemootv1alpha1.ModelBuild{ID: "hf:r/x@abc1234", Repo: "r/x", Revision: "abc1234", Quantization: "awq"}
+	s := realmServerCR(realmServer1, 24000)
+	s.Status.Models = []kubemootv1alpha1.CatalogModel{
+		{Name: "catalog-only", Present: true, ContextLength: 8192, Build: build},
+		{Name: "modeled", Build: build},
+		{Name: "unbuilt", Present: true},
+	}
+	model := &kubemootv1alpha1.Model{
+		ObjectMeta: metav1.ObjectMeta{Name: "m", Namespace: realmModelNS},
+		Spec:       kubemootv1alpha1.ModelSpec{ServerRef: realmServer1, Model: "modeled"},
+	}
+	got := realmModels(s, []kubemootv1alpha1.Model{*model})
+	byName := map[string]kubemootv1alpha1.RealmModel{}
+	for _, m := range got {
+		byName[m.Name] = m
+	}
+	if len(got) != 3 {
+		t.Fatalf("models = %+v, want the Model-backed one and both catalog-only ones", got)
+	}
+	if m := byName["catalog-only"]; m.Build == nil || m.Build.ID != build.ID || m.Quantization != buildQuant || m.ContextLength != 8192 {
+		t.Errorf("catalog-only = %+v", m)
+	}
+	if m := byName["modeled"]; m.Build == nil || m.Build.ID != build.ID {
+		t.Errorf("modeled = %+v, want the catalog's build", m)
+	}
+	if m := byName["unbuilt"]; m.Build != nil {
+		t.Errorf("unbuilt = %+v, want no build", m)
+	}
+}

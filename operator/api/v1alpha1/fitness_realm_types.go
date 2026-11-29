@@ -206,6 +206,13 @@ type RealmModel struct {
 	// +optional
 	ContextLength int32 `json:"contextLength,omitempty"`
 
+	// Build is which weights the model is (repository, revision and quantization,
+	// or Ollama tag and digest), from the server's catalog. It is the same on any
+	// server, so runs on different servers compare by it. Absent when nothing
+	// declares or reports it.
+	// +optional
+	Build *ModelBuild `json:"build,omitempty"`
+
 	// Resident is true when the model was loaded on the accelerator at the
 	// moment of the snapshot. At Start it tells a cold run from a warm one.
 	// +optional

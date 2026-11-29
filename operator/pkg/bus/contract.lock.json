@@ -1202,6 +1202,12 @@
       "type": "integer",
       "required": true
     },
+    "discussion-metadata.json#/definitions/ReceiptAgent/builds": {
+      "type": "array"
+    },
+    "discussion-metadata.json#/definitions/ReceiptAgent/builds[]": {
+      "type": "string"
+    },
     "discussion-metadata.json#/definitions/ReceiptAgent/inferenceMs": {
       "type": "integer",
       "required": true
@@ -1635,6 +1641,28 @@
     "latency-samples.json#/samples[]": {
       "type": "integer"
     },
+    "model-build.json#": {
+      "type": "object"
+    },
+    "model-build.json#/digest": {
+      "type": "string"
+    },
+    "model-build.json#/id": {
+      "type": "string",
+      "required": true
+    },
+    "model-build.json#/quantization": {
+      "type": "string"
+    },
+    "model-build.json#/repo": {
+      "type": "string"
+    },
+    "model-build.json#/revision": {
+      "type": "string"
+    },
+    "model-build.json#/tag": {
+      "type": "string"
+    },
     "model-demand.json#": {
       "type": "object"
     },
@@ -1808,6 +1836,9 @@
     },
     "placement-call.json#/at": {
       "type": "integer"
+    },
+    "placement-call.json#/build": {
+      "ref": "model-build.json"
     },
     "placement-call.json#/coldStart": {
       "type": "boolean"
@@ -2222,6 +2253,12 @@
     "server-state.json#/maxParallel": {
       "type": "integer",
       "required": true
+    },
+    "server-state.json#/modelBuilds": {
+      "type": "object"
+    },
+    "server-state.json#/modelBuilds{}": {
+      "ref": "model-build.json"
     },
     "server-state.json#/modelEndpoints": {
       "type": "object"

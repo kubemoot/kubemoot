@@ -35,6 +35,10 @@
       "type": "string",
       "description": "The ModelServer the call ran on."
     },
+    "build": {
+      "$ref": "model-build.json",
+      "description": "Which weights the model was when the call was placed, from the server's state; absent when the server published no build for it."
+    },
     "coldStart": {
       "type": "boolean",
       "description": "The model was not resident on the server when the call was placed."

@@ -157,8 +157,12 @@ func modelLines(s *kubemootv1alpha1.RealmSnapshot) []string {
 	var out []string
 	for _, m := range s.ModelServers {
 		for _, mod := range m.Models {
-			out = append(out, fmt.Sprintf("%s/%s %s digest=%s quant=%s context=%d",
-				m.Namespace, m.Name, mod.Name, mod.Digest, mod.Quantization, mod.ContextLength))
+			line := fmt.Sprintf("%s/%s %s digest=%s quant=%s context=%d",
+				m.Namespace, m.Name, mod.Name, mod.Digest, mod.Quantization, mod.ContextLength)
+			if mod.Build != nil { // a model with no build keeps the line earlier runs hashed
+				line += " build=" + mod.Build.ID
+			}
+			out = append(out, line)
 		}
 	}
 	sort.Strings(out)

@@ -111,6 +111,9 @@ type ServerState struct {
 	// server: its calibrated load time, prompt and generation speed, and the
 	// observed generation speed of crew calls since (see modelSpeeds).
 	ModelSpeeds map[string]ModelSpeed `json:"modelSpeeds,omitempty"`
+	// ModelBuilds is which weights each served model is, by served name, from the
+	// ModelServer's catalog; a model whose build nothing declares or reports is absent.
+	ModelBuilds map[string]aiv1alpha1.ModelBuild `json:"modelBuilds,omitempty"`
 	// The fields below are what the server's engine adapter reports (see
 	// engine.Snapshot). Each is absent when the engine does not report it.
 	ModelStates         map[string]string `json:"modelStates,omitempty"`
@@ -838,6 +841,7 @@ func buildServerState(server *aiv1alpha1.ModelServer) ServerState {
 	if server.Spec.Type == aiv1alpha1.ServerTypeVLLM {
 		state.ModelEndpoints = modelEndpoints(server.VLLMServers())
 	}
+	state.ModelBuilds = catalogBuilds(server.Status.Models)
 	if cap := server.Status.Capacity; cap != nil {
 		applyCapacityToState(&state, cap)
 	}
@@ -860,6 +864,21 @@ func defaultMaxParallel(t aiv1alpha1.ServerType) int {
 		return vllm.DefaultMaxSequences
 	}
 	return 1
+}
+
+// catalogBuilds maps each catalog entry that has a build to it; nil when none has.
+func catalogBuilds(models []aiv1alpha1.CatalogModel) map[string]aiv1alpha1.ModelBuild {
+	var out map[string]aiv1alpha1.ModelBuild
+	for _, m := range models {
+		if m.Build == nil {
+			continue
+		}
+		if out == nil {
+			out = map[string]aiv1alpha1.ModelBuild{}
+		}
+		out[m.Name] = *m.Build
+	}
+	return out
 }
 
 // modelEndpoints maps each served model to its server's endpoint; nil without servers.

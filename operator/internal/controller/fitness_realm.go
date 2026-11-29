@@ -166,25 +166,60 @@ func realmAccelerator(s *kubemootv1alpha1.ModelServer) *kubemootv1alpha1.RealmAc
 	return acc
 }
 
-// realmModels lists the server's enabled models with digest and residency.
+// realmModels lists the server's enabled models with digest, build and residency: the
+// ones with a Model object, and the ones only its catalog knows (a server that
+// reports what it serves needs no Model objects).
 func realmModels(s *kubemootv1alpha1.ModelServer, models []kubemootv1alpha1.Model) []kubemootv1alpha1.RealmModel {
+	loaded, catalog := loadedNames(s), catalogByName(s)
+	var out []kubemootv1alpha1.RealmModel
+	named := map[string]bool{}
+	for i := range models {
+		m := &models[i]
+		if m.Namespace != s.Namespace || m.Spec.ServerRef != s.Name || m.Spec.Disabled {
+			continue
+		}
+		rm := realmModel(m, loaded[m.Spec.Model])
+		rm.Build = catalog[catalogModelName(s, m)].Build
+		named[catalogModelName(s, m)] = true
+		out = append(out, rm)
+	}
+	for _, c := range s.Status.Models {
+		if !named[c.Name] {
+			out = append(out, catalogRealmModel(c, loaded[c.Name]))
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	if len(out) > kubemootv1alpha1.MaxRealmModels {
+		out = out[:kubemootv1alpha1.MaxRealmModels]
+	}
+	return out
+}
+
+// loadedNames is the models the server has loaded now.
+func loadedNames(s *kubemootv1alpha1.ModelServer) map[string]bool {
 	loaded := map[string]bool{}
 	if s.Status.Capacity != nil {
 		for _, l := range s.Status.Capacity.LoadedModels {
 			loaded[l.Name] = true
 		}
 	}
-	var out []kubemootv1alpha1.RealmModel
-	for i := range models {
-		m := &models[i]
-		if m.Namespace != s.Namespace || m.Spec.ServerRef != s.Name || m.Spec.Disabled {
-			continue
-		}
-		out = append(out, realmModel(m, loaded[m.Spec.Model]))
+	return loaded
+}
+
+// catalogByName is the server's catalog entries by model name.
+func catalogByName(s *kubemootv1alpha1.ModelServer) map[string]kubemootv1alpha1.CatalogModel {
+	out := map[string]kubemootv1alpha1.CatalogModel{}
+	for _, c := range s.Status.Models {
+		out[c.Name] = c
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
-	if len(out) > kubemootv1alpha1.MaxRealmModels {
-		out = out[:kubemootv1alpha1.MaxRealmModels]
+	return out
+}
+
+// catalogRealmModel is a model only the server's catalog knows.
+func catalogRealmModel(c kubemootv1alpha1.CatalogModel, resident bool) kubemootv1alpha1.RealmModel {
+	out := kubemootv1alpha1.RealmModel{Name: c.Name, ContextLength: int32(c.ContextLength), Resident: resident, Build: c.Build}
+	if c.Build != nil {
+		out.Digest, out.Quantization = c.Build.Digest, c.Build.Quantization
 	}
 	return out
 }

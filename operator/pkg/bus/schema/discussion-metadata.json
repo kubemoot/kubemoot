@@ -472,6 +472,7 @@
       "$ref": "work.json",
       "description": "The kind of work it did, from the signal's work; absent when the signal did not say."
     },
+        "builds": { "type": "array", "items": { "type": "string" }, "description": "The build ids (see model-build.json) of the models its calls ran on, each once, in call order. Absent when no call reported a build." },
         "inputTokens": { "type": "integer", "description": "Input tokens of its calls over the round; 0 when not reported." },
         "outputTokens": { "type": "integer", "description": "Output tokens of its calls; 0 when not reported." },
         "inferenceMs": { "type": "integer", "description": "Time in model calls; 0 when not reported." },

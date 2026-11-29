@@ -54,6 +54,8 @@ type catalogFacts struct {
 	Embedding bool
 	// EmbeddingDimensions is the vector size of an embedding model, 0 when unknown.
 	EmbeddingDimensions int32
+	// Build is which weights the model is, when the engine or its declaration says.
+	Build *aiv1alpha1.ModelBuild
 }
 
 // catalogModelName is the name a Model's model has on the server's engine: the
@@ -134,6 +136,7 @@ func mergeEntry(server *aiv1alpha1.ModelServer, f catalogFacts, m *aiv1alpha1.Mo
 		ParameterCount: f.ParameterCount,
 		ContextLength:  f.ContextLength,
 		Capabilities:   normalizeAbilities(f.Capabilities),
+		Build:          f.Build,
 	}
 	if e.Source == "" {
 		e.Source = aiv1alpha1.CatalogSourceNone
@@ -160,6 +163,7 @@ func overlayModel(e *aiv1alpha1.CatalogModel, m *aiv1alpha1.Model) {
 	if caps := normalizeAbilities(m.Spec.Capabilities); len(caps) > 0 {
 		e.Capabilities = caps
 	}
+	e.Build = overlayBuild(e.Build, m)
 }
 
 // entryLabels are the labels scheduling rules match for an entry: the derived

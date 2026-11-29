@@ -639,6 +639,43 @@ spec:
                         the model needs, 0 when none does.
                       format: int32
                       type: integer
+                    build:
+                      description: |-
+                        Build is which weights the model is: the identity evidence about the model is
+                        kept under, the same on whichever server or accelerator serves it. Absent when
+                        nothing declares or reports it.
+                      properties:
+                        digest:
+                          description: Digest is the content digest the engine reported
+                            (Ollama).
+                          type: string
+                        id:
+                          description: |-
+                            ID is the stable key of the build, derived from the other fields: hf:<repo>@<revision>,
+                            with #<quantization> when one is declared, or ollama:<tag>@<digest>. A build with no
+                            revision or digest is keyed by what it has, so two builds that differ in a missing
+                            part are never mistaken for one another.
+                          type: string
+                        quantization:
+                          description: Quantization of the weights, as declared.
+                          type: string
+                        repo:
+                          description: |-
+                            Repo is the Hugging Face repository (for a vLLM model: what the server reports it
+                            loaded, else what the declaration names).
+                          type: string
+                        revision:
+                          description: |-
+                            Revision is the commit the weights are pinned to. A server cannot report it, so it
+                            comes from a declaration, and only while the declared repository is the one the
+                            server reports.
+                          type: string
+                        tag:
+                          description: Tag is the Ollama tag.
+                          type: string
+                      required:
+                      - id
+                      type: object
                     capabilities:
                       description: Capabilities are the model's abilities (tool-calling,
                         reasoning, vision).

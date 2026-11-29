@@ -22,7 +22,9 @@ package controller
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"net/http"
+	"slices"
 	"strings"
 
 	corev1 "k8s.io/api/core/v1"
@@ -38,13 +40,16 @@ import (
 )
 
 // AnnotationVLLMModels is the Service annotation the kubemoot-vllm chart sets: a
-// JSON list of {name, parameters, capabilities}, one per model, so vLLM models
-// are declared once, in the chart that starts the servers.
+// JSON list of {name, repo, revision, quantization, parameters, capabilities}, one per
+// model, so vLLM models are declared once, in the chart that starts the servers.
 const AnnotationVLLMModels = "kubemoot.ai/models"
 
 // declaredModel is one entry of the models annotation.
 type declaredModel struct {
 	Name         string   `json:"name"`
+	Repo         string   `json:"repo,omitempty"`
+	Revision     string   `json:"revision,omitempty"`
+	Quantization string   `json:"quantization,omitempty"`
 	Parameters   string   `json:"parameters,omitempty"`
 	Capabilities []string `json:"capabilities,omitempty"`
 }
@@ -127,7 +132,8 @@ func (r *ModelServerReconciler) showModel(ctx context.Context, httpClient *http.
 // /api/show's general.parameter_count, its details.parameter_size, and the
 // details.parameter_size of /api/tags.
 func factsFromOllama(t ollama.ModelInfo, info ollama.ShowInfo, haveShow bool) catalogFacts {
-	f := catalogFacts{Name: t.Name, Present: true, Family: t.Details.Family, Source: aiv1alpha1.CatalogSourceNone}
+	f := catalogFacts{Name: t.Name, Present: true, Family: t.Details.Family, Source: aiv1alpha1.CatalogSourceNone,
+		Build: ollamaBuild(t)}
 	if haveShow {
 		if info.Family != "" {
 			f.Family = info.Family
@@ -168,10 +174,10 @@ func (r *ModelServerReconciler) vllmFacts(ctx context.Context, httpClient *http.
 		answering[a.Name] = true
 	}
 	servers := server.VLLMServers()
-	contexts := servedContexts(ctx, httpClient, servers)
+	served := servedByName(ctx, httpClient, servers)
 	facts := make([]catalogFacts, 0, len(servers))
 	for _, srv := range servers {
-		f := catalogFacts{Name: srv.Model, Present: answering[srv.Model], ContextLength: contexts[srv.Model], Source: aiv1alpha1.CatalogSourceNone}
+		f := catalogFacts{Name: srv.Model, Present: answering[srv.Model], ContextLength: max(served[srv.Model].MaxModelLen, 0), Source: aiv1alpha1.CatalogSourceNone}
 		d, ok := declared[srv.Model]
 		if ok {
 			f.Capabilities = d.Capabilities
@@ -179,6 +185,7 @@ func (r *ModelServerReconciler) vllmFacts(ctx context.Context, httpClient *http.
 				f.ParameterCount, f.Source = n, aiv1alpha1.CatalogSourceService
 			}
 		}
+		f.Build = vllmBuild(d, served[srv.Model].Root)
 		r.applyServedKind(ctx, httpClient, server, &f, srv.Endpoint, d)
 		facts = append(facts, f)
 	}
@@ -199,10 +206,11 @@ func (r *ModelServerReconciler) declaredVLLMModels(ctx context.Context, server *
 	return parseDeclaredModels(svc.Annotations[AnnotationVLLMModels])
 }
 
-// servedContexts is the context window, in tokens, each server reports for its
-// served names, by served name. A server that does not answer contributes none.
-func servedContexts(ctx context.Context, httpClient *http.Client, servers []aiv1alpha1.VLLMServer) map[string]int {
-	out := map[string]int{}
+// servedByName is what each server's /v1/models says about each served name, by name.
+// A server that does not answer contributes none. A name more than one server lists
+// keeps the first entry.
+func servedByName(ctx context.Context, httpClient *http.Client, servers []aiv1alpha1.VLLMServer) map[string]vllm.ServedModel {
+	out := map[string]vllm.ServedModel{}
 	adapter := vllm.New(httpClient)
 	seen := map[string]bool{}
 	for _, srv := range servers {
@@ -214,10 +222,22 @@ func servedContexts(ctx context.Context, httpClient *http.Client, servers []aiv1
 		if err != nil {
 			continue
 		}
-		for id, window := range vllm.ServedContexts(served, nil) {
-			if window > 0 {
-				out[id] = window
+		for _, m := range served {
+			if _, ok := out[m.ID]; !ok {
+				out[m.ID] = m
 			}
+		}
+	}
+	return out
+}
+
+// servedContexts is the context window, in tokens, each server reports for its
+// served names, by served name. A server that does not answer contributes none.
+func servedContexts(ctx context.Context, httpClient *http.Client, servers []aiv1alpha1.VLLMServer) map[string]int {
+	out := map[string]int{}
+	for id, window := range vllm.ServedContexts(slices.Collect(maps.Values(servedByName(ctx, httpClient, servers))), nil) {
+		if window > 0 {
+			out[id] = window
 		}
 	}
 	return out
