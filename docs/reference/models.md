@@ -1013,7 +1013,7 @@ Check the agent's scheduling status:
 kubectl get agent <name> -o jsonpath='{.status.phase}{"\n"}{.status.message}{"\n"}'
 ```
 
-If the phase is `Unschedulable`, no Model satisfies the `CrewSchedulingPolicy` `require` selectors that are not capabilities (a size, a context window), or no Model is Ready on a Ready ModelServer. A missing capability does not cause it: the agent runs on the best available model and carries the `ModelDegraded` condition. Check Model labels:
+If the phase is `Unschedulable`, no Model can hold the agent's context window (a `require` on `kubemoot.ai/context-tokens`), or no Model is Ready on a Ready ModelServer. A missing capability or a smaller size than required does not cause it: the agent runs on the best available model and carries the `ModelDegraded` condition. Check Model labels:
 ```bash
 kubectl get models --show-labels
 ```
