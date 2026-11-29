@@ -61,4 +61,11 @@ class ToolAvailabilityTest {
         assertEquals(List.of("a"), availability.declared());
         assertEquals(List.of("a"), availability.missing());
     }
+
+    @Test
+    void aBareDisabledNameTurnsOffAServerQualifiedEntry() {
+        var availability = ToolAvailability.of(List.of("s/a", "b"), List.of("a"), List.of("b"));
+        assertEquals(List.of("b"), availability.declared());
+        assertFalse(availability.anyMissing());
+    }
 }

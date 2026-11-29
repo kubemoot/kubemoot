@@ -18,10 +18,17 @@ record ToolAvailability(List<String> declared, List<String> missing) {
 
     static ToolAvailability of(List<String> enabled, List<String> disabled, Collection<String> available) {
         var declared = enabled.stream()
-                .filter(name -> McpClientService.isServerToolAllowed(name, enabled, disabled))
+                .filter(name -> McpClientService.isServerToolAllowed(name, enabled, disabled)
+                        && !disabledByToolName(name, disabled))
                 .distinct().toList();
         var missing = declared.stream().filter(name -> !available.contains(name)).toList();
         return new ToolAvailability(declared, missing);
+    }
+
+    /** A {@code server/tool} entry is also turned off by a bare disabled name, which disables that tool on every server. */
+    private static boolean disabledByToolName(String entry, List<String> disabled) {
+        int slash = entry.indexOf('/');
+        return slash > 0 && slash < entry.length() - 1 && disabled.contains(entry.substring(slash + 1));
     }
 
     boolean anyMissing() {
