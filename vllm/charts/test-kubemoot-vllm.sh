@@ -181,13 +181,21 @@ catalog="$(get "$out" Service '.metadata.annotations["kubemoot.ai/models"]')"
 [ "$(yq -p=json '.[0].name + " " + .[0].parameters + " " + (.[0].capabilities | join(","))' <<<"$catalog")" = "qwen3:14b 14B tool-calling,reasoning" ] \
   || fail "first model not published: $catalog"
 [ "$(yq -p=json '.[1].name + " " + .[1].parameters' <<<"$catalog")" = "qwen3:32b 32B" ] || fail "second model not published"
-# A model that declares nothing is listed by name only.
+# The build of each model is published: repo and revision always, quantization when declared.
+[ "$(yq -p=json '.[0].repo + " " + .[0].revision' <<<"$catalog")" = "Qwen/Qwen3-14B-AWQ 31c69efc" ] || fail "the build is not published: $catalog"
+built="$(yq '.models[0].quantization = "awq"' "$example" | render -f /dev/stdin | yq -N 'select(.kind == "Service") | .metadata.annotations["kubemoot.ai/models"]')"
+[ "$(yq -p=json '.[0].quantization' <<<"$built")" = "awq" ] || fail "a declared quantization must be published: $built"
+[ "$(yq -p=json '.[0] | has("quantization")' <<<"$catalog")" = "false" ] || fail "an undeclared quantization must not be published: $catalog"
+# A model that declares nothing more is listed by its build only.
 bare="$(render -f "$more" | yq -N 'select(.kind == "Service") | .metadata.annotations["kubemoot.ai/models"]')"
-[ "$(yq -p=json '.[] | select(.name == "qwen3:8b") | keys | join(",")' <<<"$bare")" = "name" ] || fail "an undeclared model must publish its name only: $bare"
+[ "$(yq -p=json '.[] | select(.name == "qwen3:8b") | keys | join(",")' <<<"$bare")" = "name,repo,revision" ] || fail "an undeclared model must publish its name and build only: $bare"
+# Declaring a quantization does not roll the pod either.
+q_roll="$(yq '.models[0].quantization = "awq"' "$example" | render -f /dev/stdin | yq -N 'select(.kind == "Deployment") | .spec.template.metadata.annotations["checksum/launcher"]')"
 # Declaring or changing them does not roll the pod: the launcher config does not carry them.
 declared_before="$(get "$out" Deployment '.spec.template.metadata.annotations["checksum/launcher"]')"
 sed_out="$(yq '.models[0].parameters = "15B"' "$example" | render -f /dev/stdin | yq -N 'select(.kind == "Deployment") | .spec.template.metadata.annotations["checksum/launcher"]')"
 [ "$declared_before" = "$sed_out" ] || fail "changing parameters rolled the pod"
+[ "$declared_before" = "$q_roll" ] || fail "declaring a quantization rolled the pod"
 rejects "is not a count such as" -f "$example" --set 'models[0].parameters=big'
 rejects "is not a count such as" -f "$example" --set 'models[0].parameters=14'
 rejects "is not one of tool-calling, reasoning, vision" -f "$example" --set 'models[0].capabilities[0]=flying'

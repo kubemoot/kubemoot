@@ -75,6 +75,11 @@ metrics:
 #                spec.model must equal it; the operator reports a mismatch.
 #   repo         the Hugging Face repository
 #   revision     the commit it is pinned to (--revision)
+#   quantization optional: how the weights are quantized, as free text such as awq.
+#                vLLM does not report it. Repo, revision and quantization are the
+#                model's build: Kubemoot's operator reads them from the Service
+#                (annotation kubemoot.ai/models) and keeps evidence about the model by
+#                that build, whichever server or accelerator serves it.
 #   parameters   optional: the model's total parameter count, such as 14B or 0.5B.
 #                vLLM cannot report it, and Kubemoot derives the model's size class
 #                (small, medium, large) from it; without it the model has no size.
@@ -93,6 +98,7 @@ metrics:
 #   - servedName: qwen3:14b
 #     repo: Qwen/Qwen3-14B-AWQ
 #     revision: 31c69efc
+#     quantization: awq
 #     parameters: 14B
 #     capabilities: [tool-calling, reasoning]
 #     args:
