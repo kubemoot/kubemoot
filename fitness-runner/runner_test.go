@@ -92,7 +92,9 @@ func TestWaitForReady_Timeout(t *testing.T) {
 }
 
 func TestWaitForReady_ContextCancelled(t *testing.T) {
+	var asked atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked.Add(1)
 		w.WriteHeader(http.StatusServiceUnavailable)
 	}))
 	defer srv.Close()
@@ -101,8 +103,10 @@ func TestWaitForReady_ContextCancelled(t *testing.T) {
 	endpoint := srv.URL + "/api/v1/discussions/test-crew"
 
 	ctx, cancel := context.WithCancel(context.Background())
-	go func() {
-		time.Sleep(1 * time.Second)
+	go func() { // cancel once the crew has answered "not ready" at least once
+		for asked.Load() == 0 {
+			time.Sleep(5 * time.Millisecond)
+		}
 		cancel()
 	}()
 
