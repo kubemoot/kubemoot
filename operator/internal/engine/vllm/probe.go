@@ -41,8 +41,14 @@ const (
 
 var kvCacheMetrics = []string{"vllm:kv_cache_usage_perc", "vllm:gpu_cache_usage_perc"}
 
+// generatedMetrics are the names a server's running count of generated tokens goes by:
+// the exposition names a counter with or without its _total suffix.
+var generatedMetrics = []string{"vllm:generation_tokens_total", "vllm:generation_tokens"}
+
 // serverProbe is what one server answered. A nil field was not read.
 type serverProbe struct {
+	// endpoint is the server's address.
+	endpoint string
 	// models are the served names the server answers to (one, or more when it has aliases).
 	models []string
 	// contexts is the window /v1/models gave each served name (0 when it listed the name
@@ -53,6 +59,11 @@ type serverProbe struct {
 	running *float64
 	waiting *float64
 	kvUsage *float64
+	// generated is the running count of tokens the server has generated.
+	generated *float64
+	// metricsRead is true when the /metrics page was fetched and parsed, even if it
+	// carried none of the metrics above.
+	metricsRead bool
 }
 
 // Probe reads every vLLM server of the ModelServer. A server that does not answer, or
@@ -110,7 +121,7 @@ func byEndpoint(servers []aiv1alpha1.VLLMServer) []endpointModels {
 // when /v1/models answers and does not list every model the spec says the server
 // serves; sleep state and metrics are best effort.
 func (a *Adapter) probeServer(ctx context.Context, g endpointModels) (serverProbe, error) {
-	p := serverProbe{models: g.models}
+	p := serverProbe{endpoint: g.endpoint, models: g.models}
 	if _, err := a.get(ctx, g.endpoint, pathHealth); err != nil {
 		return p, err
 	}
@@ -168,13 +179,31 @@ func (a *Adapter) readMetrics(ctx context.Context, endpoint string, p *serverPro
 	if err != nil {
 		return
 	}
+	p.metricsRead = true
 	p.running = sumOf(families, metricRunning)
 	p.waiting = sumOf(families, metricWaiting)
-	for _, name := range kvCacheMetrics {
-		if p.kvUsage = maxOf(families, name); p.kvUsage != nil {
-			return
+	p.kvUsage = firstMax(families, kvCacheMetrics)
+	p.generated = firstSum(families, generatedMetrics)
+}
+
+// firstMax is the highest sample of the first named family the page carries.
+func firstMax(families map[string]*dto.MetricFamily, names []string) *float64 {
+	for _, name := range names {
+		if v := maxOf(families, name); v != nil {
+			return v
 		}
 	}
+	return nil
+}
+
+// firstSum is the summed samples of the first named family the page carries.
+func firstSum(families map[string]*dto.MetricFamily, names []string) *float64 {
+	for _, name := range names {
+		if v := sumOf(families, name); v != nil {
+			return v
+		}
+	}
+	return nil
 }
 
 // parseMetrics parses a Prometheus text page.
@@ -239,11 +268,14 @@ func gaugeValues(families map[string]*dto.MetricFamily, name string) []float64 {
 	return out
 }
 
-// sampleValue is a sample's value whether the page typed the family a gauge or
-// left it untyped.
+// sampleValue is a sample's value whether the page typed the family a gauge, a
+// counter, or left it untyped.
 func sampleValue(m *dto.Metric) (float64, bool) {
 	if g := m.GetGauge(); g != nil {
 		return g.GetValue(), true
+	}
+	if c := m.GetCounter(); c != nil {
+		return c.GetValue(), true
 	}
 	if u := m.GetUntyped(); u != nil {
 		return u.GetValue(), true
@@ -260,6 +292,8 @@ func snapshotOf(probes []serverProbe) engine.Snapshot {
 	}
 	var running, waiting, usage []float64
 	for _, p := range probes {
+		snap.MetricsRead = snap.MetricsRead || p.metricsRead
+		snap.GenerationTokens = addGenerated(snap.GenerationTokens, p)
 		addModels(&snap, p)
 		addContexts(&snap, p)
 		running = appendIf(running, p.running)
@@ -270,6 +304,19 @@ func snapshotOf(probes []serverProbe) engine.Snapshot {
 	snap.RequestsWaiting = wholeCount(sumOrNil(waiting))
 	snap.KVCacheUsage = maxOrNil(usage)
 	return snap
+}
+
+// addGenerated records a probed server's generated-token count by its endpoint, when it
+// reported one.
+func addGenerated(counts map[string]float64, p serverProbe) map[string]float64 {
+	if p.generated == nil {
+		return counts
+	}
+	if counts == nil {
+		counts = map[string]float64{}
+	}
+	counts[p.endpoint] = *p.generated
+	return counts
 }
 
 // addModels records each served name of a probed server as available, with the

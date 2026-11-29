@@ -125,6 +125,10 @@ type ServerState struct {
 	KVCacheUsage        *float64          `json:"kvCacheUsage,omitempty"`
 	SwitchCostMs        map[string]int64  `json:"switchCostMs,omitempty"`
 	HostMemoryParkedMiB *int64            `json:"hostMemoryParkedMiB,omitempty"`
+	// Tokens generated per second between the last two metrics readings, and when the
+	// metrics were last read; absent when the engine reports none or the read failed.
+	GenerationTokensPerSecond *float64 `json:"generationTokensPerSecond,omitempty"`
+	HealthReadAt              string   `json:"healthReadAt,omitempty"`
 }
 
 // ModelSpeed is one model's entry in ServerState.ModelSpeeds.
@@ -174,6 +178,11 @@ type ModelServerReconciler struct {
 	// probes holds each server's last engine snapshot until the state publish
 	// reads it, by server name.
 	probes sync.Map
+
+	// readings holds each vLLM server's last generated-token counts and when they were
+	// read, by server name, so the next reading gives a rate.
+	readings   map[string]tokenReading
+	readingsMu sync.Mutex
 
 	// shows keeps Ollama's /api/show answer per model digest (endpoint|name|digest),
 	// so a model is shown once, not on every probe.
@@ -270,7 +279,7 @@ func (r *ModelServerReconciler) reconcileOllama(ctx context.Context, server *aiv
 	r.probes.Delete(server.Name)
 
 	if server.Spec.Endpoint == "" {
-		return r.updateStatus(ctx, server, false, "Failed", "Endpoint is required for Ollama server")
+		return r.updateStatus(ctx, server, false, phaseFailed, "Endpoint is required for Ollama server")
 	}
 
 	httpClient := r.HTTPClient
@@ -283,18 +292,18 @@ func (r *ModelServerReconciler) reconcileOllama(ctx context.Context, server *aiv
 	resp, err := httpClient.Get(versionURL)
 	if err != nil {
 		log.Error(err, "Failed to connect to Ollama", "endpoint", server.Spec.Endpoint)
-		return r.updateStatus(ctx, server, false, "Failed", fmt.Sprintf("Failed to connect to Ollama: %v", err))
+		return r.updateStatus(ctx, server, false, phaseFailed, fmt.Sprintf("Failed to connect to Ollama: %v", err))
 	}
 	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
-		return r.updateStatus(ctx, server, false, "Failed", fmt.Sprintf("Ollama returned status %d", resp.StatusCode))
+		return r.updateStatus(ctx, server, false, phaseFailed, fmt.Sprintf("Ollama returned status %d", resp.StatusCode))
 	}
 
 	var versionResp OllamaVersionResponse
 	if err := json.NewDecoder(resp.Body).Decode(&versionResp); err != nil {
 		log.Error(err, "Failed to parse Ollama version response")
-		return r.updateStatus(ctx, server, false, "Failed", "Failed to parse Ollama version")
+		return r.updateStatus(ctx, server, false, phaseFailed, "Failed to parse Ollama version")
 	}
 
 	log.Info("Successfully connected to Ollama", "version", versionResp.Version)
@@ -320,6 +329,8 @@ func (r *ModelServerReconciler) reconcileOllama(ctx context.Context, server *aiv
 
 	waiting := r.requestCalibration(ctx, server)
 	r.reviewDrift(ctx, server)
+
+	server.Status.Health = &aiv1alpha1.EngineHealth{Message: ollamaHealthMessage}
 
 	result, err := r.updateStatusWaiting(ctx, server, true, phaseReady, "Connected to Ollama", waiting.err())
 	return retryWhileWaiting(result, waiting), err
@@ -611,6 +622,7 @@ func (r *ModelServerReconciler) probeSnapshot(ctx context.Context, server *aiv1a
 		server.Status.Capacity = &aiv1alpha1.DiscoveredCapacity{}
 	}
 	applySnapshotToCapacity(server.Status.Capacity, snap)
+	snap = r.stampReading(server.Name, snap, time.Now())
 	r.probes.Store(server.Name, snap)
 	return snap, nil
 }
@@ -699,6 +711,8 @@ func (r *ModelServerReconciler) writeStatus(ctx context.Context, server *aiv1alp
 	ready, phase, message = settleFixedModel(server, ready, phase, message)
 	if !ready {
 		dropLiveCapacity(server)
+		server.Status.Health = nil
+		r.forgetReading(server.Name)
 	}
 
 	server.Status.Ready = ready
@@ -833,6 +847,7 @@ func (r *ModelServerReconciler) removeServerState(ctx context.Context, name stri
 	r.drains.Forget(name)
 	r.residency.forget(name)
 	r.probes.Delete(name)
+	r.forgetReading(name)
 	if r.NATSPublisher == nil {
 		return
 	}
@@ -970,6 +985,7 @@ func applySnapshotToState(state *ServerState, snap engine.Snapshot) {
 		state.SwitchCostMs = snap.SwitchCostMs
 	}
 	state.HostMemoryParkedMiB = snap.HostMemoryParkedMiB
+	applyGenerationToState(state, snap)
 }
 
 // applyCapacityToState maps the subset of DiscoveredCapacity the agent

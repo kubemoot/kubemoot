@@ -49,56 +49,86 @@ func hasReadyEndpoint(slices []discoveryv1.EndpointSlice) bool {
 	return false
 }
 
+// endpointFinding is what Kubernetes shows when a Service has no ready endpoint: a
+// message, and whether a pod behind the Service is broken (crash looping or unable to
+// pull its image) rather than absent or still starting. An absent server is Unavailable,
+// a broken one Failed.
+type endpointFinding struct {
+	message string
+	broken  bool
+}
+
 // noReadyEndpoints reports, for a server with spec.serviceRef, whether the Service
-// has no ready endpoint, with a message saying what Kubernetes shows behind it.
+// has no ready endpoint, with what Kubernetes shows behind it.
 // It reports false when the Service cannot be read (discovery says so) or the
 // endpoints cannot be listed, since an unread endpoint is not a missing one.
-func (r *ModelServerReconciler) noReadyEndpoints(ctx context.Context, server *aiv1alpha1.ModelServer) (string, bool) {
+func (r *ModelServerReconciler) noReadyEndpoints(ctx context.Context, server *aiv1alpha1.ModelServer) (endpointFinding, bool) {
 	if server.Spec.ServiceRef == nil {
-		return "", false
+		return endpointFinding{}, false
 	}
 	key := serviceKey(server)
 	svc := &corev1.Service{}
 	if err := r.Get(ctx, key, svc); err != nil {
-		return "", false
+		return endpointFinding{}, false
 	}
 	slices := &discoveryv1.EndpointSliceList{}
 	if err := r.List(ctx, slices, client.InNamespace(key.Namespace),
 		client.MatchingLabels{discoveryv1.LabelServiceName: key.Name}); err != nil {
-		return "", false
+		return endpointFinding{}, false
 	}
 	if hasReadyEndpoint(slices.Items) {
-		return "", false
+		return endpointFinding{}, false
 	}
-	return fmt.Sprintf("Service %s has no ready endpoints%s", key, r.backingDetail(ctx, svc)), true
+	detail, broken := r.backingDetail(ctx, svc)
+	return endpointFinding{message: fmt.Sprintf("Service %s has no ready endpoints%s", key, detail), broken: broken}, true
 }
 
 // backingDetail says what Kubernetes shows about the pods behind a Service:
-// "; pod x is Pending", "; pod x is on node n, which is not ready". It is empty
-// when the Service selects nothing or the pods cannot be listed.
-func (r *ModelServerReconciler) backingDetail(ctx context.Context, svc *corev1.Service) string {
+// "; pod x is Pending", "; pod x is on node n, which is not ready". The detail is empty
+// when the Service selects nothing or the pods cannot be listed; broken is true when
+// any pod is crash looping or cannot pull its image.
+func (r *ModelServerReconciler) backingDetail(ctx context.Context, svc *corev1.Service) (detail string, broken bool) {
 	if len(svc.Spec.Selector) == 0 {
-		return ""
+		return "", false
 	}
 	pods := &corev1.PodList{}
 	if err := r.List(ctx, pods, client.InNamespace(svc.Namespace), client.MatchingLabels(svc.Spec.Selector)); err != nil {
-		return ""
+		return "", false
 	}
 	if len(pods.Items) == 0 {
-		return "; no pod matches its selector"
+		return "; no pod matches its selector", false
 	}
 	var notes []string
 	for i := range pods.Items {
 		notes = append(notes, r.describePod(ctx, &pods.Items[i]))
+		broken = broken || podFault(&pods.Items[i]) != ""
 	}
 	sort.Strings(notes)
-	return "; " + strings.Join(notes, "; ")
+	return "; " + strings.Join(notes, "; "), broken
+}
+
+// brokenWaitingReasons are the reasons a container waits that mean it is broken, not
+// starting: it keeps crashing, or its image cannot be pulled.
+var brokenWaitingReasons = map[string]bool{"CrashLoopBackOff": true, "ImagePullBackOff": true, "ErrImagePull": true}
+
+// podFault names the first container of a pod that is crash looping or cannot pull its
+// image, as "container c is CrashLoopBackOff"; empty when none is.
+func podFault(pod *corev1.Pod) string {
+	for _, cs := range pod.Status.ContainerStatuses {
+		if w := cs.State.Waiting; w != nil && brokenWaitingReasons[w.Reason] {
+			return fmt.Sprintf("container %s is %s", cs.Name, w.Reason)
+		}
+	}
+	return ""
 }
 
 // describePod is one line on a pod: its phase, and its node when that node is
 // not ready or is cordoned.
 func (r *ModelServerReconciler) describePod(ctx context.Context, pod *corev1.Pod) string {
 	line := fmt.Sprintf("pod %s is %s", pod.Name, pod.Status.Phase)
+	if fault := podFault(pod); fault != "" {
+		line += ", " + fault
+	}
 	if pod.Spec.NodeName == "" {
 		return line
 	}
@@ -115,6 +145,7 @@ func (r *ModelServerReconciler) describePod(ctx context.Context, pod *corev1.Pod
 	return line
 }
 
+// nodeIsReady reports whether the node says Ready=True.
 func nodeIsReady(node *corev1.Node) bool {
 	for _, c := range node.Status.Conditions {
 		if c.Type == corev1.NodeReady {

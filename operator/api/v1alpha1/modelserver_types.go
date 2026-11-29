@@ -267,6 +267,12 @@ type ModelServerStatus struct {
 	// +optional
 	ServerInfo *ServerInfo `json:"serverInfo,omitempty"`
 
+	// Health is what the engine itself reports about how busy it is, read from its own
+	// metrics each time the operator reconciles a ready server. It is absent while the
+	// server is not ready.
+	// +optional
+	Health *EngineHealth `json:"health,omitempty"`
+
 	// Capacity contains discovered capacity information for scheduling
 	// +optional
 	Capacity *DiscoveredCapacity `json:"capacity,omitempty"`
@@ -719,6 +725,45 @@ type LoadedModel struct {
 	// this is cut by the engine, not rejected.
 	// +optional
 	ContextLength int `json:"contextLength,omitempty"`
+}
+
+// EngineHealth is one reading of an engine's own metrics. A figure the engine does not
+// report is absent, never 0.
+type EngineHealth struct {
+	// RequestsRunning is the requests the engine is running now, across the server
+	// +optional
+	RequestsRunning *int32 `json:"requestsRunning,omitempty"`
+
+	// RequestsWaiting is the requests the engine holds in its own queue
+	// +optional
+	RequestsWaiting *int32 `json:"requestsWaiting,omitempty"`
+
+	// KVCacheUsagePercent is how much of the engine's key-value cache is in use, 0 to 100;
+	// for several servers, the fullest
+	// +optional
+	// +kubebuilder:validation:Minimum=0
+	// +kubebuilder:validation:Maximum=100
+	KVCacheUsagePercent *int32 `json:"kvCacheUsagePercent,omitempty"`
+
+	// GenerationTokensPerSecond is the tokens the engine generated per second, averaged
+	// between this reading and the one before it. Absent on the first reading and after
+	// the engine restarted.
+	// +optional
+	GenerationTokensPerSecond *int32 `json:"generationTokensPerSecond,omitempty"`
+
+	// ObservedAt is when the figures above were read
+	// +optional
+	ObservedAt *metav1.Time `json:"observedAt,omitempty"`
+
+	// UnknownSince is set when the metrics could not be read, and is when the first read
+	// that failed was made. The figures are absent then; the server is not marked failed
+	// for it.
+	// +optional
+	UnknownSince *metav1.Time `json:"unknownSince,omitempty"`
+
+	// Message says why there are no figures when the engine reports none
+	// +optional
+	Message string `json:"message,omitempty"`
 }
 
 // ServerInfo contains metadata about a connected server

@@ -45,9 +45,12 @@ func (r *ModelServerReconciler) reconcileVLLM(ctx context.Context, server *aiv1a
 		httpClient = &http.Client{Timeout: 10 * time.Second}
 	}
 
-	if message, none := r.noReadyEndpoints(ctx, server); none {
-		log.Info("No ready endpoint behind the Service", "server", server.Name)
-		return r.updateStatusReason(ctx, server, false, phaseUnavailable, reasonNoReadyEndpoints, message)
+	if found, none := r.noReadyEndpoints(ctx, server); none {
+		log.Info("No ready endpoint behind the Service", "server", server.Name, "broken", found.broken)
+		if found.broken {
+			return r.updateStatusReason(ctx, server, false, phaseFailed, reasonPodBroken, found.message)
+		}
+		return r.updateStatusReason(ctx, server, false, phaseUnavailable, reasonNoReadyEndpoints, found.message)
 	}
 
 	if done, result, err := r.discoverServers(ctx, server, httpClient); done {
@@ -65,6 +68,7 @@ func (r *ModelServerReconciler) reconcileVLLM(ctx context.Context, server *aiv1a
 	}
 
 	server.Status.ServerInfo = &aiv1alpha1.ServerInfo{LastChecked: time.Now().UTC().Format(time.RFC3339)}
+	server.Status.Health = healthOf(server.Status.Health, snap, time.Now())
 	if r.ConfigCache != nil && r.ConfigCache.IsSchedulerEnabled() {
 		r.countAssignedAgents(ctx, server)
 	}

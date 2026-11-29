@@ -27,6 +27,7 @@ package engine
 
 import (
 	"context"
+	"time"
 
 	aiv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
 )
@@ -74,6 +75,22 @@ type Snapshot struct {
 	// ModelServer of several vLLM servers it is the highest of the vLLM servers that answered: the
 	// cache closest to full.
 	KVCacheUsage *float64
+	// MetricsRead is true when the engine's own metrics were read from at least one
+	// server, even if the page carried none of the figures here; false means the
+	// engine exports none or every read failed.
+	MetricsRead bool
+	// GenerationTokens is each server's running count of generated tokens, by the
+	// server's endpoint. A count only ever grows (until that server restarts), so two
+	// readings of one endpoint give its rate; keeping them apart means one server
+	// that restarts or does not answer cannot distort the rate of the others. Nil when
+	// the engine exports none.
+	GenerationTokens map[string]float64
+	// MetricsReadAt is when the operator read the metrics above; the zero time when
+	// MetricsRead is false. GenerationTokensPerSecond is the rate between this reading
+	// and the one before it, nil when no server has two comparable readings. The
+	// operator fills both from consecutive probes; an adapter leaves them unset.
+	MetricsReadAt             time.Time
+	GenerationTokensPerSecond *float64
 	// ContextLengths is the context window in tokens each served model gets per
 	// request, by model name. A model present with 0 was asked about and the engine
 	// gave no window; a model absent could not be asked (its server did not answer).

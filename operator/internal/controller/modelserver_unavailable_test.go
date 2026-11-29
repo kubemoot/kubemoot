@@ -38,7 +38,11 @@ import (
 	aiv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
 )
 
-const unavailablePod = "vllm-0"
+const (
+	unavailablePod = "vllm-0"
+	sliceAddress   = "10.0.0.1"
+	pendingLine    = "pod p is Pending"
+)
 
 // refSlice is the EndpointSlice of the serviceRef Service with one endpoint, ready or not.
 func refSlice(ready bool) *discoveryv1.EndpointSlice {
@@ -48,7 +52,7 @@ func refSlice(ready bool) *discoveryv1.EndpointSlice {
 			Labels: map[string]string{discoveryv1.LabelServiceName: refService},
 		},
 		AddressType: discoveryv1.AddressTypeIPv4,
-		Endpoints:   []discoveryv1.Endpoint{{Addresses: []string{"10.0.0.1"}, Conditions: discoveryv1.EndpointConditions{Ready: &ready}}},
+		Endpoints:   []discoveryv1.Endpoint{{Addresses: []string{sliceAddress}, Conditions: discoveryv1.EndpointConditions{Ready: &ready}}},
 	}
 }
 
@@ -69,7 +73,7 @@ const (
 // unavailableObjects is a Service whose only pod is Pending on a node that is not ready.
 func unavailableObjects() []client.Object {
 	pod := &corev1.Pod{
-		ObjectMeta: metav1.ObjectMeta{Name: unavailablePod, Namespace: testNS1, Labels: map[string]string{"app": unavailableApp}},
+		ObjectMeta: metav1.ObjectMeta{Name: unavailablePod, Namespace: testNS1, Labels: map[string]string{esAppKey: unavailableApp}},
 		Spec:       corev1.PodSpec{NodeName: unavailableNode},
 		Status:     corev1.PodStatus{Phase: corev1.PodPending},
 	}
@@ -78,7 +82,7 @@ func unavailableObjects() []client.Object {
 		Status:     corev1.NodeStatus{Conditions: []corev1.NodeCondition{{Type: corev1.NodeReady, Status: corev1.ConditionFalse}}},
 	}
 	svc := refService1(8000)
-	svc.Spec.Selector = map[string]string{"app": unavailableApp}
+	svc.Spec.Selector = map[string]string{esAppKey: unavailableApp}
 	return []client.Object{svc, pod, node, refSlice(false)}
 }
 
@@ -121,7 +125,7 @@ func TestUnavailableServerDropsLiveCapacityAndKeepsCalibration(t *testing.T) {
 		AcceleratorModel: "accel", AgentCount: 3, MullingAgentCount: 2, TriageAgentCount: 1,
 		LoadedModels: []aiv1alpha1.LoadedModel{{Name: vllmModel14}},
 	}
-	p.Status.Calibration = &aiv1alpha1.ServerCalibration{Phase: "Calibrated"}
+	p.Status.Calibration = &aiv1alpha1.ServerCalibration{Phase: conditionTypeCalibrated}
 	got := reconcileFresh(t, p, unavailableObjects()...)
 
 	// The scheduler reads only the published state: not ready and nothing loaded.
@@ -234,10 +238,10 @@ func TestHasReadyEndpoint(t *testing.T) {
 		slices []discoveryv1.EndpointSlice
 		want   bool
 	}{
-		"none":                     {nil, false},
+		"no slices":                {nil, false},
 		"empty slice":              {[]discoveryv1.EndpointSlice{slice()}, false},
-		"not ready":                {[]discoveryv1.EndpointSlice{slice(ep(&notReady))}, false},
-		"ready":                    {[]discoveryv1.EndpointSlice{slice(ep(&ready))}, true},
+		"endpoint not ready":       {[]discoveryv1.EndpointSlice{slice(ep(&notReady))}, false},
+		"endpoint ready":           {[]discoveryv1.EndpointSlice{slice(ep(&ready))}, true},
 		"readiness unstated":       {[]discoveryv1.EndpointSlice{slice(ep(nil))}, true},
 		"one not ready, one ready": {[]discoveryv1.EndpointSlice{slice(ep(&notReady)), slice(ep(&ready))}, true},
 	}
@@ -270,7 +274,7 @@ func TestNodeIsReady(t *testing.T) {
 		want bool
 	}{
 		"ready":              {nodeWith("n", false, corev1.NodeCondition{Type: corev1.NodeReady, Status: corev1.ConditionTrue}), true},
-		"not ready":          {nodeWith("n", false, corev1.NodeCondition{Type: corev1.NodeReady, Status: corev1.ConditionFalse}), false},
+		"node down":          {nodeWith("n", false, corev1.NodeCondition{Type: corev1.NodeReady, Status: corev1.ConditionFalse}), false},
 		"unknown":            {nodeWith("n", false, corev1.NodeCondition{Type: corev1.NodeReady, Status: corev1.ConditionUnknown}), false},
 		"no Ready condition": {nodeWith("n", false, corev1.NodeCondition{Type: corev1.NodeDiskPressure, Status: corev1.ConditionFalse}), false},
 		"no conditions":      {nodeWith("n", false), false},
@@ -288,18 +292,18 @@ func TestDescribePodNamesAnUnreadyOrCordonedNode(t *testing.T) {
 	cli := fake.NewClientBuilder().WithScheme(scheme).WithObjects(
 		nodeWith("cordoned", true, readyNode),
 		nodeWith("fine", false, readyNode),
-		nodeWith("down", false, corev1.NodeCondition{Type: corev1.NodeReady, Status: corev1.ConditionFalse}),
+		nodeWith("retired-node", false, corev1.NodeCondition{Type: corev1.NodeReady, Status: corev1.ConditionFalse}),
 	).Build()
 	r := &ModelServerReconciler{Client: cli, Scheme: scheme}
 	cases := map[string]struct {
 		node string
 		want string
 	}{
-		"unscheduled":   {"", "pod p is Pending"},
-		"node missing":  {"gone", "pod p is Pending"},
-		"healthy node":  {"fine", "pod p is Pending"},
-		"cordoned node": {"cordoned", "pod p is Pending on node cordoned, which is cordoned"},
-		"unready node":  {"down", "pod p is Pending on node down, which is not ready"},
+		"unscheduled":   {"", pendingLine},
+		"node missing":  {"stray-node", pendingLine},
+		"healthy node":  {"fine", pendingLine},
+		"cordoned node": {"cordoned", pendingLine + " on node cordoned, which is cordoned"},
+		"unready node":  {"retired-node", pendingLine + " on node retired-node, which is not ready"},
 	}
 	for name, tc := range cases {
 		if got := r.describePod(context.Background(), podOn("p", tc.node, corev1.PodPending, nil)); got != tc.want {
@@ -309,7 +313,7 @@ func TestDescribePodNamesAnUnreadyOrCordonedNode(t *testing.T) {
 }
 
 func TestBackingDetail(t *testing.T) {
-	labels := map[string]string{"app": unavailableApp}
+	labels := map[string]string{esAppKey: unavailableApp}
 	svc := func(selector map[string]string) *corev1.Service {
 		s := refService1(8000)
 		s.Spec.Selector = selector
@@ -321,7 +325,7 @@ func TestBackingDetail(t *testing.T) {
 		want string
 	}{
 		"no selector":     {svc(nil), nil, ""},
-		"no matching pod": {svc(labels), []client.Object{podOn("other", "", corev1.PodRunning, map[string]string{"app": "x"})}, "; no pod matches its selector"},
+		"no matching pod": {svc(labels), []client.Object{podOn("other", "", corev1.PodRunning, map[string]string{esAppKey: "x"})}, "; no pod matches its selector"},
 		"several, sorted": {svc(labels), []client.Object{
 			podOn("b", "", corev1.PodRunning, labels), podOn("a", "", corev1.PodPending, labels),
 		}, "; pod a is Pending; pod b is Running"},
@@ -330,7 +334,7 @@ func TestBackingDetail(t *testing.T) {
 	for name, tc := range cases {
 		cli := fake.NewClientBuilder().WithScheme(scheme).WithObjects(tc.pods...).Build()
 		r := &ModelServerReconciler{Client: cli, Scheme: scheme}
-		if got := r.backingDetail(context.Background(), tc.svc); got != tc.want {
+		if got, _ := r.backingDetail(context.Background(), tc.svc); got != tc.want {
 			t.Errorf("%s: got %q want %q", name, got, tc.want)
 		}
 	}
@@ -341,8 +345,8 @@ func TestNoReadyEndpointsIsFalseWhenTheServiceOrSlicesCannotBeRead(t *testing.T)
 	ctx := context.Background()
 
 	missing := &ModelServerReconciler{Client: fake.NewClientBuilder().WithScheme(scheme).Build(), Scheme: scheme}
-	if msg, none := missing.noReadyEndpoints(ctx, refServer()); none {
-		t.Errorf("an unreadable Service is not a Service without endpoints: %q", msg)
+	if found, none := missing.noReadyEndpoints(ctx, refServer()); none {
+		t.Errorf("an unreadable Service is not a Service without endpoints: %q", found.message)
 	}
 
 	listErr := fake.NewClientBuilder().WithScheme(scheme).WithObjects(refService1(8000)).
@@ -353,8 +357,8 @@ func TestNoReadyEndpointsIsFalseWhenTheServiceOrSlicesCannotBeRead(t *testing.T)
 			return c.List(ctx, list, opts...)
 		}}).Build()
 	r := &ModelServerReconciler{Client: listErr, Scheme: scheme}
-	if msg, none := r.noReadyEndpoints(ctx, refServer()); none {
-		t.Errorf("slices that cannot be listed are not missing endpoints: %q", msg)
+	if found, none := r.noReadyEndpoints(ctx, refServer()); none {
+		t.Errorf("slices that cannot be listed are not missing endpoints: %q", found.message)
 	}
 
 	servers := &ModelServerReconciler{Client: fake.NewClientBuilder().WithScheme(scheme).Build(), Scheme: scheme}
@@ -425,5 +429,63 @@ func TestEndpointSliceMapsToTheServerThatNamesItsService(t *testing.T) {
 	}
 	if got := r.endpointSlicesToServers(context.Background(), &discoveryv1.EndpointSlice{}); got != nil {
 		t.Errorf("a slice of no Service maps to %v", got)
+	}
+}
+
+// crashLoopObjects is a Service whose only pod runs on a ready node and keeps crashing.
+func crashLoopObjects() []client.Object {
+	objs := unavailableObjects()
+	for _, o := range objs {
+		switch v := o.(type) {
+		case *corev1.Node:
+			v.Status.Conditions = []corev1.NodeCondition{{Type: corev1.NodeReady, Status: corev1.ConditionTrue}}
+		case *corev1.Pod:
+			v.Status.Phase = corev1.PodRunning
+			v.Status.ContainerStatuses = []corev1.ContainerStatus{{
+				Name: "vllm-engine", State: corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: "CrashLoopBackOff"}},
+			}}
+		}
+	}
+	return objs
+}
+
+func TestPhaseMapping(t *testing.T) {
+	noPod := func() []client.Object {
+		svc := refService1(8000)
+		svc.Spec.Selector = map[string]string{esAppKey: unavailableApp}
+		return []client.Object{svc, refSlice(false)}
+	}
+	startingPod := func() []client.Object {
+		objs := crashLoopObjects()
+		for _, o := range objs {
+			if pod, ok := o.(*corev1.Pod); ok {
+				pod.Status.ContainerStatuses = nil
+			}
+		}
+		return objs
+	}
+	cases := map[string]struct {
+		objs   []client.Object
+		phase  string
+		reason string
+	}{
+		"no pod behind the Service":   {noPod(), phaseUnavailable, reasonNoReadyEndpoints},
+		"pod pending, node not ready": {unavailableObjects(), phaseUnavailable, reasonNoReadyEndpoints},
+		"pod running, still starting": {startingPod(), phaseUnavailable, reasonNoReadyEndpoints},
+		"crash loop on a ready node":  {crashLoopObjects(), phaseFailed, reasonPodBroken},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			got := reconcileFresh(t, refServer(), tc.objs...)
+			if got.Status.Ready || got.Status.Phase != tc.phase {
+				t.Fatalf("ready %v phase %q (%s), want %s", got.Status.Ready, got.Status.Phase, got.Status.Message, tc.phase)
+			}
+			if c := readyCondition(t, got); c.Reason != tc.reason {
+				t.Errorf("reason %q, want %q", c.Reason, tc.reason)
+			}
+			if got.Status.Health != nil {
+				t.Errorf("a server that is not ready has no health: %+v", got.Status.Health)
+			}
+		})
 	}
 }
