@@ -39,6 +39,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
+	utilrand "k8s.io/apimachinery/pkg/util/rand"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
@@ -104,6 +105,16 @@ func desiredIndex(rs *kubemootv1alpha1.RAGSource, em *kubemootv1alpha1.Embedding
 func sameProducer(a, b kubemootv1alpha1.IndexProvenance) bool {
 	return a.Model == b.Model && a.Server == b.Server && a.Dimensions == b.Dimensions
 }
+
+// jobNameFor names a new Job of a RAGSource. The suffix is random, never the time: a
+// name made from the clock repeats when two Jobs start in one second or the clock steps
+// back, and a repeated name is mistaken for the earlier Job, whose result it then reports.
+func jobNameFor(ragSource, kind string) string {
+	return fmt.Sprintf("%s-%s-%s", ragSource, kind, utilrand.String(jobSuffixLength))
+}
+
+// jobSuffixLength is the length of the random part of a Job's name.
+const jobSuffixLength = 6
 
 // buildCollectionName names the collection for a rebuild: the base collection, a short
 // hash of what produces it, and the time, so a collection never reuses an old name.
@@ -389,7 +400,7 @@ func (r *RAGSourceReconciler) cleanupJob(ctx context.Context, rs *kubemootv1alph
 
 // startCleanup creates the Job that deletes the retired collections.
 func (r *RAGSourceReconciler) startCleanup(ctx context.Context, rs *kubemootv1alpha1.RAGSource) (ctrl.Result, error) {
-	job := r.buildCleanupJob(rs, fmt.Sprintf("%s-cleanup-%d", rs.Name, time.Now().Unix()))
+	job := r.buildCleanupJob(rs, jobNameFor(rs.Name, "cleanup"))
 	if err := controllerutil.SetControllerReference(rs, job, r.Scheme); err != nil {
 		return ctrl.Result{}, err
 	}

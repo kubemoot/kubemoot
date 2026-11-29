@@ -276,7 +276,6 @@ func TestFailedBuildKeepsTheOldIndexServingAndTriesAgain(t *testing.T) {
 	if len(h.rag.Status.RetiredCollections) != 0 {
 		t.Errorf("retired = %v, want the old index untouched", h.rag.Status.RetiredCollections)
 	}
-	time.Sleep(1100 * time.Millisecond) // job names carry the second they were made in
 	h.reconcile()
 	if len(h.jobs(componentIndexer)) != 2 {
 		t.Errorf("jobs = %d, want a new build after the failed one", len(h.jobs(componentIndexer)))
@@ -528,5 +527,19 @@ func TestCleanupAndIndexingJobsShareTheHardenedPodSpec(t *testing.T) {
 	if sc.AllowPrivilegeEscalation == nil || *sc.AllowPrivilegeEscalation || sc.RunAsNonRoot == nil || !*sc.RunAsNonRoot ||
 		sc.Capabilities == nil || len(sc.Capabilities.Drop) != 1 {
 		t.Errorf("container security context = %+v, want hardened", sc)
+	}
+}
+
+func TestJobNamesDoNotRepeatWithinASecond(t *testing.T) {
+	seen := map[string]bool{}
+	for range 500 {
+		name := jobNameFor("docs-rag", "indexer")
+		if seen[name] {
+			t.Fatalf("job name %q repeated", name)
+		}
+		seen[name] = true
+		if !strings.HasPrefix(name, "docs-rag-indexer-") || len(name) != len("docs-rag-indexer-")+jobSuffixLength {
+			t.Fatalf("job name %q has the wrong shape", name)
+		}
 	}
 }
