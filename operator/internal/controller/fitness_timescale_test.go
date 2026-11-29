@@ -92,6 +92,67 @@ func TestClusterDefaultTimeScale(t *testing.T) {
 	}
 }
 
+func configWithScales(cluster, fitness string) *ConfigCache {
+	cache := NewConfigCache()
+	spec := kubemootv1alpha1.KubemootConfigSpec{TimeScale: cluster}
+	if fitness != "" {
+		spec.Fitness = &kubemootv1alpha1.FitnessConfig{TimeScale: fitness}
+	}
+	cache.Update(&kubemootv1alpha1.KubemootConfig{Spec: spec})
+	return cache
+}
+
+// TestFitnessTimeScalePrecedence pins the whole order: run, suite, spec.fitness.timeScale,
+// the cluster-wide spec.timeScale, then 1.
+func TestFitnessTimeScalePrecedence(t *testing.T) {
+	cases := []struct{ name, run, suite, fitness, cluster, want string }{
+		{"no scale anywhere", "", "", "", "", "1"},
+		{"cluster only", "", "", "", "2", "2"},
+		{"the default value 1 of the cluster", "", "", "", "1", "1"},
+		{"fitness overrides cluster", "", "", "3", "2", "3"},
+		{"suite overrides both", "", "4", "3", "2", "4"},
+		{"run overrides all", "5", "4", "3", "2", "5"},
+		{"suite child carries the suite's scale", "4", "", "3", "2", "4"},
+	}
+	for _, c := range cases {
+		cache := configWithScales(c.cluster, c.fitness)
+		suite := &kubemootv1alpha1.CrewFitnessSuite{Spec: kubemootv1alpha1.CrewFitnessSuiteSpec{TimeScale: c.suite}}
+		sr := &CrewFitnessSuiteReconciler{ConfigCache: cache}
+		if got, err := sr.suiteTimeScale(suite); err != nil || got != resolveOr(c.suite, c.fitness, c.cluster) {
+			t.Errorf("%s: suite scale = %q, %v", c.name, got, err)
+		}
+		cf := &kubemootv1alpha1.CrewFitness{Spec: kubemootv1alpha1.CrewFitnessSpec{TimeScale: firstSet(c.run, c.suite)}}
+		rr := &CrewFitnessReconciler{ConfigCache: cache}
+		if got, err := rr.runnerTimeScale(cf); err != nil || got != c.want {
+			t.Errorf("%s: run scale = %q, %v; want %q", c.name, got, err, c.want)
+		}
+	}
+}
+
+func firstSet(a, b string) string {
+	if a != "" {
+		return a
+	}
+	return b
+}
+
+// resolveOr is the expected suite scale: the suite's own, else fitness, else cluster, else 1.
+func resolveOr(suite, fitness, cluster string) string {
+	if v := firstSet(suite, firstSet(fitness, cluster)); v != "" {
+		return v
+	}
+	return "1"
+}
+
+func TestClusterTimeScaleAloneIsTheFitnessDefault(t *testing.T) {
+	if got := configWithScales("2", "").GetFitnessTimeScale(); got != "2" {
+		t.Errorf("fitness default with only spec.timeScale = %q, want 2", got)
+	}
+	if got := configWithScales("2", "6").GetFitnessTimeScale(); got != "6" {
+		t.Errorf("spec.fitness.timeScale must override spec.timeScale, got %q", got)
+	}
+}
+
 func TestValidateSuiteSpecRejectsABadTimeScale(t *testing.T) {
 	suite := trialSuite(1)
 	suite.Spec.Scripts = []kubemootv1alpha1.SuiteScript{{TestRef: "a", TestContent: scaleTestScenario}}

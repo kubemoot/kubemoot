@@ -732,10 +732,17 @@ placementService:
 kubemootConfig:
   # Whether to create the default KubemootConfig singleton
   create: true
+  # The factor every test time gate is multiplied by, a decimal string such as "2". The
+  # gates are written for a reference platform (a 24 GB and a 32 GB consumer accelerator);
+  # set it above 1 on a cluster with less accelerator capacity, below 1 on one with more.
+  # The integration tests scale their answer waits by it, and fitness runs use it unless
+  # fitness.timeScale, a suite's or a run's own spec.timeScale says otherwise.
+  timeScale: "1"
   # Cluster-wide defaults of fitness runs. timeScale multiplies every time gate of a
   # scenario (MAX_DURATION and each "within N seconds"), a decimal string such as "2.5":
   # above 1 on a cluster with slow accelerators, below 1 on a fast one, so the same
-  # scenarios test fairly on either. A suite's own spec.timeScale wins. Empty means "1".
+  # scenarios test fairly on either. A suite's own spec.timeScale wins. Empty means the
+  # cluster-wide timeScale above.
   fitness:
     timeScale: ""
   # Default container images for Kubemoot components

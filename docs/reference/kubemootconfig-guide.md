@@ -90,11 +90,17 @@ Every tool result is always stored as its own file in the discussion workspace; 
 |-------|------|---------|-------------|
 | `workspace.defaultAccess` | enum | | The workspace access (`none`, `read`, `write`, `readWrite`) of every agent whose Agent and Crew declare none. Empty leaves such an agent implicit, which keeps today's behavior. See [Agent](../../reference/agent/#specworkspaceaccess) |
 
+### Time scale
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `timeScale` | decimal string | `"1"` | The factor every test time gate is multiplied by, for example `"2"`, from 0.001 to 1000. The gates are written for a reference platform; set it above 1 on a cluster with less accelerator capacity and below 1 on one with more. Fitness runs use it unless `fitness.timeScale`, a suite's or a run's own `spec.timeScale` says otherwise, and the integration tests scale their answer and model waits by it. The operator's and runtime's own safety timeouts are not scaled. The operator chart sets it from `kubemootConfig.timeScale`. See [Timing gates and the time scale](../../operating/timing-gates-and-the-time-scale/) |
+
 ### Fitness
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
-| `fitness.timeScale` | decimal string | unset (`"1"`) | The default time scale of fitness runs: the factor every time gate of a scenario (`MAX_DURATION` and each `within N seconds`) is multiplied by, for example `"2.5"`, from 0.001 to 1000. A suite's or a run's own `spec.timeScale` wins. Set it above 1 on a cluster with slow accelerators and below 1 on a fast one, so the same scenarios test fairly on either. The operator chart sets it from `kubemootConfig.fitness.timeScale`. See [Time scale](../crewfitnesssuite/#time-scale-the-same-scenarios-on-any-hardware) |
+| `fitness.timeScale` | decimal string | unset (`"1"`) | The default time scale of fitness runs: the factor every time gate of a scenario (`MAX_DURATION` and each `within N seconds`) is multiplied by, for example `"2.5"`, from 0.001 to 1000. A suite's or a run's own `spec.timeScale` wins; unset, the cluster-wide `timeScale` applies. Set it above 1 on a cluster with slow accelerators and below 1 on a fast one, so the same scenarios test fairly on either. The operator chart sets it from `kubemootConfig.fitness.timeScale`. See [Time scale](../crewfitnesssuite/#time-scale-the-same-scenarios-on-any-hardware) |
 
 ### Coordinator
 

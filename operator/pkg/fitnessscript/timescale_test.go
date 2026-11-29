@@ -18,6 +18,10 @@ package fitnessscript
 
 import (
 	"math"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strconv"
 	"testing"
 	"time"
 )
@@ -181,5 +185,35 @@ func TestHugeMaxDurationSaturatesAndNegativeIsUnreadable(t *testing.T) {
 		if _, ok := ParseMaxDuration(in); ok {
 			t.Errorf("ParseMaxDuration(%q) must be unreadable", in)
 		}
+	}
+}
+
+// TestShellTimeScaleBoundsMatch keeps the test scripts' resolver (k8s/tests/lib-timescale.sh)
+// on the same bounds and pattern as ParseTimeScale: the two read one KubemootConfig value.
+func TestShellTimeScaleBoundsMatch(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "k8s", "tests", "lib-timescale.sh"))
+	if err != nil {
+		t.Fatalf("read the shell resolver: %v", err)
+	}
+	src := string(raw)
+	shellValue := func(name string) string {
+		m := regexp.MustCompile(`(?m)^` + name + `="([^"]*)"$`).FindStringSubmatch(src)
+		if m == nil {
+			t.Fatalf("lib-timescale.sh does not set %s", name)
+		}
+		return m[1]
+	}
+	for name, want := range map[string]float64{"TIME_SCALE_MIN": MinTimeScale, "TIME_SCALE_MAX": MaxTimeScale} {
+		got, err := strconv.ParseFloat(shellValue(name), 64)
+		if err != nil || got != want {
+			t.Errorf("%s = %q, want %g", name, shellValue(name), want)
+		}
+	}
+	m := regexp.MustCompile(`\[\[ "\$1" =~ (\S+) \]\]`).FindStringSubmatch(src)
+	if m == nil {
+		t.Fatal("lib-timescale.sh has no pattern check on $1")
+	}
+	if m[1] != timeScalePattern.String() {
+		t.Errorf("shell pattern %s, Go pattern %s", m[1], timeScalePattern.String())
 	}
 }
