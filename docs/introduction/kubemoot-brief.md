@@ -29,7 +29,7 @@ leaves room for; the runtime fixes the orchestration in code today, so the
 deliberation *goal* stays constant and the structure does not yet vary.
 
 Capability is composed **horizontally** from many small models rather than one large
-one - portable across clusters and runnable on commodity, local, or leased accelerators.
+one - portable across clusters and runnable on commodity, local, or leased accelerators. A crew is agnostic of the accelerator topology: it declares needs, never which accelerators exist.
 
 ## Building blocks (all Kubernetes resources)
 
