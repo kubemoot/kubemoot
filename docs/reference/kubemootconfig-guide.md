@@ -94,7 +94,7 @@ Every tool result is always stored as its own file in the discussion workspace; 
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
-| `fitness.timeScale` | decimal string | unset (`"1"`) | The default time scale of fitness runs: the factor every time gate of a scenario (`MAX_DURATION` and each `within N seconds`) is multiplied by, for example `"2.5"`. A suite's or a run's own `spec.timeScale` wins. Set it above 1 on a cluster with slow accelerators and below 1 on a fast one, so the same scenarios test fairly on either. The operator chart sets it from `kubemootConfig.fitness.timeScale`. See [Time scale](../crewfitnesssuite/#time-scale-the-same-scenarios-on-any-hardware) |
+| `fitness.timeScale` | decimal string | unset (`"1"`) | The default time scale of fitness runs: the factor every time gate of a scenario (`MAX_DURATION` and each `within N seconds`) is multiplied by, for example `"2.5"`, from 0.001 to 1000. A suite's or a run's own `spec.timeScale` wins. Set it above 1 on a cluster with slow accelerators and below 1 on a fast one, so the same scenarios test fairly on either. The operator chart sets it from `kubemootConfig.fitness.timeScale`. See [Time scale](../crewfitnesssuite/#time-scale-the-same-scenarios-on-any-hardware) |
 
 ### Coordinator
 
