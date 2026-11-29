@@ -871,6 +871,7 @@
         "failure",
         "gap_detected",
         "heartbeat",
+        "notice",
         "proposal",
         "question",
         "question_answered",
@@ -1418,6 +1419,9 @@
     "discussion-metadata.json#/modelsUsed[]": {
       "type": "string"
     },
+    "discussion-metadata.json#/noticeAbout": {
+      "type": "string"
+    },
     "discussion-metadata.json#/objections": {
       "type": "array"
     },
@@ -1574,6 +1578,12 @@
     },
     "discussion-metadata.json#/turnMs": {
       "type": "integer"
+    },
+    "discussion-metadata.json#/unmetCapabilities": {
+      "type": "array"
+    },
+    "discussion-metadata.json#/unmetCapabilities[]": {
+      "type": "string"
     },
     "discussion-metadata.json#/userQuery": {
       "type": "string"
