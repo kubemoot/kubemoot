@@ -309,7 +309,7 @@ func agentAbilities(capabilities []string) []string {
 func (sc phaseScoring) abilityScore(lbls map[string]string) (int64, string) {
 	var n int64
 	for _, a := range sc.Abilities {
-		if lbls[aiv1alpha1.CapabilityLabelPrefix+a] == valueTrue {
+		if hasCapability(lbls, a) {
 			n++
 		}
 	}

@@ -307,6 +307,27 @@ class ChatServiceCandidateRankingTest {
     }
 
     @Test
+    void aMullingTurnReadsOnlyTheMullingRulesMissingCapabilities() {
+        // The model meets the mulling rule but lacks tool-calling in the triage rule: its mulling tool turn keeps its tools.
+        var triageOnly = "[{\"model\":\"" + FAST + "\",\"score\":70,\"unmet\":[\"tool-calling\"]}]";
+        var chat = service(candidates(70, 60), triageOnly, 0, 0);
+        assertTrue(chat.unmetCapabilitiesOf(FAST).isEmpty(), "triage's list does not decide the mulling turn");
+        var inner = mock(ChatModel.class);
+        assertTrue(ChatService.withoutToolsWhenUnmet(inner, chat.unmetCapabilitiesOf(FAST)) == inner);
+    }
+
+    @Test
+    void aModelLackingToolCallingIsWrappedAndOtherModelsAreNot() {
+        var inner = mock(ChatModel.class);
+        assertTrue(ChatService.withoutToolsWhenUnmet(inner, List.of("tool-calling"))
+                instanceof ai.kubemoot.agent.modelserver.ToolLessChatModel);
+        assertTrue(ChatService.withoutToolsWhenUnmet(inner, List.of("tool-calling", "reasoning"))
+                instanceof ai.kubemoot.agent.modelserver.ToolLessChatModel);
+        assertTrue(ChatService.withoutToolsWhenUnmet(inner, List.of("reasoning")) == inner);
+        assertTrue(ChatService.withoutToolsWhenUnmet(inner, List.of()) == inner);
+    }
+
+    @Test
     void theCapabilitiesAModelLacksComeFromThePublishedCandidates() {
         var chat = service(candidatesLacking("tool-calling"), null, 0, 0);
         assertEquals(List.of("tool-calling"), chat.unmetCapabilitiesOf(FAST));

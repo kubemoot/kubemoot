@@ -25,6 +25,9 @@ final class DegradedNotices {
     static final String FIELD_ABOUT = "noticeAbout";
     static final String FIELD_UNMET = "unmetCapabilities";
 
+    /** The most agent-and-thread pairs remembered; a thread that ends unseen would otherwise stay. */
+    private static final int MAX_TRACKED = 4096;
+
     private final ConcurrentHashMap<String, String> lastModel = new ConcurrentHashMap<>();
 
     /**
@@ -38,7 +41,15 @@ final class DegradedNotices {
             lastModel.remove(key);
             return Optional.empty();
         }
+        if (lastModel.size() >= MAX_TRACKED) {
+            lastModel.clear(); // threads that ended unseen: at worst a notice is said again
+        }
         return model.equals(lastModel.put(key, model)) ? Optional.empty() : Optional.of(text(agent, model, unmet));
+    }
+
+    /** Takes back that the notice for {@code model} was said, when it could not be published. */
+    void retract(String threadId, String agent, String model) {
+        lastModel.remove(threadId + "\u0000" + agent, model);
     }
 
     /** Forgets what was said on a thread, when it ends. */

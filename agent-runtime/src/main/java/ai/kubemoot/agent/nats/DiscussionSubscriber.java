@@ -1789,6 +1789,7 @@ public class DiscussionSubscriber {
             try {
                 publishNotice(conn, scope, channel, threadId, text, model, unmet);
             } catch (Exception e) {
+                degradedNotices.retract(threadId, properties.agentName(), model); // the table was not told: try again next turn
                 log.warn("Failed to publish the degraded-model notice: {}", LogContent.reason(e));
             }
         });
