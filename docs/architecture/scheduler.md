@@ -545,7 +545,7 @@ The crew renders when the chart declares at least one ModelServer, and it needs 
 that calls tools in the catalog: a vLLM model served by the `kubemoot-vllm` chart with the
 `tool-calling` capability, or a model listed under the ModelServer's `models` in the
 chart's `modelServers` values or one the Ollama server already has. Until the catalog has one,
-its agents are `Unschedulable`, as any crew's would be.
+its agents run on the best model the catalog has and carry `ModelDegraded` (see [When no model has a required ability](../../concepts/models-and-scheduling/#when-no-model-has-a-required-ability)), or are `Unschedulable` when the catalog has no model at all.
 
 ### Calibration
 
@@ -850,7 +850,7 @@ spec:
 
 Both are optional. `minResults` is 1 to 1000. `exploreRate` is a string in `[0.0, 1.0]`, as `qualityBias` values are; one that does not parse is ignored. The operator hands them to the agents as `KUBEMOOT_MODEL_QUALITY_MIN_RESULTS` and `KUBEMOOT_MODEL_QUALITY_EXPLORE_RATE`, set only when the policy sets them, from the first policy of the crew, by name, that sets `qualityEvidence`. The runtime reads the evidence itself from the `kubemoot_model_quality` bucket, so the candidate list above carries no measured quality.
 
-`require` is hard (no match → Unschedulable). `prefer` is soft (weighted hint to the scorer). Mirrors `nodeSelector` vs `preferredDuringSchedulingIgnoredDuringExecution`.
+`require` is hard for what a model is allowed to be (a size, a context window): no match → Unschedulable. A required capability (`capability/<name>`) degrades instead: when no available model carries them all, every available model is a candidate, ranked by how many of the required capabilities it has, then by quality and size, and the agent carries `ModelDegraded`. `prefer` is soft (weighted hint to the scorer). Mirrors `nodeSelector` vs `preferredDuringSchedulingIgnoredDuringExecution`.
 
 #### Comparisons
 
@@ -950,7 +950,7 @@ A crew that has any Model in its own namespace keeps using exactly those Models 
 
 Mirror `FailedScheduling` from kube-scheduler.
 
-When `rule.require` has no matching feasible Model for a phase:
+When `rule.require` has no matching feasible Model for a phase, once the required capabilities have been waived (see above), that is, when no model is available that meets the size and context requirements:
 
 - The scheduler writes a status condition on the Agent and on the CrewSchedulingPolicy
 - A Kubernetes Event `reason: FailedScheduling` is emitted on the CrewSchedulingPolicy
@@ -966,7 +966,7 @@ status:
       crewSchedulingPolicy: homelab-pilot-default
 ```
 
-Against the catalog the message says what the catalog holds and which constraint nothing met, for example `no model in the cluster catalog (3 available) satisfies the require of phase=mulling (kubemoot.ai/size=large); 1 model(s) have no known size (set spec.parameters on a Model)`. An empty catalog says that no server in the crew's namespace or the operator's reports a model.
+Against the catalog the message says what the catalog holds and which constraint nothing met, for example `no model in the cluster catalog (3 available) satisfies the require of phase=mulling (kubemoot.ai/size=large); 1 model(s) have no known size (set spec.parameters on a Model)`. A capability is never the constraint it names. An empty catalog says that no server in the crew's namespace or the operator's reports a model.
 
 No LLM call is attempted. The discussion either degrades to a documented fallback (e.g., the coordinator runs a single-agent path) or surfaces the failure to the user.
 

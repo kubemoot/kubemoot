@@ -1013,12 +1013,12 @@ Check the agent's scheduling status:
 kubectl get agent <name> -o jsonpath='{.status.phase}{"\n"}{.status.message}{"\n"}'
 ```
 
-If the phase is `Unschedulable`, the `CrewSchedulingPolicy` `require` selectors didn't match any feasible Model. Check Model labels:
+If the phase is `Unschedulable`, no Model satisfies the `CrewSchedulingPolicy` `require` selectors that are not capabilities (a size, a context window), or no Model is Ready on a Ready ModelServer. A missing capability does not cause it: the agent runs on the best available model and carries the `ModelDegraded` condition. Check Model labels:
 ```bash
 kubectl get models --show-labels
 ```
 
-Either relax the `require` selectors or add a Model that matches them. The agent's Crew shows the same condition as `CapacityAvailable=False` (phase `WaitingForCapacity`) and stays `Ready`, so an upgrade of the crew is not blocked while no model matches.
+Either relax the `require` selectors or add a Model that matches them. To meet a capability, add a Model that has it; the `ModelDegraded` condition then clears on its own. The agent's Crew shows the same condition as `CapacityAvailable=False` (phase `WaitingForCapacity`) and stays `Ready`, so an upgrade of the crew is not blocked while no model matches.
 
 ### Temperature and other inference settings
 
