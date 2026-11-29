@@ -87,7 +87,7 @@ spec:
 
 - **`pinnedModel` is the fixed model.** It is required when the server offers more than one model
   and is otherwise the server's only model. Admission rejects a `pinnedModel` that names none of
-  the `servers` of a vLLM server, and one set without `swappable: false`. For a server whose
+  the `servers` of a vLLM server (a name without a tag is the same model as `name:latest`), and one set without `swappable: false`. For a server whose
   models are discovered (a vLLM `serviceRef`, or an Ollama server), the operator checks the name
   against the discovered models: an unknown name, or several models with none named, leave the
   server `Ready: False` with phase `InvalidPinnedModel` and the reason in `status.message`, and
@@ -104,13 +104,16 @@ spec:
   server, and the quality of the fixed model is recorded.
 - **Crews do not change.** A crew never names a model or sees this field.
 - **Changing it.** `swappable` and `pinnedModel` can change on a live server. Turning `swappable`
-  to `false` wakes the fixed model if it is asleep, leaves the other models as they are, and
-  stops Kubemoot from changing any of them. Turning it
+  to `false` is a transition: the other awake models are put to sleep once when the server becomes
+  fixed, the fixed model is woken if it is asleep, and after that Kubemoot changes no model on it. Turning it
   to `true` offers the other models again and Kubemoot resumes switching them. `sleepLevel` stays
   immutable.
 
-The operator publishes the fixed model as `fixedModel` in the server state; it is absent for a
-server whose models are switched.
+The operator publishes the fixed model as `fixedModel` in the server state, and lists only that
+model in the state's loaded, available and per-model fields, so a reader that does not know
+`fixedModel` still places nothing else there. It is absent for a server whose models are switched.
+A failed attempt to make the fixed model resident is retried with a growing delay, and the
+server's `status.message` shows the last failure while it waits.
 
 ### vLLM servers
 
