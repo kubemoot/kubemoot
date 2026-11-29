@@ -272,6 +272,18 @@ func waitForTask(t *testing.T, s *Server) string {
 	return ""
 }
 
+// waitForFile waits until the file exists and holds something.
+func waitForFile(t *testing.T, path string) {
+	t.Helper()
+	for range 200 {
+		if b, err := os.ReadFile(path); err == nil && len(bytes.TrimSpace(b)) > 0 {
+			return
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	t.Fatalf("%s was never written", path)
+}
+
 func TestCancelOfAnUnknownTaskOrOperationIs404(t *testing.T) {
 	_, ts := newTestServer(t, Config{Argv: sh("true")}, testEnv)
 	for _, p := range []string{"/tasks/nope:cancel", "/tasks/nope:subscribe", "/tasks/nope"} {
@@ -288,20 +300,20 @@ func TestAHungUpCallerKillsTheCommand(t *testing.T) {
 	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, ts.URL+"/message:send", bytes.NewReader(body("q", nil)))
 	go func() { _, _ = http.DefaultClient.Do(req) }() //nolint:bodyclose // the call is canceled
 	waitForTask(t, s)
-	time.Sleep(200 * time.Millisecond)
+	waitForFile(t, pids) // the command is running and has written its pid
 	cancel()
 	assertGone(t, pids)
 }
 
 func TestAStuckTurnDoesNotBlockASecondOne(t *testing.T) {
 	script := `if [ "$Q" = stuck ]; then sleep 60; else echo fast; fi`
-	_, ts := newTestServer(t, Config{Argv: sh(script), Env: []string{"Q={{question}}"}, MaxConcurrent: 2}, testEnv)
+	s, ts := newTestServer(t, Config{Argv: sh(script), Env: []string{"Q={{question}}"}, MaxConcurrent: 2}, testEnv)
 	stuckDone := make(chan struct{})
 	go func() {
 		post(t, ts.URL+"/message:send", body("stuck", map[string]any{keyDeadline: 3}))
 		close(stuckDone)
 	}()
-	time.Sleep(300 * time.Millisecond)
+	waitForTask(t, s) // the stuck turn is running
 	start := time.Now()
 	_, r := post(t, ts.URL+"/message:send", body("fast", nil))
 	if r.Task.Status.State != stateCompleted || r.text() != "fast" || time.Since(start) > 2*time.Second {
