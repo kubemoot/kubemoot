@@ -271,3 +271,27 @@ func TestAFixedServerNeverUnloadsItsModel(t *testing.T) {
 		t.Errorf("a fixed model is never unloaded, got %v", *generated)
 	}
 }
+
+func TestAFixedModelIsLoadedWithAKeepAliveThatNeverExpires(t *testing.T) {
+	srv, generated := fakeOllama(t, `{"models":[]}`, `{"models":[]}`)
+	off := false
+	spec := specAt(srv.URL)
+	spec.Swappable = &off
+	spec.PinnedModel = modelTag
+	if err := New(srv.Client()).Ready(context.Background(), spec, modelTag); err != nil {
+		t.Fatal(err)
+	}
+	if len(*generated) != 1 || (*generated)[0]["keep_alive"] != float64(-1) {
+		t.Errorf("generated = %v, want one request with keep_alive -1", *generated)
+	}
+}
+
+func TestASwappableModelIsLoadedWithTheServersOwnKeepAlive(t *testing.T) {
+	srv, generated := fakeOllama(t, `{"models":[]}`, `{"models":[]}`)
+	if err := New(srv.Client()).Ready(context.Background(), specAt(srv.URL), modelTag); err != nil {
+		t.Fatal(err)
+	}
+	if _, set := (*generated)[0]["keep_alive"]; len(*generated) != 1 || set {
+		t.Errorf("generated = %v, want no keep_alive", *generated)
+	}
+}

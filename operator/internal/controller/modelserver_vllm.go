@@ -66,6 +66,10 @@ func (r *ModelServerReconciler) reconcileVLLM(ctx context.Context, server *aiv1a
 
 	r.publishCatalog(ctx, server, r.vllmFacts(ctx, httpClient, server, snap))
 
+	if pending := r.holdFixedModel(ctx, server, httpClient, snap); pending != "" {
+		return r.updateStatus(ctx, server, false, phaseFixedModelPending, pending)
+	}
+
 	// A vLLM server is calibrated like an Ollama one: accelerator-mcp measures each bound
 	// model through its server, waking a sleeping one through the operator's lifecycle path.
 	r.requestCalibration(ctx, server)

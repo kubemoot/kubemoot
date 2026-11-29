@@ -164,6 +164,13 @@ type ModelServerReconciler struct {
 	// DefaultEngines.
 	Engines *engine.Registry
 
+	// Spawn runs the work that makes a fixed model resident; nil runs it on a new
+	// goroutine. A test sets it to run the work inline.
+	Spawn func(func())
+
+	// residency tracks that work per server.
+	residency residencyLog
+
 	// probes holds each server's last engine snapshot until the state publish
 	// reads it, by server name.
 	probes sync.Map
@@ -304,6 +311,12 @@ func (r *ModelServerReconciler) reconcileOllama(ctx context.Context, server *aiv
 	r.discoverCapacity(ctx, server, httpClient)
 
 	r.discoverOllamaCatalog(ctx, server, httpClient)
+
+	if snap, ok := r.probes.Load(server.Name); ok {
+		if pending := r.holdFixedModel(ctx, server, httpClient, snap.(engine.Snapshot)); pending != "" {
+			return r.updateStatus(ctx, server, false, phaseFixedModelPending, pending)
+		}
+	}
 
 	waiting := r.requestCalibration(ctx, server)
 	r.reviewDrift(ctx, server)
@@ -708,7 +721,7 @@ func (r *ModelServerReconciler) updateStatusWaiting(ctx context.Context, server 
 		}
 	}
 
-	return ctrl.Result{RequeueAfter: requeueAfter}, nil
+	return ctrl.Result{RequeueAfter: fixedRefreshAfter(server, requeueAfter)}, nil
 }
 
 // settleFixedModel turns a ready server with swappable: false whose fixed model cannot be
@@ -800,6 +813,7 @@ func (r *ModelServerReconciler) removeServerState(ctx context.Context, name stri
 	forgetServerMetrics(name)
 	r.switches.Forget(name)
 	r.drains.Forget(name)
+	r.residency.forget(name)
 	r.probes.Delete(name)
 	if r.NATSPublisher == nil {
 		return

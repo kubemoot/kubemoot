@@ -83,7 +83,7 @@ func vllmServing(t *testing.T, served, root string, asleep bool) *httptest.Serve
 				rootField = fmt.Sprintf(`,"root":%q`, root)
 			}
 			_, _ = fmt.Fprintf(w, `{"data":[{"id":%q%s}]}`, served, rootField)
-		case "/is_sleeping":
+		case sleepingPath:
 			_, _ = fmt.Fprintf(w, `{"is_sleeping":%t}`, asleep)
 		default:
 			http.NotFound(w, r)

@@ -65,7 +65,7 @@ func (f fakeVLLM) start(t *testing.T, served string) *httptest.Server {
 		case r.URL.Path == healthPath:
 		case r.URL.Path == vllmModelsPath:
 			_, _ = fmt.Fprintf(w, `{"data":[{"id":%q}]}`, served)
-		case r.URL.Path == "/is_sleeping":
+		case r.URL.Path == sleepingPath:
 			_, _ = fmt.Fprintf(w, `{"is_sleeping":%t}`, f.asleep)
 		case r.URL.Path == "/metrics" && f.metrics != "":
 			_, _ = io.WriteString(w, f.metrics)
