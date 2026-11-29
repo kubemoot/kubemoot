@@ -33,7 +33,7 @@ import java.util.function.Predicate;
 public final class QualityBlend {
 
     /** The kinds of work whose calls a peer reviews, so a build with little evidence may be tried on them. */
-    static final Set<String> EXPLORABLE = Set.of(AgentWork.GATHER, AgentWork.CALCULATE);
+    public static final Set<String> EXPLORABLE = Set.of(AgentWork.GATHER, AgentWork.CALCULATE);
 
     /** The reason of a model picked to gather evidence. */
     public static final String EXPLORE = "explore";
@@ -118,16 +118,19 @@ public final class QualityBlend {
     }
 
     /**
-     * The model to try for the evidence it would add: the best-scored pool member with
-     * fewer than {@code minResults} results, for a call that is in the exploration draw
-     * and does a kind of work a peer reviews. Null when the call may not explore or no
-     * candidate has too little evidence.
+     * The model to try for the evidence it would add: the best-scored available model, other
+     * than the one the ranking already picked, with fewer than {@code minResults} results, for
+     * a call that is in the exploration draw and does a kind of work a peer reviews. It does
+     * not need any model to have evidence, so exploration also runs at cold start, when it is
+     * how a build gets its first results. Null when the call may not explore or no other
+     * available model has too little evidence.
      */
-    public static String exploreTarget(List<Candidate> pool, Scoring s) {
+    public static String exploreTarget(List<Candidate> pool, Scoring s, String picked) {
         if (!s.explore() || !EXPLORABLE.contains(s.work())) {
             return null;
         }
         return pool.stream()
+                .filter(c -> !c.model().equals(picked) && s.available().test(c.model()))
                 .filter(c -> evidenceOf(c.model(), s).map(e -> e.count() < s.minResults()).orElse(true))
                 .max(Comparator.comparingLong(Candidate::score))
                 .map(Candidate::model).orElse(null);

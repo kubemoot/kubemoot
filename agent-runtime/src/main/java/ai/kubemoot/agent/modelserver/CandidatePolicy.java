@@ -87,7 +87,7 @@ public class CandidatePolicy {
                            @ConfigProperty(name = "kubemoot.model.quality-explore-rate",
                                    defaultValue = "" + QualityBlend.Settings.DEFAULT_EXPLORE_RATE) double exploreRate) {
         this(mapper, evidence, mullingJson, triageJson, tolerance, preferFasterMulling, preferFasterTriage,
-                new QualityBlend.Settings(minResults, exploreRate), java.util.concurrent.ThreadLocalRandom.current()::nextDouble);
+                new QualityBlend.Settings(minResults, exploreRate), () -> java.util.concurrent.ThreadLocalRandom.current().nextDouble());
     }
 
     /** With the evidence store and settings given; {@code random} draws the exploration chance, in [0, 1). */
