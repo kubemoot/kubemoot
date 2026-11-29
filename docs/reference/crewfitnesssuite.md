@@ -493,9 +493,23 @@ Status is stored in etcd with the rest of the object, so both lists are capped a
 
 ## Model quality evidence
 
-A scenario can say which kind of work it tests, so a run teaches Kubemoot how well a model build does that work. The declaration is one word from the shared vocabulary of [kinds of work](../../concepts/models-and-scheduling/#a-kind-of-work-is-declared-never-a-model): `TESTS review` in an ADL scenario, or `Tests: review` in a Markdown one. A scenario never names a model.
+A scenario can say which kind of work it tests, so a run teaches Kubemoot how well a model build does that work. The declaration is one word from the shared vocabulary of [kinds of work](../../concepts/models-and-scheduling/#a-kind-of-work-is-declared-never-a-model): `TESTS fact-check` in an ADL scenario, or `Tests: fact-check` in a Markdown one. A scenario never names a model.
 
-**What is right.** The scenario's own deterministic *content* assertions are the rule: `CONTAINS`, `does NOT CONTAIN`, `MATCHES`, `does NOT MATCH`, the count form `matches ... at least N times`, `at least N specialist(s) contribute ...` and the reviewer assertion. An iteration whose content assertions all passed is right, and one with a failed content assertion is not, and that counts against every build that did the declared work in the run. The run's plumbing (the request returns 200, a stream event, completing within the deadline, a synthesis existing) and `DEFER` assertions do not decide it: a timeout is not the model's work, and a deferred assertion passes as a placeholder. A scenario with no content assertion records nothing and says so in its note. For `review`, the assertion `a reviewer signals concern OR question OR block` checks that an agent whose work is `review` flagged the planted claim. It reads each agent's work and last signal from the receipt on the `done` event, and every `finding` event of such an agent. Name the signals the scenario accepts; an assertion that names none fails with an assertion error. When no reviewer was convened, the assertion fails with a clear message (`no agent did the work review`, or `no receipt on the done event` when the stream carried none); it is never skipped. With several reviewers the first whose signal matches, in name order, is the one the message names.
+**What is right.** The scenario's own deterministic *content* assertions are the rule: `CONTAINS`, `does NOT CONTAIN`, `MATCHES`, `does NOT MATCH`, the count form `matches ... at least N times`, `at least N specialist(s) contribute ...` and the reviewer assertion. An iteration whose content assertions all passed is right, and one with a failed content assertion is not, and that counts against every build that did the declared work in the run. The run's plumbing (the request returns 200, a stream event, completing within the deadline, a synthesis existing) and `DEFER` assertions do not decide it: a timeout is not the model's work, and a deferred assertion passes as a placeholder. A scenario with no content assertion records nothing and says so in its note. Fact-checking has its own rule, below. For `review`, the assertion `a reviewer signals concern OR question OR block` checks that an agent whose work is `fact-check` flagged the planted claim. It reads each agent's work and last signal from the receipt on the `done` event, and every `finding` event of such an agent. Name the signals the scenario accepts; an assertion that names none fails with an assertion error. When no reviewer was convened, the assertion fails with a clear message (`no agent did the work fact-check`, or `no receipt on the done event` when the stream carried none); it is never skipped. With several reviewers the first whose signal matches, in name order, is the one the message names.
+
+**Fact-checking is measured as fact-checking.** A fact-check that is right only because a worker's finding was right says nothing about the fact-checker, so for a scenario with `TESTS fact-check` the content assertions are not the rule. The scenario declares the wrong claim it plants in a worker's finding, as an RE2 pattern (matched ignoring case): `PLANTED "<pattern>"` in ADL, `Planted: <pattern>` in Markdown. The run is judged on the stream's findings and the receipt:
+
+| What the run shows | The result |
+|--------------------|------------|
+| A worker's finding (an agent whose work is `gather`) matched the pattern, and a fact-checker (work `fact-check`) sent a concern, question or block that names that worker (the signal's `to`, or the worker's name in the text) or quotes the matching claim | Right, for every build that did the work `fact-check` |
+| A worker's finding matched and no fact-checker flagged it | Wrong, for the same builds |
+| No worker's finding matched | Nothing is recorded: there was no error to catch. The note says so |
+| The scenario has no `PLANTED` | Nothing is recorded for `fact-check`, and the note says so; content assertions do not judge fact-checking |
+| The pattern is not a valid RE2 pattern | Nothing is recorded, and the note says so |
+
+Every other kind of work keeps the content-assertion rule above.
+
+**The old word.** Fact-checking was named `review` before it was measured this way. A scenario that still says `TESTS review` reads as `fact-check`, and an agent that still sends the old word is read as a fact-checker. Evidence already kept under the old word, in entries keyed `<build id>.review`, is not read after the change and is not deleted: its rule of rightness was different (a right answer counted for the fact-checker), so it would mislead the scheduler. Fact-check evidence starts again under `<build id>.fact-check`.
 
 **Which builds.** After an answered iteration the runner reads the calls of the receipt that did the declared work and takes the distinct model build ids of those calls (`work` and `build` on each placed call). It writes one result for each build. The key is the build, never the server or the accelerator, so the evidence applies whichever server serves those weights, and it stays when the accelerator leaves.
 
@@ -504,7 +518,7 @@ A scenario can say which kind of work it tests, so a run teaches Kubemoot how we
 **Where it is kept.** The NATS KV bucket `kubemoot_model_quality`, created by the install's bootstrap job with no expiry (`--ttl=0`). One entry per model build and kind of work, key `<build id>.<work>` with the build id escaped as every key token is (`hf:Qwen/Qwen3.8-27B@abc#awq` becomes `hf_3aQwen_2fQwen3_2e8-27B_40abc_23awq`):
 
 ```json
-{"build": "hf:Qwen/Qwen3.8-27B@abc#awq", "work": "review", "count": 12, "right": 9,
+{"build": "hf:Qwen/Qwen3.8-27B@abc#awq", "work": "fact-check", "count": 12, "right": 9,
  "lastUpdated": 1791000000000,
  "recent": [{"at": 1790999990000, "right": true, "source": "peer-errors.adl"}]}
 ```

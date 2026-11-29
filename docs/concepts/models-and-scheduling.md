@@ -38,7 +38,7 @@ loose model coupling and just-in-time scheduling.
 ## Crews do not know the accelerator topology
 
 A crew is agnostic of the accelerator topology. It declares what its agents need (abilities,
-and a kind of work such as `gather`, `calculate`, `review`, `answer` or `triage`) and never
+and a kind of work such as `gather`, `calculate`, `fact-check`, `answer` or `triage`) and never
 which accelerators exist, how many there are, where they run, whether they are owned or
 leased, or whether the model on an accelerator was fixed by the cluster owner or chosen by
 Kubemoot. The same crew runs unchanged on one machine with one accelerator and on a large
@@ -138,16 +138,16 @@ runs unchanged on different hardware.
 ## A kind of work is declared, never a model
 
 An agent can declare its kind of work in one word, `spec.work`: `gather`, `calculate`,
-`review`, `answer` or `triage` (see the [Agent reference](../../reference/agent/#specwork)).
+`fact-check`, `answer` or `triage` (see the [Agent reference](../../reference/agent/#specwork)).
 The word describes what the agent does, so it is shared by every crew and says nothing
 about any model. With no word, Kubemoot derives one from the agent's discuss role and
-phase: a worker in evaluation gathers, an analyst in review reviews, the coordinator in
+phase: a worker in evaluation gathers, an analyst in the checking step fact-checks, the coordinator in
 synthesis answers, and a triage call triages.
 
 The word is recorded on every model call, and the discussion receipt shows it on each
 agent's line next to the model it used. The scheduler also reads it: at each call it scores
 the available models by what was [measured about them for that kind of work](#measured-quality-per-kind-of-work),
-since one model may gather well and review poorly.
+since one model may gather well and fact-check poorly.
 
 One limit applies until finer words exist: all of a coordinator's non-triage calls (mulling, advisory and synthesis) are recorded as `answer`, and a declared word applies to all of an agent's non-triage calls, so data kept per kind of work mixes those calls.
 
@@ -221,12 +221,14 @@ on is recorded on its signal as `metadata.model`, next to `metadata.server`.
 
 ### Measured quality per kind of work
 
-Size is a starting guess. A model of medium size may review far better than a large one, and
+Size is a starting guess. A model of medium size may fact-check far better than a large one, and
 gather worse, so Kubemoot measures instead of assuming.
 
 **What is measured.** A [fitness scenario](../../reference/crewfitnesssuite/#model-quality-evidence)
-can declare the kind of work it tests (`TESTS review`). Its own deterministic assertions are
-the rule of rightness, and for `review` one asserts that a reviewer flagged the planted claim.
+can declare the kind of work it tests (`TESTS fact-check`). For most kinds of work its own
+deterministic assertions are the rule of rightness. Fact-checking is measured as fact-checking: a
+scenario plants a wrong claim in a worker's finding, and the fact-checkers were right only when they
+caught it. A right answer a worker produced alone gives a fact-checker no credit.
 Each run records, for every model build that did that work in the run, one result: right or not.
 A build is the model's weights (a repository, revision and quantization, or an Ollama tag and
 digest), the same whichever server or accelerator serves them. A run in which no build is known
@@ -261,7 +263,7 @@ same evidence, and a build with no evidence keeps its size score.
 small chance per call (`spec.qualityEvidence.exploreRate`, 0.05 by default, 0 turns it off), a call
 whose kind of work is `gather` or `calculate`, work a peer reviews, is placed on the best-scored other model
 with fewer than `minResults` results other than the one the ranking would pick, with that pick kept as the fallback. It does not need any build to have evidence, so it also runs when none has, which is how the first results come in. It is never done
-for `answer`, `review` or `triage`: those builds are compared in deliberate fitness runs, not on a
+for `answer`, `fact-check` or `triage`: those builds are compared in deliberate fitness runs, not on a
 person's question. The draw is taken for the placement of a call; a call that waits for capacity and
 is placed again draws again.
 
@@ -270,8 +272,8 @@ and the discussion receipt, in the form `model: <reason>; <placement reason>`:
 
 | Reason | Meaning |
 |--------|---------|
-| `review-measured+35 (n=12)` | The model's results for `review` decided it: 35 points on the size score's range, from 12 results. |
-| `review-blend+77 (n=4 of 10)` | Fewer results than `minResults`: the blend of size and measurement, 77 points. |
+| `fact-check-measured+35 (n=12)` | The model's results for `fact-check` decided it: 35 points on the size score's range, from 12 results. |
+| `fact-check-blend+77 (n=4 of 10)` | Fewer results than `minResults`: the blend of size and measurement, 77 points. |
 | `size+50 (no evidence)` | The model has no results for this kind of work; its size score decided. |
 | `explore` | The call was in the exploration draw and the model has too little evidence. |
 

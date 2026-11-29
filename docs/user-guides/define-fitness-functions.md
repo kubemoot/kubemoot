@@ -35,15 +35,16 @@ specific terms. In an assertion, write "specialist" for a Tooler: the runner's a
 ## Say which kind of work a scenario tests
 
 A scenario can declare the kind of work it tests, one word from the shared vocabulary
-(`gather`, `calculate`, `review`, `answer`, `triage`). Its own deterministic assertions are
+(`gather`, `calculate`, `fact-check`, `answer`, `triage`). Its own deterministic assertions are
 then the rule of rightness: when they all pass, the model builds that did that work in the run
 did it right, and when one fails they did not. Kubemoot keeps the tally per model build and kind
 of work, and the scheduler uses it once enough results have accumulated (see
 [Model quality evidence](../../reference/crewfitnesssuite/#model-quality-evidence)).
 
 ```text
-DESCRIPTION A planted error is caught by a reviewer.
-TESTS review
+DESCRIPTION A planted error is caught by a fact-checker.
+TESTS fact-check
+PLANTED "nfs-client"
 
 DEFINE CONST QUESTION AS "..."
 

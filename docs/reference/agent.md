@@ -55,11 +55,11 @@ Optional. The kind of work this agent does, in one word. It describes the agent'
 |------|------------------|
 | `gather` | Finds facts with tools and reports what it found. |
 | `calculate` | Computes a value, such as a count, a sum or a comparison. |
-| `review` | Checks what other agents found and flags what does not hold. |
+| `fact-check` | Checks the workers' findings against the stored results and the live source before the answer is written, and flags what does not hold. |
 | `answer` | Composes the reply from what the crew found. |
 | `triage` | Decides whether to take part in a question. |
 
-Any other word is refused when the Agent is created. With no word, the agent runtime derives one from the discuss role and the phase it implies: the coordinator in synthesis `answer`s, an analyst in the review phase `review`s, every other agent in the evaluation phase `gather`s. A word you declare replaces the derived one for the agent's own turns. A triage call is always `triage`, whatever the agent declares. The operator passes the word to the agent as `KUBEMOOT_WORK`.
+The old word for `fact-check`, `review`, is still accepted for one release and reads as `fact-check`; it will be refused after that, so change it. Any other word is refused when the Agent is created. With no word, the agent runtime derives one from the discuss role and the phase it implies: the coordinator in synthesis `answer`s, an analyst in the checking step `fact-check`s, every other agent in the evaluation phase `gather`s. A word you declare replaces the derived one for the agent's own turns. A triage call is always `triage`, whatever the agent declares. The operator passes the word to the agent as `KUBEMOOT_WORK`.
 
 The word is recorded on every model call and on the agent's line of the discussion receipt, next to the model it used. At each call the scheduler also scores the available models by what was measured for that kind of work. See [Models and scheduling](../../concepts/models-and-scheduling/#a-kind-of-work-is-declared-never-a-model).
 
