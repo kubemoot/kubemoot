@@ -305,6 +305,9 @@ func (f *newsFollower) follow(
 		return err
 	}
 	defer iter.Stop()
+	watch, stopWatch := context.WithCancel(ctx)
+	defer stopWatch()
+	lost := watchLink(watch, f.js, resumeBound)
 	msgCh := startMessagePump(ctx, iter)
 	heartbeat := time.NewTicker(heartbeatInterval)
 	defer heartbeat.Stop()
@@ -314,6 +317,8 @@ func (f *newsFollower) follow(
 			return ctx.Err()
 		case <-heartbeat.C:
 			emit(sequenceID(f.seq), bus.ConversationEvent{Type: bus.ConversationEventTypeHeartbeat})
+		case <-lost:
+			return errNATSLost
 		case msg, ok := <-msgCh:
 			if !ok {
 				return errSubscriptionEnded

@@ -137,6 +137,14 @@ var resumeBound = 5 * time.Minute
 // subscription before it counts the subscription as ended.
 var pullHeartbeat = 5 * time.Second
 
+// linkPoll is how often a stream looks at whether its NATS connection is up.
+const linkPoll = 100 * time.Millisecond
+
+// errNATSLost means the NATS connection stayed down for resumeBound. The pull iterator
+// does not report this itself: once the client is reconnecting it stops watching for
+// heartbeats and waits for the reconnect, so a stream following it would wait forever.
+var errNATSLost = errors.New("NATS did not come back")
+
 // The pauses between attempts to get the subscription back: the first, doubling to the cap.
 const (
 	resumeFirstPause = 100 * time.Millisecond
@@ -169,7 +177,7 @@ func streamDiscussion(
 	var lastSeq uint64
 	stalls := 0
 	for {
-		err = followConsumer(ctx, consumer, f, emit)
+		err = followConsumer(ctx, js, consumer, f, emit)
 		if !errors.Is(err, errSubscriptionEnded) {
 			return err
 		}
@@ -211,15 +219,71 @@ func recoverAfterPause(
 	return recoverConsumer(ctx, js, cfg, afterSeq)
 }
 
+// linkOutage tracks how long a connection has been down without a break.
+type linkOutage struct {
+	downSince time.Time
+}
+
+// lost reports whether the connection, seen as up or down at now, has been down for
+// bound. Any sight of it up ends the outage.
+func (o *linkOutage) lost(up bool, now time.Time, bound time.Duration) bool {
+	if up {
+		o.downSince = time.Time{}
+		return false
+	}
+	if o.downSince.IsZero() {
+		o.downSince = now
+	}
+	return now.Sub(o.downSince) >= bound
+}
+
+// watchLink returns a channel that closes once js's connection has been down for bound
+// without a break. It never closes when ctx ends. The state of the connection decides;
+// the bound only stops a stream that would otherwise wait for NATS forever.
+func watchLink(ctx context.Context, js jetstream.JetStream, bound time.Duration) <-chan struct{} {
+	lost := make(chan struct{})
+	conn := js.Conn()
+	if conn == nil {
+		return lost
+	}
+	go func() {
+		tick := time.NewTicker(linkPoll)
+		defer tick.Stop()
+		var outage linkOutage
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case now := <-tick.C:
+				if outage.lost(conn.IsConnected(), now, bound) {
+					close(lost)
+					return
+				}
+			}
+		}
+	}()
+	return lost
+}
+
 // followConsumer reads consumer's messages until the thread closes or the subscription ends.
-func followConsumer(ctx context.Context, consumer jetstream.Consumer, f follower, emit func(SSEEvent)) error {
+func followConsumer(
+	ctx context.Context, js jetstream.JetStream, consumer jetstream.Consumer, f follower, emit func(SSEEvent),
+) error {
 	iter, err := consumer.Messages(jetstream.PullHeartbeat(pullHeartbeat))
 	if err != nil {
 		emit(sseEvent(bus.StreamEventBase{Type: eventError, Error: fmt.Sprintf("Failed to consume: %v", err)}))
 		return err
 	}
 	defer iter.Stop()
-	return processMessages(ctx, startMessagePump(ctx, iter), f, emit)
+	watch, stopWatch := context.WithCancel(ctx)
+	defer stopWatch()
+	f.lost = watchLink(watch, js, resumeBound)
+	err = processMessages(ctx, startMessagePump(ctx, iter), f, emit)
+	if errors.Is(err, errNATSLost) {
+		emit(sseEvent(bus.StreamEventBase{Type: eventError, Error: fmt.Sprintf(
+			"The discussion stream was lost and did not come back: %v", err)}))
+	}
+	return err
 }
 
 // recoverConsumer creates a consumer that continues after stream sequence afterSeq (or
@@ -236,7 +300,7 @@ func recoverConsumer(
 	deadline := time.Now().Add(resumeBound)
 	pause := resumeFirstPause
 	for {
-		attempt, cancel := context.WithTimeout(ctx, resumeRetryMax)
+		attempt, cancel := context.WithTimeout(ctx, min(resumeRetryMax, max(time.Until(deadline), resumeFirstPause)))
 		consumer, err := js.CreateOrUpdateConsumer(attempt, streamName, cfg)
 		cancel()
 		if err == nil {
@@ -492,6 +556,8 @@ type follower struct {
 	dedup    *messageDeduper
 	activity *activityReporter
 	progress *streamProgress
+	// lost closes when NATS has been unreachable for resumeBound; nil never fires.
+	lost <-chan struct{}
 }
 
 // streamProgress is the last stream sequence a stream handled, where a recovered
@@ -527,6 +593,9 @@ func processMessages(ctx context.Context, msgCh <-chan jetstream.Msg, f follower
 
 		case <-activity.C:
 			f.activity.report(ctx, f.tf.threadID, emit)
+
+		case <-f.lost:
+			return errNATSLost
 
 		case msg, ok := <-msgCh:
 			if !ok {
