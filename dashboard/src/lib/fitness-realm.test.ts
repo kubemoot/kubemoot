@@ -63,6 +63,17 @@ describe('realmView', () => {
 		]);
 	});
 
+	it('warns when the time scale differs, and treats a missing scale as 1', () => {
+		const snap = (timeScale?: string) => ({ observedAt: 't', timeScale });
+		const prev = suite('prev', '2026-01-01T00:00:00Z', { realm: { digests: D, start: snap() } });
+		const same = suite('same', '2026-01-02T00:00:00Z', { realm: { digests: { ...D }, start: snap('1') } });
+		const slow = suite('slow', '2026-01-02T00:00:00Z', { realm: { digests: { ...D }, start: snap('2.5') } });
+		expect(realmView(same, [prev, same]).warnings).toEqual([]);
+		expect(realmView(slow, [prev, slow]).warnings).toEqual([
+			'realm differs from prev (timeScale): do not compare the scores'
+		]);
+	});
+
 	it('warns when the previous run recorded no realm', () => {
 		const prev = suite('prev', '2026-01-01T00:00:00Z');
 		const cur = suite('cur', '2026-01-02T00:00:00Z', { realm: { digests: D } });
