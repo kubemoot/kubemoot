@@ -31,6 +31,41 @@ Agent → MCPGateway → MCPServer
 This indirection means you can add or remove a tool server, or scale the gateway,
 without touching agent specs - the gateway rediscovers servers and re-aggregates tools.
 
+## How tools are scoped to their server
+
+A tool belongs to the MCPServer that offers it. The gateway keys every tool by the pair of
+server and name, and routes a call only to the server the tool came from. It never picks a
+server by the tool name alone, so two servers that offer the same name do not share calls.
+This matters most when one server holds a shared key and another holds each person's own
+access: a call meant for the person's server cannot reach the shared one.
+
+What an agent writes in `spec.enabledTools` decides which tool it means:
+
+- **`search`**, a bare name, works as it always has while exactly one server offers it.
+- **`oreilly-person-mcp/search`**, a server and a name, means that server's tool and no other.
+  Write it this way when two servers offer the same name.
+- When a bare name is offered by two or more servers, the agent is not given it and nothing is
+  called. The Agent's `ToolsResolved` condition says which servers offer the tool, and the
+  agent's failure signal says the same when it is asked to work. Name a server to fix it. The
+  operator never guesses one.
+
+What the model sees stays the plain name. The name changes only when two tools one agent can
+use share a name (an agent that lists no `enabledTools` and so receives every tool, or one that
+names both servers' tools): each of those is given as `<server>__<tool>`, for example
+`oreilly-mcp__search` and `oreilly-person-mcp__search`. The prefix is only the server's name,
+so it is the same on every turn. Before the call leaves the agent, the runtime removes the
+prefix and sends the server and the tool's own name to the gateway. An agent whose tools do
+not collide sees exactly the names it saw before, so crews and prompts do not change.
+
+A name in `disabledTools` turns off that tool on every server; `server/tool` turns off one
+server's tool.
+
+The gateway applies the same rule to its own MCP endpoint (`tools/list` and `tools/call`): a
+client sees `server__tool` only for a name two servers share, and a bare name two servers offer
+is refused with an error that lists them. `POST /tools/{name}/call` takes an optional `server`
+(the MCPServer's name) next to `arguments`; without it the tool must have one owner. The
+operator records the tool names each registered MCPServer offers in its `status.tools`.
+
 ## Keep an agent's tool set small
 
 Tool-calling reliability falls off as the tool count grows. A capable model handles

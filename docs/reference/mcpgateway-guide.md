@@ -263,6 +263,16 @@ A model sometimes sends an argument the tool server will always refuse, and a de
 
 Write the message in ADL and name the call that works instead, so the next attempt differs from the first.
 
+## Tools are keyed by server and name
+
+The gateway keeps each server's tools under the server's name and routes a `tools/call` by that pair, never by the tool name alone.
+
+- `POST /tools/{name}/call` takes an optional `server`, the registered name of the MCPServer, next to `arguments`. The call goes to that server only; a server that does not offer the tool answers `Tool not found`. Without `server`, the tool must be offered by exactly one server. A name several servers offer is refused with an error that lists them, and no server is called.
+- The MCP endpoint lists a tool under its own name, except that a name two servers offer is listed as `<server>__<tool>` for each. A `tools/call` takes either form: a bare name one server offers, or `<server>__<tool>`. The gateway sends the server the tool's own name, without the prefix. A bare name several servers offer is refused (`-32602`).
+- `GET /admin/tools` lists every tool with its `serverName`. The operator reads it on each reconcile and records each registered server's tool names in the MCPServer's `status.tools`, which an Agent's `ToolsResolved` condition is computed from.
+
+A caller that has several servers offering one tool name must name the server. The agent runtime does: an Agent's `enabledTools` entry `server/tool` becomes a call that names that server.
+
 ## Request metadata (_meta)
 
 MCP's `tools/call` carries per-request metadata in `params._meta`. The gateway forwards only the four keys listed below, on every route into a tool server: the MCP endpoint reads them from the `_meta` the caller sent, and `POST /tools/{name}/call` takes an optional `_meta` object next to `arguments`. It re-validates each value (`timeZone` must be a known IANA zone id of at most 64 characters, `localDateTime` an ISO local date-time with a four-digit year and no offset, `requestDate` an ISO date, `workspacePrefix` three plain name parts and a closing slash of at most 512 characters) and drops every other key and every value that fails its check, so a caller cannot pass other fields to a tool through `_meta`. A call with nothing left to forward carries no `_meta`. The gateway does not add values.

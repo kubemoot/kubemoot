@@ -291,7 +291,7 @@ crew's gateway and the operator to the server's port.
 | `ready` | bool | Server is accepting connections |
 | `endpoint` | string | Service endpoint URL |
 | `replicas` | int32 | Current ready replicas |
-| `tools` | []MCPTool | Discovered tool names and descriptions |
+| `tools` | []MCPTool | The tool names the gateway lists for this server, recorded by the MCPGateway controller on each reconcile of a Kubemoot gateway. An Agent's `ToolsResolved` condition is computed from them |
 | `discoverable` | bool | Registered with at least one gateway |
 | `registeredWith` | []RegistryStatus | Gateway registration details |
 | `conditions` | []Condition | `Ready`; `ImageResolved` on a managed server (False with the reason when `kubemootImage` cannot resolve); `DeprecatedNames` (True) on a managed server that still uses an old workspace name, with the names to change in its message: `kubemootImage: artifactAccess`, an `ARTIFACT_*` variable workspace-access reads, a pinned `artifact-access` image (which ignores `WORKSPACE_QUERY_ENGINE`), or an `emptyDirVolumes` mount at `/artifacts` on a workspace server; `CredentialReady` on an external server with `registry.authSecretRef`; `EgressEnforced` when the server sets `egress` and the operator generates network policies (False with reason `FQDNNotSupported` when the CNI cannot enforce `allowedHosts`, or `ServiceNotResolved` when an `allowedServices` entry has no Service, no pod selector or no matching port yet); `RuntimeClassAvailable` on a managed server that asks for a RuntimeClass (`True` when the class exists, `False` with reason `RuntimeClassMissing` and phase `Pending` when it does not) |
