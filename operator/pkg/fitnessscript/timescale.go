@@ -39,6 +39,17 @@ const (
 	// MaxTimeScale is the largest scale accepted; a larger one is a typing mistake.
 	MaxTimeScale = 1000.0
 
+	// MinTimeScale is the smallest scale accepted; a gate scaled below a thousandth
+	// of its reference limit is a typing mistake.
+	MinTimeScale = 0.001
+
+	// ReadinessWait is how long the runner waits for the crew's gateway to be ready,
+	// and StragglerWait how long it waits for a tool call's evidence to land. Both
+	// are safety nets that no time scale changes, and both count against an
+	// iteration's wall clock.
+	ReadinessWait = 120 * time.Second
+	StragglerWait = 30 * time.Second
+
 	// DefaultMaxDuration is the reference limit of a scenario that declares no
 	// MAX_DURATION.
 	DefaultMaxDuration = 120 * time.Second
@@ -65,8 +76,8 @@ func ParseTimeScale(raw string) (float64, error) {
 	if err != nil || math.IsInf(v, 0) || math.IsNaN(v) || v <= 0 {
 		return 0, fmt.Errorf("time scale %q must be greater than zero", raw)
 	}
-	if v > MaxTimeScale {
-		return 0, fmt.Errorf("time scale %q must be at most %g", raw, MaxTimeScale)
+	if v > MaxTimeScale || v < MinTimeScale {
+		return 0, fmt.Errorf("time scale %q must be between %g and %g", raw, MinTimeScale, MaxTimeScale)
 	}
 	return v, nil
 }
@@ -83,8 +94,25 @@ func CanonicalTimeScale(raw string) (string, error) {
 }
 
 // ScaleDuration multiplies a reference limit by the scale.
+// The result saturates at the longest duration instead of overflowing.
 func ScaleDuration(d time.Duration, scale float64) time.Duration {
-	return time.Duration(math.Round(float64(d) * scale))
+	f := math.Round(float64(d) * scale)
+	if f >= float64(math.MaxInt64) {
+		return time.Duration(math.MaxInt64)
+	}
+	return time.Duration(f)
+}
+
+// AddDurations sums durations, saturating at the longest duration.
+func AddDurations(ds ...time.Duration) time.Duration {
+	var sum time.Duration
+	for _, d := range ds {
+		if d > 0 && sum > time.Duration(math.MaxInt64)-d {
+			return time.Duration(math.MaxInt64)
+		}
+		sum += d
+	}
+	return sum
 }
 
 // ScaleSeconds multiplies a whole-second limit by the scale, rounding up so a
@@ -105,7 +133,7 @@ func ParseMaxDuration(raw string) (d time.Duration, ok bool) {
 		return 0, false
 	}
 	if d, err := time.ParseDuration(raw); err == nil {
-		return d, true
+		return d, d >= 0
 	}
 	parts := strings.Fields(strings.ToLower(raw))
 	for i, p := range parts {
@@ -117,7 +145,10 @@ func ParseMaxDuration(raw string) (d time.Duration, ok bool) {
 		if i+1 < len(parts) {
 			unit = parts[i+1]
 		}
-		return time.Duration(n) * unitDuration(unit), true
+		if n < 0 {
+			return 0, false
+		}
+		return mulSaturating(time.Duration(n), unitDuration(unit)), true
 	}
 	return 0, false
 }
@@ -175,4 +206,12 @@ func (ft FitnessTest) Scaled(scale float64) FitnessTest {
 		}
 	}
 	return out
+}
+
+// mulSaturating multiplies two non-negative durations without overflow.
+func mulSaturating(a, b time.Duration) time.Duration {
+	if a != 0 && b > time.Duration(math.MaxInt64)/a {
+		return time.Duration(math.MaxInt64)
+	}
+	return a * b
 }

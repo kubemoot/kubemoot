@@ -54,7 +54,7 @@ type CrewFitnessSpec struct {
 	// and "1" when that is unset. A run created by a suite gets the suite's scale.
 	// +optional
 	// +kubebuilder:validation:MaxLength=16
-	// +kubebuilder:validation:Pattern=`^(0*[1-9][0-9]*(\.[0-9]+)?|0+\.[0-9]*[1-9][0-9]*)$`
+	// +kubebuilder:validation:Pattern=`^(0*[1-9][0-9]*(\.[0-9]+)?|0+\.[0-9]{0,2}[1-9][0-9]*)$`
 	TimeScale string `json:"timeScale,omitempty"`
 }
 

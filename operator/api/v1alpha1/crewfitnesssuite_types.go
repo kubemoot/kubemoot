@@ -91,7 +91,7 @@ type CrewFitnessSuiteSpec struct {
 	// and "1" when that is unset. Every run of the suite gets the scale the suite resolved when it started (status.timeScale).
 	// +optional
 	// +kubebuilder:validation:MaxLength=16
-	// +kubebuilder:validation:Pattern=`^(0*[1-9][0-9]*(\.[0-9]+)?|0+\.[0-9]*[1-9][0-9]*)$`
+	// +kubebuilder:validation:Pattern=`^(0*[1-9][0-9]*(\.[0-9]+)?|0+\.[0-9]{0,2}[1-9][0-9]*)$`
 	TimeScale string `json:"timeScale,omitempty"`
 
 	// ArtifactRetention is the NATS Object Store TTL for the produced
