@@ -11,6 +11,8 @@ import (
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
 )
 
+const capToolCalling = "tool-calling"
+
 // Memory quantities the fixtures repeat.
 const (
 	oneGi = "1Gi"
@@ -227,5 +229,47 @@ func TestAnAbsentTimeScaleIsScaleOne(t *testing.T) {
 	}
 	if got := Drift(absent, one, 10); len(got) != 0 {
 		t.Errorf("no drift between absent and 1: %v", got)
+	}
+}
+
+func degradedSnapshot(missing, models []string) *kubemootv1alpha1.RealmSnapshot {
+	snap := &kubemootv1alpha1.RealmSnapshot{TrialIsolation: "PerTrial"}
+	if len(missing) > 0 {
+		snap.DegradedPlacements = []kubemootv1alpha1.RealmDegradedPlacement{{Agent: "tooler", Missing: missing, Models: models}}
+	}
+	return snap
+}
+
+func TestRunsWithAndWithoutADegradedPlacementAreNotComparable(t *testing.T) {
+	plain := DigestsOf(degradedSnapshot(nil, nil))
+	degraded := DigestsOf(degradedSnapshot([]string{capToolCalling}, []string{"qwen3:4b"}))
+	if got := DifferingParts(plain, degraded); len(got) != 1 || got[0] != PartPlacement {
+		t.Errorf("differing parts = %v, want [placement]", got)
+	}
+	other := DigestsOf(degradedSnapshot([]string{capToolCalling}, []string{"qwen3:8b"}))
+	if got := DifferingParts(degraded, other); len(got) != 1 || got[0] != PartPlacement {
+		t.Errorf("the model used is part of the placement: %v", got)
+	}
+	same := DigestsOf(degradedSnapshot([]string{capToolCalling}, []string{"qwen3:4b"}))
+	if got := DifferingParts(degraded, same); len(got) != 0 {
+		t.Errorf("the same degradation compares equal: %v", got)
+	}
+}
+
+func TestARunRecordedBeforeDegradedPlacementsReadsAsHavingNone(t *testing.T) {
+	old := DigestsOf(degradedSnapshot(nil, nil))
+	old.Placement = ""
+	if got := DifferingParts(old, DigestsOf(degradedSnapshot(nil, nil))); len(got) != 0 {
+		t.Errorf("an absent placement digest equals no degraded placement: %v", got)
+	}
+	if got := DifferingParts(old, DigestsOf(degradedSnapshot([]string{capToolCalling}, []string{"m"}))); len(got) != 1 {
+		t.Errorf("but not a degraded one: %v", got)
+	}
+}
+
+func TestDifferencesNameTheDegradedPlacement(t *testing.T) {
+	got := Differences(degradedSnapshot(nil, nil), degradedSnapshot([]string{capToolCalling}, []string{"m"}), 10)
+	if len(got) != 1 || !strings.Contains(got[0], "degraded placement") || !strings.Contains(got[0], capToolCalling) {
+		t.Errorf("differences = %v", got)
 	}
 }

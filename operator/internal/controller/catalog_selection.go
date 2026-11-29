@@ -268,6 +268,9 @@ type phaseScoring struct {
 	// points each earns; no abilities means the term is off.
 	Abilities     []string
 	AbilityWeight int64
+	// Required is the capabilities the phase's rule requires (hard constraints): what a
+	// candidate is measured against when no model meets them all.
+	Required []string
 }
 
 // newPhaseScoring derives the scoring of one phase for an agent. The ability term
@@ -275,7 +278,7 @@ type phaseScoring struct {
 // so an explicit rule is exactly what it says and an unmigrated crew scores as before.
 func newPhaseScoring(agent *aiv1alpha1.Agent, policy *aiv1alpha1.CrewSchedulingPolicy, rule *aiv1alpha1.SchedulingRule, mode string) phaseScoring {
 	bias, have := phaseQualityBias(agent, policy, rule)
-	sc := phaseScoring{Bias: bias, HaveBias: have}
+	sc := phaseScoring{Bias: bias, HaveBias: have, Required: requiredCapabilities(rule)}
 	if mode != catalogModeCluster || explicitPreference(rule) {
 		return sc
 	}

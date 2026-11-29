@@ -41,6 +41,7 @@ type realmInputs struct {
 	servers         []kubemootv1alpha1.ModelServer
 	models          []kubemootv1alpha1.Model
 	pods            []corev1.Pod
+	agents          []kubemootv1alpha1.Agent
 	suites          []kubemootv1alpha1.CrewFitnessSuite
 	runs            []kubemootv1alpha1.CrewFitness
 	now             metav1.Time
@@ -58,9 +59,28 @@ func buildRealmSnapshot(in realmInputs) *kubemootv1alpha1.RealmSnapshot {
 		ModelServers:    realmServers(scopeServers(in.servers, in.models, in.policies, in.suite.Spec.CrewRef)),
 		Agents:          realmAgents(in.pods, in.suite.Spec.CrewRef),
 	}
+	snap.DegradedPlacements = realmDegraded(in.agents)
 	snap.ResourceNotes = capStrings(fitnessrealm.ResourceNotes(snap.Agents), kubemootv1alpha1.MaxRealmNotes)
 	snap.ConcurrentSuites, snap.ConcurrentRuns = realmConcurrency(in.suite, in.suites, in.runs)
 	return snap
+}
+
+// realmDegraded lists the agents that ran on a model lacking a capability they asked for,
+// from the Agents' status, sorted by agent name. A run in which any did is not comparable
+// with one in which none did.
+func realmDegraded(agents []kubemootv1alpha1.Agent) []kubemootv1alpha1.RealmDegradedPlacement {
+	var out []kubemootv1alpha1.RealmDegradedPlacement
+	for i := range agents {
+		if d := agents[i].Status.Degraded; d != nil && agents[i].DeletionTimestamp.IsZero() {
+			out = append(out, kubemootv1alpha1.RealmDegradedPlacement{
+				Agent: agents[i].Name, Missing: d.Capabilities, Models: d.Models})
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Agent < out[j].Agent })
+	if len(out) > kubemootv1alpha1.MaxRealmDegraded {
+		out = out[:kubemootv1alpha1.MaxRealmDegraded]
+	}
+	return out
 }
 
 // effectiveIsolation is how the suite's trials were isolated.
@@ -334,6 +354,7 @@ func (r *CrewFitnessSuiteReconciler) collectRealm(ctx context.Context, suite *ku
 	var servers kubemootv1alpha1.ModelServerList
 	var models kubemootv1alpha1.ModelList
 	var pods corev1.PodList
+	var agents kubemootv1alpha1.AgentList
 	var suites kubemootv1alpha1.CrewFitnessSuiteList
 	var runs kubemootv1alpha1.CrewFitnessList
 	var policies kubemootv1alpha1.CrewSchedulingPolicyList
@@ -345,6 +366,7 @@ func (r *CrewFitnessSuiteReconciler) collectRealm(ctx context.Context, suite *ku
 		{"model servers", &servers, nil},
 		{"models", &models, nil},
 		{"pods", &pods, []client.ListOption{client.InNamespace(suite.Namespace), client.MatchingLabels{labelCrew: suite.Spec.CrewRef}}},
+		{"agents", &agents, []client.ListOption{client.InNamespace(suite.Namespace), client.MatchingLabels{labelCrew: suite.Spec.CrewRef}}},
 		{"fitness suites", &suites, nil},
 		{"fitness runs", &runs, nil},
 		{"scheduling policies", &policies, []client.ListOption{client.InNamespace(suite.Namespace)}},
@@ -356,6 +378,7 @@ func (r *CrewFitnessSuiteReconciler) collectRealm(ctx context.Context, suite *ku
 	}
 	in.servers, in.models, in.pods, in.suites, in.runs = servers.Items, models.Items, pods.Items, suites.Items, runs.Items
 	in.policies = policies.Items
+	in.agents = agents.Items
 	crew := &kubemootv1alpha1.Crew{}
 	if err := reader.Get(ctx, client.ObjectKey{Namespace: suite.Namespace, Name: suite.Spec.CrewRef}, crew); err != nil {
 		return nil, fmt.Errorf("reading the crew for the realm: %w", err)

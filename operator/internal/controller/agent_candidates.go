@@ -45,6 +45,9 @@ func preferFasterOf(rule *kubemootv1alpha1.SchedulingRule) int32 {
 type modelCandidate struct {
 	Model string `json:"model"`
 	Score int64  `json:"score"`
+	// Unmet is the capabilities the rule requires that the model lacks; absent when it
+	// has them all. A runtime that does not know the field calls the model as it is.
+	Unmet []string `json:"unmet,omitempty"`
 }
 
 // explicitPreference reports whether a rule states its own preference, with a
@@ -102,9 +105,18 @@ func matchesRequire(rule *kubemootv1alpha1.SchedulingRule, m *kubemootv1alpha1.M
 }
 
 // admittedModels are the Models a phase rule admits: Ready and satisfying the rule's
-// hard constraints. The candidate list and the judge's window both read it, so the
-// two cannot disagree about which models an agent may run.
+// hard constraints. When none does, every Ready Model is admitted (the rule degrades, see
+// capability_requirements.go). The candidate list and the judge's window both read it, so
+// the two cannot disagree about which models an agent may run.
 func admittedModels(rule *kubemootv1alpha1.SchedulingRule, models []kubemootv1alpha1.Model) []*kubemootv1alpha1.Model {
+	if out := readyModels(rule, models); len(out) > 0 || !degradable(rule) {
+		return out
+	}
+	return readyModels(relaxedRule(rule), models)
+}
+
+// readyModels are the Ready Models that satisfy the rule's hard constraints as they stand.
+func readyModels(rule *kubemootv1alpha1.SchedulingRule, models []kubemootv1alpha1.Model) []*kubemootv1alpha1.Model {
 	var out []*kubemootv1alpha1.Model
 	for i := range models {
 		if models[i].Status.Ready && matchesRequire(rule, &models[i]) {
@@ -121,25 +133,39 @@ func admittedModels(rule *kubemootv1alpha1.SchedulingRule, models []kubemootv1al
 // left to the runtime's per-call pick, which reads live server state, so the
 // list (and the Deployment env) stays stable while servers come and go.
 func rankedCandidates(bound string, rule *kubemootv1alpha1.SchedulingRule, models []kubemootv1alpha1.Model, sc phaseScoring) []modelCandidate {
-	best := map[string]int64{}
+	best := map[string]modelCandidate{}
 	for _, m := range admittedModels(rule, models) {
-		score := modelQualityScore(rule, m, sc)
-		if prev, seen := best[m.Spec.Model]; !seen || score > prev {
-			best[m.Spec.Model] = score
+		c := modelCandidate{Model: m.Spec.Model, Score: modelQualityScore(rule, m, sc),
+			Unmet: unmetCapabilities(sc.Required, m.Labels)}
+		if prev, seen := best[c.Model]; !seen || betterEntry(c, prev) {
+			best[c.Model] = c
 		}
 	}
 	out := make([]modelCandidate, 0, len(best))
-	for model, score := range best {
-		out = append(out, modelCandidate{Model: model, Score: score})
+	for _, c := range best {
+		out = append(out, c)
 	}
 	sort.Slice(out, func(i, j int) bool { return candidateLess(out[i], out[j], bound) })
 	return out
 }
 
-// candidateLess orders the bound model first, then higher scores, then names.
+// betterEntry says whether c is a better entry for its model than prev: fewer unmet
+// capabilities, then the higher score.
+func betterEntry(c, prev modelCandidate) bool {
+	if before, decided := fewerUnmet(c.Unmet, prev.Unmet); decided {
+		return before
+	}
+	return c.Score > prev.Score
+}
+
+// candidateLess orders the bound model first, then fewer unmet capabilities, then higher
+// scores, then names.
 func candidateLess(a, b modelCandidate, bound string) bool {
 	if (a.Model == bound) != (b.Model == bound) {
 		return a.Model == bound
+	}
+	if before, decided := fewerUnmet(a.Unmet, b.Unmet); decided {
+		return before
 	}
 	if a.Score != b.Score {
 		return a.Score > b.Score

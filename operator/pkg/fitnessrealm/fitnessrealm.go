@@ -33,6 +33,7 @@ const (
 	PartResources = "resources"
 	PartIsolation = "isolation"
 	PartTimeScale = "timeScale"
+	PartPlacement = "placement"
 )
 
 // DigestsOf hashes the comparable parts of a snapshot. Time, residency, memory in
@@ -49,7 +50,21 @@ func DigestsOf(s *kubemootv1alpha1.RealmSnapshot) *kubemootv1alpha1.RealmDigests
 		Resources: hashLines(resourceLines(s)),
 		Isolation: hashLines([]string{"trialIsolation=" + s.TrialIsolation}),
 		TimeScale: timeScaleDigest(s.TimeScale),
+		Placement: hashLines(placementLines(s)),
 	}
+}
+
+// placementLines is one line per degraded placement, sorted: the agent, what it lacked, and
+// the models it ran on. No degraded placement is no lines, so a run with none digests the
+// same as a run recorded before they were recorded.
+func placementLines(s *kubemootv1alpha1.RealmSnapshot) []string {
+	out := make([]string, 0, len(s.DegradedPlacements))
+	for _, d := range s.DegradedPlacements {
+		out = append(out, fmt.Sprintf("%s missing=%s models=%s", d.Agent,
+			strings.Join(d.Missing, ","), strings.Join(d.Models, ",")))
+	}
+	sort.Strings(out)
+	return out
 }
 
 // timeScaleDigest hashes a time scale. An absent scale is the default of 1, so a run
@@ -80,6 +95,7 @@ func DifferingParts(a, b *kubemootv1alpha1.RealmDigests) []string {
 		{PartResources, a.Resources, b.Resources},
 		{PartIsolation, a.Isolation, b.Isolation},
 		{PartTimeScale, orDefaultDigest(a.TimeScale), orDefaultDigest(b.TimeScale)},
+		{PartPlacement, orNoPlacement(a.Placement), orNoPlacement(b.Placement)},
 	} {
 		if p.a != p.b {
 			out = append(out, p.name)
@@ -93,6 +109,15 @@ func DifferingParts(a, b *kubemootv1alpha1.RealmDigests) []string {
 func orDefaultDigest(d string) string {
 	if d == "" {
 		return timeScaleDigest("")
+	}
+	return d
+}
+
+// orNoPlacement reads an absent placement digest as the digest of no degraded placement,
+// for a realm recorded before they were recorded.
+func orNoPlacement(d string) string {
+	if d == "" {
+		return hashLines(nil)
 	}
 	return d
 }
@@ -125,6 +150,7 @@ func differences(a, b *kubemootv1alpha1.RealmSnapshot, limit int, withResidency 
 	if x, y := normalizeTimeScale(a.TimeScale), normalizeTimeScale(b.TimeScale); x != y {
 		out = append(out, fmt.Sprintf("time scale: %s -> %s", x, y))
 	}
+	out = append(out, diffLines("degraded placement", placementLines(a), placementLines(b))...)
 	if withResidency {
 		out = append(out, diffLines("residency", residencyLines(a), residencyLines(b))...)
 	}

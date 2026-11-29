@@ -794,6 +794,13 @@ spec:
                           Models covers each model on each server: name, digest, quantization,
                           and context length.
                         type: string
+                      placement:
+                        description: |-
+                          Placement covers the degraded placements of the crew's agents (see
+                          RealmSnapshot.DegradedPlacements): a run in which an agent ran on a model that
+                          lacked a capability it asked for is not comparable with one in which it did not.
+                          Absent on a run recorded before degraded placements were recorded, which had none.
+                        type: string
                       resources:
                         description: Resources covers the requests and limits of the
                           crew's pods.
@@ -892,6 +899,40 @@ spec:
                           CrewVersion is the crew chart version from the crew's
                           kubemoot.ai/crew-version label; absent for a hand-applied crew.
                         type: string
+                      degradedPlacements:
+                        description: |-
+                          DegradedPlacements lists the agents of the crew that ran on a model lacking a
+                          capability they asked for, with the missing capabilities and the models used. Empty
+                          when every agent met its requirements.
+                        items:
+                          description: RealmDegradedPlacement is one agent that ran
+                            on a model lacking a capability it asked for.
+                          properties:
+                            agent:
+                              description: Agent is the agent's name.
+                              type: string
+                            missing:
+                              description: Missing is the capabilities no available
+                                model had for it.
+                              items:
+                                type: string
+                              type: array
+                              x-kubernetes-list-type: atomic
+                            models:
+                              description: Models is the models the agent's phases
+                                ran on.
+                              items:
+                                type: string
+                              type: array
+                              x-kubernetes-list-type: atomic
+                          required:
+                          - agent
+                          - missing
+                          - models
+                          type: object
+                        maxItems: 50
+                        type: array
+                        x-kubernetes-list-type: atomic
                       modelServers:
                         description: |-
                           ModelServers lists the model servers the crew's models can run on: those
@@ -1121,6 +1162,40 @@ spec:
                           CrewVersion is the crew chart version from the crew's
                           kubemoot.ai/crew-version label; absent for a hand-applied crew.
                         type: string
+                      degradedPlacements:
+                        description: |-
+                          DegradedPlacements lists the agents of the crew that ran on a model lacking a
+                          capability they asked for, with the missing capabilities and the models used. Empty
+                          when every agent met its requirements.
+                        items:
+                          description: RealmDegradedPlacement is one agent that ran
+                            on a model lacking a capability it asked for.
+                          properties:
+                            agent:
+                              description: Agent is the agent's name.
+                              type: string
+                            missing:
+                              description: Missing is the capabilities no available
+                                model had for it.
+                              items:
+                                type: string
+                              type: array
+                              x-kubernetes-list-type: atomic
+                            models:
+                              description: Models is the models the agent's phases
+                                ran on.
+                              items:
+                                type: string
+                              type: array
+                              x-kubernetes-list-type: atomic
+                          required:
+                          - agent
+                          - missing
+                          - models
+                          type: object
+                        maxItems: 50
+                        type: array
+                        x-kubernetes-list-type: atomic
                       modelServers:
                         description: |-
                           ModelServers lists the model servers the crew's models can run on: those
