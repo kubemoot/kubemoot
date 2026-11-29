@@ -98,7 +98,7 @@ log_ok "EmbeddingModel resource created"
 #
 log_section "Test 2: Wait for Available State"
 
-if wait_for "EmbeddingModel to be available" \
+if wait_for_scaled "EmbeddingModel to be available" \
     "kubectl get embeddingmodel $EMBEDDING_MODEL_NAME -n $NAMESPACE -o jsonpath='{.status.state}' | grep -qE 'Available'" 180; then
     log_ok "EmbeddingModel is available"
 else

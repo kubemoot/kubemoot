@@ -20,6 +20,9 @@ export NAMESPACE="${NAMESPACE:-kubemoot}"
 export OLLAMA_NAMESPACE="${OLLAMA_NAMESPACE:-ollama}"
 export TIMEOUT="${TIMEOUT:-120}"
 
+# shellcheck source=k8s/tests/lib-timescale.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib-timescale.sh"
+
 # Colors for output
 readonly RED='\033[0;31m'
 readonly GREEN='\033[0;32m'
@@ -80,6 +83,14 @@ wait_for() {
         fi
         sleep 2
     done
+}
+
+# wait_for for a time gate that measures the crew or its models: the timeout is a reference
+# value multiplied by the cluster's time scale. Args: description check_cmd reference_seconds
+wait_for_scaled() {
+    local scaled
+    scale_wait "$3" scaled
+    wait_for "$1" "$2" "$scaled"
 }
 
 #

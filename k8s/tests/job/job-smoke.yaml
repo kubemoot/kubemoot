@@ -24,6 +24,8 @@ spec:
           env:
             - name: SMOKE_CREW  # optional <namespace>/<crew> to ask; the workflow fills it in
               value: ""
+            - name: TIME_SCALE_REQUIRED  # the Job fails rather than guess the time scale when KubemootConfig cannot be read
+              value: "true"
           command: ["/bin/bash", "-c"]
           args:
             - |

@@ -20,6 +20,9 @@ echo ""
 echo "  Namespace: $NAMESPACE"
 echo ""
 
+# The time gates below are written for the reference platform; the cluster's scale multiplies them.
+resolve_time_scale
+
 # Pre-flight checks
 log_section "Pre-flight Checks"
 
@@ -94,8 +97,10 @@ log_section "Test 4: Crew Answers a Question"
 # A Ready crew that never answers must fail here, so the check asks a real question over
 # the bus (the dashboard's path) and through the request queue (the API's path) and waits
 # for the coordinator's synthesis. The wait ends on that message; ASK_TIMEOUT is only the
-# safety net.
-ASK_TIMEOUT="${ASK_TIMEOUT:-480}"
+# safety net. It is the reference value of the time gate, in seconds: the cluster's time scale
+# multiplies it, once per question. The Integration Test workflow sizes its wait from the same
+# SMOKE_ASK_REFERENCE, so the Job does not set ASK_TIMEOUT.
+ASK_TIMEOUT="${ASK_TIMEOUT:-$SMOKE_ASK_REFERENCE}"
 NATS_URL="${NATS_URL:-nats://nats.nats.svc.cluster.local:4222}"
 # Ask a crew that holds discussions (declared state: see first_discussion_crew), or the one
 # SMOKE_CREW=<namespace>/<crew> names.
@@ -112,8 +117,10 @@ elif ! command -v nats &>/dev/null; then
 else
     read -r CREW_NS CREW_NAME <<<"$CREW_TARGET"
     log_info "Asking crew $CREW_NS/$CREW_NAME over $NATS_URL"
+    ask_wait=""
     for how in bus queue; do
-        if result=$(ask_crew "$how" "$CREW_NS" "$CREW_NAME" "$NATS_URL" "$ASK_TIMEOUT"); then
+        scale_wait "$ASK_TIMEOUT" ask_wait
+        if result=$(ask_crew "$how" "$CREW_NS" "$CREW_NAME" "$NATS_URL" "$ask_wait"); then
             log_ok "Crew $CREW_NS/$CREW_NAME answered a question by the $how: $result"
         else
             log_fail "Crew $CREW_NS/$CREW_NAME did not answer a question by the $how: $result"

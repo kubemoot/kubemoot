@@ -184,7 +184,8 @@ crew's bus subject and one on its request queue, and waits for the coordinator's
 on each thread. A crew that stays silent fails the test with the thread id and the last
 message seen, and the test then sends a stop message so the thread
 does not stay active. The wait ends when the answer arrives; `ASK_TIMEOUT` (480 seconds by
-default) is a safety net. The post-deploy Integration Test runs this after every operator
+default) is a safety net. It is the reference value: the cluster's time scale multiplies it, and
+the log prints the wait applied (see [Timing gates and the time scale](../operating/timing-gates-and-the-time-scale/)). The post-deploy Integration Test runs this after every operator
 chart release, so a Ready crew that never answers can not pass.
 
 The smoke test also checks a ModelServer of any engine. It takes the first Ready ModelServer,

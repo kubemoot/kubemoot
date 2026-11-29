@@ -129,7 +129,7 @@ fi
 #
 log_section "Test 4: Wait for Available"
 
-if wait_for "Model to be available" \
+if wait_for_scaled "Model to be available" \
     "kubectl get model $MODEL_NAME -n $NAMESPACE -o jsonpath='{.status.state}' | grep -qE 'Available|Loaded'" 180; then
     log_ok "Model is available"
 else

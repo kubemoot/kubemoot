@@ -2,6 +2,11 @@
 # Helpers for the smoke test's "ask a crew a question" check. Sourced by test-smoke.sh;
 # the pure functions are tested by ask.test.sh. Needs jq (and, to talk to the bus, nats).
 
+# The reference time gate of one question, in seconds, before the time scale multiplies it
+# (lib-timescale.sh). The smoke test and the Integration Test workflow both read it.
+# shellcheck disable=SC2034  # read by test-smoke.sh and the Integration Test workflow
+SMOKE_ASK_REFERENCE=480
+
 # First Ready crew that holds discussions, as "<namespace> <crew>". Reads `kubectl get crews -A
 # -o json` on stdin; the file named by $1 holds `kubectl get agents -A -o json`. A crew holds
 # discussions when an Agent it owns has discussRole coordinator (the operator sets

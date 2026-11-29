@@ -88,7 +88,7 @@ EOF
 
 log_ok "EmbeddingModel created"
 
-if wait_for "EmbeddingModel to be ready" \
+if wait_for_scaled "EmbeddingModel to be ready" \
     "kubectl get embeddingmodel $EMBEDDING_MODEL_NAME -n $NAMESPACE -o jsonpath='{.status.ready}' | grep -q 'true'" 120; then
     log_ok "EmbeddingModel is ready"
 else
