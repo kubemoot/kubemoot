@@ -39,11 +39,23 @@ func verifyConcurrently(t *testing.T, v *ServiceTokenVerifier, svc *service, tok
 	}
 	started.Wait()
 	if svc.gate != nil {
-		time.Sleep(50 * time.Millisecond) // let the requests reach the verifier before the answer
+		svc.awaitCall(t) // the first request is at the service; the others join its flight or read its cached answer
 		close(svc.gate)
 	}
 	done.Wait()
 	return errs
+}
+
+// awaitCall waits until a call has reached the service, where the gate holds it.
+func (s *service) awaitCall(t *testing.T) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for s.calls.Load() == 0 {
+		if time.Now().After(deadline) {
+			t.Fatal("no request reached the service")
+		}
+		time.Sleep(time.Millisecond)
+	}
 }
 
 func repeat(token string, n int) []string {
@@ -83,7 +95,7 @@ func TestEachConcurrentRequestGetsItsOwnTokenBack(t *testing.T) {
 			ids[i], _ = v.Verify(bearer(token))
 		}()
 	}
-	time.Sleep(50 * time.Millisecond)
+	svc.awaitCall(t)
 	close(svc.gate)
 	wg.Wait()
 	for i, id := range ids {

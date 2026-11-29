@@ -42,7 +42,7 @@ func TestDispatchScenario_ReadsDelayedSynthesis(t *testing.T) {
 		if fl != nil {
 			fl.Flush()
 		}
-		time.Sleep(300 * time.Millisecond) // slow judge
+		time.Sleep(300 * time.Millisecond) // the behavior under test: a judge slower than the first event
 		_, _ = w.Write([]byte("data: {\"type\":\"synthesis\",\"content\":\"{\\\"scores\\\":[{\\\"index\\\":0,\\\"score\\\":0.9}],\\\"total\\\":1}\"}\n\n"))
 		_, _ = w.Write([]byte("data: {\"type\":\"done\"}\n\n"))
 		if fl != nil {
@@ -75,7 +75,7 @@ func TestDispatchScenario_ContextDeadlineReturnsError(t *testing.T) {
 		if fl, ok := w.(http.Flusher); ok {
 			fl.Flush()
 		}
-		time.Sleep(2 * time.Second) // never synthesizes before the ctx deadline
+		<-r.Context().Done() // never synthesizes: the client's deadline ends the wait
 	}))
 	defer srv.Close()
 
