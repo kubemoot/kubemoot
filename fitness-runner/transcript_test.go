@@ -88,7 +88,7 @@ func TestRunOutcomeMarshalsTranscript(t *testing.T) {
 		DurationMs:     1234,
 		Events: []SignalEvent{
 			{Type: "phase", Agent: "k8s-workloads", Status: "evaluating", GPU: "rtx-5090"},
-			{Type: "finding", Agent: "k8s-workloads", Signal: "agree", Summary: "47/49 running"},
+			{Type: "finding", Agent: "k8s-workloads", Signal: signalAgree, Summary: "47/49 running"},
 			{Type: sseSynthesis, Content: "All healthy.", ThreadID: testThreadID},
 		},
 	}
@@ -106,7 +106,7 @@ func TestRunOutcomeMarshalsTranscript(t *testing.T) {
 	if back.ThreadID != testThreadID || back.DurationMs != 1234 {
 		t.Errorf("metadata round-trip lost: %+v", back)
 	}
-	if back.Events[1].Signal != "agree" {
+	if back.Events[1].Signal != signalAgree {
 		t.Errorf("event detail lost: %+v", back.Events[1])
 	}
 }

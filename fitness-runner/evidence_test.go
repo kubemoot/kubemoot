@@ -298,7 +298,7 @@ func realRun(question, answer string) *RunOutcome {
 		Events: []SignalEvent{
 			{Type: evFinding, Agent: "k8s-nodes", Content: "[CALL key=k8s-nodes/001-resources_list tool=resources_list]"},
 			{Type: "synthesis", Content: answer},
-			{Type: "done"},
+			{Type: evDone},
 		},
 	}
 }

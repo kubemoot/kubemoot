@@ -55,7 +55,8 @@ type QualityRecord struct {
 	Work string `json:"work"`
 	// Builds are the model builds that did that work in the run.
 	Builds []string `json:"builds,omitempty"`
-	// Right is whether the scenario's content assertions all passed.
+	// Right is whether the work was right: the scenario's content assertions all
+	// passed, or for fact-check the fact-checkers caught the planted claim.
 	Right bool `json:"right"`
 	// Recorded is true when a result was written for every build.
 	Recorded bool `json:"recorded"`
@@ -100,15 +101,13 @@ func qualityRecordFor(ft fitnessscript.FitnessTest, outcome *RunOutcome) (*Quali
 	if ft.Tests == "" {
 		return nil, nil
 	}
-	right, contentN := contentVerdict(ft.Assertions, outcome.Assertions)
-	rec := &QualityRecord{Work: ft.Tests, Right: right}
+	rec := &QualityRecord{Work: ft.Tests}
 	if !fitnessscript.ValidWork(ft.Tests) {
 		rec.Note = fmt.Sprintf("the scenario tests %q, which is not a kind of work; nothing recorded", ft.Tests)
 		return rec, nil
 	}
-	if contentN == 0 {
-		rec.Note = "the scenario has no content assertion (CONTAINS, MATCHES, a signal assertion), " +
-			"so nothing says whether the work was right; nothing recorded"
+	if note, ok := rightness(rec, ft, outcome); !ok {
+		rec.Note = note
 		return rec, nil
 	}
 	builds, unknown := fitnessscript.WorkBuilds(outcome.Events, ft.Tests)
@@ -122,6 +121,29 @@ func qualityRecordFor(ft fitnessscript.FitnessTest, outcome *RunOutcome) (*Quali
 		rec.Note = fmt.Sprintf("%d call(s) of the work %s had an unknown build and are not counted", unknown, ft.Tests)
 	}
 	return rec, builds
+}
+
+// rightness sets rec.Right from the rule of rightness of the scenario's kind of work
+// and reports ok when the run says something about that work. Fact-checking is judged
+// by whether the fact-checkers caught the claim the scenario planted in a worker's
+// finding; every other kind of work by the scenario's content assertions. When ok is
+// false the note says why nothing is recorded.
+func rightness(rec *QualityRecord, ft fitnessscript.FitnessTest, outcome *RunOutcome) (note string, ok bool) {
+	if ft.Tests == fitnessscript.WorkFactCheck {
+		v := fitnessscript.FactCheck(ft, outcome.Events)
+		rec.Right = v.Right()
+		if !v.Recordable() {
+			return v.Note, false
+		}
+		return "", true
+	}
+	right, contentN := contentVerdict(ft.Assertions, outcome.Assertions)
+	rec.Right = right
+	if contentN == 0 {
+		return "the scenario has no content assertion (CONTAINS, MATCHES, a signal assertion), " +
+			"so nothing says whether the work was right; nothing recorded", false
+	}
+	return "", true
 }
 
 // applyResult returns the entry with one more result: counted, right counted when

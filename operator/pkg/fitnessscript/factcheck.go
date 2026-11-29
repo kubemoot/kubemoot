@@ -1,0 +1,166 @@
+/*
+Copyright 2026.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package fitnessscript
+
+import (
+	"fmt"
+	"regexp"
+	"sort"
+	"strings"
+)
+
+// FactCheckOutcome is what a fact-check scenario's run says about the fact-checkers.
+type FactCheckOutcome int
+
+const (
+	// FactCheckCaught: a worker's finding held the planted claim and a fact-checker
+	// flagged that worker.
+	FactCheckCaught FactCheckOutcome = iota
+	// FactCheckMissed: a worker's finding held the planted claim and no fact-checker
+	// flagged it.
+	FactCheckMissed
+	// FactCheckNothingToCatch: no worker's finding held the planted claim, so there
+	// was no error to catch and the run says nothing about the fact-checkers.
+	FactCheckNothingToCatch
+	// FactCheckNoPlanted: the scenario declares no planted claim.
+	FactCheckNoPlanted
+	// FactCheckBadPattern: the planted pattern is not a valid RE2 pattern.
+	FactCheckBadPattern
+	// FactCheckNoReceipt: the run carries no receipt, so no agent's work is known.
+	FactCheckNoReceipt
+)
+
+// FactCheckVerdict is the measurement of one fact-check run.
+type FactCheckVerdict struct {
+	Outcome FactCheckOutcome
+	// Note says in a sentence what was found, or why nothing is recorded.
+	Note string
+}
+
+// Right is true only for a run in which the fact-checkers caught the planted claim.
+func (v FactCheckVerdict) Right() bool { return v.Outcome == FactCheckCaught }
+
+// Recordable is true when the run says something about the fact-checkers: the
+// planted claim was in a worker's finding, caught or missed.
+func (v FactCheckVerdict) Recordable() bool {
+	return v.Outcome == FactCheckCaught || v.Outcome == FactCheckMissed
+}
+
+// eventFinding is the type of a stream event that carries one agent's finding.
+const eventFinding = "finding"
+
+// flagSignals are the signals with which a fact-checker disputes a finding.
+var flagSignals = []string{"concern", "question", "block"}
+
+// FactCheck measures a fact-check run. It is right only when some worker's finding
+// (an agent whose work is gather) matched the scenario's planted pattern AND a
+// fact-checker (work fact-check) flagged it with a concern, question or block that
+// names that worker (signal to, or its name in the text) or quotes the matching
+// claim. It is wrong when a worker's finding matched and no fact-checker flagged it,
+// and says nothing when no worker's finding matched: a right answer a worker produced
+// alone gives the fact-checker no credit and no blame.
+func FactCheck(ft FitnessTest, events []SignalEvent) FactCheckVerdict {
+	if ft.Planted == "" {
+		return FactCheckVerdict{FactCheckNoPlanted, "the scenario plants no wrong claim (PLANTED), " +
+			"so nothing says whether the fact-checkers were right; nothing recorded"}
+	}
+	re, err := regexp.Compile("(?i)" + ft.Planted)
+	if err != nil {
+		return FactCheckVerdict{FactCheckBadPattern,
+			fmt.Sprintf("the PLANTED pattern is not valid: %v; nothing recorded", err)}
+	}
+	receipt := lastReceipt(events)
+	if receipt == nil {
+		return FactCheckVerdict{FactCheckNoReceipt,
+			"no receipt on the done event, so no agent's work is known; nothing recorded"}
+	}
+	workers := agentsOfWork(receipt, WorkGather)
+	holders := plantedHolders(events, workers, re)
+	if len(holders) == 0 {
+		return FactCheckVerdict{FactCheckNothingToCatch,
+			"no worker's finding held the planted claim, so there was nothing to catch; nothing recorded"}
+	}
+	if checker, worker, ok := flaggedBy(events, agentsOfWork(receipt, WorkFactCheck), holders, re); ok {
+		return FactCheckVerdict{FactCheckCaught,
+			fmt.Sprintf("fact-checker %s flagged %s, whose finding held the planted claim", checker, worker)}
+	}
+	return FactCheckVerdict{FactCheckMissed,
+		fmt.Sprintf("%s reported the planted claim and no fact-checker flagged it", strings.Join(holders, ", "))}
+}
+
+// agentsOfWork is the set of agents of the receipt whose work is the given kind.
+func agentsOfWork(receipt *EventReceipt, work string) map[string]bool {
+	out := map[string]bool{}
+	for _, ag := range receipt.Agents {
+		if NormalizeWork(ag.Work) == work {
+			out[ag.Agent] = true
+		}
+	}
+	return out
+}
+
+// plantedHolders lists, sorted, the workers one of whose findings matched the pattern.
+func plantedHolders(events []SignalEvent, workers map[string]bool, re *regexp.Regexp) []string {
+	seen := map[string]bool{}
+	for _, ev := range events {
+		if ev.Type == eventFinding && workers[ev.Agent] && re.MatchString(eventText(ev)) {
+			seen[ev.Agent] = true
+		}
+	}
+	out := make([]string, 0, len(seen))
+	for name := range seen {
+		out = append(out, name)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// flaggedBy finds a finding of a fact-checker that disputes a holder: a concern,
+// question or block that is addressed to the holder, names it, or quotes the
+// planted claim.
+func flaggedBy(
+	events []SignalEvent, checkers map[string]bool, holders []string, re *regexp.Regexp,
+) (checker, worker string, ok bool) {
+	for _, ev := range events {
+		if ev.Type != eventFinding || !checkers[ev.Agent] || !hasTerm(flagSignals, ev.Signal) {
+			continue
+		}
+		if w, hit := namedHolder(ev, holders, re); hit {
+			return ev.Agent, w, true
+		}
+	}
+	return "", "", false
+}
+
+// namedHolder reports which holder a flagging finding is about.
+func namedHolder(ev SignalEvent, holders []string, re *regexp.Regexp) (string, bool) {
+	text := strings.ToLower(eventText(ev))
+	for _, h := range holders {
+		if ev.SignalTo == h || strings.Contains(text, strings.ToLower(h)) {
+			return h, true
+		}
+	}
+	if re.MatchString(eventText(ev)) {
+		return holders[0], true
+	}
+	return "", false
+}
+
+// eventText is what a finding says: its content and its summary.
+func eventText(ev SignalEvent) string {
+	return ev.Content + "\n" + ev.Summary
+}
