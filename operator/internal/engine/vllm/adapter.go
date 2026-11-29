@@ -120,6 +120,9 @@ func serverFor(spec aiv1alpha1.ModelServerSpec, model string) (aiv1alpha1.VLLMSe
 // room; a server that does not answer holds nothing and is left alone. A model whose server is already
 // awake, or has no sleep endpoints, needs nothing.
 func (a *Adapter) Ready(ctx context.Context, spec aiv1alpha1.ModelServerSpec, model string) error {
+	if !spec.IsSwappable() {
+		return nil // a fixed model stays as its owner left it: Kubemoot never sleeps or wakes it
+	}
 	target, err := serverFor(spec, model)
 	if err != nil {
 		return err
@@ -149,6 +152,9 @@ func (a *Adapter) Ready(ctx context.Context, spec aiv1alpha1.ModelServerSpec, mo
 // Release puts the server of model to sleep at the server's sleep level. A
 // server already asleep is left as it is.
 func (a *Adapter) Release(ctx context.Context, spec aiv1alpha1.ModelServerSpec, model string) error {
+	if !spec.IsSwappable() {
+		return nil // a fixed model stays resident
+	}
 	target, err := serverFor(spec, model)
 	if err != nil {
 		return err

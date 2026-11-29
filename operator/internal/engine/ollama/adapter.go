@@ -125,6 +125,9 @@ func (a *Adapter) Ready(ctx context.Context, spec aiv1alpha1.ModelServerSpec, mo
 
 // Release unloads model at once with keep_alive 0.
 func (a *Adapter) Release(ctx context.Context, spec aiv1alpha1.ModelServerSpec, model string) error {
+	if !spec.IsSwappable() {
+		return nil // a fixed model stays resident: it is never unloaded
+	}
 	return a.generate(ctx, spec.Endpoint, map[string]any{keyModel: model, "keep_alive": 0})
 }
 

@@ -257,3 +257,17 @@ func TestListersTellStatusDecodeAndTransportFailuresApart(t *testing.T) {
 		t.Errorf("want a transport error, got %v", err)
 	}
 }
+
+func TestAFixedServerNeverUnloadsItsModel(t *testing.T) {
+	srv, generated := fakeOllama(t, `{"models":[]}`, `{"models":[]}`)
+	off := false
+	spec := specAt(srv.URL)
+	spec.Swappable = &off
+	spec.PinnedModel = modelTag
+	if err := New(srv.Client()).Release(context.Background(), spec, modelTag); err != nil {
+		t.Fatal(err)
+	}
+	if len(*generated) != 0 {
+		t.Errorf("a fixed model is never unloaded, got %v", *generated)
+	}
+}

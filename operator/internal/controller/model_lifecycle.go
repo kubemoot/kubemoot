@@ -138,12 +138,9 @@ func (s *ModelLifecycleServer) respond(ctx context.Context, m *nats.Msg) {
 
 // Handle carries out one request and returns the reply to send.
 func (s *ModelLifecycleServer) Handle(ctx context.Context, subject string, data []byte) bus.ModelLifecycleReply {
-	var req bus.ModelLifecycleRequest
-	if err := json.Unmarshal(data, &req); err != nil {
-		return failed("the request is not a ModelLifecycleRequest: " + err.Error())
-	}
-	if req.Model == "" || (req.Action != bus.ModelLifecycleRequestActionReady && req.Action != bus.ModelLifecycleRequestActionRelease) {
-		return failed("the request needs a model and an action of ready or release")
+	req, err := parseLifecycleRequest(data)
+	if err != nil {
+		return failed(err.Error())
 	}
 	server, err := s.serverFor(ctx, strings.TrimPrefix(subject, bus.ModelLifecycleSubjectPrefix))
 	if err != nil {
@@ -151,6 +148,9 @@ func (s *ModelLifecycleServer) Handle(ctx context.Context, subject string, data 
 	}
 	if server.Spec.Type != aiv1alpha1.ServerTypeVLLM {
 		return failed(fmt.Sprintf("server %s is %q: only engines that put models to sleep take lifecycle requests", server.Name, server.Spec.Type))
+	}
+	if !server.Spec.IsSwappable() {
+		return fixedModelReply(server, req)
 	}
 	// The safety limit covers the wait for the server's lock as well as the work, so a
 	// request queued behind a stuck wake ends before its asker gives up.
@@ -168,6 +168,29 @@ func (s *ModelLifecycleServer) Handle(ctx context.Context, subject string, data 
 	}
 	defer release()
 	return s.carryOut(ctx, server, req)
+}
+
+// parseLifecycleRequest decodes a request and checks it names a model and a known action.
+func parseLifecycleRequest(data []byte) (bus.ModelLifecycleRequest, error) {
+	var req bus.ModelLifecycleRequest
+	if err := json.Unmarshal(data, &req); err != nil {
+		return req, errors.New("the request is not a ModelLifecycleRequest: " + err.Error())
+	}
+	if req.Model == "" || (req.Action != bus.ModelLifecycleRequestActionReady && req.Action != bus.ModelLifecycleRequestActionRelease) {
+		return req, errors.New("the request needs a model and an action of ready or release")
+	}
+	return req, nil
+}
+
+// fixedModelReply answers a request for a server with swappable: false without touching
+// the engine: the server never sleeps or wakes a model, so there is nothing to carry out
+// and nothing to wait for. A request for a model the server does not offer fails, so a
+// call is never placed on a model the owner did not fix there.
+func fixedModelReply(server *aiv1alpha1.ModelServer, req bus.ModelLifecycleRequest) bus.ModelLifecycleReply {
+	if !server.OffersModel(req.Model) {
+		return failed(fmt.Sprintf("server %s serves a fixed model (swappable: false) and does not offer %q", server.Name, req.Model))
+	}
+	return bus.ModelLifecycleReply{Ok: true, State: bus.ModelLifecycleReplyState(engine.StateAwake)}
 }
 
 func (s *ModelLifecycleServer) safetyLimit() time.Duration {
