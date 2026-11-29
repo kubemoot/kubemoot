@@ -255,7 +255,7 @@ spec:
                           Default false.
                         type: boolean
                       placementPolicy:
-                        default: algorithm
+                        default: learned
                         description: |-
                           PlacementPolicy is the realm default for how agents decide where each
                           model call runs: "algorithm" (the hand-written placement order),
@@ -332,7 +332,7 @@ spec:
                       a cluster with slow accelerators, below 1 on a fast one, so the same
                       scenarios test fairly on either.
                     maxLength: 16
-                    pattern: ^(0*[1-9][0-9]*(\.[0-9]+)?|0+\.[0-9]{0,2}[1-9][0-9]*)$
+                    pattern: ^(auto|0*[1-9][0-9]*(\.[0-9]+)?|0+\.[0-9]{0,2}[1-9][0-9]*)$
                     type: string
                 type: object
               images:
@@ -440,9 +440,27 @@ spec:
                   default (spec.fitness.timeScale overrides it for fitness, a suite's or a run's own
                   spec.timeScale overrides both) and the integration tests scale their answer waits
                   by it. Internal safety timeouts of the operator and runtime are not scaled.
+
+                  "auto" derives the scale from what the cluster measured: spec.timeScaleReference
+                  over the median generation speed of the models the catalog serves, kept within the
+                  bounds a scale may have. The operator publishes the value it derived in
+                  status.effectiveTimeScale, and every reader (the fitness controllers and the shell
+                  test scripts) uses that one value. With no measured speed the scale is 1.
                 maxLength: 16
-                pattern: ^(0*[1-9][0-9]*(\.[0-9]+)?|0+\.[0-9]{0,2}[1-9][0-9]*)$
+                pattern: ^(auto|0*[1-9][0-9]*(\.[0-9]+)?|0+\.[0-9]{0,2}[1-9][0-9]*)$
                 type: string
+              timeScaleReference:
+                default: 78
+                description: |-
+                  TimeScaleReference is the generation speed, in tokens per second, that a time scale
+                  of 1 stands for, used when a time scale is "auto". The default, 78, is the median of
+                  the generation speeds calibration recorded for the three models the reference platform
+                  serves (an RTX 5090 with 32 GB and an RTX 4090 with 24 GB): 25, 78 and 100 tokens per
+                  second. A cluster whose models generate at half this speed gets a scale of 2.
+                format: int32
+                maximum: 100000
+                minimum: 1
+                type: integer
               workspace:
                 description: Workspace configures the discussion workspace cluster-wide.
                 properties:
@@ -473,6 +491,11 @@ spec:
           status:
             description: KubemootConfigStatus defines the observed state of KubemootConfig
             properties:
+              autoTimeScale:
+                description: |-
+                  AutoTimeScale is the scale "auto" resolves to now, whether spec.timeScale or a
+                  fitness override asks for it. Empty until the operator has derived it.
+                type: string
               conditions:
                 description: Conditions represent the latest available observations
                 items:
@@ -530,6 +553,13 @@ spec:
                   - type
                   type: object
                 type: array
+              effectiveTimeScale:
+                description: |-
+                  EffectiveTimeScale is the time scale in force cluster-wide: spec.timeScale, or the
+                  scale derived from measured generation speeds when that is "auto". The fitness
+                  controllers and the shell test scripts read this one value instead of deriving it
+                  again.
+                type: string
               lastUpdated:
                 description: LastUpdated is the timestamp of the last configuration
                   update
@@ -547,6 +577,12 @@ spec:
                   Release is the Kubemoot release this cluster runs: the version of the operator
                   chart, which the operator learns from what the chart build stamped. Empty until
                   an operator that reports it has reconciled this object.
+                type: string
+              timeScaleNote:
+                description: |-
+                  TimeScaleNote says what the derived scale rests on when that is more than the
+                  measured speeds: no model has a measured speed yet (the scale is then 1), or the
+                  derived value was held to the bounds a scale may have.
                 type: string
             type: object
         type: object

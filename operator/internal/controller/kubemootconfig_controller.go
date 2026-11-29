@@ -52,6 +52,7 @@ type KubemootConfigReconciler struct {
 // +kubebuilder:rbac:groups=kubemoot.ai,resources=kubemootconfigs,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=kubemoot.ai,resources=kubemootconfigs/status,verbs=get;update;patch
 // +kubebuilder:rbac:groups=kubemoot.ai,resources=kubemootconfigs/finalizers,verbs=update
+// +kubebuilder:rbac:groups=kubemoot.ai,resources=modelservers,verbs=get;list;watch
 
 // Reconcile handles KubemootConfig reconciliation
 // This controller is responsible for:
@@ -93,12 +94,15 @@ func (r *KubemootConfigReconciler) Reconcile(ctx context.Context, req ctrl.Reque
 	// Write the status only when something in it changes, so the write that follows
 	// a reconcile never leads to another one that rewrites the same values.
 	patch := client.MergeFrom(config.DeepCopy())
-	if r.markLoaded(config, metav1.Now()) {
+	loaded := r.markLoaded(config, metav1.Now())
+	if publishTimeScale(config, r.listServers(ctx)) || loaded {
 		if err := r.Status().Patch(ctx, config, patch); err != nil {
 			log.Error(err, "Failed to update KubemootConfig status")
 			return ctrl.Result{}, err
 		}
 	}
+	// The cache holds the status too, so the fitness controllers resolve "auto" from it.
+	r.ConfigCache.Update(config)
 
 	log.Info("KubemootConfig cache updated successfully")
 	return ctrl.Result{}, nil
@@ -133,9 +137,12 @@ func (r *KubemootConfigReconciler) markLoaded(config *kubemootv1alpha1.KubemootC
 
 // SetupWithManager sets up the controller with the Manager.
 func (r *KubemootConfigReconciler) SetupWithManager(mgr ctrl.Manager) error {
+	serverObj, serverHandler := watchServerSpeeds()
 	return ctrl.NewControllerManagedBy(mgr).
 		// Status-only updates (the reconciler's own) do not queue another pass.
 		For(&kubemootv1alpha1.KubemootConfig{}, builder.WithPredicates(predicate.GenerationChangedPredicate{})).
+		// A server's measured speeds are what "auto" rests on: derive again when they change.
+		Watches(serverObj, serverHandler, builder.WithPredicates(calibratedSpeedsChanged)).
 		Named("kubemootconfig").
 		Complete(r)
 }
