@@ -82,22 +82,24 @@ the chart sets itself.
 {{- range $arg := ($m.args | default list) -}}
 {{- $args = append $args (toString $arg) -}}
 {{- end -}}
-{{- $out = append $out (dict "name" $name "repo" $m.repo "revision" $m.revision "port" $port "args" $args "parameters" ($m.parameters | default "" | toString) "capabilities" ($m.capabilities | default list)) -}}
+{{- $out = append $out (dict "name" $name "repo" $m.repo "revision" $m.revision "quantization" ($m.quantization | default "" | toString) "port" $port "args" $args "parameters" ($m.parameters | default "" | toString) "capabilities" ($m.capabilities | default list)) -}}
 {{- end -}}
 {{- toJson $out -}}
 {{- end -}}
 
 {{/*
 What Kubemoot's operator reads from the Service to know each model without a Model
-object: a JSON list of {name, parameters, capabilities}, in served-name order. A model
-declares nothing it did not set. It lives on the Service, not in the launcher's
+object: a JSON list of {name, repo, revision, quantization, parameters, capabilities}, in
+served-name order: the build of each model (repo and revision are required, quantization
+is optional) and what the values declare about it. A model declares nothing it did not set. It lives on the Service, not in the launcher's
 ConfigMap, so changing it never rolls the pod.
 */}}
 {{- define "kubemoot-vllm.catalog" -}}
 {{- $servers := include "kubemoot-vllm.servers" . | fromJsonArray -}}
 {{- $out := list -}}
 {{- range $s := $servers -}}
-{{- $e := dict "name" $s.name -}}
+{{- $e := dict "name" $s.name "repo" $s.repo "revision" $s.revision -}}
+{{- if $s.quantization -}}{{- $_ := set $e "quantization" $s.quantization -}}{{- end -}}
 {{- if $s.parameters -}}{{- $_ := set $e "parameters" $s.parameters -}}{{- end -}}
 {{- if $s.capabilities -}}{{- $_ := set $e "capabilities" $s.capabilities -}}{{- end -}}
 {{- $out = append $out $e -}}
