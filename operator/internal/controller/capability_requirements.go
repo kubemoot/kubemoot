@@ -26,23 +26,54 @@ import (
 // required capabilities it has. The runtime reads each candidate's unmet list and ranks
 // by the same count; testdata/degraded-candidates.json holds the cases both sides read.
 
-// requiredCapabilities is the sorted, distinct capability names the rule's Require and
-// RequireExpressions ask for as "true".
+// sizeRequirementPrefix starts the token of a required size in the list of requirements and
+// of unmet requirements: "size:large" means a model of at least the large class. The runtime
+// shows it as "a model of at least large"; testdata/degraded-candidates.json holds the wording.
+const sizeRequirementPrefix = "size:"
+
+// sizeRank orders the size classes: small, medium, large; 0 for a model with none.
+func sizeRank(size string) int {
+	switch size {
+	case aiv1alpha1.SizeSmall:
+		return 1
+	case aiv1alpha1.SizeMedium:
+		return 2
+	case aiv1alpha1.SizeLarge:
+		return 3
+	}
+	return 0
+}
+
+// requiredCapabilities is the sorted, distinct requirements the rule's Require and
+// RequireExpressions make that a model can lack and still run: each capability it asks for as
+// "true", and the smallest size class it allows ("size:<class>", a model of at least that
+// class). A context window requirement is not one: a prompt that does not fit fails outright.
 func requiredCapabilities(rule *aiv1alpha1.SchedulingRule) []string {
 	if rule == nil {
 		return nil
 	}
 	set := map[string]bool{}
+	sizes := newSizeFloor()
 	if rule.Require != nil {
 		for k, v := range rule.Require.MatchLabels {
 			addCapability(set, k, v == valueTrue)
+			sizes.allow(k, []string{v})
 		}
 		for _, e := range rule.Require.MatchExpressions {
 			addCapability(set, e.Key, selectorWantsTrue(e))
+			if e.Operator == metav1.LabelSelectorOpIn {
+				sizes.allow(e.Key, e.Values)
+			}
 		}
 	}
 	for _, e := range rule.RequireExpressions {
 		addCapability(set, e.Key, expressionWantsTrue(e))
+		if e.Operator == corev1.NodeSelectorOpIn {
+			sizes.allow(e.Key, e.Values)
+		}
+	}
+	if sizes.class != "" {
+		set[sizeRequirementPrefix+sizes.class] = true
 	}
 	out := make([]string, 0, len(set))
 	for name := range set {
@@ -50,6 +81,23 @@ func requiredCapabilities(rule *aiv1alpha1.SchedulingRule) []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// sizeFloor is the smallest size class a rule's constraints allow.
+type sizeFloor struct{ class string }
+
+func newSizeFloor() *sizeFloor { return &sizeFloor{} }
+
+// allow lowers the floor to the smallest valid size class among values, for the size label's key.
+func (f *sizeFloor) allow(key string, values []string) {
+	if key != aiv1alpha1.LabelSize {
+		return
+	}
+	for _, v := range values {
+		if sizeRank(v) > 0 && (f.class == "" || sizeRank(v) < sizeRank(f.class)) {
+			f.class = v
+		}
+	}
 }
 
 // addCapability records key as a required capability when it is a capability label that
@@ -60,9 +108,10 @@ func addCapability(set map[string]bool, key string, wantsTrue bool) {
 	}
 }
 
-// isCapabilityKey reports whether a label key names a capability (capability/<name>).
+// isCapabilityKey reports whether a label key is one a placement may degrade on: a
+// capability (capability/<name>) or the size class.
 func isCapabilityKey(key string) bool {
-	return strings.HasPrefix(key, aiv1alpha1.CapabilityLabelPrefix)
+	return strings.HasPrefix(key, aiv1alpha1.CapabilityLabelPrefix) || key == aiv1alpha1.LabelSize
 }
 
 // hasCapability reports whether a Model's labels carry the capability as "true". It is the one
@@ -88,20 +137,43 @@ func hasTrue(values []string) bool {
 	return false
 }
 
-// unmetCapabilities is the required capabilities a Model's labels do not carry as "true".
+// unmetCapabilities is the requirements (see requiredCapabilities) a Model's labels do not meet:
+// a capability it does not carry as "true", or a size class below the one required.
 func unmetCapabilities(required []string, lbls map[string]string) []string {
 	var out []string
 	for _, c := range required {
-		if !hasCapability(lbls, c) {
+		if !meets(lbls, c) {
 			out = append(out, c)
 		}
 	}
 	return out
 }
 
-// relaxedRule is the rule with its capability constraints waived: what applies when no
-// available model meets them. Every other hard constraint (a size, a context window) and
-// the preferences stay, since those limit what a model can do rather than what it offers.
+// meets reports whether the labels meet one requirement.
+func meets(lbls map[string]string, requirement string) bool {
+	if class, isSize := strings.CutPrefix(requirement, sizeRequirementPrefix); isSize {
+		return sizeRank(lbls[aiv1alpha1.LabelSize]) >= sizeRank(class)
+	}
+	return hasCapability(lbls, requirement)
+}
+
+// describeUnmet words each unmet requirement for people: a capability by its name, a size as
+// "a model of at least <class>". The runtime words the notice the same way.
+func describeUnmet(unmet []string) []string {
+	out := make([]string, 0, len(unmet))
+	for _, u := range unmet {
+		if class, isSize := strings.CutPrefix(u, sizeRequirementPrefix); isSize {
+			out = append(out, "a model of at least "+class)
+		} else {
+			out = append(out, u)
+		}
+	}
+	return out
+}
+
+// relaxedRule is the rule with its capability and size constraints waived: what applies when
+// no available model meets them. Every other hard constraint (a context window) and the
+// preferences stay: a prompt that does not fit fails outright.
 func relaxedRule(rule *aiv1alpha1.SchedulingRule) *aiv1alpha1.SchedulingRule {
 	if rule == nil {
 		return nil

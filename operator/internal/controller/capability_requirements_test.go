@@ -15,6 +15,7 @@ import (
 	"os"
 	"reflect"
 	"strconv"
+	"strings"
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
@@ -24,6 +25,7 @@ import (
 )
 
 const (
+	notASize       = "enormous"
 	capToolCalling = "tool-calling"
 	capReasoning   = "reasoning"
 	capVision      = "vision"
@@ -35,6 +37,7 @@ const (
 type fixtureModel struct {
 	Name      string   `json:"name"`
 	Abilities []string `json:"abilities"`
+	Size      string   `json:"size"`
 	Score     int      `json:"score"`
 }
 
@@ -52,6 +55,10 @@ type degradedFixture struct {
 		Published []fixtureCandidate `json:"published"`
 		Tier      []string           `json:"tier"`
 	} `json:"cases"`
+	Descriptions []struct {
+		Unmet []string `json:"unmet"`
+		Text  string   `json:"text"`
+	} `json:"descriptions"`
 }
 
 // ruleRequiring is a rule that requires the capabilities and prefers by the fixture's score label.
@@ -60,6 +67,11 @@ func ruleRequiring(required []string, scores map[int]bool) *aiv1alpha1.Schedulin
 	if len(required) > 0 {
 		rule.Require = &metav1.LabelSelector{MatchLabels: map[string]string{}}
 		for _, c := range required {
+			if class, isSize := strings.CutPrefix(c, sizeRequirementPrefix); isSize {
+				rule.Require.MatchExpressions = append(rule.Require.MatchExpressions, metav1.LabelSelectorRequirement{
+					Key: aiv1alpha1.LabelSize, Operator: metav1.LabelSelectorOpIn, Values: sizesFrom(class)})
+				continue
+			}
 			rule.Require.MatchLabels[capPrefix+c] = valueTrue
 		}
 	}
@@ -97,6 +109,9 @@ func fixtureRuleAndModels(required []string, cases []fixtureModel) (*aiv1alpha1.
 		for _, a := range m.Abilities {
 			lbls[capPrefix+a] = valueTrue
 		}
+		if m.Size != "" {
+			lbls[aiv1alpha1.LabelSize] = m.Size
+		}
 		if m.Score > 0 {
 			lbls[capScoreLabel] = strconv.Itoa(m.Score)
 			scores[m.Score] = true
@@ -120,6 +135,17 @@ func wantPublished(t *testing.T, name string, got []modelCandidate, want []fixtu
 	}
 }
 
+// sizesFrom is the size classes of at least class.
+func sizesFrom(class string) []string {
+	var out []string
+	for _, s := range []string{aiv1alpha1.SizeSmall, aiv1alpha1.SizeMedium, aiv1alpha1.SizeLarge} {
+		if sizeRank(s) >= sizeRank(class) {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
 func sameList(a, b []string) bool {
 	return len(a) == len(b) && (len(a) == 0 || reflect.DeepEqual(a, b))
 }
@@ -135,7 +161,7 @@ func TestRequiredCapabilitiesReadsEveryWayARuleAsksForOne(t *testing.T) {
 			{Key: capPrefix + capCodeRun, Operator: corev1.NodeSelectorOpIn, Values: []string{valueTrue}},
 			{Key: aiv1alpha1.LabelContextTokens, Operator: corev1.NodeSelectorOpGt, Values: []string{"16383"}}},
 	}
-	want := []string{capCodeRun, capReasoning, capToolCalling}
+	want := []string{capCodeRun, capReasoning, unmetLargeSize, capToolCalling}
 	if got := requiredCapabilities(rule); !reflect.DeepEqual(got, want) {
 		t.Errorf("required = %v, want %v", got, want)
 	}
@@ -147,7 +173,7 @@ func TestRequiredCapabilitiesReadsEveryWayARuleAsksForOne(t *testing.T) {
 	}
 }
 
-func TestRelaxedRuleWaivesOnlyCapabilities(t *testing.T) {
+func TestRelaxedRuleWaivesCapabilitiesAndKeepsTheContextWindow(t *testing.T) {
 	rule := &aiv1alpha1.SchedulingRule{
 		Require: &metav1.LabelSelector{MatchLabels: map[string]string{capPrefix + capToolCalling: valueTrue, aiv1alpha1.LabelSize: aiv1alpha1.SizeLarge}},
 		RequireExpressions: []corev1.NodeSelectorRequirement{
@@ -158,10 +184,10 @@ func TestRelaxedRuleWaivesOnlyCapabilities(t *testing.T) {
 	if len(requiredCapabilities(relaxed)) != 0 {
 		t.Errorf("capabilities are waived: %v", requiredCapabilities(relaxed))
 	}
-	if relaxed.Require.MatchLabels[aiv1alpha1.LabelSize] != aiv1alpha1.SizeLarge || len(relaxed.RequireExpressions) != 1 {
-		t.Errorf("size and context stay hard: %+v", relaxed)
+	if relaxed.Require != nil || len(relaxed.RequireExpressions) != 1 {
+		t.Errorf("only the context window stays hard: %+v", relaxed)
 	}
-	if len(requiredCapabilities(rule)) != 2 {
+	if len(requiredCapabilities(rule)) != 3 {
 		t.Error("the original rule is not changed")
 	}
 	if relaxedRule(nil) != nil {
@@ -177,5 +203,57 @@ func TestUnmetCapabilitiesNamesWhatTheModelLacks(t *testing.T) {
 	}
 	if got := unmetCapabilities(nil, lbls); len(got) != 0 {
 		t.Errorf("nothing required, nothing unmet: %v", got)
+	}
+}
+
+func TestUnmetRequirementsAreWordedAsTheSharedFixtureSays(t *testing.T) {
+	raw, err := os.ReadFile("../../../testdata/degraded-candidates.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fx degradedFixture
+	if err := json.Unmarshal(raw, &fx); err != nil || len(fx.Descriptions) == 0 {
+		t.Fatalf("fixture: %v (%d descriptions)", err, len(fx.Descriptions))
+	}
+	for _, d := range fx.Descriptions {
+		if got := strings.Join(describeUnmet(d.Unmet), ", "); got != d.Text {
+			t.Errorf("describeUnmet(%v) = %q, want %q", d.Unmet, got, d.Text)
+		}
+	}
+}
+
+func TestARequiredSizeIsTheSmallestClassTheRuleAllows(t *testing.T) {
+	cases := map[string]*aiv1alpha1.SchedulingRule{
+		unmetLargeSize: {Require: &metav1.LabelSelector{MatchLabels: map[string]string{aiv1alpha1.LabelSize: aiv1alpha1.SizeLarge}}},
+		"size:medium": {Require: &metav1.LabelSelector{MatchExpressions: []metav1.LabelSelectorRequirement{
+			{Key: aiv1alpha1.LabelSize, Operator: metav1.LabelSelectorOpIn, Values: []string{aiv1alpha1.SizeLarge, aiv1alpha1.SizeMedium}}}}},
+		"size:small": {RequireExpressions: []corev1.NodeSelectorRequirement{
+			{Key: aiv1alpha1.LabelSize, Operator: corev1.NodeSelectorOpIn, Values: []string{aiv1alpha1.SizeSmall, notASize}}}},
+	}
+	for want, rule := range cases {
+		if got := requiredCapabilities(rule); len(got) != 1 || got[0] != want {
+			t.Errorf("required = %v, want [%s]", got, want)
+		}
+	}
+	bogus := &aiv1alpha1.SchedulingRule{Require: &metav1.LabelSelector{MatchLabels: map[string]string{aiv1alpha1.LabelSize: notASize}}}
+	if got := requiredCapabilities(bogus); len(got) != 0 {
+		t.Errorf("an unknown size class requires nothing: %v", got)
+	}
+	context := &aiv1alpha1.SchedulingRule{RequireExpressions: []corev1.NodeSelectorRequirement{
+		{Key: aiv1alpha1.LabelContextTokens, Operator: corev1.NodeSelectorOpGt, Values: []string{"16383"}}}}
+	if got := requiredCapabilities(context); len(got) != 0 {
+		t.Errorf("a context window is never degraded: %v", got)
+	}
+}
+
+func TestRelaxedRuleWaivesTheSizeAndKeepsTheContextWindow(t *testing.T) {
+	rule := &aiv1alpha1.SchedulingRule{
+		Require: &metav1.LabelSelector{MatchLabels: map[string]string{aiv1alpha1.LabelSize: aiv1alpha1.SizeLarge}},
+		RequireExpressions: []corev1.NodeSelectorRequirement{
+			{Key: aiv1alpha1.LabelContextTokens, Operator: corev1.NodeSelectorOpGt, Values: []string{"16383"}}},
+	}
+	relaxed := relaxedRule(rule)
+	if relaxed.Require != nil || len(relaxed.RequireExpressions) != 1 {
+		t.Errorf("relaxed = %+v", relaxed)
 	}
 }

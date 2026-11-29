@@ -335,11 +335,7 @@ func noMatchReason(phase string, rule *aiv1alpha1.SchedulingRule, src modelSourc
 	if len(src.Models) == 0 {
 		return fmt.Sprintf("the cluster's model catalog has no available model for phase=%s: no ModelServer in namespace %s or %s reports one", phase, namespace, operatorNamespace())
 	}
-	msg := fmt.Sprintf("no model in the cluster catalog (%d available) satisfies the require of phase=%s%s", len(src.Models), phase, describeRequire(rule))
-	if unsized := unsizedCount(src.Models); unsized > 0 && requiresSize(rule) {
-		msg += fmt.Sprintf("; %d model(s) have no known size (set spec.parameters on a Model)", unsized)
-	}
-	return msg
+	return fmt.Sprintf("no model in the cluster catalog (%d available) satisfies the require of phase=%s%s", len(src.Models), phase, describeRequire(rule))
 }
 
 // describeRequire renders a rule's hard constraints for a message.
@@ -358,21 +354,4 @@ func describeRequire(rule *aiv1alpha1.SchedulingRule) string {
 		return ""
 	}
 	return " (" + strings.Join(parts, ", ") + ")"
-}
-
-// requiresSize reports whether the rule's hard constraints mention the size label.
-func requiresSize(rule *aiv1alpha1.SchedulingRule) bool {
-	return rule != nil && (selectorUsesKey(rule.Require, aiv1alpha1.LabelSize) ||
-		requirementsUseKey(rule.RequireExpressions, aiv1alpha1.LabelSize))
-}
-
-// unsizedCount is how many candidate Models carry no size label.
-func unsizedCount(models []aiv1alpha1.Model) int {
-	n := 0
-	for i := range models {
-		if models[i].Labels[aiv1alpha1.LabelSize] == "" {
-			n++
-		}
-	}
-	return n
 }
