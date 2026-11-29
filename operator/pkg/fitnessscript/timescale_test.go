@@ -1,0 +1,154 @@
+/*
+Copyright 2026.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package fitnessscript
+
+import (
+	"testing"
+	"time"
+)
+
+const scaleTwoPointFive = "2.5"
+
+const scaledScenario = `DESCRIPTION scaled
+DEFINE CONST MAX_DURATION AS 600 seconds
+DEFINE CONST QUESTION AS "q"
+ASSERT(SSE stream emits "thread_found" event within 30 seconds)
+ASSERT(SSE stream emits "done" event within 10 seconds)
+ASSERT(synthesis is non-empty)
+`
+
+func TestParseTimeScale(t *testing.T) {
+	valid := map[string]float64{"": 1, "1": 1, scaleTwoPointFive: 2.5, "0.5": 0.5, "010": 10, " 3 ": 3, "1000": 1000}
+	for in, want := range valid {
+		got, err := ParseTimeScale(in)
+		if err != nil || got != want {
+			t.Errorf("ParseTimeScale(%q) = %v, %v; want %v", in, got, err, want)
+		}
+	}
+	for _, in := range []string{"0", "0.0", "-1", "abc", "1e3", "inf", "NaN", "+2", "1.", ".5", "1001", "2 3", "0x10"} {
+		if v, err := ParseTimeScale(in); err == nil {
+			t.Errorf("ParseTimeScale(%q) = %v, want an error", in, v)
+		}
+	}
+}
+
+func TestCanonicalTimeScaleHasOneSpelling(t *testing.T) {
+	for _, in := range []string{scaleTwoPointFive, "2.50", "02.5"} {
+		if got, err := CanonicalTimeScale(in); err != nil || got != scaleTwoPointFive {
+			t.Errorf("CanonicalTimeScale(%q) = %q, %v; want 2.5", in, got, err)
+		}
+	}
+	if got, _ := CanonicalTimeScale(""); got != DefaultTimeScale {
+		t.Errorf("empty is the default scale, got %q", got)
+	}
+	if got, _ := CanonicalTimeScale("1.0"); got != "1" {
+		t.Errorf("1.0 reads as 1, got %q", got)
+	}
+	if _, err := CanonicalTimeScale("0"); err == nil {
+		t.Error("zero must be rejected")
+	}
+}
+
+func TestScaleOfOneChangesNothing(t *testing.T) {
+	ft := ParseFitnessTest(scaledScenario)
+	limits := ft.Limits(1)
+	if limits.MaxDuration != 600*time.Second {
+		t.Errorf("MaxDuration = %v, want 600s", limits.MaxDuration)
+	}
+	if len(limits.Within) != 2 || limits.Within[0] != 30 || limits.Within[1] != 10 {
+		t.Errorf("Within = %v, want [30 10]", limits.Within)
+	}
+	scaled := ft.Scaled(1)
+	for i := range ft.Assertions {
+		if scaled.Assertions[i].WithinSeconds != ft.Assertions[i].WithinSeconds {
+			t.Errorf("assertion %d changed at scale 1: %+v", i, scaled.Assertions[i])
+		}
+	}
+}
+
+func TestScaleMultipliesEachKindOfGate(t *testing.T) {
+	ft := ParseFitnessTest(scaledScenario)
+	limits := ft.Limits(2.5)
+	if limits.MaxDuration != 1500*time.Second {
+		t.Errorf("MaxDuration = %v, want 1500s", limits.MaxDuration)
+	}
+	if len(limits.Within) != 2 || limits.Within[0] != 75 || limits.Within[1] != 25 {
+		t.Errorf("Within = %v, want [75 25]", limits.Within)
+	}
+	var got []int
+	for _, a := range ft.Scaled(2.5).Assertions {
+		if a.Kind == KindSseEmitsWithin {
+			got = append(got, a.WithinSeconds)
+		}
+	}
+	if len(got) != 2 || got[0] != 75 || got[1] != 25 {
+		t.Errorf("scaled within gates = %v, want [75 25]", got)
+	}
+}
+
+func TestScaledLeavesTheScenarioItsReferenceLimits(t *testing.T) {
+	ft := ParseFitnessTest(scaledScenario)
+	ft.Scaled(2.5)
+	if ft.Assertions[0].WithinSeconds != 30 || ft.Constants[ConstMaxDuration] != "600 seconds" {
+		t.Errorf("Scaled must not change the receiver: %+v %v", ft.Assertions[0], ft.Constants)
+	}
+	if ft.ReferenceMaxDuration() != 600*time.Second {
+		t.Errorf("reference limit changed: %v", ft.ReferenceMaxDuration())
+	}
+}
+
+func TestScaleBelowOneShortensGatesButNeverToZero(t *testing.T) {
+	if got := ScaleSeconds(30, 0.5); got != 15 {
+		t.Errorf("ScaleSeconds(30, 0.5) = %d, want 15", got)
+	}
+	if got := ScaleSeconds(1, 0.001); got != 1 {
+		t.Errorf("a gate never scales below one second, got %d", got)
+	}
+	if got := ScaleSeconds(0, 5); got != 0 {
+		t.Errorf("an unset gate stays unset, got %d", got)
+	}
+	if got := ScaleDuration(10*time.Second, 0.25); got != 2500*time.Millisecond {
+		t.Errorf("ScaleDuration = %v", got)
+	}
+}
+
+func TestMaxDurationDefaultsWhenAbsent(t *testing.T) {
+	ft := ParseFitnessTest("DESCRIPTION x\nDEFINE CONST QUESTION AS \"q\"\nASSERT(synthesis is non-empty)\n")
+	if ft.ReferenceMaxDuration() != DefaultMaxDuration {
+		t.Errorf("reference = %v, want default %v", ft.ReferenceMaxDuration(), DefaultMaxDuration)
+	}
+	if got := ft.Limits(3).MaxDuration; got != 3*DefaultMaxDuration {
+		t.Errorf("the default is a reference limit and scales: %v", got)
+	}
+}
+
+func TestParseMaxDuration(t *testing.T) {
+	cases := map[string]time.Duration{
+		"90 seconds": 90 * time.Second, "2m": 2 * time.Minute, "2m30s": 150 * time.Second,
+		"5 minutes": 5 * time.Minute, "1 hour": time.Hour, "45": 45 * time.Second,
+	}
+	for in, want := range cases {
+		if got, ok := ParseMaxDuration(in); !ok || got != want {
+			t.Errorf("ParseMaxDuration(%q) = %v, %v; want %v", in, got, ok, want)
+		}
+	}
+	for _, in := range []string{"", "soon", "   "} {
+		if _, ok := ParseMaxDuration(in); ok {
+			t.Errorf("ParseMaxDuration(%q) should not be readable", in)
+		}
+	}
+}

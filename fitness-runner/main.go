@@ -61,7 +61,12 @@ const (
 	fitnessRefusedAnnotation = "kubemoot.ai/fitness-refused"
 
 	// defaultMaxDuration is the fallback if DEFINE CONST MAX_DURATION is absent.
-	defaultMaxDuration = 120 * time.Second
+	defaultMaxDuration = fitnessscript.DefaultMaxDuration
+
+	// envTimeScale is set by the operator to the run's effective time scale, which
+	// multiplies every time gate of the scenario (MAX_DURATION and each "within N
+	// seconds"). Internal safety timeouts are not scaled.
+	envTimeScale = "FITNESS_TIME_SCALE"
 
 	// defaultReadinessTimeout bounds the wait for the discussion gateway to be ready.
 	defaultReadinessTimeout = 120 * time.Second
@@ -69,7 +74,7 @@ const (
 	// constQuestion and constMaxDuration are the ADL constants that hold the
 	// question put to the crew and the longest the discussion may run.
 	constQuestion    = "QUESTION"
-	constMaxDuration = "MAX_DURATION"
+	constMaxDuration = fitnessscript.ConstMaxDuration
 )
 
 func main() {
@@ -93,9 +98,14 @@ func run() error {
 		return err
 	}
 
-	maxDuration := parseMaxDuration(ft.Constants[constMaxDuration])
-	fmt.Printf("[fitness-runner] max_duration=%s question=%q\n",
-		maxDuration, ft.Constants[constQuestion])
+	scale, err := timeScale(os.Getenv)
+	if err != nil {
+		return err
+	}
+	ft = ft.Scaled(scale)
+	maxDuration := fitnessscript.ScaleDuration(parseMaxDuration(ft.Constants[constMaxDuration]), scale)
+	fmt.Printf("[fitness-runner] time_scale=%g max_duration=%s question=%q\n",
+		scale, maxDuration, ft.Constants[constQuestion])
 
 	ctx := context.Background()
 
@@ -234,41 +244,23 @@ func requireEnv(key string) string {
 }
 
 // parseMaxDuration converts a MAX_DURATION constant value like "90 seconds" or "2m"
-// into a time.Duration. Falls back to defaultMaxDuration on parse failure.
+// into a time.Duration. Falls back to defaultMaxDuration when it is absent or cannot
+// be read.
 func parseMaxDuration(raw string) time.Duration {
-	if raw == "" {
-		return defaultMaxDuration
-	}
-
-	// Try standard Go duration strings first (e.g. "2m30s", "120s")
-	raw = strings.TrimSpace(raw)
-	if d, err := time.ParseDuration(raw); err == nil {
+	if d, ok := fitnessscript.ParseMaxDuration(raw); ok {
 		return d
 	}
-
-	// Handle "<N> seconds" format from ADL
-	parts := strings.Fields(strings.ToLower(raw))
-	for i, p := range parts {
-		if n, err := strconv.Atoi(p); err == nil {
-			// Look at the next word for the unit
-			if i+1 < len(parts) {
-				unit := parts[i+1]
-				switch {
-				case strings.HasPrefix(unit, "second"):
-					return time.Duration(n) * time.Second
-				case strings.HasPrefix(unit, "minute"):
-					return time.Duration(n) * time.Minute
-				case strings.HasPrefix(unit, "hour"):
-					return time.Duration(n) * time.Hour
-				}
-			}
-			// Bare number — assume seconds
-			return time.Duration(n) * time.Second
-		}
+	if strings.TrimSpace(raw) != "" {
+		fmt.Fprintf(os.Stderr, "[fitness-runner] WARNING: cannot parse MAX_DURATION %q, using default\n", raw)
 	}
-
-	fmt.Fprintf(os.Stderr, "[fitness-runner] WARNING: cannot parse MAX_DURATION %q, using default\n", raw)
 	return defaultMaxDuration
+}
+
+// timeScale reads the run's time scale from FITNESS_TIME_SCALE; unset is 1. The
+// operator validates the value before it starts the Job, so a bad one here is a
+// setup error, not something to guess around.
+func timeScale(getenv func(string) string) (float64, error) {
+	return fitnessscript.ParseTimeScale(getenv(envTimeScale))
 }
 
 // printResults writes assertion results as formatted JSON to stdout.

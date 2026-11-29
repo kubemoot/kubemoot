@@ -16,6 +16,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/kubemoot/kubemoot/operator/pkg/fitnessscript"
 )
 
 func TestParseMaxDuration(t *testing.T) {
@@ -80,5 +82,47 @@ func TestLoadFitnessTest(t *testing.T) {
 	}
 	if _, err := loadFitnessTest(path); err != nil {
 		t.Errorf("an existing test file must load, got %v", err)
+	}
+}
+
+func TestTimeScaleFromEnv(t *testing.T) {
+	env := func(v string) func(string) string { return func(string) string { return v } }
+	if got, err := timeScale(env("")); err != nil || got != 1 {
+		t.Errorf("unset = %v, %v; want 1", got, err)
+	}
+	if got, err := timeScale(env("2.5")); err != nil || got != 2.5 {
+		t.Errorf("2.5 = %v, %v", got, err)
+	}
+	for _, bad := range []string{"0", "-1", "x", "1e2"} {
+		if _, err := timeScale(env(bad)); err == nil {
+			t.Errorf("%q must be rejected", bad)
+		}
+	}
+}
+
+// The runner multiplies MAX_DURATION and each "within N seconds" by the scale and
+// leaves its own safety timeouts alone.
+func TestScaledGatesAndUnscaledSafetyNets(t *testing.T) {
+	ft := fitnessscript.ParseFitnessTest(`DESCRIPTION x
+DEFINE CONST MAX_DURATION AS 90 seconds
+DEFINE CONST QUESTION AS "q"
+ASSERT(SSE stream emits "thread_found" event within 30 seconds)
+`)
+	for _, c := range []struct {
+		scale  float64
+		max    time.Duration
+		within int
+	}{{1, 90 * time.Second, 30}, {2, 180 * time.Second, 60}, {0.5, 45 * time.Second, 15}} {
+		scaled := ft.Scaled(c.scale)
+		max := fitnessscript.ScaleDuration(parseMaxDuration(scaled.Constants[constMaxDuration]), c.scale)
+		if max != c.max || scaled.Assertions[0].WithinSeconds != c.within {
+			t.Errorf("scale %v: max=%v within=%d; want %v and %d", c.scale, max, scaled.Assertions[0].WithinSeconds, c.max, c.within)
+		}
+	}
+	if defaultReadinessTimeout != 120*time.Second || defaultWait.deadline != 30*time.Second {
+		t.Error("readiness and straggler waits are safety nets and must not scale")
+	}
+	if got := fitnessscript.ScaleDuration(defaultMaxDuration, 2); got != 240*time.Second {
+		t.Errorf("the default MAX_DURATION is a reference limit and scales: %v", got)
 	}
 }
