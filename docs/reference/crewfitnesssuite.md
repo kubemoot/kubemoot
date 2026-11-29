@@ -36,7 +36,7 @@ spec:
 | `scripts` | list | required, at least 1, unless `tier` is set | The scripts to run, in order. Each entry has a `testRef` and exactly one of `testContent` (inline script) or `configMapRef` (ConfigMap holding `<testRef>.adl`). With `tier` set, leave it out: the operator writes the scripts it resolves here when the suite starts. |
 | `tier` | `smoke`, `standard` or `full` | | Run a named part of the crew's own scenarios instead of listing scripts. Set at creation, immutable. See [Tiers](#tiers). |
 | `concurrency` | int | `1` | Maximum runs in flight at once. Keep it at 1 for baselines: parallel runs share the crew and its model servers, so they measure contention. |
-| `perIterationTimeout` | duration | `10m` | Wall-clock cap for one iteration. |
+| `perIterationTimeout` | duration | `10m` | A safety net: the wall-clock limit for one iteration, multiplied by the [time scale](#time-scale-the-same-scenarios-on-any-hardware). An iteration still running past it is stopped and recorded as an error that says it timed out. See [The per-iteration limit](#the-per-iteration-limit). |
 | `timeScale` | decimal string | the cluster default, else `"1"` | Multiplies every time gate of every scenario, for example `"2.5"`. A value of zero, a negative value, or one that is not a plain decimal is rejected. See [Time scale](#time-scale). |
 | `artifactRetention` | duration | `168h` | Object Store TTL for the XLSX, used only when the suite creates the shared bucket. The install creates it with the limit of the chart value `nats.stores.fitnessArtifacts`, and an existing bucket keeps that limit. |
 | `purgeMemory` | bool | `true` | Clear the crew's working memory before the run. Set it to `false` to leave the crew's memory alone for the whole run. |
@@ -382,13 +382,19 @@ A suite resolves its scale once, when it starts, and records it in `status.timeS
 |------|----------------------|
 | `MAX_DURATION`, and the default of 120 seconds a scenario that declares none gets | The scenario. The runner multiplies it and applies it to the discussion stream. |
 | Each `within N seconds` assertion | The scenario. A result never scales a gate below one second. |
-| `perIterationTimeout` | The suite. The XLSX Overview tab shows the scaled value. |
+| `perIterationTimeout` | The suite. See [The per-iteration limit](#the-per-iteration-limit). The XLSX Overview tab shows the scaled value. |
 
 `status.scenarios[].limits` shows each scenario's effective limits next to the reference `MAX_DURATION`.
 
 **What it does not scale.** Internal safety nets are not gates and keep their values at any scale: the wait for the crew's gateway to become ready, the wait for a tool call's evidence to land, the tool smoke limits, and the operator's own write timeouts. They exist so a stuck component ends a run, and the normal path never reaches them.
 
 **The realm.** The scale used is part of the run's realm: `status.realm.start.timeScale`, and `timeScale` among the `digests`. Two runs at different scales never digest alike, so they never compare as equal, and the part that differs is named `timeScale`. Write the scale as a plain decimal; `2.50` and `2.5` are the same scale and read the same.
+
+### The per-iteration limit
+
+`perIterationTimeout` bounds one iteration the way a Job deadline bounds a Job: it is a safety net, not flow control. The runner ends a normal iteration at the scenario's own `MAX_DURATION`, so the normal path never reaches the limit. It exists for an iteration the runner never ends, such as a stuck Job.
+
+The limit is `perIterationTimeout` (default `10m`) multiplied by the run's time scale. The operator measures it from the moment the iteration's Job was created. An iteration still running past it is stopped: the operator deletes its Job, and records the iteration with phase `Error` and an `error` that begins `timed out` and names the limit, for example `timed out: the iteration ran past the per-iteration limit of 25m0s (perIterationTimeout 10m0s x time scale 2.5)`. The suite counts it as errored and moves on to the next iteration. Raising the limit is not a fix for a scenario that needs longer: give that scenario a larger `MAX_DURATION`, or use a larger time scale.
 
 ### Realm: what a run ran on
 
