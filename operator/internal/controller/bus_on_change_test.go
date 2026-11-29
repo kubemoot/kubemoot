@@ -2,6 +2,7 @@ package controller
 
 import (
 	"context"
+	"fmt"
 	"sync"
 	"testing"
 	"time"
@@ -22,9 +23,10 @@ const busServer = "bus-srv"
 
 // busCount counts messages per subject on a throwaway NATS server.
 type busCount struct {
-	mu     sync.Mutex
-	counts map[string]int
-	pub    *kubemootnats.Publisher
+	mu      sync.Mutex
+	counts  map[string]int
+	markers int
+	pub     *kubemootnats.Publisher
 }
 
 func newBusCount(t *testing.T) *busCount {
@@ -45,13 +47,31 @@ func newBusCount(t *testing.T) *busCount {
 	return b
 }
 
-// count waits for the bus to settle, then returns the messages seen on the subject.
+// count returns the messages seen on the subject once everything published before the
+// call has been delivered. A marker published last on the same connection arrives after
+// every earlier message, so seeing it is the state to wait for, not a pause.
 func (b *busCount) count(subject string) int {
-	_ = b.pub.Connected()
-	time.Sleep(150 * time.Millisecond)
 	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.counts[subject]
+	b.markers++
+	marker := fmt.Sprintf("bus.test.marker.%d", b.markers)
+	b.mu.Unlock()
+	if err := b.pub.Publish(marker, map[string]int{"n": 1}); err != nil {
+		panic(fmt.Sprintf("publish the marker: %v", err))
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		b.mu.Lock()
+		seen := b.counts[marker] > 0
+		n := b.counts[subject]
+		b.mu.Unlock()
+		if seen {
+			return n
+		}
+		if time.Now().After(deadline) {
+			panic("the bus did not deliver the marker")
+		}
+		time.Sleep(time.Millisecond)
+	}
 }
 
 func busFixture(t *testing.T) (*MCPServerReconciler, *kubemootv1alpha1.MCPServer, *busCount) {
