@@ -365,6 +365,7 @@ func (r *CrewFitnessSuiteReconciler) advanceRunning(ctx context.Context, suite *
 // child created on the previous tick, and a purge while that trial runs would
 // wipe the memory it is using.
 func (r *CrewFitnessSuiteReconciler) runningChildren(ctx context.Context, suite *kubemootv1alpha1.CrewFitnessSuite) ([]kubemootv1alpha1.CrewFitness, childProgress, error) {
+	r.ensureTimeScale(ctx, suite)
 	children, progress, err := r.listRunningChildren(ctx, suite)
 	if err != nil {
 		return nil, childProgress{}, err

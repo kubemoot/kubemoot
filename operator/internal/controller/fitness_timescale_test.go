@@ -26,14 +26,17 @@ import (
 	"time"
 
 	batchv1 "k8s.io/api/batch/v1"
+	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/yaml"
 
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
 	"github.com/kubemoot/kubemoot/operator/pkg/fitnessrealm"
+	"github.com/kubemoot/kubemoot/operator/pkg/fitnessscript"
 )
 
 const scaleTwoPointFive = "2.5"
@@ -304,12 +307,12 @@ func TestCRDsRejectBadScalesAndAcceptGoodOnes(t *testing.T) {
 		}
 		checked++
 		re := regexp.MustCompile(pattern)
-		for _, ok := range []string{"1", scaleTwoPointFive, "0.5", "0.05", "10", "100.25"} {
+		for _, ok := range []string{"1", scaleTwoPointFive, "0.5", "0.05", "0.001", "0.0011", "10", "100.25"} {
 			if !re.MatchString(ok) {
 				t.Errorf("%s: %q should validate", file, ok)
 			}
 		}
-		for _, bad := range []string{"0", "0.0", "00", "-1", "quick", "", "1e3", "1.", ".5", "1,5", "auto "} {
+		for _, bad := range []string{"0", "0.0", "00", "-1", "quick", "", "1e3", "1.", ".5", "1,5", "auto ", "0.0009", "0.0001", "0.000"} {
 			if re.MatchString(bad) {
 				t.Errorf("%s: %q must be rejected", file, bad)
 			}
@@ -486,4 +489,129 @@ func timeoutReconciler(t *testing.T, objs ...client.Object) *CrewFitnessSuiteRec
 	cli := fake.NewClientBuilder().WithScheme(scheme).WithObjects(objs...).
 		WithStatusSubresource(&kubemootv1alpha1.CrewFitness{}).Build()
 	return &CrewFitnessSuiteReconciler{Client: cli, Scheme: scheme}
+}
+
+func withScenarioLimit(suite *kubemootv1alpha1.CrewFitnessSuite, max time.Duration) {
+	suite.Status.Scenarios = []kubemootv1alpha1.SuiteScenarioResult{{Name: "a", Limits: &kubemootv1alpha1.ScenarioLimits{
+		MaxDuration: metav1.Duration{Duration: max},
+	}}}
+}
+
+func iterationOf(name string, startedAgo time.Duration) *kubemootv1alpha1.CrewFitness {
+	cf := runningIteration(name, "job-"+name, startedAgo)
+	cf.Spec.TestRef = "a"
+	return cf
+}
+
+func TestTheLimitNeverFallsBelowTheDeclaredTimeoutAtASmallScale(t *testing.T) {
+	suite := timeoutSuite(10*time.Minute, "0.1")
+	if got := scaledPerIterationTimeout(suite); got != 10*time.Minute {
+		t.Errorf("scale 0.1 must not shorten the declared 10m, got %v", got)
+	}
+	withScenarioLimit(suite, 30*time.Second) // MAX_DURATION 300s at scale 0.1
+	if got := iterationLimit(suite, iterationOf("x", 0)); got != 10*time.Minute {
+		t.Errorf("limit = %v, want the declared 10m", got)
+	}
+	// A normal iteration at scale 0.1 spends its fixed waits: it is not killed.
+	r := timeoutReconciler(t, iterationOf("x", 4*time.Minute), iterationJob("job-x"))
+	children := []kubemootv1alpha1.CrewFitness{*iterationOf("x", 4*time.Minute)}
+	if stopped, err := r.stopOverdueIterations(context.Background(), suite, children); err != nil || stopped {
+		t.Errorf("a normal iteration at a small scale was stopped: %v, %v", stopped, err)
+	}
+}
+
+func TestTheLimitFollowsAScenarioLongerThanThePerIterationTimeout(t *testing.T) {
+	suite := timeoutSuite(10*time.Minute, "1")
+	withScenarioLimit(suite, 30*time.Minute)
+	want := 30*time.Minute + fitnessscript.ReadinessWait + fitnessscript.StragglerWait + iterationMargin
+	if got := iterationLimit(suite, iterationOf("x", 0)); got != want {
+		t.Fatalf("limit = %v, want %v: scenario MAX_DURATION plus the fixed waits and a margin", got, want)
+	}
+	r := timeoutReconciler(t, iterationOf("x", 20*time.Minute), iterationOf("y", 40*time.Minute), iterationJob("job-x"), iterationJob("job-y"))
+	list := &kubemootv1alpha1.CrewFitnessList{}
+	if err := r.List(context.Background(), list); err != nil {
+		t.Fatal(err)
+	}
+	children := list.Items // x then y, with the versions the API server holds
+	if _, err := r.stopOverdueIterations(context.Background(), suite, children); err != nil {
+		t.Fatal(err)
+	}
+	if children[0].Status.Phase != kubemootv1alpha1.CrewFitnessPhaseRunning {
+		t.Error("20m is inside a 30m scenario: it must keep running")
+	}
+	if children[1].Status.Phase != kubemootv1alpha1.CrewFitnessPhaseError {
+		t.Error("40m is past the scenario's limit and the fixed waits: it must be stopped")
+	}
+	// A scenario with no recorded limit falls back to the scaled timeout.
+	suite.Status.Scenarios = nil
+	if got := iterationLimit(suite, iterationOf("x", 0)); got != 10*time.Minute {
+		t.Errorf("limit without a scenario row = %v", got)
+	}
+}
+
+func TestAnIterationWhoseJobHasEndedIsLeftForItsOwnReconcile(t *testing.T) {
+	for _, cond := range []batchv1.JobConditionType{batchv1.JobComplete, batchv1.JobFailed} {
+		suite := timeoutSuite(time.Minute, "1")
+		job := iterationJob("job-x")
+		job.Annotations = map[string]string{fitnessResultAnnotation: `[{"raw":"a","passed":true}]`, fitnessQualityAnnotation: "{}"}
+		job.Status.Conditions = []batchv1.JobCondition{{Type: cond, Status: corev1.ConditionTrue}}
+		r := timeoutReconciler(t, iterationOf("x", time.Hour), job)
+		children := []kubemootv1alpha1.CrewFitness{*iterationOf("x", time.Hour)}
+		if stopped, err := r.stopOverdueIterations(context.Background(), suite, children); err != nil || stopped {
+			t.Fatalf("%s: a finished Job must not be stopped: %v, %v", cond, stopped, err)
+		}
+		kept := &batchv1.Job{}
+		if err := r.Get(context.Background(), client.ObjectKey{Namespace: tierTestNS, Name: "job-x"}, kept); err != nil {
+			t.Fatalf("%s: the finished Job and its results must survive: %v", cond, err)
+		}
+		if kept.Annotations[fitnessResultAnnotation] == "" || children[0].Status.Phase != kubemootv1alpha1.CrewFitnessPhaseRunning {
+			t.Errorf("%s: the iteration stays Running for checkJob to record: %+v", cond, children[0].Status)
+		}
+	}
+}
+
+func TestEvidenceOfADeletedJobIsIgnoredOnceTheIterationIsAnError(t *testing.T) {
+	cf := iterationOf("x", time.Hour)
+	cf.Status.Phase = kubemootv1alpha1.CrewFitnessPhaseError
+	cf.Status.Error = "timed out: the iteration ran past the per-iteration limit"
+	job := iterationJob("job-x") // a half-written result from a runner stopped mid-write
+	job.Annotations = map[string]string{fitnessResultAnnotation: `[{"raw":"a","passed":true}]`, fitnessQualityAnnotation: `{"work":"gather"`}
+	job.Status.Conditions = []batchv1.JobCondition{{Type: batchv1.JobComplete, Status: corev1.ConditionTrue}}
+	r := timeoutReconciler(t, cf, job)
+	cfr := &CrewFitnessReconciler{Client: r.Client, Scheme: r.Scheme, ConfigCache: NewConfigCache()}
+	if _, err := cfr.Reconcile(context.Background(), ctrl.Request{NamespacedName: client.ObjectKeyFromObject(cf)}); err != nil {
+		t.Fatal(err)
+	}
+	got := &kubemootv1alpha1.CrewFitness{}
+	if err := r.Get(context.Background(), client.ObjectKeyFromObject(cf), got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Status.Phase != kubemootv1alpha1.CrewFitnessPhaseError || len(got.Status.Assertions) != 0 || got.Status.Quality != nil {
+		t.Errorf("a stopped iteration keeps its Error and takes nothing from the Job: %+v", got.Status)
+	}
+}
+
+func TestARunningSuiteWithoutAScaleResolvesAndRecordsItOnTheFirstTick(t *testing.T) {
+	suite := tierSuite("", kubemootv1alpha1.SuiteScript{TestRef: "a", TestContent: scaleTestScenario})
+	suite.Status.Scenarios = []kubemootv1alpha1.SuiteScenarioResult{{Name: "a"}}
+	r := tierReconciler(t, suite)
+	r.ConfigCache = configWithScale("4")
+	r.ensureTimeScale(context.Background(), suite)
+	if suite.Status.TimeScale != "4" {
+		t.Errorf("scale = %q, want the cluster default 4", suite.Status.TimeScale)
+	}
+	if l := suite.Status.Scenarios[0].Limits; l == nil || l.MaxDuration.Duration != 2400*time.Second {
+		t.Errorf("limits = %+v, want 2400s", l)
+	}
+	suite.Status.TimeScale = "2"
+	r.ensureTimeScale(context.Background(), suite)
+	if suite.Status.TimeScale != "2" {
+		t.Error("a suite that has a scale keeps it")
+	}
+	bad := tierSuite("", kubemootv1alpha1.SuiteScript{TestRef: "a", TestContent: scaleTestScenario})
+	r.ConfigCache = configWithScale("0")
+	r.ensureTimeScale(context.Background(), bad)
+	if bad.Status.TimeScale != "1" {
+		t.Errorf("an invalid default leaves scale 1, got %q", bad.Status.TimeScale)
+	}
 }
