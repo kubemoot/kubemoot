@@ -125,7 +125,8 @@ public class GatewayClient {
             out.add(new ToolInfo(
                     t.path("name").asText(""),
                     t.path("description").asText(""),
-                    t.path("inputSchema").isMissingNode() ? null : t.get("inputSchema")));
+                    t.path("inputSchema").isMissingNode() ? null : t.get("inputSchema"),
+                    t.path("serverName").asText("")));
         }
         return out;
     }
@@ -152,11 +153,21 @@ public class GatewayClient {
      * to the tool's server; an empty map sends none.
      */
     public ToolCallResult callTool(String toolName, Map<String, Object> arguments, Map<String, Object> meta) {
+        return callTool("", toolName, arguments, meta);
+    }
+
+    /**
+     * Calls the tool on the named server only: the gateway routes the call to that server and to no
+     * other. An empty server sends the bare name, which the gateway routes only when exactly one
+     * server offers it.
+     */
+    public ToolCallResult callTool(String server, String toolName, Map<String, Object> arguments,
+                                   Map<String, Object> meta) {
         log.debug("Calling tool {} via gateway ({} arguments)", toolName, arguments == null ? 0 : arguments.size());
         LogContent.debug(log, "Tool {} arguments: {}", toolName, arguments);
 
         try {
-            var body = mapper.writeValueAsString(callBody(arguments, meta));
+            var body = mapper.writeValueAsString(callBody(server, arguments, meta));
             var request = HttpRequest.newBuilder()
                     .uri(URI.create(endpoint + "/tools/" + toolName + "/call"))
                     .timeout(DEFAULT_TIMEOUT)
@@ -196,7 +207,15 @@ public class GatewayClient {
 
     /** The JSON body of a tool call: the arguments, and {@code _meta} when there is any. */
     static Map<String, Object> callBody(Map<String, Object> arguments, Map<String, Object> meta) {
+        return callBody("", arguments, meta);
+    }
+
+    /** The JSON body of a call to a named server: {@code server}, the arguments, and {@code _meta} when any. */
+    static Map<String, Object> callBody(String server, Map<String, Object> arguments, Map<String, Object> meta) {
         var body = new LinkedHashMap<String, Object>();
+        if (server != null && !server.isEmpty()) {
+            body.put("server", server);
+        }
         body.put("arguments", arguments);
         if (meta != null && !meta.isEmpty()) {
             body.put("_meta", meta);
@@ -214,6 +233,11 @@ public class GatewayClient {
     // were Jackson-deserialized records that hit the GraalVM reflection
     // trap; readTree + manual extraction replaces them.
     public record McpServerInfo(String id, String name, String url, String transport, String status) {}
-    public record ToolInfo(String name, String description, Object inputSchema) {}
+    /** A gateway tool; {@code server} names the MCPServer that offers it, empty from a gateway that does not say. */
+    public record ToolInfo(String name, String description, Object inputSchema, String server) {
+        public ToolInfo(String name, String description, Object inputSchema) {
+            this(name, description, inputSchema, "");
+        }
+    }
     public record ToolCallResult(String toolName, boolean success, String result, String error) {}
 }

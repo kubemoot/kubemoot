@@ -60,8 +60,8 @@ public class McpClientService {
     private final AgentProperties properties;
     private final Map<String, McpSyncClient> clients = new ConcurrentHashMap<>();
     private final Map<String, McpSchema.Tool> tools = new ConcurrentHashMap<>();
-    // Gateway tools stored separately (from REST API, not MCP protocol)
-    private final Map<String, GatewayClient.ToolInfo> gatewayTools = new ConcurrentHashMap<>();
+    // Gateway tools stored separately (from REST API, not MCP protocol), keyed by server and name
+    private final Map<ToolRef, GatewayClient.ToolInfo> gatewayTools = new ConcurrentHashMap<>();
     private boolean gatewayMode = false;
 
     /** How long a loaded gateway tool list is trusted before an evaluation reads it again. */
@@ -117,7 +117,7 @@ public class McpClientService {
             gatewayToolsLoadedAt = Stopwatch.monotonicNow();
             if (toolsList != null) {
                 for (var tool : toolsList) {
-                    gatewayTools.put(tool.name(), tool);
+                    gatewayTools.put(ToolCatalog.refOf(tool), tool);
                     log.debug("Loaded gateway tool: {}", tool.name());
                 }
                 log.info("Loaded {} tools from gateway via REST API", gatewayTools.size());
@@ -167,13 +167,13 @@ public class McpClientService {
 
     /** Replace the known gateway tools with a non-empty fresh list; true when anything differs. */
     private boolean replaceGatewayTools(List<GatewayClient.ToolInfo> fresh) {
-        var freshByName = new LinkedHashMap<String, GatewayClient.ToolInfo>();
-        fresh.forEach(tool -> freshByName.put(tool.name(), tool));
-        if (freshByName.equals(gatewayTools)) {
+        var freshByRef = new LinkedHashMap<ToolRef, GatewayClient.ToolInfo>();
+        fresh.forEach(tool -> freshByRef.put(ToolCatalog.refOf(tool), tool));
+        if (freshByRef.equals(gatewayTools)) {
             return false;
         }
-        gatewayTools.keySet().retainAll(freshByName.keySet());
-        gatewayTools.putAll(freshByName);
+        gatewayTools.keySet().retainAll(freshByRef.keySet());
+        gatewayTools.putAll(freshByRef);
         log.info("Gateway tool list changed: now {} tools", gatewayTools.size());
         return true;
     }
@@ -229,7 +229,9 @@ public class McpClientService {
 
     public ToolResult callTool(String toolName, Map<String, Object> arguments) {
         if (gatewayMode) {
-            return callToolViaGateway(toolName, arguments);
+            var ref = agentCatalog().find(toolName).map(ToolCatalog.Exposed::ref)
+                    .orElseGet(() -> new ToolRef("", toolName));
+            return callToolViaGateway(ref, toolName, arguments);
         }
 
         String serverName;
@@ -310,37 +312,53 @@ public class McpClientService {
         return merged;
     }
 
-    private ToolResult callToolViaGateway(String toolName, Map<String, Object> arguments) {
+    /**
+     * Calls the tool on its own server: the gateway routes a call that names a server to that server
+     * only. A tool the gateway did not say a server for goes by its bare name, which the gateway
+     * routes only when exactly one server offers it.
+     */
+    private ToolResult callToolViaGateway(ToolRef ref, String reportedName, Map<String, Object> arguments) {
         if (gatewayClient == null || !gatewayClient.isConfigured()) {
-            return new ToolResult(toolName, false, null, "Gateway client not available");
+            return new ToolResult(reportedName, false, null, "Gateway client not available");
         }
 
-        log.debug("Calling tool {} via gateway REST API", toolName);
+        log.debug("Calling tool {} via gateway REST API", reportedName);
 
         try {
-            var result = gatewayClient.callTool(toolName, arguments,
-                    callMeta(toolName));
+            var meta = callMeta(ref.name());
+            var result = ref.hasServer()
+                    ? gatewayClient.callTool(ref.server(), ref.name(), arguments, meta)
+                    : gatewayClient.callTool(ref.name(), arguments, meta);
             if (result == null) {
-                return new ToolResult(toolName, false, null, "Gateway returned null response");
+                return new ToolResult(reportedName, false, null, "Gateway returned null response");
             }
-            return new ToolResult(toolName, result.success(), result.result(), result.error());
+            return new ToolResult(reportedName, result.success(), result.result(), result.error());
         } catch (Exception e) {
             log.error("Gateway tool call failed: {}", LogContent.reason(e));
-            return new ToolResult(toolName, false, null, "Gateway error: " + e.getMessage());
+            return new ToolResult(reportedName, false, null, "Gateway error: " + e.getMessage());
         }
     }
 
+    /** The one server that offers the bare tool name; a name several servers offer is refused, not guessed. */
     private String findServerForTool(String toolName) {
-        for (var key : tools.keySet()) {
-            if (key.endsWith("." + toolName)) return key.substring(0, key.indexOf('.'));
+        var owners = tools.keySet().stream()
+                .filter(key -> key.endsWith("." + toolName))
+                .map(key -> key.substring(0, key.indexOf('.')))
+                .distinct().sorted().toList();
+        if (owners.isEmpty()) {
+            throw new IllegalArgumentException("Tool not found: " + toolName);
         }
-        throw new IllegalArgumentException("Tool not found: " + toolName);
+        if (owners.size() > 1) {
+            throw new IllegalArgumentException("Tool " + toolName + " is offered by several servers ("
+                    + String.join(", ", owners) + "); name one as <server>." + toolName);
+        }
+        return owners.getFirst();
     }
 
     public List<ToolInfo> listTools() {
         if (gatewayMode) {
-            return gatewayTools.entrySet().stream()
-                    .map(e -> new ToolInfo(e.getKey(), e.getValue().description(), e.getValue().inputSchema()))
+            return catalog(List.of(), List.of()).exposed().values().stream()
+                    .map(e -> new ToolInfo(e.modelName(), e.info().description(), e.info().inputSchema()))
                     .toList();
         }
         return tools.entrySet().stream()
@@ -385,10 +403,11 @@ public class McpClientService {
         var result = new LinkedHashMap<ToolSpecification, ToolExecutor>();
 
         if (gatewayMode) {
-            for (var entry : gatewayTools.entrySet()) {
-                if (!isServerToolAllowed(entry.getKey(), enabled, disabled)) continue;
-                var spec = buildToolSpec(entry.getKey(), entry.getValue().description(), entry.getValue().inputSchema());
-                result.put(spec, createToolExecutor(entry.getKey()));
+            var catalog = catalog(enabled, disabled);
+            warnAmbiguous(catalog);
+            for (var exposed : catalog.exposed().values()) {
+                var spec = buildToolSpec(exposed.modelName(), exposed.info().description(), exposed.info().inputSchema());
+                result.put(spec, createGatewayExecutor(exposed.ref(), exposed.modelName()));
             }
         } else {
             for (var entry : tools.entrySet()) {
@@ -465,13 +484,53 @@ public class McpClientService {
         return requiredList;
     }
 
+    /** The tools the gateway offers this agent, by the name its model sees. */
+    private ToolCatalog catalog(List<String> enabled, List<String> disabled) {
+        return ToolCatalog.build(gatewayTools.values(), enabled, disabled);
+    }
+
+    private ToolCatalog agentCatalog() {
+        return catalog(properties.enabledTools().orElse(List.of()), properties.disabledTools().orElse(List.of()));
+    }
+
+    /**
+     * The declared forms the gateway's tools satisfy (each tool's bare name and its {@code server/tool}),
+     * so an agent's declaration is checked against what it is given whichever way it was written.
+     */
+    public java.util.Set<String> offeredDeclarations() {
+        return gatewayMode ? agentCatalog().declarations() : java.util.Set.of();
+    }
+
+    /**
+     * The bare {@code enabledTools} entries that several servers offer, each with those servers. None is
+     * offered to the model: the agent must name a server as {@code <server>/<tool>}.
+     */
+    public Map<String, List<String>> ambiguousDeclarations() {
+        return gatewayMode ? agentCatalog().ambiguous() : Map.of();
+    }
+
+    private void warnAmbiguous(ToolCatalog catalog) {
+        catalog.ambiguous().forEach((entry, servers) -> log.warn(
+                "enabledTools entry {} is offered by several servers ({}) and is not offered to the model; "
+                        + "name one as <server>/{}", entry, String.join(", ", servers), entry));
+    }
+
     private ToolExecutor createToolExecutor(String toolName) {
+        return executor(toolName, args -> callTool(toolName, args));
+    }
+
+    /** An executor that calls the tool on its own server, whatever name the model sees it by. */
+    private ToolExecutor createGatewayExecutor(ToolRef ref, String modelName) {
+        return executor(modelName, args -> callToolViaGateway(ref, modelName, args));
+    }
+
+    private ToolExecutor executor(String toolName, java.util.function.Function<Map<String, Object>, ToolResult> call) {
         return (request, memoryId) -> {
             try {
                 Map<String, Object> args = objectMapper.readValue(
                         request.arguments(),
                         new com.fasterxml.jackson.core.type.TypeReference<>() {});
-                var result = callTool(toolName, args);
+                var result = call.apply(args);
                 if (!result.success()) {
                     return "{\"error\": \"" + escape(result.error()) + "\"}";
                 }

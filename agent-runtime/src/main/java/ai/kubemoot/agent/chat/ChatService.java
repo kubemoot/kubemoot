@@ -51,6 +51,8 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -318,7 +320,7 @@ public class ChatService {
         }
         refreshTools();
         var availability = ToolAvailability.of(enabled, properties.disabledTools().orElse(List.of()),
-                tools().specs().stream().map(ToolSpecification::name).toList());
+                availableDeclarations());
         if (!availability.unmet(tooler)) {
             if (availability.anyMissing()) {
                 log.warn("Agent {} continues without declared tools {}", properties.agentName(),
@@ -334,7 +336,27 @@ public class ChatService {
                 String.join(",", availability.missing()), source, availability.missing().size(),
                 "Tools unavailable: agent " + properties.agentName() + " declares "
                         + String.join(", ", availability.missing()) + " but the MCP tool source does not offer "
-                        + (availability.missing().size() == 1 ? "it" : "them") + ". The model was not called.");
+                        + (availability.missing().size() == 1 ? "it" : "them") + "."
+                        + ambiguityNote(availability.missing()) + " The model was not called.");
+    }
+
+    /** What the agent declared and the model is given: the tool names it sees and each tool's declared forms. */
+    private Collection<String> availableDeclarations() {
+        var available = new LinkedHashSet<>(tools().specs().stream().map(ToolSpecification::name).toList());
+        if (mcpClient != null) {
+            available.addAll(mcpClient.offeredDeclarations());
+        }
+        return available;
+    }
+
+    /** Names the servers that offer a declared tool the agent did not say a server for, so it can. */
+    private String ambiguityNote(List<String> missing) {
+        var ambiguous = mcpClient == null ? Map.<String, List<String>>of() : mcpClient.ambiguousDeclarations();
+        var notes = missing.stream().filter(ambiguous::containsKey)
+                .map(name -> " " + name + " is offered by several servers (" + String.join(", ", ambiguous.get(name))
+                        + "); declare it as <server>/" + name + ".")
+                .toList();
+        return String.join("", notes);
     }
 
     private ChatResult directAnswer(ChatRequest request, String threadId) {
