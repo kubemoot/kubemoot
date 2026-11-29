@@ -98,6 +98,20 @@ export interface CatalogModel {
 	source?: string;
 }
 
+/** One reading of an engine's own metrics. A figure the engine did not report is absent, never 0. */
+export interface EngineHealth {
+	requestsRunning?: number;
+	requestsWaiting?: number;
+	kvCacheUsagePercent?: number;
+	/** Averaged between this reading and the one before it. */
+	generationTokensPerSecond?: number;
+	observedAt?: string;
+	/** Set when the metrics could not be read; the figures are then absent. */
+	unknownSince?: string;
+	/** Why there are no figures, when the engine reports none. */
+	message?: string;
+}
+
 export interface ModelServerStatus {
 	models?: CatalogModel[];
 	ready?: boolean;
@@ -106,6 +120,7 @@ export interface ModelServerStatus {
 	conditions?: Condition[];
 	capacity?: ModelServerCapacity;
 	calibration?: ServerCalibration;
+	health?: EngineHealth;
 	serverInfo?: {
 		version?: string;
 		lastChecked?: string;
