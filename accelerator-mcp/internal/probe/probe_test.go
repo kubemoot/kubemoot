@@ -287,3 +287,36 @@ func TestAFailedClaim_isAnError_andSendsNothing(t *testing.T) {
 func TestPerSecond(t *testing.T) {
 	check(t, "perSecond", perSecond(100, 2000) == 50 && perSecond(0, 5) == 0 && perSecond(5, 0) == 0, nil)
 }
+
+func fixedRequest(kind string) Request {
+	r := request(kind)
+	r.Fixed = true
+	return r
+}
+
+func TestAFixedServersModelIsNeverRememberedUnloadedOrReleased(t *testing.T) {
+	kv, eng := storetest.NewMemKV(), storetest.NewEngine()
+	c := &clock{t0}
+	p := newProber(kv, eng, c)
+	for _, kind := range []string{KindLoad, KindShort} {
+		if _, err := p.Probe(context.Background(), fixedRequest(kind)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check(t, "nothing is remembered as loaded by the probe", len(p.loaded) == 0, p.loaded)
+
+	unloaded, err := p.Finish(context.Background(), server)
+	check(t, "Finish releases nothing", err == nil && len(unloaded) == 0 && len(eng.Unloads) == 0, unloaded)
+
+	c.now = t0.Add(time.Hour)
+	p.FinishIdle(context.Background(), time.Minute)
+	check(t, "FinishIdle releases nothing", len(eng.Unloads) == 0, eng.Unloads)
+}
+
+func TestASwappableServersModelIsStillUnloadedByFinish(t *testing.T) {
+	kv, eng := storetest.NewMemKV(), storetest.NewEngine()
+	p := newProber(kv, eng, &clock{t0})
+	_, _ = p.Probe(context.Background(), request(KindLoad))
+	unloaded, err := p.Finish(context.Background(), server)
+	check(t, "a swappable server is unloaded as before", err == nil && len(unloaded) == 1 && len(eng.Unloads) == 1, unloaded)
+}
