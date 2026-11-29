@@ -306,4 +306,12 @@ class DiscussionReceiptTest {
         assertEquals("m@p", lines.get(0).path("models").get(0).asText());
         assertFalse(lines.get(1).has("work"), "a signal that did not say its work adds none");
     }
+
+    @Test
+    void aWordOutsideTheVocabularyIsNotKeptOnTheAgentLine() throws Exception {
+        var r = new DiscussionReceipt(T0);
+        r.observe("a", "agree", signal("{\"work\":\"summarize\",\"modelsUsed\":[\"m@p\"]}"), at(1_000));
+
+        assertFalse(r.build(MAPPER, at(2_000), 0, 0, 0).path("agents").get(0).has("work"));
+    }
 }

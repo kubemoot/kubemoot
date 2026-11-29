@@ -12,6 +12,10 @@ package controller
 
 import (
 	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"reflect"
 	"testing"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -19,6 +23,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"sigs.k8s.io/yaml"
 
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
 )
@@ -87,3 +92,52 @@ var _ = Describe("Agent spec.work", func() {
 		Entry("a wrong case", "Review"),
 	)
 })
+
+// The five words are declared in the Agent CRD, the bus schemas and the runtime's
+// AgentWork.WORDS (which its own test checks against the same schema files); this keeps
+// the CRD's enum equal to the schema's, so the three cannot drift apart.
+func TestWorkEnumMatchesTheBusSchema(t *testing.T) {
+	crdBytes, err := os.ReadFile(filepath.Join("..", "..", "config", "crd", "bases", "kubemoot.ai_agents.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var crd struct {
+		Spec struct {
+			Versions []struct {
+				Schema struct {
+					OpenAPIV3Schema struct {
+						Properties struct {
+							Spec struct {
+								Properties map[string]struct {
+									Enum []string `json:"enum"`
+								} `json:"properties"`
+							} `json:"spec"`
+						} `json:"properties"`
+					} `json:"openAPIV3Schema"`
+				} `json:"schema"`
+			} `json:"versions"`
+		} `json:"spec"`
+	}
+	if err := yaml.Unmarshal(crdBytes, &crd); err != nil {
+		t.Fatal(err)
+	}
+	fromCRD := crd.Spec.Versions[0].Schema.OpenAPIV3Schema.Properties.Spec.Properties["work"].Enum
+
+	schemaBytes, err := os.ReadFile(filepath.Join("..", "..", "pkg", "bus", "schema", "placement-call.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var call struct {
+		Properties struct {
+			Work struct {
+				Enum []string `json:"enum"`
+			} `json:"work"`
+		} `json:"properties"`
+	}
+	if err := json.Unmarshal(schemaBytes, &call); err != nil {
+		t.Fatal(err)
+	}
+	if len(fromCRD) != 5 || !reflect.DeepEqual(fromCRD, call.Properties.Work.Enum) {
+		t.Fatalf("CRD enum %v, bus schema enum %v", fromCRD, call.Properties.Work.Enum)
+	}
+}
