@@ -38,6 +38,7 @@ import (
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 
+	"github.com/kubemoot/kubemoot/operator/pkg/toolentry"
 	"github.com/kubemoot/kubemoot/operator/pkg/workspacetools"
 
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
@@ -95,9 +96,12 @@ type workspaceTools struct {
 }
 
 // canonicalWorkspaceTool returns the current name of a workspace tool, old or new, and whether
-// the name is a workspace tool at all. A name is matched exactly: an access list names tools
-// as they are configured, so a server-prefixed name (direct MCP mode) is not a workspace tool here.
-func canonicalWorkspaceTool(name string) (string, bool) { return workspacetools.Canonical(name) }
+// the entry is a workspace tool at all. An entry is read as the tool name, so "workspace-mcp/workspace_head"
+// is the tool workspace_head on that server, the same as the bare name (see toolentry.Split). A
+// direct-MCP name joined with a dot is not a workspace tool here.
+func canonicalWorkspaceTool(entry string) (string, bool) {
+	return workspacetools.Canonical(toolentry.Tool(entry))
+}
 
 // allowedWorkspaceTools are the workspace tools an access grants. workspace_query is offered
 // only when the query engine is on.

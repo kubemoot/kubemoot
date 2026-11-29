@@ -12,8 +12,11 @@ package controller
 
 import (
 	"context"
+	"encoding/json"
 	"io"
+	"maps"
 	"net/http"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -43,21 +46,6 @@ func toolServer(name string, ready bool, tools ...string) *kubemootv1alpha1.MCPS
 	s.Status.Ready = ready
 	s.Status.Tools = mcpTools(tools)
 	return s
-}
-
-func TestSplitToolEntry(t *testing.T) {
-	cases := map[string][2]string{
-		toolsBare:                     {"", toolsBare},
-		toolsShared + "/" + toolsBare: {toolsShared, toolsBare},
-		"/" + toolsBare:               {"", "/" + toolsBare},
-		"server/":                     {"", "server/"},
-		"":                            {"", ""},
-	}
-	for entry, want := range cases {
-		if server, tool := splitToolEntry(entry); server != want[0] || tool != want[1] {
-			t.Errorf("splitToolEntry(%q) = %q, %q, want %q, %q", entry, server, tool, want[0], want[1])
-		}
-	}
 }
 
 func TestToolInventoryListsReadyServersOnly(t *testing.T) {
@@ -237,5 +225,46 @@ func TestAGatewayThatCannotBeReadLeavesTheRecordedToolsAlone(t *testing.T) {
 	}
 	if len(got.Status.Tools) != 1 {
 		t.Errorf("status.tools = %+v, want the one recorded before", got.Status.Tools)
+	}
+}
+
+// TestTheSharedToolScopeFixtureHolds reads the fixture the Java runtime, the Go sidecar and the
+// gateway read too: the ambiguous entries must be the ones the runtime reports.
+func TestTheSharedToolScopeFixtureHolds(t *testing.T) {
+	raw, err := os.ReadFile("../../../testdata/tool-scope.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Cases []struct {
+			Name   string `json:"name"`
+			Listed []struct {
+				Server string `json:"server"`
+				Tool   string `json:"tool"`
+			} `json:"listed"`
+			Enabled   []string            `json:"enabled"`
+			Ambiguous map[string][]string `json:"ambiguous"`
+		} `json:"cases"`
+	}
+	if err := json.Unmarshal(raw, &doc); err != nil || len(doc.Cases) == 0 {
+		t.Fatalf("tool-scope.json: %v (%d cases)", err, len(doc.Cases))
+	}
+	for _, c := range doc.Cases {
+		byServer := map[string][]string{}
+		var order []string
+		for _, l := range c.Listed {
+			if _, ok := byServer[l.Server]; !ok {
+				order = append(order, l.Server)
+			}
+			byServer[l.Server] = append(byServer[l.Server], l.Tool)
+		}
+		servers := make([]kubemootv1alpha1.MCPServer, 0, len(order))
+		for _, name := range order {
+			servers = append(servers, *toolServer(name, true, byServer[name]...))
+		}
+		got := ambiguousToolEntries(c.Enabled, toolInventory(servers))
+		if !maps.EqualFunc(got, c.Ambiguous, slices.Equal[[]string]) {
+			t.Errorf("%s: ambiguous %v, want %v", c.Name, got, c.Ambiguous)
+		}
 	}
 }
