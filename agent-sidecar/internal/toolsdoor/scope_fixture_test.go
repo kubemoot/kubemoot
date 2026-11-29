@@ -34,7 +34,7 @@ func TestTheSharedToolScopeFixtureHolds(t *testing.T) {
 		t.Fatalf("tool-scope.json: %v (%d cases)", err, len(doc.Cases))
 	}
 	for _, c := range doc.Cases {
-		var listed []GatewayTool
+		listed := make([]GatewayTool, 0, len(c.Listed))
 		for _, l := range c.Listed {
 			listed = append(listed, GatewayTool{Name: l.Tool, ServerName: l.Server})
 		}
