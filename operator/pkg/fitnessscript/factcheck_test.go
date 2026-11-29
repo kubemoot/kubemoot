@@ -139,3 +139,21 @@ func TestTheOldWorkWordIsTheNewOne(t *testing.T) {
 		t.Errorf("TESTS review reads as %q", got)
 	}
 }
+
+func TestFactCheckWithNoFactCheckerOrNoEventsIsHandled(t *testing.T) {
+	noChecker := []SignalEvent{workerClaims(), {Type: evDone, Receipt: &EventReceipt{
+		Agents: []ReceiptAgent{{Agent: workerAgent, Work: WorkGather}},
+	}}}
+	if v := FactCheck(plantedScenario(), noChecker); v.Outcome != FactCheckMissed || v.Right() {
+		t.Errorf("no fact-checker in the crew: the claim went unchecked, %+v", v)
+	}
+	noWorker := []SignalEvent{{Type: evDone, Receipt: &EventReceipt{
+		Agents: []ReceiptAgent{{Agent: checkerAgent, Work: WorkFactCheck}},
+	}}}
+	if v := FactCheck(plantedScenario(), noWorker); v.Outcome != FactCheckNothingToCatch {
+		t.Errorf("no worker finding: %+v", v)
+	}
+	if v := FactCheck(plantedScenario(), nil); v.Recordable() {
+		t.Errorf("no events at all records nothing: %+v", v)
+	}
+}
