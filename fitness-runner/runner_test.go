@@ -104,7 +104,8 @@ func TestWaitForReady_ContextCancelled(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	go func() { // cancel once the crew has answered "not ready" at least once
-		for asked.Load() == 0 {
+		deadline := time.Now().Add(10 * time.Second)
+		for asked.Load() == 0 && time.Now().Before(deadline) {
 			time.Sleep(5 * time.Millisecond)
 		}
 		cancel()
