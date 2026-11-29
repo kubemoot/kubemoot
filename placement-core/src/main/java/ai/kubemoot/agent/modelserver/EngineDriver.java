@@ -77,4 +77,12 @@ public interface EngineDriver {
     default boolean canRelease() {
         return true;
     }
+
+    /**
+     * Keeps the fixed model of {@code server} resident after a call finished on it, for an
+     * engine whose chat API resets the model's expiry on every call. Does nothing by default.
+     */
+    default void keepResident(ServerState server, String model) {
+        // an engine that keeps a woken model awake needs nothing
+    }
 }

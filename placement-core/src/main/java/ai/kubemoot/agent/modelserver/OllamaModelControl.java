@@ -64,21 +64,50 @@ public class OllamaModelControl {
         }
     }
 
+    /**
+     * Asks the server to keep {@code model} loaded for good ({@code keep_alive: -1}), without
+     * waiting. Ollama's OpenAI-compatible chat API takes no keep-alive, so every chat call
+     * resets the model's expiry to the server's default; this native request sets it back.
+     */
+    public void keepResident(String endpoint, String model) {
+        try {
+            http.sendAsync(request(endpoint, model, KEEP_ALIVE_NEVER_EXPIRES, UNLOAD_TIMEOUT),
+                            HttpResponse.BodyHandlers.discarding())
+                    .whenComplete((r, e) -> log.debug("Kept {} resident on {} ({})", model, endpoint,
+                            e == null ? "status " + r.statusCode() : e.getMessage()));
+        } catch (Exception e) {
+            log.warn("Keeping {} resident on {} failed: {}", model, endpoint, e.getMessage());
+        }
+    }
+
+    private static final int KEEP_ALIVE_NEVER_EXPIRES = -1;
+    private static final int KEEP_ALIVE_UNLOAD = 0;
+    private static final int KEEP_ALIVE_DEFAULT = 1;
+
     // Visible for testing
     String body(String model, boolean unload) throws Exception {
+        return body(model, unload ? KEEP_ALIVE_UNLOAD : KEEP_ALIVE_DEFAULT);
+    }
+
+    /** The prompt-less request body: keep_alive is {@code keepAlive} unless it is {@link #KEEP_ALIVE_DEFAULT}. */
+    String body(String model, int keepAlive) throws Exception {
         ObjectNode n = mapper.createObjectNode();
         n.put("model", model);
-        if (unload) {
-            n.put("keep_alive", 0);
+        if (keepAlive != KEEP_ALIVE_DEFAULT) {
+            n.put("keep_alive", keepAlive);
         }
         return mapper.writeValueAsString(n);
     }
 
     private HttpRequest request(String endpoint, String model, boolean unload, Duration timeout) throws Exception {
+        return request(endpoint, model, unload ? KEEP_ALIVE_UNLOAD : KEEP_ALIVE_DEFAULT, timeout);
+    }
+
+    private HttpRequest request(String endpoint, String model, int keepAlive, Duration timeout) throws Exception {
         return HttpRequest.newBuilder(URI.create(endpoint + "/api/generate"))
                 .timeout(timeout)
                 .header("Content-Type", "application/json")
-                .POST(HttpRequest.BodyPublishers.ofString(body(model, unload)))
+                .POST(HttpRequest.BodyPublishers.ofString(body(model, keepAlive)))
                 .build();
     }
 }

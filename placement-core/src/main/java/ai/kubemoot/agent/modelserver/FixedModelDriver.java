@@ -73,4 +73,9 @@ final class FixedModelDriver implements EngineDriver {
     public boolean canRelease() {
         return false;
     }
+
+    @Override
+    public void keepResident(ServerState server, String model) {
+        engineDriver.keepResident(server, model);
+    }
 }

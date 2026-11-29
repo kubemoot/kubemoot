@@ -1334,7 +1334,20 @@ public class ServerSelector {
         }
         if (model != null) {
             recordOutcome(server, model, durationMs, ok);
+            keepFixedModelResident(server, model);
         }
+    }
+
+    /**
+     * After a call on a server that serves a fixed model, asks its engine to keep the model
+     * resident: Ollama's chat API resets the model's expiry to the server's default on every
+     * call, so it is set back to never.
+     */
+    private void keepFixedModelResident(String server, String model) {
+        readState().stream()
+                .filter(p -> p.name().equals(server) && p.isFixed() && p.offers(model))
+                .findFirst()
+                .ifPresent(p -> driverFor(p).keepResident(p, model));
     }
 
     /**
@@ -1566,6 +1579,10 @@ public class ServerSelector {
     }
 
     /** Force the cache to refresh on next call. Test-only; not part of normal use. */
+    void useStatesForTest(List<ServerState> states) {
+        cache.set(new CachedSnapshot(states, Instant.now()));
+    }
+
     void invalidateCacheForTest() {
         cache.set(null);
     }
