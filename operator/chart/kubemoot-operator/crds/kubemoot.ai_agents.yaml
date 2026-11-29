@@ -1128,6 +1128,30 @@ spec:
                   - type
                   type: object
                 type: array
+              degraded:
+                description: |-
+                  Degraded is set while the agent runs on a model that lacks a capability its crew's
+                  scheduling rule requires, because no available model has it. It is information, not a
+                  failure: the agent stays Running. It names what is missing and the models used, and
+                  is absent while every requirement is met. See the ModelDegraded condition.
+                properties:
+                  capabilities:
+                    description: Capabilities is the required capabilities no available
+                      model has.
+                    items:
+                      type: string
+                    type: array
+                    x-kubernetes-list-type: atomic
+                  models:
+                    description: Models is the models the agent's phases run on.
+                    items:
+                      type: string
+                    type: array
+                    x-kubernetes-list-type: atomic
+                required:
+                - capabilities
+                - models
+                type: object
               endpoint:
                 description: Endpoint is the agent API endpoint
                 type: string

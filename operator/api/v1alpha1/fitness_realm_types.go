@@ -86,6 +86,12 @@ type RealmDigests struct {
 	// comparable. Absent on a run recorded before the scale existed, which ran at 1.
 	// +optional
 	TimeScale string `json:"timeScale,omitempty"`
+	// Placement covers the degraded placements of the crew's agents (see
+	// RealmSnapshot.DegradedPlacements): a run in which an agent ran on a model that
+	// lacked a capability it asked for is not comparable with one in which it did not.
+	// Absent on a run recorded before degraded placements were recorded, which had none.
+	// +optional
+	Placement string `json:"placement,omitempty"`
 }
 
 // RealmSnapshot is the realm at one moment.
@@ -147,6 +153,29 @@ type RealmSnapshot struct {
 	// ConcurrentRuns counts standalone CrewFitness runs in flight, outside this suite.
 	// +optional
 	ConcurrentRuns int32 `json:"concurrentRuns,omitempty"`
+
+	// DegradedPlacements lists the agents of the crew that ran on a model lacking a
+	// capability they asked for, with the missing capabilities and the models used. Empty
+	// when every agent met its requirements.
+	// +optional
+	// +listType=atomic
+	// +kubebuilder:validation:MaxItems=50
+	DegradedPlacements []RealmDegradedPlacement `json:"degradedPlacements,omitempty"`
+}
+
+// MaxRealmDegraded is the most degraded placements a realm snapshot records.
+const MaxRealmDegraded = 50
+
+// RealmDegradedPlacement is one agent that ran on a model lacking a capability it asked for.
+type RealmDegradedPlacement struct {
+	// Agent is the agent's name.
+	Agent string `json:"agent"`
+	// Missing is the capabilities no available model had for it.
+	// +listType=atomic
+	Missing []string `json:"missing"`
+	// Models is the models the agent's phases ran on.
+	// +listType=atomic
+	Models []string `json:"models"`
 }
 
 // RealmModelServer is one model server and what it ran on.

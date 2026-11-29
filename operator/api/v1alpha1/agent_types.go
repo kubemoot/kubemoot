@@ -448,6 +448,16 @@ type AgentSpec struct {
 	Egress *EgressRules `json:"egress,omitempty"`
 }
 
+// DegradedPlacement is what an agent lacks and the models it runs on instead.
+type DegradedPlacement struct {
+	// Capabilities is the required capabilities no available model has.
+	// +listType=atomic
+	Capabilities []string `json:"capabilities"`
+	// Models is the models the agent's phases run on.
+	// +listType=atomic
+	Models []string `json:"models"`
+}
+
 // AgentStatus defines the observed state of Agent
 type AgentStatus struct {
 	// Phase is the current phase: Running once the Deployment and Service are applied,
@@ -478,6 +488,13 @@ type AgentStatus struct {
 
 	// Message provides additional status information
 	Message string `json:"message,omitempty"`
+
+	// Degraded is set while the agent runs on a model that lacks a capability its crew's
+	// scheduling rule requires, because no available model has it. It is information, not a
+	// failure: the agent stays Running. It names what is missing and the models used, and
+	// is absent while every requirement is met. See the ModelDegraded condition.
+	// +optional
+	Degraded *DegradedPlacement `json:"degraded,omitempty"`
 
 	// Workspace is the workspace access the operator resolved and where it came from.
 	// +optional

@@ -1,0 +1,182 @@
+{
+  "description": "How candidate models are ordered when the capabilities a rule requires are not all met by one model. The operator (Go) computes each candidate's unmet capabilities from `required` and each model's `abilities`, and orders by fewest unmet, then higher score, then name. The runtime (Java) reads the published list and may only use the candidates of the best tier. Both read this file.",
+  "cases": [
+    {
+      "name": "one model meets the requirement, so only it is a candidate",
+      "required": [
+        "tool-calling"
+      ],
+      "models": [
+        {
+          "name": "big",
+          "abilities": [],
+          "score": 50
+        },
+        {
+          "name": "caller",
+          "abilities": [
+            "tool-calling"
+          ],
+          "score": 10
+        }
+      ],
+      "published": [
+        {
+          "model": "caller",
+          "score": 10
+        }
+      ],
+      "tier": [
+        "caller"
+      ]
+    },
+    {
+      "name": "no model meets everything, the one meeting more comes first",
+      "required": [
+        "reasoning",
+        "tool-calling"
+      ],
+      "models": [
+        {
+          "name": "plain",
+          "abilities": [],
+          "score": 90
+        },
+        {
+          "name": "caller",
+          "abilities": [
+            "tool-calling"
+          ],
+          "score": 5
+        },
+        {
+          "name": "thinker",
+          "abilities": [
+            "reasoning"
+          ],
+          "score": 7
+        }
+      ],
+      "published": [
+        {
+          "model": "thinker",
+          "score": 7,
+          "unmet": [
+            "tool-calling"
+          ]
+        },
+        {
+          "model": "caller",
+          "score": 5,
+          "unmet": [
+            "reasoning"
+          ]
+        },
+        {
+          "model": "plain",
+          "score": 90,
+          "unmet": [
+            "reasoning",
+            "tool-calling"
+          ]
+        }
+      ],
+      "tier": [
+        "thinker",
+        "caller"
+      ]
+    },
+    {
+      "name": "every model misses everything, score then name decide",
+      "required": [
+        "tool-calling"
+      ],
+      "models": [
+        {
+          "name": "b",
+          "abilities": [],
+          "score": 3
+        },
+        {
+          "name": "a",
+          "abilities": [],
+          "score": 3
+        },
+        {
+          "name": "c",
+          "abilities": [],
+          "score": 8
+        }
+      ],
+      "published": [
+        {
+          "model": "c",
+          "score": 8,
+          "unmet": [
+            "tool-calling"
+          ]
+        },
+        {
+          "model": "a",
+          "score": 3,
+          "unmet": [
+            "tool-calling"
+          ]
+        },
+        {
+          "model": "b",
+          "score": 3,
+          "unmet": [
+            "tool-calling"
+          ]
+        }
+      ],
+      "tier": [
+        "c",
+        "a",
+        "b"
+      ]
+    },
+    {
+      "name": "no capability is required",
+      "required": [],
+      "models": [
+        {
+          "name": "x",
+          "abilities": [],
+          "score": 1
+        },
+        {
+          "name": "y",
+          "abilities": [
+            "tool-calling"
+          ],
+          "score": 2
+        }
+      ],
+      "published": [
+        {
+          "model": "y",
+          "score": 2
+        },
+        {
+          "model": "x",
+          "score": 1
+        }
+      ],
+      "tier": [
+        "y",
+        "x"
+      ]
+    },
+    {
+      "name": "no model is available",
+      "required": [
+        "tool-calling"
+      ],
+      "models": [],
+      "published": [],
+      "tier": []
+    }
+  ]
+}

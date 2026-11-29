@@ -2,6 +2,7 @@ package controller
 
 import (
 	"context"
+	"slices"
 	"sort"
 	"testing"
 
@@ -65,7 +66,7 @@ func TestCatalogPickBindsTheModelThePolicyRanksHighestNotTheHeaviestServer(t *te
 		t.Errorf("mulling bound to %s on %s, want qwen3:32b on vllm-rig0", pick.ModelID, pick.Server.Name)
 	}
 	want := []modelCandidate{{Model: candModel32, Score: 110}, {Model: candModel14, Score: 100}, {Model: selModel8, Score: 70}}
-	if len(pick.Candidates) != 3 || pick.Candidates[0] != want[0] || pick.Candidates[1] != want[1] || pick.Candidates[2] != want[2] {
+	if !slices.EqualFunc(pick.Candidates, want, func(a, b modelCandidate) bool { return a.Model == b.Model && a.Score == b.Score }) {
 		t.Errorf("candidates = %+v, want %+v", pick.Candidates, want)
 	}
 }

@@ -299,6 +299,7 @@ func (r *AgentReconciler) markUnschedulable(ctx context.Context, agent *kubemoot
 	log := logf.FromContext(ctx)
 	agent.Status.Phase = "Unschedulable"
 	agent.Status.Ready = false
+	syncModelDegraded(agent, nil, nil) // nothing runs, so nothing runs degraded
 	if mullingErr != nil {
 		agent.Status.Message = mullingErr.Error()
 	} else {
@@ -312,6 +313,9 @@ func (r *AgentReconciler) markUnschedulable(ctx context.Context, agent *kubemoot
 
 // modelPick records the resolved (Model, ModelServer) for one phase.
 type modelPick struct {
+	// Unmet is the capabilities the phase's rule requires that the model lacks: the pick
+	// runs degraded. Empty when the rule is met.
+	Unmet    []string
 	ModelID  string
 	Endpoint string
 	Reason   string
@@ -335,6 +339,8 @@ type scheduleCandidate struct {
 	// abilities), without the server's weight.
 	policy int64
 	reason string
+	// unmet is the required capabilities the model lacks; empty when the rule is met.
+	unmet []string
 }
 
 // candidateBefore orders feasible candidates: the higher score first; on a tie the
@@ -385,7 +391,7 @@ func (r *AgentReconciler) pickModel(ctx context.Context, agent *kubemootv1alpha1
 	models := &kubemootv1alpha1.ModelList{Items: src.Models}
 
 	sc := newPhaseScoring(agent, policy, rule, src.Mode)
-	feasible, err := r.feasibleCandidates(ctx, agent, phase, rule, models, sc)
+	feasible, rule, err := r.feasibleOrDegraded(ctx, agent, phase, rule, models, sc)
 	if err != nil {
 		return nil, err
 	}
@@ -398,14 +404,18 @@ func (r *AgentReconciler) pickModel(ctx context.Context, agent *kubemootv1alpha1
 	if src.Mode == catalogModeCluster {
 		before = catalogBefore
 	}
-	sort.SliceStable(feasible, func(i, j int) bool { return before(feasible[i], feasible[j]) })
+	sort.SliceStable(feasible, func(i, j int) bool { return candidateRanksBefore(feasible[i], feasible[j], before) })
 	pick := feasible[0]
 
 	reason := pick.reason
 	if reason == "" {
 		reason = fmt.Sprintf("first feasible Model for phase=%s", phase)
 	}
+	if len(pick.unmet) > 0 {
+		reason = fmt.Sprintf("no model has %s; best available (%s)", strings.Join(pick.unmet, ", "), reason)
+	}
 	return &modelPick{
+		Unmet:        pick.unmet,
 		ModelID:      pick.model.Spec.Model,
 		Endpoint:     pick.server.EndpointFor(pick.model.Spec.Model),
 		Reason:       reason,
@@ -414,6 +424,29 @@ func (r *AgentReconciler) pickModel(ctx context.Context, agent *kubemootv1alpha1
 		Candidates:   rankedCandidates(pick.model.Spec.Model, rule, models.Items, sc),
 		PreferFaster: preferFasterOf(rule),
 	}, nil
+}
+
+// feasibleOrDegraded is the feasible candidates under the rule as it stands. When there are
+// none and the rule has hard constraints, it is the feasible candidates with those
+// constraints waived, and the returned rule is the relaxed one: the phase does not fail
+// while any model can run, it runs on the model that meets the most of what was asked.
+func (r *AgentReconciler) feasibleOrDegraded(ctx context.Context, agent *kubemootv1alpha1.Agent, phase string, rule *kubemootv1alpha1.SchedulingRule, models *kubemootv1alpha1.ModelList, sc phaseScoring) ([]scheduleCandidate, *kubemootv1alpha1.SchedulingRule, error) {
+	feasible, err := r.feasibleCandidates(ctx, agent, phase, rule, models, sc)
+	if err != nil || len(feasible) > 0 || !degradable(rule) {
+		return feasible, rule, err
+	}
+	relaxed := relaxedRule(rule)
+	feasible, err = r.feasibleCandidates(ctx, agent, phase, relaxed, models, sc)
+	return feasible, relaxed, err
+}
+
+// candidateRanksBefore orders two feasible candidates: fewer unmet capabilities first, then
+// the ranking of the Models' source.
+func candidateRanksBefore(a, b scheduleCandidate, before func(a, b scheduleCandidate) bool) bool {
+	if fewer, decided := fewerUnmet(a.unmet, b.unmet); decided {
+		return fewer
+	}
+	return before(a, b)
 }
 
 // feasibleCandidates filters the Models against the phase's require selector and
@@ -452,6 +485,7 @@ func (r *AgentReconciler) evaluateCandidate(ctx context.Context, agent *kubemoot
 		score:  score,
 		policy: policy,
 		reason: strings.Join(reasonParts, ","),
+		unmet:  unmetCapabilities(sc.Required, m.Labels),
 	}, true, nil
 }
 
@@ -1315,6 +1349,7 @@ func (r *AgentReconciler) refreshStatus(ctx context.Context, agent *kubemootv1al
 	agent.Status.Endpoint = fmt.Sprintf("http://%s.%s.svc.cluster.local:%d", agent.Name, agent.Namespace, port)
 	agent.Status.Message = fmt.Sprintf("mulling=%s@%s; triage=%s@%s",
 		mulling.ModelID, mulling.Server.Name, triage.ModelID, triage.Server.Name)
+	syncModelDegraded(agent, mulling, triage)
 	if msg, held := runtimeClassHold(agent.Status.Conditions); held {
 		agent.Status.Phase = phasePending
 		agent.Status.Ready = false
