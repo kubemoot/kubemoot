@@ -98,8 +98,38 @@ public record ServerState(
         Double kvCacheUsage,
         Map<String, Long> switchCostMs,
         Map<String, String> modelStates,
-        Map<String, ModelBuild> modelBuilds
+        Map<String, ModelBuild> modelBuilds,
+        String fixedModel
 ) {
+    /**
+     * A state of a server whose models are swapped as calls need them: it names no fixed
+     * model, which is also how an operator that pre-dates {@link #fixedModel} publishes.
+     */
+    public ServerState(String name, String endpoint, int maxParallel,
+                         int activeCount, int queueDepth, List<String> loadedModels,
+                         boolean ready, String lastProbedAt, long totalVramMiB,
+                         Map<String, Long> loadedModelFootprintsMiB,
+                         Map<String, Long> availableModelFootprintsMiB,
+                         long contextLength, Map<String, Long> loadedModelContextLengths,
+                         Map<String, ModelSpeed> modelSpeeds, String engine,
+                         Map<String, String> modelEndpoints, Integer requestsRunning,
+                         Integer requestsWaiting, Double kvCacheUsage, Map<String, Long> switchCostMs,
+                         Map<String, String> modelStates, Map<String, ModelBuild> modelBuilds) {
+        this(name, endpoint, maxParallel, activeCount, queueDepth, loadedModels,
+                ready, lastProbedAt, totalVramMiB, loadedModelFootprintsMiB,
+                availableModelFootprintsMiB, contextLength, loadedModelContextLengths, modelSpeeds, engine,
+                modelEndpoints, requestsRunning, requestsWaiting, kvCacheUsage, switchCostMs, modelStates,
+                modelBuilds, null);
+    }
+
+    /**
+     * True when the server serves one fixed model (the operator's {@code swappable: false}):
+     * no model is ever woken, slept, loaded or unloaded on it, and only that model is offered.
+     */
+    public boolean isFixed() {
+        return fixedModel != null && !fixedModel.isBlank();
+    }
+
     /**
      * A state that publishes no model builds: a server whose operator pre-dates
      * {@link #modelBuilds}, or one whose models nothing declares or reports a build for.
@@ -346,7 +376,7 @@ public record ServerState(
      * v1 treated it as a hard filter.
      */
     public boolean hasModelLoaded(String modelName) {
-        if (modelName == null || loadedModels == null) return false;
+        if (modelName == null || loadedModels == null || !offers(modelName)) return false;
         return loadedModels.contains(modelName) && !isDraining(modelName);
     }
 
@@ -368,11 +398,19 @@ public record ServerState(
      * what it has; a server without the model cannot serve the call.
      */
     public boolean hasModel(String modelName) {
-        if (modelName == null) return false;
+        if (modelName == null || !offers(modelName)) return false;
         String name = withTag(modelName);
         if (loadedModels != null && loadedModels.stream().anyMatch(m -> withTag(m).equals(name))) return true;
         return availableModelFootprintsMiB != null
                 && availableModelFootprintsMiB.keySet().stream().anyMatch(m -> withTag(m).equals(name));
+    }
+
+    /**
+     * True when the server offers the model for placement: any model of a server whose models
+     * are swapped, only the fixed model of one that serves a fixed model.
+     */
+    public boolean offers(String modelName) {
+        return !isFixed() || (modelName != null && withTag(modelName).equals(withTag(fixedModel)));
     }
 
     /** The model name with its tag; Ollama lists an untagged name as {@code name:latest}. */
