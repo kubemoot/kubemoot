@@ -88,18 +88,12 @@ describe('node conditions', () => {
 		expect(nodeHealth(n)).toBe('down');
 	});
 
-	it('is degraded under pressure, cordoned, or with memory nearly all in use', () => {
-		expect(nodeHealth(node({}, [ready, { type: 'DiskPressure', status: 'True' }]))).toBe('degraded');
+	it('is degraded under pressure or cordoned', () => {
+		for (const type of ['MemoryPressure', 'DiskPressure', 'PIDPressure']) {
+			expect(nodeProblems(node({}, [ready, { type, status: 'True' }])).map((p) => p.text)).toEqual([type]);
+			expect(nodeHealth(node({}, [ready, { type, status: 'True' }]))).toBe('degraded');
+		}
 		expect(nodeHealth(node({ spec: { unschedulable: true } }))).toBe('degraded');
-		const full = nodeUse(node(), { cpu: '1', memory: '15.5Gi' });
-		expect(nodeProblems(node(), full).map((p) => p.text)).toEqual(['Memory nearly all in use']);
-		expect(nodeHealth(node(), full)).toBe('degraded');
-	});
-
-	it('is healthy with the CPU nearly all in use: a busy node is not a fault', () => {
-		const busy = nodeUse(node(), { cpu: '7.9', memory: '1Gi' });
-		expect(nodeProblems(node(), busy)).toEqual([]);
-		expect(nodeHealth(node(), busy)).toBe('healthy');
 	});
 
 	it('is idle and offline, not down, when cordoned and not Ready', () => {

@@ -32,9 +32,10 @@ export function usageBar(label: string, use: Usage, format: (n: number) => strin
 }
 
 /**
- * The CPU bar: a measurement, never a warning. A busy CPU is a node doing its work, so the bar is
- * not drawn as high or critical the way memory and storage are.
+ * A bar for a node's CPU or memory: a measurement, never a warning. A busy node is doing its work, so the
+ * bar is not drawn as high or critical the way storage is; the kubelet's pressure conditions say when a
+ * node is really short.
  */
-export function cpuBar(use: Usage, format: (n: number) => string): TileBar {
-	return { ...usageBar('CPU', use, format, ' cores'), level: 'normal' };
+export function calmBar(label: string, use: Usage, format: (n: number) => string, unit = ''): TileBar {
+	return { ...usageBar(label, use, format, unit), level: 'normal' };
 }

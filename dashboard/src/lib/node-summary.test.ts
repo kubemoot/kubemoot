@@ -39,18 +39,18 @@ describe('summarizeNode', () => {
 		expect(off).toMatchObject({ health: 'idle', offline: true, problems: ['Offline (cordoned)'] });
 	});
 
-	it('says why a node is not healthy and marks high use', () => {
+	it('says why a node is not healthy', () => {
 		const down = summarizeNode(node('n1', { conditions: [{ type: 'Ready', status: 'False', reason: 'KubeletNotReady' }] }), undefined, undefined, false);
 		expect(down).toMatchObject({ health: 'down', problems: ['Not Ready (KubeletNotReady)'] });
-		const hot = summarizeNode(node('n1'), { cpu: '7.9', memory: '15.5Gi' }, undefined, false);
-		expect(hot.memory?.level).toBe('warning');
-		expect(hot.problems).toEqual(['Memory nearly all in use']);
+		const pressured = summarizeNode(node('n1', { conditions: [{ type: 'Ready', status: 'True' }, { type: 'MemoryPressure', status: 'True' }] }), undefined, undefined, false);
+		expect(pressured).toMatchObject({ health: 'degraded', problems: ['MemoryPressure'] });
 	});
 
-	it('keeps the CPU bar on the tile without calling a busy CPU a problem', () => {
-		const busy = summarizeNode(node('n1'), { cpu: '7.9', memory: '1Gi' }, undefined, false);
+	it('keeps the CPU and memory bars on the tile without calling a busy node a problem', () => {
+		const busy = summarizeNode(node('n1'), { cpu: '7.9', memory: '15.8Gi' }, undefined, false);
 		expect(busy.cpu).toMatchObject({ label: 'CPU', level: 'normal' });
-		expect(busy.cpu?.fraction).toBeGreaterThan(0.97);
+		expect(busy.memory).toMatchObject({ label: 'Memory', level: 'normal' });
+		expect(busy.memory?.fraction).toBeGreaterThan(0.97);
 		expect(busy).toMatchObject({ health: 'healthy', problems: [] });
 	});
 

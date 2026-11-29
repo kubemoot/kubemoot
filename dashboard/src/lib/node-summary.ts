@@ -6,7 +6,7 @@ import type { AcceleratorUseByNode } from './accelerator-use.js';
 import { cores, gib, isNodeReady, isOffline, nodeHealth, nodeProblems, nodeUse, usageOf, type NodeMetric, type NodeUse } from './node-usage.js';
 import { severityRank, type Health } from './health.js';
 import type { PodCount } from './reading.js';
-import { bar, cpuBar, usageBar, type TileBar } from './usage-bar.js';
+import { bar, calmBar, type TileBar } from './usage-bar.js';
 import type { NodeWithAccelerator } from './types/k8s.js';
 import type { ModelServer } from './types/kubemoot.js';
 
@@ -55,11 +55,11 @@ export function summarizeNode(
 	const use: NodeUse = nodeUse(node, metric);
 	return {
 		name: node.metadata.name,
-		health: nodeHealth(node, use),
-		problems: nodeProblems(node, use).map((p) => p.text),
+		health: nodeHealth(node),
+		problems: nodeProblems(node).map((p) => p.text),
 		offline: isOffline(node),
-		cpu: use.cpu && cpuBar(use.cpu, cores),
-		memory: use.memory && usageBar('Memory', use.memory, gib),
+		cpu: use.cpu && calmBar('CPU', use.cpu, cores, ' cores'),
+		memory: use.memory && calmBar('Memory', use.memory, gib),
 		...podsParts(node, pods, podsRead),
 		accelerator: acceleratorStatus({ node, holders: podsRead ? (pods?.holders ?? []) : undefined, servers: context.servers, use: context.use })
 	};
