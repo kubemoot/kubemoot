@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
@@ -56,7 +57,7 @@ const UnsupportedServerTypeMessage = "only types ollama and vllm are supported t
 // +kubebuilder:validation:XValidation:rule="self.type != 'vllm' || (has(self.serviceRef) != has(self.servers))",message="a vllm server sets exactly one of spec.serviceRef (discover the servers from a Service) or spec.servers (list them)"
 // +kubebuilder:validation:XValidation:rule="(has(self.sleepLevel) ? self.sleepLevel : 1) == (has(oldSelf.sleepLevel) ? oldSelf.sleepLevel : 1)",message="spec.sleepLevel is immutable: delete and recreate the server to change it"
 // +kubebuilder:validation:XValidation:rule="!has(self.pinnedModel) || (has(self.swappable) && !self.swappable)",message="spec.pinnedModel is only for a server with spec.swappable: false"
-// +kubebuilder:validation:XValidation:rule="!has(self.pinnedModel) || !has(self.servers) || self.servers.exists(s, s.model == self.pinnedModel)",message="spec.pinnedModel names a model the server does not serve: it must be the model of one of spec.servers"
+// +kubebuilder:validation:XValidation:rule="!has(self.pinnedModel) || !has(self.servers) || self.servers.exists(s, (s.model.contains(':') ? s.model : s.model + ':latest') == (self.pinnedModel.contains(':') ? self.pinnedModel : self.pinnedModel + ':latest'))",message="spec.pinnedModel names a model the server does not serve: it must be the model of one of spec.servers"
 // +kubebuilder:validation:XValidation:rule="!(has(self.swappable) && !self.swappable) || has(self.pinnedModel) || !has(self.servers) || size(self.servers) <= 1",message="spec.pinnedModel is required when a server with spec.swappable: false offers more than one model"
 type ModelServerSpec struct {
 	// Type specifies the server type: ollama or vllm.
@@ -105,8 +106,8 @@ type ModelServerSpec struct {
 	// model onto the server. Only the fixed model (spec.pinnedModel, or the server's
 	// only model) is offered for placement, and the server is not ready while the
 	// model is being made resident. Crew work is still scheduled and its quality still
-	// recorded. It can be changed at any time: turning it to false wakes the fixed
-	// model if it is asleep and leaves the other models as they are, and turning it to
+	// recorded. It can be changed at any time: turning it to false puts the other awake
+	// models to sleep once and wakes the fixed model if it is asleep, and turning it to
 	// true offers the server's other models again.
 	// +kubebuilder:default=true
 	// +optional
@@ -152,6 +153,7 @@ type VLLMServer struct {
 	// spec.model, and the --served-model-name the server runs with.
 	// +kubebuilder:validation:Required
 	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=253
 	Model string `json:"model"`
 
 	// Endpoint is the server's OpenAI-compatible base URL, without /v1
@@ -865,28 +867,48 @@ func (p *ModelServer) ServedModels() []string {
 	return out
 }
 
+// NormalizeModelName is the model name with its tag: an untagged name is the same model
+// as name:latest, which is how Ollama lists it. The placement code in the runtime
+// normalizes the same way; testdata/model-names.json holds the pairs both read.
+func NormalizeModelName(name string) string {
+	if strings.Contains(name, ":") {
+		return name
+	}
+	return name + ":latest"
+}
+
+// SameModel reports whether two names are the same model once tagged.
+func SameModel(a, b string) bool {
+	return NormalizeModelName(a) == NormalizeModelName(b)
+}
+
 // FixedModel is the one model a server with swappable: false serves: spec.pinnedModel,
-// or the server's only model. It is "" with a nil error for a swappable server. The
-// error is one of the PinnedModel messages when the fixed model cannot be settled: the
-// server serves several models and names none, names one it does not serve, or has not
-// yet reported its models.
+// or the server's only model, by the name the server serves it as. It is "" with a nil
+// error for a swappable server. The error is one of the PinnedModel messages when the
+// fixed model cannot be settled: the server serves several models and names none, names
+// one it does not serve, or has not yet reported its models.
 func (p *ModelServer) FixedModel() (string, error) {
 	if p.Spec.IsSwappable() {
 		return "", nil
 	}
 	served := p.ServedModels()
 	pinned := p.Spec.PinnedModel
-	switch {
-	case pinned != "" && len(served) > 0 && !slices.Contains(served, pinned):
-		return "", fmt.Errorf("%s: %q", PinnedModelUnknownMessage, pinned)
-	case pinned != "":
+	if pinned != "" {
+		if i := slices.IndexFunc(served, func(m string) bool { return SameModel(m, pinned) }); i >= 0 {
+			return served[i], nil
+		}
+		if len(served) > 0 {
+			return "", fmt.Errorf("%s: %q", PinnedModelUnknownMessage, pinned)
+		}
 		return pinned, nil
-	case len(served) == 1:
-		return served[0], nil
-	case len(served) > 1:
-		return "", errors.New(PinnedModelRequiredMessage)
 	}
-	return "", errors.New(PinnedModelPendingMessage)
+	switch len(served) {
+	case 0:
+		return "", errors.New(PinnedModelPendingMessage)
+	case 1:
+		return served[0], nil
+	}
+	return "", errors.New(PinnedModelRequiredMessage)
 }
 
 // OffersModel reports whether the server offers model for placement: any model of a
@@ -897,5 +919,5 @@ func (p *ModelServer) OffersModel(model string) bool {
 		return true
 	}
 	fixed, err := p.FixedModel()
-	return err == nil && fixed == model
+	return err == nil && SameModel(fixed, model)
 }

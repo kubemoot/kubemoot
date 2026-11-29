@@ -11,6 +11,8 @@ You may obtain a copy of the License at
 package v1alpha1
 
 import (
+	"encoding/json"
+	"os"
 	"strings"
 	"testing"
 )
@@ -117,5 +119,51 @@ func TestOllamaServedModelsAreTheCatalogsPresentOnes(t *testing.T) {
 	s.Status.Models = append(s.Status.Models, CatalogModel{Name: "c", Present: true})
 	if _, err := s.FixedModel(); err == nil || !strings.Contains(err.Error(), PinnedModelRequiredMessage) {
 		t.Errorf("two present models need a pin, got %v", err)
+	}
+}
+
+// modelNamePairs is the file the placement code's tests read too: both sides must agree on
+// which names are the same model.
+func modelNamePairs(t *testing.T) []struct {
+	A    string `json:"a"`
+	B    string `json:"b"`
+	Same bool   `json:"same"`
+} {
+	t.Helper()
+	raw, err := os.ReadFile("../../../testdata/model-names.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Pairs []struct {
+			A    string `json:"a"`
+			B    string `json:"b"`
+			Same bool   `json:"same"`
+		} `json:"pairs"`
+	}
+	if err := json.Unmarshal(raw, &doc); err != nil || len(doc.Pairs) == 0 {
+		t.Fatalf("model-names.json: %v (%d pairs)", err, len(doc.Pairs))
+	}
+	return doc.Pairs
+}
+
+func TestSameModelAgreesWithTheSharedNamePairs(t *testing.T) {
+	for _, p := range modelNamePairs(t) {
+		if got := SameModel(p.A, p.B); got != p.Same {
+			t.Errorf("SameModel(%q, %q) = %v, want %v", p.A, p.B, got, p.Same)
+		}
+	}
+}
+
+func TestAFixedServerOffersItsModelByEitherSpellingOfTheTag(t *testing.T) {
+	s := fixedServer("qwen3", "qwen3:latest", "other:8b")
+	if got, err := s.FixedModel(); err != nil || got != "qwen3:latest" {
+		t.Errorf("FixedModel = %q, %v; want the name the server serves", got, err)
+	}
+	if !s.OffersModel("qwen3") || !s.OffersModel("qwen3:latest") || s.OffersModel("other:8b") {
+		t.Error("offers qwen3 and qwen3:latest but not another model")
+	}
+	if _, err := fixedServer("qwen3:14b", "qwen3:latest", "other:8b").FixedModel(); err == nil {
+		t.Error("qwen3:14b is not qwen3:latest")
 	}
 }
