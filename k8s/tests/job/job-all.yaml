@@ -22,6 +22,9 @@ spec:
       containers:
         - name: test
           image: ghcr.io/kubemoot/test-runner:0.0.0
+          env:
+            - name: TIME_SCALE_REQUIRED  # the Job fails rather than guess the time scale when KubemootConfig cannot be read
+              value: "true"
           command: ["/bin/bash", "-c"]
           args:
             - |

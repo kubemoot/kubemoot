@@ -181,7 +181,7 @@ EOF
 
 log_ok "Model created"
 
-if wait_for "Model to be ready" \
+if wait_for_scaled "Model to be ready" \
     "kubectl get model $MODEL_NAME -n $NAMESPACE -o jsonpath='{.status.ready}' | grep -q 'true'" 120; then
     log_ok "Model is ready"
 else

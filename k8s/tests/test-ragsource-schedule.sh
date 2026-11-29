@@ -85,7 +85,7 @@ EOF
 
 log_ok "EmbeddingModel created"
 
-if wait_for "EmbeddingModel to be ready" \
+if wait_for_scaled "EmbeddingModel to be ready" \
     "kubectl get embeddingmodel $EMBEDDING_MODEL_NAME -n $NAMESPACE -o jsonpath='{.status.ready}' | grep -q 'true'" 60; then
     log_ok "EmbeddingModel is ready"
 else
@@ -135,7 +135,7 @@ else
     log_warn "RAGSource didn't start indexing quickly (may already be done)"
 fi
 
-if wait_for "RAGSource to be ready" \
+if wait_for_scaled "RAGSource to be ready" \
     "kubectl get ragsource $RAGSOURCE_NAME -n $NAMESPACE -o jsonpath='{.status.ready}' | grep -q 'true'" 180; then
     log_ok "RAGSource is ready"
 else
