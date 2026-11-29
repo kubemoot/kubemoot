@@ -22,6 +22,7 @@ import (
 	"strings"
 
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
+	"github.com/kubemoot/kubemoot/operator/pkg/fitnessscript"
 )
 
 // Part names, as they appear in a difference.
@@ -31,6 +32,7 @@ const (
 	PartVersions  = "versions"
 	PartResources = "resources"
 	PartIsolation = "isolation"
+	PartTimeScale = "timeScale"
 )
 
 // DigestsOf hashes the comparable parts of a snapshot. Time, residency, memory in
@@ -46,7 +48,22 @@ func DigestsOf(s *kubemootv1alpha1.RealmSnapshot) *kubemootv1alpha1.RealmDigests
 		Versions:  hashLines(versionLines(s)),
 		Resources: hashLines(resourceLines(s)),
 		Isolation: hashLines([]string{"trialIsolation=" + s.TrialIsolation}),
+		TimeScale: timeScaleDigest(s.TimeScale),
 	}
+}
+
+// timeScaleDigest hashes a time scale. An absent scale is the default of 1, so a run
+// recorded before the scale existed digests like a run at "1" and the two compare as
+// equal, which they are.
+func timeScaleDigest(scale string) string {
+	return hashLines([]string{"timeScale=" + normalizeTimeScale(scale)})
+}
+
+func normalizeTimeScale(scale string) string {
+	if scale == "" {
+		return fitnessscript.DefaultTimeScale
+	}
+	return scale
 }
 
 // DifferingParts names the parts whose digests differ, in a fixed order; empty
@@ -62,12 +79,22 @@ func DifferingParts(a, b *kubemootv1alpha1.RealmDigests) []string {
 		{PartVersions, a.Versions, b.Versions},
 		{PartResources, a.Resources, b.Resources},
 		{PartIsolation, a.Isolation, b.Isolation},
+		{PartTimeScale, orDefaultDigest(a.TimeScale), orDefaultDigest(b.TimeScale)},
 	} {
 		if p.a != p.b {
 			out = append(out, p.name)
 		}
 	}
 	return out
+}
+
+// orDefaultDigest reads an absent time scale digest as the digest of the default
+// scale, for a realm recorded before the scale existed.
+func orDefaultDigest(d string) string {
+	if d == "" {
+		return timeScaleDigest("")
+	}
+	return d
 }
 
 // Differences lists, one line each, what differs between two snapshots: the
@@ -94,6 +121,9 @@ func differences(a, b *kubemootv1alpha1.RealmSnapshot, limit int, withResidency 
 	out = append(out, diffLines("resource", resourceLines(a), resourceLines(b))...)
 	if a.TrialIsolation != b.TrialIsolation {
 		out = append(out, fmt.Sprintf("trial isolation: %s -> %s", a.TrialIsolation, b.TrialIsolation))
+	}
+	if x, y := normalizeTimeScale(a.TimeScale), normalizeTimeScale(b.TimeScale); x != y {
+		out = append(out, fmt.Sprintf("time scale: %s -> %s", x, y))
 	}
 	if withResidency {
 		out = append(out, diffLines("residency", residencyLines(a), residencyLines(b))...)

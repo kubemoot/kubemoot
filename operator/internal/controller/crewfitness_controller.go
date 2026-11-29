@@ -113,6 +113,10 @@ func (r *CrewFitnessReconciler) startTest(ctx context.Context, cf *kubemootv1alp
 		return r.setError(ctx, cf, err.Error())
 	}
 
+	if _, err := r.runnerTimeScale(cf); err != nil {
+		return r.setError(ctx, cf, err.Error())
+	}
+
 	if err := ensureJobRBAC(ctx, r.Client, cf.Namespace, componentFitnessRunner, fitnessRunnerJobVerbs); err != nil {
 		return r.setError(ctx, cf, fmt.Sprintf("failed to ensure RBAC: %v", err))
 	}
@@ -460,6 +464,7 @@ func (r *CrewFitnessReconciler) buildJob(cf *kubemootv1alpha1.CrewFitness, jobNa
 	// suite. Bounded at 2 so a genuinely broken scenario still settles to Error.
 	// See [[Rollout-Safety Fitness Job Fails BackoffLimitExceeded]].
 	backoffLimit := int32(2)
+	scale, _ := r.runnerTimeScale(cf) // validated in startTest; an invalid one sets no env
 	ttlSeconds := int32(3600)
 
 	runAsNonRoot := true
@@ -507,7 +512,7 @@ func (r *CrewFitnessReconciler) buildJob(cf *kubemootv1alpha1.CrewFitness, jobNa
 						{
 							Name:  componentFitnessRunner,
 							Image: r.ConfigCache.GetFitnessRunnerImage(),
-							Env:   buildRunnerEnv(cf, endpoint, testKey, jobName),
+							Env:   append(buildRunnerEnv(cf, endpoint, testKey, jobName), timeScaleEnv(scale)...),
 							VolumeMounts: []corev1.VolumeMount{
 								{
 									Name:      "tests",
