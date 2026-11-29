@@ -737,7 +737,13 @@ kubemootConfig:
   # set it above 1 on a cluster with less accelerator capacity, below 1 on one with more.
   # The integration tests scale their answer waits by it, and fitness runs use it unless
   # fitness.timeScale, a suite's or a run's own spec.timeScale says otherwise.
+  # "auto" derives the scale from the measured generation speeds: timeScaleReference over the
+  # median speed of the models the catalog serves; the operator publishes it on the
+  # KubemootConfig status.
   timeScale: "1"
+  # The generation speed, in tokens per second, that a time scale of 1 stands for (used by
+  # "auto"). 78 is the median calibrated speed of the three models the reference platform serves.
+  timeScaleReference: 78
   # Cluster-wide defaults of fitness runs. timeScale multiplies every time gate of a
   # scenario (MAX_DURATION and each "within N seconds"), a decimal string such as "2.5":
   # above 1 on a cluster with slow accelerators, below 1 on a fast one, so the same

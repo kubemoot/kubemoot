@@ -94,13 +94,15 @@ Every tool result is always stored as its own file in the discussion workspace; 
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
-| `timeScale` | decimal string | `"1"` | The factor every test time gate is multiplied by, for example `"2"`, from 0.001 to 1000. The gates are written for a reference platform; set it above 1 on a cluster with less accelerator capacity and below 1 on one with more. Fitness runs use it unless `fitness.timeScale`, a suite's or a run's own `spec.timeScale` says otherwise, and the integration tests scale their answer and model waits by it. The operator's and runtime's own safety timeouts are not scaled. The operator chart sets it from `kubemootConfig.timeScale`. See [Timing gates and the time scale](../../operating/timing-gates-and-the-time-scale/) |
+| `timeScale` | decimal string or `auto` | `"1"` | The factor every test time gate is multiplied by, for example `"2"`, from 0.001 to 1000, or `auto` to derive it from the measured generation speeds (`timeScaleReference` over the median speed of the models the ready servers offer, kept within the same bounds; 1 with a note until a model has a measured speed). The gates are written for a reference platform; set it above 1 on a cluster with less accelerator capacity and below 1 on one with more. Fitness runs use it unless `fitness.timeScale`, a suite's or a run's own `spec.timeScale` says otherwise, and the integration tests scale their answer and model waits by it. The operator's and runtime's own safety timeouts are not scaled. The operator chart sets it from `kubemootConfig.timeScale`. See [Timing gates and the time scale](../../operating/timing-gates-and-the-time-scale/) |
+
+| `timeScaleReference` | integer | `78` | The generation speed, in tokens per second, that a time scale of 1 stands for, used when a scale is `auto`. 78 is the median of the speeds calibration recorded on the reference platform (an RTX 5090 with 32 GB and an RTX 4090 with 24 GB) for the three models it serves: 25, 78 and 100 tokens per second. A cluster whose models generate at half this speed gets a scale of 2. The operator chart sets it from `kubemootConfig.timeScaleReference` |
 
 ### Fitness
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
-| `fitness.timeScale` | decimal string | unset (`"1"`) | The default time scale of fitness runs: the factor every time gate of a scenario (`MAX_DURATION` and each `within N seconds`) is multiplied by, for example `"2.5"`, from 0.001 to 1000. A suite's or a run's own `spec.timeScale` wins; unset, the cluster-wide `timeScale` applies. Set it above 1 on a cluster with slow accelerators and below 1 on a fast one, so the same scenarios test fairly on either. The operator chart sets it from `kubemootConfig.fitness.timeScale`. See [Time scale](../crewfitnesssuite/#time-scale-the-same-scenarios-on-any-hardware) |
+| `fitness.timeScale` | decimal string or `auto` | unset (`"1"`) | The default time scale of fitness runs (`auto` is the scale the operator derived, as for `timeScale`): the factor every time gate of a scenario (`MAX_DURATION` and each `within N seconds`) is multiplied by, for example `"2.5"`, from 0.001 to 1000. A suite's or a run's own `spec.timeScale` wins; unset, the cluster-wide `timeScale` applies. Set it above 1 on a cluster with slow accelerators and below 1 on a fast one, so the same scenarios test fairly on either. The operator chart sets it from `kubemootConfig.fitness.timeScale`. See [Time scale](../crewfitnesssuite/#time-scale-the-same-scenarios-on-any-hardware) |
 
 ### Coordinator
 
@@ -118,6 +120,9 @@ Every tool result is always stored as its own file in the discussion workspace; 
 | `ready` | bool | Configuration applied successfully |
 | `lastUpdated` | Time | Last configuration update timestamp |
 | `message` | string | Additional status information |
+| `effectiveTimeScale` | string | The time scale in force cluster-wide: `spec.timeScale`, or the derived scale when that is `auto`. The fitness controllers and the shell test scripts read this one value |
+| `autoTimeScale` | string | The scale `auto` resolves to now, whether `spec.timeScale` or a fitness override asks for it |
+| `timeScaleNote` | string | What the derived scale rests on when that is more than the measured speeds: no model measured yet (the scale is 1), or the value held to the bounds |
 | `release` | string | The Kubemoot release the cluster runs: the version of the operator chart, set by the operator from what the chart build stamps. `kmctl version` and the dashboard's Kubemoot components panel show it. Empty until an operator that reports it has reconciled the object |
 
 ## Example

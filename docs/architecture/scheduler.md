@@ -357,8 +357,8 @@ The decision of where a call runs is a swappable policy inside the agent runtime
 
 | Policy | What it does |
 |---|---|
-| `algorithm` (default) | The placement order described above under JIT Per-Call Server Selection. |
-| `learned` | Places each call where it is predicted to finish soonest (below). With no measured option it has no opinion and places as `algorithm` does, so selecting it is safe on a server that is not calibrated yet. |
+| `algorithm` | The placement order described above under JIT Per-Call Server Selection. |
+| `learned` (default) | Places each call where it is predicted to finish soonest (below), keeping a model that is resident unless a switch pays for itself. With no measured option it has no opinion and places as `algorithm` does, so it is safe on a server that is not calibrated yet. |
 | `shadow` | `algorithm` places every call; the learned policy's choice for the same call is logged beside it (INFO when the two differ, with the prediction) and counted in `kubemoot_scheduler_shadow_decisions_total` by `agreement` (`agree`, `differ`, `no_opinion`), once per placement attempt, so a call that waits for capacity counts each retry. Placement never depends on the learned policy. |
 
 ### The learned policy: predicted completion time
@@ -404,14 +404,38 @@ prediction multiplies the prompt and generation time by the factor of the level 
 call would run at and counts the added time in the wait. A server with no free slot
 makes the call wait instead, and the wait covers it.
 
-The policy keeps the crew's model choice: it places the preferred model on its soonest
-server, and considers an alternative only when the preferred model has no option at
-all, so it changes where calls run, not which model answers. A server that has not
-downloaded the model is not an option. It has no opinion, and `algorithm` places the
-call, when:
+**Quality first, then speed.** The models a call may use are the crew's preferred model
+and the alternatives the runtime holds within the quality tolerance of it (see
+[How a model is chosen](../../concepts/models-and-scheduling/#how-a-model-is-chosen)), so each meets
+what the agent needs. The policy predicts the completion of every option of every one of
+them and places the call on the soonest; the preferred model wins a tie. A model that is
+resident therefore beats a marginally better one that has to be loaded, and a call that
+needs a model nobody within the tolerance has loaded still gets it. A server that has not
+downloaded the model is not an option. The switch cost in the prediction is the switch
+time the operator last observed for the model on that server (`switchCostMs`), else the
+load time calibration measured.
 
-- any server that has the model has not measured it (an unmeasured server is never
-  guessed fast or slow, so a calibrated CPU never wins over an uncalibrated accelerator);
+**The thrash guard.** The soonest option can be one that switches models on its server while
+a resident option exists elsewhere. Its predicted time already counts the load for this
+call; the guard also counts what the switch costs the calls after it. A switch is made only
+when its saving exceeds its cost:
+
+- saving: how much sooner each call finishes on the switched option than on the resident
+  one, without the one-time load, times the calls expected for the switched model in the
+  near term (at least this one), read from the recent call mix on the demand board;
+- cost: the load of the switched model, plus the time to bring back each model the server
+  would give up, weighted by the chance a call for it is expected (at most 1 per model).
+
+Otherwise the resident option is kept. Both outcomes are written to the placed call's reason
+(`kept qwen3.8:27b resident: switching to qwen3:32b would save 3.1s over ~1.0 calls against a
+62.0s switch`), so a measurement shows why a model stayed or changed. Nothing in it is a
+timer: it reads measured speeds, load times and demand.
+
+The policy has no opinion, and `algorithm` places the call, when:
+
+- any server that has the crew's preferred model has not measured it (an unmeasured server is never
+  guessed fast or slow, so a calibrated CPU never wins over an uncalibrated accelerator; an
+  unmeasured alternative model is left out of the contest instead);
 - the soonest option has to wait for a slot (`algorithm` weighs queueing against
   unloading idle models, and queues across models);
 - another call takes the chosen slot, or starts a load of the same model, first.
@@ -429,7 +453,7 @@ Set the realm default in KubemootConfig and override it per crew in its CrewSche
 spec:
   defaults:
     scheduler:
-      placementPolicy: shadow     # algorithm | learned | shadow
+      placementPolicy: shadow     # algorithm | learned (default) | shadow
 ---
 # CrewSchedulingPolicy
 spec:
@@ -437,7 +461,7 @@ spec:
   placementPolicy: algorithm     # unset inherits the realm default
 ```
 
-The operator resolves crew, then realm, then `algorithm`, and passes the result to each agent as `KUBEMOOT_SCHEDULER_PLACEMENT_POLICY`; changing it rolls the crew's agent pods. An unknown value falls back to `algorithm`. Run one policy per measurement arm: crews on different policies at the same time compete for the same accelerators.
+The operator resolves crew, then realm, then `learned`, and passes the result to each agent as `KUBEMOOT_SCHEDULER_PLACEMENT_POLICY`; changing it rolls the crew's agent pods. An unknown value falls back to `algorithm`. Run one policy per measurement arm: crews on different policies at the same time compete for the same accelerators.
 
 ## Performance history
 
@@ -501,7 +525,7 @@ and fill a table, and each packet is forwarded by a table lookup.
 
 | Who | When it runs | Uses a model? | What it produces | Today |
 |---|---|---|---|---|
-| Placement code in each agent runtime | Every inference call, in microseconds | No | A pick: server and model | Runs: `algorithm` by default, or `learned` (predicted completion time) per crew |
+| Placement code in each agent runtime | Every inference call, in microseconds | No | A pick: server and model | Runs: `learned` (predicted completion time) by default, or `algorithm` or `shadow` per crew |
 | Calibration recipe (`accelerator-mcp`) | A new server, a reset, an engine change, newly bound models | No | `status.calibration`: what each model costs on each server | Runs, started by the operator |
 | Drift check (operator) | Every server reconcile, once calibrated | No | `status.calibrationDrift`: models whose crew calls drifted from their calibration | Runs |
 | Model server calibrator (scheduling crew) | When the operator reports a drift | Yes | A decision: recalibrate the drifted models now, or wait, with the evidence | Runs |
@@ -555,8 +579,12 @@ question on a fresh install is not placed blind. Measuring is a fixed recipe, so
 makes decisions in it:
 
 1. The operator sees that a server needs calibrating: it is new, a reset was
-   requested, its engine version changed, or Models were bound to it that were never
-   measured.
+   requested, its engine version changed, Models were bound to it that were never
+   measured, or a bound model was answered as measured without a generation speed (or,
+   on a server whose models are switched, without a load time), so placement would
+   have to guess. A server that becomes ready with such a gap is therefore measured
+   before a crew's first question, and the first question does not meet an empty
+   scheduler.
 2. Once the `accelerator-mcp` core server and the bus are ready, the operator calls its
    `calibrate_server` tool and records the request in the server's
    `status.calibrationRequest`, so it asks once per need.
@@ -581,8 +609,19 @@ makes decisions in it:
    operator looks again every 30 seconds and continues as soon as both buckets exist. A
    run that `Failed` because the model could not be measured stays `Failed`.
 
-This works before any crew runs, including the scheduling crew. The scheduler does not
-read the results yet. Fields and the reset annotation are in the
+This works before any crew runs, including the scheduling crew. The learned placement
+policy reads the results (see [Placement policy](#placement-policy)), and the operator
+reads the generation speeds to derive the `auto` time scale (see
+[Timing gates and the time scale](../operating/timing-gates-and-the-time-scale.md)).
+
+Calibration never disturbs what a crew is doing and never reaches past what an owner
+fixed: a probe that finds crew calls holding the server stops and records `Waiting`, and
+the run resumes only when no call holds it, so a busy model is never put to sleep to be
+measured; a server with `swappable: false` has only its fixed model measured, and that
+model is never unloaded or released to do it. The results stay on the ModelServer, which
+outlives the accelerator being switched off; they are keyed by model name and server, not
+yet by model build, so a server that is replaced by another is measured again. Fields and
+the reset annotation are in the
 [ModelServer reference](../reference/models.md).
 
 ### Drift
