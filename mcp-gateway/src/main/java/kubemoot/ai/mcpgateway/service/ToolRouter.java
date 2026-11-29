@@ -79,7 +79,7 @@ public class ToolRouter {
     }
 
     private Mono<McpMessage> handleToolsList(McpMessage request) {
-        List<ToolInfo> tools = new ArrayList<>(clientManager.getAllTools());
+        List<ToolInfo> tools = new ArrayList<>(ToolNames.exposed(clientManager.getAllTools()));
 
         // Add meta-tools if enabled
         if (metaToolsService != null) {
@@ -122,16 +122,32 @@ public class ToolRouter {
             )));
         }
 
-        String serverId = clientManager.findServerForTool(toolName);
-        if (serverId == null) {
-            return Mono.just(McpMessage.error(request.id(), -32602, "Tool not found: " + toolName));
+        ToolResolution resolution = resolve(toolName);
+        if (!resolution.isFound()) {
+            return Mono.just(McpMessage.error(request.id(), -32602, resolution.failure()));
         }
 
-        // Forward the request to the appropriate backend server
-        McpMessage forwardRequest = McpMessage.toolsCall(request.id(), toolName, arguments,
+        // Forward to the one server the tool came from, under the name that server knows it by
+        McpMessage forwardRequest = McpMessage.toolsCall(request.id(), resolution.toolName(), arguments,
             params.get(FIELD_META));
 
-        return clientManager.forwardRequest(serverId, forwardRequest, CallerIdentity.from(params.get(FIELD_META)));
+        return clientManager.forwardRequest(resolution.serverId(), forwardRequest,
+            CallerIdentity.from(params.get(FIELD_META)));
+    }
+
+    /**
+     * A tool name from a client: a bare name one server offers, or the {@code server__tool} name this
+     * endpoint listed where two servers offer one name. A bare name several servers offer is ambiguous
+     * and not routed.
+     */
+    private ToolResolution resolve(String requested) {
+        ToolResolution bare = clientManager.resolveTool(null, requested);
+        if (bare.isFound() || bare.isAmbiguous()) {
+            return bare;
+        }
+        return ToolNames.split(requested)
+            .map(parts -> clientManager.resolveTool(parts[0], parts[1]))
+            .orElse(bare);
     }
 
     private Mono<McpMessage> handleResourcesList(McpMessage request) {

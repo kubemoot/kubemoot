@@ -37,6 +37,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.TimeoutException;
@@ -483,15 +484,34 @@ public class McpClientManager {
             serverOverrides.get(serverId));
     }
 
-    public String findServerForTool(String toolName) {
+    /**
+     * The one place a tool call is matched to a server. A call names the server (its registered
+     * name) and the tool, and goes only to that server. With no server named, the tool must be
+     * offered by exactly one server: a name several servers offer is ambiguous and is never
+     * routed, so a call cannot reach a server its caller did not mean.
+     */
+    public ToolResolution resolveTool(String serverName, String toolName) {
+        boolean named = serverName != null && !serverName.isBlank();
+        Map<String, String> offeredBy = new TreeMap<>();
         for (Map.Entry<String, List<ToolInfo>> entry : serverTools.entrySet()) {
-            for (ToolInfo tool : entry.getValue()) {
-                if (tool.name().equals(toolName)) {
-                    return entry.getKey();
-                }
+            String name = serverNameOf(entry.getKey());
+            if ((!named || name.equals(serverName))
+                    && entry.getValue().stream().anyMatch(tool -> tool.name().equals(toolName))) {
+                offeredBy.put(name, entry.getKey());
             }
         }
-        return null;
+        if (offeredBy.size() == 1) {
+            var only = offeredBy.entrySet().iterator().next();
+            return ToolResolution.found(only.getValue(), toolName, only.getKey());
+        }
+        return offeredBy.isEmpty()
+            ? ToolResolution.notFound(toolName)
+            : ToolResolution.ambiguous(toolName, List.copyOf(offeredBy.keySet()));
+    }
+
+    private String serverNameOf(String serverId) {
+        ServerRegistration server = servers.get(serverId);
+        return server == null ? serverId : server.name();
     }
 
     private void connectToServer(String serverId) {
