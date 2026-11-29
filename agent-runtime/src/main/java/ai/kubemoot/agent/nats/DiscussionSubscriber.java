@@ -1,5 +1,6 @@
 package ai.kubemoot.agent.nats;
 
+import ai.kubemoot.agent.modelserver.AgentWork;
 import ai.kubemoot.agent.tracing.AgentTrace;
 import io.opentelemetry.context.Context;
 import ai.kubemoot.agent.logging.LogContent;
@@ -1703,6 +1704,8 @@ public class DiscussionSubscriber {
             metadata.put("toolsUsed", properties.enabledTools().orElse(List.of()));
         }
         metadata.put("role", properties.discuss().role());
+        metadata.put("work", AgentWork.effective(properties.work().orElse(null), properties.discuss().role(),
+                properties.discuss().coordinator(), false));
         // The configured model until a call has run; extraMetadata names the
         // model the calls ran on (ModelAttribution) once they have.
         metadata.put(ModelAttribution.FIELD_MODEL_NAME, properties.model().model());

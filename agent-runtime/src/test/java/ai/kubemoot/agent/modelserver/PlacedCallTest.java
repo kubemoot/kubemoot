@@ -215,4 +215,23 @@ class PlacedCallTest {
         assertSame(explained, PlacementDecisions.explained(explained, java.util.Optional.empty(), PlacementMode.SHADOW),
                 "a placement a policy already explained is left as it is");
     }
+
+    @Test
+    void theKindOfWorkIsOnTheCallRecord_andOnTheCompactFormToo() {
+        var call = new PlacedCall(SERVER, MODEL, decision(PREDICTION));
+        assertFalse(call.snapshot(false).containsKey("work"), "no word is invented before one is set");
+
+        call.work(AgentWork.REVIEW);
+
+        assertEquals("review", call.snapshot(true).get("work"));
+        assertEquals("review", call.snapshot(false).get("work"));
+    }
+
+    @Test
+    void aCallPlannedAtSelectionKeepsItsKindOfWork() {
+        var call = new PlacedCall(SERVER, MODEL, decision(PREDICTION));
+        call.work(AgentWork.GATHER);
+
+        assertEquals("gather", call.plannedAtSelection().snapshot(true).get("work"));
+    }
 }

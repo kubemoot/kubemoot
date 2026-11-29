@@ -19,6 +19,11 @@
       "enum": ["tool-turn", "simple", "triage"],
       "description": "Which path sent the call: tool-turn is a model turn of the tool loop, simple a call with no tools, triage a triage call."
     },
+    "work": {
+      "type": "string",
+      "enum": ["gather", "calculate", "review", "answer", "triage"],
+      "description": "The kind of work the call did for the agent: the agent's declared work, or the word derived from its discuss role and phase (gather for a worker in evaluation, review for an analyst, answer for the coordinator, triage for any triage call). Recorded, not yet used for placement."
+    },
     "at": {
       "type": "integer",
       "description": "When the first request was sent, epoch milliseconds."

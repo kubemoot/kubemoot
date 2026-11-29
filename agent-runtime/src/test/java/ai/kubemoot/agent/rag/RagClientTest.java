@@ -139,6 +139,7 @@ class RagClientTest {
             @Override public Memory memory() { return ai.kubemoot.agent.TestStubs.memory(); }
             @Override public String agentName() { return "test-agent"; }
             @Override public String agentDescription() { return ""; }
+            @Override public Optional<String> work() { return Optional.empty(); }
             @Override public String agentType() { return "chat"; }
             @Override public Optional<String> systemPrompt() { return Optional.empty(); }
             @Override public Optional<String> systemPromptFile() { return Optional.empty(); }

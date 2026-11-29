@@ -45,6 +45,7 @@ public final class PlacedCall {
     private final String server;
     private final String model;
     private final PlacementDecision decision;
+    private String work;
     private long waitedMs;
     private CallObservation first;
     private int requests;
@@ -65,8 +66,15 @@ public final class PlacedCall {
     }
 
     /** This call as planned at selection: see {@link PlacementDecision#plannedAtSelection}. */
-    public PlacedCall plannedAtSelection() {
-        return new PlacedCall(server, model, decision.plannedAtSelection());
+    public synchronized PlacedCall plannedAtSelection() {
+        PlacedCall planned = new PlacedCall(server, model, decision.plannedAtSelection());
+        planned.work(work);
+        return planned;
+    }
+
+    /** The kind of work this call does: see {@link AgentWork}. */
+    public synchronized void work(String word) {
+        work = word;
     }
 
     /** The call waited {@code ms} for capacity before it was placed. */
@@ -126,6 +134,7 @@ public final class PlacedCall {
         String kind = first == null ? null : first.kind();
         m.put("phase", CallObservation.KIND_TRIAGE.equals(kind) ? PHASE_TRIAGE : PHASE_EVALUATION);
         putIfSet(m, "kind", kind);
+        putIfSet(m, "work", work);
         if (first != null) {
             m.put("at", first.atMs());
             m.put("coldStart", first.coldStart());
