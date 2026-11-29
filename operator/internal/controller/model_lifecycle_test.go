@@ -444,3 +444,64 @@ func TestAReadyRequestWithNoTicketDoesNotHideAnInFlightTicket(t *testing.T) {
 		t.Errorf("outstanding = %d, want both tickets", got)
 	}
 }
+
+func fixedLifecycleServer(pinned string) *aiv1alpha1.ModelServer {
+	off := false
+	srv := namedServer(lifecycleServerName, aiv1alpha1.ServerTypeVLLM)
+	srv.Spec.Swappable = &off
+	srv.Spec.PinnedModel = pinned
+	srv.Spec.Servers = []aiv1alpha1.VLLMServer{
+		{Model: vllmModel14, Endpoint: "http://a:8000"}, {Model: candModel32, Endpoint: "http://b:8000"}}
+	return srv
+}
+
+func TestAFixedServerNeverSleepsOrWakesAModel(t *testing.T) {
+	adapter := asleepAwake()
+	s, ref := lifecycleServer(t, adapter, fixedLifecycleServer(vllmModel14))
+	for _, action := range []bus.ModelLifecycleRequestAction{bus.ModelLifecycleRequestActionReady, bus.ModelLifecycleRequestActionRelease} {
+		reply := s.Handle(context.Background(), lifecycleSubject, request(t, action, vllmModel14))
+		if !reply.Ok || reply.State != bus.ModelLifecycleReplyStateAwake {
+			t.Errorf("%s: reply = %+v", action, reply)
+		}
+	}
+	if len(adapter.readied) != 0 || len(adapter.released) != 0 || len(ref.calls) != 0 {
+		t.Errorf("readied %v released %v published %v", adapter.readied, adapter.released, ref.calls)
+	}
+}
+
+func TestAFixedServerRefusesAModelItDoesNotOffer(t *testing.T) {
+	adapter := asleepAwake()
+	s, _ := lifecycleServer(t, adapter, fixedLifecycleServer(vllmModel14))
+	reply := s.Handle(context.Background(), lifecycleSubject, request(t, bus.ModelLifecycleRequestActionReady, candModel32))
+	if reply.Ok || len(adapter.readied) != 0 || len(adapter.released) != 0 {
+		t.Errorf("reply %+v readied %v released %v", reply, adapter.readied, adapter.released)
+	}
+}
+
+func TestTurningSwappableOffAndOnChangesWhatTheServerDoes(t *testing.T) {
+	srv := fixedLifecycleServer(vllmModel14)
+	adapter := asleepAwake()
+	s, _ := lifecycleServer(t, adapter, srv)
+	fixed := s.Handle(context.Background(), lifecycleSubject, request(t, bus.ModelLifecycleRequestActionReady, vllmModel14))
+	if !fixed.Ok || len(adapter.readied) != 0 {
+		t.Fatalf("fixed: reply %+v readied %v", fixed, adapter.readied)
+	}
+
+	on := true
+	srv.Spec.Swappable = &on
+	srv.Spec.PinnedModel = ""
+	swappable, _ := lifecycleServer(t, adapter, srv)
+	reply := swappable.Handle(context.Background(), lifecycleSubject, request(t, bus.ModelLifecycleRequestActionReady, vllmModel14))
+	if !reply.Ok || len(adapter.readied) != 1 || adapter.states[vllmModel14] != engine.StateAwake {
+		t.Errorf("swappable again: reply %+v readied %v", reply, adapter.readied)
+	}
+
+	off := false
+	srv.Spec.Swappable = &off
+	srv.Spec.PinnedModel = candModel32
+	again, _ := lifecycleServer(t, adapter, srv)
+	reply = again.Handle(context.Background(), lifecycleSubject, request(t, bus.ModelLifecycleRequestActionRelease, candModel32))
+	if !reply.Ok || len(adapter.released) != 0 {
+		t.Errorf("fixed again: reply %+v released %v", reply, adapter.released)
+	}
+}
