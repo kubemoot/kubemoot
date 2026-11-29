@@ -94,9 +94,10 @@ loaded with `keep_alive: -1`, so it stays loaded whatever the server's own `OLLA
 is, and sets that again after every call, because Ollama's chat API resets the expiry on each call. While the model is being made resident, or if that fails, the server is not ready and
 `status.message` says why; no work is placed on it until the model is resident.
 
-You can change `swappable` and `pinnedModel` at any time. Turning `swappable` to `false` wakes
-the fixed model if it is asleep, leaves the other models as they are, and stops Kubemoot from
-changing any of them. Turning
+You can change `swappable` and `pinnedModel` at any time. Turning `swappable` to `false` is a
+transition, not a switch: the other models that are awake are put to sleep once, so the
+accelerator has room, the fixed model is woken if it is asleep, and after that Kubemoot changes
+no model on the server. Turning
 it back on (or removing the field) offers the server's other models again, and Kubemoot resumes
 sleeping and waking them as calls need them.
 
