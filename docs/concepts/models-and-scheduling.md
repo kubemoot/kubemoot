@@ -47,6 +47,22 @@ candidate `Model` CRs by their labels. Because the agent never names
 changing labels and policy - not by editing and redeploying every agent. The same crew
 runs unchanged on different hardware.
 
+## A kind of work is declared, never a model
+
+An agent can declare its kind of work in one word, `spec.work`: `gather`, `calculate`,
+`review`, `answer` or `triage` (see the [Agent reference](../../reference/agent/#specwork)).
+The word describes what the agent does, so it is shared by every crew and says nothing
+about any model. With no word, Kubemoot derives one from the agent's discuss role and
+phase: a worker in evaluation gathers, an analyst in review reviews, the coordinator in
+synthesis answers, and a triage call triages.
+
+Today the word is recorded and not yet used for placement. Every model call carries it on
+its placement record, and the discussion receipt shows it on each agent's line next to the
+model it used, so what a model did is kept with how well it did it. The scheduler's choice
+of model does not read it yet. The purpose is that quality can later be measured per kind of
+work, since one model may gather well and review poorly, and the scheduler can then match a
+model to the work.
+
 ## The model catalog
 
 The cluster owns its models, not the crews. Every model server reports the models it has, and
