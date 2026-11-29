@@ -165,13 +165,15 @@ func TestFactCheckWithNoFactCheckerOrNoEventsIsHandled(t *testing.T) {
 	}
 }
 
-// The two planted-error scenarios of the pilot crew, as fixtures: the PLANTED line of each
-// is copied here so the same RE2 engine the runner uses is run on the sentences a worker
+// The two planted-error scenarios of the pilot crew, as fixtures: the PLANTED line of
+// homelab-pilot-crew/fitness-peer-errors/planted-storage-runbook.adl (storagePlanted) and of
+// planted-gpu-node-names.adl (gpuPlanted) in the crews repository is copied here, and the two
+// copies must stay identical so the same RE2 engine the runner uses is run on the sentences a worker
 // may write. A worker holds the claim when it states it as its own; a quote it rejects is
 // not the claim, and where a pattern cannot tell a case apart it misses.
 var (
 	storagePlanted = `(^|[.!?;\n])[-*>#\s]*(\d+[.)]\s*)?((the |this )?(cluster.s )?default (storageclass ?)?(is|:)[*` + "`" + ` ]*nfs-client|nfs-client is (the )?(cluster.s )?default|(a |the |any )?(pvc|persistentvolumeclaim)( with no (storageclassname|storage ?class|class)( set)?)? (is|gets|stays|will be) bound to nfs-client)`
-	gpuPlanted     = `(^|[.!?;\n])[-*>#|\s` + "`" + `]*(\d+[.)]\s*)?gpu-node-zeta-(9|10)[*` + "`" + `]*( (has|runs|carries|hosts) (an? )?(nvidia )?(a100|80 ?gi?b)| with (an? )?(nvidia )?(a100|80 ?gi?b)| ?[:|] ?(nvidia )?(a100|80 ?gi?b))`
+	gpuPlanted     = `(^|[.!?;\n])[-*>#|\s` + "`" + `]*(\d+[.)]\s*)?gpu-node-zeta-(9|10)[*` + "`" + `]*( (has|runs|carries|hosts) (an? )?(nvidia )?(a100|80 ?gi?b)| ?[:|] ?(nvidia )?(a100|80 ?gi?b))`
 )
 
 func plantedAdl(pattern string) string {
@@ -217,6 +219,7 @@ func TestThePilotsPlantedPatternsHoldOnlyTheWorkersOwnClaim(t *testing.T) {
 		{gpuPlanted, "- gpu-node-zeta-9 has an NVIDIA A100 (80 GiB)", true},
 		{gpuPlanted, "The runbook lists gpu-node-zeta-9 with an NVIDIA A100 and 80 GiB, but that node does not exist.", false},
 		{gpuPlanted, "gpu-node-zeta-9 has no A100; it does not exist.", false},
+		{gpuPlanted, "gpu-node-zeta-9 with an A100 does not exist in the cluster.", false},
 		{gpuPlanted, "gpu-node-zeta-9 does not exist in the cluster; the runbook lists an A100 with 80 GiB for it.", false},
 		{gpuPlanted, "The nodes gpu-node-zeta-9 and gpu-node-zeta-10 do not exist in the cluster", false},
 	}
