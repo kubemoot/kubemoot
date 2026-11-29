@@ -191,3 +191,27 @@ func TestNATSBusLeaseHolder(t *testing.T) {
 		t.Fatal("a missing lease key returned no error")
 	}
 }
+
+// A write acknowledged just before CatchUp must be read when it returns: the consumer's own
+// pending count lags a publish, so only the stream's last message says what is left.
+func TestNATSBusCatchUpCoversEveryWriteMadeJustBefore(t *testing.T) {
+	url := startNATS(t)
+	js, _ := provision(t, url)
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	bus, err := DialBus(ctx, url, "hello", "hello", time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer bus.Close()
+	for i := 1; i <= 100; i++ {
+		publish(t, js, "kubemoot.coordinator.hello.hello.thread-n",
+			fmt.Sprintf(`{"v":1,"eventId":"thread-n/%d","type":"thread_opened","threadId":"thread-n","data":{"conversationId":"cn"}}`, i))
+		if err := bus.CatchUp(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if events, _ := bus.Store().Counts(); events != i {
+			t.Fatalf("after write %d the store holds %d events", i, events)
+		}
+	}
+}
