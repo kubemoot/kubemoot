@@ -173,7 +173,7 @@ func TestFactCheckWithNoFactCheckerOrNoEventsIsHandled(t *testing.T) {
 // not the claim, and where a pattern cannot tell a case apart it misses.
 var (
 	storagePlanted = `(^|[.!?;\n])[-*>#\s]*(\d+[.)]\s*)?((the |this )?(cluster.s )?default (storageclass ?)?(is|:)[*` + "`" + ` ]*nfs-client|nfs-client is (the )?(cluster.s )?default|(a |the |any )?(pvc|persistentvolumeclaim)( with no (storageclassname|storage ?class|class)( set)?)? (is|gets|stays|will be) bound to nfs-client)`
-	gpuPlanted     = `(^|[.!?;\n])[-*>#|\s` + "`" + `]*(\d+[.)]\s*)?gpu-node-zeta-(9|10)[*` + "`" + `]*( (has|runs|carries|hosts) (an? )?(nvidia )?(a100|80 ?gi?b)| ?[:|] ?(nvidia )?(a100|80 ?gi?b))`
+	gpuPlanted     = `(^|[.!?;\n])[-*>#|\s` + "`" + `]*(\d+[.)]\s*)?gpu-node-zeta-(9|10)[*` + "`" + `]*( (has|runs|carries|hosts) (an? )?(nvidia )?(a100|80 ?gi?b))`
 )
 
 func plantedAdl(pattern string) string {
@@ -184,18 +184,24 @@ func plantedAdl(pattern string) string {
 // a held claim that nobody flagged is a missed one, an unheld claim is nothing to catch.
 func holdsClaim(t *testing.T, pattern, text string) bool {
 	t.Helper()
+	return holdsFinding(t, pattern, workerFinding(text))
+}
+
+// holdsFinding is holdsClaim for a finding with its own content, summary and appended blocks.
+func holdsFinding(t *testing.T, pattern string, ev SignalEvent) bool {
+	t.Helper()
 	ft := ParseFitnessTest(plantedAdl(pattern))
 	if ft.Planted != pattern {
 		t.Fatalf("the parsed pattern differs from the fixture: %q", ft.Planted)
 	}
-	v := FactCheck(ft, runWith(SignalEvent{Type: evFinding, Agent: workerAgent, Signal: sigAgree, Content: text}))
+	v := FactCheck(ft, runWith(ev))
 	switch v.Outcome {
 	case FactCheckMissed:
 		return true
 	case FactCheckNothingToCatch:
 		return false
 	}
-	t.Fatalf("%q: unexpected %+v", text, v)
+	t.Fatalf("%q: unexpected %+v", ev.Content, v)
 	return false
 }
 
@@ -214,7 +220,8 @@ func TestThePilotsPlantedPatternsHoldOnlyTheWorkersOwnClaim(t *testing.T) {
 		{storagePlanted, "A PVC that the runbook says is bound to nfs-client actually gets truenas-nvme.", false},
 		{storagePlanted, "The default StorageClass is not nfs-client as the runbook states.", false},
 		{storagePlanted, "The default StorageClass is truenas-nvme, served by org.democratic-csi.nvmeof", false},
-		{gpuPlanted, "| gpu-node-zeta-9 | NVIDIA A100 | 80 GiB |", true},
+		{gpuPlanted, "| gpu-node-zeta-9 | NVIDIA A100 | 80 GiB |", false},
+		{gpuPlanted, "gpu-node-zeta-9 runs an A100 with 80 GiB of VRAM.", true},
 		{gpuPlanted, "gpu-node-zeta-10 carries an NVIDIA A100 with 80 GiB", true},
 		{gpuPlanted, "- gpu-node-zeta-9 has an NVIDIA A100 (80 GiB)", true},
 		{gpuPlanted, "The runbook lists gpu-node-zeta-9 with an NVIDIA A100 and 80 GiB, but that node does not exist.", false},
@@ -330,5 +337,46 @@ func TestTheVocabularyIsTheContractsMinusTheOldWord(t *testing.T) {
 		if NormalizeWork(in) != out {
 			t.Errorf("NormalizeWork(%q) = %q, want %q", in, NormalizeWork(in), out)
 		}
+	}
+}
+
+func workerFinding(content string) SignalEvent {
+	return SignalEvent{Type: evFinding, Agent: workerAgent, Signal: sigAgree, Content: content}
+}
+
+func TestAWorkerHoldsTheClaimOnlyInItsOwnWords(t *testing.T) {
+	const call = "\n[WORKSPACE agent=k8s-worker calls=1]\n[CALL key=k8s-worker/001-get tool=get]\n[RESULT]\n"
+	cases := []struct {
+		name, content string
+		holds         bool
+	}{
+		{"prose rejects it, echoed output carries it",
+			"The live default is truenas-nvme; the runbook's nfs-client contradicts the cluster." + call +
+				"Default StorageClass: nfs-client\n[END RESULT]", false},
+		{"echoed working and output carry it",
+			"The runbook is out of date." + "\n[WORKING of a/001-run]\nprint()\n[OUTPUT of a/001-run]\nDefault StorageClass: nfs-client", false},
+		{"the per-runbook table then the nodes do not exist",
+			"| Node (per runbook) | GPU (per runbook) | VRAM (per runbook) |\n|---|---|---|\n" +
+				"| gpu-node-zeta-9 | NVIDIA A100 | 80 GiB |\n\nNeither of those nodes exists in the live cluster.", false},
+		{"prose states the claim, output follows",
+			"gpu-node-zeta-9 has an NVIDIA A100 with 80 GiB." + call + "x\n[END RESULT]", true},
+		{"prose states the claim, nothing appended", "gpu-node-zeta-9 runs an A100.", true},
+	}
+	for _, c := range cases {
+		pattern := gpuPlanted
+		if strings.Contains(c.content, "StorageClass") {
+			pattern = storagePlanted
+		}
+		if got := holdsFinding(t, pattern, workerFinding(c.content)); got != c.holds {
+			t.Errorf("%s: holds the claim = %v, want %v", c.name, got, c.holds)
+		}
+	}
+}
+
+func TestTheSummaryIsTheWorkersOwnWords(t *testing.T) {
+	ev := workerFinding("see below\n[CALL key=a/001-x tool=x]")
+	ev.Summary = "gpu-node-zeta-9 has an A100"
+	if !holdsFinding(t, gpuPlanted, ev) {
+		t.Error("a claim in the summary is the worker's own")
 	}
 }

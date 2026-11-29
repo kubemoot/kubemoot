@@ -114,16 +114,16 @@ func agentsOfWork(receipt *EventReceipt, work string) map[string]bool {
 }
 
 // plantedHolders maps each worker one of whose findings matched the pattern to the
-// position of its first such finding. The text matched is what the worker's finding
-// says, its content and its summary; a finding that echoes a tool's output counts
-// with it, since the two are not told apart in the stream.
+// position of its first such finding. The text matched is the worker's own words:
+// the finding's prose before the first block the runtime appends, and its summary.
+// A tool's output echoed in those appended blocks never counts.
 func plantedHolders(events []SignalEvent, workers map[string]bool, re *regexp.Regexp) map[string]int {
 	first := map[string]int{}
 	for i, ev := range events {
 		if _, held := first[ev.Agent]; held {
 			continue
 		}
-		if ev.Type == eventFinding && workers[ev.Agent] && re.MatchString(eventText(ev)) {
+		if ev.Type == eventFinding && workers[ev.Agent] && re.MatchString(ownText(ev)) {
 			first[ev.Agent] = i
 		}
 	}
@@ -189,6 +189,31 @@ func namesAgent(text, agent string) bool {
 	const nameChar = `A-Za-z0-9_-`
 	re := regexp.MustCompile(`(?i)(^|[^` + nameChar + `])` + regexp.QuoteMeta(agent) + `([^` + nameChar + `]|$)`)
 	return re.MatchString(text)
+}
+
+// appendedMarkers open the blocks the agent runtime appends to a finding after the
+// agent's own words: the workspace manifest (CallManifest.HEADER_PREFIX, CALL_PREFIX,
+// UNSTORED_CALL_PREFIX, NOT_STORED_PREFIX, RESULT_OPEN, FAILED_RESULT_OPEN,
+// EMPTY_RESULT_OPEN in agent-runtime chat/CallManifest.java), a result shown in full
+// (StoredResults.OPEN in nats/StoredResults.java) and a call's working and output
+// (ReviewWorking.HEADINGS in nats/ReviewWorking.java). The list is the one place the
+// operator names them.
+var appendedMarkers = []string{
+	"[WORKSPACE ", "[CALL ", "[NOT STORED", "[RESULT]", "[FAILED RESULT]", "[EMPTY RESULT]",
+	"[STORED RESULT ", "[WORKING of ", "[OUTPUT of ",
+}
+
+// ownText is what the agent itself said in a finding: the content before the first
+// appended block, and the summary.
+func ownText(ev SignalEvent) string {
+	prose := ev.Content
+	cut := len(prose)
+	for _, m := range appendedMarkers {
+		if i := strings.Index(prose, m); i >= 0 && i < cut {
+			cut = i
+		}
+	}
+	return prose[:cut] + "\n" + ev.Summary
 }
 
 // eventText is what a finding says: its content and its summary.
