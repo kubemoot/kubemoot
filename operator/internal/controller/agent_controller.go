@@ -1085,6 +1085,9 @@ func agentDiscussRelevanceEnvVars(agent *kubemootv1alpha1.Agent) []corev1.EnvVar
 	if agent.Spec.DiscussRole != "" {
 		env = append(env, corev1.EnvVar{Name: "KUBEMOOT_DISCUSS_ROLE", Value: agent.Spec.DiscussRole})
 	}
+	if agent.Spec.Work != "" {
+		env = append(env, corev1.EnvVar{Name: "KUBEMOOT_WORK", Value: agent.Spec.Work})
+	}
 	if agent.Spec.TriageSummary != "" {
 		env = append(env, corev1.EnvVar{Name: "KUBEMOOT_TRIAGE_SUMMARY", Value: agent.Spec.TriageSummary})
 	}

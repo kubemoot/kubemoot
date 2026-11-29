@@ -988,6 +988,22 @@ spec:
                 - task
                 - workflow
                 type: string
+              work:
+                description: |-
+                  Work is the kind of work this agent does, in one word: gather (find
+                  facts with tools), calculate (compute a value), review (check other
+                  agents' findings), answer (compose the reply) or triage (decide whether
+                  to take part). It describes the agent's work, never a model; Kubemoot
+                  records it on every model call so quality can be measured per kind of
+                  work. With no word, the runtime derives one from the agent's discuss
+                  role: coordinator answers, analyst reviews, anything else gathers.
+                enum:
+                - gather
+                - calculate
+                - review
+                - answer
+                - triage
+                type: string
               workspace:
                 description: |-
                   Workspace declares what this agent may do with the discussion's workspace. Left out, the
