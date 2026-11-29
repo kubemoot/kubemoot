@@ -149,8 +149,8 @@ func (s *ModelLifecycleServer) Handle(ctx context.Context, subject string, data 
 	if server.Spec.Type != aiv1alpha1.ServerTypeVLLM {
 		return failed(fmt.Sprintf("server %s is %q: only engines that put models to sleep take lifecycle requests", server.Name, server.Spec.Type))
 	}
-	if !server.Spec.IsSwappable() {
-		return fixedModelReply(server, req)
+	if reply, done := s.fixedGate(ctx, server, req); done {
+		return reply
 	}
 	// The safety limit covers the wait for the server's lock as well as the work, so a
 	// request queued behind a stuck wake ends before its asker gives up.
@@ -182,15 +182,31 @@ func parseLifecycleRequest(data []byte) (bus.ModelLifecycleRequest, error) {
 	return req, nil
 }
 
-// fixedModelReply answers a request for a server with swappable: false without touching
-// the engine: the server never sleeps or wakes a model, so there is nothing to carry out
-// and nothing to wait for. A request for a model the server does not offer fails, so a
-// call is never placed on a model the owner did not fix there.
-func fixedModelReply(server *aiv1alpha1.ModelServer, req bus.ModelLifecycleRequest) bus.ModelLifecycleReply {
-	if !server.OffersModel(req.Model) {
-		return failed(fmt.Sprintf("server %s serves a fixed model (swappable: false) and does not offer %q", server.Name, req.Model))
+// fixedGate applies what a server with swappable: false allows. It reports done with the
+// reply when the request ends here: a model the server does not offer is refused, and a
+// release is refused (the fixed model is never put to sleep) with the state the server
+// reports. A ready request goes on like any other: it wakes the fixed model when asleep.
+func (s *ModelLifecycleServer) fixedGate(ctx context.Context, server *aiv1alpha1.ModelServer, req bus.ModelLifecycleRequest) (bus.ModelLifecycleReply, bool) {
+	if server.Spec.IsSwappable() {
+		return bus.ModelLifecycleReply{}, false
 	}
-	return bus.ModelLifecycleReply{Ok: true, State: bus.ModelLifecycleReplyState(engine.StateAwake)}
+	if !server.OffersModel(req.Model) {
+		return failed(fmt.Sprintf("server %s serves a fixed model (swappable: false) and does not offer %q", server.Name, req.Model)), true
+	}
+	if req.Action != bus.ModelLifecycleRequestActionRelease {
+		return bus.ModelLifecycleReply{}, false
+	}
+	reply := failed(fmt.Sprintf("server %s serves a fixed model (swappable: false): %q is never released", server.Name, req.Model))
+	adapter, err := s.adapterFor(server.Spec.Type)
+	if err != nil {
+		return failed(err.Error()), true
+	}
+	state, err := stateOf(ctx, adapter, server.EffectiveSpec(), req.Model)
+	if err != nil {
+		return failed(err.Error()), true
+	}
+	reply.State = bus.ModelLifecycleReplyState(state)
+	return reply, true
 }
 
 func (s *ModelLifecycleServer) safetyLimit() time.Duration {

@@ -564,27 +564,49 @@ func TestEndpointWithTrailingSlash(t *testing.T) {
 	}
 }
 
-func TestAFixedServerIsNeverSleptOrWoken(t *testing.T) {
+func TestAFixedModelIsWokenWhenAsleepAndNothingElseIsSlept(t *testing.T) {
 	off := false
-	for _, asleep := range []bool{true, false} {
-		a := newFake(t, qwen14, asleep)
-		b := newFake(t, qwen8, false)
-		b.metrics = idleMetrics
-		spec := specOf(1, map[string]*fakeServer{qwen14: a, qwen8: b}, qwen14, qwen8)
-		spec.Swappable = &off
-		spec.PinnedModel = qwen14
-		ad := New(http.DefaultClient)
-		for _, model := range []string{qwen14, qwen8} {
-			if err := ad.Ready(context.Background(), spec, model); err != nil {
-				t.Fatalf("Ready(%s): %v", model, err)
-			}
-			if err := ad.Release(context.Background(), spec, model); err != nil {
-				t.Fatalf("Release(%s): %v", model, err)
-			}
-		}
-		if len(a.posts())+len(b.posts()) != 0 || a.isAsleep() != asleep || b.isAsleep() {
-			t.Errorf("asleep=%v: a fixed server is left alone, posts %v %v", asleep, a.posts(), b.posts())
-		}
+	a := newFake(t, qwen14, true)
+	b := newFake(t, qwen8, false)
+	b.metrics = idleMetrics
+	spec := specOf(1, map[string]*fakeServer{qwen14: a, qwen8: b}, qwen14, qwen8)
+	spec.Swappable = &off
+	spec.PinnedModel = qwen14
+	if err := New(http.DefaultClient).Ready(context.Background(), spec, qwen14); err != nil {
+		t.Fatal(err)
+	}
+	if got := a.posts(); len(got) != 1 || got[0] != postWakeUp {
+		t.Errorf("the fixed model is woken once, posts = %v", got)
+	}
+	if len(b.posts()) != 0 || b.isAsleep() {
+		t.Errorf("another model is left as it is, posts = %v", b.posts())
+	}
+}
+
+func TestAFixedModelThatIsAwakeIsLeftAlone(t *testing.T) {
+	off := false
+	a := newFake(t, qwen14, false)
+	spec := specOf(1, map[string]*fakeServer{qwen14: a}, qwen14)
+	spec.Swappable = &off
+	if err := New(http.DefaultClient).Ready(context.Background(), spec, qwen14); err != nil {
+		t.Fatal(err)
+	}
+	if len(a.posts()) != 0 {
+		t.Errorf("posts = %v", a.posts())
+	}
+}
+
+func TestAFixedModelIsNeverPutToSleep(t *testing.T) {
+	off := false
+	a := newFake(t, qwen14, false)
+	a.metrics = idleMetrics
+	spec := specOf(1, map[string]*fakeServer{qwen14: a}, qwen14)
+	spec.Swappable = &off
+	if err := New(http.DefaultClient).Release(context.Background(), spec, qwen14); err != nil {
+		t.Fatal(err)
+	}
+	if len(a.posts()) != 0 || a.isAsleep() {
+		t.Errorf("a fixed model is never slept, posts = %v", a.posts())
 	}
 }
 

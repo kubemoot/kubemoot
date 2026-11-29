@@ -118,9 +118,14 @@ func (a *Adapter) Probe(ctx context.Context, spec aiv1alpha1.ModelServerSpec) (e
 }
 
 // Ready loads model with the server's default keep-alive, the call a first
-// request would make.
+// request would make. On a server with swappable: false the model is loaded with
+// keep_alive -1, so it stays resident whatever the server's own keep-alive is.
 func (a *Adapter) Ready(ctx context.Context, spec aiv1alpha1.ModelServerSpec, model string) error {
-	return a.generate(ctx, spec.Endpoint, map[string]any{keyModel: model})
+	body := map[string]any{keyModel: model}
+	if !spec.IsSwappable() {
+		body["keep_alive"] = -1
+	}
+	return a.generate(ctx, spec.Endpoint, body)
 }
 
 // Release unloads model at once with keep_alive 0.
