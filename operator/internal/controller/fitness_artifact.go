@@ -1110,8 +1110,13 @@ func (o *overviewWriter) config(suite *kubemootv1alpha1.CrewFitnessSuite) error 
 	if err := o.put("Concurrency", concurrency); err != nil {
 		return err
 	}
+	if suite.Status.TimeScale != "" {
+		if err := o.put("Time scale", suite.Status.TimeScale); err != nil {
+			return err
+		}
+	}
 	if suite.Spec.PerIterationTimeout != nil {
-		if err := o.put("Per-iteration timeout", suite.Spec.PerIterationTimeout.Duration.String()); err != nil {
+		if err := o.put("Per-iteration timeout", scaledPerIterationTimeout(suite).String()); err != nil {
 			return err
 		}
 	}

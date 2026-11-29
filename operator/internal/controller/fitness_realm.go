@@ -29,6 +29,7 @@ import (
 
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
 	"github.com/kubemoot/kubemoot/operator/pkg/fitnessrealm"
+	"github.com/kubemoot/kubemoot/operator/pkg/fitnessscript"
 )
 
 // realmInputs is what a snapshot is built from, so the build is a pure function.
@@ -53,6 +54,7 @@ func buildRealmSnapshot(in realmInputs) *kubemootv1alpha1.RealmSnapshot {
 		OperatorVersion: in.operatorVersion,
 		CrewVersion:     in.crewVersion,
 		TrialIsolation:  effectiveIsolation(in.suite),
+		TimeScale:       effectiveTimeScale(in.suite),
 		ModelServers:    realmServers(scopeServers(in.servers, in.models, in.policies, in.suite.Spec.CrewRef)),
 		Agents:          realmAgents(in.pods, in.suite.Spec.CrewRef),
 	}
@@ -422,4 +424,13 @@ func copyRealm(source *kubemootv1alpha1.CrewFitnessSuite, from kubemootv1alpha1.
 	out := source.Status.Realm.DeepCopy()
 	out.CopiedFrom = &from
 	return out
+}
+
+// effectiveTimeScale is the scale the run used; a suite that has not resolved one
+// yet ran at the default.
+func effectiveTimeScale(suite *kubemootv1alpha1.CrewFitnessSuite) string {
+	if suite.Status.TimeScale != "" {
+		return suite.Status.TimeScale
+	}
+	return fitnessscript.DefaultTimeScale
 }

@@ -44,6 +44,18 @@ type CrewFitnessSpec struct {
 	// When unset, the CrewFitness CR is not auto-deleted.
 	// +optional
 	TTL *metav1.Duration `json:"ttl,omitempty"`
+
+	// TimeScale multiplies every time gate of the scenario: its MAX_DURATION and each
+	// "within N seconds" assertion. The scenario keeps its reference limits; the
+	// scale lets the same scenario test fairly on a slow single accelerator (a
+	// scale above 1) and on a large cluster (a scale below 1). A decimal string
+	// such as "2.5"; zero, negative and non-numeric values are rejected. Empty
+	// means the cluster default (spec.fitness.timeScale of the KubemootConfig),
+	// and "1" when that is unset. A run created by a suite gets the suite's scale.
+	// +optional
+	// +kubebuilder:validation:MaxLength=16
+	// +kubebuilder:validation:Pattern=`^(0*[1-9][0-9]*(\.[0-9]+)?|0+\.[0-9]*[1-9][0-9]*)$`
+	TimeScale string `json:"timeScale,omitempty"`
 }
 
 // AssertionResult captures the outcome of a single ADL assertion

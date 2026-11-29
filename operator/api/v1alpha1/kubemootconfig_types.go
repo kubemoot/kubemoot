@@ -240,6 +240,24 @@ type KubemootConfigSpec struct {
 	// the namespace.
 	// +optional
 	QueryService *QueryServiceSettings `json:"queryService,omitempty"`
+
+	// Fitness holds the cluster-wide defaults of fitness runs.
+	// +optional
+	Fitness *FitnessConfig `json:"fitness,omitempty"`
+}
+
+// FitnessConfig holds the cluster-wide defaults of fitness runs.
+type FitnessConfig struct {
+	// TimeScale is the default time scale of a fitness run: the factor every
+	// time gate of a scenario (MAX_DURATION and each "within N seconds") is
+	// multiplied by, a decimal string such as "2.5". A suite's or a run's own
+	// spec.timeScale wins. Unset means "1": the limits as the scenario declares
+	// them. Set it above 1 on a cluster with slow accelerators, below 1 on a
+	// fast one, so the same scenarios test fairly on either.
+	// +kubebuilder:validation:MaxLength=16
+	// +kubebuilder:validation:Pattern=`^(0*[1-9][0-9]*(\.[0-9]+)?|0+\.[0-9]*[1-9][0-9]*)$`
+	// +optional
+	TimeScale string `json:"timeScale,omitempty"`
 }
 
 // QueryServiceEngine names the implementation that answers RAGSource similarity searches.

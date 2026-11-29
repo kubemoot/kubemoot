@@ -54,6 +54,7 @@ import (
 
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
 	kubemootnats "github.com/kubemoot/kubemoot/operator/internal/nats"
+	"github.com/kubemoot/kubemoot/operator/pkg/fitnessscript"
 )
 
 // CrewFitnessSuiteReconciler reconciles a CrewFitnessSuite object.
@@ -77,6 +78,8 @@ type CrewFitnessSuiteReconciler struct {
 	memory memoryPurger
 	// OperatorVersion is the operator's build version, recorded in a run's realm.
 	OperatorVersion string
+	// ConfigCache supplies the cluster default time scale. Nil means no default.
+	ConfigCache *ConfigCache
 }
 
 // judgeHTTPClient returns the client the judge pass dispatches with.
@@ -271,6 +274,11 @@ func (r *CrewFitnessSuiteReconciler) startSuite(ctx context.Context, suite *kube
 	if err := validateSuiteSpec(suite); err != nil {
 		return r.setSuiteError(ctx, suite, err.Error())
 	}
+	scale, err := r.suiteTimeScale(suite)
+	if err != nil {
+		return r.setSuiteError(ctx, suite, err.Error())
+	}
+	suite.Status.TimeScale = scale
 
 	// Layer 1: every MCP tool of the crew answers before any model is asked.
 	if res, stop, err := r.toolSmokeGate(ctx, suite); stop || err != nil {
@@ -293,6 +301,7 @@ func (r *CrewFitnessSuiteReconciler) startSuite(ctx context.Context, suite *kube
 	suite.Status.Failed = 0
 	suite.Status.Errored = 0
 	setScenarioRollup(suite, scenarioResults(suite.Spec.Scripts, nil))
+	r.recordScenarioLimits(ctx, suite)
 	suite.Status.Judge = r.newJudgeStatus(kubemootv1alpha1.FitnessJudgePhasePending)
 	if err := r.Status().Update(ctx, suite); err != nil {
 		return ctrl.Result{}, err
@@ -879,6 +888,7 @@ func buildIterationCR(suite *kubemootv1alpha1.CrewFitnessSuite, next *nextIterat
 			TestRef:      next.script.TestRef,
 			TestContent:  next.script.TestContent,
 			ConfigMapRef: next.script.ConfigMapRef,
+			TimeScale:    suite.Status.TimeScale,
 			// TTL deliberately unset — owner-ref cascade handles cleanup.
 		},
 	}
@@ -969,6 +979,9 @@ func validateSuiteSpec(suite *kubemootv1alpha1.CrewFitnessSuite) error {
 	}
 	if len(suite.Spec.Scripts) == 0 {
 		return fmt.Errorf("spec.scripts must list at least one script")
+	}
+	if _, err := fitnessscript.ParseTimeScale(suite.Spec.TimeScale); err != nil {
+		return fmt.Errorf("spec.timeScale: %w", err)
 	}
 	for i, s := range suite.Spec.Scripts {
 		if s.TestRef == "" {

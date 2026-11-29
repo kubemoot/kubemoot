@@ -192,3 +192,40 @@ func TestCatalogOnlyModelsWithoutABuildLeaveTheDigestAsEarlierRunsRecordedIt(t *
 		t.Error("a catalog-only model with a build must change the models digest")
 	}
 }
+
+func TestTimeScaleIsPartOfTheDigest(t *testing.T) {
+	a, b := snapshot(), snapshot()
+	b.TimeScale = "2.5"
+	da, db := DigestsOf(a), DigestsOf(b)
+	if da.TimeScale == db.TimeScale {
+		t.Fatal("different scales must digest differently")
+	}
+	if got := DifferingParts(da, db); len(got) != 1 || got[0] != PartTimeScale {
+		t.Errorf("DifferingParts = %v, want [%s]", got, PartTimeScale)
+	}
+	if !slices.ContainsFunc(Differences(a, b, 0), func(l string) bool { return strings.Contains(l, "time scale: 1 -> 2.5") }) {
+		t.Errorf("Differences must name the scale: %v", Differences(a, b, 0))
+	}
+}
+
+func TestAnAbsentTimeScaleIsScaleOne(t *testing.T) {
+	absent, one := snapshot(), snapshot()
+	one.TimeScale = "1"
+	if got := DifferingParts(DigestsOf(absent), DigestsOf(one)); len(got) != 0 {
+		t.Errorf("a run recorded before the scale existed ran at 1; differing: %v", got)
+	}
+	// A realm recorded before the field existed has no scale digest at all.
+	old := DigestsOf(one)
+	old.TimeScale = ""
+	if got := DifferingParts(old, DigestsOf(one)); len(got) != 0 {
+		t.Errorf("an old realm without the digest equals scale 1: %v", got)
+	}
+	slow := snapshot()
+	slow.TimeScale = "2"
+	if got := DifferingParts(old, DigestsOf(slow)); len(got) != 1 {
+		t.Errorf("an old realm differs from scale 2: %v", got)
+	}
+	if got := Drift(absent, one, 10); len(got) != 0 {
+		t.Errorf("no drift between absent and 1: %v", got)
+	}
+}

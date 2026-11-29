@@ -263,6 +263,18 @@ spec:
                 - standard
                 - full
                 type: string
+              timeScale:
+                description: |-
+                  TimeScale multiplies every time gate of the scenario: its MAX_DURATION and each
+                  "within N seconds" assertion. The scenario keeps its reference limits; the
+                  scale lets the same scenario test fairly on a slow single accelerator (a
+                  scale above 1) and on a large cluster (a scale below 1). A decimal string
+                  such as "2.5"; zero, negative and non-numeric values are rejected. Empty
+                  means the cluster default (spec.fitness.timeScale of the KubemootConfig),
+                  and "1" when that is unset. Every run of the suite gets the scale the suite resolved when it started (status.timeScale).
+                maxLength: 16
+                pattern: ^(0*[1-9][0-9]*(\.[0-9]+)?|0+\.[0-9]*[1-9][0-9]*)$
+                type: string
               trialIsolation:
                 default: PerTrial
                 description: |-
@@ -790,6 +802,12 @@ spec:
                           Servers covers each model server: its name, engine, engine version, and
                           accelerator capability.
                         type: string
+                      timeScale:
+                        description: |-
+                          TimeScale covers the time scale of the run (see RealmSnapshot.TimeScale):
+                          runs whose time gates were multiplied by different scales are not
+                          comparable. Absent on a run recorded before the scale existed, which ran at 1.
+                        type: string
                       versions:
                         description: |-
                           Versions covers the operator version, the crew chart version, and the
@@ -1027,6 +1045,12 @@ spec:
                         maxItems: 20
                         type: array
                         x-kubernetes-list-type: atomic
+                      timeScale:
+                        description: |-
+                          TimeScale is the factor the run's time gates were multiplied by (MAX_DURATION
+                          and each "within N seconds"), as a canonical decimal such as "2.5". Absent on
+                          a run recorded before the scale existed, which ran at "1".
+                        type: string
                       trialIsolation:
                         description: |-
                           TrialIsolation is how the run's trials were isolated: PerTrial (crew
@@ -1250,6 +1274,12 @@ spec:
                         maxItems: 20
                         type: array
                         x-kubernetes-list-type: atomic
+                      timeScale:
+                        description: |-
+                          TimeScale is the factor the run's time gates were multiplied by (MAX_DURATION
+                          and each "within N seconds"), as a canonical decimal such as "2.5". Absent on
+                          a run recorded before the scale existed, which ran at "1".
+                        type: string
                       trialIsolation:
                         description: |-
                           TrialIsolation is how the run's trials were isolated: PerTrial (crew
@@ -1361,6 +1391,34 @@ spec:
                         finished.
                       format: int32
                       type: integer
+                    limits:
+                      description: |-
+                        Limits are the scenario's time gates with the run's time scale applied. Set
+                        when the run starts; absent when the scenario text could not be read then.
+                      properties:
+                        maxDuration:
+                          description: |-
+                            MaxDuration is the longest the discussion may run: the scenario's
+                            MAX_DURATION (or the default when it declares none) times the time scale.
+                          type: string
+                        referenceMaxDuration:
+                          description: ReferenceMaxDuration is the MAX_DURATION the
+                            scenario declares, before scaling.
+                          type: string
+                        withinSeconds:
+                          description: |-
+                            WithinSeconds lists the scaled seconds of each "within N seconds" assertion,
+                            in the order the scenario declares them.
+                          items:
+                            format: int32
+                            type: integer
+                          maxItems: 50
+                          type: array
+                          x-kubernetes-list-type: atomic
+                      required:
+                      - maxDuration
+                      - referenceMaxDuration
+                      type: object
                     meanDurationMs:
                       description: MeanDurationMs is the mean wall-clock duration
                         of the finished iterations.
@@ -1467,6 +1525,13 @@ spec:
                 - scenarios
                 - source
                 type: object
+              timeScale:
+                description: |-
+                  TimeScale is the effective time scale of this run, resolved when it started:
+                  spec.timeScale, else the cluster default, else "1". Every run of the suite
+                  uses it, so a change to the spec or the cluster default mid-run does not
+                  reach runs already planned. It is also recorded in status.realm.
+                type: string
               toolSmoke:
                 description: |-
                   ToolSmoke is the result of the MCP tool smoke that runs before any

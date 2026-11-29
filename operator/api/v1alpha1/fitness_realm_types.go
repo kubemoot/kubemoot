@@ -81,6 +81,11 @@ type RealmDigests struct {
 	// RealmSnapshot.TrialIsolation): runs whose trials shared crew memory and
 	// runs whose trials did not are not comparable.
 	Isolation string `json:"isolation"`
+	// TimeScale covers the time scale of the run (see RealmSnapshot.TimeScale):
+	// runs whose time gates were multiplied by different scales are not
+	// comparable. Absent on a run recorded before the scale existed, which ran at 1.
+	// +optional
+	TimeScale string `json:"timeScale,omitempty"`
 }
 
 // RealmSnapshot is the realm at one moment.
@@ -102,6 +107,12 @@ type RealmSnapshot struct {
 	// (never cleared).
 	// +optional
 	TrialIsolation string `json:"trialIsolation,omitempty"`
+
+	// TimeScale is the factor the run's time gates were multiplied by (MAX_DURATION
+	// and each "within N seconds"), as a canonical decimal such as "2.5". Absent on
+	// a run recorded before the scale existed, which ran at "1".
+	// +optional
+	TimeScale string `json:"timeScale,omitempty"`
 
 	// ModelServers lists the model servers the crew's models can run on: those
 	// that host a model the crew's scheduling policy can select, or every model

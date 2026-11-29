@@ -81,6 +81,18 @@ type CrewFitnessSuiteSpec struct {
 	// +kubebuilder:default="10m"
 	PerIterationTimeout *metav1.Duration `json:"perIterationTimeout,omitempty"`
 
+	// TimeScale multiplies every time gate of the scenario: its MAX_DURATION and each
+	// "within N seconds" assertion. The scenario keeps its reference limits; the
+	// scale lets the same scenario test fairly on a slow single accelerator (a
+	// scale above 1) and on a large cluster (a scale below 1). A decimal string
+	// such as "2.5"; zero, negative and non-numeric values are rejected. Empty
+	// means the cluster default (spec.fitness.timeScale of the KubemootConfig),
+	// and "1" when that is unset. Every run of the suite gets the scale the suite resolved when it started (status.timeScale).
+	// +optional
+	// +kubebuilder:validation:MaxLength=16
+	// +kubebuilder:validation:Pattern=`^(0*[1-9][0-9]*(\.[0-9]+)?|0+\.[0-9]*[1-9][0-9]*)$`
+	TimeScale string `json:"timeScale,omitempty"`
+
 	// ArtifactRetention is the NATS Object Store TTL for the produced
 	// XLSX, used only when the suite's write creates the shared bucket. The
 	// bucket is shared by every suite and the install creates it with the
@@ -456,11 +468,34 @@ type FitnessJudgeStatus struct {
 	Unjudged []FitnessJudgeUnjudged `json:"unjudged,omitempty"`
 }
 
+// ScenarioLimits are the time gates of one scenario as this run applies them: the
+// limits the scenario declares, multiplied by the run's time scale.
+type ScenarioLimits struct {
+	// MaxDuration is the longest the discussion may run: the scenario's
+	// MAX_DURATION (or the default when it declares none) times the time scale.
+	MaxDuration metav1.Duration `json:"maxDuration"`
+
+	// ReferenceMaxDuration is the MAX_DURATION the scenario declares, before scaling.
+	ReferenceMaxDuration metav1.Duration `json:"referenceMaxDuration"`
+
+	// WithinSeconds lists the scaled seconds of each "within N seconds" assertion,
+	// in the order the scenario declares them.
+	// +optional
+	// +listType=atomic
+	// +kubebuilder:validation:MaxItems=50
+	WithinSeconds []int32 `json:"withinSeconds,omitempty"`
+}
+
 // SuiteScenarioResult rolls up the finished iterations of one scenario.
 type SuiteScenarioResult struct {
 	// Name is the script's testRef.
 	// +kubebuilder:validation:MaxLength=253
 	Name string `json:"name"`
+
+	// Limits are the scenario's time gates with the run's time scale applied. Set
+	// when the run starts; absent when the scenario text could not be read then.
+	// +optional
+	Limits *ScenarioLimits `json:"limits,omitempty"`
 
 	// Iterations is how many iterations of this scenario finished.
 	// +optional
@@ -638,6 +673,13 @@ type CrewFitnessSuiteStatus struct {
 	// Running. Used as the trailing path segment of the artifact key.
 	// +optional
 	RunID string `json:"runId,omitempty"`
+
+	// TimeScale is the effective time scale of this run, resolved when it started:
+	// spec.timeScale, else the cluster default, else "1". Every run of the suite
+	// uses it, so a change to the spec or the cluster default mid-run does not
+	// reach runs already planned. It is also recorded in status.realm.
+	// +optional
+	TimeScale string `json:"timeScale,omitempty"`
 
 	// StartedAt records when the reconciler began iteration scheduling.
 	// +optional

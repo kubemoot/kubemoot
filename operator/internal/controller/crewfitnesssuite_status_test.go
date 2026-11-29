@@ -29,6 +29,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
+	"github.com/kubemoot/kubemoot/operator/pkg/fitnessscript"
 )
 
 const (
@@ -233,7 +234,11 @@ var _ = Describe("CrewFitnessSuite results in status", func() {
 		reconcileOnce(name) // Pending -> Running
 		s := getSuite(name)
 		Expect(s.Status.Judge).To(Equal(&kubemootv1alpha1.FitnessJudgeStatus{Phase: kubemootv1alpha1.FitnessJudgePhasePending}))
-		Expect(s.Status.Scenarios).To(Equal([]kubemootv1alpha1.SuiteScenarioResult{{Name: csProbe}}))
+		Expect(s.Status.TimeScale).To(Equal("1"), "no scale anywhere means the limits as declared")
+		Expect(s.Status.Scenarios).To(Equal([]kubemootv1alpha1.SuiteScenarioResult{{Name: csProbe, Limits: &kubemootv1alpha1.ScenarioLimits{
+			MaxDuration:          metav1.Duration{Duration: fitnessscript.DefaultMaxDuration},
+			ReferenceMaxDuration: metav1.Duration{Duration: fitnessscript.DefaultMaxDuration},
+		}}}))
 		Expect(s.Status.Realm).NotTo(BeNil(), "the realm is recorded when the run starts")
 		Expect(s.Status.Realm.Start).NotTo(BeNil())
 		Expect(s.Status.Realm.Digests).NotTo(BeNil())
@@ -251,7 +256,9 @@ var _ = Describe("CrewFitnessSuite results in status", func() {
 		want := []kubemootv1alpha1.SuiteScenarioResult{{
 			Name: csProbe, Iterations: 1, Passed: 1, MeanDurationMs: 1500, AssertionsPassed: 2, AssertionsTotal: 2,
 			PassRate: ptr.To(int32(100)), PassAllK: ptr.To(int32(100)), AllPassed: ptr.To(true),
+			Limits: s.Status.Scenarios[0].Limits, // the limits stay on the row as results roll up
 		}}
+		Expect(want[0].Limits).NotTo(BeNil())
 		Expect(getSuite(name).Status.Scenarios).To(Equal(want))
 		Expect(getSuite(name).Status.Consistency).To(Equal(&kubemootv1alpha1.SuiteConsistency{MeanPassAllK: ptr.To(int32(100))}))
 		cond := meta.FindStatusCondition(getSuite(name).Status.Conditions, kubemootv1alpha1.ConditionTrialsIndependent)

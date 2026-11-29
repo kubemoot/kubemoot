@@ -80,6 +80,7 @@ func suiteConsistency(rows []kubemootv1alpha1.SuiteScenarioResult, purpose kubem
 // setScenarioRollup stores the per-scenario rows on status and the suite-level
 // consistency computed from them.
 func setScenarioRollup(suite *kubemootv1alpha1.CrewFitnessSuite, rows []kubemootv1alpha1.SuiteScenarioResult) {
+	keepScenarioLimits(suite.Status.Scenarios, rows)
 	suite.Status.Scenarios = rows
 	suite.Status.Consistency = suiteConsistency(rows, suite.Spec.Purpose)
 }
