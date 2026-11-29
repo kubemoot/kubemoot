@@ -176,6 +176,8 @@ public class DiscussionSubscriber {
     /** Selected skill names broadcast by the coordinator in advisory_ready, keyed by threadId. */
     private final ConcurrentHashMap<String, List<String>> threadSelectedSkills = new ConcurrentHashMap<>();
     private final Set<String> processedMessages = ConcurrentHashMap.newKeySet();
+    /** What the platform has told each discussion about an agent's degraded turns. */
+    private final DegradedNotices degradedNotices = new DegradedNotices();
     private final Set<String> closedThreads = ConcurrentHashMap.newKeySet();
     /**
      * The threads this agent is evaluating now, each with whether the evaluation has already
@@ -618,6 +620,7 @@ public class DiscussionSubscriber {
         if ("synthesis".equals(messageType) || "thread_close".equals(messageType)
                 || "stop_requested".equals(messageType)) {
             closedThreads.add(threadId);
+            degradedNotices.forget(threadId);
             wakeThreadEnd(threadId);
         }
         if (MSG_REPLY.equals(messageType) && "human".equals(agentName)) {
@@ -1632,6 +1635,7 @@ public class DiscussionSubscriber {
             RatifyText.MSG_DRAFT, "Draft Answer To Ratify",
             MSG_REPLY, "User Reply",
             "follow_up", "Facilitator Follow-up",
+            DegradedNotices.MSG_NOTICE, "Notice from Kubemoot",
             "synthesis", "Synthesis",
             RecheckText.MSG_QUESTION_ASKED, "Clarifying Question",
             RecheckText.MSG_QUESTION_ANSWERED, "Clarifying Question Answered");
@@ -1742,6 +1746,7 @@ public class DiscussionSubscriber {
             String channel = scope.channelOf(originalSubject, "general");
 
             var metadata = signalMetadata(signal, timing, gpuLabel, extraMetadata);
+            noticeIfDegraded(conn, scope, channel, threadId, signal, extraMetadata);
 
             String contentField = truncate(content == null ? "" : content, CONTENT_MAX_CHARS);
 
@@ -1765,6 +1770,45 @@ public class DiscussionSubscriber {
         } catch (Exception e) {
             log.warn("Failed to publish {} signal: {}", signal, LogContent.reason(e));
         }
+    }
+
+    /**
+     * Puts the notice on the table before the finding of a turn that ran on a model lacking a
+     * capability the agent asked for. Only a signal that ends the turn with the calls that ran
+     * (it carries {@code modelsUsed}) can say so; a failed notice never stops the signal.
+     */
+    private void noticeIfDegraded(io.nats.client.Connection conn, CrewScope scope, String channel, String threadId,
+                                  String signal, Map<String, Object> extraMetadata) {
+        if (extraMetadata == null || !TurnSignals.endsRun(signal)
+                || !(extraMetadata.get(ModelAttribution.FIELD_MODEL_NAME) instanceof String model)
+                || !extraMetadata.containsKey(ModelAttribution.FIELD_MODELS_USED)) {
+            return;
+        }
+        var unmet = chatService.unmetCapabilitiesOf(model);
+        degradedNotices.textFor(threadId, properties.agentName(), model, unmet).ifPresent(text -> {
+            try {
+                publishNotice(conn, scope, channel, threadId, text, model, unmet);
+            } catch (Exception e) {
+                log.warn("Failed to publish the degraded-model notice: {}", LogContent.reason(e));
+            }
+        });
+    }
+
+    private void publishNotice(io.nats.client.Connection conn, CrewScope scope, String channel, String threadId,
+                               String text, String model, List<String> unmet) throws java.io.IOException {
+        var message = new java.util.LinkedHashMap<String, Object>();
+        message.put(FIELD_MESSAGE_ID, UUID.randomUUID().toString());
+        message.put(FIELD_THREAD_ID, threadId);
+        message.put(FIELD_AGENT_NAME, DegradedNotices.SENDER);
+        message.put(FIELD_MESSAGE_TYPE, DegradedNotices.MSG_NOTICE);
+        message.put(FIELD_CONTENT, text);
+        message.put(FIELD_CHANNEL, channel);
+        message.put(FIELD_TIMESTAMP, Instant.now().toString());
+        message.put(FIELD_METADATA, Map.of(DegradedNotices.FIELD_ABOUT, properties.agentName(),
+                DegradedNotices.FIELD_UNMET, unmet, ModelAttribution.FIELD_MODEL_NAME, model));
+        publishTraced(conn, scope.discussSubject(channel, threadId), DegradedNotices.MSG_NOTICE, message);
+        log.info("Agent {} ran on {}, which lacks {}; put a notice on thread {}", properties.agentName(), model,
+                unmet, threadId);
     }
 
     /**

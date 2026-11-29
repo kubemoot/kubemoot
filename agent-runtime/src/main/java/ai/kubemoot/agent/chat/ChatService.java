@@ -2325,8 +2325,26 @@ public class ChatService {
      */
     private ChatModel observed(MullingPick pick, String kind) {
         var context = callContextTaggingWork(pick.serverName(), pick.modelName(), kind, pick.coldLoad(), pick.call());
-        return context == null ? pick.model()
-                : new ai.kubemoot.agent.modelserver.ObservedChatModel(pick.model(), performanceHistory, context);
+        ChatModel base = withoutToolsWhenUnmet(pick);
+        return context == null ? base
+                : new ai.kubemoot.agent.modelserver.ObservedChatModel(base, performanceHistory, context);
+    }
+
+    /**
+     * The pick's model, or a model that sends no tools when the pick lacks tool calling (no
+     * available model had it): see {@link ai.kubemoot.agent.modelserver.ToolLessChatModel}.
+     */
+    private ChatModel withoutToolsWhenUnmet(MullingPick pick) {
+        return unmetCapabilitiesOf(pick.modelName()).contains(ai.kubemoot.agent.modelserver.ToolLessChatModel.TOOL_CALLING)
+                ? new ai.kubemoot.agent.modelserver.ToolLessChatModel(pick.model()) : pick.model();
+    }
+
+    /**
+     * The capabilities the crew's scheduling rule requires that {@code model} lacks, as the
+     * operator published them with the candidate models; empty when it lacks none.
+     */
+    public List<String> unmetCapabilitiesOf(String model) {
+        return candidatePolicy == null || model == null ? List.of() : candidatePolicy.unmetOf(model);
     }
 
     /** The kind of work a call of {@code kind} does for this agent: see {@link ai.kubemoot.agent.modelserver.AgentWork}. */

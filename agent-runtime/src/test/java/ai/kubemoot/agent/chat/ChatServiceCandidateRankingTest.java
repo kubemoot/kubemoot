@@ -251,4 +251,67 @@ class ChatServiceCandidateRankingTest {
         assertEquals(0, ChatService.measuredSpeed(List.of(), FAST));
         assertTrue(ChatService.measuredSpeed(List.of(rig(Map.of())), FAST) == 0, "no speeds published is unmeasured");
     }
+
+    // ---- a model lacking the capability the crew asked for ----------------------
+
+    private static String candidatesLacking(String unmet) {
+        return "[{\"model\":\"" + FAST + "\",\"score\":70,\"unmet\":[\"" + unmet + "\"]},"
+                + "{\"model\":\"" + BOUND + "\",\"score\":60,\"unmet\":[\"" + unmet + "\"]}]";
+    }
+
+    /** A service with one tool, whose pool model records the requests it is sent. */
+    private List<ChatRequest> toolsAvailableAndRecordedRequests(String mulling) {
+        var sent = new java.util.ArrayList<ChatRequest>();
+        var blocking = mock(ChatModel.class);
+        when(blocking.chat(any(ChatRequest.class))).thenAnswer(inv -> {
+            sent.add(inv.getArgument(0));
+            var response = mock(ChatResponse.class);
+            when(response.aiMessage()).thenReturn(new AiMessage("from general knowledge"));
+            when(response.tokenUsage()).thenReturn(new TokenUsage(10, 5));
+            return response;
+        });
+        when(pool.forEndpoint(any(), anyString(), anyString(), any(), anyInt(), any(), any())).thenReturn(blocking);
+        var spec = dev.langchain4j.agent.tool.ToolSpecification.builder().name("lookup").description("d").build();
+        var mcp = mock(McpClientService.class);
+        when(mcp.getToolSpecifications()).thenReturn(Map.of(spec, mock(dev.langchain4j.service.tool.ToolExecutor.class)));
+        var policy = new CandidatePolicy(MAPPER, Optional.of(mulling), Optional.empty(),
+                CandidatePolicy.DEFAULT_TOLERANCE, 0L, 0L);
+        var chat = new ChatService(mock(ChatModel.class), mock(RagClient.class), mcp, mock(DiscussionOrchestrator.class),
+                ChatServiceToolLoopTest.stubProperties(3, "tooler"),
+                mock(AgentHeartbeatService.class), MAPPER, selector, pool, null, tickets, null,
+                null, policy, null, null);
+        chat.directChat(new ChatService.ChatRequest("conv", "question"), true, CapacityWait.NONE);
+        return sent;
+    }
+
+    @Test
+    void aCallOnAModelLackingToolCallingSendsNoToolsAndCarriesTheFact() {
+        var sent = toolsAvailableAndRecordedRequests(candidatesLacking("tool-calling"));
+        assertTrue(!sent.isEmpty(), "the model was called");
+        for (var request : sent) {
+            assertTrue(request.toolSpecifications() == null || request.toolSpecifications().isEmpty(),
+                    "no tool definitions go to a model that cannot call tools");
+            assertTrue(request.messages().stream().anyMatch(m -> m instanceof dev.langchain4j.data.message.SystemMessage sm
+                    && sm.text().equals(ai.kubemoot.agent.modelserver.ToolLessChatModel.FACT)), "the turn carries the fact");
+        }
+    }
+
+    @Test
+    void aCallOnAModelLackingAnotherCapabilityStillOffersItsTools() {
+        var sent = toolsAvailableAndRecordedRequests(candidatesLacking("reasoning"));
+        assertTrue(!sent.isEmpty());
+        assertTrue(sent.stream().anyMatch(r -> r.toolSpecifications() != null && !r.toolSpecifications().isEmpty()),
+                "only a missing tool-calling takes the tools away");
+        assertTrue(sent.stream().noneMatch(r -> r.messages().stream().anyMatch(m -> m instanceof
+                dev.langchain4j.data.message.SystemMessage sm && sm.text().equals(ai.kubemoot.agent.modelserver.ToolLessChatModel.FACT))));
+    }
+
+    @Test
+    void theCapabilitiesAModelLacksComeFromThePublishedCandidates() {
+        var chat = service(candidatesLacking("tool-calling"), null, 0, 0);
+        assertEquals(List.of("tool-calling"), chat.unmetCapabilitiesOf(FAST));
+        assertTrue(chat.unmetCapabilitiesOf("unlisted").isEmpty());
+        assertTrue(chat.unmetCapabilitiesOf(null).isEmpty());
+        assertTrue(service(candidates(70, 60), null, 0, 0).unmetCapabilitiesOf(FAST).isEmpty());
+    }
 }

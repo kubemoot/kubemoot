@@ -105,6 +105,15 @@ public class CandidatePolicy {
     }
 
     /**
+     * The capabilities the crew's rule requires that {@code model} lacks, as the operator published
+     * them for the mulling and the triage phase; empty when it lacks none or is not listed.
+     */
+    public List<String> unmetOf(String model) {
+        List<String> unmet = mulling.unmetOf(model);
+        return unmet.isEmpty() ? triage.unmetOf(model) : unmet;
+    }
+
+    /**
      * The models a mulling call may use: the one to place first and its alternatives,
      * with the rule's preferFaster applied against {@code speedOf}.
      */

@@ -79,7 +79,7 @@ public final class QualityBlend {
         for (Candidate c : basis) {
             Optional<Evidence> e = evidenceOf(c.model(), s);
             long blended = blend(c.score(), scale, e, s);
-            pool.add(new Candidate(c.model(), blended));
+            pool.add(c.withScore(blended));
             reasons.put(c.model(), reason(c.score(), blended, scale, e, s));
             active |= e.isPresent() && e.get().count() > 0;
         }
