@@ -386,7 +386,7 @@ writing them, and only these:
 Each turn starts with one line the runtime writes, for example:
 
 ```text
-Today is 2026-11-20 (America/New_York). You are in namespace crew-homelab-pilot, crew homelab-pilot.
+Today is 2026-11-20 (America/New_York). Your namespace is crew-homelab-pilot. You are part of the crew homelab-pilot.
 ```
 
 - **The date is the asker's.** A client sends the asker's IANA time zone with the question
@@ -401,7 +401,8 @@ Today is 2026-11-20 (America/New_York). You are in namespace crew-homelab-pilot,
   turn of a discussion and a prompt cache holds across them. A tool that needs the exact
   time or a zone conversion is a job for a Time tool server in the crew's catalog.
 - **The namespace and crew come from the runtime.** A prompt no longer has to carry them,
-  so a crew bundle is portable between namespaces.
+  so a crew bundle is portable between namespaces. Each is a sentence of its own, so
+  a small model does not read the crew's name as the namespace.
 - **The caller only when the crew says so.** With `spec.discussion.identity.exposeToAgents`
   the line ends with the caller's opaque handle and, for a Kubernetes caller, a label. By
   default it holds neither. A harness agent's sidecar writes the same sentence. See

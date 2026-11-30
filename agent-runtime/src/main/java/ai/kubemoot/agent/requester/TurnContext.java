@@ -17,9 +17,9 @@ public final class TurnContext {
     }
 
     /**
-     * The line, for example {@code Today is 2026-11-20 (America/New_York). You are in namespace
-     * crew-my-crew, crew my-crew.} A part that is not known is left out; empty when
-     * nothing is known. {@code callerShown} is the principal a crew chose to tell its agents about
+     * The line, for example {@code Today is 2026-11-20 (America/New_York). Your namespace is
+     * crew-my-crew. You are part of the crew my-crew.} A part that is not known is left out;
+     * empty when nothing is known. {@code callerShown} is the principal a crew chose to tell its agents about
      * (see {@link #callerSentence}), added at the end; null adds nothing.
      */
     public static String line(Requester requester, String namespace, String crew, Principal callerShown) {
@@ -34,7 +34,7 @@ public final class TurnContext {
         }
         String place = place(namespace, crew);
         if (!place.isEmpty()) {
-            line.append(line.length() > 0 ? " " : "").append("You are in ").append(place).append('.');
+            line.append(line.length() > 0 ? " " : "").append(place);
         }
         String caller = callerSentence(callerShown);
         if (!caller.isEmpty()) {
@@ -103,15 +103,15 @@ public final class TurnContext {
         return prompt.isEmpty() ? line : prompt + "\n\n" + line;
     }
 
+    /**
+     * Where the agent runs, one sentence per fact, so a small model cannot take the crew's name
+     * for the namespace.
+     */
     private static String place(String namespace, String crew) {
         boolean hasNamespace = namespace != null && !namespace.isBlank();
         boolean hasCrew = crew != null && !crew.isBlank();
-        if (hasNamespace && hasCrew) {
-            return "namespace " + namespace + ", crew " + crew;
-        }
-        if (hasNamespace) {
-            return "namespace " + namespace;
-        }
-        return hasCrew ? "crew " + crew : "";
+        String where = hasNamespace ? "Your namespace is " + namespace + "." : "";
+        String part = hasCrew ? "You are part of the crew " + crew + "." : "";
+        return hasNamespace && hasCrew ? where + " " + part : where + part;
     }
 }

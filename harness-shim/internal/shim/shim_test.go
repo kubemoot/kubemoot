@@ -164,7 +164,7 @@ const briefInstructions = "Be brief."
 
 func TestTheTurnContextLineIsInThePromptAfterTheInstructions(t *testing.T) {
 	_, ts := newTestServer(t, Config{Argv: sh(`printf '%s' "$P"`), Env: []string{"P={{prompt}}"}}, testEnv)
-	line := "Today is 2026-11-20 (America/New_York). You are in namespace ns, crew c."
+	line := "Today is 2026-11-20 (America/New_York). Your namespace is ns. You are part of the crew c."
 	_, r := post(t, ts.URL+"/message:send", body("Which day?", map[string]any{
 		"instructions": briefInstructions, "context": line}))
 	want := briefInstructions + "\n\n" + line + "\n\nWhich day?"

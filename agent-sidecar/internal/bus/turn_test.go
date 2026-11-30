@@ -295,7 +295,7 @@ func TestTheRequestersDateAndZoneReachTheHarnessAndTheDoors(t *testing.T) {
 	if in.RequestDate != info.RequestDate || in.TimeZone != info.TimeZone {
 		t.Errorf("the harness is told too: %+v", in)
 	}
-	if !strings.HasPrefix(in.Context, "Today is 2026-10-20 (America/New_York). You are in namespace ") {
+	if !strings.HasPrefix(in.Context, "Today is 2026-10-20 (America/New_York). Your namespace is ") {
 		t.Errorf("the harness gets the turn context line: %q", in.Context)
 	}
 }
