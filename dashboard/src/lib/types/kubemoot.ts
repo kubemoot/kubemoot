@@ -455,6 +455,7 @@ export interface MCPServerRef {
 export interface RAGSourceRef {
 	name: string;
 	topK?: number;
+	threshold?: string;
 	priority?: number;
 }
 

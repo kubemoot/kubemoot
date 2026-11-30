@@ -102,8 +102,11 @@ public class RagClient {
     }
 
     private SourceOutcome querySource(AgentProperties.RagSource source, String query) {
-        log.debug("Querying RAG source {} with topK={} threshold={}", source.name(), source.topK(),
-                floor(source).isPresent() ? floor(source).getAsDouble() : "none");
+        if (log.isDebugEnabled()) {
+            var floor = floor(source);
+            log.debug("Querying RAG source {} with topK={} threshold={}", source.name(), source.topK(),
+                    floor.isPresent() ? String.valueOf(floor.getAsDouble()) : "none");
+        }
         try {
             var body = mapper.writeValueAsString(requestBody(source, query));
             var request = HttpRequest.newBuilder()

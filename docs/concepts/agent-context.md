@@ -113,7 +113,8 @@ not compact or summarize them. See
 a query service for each source. An agent gets that reference text in one of two ways.
 
 *Up front.* The agent names the source in `spec.ragSources`, with a `topK` (default 5),
-a `priority` and, optionally, a `threshold` (a minimum similarity that drops weak chunks). The operator resolves the source to its query service and passes the
+a `priority` and, optionally, a `threshold` (a minimum similarity that drops weak
+chunks). The operator resolves the source to its query service and passes the
 endpoint to the agent as an environment variable, and the agent's network policy allows
 only the services it is configured to call. When the agent answers, the runtime searches
 the source with the user's question (in a discussion, the question and not the whole
