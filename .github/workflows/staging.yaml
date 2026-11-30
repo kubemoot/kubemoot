@@ -153,6 +153,14 @@ jobs:
         with:
           go-version-file: ${{ matrix.module }}/go.mod
 
+      # The sandbox's runtime-contract tests run sandboxed programs on the interpreter the
+      # image pins (image/buildpacks.env), as the short CI does in ci-code-sandbox.yaml.
+      - name: Set up Python
+        if: matrix.module == 'code-sandbox'
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.14'
+
       - name: Check go.mod and go.sum are tidy, vet, lint
         if: inputs.lint
         working-directory: ${{ matrix.module }}
