@@ -198,8 +198,8 @@ func TestSizeClassOf(t *testing.T) {
 	cases := map[string]map[string]string{
 		kubemootv1alpha1.SizeLarge:  {kubemootv1alpha1.LabelSize: kubemootv1alpha1.SizeLarge},
 		kubemootv1alpha1.SizeMedium: {latencyClassLabel: candMedium},
-		kubemootv1alpha1.SizeSmall:  {latencyClassLabel: "low"},
-		"":                          {"unrelated": "x"},
+		kubemootv1alpha1.SizeSmall:  {latencyClassLabel: tierLow},
+		"":                          {unrelatedSecret: "x"},
 	}
 	for want, labels := range cases {
 		if got := sizeClassOf(labels); got != want {

@@ -27,17 +27,24 @@ import (
 // label (see tierOf); the cluster catalog carries sizes, not this label.
 const latencyClassLabel = "latencyClass"
 
+// The tiers on the speed-to-quality scale.
+const (
+	tierHigh   = "high"
+	tierMedium = "medium"
+	tierLow    = "low"
+)
+
 // tierOf is the model's place on the speed-to-quality scale: high (large), medium
 // or low (small). The size label decides; the retired latencyClass label is read
 // only when the model has no size. Empty when neither is recognized.
 func tierOf(modelLabels map[string]string) string {
 	switch modelLabels[aiv1alpha1.LabelSize] {
 	case aiv1alpha1.SizeLarge:
-		return "high"
+		return tierHigh
 	case aiv1alpha1.SizeMedium:
-		return "medium"
+		return tierMedium
 	case aiv1alpha1.SizeSmall:
-		return "low"
+		return tierLow
 	}
 	return modelLabels[latencyClassLabel]
 }
@@ -46,11 +53,11 @@ func tierOf(modelLabels map[string]string) string {
 // Model that carries only the retired latencyClass label has one too; empty when neither is known.
 func sizeClassOf(modelLabels map[string]string) string {
 	switch tierOf(modelLabels) {
-	case "high":
+	case tierHigh:
 		return aiv1alpha1.SizeLarge
-	case "medium":
+	case tierMedium:
 		return aiv1alpha1.SizeMedium
-	case "low":
+	case tierLow:
 		return aiv1alpha1.SizeSmall
 	}
 	return ""
@@ -132,16 +139,16 @@ func effectiveQualityBias(agentCaps []string, biasMap map[string]string) (float6
 // receive no contribution and an empty reason - the caller appends nothing.
 func qualityBiasScore(bias float64, modelLabels map[string]string) (int64, string) {
 	switch tierOf(modelLabels) {
-	case "high":
+	case tierHigh:
 		s := int64(math.Round(bias * 100))
 		return s, fmt.Sprintf("bias-high+%d", s)
-	case "medium":
+	case tierMedium:
 		s := int64(math.Round(100 - math.Abs(bias-0.5)*200))
 		if s < 0 {
 			s = 0
 		}
 		return s, fmt.Sprintf("bias-medium+%d", s)
-	case "low":
+	case tierLow:
 		s := int64(math.Round((1 - bias) * 100))
 		return s, fmt.Sprintf("bias-low+%d", s)
 	default:
