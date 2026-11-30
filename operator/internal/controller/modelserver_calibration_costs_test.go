@@ -95,7 +95,7 @@ func TestUnmeasuredCosts_aFixedServerNeedsNoLoadTime(t *testing.T) {
 func TestUnmeasuredCosts_onlyMeasuredFittingBoundModelsCount(t *testing.T) {
 	doesNotFit := measuredModel("big:70b", 0, 0)
 	doesNotFit.Fits = false
-	skipped := skippedModel(calEmbedModel)
+	skipped := skippedModel()
 	failed := failedModel()
 	p := calServerWith(doesNotFit, skipped, failed, measuredModel("unbound:1b", 0, 0))
 	if got := unmeasuredCosts(p, []string{"big:70b", calEmbedModel, calBrokenModel}); got != nil {
