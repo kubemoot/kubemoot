@@ -42,7 +42,7 @@ type TurnInput struct {
 }
 
 // ContextLine is the turn context line, for example "Today is 2026-11-20 (America/New_York).
-// You are in namespace crew-homelab-pilot, crew homelab-pilot." A part that is not known is left
+// Your namespace is crew-homelab-pilot. You are part of the crew homelab-pilot." A part that is not known is left
 // out. It carries the date and never a clock time, so it is the same for every turn of a
 // discussion. caller is the sentence that says who is asking (callerline.Sentence), added at the
 // end; empty adds nothing, which is every crew's default. The native agents build the same line
@@ -57,7 +57,7 @@ func ContextLine(requestDate, timeZone, namespace, crew, caller string) string {
 		parts = append(parts, today+".")
 	}
 	if place := placeOf(namespace, crew); place != "" {
-		parts = append(parts, "You are in "+place+".")
+		parts = append(parts, place)
 	}
 	if caller != "" {
 		parts = append(parts, caller)
@@ -65,16 +65,17 @@ func ContextLine(requestDate, timeZone, namespace, crew, caller string) string {
 	return strings.Join(parts, " ")
 }
 
+// placeOf states where the agent runs, one sentence per fact, so a small model cannot take the
+// crew's name for the namespace.
 func placeOf(namespace, crew string) string {
-	switch {
-	case namespace != "" && crew != "":
-		return "namespace " + namespace + ", crew " + crew
-	case namespace != "":
-		return "namespace " + namespace
-	case crew != "":
-		return "crew " + crew
+	var sentences []string
+	if namespace != "" {
+		sentences = append(sentences, "Your namespace is "+namespace+".")
 	}
-	return ""
+	if crew != "" {
+		sentences = append(sentences, "You are part of the crew "+crew+".")
+	}
+	return strings.Join(sentences, " ")
 }
 
 // ThreadEntry is one earlier message on the thread.

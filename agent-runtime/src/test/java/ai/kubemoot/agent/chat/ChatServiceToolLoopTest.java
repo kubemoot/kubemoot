@@ -538,7 +538,7 @@ class ChatServiceToolLoopTest {
         verify(chatModel).chat(captured.capture());
         var system = (dev.langchain4j.data.message.SystemMessage) captured.getValue().messages().get(0);
         org.junit.jupiter.api.Assertions.assertTrue(system.text().contains(
-                "Today is 2026-11-20 (America/New_York). You are in namespace crew-homelab-pilot, crew homelab-pilot."),
+                "Today is 2026-11-20 (America/New_York). Your namespace is crew-homelab-pilot. You are part of the crew homelab-pilot."),
                 system.text());
     }
 
