@@ -22,6 +22,8 @@ import (
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
 )
 
+const keyTimeScale = "timeScale"
+
 // These specs run against the real CRD in envtest: the schema refuses a malformed
 // cluster-wide time scale and fills in the default of 1.
 var _ = Describe("KubemootConfig spec.timeScale", func() {
@@ -37,19 +39,19 @@ var _ = Describe("KubemootConfig spec.timeScale", func() {
 
 	DescribeTable("accepts",
 		func(name, scale string) {
-			u := config("ts-ok-"+name, map[string]any{"timeScale": scale})
+			u := config("ts-ok-"+name, map[string]any{keyTimeScale: scale})
 			Expect(k8sClient.Create(ctx, u)).To(Succeed())
 			DeferCleanup(func() { _ = k8sClient.Delete(ctx, u) })
 		},
 		Entry("a whole number", "whole", "2"),
 		Entry("a fraction", "fraction", "0.5"),
 		Entry("a decimal", "decimal", "2.5"),
-		Entry("auto", "auto", "auto"),
+		Entry(scaleAuto, scaleAuto, scaleAuto),
 	)
 
 	DescribeTable("refuses",
 		func(scale string) {
-			err := k8sClient.Create(ctx, config("ts-bad", map[string]any{"timeScale": scale}))
+			err := k8sClient.Create(ctx, config("ts-bad", map[string]any{keyTimeScale: scale}))
 			Expect(err).To(HaveOccurred())
 			Expect(apierrors.IsInvalid(err)).To(BeTrue(), err.Error())
 		},
@@ -63,7 +65,7 @@ var _ = Describe("KubemootConfig spec.timeScale", func() {
 	)
 
 	It("accepts auto as the fitness default and refuses a reference below 1", func() {
-		ok := config("ts-fitness-auto", map[string]any{"fitness": map[string]any{"timeScale": "auto"}})
+		ok := config("ts-fitness-auto", map[string]any{"fitness": map[string]any{keyTimeScale: scaleAuto}})
 		Expect(k8sClient.Create(ctx, ok)).To(Succeed())
 		DeferCleanup(func() { _ = k8sClient.Delete(ctx, ok) })
 		err := k8sClient.Create(ctx, config("ts-ref-bad", map[string]any{"timeScaleReference": int64(0)}))
@@ -89,7 +91,7 @@ var _ = Describe("KubemootConfig spec.timeScale", func() {
 		got := &unstructured.Unstructured{}
 		got.SetGroupVersionKind(gvk)
 		Expect(k8sClient.Get(ctx, types.NamespacedName{Name: u.GetName()}, got)).To(Succeed())
-		scale, _, _ := unstructured.NestedString(got.Object, "spec", "timeScale")
+		scale, _, _ := unstructured.NestedString(got.Object, "spec", keyTimeScale)
 		Expect(scale).To(Equal("1"))
 	})
 })
