@@ -44,7 +44,8 @@ kubectl() {
 resolve() {
   CONFIG_SCALE="$1"
   CONFIG_FAIL="${2:-}"
-  TIME_SCALE_RESOLVED=""
+  unset KUBEMOOT_TIME_SCALE_RESOLVED
+  unset KUBEMOOT_TIME_SCALE_RESOLVED; TIME_SCALE_RESOLVED=""
   : >"${reads_file}"
   rc=0
   READS=0
@@ -77,6 +78,23 @@ for bad in fast 0 -1 1e2 2000 0.0001; do
   check "invalid scale [${bad}] falls back to 1" "1" "${TIME_SCALE}"
   check "invalid scale [${bad}] says so" "time scale: spec.timeScale '${bad}' is not a decimal between 0.001 and 1000, using 1" "${note}"
 done
+# --- the scale is latched once per run ---
+resolve 2
+CONFIG_SCALE=7
+: >"${reads_file}"
+rc=0
+resolve_time_scale >"${tmp}" 2>&1 || rc=$?
+check "a second resolve in the same run keeps the first scale" "2" "${TIME_SCALE}"
+check "a second resolve reads nothing" "0" "$(wc -l <"${reads_file}" | tr -d ' ')"
+check "the latch is exported for scripts the run starts" "2" "${KUBEMOOT_TIME_SCALE_RESOLVED}"
+check "a latched resolve succeeds" "0" "${rc}"
+resolve 7
+check "a fresh run (latch cleared) reads again" "7" "${TIME_SCALE}"
+TIME_SCALE_REQUIRED=true
+resolve "3" fail
+check "a failed required resolve latches nothing" "" "${KUBEMOOT_TIME_SCALE_RESOLVED:-}"
+unset TIME_SCALE_REQUIRED
+
 # --- auto: the operator's published value, never computed in the shell ---
 CONFIG_EFFECTIVE=2.5
 resolve auto
@@ -161,12 +179,12 @@ scale_wait 480 waited >"${tmp}"
 check "scale_wait sets the wait" "960" "${waited}"
 check "scale_wait prints what was applied" "time scale 2: waiting up to 960s (reference 480s)" "$(<"${tmp}")"
 CONFIG_SCALE=4
-TIME_SCALE_RESOLVED=""
+unset KUBEMOOT_TIME_SCALE_RESOLVED; TIME_SCALE_RESOLVED=""
 scale_wait 100 waited >"${tmp}"
 check "scale_wait reads the scale when no one did" "400" "${waited}"
 check "scale_wait names the scale it read" "time scale 4: waiting up to 400s (reference 100s)" "$(<"${tmp}")"
 CONFIG_FAIL=1
-TIME_SCALE_RESOLVED=""
+unset KUBEMOOT_TIME_SCALE_RESOLVED; TIME_SCALE_RESOLVED=""
 scale_wait 480 waited >"${tmp}" 2>&1
 check "an unreadable config waits the reference time" "480" "${waited}"
 
@@ -174,7 +192,7 @@ check "an unreadable config waits the reference time" "480" "${waited}"
 wait_for() { echo "$1|$3"; }
 CONFIG_FAIL=""
 CONFIG_SCALE=2.5
-TIME_SCALE_RESOLVED=""
+unset KUBEMOOT_TIME_SCALE_RESOLVED; TIME_SCALE_RESOLVED=""
 check "wait_for_scaled passes the scaled timeout" "Model to be available|450" \
   "$(wait_for_scaled "Model to be available" "true" 180 | tail -n 1)"
 
