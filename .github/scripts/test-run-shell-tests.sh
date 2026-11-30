@@ -26,6 +26,8 @@ w harness-shim/test-e.sh '#!/usr/bin/env bash
 echo ran-e >> "$ROOT/log"; exit 1'
 w .github/scripts/test-osv-ignores.sh '#!/usr/bin/env bash
 echo never'
+w k8s/tests/test-cluster.sh '#!/usr/bin/env bash
+echo cluster >> "$ROOT/log"'
 w .github/scripts/helper.sh '#!/usr/bin/env bash
 echo not-a-test'
 export ROOT="$work"
@@ -34,7 +36,7 @@ check "short lists the unmarked tests" ".github/scripts/test-a.sh,k8s/tests/job/
 check "medium lists the marked tests" ".github/scripts/test-b.sh,harness-shim/test-e.sh" "$(bash "$script" list medium | paste -sd,)"
 check "tiers combine" ".github/scripts/test-a.sh,.github/scripts/test-b.sh,harness-shim/test-e.sh,k8s/tests/job/d.test.sh,k8s/tests/c.test.sh" \
   "$(bash "$script" list short medium long | paste -sd, | sed 's/,k8s\/tests\/c.test.sh//;s/$/,k8s\/tests\/c.test.sh/')"
-check "a test with its own step and a helper are not listed" "0" "$(bash "$script" list short medium long | grep -c 'osv-ignores\|helper')"
+check "a test with its own step and a helper are not listed" "0" "$(bash "$script" list short medium long | grep -c 'osv-ignores\|helper\|test-cluster')"
 
 check "short runs only short tests" "ran-a ran-d" "$(bash "$script" short >/dev/null; sort "$work/log" | paste -sd' ')"
 rm -f "$work/log"
