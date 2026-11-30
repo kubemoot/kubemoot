@@ -36,19 +36,25 @@ public final class ModelCandidates {
      * rule requires that it lacks (empty when it has them all). A candidate with fewer missing
      * capabilities always ranks before one with more, whatever their scores: see {@link #bestTier}.
      */
-    public record Candidate(String model, long score, List<String> unmet) {
+    public record Candidate(String model, long score, List<String> unmet, String size) {
         public Candidate {
             unmet = unmet == null ? List.of() : List.copyOf(unmet);
+            size = size == null ? "" : size;
+        }
+
+        /** A candidate of no known size class. */
+        public Candidate(String model, long score, List<String> unmet) {
+            this(model, score, unmet, "");
         }
 
         /** A candidate that lacks nothing. */
         public Candidate(String model, long score) {
-            this(model, score, List.of());
+            this(model, score, List.of(), "");
         }
 
-        /** This candidate with another score, its missing capabilities kept. */
+        /** This candidate with another score, its missing capabilities and size class kept. */
         Candidate withScore(long newScore) {
-            return new Candidate(model, newScore, unmet);
+            return new Candidate(model, newScore, unmet, size);
         }
     }
 
@@ -135,7 +141,7 @@ public final class ModelCandidates {
         if (!model.isBlank()) {
             List<String> unmet = new ArrayList<>();
             n.path("unmet").forEach(u -> unmet.add(u.asText()));
-            out.add(new Candidate(model, n.path("score").asLong(0L), unmet));
+            out.add(new Candidate(model, n.path("score").asLong(0L), unmet, n.path("size").asText("")));
         }
     }
 
@@ -179,6 +185,10 @@ public final class ModelCandidates {
      *                not measured
      */
     public Ranking rank(String bound, long tolerance, long preferFaster, ToLongFunction<String> speedOf) {
+        return SizeClassGuard.apply(rankByScore(bound, tolerance, preferFaster, speedOf), ranked, null);
+    }
+
+    private Ranking rankByScore(String bound, long tolerance, long preferFaster, ToLongFunction<String> speedOf) {
         Optional<Candidate> boundEntry = ranked.stream().filter(c -> c.model().equals(bound)).findFirst();
         long fastest = ranked.stream().mapToLong(c -> speedOf.applyAsLong(c.model())).max().orElse(0L);
         if (boundEntry.isEmpty() || preferFaster <= 0 || fastest <= 0) {
@@ -200,10 +210,12 @@ public final class ModelCandidates {
         if (scoring == null) {
             return rank(bound, tolerance, preferFaster, speedOf);
         }
-        QualityBlend.Outcome q = QualityBlend.score(tierOf(ranked, scoring), scoring);
-        Ranking base = q.active()
-                ? withReasons(rankPool(q.pool(), bound, tolerance, preferFaster, speedOf), q.reasons())
-                : withReasons(rank(bound, tolerance, preferFaster, speedOf), q.reasons());
+        List<Candidate> tier = tierOf(ranked, scoring);
+        QualityBlend.Outcome q = QualityBlend.score(tier, scoring);
+        Ranking scored = q.active()
+                ? rankPool(q.pool(), bound, tolerance, preferFaster, speedOf)
+                : rankByScore(bound, tolerance, preferFaster, speedOf);
+        Ranking base = withReasons(SizeClassGuard.apply(scored, tier, scoring), q.reasons());
         String explore = QualityBlend.exploreTarget(q.pool(), scoring, base.preferred());
         return explore == null ? base : exploring(base, explore, q.reasons());
     }

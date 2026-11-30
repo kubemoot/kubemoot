@@ -48,6 +48,9 @@ type modelCandidate struct {
 	// Unmet is the capabilities the rule requires that the model lacks; absent when it
 	// has them all. A runtime that does not know the field calls the model as it is.
 	Unmet []string `json:"unmet,omitempty"`
+	// Size is the model's size class (small, medium, large); absent when it has none. The
+	// runtime never lets speed choose between two size classes on a guess.
+	Size string `json:"size,omitempty"`
 }
 
 // explicitPreference reports whether a rule states its own preference, with a
@@ -136,7 +139,7 @@ func rankedCandidates(bound string, rule *kubemootv1alpha1.SchedulingRule, model
 	best := map[string]modelCandidate{}
 	for _, m := range admittedModels(rule, models) {
 		c := modelCandidate{Model: m.Spec.Model, Score: modelQualityScore(rule, m, sc),
-			Unmet: unmetCapabilities(sc.Required, m.Labels)}
+			Unmet: unmetCapabilities(sc.Required, m.Labels), Size: sizeClassOf(m.Labels)}
 		if prev, seen := best[c.Model]; !seen || betterEntry(c, prev) {
 			best[c.Model] = c
 		}

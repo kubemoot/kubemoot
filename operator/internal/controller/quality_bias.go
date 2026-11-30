@@ -42,6 +42,20 @@ func tierOf(modelLabels map[string]string) string {
 	return modelLabels[latencyClassLabel]
 }
 
+// sizeClassOf is the model's size class (small, medium, large), read through tierOf so a
+// Model that carries only the retired latencyClass label has one too; empty when neither is known.
+func sizeClassOf(modelLabels map[string]string) string {
+	switch tierOf(modelLabels) {
+	case "high":
+		return aiv1alpha1.SizeLarge
+	case "medium":
+		return aiv1alpha1.SizeMedium
+	case "low":
+		return aiv1alpha1.SizeSmall
+	}
+	return ""
+}
+
 // parseQualityBias parses a CSP QualityBias map value into a float in
 // [0.0, 1.0]. Returns (value, true) on a clean parse; (0, false) for the
 // empty string, unparseable values, NaN/Inf, or values outside the closed

@@ -142,6 +142,8 @@ The tolerance is `KUBEMOOT_MODEL_CANDIDATE_TOLERANCE`, default 10 points. Under 
 
 **Measured quality.** For the call's kind of work the runtime replaces each available candidate's score with its blend of size and measured quality, drops candidates no ready server hosts, and ranks the rest, so the preferred model can differ from the operator's. With no evidence for any available candidate nothing changes, and every candidate's reason reads `size+<score> (no evidence)`. A call that may explore (gather or calculate work, by chance) puts the best-scored candidate with too little evidence first and the measured best behind it. The reason of the model placed is recorded on the placed call (`model: ...` at the start of its `reason`).
 
+**Size classes are not traded for speed.** The operator publishes each candidate's size class (`size`: small, medium, large). Two candidates of different size classes are never within the quality tolerance of each other, unless both have at least `minResults` measured results for the call's kind of work. The larger class leads, and predicted completion chooses only among models of one size class and among servers of one model. For fact-check and answer work, a model of a smaller class than the largest available capable one is never used, unless its measured quality for that work is at least as good with at least `minResults` results on both sides. Exploration stays limited to gather and calculate work.
+
 The ChatModel for the call is built for the model actually picked, and the signal records it as `metadata.model`.
 
 #### Preferring the faster model
