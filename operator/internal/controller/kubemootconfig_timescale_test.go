@@ -26,6 +26,13 @@ import (
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
 )
 
+const (
+	scaleAuto   = "auto"
+	scaleHalf   = "0.5"
+	speedPinned = "fixed-model"
+	speedHuge   = "huge-model"
+)
+
 // speedServer is a vLLM ModelServer whose calibration measured the given generation speeds.
 func speedServer(name string, ready bool, speeds map[string]int64) kubemootv1alpha1.ModelServer {
 	p := kubemootv1alpha1.ModelServer{ObjectMeta: metav1.ObjectMeta{Name: name},
@@ -40,14 +47,14 @@ func speedServer(name string, ready bool, speeds map[string]int64) kubemootv1alp
 }
 
 func TestAvailableGenerationSpeeds(t *testing.T) {
-	fixed := speedServer("fixed", true, map[string]int64{"pinned": 40, "other": 900})
+	fixed := speedServer("fixed", true, map[string]int64{speedPinned: 40, "extra": 900})
 	off := false
-	fixed.Spec.Swappable, fixed.Spec.PinnedModel = &off, "pinned"
+	fixed.Spec.Swappable, fixed.Spec.PinnedModel = &off, speedPinned
 	unmeasured := speedServer("unmeasured", true, nil)
 	failed := speedServer("failed", true, map[string]int64{"broken": 50})
 	failed.Status.Calibration.Models[0].Status = kubemootv1alpha1.ModelCalibrationFailed
 	failed.Status.Calibration.Models[0].GenerateTokensPerSecond = 0
-	spilled := speedServer("spilled", true, map[string]int64{"big": 10})
+	spilled := speedServer("spilled", true, map[string]int64{speedHuge: 10})
 	spilled.Status.Calibration.Models[0].Fits = false
 
 	cases := []struct {
@@ -83,13 +90,13 @@ func TestDeriveTimeScale(t *testing.T) {
 		wantAuto      string
 		wantNote      bool
 	}{
-		{"auto at half the reference speed", "auto", 78, servers, "2", "2", false},
-		{"auto with the default reference", "auto", 0, servers, "2", "2", false},
-		{"auto with no measured speed is 1 and says why", "auto", 78, nil, "1", "1", true},
+		{"auto at half the reference speed", scaleAuto, 78, servers, "2", "2", false},
+		{"auto with the default reference", scaleAuto, 0, servers, "2", "2", false},
+		{"auto with no measured speed is 1 and says why", scaleAuto, 78, nil, "1", "1", true},
 		{"a fixed scale stays and auto is still published", "3", 78, servers, "3", "2", false},
 		{"an unset scale is 1", "", 78, servers, "1", "2", false},
 		{"auto in other case", "Auto", 78, servers, "2", "2", false},
-		{"a reference of 39 makes these models the reference", "auto", 39, servers, "1", "1", false},
+		{"a reference of 39 makes these models the reference", scaleAuto, 39, servers, "1", "1", false},
 	}
 	for _, c := range cases {
 		cfg := &kubemootv1alpha1.KubemootConfig{Spec: kubemootv1alpha1.KubemootConfigSpec{TimeScale: c.spec, TimeScaleReference: c.reference}}
@@ -101,7 +108,7 @@ func TestDeriveTimeScale(t *testing.T) {
 }
 
 func TestPublishTimeScaleReportsOnlyAChange(t *testing.T) {
-	cfg := &kubemootv1alpha1.KubemootConfig{Spec: kubemootv1alpha1.KubemootConfigSpec{TimeScale: "auto"}}
+	cfg := &kubemootv1alpha1.KubemootConfig{Spec: kubemootv1alpha1.KubemootConfigSpec{TimeScale: scaleAuto}}
 	servers := []kubemootv1alpha1.ModelServer{speedServer("a", true, map[string]int64{"x": 39})}
 	if !publishTimeScale(cfg, servers) || cfg.Status.EffectiveTimeScale != "2" || cfg.Status.AutoTimeScale != "2" {
 		t.Fatalf("first publish: %+v", cfg.Status)
@@ -120,23 +127,23 @@ func TestPublishTimeScaleReportsOnlyAChange(t *testing.T) {
 
 func TestConfigCacheResolvesAutoFromThePublishedScale(t *testing.T) {
 	cache := NewConfigCache()
-	if got := cache.ResolveAutoTimeScale("auto"); got != "1" {
+	if got := cache.ResolveAutoTimeScale(scaleAuto); got != "1" {
 		t.Errorf("before anything is published, auto is %q, want 1", got)
 	}
 	cache.Update(&kubemootv1alpha1.KubemootConfig{
-		Spec:   kubemootv1alpha1.KubemootConfigSpec{TimeScale: "auto"},
-		Status: kubemootv1alpha1.KubemootConfigStatus{AutoTimeScale: "2.5"}})
-	if got := cache.ResolveAutoTimeScale("auto"); got != "2.5" {
+		Spec:   kubemootv1alpha1.KubemootConfigSpec{TimeScale: scaleAuto},
+		Status: kubemootv1alpha1.KubemootConfigStatus{AutoTimeScale: scaleTwoPointFive}})
+	if got := cache.ResolveAutoTimeScale(scaleAuto); got != scaleTwoPointFive {
 		t.Errorf("auto = %q, want the published 2.5", got)
 	}
 	if got := cache.ResolveAutoTimeScale("4"); got != "4" {
 		t.Errorf("a number passes through, got %q", got)
 	}
-	if got := cache.GetFitnessTimeScale(); got != "2.5" {
+	if got := cache.GetFitnessTimeScale(); got != scaleTwoPointFive {
 		t.Errorf("the fitness default of auto = %q, want 2.5", got)
 	}
 	var nilCache *ConfigCache
-	if got := nilCache.ResolveAutoTimeScale("auto"); got != "1" {
+	if got := nilCache.ResolveAutoTimeScale(scaleAuto); got != "1" {
 		t.Errorf("a nil cache resolves auto to %q, want 1", got)
 	}
 }
@@ -144,19 +151,19 @@ func TestConfigCacheResolvesAutoFromThePublishedScale(t *testing.T) {
 func TestSuiteAndRunResolveAutoOnce(t *testing.T) {
 	cache := NewConfigCache()
 	cache.Update(&kubemootv1alpha1.KubemootConfig{
-		Spec:   kubemootv1alpha1.KubemootConfigSpec{Fitness: &kubemootv1alpha1.FitnessConfig{TimeScale: "auto"}},
+		Spec:   kubemootv1alpha1.KubemootConfigSpec{Fitness: &kubemootv1alpha1.FitnessConfig{TimeScale: scaleAuto}},
 		Status: kubemootv1alpha1.KubemootConfigStatus{AutoTimeScale: "3"}})
 	suite := &kubemootv1alpha1.CrewFitnessSuite{}
 	if got, err := (&CrewFitnessSuiteReconciler{ConfigCache: cache}).suiteTimeScale(suite); err != nil || got != "3" {
 		t.Errorf("a suite on the fitness default of auto gets %q, %v; want 3", got, err)
 	}
-	own := &kubemootv1alpha1.CrewFitnessSuite{Spec: kubemootv1alpha1.CrewFitnessSuiteSpec{TimeScale: "auto"}}
-	cache.Update(&kubemootv1alpha1.KubemootConfig{Status: kubemootv1alpha1.KubemootConfigStatus{AutoTimeScale: "0.5"}})
-	if got, err := (&CrewFitnessSuiteReconciler{ConfigCache: cache}).suiteTimeScale(own); err != nil || got != "0.5" {
+	own := &kubemootv1alpha1.CrewFitnessSuite{Spec: kubemootv1alpha1.CrewFitnessSuiteSpec{TimeScale: scaleAuto}}
+	cache.Update(&kubemootv1alpha1.KubemootConfig{Status: kubemootv1alpha1.KubemootConfigStatus{AutoTimeScale: scaleHalf}})
+	if got, err := (&CrewFitnessSuiteReconciler{ConfigCache: cache}).suiteTimeScale(own); err != nil || got != scaleHalf {
 		t.Errorf("a suite that asks for auto gets %q, %v; want 0.5", got, err)
 	}
-	cf := &kubemootv1alpha1.CrewFitness{Spec: kubemootv1alpha1.CrewFitnessSpec{TimeScale: "auto"}}
-	if got, err := (&CrewFitnessReconciler{ConfigCache: cache}).runnerTimeScale(cf); err != nil || got != "0.5" {
+	cf := &kubemootv1alpha1.CrewFitness{Spec: kubemootv1alpha1.CrewFitnessSpec{TimeScale: scaleAuto}}
+	if got, err := (&CrewFitnessReconciler{ConfigCache: cache}).runnerTimeScale(cf); err != nil || got != scaleHalf {
 		t.Errorf("a run that asks for auto gets %q, %v; want 0.5", got, err)
 	}
 }
