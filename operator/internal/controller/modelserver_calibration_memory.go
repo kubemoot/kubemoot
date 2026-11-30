@@ -26,6 +26,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -61,6 +62,48 @@ func catalogBuildOf(p *aiv1alpha1.ModelServer, model string) string {
 		}
 	}
 	return ""
+}
+
+const (
+	// annotationTensorParallel and annotationAcceleratorCount say how the model is spread over
+	// accelerators when the status cannot: a stored calibration is restored only for the same.
+	annotationTensorParallel   = "kubemoot.ai/tensor-parallel-size"
+	annotationAcceleratorCount = "kubemoot.ai/accelerator-count"
+)
+
+// setupOf is how the server serves the model: its engine and version, the tensor-parallel size
+// and accelerator count the server declares (zero when it does not), and the context the catalog
+// (else the server) reports. A stored calibration is restored only for an identical setup.
+func setupOf(p *aiv1alpha1.ModelServer, model string) calibrationstore.Setup {
+	return calibrationstore.Setup{
+		Engine: string(p.Spec.Type), EngineVersion: engineVersion(p),
+		TensorParallelSize: annotationInt(p, annotationTensorParallel),
+		AcceleratorCount:   annotationInt(p, annotationAcceleratorCount),
+		MaxContext:         maxContextOf(p, model),
+	}
+}
+
+// annotationInt is a whole-number annotation of the server; 0 when absent or not a number.
+func annotationInt(p *aiv1alpha1.ModelServer, key string) int64 {
+	n, err := strconv.ParseInt(strings.TrimSpace(p.Annotations[key]), 10, 64)
+	if err != nil || n < 0 {
+		return 0
+	}
+	return n
+}
+
+// maxContextOf is the context window, in tokens, the catalog gives the model, else the one the
+// server reports; 0 when neither does.
+func maxContextOf(p *aiv1alpha1.ModelServer, model string) int64 {
+	for _, m := range p.Status.Models {
+		if m.Name == model && m.ContextLength > 0 {
+			return int64(m.ContextLength)
+		}
+	}
+	if p.Status.Capacity != nil {
+		return int64(p.Status.Capacity.ContextLength)
+	}
+	return 0
 }
 
 // calibrationRecords remembers what was last written for each server and model, so a
@@ -99,7 +142,8 @@ func (r *ModelServerReconciler) recordCalibrations(ctx context.Context, p *aiv1a
 		if build == "" || !measuredHere(m) || !r.records.firstSight(p.Name, m.Model, m.CalibratedAt.Time) {
 			continue
 		}
-		sample := calibrationstore.Sample{Build: build, Class: class, LoadSeconds: float64(m.LoadMs) / 1000,
+		sample := calibrationstore.Sample{Build: build, Class: class, Setup: setupOf(p, m.Model),
+			Server: p.Name, Model: m.Model, MeasuredAt: m.CalibratedAt.UnixMilli(), LoadSeconds: float64(m.LoadMs) / 1000,
 			GenerationTokensPerSecond: m.GenerateTokensPerSecond, PromptTokensPerSecond: m.PromptTokensPerSecond}
 		if err := r.CalibrationMemory.Record(sample); err != nil {
 			logf.FromContext(ctx).WithName("calibration").Info("could not keep a calibration by build", "server", p.Name, "model", m.Model, "err", err)
@@ -166,12 +210,23 @@ func (r *ModelServerReconciler) storedResults(ctx context.Context, p *aiv1alpha1
 			logf.FromContext(ctx).WithName("calibration").Info("could not read a calibration by build", "server", p.Name, "model", model, "err", err)
 			return nil, false
 		}
-		if !ok || entry.GenerationTokensPerSecond <= 0 || (p.Spec.IsSwappable() && entry.LoadSeconds <= 0) {
+		if !ok || !usable(p, model, entry) {
 			return nil, false
 		}
 		results = append(results, restoredResult(model, entry))
 	}
 	return results, true
+}
+
+// usable is whether an entry holds what placement predicts from (a generation and a prompt
+// speed, and a load time on a server whose models are switched) and was measured under the
+// setup this server serves the model with. Any difference in the setup is a different
+// measurement.
+func usable(p *aiv1alpha1.ModelServer, model string, e bus.ModelCalibration) bool {
+	if e.GenerationTokensPerSecond <= 0 || e.PromptTokensPerSecond <= 0 || (p.Spec.IsSwappable() && e.LoadSeconds <= 0) {
+		return false
+	}
+	return calibrationstore.SetupOf(e) == setupOf(p, model)
 }
 
 // modelsToCover are the models the need asks to have an answer for: the ones it names, or

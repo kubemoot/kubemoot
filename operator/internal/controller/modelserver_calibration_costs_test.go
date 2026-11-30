@@ -26,6 +26,8 @@ import (
 	aiv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
 )
 
+const costsPrefix = "costs/"
+
 func measuredModel(name string, loadMs, generate int64) aiv1alpha1.ModelCalibration {
 	return aiv1alpha1.ModelCalibration{Model: name, Fits: true, LoadMs: loadMs,
 		PromptTokensPerSecond: 900, GenerateTokensPerSecond: generate}
@@ -51,9 +53,11 @@ func TestNeedOf_aModelWithoutASpeedOrALoadTimeNeedsMeasuring(t *testing.T) {
 	}{
 		{"both measured", calServerWith(measuredModel(calTestModelA, 5_000, 50), measuredModel(calTestModelB, 4_000, 90)), "", ""},
 		{"no generation speed", calServerWith(measuredModel(calTestModelA, 5_000, 0), measuredModel(calTestModelB, 4_000, 90)),
-			"costs/", calTestModelA},
+			costsPrefix, calTestModelA},
+		{"no prompt speed", calServerWith(withPrompt(measuredModel(calTestModelA, 5_000, 50), 0), measuredModel(calTestModelB, 4_000, 90)),
+			costsPrefix, calTestModelA},
 		{"no load time on a swappable server", calServerWith(measuredModel(calTestModelA, 5_000, 50), measuredModel(calTestModelB, 0, 90)),
-			"costs/", calTestModelB},
+			costsPrefix, calTestModelB},
 	}
 	for _, c := range cases {
 		got := needOf(c.p, bound)
@@ -64,6 +68,11 @@ func TestNeedOf_aModelWithoutASpeedOrALoadTimeNeedsMeasuring(t *testing.T) {
 			t.Errorf("%s: reason %q, want %q", c.name, got.Reason, c.inWords)
 		}
 	}
+}
+
+func withPrompt(m aiv1alpha1.ModelCalibration, tps int64) aiv1alpha1.ModelCalibration {
+	m.PromptTokensPerSecond = tps
+	return m
 }
 
 // A fixed server never switches its model, so a missing load time is no gap; a missing speed still is.

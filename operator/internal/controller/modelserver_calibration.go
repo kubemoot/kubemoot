@@ -99,7 +99,7 @@ func needOf(p *aiv1alpha1.ModelServer, bound []string) calibrationNeed {
 }
 
 // unmeasuredCosts is the bound models the calibration answered as measured and fitting but
-// left without what placement predicts from: a generation speed, and, on a server whose
+// left without what placement predicts from: a generation and a prompt speed, and, on a server whose
 // models are switched, the time to load the model. A scheduler with no such number for a
 // model would guess, so the first question never meets an empty scheduler. A fixed server
 // never switches a model, so its load time is not needed. Sorted.
@@ -113,12 +113,18 @@ func unmeasuredCosts(p *aiv1alpha1.ModelServer, bound []string) []string {
 		if !m.Fits || !m.HasSpeeds() || !slices.Contains(bound, m.Model) || slices.Contains(gaps, m.Model) {
 			continue
 		}
-		if m.GenerateTokensPerSecond <= 0 || (p.Spec.IsSwappable() && m.LoadMs <= 0) {
+		if lacksCosts(p, m) {
 			gaps = append(gaps, m.Model)
 		}
 	}
 	slices.Sort(gaps)
 	return gaps
+}
+
+// lacksCosts is a measured result without a generation or prompt speed, or without a load time on
+// a server whose models are switched.
+func lacksCosts(p *aiv1alpha1.ModelServer, m aiv1alpha1.ModelCalibration) bool {
+	return m.GenerateTokensPerSecond <= 0 || m.PromptTokensPerSecond <= 0 || (p.Spec.IsSwappable() && m.LoadMs <= 0)
 }
 
 // pendingReset is the reset token a person set that no calibration has acted on yet.
@@ -289,6 +295,12 @@ func (r *ModelServerReconciler) decideCalibration(ctx context.Context, p *aiv1al
 	if r.restoreCalibration(ctx, p, need, downloadedOnly(p, bound)) {
 		return nil
 	}
+	return r.askForCalibration(ctx, p, need)
+}
+
+// askForCalibration starts the calibration the need asks for, when it is to be asked now.
+func (r *ModelServerReconciler) askForCalibration(ctx context.Context, p *aiv1alpha1.ModelServer, need calibrationNeed) *busWait {
+	log := logf.FromContext(ctx).WithName("calibration")
 	ask, err := shouldAsk(p, need, func() (bool, error) { return r.Calibration.Idle(p.Name) })
 	if errors.Is(err, bus.ErrNotReady) {
 		return &busWait{err}
