@@ -121,6 +121,12 @@ reads these fields:
 - The integration tests read `status.effectiveTimeScale` when `spec.timeScale` is `auto` and
   print the operator's note; they do not compute it themselves.
 
+The shell scripts resolve the scale once per run: the first resolve exports it as
+`KUBEMOOT_TIME_SCALE_RESOLVED`, and every later resolve in that script, or in a script it starts,
+uses the same value without reading the `KubemootConfig` again. A run therefore judges all its
+gates on one scale even when the operator's derived value moves meanwhile. A failed read that
+fails the run (`TIME_SCALE_REQUIRED=true`) latches nothing. To read afresh, unset the variable.
+
 Until some model has a measured speed there is nothing to derive from: the scale is 1 and
 `timeScaleNote` says so, and a test log shows the note. Calibration measures a new server before a
 crew's first question, so this lasts until the first calibration ends. A derived scale held to a

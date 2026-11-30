@@ -463,6 +463,25 @@ spec:
 
 The operator resolves crew, then realm, then `learned`, and passes the result to each agent as `KUBEMOOT_SCHEDULER_PLACEMENT_POLICY`; changing it rolls the crew's agent pods. An unknown value falls back to `algorithm`. Run one policy per measurement arm: crews on different policies at the same time compete for the same accelerators.
 
+### Upgrading: the learned policy as the default
+
+`learned` is the default placement policy. What an upgrade changes:
+
+- An explicit choice still wins. A crew's `CrewSchedulingPolicy` `placementPolicy`, or a realm's
+  `spec.defaults.scheduler.placementPolicy` you set, applies as before; only what nobody set
+  changes.
+- An existing `KubemootConfig` keeps the value stored in it. The schema default applies when the
+  field is created, so a config that stored `algorithm` (the earlier default) keeps placing with
+  `algorithm` until you change it. The operator chart renders `learned` when you set nothing.
+- A new operator gives an agent that runs an older runtime `learned`. That runtime defers to the
+  algorithm for every call it has no measurement for, so with no calibrated server it places as
+  before.
+- A cold model whose load time is unknown gives the learned policy no opinion, so a server that
+  has speeds but no load time is never treated as free to switch to.
+- The `kubemoot_model_calibration` bucket is created by the install's bootstrap job, which runs
+  on every upgrade. Until the job has created it, the operator cannot read or write it and
+  measures servers as it did before; nothing fails, and the store fills as calibrations finish.
+
 ## Performance history
 
 Every scheduled model request is recorded so the scheduler can learn from what it observed instead of from configured values. The agent runtime writes the NATS KV bucket `kubemoot_scheduler_performance` (created by the operator's streams job, TTL 30 days); its schema is `SchedulerPerformance` in the bus contract.
@@ -629,16 +648,26 @@ annotation are in the
 When a calibration measures a model, the operator also writes what it found to the NATS KV
 bucket `kubemoot_model_calibration`, one entry per model build and accelerator class, key
 `<build id>.<class>` (each escaped as a key token): `{build, class, loadSeconds,
-generationTokensPerSecond, promptTokensPerSecond, count, lastUpdated}`. The class is the
+generationTokensPerSecond, promptTokensPerSecond, count, lastUpdated, ...}`. The class is the
 accelerator as the ModelServer status reports it, its product and its memory in GiB, such as
 `nvidia-geforce-rtx-5090-32gib`; a server that reports no memory has no class and keeps and
-reuses nothing. An entry is the mean over the calibrations that measured it. Writes are
-compare-and-set with jittered retries, the way the model quality evidence is written. The
-bucket has no expiry and is kept by build and class, never by server.
+reuses nothing. An entry keeps its most recent samples (at most 20, oldest out first), each
+with the id of its measurement (server, model, measured-at); each figure is the mean over the
+samples that measured it, with its own count (`loadCount`, `generationCount`, `promptCount`).
+A sample whose id is already in the entry is not added, so a restart cannot count a
+calibration twice. The entry also records how the model was served: engine type and version,
+tensor-parallel size, maximum context and accelerator count. The context comes from the
+catalog; the tensor-parallel size and accelerator count come from the ModelServer annotations
+`kubemoot.ai/tensor-parallel-size` and `kubemoot.ai/accelerator-count` (zero when absent). A
+sample measured under another setup replaces the entry instead of being averaged into it.
+Writes are compare-and-set with jittered retries, the way the model quality evidence is
+written. The bucket has no expiry and is kept by build and class, never by server.
 
 The operator reads the bucket before it asks for a calibration. When a server is new, or has
 bound models that were not measured or have no speed or load time, and every model that need
-covers has an entry for its build on the server's class, the entries become the server's own
+covers has an entry for its build on the server's class, measured under the same setup and
+holding a generation speed, a prompt speed and (on a server whose models are switched) a load
+time, the entries become the server's own
 calibration results (marked as restored, so they are never written back), the run is
 `Calibrated`, and nothing is measured. A model without an entry, another class, an unreadable
 bucket, a reset and a changed engine all lead to a normal calibration. The `auto` time scale
