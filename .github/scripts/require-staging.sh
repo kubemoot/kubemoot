@@ -12,7 +12,9 @@
 # that passed after a flaky failure satisfies it.
 #
 # Usage: require-staging.sh SHA
-# Environment: GH_TOKEN (statuses: read); GH_REPO or GITHUB_REPOSITORY (OWNER/REPO).
+# Environment: GH_TOKEN (statuses: read); GH_REPO or GITHUB_REPOSITORY (OWNER/REPO);
+# GITHUB_API_URL (default https://api.github.com). Uses curl, not the gh CLI, which the
+# self-hosted runners do not carry.
 # Exit status: 0 green, 1 refused, 2 the statuses could not be read (fail closed), 64 usage.
 # Tested by test-require-staging.sh.
 set -euo pipefail
@@ -25,7 +27,11 @@ fi
 repo="${GH_REPO:-${GITHUB_REPOSITORY:-}}"
 [ -n "$repo" ] || { echo "require-staging: GH_REPO or GITHUB_REPOSITORY must name the repository" >&2; exit 64; }
 
-statuses="$(gh api --paginate "repos/${repo}/commits/${sha}/statuses?per_page=100")" || {
+[ -n "${GH_TOKEN:-}" ] || { echo "require-staging: GH_TOKEN must be set" >&2; exit 64; }
+# The newest statuses come first, so the first page of 100 holds the newest "staging".
+statuses="$(curl -fsS --retry 3 --retry-all-errors \
+  -H "Authorization: Bearer ${GH_TOKEN}" -H "Accept: application/vnd.github+json" \
+  "${GITHUB_API_URL:-https://api.github.com}/repos/${repo}/commits/${sha}/statuses?per_page=100")" || {
   echo "::error::The statuses of ${sha} could not be read; refusing to publish" >&2
   exit 2
 }

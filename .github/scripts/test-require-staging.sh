@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests require-staging.sh against a fake gh that serves one canned answer.
+# Tests require-staging.sh against a fake curl that serves one canned answer.
 # Usage: bash .github/scripts/test-require-staging.sh   (exit 0 = all passed)
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -10,13 +10,13 @@ check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1: want [$2]
 work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT
 mkdir -p "${work}/bin"
 SHA=1111111111111111111111111111111111111111
-cat > "${work}/bin/gh" <<EOF2
+cat > "${work}/bin/curl" <<EOF2
 #!/usr/bin/env bash
 [ -f "${work}/answer.json" ] || exit 1
 cat "${work}/answer.json"
 EOF2
-chmod +x "${work}/bin/gh"
-run() { PATH="${work}/bin:${PATH}" GH_REPO=o/r bash "$script" "${1:-$SHA}" >"${work}/out" 2>&1 && echo 0 || echo $?; }
+chmod +x "${work}/bin/curl"
+run() { PATH="${work}/bin:${PATH}" GH_TOKEN=t GH_REPO=o/r bash "$script" "${1:-$SHA}" >"${work}/out" 2>&1 && echo 0 || echo $?; }
 answer() { printf '%s\n' "$1" > "${work}/answer.json"; }
 st() { printf '{"context":"%s","state":"%s","target_url":"https://x/%s"}' "$1" "$2" "$2"; }
 
@@ -40,6 +40,7 @@ check "an unreadable answer fails closed" 2 "$(run)"
 answer 'not json'
 check "an unparsable answer fails closed" 2 "$(run)"
 check "a short sha is a usage error" 64 "$(run abc)"
+check "no token is a usage error" 64 "$(PATH="${work}/bin:${PATH}" GH_REPO=o/r GH_TOKEN='' bash "$script" "$SHA" >/dev/null 2>&1 && echo 0 || echo $?)"
 
 [ "$failures" -eq 0 ] || { echo "${failures} failed"; exit 1; }
 echo "all passed"
