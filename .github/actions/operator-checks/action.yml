@@ -33,8 +33,9 @@ runs:
     - name: Install build tools
       shell: bash
       run: |
-        sudo apt-get update
-        sudo apt-get install -y make
+        # The runner image carries make; fetch packages only where it does not (a mirror outage
+        # otherwise fails the job before any test runs).
+        command -v make >/dev/null || { sudo apt-get update && sudo apt-get install -y make; }
 
     - name: Set up Go
       uses: ./.github/actions/setup-go-cached

@@ -47,8 +47,9 @@ jobs:
 
       - name: Install build tools
         run: |
-          sudo apt-get update
-          sudo apt-get install -y make
+          # The runner image carries make; fetch packages only where it does not (a mirror outage
+          # otherwise fails the job before any test runs).
+          command -v make >/dev/null || { sudo apt-get update && sudo apt-get install -y make; }
 
       # The operator tests render the chart's use-grant policies with helm.
       - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
