@@ -27,12 +27,15 @@ die() { echo "ERROR: $*" >&2; exit 1; }
 out="${files}/schemas"
 rm -rf "$out"
 mkdir -p "$out"
+# Absolute before the subshell changes into the operator directory, where a relative path
+# would no longer resolve.
+out_abs="$(cd "$out" && pwd)"
 # A second run does not list the schemas twice.
 if [ -f "${files}/assets.tsv" ]; then
   grep -v $'\tschemas/' "${files}/assets.tsv" > "${files}/assets.tsv.tmp" || true
   mv "${files}/assets.tsv.tmp" "${files}/assets.tsv"
 fi
-(cd "$operator" && go run ./cmd/crd-schema -crds config/crd/bases -out "$(cd "$out" && pwd)") >/dev/null \
+(cd "$operator" && go run ./cmd/crd-schema -crds config/crd/bases -out "$out_abs") >/dev/null \
   || die "the CRD schemas could not be generated"
 
 [ -f "${out}/kubemoot_v1alpha1.json" ] || die "the combined schema was not written"
