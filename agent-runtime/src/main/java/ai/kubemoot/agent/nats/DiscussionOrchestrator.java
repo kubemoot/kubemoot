@@ -3095,10 +3095,10 @@ public class DiscussionOrchestrator {
     private static Map<String, String> workingOfFindings(ThreadState state, List<String> firstPass,
                                                           ReviewWorking working) {
         var extras = new HashMap<String, String>();
-        addWorking(extras, "concern", state.concernSignals, null, working);
+        addWorking(extras, MSG_CONCERN, state.concernSignals, null, working);
         addWorking(extras, LABEL_BLOCK, state.blockSignals, firstPass, working);
         addWorking(extras, "FAILURE", state.failureSignals, firstPass, working);
-        addWorking(extras, "agree", state.agreeSignals, null, working);
+        addWorking(extras, MSG_AGREE, state.agreeSignals, null, working);
         return extras;
     }
 
