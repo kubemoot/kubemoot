@@ -1246,6 +1246,7 @@ public class DiscussionOrchestrator {
             dropEarlierVerdict(state, agentName);
         }
         dispatchSignal(state, agentName, applied, content, msg);
+        reengageOwners(state, agentName, namedDomains(applied, msg, answering), content, msg);
         if (endsTurn) {
             state.phaseRoster.get().recordTerminalSignal(agentName);
         }
@@ -1555,6 +1556,85 @@ public class DiscussionOrchestrator {
     }
 
     /**
+     * A concern or question that names the domains it touches re-convenes their owners: each agent that
+     * declares a named domain and stood aside or never took part is asked once to answer the concern, with
+     * the concern as its brief. It contributes or says why it cannot, which closes the concern; nobody is
+     * woken with the answer. Bounded: never the agent that raised the concern or the one it addressed
+     * (that one is already asked to recheck), an owner at most once, and at most
+     * {@link Reengagement#MAX_PER_THREAD} owners on the thread. The thread waits on the owner's signal; its
+     * deadline is the safety net. An agent answering a question does not re-convene anyone.
+     */
+    private void reengageOwners(ThreadState state, String author, List<String> named, String content, JsonNode msg) {
+        if (named.isEmpty() || (state.phase != Phase.EVALUATING && state.phase != Phase.REVIEW)) {
+            return;
+        }
+        var owners = Reengagement.owners(crewResumes(), named, reengageable(state, author,
+                msg.path(FIELD_METADATA).path(SignalVerdicts.FIELD_TO).asText("")));
+        for (String owner : owners) {
+            String prefix = state.threadId + "/" + state.trace.round();
+            var question = state.recheck.reengage(prefix, author, owner, content, Reengagement.MAX_PER_THREAD);
+            if (question != null) {
+                relayReengagement(state, question, content);
+            }
+        }
+    }
+
+    /** The domains a concern or question names; empty for any other signal and for an answer to a question. */
+    private static List<String> namedDomains(String messageType, JsonNode msg, boolean answering) {
+        var named = new ArrayList<String>();
+        boolean raisesDoubt = !answering
+                && (MSG_CONCERN.equals(messageType) || SignalVerdicts.MSG_QUESTION.equals(messageType));
+        JsonNode domains = msg == null ? null : msg.path(FIELD_METADATA).path(SignalVerdicts.FIELD_DOMAINS);
+        if (raisesDoubt && domains != null && domains.isArray()) {
+            domains.forEach(n -> named.add(n.asText("")));
+        }
+        return named;
+    }
+
+    private void relayReengagement(ThreadState state, RecheckState.Question question, String content) {
+        long deadline = openRecheckDeadline(state, question.target());
+        log.info("Thread {} - {} raised a concern in {}'s domain; re-convening it", state.threadId, question.asker(),
+                question.target());
+        if (events.get().questionAsked(state, question, null, deadline)) {
+            publishRecheckMessage(state, RecheckText.MSG_QUESTION_ASKED, question.target(),
+                    RecheckText.reengaged(question.asker(), question.target(), content), question);
+        }
+    }
+
+    /**
+     * The agents a concern may re-convene: the crew's toolers and analysts that stood aside or never took
+     * part, leaving out the concern's author, the agent it addressed and any agent pending, failed or that
+     * has weighed in. While the crew is still gathering, the analysts are left to the review, which
+     * convenes them by their declared domains.
+     */
+    private Set<String> reengageable(ThreadState state, String author, String addressed) {
+        var candidates = new HashSet<>(crewAgentNames());
+        candidates.remove(properties.agentName());
+        candidates.remove(author);
+        candidates.remove(addressed);
+        candidates.removeAll(state.agreeSignals.keySet());
+        candidates.removeAll(state.concernSignals.keySet());
+        candidates.removeAll(state.blockSignals.keySet());
+        candidates.removeAll(state.failureSignals.keySet());
+        candidates.removeAll(state.pendingEvaluations.keySet());
+        if (state.phase == Phase.EVALUATING) {
+            candidates.removeAll(analystNamesFromResumes());
+        }
+        return candidates;
+    }
+
+    /** The crew's resumes, or null when they cannot be read. */
+    private JsonNode crewResumes() {
+        try {
+            String raw = loadCrewResumes();
+            return raw == null || raw.isBlank() ? null : mapper.readTree(raw);
+        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+            log.warn("Re-engagement could not read the crew resumes: {}", LogContent.reason(e));
+            return null;
+        }
+    }
+
+    /**
      * A signal that ended an agent's turn moves the round on: an answer wakes its asker (or, when
      * the recheck failed, leaves the question as the asker's concern), and an asker's signal after
      * the answer settles its question.
@@ -1579,6 +1659,13 @@ public class DiscussionOrchestrator {
         var question = state.recheck.answer(questionId, agent, signal, content);
         if (question == null) {
             log.debug("Thread {} - {} answered question {}, which is not open", state.threadId, agent, questionId);
+            return;
+        }
+        if (question.reengaged()) {
+            log.info("Thread {} - {} answered the concern {} raised in its domain ({})", state.threadId, agent,
+                    question.asker(), signal);
+            events.get().questionAnswered(state, question, 0L,
+                    MSG_FAILURE.equals(signal) ? agent + " could not answer" : "");
             return;
         }
         if (MSG_FAILURE.equals(signal)) {
@@ -1615,7 +1702,9 @@ public class DiscussionOrchestrator {
     private void abandonQuestions(ThreadState state, String agent, String why) {
         for (var question : state.recheck.abandonedBy(agent)) {
             String reason = agent + " did not answer: " + why;
-            recordQuestionAsConcern(state, question, reason);
+            if (!question.reengaged()) {
+                recordQuestionAsConcern(state, question, reason);
+            }
             events.get().questionAnswered(state, question.answered(MSG_FAILURE, why), 0L, reason);
         }
     }
@@ -1687,6 +1776,9 @@ public class DiscussionOrchestrator {
             metadata.put(RecheckText.FIELD_ASKED_BY, question.asker());
             metadata.put(RecheckText.FIELD_ANSWERED_BY, question.target());
             metadata.put(SignalVerdicts.FIELD_STATEMENT, question.text());
+            if (question.reengaged()) {
+                metadata.put(RecheckText.FIELD_REENGAGED, true);
+            }
             String event = RecheckText.MSG_QUESTION_ASKED.equals(messageType)
                     ? CoordinatorEvent.QUESTION_ASKED : CoordinatorEvent.QUESTION_ANSWERED;
             String derivedId = events.get().messageId(state, event, messageType);
@@ -4102,12 +4194,32 @@ public class DiscussionOrchestrator {
         }
         sb.append("- Clarifying questions: ").append(questions.size()).append("\n");
         for (var q : questions) {
+            if (q.reengaged()) {
+                appendReengagement(sb, q);
+                continue;
+            }
             sb.append("  - ").append(q.asker()).append(" asked ").append(q.target().isEmpty() ? "(no agent)" : q.target())
                     .append(": ").append(truncate(q.text(), LOG_PREVIEW_CHARS)).append(" -> ")
                     .append(q.isAnswered() ? "answered with a revised finding (" + q.answerSignal() + ")"
                             : "not answered; recorded as " + q.asker() + "'s concern")
                     .append("\n");
         }
+    }
+
+    /** One line for a concern that re-convened the owner of a domain it touches, and what the owner answered. */
+    private static void appendReengagement(StringBuilder sb, RecheckState.Question q) {
+        sb.append("  - ").append(q.asker()).append("'s concern touched ").append(q.target())
+                .append("'s domain, which had not weighed in: ").append(truncate(q.text(), LOG_PREVIEW_CHARS))
+                .append(" -> ");
+        if (!q.isAnswered()) {
+            sb.append(q.target()).append(" did not answer");
+        } else if (q.answer() == null || q.answer().isBlank()) {
+            sb.append(q.target()).append(" answered (").append(q.answerSignal()).append(") and gave no text");
+        } else {
+            sb.append(q.target()).append(" answered (").append(q.answerSignal()).append("): ")
+                    .append(truncate(q.answer(), LOG_PREVIEW_CHARS));
+        }
+        sb.append("\n");
     }
 
     /**

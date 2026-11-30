@@ -552,13 +552,19 @@ public class DiscussionSubscriber {
      * The clarifying question a recheck turn is about: its id, who asked, and who answered (the
      * agent asked to recheck). {@link #NONE} on every other turn.
      */
-    record Recheck(String questionId, String askedBy, String answeredBy) {
-        static final Recheck NONE = new Recheck("", "", "");
+    record Recheck(String questionId, String askedBy, String answeredBy, boolean reengaged) {
+        static final Recheck NONE = new Recheck("", "", "", false);
+
+        /** A recheck of a finding, not a re-engagement. */
+        Recheck(String questionId, String askedBy, String answeredBy) {
+            this(questionId, askedBy, answeredBy, false);
+        }
 
         static Recheck of(JsonNode meta) {
             return new Recheck(meta.path(RecheckText.FIELD_QUESTION_ID).asText(""),
                     meta.path(RecheckText.FIELD_ASKED_BY).asText(""),
-                    meta.path(RecheckText.FIELD_ANSWERED_BY).asText(""));
+                    meta.path(RecheckText.FIELD_ANSWERED_BY).asText(""),
+                    meta.path(RecheckText.FIELD_REENGAGED).asBoolean(false));
         }
     }
 
@@ -1089,8 +1095,7 @@ public class DiscussionSubscriber {
         }
         var recheck = evaluation.recheck();
         boolean asked = RecheckText.MSG_QUESTION_ASKED.equals(evaluation.trigger());
-        String instruction = asked ? RecheckText.recheckInstruction(recheck.askedBy())
-                : RecheckText.answeredInstruction(recheck.answeredBy());
+        String instruction = recheckInstruction(recheck, asked);
         if (asked && !recheck.questionId().isEmpty()) {
             answering.set(recheck.questionId());
         }
@@ -1103,6 +1108,14 @@ public class DiscussionSubscriber {
         } finally {
             answering.remove();
         }
+    }
+
+    private static String recheckInstruction(Recheck recheck, boolean asked) {
+        if (!asked) {
+            return RecheckText.answeredInstruction(recheck.answeredBy());
+        }
+        return recheck.reengaged() ? RecheckText.reengagedInstruction(recheck.askedBy())
+                : RecheckText.recheckInstruction(recheck.askedBy());
     }
 
     private void handleMullingFailure(String subject, String threadId, Exception failure,

@@ -129,4 +129,65 @@ class RecheckStateTest {
         }
         assertEquals(RecheckState.MAX_HISTORY, round.history().size());
     }
+
+    @Test
+    void aReengagementOpensForTheOwnerAndSettlesWhenItAnswers() {
+        var q = round.reengage("t1/0", ADVISOR, NODES, "needs host access", 3);
+        assertTrue(q.reengaged());
+        assertTrue(round.inProgress(), "the thread waits on the owner");
+        assertEquals(1, round.reengagements());
+        assertTrue(round.awaitsAnswerFrom(NODES));
+
+        var answered = round.answer(q.id(), NODES, "stand_aside", "no host access tool");
+        assertEquals("no host access tool", answered.answer());
+        assertFalse(round.inProgress(), "nobody waits on the answer, so it settles at once");
+        assertEquals(1, round.history().size());
+        assertTrue(round.history().get(0).isAnswered());
+    }
+
+    @Test
+    void aReengagementUsesNoRecheckRound() {
+        round.reengage("t1/0", ADVISOR, NODES, "c", 3);
+        round.answer("t1/0/q1", NODES, "agree", "x");
+        assertTrue(ask(ADVISOR, STORAGE, 1).relayed(), "the one recheck round is still free");
+    }
+
+    @Test
+    void anOwnerIsReengagedOnceAndTheThreadHasACap() {
+        assertTrue(round.reengage("t1/0", ADVISOR, NODES, "c", 2) != null);
+        round.answer("t1/0/q1", NODES, "agree", "x");
+        assertNull(round.reengage("t1/0", ADVISOR, NODES, "again", 2), "an owner at most once");
+        assertTrue(round.reengage("t1/0", ADVISOR, STORAGE, "c", 2) != null);
+        assertNull(round.reengage("t1/0", ADVISOR, "k8s-other", "c", 2), "the cap is two");
+        assertEquals(2, round.reengagements());
+    }
+
+    @Test
+    void anOwnerInAQuestionIsNotReengaged() {
+        ask(ADVISOR, NODES, 2);
+        assertNull(round.reengage("t1/0", STORAGE, NODES, "c", 3), "the owner is busy answering a question");
+    }
+
+    @Test
+    void theAuthorOfAConcernIsNotBusyWhileItsOwnerAnswers() {
+        round.reengage("t1/0", STORAGE, "k8s-other", "c", 3);
+        var recheck = round.ask("t1/0", ADVISOR, STORAGE, QUESTION, 3, Set.of(ADVISOR, NODES, STORAGE));
+        assertTrue(recheck.relayed(), "nothing waits on the author, so it may be asked to recheck");
+    }
+
+    @Test
+    void anOwnerThatMissesItsDeadlineLeavesTheReengagementUnanswered() {
+        round.reengage("t1/0", ADVISOR, NODES, "c", 3);
+        var abandoned = round.abandonedBy(NODES);
+        assertEquals(1, abandoned.size());
+        assertFalse(round.inProgress());
+        assertTrue(round.reengaged(NODES), "it was re-engaged, so it is not again");
+    }
+
+    @Test
+    void aFailedAuthorDoesNotCancelTheOwnersAnswer() {
+        round.reengage("t1/0", ADVISOR, NODES, "c", 3);
+        round.abandonedBy(ADVISOR);
+        assertTrue(round.awaitsAnswerFrom(NODES));
+    }
 }

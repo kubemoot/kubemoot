@@ -279,6 +279,9 @@ final class CoordinatorEventRecorder {
         return write(s, () -> {
             ObjectNode d = question(q);
             d.put(SIGNAL, q.answerSignal());
+            if (q.reengaged() && q.answer() != null) {
+                d.put(ANSWER, q.answer());
+            }
             if (FAILURE.equals(q.answerSignal())) {
                 d.put(REASON, why);
             } else {
@@ -297,6 +300,9 @@ final class CoordinatorEventRecorder {
         d.put(QUESTION, q.text());
         if (!q.finding().isEmpty()) {
             d.put(FINDING, q.finding());
+        }
+        if (q.reengaged()) {
+            d.put(REENGAGED, true);
         }
         return d;
     }
