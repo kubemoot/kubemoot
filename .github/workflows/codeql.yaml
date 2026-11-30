@@ -7,7 +7,8 @@
 # This replaces the repository's CodeQL default setup, which analyzes every language on every
 # pull request and cannot be narrowed (default setup and an advanced workflow cannot both be
 # on; kubemoot/infra turns the default setup off and drops "CodeQL" from the required checks).
-# Sources are analyzed without a build (build-mode none), as default setup does.
+# Sources are analyzed without a build (build-mode none), as default setup does, except Go,
+# which CodeQL analyzes only with a build (autobuild, with the Go toolchain each module asks for).
 name: CodeQL
 
 on:
@@ -85,11 +86,20 @@ jobs:
         with:
           ref: ${{ inputs.ref }}
 
+      - name: Set up Go
+        if: matrix.language == 'go'
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: operator/go.mod
+          cache: false
+
       - name: Initialize CodeQL
         uses: github/codeql-action/init@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
         with:
           languages: ${{ matrix.language }}
-          build-mode: none
+          build-mode: ${{ matrix.language == 'go' && 'autobuild' || 'none' }}
+        env:
+          GOTOOLCHAIN: auto
 
       - name: Analyze
         uses: github/codeql-action/analyze@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
