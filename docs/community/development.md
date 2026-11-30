@@ -228,6 +228,15 @@ when it is slower than the short tier allows, tag it:
 - **Shell:** add a line `# tier: medium` or `# tier: long` among the first ten lines of the
   test script. `.github/scripts/run-shell-tests.sh short|medium|long` finds and runs the tests of a
   tier; a new `test-*.sh` or `*.test.sh` needs no workflow change.
+- **OpenBao dev server:** the token store's tests against a real OpenBao (`crew-liaison/internal/tokenstore`,
+  `go test ./internal/tokenstore -run 'DevServer|StoreContract'`) are medium tests. They start
+  `bao server -dev` on a free loopback port and skip when no `bao` binary is on the PATH (set `BAO_BIN` to
+  use another). The root token is generated for the run. `OPENBAO_ADDR` and `OPENBAO_TOKEN` still point the
+  same checks at a server you run yourself.
+- **The door end to end:** `TestEndToEndDoorSignInConnectLeaseRefreshAndToolCall` (`crew-liaison/internal/signin`)
+  signs a person in at a fake issuer, connects an account at a fake OAuth service, leases the token,
+  refreshes it and makes a tool call with it, then disconnects. It is a long test: `go test -short` skips it
+  and Staging runs it.
 - **Fuzz** targets (`func FuzzXxx`) run in Staging and in the nightly Fuzz workflow, never on a
   pull request. Their seed corpora run as plain tests in the short tier.
 

@@ -3,6 +3,7 @@ package signin
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -55,6 +56,9 @@ type upstreamService struct {
 	revokeFails bool
 	tokenFails  bool
 	exchanged   url.Values
+	refreshes   int
+	current     string
+	refresh     string
 }
 
 func newUpstream(t *testing.T) *upstreamService {
@@ -62,6 +66,7 @@ func newUpstream(t *testing.T) *upstreamService {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/token", u.token)
 	mux.HandleFunc("/revoke", u.revoke)
+	mux.HandleFunc("/api/search", u.api)
 	u.srv = httptest.NewTLSServer(mux)
 	t.Cleanup(u.srv.Close)
 	return u
@@ -72,12 +77,37 @@ func (u *upstreamService) token(w http.ResponseWriter, r *http.Request) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	u.exchanged = r.PostForm
-	if u.tokenFails || r.PostForm.Get("code") != connectUpCode || r.PostForm.Get("code_verifier") == "" {
+	if u.tokenFails || !u.grantAccepted(r.PostForm) {
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
-	_, _ = w.Write([]byte(`{"access_token":"` + upstreamAccess + `","refresh_token":"` + upstreamRefresh +
+	access, refresh := upstreamAccess, upstreamRefresh
+	if r.PostForm.Get("grant_type") == "refresh_token" {
+		u.refreshes++
+		access, refresh = fmt.Sprintf("%s-%d", upstreamAccess, u.refreshes), fmt.Sprintf("%s-%d", upstreamRefresh, u.refreshes)
+	}
+	u.current, u.refresh = access, refresh
+	_, _ = w.Write([]byte(`{"access_token":"` + access + `","refresh_token":"` + refresh +
 		`","expires_in":900,"refresh_token_expires_in":604800,"scope":"search offline_access"}`))
+}
+
+// grantAccepted is the service's check of a code exchange or a refresh.
+func (u *upstreamService) grantAccepted(form url.Values) bool {
+	if form.Get("grant_type") == "refresh_token" {
+		return form.Get("refresh_token") == u.refresh
+	}
+	return form.Get("code") == connectUpCode && form.Get("code_verifier") != ""
+}
+
+// api is the service's own API: it answers only the access token it issued last.
+func (u *upstreamService) api(w http.ResponseWriter, r *http.Request) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if u.current == "" || r.Header.Get("Authorization") != "Bearer "+u.current {
+		w.WriteHeader(http.StatusUnauthorized)
+		return
+	}
+	_, _ = w.Write([]byte(`{"results":["a book from the library"]}`))
 }
 
 func (u *upstreamService) revoke(w http.ResponseWriter, r *http.Request) {
@@ -222,3 +252,10 @@ func fieldsOfForm(t *testing.T, page, action string) url.Values {
 }
 
 var anyField = regexp.MustCompile(`name="([a-z]+)" value="([^"]+)"`)
+
+// refreshCount is how many refreshes the service has answered.
+func (u *upstreamService) refreshCount() int {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	return u.refreshes
+}
