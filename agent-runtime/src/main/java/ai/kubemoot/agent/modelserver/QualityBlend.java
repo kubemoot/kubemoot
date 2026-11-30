@@ -86,7 +86,7 @@ public final class QualityBlend {
         return new Outcome(List.copyOf(pool), reasons, active && !available.isEmpty());
     }
 
-    private static Optional<Evidence> evidenceOf(String model, Scoring s) {
+    static Optional<Evidence> evidenceOf(String model, Scoring s) {
         return s.buildOf().apply(model).flatMap(b -> s.evidence().apply(b, s.work())).filter(e -> e.count() > 0);
     }
 

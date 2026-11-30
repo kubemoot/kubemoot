@@ -60,9 +60,9 @@ func TestRankedCandidates_BoundFirstThenQualityThenName(t *testing.T) {
 	// bias 0.7: high=70, medium=60, low=30. The bound model leads even when it is not the best.
 	got := rankedCandidates(testModelID, rule, models, phaseScoring{Bias: 0.7, HaveBias: true})
 	want := []modelCandidate{
-		{Model: testModelID, Score: 30},
-		{Model: candModel32, Score: 70},
-		{Model: candModel14, Score: 60},
+		{Model: testModelID, Score: 30, Size: kubemootv1alpha1.SizeSmall},
+		{Model: candModel32, Score: 70, Size: kubemootv1alpha1.SizeLarge},
+		{Model: candModel14, Score: 60, Size: kubemootv1alpha1.SizeMedium},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("rankedCandidates = %+v, want %+v (not-Ready models are excluded)", got, want)
@@ -174,7 +174,8 @@ func TestPickModel_PublishesRankedCandidates(t *testing.T) {
 	if err != nil {
 		t.Fatalf("pickModel: %v", err)
 	}
-	want := []modelCandidate{{Model: candModel32, Score: 90}, {Model: candModel14, Score: 20}}
+	want := []modelCandidate{{Model: candModel32, Score: 90, Size: kubemootv1alpha1.SizeLarge},
+		{Model: candModel14, Score: 20, Size: kubemootv1alpha1.SizeMedium}}
 	if pick.ModelID != candModel32 || !reflect.DeepEqual(pick.Candidates, want) {
 		t.Fatalf("pick=%s candidates=%+v, want qwen3:32b and %+v", pick.ModelID, pick.Candidates, want)
 	}
@@ -183,10 +184,29 @@ func TestPickModel_PublishesRankedCandidates(t *testing.T) {
 	if v, ok := envValue(env, "KUBEMOOT_MODEL_MODEL"); !ok || v != candModel32 {
 		t.Errorf("KUBEMOOT_MODEL_MODEL = %q, want the preferred model", v)
 	}
-	if v, ok := envValue(env, envModelCandidatesMulling); !ok || v != `[{"model":"qwen3:32b","score":90},{"model":"qwen3:14b","score":20}]` {
+	if v, ok := envValue(env, envModelCandidatesMulling); !ok || v != `[{"model":"qwen3:32b","score":90,"size":"large"},{"model":"qwen3:14b","score":20,"size":"medium"}]` {
 		t.Errorf("%s = %q", envModelCandidatesMulling, v)
 	}
 	if _, ok := envValue(env, envModelCandidatesTriage); !ok {
 		t.Errorf("%s missing", envModelCandidatesTriage)
+	}
+}
+
+// The size class travels with each candidate so the runtime never lets speed choose between
+// two size classes; a model with no recognized label has none.
+func TestSizeClassOf(t *testing.T) {
+	cases := map[string]map[string]string{
+		kubemootv1alpha1.SizeLarge:  {kubemootv1alpha1.LabelSize: kubemootv1alpha1.SizeLarge},
+		kubemootv1alpha1.SizeMedium: {latencyClassLabel: candMedium},
+		kubemootv1alpha1.SizeSmall:  {latencyClassLabel: "low"},
+		"":                          {"unrelated": "x"},
+	}
+	for want, labels := range cases {
+		if got := sizeClassOf(labels); got != want {
+			t.Errorf("sizeClassOf(%v) = %q, want %q", labels, got, want)
+		}
+	}
+	if got := sizeClassOf(nil); got != "" {
+		t.Errorf("sizeClassOf(nil) = %q, want empty", got)
 	}
 }
