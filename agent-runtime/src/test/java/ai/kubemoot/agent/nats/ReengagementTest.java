@@ -54,4 +54,38 @@ class ReengagementTest {
         assertTrue(Reengagement.owners(resumes(), List.of("proxmox"), Set.of("nas")).isEmpty());
         assertTrue(Reengagement.owners(null, List.of("proxmox"), CREW).isEmpty(), "unreadable resumes");
     }
+
+    private static List<String> named(String type, String metadata, boolean answering) throws Exception {
+        return DiscussionOrchestrator.namedDomains(type, new ObjectMapper().readTree(metadata), answering);
+    }
+
+    @Test
+    void namedDomainsReadsOnlyAWellFormedListOnAConcernOrQuestion() throws Exception {
+        assertEquals(List.of("proxmox", "pve"), named("concern",
+                "{\"metadata\":{\"signalDomains\":[\"proxmox\",\" pve \"]}}", false));
+        assertEquals(List.of("proxmox"), named("question", "{\"metadata\":{\"signalDomains\":[\"proxmox\"]}}", false));
+        assertEquals(List.of(), named("agree", "{\"metadata\":{\"signalDomains\":[\"proxmox\"]}}", false));
+        assertEquals(List.of(), named("concern", "{\"metadata\":{\"signalDomains\":[\"proxmox\"]}}", true),
+                "an answer names nobody");
+    }
+
+    @Test
+    void namedDomainsSurvivesUnexpectedInput() throws Exception {
+        assertEquals(List.of(), DiscussionOrchestrator.namedDomains("concern", null, false), "no message");
+        assertEquals(List.of(), named("concern", "{\"metadata\":{\"signalDomains\":\"proxmox\"}}", false), "a string");
+        assertEquals(List.of(), named("concern", "{\"metadata\":{\"signalDomains\":{\"a\":1}}}", false), "an object");
+        assertEquals(List.of(), named("concern", "{\"metadata\":{\"signalDomains\":null}}", false), "null");
+        assertEquals(List.of(), named("concern", "{}", false), "no metadata");
+        assertEquals(List.of(), named("concern", "{\"metadata\":\"x\"}", false), "metadata that is no object");
+        assertEquals(List.of(), named("concern",
+                "{\"metadata\":{\"signalDomains\":[\"\",\"  \",null,{\"a\":1},[1]]}}", false),
+                "blank and non-text entries name nothing");
+        assertEquals(List.of("7"), named("concern", "{\"metadata\":{\"signalDomains\":[7]}}", false),
+                "a number reads as its text and matches no owner");
+    }
+
+    @Test
+    void ownersIgnoresBlankAndNonMatchingNames() throws Exception {
+        assertTrue(Reengagement.owners(resumes(), List.of("", "  ", "7"), CREW).isEmpty());
+    }
 }

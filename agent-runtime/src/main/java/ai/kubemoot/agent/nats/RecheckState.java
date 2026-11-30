@@ -63,6 +63,11 @@ final class RecheckState {
             this(id, asker, target, text, finding, answer, answerSignal, false);
         }
 
+        /** The re-engagement of {@code owner} for the concern {@code asker} raised; {@code concern} may be null. */
+        static Question reengagement(String id, String asker, String owner, String concern) {
+            return new Question(id, asker, owner, concern == null ? "" : concern, "", null, null, true);
+        }
+
         /** A question with no finding behind it, as a plain question is. */
         Question(String id, String asker, String target, String text, String answer, String answerSignal) {
             this(id, asker, target, text, "", answer, answerSignal);
@@ -131,16 +136,22 @@ final class RecheckState {
      * owner was already re-engaged or is in a question now.
      */
     synchronized Question reengage(String idPrefix, String asker, String owner, String concern, int maxReengagements) {
+        if (isBlank(asker) || isBlank(owner)) {
+            return null;
+        }
         if (reengagements >= maxReengagements || reengaged(owner) || involved(owner)) {
             return null;
         }
-        var question = new Question(idPrefix + "/q" + (asked + 1), asker, owner, concern == null ? "" : concern, "",
-                null, null, true);
+        var question = Question.reengagement(idPrefix + "/q" + (asked + 1), asker, owner, concern);
         register(question, true);
         return question;
     }
 
-    /** True when {@code agent} was re-engaged this turn, whether it has answered or not. */
+    private static boolean isBlank(String name) {
+        return name == null || name.isBlank();
+    }
+
+    /** True when {@code agent} was re-engaged on this thread, whether it has answered or not. */
     synchronized boolean reengaged(String agent) {
         return reengagedOwners.contains(agent);
     }
@@ -298,13 +309,11 @@ final class RecheckState {
         return List.copyOf(history);
     }
 
-    /** A new turn starts with no questions and every round available. */
+    /** A new turn starts with no questions and every round available. Re-engagements are per thread, so the owners re-engaged and their count carry over. */
     synchronized void reset() {
         openById.clear();
         history.clear();
         rounds = 0;
-        reengagements = 0;
-        reengagedOwners.clear();
         asked = 0;
     }
 

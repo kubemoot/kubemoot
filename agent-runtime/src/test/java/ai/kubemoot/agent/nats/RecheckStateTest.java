@@ -190,4 +190,36 @@ class RecheckStateTest {
         round.abandonedBy(ADVISOR);
         assertTrue(round.awaitsAnswerFrom(NODES));
     }
+
+    @Test
+    void aReengagementWithoutAnAskerOrOwnerOpensNothing() {
+        assertNull(round.reengage("t1/0", ADVISOR, null, "c", 3));
+        assertNull(round.reengage("t1/0", ADVISOR, " ", "c", 3));
+        assertNull(round.reengage("t1/0", null, NODES, "c", 3));
+        assertNull(round.reengage("t1/0", "", NODES, "c", 3));
+        assertFalse(round.inProgress());
+        assertEquals(0, round.reengagements());
+    }
+
+    @Test
+    void aReengagementMayHaveNoConcernText() {
+        var q = round.reengage("t1/0", ADVISOR, NODES, null, 3);
+        assertEquals("", q.text());
+        assertTrue(q.reengaged());
+    }
+
+    @Test
+    void theOwnersAndTheCountCarryOverWhenTheTurnIsReset() {
+        round.reengage("t1/0", ADVISOR, NODES, "c", 2);
+        round.answer("t1/0/q1", NODES, "agree", "x");
+
+        round.reset();
+
+        assertFalse(round.inProgress());
+        assertTrue(round.history().isEmpty());
+        assertEquals(1, round.reengagements(), "the cap is per thread");
+        assertNull(round.reengage("t1/1", ADVISOR, NODES, "again", 2), "an owner at most once per thread");
+        assertTrue(round.reengage("t1/1", ADVISOR, STORAGE, "c", 2) != null);
+        assertNull(round.reengage("t1/1", ADVISOR, "k8s-other", "c", 2));
+    }
 }

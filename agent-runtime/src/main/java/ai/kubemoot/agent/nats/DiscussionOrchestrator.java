@@ -1509,11 +1509,15 @@ public class DiscussionOrchestrator {
             events.get().questionAsked(state, question, decision.refusal(), 0L);
             return;
         }
-        long deadline = openRecheckDeadline(state, target);
         log.info("Thread {} - {} asked {} to recheck; relaying the question", state.threadId, asker, target);
+        relayQuestion(state, question, RecheckText.relayed(asker, target, question.text()));
+    }
+
+    /** Opens the target's deadline, logs the question as relayed and publishes {@code text} to the target. */
+    private void relayQuestion(ThreadState state, RecheckState.Question question, String text) {
+        long deadline = openRecheckDeadline(state, question.target());
         if (events.get().questionAsked(state, question, null, deadline)) {
-            publishRecheckMessage(state, RecheckText.MSG_QUESTION_ASKED, target,
-                    RecheckText.relayed(asker, target, question.text()), question);
+            publishRecheckMessage(state, RecheckText.MSG_QUESTION_ASKED, question.target(), text, question);
         }
     }
 
@@ -1580,25 +1584,23 @@ public class DiscussionOrchestrator {
     }
 
     /** The domains a concern or question names; empty for any other signal and for an answer to a question. */
-    private static List<String> namedDomains(String messageType, JsonNode msg, boolean answering) {
+    // Visible for testing
+    static List<String> namedDomains(String messageType, JsonNode msg, boolean answering) {
         var named = new ArrayList<String>();
         boolean raisesDoubt = !answering
                 && (MSG_CONCERN.equals(messageType) || SignalVerdicts.MSG_QUESTION.equals(messageType));
         JsonNode domains = msg == null ? null : msg.path(FIELD_METADATA).path(SignalVerdicts.FIELD_DOMAINS);
         if (raisesDoubt && domains != null && domains.isArray()) {
-            domains.forEach(n -> named.add(n.asText("")));
+            domains.forEach(n -> named.add(n.asText("").strip()));
+            named.removeIf(String::isEmpty);
         }
         return named;
     }
 
     private void relayReengagement(ThreadState state, RecheckState.Question question, String content) {
-        long deadline = openRecheckDeadline(state, question.target());
         log.info("Thread {} - {} raised a concern in {}'s domain; re-convening it", state.threadId, question.asker(),
                 question.target());
-        if (events.get().questionAsked(state, question, null, deadline)) {
-            publishRecheckMessage(state, RecheckText.MSG_QUESTION_ASKED, question.target(),
-                    RecheckText.reengaged(question.asker(), question.target(), content), question);
-        }
+        relayQuestion(state, question, RecheckText.reengaged(question.asker(), question.target(), content));
     }
 
     /**
