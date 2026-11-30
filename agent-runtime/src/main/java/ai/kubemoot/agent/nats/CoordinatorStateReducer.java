@@ -306,10 +306,16 @@ final class CoordinatorStateReducer {
         if (asker == null) {
             return;
         }
+        s.lastSignalAt = instant(d, LAST_SIGNAL_AT);
+        if (d.path(REENGAGED).asBoolean(false)) {
+            // A re-engagement ends nobody's turn: the asker's concern was its own signal.
+            s.recheck.restore(question(d, asker), true);
+            pendingUntil(s, text(d, TARGET), d);
+            return;
+        }
         s.recheck.settle(asker);
         s.pending.remove(asker);
         s.waiting.remove(asker);
-        s.lastSignalAt = instant(d, LAST_SIGNAL_AT);
         boolean relayed = d.path("relayed").asBoolean(false);
         s.recheck.restore(question(d, asker), relayed);
         if (relayed) {
@@ -325,7 +331,8 @@ final class CoordinatorStateReducer {
         String text = text(d, QUESTION);
         String finding = text(d, FINDING);
         return new RecheckState.Question(text(d, QUESTION_ID), asker, target == null ? "" : target,
-                text == null ? "" : text, finding == null ? "" : finding, null, null);
+                text == null ? "" : text, finding == null ? "" : finding, null, null,
+                d.path(REENGAGED).asBoolean(false));
     }
 
     /** An answer: a failure leaves the question as the asker's concern; any other answer makes the asker pending. */
@@ -337,7 +344,12 @@ final class CoordinatorStateReducer {
         }
         s.lastSignalAt = instant(d, LAST_SIGNAL_AT);
         String signal = text(d, SIGNAL);
-        s.recheck.answer(text(d, QUESTION_ID), text(d, TARGET), signal, "");
+        String answer = text(d, ANSWER);
+        s.recheck.answer(text(d, QUESTION_ID), text(d, TARGET), signal, answer == null ? "" : answer);
+        if (d.path(REENGAGED).asBoolean(false)) {
+            // The owner's signal was applied as an event of its own; nobody else waits on its answer.
+            return;
+        }
         if (FAILURE.equals(signal)) {
             questionAsConcern(s, asker, d);
             return;

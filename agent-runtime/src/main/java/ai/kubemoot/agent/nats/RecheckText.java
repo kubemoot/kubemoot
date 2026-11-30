@@ -19,6 +19,8 @@ final class RecheckText {
     static final String FIELD_ASKED_BY = "askedBy";
     /** Who the question is to, and who answered it. */
     static final String FIELD_ANSWERED_BY = "answeredBy";
+    /** On a question_asked that re-convenes an agent for a concern in its domain, not a recheck. */
+    static final String FIELD_REENGAGED = "reengaged";
     /** On an agent's signal: the question it answers, so its finding replaces its earlier one. */
     static final String FIELD_ANSWERS = "answers";
 
@@ -66,6 +68,18 @@ final class RecheckText {
             return "Unanswered question to " + to + ": " + (question == null ? "" : question) + reason;
         }
         return finding.strip() + "\n\n[No recheck by " + to + reason.strip() + "]";
+    }
+
+    /** What the coordinator tells {@code owner}: whose concern touches its domain, quoted. */
+    static String reengaged(String asker, String owner, String concern) {
+        return "@" + owner + ", " + asker + " raised a concern that touches a domain you declare:\n" + quoted(concern);
+    }
+
+    /** The end of the message the re-convened owner answers. */
+    static String reengagedInstruction(String asker) {
+        return "[RE-ENGAGED] " + asker + " raised the concern above, which touches a domain you declare, and you had "
+                + "not weighed in. Answer it with your tools: contribute what you find, or say plainly in your reply "
+                + "why you cannot. Then record your verdict with the signal tool.";
     }
 
     /** The end of the message the asked agent answers. */
