@@ -95,7 +95,8 @@ public class RagClient {
         }
     }
 
-    private String formatContext(List<RagResult> results) {
+    /** The prompt section for the retrieved chunks: grouped by source, each chunk under a line naming its document. */
+    static String formatContext(List<RagResult> results) {
         if (results.isEmpty()) return "";
         var sb = new StringBuilder("## Retrieved Context\n\n");
         String currentSource = null;
@@ -104,6 +105,8 @@ public class RagClient {
                 currentSource = result.source();
                 sb.append("### From: ").append(currentSource).append("\n\n");
             }
+            String label = ChunkLabel.of(result.metadata());
+            if (!label.isEmpty()) sb.append(label).append("\n");
             sb.append(result.content()).append("\n\n");
         }
         return sb.toString();

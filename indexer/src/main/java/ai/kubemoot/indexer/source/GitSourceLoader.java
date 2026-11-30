@@ -78,7 +78,7 @@ public class GitSourceLoader implements SourceLoader {
         Path indexPath = cleanPath.equals(".") ? repoPath : repoPath.resolve(cleanPath);
         if (Files.exists(indexPath)) {
             String sourceName = cleanPath.equals(".") ? repoName : repoName + "/" + cleanPath;
-            documents.addAll(loadFromPath(indexPath, sourceName));
+            documents.addAll(loadFromPath(indexPath, sourceName, repoName));
         } else {
             logger.warn("Path not found in repo: {} (resolved: {})", relPath, cleanPath);
         }
@@ -113,7 +113,7 @@ public class GitSourceLoader implements SourceLoader {
         }
     }
 
-    private List<Document> loadFromPath(Path basePath, String sourceName) throws IOException {
+    private List<Document> loadFromPath(Path basePath, String sourceName, String repoName) throws IOException {
         List<Document> documents = new ArrayList<>();
         PathMatcher[] includeMatchers = config.includePatterns().stream()
             .map(p -> FileSystems.getDefault().getPathMatcher("glob:" + p))
@@ -135,7 +135,7 @@ public class GitSourceLoader implements SourceLoader {
                     return FileVisitResult.CONTINUE;
                 }
 
-                addFileDocument(documents, file, sourceName, relPath);
+                addFileDocument(documents, file, sourceName, repoName, relPath);
                 return FileVisitResult.CONTINUE;
             }
         });
@@ -153,17 +153,28 @@ public class GitSourceLoader implements SourceLoader {
         return false;
     }
 
-    private void addFileDocument(List<Document> documents, Path file, String sourceName, Path relPath) {
+    private void addFileDocument(List<Document> documents, Path file, String sourceName, String repoName,
+                                 Path relPath) {
         try {
             String content = Files.readString(file);
             Map<String, Object> metadata = new HashMap<>();
             metadata.put("source", "git");
             metadata.put("file_path", sourceName + "/" + relPath);
             metadata.put("repo_url", config.gitUrl());
+            // What a reader needs to open the document: its path inside the repository and
+            // the branch it was indexed from (file_path starts with the clone's directory name).
+            metadata.put("repo_path", repoRelativePath(sourceName, repoName, relPath));
+            metadata.put("ref", config.gitBranch());
             documents.add(new Document(content, metadata));
         } catch (IOException e) {
             logger.error("Failed to read file: {}", file, e);
         }
+    }
+
+    /** The file's path from the repository root: the indexed folder (if any) joined to the file's own path. */
+    static String repoRelativePath(String sourceName, String repoName, Path relPath) {
+        String folder = sourceName.equals(repoName) ? "" : sourceName.substring(repoName.length() + 1);
+        return folder.isEmpty() ? relPath.toString() : folder + "/" + relPath;
     }
 
     private String extractRepoName(String gitUrl) {

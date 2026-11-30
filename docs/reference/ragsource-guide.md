@@ -602,6 +602,29 @@ With `ragSources`, the agent runtime:
 3. Injects retrieved context into the system prompt before calling the LLM
 4. Skips sources with `topK <= 0`
 
+### What the prompt receives per chunk
+
+The retrieved context is grouped by source. Each chunk sits under one line that names the document it came from, so the agent (and anyone reading its answer) can check a claim against the document:
+
+```text
+## Retrieved Context
+
+### From: kubectl-reference
+
+Document: website/content/en/docs/reference/kubectl/_index.md (https://github.com/kubernetes/website/blob/main/content/en/docs/reference/kubectl/_index.md)
+<the chunk text>
+```
+
+The line is built from the metadata the indexer stored with the chunk:
+
+| Source type | Metadata used | Label |
+|-------------|---------------|-------|
+| `git` | `file_path`, `repo_url`, `repo_path`, `ref` | the file path, and a link to the file on the indexed branch (`<repo URL>/blob/<ref>/<path>`) |
+| `url`, `document` | `file_path` (the address) | the address, once |
+| other | `file_path`, `key` or `full_tool_name` | that identifier |
+
+Missing fields degrade without an error: an index built before `repo_path` and `ref` were recorded links to the repository instead of the file until its source is next re-indexed, a repository address that is not http(s) gives the path alone, and a chunk with no metadata gets no label line (the source heading only). Credentials, query strings and fragments in a repository address are never copied, a long path keeps its tail (the file name), and a link too long to read is left out. The `/blob/` link form works on GitHub and compatible hosts.
+
 **Important:** Keep total RAG context manageable. With 3 sources at `topK=5` each, the system prompt can bloat to 25K characters, which degrades tool calling reliability with models like qwen2.5:32b.
 
 For guidance on which RAGSources to assign to which agents, the split between coordinator-wide and Analyst-specific knowledge, and how to size `topK` in the context of a full crew design, see [Compose a Crew](../../user-guides/compose-a-crew/).
