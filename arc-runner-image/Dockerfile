@@ -8,6 +8,10 @@
 #   - gnupg, dirmngr: SonarSource/sonarqube-scan-action verifies the scanner's GPG
 #     signature, and gpg needs dirmngr to fetch the signing key.
 #   - gettext-base (envsubst): sigstore/cosign-installer expands its install path with it.
+#   - gh (GitHub CLI) and yq (mikefarah): release scripts and their tests call both, and
+#     the hosted runners carry them. Each is a pinned release, checked against its
+#     published SHA-256; Dependabot does not see these, so bump them by hand with the
+#     checksum from the release's own checksum file.
 #
 # The FROM line is the one source of the runner version: the build workflow tags the
 # image <runner version>-homelab from it, and Dependabot bumps it.
@@ -21,4 +25,21 @@ USER root
 RUN apt-get update \
     && apt-get install -y --no-install-recommends libatomic1 make jq gnupg dirmngr gettext-base \
     && rm -rf /var/lib/apt/lists/*
+
+ARG GH_VERSION=2.106.0
+ARG GH_SHA256=a476449fa9625413c54a3734eded62e9e480e49f421ff08e7f3b3879c059a033
+ARG YQ_VERSION=4.54.3
+ARG YQ_SHA256=129534601871538efe0ba4c5e62a34fb1d5f469bcb975c4fddeb467d82974973
+RUN set -eu \
+    && cd /tmp \
+    && curl -fsSLo gh.tar.gz "https://github.com/cli/cli/releases/download/v${GH_VERSION}/gh_${GH_VERSION}_linux_amd64.tar.gz" \
+    && echo "${GH_SHA256}  gh.tar.gz" | sha256sum -c - \
+    && tar -xzf gh.tar.gz \
+    && install -m 0755 "gh_${GH_VERSION}_linux_amd64/bin/gh" /usr/local/bin/gh \
+    && curl -fsSLo yq "https://github.com/mikefarah/yq/releases/download/v${YQ_VERSION}/yq_linux_amd64" \
+    && echo "${YQ_SHA256}  yq" | sha256sum -c - \
+    && install -m 0755 yq /usr/local/bin/yq \
+    && rm -rf /tmp/gh.tar.gz "/tmp/gh_${GH_VERSION}_linux_amd64" /tmp/yq \
+    && gh --version \
+    && yq --version
 USER runner
