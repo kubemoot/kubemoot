@@ -28,16 +28,31 @@ final class PlacementDecisions {
      * label with no prediction.
      */
     static Placement explained(Placement placed, Optional<Survey> survey, PlacementMode mode) {
+        return explained(placed, survey, mode, "");
+    }
+
+    /**
+     * {@link #explained(Placement, Optional, PlacementMode)} for a call the learned policy
+     * left to the algorithm after its thrash guard decided: the guard's note is kept in the reason.
+     */
+    static Placement explained(Placement placed, Optional<Survey> survey, PlacementMode mode, String guardNote) {
         if (placed.decision() != null) {
             return placed;
         }
         try {
-            return placed.withDecision(byAlgorithm(placed, survey, mode));
+            return placed.withDecision(withNote(byAlgorithm(placed, survey, mode), guardNote));
         } catch (RuntimeException e) {
             log.debug("Explaining a placement failed: {}", e.getMessage());
             return placed.withDecision(new PlacementDecision(PlacementDecision.ALGORITHM,
                     "placed by the algorithm", List.of(), null));
         }
+    }
+
+    private static PlacementDecision withNote(PlacementDecision d, String guardNote) {
+        if (guardNote == null || guardNote.isEmpty()) {
+            return d;
+        }
+        return new PlacementDecision(d.policy(), d.reason() + "; " + guardNote, d.alternatives(), d.predicted());
     }
 
     /** The decision of a call the learned policy placed on {@code chosen}. */

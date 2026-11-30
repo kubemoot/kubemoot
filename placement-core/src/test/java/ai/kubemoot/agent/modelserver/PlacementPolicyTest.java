@@ -95,6 +95,20 @@ class PlacementPolicyTest {
     }
 
     @Test
+    void create_givesTheLearnedPolicyTheDemandBoardOnlyWhenThereIsOne() {
+        var algorithm = new FixedPolicy(Optional.empty());
+        var none = (LearnedPlacement) PlacementPolicies.create("learned", algorithm, null, d -> { }, null);
+        assertFalse(none.weighsDemand(), "no board: a switch is weighed by the one call");
+
+        var board = new DemandBoard(new ai.kubemoot.agent.modelserver.InMemoryKv().server(DemandBoard.BUCKET),
+                new com.fasterxml.jackson.databind.ObjectMapper(), new AgentIdentity("ns", "a", "crew"));
+        var with = (LearnedPlacement) PlacementPolicies.create("learned", algorithm, null, d -> { }, board);
+        assertTrue(with.weighsDemand());
+        assertEquals(PlacementMode.SHADOW, PlacementPolicies.create("shadow", algorithm, null, d -> { }, board).mode());
+        assertSame(algorithm, PlacementPolicies.create("algorithm", algorithm, null, d -> { }, board));
+    }
+
+    @Test
     void create_unknownOrBlankValue_fallsBackToTheAlgorithm() {
         var algorithm = new FixedPolicy(Optional.empty());
         assertSame(algorithm, PlacementPolicies.create("fastest", algorithm, null, d -> { }));

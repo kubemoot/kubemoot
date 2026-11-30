@@ -117,10 +117,10 @@ public class LearnedPlacement implements PlacementPolicy {
     @Override
     public Optional<Placement> place(PlacementRequest request) {
         Optional<Survey> survey = PlacementSurvey.of(selector, request);
-        Optional<SwitchGuard.Choice> choice = survey.flatMap(this::choose)
-                .filter(c -> c.pick().option().startsNow());
+        Optional<SwitchGuard.Choice> chosen = survey.flatMap(this::choose);
+        Optional<SwitchGuard.Choice> choice = chosen.filter(c -> c.pick().option().startsNow());
         if (choice.isEmpty()) {
-            return placeByFallback(request, survey);
+            return placeByFallback(request, survey, chosen.map(SwitchGuard.Choice::note).orElse(""));
         }
         Surveyed r = choice.get().pick();
         long fp = request.footprint().applyAsLong(r.model());
@@ -128,7 +128,7 @@ public class LearnedPlacement implements PlacementPolicy {
                 fp, request.kv().applyAsLong(r.model()), request.promptTokens());
         if (pick.isEmpty()) {
             log.debug("Learned choice {} on {} was taken; the fallback places the call", r.model(), r.server());
-            return placeByFallback(request, survey);
+            return placeByFallback(request, survey, "");
         }
         Prediction prediction = r.prediction().orElseThrow();
         log.info("Learned placement: {} on {}, {}", r.model(), r.server(), prediction.explain());
@@ -137,8 +137,13 @@ public class LearnedPlacement implements PlacementPolicy {
     }
 
     /** The fallback's placement, explained with what this policy thought of the call. */
-    private Optional<Placement> placeByFallback(PlacementRequest request, Optional<Survey> survey) {
-        return fallback.place(request).map(p -> PlacementDecisions.explained(p, survey, PlacementMode.LEARNED));
+    private Optional<Placement> placeByFallback(PlacementRequest request, Optional<Survey> survey, String guardNote) {
+        return fallback.place(request).map(p -> PlacementDecisions.explained(p, survey, PlacementMode.LEARNED, guardNote));
+    }
+
+    /** True when a switch is weighed against the shared demand; for tests of how the policy is built. */
+    boolean weighsDemand() {
+        return demand != null;
     }
 
     /** How the call starts on an option it can start on now. */
@@ -163,8 +168,8 @@ public class LearnedPlacement implements PlacementPolicy {
 
     /**
      * The predicted completion of {@code model} on the option; empty when the
-     * server's speeds for it are unknown, so an unmeasured server is never
-     * guessed fast.
+     * server's speeds for it are unknown, or the model is cold there and its load
+     * time is unknown, so an unmeasured server is never guessed fast.
      */
     static Optional<Prediction> predict(ServerSelector.Option o, String model, long promptTokens) {
         return predict(o, model, promptTokens, 0L);
@@ -184,7 +189,12 @@ public class LearnedPlacement implements PlacementPolicy {
             return Optional.empty();
         }
         ModelSpeed s = speed.get();
-        double load = o.warm() ? 0.0 : o.server().loadSeconds(model).orElse(0.0);
+        Optional<Double> loadSeconds = o.warm() ? Optional.of(0.0) : o.server().loadSeconds(model);
+        if (loadSeconds.isEmpty()) {
+            // A cold model whose load time is unknown is not guessed free.
+            return Optional.empty();
+        }
+        double load = loadSeconds.get();
         double prompt = Math.max(promptTokens, 0L) / (double) s.promptTokensPerSecond();
         double generate = (outputTokens > 0 ? outputTokens : EXPECTED_OUTPUT_TOKENS) / (double) s.generateSpeed();
         double sharing = o.freeSlot() ? (prompt + generate) * (s.slowdown(o.activeCalls() + 1L) - 1.0) : 0.0;
