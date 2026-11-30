@@ -11,8 +11,9 @@
 #
 # Usage: kmctl-ref.sh candidate|final OUT_DIR   builds OUT_DIR/kmctl and prints its version.
 # Sourced (by the tests), it defines the functions only.
-# Environment: KMCTL_REPO (default https://github.com/kubemoot/kmctl), KMCTL_REF (a tag to
-# use instead of choosing one). Needs git and go.
+# Environment: KMCTL_REPO (default https://github.com/kubemoot/kmctl), KMCTL_REF (a tag or a
+# branch to build instead of choosing a tag; a branch is how a scaffold variant is measured
+# before it has a release). Needs git and go.
 set -euo pipefail
 
 # newest_tag PATTERN: the highest version among the tag names on stdin that match PATTERN.
@@ -46,6 +47,21 @@ choose_ref() {
   esac
 }
 
+# clone_ref REPO REF DEST: a shallow clone of REF, which is a tag or a branch name.
+clone_ref() { git -c advice.detachedHead=false clone -q --depth 1 --branch "$2" "$1" "$3"; }
+
+# ref_version REF SHA: the version stamped into a build of REF. A release tag stamps its own
+# version; a branch (or any other ref) stamps 0.0.0-<ref>.g<short sha>, a valid semver
+# prerelease that names the ref and the commit and can never pass for a release.
+ref_version() {
+  local ref="$1" sha="$2"
+  if [[ "$ref" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ ]]; then
+    echo "${ref#v}"
+  else
+    echo "0.0.0-$(tr -c 'A-Za-z0-9\n' '-' <<<"$ref" | sed 's/--*/-/g; s/^-//; s/-$//').g${sha}"
+  fi
+}
+
 main() {
   local mode="${1:?usage: kmctl-ref.sh candidate|final OUT_DIR}" out="${2:?usage: kmctl-ref.sh candidate|final OUT_DIR}"
   local repo="${KMCTL_REPO:-https://github.com/kubemoot/kmctl}" ref="${KMCTL_REF:-}" src
@@ -54,12 +70,12 @@ main() {
   fi
   echo "kmctl $ref ($mode)"
   src="$(mktemp -d)"
-  git clone -q --depth 1 --branch "$ref" "$repo" "$src"
+  clone_ref "$repo" "$ref" "$src"
   mkdir -p "$out"
   out="$(cd "$out" && pwd)"
   # Its own go.mod names the toolchain; the go command fetches it when the runner's is older.
   (cd "$src" && CGO_ENABLED=0 GOTOOLCHAIN=auto go build \
-    -ldflags "-s -w -X github.com/kubemoot/kmctl/internal/version.Version=${ref#v}" \
+    -ldflags "-s -w -X github.com/kubemoot/kmctl/internal/version.Version=$(ref_version "$ref" "$(git rev-parse --short=7 HEAD)")" \
     -o "$out/kmctl" .)
   rm -rf "$src"
   "$out/kmctl" version

@@ -33,6 +33,24 @@
 #               scaffolds on the same cluster, asks it which pods run in its namespace and
 #               checks the answer against `kubectl get pods`, so the first crew a user
 #               makes is tested before every release (quickstart/test-scaffolded-crew.sh).
+#
+# A dispatch can also measure a scaffold. A crew's answer varies run to run, so one pass
+# says little; these inputs repeat the run and tally it (.github/scripts/quickstart-measure.sh):
+#
+#   kmctl_ref      a kmctl branch or tag. The scaffolded-crew check then runs after the
+#                  quickstart on the kmctl built from that ref, against a published chart
+#                  or a candidate.
+#   repeat         1 to 10 independent copies of the quickstart job, run in parallel, each
+#                  on its own hosted runner and its own kind cluster. The tally job writes
+#                  the passes, the fails and each failing copy's reason to the run summary.
+#   candidate_run  the id of a Publish Release run (a dry run is enough) whose
+#                  quickstart-candidate artifact is still kept (one day). That candidate is
+#                  tested exactly as Publish Release tests it. Empty: the published chart.
+#
+# In a measurement (repeat above 1, or kmctl_ref set) a crew that fails the check is a
+# result, not a failure: the copy records its verdict and goes green, and only invalid
+# inputs fail the run. Publish Release's call is the release gate and fails on any failure,
+# and so does a candidate_run dispatch with repeat 1 and no kmctl_ref (not a measurement).
 name: Quickstart
 
 on:
@@ -75,6 +93,21 @@ on:
         required: false
         default: ''
         type: string
+      kmctl_ref:
+        description: 'A kmctl branch or tag. Set: the scaffolded-crew check runs after the quickstart, on the kmctl built from this ref.'
+        required: false
+        default: ''
+        type: string
+      repeat:
+        description: 'Independent copies of the quickstart, run in parallel (1 to 10), tallied in the run summary.'
+        required: false
+        default: 1
+        type: number
+      candidate_run:
+        description: 'Id of a Publish Release run whose quickstart-candidate artifact is still kept. Empty: the published chart.'
+        required: false
+        default: ''
+        type: string
 
 concurrency:
   group: quickstart-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}-${{ inputs.candidate_tag }}
@@ -82,6 +115,9 @@ concurrency:
 
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+  # Names this call's artifacts: Publish Release calls this workflow twice in one run (the
+  # candidate, then the published chart), and an artifact name may be used once per run.
+  VERDICT_KEY: ${{ inputs.candidate_tag || inputs.chart_version || 'dispatch' }}
   RELEASE_REGISTRY: ghcr.io/kubemoot
 
 permissions:
@@ -143,27 +179,96 @@ jobs:
             exit 1
           fi
 
+  plan:
+    # Validates the dispatch inputs and plans the copies; a bad input fails here, before any
+    # cluster is built.
+    if: github.event_name != 'pull_request' && github.event_name != 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      repeat: ${{ steps.plan.outputs.repeat }}
+      candidate: ${{ steps.plan.outputs.candidate }}
+      measure: ${{ steps.plan.outputs.measure }}
+      scaffold: ${{ steps.plan.outputs.scaffold }}
+    steps:
+      - name: Checkout the shared scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - name: Plan the copies
+        id: plan
+        env:
+          REPEAT: ${{ inputs.repeat }}
+          KMCTL_REF: ${{ inputs.kmctl_ref }}
+          CANDIDATE_RUN: ${{ inputs.candidate_run }}
+          CANDIDATE_TAG: ${{ inputs.candidate_tag }}
+          CHART_VERSION: ${{ inputs.chart_version }}
+        run: bash .github/scripts/quickstart-measure.sh plan
+
   quickstart:
+    # In a measurement the copies are numbered; in a release the one job keeps its name.
+    name: ${{ needs.plan.outputs.measure == 'true' && format('quickstart {0}', matrix.copy) || 'quickstart' }}
+    needs: plan
     if: github.event_name != 'pull_request' && github.event_name != 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     permissions:
       contents: read
+      actions: read # candidate_run: download the artifact of another run
     steps:
+      - name: Download the exported candidate
+        # Outside the workspace: the checkout below cleans it.
+        if: inputs.candidate_tag != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ inputs.candidate_artifact }}
+          path: ${{ runner.temp }}/candidate
+
+      - name: Download the candidate of another run
+        if: inputs.candidate_run != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: quickstart-candidate
+          path: ${{ runner.temp }}/candidate
+          run-id: ${{ inputs.candidate_run }}
+          repository: ${{ github.repository }}
+          github-token: ${{ github.token }}
+
       - name: Choose the chart
         id: chart
         env:
           CHART_VERSION: ${{ inputs.chart_version }}
           CANDIDATE_TAG: ${{ inputs.candidate_tag }}
+          CANDIDATE: ${{ needs.plan.outputs.candidate }}
         run: |
-          if [ -n "$CANDIDATE_TAG" ]; then
-            # The candidate chart is a file the export step downloads below; no version
-            # is passed for a local file, and the quickstart files come from the candidate's tag.
+          scaffold_dir=.ci/quickstart
+          if [ "$CANDIDATE" = true ]; then
+            # Publish Release's own scaffolded-crew scripts stay those of the candidate.
+            [ -z "$CANDIDATE_TAG" ] || scaffold_dir=quickstart
+            # The candidate chart is a file downloaded above; no version is passed for a
+            # local file, and the quickstart files come from the candidate's tag. Publish
+            # Release names the tag; a candidate of another run carries it in its chart.
+            if [ -z "$CANDIDATE_TAG" ]; then
+              version=$(helm show chart "${RUNNER_TEMP}/candidate/chart.tgz" | sed -n 's/^version: //p')
+              [ -n "$version" ] || { echo "no chart version in the candidate artifact"; exit 1; }
+              CANDIDATE_TAG="operator-chart-v${version}"
+            fi
             echo "Testing the release candidate $CANDIDATE_TAG"
             {
-              echo "ref=${GITHUB_WORKSPACE}/candidate/chart.tgz"
+              echo "ref=${RUNNER_TEMP}/candidate/chart.tgz"
               echo "version="
               echo "checkout=${CANDIDATE_TAG}"
+              echo "subject=${CANDIDATE_TAG}"
+              echo "scaffold_dir=${scaffold_dir}"
             } >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -179,6 +284,8 @@ jobs:
             echo "ref=$ref"
             echo "version=$version"
             echo "checkout=operator-chart-v${version}"
+            echo "subject=chart ${version}"
+            echo "scaffold_dir=${scaffold_dir}"
           } >> "$GITHUB_OUTPUT"
 
       - name: Checkout the release
@@ -189,21 +296,17 @@ jobs:
 
       - name: Checkout the shared scripts
         # The release being tested may predate them, so they come from the commit this run
-        # started on, next to the release's files.
-        if: inputs.candidate_tag == ''
+        # started on, next to the release's files: the image list and the measurement
+        # helpers, and (unless Publish Release gates a candidate) the kmctl and
+        # scaffolded-crew scripts.
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
           path: .ci
-          sparse-checkout: .github/scripts
+          sparse-checkout: |
+            .github/scripts
+            quickstart
           persist-credentials: false
-
-      - name: Download the exported candidate
-        if: inputs.candidate_tag != ''
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: ${{ inputs.candidate_artifact }}
-          path: candidate
 
       - name: Create kind cluster
         uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
@@ -211,7 +314,7 @@ jobs:
           cluster_name: kubemoot
 
       - name: Pull the released images the chart pins and load them into kind
-        if: inputs.candidate_tag == ''
+        if: needs.plan.outputs.candidate != 'true'
         # The chart names every component image; the quickstart runs up to five of them. The
         # list and the check that the core three are pinned are one script, shared with the
         # candidate export (a chart released before the dashboard subchart has no dashboard
@@ -231,22 +334,24 @@ jobs:
         # Each tarball was pulled from Harbor; it is loaded under the reference the chart
         # runs (images.tsv), so the chart needs no change and the nodes pull nothing. A
         # digest-pinned reference cannot be a docker tag, so its archive is imported as it is.
-        if: inputs.candidate_tag != ''
+        if: needs.plan.outputs.candidate == 'true'
         shell: bash
         run: |
           set -euo pipefail
-          cp candidate/images.txt images.txt
+          candidate="${RUNNER_TEMP}/candidate"
+          cp "${candidate}/images.txt" images.txt
           while IFS=$'\t' read -r tarball ref; do
             case "$ref" in
-              *@*) kind load image-archive "candidate/${tarball}" --name kubemoot ;;
+              *@*) kind load image-archive "${candidate}/${tarball}" --name kubemoot ;;
               *)
-                loaded="$(docker load --input "candidate/${tarball}" | sed -n 's/^Loaded image: //p' | head -n 1)"
+                loaded="$(docker load --input "${candidate}/${tarball}" | sed -n 's/^Loaded image: //p' | head -n 1)"
                 docker tag "$loaded" "$ref"
                 kind load docker-image "$ref" --name kubemoot ;;
             esac
-          done < candidate/images.tsv
+          done < "${candidate}/images.tsv"
 
       - name: Run the quickstart
+        id: quickstart
         # Explicit bash: the default shell has no pipefail, and the tee would hide a failure.
         shell: bash
         env:
@@ -254,24 +359,33 @@ jobs:
           KUBEMOOT_CHART_VERSION: ${{ steps.chart.outputs.version }}
         run: quickstart/quickstart.sh | tee quickstart.log
 
-      - name: Build the kmctl release candidate
+      - name: Build kmctl
         # The scaffolded-crew check runs the kmctl candidate beside the Kubemoot candidate:
         # the newest rc tag of kubemoot/kmctl, built from source (kmctl's candidate build
-        # publishes no binary). See quickstart/kmctl-ref.sh.
-        if: inputs.candidate_tag != ''
+        # publishes no binary), or the kmctl_ref a measurement names (a branch or a tag).
+        # See quickstart/kmctl-ref.sh.
+        id: kmctl
+        if: needs.plan.outputs.scaffold == 'true'
         shell: bash
-        run: quickstart/kmctl-ref.sh candidate "${RUNNER_TEMP}/kmctl-bin"
+        env:
+          KMCTL_REF: ${{ inputs.kmctl_ref }}
+          SCAFFOLD_DIR: ${{ steps.chart.outputs.scaffold_dir }}
+        run: bash "${SCAFFOLD_DIR}/kmctl-ref.sh" candidate "${RUNNER_TEMP}/kmctl-bin"
 
       - name: Scaffolded crew answers
         # The crew `kmctl create` scaffolds, installed on the quickstart's cluster; it waits
         # for phase Ready and CapacityAvailable True, asks one question about its own
         # namespace and checks the answer against its pods. Needs the quickstart's operator
-        # and catalog model, so it runs after the quickstart.
-        if: inputs.candidate_tag != ''
+        # and catalog model, so it runs after the quickstart. In a measurement a failing
+        # crew is the result, not a failed job: the verdict step records it.
+        id: scaffold
+        if: needs.plan.outputs.scaffold == 'true'
+        continue-on-error: ${{ needs.plan.outputs.measure == 'true' }}
         shell: bash
         env:
           KMCTL: ${{ runner.temp }}/kmctl-bin/kmctl
-        run: quickstart/test-scaffolded-crew.sh | tee scaffold.log
+          SCAFFOLD_DIR: ${{ steps.chart.outputs.scaffold_dir }}
+        run: bash "${SCAFFOLD_DIR}/test-scaffolded-crew.sh" 2>&1 | tee scaffold.log
 
       - name: Answer to the job summary
         if: success()
@@ -293,8 +407,35 @@ jobs:
             fi
           } >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Record the verdict
+        # One tab separated line per copy, whatever happened, for the tally job. The helper
+        # is there once the shared scripts are checked out; before that the tally counts the
+        # copy as having no verdict.
+        if: ${{ !cancelled() && hashFiles('.ci/.github/scripts/quickstart-measure.sh') != '' }}
+        shell: bash
+        env:
+          COPY: ${{ matrix.copy }}
+          SUBJECT: ${{ steps.chart.outputs.subject }}
+          QUICKSTART: ${{ steps.quickstart.outcome }}
+          BUILD: ${{ steps.kmctl.outcome }}
+          SCAFFOLD: ${{ steps.scaffold.outcome }}
+          WANT_SCAFFOLD: ${{ needs.plan.outputs.scaffold }}
+          LOG: scaffold.log
+        run: |
+          mkdir -p "${RUNNER_TEMP}/verdict"
+          bash .ci/.github/scripts/quickstart-measure.sh verdict | tee "${RUNNER_TEMP}/verdict/verdict-${COPY}.tsv"
+
+      - name: Keep the verdict
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: quickstart-verdict-${{ env.VERDICT_KEY }}-copy-${{ matrix.copy }}
+          path: ${{ runner.temp }}/verdict/
+          if-no-files-found: ignore
+          retention-days: 7
+
       - name: Collect diagnostics
-        if: failure()
+        if: failure() || steps.scaffold.outcome == 'failure'
         run: |
           mkdir -p diag
           kubectl describe nodes > diag/nodes.txt 2>&1 || true
@@ -311,12 +452,55 @@ jobs:
           kubectl describe pods -A > diag/describe-pods.txt 2>&1 || true
 
       - name: Upload diagnostics
-        if: failure()
+        if: failure() || steps.scaffold.outcome == 'failure'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: quickstart-diagnostics
+          name: quickstart-diagnostics-${{ env.VERDICT_KEY }}-copy-${{ matrix.copy }}
           path: |
             diag/
             quickstart.log
             scaffold.log
           if-no-files-found: ignore
+
+  tally:
+    # The measurement in one place: kmctl ref, chart or candidate, repeat, passes, fails and
+    # each failing copy's reason. It fails only for invalid inputs; a crew that fails the
+    # check is counted, and a copy that broke (cluster, quickstart) shows red in its own job.
+    needs: [plan, quickstart]
+    if: ${{ !cancelled() && github.event_name != 'pull_request' && github.event_name != 'push' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout the shared scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - name: Download the verdicts
+        # None to download when the plan failed or every copy was cancelled; the tally
+        # then counts the copies without a verdict as failures.
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: quickstart-verdict-${{ env.VERDICT_KEY }}-copy-*
+          merge-multiple: true
+          path: verdicts
+
+      - name: Tally
+        shell: bash
+        env:
+          REPEAT: ${{ inputs.repeat }}
+          KMCTL_REF: ${{ inputs.kmctl_ref }}
+          CANDIDATE_RUN: ${{ inputs.candidate_run }}
+          CANDIDATE_TAG: ${{ inputs.candidate_tag }}
+          CHART_VERSION: ${{ inputs.chart_version }}
+        run: |
+          mkdir -p verdicts
+          status=0
+          bash .github/scripts/quickstart-measure.sh tally verdicts > tally.md || status=$?
+          cat tally.md >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"

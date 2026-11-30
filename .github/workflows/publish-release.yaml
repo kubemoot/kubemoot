@@ -205,6 +205,9 @@ jobs:
   quickstart-candidate:
     needs: candidate
     uses: ./.github/workflows/quickstart.yaml
+    permissions:
+      contents: read
+      actions: read # the called workflow's job may download another run's artifact (a measurement); this call does not
     with:
       candidate_tag: ${{ needs.candidate.outputs.rc_tag }}
       candidate_artifact: quickstart-candidate
@@ -369,6 +372,9 @@ jobs:
     needs: publish
     if: ${{ !inputs.dry_run }}
     uses: ./.github/workflows/quickstart.yaml
+    permissions:
+      contents: read
+      actions: read # as for quickstart-candidate
     with:
       chart_version: ${{ needs.publish.outputs.chart_version }}
 

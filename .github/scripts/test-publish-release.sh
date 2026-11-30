@@ -611,8 +611,18 @@ check "the release status job reports and never fails the release" "1|1|1" \
   "$(job_block release-status | grep -cE '^    needs: \[publish, resume, dispatch\]$')|$(job_block release-status | grep -c 'Release status check failed')|$(job_block release-status | grep -c 'Unpublished breaking changes')"
 check "the exported candidate is kept one day and overwritten" "1|1" \
   "$(job_block candidate | grep -c 'retention-days: 1$')|$(job_block candidate | grep -c 'overwrite: true')"
-check "quickstart.yaml: four steps only for a candidate (load, quickstart, build kmctl, scaffolded crew), two only for a published chart" "4|2" \
-  "$(grep -c "if: inputs.candidate_tag != ''" .github/workflows/quickstart.yaml)|$(grep -c "if: inputs.candidate_tag == ''" .github/workflows/quickstart.yaml)"
+# shellcheck disable=SC2016  # the patterns are literal workflow text
+check "quickstart.yaml: the candidate load and the published-image pull each follow the plan, and the only unconditional continue-on-error is the tally's download" "1|1|1" \
+  "$(grep -c "if: needs.plan.outputs.candidate == 'true'" .github/workflows/quickstart.yaml)|$(grep -c "if: needs.plan.outputs.candidate != 'true'" .github/workflows/quickstart.yaml)|$(grep -c 'continue-on-error: true' .github/workflows/quickstart.yaml)"
+check "quickstart.yaml: a release's quickstart job keeps its name, which resume-release.sh matches" "1" \
+  "$(grep -cF "name: \${{ needs.plan.outputs.measure == 'true' && format('quickstart {0}', matrix.copy) || 'quickstart' }}" .github/workflows/quickstart.yaml)"
+check "publish-release.yaml: both quickstart calls grant the actions: read the called workflow asks for" "1|1" \
+  "$(job_block quickstart-candidate | grep -c 'actions: read')|$(job_block quickstart | grep -c 'actions: read')"
+# Publish Release calls the workflow twice in one run; an artifact name may be used once per run.
+check "quickstart.yaml: every artifact it uploads is named for its call" "0" \
+  "$(grep -A3 'upload-artifact@' .github/workflows/quickstart.yaml | grep -E '^\s+name: ' | grep -vc 'env.VERDICT_KEY' || true)"
+check "quickstart.yaml: only a measurement lets the scaffolded-crew check fail" "1" \
+  "$(grep -c "continue-on-error: \${{ needs.plan.outputs.measure == 'true' }}" .github/workflows/quickstart.yaml)"
 check "no workflow passes every secret to a called workflow" "" "$(grep -n 'secrets: inherit' .github/workflows/publish-release.yaml .github/workflows/quickstart.yaml || true)"
 check "the release workflows use one pin for the artifact actions and the release helpers" "1|1|1" \
   "$(grep -ohE 'actions/upload-artifact@[0-9a-f]{40}' .github/workflows/publish-release.yaml | sort -u | wc -l | tr -d ' ')|$(grep -ohE 'actions/download-artifact@[0-9a-f]{40}' .github/workflows/publish-release.yaml .github/workflows/quickstart.yaml | sort -u | wc -l | tr -d ' ')|$(grep -ohE 'release-actions/setup@[0-9a-f]{40}' .github/workflows/publish-release.yaml | sort -u | wc -l | tr -d ' ')"

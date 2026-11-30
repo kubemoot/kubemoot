@@ -35,5 +35,29 @@ ls_remote="$(printf '%s\trefs/tags/v0.20.1-rc.9\n%s\trefs/tags/v0.20.1-rc.9^{}\n
   "$(printf 'a%.0s' {1..40})" "$(printf 'b%.0s' {1..40})")"
 check "tag_names drops peeled entries" "v0.20.1-rc.9" "$(tag_names <<<"$ls_remote")"
 
+# ref_version: a release tag stamps its version, any other ref a 0.0.0 prerelease.
+check "ref_version: a final tag" "0.22.0" "$(ref_version v0.22.0 abc1234)"
+check "ref_version: a candidate tag" "0.22.0-rc.12" "$(ref_version v0.22.0-rc.12 abc1234)"
+check "ref_version: a branch with a slash" "0.0.0-agent-scaffold-ns.gabc1234" "$(ref_version agent/scaffold-ns abc1234)"
+check "ref_version: a plain branch" "0.0.0-main.gabc1234" "$(ref_version main abc1234)"
+
+# clone_ref: a tag and a branch both clone, against a real repository.
+repo="$(mktemp -d)"
+trap 'rm -rf "$repo" "${dest:-}"' EXIT
+git -C "$repo" init -q -b main
+git -C "$repo" -c user.name=t -c user.email=t@example.org commit -q --allow-empty -m one
+git -C "$repo" tag v1.0.0-rc.1
+git -C "$repo" switch -q -c agent/variant
+echo variant > "$repo/marker"
+git -C "$repo" add marker
+git -C "$repo" -c user.name=t -c user.email=t@example.org commit -q -m two
+git -C "$repo" switch -q main
+dest="$(mktemp -d)"
+clone_ref "file://$repo" agent/variant "$dest/branch"
+check "clone_ref: a branch" "variant" "$(cat "$dest/branch/marker")"
+clone_ref "file://$repo" v1.0.0-rc.1 "$dest/tag"
+check "clone_ref: a tag" "none" "$([ -e "$dest/tag/marker" ] && echo marker || echo none)"
+check "clone_ref: an unknown ref fails" "fail" "$(clone_ref "file://$repo" no-such-ref "$dest/none" 2>/dev/null && echo ok || echo fail)"
+
 [ "$failures" -eq 0 ] || { echo "${failures} failed"; exit 1; }
 echo "all passed"
