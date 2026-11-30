@@ -264,7 +264,7 @@ call shown once in a message is not shown again; a later finding that names it s
 
 > **Opt-in and experimental.** Ratification is off by default. A crew turns it on with
 > `ratify.enabled: true` on its archetype. Three problems found in measurement are open (see
-> [Known problems](#known-problems)); until they are fixed, leave it off unless you are testing it.
+> [Limits](#limits)); until they are fixed, leave it off unless you are testing it.
 
 Nobody at the table should see an answer for the first time when the person does. After
 `SYNTHESIZING` the coordinator's synthesis is a **draft**: it is published to the table as a
@@ -326,23 +326,16 @@ answered, never on a clock; the deadline is the safety net for an agent that cra
 does not ratify: `SYNTHESIZING` goes straight to `CLOSED` and the draft is the answer. A crew opts
 in with `ratify.enabled: true`.
 
-### Known problems
+### Limits
 
-The first measurement ran one question about node health 10 times without ratification and 10
-times with it, on the same crew. Ratification invented no nodes in either run, but it did not
-yet earn its cost:
+Ratification costs time and does not yet reliably catch wrong counts, so it stays opt-in:
 
-- **Slower, and not more accurate.** The mean time per answer rose from 73 s to 125 s. Answers
-  with a wrong count went from 1 to 2 of 10.
-- **Missed deadlines.** One ratifier missed its deadline in 6 of the 10 runs, so those answers
-  went out with that agent named as not having checked them.
-- **Agreement without checking.** Ratifiers agreed with wrong counts without comparing the draft
-  against their stored results, which is the check the phase exists for.
-- **Internal text in answers.** Released answers carried the phase's own bookkeeping, such as a
-  list of agents that did not answer and the coordinator's account of how an objection was
-  resolved, instead of only the answer.
+- **Slower.** It adds a full round of checking to every answer.
+- **Missed deadlines.** A ratifier that misses its deadline is named in the answer as not having checked it.
+- **Agreement without checking.** A ratifier can agree without comparing the draft against its stored results, which is the check the phase exists for.
+- **Internal text in answers.** A released answer can carry the phase's own bookkeeping, such as the agents that did not answer.
 
-Ratification stays opt-in until these are fixed.
+For checking findings before the answer is drafted, see [The review shows the working](#the-review-shows-the-working): reviewers see the working behind each finding, and a concern starts a recheck.
 
 **What is not ratified.** Answers written in code, not by the synthesis call, go out as they are:
 the capacity message, the no-data answer, a fallback after a failed synthesis, a direct answer, and
@@ -363,7 +356,7 @@ archetype**.
   `MootArchetype`: a facilitating **coordinator**
   convenes the Toolers whose expertise fits the question; Analysts reason over the
   Toolers' findings in the REVIEW phase; the coordinator drafts an answer once the
-  discussion settles; and the contributors ratify the draft before it is released (a
+  discussion settles; and, when ratification is on, the contributors ratify the draft before it is released (a
   consent-style model). The coordinator is itself a light form
   of hierarchy.
 - The `MootArchetype` resource ([reference](../../reference/mootarchetype/)) declares

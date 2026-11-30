@@ -112,7 +112,7 @@ the image in the cluster and pushes it to Harbor. Images run as the run image's 
   `code-sandbox/internal/runner/runtime_contract_test.go` states what sandboxed programs find there.
 
 Three Dockerfiles remain, for images a buildpack cannot make: `arc-runner-image/` extends GitHub's
-runner image, `k8s/tests/` is test tooling, and `query-service/` is retired with the Go query service.
+runner image, `k8s/tests/` is test tooling, and `query-service/` (the Python query service) stays until the Go query service replaces it.
 
 **Native image check** (agent-runtime): the native binary is built and run without a cluster. The
 CI job `native-check` starts `.github/scripts/stub-mcp-server.py` (two tools over the HTTP+SSE

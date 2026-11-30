@@ -143,10 +143,8 @@ convened analysts are all generalists or all domain analysts, there is one pass,
 After the coordinator drafts the answer, the agents that contributed check it against what they found
 (see [Ratification](../../concepts/consensus-model/#ratification)). The block declares how.
 
-Ratification is **off by default** and experimental. Three problems found in measurement (a mean
-answer time of 125 s against 73 s without it, one ratifier missing its deadline in 6 of 10 runs, and
-reviewers agreeing without checking their stored results) are described under
-[Known problems](../../concepts/consensus-model/#known-problems). A crew opts in with
+Ratification is **off by default** and experimental: it adds time to every answer and can agree without checking (see
+[Limits](../../concepts/consensus-model/#limits)). A crew opts in with
 `enabled: true`.
 
 | Field | Type | Default | Description |
