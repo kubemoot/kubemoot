@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 #
 # Operator - RAGSource Query Service Auto-Deploy Test
-# Tests that RAGSource automatically deploys a query service
+# Tests that RAGSource automatically deploys a query service. It follows the cluster's engine
+# (KubemootConfig default, spec.queryService.engine; empty means go): the go engine runs one shared
+# query service per namespace that serves the source under /sources/<name>; the python engine runs
+# one Deployment and Service per RAGSource.
 #
 # Usage:
 #   ./test-ragsource-queryservice.sh              # Run with defaults
@@ -11,6 +14,8 @@
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/lib.sh"
+# shellcheck source=k8s/tests/lib-queryservice.sh
+source "$SCRIPT_DIR/lib-queryservice.sh"
 
 TEST_NAME="RAGSource-QueryService"
 RAGSOURCE_NAME="test-rag-queryservice"
@@ -22,7 +27,8 @@ cleanup() {
     log_info "Cleaning up RAGSource Query Service test resources..."
     cleanup_resource ragsource "$RAGSOURCE_NAME"
     cleanup_resource embeddingmodel "$EMBEDDING_MODEL_NAME"
-    # Delete any deployments/services that might remain
+    # Delete any per-source deployments/services that might remain; the shared go service is the
+    # operator's to remove once the namespace has no RAGSource left
     kubectl delete deployment "${RAGSOURCE_NAME}-query" -n "$NAMESPACE" --ignore-not-found 2>/dev/null
     kubectl delete service "${RAGSOURCE_NAME}-query" -n "$NAMESPACE" --ignore-not-found 2>/dev/null
     log_info "Cleanup complete"
@@ -52,6 +58,10 @@ check_crd "ragsources.kubemoot.ai" || exit 1
 check_crd "embeddingmodels.kubemoot.ai" || exit 1
 check_ollama || exit 1
 check_pgvector || exit 1
+
+ENGINE=$(query_service_engine)
+WORKLOAD=$(query_service_workload "$ENGINE" "$RAGSOURCE_NAME" "$NAMESPACE")
+log_info "Query service engine: $ENGINE (Deployment and Service $WORKLOAD)"
 
 #
 # Test 1: Create EmbeddingModel prerequisite
@@ -140,7 +150,7 @@ log_ok "RAGSource created with queryService enabled"
 log_section "Test 3: Verify Query Service Deployment"
 
 if wait_for "Query Service deployment to be created" \
-    "kubectl get deployment ${RAGSOURCE_NAME}-query -n $NAMESPACE 2>/dev/null" 60; then
+    "kubectl get deployment $WORKLOAD -n $NAMESPACE 2>/dev/null" 60; then
     log_ok "Query Service deployment created"
 else
     log_fail "Query Service deployment not created"
@@ -149,12 +159,21 @@ else
     exit 1
 fi
 
-# Verify deployment labels
-LABELS=$(kubectl get deployment "${RAGSOURCE_NAME}-query" -n "$NAMESPACE" -o jsonpath='{.metadata.labels}')
-if echo "$LABELS" | grep -q "kubemoot.ai/ragsource"; then
-    log_ok "Deployment has kubemoot.ai/ragsource label"
+if [ "$ENGINE" = "go" ]; then
+    # The shared service replaces the per-source Deployment, so none may exist for this source
+    if wait_for "per-source Python Deployment to be absent" \
+        "! kubectl get deployment ${RAGSOURCE_NAME}-query -n $NAMESPACE 2>/dev/null" 60; then
+        log_ok "No per-source Deployment (the shared service serves the source)"
+    else
+        log_fail "Per-source Deployment ${RAGSOURCE_NAME}-query exists under the go engine"
+    fi
 else
-    log_warn "Missing kubemoot.ai/ragsource label"
+    LABELS=$(kubectl get deployment "$WORKLOAD" -n "$NAMESPACE" -o jsonpath='{.metadata.labels}')
+    if echo "$LABELS" | grep -q "kubemoot.ai/ragsource"; then
+        log_ok "Deployment has kubemoot.ai/ragsource label"
+    else
+        log_warn "Missing kubemoot.ai/ragsource label"
+    fi
 fi
 
 #
@@ -162,10 +181,10 @@ fi
 #
 log_section "Test 4: Verify Query Service Service"
 
-if kubectl get service "${RAGSOURCE_NAME}-query" -n "$NAMESPACE" >/dev/null 2>&1; then
+if kubectl get service "$WORKLOAD" -n "$NAMESPACE" >/dev/null 2>&1; then
     log_ok "Query Service service created"
 
-    PORT=$(kubectl get service "${RAGSOURCE_NAME}-query" -n "$NAMESPACE" -o jsonpath='{.spec.ports[0].port}')
+    PORT=$(kubectl get service "$WORKLOAD" -n "$NAMESPACE" -o jsonpath='{.spec.ports[0].port}')
     if [ "$PORT" = "8000" ]; then
         log_ok "Service port is correct: $PORT"
     else
@@ -184,6 +203,11 @@ if wait_for "RAGSource queryEndpoint to be set" \
     "kubectl get ragsource $RAGSOURCE_NAME -n $NAMESPACE -o jsonpath='{.status.queryEndpoint}' | grep -q 'http'" 30; then
     ENDPOINT=$(kubectl get ragsource "$RAGSOURCE_NAME" -n "$NAMESPACE" -o jsonpath='{.status.queryEndpoint}')
     log_ok "QueryEndpoint set: $ENDPOINT"
+    if query_endpoint_ok "$ENGINE" "$RAGSOURCE_NAME" "$NAMESPACE" "$ENDPOINT"; then
+        log_ok "QueryEndpoint has the $ENGINE engine's shape"
+    else
+        log_fail "QueryEndpoint $ENDPOINT is not the $ENGINE engine's shape"
+    fi
 else
     log_warn "QueryEndpoint not set in status"
     kubectl get ragsource "$RAGSOURCE_NAME" -n "$NAMESPACE" -o jsonpath='{.status}'
@@ -194,7 +218,7 @@ fi
 #
 log_section "Test 6: Verify Environment Variables"
 
-ENV_VARS=$(kubectl get deployment "${RAGSOURCE_NAME}-query" -n "$NAMESPACE" -o jsonpath='{.spec.template.spec.containers[0].env[*].name}' 2>/dev/null || echo "")
+ENV_VARS=$(kubectl get deployment "$WORKLOAD" -n "$NAMESPACE" -o jsonpath='{.spec.template.spec.containers[0].env[*].name}' 2>/dev/null || echo "")
 
 check_env() {
     local var=$1
@@ -205,12 +229,16 @@ check_env() {
     fi
 }
 
-check_env "KUBEMOOT_RAGSOURCE_NAME"
-check_env "KUBEMOOT_VECTORSTORE_TYPE"
-check_env "KUBEMOOT_VECTORSTORE_ENDPOINT"
-check_env "KUBEMOOT_VECTORSTORE_COLLECTION"
-check_env "KUBEMOOT_EMBEDDING_ENDPOINT"
-check_env "KUBEMOOT_EMBEDDING_MODEL"
+if [ "$ENGINE" = "python" ]; then
+    check_env "KUBEMOOT_RAGSOURCE_NAME"
+    check_env "KUBEMOOT_VECTORSTORE_TYPE"
+    check_env "KUBEMOOT_VECTORSTORE_ENDPOINT"
+    check_env "KUBEMOOT_VECTORSTORE_COLLECTION"
+    check_env "KUBEMOOT_EMBEDDING_ENDPOINT"
+    check_env "KUBEMOOT_EMBEDDING_MODEL"
+else
+    log_skip "Per-source environment: the go service reads its sources from a registry"
+fi
 
 #
 # Test 7: Test Query Service is Functional (if deployment is ready)
@@ -219,11 +247,11 @@ log_section "Test 7: Test Query Service Functionality"
 
 # Wait for deployment to be ready (may take time as indexing needs to complete)
 if wait_for "Query Service pods to be ready" \
-    "kubectl get deployment ${RAGSOURCE_NAME}-query -n $NAMESPACE -o jsonpath='{.status.readyReplicas}' | grep -q '1'" 60; then
+    "kubectl get deployment $WORKLOAD -n $NAMESPACE -o jsonpath='{.status.readyReplicas}' | grep -q '1'" 60; then
     log_ok "Query Service pods ready"
 
     # Port-forward and test
-    kubectl port-forward -n "$NAMESPACE" "svc/${RAGSOURCE_NAME}-query" 8081:8000 &
+    kubectl port-forward -n "$NAMESPACE" "svc/$WORKLOAD" 8081:8000 &
     PF_PID=$!
     sleep 3
 
@@ -247,18 +275,22 @@ log_section "Test 8: Test Cleanup via Owner References"
 kubectl delete ragsource "$RAGSOURCE_NAME" -n "$NAMESPACE"
 log_ok "RAGSource deleted"
 
-if wait_for "Query Service deployment to be garbage collected" \
-    "! kubectl get deployment ${RAGSOURCE_NAME}-query -n $NAMESPACE 2>/dev/null" 30; then
-    log_ok "Query Service deployment garbage collected"
-else
-    log_warn "Query Service deployment still exists"
-fi
+if [ "$ENGINE" = "python" ]; then
+    if wait_for "Query Service deployment to be garbage collected" \
+        "! kubectl get deployment $WORKLOAD -n $NAMESPACE 2>/dev/null" 30; then
+        log_ok "Query Service deployment garbage collected"
+    else
+        log_warn "Query Service deployment still exists"
+    fi
 
-if wait_for "Query Service service to be garbage collected" \
-    "! kubectl get service ${RAGSOURCE_NAME}-query -n $NAMESPACE 2>/dev/null" 30; then
-    log_ok "Query Service service garbage collected"
+    if wait_for "Query Service service to be garbage collected" \
+        "! kubectl get service $WORKLOAD -n $NAMESPACE 2>/dev/null" 30; then
+        log_ok "Query Service service garbage collected"
+    else
+        log_warn "Query Service service still exists"
+    fi
 else
-    log_warn "Query Service service still exists"
+    log_skip "Garbage collection: the shared go service stays while the namespace has other RAGSources"
 fi
 
 #

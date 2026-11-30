@@ -8,6 +8,8 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "${here}/lib.sh"
 # shellcheck source=k8s/tests/lib-modelserver.sh
 source "${here}/lib-modelserver.sh"
+# shellcheck source=k8s/tests/lib-queryservice.sh
+source "${here}/lib-queryservice.sh"
 failures=0
 check() {
   local name="$1" want="$2" got="$3"
@@ -88,6 +90,32 @@ STUB_KUBECTL_FAIL='Error from server (Forbidden)'
 check "the listing error is in the failure" "1" "$(modelserver_smoke_check | grep -c 'Forbidden')"
 STUB_KUBECTL_FAIL=""
 check "check skips when there are no servers" "0 0 1" "$(run_check '{"items":[]}' '')"
+
+# --- query service engine (lib-queryservice.sh) ---
+STUB_ENGINE=""
+STUB_ENGINE_FAIL=""
+kubectl() {
+  case "$*" in
+    *"get kubemootconfig default"*"queryService.engine"*)
+      [ -z "$STUB_ENGINE_FAIL" ] || return 1
+      printf '%s' "$STUB_ENGINE" ;;
+    *) return 1 ;;
+  esac
+}
+check "engine: empty means go" "go" "$(STUB_ENGINE='' query_service_engine)"
+check "engine: go" "go" "$(STUB_ENGINE=go query_service_engine)"
+check "engine: python" "python" "$(STUB_ENGINE=python query_service_engine)"
+check "engine: an unknown value reads as go" "go" "$(STUB_ENGINE=rust query_service_engine)"
+check "engine: no KubemootConfig reads as go" "go" "$(STUB_ENGINE_FAIL=1 query_service_engine)"
+check "workload under go is one per namespace" "crew-a-query" "$(query_service_workload go docs crew-a)"
+check "workload under python is one per RAGSource" "docs-query" "$(query_service_workload python docs crew-a)"
+ep_ok() { query_endpoint_ok "$@" && echo yes || echo no; }
+check "go endpoint names the source" "yes" "$(ep_ok go docs crew-a http://crew-a-query.crew-a:8000/sources/docs)"
+check "go refuses the python endpoint" "no" "$(ep_ok go docs crew-a http://docs-query.crew-a:8000)"
+check "go refuses another source's path" "no" "$(ep_ok go docs crew-a http://crew-a-query.crew-a:8000/sources/other)"
+check "python endpoint is per source on its port" "yes" "$(ep_ok python docs crew-a http://docs-query.crew-a:9100)"
+check "python refuses the go endpoint" "no" "$(ep_ok python docs crew-a http://crew-a-query.crew-a:8000/sources/docs)"
+unset -f kubectl
 
 [ "$failures" -eq 0 ] || { echo "${failures} failed"; exit 1; }
 echo "all passed"
