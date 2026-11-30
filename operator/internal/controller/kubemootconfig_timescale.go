@@ -33,6 +33,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
+	"github.com/kubemoot/kubemoot/operator/pkg/calibrationstore"
 	"github.com/kubemoot/kubemoot/operator/pkg/fitnessscript"
 )
 
@@ -91,11 +92,21 @@ func storedSpeeds(p *kubemootv1alpha1.ModelServer, memory calibrationMemory, mea
 		if _, own := measured[m.Name]; own || m.Build == nil || !p.OffersModel(m.Name) {
 			continue
 		}
-		if e, ok, err := memory.Get(m.Build.ID, class); err == nil && ok && e.GenerationTokensPerSecond > 0 {
-			out[m.Name] = e.GenerationTokensPerSecond
+		if speed := storedSpeed(p, memory, m.Name, m.Build.ID, class); speed > 0 {
+			out[m.Name] = speed
 		}
 	}
 	return out
+}
+
+// storedSpeed is the generation speed the store holds for the build on the class when it was
+// measured under the setup the server serves the model with; 0 otherwise.
+func storedSpeed(p *kubemootv1alpha1.ModelServer, memory calibrationMemory, model, build, class string) int64 {
+	e, ok, err := memory.Get(build, class)
+	if err != nil || !ok || calibrationstore.SetupOf(e) != setupOf(p, model) {
+		return 0
+	}
+	return e.GenerationTokensPerSecond
 }
 
 // timeScaleReference is the configured reference speed, or the default.

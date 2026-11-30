@@ -26,9 +26,15 @@ import (
 	"github.com/kubemoot/kubemoot/operator/pkg/bus"
 )
 
+var atCounter int64
+
+// nextAt gives each sample its own measurement time, so none is taken for a repeat.
+func nextAt() int64 { atCounter++; return atCounter }
+
 const (
-	testBuild = "hf:qwen/qwen3-32b@abc#awq"
-	testClass = "nvidia-geforce-rtx-5090-32gib"
+	testServer = "rig0"
+	testBuild  = "hf:qwen/qwen3-32b@abc#awq"
+	testClass  = "nvidia-geforce-rtx-5090-32gib"
 )
 
 type fakeEntry struct {
@@ -121,7 +127,7 @@ func TestRecordThenGet(t *testing.T) {
 	if _, ok, err := st.Get(testBuild, testClass); ok || err != nil {
 		t.Fatalf("an empty store has no entry: %v %v", ok, err)
 	}
-	err := st.Record(Sample{Build: testBuild, Class: testClass, LoadSeconds: 50, GenerationTokensPerSecond: 78, PromptTokensPerSecond: 3000})
+	err := st.Record(Sample{Build: testBuild, Class: testClass, Server: testServer, Model: "m", MeasuredAt: nextAt(), LoadSeconds: 50, GenerationTokensPerSecond: 78, PromptTokensPerSecond: 3000})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,17 +135,18 @@ func TestRecordThenGet(t *testing.T) {
 	if err != nil || !ok {
 		t.Fatalf("Get = %v %v", ok, err)
 	}
-	want := bus.ModelCalibration{Build: testBuild, Class: testClass, LoadSeconds: 50, GenerationTokensPerSecond: 78,
-		PromptTokensPerSecond: 3000, Count: 1, LastUpdated: 1_700_000_000_000}
-	if got != want {
-		t.Errorf("entry = %+v, want %+v", got, want)
+	figures := [6]int64{int64(got.LoadSeconds), got.GenerationTokensPerSecond, got.PromptTokensPerSecond, got.Count,
+		got.LoadCount + got.GenerationCount + got.PromptCount, got.LastUpdated}
+	if got.Build != testBuild || got.Class != testClass || figures != [6]int64{50, 78, 3000, 1, 3, 1_700_000_000_000} ||
+		len(got.Samples) != 1 {
+		t.Errorf("entry = %+v", got)
 	}
 }
 
 func TestEntriesAreKeyedByBuildAndClass(t *testing.T) {
 	kv := newFakeKV()
 	st := newStore(kv)
-	_ = st.Record(Sample{Build: testBuild, Class: testClass, GenerationTokensPerSecond: 78})
+	_ = st.Record(Sample{Build: testBuild, Class: testClass, Server: testServer, Model: "m", MeasuredAt: nextAt(), GenerationTokensPerSecond: 78})
 	if _, ok, _ := st.Get(testBuild, "nvidia-geforce-rtx-4090-24gib"); ok {
 		t.Error("another class must not read this class's entry")
 	}
@@ -153,11 +160,14 @@ func TestEntriesAreKeyedByBuildAndClass(t *testing.T) {
 
 func TestRecordAveragesAndKeepsWhatASampleLacks(t *testing.T) {
 	st := newStore(newFakeKV())
-	_ = st.Record(Sample{Build: testBuild, Class: testClass, LoadSeconds: 40, GenerationTokensPerSecond: 70, PromptTokensPerSecond: 3000})
-	_ = st.Record(Sample{Build: testBuild, Class: testClass, LoadSeconds: 60, GenerationTokensPerSecond: 90})
+	_ = st.Record(Sample{Build: testBuild, Class: testClass, Server: testServer, Model: "m", MeasuredAt: nextAt(), LoadSeconds: 40, GenerationTokensPerSecond: 70, PromptTokensPerSecond: 3000})
+	_ = st.Record(Sample{Build: testBuild, Class: testClass, Server: testServer, Model: "m", MeasuredAt: nextAt(), LoadSeconds: 60, GenerationTokensPerSecond: 90})
 	got, _, _ := st.Get(testBuild, testClass)
 	if got.Count != 2 || got.LoadSeconds != 50 || got.GenerationTokensPerSecond != 80 || got.PromptTokensPerSecond != 3000 {
 		t.Errorf("entry = %+v", got)
+	}
+	if got.LoadCount != 2 || got.GenerationCount != 2 || got.PromptCount != 1 {
+		t.Errorf("each figure is the mean over the samples that measured it: %+v", got)
 	}
 }
 
@@ -178,7 +188,7 @@ func TestARecordThatLosesTheRaceIsReadAgainAndRetried(t *testing.T) {
 	retryDelay = func(int) time.Duration { return 0 }
 	kv := newFakeKV()
 	st := newStore(kv)
-	_ = st.Record(Sample{Build: testBuild, Class: testClass, GenerationTokensPerSecond: 60})
+	_ = st.Record(Sample{Build: testBuild, Class: testClass, Server: testServer, Model: "m", MeasuredAt: nextAt(), GenerationTokensPerSecond: 60})
 	// Another writer lands between this writer's read and its update, once.
 	kv.beforeWrite = func(attempt int) {
 		if attempt == 2 {
@@ -186,7 +196,7 @@ func TestARecordThatLosesTheRaceIsReadAgainAndRetried(t *testing.T) {
 			kv.revisions[key]++
 		}
 	}
-	if err := st.Record(Sample{Build: testBuild, Class: testClass, GenerationTokensPerSecond: 80}); err != nil {
+	if err := st.Record(Sample{Build: testBuild, Class: testClass, Server: testServer, Model: "m", MeasuredAt: nextAt(), GenerationTokensPerSecond: 80}); err != nil {
 		t.Fatal(err)
 	}
 	if kv.writes != 3 {
@@ -203,12 +213,12 @@ func TestACreateThatLosesTheRaceBecomesAnUpdate(t *testing.T) {
 	kv := newFakeKV()
 	kv.beforeWrite = func(attempt int) {
 		if attempt == 1 {
-			kv.values[bus.CalibrationKey(testBuild, testClass)] = []byte(`{"build":"` + testBuild + `","class":"` + testClass + `","count":1,"generationTokensPerSecond":50,"lastUpdated":1}`)
+			kv.values[bus.CalibrationKey(testBuild, testClass)] = []byte(`{"build":"` + testBuild + `","class":"` + testClass + `","count":1,"generationTokensPerSecond":50,"generationCount":1,"lastUpdated":1,"samples":[{"server":"x","model":"m","measuredAt":1,"generationTokensPerSecond":50}]}`)
 			kv.revisions[bus.CalibrationKey(testBuild, testClass)] = 1
 		}
 	}
 	st := newStore(kv)
-	if err := st.Record(Sample{Build: testBuild, Class: testClass, GenerationTokensPerSecond: 70}); err != nil {
+	if err := st.Record(Sample{Build: testBuild, Class: testClass, Server: testServer, Model: "m", MeasuredAt: nextAt(), GenerationTokensPerSecond: 70}); err != nil {
 		t.Fatal(err)
 	}
 	got, _, _ := st.Get(testBuild, testClass)
@@ -221,9 +231,9 @@ func TestAWriterThatNeverWinsGivesUp(t *testing.T) {
 	retryDelay = func(int) time.Duration { return 0 }
 	kv := newFakeKV()
 	st := newStore(kv)
-	_ = st.Record(Sample{Build: testBuild, Class: testClass, GenerationTokensPerSecond: 60})
+	_ = st.Record(Sample{Build: testBuild, Class: testClass, Server: testServer, Model: "m", MeasuredAt: nextAt(), GenerationTokensPerSecond: 60})
 	kv.beforeWrite = func(int) { kv.revisions[bus.CalibrationKey(testBuild, testClass)]++ }
-	if err := st.Record(Sample{Build: testBuild, Class: testClass, GenerationTokensPerSecond: 80}); err == nil {
+	if err := st.Record(Sample{Build: testBuild, Class: testClass, Server: testServer, Model: "m", MeasuredAt: nextAt(), GenerationTokensPerSecond: 80}); err == nil {
 		t.Error("a writer that loses every attempt must say so")
 	}
 }
@@ -239,10 +249,80 @@ func TestReadErrorsAreReportedNeverReadAsAnEntry(t *testing.T) {
 	if _, ok, err := st.Get(testBuild, testClass); ok || err == nil {
 		t.Errorf("an unreachable bucket must be an error: %v %v", ok, err)
 	}
-	if err := st.Record(Sample{Build: testBuild, Class: testClass, LoadSeconds: 1}); err == nil {
+	if err := st.Record(Sample{Build: testBuild, Class: testClass, Server: testServer, Model: "m", MeasuredAt: nextAt(), LoadSeconds: 1}); err == nil {
 		t.Error("a write against an unreachable bucket must fail")
 	}
 	if _, ok, err := st.Get("", testClass); ok || err != nil {
 		t.Errorf("no build is no entry: %v %v", ok, err)
+	}
+}
+
+func TestASampleAlreadyInTheEntryIsNotCountedAgain(t *testing.T) {
+	kv := newFakeKV()
+	st := newStore(kv)
+	same := Sample{Build: testBuild, Class: testClass, Server: testServer, Model: "m", MeasuredAt: 42, GenerationTokensPerSecond: 70}
+	_ = st.Record(same)
+	writes := kv.writes
+	_ = st.Record(same) // a restart sees the same calibration
+	got, _, _ := st.Get(testBuild, testClass)
+	if got.Count != 1 || len(got.Samples) != 1 || kv.writes != writes {
+		t.Errorf("a repeat must change nothing: %+v, writes %d -> %d", got, writes, kv.writes)
+	}
+	other := same
+	other.MeasuredAt = 43
+	_ = st.Record(other)
+	if got, _, _ = st.Get(testBuild, testClass); got.Count != 2 {
+		t.Errorf("another time is another sample: %+v", got)
+	}
+	elsewhere := same
+	elsewhere.Server = "rig9"
+	_ = st.Record(elsewhere)
+	if got, _, _ = st.Get(testBuild, testClass); got.Count != 3 {
+		t.Errorf("another server is another sample: %+v", got)
+	}
+}
+
+func TestOldSamplesFallOutOfTheWindow(t *testing.T) {
+	st := newStore(newFakeKV())
+	for i := int64(1); i <= recentSamples+5; i++ {
+		_ = st.Record(Sample{Build: testBuild, Class: testClass, Server: testServer, Model: "m", MeasuredAt: 1000 + i,
+			GenerationTokensPerSecond: i})
+	}
+	got, _, _ := st.Get(testBuild, testClass)
+	if len(got.Samples) != recentSamples || got.Count != recentSamples || got.Samples[0].MeasuredAt != 1006 {
+		t.Fatalf("window = %d samples from %d", len(got.Samples), got.Samples[0].MeasuredAt)
+	}
+	// The mean is over samples 6..25: (6+25)/2 = 15.5, rounded.
+	if got.GenerationTokensPerSecond != 16 {
+		t.Errorf("mean over the window = %d, want 16", got.GenerationTokensPerSecond)
+	}
+}
+
+func TestEachFigureIsAveragedOverTheSamplesThatMeasuredIt(t *testing.T) {
+	st := newStore(newFakeKV())
+	_ = st.Record(Sample{Build: testBuild, Class: testClass, Server: "a", Model: "m", MeasuredAt: 1, LoadSeconds: 40})
+	_ = st.Record(Sample{Build: testBuild, Class: testClass, Server: "b", Model: "m", MeasuredAt: 2, GenerationTokensPerSecond: 90})
+	_ = st.Record(Sample{Build: testBuild, Class: testClass, Server: "c", Model: "m", MeasuredAt: 3, LoadSeconds: 60, GenerationTokensPerSecond: 70})
+	got, _, _ := st.Get(testBuild, testClass)
+	if got.LoadSeconds != 50 || got.LoadCount != 2 || got.GenerationTokensPerSecond != 80 || got.GenerationCount != 2 || got.Count != 3 {
+		t.Errorf("entry = %+v", got)
+	}
+}
+
+func TestASampleUnderAnotherSetupReplacesTheEntry(t *testing.T) {
+	st := newStore(newFakeKV())
+	one := Setup{Engine: "vllm", EngineVersion: "0.11", TensorParallelSize: 1, MaxContext: 16384, AcceleratorCount: 1}
+	_ = st.Record(Sample{Build: testBuild, Class: testClass, Setup: one, Server: "a", Model: "m", MeasuredAt: 1, GenerationTokensPerSecond: 70})
+	two := one
+	two.MaxContext = 32768
+	_ = st.Record(Sample{Build: testBuild, Class: testClass, Setup: two, Server: "a", Model: "m", MeasuredAt: 2, GenerationTokensPerSecond: 50})
+	got, _, _ := st.Get(testBuild, testClass)
+	if SetupOf(got) != two || got.Count != 1 || got.GenerationTokensPerSecond != 50 {
+		t.Errorf("an entry measured under another setup must not be averaged in: %+v", got)
+	}
+	// The same measurement under the first setup is no longer present, so it is a new sample.
+	_ = st.Record(Sample{Build: testBuild, Class: testClass, Setup: one, Server: "a", Model: "m", MeasuredAt: 1, GenerationTokensPerSecond: 70})
+	if got, _, _ = st.Get(testBuild, testClass); SetupOf(got) != one || got.Count != 1 {
+		t.Errorf("entry = %+v", got)
 	}
 }

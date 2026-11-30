@@ -1679,6 +1679,9 @@
         "additionalProperties": "false"
       }
     },
+    "model-calibration.json#/acceleratorCount": {
+      "type": "integer"
+    },
     "model-calibration.json#/build": {
       "type": "string",
       "required": true
@@ -1691,6 +1694,15 @@
       "type": "integer",
       "required": true
     },
+    "model-calibration.json#/engine": {
+      "type": "string"
+    },
+    "model-calibration.json#/engineVersion": {
+      "type": "string"
+    },
+    "model-calibration.json#/generationCount": {
+      "type": "integer"
+    },
     "model-calibration.json#/generationTokensPerSecond": {
       "type": "integer"
     },
@@ -1698,10 +1710,52 @@
       "type": "integer",
       "required": true
     },
+    "model-calibration.json#/loadCount": {
+      "type": "integer"
+    },
     "model-calibration.json#/loadSeconds": {
       "type": "number"
     },
+    "model-calibration.json#/maxContext": {
+      "type": "integer"
+    },
+    "model-calibration.json#/promptCount": {
+      "type": "integer"
+    },
     "model-calibration.json#/promptTokensPerSecond": {
+      "type": "integer"
+    },
+    "model-calibration.json#/samples": {
+      "type": "array"
+    },
+    "model-calibration.json#/samples[]": {
+      "type": "object",
+      "constraints": {
+        "additionalProperties": "false"
+      }
+    },
+    "model-calibration.json#/samples[]/generationTokensPerSecond": {
+      "type": "integer"
+    },
+    "model-calibration.json#/samples[]/loadSeconds": {
+      "type": "number"
+    },
+    "model-calibration.json#/samples[]/measuredAt": {
+      "type": "integer",
+      "required": true
+    },
+    "model-calibration.json#/samples[]/model": {
+      "type": "string",
+      "required": true
+    },
+    "model-calibration.json#/samples[]/promptTokensPerSecond": {
+      "type": "integer"
+    },
+    "model-calibration.json#/samples[]/server": {
+      "type": "string",
+      "required": true
+    },
+    "model-calibration.json#/tensorParallelSize": {
       "type": "integer"
     },
     "model-demand.json#": {

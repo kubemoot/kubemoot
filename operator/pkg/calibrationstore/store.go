@@ -52,9 +52,27 @@ type KV interface {
 	Update(key string, value []byte, last uint64) (uint64, error)
 }
 
+// recentSamples is how many of the latest samples an entry keeps; older ones fall out.
+const recentSamples = 20
+
+// Setup is how a model was served when it was measured. Figures measured under one setup do
+// not describe another, so a restore uses an entry only when every part matches. A part the
+// status does not report is zero, and zero matches zero.
+type Setup struct {
+	Engine, EngineVersion string
+	TensorParallelSize    int64
+	MaxContext            int64
+	AcceleratorCount      int64
+}
+
 // Sample is one calibration's figures for a build on a class. A zero figure was not measured.
+// Server, Model and MeasuredAt are the measurement's id: a sample whose id is already in the
+// entry is not added again, so a restart that sees the same calibration cannot count it twice.
 type Sample struct {
 	Build, Class              string
+	Setup                     Setup
+	Server, Model             string
+	MeasuredAt                int64
 	LoadSeconds               float64
 	GenerationTokensPerSecond int64
 	PromptTokensPerSecond     int64
@@ -64,6 +82,12 @@ type Sample struct {
 func (s Sample) measured() bool {
 	return s.Build != "" && s.Class != "" &&
 		(s.LoadSeconds > 0 || s.GenerationTokensPerSecond > 0 || s.PromptTokensPerSecond > 0)
+}
+
+// SetupOf is the setup an entry records.
+func SetupOf(e bus.ModelCalibration) Setup {
+	return Setup{Engine: e.Engine, EngineVersion: e.EngineVersion, TensorParallelSize: e.TensorParallelSize,
+		MaxContext: e.MaxContext, AcceleratorCount: e.AcceleratorCount}
 }
 
 // Store reads and writes the entries.
@@ -131,6 +155,9 @@ func (s *Store) Record(sample Sample) error {
 		if err != nil {
 			return err
 		}
+		if hasSample(prev, sample) {
+			return nil
+		}
 		err = s.write(key, prev, revision, sample)
 		if err == nil {
 			return nil
@@ -173,17 +200,42 @@ func (s *Store) write(key string, prev *bus.ModelCalibration, revision uint64, s
 	return err
 }
 
-// fold is the entry with the sample counted in.
-func (s *Store) fold(prev *bus.ModelCalibration, sample Sample) bus.ModelCalibration {
-	next := bus.ModelCalibration{Build: sample.Build, Class: sample.Class}
-	if prev != nil {
-		next = *prev
+// hasSample reports whether the entry already holds the sample's measurement.
+func hasSample(prev *bus.ModelCalibration, sample Sample) bool {
+	if prev == nil || SetupOf(*prev) != sample.Setup {
+		return false
 	}
-	next.Count++
-	n := float64(next.Count)
-	next.LoadSeconds = mean(next.LoadSeconds, sample.LoadSeconds, n)
-	next.GenerationTokensPerSecond = meanSpeed(next.GenerationTokensPerSecond, sample.GenerationTokensPerSecond, n)
-	next.PromptTokensPerSecond = meanSpeed(next.PromptTokensPerSecond, sample.PromptTokensPerSecond, n)
+	for _, e := range prev.Samples {
+		if e.Server == sample.Server && e.Model == sample.Model && e.MeasuredAt == sample.MeasuredAt {
+			return true
+		}
+	}
+	return false
+}
+
+// fold is the entry with the sample in its window. An entry measured under another setup is
+// replaced: its samples say nothing about this one. The figures are the means over the
+// samples that measured them, each with its own count.
+func (s *Store) fold(prev *bus.ModelCalibration, sample Sample) bus.ModelCalibration {
+	var samples []bus.ModelCalibrationSamplesElem
+	if prev != nil && SetupOf(*prev) == sample.Setup {
+		samples = append(samples, prev.Samples...)
+	}
+	samples = append(samples, bus.ModelCalibrationSamplesElem{Server: sample.Server, Model: sample.Model,
+		MeasuredAt: sample.MeasuredAt, LoadSeconds: sample.LoadSeconds,
+		GenerationTokensPerSecond: sample.GenerationTokensPerSecond, PromptTokensPerSecond: sample.PromptTokensPerSecond})
+	if over := len(samples) - recentSamples; over > 0 {
+		samples = samples[over:]
+	}
+	next := bus.ModelCalibration{Build: sample.Build, Class: sample.Class, Engine: sample.Setup.Engine,
+		EngineVersion: sample.Setup.EngineVersion, TensorParallelSize: sample.Setup.TensorParallelSize,
+		MaxContext: sample.Setup.MaxContext, AcceleratorCount: sample.Setup.AcceleratorCount,
+		Samples: samples, Count: int64(len(samples))}
+	next.LoadSeconds, next.LoadCount = meanOf(samples, loadOf)
+	gen, genN := meanOf(samples, generationOf)
+	prompt, promptN := meanOf(samples, promptOf)
+	next.GenerationTokensPerSecond, next.GenerationCount = int64(math.Round(gen)), genN
+	next.PromptTokensPerSecond, next.PromptCount = int64(math.Round(prompt)), promptN
 	now := time.Now
 	if s.Now != nil {
 		now = s.Now
@@ -192,21 +244,26 @@ func (s *Store) fold(prev *bus.ModelCalibration, sample Sample) bus.ModelCalibra
 	return next
 }
 
-// meanSpeed is mean for whole tokens per second.
-func meanSpeed(prev, sample int64, n float64) int64 {
-	return int64(math.Round(mean(float64(prev), float64(sample), n)))
-}
+type sampleElem = bus.ModelCalibrationSamplesElem
 
-// mean folds a measured figure into a running mean over n calibrations; an unmeasured
-// (zero) figure leaves the mean as it was.
-func mean(prev, sample, n float64) float64 {
-	if sample <= 0 {
-		return prev
+func loadOf(e sampleElem) float64       { return e.LoadSeconds }
+func generationOf(e sampleElem) float64 { return float64(e.GenerationTokensPerSecond) }
+func promptOf(e sampleElem) float64     { return float64(e.PromptTokensPerSecond) }
+
+// meanOf is the mean of a figure over the samples that measured it (a positive value), and how many did.
+func meanOf(samples []sampleElem, figure func(sampleElem) float64) (float64, int64) {
+	var sum float64
+	var n int64
+	for _, e := range samples {
+		if v := figure(e); v > 0 {
+			sum += v
+			n++
+		}
 	}
-	if prev <= 0 || n <= 1 {
-		return sample
+	if n == 0 {
+		return 0, 0
 	}
-	return prev + (sample-prev)/n
+	return sum / float64(n), n
 }
 
 // isWrongSequence is true for the error of a compare-and-set that lost the race.

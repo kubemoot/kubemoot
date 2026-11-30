@@ -1,9 +1,14 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "ModelCalibration",
-  "description": "An entry in the kubemoot_model_calibration bucket: what one model build was measured to cost on one class of accelerator. Key: <build id>.<accelerator class>, each escaped as a key token. It is kept by build and class, never by server, so it survives an accelerator leaving and a returning accelerator of the same class serving the same build is not measured again.",
+  "description": "An entry in the kubemoot_model_calibration bucket: what one model build was measured to cost on one class of accelerator. Key: <build id>.<accelerator class>, each escaped as a key token. It is kept by build and class, never by server, so it survives an accelerator leaving and a returning accelerator of the same class serving the same build is not measured again. The entry also says how it was served (engine, version, tensor-parallel size, maximum context, accelerator count): a restore uses it only when all match.",
   "type": "object",
-  "required": ["build", "class", "count", "lastUpdated"],
+  "required": [
+    "build",
+    "class",
+    "count",
+    "lastUpdated"
+  ],
   "properties": {
     "build": {
       "type": "string",
@@ -12,6 +17,26 @@
     "class": {
       "type": "string",
       "description": "The accelerator class: the product the server reports and its memory in GiB, such as nvidia-geforce-rtx-5090-32gib. Described by what the ModelServer status reports, never by vendor."
+    },
+    "engine": {
+      "type": "string",
+      "description": "The engine type that measured the entry, such as vllm or ollama."
+    },
+    "engineVersion": {
+      "type": "string",
+      "description": "The engine version it was measured on; absent when the server reported none."
+    },
+    "tensorParallelSize": {
+      "type": "integer",
+      "description": "The tensor-parallel size the model was served with; 0 or absent when not reported."
+    },
+    "maxContext": {
+      "type": "integer",
+      "description": "The maximum context, in tokens, the model was served with; 0 or absent when not reported."
+    },
+    "acceleratorCount": {
+      "type": "integer",
+      "description": "How many accelerators served the model; 0 or absent when not reported."
     },
     "loadSeconds": {
       "type": "number",
@@ -27,11 +52,59 @@
     },
     "count": {
       "type": "integer",
-      "description": "How many calibrations the figures average."
+      "description": "How many samples the figures average: the samples in the window."
     },
     "lastUpdated": {
       "type": "integer",
       "description": "When the entry was last written, epoch milliseconds."
+    },
+    "loadCount": {
+      "type": "integer",
+      "description": "How many samples measured loadSeconds."
+    },
+    "generationCount": {
+      "type": "integer",
+      "description": "How many samples measured generationTokensPerSecond."
+    },
+    "promptCount": {
+      "type": "integer",
+      "description": "How many samples measured promptTokensPerSecond."
+    },
+    "samples": {
+      "type": "array",
+      "description": "The most recent samples, oldest first; a writer keeps at most 20. Each figure above is the mean over the samples that measured it. A sample whose id (server, model, measuredAt) is already present is not added, so a restart cannot count a calibration twice.",
+      "items": {
+        "type": "object",
+        "required": [
+          "server",
+          "model",
+          "measuredAt"
+        ],
+        "properties": {
+          "server": {
+            "type": "string",
+            "description": "The ModelServer that measured it."
+          },
+          "model": {
+            "type": "string",
+            "description": "The model's served name there."
+          },
+          "measuredAt": {
+            "type": "integer",
+            "description": "When it was measured, epoch milliseconds."
+          },
+          "loadSeconds": {
+            "type": "number"
+          },
+          "generationTokensPerSecond": {
+            "type": "integer"
+          },
+          "promptTokensPerSecond": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false
+      }
     }
   },
   "additionalProperties": false
