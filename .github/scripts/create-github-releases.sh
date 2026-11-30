@@ -16,20 +16,32 @@
 # never takes its place, not even briefly.
 #
 # Usage: create-github-releases.sh RELEASE_FILES PROVENANCE_DIR
+#        create-github-releases.sh --check RELEASE_FILES [PROVENANCE_DIR]
+#   --check validates what a run would write and writes nothing (no gh call, no token):
+#   releases.tsv rows are complete, every notes file and every asset of assets.tsv exists
+#   and is not empty, and the provenance bundles are right. A missing PROVENANCE_DIR is
+#   tolerated and said so: a dry run attests nothing. Publish Release runs it in a dry run.
 #   RELEASE_FILES/releases.tsv     tag, title, notes file (relative to RELEASE_FILES)
 #   RELEASE_FILES/provenance.tsv   tag, asset name, subject, subject digest
 #   RELEASE_FILES/assets.tsv       optional: tag, a file (relative to RELEASE_FILES) the
 #                                  release also carries as an asset
 #   PROVENANCE_DIR/<digest>.jsonl  the attest job's bundle for that digest, with the
 #                                  ':' of the digest written as '-'
-# Env: GITHUB_REPOSITORY, GH_TOKEN (contents: write)
+# Env: GITHUB_REPOSITORY, GH_TOKEN (contents: write); --check needs neither
 set -euo pipefail
 shopt -s inherit_errexit
 
-usage="usage: create-github-releases.sh RELEASE_FILES PROVENANCE_DIR"
+usage="usage: create-github-releases.sh RELEASE_FILES PROVENANCE_DIR | --check RELEASE_FILES [PROVENANCE_DIR]"
+check_only=false
+if [ "${1:-}" = --check ]; then check_only=true; shift; fi
 files="${1:?${usage}}"
-bundles="${2:?${usage}}"
-repo="${GITHUB_REPOSITORY:?GITHUB_REPOSITORY required}"
+if [ "$check_only" = true ]; then
+  bundles="${2:-}"
+  repo=""
+else
+  bundles="${2:?${usage}}"
+  repo="${GITHUB_REPOSITORY:?GITHUB_REPOSITORY required}"
+fi
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
@@ -137,7 +149,36 @@ preflight() {
   done 3< "${files}/releases.tsv"
 }
 
+# nonempty FILE WHAT: FILE exists and holds something.
+nonempty() { [ -s "$1" ] || die "$2 $1 is missing or empty"; }
+
+# check_files: --check. What publish_release would write, validated with no write.
+check_files() {
+  local tag title notes n=0 dir
+  nonempty "${files}/releases.tsv" "release list"
+  [ -f "${files}/provenance.tsv" ] || die "${files}/provenance.tsv not found"
+  if [ -n "$bundles" ] && [ -d "$bundles" ]; then
+    preflight
+  else
+    echo "no provenance directory: the provenance bundles are not checked (a dry run attests nothing)"
+  fi
+  while IFS=$'\t' read -r -u 3 tag title notes; do
+    [ -n "$tag" ] && [ -n "$title" ] && [ -n "$notes" ] || die "releases.tsv has an incomplete row"
+    nonempty "${files}/${notes}" "notes file of ${tag}:"
+    dir="${work}/check/${tag}"
+    mkdir -p "$dir"
+    release_assets "$tag" "$dir"
+    for f in "$dir"/*; do
+      [ -e "$f" ] || continue
+      [ -s "$f" ] || die "asset ${f##*/} of ${tag} is empty"
+    done
+    n=$((n + 1))
+  done 3< "${files}/releases.tsv"
+  echo "${n} releases checked, nothing written"
+}
+
 main() {
+  if [ "$check_only" = true ]; then check_files; return; fi
   [ -f "${files}/releases.tsv" ] || die "${files}/releases.tsv not found"
   [ -f "${files}/provenance.tsv" ] || die "${files}/provenance.tsv not found"
   preflight

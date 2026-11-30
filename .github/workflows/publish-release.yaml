@@ -62,10 +62,25 @@
 # attest failure stops before the GitHub Release and "Re-run failed jobs" retries it.
 #
 # The chart and images are public once publish succeeds, before the quickstart runs.
-# If quickstart or release fails, fix the cause and use "Re-run failed jobs": the rerun
-# keeps publish's outputs and only retries the quickstart and the GitHub Release. A new
-# dispatch for the same candidate is refused (its final tag exists). A release that
-# fails the quickstart is fixed forward with the next candidate.
+# If quickstart or release fails for a cause outside the scripts (a flaky runner, an API
+# outage), use "Re-run failed jobs": the rerun keeps publish's outputs and only retries the
+# quickstart and the GitHub Release. A rerun uses the commit of the original run, so it
+# also reruns the scripts as they were; for a failure in a script, merge the fix and
+# dispatch again with resume_run set to the id of the run that published. A new dispatch
+# for the same candidate without it is refused (its final tag exists).
+#   resume      checks that run (.github/scripts/resume-release.sh): a Publish Release run of
+#               this repository on main whose publish and attest jobs succeeded, whose
+#               release-files and provenance artifacts are still kept (30 days) and whose
+#               final tag exists. candidate, quickstart-candidate, publish, attest and
+#               quickstart do not run; release takes that run's release files and provenance,
+#               checks out the release source at the final tag, and runs the scripts of
+#               main, then dispatch and release-status run as after a normal release.
+#               A release already published is left alone, so a resume after a failed
+#               dispatch only dispatches. With dry_run it validates and writes nothing.
+# A release that fails the quickstart is fixed forward with the next candidate.
+# The release job also runs in a dry run: it prepares the release files from the candidate's
+# commit (the CRD schemas, the assets list) and checks them (create-github-releases.sh
+# --check), so a broken release script fails the dry run and not the release.
 name: Publish Release
 
 on:
@@ -81,6 +96,11 @@ on:
         required: true
         default: true
         type: boolean
+      resume_run:
+        description: 'Resume: the run id of an earlier Publish Release run that published but did not finish its GitHub Release or dispatch. Leave empty for a new release.'
+        required: false
+        default: ''
+        type: string
 
 concurrency:
   group: publish-release
@@ -93,11 +113,26 @@ env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
 jobs:
+  # A resume run id that is not a number stops the run before any other job starts.
+  check-inputs:
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Check the resume run id
+        env:
+          RESUME_RUN: ${{ inputs.resume_run }}
+        run: |
+          if ! [[ "${RESUME_RUN}" =~ ^[0-9]*$ ]]; then
+            echo "::error title=resume_run is not a run id::resume_run must be the numeric id of an earlier Publish Release run (the number in its URL), or empty."
+            exit 1
+          fi
+
   # Harbor is reachable only in-cluster, so the candidate is exported on a homelab runner
   # and tested on a hosted one. Publishing then takes the candidate tag fixed here, so a
   # newer candidate that lands meanwhile is not published untested.
   candidate:
-    if: github.ref == 'refs/heads/main'
+    needs: check-inputs
+    if: github.ref == 'refs/heads/main' && inputs.resume_run == ''
     runs-on: homelab-runners
     permissions:
       contents: read
@@ -337,13 +372,52 @@ jobs:
     with:
       chart_version: ${{ needs.publish.outputs.chart_version }}
 
+  # Resume: an earlier run published and tagged a final but its GitHub Release (or the
+  # dispatch after it) did not finish. This validates that run; release then runs, with the
+  # scripts of this run's commit (main) and the earlier run's release files and provenance.
+  resume:
+    needs: check-inputs
+    if: github.ref == 'refs/heads/main' && inputs.resume_run != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read # list the earlier run's jobs and artifacts
+    outputs:
+      chart_version: ${{ steps.resume.outputs.chart_version }}
+    steps:
+      - name: Checkout the release scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - name: Check that the run can be resumed
+        id: resume
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RESUME_RUN: ${{ inputs.resume_run }}
+        run: bash .github/scripts/resume-release.sh "${RESUME_RUN}"
+
+  # Four modes. Normal: after publish, attest and quickstart, writes the GitHub Releases.
+  # Dry run: after publish only, prepares the files at the candidate's commit and checks
+  # them, writes nothing. Resume: after the resume check, writes the GitHub Releases from the
+  # earlier run's files at the final tag. Dry resume: the resume check, then the file check.
   release:
-    needs: [publish, attest, quickstart]
-    if: ${{ !inputs.dry_run }}
+    needs: [candidate, publish, attest, quickstart, resume]
+    if: >-
+      ${{ !cancelled() && (
+      (inputs.resume_run == '' && needs.publish.result == 'success' &&
+        (inputs.dry_run || (needs.attest.result == 'success' && needs.quickstart.result == 'success'))) ||
+      (inputs.resume_run != '' && needs.resume.result == 'success')) }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      actions: read # download the earlier run's artifacts when resuming
+    env:
+      CHART_VERSION: ${{ needs.resume.outputs.chart_version || needs.publish.outputs.chart_version }}
     steps:
+      # The scripts of this run's commit, so a fix merged after the original run is used.
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -354,20 +428,28 @@ jobs:
         with:
           name: release-files
           path: release-files
+          run-id: ${{ inputs.resume_run || github.run_id }}
+          github-token: ${{ github.token }}
 
+      # A dry run attests nothing, so it has no provenance to download.
       - name: Download the provenance
+        if: ${{ inputs.resume_run != '' || !inputs.dry_run }}
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: provenance-*
           merge-multiple: true
           path: provenance
+          run-id: ${{ inputs.resume_run || github.run_id }}
+          github-token: ${{ github.token }}
 
       # The release carries the JSON Schemas of the CRDs it ships, generated from its own
       # source, so an editor or CI validates a crew's manifests offline against this version.
+      # A dry run has no final tag yet: it takes the candidate's commit, the one the tag will
+      # name.
       - name: Check out the release source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: operator-chart-v${{ needs.publish.outputs.chart_version }}
+          ref: ${{ (inputs.dry_run && inputs.resume_run == '') && needs.candidate.outputs.rc_tag || format('operator-chart-v{0}', env.CHART_VERSION) }}
           path: release-source
           sparse-checkout: operator
           persist-credentials: false
@@ -380,11 +462,15 @@ jobs:
           cache: false
 
       - name: Add the CRD schemas to the release files
-        env:
-          CHART_VERSION: ${{ needs.publish.outputs.chart_version }}
         run: bash .github/scripts/write-schema-assets.sh release-files release-source/operator "operator-chart-v${CHART_VERSION}"
 
+      # Validates the notes, the assets and (when there is any) the provenance; writes nothing.
+      - name: Check the release files
+        if: ${{ inputs.dry_run }}
+        run: bash .github/scripts/create-github-releases.sh --check release-files provenance
+
       - name: Create the GitHub Release
+        if: ${{ !inputs.dry_run }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash .github/scripts/create-github-releases.sh release-files provenance
@@ -396,8 +482,8 @@ jobs:
   # with a release bot installation token (contents write on each repository); the job's own token needs nothing.
   # The release status below reports what is still unpublished.
   dispatch:
-    needs: [publish, release]
-    if: ${{ !cancelled() && needs.publish.result == 'success' && (inputs.dry_run || needs.release.result == 'success') }}
+    needs: [publish, resume, release]
+    if: ${{ !cancelled() && needs.release.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -424,7 +510,7 @@ jobs:
           # Empty in a dry run, when the mint step is skipped.
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           DRY_RUN: ${{ inputs.dry_run }}
-          CHART_VERSION: ${{ needs.publish.outputs.chart_version }}
+          CHART_VERSION: ${{ needs.resume.outputs.chart_version || needs.publish.outputs.chart_version }}
         run: |
           status=0
           bash .github/scripts/dispatch-clients.sh | tee dispatch.txt || status=$?
@@ -441,8 +527,8 @@ jobs:
   # and the summary names it; a release is done when scripts/release-status.sh of the
   # umbrella repository exits 0. Runs in a dry run too, showing what is still unpublished.
   release-status:
-    needs: [publish, dispatch]
-    if: ${{ !cancelled() && needs.publish.result == 'success' }}
+    needs: [publish, resume, dispatch]
+    if: ${{ !cancelled() && (needs.publish.result == 'success' || needs.resume.result == 'success') }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
