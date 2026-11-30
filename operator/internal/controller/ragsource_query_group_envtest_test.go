@@ -181,7 +181,7 @@ var _ = Describe("KubemootConfig queryService.engine", func() {
 		Expect(k8sClient.Create(ctx, obj)).NotTo(Succeed())
 	})
 
-	It("reads as python when the field is left out", func() {
+	It("reads as go when the field is left out", func() {
 		obj := newConfig("query-engine-unset", map[string]any{})
 		Expect(k8sClient.Create(ctx, obj)).To(Succeed())
 		DeferCleanup(func() { Expect(client.IgnoreNotFound(k8sClient.Delete(ctx, obj))).To(Succeed()) })
@@ -190,6 +190,6 @@ var _ = Describe("KubemootConfig queryService.engine", func() {
 		Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(obj), got)).To(Succeed())
 		cache := NewConfigCache()
 		cache.Update(got)
-		Expect(cache.GetQueryServiceEngine()).To(Equal(aiv1alpha1.QueryServiceEnginePython))
+		Expect(cache.GetQueryServiceEngine()).To(Equal(aiv1alpha1.QueryServiceEngineGo))
 	})
 })

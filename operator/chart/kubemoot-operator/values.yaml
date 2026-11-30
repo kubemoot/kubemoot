@@ -435,13 +435,13 @@ workspace: {}
   # queryEngine: sqlite   # sqlite | duckdb | none
   # defaultAccess: read
 
-# The RAG query service. Engine python (the default) runs one pod per RAGSource, as before. Engine
-# go runs one Deployment per namespace that serves every RAGSource of the namespace from a registry
-# the operator writes, in far less memory. Setting go moves every RAGSource to it and removes the
-# per-RAGSource pods once the new one is available; setting python moves them back the same way.
-# The Go service reads pgvector only. See docs/reference/ragsource-guide.md.
+# The RAG query service. Engine go (the default) runs one Deployment per namespace that serves
+# every RAGSource of the namespace from a registry the operator writes, in far less memory. Engine
+# python runs one pod per RAGSource, as before, and stays selectable for one more release. Changing
+# the engine moves every RAGSource to the other one and removes the old pods once the new one is
+# available. The Go service reads pgvector only. See docs/reference/ragsource-guide.md.
 queryService:
-  engine: python   # python | go
+  engine: go   # go | python
 
 # Scale-to-zero configuration for KEDA-based agent autoscaling
 scaleToZero:

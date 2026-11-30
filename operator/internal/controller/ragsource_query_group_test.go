@@ -809,6 +809,13 @@ func TestTheAgentsFallbackEndpointFollowsTheEngine(t *testing.T) {
 	cache := NewConfigCache()
 	r := &AgentReconciler{Client: rbacTestClient(t), ConfigCache: cache}
 	got, ok := r.ragQueryEndpointFor(context.Background(), "docs", gqNS)
+	if !ok || got != "http://crew-a-query.crew-a:8000/sources/docs" {
+		t.Errorf("default (go) fallback = %q %v", got, ok)
+	}
+	cache.Update(&kubemootv1alpha1.KubemootConfig{Spec: kubemootv1alpha1.KubemootConfigSpec{
+		QueryService: &kubemootv1alpha1.QueryServiceSettings{Engine: kubemootv1alpha1.QueryServiceEnginePython},
+	}})
+	got, ok = r.ragQueryEndpointFor(context.Background(), "docs", gqNS)
 	if !ok || got != "http://docs-query.crew-a:8000" {
 		t.Errorf("python fallback = %q %v", got, ok)
 	}
@@ -821,7 +828,7 @@ func TestTheAgentsFallbackEndpointFollowsTheEngine(t *testing.T) {
 	}
 }
 
-func TestTheEngineIsPythonUnlessTheConfigSaysGo(t *testing.T) {
+func TestTheEngineIsGoUnlessTheConfigSaysPython(t *testing.T) {
 	var nilCache *ConfigCache
 	cache := NewConfigCache()
 	cases := map[string]kubemootv1alpha1.QueryServiceEngine{
@@ -832,13 +839,13 @@ func TestTheEngineIsPythonUnlessTheConfigSaysGo(t *testing.T) {
 	cache.Update(&kubemootv1alpha1.KubemootConfig{Spec: kubemootv1alpha1.KubemootConfigSpec{QueryService: &kubemootv1alpha1.QueryServiceSettings{Engine: "rust"}}})
 	cases["unknown value"] = cache.GetQueryServiceEngine()
 	for name, got := range cases {
-		if got != kubemootv1alpha1.QueryServiceEnginePython {
-			t.Errorf("%s: engine = %q, want python", name, got)
+		if got != kubemootv1alpha1.QueryServiceEngineGo {
+			t.Errorf("%s: engine = %q, want go", name, got)
 		}
 	}
-	cache.Update(&kubemootv1alpha1.KubemootConfig{Spec: kubemootv1alpha1.KubemootConfigSpec{QueryService: &kubemootv1alpha1.QueryServiceSettings{Engine: kubemootv1alpha1.QueryServiceEngineGo}}})
-	if cache.GetQueryServiceEngine() != kubemootv1alpha1.QueryServiceEngineGo {
-		t.Error("engine go in the config was not honored")
+	cache.Update(&kubemootv1alpha1.KubemootConfig{Spec: kubemootv1alpha1.KubemootConfigSpec{QueryService: &kubemootv1alpha1.QueryServiceSettings{Engine: kubemootv1alpha1.QueryServiceEnginePython}}})
+	if cache.GetQueryServiceEngine() != kubemootv1alpha1.QueryServiceEnginePython {
+		t.Error("engine python in the config was not honored")
 	}
 	if got := NewConfigCache().GetQueryServiceGoImage(); got != FallbackQueryServiceGoImage {
 		t.Errorf("fallback image = %q", got)

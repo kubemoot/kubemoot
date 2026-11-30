@@ -115,19 +115,19 @@ func (c *ConfigCache) GetQueryServiceGoImage() string {
 	return FallbackQueryServiceGoImage
 }
 
-// GetQueryServiceEngine returns the query service engine: python unless the KubemootConfig
-// chooses go. A nil cache, no config and an unknown value all read as python.
+// GetQueryServiceEngine returns the query service engine: go unless the KubemootConfig
+// chooses python. A nil cache, no config and an unknown value all read as go.
 func (c *ConfigCache) GetQueryServiceEngine() kubemootv1alpha1.QueryServiceEngine {
 	if c == nil {
-		return kubemootv1alpha1.QueryServiceEnginePython
+		return kubemootv1alpha1.QueryServiceEngineGo
 	}
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 	if c.config != nil && c.config.Spec.QueryService != nil &&
-		c.config.Spec.QueryService.Engine == kubemootv1alpha1.QueryServiceEngineGo {
-		return kubemootv1alpha1.QueryServiceEngineGo
+		c.config.Spec.QueryService.Engine == kubemootv1alpha1.QueryServiceEnginePython {
+		return kubemootv1alpha1.QueryServiceEnginePython
 	}
-	return kubemootv1alpha1.QueryServiceEnginePython
+	return kubemootv1alpha1.QueryServiceEngineGo
 }
 
 // GetAgentRuntimeImage returns the agent runtime image from config or fallback

@@ -201,12 +201,12 @@ workspace.queryEngine, else the old artifacts.queryEngine, else sqlite.
 {{- end }}
 
 {{/*
-The RAG query service engine, checked: python (the default) or go.
+The RAG query service engine, checked: go (the default) or python.
 */}}
 {{- define "kubemoot-operator.queryServiceEngine" -}}
-{{- $engine := (.Values.queryService | default dict).engine | default "python" -}}
+{{- $engine := (.Values.queryService | default dict).engine | default "go" -}}
 {{- if not (has $engine (list "python" "go")) -}}
-{{- fail (printf "queryService.engine must be python or go, got %q" $engine) -}}
+{{- fail (printf "queryService.engine must be go or python, got %q" $engine) -}}
 {{- end -}}
 {{- $engine -}}
 {{- end }}
