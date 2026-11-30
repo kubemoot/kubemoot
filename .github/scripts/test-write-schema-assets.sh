@@ -35,6 +35,14 @@ bash "${here}/write-schema-assets.sh" "${root}/files" "$operator" "$tag" > /dev/
 check "a second run lists each schema once" "$listed" "$(grep -c 'schemas/' "${root}/files/assets.tsv")"
 check "a second run keeps the dashboard asset" 1 "$(grep -c dashboards/d.json "${root}/files/assets.tsv")"
 
+# Relative paths, as Publish Release passes them: the files directory is relative to the
+# caller, not to the operator directory the generator runs in.
+mkdir -p "${root}/rel/files" && ln -s "$(cd "$operator" && pwd)" "${root}/rel/operator"
+status=0
+(cd "${root}/rel" && bash "${here}/write-schema-assets.sh" files operator "$tag" > /dev/null 2>&1) || status=$?
+check "relative paths work" 0 "$status"
+check "relative paths write the combined schema" 1 "$([ -f "${root}/rel/files/schemas/kubemoot_v1alpha1.json" ] && echo 1 || echo 0)"
+
 # A source without CRDs stops the run and writes nothing.
 mkdir -p "${root}/empty" "${root}/files2"
 status=0
