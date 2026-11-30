@@ -21,12 +21,20 @@ work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 mkdir -p "${work}/bin" "${work}/state"
 
-# Fake gh: `gh run list --workflow FILE --branch main --json status --jq EXPR` applies EXPR
-# with jq to state/FILE.json (the runs as gh returns them, an array of {"status": ...}), or
-# fails with the text of state/FILE.error. A call without those arguments fails, and
-# state/FILE.blank makes it print nothing and succeed.
+# Fake gh. `gh run list --workflow FILE --branch main --json status[,event] --jq EXPR` applies
+# EXPR with jq to state/FILE.json (the runs as gh returns them, newest first, an array of
+# {"status": ..., "event": ...}), or fails with the text of state/FILE.error. A call without
+# those arguments fails, and state/FILE.blank makes it print nothing and succeed.
+# `gh workflow run FILE --ref main -f force_release=true` appends FILE to state/dispatched, or
+# fails when state/dispatch.error exists.
 cat > "${work}/bin/gh" <<EOF2
 #!/usr/bin/env bash
+if [ "\$1 \$2" = "workflow run" ]; then
+  [ ! -f "${work}/state/dispatch.error" ] || { echo "HTTP 403" >&2; exit 1; }
+  case " \$* " in *" --ref main -f force_release=true "*) ;; *) echo "fake gh: want --ref main -f force_release=true" >&2; exit 2 ;; esac
+  echo "\$3" >> "${work}/state/dispatched"
+  exit 0
+fi
 file="" expr="" branch="" json=""
 while [ \$# -gt 0 ]; do
   case "\$1" in
@@ -37,8 +45,9 @@ while [ \$# -gt 0 ]; do
   esac
   shift
 done
-if [ -z "\$expr" ] || [ "\$branch" != main ] || [ "\$json" != status ]; then
-  echo "fake gh: want --branch main --json status --jq EXPR" >&2; exit 2
+case "\$json" in status|status,event) ;; *) json="" ;; esac
+if [ -z "\$expr" ] || [ "\$branch" != main ] || [ -z "\$json" ]; then
+  echo "fake gh: want --branch main --json status[,event] --jq EXPR" >&2; exit 2
 fi
 if [ -f "${work}/state/\${file}.error" ]; then cat "${work}/state/\${file}.error" >&2; exit 1; fi
 [ ! -f "${work}/state/\${file}.blank" ] || exit 0
@@ -46,17 +55,34 @@ jq -r "\${expr}" "${work}/state/\${file}.json"
 EOF2
 chmod +x "${work}/bin/gh"
 
-reset() { rm -rf "${work:?}"/state/* "${work}/held.txt"; }
+reset() { rm -rf "${work:?}"/state/* "${work}/held.txt"; clear_tags; }
 held_line() {
   echo "$1 0.1.0-rc.2: 3 commit(s) after abc123 touch its sources; build it: gh workflow run release-$1.yaml -f force_release=true" >> "${work}/held.txt"
 }
-# statuses COMPONENT [STATUS...]: the runs of the component's release workflow; no STATUS is
-# a workflow that has never run.
+# statuses COMPONENT [STATUS[:EVENT]...]: the runs of the component's release workflow, newest
+# first (EVENT defaults to push); no STATUS is a workflow that has never run.
 statuses() {
-  if [ $# -eq 1 ]; then echo '[]'; else printf '%s\n' "${@:2}" | jq -R '{status: .}' | jq -s .; fi \
-    > "${work}/state/release-$1.yaml.json"
+  if [ $# -eq 1 ]; then echo '[]'; else
+    printf '%s\n' "${@:2}" | jq -R 'split(":") | {status: .[0], event: (.[1] // "push")}' | jq -s .
+  fi > "${work}/state/release-$1.yaml.json"
 }
-run() { PATH="${work}/bin:${PATH}" GH_REPO=o/r bash "$script" "${work}/held.txt" >"${work}/out" 2>&1 && echo 0 || echo $?; }
+
+# The remote the script reads tags from: a bare repository and a clone of it, where the script
+# runs. tag COMPONENT VERSION pushes COMPONENT-vVERSION to the remote (the operator's tag is
+# vVERSION).
+git init -q --bare "${work}/origin.git"
+git init -q "${work}/clone"
+git -C "${work}/clone" remote add origin "${work}/origin.git"
+git -C "${work}/clone" -c user.name=t -c user.email=t@t commit -q --allow-empty -m init
+tag() {
+  local name="$1-v$2"
+  [ "$1" != kubemoot-operator ] || name="v$2"
+  git -C "${work}/clone" tag "$name" HEAD
+  git -C "${work}/clone" push -q origin "refs/tags/${name}"
+}
+clear_tags() { git -C "${work}/clone" tag -l | xargs -r git -C "${work}/clone" tag -d >/dev/null; git -C "${work}/origin.git" tag -l | xargs -r git -C "${work}/origin.git" tag -d >/dev/null; }
+run() { (cd "${work}/clone" && PATH="${work}/bin:${PATH}" GH_REPO=o/r bash "$script" "${work}/held.txt" >"${work}/out" 2>&1) && echo 0 || echo $?; }
+dispatched() { cat "${work}/state/dispatched" 2>/dev/null || true; }
 
 reset
 held_line dashboard; statuses dashboard in_progress completed
@@ -64,8 +90,9 @@ check "a component whose release is running is a wait" 0 "$(run)"
 check "the wait is a notice naming the component" 1 "$(grep -c '^::notice title=Operator chart waits for dashboard::' "${work}/out")"
 
 reset
-held_line dashboard; statuses dashboard completed completed
-check "a component with no release running fails the job" 1 "$(run)"
+held_line dashboard; statuses dashboard completed:workflow_dispatch completed
+check "a component with no release running, after a forced release that did not clear the hold, fails the job" 1 "$(run)"
+check "and dispatches nothing" "" "$(dispatched)"
 check "the error names the component" 1 "$(grep -c '^::error title=Operator chart held: dashboard::' "${work}/out")"
 check "the error carries the recovery command" 1 "$(grep -c 'Recover: gh workflow run release-dashboard.yaml -f force_release=true' "${work}/out")"
 
@@ -75,12 +102,47 @@ check "a queued release is a wait" 0 "$(run)"
 
 reset
 held_line dashboard; statuses dashboard
-check "a workflow with no runs at all fails the job" 1 "$(run)"
-check "and is reported as nothing running" 1 "$(grep -c '^::error title=Operator chart held: dashboard::No release-dashboard.yaml run is running' "${work}/out")"
+check "a workflow with no runs at all is dispatched" 0 "$(run)"
+check "the release is dispatched with force_release" "release-dashboard.yaml" "$(dispatched)"
+check "the dispatch is a notice naming the component" 1 "$(grep -c '^::notice title=Operator chart dispatched dashboard::' "${work}/out")"
+
+reset
+held_line dashboard; statuses dashboard completed completed
+check "a component whose last run built nothing is dispatched, not failed" 0 "$(run)"
+check "and the dispatch names its workflow" "release-dashboard.yaml" "$(dispatched)"
+
+reset
+held_line dashboard; statuses dashboard completed:workflow_dispatch completed
+tag dashboard 0.1.0-rc.2; tag dashboard 0.1.0-rc.10
+check "a candidate tag newer than the held one means the plan was stale: a wait" 0 "$(run)"
+check "the wait names the newer candidate (rc.10 sorts above rc.2)" 1 "$(grep -c '^::notice title=Operator chart waits for dashboard::dashboard 0.1.0-rc.10 was tagged after' "${work}/out")"
+check "a stale plan dispatches nothing" "" "$(dispatched)"
+
+reset
+held_line dashboard; statuses dashboard completed:workflow_dispatch completed
+tag dashboard 0.1.0-rc.2; tag dashboard 0.1.0-rc.1
+check "the held version being the newest tag is not newer" 1 "$(run)"
+
+reset
+held_line kubemoot-operator; statuses kubemoot-operator completed:workflow_dispatch
+tag kubemoot-operator 0.1.0-rc.3
+check "the operator's candidate tag has no component prefix" 0 "$(run)"
+
+reset
+held_line dashboard; statuses dashboard completed completed; touch "${work}/state/dispatch.error"
+check "a dispatch that is refused fails the job with the recovery command" 1 "$(run)"
+check "and says so" 1 "$(grep -c 'Recover: gh workflow run release-dashboard.yaml -f force_release=true' "${work}/out")"
+
+reset
+held_line dashboard; statuses dashboard completed completed
+rm -rf "${work}/origin.git"
+check "tags that cannot be read from the remote fail the job" 1 "$(run)"
+check "and the error says so" 1 "$(grep -c 'Could not read the tags of dashboard' "${work}/out")"
+git init -q --bare "${work}/origin.git"
 
 reset
 held_line dashboard; held_line indexer
-statuses dashboard in_progress; statuses indexer completed
+statuses dashboard in_progress; statuses indexer completed:workflow_dispatch
 check "one stuck component among waiting ones fails the job" 1 "$(run)"
 check "only the stuck component is an error" 1 "$(grep -c '^::error' "${work}/out")"
 check "the waiting one is a notice" 1 "$(grep -c '^::notice' "${work}/out")"
@@ -104,13 +166,13 @@ reset
 check "an empty file is nothing held" 0 "$(run)"
 
 reset
-held_line dashboard; statuses dashboard completed
+held_line dashboard; statuses dashboard completed:workflow_dispatch
 summary="${work}/summary.md"
-PATH="${work}/bin:${PATH}" GH_REPO=o/r GITHUB_STEP_SUMMARY="$summary" bash "$script" "${work}/held.txt" >/dev/null 2>&1 || true
+(cd "${work}/clone" && PATH="${work}/bin:${PATH}" GH_REPO=o/r GITHUB_STEP_SUMMARY="$summary" bash "$script" "${work}/held.txt" >/dev/null 2>&1) || true
 check "the report goes to the step summary as plain markdown" 1 "$(grep -c '^- \*\*Operator chart held: dashboard\*\*: No release-dashboard.yaml run' "$summary")"
 check "the summary holds no workflow command" 0 "$(grep -c '^::' "$summary")"
 
-check "a missing file is a usage error" 64 "$(PATH="${work}/bin:${PATH}" GH_REPO=o/r bash "$script" "${work}/absent" >/dev/null 2>&1 && echo 0 || echo $?)"
+check "a missing file is a usage error" 64 "$(cd "${work}/clone" && PATH="${work}/bin:${PATH}" GH_REPO=o/r bash "$script" "${work}/absent" >/dev/null 2>&1 && echo 0 || echo $?)"
 
 # Runners without gh read the runs from the REST API with curl.
 cat > "${work}/bin/curl" <<EOF2
@@ -122,13 +184,13 @@ jq -c '[.[] | {status: .status, head_commit: {message: "x"}}]' "${work}/state/\$
 printf ']}'
 EOF2
 chmod +x "${work}/bin/curl"
-api_run() { PATH="${work}/bin:${PATH}" GH_REPO=o/r GH_TOKEN=t HELD_CHART_USE_API=1 bash "$script" "${work}/held.txt" >"${work}/out" 2>&1 && echo 0 || echo $?; }
+api_run() { (cd "${work}/clone" && PATH="${work}/bin:${PATH}" GH_REPO=o/r GH_TOKEN=t HELD_CHART_USE_API=1 bash "$script" "${work}/held.txt" >"${work}/out" 2>&1) && echo 0 || echo $?; }
 reset; held_line dashboard; statuses dashboard in_progress completed
 check "without gh, a running release read from the API is a wait" 0 "$(api_run)"
-reset; held_line dashboard; statuses dashboard completed completed
+reset; held_line dashboard; statuses dashboard completed:workflow_dispatch completed
 check "without gh, no running release read from the API fails the job" 1 "$(api_run)"
-reset; held_line dashboard; statuses dashboard
-check "without gh, zero runs is not running" 1 "$(api_run)"
+reset; held_line dashboard; statuses dashboard completed:workflow_dispatch
+check "without gh, zero other runs is not running" 1 "$(api_run)"
 reset; held_line nosuch
 check "without gh, an unreadable API answer fails the job" 1 "$(api_run)"
 
