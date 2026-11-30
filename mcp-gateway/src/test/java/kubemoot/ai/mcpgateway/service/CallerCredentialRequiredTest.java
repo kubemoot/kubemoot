@@ -722,15 +722,24 @@ class CallerCredentialRequiredTest {
         JsonNode id = request.get("id");
         if (id == null || id.isNull()) {
             reply(exchange, 202, "application/json", "");
-        } else if (!isExpert && "tools/call".equals(method) && searchMissingToolResultText != null) {
+        } else if (!isExpert && "tools/call".equals(method)) {
+            answerSearchCall(exchange, id, method);
+        } else {
+            answer(exchange, id, method, isExpert);
+        }
+    }
+
+    /** The Search endpoint's answer to a tool call: the scripted missing-tool reply, or the normal answer. */
+    private void answerSearchCall(HttpExchange exchange, JsonNode id, String method) throws IOException {
+        if (searchMissingToolResultText != null) {
             reply(exchange, 200, "application/json", mapper.writeValueAsString(Map.of("jsonrpc", "2.0", "id", id,
                 "result", Map.of("isError", true,
                     "content", List.of(Map.of("type", "text", "text", searchMissingToolResultText))))));
-        } else if (!isExpert && "tools/call".equals(method) && !searchKnowsTool) {
+        } else if (!searchKnowsTool) {
             reply(exchange, 200, "application/json", mapper.writeValueAsString(Map.of("jsonrpc", "2.0", "id", id,
                 "error", Map.of("code", -32602, "message", "Unknown tool"))));
         } else {
-            answer(exchange, id, method, isExpert);
+            answer(exchange, id, method, false);
         }
     }
 
