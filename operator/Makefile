@@ -116,6 +116,14 @@ vet: ## Run go vet against code.
 test: manifests generate fmt vet setup-envtest ## Run tests.
 	KUBEBUILDER_ASSETS="$(shell $(ENVTEST) use $(ENVTEST_K8S_VERSION) --bin-dir $(LOCALBIN) -p path)" go test ./... -coverprofile cover.out
 
+.PHONY: test-short
+test-short: manifests generate fmt vet ## Run the short tests only (go test -short): what pull requests and main run; medium and long tests skip.
+	go test -short ./...
+
+.PHONY: test-medium
+test-medium: manifests generate fmt vet ## Run every test except the envtest suite (TestControllers): the short and medium tests, no API server binary needed.
+	go test -count=1 ./... -skip '^TestControllers$$'
+
 .PHONY: lint
 lint: golangci-lint ## Run golangci-lint linter
 	$(GOLANGCI_LINT) run

@@ -102,6 +102,9 @@ func baoRig(t *testing.T) rig {
 }
 
 func TestStoreContract(t *testing.T) {
+	if testing.Short() {
+		t.Skip("medium: 10s, runs the store contract against an in-process NATS with real time-to-live expiry")
+	}
 	cases := map[string]func(*testing.T, rig){
 		"round trip":                   contractRoundTrip,
 		"compare and swap":             contractCAS,

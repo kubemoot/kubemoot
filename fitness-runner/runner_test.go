@@ -49,6 +49,9 @@ func TestWaitForReady_ImmediateSuccess(t *testing.T) {
 }
 
 func TestWaitForReady_BecomesReadyAfterRetries(t *testing.T) {
+	if testing.Short() {
+		t.Skip("medium: 6s, real retry intervals")
+	}
 	var calls atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/ready" {
@@ -77,6 +80,9 @@ func TestWaitForReady_BecomesReadyAfterRetries(t *testing.T) {
 }
 
 func TestWaitForReady_Timeout(t *testing.T) {
+	if testing.Short() {
+		t.Skip("medium: 5s, waits out the timeout")
+	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusServiceUnavailable)
 	}))

@@ -211,6 +211,9 @@ func TestPlanBatchesOneDocumentKeepsGatedCounts(t *testing.T) {
 }
 
 func TestJudgeBatchesDispatchesEachDocumentAndZeroesANoVerdict(t *testing.T) {
+	if testing.Short() {
+		t.Skip("medium: 9s, waits on real judge batch timing")
+	}
 	srv, _ := judgeServer(t,
 		verdictStream(`{"scores":[{"index":0,"score":1.0},{"index":1,"score":0.5,"fabrication":true}],"total":2}`),
 		verdictStream(`{"scores":[],"total":0}`)) // no verdict, on every retry

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# tier: medium (about 8 s: waits on real clocks)
 # Tests for the pure helpers in lib-ask.sh.
 # Usage: bash k8s/tests/ask.test.sh   (exit 0 = all passed)
 set -euo pipefail

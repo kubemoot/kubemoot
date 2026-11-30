@@ -306,6 +306,9 @@ func TestAHungUpCallerKillsTheCommand(t *testing.T) {
 }
 
 func TestAStuckTurnDoesNotBlockASecondOne(t *testing.T) {
+	if testing.Short() {
+		t.Skip("medium: 3s, waits on a stuck turn")
+	}
 	script := `if [ "$Q" = stuck ]; then sleep 60; else echo fast; fi`
 	s, ts := newTestServer(t, Config{Argv: sh(script), Env: []string{"Q={{question}}"}, MaxConcurrent: 2}, testEnv)
 	stuckDone := make(chan struct{})

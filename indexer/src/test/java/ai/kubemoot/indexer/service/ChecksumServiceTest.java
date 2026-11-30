@@ -4,6 +4,7 @@ import ai.kubemoot.indexer.config.IndexerConfig;
 import ai.kubemoot.indexer.testsupport.StubHttpServer;
 import ai.kubemoot.indexer.testsupport.StubHttpServer.Reply;
 import org.eclipse.jgit.api.Git;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.web.reactive.function.client.WebClient;
@@ -26,6 +27,7 @@ import static org.mockito.Mockito.when;
  * a local HTTP stub or a local git repository. The S3 source has no checksum yet and
  * the nats-kv source reads the environment, so neither is exercised against a remote.
  */
+@Tag("medium")
 class ChecksumServiceTest {
 
     private ChecksumService newService(IndexerConfig config) {

@@ -1,5 +1,6 @@
 # Kubemoot Smoke Test Job
-# Quick tests (~2 min) - run after deployments
+# Quick tests - run after deployments. Short tier by default (seconds, no model call);
+# SMOKE_TIER=medium also asks a crew real questions (the Staging workflow and on demand).
 # Usage: k8s/tests/job/run.sh smoke   (resolves the test-runner image from the git tags)
 #        kubectl logs -f job/kubemoot-test-smoke -n kubemoot
 ---
@@ -24,6 +25,8 @@ spec:
           env:
             - name: SMOKE_CREW  # optional <namespace>/<crew> to ask; the workflow fills it in
               value: ""
+            - name: SMOKE_TIER  # short: operator, CRDs, ModelServers, KubemootConfig, no model call; medium: also asks a crew (Staging)
+              value: "short"
             - name: TIME_SCALE_REQUIRED  # the Job fails rather than guess the time scale when KubemootConfig cannot be read
               value: "true"
           command: ["/bin/bash", "-c"]

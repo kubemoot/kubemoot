@@ -2,6 +2,7 @@ package ai.kubemoot.agent.rag;
 
 import ai.kubemoot.agent.config.AgentProperties;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -16,6 +17,7 @@ import static org.junit.jupiter.api.Assertions.*;
  * Since ResumeSearchClient uses java.net.http.HttpClient internally, we test
  * error handling and graceful degradation by pointing at unreachable endpoints.
  */
+@Tag("medium")
 class ResumeSearchClientTest {
 
     private final ObjectMapper mapper = new ObjectMapper();

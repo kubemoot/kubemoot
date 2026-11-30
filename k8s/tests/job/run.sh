@@ -5,7 +5,7 @@
 # test-runner:0.0.0; this script resolves the latest released test-runner from the git
 # tags (fetch them first), or takes TEST_RUNNER=X.Y.Z, and replaces the previous run.
 #
-# Usage: k8s/tests/job/run.sh smoke|all [--print]
+# Usage: [SMOKE_TIER=medium] k8s/tests/job/run.sh smoke|all [--print]
 #   --print  print the resolved Job manifest instead of creating it
 # Logs:  kubectl logs -f job/kubemoot-test-<suite> -n kubemoot
 set -euo pipefail
@@ -26,6 +26,13 @@ if ! [[ "${tag}" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ ]]; then
   exit 1
 fi
 manifest="$(sed "s#test-runner:0\.0\.0#test-runner:${tag}#" "${dir}/job-${suite}.yaml")"
+# The smoke test runs at the short tier unless SMOKE_TIER=medium asks it to question a crew too.
+tier="${SMOKE_TIER:-short}"
+case "${tier}" in
+  short | medium) ;;
+  *) echo "ERROR: SMOKE_TIER must be short or medium, got [${tier}]" >&2; exit 2 ;;
+esac
+manifest="$(sed -e "/name: SMOKE_TIER/{n;s#value: \".*\"#value: \"${tier}\"#}" <<<"${manifest}")"
 
 if [ "${2:-}" = "--print" ]; then
   printf '%s\n' "${manifest}"

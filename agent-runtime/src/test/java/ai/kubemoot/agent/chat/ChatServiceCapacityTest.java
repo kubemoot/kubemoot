@@ -25,6 +25,7 @@ import dev.langchain4j.model.chat.response.ChatResponse;
 import dev.langchain4j.model.chat.response.StreamingChatResponseHandler;
 import dev.langchain4j.model.output.TokenUsage;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
@@ -48,6 +49,7 @@ import static org.mockito.Mockito.*;
  * when the cluster is busy, and the model-too-large refusal. The scheduler
  * (ServerSelector) is mocked; ChatService's placement logic is real.
  */
+@Tag("medium")
 class ChatServiceCapacityTest {
 
     /** The bound (preferred) model in ChatServiceToolLoopTest.stubProperties. */
