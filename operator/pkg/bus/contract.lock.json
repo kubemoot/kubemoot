@@ -1679,9 +1679,6 @@
         "additionalProperties": "false"
       }
     },
-    "model-calibration.json#/acceleratorCount": {
-      "type": "integer"
-    },
     "model-calibration.json#/build": {
       "type": "string",
       "required": true
@@ -1754,9 +1751,6 @@
     "model-calibration.json#/samples[]/server": {
       "type": "string",
       "required": true
-    },
-    "model-calibration.json#/tensorParallelSize": {
-      "type": "integer"
     },
     "model-demand.json#": {
       "type": "object"

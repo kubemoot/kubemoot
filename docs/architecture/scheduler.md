@@ -655,11 +655,11 @@ reuses nothing. An entry keeps its most recent samples (at most 20, oldest out f
 with the id of its measurement (server, model, measured-at); each figure is the mean over the
 samples that measured it, with its own count (`loadCount`, `generationCount`, `promptCount`).
 A sample whose id is already in the entry is not added, so a restart cannot count a
-calibration twice. The entry also records how the model was served: engine type and version,
-tensor-parallel size, maximum context and accelerator count. The context comes from the
-catalog; the tensor-parallel size and accelerator count come from the ModelServer annotations
-`kubemoot.ai/tensor-parallel-size` and `kubemoot.ai/accelerator-count` (zero when absent). A
-sample measured under another setup replaces the entry instead of being averaged into it.
+calibration twice. The entry also records how the model was served, and a restore compares
+exactly this: the engine type, the engine version and the maximum context (from the catalog,
+else the server's reported context). The status reports no tensor-parallel size or accelerator
+count, so they are not recorded or compared. A sample measured under another setup replaces the
+entry instead of being averaged into it.
 Writes are compare-and-set with jittered retries, the way the model quality evidence is
 written. The bucket has no expiry and is kept by build and class, never by server.
 

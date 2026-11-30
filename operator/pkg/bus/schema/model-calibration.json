@@ -1,7 +1,7 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "ModelCalibration",
-  "description": "An entry in the kubemoot_model_calibration bucket: what one model build was measured to cost on one class of accelerator. Key: <build id>.<accelerator class>, each escaped as a key token. It is kept by build and class, never by server, so it survives an accelerator leaving and a returning accelerator of the same class serving the same build is not measured again. The entry also says how it was served (engine, version, tensor-parallel size, maximum context, accelerator count): a restore uses it only when all match.",
+  "description": "An entry in the kubemoot_model_calibration bucket: what one model build was measured to cost on one class of accelerator. Key: <build id>.<accelerator class>, each escaped as a key token. It is kept by build and class, never by server, so it survives an accelerator leaving and a returning accelerator of the same class serving the same build is not measured again. The entry also says how it was served (engine, version, maximum context): a restore uses it only when all match.",
   "type": "object",
   "required": [
     "build",
@@ -26,17 +26,9 @@
       "type": "string",
       "description": "The engine version it was measured on; absent when the server reported none."
     },
-    "tensorParallelSize": {
-      "type": "integer",
-      "description": "The tensor-parallel size the model was served with; 0 or absent when not reported."
-    },
     "maxContext": {
       "type": "integer",
       "description": "The maximum context, in tokens, the model was served with; 0 or absent when not reported."
-    },
-    "acceleratorCount": {
-      "type": "integer",
-      "description": "How many accelerators served the model; 0 or absent when not reported."
     },
     "loadSeconds": {
       "type": "number",

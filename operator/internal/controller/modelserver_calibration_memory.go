@@ -26,7 +26,6 @@ import (
 	"context"
 	"fmt"
 	"math"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -64,32 +63,13 @@ func catalogBuildOf(p *aiv1alpha1.ModelServer, model string) string {
 	return ""
 }
 
-const (
-	// annotationTensorParallel and annotationAcceleratorCount say how the model is spread over
-	// accelerators when the status cannot: a stored calibration is restored only for the same.
-	annotationTensorParallel   = "kubemoot.ai/tensor-parallel-size"
-	annotationAcceleratorCount = "kubemoot.ai/accelerator-count"
-)
-
-// setupOf is how the server serves the model: its engine and version, the tensor-parallel size
-// and accelerator count the server declares (zero when it does not), and the context the catalog
-// (else the server) reports. A stored calibration is restored only for an identical setup.
+// setupOf is how the server serves the model: its engine and version, and the context the catalog
+// (else the server) reports. Only what the operator reads is compared; the status carries no
+// tensor-parallel size or accelerator count. A stored calibration is restored only for an identical setup.
 func setupOf(p *aiv1alpha1.ModelServer, model string) calibrationstore.Setup {
 	return calibrationstore.Setup{
-		Engine: string(p.Spec.Type), EngineVersion: engineVersion(p),
-		TensorParallelSize: annotationInt(p, annotationTensorParallel),
-		AcceleratorCount:   annotationInt(p, annotationAcceleratorCount),
-		MaxContext:         maxContextOf(p, model),
+		Engine: string(p.Spec.Type), EngineVersion: engineVersion(p), MaxContext: maxContextOf(p, model),
 	}
-}
-
-// annotationInt is a whole-number annotation of the server; 0 when absent or not a number.
-func annotationInt(p *aiv1alpha1.ModelServer, key string) int64 {
-	n, err := strconv.ParseInt(strings.TrimSpace(p.Annotations[key]), 10, 64)
-	if err != nil || n < 0 {
-		return 0
-	}
-	return n
 }
 
 // maxContextOf is the context window, in tokens, the catalog gives the model, else the one the
