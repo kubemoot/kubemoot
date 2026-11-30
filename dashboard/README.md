@@ -72,12 +72,21 @@ helm install kubemoot-dashboard ./charts/kubemoot-dashboard \
   --create-namespace
 ```
 
-### Docker
+### Image
+
+The image is built with Paketo buildpacks (Node.js), not a Dockerfile. The build-time variables are in
+`buildpacks.env`; the Node Start buildpack runs `server.js`, which loads the built server. The type check, lint, tests and build run in the CI
+validate job before the image build. To build and run it locally with
+[`pack`](https://buildpacks.io/docs/tools/pack/):
 
 ```bash
-docker build -t kubemoot-dashboard .
+pack build kubemoot-dashboard --builder paketobuildpacks/ubuntu-noble-builder \
+  --run-image paketobuildpacks/ubuntu-noble-run --env-file buildpacks.env
 docker run -p 3000:3000 kubemoot-dashboard
 ```
+
+The container runs as the run image's user (`cnb`, 1002:1001) from `/workspace`. The chart keeps the root
+file system read-only and mounts a writable `/tmp`.
 
 ## API Endpoints
 

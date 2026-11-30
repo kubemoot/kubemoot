@@ -40,7 +40,7 @@ one.
 
 - Go 1.27+ (operator, Go components)
 - Java 25+ with Gradle (agent runtime, indexer, MCP gateway)
-- Node.js 26+ (dashboard)
+- Node.js 24+ (dashboard)
 - `kubectl` and `helm` (v3.8+, for OCI charts)
 - Access to a Kubernetes cluster; `kind` works for the quickstart
 

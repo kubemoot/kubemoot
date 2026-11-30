@@ -26,7 +26,6 @@ updates:
   - package-ecosystem: docker
     directories:
       - "/arc-runner-image"
-      - "/dashboard"
       - "/k8s/tests"
       - "/query-service"
     schedule:
