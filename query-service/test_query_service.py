@@ -546,6 +546,14 @@ class SimilarityQueryTest(unittest.TestCase):
         )
         self.assertEqual(params, [embedding, embedding, 0.5, embedding, 4])
 
+    def test_a_threshold_of_zero_still_filters(self):
+        # 0 is a floor like any other (it drops negative scores), not "unset"; the Go query
+        # service treats 0 the same way.
+        statement, params = self.run_query(top_k=4, threshold=0.0)
+        embedding = "[0.1,0.2]"
+        self.assertIn("WHERE 1 - (embedding <=> %s::vector) >= %s", statement)
+        self.assertEqual(params, [embedding, embedding, 0.0, embedding, 4])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -102,6 +102,22 @@ func TestRAGSourceEnvRendering(t *testing.T) {
 		absent(t, env, "KUBEMOOT_RAG_SOURCES_0__TOP_K")
 	})
 
+	t.Run("a threshold is passed through as set", func(t *testing.T) {
+		env := render(agent(kubemootv1alpha1.RAGSourceRef{Name: ragTextbook, TopK: 3, Threshold: "0.35"}))
+		want(t, env, "KUBEMOOT_RAG_SOURCES_0__THRESHOLD", "0.35")
+		want(t, env, "KUBEMOOT_RAG_SOURCES_0__TOP_K", "3")
+	})
+
+	t.Run("a threshold of 0 is a set value and is passed through", func(t *testing.T) {
+		env := render(agent(kubemootv1alpha1.RAGSourceRef{Name: ragTextbook, Threshold: "0"}))
+		want(t, env, "KUBEMOOT_RAG_SOURCES_0__THRESHOLD", "0")
+	})
+
+	t.Run("no threshold emits no THRESHOLD so the query service applies no floor", func(t *testing.T) {
+		env := render(agent(kubemootv1alpha1.RAGSourceRef{Name: ragTextbook, TopK: 3}))
+		absent(t, env, "KUBEMOOT_RAG_SOURCES_0__THRESHOLD")
+	})
+
 	t.Run("higher priority comes first; equals keep their declared order", func(t *testing.T) {
 		env := render(agent(
 			kubemootv1alpha1.RAGSourceRef{Name: ragLow, TopK: 1},

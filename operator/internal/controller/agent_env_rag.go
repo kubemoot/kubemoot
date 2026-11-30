@@ -29,7 +29,7 @@ const defaultQueryServicePort int32 = 8000
 // query and is left out.
 func (r *AgentReconciler) ragSourceEnvVars(ctx context.Context, agent *kubemootv1alpha1.Agent) []corev1.EnvVar {
 	targets := r.ragQueryTargets(ctx, agent)
-	env := make([]corev1.EnvVar, 0, 3*len(targets))
+	env := make([]corev1.EnvVar, 0, 4*len(targets))
 	for i, t := range targets {
 		env = append(env, ragSourceEnv(i, t.Ref, t.Endpoint)...)
 	}
@@ -67,7 +67,8 @@ func byPriority(refs []kubemootv1alpha1.RAGSourceRef) []kubemootv1alpha1.RAGSour
 // ragSourceEnv renders one kubemoot.rag-sources[i] entry. SmallRye maps an indexed list
 // from env only as KUBEMOOT_RAG_SOURCES_<i>__<FIELD>, with a double underscore after the
 // index; the single-underscore form maps to nothing. TOP_K is emitted only when positive:
-// the runtime skips a source whose topK is 0 and defaults an absent one.
+// the runtime skips a source whose topK is 0 and defaults an absent one. THRESHOLD is
+// emitted only when set: the runtime sends the query service no floor for an absent one.
 func ragSourceEnv(i int, ref kubemootv1alpha1.RAGSourceRef, endpoint string) []corev1.EnvVar {
 	prefix := fmt.Sprintf("KUBEMOOT_RAG_SOURCES_%d__", i)
 	env := []corev1.EnvVar{
@@ -76,6 +77,9 @@ func ragSourceEnv(i int, ref kubemootv1alpha1.RAGSourceRef, endpoint string) []c
 	}
 	if ref.TopK > 0 {
 		env = append(env, corev1.EnvVar{Name: prefix + "TOP_K", Value: fmt.Sprintf("%d", ref.TopK)})
+	}
+	if ref.Threshold != "" {
+		env = append(env, corev1.EnvVar{Name: prefix + "THRESHOLD", Value: ref.Threshold})
 	}
 	return env
 }

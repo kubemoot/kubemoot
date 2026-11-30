@@ -463,6 +463,9 @@ public interface AgentProperties {
 
         @WithDefault("5")
         int topK();
+
+        /** Minimum similarity (0 to 1) a chunk needs; the query service drops lower scores. Absent sends no floor. */
+        Optional<Double> threshold();
     }
 
     interface McpServer {

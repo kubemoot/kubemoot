@@ -601,6 +601,7 @@ With `ragSources`, the agent runtime:
 2. On each chat message, queries all RAG sources with the user's question
 3. Injects retrieved context into the system prompt before calling the LLM
 4. Skips sources with `topK <= 0`
+5. Sends the binding's optional `threshold` (a minimum similarity from 0 to 1) with the query when one is set, so weak chunks never reach the prompt; when it leaves nothing, the prompt says no documentation matched. See [Agent: ragSources](../agent/#ragsources-threshold)
 
 ### What the prompt receives per chunk
 

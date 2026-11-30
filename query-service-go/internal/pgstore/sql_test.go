@@ -34,6 +34,21 @@ func TestSearchSQLWithAThreshold(t *testing.T) {
 	}
 }
 
+// A threshold of 0 is a floor like any other (it drops negative scores), not "unset"; the
+// Python query service treats 0 the same way.
+func TestSearchSQLWithAThresholdOfZeroStillFilters(t *testing.T) {
+	th := 0.0
+	sql, args := SearchSQL("data_docs", []float64{1}, 3, &th)
+	want := `SELECT content, metadata, 1 - (embedding <=> $1::vector) AS score FROM "data_docs" ` +
+		`WHERE 1 - (embedding <=> $1::vector) >= $2 ORDER BY embedding <=> $1::vector LIMIT $3`
+	if sql != want {
+		t.Errorf("sql\n got %s\nwant %s", sql, want)
+	}
+	if !reflect.DeepEqual(args, []any{"[1]", 0.0, int64(3)}) {
+		t.Errorf("args %#v", args)
+	}
+}
+
 func TestTableNamesAreQuoted(t *testing.T) {
 	cases := map[string]string{
 		"data_plain":            `"data_plain"`,
