@@ -203,30 +203,38 @@ public class CallPlanner implements CallPlacement {
             demand.intend(threadId, candidates);
             demand.recordSelection(candidates);
         }
-        Optional<Placement> plan = planner.get();
-        if (plan.isEmpty()) {
-            return;
-        }
-        Placement p = plan.get();
+        planner.get().ifPresent(p -> {
+            if (hold(threadId, selectedAtMs, p)) {
+                startPlannedLoad(threadId, p);
+            }
+        });
+    }
+
+    /**
+     * Holds {@code p} for the thread's first call; false, with its claim released, when the
+     * first call started, the agent stood aside, or the thread ended while the plan was made
+     * or while it was being held (nobody would take it, and its claim would keep another model
+     * from loading on its server).
+     */
+    private boolean hold(String threadId, long selectedAtMs, Placement p) {
         if (isSettledSince(threadId, selectedAtMs)) {
-            // The first call started, or the agent stood aside, while this plan was made.
             tickets.release(p.pick().ticket());
-            return;
+            return false;
         }
         ScheduledFuture<?> expiry = timers.schedule(() -> release(threadId), HOLD_TTL.toMillis(), TimeUnit.MILLISECONDS);
-        Held previous = held.put(threadId, new Held(p, expiry));
+        Held mine = new Held(p, expiry);
+        Held previous = held.put(threadId, mine);
         if (previous != null) {
             drop(previous);
         }
-        if (isSettledSince(threadId, selectedAtMs)) {
-            // The call took over placement between the check above and the hold: nobody will
-            // take this plan, and its claim would keep another model from loading on its server.
-            Held mine = held.get(threadId);
-            if (mine != null && mine.placement() == p && held.remove(threadId, mine)) {
-                drop(mine);
-            }
-            return;
+        if (isSettledSince(threadId, selectedAtMs) && held.remove(threadId, mine)) {
+            drop(mine);
+            return false;
         }
+        return true;
+    }
+
+    private void startPlannedLoad(String threadId, Placement p) {
         if (p.coldLoad()) {
             selector.driverFor(p.pick().server()).warm(p.pick().server(), p.model(), p.pick().ticket().ticketId());
         }
