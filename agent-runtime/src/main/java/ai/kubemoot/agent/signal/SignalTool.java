@@ -81,6 +81,8 @@ public final class SignalTool {
         var answer = MAPPER.createObjectNode().put("recorded", call.kind());
         if (call.effect() == SignalEffect.QUESTION) {
             answer.put(TO, call.to()).put("next", "the agent rechecks and answers; you are then asked to signal again");
+        } else {
+            answer.put("next", "your verdict is recorded; do not signal again, write your answer now");
         }
         return answer.toString();
     }
