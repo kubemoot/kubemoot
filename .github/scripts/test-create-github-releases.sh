@@ -275,5 +275,70 @@ check "a components-only run succeeds" 0 "$status"
 check "marks none Latest" "2|0" \
   "$(grep -c '^gh release edit .* --draft=false --latest=false$' "$LOG")|$(grep -cE '^gh release (edit|create) .* --latest( |$)' "$LOG" || true)"
 
+# 6. A resumed run whose releases all finished (only the dispatch after them failed) is
+# left alone: no create, no upload, no second copy of an asset, and it succeeds.
+rm -rf "${GH_STATE:?}"/*
+setup finished
+printf 'operator-chart-v0.94.0\tKubemoot 0.94.0\top.md\n' >> "${root}/finished/files/releases.tsv"
+echo "op notes" > "${root}/finished/files/op.md"
+printf 'operator-chart-v0.94.0\top_0.94.0.intoto.jsonl\tghcr.test/kubemoot/charts/op\tsha256:ddd\n' >> "${root}/finished/files/provenance.tsv"
+bundle "${root}/finished/prov/sha256-ddd.jsonl" charts/op
+run finished && status=0 || status=$?
+check "the first run publishes everything" "0|published" "${status}|$(state operator-chart-v0.94.0)"
+before="$(find "${GH_STATE}" -path "*/assets/*" -type f -exec cksum {} + | sort | cksum)"
+run finished && status=0 || status=$?
+check "a rerun of a finished release succeeds" 0 "$status"
+check "creates and uploads nothing" 0 "$(grep -cE '^gh release (create|upload)' "$LOG" || true)"
+check "changes no asset" "$before" "$(find "${GH_STATE}" -path "*/assets/*" -type f -exec cksum {} + | sort | cksum)"
+
+# 7. --check validates the files and writes nothing: gh is not called and needs no repository.
+checkrun() {
+  : > "$LOG"
+  ( unset GITHUB_REPOSITORY; bash "${here}/create-github-releases.sh" --check "$@" ) > "${root}/check.log" 2>&1
+}
+rm -rf "${GH_STATE:?}"/*
+setup chk
+mkdir -p "${root}/chk/files/schemas"
+echo '{}' > "${root}/chk/files/schemas/crew.json"
+printf 'alpha-v0.5.0\tschemas/crew.json\n' > "${root}/chk/files/assets.tsv"
+checkrun "${root}/chk/files" "${root}/chk/prov" && status=0 || status=$?
+check "--check passes on a complete set" 0 "$status"
+check "and calls gh never" "0|none" "$(wc -c < "$LOG" | tr -d ' ')|$(state alpha-v0.5.0)"
+check "and says nothing was written" 1 "$(grep -c '2 releases checked, nothing written' "${root}/check.log")"
+checkrun "${root}/chk/files" && status=0 || status=$?
+check "--check without a provenance directory passes (a dry run)" "0|1" \
+  "${status}|$(grep -c 'provenance bundles are not checked' "${root}/check.log")"
+checkrun "${root}/chk/files" "${root}/chk/none" && status=0 || status=$?
+check "--check with a provenance directory that does not exist passes" 0 "$status"
+
+printf 'alpha-v0.5.0\tschemas/gone.json\n' > "${root}/chk/files/assets.tsv"
+checkrun "${root}/chk/files" && status=0 || status=$?
+check "--check fails on a missing asset" "1|1" "$((status != 0))|$(grep -c 'asset schemas/gone.json of alpha-v0.5.0 not found' "${root}/check.log")"
+: > "${root}/chk/files/schemas/crew.json"
+printf 'alpha-v0.5.0\tschemas/crew.json\n' > "${root}/chk/files/assets.tsv"
+checkrun "${root}/chk/files" && status=0 || status=$?
+check "--check fails on an empty asset" "1|1" "$((status != 0))|$(grep -c 'asset crew.json of alpha-v0.5.0 is empty' "${root}/check.log")"
+: > "${root}/chk/files/assets.tsv"
+rm "${root}/chk/files/beta.md"
+checkrun "${root}/chk/files" && status=0 || status=$?
+check "--check fails on a missing notes file, naming it" "1|1" "$((status != 0))|$(grep -c 'notes file of beta-v0.30.1: .*beta.md is missing or empty' "${root}/check.log")"
+echo "beta notes" > "${root}/chk/files/beta.md"
+: > "${root}/chk/files/alpha.md"
+checkrun "${root}/chk/files" && status=0 || status=$?
+check "--check fails on an empty notes file" "1|1" "$((status != 0))|$(grep -c 'alpha.md is missing or empty' "${root}/check.log")"
+echo "alpha notes" > "${root}/chk/files/alpha.md"
+printf 'alpha-v0.5.0\talpha 0.5.0\n' > "${root}/chk/files/releases.tsv"
+checkrun "${root}/chk/files" && status=0 || status=$?
+check "--check fails on an incomplete releases.tsv row" "1|1" "$((status != 0))|$(grep -c 'incomplete row' "${root}/check.log")"
+rm "${root}/chk/files/releases.tsv"
+checkrun "${root}/chk/files" && status=0 || status=$?
+check "--check fails without releases.tsv" "1|1" "$((status != 0))|$(grep -c 'releases.tsv is missing or empty' "${root}/check.log")"
+setup chk2
+echo 'not json' > "${root}/chk2/prov/sha256-aaa.jsonl"
+checkrun "${root}/chk2/files" "${root}/chk2/prov" && status=0 || status=$?
+check "--check fails on a broken provenance bundle when the directory exists" "1|1" "$((status != 0))|$(grep -c 'is not a Sigstore bundle' "${root}/check.log")"
+bash "${here}/create-github-releases.sh" --check >/dev/null 2>&1 && status=0 || status=$?
+check "--check without a directory fails" 1 "$((status != 0))"
+
 if [ "$failures" -ne 0 ]; then echo "${failures} test(s) failed"; exit 1; fi
 echo "all create-github-releases tests passed"
