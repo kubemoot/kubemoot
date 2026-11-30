@@ -64,6 +64,8 @@ tasks.withType<Test> {
     useJUnitPlatform()
 }
 
+apply(from = "../config/gradle/test-tiers.gradle.kts")
+
 tasks.jacocoTestReport {
     reports {
         xml.required.set(true)

@@ -3,6 +3,7 @@ package ai.kubemoot.agent.rag;
 import ai.kubemoot.agent.config.AgentProperties;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpServer;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
@@ -24,6 +25,7 @@ import static org.junit.jupiter.api.Assertions.*;
  * The querySource method catches all exceptions and returns empty lists, making
  * it safe to test with unreachable endpoints.
  */
+@Tag("medium")
 class RagClientTest {
 
     private final ObjectMapper mapper = new ObjectMapper();

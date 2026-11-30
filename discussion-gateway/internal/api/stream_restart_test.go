@@ -240,6 +240,9 @@ func waitForLine(t *testing.T, lines <-chan string, want string) []string {
 // When NATS does not come back within the bound, the stream ends with an error event,
 // never silently.
 func TestStreamReportsAnErrorWhenNATSDoesNotComeBack(t *testing.T) {
+	if testing.Short() {
+		t.Skip("medium: 8s, waits out the reconnect bound")
+	}
 	oldBound, oldBeat := resumeBound, pullHeartbeat
 	resumeBound, pullHeartbeat = 1500*time.Millisecond, 500*time.Millisecond
 	t.Cleanup(func() { resumeBound, pullHeartbeat = oldBound, oldBeat })

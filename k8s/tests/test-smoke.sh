@@ -1,6 +1,11 @@
 #!/bin/bash
-# Smoke Test - Quick validation (~2 min)
-# Tests core functionality without full CRD coverage
+# Smoke Test - quick validation of a deploy
+# Tests core functionality without full CRD coverage. Two tiers (SMOKE_TIER):
+#   short   (default) the operator is up and leading, the CRDs are installed, the ModelServers are
+#           Ready and answer their models list, the KubemootConfig is present: seconds, and no
+#           model call, so a deploy does not occupy an accelerator
+#   medium  also asks a crew real questions by the bus and by the queue and waits for answers
+#           (minutes on the accelerators): the Staging workflow and on demand
 
 set -e
 
@@ -9,6 +14,7 @@ source "${SCRIPT_DIR}/lib.sh"
 source "${SCRIPT_DIR}/lib-ask.sh"
 source "${SCRIPT_DIR}/lib-modelserver.sh"
 
+SMOKE_TIER="${SMOKE_TIER:-short}"
 NAMESPACE="${NAMESPACE:-kubemoot}"
 TEST_NAME="Smoke Test"
 
@@ -94,6 +100,10 @@ done
 # Test 4: a crew answers a question
 log_section "Test 4: Crew Answers a Question"
 
+if [ "$SMOKE_TIER" != medium ]; then
+    log_skip "Crew answer check is a medium test (SMOKE_TIER=medium); it runs in the Staging workflow and on demand"
+else
+
 # A Ready crew that never answers must fail here, so the check asks a real question over
 # the bus (the dashboard's path) and through the request queue (the API's path) and waits
 # for the coordinator's synthesis. The wait ends on that message; ASK_TIMEOUT is only the
@@ -126,6 +136,8 @@ else
             log_fail "Crew $CREW_NS/$CREW_NAME did not answer a question by the $how: $result"
         fi
     done
+fi
+
 fi
 
 # Results

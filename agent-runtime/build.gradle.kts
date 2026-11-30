@@ -114,6 +114,8 @@ tasks.withType<Test> {
     systemProperty("java.util.logging.manager", "org.jboss.logmanager.LogManager")
 }
 
+apply(from = "../config/gradle/test-tiers.gradle.kts")
+
 tasks.jacocoTestReport {
     reports {
         xml.required.set(true)

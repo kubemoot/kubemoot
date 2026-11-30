@@ -13,6 +13,7 @@ import kubemoot.ai.mcpgateway.model.ToolOverride;
 import kubemoot.ai.mcpgateway.model.ToolOverride.ParameterOverride;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
@@ -50,6 +51,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * the session, POST /message answers 202 and sends the reply on that session's stream.
  * A restart ends every open stream and changes the tools the server lists.
  */
+@Tag("medium")
 class McpClientManagerRediscoveryTest {
 
     private static final String SERVER = "kubernetes-mcp";

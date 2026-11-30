@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# tier: medium (about 12 s: starts the native check against a stub server)
 # Tests for run-native-check.sh with a fake binary that logs a self-test result, serves
 # /q/health/live and /tools, and can exit early, as chosen by FAKE_* variables.
 # Usage: bash .github/scripts/test-run-native-check.sh   (exit 0 = all passed)

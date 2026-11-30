@@ -64,6 +64,9 @@ func TestCopyStopsWhenTheContextEnds(t *testing.T) {
 }
 
 func TestConcurrentRunsCannotReadEachOthersFiles(t *testing.T) {
+	if testing.Short() {
+		t.Skip("medium: 3.7s, starts real confined processes")
+	}
 	ws := workspace(t)
 	r := confined(t, ws)
 	src := filepath.Join(ws, threadA, "k8s-config", "001-resources_get")
@@ -187,6 +190,9 @@ func hostPidOfRunUnder(t *testing.T, dir string) string {
 }
 
 func TestAnotherLiveRunsProcEntriesAreDenied(t *testing.T) {
+	if testing.Short() {
+		t.Skip("medium: 4s, starts real confined processes")
+	}
 	r := confined(t, workspace(t))
 	r.TempDir = t.TempDir()
 	started := make(chan Result, 1)

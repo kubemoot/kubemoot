@@ -18,5 +18,5 @@ k8s/tests/job/run.sh smoke
 kubectl logs -f job/kubemoot-test-smoke -n kubemoot
 ```
 
-The Integration Test workflow runs `job-smoke.yaml` with the test-runner candidate the
+The Integration Test workflow runs `job-smoke.yaml` at the short tier after every deploy (no model call), and at the medium tier (`smoke_tier=medium`, also asked for by the Staging workflow) with the test-runner candidate the
 operator chart pins, from Harbor.

@@ -52,6 +52,9 @@ func TestTheOperatorsDurableConsumerIsBoundAndTheMessageSettledAfterTheSignal(t 
 // reports progress for as long as the turn lives. The consumer here has the operator's shape (explicit
 // acknowledgement, MaxDeliver 3) with an AckWait of 3 seconds and a turn of 5.
 func TestAProgressAckKeepsALongTurnFromBeingDeliveredAgain(t *testing.T) {
+	if testing.Short() {
+		t.Skip("medium: 5s, waits past the redelivery interval")
+	}
 	p := newPod(t, options{consumer: true, ackWait: 3 * time.Second, progressSec: 1}, func(ctx context.Context, _ *sdk.Message,
 		_ *turn.Meter) (a2a.Result, error) {
 		time.Sleep(5 * time.Second) // the behavior under test: a turn longer than the AckWait
@@ -108,6 +111,9 @@ func TestAMessageForAnotherAgentIsAcknowledgedAtOnce(t *testing.T) {
 }
 
 func TestOneTurnAtATimeAndTheWaitingMessageIsKeptAlive(t *testing.T) {
+	if testing.Short() {
+		t.Skip("medium: 4.6s, waits past the redelivery interval")
+	}
 	gate := make(chan struct{})
 	p := newPod(t, options{consumer: true, ackWait: 3 * time.Second, progressSec: 1}, func(ctx context.Context, _ *sdk.Message,
 		_ *turn.Meter) (a2a.Result, error) {

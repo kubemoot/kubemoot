@@ -30,6 +30,11 @@ check "run.sh accepts a candidate" "ghcr.io/kubemoot/test-runner:1.2.3-rc.4" \
   "$(TEST_RUNNER=1.2.3-rc.4 "${dir}/run.sh" smoke --print | image)"
 check "run.sh refuses a bad version" "1" "$(TEST_RUNNER=latest "${dir}/run.sh" smoke --print >/dev/null 2>&1 && echo 0 || echo 1)"
 check "run.sh refuses an unknown suite" "2" "$("${dir}/run.sh" nightly --print >/dev/null 2>&1 && echo 0 || echo $?)"
+check "run.sh stamps the short smoke tier by default" "short" \
+  "$(TEST_RUNNER=1.2.3 "${dir}/run.sh" smoke --print | grep -A1 'name: SMOKE_TIER' | sed -nE 's/.*value: "(.*)"/\1/p')"
+check "run.sh stamps the medium smoke tier" "medium" \
+  "$(SMOKE_TIER=medium TEST_RUNNER=1.2.3 "${dir}/run.sh" smoke --print | grep -A1 'name: SMOKE_TIER' | sed -nE 's/.*value: "(.*)"/\1/p')"
+check "run.sh refuses an unknown smoke tier" "2" "$(SMOKE_TIER=long TEST_RUNNER=1.2.3 "${dir}/run.sh" smoke --print >/dev/null 2>&1 && echo 0 || echo $?)"
 
 # The latest final test-runner tag, from a throwaway repository.
 repo="$(mktemp -d)"
