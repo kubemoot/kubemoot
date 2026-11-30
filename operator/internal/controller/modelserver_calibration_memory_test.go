@@ -257,11 +257,9 @@ func TestMeasurementsAreKeptByBuildAndClass(t *testing.T) {
 // its version, the tensor-parallel size, the accelerator count or the maximum context calibrates.
 func TestAnyDifferenceInTheSetupIsCalibrated(t *testing.T) {
 	cases := map[string]func(p *aiv1alpha1.ModelServer){
-		"engine version":    func(p *aiv1alpha1.ModelServer) { p.Status.ServerInfo.Version = "0.13.0" },
-		"engine type":       func(p *aiv1alpha1.ModelServer) { p.Spec.Type = aiv1alpha1.ServerTypeVLLM },
-		"tensor parallel":   func(p *aiv1alpha1.ModelServer) { p.Annotations = map[string]string{annotationTensorParallel: "2"} },
-		"accelerator count": func(p *aiv1alpha1.ModelServer) { p.Annotations = map[string]string{annotationAcceleratorCount: "2"} },
-		"maximum context":   func(p *aiv1alpha1.ModelServer) { p.Status.Models[0].ContextLength = 32768 },
+		"engine version":  func(p *aiv1alpha1.ModelServer) { p.Status.ServerInfo.Version = "0.13.0" },
+		"engine type":     func(p *aiv1alpha1.ModelServer) { p.Spec.Type = aiv1alpha1.ServerTypeVLLM },
+		"maximum context": func(p *aiv1alpha1.ModelServer) { p.Status.Models[0].ContextLength = 32768 },
 	}
 	for name, change := range cases {
 		mem := newMemoryFake()
@@ -301,11 +299,10 @@ func TestTheSameDeclaredSetupIsRestored(t *testing.T) {
 		storedEntry(mem, b, 50, 78)
 		key := bus.CalibrationKey(b, calibrationstore.Class(memGPU5, 32607))
 		e := mem.entries[key]
-		e.TensorParallelSize, e.AcceleratorCount, e.MaxContext = 2, 2, 16384
+		e.MaxContext = 16384
 		mem.entries[key] = e
 	}
 	p := memServer(memGPU5, 32607)
-	p.Annotations = map[string]string{annotationTensorParallel: "2", annotationAcceleratorCount: "2"}
 	p.Status.Models[0].ContextLength, p.Status.Models[1].ContextLength = 16384, 16384
 	cal := &fakeCalibrator{}
 	memReconciler(t, cal, mem, p).requestCalibration(context.Background(), p)
@@ -318,7 +315,6 @@ func TestTheSameDeclaredSetupIsRestored(t *testing.T) {
 func TestTheSampleCarriesItsIdAndSetup(t *testing.T) {
 	mem := newMemoryFake()
 	p := memServer(memGPU5, 32607)
-	p.Annotations = map[string]string{annotationTensorParallel: "2"}
 	p.Status.Models[0].ContextLength = 16384
 	at := metav1.NewTime(time.UnixMilli(1_700_000_123_000))
 	p.Status.Calibration = calibrated(memEngine)
@@ -329,7 +325,7 @@ func TestTheSampleCarriesItsIdAndSetup(t *testing.T) {
 		t.Fatalf("records = %+v", mem.records)
 	}
 	got := mem.records[0]
-	want := calibrationstore.Setup{EngineVersion: memEngine, TensorParallelSize: 2, MaxContext: 16384}
+	want := calibrationstore.Setup{EngineVersion: memEngine, MaxContext: 16384}
 	if got.Server != calTestServer || got.Model != calTestModelA || got.MeasuredAt != 1_700_000_123_000 || got.Setup != want {
 		t.Errorf("sample = %+v", got)
 	}

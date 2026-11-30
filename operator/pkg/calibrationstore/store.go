@@ -60,9 +60,7 @@ const recentSamples = 20
 // status does not report is zero, and zero matches zero.
 type Setup struct {
 	Engine, EngineVersion string
-	TensorParallelSize    int64
 	MaxContext            int64
-	AcceleratorCount      int64
 }
 
 // Sample is one calibration's figures for a build on a class. A zero figure was not measured.
@@ -86,8 +84,7 @@ func (s Sample) measured() bool {
 
 // SetupOf is the setup an entry records.
 func SetupOf(e bus.ModelCalibration) Setup {
-	return Setup{Engine: e.Engine, EngineVersion: e.EngineVersion, TensorParallelSize: e.TensorParallelSize,
-		MaxContext: e.MaxContext, AcceleratorCount: e.AcceleratorCount}
+	return Setup{Engine: e.Engine, EngineVersion: e.EngineVersion, MaxContext: e.MaxContext}
 }
 
 // Store reads and writes the entries.
@@ -228,8 +225,7 @@ func (s *Store) fold(prev *bus.ModelCalibration, sample Sample) bus.ModelCalibra
 		samples = samples[over:]
 	}
 	next := bus.ModelCalibration{Build: sample.Build, Class: sample.Class, Engine: sample.Setup.Engine,
-		EngineVersion: sample.Setup.EngineVersion, TensorParallelSize: sample.Setup.TensorParallelSize,
-		MaxContext: sample.Setup.MaxContext, AcceleratorCount: sample.Setup.AcceleratorCount,
+		EngineVersion: sample.Setup.EngineVersion, MaxContext: sample.Setup.MaxContext,
 		Samples: samples, Count: int64(len(samples))}
 	next.LoadSeconds, next.LoadCount = meanOf(samples, loadOf)
 	gen, genN := meanOf(samples, generationOf)

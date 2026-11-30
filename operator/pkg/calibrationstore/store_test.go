@@ -311,7 +311,7 @@ func TestEachFigureIsAveragedOverTheSamplesThatMeasuredIt(t *testing.T) {
 
 func TestASampleUnderAnotherSetupReplacesTheEntry(t *testing.T) {
 	st := newStore(newFakeKV())
-	one := Setup{Engine: "vllm", EngineVersion: "0.11", TensorParallelSize: 1, MaxContext: 16384, AcceleratorCount: 1}
+	one := Setup{Engine: "vllm", EngineVersion: "0.11", MaxContext: 16384}
 	_ = st.Record(Sample{Build: testBuild, Class: testClass, Setup: one, Server: "a", Model: "m", MeasuredAt: 1, GenerationTokensPerSecond: 70})
 	two := one
 	two.MaxContext = 32768
