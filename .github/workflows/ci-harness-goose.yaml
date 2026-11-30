@@ -56,7 +56,7 @@ jobs:
 
       - name: Run tests
         working-directory: harness-shim
-        run: go test ./...
+        run: go test -short ./...
 
       # The shim, with a fake goose, answers the sidecar's real A2A client.
       - name: Run the conformance test against the sidecar's turn client

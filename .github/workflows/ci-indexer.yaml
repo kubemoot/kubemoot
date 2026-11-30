@@ -8,6 +8,7 @@ on:
       - 'indexer/**'
       - 'placement-core/**'
       - 'config/checkstyle/**'
+      - 'config/gradle/**'
       - '.github/scripts/java-toolchain-version.sh'
       - '.github/workflows/build-boot-jar-image.yaml'
   workflow_dispatch:

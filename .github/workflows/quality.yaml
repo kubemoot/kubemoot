@@ -1,17 +1,25 @@
-# Independent quality pipeline: runs in parallel with CI/CD, never blocks builds.
-# Reports to self-hosted SonarQube for centralized code quality analysis.
-# Main only: SonarQube is reachable from the self-hosted cluster runners, and pull
-# requests run on GitHub-hosted runners that cannot reach it.
+# Quality: the SonarQube analysis, run before a release and on demand, never on a pull request or a
+# push to main (the Short CI stays short). The Staging workflow (staging.yaml) calls it and
+# records the quality gate with the rest; run it alone for any branch or commit:
+#   gh workflow run quality.yaml -f ref=agent/x
+# SonarQube is reachable from the self-hosted cluster runners only. The tests run at every tier
+# here (no -short, mediumTest and longTest) because SonarQube reads their coverage; a test
+# failure does not stop the analysis, the quality gate decides.
 name: Quality
 
 on:
-  push:
-    branches: [main]
-    # A push that changes only documentation has no code for SonarQube to analyse again.
-    paths-ignore:
-      - 'docs/**'
-      - '**/*.md'
+  workflow_call:
+    inputs:
+      ref:
+        description: The branch or commit to analyze (default the triggering commit).
+        type: string
+        default: ''
   workflow_dispatch:
+    inputs:
+      ref:
+        description: The branch or commit to analyze (default the triggering commit).
+        type: string
+        default: ''
 
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
@@ -27,6 +35,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.ref }}
           fetch-depth: 0  # Full history for SonarQube new code detection
 
       # ── Go services ──────────────────────────────────────────────────
@@ -102,27 +111,27 @@ jobs:
 
       - name: Agent Runtime tests with coverage
         working-directory: agent-runtime
-        run: ./gradlew test jacocoTestReport
+        run: ./gradlew test mediumTest longTest jacocoTestReport
         continue-on-error: true
 
       - name: Placement Core tests with coverage
         working-directory: placement-core
-        run: ./gradlew test jacocoTestReport
+        run: ./gradlew test mediumTest longTest jacocoTestReport
         continue-on-error: true
 
       - name: Placement Service tests with coverage
         working-directory: placement-service
-        run: ./gradlew test jacocoTestReport
+        run: ./gradlew test mediumTest longTest jacocoTestReport
         continue-on-error: true
 
       - name: MCP Gateway tests with coverage
         working-directory: mcp-gateway
-        run: ./gradlew test jacocoTestReport
+        run: ./gradlew test mediumTest longTest jacocoTestReport
         continue-on-error: true
 
       - name: Indexer tests with coverage
         working-directory: indexer
-        run: ./gradlew test jacocoTestReport
+        run: ./gradlew test mediumTest longTest jacocoTestReport
         continue-on-error: true
 
       # Ensure Java class directories exist (even if tests were skipped/failed)
@@ -233,3 +242,5 @@ jobs:
           args: >
             -Dsonar.externalIssuesReportPaths=trivy-sonarqube.json
             -Dsonar.projectVersion=${{ steps.version.outputs.version }}
+            -Dsonar.qualitygate.wait=true
+            -Dsonar.qualitygate.timeout=600

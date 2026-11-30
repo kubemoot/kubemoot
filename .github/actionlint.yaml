@@ -1,0 +1,4 @@
+# actionlint configuration: the self-hosted runner label the cluster workflows use.
+self-hosted-runner:
+  labels:
+    - homelab-runners

@@ -11,6 +11,7 @@ on:
       - 'placement-service/**'
       - 'placement-core/**'
       - 'config/checkstyle/**'
+      - 'config/gradle/**'
       - '.github/scripts/check-native-libs.sh'
       - '.github/scripts/check-native-target.sh'
       - '.github/workflows/ci-placement-service.yaml'

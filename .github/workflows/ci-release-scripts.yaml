@@ -4,6 +4,12 @@
 name: CI Release Scripts
 
 on:
+  workflow_call:
+    inputs:
+      ref:
+        description: The branch or commit to check (default the triggering commit).
+        type: string
+        default: ''
   pull_request:
     paths:
       - '.github/scripts/**'
@@ -46,7 +52,6 @@ on:
       - 'operator/cmd/crd-schema/**'
       - 'workspace-access/internal/envcompat/envcompat.go'
   push:
-    branches-ignore: [main]
     paths:
       - '.github/scripts/**'
       - '.github/workflows/**'
@@ -97,6 +102,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
       # The README lockups are copies of github.com/kubemoot/.github brand/ files;
       # brand.lock pins the commit and each copy's sha256.
       - name: Check the brand copies against brand.lock
@@ -125,41 +132,17 @@ jobs:
       # Every release filter covers the operator packages and included builds its image is built from.
       - name: Check the release path filters
         run: bash .github/scripts/check-release-paths.sh
-      - name: Tests
+      # Every workflow and composite action is linted with actionlint (.github/actionlint.yaml names
+      # the self-hosted runner label), at a pinned version.
+      - name: Actionlint
         run: |
-          bash .github/scripts/test-push-token.sh
-          bash .github/scripts/test-publish-release.sh
-          bash .github/scripts/test-create-github-releases.sh
-          bash .github/scripts/test-write-schema-assets.sh
-          bash .github/scripts/test-wait-for-operator-chart.sh
-          bash .github/scripts/test-release-vllm-chart.sh
-          bash .github/scripts/test-go-build-static.sh
-          bash .github/scripts/test-paketo-build-args.sh
-          bash harness-shim/test-fetch-goose.sh
-          bash .github/scripts/test-retag-image.sh
-          bash .github/scripts/test-release-status.sh
-          bash .github/scripts/test-dispatch-clients.sh
-          bash .github/scripts/test-release-status-issue.sh
-          bash .github/scripts/test-export-quickstart-candidate.sh
-          bash .github/scripts/test-quickstart-images.sh
-          bash .github/scripts/test-install-crane.sh
-          bash .github/scripts/test-check-chart-triggers.sh
-          bash .github/scripts/test-chart-image-pairing.sh
-          bash .github/scripts/test-report-held-chart.sh
-          bash .github/scripts/test-find-tested-commit.sh
-          bash .github/scripts/test-check-release-paths.sh
-          bash .github/scripts/test-fuzz-targets.sh
-          bash .github/scripts/test-retry-lost-build-pod.sh
-          bash .github/scripts/test-check-native-libs.sh
-          bash .github/scripts/test-check-native-target.sh
-          bash .github/scripts/test-check-release-workflow-runs.sh
-          bash .github/scripts/test-stub-mcp-server.sh
-          bash .github/scripts/test-run-native-check.sh
-          bash .github/scripts/test-java-toolchain-version.sh
-          bash .github/scripts/test-bucket-names.sh
-          bash k8s/tests/job/run.test.sh
-          bash k8s/tests/lib.test.sh
-          bash k8s/tests/ask.test.sh
-          bash k8s/tests/timescale.test.sh
+          go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+          "$(go env GOPATH)/bin/actionlint"
+      # The short shell tests are found, not listed (run-shell-tests.sh): a new test-*.sh or
+      # *.test.sh runs without a change here. Tests marked "# tier: medium" or "long" run in
+      # the Staging workflow.
+      - name: Short tests
+        run: |
+          bash .github/scripts/run-shell-tests.sh short
           bash .github/scripts/test-osv-ignores.sh --self
           bash .github/scripts/test-osv-ignores.sh

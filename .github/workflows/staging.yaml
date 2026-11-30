@@ -1,0 +1,359 @@
+# Staging: every check that is not in the Short CI, run when a release is being staged and on
+# demand. Pull requests and pushes to main run only the Short CI (lint and the short tests);
+# this workflow runs the rest:
+#   lint            every project, not only the touched ones (Go modules, Java, the dashboard,
+#                   the charts, the workflows)
+#   medium_tests    the short and medium tests of every component, and the medium shell tests
+#   long_tests      the long tests (Java longTest, the long shell tests)
+#   envtest         the operator's envtest suite against a real API server
+#   fuzz            every Go native fuzz target, briefly
+#   codeql          CodeQL for the chosen languages
+#   sonar           the SonarQube analysis and its quality gate
+#   crew_smoke      the crew-answer smoke test against the cluster: asks a crew real questions
+# All are selected by default: that is the full run. Every check can be run alone, for a branch
+# or a commit, by turning the others off:
+#   gh workflow run staging.yaml -f ref=agent/x -f codeql=true -f lint=false -f medium_tests=false \
+#     -f long_tests=false -f envtest=false -f fuzz=false -f sonar=false -f crew_smoke=false
+# The result is recorded on the commit as a commit status. A full run records "staging", the
+# one Publish Release requires on the commit it publishes (require-staging.sh); a run of only
+# some checks records "staging/partial", which never satisfies the release.
+# The tiers and how to tag a test are in docs/community/development.md.
+name: Staging
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch or commit to stage (default the branch the workflow runs on)
+        type: string
+        default: ''
+      lint:
+        description: Lint every project
+        type: boolean
+        default: true
+      medium_tests:
+        description: Short and medium tests of every component
+        type: boolean
+        default: true
+      long_tests:
+        description: Long tests
+        type: boolean
+        default: true
+      envtest:
+        description: The operator envtest suite
+        type: boolean
+        default: true
+      fuzz:
+        description: Go fuzz targets
+        type: boolean
+        default: true
+      codeql:
+        description: CodeQL
+        type: boolean
+        default: true
+      codeql_languages:
+        description: CodeQL languages, comma-separated
+        type: string
+        default: 'go,java-kotlin,javascript-typescript,python,actions'
+      sonar:
+        description: SonarQube analysis and quality gate
+        type: boolean
+        default: true
+      crew_smoke:
+        description: Crew-answer smoke test on the cluster
+        type: boolean
+        default: true
+
+concurrency:
+  group: staging-${{ inputs.ref || github.ref }}
+  cancel-in-progress: false
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+permissions:
+  contents: read
+
+jobs:
+  # Resolves the commit once so every job checks out the same bytes, and says whether this is
+  # the full run.
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.resolve.outputs.sha }}
+      full: ${{ steps.resolve.outputs.full }}
+    steps:
+      - name: Checkout the ref
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+
+      - name: Resolve the commit and the run kind
+        id: resolve
+        env:
+          SELECTED: ${{ inputs.lint }} ${{ inputs.medium_tests }} ${{ inputs.long_tests }} ${{ inputs.envtest }} ${{ inputs.fuzz }} ${{ inputs.codeql }} ${{ inputs.sonar }} ${{ inputs.crew_smoke }}
+          LANGUAGES: ${{ inputs.codeql_languages }}
+        run: |
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          full=true
+          for s in ${SELECTED}; do [ "$s" = true ] || full=false; done
+          # A full run analyzes every language.
+          for l in go java-kotlin javascript-typescript python actions; do
+            case ",${LANGUAGES// /}," in *",${l},"*) ;; *) full=false ;; esac
+          done
+          echo "full=${full}" >> "$GITHUB_OUTPUT"
+          echo "Staging $(git rev-parse HEAD) (full run: ${full})"
+
+  operator:
+    name: operator
+    needs: plan
+    if: inputs.lint || inputs.medium_tests || inputs.envtest
+    runs-on: homelab-runners
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+
+      # Lint and the tests always go together here; the level decides whether envtest runs.
+      - name: Lint, test and check the generated files
+        uses: ./.github/actions/operator-checks
+        with:
+          level: ${{ inputs.envtest && 'full' || 'medium' }}
+
+  go-modules:
+    name: go-${{ matrix.module }}
+    needs: plan
+    if: inputs.lint || inputs.medium_tests
+    runs-on: homelab-runners
+    strategy:
+      fail-fast: false
+      matrix:
+        module:
+          - accelerator-mcp
+          - agent-sidecar
+          - code-sandbox
+          - crew-liaison
+          - discussion-gateway
+          - fitness-runner
+          - harness-shim
+          - mcp-bridge
+          - query-service-go
+          - scheduling-mcp
+          - workspace-access
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+
+      - name: Set up Go
+        uses: ./.github/actions/setup-go-cached
+        with:
+          go-version-file: ${{ matrix.module }}/go.mod
+
+      - name: Check go.mod and go.sum are tidy, vet, lint
+        if: inputs.lint
+        working-directory: ${{ matrix.module }}
+        env:
+          GOTOOLCHAIN: local
+        run: |
+          go mod tidy -diff
+          go vet ./...
+          ../.github/scripts/golangci-lint.sh
+
+      # No -short: the medium tests run too.
+      - name: Tests (short and medium)
+        if: inputs.medium_tests
+        working-directory: ${{ matrix.module }}
+        run: go test -count=1 ./...
+
+  java:
+    name: java-${{ matrix.project }}
+    needs: plan
+    if: inputs.lint || inputs.medium_tests || inputs.long_tests
+    runs-on: homelab-runners
+    strategy:
+      fail-fast: false
+      matrix:
+        project: [agent-runtime, indexer, mcp-gateway, placement-core, placement-service]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+
+      - name: Read the Java toolchain version
+        id: java
+        run: echo "version=$(.github/scripts/java-toolchain-version.sh ${{ matrix.project }}/build.gradle.kts)" >> "$GITHUB_OUTPUT"
+
+      - name: Set up JDK ${{ steps.java.outputs.version }}
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          java-version: ${{ steps.java.outputs.version }}
+          distribution: 'temurin'
+          cache: 'gradle'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+
+      - name: Lint (checkstyle)
+        if: inputs.lint
+        working-directory: ${{ matrix.project }}
+        run: ./gradlew checkstyleMain checkstyleTest
+
+      - name: Tests (short and medium)
+        if: inputs.medium_tests
+        working-directory: ${{ matrix.project }}
+        run: ./gradlew test mediumTest
+
+      - name: Long tests
+        if: inputs.long_tests
+        working-directory: ${{ matrix.project }}
+        run: ./gradlew longTest
+
+  dashboard:
+    needs: plan
+    if: inputs.lint || inputs.medium_tests
+    runs-on: homelab-runners
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: dashboard/.nvmrc
+          cache: 'npm'
+          cache-dependency-path: dashboard/package-lock.json
+
+      - name: Install
+        working-directory: dashboard
+        run: npm ci
+
+      - name: Type check and lint
+        if: inputs.lint
+        working-directory: dashboard
+        run: |
+          npm run check
+          npm run lint
+
+      - name: Tests
+        if: inputs.medium_tests
+        working-directory: dashboard
+        run: npm test
+
+  # The Short CI's chart and release-script checks, over the whole repository.
+  chart:
+    needs: plan
+    if: inputs.lint
+    uses: ./.github/workflows/ci-chart.yaml
+    with:
+      ref: ${{ needs.plan.outputs.sha }}
+
+  release-scripts:
+    needs: plan
+    if: inputs.lint
+    uses: ./.github/workflows/ci-release-scripts.yaml
+    with:
+      ref: ${{ needs.plan.outputs.sha }}
+
+  # The shell tests marked medium or long (a test with no marker is short and runs in the Short CI).
+  shell-tests:
+    needs: plan
+    if: inputs.medium_tests || inputs.long_tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: 'v3.14.0'
+
+      - name: Set up the release helpers
+        uses: kubemoot/release-actions/setup@899dec57c20fafcccae4120d20bfd88e454f0a0f # v0.12.2
+
+      - name: Medium shell tests
+        if: inputs.medium_tests
+        run: bash .github/scripts/run-shell-tests.sh medium
+
+      - name: Long shell tests
+        if: inputs.long_tests
+        run: bash .github/scripts/run-shell-tests.sh long
+
+  fuzz:
+    needs: plan
+    if: inputs.fuzz
+    uses: ./.github/workflows/fuzz.yaml
+    with:
+      ref: ${{ needs.plan.outputs.sha }}
+      fuzz_time: 30s
+
+  codeql:
+    needs: plan
+    if: inputs.codeql
+    uses: ./.github/workflows/codeql.yaml
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+    with:
+      ref: ${{ needs.plan.outputs.sha }}
+      languages: ${{ inputs.codeql_languages }}
+
+  sonar:
+    needs: plan
+    if: inputs.sonar
+    uses: ./.github/workflows/quality.yaml
+    secrets: inherit
+    with:
+      ref: ${{ needs.plan.outputs.sha }}
+
+  crew-smoke:
+    needs: plan
+    if: inputs.crew_smoke
+    uses: ./.github/workflows/integration-test.yaml
+    secrets: inherit
+    with:
+      smoke_tier: medium
+
+  # Records the verdict on the commit. A full run records "staging"; a subset "staging/partial".
+  record:
+    needs: [plan, operator, go-modules, java, dashboard, chart, release-scripts, shell-tests, fuzz, codeql, sonar, crew-smoke]
+    if: always()
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      statuses: write
+    steps:
+      - name: Checkout the verdict script
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - name: Record the result on the commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SHA: ${{ needs.plan.outputs.sha }}
+          FULL: ${{ needs.plan.outputs.full }}
+          NEEDS: ${{ toJSON(needs) }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          # The plan job decides the kind; when it failed there is no commit to record on.
+          if [ -z "${SHA}" ]; then
+            echo "::error::Staging could not resolve the commit; nothing is recorded"
+            exit 1
+          fi
+          mapfile -t v < <(bash .github/scripts/staging-verdict.sh "${FULL}" "$(jq -c 'del(.plan)' <<<"${NEEDS}")")
+          gh api "repos/${GH_REPO}/statuses/${SHA}" \
+            -f state="${v[0]}" -f context="${v[1]}" -f description="${v[2]}" -f target_url="${RUN_URL}"
+          echo "Recorded ${v[1]} ${v[0]} on ${SHA}: ${v[2]}" | tee -a "$GITHUB_STEP_SUMMARY"
+          [ "${v[0]}" = success ]

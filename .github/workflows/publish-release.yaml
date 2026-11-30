@@ -99,6 +99,9 @@ jobs:
   candidate:
     if: github.ref == 'refs/heads/main'
     runs-on: homelab-runners
+    permissions:
+      contents: read
+      statuses: read # the Staging verdict recorded on the candidate's commit
     outputs:
       rc_tag: ${{ steps.export.outputs.rc_tag }}
       chart_version: ${{ steps.export.outputs.chart_version }}
@@ -143,6 +146,17 @@ jobs:
           REGISTRY: ${{ vars.REGISTRY }}
           OUT_DIR: quickstart-candidate
         run: bash .github/scripts/export-quickstart-candidate.sh
+
+      # Pull requests and pushes to main run only the short tests; the full suite (medium and long
+      # tests, envtest, fuzz, CodeQL, SonarQube, the crew smoke) runs in the Staging workflow. A
+      # public release comes only from a commit where a full Staging run passed. This also runs in
+      # a dry run, so the approval to publish comes with the verdict.
+      - name: Require a green Staging run on the candidate commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          CHART_VERSION: ${{ steps.export.outputs.chart_version }}
+        run: bash .github/scripts/require-staging.sh "$(git rev-list -n 1 "operator-chart-v${CHART_VERSION}")"
 
       - name: Keep the candidate for the quickstart
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

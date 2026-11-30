@@ -1,6 +1,10 @@
 # POLICY: Unit tests and image builds ONLY. No integration tests.
 # Integration tests require a running cluster and must run AFTER Flux
 # reconciliation — not during the CI/CD build pipeline.
+#
+# Short CI for the operator: lint and the short tests (go test -short), on every pull request and
+# every push to main. The envtest suite and the medium and long tests run in the pre-release
+# Staging workflow (staging.yaml). Releases call this workflow and wait only for it.
 name: CI
 
 on:
@@ -20,9 +24,9 @@ on:
       - '.golangci.yml'
       - '.github/scripts/go-build-static.sh'
       - '.github/workflows/build-go-binary-image.yaml'
-      # The workflow, its fuzz job and the Go cache action are what the checks run on.
+      # The workflow and the Go cache action are what the checks run on.
       - '.github/workflows/ci.yaml'
-      - '.github/workflows/fuzz.yaml'
+      - '.github/actions/operator-checks/**'
       - '.github/actions/setup-go-cached/**'
   workflow_dispatch:
 
@@ -43,66 +47,18 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Install build tools
+      - name: Lint, test and check the generated files
         if: inputs.tested_commit_reason == ''
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y make
+        uses: ./.github/actions/operator-checks
+        with:
+          level: short
 
+      # The tested-commit path skips the checks above but still builds the binary.
       - name: Set up Go
+        if: inputs.tested_commit_reason != ''
         uses: ./.github/actions/setup-go-cached
         with:
           go-version-file: operator/go.mod
-
-      # The operator tests render the chart's use-grant policies with helm.
-      - if: inputs.tested_commit_reason == ''
-        uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
-        with:
-          # Pinned like every other tool and action: an unpinned setup fetches the newest Helm
-          # at run time and, when that fetch fails, falls back to an old one.
-          version: 'v4.3.1'
-
-      - name: Check go.mod and go.sum are tidy
-        if: inputs.tested_commit_reason == ''
-        working-directory: operator
-        env:
-          GOTOOLCHAIN: local
-        run: go mod tidy -diff
-
-      # golangci-lint at the Makefile pin with the shared root .golangci.yml.
-      - name: Lint
-        if: inputs.tested_commit_reason == ''
-        working-directory: operator
-        run: make lint
-
-      - name: Run tests
-        if: inputs.tested_commit_reason == ''
-        working-directory: operator
-        run: make test
-
-      # `make test` ran `manifests` and `generate` (operator/Makefile, target test),
-      # which regenerate the CRDs and their chart copy, the manager role and its chart
-      # copy, and zz_generated.deepcopy.go in this working tree. Generated files are
-      # committed by the developer; CI only checks them and never commits.
-      # Runs from the repository root: the paths below are repository-relative.
-      - name: Verify generated files are committed
-        if: inputs.tested_commit_reason == ''
-        run: |
-          GENERATED=(operator/config/crd/bases operator/chart/kubemoot-operator/crds
-                     operator/config/rbac/role.yaml operator/chart/kubemoot-operator/templates/rbac.yaml
-                     operator/api/v1alpha1/zz_generated.deepcopy.go)
-          drift="$(git status --porcelain -- "${GENERATED[@]}")"
-          if ! crds="$(diff -rq operator/config/crd/bases operator/chart/kubemoot-operator/crds)"; then
-            drift="${drift}"$'\n'"chart crds/ differs from config/crd/bases (stale or extra file?):"$'\n'"${crds}"
-          fi
-          if [ -z "${drift}" ]; then
-            echo "Generated files match the API types"
-            exit 0
-          fi
-          echo "::error::Generated CRDs, RBAC, or deepcopy are out of sync with operator/api. Run 'cd operator && make manifests generate' and commit the result."
-          echo "${drift}"
-          git diff --stat -- "${GENERATED[@]}"
-          exit 1
 
       - name: Say why the tests were not repeated
         if: inputs.tested_commit_reason != ''
@@ -129,15 +85,6 @@ jobs:
           path: operator/manager
           if-no-files-found: error
           retention-days: 3
-
-  fuzz:
-    # Pull requests fuzz every Go native fuzz target briefly (fuzz.yaml); the nightly run of
-    # fuzz.yaml fuzzes them longer. The release does not fuzz again: the change was fuzzed
-    # on its pull request, and the seed corpora run as plain tests in `make test`.
-    if: github.event_name == 'pull_request'
-    uses: ./.github/workflows/fuzz.yaml
-    with:
-      fuzz_time: 10s
 
   build-image:
     name: operator-build-image
