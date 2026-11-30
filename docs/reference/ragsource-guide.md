@@ -620,10 +620,10 @@ The line is built from the metadata the indexer stored with the chunk:
 | Source type | Metadata used | Label |
 |-------------|---------------|-------|
 | `git` | `file_path`, `repo_url`, `repo_path`, `ref` | the file path, and a link to the file on the indexed branch (`<repo URL>/blob/<ref>/<path>`) |
-| `url`, `document` | `file_path` (the address) | the address, once |
+| `url`, `document` | `file_path` (the address the indexer fetched) | the address, once |
 | other | `file_path`, `key` or `full_tool_name` | that identifier |
 
-Missing fields degrade without an error: an index built before `repo_path` and `ref` were recorded links to the repository instead of the file until its source is next re-indexed, a repository address that is not http(s) gives the path alone, and a chunk with no metadata gets no label line (the source heading only). Credentials, query strings and fragments in a repository address are never copied, a long path keeps its tail (the file name), and a link too long to read is left out. The `/blob/` link form works on GitHub and compatible hosts.
+Missing fields degrade without an error: an index built before `repo_path` and `ref` were recorded links to the repository instead of the file until its source is next re-indexed, a repository address that is not http(s) gives the path alone, and a chunk with no metadata gets no label line (the source heading only). Credentials, query strings and fragments in an address are never copied (a signed URL keeps its secret in the query, so a URL source links to the address without it), a long path keeps its tail (the file name), and a link too long to read is left out. The `/blob/` link form works on GitHub and compatible hosts. Control, separator and invisible characters in a path are replaced by a space, and a path that holds one links to the repository rather than the file.
 
 **Important:** Keep total RAG context manageable. With 3 sources at `topK=5` each, the system prompt can bloat to 25K characters, which degrades tool calling reliability with models like qwen2.5:32b.
 

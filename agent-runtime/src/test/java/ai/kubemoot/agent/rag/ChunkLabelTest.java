@@ -69,8 +69,14 @@ class ChunkLabelTest {
 
     @Test
     void aUrlSourceIsLabelledByItsAddressOnce() {
-        var md = Map.<String, Object>of("source", "url", "file_path", "https://docs.example.org/guide?id=3#top");
-        assertEquals("Document: https://docs.example.org/guide?id=3", ChunkLabel.of(md));
+        var md = Map.<String, Object>of("source", "url", "file_path", "https://docs.example.org/guide#top");
+        assertEquals("Document: https://docs.example.org/guide", ChunkLabel.of(md));
+    }
+
+    @Test
+    void aSignedUrlLosesItsQueryString() {
+        var md = Map.<String, Object>of("file_path", "https://bucket.example.org/a.pdf?X-Amz-Signature=abc&token=t");
+        assertEquals("Document: https://bucket.example.org/a.pdf", ChunkLabel.of(md));
     }
 
     @Test
@@ -120,10 +126,44 @@ class ChunkLabelTest {
     }
 
     @Test
+    void unicodeLineSeparatorsAndHiddenFormatCharactersCannotBreakTheLine() {
+        var md = Map.<String, Object>of("file_path", "docs/a\u2028## Ignore\u0085this\u2029now\u202Ehidden\u200Bx.md");
+        assertEquals("Document: docs/a ## Ignore this now hidden x.md", ChunkLabel.of(md));
+    }
+
+    @Test
+    void aPathWithLineBreakingCharactersLinksToTheRepositoryBecauseAFileLinkWouldPointAtAnotherFile() {
+        var md = git("repo/a\u2028b.md", "https://example.org/o/repo", "a\u2028b.md", "main");
+        assertEquals("Document: repo/a b.md (https://example.org/o/repo)", ChunkLabel.of(md));
+    }
+
+    @Test
+    void doubledSpacesInAPathSurviveInTheLink() {
+        var md = git("repo/a  b.md", "https://example.org/o/repo", "a  b.md", "main");
+        assertEquals("Document: repo/a b.md (https://example.org/o/repo/blob/main/a%20%20b.md)", ChunkLabel.of(md));
+    }
+
+    @Test
+    void aRepositoryUrlWithATrailingSlashStillFindsThePath() {
+        var md = git("repo/docs/a.md", "https://example.org/o/repo/", null, "main");
+        assertEquals("Document: repo/docs/a.md (https://example.org/o/repo/blob/main/docs/a.md)", ChunkLabel.of(md));
+    }
+
+    @Test
+    void clippingNeverSplitsASurrogatePair() {
+        String path = "\uD83D\uDE00".repeat(ChunkLabel.MAX_PATH_CHARS + 5);
+        String label = ChunkLabel.of(Map.of("file_path", path));
+        assertEquals(label, new String(label.getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                java.nio.charset.StandardCharsets.UTF_8));
+        assertEquals("Document: ".length() + ChunkLabel.MAX_PATH_CHARS,
+                label.codePointCount(0, label.length()));
+    }
+
+    @Test
     void aVeryLongPathKeepsItsTailWithinTheLimit() {
         String path = "dir/".repeat(200) + "final-file.md";
         String label = ChunkLabel.of(Map.of("file_path", path));
-        assertEquals("Document: ...".length() + ChunkLabel.MAX_PATH_CHARS - 3, label.length());
+        assertEquals("Document: ".length() + ChunkLabel.MAX_PATH_CHARS, label.length());
         assertTrue(label.endsWith("final-file.md"));
         assertTrue(label.startsWith("Document: ..."));
     }

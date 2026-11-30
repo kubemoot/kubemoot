@@ -97,6 +97,13 @@ class GitSourceLoaderTest {
     }
 
     @Test
+    void repoRelativePathJoinsTheIndexedFolderAndTheFilePath() {
+        assertEquals("a.md", GitSourceLoader.repoRelativePath("repo", "repo", Path.of("a.md")));
+        assertEquals("docs/a.md", GitSourceLoader.repoRelativePath("repo/docs", "repo", Path.of("a.md")));
+        assertEquals("a/b/c/d.md", GitSourceLoader.repoRelativePath("repo/a/b", "repo", Path.of("c/d.md")));
+    }
+
+    @Test
     void recordsThePathFromTheRepositoryRootForAnIndexedFolder() {
         List<Document> documents = new GitSourceLoader(config(List.of("docs/**"))).load();
 

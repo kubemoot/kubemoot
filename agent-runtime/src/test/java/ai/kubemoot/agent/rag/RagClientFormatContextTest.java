@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** The retrieved-context section of the prompt: one label line per chunk, today's shape without metadata. */
 class RagClientFormatContextTest {
@@ -60,6 +61,6 @@ class RagClientFormatContextTest {
         String context = RagClient.formatContext(List.of(new RagResult("s", "c", 0.1, Map.of("file_path", path))));
         String[] lines = context.split("\n");
         assertEquals("c", lines[lines.length - 1]);
-        assertEquals(true, lines[lines.length - 2].length() < 200);
+        assertTrue(lines[lines.length - 2].length() < 200);
     }
 }

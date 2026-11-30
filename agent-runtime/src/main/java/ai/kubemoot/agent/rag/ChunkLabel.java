@@ -17,7 +17,10 @@ final class ChunkLabel {
     static final int MAX_PATH_CHARS = 160;
     static final int MAX_LINK_CHARS = 300;
 
-    private static final Pattern UNSAFE_CHARS = Pattern.compile("[\\p{Cntrl}\\s]+");
+    /** Anything that could end the line or hide text: control, format (bidi, zero-width), separator and whitespace characters. */
+    private static final Pattern UNSAFE_CHARS = Pattern.compile("[\\p{Cc}\\p{Cf}\\p{Z}\\s]+");
+    /** The characters that break a line or hide text; a link is never built from a value that holds one. */
+    private static final Pattern LINE_BREAKING = Pattern.compile("[\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]");
     private static final String ELLIPSIS = "...";
 
     private ChunkLabel() {}
@@ -26,8 +29,10 @@ final class ChunkLabel {
     static String of(Map<String, Object> metadata) {
         if (metadata == null || metadata.isEmpty()) return "";
         String filePath = text(metadata, "file_path");
-        String address = webUrl(filePath, true);
+        String address = webUrl(filePath, false);
         if (!address.isEmpty()) return "Document: " + clip(address, MAX_LINK_CHARS);
+        // Same order as the query services' source_path, without their last resort "source": that is
+        // only the loader type ("git", "url"), which names no document.
         String path = clip(filePath.isEmpty() ? firstText(metadata, "key", "full_tool_name") : filePath, MAX_PATH_CHARS);
         if (path.isEmpty()) return "";
         String link = gitLink(metadata);
@@ -36,9 +41,9 @@ final class ChunkLabel {
 
     /** A web link to a git document at the indexed branch, or to its repository when the branch or path is unknown. */
     private static String gitLink(Map<String, Object> metadata) {
-        String repo = webUrl(text(metadata, "repo_url"), false);
+        String repo = webUrl(text(metadata, "repo_url"), true);
         if (repo.isEmpty()) return "";
-        String ref = text(metadata, "ref");
+        String ref = linkText(metadata, "ref");
         String path = repoPath(repo, metadata);
         if (ref.isEmpty() || path.isEmpty()) return limit(repo);
         return limit(repo + "/blob/" + encodePath(ref) + "/" + encodePath(path));
@@ -46,25 +51,24 @@ final class ChunkLabel {
 
     /** The path from the repository root: stored by newer indexes, else file_path without its leading clone directory. */
     private static String repoPath(String repo, Map<String, Object> metadata) {
-        String stored = text(metadata, "repo_path");
+        String stored = linkText(metadata, "repo_path");
         if (!stored.isEmpty()) return stored;
-        String filePath = text(metadata, "file_path");
+        String filePath = linkText(metadata, "file_path");
         String clone = repo.substring(repo.lastIndexOf('/') + 1);
         return filePath.startsWith(clone + "/") ? filePath.substring(clone.length() + 1) : "";
     }
 
     /**
-     * The address of an http(s) URL without credentials or fragment (and without the query for a repository,
-     * whose ".git" suffix is dropped too), or empty when the value is not such a URL.
+     * The address of an http(s) URL without credentials, query or fragment (a signed URL carries its secret in
+     * the query), or empty when the value is not such a URL. A repository address also loses its ".git" suffix.
      */
-    private static String webUrl(String value, boolean keepQuery) {
+    private static String webUrl(String value, boolean repository) {
         URI uri = parseWebUri(value);
         if (uri == null) return "";
         String port = uri.getPort() < 0 ? "" : ":" + uri.getPort();
         String path = uri.getRawPath() == null ? "" : uri.getRawPath();
         String base = uri.getScheme().toLowerCase(Locale.ROOT) + "://" + uri.getHost() + port + path;
-        if (!keepQuery) return stripRepoSuffix(base);
-        return uri.getRawQuery() == null ? base : base + "?" + uri.getRawQuery();
+        return repository ? stripRepoSuffix(base) : base;
     }
 
     /** The parsed URL when it is http(s) with a host, else null. */
@@ -107,10 +111,18 @@ final class ChunkLabel {
         return metadata.get(key) instanceof String value ? UNSAFE_CHARS.matcher(value).replaceAll(" ").trim() : "";
     }
 
-    /** A long path keeps its tail, which holds the file name. */
+    /** A field's own text for a link, untouched (the link encodes it), or empty when it holds a line-breaking character. */
+    private static String linkText(Map<String, Object> metadata, String key) {
+        if (!(metadata.get(key) instanceof String value) || LINE_BREAKING.matcher(value).find()) return "";
+        return value.strip();
+    }
+
+    /** A long path keeps its tail, which holds the file name; the cut falls between whole characters. */
     private static String clip(String value, int max) {
-        if (value.length() <= max) return value;
-        return ELLIPSIS + value.substring(value.length() - (max - ELLIPSIS.length()));
+        int length = value.codePointCount(0, value.length());
+        if (length <= max) return value;
+        int keep = max - ELLIPSIS.length();
+        return ELLIPSIS + value.substring(value.offsetByCodePoints(0, length - keep));
     }
 
     /** A link too long to read is left out; a cut link would not open. */
