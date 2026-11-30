@@ -337,6 +337,13 @@ setup chk2
 echo 'not json' > "${root}/chk2/prov/sha256-aaa.jsonl"
 checkrun "${root}/chk2/files" "${root}/chk2/prov" && status=0 || status=$?
 check "--check fails on a broken provenance bundle when the directory exists" "1|1" "$((status != 0))|$(grep -c 'is not a Sigstore bundle' "${root}/check.log")"
+setup chk3
+echo '{}' > "${root}/chk3/files/x.json"
+printf 'alpha-v0.5.0\tx.json\n' > "${root}/chk3/files/assets.tsv"
+mv "${root}/chk3/files/x.json" "${root}/chk3/files/alpha_0.5.0.intoto.jsonl"
+printf 'alpha-v0.5.0\talpha_0.5.0.intoto.jsonl\n' > "${root}/chk3/files/assets.tsv"
+checkrun "${root}/chk3/files" "${root}/chk3/prov" && status=0 || status=$?
+check "--check catches an asset named like a provenance bundle" "1|1" "$((status != 0))|$(grep -c 'two assets of alpha-v0.5.0 are named' "${root}/check.log")"
 bash "${here}/create-github-releases.sh" --check >/dev/null 2>&1 && status=0 || status=$?
 check "--check without a directory fails" 1 "$((status != 0))"
 

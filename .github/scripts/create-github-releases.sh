@@ -167,6 +167,8 @@ check_files() {
     nonempty "${files}/${notes}" "notes file of ${tag}:"
     dir="${work}/check/${tag}"
     mkdir -p "$dir"
+    # The provenance first, as a real run does, so an asset named like a bundle is caught.
+    if [ -n "$bundles" ] && [ -d "$bundles" ]; then provenance_assets "$tag" "$dir"; fi
     release_assets "$tag" "$dir"
     for f in "$dir"/*; do
       [ -e "$f" ] || continue

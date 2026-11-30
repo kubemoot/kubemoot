@@ -8,8 +8,8 @@
 # Refuses, with the cause, unless all of these hold:
 #   - RUN_ID is a Publish Release run of this repository (workflow
 #     .github/workflows/publish-release.yaml), started by a dispatch on main, and finished
-#   - its publish job succeeded and every attest job succeeded (a dry run skips attest, so a
-#     dry run is refused here)
+#   - its publish job, every attest job and its quickstart succeeded (a dry run skips attest
+#     and quickstart, so a dry run is refused here; a failed quickstart is fixed forward)
 #   - its artifacts release-files and provenance-* still exist (they are kept 30 days)
 #   - the final tag named first in release-files/releases.tsv (operator-chart-vX.Y.Z) exists
 #     on the remote
@@ -46,8 +46,14 @@ get() {
     -H "Authorization: Bearer ${GH_TOKEN}" -H "Accept: application/vnd.github+json" "$1"
 }
 
-run="$(get "${api}/actions/runs/${run_id}")" \
-  || unreadable "Run ${run_id} could not be read in ${repo} (it is not a run of this repository, or the API failed)."
+code="$(curl -sS --retry 3 --retry-all-errors -o "${work}/run.json" -w '%{http_code}' \
+  -H "Authorization: Bearer ${GH_TOKEN}" -H "Accept: application/vnd.github+json" \
+  "${api}/actions/runs/${run_id}")" || unreadable "Run ${run_id} could not be read."
+case "$code" in
+  200) run="$(cat "${work}/run.json")" ;;
+  404) refuse "Run ${run_id} does not exist in ${repo} (check the run id; it must be a run of this repository)." ;;
+  *) unreadable "The lookup of run ${run_id} answered ${code}." ;;
+esac
 
 # The run's own facts, read once.
 run_path="$(jq -r '.path // ""' <<<"$run")"
@@ -70,6 +76,10 @@ publish="$(jq -r '[.jobs[] | select(.name == "publish")] | first | .conclusion /
 attest="$(jq -r '[.jobs[] | select(.name | startswith("attest")) | .conclusion] | if length == 0 then "none" elif all(. == "success") then "success" else "failed" end' <<<"$jobs")"
 [ "$attest" = success ] \
   || refuse "The attest jobs of run ${run_id} did not all succeed (${attest}). A dry run skips them. Fix the attestation with Re-run failed jobs on that run first."
+
+quickstart="$(jq -r '[.jobs[] | select(.name | startswith("quickstart /")) | .conclusion] | if length == 0 then "none" elif all(. == "success") then "success" else "failed" end' <<<"$jobs")"
+[ "$quickstart" = success ] \
+  || refuse "The quickstart of run ${run_id} did not succeed (${quickstart}). A release that fails the quickstart is fixed forward with the next candidate, not resumed."
 
 artifacts="$(get "${api}/actions/runs/${run_id}/artifacts?per_page=100")" \
   || unreadable "The artifacts of run ${run_id} could not be read."
