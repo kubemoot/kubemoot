@@ -648,12 +648,14 @@ that sets none changes nothing.
 | `quantizationScheme` | How the weights are quantized, so a rule can compare ("at most 8 bits") where free text cannot |
 
 The free-text `quantization` (and `source.huggingFace.quantization`) keeps its type and meaning. One
-reader turns it into the structured form: `awq` is `{awq, 4}`, `awq-int4` is `{awq, 4}`,
+reader turns it into the structured form: `awq` is `{awq}` (no bits stated), `awq-int4` is `{awq, 4}`,
 `fp8` is `{fp8, 8}`, `q4_K_M` is `{gguf, 4}`, `f16` is `{none, 16}`, `gptq-int8` is `{gptq, 8}`, and text that
 names no known method (`garbage`) declares nothing. The structured field wins when both are
 set. The model build's key (`#<quantization>`, see [Model builds](#model-builds)) uses the
 same normalized text, so declared text keeps its key. A model declared only with `quantizationScheme` keys its build
-with the scheme written as text (`gptq-int8`, `q4`, `f16`); declare the text or the scheme, not both differently, for one key.
+with the scheme written as the same text: `{awq}` is `awq`, `{awq, 4}` is `awq-int4`, `{fp8, 8}` is `fp8`,
+`{gptq, 8}` is `gptq-int8`, so text and structure that mean the same share one key. One exception: a gguf scheme
+writes `q4`, because a suffix such as `_K_M` is not part of the structure.
 
 The catalog entry (`status.models[].serving`) and the server state (`modelServing`, by served name)
 publish the result: `maxConcurrentSequences`, `kvCachePrecision` and `quantization` as `{method, bits}`.
