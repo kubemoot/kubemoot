@@ -59,10 +59,20 @@ func searchTestRAGSource(mutate func(*kubemootv1alpha1.RAGSource)) *kubemootv1al
 	return rs
 }
 
+// pythonEngineCache is a ConfigCache whose KubemootConfig selects the Python engine, for the tests
+// that cover the per-RAGSource Service and its port.
+func pythonEngineCache() *ConfigCache {
+	cache := NewConfigCache()
+	cache.Update(&kubemootv1alpha1.KubemootConfig{Spec: kubemootv1alpha1.KubemootConfigSpec{
+		QueryService: &kubemootv1alpha1.QueryServiceSettings{Engine: kubemootv1alpha1.QueryServiceEnginePython},
+	}})
+	return cache
+}
+
 func searchTestReconciler(t *testing.T, objs ...client.Object) (*RAGSourceReconciler, client.Client) {
 	t.Helper()
 	c := fake.NewClientBuilder().WithScheme(gatewayScheme(t)).WithObjects(objs...).Build()
-	return &RAGSourceReconciler{Client: c, Scheme: c.Scheme(), ConfigCache: NewConfigCache()}, c
+	return &RAGSourceReconciler{Client: c, Scheme: c.Scheme(), ConfigCache: pythonEngineCache()}, c
 }
 
 func getSearchServer(c client.Client) (*kubemootv1alpha1.MCPServer, error) {
@@ -355,7 +365,7 @@ var _ = Describe("RAGSource search tool", func() {
 		Expect(k8sClient.Create(ctx, rs)).To(Succeed())
 		DeferCleanup(func() { _ = k8sClient.Delete(ctx, rs) })
 
-		r := &RAGSourceReconciler{Client: k8sClient, Scheme: k8sClient.Scheme(), ConfigCache: NewConfigCache()}
+		r := &RAGSourceReconciler{Client: k8sClient, Scheme: k8sClient.Scheme(), ConfigCache: pythonEngineCache()}
 		Expect(r.reconcileSearchTool(ctx, rs)).To(Succeed())
 
 		list := &kubemootv1alpha1.MCPServerList{}

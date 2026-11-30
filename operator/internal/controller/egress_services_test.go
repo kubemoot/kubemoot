@@ -206,7 +206,7 @@ var _ = Describe("Egress to cluster destinations", func() {
 			return agent
 		}
 		reconcileAgent := func(agent *aiv1alpha1.Agent) {
-			r := &AgentReconciler{Client: k8sClient, Scheme: k8sClient.Scheme(), ConfigCache: NewConfigCache(), NetPol: npSync(npConfig(true), false)}
+			r := &AgentReconciler{Client: k8sClient, Scheme: k8sClient.Scheme(), ConfigCache: pythonEngineCache(), NetPol: npSync(npConfig(true), false)}
 			Expect(r.reconcileNetworkPolicies(ctx, agent, nil, nil)).To(Succeed())
 		}
 

@@ -204,11 +204,11 @@ if helm template kubemoot-operator "$chart" --namespace kubemoot --set artifacts
   fail "artifacts.queryEngine=oracle should fail the render"
 fi
 
-# The RAG query service engine defaults to python, takes go, reaches the KubemootConfig, refuses
+# The RAG query service engine defaults to go, takes python, reaches the KubemootConfig, refuses
 # any other value at render time, and the CRD accepts the same engines.
 query_service_engine() { helm template kubemoot-operator "$chart" --namespace kubemoot "$@" \
   | yq -N 'select(.kind == "KubemootConfig") | .spec.queryService.engine'; }
-[ "$(query_service_engine)" = "python" ] || fail "queryService.engine should default to python"
+[ "$(query_service_engine)" = "go" ] || fail "queryService.engine should default to go"
 for engine in python go; do
   [ "$(query_service_engine --set queryService.engine=$engine)" = "$engine" ] \
     || fail "queryService.engine=$engine does not reach KubemootConfig"

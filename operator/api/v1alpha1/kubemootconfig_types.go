@@ -235,9 +235,9 @@ type KubemootConfigSpec struct {
 	// +optional
 	Coordinator *CoordinatorConfig `json:"coordinator,omitempty"`
 
-	// QueryService chooses the engine behind the RAG query services. Python, the default, runs
-	// one pod per RAGSource; go runs one Deployment per namespace that serves every RAGSource of
-	// the namespace.
+	// QueryService chooses the engine behind the RAG query services. Go, the default, runs
+	// one Deployment per namespace that serves every RAGSource of the namespace; python runs one
+	// pod per RAGSource and stays selectable for one more release.
 	// +optional
 	QueryService *QueryServiceSettings `json:"queryService,omitempty"`
 
@@ -306,7 +306,7 @@ const (
 
 // QueryServiceSettings configures the RAG query services cluster-wide.
 type QueryServiceSettings struct {
-	// Engine is the query service implementation: python (the default, also when unset) or go.
+	// Engine is the query service implementation: go (the default, also when unset) or python (kept for one more release).
 	// Changing it moves every RAGSource to the other engine: the operator creates the new
 	// Deployments, points each RAGSource's status.queryEndpoint at them, and removes the old ones.
 	// +optional

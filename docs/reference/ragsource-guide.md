@@ -392,12 +392,13 @@ The controller automatically deploys a query service for the RAGSources of each 
 ### Query service engines
 
 The cluster chooses how query services run with `queryService.engine` in the
-[KubemootConfig](../kubemootconfig-guide/#query-service) (the operator chart value of the same name):
+[KubemootConfig](../kubemootconfig-guide/#query-service) (the operator chart value of the same name). The default is `go`. The `python` engine stays
+selectable with `queryService.engine: python` for one more release, then it is removed.
 
-| | `python` (the default) | `go` |
+| | `go` (the default) | `python` (one more release) |
 |---|---|---|
-| Runs | one Deployment and Service per RAGSource, `<ragsource>-query` | one Deployment and Service per namespace that has RAGSources, `<namespace>-query` |
-| Image | `images.queryService`, or the RAGSource's `spec.queryService.image` | `images.queryServiceGo` (the RAGSource's `image` is not read: it names a Python image) |
+| Runs | one Deployment and Service per namespace that has RAGSources, `<namespace>-query` | one Deployment and Service per RAGSource, `<ragsource>-query` |
+| Image | `images.queryServiceGo` (the RAGSource's `image` is not read: it names a Python image) | `images.queryService`, or the RAGSource's `spec.queryService.image` |
 | `status.queryEndpoint` | `http://<ragsource>-query.<namespace>:<port>` | `http://<namespace>-query.<namespace>:<port>/sources/<ragsource>` |
 | Memory | about 90 MiB a pod, so a crew with ten RAGSources runs about 900 MiB | a pod of a few tens of MiB per namespace, however many RAGSources it has |
 | Vector stores | pgvector | pgvector only: a RAGSource on another type is left out of the registry |
@@ -450,11 +451,11 @@ is left or the last one sets `spec.queryService.enabled: false`.
 | `resources` | the first RAGSource by name that sets them; without any, 20m and 32Mi requested, 500m and 256Mi limited |
 | `image` | not read |
 
-**Switching engines.** Set `queryService.engine` to `go` and each RAGSource's `status.queryEndpoint`
-changes at once. A RAGSource's own Deployment and Service stay until the namespace's new
-Deployment has rolled out, then they are deleted. Setting `python` again does the reverse: the
-namespace's Deployment, Service and registry are deleted once every RAGSource there has its own
-Deployment rolled out. A RAGSource named exactly like its namespace has a Python Deployment that
+**Switching engines.** Set `queryService.engine` to `python` (or back to `go`) and each RAGSource's `status.queryEndpoint`
+changes at once. Moving to `go`, a RAGSource's own Deployment and Service stay until the
+namespace's new Deployment has rolled out, then they are deleted. Moving to `python` does the
+reverse: the namespace's Deployment, Service and registry are deleted once every RAGSource there
+has its own Deployment rolled out. A RAGSource named exactly like its namespace has a Python Deployment that
 shares the name `<namespace>-query` with the group's; the operator replaces it, and tells the two
 apart by the `kubemoot.ai/query-group` label only the group's objects carry.
 

@@ -32,7 +32,7 @@ one.
 | MCP gateway | `mcp-gateway/` | Java |
 | Discussion gateway, crew liaison, fitness runner | `discussion-gateway/`, `crew-liaison/`, `fitness-runner/` | Go |
 | Indexer | `indexer/` | Java |
-| Query service | `query-service/` (one pod per RAGSource) and `query-service-go/` (one per crew, replacing it) | Python, Go |
+| Query service | `query-service-go/` (the default, one per crew) and `query-service/` (one pod per RAGSource, kept for one more release) | Python, Go |
 | Quickstart | `quickstart/` | Shell |
 | Integration tests | `k8s/tests/` | Shell |
 

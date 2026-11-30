@@ -86,7 +86,7 @@ func newIndexHarness(t *testing.T, server, endpoint string, dims int32) *indexHa
 	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(rag, em).
 		WithStatusSubresource(rag, &batchv1.Job{}).Build()
 	return &indexHarness{t: t, c: c, rag: rag, em: em,
-		r: &RAGSourceReconciler{Client: c, Scheme: scheme, ConfigCache: NewConfigCache()}}
+		r: &RAGSourceReconciler{Client: c, Scheme: scheme, ConfigCache: pythonEngineCache()}}
 }
 
 // reconcile runs one pass of the indexing state machine and reloads the RAGSource.
