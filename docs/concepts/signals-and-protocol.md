@@ -40,6 +40,7 @@ The tool's parameters are generated from the archetype's declared kinds:
 | `statement` | yes | The claim, concern or question, in a sentence or two. |
 | `reason` | no | Why, from the agent's results. |
 | `evidence` | no | A stored-result key, or a short quote from a result. |
+| `domains` | no | Offered when the archetype declares a `concern` or `question`. The domains the statement touches, in the agent's own words, from the domain names the crew's resumes declare (at most five). It rides as `metadata.signalDomains`; the owner of a named domain that stood aside or never took part is re-convened (see [Re-engagement](../consensus-model/#re-engagement-on-a-concern-in-an-owners-domain)). |
 
 A call with a kind the archetype does not declare, or a `question` without `to`, is
 answered with what to fix and records nothing, so the model can call again. When an agent
@@ -377,6 +378,7 @@ Every message is an event:
 | `review_started` | `review_ready` is sent | `roster` (the analysts woken), `pending` (each with its deadline) |
 | `signal_applied` | a signal changes the thread: `triaging`, `evaluating`, `waiting`, `waking`, `ready`, `agree`, `concern`, `block`, `stand_aside` | `agent`, `signal`, `messageId`, `deadlineAt`, for a stand-aside for want of an accelerator `capacityReason`, and `revises: true` when the signal answers a clarifying question and replaces the agent's earlier verdict |
 | `question_asked` | an agent asks another to recheck | `questionId`, `asker`, `target`, `relayed`; when relayed `deadlineAt` (the target's), when not `refusal` (`round_off`, `round_limit`, `unknown_agent`, `self`, `busy` or `phase`) and `reason`, and the question is the asker's concern |
+| `question_asked` (re-engagement) | a concern or question named a domain whose owner had not weighed in | as above with `reengaged: true`; the `asker` is the agent whose concern it is and the `target` the owner. It uses no recheck round and has no `refusal` |
 | `question_answered` | the agent asked answers | `questionId`, `asker`, `target`, `signal` (its answer), and `deadlineAt` (the asker's) unless the answer is a `failure`, which leaves the question as the asker's concern, with `reason` |
 | `failure_recorded` | an agent reports `failure`, or its deadline passes and the coordinator records one | `agent`, `cause` (`reported` or `evaluation_timeout`), `synthesized`, `failedSources` |
 | `settled` | a phase ends | `phase`, `basis` (`roster_signalled`, `fast_path`, `quiet` or `no_pending`), `counts` |
