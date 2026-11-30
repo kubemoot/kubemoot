@@ -132,6 +132,7 @@ class RagClientTest {
             @Override public String name() { return name; }
             @Override public String endpoint() { return endpoint; }
             @Override public int topK() { return topK; }
+            @Override public Optional<Double> threshold() { return Optional.empty(); }
         };
     }
 

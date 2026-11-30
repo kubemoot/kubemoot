@@ -48,6 +48,15 @@ type RAGSourceRef struct {
 	// +kubebuilder:default=5
 	// +optional
 	TopK int32 `json:"topK,omitempty"`
+
+	// Threshold is the minimum similarity, from 0 to 1, a chunk needs to reach this
+	// agent's prompt. The query service drops chunks that score lower, so a source
+	// can return fewer than topK chunks or none. Unset (the default) sends no floor:
+	// the agent receives its full topK however weakly the chunks match. Written as a
+	// decimal string because Kubernetes API types avoid floating-point fields.
+	// +kubebuilder:validation:Pattern=`^(0(\.[0-9]+)?|1(\.0+)?)?$`
+	// +optional
+	Threshold string `json:"threshold,omitempty"`
 }
 
 // DiscussRelevance configures the RelevanceFilter strategy used by the

@@ -125,6 +125,15 @@ spec:
                         = first)
                       format: int32
                       type: integer
+                    threshold:
+                      description: |-
+                        Threshold is the minimum similarity, from 0 to 1, a chunk needs to reach this
+                        agent's prompt. The query service drops chunks that score lower, so a source
+                        can return fewer than topK chunks or none. Unset (the default) sends no floor:
+                        the agent receives its full topK however weakly the chunks match. Written as a
+                        decimal string because Kubernetes API types avoid floating-point fields.
+                      pattern: ^(0(\.[0-9]+)?|1(\.0+)?)?$
+                      type: string
                     topK:
                       default: 5
                       description: TopK is the number of results to retrieve from

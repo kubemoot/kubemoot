@@ -123,6 +123,21 @@ To get reference text on demand instead, leave the source out of `ragSources` an
 | `name` | string | RAGSource resource name |
 | `topK` | int32 | Results to retrieve. Default: 5 - keep low; large RAG payloads degrade tool-calling |
 | `priority` | int32 | Higher = retrieved first. Default: 0 |
+| `threshold` | string | Minimum similarity from 0 to 1 a chunk needs to reach the prompt, for example `"0.35"`. Optional, with no default: unset applies no floor. See [`threshold`](#ragsources-threshold) |
+
+#### ragSources threshold
+
+`threshold` is the relevance floor for one source. The query service scores each chunk by cosine similarity to the question (1 is identical) and drops every chunk below the floor, so a source can return fewer than `topK` chunks or none. Written as a string, like `spec.temperature`, because Kubernetes API types avoid floating-point fields; the CRD refuses a value outside 0 to 1. The operator passes it to the runtime as `KUBEMOOT_RAG_SOURCES_<n>__THRESHOLD`, and the runtime sends it in the `/query` body as `threshold`. Both query services (Go and Python) apply it the same way: `score >= threshold`, and `"0"` is a floor like any other.
+
+Unset, nothing is sent and the agent receives its full `topK` however weakly the chunks match. When a floor leaves no chunk from any source, the prompt carries one line, "No documentation matched the question.", in place of the retrieved context. A source that fails to answer is not reported that way: a failure adds nothing to the prompt. The runtime logs each chunk's score at debug, which is the record to choose a floor from.
+
+```yaml
+spec:
+  ragSources:
+    - name: kubectl-reference
+      topK: 5
+      threshold: "0.35"
+```
 
 ### `spec.temperature`
 String representation of a float from 0 to 2. Optional, with no default. Unset, the request carries no temperature and the model server applies the model's own published setting: vLLM reads the model's Hugging Face `generation_config.json`, Ollama reads the Modelfile. The field is optional; for example `temperature: "0.7"` overrides the model for that agent, and it is then sent on every call the agent makes. The CRD refuses a value outside 0 to 2. The operator passes it to the runtime as `KUBEMOOT_MODEL_TEMPERATURE`. The agent's triage call sends no temperature either. See [Choosing a model](../../concepts/choosing-a-model/#sampling-comes-from-the-model).
