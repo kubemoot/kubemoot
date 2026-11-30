@@ -38,7 +38,10 @@ record ToolRef(String server, String name) {
 
     /** The {@code server/tool} declaration as a ref; empty for a bare name. */
     static Optional<ToolRef> parseDeclared(String entry) {
-        int slash = entry == null ? -1 : entry.indexOf(DECLARED_SEPARATOR);
+        if (entry == null) {
+            return Optional.empty();
+        }
+        int slash = entry.indexOf(DECLARED_SEPARATOR);
         if (slash <= 0 || slash == entry.length() - 1) {
             return Optional.empty();
         }

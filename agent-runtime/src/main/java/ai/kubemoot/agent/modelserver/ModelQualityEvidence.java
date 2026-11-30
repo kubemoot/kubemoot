@@ -16,6 +16,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 
@@ -44,7 +45,7 @@ public class ModelQualityEvidence {
     private final LongSupplier clock;
     private final Executor reader;
     private final AtomicBoolean reading = new AtomicBoolean();
-    private volatile Map<String, QualityBlend.Evidence> snapshot = Map.of();
+    private final AtomicReference<Map<String, QualityBlend.Evidence>> snapshot = new AtomicReference<>(Map.of());
     private volatile long readAt = -1_000_000_000_000L;
 
     @Inject
@@ -75,7 +76,7 @@ public class ModelQualityEvidence {
     /** The evidence for a build and a kind of work, from the latest snapshot; empty when there is none. */
     public Optional<QualityBlend.Evidence> of(String buildId, String work) {
         refreshIfDue();
-        return Optional.ofNullable(snapshot.get(key(buildId, work)));
+        return Optional.ofNullable(snapshot.get().get(key(buildId, work)));
     }
 
     /** The key of a build's entry for a kind of work, as the fitness runner writes it. */
@@ -98,7 +99,7 @@ public class ModelQualityEvidence {
 
     private void refresh() {
         try {
-            snapshot = Map.copyOf(loader.get());
+            snapshot.set(Map.copyOf(loader.get()));
         } catch (Exception e) {
             log.debug("Reading {} failed, keeping the last evidence: {}", BUCKET, LogContent.reason(e));
         } finally {

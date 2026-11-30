@@ -401,10 +401,8 @@ func timeScalePatternOf(t *testing.T, path string) string {
 func findTimeScalePattern(node any) string {
 	switch v := node.(type) {
 	case map[string]any:
-		if ts, ok := v["timeScale"].(map[string]any); ok {
-			if p, ok := ts["pattern"].(string); ok {
-				return p
-			}
+		if p := ownTimeScalePattern(v); p != "" {
+			return p
 		}
 		for _, child := range v {
 			if p := findTimeScalePattern(child); p != "" {
@@ -419,6 +417,16 @@ func findTimeScalePattern(node any) string {
 		}
 	}
 	return ""
+}
+
+// ownTimeScalePattern is the pattern of a timeScale property held directly by this schema node, or "".
+func ownTimeScalePattern(node map[string]any) string {
+	ts, ok := node["timeScale"].(map[string]any)
+	if !ok {
+		return ""
+	}
+	p, _ := ts["pattern"].(string)
+	return p
 }
 
 func runningIteration(name, job string, startedAgo time.Duration) *kubemootv1alpha1.CrewFitness {

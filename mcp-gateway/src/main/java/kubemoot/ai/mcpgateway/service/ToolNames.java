@@ -44,7 +44,10 @@ final class ToolNames {
 
     /** The server and tool a {@code server__tool} name stands for; server names hold no underscore, so the first one splits. */
     static Optional<String[]> split(String name) {
-        int at = name == null ? -1 : name.indexOf(SEPARATOR);
+        if (name == null) {
+            return Optional.empty();
+        }
+        int at = name.indexOf(SEPARATOR);
         if (at <= 0 || at + SEPARATOR.length() >= name.length()) {
             return Optional.empty();
         }

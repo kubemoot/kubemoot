@@ -108,13 +108,7 @@ final class ReviewWorking {
                 return null;
             }
             var out = new StoredResults.CappedOutput(maxChars * 4, timeUp);
-            try {
-                held.store().get(fullKey, out);
-            } catch (java.io.IOException e) {
-                if (out.stopped() == StoredResults.Stop.NONE) {
-                    throw e;
-                }
-            }
+            readInto(held, fullKey, out);
             return out.stopped() == StoredResults.Stop.TIME ? null : new Stored(out.text(), held.info().getSize());
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
@@ -123,6 +117,18 @@ final class ReviewWorking {
             log.warn("Could not read stored working {} ({}): {}", fullKey, e.getClass().getSimpleName(),
                     LogContent.reason(e));
             return null;
+        }
+    }
+
+    /** Reads the stored object into {@code out}; a read the output cut short on purpose is not an error. */
+    private static void readInto(DiscussionArtifacts.Held held, String fullKey, StoredResults.CappedOutput out)
+            throws Exception {
+        try {
+            held.store().get(fullKey, out);
+        } catch (java.io.IOException e) {
+            if (out.stopped() == StoredResults.Stop.NONE) {
+                throw e;
+            }
         }
     }
 
@@ -143,16 +149,22 @@ final class ReviewWorking {
                 out.append("[working of ").append(m.group(1)).append(" shown above]\n");
                 continue;
             }
-            String block = room < MIN_ROOM_CHARS ? null : callBlock(m.group(1), workingKey(m.group(), m.group(1)));
-            if (block == null || block.length() > room) {
+            String block = blockWithin(m, room);
+            if (block == null) {
                 omitted++;
-                continue;
+            } else {
+                out.append(block);
+                room -= block.length();
+                left -= block.length();
             }
-            out.append(block);
-            room -= block.length();
-            left -= block.length();
         }
         return render(out, omitted);
+    }
+
+    /** The block for the call on the matcher's line when it fits in {@code room}; null when it does not or is unavailable. */
+    private String blockWithin(Matcher m, int room) {
+        String block = room < MIN_ROOM_CHARS ? null : callBlock(m.group(1), workingKey(m.group(), m.group(1)));
+        return block == null || block.length() > room ? null : block;
     }
 
     private static String render(StringBuilder out, int omitted) {
@@ -194,13 +206,13 @@ final class ReviewWorking {
             return unavailable;
         }
         String text = neutral(stored.text());
-        String shown = firstLines(TextCut.prefix(text, maxChars), maxLines);
-        boolean cut = shown.length() < text.length() || stored.size() > text.getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
+        String head = firstLines(TextCut.prefix(text, maxChars), maxLines);
+        boolean cut = head.length() < text.length() || stored.size() > text.getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
         if (!cut) {
-            return shown;
+            return head;
         }
         long whole = Math.max(stored.size(), text.length());
-        return shown + "\n[cut at " + shown.length() + " of " + whole + " chars; full text under " + key + "]";
+        return head + "\n[cut at " + head.length() + " of " + whole + " chars; full text under " + key + "]";
     }
 
     private static String firstLines(String text, int maxLines) {

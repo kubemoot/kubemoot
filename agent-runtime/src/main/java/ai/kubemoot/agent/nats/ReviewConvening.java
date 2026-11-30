@@ -260,9 +260,9 @@ final class ReviewConvening {
         var names = new ArrayList<String>();
         for (var node : analysts) {
             String name = node.path(FIELD_NAME).asText();
-            if (!terms.getOrDefault(name, Set.of()).isEmpty()) continue;
-            if (isCalculator(node) && !calculation) continue;
-            names.add(name);
+            boolean declaresDomain = !terms.getOrDefault(name, Set.of()).isEmpty();
+            boolean leftOut = isCalculator(node) && !calculation;
+            if (!declaresDomain && !leftOut) names.add(name);
         }
         return names;
     }

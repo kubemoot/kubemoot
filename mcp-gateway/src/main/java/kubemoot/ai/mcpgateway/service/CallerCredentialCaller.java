@@ -194,7 +194,7 @@ public class CallerCredentialCaller {
         if (!(outcome instanceof Replied)) {
             return earlier.text();
         }
-        return "Your " + config.account() + " sign-in does not include " + toolName(request)
+        return yourAccount(config) + " sign-in does not include " + toolName(request)
             + " (HTTP " + earlier.status() + " at " + earlier.where() + ").";
     }
 
@@ -352,12 +352,16 @@ public class CallerCredentialCaller {
             + " account and ask again.";
     }
 
+    private static String yourAccount(CallerCredentialConfig config) {
+        return "Your " + config.account();
+    }
+
     private static String denial(CredentialLeaseClient.Denied denied, CallerCredentialConfig config) {
         return switch (denied.reason()) {
             case NO_GRANT -> noGrant(config);
-            case NEEDS_RECONNECT -> "Your " + config.account() + " connection no longer works. Connect your "
+            case NEEDS_RECONNECT -> yourAccount(config) + " connection no longer works. Connect your "
                 + config.account() + " account again and ask again.";
-            case EXPIRED -> "Your " + config.account() + " sign-in expired. Sign in again and ask again.";
+            case EXPIRED -> yourAccount(config) + " sign-in expired. Sign in again and ask again.";
             case UNAVAILABLE -> "Sign-in is unavailable right now: the credential service could not be reached."
                 + " Ask again.";
         };

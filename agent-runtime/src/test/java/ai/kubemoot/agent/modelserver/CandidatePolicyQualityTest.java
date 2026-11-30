@@ -40,7 +40,8 @@ class CandidatePolicyQualityTest {
 
     private static CandidatePolicy policy(ModelQualityEvidence evidence, double exploreRate, AtomicInteger draws,
                                           double drawn) {
-        return new CandidatePolicy(MAPPER, evidence, Optional.of(CANDIDATES), Optional.empty(), 10, 0, 0,
+        return new CandidatePolicy(MAPPER, evidence,
+                new CandidatePolicy.Rules(Optional.of(CANDIDATES), Optional.empty(), 10, 0, 0),
                 new QualityBlend.Settings(10, exploreRate), () -> {
                     draws.incrementAndGet();
                     return drawn;
@@ -124,8 +125,8 @@ class CandidatePolicyQualityTest {
 
     @Test
     void aTriageRankingScoresTheTriageWork() {
-        var policy = new CandidatePolicy(MAPPER, evidence("triage", 10, 10), Optional.empty(), Optional.of(CANDIDATES),
-                10, 0, 0, new QualityBlend.Settings(10, 0.0), () -> 0.0);
+        var policy = new CandidatePolicy(MAPPER, evidence("triage", 10, 10),
+                new CandidatePolicy.Rules(Optional.empty(), Optional.of(CANDIDATES), 10, 0, 0), new QualityBlend.Settings(10, 0.0), () -> 0.0);
         var r = policy.triageRanking(ESTABLISHED, m -> 0L,
                 new CandidatePolicy.QualityContext("triage", List.of(server(true, ESTABLISHED, NEWCOMER)), false));
 

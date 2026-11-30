@@ -28,6 +28,9 @@ final class DegradedNotices {
     /** The most agent-and-thread pairs remembered; a thread that ends unseen would otherwise stay. */
     private static final int MAX_TRACKED = 4096;
 
+    /** Joins a thread id and an agent name into one key. */
+    private static final String KEY_SEPARATOR = "\u0000";
+
     private final ConcurrentHashMap<String, String> lastModel = new ConcurrentHashMap<>();
 
     /**
@@ -36,7 +39,7 @@ final class DegradedNotices {
      * model, so a later degraded turn on a model said before is told again.
      */
     Optional<String> textFor(String threadId, String agent, String model, List<String> unmet) {
-        String key = threadId + "\u0000" + agent;
+        String key = threadId + KEY_SEPARATOR + agent;
         if (unmet == null || unmet.isEmpty() || model == null || model.isBlank()) {
             lastModel.remove(key);
             return Optional.empty();
@@ -49,12 +52,12 @@ final class DegradedNotices {
 
     /** Takes back that the notice for {@code model} was said, when it could not be published. */
     void retract(String threadId, String agent, String model) {
-        lastModel.remove(threadId + "\u0000" + agent, model);
+        lastModel.remove(threadId + KEY_SEPARATOR + agent, model);
     }
 
     /** Forgets what was said on a thread, when it ends. */
     void forget(String threadId) {
-        String prefix = threadId + "\u0000";
+        String prefix = threadId + KEY_SEPARATOR;
         lastModel.keySet().removeIf(k -> k.startsWith(prefix));
     }
 

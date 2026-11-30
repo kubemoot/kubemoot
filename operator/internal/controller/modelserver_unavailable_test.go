@@ -450,44 +450,52 @@ func crashLoopObjects() []client.Object {
 	return objs
 }
 
-func TestPhaseMapping(t *testing.T) {
-	noPod := func() []client.Object {
-		svc := refService1(8000)
-		svc.Spec.Selector = map[string]string{esAppKey: unavailableApp}
-		return []client.Object{svc, refSlice(false)}
-	}
-	startingPod := func() []client.Object {
-		objs := crashLoopObjects()
-		for _, o := range objs {
-			if pod, ok := o.(*corev1.Pod); ok {
-				pod.Status.ContainerStatuses = nil
-			}
+// noPodObjects is a Service whose selector matches no pod.
+func noPodObjects() []client.Object {
+	svc := refService1(8000)
+	svc.Spec.Selector = map[string]string{esAppKey: unavailableApp}
+	return []client.Object{svc, refSlice(false)}
+}
+
+// startingPodObjects is a running pod that has reported no container status yet.
+func startingPodObjects() []client.Object {
+	objs := crashLoopObjects()
+	for _, o := range objs {
+		if pod, ok := o.(*corev1.Pod); ok {
+			pod.Status.ContainerStatuses = nil
 		}
-		return objs
 	}
+	return objs
+}
+
+// assertPhase reconciles a fresh server over objs and checks it is not ready, in phase with the ready reason.
+func assertPhase(t *testing.T, objs []client.Object, phase, reason string) {
+	t.Helper()
+	got := reconcileFresh(t, refServer(), objs...)
+	if got.Status.Ready || got.Status.Phase != phase {
+		t.Fatalf("ready %v phase %q (%s), want %s", got.Status.Ready, got.Status.Phase, got.Status.Message, phase)
+	}
+	if c := readyCondition(t, got); c.Reason != reason {
+		t.Errorf("reason %q, want %q", c.Reason, reason)
+	}
+	if got.Status.Health != nil {
+		t.Errorf("a server that is not ready has no health: %+v", got.Status.Health)
+	}
+}
+
+func TestPhaseMapping(t *testing.T) {
 	cases := map[string]struct {
 		objs   []client.Object
 		phase  string
 		reason string
 	}{
-		"no pod behind the Service":   {noPod(), phaseUnavailable, reasonNoReadyEndpoints},
+		"no pod behind the Service":   {noPodObjects(), phaseUnavailable, reasonNoReadyEndpoints},
 		"pod pending, node not ready": {unavailableObjects(), phaseUnavailable, reasonNoReadyEndpoints},
-		"pod running, still starting": {startingPod(), phaseUnavailable, reasonNoReadyEndpoints},
+		"pod running, still starting": {startingPodObjects(), phaseUnavailable, reasonNoReadyEndpoints},
 		"crash loop on a ready node":  {crashLoopObjects(), phaseFailed, reasonPodBroken},
 	}
 	for name, tc := range cases {
-		t.Run(name, func(t *testing.T) {
-			got := reconcileFresh(t, refServer(), tc.objs...)
-			if got.Status.Ready || got.Status.Phase != tc.phase {
-				t.Fatalf("ready %v phase %q (%s), want %s", got.Status.Ready, got.Status.Phase, got.Status.Message, tc.phase)
-			}
-			if c := readyCondition(t, got); c.Reason != tc.reason {
-				t.Errorf("reason %q, want %q", c.Reason, tc.reason)
-			}
-			if got.Status.Health != nil {
-				t.Errorf("a server that is not ready has no health: %+v", got.Status.Health)
-			}
-		})
+		t.Run(name, func(t *testing.T) { assertPhase(t, tc.objs, tc.phase, tc.reason) })
 	}
 }
 

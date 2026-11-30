@@ -981,13 +981,6 @@ class ChatServiceToolLoopTest {
         verify(chatModel, times(2)).chat(any(ChatRequest.class)); // empty + recovering retry
     }
 
-    private ChatResponse mockResp(AiMessage message) {
-        var resp = mock(ChatResponse.class);
-        when(resp.aiMessage()).thenReturn(message);
-        when(resp.tokenUsage()).thenReturn(new TokenUsage(40, 8));
-        return resp;
-    }
-
     // ---- the prompt must fit the server's context window ----
 
     @Test

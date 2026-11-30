@@ -2499,15 +2499,6 @@ public class ChatService {
         pick.ticket().ifPresent(callPlanner::releaseTicket);
     }
 
-    /** Extract the text payload of a chat message, or null when it carries none. */
-    private static String messageText(ChatMessage m) {
-        if (m == null) return null;
-        if (m instanceof dev.langchain4j.data.message.SystemMessage sm) return sm.text();
-        if (m instanceof dev.langchain4j.data.message.UserMessage um) return um.singleText();
-        if (m instanceof dev.langchain4j.data.message.AiMessage am) return am.text();
-        return null;
-    }
-
     /** The most recent simple call's first-token wait; {@link LastSimpleCall#NONE} when there is none. */
     public LastSimpleCall lastSimpleCall() {
         return lastSimpleCall.get();
