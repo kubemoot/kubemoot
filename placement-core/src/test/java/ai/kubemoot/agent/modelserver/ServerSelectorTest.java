@@ -203,6 +203,24 @@ class ServerSelectorTest {
     // mapping to the operator's struct json tags.
 
     @Test
+    void fromJson_readsHowEachModelIsServed() throws Exception {
+        var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+        String json = """
+            {"name":"vllm-rig1","endpoint":"","maxParallel":4,"ready":true,
+             "modelServing":{"qwen3:14b":{"maxConcurrentSequences":4,"kvCachePrecision":"fp8",
+                "quantization":{"method":"awq","bits":4}},
+               "qwen3:8b":{"kvCachePrecision":"auto"},"bad":"x"}}""";
+        ServerState s = ServerSelector.fromJson(mapper.readTree(json));
+        assertEquals(new ModelServing(4, "fp8", "awq", 4), s.modelServing().get("qwen3:14b"));
+        assertEquals(new ModelServing(0, "auto", "", 0), s.modelServing().get("qwen3:8b"));
+        assertFalse(s.modelServing().containsKey("bad"));
+        assertEquals(4, s.declaredSlotsFor("qwen3:14b"));
+        assertEquals(0, s.declaredSlotsFor("qwen3:8b"), "no declared sequences: the engine default stands");
+        var old = ServerSelector.fromJson(mapper.readTree("{\"name\":\"o\",\"ready\":true}"));
+        assertTrue(old.modelServing().isEmpty(), "an operator that publishes none");
+    }
+
+    @Test
     void fromJson_parsesFullOperatorDocument() throws Exception {
         var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
         String json = """

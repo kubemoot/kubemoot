@@ -117,6 +117,10 @@ type ServerState struct {
 	// ModelBuilds is which weights each served model is, by served name, from the
 	// ModelServer's catalog; a model whose build nothing declares or reports is absent.
 	ModelBuilds map[string]aiv1alpha1.ModelBuild `json:"modelBuilds,omitempty"`
+	// ModelServing is how each served model is served (the sequences it serves at once,
+	// its key-value cache precision, its quantization), by served name, where a Model or
+	// the chart declares it. Placement reads the sequences as the model's slot count.
+	ModelServing map[string]aiv1alpha1.ModelServing `json:"modelServing,omitempty"`
 	// The fields below are what the server's engine adapter reports (see
 	// engine.Snapshot). Each is absent when the engine does not report it.
 	ModelStates         map[string]string `json:"modelStates,omitempty"`
@@ -910,6 +914,7 @@ func buildServerState(server *aiv1alpha1.ModelServer) ServerState {
 		state.ModelEndpoints = modelEndpoints(server.VLLMServers())
 	}
 	state.ModelBuilds = catalogBuilds(server.Status.Models)
+	state.ModelServing = catalogServing(server.Status.Models)
 	applyFixedModel(&state, server)
 	if cap := server.Status.Capacity; cap != nil {
 		applyCapacityToState(&state, cap)
@@ -918,9 +923,40 @@ func buildServerState(server *aiv1alpha1.ModelServer) ServerState {
 		state.TotalVramMiB = server.Spec.Scheduling.MemoryMiB
 	}
 	if state.MaxParallel < 1 {
-		state.MaxParallel = defaultMaxParallel(server.Spec.Type) // defensive: agents divide by this
+		state.MaxParallel = declaredMaxParallel(state.ModelServing, server.Spec.Type) // defensive: agents divide by this
 	}
 	return state
+}
+
+// declaredMaxParallel is the parallelism published for a server that discovered none:
+// the most sequences any of its models declares it serves at once, else the engine's
+// default (defaultMaxParallel). A reader that needs one model's number reads
+// modelServing.
+func declaredMaxParallel(serving map[string]aiv1alpha1.ModelServing, t aiv1alpha1.ServerType) int {
+	most := int32(0)
+	for _, s := range serving {
+		most = max(most, s.MaxConcurrentSequences)
+	}
+	if most > 0 {
+		return int(most)
+	}
+	return defaultMaxParallel(t)
+}
+
+// catalogServing maps each catalog entry that declares serving settings to them; nil
+// when none does.
+func catalogServing(models []aiv1alpha1.CatalogModel) map[string]aiv1alpha1.ModelServing {
+	var out map[string]aiv1alpha1.ModelServing
+	for _, m := range models {
+		if m.Serving == nil {
+			continue
+		}
+		if out == nil {
+			out = map[string]aiv1alpha1.ModelServing{}
+		}
+		out[m.Name] = *m.Serving
+	}
+	return out
 }
 
 // applyFixedModel publishes the fixed model of a server with swappable: false. A server

@@ -346,9 +346,9 @@ public class ServerSelector {
                        boolean copyExists) {
             return switch (this) {
                 case ANY -> true;
-                case WARM_FREE_SLOT -> c.warm() && drivers.apply(c.server()).hasFreeCapacity(c.server(), c.activeCount());
+                case WARM_FREE_SLOT -> c.warm() && drivers.apply(c.server()).hasFreeCapacity(c.server().forModel(model), c.activeCount());
                 case LOADING -> c.warm() && !c.server().hasModelLoaded(model);
-                case ROOM -> c.warm() ? drivers.apply(c.server()).hasFreeCapacity(c.server(), c.activeCount())
+                case ROOM -> c.warm() ? drivers.apply(c.server()).hasFreeCapacity(c.server().forModel(model), c.activeCount())
                         : !copyExists;
                 case COLD -> !c.warm();
             };
@@ -423,7 +423,7 @@ public class ServerSelector {
             if (!p.ready() || isCircuitOpen(p.name())) continue;
             for (String m : models) {
                 if (queueable(p, m, promptTokens)) {
-                    double wait = driverFor(p).expectedWaitSeconds(p, elapsedSeconds(p, now), callSeconds(p));
+                    double wait = driverFor(p).expectedWaitSeconds(p.forModel(m), elapsedSeconds(p, now), callSeconds(p));
                     if (best == null || wait < best.waitSeconds()) {
                         best = new PlacementCostModel.QueueOption(m, p.name(), wait);
                     }
@@ -604,9 +604,10 @@ public class ServerSelector {
         List<Option> out = new ArrayList<>(ranked.size());
         for (Candidate c : ranked) {
             EngineDriver engineDriver = driverFor(c.server());
-            boolean free = engineDriver.hasFreeCapacity(c.server(), c.activeCount());
+            ServerState forModel = c.server().forModel(modelName);
+            boolean free = engineDriver.hasFreeCapacity(forModel, c.activeCount());
             double wait = free ? 0.0
-                    : engineDriver.expectedWaitSeconds(c.server(), elapsedSeconds(c.server(), now), callSeconds(c.server()));
+                    : engineDriver.expectedWaitSeconds(forModel, elapsedSeconds(c.server(), now), callSeconds(c.server()));
             out.add(new Option(c.server(), c.warm(), free, wait, c.activeCount()));
         }
         return out;
@@ -814,7 +815,7 @@ public class ServerSelector {
         long headroomBudget = c.server().engineFit().ticketHeadroomMiB(c.server());
         if (claim.mode().verifiesSlot(c)) {
             return ticketManager.claimSlot(server, claim.footprintMiB(), claim.kvMiB(), headroomBudget,
-                    claim.model(), ahead -> driverFor(c.server()).hasFreeCapacity(c.server(), ahead));
+                    claim.model(), ahead -> driverFor(c.server()).hasFreeCapacity(c.server().forModel(claim.model()), ahead));
         }
         if (claim.mode().verifiesLoad(c)) {
             return ticketManager.claimLoad(server, claim.footprintMiB(), claim.kvMiB(), headroomBudget,
@@ -1498,7 +1499,8 @@ public class ServerSelector {
                 longMapField(n, "switchCostMs"),
                 stringMapField(n, "modelStates"),
                 buildsField(n),
-                n.path("fixedModel").isTextual() ? n.path("fixedModel").asText() : null
+                n.path("fixedModel").isTextual() ? n.path("fixedModel").asText() : null,
+                servingField(n)
         );
     }
 
@@ -1539,6 +1541,23 @@ public class ServerSelector {
                     out.put(e.getKey(), new ModelBuild(b.path("id").asText(), b.path("repo").asText(""),
                             b.path("revision").asText(""), b.path("quantization").asText(""),
                             b.path("tag").asText(""), b.path("digest").asText("")));
+                }
+            });
+        }
+        return out;
+    }
+
+    /** The {@code modelServing} object, by model; empty when absent or malformed. */
+    static Map<String, ModelServing> servingField(JsonNode n) {
+        Map<String, ModelServing> out = new HashMap<>();
+        JsonNode node = n.path("modelServing");
+        if (node.isObject()) {
+            node.fields().forEachRemaining(e -> {
+                JsonNode s = e.getValue();
+                if (s.isObject()) {
+                    out.put(e.getKey(), new ModelServing(s.path("maxConcurrentSequences").asInt(0),
+                            s.path("kvCachePrecision").asText(""), s.path("quantization").path("method").asText(""),
+                            s.path("quantization").path("bits").asInt(0)));
                 }
             });
         }

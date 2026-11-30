@@ -86,17 +86,26 @@ final class ServedModelFit implements EngineFit {
         return UNBOUNDED_HEADROOM_MIB;
     }
 
-    /** True while the engine holds no waiting request and its cache is below {@link #KV_CACHE_HIGH}. */
+    /**
+     * True while the engine holds no waiting request, is not running as many sequences as
+     * it serves at once, and its cache is below {@link #KV_CACHE_HIGH}. The sequences it
+     * serves at once is the model's declared slot count, known from the state
+     * {@link ServerState#forModel(String) read for the model}; a model that declares none
+     * has no slot limit here, only the engine's own queue and cache.
+     */
     static boolean hasFreeCapacity(ServerState server) {
         boolean queued = server.requestsWaiting() != null && server.requestsWaiting() > 0;
         boolean cacheFull = server.kvCacheUsage() != null && server.kvCacheUsage() >= KV_CACHE_HIGH;
-        return !queued && !cacheFull;
+        boolean slotsFull = server.modelSlots() != null
+                && server.requestsRunning() != null && server.requestsRunning() >= server.modelSlots();
+        return !queued && !cacheFull && !slotsFull;
     }
 
     /**
      * Seconds until a new request starts: zero with room. Otherwise a waiting request
      * starts when a running one finishes, so the wait is one call's time for each
-     * waiting request (at least one), spread across the running requests.
+     * waiting request (at least one), spread across the running requests, of which at
+     * most the model's declared slot count run at once.
      */
     static double expectedWaitSeconds(ServerState server, List<Double> inFlightElapsedSeconds, double callSeconds) {
         if (hasFreeCapacity(server)) {
@@ -104,6 +113,9 @@ final class ServedModelFit implements EngineFit {
         }
         int running = Math.max(1, server.requestsRunning() == null ? inFlightElapsedSeconds.size()
                 : server.requestsRunning());
+        if (server.modelSlots() != null) {
+            running = Math.min(running, server.modelSlots());
+        }
         int waiting = Math.max(1, server.requestsWaiting() == null ? 0 : server.requestsWaiting());
         return callSeconds * waiting / running;
     }

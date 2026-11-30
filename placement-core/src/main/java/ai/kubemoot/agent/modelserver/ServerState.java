@@ -99,8 +99,76 @@ public record ServerState(
         Map<String, Long> switchCostMs,
         Map<String, String> modelStates,
         Map<String, ModelBuild> modelBuilds,
-        String fixedModel
+        String fixedModel,
+        Map<String, ModelServing> modelServing,
+        Integer modelSlots
 ) {
+    /** A state read as published: it is not a view for one model ({@link #forModel}). */
+    public ServerState(String name, String endpoint, int maxParallel,
+                         int activeCount, int queueDepth, List<String> loadedModels,
+                         boolean ready, String lastProbedAt, long totalVramMiB,
+                         Map<String, Long> loadedModelFootprintsMiB,
+                         Map<String, Long> availableModelFootprintsMiB,
+                         long contextLength, Map<String, Long> loadedModelContextLengths,
+                         Map<String, ModelSpeed> modelSpeeds, String engine,
+                         Map<String, String> modelEndpoints, Integer requestsRunning,
+                         Integer requestsWaiting, Double kvCacheUsage, Map<String, Long> switchCostMs,
+                         Map<String, String> modelStates, Map<String, ModelBuild> modelBuilds,
+                         String fixedModel, Map<String, ModelServing> modelServing) {
+        this(name, endpoint, maxParallel, activeCount, queueDepth, loadedModels,
+                ready, lastProbedAt, totalVramMiB, loadedModelFootprintsMiB,
+                availableModelFootprintsMiB, contextLength, loadedModelContextLengths, modelSpeeds, engine,
+                modelEndpoints, requestsRunning, requestsWaiting, kvCacheUsage, switchCostMs, modelStates,
+                modelBuilds, fixedModel, modelServing, null);
+    }
+
+    /** A state of an operator that pre-dates {@link #modelServing}: no model declares its serving. */
+    public ServerState(String name, String endpoint, int maxParallel,
+                         int activeCount, int queueDepth, List<String> loadedModels,
+                         boolean ready, String lastProbedAt, long totalVramMiB,
+                         Map<String, Long> loadedModelFootprintsMiB,
+                         Map<String, Long> availableModelFootprintsMiB,
+                         long contextLength, Map<String, Long> loadedModelContextLengths,
+                         Map<String, ModelSpeed> modelSpeeds, String engine,
+                         Map<String, String> modelEndpoints, Integer requestsRunning,
+                         Integer requestsWaiting, Double kvCacheUsage, Map<String, Long> switchCostMs,
+                         Map<String, String> modelStates, Map<String, ModelBuild> modelBuilds,
+                         String fixedModel) {
+        this(name, endpoint, maxParallel, activeCount, queueDepth, loadedModels,
+                ready, lastProbedAt, totalVramMiB, loadedModelFootprintsMiB,
+                availableModelFootprintsMiB, contextLength, loadedModelContextLengths, modelSpeeds, engine,
+                modelEndpoints, requestsRunning, requestsWaiting, kvCacheUsage, switchCostMs, modelStates,
+                modelBuilds, fixedModel, null);
+    }
+
+    /**
+     * How many sequences the model serves at once on this server, as declared; 0 when
+     * nothing declares it (the {@link #maxParallel} the operator published is then the
+     * engine's own default, not a declaration).
+     */
+    public int declaredSlotsFor(String modelName) {
+        if (modelName == null || modelServing == null) return 0;
+        ModelServing s = modelServing.get(modelName);
+        return s == null ? 0 : s.maxConcurrentSequences();
+    }
+
+    /**
+     * This state read for one model: {@link #modelSlots} is the sequences the model
+     * declares it serves at once, when it declares them. Placement asks a driver about
+     * capacity through this view, so the slot count an engine that batches requests
+     * uses is the model's own declaration, never a guess; a model that declares none
+     * leaves {@link #modelSlots} null.
+     */
+    public ServerState forModel(String modelName) {
+        int slots = declaredSlotsFor(modelName);
+        if (slots <= 0) return this;
+        return new ServerState(name, endpoint, maxParallel, activeCount, queueDepth, loadedModels, ready,
+                lastProbedAt, totalVramMiB, loadedModelFootprintsMiB, availableModelFootprintsMiB,
+                contextLength, loadedModelContextLengths, modelSpeeds, engine, modelEndpoints,
+                requestsRunning, requestsWaiting, kvCacheUsage, switchCostMs, modelStates, modelBuilds,
+                fixedModel, modelServing, slots);
+    }
+
     /**
      * A state of a server whose models are swapped as calls need them: it names no fixed
      * model, which is also how an operator that pre-dates {@link #fixedModel} publishes.
@@ -119,7 +187,7 @@ public record ServerState(
                 ready, lastProbedAt, totalVramMiB, loadedModelFootprintsMiB,
                 availableModelFootprintsMiB, contextLength, loadedModelContextLengths, modelSpeeds, engine,
                 modelEndpoints, requestsRunning, requestsWaiting, kvCacheUsage, switchCostMs, modelStates,
-                modelBuilds, null);
+                modelBuilds, null, null, null);
     }
 
     /**

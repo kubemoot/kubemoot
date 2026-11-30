@@ -94,6 +94,27 @@ spec:
                   downloads nothing for it, no crew selects it, and calibration skips it. Use it to exclude a model
                   the server has but the cluster owner does not want used.
                 type: boolean
+              kvCachePrecision:
+                description: |-
+                  KVCachePrecision is the precision of the model's key-value cache: auto (the
+                  engine's own), fp16, bf16 or fp8. A narrower one holds more context in the
+                  same accelerator memory.
+                enum:
+                - auto
+                - fp16
+                - bf16
+                - fp8
+                type: string
+              maxConcurrentSequences:
+                description: |-
+                  MaxConcurrentSequences is how many sequences the model serves at once. It is
+                  the server's slot count for this model: placement reads it for the room a
+                  server has and the wait for a slot. On a vLLM server the kubemoot-vllm chart
+                  sets --max-num-seqs from the same declaration; for a Model without the chart
+                  it describes the server's own setting.
+                format: int32
+                minimum: 1
+                type: integer
               model:
                 description: |-
                   Model is the served name: the name every request uses to ask for this
@@ -117,6 +138,40 @@ spec:
                 description: Quantization specifies the quantization method (e.g.,
                   q4_K_M)
                 type: string
+              quantizationScheme:
+                description: |-
+                  QuantizationScheme is the structured form of quantization: the method and
+                  the bits per weight. When set it wins over the free-text quantization; when
+                  absent, the operator reads quantization (or source.huggingFace.quantization)
+                  into this form when the text parses, and the field itself stays as written.
+                properties:
+                  bits:
+                    description: Bits is the bits each weight takes; absent when the
+                      method does not fix it.
+                    format: int32
+                    maximum: 32
+                    minimum: 1
+                    type: integer
+                  method:
+                    description: |-
+                      Method is the quantization method: awq, gptq, fp8, int4, int8, gguf (Ollama's
+                      llama.cpp formats), or none for unquantized weights.
+                    enum:
+                    - awq
+                    - gptq
+                    - fp8
+                    - int4
+                    - int8
+                    - gguf
+                    - none
+                    type: string
+                required:
+                - method
+                type: object
+                x-kubernetes-validations:
+                - message: an unquantized model (method none) holds its weights in
+                    at least 8 bits
+                  rule: self.method != 'none' || !has(self.bits) || self.bits >= 8
               serverRef:
                 description: ServerRef references the parent ModelServer
                 type: string

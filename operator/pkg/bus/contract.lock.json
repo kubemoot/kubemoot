@@ -1880,6 +1880,47 @@
       "required": true,
       "ref": "work.json"
     },
+    "model-serving.json#": {
+      "type": "object"
+    },
+    "model-serving.json#/kvCachePrecision": {
+      "type": "string",
+      "enum": [
+        "auto",
+        "bf16",
+        "fp16",
+        "fp8"
+      ]
+    },
+    "model-serving.json#/maxConcurrentSequences": {
+      "type": "integer",
+      "constraints": {
+        "minimum": "1"
+      }
+    },
+    "model-serving.json#/quantization": {
+      "type": "object"
+    },
+    "model-serving.json#/quantization/bits": {
+      "type": "integer",
+      "constraints": {
+        "maximum": "32",
+        "minimum": "1"
+      }
+    },
+    "model-serving.json#/quantization/method": {
+      "type": "string",
+      "enum": [
+        "awq",
+        "fp8",
+        "gguf",
+        "gptq",
+        "int4",
+        "int8",
+        "none"
+      ],
+      "required": true
+    },
     "onboarding-deployed.json#": {
       "type": "object"
     },
@@ -2412,6 +2453,12 @@
     },
     "server-state.json#/modelEndpoints{}": {
       "type": "string"
+    },
+    "server-state.json#/modelServing": {
+      "type": "object"
+    },
+    "server-state.json#/modelServing{}": {
+      "ref": "model-serving.json"
     },
     "server-state.json#/modelSpeeds": {
       "type": "object"

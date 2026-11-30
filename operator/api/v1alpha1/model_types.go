@@ -65,6 +65,28 @@ type ModelSpec struct {
 	// +optional
 	Quantization string `json:"quantization,omitempty"`
 
+	// QuantizationScheme is the structured form of quantization: the method and
+	// the bits per weight. When set it wins over the free-text quantization; when
+	// absent, the operator reads quantization (or source.huggingFace.quantization)
+	// into this form when the text parses, and the field itself stays as written.
+	// +optional
+	QuantizationScheme *QuantizationScheme `json:"quantizationScheme,omitempty"`
+
+	// MaxConcurrentSequences is how many sequences the model serves at once. It is
+	// the server's slot count for this model: placement reads it for the room a
+	// server has and the wait for a slot. On a vLLM server the kubemoot-vllm chart
+	// sets --max-num-seqs from the same declaration; for a Model without the chart
+	// it describes the server's own setting.
+	// +optional
+	// +kubebuilder:validation:Minimum=1
+	MaxConcurrentSequences int32 `json:"maxConcurrentSequences,omitempty"`
+
+	// KVCachePrecision is the precision of the model's key-value cache: auto (the
+	// engine's own), fp16, bf16 or fp8. A narrower one holds more context in the
+	// same accelerator memory.
+	// +optional
+	KVCachePrecision KVCachePrecision `json:"kvCachePrecision,omitempty"`
+
 	// AcceleratorMemoryMiB declares the accelerator memory footprint (in MiB)
 	// this Model needs when loaded on a Server. Used by the Scheduler v2 filter
 	// step to enforce capacity: a Model is feasible on a Server only when

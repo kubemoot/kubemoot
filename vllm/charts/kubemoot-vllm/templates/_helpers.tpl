@@ -55,8 +55,21 @@ the chart sets itself.
 {{- if hasKey $byName $m.servedName -}}
 {{- fail (printf "models[%d]: the served name %q appears twice" $i $m.servedName) -}}
 {{- end -}}
+{{- if $m.maxConcurrentSequences -}}
+{{- if not (regexMatch "^[1-9][0-9]*$" (printf "%v" (int64 $m.maxConcurrentSequences))) -}}
+{{- fail (printf "models[%d] (%s): maxConcurrentSequences %v is not a whole number of at least 1" $i $m.servedName $m.maxConcurrentSequences) -}}
+{{- end -}}
+{{- end -}}
+{{- if $m.kvCachePrecision -}}
+{{- if not (has (toString $m.kvCachePrecision) (list "auto" "bf16" "fp8")) -}}
+{{- fail (printf "models[%d] (%s): kvCachePrecision %q is not one of auto, bf16, fp8 (vLLM has no fp16 cache setting)" $i $m.servedName (toString $m.kvCachePrecision)) -}}
+{{- end -}}
+{{- end -}}
+{{- $ownedHere := $owned -}}
+{{- if $m.maxConcurrentSequences -}}{{- $ownedHere = append $ownedHere "--max-num-seqs" -}}{{- end -}}
+{{- if $m.kvCachePrecision -}}{{- $ownedHere = append $ownedHere "--kv-cache-dtype" -}}{{- end -}}
 {{- range $arg := ($m.args | default list) -}}
-{{- range $flag := $owned -}}
+{{- range $flag := $ownedHere -}}
 {{- if or (eq (toString $arg) $flag) (hasPrefix (printf "%s=" $flag) (toString $arg)) -}}
 {{- fail (printf "models[%d] (%s): the argument %q is set by the chart; remove it from args" $i $m.servedName (toString $arg)) -}}
 {{- end -}}
@@ -79,17 +92,25 @@ the chart sets itself.
 {{- $m := get $byName $name -}}
 {{- $port := add 8000 $i | int -}}
 {{- $args := list "serve" $m.repo (printf "--revision=%s" $m.revision) (printf "--served-model-name=%s" $name) "--host=0.0.0.0" (printf "--port=%d" $port) "--enable-sleep-mode" -}}
+{{- if $m.maxConcurrentSequences -}}
+{{- $args = append $args (printf "--max-num-seqs=%d" (int $m.maxConcurrentSequences)) -}}
+{{- end -}}
+{{- if $m.kvCachePrecision -}}
+{{- $dtype := get (dict "auto" "auto" "bf16" "bfloat16" "fp8" "fp8") (toString $m.kvCachePrecision) -}}
+{{- if $dtype -}}{{- $args = append $args (printf "--kv-cache-dtype=%s" $dtype) -}}{{- end -}}
+{{- end -}}
 {{- range $arg := ($m.args | default list) -}}
 {{- $args = append $args (toString $arg) -}}
 {{- end -}}
-{{- $out = append $out (dict "name" $name "repo" $m.repo "revision" $m.revision "quantization" ($m.quantization | default "" | toString) "port" $port "args" $args "parameters" ($m.parameters | default "" | toString) "capabilities" ($m.capabilities | default list)) -}}
+{{- $out = append $out (dict "name" $name "repo" $m.repo "revision" $m.revision "quantization" ($m.quantization | default "" | toString) "port" $port "args" $args "parameters" ($m.parameters | default "" | toString) "capabilities" ($m.capabilities | default list) "maxConcurrentSequences" (int ($m.maxConcurrentSequences | default 0)) "kvCachePrecision" ($m.kvCachePrecision | default "" | toString)) -}}
 {{- end -}}
 {{- toJson $out -}}
 {{- end -}}
 
 {{/*
 What Kubemoot's operator reads from the Service to know each model without a Model
-object: a JSON list of {name, repo, revision, quantization, parameters, capabilities}, in
+object: a JSON list of {name, repo, revision, quantization, parameters, capabilities,
+maxConcurrentSequences, kvCachePrecision}, in
 served-name order: the build of each model (repo and revision are required, quantization
 is optional) and what the values declare about it. A model declares nothing it did not set. It lives on the Service, not in the launcher's
 ConfigMap, so changing it never rolls the pod.
@@ -102,6 +123,8 @@ ConfigMap, so changing it never rolls the pod.
 {{- if $s.quantization -}}{{- $_ := set $e "quantization" $s.quantization -}}{{- end -}}
 {{- if $s.parameters -}}{{- $_ := set $e "parameters" $s.parameters -}}{{- end -}}
 {{- if $s.capabilities -}}{{- $_ := set $e "capabilities" $s.capabilities -}}{{- end -}}
+{{- if $s.maxConcurrentSequences -}}{{- $_ := set $e "maxConcurrentSequences" $s.maxConcurrentSequences -}}{{- end -}}
+{{- if $s.kvCachePrecision -}}{{- $_ := set $e "kvCachePrecision" $s.kvCachePrecision -}}{{- end -}}
 {{- $out = append $out $e -}}
 {{- end -}}
 {{- toJson $out -}}

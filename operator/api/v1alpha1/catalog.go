@@ -173,6 +173,12 @@ type CatalogModel struct {
 	// nothing declares or reports it.
 	// +optional
 	Build *ModelBuild `json:"build,omitempty"`
+
+	// Serving is how the model is served: the sequences it serves at once, its
+	// key-value cache precision and its quantization, from the Model object or the
+	// kubemoot-vllm chart's declaration. Absent when nothing declares any of them.
+	// +optional
+	Serving *ModelServing `json:"serving,omitempty"`
 }
 
 // ModelBuild identifies the weights behind a served model, independent of the

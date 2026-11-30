@@ -196,6 +196,18 @@ declared_before="$(get "$out" Deployment '.spec.template.metadata.annotations["c
 sed_out="$(yq '.models[0].parameters = "15B"' "$example" | render -f /dev/stdin | yq -N 'select(.kind == "Deployment") | .spec.template.metadata.annotations["checksum/launcher"]')"
 [ "$declared_before" = "$sed_out" ] || fail "changing parameters rolled the pod"
 [ "$declared_before" = "$q_roll" ] || fail "declaring a quantization rolled the pod"
+# maxConcurrentSequences and kvCachePrecision: passed to vLLM and published for placement.
+served="$(yq '.models[0].maxConcurrentSequences = 4 | .models[0].kvCachePrecision = "fp8"' "$example" | render -f /dev/stdin)"
+[ "$(get "$served" ConfigMap '.data' | grep -c -- '--max-num-seqs=4')" -ge 1 ] || fail "maxConcurrentSequences must reach vllm as --max-num-seqs"
+[ "$(get "$served" ConfigMap '.data' | grep -c -- '--kv-cache-dtype=fp8')" -ge 1 ] || fail "kvCachePrecision must reach vllm as --kv-cache-dtype"
+sv="$(get "$served" Service '.metadata.annotations["kubemoot.ai/models"]')"
+[ "$(yq -p=json '.[0].maxConcurrentSequences' <<<"$sv")" = "4" ] || fail "maxConcurrentSequences must be published: $sv"
+[ "$(yq -p=json '.[0].kvCachePrecision' <<<"$sv")" = "fp8" ] || fail "kvCachePrecision must be published: $sv"
+[ "$(yq -p=json '.[0] | has("maxConcurrentSequences")' <<<"$catalog")" = "false" ] || fail "an undeclared sequence count must not be published"
+rejects "is not one of auto, bf16, fp8" -f "$example" --set 'models[0].kvCachePrecision=fp16'
+rejects "is not a whole number" -f "$example" --set 'models[0].maxConcurrentSequences=-2'
+rejects "is set by the chart" -f "$example" --set 'models[0].maxConcurrentSequences=4' --set 'models[0].args[0]=--max-num-seqs=8'
+rejects "is set by the chart" -f "$example" --set 'models[0].kvCachePrecision=fp8' --set 'models[0].args[0]=--kv-cache-dtype=fp8'
 rejects "is not a count such as" -f "$example" --set 'models[0].parameters=big'
 rejects "is not a count such as" -f "$example" --set 'models[0].parameters=14'
 rejects "is not one of tool-calling, reasoning, vision" -f "$example" --set 'models[0].capabilities[0]=flying'

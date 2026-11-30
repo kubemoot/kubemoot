@@ -50,6 +50,23 @@ type declaredModel struct {
 	Quantization string   `json:"quantization,omitempty"`
 	Parameters   string   `json:"parameters,omitempty"`
 	Capabilities []string `json:"capabilities,omitempty"`
+	// MaxConcurrentSequences and KVCachePrecision are the serving settings the chart
+	// passes to the engine for the model.
+	MaxConcurrentSequences int32                       `json:"maxConcurrentSequences,omitempty"`
+	KVCachePrecision       aiv1alpha1.KVCachePrecision `json:"kvCachePrecision,omitempty"`
+}
+
+// serving is the model's serving declaration: the chart's two settings and the
+// quantization text read into a scheme. Nil when none is declared.
+func (d declaredModel) serving() *aiv1alpha1.ModelServing {
+	s := aiv1alpha1.ModelServing{MaxConcurrentSequences: d.MaxConcurrentSequences, KVCachePrecision: d.KVCachePrecision}
+	if q, ok := aiv1alpha1.ParseQuantization(d.Quantization); ok {
+		s.Quantization = &q
+	}
+	if s.IsZero() {
+		return nil
+	}
+	return &s
 }
 
 // parseDeclaredModels reads the models annotation value; a value that is empty or
@@ -184,6 +201,7 @@ func (r *ModelServerReconciler) vllmFacts(ctx context.Context, httpClient *http.
 			}
 		}
 		f.Build = vllmBuild(d, served[srv.Model].Root)
+		f.Serving = d.serving()
 		r.applyServedKind(ctx, httpClient, server, &f, srv.Endpoint, d)
 		facts = append(facts, f)
 	}

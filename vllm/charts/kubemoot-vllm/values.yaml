@@ -88,6 +88,12 @@ metrics:
 #                args also turn tool calls on.
 #                Both are published on the Service (annotation kubemoot.ai/models),
 #                which Kubemoot's operator reads, so no Kubemoot Model is needed.
+#   maxConcurrentSequences optional: how many sequences the server runs at once. The chart
+#                passes it as --max-num-seqs (refusing a second one in args) and
+#                publishes it, so Kubemoot places calls by this slot count, not a guess.
+#   kvCachePrecision optional: auto, bf16 or fp8; the chart passes it as --kv-cache-dtype
+#                (refusing a second one in args) and publishes it. fp8 roughly halves the
+#                cache, so the same accelerator holds about twice the context.
 #   args         this model's own `vllm serve` arguments, one list item per word:
 #                memory fraction, context length, tool and reasoning parsers. The chart
 #                refuses the arguments it sets itself: --model, --served-model-name,

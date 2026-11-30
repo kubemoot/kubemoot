@@ -256,6 +256,7 @@ func restrictToFixedModel(state *ServerState) {
 	state.LoadedModelContextLengths = keepFixedKey(state.LoadedModelContextLengths, fixed)
 	state.ModelSpeeds = keepFixedKey(state.ModelSpeeds, fixed)
 	state.ModelBuilds = keepFixedKey(state.ModelBuilds, fixed)
+	state.ModelServing = keepFixedKey(state.ModelServing, fixed)
 	state.ModelStates = keepFixedKey(state.ModelStates, fixed)
 	state.SwitchCostMs = keepFixedKey(state.SwitchCostMs, fixed)
 }
