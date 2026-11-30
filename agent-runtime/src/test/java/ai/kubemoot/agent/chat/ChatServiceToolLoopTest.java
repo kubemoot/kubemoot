@@ -1209,6 +1209,81 @@ class ChatServiceToolLoopTest {
         return ToolExecutionRequest.builder().id(id).name(tool).arguments(args).build();
     }
 
+    private ToolExecutor stubTool(String name, String... results) {
+        var spec = ToolSpecification.builder().name(name).description(name).build();
+        var executor = mock(ToolExecutor.class);
+        when(executor.execute(any(), any())).thenReturn(results[0],
+                java.util.Arrays.copyOfRange(results, 1, results.length));
+        toolsByName.put(spec, executor);
+        return executor;
+    }
+
+    private void modelSays(AiMessage... turns) {
+        var responses = new ArrayList<ChatResponse>();
+        for (AiMessage turn : turns) {
+            responses.add(reply(turn));
+        }
+        when(chatModel.chat(any(ChatRequest.class))).thenReturn(responses.get(0),
+                responses.subList(1, responses.size()).toArray(new ChatResponse[0]));
+    }
+
+    private final Map<ToolSpecification, ToolExecutor> toolsByName = new LinkedHashMap<>();
+
+    @Test
+    void aToolFailingTwiceIsCutOffAndTheFindingFromTheOtherCallsStandsWithANote() {
+        var search = stubTool("search", "{\"hits\": [\"book-a\"]}");
+        var ask = stubTool("ask", "{\"error\": \"no such tool\"}", "{\"error\": \"no such tool\"}");
+        when(mcpClient.getToolSpecifications()).thenReturn(toolsByName);
+        modelSays(AiMessage.from(List.of(request("a", "search", "{\"q\":1}"), request("b", "ask", "{\"n\":1}"))),
+                AiMessage.from(List.of(request("c", "ask", "{\"n\":2}"))),
+                AiMessage.from(List.of(request("d", "ask", "{\"n\":3}"))),
+                new AiMessage("book-a covers it"));
+        var messages = new ArrayList<dev.langchain4j.data.message.ChatMessage>(List.of(
+                dev.langchain4j.data.message.UserMessage.from("q")));
+
+        var result = createService(9).callWithToolLoop(messages, chatModel, "s", "test", false, 0);
+
+        assertTrue(result.text().startsWith("book-a covers it"), result.text());
+        assertTrue(result.text().contains("the tool 'ask' was cut off"), result.text());
+        assertTrue(result.text().contains("no such tool"), result.text());
+        verify(ask, times(2)).execute(any(), any());
+        verify(search, times(1)).execute(any(), any());
+    }
+
+    @Test
+    void aToolerWhoseOtherToolReturnedDataPostsItWhenAnotherToolIsCutOff() {
+        stubTool("search", "{\"hits\": [\"book-a\"]}");
+        stubTool("ask", "{\"error\": \"no such tool\"}", "{\"error\": \"no such tool\"}");
+        when(mcpClient.getToolSpecifications()).thenReturn(toolsByName);
+        modelSays(AiMessage.from(List.of(request("a", "search", "{\"q\":1}"), request("b", "ask", "{\"n\":1}"))),
+                AiMessage.from(List.of(request("c", "ask", "{\"n\":2}"))),
+                new AiMessage("done"));
+        var messages = new ArrayList<dev.langchain4j.data.message.ChatMessage>(List.of(
+                dev.langchain4j.data.message.UserMessage.from("q")));
+
+        var result = createService(9).callWithToolLoop(messages, chatModel, "s", "test", true, 0);
+
+        assertTrue(result.text().contains("book-a"), result.text());
+    }
+
+    @Test
+    void aTurnWhoseEveryCallFailedStillReportsFailureEvenWithAToolCutOff() {
+        stubTool("search", "{\"error\": \"index down\"}");
+        stubTool("ask", "{\"error\": \"no such tool\"}", "{\"error\": \"no such tool\"}");
+        when(mcpClient.getToolSpecifications()).thenReturn(toolsByName);
+        modelSays(AiMessage.from(List.of(request("a", "search", "{\"q\":1}"), request("b", "ask", "{\"n\":1}"))),
+                AiMessage.from(List.of(request("c", "ask", "{\"n\":2}"))));
+        var messages = new ArrayList<dev.langchain4j.data.message.ChatMessage>(List.of(
+                dev.langchain4j.data.message.UserMessage.from("q")));
+        var service = createService(9);
+
+        var failure = assertThrows(ToolCallFailure.class,
+                () -> service.callWithToolLoop(messages, chatModel, "s", "test", false, 0));
+
+        assertEquals(ToolCallFailure.FailureType.SAME_TOOL_REPEATED, failure.failureType());
+        assertEquals("ask", failure.toolName());
+    }
+
     @Test
     void toolerWithAnEarlierFailure_thenARefusedRepeat_stopsAndPostsWhatItGathered() {
         var toolSpec = ToolSpecification.builder().name("flaky").description("Flaky").build();
