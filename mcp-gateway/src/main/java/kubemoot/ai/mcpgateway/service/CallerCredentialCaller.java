@@ -21,6 +21,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Pattern;
 
 /**
  * Makes a {@code tools/call} to a server in caller-credential mode {@code Required} with the
@@ -43,6 +44,9 @@ public class CallerCredentialCaller {
     private static final String SESSION_HEADER = "Mcp-Session-Id";
     private static final String REDACTED = "<redacted>";
     private static final int MAX_REFUSAL_CHARS = 300;
+    private static final Pattern NO_SUCH_TOOL = Pattern.compile(
+        "not an existing tool|unknown tool|no such tool|tool not found|tool .{0,80} not found",
+        Pattern.CASE_INSENSITIVE);
     private static final int HTTP_UNAUTHORIZED = 401;
     private static final int HTTP_FORBIDDEN = 403;
     private static final Map<String, Object> INIT_PARAMS = Map.of(
@@ -65,7 +69,7 @@ public class CallerCredentialCaller {
     private record Failed(String text) implements Outcome { }
 
     /** What the first endpoint answered when a later one is tried: a refusal text, or a rejected sign-in. */
-    private record Earlier(String text, boolean signIn) { }
+    private record Earlier(String text, boolean signIn, int status, String where) { }
 
     private final CredentialLeaseClient leases;
     private final ObjectMapper objectMapper;
@@ -125,8 +129,8 @@ public class CallerCredentialCaller {
     /** The first endpoint's refusal or rejection, kept in case a later endpoint cannot answer either. */
     private static Earlier earlierOf(Outcome outcome, CallerCredentialConfig config) {
         return switch (outcome) {
-            case Refused refused -> new Earlier(refused.text(), false);
-            case Rejected rejected -> new Earlier(rejected(config, rejected), true);
+            case Refused refused -> new Earlier(refused.text(), false, HTTP_FORBIDDEN, "");
+            case Rejected rejected -> new Earlier(rejected(config, rejected), true, rejected.status(), rejected.where());
             default -> null;
         };
     }
@@ -145,12 +149,28 @@ public class CallerCredentialCaller {
         if (index == 0 || earlier == null) {
             return false;
         }
-        return outcome instanceof Replied replied && isUnknownTool(replied.message().error());
+        return outcome instanceof Replied replied && isUnknownTool(replied.message());
     }
 
-    /** JSON-RPC method not found or invalid params, which is how a server answers a tool it lacks. */
-    private static boolean isUnknownTool(McpMessage.McpError error) {
-        return error != null && (error.code() == -32601 || error.code() == -32602);
+    /**
+     * How a server answers a tool it lacks: JSON-RPC method not found or invalid params, or an error
+     * (as a JSON-RPC error or as an error result) whose text says the tool does not exist.
+     */
+    private static boolean isUnknownTool(McpMessage message) {
+        McpMessage.McpError error = message.error();
+        if (error != null) {
+            return error.code() == -32601 || error.code() == -32602 || saysNoSuchTool(error.message());
+        }
+        if (message.result() instanceof Map<?, ?> result && Boolean.TRUE.equals(result.get("isError"))
+            && result.get("content") instanceof List<?> content) {
+            return content.stream().anyMatch(part -> part instanceof Map<?, ?> m
+                && saysNoSuchTool(String.valueOf(m.get("text"))));
+        }
+        return false;
+    }
+
+    private static boolean saysNoSuchTool(String text) {
+        return text != null && NO_SUCH_TOOL.matcher(text).find();
     }
 
     /** The answer once no endpoint is left to try. */
@@ -160,9 +180,27 @@ public class CallerCredentialCaller {
             case Replied replied when !unknownToolOnFallback(outcome, index, earlier) -> replied.message();
             case Rejected rejected -> toolError(request, rejected(config, rejected));
             case Failed failed when earlier == null -> toolError(request, failed.text());
-            default -> earlier.signIn() ? toolError(request, earlier.text())
+            default -> earlier.signIn() ? toolError(request, noSuchToolForSignIn(outcome, request, config, earlier))
                 : refusalResult(request, earlier.text());
         };
+    }
+
+    /**
+     * The primary endpoint rejected the sign-in and the fallback does not have the tool: the person's
+     * sign-in does not include the tool, which the fallback's "not an existing tool" would hide.
+     */
+    private static String noSuchToolForSignIn(Outcome outcome, McpMessage request,
+                                              CallerCredentialConfig config, Earlier earlier) {
+        if (!(outcome instanceof Replied)) {
+            return earlier.text();
+        }
+        return "Your " + config.account() + " sign-in does not include " + toolName(request)
+            + " (HTTP " + earlier.status() + " at " + earlier.where() + ").";
+    }
+
+    private static String toolName(McpMessage request) {
+        Object name = request.params() == null ? null : request.params().get("name");
+        return name == null ? "this tool" : "the tool " + name;
     }
 
     /**

@@ -76,6 +76,8 @@ class CallerCredentialRequiredTest {
     private final Set<String> expertForbids = ConcurrentHashMap.newKeySet();
     private final Set<String> searchForbids = ConcurrentHashMap.newKeySet();
     private volatile boolean searchKnowsTool = true;
+    /** When set, a Search endpoint without the tool answers with an error result carrying this text. */
+    private volatile String searchMissingToolResultText;
     private volatile int expertStatusOnCall = 200;
     private volatile int expertStatusOnInit = 200;
     private volatile int searchStatusOnInit = 200;
@@ -463,8 +465,37 @@ class CallerCredentialRequiredTest {
         ToolCallResponse reply = call("conv-1", "principal-a", Map.of());
 
         assertTrue(reply.isError());
-        assertTrue(reply.content().contains("rejected your sign-in (HTTP 401 at 127.0.0.1/api/expert/v1/mcp)"),
-            reply.content());
+        assertTrue(reply.content().contains("Your O'Reilly sign-in does not include the tool"), reply.content());
+        assertTrue(reply.content().contains("(HTTP 401 at 127.0.0.1/api/expert/v1/mcp)"), reply.content());
+        assertFalse(reply.content().contains("not an existing tool"), reply.content());
+    }
+
+    @Test
+    void aFallbackThatAnswersNotAnExistingToolInAnErrorResultStillShowsThePrimaryRejection() {
+        register(required(List.of(url(searchServer, "/api/search/v1/mcp"))));
+        expertStatusOnInit = 401;
+        searchKnowsTool = false;
+        searchMissingToolResultText = "Tool 'ask' is not an existing tool";
+
+        ToolCallResponse reply = call("conv-1", "principal-a", Map.of());
+
+        assertTrue(reply.isError());
+        assertTrue(reply.content().contains("sign-in does not include"), reply.content());
+        assertTrue(reply.content().contains("(HTTP 401 at 127.0.0.1/api/expert/v1/mcp)"), reply.content());
+        assertFalse(reply.content().contains("not an existing tool"), reply.content());
+    }
+
+    @Test
+    void anErrorResultThatIsNotAboutAMissingToolIsTheAnswerOfTheFallback() {
+        register(required(List.of(url(searchServer, "/api/search/v1/mcp"))));
+        expertStatusOnInit = 401;
+        searchKnowsTool = false;
+        searchMissingToolResultText = "The query was empty";
+
+        ToolCallResponse reply = call("conv-1", "principal-a", Map.of());
+
+        assertTrue(reply.isError());
+        assertEquals("The query was empty", reply.content());
     }
 
     @Test
@@ -691,6 +722,10 @@ class CallerCredentialRequiredTest {
         JsonNode id = request.get("id");
         if (id == null || id.isNull()) {
             reply(exchange, 202, "application/json", "");
+        } else if (!isExpert && "tools/call".equals(method) && searchMissingToolResultText != null) {
+            reply(exchange, 200, "application/json", mapper.writeValueAsString(Map.of("jsonrpc", "2.0", "id", id,
+                "result", Map.of("isError", true,
+                    "content", List.of(Map.of("type", "text", "text", searchMissingToolResultText))))));
         } else if (!isExpert && "tools/call".equals(method) && !searchKnowsTool) {
             reply(exchange, 200, "application/json", mapper.writeValueAsString(Map.of("jsonrpc", "2.0", "id", id,
                 "error", Map.of("code", -32602, "message", "Unknown tool"))));
