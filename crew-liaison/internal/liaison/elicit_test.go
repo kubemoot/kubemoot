@@ -199,47 +199,118 @@ func TestAStateThatIsNotThisCallsIsRefusedAndStartsNothing(t *testing.T) {
 	}
 }
 
-// TestTheWireAnswerIsInputRequired pins what a 2026-07-28 client receives.
-func TestTheWireAnswerIsInputRequired(t *testing.T) {
+// wireServer serves the door's MCP handler for a person who must connect one account.
+func wireServer(t *testing.T) *httptest.Server {
+	t.Helper()
 	f := newFakeGateway(synthesisEvents()...)
-	defer f.srv.Close()
+	t.Cleanup(f.srv.Close)
 	svc := elicitService(t, f, &stubAccounts{pending: []ConnectionView{exampleLibrary}})
 	handler := newMCPHandler(NewMCPServer(svc))
 	signed := doorCtx(t)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		handler.ServeHTTP(w, r.WithContext(signed))
 	}))
-	defer srv.Close()
-	body := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"ask","arguments":{"crew":"` + testCrew +
-		`","question":"` + testQuestion + `"},"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28",` +
-		`"io.modelcontextprotocol/clientCapabilities":{"elicitation":{"url":{}}}}}}`
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+// wireResult is the part of a tools/call answer the connect flow decides.
+type wireResult struct {
+	Error  json.RawMessage `json:"error"`
+	Result struct {
+		ResultType    string                     `json:"resultType"`
+		InputRequests map[string]json.RawMessage `json:"inputRequests"`
+		RequestState  string                     `json:"requestState"`
+		IsError       bool                       `json:"isError"`
+		Content       []struct {
+			Text string `json:"text"`
+		} `json:"content"`
+	} `json:"result"`
+}
+
+// wireCall posts one JSON-RPC call to srv under the given protocol revision. meta is the
+// params object.
+func wireCall(t *testing.T, srv *httptest.Server, revision, method, params string) wireResult {
+	t.Helper()
+	body := `{"jsonrpc":"2.0","id":1,"method":"` + method + `","params":` + params + `}`
 	req, _ := http.NewRequest(http.MethodPost, srv.URL, strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json, text/event-stream")
-	req.Header.Set("Mcp-Protocol-Version", revision2026)
-	req.Header.Set("Mcp-Method", "tools/call")
-	req.Header.Set("Mcp-Name", toolAsk)
+	req.Header.Set("Mcp-Protocol-Version", revision)
+	req.Header.Set("Mcp-Method", method)
+	if method == "tools/call" {
+		req.Header.Set("Mcp-Name", toolAsk)
+	}
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	raw, _ := io.ReadAll(resp.Body)
-	var got struct {
-		Result struct {
-			ResultType    string                     `json:"resultType"`
-			InputRequests map[string]json.RawMessage `json:"inputRequests"`
-			RequestState  string                     `json:"requestState"`
-			Content       []any                      `json:"content"`
-		} `json:"result"`
-	}
+	var got wireResult
 	if err := json.Unmarshal(raw, &got); err != nil {
 		t.Fatalf("%s: %v", raw, err)
 	}
-	r := got.Result
+	if got.Error != nil {
+		t.Fatalf("the call failed: %s", raw)
+	}
+	return got
+}
+
+func askParams(meta string) string {
+	p := `{"name":"ask","arguments":{"crew":"` + testCrew + `","question":"` + testQuestion + `"}`
+	if meta != "" {
+		p += `,"_meta":` + meta
+	}
+	return p + `}`
+}
+
+// TestTheWireAnswerIsInputRequired pins what a 2026-07-28 client receives.
+func TestTheWireAnswerIsInputRequired(t *testing.T) {
+	srv := wireServer(t)
+	meta := `{"io.modelcontextprotocol/protocolVersion":"2026-07-28",` +
+		`"io.modelcontextprotocol/clientCapabilities":{"elicitation":{"url":{}}}}`
+	r := wireCall(t, srv, revision2026, "tools/call", askParams(meta)).Result
 	if r.ResultType != "input_required" || len(r.InputRequests) != 1 || r.RequestState == "" || len(r.Content) != 0 ||
 		!strings.Contains(string(r.InputRequests["connect_"+acctLibrary]), `"mode":"url"`) {
-		t.Fatalf("wire answer: %s", raw)
+		t.Fatalf("wire answer: %+v", r)
+	}
+}
+
+// TestAClientWithoutElicitationGetsTheSignInLinkInTheResult pins what every other client
+// receives over the wire: an ordinary result whose text is the connect link, never an error,
+// an input request or a state. It covers a client on revision 2025-11-25 that declared url
+// elicitation at initialize (the stateless door never sees it), a 2026-07-28 client that
+// declared form mode only, and one that declared nothing.
+func TestAClientWithoutElicitationGetsTheSignInLinkInTheResult(t *testing.T) {
+	const older = "2025-11-25"
+	cases := map[string]struct {
+		revision, meta string
+		initialize     bool
+	}{
+		"older client that declared url at initialize": {older, "", true},
+		"2026 client with form mode only": {revision2026, `{"io.modelcontextprotocol/protocolVersion":"2026-07-28",` +
+			`"io.modelcontextprotocol/clientCapabilities":{"elicitation":{"form":{}}}}`, false},
+		"2026 client with no capabilities": {revision2026, `{"io.modelcontextprotocol/protocolVersion":"2026-07-28",` +
+			`"io.modelcontextprotocol/clientCapabilities":{}}`, false},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			srv := wireServer(t)
+			if c.initialize {
+				wireCall(t, srv, older, "initialize", `{"protocolVersion":"`+older+`",`+
+					`"capabilities":{"elicitation":{"form":{},"url":{}}},"clientInfo":{"name":"c","version":"0"}}`)
+			}
+			r := wireCall(t, srv, c.revision, "tools/call", askParams(c.meta)).Result
+			if r.ResultType == "input_required" || len(r.InputRequests) != 0 || r.RequestState != "" || r.IsError {
+				t.Fatalf("this client must not be elicited: %+v", r)
+			}
+			if len(r.Content) == 0 ||
+				!strings.Contains(r.Content[0].Text, "connect your Example Library account: "+exampleLibrary.ConnectURL) ||
+				!strings.Contains(r.Content[0].Text, "ask again") {
+				t.Fatalf("the sign-in link must be in the result: %+v", r)
+			}
+		})
 	}
 }
 
