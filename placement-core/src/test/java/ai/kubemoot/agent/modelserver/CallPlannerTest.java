@@ -306,4 +306,39 @@ class CallPlannerTest {
         assertTrue(planner.holds("t1"), "a later selection in the same thread plans again");
         planner.release("t1");
     }
+
+    @Test
+    void planThatFinishesWhileTheCallPlacesItself_isReleased_notHeldBesideTheCallsClaim() {
+        // The selected agent skips triage: its call asks for the plan while the plan task is
+        // still placing, finds none, and places itself (blocking on its own model load). The
+        // late plan must not hold a second claim on the server: that claim is outstanding work
+        // the operator waits on before it switches the model, and nothing ever takes it.
+        var big = gpu(BIG, 32_768, Map.of("qwen3:32b", 27_000L));
+        var pick = pickOn(big, "late");
+        when(selector.pickAndClaimWarm(eq("qwen3:32b"), anyLong(), anyLong(), anyLong())).thenReturn(Optional.of(pick));
+        var planner = new CallPlanner(selector, tickets, null);
+
+        planner.commit("t1", List.of("qwen3:32b"), () -> {
+            assertTrue(planner.takeHeld("t1").isEmpty(), "the plan is not made yet");
+            return planner.place(request("qwen3:32b", List.of(), List.of(big)));
+        });
+
+        assertFalse(planner.holds("t1"));
+        verify(tickets).release(pick.ticket());
+    }
+
+    @Test
+    void callTakingOverBetweenTheSettledCheckAndTheHold_stillDropsThePlan() {
+        var big = gpu(BIG, 32_768, Map.of("qwen3:32b", 27_000L));
+        var pick = pickOn(big, "raced");
+        when(selector.pickAndClaimWarm(eq("qwen3:32b"), anyLong(), anyLong(), anyLong())).thenReturn(Optional.of(pick));
+        var planner = new CallPlanner(selector, tickets, null);
+        long selectedAt = System.currentTimeMillis();
+
+        planner.commit("t2", selectedAt, List.of("qwen3:32b"),
+                () -> planner.place(request("qwen3:32b", List.of(), List.of(big))));
+        assertTrue(planner.holds("t2"), "an untouched plan is held");
+        assertTrue(planner.takeHeld("t2").isPresent(), "and still handed to the first call");
+        verify(tickets, never()).release(any());
+    }
 }

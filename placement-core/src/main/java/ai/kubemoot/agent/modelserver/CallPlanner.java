@@ -218,6 +218,15 @@ public class CallPlanner implements CallPlacement {
         if (previous != null) {
             drop(previous);
         }
+        if (isSettledSince(threadId, selectedAtMs)) {
+            // The call took over placement between the check above and the hold: nobody will
+            // take this plan, and its claim would keep another model from loading on its server.
+            Held mine = held.get(threadId);
+            if (mine != null && mine.placement() == p && held.remove(threadId, mine)) {
+                drop(mine);
+            }
+            return;
+        }
         if (p.coldLoad()) {
             selector.driverFor(p.pick().server()).warm(p.pick().server(), p.model(), p.pick().ticket().ticketId());
         }
@@ -225,9 +234,17 @@ public class CallPlanner implements CallPlacement {
                 p.coldLoad() ? " (loading now)" : "");
     }
 
-    /** The plan held for this thread's first call, handed over once; the caller owns its ticket. */
+    /**
+     * The plan held for this thread's first call, handed over once; the caller owns its ticket.
+     * Taking settles the thread: a plan that finishes after this is released, not held.
+     */
     @Override
     public Optional<Placement> takeHeld(String threadId) {
+        if (threadId != null) {
+            // The call is placing itself now, with or without this plan: a plan still being
+            // made is dropped when it finishes, not held beside the call's own claim.
+            settled.put(threadId, System.currentTimeMillis());
+        }
         Held h = threadId == null ? null : held.remove(threadId);
         if (h == null) {
             return Optional.empty();
