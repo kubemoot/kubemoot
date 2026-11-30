@@ -99,8 +99,7 @@ public final class SignalTool {
     }
 
     private static String arg(JsonNode args, String field) {
-        String value = args.path(field).asText("").strip();
-        return value.length() > MAX_ARGUMENT_CHARS ? value.substring(0, MAX_ARGUMENT_CHARS) : value;
+        return cut(args.path(field).asText("").strip());
     }
 
     /** The domains the call names, each stripped and cut like any argument, at most {@link #MAX_DOMAINS}. */
@@ -113,6 +112,7 @@ public final class SignalTool {
         return names.stream().filter(d -> !d.isEmpty()).map(SignalTool::cut).limit(MAX_DOMAINS).toList();
     }
 
+    /** {@code value} kept to {@link #MAX_ARGUMENT_CHARS}. */
     private static String cut(String value) {
         return value.length() > MAX_ARGUMENT_CHARS ? value.substring(0, MAX_ARGUMENT_CHARS) : value;
     }
@@ -176,7 +176,7 @@ public final class SignalTool {
         if (!touching.isEmpty()) {
             parameters.addProperty(DOMAINS, JsonArraySchema.builder()
                     .items(new JsonStringSchema())
-                    .description("Optional, for " + String.join(", ", touching) + ": the domains your " + "statement touches, "
+                    .description("Optional, for " + String.join(", ", touching) + ": the domains your statement touches, "
                             + "in your own words, taken from the domain names the crew's resumes declare. An agent "
                             + "that owns a domain you name and has not weighed in is asked to answer it.")
                     .build());

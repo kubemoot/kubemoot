@@ -311,4 +311,86 @@ class ReengagementThreadTest extends CoordinatorThreadTestBase {
         assertTrue(plan.circle().contains(PVE_REVIEWER), "the owner now gathered data: " + plan);
         assertFalse(DiscussionOrchestrator.nobodyRelevant(plan));
     }
+
+    @Test
+    void anAnsweredReengagementRoundTripsThroughTheLog() throws Exception {
+        toEvaluation();
+        concern(METRICS, CONCERN, domains("Proxmox"));
+        var id = reengagements().get(0).id();
+        var before = CoordinatorStateReducer.reduce(forThread(THREAD));
+        assertFalse(before.pending.containsKey(METRICS), "the asker's turn is its own signal");
+
+        send(THREAD, PROXMOX, "stand_aside", ANSWER, "{\"answers\":\"" + id + "\"}");
+
+        var rebuilt = ThreadRebuilder.build(CoordinatorStateReducer.reduce(forThread(THREAD)));
+        assertEquals(ANSWER, rebuilt.recheck.history().get(0).answer(), "the answer text survives");
+        assertTrue(rebuilt.recheck.history().get(0).reengaged());
+        assertFalse(rebuilt.recheck.inProgress());
+        assertTrue(rebuilt.recheck.reengaged(PROXMOX), "an owner that answered is not re-engaged again");
+        assertEquals(null, rebuilt.recheck.reengage("t/0", METRICS, PROXMOX, "again", 3));
+        var after = CoordinatorStateReducer.reduce(forThread(THREAD));
+        assertFalse(after.pending.containsKey(METRICS), "the asker's pending state is untouched");
+        assertFalse(after.pending.containsKey(PROXMOX), "the owner's signal ended its wait");
+        assertTrue(after.concern.containsKey(METRICS), "the asker's concern still stands");
+        agreesNow(THREAD, "the answered re-engagement in the log");
+    }
+
+    @Test
+    void anOwnerThatFailsToAnswerRoundTripsThroughTheLog() throws Exception {
+        toEvaluation();
+        concern(METRICS, CONCERN, domains("Proxmox"));
+        var id = reengagements().get(0).id();
+
+        send(THREAD, PROXMOX, "failure", "model server down", "{\"answers\":\"" + id + "\"}");
+
+        assertFalse(state().recheck.inProgress());
+        assertEquals(1, state().concernSignals.size(), "the failed answer makes no concern of the asker's");
+        var rebuilt = ThreadRebuilder.build(CoordinatorStateReducer.reduce(forThread(THREAD)));
+        assertFalse(rebuilt.recheck.inProgress());
+        assertTrue(rebuilt.recheck.reengaged(PROXMOX), "a failed owner is not re-engaged again");
+        assertEquals(1, rebuilt.concernSignals.size(), "no concern is made of it after a restart either");
+        assertFalse(CoordinatorStateReducer.reduce(forThread(THREAD)).pending.containsKey(METRICS));
+        agreesNow(THREAD, "the failed re-engagement in the log");
+    }
+
+    @Test
+    void aReengagementOpenedInReviewHoldsTheReviewAndTheThreadClosesCleanly() throws Exception {
+        toEvaluation("\"k8s-metrics\",\"k8s-workloads\"");
+        send(THREAD, METRICS, "agree", "GPU 40 percent", null);
+        send(THREAD, WORKLOADS, "agree", "no workload is pending", null);
+        settle(THREAD, EVALUATION_TO_REVIEW);
+        assertEquals(DiscussionOrchestrator.Phase.REVIEW, state().phase);
+
+        concern(ANALYST, "the passthrough cannot be verified without the hypervisor", domains("Proxmox"));
+
+        var relayed = reengagements();
+        assertEquals(List.of(PROXMOX, PVE_REVIEWER), relayed.stream().map(RecordedBody::owner).toList(),
+                "in REVIEW the analyst that owns the domain is re-convened too");
+        checkWithoutSettling();
+        assertEquals(DiscussionOrchestrator.Phase.REVIEW, state().phase, "the review waits for the owner");
+
+        send(THREAD, PROXMOX, "agree", ANSWER, "{\"answers\":\"" + relayed.get(0).id() + "\"}");
+        assertTrue(state().recheck.inProgress(), "one owner is still owed");
+        send(THREAD, PVE_REVIEWER, "agree", "nothing to add", "{\"answers\":\"" + relayed.get(1).id() + "\"}");
+        assertFalse(state().recheck.inProgress());
+        settle(THREAD, REVIEW_TO_SYNTHESIS);
+
+        await(() -> state().phase == DiscussionOrchestrator.Phase.CLOSED, "the thread did not close: " + timeline);
+        await(() -> !synthesisPrompts.isEmpty(), "no synthesis ran: " + timeline);
+        assertTrue(synthesisPrompts.get(0).contains("concern touched proxmox-pve's domain"), synthesisPrompts.get(0));
+    }
+
+    @Test
+    void theOwnersAndTheCapSurviveAReopenedThread() throws Exception {
+        toEvaluation();
+        concern(METRICS, CONCERN, domains("Proxmox"));
+        var id = reengagements().get(0).id();
+        send(THREAD, PROXMOX, "stand_aside", "no host tool", "{\"answers\":\"" + id + "\"}");
+
+        state().recheck.reset();
+
+        concern(WORKLOADS, "still needs the host", domains("Proxmox"));
+        assertEquals(1, reengagements().size(), "re-engagement is once per owner per thread, not per turn");
+        assertEquals(1, state().recheck.reengagements());
+    }
 }
