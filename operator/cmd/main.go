@@ -513,8 +513,10 @@ func main() {
 	// publishes the server state after a model wakes or sleeps.
 	modelServers := &controller.ModelServerReconciler{
 		Client: mgr.GetClient(), Scheme: mgr.GetScheme(), ConfigCache: configCache, NATSPublisher: natsPublisher,
-		Pulls:             modelPulls,
-		Calibration:       controller.MCPCalibrator{Client: mgr.GetClient(), Publisher: natsPublisher, Version: buildVersion()},
+		Pulls: modelPulls,
+		Calibration: controller.MCPCalibrator{
+			Client: mgr.GetClient(), Publisher: natsPublisher, Version: buildVersion(),
+		},
 		CalibrationMemory: natsPublisher.CalibrationStore(),
 		Drift:             driftWatch(mgr.GetClient(), natsPublisher),
 	}

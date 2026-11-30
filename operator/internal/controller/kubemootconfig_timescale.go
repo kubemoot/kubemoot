@@ -47,14 +47,9 @@ func availableGenerationSpeeds(servers []kubemootv1alpha1.ModelServer, memory ca
 		if !p.Status.Ready {
 			continue
 		}
-		measured := map[string]bool{}
-		if p.Status.Calibration != nil {
-			for _, m := range p.Status.Calibration.Models {
-				if m.Fits && m.HasSpeeds() && m.GenerateTokensPerSecond > 0 && p.OffersModel(m.Model) {
-					best[m.Model] = max(best[m.Model], m.GenerateTokensPerSecond)
-					measured[m.Model] = true
-				}
-			}
+		measured := ownSpeeds(p)
+		for model, speed := range measured {
+			best[model] = max(best[model], speed)
 		}
 		for model, speed := range storedSpeeds(p, memory, measured) {
 			best[model] = max(best[model], speed)
@@ -68,18 +63,32 @@ func availableGenerationSpeeds(servers []kubemootv1alpha1.ModelServer, memory ca
 	return speeds
 }
 
+// ownSpeeds are the generation speeds the server's own calibration measured, by model.
+func ownSpeeds(p *kubemootv1alpha1.ModelServer) map[string]int64 {
+	out := map[string]int64{}
+	if p.Status.Calibration == nil {
+		return out
+	}
+	for _, m := range p.Status.Calibration.Models {
+		if m.Fits && m.HasSpeeds() && m.GenerateTokensPerSecond > 0 && p.OffersModel(m.Model) {
+			out[m.Model] = m.GenerateTokensPerSecond
+		}
+	}
+	return out
+}
+
 // storedSpeeds are the generation speeds the calibration store holds for the models the
 // server offers and has no measurement of itself, by its build and accelerator class, the
 // same source a returning server is restored from. A server that reports no class, a model
 // without a build, or a store that cannot be read gives none.
-func storedSpeeds(p *kubemootv1alpha1.ModelServer, memory calibrationMemory, measured map[string]bool) map[string]int64 {
+func storedSpeeds(p *kubemootv1alpha1.ModelServer, memory calibrationMemory, measured map[string]int64) map[string]int64 {
 	class := serverClass(p)
 	if memory == nil || class == "" {
 		return nil
 	}
 	out := map[string]int64{}
 	for _, m := range p.Status.Models {
-		if measured[m.Name] || m.Build == nil || !p.OffersModel(m.Name) {
+		if _, own := measured[m.Name]; own || m.Build == nil || !p.OffersModel(m.Name) {
 			continue
 		}
 		if e, ok, err := memory.Get(m.Build.ID, class); err == nil && ok && e.GenerationTokensPerSecond > 0 {

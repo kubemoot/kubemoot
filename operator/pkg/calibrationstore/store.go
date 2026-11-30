@@ -60,6 +60,12 @@ type Sample struct {
 	PromptTokensPerSecond     int64
 }
 
+// measured is a sample with a build, a class and at least one figure.
+func (s Sample) measured() bool {
+	return s.Build != "" && s.Class != "" &&
+		(s.LoadSeconds > 0 || s.GenerationTokensPerSecond > 0 || s.PromptTokensPerSecond > 0)
+}
+
 // Store reads and writes the entries.
 type Store struct {
 	KV  KV
@@ -116,34 +122,16 @@ func (s *Store) Get(build, class string) (entry bus.ModelCalibration, ok bool, e
 // figure at all records nothing. A write that loses the compare-and-set race is read
 // again and retried.
 func (s *Store) Record(sample Sample) error {
-	if sample.Build == "" || sample.Class == "" ||
-		(sample.LoadSeconds <= 0 && sample.GenerationTokensPerSecond <= 0 && sample.PromptTokensPerSecond <= 0) {
+	if !sample.measured() {
 		return nil
 	}
 	key := bus.CalibrationKey(sample.Build, sample.Class)
 	for attempt := 0; attempt < writeAttempts; attempt++ {
-		var prev *bus.ModelCalibration
-		var revision uint64
-		raw, err := s.KV.Get(key)
-		switch {
-		case err == nil:
-			prev = &bus.ModelCalibration{}
-			if uerr := json.Unmarshal(raw.Value(), prev); uerr != nil {
-				return fmt.Errorf("read %s: %w", key, uerr)
-			}
-			revision = raw.Revision()
-		case !errors.Is(err, nats.ErrKeyNotFound):
-			return fmt.Errorf("get %s: %w", key, err)
-		}
-		value, err := json.Marshal(s.fold(prev, sample))
+		prev, revision, err := s.read(key)
 		if err != nil {
 			return err
 		}
-		if prev == nil {
-			_, err = s.KV.Create(key, value)
-		} else {
-			_, err = s.KV.Update(key, value, revision)
-		}
+		err = s.write(key, prev, revision, sample)
 		if err == nil {
 			return nil
 		}
@@ -155,6 +143,36 @@ func (s *Store) Record(sample Sample) error {
 	return fmt.Errorf("write %s: another writer kept changing it", key)
 }
 
+// read is the entry at the key and its revision; nil with revision 0 when there is none.
+func (s *Store) read(key string) (*bus.ModelCalibration, uint64, error) {
+	raw, err := s.KV.Get(key)
+	if errors.Is(err, nats.ErrKeyNotFound) {
+		return nil, 0, nil
+	}
+	if err != nil {
+		return nil, 0, fmt.Errorf("get %s: %w", key, err)
+	}
+	prev := &bus.ModelCalibration{}
+	if err := json.Unmarshal(raw.Value(), prev); err != nil {
+		return nil, 0, fmt.Errorf("read %s: %w", key, err)
+	}
+	return prev, raw.Revision(), nil
+}
+
+// write creates the entry, or updates it from the revision it was read at.
+func (s *Store) write(key string, prev *bus.ModelCalibration, revision uint64, sample Sample) error {
+	value, err := json.Marshal(s.fold(prev, sample))
+	if err != nil {
+		return err
+	}
+	if prev == nil {
+		_, err = s.KV.Create(key, value)
+	} else {
+		_, err = s.KV.Update(key, value, revision)
+	}
+	return err
+}
+
 // fold is the entry with the sample counted in.
 func (s *Store) fold(prev *bus.ModelCalibration, sample Sample) bus.ModelCalibration {
 	next := bus.ModelCalibration{Build: sample.Build, Class: sample.Class}
@@ -164,14 +182,19 @@ func (s *Store) fold(prev *bus.ModelCalibration, sample Sample) bus.ModelCalibra
 	next.Count++
 	n := float64(next.Count)
 	next.LoadSeconds = mean(next.LoadSeconds, sample.LoadSeconds, n)
-	next.GenerationTokensPerSecond = int64(math.Round(mean(float64(next.GenerationTokensPerSecond), float64(sample.GenerationTokensPerSecond), n)))
-	next.PromptTokensPerSecond = int64(math.Round(mean(float64(next.PromptTokensPerSecond), float64(sample.PromptTokensPerSecond), n)))
+	next.GenerationTokensPerSecond = meanSpeed(next.GenerationTokensPerSecond, sample.GenerationTokensPerSecond, n)
+	next.PromptTokensPerSecond = meanSpeed(next.PromptTokensPerSecond, sample.PromptTokensPerSecond, n)
 	now := time.Now
 	if s.Now != nil {
 		now = s.Now
 	}
 	next.LastUpdated = now().UnixMilli()
 	return next
+}
+
+// meanSpeed is mean for whole tokens per second.
+func meanSpeed(prev, sample int64, n float64) int64 {
+	return int64(math.Round(mean(float64(prev), float64(sample), n)))
 }
 
 // mean folds a measured figure into a running mean over n calibrations; an unmeasured
