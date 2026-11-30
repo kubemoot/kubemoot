@@ -91,7 +91,7 @@ jobs:
           filter: blob:none
 
       - name: Set up the release helpers
-        uses: kubemoot/release-actions/setup@899dec57c20fafcccae4120d20bfd88e454f0a0f # v0.12.2
+        uses: kubemoot/release-actions/setup@0ca2aa9f318a6ef8577c0d49ad278044355a0c66 # v0.13.0
 
       - name: Install Helm
         uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
