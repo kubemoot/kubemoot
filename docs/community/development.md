@@ -54,7 +54,8 @@ Every change ships with tests. Run the suite for the component you touched.
 cd operator
 make generate manifests   # generate code and CRD manifests
 make build                # build the operator
-make test                 # unit tests (Go envtest; needs helm on PATH to render the chart's use-grant policies)
+make test-short           # the short tests: what every pull request runs (seconds to a minute)
+make test                 # every test, envtest included (needs helm on PATH to render the chart's use-grant policies)
 make lint                 # golangci-lint
 ```
 
@@ -174,7 +175,7 @@ cd k8s/tests
 ./test-all.sh       # full suite
 ```
 
-The smoke test also asks a question. It asks a Ready crew that holds discussions: one
+The smoke test has two tiers (`SMOKE_TIER`, default `short`). The short tier checks the operator, the CRDs, the ModelServers and the KubemootConfig and makes no model call. `SMOKE_TIER=medium` (`k8s/tests/job/run.sh` passes it through) also asks a question. It asks a Ready crew that holds discussions: one
 whose coordinator Agent (`discussRole: coordinator`) lists the `general` channel in
 `discussChannels`. A crew without that never orchestrates a thread, so it can not answer.
 Set `SMOKE_CREW=<namespace>/<crew>` to choose the crew (the Integration Test workflow takes
@@ -198,6 +199,68 @@ list is not requested, since the check sends no credentials.
 
 See `k8s/tests/README.md` for what each test covers.
 
+## Test tiers
+
+Every test is short, medium or long, so a pull request stays fast and nothing is dropped.
+
+| Tier | Takes | Runs |
+| --- | --- | --- |
+| short | under about 3 seconds per test | every pull request and every push to main (the Short CI) |
+| medium | about 3 seconds to a minute | the Staging workflow and on demand |
+| long | over a minute, or needs real infrastructure (an API server, a cluster, accelerators) | the Staging workflow and on demand |
+
+The Short CI is lint for the projects a change touches plus the short tests of the components
+whose files changed. It prints a warning naming the slowest jobs when it takes more than 8
+minutes; move a slow test to a later tier rather than accepting a slow Short CI. Staging runs
+everything else, and a release is published only from a commit where a full Staging run passed.
+
+**Tag a new test.** An untagged test is short. Measure it (`go test -v`, the Gradle report), and
+when it is slower than the short tier allows, tag it:
+
+- **Go:** the first lines of a medium test are
+  `if testing.Short() { t.Skip("medium: <why it is slow>") }`. `go test -short ./...` (`make test-short`)
+  is the short tier; `go test ./...` runs every medium test too. The envtest suite
+  (`TestControllers`) skips the same way, with `long:` in its message, and is run alone with
+  `go test -run '^TestControllers$' ./internal/controller/` (or `make test`).
+- **Java:** annotate the class with JUnit 5 `@Tag("medium")` or `@Tag("long")`
+  (`org.junit.jupiter.api.Tag`). `./gradlew test` runs the short tests only; `./gradlew mediumTest`
+  and `./gradlew longTest` run the others (`config/gradle/test-tiers.gradle.kts`, applied by each build).
+- **Shell:** add a line `# tier: medium` or `# tier: long` among the first ten lines of the
+  test script. `.github/scripts/run-shell-tests.sh short|medium|long` finds and runs the tests of a
+  tier; a new `test-*.sh` or `*.test.sh` needs no workflow change.
+- **Fuzz** targets (`func FuzzXxx`) run in Staging and in the nightly Fuzz workflow, never on a
+  pull request. Their seed corpora run as plain tests in the short tier.
+
+The crew-answer smoke test is a medium test: the Integration Test that follows every deploy runs
+the short tier only (the operator is up and leading, the CRDs are installed, the ModelServers
+are Ready, the KubemootConfig is present; no model call), and `smoke_tier=medium` adds the
+questions to a crew.
+
+**Run the longer tiers on demand.** Stage a branch or commit and choose the checks; each input
+is a boolean (all default to true, which is the full run):
+
+```bash
+# the full staging run for a commit (what a release needs)
+gh workflow run staging.yaml -f ref=<commit>
+
+# only CodeQL, for two languages, on a branch
+gh workflow run staging.yaml -f ref=agent/x -f lint=false -f medium_tests=false \
+  -f long_tests=false -f envtest=false -f fuzz=false -f sonar=false -f crew_smoke=false \
+  -f codeql_languages=go,actions
+
+# only the operator envtest suite
+gh workflow run staging.yaml -f ref=agent/x -f lint=false -f medium_tests=false \
+  -f long_tests=false -f fuzz=false -f codeql=false -f sonar=false -f crew_smoke=false
+```
+
+The inputs are `lint`, `medium_tests`, `long_tests`, `envtest`, `fuzz`, `codeql`,
+`codeql_languages`, `sonar` and `crew_smoke`. `codeql.yaml`, `quality.yaml` (SonarQube) and
+`fuzz.yaml` also run alone (`gh workflow run codeql.yaml -f ref=agent/x -f languages=go`). A full
+run records the commit status `staging`; a run of only some checks records `staging/partial`,
+which never satisfies the release. Publish Release refuses a commit without a green `staging`
+(`.github/scripts/require-staging.sh`), in a dry run too, so stage the commit the candidate was
+built from before publishing.
+
 ## Other repositories
 
 **kmctl** requires Go 1.27+:
@@ -215,12 +278,12 @@ create `<your-crew>/` with `Chart.yaml`, `values.yaml`, `templates/`, and a `fit
 directory of scenarios, then add a release workflow modeled on an existing one under
 `.github/workflows/`. A merge to main builds a release candidate and pushes it to the maintainers' registry; the operator chart waits for any pinned component image that is older than the code it is packaged from, re-reads the component's tags before calling that a stuck hold, and starts the component's release itself when it built nothing for those commits; the Publish Release workflow runs the quickstart on that candidate, then publishes the final chart to GHCR, creates the GitHub Release, and asks the crews, kmctl and CrewForge to build candidates against the new release (a dry run lists what it would ask and asks nothing). Its run summary lists the release status of the six public repositories, and warns about any that hold unpublished breaking changes until their own Publish Release runs. A daily workflow runs the same check and opens one issue when a public repository has held an unpublished breaking change for more than a day; it closes the issue when none does.
 
-**How CI saves time.** Pull requests run on GitHub-hosted runners and merges to main on the cluster runners. Four rules keep that short:
+**How CI saves time.** Pull requests run on GitHub-hosted runners and merges to main on the cluster runners. The Short CI runs only lint and the short tests (see Test tiers). Four more rules keep it short:
 
 - The Go Build Cache workflow fills one Go build, module and linter cache on main from a hosted runner; every Go check restores it through `.github/actions/setup-go-cached` and never writes it, so a pull request cannot poison it. It rebuilds when a `go.mod`, `go.sum`, the lint pin in `operator/Makefile` or `.golangci.yml` changes, and weekly.
 - When a push to main has exactly the files of the pull request that merged it, and that pull request's `operator-test` and `all-checks` succeeded, the operator release skips lint, tests and the generated-file check and says in its run summary which pull request it relied on (`.github/scripts/find-tested-commit.sh`). If main moved after the checks, or anything cannot be read, it tests again.
 - Each release workflow's `on.push.paths` lists every directory its image is built from, including the operator packages a Go component imports and the Gradle builds it includes; `.github/scripts/check-release-paths.sh` fails a pull request whose list is too narrow, so a shared change rebuilds exactly the images that contain it.
-- SonarQube analysis does not run for a push that changes only documentation.
+- SonarQube and CodeQL do not run on a pull request or a push to main; they run in Staging.
 
 **Documentation.** Each component's reference docs live in that component's `docs/`
 directory. The site is built from the `kubemoot-docs` repo with Hugo; `npm install`
