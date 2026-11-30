@@ -26,8 +26,12 @@ tier_of() {
 
 # discover: every test script, sorted.
 discover() {
-  (cd "$root" && find .github/scripts k8s/tests harness-shim -maxdepth 2 -type f \
-    \( -name 'test-*.sh' -o -name '*.test.sh' \) 2>/dev/null | sort) | grep -v "/${SKIP}\$" || true
+  # k8s/tests/test-*.sh are the cluster integration scripts: they need a cluster and are not
+  # discovered here.
+  (cd "$root" && {
+    find .github/scripts harness-shim -maxdepth 1 -type f -name 'test-*.sh'
+    find k8s/tests k8s/tests/job -maxdepth 1 -type f -name '*.test.sh'
+  } 2>/dev/null | sort -u) | grep -v "/${SKIP}\$" || true
 }
 
 # selected TIER...: the scripts whose tier is one of the arguments.
