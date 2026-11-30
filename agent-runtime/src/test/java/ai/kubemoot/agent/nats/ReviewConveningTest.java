@@ -216,13 +216,13 @@ class ReviewConveningTest {
     }
 
     @Test
-    void generalistsSelected_aCrewOfGeneralistsOnlyHasNobodyReviewWhenNoneWasSelected() throws Exception {
+    void generalistsSelected_aCrewOfGeneralistsOnlyKeepsEveryAnalystReviewingWhenNoneWasSelected() throws Exception {
         var crew = MAPPER.readTree("[{\"name\":\"a\",\"role\":\"analyst\"},{\"name\":\"b\",\"role\":\"analyst\"}]");
 
         var plan = ReviewConvening.plan(DOMAIN_SELECTED, crew, List.of("x"), List.of(), List.of(), "q");
 
         assertTrue(plan.circle().isEmpty());
-        assertEquals(ReviewConvening.BASIS_NONE, plan.basis(), "a generalist reviews only when selected");
+        assertEquals(ReviewConvening.BASIS_FALLBACK_ALL, plan.basis(), "no analyst declares a domain: relevance cannot be judged");
     }
 
     @Test
@@ -407,7 +407,7 @@ class ReviewConveningTest {
     }
 
     @Test
-    void aCrewWithNoWorkAndNoDomainsUnderSelectedGeneralists_skipsWhenAllAgreeAndReviewsOnDissent() throws Exception {
+    void aCrewWhoseAnalystsDeclareNoDomain_keepsEveryAnalystReviewingWhetherOrNotAllAgree() throws Exception {
         var crew = MAPPER.readTree("[{\"name\":\"a\",\"role\":\"analyst\"},{\"name\":\"b\",\"role\":\"analyst\"}]");
 
         var agree = ReviewConvening.plan(DOMAIN_SELECTED, crew, List.of("x"), List.of(), List.of(), "q",
@@ -415,7 +415,7 @@ class ReviewConveningTest {
         var dissent = ReviewConvening.plan(DOMAIN_SELECTED, crew, List.of("x"), List.of(), List.of(), "q",
                 new ReviewConvening.Findings(false, true));
 
-        assertEquals(ReviewConvening.BASIS_NONE, agree.basis());
+        assertEquals(ReviewConvening.BASIS_FALLBACK_ALL, agree.basis());
         assertEquals(ReviewConvening.BASIS_FALLBACK_ALL, dissent.basis());
     }
 }

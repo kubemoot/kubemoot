@@ -94,7 +94,8 @@ With `generalists: always` (the default), an analyst that declares no `domains` 
 reviews every discussion in `domain` mode, except one that declares `work: calculate`: a calculator
 reviews when the coordinator selected it or when the findings contain a calculation to check. When
 `domain` matches nothing and nothing ranks the analysts either (no analyst declares a domain the
-question or the data touches), no analyst is relevant. If every finding agrees, the discussion goes
+question or the data touches), no analyst is relevant, provided at least one analyst declares a domain so that
+relevance can be judged; a crew whose analysts declare none keeps every analyst reviewing. If every finding agrees, the discussion goes
 from evaluation straight to the answer, and the answer says no reviewer checked it; a concern, a block or a failure
 convenes every analyst instead. A question in an analyst's domain is never finished without that
 analyst. See [Who reviews](../../architecture/tooler-analyst-architecture/#who-reviews) for how the match works.
