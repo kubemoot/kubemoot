@@ -618,11 +618,31 @@ Calibration never disturbs what a crew is doing and never reaches past what an o
 fixed: a probe that finds crew calls holding the server stops and records `Waiting`, and
 the run resumes only when no call holds it, so a busy model is never put to sleep to be
 measured; a server with `swappable: false` has only its fixed model measured, and that
-model is never unloaded or released to do it. The results stay on the ModelServer, which
-outlives the accelerator being switched off; they are keyed by model name and server, not
-yet by model build, so a server that is replaced by another is measured again. Fields and
-the reset annotation are in the
+model is never unloaded or released to do it. The results stay on the ModelServer, and a copy
+is kept by model build and accelerator class (see [Calibration by build](#calibration-by-build)),
+so a server that is replaced, or returns, is not measured again. Fields and the reset
+annotation are in the
 [ModelServer reference](../reference/models.md).
+
+### Calibration by build
+
+When a calibration measures a model, the operator also writes what it found to the NATS KV
+bucket `kubemoot_model_calibration`, one entry per model build and accelerator class, key
+`<build id>.<class>` (each escaped as a key token): `{build, class, loadSeconds,
+generationTokensPerSecond, promptTokensPerSecond, count, lastUpdated}`. The class is the
+accelerator as the ModelServer status reports it, its product and its memory in GiB, such as
+`nvidia-geforce-rtx-5090-32gib`; a server that reports no memory has no class and keeps and
+reuses nothing. An entry is the mean over the calibrations that measured it. Writes are
+compare-and-set with jittered retries, the way the model quality evidence is written. The
+bucket has no expiry and is kept by build and class, never by server.
+
+The operator reads the bucket before it asks for a calibration. When a server is new, or has
+bound models that were not measured or have no speed or load time, and every model that need
+covers has an entry for its build on the server's class, the entries become the server's own
+calibration results (marked as restored, so they are never written back), the run is
+`Calibrated`, and nothing is measured. A model without an entry, another class, an unreadable
+bucket, a reset and a changed engine all lead to a normal calibration. The `auto` time scale
+reads a model's speed from the same bucket when its server has no measurement of its own.
 
 ### Drift
 
