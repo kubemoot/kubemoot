@@ -348,7 +348,7 @@ server, `<name>-workspace-mcp` (`kubemootImage: workspaceAccess`), and the revie
 `workspace_head`, `workspace_tail` and `workspace_grep` from it, so it reads a result too
 large to post in the discussion by its key. The server reads the workspace from NATS: the
 chart value `nats.url` (a bundle's `tools.yaml` holds the literal) defaults to where the
-quickstart installs NATS. The crew needs a Kubemoot with the workspace names (0.95 or later).
+quickstart installs NATS. The crew needs a Kubemoot with the workspace names (a recent release).
 
 **Limits.** The prompts name no namespace: Kubemoot tells each agent the namespace it runs in.
 A bundle's `access/rbac.yaml` still names one in its RoleBinding, so a bundle is bound to
