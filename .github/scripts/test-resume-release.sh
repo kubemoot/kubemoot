@@ -29,6 +29,7 @@ done
 name="\$(echo "\${url#${API}/}" | sed 's#[/?&=]#_#g')"
 f="${work}/api/\${name}"
 if [ -n "\$wcode" ]; then
+  [ -z "\$out" ] || [ ! -f "\$f" ] || cp "\$f" "\$out"
   if [ -f "\${f}.code" ]; then cat "\${f}.code"; elif [ -f "\$f" ]; then printf 200; else printf 404; fi
   exit 0
 fi
@@ -41,7 +42,7 @@ put() { printf '%s\n' "$2" > "${work}/api/$1"; }
 good_run() {
   jq -nc --arg id "$RUN" '{path:".github/workflows/publish-release.yaml",event:"workflow_dispatch",head_branch:"main",status:"completed",repository:{full_name:"o/r"}}'
 }
-good_jobs='{"jobs":[{"name":"publish","conclusion":"success"},{"name":"attest (a)","conclusion":"success"},{"name":"attest (b)","conclusion":"success"},{"name":"release","conclusion":"failure"}]}'
+good_jobs='{"jobs":[{"name":"publish","conclusion":"success"},{"name":"attest (a)","conclusion":"success"},{"name":"attest (b)","conclusion":"success"},{"name":"quickstart / kind","conclusion":"success"},{"name":"quickstart-candidate / kind","conclusion":"failure"},{"name":"release","conclusion":"failure"}]}'
 good_artifacts='{"artifacts":[{"name":"release-files","expired":false,"archive_download_url":"'"${API}"'/repos/o/r/actions/artifacts/11/zip"},{"name":"provenance-0","expired":false,"archive_download_url":"x"}]}'
 
 mkzip() {
@@ -84,7 +85,9 @@ check "a running run is refused" "1|1" "$(run)|$(says 'has not finished')"
 reset; mutate_run '.repository.full_name = "other/r"'
 check "a run of another repository is refused" 1 "$(run)"
 reset; rm "${work}/api/repos_o_r_actions_runs_${RUN}"
-check "an unreadable run fails closed" 2 "$(run)"
+check "a run that does not exist is refused" "1|1" "$(run)|$(says 'does not exist')"
+reset; echo 502 > "${work}/api/repos_o_r_actions_runs_${RUN}.code"
+check "a run lookup that answers 502 fails closed" 2 "$(run)"
 
 reset; put "repos_o_r_actions_runs_${RUN}_jobs_per_page_100_filter_latest" '{"jobs":[{"name":"publish","conclusion":"failure"}]}'
 check "a failed publish is refused" "1|1" "$(run)|$(says 'publish job of run .* did not succeed')"
@@ -96,6 +99,10 @@ reset; put "repos_o_r_actions_runs_${RUN}_jobs_per_page_100_filter_latest" '{"jo
 check "no attest job is refused" 1 "$(run)"
 reset; put "repos_o_r_actions_runs_${RUN}_jobs_per_page_100_filter_latest" '{"jobs":[{"name":"publish","conclusion":"skipped"},{"name":"attest","conclusion":"skipped"}]}'
 check "a resume run itself (publish skipped) is refused" 1 "$(run)"
+reset; put "repos_o_r_actions_runs_${RUN}_jobs_per_page_100_filter_latest" '{"jobs":[{"name":"publish","conclusion":"success"},{"name":"attest","conclusion":"success"},{"name":"quickstart / kind","conclusion":"failure"}]}'
+check "a failed quickstart is refused" "1|1" "$(run)|$(says 'quickstart of run .* did not succeed')"
+reset; put "repos_o_r_actions_runs_${RUN}_jobs_per_page_100_filter_latest" '{"jobs":[{"name":"publish","conclusion":"success"},{"name":"attest","conclusion":"success"}]}'
+check "a run with no quickstart job is refused" 1 "$(run)"
 reset; rm "${work}/api/repos_o_r_actions_runs_${RUN}_jobs_per_page_100_filter_latest"
 check "unreadable jobs fail closed" 2 "$(run)"
 

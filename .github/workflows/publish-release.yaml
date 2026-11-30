@@ -69,7 +69,7 @@
 # dispatch again with resume_run set to the id of the run that published. A new dispatch
 # for the same candidate without it is refused (its final tag exists).
 #   resume      checks that run (.github/scripts/resume-release.sh): a Publish Release run of
-#               this repository on main whose publish and attest jobs succeeded, whose
+#               this repository on main whose publish, attest and quickstart jobs succeeded, whose
 #               release-files and provenance artifacts are still kept (30 days) and whose
 #               final tag exists. candidate, quickstart-candidate, publish, attest and
 #               quickstart do not run; release takes that run's release files and provenance,
@@ -411,6 +411,8 @@ jobs:
         (inputs.dry_run || (needs.attest.result == 'success' && needs.quickstart.result == 'success'))) ||
       (inputs.resume_run != '' && needs.resume.result == 'success')) }}
     runs-on: ubuntu-latest
+    # contents: write is held in every mode because the permissions of a job are static; a dry
+    # run only checks files and the checkout stores no credential (persist-credentials: false).
     permissions:
       contents: write
       actions: read # download the earlier run's artifacts when resuming
