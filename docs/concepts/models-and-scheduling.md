@@ -270,6 +270,14 @@ candidates and decides among them by measured time:
    instead of trading places on every call. When a call has only one acceptable model, it gets
    that model; the guard never trades quality for speed.
 
+**What survives an accelerator leaving.** What calibration measured is kept by model build and
+accelerator class, not by server: the load time and the generation and prompt speed of a build on
+a class of accelerator (its product and memory, as the server reports them). When an accelerator
+goes away and comes back, or is replaced by another of the same class, serving the same build, the
+operator restores those figures instead of measuring again, so placement has them at once; a
+different class, or a build it never measured, is calibrated. The quality evidence is kept by
+build as well. Neither forgets a model because the accelerator that ran it left.
+
 With no measurement for the preferred model on a server, the `algorithm` order places the
 call. Measurements come from [calibration](../../architecture/scheduler/#calibration), which
 the operator runs for each server that has none, so a fresh install is measured before the

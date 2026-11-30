@@ -40,6 +40,7 @@ The operator chart's NATS bootstrap job creates the stores below on install and 
 | `kubemoot_scheduled` | Reminders and follow-ups an agent scheduled, with their text; a record is deleted when it fires | Yes | No record outlives 5 years; 16 MiB | The limits are in the bootstrap job |
 | `kubemoot_scheduler_performance` | What the scheduler observed per model server, model and agent | No, system learning | No expiry; removed when its ModelServer is deleted; 64 MiB | The limits are in the bootstrap job |
 | `kubemoot_model_quality` | How often each model build did each kind of work right, from fitness runs; kept by build, never by server | No, system learning | No expiry; 16 MiB | The limits are in the bootstrap job |
+| `kubemoot_model_calibration` | What each model build was measured to cost (load time, generation and prompt speed) on each class of accelerator; kept by build and class, never by server | No, system learning | No expiry; 4 MiB | The limits are in the bootstrap job |
 | `kubemoot_crew_resumes` | What each crew's agents and skills offer | No, system learning | Deleted with its Crew; 64 MiB | The limits are in the bootstrap job |
 | `kubemoot_server_state` | A ModelServer's probed capacity | No, system learning | Deleted with its ModelServer; 4 MiB | The limits are in the bootstrap job |
 | `kubemoot_latency` | Evaluation latencies per server | No, system learning | No expiry; 1 MiB | The limits are in the bootstrap job |
