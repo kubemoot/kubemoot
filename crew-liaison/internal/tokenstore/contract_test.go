@@ -16,7 +16,7 @@ import (
 )
 
 const (
-	testMaxTTL = 3 * time.Second
+	testMaxTTL = 4 * time.Second
 	accLibrary = "library"
 	pAlice     = "alice"
 	pBob       = "bob"
@@ -50,9 +50,10 @@ type rigMaker func(t *testing.T) rig
 
 func backends() map[string]rigMaker {
 	return map[string]rigMaker{
-		"memory": memoryRig,
-		natsName: natsRig,
-		bao:      baoRig,
+		"memory":             memoryRig,
+		natsName:             natsRig,
+		bao:                  baoRig,
+		"openbao-dev-server": devBaoRig,
 	}
 }
 
@@ -247,19 +248,21 @@ func contractDeleteByPrincipal(t *testing.T, r rig) {
 	}
 }
 
+// contractTTL keeps a full second between each check and the edge of a time to live, so a real
+// server that answers a little late does not turn a pass into a failure.
 func contractTTL(t *testing.T, r rig) {
 	ctx := context.Background()
-	rev, _ := r.store.Put(ctx, rec("p", "a", "x"), 2*time.Second, tokenstore.MustNotExist)
-	r.advance(1500 * time.Millisecond)
+	rev, _ := r.store.Put(ctx, rec("p", "a", "x"), 3*time.Second, tokenstore.MustNotExist)
+	r.advance(2 * time.Second)
 	// Using the record writes it again, which restarts its time to live.
-	if _, err := r.store.Put(ctx, rec("p", "a", "x"), 2*time.Second, rev); err != nil {
+	if _, err := r.store.Put(ctx, rec("p", "a", "x"), 3*time.Second, rev); err != nil {
 		t.Fatal(err)
 	}
-	r.advance(1500 * time.Millisecond)
+	r.advance(2 * time.Second)
 	if _, err := r.store.Get(ctx, "p", "a"); err != nil {
-		t.Fatalf("a refreshed record 3s after the first write: %v", err)
+		t.Fatalf("a refreshed record 4s after the first write: %v", err)
 	}
-	r.advance(2500 * time.Millisecond)
+	r.advance(3 * time.Second)
 	if _, err := r.store.Get(ctx, "p", "a"); !errors.Is(err, tokenstore.ErrNotFound) {
 		t.Fatalf("an unused record after its time to live: %v", err)
 	}
