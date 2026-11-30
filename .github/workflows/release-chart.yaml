@@ -15,7 +15,11 @@
 # check on the same checkout, so both reach the same decision. When no release of the held
 # component is running, nothing will run this workflow again: the run then fails, naming the
 # component and the command that recovers it (report-held-chart.sh), so the hold does not
-# sit unseen while a fix waits to be released.
+# sit unseen while a fix waits to be released. Before it fails, that step re-reads the
+# component's tags from the remote (the plan read them at checkout, and a release that
+# finished since has already queued another chart run) and, when the component released
+# nothing for those commits, dispatches its release with force_release and waits for the
+# run that release's completion triggers.
 #
 # Chart builds run one at a time. A pending run that a newer one replaces loses
 # nothing: the newer run reads the tags later, so it includes every image the replaced
@@ -68,7 +72,7 @@ jobs:
       cancel-in-progress: false
     permissions:
       contents: write   # pushes the chart candidate tag
-      actions: read     # reads whether a held component's release is running
+      actions: write    # reads whether a held component's release is running; dispatches one that built nothing
     outputs:
       released: ${{ steps.chart.outputs.released }}
       chart_version: ${{ steps.chart.outputs.chart_version }}
