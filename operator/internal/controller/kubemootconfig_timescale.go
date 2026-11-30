@@ -40,17 +40,24 @@ import (
 // the models the ready servers offer for placement: each model counts once, at the speed of
 // the fastest server that has it, since a call goes where it finishes soonest. A fixed server
 // offers only its fixed model. A model calibration did not measure has no speed.
-func availableGenerationSpeeds(servers []kubemootv1alpha1.ModelServer) []int64 {
+func availableGenerationSpeeds(servers []kubemootv1alpha1.ModelServer, memory calibrationMemory) []int64 {
 	best := map[string]int64{}
 	for i := range servers {
 		p := &servers[i]
-		if !p.Status.Ready || p.Status.Calibration == nil {
+		if !p.Status.Ready {
 			continue
 		}
-		for _, m := range p.Status.Calibration.Models {
-			if m.Fits && m.HasSpeeds() && m.GenerateTokensPerSecond > 0 && p.OffersModel(m.Model) {
-				best[m.Model] = max(best[m.Model], m.GenerateTokensPerSecond)
+		measured := map[string]bool{}
+		if p.Status.Calibration != nil {
+			for _, m := range p.Status.Calibration.Models {
+				if m.Fits && m.HasSpeeds() && m.GenerateTokensPerSecond > 0 && p.OffersModel(m.Model) {
+					best[m.Model] = max(best[m.Model], m.GenerateTokensPerSecond)
+					measured[m.Model] = true
+				}
 			}
+		}
+		for model, speed := range storedSpeeds(p, memory, measured) {
+			best[model] = max(best[model], speed)
 		}
 	}
 	speeds := make([]int64, 0, len(best))
@@ -59,6 +66,27 @@ func availableGenerationSpeeds(servers []kubemootv1alpha1.ModelServer) []int64 {
 	}
 	slices.Sort(speeds)
 	return speeds
+}
+
+// storedSpeeds are the generation speeds the calibration store holds for the models the
+// server offers and has no measurement of itself, by its build and accelerator class, the
+// same source a returning server is restored from. A server that reports no class, a model
+// without a build, or a store that cannot be read gives none.
+func storedSpeeds(p *kubemootv1alpha1.ModelServer, memory calibrationMemory, measured map[string]bool) map[string]int64 {
+	class := serverClass(p)
+	if memory == nil || class == "" {
+		return nil
+	}
+	out := map[string]int64{}
+	for _, m := range p.Status.Models {
+		if measured[m.Name] || m.Build == nil || !p.OffersModel(m.Name) {
+			continue
+		}
+		if e, ok, err := memory.Get(m.Build.ID, class); err == nil && ok && e.GenerationTokensPerSecond > 0 {
+			out[m.Name] = e.GenerationTokensPerSecond
+		}
+	}
+	return out
 }
 
 // timeScaleReference is the configured reference speed, or the default.
@@ -77,8 +105,8 @@ type timeScaleStatus struct {
 // deriveTimeScale resolves the cluster's scale from its spec and the measured speeds:
 // auto is always derived; the effective scale is that value when spec.timeScale asks for
 // it, else the spec's own canonical scale (an unreadable one is 1, the schema refuses it).
-func deriveTimeScale(config *kubemootv1alpha1.KubemootConfig, servers []kubemootv1alpha1.ModelServer) timeScaleStatus {
-	auto, note := fitnessscript.AutoTimeScale(timeScaleReference(config), availableGenerationSpeeds(servers))
+func deriveTimeScale(config *kubemootv1alpha1.KubemootConfig, servers []kubemootv1alpha1.ModelServer, memory calibrationMemory) timeScaleStatus {
+	auto, note := fitnessscript.AutoTimeScale(timeScaleReference(config), availableGenerationSpeeds(servers, memory))
 	out := timeScaleStatus{auto: auto, effective: auto, note: note}
 	if fitnessscript.IsAutoTimeScale(config.Spec.TimeScale) {
 		return out
@@ -92,8 +120,8 @@ func deriveTimeScale(config *kubemootv1alpha1.KubemootConfig, servers []kubemoot
 }
 
 // publishTimeScale sets the derived scale on the status and reports whether it changed.
-func publishTimeScale(config *kubemootv1alpha1.KubemootConfig, servers []kubemootv1alpha1.ModelServer) bool {
-	d := deriveTimeScale(config, servers)
+func publishTimeScale(config *kubemootv1alpha1.KubemootConfig, servers []kubemootv1alpha1.ModelServer, memory calibrationMemory) bool {
+	d := deriveTimeScale(config, servers, memory)
 	st := &config.Status
 	changed := st.EffectiveTimeScale != d.effective || st.AutoTimeScale != d.auto || st.TimeScaleNote != d.note
 	st.EffectiveTimeScale, st.AutoTimeScale, st.TimeScaleNote = d.effective, d.auto, d.note
@@ -142,8 +170,8 @@ var calibratedSpeedsChanged = predicate.Funcs{
 		if !okOld || !okNew {
 			return false
 		}
-		return !reflect.DeepEqual(availableGenerationSpeeds([]kubemootv1alpha1.ModelServer{*oldP}),
-			availableGenerationSpeeds([]kubemootv1alpha1.ModelServer{*newP}))
+		return !reflect.DeepEqual(availableGenerationSpeeds([]kubemootv1alpha1.ModelServer{*oldP}, nil),
+			availableGenerationSpeeds([]kubemootv1alpha1.ModelServer{*newP}, nil))
 	},
 	GenericFunc: func(event.GenericEvent) bool { return false },
 }
