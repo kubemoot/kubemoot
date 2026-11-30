@@ -32,6 +32,19 @@ const (
 	integLife = 3 * time.Second
 )
 
+// openBaoAt is the backend over the server at addr, under a prefix of its own so runs never meet.
+func openBaoAt(t *testing.T, addr, token, mount string) *tokenstore.OpenBao {
+	t.Helper()
+	be, err := tokenstore.NewOpenBao(tokenstore.OpenBaoConfig{
+		Address: addr, Mount: mount, Prefix: fmt.Sprintf("kubemoot-it-%d", time.Now().UnixNano()),
+		Token: func() (string, error) { return token, nil }, AllowInsecure: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return be
+}
+
 func realBao(t *testing.T) (*tokenstore.OpenBao, func(time.Duration)) {
 	t.Helper()
 	addr := os.Getenv(envBaoAddr)
@@ -40,13 +53,7 @@ func realBao(t *testing.T) (*tokenstore.OpenBao, func(time.Duration)) {
 	}
 	token := os.Getenv(envBaoToken)
 	mount := os.Getenv(envBaoMount)
-	be, err := tokenstore.NewOpenBao(tokenstore.OpenBaoConfig{
-		Address: addr, Mount: mount, Prefix: fmt.Sprintf("kubemoot-it-%d", time.Now().UnixNano()),
-		Token: func() (string, error) { return token, nil }, AllowInsecure: true,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	be := openBaoAt(t, addr, token, mount)
 	return be, time.Sleep
 }
 
