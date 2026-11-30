@@ -657,4 +657,45 @@ class LearnedPlacementTest {
 
         assertEquals(List.of(SMALL, OTHER), asked);
     }
+
+    @Test
+    void aColdOptionWhoseLoadTimeIsUnknownGivesNoOpinion() {
+        // Speeds are measured but the load time is not (0 ms): the load is never guessed free.
+        ServerState noLoad = server(GPU, List.of(), Map.of(SMALL, new ModelSpeed(0, 15_162, 235, 0, 0)));
+        assertTrue(LearnedPlacement.predict(idle(noLoad, false), SMALL, 100).isEmpty());
+        assertTrue(LearnedPlacement.predict(idle(noLoad, true), SMALL, 100).isPresent(), "a warm copy needs no load time");
+        var selector = new FixedSelector(Map.of(SMALL, List.of(idle(noLoad, false), idle(cpuWarm, true))));
+        assertTrue(new LearnedPlacement(new Fallback(), selector).propose(request(100)).isEmpty(),
+                "an unknown load time leaves the call to the fallback instead of a free switch");
+        ServerState observed = new ServerState(GPU, "http://" + GPU, 1, 0, 0, List.of(), true, "2026-01-01T00:00:00Z",
+                32_000, Map.of(), Map.of(), 0L, Map.of(), Map.of(SMALL, new ModelSpeed(0, 15_162, 235, 0, 0)), "vllm",
+                Map.of(), null, null, null, Map.of(SMALL, 7_000L));
+        assertEquals(7.0, LearnedPlacement.predict(idle(observed, false), SMALL, 100).orElseThrow().load(), 1e-9);
+    }
+
+    @Test
+    void theGuardsNoteSurvivesWhenTheKeptModelHasToWait() {
+        // The resident copy is busy (no free slot); the other model is cold elsewhere and soon by total, but a
+        // heavy demand for the resident model makes the switch not pay, so the resident is kept and the
+        // fallback places the call: its decision says why.
+        ServerState holder = server(GPU, List.of(SMALL), Map.of(SMALL, new ModelSpeed(60_000, 15_162, 100, 0, 0),
+                OTHER, new ModelSpeed(60_000, 15_162, 100, 0, 0)));
+        ServerState idleRig = server("rig1", List.of(SMALL), Map.of(OTHER, new ModelSpeed(1_000, 15_162, 100, 0, 0),
+                SMALL, new ModelSpeed(60_000, 15_162, 100, 0, 0)));
+        var selector = new FixedSelector(Map.of(SMALL, List.of(busy(holder, 3)), OTHER, List.of(idle(idleRig, false))));
+        var demand = Map.of(SMALL, new ModelDemand(3, 0, 0.0, 0.0, 0L));
+        var algorithm = new PlacementPolicy() {
+            @Override
+            public PlacementMode mode() {
+                return PlacementMode.ALGORITHM;
+            }
+
+            @Override
+            public Optional<Placement> place(PlacementRequest r) {
+                return Optional.of(new Placement(new Pick(holder, null, FitScore.yes(0, "warm")), SMALL, SMALL_MIB, List.of()));
+            }
+        };
+        var placed = new LearnedPlacement(algorithm, selector, () -> demand).place(request(100)).orElseThrow();
+        assertTrue(placed.decision().reason().contains("kept " + SMALL + " resident"), placed.decision().reason());
+    }
 }

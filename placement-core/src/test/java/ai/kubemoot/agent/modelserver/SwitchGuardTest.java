@@ -87,4 +87,66 @@ class SwitchGuardTest {
     void noContendersChooseNothing() {
         assertTrue(SwitchGuard.choose(List.of(), noDemand).isEmpty());
     }
+
+    @Test
+    void aTieOfSavingAndCostKeepsTheResidentModel() {
+        // Saving per call 22 over 1 call; cost: load 10 plus a 12s return weighted 1 = 22.
+        ServerState holder = new ServerState("rig3", "http://rig3", 1, 0, 0, List.of(RESIDENT), true, "2026-01-01T00:00:00Z",
+                32_000, Map.of(), Map.of(), 0L, Map.of(), Map.of(RESIDENT, new ModelSpeed(12_000, 1, 1, 0, 0)));
+        var resident = option(RESIDENT, rig, true, 22, 0, 0);            // total 22
+        var switched = option(OTHER, holder, false, 0, 10, 0);           // total 10; per call 22 - 0 = 22
+        var demand = Map.of(RESIDENT, new ModelDemand(1, 0, 0.0, 0.0, 0L));
+        var choice = SwitchGuard.choose(List.of(resident, switched), demand).orElseThrow();
+        assertSame(resident, choice.pick(), choice.note());
+        assertTrue(choice.note().startsWith("kept"), choice.note());
+    }
+
+    @Test
+    void aSwitchWhoseSavingIsBelowItsLoadIsRefused() {
+        // Soonest by total (10 against 12), but per call it saves 12 - (10 - 9) = 11 against a 9s load plus a
+        // weighted return of 3 x 1: 12 > 11, so the resident stays.
+        ServerState holder = new ServerState("rig3", "http://rig3", 1, 0, 0, List.of(RESIDENT), true, "2026-01-01T00:00:00Z",
+                32_000, Map.of(), Map.of(), 0L, Map.of(), Map.of(RESIDENT, new ModelSpeed(3_000, 1, 1, 0, 0)));
+        var resident = option(RESIDENT, rig, true, 12, 0, 0);
+        var switched = option(OTHER, holder, false, 0, 9, 1);
+        var demand = Map.of(RESIDENT, new ModelDemand(1, 0, 0.0, 0.0, 0L));
+        assertSame(resident, SwitchGuard.choose(List.of(resident, switched), demand).orElseThrow().pick());
+    }
+
+    @Test
+    void aServerThatPublishesNoLoadedModelsHasNoReturnCost() {
+        ServerState bare = new ServerState("rig1", "http://rig1", 1, 0, 0, null, true, "2026-01-01T00:00:00Z",
+                32_000, Map.of(), Map.of(), 0L, Map.of(), Map.of());
+        var resident = option(RESIDENT, rig, true, 20, 0, 0);
+        var switched = option(OTHER, bare, false, 0, 10, 0);
+        assertSame(switched, SwitchGuard.choose(List.of(resident, switched), noDemand).orElseThrow().pick());
+    }
+
+    @Test
+    void aRarelyUsedModelIsLoadedOnceEnoughCallsWaitForIt() {
+        // The server holds the busy 27b; the 32b is wanted rarely. One call does not pay for the switch,
+        // but each call waiting for it adds its saving until the switch pays.
+        ServerState holder = server("rig0", List.of(RESIDENT));
+        var resident = option(RESIDENT, holder, true, 30, 0, 0);          // total 30
+        var switched = option(OTHER, holder, false, 0, 20, 0);            // total 20, per call 30 - 0 = 30
+        boolean switchedEventually = false;
+        for (int waiters = 0; waiters <= 20 && !switchedEventually; waiters++) {
+            var demand = Map.of(RESIDENT, new ModelDemand(0, 0, 4.0, 0.0, 0L),
+                    OTHER, new ModelDemand(waiters, 0, 0.0, 0.0, 0L));
+            switchedEventually = SwitchGuard.choose(List.of(resident, switched), demand).orElseThrow().pick() == switched;
+            if (waiters == 0) {
+                assertFalse(switchedEventually, "a lone call does not pay for a switch that gives up a busy model");
+            }
+        }
+        assertTrue(switchedEventually, "a rarely used model must not starve while calls wait for it");
+    }
+
+    @Test
+    void aSwitchThatCannotStartNowIsNotChosenAndTheResidentIsKept() {
+        var resident = option(RESIDENT, rig, true, 5, 0, 5);              // total 10, can start? wait 5 -> no free slot
+        var coldBusy = new Surveyed(OTHER, new ServerSelector.Option(server("rig1", List.of()), false, false, 0.0),
+                Optional.of(new Prediction(0, 1, 0, 1)));                 // total 2 but no free slot
+        var choice = SwitchGuard.choose(List.of(resident, coldBusy), noDemand).orElseThrow();
+        assertSame(resident, choice.pick());
+    }
 }

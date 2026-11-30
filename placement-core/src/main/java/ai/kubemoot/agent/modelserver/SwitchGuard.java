@@ -19,8 +19,8 @@ import java.util.Optional;
  * <ul>
  *   <li><b>saving</b>: how much sooner each call finishes on the switched option than on the
  *       resident one, without the one-time load, times the calls expected of the switched
- *       model in the near term (at least this one; {@link ModelDemand#expectedReloads()}
- *       from the recent call mix);</li>
+ *       model in the near term: this call plus {@link ModelDemand#expectedReloads()}
+ *       (its waiters, intents and recent use), so waiting calls make a switch pay;</li>
  *   <li><b>cost</b>: the load of the switched model, plus the time to bring back each model the
  *       server would give up, weighted by the chance a call for it is expected
  *       (at most 1 per model).</li>
@@ -49,8 +49,13 @@ final class SwitchGuard {
         return Optional.of(weigh(soonest.get(), resident.get(), demand));
     }
 
+    /**
+     * The soonest contender. A switch (a cold option) is a candidate only when it can start
+     * now: an option that has to wait for a slot cannot be switched to by this call.
+     */
     private static Optional<Surveyed> soonestOf(List<Surveyed> contenders, boolean residentOnly) {
-        return contenders.stream().filter(s -> !residentOnly || s.option().warm())
+        return contenders.stream()
+                .filter(s -> residentOnly ? s.option().warm() : (s.option().warm() || s.option().startsNow()))
                 .min(Comparator.comparingDouble(SwitchGuard::total));
     }
 
@@ -61,7 +66,9 @@ final class SwitchGuard {
     private static Choice weigh(Surveyed switched, Surveyed resident, Map<String, ModelDemand> demand) {
         LearnedPlacement.Prediction p = switched.prediction().orElseThrow();
         double perCall = total(resident) - (p.total() - p.load());
-        double calls = Math.max(1.0, expected(demand, switched.model()));
+        // This call, and the calls that wait for the switched model or are expected of it, so a
+        // model that is rarely used is still loaded once enough calls are waiting for it.
+        double calls = 1.0 + expected(demand, switched.model());
         double saving = perCall * calls;
         double cost = p.load() + returnCost(switched, demand);
         String figures = String.format(Locale.ROOT, "saves %.1fs over ~%.1f calls against a %.1fs switch", saving, calls, cost);
