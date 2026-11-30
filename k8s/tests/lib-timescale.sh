@@ -33,6 +33,11 @@ time_scale_valid() {
 # Seconds to wait before the one retry of an unreadable KubemootConfig.
 TIME_SCALE_RETRY_DELAY="${TIME_SCALE_RETRY_DELAY:-2}"
 
+# The scale is resolved once per run: the first resolve exports it as KUBEMOOT_TIME_SCALE_RESOLVED
+# and every later resolve, in this script or in a script it starts, uses that value without
+# reading KubemootConfig again, so one run never judges its gates on two scales even when the
+# operator's derived "auto" value moves meanwhile. A run that must read afresh unsets the variable.
+
 # Read the effective scale from KubemootConfig "default" (spec.timeScale, or the value the
 # operator published when that is "auto") into TIME_SCALE.
 # The read is tried twice. A missing or invalid value falls back to 1 and says so; so does a
@@ -41,6 +46,17 @@ TIME_SCALE_RETRY_DELAY="${TIME_SCALE_RETRY_DELAY:-2}"
 # fails. Call it once at the start of a script, in the main shell (not in a $(...)), so the
 # note is printed once.
 resolve_time_scale() {
+    if [ -n "${KUBEMOOT_TIME_SCALE_RESOLVED:-}" ]; then
+        TIME_SCALE="$KUBEMOOT_TIME_SCALE_RESOLVED"
+        TIME_SCALE_RESOLVED=1
+        return 0
+    fi
+    resolve_time_scale_once || return $?
+    export KUBEMOOT_TIME_SCALE_RESOLVED="$TIME_SCALE"
+}
+
+# One read of the scale from KubemootConfig; resolve_time_scale latches its result.
+resolve_time_scale_once() {
     local raw
     TIME_SCALE="1"
     TIME_SCALE_RESOLVED=1
