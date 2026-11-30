@@ -107,4 +107,15 @@ class DiscussionOrchestratorReviewConveningTest extends CoordinatorThreadTestBas
 
         assertEquals(List.of(PROXMOX_ADVISOR), orchestrator.resumedReviewCircle(state));
     }
+
+    @Test
+    void aRestartedThreadWithADissentAndNoRosterOfAnalystsWakesEveryAnalystNeverNobody() {
+        var state = thread(List.of(), "Hello");
+        state.concernSignals.put("unknown-agent", "doubt");
+        state.phaseRoster.set(PhaseRoster.of(List.of(PROXMOX_PVE)));
+
+        assertTrue(orchestrator.resumedReviewCircle(state).isEmpty(), "an empty circle wakes every analyst");
+        assertEquals(ReviewConvening.BASIS_FALLBACK_ALL, plan(state).basis());
+        assertTrue(!DiscussionOrchestrator.nobodyRelevant(plan(state)));
+    }
 }

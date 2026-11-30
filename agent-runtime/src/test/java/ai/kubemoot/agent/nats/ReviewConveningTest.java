@@ -324,7 +324,7 @@ class ReviewConveningTest {
     private static ReviewConvening.Plan calcPlan(List<String> gatherers, List<String> selected, boolean calculation)
             throws Exception {
         return ReviewConvening.plan(DOMAIN_PRIMARY, MAPPER.readTree(CALC_CREW), List.of("proxmox"), gatherers,
-                selected, "Describe the proxmox nodes.", calculation);
+                selected, "Describe the proxmox nodes.", new ReviewConvening.Findings(calculation, false));
     }
 
     @Test
@@ -357,7 +357,7 @@ class ReviewConveningTest {
                  {"name":"compute","role":"analyst","work":"calculate","tools":["execute_code"]}]""");
 
         var plan = ReviewConvening.plan(DOMAIN_PRIMARY, crew, List.of("weather"), List.of("internet-search"),
-                List.of(), "What is the weather?", false);
+                List.of(), "What is the weather?", ReviewConvening.Findings.QUIET);
 
         assertEquals(ReviewConvening.BASIS_NONE, plan.basis());
         assertTrue(plan.circle().isEmpty());
@@ -366,7 +366,7 @@ class ReviewConveningTest {
     @Test
     void aQuestionInAnAnalystsDomain_isNeverLeftWithoutItsFactChecker() throws Exception {
         var plan = ReviewConvening.plan(DOMAIN_PRIMARY, MAPPER.readTree(CALC_CREW), List.of(), List.of("k8s-config"),
-                List.of(), "How many namespaces?", false);
+                List.of(), "How many namespaces?", ReviewConvening.Findings.QUIET);
 
         assertTrue(plan.circle().contains(K8S_ADVISOR));
         assertTrue(!ReviewConvening.BASIS_NONE.equals(plan.basis()));
@@ -391,5 +391,31 @@ class ReviewConveningTest {
         assertTrue(!ReviewConvening.hasCalculation(MAPPER.readTree(MIXED_CREW), List.of("compute"), List.of()),
                 "a crew that declares no calculating work has no calculation to find");
         assertTrue(!ReviewConvening.hasCalculation(null, null, List.of("[CALL tool=execute_code]")));
+    }
+
+    @Test
+    void aDissentNeverLeavesAnUnmatchedAnswerWithNobody() throws Exception {
+        var crew = MAPPER.readTree("[{\"name\":\"a\",\"role\":\"analyst\",\"domains\":[\"kube\"]}]");
+        var dissent = new ReviewConvening.Findings(false, true);
+
+        var withDissent = ReviewConvening.plan(DOMAIN_PRIMARY, crew, List.of("other"), List.of(), List.of(), "q", dissent);
+        var withoutDissent = ReviewConvening.plan(DOMAIN_PRIMARY, crew, List.of("other"), List.of(), List.of(), "q",
+                ReviewConvening.Findings.QUIET);
+
+        assertEquals(ReviewConvening.BASIS_FALLBACK_ALL, withDissent.basis(), "every analyst reviews a dissent");
+        assertEquals(ReviewConvening.BASIS_NONE, withoutDissent.basis());
+    }
+
+    @Test
+    void aCrewWithNoWorkAndNoDomainsUnderSelectedGeneralists_skipsWhenAllAgreeAndReviewsOnDissent() throws Exception {
+        var crew = MAPPER.readTree("[{\"name\":\"a\",\"role\":\"analyst\"},{\"name\":\"b\",\"role\":\"analyst\"}]");
+
+        var agree = ReviewConvening.plan(DOMAIN_SELECTED, crew, List.of("x"), List.of(), List.of(), "q",
+                ReviewConvening.Findings.QUIET);
+        var dissent = ReviewConvening.plan(DOMAIN_SELECTED, crew, List.of("x"), List.of(), List.of(), "q",
+                new ReviewConvening.Findings(false, true));
+
+        assertEquals(ReviewConvening.BASIS_NONE, agree.basis());
+        assertEquals(ReviewConvening.BASIS_FALLBACK_ALL, dissent.basis());
     }
 }

@@ -2821,35 +2821,12 @@ public class DiscussionOrchestrator {
         long toolerAgrees = state.agreeSignals.keySet().stream()
                 .filter(name -> !state.researcherAgents.contains(name)).count();
 
-        var unanimous = unanimousCause(state);
-        if (unanimous.isPresent()) {
-            // Every agent failed the same way: nothing to review, and waiting out the review's
-            // deadlines would only delay the answer that names the cause.
-            log.info("Thread {} - every agent failed with {}, skipping review -> synthesis",
-                    state.threadId, unanimous.get().id());
-            transitionToSynthesis(state, "infrastructure_failure");
-            return;
-        }
-
-        if (shouldSkipReview(toolerAgrees, state.concernSignals.size(),
-                state.blockSignals.size(), hasAnalysts)) {
-            // Single agree, no dissent, no analysts — skip review but go through
-            // synthesis for clean output.
-            log.info("Thread {} — single tooler agree, skipping review → synthesis",
-                    state.threadId);
-            transitionToSynthesis(state, "skip_review");
-            return;
-        }
-
         var analysts = analystNamesFromResumes();
         var plan = reviewPlan(state, analysts);
         state.reviewBasis = plan.basis();
-        if (nobodyRelevant(plan)) {
-            // Every finding agrees and no analyst's domain is touched: there is nobody to fact-check
-            // the answer, and the synthesis says so (see buildSignalContext).
-            log.info("Thread {} - no analyst is relevant and every finding agrees, skipping review -> synthesis",
-                    state.threadId);
-            transitionToSynthesis(state, "skip_review");
+        var skip = reasonToSkipReview(state, toolerAgrees, plan);
+        if (skip.isPresent()) {
+            transitionToSynthesis(state, skip.get());
             return;
         }
         var analystCircle = plan.circle();
@@ -2859,6 +2836,31 @@ public class DiscussionOrchestrator {
         state.reviewSecondPass.set(passes.second());
         state.reviewFirstPass.set(List.of());
         startReviewPass(state, passes.first(), passes.second().isEmpty() ? analystCircle : passes.first());
+    }
+
+    /**
+     * Why the thread goes from evaluation straight to synthesis, empty when a review is convened: every agent
+     * failed the same way (nothing to review, and the review's deadlines would only delay the answer that names
+     * the cause); one tooler agreed with no dissent in a crew with no analysts; or every finding agrees and no
+     * analyst is relevant (nobody to fact-check the answer; the synthesis is told so, see buildSignalContext).
+     */
+    private Optional<String> reasonToSkipReview(ThreadState state, long toolerAgrees, ReviewConvening.Plan plan) {
+        var unanimous = unanimousCause(state);
+        if (unanimous.isPresent()) {
+            log.info("Thread {} - every agent failed with {}, skipping review -> synthesis",
+                    state.threadId, unanimous.get().id());
+            return Optional.of("infrastructure_failure");
+        }
+        if (shouldSkipReview(toolerAgrees, state.concernSignals.size(), state.blockSignals.size(), hasAnalysts)) {
+            log.info("Thread {} - single tooler agree, skipping review -> synthesis", state.threadId);
+            return Optional.of("skip_review");
+        }
+        if (nobodyRelevant(plan)) {
+            log.info("Thread {} - no analyst is relevant and every finding agrees, skipping review -> synthesis",
+                    state.threadId);
+            return Optional.of("skip_review");
+        }
+        return Optional.empty();
     }
 
     /**
@@ -5499,14 +5501,13 @@ public class DiscussionOrchestrator {
             JsonNode resumes = raw == null || raw.isBlank() ? null : mapper.readTree(raw);
             var gatherers = ReviewConvening.gatherers(state.agreeSignals.keySet(), state.concernSignals.keySet(),
                     state.innerCircle, analysts);
-            var findings = new ArrayList<String>(state.agreeSignals.values());
-            findings.addAll(state.concernSignals.values());
-            findings.addAll(state.blockSignals.values());
-            boolean calculation = ReviewConvening.hasCalculation(resumes, gatherers, findings);
-            var plan = ReviewConvening.plan(reviewPolicy, resumes, state.advisoryTechnologies, gatherers,
-                    selected, state.userQuery, calculation);
-            return nobodyRelevant(plan) && !state.settlesWithoutReview()
-                    ? new ReviewConvening.Plan(List.of(), ReviewConvening.BASIS_FALLBACK_ALL) : plan;
+            var texts = new ArrayList<String>(state.agreeSignals.values());
+            texts.addAll(state.concernSignals.values());
+            texts.addAll(state.blockSignals.values());
+            var findings = new ReviewConvening.Findings(ReviewConvening.hasCalculation(resumes, gatherers, texts),
+                    !state.settlesWithoutReview());
+            return ReviewConvening.plan(reviewPolicy, resumes, state.advisoryTechnologies, gatherers,
+                    selected, state.userQuery, findings);
         } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
             log.warn("Thread {} - review convening could not read the crew resumes ({}); using the coordinator's selection",
                     state.threadId, e.getMessage());
