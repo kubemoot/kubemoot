@@ -94,7 +94,8 @@ func (s ModelServing) IsZero() bool {
 
 // String is the scheme as free text that ParseQuantization reads back to the same
 // scheme: "q4" or "f16" for gguf and unquantized weights, otherwise the method, with
-// "-int<bits>" when the bits are not implied by the method ("awq", "gptq-int8").
+// "-int<bits>" when the bits are not carried by the method name: {awq,0} is "awq",
+// {awq,4} is "awq-int4", {fp8,8} is "fp8", {gptq,8} is "gptq-int8".
 func (q QuantizationScheme) String() string {
 	switch {
 	case q.Method == QuantizationGGUF && q.Bits > 0:
@@ -110,7 +111,7 @@ func (q QuantizationScheme) String() string {
 // impliedBits is the bit width a method means on its own; zero when it does not fix one.
 func impliedBits(method string) int32 {
 	switch method {
-	case QuantizationAWQ, QuantizationInt4:
+	case QuantizationInt4:
 		return 4
 	case QuantizationFP8, QuantizationInt8:
 		return 8
@@ -119,7 +120,10 @@ func impliedBits(method string) int32 {
 }
 
 // QuantizationKey is the normalized text of a quantization (trimmed, lower-cased): the
-// form a build id carries, so one weights file has one key however it was written.
+// form a build id carries. A structured scheme is keyed as QuantizationKey(q.String()),
+// and String writes the legacy text the parser reads, so text and structure that mean
+// the same give the same key and every existing text key is unchanged. (A gguf scheme
+// writes "q4": the K-quant suffix of "q4_K_M" is not part of the structure.)
 func QuantizationKey(text string) string {
 	return strings.ToLower(strings.TrimSpace(text))
 }
