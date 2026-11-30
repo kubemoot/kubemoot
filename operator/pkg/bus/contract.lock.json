@@ -1476,6 +1476,9 @@
     "discussion-metadata.json#/receipt": {
       "ref": "#/definitions/DiscussionReceipt"
     },
+    "discussion-metadata.json#/reengaged": {
+      "type": "boolean"
+    },
     "discussion-metadata.json#/replayOf": {
       "type": "string"
     },
@@ -1513,6 +1516,12 @@
       "type": "string"
     },
     "discussion-metadata.json#/signal": {
+      "type": "string"
+    },
+    "discussion-metadata.json#/signalDomains": {
+      "type": "array"
+    },
+    "discussion-metadata.json#/signalDomains[]": {
       "type": "string"
     },
     "discussion-metadata.json#/signalEvidence": {

@@ -3,7 +3,9 @@ package ai.kubemoot.agent.signal;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.langchain4j.agent.tool.ToolSpecification;
+import dev.langchain4j.model.chat.request.json.JsonArraySchema;
 import dev.langchain4j.model.chat.request.json.JsonObjectSchema;
+import dev.langchain4j.model.chat.request.json.JsonStringSchema;
 
 import java.io.IOException;
 import java.util.ArrayList;
@@ -25,6 +27,10 @@ public final class SignalTool {
     static final String STATEMENT = "statement";
     static final String REASON = "reason";
     static final String EVIDENCE = "evidence";
+    static final String DOMAINS = "domains";
+
+    /** The most domains kept on one call. */
+    static final int MAX_DOMAINS = 5;
 
     /** The most characters kept of any one argument. */
     static final int MAX_ARGUMENT_CHARS = 2000;
@@ -67,7 +73,7 @@ public final class SignalTool {
             return new Outcome(error("a " + kind + " is said to one agent: name it in " + TO), null);
         }
         var call = new SignalCall(kind, declared.addressed() ? to : "", arg(args, STATEMENT), arg(args, REASON),
-                arg(args, EVIDENCE));
+                arg(args, EVIDENCE), declared.effect().namesDomains() ? domains(args) : List.of());
         return new Outcome(confirmation(call), call);
     }
 
@@ -94,6 +100,20 @@ public final class SignalTool {
 
     private static String arg(JsonNode args, String field) {
         String value = args.path(field).asText("").strip();
+        return value.length() > MAX_ARGUMENT_CHARS ? value.substring(0, MAX_ARGUMENT_CHARS) : value;
+    }
+
+    /** The domains the call names, each stripped and cut like any argument, at most {@link #MAX_DOMAINS}. */
+    private static List<String> domains(JsonNode args) {
+        var names = new ArrayList<String>();
+        JsonNode array = args.path(DOMAINS);
+        if (array.isArray()) {
+            array.forEach(n -> names.add(n.asText("").strip()));
+        }
+        return names.stream().filter(d -> !d.isEmpty()).map(SignalTool::cut).limit(MAX_DOMAINS).toList();
+    }
+
+    private static String cut(String value) {
         return value.length() > MAX_ARGUMENT_CHARS ? value.substring(0, MAX_ARGUMENT_CHARS) : value;
     }
 
@@ -147,6 +167,20 @@ public final class SignalTool {
                 .addStringProperty(STATEMENT, "The claim, concern or question, in a sentence or two.")
                 .addStringProperty(REASON, "Why, from your results.")
                 .addStringProperty(EVIDENCE, "Optional: a stored-result key, or a short quote from a result.");
+        List<String> touching = new ArrayList<>();
+        for (DeclaredSignal s : signals.all()) {
+            if (s.effect().namesDomains()) {
+                touching.add(s.name());
+            }
+        }
+        if (!touching.isEmpty()) {
+            parameters.addProperty(DOMAINS, JsonArraySchema.builder()
+                    .items(new JsonStringSchema())
+                    .description("Optional, for " + String.join(", ", touching) + ": the domains your " + "statement touches, "
+                            + "in your own words, taken from the domain names the crew's resumes declare. An agent "
+                            + "that owns a domain you name and has not weighed in is asked to answer it.")
+                    .build());
+        }
         if (!addressed.isEmpty() || !named.isEmpty() || !rechecking.isEmpty()) {
             parameters.addStringProperty(TO, toDescription(addressed, named, rechecking));
         }

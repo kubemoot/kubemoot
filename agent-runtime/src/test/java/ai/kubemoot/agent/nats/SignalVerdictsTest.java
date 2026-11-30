@@ -95,4 +95,13 @@ class SignalVerdictsTest {
         assertEquals("concern", SignalVerdicts.of(unnamed, FINDING, true, true).signal(),
                 "a concern naming no agent stays a note");
     }
+
+    @Test
+    void theDomainsAConcernNamesRideInItsMetadata() {
+        var named = SignalVerdicts.of(new SignalCall("concern", "", "needs host access", "", "",
+                java.util.List.of("proxmox")), FINDING, true);
+        assertEquals(java.util.List.of("proxmox"), named.metadata().get(SignalVerdicts.FIELD_DOMAINS));
+        var none = SignalVerdicts.of(new SignalCall("concern", "", "needs host access", "", ""), FINDING, true);
+        assertFalse(none.metadata().containsKey(SignalVerdicts.FIELD_DOMAINS), "no domains, no field");
+    }
 }

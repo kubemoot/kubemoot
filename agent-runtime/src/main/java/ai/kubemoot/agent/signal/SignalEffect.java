@@ -41,6 +41,11 @@ public enum SignalEffect {
         return name == null ? DECLARED : BY_NAME.getOrDefault(name, DECLARED);
     }
 
+    /** True for a kind that may name the domains it touches: a concern or a question. */
+    public boolean namesDomains() {
+        return this == CONCERN || this == QUESTION;
+    }
+
     /** True for a kind that says the agent has no finding to stand on, so no computation is owed. */
     public boolean withoutFinding() {
         return this == NO_DATA || this == TOOL_GAP || this == STAND_ASIDE;

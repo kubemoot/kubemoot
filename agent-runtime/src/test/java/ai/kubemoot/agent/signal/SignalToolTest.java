@@ -115,4 +115,41 @@ class SignalToolTest {
         assertFalse(note.description().contains("recheck"), note.description());
         assertTrue(note.description().contains("you may name the agent"), note.description());
     }
+
+    @Test
+    void aConcernAndAQuestionMayNameTheDomainsTheyTouch() {
+        var params = tool.spec().parameters();
+        assertTrue(params.properties().containsKey("domains"));
+        String description = params.properties().get("domains").description();
+        assertTrue(description.contains("concern") && description.contains("question"), description);
+        assertFalse(description.contains("agree"), "only the kinds that raise a doubt name domains");
+        assertEquals(List.of("kind", "statement"), params.required(), "domains is optional");
+
+        var concern = tool.accept("""
+                {"kind":"concern","statement":"needs host access for the passthrough check",
+                 "domains":["proxmox"," PCIe passthrough ","proxmox",""]}""");
+        assertEquals(List.of("proxmox", "PCIe passthrough"), concern.call().domains(),
+                "stripped, deduplicated, blanks dropped");
+        var question = tool.accept("{\"kind\":\"question\",\"to\":\"k8s-nodes\",\"statement\":\"q\","
+                + "\"domains\":[\"nodes\"]}");
+        assertEquals(List.of("nodes"), question.call().domains());
+    }
+
+    @Test
+    void otherKindsKeepNoDomainsAndAMalformedListIsIgnored() {
+        assertEquals(List.of(), tool.accept("{\"kind\":\"agree\",\"statement\":\"ok\",\"domains\":[\"x\"]}")
+                .call().domains());
+        assertEquals(List.of(), tool.accept("{\"kind\":\"concern\",\"statement\":\"s\",\"domains\":\"proxmox\"}")
+                .call().domains(), "a string is not a list");
+        assertEquals(List.of(), tool.accept("{\"kind\":\"concern\",\"statement\":\"s\"}").call().domains());
+        var many = tool.accept("{\"kind\":\"concern\",\"statement\":\"s\",\"domains\":"
+                + "[\"a1\",\"b2\",\"c3\",\"d4\",\"e5\",\"f6\",\"g7\"]}");
+        assertEquals(5, many.call().domains().size(), "at most five domains are kept");
+    }
+
+    @Test
+    void anArchetypeWithoutAConcernOrQuestionOffersNoDomains() {
+        var plain = new SignalTool(DeclaredSignals.parse("[{\"name\":\"approve\",\"meaning\":\"yes\"}]"));
+        assertFalse(plain.spec().parameters().properties().containsKey("domains"));
+    }
 }
