@@ -73,7 +73,7 @@ jobs:
         working-directory: code-sandbox
         env:
           REQUIRE_CONFINEMENT: ${{ github.event_name == 'pull_request' && '1' || '' }}
-        run: go test ./...
+        run: go test -short ./...
 
       # The interpreter above is the Python the image pins (code-sandbox/image/buildpacks.env);
       # the runtime contract tests hold the two to the same minor version.

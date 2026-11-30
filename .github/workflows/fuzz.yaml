@@ -1,11 +1,16 @@
 # Fuzzes every Go native fuzz target (func FuzzXxx(f *testing.F)) in the operator for
-# fuzz_time each. Pull requests call it briefly from ci.yaml; the nightly schedule fuzzes
-# longer. A new input a fuzzer finds fails the run and is uploaded as a regression seed.
+# fuzz_time each. The Staging workflow calls it briefly (staging.yaml); the nightly schedule
+# fuzzes longer. Pull requests and pushes to main do not fuzz. A new input a fuzzer finds fails
+# the run and is uploaded as a regression seed.
 name: Fuzz
 
 on:
   workflow_call:
     inputs:
+      ref:
+        description: The branch or commit to fuzz (default the triggering commit).
+        type: string
+        default: ''
       fuzz_time:
         description: How long to fuzz each target (a Go duration).
         type: string
@@ -27,9 +32,8 @@ permissions:
 
 jobs:
   fuzz:
-    # Pull requests (including forks) run on GitHub-hosted runners; the cluster runners take
-    # the nightly and dispatched runs from main only.
-    runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-latest' || 'homelab-runners' }}
+    # The cluster runners take the nightly, dispatched and Staging runs.
+    runs-on: homelab-runners
     timeout-minutes: 60
     env:
       FUZZ_TIME: ${{ inputs.fuzz_time || '2m' }}
@@ -37,6 +41,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
 
       - name: Set up Go
         uses: ./.github/actions/setup-go-cached

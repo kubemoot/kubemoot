@@ -1,4 +1,4 @@
-# The required check for pull requests: waits for every other check on the pull
+# The required check for pull requests (and the Short CI time budget report): waits for every other check on the pull
 # request's commit and passes only when all of them passed or were skipped. Auto-merge
 # waits on it. The shared definition lives in kubemoot/release-actions.
 name: Pull Request
@@ -13,3 +13,26 @@ permissions:
 jobs:
   all-checks:
     uses: kubemoot/release-actions/.github/workflows/all-checks.yaml@899dec57c20fafcccae4120d20bfd88e454f0a0f # v0.12.2
+
+  # The Short CI is short on purpose. When the run took longer than its budget this job warns
+  # and names the slowest jobs; it never fails the pull request (.github/scripts/ci-time-budget.sh).
+  time-budget:
+    needs: all-checks
+    if: always()
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      checks: read
+    steps:
+      - name: Checkout the budget script
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - name: Report a Short CI over its time budget
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+        run: bash .github/scripts/ci-time-budget.sh "${SHA}" || true

@@ -49,7 +49,7 @@ jobs:
 
       - name: Run tests
         working-directory: query-service-go
-        run: go test ./...
+        run: go test -short ./...
 
       # The image packages this tested binary; the build pod does not compile again.
       - name: Build the static binary
