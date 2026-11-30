@@ -39,6 +39,17 @@ func QualityKey(buildID string, work Work) string {
 	return KeyToken(buildID) + "." + string(work)
 }
 
+// CalibrationBucket is the NATS KV bucket holding ModelCalibration entries, one per
+// model build and accelerator class.
+const CalibrationBucket = "kubemoot_model_calibration"
+
+// CalibrationKey is the key of a model build's entry for an accelerator class:
+// <build id escaped>.<class escaped>. The build is a model's weights and the class
+// what kind of accelerator measured it, never a server.
+func CalibrationKey(buildID, class string) string {
+	return KeyToken(buildID) + "." + KeyToken(class)
+}
+
 // ConversationsBucket is the NATS KV bucket holding each conversation's history and owner.
 const ConversationsBucket = "kubemoot_conversations"
 

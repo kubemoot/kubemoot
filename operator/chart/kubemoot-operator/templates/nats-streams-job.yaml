@@ -188,6 +188,13 @@ spec:
               # accelerator leaving does not forget what its model was measured to do.
               kv_bucket kubemoot_model_quality --ttl=0 --history=1 --max-value-size=8KiB --max-bucket-size=16MiB
 
+              # kubemoot_model_calibration - what each model build was measured to cost (load time,
+              # generation and prompt speed) on each class of accelerator, key <build id>.<class>.
+              # One entry is under 1 KiB. It is learning about models, kept by build and class and
+              # never by server, so it has no expiry (--ttl=0): an accelerator leaving does not
+              # forget what its model cost, and a returning one is not measured again.
+              kv_bucket kubemoot_model_calibration --ttl=0 --history=1 --max-value-size=4KiB --max-bucket-size=4MiB
+
               # kubemoot_placement_leader - the placement service's leader lease. The leader renews
               # its key within the TTL; if it stops, the key expires and a standby takes over.
               # Small values (the holder identity). The TTL is placementService.leaseSeconds.

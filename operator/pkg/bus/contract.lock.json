@@ -1673,6 +1673,37 @@
     "model-build.json#/tag": {
       "type": "string"
     },
+    "model-calibration.json#": {
+      "type": "object",
+      "constraints": {
+        "additionalProperties": "false"
+      }
+    },
+    "model-calibration.json#/build": {
+      "type": "string",
+      "required": true
+    },
+    "model-calibration.json#/class": {
+      "type": "string",
+      "required": true
+    },
+    "model-calibration.json#/count": {
+      "type": "integer",
+      "required": true
+    },
+    "model-calibration.json#/generationTokensPerSecond": {
+      "type": "integer"
+    },
+    "model-calibration.json#/lastUpdated": {
+      "type": "integer",
+      "required": true
+    },
+    "model-calibration.json#/loadSeconds": {
+      "type": "number"
+    },
+    "model-calibration.json#/promptTokensPerSecond": {
+      "type": "integer"
+    },
     "model-demand.json#": {
       "type": "object"
     },

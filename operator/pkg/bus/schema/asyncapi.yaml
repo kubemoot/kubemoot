@@ -286,6 +286,22 @@ channels:
       schedulerPerformance:
         $ref: '#/components/messages/SchedulerPerformance'
 
+  modelCalibration:
+    address: $KV.kubemoot_model_calibration.{entry}
+    title: KV kubemoot_model_calibration
+    description: |
+      What each model build was measured to cost (load time, generation and prompt speed) on
+      each class of accelerator. Keys are <build id>.<accelerator class>, each escaped as a key
+      token. Kept by build and class, never by server; no expiry.
+    servers:
+      - $ref: '#/servers/nats'
+    parameters:
+      entry:
+        description: The entry key.
+    messages:
+      modelCalibration:
+        $ref: '#/components/messages/ModelCalibration'
+
   modelQuality:
     address: $KV.kubemoot_model_quality.{entry}
     title: KV kubemoot_model_quality
@@ -598,6 +614,11 @@ components:
       title: Model quality
       payload:
         $ref: './model-quality.json'
+    ModelCalibration:
+      name: ModelCalibration
+      title: Model calibration
+      payload:
+        $ref: './model-calibration.json'
     LatencySamples:
       name: LatencySamples
       title: Latency samples

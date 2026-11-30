@@ -127,6 +127,7 @@ done
 
 # The model quality bucket keeps what was learned about a build, so it has no expiry.
 grep -q '^kv add kubemoot_model_quality --ttl=0 ' "$work/log" || fail "the model quality bucket expires or is missing"
+grep -q '^kv add kubemoot_model_calibration --ttl=0 ' "$work/log" || fail "the model calibration bucket expires or is missing"
 
 # A bucket that already exists is edited to the new limits, not left as it was: nats kv add
 # does not change an existing bucket. These start with the limits earlier releases set.
