@@ -103,6 +103,10 @@ reset; put "repos_o_r_actions_runs_${RUN}_jobs_per_page_100_filter_latest" '{"jo
 check "a failed quickstart is refused" "1|1" "$(run)|$(says 'quickstart of run .* did not succeed')"
 reset; put "repos_o_r_actions_runs_${RUN}_jobs_per_page_100_filter_latest" '{"jobs":[{"name":"publish","conclusion":"success"},{"name":"attest","conclusion":"success"}]}'
 check "a run with no quickstart job is refused" 1 "$(run)"
+reset; put "repos_o_r_actions_runs_${RUN}_jobs_per_page_100_filter_latest" '{"jobs":[{"name":"publish","conclusion":"success"},{"name":"attest","conclusion":"success"},{"name":"quickstart / quickstart","conclusion":"success"},{"name":"quickstart / manifests","conclusion":"skipped"}]}'
+check "a quickstart job the release skips (manifests) is not a verdict" 0 "$(run)"
+reset; put "repos_o_r_actions_runs_${RUN}_jobs_per_page_100_filter_latest" '{"jobs":[{"name":"publish","conclusion":"success"},{"name":"attest","conclusion":"success"},{"name":"quickstart / quickstart","conclusion":"skipped"},{"name":"quickstart / manifests","conclusion":"skipped"}]}'
+check "a quickstart that only skipped is refused" 1 "$(run)"
 reset; rm "${work}/api/repos_o_r_actions_runs_${RUN}_jobs_per_page_100_filter_latest"
 check "unreadable jobs fail closed" 2 "$(run)"
 

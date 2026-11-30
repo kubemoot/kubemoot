@@ -77,7 +77,9 @@ attest="$(jq -r '[.jobs[] | select(.name | startswith("attest")) | .conclusion] 
 [ "$attest" = success ] \
   || refuse "The attest jobs of run ${run_id} did not all succeed (${attest}). A dry run skips them. Fix the attestation with Re-run failed jobs on that run first."
 
-quickstart="$(jq -r '[.jobs[] | select(.name | startswith("quickstart /")) | .conclusion] | if length == 0 then "none" elif all(. == "success") then "success" else "failed" end' <<<"$jobs")"
+# The reusable quickstart workflow also holds jobs a release skips (manifests runs only on
+# a pull request or push): a skipped job is not a verdict, so only the jobs that ran count.
+quickstart="$(jq -r '[.jobs[] | select(.name | startswith("quickstart /")) | .conclusion | select(. != "skipped")] | if length == 0 then "none" elif all(. == "success") then "success" else "failed" end' <<<"$jobs")"
 [ "$quickstart" = success ] \
   || refuse "The quickstart of run ${run_id} did not succeed (${quickstart}). A release that fails the quickstart is fixed forward with the next candidate, not resumed."
 
