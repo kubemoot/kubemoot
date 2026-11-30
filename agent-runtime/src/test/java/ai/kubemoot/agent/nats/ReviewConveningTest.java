@@ -153,6 +153,16 @@ class ReviewConveningTest {
     }
 
     @Test
+    void allFallback_aGathererThatCarriesDataConvenesItsDomainNotEveryAnalyst() throws Exception {
+        var withData = plan(DOMAIN_ALL, List.of(), List.of(K8S_NODES), List.of(), "q");
+        var noFinding = plan(DOMAIN_ALL, List.of(), List.of(), List.of(), "q");
+
+        assertEquals(ReviewConvening.BASIS_DOMAIN, withData.basis());
+        assertEquals(List.of(K8S_ADVISOR), withData.circle());
+        assertEquals(ReviewConvening.BASIS_FALLBACK_ALL, noFinding.basis(), "a failed gatherer posts no finding");
+    }
+
+    @Test
     void noMatch_allFallbackConvenesEveryAnalyst() throws Exception {
         var plan = plan(DOMAIN_ALL, List.of("unknown"), List.of(), List.of(), "cuda?");
 

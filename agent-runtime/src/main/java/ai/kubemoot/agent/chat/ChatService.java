@@ -666,12 +666,30 @@ public class ChatService {
             var result = toolLoopIteration(state, modelForThisCall, serverName, pickReason,
                     toolerRawOutput, contextLength, loopStart, i);
             if (result.isPresent()) {
-                return result.get();
+                return withCutOffNote(result.get(), state);
             }
         }
 
-        return exhaustedIterationsResult(state, maxIterations, toolerRawOutput,
-                serverName, pickReason);
+        return withCutOffNote(exhaustedIterationsResult(state, maxIterations, toolerRawOutput,
+                serverName, pickReason), state);
+    }
+
+    /**
+     * A finding that stands on the calls that succeeded says which tool was cut off and why, so the
+     * table sees the gap. A tooler's raw output reaches the crew unchanged and already holds the
+     * failed call's error, so it gets no note.
+     */
+    private static ToolLoopResult withCutOffNote(ToolLoopResult result, ToolLoopState state) {
+        if (state.cutOffTools.isEmpty() || result.contributionIsToolOutput() || result.text().isBlank()) {
+            return result;
+        }
+        var note = new StringBuilder("\n\nNote: ");
+        state.cutOffTools.forEach((tool, error) -> note.append("the tool '").append(tool)
+                .append("' was cut off for the rest of this turn after failing twice with the same error (")
+                .append(truncate(error, MAX_GATHER_ERROR_CHARS)).append("); "));
+        note.append("this finding rests on the calls that succeeded.");
+        return new ToolLoopResult(result.text() + note, result.modelText(), false, result.inputTokens(),
+                result.outputTokens(), result.serverName(), result.pickReason());
     }
 
     /**
@@ -1112,6 +1130,8 @@ public class ChatService {
         for (var toolRequest : aiMessage.toolExecutionRequests()) {
             if (signalScope != null && signalScope.handles(toolRequest.name())) {
                 recordSignalCall(toolRequest, state, signalScope);
+            } else if (state.cutOffTools.containsKey(toolRequest.name())) {
+                refuseCutOffTool(toolRequest, state);
             } else if (state.repeatGuard.refuses(toolRequest.name(), toolRequest.arguments())) {
                 refuseRepeatedCall(toolRequest, state, toolerRawOutput);
             } else {
@@ -1226,6 +1246,19 @@ public class ChatService {
         }
     }
 
+    /**
+     * Answer a call to a tool that was cut off for this turn. The answer is not a tool call of the
+     * agent's work: it is not counted, stored or a failure, so the calls that succeeded keep standing.
+     */
+    private void refuseCutOffTool(dev.langchain4j.agent.tool.ToolExecutionRequest toolRequest,
+                                  ToolLoopState state) {
+        String refusal = ToolResultBudget.errorJson("The tool '" + toolRequest.name() + "' failed twice with the "
+                + "same error and is cut off for the rest of this turn. Work from the results you already have.");
+        state.allMessages.add(new ToolExecutionResultMessage(toolRequest.id(), toolRequest.name(), refusal));
+        log.info("agent {}: tool '{}' is cut off for this turn; call refused", properties.agentName(),
+                toolRequest.name());
+    }
+
     /** A tooler with output in hand stops gathering once its model repeats an identical call. */
     private static boolean toolerStopsAfterRefusedRepeat(ToolLoopState state, boolean toolerRawOutput) {
         return toolerRawOutput && state.repeatRefused && state.outputChars() > 0;
@@ -1250,6 +1283,14 @@ public class ChatService {
         log.info("Tool '{}' returned error ({} times in this loop, {} total, {}, {})",
                 toolName, count, state.totalToolFailures, verdict, LogContent.size(result));
         LogContent.debug(log, "Tool '{}' error: {}", toolName, truncateErrorForLog(result));
+        boolean capReached = verdict != ToolFailureTracker.Verdict.CONTINUE
+                || state.totalToolFailures >= MAX_TOTAL_TOOL_FAILURES;
+        if (capReached && state.hasSuccessfulCall()) {
+            state.cutOffTools.put(toolName, truncateErrorForLog(result));
+            log.info("agent {}: tool '{}' is cut off for the rest of this turn ({}); the calls that "
+                    + "succeeded stand", properties.agentName(), toolName, verdict);
+            return;
+        }
         if (verdict != ToolFailureTracker.Verdict.CONTINUE) {
             throw new ToolCallFailure(
                     ToolCallFailure.FailureType.SAME_TOOL_REPEATED,
@@ -1352,6 +1393,8 @@ public class ChatService {
         String lastFailedResult = null;
         boolean toolsExecuted = false;
         int toolCalls = 0;
+        // Tools cut off for the rest of this turn after failing twice the same way, with their last error.
+        final Map<String, String> cutOffTools = new java.util.LinkedHashMap<>();
         final StringBuilder toolOutput = new StringBuilder();
         // The files this loop's tool calls were stored as; null when the loop has no discussion thread.
         ToolCallLedger ledger;
@@ -1403,6 +1446,11 @@ public class ChatService {
                         MAX_GATHER_ERROR_CHARS));
                 lastFailedResult = result;
             }
+        }
+
+        /** True when at least one tool call returned data, so a finding can stand on it. */
+        boolean hasSuccessfulCall() {
+            return toolCalls > failedCalls.size();
         }
 
         /** True when tools ran and every result was an error: the gather produced no data. */
