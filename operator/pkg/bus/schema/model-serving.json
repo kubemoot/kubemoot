@@ -1,0 +1,19 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "ModelServing",
+  "description": "How a model is served, as a Model or the chart declares it: how many sequences it serves at once, the precision of its key-value cache, and how its weights are quantized. Published per model in a server's state (modelServing). Every field is absent when nothing declares it.",
+  "type": "object",
+  "properties": {
+    "maxConcurrentSequences": { "type": "integer", "minimum": 1, "description": "How many sequences the model serves at once: its slot count on the server." },
+    "kvCachePrecision": { "type": "string", "enum": ["auto", "fp16", "bf16", "fp8"], "description": "The precision of the model's key-value cache, named by capability: auto leaves it to the engine. A narrower precision holds more context in the same accelerator memory." },
+    "quantization": {
+      "type": "object",
+      "required": ["method"],
+      "properties": {
+        "method": { "type": "string", "enum": ["awq", "gptq", "fp8", "int4", "int8", "gguf", "none"], "description": "The quantization method; none is unquantized weights." },
+        "bits": { "type": "integer", "minimum": 1, "maximum": 32, "description": "The bits each weight takes; absent when the method does not fix it." }
+      },
+      "description": "How the model's weights are quantized, from the declared structure or the free text it parses to."
+    }
+  }
+}

@@ -41,7 +41,7 @@ func buildID(b *aiv1alpha1.ModelBuild) string {
 		return "ollama:" + b.Tag + "@" + b.Digest
 	case b.Repo != "":
 		id := "hf:" + strings.ToLower(b.Repo) + "@" + b.Revision
-		if q := strings.ToLower(strings.TrimSpace(b.Quantization)); q != "" {
+		if q := aiv1alpha1.QuantizationKey(b.Quantization); q != "" {
 			id += "#" + q
 		}
 		return id
@@ -123,7 +123,7 @@ func overlayBuild(b *aiv1alpha1.ModelBuild, m *aiv1alpha1.Model) *aiv1alpha1.Mod
 	hf := src.HuggingFace
 	switch {
 	case b == nil:
-		return finishBuild(&aiv1alpha1.ModelBuild{Repo: hf.Repo, Revision: hf.Revision, Quantization: hf.Quantization})
+		return finishBuild(&aiv1alpha1.ModelBuild{Repo: hf.Repo, Revision: hf.Revision, Quantization: declaredQuantization(m)})
 	case b.Repo == "" || !strings.EqualFold(b.Repo, hf.Repo):
 		return b
 	}
@@ -132,7 +132,21 @@ func overlayBuild(b *aiv1alpha1.ModelBuild, m *aiv1alpha1.Model) *aiv1alpha1.Mod
 		out.Revision = hf.Revision
 	}
 	if out.Quantization == "" {
-		out.Quantization = hf.Quantization
+		out.Quantization = declaredQuantization(m)
 	}
 	return finishBuild(&out)
+}
+
+// declaredQuantization is the quantization text a Model's declaration gives its
+// build: the source's free text, else the structured quantizationScheme written back
+// as the text it parses from (aiv1alpha1.QuantizationScheme.String). Free text keeps
+// its own normalized form as the key, so existing build ids do not change.
+func declaredQuantization(m *aiv1alpha1.Model) string {
+	if hf := m.Spec.Source.HuggingFace; hf.Quantization != "" {
+		return hf.Quantization
+	}
+	if q := m.Spec.QuantizationScheme; q != nil {
+		return q.String()
+	}
+	return ""
 }

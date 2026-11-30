@@ -100,6 +100,50 @@ var _ = Describe("Model spec.source admission", func() {
 		})
 	}
 
+	Describe("serving fields", func() {
+		serving := func(name string, edit func(*aiv1alpha1.ModelSpec)) error {
+			m := newModel(name, nil)
+			edit(&m.Spec)
+			err := k8sClient.Create(ctx, m)
+			if err == nil {
+				Expect(k8sClient.Delete(ctx, m)).To(Succeed())
+			}
+			return err
+		}
+		It("accepts sequences, a cache precision and a structured quantization", func() {
+			Expect(serving("srv-ok", func(s *aiv1alpha1.ModelSpec) {
+				s.MaxConcurrentSequences = 4
+				s.KVCachePrecision = aiv1alpha1.KVCacheFP8
+				s.QuantizationScheme = &aiv1alpha1.QuantizationScheme{Method: aiv1alpha1.QuantizationAWQ, Bits: 4}
+				s.Quantization = "awq-int4"
+			})).To(Succeed())
+		})
+		It("rejects a cache precision named for a vendor", func() {
+			err := serving("srv-kv", func(s *aiv1alpha1.ModelSpec) { s.KVCachePrecision = "nvfp4" })
+			Expect(err).To(HaveOccurred())
+			Expect(err.Error()).To(ContainSubstring("kvCachePrecision"))
+		})
+		It("rejects an unknown quantization method", func() {
+			err := serving("srv-method", func(s *aiv1alpha1.ModelSpec) {
+				s.QuantizationScheme = &aiv1alpha1.QuantizationScheme{Method: "magic", Bits: 4}
+			})
+			Expect(err).To(HaveOccurred())
+			Expect(err.Error()).To(ContainSubstring("method"))
+		})
+		It("rejects an unquantized model of fewer than 8 bits", func() {
+			err := serving("srv-none-bits", func(s *aiv1alpha1.ModelSpec) {
+				s.QuantizationScheme = &aiv1alpha1.QuantizationScheme{Method: aiv1alpha1.QuantizationNone, Bits: 4}
+			})
+			Expect(err).To(HaveOccurred())
+			Expect(err.Error()).To(ContainSubstring("at least 8 bits"))
+		})
+		It("rejects bits out of range", func() {
+			Expect(serving("srv-bits", func(s *aiv1alpha1.ModelSpec) {
+				s.QuantizationScheme = &aiv1alpha1.QuantizationScheme{Method: aiv1alpha1.QuantizationAWQ, Bits: 40}
+			})).To(HaveOccurred())
+		})
+	})
+
 	It("accepts an ollama tag equal to spec.model", func() { accepts("src-tag-equal", ollamaSource()) })
 
 	It("rejects an ollama tag that differs from spec.model", func() {

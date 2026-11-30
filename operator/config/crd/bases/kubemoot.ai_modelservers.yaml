@@ -797,6 +797,60 @@ spec:
                         or answering (vLLM). An entry that is not present is known from a Model
                         object only.
                       type: boolean
+                    serving:
+                      description: |-
+                        Serving is how the model is served: the sequences it serves at once, its
+                        key-value cache precision and its quantization, from the Model object or the
+                        kubemoot-vllm chart's declaration. Absent when nothing declares any of them.
+                      properties:
+                        kvCachePrecision:
+                          description: KVCachePrecision is the precision of the model's
+                            key-value cache.
+                          enum:
+                          - auto
+                          - fp16
+                          - bf16
+                          - fp8
+                          type: string
+                        maxConcurrentSequences:
+                          description: MaxConcurrentSequences is how many sequences
+                            the model serves at once.
+                          format: int32
+                          type: integer
+                        quantization:
+                          description: |-
+                            Quantization is how the model's weights are quantized, from the declared
+                            structure or the free text it parses to.
+                          properties:
+                            bits:
+                              description: Bits is the bits each weight takes; absent
+                                when the method does not fix it.
+                              format: int32
+                              maximum: 32
+                              minimum: 1
+                              type: integer
+                            method:
+                              description: |-
+                                Method is the quantization method: awq, gptq, fp8, int4, int8, gguf (Ollama's
+                                llama.cpp formats), or none for unquantized weights.
+                              enum:
+                              - awq
+                              - gptq
+                              - fp8
+                              - int4
+                              - int8
+                              - gguf
+                              - none
+                              type: string
+                          required:
+                          - method
+                          type: object
+                          x-kubernetes-validations:
+                          - message: an unquantized model (method none) holds its
+                              weights in at least 8 bits
+                            rule: self.method != 'none' || !has(self.bits) || self.bits
+                              >= 8
+                      type: object
                     size:
                       description: |-
                         Size is the size class (small, medium, large), empty when the size is

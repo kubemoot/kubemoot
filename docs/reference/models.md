@@ -470,8 +470,8 @@ Where each part comes from:
 - A model with no declaration and nothing reported has no `build`; it is never guessed.
 
 The ModelServer also publishes each model's build in its server state (`modelBuilds`, by
-served name), which is where agents read it at call time. Quantization stays the free text
-the Model's `source.huggingFace.quantization` holds.
+served name), which is where agents read it at call time. The build's quantization stays free text;
+the structured form is in [How a model is served](#how-a-model-is-served).
 
 The labels the catalog produces:
 
@@ -586,7 +586,7 @@ its parameters and capabilities (see below).
 #### vLLM models declared in the kubemoot-vllm chart
 
 A vLLM model is declared once, in the `kubemoot-vllm` chart that starts its server. Each
-entry of the chart's `models` takes optional `quantization`, `parameters` and `capabilities`, beside the required `repo` and `revision`:
+entry of the chart's `models` takes optional `quantization`, `parameters`, `capabilities`, `maxConcurrentSequences` and `kvCachePrecision`, beside the required `repo` and `revision`:
 
 ```yaml
 models:
@@ -596,11 +596,17 @@ models:
     quantization: awq
     parameters: 14B
     capabilities: [tool-calling, reasoning]
+    maxConcurrentSequences: 4
+    kvCachePrecision: fp8
     args: [--enable-auto-tool-choice, --tool-call-parser=hermes, --reasoning-parser=qwen3]
 ```
 
+`maxConcurrentSequences` is passed to vLLM as `--max-num-seqs` and `kvCachePrecision` as
+`--kv-cache-dtype` (`auto`, `bf16` or `fp8`; vLLM has no `fp16` cache setting, so the chart refuses it).
+The chart refuses the same flag in `args`, so the declaration and the engine cannot differ.
+
 The chart publishes them on its Service as the annotation `kubemoot.ai/models`, a JSON list
-of `{name, repo, revision, quantization, parameters, capabilities}`: the model's build
+of `{name, repo, revision, quantization, parameters, capabilities, maxConcurrentSequences, kvCachePrecision}`: the model's build
 (`repo` and `revision` are always there, `quantization` when declared) and what it declares.
 A ModelServer whose `serviceRef` names that Service
 reads the annotation, so the model joins the catalog with its size and abilities and no Model
@@ -622,10 +628,37 @@ Declares a specific inference model on a server, **labeled** so the scheduler ca
 | `acceleratorMemoryMiB` | int32 | For accelerator servers | Accelerator memory the model needs, in MiB - used by the scheduler's filter step |
 | `vramMib` | int32 | No | Deprecated old name of `acceleratorMemoryMiB`. It is still accepted in this release and removed in the next; set only `acceleratorMemoryMiB`, or give both the same value, because two different values are rejected. |
 | `contextLength` | int | No | Override maximum context window |
-| `quantization` | string | No | Quantization method (e.g., `q4_K_M`, `q8_0`) |
+| `quantization` | string | No | Quantization as free text (e.g., `q4_K_M`, `awq`, `awq-int4`). It keeps working as written and is read into `quantizationScheme` when it parses; see [How a model is served](#how-a-model-is-served) |
+| `quantizationScheme` | object | No | The structured quantization: `method` (`awq`, `gptq`, `fp8`, `int4`, `int8`, `gguf`, `none`) and `bits` (1 to 32). When set it wins over the free text. `none` with fewer than 8 bits is rejected |
+| `maxConcurrentSequences` | int32 | No | How many sequences the model serves at once (at least 1): its slot count. Placement reads it |
+| `kvCachePrecision` | string | No | Precision of the key-value cache: `auto` (the engine's own), `fp16`, `bf16` or `fp8`. A narrower one holds more context in the same accelerator memory |
 | `parameters` | string | No | The total parameter count, such as `14B`, `0.5B` or `751M`. Declare it where the engine cannot report it (vLLM does not) or to correct a wrong report. The size class in the [model catalog](#the-model-catalog) is derived from it. |
 | `capabilities` | list | No | Abilities the engine cannot report: `tool-calling`, `reasoning`, `vision`. When set they replace what the engine reports. |
 | `disabled` | bool | No | Keep the model out of the catalog. Its state is `Disabled`, the operator downloads nothing for it, no crew selects it, and calibration skips it. |
+
+### How a model is served
+
+Three optional fields say how a model is served, by what it can do and never by vendor. A Model
+that sets none changes nothing.
+
+| Field | What it changes |
+|-------|-----------------|
+| `maxConcurrentSequences` | The model's slot count. On an engine that batches requests (vLLM) the server has no fixed slots, so placement used to guess the engine's ceiling of 256. With it declared, a server counts as full when it runs that many sequences, and the wait for a slot in the learned placement is spread over those slots, not over every running request. A model that declares none keeps the engine's own queue and cache signals. It is also the server's published `maxParallel` when a server discovers none (the largest declared one) |
+| `kvCachePrecision` | Published for fit and context. A narrower cache (`fp8`) roughly halves the cache, so the same accelerator holds about twice the context |
+| `quantizationScheme` | How the weights are quantized, so a rule can compare ("at most 8 bits") where free text cannot |
+
+The free-text `quantization` (and `source.huggingFace.quantization`) keeps its type and meaning. One
+reader turns it into the structured form: `awq` is `{awq, 4}`, `awq-int4` is `{awq, 4}`,
+`fp8` is `{fp8, 8}`, `q4_K_M` is `{gguf, 4}`, `f16` is `{none, 16}`, `gptq-int8` is `{gptq, 8}`, and text that
+names no known method (`garbage`) declares nothing. The structured field wins when both are
+set. The model build's key (`#<quantization>`, see [Model builds](#model-builds)) uses the
+same normalized text, so declared text keeps its key. A model declared only with `quantizationScheme` keys its build
+with the scheme written as text (`gptq-int8`, `q4`, `f16`); declare the text or the scheme, not both differently, for one key.
+
+The catalog entry (`status.models[].serving`) and the server state (`modelServing`, by served name)
+publish the result: `maxConcurrentSequences`, `kvCachePrecision` and `quantization` as `{method, bits}`.
+On a vLLM server the `kubemoot-vllm` chart declares the same fields per model and passes them to the engine
+(see below); a Model's own fields win over the chart's, field by field.
 
 ### Source
 

@@ -56,6 +56,8 @@ type catalogFacts struct {
 	EmbeddingDimensions int32
 	// Build is which weights the model is, when the engine or its declaration says.
 	Build *aiv1alpha1.ModelBuild
+	// Serving is how the model is served, when the engine's declaration says.
+	Serving *aiv1alpha1.ModelServing
 }
 
 // catalogModelName is the name a Model's model has on the server's engine: the
@@ -137,6 +139,7 @@ func mergeEntry(server *aiv1alpha1.ModelServer, f catalogFacts, m *aiv1alpha1.Mo
 		ContextLength:  f.ContextLength,
 		Capabilities:   normalizeAbilities(f.Capabilities),
 		Build:          f.Build,
+		Serving:        f.Serving,
 	}
 	if e.Source == "" {
 		e.Source = aiv1alpha1.CatalogSourceNone
@@ -164,6 +167,30 @@ func overlayModel(e *aiv1alpha1.CatalogModel, m *aiv1alpha1.Model) {
 		e.Capabilities = caps
 	}
 	e.Build = overlayBuild(e.Build, m)
+	e.Serving = overlayServing(e.Serving, m)
+}
+
+// overlayServing applies what a Model declares about serving onto the declared
+// serving of the engine's own declaration: the Model wins field by field, and its
+// quantization is the structured field or the free text it parses to.
+func overlayServing(s *aiv1alpha1.ModelServing, m *aiv1alpha1.Model) *aiv1alpha1.ModelServing {
+	var out aiv1alpha1.ModelServing
+	if s != nil {
+		out = *s
+	}
+	if n := m.Spec.MaxConcurrentSequences; n > 0 {
+		out.MaxConcurrentSequences = n
+	}
+	if p := m.Spec.KVCachePrecision; p != "" {
+		out.KVCachePrecision = p
+	}
+	if q, ok := m.Spec.EffectiveQuantization(); ok {
+		out.Quantization = &q
+	}
+	if out.IsZero() {
+		return nil
+	}
+	return &out
 }
 
 // entryLabels are the labels scheduling rules match for an entry: the derived

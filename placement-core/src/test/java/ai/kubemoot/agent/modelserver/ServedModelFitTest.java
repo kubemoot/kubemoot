@@ -247,4 +247,41 @@ class ServedModelFitTest {
         assertEquals(9_000L, EngineFits.placementFootprintMiB(null, MODEL, 9_000L));
         assertEquals(0L, EngineFits.placementFootprintMiB(null, MODEL, 0L));
     }
+
+    // ---- the model's declared slot count ----
+
+    private static ServerState withServing(ServerState base, int sequences) {
+        return new ServerState(base.name(), base.endpoint(), base.maxParallel(), 0, 0, base.loadedModels(), true,
+                base.lastProbedAt(), 0L, base.loadedModelFootprintsMiB(), base.availableModelFootprintsMiB(), 0L,
+                Map.of(), Map.of(), "vllm", base.modelEndpoints(), base.requestsRunning(), base.requestsWaiting(),
+                base.kvCacheUsage(), Map.of(), Map.of(), Map.of(), null,
+                Map.of(MODEL, new ModelServing(sequences, "fp8", "awq", 4)));
+    }
+
+    @Test
+    void aModelWithDeclaredSlotsIsFullWhenItRunsThemAll() {
+        ServerState running4 = withServing(vllm(List.of(MODEL), List.of(), true, 4, 0, 0.5), 4);
+        assertTrue(ServedModelFit.hasFreeCapacity(running4), "the published state names no model: no slot limit");
+        assertFalse(ServedModelFit.hasFreeCapacity(running4.forModel(MODEL)), "four run of four slots");
+        ServerState running3 = withServing(vllm(List.of(MODEL), List.of(), true, 3, 0, 0.5), 4);
+        assertTrue(ServedModelFit.hasFreeCapacity(running3.forModel(MODEL)));
+        assertTrue(ServedModelFit.hasFreeCapacity(running4.forModel("another")), "another model declares none");
+    }
+
+    @Test
+    void theQueueWaitSpreadsOverTheDeclaredSlotsNotOverEveryRunningRequest() {
+        ServerState queued = withServing(vllm(List.of(MODEL), List.of(), true, 40, 8, 0.5), 4);
+        assertEquals(30.0 * 8 / 40, ServedModelFit.expectedWaitSeconds(queued, List.of(), 30.0), 1e-9, "no declaration");
+        assertEquals(30.0 * 8 / 4, ServedModelFit.expectedWaitSeconds(queued.forModel(MODEL), List.of(), 30.0), 1e-9);
+    }
+
+    @Test
+    void forModelCarriesTheDeclaredSlotsAndOtherwiseReturnsTheSameState() {
+        ServerState s = withServing(idle(), 6);
+        assertEquals(6, s.declaredSlotsFor(MODEL));
+        assertEquals(6, s.forModel(MODEL).modelSlots());
+        assertEquals(0, s.declaredSlotsFor("another"));
+        assertSame(s, s.forModel("another"));
+        assertNull(idle().forModel(MODEL).modelSlots(), "a model that declares none has no slot limit");
+    }
 }

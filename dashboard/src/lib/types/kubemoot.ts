@@ -96,6 +96,8 @@ export interface CatalogModel {
 	capabilities?: string[];
 	labels?: Record<string, string>;
 	source?: string;
+	/** How the model is served; absent when nothing declares it. */
+	serving?: ModelServing;
 }
 
 /** One reading of an engine's own metrics. A figure the engine did not report is absent, never 0. */
@@ -141,10 +143,29 @@ export interface Model {
 	status?: ModelStatus;
 }
 
+/** How a model's weights are quantized: the method and the bits per weight. */
+export interface QuantizationScheme {
+	method: 'awq' | 'gptq' | 'fp8' | 'int4' | 'int8' | 'gguf' | 'none';
+	bits?: number;
+}
+
+/** The precision of a model's key-value cache, named by capability. */
+export type KVCachePrecision = 'auto' | 'fp16' | 'bf16' | 'fp8';
+
+/** How a model is served, as a Model or the kubemoot-vllm chart declares it. */
+export interface ModelServing {
+	maxConcurrentSequences?: number;
+	kvCachePrecision?: KVCachePrecision;
+	quantization?: QuantizationScheme;
+}
+
 export interface ModelSpec {
 	serverRef: string;
 	model: string;
 	quantization?: string;
+	quantizationScheme?: QuantizationScheme;
+	maxConcurrentSequences?: number;
+	kvCachePrecision?: KVCachePrecision;
 	contextLength?: number;
 }
 
