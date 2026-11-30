@@ -302,7 +302,7 @@ The gateway reads the registration field on `POST /admin/servers`. The operator 
 | `verifier` | | The name of the verifier that vouched for the person, sent with the lease request. A DNS label. Exactly one of `verifier` and `account` is set in mode `Required` |
 | `account` | | The name of a crew's connected account whose token the person's call carries, in place of `verifier`. A DNS label. See [A connected account's token](#a-connected-accounts-token) |
 | `leaseUrl` | | The broker's lease endpoint for this server. It must have the same scheme, host and port as `mcp.gateway.credential-broker.url` (environment `CREDENTIAL_BROKER_URL`), because the gateway's own token goes only to that broker; any other address is refused as "sign-in unavailable". Empty uses that broker plus `/internal/v1/lease` |
-| `onForbidden` | none | Endpoints tried in order, with the same token, when the server's own endpoint answers 403 to the asker. At most four. Each must be https, because it receives the person's token; plain http is accepted only for `localhost`, `127.0.0.0/8` and `::1`, and any other registration is refused |
+| `onForbidden` | none | Endpoints tried in order, with the same token, when the server's own endpoint answers 403 or 401 to the asker. At most four. Each must be https, because it receives the person's token; plain http is accepted only for `localhost`, `127.0.0.0/8` and `::1`, and any other registration is refused |
 | `relayContext` | `false` | Keep `conversationId` and `principalId` in the `_meta` forwarded to the server, for a tool server that calls back through the gateway. Off removes them. It applies in mode `Off` as well: the call keeps the server's registered credential and carries only the two ids, so a server that reaches a per-person server through the gateway can name the person; no token is leased or forwarded |
 | `accountName` | the verifier or account name | How a refusal names the account to connect |
 
@@ -315,7 +315,7 @@ Mode `Required` needs transport `http` (streamable HTTP); a registration with an
 3. The gateway opens a session on the server, makes the one call with `Authorization: Bearer <token>`, closes the session and drops the token. It caches nothing: the next call leases again. Redirects are not followed, so the token only goes to the endpoints named in the registration.
 4. The server's `authSecretRef` is used to list tools at registration and is never sent on a `tools/call` in this mode.
 
-When the server's endpoint answers 403, the gateway makes the same call on each `onForbidden` endpoint in turn, with the same token. A fallback endpoint that does not know the tool does not hide the refusal: if every endpoint refuses or does not know the tool, the tool result is the first refusal's own text, followed by a sentence that the person's account does not include the tool. For a library that offers a deep tool to some members and a search tool to every member, list the deep endpoint as the server and the search endpoint in `onForbidden`.
+When the server's endpoint answers 403, or 401 (a service with one sign-in issuer per endpoint rejects a token another of its issuers signed), the gateway makes the same call on each `onForbidden` endpoint in turn, with the same token. A fallback endpoint that does not know the tool does not hide the refusal: if every endpoint refuses or does not know the tool, the tool result is the first refusal's own text, followed by a sentence that the person's account does not include the tool. For a library that offers a deep tool to some members and a search tool to every member, list the deep endpoint as the server and the search endpoint in `onForbidden`. When every endpoint answers 401, the tool result is that the service rejected the sign-in, with the HTTP status and the endpoint host and path of the last rejection.
 
 ### A connected account's token
 
@@ -347,7 +347,7 @@ Every failure is a tool result the agent can report. None is an exception, and n
 | No grant, or the principal does not own it | This tool uses the asking person's own account and none is connected for this question. Connect your account and ask again |
 | The grant expired (410, or an `expiresAt` in the past) | Your sign-in expired. Sign in again and ask again |
 | The broker or the gateway's ServiceAccount token file is unreachable | Sign-in is unavailable right now. Ask again |
-| The server answers 401 to the token | The server rejected your sign-in. Connect your account again and ask again. No fallback endpoint is tried |
+| Every endpoint answers 401 to the token | The service rejected your sign-in (HTTP 401 at the last endpoint tried). Connect your account again and ask again. A 401 at the server's own endpoint moves to each `onForbidden` endpoint first |
 | Every endpoint answers 403 | The server's refusal text, bounded to 300 characters |
 
 ### Not built yet

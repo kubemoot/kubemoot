@@ -30,7 +30,8 @@ import java.util.Map;
  *
  * <p>Each call opens its own upstream session (initialize, the call, then a best-effort close),
  * so no session is tied to one person's token. The server's own endpoint is tried first; a 403
- * moves to each fallback endpoint in order with the same token. When every endpoint refuses, the
+ * moves to each fallback endpoint in order with the same token (a 401 also moves on, because one
+ * service can have a sign-in issuer per endpoint). When every endpoint refuses, the
  * first refusal's text is the tool result. Every failure is a tool result the agent can report;
  * none is thrown.</p>
  */
@@ -59,9 +60,12 @@ public class CallerCredentialCaller {
 
     private record Refused(String text) implements Outcome { }
 
-    private record Rejected() implements Outcome { }
+    private record Rejected(int status, String where) implements Outcome { }
 
     private record Failed(String text) implements Outcome { }
+
+    /** What the first endpoint answered when a later one is tried: a refusal text, or a rejected sign-in. */
+    private record Earlier(String text, boolean signIn) { }
 
     private final CredentialLeaseClient leases;
     private final ObjectMapper objectMapper;
@@ -103,29 +107,42 @@ public class CallerCredentialCaller {
     }
 
     private Mono<McpMessage> tryEndpoints(List<String> urls, int index, CredentialLeaseClient.Granted granted,
-                                          McpMessage request, CallerCredentialConfig config, String firstRefusal) {
+                                          McpMessage request, CallerCredentialConfig config, Earlier first) {
         return callOne(urls.get(index), granted, request, config)
             .onErrorResume(e -> {
                 log.warn("Call with a person's token failed: {}", e.getClass().getSimpleName());
                 return Mono.just(new Failed("The server could not be reached. Ask again."));
             })
             .flatMap(outcome -> {
-                String refusal = outcome instanceof Refused refused && firstRefusal == null
-                    ? refused.text() : firstRefusal;
-                if (index + 1 < urls.size() && movesOn(outcome, index, refusal)) {
-                    return tryEndpoints(urls, index + 1, granted, request, config, refusal);
+                Earlier earlier = first == null ? earlierOf(outcome, config) : first;
+                if (index + 1 < urls.size() && movesOn(outcome, index, earlier)) {
+                    return tryEndpoints(urls, index + 1, granted, request, config, earlier);
                 }
-                return Mono.just(finish(outcome, index, request, config, refusal));
+                return Mono.just(finish(outcome, index, request, config, earlier));
             });
     }
 
-    /** A refusal moves to the next endpoint, and so does a fallback that does not know the tool. */
-    private static boolean movesOn(Outcome outcome, int index, String refusal) {
-        return outcome instanceof Refused || unknownToolOnFallback(outcome, index, refusal);
+    /** The first endpoint's refusal or rejection, kept in case a later endpoint cannot answer either. */
+    private static Earlier earlierOf(Outcome outcome, CallerCredentialConfig config) {
+        return switch (outcome) {
+            case Refused refused -> new Earlier(refused.text(), false);
+            case Rejected rejected -> new Earlier(rejected(config, rejected), true);
+            default -> null;
+        };
     }
 
-    private static boolean unknownToolOnFallback(Outcome outcome, int index, String refusal) {
-        if (index == 0 || refusal == null) {
+    /**
+     * A refusal or a rejected sign-in moves to the next endpoint, and so does a fallback that does not
+     * know the tool. A service with one issuer per endpoint answers 401 to a token another of its
+     * issuers signed, so a 401 at the primary does not yet say the person's sign-in is bad.
+     */
+    private static boolean movesOn(Outcome outcome, int index, Earlier earlier) {
+        return outcome instanceof Refused || outcome instanceof Rejected
+            || unknownToolOnFallback(outcome, index, earlier);
+    }
+
+    private static boolean unknownToolOnFallback(Outcome outcome, int index, Earlier earlier) {
+        if (index == 0 || earlier == null) {
             return false;
         }
         return outcome instanceof Replied replied && isUnknownTool(replied.message().error());
@@ -138,12 +155,13 @@ public class CallerCredentialCaller {
 
     /** The answer once no endpoint is left to try. */
     private static McpMessage finish(Outcome outcome, int index, McpMessage request,
-                                     CallerCredentialConfig config, String refusal) {
+                                     CallerCredentialConfig config, Earlier earlier) {
         return switch (outcome) {
-            case Replied replied when !unknownToolOnFallback(outcome, index, refusal) -> replied.message();
-            case Rejected ignored -> toolError(request, rejected(config));
-            case Failed failed when refusal == null -> toolError(request, failed.text());
-            default -> refusalResult(request, refusal);
+            case Replied replied when !unknownToolOnFallback(outcome, index, earlier) -> replied.message();
+            case Rejected rejected -> toolError(request, rejected(config, rejected));
+            case Failed failed when earlier == null -> toolError(request, failed.text());
+            default -> earlier.signIn() ? toolError(request, earlier.text())
+                : refusalResult(request, earlier.text());
         };
     }
 
@@ -166,22 +184,22 @@ public class CallerCredentialCaller {
     private Mono<Outcome> callAt(URI endpoint, CallerToken token, McpMessage call) {
         return exchange(endpoint, token, null, McpMessage.request(1, "initialize", INIT_PARAMS))
             .flatMap(init -> {
-                Outcome early = byStatus(init, token);
+                Outcome early = byStatus(init, endpoint, token);
                 if (early != null) {
                     return Mono.just(early);
                 }
                 String session = init.session();
                 return exchange(endpoint, token, session, McpMessage.notification("notifications/initialized"))
                     .then(Mono.defer(() -> exchange(endpoint, token, session, call)))
-                    .map(reply -> toOutcome(reply, token))
+                    .map(reply -> toOutcome(reply, endpoint, token))
                     .flatMap(outcome -> closeSession(endpoint, token, session).thenReturn(outcome));
             })
             .timeout(callTimeout);
     }
 
-    private Outcome byStatus(Reply reply, CallerToken token) {
+    private Outcome byStatus(Reply reply, URI endpoint, CallerToken token) {
         if (reply.status() == HTTP_UNAUTHORIZED) {
-            return new Rejected();
+            return new Rejected(reply.status(), endpoint.getHost() + endpoint.getPath());
         }
         if (reply.status() == HTTP_FORBIDDEN) {
             return new Refused(refusalText(reply.body(), token));
@@ -192,8 +210,8 @@ public class CallerCredentialCaller {
         return null;
     }
 
-    private Outcome toOutcome(Reply reply, CallerToken token) {
-        Outcome early = byStatus(reply, token);
+    private Outcome toOutcome(Reply reply, URI endpoint, CallerToken token) {
+        Outcome early = byStatus(reply, endpoint, token);
         if (early != null) {
             return early;
         }
@@ -307,8 +325,9 @@ public class CallerCredentialCaller {
         };
     }
 
-    private static String rejected(CallerCredentialConfig config) {
-        return config.account() + " rejected your sign-in. Connect your " + config.account()
+    private static String rejected(CallerCredentialConfig config, Rejected at) {
+        return config.account() + " rejected your sign-in (HTTP " + at.status() + " at " + at.where()
+            + "). Connect your " + config.account()
             + " account again and ask again.";
     }
 

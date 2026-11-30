@@ -77,6 +77,8 @@ class CallerCredentialRequiredTest {
     private final Set<String> searchForbids = ConcurrentHashMap.newKeySet();
     private volatile boolean searchKnowsTool = true;
     private volatile int expertStatusOnCall = 200;
+    private volatile int expertStatusOnInit = 200;
+    private volatile int searchStatusOnInit = 200;
     /** conversationId to the broker's status and token. */
     private final Map<String, Integer> leaseStatus = new ConcurrentHashMap<>();
     private final Map<String, String> leaseToken = new ConcurrentHashMap<>();
@@ -425,15 +427,56 @@ class CallerCredentialRequiredTest {
     }
 
     @Test
-    void aRejectedSignInIsReportedAndNotRetriedOnAFallback() {
+    void aRejectedSignInIsReportedWithTheStatusAndTheEndpoint() {
         register(required(List.of(url(searchServer, "/api/search/v1/mcp"))));
         expertStatusOnCall = 401;
+        searchStatusOnInit = 401;
 
         ToolCallResponse reply = call("conv-1", "principal-a", Map.of());
 
         assertTrue(reply.isError());
-        assertTrue(reply.content().contains("rejected your sign-in"), reply.content());
+        assertTrue(reply.content().contains("rejected your sign-in (HTTP 401 at 127.0.0.1/api/search/v1/mcp)"),
+            reply.content());
         assertTrue(rpc(search, "tools/call").isEmpty());
+    }
+
+    /** The Expert issuer does not accept a token the Search issuer signed: the Search MCP still does. */
+    @Test
+    void aPrimaryThatRejectsTheTokenFallsBackToTheEndpointThatAcceptsIt() {
+        register(required(List.of(url(searchServer, "/api/search/v1/mcp"))));
+        expertStatusOnInit = 401;
+
+        ToolCallResponse reply = call("conv-1", "principal-a", Map.of());
+
+        assertFalse(reply.isError(), reply.content());
+        assertEquals("answer-from-search", reply.content());
+        assertEquals("Bearer ASKER-TOKEN-ONE", rpc(search, "tools/call").get(0).authorization());
+        assertTrue(rpc(expert, "tools/call").isEmpty());
+    }
+
+    @Test
+    void aPrimaryRejectionStillReportsTheSignInWhenTheFallbackDoesNotKnowTheTool() {
+        register(required(List.of(url(searchServer, "/api/search/v1/mcp"))));
+        expertStatusOnInit = 401;
+        searchKnowsTool = false;
+
+        ToolCallResponse reply = call("conv-1", "principal-a", Map.of());
+
+        assertTrue(reply.isError());
+        assertTrue(reply.content().contains("rejected your sign-in (HTTP 401 at 127.0.0.1/api/expert/v1/mcp)"),
+            reply.content());
+    }
+
+    @Test
+    void aSignInBothEndpointsRejectIsReported() {
+        register(required(List.of(url(searchServer, "/api/search/v1/mcp"))));
+        expertStatusOnInit = 401;
+        searchStatusOnInit = 401;
+
+        ToolCallResponse reply = call("conv-1", "principal-a", Map.of());
+
+        assertTrue(reply.isError());
+        assertTrue(reply.content().contains("rejected your sign-in (HTTP 401"), reply.content());
     }
 
     @Test
@@ -666,6 +709,10 @@ class CallerCredentialRequiredTest {
             exchange.close();
         } else if (auth != null && forbids.contains(auth)) {
             forbid(exchange, auth);
+        } else if (asker && "initialize".equals(method) && expertStatusOnInit != 200) {
+            reply(exchange, expertStatusOnInit, "application/json", "{}");
+        } else if (!isExpert && isAsker(auth) && "initialize".equals(method) && searchStatusOnInit != 200) {
+            reply(exchange, searchStatusOnInit, "application/json", "{}");
         } else if (asker && "tools/call".equals(method) && expertStatusOnCall != 200) {
             reply(exchange, expertStatusOnCall, "application/json", "{}");
         } else {
