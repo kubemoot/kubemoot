@@ -185,7 +185,12 @@ final class ReviewConvening {
         if (!base.isEmpty()) return withGeneralists(base, always, BASIS_DOMAIN);
         var fallback = fallback(policy.fallback(), analysts, terms, context, userQuery);
         if (!fallback.circle().isEmpty()) return withGeneralists(new LinkedHashSet<>(fallback.circle()), always, fallback.basis());
-        return policy.fallback() == Fallback.PRIMARY ? unmatched(always, analysts.size(), findings.dissent()) : fallback;
+        return policy.fallback() == Fallback.PRIMARY ? unmatched(always, analysts.size(), findings.dissent(), declaresDomains(analysts, terms)) : fallback;
+    }
+
+    /** True when at least one analyst declares a domain, so relevance to an answer can be judged. */
+    private static boolean declaresDomains(List<JsonNode> analysts, Map<String, Set<String>> terms) {
+        return analysts.stream().anyMatch(a -> !terms.getOrDefault(a.path(FIELD_NAME).asText(), Set.of()).isEmpty());
     }
 
     private static Plan withGeneralists(Set<String> base, List<String> generalists, String basis) {
@@ -196,10 +201,12 @@ final class ReviewConvening {
 
     /**
      * The plan for an answer that touches no analyst's domain: the generalists that review anyway, every analyst
-     * when they all are generalists or when an agent dissented, else nobody.
+     * when they all are generalists, when no analyst declares a domain (relevance cannot be judged) or when an agent
+     * dissented, else nobody.
      */
-    private static Plan unmatched(List<String> generalists, int analystCount, boolean dissent) {
-        if (generalists.size() == analystCount || (generalists.isEmpty() && dissent)) {
+    private static Plan unmatched(List<String> generalists, int analystCount, boolean dissent,
+                                  boolean relevanceKnown) {
+        if (!relevanceKnown || generalists.size() == analystCount || (generalists.isEmpty() && dissent)) {
             return new Plan(List.of(), BASIS_FALLBACK_ALL);
         }
         if (generalists.isEmpty()) return new Plan(List.of(), BASIS_NONE);

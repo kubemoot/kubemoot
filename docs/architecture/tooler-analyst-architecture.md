@@ -101,7 +101,7 @@ the narrowing by declaring domains.
 
 ### A simple answer finishes after evaluation
 
-When no Analyst is relevant (the answer touches no declared domain and no generalist is kept),
+When no Analyst is relevant (some Analyst declares a domain, the answer touches none, and no generalist is kept; a crew whose Analysts declare no domain keeps every Analyst reviewing),
 every finding agrees (at least one agree; no concern, block or failure), the coordinator moves from
 `EVALUATING` straight to `SYNTHESIZING`: there is nobody to fact-check the answer. The synthesis is told
 that no review was convened, so the answer says what it rests on. A question in an Analyst's domain is never
