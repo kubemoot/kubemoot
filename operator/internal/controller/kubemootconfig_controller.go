@@ -47,6 +47,10 @@ type KubemootConfigReconciler struct {
 	// Release is the Kubemoot release (the operator chart version) written to
 	// status.release; empty leaves the field untouched.
 	Release string
+	// CalibrationMemory gives the generation speed of a model build on an accelerator class,
+	// which the auto time scale reads for a model a server has no measurement of itself; nil
+	// reads none.
+	CalibrationMemory calibrationMemory
 }
 
 // +kubebuilder:rbac:groups=kubemoot.ai,resources=kubemootconfigs,verbs=get;list;watch;create;update;patch;delete
@@ -95,7 +99,7 @@ func (r *KubemootConfigReconciler) Reconcile(ctx context.Context, req ctrl.Reque
 	// a reconcile never leads to another one that rewrites the same values.
 	patch := client.MergeFrom(config.DeepCopy())
 	loaded := r.markLoaded(config, metav1.Now())
-	if publishTimeScale(config, r.listServers(ctx)) || loaded {
+	if publishTimeScale(config, r.listServers(ctx), r.CalibrationMemory) || loaded {
 		if err := r.Status().Patch(ctx, config, patch); err != nil {
 			log.Error(err, "Failed to update KubemootConfig status")
 			return ctrl.Result{}, err

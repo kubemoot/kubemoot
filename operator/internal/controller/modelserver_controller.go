@@ -160,6 +160,10 @@ type ModelServerReconciler struct {
 
 	// Calibration starts server calibrations; nil starts none.
 	Calibration Calibrator
+	// CalibrationMemory keeps what calibration measured by model build and accelerator class
+	// and restores it for a returning accelerator; nil keeps and restores nothing.
+	CalibrationMemory calibrationMemory
+	records           calibrationRecords
 	// Drift watches calibrated servers for drift and asks the scheduling crew to
 	// judge it; nil watches none.
 	Drift DriftWatch

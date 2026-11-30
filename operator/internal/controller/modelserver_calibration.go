@@ -284,7 +284,11 @@ func (r *ModelServerReconciler) decideCalibration(ctx context.Context, p *aiv1al
 		log.Info("could not list Models bound to the server", "server", p.Name, "err", err)
 		return nil
 	}
+	r.recordCalibrations(ctx, p)
 	need := needOf(p, downloadedOnly(p, bound))
+	if r.restoreCalibration(ctx, p, need, downloadedOnly(p, bound)) {
+		return nil
+	}
 	ask, err := shouldAsk(p, need, func() (bool, error) { return r.Calibration.Idle(p.Name) })
 	if errors.Is(err, bus.ErrNotReady) {
 		return &busWait{err}

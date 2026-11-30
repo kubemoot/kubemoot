@@ -513,14 +513,15 @@ func main() {
 	// publishes the server state after a model wakes or sleeps.
 	modelServers := &controller.ModelServerReconciler{
 		Client: mgr.GetClient(), Scheme: mgr.GetScheme(), ConfigCache: configCache, NATSPublisher: natsPublisher,
-		Pulls:       modelPulls,
-		Calibration: controller.MCPCalibrator{Client: mgr.GetClient(), Publisher: natsPublisher, Version: buildVersion()},
-		Drift:       driftWatch(mgr.GetClient(), natsPublisher),
+		Pulls:             modelPulls,
+		Calibration:       controller.MCPCalibrator{Client: mgr.GetClient(), Publisher: natsPublisher, Version: buildVersion()},
+		CalibrationMemory: natsPublisher.CalibrationStore(),
+		Drift:             driftWatch(mgr.GetClient(), natsPublisher),
 	}
 	mustSetupControllers(mgr, []controllerSetup{
 		{"KubemootConfig", (&controller.KubemootConfigReconciler{
 			Client: mgr.GetClient(), Scheme: mgr.GetScheme(), ConfigCache: configCache,
-			Release: os.Getenv(controller.ReleaseEnv),
+			Release: os.Getenv(controller.ReleaseEnv), CalibrationMemory: natsPublisher.CalibrationStore(),
 		}).SetupWithManager},
 		{"ModelServer", modelServers.SetupWithManager},
 		{"Model", (&controller.ModelReconciler{

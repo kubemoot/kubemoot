@@ -74,7 +74,7 @@ func TestAvailableGenerationSpeeds(t *testing.T) {
 			speedServer("a", true, map[string]int64{"x": 100, "y": 25, "z": 78})}, []int64{25, 78, 100}},
 	}
 	for _, c := range cases {
-		if got := availableGenerationSpeeds(c.servers); !reflect.DeepEqual(got, c.want) {
+		if got := availableGenerationSpeeds(c.servers, nil); !reflect.DeepEqual(got, c.want) {
 			t.Errorf("%s: %v, want %v", c.name, got, c.want)
 		}
 	}
@@ -100,7 +100,7 @@ func TestDeriveTimeScale(t *testing.T) {
 	}
 	for _, c := range cases {
 		cfg := &kubemootv1alpha1.KubemootConfig{Spec: kubemootv1alpha1.KubemootConfigSpec{TimeScale: c.spec, TimeScaleReference: c.reference}}
-		got := deriveTimeScale(cfg, c.servers)
+		got := deriveTimeScale(cfg, c.servers, nil)
 		if got.effective != c.wantEffective || got.auto != c.wantAuto || (got.note != "") != c.wantNote {
 			t.Errorf("%s: %+v, want effective %q auto %q note %v", c.name, got, c.wantEffective, c.wantAuto, c.wantNote)
 		}
@@ -110,17 +110,17 @@ func TestDeriveTimeScale(t *testing.T) {
 func TestPublishTimeScaleReportsOnlyAChange(t *testing.T) {
 	cfg := &kubemootv1alpha1.KubemootConfig{Spec: kubemootv1alpha1.KubemootConfigSpec{TimeScale: scaleAuto}}
 	servers := []kubemootv1alpha1.ModelServer{speedServer("a", true, map[string]int64{"x": 39})}
-	if !publishTimeScale(cfg, servers) || cfg.Status.EffectiveTimeScale != "2" || cfg.Status.AutoTimeScale != "2" {
+	if !publishTimeScale(cfg, servers, nil) || cfg.Status.EffectiveTimeScale != "2" || cfg.Status.AutoTimeScale != "2" {
 		t.Fatalf("first publish: %+v", cfg.Status)
 	}
-	if publishTimeScale(cfg, servers) {
+	if publishTimeScale(cfg, servers, nil) {
 		t.Error("publishing the same values must report no change, so the status is not rewritten")
 	}
 	servers[0].Status.Calibration.Models[0].GenerateTokensPerSecond = 78
-	if !publishTimeScale(cfg, servers) || cfg.Status.EffectiveTimeScale != "1" {
+	if !publishTimeScale(cfg, servers, nil) || cfg.Status.EffectiveTimeScale != "1" {
 		t.Errorf("a changed speed must change the scale: %+v", cfg.Status)
 	}
-	if !publishTimeScale(cfg, nil) || cfg.Status.TimeScaleNote == "" {
+	if !publishTimeScale(cfg, nil, nil) || cfg.Status.TimeScaleNote == "" {
 		t.Errorf("no speed must publish 1 with a note: %+v", cfg.Status)
 	}
 }
