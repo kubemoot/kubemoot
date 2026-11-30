@@ -165,6 +165,7 @@ var unrecorded = map[string]bool{
 	"stream-event-base.json": true, "subcommittee.json": true, "coordinator-event.json": true,
 	"conversation-event.json": true, "conversation-control.json": true, "conversation-erasure.json": true,
 	"conversation-state.json": true, "model-quality.json": true,
+	"model-calibration.json": true,
 }
 
 func TestEverySchemaHasRecordingsOrIsListed(t *testing.T) {

@@ -123,6 +123,16 @@
 			"defaultMaxBytes": 16777216
 		},
 		{
+			"name": "kubemoot_model_calibration",
+			"kind": "kv",
+			"holds": "What each model build was measured to cost on each class of accelerator",
+			"peoplesData": "no",
+			"owner": "system-learning",
+			"crewKey": null,
+			"crewPolicy": null,
+			"defaultMaxBytes": 4194304
+		},
+		{
 			"name": "kubemoot_crew_resumes",
 			"kind": "kv",
 			"holds": "What each crew's agents and skills offer",
