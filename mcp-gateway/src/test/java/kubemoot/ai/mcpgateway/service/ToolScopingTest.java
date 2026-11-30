@@ -12,6 +12,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.web.reactive.function.client.WebClient;
+import reactor.core.publisher.Flux;
 
 import java.io.IOException;
 import java.io.OutputStream;
@@ -141,18 +142,16 @@ class ToolScopingTest {
         assertTrue(shared.called.isEmpty() && person.called.isEmpty());
     }
 
+    /** Checks the state on a scheduler tick until it holds, failing when {@code WAIT} passes first. */
     private static void awaitTrue(String what, BooleanSupplier condition) {
-        long deadline = System.nanoTime() + WAIT.toNanos();
-        while (!condition.getAsBoolean()) {
-            if (System.nanoTime() > deadline) {
-                throw new AssertionError("Timed out waiting until " + what);
-            }
-            try {
-                Thread.sleep(25);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                throw new AssertionError(e);
-            }
+        try {
+            Flux.interval(Duration.ofMillis(25))
+                .filter(tick -> condition.getAsBoolean())
+                .next()
+                .timeout(WAIT)
+                .block();
+        } catch (RuntimeException e) {
+            throw new AssertionError("Timed out waiting until " + what, e);
         }
     }
 

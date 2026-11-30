@@ -100,4 +100,36 @@ class ModelQualityEvidenceTest {
 
         assertEquals(Map.of("a", new Evidence(12, 9)), out);
     }
+
+    @Test
+    void concurrentReadersAndRefreshesAlwaysSeeACompleteSnapshot() throws Exception {
+        var now = new AtomicLong(0L);
+        var generation = new AtomicInteger();
+        var evidence = new ModelQualityEvidence(
+                () -> Map.of(KEY, new Evidence(generation.incrementAndGet(), 1)), now::get, Runnable::run);
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(8);
+        try {
+            var failures = new AtomicInteger();
+            var tasks = new java.util.ArrayList<java.util.concurrent.Future<?>>();
+            for (int t = 0; t < 8; t++) {
+                tasks.add(pool.submit(() -> {
+                    for (int i = 0; i < 500; i++) {
+                        now.addAndGet(ModelQualityEvidence.REFRESH_MS);
+                        var seen = evidence.of(BUILD, "fact-check");
+                        if (seen.isPresent() && seen.get().right() != 1) {
+                            failures.incrementAndGet();
+                        }
+                    }
+                }));
+            }
+            for (var task : tasks) {
+                task.get(30, java.util.concurrent.TimeUnit.SECONDS);
+            }
+            assertEquals(0, failures.get(), "no reader saw a torn or foreign snapshot");
+            assertTrue(evidence.of(BUILD, "fact-check").isPresent(), "a snapshot is published after the refreshes");
+            assertTrue(generation.get() > 1, "refreshes ran while readers were active");
+        } finally {
+            pool.shutdownNow();
+        }
+    }
 }

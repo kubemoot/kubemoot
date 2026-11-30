@@ -142,7 +142,8 @@ class ChatServiceCandidateRankingTest {
                 new ai.kubemoot.agent.modelserver.QualityBlend.Evidence(10, 2),
                 ai.kubemoot.agent.modelserver.ModelQualityEvidence.key(fastBuild, "triage"),
                 new ai.kubemoot.agent.modelserver.QualityBlend.Evidence(10, 10)));
-        var policy = new CandidatePolicy(MAPPER, evidence, Optional.empty(), Optional.of(candidates(70, 65)), 10, 0, 0,
+        var policy = new CandidatePolicy(MAPPER, evidence,
+                new CandidatePolicy.Rules(Optional.empty(), Optional.of(candidates(70, 65)), 10, 0, 0),
                 new ai.kubemoot.agent.modelserver.QualityBlend.Settings(10, 0.0), () -> 1.0);
         var mcp = mock(McpClientService.class);
         when(mcp.getToolSpecifications()).thenReturn(Map.of());

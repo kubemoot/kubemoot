@@ -64,6 +64,8 @@ import java.util.concurrent.atomic.AtomicReference;
 @ApplicationScoped
 public class ServerSelector {
 
+    private static final String QUANTIZATION = "quantization";
+
     private static final Logger log = LoggerFactory.getLogger(ServerSelector.class);
 
     /** The NATS KV bucket the operator publishes each ModelServer's state in; must match the operator's ServerStateBucket. */
@@ -1539,7 +1541,7 @@ public class ServerSelector {
                 JsonNode b = e.getValue();
                 if (b.isObject() && b.path("id").isTextual() && !b.path("id").asText().isEmpty()) {
                     out.put(e.getKey(), new ModelBuild(b.path("id").asText(), b.path("repo").asText(""),
-                            b.path("revision").asText(""), b.path("quantization").asText(""),
+                            b.path("revision").asText(""), b.path(QUANTIZATION).asText(""),
                             b.path("tag").asText(""), b.path("digest").asText("")));
                 }
             });
@@ -1556,8 +1558,8 @@ public class ServerSelector {
                 JsonNode s = e.getValue();
                 if (s.isObject()) {
                     out.put(e.getKey(), new ModelServing(s.path("maxConcurrentSequences").asInt(0),
-                            s.path("kvCachePrecision").asText(""), s.path("quantization").path("method").asText(""),
-                            s.path("quantization").path("bits").asInt(0)));
+                            s.path("kvCachePrecision").asText(""), s.path(QUANTIZATION).path("method").asText(""),
+                            s.path(QUANTIZATION).path("bits").asInt(0)));
                 }
             });
         }

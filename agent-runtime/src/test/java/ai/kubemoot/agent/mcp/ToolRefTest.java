@@ -15,6 +15,11 @@ class ToolRefTest {
     }
 
     @Test
+    void aNullEntryNamesNoServer() {
+        assertEquals(Optional.empty(), ToolRef.parseDeclared(null));
+    }
+
+    @Test
     void aBareOrIncompleteEntryNamesNoServer() {
         for (String entry : new String[] {"t", "/t", "s/", "", null}) {
             assertEquals(Optional.empty(), ToolRef.parseDeclared(entry), String.valueOf(entry));

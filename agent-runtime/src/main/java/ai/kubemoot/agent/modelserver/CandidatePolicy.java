@@ -65,10 +65,14 @@ public class CandidatePolicy {
         ModelCandidates.Ranking rank(String bound, ToLongFunction<String> speedOf, QualityContext ctx);
     }
 
+    /** The crew's candidate rules: the two phases' lists, the tolerance and each phase's preferFaster weight. */
+    public record Rules(Optional<String> mullingJson, Optional<String> triageJson, long tolerance,
+                        long preferFasterMulling, long preferFasterTriage) {}
+
     /** A policy that blends no measured quality. */
     public CandidatePolicy(ObjectMapper mapper, Optional<String> mullingJson, Optional<String> triageJson,
                            long tolerance, long preferFasterMulling, long preferFasterTriage) {
-        this(mapper, null, mullingJson, triageJson, tolerance, preferFasterMulling, preferFasterTriage,
+        this(mapper, null, new Rules(mullingJson, triageJson, tolerance, preferFasterMulling, preferFasterTriage),
                 new QualityBlend.Settings(QualityBlend.Settings.DEFAULT_MIN_RESULTS, 0.0), () -> 1.0);
     }
 
@@ -86,19 +90,18 @@ public class CandidatePolicy {
                                    defaultValue = "" + QualityBlend.Settings.DEFAULT_MIN_RESULTS) long minResults,
                            @ConfigProperty(name = "kubemoot.model.quality-explore-rate",
                                    defaultValue = "" + QualityBlend.Settings.DEFAULT_EXPLORE_RATE) double exploreRate) {
-        this(mapper, evidence, mullingJson, triageJson, tolerance, preferFasterMulling, preferFasterTriage,
+        this(mapper, evidence, new Rules(mullingJson, triageJson, tolerance, preferFasterMulling, preferFasterTriage),
                 new QualityBlend.Settings(minResults, exploreRate), () -> java.util.concurrent.ThreadLocalRandom.current().nextDouble());
     }
 
     /** With the evidence store and settings given; {@code random} draws the exploration chance, in [0, 1). */
-    public CandidatePolicy(ObjectMapper mapper, ModelQualityEvidence evidence, Optional<String> mullingJson,
-                    Optional<String> triageJson, long tolerance, long preferFasterMulling, long preferFasterTriage,
-                    QualityBlend.Settings settings, DoubleSupplier random) {
-        this.mulling = ModelCandidates.parse(mullingJson, mapper);
-        this.triage = ModelCandidates.parse(triageJson, mapper);
-        this.tolerance = tolerance;
-        this.preferFasterMulling = preferFasterMulling;
-        this.preferFasterTriage = preferFasterTriage;
+    public CandidatePolicy(ObjectMapper mapper, ModelQualityEvidence evidence, Rules rules,
+                           QualityBlend.Settings settings, DoubleSupplier random) {
+        this.mulling = ModelCandidates.parse(rules.mullingJson(), mapper);
+        this.triage = ModelCandidates.parse(rules.triageJson(), mapper);
+        this.tolerance = rules.tolerance();
+        this.preferFasterMulling = rules.preferFasterMulling();
+        this.preferFasterTriage = rules.preferFasterTriage();
         this.evidence = evidence;
         this.settings = settings;
         this.random = random;

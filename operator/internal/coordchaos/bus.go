@@ -70,6 +70,9 @@ func DialBus(ctx context.Context, url, namespace, crew string, since time.Time, 
 	return b, nil
 }
 
+// errReadingStream formats a failure to read a stream: the stream name, then the cause.
+const errReadingStream = "reading stream %s: %w"
+
 func (b *NATSBus) watch(ctx context.Context, stream, subject string, since time.Time, h func(jetstream.Msg)) (*watcher, error) {
 	cfg := jetstream.OrderedConsumerConfig{FilterSubjects: []string{subject}, DeliverPolicy: jetstream.DeliverNewPolicy}
 	if !since.IsZero() {
@@ -77,16 +80,16 @@ func (b *NATSBus) watch(ctx context.Context, stream, subject string, since time.
 	}
 	cons, err := b.js.OrderedConsumer(ctx, stream, cfg)
 	if err != nil {
-		return nil, fmt.Errorf("reading stream %s: %w", stream, err)
+		return nil, fmt.Errorf(errReadingStream, stream, err)
 	}
 	w := &watcher{cons: cons, subject: subject, from: since}
 	if w.stream, err = b.js.Stream(ctx, stream); err != nil {
-		return nil, fmt.Errorf("reading stream %s: %w", stream, err)
+		return nil, fmt.Errorf(errReadingStream, stream, err)
 	}
 	if since.IsZero() {
 		info, err := cons.Info(ctx)
 		if err != nil {
-			return nil, fmt.Errorf("reading stream %s: %w", stream, err)
+			return nil, fmt.Errorf(errReadingStream, stream, err)
 		}
 		w.from = info.Created
 	}

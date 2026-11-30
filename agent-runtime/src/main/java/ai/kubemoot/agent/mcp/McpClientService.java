@@ -516,15 +516,15 @@ public class McpClientService {
     }
 
     private ToolExecutor createToolExecutor(String toolName) {
-        return executor(toolName, args -> callTool(toolName, args));
+        return executor(args -> callTool(toolName, args));
     }
 
     /** An executor that calls the tool on its own server, whatever name the model sees it by. */
     private ToolExecutor createGatewayExecutor(ToolRef ref, String modelName) {
-        return executor(modelName, args -> callToolViaGateway(ref, modelName, args));
+        return executor(args -> callToolViaGateway(ref, modelName, args));
     }
 
-    private ToolExecutor executor(String toolName, java.util.function.Function<Map<String, Object>, ToolResult> call) {
+    private ToolExecutor executor(java.util.function.Function<Map<String, Object>, ToolResult> call) {
         return (request, memoryId) -> {
             try {
                 Map<String, Object> args = objectMapper.readValue(

@@ -10,7 +10,7 @@ export interface HealthRow {
 
 /** How long ago a time was: "just now", "3 min ago", "2 h ago", or the date for older. */
 export function ago(iso: string | undefined, now: number): string {
-	const at = iso ? Date.parse(iso) : NaN;
+	const at = iso ? Date.parse(iso) : Number.NaN;
 	if (Number.isNaN(at)) return 'at an unknown time';
 	const minutes = Math.floor(Math.max(0, now - at) / 60_000);
 	if (minutes < 1) return 'just now';

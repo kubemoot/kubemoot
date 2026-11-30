@@ -99,6 +99,7 @@ public class DiscussionOrchestrator {
     private static final String MSG_CONCERN = "concern";
     private static final String MSG_DECLINE = "decline";
     private static final String MSG_BLOCK = "block";
+    private static final String LABEL_BLOCK = "BLOCK";
     /**
      * First-class consensus signal for infrastructure failure during agent
      * evaluation (MCP tool timeout exhaustion, model OOM, tool-loop iteration
@@ -3071,16 +3072,16 @@ public class DiscussionOrchestrator {
         var extras = workingOfFindings(state, firstPass, working);
         var out = new StringBuilder();
         for (var agree : state.agreeSignals.entrySet()) {
-            out.append("[").append(agree.getKey()).append("] ").append(shown(agree.getValue(), extras, "agree", agree.getKey()))
+            out.append("[").append(agree.getKey()).append("] ").append(shown(agree.getValue(), extras, MSG_AGREE, agree.getKey()))
                     .append("\n\n");
         }
         for (var concern : state.concernSignals.entrySet()) {
             out.append("[CONCERN from ").append(concern.getKey()).append("] ")
-                    .append(shown(concern.getValue(), extras, "concern", concern.getKey())).append("\n\n");
+                    .append(shown(concern.getValue(), extras, MSG_CONCERN, concern.getKey())).append("\n\n");
         }
         for (String name : firstPass) {
             if (state.standAsideSignals.contains(name)) out.append("[STAND ASIDE from ").append(name).append("]\n\n");
-            appendFirstPassSignal(out, "BLOCK", name, state.blockSignals, extras);
+            appendFirstPassSignal(out, LABEL_BLOCK, name, state.blockSignals, extras);
             appendFirstPassSignal(out, "FAILURE", name, state.failureSignals, extras);
         }
         return out.toString();
@@ -3095,7 +3096,7 @@ public class DiscussionOrchestrator {
                                                           ReviewWorking working) {
         var extras = new HashMap<String, String>();
         addWorking(extras, "concern", state.concernSignals, null, working);
-        addWorking(extras, "BLOCK", state.blockSignals, firstPass, working);
+        addWorking(extras, LABEL_BLOCK, state.blockSignals, firstPass, working);
         addWorking(extras, "FAILURE", state.failureSignals, firstPass, working);
         addWorking(extras, "agree", state.agreeSignals, null, working);
         return extras;
@@ -4100,7 +4101,7 @@ public class DiscussionOrchestrator {
             MSG_AGREE, "RESPONSE",
             MSG_CONTRIBUTION, "RESPONSE",
             MSG_CONCERN, "CONCERN",
-            MSG_BLOCK, "BLOCK",
+            MSG_BLOCK, LABEL_BLOCK,
             MSG_STAND_ASIDE, "STAND ASIDE",
             MSG_DECLINE, "STAND ASIDE",
             "proposal", "PROPOSAL",

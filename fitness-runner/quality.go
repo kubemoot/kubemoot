@@ -174,28 +174,15 @@ func applyResult(
 func writeResult(kv qualityKV, build string, work bus.Work, right bool, at time.Time, source string) error {
 	key := bus.QualityKey(build, work)
 	for attempt := 0; attempt < writeAttempts; attempt++ {
-		var prev *bus.ModelQuality
-		var revision uint64
-		entry, err := kv.Get(key)
-		switch {
-		case err == nil:
-			prev = &bus.ModelQuality{}
-			if uerr := json.Unmarshal(entry.Value(), prev); uerr != nil {
-				return fmt.Errorf("read %s: %w", key, uerr)
-			}
-			revision = entry.Revision()
-		case !errors.Is(err, nats.ErrKeyNotFound):
-			return fmt.Errorf("get %s: %w", key, err)
+		prev, revision, err := readEntry(kv, key)
+		if err != nil {
+			return err
 		}
 		value, err := json.Marshal(applyResult(prev, build, work, right, at, source))
 		if err != nil {
 			return err
 		}
-		if prev == nil {
-			_, err = kv.Create(key, value)
-		} else {
-			_, err = kv.Update(key, value, revision)
-		}
+		err = storeEntry(kv, key, value, prev, revision)
 		if err == nil {
 			return nil
 		}
@@ -205,6 +192,33 @@ func writeResult(kv qualityKV, build string, work bus.Work, right bool, at time.
 		time.Sleep(retryDelay(attempt))
 	}
 	return fmt.Errorf("write %s: another writer kept changing it", key)
+}
+
+// readEntry reads the stored entry and its revision; a nil entry means the key is absent.
+func readEntry(kv qualityKV, key string) (*bus.ModelQuality, uint64, error) {
+	entry, err := kv.Get(key)
+	if errors.Is(err, nats.ErrKeyNotFound) {
+		return nil, 0, nil
+	}
+	if err != nil {
+		return nil, 0, fmt.Errorf("get %s: %w", key, err)
+	}
+	prev := &bus.ModelQuality{}
+	if uerr := json.Unmarshal(entry.Value(), prev); uerr != nil {
+		return nil, 0, fmt.Errorf("read %s: %w", key, uerr)
+	}
+	return prev, entry.Revision(), nil
+}
+
+// storeEntry creates the key when there was no entry, else updates it at the revision read.
+func storeEntry(kv qualityKV, key string, value []byte, prev *bus.ModelQuality, revision uint64) error {
+	var err error
+	if prev == nil {
+		_, err = kv.Create(key, value)
+	} else {
+		_, err = kv.Update(key, value, revision)
+	}
+	return err
 }
 
 // isWrongSequence is true for the error of a compare-and-set that lost the race.
