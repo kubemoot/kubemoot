@@ -184,6 +184,59 @@ only as replaced, without its text, so a wrong value does not reach the answer.
 ([the coordinator log](../signals-and-protocol/#the-coordinator-log)), and the dashboard and
 transcripts show the `question`, `question_asked` and `question_answered` messages.
 
+## Re-engagement on a concern in an owner's domain
+
+An agent decides once, against the original question, whether it has anything to add. A concern
+raised later can land in the domain of an agent that stood aside, or was never convened. In
+thread `c6a6fe2d` ("What's GPU utilization on rig0?") a metrics agent concluded it needed
+Proxmox host access for the passthrough check, while the Proxmox agent, whose whole domain is
+that, had stood aside because the question read as a metrics question and then stayed silent.
+
+**The rule.**
+
+1. A `concern` or a `question` may name the domains it touches (`domains` on the signal tool).
+   The agent fills it in its own words, from the domain names it sees in the crew's resumes;
+   nothing reads the concern's text for keywords.
+2. The owner of a named domain is an agent that declares it in `spec.domains`. When that owner
+   stood aside or never took part, the coordinator re-convenes it once, with the concern as
+   its brief. The message is a `question_asked` with `metadata.reengaged: true`; the owner is
+   named, so it does not triage.
+3. The owner answers with its tools: it contributes what it finds, or says plainly why it
+   cannot ("I have no host API tool"). Its verdict replaces its stand-aside. That answer
+   closes the concern; nobody is woken with it, and the asker's turn is not reopened.
+4. The synthesis sees the owner's answer or its stated reason, in a line of the signal summary
+   next to the clarifying questions.
+
+**Bounded.**
+
+- An owner is re-convened at most once per thread, which keeps it to once per concern.
+- Never for its own signals, and never the agent a concern or question is addressed to: that
+  agent is already asked to recheck, so one concern does not start both a recheck and a
+  re-engagement of the same agent.
+- At most three owners per thread. A re-engagement holds the phase for a model turn, and an
+  answer that needs more owners pulled back in points at a question the convened crew was
+  wrong for, which waiting longer does not mend.
+- An agent answering a question or a re-engagement does not re-convene anyone from that answer.
+- Only while the crew is gathering or reviewing (EVALUATING or REVIEW). While it gathers, the
+  analysts are left to the review, which convenes them by their declared domains.
+- An agent that already agreed, raised a concern, blocked, failed, or is still working is not
+  re-convened: it is not on the sidelines.
+
+**State-driven.** The phase waits for the owner's signal, not for a clock. Its deadline is the
+safety net for an agent that crashed; when it passes, the re-engagement is recorded as
+unanswered, the owner's missed answer is shown to the synthesis as such, and the asker's
+concern stands as it was said.
+
+**Interplay with the review.** The owner's answer is a finding like any other: the owner now
+counts among the agents that gathered data, so its declared domains help decide which
+analysts review ([reviewers are convened by domain](../../reference/mootarchetype/#review)).
+It does not use a clarifying-question round, so [`recheck.maxRounds`](../../reference/mootarchetype/#recheck)
+is untouched.
+
+**Recorded.** The coordinator log records a re-engagement as `question_asked` and
+`question_answered` events with `reengaged: true`; the answer's text is kept so a restarted
+coordinator shows the synthesis the same line.
+
 ## The review shows the working
 
 A reviewer checks a finding the way a developer checks a pull request: by reading the working, not
