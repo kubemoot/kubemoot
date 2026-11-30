@@ -187,10 +187,10 @@ transcripts show the `question`, `question_asked` and `question_answered` messag
 ## Re-engagement on a concern in an owner's domain
 
 An agent decides once, against the original question, whether it has anything to add. A concern
-raised later can land in the domain of an agent that stood aside, or was never convened. In
-thread `c6a6fe2d` ("What's GPU utilization on rig0?") a metrics agent concluded it needed
-Proxmox host access for the passthrough check, while the Proxmox agent, whose whole domain is
-that, had stood aside because the question read as a metrics question and then stayed silent.
+raised later can land in the domain of an agent that stood aside, or was never convened: a
+metrics agent concludes it needs hypervisor access to verify a device passthrough, while the
+hypervisor agent, whose whole domain is that, stood aside because the question read as a
+metrics question. The owner should answer the concern, not stay silent.
 
 **The rule.**
 
@@ -209,7 +209,7 @@ that, had stood aside because the question read as a metrics question and then s
 
 **Bounded.**
 
-- An owner is re-convened at most once per thread, which keeps it to once per concern.
+- An owner is re-convened at most once per thread, which keeps it to once per concern. The count and the owners carry over when a human reply reopens the thread.
 - Never for its own signals, and never the agent a concern or question is addressed to: that
   agent is already asked to recheck, so one concern does not start both a recheck and a
   re-engagement of the same agent.
