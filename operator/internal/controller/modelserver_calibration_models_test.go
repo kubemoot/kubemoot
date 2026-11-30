@@ -24,8 +24,8 @@ const (
 	calBrokenModel = "broken:1b"
 )
 
-func skippedModel(name string) aiv1alpha1.ModelCalibration {
-	return aiv1alpha1.ModelCalibration{Model: name, Fits: true, Status: aiv1alpha1.ModelCalibrationSkipped}
+func skippedModel() aiv1alpha1.ModelCalibration {
+	return aiv1alpha1.ModelCalibration{Model: calEmbedModel, Fits: true, Status: aiv1alpha1.ModelCalibrationSkipped}
 }
 
 func failedModel() aiv1alpha1.ModelCalibration {
@@ -36,7 +36,7 @@ func failedModel() aiv1alpha1.ModelCalibration {
 // embedding model on the server never keeps a calibration being requested.
 func TestUncalibrated_aSkippedModelIsAnswered_aFailedOneIsNot(t *testing.T) {
 	cal := &aiv1alpha1.ServerCalibration{Models: []aiv1alpha1.ModelCalibration{
-		{Model: calChatModel}, skippedModel(calEmbedModel), failedModel()}}
+		{Model: calChatModel}, skippedModel(), failedModel()}}
 	got := uncalibrated(cal, []string{calChatModel, calEmbedModel, calBrokenModel})
 	if !slices.Equal(got, []string{calBrokenModel}) {
 		t.Errorf("uncalibrated = %v, want only the failed model", got)
@@ -49,7 +49,7 @@ func TestNeverCalibrated_countsOnlyAnsweredModels(t *testing.T) {
 	if !neverCalibrated(&aiv1alpha1.ServerCalibration{Models: []aiv1alpha1.ModelCalibration{failedModel()}}) {
 		t.Error("only a failed model: should still count as never calibrated")
 	}
-	if neverCalibrated(&aiv1alpha1.ServerCalibration{Models: []aiv1alpha1.ModelCalibration{skippedModel(calEmbedModel)}}) {
+	if neverCalibrated(&aiv1alpha1.ServerCalibration{Models: []aiv1alpha1.ModelCalibration{skippedModel()}}) {
 		t.Error("a skipped model is an answer")
 	}
 }
@@ -58,7 +58,7 @@ func TestNeverCalibrated_countsOnlyAnsweredModels(t *testing.T) {
 func TestCalibratedSpeeds_ignoresSkippedAndFailedModels(t *testing.T) {
 	chat := aiv1alpha1.ModelCalibration{Model: calChatModel, Fits: true, GenerateTokensPerSecond: 50}
 	speeds, _ := perf.CalibratedSpeeds(&aiv1alpha1.ServerCalibration{Models: []aiv1alpha1.ModelCalibration{
-		chat, skippedModel(calEmbedModel), failedModel()}})
+		chat, skippedModel(), failedModel()}})
 	if len(speeds) != 1 || speeds[calChatModel] != 50 {
 		t.Errorf("speeds = %v", speeds)
 	}
