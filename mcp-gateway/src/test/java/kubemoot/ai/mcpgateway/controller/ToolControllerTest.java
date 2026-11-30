@@ -97,4 +97,39 @@ class ToolControllerTest {
         assertFalse(ToolController.toToolCallResponse(McpMessage.response(1, result("ok", "true"))).isError());
         assertFalse(ToolController.toToolCallResponse(McpMessage.response(1, "plain")).isError());
     }
+
+    @Test
+    void outcomeLineNamesServerResultAndDurationForASuccessWithoutQuotingIt() {
+        var line = ToolController.outcomeLine("oreilly-person-mcp", "search_oreilly_content",
+            new ToolController.ToolCallResponse(false, "secret result text"), java.time.Duration.ofMillis(412));
+        assertEquals("Tool call outcome: search_oreilly_content server=oreilly-person-mcp result=ok ms=412", line);
+    }
+
+    @Test
+    void outcomeLineGivesTheFirstLineOfAnErrorBounded() {
+        var reason = "O'Reilly rejected your sign-in. Connect again.\nsecond line";
+        var line = ToolController.outcomeLine("oreilly-person-mcp", "search_oreilly_content",
+            new ToolController.ToolCallResponse(true, reason), java.time.Duration.ofMillis(7));
+        assertTrue(line.contains("result=error ms=7"));
+        assertTrue(line.contains("reason=\"O'Reilly rejected your sign-in. Connect again.\""));
+        assertFalse(line.contains("second line"));
+        var longLine = ToolController.outcomeLine("s", "t",
+            new ToolController.ToolCallResponse(true, "x".repeat(500)), java.time.Duration.ZERO);
+        assertTrue(longLine.length() < 260);
+    }
+
+    @Test
+    void outcomeLineCutsACredentialOutOfTheReason() {
+        var line = ToolController.outcomeLine("s", "t",
+            new ToolController.ToolCallResponse(true, "refused: Bearer abc.def.ghi"), java.time.Duration.ZERO);
+        assertFalse(line.contains("abc.def.ghi"));
+        assertTrue(line.contains("<redacted>"));
+    }
+
+    @Test
+    void outcomeLineSurvivesAnErrorWithNoText() {
+        var line = ToolController.outcomeLine("s", "t",
+            new ToolController.ToolCallResponse(true, null), java.time.Duration.ZERO);
+        assertTrue(line.contains("reason=\"\""));
+    }
 }

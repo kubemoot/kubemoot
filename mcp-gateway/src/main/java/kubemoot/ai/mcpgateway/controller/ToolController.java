@@ -13,6 +13,7 @@ import kubemoot.ai.mcpgateway.service.McpClientManager;
 import kubemoot.ai.mcpgateway.service.MetaToolsService;
 import kubemoot.ai.mcpgateway.service.ToolResolution;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -82,7 +83,7 @@ public class ToolController {
             return Mono.just(new ToolCallResponse(true, resolution.failure()));
         }
 
-        return forwardToolCall(resolution.serverId(), toolName, arguments, request.meta());
+        return forwardToolCall(resolution.serverId(), resolution.offeredBy().get(0), toolName, arguments, request.meta());
     }
 
     /**
@@ -103,9 +104,10 @@ public class ToolController {
      * Build an MCP request, forward it to the backend server, and map the
      * response (or error) into a ToolCallResponse.
      */
-    private Mono<ToolCallResponse> forwardToolCall(String serverId, String toolName, Map<String, Object> arguments,
-                                                   Map<String, Object> meta) {
+    private Mono<ToolCallResponse> forwardToolCall(String serverId, String serverName, String toolName,
+                                                   Map<String, Object> arguments, Map<String, Object> meta) {
         McpMessage mcpRequest = McpMessage.toolsCall(System.currentTimeMillis(), toolName, arguments, meta);
+        long started = System.nanoTime();
 
         // The ids come from _meta only; toolsCall drops them from what is forwarded.
         return clientManager.forwardRequest(serverId, mcpRequest, CallerIdentity.from(meta))
@@ -113,7 +115,36 @@ public class ToolController {
             .onErrorResume(e -> {
                 log.error("Tool call failed: {}", LogContent.reason(e));
                 return Mono.just(new ToolCallResponse(true, "Error: " + e.getMessage()));
-            });
+            })
+            .doOnNext(response -> log.info(outcomeLine(serverName, toolName, response,
+                Duration.ofNanos(System.nanoTime() - started))));
+    }
+
+    private static final int OUTCOME_REASON_CHARS = 160;
+
+    /**
+     * The one line that says how a routed call ended: the server it went to, ok or error, how
+     * long it took and, for an error, the first line of its reason. A successful result is never
+     * quoted, arguments are never written, and a credential in the reason is cut at the first
+     * "Bearer" so none reaches a log. Package-private for unit testing.
+     */
+    static String outcomeLine(String serverName, String toolName, ToolCallResponse response, Duration took) {
+        String line = "Tool call outcome: " + toolName + " server=" + serverName
+            + " result=" + (response.isError() ? "error" : "ok") + " ms=" + took.toMillis();
+        if (!response.isError()) {
+            return line;
+        }
+        return line + " reason=\"" + firstLine(response.content()) + "\"";
+    }
+
+    private static String firstLine(String text) {
+        String first = text == null ? "" : text.strip().lines().findFirst().orElse("").strip();
+        int bearer = first.toLowerCase(java.util.Locale.ROOT).indexOf("bearer");
+        if (bearer >= 0) {
+            first = first.substring(0, bearer) + "<redacted>";
+        }
+        first = first.replace("\"", "'");
+        return first.length() > OUTCOME_REASON_CHARS ? first.substring(0, OUTCOME_REASON_CHARS) : first;
     }
 
     /**
