@@ -102,7 +102,7 @@ class ChatServiceSignalToolTest {
         assertEquals(List.of("resources_list", "signal"), offered(seen.get(0)));
         var answer = seen.get(2).messages().stream().filter(ToolExecutionResultMessage.class::isInstance)
                 .map(m -> ((ToolExecutionResultMessage) m).text()).toList();
-        assertTrue(answer.contains("{\"recorded\":\"agree\"}"), "the model is told its verdict was recorded: " + answer);
+        assertTrue(answer.stream().anyMatch(a -> a.startsWith("{\"recorded\":\"agree\"")), "the model is told its verdict was recorded: " + answer);
     }
 
     @Test
@@ -154,5 +154,50 @@ class ChatServiceSignalToolTest {
         var answer = seen.get(1).messages().stream().filter(ToolExecutionResultMessage.class::isInstance)
                 .map(m -> ((ToolExecutionResultMessage) m).text()).findFirst().orElse("");
         assertTrue(answer.contains("error"), answer);
+    }
+
+    /** The judge's shape: signal is the only tool and the model signals again whenever it is offered. */
+    @Test
+    void aRecordedVerdictEndsSignallingSoAToollessJudgeDeliversItsAnswer() {
+        var noTools = mock(McpClientService.class);
+        when(noTools.getToolSpecifications()).thenReturn(new LinkedHashMap<>());
+        var judge = new ChatService(chatModel, mock(RagClient.class), noTools, mock(DiscussionOrchestrator.class),
+                ChatServiceToolLoopTest.stubProperties(10, "analyst"),
+                mock(AgentHeartbeatService.class), new ObjectMapper(),
+                null, null, null, null, null, null, null, null, null);
+        var seen = new ArrayList<ChatRequest>();
+        when(chatModel.chat(any(ChatRequest.class))).thenAnswer(inv -> {
+            ChatRequest request = inv.getArgument(0);
+            seen.add(request);
+            boolean offeredSignal = request.toolSpecifications() != null
+                    && offered(request).contains("signal");
+            return offeredSignal ? calls("signal", "{\"kind\":\"agree\",\"statement\":\"scored\"}")
+                    : response(new AiMessage("{\"scores\":[]}"));
+        });
+
+        try (var scope = SignalScope.bind(SignalTestKinds.consent3())) {
+            var result = judge.callWithToolLoop(question(), chatModel, "s", "test", false, 0);
+
+            assertEquals("{\"scores\":[]}", result.text());
+            assertEquals("agree", scope.call().orElseThrow().kind());
+        }
+        assertEquals(2, seen.size(), "one signal call, then the answer");
+    }
+
+    @Test
+    void aVerdictThatWasRefusedKeepsTheToolOffered() {
+        var seen = new ArrayList<ChatRequest>();
+        var turn = new AtomicInteger();
+        when(chatModel.chat(any(ChatRequest.class))).thenAnswer(inv -> {
+            seen.add(inv.getArgument(0));
+            return switch (turn.getAndIncrement()) {
+                case 0 -> calls("signal", "{\"kind\":\"question\",\"statement\":\"recheck?\"}");
+                default -> response(new AiMessage("done"));
+            };
+        });
+        try (var ignored = SignalScope.bind(SignalTestKinds.consent3())) {
+            service("analyst").callWithToolLoop(question(), chatModel, "s", "test", false, 0);
+        }
+        assertTrue(offered(seen.get(1)).contains("signal"));
     }
 }

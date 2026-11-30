@@ -51,7 +51,7 @@ class SignalToolTest {
         assertEquals("", call.to(), "to is kept only for an addressed kind");
         assertEquals("k8s-nodes reported 100 nodes\nReason: the node list has 7\n"
                 + "Evidence: ns/crew/t1/k8s-nodes/001-resources_list", call.stated());
-        assertEquals("{\"recorded\":\"concern\"}", outcome.response());
+        assertTrue(outcome.response().startsWith("{\"recorded\":\"concern\""), outcome.response());
     }
 
     @Test

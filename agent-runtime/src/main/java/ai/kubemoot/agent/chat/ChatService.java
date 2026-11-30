@@ -141,7 +141,9 @@ public class ChatService {
     /**
      * The tools offered in a tool loop: the agent's MCP tools and, during a discussion turn whose
      * archetype declares signals, the built-in signal tool (see {@link SignalScope}). An MCP tool
-     * of the same name is left out, since the built-in one answers the call.
+     * of the same name is left out, since the built-in one answers the call. Once the agent has
+     * recorded its verdict the signal tool is no longer offered: the verdict ends the signalling
+     * and the model's next reply is its answer.
      */
     private List<ToolSpecification> loopSpecs() {
         var specs = tools().specs();
@@ -155,7 +157,9 @@ public class ChatService {
                 offered.add(spec);
             }
         }
-        offered.add(scope.spec());
+        if (scope.call().isEmpty()) {
+            offered.add(scope.spec());
+        }
         return offered;
     }
     /** This agent's characters per prompt token, learned from the engine's reported prompt sizes. */
