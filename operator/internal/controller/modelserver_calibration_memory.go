@@ -96,10 +96,7 @@ func (r *ModelServerReconciler) recordCalibrations(ctx context.Context, p *aiv1a
 	}
 	for _, m := range p.Status.Calibration.Models {
 		build := catalogBuildOf(p, m.Model)
-		if build == "" || !m.Fits || !m.HasSpeeds() || m.CalibratedAt == nil || m.Reason == restoredNote {
-			continue
-		}
-		if !r.records.firstSight(p.Name, m.Model, m.CalibratedAt.Time) {
+		if build == "" || !measuredHere(m) || !r.records.firstSight(p.Name, m.Model, m.CalibratedAt.Time) {
 			continue
 		}
 		sample := calibrationstore.Sample{Build: build, Class: class, LoadSeconds: float64(m.LoadMs) / 1000,
@@ -109,6 +106,12 @@ func (r *ModelServerReconciler) recordCalibrations(ctx context.Context, p *aiv1a
 			r.records.forget(p.Name, m.Model)
 		}
 	}
+}
+
+// measuredHere is a result this server's calibration measured: it fits, has speeds and a time,
+// and was not restored from the store.
+func measuredHere(m aiv1alpha1.ModelCalibration) bool {
+	return m.Fits && m.HasSpeeds() && m.CalibratedAt != nil && m.Reason != restoredNote
 }
 
 // forget lets the next look at a measurement write it again.
@@ -139,17 +142,9 @@ func (r *ModelServerReconciler) restoreCalibration(ctx context.Context, p *aiv1a
 	if len(covered) == 0 {
 		return false
 	}
-	results := make([]aiv1alpha1.ModelCalibration, 0, len(covered))
-	for _, model := range covered {
-		entry, ok, err := r.CalibrationMemory.Get(catalogBuildOf(p, model), class)
-		if err != nil {
-			logf.FromContext(ctx).WithName("calibration").Info("could not read a calibration by build", "server", p.Name, "model", model, "err", err)
-			return false
-		}
-		if !ok || entry.GenerationTokensPerSecond <= 0 || (p.Spec.IsSwappable() && entry.LoadSeconds <= 0) {
-			return false
-		}
-		results = append(results, restoredResult(model, entry))
+	results, ok := r.storedResults(ctx, p, covered, class)
+	if !ok {
+		return false
 	}
 	now := metav1.Now()
 	logf.FromContext(ctx).WithName("calibration").Info("restored a calibration from earlier measurements", "server", p.Name, "class", class, "models", covered)
@@ -158,6 +153,25 @@ func (r *ModelServerReconciler) restoreCalibration(ctx context.Context, p *aiv1a
 		s.CalibrationRequest = &aiv1alpha1.CalibrationRequest{Key: need.Key, RequestedAt: now,
 			Reason: fmt.Sprintf("%s (%d models)", restoredNote, len(results))}
 	})
+}
+
+// storedResults are the results the store holds for every model, restored; ok is false when
+// any model lacks an entry with what placement needs, or the store cannot be read.
+func (r *ModelServerReconciler) storedResults(ctx context.Context, p *aiv1alpha1.ModelServer, models []string,
+	class string) ([]aiv1alpha1.ModelCalibration, bool) {
+	results := make([]aiv1alpha1.ModelCalibration, 0, len(models))
+	for _, model := range models {
+		entry, ok, err := r.CalibrationMemory.Get(catalogBuildOf(p, model), class)
+		if err != nil {
+			logf.FromContext(ctx).WithName("calibration").Info("could not read a calibration by build", "server", p.Name, "model", model, "err", err)
+			return nil, false
+		}
+		if !ok || entry.GenerationTokensPerSecond <= 0 || (p.Spec.IsSwappable() && entry.LoadSeconds <= 0) {
+			return nil, false
+		}
+		results = append(results, restoredResult(model, entry))
+	}
+	return results, true
 }
 
 // modelsToCover are the models the need asks to have an answer for: the ones it names, or

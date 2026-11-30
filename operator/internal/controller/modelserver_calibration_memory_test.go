@@ -31,10 +31,12 @@ import (
 )
 
 const (
-	memBuildA = "hf:qwen/qwen3-8b@r1"
-	memBuildB = "hf:meta/llama-3b@r2"
-	memGPU5   = "NVIDIA GeForce RTX 5090"
-	memGPU4   = "NVIDIA GeForce RTX 4090"
+	memOldEngine = "0.11.0"
+	memEngineKey = "engine"
+	memBuildA    = "hf:qwen/qwen3-8b@r1"
+	memBuildB    = "hf:meta/llama-3b@r2"
+	memGPU5      = "NVIDIA GeForce RTX 5090"
+	memGPU4      = "NVIDIA GeForce RTX 4090"
 )
 
 // memoryFake is the calibration store in memory.
@@ -80,8 +82,8 @@ func memReconciler(t *testing.T, cal Calibrator, mem calibrationMemory, p *aiv1a
 	return &ModelServerReconciler{Client: cli, Scheme: scheme, Calibration: cal, CalibrationMemory: mem}
 }
 
-func storedEntry(mem *memoryFake, build, gpu string, mib int64, loadSeconds float64, gen int64) {
-	class := calibrationstore.Class(gpu, mib)
+func storedEntry(mem *memoryFake, build string, loadSeconds float64, gen int64) {
+	class := calibrationstore.Class(memGPU5, 32607)
 	mem.entries[bus.CalibrationKey(build, class)] = bus.ModelCalibration{Build: build, Class: class,
 		LoadSeconds: loadSeconds, GenerationTokensPerSecond: gen, PromptTokensPerSecond: 3000, Count: 2, LastUpdated: 1_700_000_000_000}
 }
@@ -90,8 +92,8 @@ func storedEntry(mem *memoryFake, build, gpu string, mib int64, loadSeconds floa
 // its status shows the stored figures as its own results and the run is Calibrated.
 func TestAReturningServerOfTheSameClassIsNotCalibrated(t *testing.T) {
 	mem := newMemoryFake()
-	storedEntry(mem, memBuildA, memGPU5, 32607, 50, 78)
-	storedEntry(mem, memBuildB, memGPU5, 32607, 4, 200)
+	storedEntry(mem, memBuildA, 50, 78)
+	storedEntry(mem, memBuildB, 4, 200)
 	p := memServer(memGPU5, 32607)
 	cal := &fakeCalibrator{}
 	r := memReconciler(t, cal, mem, p)
@@ -101,18 +103,7 @@ func TestAReturningServerOfTheSameClassIsNotCalibrated(t *testing.T) {
 	if len(cal.started) != 0 {
 		t.Fatalf("a returning server was calibrated: %v", cal.started)
 	}
-	c := p.Status.Calibration
-	if c == nil || c.Phase != calibrationPhaseCalibrated || c.CompletedAt == nil || len(c.Models) != 2 {
-		t.Fatalf("calibration = %+v", c)
-	}
-	byModel := map[string]aiv1alpha1.ModelCalibration{}
-	for _, m := range c.Models {
-		byModel[m.Model] = m
-	}
-	a := byModel[calTestModelA]
-	if !a.Fits || a.LoadMs != 50_000 || a.GenerateTokensPerSecond != 78 || a.PromptTokensPerSecond != 3000 || a.Reason != restoredNote {
-		t.Errorf("the status must show the stored figures as its own: %+v", a)
-	}
+	checkRestored(t, p.Status.Calibration)
 	if need := needOf(p, []string{calTestModelA, calTestModelB}); need.Key != "" {
 		t.Errorf("a restored server needs nothing more: %+v", need)
 	}
@@ -121,11 +112,31 @@ func TestAReturningServerOfTheSameClassIsNotCalibrated(t *testing.T) {
 	}
 }
 
+func checkRestored(t *testing.T, c *aiv1alpha1.ServerCalibration) {
+	t.Helper()
+	if c == nil || c.Phase != calibrationPhaseCalibrated || c.CompletedAt == nil || len(c.Models) != 2 {
+		t.Fatalf("calibration = %+v", c)
+	}
+	for _, m := range c.Models {
+		if m.Model == calTestModelA {
+			checkRestoredFigures(t, m)
+		}
+	}
+}
+
+func checkRestoredFigures(t *testing.T, m aiv1alpha1.ModelCalibration) {
+	t.Helper()
+	got := [4]int64{m.LoadMs, m.GenerateTokensPerSecond, m.PromptTokensPerSecond, 0}
+	if !m.Fits || got != [4]int64{50_000, 78, 3000, 0} || m.Reason != restoredNote {
+		t.Errorf("the status must show the stored figures as its own: %+v", m)
+	}
+}
+
 // Another class of accelerator is another measurement, even for the same build.
 func TestADifferentClassIsCalibrated(t *testing.T) {
 	mem := newMemoryFake()
-	storedEntry(mem, memBuildA, memGPU5, 32607, 50, 78)
-	storedEntry(mem, memBuildB, memGPU5, 32607, 4, 200)
+	storedEntry(mem, memBuildA, 50, 78)
+	storedEntry(mem, memBuildB, 4, 200)
 	for name, p := range map[string]*aiv1alpha1.ModelServer{
 		"another product": memServer(memGPU4, 32607),
 		"another memory":  memServer(memGPU5, 24564),
@@ -142,7 +153,7 @@ func TestADifferentClassIsCalibrated(t *testing.T) {
 // One model without an entry means the server is measured; the calibration measures all it needs.
 func TestAServerWithAModelNoOneMeasuredIsCalibrated(t *testing.T) {
 	mem := newMemoryFake()
-	storedEntry(mem, memBuildA, memGPU5, 32607, 50, 78)
+	storedEntry(mem, memBuildA, 50, 78)
 	p := memServer(memGPU5, 32607)
 	cal := &fakeCalibrator{}
 	memReconciler(t, cal, mem, p).requestCalibration(context.Background(), p)
@@ -154,13 +165,13 @@ func TestAServerWithAModelNoOneMeasuredIsCalibrated(t *testing.T) {
 // A reset and a changed engine ask for a new measurement, so neither is answered from the past.
 func TestAResetAndAnEngineChangeAreNeverAnsweredFromTheStore(t *testing.T) {
 	mem := newMemoryFake()
-	storedEntry(mem, memBuildA, memGPU5, 32607, 50, 78)
-	storedEntry(mem, memBuildB, memGPU5, 32607, 4, 200)
+	storedEntry(mem, memBuildA, 50, 78)
+	storedEntry(mem, memBuildB, 4, 200)
 	reset := memServer(memGPU5, 32607)
 	reset.Annotations = map[string]string{calibrationResetAnnotation: "t1"}
 	changed := memServer(memGPU5, 32607)
-	changed.Status.Calibration = calibrated("0.11.0", calTestModelA, calTestModelB)
-	for name, p := range map[string]*aiv1alpha1.ModelServer{"reset": reset, "engine": changed} {
+	changed.Status.Calibration = calibrated(memOldEngine, calTestModelA, calTestModelB)
+	for name, p := range map[string]*aiv1alpha1.ModelServer{"reset": reset, memEngineKey: changed} {
 		cal := &fakeCalibrator{}
 		memReconciler(t, cal, mem, p).requestCalibration(context.Background(), p)
 		if len(cal.started) != 1 {
@@ -184,11 +195,11 @@ func TestAnUnreadableStoreLeavesTheServerToACalibration(t *testing.T) {
 // A fixed server needs no load time, only a speed.
 func TestAFixedServerIsRestoredWithoutALoadTime(t *testing.T) {
 	mem := newMemoryFake()
-	storedEntry(mem, memBuildA, memGPU5, 32607, 0, 78)
+	storedEntry(mem, memBuildA, 0, 78)
 	off := false
 	p := memServer(memGPU5, 32607)
 	p.Spec.Type, p.Spec.Swappable, p.Spec.PinnedModel = aiv1alpha1.ServerTypeVLLM, &off, calTestModelA
-	p.Spec.Servers = []aiv1alpha1.VLLMServer{{Model: calTestModelA, Endpoint: "http://a"}}
+	p.Spec.Servers = []aiv1alpha1.VLLMServer{{Model: calTestModelA, Endpoint: "http://" + calTestModelA}}
 	p.Status.Models = p.Status.Models[:1]
 	cal := &fakeCalibrator{}
 	memReconciler(t, cal, mem, p).requestCalibration(context.Background(), p)
@@ -257,13 +268,16 @@ type failingMemory struct{ attempts int }
 func (f *failingMemory) Get(string, string) (bus.ModelCalibration, bool, error) {
 	return bus.ModelCalibration{}, false, nil
 }
-func (f *failingMemory) Record(calibrationstore.Sample) error { f.attempts++; return errors.New("conflict") }
+func (f *failingMemory) Record(calibrationstore.Sample) error {
+	f.attempts++
+	return errors.New("conflict")
+}
 
 // The auto time scale reads speeds through the same store for a model a server has no
 // measurement of itself.
 func TestAutoReadsStoredSpeedsForAnUnmeasuredModel(t *testing.T) {
 	mem := newMemoryFake()
-	storedEntry(mem, memBuildA, memGPU5, 32607, 50, 39)
+	storedEntry(mem, memBuildA, 50, 39)
 	p := memServer(memGPU5, 32607)
 	p.Status.Ready = true
 	p.Status.Models = p.Status.Models[:1]
@@ -286,4 +300,3 @@ func TestAutoReadsStoredSpeedsForAnUnmeasuredModel(t *testing.T) {
 		t.Errorf("own measurement = %v, want [78]", got)
 	}
 }
-
