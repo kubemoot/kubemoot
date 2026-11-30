@@ -250,6 +250,15 @@
       "type": "string",
       "description": "On a signal-tool verdict: a stored-result key or a short quote the agent gave as evidence."
     },
+    "signalDomains": {
+      "type": "array",
+      "items": { "type": "string" },
+      "description": "On a concern or question an agent recorded with the signal tool: the domains it touches, in the agent's own words. The coordinator asks the owner of a named domain that stood aside or never took part to answer the concern."
+    },
+    "reengaged": {
+      "type": "boolean",
+      "description": "On question_asked: the message re-convenes the agent (askedBy raised a concern that touches a domain the agent owns) rather than asking it to recheck a finding. The agent answers the concern, or says why it cannot."
+    },
     "signalTerminal": {
       "type": "boolean",
       "description": "On a signal message: whether the archetype declares the kind as ending the agent's turn."

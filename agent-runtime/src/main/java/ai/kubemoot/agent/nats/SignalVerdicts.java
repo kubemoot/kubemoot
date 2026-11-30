@@ -27,6 +27,8 @@ final class SignalVerdicts {
     static final String FIELD_STATEMENT = "signalStatement";
     static final String FIELD_REASON = "signalReason";
     static final String FIELD_EVIDENCE = "signalEvidence";
+    /** On a concern or question: the domains it touches, in the agent's own words. */
+    static final String FIELD_DOMAINS = "signalDomains";
     /** On a declared kind outside the runtime's table: whether the archetype says it ends the turn. */
     static final String FIELD_TERMINAL = "signalTerminal";
 
@@ -107,6 +109,9 @@ final class SignalVerdicts {
         putIfPresent(meta, FIELD_STATEMENT, call.statement());
         putIfPresent(meta, FIELD_REASON, call.reason());
         putIfPresent(meta, FIELD_EVIDENCE, call.evidence());
+        if (!call.domains().isEmpty()) {
+            meta.put(FIELD_DOMAINS, call.domains());
+        }
         return new Verdict(signal, content, meta);
     }
 

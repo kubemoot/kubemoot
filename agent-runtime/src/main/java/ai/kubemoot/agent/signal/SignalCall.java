@@ -1,14 +1,25 @@
 package ai.kubemoot.agent.signal;
 
+import java.util.List;
+
 /**
  * One call of the signal tool: the agent's verdict. {@code kind} is a declared name; {@code to}
  * names the agent an addressed kind is said to (empty otherwise); {@code statement} is the claim,
  * concern or question; {@code reason} says why; {@code evidence} is a stored-result key or a short
- * quote, or empty. Every text is stripped, never null.
+ * quote, or empty. {@code domains} are the domains a concern or question touches, in the agent's own
+ * words (empty when it names none). Every text is stripped, never null.
  */
-public record SignalCall(String kind, String to, String statement, String reason, String evidence) {
+public record SignalCall(String kind, String to, String statement, String reason, String evidence,
+                         List<String> domains) {
+
+    /** A call that names no domains. */
+    public SignalCall(String kind, String to, String statement, String reason, String evidence) {
+        this(kind, to, statement, reason, evidence, List.of());
+    }
 
     public SignalCall {
+        domains = domains == null ? List.of() : domains.stream().map(SignalCall::text)
+                .filter(d -> !d.isEmpty()).distinct().toList();
         kind = text(kind);
         to = text(to);
         statement = text(statement);
