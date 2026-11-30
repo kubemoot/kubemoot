@@ -709,16 +709,28 @@ class CallerCredentialRequiredTest {
             exchange.close();
         } else if (auth != null && forbids.contains(auth)) {
             forbid(exchange, auth);
-        } else if (asker && "initialize".equals(method) && expertStatusOnInit != 200) {
-            reply(exchange, expertStatusOnInit, "application/json", "{}");
-        } else if (!isExpert && isAsker(auth) && "initialize".equals(method) && searchStatusOnInit != 200) {
-            reply(exchange, searchStatusOnInit, "application/json", "{}");
-        } else if (asker && "tools/call".equals(method) && expertStatusOnCall != 200) {
-            reply(exchange, expertStatusOnCall, "application/json", "{}");
         } else {
-            return false;
+            return forcedStatus(exchange, auth, method, isExpert);
         }
         return true;
+    }
+
+    /** The scripted status for a call from the asker, or false when none is set. */
+    private boolean forcedStatus(HttpExchange exchange, String auth, String method, boolean isExpert)
+            throws IOException {
+        int status = isAsker(auth) ? scriptedStatus(method, isExpert) : 200;
+        if (status == 200) {
+            return false;
+        }
+        reply(exchange, status, "application/json", "{}");
+        return true;
+    }
+
+    private int scriptedStatus(String method, boolean isExpert) {
+        if ("initialize".equals(method)) {
+            return isExpert ? expertStatusOnInit : searchStatusOnInit;
+        }
+        return isExpert && "tools/call".equals(method) ? expertStatusOnCall : 200;
     }
 
     private static boolean isAsker(String auth) {
