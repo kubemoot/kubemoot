@@ -16,10 +16,9 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
- * Replays the event sequence of the 2026-11-29 smoke thread on a crew shaped like the Pilot (domain
- * convening, the generalists first, a calculating analyst that declares no domain) and asserts who is
- * convened to review and when a simple answer finishes after evaluation. The thread took over eight
- * minutes: the review convened the calculator, whose turn ran to its deadline, then a second pass.
+ * Replays a thread's events on a crew shaped like the Pilot (domain convening, the generalists first, a
+ * calculating analyst that declares no domain) and asserts who is convened to review, in how many passes,
+ * and when a simple answer finishes after evaluation.
  */
 class DiscussionOrchestratorFastAnswerReplayTest extends CoordinatorThreadTestBase {
 

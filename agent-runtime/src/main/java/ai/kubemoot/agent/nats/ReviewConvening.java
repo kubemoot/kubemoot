@@ -140,10 +140,18 @@ final class ReviewConvening {
         return new Passes(List.copyOf(generalists), List.copyOf(domain));
     }
 
-    /** {@link #plan} for findings that hold no calculation. */
+    /**
+     * What the findings so far say about the review: whether they hold a calculation to check
+     * ({@link #hasCalculation}) and whether any agent dissented (a concern, a block or a failure).
+     */
+    record Findings(boolean calculation, boolean dissent) {
+        static final Findings QUIET = new Findings(false, false);
+    }
+
+    /** {@link #plan} for findings that hold no calculation and no dissent. */
     static Plan plan(Policy policy, JsonNode resumes, Collection<String> questionDomains,
                      Collection<String> gatherers, Collection<String> selected, String userQuery) {
-        return plan(policy, resumes, questionDomains, gatherers, selected, userQuery, false);
+        return plan(policy, resumes, questionDomains, gatherers, selected, userQuery, Findings.QUIET);
     }
 
     /**
@@ -156,11 +164,12 @@ final class ReviewConvening {
      * @param gatherers       the agents that gathered data in this discussion
      * @param selected        the analysts the coordinator itself selected, possibly none
      * @param userQuery       the question, used only to rank a fallback
-     * @param calculation     whether the findings contain a calculation ({@link #hasCalculation})
+     * @param findings        what the findings say: a calculation to check, or a dissent, which never lets
+     *                        the plan be {@link #BASIS_NONE} (every analyst reviews instead)
      */
     static Plan plan(Policy policy, JsonNode resumes, Collection<String> questionDomains,
                      Collection<String> gatherers, Collection<String> selected, String userQuery,
-                     boolean calculation) {
+                     Findings findings) {
         var analysts = CrewAnalysts.analysts(resumes);
         if (analysts.isEmpty()) return new Plan(List.of(), BASIS_ALL);
         var chosen = new ArrayList<String>(selected);
@@ -171,12 +180,12 @@ final class ReviewConvening {
         var context = context(questionDomains, gatherers, terms);
         var base = new LinkedHashSet<>(chosen);
         base.addAll(namesWithOverlap(analysts, terms, context));
-        var always = policy.generalists() == Generalists.ALWAYS ? generalists(analysts, terms, calculation)
+        var always = policy.generalists() == Generalists.ALWAYS ? generalists(analysts, terms, findings.calculation())
                 : List.<String>of();
         if (!base.isEmpty()) return withGeneralists(base, always, BASIS_DOMAIN);
         var fallback = fallback(policy.fallback(), analysts, terms, context, userQuery);
         if (!fallback.circle().isEmpty()) return withGeneralists(new LinkedHashSet<>(fallback.circle()), always, fallback.basis());
-        return policy.fallback() == Fallback.PRIMARY ? unmatched(always, analysts.size()) : fallback;
+        return policy.fallback() == Fallback.PRIMARY ? unmatched(always, analysts.size(), findings.dissent()) : fallback;
     }
 
     private static Plan withGeneralists(Set<String> base, List<String> generalists, String basis) {
@@ -187,11 +196,13 @@ final class ReviewConvening {
 
     /**
      * The plan for an answer that touches no analyst's domain: the generalists that review anyway, every analyst
-     * when they all are generalists, else nobody.
+     * when they all are generalists or when an agent dissented, else nobody.
      */
-    private static Plan unmatched(List<String> generalists, int analystCount) {
+    private static Plan unmatched(List<String> generalists, int analystCount, boolean dissent) {
+        if (generalists.size() == analystCount || (generalists.isEmpty() && dissent)) {
+            return new Plan(List.of(), BASIS_FALLBACK_ALL);
+        }
         if (generalists.isEmpty()) return new Plan(List.of(), BASIS_NONE);
-        if (generalists.size() == analystCount) return new Plan(List.of(), BASIS_FALLBACK_ALL);
         return new Plan(generalists, BASIS_GENERALISTS);
     }
 
