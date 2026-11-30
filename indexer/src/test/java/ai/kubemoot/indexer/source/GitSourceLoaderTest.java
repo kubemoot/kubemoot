@@ -92,6 +92,16 @@ class GitSourceLoaderTest {
         assertEquals("readme text", readme.getText());
         assertEquals("git", readme.getMetadata().get("source"));
         assertEquals(remoteUrl(), readme.getMetadata().get("repo_url"));
+        assertEquals("README.md", readme.getMetadata().get("repo_path"));
+        assertEquals("main", readme.getMetadata().get("ref"));
+    }
+
+    @Test
+    void recordsThePathFromTheRepositoryRootForAnIndexedFolder() {
+        List<Document> documents = new GitSourceLoader(config(List.of("docs/**"))).load();
+
+        assertEquals("docs/guide.md", documents.get(0).getMetadata().get("repo_path"));
+        assertEquals("docs-repo/docs/guide.md", documents.get(0).getMetadata().get("file_path"));
     }
 
     @Test
