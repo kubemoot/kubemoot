@@ -179,11 +179,13 @@ spec:
                 properties:
                   access:
                     description: |-
-                      Access declares who may call the gateway. Unset, the gateway accepts every caller
-                      as anonymous, as it always has, and the Crew reports Authentication=False with reason
-                      Anonymous. Set, the gateway verifies each caller's Kubernetes token, requires get on
-                      the Crew, records the caller as the owner of the conversations they start, and shows
-                      each caller only their own.
+                      Access declares who may call the gateway. Identity is required by default: unset or
+                      empty, the gateway refuses every caller that does not present a verified identity (a
+                      Kubernetes token checked with a TokenReview, an OIDC ID token, or a declared service
+                      token), requires get on the Crew, records the caller as the owner of the conversations
+                      they start, and shows each caller only their own. To accept callers with no token an
+                      installer sets allowAnonymous: true, and the Crew then reports Authentication=False with
+                      reason Anonymous.
                     properties:
                       allowAnonymous:
                         default: false
@@ -601,11 +603,6 @@ spec:
                         type: object
                     type: object
                 type: object
-                x-kubernetes-validations:
-                - message: 'identity.exposeToAgents needs access: a gateway that verifies
-                    no one has no caller to describe'
-                  rule: '!has(self.identity) || !has(self.identity.exposeToAgents)
-                    || !self.identity.exposeToAgents || has(self.access)'
               memory:
                 description: |-
                   Memory configures the crew's working memory — facts the crew learns at

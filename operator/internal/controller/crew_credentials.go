@@ -133,7 +133,7 @@ func passesTokens(access *kubemootv1alpha1.DiscussionAccess) bool {
 
 // crewKeepsTokens reports whether the crew's gateway runs and keeps people's tokens.
 func crewKeepsTokens(crew *kubemootv1alpha1.Crew) bool {
-	return crew.Spec.Discussion != nil && crew.Spec.Discussion.IsEnabled() && passesTokens(crew.Spec.Discussion.Access)
+	return crew.Spec.Discussion != nil && crew.Spec.Discussion.IsEnabled() && passesTokens(discussionAccess(crew))
 }
 
 // credentialBrokerAccountName is the ServiceAccount of a tool gateway that leases tokens. It
@@ -234,6 +234,7 @@ func requiredCallerCredential(s *kubemootv1alpha1.MCPServer) bool {
 // namespace is logged and leaves the last condition in place, and never fails the reconcile.
 func (r *CrewReconciler) reconcileAccessConditions(ctx context.Context, crew *kubemootv1alpha1.Crew) {
 	reconcileAuthentication(crew, r.AskerPolicyHosts)
+	warnNoAccessBlock(ctx, crew)
 	if err := r.reconcileCallerCredentials(ctx, crew); err != nil {
 		logf.FromContext(ctx).Error(err, "Failed to check the crew's caller credentials", "crew", crew.Name)
 	}

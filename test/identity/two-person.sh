@@ -4,7 +4,9 @@
 # It builds the operator and the discussion gateway from this checkout, installs them with
 # NATS and the reference Dex, applies one small crew whose door verifies Dex's ID tokens
 # (spec.discussion.access.oidc), signs alice and bob in by the password grant, and asserts who
-# the door lets in and what each person can see of the other's conversation.
+# the door lets in and what each person can see of the other's conversation. It also applies a
+# crew with no access block, which must refuse a caller with no verified identity, and one with
+# allowAnonymous, which accepts it.
 #
 # The crew has no agents and no model: every assertion is decided at the door and in the bus
 # record the door writes, before any agent could answer. Nothing real is called and the run
@@ -266,6 +268,73 @@ bob_sub="$(jwt_claims "$bob_tok" | jq -r .sub)"
 if [ "$(jq -r .principal.id <<<"$bob_queued")" = "$(principal_id "$bob_sub")" ] && [ "$(principal_id "$bob_sub")" != "$want_id" ]; then
   pass "(e) bob's question names bob, not alice"; else fail "(e) bob's question names bob, not alice" "principal: $(jq -c .principal <<<"$bob_queued")"; fi
 expect "(d) alice still reads her conversation after bob's attempts" 200 "$(api "$(token_of alice)" GET "$base/$conv/state")"
+
+# --- (f) the default: a crew that names no access block requires identity ---------------------
+step "(f) a crew with no access block refuses a caller with no verified identity"
+DEFAULT_CREW=default-test
+ANON_CREW=anon-test
+kubectl apply -f - >/dev/null <<MANIFESTS
+apiVersion: kubemoot.ai/v1alpha1
+kind: Crew
+metadata:
+  name: $DEFAULT_CREW
+  namespace: $NS
+spec:
+  description: "Identity test crew: no access block, so identity is required."
+  discussion:
+    enabled: true
+---
+apiVersion: kubemoot.ai/v1alpha1
+kind: Crew
+metadata:
+  name: $ANON_CREW
+  namespace: $NS
+spec:
+  description: "Identity test crew: allowAnonymous set on purpose."
+  discussion:
+    enabled: true
+    access:
+      allowAnonymous: true
+MANIFESTS
+for c in "$DEFAULT_CREW" "$ANON_CREW"; do
+  wait_until "the discussion gateway of $c" 300 \
+    kubectl -n "$NS" wait --for=condition=Available "deployment/${c}-discussion" --timeout=10s
+done
+DEFAULT_PORT=18444
+ANON_PORT=18445
+forward "$NS" "${DEFAULT_CREW}-discussion" "$DEFAULT_PORT" 443
+forward "$NS" "${ANON_CREW}-discussion" "$ANON_PORT" 443
+status_of() { # CREW PORT TOKEN METHOD: the HTTP status of one call to that crew's discussion route
+  local host="${1}-discussion.${NS}.svc"
+  local args=(-sS -m 3 -o /dev/null -w '%{http_code}' --cacert "$work/install-ca.crt"
+    --resolve "$host:$2:127.0.0.1" -X "$4")
+  [ -z "$3" ] || args+=(-H "Authorization: Bearer $3")
+  [ "$4" != POST ] || args+=(-H 'Content-Type: application/json' -d "$ask")
+  curl "${args[@]}" "https://$host:$2/api/v1/discussions/$1" 2>/dev/null || true
+}
+healthy() { # CREW PORT
+  curl -s --cacert "$work/install-ca.crt" --resolve "${1}-discussion.${NS}.svc:$2:127.0.0.1" \
+    "https://${1}-discussion.${NS}.svc:$2/health"
+}
+wait_until "the port-forward to $DEFAULT_CREW" 60 healthy "$DEFAULT_CREW" "$DEFAULT_PORT"
+wait_until "the port-forward to $ANON_CREW" 60 healthy "$ANON_CREW" "$ANON_PORT"
+expect "(f) a question with no token is refused on a crew with no access block" 401 \
+  "$(status_of "$DEFAULT_CREW" "$DEFAULT_PORT" "" POST)"
+expect "(f) listing with no token is refused on a crew with no access block" 401 \
+  "$(status_of "$DEFAULT_CREW" "$DEFAULT_PORT" "" GET)"
+expect "(f) an ID token the crew does not verify is refused on a crew with no access block" 401 \
+  "$(status_of "$DEFAULT_CREW" "$DEFAULT_PORT" "$(token_of alice)" POST)"
+expect "(f) a question with no token is accepted only because allowAnonymous is set" 200 \
+  "$(status_of "$ANON_CREW" "$ANON_PORT" "" POST)"
+condition_of() { # CREW FIELD: one field of the crew's Authentication condition
+  kubectl -n "$NS" get crew "$1" -o jsonpath="{.status.conditions[?(@.type==\"Authentication\")].$2}"
+}
+reported() { [ -n "$(condition_of "$DEFAULT_CREW" reason)" ] && [ -n "$(condition_of "$ANON_CREW" reason)" ]; }
+wait_until "the Authentication conditions" 60 reported
+expect "(f) the crew with no access block reports identity required" "True Required" \
+  "$(condition_of "$DEFAULT_CREW" status) $(condition_of "$DEFAULT_CREW" reason)"
+expect "(f) the crew with allowAnonymous reports anonymous" "False Anonymous" \
+  "$(condition_of "$ANON_CREW" status) $(condition_of "$ANON_CREW" reason)"
 
 echo
 if [ "$failures" -eq 0 ]; then echo "two-person test: all assertions passed"; else echo "two-person test: $failures failed"; exit 1; fi

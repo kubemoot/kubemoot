@@ -43,6 +43,10 @@ spec:
   description: "What this crew is for"
   discussion:
     enabled: true
+    # Callers must present a verified identity by default (kmctl sends your kubeconfig's
+    # token). For a local try-out, also accept callers with no token:
+    # access:
+    #   allowAnonymous: true
   memory:
     enabled: true
 ```

@@ -14,13 +14,10 @@ import (
 	"encoding/json"
 
 	corev1 "k8s.io/api/core/v1"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
 	"github.com/kubemoot/kubemoot/operator/pkg/identity"
 )
-
-const reasonOIDC = "OIDC"
 
 // gatewayOIDCEnv is the environment of the OIDC verifier: the issuer, the crew the people it
 // names are admitted for, and the install's hash key from the Secret the crew names. The crew
@@ -52,21 +49,4 @@ func gatewayOIDCEnv(crew *kubemootv1alpha1.Crew, access *kubemootv1alpha1.Discus
 // askersSetHashKey reports whether gatewayAskersKeyEnv already hands the gateway the hash key.
 func askersSetHashKey(access *kubemootv1alpha1.DiscussionAccess) bool {
 	return len(access.TrustedHops) > 0 && access.Askers != nil && access.Askers.KubernetesRBAC == nil
-}
-
-// oidcAuthentication is the Authentication condition of a crew that verifies people's ID
-// tokens, and false when it declares no issuer.
-func oidcAuthentication(crew *kubemootv1alpha1.Crew, access *kubemootv1alpha1.DiscussionAccess) bool {
-	if access == nil || access.OIDC == nil {
-		return false
-	}
-	msg := "A person's ID token from " + access.OIDC.IssuerURL + " is verified by use, and conversations belong to that person."
-	if access.TokenReviewEnabled() {
-		msg += msgAlsoKubernetes
-	}
-	if access.AnonymousAllowed() {
-		msg += msgAlsoAnonymous
-	}
-	setCrewCondition(crew, conditionTypeAuthentication, metav1.ConditionTrue, reasonOIDC, msg)
-	return true
 }

@@ -25,7 +25,9 @@ import (
 	"time"
 
 	"github.com/go-logr/logr/funcr"
+	"k8s.io/utils/ptr"
 
+	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
 	"github.com/kubemoot/kubemoot/operator/pkg/conversationexport"
 	"github.com/kubemoot/kubemoot/operator/pkg/crewmemory"
 	"github.com/kubemoot/kubemoot/operator/pkg/crewscope"
@@ -75,7 +77,7 @@ func heldConversation() conversationexport.Held {
 }
 
 func convServer(f fakeConversations) *ReportServer {
-	return &ReportServer{Conversations: f, Auth: fakeAuth{allowed: goodToken}, Client: crewClient(nil)}
+	return &ReportServer{Conversations: f, Auth: fakeAuth{allowed: goodToken}, Client: crewClient(&kubemootv1alpha1.DiscussionAccess{TokenReview: ptr.To(false), AllowAnonymous: ptr.To(true)})}
 }
 
 func getConversations(s *ReportServer, query string, header ...string) *httptest.ResponseRecorder {

@@ -849,7 +849,7 @@ resource that were refused.
 
 Your kubeconfig's bearer token goes with every request to the gateway, so a crew that
 sets `spec.discussion.access` knows who is asking and keeps each conversation for the
-caller that started it. A crew that sets nothing stays open and ignores the token.
+caller that started it. A crew that sets nothing requires this token and refuses a call without one; a crew that sets `allowAnonymous: true` also accepts a call with none. A kubeconfig that signs in with a client certificate (a kind cluster's) has no bearer token, so name a ServiceAccount with `--token-service-account`, or let the crew allow anonymous callers.
 `kmctl` never prints it. See [Who is asking](../../concepts/who-is-asking/).
 
 A kubeconfig that signs in with a client certificate has no bearer token. These flags

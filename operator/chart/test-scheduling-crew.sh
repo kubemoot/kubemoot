@@ -153,4 +153,18 @@ vllm="$(render --set 'modelServers[0].name=vllm-gpu' --set 'modelServers[0].type
 window="$(render "${servers[@]}" --set schedulingCrew.retention.conversationWindow=36h)"
 [ "$(get "$window" Crew kubemoot-scheduling .spec.retention.conversations.window)" = "36h" ] || fail "schedulingCrew.retention.conversationWindow does not reach the crew"
 
+# Who may ask is explicit: identity is required unless the installer allows anonymous callers.
+[ "$(get "$out" Crew kubemoot-scheduling .spec.discussion.access.allowAnonymous)" = "false" ] \
+  || fail "the crew's door does not require identity by default"
+anon="$(render "${servers[@]}" --set schedulingCrew.allowAnonymous=true)"
+[ "$(get "$anon" Crew kubemoot-scheduling .spec.discussion.access.allowAnonymous)" = "true" ] \
+  || fail "schedulingCrew.allowAnonymous does not reach the crew"
+
+# A crew the chart renders from crews[] carries the access block its installer names, and
+# nothing when the installer names none (the operator then requires identity).
+crews="$(render "${servers[@]}" --set 'crews[0].name=a' --set 'crews[0].discussion.enabled=true' \
+  --set 'crews[0].discussion.access.allowAnonymous=true' --set 'crews[1].name=b' --set 'crews[1].discussion.enabled=true')"
+[ "$(get "$crews" Crew a .spec.discussion.access.allowAnonymous)" = "true" ] || fail "crews[].discussion.access does not reach the Crew"
+[ "$(get "$crews" Crew b '.spec.discussion | has("access")')" = "false" ] || fail "a crew with no access value renders an access block"
+
 echo "PASS: scheduling crew render tests"

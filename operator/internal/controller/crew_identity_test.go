@@ -41,12 +41,12 @@ func TestACrewTellsItsAgentsWhoIsAskingOnlyWhenItSaysSo(t *testing.T) {
 		crew *kubemootv1alpha1.Crew
 		want bool
 	}{
-		"exposed with access":      {crewWithIdentity(true, expose), true},
-		"identity left off":        {crewWithIdentity(true, &kubemootv1alpha1.DiscussionIdentity{}), false},
-		"no identity block":        {crewWithIdentity(true, nil), false},
-		"exposed but no access":    {crewWithIdentity(false, expose), false},
-		"no discussion at all":     {&kubemootv1alpha1.Crew{}, false},
-		"no crew in the namespace": {nil, false},
+		"exposed with access":          {crewWithIdentity(true, expose), true},
+		"identity left off":            {crewWithIdentity(true, &kubemootv1alpha1.DiscussionIdentity{}), false},
+		"no identity block":            {crewWithIdentity(true, nil), false},
+		"exposed with no access block": {crewWithIdentity(false, expose), true},
+		"no discussion at all":         {&kubemootv1alpha1.Crew{}, false},
+		"no crew in the namespace":     {nil, false},
 	}
 	for name, c := range cases {
 		if got := exposesCaller(c.crew); got != c.want {
@@ -130,8 +130,8 @@ func TestAgentsAreReconciledWhenTheCrewStartsOrStopsExposingTheCaller(t *testing
 	if !p.Update(event.UpdateEvent{ObjectOld: off, ObjectNew: on}) || !p.Update(event.UpdateEvent{ObjectOld: on, ObjectNew: off}) {
 		t.Error("turning the exposure on or off did not fire")
 	}
-	if !p.Update(event.UpdateEvent{ObjectOld: on, ObjectNew: noAccess}) {
-		t.Error("removing access, which ends the exposure, did not fire")
+	if p.Update(event.UpdateEvent{ObjectOld: on, ObjectNew: noAccess}) {
+		t.Error("removing the access block does not change the exposure, and fired")
 	}
 	same := on.DeepCopy()
 	same.Spec.Description = "x"
@@ -145,10 +145,10 @@ func TestASidecarAgentsSidecarCarriesTheExposureOfItsNamespacesCrew(t *testing.T
 		crew *kubemootv1alpha1.Crew
 		want bool
 	}{
-		"exposing crew": {crewWithIdentity(true, &kubemootv1alpha1.DiscussionIdentity{ExposeToAgents: true}), true},
-		"identity off":  {crewWithIdentity(true, &kubemootv1alpha1.DiscussionIdentity{}), false},
-		"no access":     {crewWithIdentity(false, &kubemootv1alpha1.DiscussionIdentity{ExposeToAgents: true}), false},
-		"crew absent":   {nil, false},
+		"exposing crew":   {crewWithIdentity(true, &kubemootv1alpha1.DiscussionIdentity{ExposeToAgents: true}), true},
+		"identity off":    {crewWithIdentity(true, &kubemootv1alpha1.DiscussionIdentity{}), false},
+		"no access block": {crewWithIdentity(false, &kubemootv1alpha1.DiscussionIdentity{ExposeToAgents: true}), true},
+		"crew absent":     {nil, false},
 	} {
 		var objs []client.Object
 		if c.crew != nil {

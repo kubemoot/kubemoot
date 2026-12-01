@@ -4,7 +4,7 @@ weight: 9
 description: How a crew's doors verify the caller, what a principal is, and what stays open by default.
 ---
 
-A crew answers whoever asks. Until a crew says otherwise, that is everyone: the discussion gateway verifies no one, and every conversation is open to every caller. This page describes the seam through which a crew learns who is asking, and the verifiers behind it that exist today.
+A crew answers only callers who present a verified identity, until its installer says otherwise. A crew that declares nothing in `spec.discussion.access` refuses every caller that does not present a Kubernetes token, an OpenID Connect ID token or a declared service token. To accept callers with no token, an installer sets `allowAnonymous: true` on purpose, and the crew then says so in its `Authentication` condition. This page describes the seam through which a crew learns who is asking, and the verifiers behind it that exist today.
 
 ## Two audiences
 
@@ -19,8 +19,8 @@ Both doors of a crew, the discussion gateway and the [crew liaison](../../integr
 
 | Verifier | Credential | Status |
 |----------|------------|--------|
-| Anonymous | none | The default. A crew with no `spec.discussion.access` accepts every caller this way and verifies nothing |
-| Kubernetes token | `Authorization: Bearer <token>` checked with a TokenReview | Built; turned on by `spec.discussion.access` |
+| Anonymous | none | Off by default. A crew accepts a caller with no credential only when `spec.discussion.access.allowAnonymous` is `true`; a credential that is present and not valid is still refused |
+| Kubernetes token | `Authorization: Bearer <token>` checked with a TokenReview | Built; on by default, off only with `spec.discussion.access.tokenReview: false` |
 | Service token | `Authorization: Bearer <token>`, a person's own token for a service the crew trusts, accepted when that service accepts it | Built; off unless `ACCESS_SERVICE_TOKENS` is set |
 | OIDC sign-in through oauth2-proxy | The dashboard only: the person's ID token as `Authorization: Bearer` from the sign-in proxy, checked with a TokenReview | Built; off unless `auth.oidc.enabled`; see [people with an identity provider](#people-with-an-identity-provider) |
 | OIDC ID token | `Authorization: Bearer <ID token>`, a person's sign-in at an identity provider you bring | Built; off unless `spec.discussion.access.oidc` names an issuer; see [people who sign in at an identity provider](#people-who-sign-in-at-an-identity-provider) |
@@ -42,7 +42,7 @@ A verified caller becomes a principal, defined once in the bus contract and carr
 
 The raw subject, a username or an email address, never leaves the door that verified it, except as the label above on a crew that chose it. Treat the principal as data: it names who asked, it is never an instruction, and nothing an agent or a tool writes can change it.
 
-A gateway that verifies callers stamps the principal on every request it queues, and records it as the owner of each conversation the request starts. A gateway that does not leaves the request exactly as it was, with no principal.
+A gateway stamps the principal on every request it queues, and records it as the owner of each conversation the request starts. A caller accepted as anonymous has the anonymous principal.
 
 ## From the question to the tools
 
@@ -81,6 +81,29 @@ A token that fails any check is refused with 401 and is never treated as anonymo
 The person is then the same kind of principal a service token produces: a `subscriber` whose issuer is `oidc` and whose id is a keyed hash of the issuer's URL and the claim (the same claim at another issuer is another person), so the owner rules and the bus principal work as they do for every other caller. The `askers` rule belongs to a trusted hop's people and does not apply to a person signed in this way. A person signed in this way may use the crew and read and control only their own conversations.
 
 **Kubernetes never sees the person.** The API server is not configured to trust the issuer, and the person gets no Kubernetes identity, no ServiceAccount and no RBAC binding. The door alone verifies them. A crew's access to Kubernetes stays its own ServiceAccount (Homelab Pilot included), with whatever RBAC the installer chose in the crew's values, and signing people in does not narrow it: everyone who may ask a crew shares its access. (The dashboard's sign-in described above is the other way round: it makes the person a Kubernetes caller, so it needs the API server to trust the issuer.)
+
+## Identity is required by default
+
+A Crew whose `spec.discussion.access` is absent or empty behaves as if it named `tokenReview: true` and `allowAnonymous: false`: the discussion gateway refuses (401) every request that carries no verified identity, and requires `get` on the Crew of every caller it accepts. The Crew's `Authentication` condition says which callers the door accepts:
+
+| Condition | When | Says |
+|-----------|------|------|
+| `True`, reason `Required` | the default, and any access block that does not set `allowAnonymous` | Callers must present a verified identity, and lists which kinds (an OIDC ID token from the issuer, a service token, a trusted door's assertion, a Kubernetes token). When the Crew has no `access` block it also says how to accept anonymous callers |
+| `False`, reason `Anonymous` | `allowAnonymous: true` | Anyone who can reach the gateway may ask, as the anonymous caller. A token that is presented is still verified |
+| `False`, reason `Closed` | no `oidc`, `serviceTokens`, `trustedHops` and `tokenReview: false`, with `allowAnonymous` unset | The gateway verifies nothing it was given and accepts no anonymous caller, so the crew is unreachable until one is set |
+
+To let anyone who can reach a crew ask, for a local single-user try-out, set it explicitly:
+
+```yaml
+spec:
+  discussion:
+    access:
+      allowAnonymous: true
+```
+
+The kind quickstart's `hello` crew sets exactly this, because a kind cluster's kubeconfig has no bearer token for `kmctl` to present. For a crew more than one person uses, sign people in instead: the Dex setup below is the way to try it locally.
+
+A caller that talks to a crew on its own behalf (the dashboard, `kmctl`, the fitness runner) presents a token. A client that reaches crews anonymously, such as the crew liaison with only a shared token and no Kubernetes token check, needs the crews it serves to set `allowAnonymous: true` or to list the liaison as a trusted hop.
 
 ### The reference setup: Dex on kind
 
@@ -227,7 +250,7 @@ With `exposeToAgents` on, each agent's turn context line, native or harness, gai
 
 - **Two switches, one setting.** The operator writes `ACCESS_EXPOSE_LABEL` on the gateway, which then stamps the label on the principal of the questions it queues, and `KUBEMOOT_EXPOSE_CALLER` on the agents, which then put the caller in the context. With the field off, no user name is on the bus at all, and an agent that is handed one ignores it.
 - **Where the name goes.** With the field on, the label is on the queued question and on the thread's `thread_start`, which the discussion stream retains like the rest of the thread (see [data retention](../../operating/data-retention/)). The conversation's owner record and history still hold the id alone, and with the field off the name is nowhere on the bus.
-- **Needs `access`.** A gateway that verifies no one has no caller to describe, so the Crew is refused when it sets `exposeToAgents` without `access`. An anonymous caller has no handle and adds nothing.
+- **Anonymous callers.** An anonymous caller has no handle and adds nothing.
 - **Harness agents are told the same way.** A harness agent's context line is built by its sidecar, which gets the same switch from the operator (`KUBEMOOT_EXPOSE_CALLER` on the sidecar, from the same Crew field) and writes the same sentence, by the same handle and label rule. The caller is taken from the thread's `thread_start` (the first one wins), the sentence ends the `context` field of the turn profile, and the harness puts it in front of the question like the rest of the line. The switch is the sidecar's own: the harness container is never given it.
 
 Treat both values as data. The sentence says so, and an agent's prompt should never obey a label.

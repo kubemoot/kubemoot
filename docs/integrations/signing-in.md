@@ -11,7 +11,7 @@ liaison's door, and the services a crew's tools call. This page states what is b
 
 - **The liaison has no sign-in of its own unless you enable one of the two below.** Without them it does not run a login
   page, an OAuth flow, or an identity provider. It accepts one of three things, set in the chart:
-  - No token and no Kubernetes token check: every caller is accepted, as anonymous.
+  - No token and no Kubernetes token check: every caller is accepted, as anonymous. Each crew it serves must then set `spec.discussion.access.allowAnonymous: true` or list the liaison as a trusted hop, because a crew's door requires a verified identity by default.
   - A shared token (`liaison.auth.token`): the app sends
     `Authorization: Bearer <token>`. Everyone who holds the token is the same caller.
   - `liaison.auth.kubernetesTokens: true`: the liaison checks a Kubernetes bearer

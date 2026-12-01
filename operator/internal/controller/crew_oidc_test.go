@@ -83,7 +83,7 @@ func TestOIDCAuthenticationConditionNamesTheIssuer(t *testing.T) {
 	crew := crewWithHops(oidcAccess())
 	reconcileAuthentication(crew, nil)
 	c := authCondition(crew)
-	if c == nil || c.Status != metav1.ConditionTrue || c.Reason != reasonOIDC {
+	if c == nil || c.Status != metav1.ConditionTrue || c.Reason != reasonRequired {
 		t.Fatalf("condition = %+v, want True with reason OIDC", c)
 	}
 	if _, err := json.Marshal(c); err != nil {

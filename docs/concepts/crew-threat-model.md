@@ -178,7 +178,7 @@ a skipped run is never flagged.
 
 ### Cross-subscriber leakage
 
-When a crew serves more than one caller, the paths below let one caller reach another's data. The defense exists only on a crew whose gateway verifies callers (`spec.discussion.access`, see [Who is asking](../who-is-asking/)); a crew with no `access` is open by design and says so in its `Authentication` condition.
+When a crew serves more than one caller, the paths below let one caller reach another's data. The defense exists only on a crew whose gateway verifies callers, which is the default (see [Who is asking](../who-is-asking/)); a crew that sets `allowAnonymous: true` and verifies no token is open by design and says so in its `Authentication` condition.
 
 | Path | Defense |
 |------|---------|
