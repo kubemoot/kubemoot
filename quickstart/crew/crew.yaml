@@ -17,3 +17,10 @@ spec:
   description: "Quickstart crew: a coordinator and one general-knowledge specialist."
   discussion:
     enabled: true
+    # A crew's door requires a verified identity unless this says otherwise. The quickstart is a
+    # local, single-user try-out on a kind cluster whose kubeconfig has no bearer token, so
+    # anyone who can reach the crew may ask. Remove it, or follow the identity docs to sign
+    # people in with Dex, for a crew more than one person uses:
+    # docs/concepts/who-is-asking.md
+    access:
+      allowAnonymous: true

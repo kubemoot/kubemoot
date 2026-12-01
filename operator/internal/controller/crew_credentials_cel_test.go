@@ -66,8 +66,8 @@ var _ = Describe("Per-person access admission validation", func() {
 			Expect(got.Spec.Discussion.Identity.ExposeToAgents).To(BeFalse())
 		})
 
-		It("refuses exposeToAgents on a crew whose gateway verifies no one", func() {
-			invalid(crewWithIdentity("cel-id-noaccess", nil, true), "identity.exposeToAgents needs access")
+		It("accepts exposeToAgents on a crew with no access block: identity is required by default", func() {
+			Expect(crewWithIdentity("cel-id-noaccess", nil, true)).To(Succeed())
 		})
 	})
 

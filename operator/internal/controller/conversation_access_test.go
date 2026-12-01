@@ -22,6 +22,7 @@ import (
 	authorizationv1 "k8s.io/api/authorization/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
@@ -31,7 +32,7 @@ import (
 	"github.com/kubemoot/kubemoot/operator/pkg/identity"
 )
 
-// crewClient is a client holding the crew ns/c, which verifies callers when access is set.
+// crewClient is a client holding the crew ns/c, which verifies callers unless access says it verifies no one.
 func crewClient(access *kubemootv1alpha1.DiscussionAccess) client.Client {
 	scheme := runtime.NewScheme()
 	_ = kubemootv1alpha1.AddToScheme(scheme)
@@ -124,6 +125,46 @@ func TestExportOnACrewThatVerifiesFailsClosed(t *testing.T) {
 		if rec := asDashboardConv(s, "?id=one&report=true"); rec.Code != want[name] {
 			t.Errorf("%s: status %d, want %d", name, rec.Code, want[name])
 		}
+	}
+}
+
+// A crew that names no access block verifies callers by default, so another caller's
+// conversation is refused to it as on any crew that verifies.
+func TestExportOnACrewWithNoAccessBlockChecksTheOwner(t *testing.T) {
+	s := verifyingServer(fakeOwners{owners: map[string]bus.Principal{convOne: someoneElse()}}, false)
+	s.Client = crewClient(nil)
+	if rec := asDashboardConv(s, "?id=one&report=true"); rec.Code != http.StatusForbidden {
+		t.Fatalf("status %d", rec.Code)
+	}
+}
+
+// On a crew that lets anyone ask, a conversation owned by the anonymous caller has no owner
+// to protect; one owned by a person still does.
+func TestExportOfAnAnonymousConversationOnACrewThatAllowsAnonymous(t *testing.T) {
+	anon := bus.Principal{Kind: bus.PrincipalKindAnonymous}
+	s := verifyingServer(fakeOwners{owners: map[string]bus.Principal{convOne: anon}}, false)
+	s.Client = crewClient(&kubemootv1alpha1.DiscussionAccess{AllowAnonymous: ptr.To(true)})
+	if rec := asDashboardConv(s, "?id=one&report=true"); rec.Code != http.StatusOK {
+		t.Fatalf("anonymous-owned: status %d", rec.Code)
+	}
+	s = verifyingServer(fakeOwners{owners: map[string]bus.Principal{convOne: someoneElse()}}, false)
+	s.Client = crewClient(&kubemootv1alpha1.DiscussionAccess{AllowAnonymous: ptr.To(true)})
+	if rec := asDashboardConv(s, "?id=one&report=true"); rec.Code != http.StatusForbidden {
+		t.Fatalf("person-owned: status %d", rec.Code)
+	}
+	// Without allowAnonymous an anonymous owner record protects nothing it should not.
+	s = verifyingServer(fakeOwners{owners: map[string]bus.Principal{convOne: anon}}, false)
+	if rec := asDashboardConv(s, "?id=one&report=true"); rec.Code != http.StatusForbidden {
+		t.Fatalf("anonymous-owned on a crew that refuses anonymous: status %d", rec.Code)
+	}
+}
+
+// A closed crew (nothing verified, anonymous not allowed) is not open: the owner check applies.
+func TestExportOnAClosedCrewChecksTheOwner(t *testing.T) {
+	s := verifyingServer(fakeOwners{owners: map[string]bus.Principal{convOne: someoneElse()}}, false)
+	s.Client = crewClient(&kubemootv1alpha1.DiscussionAccess{TokenReview: ptr.To(false)})
+	if rec := asDashboardConv(s, "?id=one&report=true"); rec.Code != http.StatusForbidden {
+		t.Fatalf("status %d", rec.Code)
 	}
 }
 

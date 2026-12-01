@@ -569,11 +569,7 @@ func gatewayEnv(natsURL string, crew *kubemootv1alpha1.Crew) []corev1.EnvVar {
 	if len(origins) > 0 {
 		env = append(env, corev1.EnvVar{Name: "ALLOWED_ORIGINS", Value: strings.Join(origins, ",")})
 	}
-	var access *kubemootv1alpha1.DiscussionAccess
-	if crew != nil {
-		access = discussionAccess(crew)
-	}
-	return append(env, gatewayAccessEnv(crew, access)...)
+	return append(env, gatewayAccessEnv(crew, discussionAccess(crew))...)
 }
 
 // defaultGatewayResources is what a discussion gateway asks for and may use when the Crew sets

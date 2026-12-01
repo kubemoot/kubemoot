@@ -69,10 +69,17 @@ func (s *ReportServer) mayExportConversation(ctx context.Context, scope crewscop
 		return fmt.Errorf("%w: the crew does not exist", conversationexport.ErrRefused)
 	case err != nil:
 		return fmt.Errorf("read the crew: %w", err)
-	case discussionAccess(crew) == nil:
+	case opensExport(discussionAccess(crew)):
 		return nil
 	}
 	return s.mayExportAsCaller(ctx, crew, scope, id)
+}
+
+// opensExport reports whether the crew has no owners to protect: it accepts anonymous callers
+// and verifies no one. A crew that is closed (nothing verified, anonymous not allowed) is not
+// open: its old conversations may have owners, so the owner check applies.
+func opensExport(access *kubemootv1alpha1.DiscussionAccess) bool {
+	return access.AnonymousAllowed() && len(acceptedCallers(access)) == 0
 }
 
 // mayExportAsCaller decides the export of a conversation on a crew that verifies callers.
@@ -89,10 +96,18 @@ func (s *ReportServer) mayExportAsCaller(ctx context.Context, crew *kubemootv1al
 	if err != nil {
 		return fmt.Errorf("read the conversation's owner: %w", err)
 	}
-	if found && identity.SamePrincipal(owner, identity.PrincipalOf(hasher, caller.identity)) {
+	if found && ownerMayExport(owner, identity.PrincipalOf(hasher, caller.identity), discussionAccess(crew)) {
 		return nil
 	}
 	return s.operatorMayExport(ctx, scope, id, caller, owner.ID)
+}
+
+// ownerMayExport reports whether the recorded owner of a conversation is the caller, or is the
+// anonymous caller on a crew that lets anyone ask: such a conversation has no person to protect,
+// so the access the route already checked (get on the Crew) is enough.
+func ownerMayExport(owner, caller bus.Principal, access *kubemootv1alpha1.DiscussionAccess) bool {
+	return identity.SamePrincipal(owner, caller) ||
+		(owner.Kind == bus.PrincipalKindAnonymous && access.AnonymousAllowed())
 }
 
 // callerHasher is the hasher the gateway used to record owners for this caller: the crew's

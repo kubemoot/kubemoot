@@ -46,8 +46,8 @@ func identityCF() *kubemootv1alpha1.CrewFitness {
 }
 
 func TestIdentityForCrewsThatVerifyTokens(t *testing.T) {
-	if identityFor(identityCrewWith(nil)) != nil {
-		t.Error("a crew with no access verifies no one, the runner needs no identity")
+	if id := identityFor(identityCrewWith(nil)); id == nil || id.Audience != "" {
+		t.Errorf("a crew with no access requires identity by default, the runner must present its token: %+v", id)
 	}
 	if identityFor(identityCrewWith(&kubemootv1alpha1.DiscussionAccess{TokenReview: ptr.To(false)})) != nil {
 		t.Error("a crew that checks no Kubernetes token cannot use one")
@@ -152,7 +152,7 @@ func wantGetOnThatCrew(t *testing.T, role *rbacv1.Role) {
 }
 
 func TestCrewIdentityGrantsOnlyForACrewThatVerifies(t *testing.T) {
-	open := identityCrewWith(nil)
+	open := identityCrewWith(&kubemootv1alpha1.DiscussionAccess{TokenReview: ptr.To(false), AllowAnonymous: ptr.To(true)})
 	c := rbacTestClient(t, open)
 	r := &CrewFitnessReconciler{Client: c}
 	id, err := r.crewIdentity(context.Background(), identityCF())
@@ -170,6 +170,14 @@ func TestCrewIdentityGrantsOnlyForACrewThatVerifies(t *testing.T) {
 		t.Fatalf("closed crew: id=%v err=%v", id, err)
 	}
 	getRBAC(t, closed, crewRunnerRoleName(identityCrew), &rbacv1.Role{})
+
+	// A crew that names no access block verifies callers by default, so the runner gets its Role too.
+	byDefault := rbacTestClient(t, identityCrewWith(nil))
+	id, err = (&CrewFitnessReconciler{Client: byDefault}).crewIdentity(context.Background(), identityCF())
+	if err != nil || id == nil {
+		t.Fatalf("default crew: id=%v err=%v", id, err)
+	}
+	getRBAC(t, byDefault, crewRunnerRoleName(identityCrew), &rbacv1.Role{})
 }
 
 func TestCrewIdentityIgnoresAMissingCrew(t *testing.T) {

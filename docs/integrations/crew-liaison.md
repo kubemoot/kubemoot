@@ -64,7 +64,7 @@ polls simply runs in the background until the answer is in.
 
 ## Knowing who is asking
 
-By default the liaison accepts every caller that presents the shared token (or any caller, when no token is set) and every ticket is readable by whoever holds its id, as before. With `liaison.auth.kubernetesTokens: true` in the chart, the liaison also checks Kubernetes bearer tokens with a TokenReview, so a caller is a principal and not just a holder of the shared secret:
+By default the liaison accepts every caller that presents the shared token (or any caller, when no token is set) and every ticket is readable by whoever holds its id, as before. A crew's own door still requires a verified identity by default, so a crew the liaison reaches with only a shared token must set `spec.discussion.access.allowAnonymous: true` or list the liaison as a trusted hop. With `liaison.auth.kubernetesTokens: true` in the chart, the liaison also checks Kubernetes bearer tokens with a TokenReview, so a caller is a principal and not just a holder of the shared secret:
 
 - The caller's token is passed to the crew's discussion gateway on the question and on the stream, so the gateway, not the liaison, decides what that caller may see. The liaison's shared token is never passed on, and a caller who presents it is anonymous.
 - A ticket belongs to the caller who asked. `get_answer` and a retry through `ask` answer only for the same principal; another caller gets "unknown or expired ticket".

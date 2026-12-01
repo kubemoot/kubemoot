@@ -111,6 +111,11 @@ main() {
   kubectl create namespace "$NS" --dry-run=client -o yaml | kubectl apply -f -
   kubectl apply -n "$NS" -f "$work/$CREW/access/rbac.yaml"
   "$KMCTL" apply -f "$work/$CREW" -n "$NS"
+  # A crew's door requires a verified identity unless it says otherwise, and the kind cluster's
+  # kubeconfig signs in with a client certificate, so kmctl has no bearer token to present. This
+  # is a local, single-user try-out, so the crew accepts anonymous callers, as the quickstart's
+  # hello crew does.
+  kubectl patch crew "$CREW" -n "$NS" --type merge -p '{"spec":{"discussion":{"access":{"allowAnonymous":true}}}}'
 
   step "3/4 Wait for the crew, by state (phase Ready and CapacityAvailable True)"
   wait_for_crew

@@ -119,14 +119,6 @@ func invalidTrustedHops(crew *kubemootv1alpha1.Crew, access *kubemootv1alpha1.Di
 	return true
 }
 
-// hopsAuthentication records the Authentication condition of a crew whose door people are
-// admitted by a service token or a trusted hop, and reports whether it did. A trusted hop that
-// cannot be applied is reported first, because it closes the door.
-func hopsAuthentication(crew *kubemootv1alpha1.Crew, access *kubemootv1alpha1.DiscussionAccess, hosts identity.PolicyHosts) bool {
-	return invalidTrustedHops(crew, access, hosts) || serviceTokenAuthentication(crew, access) ||
-		oidcAuthentication(crew, access) || trustedHopAuthentication(crew, access)
-}
-
 // askersConfigOf is the rule as the gateway reads it.
 func askersConfigOf(rule *kubemootv1alpha1.AskerRule) identity.AskersConfig {
 	c := identity.AskersConfig{ConnectedAccount: rule.ConnectedAccount, IssuerGroups: rule.IssuerGroups}
@@ -203,28 +195,6 @@ func secretEnv(name, secret, key string) corev1.EnvVar {
 	return corev1.EnvVar{Name: name, ValueFrom: &corev1.EnvVarSource{SecretKeyRef: &corev1.SecretKeySelector{
 		LocalObjectReference: corev1.LocalObjectReference{Name: secret}, Key: key,
 	}}}
-}
-
-// trustedHopAuthentication is the Authentication condition of a crew that accepts a trusted
-// hop's assertion of who is asking, and false when it lists none.
-func trustedHopAuthentication(crew *kubemootv1alpha1.Crew, access *kubemootv1alpha1.DiscussionAccess) bool {
-	if access == nil || len(access.TrustedHops) == 0 {
-		return false
-	}
-	names := make([]string, 0, len(access.TrustedHops))
-	for _, h := range access.TrustedHops {
-		names = append(names, h.Name)
-	}
-	msg := "The assertion of who is asking from " + strings.Join(names, ", ") + " is verified. " +
-		askersSentence(access.Askers) + " Conversations belong to that person."
-	if access.TokenReviewEnabled() {
-		msg += msgAlsoKubernetes
-	}
-	if access.AnonymousAllowed() {
-		msg += msgAlsoAnonymous
-	}
-	setCrewCondition(crew, conditionTypeAuthentication, metav1.ConditionTrue, reasonTrustedHop, msg)
-	return true
 }
 
 // askersSentence says who of the asserted people may ask.

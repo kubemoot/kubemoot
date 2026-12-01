@@ -12,6 +12,7 @@ package controller
 
 import (
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
@@ -25,16 +26,38 @@ import (
 	"github.com/kubemoot/kubemoot/operator/pkg/identity"
 )
 
+const (
+	testIssuer          = "https://dex.example"
+	testChatService     = "chat-service"
+	wantKubernetesToken = "Kubernetes token"
+	wantRequired        = "must present a verified identity"
+	wantAnyoneMayAsk    = "anyone who can reach the gateway may ask"
+)
+
 func crewWithAccess(access *kubemootv1alpha1.DiscussionAccess) *kubemootv1alpha1.Crew {
 	return &kubemootv1alpha1.Crew{Spec: kubemootv1alpha1.CrewSpec{Discussion: &kubemootv1alpha1.DiscussionConfig{Access: access}}}
 }
 
-func TestAnUnconfiguredCrewsGatewayGetsNoAccessSettingsAndNoReviewRights(t *testing.T) {
-	if env := gatewayEnv("nats://n:4222", nil); len(envNamed(env, identity.EnvEnforce)) != 0 {
-		t.Fatalf("an install with no access config must run the gateway as before: %v", env)
+// An unconfigured crew's gateway is told to enforce, with Kubernetes tokens checked and no
+// anonymous caller: the default is identity required, and it is decided in one place.
+func TestAnUnconfiguredCrewsGatewayEnforcesIdentity(t *testing.T) {
+	for name, crew := range map[string]*kubemootv1alpha1.Crew{
+		"nil crew":        nil,
+		"no discussion":   {},
+		"no access block": crewWithAccess(nil),
+		"an empty access": crewWithAccess(&kubemootv1alpha1.DiscussionAccess{}),
+	} {
+		env := gatewayEnv("nats://n:4222", crew)
+		for k, want := range map[string]string{
+			identity.EnvEnforce: valueTrue, identity.EnvTokenReview: valueTrue, identity.EnvAllowAnonymous: valueFalse,
+		} {
+			if got, _ := envValue(env, k); got != want {
+				t.Errorf("%s: %s = %q, want %q", name, k, got, want)
+			}
+		}
 	}
-	if rules := gatewayAccessRules(nil); len(rules) != 0 {
-		t.Fatalf("rules %v", rules)
+	if rules := gatewayAccessRules(discussionAccess(crewWithAccess(nil))); len(rules) != 2 {
+		t.Fatalf("the default gateway checks tokens and needs TokenReview and SubjectAccessReview: %v", rules)
 	}
 }
 
@@ -60,20 +83,6 @@ func TestAccessBecomesTheGatewaysEnvironmentAndRights(t *testing.T) {
 	}
 }
 
-func TestAuthenticationConditionNamesTheAnonymousState(t *testing.T) {
-	crew := crewWithAccess(nil)
-	reconcileAuthentication(crew, nil)
-	c := meta.FindStatusCondition(crew.Status.Conditions, conditionTypeAuthentication)
-	if c == nil || c.Status != metav1.ConditionFalse || c.Reason != reasonAnonymous {
-		t.Fatalf("condition %+v", c)
-	}
-	crew = crewWithAccess(&kubemootv1alpha1.DiscussionAccess{})
-	reconcileAuthentication(crew, nil)
-	if c := meta.FindStatusCondition(crew.Status.Conditions, conditionTypeAuthentication); c.Status != metav1.ConditionTrue || c.Reason != reasonTokenReview {
-		t.Fatalf("condition %+v", c)
-	}
-}
-
 func TestNoAuthenticationConditionWithoutAGateway(t *testing.T) {
 	crew := crewWithAccess(nil)
 	crew.Spec.Discussion.Enabled = ptr.To(false)
@@ -94,18 +103,35 @@ func envNamed(env []corev1.EnvVar, name string) []corev1.EnvVar {
 }
 
 func TestAuthenticationConditionFollowsWhatTheGatewayDoes(t *testing.T) {
+	key := &kubemootv1alpha1.HashKeySecretRef{Name: "k"}
+	oidc := &kubemootv1alpha1.OIDCVerifier{IssuerURL: testIssuer, Audience: "a"}
+	svc := []kubemootv1alpha1.ServiceTokenVerifier{{Name: testChatService, VerifyURL: "https://chat.example/me"}}
+	yes, no := ptr.To(true), ptr.To(false)
 	cases := map[string]struct {
-		access *kubemootv1alpha1.DiscussionAccess
-		status metav1.ConditionStatus
-		reason string
+		access   *kubemootv1alpha1.DiscussionAccess
+		status   metav1.ConditionStatus
+		reason   string
+		contains []string
 	}{
+		"absent access: identity required, with the way out": {nil, metav1.ConditionTrue, reasonRequired,
+			[]string{wantRequired, wantKubernetesToken, "not set", "allowAnonymous: true"}},
+		"empty access": {&kubemootv1alpha1.DiscussionAccess{}, metav1.ConditionTrue, reasonRequired,
+			[]string{wantRequired, wantKubernetesToken}},
+		"allowAnonymous only": {&kubemootv1alpha1.DiscussionAccess{AllowAnonymous: yes}, metav1.ConditionFalse, reasonAnonymous,
+			[]string{wantAnyoneMayAsk, wantKubernetesToken}},
+		"oidc only": {&kubemootv1alpha1.DiscussionAccess{TokenReview: no, OIDC: oidc, HashKeySecretRef: key},
+			metav1.ConditionTrue, reasonRequired, []string{wantRequired, testIssuer}},
+		"tokenReview only": {&kubemootv1alpha1.DiscussionAccess{TokenReview: yes}, metav1.ConditionTrue, reasonRequired,
+			[]string{wantKubernetesToken}},
+		"serviceTokens only": {&kubemootv1alpha1.DiscussionAccess{TokenReview: no, ServiceTokens: svc, HashKeySecretRef: key},
+			metav1.ConditionTrue, reasonRequired, []string{wantRequired, testChatService}},
+		"oidc plus allowAnonymous": {&kubemootv1alpha1.DiscussionAccess{TokenReview: no, OIDC: oidc, HashKeySecretRef: key, AllowAnonymous: yes},
+			metav1.ConditionFalse, reasonAnonymous, []string{wantAnyoneMayAsk, testIssuer}},
 		"no token review, anonymous allowed: verifies nothing": {
-			&kubemootv1alpha1.DiscussionAccess{TokenReview: ptr.To(false), AllowAnonymous: ptr.To(true)},
-			metav1.ConditionFalse, reasonAnonymous},
-		"no token review, no anonymous: refuses all": {
-			&kubemootv1alpha1.DiscussionAccess{TokenReview: ptr.To(false)}, metav1.ConditionFalse, reasonClosed},
-		"token review with anonymous allowed": {
-			&kubemootv1alpha1.DiscussionAccess{AllowAnonymous: ptr.To(true)}, metav1.ConditionTrue, reasonTokenReview},
+			&kubemootv1alpha1.DiscussionAccess{TokenReview: no, AllowAnonymous: yes}, metav1.ConditionFalse, reasonAnonymous,
+			[]string{wantAnyoneMayAsk}},
+		"nothing verifiable and no anonymous: unreachable": {&kubemootv1alpha1.DiscussionAccess{TokenReview: no},
+			metav1.ConditionFalse, reasonClosed, []string{"refuses every request", "unreachable"}},
 	}
 	for name, tc := range cases {
 		crew := crewWithAccess(tc.access)
@@ -113,6 +139,51 @@ func TestAuthenticationConditionFollowsWhatTheGatewayDoes(t *testing.T) {
 		c := meta.FindStatusCondition(crew.Status.Conditions, conditionTypeAuthentication)
 		if c == nil || c.Status != tc.status || c.Reason != tc.reason {
 			t.Errorf("%s: %+v", name, c)
+			continue
+		}
+		for _, want := range tc.contains {
+			if !strings.Contains(c.Message, want) {
+				t.Errorf("%s: %q not in %q", name, want, c.Message)
+			}
+		}
+	}
+}
+
+// Only an absent access block gets the hint to set one: a crew that chose its access does
+// not need telling.
+func TestOnlyAnAbsentAccessBlockIsToldToSetOne(t *testing.T) {
+	declared := crewWithAccess(&kubemootv1alpha1.DiscussionAccess{})
+	reconcileAuthentication(declared, nil)
+	if c := meta.FindStatusCondition(declared.Status.Conditions, conditionTypeAuthentication); strings.Contains(c.Message, "not set") {
+		t.Errorf("a declared access block is told to set one: %q", c.Message)
+	}
+}
+
+// The refusal matrix of the door the operator configures: whatever the Crew says, a request
+// with no token is refused unless allowAnonymous is set, and a typo that drops a field leaves
+// the default, which refuses.
+func TestTheDoorRefusesACallerWithNoTokenUnlessAnonymousIsAllowed(t *testing.T) {
+	client := func() (kubernetes.Interface, error) { return fake.NewSimpleClientset(), nil }
+	yes, no := ptr.To(true), ptr.To(false)
+	for name, tc := range map[string]struct {
+		access  *kubemootv1alpha1.DiscussionAccess
+		refused bool
+	}{
+		"no value":           {nil, true},
+		"empty":              {&kubemootv1alpha1.DiscussionAccess{}, true},
+		"tokenReview only":   {&kubemootv1alpha1.DiscussionAccess{TokenReview: yes}, true},
+		"nothing verifiable": {&kubemootv1alpha1.DiscussionAccess{TokenReview: no}, true},
+		"allowAnonymous":     {&kubemootv1alpha1.DiscussionAccess{AllowAnonymous: yes}, false},
+		"allowAnonymous off": {&kubemootv1alpha1.DiscussionAccess{AllowAnonymous: no}, true},
+	} {
+		env := gatewayEnv("nats://n:4222", crewWithAccess(tc.access))
+		s, err := identity.FromEnv(func(n string) string { v, _ := envValue(env, n); return v }, client)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		_, err = s.Authenticator.Authenticate(httptest.NewRequest("GET", "/", nil))
+		if refused := err != nil; refused != tc.refused {
+			t.Errorf("%s: refused = %v, want %v (%v)", name, refused, tc.refused, err)
 		}
 	}
 }
@@ -125,9 +196,9 @@ func TestTheGatewayEnvironmentRoundTripsThroughFromEnv(t *testing.T) {
 		env := gatewayEnv("nats://n:4222", crewWithAccess(access))
 		return func(name string) string { v, _ := envValue(env, name); return v }
 	}
-	open, err := identity.FromEnv(getenv(nil), client)
-	if err != nil || open.Authenticator.Enforcing() || open.Authorizer != nil {
-		t.Fatalf("an unconfigured crew must run open: %+v, %v", open, err)
+	def, err := identity.FromEnv(getenv(nil), client)
+	if err != nil || !def.Authenticator.Enforcing() || def.Authorizer == nil {
+		t.Fatalf("an unconfigured crew must verify callers: %+v, %v", def, err)
 	}
 	set, err := identity.FromEnv(getenv(&kubemootv1alpha1.DiscussionAccess{TokenAudiences: []string{"gw"}}), client)
 	if err != nil || !set.Authenticator.Enforcing() || set.Authorizer == nil {

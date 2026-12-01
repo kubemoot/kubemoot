@@ -472,6 +472,11 @@ verify:
 schedulingCrew:
   enabled: true
   namespace: kubemoot-scheduling
+  # Who may ask the crew. Identity is required by default: a caller presents a Kubernetes
+  # token with get on the Crew (kmctl sends your kubeconfig's token). true lets any caller
+  # that can reach the crew ask, as the anonymous caller (the Crew's
+  # spec.discussion.access.allowAnonymous).
+  allowAnonymous: false
   # Namespaces whose pods may reach the crew's discussion gateway when
   # security.networkPolicies is on (the Crew's spec.network.allowedIngress). Each entry is a
   # namespace selector, for example the web server that lists every Crew and calls the one
@@ -786,6 +791,12 @@ crews: []
 #     description: "Infrastructure conversation crew"
 #     discussion:
 #       enabled: true
+#       # Identity is required by default: a caller must present a Kubernetes token, an OIDC ID
+#       # token or a declared service token. Set exactly what the crew accepts, for example
+#       # allowAnonymous: true for a local try-out. The block is the Crew's
+#       # spec.discussion.access.
+#       access:
+#         allowAnonymous: true
 
 # Admission webhooks for domain-logic validation
 webhook:

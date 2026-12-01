@@ -295,7 +295,7 @@ The answer to a stop is a `ConversationControl` with an `outcome` and a `message
 
 Delete answers a `ConversationErasure`, which says what it removed from each store and what it cannot remove. It refuses with `409` while a discussion runs, because the coordinator would write its answer into the history again; stop it first, or pass `?force=true`, which stops each running discussion before it erases, so nothing writes an answer into the history again (a stopped turn writes its stopped text, which the erase can race; delete again once it has closed if the history reappears). A delete that could not clear a store answers `500` with the same body and the stores in `failed`; the owner record is removed last, so the owner can repeat it. A second delete of a deleted conversation is `404`. The stores, and what is kept, are listed in [Answering an erasure request](../../operating/data-ownership/#answering-an-erasure-request).
 
-On a crew that verifies no one there are no owners, so any caller who can reach the gateway can stop, pause, resume or delete any conversation, as any caller can read any of them; put the gateway behind your own access control, or turn on `spec.discussion.access`.
+On a crew that sets `allowAnonymous: true` and verifies no token (`tokenReview: false`), there are no owners, so any caller who can reach the gateway can stop, pause, resume or delete any conversation, as any caller can read any of them; put the gateway behind your own access control, or require identity (the default).
 
 ### Keeping a person's own token for the turn
 
@@ -368,7 +368,7 @@ A conversation that is not yours is answered exactly as one that does not exist,
 
 **The operator role** is an ordinary RBAC right on a virtual resource: `get` (to read one conversation) or `list` (for `?all=true`) on `crews/conversations` in the crew's namespace. The chart ships the ClusterRole `kubemoot-conversation-reader`; nobody is bound to it by default. Stopping, pausing and resuming another caller's conversation is `update` on the same resource, and deleting it is `delete`; the chart ships these as the separate ClusterRole `kubemoot-conversation-controller`, so the role that reads conversations does not change them. An operator who uses it must say why, in the `Kubemoot-Access-Reason` header (1 to 200 characters), and every such access is written to the gateway's log as an audit record with the fixed event name `kubemoot.conversation.access`: the operator, the operation, the conversation, the owner's id and the reason. Kubemoot builds no audit store; route the log to the backend the installer keeps audit records in.
 
-Anonymous callers of a crew that accepts them share one anonymous principal: they see and continue anonymous conversations and never another principal's. A crew with no `access` has no owners, so nothing here applies and every conversation is open as before.
+Anonymous callers of a crew that accepts them share one anonymous principal: they see and continue anonymous conversations and never another principal's. A crew that verifies no one (`allowAnonymous: true` with `tokenReview: false` and no other verifier) has no owners, so nothing here applies and every conversation is open to every caller.
 
 ## Related
 

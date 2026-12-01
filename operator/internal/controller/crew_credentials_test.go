@@ -213,13 +213,13 @@ var _ = Describe("Each person's own access: operator wiring", func() {
 			Expect(hash[0].ValueFrom.SecretKeyRef.Key).To(Equal("custom"))
 		})
 
-		It("reports the Authentication condition with reason ServiceToken", func() {
+		It("reports the Authentication condition with reason Required", func() {
 			crew := crewOf("authn", tokenAccess(false))
 			reconcileAuthentication(crew, nil)
 			c := meta.FindStatusCondition(crew.Status.Conditions, conditionTypeAuthentication)
 			Expect(c).NotTo(BeNil())
 			Expect(c.Status).To(Equal(metav1.ConditionTrue))
-			Expect(c.Reason).To(Equal(reasonServiceToken))
+			Expect(c.Reason).To(Equal(reasonRequired))
 			Expect(c.Message).To(ContainSubstring(credVerifier))
 		})
 	})

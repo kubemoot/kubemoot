@@ -106,6 +106,8 @@ chart installs into any namespace.
 kmctl conversation ask hello "List the pods in this namespace and their status." -n crew-hello
 ```
 
+A crew's door requires a verified identity, and `kmctl` presents your kubeconfig's bearer token. A kubeconfig that signs in with a client certificate (a kind cluster's) has none: pass `--token-service-account NAMESPACE/NAME` for a ServiceAccount you may create tokens for, or set `spec.discussion.access.allowAnonymous: true` on the crew for a local try-out.
+
 The answer names the crew's own pods. Check it with `kubectl get pods -n crew-hello`. Ask
 the crew to delete something and it declines: it is read-only by its prompts and by its
 `Role`.

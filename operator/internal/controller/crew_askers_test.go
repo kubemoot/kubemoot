@@ -148,7 +148,7 @@ func TestAuthenticationConditionNamesTheTrustedHopAndWhoMayAsk(t *testing.T) {
 		"every person":      anySignedIn,
 	} {
 		c := authCondition(crewWithHops(hopAccess(validHopKey(t), rule)))
-		if c == nil || c.Status != metav1.ConditionTrue || c.Reason != reasonTrustedHop || !strings.Contains(c.Message, askersHop) {
+		if c == nil || c.Status != metav1.ConditionTrue || c.Reason != reasonRequired || !strings.Contains(c.Message, askersHop) {
 			t.Fatalf("condition %+v", c)
 		}
 		if !strings.Contains(strings.ToLower(c.Message), strings.ToLower(want)) && want != "every person" {
