@@ -128,6 +128,7 @@ type OIDCVerifier struct {
 
 	mu       sync.Mutex
 	verifier *oidc.IDTokenVerifier
+	tried    time.Time
 }
 
 // NewOIDCVerifier returns the verifier of cfg. client, nil for the default, asks the issuer;
@@ -195,10 +196,26 @@ func (v *OIDCVerifier) Verify(r *http.Request) (*Identity, error) {
 		if down.set {
 			return nil, errIssuerUnavailable
 		}
-		return nil, ErrInvalid
+		return nil, refusedError{}
 	}
-	return v.identityOf(idToken)
+	id, err := v.identityOf(idToken)
+	if err != nil {
+		return nil, refusedError{}
+	}
+	return id, nil
 }
+
+// refusedError is ErrInvalid that ends the chain: the token names this issuer and failed its
+// checks, so no other verifier sees it. Without that, a person's ID token would go on to the
+// Kubernetes TokenReview and to any service token verifier.
+type refusedError struct{}
+
+func (refusedError) Error() string { return ErrInvalid.Error() }
+
+func (refusedError) Is(target error) bool { return target == ErrInvalid || target == errRefused }
+
+// errRefused is what Authenticate looks for to stop at a refusal.
+var errRefused = errors.New("refused by the verifier that recognises the token")
 
 // identityOf checks what the library leaves to the door (the not-before time, the claims) and
 // names the person.
@@ -211,35 +228,65 @@ func (v *OIDCVerifier) identityOf(t *oidc.IDToken) (*Identity, error) {
 		return nil, ErrInvalid
 	}
 	subject, ok := claimString(payload, v.cfg.UsernameClaim)
-	if !ok || strings.HasPrefix(subject, systemPrefix) {
+	if !ok || strings.HasPrefix(subject, systemPrefix) || hasControl(subject) {
 		return nil, ErrInvalid
 	}
-	return &Identity{Issuer: IssuerOIDC, Subject: subject, Groups: claimGroups(payload, v.cfg.GroupsClaim)}, nil
+	// UID holds the issuer's URL, which names the person's id with the claim: another issuer's
+	// matching claim is another person.
+	groups := claimGroups(payload, v.cfg.GroupsClaim)
+	return &Identity{Issuer: IssuerOIDC, Subject: subject, UID: v.cfg.IssuerURL, Groups: groups}, nil
 }
 
 // ready is the library's verifier, built from the issuer's metadata the first time it can be.
 func (v *OIDCVerifier) ready(ctx context.Context) (*oidc.IDTokenVerifier, error) {
 	v.mu.Lock()
-	defer v.mu.Unlock()
 	if v.verifier != nil {
+		defer v.mu.Unlock()
 		return v.verifier, nil
 	}
-	ctx = oidc.ClientContext(ctx, v.client)
-	provider, err := oidc.NewProvider(ctx, v.cfg.IssuerURL)
+	// Discovery is tried at most once in oidcMinRefetch, so a caller who knows the issuer's name
+	// cannot make the door call the issuer in a loop, and the call is made outside the lock.
+	now := v.now()
+	if !v.tried.IsZero() && now.Sub(v.tried) < oidcMinRefetch {
+		v.mu.Unlock()
+		return nil, errIssuerUnavailable
+	}
+	v.tried = now
+	v.mu.Unlock()
+
+	verifier, err := v.discover(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", errIssuerUnavailable, err)
+		return nil, err
+	}
+	v.mu.Lock()
+	v.verifier = verifier
+	v.mu.Unlock()
+	return verifier, nil
+}
+
+// discover reads the issuer's metadata and builds the library's verifier over the issuer's keys.
+func (v *OIDCVerifier) discover(ctx context.Context) (*oidc.IDTokenVerifier, error) {
+	provider, err := oidc.NewProvider(oidc.ClientContext(ctx, v.client), v.cfg.IssuerURL)
+	if err != nil {
+		return nil, errIssuerUnavailable
 	}
 	var meta struct {
 		JWKSURI string `json:"jwks_uri"`
 	}
-	if err := provider.Claims(&meta); err != nil || meta.JWKSURI == "" {
-		return nil, fmt.Errorf("%w: the issuer's metadata names no key set", errIssuerUnavailable)
+	// The key set is read over https only, whatever the metadata says.
+	if err := provider.Claims(&meta); err != nil || !strings.HasPrefix(meta.JWKSURI, "https://") {
+		return nil, errIssuerUnavailable
 	}
 	keys := &oidcKeys{url: meta.JWKSURI, client: v.client, now: v.now}
-	v.verifier = oidc.NewVerifier(v.cfg.IssuerURL, keys, &oidc.Config{
+	return oidc.NewVerifier(v.cfg.IssuerURL, keys, &oidc.Config{
 		ClientID: v.cfg.Audience, SupportedSigningAlgs: idTokenAlgs, Now: v.now,
-	})
-	return v.verifier, nil
+	}), nil
+}
+
+// hasControl reports whether s holds a control character, which never belongs in a name that
+// reaches an audit or log line.
+func hasControl(s string) bool {
+	return strings.ContainsFunc(s, func(r rune) bool { return r < 0x20 || r == 0x7f })
 }
 
 // claimString is the non-empty string at a claim, read as the whole name first (a name such as
@@ -314,22 +361,31 @@ func (k *oidcKeys) VerifySignature(ctx context.Context, raw string) ([]byte, err
 // find returns the key with the id that may sign with alg.
 func (k *oidcKeys) find(ctx context.Context, kid string, alg jose.SignatureAlgorithm) (*jose.JSONWebKey, error) {
 	k.mu.Lock()
-	defer k.mu.Unlock()
 	now := k.now()
 	stale := !k.fetched.IsZero() && now.Sub(k.fetched) >= oidcKeyMaxAge
 	if key := k.lookup(kid, alg); key != nil && !stale {
+		k.mu.Unlock()
 		return key, nil
 	}
 	if !k.tried.IsZero() && now.Sub(k.tried) < oidcMinRefetch {
-		return nil, k.refused(ctx)
+		err := k.refused(ctx)
+		k.mu.Unlock()
+		return nil, err
 	}
 	k.tried = now
-	if err := k.fetch(ctx); err != nil {
+	k.mu.Unlock()
+
+	// The read is made outside the lock, so verifications of known keys do not wait for it.
+	keys, err := k.fetch(ctx)
+
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if err != nil {
 		k.keys, k.fetched = nil, time.Time{}
 		markDown(ctx)
 		return nil, err
 	}
-	k.fetched = now
+	k.keys, k.fetched = keys, now
 	if key := k.lookup(kid, alg); key != nil {
 		return key, nil
 	}
@@ -352,32 +408,32 @@ func (k *oidcKeys) lookup(kid string, alg jose.SignatureAlgorithm) *jose.JSONWeb
 		key := &k.keys[i]
 		if key.KeyID == kid && key.Valid() && (key.Use == "" || key.Use == "sig") &&
 			(key.Algorithm == "" || key.Algorithm == string(alg)) {
-			return key
+			held := *key
+			return &held
 		}
 	}
 	return nil
 }
 
-func (k *oidcKeys) fetch(ctx context.Context) error {
+func (k *oidcKeys) fetch(ctx context.Context) ([]jose.JSONWebKey, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, k.url, nil)
 	if err != nil {
-		return err
+		return nil, errIssuerUnavailable
 	}
 	req.Header.Set("Accept", "application/json")
 	resp, err := k.client.Do(req)
 	if err != nil {
-		return errIssuerUnavailable
+		return nil, errIssuerUnavailable
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
-		return errIssuerUnavailable
+		return nil, errIssuerUnavailable
 	}
 	var set jose.JSONWebKeySet
 	if err := json.NewDecoder(io.LimitReader(resp.Body, oidcMaxBody)).Decode(&set); err != nil {
-		return errIssuerUnavailable
+		return nil, errIssuerUnavailable
 	}
-	k.keys = set.Keys
-	return nil
+	return set.Keys, nil
 }
 
 func markDown(ctx context.Context) {

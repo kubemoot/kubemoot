@@ -145,6 +145,8 @@ func (a *Authenticator) Authenticate(r *http.Request) (Caller, error) {
 			return a.callerOf(id)
 		case errors.Is(err, ErrNoCredential):
 			continue
+		case errors.Is(err, errRefused):
+			return Caller{}, ErrInvalid
 		case errors.Is(err, ErrInvalid):
 			invalid = true
 		default:
@@ -178,7 +180,11 @@ func PrincipalOf(h Hasher, id *Identity) bus.Principal {
 	if id.Issuer != IssuerKubernetes {
 		p := bus.Principal{Kind: bus.PrincipalKindSubscriber, Issuer: id.Issuer}
 		if h.Keyed() {
-			p.ID = h.ID(id.Issuer, id.Subject)
+			subject := id.Subject
+			if id.Issuer == IssuerOIDC {
+				subject = id.UID + "\x00" + subject
+			}
+			p.ID = h.ID(id.Issuer, subject)
 		}
 		return p
 	}
