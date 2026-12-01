@@ -108,6 +108,39 @@ public class GatewayClient {
         }
     }
 
+    /**
+     * The tools one person may use, as the gateway lists them for that person: the same shape as
+     * {@link #listTools()}, with a server that carries the person's own credential offering only
+     * what its service gives that person's token. The gateway does not take the two ids on trust: it
+     * asks its credential broker, which answers only for the conversation's real owner.
+     *
+     * @return the list, or empty when the gateway could not answer; a caller never treats an
+     *         unanswered question as a reason to offer the shared list's per-person tools
+     */
+    public Optional<List<ToolInfo>> listToolsFor(String conversationId, String principalId) {
+        try {
+            var body = mapper.writeValueAsString(Map.of("conversationId", conversationId, "principalId", principalId));
+            var request = HttpRequest.newBuilder()
+                    .uri(URI.create(endpoint + "/tools/for-caller"))
+                    .timeout(DEFAULT_TIMEOUT)
+                    .header("Content-Type", "application/json")
+                    .POST(HttpRequest.BodyPublishers.ofString(body))
+                    .build();
+            var response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
+            if (response.statusCode() < 200 || response.statusCode() >= 300) {
+                log.warn("The gateway could not list one person's tools: HTTP {}", response.statusCode());
+                return Optional.empty();
+            }
+            return Optional.of(parseTools(mapper.readTree(response.body())));
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return Optional.empty();
+        } catch (Exception e) {
+            log.warn("The gateway could not list one person's tools: {}", e.getClass().getSimpleName());
+            return Optional.empty();
+        }
+    }
+
     /** Remember why the read failed and answer with the empty list callers already expect. */
     private List<ToolInfo> listFailed(String reason, Exception cause) {
         lastListError = reason;
@@ -126,7 +159,8 @@ public class GatewayClient {
                     t.path("name").asText(""),
                     t.path("description").asText(""),
                     t.path("inputSchema").isMissingNode() ? null : t.get("inputSchema"),
-                    t.path("serverName").asText("")));
+                    t.path("serverName").asText(""),
+                    t.path("perPerson").asBoolean(false)));
         }
         return out;
     }
@@ -233,10 +267,18 @@ public class GatewayClient {
     // were Jackson-deserialized records that hit the GraalVM reflection
     // trap; readTree + manual extraction replaces them.
     public record McpServerInfo(String id, String name, String url, String transport, String status) {}
-    /** A gateway tool; {@code server} names the MCPServer that offers it, empty from a gateway that does not say. */
-    public record ToolInfo(String name, String description, Object inputSchema, String server) {
+    /**
+     * A gateway tool; {@code server} names the MCPServer that offers it, empty from a gateway that does
+     * not say. {@code perPerson} is true, in the gateway's shared list, for a tool of a server whose
+     * calls carry the asking person's credential: whether a given person may use it is not in that list.
+     */
+    public record ToolInfo(String name, String description, Object inputSchema, String server, boolean perPerson) {
         public ToolInfo(String name, String description, Object inputSchema) {
-            this(name, description, inputSchema, "");
+            this(name, description, inputSchema, "", false);
+        }
+
+        public ToolInfo(String name, String description, Object inputSchema, String server) {
+            this(name, description, inputSchema, server, false);
         }
     }
     public record ToolCallResult(String toolName, boolean success, String result, String error) {}

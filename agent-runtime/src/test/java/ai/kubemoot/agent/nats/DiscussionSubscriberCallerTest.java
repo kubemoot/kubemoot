@@ -174,4 +174,61 @@ class DiscussionSubscriberCallerTest {
         assertNull(principalOfTriage("t8", null));
         assertNull(principalOfTriage("t9", "{\"userQuery\":\"q\",\"conversationId\":\"conv-9\"}"));
     }
+
+    private static ai.kubemoot.agent.requester.Caller callerOfTriageToolNames(String thread, String metadata) {
+        var chat = mock(ChatService.class);
+        when(chat.getToolNames(any(ai.kubemoot.agent.requester.Caller.class))).thenReturn(java.util.List.of("search"));
+        var subscriber = subscriber(chat);
+        if (metadata != null) {
+            subscriber.handleMessageForTest(SCOPE.broadcastSubject(thread), threadStart(thread, metadata));
+        }
+        subscriber.runTriage("kubemoot.discuss.ns-test.crew-x.general." + thread, thread, "conversation", "4090",
+                ai.kubemoot.agent.util.Stopwatch.start());
+        var asked = ArgumentCaptor.forClass(ai.kubemoot.agent.requester.Caller.class);
+        verify(chat).getToolNames(asked.capture());
+        return asked.getValue();
+    }
+
+    @Test
+    void theTriagePromptNamesTheToolsOfThePersonWhoAskedTheThread() {
+        var caller = callerOfTriageToolNames("t10", subscriberMeta("conv-10", ID_A));
+        assertEquals(ID_A, caller.principal().id());
+        assertEquals("conv-10", caller.conversationId());
+    }
+
+    @Test
+    void aThreadWithNoCallerNamesTheSharedToolsInTheTriagePrompt() {
+        assertNull(callerOfTriageToolNames("t11", null));
+    }
+
+    @Test
+    void eachThreadsTriagePromptNamesOnlyItsOwnCallersTools() throws Exception {
+        var chat = mock(ChatService.class);
+        when(chat.getToolNames(any(ai.kubemoot.agent.requester.Caller.class))).thenAnswer(call -> {
+            ai.kubemoot.agent.requester.Caller caller = call.getArgument(0);
+            return ID_A.equals(caller.principal().id()) ? java.util.List.of("tool_of_a") : java.util.List.of("tool_of_b");
+        });
+        var subscriber = subscriber(chat);
+        subscriber.handleMessageForTest(SCOPE.broadcastSubject("ta"), threadStart("ta", subscriberMeta("conv-a", ID_A)));
+        subscriber.handleMessageForTest(SCOPE.broadcastSubject("tb"), threadStart("tb", subscriberMeta("conv-b", ID_B)));
+
+        var failures = new java.util.concurrent.atomic.AtomicInteger();
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(4);
+        var jobs = new java.util.ArrayList<java.util.concurrent.Future<?>>();
+        for (int i = 0; i < 400; i++) {
+            final boolean a = i % 2 == 0;
+            jobs.add(pool.submit(() -> {
+                String prompt = subscriber.buildTriagePrompt(a ? "ta" : "tb");
+                if (!prompt.contains(a ? "tool_of_a" : "tool_of_b") || prompt.contains(a ? "tool_of_b" : "tool_of_a")) {
+                    failures.incrementAndGet();
+                }
+            }));
+        }
+        for (var job : jobs) {
+            job.get();
+        }
+        pool.shutdown();
+
+        assertEquals(0, failures.get(), "a thread's triage prompt never carries another person's tool names");
+    }
 }
