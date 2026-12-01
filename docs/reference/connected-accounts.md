@@ -70,6 +70,21 @@ spec:
 
 The tool gateway receives the account name in the server's registration.
 
+## Hiding tools a connection was not granted
+
+A service that lists every tool to everyone cannot say which a person may use. Declare it on the MCPServer with `registry.callerCredential.toolRequirements`, each entry a tool and the scopes the person's connection must have been granted:
+
+```yaml
+    callerCredential:
+      mode: Required
+      account: library
+      toolRequirements:
+        - tool: ask_experts
+          scopes: [expert]
+```
+
+The account broker reports the scopes the person granted with each lease, and the tool gateway offers the tool only to a person whose connection holds every listed scope; a connection with no scopes known meets none. A service that answers `tools/list` per token needs no declaration ([Tools listed per person](../mcpgateway-guide/#tools-listed-per-person)).
+
 ## What the install registers
 
 The install registers a client at each service under `liaison.connectedAccounts.accounts` in the operator chart, and turns

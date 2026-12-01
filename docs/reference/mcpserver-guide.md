@@ -205,6 +205,7 @@ spec:
 | `onForbidden` | []string | none | At most four endpoints tried in order, with the same token, when the server answers 403 to the person. Each receives the token, so each must be `https`; plain `http` is accepted only for `localhost`, `127.0.0.0/8` and `[::1]` |
 | `relayContext` | bool | `false` | Keep `conversationId` and `principalId` in the `_meta` forwarded to the server, for a tool server that calls back through the gateway. Works in mode `Off` too: the server is then still called with its own credential, and only the two ids are added, never a token |
 | `accountName` | string | the verifier or account name | How a refusal names the account to connect |
+| `toolRequirements` | []ToolRequirement | none | Per tool, the scopes the person's connected account must have been granted for the tool to be offered to them: each entry is `tool` (the tool's name) and `scopes` (one to sixteen, all required). At most 64 entries. Needs `account` |
 
 ### ToolOverride
 
@@ -480,6 +481,20 @@ A server that takes a connected account sets `account` in place of `verifier`. T
       account: library
       accountName: Example Library
 ```
+
+A server that lists every tool to everyone can declare which tools need what, so the gateway can hide a tool from a person whose connected account lacks a scope. Each entry names a tool and the scopes the person must have granted, all of them; a tool with no entry is offered whenever the server lists it. It needs `account`:
+
+```yaml
+  registry:
+    callerCredential:
+      mode: Required
+      account: library
+      toolRequirements:
+        - tool: ask_experts
+          scopes: [expert]
+```
+
+A server that answers `tools/list` per token needs no declaration: the gateway asks it with the person's token and offers that person what it returns ([Tools listed per person](../mcpgateway-guide/#tools-listed-per-person)).
 
 The transport must be `http`; the API server refuses `Required` on any other. Each `onForbidden` entry must be `https`, because it receives the person's token; a gateway whose outbound traffic is restricted is allowed each one and the crew's lease port, see [A gateway's outbound traffic](../../concepts/network-policies/#a-gateways-outbound-traffic). A namespace uses one MCPGateway and one crew that keeps tokens or declares connected accounts; with more, the crew's `CallerCredentials` or `ConnectedAccounts` condition says so.
 
