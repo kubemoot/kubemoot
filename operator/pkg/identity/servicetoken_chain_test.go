@@ -18,7 +18,7 @@ import (
 const chainURL = "https://api.example/mcp"
 
 func chainConfig(name string) ServiceTokenConfig {
-	return ServiceTokenConfig{Name: name, VerifyURL: chainURL, SubjectClaim: "sub"}
+	return ServiceTokenConfig{Name: name, VerifyURL: chainURL, SubjectClaim: subClaim}
 }
 
 func TestServiceTokenChainNeedsTheKey(t *testing.T) {

@@ -309,6 +309,50 @@ spec:
                         required:
                         - name
                         type: object
+                      oidc:
+                        description: |-
+                          OIDC makes the gateway verify a person's OpenID Connect ID token against one issuer the
+                          installer brings (any OIDC provider; Dex is the reference one). The token's issuer,
+                          audience, signature and times are checked, and the person is the configured claims. Kubernetes
+                          never sees the person: the API server is not asked to trust this issuer, and a crew's own
+                          Kubernetes access stays its ServiceAccount. Needs hashKeySecretRef. Unset by default.
+                        properties:
+                          audience:
+                            description: |-
+                              Audience is the client id a token must have been issued for: its aud claim must hold it.
+                              A token for any other client of the same issuer is refused.
+                            maxLength: 256
+                            minLength: 1
+                            type: string
+                          caBundle:
+                            description: |-
+                              CABundle is PEM certificates that sign the issuer's TLS certificate, for an issuer with a
+                              private certificate authority. The system's roots are trusted as well.
+                            maxLength: 65536
+                            type: string
+                          groupsClaim:
+                            description: GroupsClaim is the claim that lists the person's
+                              groups. Empty means none.
+                            maxLength: 256
+                            type: string
+                          issuerURL:
+                            description: |-
+                              IssuerURL is the issuer's https URL, exactly as it is in the tokens' iss claim and in the
+                              issuer's discovery document.
+                            maxLength: 512
+                            pattern: ^https://[^\s/?#@]+(/[^\s?#]*)?$
+                            type: string
+                          usernameClaim:
+                            default: sub
+                            description: |-
+                              UsernameClaim is the claim that names the person. Choose one that never changes for a
+                              person: the person's conversations belong to its value. Empty means sub.
+                            maxLength: 256
+                            type: string
+                        required:
+                        - audience
+                        - issuerURL
+                        type: object
                       serviceTokens:
                         description: |-
                           ServiceTokens are services whose acceptance of a person's own bearer token proves who
@@ -353,8 +397,9 @@ spec:
                               pattern: ^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$
                               type: string
                               x-kubernetes-validations:
-                              - message: kubernetes is the issuer of Kubernetes tokens
-                                rule: self != 'kubernetes'
+                              - message: kubernetes and oidc are the issuers of Kubernetes
+                                  tokens and OIDC tokens
+                                rule: self != 'kubernetes' && self != 'oidc'
                             passToTools:
                               default: false
                               description: |-
@@ -458,6 +503,8 @@ spec:
                     - message: serviceTokens needs hashKeySecretRef
                       rule: '!has(self.serviceTokens) || size(self.serviceTokens)
                         == 0 || has(self.hashKeySecretRef)'
+                    - message: oidc needs hashKeySecretRef
+                      rule: '!has(self.oidc) || has(self.hashKeySecretRef)'
                     - message: 'trustedHops needs askers: the rule that decides who
                         may ask'
                       rule: '!has(self.trustedHops) || size(self.trustedHops) == 0

@@ -92,6 +92,7 @@ type RoutedAuthorizer struct {
 	Kubernetes  Authorizer
 	Askers      Authorizer
 	Subscribers Authorizer
+	OIDC        Authorizer
 }
 
 // Allowed implements Authorizer.
@@ -102,6 +103,8 @@ func (r RoutedAuthorizer) Allowed(
 	switch {
 	case id.Issuer == IssuerKubernetes:
 		target = r.Kubernetes
+	case id.Issuer == IssuerOIDC:
+		target = r.OIDC
 	case strings.HasPrefix(id.Issuer, HopIssuerPrefix):
 		target = r.Askers
 	}
