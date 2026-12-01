@@ -10,7 +10,10 @@ You may obtain a copy of the License at
 
 package crewscope
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 const (
 	nsA       = "team-a"
@@ -177,5 +180,56 @@ func TestValidConversationID(t *testing.T) {
 		if got := ValidConversationID(id); got != want {
 			t.Errorf("ValidConversationID(%.20q) = %v, want %v", id, got, want)
 		}
+	}
+}
+
+func TestPersonMemoryKeys(t *testing.T) {
+	s := Scope{Namespace: nsA, Crew: crewPilot}
+	id := strings.Repeat("ab", 32)
+	if got, want := s.PersonMemoryPrefix(id), "team-a.pilot.u."+id+"."; got != want {
+		t.Fatalf("PersonMemoryPrefix = %q, want %q", got, want)
+	}
+	key := s.PersonMemoryPrefix(id) + "prefs.style"
+	if got, ok := s.PersonOf(key); !ok || got != id {
+		t.Errorf("PersonOf(%q) = %q, %v", key, got, ok)
+	}
+	for name, k := range map[string]string{
+		"crew scope":              "team-a.pilot.prefs.style",
+		"crew topic named u":      "team-a.pilot.u.style",
+		"another crew":            "team-a.other.u." + id + ".prefs.style",
+		"another namespace":       "team-b.pilot.u." + id + ".prefs.style",
+		"too many parts":          key + ".more",
+		"person segment, no rest": "team-a.pilot.u." + id + ".prefs",
+	} {
+		if s.IsPersonMemoryKey(k) {
+			t.Errorf("%s: %q read as a person key", name, k)
+		}
+	}
+}
+
+func TestAPersonIDThatIsNotAKeySegmentHasNoPrefix(t *testing.T) {
+	s := Scope{Namespace: nsA, Crew: crewPilot}
+	for _, id := range []string{"", "a.b", "a b", "a>b", "a*", "../x", strings.Repeat("a", 129)} {
+		if ValidPersonID(id) {
+			t.Errorf("ValidPersonID(%q) = true", id)
+		}
+		if p := s.PersonMemoryPrefix(id); p != "" {
+			t.Errorf("PersonMemoryPrefix(%q) = %q, want none: a delete by it would match every fact", id, p)
+		}
+	}
+}
+
+func TestTwoPeoplesPrefixesNeverOverlap(t *testing.T) {
+	s := Scope{Namespace: nsA, Crew: crewPilot}
+	a, b := s.PersonMemoryPrefix("abc"), s.PersonMemoryPrefix("abcd")
+	if strings.HasPrefix(b, a) || strings.HasPrefix(a, b) {
+		t.Errorf("prefixes %q and %q overlap: erasing one person would erase the other", a, b)
+	}
+}
+
+func TestAPersonShapedKeyWithAnUnusableIdStillReadsAsAPersons(t *testing.T) {
+	s := Scope{Namespace: nsA, Crew: crewPilot}
+	if !s.IsPersonMemoryKey("team-a.pilot.u.bad!.t.k") {
+		t.Error("a malformed person key read as a crew fact; it must fail closed")
 	}
 }

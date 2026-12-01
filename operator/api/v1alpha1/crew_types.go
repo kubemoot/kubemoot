@@ -368,6 +368,32 @@ type CrewMemoryConfig struct {
 	// +kubebuilder:default=true
 	// +optional
 	VerifyOnAdd *bool `json:"verifyOnAdd,omitempty"`
+
+	// PersonScope lets the crew keep facts about the people it talks to (their
+	// preferences, projects, how they like answers), apart from the crew's own facts about
+	// the cluster and the domain. Off unless the installer turns it on: Kubemoot keeps no
+	// data about a person by default.
+	// +optional
+	PersonScope *PersonMemoryScope `json:"personScope,omitempty"`
+}
+
+// PersonMemoryScope is the installer's choice to keep facts about people. A fact about a
+// person is kept only while this is enabled, only for a turn whose person a door verified,
+// and is recalled only into that person's own turns. Turning it off deletes every person's
+// facts on the next reconcile.
+type PersonMemoryScope struct {
+	// Enabled turns person memory on. False or absent keeps nothing about a person, and
+	// removes what was kept.
+	// +kubebuilder:default=false
+	// +optional
+	Enabled bool `json:"enabled,omitempty"`
+
+	// Retention is how long a fact about a person is kept after it was last written. A fact
+	// written again keeps its place for another window. It is a finite duration of at most 5y.
+	// +kubebuilder:default="30d"
+	// +kubebuilder:validation:XValidation:rule="self != 'never'",message="person memory is kept for a finite time"
+	// +optional
+	Retention RetentionDuration `json:"retention,omitempty"`
 }
 
 // RetentionDuration is how long data is kept, written as in Prometheus' retention: a

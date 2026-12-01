@@ -43,6 +43,8 @@ type options struct {
 	out       string
 	origin    string
 	markdown  bool
+	// person adds one person's own facts to the crew's.
+	person string
 	// allowUnscreened keeps facts that hold a credential in the export.
 	allowUnscreened bool
 }
@@ -64,6 +66,8 @@ func parseFlags(args []string) (options, error) {
 	fs.StringVar(&o.out, "out", "", "directory to write; must not exist or be empty")
 	fs.StringVar(&o.origin, "origin", "", "origin id for the manifest (default: derived from bucket, namespace, crew)")
 	fs.BoolVar(&o.markdown, "markdown", false, "also write the runtime projection as Markdown files")
+	fs.StringVar(&o.person, "person", "",
+		"principal id of one person whose own facts are exported with the crew's (default: the crew's facts only)")
 	fs.BoolVar(&o.allowUnscreened, "allow-unscreened", false,
 		"export facts that hold a credential; by default they are left out and listed")
 	if err := fs.Parse(args); err != nil {
@@ -71,6 +75,9 @@ func parseFlags(args []string) (options, error) {
 	}
 	if o.namespace == "" || o.crew == "" || o.out == "" {
 		return o, fmt.Errorf("--namespace, --crew and --out are required")
+	}
+	if o.person != "" && !crewscope.ValidPersonID(o.person) {
+		return o, fmt.Errorf("--person is not a principal id")
 	}
 	return o, nil
 }
@@ -112,7 +119,7 @@ func runWith(args []string, stdout io.Writer, open opener) error {
 // export reads the crew's facts, maps them to memory objects, checks every
 // document against the schema and writes the directory.
 func export(reader crewmemory.EntryReader, scope crewscope.Scope, o options, now time.Time) (ompi.Export, error) {
-	opts := ompi.Options{ExportedAt: now, Origin: o.origin, AllowUnscreened: o.allowUnscreened}
+	opts := ompi.Options{ExportedAt: now, Origin: o.origin, AllowUnscreened: o.allowUnscreened, Person: o.person}
 	return ompi.ExportCrew(reader, scope, o.out, o.markdown, opts)
 }
 

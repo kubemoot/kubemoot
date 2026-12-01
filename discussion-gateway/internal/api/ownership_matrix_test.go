@@ -60,10 +60,11 @@ const minRegisteredRoutes = 12
 // Routes the matrix does not cover, each with the reason and the test that holds it. The test
 // names are checked to exist.
 var routesOutsideTheMatrix = map[string]struct{ why, test string }{
-	"POST /":               {"asking claims or continues one conversation", "TestOnlyTheOwnerMayContinueAConversation"},
-	"GET /":                {"lists only the caller's conversations", "TestListShowsOwnConversationsOnly"},
-	"GET /events":          {"hears only the caller's conversations", "TestACallerHearsOnlyOfTheirOwnConversations"},
-	"PUT /{id}/credential": {"needs a gateway that keeps tokens", "TestOnlyTheOwnerMayRenew"},
+	"POST /":                {"asking claims or continues one conversation", "TestOnlyTheOwnerMayContinueAConversation"},
+	"GET /":                 {"lists only the caller's conversations", "TestListShowsOwnConversationsOnly"},
+	"GET /events":           {"hears only the caller's conversations", "TestACallerHearsOnlyOfTheirOwnConversations"},
+	"PUT /{id}/credential":  {"needs a gateway that keeps tokens", "TestOnlyTheOwnerMayRenew"},
+	"DELETE /memory/person": {"erases a person's facts, not a conversation: the verified caller's own, or an operator's with a reason", "TestAPersonCannotEraseAnotherPersonsFactsByNamingThem"},
 }
 
 func TestEveryConversationRouteIsInTheOwnershipMatrix(t *testing.T) {

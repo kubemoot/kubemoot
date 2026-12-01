@@ -192,7 +192,7 @@ When a crew serves more than one caller, the paths below let one caller reach an
 | An operator reads a caller's data without cause | The role is explicit RBAC, a reason is required, and each access is audited |
 | A token minted for the API server replayed at the gateway | `tokenAudiences` accepts only tokens bound to the gateway's audience |
 
-What this does not cover: the bus. The principal travels on NATS as data, and any client of NATS can read every discussion and bucket, including the owner records, and can publish a request with any principal. Kubemoot does not claim strict isolation between callers until the bus is divided per crew; these checks close every path an HTTP caller has. Crew memory is also still one scope for the whole crew, so a fact learned from one caller's question can be recalled into another's answer.
+What this does not cover: the bus. The principal travels on NATS as data, and any client of NATS can read every discussion and bucket, including the owner records, and can publish a request with any principal. Kubemoot does not claim strict isolation between callers until the bus is divided per crew; these checks close every path an HTTP caller has. Crew memory has two scopes. Crew scope is shared by the whole crew, so a fact written there from one caller's question can be recalled into another's answer. Facts about a person are kept in person scope, only when the installer opts in, under that person's id, and are recalled only into that person's own turns; a model that writes a person fact cannot choose whose memory it lands in.
 
 ## What is not defended
 

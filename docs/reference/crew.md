@@ -85,6 +85,40 @@ Storage is cheap (NATS KV, facts are a few hundred bytes); injection into LLM co
 - **Storage** (`maxFacts`) is generous.
 - **Injection** (`injectLimit`) is small and **relevance-filtered**: facts whose `topic`/`key`/`value` share a token with the query rank first, then by recency, capped at `injectLimit`. An accelerator query surfaces accelerator facts, not the whole memory.
 
+### Two scopes: the crew's facts and a person's
+
+Working memory has two scopes.
+
+- **Crew scope** holds facts about the cluster and the domain: label mappings, topology, what a tool returns. Every turn of the crew recalls them, whoever asks. `REMEMBER:` writes here.
+- **Person scope** holds facts about the person asking: their preferences, their projects, how they like answers. `REMEMBER_PERSON: <topic> | <key> | <value>` writes here. It is off unless you opt in with `spec.memory.personScope`, and a fact is kept only when the turn has a person a door verified. Kubemoot keeps no data about a person by default.
+
+```yaml
+spec:
+  memory:
+    personScope:
+      enabled: true     # default false: nothing about a person is kept
+      retention: 30d    # default 30d; a finite duration of at most 5y
+```
+
+A person's fact is stored under the crew's prefix with the person's id in the key: `<namespace>.<crew>.u.<principalId>.<topic>.<key>`. The id is the keyed hash the door gave the person. The person's name, their subject at the identity provider and their token are never stored, in the key or the value. The runtime, not the model, names the person: it takes the id from the turn's verified principal, so a model chooses the scope of a fact and never whose memory it lands in. Text in the model's output that names another id changes nothing.
+
+| Situation | What happens |
+|-----------|--------------|
+| `personScope` is off or absent | A `REMEMBER_PERSON:` line is dropped and nothing is stored. The next turn's memory context says "This crew does not keep facts about people." |
+| On, and the turn has no verified person (anonymous caller, or an id that cannot be a key segment) | The line is dropped. The memory context says the conversation has no verified person |
+| On, and the turn has a verified person | The fact is stored under that person's prefix. The turn recalls that person's facts and the crew's, and never another person's |
+| Anonymous turn | Recalls crew scope only |
+
+A person keeps at most 200 facts in a crew; the least recently written go first. A recalled person fact is shown under `## Facts About The Person Asking`.
+
+**Retention.** The crew's `retention.memory.purgeUnused` never applies to person facts. A person's fact expires `personScope.retention` after it was last written; writing it again starts another window, and recalling it does not. Two things enforce this: the agent runtime treats an expired fact as absent and deletes it when it reads, and the operator's [cleanup](#retention) removes the crew's expired person facts on the crew's schedule. The NATS bucket has no expiry of its own, so the window is per crew. A window of `never`, a longer one than 5y, or one that is not a duration keeps person memory off and the Crew reports it in `RetentionValid`.
+
+**Turning it off.** When `personScope` is off or absent, the operator deletes every person's facts for the crew on its next reconcile, key by key, reads the bucket again to check none is left, and records the `PersonMemory` condition (`False`, reason `Disabled`). A delete that fails is retried every 30 seconds and the condition says `ClearFailed`. The daily cleanup removes any person fact an agent that has not yet restarted wrote after that.
+
+**Erasing one person.** A person erases their own facts with `DELETE /api/v1/discussions/{crew}/memory/person` on the crew's discussion gateway, using the credential they use to talk to the crew. An operator who may `delete` the crew's conversations erases another person's with `?principal=<id>` and a reason in the `Kubemoot-Access-Reason` header; the access is audited like any operator access to a person's data. The gateway deletes by the person's key prefix, reads the prefix again, and answers `{"deleted": n}`, or 500 with `"failed": true` when some remain (repeat the request). Deleting a conversation also removes the person facts learned in its threads. [Data ownership](../../operating/data-ownership/#a-persons-facts) has the procedure.
+
+**Export.** The [OMPI export](../kmctl/#kmctl-memory-export) writes each fact's real scope: `crew:<namespace>/<crew>` for a crew fact and `person:<namespace>/<crew>/<principalId>` for a person's. The crew export holds crew facts only. A person's export holds that person's own facts and the crew's, and no other person's: `ompi-export --person <principalId>`, which reads NATS directly and so needs access to the bucket. The operator's HTTP memory export never includes person facts. A conversation export holds the facts, of either scope, learned in that conversation's threads.
+
 ### Dedup & conflict (`verifyOnAdd`)
 
 When `verifyOnAdd` is true, a new fact is vetted against the existing same-key fact before storing:
@@ -120,6 +154,8 @@ Facts are kept alive by use and aged out when abandoned:
 | `ttlDays` | int32 | none | Deprecated: use `retention.memory.purgeUnused`. When set, it overrides that value |
 | `injectLimit` | int32 | `8` | Max facts injected into context per query (small - context budget, not storage) |
 | `verifyOnAdd` | bool | `true` | Vet new facts for duplicates/conflicts on write |
+| `personScope.enabled` | bool | `false` | Keep facts about the people the crew talks to. Off keeps nothing about a person and deletes what was kept |
+| `personScope.retention` | duration | `30d` | How long a person's fact is kept after it was last written; finite, at most `5y` |
 
 ## Access
 

@@ -28,9 +28,13 @@ import (
 const Bucket = "kubemoot_crew_memory"
 
 // Fact is one crew-memory entry as the agent runtime stores it: the key
-// <ns>.<crew>.<topic>.<key> and the JSON value {value, learnedBy, learnedAt, usedAt}.
+// <ns>.<crew>.<topic>.<key> (crew scope) or <ns>.<crew>.u.<principalId>.<topic>.<key>
+// (person scope) and the JSON value {value, learnedBy, learnedAt, usedAt}.
 type Fact struct {
-	Scope     crewscope.Scope
+	Scope crewscope.Scope
+	// Principal is the id of the person a person-scope fact is about, empty for a fact of
+	// the crew. It is a keyed hash, never a name, subject or token.
+	Principal string
 	Topic     string
 	Key       string
 	Value     string
@@ -97,11 +101,36 @@ type ReadResult struct {
 // ErrOutOfScope reports a key that belongs to another crew or is not a memory key.
 var ErrOutOfScope = errors.New("key is not in the crew's scope")
 
-// ReadFacts returns every readable fact of one crew, ordered by topic then key.
-// Keys of other crews are ignored. An entry that does not parse is listed in
-// Skipped and never fatal: one bad entry must not hide the rest. A store error
-// is fatal, so an unreachable server is never mistaken for "no facts".
+// ReadFacts returns every readable crew-scope fact of one crew, ordered by topic then
+// key. Keys of other crews are ignored, and so are person-scope keys: a person's facts
+// are personal data and are read only through ReadFactsOf or ReadEveryFact. An entry
+// that does not parse is listed in Skipped and never fatal: one bad entry must not hide
+// the rest. A store error is fatal, so an unreachable server is never mistaken for "no
+// facts".
 func ReadFacts(r EntryReader, scope crewscope.Scope) (ReadResult, error) {
+	return readFacts(r, scope, func(person string) bool { return person == "" })
+}
+
+// ReadFactsOf returns the crew-scope facts of the crew and the person-scope facts of one
+// person, and no other person's: a person's export holds their own facts and the crew's.
+// An id that cannot be a key segment reads no person facts.
+func ReadFactsOf(r EntryReader, scope crewscope.Scope, principalID string) (ReadResult, error) {
+	valid := crewscope.ValidPersonID(principalID)
+	return readFacts(r, scope, func(person string) bool {
+		return person == "" || (valid && person == principalID)
+	})
+}
+
+// ReadEveryFact returns the crew's facts and every person's. Only a caller that has
+// already narrowed the result to one conversation or one person (LearnedInThreads) may
+// pass it on.
+func ReadEveryFact(r EntryReader, scope crewscope.Scope) (ReadResult, error) {
+	return readFacts(r, scope, func(string) bool { return true })
+}
+
+// readFacts reads the facts of the crew whose person ("" for crew scope) the filter
+// accepts. A key is judged by its name, before its value is read.
+func readFacts(r EntryReader, scope crewscope.Scope, accept func(person string) bool) (ReadResult, error) {
 	keys, err := r.ListKVKeys(Bucket)
 	if err != nil {
 		return ReadResult{}, fmt.Errorf("list %s keys: %w", Bucket, err)
@@ -109,6 +138,10 @@ func ReadFacts(r EntryReader, scope crewscope.Scope) (ReadResult, error) {
 	var res ReadResult
 	for _, key := range keys {
 		if !strings.HasPrefix(key, scope.MemoryPrefix()) {
+			continue
+		}
+		person, _ := scope.PersonOf(key)
+		if !accept(person) {
 			continue
 		}
 		entry, err := r.GetKVEntry(Bucket, key)
@@ -132,18 +165,26 @@ func (r *ReadResult) add(key string, f Fact, err error) {
 	}
 }
 
-// StoreKey is the fact's key in the bucket: <namespace>.<crew>.<topic>.<key>.
+// StoreKey is the fact's key in the bucket: <namespace>.<crew>.<topic>.<key> for a crew
+// fact, <namespace>.<crew>.u.<principalId>.<topic>.<key> for a person's.
 func (f Fact) StoreKey() string {
+	if f.Principal != "" {
+		return f.Scope.PersonMemoryPrefix(f.Principal) + f.Topic + "." + f.Key
+	}
 	return f.Scope.Namespace + "." + f.Scope.Crew + "." + f.Topic + "." + f.Key
 }
 
-// SortFacts orders facts by topic, then key.
+// SortFacts orders facts by topic, then key, then crew scope before a person's, then by
+// person, so the order does not depend on how they were read.
 func SortFacts(facts []Fact) {
 	sort.Slice(facts, func(i, j int) bool {
 		if facts[i].Topic != facts[j].Topic {
 			return facts[i].Topic < facts[j].Topic
 		}
-		return facts[i].Key < facts[j].Key
+		if facts[i].Key != facts[j].Key {
+			return facts[i].Key < facts[j].Key
+		}
+		return facts[i].Principal < facts[j].Principal
 	})
 }
 
@@ -154,9 +195,9 @@ func ParseFact(scope crewscope.Scope, key string, entry Entry) (Fact, error) {
 	if err != nil || mk.Scope != scope {
 		return Fact{}, ErrOutOfScope
 	}
-	topic, name, ok := strings.Cut(mk.Rest, ".")
-	if !ok || topic == "" || name == "" {
-		return Fact{}, errors.New("key has no topic and name")
+	person, topic, name, err := splitFactKey(scope, key, mk.Rest)
+	if err != nil {
+		return Fact{}, err
 	}
 	if len(entry.Value) == 0 {
 		return Fact{}, errors.New("entry has no value")
@@ -167,6 +208,7 @@ func ParseFact(scope crewscope.Scope, key string, entry Entry) (Fact, error) {
 	}
 	return Fact{
 		Scope:           scope,
+		Principal:       person,
 		Topic:           topic,
 		Key:             name,
 		Value:           s.Value,
@@ -178,6 +220,23 @@ func ParseFact(scope crewscope.Scope, key string, entry Entry) (Fact, error) {
 		Revision: entry.Revision,
 		Recorded: entry.Created.UTC(),
 	}, nil
+}
+
+// splitFactKey splits the part of a key after the crew into the person it is about ("" for a
+// crew fact), the topic and the name. A person's key with an id that cannot be one is out of scope.
+func splitFactKey(scope crewscope.Scope, key, rest string) (person, topic, name string, err error) {
+	person, _ = scope.PersonOf(key)
+	if person != "" {
+		if !crewscope.ValidPersonID(person) {
+			return "", "", "", ErrOutOfScope
+		}
+		rest = strings.TrimPrefix(rest, crewscope.PersonSegment+"."+person+".")
+	}
+	topic, name, ok := strings.Cut(rest, ".")
+	if !ok || topic == "" || name == "" {
+		return "", "", "", errors.New("key has no topic and name")
+	}
+	return person, topic, name, nil
 }
 
 func parseTime(s string) time.Time {

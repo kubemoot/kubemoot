@@ -59,6 +59,18 @@ import (
 // operator nats-streams-job. Purged per-crew on Crew deletion.
 const crewMemoryBucket = crewmemory.Bucket
 
+// requeueIf asks for a retry in personMemoryRetry when retry is set and the result asks for no
+// sooner one.
+func requeueIf(result ctrl.Result, retry bool) ctrl.Result {
+	if retry && result.RequeueAfter == 0 {
+		result.RequeueAfter = personMemoryRetry
+	}
+	return result
+}
+
+// personMemoryRetry is how soon a failed removal of person memory is tried again.
+const personMemoryRetry = 30 * time.Second
+
 const (
 	crewFinalizer       = "kubemoot.ai/crew-finalizer"
 	crewGatewayPort     = int32(8080)
@@ -88,6 +100,8 @@ type CrewReconciler struct {
 	AccountBrokerURL string
 	// bus replaces NATSPublisher for discussion-state cleanup in tests.
 	bus crewDiscussionBus
+	// personStore replaces NATSPublisher for the removal of person memory in tests.
+	personStore personMemoryStore
 }
 
 // +kubebuilder:rbac:groups="",resources=events,verbs=create;patch
@@ -155,9 +169,10 @@ func (r *CrewReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.
 	}
 
 	r.reconcileRetention(crew)
+	retryPersonMemory := r.reconcilePersonMemory(crew)
 	r.reconcileAccessConditions(ctx, crew)
 	result, err := r.updateAssessedStatus(ctx, crew, assessCrew(agents.Items, coordinatorName))
-	return r.withCertCheck(result, crew), err
+	return r.withCertCheck(requeueIf(result, retryPersonMemory), crew), err
 }
 
 // reconcileNetworkPolicies applies the policy that admits callers from outside the

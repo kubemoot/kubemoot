@@ -175,3 +175,103 @@ func TestLearnedInThreadsKeepsOnlyFactsOfThoseThreads(t *testing.T) {
 		t.Errorf("skipped = %+v, want none: nothing says whose they were", got.Skipped)
 	}
 }
+
+const (
+	idAlice = "aaaaaaaaaaaaaaaa"
+	idBob   = "bbbbbbbbbbbbbbbb"
+)
+
+func twoPeopleAndACrew() fakeReader {
+	return fakeReader{values: map[string]string{
+		"crew-a.pilot.gpu.rig0":                  `{"value":"RTX 5090"}`,
+		"crew-a.pilot.u." + idAlice + ".p.style": `{"value":"alice: short"}`,
+		"crew-a.pilot.u." + idBob + ".p.style":   `{"value":"bob: long"}`,
+		"crew-a.other.u." + idAlice + ".p.style": `{"value":"alice in another crew"}`,
+	}}
+}
+
+func values(res ReadResult) map[string]string {
+	out := map[string]string{}
+	for _, f := range res.Facts {
+		out[f.StoreKey()] = f.Value
+	}
+	return out
+}
+
+func TestReadFactsReadsTheCrewsFactsAndNoPersons(t *testing.T) {
+	res, err := ReadFacts(twoPeopleAndACrew(), pilot)
+	if err != nil || len(res.Facts) != 1 || res.Facts[0].Value != "RTX 5090" || res.Facts[0].Principal != "" {
+		t.Errorf("ReadFacts() = %+v, %v; want the crew's one fact", res, err)
+	}
+	if len(res.Skipped) != 0 {
+		t.Errorf("a person's key was reported as skipped: %+v", res.Skipped)
+	}
+}
+
+func TestReadFactsOfReadsTheCrewAndOnePerson(t *testing.T) {
+	res, err := ReadFactsOf(twoPeopleAndACrew(), pilot, idAlice)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := values(res)
+	if len(got) != 2 || got["crew-a.pilot.gpu.rig0"] != "RTX 5090" ||
+		got["crew-a.pilot.u."+idAlice+".p.style"] != "alice: short" {
+		t.Errorf("ReadFactsOf(alice) = %v", got)
+	}
+	for _, f := range res.Facts {
+		if f.Principal == idBob {
+			t.Errorf("another person's fact was read: %+v", f)
+		}
+	}
+}
+
+func TestReadFactsOfAnUnusableIdReadsCrewFactsOnly(t *testing.T) {
+	for _, id := range []string{"", "a.b", "*", ">"} {
+		res, err := ReadFactsOf(twoPeopleAndACrew(), pilot, id)
+		if err != nil || len(res.Facts) != 1 || res.Facts[0].Principal != "" {
+			t.Errorf("ReadFactsOf(%q) = %+v, %v; want the crew's fact only", id, res.Facts, err)
+		}
+	}
+}
+
+func TestReadEveryFactCarriesEachFactsRealScope(t *testing.T) {
+	res, err := ReadEveryFact(twoPeopleAndACrew(), pilot)
+	if err != nil || len(res.Facts) != 3 {
+		t.Fatalf("ReadEveryFact() = %+v, %v", res.Facts, err)
+	}
+	byPrincipal := map[string]string{}
+	for _, f := range res.Facts {
+		byPrincipal[f.Principal] = f.Topic + "/" + f.Key
+	}
+	if byPrincipal[""] != "gpu/rig0" || byPrincipal[idAlice] != "p/style" || byPrincipal[idBob] != "p/style" {
+		t.Errorf("scopes = %v", byPrincipal)
+	}
+}
+
+func TestAPersonFactStoreKeyRoundTrips(t *testing.T) {
+	key := "crew-a.pilot.u." + idAlice + ".p.style"
+	f, err := ParseFact(pilot, key, entry(validJSON))
+	if err != nil || f.Principal != idAlice || f.Topic != "p" || f.Key != "style" || f.StoreKey() != key {
+		t.Errorf("ParseFact() = %+v, %v", f, err)
+	}
+}
+
+func TestACrewTopicNamedUIsNotAPersonFact(t *testing.T) {
+	f, err := ParseFact(pilot, "crew-a.pilot.u.style", entry(validJSON))
+	if err != nil || f.Principal != "" || f.Topic != "u" || f.Key != "style" {
+		t.Errorf("ParseFact() = %+v, %v", f, err)
+	}
+}
+
+func TestAMalformedPersonKeyIsNeverACrewFactOrAPersonFact(t *testing.T) {
+	r := fakeReader{values: map[string]string{"crew-a.pilot.u.bad!.p.k": `{"value":"x"}`}}
+	for name, read := range map[string]func() (ReadResult, error){
+		"crew":  func() (ReadResult, error) { return ReadFacts(r, pilot) },
+		"every": func() (ReadResult, error) { return ReadEveryFact(r, pilot) },
+	} {
+		res, err := read()
+		if err != nil || len(res.Facts) != 0 {
+			t.Errorf("%s: %+v, %v; want no fact", name, res.Facts, err)
+		}
+	}
+}

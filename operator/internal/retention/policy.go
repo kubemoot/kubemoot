@@ -35,6 +35,9 @@ type Policy struct {
 	Memory Duration
 	// Other is how long a message of the crew is kept; zero leaves the streams' limits.
 	Other time.Duration
+	// PersonMemory is how long a fact about a person is kept after it was last written; zero
+	// when the crew keeps none (the installer did not opt in, or the window is unusable).
+	PersonMemory time.Duration
 	// Warnings name a duration finer than the schedule can enforce.
 	Warnings []string
 }
@@ -69,6 +72,9 @@ func Resolve(crew *kubemootv1alpha1.Crew) (Policy, error) {
 	collect(err)
 	p.Other, err = otherWindow(r)
 	collect(err)
+	// An unusable person window keeps person memory off; RetentionValid reports it, and it does
+	// not stop the rest of the policy.
+	p.PersonMemory, _, _ = PersonMemory(crew)
 
 	if len(errs) > 0 {
 		return Policy{}, errors.Join(errs...)
@@ -160,6 +166,7 @@ func finerThanSchedule(p Policy) []string {
 		check("memory purgeUnused", p.Memory.Value())
 	}
 	check("other window", p.Other)
+	check("person memory retention", p.PersonMemory)
 	return out
 }
 

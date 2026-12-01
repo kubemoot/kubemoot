@@ -15,6 +15,12 @@ You decide:
 
 Kubemoot gives you the switches for each of these. It does not make the decisions for you, and it does not make an install compliant with any law or standard. It gives you what you need to meet your own obligations. This page lists what exists and how to change it. For how retention policies work, see [Data retention and limits](../data-retention/).
 
+## Facts about a person are off until you turn them on
+
+A crew's memory has two scopes (see [the Crew reference](../../reference/crew/#two-scopes-the-crews-facts-and-a-persons)). **Crew scope** holds facts about the cluster and the domain, such as label mappings, and every turn of the crew recalls them. **Person scope** holds facts about the person asking: preferences, projects, how they like answers. Kubemoot keeps none of those by default. You opt in per crew with `spec.memory.personScope.enabled: true`, and from then on the crew keeps them for the verified people it talks to, for `personScope.retention` (30 days unless you set it). Keeping them is then your decision and your responsibility, like the NATS disks.
+
+What is stored: the fact's text, which agent wrote it, when, and the thread it was learned in, under a key that holds the person's id (the keyed hash the door gave the person). The person's name, their subject at your identity provider and their token are never stored. A fact is recalled only into that person's own conversations. If you turn the opt-in off, the operator deletes every person's facts for the crew on its next reconcile.
+
 ## Every store Kubemoot creates
 
 The operator chart's NATS bootstrap job creates the stores below on install and brings an existing store to these limits on every upgrade. A KV bucket or object store that reaches its size limit refuses new writes until entries expire; a stream drops its oldest messages. "People's data" means questions, answers, tool output, or notes and facts derived from them. "System learning" means state about models, servers and crews, with no question text.
@@ -36,7 +42,7 @@ The operator chart's NATS bootstrap job creates the stores below on install and 
 | Bucket | What it holds | Can it hold people's data | Default retention and size limit | Setting that changes it |
 |--------|---------------|---------------------------|----------------------------------|-------------------------|
 | `kubemoot_conversations` | Earlier turns of each conversation (question and answer per turn), for follow-up questions | Yes | A crew keeps a conversation 30 days after its last turn; the bucket's own 5 year expiry is a backstop; 256 MiB | Crew `retention.conversations.window` and `retention.purgeUnused` |
-| `kubemoot_crew_memory` | Facts a crew learned, written by a model from conversations and tool results | Yes, derived | A crew removes a fact not written or recalled for 90 days; at most 5000 facts per crew; the bucket has no expiry of its own; 64 MiB | Crew `retention.memory.purgeUnused` (`never` keeps facts), `retention.purgeUnused`, `memory.maxFacts`, `memory.enabled` (`false` turns memory off) |
+| `kubemoot_crew_memory` | Facts a crew learned, written by a model from conversations and tool results. Crew-scope facts are about the cluster and the domain. Person-scope facts are about one person and exist only when you opt in | Yes, derived | A crew removes a fact not written or recalled for 90 days; at most 5000 facts per crew; a person-scope fact is removed 30 days after it was last written, at most 200 per person; the bucket has no expiry of its own; 64 MiB | Crew `retention.memory.purgeUnused` (`never` keeps facts), `retention.purgeUnused`, `memory.maxFacts`, `memory.enabled` (`false` turns memory off), `memory.personScope.enabled` (default `false`) and `memory.personScope.retention` |
 | `kubemoot_scheduled` | Reminders and follow-ups an agent scheduled, with their text; a record is deleted when it fires | Yes | No record outlives 5 years; 16 MiB | The limits are in the bootstrap job |
 | `kubemoot_scheduler_performance` | What the scheduler observed per model server, model and agent | No, system learning | No expiry; removed when its ModelServer is deleted; 64 MiB | The limits are in the bootstrap job |
 | `kubemoot_model_quality` | How often each model build did each kind of work right, from fitness runs; kept by build, never by server | No, system learning | No expiry; 16 MiB | The limits are in the bootstrap job |
@@ -130,6 +136,24 @@ When the person asks for everything about them across conversations, or the endp
 4. Check your backups of the NATS volumes and your log backend: erasing from NATS does not erase from them.
 
 Shorter retention is the stronger answer: data that has already expired needs no erasure.
+
+
+### A person's facts
+
+To erase every fact a crew kept about one person, without erasing their conversations, use the crew's discussion gateway:
+
+```sh
+# the person erases their own, with the credential they use to talk to the crew
+curl -X DELETE -H "Authorization: Bearer $TOKEN" \
+  "$GATEWAY/api/v1/discussions/<crew>/memory/person"
+
+# an operator who may delete the crew's conversations erases another person's, with a reason
+curl -X DELETE -H "Authorization: Bearer $ADMIN_TOKEN" \
+  -H "Kubemoot-Access-Reason: erasure request 42" \
+  "$GATEWAY/api/v1/discussions/<crew>/memory/person?principal=<principalId>"
+```
+
+The answer is `{"deleted": n}`. A 500 with `"failed": true` means some facts remain: repeat the request. The gateway deletes by the person's key prefix (`<namespace>.<crew>.u.<principalId>.`), so no other person's fact is touched, and checks the prefix is empty before it answers. Without the gateway, `nats kv` can delete the same keys. A crew that verifies no one has no person facts to erase and answers 404. Deleting a conversation also removes the person facts learned in its threads. To export one person's facts first, run `ompi-export --person <principalId>`.
 
 ## Encryption at rest
 

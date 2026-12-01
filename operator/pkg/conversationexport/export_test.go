@@ -486,3 +486,36 @@ func TestNamesThatCleanToTheSameEntryGetDistinctNames(t *testing.T) {
 		t.Errorf("files = %v, want both artifacts under distinct names", keys(files))
 	}
 }
+
+func memoryBodies(files map[string][]byte) string {
+	var all strings.Builder
+	for name, content := range files {
+		if strings.HasPrefix(name, "memory/memories/") {
+			all.Write(content)
+		}
+	}
+	return all.String()
+}
+
+func TestAConversationExportHoldsThePersonFactsItsThreadsTaughtAndNoOthers(t *testing.T) {
+	mem := crewMemory()
+	mem["ns.c.u.aaaa.prefs.style"] = fact("alice likes short answers", thread1)
+	mem["ns.c.u.bbbb.prefs.style"] = fact("bob likes long answers", "th-99") // another conversation
+	mem["ns.c.u.bbbb.prefs.tone"] = fact("bob likes formal tone", "")        // no thread recorded
+	files, _ := exportOne(t, builderWith(fakeSource{convID: fullHeld()}, mem), Options{})
+	bodies := memoryBodies(files)
+	if !strings.Contains(bodies, "alice likes short answers") {
+		t.Error("a person fact learned in this conversation is missing")
+	}
+	if !strings.Contains(bodies, `"person:ns/c/aaaa"`) {
+		t.Errorf("the person fact does not carry its person scope: %s", bodies)
+	}
+	if !strings.Contains(bodies, `"crew:ns/c"`) {
+		t.Error("the crew fact does not carry its crew scope")
+	}
+	for _, leaked := range []string{"bob likes long answers", "bob likes formal tone"} {
+		if strings.Contains(bodies, leaked) {
+			t.Errorf("%q from outside the conversation is in the export", leaked)
+		}
+	}
+}

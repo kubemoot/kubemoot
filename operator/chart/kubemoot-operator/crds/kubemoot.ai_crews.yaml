@@ -632,6 +632,31 @@ spec:
                     format: int32
                     minimum: 1
                     type: integer
+                  personScope:
+                    description: |-
+                      PersonScope lets the crew keep facts about the people it talks to (their
+                      preferences, projects, how they like answers), apart from the crew's own facts about
+                      the cluster and the domain. Off unless the installer turns it on: Kubemoot keeps no
+                      data about a person by default.
+                    properties:
+                      enabled:
+                        default: false
+                        description: |-
+                          Enabled turns person memory on. False or absent keeps nothing about a person, and
+                          removes what was kept.
+                        type: boolean
+                      retention:
+                        default: 30d
+                        description: |-
+                          Retention is how long a fact about a person is kept after it was last written. A fact
+                          written again keeps its place for another window. It is a finite duration of at most 5y.
+                        minLength: 2
+                        pattern: ^(never|([1-9][0-9]*y)?([1-9][0-9]*w)?([1-9][0-9]*d)?([1-9][0-9]*h)?([1-9][0-9]*m)?([1-9][0-9]*s)?)$
+                        type: string
+                        x-kubernetes-validations:
+                        - message: person memory is kept for a finite time
+                          rule: self != 'never'
+                    type: object
                   ttlDays:
                     description: |-
                       TTLDays is deprecated: set retention.memory.purgeUnused instead. When set, it

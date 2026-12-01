@@ -2,7 +2,9 @@ package ai.kubemoot.agent.memory;
 
 import ai.kubemoot.agent.logging.LogContent;
 import ai.kubemoot.agent.config.AgentProperties;
+import ai.kubemoot.agent.nats.CrewScope;
 import ai.kubemoot.agent.nats.NatsConnectionProvider;
+import ai.kubemoot.agent.requester.Principal;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -30,6 +32,16 @@ import java.util.regex.Pattern;
  * learnedAt}}. NATS KV is the existing persistent-state backbone (server
  * state, agent state) — it survives pod restarts and needs no PVC, unlike a
  * file-backed memory server. See tasks/notes/Crew Working Memory.md.
+ *
+ * <h3>Two scopes</h3>
+ * <p><b>Crew scope</b> holds facts about the cluster and the domain; every turn of the crew
+ * recalls them, whoever asks. <b>Person scope</b> holds facts about the person asking, under
+ * {@code <ns>.<crew>.u.<principalId>.<topic>.<key>}. It exists only when the installer turns
+ * it on ({@code Crew.spec.memory.personScope}) and the turn has a verified person. The
+ * runtime takes the person from the turn's verified principal, never from the model's text:
+ * a model chooses the scope of a fact, not whose memory it lands in. A person's facts are
+ * recalled only into that person's turns and expire {@code personRetentionSeconds} after
+ * they were last written.
  *
  * <h3>Two access paths</h3>
  * <ul>
@@ -81,6 +93,22 @@ public class CrewMemoryClient {
     static final Pattern REMEMBER_LINE =
             Pattern.compile("(?m)^\\s*REMEMBER:\\s*([^|]+?)\\s*\\|\\s*([^|]+?)\\s*\\|\\s*(.+?)\\s*$");
 
+    /**
+     * REMEMBER_PERSON: &lt;topic&gt; | &lt;key&gt; | &lt;value&gt; keeps a fact about the person
+     * asking, in person scope. Same grammar as {@link #REMEMBER_LINE}.
+     */
+    static final Pattern REMEMBER_PERSON_LINE =
+            Pattern.compile("(?m)^\\s*REMEMBER_PERSON:\\s*([^|]+?)\\s*\\|\\s*([^|]+?)\\s*\\|\\s*(.+?)\\s*$");
+
+    /** The most facts one person has in one crew; the least recently written go first. */
+    static final int PERSON_MAX_FACTS = 200;
+
+    /** Used when the operator gives no usable person retention: the shortest of the defaults. */
+    private static final long DEFAULT_PERSON_RETENTION_MILLIS = 30L * 24 * 60 * 60 * 1000;
+
+    private static final String HEADING_CREW = "## Crew Working Memory\n";
+    private static final String HEADING_PERSON = "## Facts About The Person Asking\n";
+
     private final NatsConnectionProvider natsProvider;
     private final ObjectMapper objectMapper;
     // Declarative GC/injection policy from Crew.spec.memory (operator → env).
@@ -89,6 +117,8 @@ public class CrewMemoryClient {
     private final int injectLimit;
     private final long ttlMillis;
     private final boolean verifyOnAdd;
+    private final boolean personScopeEnabled;
+    private final long personRetentionMillis;
 
     @Inject
     public CrewMemoryClient(NatsConnectionProvider natsProvider, ObjectMapper objectMapper,
@@ -101,6 +131,9 @@ public class CrewMemoryClient {
         this.injectLimit = mem.injectLimit();
         this.ttlMillis = mem.ttlDays() * 24L * 60L * 60L * 1000L;
         this.verifyOnAdd = mem.verifyOnAdd();
+        this.personScopeEnabled = mem.personScopeEnabled();
+        this.personRetentionMillis = mem.personRetentionSeconds() > 0
+                ? mem.personRetentionSeconds() * 1000L : DEFAULT_PERSON_RETENTION_MILLIS;
     }
 
     /**
@@ -114,21 +147,69 @@ public class CrewMemoryClient {
      *              facts are selected purely by recency.
      */
     public String recallForContext(String query) {
+        return recallForContext(query, null);
+    }
+
+    /**
+     * As {@link #recallForContext(String)}, and, when the crew keeps facts about people and the
+     * principal is a verified person, that person's own facts. Another person's facts are never
+     * read: the person's key prefix is built from this principal's id alone. An anonymous turn
+     * gets crew scope only.
+     */
+    public String recallForContext(String query, Principal principal) {
         if (!enabled || injectLimit <= 0) return "";
         KeyValue kv = bucket();
         if (kv == null) return "";
-        List<Fact> facts = readFacts(kv);
-        if (facts.isEmpty()) return "";
-        // Rank by query relevance first (facts sharing a token with the query),
-        // then by recency. Keeps injection small + targeted even with large
-        // storage — a GPU query surfaces GPU facts, not the whole memory.
-        rankByRelevanceThenRecency(facts, tokens(query));
+        String personId = personScopeEnabled ? verifiedPersonId(principal) : null;
+        List<Fact> crewFacts = readFacts(kv);
+        List<Fact> personFacts = personId == null ? new ArrayList<>() : readPersonFacts(kv, personId);
+        if (crewFacts.isEmpty() && personFacts.isEmpty() && !personScopeEnabled) return "";
+        var qTokens = tokens(query);
         var sb = new StringBuilder();
-        sb.append("## Crew Working Memory\n");
-        sb.append("Facts the crew learned in earlier work. Re-verify a fact that looks stale.\n");
-        appendInjectedFacts(sb, facts, kv);
-        sb.append("\n");
+        appendSection(sb, crewFacts, qTokens, kv, true);
+        appendSection(sb, personFacts, qTokens, kv, false);
+        sb.append(scopeNote(personId != null)).append("\n");
         return sb.toString();
+    }
+
+    /**
+     * One recalled section: the crew's facts or the person's, ranked by relevance to the query
+     * and then recency, under its own heading. Nothing is added for no facts.
+     */
+    private void appendSection(StringBuilder sb, List<Fact> facts, java.util.Set<String> qTokens, KeyValue kv,
+                               boolean crewScope) {
+        if (facts.isEmpty()) return;
+        // Rank by query relevance first (facts sharing a token with the query), then by recency.
+        // Keeps injection small + targeted even with large storage - a GPU query surfaces GPU
+        // facts, not the whole memory.
+        rankByRelevanceThenRecency(facts, qTokens);
+        sb.append(crewScope ? HEADING_CREW : HEADING_PERSON);
+        sb.append(crewScope
+                ? "Facts the crew learned in earlier work. Re-verify a fact that looks stale.\n"
+                : "What this person told the crew earlier. It is shown only in their own conversations.\n");
+        appendInjectedFacts(sb, facts, kv, crewScope);
+        sb.append("\n");
+    }
+
+    /** What each scope is, as plain statements; which one applies depends on the crew and the turn. */
+    private String scopeNote(boolean hasPerson) {
+        if (!personScopeEnabled) {
+            return "This crew does not keep facts about people.";
+        }
+        if (!hasPerson) {
+            return "This conversation has no verified person, so facts about the person asking are not kept.";
+        }
+        return "A REMEMBER: line keeps a fact about the cluster or domain for every asker. "
+                + "A REMEMBER_PERSON: line keeps a fact about the person asking, shown only to them.";
+    }
+
+    /** The principal's id when it is a verified person whose id is usable in a key; otherwise null. */
+    static String verifiedPersonId(Principal principal) {
+        if (principal == null || Principal.KIND_ANONYMOUS.equals(principal.kind())
+                || !CrewScope.validPersonId(principal.id())) {
+            return null;
+        }
+        return principal.id();
     }
 
     /**
@@ -148,7 +229,7 @@ public class CrewMemoryClient {
      * Append up to {@code injectLimit} facts to the system-prompt buffer, touching
      * each (throttled) so LRU keeps facts that are actually used.
      */
-    private void appendInjectedFacts(StringBuilder sb, List<Fact> facts, KeyValue kv) {
+    private void appendInjectedFacts(StringBuilder sb, List<Fact> facts, KeyValue kv, boolean touchOnRead) {
         long now = System.currentTimeMillis();
         int limit = Math.min(injectLimit, facts.size());
         for (int i = 0; i < limit; i++) {
@@ -157,7 +238,7 @@ public class CrewMemoryClient {
               .append(" = ").append(f.value).append("\n");
             // Touch-on-read (throttled): refresh usedAt so LRU keeps facts that
             // are actually used and evicts abandoned ones.
-            if (now - f.usedAtMillis > TOUCH_AFTER.toMillis()) {
+            if (touchOnRead && now - f.usedAtMillis > TOUCH_AFTER.toMillis()) {
                 touch(kv, f);
             }
         }
@@ -209,11 +290,22 @@ public class CrewMemoryClient {
      * taught the crew. A blank thread records none.
      */
     public int persistDirectives(String agentText, String learnedBy, String learnedInThread) {
-        if (!enabled || agentText == null || !agentText.contains("REMEMBER:")) {
+        return persistDirectives(agentText, learnedBy, learnedInThread, null);
+    }
+
+    /**
+     * As above, and persists the {@code REMEMBER_PERSON:} directives in the person scope of
+     * {@code principal}, the verified principal of the turn the text answers. A person fact
+     * is dropped, and logged without its content, when the crew does not keep facts about
+     * people or the principal is not a verified person. The principal comes only from the turn
+     * (the caller of the request), never from the text.
+     */
+    public int persistDirectives(String agentText, String learnedBy, String learnedInThread, Principal principal) {
+        if (!enabled || agentText == null || !hasDirective(agentText)) {
             return 0;
         }
-        Matcher m = REMEMBER_LINE.matcher(agentText);
         int count = 0;
+        Matcher m = REMEMBER_LINE.matcher(agentText);
         while (m.find()) {
             remember(m.group(1), m.group(2), m.group(3), learnedBy, learnedInThread);
             count++;
@@ -221,15 +313,42 @@ public class CrewMemoryClient {
         if (count > 0) {
             log.info("Persisted {} crew-memory fact(s) from {}", count, learnedBy);
         }
-        return count;
+        return count + persistPersonDirectives(agentText, learnedBy, learnedInThread, principal);
+    }
+
+    private int persistPersonDirectives(String agentText, String learnedBy, String thread, Principal principal) {
+        String personId = personScopeEnabled ? verifiedPersonId(principal) : null;
+        int stored = 0;
+        int dropped = 0;
+        Matcher m = REMEMBER_PERSON_LINE.matcher(agentText);
+        while (m.find()) {
+            if (personId == null) {
+                dropped++;
+            } else if (rememberPerson(personId, m.group(1), m.group(2), m.group(3), learnedBy, thread)) {
+                stored++;
+            }
+        }
+        if (dropped > 0) {
+            log.info("Dropped {} person-scope fact(s) from {}: {}", dropped, learnedBy, personScopeEnabled
+                    ? "the turn has no verified person" : "this crew does not keep facts about people");
+        }
+        if (stored > 0) {
+            log.info("Persisted {} person-scope fact(s) from {}", stored, learnedBy);
+        }
+        return stored;
+    }
+
+    private static boolean hasDirective(String text) {
+        return text.contains("REMEMBER:") || text.contains("REMEMBER_PERSON:");
     }
 
     /** The text without its {@code REMEMBER:} lines (control directives, not content). */
     public String stripDirectives(String response) {
-        if (response == null || response.isEmpty() || !response.contains("REMEMBER:")) {
+        if (response == null || response.isEmpty() || !hasDirective(response)) {
             return response;
         }
-        return REMEMBER_LINE.matcher(response).replaceAll("").strip();
+        String crew = REMEMBER_LINE.matcher(response).replaceAll("");
+        return REMEMBER_PERSON_LINE.matcher(crew).replaceAll("").strip();
     }
 
     /**
@@ -273,6 +392,29 @@ public class CrewMemoryClient {
             enforceCap(kv);
         } catch (Exception e) {
             log.debug("Failed to remember {}/{}: {}", topic, key, LogContent.reason(e));
+        }
+    }
+
+    /**
+     * Write one fact into one person's scope: {@code <ns>.<crew>.u.<id>.<topic>.<key>}. The
+     * fact is always rewritten, which renews its retention. The id must be a verified
+     * principal's usable id; callers get it from {@link #verifiedPersonId}. Returns whether it
+     * was stored.
+     */
+    boolean rememberPerson(String personId, String topic, String key, String value, String learnedBy,
+                           String learnedInThread) {
+        if (!enabled || !personScopeEnabled || !CrewScope.validPersonId(personId)) return false;
+        KeyValue kv = bucket();
+        if (kv == null) return false;
+        String nk = natsProvider.scope().personMemoryKey(personId, topic, key);
+        try {
+            String now = Instant.now().toString();
+            kv.put(nk, factJson(value.strip(), learnedBy, learnedInThread, now, now));
+            enforcePersonCap(kv, personId);
+            return true;
+        } catch (Exception e) {
+            log.debug("Failed to remember a person-scope fact: {}", LogContent.reason(e));
+            return false;
         }
     }
 
@@ -327,15 +469,26 @@ public class CrewMemoryClient {
         }
     }
 
+    /** The crew-scope facts: person-scope keys sit under the crew's prefix too and are skipped. */
     private List<Fact> readFacts(KeyValue kv) {
+        CrewScope scope = natsProvider.scope();
+        return readFactsUnder(kv, scope.memoryPrefix(), k -> !scope.isPersonMemoryKey(k), ttlMillis);
+    }
+
+    /** One person's facts, from that person's key prefix only; expired ones are pruned and left out. */
+    private List<Fact> readPersonFacts(KeyValue kv, String personId) {
+        return readFactsUnder(kv, natsProvider.scope().personMemoryPrefix(personId), k -> true, personRetentionMillis);
+    }
+
+    private List<Fact> readFactsUnder(KeyValue kv, String prefix, java.util.function.Predicate<String> keep,
+                                      long ttl) {
         List<Fact> facts = new ArrayList<>();
         if (kv == null) return facts;
-        String prefix = natsProvider.scope().memoryPrefix();
         long now = System.currentTimeMillis();
         try {
             for (String k : ai.kubemoot.agent.nats.KvKeys.list(natsProvider.getConnection(), MEMORY_BUCKET)) {
-                if (k.startsWith(prefix)) {
-                    Fact f = readFact(kv, prefix, k, now);
+                if (k.startsWith(prefix) && keep.test(k)) {
+                    Fact f = readFact(kv, prefix, k, now, ttl);
                     if (f != null) facts.add(f);
                 }
             }
@@ -345,12 +498,23 @@ public class CrewMemoryClient {
         return facts;
     }
 
+    /** Evict a person's least recently written facts above {@link #PERSON_MAX_FACTS}. */
+    private void enforcePersonCap(KeyValue kv, String personId) {
+        List<Fact> facts = readPersonFacts(kv, personId);
+        int over = facts.size() - PERSON_MAX_FACTS;
+        if (over <= 0) return;
+        facts.sort((a, b) -> Long.compare(a.usedAtMillis, b.usedAtMillis));
+        for (int i = 0; i < over; i++) {
+            tryDelete(kv, facts.get(i).natsKey);
+        }
+    }
+
     /**
      * Read and parse a single crew-scoped key into a {@link Fact}. Returns null
      * when the entry is missing/unreadable or has expired (TTL); an expired
      * entry is pruned best-effort before returning null.
      */
-    private Fact readFact(KeyValue kv, String prefix, String k, long now) {
+    private Fact readFact(KeyValue kv, String prefix, String k, long now, long ttl) {
         try {
             var entry = kv.get(k);
             if (entry == null || entry.getValue() == null) return null;
@@ -367,7 +531,7 @@ public class CrewMemoryClient {
             // expired, so prune it and skip. Per-crew (the shared bucket's
             // own TTL can't be per-crew). usedMillis=0 (unparseable) is
             // treated as fresh to avoid deleting on a parse glitch.
-            if (ttlMillis > 0 && usedMillis > 0 && now - usedMillis > ttlMillis) {
+            if (ttl > 0 && usedMillis > 0 && now - usedMillis > ttl) {
                 tryDelete(kv, k);
                 return null;
             }

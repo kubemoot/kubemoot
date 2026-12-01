@@ -36,9 +36,12 @@ const (
 func (r *CrewReconciler) reconcileRetention(crew *kubemootv1alpha1.Crew) {
 	status, reason, message := metav1.ConditionTrue, reasonRetentionValid, "Retention is declared and read."
 	policy, err := retention.Resolve(crew)
+	if _, _, personErr := retention.PersonMemory(crew); err == nil && personErr != nil {
+		err = personErr
+	}
 	switch {
 	case err != nil:
-		status, reason, message = metav1.ConditionFalse, reasonRetentionInvalid, "Nothing is removed until this is fixed: "+err.Error()
+		status, reason, message = metav1.ConditionFalse, reasonRetentionInvalid, "Nothing is removed (and no person memory is kept) until this is fixed: "+err.Error()
 	case len(policy.Warnings) > 0:
 		reason, message = reasonRetentionFinerThanSchedule, strings.Join(policy.Warnings, "; ")
 	}

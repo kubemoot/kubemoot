@@ -42,7 +42,7 @@ obey. See [Why the split matters in a crew](#why-the-split-matters-in-a-crew).
 | Errors and feedback | Tool errors, `failure` signals to the table, and the compute contract's re-prompt | Tool errors are untrusted data; the re-prompt is runtime text |
 | **Memory** | | |
 | Working memory | Within one agent call; across agents, the discussion thread is the crew's shared working state | Untrusted data where it holds peers' words |
-| Long-term memory | Crew memory: facts about the domain, written by `REMEMBER:` lines and injected before each query. Not yet for facts about users | Untrusted data |
+| Long-term memory | Crew memory: facts about the domain, written by `REMEMBER:` lines and injected before each query. Facts about the person asking (`REMEMBER_PERSON:`) are kept only when the installer opts in | Untrusted data |
 | Episodic memory | Not yet. Proposed: past discussions as retrievable episodes in the crew memory design, following the Open Memory Protocol | Not applicable |
 | **Multi-agent** | | |
 | Messages from other agents | The discussion thread, the table: the coordinator's brief and each agent's signals and evidence | Untrusted data |
@@ -205,8 +205,9 @@ the prompt, the tool results so far, and its reasoning. Across the crew, the dis
 thread is the shared working state of the turn (see [Multi-agent](#multi-agent)).
 
 **Long-term memory.** Crew memory holds facts the crew learned about its domain, so it
-stops rediscovering them. It records facts about the domain and the environment. Not yet for
-facts about users. It belongs to the **crew**, not to a single agent, and is configured by
+stops rediscovering them. It records facts about the domain and the environment (crew scope).
+Facts about the person asking (person scope) are kept only when the installer opts in with
+`spec.memory.personScope`; see [Two scopes](../../reference/crew/#two-scopes-the-crews-facts-and-a-persons). It belongs to the **crew**, not to a single agent, and is configured by
 `spec.memory` on the `Crew` resource (the Agent spec has no memory field).
 
 - **Write.** When an agent resolves a durable fact, it ends a line of its answer with
@@ -214,7 +215,8 @@ facts about users. It belongs to the **crew**, not to a single agent, and is con
   and strips the line from the answer the user sees. Only an agent's own text can write
   crew memory, including a line a tooler writes beside a tool call or after its tools ran.
   A `REMEMBER:` line inside a tool result never does, and a tooler's posted tool output
-  is never changed.
+  is never changed. A `REMEMBER_PERSON:` line follows the same rule and is stored under the
+  verified person of the turn, only when the crew opted in.
 - **Storage.** Facts live in the NATS KV bucket `kubemoot_crew_memory` under the key
   `<namespace>.<crew>.<topic>.<key>`. Each value is a JSON record with `value`,
   `learnedBy`, `learnedInThread` (the thread it was learned in, which ties it to a

@@ -74,7 +74,10 @@ func (m *memoryRead) read(b *Builder, scope crewscope.Scope) (crewmemory.ReadRes
 			m.err = errors.New("the crew memory store is not available")
 			return
 		}
-		m.res, m.err = crewmemory.ReadFacts(reader, scope)
+		// Every person's facts are read only to be narrowed to the conversation's threads
+		// (conversationFacts), so the export holds what that conversation taught the crew:
+		// facts about the cluster and facts about the person who asked.
+		m.res, m.err = crewmemory.ReadEveryFact(reader, scope)
 	})
 	return m.res, m.err
 }
