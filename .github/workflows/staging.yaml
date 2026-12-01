@@ -10,10 +10,12 @@
 #   codeql          CodeQL for the chosen languages
 #   sonar           the SonarQube analysis and its quality gate
 #   crew_smoke      the crew-answer smoke test against the cluster: asks a crew real questions
+#   identity        the two-person test on kind: the operator, a crew whose door verifies Dex's
+#                   OIDC ID tokens, and alice and bob who must not see each other's conversations
 # All are selected by default: that is the full run. Every check can be run alone, for a branch
 # or a commit, by turning the others off:
 #   gh workflow run staging.yaml -f ref=agent/x -f codeql=true -f lint=false -f medium_tests=false \
-#     -f long_tests=false -f envtest=false -f fuzz=false -f sonar=false -f crew_smoke=false
+#     -f long_tests=false -f envtest=false -f fuzz=false -f sonar=false -f crew_smoke=false -f identity=false
 # The result is recorded on the commit as a commit status. A full run records "staging", the
 # one Publish Release requires on the commit it publishes (require-staging.sh); a run of only
 # some checks records "staging/partial", which never satisfies the release.
@@ -63,6 +65,10 @@ on:
         description: Crew-answer smoke test on the cluster
         type: boolean
         default: true
+      identity:
+        description: Two-person identity test on kind (Dex, the door, alice and bob)
+        type: boolean
+        default: true
 
 concurrency:
   group: staging-${{ inputs.ref || github.ref }}
@@ -92,7 +98,7 @@ jobs:
       - name: Resolve the commit and the run kind
         id: resolve
         env:
-          SELECTED: ${{ inputs.lint }} ${{ inputs.medium_tests }} ${{ inputs.long_tests }} ${{ inputs.envtest }} ${{ inputs.fuzz }} ${{ inputs.codeql }} ${{ inputs.sonar }} ${{ inputs.crew_smoke }}
+          SELECTED: ${{ inputs.lint }} ${{ inputs.medium_tests }} ${{ inputs.long_tests }} ${{ inputs.envtest }} ${{ inputs.fuzz }} ${{ inputs.codeql }} ${{ inputs.sonar }} ${{ inputs.crew_smoke }} ${{ inputs.identity }}
           LANGUAGES: ${{ inputs.codeql_languages }}
         run: |
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
@@ -331,9 +337,51 @@ jobs:
     with:
       smoke_tier: medium
 
+  # Builds the operator and the discussion gateway from the commit, installs them on kind with the
+  # reference Dex and asserts what the door lets two people see (test/identity/two-person.sh). It
+  # needs no model and no accelerator, so a hosted runner runs it.
+  identity:
+    name: identity
+    needs: plan
+    if: inputs.identity
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: ./.github/actions/setup-go-cached
+        with:
+          go-version-file: operator/go.mod
+
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: 'v3.14.0'
+
+      - name: Install kind
+        uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
+        with:
+          install_only: true
+
+      # Dex's password hashes are bcrypt; htpasswd makes them.
+      - name: Install htpasswd
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends apache2-utils
+
+      - name: Short tests of the identity scripts
+        run: bash test/identity/identity-scripts.test.sh
+
+      - name: Two-person test
+        run: bash test/identity/two-person.sh
+
   # Records the verdict on the commit. A full run records "staging"; a subset "staging/partial".
   record:
-    needs: [plan, operator, go-modules, java, dashboard, chart, release-scripts, shell-tests, fuzz, codeql, sonar, crew-smoke]
+    needs: [plan, operator, go-modules, java, dashboard, chart, release-scripts, shell-tests, fuzz, codeql, sonar, crew-smoke, identity]
     if: always()
     runs-on: ubuntu-latest
     permissions:
