@@ -205,6 +205,24 @@ func TestFromEnvGivesAConnectedAccountRuleItsBroker(t *testing.T) {
 
 const leaseAnswerBody = `{"token":"secret-access-token","expiresAt":"2030-01-01T00:00:00Z","tokenHosts":["api.example.org"]}`
 
+func TestBrokerLeaseReadsTheGrantedScopesWhenTheBrokerSaysThem(t *testing.T) {
+	scoped := func(body string) AccountLease {
+		b, _ := brokerServer(t, func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(body)) })
+		l, err := b.Lease(context.Background(), "person-7", libraryName)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return l
+	}
+	with := scoped(`{"token":"t","expiresAt":"2030-01-01T00:00:00Z","tokenHosts":["h"],"scopes":["openid","expert"]}`)
+	if len(with.Scopes) != 2 || with.Scopes[1] != "expert" {
+		t.Fatalf("scopes %v", with.Scopes)
+	}
+	if without := scoped(leaseAnswerBody); len(without.Scopes) != 0 {
+		t.Fatalf("a broker that names none leaves none: %v", without.Scopes)
+	}
+}
+
 func TestBrokerLeaseAsksForThePersonAndAccountAndReadsTheToken(t *testing.T) {
 	var gotAuth, gotPath string
 	var gotBody map[string]string

@@ -78,6 +78,8 @@ type leaseAnswer struct {
 	Token      string   `json:"token"`
 	ExpiresAt  string   `json:"expiresAt"`
 	TokenHosts []string `json:"tokenHosts"`
+	// Scopes are the scopes the person's connection was granted; absent when none are known.
+	Scopes []string `json:"scopes,omitempty"`
 }
 
 type reasonAnswer struct {
@@ -104,6 +106,7 @@ func (a *AccountBroker) lease(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		writeBrokerJSON(w, http.StatusOK, leaseAnswer{
 			Token: l.Token, ExpiresAt: l.ExpiresAt.UTC().Format(time.RFC3339), TokenHosts: l.TokenHosts,
+			Scopes: l.Scopes,
 		})
 	}
 }

@@ -33,12 +33,15 @@ const (
 	refreshPoll = 100 * time.Millisecond
 )
 
-// Lease is what the broker hands a caller for one use: the token, when it ends, and the hosts
-// it may be sent to. The caller uses it once and drops it.
+// Lease is what the broker hands a caller for one use: the token, when it ends, the hosts
+// it may be sent to, and the scopes the person granted. The caller uses it once and drops it.
 type Lease struct {
 	Token      string
 	ExpiresAt  time.Time
 	TokenHosts []string
+	// Scopes are the OAuth scopes the person's connection was granted, which a server's tool
+	// requirements are checked against.
+	Scopes []string
 }
 
 // LeaseError is a refusal with the reason the gateways share.
@@ -172,7 +175,9 @@ func (b *Broker) refusal(tok Token, crew string) string {
 }
 
 func leaseOf(tok Token, d Declaration) Lease {
-	return Lease{Token: tok.Access, ExpiresAt: tok.AccessExpires, TokenHosts: d.TokenHosts}
+	return Lease{
+		Token: tok.Access, ExpiresAt: tok.AccessExpires, TokenHosts: d.TokenHosts, Scopes: slices.Clone(tok.Scopes),
+	}
 }
 
 func contains(list []string, s string) bool { return slices.Contains(list, s) }
