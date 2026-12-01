@@ -134,7 +134,9 @@ class McpClientManagerBackoffTest {
 
         backend = startBackend(port);
         awaitTrue("the session is open again", () -> call(server).error() == null);
-        assertEquals(ServerStatus.CONNECTED, manager.getServer(server.id()).status());
+        // The call is answered once the new session is open; the status turns CONNECTED when the
+        // tools have been re-listed on it, which follows in the background.
+        awaitTrue("the server is connected again", () -> manager.getServer(server.id()).status() == ServerStatus.CONNECTED);
     }
 
     @Test
