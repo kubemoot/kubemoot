@@ -1,0 +1,95 @@
+# Reference identity provider for kind: Dex, one Deployment and one Service.
+#
+# Kubemoot ships no identity provider. An install brings any OpenID Connect provider and names
+# it in a Crew's spec.discussion.access.oidc. Dex is the reference one: CI's identity tests use
+# it, and docs/concepts/who-is-asking.md shows its settings. install-dex.sh creates the three
+# Secrets this file mounts (dex-config, dex-tls, dex-env) and applies it.
+#
+# The image is pinned by digest (Dex v2.46.1). Update the tag and the digest together, from the
+# release page https://github.com/dexidp/dex/releases and `crane digest <image>:<tag>`.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: dex
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: dex
+  namespace: dex
+  labels:
+    app.kubernetes.io/name: dex
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: dex
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: dex
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: dex
+          image: ghcr.io/dexidp/dex:v2.46.1@sha256:65b72ca0f4b0bf6d4ada84ec21da8851782563404ac7b8f926923d27ceced9ab
+          args: ["dex", "serve", "/etc/dex/config.yaml"]
+          envFrom:
+            - secretRef:
+                name: dex-env
+          ports:
+            - name: https
+              containerPort: 5556
+          readinessProbe:
+            httpGet:
+              path: /dex/healthz
+              port: https
+              scheme: HTTPS
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 128Mi
+          volumeMounts:
+            - name: config
+              mountPath: /etc/dex
+              readOnly: true
+            - name: tls
+              mountPath: /etc/dex-tls
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        # Dex writes a working copy of its configuration to /tmp.
+        - name: tmp
+          emptyDir: {}
+        - name: config
+          secret:
+            secretName: dex-config
+        - name: tls
+          secret:
+            secretName: dex-tls
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: dex
+  namespace: dex
+spec:
+  selector:
+    app.kubernetes.io/name: dex
+  ports:
+    - name: https
+      port: 5556
+      targetPort: https
