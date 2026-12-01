@@ -22,6 +22,7 @@ final class ChunkLabel {
     /** The characters that break a line or hide text; a link is never built from a value that holds one. */
     private static final Pattern LINE_BREAKING = Pattern.compile("[\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]");
     private static final String ELLIPSIS = "...";
+    private static final String DOCUMENT = "Document: ";
 
     private ChunkLabel() {}
 
@@ -30,13 +31,13 @@ final class ChunkLabel {
         if (metadata == null || metadata.isEmpty()) return "";
         String filePath = text(metadata, "file_path");
         String address = webUrl(filePath, false);
-        if (!address.isEmpty()) return "Document: " + clip(address, MAX_LINK_CHARS);
+        if (!address.isEmpty()) return DOCUMENT + clip(address, MAX_LINK_CHARS);
         // Same order as the query services' source_path, without their last resort "source": that is
         // only the loader type ("git", "url"), which names no document.
         String path = clip(filePath.isEmpty() ? firstText(metadata, "key", "full_tool_name") : filePath, MAX_PATH_CHARS);
         if (path.isEmpty()) return "";
         String link = gitLink(metadata);
-        return link.isEmpty() ? "Document: " + path : "Document: " + path + " (" + link + ")";
+        return link.isEmpty() ? DOCUMENT + path : DOCUMENT + path + " (" + link + ")";
     }
 
     /** A web link to a git document at the indexed branch, or to its repository when the branch or path is unknown. */
