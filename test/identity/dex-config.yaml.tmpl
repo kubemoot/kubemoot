@@ -28,12 +28,13 @@ staticClients:
     secretEnv: DOOR_CLIENT_SECRET
     redirectURIs:
       - http://127.0.0.1:5555/callback
-    # kmctl and CrewForge sign a person in as their own public clients, so the ID token they get
-    # would name themselves as its audience. Trusting them lets each ask for a token that names
-    # the door instead (the scope audience:server:client_id:@DOOR_CLIENT@), which the door requires.
+    # kmctl, CrewForge and the Homelab Pilot web server sign a person in as their own clients, so the
+    # ID token they get would name themselves as its audience. Trusting them lets each ask for a token
+    # that names the door instead (the scope audience:server:client_id:@DOOR_CLIENT@), which the door requires.
     trustedPeers:
       - @KMCTL_CLIENT@
       - @CREWFORGE_CLIENT@
+      - @PILOT_CLIENT@
   # kmctl and CrewForge: public clients (no secret; PKCE protects the code). They list no
   # redirectURIs on purpose: Dex allows http://127.0.0.1 or http://localhost on any port and path
   # only for a public client with none, and a client that lists any is matched exactly, so a
@@ -44,6 +45,13 @@ staticClients:
   - id: @CREWFORGE_CLIENT@
     name: CrewForge
     public: true
+  # The Homelab Pilot web server: a confidential client (its server holds the secret), so it lists
+  # its one redirect URI, and Dex matches it exactly. The browser never sees the secret or a token.
+  - id: @PILOT_CLIENT@
+    name: Homelab Pilot
+    secretEnv: PILOT_CLIENT_SECRET
+    redirectURIs:
+      - @PILOT_REDIRECT_URI@
   # Another client of the same Dex. A token it issues is for another audience and the door
   # refuses it.
   - id: @OTHER_CLIENT@

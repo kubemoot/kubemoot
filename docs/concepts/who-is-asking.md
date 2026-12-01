@@ -107,7 +107,7 @@ A caller that talks to a crew on its own behalf (the dashboard, the fitness runn
 
 ### The reference setup: Dex on kind
 
-Dex is the reference provider: the identity tests in CI use it and so can you. `test/identity/` in the repository holds a Dex Deployment pinned by image digest, served over HTTPS with a certificate authority made for the run, a static password database with two users (alice and bob; their passwords are generated when you install, never committed), a client for the door and public clients for kmctl and CrewForge:
+Dex is the reference provider: the identity tests in CI use it and so can you. `test/identity/` in the repository holds a Dex Deployment pinned by image digest, served over HTTPS with a certificate authority made for the run, a static password database with two users (alice and bob; their passwords are generated when you install, never committed), a client for the door, public clients for kmctl and CrewForge, and a confidential client for the Homelab Pilot web server:
 
 ```bash
 kind create cluster --name identity
@@ -134,16 +134,33 @@ In Dex, the reference setup does both in `test/identity/dex-config.yaml.tmpl`:
 staticClients:
   - id: kubemoot-door          # the crew's oidc.audience
     secretEnv: DOOR_CLIENT_SECRET
-    trustedPeers: [kmctl, crewforge]
+    trustedPeers: [kmctl, crewforge, homelab-pilot]
   - id: kmctl
     public: true            # no redirectURIs: any loopback port is allowed
   - id: crewforge
     public: true
+  - id: homelab-pilot       # a web server: confidential, one exact redirect URI
+    secretEnv: PILOT_CLIENT_SECRET
+    redirectURIs:
+      - http://localhost:3000/pilot/auth/callback
 ```
 
 An issuer without the cross-client scope can still work: set the crew's `oidc.audience` to kmctl's own client id. kmctl asks for the scope only when its client id differs from the audience.
 
 `two-person.sh` checks the result: a token from the kmctl client with kmctl's scopes is accepted by the door, is the same principal as the same person's token from the door's client, and a token from the kmctl client without the cross-client scope is refused. It gets the token with the password grant on the kmctl client, as it does for alice and bob: the browser flow itself is covered by kmctl's own tests.
+
+### Signing in through a web server
+
+A web server that asks a crew for people, such as Homelab Pilot, signs them in on the server's side and sends each person's ID token to the crew's door as `Authorization: Bearer`. It is a confidential client: it holds a client secret in a Kubernetes Secret, runs the authorization code flow with PKCE, state and nonce, and the issuer redirects the browser back to one fixed address on the web server (`<publicURL>/auth/callback`). The browser holds only an opaque session cookie (HttpOnly, SameSite=Lax, Secure over https). The ID token and the refresh token stay in the web server's memory, with an expiry, so a restart signs everyone out and no database holds them. The web server renews the token with the refresh token before it expires and forgets it when the person signs out.
+
+The web server reads the issuer, the audience and the CA bundle from the chosen crew's `oidc` block, so a sign-in is per issuer and door audience, and it asks the issuer for the same scopes as kmctl: `openid profile email groups offline_access`, plus `audience:server:client_id:<audience>` when its client id is not the crew's `audience`. A crew with no `oidc` block is asked with the web server's own ServiceAccount token. The person's token goes only to the crew's door: the web server's own reads of the cluster, and the crew's access to Kubernetes, keep their ServiceAccounts, and the person never becomes a Kubernetes caller. The web server presents its client secret only to an issuer its installer listed, so a Crew that names another issuer cannot collect it.
+
+**What an installer adds to the identity provider.** Two things:
+
+1. A confidential client for the web server (id `homelab-pilot`) with a generated secret, which goes into a Secret the chart reads, and its one redirect URI listed exactly. In Dex a client that lists `redirectURIs` is matched exactly, so list the address the web server is reached at plus `/auth/callback`.
+2. Trust from the door's client to the web server's, as for kmctl: add the client to the door client's `trustedPeers`. When the web server's client id is the crew's `audience`, this is not needed.
+
+The reference setup does both in `test/identity/dex-config.yaml.tmpl` (shown above), and `two-person.sh` checks the result the same way as for kmctl: a token from the web server's client with the cross-client scope is accepted by the door as the same principal as the same person's token from the door's client, and one without the scope is refused. The browser flow itself is covered by the web server's own tests against a fake issuer. The setup on the web server's side is in its chart README, under "Signing people in".
 
 ## A door that signs people in
 
