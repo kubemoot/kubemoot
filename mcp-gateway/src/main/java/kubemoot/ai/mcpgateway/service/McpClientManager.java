@@ -30,6 +30,7 @@ import kubemoot.ai.mcpgateway.model.ServerRegistration.ServerStatus;
 import kubemoot.ai.mcpgateway.model.ToolInfo;
 import kubemoot.ai.mcpgateway.model.ToolOverride;
 
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -90,6 +91,7 @@ public class McpClientManager {
     // Servers whose tools/call carries the asking person's own token (mode Required), by server ID
     private final Map<String, CallerCredentialConfig> callerCredentials = new ConcurrentHashMap<>();
     private final CallerCredentialCaller callerCredentialCaller;
+    private final PersonToolLists personToolLists;
     // Streamable-HTTP path per server ID, when the registered URL already ends in /mcp
     private final Map<String, String> mcpPaths = new ConcurrentHashMap<>();
     private final Map<String, List<ToolInfo>> serverTools = new ConcurrentHashMap<>();
@@ -120,6 +122,8 @@ public class McpClientManager {
         this.webClientBuilder = webClientBuilder;
         this.objectMapper = objectMapper;
         this.callerCredentialCaller = new CallerCredentialCaller(properties, webClientBuilder, objectMapper);
+        this.personToolLists = new PersonToolLists(properties.getPersonTools(), callerCredentialCaller,
+            Clock.systemUTC());
     }
 
     @PostConstruct
@@ -439,6 +443,7 @@ public class McpClientManager {
         clients.remove(serverId);
         credentials.remove(serverId);
         callerCredentials.remove(serverId);
+        personToolLists.evictServer(serverId);
         mcpPaths.remove(serverId);
         serverTools.remove(serverId);
         serverOverrides.remove(serverId);
@@ -478,10 +483,47 @@ public class McpClientManager {
             .toList();
     }
 
-    /** The server's tools as agents see them: upstream tools with description overrides applied. */
+    /**
+     * The server's tools as agents see them: upstream tools with description overrides applied. A
+     * tool of a server whose calls carry the person's credential is marked {@code perPerson}: this
+     * shared list does not say whether a given person may use it (see {@link #getToolsFor}).
+     */
     public List<ToolInfo> getToolsForServer(String serverId) {
-        return ToolOverrides.apply(serverTools.getOrDefault(serverId, Collections.emptyList()),
+        List<ToolInfo> tools = ToolOverrides.apply(serverTools.getOrDefault(serverId, Collections.emptyList()),
             serverOverrides.get(serverId));
+        return listsPerPerson(serverId) ? tools.stream().map(ToolInfo::asPerPerson).toList() : tools;
+    }
+
+    private boolean listsPerPerson(String serverId) {
+        CallerCredentialConfig config = callerCredentials.get(serverId);
+        return config != null && config.required();
+    }
+
+    /**
+     * The tools one person may use: every server's tools, except that for a server whose calls
+     * carry the person's credential, only the tools that server offers that person's own token
+     * (see {@link PersonToolLists}), less any the MCPServer declares need scopes the person's
+     * connection lacks. A person with no token, or one the service refuses, gets none of that
+     * server's tools; the shared list is never used in their place. The person is the one the
+     * credential broker verifies for the conversation, not anyone the request names.
+     */
+    public Mono<List<ToolInfo>> getToolsFor(CallerIdentity who) {
+        return Flux.fromIterable(List.copyOf(serverTools.keySet()))
+            .flatMapSequential(id -> toolsOfServerFor(id, who))
+            .collectList();
+    }
+
+    private Flux<ToolInfo> toolsOfServerFor(String serverId, CallerIdentity who) {
+        List<ToolInfo> shared = ToolOverrides.apply(serverTools.getOrDefault(serverId, Collections.emptyList()),
+            serverOverrides.get(serverId));
+        CallerCredentialConfig config = callerCredentials.get(serverId);
+        ServerRegistration server = servers.get(serverId);
+        if (config == null || !config.required() || server == null) {
+            return Flux.fromIterable(shared);
+        }
+        return personToolLists.allowedTools(serverId, callEndpoint(server), config, who)
+            .flatMapMany(allowed -> Flux.fromIterable(shared.stream()
+                .filter(tool -> allowed.contains(tool.name())).toList()));
     }
 
     /**
@@ -1122,10 +1164,14 @@ public class McpClientManager {
     }
 
     private void setCallerCredential(String serverId, CallerCredentialConfig config) {
+        CallerCredentialConfig previous;
         if (config != null && (config.required() || config.relayContext())) {
-            callerCredentials.put(serverId, config);
+            previous = callerCredentials.put(serverId, config);
         } else {
-            callerCredentials.remove(serverId);
+            previous = callerCredentials.remove(serverId);
+        }
+        if (previous != null && !previous.equals(config)) {
+            personToolLists.evictServer(serverId);
         }
     }
 

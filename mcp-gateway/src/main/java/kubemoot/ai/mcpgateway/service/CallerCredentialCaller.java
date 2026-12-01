@@ -19,8 +19,10 @@ import java.net.URI;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
@@ -68,6 +70,18 @@ public class CallerCredentialCaller {
 
     private record Failed(String text) implements Outcome { }
 
+    /** What listing a server's tools with one person's token came to. */
+    sealed interface Listing permits Listed, NoAccess, ListFailed { }
+
+    /** The names of the tools the server offers this person. */
+    record Listed(Set<String> names) implements Listing { }
+
+    /** Every endpoint refused the person's token: the person has none of this server's tools. */
+    record NoAccess() implements Listing { }
+
+    /** No endpoint could say, for a reason other than a refusal (an error, a timeout, a reply that did not parse). */
+    record ListFailed() implements Listing { }
+
     /** What the first endpoint answered when a later one is tried: a refusal text, or a rejected sign-in. */
     private record Earlier(String text, boolean signIn, int status, String where) { }
 
@@ -103,6 +117,62 @@ public class CallerCredentialCaller {
         });
     }
 
+    /** The lease client this caller uses, so a listing for a person asks the broker the same way a call does. */
+    CredentialLeaseClient leases() {
+        return leases;
+    }
+
+    /**
+     * Asks the server's own endpoint which tools it offers the person whose token {@code granted}
+     * is, and on a 401 or 403 asks each fallback endpoint in turn, as a call would. The answer
+     * is the first endpoint's list that is given. When every endpoint refuses the token, the
+     * person has none of the server's tools: never the list the server gives anyone else. An
+     * endpoint that fails some other way ends the question with {@link ListFailed}, so a fallback's
+     * shorter list is not taken for the person's.
+     */
+    Mono<Listing> listTools(String primaryUrl, CallerCredentialConfig config, CredentialLeaseClient.Granted granted) {
+        return listAt(endpoints(primaryUrl, config), 0, granted, config);
+    }
+
+    private Mono<Listing> listAt(List<String> urls, int index, CredentialLeaseClient.Granted granted,
+                                 CallerCredentialConfig config) {
+        McpMessage request = McpMessage.request(1, "tools/list", Map.of());
+        return attempt(urls.get(index), granted, request, config)
+            .flatMap(outcome -> {
+                boolean refused = isRefusal(outcome);
+                if (refused && index + 1 < urls.size()) {
+                    return listAt(urls, index + 1, granted, config);
+                }
+                return Mono.just(listingOf(outcome, refused));
+            });
+    }
+
+    private static Listing listingOf(Outcome outcome, boolean refused) {
+        if (refused) {
+            return new NoAccess();
+        }
+        if (outcome instanceof Replied replied) {
+            Set<String> names = toolNames(replied.message());
+            return names == null ? new ListFailed() : new Listed(names);
+        }
+        return new ListFailed();
+    }
+
+    /** The tool names in a {@code tools/list} reply; null when the reply is an error or holds no list. */
+    private static Set<String> toolNames(McpMessage message) {
+        if (message.error() != null || !(message.result() instanceof Map<?, ?> result)
+            || !(result.get("tools") instanceof List<?> tools)) {
+            return null;
+        }
+        Set<String> names = new LinkedHashSet<>();
+        for (Object tool : tools) {
+            if (tool instanceof Map<?, ?> entry && entry.get("name") instanceof String name && !name.isBlank()) {
+                names.add(name);
+            }
+        }
+        return names;
+    }
+
     private static List<String> endpoints(String primaryUrl, CallerCredentialConfig config) {
         var all = new ArrayList<String>();
         all.add(primaryUrl);
@@ -112,11 +182,7 @@ public class CallerCredentialCaller {
 
     private Mono<McpMessage> tryEndpoints(List<String> urls, int index, CredentialLeaseClient.Granted granted,
                                           McpMessage request, CallerCredentialConfig config, Earlier first) {
-        return callOne(urls.get(index), granted, request, config)
-            .onErrorResume(e -> {
-                log.warn("Call with a person's token failed: {}", e.getClass().getSimpleName());
-                return Mono.just(new Failed("The server could not be reached. Ask again."));
-            })
+        return attempt(urls.get(index), granted, request, config)
             .flatMap(outcome -> {
                 Earlier earlier = first == null ? earlierOf(outcome, config) : first;
                 if (index + 1 < urls.size() && movesOn(outcome, index, earlier)) {
@@ -124,6 +190,21 @@ public class CallerCredentialCaller {
                 }
                 return Mono.just(finish(outcome, index, request, config, earlier));
             });
+    }
+
+    /** One call at one endpoint; a failure to reach it is an outcome, never an error signal. */
+    private Mono<Outcome> attempt(String url, CredentialLeaseClient.Granted granted, McpMessage request,
+                                  CallerCredentialConfig config) {
+        return callOne(url, granted, request, config)
+            .onErrorResume(e -> {
+                log.warn("Call with a person's token failed: {}", e.getClass().getSimpleName());
+                return Mono.just(new Failed("The server could not be reached. Ask again."));
+            });
+    }
+
+    /** The endpoint refused the person's token (403), or rejected it (401): the next endpoint may accept it. */
+    private static boolean isRefusal(Outcome outcome) {
+        return outcome instanceof Refused || outcome instanceof Rejected;
     }
 
     /** The first endpoint's refusal or rejection, kept in case a later endpoint cannot answer either. */
@@ -141,8 +222,7 @@ public class CallerCredentialCaller {
      * issuers signed, so a 401 at the primary does not yet say the person's sign-in is bad.
      */
     private static boolean movesOn(Outcome outcome, int index, Earlier earlier) {
-        return outcome instanceof Refused || outcome instanceof Rejected
-            || unknownToolOnFallback(outcome, index, earlier);
+        return isRefusal(outcome) || unknownToolOnFallback(outcome, index, earlier);
     }
 
     private static boolean unknownToolOnFallback(Outcome outcome, int index, Earlier earlier) {

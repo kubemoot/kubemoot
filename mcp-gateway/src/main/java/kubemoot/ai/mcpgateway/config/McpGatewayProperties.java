@@ -17,6 +17,7 @@ public class McpGatewayProperties {
     private Connections connections = new Connections();
     private Reconnect reconnect = new Reconnect();
     private CredentialBroker credentialBroker = new CredentialBroker();
+    private PersonTools personTools = new PersonTools();
     /**
      * Safety net: a connected server whose tool list is older than this is re-listed when
      * the operator next re-registers it. The primary signals are a lost session and the
@@ -55,6 +56,14 @@ public class McpGatewayProperties {
 
     public void setToolListMaxAge(Duration toolListMaxAge) {
         this.toolListMaxAge = toolListMaxAge;
+    }
+
+    public PersonTools getPersonTools() {
+        return personTools;
+    }
+
+    public void setPersonTools(PersonTools personTools) {
+        this.personTools = personTools;
     }
 
     public CredentialBroker getCredentialBroker() {
@@ -244,6 +253,44 @@ public class McpGatewayProperties {
 
         public void setCallTimeout(Duration callTimeout) {
             this.callTimeout = callTimeout;
+        }
+    }
+
+    /**
+     * How long the gateway remembers which tools a server offers one person, and how many such
+     * answers it keeps. An answer is refreshed in the background once half the time has passed,
+     * is dropped at the time, and is dropped at once when the person's token changes or ends.
+     */
+    public static class PersonTools {
+        private Duration ttl = Duration.ofMinutes(5);
+        private int maxEntries = 1000;
+
+        /** Fails startup with the name of the offending key when a limit is not positive. */
+        public void validate() {
+            if (ttl == null || ttl.isNegative() || ttl.isZero()) {
+                throw new IllegalStateException("mcp.gateway.person-tools.ttl must be a positive duration,"
+                    + " for example 5m, but is " + ttl);
+            }
+            if (maxEntries < 1) {
+                throw new IllegalStateException("mcp.gateway.person-tools.max-entries must be at least 1, but is "
+                    + maxEntries);
+            }
+        }
+
+        public Duration getTtl() {
+            return ttl;
+        }
+
+        public void setTtl(Duration ttl) {
+            this.ttl = ttl;
+        }
+
+        public int getMaxEntries() {
+            return maxEntries;
+        }
+
+        public void setMaxEntries(int maxEntries) {
+            this.maxEntries = maxEntries;
         }
     }
 

@@ -25,6 +25,8 @@ import java.util.regex.Pattern;
  *                     {@code _meta}, for a tool server that calls back through the gateway
  * @param connectedAccount the name of the crew's connected account whose token the person's call
  *                     carries, in place of a verifier; in mode {@code Required} exactly one of the two is set
+ * @param toolRequirements per tool, the scopes a person's connected account must have been granted for
+ *                     the tool to be offered to them; only with a connected account
  */
 public record CallerCredentialConfig(
     Mode mode,
@@ -33,7 +35,8 @@ public record CallerCredentialConfig(
     String accountName,
     List<String> onForbidden,
     boolean relayContext,
-    String connectedAccount
+    String connectedAccount,
+    List<ToolRequirement> toolRequirements
 ) {
     public enum Mode {
         @JsonProperty("Off") OFF,
@@ -42,15 +45,21 @@ public record CallerCredentialConfig(
 
     /** The default: the server's own credential, nothing per person. */
     public static final CallerCredentialConfig OFF =
-        new CallerCredentialConfig(Mode.OFF, null, null, null, List.of(), false, null);
+        new CallerCredentialConfig(Mode.OFF, null, null, null, List.of(), false, null, List.of());
 
     private static final Pattern DNS_LABEL = Pattern.compile("[a-z0-9]([-a-z0-9]*[a-z0-9])?");
     private static final int MAX_FALLBACKS = 4;
 
+    /** A configuration with no declared tool requirements. */
+    public CallerCredentialConfig(Mode mode, String leaseUrl, String verifier, String accountName,
+                                  List<String> onForbidden, boolean relayContext, String connectedAccount) {
+        this(mode, leaseUrl, verifier, accountName, onForbidden, relayContext, connectedAccount, List.of());
+    }
+
     /** A configuration that takes its token from a verifier, or from none. */
     public CallerCredentialConfig(Mode mode, String leaseUrl, String verifier, String accountName,
                                   List<String> onForbidden, boolean relayContext) {
-        this(mode, leaseUrl, verifier, accountName, onForbidden, relayContext, null);
+        this(mode, leaseUrl, verifier, accountName, onForbidden, relayContext, null, List.of());
     }
 
     @JsonCreator
@@ -61,8 +70,10 @@ public record CallerCredentialConfig(
             @JsonProperty("accountName") String accountName,
             @JsonProperty("onForbidden") List<String> onForbidden,
             @JsonProperty("relayContext") Boolean relayContext,
-            @JsonProperty("account") String connectedAccount) {
-        this(mode, leaseUrl, verifier, accountName, onForbidden, Boolean.TRUE.equals(relayContext), connectedAccount);
+            @JsonProperty("account") String connectedAccount,
+            @JsonProperty("toolRequirements") List<ToolRequirement> toolRequirements) {
+        this(mode, leaseUrl, verifier, accountName, onForbidden, Boolean.TRUE.equals(relayContext), connectedAccount,
+            toolRequirements);
     }
 
     public CallerCredentialConfig {
@@ -72,6 +83,10 @@ public record CallerCredentialConfig(
         verifier = blankToNull(verifier);
         accountName = blankToNull(accountName);
         connectedAccount = blankToNull(connectedAccount);
+        toolRequirements = toolRequirements == null ? List.of() : List.copyOf(toolRequirements);
+        if (!toolRequirements.isEmpty() && (mode != Mode.REQUIRED || connectedAccount == null)) {
+            throw new IllegalArgumentException("callerCredential.toolRequirements needs mode Required with an account");
+        }
         if (mode == Mode.REQUIRED) {
             requireOneSource(verifier, connectedAccount);
             if (leaseUrl != null) {
