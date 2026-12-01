@@ -34,8 +34,10 @@ const (
 )
 
 // FuzzParseScenarioQuality feeds arbitrary judge-crew output (model text, so
-// untrusted) to the verdict parser. A parsed quality must be a finite score in
-// 0-100, and parsing must be deterministic.
+// untrusted) through the path the operator runs: parseVerdict, then
+// assignAnswerScores over the run's own iterations. The iterations never come
+// from the model, so a verdict's "total" cannot size an allocation. Every answer
+// score and their mean must be finite in 0-100, and both steps deterministic.
 func FuzzParseScenarioQuality(f *testing.F) {
 	for _, s := range []string{
 		`{"scores":[{"index":0,"score":1.0,"fabrication":false},{"index":1,"score":0.5,"fabrication":false}],"total":2}`,
@@ -49,14 +51,30 @@ func FuzzParseScenarioQuality(f *testing.F) {
 	} {
 		f.Add(s)
 	}
+	iterations := []int{1, 2, 3}
 	f.Fuzz(func(t *testing.T, synthesis string) {
-		q, reason, err := parseScenarioQuality(synthesis)
-		q2, reason2, err2 := parseScenarioQuality(synthesis)
-		if q != q2 || reason != reason2 || (err == nil) != (err2 == nil) {
-			t.Fatalf("not deterministic: (%v, %q, %v) then (%v, %q, %v)", q, reason, err, q2, reason2, err2)
+		bv, err := parseVerdict(synthesis)
+		_, err2 := parseVerdict(synthesis)
+		if (err == nil) != (err2 == nil) {
+			t.Fatalf("parseVerdict not deterministic for %q: %v then %v", synthesis, err, err2)
 		}
-		if err == nil && (math.IsNaN(q) || q < 0 || q > 100) {
-			t.Fatalf("quality %v outside 0-100 for %q", q, synthesis)
+		if err != nil {
+			return
+		}
+		recs := assignAnswerScores(bv, iterations)
+		if !reflect.DeepEqual(recs, assignAnswerScores(bv, iterations)) {
+			t.Fatalf("assignAnswerScores not deterministic for %q", synthesis)
+		}
+		if len(recs) != len(iterations) {
+			t.Fatalf("%d records for %d iterations from %q", len(recs), len(iterations), synthesis)
+		}
+		for _, r := range recs {
+			if math.IsNaN(r.Score) || r.Score < 0 || r.Score > 100 {
+				t.Fatalf("answer score %v outside 0-100 for %q", r.Score, synthesis)
+			}
+		}
+		if m := answersMean(recs); math.IsNaN(m) || m < 0 || m > 100 {
+			t.Fatalf("mean %v outside 0-100 for %q", m, synthesis)
 		}
 	})
 }
