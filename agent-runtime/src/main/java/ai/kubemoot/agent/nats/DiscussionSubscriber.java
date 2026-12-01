@@ -756,34 +756,31 @@ public class DiscussionSubscriber {
                 threadId, contextList.size());
     }
 
-    // Template from config + agent identity + tools, rebuilt when the tool list changes
-    private String triagePromptBase;
-    private String triagePromptTools;
-
-    private String buildTriagePrompt(String threadId) {
-        var toolNames = chatService.getToolNames();
+    /**
+     * The triage prompt: the config template with the agent's identity and the tools the thread's
+     * caller may use. Built for each call, never kept between calls: the tool names are one person's, and a
+     * prompt shared across threads would put one person's tool names in another person's triage.
+     */
+    String buildTriagePrompt(String threadId) {
+        var toolNames = chatService.getToolNames(callerFor(threadId));
         String toolList = toolNames.isEmpty() ? "(none)" : String.join(", ", toolNames);
-        if (triagePromptBase == null || !toolList.equals(triagePromptTools)) {
-            triagePromptTools = toolList;
-            String template = properties.discuss().triagePrompt().orElse(DEFAULT_TRIAGE_TEMPLATE);
+        String template = properties.discuss().triagePrompt().orElse(DEFAULT_TRIAGE_TEMPLATE);
 
-            String description = properties.agentDescription();
-            if (description == null || description.isEmpty()) {
-                description = "(no description)";
-            }
-
-            triagePromptBase = template
-                    .replace("{agent_name}", properties.agentName())
-                    .replace("{agent_description}", description)
-                    .replace("{tool_names}", toolList);
+        String description = properties.agentDescription();
+        if (description == null || description.isEmpty()) {
+            description = "(no description)";
         }
 
-        // Advisory technologies are per-thread — substitute at call time
+        // Advisory technologies are per-thread
         var technologies = threadTechnologies.get(threadId);
         String techList = (technologies != null && !technologies.isEmpty())
                 ? String.join(", ", technologies) : "(not yet determined)";
 
-        return triagePromptBase.replace("{advisory_technologies}", techList);
+        return template
+                .replace("{agent_name}", properties.agentName())
+                .replace("{agent_description}", description)
+                .replace("{tool_names}", toolList)
+                .replace("{advisory_technologies}", techList);
     }
 
     private static final String DEFAULT_TRIAGE_TEMPLATE = """

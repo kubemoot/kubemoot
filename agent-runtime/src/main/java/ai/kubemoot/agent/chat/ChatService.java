@@ -133,9 +133,48 @@ public class ChatService {
     /** The agent's MCP tools, swapped as one value so readers never see a half-updated set. */
     private final AtomicReference<ToolSet> toolSet = new AtomicReference<>();
 
-    /** The current tool set; one read, so a caller works with a single consistent snapshot. */
+    /**
+     * The tools of the person whose turn runs on this thread, when the turn has one; see
+     * {@link #bindCallerTools}. Null outside such a turn, and then {@link #toolSet} is the list.
+     */
+    private final ThreadLocal<ToolSet> turnTools = new ThreadLocal<>();
+
+    /**
+     * The current tool set; one read, so a caller works with a single consistent snapshot. Inside a
+     * turn that serves a person it is that person's tools, otherwise the agent's shared set.
+     */
     private ToolSet tools() {
-        return toolSet.get();
+        var turn = turnTools.get();
+        return turn != null ? turn : toolSet.get();
+    }
+
+    /**
+     * Makes the tools of a turn the ones {@code caller} may use until the returned scope is closed,
+     * then restores the previous ones. The gateway lists tools per person (a server that carries the
+     * person's credential offers only what that person's account gets), so a tool the person cannot
+     * use is not in the turn's tool list, the system prompt's tool names or the loop. A caller with no
+     * verified person, and an agent in direct mode, keep the shared set.
+     */
+    public RequesterScope.Scope bindCallerTools(Caller caller) {
+        var previous = turnTools.get();
+        setTurnTools(callerToolSet(caller));
+        return () -> setTurnTools(previous);
+    }
+
+    private void setTurnTools(ToolSet set) {
+        if (set == null) {
+            turnTools.remove();
+        } else {
+            turnTools.set(set);
+        }
+    }
+
+    /** The tools the caller may use, or null when the turn is not for a verified person. */
+    private ToolSet callerToolSet(Caller caller) {
+        if (mcpClient == null || !mcpClient.servesPerson(caller)) {
+            return null;
+        }
+        return ToolSet.of(mcpClient.getToolSpecifications(caller));
     }
 
     /**
@@ -344,7 +383,11 @@ public class ChatService {
                         + ambiguityNote(availability.missing()) + " The model was not called.");
     }
 
-    /** What the agent declared and the model is given: the tool names it sees and each tool's declared forms. */
+    /**
+     * What the agent declared and the model is given: the tool names it sees and each tool's declared forms.
+     * It reads the shared set when called at selection, before a turn binds a person's tools: the names go only
+     * to the availability check and its failure message, never into a prompt.
+     */
     private Collection<String> availableDeclarations() {
         var available = new LinkedHashSet<>(tools().specs().stream().map(ToolSpecification::name).toList());
         if (mcpClient != null) {
@@ -378,6 +421,14 @@ public class ChatService {
 
     private ChatResult directLlmCall(ChatRequest request, boolean skipRag, boolean toolerRawOutput,
                                      ai.kubemoot.agent.modelserver.CapacityWait wait) {
+        // Bound first: the system prompt names the tools, and it must name only the person's.
+        try (var callerTools = bindCallerTools(request.caller())) {
+            return directLlmCallForCaller(request, skipRag, toolerRawOutput, wait);
+        }
+    }
+
+    private ChatResult directLlmCallForCaller(ChatRequest request, boolean skipRag, boolean toolerRawOutput,
+                                              ai.kubemoot.agent.modelserver.CapacityWait wait) {
         var conversation = conversations.computeIfAbsent(request.conversationId(), Conversation::new);
 
         // Query RAG for context (skip in discussion path where thread provides context)
@@ -2789,12 +2840,25 @@ public class ChatService {
         var refreshed = ToolSet.of(mcpClient.getToolSpecifications());
         toolSet.set(refreshed);
         log.info("Tools refreshed for agent {}: {} MCP tools", properties.agentName(), refreshed.specs().size());
+        // The person's tools follow the shared list. The caller is the one bound for the tool loop; before that
+        // scope is bound (while the system prompt is built) the turn's tools were set by bindCallerTools.
+        if (turnTools.get() != null) {
+            CallerScope.current().ifPresent(caller -> setTurnTools(callerToolSet(caller)));
+        }
     }
 
     /** Returns the list of available tool names (for triage prompt context). */
     public List<String> getToolNames() {
         refreshTools();
         return tools().specs().stream().map(dev.langchain4j.agent.tool.ToolSpecification::name).toList();
+    }
+
+    /** The names of the tools {@code caller} may use; the shared names for a caller with no verified person. */
+    public List<String> getToolNames(Caller caller) {
+        refreshTools();
+        var personal = callerToolSet(caller);
+        return (personal != null ? personal : tools()).specs().stream()
+                .map(dev.langchain4j.agent.tool.ToolSpecification::name).toList();
     }
 
     public void clearConversation(String conversationId) {

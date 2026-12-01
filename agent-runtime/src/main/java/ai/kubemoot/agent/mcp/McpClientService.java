@@ -5,6 +5,7 @@ import ai.kubemoot.agent.logging.LogContent;
 import ai.kubemoot.agent.config.AgentProperties;
 import ai.kubemoot.agent.gateway.GatewayClient;
 import ai.kubemoot.agent.requester.Caller;
+import ai.kubemoot.agent.requester.Principal;
 import ai.kubemoot.agent.requester.CallerScope;
 import ai.kubemoot.agent.requester.Requester;
 import ai.kubemoot.agent.requester.RequesterScope;
@@ -69,6 +70,17 @@ public class McpClientService {
     /** How soon an empty tool list is read again: a server may be registering right now. */
     static final Duration EMPTY_TOOL_LIST_RETRY = Duration.ofSeconds(10);
     private volatile Instant gatewayToolsLoadedAt = Instant.EPOCH;
+
+    /** How long one person's tool list from the gateway is used before the gateway is asked again. */
+    static final Duration PERSON_TOOL_LIST_TTL = Duration.ofSeconds(60);
+    /** How long a person's earlier list is still used when the gateway cannot answer a new ask. */
+    static final Duration PERSON_TOOL_LIST_STALE = Duration.ofMinutes(5);
+    /** The most person lists kept; the oldest go first. */
+    static final int PERSON_TOOL_LISTS_MAX = 256;
+    /** A person's list is the gateway's answer for this pair, which its credential broker vouched for. */
+    private record PersonKey(String conversationId, String principalId) {}
+    private record PersonList(List<GatewayClient.ToolInfo> tools, Instant at) {}
+    private final Map<PersonKey, PersonList> personLists = new ConcurrentHashMap<>();
 
     @Inject
     GatewayClient gatewayClient;
@@ -403,12 +415,7 @@ public class McpClientService {
         var result = new LinkedHashMap<ToolSpecification, ToolExecutor>();
 
         if (gatewayMode) {
-            var catalog = catalog(enabled, disabled);
-            warnAmbiguous(catalog);
-            for (var exposed : catalog.exposed().values()) {
-                var spec = buildToolSpec(exposed.modelName(), exposed.info().description(), exposed.info().inputSchema());
-                result.put(spec, createGatewayExecutor(exposed.ref(), exposed.modelName()));
-            }
+            return gatewaySpecifications(gatewayTools.values());
         } else {
             for (var entry : tools.entrySet()) {
                 if (!isServerToolAllowed(entry.getKey(), enabled, disabled)) continue;
@@ -417,10 +424,86 @@ public class McpClientService {
             }
         }
 
-        if (gatewayMode && result.size() != gatewayTools.size()) {
-            log.info("Tool filtering: {} of {} gateway tools registered", result.size(), gatewayTools.size());
-        }
+        return result;
+    }
 
+    /**
+     * The tool specifications of an agent that serves one person: what the gateway offers that person,
+     * less what the agent does not declare. A turn with no person, or one in direct mode, gets
+     * {@link #getToolSpecifications()}. The gateway does not offer a person a tool they cannot use, so
+     * none is offered here and none is named to the model.
+     */
+    public Map<ToolSpecification, ToolExecutor> getToolSpecifications(Caller caller) {
+        return getToolSpecifications(caller, Stopwatch.monotonicNow());
+    }
+
+    Map<ToolSpecification, ToolExecutor> getToolSpecifications(Caller caller, Instant now) {
+        if (!servesPerson(caller)) {
+            return getToolSpecifications();
+        }
+        return gatewaySpecifications(personToolList(caller, now));
+    }
+
+    /** True when tools are listed for this caller: a gateway, and a person a door verified for the conversation. */
+    public boolean servesPerson(Caller caller) {
+        return gatewayMode && caller != null && notBlank(caller.conversationId()) && isVerifiedPerson(caller.principal());
+    }
+
+    /** A principal a door verified: it has an id, and is not the anonymous kind. */
+    private static boolean isVerifiedPerson(Principal principal) {
+        return principal != null && notBlank(principal.id()) && !Principal.KIND_ANONYMOUS.equals(principal.kind());
+    }
+
+    private static boolean notBlank(String value) {
+        return value != null && !value.isBlank();
+    }
+
+    /**
+     * The gateway's tool list for this person, kept for {@link #PERSON_TOOL_LIST_TTL}. When the gateway
+     * cannot answer, the person's own earlier list is used while it is under {@link #PERSON_TOOL_LIST_STALE}
+     * old; with none, the shared list less every tool of a server that lists per person, since whether this
+     * person may use those is unknown. Another person's list is never a candidate: the key is the pair.
+     */
+    private List<GatewayClient.ToolInfo> personToolList(Caller caller, Instant now) {
+        var key = new PersonKey(caller.conversationId(), caller.principal().id());
+        var held = personLists.get(key);
+        if (held != null && now.isBefore(held.at().plus(PERSON_TOOL_LIST_TTL))) {
+            return held.tools();
+        }
+        var fetched = canReadGateway() ? gatewayClient.listToolsFor(key.conversationId(), key.principalId())
+                : java.util.Optional.<List<GatewayClient.ToolInfo>>empty();
+        if (fetched.isPresent()) {
+            rememberPersonList(key, new PersonList(fetched.get(), now));
+            return fetched.get();
+        }
+        if (held != null && now.isBefore(held.at().plus(PERSON_TOOL_LIST_STALE))) {
+            return held.tools();
+        }
+        log.warn("The gateway could not list this person's tools; offering only the tools that are the same for everyone");
+        return gatewayTools.values().stream().filter(tool -> !tool.perPerson()).toList();
+    }
+
+    private void rememberPersonList(PersonKey key, PersonList list) {
+        personLists.put(key, list);
+        while (personLists.size() > PERSON_TOOL_LISTS_MAX) {
+            personLists.entrySet().stream().min(java.util.Comparator.comparing(e -> e.getValue().at()))
+                    .ifPresent(oldest -> personLists.remove(oldest.getKey()));
+        }
+    }
+
+    /** The specifications for what the gateway {@code offered}, with the agent's enabledTools and disabledTools applied. */
+    private Map<ToolSpecification, ToolExecutor> gatewaySpecifications(java.util.Collection<GatewayClient.ToolInfo> offered) {
+        var catalog = ToolCatalog.build(offered, properties.enabledTools().orElse(List.of()),
+                properties.disabledTools().orElse(List.of()));
+        warnAmbiguous(catalog);
+        var result = new LinkedHashMap<ToolSpecification, ToolExecutor>();
+        for (var exposed : catalog.exposed().values()) {
+            var spec = buildToolSpec(exposed.modelName(), exposed.info().description(), exposed.info().inputSchema());
+            result.put(spec, createGatewayExecutor(exposed.ref(), exposed.modelName()));
+        }
+        if (result.size() != offered.size()) {
+            log.info("Tool filtering: {} of {} gateway tools registered", result.size(), offered.size());
+        }
         return result;
     }
 
