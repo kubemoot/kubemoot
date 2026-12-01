@@ -34,6 +34,10 @@ check "alice's hash is kept whole" "hash: \"$alice\"" "$out"
 check "bob's hash is kept whole" "hash: \"$bob\"" "$out"
 check "the door's client is declared" "id: kubemoot-door" "$out"
 check "another client is declared, for the wrong-audience case" "id: other-application" "$out"
+check "kmctl's public client is declared" "id: kmctl" "$out"
+check "kmctl's client is public, with no secret" "public: true" "$out"
+check "the door's client trusts kmctl's, so cross-client tokens are issued" "- kmctl" "$(awk '/trustedPeers:/ { getline; print }' <<<"$out")"
+refute "kmctl's client has no secret" "secretEnv: KMCTL" "$out"
 refute "no placeholder is left" "@ALICE_HASH@" "$out"
 check "the password grant is on" "passwordConnector: local" "$out"
 
@@ -85,10 +89,18 @@ if printf '%s' "$(cut -d. -f1,2 <<<"$token")" | openssl dgst -sha256 -verify "$w
   echo "FAIL the forged token verifies with another key"; failures=$((failures + 1)); else
   echo "ok   the forged token does not verify with another key"; fi
 
+# --- kmctl_scope ---------------------------------------------------------------------------
+scope="$(kmctl_scope)"
+check "kmctl asks for the door's audience through the cross-client scope" "audience:server:client_id:kubemoot-door" "$scope"
+check "kmctl asks for a refresh token" "offline_access" "$scope"
+scope="$(DOOR_CLIENT=other-door kmctl_scope)"
+check "the cross-client scope follows the door's client" "audience:server:client_id:other-door" "$scope"
+
 # --- identity_need and token.sh ----------------------------------------------------------
 check "a missing tool is named" "missing tool: no-such-tool-here" "$(identity_need no-such-tool-here 2>&1 || true)"
 out="$(bash "$here/token.sh" mallory 2>&1 || true)"; check "token.sh refuses an unknown user" "usage: token.sh" "$out"
 out="$(IDENTITY_STATE_DIR=$work bash "$here/token.sh" alice nobody 2>&1 || true)"; check "token.sh refuses an unknown audience" "usage: token.sh" "$out"
+check "token.sh's usage names the kmctl audiences" "kmctl-plain" "$(IDENTITY_STATE_DIR=$work bash "$here/token.sh" alice nobody 2>&1 || true)"
 out="$(env -u IDENTITY_STATE_DIR bash "$here/token.sh" alice 2>&1 || true)"; check "token.sh needs the state directory" "IDENTITY_STATE_DIR" "$out"
 
 [ "$failures" -eq 0 ] || { echo "$failures failed"; exit 1; }
