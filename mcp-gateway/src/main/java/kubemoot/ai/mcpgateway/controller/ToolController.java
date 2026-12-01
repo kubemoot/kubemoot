@@ -55,6 +55,27 @@ public class ToolController {
     }
 
     /**
+     * The tools one person may use. The body names the conversation and the principal the
+     * agent runtime holds for the turn; the gateway does not trust the pair, it uses it to ask
+     * the credential broker for that person's token, and the broker answers only for the
+     * conversation's real owner. Tools of a server whose calls carry the person's credential are
+     * those that server offers that token; a pair the broker does not vouch for gets none of them.
+     * A body without both ids is refused: the shared list is {@code GET /tools}, not a fallback here.
+     */
+    @PostMapping("/for-caller")
+    public Mono<ToolListResponse> listToolsForCaller(@RequestBody Map<String, Object> body) {
+        CallerIdentity who = CallerIdentity.from(body);
+        if (who == null) {
+            return Mono.error(new org.springframework.web.server.ResponseStatusException(
+                org.springframework.http.HttpStatus.BAD_REQUEST, "conversationId and principalId are required"));
+        }
+        return clientManager.getToolsFor(who).map(tools -> {
+            log.info("Listed {} tools for a caller", tools.size());
+            return new ToolListResponse(tools.size(), tools);
+        });
+    }
+
+    /**
      * Call a tool by name with the provided arguments.
      * Routes the call to the backend MCP server the request names, or to the one server that offers
      * the tool; a name several servers offer is refused rather than routed to one of them.

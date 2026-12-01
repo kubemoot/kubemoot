@@ -51,15 +51,21 @@ public class CredentialLeaseClient {
 
     /**
      * A token to use once. {@code tokenHosts} is null for a token a verifier vouched for, and for
-     * a connected account's token the hosts it may be sent to, never empty.
+     * a connected account's token the hosts it may be sent to, never empty. {@code scopes} are the
+     * scopes the person granted a connected account, empty when the broker does not say.
      */
-    public record Granted(CallerToken token, List<String> tokenHosts) implements Lease {
+    public record Granted(CallerToken token, List<String> tokenHosts, List<String> scopes) implements Lease {
         public Granted(CallerToken token) {
-            this(token, null);
+            this(token, null, List.of());
+        }
+
+        public Granted(CallerToken token, List<String> tokenHosts) {
+            this(token, tokenHosts, List.of());
         }
 
         public Granted {
             tokenHosts = tokenHosts == null ? null : List.copyOf(tokenHosts);
+            scopes = scopes == null ? List.of() : List.copyOf(scopes);
         }
     }
 
@@ -187,7 +193,7 @@ public class CredentialLeaseClient {
     private Lease parse(String body, boolean account) {
         try {
             JsonNode node = objectMapper.readTree(body);
-            List<String> hosts = account ? tokenHosts(node.path("tokenHosts")) : null;
+            List<String> hosts = account ? textList(node.path("tokenHosts")) : null;
             if (account && hosts.isEmpty()) {
                 // No host to send it to means no use for the token: fail closed.
                 return new Denied(Reason.UNAVAILABLE);
@@ -196,13 +202,14 @@ public class CredentialLeaseClient {
             JsonNode expires = node.path("expiresAt");
             Instant expiresAt = expires.isTextual() ? Instant.parse(expires.asText()) : null;
             CallerToken token = new CallerToken(value, expiresAt);
-            return token.expired(Instant.now()) ? new Denied(Reason.EXPIRED) : new Granted(token, hosts);
+            return token.expired(Instant.now()) ? new Denied(Reason.EXPIRED)
+                : new Granted(token, hosts, account ? textList(node.path("scopes")) : List.of());
         } catch (IOException | DateTimeParseException | IllegalArgumentException e) {
             return new Denied(Reason.UNAVAILABLE);
         }
     }
 
-    private static List<String> tokenHosts(JsonNode node) {
+    private static List<String> textList(JsonNode node) {
         List<String> hosts = new ArrayList<>();
         if (node.isArray()) {
             node.forEach(host -> {

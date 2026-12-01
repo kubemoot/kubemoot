@@ -35,7 +35,7 @@ final class ToolNames {
 
     private static ToolInfo renamed(ToolInfo tool) {
         return new ToolInfo(qualified(tool.serverName(), tool.name()), tool.description(), tool.inputSchema(),
-            tool.serverId(), tool.serverName(), tool.annotations());
+            tool.serverId(), tool.serverName(), tool.annotations(), tool.perPerson());
     }
 
     static String qualified(String server, String tool) {
