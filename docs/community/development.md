@@ -255,15 +255,15 @@ gh workflow run staging.yaml -f ref=<commit>
 # only CodeQL, for two languages, on a branch
 gh workflow run staging.yaml -f ref=agent/x -f lint=false -f medium_tests=false \
   -f long_tests=false -f envtest=false -f fuzz=false -f sonar=false -f crew_smoke=false \
-  -f codeql_languages=go,actions
+  -f identity=false -f codeql_languages=go,actions
 
 # only the operator envtest suite
 gh workflow run staging.yaml -f ref=agent/x -f lint=false -f medium_tests=false \
-  -f long_tests=false -f fuzz=false -f codeql=false -f sonar=false -f crew_smoke=false
+  -f long_tests=false -f fuzz=false -f codeql=false -f sonar=false -f crew_smoke=false -f identity=false
 ```
 
 The inputs are `lint`, `medium_tests`, `long_tests`, `envtest`, `fuzz`, `codeql`,
-`codeql_languages`, `sonar` and `crew_smoke`. `codeql.yaml`, `quality.yaml` (SonarQube) and
+`codeql_languages`, `sonar`, `crew_smoke` and `identity` (the two-person test on kind: the operator, a crew whose door verifies the reference Dex's ID tokens, and alice and bob, who must not see each other's conversations; `test/identity/two-person.sh` runs it by hand). `codeql.yaml`, `quality.yaml` (SonarQube) and
 `fuzz.yaml` also run alone (`gh workflow run codeql.yaml -f ref=agent/x -f languages=go`). A full
 run records the commit status `staging`; a run of only some checks records `staging/partial`,
 which never satisfies the release. Publish Release refuses a commit without a green `staging`

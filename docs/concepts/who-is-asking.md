@@ -23,6 +23,7 @@ Both doors of a crew, the discussion gateway and the [crew liaison](../../integr
 | Kubernetes token | `Authorization: Bearer <token>` checked with a TokenReview | Built; turned on by `spec.discussion.access` |
 | Service token | `Authorization: Bearer <token>`, a person's own token for a service the crew trusts, accepted when that service accepts it | Built; off unless `ACCESS_SERVICE_TOKENS` is set |
 | OIDC sign-in through oauth2-proxy | The dashboard only: the person's ID token as `Authorization: Bearer` from the sign-in proxy, checked with a TokenReview | Built; off unless `auth.oidc.enabled`; see [people with an identity provider](#people-with-an-identity-provider) |
+| OIDC ID token | `Authorization: Bearer <ID token>`, a person's sign-in at an identity provider you bring | Built; off unless `spec.discussion.access.oidc` names an issuer; see [people who sign in at an identity provider](#people-who-sign-in-at-an-identity-provider) |
 | Trusted hop, JWT | `Authorization: Bearer <assertion>`, a short signed assertion of the person from a door the crew lists | Built; off unless `spec.discussion.access.trustedHops` lists a door; see [a door that signs people in](#a-door-that-signs-people-in) |
 | Trusted hop from an adopted gateway, mutual TLS | the gateway's client certificate | Planned: one more verifier behind the same seam |
 
@@ -34,8 +35,8 @@ A verified caller becomes a principal, defined once in the bus contract and carr
 
 | Field | Meaning |
 |-------|---------|
-| `kind` | `anonymous`, `kubernetes` for a verified Kubernetes token, or `subscriber` for a person a trusted service vouched for |
-| `issuer` | who vouched: `kubernetes`, or the name of the service token verifier, such as `oreilly` |
+| `kind` | `anonymous`, `kubernetes` for a verified Kubernetes token, or `subscriber` for a person a trusted service or an OIDC issuer vouched for |
+| `issuer` | who vouched: `kubernetes`, `oidc` for the crew's OIDC issuer, or the name of the service token verifier, such as `oreilly` |
 | `id` | a pseudonymous id, a hash of the issuer and the subject, stable across requests and replicas. A Kubernetes caller's id is a plain hash, which is enough for a username (it is not secret). A subscriber's id is an HMAC with the install's hash key, because a person's account id is not public and a plain hash of it could be guessed |
 | `displayName` | a short label: the name of a workload (a ServiceAccount) or, only on a crew that [exposes the caller to its agents](#telling-the-agents-who-is-asking), a Kubernetes caller's user name. At most 64 characters of letters, digits and `. _ @ : / + = -`; a name with any other character gets no label, it is never altered. Never set for a subscriber |
 
@@ -61,6 +62,37 @@ The runtime sets both keys from the thread. The model supplies only a call's arg
 A person who has no Kubernetes token can still sign in to the dashboard with the identity provider their organization uses. This is the Kubernetes path with a different front door, not a new kind of principal: oauth2-proxy signs the person in and passes their OIDC ID token to the dashboard, the dashboard accepts it only from the proxy's addresses and checks it with the same TokenReview as a pasted token, and the person is then a Kubernetes caller with the user name and groups the API server derives from the token. Kubemoot parses no token of its own.
 
 The API server must trust the same issuer: it needs the `--oidc-issuer-url`, `--oidc-client-id` and claim flags, and a live sign-in cannot work without them, because the TokenReview is how the token is checked. Every Kubernetes right of that person (reading crews, asking, owning conversations) is then decided by RBAC for their OIDC user and groups. Setup is in [the dashboard guide](../../operating/dashboard/#signing-in-with-your-identity-provider). The crews' own doors take the same bearer token, so a person signed in this way is identified in conversations like any other Kubernetes caller.
+
+## People who sign in at an identity provider
+
+A crew can verify the person itself, with any OpenID Connect provider an install already has or brings. Kubemoot ships no identity provider and holds no password: the provider signs the person in, the client sends the person's ID token as `Authorization: Bearer`, and the crew's door checks it. This is the seam; the provider behind it can be Dex, Keycloak, a hosted service or the one a company already runs.
+
+`spec.discussion.access.oidc` names the issuer ([Crew reference](../../reference/crew/#a-persons-sign-in-at-an-openid-connect-provider)): its URL, the audience (the client id the token must be issued for), the claim that names the person and, optionally, the claim that lists groups and a CA bundle for an issuer with a private certificate authority.
+
+**What the door checks.** The door reads the issuer's discovery document and its signing keys over HTTPS (trusting the CA bundle you give it as well as the system's roots), then accepts a token only when all of these hold:
+
+- the signature verifies against a key the issuer publishes, with an asymmetric algorithm (an unsigned token, or one signed with a shared secret, is refused whatever its header says);
+- `iss` is exactly the configured issuer and `aud` holds the configured audience, so a token the same issuer made for another client is refused;
+- the token has not expired and is not valid only later (a small clock difference of 30 seconds is tolerated);
+- the claim named by `usernameClaim` is a non-empty string with no control character, and does not start with `system:`. Use `sub`, or another claim the provider guarantees is unique and never reused: a claim a person can change, such as an unverified email address, would hand their conversations to whoever takes the value next.
+
+A token that fails any check is refused with 401 and is never treated as anonymous, even on a crew that allows anonymous callers. A token that names the configured issuer and fails is refused at once: it is not tried against the Kubernetes API or any `serviceTokens` verifier. When the issuer cannot be reached the door answers 503: it neither accepts nor refuses the token. The door reads the issuer's keys again when a token names a key it does not hold, at most once every 30 seconds, and drops a key the issuer withdrew within an hour, so a rotation needs no restart and a caller who sends made-up key ids cannot make the door call the issuer in a loop. The door sends no token to the issuer and logs none.
+
+The person is then the same kind of principal a service token produces: a `subscriber` whose issuer is `oidc` and whose id is a keyed hash of the issuer's URL and the claim (the same claim at another issuer is another person), so the owner rules and the bus principal work as they do for every other caller. The `askers` rule belongs to a trusted hop's people and does not apply to a person signed in this way. A person signed in this way may use the crew and read and control only their own conversations.
+
+**Kubernetes never sees the person.** The API server is not configured to trust the issuer, and the person gets no Kubernetes identity, no ServiceAccount and no RBAC binding. The door alone verifies them. A crew's access to Kubernetes stays its own ServiceAccount (Homelab Pilot included), with whatever RBAC the installer chose in the crew's values, and signing people in does not narrow it: everyone who may ask a crew shares its access. (The dashboard's sign-in described above is the other way round: it makes the person a Kubernetes caller, so it needs the API server to trust the issuer.)
+
+### The reference setup: Dex on kind
+
+Dex is the reference provider: the identity tests in CI use it and so can you. `test/identity/` in the repository holds a Dex Deployment pinned by image digest, served over HTTPS with a certificate authority made for the run, a static password database with two users (alice and bob; their passwords are generated when you install, never committed) and one client for the door:
+
+```bash
+kind create cluster --name identity
+IDENTITY_STATE_DIR=/tmp/identity test/identity/install-dex.sh   # prints the Crew settings to use
+IDENTITY_STATE_DIR=/tmp/identity test/identity/token.sh alice   # an ID token for alice
+```
+
+The script prints the `oidc` block for your crew, with the generated CA as `caBundle`. A client then asks with `Authorization: Bearer <ID token>`. `test/identity/two-person.sh` is the end-to-end test: it installs the operator and a small crew on kind, signs alice and bob in, and checks that the door refuses a missing, forged, expired or wrong-audience token and that neither person can list, read, watch, pause, resume, stop or delete the other's conversations. The password grant it uses to get tokens without a browser is for tests; a real install signs people in through the provider's own login page, and its provider's connectors (LDAP, GitHub, SAML and others) federate to the accounts the install already has.
 
 ## A door that signs people in
 
