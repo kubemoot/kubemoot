@@ -570,7 +570,7 @@ class CallerCredentialRequiredTest {
         call("conv-1", "principal-a", Map.of());
 
         root.detachAppender(logs);
-        List<ILoggingEvent> captured = new ArrayList<>(logs.list);
+        List<ILoggingEvent> captured = CapturedLogs.events(logs);
         List<String> everything = new ArrayList<>(List.of(refused.content(), answered.content(),
             new kubemoot.ai.mcpgateway.model.CallerToken(CANARY, Instant.now()).toString()));
         captured.forEach(e -> {
