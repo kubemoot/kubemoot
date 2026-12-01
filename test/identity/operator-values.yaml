@@ -1,0 +1,24 @@
+# Operator chart values for the two-person identity test: the smallest install that runs a
+# crew's discussion gateway. No model server, no agents, no dashboard and nothing that needs
+# another add-on, because the test is about the door, not about answers.
+webhook:
+  enabled: false
+internalAgents:
+  enabled: false
+nats:
+  enabled: true
+  mcpServer:
+    enabled: false
+grafana:
+  dashboards:
+    enabled: false
+verify:
+  enabled: false
+schedulingCrew:
+  enabled: false
+acceleratorMcp:
+  enabled: false
+dashboard:
+  enabled: false
+liaison:
+  enabled: false          # the door under test is the crew gateway itself

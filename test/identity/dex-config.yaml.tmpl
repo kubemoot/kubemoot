@@ -1,0 +1,47 @@
+# Dex's configuration, with upper case words between at signs that install-dex.sh fills in. The result is
+# stored in a Secret because it holds the users' password hashes.
+issuer: @ISSUER@
+
+storage:
+  type: memory
+
+web:
+  https: 0.0.0.0:5556
+  tlsCert: /etc/dex-tls/tls.crt
+  tlsKey: /etc/dex-tls/tls.key
+
+# A test installation grants the password grant, so a script can sign a user in without a
+# browser. A real install federates to its own directory through a connector instead.
+oauth2:
+  passwordConnector: local
+  skipApprovalScreen: true
+
+expiry:
+  idTokens: @ID_TOKEN_TTL@
+
+enablePasswordDB: true
+
+staticClients:
+  # The client the door checks tokens for: a token is accepted only when it was issued to it.
+  - id: @DOOR_CLIENT@
+    name: Kubemoot door
+    secretEnv: DOOR_CLIENT_SECRET
+    redirectURIs:
+      - http://127.0.0.1:5555/callback
+  # Another client of the same Dex. A token it issues is for another audience and the door
+  # refuses it.
+  - id: @OTHER_CLIENT@
+    name: Another application
+    secretEnv: OTHER_CLIENT_SECRET
+    redirectURIs:
+      - http://127.0.0.1:5555/callback
+
+staticPasswords:
+  - email: alice@example.org
+    hash: "@ALICE_HASH@"
+    username: alice
+    userID: 6c1d2a52-6a3c-4b0e-9a0e-0a4f6d1f0a01
+  - email: bob@example.org
+    hash: "@BOB_HASH@"
+    username: bob
+    userID: 6c1d2a52-6a3c-4b0e-9a0e-0a4f6d1f0a02

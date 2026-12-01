@@ -1,0 +1,37 @@
+# The crew the two-person test installs: a discussion gateway whose door verifies Dex's ID
+# tokens. Upper case words between at signs are filled in by two-person.sh. The crew has no
+# agents, so a question is queued and never answered; the test is about who may ask and who
+# may read, which the gateway decides before any agent is involved.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: @NAMESPACE@
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: door-hash-key
+  namespace: @NAMESPACE@
+stringData:
+  hash-key: "@HASH_KEY@"
+---
+apiVersion: kubemoot.ai/v1alpha1
+kind: Crew
+metadata:
+  name: @CREW@
+  namespace: @NAMESPACE@
+spec:
+  description: "Identity test crew: a door that verifies OIDC ID tokens."
+  discussion:
+    enabled: true
+    access:
+      tokenReview: false
+      allowAnonymous: false
+      hashKeySecretRef:
+        name: door-hash-key
+      oidc:
+        issuerURL: @ISSUER@
+        audience: @AUDIENCE@
+        usernameClaim: sub
+        caBundle: |
+@CA_BUNDLE@
