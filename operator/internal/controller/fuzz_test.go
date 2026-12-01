@@ -61,23 +61,32 @@ func FuzzParseScenarioQuality(f *testing.F) {
 		if err != nil {
 			return
 		}
-		recs := assignAnswerScores(bv, iterations)
-		if !reflect.DeepEqual(recs, assignAnswerScores(bv, iterations)) {
-			t.Fatalf("assignAnswerScores not deterministic for %q", synthesis)
-		}
-		if len(recs) != len(iterations) {
-			t.Fatalf("%d records for %d iterations from %q", len(recs), len(iterations), synthesis)
-		}
-		for _, r := range recs {
-			if math.IsNaN(r.Score) || r.Score < 0 || r.Score > 100 {
-				t.Fatalf("answer score %v outside 0-100 for %q", r.Score, synthesis)
-			}
-		}
-		if m := answersMean(recs); math.IsNaN(m) || m < 0 || m > 100 {
-			t.Fatalf("mean %v outside 0-100 for %q", m, synthesis)
-		}
+		checkAnswerRecords(t, synthesis, bv, iterations)
 	})
 }
+
+// checkAnswerRecords: assignAnswerScores is deterministic, gives one record per
+// iteration, and every answer score and their mean are finite in 0-100.
+func checkAnswerRecords(t *testing.T, synthesis string, bv batchVerdict, iterations []int) {
+	t.Helper()
+	recs := assignAnswerScores(bv, iterations)
+	if !reflect.DeepEqual(recs, assignAnswerScores(bv, iterations)) {
+		t.Fatalf("assignAnswerScores not deterministic for %q", synthesis)
+	}
+	if len(recs) != len(iterations) {
+		t.Fatalf("%d records for %d iterations from %q", len(recs), len(iterations), synthesis)
+	}
+	for _, r := range recs {
+		if !inPercentRange(r.Score) {
+			t.Fatalf("answer score %v outside 0-100 for %q", r.Score, synthesis)
+		}
+	}
+	if m := answersMean(recs); !inPercentRange(m) {
+		t.Fatalf("mean %v outside 0-100 for %q", m, synthesis)
+	}
+}
+
+func inPercentRange(v float64) bool { return !math.IsNaN(v) && v >= 0 && v <= 100 }
 
 // FuzzMergeNamespaceCrews feeds an arbitrary kubemoot.ai/crews annotation value
 // (anyone who can edit the Namespace can write it) and one crew's provenance.
