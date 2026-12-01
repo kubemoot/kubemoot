@@ -246,7 +246,7 @@ class ToolArgumentCoercionTest {
         coerce(schema(NUMBER_OF_ITEMS, prop(INTEGER), "opts", schema("deep", prop(BOOLEAN))),
             args(NUMBER_OF_ITEMS, "8675309", "opts", args("deep", "true")));
 
-        List<String> messages = logs.list.stream().map(ILoggingEvent::getFormattedMessage).toList();
+        List<String> messages = CapturedLogs.events(logs).stream().map(ILoggingEvent::getFormattedMessage).toList();
         assertEquals(2, messages.size());
         assertTrue(messages.get(0).contains(NUMBER_OF_ITEMS) && messages.get(0).contains("search"));
         assertTrue(messages.get(1).contains("opts.deep"));

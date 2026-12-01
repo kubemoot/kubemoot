@@ -95,7 +95,7 @@ class McpClientManagerReplyTypeTest {
         assertNull(reply.error());
         assertTrue(String.valueOf(reply.result()).contains("found it"), String.valueOf(reply.result()));
         assertTrue(sessionsSeen.stream().allMatch(String::isEmpty), "no session id is invented: " + sessionsSeen);
-        assertFalse(logs.list.stream().anyMatch(e -> e.getFormattedMessage().contains("lost its session")));
+        assertFalse(CapturedLogs.events(logs).stream().anyMatch(e -> e.getFormattedMessage().contains("lost its session")));
     }
 
     @Test
@@ -129,7 +129,7 @@ class McpClientManagerReplyTypeTest {
 
         ServerRegistration server = register();
         awaitTrue("connected", () -> manager.getServer(server.id()).status() == ServerStatus.CONNECTED);
-        awaitTrue("reported", () -> logs.list.stream().anyMatch(e -> e.getFormattedMessage().contains("lists no tools")));
+        awaitTrue("reported", () -> CapturedLogs.events(logs).stream().anyMatch(e -> e.getFormattedMessage().contains("lists no tools")));
 
         List<FeedbackEntry> feedback = manager.consumeFeedback(server.id());
         assertTrue(feedback.stream().anyMatch(f -> String.valueOf(f).contains("lists no tools")), feedback.toString());

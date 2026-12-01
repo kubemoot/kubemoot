@@ -253,12 +253,14 @@ class CallerAccountCredentialTest {
         everything.add(call().content());
 
         root.detachAppender(logs);
-        logs.list.forEach(e -> {
+        // A gateway thread can still be inside the appender: read a copy taken under its lock.
+        List<ILoggingEvent> events = CapturedLogs.events(logs);
+        events.forEach(e -> {
             everything.add(e.getFormattedMessage());
             everything.add(String.valueOf(e.getThrowableProxy()));
             everything.add(String.valueOf(e.getArgumentArray() == null ? "" : List.of(e.getArgumentArray())));
         });
-        assertFalse(logs.list.isEmpty());
+        assertFalse(events.isEmpty());
         everything.forEach(text -> assertFalse(text.contains(CANARY), "found the token in: " + text));
         everything.forEach(text -> assertFalse(text.contains(SA_TOKEN), "found the service account token in: " + text));
     }

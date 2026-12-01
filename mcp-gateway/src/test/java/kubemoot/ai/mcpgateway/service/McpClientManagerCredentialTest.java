@@ -160,7 +160,7 @@ class McpClientManagerCredentialTest {
                 + BEARER + "\"}}", RegisterServerRequest.class);
 
         List<String> everything = new ArrayList<>();
-        logs.list.forEach(e -> {
+        CapturedLogs.events(logs).forEach(e -> {
             everything.add(e.getFormattedMessage());
             everything.add(String.valueOf(e.getThrowableProxy()));
             everything.add(String.valueOf(e.getArgumentArray() == null ? "" : List.of(e.getArgumentArray())));
@@ -170,7 +170,7 @@ class McpClientManagerCredentialTest {
         everything.add(credential.toString());
         everything.add(request.toString());
 
-        assertFalse(logs.list.isEmpty());
+        assertFalse(CapturedLogs.events(logs).isEmpty());
         assertEquals(BEARER, request.auth().value(), "the request carries it to the manager");
         everything.forEach(text -> assertFalse(text.contains(SECRET), "found the token in: " + text));
     }
