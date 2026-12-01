@@ -12,6 +12,7 @@ package v1alpha1
 
 import (
 	"regexp"
+	"slices"
 	"testing"
 )
 
@@ -29,21 +30,26 @@ func TestAgentRAGSourceThresholdSchema(t *testing.T) {
 		if threshold.Default != nil {
 			t.Errorf("%v: threshold must have no default, got %s", dir, threshold.Default.Raw)
 		}
-		for _, r := range item.Required {
-			if r == "threshold" {
-				t.Errorf("%v: threshold must stay optional", dir)
-			}
+		if slices.Contains(item.Required, "threshold") {
+			t.Errorf("%v: threshold must stay optional", dir)
 		}
-		re := regexp.MustCompile(threshold.Pattern)
-		for _, good := range []string{"", "0", "0.35", "0.0", "1", "1.0", "0.999"} {
-			if !re.MatchString(good) {
-				t.Errorf("%v: %q should be accepted", dir, good)
-			}
+		checkThresholdPattern(t, dir, threshold.Pattern)
+	}
+}
+
+// checkThresholdPattern: the pattern accepts every value from 0 to 1 the docs show and
+// refuses anything outside that range or not written as a plain decimal.
+func checkThresholdPattern(t *testing.T, dir []string, pattern string) {
+	t.Helper()
+	re := regexp.MustCompile(pattern)
+	for _, good := range []string{"", "0", "0.35", "0.0", "1", "1.0", "0.999"} {
+		if !re.MatchString(good) {
+			t.Errorf("%v: %q should be accepted", dir, good)
 		}
-		for _, bad := range []string{"1.01", "-0.1", ".5", "0.", "abc", "1e-1", "2", "10", " 0.5", "0,5"} {
-			if re.MatchString(bad) {
-				t.Errorf("%v: %q should be refused", dir, bad)
-			}
+	}
+	for _, bad := range []string{"1.01", "-0.1", ".5", "0.", "abc", "1e-1", "2", "10", " 0.5", "0,5"} {
+		if re.MatchString(bad) {
+			t.Errorf("%v: %q should be refused", dir, bad)
 		}
 	}
 }
