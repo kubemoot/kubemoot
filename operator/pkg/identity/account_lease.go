@@ -74,6 +74,9 @@ type AccountLease struct {
 	ExpiresAt time.Time
 	// TokenHosts are the only hosts the token may be sent to.
 	TokenHosts []string
+	// Scopes are the OAuth scopes the person granted when they connected the account; empty
+	// when the broker does not say.
+	Scopes []string
 }
 
 // String never shows the token.
@@ -118,6 +121,7 @@ func readLease(body io.Reader) (AccountLease, error) {
 		Token      string   `json:"token"`
 		ExpiresAt  string   `json:"expiresAt"`
 		TokenHosts []string `json:"tokenHosts"`
+		Scopes     []string `json:"scopes"`
 	}
 	if json.NewDecoder(io.LimitReader(body, maxLeaseReply)).Decode(&out) != nil {
 		return AccountLease{}, fmt.Errorf("%w: the broker's answer was not understood", ErrConnectionCheck)
@@ -126,7 +130,7 @@ func readLease(body io.Reader) (AccountLease, error) {
 	if err != nil || strings.TrimSpace(out.Token) == "" || len(out.TokenHosts) == 0 {
 		return AccountLease{}, fmt.Errorf("%w: the broker's answer was not understood", ErrConnectionCheck)
 	}
-	return AccountLease{Token: out.Token, ExpiresAt: end, TokenHosts: out.TokenHosts}, nil
+	return AccountLease{Token: out.Token, ExpiresAt: end, TokenHosts: out.TokenHosts, Scopes: out.Scopes}, nil
 }
 
 // IsLeaseRefusal reports whether err is a refusal, and returns it.

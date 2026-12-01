@@ -71,6 +71,22 @@ func leaseAccount(t *testing.T, srv *httptest.Server, token, body string) (*http
 	return resp, string(b)
 }
 
+func TestAnAccountLeaseCarriesTheScopesTheBrokerSaid(t *testing.T) {
+	lease := goodLease()
+	lease.Scopes = []string{"openid", "expert"}
+	srv := accountRig(t, fakeOwners{owner: doorPerson(), found: true}, &fakeLeaser{lease: lease})
+	_, body := leaseAccount(t, srv, saGood, accountBody)
+	var got leaseResponse
+	if err := json.Unmarshal([]byte(body), &got); err != nil || len(got.Scopes) != 2 || got.Scopes[1] != "expert" {
+		t.Fatalf("%s %v", body, err)
+	}
+	srv = accountRig(t, fakeOwners{owner: doorPerson(), found: true}, &fakeLeaser{lease: goodLease()})
+	_, body = leaseAccount(t, srv, saGood, accountBody)
+	if strings.Contains(body, "scopes") {
+		t.Fatalf("no scopes known, none sent: %s", body)
+	}
+}
+
 func TestAnAccountLeaseIsMadeForTheConversationsOwnerNotTheCaller(t *testing.T) {
 	leaser := &fakeLeaser{lease: goodLease()}
 	srv := accountRig(t, fakeOwners{owner: doorPerson(), found: true}, leaser)

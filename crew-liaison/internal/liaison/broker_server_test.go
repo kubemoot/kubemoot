@@ -157,6 +157,22 @@ func TestBrokerLeasesToTheGatewayOfTheCrew(t *testing.T) {
 	}
 }
 
+func TestBrokerLeaseCarriesTheScopesThePersonGranted(t *testing.T) {
+	r := newBrokerRig(t)
+	r.connect(t, func(tok *accounts.Token) { tok.Scopes = []string{"openid", "expert"} })
+	rec := r.call(leasePath, "gateway-token", askAlice)
+	var got leaseAnswer
+	_ = json.Unmarshal(rec.Body.Bytes(), &got)
+	if rec.Code != http.StatusOK || len(got.Scopes) != 2 || got.Scopes[1] != "expert" {
+		t.Fatalf("lease: %d %s", rec.Code, rec.Body)
+	}
+	bare := newBrokerRig(t)
+	bare.connect(t, nil)
+	if strings.Contains(bare.call(leasePath, "gateway-token", askAlice).Body.String(), "scopes") {
+		t.Error("a connection with no scopes sends none")
+	}
+}
+
 func TestBrokerRefusalsCarryTheReason(t *testing.T) {
 	r := newBrokerRig(t)
 	cases := []struct {

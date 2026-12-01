@@ -86,6 +86,7 @@ func (l *LeaseServer) accountLease(w http.ResponseWriter, r *http.Request, req l
 	leaseLog.V(1).Info("Served an account lease", "account", req.Account)
 	writeJSON(w, http.StatusOK, leaseResponse{
 		Token: lease.Token, ExpiresAt: lease.ExpiresAt.UTC().Format(time.RFC3339), TokenHosts: lease.TokenHosts,
+		Scopes: lease.Scopes,
 	})
 }
 

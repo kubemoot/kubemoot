@@ -78,6 +78,8 @@ type leaseResponse struct {
 	ExpiresAt string `json:"expiresAt"`
 	// TokenHosts are the only hosts a connected account's token may be sent to.
 	TokenHosts []string `json:"tokenHosts,omitempty"`
+	// Scopes are the scopes the person granted a connected account, for a server's tool requirements.
+	Scopes []string `json:"scopes,omitempty"`
 }
 
 func (l *LeaseServer) lease(w http.ResponseWriter, r *http.Request) {
