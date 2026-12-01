@@ -155,6 +155,7 @@ const (
 // +kubebuilder:validation:XValidation:rule="self.mode != 'Required' || (has(self.verifier) && size(self.verifier) > 0) || (has(self.account) && size(self.account) > 0)",message="verifier or account is required when mode is Required"
 // +kubebuilder:validation:XValidation:rule="!(has(self.verifier) && size(self.verifier) > 0 && has(self.account) && size(self.account) > 0)",message="verifier and account are mutually exclusive"
 // +kubebuilder:validation:XValidation:rule="!has(self.account) || size(self.account) == 0 || self.mode == 'Required'",message="account needs mode Required"
+// +kubebuilder:validation:XValidation:rule="!has(self.toolRequirements) || size(self.toolRequirements) == 0 || (has(self.account) && size(self.account) > 0)",message="toolRequirements needs account"
 type CallerCredential struct {
 	// Mode is Off (the default) or Required.
 	// +kubebuilder:default=Off
@@ -202,6 +203,36 @@ type CallerCredential struct {
 	// +kubebuilder:validation:MaxLength=64
 	// +optional
 	AccountName string `json:"accountName,omitempty"`
+
+	// ToolRequirements declare, for a server that lists every tool to everyone, which tools
+	// need what. The gateway lists tools per person by asking the server with the person's
+	// own token; a server that answers the same to everyone cannot say who may use what, so
+	// each entry here hides one tool from a person whose connected account was not granted
+	// every listed scope. A tool with no entry is offered whenever the server lists it. Needs
+	// account: the scopes are the ones the person granted when they connected it.
+	// +listType=map
+	// +listMapKey=tool
+	// +kubebuilder:validation:MaxItems=64
+	// +optional
+	ToolRequirements []ToolRequirement `json:"toolRequirements,omitempty"`
+}
+
+// ToolRequirement says what a person's connected account needs for one tool to be offered.
+type ToolRequirement struct {
+	// Tool is the tool's name as the server reports it.
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=256
+	// +kubebuilder:validation:Pattern=`^\S+$`
+	Tool string `json:"tool"`
+
+	// Scopes are the OAuth scopes the person's connected account must have been granted,
+	// all of them, for the tool to be offered to that person.
+	// +kubebuilder:validation:MinItems=1
+	// +kubebuilder:validation:MaxItems=16
+	// +kubebuilder:validation:items:MinLength=1
+	// +kubebuilder:validation:items:MaxLength=256
+	// +kubebuilder:validation:items:Pattern=`^\S+$`
+	Scopes []string `json:"scopes"`
 }
 
 // ToolParameterOverride changes what agents see and send for one tool parameter: its

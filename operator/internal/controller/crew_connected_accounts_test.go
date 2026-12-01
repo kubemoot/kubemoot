@@ -11,6 +11,7 @@ You may obtain a copy of the License at
 package controller
 
 import (
+	"encoding/json"
 	"fmt"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -356,6 +357,17 @@ var _ = Describe("Connected accounts: the ConnectedAccounts condition and the re
 			Expect(got).To(HaveKeyWithValue("account", "library"))
 			Expect(got).NotTo(HaveKey("verifier"))
 			Expect(got).To(HaveKeyWithValue("relayContext", false))
+		})
+
+		It("carries the declared tool requirements, and nothing when there are none", func() {
+			plain := callerCredentialPayload(accountServer("srv", "library"))
+			Expect(plain).NotTo(HaveKey("toolRequirements"))
+			server := accountServer("srv", "library")
+			server.Spec.Registry.CallerCredential.ToolRequirements = []kubemootv1alpha1.ToolRequirement{
+				{Tool: askExpertsTool, Scopes: []string{"expert", "read"}}}
+			raw, err := json.Marshal(callerCredentialPayload(server)["toolRequirements"])
+			Expect(err).NotTo(HaveOccurred())
+			Expect(string(raw)).To(Equal(`[{"scopes":["expert","read"],"tool":"ask_experts"}]`))
 		})
 
 		It("still carries the verifier and no account for a service token server", func() {

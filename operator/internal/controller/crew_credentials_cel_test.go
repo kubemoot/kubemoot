@@ -21,6 +21,9 @@ import (
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
 )
 
+// askExpertsTool names the tool the tool requirement tests use.
+const askExpertsTool = "ask_experts"
+
 // The Crew and MCPServer CRDs hold the rules of the per-person fields at the API server, so
 // they hold where the admission webhook is not installed, and every field is optional.
 var _ = Describe("Per-person access admission validation", func() {
@@ -196,6 +199,23 @@ var _ = Describe("Per-person access admission validation", func() {
 				cc.OnForbidden = []string{"https://a", "https://b", "https://c", "https://d", "https://e"}
 			})
 			Expect(apierrors.IsInvalid(serverWith("cel-cc-many", cc))).To(BeTrue())
+		})
+
+		It("accepts toolRequirements with an account and rejects them without one", func() {
+			reqs := []kubemootv1alpha1.ToolRequirement{{Tool: askExpertsTool, Scopes: []string{"expert"}}}
+			ok := &kubemootv1alpha1.CallerCredential{
+				Mode: kubemootv1alpha1.CallerCredentialRequired, Account: "library", ToolRequirements: reqs}
+			Expect(serverWith("cel-cc-req-ok", ok)).To(Succeed())
+			bad := required(func(cc *kubemootv1alpha1.CallerCredential) { cc.ToolRequirements = reqs })
+			invalid(serverWith("cel-cc-req-verifier", bad), "toolRequirements needs account")
+		})
+
+		It("rejects a toolRequirement with no scopes or an empty scope", func() {
+			for i, scopes := range [][]string{nil, {}, {""}, {"two words"}} {
+				cc := &kubemootv1alpha1.CallerCredential{Mode: kubemootv1alpha1.CallerCredentialRequired, Account: "library",
+					ToolRequirements: []kubemootv1alpha1.ToolRequirement{{Tool: "t", Scopes: scopes}}}
+				Expect(apierrors.IsInvalid(serverWith("cel-cc-req-bad-"+string(rune('a'+i)), cc))).To(BeTrue())
+			}
 		})
 
 		It("rejects mode Required with no verifier", func() {
