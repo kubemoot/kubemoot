@@ -77,9 +77,10 @@ printf 'cluster %s\n' "$(kubectl config current-context)"
 kubectl get nodes -o custom-columns='NODE:.metadata.name,CPU:.status.allocatable.cpu,MEMORY:.status.allocatable.memory'
 
 step "1/6 NATS JetStream (release nats, namespace nats)"
-helm repo add nats https://nats-io.github.io/k8s/helm/charts/ >/dev/null 2>&1 || true
-helm repo update nats >/dev/null
-helm upgrade --install nats nats/nats --namespace nats --create-namespace \
+nats_chart_dir="$(mktemp -d)"
+trap 'rm -rf "$nats_chart_dir"' EXIT
+nats_chart="$("$HERE/fetch-chart.sh" nats https://nats-io.github.io/k8s/helm/charts/ nats "$nats_chart_dir")"
+helm upgrade --install nats "$nats_chart" --namespace nats --create-namespace \
   --values "$HERE/nats-values.yaml" --wait --timeout 10m
 
 step "2/6 Ollama on CPU"
@@ -135,7 +136,7 @@ echo "conversation $conversation started; streaming until synthesis"
 # The stream is server-sent events, one JSON object per "data:" line with the event
 # kind in its "type" field; it closes on "done", so kubectl returns it whole. Capture it
 # first so a transport failure is reported as such, not as a missing synthesis.
-stream="$(mktemp)"; trap 'rm -f "$stream"' EXIT
+stream="$(mktemp)"; trap 'rm -f "$stream"; rm -rf "$nats_chart_dir"' EXIT
 if ! timeout "$ASK_TIMEOUT" kubectl get --raw "$proxy/$conversation/stream" > "$stream"; then
   echo "quickstart: could not read the discussion stream (gateway unreachable or ASK_TIMEOUT hit)" >&2; exit 1
 fi
