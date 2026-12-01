@@ -107,7 +107,7 @@ A caller that talks to a crew on its own behalf (the dashboard, the fitness runn
 
 ### The reference setup: Dex on kind
 
-Dex is the reference provider: the identity tests in CI use it and so can you. `test/identity/` in the repository holds a Dex Deployment pinned by image digest, served over HTTPS with a certificate authority made for the run, a static password database with two users (alice and bob; their passwords are generated when you install, never committed), a client for the door and a public client for kmctl:
+Dex is the reference provider: the identity tests in CI use it and so can you. `test/identity/` in the repository holds a Dex Deployment pinned by image digest, served over HTTPS with a certificate authority made for the run, a static password database with two users (alice and bob; their passwords are generated when you install, never committed), a client for the door and public clients for kmctl and CrewForge:
 
 ```bash
 kind create cluster --name identity
@@ -125,7 +125,7 @@ The token is kept in the person's user config directory (`kmctl/tokens`, readabl
 
 **What an installer adds to the identity provider.** Two things, and no secret:
 
-1. A public client for kmctl (id `kmctl`; `--oidc-client-id` changes it) that allows redirects to `http://127.0.0.1` on any port. It has no secret: the code is bound to a one-time PKCE verifier instead.
+1. A public client for kmctl (id `kmctl`; `--oidc-client-id` changes it). It has no secret: the code is bound to a one-time PKCE verifier instead. In Dex, a public client that lists no `redirectURIs` may redirect to `http://127.0.0.1` or `http://localhost` on any port and path; a client that lists any is matched exactly, so a random loopback port would never match.
 2. Trust from the door's client to kmctl's. The crew's `audience` is the door's client, and kmctl signs in as its own, so it asks the issuer for the scope `audience:server:client_id:<audience>` and the issuer then names the door as the token's audience. The door still checks that audience exactly, so a token for kmctl alone is refused.
 
 In Dex, the reference setup does both in `test/identity/dex-config.yaml.tmpl`:
@@ -134,10 +134,11 @@ In Dex, the reference setup does both in `test/identity/dex-config.yaml.tmpl`:
 staticClients:
   - id: kubemoot-door          # the crew's oidc.audience
     secretEnv: DOOR_CLIENT_SECRET
-    trustedPeers: [kmctl]
+    trustedPeers: [kmctl, crewforge]
   - id: kmctl
+    public: true            # no redirectURIs: any loopback port is allowed
+  - id: crewforge
     public: true
-    redirectURIs: ["http://127.0.0.1/callback"]
 ```
 
 An issuer without the cross-client scope can still work: set the crew's `oidc.audience` to kmctl's own client id. kmctl asks for the scope only when its client id differs from the audience.

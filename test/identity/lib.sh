@@ -8,6 +8,7 @@ DEX_ISSUER="${DEX_ISSUER:-https://dex.${DEX_NAMESPACE}.svc:5556/dex}"
 DOOR_CLIENT="${DOOR_CLIENT:-kubemoot-door}"
 OTHER_CLIENT="${OTHER_CLIENT:-other-application}"
 KMCTL_CLIENT="${KMCTL_CLIENT:-kmctl}"
+CREWFORGE_CLIENT="${CREWFORGE_CLIENT:-crewforge}"
 
 identity_need() {
   command -v "$1" >/dev/null 2>&1 || { echo "identity: missing tool: $1" >&2; return 2; }
@@ -61,6 +62,7 @@ render_dex_config() {
     -e "s|@DOOR_CLIENT@|$(sed_escape "$DOOR_CLIENT")|g" \
     -e "s|@OTHER_CLIENT@|$(sed_escape "$OTHER_CLIENT")|g" \
     -e "s|@KMCTL_CLIENT@|$(sed_escape "$KMCTL_CLIENT")|g" \
+    -e "s|@CREWFORGE_CLIENT@|$(sed_escape "$CREWFORGE_CLIENT")|g" \
     -e "s|@ALICE_HASH@|$(sed_escape "$alice")|g" \
     -e "s|@BOB_HASH@|$(sed_escape "$bob")|g" \
     "$tmpl")"
@@ -96,7 +98,7 @@ jwt_claims() {
   printf '%s' "$p" | base64 -d 2>/dev/null
 }
 
-# kmctl_scope: the scopes kmctl asks for when the door's audience is not kmctl's own client id
+# kmctl_scope: the scopes kmctl and CrewForge ask for when the door's audience is not kmctl's own client id
 # (kmctl's flow in internal/oidcauth): the cross-client scope makes the ID token name the door.
 kmctl_scope() { printf 'openid profile email groups offline_access audience:server:client_id:%s' "$DOOR_CLIENT"; }
 
