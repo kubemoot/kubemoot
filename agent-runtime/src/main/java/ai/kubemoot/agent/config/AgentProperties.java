@@ -361,6 +361,17 @@ public interface AgentProperties {
 
         @WithDefault("true")
         boolean verifyOnAdd();
+
+        /**
+         * Whether the crew keeps facts about the people it talks to
+         * (Crew.spec.memory.personScope.enabled). Off unless the installer opts in.
+         */
+        @WithDefault("false")
+        boolean personScopeEnabled();
+
+        /** How long a person-scope fact is kept after it was last written, in seconds (default 30 days). */
+        @WithDefault("2592000")
+        long personRetentionSeconds();
     }
 
     /**

@@ -42,6 +42,9 @@ type Options struct {
 	// Origin is the store identifier for the manifest. When empty, a stable
 	// one is derived from the bucket, namespace and crew.
 	Origin string
+	// Person, when set, adds that person's own person-scope facts to the export beside
+	// the crew's. Another person's facts are never read. Empty exports the crew's facts only.
+	Person string
 	// AllowUnscreened exports facts that hold a credential. By default such a
 	// fact is left out and listed in Skipped, because the spec (section 3.5.6)
 	// says credentials must not be exported as memory.
@@ -53,6 +56,20 @@ type Options struct {
 // opaque strings, and a receiver reads this one as the owner's name.
 func ScopeTag(s crewscope.Scope) string {
 	return "crew:" + s.Namespace + "/" + s.Crew
+}
+
+// PersonScopeTag names the person a person-scope memory is about: person:<namespace>/<crew>/<id>.
+// The id is the keyed hash the door gave the person, never a name, subject or token.
+func PersonScopeTag(s crewscope.Scope, principalID string) string {
+	return "person:" + s.Namespace + "/" + s.Crew + "/" + principalID
+}
+
+// scopeTagOf is the scope a fact really has: its person's, or its crew's.
+func scopeTagOf(f crewmemory.Fact) string {
+	if f.Principal != "" {
+		return PersonScopeTag(f.Scope, f.Principal)
+	}
+	return ScopeTag(f.Scope)
 }
 
 // Identifier is the stable identifier of a fact: a UUIDv5 of
@@ -117,14 +134,14 @@ func memoryOf(p placed) (Memory, bool) {
 		Path:            p.path,
 		Title:           f.Topic + " / " + f.Key,
 		MediaType:       plainText,
-		Scope:           []string{ScopeTag(f.Scope)},
+		Scope:           []string{scopeTagOf(f)},
 		CreatedAt:       formatTime(created),
 		UpdatedAt:       formatTime(f.Recorded),
 		Version:         versionOf(f),
 		Provenance:      provenanceOf(f),
 		Body:            f.Value,
 		Extension: MemoryExt{
-			Namespace: f.Scope.Namespace, Crew: f.Scope.Crew, Topic: f.Topic, Key: f.Key,
+			Namespace: f.Scope.Namespace, Crew: f.Scope.Crew, Principal: f.Principal, Topic: f.Topic, Key: f.Key,
 			UsedAt: formatTime(f.UsedAt), LearnedInThread: f.LearnedInThread, EvidenceUnavailable: true,
 		},
 	}, true

@@ -147,3 +147,89 @@ func TestExportFilesReturnsTheStoreError(t *testing.T) {
 		t.Fatal("ExportFiles() = nil error, want the store error")
 	}
 }
+
+func personFact(principal, key, value string) crewmemory.Fact {
+	f := fact("prefs", key, value)
+	f.Principal = principal
+	return f
+}
+
+func TestEachMemoryCarriesItsRealScope(t *testing.T) {
+	exp := buildExport(t,
+		fact("gpu", "rig0", "RTX 5090"),
+		personFact("aaaa", "style", "short answers"),
+	)
+	scopes := map[string][]string{}
+	for _, m := range exp.Memories {
+		scopes[m.Title] = m.Scope
+	}
+	if got := scopes["gpu / rig0"]; len(got) != 1 || got[0] != "crew:crew-a/pilot" {
+		t.Errorf("crew fact scope = %v", got)
+	}
+	if got := scopes["prefs / style"]; len(got) != 1 || got[0] != "person:crew-a/pilot/aaaa" {
+		t.Errorf("person fact scope = %v", got)
+	}
+}
+
+func TestACrewAndAPersonFactWithTheSameNameGetDistinctIdentifiersAndPaths(t *testing.T) {
+	exp := buildExport(t,
+		fact("prefs", "style", "crew"),
+		personFact("aaaa", "style", "alice"),
+		personFact("bbbb", "style", "bob"),
+	)
+	ids, paths := map[string]bool{}, map[string]bool{}
+	for _, m := range exp.Memories {
+		ids[m.Identifier], paths[m.Path] = true, true
+	}
+	if len(exp.Memories) != 3 || len(ids) != 3 || len(paths) != 3 {
+		t.Errorf("%d memories, %d identifiers, %d paths", len(exp.Memories), len(ids), len(paths))
+	}
+}
+
+func TestAPersonFactIsScreenedForCredentialsLikeAnyOther(t *testing.T) {
+	exp := buildExport(t, personFact("aaaa", "token", "AKIAIOSFODNN7EXAMPLE secret"))
+	if len(exp.Memories) != 0 || len(exp.Skipped) != 1 {
+		t.Errorf("memories %d, skipped %d; want the fact left out", len(exp.Memories), len(exp.Skipped))
+	}
+}
+
+func exportedBodies(t *testing.T, opts Options) []string {
+	t.Helper()
+	r := mapReader{
+		"crew-a.pilot.gpu.rig0":           `{"value":"RTX 5090","learnedAt":"2026-10-30T10:00:00Z"}`,
+		"crew-a.pilot.u.aaaa.prefs.style": `{"value":"alice: short","learnedAt":"2026-10-30T10:00:00Z"}`,
+		"crew-a.pilot.u.bbbb.prefs.style": `{"value":"bob: long","learnedAt":"2026-10-30T10:00:00Z"}`,
+	}
+	exp, _, err := ExportFiles(r, scope, false, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := make([]string, 0, len(exp.Memories))
+	for _, m := range exp.Memories {
+		out = append(out, m.Body)
+	}
+	return out
+}
+
+func TestACrewExportHoldsNoPersonsFacts(t *testing.T) {
+	if got := exportedBodies(t, Options{ExportedAt: exportedAt}); len(got) != 1 || got[0] != "RTX 5090" {
+		t.Errorf("bodies = %v", got)
+	}
+}
+
+func TestAPersonsExportHoldsTheirOwnFactsAndTheCrewsAndNoOneElses(t *testing.T) {
+	got := exportedBodies(t, Options{ExportedAt: exportedAt, Person: "aaaa"})
+	have := map[string]bool{}
+	for _, b := range got {
+		have[b] = true
+	}
+	if len(got) != 2 || !have["RTX 5090"] || !have["alice: short"] || have["bob: long"] {
+		t.Errorf("bodies = %v", got)
+	}
+}
+
+func TestAPersonsExportOfAnUnusableIdHoldsNoPersonFacts(t *testing.T) {
+	if got := exportedBodies(t, Options{ExportedAt: exportedAt, Person: "a.b"}); len(got) != 1 || got[0] != "RTX 5090" {
+		t.Errorf("bodies = %v", got)
+	}
+}

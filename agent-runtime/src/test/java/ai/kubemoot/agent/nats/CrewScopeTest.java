@@ -212,4 +212,36 @@ class CrewScopeTest {
         assertEquals("conv.ns1.default.c-9", CrewScope.of("ns1", null).conversationKey("c-9"));
         assertEquals("conv.c-9", CrewScope.legacyConversationKey("c-9"));
     }
+
+    @Test
+    void personMemoryKeysCarryTheIdAndNeverOverlapAnotherId() {
+        var scope = CrewScope.of("ns1", "crew-a");
+        assertEquals("ns1.crew-a.u.abc.", scope.personMemoryPrefix("abc"));
+        assertEquals("ns1.crew-a.u.abc.prefs.style", scope.personMemoryKey("abc", "prefs", "style"));
+        assertFalse(scope.personMemoryPrefix("abcd").startsWith(scope.personMemoryPrefix("abc")));
+        assertEquals("ns1.crew-a.u.abc.a_b.c_d", scope.personMemoryKey("abc", "a.b", "c d"),
+                "a model's topic and key never add a key part");
+    }
+
+    @Test
+    void anIdThatCannotBeAKeySegmentHasNoPersonScope() {
+        var scope = CrewScope.of("ns1", "crew-a");
+        for (String id : new String[] {null, "", "a.b", "a b", "a>b", "a*", "../x", "a".repeat(129)}) {
+            assertFalse(CrewScope.validPersonId(id), String.valueOf(id));
+            assertThrows(IllegalArgumentException.class, () -> scope.personMemoryPrefix(id));
+        }
+        assertTrue(CrewScope.validPersonId("a".repeat(128)));
+        assertTrue(CrewScope.validPersonId("Ab_=-09"));
+    }
+
+    @Test
+    void aPersonKeyIsToldFromACrewKeyByItsShape() {
+        var scope = CrewScope.of("ns1", "crew-a");
+        assertTrue(scope.isPersonMemoryKey("ns1.crew-a.u.abc.prefs.style"));
+        assertTrue(scope.isPersonMemoryKey("ns1.crew-a.u.bad!.p.k"), "malformed ids fail closed");
+        assertFalse(scope.isPersonMemoryKey("ns1.crew-a.u.style"), "a crew topic named u");
+        assertFalse(scope.isPersonMemoryKey("ns1.crew-a.gpu.rig0"));
+        assertFalse(scope.isPersonMemoryKey("ns1.other.u.abc.prefs.style"));
+        assertFalse(scope.isPersonMemoryKey(null));
+    }
 }

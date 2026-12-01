@@ -15,6 +15,8 @@ public final class TestStubs {
             @Override public int ttlDays() { return 365; }
             @Override public int injectLimit() { return 8; }
             @Override public boolean verifyOnAdd() { return true; }
+            @Override public boolean personScopeEnabled() { return false; }
+            @Override public long personRetentionSeconds() { return 2592000L; }
         };
     }
 

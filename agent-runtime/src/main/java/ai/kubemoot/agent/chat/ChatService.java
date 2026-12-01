@@ -496,7 +496,9 @@ public class ChatService {
         String text = loopResult.text();
         if (crewMemory != null) {
             // Facts come only from what the model itself wrote, never from tool output.
-            crewMemory.persistDirectives(loopResult.modelText(), properties.agentName(), request.discussionThreadId());
+            // The person a fact is about is the turn's verified principal, set from the thread, never by the model.
+            crewMemory.persistDirectives(loopResult.modelText(), properties.agentName(), request.discussionThreadId(),
+                    request.caller() == null ? null : request.caller().principal());
             if (!loopResult.contributionIsToolOutput()) {
                 text = crewMemory.stripDirectives(text);
             }
@@ -2775,7 +2777,7 @@ public class ChatService {
         // cluster (e.g. discovered label/topology mappings) so the agent starts
         // already knowing it — RAG-style, every query. See [[Crew Working Memory]].
         if (crewMemory != null) {
-            String mem = crewMemory.recallForContext(query);
+            String mem = crewMemory.recallForContext(query, principal);
             if (mem != null && !mem.isEmpty()) {
                 sb.append(mem).append("\n");
             }

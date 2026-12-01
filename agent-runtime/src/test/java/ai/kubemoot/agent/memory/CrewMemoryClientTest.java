@@ -243,4 +243,28 @@ class CrewMemoryClientTest {
         clientWithBucket(kv, true).remember("gpu", "rig0", "RTX 5090", "obs", "thread-new");
         assertEquals("thread-new", new ObjectMapper().readTree(storedFact(kv)).path("learnedInThread").asText());
     }
+
+    @Test
+    void verifiedPersonId_acceptsOnlyAVerifiedPersonWithAUsableId() {
+        var ok = new ai.kubemoot.agent.requester.Principal("oidc", "i", "abc123", "Alice");
+        assertEquals("abc123", CrewMemoryClient.verifiedPersonId(ok));
+        assertNull(CrewMemoryClient.verifiedPersonId(null));
+        assertNull(CrewMemoryClient.verifiedPersonId(new ai.kubemoot.agent.requester.Principal(
+                ai.kubemoot.agent.requester.Principal.KIND_ANONYMOUS, null, "abc123", null)));
+        assertNull(CrewMemoryClient.verifiedPersonId(new ai.kubemoot.agent.requester.Principal("oidc", "i", "a.b", null)));
+        assertNull(CrewMemoryClient.verifiedPersonId(new ai.kubemoot.agent.requester.Principal("oidc", "i", null, null)));
+    }
+
+    @Test
+    void stripDirectives_removesBothScopesLines() {
+        assertEquals("Answer.", clientWithoutNats().stripDirectives(
+                "Answer.\nREMEMBER_PERSON: p | k | v\nREMEMBER: t | k | v"));
+    }
+
+    @Test
+    void rememberPersonLine_hasTheSameGrammarAndIsNotACrewLine() {
+        String line = "REMEMBER_PERSON: prefs | style | short";
+        assertTrue(CrewMemoryClient.REMEMBER_PERSON_LINE.matcher(line).find());
+        assertFalse(CrewMemoryClient.REMEMBER_LINE.matcher(line).find());
+    }
 }

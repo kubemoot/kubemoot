@@ -23,7 +23,7 @@ import (
 func ExportFiles(
 	r crewmemory.EntryReader, scope crewscope.Scope, withMarkdown bool, opts Options,
 ) (Export, map[string][]byte, error) {
-	res, err := crewmemory.ReadFacts(r, scope)
+	res, err := readFor(r, scope, opts)
 	if err != nil {
 		return Export{}, nil, err
 	}
@@ -48,4 +48,12 @@ func ExportCrew(
 		return Export{}, err
 	}
 	return exp, Write(dir, files)
+}
+
+// readFor reads the crew's facts, and with opts.Person that person's too and nobody else's.
+func readFor(r crewmemory.EntryReader, scope crewscope.Scope, opts Options) (crewmemory.ReadResult, error) {
+	if opts.Person != "" {
+		return crewmemory.ReadFactsOf(r, scope, opts.Person)
+	}
+	return crewmemory.ReadFacts(r, scope)
 }

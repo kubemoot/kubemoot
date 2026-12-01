@@ -70,6 +70,8 @@ type Memory struct {
 type MemoryExt struct {
 	Namespace string `json:"namespace"`
 	Crew      string `json:"crew"`
+	// Principal is the id of the person a person-scope memory is about; absent for a crew's.
+	Principal string `json:"principal,omitempty"`
 	Topic     string `json:"topic"`
 	Key       string `json:"key"`
 	// UsedAt is when the fact was last read; it drives eviction and expiry.

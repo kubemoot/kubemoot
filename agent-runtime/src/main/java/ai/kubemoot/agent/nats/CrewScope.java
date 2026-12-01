@@ -27,7 +27,8 @@ import java.util.Optional;
  *   <li>artifacts {@code kubemoot.artifacts.<ns>.<crew>.<thread>}, objects {@code <ns>/<crew>/<thread>/...}</li>
  *   <li>chat {@code kubemoot.chat.<ns>.<agent>}</li>
  *   <li>KV: resumes {@code <ns>.<crew>}, conversations {@code conv.<ns>.<crew>.<conversationId>},
- *       memory {@code <ns>.<crew>.<topic>.<key>},
+ *       memory {@code <ns>.<crew>.<topic>.<key>} (crew scope) and
+ *       {@code <ns>.<crew>.u.<principalId>.<topic>.<key>} (person scope),
  *       agent state {@code <ns>.<agent>}, latency {@code latency.<ns>.<agent>.<server>}</li>
  * </ul>
  */
@@ -302,6 +303,51 @@ public record CrewScope(String namespace, String crew) {
     /** Key in {@code kubemoot_crew_memory}: {@code <ns>.<crew>.<topic>.<key>}. */
     public String memoryKey(String topic, String key) {
         return memoryPrefix() + kvToken(topic) + DOT + kvToken(key);
+    }
+
+    /** The segment after the crew that marks a person-scope memory key. */
+    public static final String PERSON_SEGMENT = "u";
+
+    /** The longest principal id a person-scope key carries; a keyed hash in hex is 64 characters. */
+    private static final int MAX_PERSON_ID = 128;
+
+    /**
+     * True when the id can be a key segment as it is: letters, digits, underscore, equals and
+     * hyphen. An id is never rewritten into a key (a rewrite could give two people one segment),
+     * so an id outside this set has no person scope.
+     */
+    public static boolean validPersonId(String id) {
+        return id != null && !id.isEmpty() && id.length() <= MAX_PERSON_ID
+                && id.matches("[A-Za-z0-9_=-]+");
+    }
+
+    /**
+     * Prefix of every person-scope memory key of one person in this crew:
+     * {@code <ns>.<crew>.u.<principalId>.}. The id must satisfy {@link #validPersonId}.
+     */
+    public String personMemoryPrefix(String principalId) {
+        if (!validPersonId(principalId)) {
+            throw new IllegalArgumentException("not a usable person id");
+        }
+        return memoryPrefix() + PERSON_SEGMENT + DOT + principalId + DOT;
+    }
+
+    /** Key in {@code kubemoot_crew_memory}: {@code <ns>.<crew>.u.<principalId>.<topic>.<key>}. */
+    public String personMemoryKey(String principalId, String topic, String key) {
+        return personMemoryPrefix(principalId) + kvToken(topic) + DOT + kvToken(key);
+    }
+
+    /**
+     * True when the key is a person-scope key of this crew. A crew-scope key has exactly two
+     * parts after the crew ({@code <topic>.<key>}, tokens never hold a dot), a person key four.
+     */
+    public boolean isPersonMemoryKey(String memoryKey) {
+        String prefix = memoryPrefix();
+        if (memoryKey == null || !memoryKey.startsWith(prefix)) {
+            return false;
+        }
+        String[] rest = memoryKey.substring(prefix.length()).split("\\.", -1);
+        return rest.length == 4 && PERSON_SEGMENT.equals(rest[0]);
     }
 
     /** Key in {@code kubemoot_agent_state}: {@code <ns>.<agent>}. */

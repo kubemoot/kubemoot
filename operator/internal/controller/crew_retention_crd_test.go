@@ -72,3 +72,45 @@ var _ = Describe("Crew retention declarations", func() {
 		})
 	}
 })
+
+// Person memory is off unless the installer opts in, keeps a person's facts for 30 days by
+// default, and refuses a window of never.
+var _ = Describe("Crew person memory declarations", func() {
+	newCrew := func(name string, p *kubemootv1alpha1.PersonMemoryScope) *kubemootv1alpha1.Crew {
+		c := &kubemootv1alpha1.Crew{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: celNamespace}}
+		c.Spec.Memory = &kubemootv1alpha1.CrewMemoryConfig{PersonScope: p}
+		return c
+	}
+	create := func(c *kubemootv1alpha1.Crew) error {
+		err := k8sClient.Create(ctx, c)
+		if err == nil {
+			DeferCleanup(func() { _ = k8sClient.Delete(ctx, c) })
+		}
+		return err
+	}
+
+	It("keeps no person memory on a crew that declares none", func() {
+		c := newCrew("person-none", nil)
+		Expect(create(c)).To(Succeed())
+		Expect(c.Spec.Memory.PersonScope).To(BeNil())
+	})
+
+	It("defaults an opted-in scope to 30 days and an absent opt-in to off", func() {
+		c := newCrew("person-default", &kubemootv1alpha1.PersonMemoryScope{})
+		Expect(create(c)).To(Succeed())
+		Expect(c.Spec.Memory.PersonScope.Enabled).To(BeFalse())
+		Expect(string(c.Spec.Memory.PersonScope.Retention)).To(Equal("30d"))
+	})
+
+	It("keeps the window the installer names", func() {
+		c := newCrew("person-7d", &kubemootv1alpha1.PersonMemoryScope{Enabled: true, Retention: "7d"})
+		Expect(create(c)).To(Succeed())
+		Expect(string(c.Spec.Memory.PersonScope.Retention)).To(Equal("7d"))
+	})
+
+	for _, bad := range []kubemootv1alpha1.RetentionDuration{retentionNever, "30", "forever"} {
+		It("refuses the window "+string(bad), func() {
+			Expect(create(newCrew("person-bad", &kubemootv1alpha1.PersonMemoryScope{Enabled: true, Retention: bad}))).NotTo(Succeed())
+		})
+	}
+})

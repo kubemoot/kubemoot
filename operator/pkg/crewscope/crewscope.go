@@ -77,6 +77,55 @@ func (s Scope) MemoryPrefix() string {
 	return s.Namespace + "." + s.Crew + "."
 }
 
+// PersonSegment is the key segment after the crew that marks a person-scope memory key:
+// <ns>.<crew>.u.<principalId>.<topic>.<key>. A crew-scope key has two parts after the crew
+// (<topic>.<key>) and a person-scope key four, so the two never collide.
+const PersonSegment = "u"
+
+// maxPersonID is the longest principal id a person-scope key carries.
+const maxPersonID = 128
+
+var personIDPattern = regexp.MustCompile(`^[A-Za-z0-9_=-]+$`)
+
+// ValidPersonID reports whether a principal id can be a key segment as it is. An id is never
+// rewritten into a key, so an id outside this set (a dot, a space) has no person scope and
+// cannot name another person's prefix.
+func ValidPersonID(id string) bool {
+	return id != "" && len(id) <= maxPersonID && personIDPattern.MatchString(id)
+}
+
+// PersonMemoryPrefix is the key prefix <ns>.<crew>.u.<principalId>. that holds every
+// person-scope fact of one person in this crew; deleting by it erases one person. It is
+// empty for an id that is not valid, so a caller that deletes by it matches nothing.
+func (s Scope) PersonMemoryPrefix(principalID string) string {
+	if !ValidPersonID(principalID) {
+		return ""
+	}
+	return s.MemoryPrefix() + PersonSegment + "." + principalID + "."
+}
+
+// PersonOf returns the principal id of a person-scope key of this crew, and false for a
+// crew-scope key or a key of another crew.
+func (s Scope) PersonOf(key string) (string, bool) {
+	rest, ok := strings.CutPrefix(key, s.MemoryPrefix())
+	if !ok {
+		return "", false
+	}
+	parts := strings.Split(rest, ".")
+	// Shape alone decides, so a key with an unusable id still reads as a person's: it is kept out
+	// of crew scope and removed with the rest, never taken for a crew fact.
+	if len(parts) != 4 || parts[0] != PersonSegment {
+		return "", false
+	}
+	return parts[1], true
+}
+
+// IsPersonMemoryKey reports whether the key is a person-scope memory key of this crew.
+func (s Scope) IsPersonMemoryKey(key string) bool {
+	_, ok := s.PersonOf(key)
+	return ok
+}
+
 // ConversationPrefix is the kubemoot_conversations key prefix conv.<ns>.<crew>. that
 // holds every conversation of the crew.
 func (s Scope) ConversationPrefix() string {

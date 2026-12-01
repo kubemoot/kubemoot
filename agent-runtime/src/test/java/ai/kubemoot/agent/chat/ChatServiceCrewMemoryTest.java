@@ -50,7 +50,7 @@ class ChatServiceCrewMemoryTest {
         chatModel = mock(ChatModel.class);
         mcpClient = mock(McpClientService.class);
         memory = mock(CrewMemoryClient.class);
-        when(memory.recallForContext(anyString())).thenReturn("");
+        when(memory.recallForContext(anyString(), any())).thenReturn("");
         when(memory.stripDirectives(anyString())).thenAnswer(inv -> inv.getArgument(0));
     }
 
@@ -87,7 +87,7 @@ class ChatServiceCrewMemoryTest {
 
     private String persistedText() {
         var text = ArgumentCaptor.forClass(String.class);
-        verify(memory, atLeastOnce()).persistDirectives(text.capture(), eq("test-agent"), any());
+        verify(memory, atLeastOnce()).persistDirectives(text.capture(), eq("test-agent"), any(), any());
         return String.join("\n", text.getAllValues());
     }
 
@@ -114,7 +114,7 @@ class ChatServiceCrewMemoryTest {
         service(5, "tooler", memory).directChat(
                 new ChatService.ChatRequest("c9", "gpu?", "crew", "thread-77"), false);
 
-        verify(memory, atLeastOnce()).persistDirectives(any(), eq("test-agent"), eq("thread-77"));
+        verify(memory, atLeastOnce()).persistDirectives(any(), eq("test-agent"), eq("thread-77"), any());
     }
 
     @Test

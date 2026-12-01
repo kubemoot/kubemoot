@@ -30,6 +30,7 @@ import org.mockito.ArgumentCaptor;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
 /**
@@ -1726,7 +1727,7 @@ class ChatServiceToolLoopTest {
         when(chatModel.chat(any(ChatRequest.class))).thenReturn(response);
         when(ragClient.queryForContext(anyString())).thenReturn("");
         var memory = mock(ai.kubemoot.agent.memory.CrewMemoryClient.class);
-        when(memory.recallForContext(anyString())).thenReturn("");
+        when(memory.recallForContext(anyString(), any())).thenReturn("");
         when(memory.stripDirectives(anyString())).thenAnswer(inv -> inv.getArgument(0));
 
         var service = new ChatService(chatModel, ragClient, mcpClient, discussionOrchestrator,
@@ -1735,7 +1736,7 @@ class ChatServiceToolLoopTest {
         service.directChat(new ChatService.ChatRequest("conv-mem", "You are in a discussion... [User Question] Which nodes have a GPU? [Response (x)] ...",
                 null, "thread-mem", "Which nodes have a GPU?"), false);
 
-        verify(memory).recallForContext("Which nodes have a GPU?");
+        verify(memory).recallForContext(eq("Which nodes have a GPU?"), any());
     }
 
 

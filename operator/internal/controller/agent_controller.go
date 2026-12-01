@@ -41,6 +41,7 @@ import (
 
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
 	kubemootnats "github.com/kubemoot/kubemoot/operator/internal/nats"
+	"github.com/kubemoot/kubemoot/operator/internal/retention"
 	"github.com/kubemoot/kubemoot/operator/pkg/crewscope"
 	"github.com/kubemoot/kubemoot/operator/pkg/fitnessscript"
 	appsv1 "k8s.io/api/apps/v1"
@@ -1252,6 +1253,17 @@ func applyMemoryOverrides(m *kubemootv1alpha1.CrewMemoryConfig, enabled, verify 
 	}
 }
 
+// personMemoryEnv is the person-scope memory the agent runtime is told: on only when the
+// installer opted in with a usable retention, and the retention in seconds. A crew that did
+// not opt in, or whose window cannot be read, gets off and zero.
+func personMemoryEnv(crew *kubemootv1alpha1.Crew) (enabled bool, seconds int64) {
+	window, on, err := retention.PersonMemory(crew)
+	if err != nil || !on {
+		return false, 0
+	}
+	return true, int64(window / time.Second)
+}
+
 func (r *AgentReconciler) memoryEnvVars(ctx context.Context, namespace string) []corev1.EnvVar {
 	enabled, verify := true, true
 	maxFacts, ttlDays, injectLimit := int32(5000), int32(365), int32(8)
@@ -1259,7 +1271,13 @@ func (r *AgentReconciler) memoryEnvVars(ctx context.Context, namespace string) [
 		applyMemoryOverrides(crew.Spec.Memory, &enabled, &verify, &maxFacts, &ttlDays, &injectLimit)
 		ttlDays = memoryTTLDays(crew, ttlDays)
 	}
+	personEnabled, personSeconds := false, int64(0)
+	if crew := r.crewOf(ctx, namespace); crew != nil {
+		personEnabled, personSeconds = personMemoryEnv(crew)
+	}
 	return []corev1.EnvVar{
+		{Name: "KUBEMOOT_MEMORY_PERSON_SCOPE_ENABLED", Value: fmt.Sprintf("%t", personEnabled)},
+		{Name: "KUBEMOOT_MEMORY_PERSON_RETENTION_SECONDS", Value: fmt.Sprintf("%d", personSeconds)},
 		{Name: "KUBEMOOT_MEMORY_ENABLED", Value: fmt.Sprintf("%t", enabled)},
 		{Name: "KUBEMOOT_MEMORY_MAX_FACTS", Value: fmt.Sprintf("%d", maxFacts)},
 		{Name: "KUBEMOOT_MEMORY_TTL_DAYS", Value: fmt.Sprintf("%d", ttlDays)},

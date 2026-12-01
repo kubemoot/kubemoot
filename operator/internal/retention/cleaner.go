@@ -78,9 +78,20 @@ func (c *Cleaner) Run(scope crewscope.Scope, p Policy) (Removed, error) {
 		errs = appendErr(errs, err)
 	}
 	if !p.Memory.IsNever() && p.Memory.IsSet() {
-		out.Memory, err = c.expireKV(MemoryBucket, scope.MemoryPrefix(), now.Add(-p.Memory.Value()))
+		// Crew facts only: a person's facts keep their own window, however the crew's is set.
+		cutoff := now.Add(-p.Memory.Value())
+		out.Memory, err = c.expireKVWhere(MemoryBucket, scope.MemoryPrefix(), func(e KVEntry) bool {
+			return !scope.IsPersonMemoryKey(e.Key) && e.Written.Before(cutoff)
+		})
 		errs = appendErr(errs, err)
 	}
+	// A fact about a person is kept for its own window when the installer opted in, and
+	// removed whenever it did not: the sweep backs up the reconcile that clears person memory
+	// when the opt-in is turned off, which an agent that has not yet restarted can outrun.
+	var n int
+	n, err = c.expirePersonMemory(scope, p.PersonMemory, now)
+	out.Memory += n
+	errs = appendErr(errs, err)
 	if p.Other > 0 {
 		out.Other, err = c.expireStreams(scope, now.Add(-p.Other))
 		errs = appendErr(errs, err)
@@ -95,15 +106,30 @@ func appendErr(errs []error, err error) []error {
 	return errs
 }
 
+// expirePersonMemory deletes the crew's person-scope facts last written more than window ago,
+// or all of them when window is zero (the crew keeps none). Crew-scope facts are left to the
+// crew's memory window.
+func (c *Cleaner) expirePersonMemory(scope crewscope.Scope, window time.Duration, now time.Time) (int, error) {
+	cutoff := now.Add(-window)
+	return c.expireKVWhere(MemoryBucket, scope.MemoryPrefix(), func(e KVEntry) bool {
+		return scope.IsPersonMemoryKey(e.Key) && (window <= 0 || e.Written.Before(cutoff))
+	})
+}
+
 // expireKV deletes every key under the prefix last written before the cutoff.
 func (c *Cleaner) expireKV(bucket, prefix string, cutoff time.Time) (int, error) {
+	return c.expireKVWhere(bucket, prefix, func(e KVEntry) bool { return e.Written.Before(cutoff) })
+}
+
+// expireKVWhere deletes the keys under the prefix whose entry the filter accepts.
+func (c *Cleaner) expireKVWhere(bucket, prefix string, accept func(KVEntry) bool) (int, error) {
 	entries, err := c.Store.KVEntries(bucket, prefix)
 	if err != nil {
 		return 0, fmt.Errorf("list %s: %w", bucket, err)
 	}
 	var expired []string
 	for _, e := range entries {
-		if e.Written.Before(cutoff) {
+		if accept(e) {
 			expired = append(expired, e.Key)
 		}
 	}
