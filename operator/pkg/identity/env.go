@@ -67,10 +67,9 @@ func FromEnv(getenv func(string) string, newClient func() (kubernetes.Interface,
 	if err != nil {
 		return Settings{}, err
 	}
-	var verifiers []Verifier
-	if hops != nil {
-		// First, so an assertion is never sent to the API server as if it were a token.
-		verifiers = append(verifiers, hops)
+	verifiers, oidcVerifier, err := leadingVerifiers(getenv, hops)
+	if err != nil {
+		return Settings{}, err
 	}
 	routed := RoutedAuthorizer{}
 	rbac := hops != nil && askers.KubernetesRBAC != nil
@@ -86,6 +85,7 @@ func FromEnv(getenv func(string) string, newClient func() (kubernetes.Interface,
 	}
 	verifiers = append(verifiers, serviceVerifiers...)
 	routed.Subscribers = subscribers
+	hasher = oidcRouting(getenv, oidcVerifier, &routed, hasher)
 	if hops != nil && !rbac {
 		if hasher, routed.Askers, err = askersFromEnv(getenv, *askers, hasher); err != nil {
 			return Settings{}, err
@@ -141,6 +141,51 @@ func kubernetesFromEnv(
 	return nil, reviewer, nil
 }
 
+// oidcFromEnv builds the verifier of ACCESS_OIDC, nil when there is none. A person it names is
+// never named without the install's hash key, and is admitted for the one crew ACCESS_CREW names.
+func oidcFromEnv(getenv func(string) string) (*OIDCVerifier, error) {
+	cfg, err := ParseOIDC(getenv(EnvOIDC))
+	if err != nil || cfg == nil {
+		return nil, err
+	}
+	if getenv(EnvHashKey) == "" {
+		return nil, fmt.Errorf("%s is set and %s is not: %w", EnvOIDC, EnvHashKey, ErrNoHashKey)
+	}
+	if ParseCrewRef(getenv(EnvCrew)).Name == "" {
+		return nil, fmt.Errorf("%w: %s is set and %s is not", ErrOIDCConfig, EnvOIDC, EnvCrew)
+	}
+	return NewOIDCVerifier(*cfg, nil, nil)
+}
+
+// leadingVerifiers are the verifiers that come before the Kubernetes check. The trusted hops are
+// first, so an assertion is never sent to the API server as if it were a token. The OIDC verifier
+// follows: a person's ID token is not a Kubernetes token, and a Kubernetes token is refused by it
+// from its issuer, without a call.
+func leadingVerifiers(getenv func(string) string, hops *HopVerifier) ([]Verifier, *OIDCVerifier, error) {
+	var verifiers []Verifier
+	if hops != nil {
+		verifiers = append(verifiers, hops)
+	}
+	v, err := oidcFromEnv(getenv)
+	if err != nil || v == nil {
+		return verifiers, nil, err
+	}
+	return append(verifiers, v), v, nil
+}
+
+// oidcRouting sends the people the OIDC verifier names to their authorizer and returns the keyed
+// hasher that names them. Without a verifier it returns hasher unchanged.
+func oidcRouting(getenv func(string) string, v *OIDCVerifier, routed *RoutedAuthorizer, hasher Hasher) Hasher {
+	if v == nil {
+		return hasher
+	}
+	routed.OIDC = OIDCAuthorizer{Crew: ParseCrewRef(getenv(EnvCrew))}
+	if hasher.Keyed() {
+		return hasher
+	}
+	return Hasher{Key: []byte(getenv(EnvHashKey))}
+}
+
 // askersFromEnv is the keyed hasher and the authorizer of a rule that does not map to Kubernetes.
 // Such a person is never named without the install's key.
 func askersFromEnv(getenv func(string) string, rule AskersConfig, hasher Hasher) (Hasher, Authorizer, error) {
@@ -183,9 +228,9 @@ func askerAuthorizerFromEnv(getenv func(string) string, rule AskersConfig, hashe
 // the Kubernetes authorizer alone when there are no subscribers or askers, as before they existed.
 func authorizerOf(r RoutedAuthorizer) Authorizer {
 	switch {
-	case r.Subscribers == nil && r.Askers == nil && r.Kubernetes == nil:
+	case r.Subscribers == nil && r.Askers == nil && r.OIDC == nil && r.Kubernetes == nil:
 		return nil
-	case r.Subscribers == nil && r.Askers == nil:
+	case r.Subscribers == nil && r.Askers == nil && r.OIDC == nil:
 		return r.Kubernetes
 	}
 	return r

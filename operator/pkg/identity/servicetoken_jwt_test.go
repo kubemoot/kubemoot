@@ -13,7 +13,7 @@ func TestTokenExpiryReadsTheExpOfAJWTAndNothingElse(t *testing.T) {
 	for name, token := range map[string]string{
 		"not a JWT":    "garbage",
 		"empty":        "",
-		"no exp":       jwt(t, map[string]any{"sub": "x"}),
+		"no exp":       jwt(t, map[string]any{subClaim: "x"}),
 		"exp a word":   jwt(t, map[string]any{expClaim: "soon"}),
 		"exp zero":     jwt(t, map[string]any{expClaim: 0}),
 		"exp negative": jwt(t, map[string]any{expClaim: -5}),

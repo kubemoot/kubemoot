@@ -66,6 +66,7 @@ type DiscussionIdentity struct {
 // A caller needs get on the Crew to use it, and get or list on crews/conversations (the
 // ClusterRole kubemoot-conversation-reader) to read other callers' conversations.
 // +kubebuilder:validation:XValidation:rule="!has(self.serviceTokens) || size(self.serviceTokens) == 0 || has(self.hashKeySecretRef)",message="serviceTokens needs hashKeySecretRef"
+// +kubebuilder:validation:XValidation:rule="!has(self.oidc) || has(self.hashKeySecretRef)",message="oidc needs hashKeySecretRef"
 // +kubebuilder:validation:XValidation:rule="!has(self.trustedHops) || size(self.trustedHops) == 0 || has(self.askers)",message="trustedHops needs askers: the rule that decides who may ask"
 // +kubebuilder:validation:XValidation:rule="!has(self.askers) || (has(self.trustedHops) && size(self.trustedHops) > 0)",message="askers needs trustedHops: the door that asserts who is asking"
 // +kubebuilder:validation:XValidation:rule="!has(self.askers) || has(self.askers.kubernetesRBAC) || has(self.hashKeySecretRef)",message="askers other than kubernetesRBAC need hashKeySecretRef"
@@ -104,6 +105,14 @@ type DiscussionAccess struct {
 	// +optional
 	HashKeySecretRef *HashKeySecretRef `json:"hashKeySecretRef,omitempty"`
 
+	// OIDC makes the gateway verify a person's OpenID Connect ID token against one issuer the
+	// installer brings (any OIDC provider; Dex is the reference one). The token's issuer,
+	// audience, signature and times are checked, and the person is the configured claims. Kubernetes
+	// never sees the person: the API server is not asked to trust this issuer, and a crew's own
+	// Kubernetes access stays its ServiceAccount. Needs hashKeySecretRef. Unset by default.
+	// +optional
+	OIDC *OIDCVerifier `json:"oidc,omitempty"`
+
 	// TrustedHops are doors in front of the crew that sign people in themselves, such as the
 	// crew liaison with its own sign-in. The gateway accepts the short signed assertion such a
 	// door makes of the person asking (user and groups, valid for one minute, for this crew
@@ -120,6 +129,39 @@ type DiscussionAccess struct {
 	// keyed id.
 	// +optional
 	Askers *AskerRule `json:"askers,omitempty"`
+}
+
+// OIDCVerifier is the OpenID Connect issuer a crew's gateway verifies people's ID tokens against.
+type OIDCVerifier struct {
+	// IssuerURL is the issuer's https URL, exactly as it is in the tokens' iss claim and in the
+	// issuer's discovery document.
+	// +kubebuilder:validation:Pattern=`^https://[^\s/?#@]+(/[^\s?#]*)?$`
+	// +kubebuilder:validation:MaxLength=512
+	IssuerURL string `json:"issuerURL"`
+
+	// Audience is the client id a token must have been issued for: its aud claim must hold it.
+	// A token for any other client of the same issuer is refused.
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=256
+	Audience string `json:"audience"`
+
+	// UsernameClaim is the claim that names the person. Choose one that never changes for a
+	// person: the person's conversations belong to its value. Empty means sub.
+	// +kubebuilder:validation:MaxLength=256
+	// +kubebuilder:default=sub
+	// +optional
+	UsernameClaim string `json:"usernameClaim,omitempty"`
+
+	// GroupsClaim is the claim that lists the person's groups. Empty means none.
+	// +kubebuilder:validation:MaxLength=256
+	// +optional
+	GroupsClaim string `json:"groupsClaim,omitempty"`
+
+	// CABundle is PEM certificates that sign the issuer's TLS certificate, for an issuer with a
+	// private certificate authority. The system's roots are trusted as well.
+	// +kubebuilder:validation:MaxLength=65536
+	// +optional
+	CABundle string `json:"caBundle,omitempty"`
 }
 
 // TrustedHop is one door whose assertions of who is asking the gateway accepts. The door's
@@ -159,7 +201,7 @@ type ServiceTokenVerifier struct {
 	// Name is the issuer of the people this service vouches for, a DNS label. It appears in
 	// the principal, so it cannot change without changing every person's id.
 	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$`
-	// +kubebuilder:validation:XValidation:rule="self != 'kubernetes'",message="kubernetes is the issuer of Kubernetes tokens"
+	// +kubebuilder:validation:XValidation:rule="self != 'kubernetes' && self != 'oidc'",message="kubernetes and oidc are the issuers of Kubernetes tokens and OIDC tokens"
 	Name string `json:"name"`
 
 	// VerifyURL is the service endpoint the token is tried against. https only.

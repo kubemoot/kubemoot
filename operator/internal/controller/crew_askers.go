@@ -124,7 +124,7 @@ func invalidTrustedHops(crew *kubemootv1alpha1.Crew, access *kubemootv1alpha1.Di
 // cannot be applied is reported first, because it closes the door.
 func hopsAuthentication(crew *kubemootv1alpha1.Crew, access *kubemootv1alpha1.DiscussionAccess, hosts identity.PolicyHosts) bool {
 	return invalidTrustedHops(crew, access, hosts) || serviceTokenAuthentication(crew, access) ||
-		trustedHopAuthentication(crew, access)
+		oidcAuthentication(crew, access) || trustedHopAuthentication(crew, access)
 }
 
 // askersConfigOf is the rule as the gateway reads it.
@@ -218,10 +218,10 @@ func trustedHopAuthentication(crew *kubemootv1alpha1.Crew, access *kubemootv1alp
 	msg := "The assertion of who is asking from " + strings.Join(names, ", ") + " is verified. " +
 		askersSentence(access.Askers) + " Conversations belong to that person."
 	if access.TokenReviewEnabled() {
-		msg += " Kubernetes tokens are verified too."
+		msg += msgAlsoKubernetes
 	}
 	if access.AnonymousAllowed() {
-		msg += " Callers with no token are also accepted, as anonymous."
+		msg += msgAlsoAnonymous
 	}
 	setCrewCondition(crew, conditionTypeAuthentication, metav1.ConditionTrue, reasonTrustedHop, msg)
 	return true

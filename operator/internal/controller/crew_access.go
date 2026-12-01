@@ -24,6 +24,9 @@ import (
 )
 
 const (
+	msgAlsoKubernetes = " Kubernetes tokens are verified too."
+	msgAlsoAnonymous  = " Callers with no token are also accepted, as anonymous."
+
 	// conditionTypeAuthentication says whether the crew's gateway verifies who is asking.
 	// It is informational and never affects Ready.
 	conditionTypeAuthentication = "Authentication"
@@ -58,7 +61,8 @@ func gatewayAccessEnv(crew *kubemootv1alpha1.Crew, access *kubemootv1alpha1.Disc
 	if len(access.TokenAudiences) > 0 {
 		env = append(env, corev1.EnvVar{Name: identity.EnvTokenAudiences, Value: strings.Join(access.TokenAudiences, ",")})
 	}
-	return append(env, gatewayServiceTokenEnv(crew, access)...)
+	env = append(env, gatewayServiceTokenEnv(crew, access)...)
+	return append(env, gatewayOIDCEnv(crew, access)...)
 }
 
 // exposesCaller reports whether the crew lets its agents be told who is asking. It needs
@@ -141,10 +145,10 @@ func serviceTokenAuthentication(crew *kubemootv1alpha1.Crew, access *kubemootv1a
 	}
 	msg := "A caller's own token from " + strings.Join(names, ", ") + " is verified by use, and conversations belong to that person."
 	if access.TokenReviewEnabled() {
-		msg += " Kubernetes tokens are verified too."
+		msg += msgAlsoKubernetes
 	}
 	if access.AnonymousAllowed() {
-		msg += " Callers with no token are also accepted, as anonymous."
+		msg += msgAlsoAnonymous
 	}
 	setCrewCondition(crew, conditionTypeAuthentication, metav1.ConditionTrue, reasonServiceToken, msg)
 	return true

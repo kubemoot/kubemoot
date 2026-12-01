@@ -137,12 +137,18 @@ func (c *ServiceTokenConfig) normalize() error {
 	return c.validate()
 }
 
+// validIssuerName reports whether name is a DNS label that is not the issuer of Kubernetes
+// tokens or of OIDC tokens.
+func validIssuerName(name string) bool {
+	return namePattern.MatchString(name) && name != IssuerKubernetes && name != IssuerOIDC
+}
+
 // validate checks the entry as the CRD does.
 func (c ServiceTokenConfig) validate() error {
 	u, err := url.Parse(c.VerifyURL)
 	switch {
-	case !namePattern.MatchString(c.Name) || c.Name == IssuerKubernetes:
-		return errors.New("name must be a DNS label other than " + IssuerKubernetes)
+	case !validIssuerName(c.Name):
+		return errors.New("name must be a DNS label other than " + IssuerKubernetes + " or " + IssuerOIDC)
 	case err != nil || u.Scheme != schemeHTTPS || u.Host == "":
 		return errors.New("verifyURL must be an https URL")
 	case c.VerifyMethod != VerifyMcpInitialize:
