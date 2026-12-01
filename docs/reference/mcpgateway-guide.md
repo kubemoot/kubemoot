@@ -305,6 +305,7 @@ The gateway reads the registration field on `POST /admin/servers`. The operator 
 | `onForbidden` | none | Endpoints tried in order, with the same token, when the server's own endpoint answers 403 or 401 to the asker. At most four. Each must be https, because it receives the person's token; plain http is accepted only for `localhost`, `127.0.0.0/8` and `::1`, and any other registration is refused |
 | `relayContext` | `false` | Keep `conversationId` and `principalId` in the `_meta` forwarded to the server, for a tool server that calls back through the gateway. Off removes them. It applies in mode `Off` as well: the call keeps the server's registered credential and carries only the two ids, so a server that reaches a per-person server through the gateway can name the person; no token is leased or forwarded |
 | `accountName` | the verifier or account name | How a refusal names the account to connect |
+| `toolRequirements` | none | For a server that lists every tool to everyone: each entry `{tool, scopes}` hides the tool from a person whose connected account was not granted every listed scope. Needs `account`. See [Tools listed per person](#tools-listed-per-person) |
 
 Mode `Required` needs transport `http` (streamable HTTP); a registration with another transport is refused. The call goes to the same endpoint as every other call to the server.
 
@@ -337,6 +338,31 @@ A refusal is a tool result that names the account (`accountName`, else the accou
 | An endpoint off `tokenHosts` | This server is not on a host your account may be used at, so it was not called |
 
 Nothing falls back to the server's registered credential, and every failure refuses.
+
+### Tools listed per person
+
+The shared tool list (`GET /admin/tools`, `GET /tools`) is what the gateway read at registration with the server's own credential. For a server in mode `Required` that list does not say which tools a given person may use, so each of its tools is marked `perPerson: true`, and the gateway lists per person instead:
+
+`POST /tools/for-caller` with `{conversationId, principalId}` answers with the tools that person may use, in the shape of `GET /tools`. For every server that is not in mode `Required` it lists as before. For a server in mode `Required`, the gateway:
+
+1. leases the person's token (the broker answers only for the conversation's real owner, so a pair it does not vouch for gets no token and no tools; the ids in the body are never trusted on their own);
+2. sends `tools/list` to the server with that token, trying each `onForbidden` endpoint on a 401 or 403 as a call does, and takes the first list it is given;
+3. keeps the tools of the registered list whose names the server returned, with the gateway's description overrides, less any tool in `toolRequirements` whose scopes the person's connection lacks.
+
+A person with no token, or whom every endpoint refuses, gets none of that server's tools, or the fallback endpoint's tools when one answers. The shared list is never the answer for a person. A server error is not a refusal: the person keeps their earlier answer for up to twice the time below, and with none, gets nothing from that server.
+
+`GET /tools`, `GET /admin/tools`, the MCP endpoint's `tools/list` and the `load_tools` meta-tool are the shared list, the same for every caller: they name a `perPerson` tool without saying whether anyone may use it. An agent that serves a person uses `POST /tools/for-caller`.
+
+For an install whose O'Reilly sign-in covers Search and not Expert, the person's list is the Search tools only: the Expert tools are absent from the turn rather than offered and refused.
+
+The answer is kept in memory per server and principal id (the keyed hash, never a token). It is refreshed in the background once half the time has passed, dropped at the time, dropped when the person's token changes or the broker says the connection ended, and dropped when the server is unregistered or its `callerCredential` changes. A request always leases first, so a cached answer goes only to the person it was made for.
+
+| Property | Default | Meaning |
+|----------|---------|---------|
+| `mcp.gateway.person-tools.ttl` | `5m` | How long a person's answer for a server is kept |
+| `mcp.gateway.person-tools.max-entries` | `1000` | The most answers kept; those past their time go first, then the oldest |
+
+`toolRequirements` is for a server that cannot answer per person. The scopes are the OAuth scopes the person granted when they connected the account (the connected-accounts broker reports them with the lease); a connection with no scopes known meets no requirement, so the tool is hidden. They record what the person agreed to, which is the entitlement signal only when the service issues a scope for it.
 
 ### What the agent sees when there is no token
 
