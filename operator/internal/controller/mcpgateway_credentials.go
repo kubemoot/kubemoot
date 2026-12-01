@@ -50,7 +50,19 @@ func callerCredentialPayload(mcp *kubemootv1alpha1.MCPServer) map[string]interfa
 	if len(cc.OnForbidden) > 0 {
 		payload["onForbidden"] = cc.OnForbidden
 	}
+	if len(cc.ToolRequirements) > 0 {
+		payload["toolRequirements"] = toolRequirementsPayload(cc.ToolRequirements)
+	}
 	return payload
+}
+
+// toolRequirementsPayload is each tool's required scopes, in the order declared.
+func toolRequirementsPayload(requirements []kubemootv1alpha1.ToolRequirement) []map[string]interface{} {
+	out := make([]map[string]interface{}, 0, len(requirements))
+	for _, r := range requirements {
+		out = append(out, map[string]interface{}{"tool": r.Tool, "scopes": r.Scopes})
+	}
+	return out
 }
 
 // relayOnlyPayload is the registration of a mode Off server that relays the two ids, else nil.
