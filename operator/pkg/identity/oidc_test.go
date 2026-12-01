@@ -39,6 +39,8 @@ const (
 	oidcHashKey = "install-key"
 )
 
+const otherClient = "another-client"
+
 var oidcNow = time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
 
 // fakeIssuer is an OIDC provider over TLS: discovery and a key set, with the keys the test sets.
@@ -210,7 +212,7 @@ func TestOIDCVerifierRefusesWhatIsNotValid(t *testing.T) {
 		"unknown key id":                      sign(t, signerOf(t, other, "nope", jose.RS256), f.claims(nil)),
 		"no key id":                           sign(t, signerOf(t, f.key, "", jose.RS256), f.claims(nil)),
 		"another issuer in the claim":         f.token(t, map[string]any{"iss": "https://other.example"}),
-		"wrong audience":                      f.token(t, map[string]any{audClaim: "another-client"}),
+		"wrong audience":                      f.token(t, map[string]any{audClaim: otherClient}),
 		"is expired":                          f.token(t, map[string]any{expClaim: oidcNow.Add(-time.Second).Unix()}),
 		"not yet valid":                       f.token(t, map[string]any{"nbf": oidcNow.Add(2 * time.Minute).Unix()}),
 		"no subject":                          f.token(t, map[string]any{"sub": nil}),
@@ -318,7 +320,7 @@ func TestOIDCVerifierDropsAWithdrawnKeyAfterTheKeysAgeOut(t *testing.T) {
 
 func TestOIDCVerifierSaysUnavailableNotInvalidWhenTheIssuerIsDown(t *testing.T) {
 	f := newFakeIssuer(t)
-	v, _ := f.verifier(t, nil)
+	v, clock := f.verifier(t, nil)
 	f.down.Store(true)
 	_, err := v.Verify(oidcRequest(f.token(t, nil)))
 	if err == nil || errors.Is(err, ErrInvalid) || errors.Is(err, ErrNoCredential) {
@@ -328,8 +330,74 @@ func TestOIDCVerifierSaysUnavailableNotInvalidWhenTheIssuerIsDown(t *testing.T) 
 		t.Fatalf("status = %d, want 503", code)
 	}
 	f.down.Store(false)
+	*clock = clock.Add(oidcMinRefetch + time.Second)
 	if _, err := v.Verify(oidcRequest(f.token(t, nil))); err != nil {
 		t.Fatalf("the verifier must recover when the issuer comes back: %v", err)
+	}
+}
+
+func TestOIDCVerifierDoesNotAskTheDownIssuerForEveryRequest(t *testing.T) {
+	f := newFakeIssuer(t)
+	v, _ := f.verifier(t, nil)
+	f.down.Store(true)
+	var asked atomic.Int32
+	v.client.Transport = countingTransport{inner: v.client.Transport, n: &asked}
+	for range 25 {
+		if _, err := v.Verify(oidcRequest(f.token(t, nil))); err == nil || errors.Is(err, ErrInvalid) {
+			t.Fatalf("err = %v, want unavailable", err)
+		}
+	}
+	if got := asked.Load(); got != 1 {
+		t.Fatalf("calls to the issuer = %d, want 1 for 25 requests inside the minimum interval", got)
+	}
+}
+
+type countingTransport struct {
+	inner http.RoundTripper
+	n     *atomic.Int32
+}
+
+func (c countingTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	c.n.Add(1)
+	return c.inner.RoundTrip(r)
+}
+
+func TestOIDCRefusalEndsTheChainSoNoOtherVerifierSeesTheToken(t *testing.T) {
+	f := newFakeIssuer(t)
+	v, _ := f.verifier(t, nil)
+	next := &recordingVerifier{}
+	a := NewAuthenticator(Hasher{Key: []byte("k")}, true, v, next)
+	if _, err := a.Authenticate(oidcRequest(f.token(t, map[string]any{audClaim: otherClient}))); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("err = %v, want ErrInvalid", err)
+	}
+	if next.called {
+		t.Fatal("a token of this issuer that failed its checks reached the next verifier")
+	}
+	if _, err := a.Authenticate(oidcRequest("not-ours")); !errors.Is(err, ErrInvalid) || !next.called {
+		t.Fatalf("a token of no known issuer must still try the other verifiers: err = %v, called = %v", err, next.called)
+	}
+}
+
+type recordingVerifier struct{ called bool }
+
+func (r *recordingVerifier) Verify(*http.Request) (*Identity, error) {
+	r.called = true
+	return nil, ErrInvalid
+}
+
+func TestOIDCVerifierRefusesAControlCharacterInTheName(t *testing.T) {
+	f := newFakeIssuer(t)
+	v, _ := f.verifier(t, nil)
+	if _, err := v.Verify(oidcRequest(f.token(t, map[string]any{subClaim: "a\nb"}))); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("err = %v, want ErrInvalid", err)
+	}
+}
+
+func TestOIDCPersonIDDependsOnTheIssuer(t *testing.T) {
+	a := PrincipalOf(Hasher{Key: []byte("k")}, &Identity{Issuer: IssuerOIDC, Subject: "u1", UID: "https://one.example"})
+	b := PrincipalOf(Hasher{Key: []byte("k")}, &Identity{Issuer: IssuerOIDC, Subject: "u1", UID: "https://two.example"})
+	if a.ID == "" || a.ID == b.ID {
+		t.Fatalf("ids %q and %q: the same claim at two issuers must be two people", a.ID, b.ID)
 	}
 }
 
@@ -368,7 +436,7 @@ func TestOIDCVerifierTrustsThePrivateIssuerOnlyThroughTheCABundle(t *testing.T) 
 func TestOIDCVerifierNeverPutsATokenInAnError(t *testing.T) {
 	f := newFakeIssuer(t)
 	v, _ := f.verifier(t, nil)
-	token := f.token(t, map[string]any{audClaim: "another-client"})
+	token := f.token(t, map[string]any{audClaim: otherClient})
 	_, err := v.Verify(oidcRequest(token))
 	if err == nil || strings.Contains(err.Error(), token) || strings.Contains(err.Error(), strings.Split(token, ".")[1]) {
 		t.Fatalf("err = %v, must be set and hold no part of the token", err)
@@ -438,7 +506,7 @@ func TestOIDCDoorNamesThePersonAndRefusesEveryoneElse(t *testing.T) {
 	if err != nil {
 		t.Fatalf("a good token: %v", err)
 	}
-	want := Hasher{Key: []byte(oidcHashKey)}.ID(IssuerOIDC, oidcPerson)
+	want := Hasher{Key: []byte(oidcHashKey)}.ID(IssuerOIDC, f.url+"\x00"+oidcPerson)
 	if caller.Principal.Kind != KindSubscriber || caller.Principal.Issuer != IssuerOIDC || caller.Principal.ID != want {
 		t.Fatalf("principal = %+v, want a keyed oidc subscriber id", caller.Principal)
 	}
