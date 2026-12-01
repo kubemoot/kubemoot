@@ -28,6 +28,18 @@ staticClients:
     secretEnv: DOOR_CLIENT_SECRET
     redirectURIs:
       - http://127.0.0.1:5555/callback
+    # kmctl signs a person in as its own public client, so the ID token it gets would name
+    # kmctl as its audience. Trusting it lets kmctl ask for a token that names the door instead
+    # (the scope audience:server:client_id:@DOOR_CLIENT@), which is what the door requires.
+    trustedPeers:
+      - @KMCTL_CLIENT@
+  # kmctl, the command-line client: a public client (no secret; PKCE protects the code), which
+  # Dex lets redirect to the loopback address on any port.
+  - id: @KMCTL_CLIENT@
+    name: kmctl
+    public: true
+    redirectURIs:
+      - http://127.0.0.1/callback
   # Another client of the same Dex. A token it issues is for another audience and the door
   # refuses it.
   - id: @OTHER_CLIENT@

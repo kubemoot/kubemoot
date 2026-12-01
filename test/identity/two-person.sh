@@ -144,10 +144,16 @@ wait_until "the port-forward to Dex" 60 curl -s --cacert "$state/ca.crt" \
   --resolve "dex.${DEX_NAMESPACE}.svc:$DEX_PORT:127.0.0.1" "https://dex.${DEX_NAMESPACE}.svc:$DEX_PORT/dex/healthz"
 
 # A token for alice or bob, fresh: tokens live $TTL, so each phase asks for its own.
-token_of() { # alice|bob [door|other]
-  local client="$DOOR_CLIENT" secret="$state/door-client.secret"
-  [ "${2:-door}" = other ] && { client="$OTHER_CLIENT"; secret="$state/other-client.secret"; }
-  password_grant "$DEX_PORT" "$state/ca.crt" "$client" "$(cat "$secret")" "$1@example.org" "$(cat "$state/$1.password")"
+# kmctl and kmctl-plain are tokens from kmctl's own public client (no secret): kmctl asks the
+# issuer for the door's audience with the cross-client scope, so its token names the door.
+token_of() { # alice|bob [door|other|kmctl|kmctl-plain]
+  local client="$DOOR_CLIENT" secret="$state/door-client.secret" scope=()
+  case "${2:-door}" in
+    other) client="$OTHER_CLIENT" secret="$state/other-client.secret" ;;
+    kmctl) client="$KMCTL_CLIENT" secret=/dev/null scope=("$(kmctl_scope)") ;;
+    kmctl-plain) client="$KMCTL_CLIENT" secret=/dev/null scope=("openid profile email groups offline_access") ;;
+  esac
+  password_grant "$DEX_PORT" "$state/ca.crt" "$client" "$(cat "$secret")" "$1@example.org" "$(cat "$state/$1.password")" ${scope[@]+"${scope[@]}"}
 }
 
 # api TOKEN METHOD PATH [BODY]: the HTTP status of one call to the door; the body is in $work/body.
@@ -268,6 +274,34 @@ bob_sub="$(jwt_claims "$bob_tok" | jq -r .sub)"
 if [ "$(jq -r .principal.id <<<"$bob_queued")" = "$(principal_id "$bob_sub")" ] && [ "$(principal_id "$bob_sub")" != "$want_id" ]; then
   pass "(e) bob's question names bob, not alice"; else fail "(e) bob's question names bob, not alice" "principal: $(jq -c .principal <<<"$bob_queued")"; fi
 expect "(d) alice still reads her conversation after bob's attempts" 200 "$(api "$(token_of alice)" GET "$base/$conv/state")"
+
+# --- (g) a person signed in through kmctl ------------------------------------------------------
+# kmctl signs a person in as its own public client (kmctl's flow is authorization code with PKCE,
+# which needs a browser, so this test gets the same token by the password grant on the same
+# client with the same scopes: what the door sees is identical, an ID token issued to the kmctl
+# client that names the door as its audience). The unit tests of kmctl cover the browser flow.
+step "(g) a token as kmctl gets one"
+kmctl_tok="$(token_of alice kmctl)"
+claims="$(jwt_claims "$kmctl_tok")"
+if jq -e --arg door "$DOOR_CLIENT" '[.aud] | flatten | index($door) != null' <<<"$claims" >/dev/null && [ "$(jq -r .azp <<<"$claims")" = "$KMCTL_CLIENT" ]; then
+  pass "(g) the token was issued to kmctl's client (azp) and names the door in its audience"
+else fail "(g) the token names the door and was issued to kmctl (azp)" "claims: $(jq -c '{aud, azp}' <<<"$claims")"; fi
+expect "(g) the door accepts alice's token from kmctl's client" 200 "$(api "$kmctl_tok" GET "$base")" "$(head -c 200 "$work/body")"
+expect "(g) alice asks with it" 200 "$(api "$kmctl_tok" POST "$base" '{"message":"Asked through kmctl."}')"
+kmctl_conv="$(jq -r '.conversationId // empty' "$work/body")"
+via_kmctl="$(nats_cli stream get KUBEMOOT_REQUEST --last-for "$request_subject" --json | jq -r '.data' | base64 -d)"
+if [ "$(jq -r .principal.id <<<"$via_kmctl")" = "$want_id" ]; then pass "(g) the same person through kmctl is the same principal as through the door's client"; else
+  fail "(g) the same person through kmctl is the same principal" "want $want_id, got $(jq -r .principal.id <<<"$via_kmctl")"; fi
+# The stand-in coordinator never saw this turn, so the conversation has no state yet; what the door
+# decides is that it is alice's: bob is told it does not exist, and the id is not alice's earlier one.
+[ -n "$kmctl_conv" ] || fail "(g) alice's question with kmctl's token answered with a conversation id" "none in: $(cat "$work/body")"
+if [ -n "$kmctl_conv" ] && [ "$kmctl_conv" != "$conv" ]; then pass "(g) the question became a conversation of its own"; else
+  fail "(g) the question became a conversation of its own" "got '$kmctl_conv'"; fi
+plain_tok="$(token_of alice kmctl-plain)"
+if jq -e --arg door "$DOOR_CLIENT" '[.aud] | flatten | index($door) == null' <<<"$(jwt_claims "$plain_tok")" >/dev/null; then
+  pass "(g) a token from kmctl's client without the cross-client scope does not name the door"; else
+  fail "(g) a token without the cross-client scope does not name the door" "claims: $(jwt_claims "$plain_tok" | jq -c '{aud, azp}')"; fi
+expect "(g) that token is refused, so the cross-client trust is what lets kmctl in" 401 "$(api "$plain_tok" GET "$base")"
 
 # --- (f) the default: a crew that names no access block requires identity ---------------------
 step "(f) a crew with no access block refuses a caller with no verified identity"

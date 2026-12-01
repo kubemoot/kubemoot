@@ -103,11 +103,11 @@ spec:
 
 The kind quickstart's `hello` crew sets exactly this, because a kind cluster's kubeconfig has no bearer token for `kmctl` to present. For a crew more than one person uses, sign people in instead: the Dex setup below is the way to try it locally.
 
-A caller that talks to a crew on its own behalf (the dashboard, `kmctl`, the fitness runner) presents a token. A client that reaches crews anonymously, such as the crew liaison with only a shared token and no Kubernetes token check, needs the crews it serves to set `allowAnonymous: true` or to list the liaison as a trusted hop.
+A caller that talks to a crew on its own behalf (the dashboard, the fitness runner) presents a token; `kmctl` presents the person's, after [`kmctl login`](#signing-in-with-kmctl). A client that reaches crews anonymously, such as the crew liaison with only a shared token and no Kubernetes token check, needs the crews it serves to set `allowAnonymous: true` or to list the liaison as a trusted hop.
 
 ### The reference setup: Dex on kind
 
-Dex is the reference provider: the identity tests in CI use it and so can you. `test/identity/` in the repository holds a Dex Deployment pinned by image digest, served over HTTPS with a certificate authority made for the run, a static password database with two users (alice and bob; their passwords are generated when you install, never committed) and one client for the door:
+Dex is the reference provider: the identity tests in CI use it and so can you. `test/identity/` in the repository holds a Dex Deployment pinned by image digest, served over HTTPS with a certificate authority made for the run, a static password database with two users (alice and bob; their passwords are generated when you install, never committed), a client for the door and a public client for kmctl:
 
 ```bash
 kind create cluster --name identity
@@ -116,6 +116,33 @@ IDENTITY_STATE_DIR=/tmp/identity test/identity/token.sh alice   # an ID token fo
 ```
 
 The script prints the `oidc` block for your crew, with the generated CA as `caBundle`. A client then asks with `Authorization: Bearer <ID token>`. `test/identity/two-person.sh` is the end-to-end test: it installs the operator and a small crew on kind, signs alice and bob in, and checks that the door refuses a missing, forged, expired or wrong-audience token and that neither person can list, read, watch, pause, resume, stop or delete the other's conversations. The password grant it uses to get tokens without a browser is for tests; a real install signs people in through the provider's own login page, and its provider's connectors (LDAP, GitHub, SAML and others) federate to the accounts the install already has.
+
+### Signing in with kmctl
+
+`kmctl login --crew NAME -n NAMESPACE` signs a person in at the issuer the crew names and keeps the ID token, so `kmctl conversation ask` and the other conversation commands ask the crew as that person. kmctl reads the issuer, the audience and the CA bundle from the crew's `oidc` block through the person's kubeconfig. It runs the authorization code flow with PKCE: it opens the browser, prints the address too for a shell without one, and the issuer redirects back to a port kmctl opens on `127.0.0.1` only. `--device` uses the device flow for a machine with no browser, when the issuer offers it.
+
+The token is kept in the person's user config directory (`kmctl/tokens`, readable by that person only) and refreshed when it expires; `kmctl logout` removes it. It goes to the crew's door and nowhere else. It is never sent to the Kubernetes API as a credential: the kubeconfig is still what kmctl uses to reach the cluster, and the token travels inside the port-forward to the gateway, as the kubeconfig's token does. With no saved sign-in, or one that expired and cannot be refreshed, a conversation command says to run `kmctl login` and never opens a browser by itself. A crew that also accepts Kubernetes tokens (`tokenReview`, the default) keeps taking the kubeconfig's token for a person who has not signed in. The order is `--token-service-account`, then the saved sign-in, then the kubeconfig's token.
+
+**What an installer adds to the identity provider.** Two things, and no secret:
+
+1. A public client for kmctl (id `kmctl`; `--oidc-client-id` changes it) that allows redirects to `http://127.0.0.1` on any port. It has no secret: the code is bound to a one-time PKCE verifier instead.
+2. Trust from the door's client to kmctl's. The crew's `audience` is the door's client, and kmctl signs in as its own, so it asks the issuer for the scope `audience:server:client_id:<audience>` and the issuer then names the door as the token's audience. The door still checks that audience exactly, so a token for kmctl alone is refused.
+
+In Dex, the reference setup does both in `test/identity/dex-config.yaml.tmpl`:
+
+```yaml
+staticClients:
+  - id: kubemoot-door          # the crew's oidc.audience
+    secretEnv: DOOR_CLIENT_SECRET
+    trustedPeers: [kmctl]
+  - id: kmctl
+    public: true
+    redirectURIs: ["http://127.0.0.1/callback"]
+```
+
+An issuer without the cross-client scope can still work: set the crew's `oidc.audience` to kmctl's own client id. kmctl asks for the scope only when its client id differs from the audience.
+
+`two-person.sh` checks the result: a token from the kmctl client with kmctl's scopes is accepted by the door, is the same principal as the same person's token from the door's client, and a token from the kmctl client without the cross-client scope is refused. It gets the token with the password grant on the kmctl client, as it does for alice and bob: the browser flow itself is covered by kmctl's own tests.
 
 ## A door that signs people in
 

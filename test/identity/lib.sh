@@ -7,6 +7,7 @@ DEX_NAMESPACE="${DEX_NAMESPACE:-dex}"
 DEX_ISSUER="${DEX_ISSUER:-https://dex.${DEX_NAMESPACE}.svc:5556/dex}"
 DOOR_CLIENT="${DOOR_CLIENT:-kubemoot-door}"
 OTHER_CLIENT="${OTHER_CLIENT:-other-application}"
+KMCTL_CLIENT="${KMCTL_CLIENT:-kmctl}"
 
 identity_need() {
   command -v "$1" >/dev/null 2>&1 || { echo "identity: missing tool: $1" >&2; return 2; }
@@ -59,6 +60,7 @@ render_dex_config() {
     -e "s|@ID_TOKEN_TTL@|$(sed_escape "$ttl")|g" \
     -e "s|@DOOR_CLIENT@|$(sed_escape "$DOOR_CLIENT")|g" \
     -e "s|@OTHER_CLIENT@|$(sed_escape "$OTHER_CLIENT")|g" \
+    -e "s|@KMCTL_CLIENT@|$(sed_escape "$KMCTL_CLIENT")|g" \
     -e "s|@ALICE_HASH@|$(sed_escape "$alice")|g" \
     -e "s|@BOB_HASH@|$(sed_escape "$bob")|g" \
     "$tmpl")"
@@ -94,17 +96,22 @@ jwt_claims() {
   printf '%s' "$p" | base64 -d 2>/dev/null
 }
 
-# password_grant PORT CA CLIENT SECRET USER PASSWORD: Dex's ID token for a user, by the password
-# grant, through a port-forward of the Dex Service on 127.0.0.1:PORT. Prints the ID token only.
+# kmctl_scope: the scopes kmctl asks for when the door's audience is not kmctl's own client id
+# (kmctl's flow in internal/oidcauth): the cross-client scope makes the ID token name the door.
+kmctl_scope() { printf 'openid profile email groups offline_access audience:server:client_id:%s' "$DOOR_CLIENT"; }
+
+# password_grant PORT CA CLIENT SECRET USER PASSWORD [SCOPE]: Dex's ID token for a user, by the
+# password grant, through a port-forward of the Dex Service on 127.0.0.1:PORT. Prints the ID token
+# only. A public client (kmctl) has an empty SECRET.
 password_grant() {
-  local port="$1" ca="$2" client="$3" secret="$4" user="$5" password="$6" resp
+  local port="$1" ca="$2" client="$3" secret="$4" user="$5" password="$6" scope="${7:-openid email profile}" resp
   resp="$(curl -sS --fail-with-body --cacert "$ca" \
     --resolve "dex.${DEX_NAMESPACE}.svc:${port}:127.0.0.1" \
     -u "${client}:${secret}" \
     --data-urlencode grant_type=password \
     --data-urlencode "username=${user}" \
     --data-urlencode "password=${password}" \
-    --data-urlencode "scope=openid email profile" \
+    --data-urlencode "scope=${scope}" \
     "https://dex.${DEX_NAMESPACE}.svc:${port}/dex/token")" || { echo "identity: Dex refused the sign-in" >&2; return 1; }
   jq -er '.id_token' <<<"$resp"
 }
