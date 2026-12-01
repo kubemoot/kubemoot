@@ -11,7 +11,7 @@ against the release tag, and the staging workflow runs these from the commit it 
 | File | What it is |
 |------|------------|
 | `dex.yaml` | The Dex Deployment and Service, the image pinned by digest |
-| `dex-config.yaml.tmpl` | Dex's configuration: HTTPS, a password database with alice and bob, two clients |
+| `dex-config.yaml.tmpl` | Dex's configuration: HTTPS, a password database with alice and bob, and the clients of the door, kmctl, CrewForge, the Homelab Pilot web server and one other application |
 | `install-dex.sh` | Makes a throwaway CA, the passwords and client secrets, installs Dex, prints the Crew settings |
 | `token.sh` | Prints an ID token for alice or bob by the password grant |
 | `two-person.sh` | The medium-tier end to end test (the `identity` job of the Staging workflow) |

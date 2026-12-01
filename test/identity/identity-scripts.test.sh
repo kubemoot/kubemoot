@@ -42,6 +42,11 @@ refute "kmctl's public client lists no redirectURIs, so Dex allows any loopback 
 refute "CrewForge's public client lists no redirectURIs" "redirectURIs" "$(awk '/id: crewforge/ { getline; getline; print }' <<<"$out")"
 check "the door's client trusts kmctl's, so cross-client tokens are issued" "- kmctl" "$(awk '/trustedPeers:/ { getline; print }' <<<"$out")"
 refute "kmctl's client has no secret" "secretEnv: KMCTL" "$out"
+check "the Homelab Pilot web server's client is declared" "id: homelab-pilot" "$out"
+check "the web server's client holds a secret from the environment" "secretEnv: PILOT_CLIENT_SECRET" "$out"
+check "the web server's client lists its one redirect URI exactly" "- http://localhost:3000/pilot/auth/callback" "$(awk '/id: homelab-pilot/ { f=1 } f && /redirectURIs:/ { getline; print; exit }' <<<"$out")"
+check "the door's client trusts the web server's, so cross-client tokens are issued" "- homelab-pilot" "$(awk '/trustedPeers:/ { getline; getline; getline; print }' <<<"$out")"
+refute "the web server's client is not public" "public: true" "$(awk '/id: homelab-pilot/ { f=1 } f && /id: other-application/ { exit } f' <<<"$out")"
 refute "no placeholder is left" "@ALICE_HASH@" "$out"
 check "the password grant is on" "passwordConnector: local" "$out"
 
@@ -105,6 +110,7 @@ check "a missing tool is named" "missing tool: no-such-tool-here" "$(identity_ne
 out="$(bash "$here/token.sh" mallory 2>&1 || true)"; check "token.sh refuses an unknown user" "usage: token.sh" "$out"
 out="$(IDENTITY_STATE_DIR=$work bash "$here/token.sh" alice nobody 2>&1 || true)"; check "token.sh refuses an unknown audience" "usage: token.sh" "$out"
 check "token.sh's usage names the kmctl audiences" "kmctl-plain" "$(IDENTITY_STATE_DIR=$work bash "$here/token.sh" alice nobody 2>&1 || true)"
+check "token.sh's usage names the web server audiences" "pilot-plain" "$(IDENTITY_STATE_DIR=$work bash "$here/token.sh" alice nobody 2>&1 || true)"
 out="$(env -u IDENTITY_STATE_DIR bash "$here/token.sh" alice 2>&1 || true)"; check "token.sh needs the state directory" "IDENTITY_STATE_DIR" "$out"
 
 [ "$failures" -eq 0 ] || { echo "$failures failed"; exit 1; }

@@ -32,6 +32,7 @@ for who in alice bob; do
 done
 random_secret >"$state/door-client.secret"
 random_secret >"$state/other-client.secret"
+random_secret >"$state/pilot-client.secret"
 chmod 600 "$state"/*.password "$state"/*.secret "$state"/*.key
 
 render_dex_config "$HERE/dex-config.yaml.tmpl" \
@@ -52,6 +53,7 @@ kubectl -n "$DEX_NAMESPACE" create secret tls dex-tls --cert="$state/tls.crt" --
 kubectl -n "$DEX_NAMESPACE" create secret generic dex-env \
   --from-file=DOOR_CLIENT_SECRET="$state/door-client.secret" \
   --from-file=OTHER_CLIENT_SECRET="$state/other-client.secret" \
+  --from-file=PILOT_CLIENT_SECRET="$state/pilot-client.secret" \
   --dry-run=client -o yaml | kubectl apply -f - >/dev/null
 kubectl apply -f "$HERE/dex.yaml" >/dev/null
 # A changed Secret does not restart a running Dex; a rerun must pick up the new one.
@@ -65,6 +67,9 @@ Generated files (certificate authority, passwords, client secrets): ${state}
 
 Get an ID token for alice (the same for bob):
   IDENTITY_STATE_DIR=${state} ${HERE}/token.sh alice
+
+The Homelab Pilot web server's client: id ${PILOT_CLIENT}, redirect URI ${PILOT_REDIRECT_URI}
+(set PILOT_REDIRECT_URI before installing to list another), secret in ${state}/pilot-client.secret
 
 Name it in a Crew (the door trusts Dex's certificate through caBundle):
   spec.discussion.access:

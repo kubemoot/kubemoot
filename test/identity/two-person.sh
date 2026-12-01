@@ -152,6 +152,8 @@ token_of() { # alice|bob [door|other|kmctl|kmctl-plain]
     other) client="$OTHER_CLIENT" secret="$state/other-client.secret" ;;
     kmctl) client="$KMCTL_CLIENT" secret=/dev/null scope=("$(kmctl_scope)") ;;
     kmctl-plain) client="$KMCTL_CLIENT" secret=/dev/null scope=("openid profile email groups offline_access") ;;
+    pilot) client="$PILOT_CLIENT" secret="$state/pilot-client.secret" scope=("$(kmctl_scope)") ;;
+    pilot-plain) client="$PILOT_CLIENT" secret="$state/pilot-client.secret" scope=("openid profile email groups offline_access") ;;
   esac
   password_grant "$DEX_PORT" "$state/ca.crt" "$client" "$(cat "$secret")" "$1@example.org" "$(cat "$state/$1.password")" ${scope[@]+"${scope[@]}"}
 }
@@ -302,6 +304,25 @@ if jq -e --arg door "$DOOR_CLIENT" '[.aud] | flatten | index($door) == null' <<<
   pass "(g) a token from kmctl's client without the cross-client scope does not name the door"; else
   fail "(g) a token without the cross-client scope does not name the door" "claims: $(jwt_claims "$plain_tok" | jq -c '{aud, azp}')"; fi
 expect "(g) that token is refused, so the cross-client trust is what lets kmctl in" 401 "$(api "$plain_tok" GET "$base")"
+
+# --- (h) a person signed in through the Homelab Pilot web server -------------------------------
+# The web server signs a person in as its own confidential client (authorization code with PKCE and
+# the client secret, which needs a browser), so this test gets the same token by the password grant
+# on the same client with the same scopes: an ID token issued to the web server's client that names
+# the door as its audience. The web server's own unit tests cover the browser flow against a fake issuer.
+step "(h) a token as the Homelab Pilot web server gets one"
+pilot_tok="$(token_of alice pilot)"
+claims="$(jwt_claims "$pilot_tok")"
+if jq -e --arg door "$DOOR_CLIENT" '[.aud] | flatten | index($door) != null' <<<"$claims" >/dev/null && [ "$(jq -r .azp <<<"$claims")" = "$PILOT_CLIENT" ]; then
+  pass "(h) the token was issued to the web server's client (azp) and names the door in its audience"
+else fail "(h) the token names the door and was issued to the web server (azp)" "claims: $(jq -c '{aud, azp}' <<<"$claims")"; fi
+expect "(h) the door accepts alice's token from the web server's client" 200 "$(api "$pilot_tok" GET "$base")" "$(head -c 200 "$work/body")"
+expect "(h) alice asks with it" 200 "$(api "$pilot_tok" POST "$base" '{"message":"Asked through the web server."}')"
+via_pilot="$(nats_cli stream get KUBEMOOT_REQUEST --last-for "$request_subject" --json | jq -r '.data' | base64 -d)"
+if [ "$(jq -r .principal.id <<<"$via_pilot")" = "$want_id" ]; then pass "(h) the same person through the web server is the same principal as through the door's client"; else
+  fail "(h) the same person through the web server is the same principal" "want $want_id, got $(jq -r .principal.id <<<"$via_pilot")"; fi
+pilot_plain="$(token_of alice pilot-plain)"
+expect "(h) a token from the web server's client without the cross-client scope is refused" 401 "$(api "$pilot_plain" GET "$base")"
 
 # --- (f) the default: a crew that names no access block requires identity ---------------------
 step "(f) a crew with no access block refuses a caller with no verified identity"
