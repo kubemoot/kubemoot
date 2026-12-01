@@ -144,7 +144,7 @@ Setting `access` turns verification on. A caller sends its Kubernetes token as `
 
 | Condition | Meaning |
 |-----------|---------|
-| `Authentication` | `False`, reason `Anonymous`: the gateway accepts anonymous callers and verifies no one. `True`, reason `TokenReview`: the gateway verifies callers. `True`, reason `ServiceToken`: the crew lists `serviceTokens`, so a person's own token from a service is verified too. `True`, reason `TrustedHop`: the crew lists `trustedHops`, so a door's assertion of who is asking is verified. `False`, reason `Closed`: the gateway checks no token and accepts no anonymous caller, so it refuses every request. Absent when the crew runs no gateway |
+| `Authentication` | `False`, reason `Anonymous`: the gateway accepts anonymous callers and verifies no one. `True`, reason `TokenReview`: the gateway verifies callers. `True`, reason `OIDC`: the crew lists `oidc`, so a person's ID token from the issuer is verified. `True`, reason `ServiceToken`: the crew lists `serviceTokens`, so a person's own token from a service is verified too. `True`, reason `TrustedHop`: the crew lists `trustedHops`, so a door's assertion of who is asking is verified. `False`, reason `Closed`: the gateway checks no token and accepts no anonymous caller, so it refuses every request. Absent when the crew runs no gateway |
 | `CallerCredentials` | Present only when a tool server in the crew's namespace has `registry.callerCredential.mode: Required`. `True`, reason `Ready`: a verifier passes the person's token to tools and the pieces that carry it exist. `False`, with the reason: `NoVerifierPassesTokens` (no `serviceTokens` entry has `passToTools`), `UnknownVerifier` (the server names a verifier the crew does not list, or one without `passToTools`), `NoSingleToolGateway` (the namespace has no MCPGateway, or several), `SeveralCrewsPassTokens` (another crew of the namespace also keeps tokens). It never affects `Ready` |
 | `ConnectedAccounts` | Present when the crew declares `spec.connectedAccounts`, or when a server in its namespace names an account no crew of the namespace declares. `True`, reason `Ready`: every account is registered by the install, every account a server names is declared, and no other crew uses a declared name for a different service. `False`, with the reason: `Conflict`, `UnregisteredAccount`, `UnknownAccount`, `NoSingleToolGateway`, `SeveralCrewsPassTokens` (another crew of the namespace also declares accounts or keeps tokens: one crew per namespace). It never affects `Ready`. See [Connected accounts](../connected-accounts/#the-connectedaccounts-condition) |
 
@@ -220,6 +220,34 @@ askers:
 | `askers.external.tokenSecretRef` | none | A Secret key (`name`, `key` defaulting to `token`) with a bearer token the gateway presents to the decision point |
 
 The gateway sends each asker's identity to this address, so the install decides where it may go, not the crew author. The operator lists the trusted hosts in `discussionGateway.askerPolicyHosts` in the chart (plain host names, for example `pdp.example.org`). A crew whose `external.url` names another host reports `Authentication=False` with reason `UntrustedPolicyHost`, its gateway accepts no assertion of who is asking, and so everyone is refused for that rule; an empty list trusts no host. The decision point is called on port 443 only: an `external.url` with another port is refused, and a host entry never carries a port. Every call goes only to a public address: a private, loopback, link-local, shared-address or cluster address is refused after the name is resolved (a name that answers differently the next time reaches nothing new), no proxy is used and a redirect is never followed. A decision point therefore needs a public address; put it behind one rather than listing an in-cluster name.
+
+### A person's sign-in at an OpenID Connect provider
+
+`access.oidc` makes the gateway verify a person's ID token against one issuer you bring: any OpenID Connect provider (Dex is the reference one, see [Who is asking](../../concepts/who-is-asking/#people-who-sign-in-at-an-identity-provider)). Kubemoot ships no provider. It is empty by default and nothing changes for a crew that leaves it out. It needs `hashKeySecretRef`, because the person is named on the bus by a keyed id.
+
+```yaml
+spec:
+  discussion:
+    access:
+      tokenReview: false          # no Kubernetes caller on this crew
+      allowAnonymous: false
+      hashKeySecretRef: {name: door-hash-key}
+      oidc:
+        issuerURL: https://dex.example.org/dex
+        audience: kubemoot-door
+        usernameClaim: sub
+        groupsClaim: groups
+```
+
+| Field | Type | Default | Meaning |
+|-------|------|---------|---------|
+| `access.oidc.issuerURL` | string | required | The issuer's `https` URL, exactly as it is in the tokens' `iss` claim and in the issuer's discovery document |
+| `access.oidc.audience` | string | required | The client id a token must have been issued for. A token for another client of the same issuer is refused |
+| `access.oidc.usernameClaim` | string | `sub` | The claim that names the person. Choose one that never changes for a person: their conversations belong to its value. A value that starts with `system:` is refused |
+| `access.oidc.groupsClaim` | string | none | The claim that lists the person's groups. The door reads it into the verified identity; no rule uses it yet, so it changes no decision |
+| `access.oidc.caBundle` | string | none | PEM certificates that sign the issuer's TLS certificate, for an issuer with a private certificate authority. The system's roots are trusted as well |
+
+Any person the issuer vouches for, with a token for the audience, may use the crew; they read and control only their own conversations. A `serviceTokens` entry cannot be named `oidc`, a name an earlier release allowed: rename such an entry (every person's id under it changes with the name).
 
 ### A person's own token from a service
 
