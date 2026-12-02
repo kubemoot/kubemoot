@@ -146,7 +146,7 @@ func mustAddRunnables(
 	reportServer := &controller.ReportServer{
 		Client:        mgr.GetClient(),
 		Pool:          pool,
-		Memory:        memoryExporter(),
+		Memory:        mootStore[controller.MemoryExporter](),
 		Conversations: pool,
 		Owners:        pool,
 		// The report service is reachable by any pod; every endpoint checks the
@@ -574,7 +574,7 @@ func runOperator() {
 		}).SetupWithManager},
 		{"Agent", (&controller.AgentReconciler{
 			Client: mgr.GetClient(), ConfigCache: configCache, NATS: natsPool, NetPol: netPol,
-			MemoryStore: storeEndpoint(),
+			MemoryStore: mootStore[controller.StoreEndpoint](),
 		}).SetupWithManager},
 		{"Skill", (&controller.SkillReconciler{
 			Client: mgr.GetClient(), Scheme: mgr.GetScheme(), NATSPublisher: natsPublisher,
@@ -592,7 +592,7 @@ func runOperator() {
 			AccountBrokerURL:   os.Getenv(controller.AccountBrokerURLEnv),
 			AskerPolicyHosts:   askerPolicyHosts(),
 			Bus:                busStates,
-			MemoryStore:        storeEndpoint(),
+			MemoryStore:        mootStore[controller.StoreEndpoint](),
 		}).SetupWithManager},
 		{"Bus", (&controller.BusReconciler{
 			Client: mgr.GetClient(), Bus: busManager, Pool: natsPool, States: busStates,
@@ -611,7 +611,7 @@ func runOperator() {
 			RegisteredAccounts: controller.RegisteredAccountsFromEnv(os.Getenv),
 			AccountBrokerURL:   os.Getenv(controller.AccountBrokerURLEnv),
 			AskerPolicyHosts:   askerPolicyHosts(),
-			MemoryStore:        memoryStore(),
+			MemoryStore:        mootStore[controller.CrewRetirement](),
 		}).SetupWithManager},
 		{"MCPCatalog", (&controller.MCPCatalogReconciler{
 			Client: mgr.GetClient(), Scheme: mgr.GetScheme(),
@@ -624,7 +624,7 @@ func runOperator() {
 		}).SetupWithManager},
 		{"CrewFitnessSuite", (&controller.CrewFitnessSuiteReconciler{
 			Client: mgr.GetClient(), APIReader: mgr.GetAPIReader(), Scheme: mgr.GetScheme(), NATS: natsPool,
-			OperatorVersion: buildVersion(), ConfigCache: configCache, MemoryStore: memoryPurger(),
+			OperatorVersion: buildVersion(), ConfigCache: configCache, MemoryStore: mootStore[controller.MemoryPurger](),
 		}).SetupWithManager},
 		{"NotificationSink", (&controller.NotificationSinkReconciler{
 			Client: mgr.GetClient(), Scheme: mgr.GetScheme(),
@@ -714,37 +714,15 @@ func driftWatch(c ctrlclient.Reader, publisher *kubemootnats.Publisher) controll
 	return controller.NATSDriftWatch{Client: c, KV: publisher, Crew: crew, Now: time.Now}
 }
 
-// The Moot store client the environment describes, as each part of the operator takes it. Each is nil,
-// not a client that fails, when the install runs no store: a nil *Client put in an interface is not nil.
-
-// memoryStore is the crew reconciler's part of a crew's retirement.
-func memoryStore() controller.CrewRetirement {
+// mootStore is the Moot store client the environment describes, as the part of the operator T takes
+// it. It is the zero value of T (nil), not a client that fails, when the install runs no store: a nil
+// *Client put in an interface is not nil, so the guard lives here once.
+func mootStore[T any]() T {
+	var none T
 	if c := mootstore.FromEnv(os.Getenv); c != nil {
-		return c
+		if t, ok := any(c).(T); ok {
+			return t
+		}
 	}
-	return nil
-}
-
-// storeEndpoint is where the Moot's agents and door find the store.
-func storeEndpoint() controller.StoreEndpoint {
-	if c := mootstore.FromEnv(os.Getenv); c != nil {
-		return c
-	}
-	return nil
-}
-
-// memoryExporter is the memory export's source of facts.
-func memoryExporter() controller.MemoryExporter {
-	if c := mootstore.FromEnv(os.Getenv); c != nil {
-		return c
-	}
-	return nil
-}
-
-// memoryPurger clears a crew's memory before a fitness trial.
-func memoryPurger() controller.MemoryPurger {
-	if c := mootstore.FromEnv(os.Getenv); c != nil {
-		return c
-	}
-	return nil
+	return none
 }
