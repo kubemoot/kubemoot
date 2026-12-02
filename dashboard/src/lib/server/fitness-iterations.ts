@@ -51,3 +51,23 @@ export function summarizeTranscript(t: TranscriptSummary | null): IterationResul
 		durationMs: t.durationMs ?? 0
 	};
 }
+
+/** The most transcript keys one run is probed for. */
+export const MAX_ITERATION_KEYS = 2000;
+
+/**
+ * The transcript keys a run can hold: s{script}-i{iteration}.json under the run's prefix, for
+ * each script and each iteration 1..iterations. The crew's door reads one object by key and
+ * lists none, so the rows are found by asking for the keys the run is known to write; a key that
+ * is not there is skipped. Bounded by MAX_ITERATION_KEYS.
+ */
+export function iterationKeys(prefix: string, scriptCount: number, iterations: number): string[] {
+	const keys: string[] = [];
+	for (let script = 0; script < scriptCount; script++) {
+		for (let iter = 1; iter <= iterations; iter++) {
+			if (keys.length >= MAX_ITERATION_KEYS) return keys;
+			keys.push(`${prefix}s${script}-i${iter}.json`);
+		}
+	}
+	return keys;
+}

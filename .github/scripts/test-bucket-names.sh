@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The discussion workspace's two Object Store bucket names are literals in five components. This
+# The discussion workspace's two Object Store bucket names are literals in four components. This
 # check ties them together: each component must name both buckets, spelled the same, and none may
 # name a variant. It reads sources across the repository, so it runs in CI where the whole tree
 # exists, not in a component's own tests (the dashboard image builds from dashboard/ alone).
@@ -11,7 +11,6 @@ workspace="kubemoot_workspace"
 legacy="kubemoot_discussion_artifacts"
 
 sources=(
-  dashboard/src/lib/server/nats-object-store.ts
   agent-runtime/src/main/java/ai/kubemoot/agent/nats/DiscussionArtifacts.java
   discussion-gateway/internal/api/artifacts.go
   operator/pkg/mesh/names.go

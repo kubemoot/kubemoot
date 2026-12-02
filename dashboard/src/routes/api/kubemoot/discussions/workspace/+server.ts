@@ -1,8 +1,7 @@
 import type { RequestHandler } from './$types';
-import { kubeFailure } from '#lib/server/k8s/errors.js';
-import { readDiscussionArtifact } from '#lib/server/nats-object-store.js';
+import { doorPath, readThroughDoor } from '#lib/server/crew-door.js';
+import { gateRequest } from '#lib/server/gateway.js';
 import { parseArtifactKey, type ArtifactKey } from '#lib/crewScope.js';
-import { guardKeyNamespace } from '#lib/server/scope.js';
 
 /**
  * GET /api/kubemoot/discussions/workspace?key=...
@@ -11,8 +10,9 @@ import { guardKeyNamespace } from '#lib/server/scope.js';
  *
  * Read-only download of a stored result from the discussion's workspace: a tool result file, or the full agent
  * contribution behind an `[ARTIFACT key=...]` marker in a thread from an earlier release.
- * The object lives in the NATS object store bucket `kubemoot_workspace`, or in `kubemoot_discussion_artifacts`
- * (the bucket writers used before the rename, read second), at the namespaced, thread-scoped key `{namespace}/{crew}/{threadId}/{agent}/{nnn}-{tool}`.
+ * The object is read through the crew's door (GET /api/v1/discussions/{crew}/workspace?key=) as the
+ * signed-in person, at the namespaced, thread-scoped key `{namespace}/{crew}/{threadId}/{agent}/{nnn}-{tool}`;
+ * the dashboard holds no NATS credential that could read the object store.
  *
  * The key is VALIDATED to that exact 5-segment shape by parseArtifactKey: no
  * `..`, no leading or trailing slash, a DNS-label namespace, and each other
@@ -21,8 +21,8 @@ import { guardKeyNamespace } from '#lib/server/scope.js';
  *
  *   200 + the artifact bytes (Content-Disposition attachment) on success
  *   400 when the key is missing or fails the shape guard
- *   404 when the object is absent (TTL-pruned, GC-reaped, or never written)
- *   500 when NATS itself is unreachable
+ *   404 when the object is absent (TTL-pruned, GC-reaped, or never written), or is not the caller's
+ *   401, 403 or 502 as the crew's door answers
  */
 
 /** Build a safe download filename from the validated key: `{agent}-{signal}.txt`. */
@@ -41,27 +41,21 @@ export const GET: RequestHandler = async ({ url }) => {
 	if (!parsed) {
 		return Response.json({ error: 'invalid artifact key' }, { status: 400 });
 	}
-	const denied = await guardKeyNamespace(parsed);
-	if (denied) return denied;
-	try {
-		const bytes = await readDiscussionArtifact(key);
-		if (!bytes) {
-			return Response.json(
-				{ error: 'artifact not found (TTL-pruned, GC-reaped, or never written)' },
-				{ status: 404 }
-			);
-		}
-		const buf = Buffer.from(bytes);
-		return new Response(buf, {
-			status: 200,
-			headers: {
-				'Content-Type': 'text/plain; charset=utf-8',
-				'Content-Disposition': `attachment; filename="${filenameFor(parsed)}"`,
-				'Content-Length': String(buf.byteLength),
-				'Cache-Control': 'no-store'
-			}
-		});
-	} catch (e) {
-		return kubeFailure(e, 'Failed to read artifact');
+	const stopped = await gateRequest(parsed.namespace, parsed.crew);
+	if (stopped) return stopped;
+	const read = await readThroughDoor(parsed.namespace, parsed.crew, doorPath.workspace(parsed.crew, key));
+	if (read.kind === 'refused') return read.response;
+	if (read.kind === 'absent') {
+		return Response.json({ error: 'artifact not found (TTL-pruned, GC-reaped, or never written)' }, { status: 404 });
 	}
+	const buf = Buffer.from(read.bytes);
+	return new Response(buf, {
+		status: 200,
+		headers: {
+			'Content-Type': 'text/plain; charset=utf-8',
+			'Content-Disposition': `attachment; filename="${filenameFor(parsed)}"`,
+			'Content-Length': String(buf.byteLength),
+			'Cache-Control': 'no-store'
+		}
+	});
 };

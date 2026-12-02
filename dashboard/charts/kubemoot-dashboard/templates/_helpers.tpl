@@ -179,6 +179,10 @@ kind of credential (a creds key, a user key with a password key, or a token key)
 {{- if $a.credsKey }}
 - name: NATS_CREDS_FILE
   value: /etc/kubemoot/nats-conn/auth/nats.creds
+{{- with $a.inboxPrefix }}
+- name: NATS_INBOX_PREFIX
+  value: {{ . | quote }}
+{{- end }}
 {{- else if $a.userKey }}
 - name: NATS_USER
   valueFrom:

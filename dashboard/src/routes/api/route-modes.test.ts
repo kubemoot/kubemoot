@@ -42,6 +42,10 @@ const CLUSTER_SCOPED: Record<string, string> = {
 	'./kubemoot/componentstatuses/+server.ts': 'operator control-plane health: name, healthy, message',
 	'./kubemoot/system-info/+server.ts': 'operator version and uptime',
 	'./kubemoot/operator/+server.ts': 'the operator Deployment, its pods and lease, and the Kubemoot CRDs, read with the caller token; all in the operator namespace or cluster-scoped',
+	'./nats/crews/+server.ts': 'a fixed answer that the view is available through the crew door only; reads nothing',
+	'./nats/history/+server.ts': 'a fixed answer that stored history is available through the crew door only; reads nothing',
+	'./nats/kv/+server.ts': 'a fixed answer that the view is available through the crew door only; reads nothing',
+	'./nats/stream/+server.ts': 'a fixed answer that a replay is available through the crew door only; reads nothing',
 	'./nats/config/+server.ts': 'whether NATS is configured; no subjects or data',
 	'./kubemoot/discussions/artifact/+server.ts': 'redirects to the workspace route, which applies the scope',
 };
@@ -126,7 +130,7 @@ describe('read-only hook', () => {
 describe('namespace scope coverage', () => {
 	it('every route uses the scope helper or is cluster-scoped on purpose', () => {
 		const unguarded = Object.entries(sources)
-			.filter(([file, text]) => !text.includes('#lib/server/scope.js') && !text.includes('gateRequest(') && !(file in CLUSTER_SCOPED))
+			.filter(([file, text]) => !text.includes('#lib/server/scope.js') && !text.includes('gateRequest(') && !text.includes('suiteDoor(') && !(file in CLUSTER_SCOPED))
 			.map(([file]) => file);
 		expect(unguarded, 'use #lib/server/scope.js in these routes, or list them in CLUSTER_SCOPED with a reason').toEqual([]);
 	});

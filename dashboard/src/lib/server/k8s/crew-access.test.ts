@@ -3,28 +3,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
 	items: [] as { metadata?: { namespace?: string } }[],
-	keys: [] as string[],
 	saFails: false,
-	busFails: false,
-	incomplete: false,
 	discovery: false,
 	review: async (_ns: string): Promise<unknown> => ({ status: { allowed: true } }),
 	inFlight: 0,
 	maxInFlight: 0
 }));
 vi.mock('../mode.js', () => ({ crewNamespaceDiscovery: () => mocks.discovery }));
-vi.mock('../nats-client.js', () => ({
-	getNatsConnection: async () => {
-		if (mocks.busFails) throw new Error('nats down');
-		return { jetstream: () => ({ views: { kv: async () => ({}) } }) };
-	}
-}));
-vi.mock('../kv-snapshot.js', () => ({
-	readKvSnapshot: async (_kv: unknown, pick: (e: { key: string; operation: string }) => unknown) => ({
-		values: Object.fromEntries(mocks.keys.map((key, i) => [`k${i}`, pick({ key, operation: key.startsWith('!') ? 'DEL' : 'PUT' })])),
-		complete: !mocks.incomplete
-	})
-}));
 vi.mock('./client.js', () => ({
 	getServiceAccountCustomObjectsApi: () => ({
 		listClusterCustomObject: async () => {
@@ -45,61 +30,38 @@ vi.mock('./client.js', () => ({
 	})
 }));
 
-import { REVIEW_CONCURRENCY, crewNamespaces, mayGetCrews, natsNamespaces, readableNamespaces } from './crew-access';
+import { REVIEW_CONCURRENCY, crewNamespaces, mayGetCrews, readableNamespaces } from './crew-access';
 
 const byName = (a: string, b: string) => a.localeCompare(b);
 
 beforeEach(() => {
 	mocks.items = [];
-	mocks.keys = [];
 	mocks.saFails = false;
-	mocks.busFails = false;
-	mocks.incomplete = false;
 	mocks.discovery = false;
 	mocks.review = async () => ({ status: { allowed: true } });
 	mocks.inFlight = 0;
 	mocks.maxInFlight = 0;
 });
 
-describe('natsNamespaces', () => {
-	it('is the namespace of each live heartbeat key, once', async () => {
-		mocks.keys = ['a.agent-1', 'a.agent-2', 'b.agent-3', '!c.gone', '.odd'];
-		expect((await natsNamespaces()).sort(byName)).toEqual(['a', 'b']);
-	});
-});
-
-describe('an incomplete read of the bus', () => {
-	it('is said in the log, and what was read still counts', async () => {
-		const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-		mocks.incomplete = true;
-		mocks.keys = ['a.agent'];
-		expect(await natsNamespaces()).toEqual(['a']);
-		expect(warn).toHaveBeenCalledWith(expect.stringContaining('not fully read'));
-		warn.mockRestore();
-	});
-});
-
 describe('crewNamespaces', () => {
-	it('reads the bus only, never the Crew list, unless the chart granted it', async () => {
-		mocks.keys = ['a.agent'];
+	it('reads no bus and no Crew list unless the chart granted it', async () => {
 		mocks.items = [{ metadata: { namespace: 'listed' } }];
-		expect(await crewNamespaces()).toEqual(['a']);
+		expect(await crewNamespaces()).toEqual([]);
 	});
 
-	it('adds each namespace that holds a Crew once, skipping items with none, when granted', async () => {
+	it('is each namespace that holds a Crew once, skipping items with none, when granted', async () => {
 		mocks.discovery = true;
-		mocks.keys = ['a.agent'];
 		mocks.items = [{ metadata: { namespace: 'a' } }, { metadata: { namespace: 'b' } }, { metadata: { namespace: 'b' } }, {}, { metadata: {} }];
 		expect((await crewNamespaces()).sort(byName)).toEqual(['a', 'b']);
 	});
 
-	it('keeps what one source found when the other fails, and is empty when both do', async () => {
+	it('is empty, and says so in the log, when the list fails', async () => {
+		const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
 		mocks.discovery = true;
-		mocks.keys = ['a.agent'];
 		mocks.saFails = true;
-		expect(await crewNamespaces()).toEqual(['a']);
-		mocks.busFails = true;
 		expect(await crewNamespaces()).toEqual([]);
+		expect(warn).toHaveBeenCalledWith(expect.stringContaining('A source of crew namespaces failed'));
+		warn.mockRestore();
 	});
 });
 

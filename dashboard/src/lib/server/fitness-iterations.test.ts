@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
+	MAX_ITERATION_KEYS,
 	isIterationKey,
+	iterationKeys,
 	iterationStatus,
 	parseIterationKey,
 	scenarioLabel,
@@ -59,5 +61,17 @@ describe('summarizeTranscript', () => {
 		const empty = { status: 'Unknown', assertionsPassed: 0, assertionsTotal: 0, durationMs: 0 };
 		expect(summarizeTranscript(null)).toEqual(empty);
 		expect(summarizeTranscript({})).toEqual(empty);
+	});
+});
+
+describe('iterationKeys', () => {
+	it('names s{script}-i{iteration}.json for each script and iteration 1..n under the prefix', () => {
+		expect(iterationKeys('ns/s/r/', 2, 2)).toEqual(['ns/s/r/s0-i1.json', 'ns/s/r/s0-i2.json', 'ns/s/r/s1-i1.json', 'ns/s/r/s1-i2.json']);
+	});
+
+	it('gives none for no scripts or no iterations, and stops at the bound', () => {
+		expect(iterationKeys('p/', 0, 5)).toEqual([]);
+		expect(iterationKeys('p/', 3, 0)).toEqual([]);
+		expect(iterationKeys('p/', 100, 100)).toHaveLength(MAX_ITERATION_KEYS);
 	});
 });

@@ -10,7 +10,7 @@
 // helpers throw (routes answer 503) instead of showing everything.
 
 import { getServiceAccountCoreApi } from './k8s/client.js';
-import { crewNamespaces, errorClass, keyNamespace, readableNamespaces, warnLimited } from './k8s/crew-access.js';
+import { crewNamespaces, errorClass, readableNamespaces, warnLimited } from './k8s/crew-access.js';
 import { cachedRead } from './ttl-cache.js';
 import { callerToken } from './auth/identity.js';
 import type { BearerToken } from './auth/bearer-token.js';
@@ -283,22 +283,6 @@ export async function scopeItems<T>(
 
 // ------------------------------------------------------------------- NATS
 
-/** The only JetStream stream the dashboard reads; other names are refused when restricted. */
-export const DISCUSSION_STREAM = 'KUBEMOOT_DISCUSS';
-
-/** The only key-value bucket /api/nats/kv serves (agent heartbeats). */
-export const KV_BUCKETS_ALLOWED: ReadonlySet<string> = new Set(['kubemoot_agent_state']);
-
-/** Whether the dashboard may read this JetStream stream. Scoped mode serves only the discussion stream. */
-export function streamAllowed(name: string): boolean {
-	return !isScoped() || name === DISCUSSION_STREAM;
-}
-
-/** Whether /api/nats/kv may open this bucket: a fixed list, never an arbitrary name. */
-export function kvBucketAllowed(name: string): boolean {
-	return KV_BUCKETS_ALLOWED.has(name);
-}
-
 /** The namespace token of a `kubemoot.discuss.<ns>...` or `kubemoot.chat.<ns>...` subject. */
 export function subjectNamespace(subject: string): string | null {
 	const tokens = subject.split('.');
@@ -336,27 +320,7 @@ export function messageSubjectAllowed(subject: string): boolean {
 	return parsed !== null && natsNamespaceAllowedNow(parsed.namespace);
 }
 
-/** Whether a KV key of the form `<namespace>.<name>...` belongs to an allowed namespace. */
-export function keyNamespaceAllowed(key: string): boolean {
-	if (!isScoped() && !callerToken()) return true;
-	const ns = keyNamespace(key);
-	return ns !== '' && natsNamespaceAllowedNow(ns);
-}
-
-/** A stream read's gate (history, stream): the stream and the subject filter must both be served. */
-export async function guardStreamRead(stream: string, subject: string): Promise<Response | null> {
-	if (!streamAllowed(stream)) return forbidden('stream');
-	return (await subjectFilterAllowed(subject)) ? null : forbidden('subject');
-}
-
-/** The key-value read's gate: the bucket must be served, and the scope resolved to filter its keys. */
-export async function guardKvRead(bucket: string): Promise<Response | null> {
-	if (!kvBucketAllowed(bucket)) return forbidden('bucket');
-	await callerNamespaces();
-	return guardNamespaceOrAll('');
-}
-
-/** The response that refuses a subject, stream or bucket outside what scoped mode serves. */
+/** The response that refuses a subject outside what scoped mode serves. */
 export function forbidden(what: string): Response {
 	return Response.json({ error: `${what} is not available on this dashboard` }, { status: 403 });
 }

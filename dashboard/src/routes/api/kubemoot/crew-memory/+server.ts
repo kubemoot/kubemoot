@@ -1,101 +1,29 @@
 import type { RequestHandler } from './$types';
-import { kubeFailure } from '#lib/server/k8s/errors.js';
-import { getNatsConnection, sc } from '#lib/server/nats-client.js';
-import { isNamespace, parseCrewMemoryKey, type CrewMemoryKey } from '#lib/crewScope.js';
-import { callerNamespaces, guardNamespaceOrAll, natsNamespaceAllowedNow } from '#lib/server/scope.js';
+import { doorPath } from '#lib/server/crew-door.js';
+import { gateRequest, proxyGateway, refusal } from '#lib/server/gateway.js';
+import { factsOf } from '#lib/server/crew-memory-facts.js';
+import { isNamespace, isToken } from '#lib/crewScope.js';
 
 /**
- * Reads crew working-memory facts (the kubemoot_crew_memory NATS KV bucket). Keys are
- * namespace- and crew-scoped: <namespace>.<crew>.<topic>.<key>. The dashboard only reads;
- * writes happen outside it (see the dashboard docs).
+ * Reads a crew's working-memory facts through the crew's door, as the signed-in person: the
+ * gateway checks their token and right to the crew and answers from the crew's memory store. The
+ * dashboard holds no NATS credential that could read the store.
  *
- *   GET /api/kubemoot/crew-memory?crew=homelab-pilot[&namespace=ns]  -> list facts
- *       (without namespace: that crew name in every namespace)
+ *   GET /api/kubemoot/crew-memory?crew=homelab-pilot&namespace=ns  -> { namespace, crew, facts }
+ *
+ * A crew's door is one per namespace and crew, so both are required. The gateway answers
+ * { facts: [...] } (a bare list is read alike); each fact keeps the fields the page shows.
  */
-const BUCKET = 'kubemoot_crew_memory';
-
-// Mirror the agent/operator key sanitisation: keep [A-Za-z0-9_=-], replace rest.
-function sanitize(s: string): string {
-	if (!s) return '_';
-	return s.trim().replaceAll(/[^A-Za-z0-9_=-]/g, '_');
-}
-
-function badRequest(message: string) {
-	return Response.json({ error: message }, { status: 400 });
-}
-
-// The bucket is only ever bound, never created: the dashboard holds no write path.
-async function openKV() {
-	const nc = await getNatsConnection();
-	const js = nc.jetstream();
-	return js.views.kv(BUCKET, { bindOnly: true });
-}
-
-function toFact(parsed: CrewMemoryKey, v: Record<string, unknown>) {
-	return {
-		namespace: parsed.namespace,
-		crew: parsed.crew,
-		topic: parsed.topic,
-		key: parsed.key,
-		value: v.value ?? '',
-		learnedBy: v.learnedBy ?? '',
-		learnedAt: v.learnedAt ?? '',
-		usedAt: v.usedAt ?? v.learnedAt ?? ''
-	};
-}
-
-// True when a parsed key belongs to the requested crew (and namespace, when given)
-// and the namespace is one this dashboard may show.
-function matches(parsed: CrewMemoryKey | null, crew: string, namespace: string | null): parsed is CrewMemoryKey {
-	return (
-		!!parsed &&
-		parsed.crew === crew &&
-		(namespace === null || parsed.namespace === namespace) &&
-		natsNamespaceAllowedNow(parsed.namespace)
-	);
-}
-
-type CrewMemoryKV = Awaited<ReturnType<typeof openKV>>;
-
-// The fact stored under a key, or null when the entry is gone or unreadable.
-async function readFact(kv: CrewMemoryKV, k: string, parsed: CrewMemoryKey) {
-	const entry = await kv.get(k);
-	if (!entry) return null;
-	try {
-		return toFact(parsed, JSON.parse(sc.decode(entry.value)));
-	} catch {
-		return null;
-	}
-}
-
-// The crew and optional namespace of a list request, or the 400 that rejects them.
-function listParams(url: URL): { crew: string; namespace: string | null } | Response {
-	const crewParam = url.searchParams.get('crew');
-	const namespace = url.searchParams.get('namespace') || null;
-	if (!crewParam) return badRequest('crew is required');
-	if (namespace !== null && !isNamespace(namespace)) return badRequest('invalid namespace');
-	return { crew: sanitize(crewParam), namespace };
-}
-
 export const GET: RequestHandler = async ({ url }) => {
-	const params = listParams(url);
-	if (params instanceof Response) return params;
-	const { crew, namespace } = params;
-	const denied = await guardNamespaceOrAll(namespace ?? '');
-	if (denied) return denied;
-	await callerNamespaces();
-	try {
-		const kv = await openKV();
-		const facts: unknown[] = [];
-		const iter = await kv.keys();
-		for await (const k of iter) {
-			const parsed = parseCrewMemoryKey(k);
-			if (!matches(parsed, crew, namespace)) continue;
-			const fact = await readFact(kv, k, parsed);
-			if (fact) facts.push(fact);
-		}
-		return Response.json({ namespace, crew, facts });
-	} catch (err) {
-		return kubeFailure(err, 'Failed to read crew memory');
-	}
+	const crew = url.searchParams.get('crew');
+	const namespace = url.searchParams.get('namespace');
+	if (!crew) return refusal(400, 'crew is required');
+	if (!namespace) return refusal(400, "namespace is required: a crew's memory is read through that crew's door");
+	if (!isNamespace(namespace) || !isToken(crew)) return refusal(400, 'invalid namespace or crew');
+	const stopped = await gateRequest(namespace, crew);
+	if (stopped) return stopped;
+	return proxyGateway(namespace, crew, doorPath.memory(crew), {}, async (upstream) => {
+		const body = await upstream.json().catch(() => null);
+		return Response.json({ namespace, crew, facts: factsOf(namespace, crew, body) }, { headers: { 'Cache-Control': 'no-store' } });
+	});
 };

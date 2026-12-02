@@ -44,8 +44,9 @@
 	// Both read on the dashboard's refresh interval, never per keystroke.
 	$effect(() => {
 		$refreshTrigger;
-		fetchStatus();
-		fetchCrews();
+		void fetchStatus().then(() => {
+			if (!status?.throughTheDoor) void fetchCrews();
+		});
 	});
 
 	const rows = $derived((status?.stores ?? []).map(storeRow));
@@ -112,6 +113,9 @@
 			</dl>
 		</Section>
 
+		{#if status.throughTheDoor}
+			<p class="note" data-testid="nats-through-the-door">{status.throughTheDoor}</p>
+		{:else}
 		<Section title="Streams, KV buckets and object stores">
 			<p class="note" data-testid="nats-share-note">
 				{#if status.scoped}
@@ -188,6 +192,7 @@
 				{/each}
 			{/if}
 		</Section>
+		{/if}
 	{/if}
 </div>
 
