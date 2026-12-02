@@ -42,7 +42,8 @@ Each component connects as a user of its own, with exactly the permissions of it
 |------|---------|
 | agent (the runtime) | Its crew's discussion, memory, conversations, latency and workspace, its own heartbeat key, its own durable consumer; for a coordinator also the request queue, the decision log and the thread leases |
 | sidecar | Its crew's discussion, its own signals and heartbeat, the consumer made for it, the workspace |
-| gateway (a crew's door) | The only user that may publish the crew's request subject, which closes a forged thread start; it reads the discussion and the decision log, owns the conversations, reads state and the workspace |
+| door (a Moot's door) | One user for the whole namespace, minted when the namespace has a Moot: it holds the gateway profile below for each crew of the namespace, and the namespace's one bucket of conversation owner records (`kubemoot_conversation_owners`), which no agent can reach. The credential is re-minted when a crew comes or goes |
+| gateway (a crew's own door, in a namespace with no Moot) | The only user that may publish the crew's request subject, which closes a forged thread start; it reads the discussion and the decision log, owns the conversations and writes the namespace's owner records, reads state and the workspace |
 | materializer and workspace MCP | The crew's workspace, read only, and the notices of new artifacts |
 | scheduling MCP | The crew's scheduled wake-ups |
 | fitness runner | The crew's workspace (read) and its fitness artifacts |
