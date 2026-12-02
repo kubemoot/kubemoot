@@ -119,7 +119,8 @@ func (s *Store) upsert(ctx context.Context, kv jetstream.KeyValue, fs fscope, f 
 			}
 			return "", wrap(err)
 		}
-		return status, s.delIndex(ctx, indexKeys(droppedSources(cur.Sources, next.Sources), fs, tok(f.ID)))
+		gone := indexKeys(droppedSources(cur.Sources, next.Sources), fs, tok(f.ID))
+		return status, s.delIndexKeepLive(ctx, kv, fs, key, gone)
 	}
 	return "", errContention
 }
@@ -164,7 +165,7 @@ func (s *Store) removeFact(ctx context.Context, kv jetstream.KeyValue, fs fscope
 	if err := purge(ctx, kv, key); err != nil {
 		return err
 	}
-	return s.delIndex(ctx, indexKeys(rec.Sources, fs, tok(rec.ID)))
+	return s.delIndexKeepLive(ctx, kv, fs, key, indexKeys(rec.Sources, fs, tok(rec.ID)))
 }
 
 // liveFacts reads every live fact of a scope. KV has no query, so recall,
@@ -349,7 +350,7 @@ func (s *Store) moveToMoot(ctx context.Context, kv jetstream.KeyValue, from fsco
 		}
 		err = kv.Purge(ctx, key, jetstream.LastRevision(rev))
 		if err == nil {
-			return s.delIndex(ctx, indexKeys(f.Sources, from, tok(f.ID)))
+			return s.delIndexKeepLive(ctx, kv, from, key, indexKeys(f.Sources, from, tok(f.ID)))
 		}
 		if !isConflict(err) {
 			return wrap(err)
