@@ -60,12 +60,22 @@ export const PAGE_DEFINITIONS = {
 		purpose: 'Ask a question, follow up, stop an answer in progress, or delete a conversation.',
 		notes: ['The list shows conversations started in the chosen time range; the default is the last 24 hours.']
 	},
-	'/moot': {
-		title: 'The Moot',
-		menu: 'Moot',
-		term: 'A moot is the agents of a crew deliberating over one question until they settle on an answer.',
+	'/discussions': {
+		title: 'Discussions',
+		term: 'A discussion is the agents of a crew deliberating over one question until they settle on an answer.',
 		purpose: 'Read how the agents reached each answer, message by message. This page is read-only.',
 		notes: ['The list shows discussions started in the chosen time range; the default is the last 24 hours.']
+	},
+	'/moot': {
+		title: 'Moot',
+		term: "A Moot is a namespace's one door: it sets who may ask and where conversations are kept.",
+		purpose: 'See the Moot of each namespace you may read: its door address, its crews and whether it is ready.',
+		notes: ['A namespace with crews and no Moot runs on built-in defaults and is listed as having no Moot.']
+	},
+	'/moot/[name]': {
+		title: 'Moot',
+		term: "A Moot is a namespace's one door: it sets who may ask and where conversations are kept.",
+		purpose: "Read this Moot's door address, crews and conditions, and its YAML."
 	},
 	'/crews': {
 		title: 'Crews',

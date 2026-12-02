@@ -1,4 +1,4 @@
-// How a link opens one thread on the Moot page: /moot?thread=<id>&subject=<subject>. The subject
+// How a link opens one thread on the Discussions page: /discussions?thread=<id>&subject=<subject>. The subject
 // lets the page read a thread that is older than the loaded history, by its own subject.
 
 import { parseDiscussSubject } from '#lib/crewScope.js';
@@ -9,7 +9,7 @@ export interface ThreadTarget {
 	subject?: string;
 }
 
-/** The query that opens a thread on the Moot page. */
+/** The query that opens a thread on the Discussions page. */
 export function mootQuery(target: ThreadTarget): string {
 	const params = new URLSearchParams({ thread: target.threadId });
 	if (target.subject) params.set('subject', target.subject);

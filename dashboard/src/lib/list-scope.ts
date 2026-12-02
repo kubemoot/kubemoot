@@ -1,4 +1,4 @@
-// What the Conversations list and the Moot list work out the same way: the address a filter
+// What the Conversations list and the Discussions list work out the same way: the address a filter
 // change goes to, and the crews whose conversations "Mine" asks each crew's gateway for.
 
 import { resolve } from '$app/paths';
@@ -7,7 +7,7 @@ import { tryCrewScope, type CrewScope } from '#lib/crewScope.js';
 import { withFilter, type ListFilter } from '#lib/conversation-filter.js';
 
 /** The address of a page with the filter written into its query; the other parameters stay as they are. */
-export function listAddress(route: '/conversations' | '/moot', search: string, next: ListFilter): string {
+export function listAddress(route: '/conversations' | '/discussions', search: string, next: ListFilter): string {
 	const query = withFilter(new URLSearchParams(search), next).toString();
 	return resolve(route) + (query ? `?${query}` : '');
 }

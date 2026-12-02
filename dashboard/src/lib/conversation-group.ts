@@ -11,9 +11,9 @@ import { threadConversationId } from '#lib/conversation-export.js';
 export interface Conversation extends Thread {
 	/** The ids of the threads merged in, oldest first. */
 	threadIds: string[];
-	/** The newest thread, which the Moot link opens. */
+	/** The newest thread, which the Discussions link opens. */
 	latestThreadId: string;
-	/** The newest thread's subject, which the Moot link carries so the thread can be read when it is not loaded. */
+	/** The newest thread's subject, which the Discussions link carries so the thread can be read when it is not loaded. */
 	latestSubject?: string;
 }
 

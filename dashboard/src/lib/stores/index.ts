@@ -1,5 +1,6 @@
 export { namespace } from './namespace.js';
-export { crewDirectory, loadCrewDirectory } from './crews.js';
+export { crewDirectory, mootDirectory, loadCrewDirectory } from './crews.js';
+export { crew, selectedScope } from './selection.js';
 export { showStandAsides, showDebugDetail, showChatDetails } from './preferences.js';
 export { refresh, refreshTrigger } from './refresh.js';
 export { threads, sortedThreads, connected as discussionsConnected, streamReady, streamReady as historyLoaded, initDiscussions, ensureThreadLoaded, loadThreadBySubject, forgetThreads, loadOlder, loadingOlder, hasOlder, handleMessage as addDiscussionMessage, threadScope } from './discussions.js';

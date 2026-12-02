@@ -1,5 +1,5 @@
 // Whether a viewer has collapsed the list column of a list-and-detail page (the Conversations page
-// and the Moot), kept in this browser so the page opens the way they left it. With storage
+// and Discussions), kept in this browser so the page opens the way they left it. With storage
 // unavailable the list is shown.
 
 import { readItem, writeItem } from '#lib/safe-storage.js';

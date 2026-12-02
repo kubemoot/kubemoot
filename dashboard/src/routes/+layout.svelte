@@ -5,9 +5,9 @@
 	import { showsCrewSelector } from '#lib/route-section.js';
 	import { page } from '$app/state';
 	import { Sidebar } from '#lib/components/layout/index.js';
-	import { NamespaceSelector } from '#lib/components/common/index.js';
+	import { MootSelector } from '#lib/components/common/index.js';
 	import { onMount } from 'svelte';
-	import { crewDirectory, dashboardMode, loadCrewDirectory, refresh, themePref } from '#lib/stores/index.js';
+	import { crewDirectory, dashboardMode, loadCrewDirectory, mootDirectory, refresh, themePref } from '#lib/stores/index.js';
 	import { fetchDashboardVersion } from '#lib/dashboard-version.js';
 
 	let showNamespace = $derived(showsCrewSelector(page.route.id));
@@ -58,7 +58,10 @@
 		const run = ++loadedFor;
 		if (standalone) {
 			namespacesLoading = false;
-			if (who === null) crewDirectory.set([]);
+			if (who === null) {
+				crewDirectory.set([]);
+				mootDirectory.set([]);
+			}
 			return;
 		}
 		namespacesLoading = true;
@@ -84,7 +87,7 @@
 		<header class="topbar">
 			<div class="topbar-left">
 				{#if showNamespace}
-					<NamespaceSelector crews={$crewDirectory} loading={namespacesLoading} />
+					<MootSelector moots={$mootDirectory} crews={$crewDirectory} loading={namespacesLoading} />
 				{/if}
 			</div>
 			<div class="topbar-right">
@@ -151,11 +154,11 @@
 		gap: 0.5rem;
 	}
 
-	.topbar-left :global(.namespace-selector) {
+	.topbar-left :global(.selector) {
 		min-width: 0;
 	}
 
-	.topbar-left :global(.namespace-selector select) {
+	.topbar-left :global(.selector select) {
 		min-width: 0;
 		width: 100%;
 		text-overflow: ellipsis;

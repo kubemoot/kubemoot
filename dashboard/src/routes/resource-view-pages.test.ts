@@ -22,14 +22,14 @@ const PAGES: Record<string, { route: string; kind: string }> = {
 	mcpreports: { route: '/mcpreports/demo', kind: 'MCPServerReport' },
 	mcpservers: { route: '/mcpservers/demo', kind: 'MCPServer' },
 	models: { route: '/models/demo', kind: 'Model' },
+	moot: { route: '/moot/moot', kind: 'Moot' },
 	modelservers: { route: '/modelservers/demo', kind: 'ModelServer' },
 	promptmodules: { route: '/promptmodules/demo', kind: 'PromptModule' },
 	ragsources: { route: '/ragsources/demo', kind: 'RAGSource' }
 };
 const SINGLETON_PAGES = { config: 'KubemootConfig' };
 // Kinds with no page in the dashboard, so nothing to put a view on.
-// Moot: its page comes with the Moot door, which gives it the door address, crews and conditions to show.
-const NO_PAGE = ['BusAccess', 'CrewSchedulingPolicy', 'Moot', 'MootArchetype', 'NotificationSink', 'Skill'];
+const NO_PAGE = ['BusAccess', 'CrewSchedulingPolicy', 'MootArchetype', 'NotificationSink', 'Skill'];
 
 // vitest runs from the dashboard directory.
 const routesDir = join(process.cwd(), 'src/routes');

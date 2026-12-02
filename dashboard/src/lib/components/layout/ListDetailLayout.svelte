@@ -7,7 +7,7 @@
 	import type { PageRoute } from '#lib/page-definitions.js';
 
 	// The one layout of a page that lists things on the left and opens one on the right: the
-	// Moot and the Conversations page. Both use it, so the title, the list column, the open
+	// Discussions and the Conversations page. Both use it, so the title, the list column, the open
 	// item and the way they stack on a narrow screen cannot drift apart.
 	interface Props {
 		/** The route id of the page: its title and the tooltip that says what the term means come from it. */

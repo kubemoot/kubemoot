@@ -18,7 +18,7 @@ function props(fetchFn: MockFetch, over: Record<string, unknown> = {}) {
 		showDetails: false,
 		ontoggledetails: vi.fn(),
 		downloadHref: '/export?id=c-1',
-		discussionHref: '/moot?thread=t1',
+		discussionHref: '/discussions?thread=t1',
 		ondeleted: vi.fn(),
 		fetchFn,
 		...over
@@ -226,7 +226,7 @@ describe('the menu items that need no server', () => {
 		const p = props(mockFetch());
 		render(ConversationActions, p);
 		await openMenu();
-		expect(screen.getByRole('menuitem', { name: 'View associated moot' }).getAttribute('href')).toBe('/moot?thread=t1');
+		expect(screen.getByRole('menuitem', { name: 'View discussion' }).getAttribute('href')).toBe('/discussions?thread=t1');
 		expect(screen.getByRole('menuitem', { name: 'Download conversation' }).getAttribute('href')).toBe('/export?id=c-1');
 		await fireEvent.click(screen.getByRole('menuitemcheckbox', { name: /Show answer details/ }));
 		expect(p.ontoggledetails).toHaveBeenCalled();
