@@ -88,6 +88,8 @@ mootStore:
     - {namespace: kubemoot, serviceAccount: kubemoot-operator, component: operator}
 ```
 
+The store makes its own streams and buckets, so it dials NATS as a user the installer issues, not as one of the operator's per-component users. Put that user's `.creds` file in a Secret under the key `nats.creds` and name it in `mootStore.nats.credsSecret`; `mootStore.nats.inboxPrefix` is the reply prefix of that user. The operator does not issue this user.
+
 Create the hash key once and keep it:
 
 ```sh
