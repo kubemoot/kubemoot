@@ -7,6 +7,8 @@ on:
       - 'workspace-access/**'
       - '!workspace-access/**.md'
       # Operator packages this image is built from (check-release-paths.sh keeps this list whole).
+      - 'operator/pkg/bus/**'
+      - 'operator/pkg/mesh/**'
       - 'operator/pkg/natsconn/**'
       - 'operator/go.mod'
       - 'operator/go.sum'
