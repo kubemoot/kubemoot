@@ -2,7 +2,7 @@ import { get } from 'svelte/store';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CrewEntry } from '#lib/crew-display-name.js';
 import { crewDirectory, loadCrewDirectory, mootDirectory } from './crews';
-import { canListAcrossNamespaces } from './resource-namespace';
+import { canListAcrossNamespaces, catalogAccess } from './resource-namespace';
 
 const pilot: CrewEntry = { namespace: 'pilot', crew: 'homelab-pilot', displayName: 'Homelab Pilot' };
 
@@ -91,5 +91,18 @@ describe('canListAcrossNamespaces', () => {
 		expect(get(canListAcrossNamespaces)).toBe(true);
 		await loadCrewDirectory(vi.fn(async () => Promise.reject(new Error('down'))), '/api/namespaces');
 		expect(get(canListAcrossNamespaces)).toBe(false);
+	});
+});
+
+describe('catalogAccess', () => {
+	it('follows the endpoint and is no access for a failure, a missing field or a malformed one', async () => {
+		await loadCrewDirectory(respond({ catalog: { namespace: 'kubemoot', kinds: ['models', 7, 'mcpcatalogs'] } }), '/api/namespaces');
+		expect(get(catalogAccess)).toEqual({ namespace: 'kubemoot', kinds: ['models', 'mcpcatalogs'] });
+		await loadCrewDirectory(respond({ crews: [] }), '/api/namespaces');
+		expect(get(catalogAccess)).toEqual({ namespace: '', kinds: [] });
+		await loadCrewDirectory(respond({ catalog: { namespace: 5, kinds: 'models' } }), '/api/namespaces');
+		expect(get(catalogAccess)).toEqual({ namespace: '', kinds: [] });
+		await loadCrewDirectory(vi.fn(async () => Promise.reject(new Error('down'))), '/api/namespaces');
+		expect(get(catalogAccess)).toEqual({ namespace: '', kinds: [] });
 	});
 });

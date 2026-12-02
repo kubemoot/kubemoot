@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { readFileSync } from 'node:fs';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { handleMessage } from '#lib/stores/discussions.js';
+import { handleMessage, streamReady } from '#lib/stores/discussions.js';
 import { page as mockPage, setPageData, setPageUrl } from '../../../vitest-mocks/app-state.svelte.js';
 import type { DiscussionMessage } from '#lib/types/kubemoot.js';
 import Page from './+page.svelte';
@@ -149,9 +149,6 @@ describe('opening a thread from a link', () => {
 	const subjectOf = (id: string) => `kubemoot.discuss.crew-demo.demo.general.${id}`;
 	const start = (id: string, question: string, at: string) =>
 		msg('human', 'thread_start', question, { threadId: id, timestamp: at, metadata: { crew: 'demo', conversationId: `c-${id}` } });
-	const historyPage = (messages: DiscussionMessage[], id: string) => ({
-		messages: messages.map((m, i) => ({ seq: i + 1, subject: subjectOf(id), data: JSON.stringify(m) }))
-	});
 
 	beforeEach(() => {
 		setPageData({});
@@ -165,24 +162,6 @@ describe('opening a thread from a link', () => {
 		const { container } = render(Page);
 		await waitFor(() => expect(container.querySelector('.thread-query-full')?.textContent).toContain('Question open-a?'));
 		expect(new URLSearchParams(mockPage.url.search).get('thread')).toBe('open-a');
-	});
-
-	it('reads a thread older than the loaded history by its subject, and selects it', async () => {
-		const old = [
-			start('open-old', 'An old question?', '2026-11-01T04:00:00.000Z'),
-			msg('coordinator', 'synthesis', 'An old answer.', { threadId: 'open-old', timestamp: '2026-11-01T04:01:00.000Z' })
-		];
-		const fetchMock = vi.fn(async (url: string) =>
-			url.includes(encodeURIComponent(subjectOf('open-old')))
-				? { ok: true, json: async () => historyPage(old, 'open-old') }
-				: { ok: true, json: async () => ({ items: [], channels: [], messages: [] }) }
-		);
-		vi.stubGlobal('fetch', fetchMock);
-		history.replaceState({}, '', `/dashboard/discussions?thread=open-old&subject=${encodeURIComponent(subjectOf('open-old'))}`);
-		const { container } = render(Page);
-		await waitFor(() => expect(container.querySelector('.thread-query-full')?.textContent).toContain('An old question?'));
-		expect(screen.getAllByText(/An old answer/).length).toBeGreaterThan(0);
-		expect(new URLSearchParams(mockPage.url.search).get('thread')).toBe('open-old');
 	});
 
 	it('shows a thread outside the filter with a note, and leaves the filter alone until Show all', async () => {
@@ -199,6 +178,7 @@ describe('opening a thread from a link', () => {
 	});
 
 	it('falls back to the first thread when the requested one does not exist', async () => {
+		streamReady.set(true); // the live feed is connected, so a thread it does not carry is unknown
 		history.replaceState({}, '', '/dashboard/discussions?thread=no-such-thread');
 		const { container } = render(Page);
 		await waitFor(() => expect(container.querySelector('.thread-query-full')).toBeTruthy());
@@ -217,7 +197,6 @@ describe('opening a thread from a link', () => {
 		const query = new URLSearchParams(href.split('?')[1]);
 		expect(query.get('conversation')).toBe('c-open-conv');
 		expect(query.get('thread')).toBe('open-conv');
-		expect(query.get('subject')).toBe(subjectOf('open-conv'));
 		unmount();
 
 		history.replaceState({}, '', '/dashboard/discussions?thread=open-fit');

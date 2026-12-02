@@ -42,6 +42,12 @@ serviceAccount:
 rbac:
   create: true
 
+# The shared catalog: the Models, Model servers, Embedding models and MCP catalogs in the operator's
+# namespace. Every signed-in person may read it, never person data, so a person who uses one crew
+# sees the models that crew runs on. An install that must hide it sets false.
+catalog:
+  readableByAuthenticated: true
+
 # The operator caches every kind it watches, so memory grows with the cluster: raise requests and the limit together. No CPU limit, so start-up bursts are not throttled.
 resources:
   limits:

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { CatalogGate } from '#lib/components/common/index.js';
 	import { onMount } from 'svelte';
 	import { resourceNamespace } from '#lib/stores/index.js';
 	import { ResourceList } from '#lib/components/layout/index.js';
@@ -24,10 +25,12 @@
 	{/snippet}
 
 	{#snippet empty()}
-		{#if $resourceNamespace === ''}
-			<p>No embedding models found in any namespace.</p>
-		{:else}
-			<p>No embedding models found in namespace <code>{$resourceNamespace}</code>.</p>
-		{/if}
+		<CatalogGate plural="embeddingmodels" what="embedding models">
+			{#if $resourceNamespace === ''}
+				<p>No embedding models found in any namespace.</p>
+			{:else}
+				<p>No embedding models found in namespace <code>{$resourceNamespace}</code>.</p>
+			{/if}
+		</CatalogGate>
 	{/snippet}
 </ResourceList>

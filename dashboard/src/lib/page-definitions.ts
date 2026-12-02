@@ -64,7 +64,10 @@ export const PAGE_DEFINITIONS = {
 		title: 'Discussions',
 		term: 'A discussion is the agents of a crew deliberating over one question until they settle on an answer.',
 		purpose: 'Read how the agents reached each answer, message by message. This page is read-only.',
-		notes: ['The list shows discussions started in the chosen time range; the default is the last 24 hours.']
+		notes: [
+			'This page shows the live feed only: discussions that start or continue while it is open. Earlier ones are not loaded here; read their answers in Conversations.',
+			'The list shows discussions started in the chosen time range; the default is the last 24 hours.'
+		]
 	},
 	'/moot': {
 		title: 'Moot',

@@ -55,4 +55,32 @@ describe('the namespace menu of the resource pages', () => {
 		render(NamespaceMenu, { props: { readable: [], canListAll: false, loading: true } });
 		expect(get(resourceScope)).toEqual(LOADING_SCOPE);
 	});
+
+	it('lands a one-namespace person on the operator namespace of a catalog page, with their own still in the menu', async () => {
+		setPageUrl('/dashboard/models');
+		const { container } = render(NamespaceMenu, { props: { readable: ['crew-oguide'], canListAll: false, catalog: 'kubemoot' } });
+		await waitFor(() => expect(get(resourceNamespace)).toBe('kubemoot'));
+		expect(options(container)).toEqual(['crew-oguide', 'kubemoot']);
+	});
+
+	it('does not carry the crew namespace chosen on another page into a catalog page', async () => {
+		resourceScope.set({ state: 'ready', namespace: 'crew-oguide' });
+		setPageUrl('/dashboard/models');
+		render(NamespaceMenu, { props: { readable: ['crew-oguide'], canListAll: false, catalog: 'kubemoot' } });
+		await waitFor(() => expect(get(resourceNamespace)).toBe('kubemoot'));
+	});
+
+	it('keeps a one-namespace person without catalog read in their own namespace', async () => {
+		setPageUrl('/dashboard/models');
+		const { container } = render(NamespaceMenu, { props: { readable: ['crew-oguide'], canListAll: false, catalog: null } });
+		await waitFor(() => expect(get(resourceNamespace)).toBe('crew-oguide'));
+		expect(options(container)).toEqual(['crew-oguide']);
+	});
+
+	it('keeps All namespaces for a person who may list across, with the operator namespace offered', async () => {
+		setPageUrl('/dashboard/models');
+		const { container } = render(NamespaceMenu, { props: { readable: ['team-a'], canListAll: true, catalog: 'kubemoot' } });
+		await waitFor(() => expect(get(resourceScope)).toEqual({ state: 'ready', namespace: '' }));
+		expect(options(container)).toEqual(['All namespaces', 'team-a', 'kubemoot']);
+	});
 });

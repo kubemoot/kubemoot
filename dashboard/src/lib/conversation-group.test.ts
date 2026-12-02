@@ -21,22 +21,16 @@ const second = thread('t2', 'closed', '01:00', [
 ]);
 
 describe('the thread the Moot link opens', () => {
-	const withSubject = (t: Thread, subject: string): Thread => ({ ...t, subject });
-
 	it('is the latest turn of a conversation of several threads, however they arrive', () => {
-		const a = withSubject(first, 'kubemoot.discuss.ns.crew.general.t1');
-		const b = withSubject(second, 'kubemoot.discuss.ns.crew.general.t2');
-		for (const order of [[a, b], [b, a]]) {
+		for (const order of [[first, second], [second, first]]) {
 			const [grouped] = groupConversations(order);
 			expect(grouped.latestThreadId).toBe('t2');
-			expect(grouped.latestSubject).toBe('kubemoot.discuss.ns.crew.general.t2');
 		}
 	});
 
 	it('is the only thread of a single-turn conversation', () => {
-		const [grouped] = groupConversations([withSubject(first, 'kubemoot.discuss.ns.crew.general.t1')]);
+		const [grouped] = groupConversations([first]);
 		expect(grouped.latestThreadId).toBe('t1');
-		expect(grouped.latestSubject).toBe('kubemoot.discuss.ns.crew.general.t1');
 	});
 });
 

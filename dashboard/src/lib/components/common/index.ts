@@ -1,5 +1,6 @@
 export { default as StatusBadge } from './StatusBadge.svelte';
 export { default as MootSelector } from './MootSelector.svelte';
+export { default as CatalogGate } from './CatalogGate.svelte';
 export { default as NamespaceMenu } from './NamespaceMenu.svelte';
 export { default as LoadingSpinner } from './LoadingSpinner.svelte';
 export { default as RefreshButton } from './RefreshButton.svelte';

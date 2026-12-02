@@ -103,6 +103,15 @@ export function mayListAcrossNamespaces(): Promise<boolean> {
 	return mayDo({ namespace: '', verb: 'list', resource: 'crews' });
 }
 
+/**
+ * Whether the signed-in person may `list` one kind of Kubemoot resource in a namespace. The shared
+ * catalog (models, model servers, embedding models, MCP catalogs) lives in the operator's namespace,
+ * where the chart's catalog-reader role may grant it to every signed-in person.
+ */
+export function mayListKind(namespace: string, plural: string): Promise<boolean> {
+	return mayDo({ namespace, verb: 'list', resource: plural });
+}
+
 /** The namespaces of `candidates` where the signed-in person may get Crews, a few reviews at a time. */
 export async function readableNamespaces(candidates: string[]): Promise<Set<string>> {
 	const allowed = new Set<string>();

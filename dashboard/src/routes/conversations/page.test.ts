@@ -286,7 +286,7 @@ describe('a conversation with a follow-up', () => {
 
 
 describe('View discussion from a conversation of several turns', () => {
-	it('opens the latest turn\'s thread, with its subject so it can be read when it is not loaded', async () => {
+	it('opens the latest turn\'s thread', async () => {
 		const meta = { crew: 'demo', conversationId: 'c-link' };
 		const subject = (id: string) => `kubemoot.discuss.crew-demo.demo.general.${id}`;
 		handleMessage(msg('t-l1', 'demo-coordinator', 'thread_start', 'Quokka first question?', '14:00:00', { metadata: meta }), subject('t-l1'));
@@ -301,7 +301,6 @@ describe('View discussion from a conversation of several turns', () => {
 		const href = screen.getByRole('menuitem', { name: 'View discussion' }).getAttribute('href') ?? '';
 		const query = new URLSearchParams(href.split('?')[1]);
 		expect(query.get('thread')).toBe('t-l2');
-		expect(query.get('subject')).toBe(subject('t-l2'));
 	});
 });
 
@@ -309,7 +308,7 @@ describe('opening a conversation from the Moot', () => {
 	const subject = (id: string) => `kubemoot.discuss.crew-demo.demo.general.${id}`;
 	// A filter a person chose is remembered in the browser; each test starts on the default.
 	beforeEach(() => localStorage.clear());
-	const q = (id: string) => `?conversation=c-${id}&thread=${id}&subject=${encodeURIComponent(subject(id))}`;
+	const q = (id: string) => `?conversation=c-${id}&thread=${id}`;
 
 	it('shows a conversation the filter would not list, selected, with a note, and leaves the filter', async () => {
 		// Older than the default last 24 hours.
@@ -333,20 +332,6 @@ describe('opening a conversation from the Moot', () => {
 		const { container } = render(Page);
 		await waitFor(() => expect(container.querySelectorAll('.bubble').length).toBeGreaterThan(0));
 		expect(screen.queryByText('Outside the current filter')).toBeNull();
-	});
-
-	it('reads a conversation older than the loaded history by the thread the link carries', async () => {
-		const start = msg('t-far', 'demo-coordinator', 'thread_start', 'Far past question?', '09:00:00', { metadata: { crew: 'demo', conversationId: 'c-t-far' }, timestamp: '2026-10-01T09:00:00.000Z' });
-		const fetchMock = vi.fn(async (url: string) =>
-			url.includes(encodeURIComponent(subject('t-far')))
-				? { ok: true, json: async () => ({ messages: [{ seq: 1, subject: subject('t-far'), data: JSON.stringify(start) }] }) }
-				: { ok: true, json: async () => ({ items: [], conversations: [], messages: [] }) }
-		);
-		vi.stubGlobal('fetch', fetchMock);
-		setPage(`/dashboard/conversations${q('t-far')}`, { user: { username: 'alice' } });
-		const { container } = render(Page);
-		await waitFor(() => expect(container.textContent).toContain('Far past question?'));
-		expect(screen.getByText('Outside the current filter')).toBeTruthy();
 	});
 });
 

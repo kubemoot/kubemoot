@@ -16,6 +16,20 @@ export interface ResourceChoices {
 	readable: readonly string[];
 	/** The person may list across namespaces, so "All namespaces" is a call that works. */
 	canListAll: boolean;
+	/**
+	 * The operator's namespace, when this page's kind is part of the shared catalog and the person may
+	 * list that kind there; null on every other page and for a person who may not.
+	 */
+	catalog?: string | null;
+}
+
+/** The kinds of the shared catalog: they live in the operator's namespace and belong to no crew. */
+export const CATALOG_PLURALS: readonly string[] = ['models', 'modelservers', 'embeddingmodels', 'mcpcatalogs'];
+
+/** The catalog namespace of a page: the operator's namespace when the page's kind is a catalog kind the person may list there. */
+export function catalogFor(routeId: string | null, access: { namespace: string; kinds: readonly string[] }): string | null {
+	const section = (routeId ?? '').split('/').find((s) => s !== '');
+	return access.namespace !== '' && section !== undefined && access.kinds.includes(section) ? access.namespace : null;
 }
 
 /** The scope of the resource pages: not yet known, nothing the person may list, or a namespace ('' is all). */
@@ -28,14 +42,28 @@ export function sameScope(a: ResourceScope, b: ResourceScope): boolean {
 	return a.state === b.state && (a.state !== 'ready' || (b.state === 'ready' && a.namespace === b.namespace));
 }
 
-/** The namespace a person gets with no choice made: All when they may list across namespaces, else their first readable one. */
+/** Whether a person's access leaves a catalog kind unreadable everywhere: no list across namespaces and no list in the catalog's namespace. */
+export function catalogUnreadable(plural: string, canListAll: boolean, access: { kinds: readonly string[] }): boolean {
+	return !canListAll && !access.kinds.includes(plural);
+}
+
+/** The message a catalog page shows a person who may not read it; `what` is the plural in words ("models"). */
+export function catalogUnreadableMessage(what: string): string {
+	return `The shared catalog of ${what} is not readable with your access.`;
+}
+
+/**
+ * The namespace a person gets with no choice made: All when they may list across namespaces, else the
+ * catalog's namespace on a catalog page (that is where the catalog lives), else their first readable one.
+ */
 export function defaultNamespace(choices: ResourceChoices): string | null {
-	return choices.canListAll ? ALL_NAMESPACES : (choices.readable[0] ?? null);
+	if (choices.canListAll) return ALL_NAMESPACES;
+	return choices.catalog || (choices.readable.at(0) ?? null);
 }
 
 function offered(namespace: string, choices: ResourceChoices): boolean {
 	if (namespace === ALL_NAMESPACES) return choices.canListAll;
-	return choices.canListAll || choices.readable.includes(namespace);
+	return choices.canListAll || choices.readable.includes(namespace) || namespace === choices.catalog;
 }
 
 /** The namespace named in the address, or null when it names none. */
@@ -68,6 +96,7 @@ export function withResourceNamespace(search: string, namespace: string): URLSea
 /** The namespaces the menu lists after "All namespaces": the readable ones, plus a chosen one the person may call but is not among them. */
 export function menuNamespaces(choices: ResourceChoices, chosen: string): string[] {
 	const names = [...choices.readable];
+	if (choices.catalog && !names.includes(choices.catalog)) names.push(choices.catalog);
 	if (chosen !== ALL_NAMESPACES && !names.includes(chosen)) names.push(chosen);
 	return names;
 }

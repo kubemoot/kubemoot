@@ -7,12 +7,14 @@
 import { callerToken } from '../auth/identity.js';
 import { callerNamespaces, scopeItems } from '../scope.js';
 import { isDenied, kubeStatus } from './errors.js';
-import { mayListAcrossNamespaces, mayListConversations } from './crew-access.js';
+import { mayListAcrossNamespaces, mayListConversations, mayListKind } from './crew-access.js';
+import { infraNamespace } from '../mode.js';
 import { getMoot, listCrews } from './kubemoot-crds.js';
 import { MOOT_NAME } from './moot-door.js';
 import { crewEntries } from './nodes.js';
 import { compareCodeUnits } from '#lib/text-utils.js';
-import { conditionViews, hasNoMoot, type CrewDirectory, type MootEntry, type MootRow } from '#lib/moot-directory.js';
+import { CATALOG_PLURALS } from '#lib/resource-namespace.js';
+import { conditionViews, hasNoMoot, type CatalogAccess, type CrewDirectory, type MootEntry, type MootRow } from '#lib/moot-directory.js';
 import type { Crew, Moot } from '#lib/types/kubemoot.js';
 
 /** The Crews of each readable namespace; a namespace whose list fails is left out. */
@@ -44,6 +46,14 @@ async function mootEntry(namespace: string, crews: Crew[], signedIn: boolean): P
 	return { namespace, noMoot: hasNoMoot(crews), canListAll: signedIn && (await mayListConversations(namespace)) };
 }
 
+/** The shared catalog's namespace and the kinds of it the person may list there; an anonymous viewer reads all, as the instance allows. */
+async function catalogAccess(signedIn: boolean): Promise<CatalogAccess> {
+	const namespace = infraNamespace();
+	if (!signedIn) return { namespace, kinds: [...CATALOG_PLURALS] };
+	const answers = await Promise.all(CATALOG_PLURALS.map((plural) => mayListKind(namespace, plural)));
+	return { namespace, kinds: CATALOG_PLURALS.filter((_, i) => answers[i]) };
+}
+
 /**
  * The crews the person may read and the Moot each sits in, for the top-bar selector, and whether
  * they may list across namespaces (the resource pages' "All namespaces"). A namespace
@@ -51,12 +61,17 @@ async function mootEntry(namespace: string, crews: Crew[], signedIn: boolean): P
  */
 export async function readableDirectory(): Promise<CrewDirectory> {
 	const signedIn = callerToken() !== undefined;
-	const [filled, listsAcrossNamespaces] = await Promise.all([readableCrewNamespaces(), signedIn ? mayListAcrossNamespaces() : true]);
+	const [filled, listsAcrossNamespaces, catalog] = await Promise.all([
+		readableCrewNamespaces(),
+		signedIn ? mayListAcrossNamespaces() : true,
+		catalogAccess(signedIn)
+	]);
 	const moots = await Promise.all(filled.map(([namespace, crews]) => mootEntry(namespace, crews, signedIn)));
 	return {
 		crews: crewEntries(filled.flatMap(([, crews]) => crews)),
 		moots: moots.toSorted((a, b) => compareCodeUnits(a.namespace, b.namespace)),
-		listsAcrossNamespaces
+		listsAcrossNamespaces,
+		catalog
 	};
 }
 

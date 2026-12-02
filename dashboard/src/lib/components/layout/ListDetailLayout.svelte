@@ -18,14 +18,13 @@
 		list: Snippet;
 		/** The right column: the open item. */
 		detail: Snippet;
-		onlistscroll?: (event: Event) => void;
 		/** The open item's scroll container, for a page that follows new content. */
 		detailEl?: HTMLElement | null;
 		/** Something is open on the right. When nothing is, a narrow screen gives the list the whole height. */
 		detailOpen?: boolean;
 	}
 
-	let { route, actions, list, detail, onlistscroll, detailEl = $bindable(null), detailOpen = true }: Props = $props();
+	let { route, actions, list, detail, detailEl = $bindable(null), detailOpen = true }: Props = $props();
 
 	// The viewer's choice, kept in this browser. The list is hidden only while something is open
 	// beside it: with nothing open the list is the page.
@@ -60,7 +59,7 @@
 	</div>
 
 	<div class="columns">
-		<div class="list" id="list-column" class:collapsed inert={collapsed} onscroll={onlistscroll}>{@render list()}</div>
+		<div class="list" id="list-column" class:collapsed inert={collapsed}>{@render list()}</div>
 		<div class="detail" bind:this={detailEl}>{@render detail()}</div>
 	</div>
 </div>

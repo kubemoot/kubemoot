@@ -10,19 +10,16 @@
 		filter: ListFilter;
 		/** Mine needs a sign-in: the crew's gateway says which conversations are the person's. */
 		signedIn: boolean;
-		/** How many discussions are loaded for the search to look in. */
+		/** How many discussions the live feed holds for the search to look in. */
 		loaded: number;
-		/** Older discussions can still be loaded from the bus. */
-		hasOlder: boolean;
 		onchange: (filter: ListFilter) => void;
-		onloadolder: () => void;
 		/** A control beside the search field, such as + New. */
 		trailing?: Snippet;
 		/** Why "Mine" could not be worked out, in words. */
 		error?: string;
 	}
 
-	let { filter, signedIn, loaded, hasOlder, onchange, onloadolder, trailing, error = '' }: Props = $props();
+	let { filter, signedIn, loaded, onchange, trailing, error = '' }: Props = $props();
 
 	const chips = $derived(chipsOf(filter));
 
@@ -114,8 +111,7 @@
 	{/if}
 	{#if filter.q}
 		<p class="limit">
-			Searches the {loaded} discussions loaded from the bus.
-			{#if hasOlder}<button type="button" class="link" onclick={onloadolder}>Load older</button>{/if}
+			Searches the {loaded} discussions in the live feed.
 		</p>
 	{/if}
 </div>
@@ -148,5 +144,4 @@
 		border-radius: 999px; padding: 0.05rem 0.5rem; font-size: 0.7rem;
 	}
 	.limit { font-size: 0.68rem; color: var(--color-text-muted); }
-	.link { background: none; border: none; color: var(--color-primary); font-size: 0.68rem; padding: 0; text-decoration: underline; }
 </style>

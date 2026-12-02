@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { CatalogGate } from '#lib/components/common/index.js';
 	import { onMount } from 'svelte';
 	import { resourceNamespace } from '#lib/stores/index.js';
 	import { ResourceList } from '#lib/components/layout/index.js';
@@ -24,6 +25,8 @@
 	{/snippet}
 
 	{#snippet empty()}
-		<p>No MCP catalogs found{$resourceNamespace ? ` in namespace ${$resourceNamespace}` : ''}.</p>
+		<CatalogGate plural="mcpcatalogs" what="MCP catalogs">
+				<p>No MCP catalogs found{$resourceNamespace ? ` in namespace ${$resourceNamespace}` : ''}.</p>
+		</CatalogGate>
 	{/snippet}
 </ResourceList>
