@@ -139,8 +139,11 @@ func (s *Service) renew(ctx context.Context, ticket *Ticket) {
 // Renew sends the gateway a fresh token for a conversation the caller owns. Only the status
 // of the answer is read, and it is never put in an error with the token.
 func (g *Gateway) Renew(ctx context.Context, namespace, crew, conversation, token string) error {
-	url := g.baseURL(namespace, crew) + "/" + conversation + "/credential"
-	req, err := http.NewRequestWithContext(ctx, http.MethodPut, url, nil)
+	base, err := g.crewURL(ctx, namespace, crew)
+	if err != nil {
+		return err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPut, base+"/"+conversation+"/credential", nil)
 	if err != nil {
 		return err
 	}

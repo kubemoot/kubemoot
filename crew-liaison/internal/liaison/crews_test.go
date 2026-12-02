@@ -30,12 +30,12 @@ func TestK8sListerFiltersGatewayless(t *testing.T) {
 		crew("silent", "silent", &kubemootv1alpha1.DiscussionConfig{Enabled: ptr.To(false)}, true),
 	).Build()
 
-	crews, err := NewLister(c).List(context.Background())
+	listing, err := NewLister(c, NewDoors(c), NewGateway().WithDoors(NewDoors(c))).List(context.Background(), "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	got := map[string]Crew{}
-	for _, cr := range crews {
+	for _, cr := range listing.Crews {
 		got[cr.Name] = cr
 	}
 	if len(got) != 2 || got[testCrew].Description != "hello crew" || !got[testCrew].Ready || got["pilot"].Ready {

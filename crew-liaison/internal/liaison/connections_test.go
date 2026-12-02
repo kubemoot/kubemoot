@@ -284,6 +284,16 @@ func TestPendingNamesOnlyTheRequiredAccountsNotYetConnected(t *testing.T) {
 	pendingAfterReconnectMark(t, r, tok)
 }
 
+// Accounts belong to a Moot, so a crew in a namespace with none declares nothing: nothing is pending
+// for it, and it is not an error.
+func TestACrewWithNoMootDeclaresNoAccounts(t *testing.T) {
+	r := newAccountsRig(t)
+	got, err := r.acc.Pending(context.Background(), janeUser, Crew{Name: guideName, Namespace: "ns"})
+	if err != nil || len(got) != 0 {
+		t.Fatalf("a crew with no Moot: %+v %v", got, err)
+	}
+}
+
 func pendingAfterReconnectMark(t *testing.T, r *accountsRig, tok accounts.Token) {
 	t.Helper()
 	ctx := context.Background()
@@ -354,4 +364,4 @@ func jsonString(v any) string {
 
 func jsonParse(blob string, v any) error { return json.Unmarshal([]byte(blob), v) }
 
-var guideCrewValue = Crew{Name: "guide", Namespace: "ns"}
+var guideCrewValue = Crew{Name: guideName, Namespace: "ns", Moot: mootName}

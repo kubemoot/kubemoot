@@ -66,8 +66,9 @@ never sets it.
 Every call to a crew's discussion gateway carries the asking person's own bearer token, so each
 gateway serves TLS (`discussionGateway.tls.enabled`, on by default).
 
-- **Certificates.** The operator signs a serving certificate for each crew's gateway Service
-  (`<crew>-discussion`, `.<namespace>`, `.svc`, `.svc.cluster.local`) with the install CA into a Secret
+- **Certificates.** The operator signs a serving certificate for each gateway Service: the Moot's
+  door (`moot-door`) or, in a namespace with no Moot, a crew's own (`<crew>-discussion`), with the names
+  `.<namespace>`, `.svc`, `.svc.cluster.local` with the install CA into a Secret
   in the crew's namespace, owned by the Crew and labelled so the CA bundle keeps the previous
   CA until every such certificate is replaced. It makes a new one when the names, the CA or the key
   no longer match, and when a third of its year is left, and the gateway reads it again as it changes
@@ -78,8 +79,9 @@ gateway serves TLS (`discussionGateway.tls.enabled`, on by default).
   reason, and a `GatewayTLSFailed` event is recorded on the crew; no gateway Deployment is made or changed
   until it is fixed.
 - **The gateway.** It serves https on 8443 (Service port 443). Its probes use https.
-- **Callers.** The dashboard calls `https://<crew>-discussion.<namespace>.svc.cluster.local`, and the
-  liaison `https://<crew>-discussion.<namespace>.svc`. Each verifies against the install CA bundle and
+- **Callers.** The dashboard and the liaison call the Moot's door at the address the Moot reports
+  (`status.doorAddress`, raised to https), or, with no Moot, `https://<crew>-discussion.<namespace>.svc.cluster.local`
+  and `https://<crew>-discussion.<namespace>.svc`. Each verifies against the install CA bundle and
   refuses any other certificate before the token is sent. The liaison pod waits for the CA ConfigMap
   to exist; the dashboard's mount is optional, and a call over https before the operator has published
   it fails rather than going unverified. The liaison refuses plain http to a gateway unless
@@ -87,7 +89,7 @@ gateway serves TLS (`discussionGateway.tls.enabled`, on by default).
 
 ## The account broker
 
-When the install keeps connected accounts, each crew's discussion gateway asks the liaison's account broker (port 8081 of `<release>-kubemoot-operator-liaison-broker`) whether a person is connected and for their token. The call carries the gateway's own ServiceAccount token, and the answer carries a person's account token, so the broker serves TLS and nothing else. It follows `discussionGateway.tls.enabled`.
+When the install keeps connected accounts, each namespace's door asks the liaison's account broker (port 8081 of `<release>-kubemoot-operator-liaison-broker`) whether a person is connected and for their token. The call carries the gateway's own ServiceAccount token, and the answer carries a person's account token, so the broker serves TLS and nothing else. It follows `discussionGateway.tls.enabled`.
 
 - **Certificate.** The liaison is a separate process that never holds the install CA's key, so the operator signs the broker's certificate for the Service's names with the install CA into a Secret in its namespace (`<release>-kubemoot-operator-liaison-broker-tls`), labelled like the gateways' certificates so the CA bundle keeps the previous CA until it is replaced. It checks the certificate every minute, renews it once a third of its year is left, and issues another when the CA changes. The chart mounts the Secret into the liaison only when connected accounts are on, and the liaison reads the files again when they change (no restart). The liaison pod waits for the Secret to exist.
 - **Callers.** The gateway is given an `https` broker address and `ACCOUNT_BROKER_CA_FILE`, the CA bundle (`ca-bundle.crt`) that its own gateway certificate Secret carries. The operator keeps that bundle current, with the previous CA beside the new one while a certificate still depends on it, so a CA rotation does not leave a window where a gateway cannot verify the broker. It verifies the broker against that bundle, with the Service's DNS name as the server name, and refuses any other certificate before the token is sent. A broker address that is https with no CA file fails closed.

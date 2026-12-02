@@ -14,15 +14,18 @@ import (
 	"github.com/kubemoot/kubemoot/crew-liaison/internal/accounts"
 )
 
-// AccountBrokerAudience is the audience of the ServiceAccount token a crew's discussion
-// gateway presents to the account broker.
+// AccountBrokerAudience is the audience of the ServiceAccount token a Moot's door presents to
+// the account broker.
 const AccountBrokerAudience = "kubemoot-account-broker"
 
 const (
 	maxBrokerRequestBytes = 2048
 	brokerReviewTimeout   = 10 * time.Second
-	// gatewayAccountSuffix is the end of the name of a crew's discussion gateway ServiceAccount.
-	gatewayAccountSuffix = "-discussion"
+	// DoorServiceAccount is the name of the ServiceAccount the operator makes for a Moot's door,
+	// in the Moot's namespace.
+	DoorServiceAccount = "moot-door"
+	// DoorService is the name of the Service of a Moot's door: the one its ServiceAccount shares.
+	DoorService          = DoorServiceAccount
 	serviceAccountPrefix = "system:serviceaccount:"
 )
 
@@ -34,24 +37,24 @@ type brokerReviewer interface {
 }
 
 // AccountBroker is the internal route of connected accounts, served on its own port and never
-// by the public mux. The one caller is a crew's discussion gateway, which resolves the person
-// from the conversation and asks for that person's token or whether they are connected.
+// by the public mux. The one caller is a Moot's door, which resolves the person from the
+// conversation and asks for that person's token or whether they are connected.
 //
-// The crew is read from the caller's ServiceAccount, never from the request: a gateway can
-// ask only for the crew it serves.
+// The Moot ("namespace/moot", what the accounts package calls the crew) is read from the caller's
+// ServiceAccount, never from the request: a door can ask only for the Moot it serves.
 type AccountBroker struct {
 	broker   *accounts.Broker
 	reviewer brokerReviewer
 	gateways GatewayVerifier
 }
 
-// GatewayVerifier says whether a ServiceAccount is the one the operator made for a crew's
-// discussion gateway. The name alone proves nothing: anyone who can create a ServiceAccount in a
-// namespace can pick any name in it.
+// GatewayVerifier says whether a ServiceAccount is the one the operator made for a Moot's door.
+// The name alone proves nothing: anyone who can create a ServiceAccount in a namespace can pick
+// any name in it.
 type GatewayVerifier interface {
-	// Verify reports whether serviceAccount in namespace belongs to the crew's gateway. An error
-	// means it could not be checked, which refuses and is retryable.
-	Verify(ctx context.Context, namespace, serviceAccount, crew string) (bool, error)
+	// Verify reports whether serviceAccount in namespace belongs to the namespace's Moot door. An
+	// error means it could not be checked, which refuses and is retryable.
+	Verify(ctx context.Context, namespace, serviceAccount string) (bool, error)
 }
 
 // NewAccountBroker returns the internal handler. reviewer must check tokens against
@@ -153,8 +156,8 @@ func (a *AccountBroker) begin(w http.ResponseWriter, r *http.Request) (string, b
 	return crew, req, true
 }
 
-// authenticate checks the ServiceAccount token and returns the crew ("namespace/name") whose
-// discussion gateway it belongs to.
+// authenticate checks the ServiceAccount token and returns the Moot ("namespace/moot") whose
+// door it belongs to.
 func (a *AccountBroker) authenticate(w http.ResponseWriter, r *http.Request) (string, bool) {
 	ctx, cancel := context.WithTimeout(r.Context(), brokerReviewTimeout)
 	defer cancel()
@@ -169,9 +172,9 @@ func (a *AccountBroker) authenticate(w http.ResponseWriter, r *http.Request) (st
 		http.Error(w, "could not check the caller", http.StatusServiceUnavailable)
 		return "", false
 	}
-	crew, ok := crewOfGateway(id.Subject)
+	crew, ok := mootOfDoor(id.Subject)
 	if ok {
-		ok, err = a.ownsGateway(ctx, id.Subject, crew)
+		ok, err = a.ownsDoor(ctx, id.Subject)
 	}
 	switch {
 	case err != nil:
@@ -179,26 +182,25 @@ func (a *AccountBroker) authenticate(w http.ResponseWriter, r *http.Request) (st
 		http.Error(w, "could not check the caller", http.StatusServiceUnavailable)
 		return "", false
 	case !ok:
-		brokerLog.Info("Refused a caller that is not a crew's discussion gateway")
+		brokerLog.Info("Refused a caller that is not a Moot's door")
 		http.Error(w, "this caller may not ask for connected accounts", http.StatusForbidden)
 		return "", false
 	}
 	return crew, true
 }
 
-// crewOfGateway reads the crew out of a discussion gateway's ServiceAccount user name,
-// system:serviceaccount:<namespace>:<crew>-discussion.
-func crewOfGateway(subject string) (string, bool) {
+// mootOfDoor reads the Moot out of a door's ServiceAccount user name,
+// system:serviceaccount:<namespace>:moot-door, as "namespace/moot".
+func mootOfDoor(subject string) (string, bool) {
 	rest, ok := strings.CutPrefix(subject, serviceAccountPrefix)
 	if !ok {
 		return "", false
 	}
 	ns, name, found := strings.Cut(rest, ":")
-	crew, hasSuffix := strings.CutSuffix(name, gatewayAccountSuffix)
-	if !found || !hasSuffix || ns == "" || crew == "" || strings.ContainsAny(name, ":/") {
+	if !found || ns == "" || name != DoorServiceAccount {
 		return "", false
 	}
-	return ns + "/" + crew, true
+	return MootKey(ns), true
 }
 
 func writeBrokerJSON(w http.ResponseWriter, status int, v any) {
@@ -207,8 +209,8 @@ func writeBrokerJSON(w http.ResponseWriter, status int, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
-// ownsGateway asks the verifier whether the ServiceAccount named by subject is the crew's gateway's.
-func (a *AccountBroker) ownsGateway(ctx context.Context, subject, crew string) (bool, error) {
+// ownsDoor asks the verifier whether the ServiceAccount named by subject is a Moot door's.
+func (a *AccountBroker) ownsDoor(ctx context.Context, subject string) (bool, error) {
 	ns, name, _ := strings.Cut(strings.TrimPrefix(subject, serviceAccountPrefix), ":")
-	return a.gateways.Verify(ctx, ns, name, strings.TrimPrefix(crew, ns+"/"))
+	return a.gateways.Verify(ctx, ns, name)
 }

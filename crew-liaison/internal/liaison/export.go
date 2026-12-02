@@ -189,7 +189,7 @@ func (s *Service) ExportConversation(
 	if err != nil {
 		return toolError(err.Error()), ExportConversationOutput{}, nil
 	}
-	crew, err := s.exportCrew(ctx, in)
+	crew, err := s.findCrew(ctx, in.Crew, in.Namespace)
 	if err != nil {
 		return toolError(err.Error()), ExportConversationOutput{}, nil
 	}
@@ -211,20 +211,6 @@ func exportIDs(raw []string) ([]string, error) {
 		return nil, fmt.Errorf("ask for at most %d conversations at once", maxExportIDs)
 	}
 	return ids, nil
-}
-
-// exportCrew finds the crew. Whether the caller may export each id is the operator's to decide:
-// it holds the conversation's owner, and fetch presents the caller's own token to it.
-func (s *Service) exportCrew(ctx context.Context, in ExportConversationInput) (Crew, error) {
-	crews, err := s.crews.List(ctx)
-	if err != nil {
-		return Crew{}, err
-	}
-	crew, err := find(crews, in.Crew, in.Namespace)
-	if err != nil {
-		return Crew{}, err
-	}
-	return crew, nil
 }
 
 func (s *Service) export(

@@ -1,6 +1,7 @@
 package liaison
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -15,8 +16,9 @@ func TestTheGatewayClientUsesHTTPSAtTheCrewServiceAndTrustsOnlyTheCA(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := g.baseURL("crew-ns", "pilot"); got != "https://pilot-discussion.crew-ns.svc/api/v1/discussions/pilot" {
-		t.Fatalf("base URL %q", got)
+	if got, err := g.crewURL(context.Background(), "crew-ns", "pilot"); err != nil ||
+		got != "https://pilot-discussion.crew-ns.svc/api/v1/discussions/pilot" {
+		t.Fatalf("base URL %q %v", got, err)
 	}
 	if code, err := catest.Get(t, g.client.Transport, srv.URL); err != nil || code != http.StatusNotFound {
 		t.Fatalf("a gateway signed by the trusted CA: %d %v", code, err)

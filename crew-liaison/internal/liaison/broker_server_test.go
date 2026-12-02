@@ -19,10 +19,10 @@ import (
 )
 
 const (
-	gatewaySubject = "system:serviceaccount:ns:guide-discussion"
+	gatewaySubject = "system:serviceaccount:ns:moot-door"
 	acctLibrary    = "library"
 	apiHost        = "api.example.org"
-	guideCrew      = "ns/guide"
+	guideCrew      = "ns/moot"
 )
 
 type fakeReviewer map[string]*identity.Identity
@@ -44,13 +44,13 @@ type brokerRig struct {
 	vault    *accounts.Vault
 }
 
-// stubGateways stands in for the cluster's word on which ServiceAccount is a crew's gateway.
+// stubGateways stands in for the cluster's word on which ServiceAccount is a Moot's door.
 type stubGateways struct {
 	ok  bool
 	err error
 }
 
-func (s *stubGateways) Verify(context.Context, string, string, string) (bool, error) {
+func (s *stubGateways) Verify(context.Context, string, string) (bool, error) {
 	return s.ok, s.err
 }
 
@@ -143,7 +143,7 @@ const (
 	askAlice      = `{"principalId":"alice","account":"library"}`
 )
 
-func TestBrokerLeasesToTheGatewayOfTheCrew(t *testing.T) {
+func TestBrokerLeasesToTheDoorOfTheMoot(t *testing.T) {
 	r := newBrokerRig(t)
 	r.connect(t, nil)
 	rec := r.call(leasePath, "gateway-token", askAlice)
@@ -199,7 +199,7 @@ func TestBrokerRefusalsCarryTheReason(t *testing.T) {
 	}
 }
 
-func TestBrokerRefusesCallersThatAreNotACrewsGateway(t *testing.T) {
+func TestBrokerRefusesCallersThatAreNotAMootsDoor(t *testing.T) {
 	r := newBrokerRig(t)
 	r.connect(t, nil)
 	cases := map[string]struct {
@@ -218,7 +218,7 @@ func TestBrokerRefusesCallersThatAreNotACrewsGateway(t *testing.T) {
 	}
 }
 
-func TestBrokerAnswersForTheCrewOfTheCallerNotOfTheRequest(t *testing.T) {
+func TestBrokerAnswersForTheMootOfTheCallerNotOfTheRequest(t *testing.T) {
 	r := newBrokerRig(t)
 	r.connect(t, nil)
 	// A request that names another crew is refused as an unknown field; the crew is the caller's.
@@ -265,25 +265,27 @@ func TestBrokerConnectedCheckNeverReturnsATokenOrRefreshes(t *testing.T) {
 	}
 }
 
-func TestCrewOfGateway(t *testing.T) {
+func TestMootOfDoor(t *testing.T) {
 	for subject, want := range map[string]string{
-		"system:serviceaccount:ns:guide-discussion": guideCrew,
-		"system:serviceaccount:a-b:x-y-discussion":  "a-b/x-y",
-		"system:serviceaccount:ns:guide":            "",
-		"system:serviceaccount::guide-discussion":   "",
-		"system:serviceaccount:ns:-discussion":      "",
-		"oidc:alice":                                "",
-		"system:serviceaccount:ns":                  "",
-		"system:serviceaccount:ns:a:b-discussion":   "",
+		"system:serviceaccount:ns:moot-door":          guideCrew,
+		"system:serviceaccount:a-b:moot-door":         "a-b/moot",
+		"system:serviceaccount:ns:guide-discussion":   "",
+		"system:serviceaccount:ns:moot":               "",
+		"system:serviceaccount::moot-door":            "",
+		"oidc:alice":                                  "",
+		"system:serviceaccount:ns":                    "",
+		"system:serviceaccount:ns:a:moot-door":        "",
+		"system:serviceaccount:ns:other-moot-door":    "",
+		"system:serviceaccount:ns:moot-door-and-more": "",
 	} {
-		got, ok := crewOfGateway(subject)
+		got, ok := mootOfDoor(subject)
 		if got != want || ok != (want != "") {
 			t.Errorf("%q: %q %v", subject, got, ok)
 		}
 	}
 }
 
-func TestBrokerRefusesAServiceAccountThatOnlyHasTheNameOfAGateway(t *testing.T) {
+func TestBrokerRefusesAServiceAccountThatOnlyHasTheNameOfTheDoor(t *testing.T) {
 	r := newBrokerRig(t)
 	r.connect(t, nil)
 	r.gateways.ok = false
@@ -304,7 +306,7 @@ func TestBrokerCannotCheckTheServiceAccountIsRetryable(t *testing.T) {
 	}
 }
 
-func TestBrokerNeverAsksTheClusterForACallerThatIsNotAGatewayByName(t *testing.T) {
+func TestBrokerNeverAsksTheClusterForACallerThatIsNotTheDoorByName(t *testing.T) {
 	r := newBrokerRig(t)
 	r.gateways.err = errors.New("must not be asked")
 	if rec := r.call(leasePath, "other-token", askAlice); rec.Code != http.StatusForbidden {

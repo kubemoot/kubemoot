@@ -58,13 +58,20 @@ func withAsserter(ctx context.Context, signer *identity.HopSigner, id *identity.
 // asserted (a name or group the gateway would refuse) is an error: the question is not sent
 // with no credential, which a crew that accepts anonymous callers would answer as anonymous.
 func credentialFor(ctx context.Context, namespace, crew string) (string, error) {
+	return hopCredential(ctx, identity.HopAudience(namespace, crew), "crew "+namespace+"/"+crew)
+}
+
+// hopCredential is the credential for a gateway whose assertions are for audience: a fresh
+// assertion for a person the door signed in, else the token the caller presented ("" for none).
+// what names the audience in the error.
+func hopCredential(ctx context.Context, audience, what string) (string, error) {
 	a, ok := ctx.Value(asserterKey{}).(asserter)
 	if !ok {
 		return credentialFrom(ctx), nil
 	}
-	token, err := a.signer.Assert(identity.HopAudience(namespace, crew), a.user, a.groups)
+	token, err := a.signer.Assert(audience, a.user, a.groups)
 	if err != nil {
-		return "", fmt.Errorf("you cannot be asserted to crew %s/%s: %w", namespace, crew, err)
+		return "", fmt.Errorf("you cannot be asserted to %s: %w", what, err)
 	}
 	return token, nil
 }
@@ -77,4 +84,10 @@ func doorUserOf(ctx context.Context) (string, bool) {
 		return "", false
 	}
 	return a.user, true
+}
+
+// credentialForMoot is credentialFor for a request that names no crew, such as listing a Moot's
+// crews or conversations: the assertion names the namespace's door alone.
+func credentialForMoot(ctx context.Context, namespace string) (string, error) {
+	return hopCredential(ctx, identity.HopMootAudience(namespace), "the door of namespace "+namespace)
 }

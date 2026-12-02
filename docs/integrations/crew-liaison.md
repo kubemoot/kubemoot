@@ -12,16 +12,19 @@ synthesized answer.
 
 ## What the client sees
 
-Four tools, and nothing about the discussion's substance. A fifth, `my_accounts`, appears when the install keeps [connected accounts](#connecting-outside-accounts).
+Five tools, and nothing about the discussion's substance. A sixth, `my_accounts`, appears when the install keeps [connected accounts](#connecting-outside-accounts).
 
 | Tool | What it does |
 |---|---|
-| `list_crews` | The crews that can be asked: name, namespace, what each is for, whether it is ready. |
+| `list_crews` | The crews you can ask: name, namespace, the Moot whose door it is asked through, what each is for, whether it is ready. |
+| `list_conversations` | Your own conversations, newest first, with the crews that answered each. Optional `namespace` and `limit`. |
 | `ask` | Starts a discussion with a crew and returns a ticket. It waits up to 45 seconds first, so a quick crew answers in the same call. |
 | `get_answer` | Reports a ticket: `pending`, `answered` with the answer, or `failed` with the reason. It too waits up to 45 seconds, returning the moment the answer exists. |
 | `export_conversation` | Takes a conversation away as one zip: the turns, receipts, workspace files and the memory facts learned in it, with a manifest of what had expired. |
 
 `export_conversation` takes the crew, `conversationIds` (the `conversationId` that `ask` and `get_answer` return; several ids return a zip of zips with a manifest listing each as included, refused or expired) and an optional `timeZone` for the times in the file. The liaison asks the operator's [conversation export](../../operating/data-ownership/#taking-a-conversation-away) with the caller's own Kubernetes token when it verifies tokens (see below), with the door's assertion of the person for that crew when the person signed in at the door (so the person exports exactly the conversations they own, on a crew whose askers rule is not `kubernetesRBAC`), so the operator's owner check applies to the caller, and otherwise with its own service account, and the zip is built for that call and never stored. The result carries the zip as an embedded resource when it is at most 48 KiB, because a model client reads a tool result as text and caps how much of it it takes in. A larger zip is not returned: the result carries the manifest and a note naming the other ways to take it (`kmctl conversation export`, or the operator endpoint). The chart sets `LIAISON_OPERATOR_REPORT_URL` to the operator's report service, which serves TLS from the install CA; the liaison verifies it against that CA (`LIAISON_CA_FILE`) before it sends the token, and refuses a URL that is not https unless `LIAISON_ALLOW_INSECURE_REPORT=true` accepts it. Without the URL the tool answers that export is not configured. See [encrypted calls that carry credentials](../../operating/encrypted-internal-calls/).
+
+A namespace with a [Moot](../../reference/moot/) has one door for all its crews, and the caller chooses the crew: the liaison lists a Moot's crews by asking its door (`GET /api/v1/crews`), which shows only the crews the caller may ask, and every `ask` names one. There is no router. The door is the Service the Moot reports in `status.doorAddress`, read through the Kubernetes API. The liaison reaches only an in-cluster Service of the Moot's namespace, over its own https (or http, when the install serves none), so an address that names another host, namespace or scheme is not followed and the caller's credential never goes there; an address that is a shared Gateway's route reaches the namespace's `moot-door` Service. `ask` and `export_conversation` with a `namespace` list only that namespace, so a slow door elsewhere delays nothing; otherwise the doors are asked at once, each bounded to five seconds. A namespace with no Moot has no door: its crews are listed from their `Crew` resources and asked at their own gateways (`<crew>-discussion`), on the built-in defaults. A Moot whose door cannot be asked is named in `unavailable`, with the reason, and its crews are missing from the list rather than shown as absent. `list_conversations` reads `GET /api/v1/conversations` at a Moot's door, once for all its crews, and each crew's own list for a namespace with no Moot; each gateway lists only the caller's own conversations.
 
 `ask` takes the crew and the question, and these optional arguments: `namespace` (when the crew name is not unique), `waitSeconds`, `ticket` (a retry rejoins its discussion), and `timeZone`, the asker's IANA time zone such as `America/New_York`. The liaison forwards the zone with the question and keeps it nowhere; the crew states the asker's date in it. A zone that is not in the IANA time zone database is dropped, and the crew uses its default zone. A client that knows where its person is (a chat client with the person's locale, a script) should send it.
 
@@ -132,9 +135,9 @@ never model text. An account the person has connected since is left out, and a f
 
 ### The account broker
 
-A crew's discussion gateway asks the liaison's account broker whether a person has connected an account, and for the account's token. The broker is the liaison's second port (`liaison.connectedAccounts.brokerPort`, default 8081), reached at the Service `<release>-kubemoot-operator-liaison-broker`. It is never behind the route, and it is on only when connected accounts are.
+A Moot's door asks the liaison's account broker whether a person has connected an account, and for the account's token. The broker is the liaison's second port (`liaison.connectedAccounts.brokerPort`, default 8081), reached at the Service `<release>-kubemoot-operator-liaison-broker`. It is never behind the route, and it is on only when connected accounts are.
 
-- **Who may ask.** Only a crew's own discussion gateway. The caller presents a ServiceAccount token projected for the broker's audience alone. The broker checks it with a TokenReview, reads the crew from the ServiceAccount (never from the request), and confirms that the ServiceAccount is the one the operator made for that crew's gateway. A NetworkPolicy admits only the gateways' pods to the port.
+- **Who may ask.** Only a Moot's door. The caller presents a ServiceAccount token projected for the broker's audience alone. The broker checks it with a TokenReview, reads the Moot (`<namespace>/moot`) from the ServiceAccount `moot-door` (never from the request), and confirms that the ServiceAccount is the one the operator made for that Moot's door: it is controlled by the Moot, and the Moot exists. A crew's own gateway in a namespace with no Moot declares no accounts and is refused. A NetworkPolicy admits only the gateways' pods to the port. A person's consent to an account is to the Moot, so it covers every crew of the namespace; consents recorded for a single crew before the door moved up are not carried over, and the person connects again.
 - **TLS.** The broker carries a person's token and a gateway's ServiceAccount token, so it serves TLS and nothing else, from a certificate signed by the install CA, the same CA that signs the report service and the crew gateways ([encrypted calls that carry credentials](../../operating/encrypted-internal-calls/#the-account-broker)). A gateway verifies the certificate against the install CA, using the Service's DNS name, before it sends its token. A plain http request to the port is refused. When `discussionGateway.tls.enabled` is false, the broker serves plain http, the chart says so with `LIAISON_ALLOW_INSECURE_BROKER=true`, and the tokens cross the pod network in the clear.
 - **The certificate.** It comes from the operator, as a Secret in the operator's namespace named `<release>-kubemoot-operator-liaison-broker-tls`. The liaison pod waits for it at start, reads it again when it is renewed, and never holds the CA's key.
 
@@ -170,9 +173,10 @@ Four calls, none longer than 45 seconds, one discussion.
 ## Where it runs
 
 The liaison ships in the operator chart and is on by default, cluster-internal, at
-the Service `<release>-liaison` on port 80, path `/mcp`. It lists `Crew` resources
-across the cluster with a read-only role and reaches each crew's discussion gateway
-at its in-cluster Service. Tickets live in memory; a restart forgets them and the
+the Service `<release>-liaison` on port 80, path `/mcp`. It reads `Crew` and `Moot` resources
+across the cluster with a read-only role, asks each Moot's door for its crews, and reaches
+a crew's discussion gateway at its Moot's door, or at its own in-cluster Service when the
+namespace has no Moot. Tickets live in memory; a restart forgets them and the
 client asks again. What the door must remember (its single-use marks, and the connected accounts when they are on) is kept
 by `liaison.state.backend`: in the pod, or in NATS or OpenBao so replicas share it ([details](../signing-in/#the-doors-own-sign-in)).
 
