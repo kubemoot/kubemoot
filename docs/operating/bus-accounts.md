@@ -6,7 +6,7 @@ weight: 5
 
 Every namespace that holds a crew or a Moot has a NATS account of its own. An account is a separate subject space and a separate JetStream, so one namespace cannot read, list, watch or write another's streams, buckets or messages, whatever name they carry. Two crews called `alpha` in two namespaces share nothing.
 
-The Kubemoot operator signs the accounts and the credentials. The NATS server trusts the operator's key and never calls Kubemoot, so a Kubemoot outage leaves every issued credential working until it expires. Isolation is on for every install; there is no mode that turns it off.
+The Kubemoot operator signs the accounts and the credentials. The NATS server trusts the operator's key and never calls Kubemoot, so a Kubemoot outage leaves every issued credential working until it expires. The operator in "operator mode" is the NATS server's own JWT trust model, a signing key the server trusts; it is not the retired NATS Operator for Kubernetes (`NatsCluster`), which Kubemoot does not use. Isolation is on for every install; there is no mode that turns it off.
 
 ## The accounts
 
