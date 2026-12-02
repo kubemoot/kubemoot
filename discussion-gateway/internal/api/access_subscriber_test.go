@@ -149,7 +149,7 @@ func TestASubscriberCannotReadAnotherCallersConversationsAndTheTokenNeverReaches
 	}
 
 	assertNoTokenOrSubjectStored(t, js, o.kv)
-	rec, err := o.kv.Get(context.Background(), bus.ConversationOwnerKey("ns", "pilot", "c1"))
+	rec, err := o.kv.Get(context.Background(), bus.ConversationOwnerKey("ns", "c1"))
 	if err != nil {
 		t.Fatal(err)
 	}

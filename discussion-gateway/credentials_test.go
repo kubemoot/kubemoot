@@ -74,21 +74,20 @@ func TestAnInvalidServiceTokenListStopsTheSetup(t *testing.T) {
 
 func TestTheLeaseListenerRunsForConnectedAccountsWithNoKeptTokens(t *testing.T) {
 	c, err := credentialConfigFromEnv(envOf(map[string]string{
-		envBrokerSubject: brokerSubject, identity.EnvAccountCrew: pilotCrew, identity.EnvAccountBrokerURL: liaisonBrokerURL,
+		envBrokerSubject: brokerSubject, identity.EnvAccountBrokerURL: liaisonBrokerURL,
 	}))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.keepsTokens() || !c.leasesAccounts() || !c.leases() || c.crew != pilotCrew {
+	if c.keepsTokens() || !c.leasesAccounts() || !c.leases() {
 		t.Fatalf("%+v", c)
 	}
 }
 
-func TestConnectedAccountLeasesNeedTheCrewTheBrokerAndTheNamedServiceAccount(t *testing.T) {
+func TestConnectedAccountLeasesNeedTheBrokerAndTheNamedServiceAccount(t *testing.T) {
 	for name, env := range map[string]map[string]string{
-		"no crew":            {envBrokerSubject: brokerSubject, identity.EnvAccountBrokerURL: liaisonBrokerURL},
-		"no broker":          {envBrokerSubject: brokerSubject, identity.EnvAccountCrew: pilotCrew},
-		"no ServiceAccount":  {identity.EnvAccountCrew: pilotCrew, identity.EnvAccountBrokerURL: liaisonBrokerURL},
+		"no broker":          {envBrokerSubject: brokerSubject},
+		"no ServiceAccount":  {identity.EnvAccountBrokerURL: liaisonBrokerURL},
 		"nothing configured": {},
 	} {
 		c, err := credentialConfigFromEnv(envOf(env))

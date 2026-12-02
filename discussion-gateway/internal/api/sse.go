@@ -420,7 +420,9 @@ func startMessagePump(ctx context.Context, iter jetstream.MessagesContext) <-cha
 
 // discussMsg is one discussion message with where and when NATS stored it.
 type discussMsg struct {
-	data      bus.DiscussionMessage
+	data bus.DiscussionMessage
+	// crew is the crew whose subject the message was published on, "" when the subject is not a crew's.
+	crew      string
 	published time.Time
 	seq       uint64
 }

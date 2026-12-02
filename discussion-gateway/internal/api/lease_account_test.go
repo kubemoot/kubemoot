@@ -214,14 +214,14 @@ func TestAnAccountLeaseNeedsTheCallersPrincipal(t *testing.T) {
 	}
 }
 
-func TestTheOwnerReaderFindsTheOwnerRecordOfThisCrewsConversations(t *testing.T) {
+func TestTheOwnerReaderFindsTheOwnerRecordOfTheNamespacesConversations(t *testing.T) {
 	nc, js := jetStreamServer(t)
 	o := newOwnedSetupOn(t, nc, js, false)
 	value, _ := json.Marshal(bus.ConversationOwner{Owner: doorPerson()})
-	if _, err := o.kv.Put(context.Background(), bus.ConversationOwnerKey("ns", "pilot", "c1"), value); err != nil {
+	if _, err := o.kv.Put(context.Background(), bus.ConversationOwnerKey("ns", "c1"), value); err != nil {
 		t.Fatal(err)
 	}
-	owners, err := NewHandler(nc, "ns").ConversationOwners("pilot")
+	owners, err := NewHandler(nc, "ns").ConversationOwners()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -232,11 +232,8 @@ func TestTheOwnerReaderFindsTheOwnerRecordOfThisCrewsConversations(t *testing.T)
 	if _, found, err := owners.Owner(context.Background(), "nobody"); found || err != nil {
 		t.Errorf("a conversation with no record: %v %v", found, err)
 	}
-	other, _ := NewHandler(nc, "ns").ConversationOwners("another")
+	other, _ := NewHandler(nc, "other-ns").ConversationOwners()
 	if _, found, _ := other.Owner(context.Background(), "c1"); found {
-		t.Error("another crew's reader must not see this crew's conversation")
-	}
-	if _, err := NewHandler(nc, "ns").ConversationOwners("bad.name"); err == nil {
-		t.Error("a crew name that is not one token must be refused")
+		t.Error("another namespace's reader must not see this namespace's conversation")
 	}
 }

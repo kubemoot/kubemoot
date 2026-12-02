@@ -4,12 +4,14 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"sort"
 	"strconv"
 	"time"
 
 	"github.com/kubemoot/kubemoot/discussion-gateway/internal/crewscope"
 	"github.com/kubemoot/kubemoot/operator/pkg/bus"
+	opscope "github.com/kubemoot/kubemoot/operator/pkg/crewscope"
 	"github.com/nats-io/nats.go/jetstream"
 )
 
@@ -34,12 +36,22 @@ type conversationAcc struct {
 	last       time.Time
 	turns      int64
 	threads    map[string]struct{}
+	// crews are the crews whose discussions answered the conversation, in the order they first did.
+	crews []string
+}
+
+// noteCrew records a crew that answered, once, in the order they first did.
+func (c *conversationAcc) noteCrew(crew string) {
+	if crew != "" && !slices.Contains(c.crews, crew) {
+		c.crews = append(c.crews, crew)
+	}
 }
 
 // add records one turn, a thread_start published at, with its question.
 // The question kept is that of the earliest turn that has one.
 // A thread seen again (its thread_start is published on more than one channel) is one turn.
-func (c *conversationAcc) add(thread, question string, at time.Time) {
+func (c *conversationAcc) add(thread, question string, at time.Time, crew string) {
+	c.noteCrew(crew)
 	if thread != "" {
 		if _, seen := c.threads[thread]; seen {
 			return
@@ -75,7 +87,7 @@ func (idx conversationIndex) observe(m discussMsg) {
 		acc = &conversationAcc{id: id, threads: map[string]struct{}{}}
 		idx[id] = acc
 	}
-	acc.add(m.data.ThreadID, questionOf(m.data), m.published)
+	acc.add(m.data.ThreadID, questionOf(m.data), m.published, m.crew)
 }
 
 // conversationOf is the conversation a thread_start belongs to: its conversationId, or,
@@ -138,7 +150,7 @@ func (idx conversationIndex) newestFirstWhere(limit int, visible visibility) []b
 			}
 		}
 		out = append(out, bus.ConversationSummary{
-			ConversationID: acc.id, Question: acc.question, Turns: acc.turns, Owner: owner,
+			ConversationID: acc.id, Question: acc.question, Turns: acc.turns, Owner: owner, Crews: acc.crews,
 			StartedAt:  acc.first.UTC().Format(time.RFC3339),
 			LastTurnAt: acc.last.UTC().Format(time.RFC3339),
 		})
@@ -168,6 +180,9 @@ func listConversations(
 func readSubject(ctx context.Context, js jetstream.JetStream, filter string, observe func(discussMsg)) error {
 	return readStreamSubject(ctx, js, streamName, filter, func(msg jetstream.Msg) {
 		if m, ok := toDiscussMsg(msg); ok {
+			if d, err := opscope.ParseDiscussSubject(msg.Subject()); err == nil {
+				m.crew = d.Crew
+			}
 			observe(m)
 		}
 	})
@@ -268,6 +283,55 @@ func (h *Handler) listConversationsHandler(w http.ResponseWriter, r *http.Reques
 	}
 	if err != nil {
 		handlerLog.Error(err, "Failed to list conversations", "crew", scope.Crew)
+		httpError(w, http.StatusServiceUnavailable, "could not read the discussion stream")
+		return
+	}
+	writeJSON(w, http.StatusOK, bus.ConversationList{Conversations: conversations})
+}
+
+// listNamespaceConversations is listConversations over every crew of the namespace: a person's
+// conversations with the whole Moot.
+func listNamespaceConversations(
+	ctx context.Context, js jetstream.JetStream, namespace string, limit int, visible visibility,
+) ([]bus.ConversationSummary, error) {
+	idx := conversationIndex{}
+	if err := readSubject(ctx, js, crewscope.NamespaceDiscussFilter(namespace), idx.observe); err != nil {
+		return nil, err
+	}
+	return idx.newestFirstWhere(limit, visible), nil
+}
+
+// listMootConversationsHandler answers GET /api/v1/conversations with the caller's recent
+// conversations with every crew of the namespace, newest first. A conversation belongs to the
+// Moot and its owner, so it lists once however many crews answered it, with the crews that did.
+// It never lists another caller's conversation.
+func (h *Handler) listMootConversationsHandler(w http.ResponseWriter, r *http.Request) {
+	limit, err := parseLimit(r.URL.Query().Get("limit"))
+	if err != nil {
+		httpError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	scope := crewscope.Scope{Namespace: h.namespace}
+	var visible visibility
+	failed := func() error { return nil }
+	if h.enforcing() {
+		store, ok := h.ownerStore(w, scope)
+		if !ok {
+			return
+		}
+		visible, failed = ownVisibility(r, store, scope)
+	}
+	js, ok := h.jetStreamFor(w)
+	if !ok {
+		return
+	}
+	conversations, err := listNamespaceConversations(r.Context(), js, h.namespace, limit, visible)
+	if checkErr := failed(); err == nil && checkErr != nil {
+		h.failedCheck(w, scope, checkErr)
+		return
+	}
+	if err != nil {
+		handlerLog.Error(err, "Failed to list the namespace's conversations")
 		httpError(w, http.StatusServiceUnavailable, "could not read the discussion stream")
 		return
 	}

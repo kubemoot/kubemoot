@@ -58,12 +58,33 @@ func (e *eraser) erase(ctx context.Context, streamThreads []string) erasure {
 		e.purge(ctx, bus.ConversationHistoryKey(e.scope.Namespace, e.scope.Crew, e.id), "history", &e.report.Deleted.History)
 	}
 	if len(e.report.Failed) == 0 {
-		ownerKey := bus.ConversationOwnerKey(e.scope.Namespace, e.scope.Crew, e.id)
-		e.purgeIfPresent(ctx, ownerKey, "owner", &e.report.Deleted.Owner)
+		// The owner record belongs to the namespace: another crew that still holds the conversation's
+		// history keeps it, so its owner stays its owner there.
+		if !e.otherCrewsHoldHistory(ctx) {
+			ownerKey := bus.ConversationOwnerKey(e.scope.Namespace, e.id)
+			e.purgeIfPresent(ctx, ownerKey, "owner", &e.report.Deleted.Owner)
+		}
 		var notes int64
 		e.purgeIfPresent(ctx, bus.ConversationNeedsKey(e.scope.Namespace, e.scope.Crew, e.id), "needs", &notes)
 	}
 	return e.report
+}
+
+// otherCrewsHoldHistory reports whether any crew of the namespace still holds the conversation's
+// history. A failed read says it does, and records the owner store as not cleared, so the delete
+// is repeated and the record is never freed while history may remain.
+func (e *eraser) otherCrewsHoldHistory(ctx context.Context) bool {
+	kv, err := e.bucket(ctx, bus.ConversationsBucket)
+	if kv == nil || err != nil {
+		e.fail("owner", err)
+		return err != nil
+	}
+	held, err := ownerStore{kv: kv}.historyExists(ctx, e.scope, e.id)
+	if err != nil {
+		e.fail("owner", err)
+		return true
+	}
+	return held
 }
 
 // fail records a store that could not be cleared.
@@ -252,11 +273,21 @@ func (e *eraser) scheduled(ctx context.Context, threads []string) {
 // memory removes the crew memory facts learned in the threads.
 func (e *eraser) memory(ctx context.Context, threads []string) {
 	n, err := e.purgeMatching(ctx, crewmemory.Bucket, e.scope.Namespace+"."+e.scope.Crew+".>", func(value []byte) bool {
-		var fact bus.CrewMemoryFact
-		return json.Unmarshal(value, &fact) == nil && contains(threads, fact.LearnedInThread)
+		return factFromConversation(value, threads, e.id)
 	})
 	e.report.Deleted.MemoryFacts += n
 	e.fail("crew memory", err)
+}
+
+// factFromConversation reports whether a stored fact was learned in the conversation: a fact's
+// source is the discussion's thread id, or the conversation id when the turn had no thread, and
+// either names this conversation.
+func factFromConversation(value []byte, threads []string, conversationID string) bool {
+	var fact bus.CrewMemoryFact
+	if json.Unmarshal(value, &fact) != nil {
+		return false
+	}
+	return contains(threads, fact.LearnedInThread) || (conversationID != "" && fact.LearnedInThread == conversationID)
 }
 
 func contains(values []string, v string) bool {
