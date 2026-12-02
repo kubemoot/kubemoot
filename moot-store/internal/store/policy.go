@@ -62,6 +62,16 @@ func ValidateScope(ref ScopeRef) error {
 	return nil
 }
 
+// ScopeObject names a scope in an audit entry: scope.moot, scope.crew.<name> or
+// scope.person. A person is never named here: the entry's principal field holds
+// the keyed hash.
+func ScopeObject(ref ScopeRef) string {
+	if ref.Scope == ScopeCrew {
+		return "scope.crew." + ref.Ref
+	}
+	return "scope." + string(ref.Scope)
+}
+
 func invalid(msg string) error { return fmt.Errorf("%w: %s", ErrInvalid, msg) }
 
 // ValidateID checks an id the caller chooses: a conversation id or a fact id.
@@ -357,4 +367,15 @@ func CheckFitness(f FitnessScore) error {
 		return ErrInvalid
 	}
 	return nil
+}
+
+// SortExport orders an export oldest first, by id among equal times, so two
+// backends answer in one order.
+func SortExport(facts []StoredFact) {
+	sort.Slice(facts, func(i, j int) bool {
+		if !facts[i].CreatedAt.Equal(facts[j].CreatedAt) {
+			return facts[i].CreatedAt.Before(facts[j].CreatedAt)
+		}
+		return facts[i].ID < facts[j].ID
+	})
 }

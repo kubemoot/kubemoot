@@ -158,6 +158,25 @@ func (s *Store) PromoteCrew(ctx context.Context, crew string) (int, error) {
 	return int(n), err
 }
 
+// Export returns the scope's live facts, oldest first, without sources or vectors.
+func (s *Store) Export(ctx context.Context, ref store.ScopeRef) ([]store.StoredFact, error) {
+	if err := store.ValidateScope(ref); err != nil {
+		return nil, err
+	}
+	sc := s.scope(ref)
+	rows, err := s.recent(ctx, sc, s.cfg.ScopeCap(ref.Scope))
+	if err != nil {
+		return nil, wrap(err)
+	}
+	out := make([]store.StoredFact, len(rows))
+	for i, r := range rows {
+		out[i] = store.StoredFact{ID: r.id, Text: r.body, Attributes: attrsOf(r.attrs), Scope: ref.Scope,
+			CreatedAt: r.created, UpdatedAt: r.updated, UsedAt: r.use}
+	}
+	store.SortExport(out)
+	return out, nil
+}
+
 // Unembedded lists live facts that have no vector, oldest first.
 func (s *Store) Unembedded(ctx context.Context, limit int) ([]store.Pending, error) {
 	now := s.now()

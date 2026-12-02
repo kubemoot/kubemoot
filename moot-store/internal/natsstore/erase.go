@@ -98,25 +98,50 @@ func (s *Store) eraseOwned(ctx context.Context, ownerHash string, rep *store.Era
 
 // erasePersonScope removes what is left of the person's own scope: facts with no source.
 func (s *Store) erasePersonScope(ctx context.Context, h string, rep *store.EraseReport) error {
-	fs := fscope{kind: store.ScopePerson, key: h}
-	keys, err := listKeys(ctx, s.pfact, fs.listFilter())
+	return s.eraseFacts(ctx, s.pfact, fscope{kind: store.ScopePerson, key: h}, rep)
+}
+
+// eraseFacts deletes every fact under the scope's key prefix, expired or not, and its index entries.
+func (s *Store) eraseFacts(ctx context.Context, kv jetstream.KeyValue, fs fscope, rep *store.EraseReport) error {
+	keys, err := listKeys(ctx, kv, fs.listFilter())
 	if err != nil {
 		return err
 	}
 	for _, k := range keys {
-		r, _, err := getJSON[factRec](ctx, s.pfact, k)
+		r, _, err := getJSON[factRec](ctx, kv, k)
 		if errors.Is(err, store.ErrNotFound) {
 			continue
 		}
 		if err != nil {
 			return err
 		}
-		if err := s.removeFact(ctx, s.pfact, fs, k, r); err != nil {
+		if err := s.removeFact(ctx, kv, fs, k, r); err != nil {
 			return err
 		}
 		rep.Facts++
 	}
 	return nil
+}
+
+// EraseScope deletes every fact under the scope's prefix. A crew that has no bucket has no facts.
+func (s *Store) EraseScope(ctx context.Context, ref store.ScopeRef) (store.EraseReport, error) {
+	var rep store.EraseReport
+	if err := store.ValidateScope(ref); err != nil {
+		return rep, err
+	}
+	fs := s.scopeOf(ref)
+	kv, err := s.existingBucket(ctx, fs)
+	if err == nil {
+		err = s.eraseFacts(ctx, kv, fs, &rep)
+	}
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		return rep, err
+	}
+	e := store.AuditEntry{Action: "erase.scope", Objects: []string{store.ScopeObject(ref)}}
+	if ref.Scope == store.ScopePerson {
+		e.Principal = ref.Ref
+	}
+	return rep, s.AppendAudit(ctx, e)
 }
 
 // dropSources walks the index entries under idxPrefix (c.<conversation> or
