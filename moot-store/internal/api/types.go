@@ -213,4 +213,5 @@ type eraseResponse struct {
 type capabilitiesResponse struct {
 	SemanticRecall bool `json:"semanticRecall"`
 	VectorDim      int  `json:"vectorDim"`
+	People         bool `json:"people"`
 }

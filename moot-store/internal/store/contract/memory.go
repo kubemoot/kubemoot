@@ -327,8 +327,8 @@ func badVector(t *testing.T, f Factory) {
 func semantic(t *testing.T, f Factory) {
 	h := newHarness(t, f, func(c *store.Config) { c.MinSimilarity = 0.3 })
 	caps := h.s.Capabilities()
-	if caps.VectorDim != Dim {
-		t.Fatalf("the Moot's pinned dimension is declared: %+v", caps)
+	if caps.VectorDim != Dim || caps.People != h.cfg.People {
+		t.Fatalf("the Moot's pinned dimension and people switch are declared: %+v", caps)
 	}
 	if !caps.SemanticRecall {
 		t.Skip("backend declares word-overlap recall only")

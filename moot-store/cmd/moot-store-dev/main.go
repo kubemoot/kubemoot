@@ -65,6 +65,7 @@ func run(people bool) error {
 	if err != nil {
 		return err
 	}
+	fmt.Printf("NATS %s\n", ns.ClientURL())
 	fmt.Printf("LISTENING http://%s\n", ln.Addr())
 	h := api.New(s, devCallers(), slog.New(slog.NewTextHandler(os.Stderr, nil)))
 	return (&http.Server{Handler: h, ReadHeaderTimeout: 10 * time.Second}).Serve(ln)

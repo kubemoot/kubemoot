@@ -44,6 +44,10 @@ type Capabilities struct {
 	SemanticRecall bool
 	// VectorDim is the embedding dimension pinned for this Moot.
 	VectorDim int
+	// People is store.people: whether this Moot keeps data about people. A
+	// caller reads it to know whether to name a person as the source of a fact
+	// (the store refuses an identified source when it is off).
+	People bool
 }
 
 // SweepReport says what one Sweep did.
