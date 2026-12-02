@@ -2,6 +2,7 @@ package api_test
 
 import (
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -20,7 +21,7 @@ const (
 func person(who string) map[string]any { return map[string]any{kScope: scopePerson, kRef: who} }
 
 func personWrite(who, id, text string) map[string]any {
-	return map[string]any{kScope: person(who), "fact": map[string]any{"id": id, kText: text}}
+	return map[string]any{kScope: person(who), kFact: map[string]any{"id": id, kText: text}}
 }
 
 // TestAPersonScopeNeedsTheDoorsAssertion is the compromised-runtime check: a runtime that
@@ -44,6 +45,10 @@ func TestAPersonScopeNeedsTheDoorsAssertion(t *testing.T) {
 	f.assertion = ""
 	f.want(http.StatusOK, tokAlpha, pathRecall, recall(map[string]any{kScope: kMoot}, "x"))
 	f.want(http.StatusOK, tokAlpha, pathWrite, write(crewAlpha, "c2", "a crew fact with no person", "c1", ""))
+	// Bob's turn carries Bob's assertion, which opens Bob's scope and not Alice's.
+	f.asserting(bobID)
+	f.want(http.StatusOK, tokAlpha, pathWrite, personWrite(bobID, "p3", "bob likes long answers"))
+	f.want(http.StatusForbidden, tokAlpha, pathRecall, recall(person(alice), "terse"))
 }
 
 func TestAnExpiredOrForeignAssertionIsRefused(t *testing.T) {
@@ -98,7 +103,7 @@ func TestExportAndScopeErasureByComponent(t *testing.T) {
 	if rep["facts"] != float64(1) {
 		t.Fatalf("alice's scope: %v", rep)
 	}
-	f.want(http.StatusBadRequest, tokGateway, pathErase, map[string]any{kScope: map[string]any{kScope: "user", kRef: "x"}})
+	f.want(http.StatusBadRequest, tokGateway, pathErase, map[string]any{kScope: map[string]any{kScope: kUser, kRef: "x"}})
 }
 
 // newSigner is a door's signer with a key the store does not know.
@@ -113,4 +118,36 @@ func newSigner(t *testing.T, now func() time.Time) *identity.PersonSigner {
 		t.Fatal(err)
 	}
 	return s
+}
+
+// TestARefusedAssertionIsLoggedByClassAndNeverByContent is what lets an operator tell a stale door
+// key from a runtime that sent nothing, without the log holding a token or a person.
+func TestARefusedAssertionIsLoggedByClassAndNeverByContent(t *testing.T) {
+	f := newFixture(t)
+	f.want(http.StatusForbidden, tokAlpha, pathRecall, recall(person(alice), "x"))
+	f.asserting(bobID)
+	f.want(http.StatusForbidden, tokAlpha, pathRecall, recall(person(alice), "x"))
+	f.signer = newSigner(t, nil)
+	f.asserting(alice)
+	f.want(http.StatusForbidden, tokAlpha, pathRecall, recall(person(alice), "x"))
+	log := f.logs.String()
+	for _, want := range []string{"no assertion", "assertion for another person", "invalid assertion"} {
+		if !strings.Contains(log, want) {
+			t.Errorf("the log lacks %q:\n%s", want, log)
+		}
+	}
+	for _, leak := range []string{f.assertion, alice, bobID} {
+		if strings.Contains(log, leak) {
+			t.Errorf("the log holds %q", leak)
+		}
+	}
+}
+
+func TestWithoutADoorKeyARuntimeHasNoPersonScope(t *testing.T) {
+	f := newFixtureKeyed(t, false)
+	f.asserting(alice)
+	f.want(http.StatusForbidden, tokAlpha, pathRecall, recall(person(alice), "x"))
+	f.want(http.StatusForbidden, tokAlpha, pathWrite, personWrite(alice, "p", "alice likes tables"))
+	// Crew and Moot memory need no key.
+	f.want(http.StatusOK, tokAlpha, pathWrite, write(crewAlpha, "c", "a crew note about dns", "t1", ""))
 }

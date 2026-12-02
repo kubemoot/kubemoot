@@ -134,7 +134,7 @@ Crew confinement is the registry: a runtime reaches its own crew's facts and no 
 
 **The door signs who a turn is for.** A runtime cannot be trusted to name a person, because a compromised one could name anyone. For each question a person asks, the Moot's door signs an assertion (ES256, with a key the operator makes for the Moot) that names the person, the conversation and the namespace and lives at most 60 seconds. The coordinator and the runtime forward it unchanged, and the runtime sends it to the store in the `X-Kubemoot-Person-Assertion` header. The store gives a runtime a person's scope, and lets it link a fact to a person, only with a valid assertion for that person. Without one, or with another person's, the request is refused with 403, and a store with no door key configured gives its runtimes no person scope at all. A runtime holds no key, so it can replay an assertion it was handed, for that person and that minute, and cannot make another.
 
-An assertion that has expired when a late write arrives is refused too, and the person's fact is not kept: memory never fails a turn. The operator makes the key in a Secret in the Moot's namespace (`kubemoot-person-key`), mounts the private half into the door and publishes the public half in a ConfigMap, `kubemoot-person-key-<namespace>`, in its own namespace, which the store's pod mounts.
+An assertion that has expired when a late write arrives is refused too, and the person's fact is not kept: memory never fails a turn. The operator makes the key in a Secret in the Moot's namespace (`kubemoot-person-key`), mounts the private half into the door and publishes the public half in a ConfigMap, `kubemoot-person-key-<namespace>`, in its own namespace, which the store's pod mounts. The door restarts when its key is replaced, and a refused assertion is logged by its class (no assertion, invalid, or for another person) with no token and no person in the log.
 
 ### Settings
 
@@ -145,7 +145,7 @@ The service reads its settings from the environment. The chart sets them from th
 | `MOOT_STORE_BACKEND` | `nats` | `nats` or `postgres` |
 | `MOOT_STORE_PEOPLE` | `false` | The `people` switch |
 | `MOOT_STORE_NAMESPACE` | none | The Moot's namespace, which a person assertion must name. Required with the door's key |
-| `MOOT_STORE_PERSON_KEYS_FILE` | `/etc/moot-store/person-keys/public.pem` | The PEM public key or keys (up to four, so a key can rotate) the door signs assertions with. A missing file means no runtime has a person scope |
+| `MOOT_STORE_PERSON_KEYS_FILE` | `/etc/moot-store/person-keys/public.pem` | The PEM public key or keys (up to four, so a key can rotate) the door signs assertions with. The store follows the file, so a key the operator publishes or repairs after the store started is picked up. A missing or unusable file means no runtime has a person scope |
 | `MOOT_STORE_CONVERSATION_RETENTION` | keep (24 hours when `people` is off) | How long a conversation is kept after its last turn |
 | `MOOT_STORE_PERSON_FACT_RETENTION` | `720h` | How long a person fact is kept after it was written |
 | `MOOT_STORE_FACT_TTL` | `8760h` | How long a Moot or crew fact is kept after it was last used |

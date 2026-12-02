@@ -35,7 +35,7 @@ type Handler struct {
 	verifier workload.WorkloadVerifier
 	log      *slog.Logger
 	mux      *http.ServeMux
-	persons  *identity.PersonVerifier
+	persons  func() *identity.PersonVerifier
 }
 
 // Option configures the handler.
@@ -45,7 +45,14 @@ type Option func(*Handler)
 // an assertion the Moot's door signed for that person, checked by v. Without it an agent runtime
 // gets no person scope at all: the store never takes a runtime's word for who a person is.
 func WithPersonAssertions(v *identity.PersonVerifier) Option {
-	return func(h *Handler) { h.persons = v }
+	return WithPersonKeySource(func() *identity.PersonVerifier { return v })
+}
+
+// WithPersonKeySource is WithPersonAssertions for a verifier that changes while the store runs: the
+// operator may make or repair the door's key after the store started. A nil answer means no key,
+// and no runtime gets a person scope.
+func WithPersonKeySource(current func() *identity.PersonVerifier) Option {
+	return func(h *Handler) { h.persons = current }
 }
 
 // New builds the handler and registers every route.
@@ -209,14 +216,39 @@ func anyOf[Req any](op operation) func(workload.Workload, *Req) bool {
 // asserted reports whether a request that names a person (who) carries the door's assertion for
 // that person, when its caller is an agent runtime. The Moot-wide components (the gateway, the
 // operator) authenticate people themselves, so they need none. Without a verifier, or with a
-// missing, invalid or other person's assertion, the answer is no.
+// missing, invalid or other person's assertion, the answer is no, and the log says which of those
+// it was (never the token or the person).
 func (h *Handler) asserted(r *http.Request, wl workload.Workload, who string) bool {
 	if who == "" || wl.Component != workload.AgentRuntime {
 		return true
 	}
-	if h.persons == nil {
-		return false
+	reason := h.assertionRefusal(r, who)
+	if reason != "" {
+		h.log.Info("person assertion refused", "path", r.URL.Path, "component", wl.Component, "crew", wl.Crew,
+			"reason", reason)
 	}
-	claims, err := h.persons.Verify(r.Header.Get(identity.PersonAssertionHeader))
-	return err == nil && claims.Principal == who
+	return reason == ""
+}
+
+// assertionRefusal says why the request's assertion does not stand for who, "" when it does.
+func (h *Handler) assertionRefusal(r *http.Request, who string) string {
+	var verifier *identity.PersonVerifier
+	if h.persons != nil {
+		verifier = h.persons()
+	}
+	token := r.Header.Get(identity.PersonAssertionHeader)
+	switch {
+	case verifier == nil:
+		return "the store has no door key"
+	case token == "":
+		return "no assertion"
+	}
+	claims, err := verifier.Verify(token)
+	switch {
+	case err != nil:
+		return "invalid assertion"
+	case claims.Principal != who:
+		return "assertion for another person"
+	}
+	return ""
 }

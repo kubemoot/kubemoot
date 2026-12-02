@@ -2,6 +2,7 @@ package contract
 
 import (
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -27,7 +28,8 @@ func scopeNames(t *testing.T, f Factory) {
 			t.Fatalf("%s came back as the %s scope", id, hits[0].Fact.Scope)
 		}
 	}
-	if _, err := h.s.Export(h.ctx, store.ScopeRef{Scope: store.ScopeMoot, Ref: "pilot"}); !errors.Is(err, store.ErrInvalid) {
+	named := store.ScopeRef{Scope: store.ScopeMoot, Ref: pilot}
+	if _, err := h.s.Export(h.ctx, named); !errors.Is(err, store.ErrInvalid) {
 		t.Fatalf("the Moot scope takes no reference: %v", err)
 	}
 	if _, err := h.s.EraseScope(h.ctx, store.ScopeRef{Scope: "user", Ref: "x"}); !errors.Is(err, store.ErrInvalid) {
@@ -60,6 +62,15 @@ func promoteLeavesPeople(t *testing.T, f Factory) {
 		t.Fatalf("alice's person fact and her promoted fact go: %+v %v", rep, err)
 	}
 	h.wantIDs(h.recall(moot, "registry", 10))
+}
+
+func promoteCrewWithNoFacts(t *testing.T, f Factory) {
+	h := newHarness(t, f, nil)
+	n, err := h.s.PromoteCrew(h.ctx, "never-wrote")
+	if err != nil || n != 0 {
+		t.Fatalf("a crew with no facts promotes nothing: %d %v", n, err)
+	}
+	h.wantIDs(h.recall(moot, "anything", 10))
 }
 
 func eraseScopeMoot(t *testing.T, f Factory) {
@@ -146,16 +157,7 @@ func erasureRules(t *testing.T, f Factory) {
 	if rep.Facts != 0 || rep.SourcesDropped != 1 {
 		t.Fatalf("the shared fact keeps its text and loses alice's link: %+v", rep)
 	}
-	hits := h.recall(moot, "nightly job mondays zones", 10)
-	if len(hits) != 2 {
-		t.Fatalf("both facts must survive alice's erasure: %v", ids(hits))
-	}
-	for _, hit := range hits {
-		if hit.Fact.ID == "shared" && (hit.Fact.Text != "the nightly job fails on mondays" || len(hit.Fact.Sources) != 1 ||
-			hit.Fact.Sources[0].ConversationID != "c2") {
-			t.Fatalf("shared fact after erasure: %+v", hit.Fact)
-		}
-	}
+	checkSharedFactAfterOneErasure(h)
 	rep, err = h.s.ErasePrincipal(h.ctx, bob)
 	h.must(err)
 	if rep.Facts != 1 {
@@ -168,6 +170,22 @@ func erasureRules(t *testing.T, f Factory) {
 	}
 }
 
+func checkSharedFactAfterOneErasure(h *harness) {
+	hits := h.recall(moot, "nightly job mondays zones", 10)
+	if len(hits) != 2 {
+		h.t.Fatalf("both facts must survive alice's erasure: %v", ids(hits))
+	}
+	for _, hit := range hits {
+		if hit.Fact.ID != "shared" {
+			continue
+		}
+		if hit.Fact.Text != "the nightly job fails on mondays" || len(hit.Fact.Sources) != 1 ||
+			hit.Fact.Sources[0].ConversationID != "c2" {
+			h.t.Fatalf("shared fact after erasure: %+v", hit.Fact)
+		}
+	}
+}
+
 func exportByScope(t *testing.T, f Factory) {
 	h := newHarness(t, f, nil)
 	h.put(moot, [2]string{"m1", "moot fact one"}, [2]string{"m2", "moot fact two"})
@@ -175,18 +193,11 @@ func exportByScope(t *testing.T, f Factory) {
 	h.put(personRef(alice), [2]string{"a1", "alice fact one"}, [2]string{"a2", "alice fact two"})
 	h.put(personRef(bob), [2]string{"b1", "bob fact one"})
 	want := map[string]store.ScopeRef{"m1,m2": moot, "c1": crewRef(pilot), "a1,a2": personRef(alice), "b1": personRef(bob)}
-	for ids, ref := range want {
+	for list, ref := range want {
 		got, err := h.s.Export(h.ctx, ref)
 		h.must(err)
-		var gotIDs []string
-		for _, x := range got {
-			gotIDs = append(gotIDs, x.ID)
-			if x.Scope != ref.Scope || len(x.Sources) != 0 || x.Text == "" || x.CreatedAt.IsZero() {
-				t.Fatalf("export of %v: %+v", ref, x)
-			}
-		}
-		if !equal(gotIDs, splitIDs(ids)) {
-			t.Fatalf("export of %v: %v, want %s", ref, gotIDs, ids)
+		if gotIDs := exportedIDs(t, ref, got); !equal(gotIDs, strings.Split(list, ",")) {
+			t.Fatalf("export of %v: %v, want %s", ref, gotIDs, list)
 		}
 	}
 	if got, err := h.s.Export(h.ctx, crewRef("empty")); err != nil || got == nil || len(got) != 0 {
@@ -195,6 +206,19 @@ func exportByScope(t *testing.T, f Factory) {
 	if _, err := h.s.Export(h.ctx, personRef("")); !errors.Is(err, store.ErrInvalid) {
 		t.Fatalf("a person scope needs a person: %v", err)
 	}
+}
+
+// exportedIDs checks what an export carries (its scope, no sources, text and a time) and returns its ids.
+func exportedIDs(t *testing.T, ref store.ScopeRef, facts []store.StoredFact) []string {
+	t.Helper()
+	out := make([]string, 0, len(facts))
+	for _, x := range facts {
+		out = append(out, x.ID)
+		if x.Scope != ref.Scope || len(x.Sources) != 0 || x.Text == "" || x.CreatedAt.IsZero() {
+			t.Fatalf("export of %v: %+v", ref, x)
+		}
+	}
+	return out
 }
 
 func exportHidesExpired(t *testing.T, f Factory) {
@@ -207,16 +231,4 @@ func exportHidesExpired(t *testing.T, f Factory) {
 	if len(got) != 1 || got[0].ID != "new" {
 		t.Fatalf("an expired fact is not exported: %+v", got)
 	}
-}
-
-func splitIDs(s string) []string {
-	var out []string
-	start := 0
-	for i := 0; i <= len(s); i++ {
-		if i == len(s) || s[i] == ',' {
-			out = append(out, s[start:i])
-			start = i + 1
-		}
-	}
-	return out
 }

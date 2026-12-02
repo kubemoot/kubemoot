@@ -21,12 +21,12 @@ import (
 	"github.com/kubemoot/kubemoot/moot-store/internal/api"
 	"github.com/kubemoot/kubemoot/moot-store/internal/config"
 	"github.com/kubemoot/kubemoot/moot-store/internal/natsstore"
+	"github.com/kubemoot/kubemoot/moot-store/internal/personkeys"
 	"github.com/kubemoot/kubemoot/moot-store/internal/pgstore"
 	"github.com/kubemoot/kubemoot/moot-store/internal/store"
 	"github.com/kubemoot/kubemoot/moot-store/internal/sweep"
 	"github.com/kubemoot/kubemoot/moot-store/internal/version"
 	"github.com/kubemoot/kubemoot/moot-store/internal/workload"
-	"github.com/kubemoot/kubemoot/operator/pkg/identity"
 	"github.com/kubemoot/kubemoot/operator/pkg/natsconn"
 )
 
@@ -57,26 +57,19 @@ func run(log *slog.Logger) error {
 	go sweep.Run(ctx, s, cfg.SweepInterval, log)
 	log.Info("moot-store starting", "version", version.Version, "backend", cfg.Backend, "addr", cfg.Addr,
 		"people", cfg.Store.People, "semanticRecall", s.Capabilities().SemanticRecall)
-	opts, err := personOptions(cfg, log)
-	if err != nil {
-		return err
-	}
-	return serve(ctx, cfg, api.New(s, verifier, log, opts...))
+	return serve(ctx, cfg, api.New(s, verifier, log, personOptions(cfg, log)...))
 }
 
-// personOptions turns the door's public keys into the check on an agent runtime's person scope.
-// With no key the store runs and refuses every runtime's person request: it never takes a
-// runtime's word for who a person is.
-func personOptions(cfg config.Settings, log *slog.Logger) ([]api.Option, error) {
-	if len(cfg.PersonKeys) == 0 {
-		log.Warn("no person assertion key: an agent runtime has no person scope")
-		return nil, nil
+// personOptions makes the check on an agent runtime's person scope follow the door's public key
+// file, which the operator may make or repair after the store started. With no usable key the
+// store runs and refuses every runtime's person request: it never takes a runtime's word for who a
+// person is.
+func personOptions(cfg config.Settings, log *slog.Logger) []api.Option {
+	src := personkeys.New(cfg.PersonKeysFile, cfg.Namespace, nil)
+	if src.Current() == nil {
+		log.Warn("no person assertion key yet: an agent runtime has no person scope until the operator publishes it")
 	}
-	v, err := identity.NewPersonVerifier(cfg.PersonKeys, cfg.Namespace, nil)
-	if err != nil {
-		return nil, err
-	}
-	return []api.Option{api.WithPersonAssertions(v)}, nil
+	return []api.Option{api.WithPersonKeySource(src.Current)}
 }
 
 func openStore(ctx context.Context, cfg config.Settings) (store.Store, error) {

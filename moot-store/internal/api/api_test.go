@@ -35,6 +35,8 @@ const (
 	kOwner      = "owner"
 	kAction     = "action"
 	kScope      = "scope"
+	kFact       = "fact"
+	kUser       = "user"
 	kRef        = "ref"
 	kText       = "text"
 	kTitle      = "title"
@@ -86,6 +88,8 @@ type fixture struct {
 	signer *identity.PersonSigner
 	// assertion is sent with every request while it is not empty.
 	assertion string
+	// logs is what the store logged.
+	logs *strings.Builder
 }
 
 // asserting makes the next requests carry the door's assertion for who.
@@ -98,7 +102,10 @@ func (f *fixture) asserting(who string) {
 	f.assertion = tok
 }
 
-func newFixture(t *testing.T) *fixture {
+func newFixture(t *testing.T) *fixture { return newFixtureKeyed(t, true) }
+
+// newFixtureKeyed is a store that holds the door's public key, or one that was never given it.
+func newFixtureKeyed(t *testing.T, withKey bool) *fixture {
 	t.Helper()
 	nc, err := nats.Connect(srv.ClientURL())
 	if err != nil {
@@ -123,10 +130,14 @@ func newFixture(t *testing.T) *fixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ts := httptest.NewServer(api.New(s, verifier, slog.New(slog.NewTextHandler(io.Discard, nil)),
-		api.WithPersonAssertions(pv)))
+	logs := &strings.Builder{}
+	var opts []api.Option
+	if withKey {
+		opts = append(opts, api.WithPersonAssertions(pv))
+	}
+	ts := httptest.NewServer(api.New(s, verifier, slog.New(slog.NewTextHandler(logs, nil)), opts...))
 	t.Cleanup(func() { ts.Close(); _ = s.Close() })
-	return &fixture{t: t, ts: ts, store: s, prefix: prefix, nc: nc, signer: signer}
+	return &fixture{t: t, ts: ts, store: s, prefix: prefix, nc: nc, signer: signer, logs: logs}
 }
 
 // post sends a JSON body and returns the status and the decoded answer.
@@ -175,7 +186,7 @@ func write(crew, id, text, conv, principal string) map[string]any {
 	if crew == "" {
 		scope = map[string]any{kScope: kMoot}
 	}
-	return map[string]any{kScope: scope, "fact": map[string]any{
+	return map[string]any{kScope: scope, kFact: map[string]any{
 		"id": id, kText: text, "source": map[string]any{"conversationId": conv, kPrin: principal},
 	}}
 }
@@ -283,9 +294,9 @@ func TestConversationsAreOwnedByTheirOwner(t *testing.T) {
 		t.Fatalf("claim: %v", out)
 	}
 	f.want(http.StatusOK, tokGateway, "/v1/conversations/turns", map[string]any{"id": "c1", kOwner: alice,
-		"role": "user", kText: "hello", kCrew: crewAlpha})
+		"role": kUser, kText: "hello", kCrew: crewAlpha})
 	f.want(http.StatusNotFound, tokGateway, "/v1/conversations/turns", map[string]any{"id": "c1", kOwner: "mallory",
-		"role": "user", kText: "x"})
+		"role": kUser, kText: "x"})
 	f.want(http.StatusNotFound, tokGateway, "/v1/conversations/get", map[string]any{"id": "c1", kOwner: "mallory"})
 	got := f.want(http.StatusOK, tokGateway, "/v1/conversations/get", map[string]any{"id": "c1", kOwner: alice})
 	if turns, _ := got["turns"].([]any); len(turns) != 1 {
@@ -376,7 +387,7 @@ func TestNothingAboutThePersonOrTheCallerIsStored(t *testing.T) {
 	f.want(http.StatusOK, tokAlpha, "/v1/memory/write", write(crewAlpha, "f", "the mirror is slow", "c1", alice))
 	f.want(http.StatusOK, tokAlpha, "/v1/memory/write", map[string]any{
 		kScope: map[string]any{kScope: "person", kRef: alice},
-		"fact": map[string]any{"id": "p", kText: "prefers terse answers", "source": map[string]any{kPrin: alice}},
+		kFact:  map[string]any{"id": "p", kText: "prefers terse answers", "source": map[string]any{kPrin: alice}},
 	})
 	f.want(http.StatusOK, tokGateway, "/v1/audit/append", map[string]any{kPrin: alice, kAction: "ask"})
 	all := dumpAll(t, f)

@@ -29,27 +29,27 @@ func (f *fakeRetirement) EraseCrew(_ context.Context, crew string) error {
 	return f.eraseErr
 }
 
-func retiringCrew(namespace string) *kubemootv1alpha1.Crew {
-	return &kubemootv1alpha1.Crew{ObjectMeta: metav1.ObjectMeta{Name: "scout", Namespace: namespace}}
+func retiringCrew() *kubemootv1alpha1.Crew {
+	return &kubemootv1alpha1.Crew{ObjectMeta: metav1.ObjectMeta{Name: busScout, Namespace: testNamespaceA}}
 }
 
 func TestARetiringCrewsFactsMoveToTheMootBeforeItsScopeIsForgotten(t *testing.T) {
-	f := &fakeRetirement{namespace: "team-a"}
+	f := &fakeRetirement{namespace: testNamespaceA}
 	r := &CrewReconciler{MemoryStore: f}
-	if err := r.retireCrewMemory(context.Background(), retiringCrew("team-a")); err != nil {
+	if err := r.retireCrewMemory(context.Background(), retiringCrew()); err != nil {
 		t.Fatal(err)
 	}
-	if len(f.calls) != 2 || f.calls[0] != "promote scout" || f.calls[1] != "erase scout" {
+	if len(f.calls) != 2 || f.calls[0] != "promote "+busScout || f.calls[1] != "erase "+busScout {
 		t.Fatalf("calls %v: promotion comes first, so forgetting never loses a fact", f.calls)
 	}
 }
 
 func TestNothingMovesWithoutAStoreOrForACrewOfAnotherNamespace(t *testing.T) {
-	if err := (&CrewReconciler{}).retireCrewMemory(context.Background(), retiringCrew("team-a")); err != nil {
+	if err := (&CrewReconciler{}).retireCrewMemory(context.Background(), retiringCrew()); err != nil {
 		t.Fatal(err)
 	}
 	f := &fakeRetirement{namespace: "team-b"}
-	if err := (&CrewReconciler{MemoryStore: f}).retireCrewMemory(context.Background(), retiringCrew("team-a")); err != nil {
+	if err := (&CrewReconciler{MemoryStore: f}).retireCrewMemory(context.Background(), retiringCrew()); err != nil {
 		t.Fatal(err)
 	}
 	if len(f.calls) != 0 {
@@ -59,16 +59,16 @@ func TestNothingMovesWithoutAStoreOrForACrewOfAnotherNamespace(t *testing.T) {
 
 func TestAFailedPromotionKeepsTheCrewAndNeverForgetsItsFacts(t *testing.T) {
 	boom := errors.New("store unavailable")
-	f := &fakeRetirement{namespace: "team-a", promoteErr: boom}
-	err := (&CrewReconciler{MemoryStore: f}).retireCrewMemory(context.Background(), retiringCrew("team-a"))
+	f := &fakeRetirement{namespace: testNamespaceA, promoteErr: boom}
+	err := (&CrewReconciler{MemoryStore: f}).retireCrewMemory(context.Background(), retiringCrew())
 	if !errors.Is(err, boom) {
 		t.Fatalf("the failure is returned so the finalizer holds: %v", err)
 	}
 	if len(f.calls) != 1 {
 		t.Fatalf("a failed promotion must not be followed by forgetting: %v", f.calls)
 	}
-	f = &fakeRetirement{namespace: "team-a", eraseErr: boom}
-	if err := (&CrewReconciler{MemoryStore: f}).retireCrewMemory(context.Background(), retiringCrew("team-a")); !errors.Is(err, boom) {
+	f = &fakeRetirement{namespace: testNamespaceA, eraseErr: boom}
+	if err := (&CrewReconciler{MemoryStore: f}).retireCrewMemory(context.Background(), retiringCrew()); !errors.Is(err, boom) {
 		t.Fatalf("a failed erase is retried too: %v", err)
 	}
 }

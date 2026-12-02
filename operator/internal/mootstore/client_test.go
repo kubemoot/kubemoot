@@ -12,7 +12,10 @@ import (
 	"testing"
 )
 
-const crewName = "scout"
+const (
+	crewName = "scout"
+	testURL  = "http://s"
+)
 
 func tokenFile(t *testing.T) string {
 	t.Helper()
@@ -74,15 +77,15 @@ func TestRefusalsAndOutagesAreErrorsThatNameNothing(t *testing.T) {
 
 func TestFromEnvBuildsAClientOnlyWhenTheInstallRunsAStore(t *testing.T) {
 	env := func(m map[string]string) func(string) string { return func(k string) string { return m[k] } }
-	if FromEnv(env(nil)) != nil || FromEnv(env(map[string]string{EnvURL: "http://s"})) != nil ||
+	if FromEnv(env(nil)) != nil || FromEnv(env(map[string]string{EnvURL: testURL})) != nil ||
 		FromEnv(env(map[string]string{EnvNamespace: "ns"})) != nil {
 		t.Fatal("a store needs both an address and a namespace")
 	}
-	c := FromEnv(env(map[string]string{EnvURL: "http://s", EnvNamespace: "ns"}))
+	c := FromEnv(env(map[string]string{EnvURL: testURL, EnvNamespace: "ns"}))
 	if c == nil || c.tokenFile != DefaultTokenFile {
 		t.Fatalf("client %+v", c)
 	}
-	if c = FromEnv(env(map[string]string{EnvURL: "http://s", EnvNamespace: "ns", EnvTokenFile: "/x"})); c.tokenFile != "/x" {
+	if c = FromEnv(env(map[string]string{EnvURL: testURL, EnvNamespace: "ns", EnvTokenFile: "/x"})); c.tokenFile != "/x" {
 		t.Fatalf("client %+v", c)
 	}
 }

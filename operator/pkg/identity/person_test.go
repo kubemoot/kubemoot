@@ -68,14 +68,14 @@ func TestPersonAssertionRefusals(t *testing.T) {
 		v     *PersonVerifier
 		token string
 	}{
-		"another key":        {otherKey, tok},
-		"another namespace":  {otherNS, tok},
-		"expired":            {&late, tok},
-		"not yet issued":     {&early, tok},
-		"tampered payload":   {v, parts[0] + "." + parts[1] + "x." + parts[2]},
-		"not a token":        {v, "not-a-token"},
-		"empty":              {v, ""},
-		"hop assertion type": {v, hopLookalike(t)},
+		"another key":                 {otherKey, tok},
+		"a Moot of another namespace": {otherNS, tok},
+		"past its lifetime":           {&late, tok},
+		"not yet issued":              {&early, tok},
+		"tampered payload":            {v, parts[0] + "." + parts[1] + "x." + parts[2]},
+		"not a token":                 {v, "not-a-token"},
+		"empty":                       {v, ""},
+		"hop assertion type":          {v, hopLookalike(t)},
 	}
 	for name, c := range cases {
 		if _, err := c.v.Verify(c.token); !errors.Is(err, ErrPersonAssertion) {

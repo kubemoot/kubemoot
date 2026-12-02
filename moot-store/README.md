@@ -13,6 +13,7 @@ internal/store/contract/     the one contract suite, run against every backend
 internal/natsstore/          the NATS implementation (the default; the only one deployed in 0.98)
 internal/pgstore/            the PostgreSQL implementation (built and tested, not deployed yet)
 internal/api/                the HTTP API and the policy of who may do what
+internal/personkeys/          the door's public key file, followed while the store runs
 internal/workload/           WorkloadVerifier: ServiceAccount token plus the caller registry
 internal/config/, sweep/     settings from the environment, the sweep schedule
 ```
