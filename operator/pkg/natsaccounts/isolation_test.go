@@ -458,9 +458,9 @@ func inboxOf(id mesh.Identity, comp string) string {
 // stream may name a subject another stream or bucket captures. Each target is tried alone, in a world of its own.
 func TestAConsumersDeliveryIsNotCapturedByAStream(t *testing.T) {
 	for name, target := range map[string]struct{ subject, stream string }{
-		"a peer's discussion stream": {"kubemoot.discuss.team-a.bravo.broadcast.forged", "KUBEMOOT_DISCUSS_bravo"},
-		"the request stream":         {"kubemoot.request.team-a.alpha.q", "KUBEMOOT_REQUEST_alpha"},
-		"a peer's conversations bucket":     {"$KV.kubemoot_conversations_bravo.team-a.bravo.topic.k", "KV_kubemoot_conversations_bravo"},
+		"a peer's discussion stream":    {"kubemoot.discuss.team-a.bravo.broadcast.forged", "KUBEMOOT_DISCUSS_bravo"},
+		"the request stream":            {"kubemoot.request.team-a.alpha.q", "KUBEMOOT_REQUEST_alpha"},
+		"a peer's conversations bucket": {"$KV.kubemoot_conversations_bravo.team-a.bravo.topic.k", "KV_kubemoot_conversations_bravo"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)

@@ -108,7 +108,6 @@ func (i Identity) LeasesBucket() string { return bus.CrewAsset(bus.CoordinatorLe
 // LatencyBucket is the KV bucket of the crew's per-server latency.
 func (i Identity) LatencyBucket() string { return bus.CrewAsset(bus.LatencyBase, i.Crew) }
 
-
 // ResumesBucket is the KV bucket of the crew's agent resumes.
 func (i Identity) ResumesBucket() string { return bus.CrewAsset(bus.CrewResumesBase, i.Crew) }
 
