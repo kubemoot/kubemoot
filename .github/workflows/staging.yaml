@@ -12,10 +12,13 @@
 #   crew_smoke      the crew-answer smoke test against the cluster: asks a crew real questions
 #   identity        the two-person test on kind: the operator, a crew whose door verifies Dex's
 #                   OIDC ID tokens, and alice and bob who must not see each other's conversations
+#   isolation       the bus isolation test on kind: the operator signs a NATS account per namespace, and
+#                   two same-named crews in two namespaces and two crews in one namespace must read,
+#                   list, watch, consume, write and forge nothing of each other
 # All are selected by default: that is the full run. Every check can be run alone, for a branch
 # or a commit, by turning the others off:
 #   gh workflow run staging.yaml -f ref=agent/x -f codeql=true -f lint=false -f medium_tests=false \
-#     -f long_tests=false -f envtest=false -f fuzz=false -f sonar=false -f crew_smoke=false -f identity=false
+#     -f long_tests=false -f envtest=false -f fuzz=false -f sonar=false -f crew_smoke=false -f identity=false -f isolation=false
 # The result is recorded on the commit as a commit status. A full run records "staging", the
 # one Publish Release requires on the commit it publishes (require-staging.sh); a run of only
 # some checks records "staging/partial", which never satisfies the release.
@@ -69,6 +72,10 @@ on:
         description: Two-person identity test on kind (Dex, the door, alice and bob)
         type: boolean
         default: true
+      isolation:
+        description: Bus isolation test on kind (a NATS account per namespace, three crews)
+        type: boolean
+        default: true
 
 concurrency:
   group: staging-${{ inputs.ref || github.ref }}
@@ -98,7 +105,7 @@ jobs:
       - name: Resolve the commit and the run kind
         id: resolve
         env:
-          SELECTED: ${{ inputs.lint }} ${{ inputs.medium_tests }} ${{ inputs.long_tests }} ${{ inputs.envtest }} ${{ inputs.fuzz }} ${{ inputs.codeql }} ${{ inputs.sonar }} ${{ inputs.crew_smoke }} ${{ inputs.identity }}
+          SELECTED: ${{ inputs.lint }} ${{ inputs.medium_tests }} ${{ inputs.long_tests }} ${{ inputs.envtest }} ${{ inputs.fuzz }} ${{ inputs.codeql }} ${{ inputs.sonar }} ${{ inputs.crew_smoke }} ${{ inputs.identity }} ${{ inputs.isolation }}
           LANGUAGES: ${{ inputs.codeql_languages }}
         run: |
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
@@ -380,9 +387,42 @@ jobs:
       - name: Two-person test
         run: bash test/identity/two-person.sh
 
+  # Builds the operator from the commit, installs it on kind with NATS in operator mode and asserts that
+  # the accounts it signs separate the namespaces and the crews (test/isolation/two-crews.sh). It needs
+  # no model and no accelerator, so a hosted runner runs it.
+  isolation:
+    name: isolation
+    needs: plan
+    if: inputs.isolation
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: ./.github/actions/setup-go-cached
+        with:
+          go-version-file: operator/go.mod
+
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: 'v3.14.0'
+
+      - name: Install kind
+        uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
+        with:
+          install_only: true
+
+      - name: Bus isolation test
+        run: bash test/isolation/two-crews.sh
+
   # Records the verdict on the commit. A full run records "staging"; a subset "staging/partial".
   record:
-    needs: [plan, operator, go-modules, java, dashboard, chart, release-scripts, shell-tests, fuzz, codeql, sonar, crew-smoke, identity]
+    needs: [plan, operator, go-modules, java, dashboard, chart, release-scripts, shell-tests, fuzz, codeql, sonar, crew-smoke, identity, isolation]
     if: always()
     runs-on: ubuntu-latest
     permissions:
