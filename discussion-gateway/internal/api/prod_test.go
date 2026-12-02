@@ -16,7 +16,7 @@ import (
 	"github.com/kubemoot/kubemoot/operator/pkg/natsconn"
 
 	natsclient "github.com/kubemoot/kubemoot/discussion-gateway/internal/nats"
-	"github.com/kubemoot/kubemoot/discussion-gateway/internal/prodbus"
+	"github.com/kubemoot/kubemoot/operator/pkg/prodbus"
 )
 
 // prodGateway runs the real handler as crew alpha's gateway user in namespace team: the credential and

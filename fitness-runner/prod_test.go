@@ -10,7 +10,7 @@ import (
 	"github.com/kubemoot/kubemoot/operator/pkg/mesh"
 	"github.com/kubemoot/kubemoot/operator/pkg/natsconn"
 
-	"github.com/kubemoot/kubemoot/fitness-runner/internal/prodbus"
+	"github.com/kubemoot/kubemoot/operator/pkg/prodbus"
 )
 
 const (

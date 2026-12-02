@@ -302,3 +302,26 @@ func controllerRemoveFinalizers(m *kubemootv1alpha1.Moot) {
 	m.Finalizers = nil
 	Expect(k8sClient.Update(ctx, m)).To(Succeed())
 }
+
+// The door's pod template changes with the crews it serves, so the pod rolls onto the credential minted for the new list.
+func TestTheDoorCrewsFingerprintFollowsTheCrewList(t *testing.T) {
+	crew := func(name string, deleting bool) kubemootv1alpha1.Crew {
+		c := kubemootv1alpha1.Crew{ObjectMeta: metav1.ObjectMeta{Name: name}}
+		if deleting {
+			now := metav1.Now()
+			c.DeletionTimestamp = &now
+		}
+		return c
+	}
+	one := doorCrewsFingerprint([]kubemootv1alpha1.Crew{crew("a", false)})
+	two := doorCrewsFingerprint([]kubemootv1alpha1.Crew{crew("b", false), crew("a", false)})
+	if one == two {
+		t.Error("a second crew does not change the fingerprint")
+	}
+	if two != doorCrewsFingerprint([]kubemootv1alpha1.Crew{crew("a", false), crew("b", false)}) {
+		t.Error("the order of the list changes the fingerprint")
+	}
+	if one != doorCrewsFingerprint([]kubemootv1alpha1.Crew{crew("a", false), crew("b", true)}) {
+		t.Error("a crew being deleted still counts")
+	}
+}

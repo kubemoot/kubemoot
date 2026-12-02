@@ -9,8 +9,8 @@ import (
 	"github.com/kubemoot/kubemoot/operator/pkg/mesh"
 	"github.com/kubemoot/kubemoot/operator/pkg/natsconn"
 
-	"github.com/kubemoot/kubemoot/crew-liaison/internal/prodbus"
 	"github.com/kubemoot/kubemoot/crew-liaison/internal/tokenstore"
+	"github.com/kubemoot/kubemoot/operator/pkg/prodbus"
 )
 
 // liaisonStore opens the liaison's backend of one purpose as the KUBEMOOT account's liaison user,

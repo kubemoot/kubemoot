@@ -33,9 +33,9 @@ spec:
 The namespace separates names. The same crew name can run in many namespaces side by
 side: the discussion, request, artifact, and memory subjects and keys a crew uses carry its
 namespace and crew name after a fixed prefix (some operator subjects carry no namespace), so two crews named
-`homelab-pilot` in two different namespaces do not collide. This is naming separation,
-not a security boundary: NATS has no authentication in this release, and a client that
-can reach it can read any subject. See
+`homelab-pilot` in two different namespaces do not collide. Each namespace also has a NATS
+account of its own, which is the security boundary between namespaces; inside a namespace each
+component is a user limited to its own crew's streams and buckets. See
 [Security model and known limitations](https://github.com/kubemoot/kubemoot/blob/main/SECURITY.md#security-model-and-known-limitations).
 
 ## Domain-Agnostic by Design

@@ -7,8 +7,8 @@ import (
 
 	"github.com/kubemoot/kubemoot/operator/pkg/mesh"
 
+	"github.com/kubemoot/kubemoot/operator/pkg/prodbus"
 	"github.com/kubemoot/kubemoot/scheduling-mcp/internal/natskv"
-	"github.com/kubemoot/kubemoot/scheduling-mcp/internal/prodbus"
 )
 
 var alpha = mesh.Identity{Namespace: "team", Crew: "alpha"}

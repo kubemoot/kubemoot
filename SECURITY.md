@@ -29,23 +29,19 @@ bearer token the operator generates per MCPGateway, and a NetworkPolicy the oper
 creates admits only the operator to that port. Agents keep the tool port and the
 read-only tool list.
 
-### NATS has no authentication unless you configure it
+### The bus is divided per namespace
 
-The NATS bus that carries discussions, memory, and scheduler state runs without
-authentication and without TLS in a default install. Namespaces separate subject and key
-names (discussion, request, artifact, and memory subjects and keys carry the namespace and
-crew name after a fixed prefix; some operator subjects carry no namespace at all), but a
-client that can reach NATS can read and write any of them. Namespaces are naming separation,
-not a security boundary.
-
-Kubemoot does not install NATS. If your NATS server demands TLS or credentials, the
-operator chart values `nats.tls` and `nats.auth` give every component that dials NATS the
-CA bundle, an optional client certificate and a credential, and the operator passes them to
-the workloads it creates; see
-[Connecting to NATS with TLS and credentials](https://github.com/kubemoot/kubemoot/blob/main/docs/operating/nats-connection.md).
-The credential is shared: every crew presents the same one, so a shared account gives each
-crew the same view. Per-crew NATS accounts and a NetworkPolicy that limits ingress to NATS
-are directions, not shipped features. What NATS keeps, for how long, and how to encrypt it
+Every namespace that holds a crew or a Moot has a NATS account of its own, signed by the
+operator, and every component that dials NATS is a user in it with a short-lived credential
+limited to its own crew's streams and buckets. Another namespace cannot read a subject, a
+bucket or an owner record, and only the Moot's door (or a crew's own door) can publish a
+request. Break-glass access to one namespace is a `BusAccess`: short-lived, read only unless
+asked otherwise, revoked when it ends, and logged. The server must run in operator mode; see
+[The bus: one NATS account per namespace](https://github.com/kubemoot/kubemoot/blob/main/docs/operating/bus-accounts.md)
+and [Connecting to NATS with TLS and credentials](https://github.com/kubemoot/kubemoot/blob/main/docs/operating/nats-connection.md).
+Inside a namespace the crews are one trust domain for reading: they share the account. TLS is
+off by default and a NetworkPolicy that limits ingress to NATS is a direction, not a shipped feature.
+What NATS keeps, for how long, and how to encrypt it
 is in
 [Data ownership](https://github.com/kubemoot/kubemoot/blob/main/docs/operating/data-ownership.md).
 
