@@ -126,7 +126,7 @@ Memory facts are tied to a conversation by the thread each was learned in, which
 
 ## Answering an erasure request
 
-A person's data has no account key in NATS; it is keyed by namespace, crew, and conversation or thread. The discussion gateway erases one conversation from every store that holds it: `DELETE /api/v1/discussions/{crew}/{conversationId}` ([the endpoint](../../concepts/conversations-turns-and-threads/#stopping-pausing-resuming-and-deleting-a-conversation)). The conversation's owner may call it; so may an operator who holds `delete` on `crews/conversations` (the ClusterRole `kubemoot-conversation-controller`), with a reason, and the use is audited. It finds the conversation's threads from the discussion stream and the history's turns, then removes:
+A person's data has no account key in NATS; it is keyed by namespace, crew, and conversation or thread. The discussion gateway erases one conversation from every store that holds it: `DELETE /api/v1/discussions/{crew}/{conversationId}` ([the endpoint](../../concepts/conversations-turns-and-threads/#stopping-pausing-resuming-and-deleting-a-conversation)). The conversation's owner may call it; so may an operator who holds `delete` on `crews/conversations` (the ClusterRole `kubemoot-conversation-controller`), with a reason, and the use is audited (the record's fields are listed under [the operator role](../../concepts/conversations-turns-and-threads/#who-owns-a-conversation)). It finds the conversation's threads from the discussion stream and the history's turns, then removes:
 
 | Store | What is removed |
 |-------|-----------------|

@@ -17,6 +17,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/go-logr/logr/funcr"
 	authenticationv1 "k8s.io/api/authentication/v1"
@@ -325,10 +326,21 @@ func TestOperatorAccessAuditHasOneShape(t *testing.T) {
 	var line string
 	log := funcr.New(func(prefix, args string) { line = prefix + args }, funcr.Options{})
 	OperatorAccess{Operator: &Identity{Issuer: IssuerKubernetes, Subject: "admin"}, Operation: "stream", Namespace: "ns",
-		Crew: "c", ConversationID: "conv", OwnerID: "own", Reason: "why"}.Audit(log)
-	for _, want := range []string{AuditEvent, `"operator"="admin"`, `"operation"="stream"`, `"owner"="own"`, `"reason"="why"`, `"conversationId"="conv"`} {
+		Crew: "c", ConversationID: "conv", OwnerID: "own", Reason: "why",
+		At: time.Date(2026, 12, 2, 20, 1, 2, 0, time.UTC)}.Audit(log)
+	for _, want := range []string{AuditEvent, `"operator"="admin"`, `"operatorIssuer"="` + IssuerKubernetes + `"`,
+		`"namespace"="ns"`, `"crew"="c"`, `"time"="2026-12-02T20:01:02Z"`, `"operation"="stream"`, `"owner"="own"`, `"reason"="why"`, `"conversationId"="conv"`} {
 		if !strings.Contains(line, want) {
 			t.Errorf("missing %s: %s", want, line)
 		}
+	}
+}
+
+func TestOperatorAccessAuditTimesItselfWhenNoTimeIsGiven(t *testing.T) {
+	var line string
+	log := funcr.New(func(prefix, args string) { line = prefix + args }, funcr.Options{})
+	OperatorAccess{Operator: &Identity{Issuer: IssuerKubernetes, Subject: "admin"}}.Audit(log)
+	if !strings.Contains(line, `"time"="`+time.Now().UTC().Format("2006-01-02T")) {
+		t.Errorf("no time of today: %s", line)
 	}
 }
