@@ -434,6 +434,8 @@ func httpRouteRule(rt route, backend string) map[string]interface{} {
 	}
 }
 
+// +kubebuilder:rbac:groups=core,resources=secrets,verbs=delete
+
 // retire removes a crew's own door: its Deployment, Service, ServiceAccount, route, serving
 // certificate, network policies and cluster RBAC. A crew runs without one when the namespace's
 // Moot serves it, and the Moot's door takes the traffic. Each object is removed only when this
