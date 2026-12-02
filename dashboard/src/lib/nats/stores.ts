@@ -34,13 +34,26 @@ export function jetstreamName(store: Pick<StoreDefinition, 'name' | 'kind'>): st
 	return store.name;
 }
 
-/** The definition behind a JetStream stream name (KV_ and OBJ_ prefixes included), or undefined. */
+/**
+ * The definition behind a JetStream stream name (KV_ and OBJ_ prefixes included), or undefined. A crew's own
+ * stores are named "<store>_<crew>" in its namespace's account, and a crew name is a DNS label with no underscore,
+ * so the text after the last underscore is the crew when the whole name is no store.
+ */
 export function storeForStream(streamName: string): StoreDefinition | undefined {
+	return exact(streamName) ?? exact(withoutCrew(streamName));
+}
+
+function exact(streamName: string): StoreDefinition | undefined {
 	const direct = BY_NAME.get(streamName);
 	if (direct) return direct;
 	if (streamName.startsWith('KV_')) return pick(BY_NAME.get(streamName.slice(3)), 'kv');
 	if (streamName.startsWith('OBJ_')) return pick(BY_NAME.get(streamName.slice(4)), 'object');
 	return undefined;
+}
+
+function withoutCrew(streamName: string): string {
+	const cut = streamName.lastIndexOf('_');
+	return cut > 0 ? streamName.slice(0, cut) : streamName;
 }
 
 function pick(store: StoreDefinition | undefined, kind: StoreKind): StoreDefinition | undefined {

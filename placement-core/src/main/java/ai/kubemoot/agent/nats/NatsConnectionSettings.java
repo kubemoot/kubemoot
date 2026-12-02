@@ -82,12 +82,6 @@ public record NatsConnectionSettings(String url, String caFile, String clientCer
                 getenv.apply(ENV_TOKEN), getenv.apply(ENV_INBOX_PREFIX));
     }
 
-    /** The same settings with an explicit user and password, which replace any other credential. */
-    public NatsConnectionSettings withUserInfo(String newUser, String newPassword) {
-        return new NatsConnectionSettings(url, caFile, clientCertFile, clientKeyFile, "", newUser, newPassword, "",
-                inboxPrefix);
-    }
-
     /** The same settings dialing another URL. */
     public NatsConnectionSettings withUrl(String newUrl) {
         return new NatsConnectionSettings(newUrl, caFile, clientCertFile, clientKeyFile, credsFile, user,

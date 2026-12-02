@@ -18,8 +18,6 @@ import java.util.Optional;
 public class ServiceSettings {
 
     private final Optional<String> natsUrl;
-    private final Optional<String> natsUser;
-    private final Optional<String> natsPassword;
     private final String holderId;
     private final Duration lease;
     private final Duration ticketTtl;
@@ -27,8 +25,6 @@ public class ServiceSettings {
 
     @Inject
     public ServiceSettings(@ConfigProperty(name = "kubemoot.placement.nats.url") Optional<String> natsUrl,
-                           @ConfigProperty(name = "kubemoot.placement.nats.user") Optional<String> natsUser,
-                           @ConfigProperty(name = "kubemoot.placement.nats.password") Optional<String> natsPassword,
                            @ConfigProperty(name = "kubemoot.placement.holder-id", defaultValue = "placement-local")
                            String holderId,
                            @ConfigProperty(name = "kubemoot.placement.lease-seconds", defaultValue = "15")
@@ -37,15 +33,12 @@ public class ServiceSettings {
                            int ticketTtlSeconds,
                            @ConfigProperty(name = "kubemoot.placement.default-policy", defaultValue = "learned")
                            String defaultPolicy) {
-        this(natsUrl, natsUser, natsPassword, holderId, Duration.ofSeconds(Math.max(3, leaseSeconds)),
+        this(natsUrl, holderId, Duration.ofSeconds(Math.max(3, leaseSeconds)),
                 Duration.ofSeconds(Math.max(10, ticketTtlSeconds)), defaultPolicy);
     }
 
-    ServiceSettings(Optional<String> natsUrl, Optional<String> natsUser, Optional<String> natsPassword,
-                    String holderId, Duration lease, Duration ticketTtl, String defaultPolicy) {
+    ServiceSettings(Optional<String> natsUrl, String holderId, Duration lease, Duration ticketTtl, String defaultPolicy) {
         this.natsUrl = natsUrl.filter(s -> !s.isBlank());
-        this.natsUser = natsUser.filter(s -> !s.isBlank());
-        this.natsPassword = natsPassword.filter(s -> !s.isBlank());
         this.holderId = holderId;
         this.lease = lease;
         this.ticketTtl = ticketTtl;
@@ -54,20 +47,12 @@ public class ServiceSettings {
 
     /** Settings for tests. */
     static ServiceSettings forTest(String holderId, Duration lease, Duration ticketTtl) {
-        return new ServiceSettings(Optional.empty(), Optional.empty(), Optional.empty(), holderId, lease,
+        return new ServiceSettings(Optional.empty(), holderId, lease,
                 ticketTtl, "algorithm");
     }
 
     public Optional<String> natsUrl() {
         return natsUrl;
-    }
-
-    public Optional<String> natsUser() {
-        return natsUser;
-    }
-
-    public Optional<String> natsPassword() {
-        return natsPassword;
     }
 
     /** This replica's name, written into the lease and onto every ticket it claims. */
