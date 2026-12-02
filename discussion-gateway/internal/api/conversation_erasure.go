@@ -56,7 +56,8 @@ func (e *eraser) erase(ctx context.Context, streamThreads []string) erasure {
 		return e.report
 	}
 	if history {
-		e.purge(ctx, e.scope.ConversationsBucket(), bus.ConversationHistoryKey(e.scope.Namespace, e.scope.Crew, e.id), "history", &e.report.Deleted.History)
+		e.purge(ctx, e.scope.ConversationsBucket(), bus.ConversationHistoryKey(e.scope.Namespace, e.scope.Crew, e.id),
+			"history", &e.report.Deleted.History)
 	}
 	if len(e.report.Failed) == 0 {
 		// The owner record belongs to the namespace: another crew that still holds the conversation's
@@ -66,7 +67,8 @@ func (e *eraser) erase(ctx context.Context, streamThreads []string) erasure {
 			e.purgeIfPresent(ctx, e.scope.OwnersBucket(), ownerKey, "owner", &e.report.Deleted.Owner)
 		}
 		var notes int64
-		e.purgeIfPresent(ctx, e.scope.ConversationsBucket(), bus.ConversationNeedsKey(e.scope.Namespace, e.scope.Crew, e.id), "needs", &notes)
+		e.purgeIfPresent(ctx, e.scope.ConversationsBucket(), bus.ConversationNeedsKey(e.scope.Namespace, e.scope.Crew, e.id),
+			"needs", &notes)
 	}
 	return e.report
 }
@@ -266,7 +268,8 @@ func (e *eraser) scheduled(ctx context.Context, threads []string) {
 
 // memory removes the crew memory facts learned in the threads.
 func (e *eraser) memory(ctx context.Context, threads []string) {
-	n, err := e.purgeMatching(ctx, e.scope.MemoryBucket(), e.scope.Namespace+"."+e.scope.Crew+".>", func(value []byte) bool {
+	filter := e.scope.Namespace + "." + e.scope.Crew + ".>"
+	n, err := e.purgeMatching(ctx, e.scope.MemoryBucket(), filter, func(value []byte) bool {
 		return factFromConversation(value, threads, e.id)
 	})
 	e.report.Deleted.MemoryFacts += n
