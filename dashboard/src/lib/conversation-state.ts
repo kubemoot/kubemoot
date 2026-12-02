@@ -4,6 +4,7 @@
 // for a question the crew has not begun, and says where a waiting question stands in the queue.
 
 import { resolve } from '$app/paths';
+import { REASON_HEADER } from '#lib/access-reason.js';
 import type { CrewScope } from '#lib/crewScope.js';
 import type { ConversationState, TurnStatus } from '#lib/types/bus.js';
 import type { RunState } from '#lib/conversation-actions.js';
@@ -21,9 +22,9 @@ function isState(body: unknown): body is ConversationState {
  * read, the conversation is not the person's, the crew is away): the page then goes by the
  * messages it has.
  */
-export async function fetchConversationState(fetchFn: typeof fetch, scope: CrewScope, id: string): Promise<ConversationState | null> {
+export async function fetchConversationState(fetchFn: typeof fetch, scope: CrewScope, id: string, reason?: string): Promise<ConversationState | null> {
 	try {
-		const res = await fetchFn(statePath(scope, id));
+		const res = await fetchFn(statePath(scope, id), reason ? { headers: { [REASON_HEADER]: reason } } : undefined);
 		if (!res.ok) return null;
 		const body: unknown = await res.json();
 		return isState(body) ? body : null;
