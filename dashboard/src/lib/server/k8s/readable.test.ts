@@ -8,16 +8,17 @@ interface Fake {
 	allCrews: unknown[];
 	moots: Record<string, unknown>;
 	listAll: Set<string>;
+	acrossAll: boolean;
 	listCrewsCalls: string[];
 }
-const mocks = vi.hoisted((): Fake => ({ signedIn: true, readable: new Set(), crews: {}, allCrews: [], moots: {}, listAll: new Set(), listCrewsCalls: [] }));
+const mocks = vi.hoisted((): Fake => ({ signedIn: true, readable: new Set(), crews: {}, allCrews: [], moots: {}, listAll: new Set(), acrossAll: false, listCrewsCalls: [] }));
 
 vi.mock('../auth/identity.js', () => ({ callerToken: () => (mocks.signedIn ? {} : undefined) }));
 vi.mock('../scope.js', () => ({
 	callerNamespaces: async () => (mocks.signedIn ? mocks.readable : null),
 	scopeItems: async (items: unknown[]) => items
 }));
-vi.mock('./crew-access.js', () => ({ mayListConversations: async (ns: string) => mocks.listAll.has(ns) }));
+vi.mock('./crew-access.js', () => ({ mayListConversations: async (ns: string) => mocks.listAll.has(ns), mayListAcrossNamespaces: async () => mocks.acrossAll }));
 vi.mock('./kubemoot-crds.js', () => ({
 	getMoot: async (namespace: string) => {
 		const found = mocks.moots[namespace];
@@ -47,6 +48,7 @@ beforeEach(() => {
 	mocks.allCrews = [];
 	mocks.moots = {};
 	mocks.listAll = new Set();
+	mocks.acrossAll = false;
 	mocks.listCrewsCalls = [];
 });
 
@@ -82,8 +84,17 @@ describe('readableDirectory', () => {
 		expect(dir.moots.map((m) => [m.namespace, m.canListAll])).toEqual([['a', false], ['b', true]]);
 	});
 
+	it('says whether the person may list across namespaces, and an anonymous viewer may', async () => {
+		expect((await readableDirectory()).listsAcrossNamespaces).toBe(false);
+		mocks.acrossAll = true;
+		expect((await readableDirectory()).listsAcrossNamespaces).toBe(true);
+		mocks.acrossAll = false;
+		mocks.signedIn = false;
+		expect((await readableDirectory()).listsAcrossNamespaces).toBe(true);
+	});
+
 	it('is empty for a person who may read no namespace', async () => {
-		expect(await readableDirectory()).toEqual({ crews: [], moots: [] });
+		expect(await readableDirectory()).toEqual({ crews: [], moots: [], listsAcrossNamespaces: false });
 	});
 
 	it('reads an anonymous viewer from the instance list and offers no cross-person view', async () => {

@@ -2,18 +2,18 @@
 	import { PageTitle } from '#lib/components/common/index.js';
 	import { onMount } from 'svelte';
 	import { resolve } from '$app/paths';
-	import { namespace } from '#lib/stores/index.js';
+	import { resourceNamespace } from '#lib/stores/index.js';
 	import { plainPreview } from '#lib/chat-view.js';
 	import type { PromptModule } from '#lib/types/kubemoot.js';
 	import { LiveList } from '#lib/client/liveList.svelte.js';
 
 	const live = new LiveList<PromptModule>('promptmodules');
 	onMount(() => {
-		live.start($namespace);
+		live.start($resourceNamespace);
 		return () => live.stop();
 	});
 	$effect(() => {
-		live.setNamespace($namespace);
+		live.setNamespace($resourceNamespace);
 	});
 
 	// Local aliases so the template narrows null in {#if err && err.length} etc.
@@ -66,7 +66,7 @@
 {:else if err && sortedModules.length === 0}
 	<p class="status-msg error">{err}</p>
 {:else if sortedModules.length === 0}
-	<p class="status-msg">No prompt modules found in namespace <code>{$namespace}</code></p>
+	<p class="status-msg">No prompt modules found{#if $resourceNamespace === ''} in any namespace{:else} in namespace <code>{$resourceNamespace}</code>{/if}.</p>
 {:else}
 	<table class="modules-table">
 		<thead>

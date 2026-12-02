@@ -20,6 +20,8 @@ export interface MootEntry {
 export interface CrewDirectory {
 	crews: CrewEntry[];
 	moots: MootEntry[];
+	/** The person may list across namespaces, which the resource pages' "All namespaces" does. */
+	listsAcrossNamespaces: boolean;
 }
 
 /** Whether a namespace's crews all say they run on defaults, which means the namespace has no Moot. */

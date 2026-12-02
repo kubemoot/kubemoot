@@ -2,7 +2,7 @@
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
-	import { namespace } from '#lib/stores/index.js';
+	import { resourceNamespace } from '#lib/stores/index.js';
 	import { ResourceList } from '#lib/components/layout/index.js';
 	import { ModelCard, CatalogModelCard } from '#lib/components/resources/index.js';
 	import type { Model, ModelServer } from '#lib/types/kubemoot.js';
@@ -12,20 +12,22 @@
 
 	const live = new LiveList<Model>('models');
 	onMount(() => {
-		live.start($namespace);
+		live.start($resourceNamespace);
 		return () => live.stop();
 	});
 	$effect(() => {
-		live.setNamespace($namespace);
+		live.setNamespace($resourceNamespace);
 	});
 
 	// Crews ship no Model resources; the models a crew can select are the catalogs the
-	// model servers report. Servers belong to the cluster, not to a crew, so they are
-	// listed across all namespaces whatever crew is selected.
+	// model servers report. Servers belong to no crew, so they follow this page's namespace menu.
 	const servers = new LiveList<ModelServer>('modelservers');
 	onMount(() => {
-		servers.start('');
+		servers.start($resourceNamespace);
 		return () => servers.stop();
+	});
+	$effect(() => {
+		servers.setNamespace($resourceNamespace);
 	});
 
 	const modelFilter = $derived(page.url.searchParams.get('model') ?? '');
@@ -65,20 +67,20 @@
 			</div>
 		{/if}
 		{#each visibleModels as model (model.metadata.namespace + '/' + model.metadata.name)}
-			<ModelCard {model} showNamespace={$namespace === ''} />
+			<ModelCard {model} showNamespace={$resourceNamespace === ''} />
 		{/each}
 		{#each visibleCatalog as entry (entry.namespace + '/' + entry.server + '/' + entry.model.name)}
-			<CatalogModelCard {entry} showNamespace={$namespace === ''} />
+			<CatalogModelCard {entry} showNamespace={$resourceNamespace === ''} />
 		{/each}
 	{/snippet}
 
 	{#snippet empty()}
 		{#if filterActive}
 			<p>No models match the current filter.</p>
-		{:else if $namespace === ''}
+		{:else if $resourceNamespace === ''}
 			<p>No models found in any namespace.</p>
 		{:else}
-			<p>No models found in namespace <code>{$namespace}</code>.</p>
+			<p>No models found in namespace <code>{$resourceNamespace}</code>.</p>
 		{/if}
 	{/snippet}
 </ResourceList>

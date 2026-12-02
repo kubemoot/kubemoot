@@ -3,14 +3,18 @@
 	import { identityTitle, shortIdentity } from '#lib/identity-label.js';
 	import { resolve } from '$app/paths';
 	import { showsCrewSelector } from '#lib/route-section.js';
+	import { LOADING_SCOPE, showsNamespaceMenu } from '#lib/resource-namespace.js';
 	import { page } from '$app/state';
 	import { Sidebar } from '#lib/components/layout/index.js';
-	import { MootSelector } from '#lib/components/common/index.js';
+	import { MootSelector, NamespaceMenu } from '#lib/components/common/index.js';
 	import { onMount } from 'svelte';
-	import { crewDirectory, dashboardMode, loadCrewDirectory, mootDirectory, refresh, themePref } from '#lib/stores/index.js';
+	import { canListAcrossNamespaces, crewDirectory, dashboardMode, loadCrewDirectory, mootDirectory, refresh, resourceScope, themePref } from '#lib/stores/index.js';
 	import { fetchDashboardVersion } from '#lib/dashboard-version.js';
 
 	let showNamespace = $derived(showsCrewSelector(page.route.id));
+	// The list pages of namespaced resource kinds belong to no one Moot: the top bar offers their own
+	// namespace menu there, and the page is shown once the person's rights have settled it.
+	let showMenu = $derived(showsNamespaceMenu(page.route.id));
 
 	interface Props {
 		children: import('svelte').Snippet;
@@ -61,10 +65,13 @@
 			if (who === null) {
 				crewDirectory.set([]);
 				mootDirectory.set([]);
+				canListAcrossNamespaces.set(false);
+				resourceScope.set(LOADING_SCOPE);
 			}
 			return;
 		}
 		namespacesLoading = true;
+		resourceScope.set(LOADING_SCOPE);
 		version = '...';
 		void Promise.all([
 			loadCrewDirectory(fetch, resolve('/api/namespaces'), () => run === loadedFor).then(() => {
@@ -86,7 +93,9 @@
 	<div class="main">
 		<header class="topbar">
 			<div class="topbar-left">
-				{#if showNamespace}
+				{#if showMenu}
+					<NamespaceMenu readable={$mootDirectory.map((m) => m.namespace)} canListAll={$canListAcrossNamespaces} loading={namespacesLoading} />
+				{:else if showNamespace}
 					<MootSelector moots={$mootDirectory} crews={$crewDirectory} loading={namespacesLoading} />
 				{/if}
 			</div>
@@ -104,7 +113,11 @@
 		</header>
 
 		<main class="content">
-			{@render children()}
+			{#if showMenu && $resourceScope.state !== 'ready'}
+				<p class="pending">{$resourceScope.state === 'none' ? 'No namespace you may read.' : 'Loading...'}</p>
+			{:else}
+				{@render children()}
+			{/if}
 		</main>
 	</div>
 </div>
@@ -143,6 +156,11 @@
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
+	}
+
+	.pending {
+		color: var(--color-text-muted);
+		font-size: 0.875rem;
 	}
 
 	.who strong {

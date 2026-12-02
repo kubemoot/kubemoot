@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { namespace } from '#lib/stores/index.js';
+	import { resourceNamespace } from '#lib/stores/index.js';
 	import { ResourceList } from '#lib/components/layout/index.js';
 	import { EmbeddingModelCard } from '#lib/components/resources/index.js';
 	import type { EmbeddingModel } from '#lib/types/kubemoot.js';
@@ -8,26 +8,26 @@
 
 	const live = new LiveList<EmbeddingModel>('embeddingmodels');
 	onMount(() => {
-		live.start($namespace);
+		live.start($resourceNamespace);
 		return () => live.stop();
 	});
 	$effect(() => {
-		live.setNamespace($namespace);
+		live.setNamespace($resourceNamespace);
 	});
 </script>
 
 <ResourceList route="/embeddingmodels" count={live.items.length} loading={live.loading} error={live.error}>
 	{#snippet children()}
 		{#each live.items as model (model.metadata.namespace + '/' + model.metadata.name)}
-			<EmbeddingModelCard {model} showNamespace={$namespace === ''} />
+			<EmbeddingModelCard {model} showNamespace={$resourceNamespace === ''} />
 		{/each}
 	{/snippet}
 
 	{#snippet empty()}
-		{#if $namespace === ''}
+		{#if $resourceNamespace === ''}
 			<p>No embedding models found in any namespace.</p>
 		{:else}
-			<p>No embedding models found in namespace <code>{$namespace}</code>.</p>
+			<p>No embedding models found in namespace <code>{$resourceNamespace}</code>.</p>
 		{/if}
 	{/snippet}
 </ResourceList>

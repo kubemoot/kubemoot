@@ -30,7 +30,7 @@ vi.mock('./client.js', () => ({
 	})
 }));
 
-import { REVIEW_CONCURRENCY, crewNamespaces, mayGetCrews, mayListConversations, readableNamespaces } from './crew-access';
+import { REVIEW_CONCURRENCY, crewNamespaces, mayGetCrews, mayListAcrossNamespaces, mayListConversations, readableNamespaces } from './crew-access';
 
 const byName = (a: string, b: string) => a.localeCompare(b);
 
@@ -101,6 +101,28 @@ describe('mayListConversations', () => {
 			throw new Error('401');
 		};
 		expect(await mayListConversations('team-a')).toBe(false);
+	});
+});
+
+describe('mayListAcrossNamespaces', () => {
+	it('asks for list on Crews with no namespace, and is true only for a plain yes', async () => {
+		let asked: Record<string, unknown> | undefined;
+		mocks.review = async (_ns, attrs) => {
+			asked = attrs;
+			return { status: { allowed: true } };
+		};
+		expect(await mayListAcrossNamespaces()).toBe(true);
+		expect(asked).toMatchObject({ namespace: '', verb: 'list', group: 'kubemoot.ai', resource: 'crews' });
+		mocks.review = async () => ({ status: { allowed: false } });
+		expect(await mayListAcrossNamespaces()).toBe(false);
+	});
+
+	it('is false when the review fails', async () => {
+		vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+		mocks.review = async () => {
+			throw new Error('401');
+		};
+		expect(await mayListAcrossNamespaces()).toBe(false);
 	});
 });
 

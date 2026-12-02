@@ -151,6 +151,13 @@ describe('the cross-person view', () => {
 		expect(calls.filter((c) => !c.url.includes('all=true') && c.headers['Kubemoot-Access-Reason'])).toEqual([]);
 	});
 
+	it("shows no owner on the person's own list, even when the door names one", async () => {
+		door.own = own(entry('c-mine', 'Mine?', { owner: 'aaaa1111' }));
+		const { container } = render(Page);
+		await waitFor(() => expect(titles(container)).toEqual(['Mine?']));
+		expect(container.textContent).not.toContain('Owner');
+	});
+
 	it('asks nothing the audited way until a reason is given', async () => {
 		mootDirectory.set([{ namespace: 'team-guide', noMoot: false, canListAll: true }]);
 		render(Page);

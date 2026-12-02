@@ -4,15 +4,14 @@
 	import { ModelServerCard } from '#lib/components/resources/index.js';
 	import type { ModelServer } from '#lib/types/kubemoot.js';
 	import { resolve } from '$app/paths';
-	import { refreshTrigger } from '#lib/stores/index.js';
+	import { refreshTrigger, resourceNamespace } from '#lib/stores/index.js';
 	import { fetchAcceleratorView, type AcceleratorView } from '#lib/client/accelerator-data.js';
 	import { serverAccelerator } from '#lib/accelerator-status.js';
 	import { measuredUse } from '#lib/accelerator-use.js';
 	import { LiveList } from '#lib/client/liveList.svelte.js';
 
 	// Push-based live list (a watch streamed to the page); no polling. Model servers belong to the cluster,
-	// not to a crew, so they are listed across all namespaces whatever crew is selected;
-	// scoping them to a crew's namespace would hide every one of them.
+	// not to a crew, so they follow this page's namespace menu, not the crew selector.
 	const live = new LiveList<ModelServer>('modelservers');
 	// Which accelerator each server runs on and how it is working; read apart so its absence only removes those lines.
 	let view = $state<AcceleratorView | null>(null);
@@ -22,19 +21,26 @@
 	});
 
 	onMount(() => {
-		live.start('');
+		live.start($resourceNamespace);
 		return () => live.stop();
+	});
+	$effect(() => {
+		live.setNamespace($resourceNamespace);
 	});
 </script>
 
 <ResourceList route="/modelservers" count={live.items.length} loading={live.loading} error={live.error}>
 	{#snippet children()}
 		{#each live.items as server (server.metadata.namespace + '/' + server.metadata.name)}
-			<ModelServerCard {server} showNamespace accelerator={view ? serverAccelerator(server, view.nodes, view.holdersByNode, measuredUse(view.use)) : undefined} />
+			<ModelServerCard {server} showNamespace={$resourceNamespace === ''} accelerator={view ? serverAccelerator(server, view.nodes, view.holdersByNode, measuredUse(view.use)) : undefined} />
 		{/each}
 	{/snippet}
 
 	{#snippet empty()}
-		<p>No model servers found in any namespace.</p>
+		{#if $resourceNamespace === ''}
+			<p>No model servers found in any namespace.</p>
+		{:else}
+			<p>No model servers found in namespace <code>{$resourceNamespace}</code>.</p>
+		{/if}
 	{/snippet}
 </ResourceList>

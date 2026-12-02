@@ -8,6 +8,7 @@
 	import NeedsAttention from '#lib/components/overview/NeedsAttention.svelte';
 	import { overviewNamespace } from '#lib/overview-counts.js';
 	import { buildOverview, hiddenTilesLine, withoutRefused, type OverviewData } from '#lib/overview-model.js';
+	import { operatorDetailRefused } from '#lib/operator-detail.js';
 	import { fetchAcceleratorUse } from '#lib/client/accelerator-data.js';
 	import type { NatsStatus } from '#lib/nats/status.js';
 
@@ -79,6 +80,7 @@
 				read(listUrl('crewfitnesssuites', ns), items, 'suites'),
 				readNats()
 			]);
+		if (operatorDetailRefused(operator)) refusedNow.add('operator');
 		refused = refusedNow;
 		data = {
 			threads: undefined,

@@ -3,6 +3,7 @@
 	import { page } from '$app/state';
 	import { crew, namespace } from '#lib/stores/index.js';
 	import { entryLabel, pickerLabel, technicalNameHint, type CrewEntry } from '#lib/crew-display-name.js';
+	import { menuWidth } from '#lib/menu-width.js';
 	import { crewsOfMoot, mootOptionLabel, type MootEntry } from '#lib/moot-directory.js';
 	import { NO_SELECTION, resolveSelection, sameSelection, wantedSelection, withSelection, type Selection } from '#lib/moot-selection.js';
 
@@ -16,6 +17,11 @@
 
 	// The crews of the chosen Moot only: choosing a Moot narrows the list.
 	const inside = $derived(crewsOfMoot(crews, $namespace));
+
+	// Each menu is as wide as its longest option (plus room for the arrow), up to a sensible maximum,
+	// so a name is never cut to "crew-o..." in a wide window.
+	const mootWidth = $derived(menuWidth(moots.map(mootOptionLabel)));
+	const crewWidth = $derived(menuWidth(inside.map((c) => pickerLabel(c, inside))));
 
 	function chooseMoot(event: Event) {
 		const next = resolveSelection({ namespace: (event.currentTarget as HTMLSelectElement).value, crew: '' }, crews, moots);
@@ -56,13 +62,13 @@
 		<span class="loading">No Moot you may read</span>
 	{:else}
 		<label for="moot-select">Moot:</label>
-		<select id="moot-select" value={$namespace} onchange={chooseMoot}>
+		<select id="moot-select" style:width={mootWidth} value={$namespace} onchange={chooseMoot}>
 			{#each moots as m (m.namespace)}
 				<option value={m.namespace}>{mootOptionLabel(m)}</option>
 			{/each}
 		</select>
 		<label for="crew-select">Crew:</label>
-		<select id="crew-select" value={$crew} onchange={chooseCrew} disabled={inside.length === 0}>
+		<select id="crew-select" style:width={crewWidth} value={$crew} onchange={chooseCrew} disabled={inside.length === 0}>
 			{#each inside as c (c.crew)}
 				{@const label = entryLabel(c)}
 				<option value={c.crew} title={technicalNameHint(label, c.crew)}>{pickerLabel(c, inside)}</option>
@@ -98,7 +104,7 @@
 		background-repeat: no-repeat;
 		background-position: right 0.5rem center;
 		min-width: 120px;
-		max-width: 16rem;
+		max-width: 24rem;
 		text-overflow: ellipsis;
 	}
 

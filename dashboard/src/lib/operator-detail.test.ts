@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatUptime, kubemootCrds, leaderPod, operatorDeployment, operatorFacts, type OperatorDetail } from './operator-detail';
+import { formatUptime, operatorDetailRefused, kubemootCrds, leaderPod, operatorDeployment, operatorFacts, type OperatorDetail } from './operator-detail';
 
 describe('operatorDeployment', () => {
 	it('reads the version label, image, replicas, age and conditions', () => {
@@ -90,5 +90,22 @@ describe('operatorFacts', () => {
 			{ text: 'Uptime: your account may not read them', read: false },
 			{ text: 'Kubemoot CRDs: your account may not read them', read: false }
 		]);
+	});
+});
+
+describe('operatorDetailRefused', () => {
+	const denied = { available: false as const, reason: 'your account may not read it', denied: true };
+	const failed = { available: false as const, reason: 'could not be read' };
+	const ok = { available: true as const, data: '' };
+
+	it('is true only when every part was refused to the account', () => {
+		expect(operatorDetailRefused({ deployment: denied, startedAt: denied, leader: denied, crds: denied })).toBe(true);
+	});
+
+	it('is false when a part was read or failed for another reason, and for no detail', () => {
+		expect(operatorDetailRefused({ deployment: denied, startedAt: ok, leader: denied, crds: denied })).toBe(false);
+		expect(operatorDetailRefused({ deployment: denied, startedAt: failed, leader: denied, crds: denied })).toBe(false);
+		expect(operatorDetailRefused(null)).toBe(false);
+		expect(operatorDetailRefused(undefined)).toBe(false);
 	});
 });

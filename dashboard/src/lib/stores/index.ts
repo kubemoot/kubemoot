@@ -1,5 +1,6 @@
 export { namespace } from './namespace.js';
 export { crewDirectory, mootDirectory, loadCrewDirectory } from './crews.js';
+export { canListAcrossNamespaces, resourceNamespace, resourceScope } from './resource-namespace.js';
 export { crew, selectedScope } from './selection.js';
 export { showStandAsides, showDebugDetail, showChatDetails } from './preferences.js';
 export { refresh, refreshTrigger } from './refresh.js';
