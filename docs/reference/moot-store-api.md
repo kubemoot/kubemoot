@@ -51,14 +51,14 @@ An `owner` is an opaque string the gateway derives from a verified principal. Th
 
 A scope is `{"scope": "moot"}`, `{"scope": "crew", "ref": "<crew>"}` or `{"scope": "person", "ref": "<principal>"}`. A crew is a DNS label. See [Memory scopes](../moot-store/#memory-scopes).
 
-An agent runtime's request that names a person (a person scope, or a `source.principal` on any fact) must carry the door's assertion for that person in the `X-Kubemoot-Person-Assertion` header, or it is refused with 403. The gateway and the operator authenticate people themselves and send none.
+An agent runtime's request that names a person (a person scope, or a `source.principal` on any fact) must carry the door's assertion for that person in the `X-Kubemoot-Person-Assertion` header, or it is refused with 403. The gateway and the operator authenticate people themselves and send none. The assertion lasts until the turn's deadline (at most 30 minutes from when the door signed it), so a long turn keeps its person memory and an ended turn's assertion is refused.
 
 | Request | Body | Answer | Who |
 |---------|------|--------|-----|
 | `POST /v1/memory/write` | `{scope, fact: {id, text, attributes, vector, source: {conversationId, principal}}}` | `{status, reason}` where status is `accepted`, `merged` (same id and text), `replaced` (same id, other text) or `rejected` | agent-runtime: its own crew, any person. Nobody writes the Moot's scope directly |
 | `POST /v1/memory/recall` | `{scope, query: {text, vector, k}}` | `{hits: [{fact, score, relevant}]}` as [Recall](../moot-store/#recall) describes. `k` defaults to 5 and is at most 100 | agent-runtime: its own crew, the Moot, any person |
 | `POST /v1/memory/promote` | `{crew}` | `{promoted}`. Moves a retiring crew's facts to the Moot, keeping their sources. A fact the Moot already holds keeps its text, and gains the sources only if its text is the same | operator |
-| `POST /v1/memory/export` | `{scope}` | `{facts: [{id, text, attributes, scope, createdAt, updatedAt, usedAt}]}`, the scope's live facts, oldest first, with no sources and no vectors | gateway (any scope), operator (the Moot's and crews') |
+| `POST /v1/memory/export` | `{scope}` (a person's scope is the gateway's alone, served to that person at `GET /api/v1/memory/person/export`) | `{facts: [{id, text, attributes, scope, createdAt, updatedAt, usedAt}]}`, the scope's live facts, oldest first, with no sources and no vectors | gateway (any scope), operator (the Moot's and crews') |
 | `POST /v1/memory/unembedded` | `{limit}` | `{pending: [{handle, text}]}`, facts with no vector, oldest first | operator |
 | `POST /v1/memory/vector` | `{handle, vector}` | `{}`. 404 if the fact is gone | operator |
 
