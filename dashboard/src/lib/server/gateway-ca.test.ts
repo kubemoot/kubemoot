@@ -9,8 +9,12 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { BearerToken } from './auth/bearer-token';
 import { runWithIdentity } from './auth/identity';
 
-const mocks = vi.hoisted(() => ({ getCrew: vi.fn() }));
+const mocks = vi.hoisted(() => ({ getCrew: vi.fn(), getMootDoorAddress: vi.fn(async () => '') }));
 vi.mock('./k8s/kubemoot-crds.js', () => ({ getCrew: mocks.getCrew }));
+vi.mock('./k8s/moot-door.js', async (original) => ({
+	...(await original<typeof import('./k8s/moot-door.js')>()),
+	getMootDoorAddress: mocks.getMootDoorAddress
+}));
 vi.mock('./scope.js', () => ({ guardNamespace: async () => null }));
 
 import { callGateway } from './gateway';

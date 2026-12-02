@@ -1,4 +1,5 @@
-// The dashboard asks a crew through the crew's discussion gateway, as the signed-in person: the
+// The dashboard asks a crew through its namespace's discussion gateway (the Moot's door, or the
+// crew's own gateway when the namespace has no Moot), as the signed-in person: the
 // same HTTP API kmctl uses, with the person's own bearer token. The gateway checks the token
 // (a TokenReview) and the person's right to use the crew (a SubjectAccessReview), and records
 // the person as the owner of the conversation; the dashboard decides none of that itself.
@@ -8,6 +9,7 @@ import { jsonError } from './json-error.js';
 import { internalFetch } from './internal-tls.js';
 import { gatewayUrlTemplate } from './mode.js';
 import { getCrew } from './k8s/kubemoot-crds.js';
+import { MootDoorDenied, getMootDoorAddress } from './k8s/moot-door.js';
 import { guardNamespace } from './scope.js';
 import { isDenied, kubeFailure, kubeStatus } from './k8s/errors.js';
 
@@ -39,6 +41,62 @@ export function gatewayUrl(namespace: string, crew: string, path: string, templa
 	return `${base}${path}`;
 }
 
+/** The one name the operator gives the Service of a Moot's door. */
+const DOOR_SERVICE = 'moot-door';
+
+/**
+ * Where the dashboard reaches the door of a namespace's Moot: an in-cluster Service of that
+ * namespace, which the Moot's published address names, over https (the install's CA verifies it),
+ * or over http when the install's gateway template is http. The person's token goes only to that
+ * Service: an address that names another host or namespace, another scheme or a user is not
+ * followed, so a status that was tampered with cannot send a token elsewhere. An address that is a
+ * shared Gateway's route, which a pod in the cluster does not use, reaches the namespace's door
+ * Service.
+ */
+export function doorBase(address: string, namespace: string, template = gatewayUrlTemplate()): string {
+	const scheme = /^http:/i.test(template) ? 'http' : 'https';
+	const named = inClusterService(address, namespace);
+	return `${scheme}://${named.service}.${namespace}.${named.domain}`;
+}
+
+/** The Service of namespace the address names, or the namespace's door Service when it names no such Service. */
+function inClusterService(address: string, namespace: string): { service: string; domain: string } {
+	const fallback = { service: DOOR_SERVICE, domain: 'svc' };
+	let url: URL;
+	try {
+		url = new URL(address);
+	} catch {
+		return fallback;
+	}
+	if (!isPlainServiceUrl(url)) return fallback;
+	const [service, ns, ...rest] = url.hostname.split('.');
+	const domain = rest.join('.');
+	return service && ns === namespace && (domain === 'svc' || domain === 'svc.cluster.local') ? { service, domain } : fallback;
+}
+
+/** An http or https address with no user information: nothing that could carry a credential somewhere else. */
+function isPlainServiceUrl(url: URL): boolean {
+	return (url.protocol === 'http:' || url.protocol === 'https:') && url.username === '' && url.password === '';
+}
+
+/**
+ * The address of a route of the namespace's gateway. A namespace with a Moot is reached at the
+ * Moot's door, at the Service its status publishes; every crew of the namespace is asked there.
+ * A namespace with no Moot keeps a gateway for each crew, at the template's address or the crew's
+ * Service. The caller chooses the crew, which the path names.
+ */
+export async function resolveGatewayUrl(
+	namespace: string,
+	crew: string,
+	path: string,
+	template = gatewayUrlTemplate(),
+	doorOf: (namespace: string, crew: string) => Promise<string> = getMootDoorAddress
+): Promise<string> {
+	if (!validLabel(namespace) || !validLabel(crew)) throw new Error('invalid namespace or crew name');
+	const door = await doorOf(namespace, crew);
+	return door === '' ? gatewayUrl(namespace, crew, path, template) : `${doorBase(door, namespace, template)}${path}`;
+}
+
 /** An answer the dashboard gives for a refusal or a failure, in words a person can act on. */
 export const refusal = jsonError;
 
@@ -68,7 +126,7 @@ export async function relayRefusal(upstream: Response): Promise<Response> {
 }
 
 /**
- * Calls a crew's gateway with the signed-in caller's token. Redirects are not followed, so the
+ * Calls the gateway that serves a crew with the signed-in caller's token. Redirects are not followed, so the
  * token is never sent anywhere but the gateway. Returns null when nobody is signed in.
  */
 export async function callGateway(
@@ -84,7 +142,7 @@ export async function callGateway(
 	// The call also ends with the person's session, so a stream cannot outlive their sign-out.
 	const ended = callerEnded();
 	const signal = init.signal && ended ? AbortSignal.any([init.signal, ended]) : (init.signal ?? ended);
-	return internalFetch(gatewayUrl(namespace, crew, path), {
+	return internalFetch(await resolveGatewayUrl(namespace, crew, path), {
 		method: init.method ?? 'GET',
 		headers,
 		body: init.body === undefined ? undefined : JSON.stringify(init.body),
@@ -168,7 +226,8 @@ export async function proxyGateway(
 		if (!upstream) return notSignedIn();
 		if (!upstream.ok && !relayBodyOf(upstream.status)) return await relayRefusal(upstream);
 		return await onOk(upstream);
-	} catch {
+	} catch (err) {
+		if (err instanceof MootDoorDenied) return refusal(403, err.message);
 		return refusal(502, "The crew's gateway could not be reached.");
 	}
 }

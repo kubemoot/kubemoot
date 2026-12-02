@@ -140,7 +140,7 @@ rules:
 | `KUBEMOOT_DASHBOARD_INFRA_NAMESPACE` | With a selector set, the operator namespace whose model servers, models, embedding models, MCP catalogs and quality policies stay visible | `kubemoot` |
 | `KUBEMOOT_DASHBOARD_ANONYMOUS_READ_ONLY` | `true` lets a visitor who has not signed in see the read views with the dashboard's ServiceAccount; they can never ask or change anything | `false` |
 | `KUBEMOOT_DASHBOARD_SESSION_MAX_MINUTES` | The longest a sign-in lasts (a token that expires sooner ends it sooner) | `480` |
-| `KUBEMOOT_DASHBOARD_GATEWAY_URL` | Where a crew's discussion gateway is; `{crew}` and `{namespace}` are replaced | `http://<crew>-discussion.<namespace>.svc.cluster.local` |
+| `KUBEMOOT_DASHBOARD_GATEWAY_URL` | Where a crew's own discussion gateway is in a namespace with no Moot; `{crew}` and `{namespace}` are replaced. A namespace with a Moot is reached at the in-cluster Service the Moot reports (`status.doorAddress`), with this template's scheme | `https://<crew>-discussion.<namespace>.svc.cluster.local` |
 
 ## Sign-in and read-only
 

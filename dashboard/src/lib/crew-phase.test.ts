@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Condition } from '#lib/types/kubemoot.js';
-import { WAITING_FOR_CAPACITY, capacityCondition, capacityLabel, crewCanAnswer, crewPhaseLabel } from './crew-phase';
+import { WAITING_FOR_CAPACITY, capacityCondition, capacityLabel, crewCanAnswer, crewPhaseLabel, mootCondition, mootLabel } from './crew-phase';
 
 const condition = (type: string, status: Condition['status']): Condition => ({
 	type,
@@ -53,5 +53,25 @@ describe('capacityLabel', () => {
 		expect(capacityLabel(condition('CapacityAvailable', 'True'))).toBe('Available');
 		expect(capacityLabel(condition('CapacityAvailable', 'False'))).toBe('Not available');
 		expect(capacityLabel(condition('CapacityAvailable', 'Unknown'))).toBe('Unknown');
+	});
+});
+
+describe('mootCondition and mootLabel', () => {
+	const moot = (status: Condition['status'], reason: string): Condition => ({ ...condition('Moot', status), reason });
+
+	it('finds the Moot condition among the others', () => {
+		expect(mootCondition([condition('Ready', 'True'), moot('True', 'InMoot')])?.reason).toBe('InMoot');
+		expect(mootCondition([condition('Ready', 'True')])).toBeUndefined();
+		expect(mootCondition(undefined)).toBeUndefined();
+	});
+	it('says the namespace Moot serves a crew that is in one', () => {
+		expect(mootLabel(moot('True', 'InMoot'))).toBe('The namespace Moot');
+	});
+	it('says a crew in a namespace with no Moot has its own door', () => {
+		expect(mootLabel(moot('False', 'Defaulted'))).toContain('the crew has its own door');
+	});
+	it('says nothing for a crew that is not served at a door, or one the operator has not assessed', () => {
+		expect(mootLabel(moot('False', 'DiscussionDisabled'))).toBe('');
+		expect(mootLabel(undefined)).toBe('');
 	});
 });

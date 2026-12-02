@@ -3,8 +3,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BearerToken } from '#lib/server/auth/bearer-token.js';
 import { runWithIdentity } from '#lib/server/auth/identity.js';
 
-const mocks = vi.hoisted(() => ({ getCrew: vi.fn() }));
+const mocks = vi.hoisted(() => ({ getCrew: vi.fn(), getMootDoorAddress: vi.fn(async () => '') }));
 vi.mock('#lib/server/k8s/kubemoot-crds.js', () => ({ getCrew: mocks.getCrew }));
+vi.mock('#lib/server/k8s/moot-door.js', async (original) => ({
+	...(await original<typeof import('#lib/server/k8s/moot-door.js')>()),
+	getMootDoorAddress: mocks.getMootDoorAddress
+}));
 vi.mock('#lib/server/scope.js', () => ({ guardNamespace: async () => null }));
 
 import { POST as control } from './[namespace]/[crew]/[conversationId]/[control]/+server';
@@ -22,6 +26,7 @@ beforeEach(() => {
 	fetchMock = vi.fn(async () => json({}));
 	vi.stubGlobal('fetch', fetchMock);
 	mocks.getCrew.mockReset().mockResolvedValue({});
+	mocks.getMootDoorAddress.mockReset().mockResolvedValue('');
 });
 afterEach(() => vi.unstubAllGlobals());
 
@@ -38,6 +43,16 @@ const callDelete = (query = '', headers: Record<string, string> = {}) =>
 			url: new URL(`https://d/x${query}`)
 		} as never)
 	) as Promise<Response>;
+
+describe('a namespace with a Moot', () => {
+	it('is acted on at the Moot door, with the crew named in the path', async () => {
+		mocks.getMootDoorAddress.mockResolvedValue('http://moot-door.ns.svc.cluster.local');
+		fetchMock.mockResolvedValue(json({ conversationId: 'c-1', action: 'stop', threads: [] }));
+		expect((await callControl('stop')).status).toBe(200);
+		const [url] = fetchMock.mock.calls[0];
+		expect(url).toBe('https://moot-door.ns.svc.cluster.local/api/v1/discussions/pilot/c-1/stop');
+	});
+});
 
 describe.each(['stop', 'pause', 'resume'])('%s a conversation', (action) => {
 	it('posts to the crew gateway with the caller token and returns its answer', async () => {
