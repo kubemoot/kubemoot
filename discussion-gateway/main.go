@@ -17,6 +17,7 @@ import (
 	natsclient "github.com/kubemoot/kubemoot/discussion-gateway/internal/nats"
 	"github.com/kubemoot/kubemoot/operator/pkg/httporigin"
 	"github.com/kubemoot/kubemoot/operator/pkg/identity"
+	"github.com/kubemoot/kubemoot/operator/pkg/mootstore"
 	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/kubernetes"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -75,6 +76,7 @@ func main() {
 	} else if signer != nil {
 		handler.WithPersonSigner(signer)
 	}
+	withMemoryStore(handler)
 	if os.Getenv(identity.EnvEnforce) == identity.EnvTrue {
 		// A door that verifies callers also knows its namespace's crews: an ask names one that
 		// exists, and the crew's own restriction narrows who may ask it.
@@ -219,4 +221,12 @@ func personSigner(getenv func(string) string, readFile func(string) ([]byte, err
 		return nil, err
 	}
 	return identity.NewPersonSigner(string(key), namespace, nil)
+}
+
+// withMemoryStore gives the door the Moot store the environment describes. An install that runs
+// none keeps no memory: memory views are empty and a memory erasure answers 503.
+func withMemoryStore(h *api.Handler) {
+	if store := mootstore.FromEnv(os.Getenv); store != nil {
+		h.WithMemoryStore(store)
+	}
 }

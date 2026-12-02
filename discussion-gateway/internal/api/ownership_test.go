@@ -37,6 +37,8 @@ type ownedSetup struct {
 	// kv holds the owner records, hist the history of the crew pilot's conversations.
 	kv   jetstream.KeyValue
 	hist jetstream.KeyValue
+	// store is the Moot store the gateway reads memory from and erases through.
+	store *fakeStore
 }
 
 func newOwnedSetup(t *testing.T, allowAnonymous bool) ownedSetup {
@@ -60,7 +62,8 @@ func newOwnedSetupOn(t *testing.T, nc *natsclient.Client, js jetstream.JetStream
 	if _, err := js.CreateObjectStore(ctx, jetstream.ObjectStoreConfig{Bucket: workspaceBucket}); err != nil {
 		t.Fatal(err)
 	}
-	return ownedSetup{srv: enforcingServer(t, nc, allowAnonymous), js: js, kv: kv, hist: hist}
+	store := newFakeStore()
+	return ownedSetup{srv: enforcingServer(t, nc, allowAnonymous, withStore(store)), js: js, kv: kv, hist: hist, store: store}
 }
 
 func (o ownedSetup) ask(t *testing.T, token, conversation string) int {

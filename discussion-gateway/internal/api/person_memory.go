@@ -2,12 +2,9 @@ package api
 
 import (
 	"context"
-	"errors"
 	"net/http"
 
-	"github.com/kubemoot/kubemoot/operator/pkg/crewmemory"
 	operatorscope "github.com/kubemoot/kubemoot/operator/pkg/crewscope"
-	"github.com/nats-io/nats.go/jetstream"
 
 	"github.com/kubemoot/kubemoot/discussion-gateway/internal/crewscope"
 )
@@ -30,12 +27,14 @@ type personMemoryErasure struct {
 }
 
 // erasePersonMemory answers DELETE /api/v1/discussions/{crew}/memory/person: it removes every
-// fact the crew kept about one person, by that person's key prefix, and nothing else. The
-// person is the verified caller, who may always erase their own. With principal=<id> an
-// operator who may delete the crew's conversations erases another person's, gives a reason in
-// the Kubemoot-Access-Reason header, and is audited. The id in the query is only a name for
-// the prefix to delete; it never grants anything, and a caller who is neither the person nor
-// an operator is answered as for a person with no facts.
+// fact kept about one person, by the prefix of that person's scope in the Moot store. A person's
+// scope belongs to the Moot, not to a crew, so this erases the person's facts for every crew of the
+// Moot, and the crew in the path only says which door the request came through. The person is the
+// verified caller, who may always erase their own. With principal=<id> an operator who may delete
+// the crew's conversations erases another person's, gives a reason in the Kubemoot-Access-Reason
+// header, and is audited. The id in the query is only a name for the scope to erase; it never grants
+// anything, and a caller who is neither the person nor an operator is answered as for a person with
+// no facts.
 func (h *Handler) erasePersonMemory(w http.ResponseWriter, r *http.Request) {
 	scope, ok := h.scopeFor(w, r.PathValue("crew"))
 	if !ok {
@@ -49,17 +48,47 @@ func (h *Handler) erasePersonMemory(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	js, ok := h.jetStreamFor(w)
-	if !ok {
+	store := h.storeOrRefuse(w)
+	if store == nil {
 		return
 	}
-	report := removePersonFacts(r.Context(), js, operatorscope.Scope{Namespace: scope.Namespace, Crew: scope.Crew}, target)
-	if report.Failed {
-		writeJSON(w, http.StatusInternalServerError, report)
+	erased, err := store.EraseScope(r.Context(), scopePerson, target)
+	if err != nil {
+		handlerLog.Error(err, "Could not erase a person's facts", "crew", scope.Crew)
+		writeJSON(w, http.StatusInternalServerError, personMemoryErasure{Failed: true})
 		return
 	}
-	handlerLog.Info("Erased the facts kept about a person", "crew", scope.Crew, "deleted", report.Deleted)
-	writeJSON(w, http.StatusOK, report)
+	handlerLog.Info("Erased the facts kept about a person", "crew", scope.Crew, "deleted", erased.Facts)
+	writeJSON(w, http.StatusOK, personMemoryErasure{Deleted: erased.Facts})
+}
+
+// exportPersonMemory answers GET /api/v1/memory/person/export with the verified caller's own
+// person-scope facts from the Moot store, for every crew of the Moot. Only the door may export a
+// person's scope, because only the door has authenticated the person. The person is always the
+// verified caller: nothing in the request names one.
+func (h *Handler) exportPersonMemory(w http.ResponseWriter, r *http.Request) {
+	person := h.memoryPerson(r)
+	if person == "" {
+		httpError(w, http.StatusForbidden, errNotAPerson)
+		return
+	}
+	store := h.storeOrRefuse(w)
+	if store == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), memoryReadTimeout)
+	defer cancel()
+	facts, err := store.Export(ctx, scopePerson, person)
+	if err != nil {
+		handlerLog.Error(err, "Could not export a person's facts")
+		httpError(w, http.StatusServiceUnavailable, "could not read the memory")
+		return
+	}
+	out := crewMemoryList{Facts: make([]crewMemoryFact, 0, len(facts))}
+	for _, f := range facts {
+		out.Facts = append(out.Facts, memoryFactOf(h.namespace, scopePerson, person, f))
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 // personToErase is the person whose facts the request erases, and false after answering a refusal.
@@ -82,62 +111,4 @@ func (h *Handler) personToErase(w http.ResponseWriter, r *http.Request, scope cr
 		return "", false
 	}
 	return asked, true
-}
-
-// removePersonFacts deletes every key under the person's prefix, then reads the prefix again:
-// a key that is still there is a failure, never a success.
-func removePersonFacts(
-	ctx context.Context, js jetstream.JetStream, scope operatorscope.Scope, id string,
-) personMemoryErasure {
-	prefix := scope.PersonMemoryPrefix(id)
-	if prefix == "" {
-		return personMemoryErasure{Failed: true}
-	}
-	kv, err := js.KeyValue(ctx, crewmemory.BucketOf(scope.Crew))
-	if errors.Is(err, jetstream.ErrBucketNotFound) {
-		return personMemoryErasure{}
-	}
-	if err != nil {
-		return personMemoryErasure{Failed: true}
-	}
-	deleted, err := deleteUnder(ctx, kv, prefix)
-	if err != nil {
-		handlerLog.Error(err, "Could not erase a person's facts", "crew", scope.Crew)
-		return personMemoryErasure{Deleted: deleted, Failed: true}
-	}
-	if left, err := keysUnder(ctx, kv, prefix); err != nil || len(left) > 0 {
-		return personMemoryErasure{Deleted: deleted, Failed: true}
-	}
-	return personMemoryErasure{Deleted: deleted}
-}
-
-// keysUnder lists the live keys that begin with prefix.
-func keysUnder(ctx context.Context, kv jetstream.KeyValue, prefix string) ([]string, error) {
-	lister, err := kv.ListKeysFiltered(ctx, prefix+">")
-	if err != nil {
-		return nil, err
-	}
-	var keys []string
-	for key := range lister.Keys() {
-		keys = append(keys, key)
-	}
-	return keys, nil
-}
-
-// deleteUnder purges every key that begins with prefix and returns how many it purged.
-func deleteUnder(ctx context.Context, kv jetstream.KeyValue, prefix string) (int, error) {
-	keys, err := keysUnder(ctx, kv, prefix)
-	if err != nil {
-		return 0, err
-	}
-	deleted := 0
-	var failed error
-	for _, key := range keys {
-		if err := kv.Purge(ctx, key); err != nil {
-			failed = err
-			continue
-		}
-		deleted++
-	}
-	return deleted, failed
 }

@@ -61,6 +61,9 @@ type Handler struct {
 	exposeLabel bool
 	// persons signs the assertion of who a turn is for; nil signs none.
 	persons *identity.PersonSigner
+	// memory is the Moot store, where every crew's, the Moot's and each person's facts live; nil when the
+	// install runs no store, which leaves memory views empty and memory erasure unavailable.
+	memory MemoryStore
 	// grants holds the tokens of callers whose verifier passes them to tools; nil keeps none.
 	grants      grants.Store
 	passIssuers map[string]struct{}
@@ -127,6 +130,7 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/discussions/{crew}/{conversationId}/resume", h.guard(h.controlHandler(resumeControl)))
 	mux.HandleFunc("GET /api/v1/discussions/{crew}/memory", h.guard(h.getCrewMemory))
 	mux.HandleFunc("GET /api/v1/discussions/{crew}/fitness-artifact", h.guard(h.getFitnessArtifact))
+	mux.HandleFunc("GET /api/v1/memory/person/export", h.guardMoot(h.exportPersonMemory))
 	mux.HandleFunc("DELETE /api/v1/discussions/{crew}/memory/person", h.guard(h.erasePersonMemory))
 	mux.HandleFunc("DELETE /api/v1/discussions/{crew}/{conversationId}", h.guard(h.deleteConversation))
 	mux.HandleFunc("PUT /api/v1/discussions/{crew}/{conversationId}/credential", h.guard(h.renewCredential))

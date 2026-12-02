@@ -15,5 +15,4 @@ var (
 	scheduledBucket     = testScope.ScheduledBucket()
 	agentStateBucket    = testScope.StateBucket()
 	workspaceBucket     = testScope.WorkspaceBucket()
-	memoryBucket        = testScope.MemoryBucket()
 )

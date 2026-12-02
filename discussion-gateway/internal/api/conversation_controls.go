@@ -196,7 +196,7 @@ func (h *Handler) deleteConversation(w http.ResponseWriter, r *http.Request) {
 		h.failedCheck(w, scope, err)
 		return
 	}
-	report := newEraser(js, scope, id).withCrews(crews).erase(ctx, threadIDs(threads))
+	report := newEraser(js, scope, id).withCrews(crews).withStore(h.memory).erase(ctx, threadIDs(threads))
 	h.requests.forget(id)
 	answerErasure(w, scope, id, report)
 }

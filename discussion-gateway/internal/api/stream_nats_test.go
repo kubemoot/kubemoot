@@ -119,10 +119,14 @@ func readStream(t *testing.T, srv *httptest.Server, path string, header http.Hea
 	return lines
 }
 
-func gatewayServer(t *testing.T, nc *natsclient.Client) *httptest.Server {
+func gatewayServer(t *testing.T, nc *natsclient.Client, opts ...func(*Handler)) *httptest.Server {
 	t.Helper()
 	mux := http.NewServeMux()
-	NewHandler(nc, "ns").RegisterRoutes(mux)
+	h := NewHandler(nc, "ns")
+	for _, opt := range opts {
+		opt(h)
+	}
+	h.RegisterRoutes(mux)
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 	return srv

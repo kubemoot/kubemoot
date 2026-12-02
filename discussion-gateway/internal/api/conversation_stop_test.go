@@ -61,7 +61,7 @@ func coordinatorThatStops(t *testing.T, js jetstream.JetStream) {
 // the seed asked was taken by a coordinator and, with its thread open or closed, is no longer queued.
 func (c controlSetup) seedAnswered(t *testing.T, open bool) {
 	t.Helper()
-	c.seed(t, tokenAlice, convCtl, threadCtl, objectName, factKey, open)
+	c.seed(t, tokenAlice, convCtl, threadCtl, objectName, open)
 	stream, err := c.js.Stream(context.Background(), requestStream)
 	if err != nil {
 		t.Fatal(err)
