@@ -289,7 +289,11 @@ func TestAMootsStoreBindsTheAssetsTheOperatorMade(t *testing.T) {
 	}
 	kp, _ := jwt.ParseDecoratedNKey(creds)
 	seed, _ := kp.Seed()
-	nc, err := nats.Connect(b.srv.URL, nats.UserJWTAndSeed(tok, string(seed)), nats.CustomInboxPrefix(mesh.MootStoreInboxPrefix))
+	violations := make(chan string, 16)
+	nc, err := nats.Connect(b.srv.URL, nats.UserJWTAndSeed(tok, string(seed)),
+		nats.CustomInboxPrefix(mesh.MootStoreInboxPrefix), nats.ErrorHandler(func(_ *nats.Conn, _ *nats.Subscription, e error) {
+			violations <- e.Error()
+		}))
 	if err != nil {
 		t.Fatalf("the store credential connects: %v", err)
 	}
@@ -303,6 +307,15 @@ func TestAMootsStoreBindsTheAssetsTheOperatorMade(t *testing.T) {
 	if _, err = js.StreamInfo("mootstore_audit"); err != nil {
 		t.Errorf("the store reads the audit stream: %v", err)
 	}
+	// A read of a stream's messages is a pull consumer and a fetch on it: both are the store's to make.
+	if sub, perr := js.PullSubscribe("mootstore.turns.>", "", nats.BindStream("mootstore_turns")); perr == nil {
+		_, _ = sub.Fetch(1, nats.MaxWait(300*time.Millisecond))
+	}
+	select {
+	case v := <-violations:
+		t.Errorf("the store's read of a stream was refused: %s", v)
+	default:
+	}
 	if _, err = js.AddStream(&nats.StreamConfig{Name: "mootstore_fit_other", Subjects: []string{"mootstore.fit.other.>"}}); err == nil {
 		t.Error("the store created a stream")
 	}
@@ -311,5 +324,41 @@ func TestAMootsStoreBindsTheAssetsTheOperatorMade(t *testing.T) {
 	}
 	if _, err = js.KeyValue("kubemoot_conversation_owners"); err == nil {
 		t.Error("the store reached the namespace's owners bucket")
+	}
+}
+
+// Only the NATS backend, or none named, is a store the operator makes assets for.
+func TestOnlyTheNATSBackendKeepsAStoreTheOperatorMakes(t *testing.T) {
+	cases := map[string]struct {
+		moot *kubemootv1alpha1.Moot
+		want bool
+	}{
+		"no store section": {&kubemootv1alpha1.Moot{}, true},
+		"no backend":       {&kubemootv1alpha1.Moot{Spec: kubemootv1alpha1.MootSpec{Store: &kubemootv1alpha1.MootStore{}}}, true},
+		"nats": {&kubemootv1alpha1.Moot{Spec: kubemootv1alpha1.MootSpec{
+			Store: &kubemootv1alpha1.MootStore{Backend: kubemootv1alpha1.MootStoreBackendNATS}}}, true},
+		"another backend": {&kubemootv1alpha1.Moot{Spec: kubemootv1alpha1.MootSpec{
+			Store: &kubemootv1alpha1.MootStore{Backend: "postgres"}}}, false},
+	}
+	for name, c := range cases {
+		if got := mootKeepsStore(c.moot); got != c.want {
+			t.Errorf("%s: %v, want %v", name, got, c.want)
+		}
+	}
+}
+
+// The store's credential goes when its Moot goes or the Moot keeps its store elsewhere.
+func TestTheStoreCredentialGoesWithItsMoot(t *testing.T) {
+	moot := &kubemootv1alpha1.Moot{ObjectMeta: metav1.ObjectMeta{Name: kubemootv1alpha1.MootName, Namespace: busTeam}}
+	b := newBusRig(t, teamNamespace(), moot, teamCrew(busAlpha))
+	b.reconcile(t)
+	b.secret(t, busOpNS, MootStoreSecretName(busTeam))
+	if err := b.kc.Delete(context.Background(), moot); err != nil {
+		t.Fatal(err)
+	}
+	b.reconcile(t)
+	if err := b.kc.Get(context.Background(), types.NamespacedName{Namespace: busOpNS, Name: MootStoreSecretName(busTeam)},
+		&corev1.Secret{}); err == nil {
+		t.Error("the credential of a Moot that is gone is still there")
 	}
 }

@@ -114,16 +114,16 @@ func (m *Manager) EnsureCreds(ctx context.Context, u ComponentUser) (bool, error
 	if err2 != nil {
 		return false, err2
 	}
-	superseded := m.supersededUser(&cur, u)
-	if err = m.writeSecret(ctx, &cur, key, u, creds); err != nil {
-		return true, err
-	}
 	// A user whose permissions changed is revoked at once: its old credential holds grants the profile no longer
-	// names (a crew that was removed from a door's list) and would otherwise stay valid until it expires.
-	if superseded != "" {
-		return true, m.Revoke(ctx, u.Account, superseded)
+	// names (a crew that was removed from a door's list) and would otherwise stay valid until it expires. The
+	// revocation comes before the new Secret is written: it is idempotent, and a failure leaves the old Secret and
+	// its profile, so the next call finds the same superseded user and tries again.
+	if superseded := m.supersededUser(&cur, u); superseded != "" {
+		if err = m.Revoke(ctx, u.Account, superseded); err != nil {
+			return false, err
+		}
 	}
-	return true, nil
+	return true, m.writeSecret(ctx, &cur, key, u, creds)
 }
 
 // supersededUser is the public key of the user in the existing Secret when the new profile replaces it with different

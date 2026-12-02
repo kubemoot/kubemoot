@@ -38,7 +38,7 @@ func TestSettingsAreRead(t *testing.T) {
 	s, err := config.FromEnv(env(map[string]string{
 		config.EnvPeople: "true", config.EnvVectorDim: "1024", config.EnvConversationRetention: "720h",
 		config.EnvMaxFacts:      "99",
-		config.EnvMinSimilarity: "0.4", config.EnvNATSPrefix: "acme", config.EnvTLSCertFile: "/c",
+		config.EnvMinSimilarity: "0.4", config.EnvTLSCertFile: "/c",
 		config.EnvTLSKeyFile: "/k",
 	}), files(goodFiles))
 	if err != nil {
@@ -46,7 +46,7 @@ func TestSettingsAreRead(t *testing.T) {
 	}
 	if !s.Store.People || s.Store.VectorDim != 1024 || s.Store.ConversationRetention != 720*time.Hour ||
 		s.Store.MaxFacts != 99 ||
-		s.Store.MinSimilarity != 0.4 || s.NATSPrefix != "acme" {
+		s.Store.MinSimilarity != 0.4 {
 		t.Fatalf("settings: %+v", s)
 	}
 }

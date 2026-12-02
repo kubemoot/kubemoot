@@ -41,7 +41,8 @@ const DefaultPrefix = bus.MootStorePrefix
 // Options are the deployment choices of the NATS store.
 type Options struct {
 	// Prefix isolates one store's buckets, streams and subjects from another's
-	// in the same account. Empty means DefaultPrefix.
+	// in the same account. Empty means DefaultPrefix, the one the operator makes assets for
+	// and grants (a store in Bind mode has no other).
 	Prefix string
 	// Memory selects memory storage (tests). Default is file storage.
 	Memory bool
