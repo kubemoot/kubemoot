@@ -246,6 +246,15 @@ function notReadyText(status: StatusLike | undefined, fallback = 'Not Ready'): s
  * One state per resource: ready is healthy (or whatever `whenReady` says), a failure phase is down,
  * anything else is degraded, with the operator's own words for why.
  */
+/**
+ * What a namespaced resource is, with its namespace: two namespaces can hold resources of one
+ * name, and a person must tell their lines apart.
+ */
+export function resourceSubject(noun: string, item: Named): string {
+	const ns = item.metadata.namespace;
+	return ns ? `${noun} ${item.metadata.name} in ${ns}` : `${noun} ${item.metadata.name}`;
+}
+
 function judgeResources<T extends Named>(
 	items: readonly T[],
 	noun: string,
@@ -256,7 +265,7 @@ function judgeResources<T extends Named>(
 		const health = readyHealth(item.status);
 		if (health === 'healthy') return whenReady(item);
 		const link = detailLink(route, item.metadata.name, item.metadata.namespace);
-		return problem(health, `${noun} ${item.metadata.name}`, notReadyText(item.status), link, { noun, name: item.metadata.name, path: route });
+		return problem(health, resourceSubject(noun, item), notReadyText(item.status), link, { noun, name: item.metadata.name, path: route });
 	});
 }
 
@@ -283,7 +292,7 @@ function replicasShort(s: MCPServer): Judged {
 	const available = s.status?.availableReplicas ?? s.status?.replicas ?? 0;
 	if (wanted <= 0 || available >= wanted) return OK;
 	const link = detailLink('/mcpservers', s.metadata.name, s.metadata.namespace);
-	return problem('degraded', `MCP server ${s.metadata.name}`, `Ready, but ${available} of ${wanted} replicas available`, link, { noun: 'MCP server', name: s.metadata.name, path: '/mcpservers' });
+	return problem('degraded', resourceSubject('MCP server', s), `Ready, but ${available} of ${wanted} replicas available`, link, { noun: 'MCP server', name: s.metadata.name, path: '/mcpservers' });
 }
 
 /** Accelerator memory in use per model server that reports its total. Servers that do not report it get no bar. */

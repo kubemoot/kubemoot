@@ -15,7 +15,7 @@
 	<section class="attention" aria-labelledby="attention-title" data-testid="needs-attention">
 		<h2 id="attention-title">Needs attention <span class="count">{findings.length}</span></h2>
 		<ul>
-			{#each findings as f (f.subject + f.problem)}
+			{#each findings as f (`${f.subject}|${f.problem}|${linkHref(f.link, resolve('/'))}`)}
 				<li>
 					<a href={linkHref(f.link, resolve('/'))}>
 						<HealthBadge health={f.health} />
