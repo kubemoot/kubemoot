@@ -89,3 +89,52 @@ func TestFromEnvBuildsAClientOnlyWhenTheInstallRunsAStore(t *testing.T) {
 		t.Fatalf("client %+v", c)
 	}
 }
+
+func TestExportAndErasureSpeakTheStoresAPI(t *testing.T) {
+	var seen []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		raw, _ := json.Marshal(body)
+		seen = append(seen, r.URL.Path+" "+string(raw))
+		if r.URL.Path == "/v1/memory/export" {
+			_, _ = w.Write([]byte(`{"facts":[{"id":"a/b","text":"t","attributes":{"topic":"a","key":"b"},"scope":"crew"}]}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"conversations":1,"facts":2,"sourcesDropped":3}`))
+	}))
+	defer srv.Close()
+	c := New(srv.URL, "team-a", tokenFile(t))
+	facts, err := c.Export(context.Background(), ScopeCrew, crewName)
+	if err != nil || len(facts) != 1 || facts[0].Attributes["topic"] != "a" {
+		t.Fatalf("export: %v %v", facts, err)
+	}
+	if _, err := c.Export(context.Background(), ScopeMoot, ""); err != nil {
+		t.Fatal(err)
+	}
+	for _, call := range []func() (Erased, error){
+		func() (Erased, error) { return c.EraseScope(context.Background(), ScopePerson, "p1") },
+		func() (Erased, error) { return c.EraseConversation(context.Background(), "c1") },
+		func() (Erased, error) { return c.ErasePrincipal(context.Background(), "p1") },
+	} {
+		got, err := call()
+		if err != nil || got != (Erased{Conversations: 1, Facts: 2, SourcesDropped: 3}) {
+			t.Fatalf("erase: %+v %v", got, err)
+		}
+	}
+	want := []string{
+		`/v1/memory/export {"scope":{"ref":"scout","scope":"crew"}}`,
+		`/v1/memory/export {"scope":{"scope":"moot"}}`,
+		`/v1/erase/scope {"scope":{"ref":"p1","scope":"person"}}`,
+		`/v1/erase/conversation {"id":"c1"}`,
+		`/v1/erase/principal {"principal":"p1"}`,
+	}
+	if len(seen) != len(want) {
+		t.Fatalf("requests %v", seen)
+	}
+	for i := range want {
+		if seen[i] != want[i] {
+			t.Errorf("request %d: %s, want %s", i, seen[i], want[i])
+		}
+	}
+}

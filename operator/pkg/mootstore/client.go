@@ -8,10 +8,11 @@ You may obtain a copy of the License at
     http://www.apache.org/licenses/LICENSE-2.0
 */
 
-// Package mootstore is the operator's client of the Moot store's API: what a retiring crew
-// leaves behind is moved to the Moot, and the rest of its scope is forgotten. It speaks the
-// store's JSON over POST with the operator's projected ServiceAccount token, read on every
-// request because the kubelet rotates it.
+// Package mootstore is the Moot-wide components' client of the Moot store's API (the operator and
+// the discussion gateway): a retiring crew's facts are moved to the Moot, a scope is exported or
+// erased, a conversation or a person is erased. It speaks the store's JSON over POST with the
+// caller's projected ServiceAccount token, read on every request because the kubelet rotates it.
+// The agent runtime has its own client (Java) for recall and write.
 package mootstore
 
 import (
@@ -33,6 +34,9 @@ const (
 	EnvNamespace = "MOOT_STORE_NAMESPACE"
 	EnvTokenFile = "MOOT_STORE_TOKEN_FILE"
 )
+
+// Audience is the audience of the projected ServiceAccount token every caller presents.
+const Audience = "kubemoot-moot-store"
 
 // DefaultTokenFile is where the chart projects the operator's token for the store.
 const DefaultTokenFile = "/var/run/secrets/kubemoot-moot-store/token"
@@ -92,7 +96,65 @@ func (c *Client) Promote(ctx context.Context, crew string) (int, error) {
 // EraseCrew forgets what is left of the crew's scope, such as a fact past its retention that the
 // promotion did not move.
 func (c *Client) EraseCrew(ctx context.Context, crew string) error {
-	return c.post(ctx, "/v1/erase/scope", map[string]scope{"scope": {Scope: "crew", Ref: crew}}, &struct{}{})
+	_, err := c.EraseScope(ctx, ScopeCrew, crew)
+	return err
+}
+
+// The memory scopes: the Moot's, a crew's and a person's.
+const (
+	ScopeMoot   = "moot"
+	ScopeCrew   = "crew"
+	ScopePerson = "person"
+)
+
+// Fact is one live fact as the store exports it. It carries no sources and no vector.
+type Fact struct {
+	ID         string            `json:"id"`
+	Text       string            `json:"text"`
+	Attributes map[string]string `json:"attributes"`
+	Scope      string            `json:"scope"`
+	CreatedAt  time.Time         `json:"createdAt"`
+	UpdatedAt  time.Time         `json:"updatedAt"`
+	UsedAt     time.Time         `json:"usedAt"`
+}
+
+// Erased says what an erasure removed: facts deleted, and links removed from facts that survive.
+type Erased struct {
+	Conversations  int `json:"conversations"`
+	Facts          int `json:"facts"`
+	SourcesDropped int `json:"sourcesDropped"`
+}
+
+// Export returns every live fact of one scope, oldest first. A person's scope is the gateway's
+// alone to export: the store refuses it for the operator.
+func (c *Client) Export(ctx context.Context, kind, ref string) ([]Fact, error) {
+	var out struct {
+		Facts []Fact `json:"facts"`
+	}
+	err := c.post(ctx, "/v1/memory/export", map[string]scope{"scope": {Scope: kind, Ref: ref}}, &out)
+	return out.Facts, err
+}
+
+// EraseScope deletes every fact of one scope by its prefix and follows no source into another.
+func (c *Client) EraseScope(ctx context.Context, kind, ref string) (Erased, error) {
+	var out Erased
+	err := c.post(ctx, "/v1/erase/scope", map[string]scope{"scope": {Scope: kind, Ref: ref}}, &out)
+	return out, err
+}
+
+// EraseConversation removes a conversation and the facts only it produced.
+func (c *Client) EraseConversation(ctx context.Context, id string) (Erased, error) {
+	var out Erased
+	err := c.post(ctx, "/v1/erase/conversation", map[string]string{"id": id}, &out)
+	return out, err
+}
+
+// ErasePrincipal removes everything derived from a person: conversations, person facts, facts only
+// they produced, and their link from facts others also produced.
+func (c *Client) ErasePrincipal(ctx context.Context, principal string) (Erased, error) {
+	var out Erased
+	err := c.post(ctx, "/v1/erase/principal", map[string]string{"principal": principal}, &out)
+	return out, err
 }
 
 func (c *Client) post(ctx context.Context, path string, body, into any) error {
