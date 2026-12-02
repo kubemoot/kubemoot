@@ -69,6 +69,12 @@ func main() {
 	handler := api.NewHandler(nc, namespace).AllowOrigins(origins).EndStreamsOn(ctx).
 		WithAccess(settings.Authenticator, settings.Authorizer).
 		ExposeLabel(exposesLabel(os.Getenv))
+	if signer, err := personSigner(os.Getenv, os.ReadFile, namespace); err != nil {
+		log.Error(err, "Cannot read the Moot's person assertion key; refusing to serve without it")
+		os.Exit(1)
+	} else if signer != nil {
+		handler.WithPersonSigner(signer)
+	}
 	if os.Getenv(identity.EnvEnforce) == identity.EnvTrue {
 		// A door that verifies callers also knows its namespace's crews: an ask names one that
 		// exists, and the crew's own restriction narrows who may ask it.
@@ -196,4 +202,21 @@ func shutdownLease(ctx context.Context, srv *http.Server, log logr.Logger) {
 // caller's label on the questions it queues. Only the exact value "true" turns it on.
 func exposesLabel(getenv func(string) string) bool {
 	return getenv(identity.EnvExposeLabel) == identity.EnvTrue
+}
+
+// personSigner is the door's signer of person assertions, built from the key file the operator
+// mounts. It is nil when the environment names no file (a crew's own door, or an install with no
+// Moot store), and an error when it names one that cannot be used: a door meant to sign must not
+// serve as if it did not.
+func personSigner(getenv func(string) string, readFile func(string) ([]byte, error), namespace string,
+) (*identity.PersonSigner, error) {
+	path := getenv(identity.EnvPersonKeyFile)
+	if path == "" {
+		return nil, nil
+	}
+	key, err := readFile(path)
+	if err != nil {
+		return nil, err
+	}
+	return identity.NewPersonSigner(string(key), namespace, nil)
 }

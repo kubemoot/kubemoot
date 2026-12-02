@@ -59,6 +59,8 @@ type Handler struct {
 	// exposeLabel stamps a Kubernetes caller's user name on the queued principal, for a crew that
 	// tells its agents who is asking.
 	exposeLabel bool
+	// persons signs the assertion of who a turn is for; nil signs none.
+	persons *identity.PersonSigner
 	// grants holds the tokens of callers whose verifier passes them to tools; nil keeps none.
 	grants      grants.Store
 	passIssuers map[string]struct{}
@@ -274,7 +276,7 @@ func (h *Handler) queueDiscussion(
 		UseTools:       true,
 		TimeZone:       askerZone(req.TimeZone),
 		LocalDateTime:  req.LocalDateTime,
-		Principal:      h.principalOf(r),
+		Principal:      h.principalOf(r, conversationID),
 	})
 
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)

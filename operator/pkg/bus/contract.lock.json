@@ -2220,6 +2220,9 @@
     "principal.json#": {
       "type": "object"
     },
+    "principal.json#/assertion": {
+      "type": "string"
+    },
     "principal.json#/displayName": {
       "type": "string"
     },
