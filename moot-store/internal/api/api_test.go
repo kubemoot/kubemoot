@@ -175,7 +175,7 @@ func TestAuthentication(t *testing.T) {
 		t.Fatalf("liveness needs no token: %d", got)
 	}
 	if got, out := f.send(tokAlpha, "GET", "/v1/capabilities", nil); got != http.StatusOK ||
-		out["vectorDim"] != float64(3) {
+		out["vectorDim"] != float64(3) || out["people"] != true {
 		t.Fatalf("capabilities: %d %v", got, out)
 	}
 }

@@ -212,7 +212,7 @@ func (s *Store) now() time.Time { return s.cfg.Clock() }
 
 // Capabilities declares word-overlap recall.
 func (s *Store) Capabilities() store.Capabilities {
-	return store.Capabilities{SemanticRecall: false, VectorDim: s.cfg.VectorDim}
+	return store.Capabilities{SemanticRecall: false, VectorDim: s.cfg.VectorDim, People: s.cfg.People}
 }
 
 // Close closes the connection.

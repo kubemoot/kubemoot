@@ -72,7 +72,8 @@ func (h *Handler) capabilities(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c := h.store.Capabilities()
-	writeJSON(w, http.StatusOK, capabilitiesResponse{SemanticRecall: c.SemanticRecall, VectorDim: c.VectorDim})
+	writeJSON(w, http.StatusOK,
+		capabilitiesResponse{SemanticRecall: c.SemanticRecall, VectorDim: c.VectorDim, People: c.People})
 }
 
 // authenticate verifies the caller or answers the request itself.

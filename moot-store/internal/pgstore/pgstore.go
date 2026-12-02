@@ -101,7 +101,7 @@ func (s *Store) pinDimension(ctx context.Context) error {
 
 // Capabilities declares vector recall.
 func (s *Store) Capabilities() store.Capabilities {
-	return store.Capabilities{SemanticRecall: true, VectorDim: s.cfg.VectorDim}
+	return store.Capabilities{SemanticRecall: true, VectorDim: s.cfg.VectorDim, People: s.cfg.People}
 }
 
 // Close closes the pool.
