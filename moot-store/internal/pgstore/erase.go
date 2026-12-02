@@ -105,6 +105,29 @@ func (s *Store) dropPrincipalSources(ctx context.Context, q *db.Queries, h strin
 	return settle(ctx, q, dropped, rep)
 }
 
+// EraseScope deletes every fact of the scope, in one transaction; the sources go with them.
+func (s *Store) EraseScope(ctx context.Context, ref store.ScopeRef) (store.EraseReport, error) {
+	var rep store.EraseReport
+	if err := store.ValidateScope(ref); err != nil {
+		return rep, err
+	}
+	sc := s.scope(ref)
+	err := s.serializable(ctx, func(q *db.Queries) error {
+		rep = store.EraseReport{}
+		n, err := q.DeleteScope(ctx, db.DeleteScopeParams{Scope: sc.scope, ScopeRef: sc.ref})
+		if err != nil {
+			return err
+		}
+		rep.Facts = int(n)
+		e := store.AuditEntry{Action: "erase.scope", Objects: []string{store.ScopeObject(ref)}}
+		if ref.Scope == store.ScopePerson {
+			e.Principal = ref.Ref
+		}
+		return s.appendAudit(ctx, q, e)
+	})
+	return rep, err
+}
+
 // Sweep deletes what is past its retention. The database keeps its own
 // indexes consistent, so nothing needs repair.
 func (s *Store) Sweep(ctx context.Context) (store.SweepReport, error) {

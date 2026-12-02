@@ -414,6 +414,33 @@ func (s *Store) mergeOrReplace(ctx context.Context, nk string, f factRec, replac
 	return true, nil
 }
 
+// Export returns the scope's live facts, oldest first, without sources or vectors.
+func (s *Store) Export(ctx context.Context, ref store.ScopeRef) ([]store.StoredFact, error) {
+	if err := store.ValidateScope(ref); err != nil {
+		return nil, err
+	}
+	fs := s.scopeOf(ref)
+	kv, err := s.existingBucket(ctx, fs)
+	if errors.Is(err, store.ErrNotFound) {
+		return []store.StoredFact{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	facts, err := s.liveFacts(ctx, kv, fs)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]store.StoredFact, 0, len(facts))
+	for _, r := range facts {
+		sf := r.stored(ref.Scope)
+		sf.Sources = nil
+		out = append(out, sf)
+	}
+	store.SortExport(out)
+	return out, nil
+}
+
 // Unembedded lists live facts that have no vector, oldest first.
 func (s *Store) Unembedded(ctx context.Context, limit int) ([]store.Pending, error) {
 	type found struct {

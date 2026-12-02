@@ -237,7 +237,14 @@ type Memory interface {
 	// a fact past its retention.
 	Recall(ctx context.Context, ref ScopeRef, q RecallQuery) ([]Hit, error)
 	// PromoteCrew moves every fact of a retiring crew to the Moot, keeping provenance.
+	// Only the crew's scope moves: no person's scope is read, so nothing a person
+	// asked to be remembered is promoted. The crew's scope is empty afterwards.
 	PromoteCrew(ctx context.Context, crew string) (int, error)
+	// Export returns every live fact of one scope, oldest first, with no sources
+	// and no vectors: the pseudonymous links stay in the store. A scope names
+	// exactly its own facts, so exporting a person's scope never includes
+	// another person's, the Moot's or a crew's.
+	Export(ctx context.Context, ref ScopeRef) ([]StoredFact, error)
 	// Unembedded lists up to limit facts stored without a vector, oldest first.
 	// A reindexer embeds them through the model servers and calls SetVector.
 	Unembedded(ctx context.Context, limit int) ([]Pending, error)
@@ -313,10 +320,17 @@ type EraseReport struct {
 }
 
 // Erasure reaches everything derived from a person or a conversation,
-// including facts promoted to the Moot or a crew. Each writes one audit entry.
+// including facts promoted to the Moot or a crew, and forgets a whole scope
+// on request. Each writes one audit entry.
 // A fact two people produced survives one person's erasure with that person's
 // link removed; a fact with no recorded source cannot be reached.
 type Erasure interface {
 	EraseConversation(ctx context.Context, id string) (EraseReport, error)
 	ErasePrincipal(ctx context.Context, principal string) (EraseReport, error)
+	// EraseScope deletes every fact of one scope, whatever its sources, even one
+	// past its retention that no sweep has removed: it is erasure by prefix. It
+	// forgets the Moot's, a crew's or one person's scope and nothing outside it.
+	// It does not follow sources into other scopes (ErasePrincipal does). The
+	// audit entry names the scope and, for a person, their keyed hash.
+	EraseScope(ctx context.Context, ref ScopeRef) (EraseReport, error)
 }
