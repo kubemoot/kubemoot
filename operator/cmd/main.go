@@ -50,7 +50,7 @@ import (
 	aiv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
 	"github.com/kubemoot/kubemoot/operator/internal/busacct"
 	"github.com/kubemoot/kubemoot/operator/internal/controller"
-	"github.com/kubemoot/kubemoot/operator/internal/mootstore"
+	"github.com/kubemoot/kubemoot/operator/pkg/mootstore"
 	kubemootnats "github.com/kubemoot/kubemoot/operator/internal/nats"
 	"github.com/kubemoot/kubemoot/operator/internal/netpol"
 	"github.com/kubemoot/kubemoot/operator/internal/notifications"
