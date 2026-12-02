@@ -14,6 +14,7 @@ vi.mock('#lib/server/k8s/index.js', () => ({ getCrewFitnessSuite: mocks.getCrewF
 import { BearerToken } from '#lib/server/auth/bearer-token.js';
 import { runWithIdentity } from '#lib/server/auth/identity.js';
 import { GET as memoryGET } from './kubemoot/crew-memory/+server';
+import { GET as personGET } from './kubemoot/crew-memory/person/+server';
 import { GET as scoresGET } from './kubemoot/crewfitnesssuites/[namespace]/[name]/scores/+server';
 import { GET as iterationsGET } from './kubemoot/crewfitnesssuites/[namespace]/[name]/iterations/+server';
 import { GET as transcriptGET } from './kubemoot/crewfitnesssuites/[namespace]/[name]/transcript/+server';
@@ -34,6 +35,38 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
+describe('GET /api/kubemoot/crew-memory/person', () => {
+	const path = '/api/kubemoot/crew-memory/person?crew=pilot&namespace=team-a';
+
+	it("downloads the caller's own facts from the door's person export as a JSON file", async () => {
+		mocks.fetch.mockResolvedValue(json({ facts: [{ id: 'a/b', text: 'mine' }] }));
+		const res = await asCaller(personGET, { url: urlOf(path) });
+		expect(res.status).toBe(200);
+		expect(res.headers.get('Content-Disposition')).toContain('my-memory.json');
+		expect(res.headers.get('Cache-Control')).toBe('no-store');
+		expect(await res.json()).toEqual({ facts: [{ id: 'a/b', text: 'mine' }] });
+		const [url, init] = mocks.fetch.mock.calls[0];
+		expect(url).toContain('/api/v1/memory/person/export');
+		expect(init.headers.Authorization).toBe('Bearer callers-token');
+	});
+
+	it.each(['/api/kubemoot/crew-memory/person?namespace=team-a', '/api/kubemoot/crew-memory/person?crew=pilot', '/api/kubemoot/crew-memory/person?crew=P%20x&namespace=team-a'])(
+		'refuses %s with 400 and calls no door',
+		async (bad) => {
+			expect((await asCaller(personGET, { url: urlOf(bad) })).status).toBe(400);
+			expect(mocks.fetch).not.toHaveBeenCalled();
+		}
+	);
+
+	it("relays the door's refusal, and asks nobody who is not signed in", async () => {
+		mocks.fetch.mockResolvedValue(json({ error: 'not a person' }, 403));
+		expect((await asCaller(personGET, { url: urlOf(path) })).status).toBe(403);
+		mocks.fetch.mockClear();
+		expect((await anonymous(personGET, { url: urlOf(path) })).status).toBe(401);
+		expect(mocks.fetch).not.toHaveBeenCalled();
+	});
+});
+
 describe('GET /api/kubemoot/crew-memory', () => {
 	const fact = { topic: 'ports', key: 'api', value: '8080', learnedBy: 'scout', learnedAt: '2026-12-01T00:00:00Z' };
 
@@ -44,12 +77,19 @@ describe('GET /api/kubemoot/crew-memory', () => {
 		expect(await res.json()).toEqual({
 			namespace: 'team-a',
 			crew: 'pilot',
-			facts: [{ namespace: 'team-a', crew: 'pilot', ...fact, usedAt: fact.learnedAt }]
+			facts: [{ namespace: 'team-a', crew: 'pilot', scope: 'crew', ...fact, usedAt: fact.learnedAt }]
 		});
 		const [url, init] = mocks.fetch.mock.calls[0];
 		expect(url).toContain('pilot-discussion.team-a.svc');
 		expect(url).toContain('/api/v1/discussions/pilot/memory');
 		expect(init.headers.Authorization).toBe('Bearer callers-token');
+	});
+
+	it("keeps the scope of each fact: the Moot's belongs to no crew, a person's stays a person's", async () => {
+		mocks.fetch.mockResolvedValue(json({ facts: [{ ...fact, scope: 'moot' }, { ...fact, key: 'p', scope: 'person' }, { ...fact, key: 'x', scope: 'bogus' }] }));
+		const res = await asCaller(memoryGET, { url: urlOf('/api/kubemoot/crew-memory?crew=pilot&namespace=team-a') });
+		const facts = (await res.json()).facts as { scope: string; crew: string }[];
+		expect(facts.map((f) => [f.scope, f.crew])).toEqual([['moot', ''], ['person', 'pilot'], ['crew', 'pilot']]);
 	});
 
 	it.each([

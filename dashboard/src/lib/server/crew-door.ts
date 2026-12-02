@@ -8,6 +8,8 @@ import { callGateway, notSignedIn, refusal, relayRefusal } from './gateway.js';
 /** The routes of a crew's door the dashboard reads stored data from. */
 export const doorPath = {
 	memory: (crew: string): string => `/api/v1/discussions/${encodeURIComponent(crew)}/memory`,
+	/** The caller's own person-scope facts, from every crew of the Moot. */
+	personMemory: '/api/v1/memory/person/export',
 	workspace: (crew: string, key: string): string => `/api/v1/discussions/${encodeURIComponent(crew)}/workspace?key=${encodeURIComponent(key)}`,
 	fitnessArtifact: (crew: string, key: string): string =>
 		`/api/v1/discussions/${encodeURIComponent(crew)}/fitness-artifact?key=${encodeURIComponent(key)}`

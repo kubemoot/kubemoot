@@ -10,11 +10,13 @@
 		endpoint: string;
 		/** Whether the crew holds any facts; with none there is nothing to export. */
 		hasFacts: boolean;
+		/** Which scope is exported: the crew's own, or the Moot's shared facts. */
+		memoryScope?: 'crew' | 'moot';
 		/** Replaceable so a test can answer without a network. */
 		fetchFn?: typeof fetch;
 	}
 
-	let { scope, endpoint, hasFacts, fetchFn = fetch }: Props = $props();
+	let { scope, endpoint, hasFacts, memoryScope = 'crew', fetchFn = fetch }: Props = $props();
 
 	let report = $state<MemoryExportReport | null>(null);
 
@@ -23,7 +25,7 @@
 		const current = scope;
 		report = null;
 		if (!hasFacts) return;
-		fetchExportReport(fetchFn, endpoint, current)
+		fetchExportReport(fetchFn, endpoint, current, memoryScope)
 			.then((r) => {
 				if (current === scope) report = r;
 			})
@@ -32,13 +34,14 @@
 			});
 	});
 
+	const tip = $derived(memoryScope === 'moot' ? ACTIONS.exportMootMemory : ACTIONS.exportMemory);
 	const leftOutNote = $derived(report && report.leftOut.length > 0 ? exportSummary(report) : null);
 </script>
 
 <div class="export">
 	{#if leftOutNote}<span class="note">{leftOutNote}</span>{/if}
 	{#if hasFacts}
-		<a class="button" href={`${endpoint}?${exportQuery(scope, { report: false })}`} download={exportFileName(scope)} use:tooltip={ACTIONS.exportMemory}>Export</a>
+		<a class="button" href={`${endpoint}?${exportQuery(scope, { report: false, memoryScope })}`} download={exportFileName(scope, memoryScope)} use:tooltip={tip}>{memoryScope === 'moot' ? 'Export Moot' : 'Export'}</a>
 	{:else}
 		<!-- aria-disabled, not disabled: a disabled button gets no hover or focus, so its reason could not show. -->
 		<button type="button" class="disabled" aria-disabled="true" use:tooltip={ACTIONS.exportMemoryEmpty} onclick={(e) => e.preventDefault()}>Export</button>

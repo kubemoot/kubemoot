@@ -8,7 +8,6 @@
 //   kubemoot.discuss.<ns>.<crew>.<channel>.<thread>   discussion messages
 //   kubemoot.chat.<ns>.<agent>                         chat events
 //   <ns>.<agent>                                       kubemoot_agent_state key
-//   <ns>.<crew>.<topic>.<key>                          kubemoot_crew_memory key
 //   <ns>/<crew>/<thread>/<agent>/<signal>-<uuid>       kubemoot_workspace object
 //
 // Builders throw on a missing or malformed part rather than emitting an unscoped
@@ -28,11 +27,6 @@ export interface DiscussSubject extends CrewScope {
 export interface ChatSubject {
 	namespace: string;
 	agent: string;
-}
-
-export interface CrewMemoryKey extends CrewScope {
-	topic: string;
-	key: string;
 }
 
 export interface ArtifactKey extends CrewScope {
@@ -179,18 +173,6 @@ export function agentStateFor<T>(
 ): T | undefined {
 	if (!entries || !isNamespace(namespace) || !isToken(agent)) return undefined;
 	return entries[agentStateKey(namespace, agent)];
-}
-
-// ----------------------------------------------------------------- crew memory
-
-/** Parse `<ns>.<crew>.<topic>.<key>`, or null when malformed. */
-export function parseCrewMemoryKey(raw: string | undefined | null): CrewMemoryKey | null {
-	if (typeof raw !== 'string') return null;
-	const parts = raw.split('.');
-	if (parts.length !== 4) return null;
-	const [namespace, crew, topic, key] = parts;
-	if (!isNamespace(namespace) || ![crew, topic, key].every(isToken)) return null;
-	return { namespace, crew, topic, key };
 }
 
 // -------------------------------------------------------- discussion artifacts

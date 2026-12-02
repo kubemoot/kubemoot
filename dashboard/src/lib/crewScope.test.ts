@@ -15,7 +15,6 @@ import {
 	parseAgentStateKey,
 	parseArtifactKey,
 	parseChatSubject,
-	parseCrewMemoryKey,
 	parseDiscussSubject,
 	tryCrewScope
 } from './crewScope';
@@ -154,24 +153,6 @@ describe('agent state keys', () => {
 		expect(agentStateFor(entries, 'team-alpha', undefined)).toBeUndefined();
 		expect(agentStateFor(null, 'team-alpha', 'coordinator')).toBeUndefined();
 	});
-});
-
-describe('crew memory keys', () => {
-	it('parses <ns>.<crew>.<topic>.<key>', () => {
-		expect(parseCrewMemoryKey('team-beta.homelab-pilot.t.k')).toEqual({
-			namespace: 'team-beta',
-			crew: 'homelab-pilot',
-			topic: 't',
-			key: 'k'
-		});
-	});
-
-	it.each([undefined, 'homelab-pilot.topic.key', 'a.b.c.d.e', 'Team.crew.t.k', 'ns.crew..k'])(
-		'rejects %j',
-		(key) => {
-			expect(parseCrewMemoryKey(key)).toBeNull();
-		}
-	);
 });
 
 describe('discussion artifact keys', () => {

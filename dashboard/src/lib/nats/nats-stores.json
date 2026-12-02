@@ -94,16 +94,6 @@
 			"defaultMaxBytes": 268435456
 		},
 		{
-			"name": "kubemoot_crew_memory",
-			"kind": "kv",
-			"holds": "Facts a crew learned, written by a model from conversations and tool results",
-			"peoplesData": "derived",
-			"owner": "crew",
-			"crewKey": "{ns}.{crew}.>",
-			"crewPolicy": "retention.memory.purgeUnused",
-			"defaultMaxBytes": 67108864
-		},
-		{
 			"name": "kubemoot_scheduled",
 			"kind": "kv",
 			"holds": "Reminders and follow-ups an agent scheduled, with their text; a record is deleted when it fires",

@@ -23,8 +23,11 @@ export interface MemoryExportReport {
  * There is no unscreened option: the dashboard acts with its own service account, so it only
  * offers the screened export. The unscreened export is `kmctl`, which runs as the caller.
  */
-export function exportQuery(scope: CrewScope, options: { report: boolean }): string {
-	const q = new URLSearchParams({ namespace: scope.namespace, crew: scope.crew });
+export function exportQuery(scope: CrewScope, options: { report: boolean; memoryScope?: 'crew' | 'moot' }): string {
+	// The crew's own scope is the default; the Moot's names no crew.
+	const q = new URLSearchParams({ namespace: scope.namespace });
+	if (options.memoryScope === 'moot') q.set('scope', 'moot');
+	else q.set('crew', scope.crew);
 	if (options.report) q.set('report', 'true');
 	return q.toString();
 }
@@ -59,17 +62,23 @@ export function exportSummary(report: MemoryExportReport): string {
 }
 
 /** The download's file name. */
-export function exportFileName(scope: CrewScope): string {
-	return `${scope.crew}-memory-ompi.zip`;
+export function exportFileName(scope: CrewScope, memoryScope: 'crew' | 'moot' = 'crew'): string {
+	return memoryScope === 'moot' ? `${scope.namespace}-moot-memory-ompi.zip` : `${scope.crew}-memory-ompi.zip`;
+}
+
+/** The route a person downloads their own memory from, through the crew's door. */
+export function personExportUrl(endpoint: string, scope: CrewScope): string {
+	return `${endpoint}?${new URLSearchParams({ namespace: scope.namespace, crew: scope.crew })}`;
 }
 
 /** Asks for the selection report; throws the server's message when it cannot be had. */
 export async function fetchExportReport(
 	fetchFn: typeof fetch,
 	endpoint: string,
-	scope: CrewScope
+	scope: CrewScope,
+	memoryScope: 'crew' | 'moot' = 'crew'
 ): Promise<MemoryExportReport> {
-	const res = await fetchFn(`${endpoint}?${exportQuery(scope, { report: true })}`);
+	const res = await fetchFn(`${endpoint}?${exportQuery(scope, { report: true, memoryScope })}`);
 	const data = await res.json().catch(() => null);
 	if (!res.ok) throw new Error((data as { error?: string } | null)?.error ?? `Export failed (${res.status})`);
 	const report = parseExportReport(data);

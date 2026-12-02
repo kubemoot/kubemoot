@@ -63,7 +63,7 @@ describe('the shared definition', () => {
 
 	it('finds a store from the stream that holds it', () => {
 		expect(storeForStream('KUBEMOOT_DISCUSS')?.name).toBe('KUBEMOOT_DISCUSS');
-		expect(storeForStream('KV_kubemoot_crew_memory')?.kind).toBe('kv');
+		expect(storeForStream('KV_kubemoot_scheduled')?.kind).toBe('kv');
 		expect(storeForStream('OBJ_kubemoot_workspace')?.kind).toBe('object');
 	});
 
@@ -77,7 +77,7 @@ describe('the shared definition', () => {
 
 	it('does not take a name of the wrong kind or an unknown one', () => {
 		expect(storeForStream('KV_KUBEMOOT_DISCUSS')).toBeUndefined();
-		expect(storeForStream('OBJ_kubemoot_crew_memory')).toBeUndefined();
+		expect(storeForStream('OBJ_kubemoot_scheduled')).toBeUndefined();
 		expect(storeForStream('somebody_elses_stream')).toBeUndefined();
 	});
 
@@ -94,16 +94,16 @@ describe('the shared definition', () => {
 
 	it('is what the page row shows for a store', () => {
 		const status = {
-			definition: STORES.find((s) => s.name === 'kubemoot_crew_memory') ?? null,
-			name: 'kubemoot_crew_memory',
+			definition: STORES.find((s) => s.name === 'kubemoot_scheduled') ?? null,
+			name: 'kubemoot_scheduled',
 			kind: 'kv',
 			limits: { maxAgeSeconds: null, maxBytes: 100, maxMessages: null, history: 5 },
 			usage: { messages: 10, bytes: 50, firstSeq: 1, lastSeq: 10, consumers: 0, keys: 2 }
 		} as StoreStatus;
 		const row = storeRow(status);
-		expect(row.peoplesData).toBe('Yes, derived');
+		expect(row.peoplesData).toBe('Yes');
 		expect(row.owner).toBe('A crew');
-		expect(row.holds).toContain('Facts a crew learned');
+		expect(row.holds).toContain('Reminders and follow-ups');
 		expect(row.bytesShare).toBe('50%');
 	});
 

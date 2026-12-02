@@ -5,6 +5,7 @@ import {
 	exportSummary,
 	fetchExportReport,
 	parseExportReport,
+	personExportUrl,
 	type MemoryExportReport
 } from './crew-memory-export';
 
@@ -25,6 +26,18 @@ describe('exportQuery', () => {
 		const q = new URLSearchParams(exportQuery(scope, { report: true }));
 		expect(q.get('report')).toBe('true');
 		expect(q.has('allowUnscreened')).toBe(false);
+	});
+});
+
+describe('the Moot scope', () => {
+	it('names no crew in the query and names its own file', () => {
+		expect(exportQuery(scope, { report: false, memoryScope: 'moot' })).toBe('namespace=pilot&scope=moot');
+		expect(exportQuery(scope, { report: true, memoryScope: 'moot' })).toBe('namespace=pilot&scope=moot&report=true');
+		expect(exportFileName(scope, 'moot')).toBe('pilot-moot-memory-ompi.zip');
+	});
+
+	it("builds the person's own download from the namespace and crew", () => {
+		expect(personExportUrl('/p', scope)).toBe('/p?namespace=pilot&crew=homelab-pilot');
 	});
 });
 

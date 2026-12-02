@@ -42,7 +42,18 @@ describe('crew memory export route', () => {
 		expect(res.headers.get('Content-Disposition')).toContain('c-memory-ompi.zip');
 		expect(res.headers.get('Cache-Control')).toBe('no-store');
 		expect(await res.text()).toBe('PK-zip');
-		expect(mocks.fetch).toHaveBeenCalledWith('http://operator.test:8082/memory-export/pilot/c?', AUTH);
+		expect(mocks.fetch).toHaveBeenCalledWith('http://operator.test:8082/memory-export/pilot/c?scope=crew', AUTH);
+	});
+
+	it("asks for the Moot's scope with no crew, and refuses a crew beside it or an unknown scope", async () => {
+		mocks.fetch.mockImplementation(async () => new Response('PK'));
+		expect((await get('namespace=pilot&scope=moot')).status).toBe(200);
+		expect(mocks.fetch).toHaveBeenCalledWith('http://operator.test:8082/memory-export/pilot?scope=moot', AUTH);
+		mocks.fetch.mockClear();
+		for (const query of ['namespace=pilot&scope=moot&crew=c', 'namespace=pilot&scope=person', 'namespace=pilot&scope=nope', 'scope=moot', 'namespace=Bad_NS&scope=moot']) {
+			expect((await get(query)).status).toBe(400);
+		}
+		expect(mocks.fetch).not.toHaveBeenCalled();
 	});
 
 	it('sends the dashboard service account token to the operator as a bearer', async () => {
@@ -61,7 +72,7 @@ describe('crew memory export route', () => {
 	it('forwards only the report flag', async () => {
 		mocks.fetch.mockImplementation(async () => new Response('{}'));
 		await get('namespace=pilot&crew=c&report=true&evil=1');
-		expect(mocks.fetch).toHaveBeenCalledWith('http://operator.test:8082/memory-export/pilot/c?report=true', AUTH);
+		expect(mocks.fetch).toHaveBeenCalledWith('http://operator.test:8082/memory-export/pilot/c?scope=crew&report=true', AUTH);
 	});
 
 	it.each(['allowUnscreened=true', 'allowUnscreened=false', 'allowUnscreened='])(

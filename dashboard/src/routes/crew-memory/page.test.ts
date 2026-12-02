@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { crewDirectory, namespace } from '#lib/stores/index.js';
 import Page from './+page.svelte';
@@ -54,5 +54,40 @@ describe('crew memory page', () => {
 		expect(cell?.getAttribute('aria-describedby')).toBeNull();
 		expect(cell?.textContent).not.toContain('2026-11-22T01:00:00Z');
 		expect(cell?.textContent).toMatch(/Nov/);
+	});
+
+	it('shows the three scopes by name, each with its own facts', async () => {
+		answerWith([
+			{ ...fact, scope: 'moot', crew: '', key: 'shared' },
+			{ ...fact, scope: 'crew', key: 'mine-crew' },
+			{ ...fact, scope: 'person', key: 'mine-person' }
+		]);
+		render(Page);
+		await screen.findByText('shared');
+		expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent?.replaceAll(/\s+/g, ' ').trim().split(' ')[0])).toEqual(['Moot', 'Crew', 'Person']);
+		expect(screen.getByText('mine-crew')).toBeTruthy();
+		expect(screen.getByText('mine-person')).toBeTruthy();
+	});
+
+	it('says so under a scope that holds nothing', async () => {
+		answerWith([{ ...fact, scope: 'crew' }]);
+		render(Page);
+		await screen.findByText('rig');
+		expect(screen.getByText('No crew has retired and left facts to the Moot yet.')).toBeTruthy();
+		expect(screen.getByText('Nothing is remembered about you.')).toBeTruthy();
+	});
+
+	it("offers the Moot's export only when the Moot holds facts, and a person's own download always", async () => {
+		answerWith([fact]);
+		render(Page);
+		await screen.findByText('rig');
+		expect(screen.queryByRole('link', { name: 'Export Moot' })).toBeNull();
+		expect(screen.getByRole('link', { name: 'Download my memory' }).getAttribute('href')).toContain('/api/kubemoot/crew-memory/person?namespace=pilot&crew=homelab-pilot');
+		cleanup();
+		answerWith([{ ...fact, scope: 'moot', crew: '' }]);
+		render(Page);
+		const link = await screen.findByRole('link', { name: 'Export Moot' });
+		expect(link.getAttribute('href')).toContain('scope=moot');
+		expect(link.getAttribute('href')).not.toContain('crew=');
 	});
 });

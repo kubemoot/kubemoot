@@ -5,7 +5,13 @@ const fact = { topic: 'ports', key: 'api', value: '8080', learnedBy: 'scout', le
 
 describe('toFact', () => {
 	it('keeps the fields the page shows and adds the scope', () => {
-		expect(toFact('ns', 'pilot', fact)).toEqual({ namespace: 'ns', crew: 'pilot', ...fact });
+		expect(toFact('ns', 'pilot', fact)).toEqual({ namespace: 'ns', crew: 'pilot', scope: 'crew', ...fact });
+	});
+
+	it("reads the scope: the Moot's fact names no crew, an unknown scope is the crew's", () => {
+		expect(toFact('ns', 'pilot', { ...fact, scope: 'moot' })).toMatchObject({ scope: 'moot', crew: '' });
+		expect(toFact('ns', 'pilot', { ...fact, scope: 'person' })).toMatchObject({ scope: 'person', crew: 'pilot' });
+		expect(toFact('ns', 'pilot', { ...fact, scope: 'other' })).toMatchObject({ scope: 'crew' });
 	});
 
 	it('uses learnedAt when the fact was never used', () => {
