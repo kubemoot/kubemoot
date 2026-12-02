@@ -3,7 +3,7 @@
 	import { errorOnFailure, loadingOnStart } from '#lib/client/refresh-state.js';
 	import { onMount } from 'svelte';
 	import { resolve } from '$app/paths';
-	import { crewDirectory, namespace, refreshTrigger } from '#lib/stores/index.js';
+	import { crewDirectory, resourceNamespace, refreshTrigger } from '#lib/stores/index.js';
 	import { crewLabel, crewTooltip } from '#lib/crew-display-name.js';
 	import type { CrewFitness } from '#lib/types/kubemoot.js';
 
@@ -16,7 +16,7 @@
 		loading = loadingOnStart(loaded);
 		error = null;
 		try {
-			const res = await fetch(`${resolve('/api/kubemoot/crewfitnesses')}?namespace=${$namespace}`);
+			const res = await fetch(`${resolve('/api/kubemoot/crewfitnesses')}?namespace=${$resourceNamespace}`);
 			const data = await res.json();
 			tests = (data.items || []).sort((a: CrewFitness, b: CrewFitness) =>
 				(b.metadata.creationTimestamp ?? '').localeCompare(a.metadata.creationTimestamp ?? '')
@@ -32,7 +32,7 @@
 	onMount(fetchTests);
 
 	$effect(() => {
-		$namespace;
+		$resourceNamespace;
 		$refreshTrigger;
 		fetchTests();
 	});
@@ -63,7 +63,7 @@
 {:else if error}
 	<p class="status-msg error">{error}</p>
 {:else if tests.length === 0}
-	<p class="status-msg">No CrewFitness CRs found in namespace <code>{$namespace}</code></p>
+	<p class="status-msg">No CrewFitness CRs found{#if $resourceNamespace === ''} in any namespace{:else} in namespace <code>{$resourceNamespace}</code>{/if}.</p>
 {:else}
 	<table class="fitness-table">
 		<thead>

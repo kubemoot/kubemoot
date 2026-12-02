@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { namespace } from '#lib/stores/index.js';
+	import { resourceNamespace } from '#lib/stores/index.js';
 	import { ResourceList } from '#lib/components/layout/index.js';
 	import { MCPGatewayCard } from '#lib/components/resources/index.js';
 	import type { MCPGateway } from '#lib/types/kubemoot.js';
@@ -8,22 +8,22 @@
 
 	const live = new LiveList<MCPGateway>('mcpgateways');
 	onMount(() => {
-		live.start($namespace);
+		live.start($resourceNamespace);
 		return () => live.stop();
 	});
 	$effect(() => {
-		live.setNamespace($namespace);
+		live.setNamespace($resourceNamespace);
 	});
 </script>
 
 <ResourceList route="/mcpgateways" count={live.items.length} loading={live.loading} error={live.error}>
 	{#snippet children()}
 		{#each live.items as gateway (gateway.metadata.namespace + '/' + gateway.metadata.name)}
-			<MCPGatewayCard {gateway} showNamespace={$namespace === ''} />
+			<MCPGatewayCard {gateway} showNamespace={$resourceNamespace === ''} />
 		{/each}
 	{/snippet}
 
 	{#snippet empty()}
-		<p>No MCP gateways found{$namespace ? ` in namespace ${$namespace}` : ''}.</p>
+		<p>No MCP gateways found{$resourceNamespace ? ` in namespace ${$resourceNamespace}` : ''}.</p>
 	{/snippet}
 </ResourceList>

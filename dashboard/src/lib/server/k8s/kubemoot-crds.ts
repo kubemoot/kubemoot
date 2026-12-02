@@ -263,8 +263,9 @@ export async function getAgent(namespace: string, name: string): Promise<Agent> 
 }
 
 // MCPServerReport functions (namespaced)
-export async function listMCPServerReports(): Promise<KubemootList<MCPServerReport>> {
-	return listClusterCRD<MCPServerReport>('mcpserverreports');
+export async function listMCPServerReports(namespace = ''): Promise<KubemootList<MCPServerReport>> {
+	if (namespace === '') return listClusterCRD<MCPServerReport>('mcpserverreports');
+	return listNamespacedCRD<MCPServerReport>('mcpserverreports', namespace);
 }
 
 export async function getMCPServerReport(namespace: string, name: string): Promise<MCPServerReport> {

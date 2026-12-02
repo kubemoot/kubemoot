@@ -7,7 +7,7 @@
 import { callerToken } from '../auth/identity.js';
 import { callerNamespaces, scopeItems } from '../scope.js';
 import { isDenied, kubeStatus } from './errors.js';
-import { mayListConversations } from './crew-access.js';
+import { mayListAcrossNamespaces, mayListConversations } from './crew-access.js';
 import { getMoot, listCrews } from './kubemoot-crds.js';
 import { MOOT_NAME } from './moot-door.js';
 import { crewEntries } from './nodes.js';
@@ -45,14 +45,19 @@ async function mootEntry(namespace: string, crews: Crew[], signedIn: boolean): P
 }
 
 /**
- * The crews the person may read and the Moot each sits in, for the top-bar selector. A namespace
+ * The crews the person may read and the Moot each sits in, for the top-bar selector, and whether
+ * they may list across namespaces (the resource pages' "All namespaces"). A namespace
  * that is readable but holds no Crew has no Moot to offer, so it is not listed.
  */
 export async function readableDirectory(): Promise<CrewDirectory> {
 	const signedIn = callerToken() !== undefined;
-	const filled = await readableCrewNamespaces();
+	const [filled, listsAcrossNamespaces] = await Promise.all([readableCrewNamespaces(), signedIn ? mayListAcrossNamespaces() : true]);
 	const moots = await Promise.all(filled.map(([namespace, crews]) => mootEntry(namespace, crews, signedIn)));
-	return { crews: crewEntries(filled.flatMap(([, crews]) => crews)), moots: moots.toSorted((a, b) => compareCodeUnits(a.namespace, b.namespace)) };
+	return {
+		crews: crewEntries(filled.flatMap(([, crews]) => crews)),
+		moots: moots.toSorted((a, b) => compareCodeUnits(a.namespace, b.namespace)),
+		listsAcrossNamespaces
+	};
 }
 
 const crewNames = (moot: Moot | undefined, fallback: Crew[]): string[] =>

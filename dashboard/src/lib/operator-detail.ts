@@ -51,6 +51,17 @@ export interface OperatorDetail {
 	crds: Reading<OperatorCrd[]>;
 }
 
+/**
+ * Whether the account was refused every part of the operator's detail. The detail answers 200 even
+ * then (each part says why), so the Overview uses this to fold the tile into its one "cannot read"
+ * line like the sources that answer 401 or 403.
+ */
+export function operatorDetailRefused(detail: OperatorDetail | null | undefined): boolean {
+	if (!detail) return false;
+	const parts = [detail.deployment, detail.startedAt, detail.leader, detail.crds];
+	return parts.every((p) => !p.available && p.denied === true);
+}
+
 export interface DeploymentLike {
 	metadata?: { name?: string; namespace?: string; labels?: Record<string, string>; creationTimestamp?: string | Date };
 	spec?: { replicas?: number; template?: { spec?: { containers?: { image?: string }[] } } };

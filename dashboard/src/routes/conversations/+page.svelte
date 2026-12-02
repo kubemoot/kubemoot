@@ -90,7 +90,8 @@
 
 	const mine = $derived<Set<string> | null>(signedIn && selectedScope ? new Set(ownList.map((c) => c.conversationId)) : null);
 	const listed = $derived(allReason === null ? ownList : allList);
-	const ownerOf = $derived(new Map(listed.flatMap((c) => (c.owner ? [[c.conversationId, c.owner] as const] : []))));
+	// The owner is shown only in the All callers view: on a person's own list every conversation is theirs.
+	const ownerOf = $derived(new Map(allReason === null ? [] : listed.flatMap((c) => (c.owner ? [[c.conversationId, c.owner] as const] : []))));
 
 	function refusalText(reason: unknown): string {
 		return reason instanceof AskRefused ? reason.message : 'Could not list the conversations.';

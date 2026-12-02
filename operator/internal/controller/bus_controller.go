@@ -15,6 +15,8 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/nats-io/nats.go"
@@ -190,9 +192,41 @@ func (r *BusReconciler) ensure(ctx context.Context, ns string, crews []kubemootv
 		return st, err
 	}
 	st.Ready, st.Reason = true, BusReasonIsolated
-	st.Message = fmt.Sprintf("the namespace has its own NATS account; %d crews reserve %d of %d bytes",
-		len(crews), st.Reserved, st.Cap)
+	st.Message = fmt.Sprintf("the namespace has its own NATS account; %s reserve%s %s of %s",
+		crewCount(len(crews)), pluralS(len(crews) != 1), binarySize(st.Reserved), binarySize(st.Cap))
 	return st, nil
+}
+
+// crewCount is "1 crew" or "3 crews".
+func crewCount(n int) string {
+	if n == 1 {
+		return "1 crew"
+	}
+	return fmt.Sprintf("%d crews", n)
+}
+
+// pluralS is the verb ending for a plural subject: "reserve" for crews, "reserves" for one crew.
+func pluralS(plural bool) string {
+	if plural {
+		return ""
+	}
+	return "s"
+}
+
+// binarySize writes a size in the largest binary unit it reaches ("964 MiB", "3 GiB", "1.5 GiB"),
+// with at most one decimal; below 1 KiB it is plain bytes.
+func binarySize(n int64) string {
+	const unit = 1024
+	if n < unit {
+		return fmt.Sprintf("%d B", n)
+	}
+	div, exp := int64(unit), 0
+	for m := n / unit; m >= unit; m /= unit {
+		div *= unit
+		exp++
+	}
+	value := strconv.FormatFloat(float64(n)/float64(div), 'f', 1, 64)
+	return strings.TrimSuffix(value, ".0") + " " + string("KMGTPE"[exp]) + "iB"
 }
 
 func (r *BusReconciler) ensureAssets(ctx context.Context, ns string, crews []kubemootv1alpha1.Crew,

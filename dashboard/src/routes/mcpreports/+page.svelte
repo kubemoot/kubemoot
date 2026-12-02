@@ -3,7 +3,7 @@
 	import { reportComparator } from '#lib/mcp-report-sort.js';
 	import { onMount } from 'svelte';
 	import { resolve } from '$app/paths';
-	import { refreshTrigger } from '#lib/stores/index.js';
+	import { refreshTrigger, resourceNamespace } from '#lib/stores/index.js';
 	import { ResourceList } from '#lib/components/layout/index.js';
 	import { InfoPopover } from '#lib/components/common/index.js';
 	import type { MCPServerReport } from '#lib/types/kubemoot.js';
@@ -20,7 +20,7 @@
 		loading = loadingOnStart(loaded);
 		error = null;
 		try {
-			const res = await fetch(resolve('/api/kubemoot/mcpserverreports'));
+			const res = await fetch(`${resolve('/api/kubemoot/mcpserverreports')}?namespace=${encodeURIComponent($resourceNamespace)}`);
 			const data = await res.json();
 			if (data.error) throw new Error(data.error);
 			reports = data.items || [];
@@ -38,6 +38,7 @@
 
 	$effect(() => {
 		$refreshTrigger;
+		$resourceNamespace;
 		fetchReports();
 	});
 

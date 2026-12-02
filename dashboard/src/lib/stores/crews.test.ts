@@ -2,6 +2,7 @@ import { get } from 'svelte/store';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CrewEntry } from '#lib/crew-display-name.js';
 import { crewDirectory, loadCrewDirectory, mootDirectory } from './crews';
+import { canListAcrossNamespaces } from './resource-namespace';
 
 const pilot: CrewEntry = { namespace: 'pilot', crew: 'homelab-pilot', displayName: 'Homelab Pilot' };
 
@@ -77,5 +78,18 @@ describe('loadCrewDirectory, late answers', () => {
 		crewDirectory.set([]);
 		await loadCrewDirectory(respond({ crews: [pilot] }), '/x', () => false);
 		expect(get(crewDirectory)).toEqual([]);
+	});
+});
+
+describe('canListAcrossNamespaces', () => {
+	it('follows the endpoint and is false for a failure or a missing field', async () => {
+		await loadCrewDirectory(respond({ crews: [], moots: [], listsAcrossNamespaces: true }), '/api/namespaces');
+		expect(get(canListAcrossNamespaces)).toBe(true);
+		await loadCrewDirectory(respond({ crews: [], moots: [] }), '/api/namespaces');
+		expect(get(canListAcrossNamespaces)).toBe(false);
+		await loadCrewDirectory(respond({ listsAcrossNamespaces: true }), '/api/namespaces');
+		expect(get(canListAcrossNamespaces)).toBe(true);
+		await loadCrewDirectory(vi.fn(async () => Promise.reject(new Error('down'))), '/api/namespaces');
+		expect(get(canListAcrossNamespaces)).toBe(false);
 	});
 });

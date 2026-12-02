@@ -101,3 +101,11 @@ describe('the Moot and Crew selectors', () => {
 		expect(container.textContent).toContain('Loading...');
 	});
 });
+
+describe('the width of the selectors', () => {
+	it('sizes each menu to its longest option so a name is not cut short', () => {
+		const { container } = render(MootSelector, { props: { moots, crews } });
+		expect(select(container, 'moot-select').style.width).toBe('21ch');
+		expect(select(container, 'crew-select').style.width).toBe('15ch');
+	});
+});

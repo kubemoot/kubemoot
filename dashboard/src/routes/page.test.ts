@@ -97,6 +97,25 @@ describe('the Overview page', () => {
 		expect(container.textContent).not.toContain('Unknown');
 	});
 
+	it('folds the Operator tile into the one line when the operator detail answers 200 with every part refused', async () => {
+		const denied = { available: false, reason: 'your account may not read it', denied: true };
+		const cluster = ['/componentstatuses', '/api/nodes', '/api/node-usage', '/modelservers', '/models', '/embeddingmodels'];
+		const own: Record<string, object> = { ...healthyCluster, '/api/kubemoot/operator': { deployment: denied, startedAt: denied, leader: denied, crds: denied } };
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(async (input: string) => {
+				const path = input.split('?')[0];
+				if (cluster.some((c) => path.endsWith(c))) return new Response('{"error":"forbidden"}', { status: 403 });
+				const key = Object.keys(own).find((k) => path.endsWith(k));
+				return key ? new Response(JSON.stringify(own[key]), { status: 200 }) : new Response('{}', { status: 503 });
+			})
+		);
+		const { container } = render(Page);
+		await waitFor(() => expect(container.querySelector('.hidden-tiles')?.textContent).toContain('Operator'));
+		expect(screen.queryByTestId('tile-operator')).toBeNull();
+		expect(container.textContent).not.toContain('Unknown');
+	});
+
 	it('says nothing about hidden tiles for an account that may read everything', async () => {
 		serve(healthyCluster);
 		const { container } = render(Page);

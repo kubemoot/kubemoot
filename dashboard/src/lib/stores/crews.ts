@@ -1,6 +1,7 @@
 import { writable } from 'svelte/store';
 import type { CrewEntry } from '#lib/crew-display-name.js';
 import type { MootEntry } from '#lib/moot-directory.js';
+import { canListAcrossNamespaces } from './resource-namespace.js';
 
 /**
  * The crews deployed in the cluster (namespace, technical name, display name),
@@ -20,11 +21,13 @@ export const mootDirectory = writable<MootEntry[]>([]);
 export async function loadCrewDirectory(fetchFn: typeof fetch, url: string, current: () => boolean = () => true): Promise<void> {
 	let crews: CrewEntry[] = [];
 	let moots: MootEntry[] = [];
+	let listsAcross = false;
 	try {
 		const res = await fetchFn(url);
-		const body = (await res.json()) as { crews?: unknown; moots?: unknown } | null;
+		const body = (await res.json()) as { crews?: unknown; moots?: unknown; listsAcrossNamespaces?: unknown } | null;
 		if (Array.isArray(body?.crews)) crews = body.crews as CrewEntry[];
 		if (Array.isArray(body?.moots)) moots = body.moots as MootEntry[];
+		listsAcross = body?.listsAcrossNamespaces === true;
 	} catch {
 		crews = [];
 		moots = [];
@@ -32,4 +35,5 @@ export async function loadCrewDirectory(fetchFn: typeof fetch, url: string, curr
 	if (!current()) return;
 	crewDirectory.set(crews);
 	mootDirectory.set(moots);
+	canListAcrossNamespaces.set(listsAcross);
 }

@@ -93,6 +93,16 @@ export function mayListConversations(namespace: string): Promise<boolean> {
 	return mayDo({ namespace, verb: 'list', resource: 'crews', subresource: 'conversations' });
 }
 
+/**
+ * Whether the signed-in person may `list` Crews across namespaces (a review with no namespace).
+ * The resource pages offer "All namespaces" only on a yes (the chart's `kubemoot-viewer` role grants
+ * every Kubemoot kind together, so Crews stand for them all), so a person with rights in one
+ * namespace is never sent a cluster-wide list that would be refused.
+ */
+export function mayListAcrossNamespaces(): Promise<boolean> {
+	return mayDo({ namespace: '', verb: 'list', resource: 'crews' });
+}
+
 /** The namespaces of `candidates` where the signed-in person may get Crews, a few reviews at a time. */
 export async function readableNamespaces(candidates: string[]): Promise<Set<string>> {
 	const allowed = new Set<string>();

@@ -2,7 +2,7 @@
 	import { InfoPopover, PageTitle } from '#lib/components/common/index.js';
 	import { onMount } from 'svelte';
 	import { resolve } from '$app/paths';
-	import { crewDirectory, namespace } from '#lib/stores/index.js';
+	import { crewDirectory, resourceNamespace } from '#lib/stores/index.js';
 	import { crewLabel, crewTooltip } from '#lib/crew-display-name.js';
 	import { LiveList } from '#lib/client/liveList.svelte.js';
 	import type { CrewFitnessSuite } from '#lib/types/kubemoot.js';
@@ -24,14 +24,14 @@
 	// second, not only when an SSE status change happens to arrive.
 	let now = $state(Date.now());
 	onMount(() => {
-		live.start($namespace);
+		live.start($resourceNamespace);
 		const tick = setInterval(() => { now = Date.now(); }, 1000);
 		refreshJudge();
 		const judgeTick = setInterval(() => void refreshJudge(), 10_000);
 		return () => { clearInterval(tick); clearInterval(judgeTick); live.stop(); };
 	});
 	$effect(() => {
-		live.setNamespace($namespace);
+		live.setNamespace($resourceNamespace);
 	});
 
 	function phaseClass(phase?: string): string {
@@ -113,7 +113,7 @@
 	<p class="status-msg error">{live.error}</p>
 {:else if live.items.length === 0}
 	<p class="status-msg">
-		No fitness suites found in namespace <code>{$namespace || 'all'}</code>.
+		No fitness suites found{#if $resourceNamespace === ''} in any namespace{:else} in namespace <code>{$resourceNamespace}</code>{/if}.
 	</p>
 {:else}
 	<table class="suites-table">

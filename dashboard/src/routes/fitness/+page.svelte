@@ -4,7 +4,7 @@
 	import { onMount } from 'svelte';
 	import { marked } from 'marked';
 	import { resolve } from '$app/paths';
-	import { namespace, showStandAsides } from '#lib/stores/index.js';
+	import { resourceNamespace, showStandAsides } from '#lib/stores/index.js';
 	import type { CrewFitnessSuite } from '#lib/types/kubemoot.js';
 	import { acceleratorOfEvent } from '#lib/accelerator-capacity.js';
 	import { page } from '$app/state';
@@ -239,9 +239,9 @@
 		error = null;
 		try {
 			const [sRes, tRes, aRes] = await Promise.all([
-				fetch(`${resolve('/api/kubemoot/crewfitnesssuites')}?namespace=${$namespace}`),
-				fetch(`${resolve('/api/kubemoot/crewfitnesses')}?namespace=${$namespace}`),
-				fetch(`${resolve('/api/kubemoot/agents')}?namespace=${$namespace}`)
+				fetch(`${resolve('/api/kubemoot/crewfitnesssuites')}?namespace=${$resourceNamespace}`),
+				fetch(`${resolve('/api/kubemoot/crewfitnesses')}?namespace=${$resourceNamespace}`),
+				fetch(`${resolve('/api/kubemoot/agents')}?namespace=${$resourceNamespace}`)
 			]);
 			const [sData, tData, aData] = await Promise.all([sRes.json(), tRes.json(), aRes.json()]);
 			applyLists(sData.items || [], tData.items || [], aData.items || []);
@@ -320,7 +320,7 @@
 	}
 	function connectWatch() {
 		closeWatch();
-		es = new EventSource(`${resolve('/api/kubemoot/fitness/watch')}?namespace=${$namespace}`);
+		es = new EventSource(`${resolve('/api/kubemoot/fitness/watch')}?namespace=${$resourceNamespace}`);
 		es.onmessage = (e) => {
 			try {
 				const ev = JSON.parse(e.data);
@@ -372,7 +372,7 @@
 		return () => { clearInterval(judgeTimer); clearInterval(clock); closeWatch(); };
 	});
 	$effect(() => {
-		const ns = $namespace;
+		const ns = $resourceNamespace;
 		if (!initialized) return; // onMount does the first load + watch
 		if (ns !== lastNs) {
 			lastNs = ns;
@@ -551,7 +551,7 @@
 {:else if error}
 	<p class="status-msg error">{error}</p>
 {:else if suites.length === 0 && standaloneTests.length === 0}
-	<p class="status-msg">No fitness suites or tests in <code>{$namespace || 'all namespaces'}</code>.</p>
+	<p class="status-msg">No fitness suites or tests in <code>{$resourceNamespace || 'all namespaces'}</code>.</p>
 {:else}
 	<div class="table-scroll">
 	<table class="ftable">
