@@ -84,8 +84,8 @@ the agent that wrote it.
 
 ### 6. The OMPI export copies it out
 
-`ompi-export` and `kmctl memory export` write the stored facts to files, with the agent
-that learned each one as its only provenance. The export only reads the bucket and never
+The memory export (the dashboard and `kmctl memory export`) write the stored facts to files, with the agent
+that learned each one as its only provenance. The export only reads the Moot store and never
 changes a fact, so it does not create a new path in, but it carries any poisoned fact to
 whatever reads the files next. Importing is not supported, so nothing re-enters a crew
 this way.
