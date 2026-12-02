@@ -71,6 +71,17 @@ func (h *Handler) memory() {
 			return &promoteResponse{Promoted: n}, err
 		},
 	})
+	register(h, endpoint[deleteRequest, deleteResponse]{
+		path: "/v1/memory/delete",
+		authorize: func(wl workload.Workload, r *deleteRequest) bool {
+			// Only the Moot's and a crew's facts: a person's are removed by erasure, through the door.
+			return r.Scope.Scope != string(store.ScopePerson) && allowed(wl, opDelete, crewOf(r.Scope.ref()))
+		},
+		call: func(ctx context.Context, r *deleteRequest) (*deleteResponse, error) {
+			ok, err := s.DeleteFact(ctx, r.Scope.ref(), r.ID)
+			return &deleteResponse{Deleted: ok}, err
+		},
+	})
 	register(h, endpoint[exportRequest, exportResponse]{
 		path: "/v1/memory/export",
 		authorize: func(wl workload.Workload, r *exportRequest) bool {

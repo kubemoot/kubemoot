@@ -129,6 +129,22 @@ func (s *Store) recordSource(ctx context.Context, q *db.Queries, sc dbScope, f s
 	})
 }
 
+// DeleteFact removes one fact by id from one scope; its sources go with it.
+func (s *Store) DeleteFact(ctx context.Context, ref store.ScopeRef, id string) (bool, error) {
+	if err := store.ValidateScope(ref); err != nil {
+		return false, err
+	}
+	if err := store.ValidateID(id); err != nil {
+		return false, err
+	}
+	sc := s.scope(ref)
+	tag, err := s.pool.Exec(ctx, "DELETE FROM facts WHERE scope = $1 AND scope_ref = $2 AND id = $3", sc.scope, sc.ref, id)
+	if err != nil {
+		return false, wrap(err)
+	}
+	return tag.RowsAffected() > 0, nil
+}
+
 // PromoteCrew is set-based statements in one transaction. A fact the Moot
 // already holds keeps its text and gains the sources.
 func (s *Store) PromoteCrew(ctx context.Context, crew string) (int, error) {

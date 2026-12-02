@@ -124,6 +124,15 @@ type promoteResponse struct {
 	Promoted int `json:"promoted"`
 }
 
+type deleteRequest struct {
+	Scope scopeJSON `json:"scope"`
+	ID    string    `json:"id"`
+}
+
+type deleteResponse struct {
+	Deleted bool `json:"deleted"`
+}
+
 type exportRequest struct {
 	Scope scopeJSON `json:"scope"`
 }

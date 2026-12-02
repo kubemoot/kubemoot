@@ -168,6 +168,33 @@ func (s *Store) removeFact(ctx context.Context, kv jetstream.KeyValue, fs fscope
 	return s.delIndexKeepLive(ctx, kv, fs, key, indexKeys(rec.Sources, fs, tok(rec.ID)))
 }
 
+// DeleteFact removes one fact by id from one scope.
+func (s *Store) DeleteFact(ctx context.Context, ref store.ScopeRef, id string) (bool, error) {
+	if err := store.ValidateScope(ref); err != nil {
+		return false, err
+	}
+	if err := store.ValidateID(id); err != nil {
+		return false, err
+	}
+	fs := s.scopeOf(ref)
+	kv, err := s.existingBucket(ctx, fs)
+	if errors.Is(err, store.ErrNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	key := fs.keyPrefix() + tok(id)
+	rec, _, err := getJSON[factRec](ctx, kv, key)
+	if errors.Is(err, store.ErrNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return true, s.removeFact(ctx, kv, fs, key, rec)
+}
+
 // liveFacts reads every live fact of a scope. KV has no query, so recall,
 // eviction and promotion read the scope.
 func (s *Store) liveFacts(ctx context.Context, kv jetstream.KeyValue, fs fscope) (map[string]factRec, error) {

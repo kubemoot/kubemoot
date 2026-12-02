@@ -232,3 +232,37 @@ func exportHidesExpired(t *testing.T, f Factory) {
 		t.Fatalf("an expired fact is not exported: %+v", got)
 	}
 }
+
+func deleteFactByScope(t *testing.T, f Factory) {
+	h := newHarness(t, f, nil)
+	h.write(crewRef("a"), fact("same", "crew a keeps a note about dns", "c1", alice))
+	h.write(crewRef("a"), fact("other", "crew a keeps a note about certificates", "c2", ""))
+	h.write(crewRef("b"), fact("same", "crew b keeps a note about dns", "c1", alice))
+	h.write(moot, fact("same", "the moot keeps a note about dns", "c1", alice))
+	h.write(personRef(alice), fact("same", "alice keeps a note about dns", "", ""))
+
+	if ok, err := h.s.DeleteFact(h.ctx, crewRef("a"), "same"); err != nil || !ok {
+		t.Fatalf("a fact that is there is deleted: %v %v", ok, err)
+	}
+	h.wantIDs(h.recall(crewRef("a"), "dns certificates", 10), "other")
+	h.wantIDs(h.recall(crewRef("b"), "dns", 10), "same")
+	h.wantIDs(h.recall(moot, "dns", 10), "same")
+	h.wantIDs(h.recall(personRef(alice), "dns", 10), "same")
+
+	if ok, err := h.s.DeleteFact(h.ctx, crewRef("a"), "same"); err != nil || ok {
+		t.Fatalf("deleting it again finds nothing: %v %v", ok, err)
+	}
+	if ok, err := h.s.DeleteFact(h.ctx, crewRef("never-existed"), "x"); err != nil || ok {
+		t.Fatalf("a crew with no facts has none to delete: %v %v", ok, err)
+	}
+	if _, err := h.s.DeleteFact(h.ctx, crewRef("Bad Name"), "x"); !errors.Is(err, store.ErrInvalid) {
+		t.Fatalf("a bad crew name must be invalid: %v", err)
+	}
+	if _, err := h.s.DeleteFact(h.ctx, crewRef("a"), ""); !errors.Is(err, store.ErrInvalid) {
+		t.Fatalf("an empty id must be invalid: %v", err)
+	}
+	// The deleted fact left no link behind: erasing its conversation reaches only what is still there.
+	if rep, err := h.s.EraseConversation(h.ctx, "c1"); err != nil || rep.Facts != 2 {
+		t.Fatalf("the crew b and moot facts remain: %+v %v", rep, err)
+	}
+}
