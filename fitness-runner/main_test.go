@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/kubemoot/kubemoot/operator/pkg/fitnessscript"
+	"github.com/kubemoot/kubemoot/operator/pkg/natsconn"
 )
 
 func TestParseMaxDuration(t *testing.T) {
@@ -124,5 +125,31 @@ ASSERT(SSE stream emits "thread_found" event within 30 seconds)
 	}
 	if got := fitnessscript.ScaleDuration(defaultMaxDuration, 2); got != 240*time.Second {
 		t.Errorf("the default MAX_DURATION is a reference limit and scales: %v", got)
+	}
+}
+
+func TestCrewOfReadsTheCrewFromTheEnvironmentOrTheInboxPrefix(t *testing.T) {
+	get := func(m map[string]string) func(string) string { return func(k string) string { return m[k] } }
+	cases := map[string]struct {
+		env  map[string]string
+		want string
+	}{
+		"explicit":      {map[string]string{"KUBEMOOT_CREW": crewAlpha}, crewAlpha},
+		"inbox prefix":  {map[string]string{natsconn.EnvInboxPrefix: "_INBOX.alpha._fitness"}, crewAlpha},
+		"explicit wins": {map[string]string{"KUBEMOOT_CREW": "bravo", natsconn.EnvInboxPrefix: "_INBOX.alpha._fitness"}, "bravo"},
+		"nothing":       {nil, ""},
+		"foreign":       {map[string]string{natsconn.EnvInboxPrefix: "other.alpha.x"}, ""},
+		"short":         {map[string]string{natsconn.EnvInboxPrefix: "_INBOX.alpha"}, ""},
+	}
+	for name, c := range cases {
+		if got := crewOf(get(c.env)); got != c.want {
+			t.Errorf("%s: got %q, want %q", name, got, c.want)
+		}
+	}
+}
+
+func TestCaptureEvidenceWithoutACrewChecksNothing(t *testing.T) {
+	if ev := captureEvidence("nats://127.0.0.1:1", "ns", "", &RunOutcome{ThreadID: "t"}); ev.Captured {
+		t.Errorf("no crew, no workspace to read: %+v", ev)
 	}
 }

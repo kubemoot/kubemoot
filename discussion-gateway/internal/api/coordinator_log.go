@@ -53,7 +53,8 @@ func readThreadLogs(
 	out := map[string]threadLog{}
 	for _, thread := range threads {
 		var l threadLog
-		err := readStreamSubject(ctx, js, coordinatorStream, scope.CoordinatorSubject(thread), func(msg jetstream.Msg) {
+		subject := scope.CoordinatorSubject(thread)
+		err := readStreamSubject(ctx, js, scope.CoordinatorStream(), subject, func(msg jetstream.Msg) {
 			var ev bus.CoordinatorEvent
 			if json.Unmarshal(msg.Data(), &ev) == nil {
 				l.apply(ev)

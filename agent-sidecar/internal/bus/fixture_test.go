@@ -189,7 +189,8 @@ func newPodWith(t *testing.T, ctx context.Context, o options,
 	url := bustest.Server(t)
 	nc := bustest.Connect(t, url)
 	js := bustest.JetStream(t, nc)
-	bustest.DiscussStream(t, js)
+	bustest.DiscussStream(t, js, id)
+	bustest.StateBucket(t, js, id)
 	if o.ackWait == 0 {
 		o.ackWait = 30 * time.Second
 	}
@@ -206,7 +207,7 @@ func newPodWith(t *testing.T, ctx context.Context, o options,
 	b := mesh.Bus{NATSURL: url, ProgressAckSeconds: o.progressSec}
 	if o.consumer {
 		bustest.Consumer(t, js, identity, o.ackWait)
-		b.Stream, b.Consumer = kbus.DiscussStream, identity.ConsumerName()
+		b.Stream, b.Consumer = identity.DiscussStream(), identity.ConsumerName()
 	}
 	reg := turn.NewRegistry()
 	h := &harness{do: script, reg: reg, canceled: make(chan sdk.TaskID, 4)}

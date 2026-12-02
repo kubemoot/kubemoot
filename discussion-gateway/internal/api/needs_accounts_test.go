@@ -46,7 +46,7 @@ func TestAccountsSinceKeepsOnlyRefusalsFromTheTurnOn(t *testing.T) {
 func (c controlSetup) noteAs(t *testing.T, account string, at time.Time) {
 	t.Helper()
 	key := bus.ConversationNeedsKey("ns", "pilot", convCtl)
-	if retry, err := noteAccount(context.Background(), c.kv, key, account, at); retry || err != nil {
+	if retry, err := noteAccount(context.Background(), c.hist, key, account, at); retry || err != nil {
 		t.Fatalf("note: %v %v", retry, err)
 	}
 }
@@ -83,7 +83,7 @@ func TestADeletedConversationLosesItsRefusalNote(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("delete: %d", resp.StatusCode)
 	}
-	if _, err := c.kv.Get(context.Background(), bus.ConversationNeedsKey("ns", "pilot", convCtl)); err == nil {
+	if _, err := c.hist.Get(context.Background(), bus.ConversationNeedsKey("ns", "pilot", convCtl)); err == nil {
 		t.Fatal("the note must go with the conversation")
 	}
 }
@@ -172,7 +172,7 @@ func TestTheNoteKeepsAtMostSixteenAccountsAndDropsTheOldest(t *testing.T) {
 	for i := 0; i < maxNotedAccounts+4; i++ {
 		c.noteAs(t, fmt.Sprintf("acct-%02d", i), base.Add(time.Duration(i)*time.Second))
 	}
-	entry, err := c.kv.Get(context.Background(), bus.ConversationNeedsKey("ns", "pilot", convCtl))
+	entry, err := c.hist.Get(context.Background(), bus.ConversationNeedsKey("ns", "pilot", convCtl))
 	if err != nil {
 		t.Fatal(err)
 	}

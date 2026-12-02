@@ -68,6 +68,7 @@ func TestOpenerMemoryKeepsPurposesApart(t *testing.T) {
 
 func TestOpenerNATS(t *testing.T) {
 	env := natstest.Start(t, natstest.Options{JetStream: true})
+	makeBucket(t, env.Config, "kubemoot_liaison_door", time.Hour)
 	cfg := tokenstore.Config{Backend: tokenstore.BackendNATS, NATS: env.Config}
 	o, err := cfg.Open()
 	if err != nil {

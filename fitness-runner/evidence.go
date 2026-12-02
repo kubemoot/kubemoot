@@ -19,19 +19,13 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/kubemoot/kubemoot/operator/pkg/bus"
 	"github.com/kubemoot/kubemoot/operator/pkg/natsconn"
 	"github.com/nats-io/nats.go"
 
 	"github.com/kubemoot/kubemoot/fitness-runner/internal/evidencenames"
 	"github.com/kubemoot/kubemoot/operator/pkg/fitnessscript"
 	"github.com/kubemoot/kubemoot/operator/pkg/workspacetools"
-)
-
-// The two buckets the discussion workspace lives in: the named one and the one
-// the agents still write to. Both are read, as the workspace readers do.
-const (
-	workspaceBucket       = "kubemoot_workspace"
-	legacyWorkspaceBucket = "kubemoot_discussion_artifacts"
 )
 
 // Header names the agent runtime sets on a stored tool call.
@@ -410,8 +404,8 @@ func bucketMissing(err error) bool {
 // captureEvidence opens the workspace buckets and checks the run. NATS is
 // reached with the same options as the transcript write. Best-effort: a failed
 // connect, or any bucket error other than "not found", means the run is not checked.
-func captureEvidence(natsURL, namespace string, outcome *RunOutcome) Evidence {
-	if natsURL == "" || outcome.ThreadID == "" {
+func captureEvidence(natsURL, namespace, crew string, outcome *RunOutcome) Evidence {
+	if natsURL == "" || outcome.ThreadID == "" || crew == "" {
 		return Evidence{}
 	}
 	nc, err := natsconn.ForURL(natsURL).Connect(nats.Name("fitness-runner-evidence"))
@@ -424,18 +418,16 @@ func captureEvidence(natsURL, namespace string, outcome *RunOutcome) Evidence {
 	if err != nil {
 		return Evidence{}
 	}
-	var stores []evidenceStore
-	for _, b := range []string{workspaceBucket, legacyWorkspaceBucket} {
-		st, sErr := js.ObjectStore(b)
-		switch {
-		case sErr == nil:
-			stores = append(stores, st)
-		case bucketMissing(sErr):
-			// This bucket was never created: it holds nothing.
-		default:
-			fmt.Fprintf(os.Stderr, "[fitness-runner] WARNING: open %s: %v\n", b, sErr)
-			return Evidence{}
-		}
+	bucket := bus.CrewAsset(bus.WorkspaceBase, crew)
+	st, sErr := js.ObjectStore(bucket)
+	switch {
+	case sErr == nil:
+		return checkInventedNames([]evidenceStore{st}, namespace, outcome, defaultWait)
+	case bucketMissing(sErr):
+		// The crew's workspace was never created: it holds nothing.
+		return checkInventedNames(nil, namespace, outcome, defaultWait)
+	default:
+		fmt.Fprintf(os.Stderr, "[fitness-runner] WARNING: open %s: %v\n", bucket, sErr)
+		return Evidence{}
 	}
-	return checkInventedNames(stores, namespace, outcome, defaultWait)
 }

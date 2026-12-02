@@ -314,7 +314,7 @@ func TestAnAnalystWaitsForTheReviewPhase(t *testing.T) {
 func TestAMessageOnAChannelTheAgentDoesNotListenOnIsIgnored(t *testing.T) {
 	p := newPod(t, options{}, answer("never"))
 	md := map[string]any{"innerCircle": []any{agent}}
-	msg := kbus.DiscussionMessage{MessageID: "x1", ThreadID: "tc", AgentName: "coordinator",
+	msg := kbus.DiscussionMessage{MessageID: "x1", ThreadID: "tc", AgentName: coordinatorName,
 		MessageType: typeAdvisory, Channel: "kubernetes", Metadata: md}
 	data, _ := jsonOf(msg)
 	if err := p.nc.Publish(id.DiscussSubject("kubernetes", "tc"), data); err != nil {

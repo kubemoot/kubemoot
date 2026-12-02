@@ -7,8 +7,12 @@ package record
 
 import "time"
 
-// Bucket is the NATS KV bucket name holding scheduled records.
+// Bucket is the base name of the NATS KV bucket holding scheduled records. Each crew has its
+// own, "<Bucket>_<crew>" (see BucketOf), which the operator creates.
 const Bucket = "kubemoot_scheduled"
+
+// BucketOf is the crew's own scheduled-records bucket.
+func BucketOf(crew string) string { return Bucket + "_" + crew }
 
 // Record kinds. The poller branches its publish behavior on this value.
 const (

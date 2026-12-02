@@ -1,10 +1,11 @@
 // Command scheduling-mcp is the stdio MCP server for kubemoot's
-// scheduling primitives. It writes ScheduleRecords to a NATS KV bucket
-// (kubemoot_scheduled) that the operator's scheduler poller fires.
+// scheduling primitives. It writes ScheduleRecords to the crew's own NATS KV bucket
+// (kubemoot_scheduled_<crew>, made by the operator) that the operator's scheduler poller fires.
 //
 // Configuration via env vars:
 //
 //	NATS_URL       — NATS server (default nats://nats.nats.svc.cluster.local:4222)
+//	NATS_CREDS_FILE, NATS_INBOX_PREFIX: the crew's scheduled user, set by the operator
 //	KUBEMOOT_CREW       — the crew this MCP serves (required)
 //	KUBEMOOT_NAMESPACE  — the crew's namespace; falls back to the
 //	                      service-account namespace file (one is required)
@@ -28,6 +29,7 @@ import (
 	"github.com/nats-io/nats.go"
 
 	"github.com/kubemoot/kubemoot/scheduling-mcp/internal/handlers"
+	"github.com/kubemoot/kubemoot/scheduling-mcp/internal/natskv"
 	"github.com/kubemoot/kubemoot/scheduling-mcp/internal/scope"
 	"github.com/kubemoot/kubemoot/scheduling-mcp/internal/server"
 	"github.com/kubemoot/kubemoot/scheduling-mcp/pkg/record"
@@ -75,7 +77,7 @@ func main() {
 		log.Fatalf("jetstream: %v", err)
 	}
 
-	kv := &natsKV{js: js}
+	kv := natskv.New(js, record.BucketOf(crew))
 	set := handlers.New(kv, namespace, crew)
 
 	srv := &server.Server{
@@ -98,88 +100,6 @@ func main() {
 	if err := srv.Run(ctx, os.Stdin, os.Stdout); err != nil && err != context.Canceled {
 		log.Fatalf("server: %v", err)
 	}
-}
-
-// ─── NATS KV adapter ────────────────────────────────────────────────────
-
-// natsKV implements handlers.KV against a real NATS JetStream KV bucket.
-// The bucket is created on first write if absent — that mirrors how the
-// rest of kubemoot creates KV buckets lazily.
-type natsKV struct {
-	js     nats.JetStreamContext
-	bucket nats.KeyValue // lazily resolved
-}
-
-func (k *natsKV) ensure() (nats.KeyValue, error) {
-	if k.bucket != nil {
-		return k.bucket, nil
-	}
-	kv, err := k.js.KeyValue(record.Bucket)
-	if err != nil {
-		kv, err = k.js.CreateKeyValue(&nats.KeyValueConfig{
-			Bucket:  record.Bucket,
-			History: 1,
-		})
-		if err != nil {
-			return nil, fmt.Errorf("create kv bucket %s: %w", record.Bucket, err)
-		}
-	}
-	k.bucket = kv
-	return kv, nil
-}
-
-func (k *natsKV) Put(_ context.Context, key string, v []byte) error {
-	kv, err := k.ensure()
-	if err != nil {
-		return err
-	}
-	_, err = kv.Put(key, v)
-	return err
-}
-
-func (k *natsKV) Get(_ context.Context, key string) ([]byte, error) {
-	kv, err := k.ensure()
-	if err != nil {
-		return nil, err
-	}
-	entry, err := kv.Get(key)
-	if err != nil {
-		if err == nats.ErrKeyNotFound {
-			return nil, nil
-		}
-		return nil, err
-	}
-	return entry.Value(), nil
-}
-
-func (k *natsKV) Delete(_ context.Context, key string) error {
-	kv, err := k.ensure()
-	if err != nil {
-		return err
-	}
-	return kv.Delete(key)
-}
-
-func (k *natsKV) Keys(_ context.Context) ([]string, error) {
-	kv, err := k.ensure()
-	if err != nil {
-		return nil, err
-	}
-	lister, err := kv.ListKeys()
-	if err != nil {
-		// Empty bucket returns an error from some NATS versions; treat as no keys.
-		return nil, nil
-	}
-	defer func() {
-		if err := lister.Stop(); err != nil {
-			log.Printf("stop key lister: %v", err)
-		}
-	}()
-	var keys []string
-	for k := range lister.Keys() {
-		keys = append(keys, k)
-	}
-	return keys, nil
 }
 
 func getenv(k, def string) string {

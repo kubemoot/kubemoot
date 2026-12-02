@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/nats-io/nats-server/v2/server"
+	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
 )
 
@@ -124,5 +125,31 @@ func TestPublishReachesJetStream(t *testing.T) {
 	}
 	if err := c.Publish(context.Background(), "s.one", []byte("hi")); err != nil {
 		t.Fatalf("Publish: %v", err)
+	}
+}
+
+func TestTheClientsOptionsAreAddedToItsOwnAndTheNatsconnSettingsApply(t *testing.T) {
+	srv := runServer(t)
+	defer srv.Shutdown()
+	connected := make(chan string, 1)
+	t.Setenv("NATS_INBOX_PREFIX", "_INBOX.alpha._gateway")
+	c := NewClient(srv.ClientURL()).WithOptions(nats.ConnectHandler(func(nc *nats.Conn) { connected <- nc.Opts.Name }))
+	defer c.Close()
+	if err := c.Start(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case name := <-connected:
+		if name != "discussion-gateway" {
+			t.Errorf("the client's own options stay: name %q", name)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the added option never ran")
+	}
+	c.mu.Lock()
+	prefix := c.conn.NewRespInbox()
+	c.mu.Unlock()
+	if len(prefix) < len("_INBOX.alpha._gateway.") || prefix[:len("_INBOX.alpha._gateway.")] != "_INBOX.alpha._gateway." {
+		t.Errorf("NATS_INBOX_PREFIX is not applied: reply inbox %q", prefix)
 	}
 }

@@ -8,7 +8,6 @@ import (
 const (
 	currentBucketVar = "WORKSPACE_BUCKET"
 	legacyBucketVar  = "ARTIFACT_BUCKET"
-	sameBucket       = "same"
 )
 
 func lookup(env map[string]string) func(string) string {
@@ -60,9 +59,9 @@ func TestOtherNamesPassThroughAndAnUnsetNameIsEmpty(t *testing.T) {
 	}
 }
 
-func TestBucketsAreTheWorkspaceBucketThenTheLegacyOne(t *testing.T) {
-	got := Buckets(lookup(nil), func(string, ...any) { t.Error("nothing set, nothing to warn of") })
-	if len(got) != 2 || got[0] != "kubemoot_workspace" || got[1] != "kubemoot_discussion_artifacts" {
+func TestTheDefaultBucketIsTheCrewsOwnWorkspace(t *testing.T) {
+	got := Buckets(lookup(nil), func(string, ...any) { t.Error("nothing set, nothing to warn of") }, "alpha")
+	if len(got) != 1 || got[0] != "kubemoot_workspace_alpha" {
 		t.Errorf("got %v", got)
 	}
 }
@@ -70,19 +69,12 @@ func TestBucketsAreTheWorkspaceBucketThenTheLegacyOne(t *testing.T) {
 func TestBucketsHonorBothVariablesAndWarnOfTheOldOne(t *testing.T) {
 	var warned int
 	warn := func(string, ...any) { warned++ }
-	got := Buckets(lookup(map[string]string{currentBucketVar: "w", legacyBucketVar: "a"}), warn)
-	if len(got) != 2 || got[0] != "w" || got[1] != "a" || warned != 0 {
-		t.Errorf("both set: got %v, warned %d", got, warned)
+	got := Buckets(lookup(map[string]string{currentBucketVar: "w", legacyBucketVar: "a"}), warn, "alpha")
+	if len(got) != 1 || got[0] != "w" || warned != 0 {
+		t.Errorf("both set: the current one wins, got %v, warned %d", got, warned)
 	}
-	got = Buckets(lookup(map[string]string{legacyBucketVar: "custom"}), warn)
-	if len(got) != 2 || got[0] != "kubemoot_workspace" || got[1] != "custom" || warned != 1 {
+	got = Buckets(lookup(map[string]string{legacyBucketVar: "custom"}), warn, "alpha")
+	if len(got) != 1 || got[0] != "custom" || warned != 1 {
 		t.Errorf("only the old one set: got %v, warned %d", got, warned)
-	}
-}
-
-func TestABucketNamedTwiceIsReadOnce(t *testing.T) {
-	got := Buckets(lookup(map[string]string{currentBucketVar: sameBucket, legacyBucketVar: sameBucket}), func(string, ...any) {})
-	if len(got) != 1 || got[0] != sameBucket {
-		t.Errorf("got %v", got)
 	}
 }

@@ -12,9 +12,6 @@ import (
 	"github.com/kubemoot/kubemoot/discussion-gateway/internal/crewscope"
 )
 
-// requestStream is the work queue that holds a crew's questions until its coordinator takes them.
-const requestStream = "KUBEMOOT_REQUEST"
-
 // pendingQuestion is a question in the crew's request queue.
 type pendingQuestion struct {
 	seq uint64
@@ -43,7 +40,7 @@ func requestConsumer(scope crewscope.Scope) string {
 // the stream until the coordinator acknowledges it, after the answer. A missing stream or
 // consumer means nothing is queued or nothing taken.
 func readRequestQueue(ctx context.Context, js jetstream.JetStream, scope crewscope.Scope) ([]pendingQuestion, error) {
-	stream, err := js.Stream(ctx, requestStream)
+	stream, err := js.Stream(ctx, scope.RequestStream())
 	if errors.Is(err, jetstream.ErrStreamNotFound) {
 		return nil, nil
 	}

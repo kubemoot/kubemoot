@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/nats-io/nats.go"
+
+	"github.com/kubemoot/kubemoot/operator/pkg/mesh"
 )
 
 // delivery is one bus message and what can be said back about it. A JetStream delivery has to be
@@ -79,6 +81,10 @@ func (r *Runner) bind() (*nats.Subscription, error) {
 	wildcard := r.ID.DiscussWildcard()
 	if r.Bus.Consumer == "" {
 		return r.Conn.Subscribe(wildcard, func(m *nats.Msg) {
+			if !mesh.CoreReplyOK(m.Reply) {
+				r.dropForged(m)
+				return
+			}
 			r.handle(delivery{subject: m.Subject, data: m.Data, hdr: m.Header})
 		})
 	}
@@ -86,6 +92,19 @@ func (r *Runner) bind() (*nats.Subscription, error) {
 		return nil, fmt.Errorf("consumer %q needs JetStream", r.Bus.Consumer)
 	}
 	return r.JS.Subscribe(wildcard, func(m *nats.Msg) {
+		if !mesh.ProvenanceOK(m.Reply, r.Bus.Stream) {
+			r.dropForged(m)
+			return
+		}
 		r.handle(delivery{subject: m.Subject, data: m.Data, hdr: m.Header, msg: m})
 	}, nats.Bind(r.Bus.Stream, r.Bus.Consumer), nats.ManualAck())
+}
+
+// dropForged discards a message whose reply does not come from the crew's own stream: another crew's
+// consumer can be aimed at this subscription, and its deliveries carry the ack reply of that crew's
+// stream. The message is neither handled nor acknowledged.
+func (r *Runner) dropForged(m *nats.Msg) {
+	if r.Log != nil {
+		r.Log.Warn("dropped a message that did not come from the crew's own stream", "subject", m.Subject, "reply", m.Reply)
+	}
 }

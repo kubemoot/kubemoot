@@ -46,6 +46,7 @@ import (
 	"time"
 
 	"github.com/kubemoot/kubemoot/operator/pkg/fitnessscript"
+	"github.com/kubemoot/kubemoot/operator/pkg/natsconn"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/kubernetes"
@@ -155,13 +156,13 @@ func run() error {
 	// Quality evidence: a scenario that declares the work it tests writes one result
 	// per model build that did that work. Best-effort; before the transcript so the
 	// transcript says what was recorded.
-	recordQuality(ctx, ft, outcome, testFile, namespace, jobName)
+	recordQuality(ctx, ft, outcome, namespace, jobName)
 
 	// Capture the full discussion transcript to NATS Object Store (suite
 	// iterations only; best-effort — never fails the run). Drill-down data for
 	// the merged Fitness dashboard.
 	if os.Getenv("TRANSCRIPT_KEY") != "" {
-		outcome.Evidence = captureEvidence(os.Getenv("NATS_URL"), namespace, outcome)
+		outcome.Evidence = captureEvidence(os.Getenv("NATS_URL"), namespace, crewOf(os.Getenv), outcome)
 	}
 	maybeWriteTranscript(outcome, os.Getenv)
 
@@ -172,13 +173,13 @@ func run() error {
 	return nil
 }
 
-// recordQuality writes the run's quality evidence and names what it did on the Job,
+// recordQuality names what the run did for the quality evidence on the Job,
 // where the operator reads it into status. It never fails the run.
 func recordQuality(
-	ctx context.Context, ft fitnessscript.FitnessTest, outcome *RunOutcome, testFile, namespace, jobName string,
+	ctx context.Context, ft fitnessscript.FitnessTest, outcome *RunOutcome, namespace, jobName string,
 ) {
 	suite := os.Getenv("CREWFITNESS_SUITE") != "" || os.Getenv("TRANSCRIPT_KEY") != ""
-	outcome.Quality = recordQualityEvidence(ft, outcome, testFile, os.Getenv("NATS_URL"), suite)
+	outcome.Quality = recordQualityEvidence(ft, outcome, suite)
 	if outcome.Quality == nil {
 		return
 	}
@@ -320,4 +321,17 @@ func patchJobAnnotationKey(ctx context.Context, namespace, jobName, key, value s
 	fmt.Printf("[fitness-runner] patched job %s/%s annotation %s (%d bytes)\n",
 		namespace, jobName, key, len(value))
 	return nil
+}
+
+// crewOf is the crew whose workspace the run reads: the crew in the reply prefix the operator sets with
+// the Job's credential (_INBOX.<crew>._fitness), or KUBEMOOT_CREW when set. Empty when neither tells.
+func crewOf(getenv func(string) string) string {
+	if crew := strings.TrimSpace(getenv("KUBEMOOT_CREW")); crew != "" {
+		return crew
+	}
+	parts := strings.Split(strings.TrimSpace(getenv(natsconn.EnvInboxPrefix)), ".")
+	if len(parts) >= 3 && parts[0] == "_INBOX" {
+		return parts[1]
+	}
+	return ""
 }

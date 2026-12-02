@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nats-io/nats.go/jetstream"
+
 	"github.com/kubemoot/kubemoot/crew-liaison/internal/tokenstore"
 	"github.com/kubemoot/kubemoot/operator/pkg/natsconn/natstest"
 )
@@ -65,6 +67,7 @@ func TestOpenBaoUnreachable(t *testing.T) {
 
 func TestNATSReplicasShareValues(t *testing.T) {
 	env := natstest.Start(t, natstest.Options{JetStream: true})
+	makeBucket(t, env.Config, tokenstore.DefaultBucket, time.Hour)
 	open := func() tokenstore.Store {
 		conn, err := env.Config.Connect()
 		if err != nil {
@@ -102,6 +105,7 @@ func TestNATSRefusals(t *testing.T) {
 
 func TestNATSDownIsAnErrorNotAMiss(t *testing.T) {
 	env := natstest.Start(t, natstest.Options{JetStream: true})
+	makeBucket(t, env.Config, tokenstore.DefaultBucket, time.Hour)
 	conn, err := env.Config.Connect()
 	if err != nil {
 		t.Fatal(err)
@@ -240,5 +244,34 @@ func TestOpenBaoSetsTheLifeOnlyWhenItDiffers(t *testing.T) {
 	defer fake.mu.Unlock()
 	if fake.ttlSets != sets+1 {
 		t.Fatalf("a different life must be set once: %d -> %d", sets, fake.ttlSets)
+	}
+}
+
+func TestNATSNeverCreatesTheBucketAndAnswersOnceItExists(t *testing.T) {
+	env := natstest.Start(t, natstest.Options{JetStream: true})
+	conn, err := env.Config.Connect()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(conn.Close)
+	be, err := tokenstore.NewNATS(conn, "", time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	if _, err = be.Get(ctx, "g", "n"); err == nil || errors.Is(err, tokenstore.ErrNotFound) {
+		t.Fatalf("no bucket is an error, never a miss: %v", err)
+	}
+	if _, err = be.Put(ctx, "g", "n", []byte("v"), time.Hour, tokenstore.AnyRevision); err == nil {
+		t.Fatal("a write into a bucket nobody created must fail")
+	}
+	js, _ := jetstream.New(conn)
+	if _, err = js.KeyValue(ctx, tokenstore.DefaultBucket); err == nil {
+		t.Fatal("the backend created the bucket")
+	}
+	// The operator creates it; the next request binds it without a restart.
+	makeBucket(t, env.Config, tokenstore.DefaultBucket, time.Hour)
+	if _, err = be.Put(ctx, "g", "n", []byte("v"), time.Hour, tokenstore.AnyRevision); err != nil {
+		t.Fatalf("the bucket exists now: %v", err)
 	}
 }

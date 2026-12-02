@@ -16,7 +16,6 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	kbus "github.com/kubemoot/kubemoot/operator/pkg/bus"
-	"github.com/kubemoot/kubemoot/operator/pkg/mesh"
 
 	"github.com/kubemoot/kubemoot/agent-sidecar/internal/a2a"
 	"github.com/kubemoot/kubemoot/agent-sidecar/internal/bus"
@@ -28,7 +27,7 @@ import (
 // consumerInfo reads the agent's durable consumer.
 func consumerInfo(t *testing.T, p *pod) *nats.ConsumerInfo {
 	t.Helper()
-	ci, err := p.js.ConsumerInfo(kbus.DiscussStream, id.ConsumerName())
+	ci, err := p.js.ConsumerInfo(id.DiscussStream(), id.ConsumerName())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -192,7 +191,7 @@ func TestTheTraceCanComeFromTheBodyWhenTheHeaderIsAbsent(t *testing.T) {
 	otel.SetTextMapPropagator(propagation.TraceContext{})
 	const trace2 = "1af7651916cd43dd8448eb211c80319d"
 	p := newPod(t, options{}, answer("traced"))
-	msg := kbus.DiscussionMessage{MessageID: "tb1", ThreadID: "m2", AgentName: "coordinator", MessageType: typeAdvisory,
+	msg := kbus.DiscussionMessage{MessageID: "tb1", ThreadID: "m2", AgentName: coordinatorName, MessageType: typeAdvisory,
 		Channel: general, Traceparent: "00-" + trace2 + "-b7ad6b7169203331-01"}
 	data, _ := jsonOf(msg)
 	if err := p.nc.Publish(id.DiscussSubject(general, "m2"), data); err != nil {
@@ -267,7 +266,7 @@ func heartbeatEntry(t *testing.T, p *pod) []byte {
 	t.Helper()
 	deadline := time.Now().Add(waitFor)
 	for time.Now().Before(deadline) {
-		if kv, err := p.js.KeyValue(mesh.AgentStateBucket); err == nil {
+		if kv, err := p.js.KeyValue(id.StateBucket()); err == nil {
 			if entry, err := kv.Get(id.HeartbeatKey()); err == nil {
 				return entry.Value()
 			}

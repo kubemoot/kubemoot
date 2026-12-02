@@ -17,38 +17,20 @@ limitations under the License.
 package main
 
 import (
-	"encoding/json"
-	"errors"
 	"fmt"
-	"math/rand"
-	"os"
-	"path/filepath"
-	"strings"
-	"time"
 
-	"github.com/nats-io/nats.go"
-
-	"github.com/kubemoot/kubemoot/operator/pkg/bus"
 	"github.com/kubemoot/kubemoot/operator/pkg/fitnessscript"
-	"github.com/kubemoot/kubemoot/operator/pkg/natsconn"
 )
 
 const (
 	// fitnessQualityAnnotation is written to the Job with the QualityRecord; the
 	// operator copies it to the CrewFitness status.
 	fitnessQualityAnnotation = "kubemoot.ai/fitness-quality"
-
-	// recentResults is how many of the latest results an entry keeps.
-	recentResults = 20
-
-	// writeAttempts bounds the compare-and-set retries of one entry; suites write the
-	// same key from many runs at once, so it is generous and the retries back off.
-	writeAttempts = 10
 )
 
 // QualityRecord says what a run did for the model quality evidence: the kind of
-// work the scenario tests, the builds that did it, and whether a result was written.
-// It is in the transcript and on the Job, so the suite status can say a run wrote
+// work the scenario tests, the builds that did it, and whether a result was recorded for the operator.
+// It is in the transcript and on the Job, so the suite status can say a run recorded
 // nothing and why.
 type QualityRecord struct {
 	// Work is the kind of work the scenario declares it tests.
@@ -58,24 +40,11 @@ type QualityRecord struct {
 	// Right is whether the work was right: the scenario's content assertions all
 	// passed, or for fact-check the fact-checkers caught the planted claim.
 	Right bool `json:"right"`
-	// Recorded is true when a result was written for every build.
+	// Recorded is true when the record names the builds and a suite iteration produced it: the
+	// operator writes the evidence from it.
 	Recorded bool `json:"recorded"`
-	// Note says why nothing was written, or what was left out.
+	// Note says why nothing was recorded, or what was left out.
 	Note string `json:"note,omitempty"`
-}
-
-// retryDelay is the jittered exponential wait before compare-and-set attempt n+1:
-// up to 20 ms doubling to 640 ms, at least half of it. A variable so tests do not sleep.
-var retryDelay = func(attempt int) time.Duration {
-	ceiling := 20 * time.Millisecond << min(attempt, 5)
-	return ceiling/2 + time.Duration(rand.Int63n(int64(ceiling/2)+1))
-}
-
-// qualityKV is the slice of a NATS KV bucket the writer uses.
-type qualityKV interface {
-	Get(key string) (nats.KeyValueEntry, error)
-	Create(key string, value []byte) (uint64, error)
-	Update(key string, value []byte, last uint64) (uint64, error)
 }
 
 // contentVerdict says whether the scenario's content assertions all passed, and how many
@@ -146,115 +115,12 @@ func rightness(rec *QualityRecord, ft fitnessscript.FitnessTest, outcome *RunOut
 	return "", true
 }
 
-// applyResult returns the entry with one more result: counted, right counted when
-// right, and the result appended to the bounded recent list.
-func applyResult(
-	prev *bus.ModelQuality, build string, work bus.Work, right bool, at time.Time, source string,
-) bus.ModelQuality {
-	next := bus.ModelQuality{Build: build, Work: work}
-	if prev != nil {
-		next = *prev
-		next.Build, next.Work = build, work
-		next.Recent = append([]bus.ModelQualityRecentElem(nil), prev.Recent...)
-	}
-	next.Count++
-	if right {
-		next.Right++
-	}
-	next.LastUpdated = at.UnixMilli()
-	next.Recent = append(next.Recent, bus.ModelQualityRecentElem{At: at.UnixMilli(), Right: right, Source: source})
-	if over := len(next.Recent) - recentResults; over > 0 {
-		next.Recent = next.Recent[over:]
-	}
-	return next
-}
-
-// writeResult adds one result to the entry of the build and work, retrying the
-// compare-and-set when another run wrote at the same moment.
-func writeResult(kv qualityKV, build string, work bus.Work, right bool, at time.Time, source string) error {
-	key := bus.QualityKey(build, work)
-	for attempt := 0; attempt < writeAttempts; attempt++ {
-		prev, revision, err := readEntry(kv, key)
-		if err != nil {
-			return err
-		}
-		value, err := json.Marshal(applyResult(prev, build, work, right, at, source))
-		if err != nil {
-			return err
-		}
-		err = storeEntry(kv, key, value, prev, revision)
-		if err == nil {
-			return nil
-		}
-		if !errors.Is(err, nats.ErrKeyExists) && !isWrongSequence(err) {
-			return fmt.Errorf("write %s: %w", key, err)
-		}
-		time.Sleep(retryDelay(attempt))
-	}
-	return fmt.Errorf("write %s: another writer kept changing it", key)
-}
-
-// readEntry reads the stored entry and its revision; a nil entry means the key is absent.
-func readEntry(kv qualityKV, key string) (*bus.ModelQuality, uint64, error) {
-	entry, err := kv.Get(key)
-	if errors.Is(err, nats.ErrKeyNotFound) {
-		return nil, 0, nil
-	}
-	if err != nil {
-		return nil, 0, fmt.Errorf("get %s: %w", key, err)
-	}
-	prev := &bus.ModelQuality{}
-	if uerr := json.Unmarshal(entry.Value(), prev); uerr != nil {
-		return nil, 0, fmt.Errorf("read %s: %w", key, uerr)
-	}
-	return prev, entry.Revision(), nil
-}
-
-// storeEntry creates the key when there was no entry, else updates it at the revision read.
-func storeEntry(kv qualityKV, key string, value []byte, prev *bus.ModelQuality, revision uint64) error {
-	var err error
-	if prev == nil {
-		_, err = kv.Create(key, value)
-	} else {
-		_, err = kv.Update(key, value, revision)
-	}
-	return err
-}
-
-// isWrongSequence is true for the error of a compare-and-set that lost the race.
-func isWrongSequence(err error) bool {
-	var api *nats.APIError
-	if errors.As(err, &api) && api.ErrorCode == nats.JSErrCodeStreamWrongLastSequence {
-		return true
-	}
-	return err != nil && strings.Contains(err.Error(), "wrong last sequence")
-}
-
-// openQualityBucket connects and opens the quality bucket, which the install's
-// bootstrap job creates; a missing bucket is reported, never created here.
-func openQualityBucket(natsURL string) (qualityKV, func(), error) {
-	nc, err := natsconn.ForURL(natsURL).Connect(nats.Name("fitness-runner-quality"))
-	if err != nil {
-		return nil, nil, fmt.Errorf("connect NATS: %w", err)
-	}
-	js, err := nc.JetStream()
-	if err != nil {
-		nc.Close()
-		return nil, nil, fmt.Errorf("jetstream: %w", err)
-	}
-	kv, err := js.KeyValue(bus.QualityBucket)
-	if err != nil {
-		nc.Close()
-		return nil, nil, fmt.Errorf("open %s: %w", bus.QualityBucket, err)
-	}
-	return kv, nc.Close, nil
-}
-
-// recordQualityEvidence writes one result per build that did the scenario's work.
-// It is best-effort: a failure is named in the record and never fails the run.
-func recordQualityEvidence(
-	ft fitnessscript.FitnessTest, outcome *RunOutcome, testFile, natsURL string, suiteIteration bool,
-) *QualityRecord {
+// recordQualityEvidence says what a finished run did for the model quality evidence. The runner
+// writes no bucket: the record travels on the Job's annotation (fitnessQualityAnnotation), and the
+// operator, which holds the credential for the cluster-wide quality evidence, takes the builds and the
+// verdict from it. Recorded is true when the record names every build the work was done by and a suite
+// iteration, whose record the operator takes, produced it.
+func recordQualityEvidence(ft fitnessscript.FitnessTest, outcome *RunOutcome, suiteIteration bool) *QualityRecord {
 	rec, builds := qualityRecordFor(ft, outcome)
 	if rec == nil || len(builds) == 0 {
 		return rec
@@ -263,30 +129,6 @@ func recordQualityEvidence(
 		rec.Note = "a standalone run records no quality evidence; only a suite iteration does; nothing recorded"
 		return rec
 	}
-	if natsURL == "" {
-		rec.Note = "no NATS address; nothing recorded"
-		return rec
-	}
-	kv, closeFn, err := openQualityBucket(natsURL)
-	if err != nil {
-		rec.Note = "nothing recorded: " + err.Error()
-		fmt.Fprintf(os.Stderr, "[fitness-runner] WARNING: quality evidence: %v\n", err)
-		return rec
-	}
-	defer closeFn()
-	rec.Recorded = writeBuilds(kv, rec, builds, filepath.Base(testFile))
+	rec.Recorded = true
 	return rec
-}
-
-// writeBuilds writes the result for each build and says whether all were written.
-func writeBuilds(kv qualityKV, rec *QualityRecord, builds []string, source string) bool {
-	all := true
-	for _, build := range builds {
-		if err := writeResult(kv, build, bus.Work(rec.Work), rec.Right, time.Now(), source); err != nil {
-			all = false
-			rec.Note = strings.TrimSpace(rec.Note + " " + err.Error())
-			fmt.Fprintf(os.Stderr, "[fitness-runner] WARNING: quality evidence: %v\n", err)
-		}
-	}
-	return all
 }

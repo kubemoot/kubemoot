@@ -25,6 +25,8 @@ type Client struct {
 	conn *nats.Conn
 	js   jetstream.JetStream
 	url  string
+	// extra are connection options added to the client's own; tests use them to watch the connection.
+	extra []nats.Option
 }
 
 // NewClient creates a client for url, or for NATS_URL when url is empty.
@@ -33,6 +35,12 @@ func NewClient(url string) *Client {
 		url = os.Getenv("NATS_URL")
 	}
 	return &Client{url: url}
+}
+
+// WithOptions adds connection options to the ones the client sets itself, and returns the client.
+func (c *Client) WithOptions(opts ...nats.Option) *Client {
+	c.extra = append(c.extra, opts...)
+	return c
 }
 
 // URL returns the configured NATS URL.
@@ -54,10 +62,10 @@ func (c *Client) Start() error {
 		return nil
 	}
 
-	conn, err := natsconn.ForURL(c.url).Connect(
+	conn, err := natsconn.ForURL(c.url).Connect(append([]nats.Option{
 		nats.Name("discussion-gateway"),
 		nats.RetryOnFailedConnect(true),
-		nats.ReconnectWait(2*time.Second),
+		nats.ReconnectWait(2 * time.Second),
 		nats.MaxReconnects(-1),
 		nats.ConnectHandler(func(_ *nats.Conn) { log.Info("Connected to NATS", "url", c.url) }),
 		nats.DisconnectErrHandler(func(_ *nats.Conn, err error) {
@@ -66,7 +74,7 @@ func (c *Client) Start() error {
 			}
 		}),
 		nats.ReconnectHandler(func(_ *nats.Conn) { log.Info("NATS reconnected") }),
-	)
+	}, c.extra...)...)
 	if err != nil {
 		return err
 	}

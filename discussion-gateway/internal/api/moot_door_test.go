@@ -90,7 +90,7 @@ func newMootSetup(t *testing.T, allowAnonymous bool, crews map[string]Crew, refu
 	t.Helper()
 	nc, js := jetStreamServer(t)
 	createConversationsBucket(t, js)
-	kv, err := js.KeyValue(context.Background(), bus.ConversationsBucket)
+	kv, err := js.KeyValue(context.Background(), ownersBucket)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,6 +101,16 @@ func newMootSetup(t *testing.T, allowAnonymous bool, crews map[string]Crew, refu
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 	return mootSetup{srv: srv, js: js, kv: kv}
+}
+
+// history is the crew's conversations bucket, where its histories live.
+func (m mootSetup) history(t *testing.T, crew string) jetstream.KeyValue {
+	t.Helper()
+	kv, err := m.js.KeyValue(context.Background(), bus.ConversationsBucket(crew))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return kv
 }
 
 func standardCrews() map[string]Crew {
@@ -188,7 +198,7 @@ func assertNoOneElseReaches(t *testing.T, m mootSetup, conversation string) {
 // crew: while any crew holds the history, the id is not free.
 func TestAnIdWithHistoryUnderOneCrewIsNotFreeThroughAnother(t *testing.T) {
 	m := newMootSetup(t, false, standardCrews(), "")
-	if _, err := m.kv.Put(context.Background(), bus.ConversationHistoryKey("ns", crewA, "orphan"), []byte("[]")); err != nil {
+	if _, err := m.history(t, crewA).Put(context.Background(), bus.ConversationHistoryKey("ns", crewA, "orphan"), []byte("[]")); err != nil {
 		t.Fatal(err)
 	}
 	if got := m.ask(t, tokenStaff, crewB, "orphan"); got != http.StatusNotFound {
@@ -287,7 +297,7 @@ func TestDeletingThroughOneCrewKeepsTheOwnerWhileAnotherCrewHoldsHistory(t *test
 	}
 	ctx := context.Background()
 	for _, crew := range []string{crewA, crewB} {
-		if _, err := m.kv.Put(ctx, bus.ConversationHistoryKey("ns", crew, "shared"), []byte(`{"turns":[]}`)); err != nil {
+		if _, err := m.history(t, crew).Put(ctx, bus.ConversationHistoryKey("ns", crew, "shared"), []byte(`{"turns":[]}`)); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -16,7 +16,6 @@ import (
 )
 
 const (
-	streamName          = "KUBEMOOT_DISCUSS"
 	heartbeatInterval   = 30 * time.Second
 	inactiveThreshold   = 2 * time.Minute
 	startTimeOffset     = 30 * time.Second
@@ -162,7 +161,7 @@ func streamDiscussion(
 	ctx context.Context, js jetstream.JetStream, scope crewscope.Scope, req streamRequest, emit func(SSEEvent),
 ) error {
 	cfg := consumerConfig(scope, req, time.Now())
-	consumer, err := createDiscussConsumer(ctx, js, cfg, emit)
+	consumer, err := createDiscussConsumer(ctx, js, scope.DiscussStream(), cfg, emit)
 	if err != nil {
 		return err
 	}
@@ -170,8 +169,8 @@ func streamDiscussion(
 	emit(sseEvent(bus.StreamEventBase{Type: "connected"}))
 
 	f := follower{
-		tf: newThreadFinder(req), dedup: resumeDeduper(ctx, js, req),
-		activity: newActivityReporter(livenessFor(ctx, js, scope.Namespace)),
+		tf: newThreadFinder(req), dedup: resumeDeduper(ctx, js, scope.DiscussStream(), req),
+		activity: newActivityReporter(livenessFor(ctx, js, scope)),
 		progress: &streamProgress{},
 	}
 	var lastSeq uint64
@@ -185,7 +184,7 @@ func streamDiscussion(
 		lastSeq = f.progress.seq
 		streamLog.Info("The NATS subscription ended before the thread closed; waiting for NATS",
 			"conversationId", req.conversationID, "threadId", f.tf.threadID, "afterSeq", lastSeq)
-		if consumer, err = recoverAfterPause(ctx, js, cfg, lastSeq, stalls); err != nil {
+		if consumer, err = recoverAfterPause(ctx, js, scope.DiscussStream(), cfg, lastSeq, stalls); err != nil {
 			if ctx.Err() == nil {
 				emitStreamLost(emit, err)
 			}
@@ -205,7 +204,7 @@ func nextStall(stalls int, before, after uint64) int {
 // recoverAfterPause waits before recovering when subscriptions keep ending at once, so a
 // consumer that is created and dropped again does not spin, then recovers the consumer.
 func recoverAfterPause(
-	ctx context.Context, js jetstream.JetStream, cfg jetstream.ConsumerConfig, afterSeq uint64, stalls int,
+	ctx context.Context, js jetstream.JetStream, stream string, cfg jetstream.ConsumerConfig, afterSeq uint64, stalls int,
 ) (jetstream.Consumer, error) {
 	if stalls > 0 {
 		pause := min(resumeFirstPause<<(min(stalls, 6)-1), resumeRetryMax)
@@ -215,7 +214,7 @@ func recoverAfterPause(
 		case <-time.After(pause):
 		}
 	}
-	return recoverConsumer(ctx, js, cfg, afterSeq)
+	return recoverConsumer(ctx, js, stream, cfg, afterSeq)
 }
 
 // linkOutage tracks how long a connection has been down without a break.
@@ -277,7 +276,7 @@ func followConsumer(
 	watch, stopWatch := context.WithCancel(ctx)
 	defer stopWatch()
 	f.lost = watchLink(watch, js, resumeBound)
-	err = processMessages(ctx, startMessagePump(ctx, iter), f, emit)
+	err = processMessages(ctx, startMessagePump(ctx, iter, consumer.CachedInfo().Stream), f, emit)
 	if errors.Is(err, errNATSLost) {
 		emitStreamLost(emit, err)
 	}
@@ -294,7 +293,7 @@ func emitStreamLost(emit func(SSEEvent), cause error) {
 // starts as cfg does when no message was handled yet). It retries until NATS answers,
 // the context ends, or resumeBound passes.
 func recoverConsumer(
-	ctx context.Context, js jetstream.JetStream, cfg jetstream.ConsumerConfig, afterSeq uint64,
+	ctx context.Context, js jetstream.JetStream, stream string, cfg jetstream.ConsumerConfig, afterSeq uint64,
 ) (jetstream.Consumer, error) {
 	if afterSeq > 0 {
 		cfg.DeliverPolicy = jetstream.DeliverByStartSequencePolicy
@@ -305,7 +304,7 @@ func recoverConsumer(
 	pause := resumeFirstPause
 	for {
 		attempt, cancel := context.WithTimeout(ctx, min(resumeRetryMax, max(time.Until(deadline), resumeFirstPause)))
-		consumer, err := js.CreateOrUpdateConsumer(attempt, streamName, cfg)
+		consumer, err := js.CreateOrUpdateConsumer(attempt, stream, cfg)
 		cancel()
 		if err == nil {
 			return consumer, nil
@@ -329,7 +328,7 @@ func recoverConsumer(
 // message at its resume point, whose dual-published twin may come right after it, so
 // that message's id counts as seen. Best effort: a message the stream no longer holds
 // is simply not seeded.
-func resumeDeduper(ctx context.Context, js jetstream.JetStream, req streamRequest) *messageDeduper {
+func resumeDeduper(ctx context.Context, js jetstream.JetStream, streamName string, req streamRequest) *messageDeduper {
 	dedup := newMessageDeduper()
 	if req.resume == nil {
 		return dedup
@@ -379,7 +378,7 @@ func consumerConfig(scope crewscope.Scope, req streamRequest, now time.Time) jet
 // createDiscussConsumer verifies the NATS stream exists and creates an ephemeral
 // consumer with cfg.
 func createDiscussConsumer(
-	ctx context.Context, js jetstream.JetStream, cfg jetstream.ConsumerConfig, emit func(SSEEvent),
+	ctx context.Context, js jetstream.JetStream, streamName string, cfg jetstream.ConsumerConfig, emit func(SSEEvent),
 ) (jetstream.Consumer, error) {
 	_, err := js.Stream(ctx, streamName)
 	if err != nil {
@@ -397,8 +396,8 @@ func createDiscussConsumer(
 
 // startMessagePump reads messages from the JetStream iterator in a goroutine
 // and sends them on the returned channel. The channel is closed when the iterator
-// errors or the context is cancelled.
-func startMessagePump(ctx context.Context, iter jetstream.MessagesContext) <-chan jetstream.Msg {
+// errors or the context is cancelled. A message that did not come from stream is dropped.
+func startMessagePump(ctx context.Context, iter jetstream.MessagesContext, stream string) <-chan jetstream.Msg {
 	msgCh := make(chan jetstream.Msg, 64)
 	go func() {
 		for {
@@ -406,6 +405,9 @@ func startMessagePump(ctx context.Context, iter jetstream.MessagesContext) <-cha
 			if err != nil {
 				close(msgCh)
 				return
+			}
+			if !fromOwnStream(msg, stream) {
+				continue
 			}
 			select {
 			case msgCh <- msg:

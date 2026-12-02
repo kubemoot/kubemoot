@@ -13,6 +13,8 @@ import (
 	"fmt"
 	"os"
 	"strings"
+
+	"github.com/kubemoot/kubemoot/operator/pkg/bus"
 )
 
 // NamespaceEnv is the environment variable the operator sets from the downward API.
@@ -49,9 +51,10 @@ func New(namespace, crew string) (Scope, error) {
 	return Scope{Namespace: namespace, Crew: crew}, nil
 }
 
-// RequestSubject is kubemoot.request.<ns>.<crew>.
+// RequestSubject is kubemoot.request.<ns>.<crew>.q: the stream captures the wildcard form, because a stream with
+// a literal subject also stores what a consumer delivers to it.
 func (s Scope) RequestSubject() string {
-	return fmt.Sprintf("%s.%s.%s", subjectRequest, s.Namespace, s.Crew)
+	return fmt.Sprintf("%s.%s.%s.q", subjectRequest, s.Namespace, s.Crew)
 }
 
 // DiscussSubject is kubemoot.discuss.<ns>.<crew>.<channel>.<thread>.
@@ -70,11 +73,39 @@ func (s Scope) DiscussFilter() string {
 	return fmt.Sprintf("%s.%s.%s.>", subjectDiscuss, s.Namespace, s.Crew)
 }
 
-// NamespaceDiscussFilter is kubemoot.discuss.<ns>.>, every discussion message of every crew of
-// the namespace: a Moot's conversations span its crews.
-func NamespaceDiscussFilter(namespace string) string {
-	return fmt.Sprintf("%s.%s.>", subjectDiscuss, namespace)
-}
+// The streams, buckets and object stores of the crew inside its namespace's NATS account. Every one is
+// the crew's own (operator/pkg/bus/assets.go says why), and the operator creates it.
+
+// DiscussStream is the crew's discussion stream.
+func (s Scope) DiscussStream() string { return bus.DiscussStream(s.Crew) }
+
+// CoordinatorStream is the crew's coordinator decision log.
+func (s Scope) CoordinatorStream() string { return bus.CoordinatorStream(s.Crew) }
+
+// RequestStream is the work queue that holds the crew's questions until its coordinator takes them.
+func (s Scope) RequestStream() string { return bus.RequestStream(s.Crew) }
+
+// ConversationsBucket is the KV bucket of the crew's conversations.
+func (s Scope) ConversationsBucket() string { return bus.CrewAsset(bus.ConversationsBase, s.Crew) }
+
+// ScheduledBucket is the KV bucket of the crew's scheduled wake-ups.
+func (s Scope) ScheduledBucket() string { return bus.CrewAsset(bus.ScheduledBase, s.Crew) }
+
+// StateBucket is the KV bucket of the crew's agent heartbeats.
+func (s Scope) StateBucket() string { return bus.CrewAsset(bus.AgentStateBase, s.Crew) }
+
+// MemoryBucket is the KV bucket of the crew's memory.
+func (s Scope) MemoryBucket() string { return bus.CrewAsset(bus.CrewMemoryBase, s.Crew) }
+
+// OwnersBucket is the KV bucket of the namespace's conversation owner records: one for the namespace, since a
+// conversation belongs to the Moot and not to a crew.
+func (s Scope) OwnersBucket() string { return bus.ConversationOwnersBucket }
+
+// WorkspaceBucket is the Object Store of the crew's discussion workspace.
+func (s Scope) WorkspaceBucket() string { return bus.CrewAsset(bus.WorkspaceBase, s.Crew) }
+
+// FitnessBucket is the Object Store of the crew's fitness artifacts.
+func (s Scope) FitnessBucket() string { return bus.CrewAsset(bus.FitnessArtifactsBase, s.Crew) }
 
 // ResolveNamespace returns KUBEMOOT_NAMESPACE, falling back to the
 // service-account namespace file. It fails when neither names a namespace.

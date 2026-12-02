@@ -37,7 +37,7 @@ func (o handlerOwners) NeedsAccount(ctx context.Context, conversationID, account
 	if err != nil {
 		return err
 	}
-	kv, err := js.KeyValue(ctx, bus.ConversationsBucket)
+	kv, err := js.KeyValue(ctx, o.scope.ConversationsBucket())
 	if err != nil {
 		return err
 	}
@@ -113,7 +113,7 @@ func (h *Handler) withNeededAccounts(
 	if latest < 0 {
 		return
 	}
-	kv, err := js.KeyValue(ctx, bus.ConversationsBucket)
+	kv, err := js.KeyValue(ctx, scope.ConversationsBucket())
 	if err != nil {
 		return
 	}

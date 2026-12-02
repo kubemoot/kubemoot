@@ -214,7 +214,7 @@ func TestKVLivenessReadsTheAgentStateBucket(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	live := livenessFor(ctx, js, "ns")
+	live := livenessFor(ctx, js, testScope)
 	for agent, want := range map[string]bool{
 		"fresh": true, "stale": false, "garbled": false, "missing": false,
 		"untimed": false, "badtime": false, "zerotime": false, "wrongtyped": false,
@@ -227,7 +227,7 @@ func TestKVLivenessReadsTheAgentStateBucket(t *testing.T) {
 
 func TestLivenessWithoutTheBucketTrustsTheThread(t *testing.T) {
 	_, js := jetStreamServer(t)
-	if live := livenessFor(context.Background(), js, "ns"); !live.alive(context.Background(), "anyone") {
+	if live := livenessFor(context.Background(), js, testScope); !live.alive(context.Background(), "anyone") {
 		t.Fatal("without the bucket every agent in a step counts as alive")
 	}
 }

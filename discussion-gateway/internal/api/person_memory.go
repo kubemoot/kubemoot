@@ -93,7 +93,7 @@ func removePersonFacts(
 	if prefix == "" {
 		return personMemoryErasure{Failed: true}
 	}
-	kv, err := js.KeyValue(ctx, crewmemory.Bucket)
+	kv, err := js.KeyValue(ctx, crewmemory.BucketOf(scope.Crew))
 	if errors.Is(err, jetstream.ErrBucketNotFound) {
 		return personMemoryErasure{}
 	}

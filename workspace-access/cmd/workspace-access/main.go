@@ -26,7 +26,6 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/kubemoot/kubemoot/workspace-access/internal/artifact"
 	"github.com/kubemoot/kubemoot/workspace-access/internal/envcompat"
 	"github.com/kubemoot/kubemoot/workspace-access/internal/materializer"
 	"github.com/kubemoot/kubemoot/workspace-access/internal/mcpserver"
@@ -53,8 +52,12 @@ func main() {
 	var (
 		mode    = env("WORKSPACE_MODE", "materializer")
 		natsURL = env("NATS_URL", nats.DefaultURL)
-		buckets = envcompat.Buckets(os.Getenv, log.Printf)
 	)
+	crew, err := scope.ResolveCrew(os.Getenv)
+	if err != nil {
+		log.Fatalf("crew: %v", err)
+	}
+	buckets := envcompat.Buckets(os.Getenv, log.Printf, crew)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -79,9 +82,8 @@ func runMaterializer(ctx context.Context, natsURL string, store *natsstore.Store
 	ctx, stop := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	// Producers publish a reference envelope per crew on
-	// kubemoot.artifacts.<ns>.<crew>.<thread>; the default follows every crew
-	// and thread of this pod's namespace and no other namespace.
+	// Producers publish a reference envelope on kubemoot.artifacts.<ns>.<crew>.<thread>; the
+	// default follows every thread of this pod's crew and no other crew or namespace.
 	subject, err := scope.MaterializerSubjectFromEnvironment(getenv)
 	if err != nil {
 		log.Fatalf("artifact subject: %v", err)
@@ -105,20 +107,7 @@ func runMaterializer(ctx context.Context, natsURL string, store *natsstore.Store
 	}
 	mat := &materializer.Materializer{Store: store, BaseDir: dir}
 
-	sub, err := nc.Subscribe(subject, func(msg *nats.Msg) {
-		ref, err := artifact.ParseMessage(string(msg.Data))
-		if err != nil {
-			// Not a reference (or malformed) - this subject should only carry
-			// references, but be tolerant and ignore anything else.
-			return
-		}
-		path, err := mat.Materialize(ctx, ref)
-		if err != nil {
-			log.Printf("materialize key=%s: %v", ref.Key, err)
-			return
-		}
-		log.Printf("materialized key=%s bytes=%d -> %s", ref.Key, ref.Bytes, path)
-	})
+	sub, err := mat.Follow(ctx, nc, subject)
 	if err != nil {
 		log.Fatalf("subscribe %s: %v", subject, err)
 	}

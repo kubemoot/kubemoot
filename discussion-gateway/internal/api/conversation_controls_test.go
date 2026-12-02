@@ -9,8 +9,8 @@ import (
 	"testing"
 
 	"github.com/go-logr/logr/funcr"
+	"github.com/kubemoot/kubemoot/discussion-gateway/internal/crewscope"
 	"github.com/kubemoot/kubemoot/operator/pkg/bus"
-	"github.com/kubemoot/kubemoot/operator/pkg/crewmemory"
 	"github.com/kubemoot/kubemoot/operator/pkg/identity"
 	"github.com/nats-io/nats.go/jetstream"
 )
@@ -52,13 +52,13 @@ func withStores(t *testing.T, o ownedSetup, denyPurge bool) controlSetup {
 	c := controlSetup{ownedSetup: o}
 	var err error
 	if c.coordinator, err = o.js.CreateStream(ctx, jetstream.StreamConfig{
-		Name: coordinatorStream, Subjects: []string{"kubemoot.coordinator.>"}, DenyPurge: denyPurge}); err != nil {
+		Name: coordinatorStream, Subjects: []string{"kubemoot.coordinator.ns.pilot.>"}, DenyPurge: denyPurge}); err != nil {
 		t.Fatal(err)
 	}
 	if c.scheduled, err = o.js.CreateKeyValue(ctx, jetstream.KeyValueConfig{Bucket: scheduledBucket}); err != nil {
 		t.Fatal(err)
 	}
-	if c.memory, err = o.js.CreateKeyValue(ctx, jetstream.KeyValueConfig{Bucket: crewmemory.Bucket}); err != nil {
+	if c.memory, err = o.js.CreateKeyValue(ctx, jetstream.KeyValueConfig{Bucket: memoryBucket}); err != nil {
 		t.Fatal(err)
 	}
 	if c.workspace, err = o.js.ObjectStore(ctx, workspaceBucket); err != nil {
@@ -78,7 +78,7 @@ func (c controlSetup) seed(t *testing.T, token, conv, thread, object, fact strin
 	}
 	history, _ := json.Marshal(bus.ConversationHistory{LastAccessed: stamp, Turns: []bus.StoredTurn{
 		{ThreadID: thread, Query: "q", Response: "a", Timestamp: stamp}}})
-	if _, err := c.kv.Put(ctx, bus.ConversationHistoryKey("ns", "pilot", conv), history); err != nil {
+	if _, err := c.hist.Put(ctx, bus.ConversationHistoryKey("ns", "pilot", conv), history); err != nil {
 		t.Fatal(err)
 	}
 	publishDiscuss(t, c.js, turnStart(thread, conv, "q of "+conv))
@@ -157,7 +157,7 @@ func (c controlSetup) held(t *testing.T, conv, thread, object, fact string) []in
 		objects = 1
 	}
 	return []int{
-		has(c.kv, bus.ConversationHistoryKey("ns", "pilot", conv)),
+		has(c.hist, bus.ConversationHistoryKey("ns", "pilot", conv)),
 		has(c.kv, bus.ConversationOwnerKey("ns", conv)),
 		count(discuss, "kubemoot.discuss.ns.pilot.*."+thread),
 		count(c.coordinator, "kubemoot.coordinator.ns.pilot."+thread),
@@ -442,7 +442,7 @@ func TestAWildcardThreadInAHistoryNeverReachesAnotherConversation(t *testing.T) 
 	for _, evil := range []string{">", "*", "x.y", "../" + threadOther} {
 		history, _ := json.Marshal(bus.ConversationHistory{LastAccessed: stamp, Turns: []bus.StoredTurn{
 			{ThreadID: evil, Query: "q", Response: "a", Timestamp: stamp}, {ThreadID: threadCtl, Timestamp: stamp}}})
-		if _, err := c.kv.Put(context.Background(), bus.ConversationHistoryKey("ns", "pilot", convCtl), history); err != nil {
+		if _, err := c.hist.Put(context.Background(), bus.ConversationHistoryKey("ns", "pilot", convCtl), history); err != nil {
 			t.Fatal(err)
 		}
 		report := newEraser(c.js, pilotScope(), convCtl).erase(context.Background(), []string{evil, threadCtl})
@@ -480,30 +480,40 @@ func TestADeleteWithOneStoreThatCannotBeClearedKeepsTheHistoryAndTheOwnerToRepea
 	}
 }
 
-// The same thread id in another crew, and another conversation of the same crew, keep everything.
-func TestADeleteLeavesAnotherCrewsAndAnotherConversationsDataWithTheSameThreadId(t *testing.T) {
+// The same thread id in another crew keeps everything: the crew's assets are its own, so a delete
+// never opens the other crew's stream, log or workspace.
+func TestADeleteLeavesAnotherCrewsDataWithTheSameThreadId(t *testing.T) {
 	c := newControlSetup(t)
 	c.seed(t, tokenAlice, convCtl, threadCtl, objectName, factKey, false)
+	ctx := context.Background()
+	other := crewscope.Scope{Namespace: "ns", Crew: testOtherID}
 	publishOn(t, c.js, "kubemoot.discuss.ns.other.broadcast."+threadCtl, turnStart(threadCtl, "conv-x", "q"))
-	if _, err := c.js.Publish(context.Background(), "kubemoot.coordinator.ns.other."+threadCtl, []byte("{}")); err != nil {
+	log, err := c.js.CreateStream(ctx, jetstream.StreamConfig{Name: other.CoordinatorStream(), Subjects: []string{"kubemoot.coordinator.ns.other.>"}})
+	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := c.workspace.PutBytes(context.Background(), "ns/other/"+threadCtl+"/agent/o", []byte("x")); err != nil {
+	if _, err = c.js.Publish(ctx, "kubemoot.coordinator.ns.other."+threadCtl, []byte("{}")); err != nil {
+		t.Fatal(err)
+	}
+	theirs, err := c.js.CreateObjectStore(ctx, jetstream.ObjectStoreConfig{Bucket: other.WorkspaceBucket()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = theirs.PutBytes(ctx, "ns/other/"+threadCtl+"/agent/o", []byte("x")); err != nil {
 		t.Fatal(err)
 	}
 	if got := do(t, http.MethodDelete, c.conversationPath(convCtl, ""), tokenAlice, "").StatusCode; got != http.StatusOK {
 		t.Fatalf("delete %d", got)
 	}
-	discuss, _ := c.js.Stream(context.Background(), streamName)
-	info, _ := discuss.Info(context.Background(), jetstream.WithSubjectFilter("kubemoot.discuss.ns.other.>"))
+	discuss, _ := c.js.Stream(ctx, other.DiscussStream())
+	info, _ := discuss.Info(ctx, jetstream.WithSubjectFilter("kubemoot.discuss.ns.other.>"))
 	if info.State.Subjects["kubemoot.discuss.ns.other.broadcast."+threadCtl] != 1 {
 		t.Fatalf("another crew's messages: %v", info.State.Subjects)
 	}
-	log, _ := c.coordinator.Info(context.Background(), jetstream.WithSubjectFilter("kubemoot.coordinator.ns.other.>"))
-	if log.State.Msgs < 1 {
+	if st, _ := log.Info(ctx); st.State.Msgs < 1 {
 		t.Fatal("another crew's coordinator log was removed")
 	}
-	if _, err := c.workspace.GetInfo(context.Background(), "ns/other/"+threadCtl+"/agent/o"); err != nil {
+	if _, err := theirs.GetInfo(ctx, "ns/other/"+threadCtl+"/agent/o"); err != nil {
 		t.Fatalf("another crew's workspace object: %v", err)
 	}
 }

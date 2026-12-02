@@ -191,7 +191,12 @@ func (h *Handler) deleteConversation(w http.ResponseWriter, r *http.Request) {
 	if open := running(threads); len(open) > 0 {
 		h.stopBeforeDelete(ctx, scope, open)
 	}
-	report := newEraser(js, scope, id).erase(ctx, threadIDs(threads))
+	crews, err := h.crewNames(ctx, scope)
+	if err != nil {
+		h.failedCheck(w, scope, err)
+		return
+	}
+	report := newEraser(js, scope, id).withCrews(crews).erase(ctx, threadIDs(threads))
 	h.requests.forget(id)
 	answerErasure(w, scope, id, report)
 }
