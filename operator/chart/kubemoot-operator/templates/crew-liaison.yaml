@@ -78,7 +78,8 @@ metadata:
   labels:
     {{- include "kubemoot-operator.labels" . | nindent 4 }}
 ---
-# The liaison reads Crew resources, cluster-wide, to know whom it may front, and checks
+# The liaison reads Crew and Moot resources, cluster-wide, to know whom it may front and where each
+# namespace's door is (a Moot's status.doorAddress), and checks
 # callers' tokens when liaison.auth.kubernetesTokens is on.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
@@ -88,17 +89,17 @@ metadata:
     {{- include "kubemoot-operator.labels" . | nindent 4 }}
 rules:
   - apiGroups: ["kubemoot.ai"]
-    resources: ["crews"]
+    resources: ["crews", "moots"]
     verbs: ["get", "list", "watch"]
   {{- if or .Values.liaison.auth.kubernetesTokens $accts }}
-  # Checking callers' Kubernetes tokens, and a crew gateway's ServiceAccount token at the account broker.
+  # Checking callers' Kubernetes tokens, and a Moot door's ServiceAccount token at the account broker.
   - apiGroups: ["authentication.k8s.io"]
     resources: ["tokenreviews"]
     verbs: ["create"]
   {{- end }}
   {{- if $accts }}
-  # The account broker serves only a ServiceAccount the operator made for a Crew's gateway, and
-  # reads it, and the Crew that controls it, to know.
+  # The account broker serves only the ServiceAccount the operator made for a Moot's door, and
+  # reads it, and the Moot that controls it, to know.
   - apiGroups: [""]
     resources: ["serviceaccounts"]
     verbs: ["get"]
@@ -532,7 +533,7 @@ spec:
 {{- end }}
 {{- if $accts }}
 ---
-# Only the crews' discussion gateways reach the broker port; the route's port stays open to all.
+# Only the discussion gateways (the Moots' doors) reach the broker port; the route's port stays open to all.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:

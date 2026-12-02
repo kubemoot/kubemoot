@@ -11,33 +11,39 @@ import (
 	"github.com/kubemoot/kubemoot/crew-liaison/internal/accounts"
 )
 
-// crewDeclarations reads the connected accounts Crews declare. It is read on each call: the
-// liaison caches nothing about who may use what, so a Crew edit takes effect at once.
-type crewDeclarations struct {
+// mootDeclarations reads the connected accounts Moots declare. A Moot declares them for its whole
+// namespace, so the party that uses an account, and that a person consents to, is the Moot: it is
+// named "namespace/moot" wherever the accounts package names a crew. It is read on each call: the
+// liaison caches nothing about who may use what, so a Moot edit takes effect at once.
+type mootDeclarations struct {
 	reader client.Reader
 }
 
-// NewDeclarations returns the accounts' declarations as the Crew resources state them.
+// NewDeclarations returns the accounts' declarations as the Moot resources state them.
 func NewDeclarations(reader client.Reader) accounts.Declarations {
-	return &crewDeclarations{reader: reader}
+	return &mootDeclarations{reader: reader}
 }
 
-func crewKey(c *kubemootv1alpha1.Crew) string { return c.Namespace + "/" + c.Name }
+// MootKey is how the accounts package names a Moot: "namespace/moot".
+func MootKey(namespace string) string { return namespace + "/" + mootName }
 
 // All implements accounts.Declarations: one entry per distinct service a name is declared for
-// (its endpoints and token hosts), each with the crews that declare it that way. Which entry
+// (its endpoints and token hosts), each with the Moots that declare it that way. Which entry
 // the install may act on is the accounts package's decision, from the crews it allows.
-func (d *crewDeclarations) All(ctx context.Context) ([]accounts.Declaration, error) {
-	var crews kubemootv1alpha1.CrewList
-	if err := d.reader.List(ctx, &crews); err != nil {
-		return nil, fmt.Errorf("listing crews: %w", err)
+func (d *mootDeclarations) All(ctx context.Context) ([]accounts.Declaration, error) {
+	var moots kubemootv1alpha1.MootList
+	if err := d.reader.List(ctx, &moots); err != nil {
+		return nil, fmt.Errorf("listing Moots: %w", err)
 	}
-	sort.Slice(crews.Items, func(i, j int) bool { return crewKey(&crews.Items[i]) < crewKey(&crews.Items[j]) })
+	sort.Slice(moots.Items, func(i, j int) bool { return moots.Items[i].Namespace < moots.Items[j].Namespace })
 	byVariant := map[string]*accounts.Declaration{}
 	var order []string
-	for i := range crews.Items {
-		c := &crews.Items[i]
-		for _, a := range c.Spec.ConnectedAccounts {
+	for i := range moots.Items {
+		m := &moots.Items[i]
+		if m.Name != mootName || !m.DeletionTimestamp.IsZero() || m.Spec.Door == nil {
+			continue
+		}
+		for _, a := range m.Spec.Door.ConnectedAccounts {
 			fresh := declarationOf(a)
 			key := fresh.Name + "\x00" + fresh.EndpointKey()
 			decl, seen := byVariant[key]
@@ -46,7 +52,7 @@ func (d *crewDeclarations) All(ctx context.Context) ([]accounts.Declaration, err
 				byVariant[key] = decl
 				order = append(order, key)
 			}
-			decl.Crews = append(decl.Crews, crewKey(c))
+			decl.Crews = append(decl.Crews, MootKey(m.Namespace))
 		}
 	}
 	out := make([]accounts.Declaration, 0, len(order))
@@ -65,8 +71,8 @@ func declarationOf(a kubemootv1alpha1.ConnectedAccount) accounts.Declaration {
 	}
 }
 
-// Declared implements accounts.Declarations: the accounts one crew ("namespace/name") declares.
-func (d *crewDeclarations) Declared(ctx context.Context, crew string) ([]accounts.Declaration, error) {
+// Declared implements accounts.Declarations: the accounts one Moot ("namespace/moot") declares.
+func (d *mootDeclarations) Declared(ctx context.Context, crew string) ([]accounts.Declaration, error) {
 	all, err := d.All(ctx)
 	if err != nil {
 		return nil, err

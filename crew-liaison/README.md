@@ -11,7 +11,8 @@ count of contributions so far, so a polling client can tell progress from a stal
 
 | Tool | Input | Returns |
 |---|---|---|
-| `list_crews` | none | every crew with a discussion gateway: name, namespace, description, ready |
+| `list_crews` | none | the crews the caller may ask: name, namespace, its Moot (empty with no Moot), description, ready; `unavailable` names a Moot whose door could not be asked |
+| `list_conversations` | optional `namespace`, `limit` | the caller's own conversations, newest first, with the crews that answered each |
 | `ask` | `crew`, `question`, optional `namespace`, optional `waitSeconds` (default and max 45; 0 returns at once) | a ticket, plus the answer if it arrived within the wait |
 | `get_answer` | `ticket`, optional `waitSeconds` (default and max 45) | `pending` (with a count of contributions so far), `answered` with the answer, or `failed` |
 | `export_conversation` | `crew`, `conversationIds` (1 to 50), optional `namespace`, `timeZone` | the conversation's zip as an embedded resource when it is at most 48 KiB, with its manifest; several ids return a zip of zips |
@@ -54,9 +55,12 @@ past two minutes into a background task, so the chain of polls runs unattended.
 | `LIAISON_MAX_INFLIGHT` | `4` | discussions in flight at once; every question spends GPU time |
 | `LIAISON_TICKET_TTL_MINUTES` | `60` | how long a settled ticket stays retrievable |
 
-The liaison lists `Crew` resources across the cluster and reaches each crew's
-discussion gateway at its in-cluster Service, `<crew>-discussion` in the crew's
-namespace. The operator chart deploys it with that RBAC (see `liaison` in the chart
+The liaison reads `Crew` and `Moot` resources across the cluster. A namespace with a Moot
+is listed by asking the Moot's door (`GET /api/v1/crews`, which shows the caller only the crews
+they may ask), and every ask names its crew at that door, at the address the Moot reports in
+`status.doorAddress`. A namespace with no Moot is listed from its `Crew` resources and asked
+at each crew's own gateway, `<crew>-discussion` in the crew's namespace. The account broker
+accepts the Moot's door (ServiceAccount `moot-door`). The operator chart deploys it with that RBAC (see `liaison` in the chart
 values); it is on by default and cluster-internal until a route is enabled.
 
 ## Claude Code

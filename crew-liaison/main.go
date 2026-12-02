@@ -60,7 +60,9 @@ func main() {
 		log.Error(err, "gateway TLS")
 		os.Exit(1)
 	}
-	svc := liaison.NewService(liaison.NewLister(k8s), gateway, tickets, maxInflight)
+	doors := liaison.NewDoors(k8s)
+	gateway.WithDoors(doors)
+	svc := liaison.NewService(liaison.NewLister(k8s, doors, gateway), gateway, tickets, maxInflight)
 	svc.WithDisplayName(os.Getenv("LIAISON_DISPLAY_NAME"))
 	attachExporter(svc, log)
 
@@ -149,7 +151,8 @@ func reportExporter(getenv func(string) string) (*liaison.Exporter, error) {
 // verifies each gateway against LIAISON_CA_FILE; the chart sets it only when gateway TLS is off.
 const envAllowInsecureGateway = "LIAISON_ALLOW_INSECURE_GATEWAY"
 
-// crewGateway builds the client of the crews' discussion gateways.
+// crewGateway builds the client of the namespaces' discussion gateways: a Moot's door, or a
+// crew's own gateway in a namespace with no Moot.
 func crewGateway(getenv func(string) string) (*liaison.Gateway, error) {
 	if getenv(envAllowInsecureGateway) == envTrue {
 		return liaison.NewGateway(), nil

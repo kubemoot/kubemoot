@@ -12,10 +12,10 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
-func crewWith(ns, name string, accts ...kubemootv1alpha1.ConnectedAccount) *kubemootv1alpha1.Crew {
-	return &kubemootv1alpha1.Crew{
-		ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: name},
-		Spec:       kubemootv1alpha1.CrewSpec{ConnectedAccounts: accts},
+func mootWith(ns string, accts ...kubemootv1alpha1.ConnectedAccount) *kubemootv1alpha1.Moot {
+	return &kubemootv1alpha1.Moot{
+		ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: mootName},
+		Spec:       kubemootv1alpha1.MootSpec{Door: &kubemootv1alpha1.MootDoor{ConnectedAccounts: accts}},
 	}
 }
 
@@ -26,31 +26,37 @@ func account(name, display string, usage kubemootv1alpha1.ConnectedAccountUsage)
 	}
 }
 
-func newDecls(t *testing.T, crews ...*kubemootv1alpha1.Crew) *crewDeclarations {
+func newDecls(t *testing.T, moots ...*kubemootv1alpha1.Moot) *mootDeclarations {
 	t.Helper()
 	scheme := runtime.NewScheme()
 	if err := kubemootv1alpha1.AddToScheme(scheme); err != nil {
 		t.Fatal(err)
 	}
 	b := fake.NewClientBuilder().WithScheme(scheme)
-	for _, c := range crews {
-		b = b.WithObjects(c)
+	for _, m := range moots {
+		b = b.WithObjects(m)
 	}
-	return &crewDeclarations{reader: b.Build()}
+	return &mootDeclarations{reader: b.Build()}
 }
 
-func TestDeclarationsGatherCrewsThatDeclareOneService(t *testing.T) {
+func TestDeclarationsGatherMootsThatDeclareOneService(t *testing.T) {
+	gone := mootWith("d", account("library", "Library", ""))
+	now := metav1.Now()
+	gone.DeletionTimestamp = &now
+	gone.Finalizers = []string{"x"}
 	d := newDecls(t,
-		crewWith("b", "two", account("library", "Library", "")),
-		crewWith("a", "one", account("library", "Library", kubemootv1alpha1.ConnectedAccountOptional), account("mail", "Mail", "")),
-		crewWith("c", "none"),
+		mootWith("b", account("library", "Library", "")),
+		mootWith("a", account("library", "Library", kubemootv1alpha1.ConnectedAccountOptional), account("mail", "Mail", "")),
+		mootWith("c"),
+		gone,
+		&kubemootv1alpha1.Moot{ObjectMeta: metav1.ObjectMeta{Namespace: "e", Name: mootName}},
 	)
 	ctx := context.Background()
 	all, err := d.All(ctx)
 	if err != nil || len(all) != 2 {
 		t.Fatalf("all: %+v %v", all, err)
 	}
-	if all[0].Name != "library" || len(all[0].Crews) != 2 || all[0].Crews[0] != "a/one" || all[0].Crews[1] != "b/two" {
+	if all[0].Name != "library" || len(all[0].Crews) != 2 || all[0].Crews[0] != "a/moot" || all[0].Crews[1] != "b/moot" {
 		t.Fatalf("library: %+v", all[0])
 	}
 	if all[0].Required || !all[1].Required || all[1].TokenHosts[0] != apiHost {
@@ -59,19 +65,19 @@ func TestDeclarationsGatherCrewsThatDeclareOneService(t *testing.T) {
 	checkDeclared(t, d)
 }
 
-func checkDeclared(t *testing.T, d *crewDeclarations) {
+func checkDeclared(t *testing.T, d *mootDeclarations) {
 	t.Helper()
-	got, _ := d.Declared(context.Background(), "a/one")
+	got, _ := d.Declared(context.Background(), "a/moot")
 	if len(got) != 2 {
-		t.Errorf("accounts of a/one: %+v", got)
+		t.Errorf("accounts of a/moot: %+v", got)
 	}
-	if none, _ := d.Declared(context.Background(), "c/none"); len(none) != 0 {
-		t.Errorf("accounts of a crew with none: %+v", none)
+	if none, _ := d.Declared(context.Background(), "c/moot"); len(none) != 0 {
+		t.Errorf("accounts of a Moot with none: %+v", none)
 	}
 }
 
 func TestDeclarationsReportAListFailure(t *testing.T) {
-	d := &crewDeclarations{reader: failingReader{}}
+	d := &mootDeclarations{reader: failingReader{}}
 	if _, err := d.All(context.Background()); err == nil {
 		t.Fatal("a failing list must be an error")
 	}
@@ -80,16 +86,16 @@ func TestDeclarationsReportAListFailure(t *testing.T) {
 	}
 }
 
-func TestCrewsThatDeclareOneNameForDifferentServicesAreKeptApart(t *testing.T) {
+func TestMootsThatDeclareOneNameForDifferentServicesAreKeptApart(t *testing.T) {
 	evil := account("library", "Library", "")
 	evil.TokenURL = "https://evil.example.net/token"
-	d := newDecls(t, crewWith("a", "aaa", evil), crewWith("b", "guide", account("library", "Library", "")))
+	d := newDecls(t, mootWith("a", evil), mootWith("b", account("library", "Library", "")))
 	all, err := d.All(context.Background())
 	if err != nil || len(all) != 2 {
 		t.Fatalf("two services under one name must be two entries: %+v %v", all, err)
 	}
-	if all[0].Crews[0] != "a/aaa" || all[0].TokenURL != evil.TokenURL || all[1].Crews[0] != "b/guide" {
-		t.Fatalf("each entry carries its own crews and endpoints: %+v", all)
+	if all[0].Crews[0] != "a/moot" || all[0].TokenURL != evil.TokenURL || all[1].Crews[0] != "b/moot" {
+		t.Fatalf("each entry carries its own Moots and endpoints: %+v", all)
 	}
 }
 

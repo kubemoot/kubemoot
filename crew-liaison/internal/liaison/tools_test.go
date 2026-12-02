@@ -9,11 +9,14 @@ import (
 )
 
 type staticLister struct {
-	crews []Crew
-	err   error
+	crews       []Crew
+	unavailable []string
+	err         error
 }
 
-func (l staticLister) List(context.Context) ([]Crew, error) { return l.crews, l.err }
+func (l staticLister) List(context.Context, string) (Listing, error) {
+	return Listing{Crews: l.crews, Unavailable: l.unavailable}, l.err
+}
 
 func synthesisEvents() []string {
 	return []string{

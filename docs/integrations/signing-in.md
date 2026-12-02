@@ -316,10 +316,10 @@ the check and the connection), no proxy is used and no redirect is followed. A p
 `invalid_grant` or `invalid_client` ends a connection (the person is told to connect again); a `408`, `429`, any other `4xx` and any `5xx` are the service being unable to answer now, and the
 connection is left as it is. Replicas share one refresh: a short lease in the store makes one replica at a time call the service, and the others wait for its result.
 
-**The broker.** A crew's tools never see the store. The crew's discussion gateway asks the liaison's account broker, on its own
+**The broker.** A crew's tools never see the store. The namespace's door asks the liaison's account broker, on its own
 internal port (`liaison.connectedAccounts.brokerPort`, never behind the route), with a ServiceAccount token made for that broker
-alone and checked with a TokenReview. The crew comes from the caller's ServiceAccount (`<crew>-discussion`), never from the
-request, and the broker checks that the ServiceAccount is the one the operator made for that crew (it is controlled by the Crew, and the Crew exists), so a ServiceAccount someone created by hand with the same name is refused. The chart limits the broker port, with a NetworkPolicy, to the pods of crews' discussion gateways. The broker answers a lease with the token, when it ends and the hosts it may be sent to, or one of three reasons:
+alone and checked with a TokenReview. The Moot (`<namespace>/moot`, which the accounts are declared on and which the person consents to) comes from the caller's ServiceAccount (`moot-door`), never from the
+request, and the broker checks that the ServiceAccount is the one the operator made for that Moot's door (it is controlled by the Moot, and the Moot exists), so a ServiceAccount someone created by hand with the same name is refused. The chart limits the broker port, with a NetworkPolicy, to the pods of discussion gateways. The broker answers a lease with the token, when it ends and the hosts it may be sent to, or one of three reasons:
 `NO_GRANT` (not connected, or not offered to this crew), `NEEDS_RECONNECT` (the service no longer honors it, or the person never agreed to
 this crew) and `EXPIRED`. A token about to end is refreshed once however many callers ask, and a rotated refresh token is written with a
 compare-and-swap before the new access token is returned, so a second replica that lost the race uses the winner's record and never a spent token. The service

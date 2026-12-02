@@ -17,15 +17,16 @@ var Version = "dev"
 // DefaultDisplayName is the door's title when the install sets none.
 const DefaultDisplayName = "Kubemoot"
 
-// NewMCPServer registers the tools on a fresh MCP server: four always, and my_accounts when
+// NewMCPServer registers the tools on a fresh MCP server: five always, and my_accounts when
 // the install keeps connected accounts.
 func NewMCPServer(svc *Service) *mcp.Server {
 	server := mcp.NewServer(&mcp.Implementation{
 		Name: "kubemoot-crew-liaison", Title: svc.displayName(), Version: Version,
 	}, nil)
 	mcp.AddTool(server, &mcp.Tool{
-		Name:        "list_crews",
-		Description: "List the Kubemoot crews you can ask: name, namespace, what each is for, and whether it is ready.",
+		Name: "list_crews",
+		Description: "List the Kubemoot crews you can ask: name, namespace, the Moot whose door it is asked through, " +
+			"what each is for, and whether it is ready.",
 	}, svc.ListCrews)
 	mcp.AddTool(server, &mcp.Tool{
 		Name: "ask",
@@ -41,6 +42,11 @@ func NewMCPServer(svc *Service) *mcp.Server {
 			"answered (with the answer), or failed. Call it again while pending.",
 		InputSchema: getAnswerInputSchema(),
 	}, svc.GetAnswer)
+	mcp.AddTool(server, &mcp.Tool{
+		Name: "list_conversations",
+		Description: "List your own conversations, newest first, with the crews that answered each. A namespace with a " +
+			"Moot is read once at its door, across its crews; the ids go to export_conversation.",
+	}, svc.ListConversations)
 	mcp.AddTool(server, &mcp.Tool{
 		Name: "export_conversation",
 		Description: "Take away a conversation: one conversation id returns that conversation as a zip (the turns " +

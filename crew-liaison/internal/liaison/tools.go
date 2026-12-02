@@ -86,6 +86,9 @@ type ListCrewsInput struct{}
 // ListCrewsOutput names the crews a client may ask.
 type ListCrewsOutput struct {
 	Crews []Crew `json:"crews"`
+	// Unavailable names the namespaces whose Moot could not be asked for its crews; their crews
+	// are missing from the list, not known to be absent.
+	Unavailable []string `json:"unavailable,omitempty"`
 }
 
 // Names of the input properties whose descriptions inputSchema sets.
@@ -175,15 +178,15 @@ type GetAnswerOutput struct {
 	Connections []ConnectionView `json:"connections,omitempty"`
 }
 
-// ListCrews returns the crews with a discussion gateway.
+// ListCrews returns the crews the caller may ask, each with its Moot and namespace.
 func (s *Service) ListCrews(
 	ctx context.Context, _ *mcp.CallToolRequest, _ ListCrewsInput,
 ) (*mcp.CallToolResult, ListCrewsOutput, error) {
-	crews, err := s.crews.List(ctx)
+	listing, err := s.crews.List(ctx, "")
 	if err != nil {
 		return toolError(err.Error()), ListCrewsOutput{}, nil
 	}
-	return nil, ListCrewsOutput{Crews: crews}, nil
+	return nil, ListCrewsOutput(listing), nil
 }
 
 // Ask starts a discussion (or rejoins the caller's own pending one, named by ticket) and waits
@@ -195,11 +198,7 @@ func (s *Service) Ask(
 	if question == "" {
 		return toolError("question is required"), AskOutput{}, nil
 	}
-	crews, err := s.crews.List(ctx)
-	if err != nil {
-		return toolError(err.Error()), AskOutput{}, nil
-	}
-	crew, err := find(crews, in.Crew, in.Namespace)
+	crew, err := s.findCrew(ctx, in.Crew, in.Namespace)
 	if err != nil {
 		return toolError(err.Error()), AskOutput{}, nil
 	}

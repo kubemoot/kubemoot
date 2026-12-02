@@ -17,15 +17,14 @@ import (
 )
 
 const (
-	gwNS   = "ns"
-	gwCrew = "guide"
-	gwSA   = "guide-discussion"
-	crewID = types.UID("crew-uid-1")
+	gwNS    = "ns"
+	gwSA    = "moot-door"
+	mootUID = types.UID("moot-uid-1")
 )
 
-func ownedBy(crew string, uid types.UID) []metav1.OwnerReference {
+func ownedBy(kind, name string, uid types.UID) []metav1.OwnerReference {
 	return []metav1.OwnerReference{{
-		APIVersion: kubemootv1alpha1.GroupVersion.String(), Kind: "Crew", Name: crew, UID: uid, Controller: ptr.To(true),
+		APIVersion: kubemootv1alpha1.GroupVersion.String(), Kind: kind, Name: name, UID: uid, Controller: ptr.To(true),
 	}}
 }
 
@@ -37,32 +36,38 @@ func gatewayCluster(t *testing.T, objs ...client.Object) client.Reader {
 	return fake.NewClientBuilder().WithScheme(scheme).WithObjects(objs...).Build()
 }
 
-func crewObject() *kubemootv1alpha1.Crew {
-	return &kubemootv1alpha1.Crew{ObjectMeta: metav1.ObjectMeta{Namespace: gwNS, Name: gwCrew, UID: crewID}}
+func mootObject() *kubemootv1alpha1.Moot {
+	return &kubemootv1alpha1.Moot{ObjectMeta: metav1.ObjectMeta{Namespace: gwNS, Name: mootName, UID: mootUID}}
 }
 
-func serviceAccount(owners []metav1.OwnerReference) *corev1.ServiceAccount {
-	return &corev1.ServiceAccount{ObjectMeta: metav1.ObjectMeta{Namespace: gwNS, Name: gwSA, OwnerReferences: owners}}
+func serviceAccount(name string, owners []metav1.OwnerReference) *corev1.ServiceAccount {
+	return &corev1.ServiceAccount{ObjectMeta: metav1.ObjectMeta{Namespace: gwNS, Name: name, OwnerReferences: owners}}
 }
 
-func TestOnlyTheServiceAccountTheOperatorMadeForTheCrewIsItsGateway(t *testing.T) {
+func TestOnlyTheServiceAccountTheOperatorMadeForTheMootIsItsDoor(t *testing.T) {
+	made := ownedBy("Moot", mootName, mootUID)
 	cases := map[string]struct {
 		objs []client.Object
 		want bool
 	}{
-		"made by the operator for the crew": {[]client.Object{crewObject(), serviceAccount(ownedBy(gwCrew, crewID))}, true},
-		"created by hand, no owner":         {[]client.Object{crewObject(), serviceAccount(nil)}, false},
-		"owned by another crew":             {[]client.Object{crewObject(), serviceAccount(ownedBy("other", crewID))}, false},
-		"owned by a crew that was replaced": {[]client.Object{crewObject(), serviceAccount(ownedBy(gwCrew, "old-uid"))}, false},
-		"the crew does not exist":           {[]client.Object{serviceAccount(ownedBy(gwCrew, crewID))}, false},
-		"the ServiceAccount does not exist": {[]client.Object{crewObject()}, false},
-		"owner is not a controller kind": {[]client.Object{crewObject(), serviceAccount([]metav1.OwnerReference{{
-			APIVersion: "v1", Kind: "ConfigMap", Name: gwCrew, UID: crewID, Controller: ptr.To(true)}})}, false},
-		"owner is not the controller": {[]client.Object{crewObject(), serviceAccount([]metav1.OwnerReference{{
-			APIVersion: kubemootv1alpha1.GroupVersion.String(), Kind: "Crew", Name: gwCrew, UID: crewID}})}, false},
+		"made by the operator for the Moot": {[]client.Object{mootObject(), serviceAccount(gwSA, made)}, true},
+		"created by hand, no owner":         {[]client.Object{mootObject(), serviceAccount(gwSA, nil)}, false},
+		"owned by a crew":                   {[]client.Object{mootObject(), serviceAccount(gwSA, ownedBy("Crew", "guide", mootUID))}, false},
+		"owned by a Moot that was replaced": {[]client.Object{mootObject(), serviceAccount(gwSA, ownedBy("Moot", mootName, "old-uid"))}, false},
+		"the Moot does not exist":           {[]client.Object{serviceAccount(gwSA, made)}, false},
+		"the ServiceAccount does not exist": {[]client.Object{mootObject()}, false},
+		"owner is not a controller kind": {[]client.Object{mootObject(), serviceAccount(gwSA, []metav1.OwnerReference{{
+			APIVersion: "v1", Kind: "ConfigMap", Name: mootName, UID: mootUID, Controller: ptr.To(true)}})}, false},
+		"owner is not the controller": {[]client.Object{mootObject(), serviceAccount(gwSA, []metav1.OwnerReference{{
+			APIVersion: kubemootv1alpha1.GroupVersion.String(), Kind: "Moot", Name: mootName, UID: mootUID}})}, false},
+		"a crew's old gateway account": {[]client.Object{mootObject(), serviceAccount("guide-discussion", made)}, false},
 	}
 	for name, c := range cases {
-		got, err := NewGatewayVerifier(gatewayCluster(t, c.objs...)).Verify(context.Background(), gwNS, gwSA, gwCrew)
+		sa := gwSA
+		if name == "a crew's old gateway account" {
+			sa = "guide-discussion"
+		}
+		got, err := NewGatewayVerifier(gatewayCluster(t, c.objs...)).Verify(context.Background(), gwNS, sa)
 		if err != nil || got != c.want {
 			t.Errorf("%s: %v %v, want %v", name, got, err, c.want)
 		}
@@ -70,20 +75,20 @@ func TestOnlyTheServiceAccountTheOperatorMadeForTheCrewIsItsGateway(t *testing.T
 }
 
 func TestAReadFailureIsAnErrorNotANo(t *testing.T) {
-	if _, err := NewGatewayVerifier(failingReader{}).Verify(context.Background(), gwNS, gwSA, gwCrew); err == nil {
+	if _, err := NewGatewayVerifier(failingReader{}).Verify(context.Background(), gwNS, gwSA); err == nil {
 		t.Fatal("a failing read must be an error")
 	}
-	// A failing read of the Crew, after the ServiceAccount was found.
-	r := gatewayCluster(t, serviceAccount(ownedBy(gwCrew, crewID)))
-	if _, err := NewGatewayVerifier(crewReadFails{r}).Verify(context.Background(), gwNS, gwSA, gwCrew); err == nil {
-		t.Fatal("a failing Crew read must be an error")
+	// A failing read of the Moot, after the ServiceAccount was found.
+	r := gatewayCluster(t, serviceAccount(gwSA, ownedBy("Moot", mootName, mootUID)))
+	if _, err := NewGatewayVerifier(mootReadFails{r}).Verify(context.Background(), gwNS, gwSA); err == nil {
+		t.Fatal("a failing Moot read must be an error")
 	}
 }
 
-type crewReadFails struct{ client.Reader }
+type mootReadFails struct{ client.Reader }
 
-func (c crewReadFails) Get(ctx context.Context, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
-	if _, isCrew := obj.(*kubemootv1alpha1.Crew); isCrew {
+func (c mootReadFails) Get(ctx context.Context, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+	if _, isMoot := obj.(*kubemootv1alpha1.Moot); isMoot {
 		return errors.New("api away")
 	}
 	return c.Reader.Get(ctx, key, obj, opts...)
