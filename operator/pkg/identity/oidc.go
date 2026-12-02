@@ -450,8 +450,9 @@ func toJose(algs []string) []jose.SignatureAlgorithm {
 	return out
 }
 
-// OIDCAuthorizer decides what a person the OIDC verifier named may do: use the one crew the
-// door guards, and nothing else. Reading or controlling other people's conversations stays a
+// OIDCAuthorizer decides what a person the OIDC verifier named may do: use the crew the door
+// guards (every crew of the namespace for a Moot's door), and nothing else. Reading or
+// controlling other people's conversations stays a
 // Kubernetes right, as it does for every person who has no Kubernetes identity. Any person the
 // issuer vouched for, with a token for the configured audience, may use the crew.
 type OIDCAuthorizer struct{ Crew CrewRef }
@@ -460,6 +461,5 @@ type OIDCAuthorizer struct{ Crew CrewRef }
 func (a OIDCAuthorizer) Allowed(
 	_ context.Context, id *Identity, attrs authorizationv1.ResourceAttributes,
 ) (bool, error) {
-	return id.Issuer == IssuerOIDC && isUseAccess(attrs) && a.Crew.Name != "" &&
-		attrs.Namespace == a.Crew.Namespace && attrs.Name == a.Crew.Name, nil
+	return id.Issuer == IssuerOIDC && isUseAccess(attrs) && a.Crew.Covers(attrs.Namespace, attrs.Name), nil
 }

@@ -19,11 +19,11 @@ import (
 	"github.com/kubemoot/kubemoot/operator/pkg/identity"
 )
 
-// gatewayOIDCEnv is the environment of the OIDC verifier: the issuer, the crew the people it
-// names are admitted for, and the install's hash key from the Secret the crew names. The crew
-// and the key are left out when the crew's service tokens already set them, so each variable is
-// declared once. Nothing for a crew with no oidc.
-func gatewayOIDCEnv(crew *kubemootv1alpha1.Crew, access *kubemootv1alpha1.DiscussionAccess) []corev1.EnvVar {
+// gatewayOIDCEnv is the environment of the OIDC verifier: the issuer, the crews the people it
+// names are admitted for, and the install's hash key from the Secret the Moot names. The crews
+// and the key are left out when the service tokens already set them, so each variable is
+// declared once. Nothing for a door with no oidc.
+func gatewayOIDCEnv(d door, access *kubemootv1alpha1.DiscussionAccess) []corev1.EnvVar {
 	if access == nil || access.OIDC == nil {
 		return nil
 	}
@@ -39,7 +39,7 @@ func gatewayOIDCEnv(crew *kubemootv1alpha1.Crew, access *kubemootv1alpha1.Discus
 	if len(access.ServiceTokens) > 0 {
 		return env
 	}
-	env = append(env, corev1.EnvVar{Name: identity.EnvCrew, Value: identity.CrewRef{Namespace: crew.Namespace, Name: crew.Name}.String()})
+	env = append(env, corev1.EnvVar{Name: identity.EnvCrew, Value: d.crewRef().String()})
 	if name, key, ok := hashKeySecret(access); ok && !askersSetHashKey(access) {
 		env = append(env, secretEnv(identity.EnvHashKey, name, key))
 	}

@@ -27,10 +27,6 @@ import (
 const (
 	leasePath     = "/internal/v1/accounts/lease"
 	maxLeaseReply = 16 * 1024
-
-	// EnvAccountCrew is the name of the crew the gateway serves, which the gateway needs to find
-	// a conversation's owner when it leases an account token.
-	EnvAccountCrew = "KUBEMOOT_CREW"
 )
 
 // The reasons a lease is refused, the words the liaison, the discussion gateway and the tool

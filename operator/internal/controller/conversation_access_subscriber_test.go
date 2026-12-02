@@ -38,18 +38,14 @@ const (
 
 var testHashKey = []byte("install-hash-key")
 
-// keyedCrewClient holds crew ns/c with a hashKeySecretRef, and the Secret when secret is not nil.
+// keyedCrewClient holds crew ns/c and the namespace's Moot with a hashKeySecretRef, and the Secret when secret is not nil.
 func keyedCrewClient(ref *kubemootv1alpha1.HashKeySecretRef, secret *corev1.Secret) client.Client {
 	scheme := runtime.NewScheme()
 	_ = kubemootv1alpha1.AddToScheme(scheme)
 	_ = corev1.AddToScheme(scheme)
-	crew := &kubemootv1alpha1.Crew{
-		ObjectMeta: metav1.ObjectMeta{Namespace: "ns", Name: "c"},
-		Spec: kubemootv1alpha1.CrewSpec{Discussion: &kubemootv1alpha1.DiscussionConfig{
-			Access: &kubemootv1alpha1.DiscussionAccess{HashKeySecretRef: ref},
-		}},
-	}
-	b := fake.NewClientBuilder().WithScheme(scheme).WithObjects(crew)
+	crew := &kubemootv1alpha1.Crew{ObjectMeta: metav1.ObjectMeta{Namespace: "ns", Name: "c"}}
+	moot := mootWithAccess("ns", &kubemootv1alpha1.DiscussionAccess{HashKeySecretRef: ref})
+	b := fake.NewClientBuilder().WithScheme(scheme).WithObjects(crew, moot)
 	if secret != nil {
 		b = b.WithObjects(secret)
 	}

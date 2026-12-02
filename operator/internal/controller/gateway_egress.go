@@ -175,7 +175,7 @@ func (s *NetPolicySync) endpointDests(ctx context.Context, where string, ep netp
 
 // callerCredentialDests are the calls a Kubemoot gateway makes for the servers that take the
 // asking person's own token (callerCredential mode Required): the lease port of the
-// namespace's one crew that keeps tokens, and each such server's onForbidden endpoints. With
+// namespace's door when it keeps tokens, and each such server's onForbidden endpoints. With
 // no such server it returns nothing, and with no single token-keeping crew there is no lease
 // to allow. A leaseUrl adds nothing: the gateway refuses one that is not on the crew's lease
 // address.
@@ -183,14 +183,14 @@ func (s *NetPolicySync) callerCredentialDests(ctx context.Context, gateway *kube
 	if !isKubemootGateway(gateway) || !anyCallerCredentialRequired(servers) {
 		return nil, nil, nil
 	}
-	holder, err := tokenCrew(ctx, s.Client, gateway.Namespace)
+	holder, err := tokenDoor(ctx, s.Client, gateway.Namespace)
 	if err != nil {
 		return nil, nil, err
 	}
 	var dests []netpol.Dest
 	var invalid []string
 	if holder != nil {
-		dests = append(dests, netpol.DiscussionGatewayLeaseDest(holder.Name))
+		dests = append(dests, netpol.DiscussionGatewayLeaseDest(holder.netpolCrew()))
 	}
 	for i := range servers {
 		if !takesPersonsToken(&servers[i]) {

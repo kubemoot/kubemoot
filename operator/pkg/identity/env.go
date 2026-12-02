@@ -46,6 +46,8 @@ const (
 type Settings struct {
 	Authenticator *Authenticator
 	Authorizer    Authorizer
+	// Restrictor applies a crew's narrowing rule to a person the Authorizer admitted.
+	Restrictor Restrictor
 }
 
 // FromEnv reads the access settings. newClient is called only when tokens are to be checked,
@@ -91,8 +93,29 @@ func FromEnv(getenv func(string) string, newClient func() (kubernetes.Interface,
 			return Settings{}, err
 		}
 	}
+	return settingsOf(getenv, hasher, allowAnonymous, verifiers, routed)
+}
+
+// settingsOf assembles the authenticator, the authorizer and the restrictor of what FromEnv built.
+func settingsOf(
+	getenv func(string) string, hasher Hasher, allowAnonymous bool, verifiers []Verifier, routed RoutedAuthorizer,
+) (Settings, error) {
+	restrictor, err := restrictorFromEnv(getenv, hasher)
+	if err != nil {
+		return Settings{}, err
+	}
 	auth := NewAuthenticator(hasher, allowAnonymous, verifiers...)
-	return Settings{Authenticator: auth, Authorizer: authorizerOf(routed)}, nil
+	return Settings{Authenticator: auth, Authorizer: authorizerOf(routed), Restrictor: restrictor}, nil
+}
+
+// restrictorFromEnv is what applies a crew's narrowing rule: the hasher that names people, and the
+// account broker when the environment names one (a connectedAccount restriction refuses without it).
+func restrictorFromEnv(getenv func(string) string, hasher Hasher) (Restrictor, error) {
+	conns, err := connectionsFromEnv(getenv)
+	if err != nil {
+		return Restrictor{}, err
+	}
+	return Restrictor{Connections: conns, Hasher: hasher, Log: logr.Discard()}, nil
 }
 
 // trustedHopsFromEnv builds the verifier of the trusted hops, nil when none is configured. Hops

@@ -314,7 +314,7 @@ func (p *Publisher) ConversationOwner(_ context.Context, scope crewscope.Scope, 
 	if err != nil {
 		return bus.Principal{}, false, err
 	}
-	entry, err := kv.Get(bus.ConversationOwnerKey(scope.Namespace, scope.Crew, id))
+	entry, err := kv.Get(bus.ConversationOwnerKey(scope.Namespace, id))
 	if errors.Is(err, nats.ErrKeyNotFound) {
 		return bus.Principal{}, false, nil
 	}

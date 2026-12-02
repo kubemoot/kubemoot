@@ -25,9 +25,9 @@ import (
 // their subject. They may do nothing else: reading other callers' conversations and
 // controlling them stay Kubernetes rights.
 //
-// The authorizer is bound to the one crew whose verifiers it holds: a subscriber that crew's
-// verifier accepted may use that crew and no other, however the request names the crew. A crew
-// that lists the same service has its own verifier and its own authorizer.
+// The authorizer is bound to the crews whose verifiers it holds (one crew, or every crew of
+// the namespace for a Moot's door): a subscriber accepted may use those crews and no other,
+// however the request names the crew.
 type SubscriberAuthorizer struct {
 	byName map[string]ServiceTokenConfig
 	crew   CrewRef
@@ -39,8 +39,21 @@ type CrewRef struct {
 	Name      string
 }
 
-// ParseCrewRef reads "<namespace>/<name>", the value of EnvCrew. Anything else is the zero
-// CrewRef, which no access matches.
+// AnyCrew is the name that stands for every crew of the namespace: the door of a Moot serves
+// all of them, and a person it admits is admitted for any crew its rule leaves open.
+const AnyCrew = "*"
+
+// Covers reports whether the reference names the crew: the same namespace and either the same
+// name or AnyCrew. The zero CrewRef covers nothing.
+func (c CrewRef) Covers(namespace, name string) bool {
+	if c.Name == "" || c.Namespace == "" || name == "" || c.Namespace != namespace {
+		return false
+	}
+	return c.Name == AnyCrew || c.Name == name
+}
+
+// ParseCrewRef reads "<namespace>/<name>", the value of EnvCrew; the name may be AnyCrew.
+// Anything else is the zero CrewRef, which no access matches.
 func ParseCrewRef(v string) CrewRef {
 	ns, name, ok := strings.Cut(strings.TrimSpace(v), "/")
 	if !ok || ns == "" || name == "" || strings.Contains(name, "/") {
@@ -67,7 +80,7 @@ func NewSubscriberAuthorizer(configs []ServiceTokenConfig, crew CrewRef) Subscri
 func (a SubscriberAuthorizer) Allowed(
 	_ context.Context, id *Identity, attrs authorizationv1.ResourceAttributes,
 ) (bool, error) {
-	if !isUseAccess(attrs) || a.crew.Name == "" || attrs.Namespace != a.crew.Namespace || attrs.Name != a.crew.Name {
+	if !isUseAccess(attrs) || !a.crew.Covers(attrs.Namespace, attrs.Name) {
 		return false, nil
 	}
 	cfg, ok := a.byName[id.Issuer]

@@ -82,16 +82,14 @@ func newSubscriberRig(t *testing.T, noKey bool) *subscriberRig {
 	scheme := runtime.NewScheme()
 	_ = kubemootv1alpha1.AddToScheme(scheme)
 	_ = corev1.AddToScheme(scheme)
-	crew := &kubemootv1alpha1.Crew{
-		ObjectMeta: metav1.ObjectMeta{Namespace: "ns", Name: "c"},
-		Spec: kubemootv1alpha1.CrewSpec{Discussion: &kubemootv1alpha1.DiscussionConfig{Access: &kubemootv1alpha1.DiscussionAccess{
-			ServiceTokens: []kubemootv1alpha1.ServiceTokenVerifier{{
-				Name: subscriberIssuer, VerifyURL: rig.service.URL, SubjectClaim: claimPath,
-			}},
-			HashKeySecretRef: &kubemootv1alpha1.HashKeySecretRef{Name: hashKeySecretNm},
-		}}},
-	}
-	objs := []client.Object{crew}
+	crew := &kubemootv1alpha1.Crew{ObjectMeta: metav1.ObjectMeta{Namespace: "ns", Name: "c"}}
+	moot := mootWithAccess("ns", &kubemootv1alpha1.DiscussionAccess{
+		ServiceTokens: []kubemootv1alpha1.ServiceTokenVerifier{{
+			Name: subscriberIssuer, VerifyURL: rig.service.URL, SubjectClaim: claimPath,
+		}},
+		HashKeySecretRef: &kubemootv1alpha1.HashKeySecretRef{Name: hashKeySecretNm},
+	})
+	objs := []client.Object{crew, moot}
 	if !noKey {
 		objs = append(objs, hashKeySecretOf(map[string][]byte{defaultHashKeySecretKey: testHashKey}))
 	}
@@ -276,10 +274,10 @@ func TestSubscriberChecksThatCannotBeMadeAnswer503(t *testing.T) {
 		t.Errorf("an unreachable service: status %d", rec.Code)
 	}
 	bad := newSubscriberRig(t, false)
-	crew := &kubemootv1alpha1.Crew{}
-	_ = bad.server.Client.Get(context.Background(), client.ObjectKey{Namespace: "ns", Name: "c"}, crew)
-	crew.Spec.Discussion.Access.ServiceTokens[0].VerifyURL = "http://plain.example"
-	_ = bad.server.Client.Update(context.Background(), crew)
+	moot := &kubemootv1alpha1.Moot{}
+	_ = bad.server.Client.Get(context.Background(), client.ObjectKey{Namespace: "ns", Name: kubemootv1alpha1.MootName}, moot)
+	moot.Spec.Door.Access.ServiceTokens[0].VerifyURL = "http://plain.example"
+	_ = bad.server.Client.Update(context.Background(), moot)
 	if rec := asPerson(bad, ownerSubject, exportPath); rec.Code != http.StatusServiceUnavailable {
 		t.Errorf("an invalid verifier list: status %d", rec.Code)
 	}
@@ -295,11 +293,13 @@ func TestSubscriberWithNoTokenIsUnauthenticatedBeforeAnythingIsRead(t *testing.T
 func TestChainIsRebuiltWhenTheVerifiersChangeAndDroppedWithTheCrew(t *testing.T) {
 	rig := newSubscriberRig(t, false)
 	asPerson(rig, ownerSubject, exportPath)
+	moot := &kubemootv1alpha1.Moot{}
 	crew := &kubemootv1alpha1.Crew{}
 	ctx := context.Background()
+	_ = rig.server.Client.Get(ctx, client.ObjectKey{Namespace: "ns", Name: kubemootv1alpha1.MootName}, moot)
 	_ = rig.server.Client.Get(ctx, client.ObjectKey{Namespace: "ns", Name: "c"}, crew)
-	crew.Spec.Discussion.Access.ServiceTokens[0].MaxCacheSeconds = 60
-	if err := rig.server.Client.Update(ctx, crew); err != nil {
+	moot.Spec.Door.Access.ServiceTokens[0].MaxCacheSeconds = 60
+	if err := rig.server.Client.Update(ctx, moot); err != nil {
 		t.Fatal(err)
 	}
 	asPerson(rig, ownerSubject, exportPath)

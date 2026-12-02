@@ -35,6 +35,10 @@ const (
 
 	// LabelCrew is on every namespace that holds a crew.
 	LabelCrew = "kubemoot.ai/crew"
+	// LabelMoot is on the pods of a Moot's door, the one discussion gateway of a namespace.
+	LabelMoot = "kubemoot.ai/moot"
+	// MootDoorValue is the value of LabelMoot on those pods.
+	MootDoorValue = "door"
 	// LabelCredentialLease is on the discussion gateway pod of a crew that keeps people's
 	// tokens for the tool gateway. The namespace baseline leaves such a pod out of its
 	// every-port rule for the namespace's pods, so the lease port is reachable only through

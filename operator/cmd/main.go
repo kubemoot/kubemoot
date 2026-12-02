@@ -554,7 +554,11 @@ func main() {
 			Client: mgr.GetClient(),
 		}).SetupWithManager},
 		{"Moot", (&controller.MootReconciler{
-			Client: mgr.GetClient(),
+			Client: mgr.GetClient(), Scheme: mgr.GetScheme(), ConfigCache: configCache,
+			Recorder: mgr.GetEventRecorder("moot-controller"), NetPol: netPol, GatewayTLS: gatewayTLS,
+			RegisteredAccounts: controller.RegisteredAccountsFromEnv(os.Getenv),
+			AccountBrokerURL:   os.Getenv(controller.AccountBrokerURLEnv),
+			AskerPolicyHosts:   askerPolicyHosts(),
 		}).SetupWithManager},
 		{"MCPGateway", (&controller.MCPGatewayReconciler{
 			Client: mgr.GetClient(), APIReader: mgr.GetAPIReader(), Scheme: mgr.GetScheme(),

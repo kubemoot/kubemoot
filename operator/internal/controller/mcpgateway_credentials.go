@@ -134,34 +134,30 @@ func brokerTokenVolume() corev1.Volume {
 	}
 }
 
-// tokenCrewBrokerURL is the lease address of the namespace's crew that keeps tokens, empty
-// when there is none or more than one (the crews' CallerCredentials condition says so).
+// tokenCrewBrokerURL is the lease address of the namespace's door when the door keeps people's
+// tokens or declares connected accounts, empty when it does not (or the namespace has no Moot).
 func (r *MCPGatewayReconciler) tokenCrewBrokerURL(ctx context.Context, namespace string) (string, error) {
-	holder, err := tokenCrew(ctx, r.Client, namespace)
+	holder, err := tokenDoor(ctx, r.Client, namespace)
 	if err != nil || holder == nil {
 		return "", err
 	}
-	return crewBrokerURL(holder), nil
+	return holder.brokerURL(), nil
 }
 
-// tokenCrew is the namespace's one crew that keeps people's tokens or declares connected
-// accounts, the crew a tool gateway leases from. It is nil when there is none or more than one.
-func tokenCrew(ctx context.Context, c client.Reader, namespace string) (*kubemootv1alpha1.Crew, error) {
-	crews := &kubemootv1alpha1.CrewList{}
-	if err := c.List(ctx, crews, client.InNamespace(namespace)); err != nil {
+// tokenDoor is the namespace's door when it leases: it keeps people's tokens or declares
+// connected accounts, so it is the one a tool gateway leases from. It is nil when the namespace has
+// no Moot or its door leases nothing. Only a Moot's door can lease: tokens and accounts are the
+// Moot's to declare, which is why there is never more than one holder.
+func tokenDoor(ctx context.Context, c client.Reader, namespace string) (*door, error) {
+	moot, err := mootOf(ctx, c, namespace)
+	if err != nil || moot == nil {
 		return nil, err
 	}
-	var holder *kubemootv1alpha1.Crew
-	for i := range crews.Items {
-		if !crewLeases(&crews.Items[i]) {
-			continue
-		}
-		if holder != nil {
-			return nil, nil
-		}
-		holder = &crews.Items[i]
+	d := mootDoor(moot)
+	if !d.leases() {
+		return nil, nil
 	}
-	return holder, nil
+	return &d, nil
 }
 
 func (r *MCPGatewayReconciler) ensureBrokerAccount(ctx context.Context, gateway *kubemootv1alpha1.MCPGateway) error {

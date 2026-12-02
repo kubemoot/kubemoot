@@ -195,15 +195,14 @@ func TestCleanKeepsGoingAfterAFailureAndReportsIt(t *testing.T) {
 	}
 }
 
-// An owner record expires with the history of its conversation, by the same window, and
-// only the crew's own records are touched.
-func TestCleanRemovesExpiredOwnerRecordsOfTheCrewOnly(t *testing.T) {
+// An owner record belongs to the namespace. It expires by the window once no crew holds history of
+// its conversation, and only the namespace's own records are touched.
+func TestCleanRemovesExpiredOwnerRecordsOfTheNamespaceOnly(t *testing.T) {
 	s := newFakeStore()
 	s.kv[ConversationsBucket] = []KVEntry{
-		{"own.ns.crew.old", ago(31 * day)},
-		{"own.ns.crew.new", ago(day)},
-		{"own.ns.other.old", ago(400 * day)},
-		{"own.ns2.crew.old", ago(400 * day)},
+		{"own.ns.old", ago(31 * day)},
+		{"own.ns.new", ago(day)},
+		{"own.ns2.old", ago(400 * day)},
 	}
 	got, err := cleaner(s).Run(scope, Policy{Conversations: 30 * day})
 	if err != nil {
@@ -212,7 +211,26 @@ func TestCleanRemovesExpiredOwnerRecordsOfTheCrewOnly(t *testing.T) {
 	if got.Conversations != 0 {
 		t.Errorf("an owner record is not a conversation: counted %d", got.Conversations)
 	}
-	want := "own.ns.crew.new,own.ns.other.old,own.ns2.crew.old"
+	want := "own.ns.new,own.ns2.old"
+	if g := strings.Join(s.keys(ConversationsBucket), ","); g != want {
+		t.Errorf("left %s, want %s", g, want)
+	}
+}
+
+// A conversation that two crews of the namespace hold history of keeps its owner record while either
+// still has the history, however old the record is: one crew's cleanup never frees an id another
+// crew's history is under, which would let another person claim the conversation.
+func TestCleanKeepsAnOwnerRecordWhileAnyCrewHoldsTheConversation(t *testing.T) {
+	s := newFakeStore()
+	s.kv[ConversationsBucket] = []KVEntry{
+		{"own.ns.shared", ago(400 * day)},
+		{"conv.ns.other.shared", ago(day)},
+		{"own.ns.alone", ago(400 * day)},
+	}
+	if _, err := cleaner(s).Run(scope, Policy{Conversations: 30 * day}); err != nil {
+		t.Fatal(err)
+	}
+	want := "conv.ns.other.shared,own.ns.shared"
 	if g := strings.Join(s.keys(ConversationsBucket), ","); g != want {
 		t.Errorf("left %s, want %s", g, want)
 	}

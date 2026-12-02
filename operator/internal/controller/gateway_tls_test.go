@@ -214,7 +214,7 @@ func TestAFailedCertificateStopsTheDiscussionReconcileBeforeAnyDeployment(t *tes
 	f.ca.Client = interceptCreateFail(f)
 	f.crew.Spec.Discussion = &kubemootv1alpha1.DiscussionConfig{}
 	r := &CrewReconciler{Client: f.ca.Client, Scheme: f.scheme, GatewayTLS: f.g, ConfigCache: NewConfigCache()}
-	_, err, handled := r.reconcileDiscussion(context.Background(), f.crew)
+	_, err, handled := r.reconcileDiscussion(context.Background(), f.crew, nil)
 	if !handled || err != nil {
 		t.Fatalf("handled=%v err=%v", handled, err)
 	}
@@ -343,21 +343,21 @@ func TestAHealthyCrewIsCheckedAgainBeforeItsCertificateCanExpire(t *testing.T) {
 	f := newGWFixture(t)
 	f.crew.Spec.Discussion = &kubemootv1alpha1.DiscussionConfig{}
 	r := &CrewReconciler{GatewayTLS: f.g}
-	if got := r.withCertCheck(ctrl.Result{}, f.crew).RequeueAfter; got != gatewayCertCheckEvery {
+	if got := r.withCertCheck(ctrl.Result{}, f.crew, nil).RequeueAfter; got != gatewayCertCheckEvery {
 		t.Fatalf("requeue %v", got)
 	}
-	if got := r.withCertCheck(ctrl.Result{RequeueAfter: time.Minute}, f.crew).RequeueAfter; got != time.Minute {
+	if got := r.withCertCheck(ctrl.Result{RequeueAfter: time.Minute}, f.crew, nil).RequeueAfter; got != time.Minute {
 		t.Fatalf("a sooner requeue was replaced: %v", got)
 	}
-	if got := r.withCertCheck(ctrl.Result{RequeueAfter: 100 * time.Hour}, f.crew).RequeueAfter; got != gatewayCertCheckEvery {
+	if got := r.withCertCheck(ctrl.Result{RequeueAfter: 100 * time.Hour}, f.crew, nil).RequeueAfter; got != gatewayCertCheckEvery {
 		t.Fatalf("a later requeue was kept: %v", got)
 	}
 	disabled := false
 	f.crew.Spec.Discussion = &kubemootv1alpha1.DiscussionConfig{Enabled: &disabled}
-	if got := r.withCertCheck(ctrl.Result{}, f.crew).RequeueAfter; got != 0 {
+	if got := r.withCertCheck(ctrl.Result{}, f.crew, nil).RequeueAfter; got != 0 {
 		t.Fatalf("a crew with no gateway was requeued: %v", got)
 	}
-	if got := (&CrewReconciler{}).withCertCheck(ctrl.Result{}, f.crew).RequeueAfter; got != 0 {
+	if got := (&CrewReconciler{}).withCertCheck(ctrl.Result{}, f.crew, nil).RequeueAfter; got != 0 {
 		t.Fatalf("a plain install requeued: %v", got)
 	}
 }

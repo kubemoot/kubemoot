@@ -79,10 +79,14 @@ var _ = Describe("Each person's own access: operator wiring", func() {
 		DeferCleanup(func() { _ = k8sClient.Delete(ctx, obj) })
 	}
 
-	crewOf := func(name string, access *kubemootv1alpha1.DiscussionAccess) *kubemootv1alpha1.Crew {
-		return &kubemootv1alpha1.Crew{
-			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns},
-			Spec:       kubemootv1alpha1.CrewSpec{Discussion: &kubemootv1alpha1.DiscussionConfig{Access: access}},
+	crewOf := func(name string) *kubemootv1alpha1.Crew {
+		return &kubemootv1alpha1.Crew{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns}}
+	}
+	// mootOf is the namespace's Moot, whose door declares the access.
+	mootOf := func(access *kubemootv1alpha1.DiscussionAccess) *kubemootv1alpha1.Moot {
+		return &kubemootv1alpha1.Moot{
+			ObjectMeta: metav1.ObjectMeta{Name: kubemootv1alpha1.MootName, Namespace: ns},
+			Spec:       kubemootv1alpha1.MootSpec{Door: &kubemootv1alpha1.MootDoor{Access: access}},
 		}
 	}
 	tokenAccess := func(passToTools bool) *kubemootv1alpha1.DiscussionAccess {
@@ -94,17 +98,23 @@ var _ = Describe("Each person's own access: operator wiring", func() {
 	gatewayOf := func(name string) *kubemootv1alpha1.MCPGateway {
 		return &kubemootv1alpha1.MCPGateway{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns}}
 	}
+	netPolSync := func() *NetPolicySync {
+		return &NetPolicySync{Client: k8sClient, Scheme: k8sClient.Scheme(), Config: netpol.Config{
+			Enabled: true, Ingress: true, Cilium: netpol.CiliumOff, OperatorNamespace: defaultOperatorNamespace}}
+	}
 	crewReconciler := func() *CrewReconciler {
-		return &CrewReconciler{Client: k8sClient, Scheme: k8sClient.Scheme(), ConfigCache: NewConfigCache(),
-			NetPol: &NetPolicySync{Client: k8sClient, Scheme: k8sClient.Scheme(), Config: netpol.Config{
-				Enabled: true, Ingress: true, Cilium: netpol.CiliumOff, OperatorNamespace: defaultOperatorNamespace}}}
+		return &CrewReconciler{Client: k8sClient, Scheme: k8sClient.Scheme(), ConfigCache: NewConfigCache(), NetPol: netPolSync()}
+	}
+	mootReconciler := func() *MootReconciler {
+		return &MootReconciler{Client: k8sClient, Scheme: k8sClient.Scheme(), ConfigCache: NewConfigCache(), NetPol: netPolSync()}
 	}
 	gatewayReconciler := func() *MCPGatewayReconciler {
 		return &MCPGatewayReconciler{Client: k8sClient, Scheme: k8sClient.Scheme(), ConfigCache: NewConfigCache()}
 	}
-	deploymentOf := func(r *CrewReconciler, crew *kubemootv1alpha1.Crew) *appsv1.Deployment {
+	// doorDeployment is the Moot's door Deployment, as the operator reconciles it.
+	doorDeployment := func(r *MootReconciler, moot *kubemootv1alpha1.Moot) *appsv1.Deployment {
 		GinkgoHelper()
-		d, err := r.reconcileDeployment(ctx, crew)
+		d, err := r.doors().reconcileDeployment(ctx, mootDoor(moot))
 		Expect(err).NotTo(HaveOccurred())
 		return d
 	}
@@ -115,15 +125,15 @@ var _ = Describe("Each person's own access: operator wiring", func() {
 		create(&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: ns}})
 	})
 
-	Context("a crew that sets none of it", func() {
-		It("renders the gateway as it always did", func() {
-			crew := crewOf("plain", nil)
+	Context("a namespace with no Moot", func() {
+		It("renders the crew's own gateway as it always did", func() {
+			crew := crewOf("plain")
 			create(crew)
 			r := crewReconciler()
-			d := deploymentOf(r, crew)
+			d, err := r.reconcileDeployment(ctx, crew)
+			Expect(err).NotTo(HaveOccurred())
 			Expect(r.reconcileService(ctx, crew)).To(Succeed())
-			Expect(r.reconcileNetworkPolicies(ctx, crew)).To(Succeed())
-			Expect(r.reconcileCallerCredentials(ctx, crew)).To(Succeed())
+			Expect(r.reconcileNetworkPolicies(ctx, crew, nil)).To(Succeed())
 
 			Expect(d.Spec.Template.Labels).NotTo(HaveKey(netpol.LabelCredentialLease))
 			Expect(d.Spec.Template.Spec.Containers[0].Ports).To(HaveLen(1))
@@ -138,12 +148,11 @@ var _ = Describe("Each person's own access: operator wiring", func() {
 			for _, p := range policies.Items {
 				Expect(p.Name).NotTo(ContainSubstring("lease"))
 			}
-			Expect(meta.FindStatusCondition(crew.Status.Conditions, conditionTypeCallerCredentials)).To(BeNil())
 		})
 
 		It("is not changed by a tool server that sets no caller credential", func() {
-			crew := crewOf("plain", &kubemootv1alpha1.DiscussionAccess{})
-			create(crew)
+			moot := mootOf(&kubemootv1alpha1.DiscussionAccess{})
+			create(moot)
 			server := &kubemootv1alpha1.MCPServer{
 				ObjectMeta: metav1.ObjectMeta{Name: "srv", Namespace: ns},
 				Spec:       kubemootv1alpha1.MCPServerSpec{ExternalEndpoint: credExternalURL},
@@ -151,8 +160,8 @@ var _ = Describe("Each person's own access: operator wiring", func() {
 			create(server)
 			Expect(requiredCallerCredential(server)).To(BeFalse())
 			Expect(callerCredentialPayload(server)).To(BeNil())
-			Expect(crewReconciler().reconcileCallerCredentials(ctx, crew)).To(Succeed())
-			Expect(meta.FindStatusCondition(crew.Status.Conditions, conditionTypeCallerCredentials)).To(BeNil())
+			Expect(reconcileCallerCredentials(ctx, k8sClient, moot)).To(Succeed())
+			Expect(meta.FindStatusCondition(moot.Status.Conditions, conditionTypeCallerCredentials)).To(BeNil())
 		})
 	})
 
@@ -176,11 +185,11 @@ var _ = Describe("Each person's own access: operator wiring", func() {
 		})
 	})
 
-	Context("a crew with a service token verifier", func() {
+	Context("a Moot with a service token verifier", func() {
 		It("renders the verifier list and the hash key from the Secret into the gateway", func() {
-			crew := crewOf("tok", tokenAccess(false))
-			create(crew)
-			d := deploymentOf(crewReconciler(), crew)
+			moot := mootOf(tokenAccess(false))
+			create(moot)
+			d := doorDeployment(mootReconciler(), moot)
 
 			raw, ok := envValue(envOf(d), identity.EnvServiceTokens)
 			Expect(ok).To(BeTrue())
@@ -204,19 +213,19 @@ var _ = Describe("Each person's own access: operator wiring", func() {
 			Expect(envNamed(envOf(d), envAccessBrokerSubject)).To(BeEmpty())
 		})
 
-		It("reads the hash key from the key the crew names", func() {
+		It("reads the hash key from the key the Moot names", func() {
 			access := tokenAccess(false)
 			access.HashKeySecretRef.Key = "custom"
-			crew := crewOf("custom", access)
-			create(crew)
-			hash := envNamed(envOf(deploymentOf(crewReconciler(), crew)), identity.EnvHashKey)
+			moot := mootOf(access)
+			create(moot)
+			hash := envNamed(envOf(doorDeployment(mootReconciler(), moot)), identity.EnvHashKey)
 			Expect(hash[0].ValueFrom.SecretKeyRef.Key).To(Equal("custom"))
 		})
 
 		It("reports the Authentication condition with reason Required", func() {
-			crew := crewOf("authn", tokenAccess(false))
-			reconcileAuthentication(crew, nil)
-			c := meta.FindStatusCondition(crew.Status.Conditions, conditionTypeAuthentication)
+			moot := mootOf(tokenAccess(false))
+			reconcileAuthentication(moot, nil)
+			c := meta.FindStatusCondition(moot.Status.Conditions, kubemootv1alpha1.MootConditionAuthentication)
 			Expect(c).NotTo(BeNil())
 			Expect(c.Status).To(Equal(metav1.ConditionTrue))
 			Expect(c.Reason).To(Equal(reasonRequired))
@@ -224,13 +233,13 @@ var _ = Describe("Each person's own access: operator wiring", func() {
 		})
 	})
 
-	Context("a crew whose verifier passes tokens to tools", func() {
+	Context("a Moot whose verifier passes tokens to tools", func() {
 		It("names the tool gateway's ServiceAccount, opens the lease port, and admits only that gateway to it", func() {
-			crew := crewOf("lease", tokenAccess(true))
-			create(crew)
+			moot := mootOf(tokenAccess(true))
+			create(moot)
 			create(gatewayOf("tools"))
-			r := crewReconciler()
-			d := deploymentOf(r, crew)
+			r := mootReconciler()
+			d := doorDeployment(r, moot)
 
 			Expect(envText(envOf(d), envAccessBrokerSubject)).To(Equal("system:serviceaccount:" + ns + ":tools-credential-broker"))
 			Expect(envText(envOf(d), envInternalPort)).To(Equal("8081"))
@@ -239,16 +248,16 @@ var _ = Describe("Each person's own access: operator wiring", func() {
 			Expect(d.Spec.Template.Spec.Containers[0].Ports).To(ContainElement(
 				corev1.ContainerPort{Name: portNameInternal, ContainerPort: 8081, Protocol: corev1.ProtocolTCP}))
 
-			Expect(r.reconcileService(ctx, crew)).To(Succeed())
+			Expect(r.doors().reconcileService(ctx, mootDoor(moot))).To(Succeed())
 			svc := &corev1.Service{}
-			Expect(k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: "lease-discussion"}, svc)).To(Succeed())
+			Expect(k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: mootDoorGatewayName}, svc)).To(Succeed())
 			Expect(svc.Spec.Ports).To(HaveLen(2))
 			Expect(svc.Spec.Ports[1].Port).To(Equal(int32(8081)))
 
-			Expect(r.reconcileNetworkPolicies(ctx, crew)).To(Succeed())
+			Expect(r.doors().reconcileNetworkPolicies(ctx, mootDoor(moot))).To(Succeed())
 			p := &networkingv1.NetworkPolicy{}
-			Expect(k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: "km-crew-lease-gateway-lease"}, p)).To(Succeed())
-			Expect(p.Spec.PodSelector.MatchLabels).To(HaveKeyWithValue(netpol.LabelCrew, "lease"))
+			Expect(k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: "km-moot-door-gateway-lease"}, p)).To(Succeed())
+			Expect(p.Spec.PodSelector.MatchLabels).To(HaveKeyWithValue(netpol.LabelMoot, netpol.MootDoorValue))
 			Expect(p.Spec.Ingress[0].From).To(HaveLen(1))
 			Expect(p.Spec.Ingress[0].From[0].PodSelector.MatchLabels).To(
 				Equal(map[string]string{"app.kubernetes.io/component": netpol.ComponentMCPGateway}))
@@ -257,12 +266,12 @@ var _ = Describe("Each person's own access: operator wiring", func() {
 		})
 
 		It("leaves the lease listener off when the namespace has no single tool gateway", func() {
-			crew := crewOf("none", tokenAccess(true))
-			create(crew)
-			Expect(envNamed(envOf(deploymentOf(crewReconciler(), crew)), envAccessBrokerSubject)).To(BeEmpty())
+			moot := mootOf(tokenAccess(true))
+			create(moot)
+			Expect(envNamed(envOf(doorDeployment(mootReconciler(), moot)), envAccessBrokerSubject)).To(BeEmpty())
 			create(gatewayOf("tools-a"))
 			create(gatewayOf("tools-b"))
-			Expect(envNamed(envOf(deploymentOf(crewReconciler(), crew)), envAccessBrokerSubject)).To(BeEmpty())
+			Expect(envNamed(envOf(doorDeployment(mootReconciler(), moot)), envAccessBrokerSubject)).To(BeEmpty())
 		})
 
 		It("lets a gateway that verifies no Kubernetes token still check the tool gateway's token", func() {
@@ -275,84 +284,74 @@ var _ = Describe("Each person's own access: operator wiring", func() {
 			Expect(gatewayAccessRules(tokenAccess(false))).To(HaveLen(2), "the default is unchanged")
 		})
 
-		It("removes the lease policy when the crew stops passing tokens", func() {
-			crew := crewOf("stop", tokenAccess(true))
-			create(crew)
-			r := crewReconciler()
-			Expect(r.reconcileNetworkPolicies(ctx, crew)).To(Succeed())
-			name := types.NamespacedName{Namespace: ns, Name: "km-crew-stop-gateway-lease"}
+		It("removes the lease policy when the Moot stops passing tokens", func() {
+			moot := mootOf(tokenAccess(true))
+			create(moot)
+			r := mootReconciler()
+			Expect(r.doors().reconcileNetworkPolicies(ctx, mootDoor(moot))).To(Succeed())
+			name := types.NamespacedName{Namespace: ns, Name: "km-moot-door-gateway-lease"}
 			Expect(k8sClient.Get(ctx, name, &networkingv1.NetworkPolicy{})).To(Succeed())
-			crew.Spec.Discussion.Access.ServiceTokens[0].PassToTools = false
-			Expect(r.reconcileNetworkPolicies(ctx, crew)).To(Succeed())
+			moot.Spec.Door.Access.ServiceTokens[0].PassToTools = false
+			Expect(r.doors().reconcileNetworkPolicies(ctx, mootDoor(moot))).To(Succeed())
 			Expect(errors.IsNotFound(k8sClient.Get(ctx, name, &networkingv1.NetworkPolicy{}))).To(BeTrue())
 		})
 	})
 
 	Context("the CallerCredentials condition", func() {
-		condition := func(r *CrewReconciler, crew *kubemootv1alpha1.Crew) *metav1.Condition {
+		condition := func(moot *kubemootv1alpha1.Moot) *metav1.Condition {
 			GinkgoHelper()
-			Expect(r.reconcileCallerCredentials(ctx, crew)).To(Succeed())
-			return meta.FindStatusCondition(crew.Status.Conditions, conditionTypeCallerCredentials)
+			Expect(reconcileCallerCredentials(ctx, k8sClient, moot)).To(Succeed())
+			return meta.FindStatusCondition(moot.Status.Conditions, conditionTypeCallerCredentials)
 		}
 
 		It("is False when a server needs the person's token and no verifier passes it", func() {
-			crew := crewOf("c1", tokenAccess(false))
+			crew := mootOf(tokenAccess(false))
 			create(crew)
 			create(requiredServer(ns))
-			c := condition(crewReconciler(), crew)
+			c := condition(crew)
 			Expect(c).NotTo(BeNil())
 			Expect(c.Status).To(Equal(metav1.ConditionFalse))
 			Expect(c.Reason).To(Equal(reasonNoTokenPassingVerifier))
 			Expect(c.Message).To(ContainSubstring("passToTools"))
 		})
 
-		It("is False when the server names a verifier the crew does not have", func() {
-			crew := crewOf("c2", tokenAccess(true))
+		It("is False when the server names a verifier the Moot does not have", func() {
+			crew := mootOf(tokenAccess(true))
 			create(crew)
 			server := requiredServer(ns)
 			server.Spec.Registry.CallerCredential.Verifier = testMismatchName
 			create(server)
-			Expect(condition(crewReconciler(), crew).Reason).To(Equal(reasonUnknownVerifier))
+			Expect(condition(crew).Reason).To(Equal(reasonUnknownVerifier))
 		})
 
 		It("is False with no single tool gateway to lease", func() {
-			crew := crewOf("c3", tokenAccess(true))
+			crew := mootOf(tokenAccess(true))
 			create(crew)
 			create(requiredServer(ns))
-			Expect(condition(crewReconciler(), crew).Reason).To(Equal(reasonNoSingleToolGateway))
-		})
-
-		It("is False when a second crew of the namespace also keeps tokens", func() {
-			crew := crewOf("c4", tokenAccess(true))
-			create(crew)
-			create(crewOf("c4b", tokenAccess(true)))
-			create(gatewayOf("tools"))
-			create(requiredServer(ns))
-			Expect(condition(crewReconciler(), crew).Reason).To(Equal(reasonSeveralTokenCrews))
+			Expect(condition(crew).Reason).To(Equal(reasonNoSingleToolGateway))
 		})
 
 		It("ignores a Required server that no tool gateway of the namespace fronts", func() {
-			crew := crewOf("c6", tokenAccess(true))
+			crew := mootOf(tokenAccess(true))
 			create(crew)
 			gw := gatewayOf("tools")
 			gw.Spec.MCPServerSelector = &metav1.LabelSelector{MatchLabels: map[string]string{credTeamLabel: "a"}}
 			create(gw)
 			create(requiredServer(ns))
-			Expect(condition(crewReconciler(), crew)).To(BeNil())
+			Expect(condition(crew)).To(BeNil())
 		})
 
 		It("is True when the pieces are there, and gone when the server is", func() {
-			crew := crewOf("c5", tokenAccess(true))
+			crew := mootOf(tokenAccess(true))
 			create(crew)
 			create(gatewayOf("tools"))
 			server := requiredServer(ns)
 			create(server)
-			r := crewReconciler()
-			c := condition(r, crew)
+			c := condition(crew)
 			Expect(c.Status).To(Equal(metav1.ConditionTrue))
 			Expect(c.Reason).To(Equal(reasonCallerCredentialsReady))
 			Expect(k8sClient.Delete(ctx, server)).To(Succeed())
-			Expect(condition(r, crew)).To(BeNil())
+			Expect(condition(crew)).To(BeNil())
 		})
 	})
 
@@ -371,7 +370,7 @@ var _ = Describe("Each person's own access: operator wiring", func() {
 		It("is unchanged when no server it fronts needs the person's token", func() {
 			gw := gatewayOf("tools")
 			create(gw)
-			create(crewOf("c", tokenAccess(true)))
+			create(mootOf(tokenAccess(true)))
 			r := gatewayReconciler()
 			plain := r.buildDeployment(gw)
 			Expect(deployment(gw).Spec).To(Equal(plain.Spec))
@@ -381,7 +380,7 @@ var _ = Describe("Each person's own access: operator wiring", func() {
 		It("runs as its own account with a projected token for the broker and the broker's address", func() {
 			gw := gatewayOf("tools")
 			create(gw)
-			create(crewOf("c", tokenAccess(true)))
+			create(mootOf(tokenAccess(true)))
 			create(requiredServer(ns))
 			d := deployment(gw)
 
@@ -394,14 +393,13 @@ var _ = Describe("Each person's own access: operator wiring", func() {
 			c := d.Spec.Template.Spec.Containers[0]
 			Expect(c.VolumeMounts).To(ContainElement(corev1.VolumeMount{
 				Name: credentialBrokerVolume, MountPath: "/var/run/secrets/kubemoot/credential-broker", ReadOnly: true}))
-			Expect(envText(c.Env, envCredentialBroker)).To(Equal("http://c-discussion." + ns + ".svc:8081"))
+			Expect(envText(c.Env, envCredentialBroker)).To(Equal("http://moot-door." + ns + ".svc:8081"))
 		})
 
-		It("sets no broker address when two crews keep tokens", func() {
+		It("sets no broker address when the Moot keeps no tokens", func() {
 			gw := gatewayOf("tools")
 			create(gw)
-			create(crewOf("c1", tokenAccess(true)))
-			create(crewOf("c2", tokenAccess(true)))
+			create(mootOf(tokenAccess(false)))
 			create(requiredServer(ns))
 			Expect(envNamed(deployment(gw).Spec.Template.Spec.Containers[0].Env, envCredentialBroker)).To(BeEmpty())
 		})

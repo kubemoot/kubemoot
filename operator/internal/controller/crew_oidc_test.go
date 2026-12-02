@@ -34,9 +34,9 @@ func oidcAccess() *kubemootv1alpha1.DiscussionAccess {
 	}
 }
 
-func TestGatewayOIDCEnvRendersTheIssuerTheCrewAndTheKey(t *testing.T) {
+func TestGatewayOIDCEnvRendersTheIssuerTheCrewsAndTheKey(t *testing.T) {
 	crew := crewWithHops(oidcAccess())
-	env := gatewayAccessEnv(crew, crew.Spec.Discussion.Access)
+	env := gatewayAccessEnv(mootDoor(crew), crew.Spec.Door.Access)
 	raw := envNamed(env, identity.EnvOIDC)
 	if len(raw) != 1 {
 		t.Fatalf("%s declared %d times, want once", identity.EnvOIDC, len(raw))
@@ -49,8 +49,8 @@ func TestGatewayOIDCEnvRendersTheIssuerTheCrewAndTheKey(t *testing.T) {
 	if err != nil || *cfg != want {
 		t.Fatalf("the gateway reads %+v (%v), want %+v", cfg, err, want)
 	}
-	if c := envNamed(env, identity.EnvCrew); len(c) != 1 || c[0].Value != askersNS+"/"+askersCrew {
-		t.Fatalf("%s = %v, want the crew", identity.EnvCrew, c)
+	if c := envNamed(env, identity.EnvCrew); len(c) != 1 || c[0].Value != askersNS+"/"+identity.AnyCrew {
+		t.Fatalf("%s = %v, want the namespace's crews", identity.EnvCrew, c)
 	}
 	if k := envNamed(env, identity.EnvHashKey); len(k) != 1 || k[0].ValueFrom == nil || k[0].ValueFrom.SecretKeyRef.Key != defaultHashKeySecretKey {
 		t.Fatalf("%s = %v, want the Secret's default key", identity.EnvHashKey, k)
@@ -61,7 +61,7 @@ func TestGatewayOIDCEnvDeclaresEachVariableOnceWithServiceTokens(t *testing.T) {
 	access := oidcAccess()
 	access.ServiceTokens = []kubemootv1alpha1.ServiceTokenVerifier{{Name: svcName, VerifyURL: "https://svc.example/mcp", SubjectClaim: oidcGroups}}
 	crew := crewWithHops(access)
-	env := gatewayAccessEnv(crew, access)
+	env := gatewayAccessEnv(mootDoor(crew), access)
 	for _, name := range []string{identity.EnvCrew, identity.EnvHashKey, identity.EnvOIDC} {
 		if got := envNamed(env, name); len(got) != 1 {
 			t.Errorf("%s declared %d times, want once", name, len(got))
@@ -71,10 +71,10 @@ func TestGatewayOIDCEnvDeclaresEachVariableOnceWithServiceTokens(t *testing.T) {
 
 func TestGatewayOIDCEnvIsEmptyWithoutOIDC(t *testing.T) {
 	access := &kubemootv1alpha1.DiscussionAccess{}
-	if env := gatewayOIDCEnv(crewWithHops(access), access); env != nil {
+	if env := gatewayOIDCEnv(mootDoor(crewWithHops(access)), access); env != nil {
 		t.Fatalf("env = %v, want none", env)
 	}
-	if env := gatewayOIDCEnv(crewWithHops(nil), nil); env != nil {
+	if env := gatewayOIDCEnv(mootDoor(crewWithHops(nil)), nil); env != nil {
 		t.Fatalf("env = %v, want none", env)
 	}
 }

@@ -1,7 +1,7 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "ConversationList",
-  "description": "The answer to GET /api/v1/discussions/{crew}: the crew's recent conversations, newest first by their latest turn.",
+  "description": "The answer to GET /api/v1/discussions/{crew} (the crew's recent conversations) and GET /api/v1/conversations (the caller's recent conversations with every crew of the namespace), newest first by their latest turn.",
   "type": "object",
   "required": ["conversations"],
   "properties": {
@@ -21,6 +21,7 @@
         "startedAt": { "type": "string", "description": "When its first turn began, RFC 3339 in UTC." },
         "lastTurnAt": { "type": "string", "description": "When its latest turn began, RFC 3339 in UTC." },
         "turns": { "type": "integer", "description": "How many threads answered it." },
+        "crews": { "type": "array", "items": { "type": "string" }, "description": "The crews whose discussions answered its turns, in the order they first answered. A conversation belongs to the namespace's Moot and may involve several crews." },
         "owner": { "type": "string", "description": "The pseudonymous id of the principal that owns the conversation. Absent for an anonymous conversation, and in a list the caller reads as the owner." }
       }
     }

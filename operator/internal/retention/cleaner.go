@@ -13,6 +13,7 @@ package retention
 import (
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/kubemoot/kubemoot/operator/pkg/bus"
@@ -72,9 +73,10 @@ func (c *Cleaner) Run(scope crewscope.Scope, p Policy) (Removed, error) {
 		cutoff := now.Add(-p.Conversations)
 		out.Conversations, err = c.expireKV(ConversationsBucket, scope.ConversationPrefix(), cutoff)
 		errs = appendErr(errs, err)
-		// A conversation's owner record expires with its history; its removal is not counted
+		// A conversation's owner record belongs to the namespace, not to a crew, so it is removed
+		// only when no crew holds history of the conversation any longer: its removal is not counted
 		// as a conversation, since it is the same one.
-		_, err = c.expireKV(ConversationsBucket, bus.ConversationOwnerPrefix(scope.Namespace, scope.Crew), cutoff)
+		_, err = c.expireOrphanOwners(scope.Namespace, cutoff)
 		errs = appendErr(errs, err)
 	}
 	if !p.Memory.IsNever() && p.Memory.IsSet() {
@@ -113,6 +115,28 @@ func (c *Cleaner) expirePersonMemory(scope crewscope.Scope, window time.Duration
 	cutoff := now.Add(-window)
 	return c.expireKVWhere(MemoryBucket, scope.MemoryPrefix(), func(e KVEntry) bool {
 		return scope.IsPersonMemoryKey(e.Key) && (window <= 0 || e.Written.Before(cutoff))
+	})
+}
+
+// expireOrphanOwners deletes the owner records of the namespace last written before the cutoff
+// whose conversation has no history left in any crew of the namespace. A conversation may involve
+// several crews, each with its own window; the record outlives the first of them and goes with the
+// last, so no crew's cleanup frees an id that another crew still holds history under.
+func (c *Cleaner) expireOrphanOwners(namespace string, cutoff time.Time) (int, error) {
+	histories, err := c.Store.KVEntries(ConversationsBucket, bus.ConversationHistoryNamespacePrefix(namespace))
+	if err != nil {
+		return 0, fmt.Errorf("list %s: %w", ConversationsBucket, err)
+	}
+	held := make(map[string]struct{}, len(histories))
+	for _, h := range histories {
+		if id := bus.ConversationIDOfHistoryKey(namespace, h.Key); id != "" {
+			held[id] = struct{}{}
+		}
+	}
+	prefix := bus.ConversationOwnerPrefix(namespace)
+	return c.expireKVWhere(ConversationsBucket, prefix, func(e KVEntry) bool {
+		_, hasHistory := held[strings.TrimPrefix(e.Key, prefix)]
+		return !hasHistory && e.Written.Before(cutoff)
 	})
 }
 

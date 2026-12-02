@@ -122,9 +122,9 @@ func TestBrokerCertificateRunsUntilStopped(t *testing.T) {
 }
 
 func TestAnHTTPSBrokerComesWithTheCAFileAndAnHTTPOneDoesNot(t *testing.T) {
-	crew := connectedAccountCrew(t)
+	d := connectedAccountDoor(t)
 	pod := gatewayPod()
-	applyAccountBroker(pod, crew, brokerHTTPSURL, brokerCAPath)
+	applyAccountBroker(pod, d, brokerHTTPSURL, brokerCAPath)
 	if v, _ := envValue(pod.Containers[0].Env, identity.EnvAccountBrokerCAFile); v != brokerCAPath {
 		t.Errorf("the CA file of an https broker: %q", v)
 	}
@@ -132,14 +132,14 @@ func TestAnHTTPSBrokerComesWithTheCAFileAndAnHTTPOneDoesNot(t *testing.T) {
 		t.Errorf("the broker address: %q", v)
 	}
 	plain := gatewayPod()
-	applyAccountBroker(plain, crew, brokerURL, brokerCAPath)
+	applyAccountBroker(plain, d, brokerURL, brokerCAPath)
 	if _, ok := envValue(plain.Containers[0].Env, identity.EnvAccountBrokerCAFile); ok {
 		t.Error("an http broker was given a CA file")
 	}
 }
 
 func TestTheBrokerCAFileIsTheGatewayCertificatesCAOnlyWithGatewayTLS(t *testing.T) {
-	r := &CrewReconciler{}
+	r := &doorReconciler{}
 	if got := r.brokerCAFile(); got != "" {
 		t.Errorf("without gateway TLS: %q", got)
 	}

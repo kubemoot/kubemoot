@@ -32,15 +32,12 @@ import (
 	"github.com/kubemoot/kubemoot/operator/pkg/identity"
 )
 
-// crewClient is a client holding the crew ns/c, which verifies callers unless access says it verifies no one.
+// crewClient is a client holding the crew ns/c and its namespace's Moot, which verifies callers unless access says it verifies no one.
 func crewClient(access *kubemootv1alpha1.DiscussionAccess) client.Client {
 	scheme := runtime.NewScheme()
 	_ = kubemootv1alpha1.AddToScheme(scheme)
-	crew := &kubemootv1alpha1.Crew{
-		ObjectMeta: metav1.ObjectMeta{Namespace: "ns", Name: "c"},
-		Spec:       kubemootv1alpha1.CrewSpec{Discussion: &kubemootv1alpha1.DiscussionConfig{Access: access}},
-	}
-	return fake.NewClientBuilder().WithScheme(scheme).WithObjects(crew).Build()
+	crew := &kubemootv1alpha1.Crew{ObjectMeta: metav1.ObjectMeta{Namespace: "ns", Name: "c"}}
+	return fake.NewClientBuilder().WithScheme(scheme).WithObjects(crew, mootWithAccess("ns", access)).Build()
 }
 
 // fakeOwners answers owner lookups from a table keyed by conversation id.

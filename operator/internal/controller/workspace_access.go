@@ -309,16 +309,25 @@ func setWorkspaceStatus(agent *kubemootv1alpha1.Agent, d workspaceDecision) bool
 }
 
 // crewAgentWiringChanged passes a Crew's creation, deletion and any change to what its Agents
-// are wired from: spec.workspace (their access), spec.defaultTimeZone, and whether the crew
-// tells its agents who is asking. Nothing else of a Crew changes an Agent.
+// are wired from: spec.workspace (their access) and spec.defaultTimeZone. Nothing else of a Crew
+// changes an Agent. Whether they are told who is asking is the Moot's (mootAgentWiringChanged).
 func crewAgentWiringChanged() predicate.Predicate {
 	return predicate.Funcs{UpdateFunc: func(e event.UpdateEvent) bool {
 		oldCrew, ok1 := e.ObjectOld.(*kubemootv1alpha1.Crew)
 		newCrew, ok2 := e.ObjectNew.(*kubemootv1alpha1.Crew)
 		return !ok1 || !ok2 ||
 			!apiequality.Semantic.DeepEqual(oldCrew.Spec.Workspace, newCrew.Spec.Workspace) ||
-			oldCrew.Spec.DefaultTimeZone != newCrew.Spec.DefaultTimeZone ||
-			exposesCaller(oldCrew) != exposesCaller(newCrew)
+			oldCrew.Spec.DefaultTimeZone != newCrew.Spec.DefaultTimeZone
+	}}
+}
+
+// mootAgentWiringChanged passes a Moot's creation and deletion, and any change to whether it tells
+// its agents who is asking, the one setting of a Moot an Agent is wired from.
+func mootAgentWiringChanged() predicate.Predicate {
+	return predicate.Funcs{UpdateFunc: func(e event.UpdateEvent) bool {
+		oldMoot, ok1 := e.ObjectOld.(*kubemootv1alpha1.Moot)
+		newMoot, ok2 := e.ObjectNew.(*kubemootv1alpha1.Moot)
+		return !ok1 || !ok2 || exposesCaller(oldMoot) != exposesCaller(newMoot)
 	}}
 }
 

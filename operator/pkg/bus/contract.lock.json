@@ -327,6 +327,12 @@
       "type": "string",
       "required": true
     },
+    "conversation-list.json#/definitions/ConversationSummary/crews": {
+      "type": "array"
+    },
+    "conversation-list.json#/definitions/ConversationSummary/crews[]": {
+      "type": "string"
+    },
     "conversation-list.json#/definitions/ConversationSummary/lastTurnAt": {
       "type": "string",
       "required": true

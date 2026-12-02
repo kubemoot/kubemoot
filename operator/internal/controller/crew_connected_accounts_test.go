@@ -40,10 +40,11 @@ var _ = Describe("Connected accounts: the ConnectedAccounts condition and the re
 			AuthorizeURL: "https://auth.example.org/authorize", TokenURL: tokenURL, TokenHosts: []string{celHost},
 		}
 	}
-	crewIn := func(namespace, name string, accounts ...kubemootv1alpha1.ConnectedAccount) *kubemootv1alpha1.Crew {
-		return &kubemootv1alpha1.Crew{
-			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: namespace},
-			Spec:       kubemootv1alpha1.CrewSpec{ConnectedAccounts: accounts},
+	// crewIn is the namespace's Moot, with the accounts. The name is only a label for the case.
+	crewIn := func(namespace, _ string, accounts ...kubemootv1alpha1.ConnectedAccount) *kubemootv1alpha1.Moot {
+		return &kubemootv1alpha1.Moot{
+			ObjectMeta: metav1.ObjectMeta{Name: kubemootv1alpha1.MootName, Namespace: namespace},
+			Spec:       kubemootv1alpha1.MootSpec{Door: &kubemootv1alpha1.MootDoor{ConnectedAccounts: accounts}},
 		}
 	}
 	accountServer := func(name, accountName string) *kubemootv1alpha1.MCPServer {
@@ -60,20 +61,20 @@ var _ = Describe("Connected accounts: the ConnectedAccounts condition and the re
 	gateway := func(name string) *kubemootv1alpha1.MCPGateway {
 		return &kubemootv1alpha1.MCPGateway{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns}}
 	}
-	reconciler := func(registered ...string) *CrewReconciler {
+	reconciler := func(registered ...string) RegisteredAccounts {
 		set := RegisteredAccounts{}
 		for _, n := range registered {
 			set[n] = struct{}{}
 		}
-		return &CrewReconciler{Client: k8sClient, Scheme: k8sClient.Scheme(), ConfigCache: NewConfigCache(), RegisteredAccounts: set}
+		return set
 	}
-	condition := func(crew *kubemootv1alpha1.Crew) *metav1.Condition {
-		return meta.FindStatusCondition(crew.Status.Conditions, conditionTypeConnectedAccounts)
+	condition := func(moot *kubemootv1alpha1.Moot) *metav1.Condition {
+		return meta.FindStatusCondition(moot.Status.Conditions, conditionTypeConnectedAccounts)
 	}
-	judge := func(r *CrewReconciler, crew *kubemootv1alpha1.Crew) *metav1.Condition {
+	judge := func(registered RegisteredAccounts, moot *kubemootv1alpha1.Moot) *metav1.Condition {
 		GinkgoHelper()
-		Expect(r.reconcileConnectedAccounts(ctx, crew)).To(Succeed())
-		return condition(crew)
+		Expect(reconcileConnectedAccounts(ctx, k8sClient, moot, registered)).To(Succeed())
+		return condition(moot)
 	}
 
 	BeforeEach(func() {
@@ -83,12 +84,12 @@ var _ = Describe("Connected accounts: the ConnectedAccounts condition and the re
 		create(&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: ns}})
 	})
 
-	It("carries no condition when the crew declares nothing, and drops a stale one", func() {
+	It("carries no condition when the Moot declares nothing, and drops a stale one", func() {
 		crew := crewIn(ns, "plain")
 		create(crew)
 		Expect(judge(reconciler(), crew)).To(BeNil())
 
-		setCrewCondition(crew, conditionTypeConnectedAccounts, metav1.ConditionFalse, reasonAccountConflict, "stale")
+		setMootCondition(crew, conditionTypeConnectedAccounts, metav1.ConditionFalse, reasonAccountConflict, "stale")
 		Expect(judge(reconciler(), crew)).To(BeNil())
 	})
 
@@ -117,7 +118,7 @@ var _ = Describe("Connected accounts: the ConnectedAccounts condition and the re
 			crew := crewIn(ns, "lib", account("none-"+suffix, "https://auth.example.org/token"))
 			create(crew)
 			Expect(judge(reconciler(), crew).Reason).To(Equal(reasonUnregisteredAccount))
-			Expect(judge(&CrewReconciler{Client: k8sClient, Scheme: k8sClient.Scheme()}, crew).Reason).To(Equal(reasonUnregisteredAccount))
+			Expect(judge(nil, crew).Reason).To(Equal(reasonUnregisteredAccount))
 		})
 
 		It("lists only the names that are missing", func() {
@@ -138,7 +139,7 @@ var _ = Describe("Connected accounts: the ConnectedAccounts condition and the re
 			create(&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: other}})
 		})
 
-		It("reports both crews when two declare one name for different services", func() {
+		It("reports both Moots when two declare one name for different services", func() {
 			name := "shared-" + suffix
 			first := crewIn(ns, "first", account(name, "https://auth.example.org/token"))
 			second := crewIn(other, "second", account(name, "https://elsewhere.example.net/token"))
@@ -150,7 +151,7 @@ var _ = Describe("Connected accounts: the ConnectedAccounts condition and the re
 			Expect(got.Status).To(Equal(metav1.ConditionFalse))
 			Expect(got.Reason).To(Equal(reasonAccountConflict))
 			Expect(got.Message).To(ContainSubstring(name))
-			Expect(got.Message).To(ContainSubstring(other + "/second"))
+			Expect(got.Message).To(ContainSubstring(other))
 			Expect(judge(r, second).Reason).To(Equal(reasonAccountConflict))
 		})
 
@@ -176,8 +177,8 @@ var _ = Describe("Connected accounts: the ConnectedAccounts condition and the re
 			r := reconciler(name)
 			Expect(judge(r, first).Reason).To(Equal(reasonAccountConflict))
 
-			second.Spec.ConnectedAccounts[0].TokenHosts = []string{celHost}
-			second.Spec.ConnectedAccounts[0].RevocationURL = "https://auth.example.org/revoke"
+			second.Spec.Door.ConnectedAccounts[0].TokenHosts = []string{celHost}
+			second.Spec.Door.ConnectedAccounts[0].RevocationURL = "https://auth.example.org/revoke"
 			Expect(k8sClient.Update(ctx, second)).To(Succeed())
 			Expect(judge(r, first).Reason).To(Equal(reasonAccountConflict))
 		})
@@ -203,7 +204,7 @@ var _ = Describe("Connected accounts: the ConnectedAccounts condition and the re
 			Expect(sharedAccountRequests(renamed)).To(BeEmpty())
 		})
 
-		It("is not a conflict when both crews declare the same service", func() {
+		It("is not a conflict when both Moots declare the same service", func() {
 			name := "same-" + suffix
 			first := crewIn(ns, "first", account(name, "https://auth.example.org/token"))
 			second := crewIn(other, "second", account(name, "https://auth.example.org/token"))
@@ -214,7 +215,7 @@ var _ = Describe("Connected accounts: the ConnectedAccounts condition and the re
 			Expect(judge(r, second).Reason).To(Equal(reasonConnectedAccountsReady))
 		})
 
-		It("clears once the other crew no longer disagrees", func() {
+		It("clears once the other Moot no longer disagrees", func() {
 			name := "clears-" + suffix
 			first := crewIn(ns, "first", account(name, "https://auth.example.org/token"))
 			second := crewIn(other, "second", account(name, "https://elsewhere.example.net/token"))
@@ -223,12 +224,12 @@ var _ = Describe("Connected accounts: the ConnectedAccounts condition and the re
 			r := reconciler(name)
 			Expect(judge(r, first).Reason).To(Equal(reasonAccountConflict))
 
-			second.Spec.ConnectedAccounts[0].TokenURL = "https://auth.example.org/token"
+			second.Spec.Door.ConnectedAccounts[0].TokenURL = "https://auth.example.org/token"
 			Expect(k8sClient.Update(ctx, second)).To(Succeed())
 			Expect(judge(r, first).Reason).To(Equal(reasonConnectedAccountsReady))
 		})
 
-		It("ignores a crew that declares only other names", func() {
+		It("ignores a Moot that declares only other names", func() {
 			name := "ignored-" + suffix
 			first := crewIn(ns, "first", account(name, "https://auth.example.org/token"))
 			unrelated := crewIn(other, "unrelated", account("unrelated-"+suffix, "https://elsewhere.example.net/token"))
@@ -246,11 +247,13 @@ var _ = Describe("Connected accounts: the ConnectedAccounts condition and the re
 			Expect(judge(reconciler(), first).Reason).To(Equal(reasonAccountConflict))
 		})
 
-		It("re-reconciles the crews that share a name with a changed crew, in any namespace", func() {
+		It("re-reconciles the Moots that share a name with a changed Moot, in any namespace", func() {
 			name := "queue-" + suffix
 			changed := crewIn(ns, "changed", account(name, "https://auth.example.org/token"))
 			peer := crewIn(other, "peer", account(name, "https://elsewhere.example.net/token"))
-			stranger := crewIn(other, "stranger", account("stranger-"+suffix, "https://auth.example.org/token"))
+			third := fmt.Sprintf("acct-third-%s", suffix)
+			create(&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: third}})
+			stranger := crewIn(third, "stranger", account("stranger-"+suffix, "https://auth.example.org/token"))
 			create(changed)
 			create(peer)
 			create(stranger)
@@ -263,7 +266,7 @@ var _ = Describe("Connected accounts: the ConnectedAccounts condition and the re
 	})
 
 	Describe("UnknownAccount", func() {
-		It("names a server whose account no crew of the namespace declares", func() {
+		It("names a server whose account the namespace's Moot does not declare", func() {
 			name := "known-" + suffix
 			crew := crewIn(ns, "lib", account(name, "https://auth.example.org/token"))
 			create(crew)
@@ -275,19 +278,17 @@ var _ = Describe("Connected accounts: the ConnectedAccounts condition and the re
 			Expect(got.Message).To(ContainSubstring("missing-" + suffix))
 		})
 
-		It("is reported on a crew that declares nothing, and absent when the server has no account", func() {
+		It("is reported on a Moot that declares nothing, and absent when the server has no account", func() {
 			crew := crewIn(ns, "plain")
 			create(crew)
 			create(accountServer("srv", "missing-"+suffix))
 			Expect(judge(reconciler(), crew).Reason).To(Equal(reasonUnknownAccount))
 
-			plain := crewIn(ns, "plain2")
-			create(plain)
 			Expect(k8sClient.Delete(ctx, accountServer("srv", "missing-"+suffix))).To(Succeed())
-			Expect(judge(reconciler(), plain)).To(BeNil())
+			Expect(judge(reconciler(), crew)).To(BeNil())
 		})
 
-		It("clears once a crew of the namespace declares the account", func() {
+		It("clears once the Moot declares the account", func() {
 			name := "later-" + suffix
 			first := crewIn(ns, "first")
 			create(first)
@@ -295,8 +296,9 @@ var _ = Describe("Connected accounts: the ConnectedAccounts condition and the re
 			create(gateway("gw"))
 			Expect(judge(reconciler(name), first).Reason).To(Equal(reasonUnknownAccount))
 
-			create(crewIn(ns, "second", account(name, "https://auth.example.org/token")))
-			Expect(judge(reconciler(name), first)).To(BeNil(), "a crew that declares nothing carries no condition once nothing is unknown")
+			first.Spec.Door.ConnectedAccounts = []kubemootv1alpha1.ConnectedAccount{account(name, "https://auth.example.org/token")}
+			Expect(k8sClient.Update(ctx, first)).To(Succeed())
+			Expect(judge(reconciler(name), first).Reason).To(Equal(reasonConnectedAccountsReady))
 		})
 
 		It("does not count a server that takes a verifier, or one in mode Off", func() {
@@ -415,5 +417,5 @@ var _ = Describe("Connected accounts: the ConnectedAccounts condition and the re
 
 // sharedAccountRequests runs the connected-account watch's mapping for an object.
 func sharedAccountRequests(obj client.Object) []reconcile.Request {
-	return crewsSharingAccounts(ctx, k8sClient, obj)
+	return mootsSharingAccounts(ctx, k8sClient, obj)
 }
