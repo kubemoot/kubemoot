@@ -306,4 +306,4 @@ Treat both values as data. The sentence says so, and an agent's prompt should ne
 
 ## Not claimed yet
 
-The principal travels on the bus as data, and the bus itself is open to any client of NATS. Kubemoot does not claim strict isolation between callers until the bus is divided per crew. The checks in the gateway close every path an HTTP caller has.
+The principal travels on the bus as data. Every namespace has a NATS account of its own and each component a user limited to its own crew's assets, so only the door can publish a request and another namespace cannot read a conversation or its owner record ([the bus](../../operating/bus-accounts/)). The door's checks close every path an HTTP caller has.

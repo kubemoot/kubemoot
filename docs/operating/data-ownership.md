@@ -51,6 +51,7 @@ The operator creates the stores below in each namespace's NATS account (the firs
 
 | Bucket | What it holds | Can it hold people's data | Default retention and size limit | Setting that changes it |
 |--------|---------------|---------------------------|----------------------------------|-------------------------|
+| `kubemoot_conversation_owners` | Who owns each conversation: an owner id, one record per conversation of the namespace, however many crews answered it. Only the door and the operator reach it | Yes, an owner id | Removed when no crew holds the conversation's history any longer; 8 MiB | The operator sets the limits |
 | `kubemoot_conversations_<crew>` | Earlier turns of each conversation (question and answer per turn), for follow-up questions | Yes | A crew keeps a conversation 30 days after its last turn; the bucket's own 5 year expiry is a backstop; 256 MiB | Crew `retention.conversations.window` and `retention.purgeUnused` |
 | `kubemoot_crew_memory_<crew>` | Facts a crew learned, written by a model from conversations and tool results. Crew-scope facts are about the cluster and the domain. Person-scope facts are about one person and exist only when you opt in | Yes, derived | A crew removes a fact not written or recalled for 90 days; at most 5000 facts per crew; a person-scope fact is removed 30 days after it was last written, at most 200 per person; the bucket has no expiry of its own; 64 MiB | Crew `retention.memory.purgeUnused` (`never` keeps facts), `retention.purgeUnused`, `memory.maxFacts`, `memory.enabled` (`false` turns memory off), `memory.personScope.enabled` (default `false`) and `memory.personScope.retention` |
 | `kubemoot_scheduled_<crew>` | Reminders and follow-ups an agent scheduled, with their text; a record is deleted when it fires | Yes | No record outlives 5 years; 16 MiB | The operator sets the limits |
@@ -129,7 +130,8 @@ A person's data has no account key in NATS; it is keyed by namespace, crew, and 
 
 | Store | What is removed |
 |-------|-----------------|
-| `kubemoot_conversations_<crew>` | The history, `conv.<namespace>.<crew>.<id>`, and the owner record, `own.<namespace>.<crew>.<id>`, every revision of each; with connected accounts, a note of the account names a tool call was refused for, `needs.<namespace>.<crew>.<id>` (names and times only, never a token or a person) |
+| `kubemoot_conversation_owners` | The owner record of each conversation, `own.<namespace>.<id>`: one per conversation however many crews answered it. The record goes with the last crew's history of the conversation |
+| `kubemoot_conversations_<crew>` | The history, `conv.<namespace>.<crew>.<id>`, every revision of each; with connected accounts, a note of the account names a tool call was refused for, `needs.<namespace>.<crew>.<id>` (names and times only, never a token or a person) |
 | `KUBEMOOT_DISCUSS_<crew>` | Every message of each thread, `kubemoot.discuss.<namespace>.<crew>.*.<threadId>` |
 | `KUBEMOOT_COORDINATOR_<crew>` | The coordinator's decision log of each thread, `kubemoot.coordinator.<namespace>.<crew>.<threadId>` |
 | `kubemoot_workspace` (and the bucket it replaced) | Each thread's objects, `<namespace>/<crew>/<threadId>/...` |
@@ -141,7 +143,7 @@ A person's data has no account key in NATS; it is keyed by namespace, crew, and 
 When the person asks for everything about them across conversations, or the endpoint is not reachable, remove the stores by hand:
 
 1. Find the crew and the time window of the person's questions.
-2. Remove the conversation keys from `kubemoot_conversations` (`conv.<namespace>.<crew>.<id>`, the owner record `own.<namespace>.<crew>.<id>` and the account note `needs.<namespace>.<crew>.<id>`) and the facts from `kubemoot_crew_memory` (`<namespace>.<crew>.<topic>.<key>`) with the `nats kv` command line. `kmctl memory export <crew>` lists a crew's facts so you can find those that mention the person.
+2. Remove the conversation keys from `kubemoot_conversations_<crew>` (`conv.<namespace>.<crew>.<id>` and the account note `needs.<namespace>.<crew>.<id>`), the owner record `own.<namespace>.<id>` from `kubemoot_conversation_owners` (one bucket for the namespace: a conversation belongs to the Moot, not to a crew) and the facts from `kubemoot_crew_memory` (`<namespace>.<crew>.<topic>.<key>`) with the `nats kv` command line. `kmctl memory export <crew>` lists a crew's facts so you can find those that mention the person.
 3. Messages in the streams cannot be edited. They expire with the stream's age. If the request cannot wait, purge the stream by subject (`nats stream purge KUBEMOOT_DISCUSS_<crew> --subject 'kubemoot.discuss.<namespace>.<crew>.>'`, with a credential for the namespace from a [`BusAccess`](../bus-accounts/#break-glass-access)), which removes that crew's messages for everyone.
 4. Check your backups of the NATS volumes and your log backend: erasing from NATS does not erase from them.
 
