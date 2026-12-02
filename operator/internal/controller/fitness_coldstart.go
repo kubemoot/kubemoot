@@ -19,6 +19,8 @@ package controller
 import (
 	"context"
 
+	"github.com/kubemoot/kubemoot/operator/pkg/crewmemory"
+
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
 	"github.com/kubemoot/kubemoot/operator/pkg/crewscope"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
@@ -38,11 +40,13 @@ import (
 // system's job: a cold start must perform as well as a warm one.
 func (r *CrewFitnessSuiteReconciler) coldStart(ctx context.Context, suite *kubemootv1alpha1.CrewFitnessSuite) {
 	log := logf.FromContext(ctx)
+	scope := crewscope.Scope{Namespace: suite.Namespace, Crew: suite.Spec.CrewRef}
 
 	if kubemootv1alpha1.BoolOrTrue(suite.Spec.PurgeMemory) {
-		if r.NATSPublisher == nil {
+		if !r.NATS.Configured() {
 			log.Info("cold-start: purgeMemory requested but NATS publisher unavailable; skipping")
-		} else if n, err := r.NATSPublisher.PurgeKVPrefix(crewMemoryBucket, crewscope.Scope{Namespace: suite.Namespace, Crew: suite.Spec.CrewRef}.MemoryPrefix()); err != nil {
+		} else if n, err := r.NATS.In(suite.Namespace).PurgeKVPrefix(crewmemory.BucketOf(suite.Spec.CrewRef),
+			scope.MemoryPrefix()); err != nil {
 			log.Info("cold-start: purge crew memory failed", "crew", suite.Spec.CrewRef, "error", err)
 		} else {
 			log.Info("cold-start: purged crew memory", "crew", suite.Spec.CrewRef, "deleted", n)

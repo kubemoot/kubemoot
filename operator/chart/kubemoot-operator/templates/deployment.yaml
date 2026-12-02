@@ -227,7 +227,7 @@ spec:
               mountPath: /tmp/k8s-reports-api/serving-certs
               readOnly: true
             {{- end }}
-            {{- include "kubemoot-operator.natsConnBlock" (dict "name" "kubemoot-operator.natsConnMounts" "ctx" . "indent" 12) }}
+            {{- include "kubemoot-operator.natsConnBlock" (dict "name" "kubemoot-operator.natsConnMounts" "ctx" (dict "root" .) "indent" 12) }}
       volumes:
         - name: tmp
           emptyDir: {}
@@ -241,7 +241,7 @@ spec:
           secret:
             secretName: {{ include "kubemoot-operator.fullname" . }}-reports-api-cert
         {{- end }}
-        {{- include "kubemoot-operator.natsConnBlock" (dict "name" "kubemoot-operator.natsConnVolumes" "ctx" . "indent" 8) }}
+        {{- include "kubemoot-operator.natsConnBlock" (dict "name" "kubemoot-operator.natsConnVolumes" "ctx" (dict "root" .) "indent" 8) }}
       terminationGracePeriodSeconds: 10
       {{- with .Values.nodeSelector }}
       nodeSelector:

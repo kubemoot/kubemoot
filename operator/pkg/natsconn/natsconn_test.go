@@ -154,3 +154,26 @@ func TestConnectFailsClearlyWithoutWhatTheServerDemands(t *testing.T) {
 }
 
 const authFailure = "uthorization"
+
+func TestInboxPrefixIsReadFromTheEnvironmentAndSetOnTheConnection(t *testing.T) {
+	c := natsconn.FromEnv(func(k string) string {
+		if k == natsconn.EnvInboxPrefix {
+			return "_INBOX.alpha.scout.agent"
+		}
+		return ""
+	})
+	if c.InboxPrefix != "_INBOX.alpha.scout.agent" {
+		t.Fatalf("prefix = %q", c.InboxPrefix)
+	}
+	with, err := c.Options()
+	if err != nil {
+		t.Fatal(err)
+	}
+	without, err := natsconn.Config{}.Options()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(with) != len(without)+1 {
+		t.Errorf("a prefix must add exactly one option: %d versus %d", len(with), len(without))
+	}
+}

@@ -1,0 +1,118 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.22.0
+  name: busaccesses.kubemoot.ai
+spec:
+  group: kubemoot.ai
+  names:
+    kind: BusAccess
+    listKind: BusAccessList
+    plural: busaccesses
+    singular: busaccess
+  scope: Cluster
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .spec.namespace
+      name: Namespace
+      type: string
+    - jsonPath: .status.phase
+      name: Phase
+      type: string
+    - jsonPath: .status.expiresAt
+      name: Expires
+      type: date
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: |-
+          BusAccess is a request for a short-lived, audited credential to one namespace's NATS account.
+          Creating one needs a permission the install does not give anyone by default.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: |-
+              BusAccessSpec asks for a short-lived credential to one namespace's NATS account, for a person
+              troubleshooting. It is the break-glass path: there is no standing account that reads every
+              namespace, and the system account holds no data.
+            properties:
+              duration:
+                default: 15m
+                description: 'Duration is how long the credential works: 15 minutes
+                  by default, at most an hour.'
+                type: string
+              namespace:
+                description: Namespace is the namespace whose account the credential
+                  opens.
+                maxLength: 63
+                minLength: 1
+                type: string
+              reason:
+                description: |-
+                  Reason says why the access is needed. It is kept on the resource, in the operator's log and in
+                  the event, which is the record of who looked at a namespace and for what.
+                maxLength: 500
+                minLength: 10
+                type: string
+              write:
+                description: |-
+                  Write lets the credential publish and change what the account holds. Unset means it reads
+                  and lists, and changes nothing.
+                type: boolean
+            required:
+            - namespace
+            - reason
+            type: object
+          status:
+            description: BusAccessStatus is the credential that was issued.
+            properties:
+              expiresAt:
+                description: ExpiresAt is when the credential stops working.
+                format: date-time
+                type: string
+              message:
+                description: Message says why the phase is what it is.
+                type: string
+              phase:
+                description: |-
+                  Phase is Pending until the credential exists, Active while it works, Expired after it ended,
+                  and Failed when it could not be issued.
+                type: string
+              secretName:
+                description: |-
+                  SecretName and SecretNamespace locate the Secret in the operator's namespace that holds the
+                  credential (key nats.creds). It is removed when the access ends.
+                type: string
+              secretNamespace:
+                type: string
+              userKey:
+                description: |-
+                  UserKey is the public key of the issued user: the name the server's logs and connection events
+                  show for it, and what the operator revokes at the end.
+                type: string
+            type: object
+        required:
+        - spec
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}

@@ -224,39 +224,15 @@ write or readWrite fails the render.
 {{- end }}
 
 {{/*
-The NATS connection options (nats.tls and nats.auth), checked. A credential Secret needs
-exactly one kind of credential: a creds key, a user key with a password key, or a token key.
-Renders nothing; fails the render on a combination that cannot work.
-*/}}
-{{- define "kubemoot-operator.natsConnCheck" -}}
-{{- $a := (.Values.nats.auth | default dict) -}}
-{{- $kinds := 0 -}}
-{{- if $a.credsKey }}{{ $kinds = add1 $kinds }}{{ end -}}
-{{- if or $a.userKey $a.passwordKey }}{{ $kinds = add1 $kinds }}{{ end -}}
-{{- if $a.tokenKey }}{{ $kinds = add1 $kinds }}{{ end -}}
-{{- if and $a.secret (ne (int $kinds) 1) -}}
-{{- fail "nats.auth.secret needs exactly one of nats.auth.credsKey, nats.auth.userKey with nats.auth.passwordKey, or nats.auth.tokenKey" -}}
-{{- end -}}
-{{- if and (not $a.secret) (gt (int $kinds) 0) -}}
-{{- fail "nats.auth.credsKey, userKey, passwordKey and tokenKey need nats.auth.secret" -}}
-{{- end -}}
-{{- if and $a.userKey (not $a.passwordKey) -}}
-{{- fail "nats.auth.userKey needs nats.auth.passwordKey" -}}
-{{- end -}}
-{{- if and $a.passwordKey (not $a.userKey) -}}
-{{- fail "nats.auth.passwordKey needs nats.auth.userKey" -}}
-{{- end -}}
-{{- end }}
-
-{{/*
 Environment of a workload that dials NATS: the names every Kubemoot component reads the same
 way (docs/operating/nats-connection.md). Pass the root context as "root"; pass "operator" true
-for the operator, which also gets the names it hands on to the workloads it creates.
+for the operator, which also gets the names it hands on to the workloads it creates, and
+"credSecret" for a workload that holds a user of its own (the Secret the operator made, with the
+.creds file under the key nats.creds) and "inbox" for the reply prefix of that user. The operator
+signs its own credential and holds no Secret for it.
 */}}
 {{- define "kubemoot-operator.natsConnEnv" -}}
-{{- include "kubemoot-operator.natsConnCheck" .root -}}
 {{- $tls := (.root.Values.nats.tls | default dict) -}}
-{{- $a := (.root.Values.nats.auth | default dict) -}}
 {{- if $tls.caSecret }}
 - name: NATS_CA_FILE
   value: /etc/kubemoot/nats-conn/ca/ca.crt
@@ -267,28 +243,11 @@ for the operator, which also gets the names it hands on to the workloads it crea
 - name: NATS_CLIENT_KEY_FILE
   value: /etc/kubemoot/nats-conn/client/tls.key
 {{- end }}
-{{- if and $a.secret (not .skipAuth) }}
-{{- if $a.credsKey }}
+{{- if .credSecret }}
 - name: NATS_CREDS_FILE
   value: /etc/kubemoot/nats-conn/auth/nats.creds
-{{- else if $a.userKey }}
-- name: NATS_USER
-  valueFrom:
-    secretKeyRef:
-      name: {{ $a.secret | quote }}
-      key: {{ $a.userKey | quote }}
-- name: NATS_PASSWORD
-  valueFrom:
-    secretKeyRef:
-      name: {{ $a.secret | quote }}
-      key: {{ $a.passwordKey | quote }}
-{{- else if $a.tokenKey }}
-- name: NATS_TOKEN
-  valueFrom:
-    secretKeyRef:
-      name: {{ $a.secret | quote }}
-      key: {{ $a.tokenKey | quote }}
-{{- end }}
+- name: NATS_INBOX_PREFIX
+  value: {{ .inbox | quote }}
 {{- end }}
 {{- if .operator }}
 {{- if $tls.caSecret }}
@@ -301,33 +260,31 @@ for the operator, which also gets the names it hands on to the workloads it crea
 - name: KUBEMOOT_NATS_CLIENT_SECRET
   value: {{ $tls.clientSecret | quote }}
 {{- end }}
-{{- if $a.secret }}
-- name: KUBEMOOT_NATS_AUTH_SECRET
-  value: {{ $a.secret | quote }}
-{{- with $a.credsKey }}
-- name: KUBEMOOT_NATS_AUTH_CREDS_KEY
-  value: {{ . | quote }}
-{{- end }}
-{{- with $a.userKey }}
-- name: KUBEMOOT_NATS_AUTH_USER_KEY
-  value: {{ . | quote }}
-{{- end }}
-{{- with $a.passwordKey }}
-- name: KUBEMOOT_NATS_AUTH_PASSWORD_KEY
-  value: {{ . | quote }}
-{{- end }}
-{{- with $a.tokenKey }}
-- name: KUBEMOOT_NATS_AUTH_TOKEN_KEY
-  value: {{ . | quote }}
-{{- end }}
-{{- end }}
+{{- $b := (.root.Values.nats.bus | default dict) }}
+- name: KUBEMOOT_BUS_DEFAULT_STORAGE_CAP
+  value: {{ $b.defaultStorageCap | default "4GiB" | quote }}
+{{- $d := (.root.Values.nats.streams.discuss | default dict) }}
+- name: KUBEMOOT_BUS_DISCUSS_MAX_AGE
+  value: {{ $d.maxAge | default "24h" | quote }}
+- name: KUBEMOOT_BUS_DISCUSS_MAX_MESSAGES
+  value: {{ $d.maxMessages | default 5000 | toString | quote }}
+- name: KUBEMOOT_BUS_DISCUSS_MAX_BYTES
+  value: {{ $d.maxBytes | default "128MiB" | toString | quote }}
+{{- $st := (.root.Values.nats.stores | default dict) }}
+- name: KUBEMOOT_BUS_WORKSPACE_MAX_BYTES
+  value: {{ ($st.workspace | default dict).maxBytes | default "128MiB" | toString | quote }}
+- name: KUBEMOOT_BUS_FITNESS_MAX_AGE
+  value: {{ ($st.fitnessArtifacts | default dict).maxAge | default "168h" | quote }}
+- name: KUBEMOOT_BUS_FITNESS_MAX_BYTES
+  value: {{ ($st.fitnessArtifacts | default dict).maxBytes | default "64MiB" | toString | quote }}
+- name: KUBEMOOT_PLACEMENT_LEASE_SECONDS
+  value: {{ .root.Values.placementService.leaseSeconds | default 15 | toString | quote }}
 {{- end }}
 {{- end }}
 
-{{/* The volume mounts of a container that dials NATS; pair with natsConnVolumes. */}}
+{{/* The volume mounts of a container that dials NATS; pair with natsConnVolumes. Pass "root" and optionally "credSecret". */}}
 {{- define "kubemoot-operator.natsConnMounts" -}}
-{{- $tls := (.Values.nats.tls | default dict) -}}
-{{- $a := (.Values.nats.auth | default dict) -}}
+{{- $tls := (.root.Values.nats.tls | default dict) -}}
 {{- if $tls.caSecret }}
 - name: nats-conn-ca
   mountPath: /etc/kubemoot/nats-conn/ca
@@ -338,17 +295,16 @@ for the operator, which also gets the names it hands on to the workloads it crea
   mountPath: /etc/kubemoot/nats-conn/client
   readOnly: true
 {{- end }}
-{{- if and $a.secret $a.credsKey }}
+{{- if .credSecret }}
 - name: nats-conn-auth
   mountPath: /etc/kubemoot/nats-conn/auth
   readOnly: true
 {{- end }}
 {{- end }}
 
-{{/* The pod volumes behind natsConnMounts: the CA bundle, the client certificate, the creds file. */}}
+{{/* The pod volumes behind natsConnMounts: the CA bundle, the client certificate, the user's credential. */}}
 {{- define "kubemoot-operator.natsConnVolumes" -}}
-{{- $tls := (.Values.nats.tls | default dict) -}}
-{{- $a := (.Values.nats.auth | default dict) -}}
+{{- $tls := (.root.Values.nats.tls | default dict) -}}
 {{- if $tls.caSecret }}
 - name: nats-conn-ca
   secret:
@@ -362,12 +318,12 @@ for the operator, which also gets the names it hands on to the workloads it crea
   secret:
     secretName: {{ $tls.clientSecret | quote }}
 {{- end }}
-{{- if and $a.secret $a.credsKey }}
+{{- if .credSecret }}
 - name: nats-conn-auth
   secret:
-    secretName: {{ $a.secret | quote }}
+    secretName: {{ .credSecret | quote }}
     items:
-      - key: {{ $a.credsKey | quote }}
+      - key: nats.creds
         path: nats.creds
 {{- end }}
 {{- end }}

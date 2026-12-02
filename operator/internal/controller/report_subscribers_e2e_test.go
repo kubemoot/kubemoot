@@ -68,7 +68,7 @@ func ownedConversationRig(t *testing.T) (*subscriberRig, *kubemootnats.Publisher
 	if err != nil {
 		t.Fatal(err)
 	}
-	kv, err := js.CreateKeyValue(&nats.KeyValueConfig{Bucket: bus.ConversationsBucket})
+	kv, err := js.CreateKeyValue(&nats.KeyValueConfig{Bucket: bus.ConversationsBucket("c")})
 	if err != nil {
 		t.Fatal(err)
 	}

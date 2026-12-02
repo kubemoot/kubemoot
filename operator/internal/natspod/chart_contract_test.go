@@ -15,14 +15,14 @@ func TestChartHelpersUseTheSameNamesAndPathsAsThePackage(t *testing.T) {
 		dirCA + "/" + defaultCAKey, dirClient + "/" + clientCertKey, dirClient + "/" + clientKeyKey,
 		dirAuth + "/" + credsFileName, "path: " + credsFileName, "path: " + defaultCAKey,
 		"NATS_CA_FILE", "NATS_CLIENT_CERT_FILE", "NATS_CLIENT_KEY_FILE", "NATS_CREDS_FILE",
-		"NATS_USER", "NATS_PASSWORD", "NATS_TOKEN",
 	}
+	// The dashboard still takes a user and password or a token of its own; the operator chart makes none.
+	dashboardOnly := []string{"NATS_USER", "NATS_PASSWORD", "NATS_TOKEN"}
 	charts := map[string][]string{
 		"../../chart/kubemoot-operator/templates/_helpers.tpl": append([]string{
-			EnvCASecret, EnvCAKey, EnvClientSecret, EnvAuthSecret, EnvAuthCredsKey, EnvAuthUserKey,
-			EnvAuthPasswdKey, EnvAuthTokenKey,
+			EnvCASecret, EnvCAKey, EnvClientSecret, "NATS_INBOX_PREFIX",
 		}, shared...),
-		"../../../dashboard/charts/kubemoot-dashboard/templates/_helpers.tpl": shared,
+		"../../../dashboard/charts/kubemoot-dashboard/templates/_helpers.tpl": append(append([]string{}, shared...), dashboardOnly...),
 	}
 	for file, want := range charts {
 		b, err := os.ReadFile(file)

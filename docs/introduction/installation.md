@@ -48,8 +48,12 @@ its own page:
 - **NATS JetStream** - the message bus crews deliberate over. It can run in-cluster;
   the operator publishes discussion and event traffic to it. Install it with the
   official [NATS Helm chart](https://docs.nats.io/running-a-nats-service/nats-kubernetes)
-  with JetStream enabled. NATS is where Kubemoot's data lives, so its storage, encryption
-  and backups are your decisions: see [Data ownership](../../operating/data-ownership/).
+  with JetStream enabled, in operator mode with the full resolver: the operator signs one
+  account for each namespace, so the server must trust the operator before it starts. Run
+  `bus-init` once and give its output to helm (see [The bus](../../operating/bus-accounts/)); the
+  [Quickstart](../quickstart/) does it for you. NATS is where Kubemoot's data lives, so its storage
+  (large enough for the storage caps of every account together), encryption and backups are your
+  decisions: see [Data ownership](../../operating/data-ownership/).
 - **A vector store (pgvector)** - only if a crew uses RAG knowledge sources. Not
   required for a discussion-only crew. See [pgvector](https://github.com/pgvector/pgvector)
   for PostgreSQL with vector search.
@@ -177,10 +181,10 @@ coordinator:
 
 nats:
   streams:
-    discuss:           # the stream every crew's discussion messages travel on
-      maxMessages: 5000   # messages kept across all crews; -1 for no limit
+    discuss:           # the stream each crew's discussion messages travel on (every crew has its own)
+      maxMessages: 5000   # messages kept by a crew's stream; -1 for no limit
       maxAge: 24h         # how long a message is kept
-      maxBytes: -1        # for example 256MiB; -1 for no limit
+      maxBytes: 128MiB    # for example 256MiB; the cap of a namespace counts it
 ```
 
 `coordinator.eventLog` and `coordinator.resume` are on by default: a restarted coordinator picks up
@@ -192,12 +196,12 @@ which also says how to size the stream values. `coordinator.lease` is described 
 turn it on, then set `spec.deployment.replicas: 2` on a crew's coordinator Agent for a coordinator that
 survives a node loss or a rolling update without losing the discussions in flight. With it off, the
 operator runs every coordinator Agent with exactly one replica and the `Recreate` strategy, whatever
-`spec.deployment.replicas` asks for, and says so in the Agent's `ReplicasLimited` status condition. The job that creates the NATS streams
-applies `nats.streams.discuss.*` on every install and upgrade, to an existing stream too.
+`spec.deployment.replicas` asks for, and says so in the Agent's `ReplicasLimited` status condition. The operator applies `nats.streams.discuss.*` to a crew's stream when it creates it and brings
+an existing stream to them on every reconcile.
 
 ### Optional: TLS and credentials for NATS
 
-If your NATS server demands TLS or credentials, point `nats.url` at it and give the chart the Secrets that hold the CA bundle, an optional client certificate and the credential. Every component that dials NATS reads them, and the operator passes them to the agents, gateways and jobs it creates:
+If your NATS server speaks TLS, point `nats.url` at it and give the chart the Secrets that hold the CA bundle and an optional client certificate. Every component that dials NATS reads them, and the operator passes them to the agents, gateways and jobs it creates. The credentials are not set here: the operator makes them (see [The bus](../../operating/bus-accounts/)):
 
 ```yaml
 nats:
@@ -205,12 +209,9 @@ nats:
   tls:
     caSecret: nats-ca          # key ca.crt, or set nats.tls.caKey
     clientSecret: nats-client  # optional, for mutual TLS (tls.crt and tls.key)
-  auth:
-    secret: nats-auth
-    credsKey: app.creds        # or userKey with passwordKey, or tokenKey
 ```
 
-All three are off by default and the install connects as before. The names every component reads, what each component covers and what it does not are in [Connecting to NATS with TLS and credentials](../../operating/nats-connection/). To encrypt what NATS stores, see [Encryption at rest](../../operating/data-ownership/#encryption-at-rest).
+Both are off by default. The names every component reads, what each component covers and what it does not are in [Connecting to NATS with TLS and credentials](../../operating/nats-connection/). To encrypt what NATS stores, see [Encryption at rest](../../operating/data-ownership/#encryption-at-rest).
 
 ### Optional: the dashboard
 

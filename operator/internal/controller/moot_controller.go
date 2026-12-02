@@ -19,6 +19,7 @@ import (
 	networkingv1 "k8s.io/api/networking/v1"
 	"k8s.io/apimachinery/pkg/api/equality"
 	"k8s.io/apimachinery/pkg/api/meta"
+	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
@@ -30,6 +31,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/event"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
+	"sigs.k8s.io/controller-runtime/pkg/source"
 
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
 	"github.com/kubemoot/kubemoot/operator/pkg/identity"
@@ -70,6 +72,9 @@ type MootReconciler struct {
 	// RegisteredAccounts are the connected-account names this install has registered a client
 	// for; a Moot declaring any other name reports UnregisteredAccount. Nil registers none.
 	RegisteredAccounts RegisteredAccounts
+	// Bus is where the bus reconciler records the state of each namespace's account; the Moot's
+	// status.bus and Bus condition follow it. Nil leaves the Bus condition at NotYetWired.
+	Bus *BusStates
 }
 
 // +kubebuilder:rbac:groups=kubemoot.ai,resources=moots,verbs=get;list;watch;update;patch
@@ -133,6 +138,7 @@ func (r *MootReconciler) updateStatus(ctx context.Context, moot *kubemootv1alpha
 	moot.Status.ObservedGeneration = moot.Generation
 	moot.Status.Crews = crews
 	setMootConditions(moot, r.runsDoor())
+	r.reportBus(moot)
 	var doorErr error
 	if r.runsDoor() {
 		doorErr = r.reconcileDoor(ctx, moot)
@@ -189,6 +195,25 @@ func setMootConditions(moot *kubemootv1alpha1.Moot, doorRuns bool) {
 	}
 }
 
+// reportBus sets status.bus and the Bus condition from the state of the namespace's account.
+func (r *MootReconciler) reportBus(moot *kubemootv1alpha1.Moot) {
+	st, ok := r.Bus.Get(moot.Namespace)
+	if !ok {
+		return
+	}
+	cond := metav1.Condition{Type: kubemootv1alpha1.MootConditionBus, Reason: st.Reason, Message: st.Message,
+		ObservedGeneration: moot.Generation, Status: metav1.ConditionFalse}
+	if st.Ready {
+		cond.Status = metav1.ConditionTrue
+		moot.Status.Bus = &kubemootv1alpha1.MootBusStatus{Account: st.Account,
+			StorageCap:      resource.NewQuantity(st.Cap, resource.BinarySI),
+			StorageReserved: resource.NewQuantity(st.Reserved, resource.BinarySI)}
+	} else {
+		moot.Status.Bus = nil
+	}
+	meta.SetStatusCondition(&moot.Status.Conditions, cond)
+}
+
 // mootForCrew maps a Crew event to the namespace's Moot, whether or not one exists: a missing
 // Moot reconciles to nothing.
 func mootForCrew(_ context.Context, obj client.Object) []ctrl.Request {
@@ -233,6 +258,9 @@ func (r *MootReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		b = b.Watches(&kubemootv1alpha1.KubemootConfig{}, enqueueAllOnKubemootConfigChange(mgr.GetClient(), r.ConfigCache,
 			func() client.ObjectList { return &kubemootv1alpha1.MootList{} }, "moot")).
 			Watches(&corev1.Secret{}, enqueueMootsOnCA(mgr.GetClient()), builder.WithPredicates(caSecretPredicate(r.installCA())))
+	}
+	if r.Bus != nil {
+		b = b.WatchesRawSource(source.Channel(r.Bus.Changed, &handler.EnqueueRequestForObject{}))
 	}
 	return b.Named("moot").Complete(r)
 }

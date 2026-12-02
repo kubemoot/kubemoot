@@ -111,13 +111,13 @@ func (r *CrewFitnessSuiteReconciler) startRejudge(ctx context.Context, suite *ku
 		return r.failRejudge(ctx, suite, err)
 	}
 	runID := generateRunID(suite)
-	progress, err := copyRejudgeTranscripts(r.store(), &plan, *suite.Spec.Rejudge, artifactTTL(suite))
+	progress, err := copyRejudgeTranscripts(r.storeFor(suite), &plan, *suite.Spec.Rejudge, artifactTTL(suite))
 	if err != nil {
 		return r.failRejudge(ctx, suite, err)
 	}
 	r.completeRejudge(suite, runID, plan, progress)
-	setScenarioRollup(suite, rejudgeScenarios(r.store(), suite))
-	suite.Status.Judge = r.newJudgeStatus(kubemootv1alpha1.FitnessJudgePhaseJudging)
+	setScenarioRollup(suite, rejudgeScenarios(r.storeFor(suite), suite))
+	suite.Status.Judge = r.newJudgeStatus(suite, kubemootv1alpha1.FitnessJudgePhaseJudging)
 	if err := r.Status().Update(ctx, suite); err != nil {
 		return ctrl.Result{}, err
 	}
@@ -134,7 +134,7 @@ func (r *CrewFitnessSuiteReconciler) prepareRejudge(ctx context.Context, suite *
 	if err := validateRejudgeSpec(suite); err != nil {
 		return rejudgePlan{}, err
 	}
-	store := r.store()
+	store := r.storeFor(suite)
 	if store == nil {
 		return rejudgePlan{}, rejudgeFailure(reasonNoArtifactStore,
 			"re-judge needs the NATS object store, which is not configured")
@@ -473,7 +473,7 @@ func (r *CrewFitnessSuiteReconciler) failRejudge(ctx context.Context, suite *kub
 // to harvest: once the deferred judge has finished, the XLSX is built from the
 // copied transcripts and the checkpoint, the same way the on-demand report is.
 func (r *CrewFitnessSuiteReconciler) rejudgeUpkeep(ctx context.Context, suite *kubemootv1alpha1.CrewFitnessSuite) (ctrl.Result, error) {
-	store := r.store()
+	store := r.storeFor(suite)
 	if store == nil || suite.Status.Phase != kubemootv1alpha1.CrewFitnessSuitePhaseCompleted || suite.Status.ArtifactRef != nil {
 		return ctrl.Result{}, nil
 	}

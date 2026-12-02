@@ -55,6 +55,7 @@ rules:
   - delete
   - get
   - list
+  - patch
   - update
   - watch
 - apiGroups:
@@ -155,6 +156,7 @@ rules:
   - kubemoot.ai
   resources:
   - agents/finalizers
+  - busaccesses/finalizers
   - crewfitnesses/finalizers
   - crewfitnesssuites/finalizers
   - crews/finalizers
@@ -178,6 +180,7 @@ rules:
   - kubemoot.ai
   resources:
   - agents/status
+  - busaccesses/status
   - crewfitnesses/status
   - crewfitnesssuites/status
   - crews/status
@@ -203,6 +206,17 @@ rules:
 - apiGroups:
   - kubemoot.ai
   resources:
+  - busaccesses
+  - moots
+  verbs:
+  - get
+  - list
+  - patch
+  - update
+  - watch
+- apiGroups:
+  - kubemoot.ai
+  resources:
   - crewfitnesses
   verbs:
   - create
@@ -221,16 +235,6 @@ rules:
   verbs:
   - get
   - list
-  - watch
-- apiGroups:
-  - kubemoot.ai
-  resources:
-  - moots
-  verbs:
-  - get
-  - list
-  - patch
-  - update
   - watch
 - apiGroups:
   - networking.k8s.io

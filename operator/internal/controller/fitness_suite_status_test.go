@@ -381,11 +381,11 @@ func TestMaximalStatusStaysUnderBound(t *testing.T) {
 
 func TestNewJudgeStatusNeedsAStore(t *testing.T) {
 	r := &CrewFitnessSuiteReconciler{}
-	if js := r.newJudgeStatus(kubemootv1alpha1.FitnessJudgePhasePending); js != nil {
+	if js := r.newJudgeStatus(&kubemootv1alpha1.CrewFitnessSuite{}, kubemootv1alpha1.FitnessJudgePhasePending); js != nil {
 		t.Errorf("no artifact store means no judge status, got %+v", js)
 	}
 	r.artifacts = fakeStore{objs: map[string][]byte{}}
-	if js := r.newJudgeStatus(kubemootv1alpha1.FitnessJudgePhaseSkipped); js == nil || js.Phase != kubemootv1alpha1.FitnessJudgePhaseSkipped {
+	if js := r.newJudgeStatus(&kubemootv1alpha1.CrewFitnessSuite{}, kubemootv1alpha1.FitnessJudgePhaseSkipped); js == nil || js.Phase != kubemootv1alpha1.FitnessJudgePhaseSkipped {
 		t.Errorf("newJudgeStatus = %+v, want Skipped", js)
 	}
 }

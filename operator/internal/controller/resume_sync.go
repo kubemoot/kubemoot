@@ -49,12 +49,12 @@ import (
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
+	"github.com/kubemoot/kubemoot/operator/pkg/bus"
 	"github.com/kubemoot/kubemoot/operator/pkg/crewscope"
 )
 
 const (
 	triageSummaryAnno = "kubemoot.ai/triage-summary"
-	resumeKVBucket    = "kubemoot_crew_resumes"
 	resumeQueryPort   = 8000
 	roleCoordinator   = "coordinator"
 	roleToolerResume  = "tooler"
@@ -100,9 +100,6 @@ func (r *AgentReconciler) syncCrewResumes(ctx context.Context, coordinator *kube
 	}
 	desiredSpec := buildResumeRAGSourceSpec(scope, newHash, vectorStore, embeddingModelRef)
 	if r.createOrUpdateResumeRAGSource(ctx, coordinator, ragSourceName, crewName, desiredSpec) {
-		// The unscoped key goes only once the RAGSource reads the scoped one, so an
-		// indexer is never left pointing at a key that no longer exists.
-		_ = r.NATSPublisher.DeleteKVKey(resumeKVBucket, crewscope.LegacyResumeKey(scope.Crew))
 		log.Info("Resume RAGSource synced", "crew", crewName, "agents", len(resumes), "hash", newHash[:12])
 	}
 }
@@ -243,7 +240,7 @@ func buildAgentResume(agent *kubemootv1alpha1.Agent) AgentResume {
 // When skills is empty the payload is byte-identical to the previous agent-only format.
 func (r *AgentReconciler) writeResumesToNATS(ctx context.Context, scope crewscope.Scope, resumes []AgentResume, skills []SkillResume) bool {
 	log := logf.FromContext(ctx)
-	if r.NATSPublisher == nil {
+	if !r.NATS.Configured() {
 		return true
 	}
 	resumeJSON, err := marshalResumePayload(resumes, skills)
@@ -251,7 +248,7 @@ func (r *AgentReconciler) writeResumesToNATS(ctx context.Context, scope crewscop
 		log.Error(err, "Failed to marshal resumes for NATS KV")
 		return false
 	}
-	if err := r.NATSPublisher.PutKVValue(resumeKVBucket, scope.ResumeKey(), resumeJSON); err != nil {
+	if err := r.NATS.In(scope.Namespace).PutKVValue(resumeBucket(scope.Crew), scope.ResumeKey(), resumeJSON); err != nil {
 		log.Error(err, "Failed to write resumes to NATS KV", "namespace", scope.Namespace, "crew", scope.Crew)
 		return false
 	}
@@ -364,7 +361,7 @@ func buildResumeRAGSourceSpec(scope crewscope.Scope, contentHash string, vectorS
 		Source: kubemootv1alpha1.SourceConfig{
 			Type: kubemootv1alpha1.RAGSourceTypeNatsKV,
 			NatsKV: &kubemootv1alpha1.NatsKVSource{
-				Bucket:      resumeKVBucket,
+				Bucket:      resumeBucket(scope.Crew),
 				Key:         scope.ResumeKey(),
 				ContentHash: contentHash,
 			},
@@ -434,3 +431,6 @@ func (r *AgentReconciler) createOrUpdateResumeRAGSource(ctx context.Context, coo
 	}
 	return true
 }
+
+// resumeBucket is the crew's own resumes bucket in its namespace's account.
+func resumeBucket(crew string) string { return bus.CrewAsset(bus.CrewResumesBase, crew) }

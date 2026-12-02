@@ -137,7 +137,7 @@ func connect(o options) (crewmemory.EntryReader, func(), error) {
 	if err != nil {
 		return nil, nil, fmt.Errorf("connect %s: %w", o.natsURL, err)
 	}
-	reader, err := natskv.Open(nc)
+	reader, err := natskv.Open(nc, o.crew)
 	if err != nil {
 		nc.Close()
 		return nil, nil, err

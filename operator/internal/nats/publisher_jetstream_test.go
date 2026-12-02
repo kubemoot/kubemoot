@@ -111,43 +111,6 @@ func TestPublishRejectsAPayloadThatCannotBeEncoded(t *testing.T) {
 	}
 }
 
-func TestEnsureConsumerMigratesAPullConsumerToPushAndDeleteIsIdempotent(t *testing.T) {
-	p, js := jetStreamPublisher(t)
-	addDiscussStream(t, js)
-	if _, err := js.AddConsumer(testStream, &nats.ConsumerConfig{
-		Durable: "agent-1", AckPolicy: nats.AckExplicitPolicy, FilterSubject: testSubject,
-	}); err != nil {
-		t.Fatal(err)
-	}
-
-	if err := p.EnsureConsumer(testStream, "agent-1", []string{testSubject}); err != nil {
-		t.Fatal(err)
-	}
-	info, err := js.ConsumerInfo(testStream, "agent-1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if info.Config.DeliverSubject == "" {
-		t.Error("the pull consumer was not replaced by a push consumer")
-	}
-	if err := p.EnsureConsumer(testStream, "agent-1", []string{testSubject}); err != nil {
-		t.Errorf("ensuring an existing push consumer again = %v", err)
-	}
-	if err := p.EnsureConsumer("NO_SUCH_STREAM", "agent-1", []string{testSubject}); err == nil {
-		t.Error("a consumer on a missing stream was reported as ensured")
-	}
-
-	if err := p.DeleteConsumer(testStream, "agent-1"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := js.ConsumerInfo(testStream, "agent-1"); !errors.Is(err, nats.ErrConsumerNotFound) {
-		t.Errorf("consumer still there after DeleteConsumer: %v", err)
-	}
-	if err := p.DeleteConsumer(testStream, "agent-1"); err != nil {
-		t.Errorf("deleting an absent consumer = %v, want nil", err)
-	}
-}
-
 const (
 	kvBucket   = "kv"
 	artsBucket = "arts"
@@ -357,10 +320,10 @@ func TestConversationOwnerReadsTheRecord(t *testing.T) {
 	p, _ := jetStreamPublisher(t)
 	scope := testScope()
 	rec, _ := json.Marshal(bus.ConversationOwner{Owner: bus.Principal{Kind: bus.PrincipalKindKubernetes}})
-	if err := p.PutKVValue(bus.ConversationsBucket, bus.ConversationOwnerKey(testScope().Namespace, "c1"), rec); err != nil {
+	if err := p.PutKVValue(bus.ConversationOwnersBucket, bus.ConversationOwnerKey(testScope().Namespace, "c1"), rec); err != nil {
 		t.Fatal(err)
 	}
-	if err := p.PutKVValue(bus.ConversationsBucket, bus.ConversationOwnerKey(testScope().Namespace, "bad"), []byte("not json")); err != nil {
+	if err := p.PutKVValue(bus.ConversationOwnersBucket, bus.ConversationOwnerKey(testScope().Namespace, "bad"), []byte("not json")); err != nil {
 		t.Fatal(err)
 	}
 	ctx := context.Background()
@@ -384,13 +347,13 @@ func TestOpenConversationExportBuildsOverTheConnection(t *testing.T) {
 
 func TestOpenCrewMemoryFailsUntilTheBucketExists(t *testing.T) {
 	p, _ := jetStreamPublisher(t)
-	if mem, err := p.OpenCrewMemory(); err == nil {
+	if mem, err := p.OpenCrewMemory("crew"); err == nil {
 		t.Errorf("OpenCrewMemory with no crew memory bucket = %v, nil; an export must not read it as no facts", mem)
 	}
-	if err := p.PutKVValue(crewmemory.Bucket, "ns.crew.topic.key", []byte("{}")); err != nil {
+	if err := p.PutKVValue(crewmemory.BucketOf("crew"), "ns.crew.topic.key", []byte("{}")); err != nil {
 		t.Fatal(err)
 	}
-	if mem, err := p.OpenCrewMemory(); err != nil || mem == nil {
+	if mem, err := p.OpenCrewMemory("crew"); err != nil || mem == nil {
 		t.Errorf("OpenCrewMemory = %v, %v", mem, err)
 	}
 }
@@ -399,7 +362,7 @@ func TestUnconfiguredPublisherReportsErrNotConfigured(t *testing.T) {
 	t.Setenv("NATS_URL", "")
 	p := NewPublisher("")
 	scope := testScope()
-	if _, err := p.OpenCrewMemory(); !errors.Is(err, errNotConfigured) {
+	if _, err := p.OpenCrewMemory("crew"); !errors.Is(err, errNotConfigured) {
 		t.Errorf("OpenCrewMemory = %v, want errNotConfigured", err)
 	}
 	if _, err := p.OpenConversationExport(); !errors.Is(err, errNotConfigured) {

@@ -238,10 +238,10 @@ func TestTheContractRoundTripsAndCarriesTheAgent(t *testing.T) {
 	harnessFacts{
 		"identity": {id, meshcontract.Identity{Namespace: testNS1, Crew: testCrewA, Agent: testAgentName, Role: "tooler",
 			Channels: []string{identityChannel}, TriageSummary: "Reads notes.", Harness: identityHarnessName}},
-		"stream":          {c.Bus.Stream, bus.DiscussStream},
+		"stream":          {c.Bus.Stream, bus.DiscussStream("crew-a")},
 		"consumer":        {c.Bus.Consumer, id.ConsumerName()},
 		"nats url set":    {c.Bus.NATSURL != "", true},
-		"credentials dir": {c.Bus.CredentialsDir, meshcontract.NATSCredentialsDir},
+		"credentials dir": {c.Bus.CredentialsDir, ""}, // the credential reaches the sidecar by environment
 		"http port":       {c.HTTPPort, int(meshcontract.DefaultHTTPPort)},
 		"default models":  {def.Candidates, []string{testModelID, "qwen3:4b"}},
 		"default floor":   {*def.Fallback, meshcontract.Endpoint{Server: "rig0", Endpoint: "http://rig0:11434", Model: testModelID}},
@@ -380,39 +380,6 @@ func TestTheServiceTargetsTheSidecarsPort(t *testing.T) {
 	}
 	if sidecarHTTPPort(agent) != 8080 || harnessPort(agent.Spec.Harness) != 9000 {
 		t.Error("the sidecar and the harness need their default ports 8080 and 9000")
-	}
-}
-
-type fakeEnsurer struct {
-	stream, consumer string
-	filters          []string
-	err              error
-}
-
-func (f *fakeEnsurer) EnsureConsumer(stream, consumer string, filters []string) error {
-	f.stream, f.consumer, f.filters = stream, consumer, filters
-	return f.err
-}
-
-func TestTheSidecarsDurableConsumerIsEnsuredByName(t *testing.T) {
-	f := &fakeEnsurer{}
-	ensureSidecarConsumer(context.Background(), f, sidecarAgent())
-	if f.stream != "KUBEMOOT_DISCUSS" || f.consumer != "sidecar-ns1-crew-a-notes-reader" {
-		t.Errorf("ensured %s/%s", f.stream, f.consumer)
-	}
-	want := []string{"kubemoot.discuss.ns1.crew-a.broadcast.>", "kubemoot.discuss.ns1.crew-a.general.>"}
-	if !reflect.DeepEqual(f.filters, want) {
-		t.Errorf("filters = %v, want %v", f.filters, want)
-	}
-}
-
-func TestAConsumerFailureNeverFailsTheReconcile(t *testing.T) {
-	f := &fakeEnsurer{err: errors.New("nats down")}
-	ensureSidecarConsumer(context.Background(), f, sidecarAgent()) // must not panic or return
-	r, _ := harnessReconciler(t)
-	stop, err := r.reconcileHarness(context.Background(), sidecarAgent(), harnessPick(testModelID, "rig0"), harnessPick(testModelID, "rig0"))
-	if stop || err != nil {
-		t.Errorf("no publisher is a no-op, got stop=%v err=%v", stop, err)
 	}
 }
 

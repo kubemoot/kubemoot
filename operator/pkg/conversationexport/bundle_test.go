@@ -142,7 +142,7 @@ func TestBundleOfOnlyRefusedIdsIsStillAZipWithItsManifest(t *testing.T) {
 func TestBundleReadsTheCrewMemoryOnce(t *testing.T) {
 	opened := 0
 	b := builderWith(fakeSource{"a": fullHeld(), "b": fullHeld(), "c": fullHeld()}, nil)
-	b.Memory = func() (crewmemory.EntryReader, error) { opened++; return crewMemory(), nil }
+	b.Memory = func(string) (crewmemory.EntryReader, error) { opened++; return crewMemory(), nil }
 	writeBundle(t, b, "a", "b", "c")
 	if opened != 1 {
 		t.Errorf("the memory store was opened %d times for three conversations, want once", opened)

@@ -21,14 +21,24 @@ import (
 	"github.com/kubemoot/kubemoot/operator/pkg/crewscope"
 )
 
-// The shared stores a crew's data lives in.
-const (
-	ConversationsBucket = bus.ConversationsBucket
-	MemoryBucket        = crewmemory.Bucket
-	DiscussStream       = "KUBEMOOT_DISCUSS"
-	CoordinatorStream   = "KUBEMOOT_COORDINATOR"
-	RequestStream       = "KUBEMOOT_REQUEST"
-)
+// ConversationsBucket, MemoryBucket, DiscussStream, CoordinatorStream and RequestStream are the stores
+// a crew's data lives in: each crew's own, in its namespace's account.
+func ConversationsBucket(crew string) string { return bus.ConversationsBucket(crew) }
+
+// ConversationOwnersBucket is the namespace's bucket of conversation owner records.
+const ConversationOwnersBucket = bus.ConversationOwnersBucket
+
+// MemoryBucket is the crew's memory bucket.
+func MemoryBucket(crew string) string { return crewmemory.BucketOf(crew) }
+
+// DiscussStream is the crew's discussion stream.
+func DiscussStream(crew string) string { return bus.DiscussStream(crew) }
+
+// CoordinatorStream is the crew's coordinator decision log.
+func CoordinatorStream(crew string) string { return bus.CoordinatorStream(crew) }
+
+// RequestStream is the crew's request queue.
+func RequestStream(crew string) string { return bus.RequestStream(crew) }
 
 // KVEntry is one key of a bucket and when it was last written.
 type KVEntry struct {
@@ -56,7 +66,12 @@ type Removed struct {
 
 // Cleaner removes what a crew's policy says has expired.
 type Cleaner struct {
-	Store Store
+	// Store is the store of the crew's namespace account; Stores picks it by namespace and wins when set.
+	Store  Store
+	Stores func(namespace string) Store
+	// Crews names the crews of a namespace, whose conversation histories decide when an owner record
+	// is orphaned. Nil counts the crew being cleaned only.
+	Crews func(namespace string) []string
 	Now   func() time.Time
 }
 
@@ -64,6 +79,12 @@ type Cleaner struct {
 // even when another fails; every failure is returned together with what was removed.
 // Only keys under the crew's own prefix and subjects are touched.
 func (c *Cleaner) Run(scope crewscope.Scope, p Policy) (Removed, error) {
+	if c.Stores != nil {
+		scoped := *c
+		scoped.Store = c.Stores(scope.Namespace)
+		scoped.Stores = nil
+		return scoped.Run(scope, p)
+	}
 	var out Removed
 	var errs []error
 	var err error
@@ -71,18 +92,18 @@ func (c *Cleaner) Run(scope crewscope.Scope, p Policy) (Removed, error) {
 
 	if p.Conversations > 0 {
 		cutoff := now.Add(-p.Conversations)
-		out.Conversations, err = c.expireKV(ConversationsBucket, scope.ConversationPrefix(), cutoff)
+		out.Conversations, err = c.expireKV(ConversationsBucket(scope.Crew), scope.ConversationPrefix(), cutoff)
 		errs = appendErr(errs, err)
 		// A conversation's owner record belongs to the namespace, not to a crew, so it is removed
 		// only when no crew holds history of the conversation any longer: its removal is not counted
 		// as a conversation, since it is the same one.
-		_, err = c.expireOrphanOwners(scope.Namespace, cutoff)
+		_, err = c.expireOrphanOwners(scope, cutoff)
 		errs = appendErr(errs, err)
 	}
 	if !p.Memory.IsNever() && p.Memory.IsSet() {
 		// Crew facts only: a person's facts keep their own window, however the crew's is set.
 		cutoff := now.Add(-p.Memory.Value())
-		out.Memory, err = c.expireKVWhere(MemoryBucket, scope.MemoryPrefix(), func(e KVEntry) bool {
+		out.Memory, err = c.expireKVWhere(MemoryBucket(scope.Crew), scope.MemoryPrefix(), func(e KVEntry) bool {
 			return !scope.IsPersonMemoryKey(e.Key) && e.Written.Before(cutoff)
 		})
 		errs = appendErr(errs, err)
@@ -113,7 +134,7 @@ func appendErr(errs []error, err error) []error {
 // crew's memory window.
 func (c *Cleaner) expirePersonMemory(scope crewscope.Scope, window time.Duration, now time.Time) (int, error) {
 	cutoff := now.Add(-window)
-	return c.expireKVWhere(MemoryBucket, scope.MemoryPrefix(), func(e KVEntry) bool {
+	return c.expireKVWhere(MemoryBucket(scope.Crew), scope.MemoryPrefix(), func(e KVEntry) bool {
 		return scope.IsPersonMemoryKey(e.Key) && (window <= 0 || e.Written.Before(cutoff))
 	})
 }
@@ -122,19 +143,32 @@ func (c *Cleaner) expirePersonMemory(scope crewscope.Scope, window time.Duration
 // whose conversation has no history left in any crew of the namespace. A conversation may involve
 // several crews, each with its own window; the record outlives the first of them and goes with the
 // last, so no crew's cleanup frees an id that another crew still holds history under.
-func (c *Cleaner) expireOrphanOwners(namespace string, cutoff time.Time) (int, error) {
-	histories, err := c.Store.KVEntries(ConversationsBucket, bus.ConversationHistoryNamespacePrefix(namespace))
-	if err != nil {
-		return 0, fmt.Errorf("list %s: %w", ConversationsBucket, err)
+func (c *Cleaner) expireOrphanOwners(scope crewscope.Scope, cutoff time.Time) (int, error) {
+	namespace := scope.Namespace
+	crews := []string{scope.Crew}
+	if c.Crews != nil {
+		crews = append(crews, c.Crews(namespace)...)
 	}
-	held := make(map[string]struct{}, len(histories))
-	for _, h := range histories {
-		if id := bus.ConversationIDOfHistoryKey(namespace, h.Key); id != "" {
-			held[id] = struct{}{}
+	held := map[string]struct{}{}
+	seen := map[string]struct{}{}
+	for _, crew := range crews {
+		if _, dup := seen[crew]; dup {
+			continue
+		}
+		seen[crew] = struct{}{}
+		bucket := ConversationsBucket(crew)
+		histories, err := c.Store.KVEntries(bucket, bus.ConversationHistoryNamespacePrefix(namespace))
+		if err != nil {
+			return 0, fmt.Errorf("list %s: %w", bucket, err)
+		}
+		for _, h := range histories {
+			if id := bus.ConversationIDOfHistoryKey(namespace, h.Key); id != "" {
+				held[id] = struct{}{}
+			}
 		}
 	}
 	prefix := bus.ConversationOwnerPrefix(namespace)
-	return c.expireKVWhere(ConversationsBucket, prefix, func(e KVEntry) bool {
+	return c.expireKVWhere(ConversationOwnersBucket, prefix, func(e KVEntry) bool {
 		_, hasHistory := held[strings.TrimPrefix(e.Key, prefix)]
 		return !hasHistory && e.Written.Before(cutoff)
 	})
@@ -170,9 +204,9 @@ func (c *Cleaner) expireKVWhere(bucket, prefix string, accept func(KVEntry) bool
 // that carries them.
 func (c *Cleaner) expireStreams(scope crewscope.Scope, cutoff time.Time) (int, error) {
 	targets := []struct{ stream, subject string }{
-		{DiscussStream, scope.DiscussFilter()},
-		{CoordinatorStream, scope.CoordinatorFilter()},
-		{RequestStream, scope.RequestSubject()},
+		{DiscussStream(scope.Crew), scope.DiscussFilter()},
+		{CoordinatorStream(scope.Crew), scope.CoordinatorFilter()},
+		{RequestStream(scope.Crew), scope.RequestSubject()},
 	}
 	total := 0
 	var errs []error

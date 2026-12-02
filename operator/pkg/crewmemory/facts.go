@@ -24,8 +24,12 @@ import (
 	"github.com/kubemoot/kubemoot/operator/pkg/crewscope"
 )
 
-// Bucket is the NATS KV bucket holding crew working memory.
+// Bucket is the base name of the NATS KV bucket holding crew working memory. Each crew has its own,
+// "<Bucket>_<crew>" (see BucketOf), so no permission over one crew's bucket reaches another's.
 const Bucket = "kubemoot_crew_memory"
+
+// BucketOf is the crew's own memory bucket.
+func BucketOf(crew string) string { return Bucket + "_" + crew }
 
 // Fact is one crew-memory entry as the agent runtime stores it: the key
 // <ns>.<crew>.<topic>.<key> (crew scope) or <ns>.<crew>.u.<principalId>.<topic>.<key>
@@ -131,9 +135,9 @@ func ReadEveryFact(r EntryReader, scope crewscope.Scope) (ReadResult, error) {
 // readFacts reads the facts of the crew whose person ("" for crew scope) the filter
 // accepts. A key is judged by its name, before its value is read.
 func readFacts(r EntryReader, scope crewscope.Scope, accept func(person string) bool) (ReadResult, error) {
-	keys, err := r.ListKVKeys(Bucket)
+	keys, err := r.ListKVKeys(BucketOf(scope.Crew))
 	if err != nil {
-		return ReadResult{}, fmt.Errorf("list %s keys: %w", Bucket, err)
+		return ReadResult{}, fmt.Errorf("list %s keys: %w", BucketOf(scope.Crew), err)
 	}
 	var res ReadResult
 	for _, key := range keys {
@@ -144,7 +148,7 @@ func readFacts(r EntryReader, scope crewscope.Scope, accept func(person string) 
 		if !accept(person) {
 			continue
 		}
-		entry, err := r.GetKVEntry(Bucket, key)
+		entry, err := r.GetKVEntry(BucketOf(scope.Crew), key)
 		if err != nil {
 			return ReadResult{}, fmt.Errorf("read %s: %w", key, err)
 		}

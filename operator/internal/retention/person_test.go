@@ -82,7 +82,7 @@ func TestAnUnusablePersonWindowKeepsPersonMemoryOff(t *testing.T) {
 
 func TestCleanPersonMemoryRemovesExpiredPersonFactsOnlyAndKeepsCrewFacts(t *testing.T) {
 	s := newFakeStore()
-	s.kv[MemoryBucket] = []KVEntry{
+	s.kv[memBucket] = []KVEntry{
 		{keyPersonA, ago(31 * day)},                    // person fact past its window
 		{"ns.crew.u.aaa.prefs.tone", ago(2 * day)},     // person fact inside it
 		{"ns.crew.u.bbb.prefs.style", ago(40 * day)},   // another person's, also expired
@@ -98,14 +98,14 @@ func TestCleanPersonMemoryRemovesExpiredPersonFactsOnlyAndKeepsCrewFacts(t *test
 		t.Errorf("removed %d, want 2", got.Memory)
 	}
 	want := "ns.crew.gpu.rig0,ns.crew.u.aaa.prefs.tone,ns.crew.u.style,ns.other.u.aaa.prefs.style"
-	if g := strings.Join(s.keys(MemoryBucket), ","); g != want {
+	if g := strings.Join(s.keys(memBucket), ","); g != want {
 		t.Errorf("left %s, want %s", g, want)
 	}
 }
 
 func TestCleanRemovesEveryPersonFactWhenThePolicyKeepsNone(t *testing.T) {
 	s := newFakeStore()
-	s.kv[MemoryBucket] = []KVEntry{
+	s.kv[memBucket] = []KVEntry{
 		{keyPersonA, ago(time.Hour)},
 		{"ns.crew.u.bbb.prefs.style", ago(400 * day)},
 		{keyCrewGPU, ago(time.Hour)},
@@ -117,14 +117,14 @@ func TestCleanRemovesEveryPersonFactWhenThePolicyKeepsNone(t *testing.T) {
 		t.Fatalf("removed %d, %v; want the 2 person facts of this crew", got.Memory, err)
 	}
 	want := "ns.crew.gpu.rig0,ns.crew.u.style,ns.other.u.aaa.prefs.style"
-	if g := strings.Join(s.keys(MemoryBucket), ","); g != want {
+	if g := strings.Join(s.keys(memBucket), ","); g != want {
 		t.Errorf("left %s, want %s", g, want)
 	}
 }
 
 func TestTheCrewsMemoryWindowNeverShortensAPersonsWindow(t *testing.T) {
 	s := newFakeStore()
-	s.kv[MemoryBucket] = []KVEntry{
+	s.kv[memBucket] = []KVEntry{
 		{keyPersonA, ago(100 * day)}, // inside a 1y person window, past a 7d crew window
 		{keyCrewGPU, ago(100 * day)},
 	}
@@ -132,7 +132,7 @@ func TestTheCrewsMemoryWindowNeverShortensAPersonsWindow(t *testing.T) {
 	if err != nil || got.Memory != 1 {
 		t.Fatalf("removed %d, %v; want only the crew fact", got.Memory, err)
 	}
-	if g := strings.Join(s.keys(MemoryBucket), ","); g != keyPersonA {
+	if g := strings.Join(s.keys(memBucket), ","); g != keyPersonA {
 		t.Errorf("left %s", g)
 	}
 }

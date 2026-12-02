@@ -76,12 +76,27 @@ fi
 printf 'cluster %s\n' "$(kubectl config current-context)"
 kubectl get nodes -o custom-columns='NODE:.metadata.name,CPU:.status.allocatable.cpu,MEMORY:.status.allocatable.memory'
 
-step "1/6 NATS JetStream (release nats, namespace nats)"
+step "1/6 NATS JetStream (release nats, namespace nats), with the operator's trust"
 nats_chart_dir="$(mktemp -d)"
 trap 'rm -rf "$nats_chart_dir"' EXIT
+# The operator signs one NATS account per namespace, and the server must trust the operator before it
+# starts. "bus-init" makes the trust: the seeds go into a Secret for the operator, the public half into
+# values for the NATS chart. A rerun keeps the trust that exists, so the accounts of an earlier run stay valid.
+kubectl create namespace kubemoot --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+trust_values="$nats_chart_dir/trust-values.yaml"
+init_args=()
+kubectl get secret kubemoot-nats-trust -n kubemoot >/dev/null 2>&1 && init_args=(--existing)
+bus_init_output="$("$HERE/bus-init.sh" "${init_args[@]}")"
+# The Secret is applied from the pipe, so no seed is written to a file; only the public values are.
+printf '%s\n' "$bus_init_output" | python3 -c '
+import sys
+secret, _, values = sys.stdin.read().partition("# ---- nats-values ----")
+open(sys.argv[1], "w").write(values)
+sys.stdout.write(secret)
+' "$trust_values" | { if [ "${#init_args[@]}" -eq 0 ]; then kubectl apply -f - >/dev/null; else cat >/dev/null; fi; }
 nats_chart="$("$HERE/fetch-chart.sh" nats https://nats-io.github.io/k8s/helm/charts/ nats "$nats_chart_dir")"
 helm upgrade --install nats "$nats_chart" --namespace nats --create-namespace \
-  --values "$HERE/nats-values.yaml" --wait --timeout 10m
+  --values "$HERE/nats-values.yaml" --values "$trust_values" --wait --timeout 10m
 
 step "2/6 Ollama on CPU"
 kubectl apply -f "$HERE/ollama.yaml"

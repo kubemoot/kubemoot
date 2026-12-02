@@ -144,9 +144,12 @@ func (s Scope) CoordinatorFilter() string {
 	return "kubemoot.coordinator." + s.Namespace + "." + s.Crew + ".>"
 }
 
-// RequestSubject is the crew's request queue subject: kubemoot.request.<ns>.<crew>.
+// RequestSubject is the subject the crew's requests are published to and the coordinator's request consumer
+// filters on: kubemoot.request.<ns>.<crew>.q. The request stream captures kubemoot.request.<ns>.<crew>.> and not
+// a literal subject: a stream with a literal subject also stores a message a consumer delivers to it, which would
+// let any component that may create a consumer place a request in the queue (the isolation test pins this).
 func (s Scope) RequestSubject() string {
-	return "kubemoot.request." + s.Namespace + "." + s.Crew
+	return "kubemoot.request." + s.Namespace + "." + s.Crew + ".q"
 }
 
 // ClusterRBACName names the crew's cluster-scoped discussion gateway RBAC

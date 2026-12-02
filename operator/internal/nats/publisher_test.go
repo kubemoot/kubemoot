@@ -94,8 +94,6 @@ func assertUnconfiguredState(t *testing.T, p *Publisher) {
 func assertNoOpMutations(t *testing.T, p *Publisher) {
 	t.Helper()
 	wantNoErr(t, "Publish()", p.Publish("subj", map[string]string{"k": "v"}))
-	wantNoErr(t, "EnsureConsumer()", p.EnsureConsumer("STREAM", "cons", []string{"a.b"}))
-	wantNoErr(t, "DeleteConsumer()", p.DeleteConsumer("STREAM", "cons"))
 	wantNoErr(t, "PutKVValue()", p.PutKVValue("b", "k", []byte("v")))
 	wantNoErr(t, "DeleteKVKey()", p.DeleteKVKey("b", "k"))
 	wantNoErr(t, "DeleteObject()", p.DeleteObject("b", "k"))
@@ -157,11 +155,11 @@ func TestBucketsReady(t *testing.T) {
 }
 
 func TestCrewMemoryKeysReportsAnUnreachableBusInsteadOfNoKeys(t *testing.T) {
-	keys, err := NewPublisher("").CrewMemoryKeys()
+	keys, err := NewPublisher("").CrewMemoryKeys("crew")
 	if err != nil || keys != nil {
 		t.Errorf("CrewMemoryKeys() unconfigured = %v, %v; want no keys and no error", keys, err)
 	}
-	_, err = NewPublisher(unreachableNATS).CrewMemoryKeys()
+	_, err = NewPublisher(unreachableNATS).CrewMemoryKeys("crew")
 	if !errors.Is(err, bus.ErrNotReady) {
 		t.Errorf("CrewMemoryKeys() with NATS unreachable = %v, want bus.ErrNotReady", err)
 	}
@@ -171,36 +169,36 @@ func TestCrewMemoryKeysListsTheBucketAndReportsAMissingOne(t *testing.T) {
 	url := startLocalJetStream(t)
 	p := NewPublisher(url)
 	t.Cleanup(p.Close)
-	if keys, err := p.CrewMemoryKeys(); !errors.Is(err, bus.ErrNotReady) {
+	if keys, err := p.CrewMemoryKeys("crew"); !errors.Is(err, bus.ErrNotReady) {
 		t.Fatalf("CrewMemoryKeys() with no bucket = %v, %v; want bus.ErrNotReady", keys, err)
 	}
 
 	kv := createCrewMemoryBucket(t, url)
-	keys, err := p.CrewMemoryKeys()
+	keys, err := p.CrewMemoryKeys("crew")
 	if err != nil || len(keys) != 0 {
 		t.Fatalf("CrewMemoryKeys() of an empty bucket = %v, %v; want no keys and no error", keys, err)
 	}
 	if _, err := kv.Put("ns.crew.topic.key", []byte("v")); err != nil {
 		t.Fatal(err)
 	}
-	keys, err = p.CrewMemoryKeys()
+	keys, err = p.CrewMemoryKeys("crew")
 	if err != nil || !reflect.DeepEqual(keys, []string{"ns.crew.topic.key"}) {
 		t.Fatalf("CrewMemoryKeys() = %v, %v; want the one key", keys, err)
 	}
 }
 
 func TestCrewMemoryKeyOperationsReportAnUnreachableBus(t *testing.T) {
-	if v, found, err := NewPublisher("").CrewMemoryGet("k"); v != nil || found || err != nil {
+	if v, found, err := NewPublisher("").CrewMemoryGet("crew", "k"); v != nil || found || err != nil {
 		t.Errorf("CrewMemoryGet() unconfigured = %v, %v, %v; want not found and no error", v, found, err)
 	}
 	down := NewPublisher(unreachableNATS)
-	if _, _, err := down.CrewMemoryGet("k"); !errors.Is(err, bus.ErrNotReady) {
+	if _, _, err := down.CrewMemoryGet("crew", "k"); !errors.Is(err, bus.ErrNotReady) {
 		t.Errorf("CrewMemoryGet() with NATS unreachable = %v, want bus.ErrNotReady", err)
 	}
-	if err := down.CrewMemoryPut("k", []byte("v")); !errors.Is(err, bus.ErrNotReady) {
+	if err := down.CrewMemoryPut("crew", "k", []byte("v")); !errors.Is(err, bus.ErrNotReady) {
 		t.Errorf("CrewMemoryPut() with NATS unreachable = %v, want bus.ErrNotReady", err)
 	}
-	if err := down.CrewMemoryDelete("k"); !errors.Is(err, bus.ErrNotReady) {
+	if err := down.CrewMemoryDelete("crew", "k"); !errors.Is(err, bus.ErrNotReady) {
 		t.Errorf("CrewMemoryDelete() with NATS unreachable = %v, want bus.ErrNotReady", err)
 	}
 
@@ -210,17 +208,17 @@ func TestCrewMemoryKeyOperationsReadAndWriteTheBucket(t *testing.T) {
 	url := startLocalJetStream(t)
 	p := NewPublisher(url)
 	t.Cleanup(p.Close)
-	if _, _, err := p.CrewMemoryGet("k"); !errors.Is(err, bus.ErrNotReady) {
+	if _, _, err := p.CrewMemoryGet("crew", "k"); !errors.Is(err, bus.ErrNotReady) {
 		t.Fatalf("CrewMemoryGet() with no bucket = %v, want bus.ErrNotReady", err)
 	}
 	createCrewMemoryBucket(t, url)
-	if _, found, err := p.CrewMemoryGet("missing"); found || err != nil {
+	if _, found, err := p.CrewMemoryGet("crew", "missing"); found || err != nil {
 		t.Fatalf("CrewMemoryGet() of a missing key = %v, %v; want not found and no error", found, err)
 	}
-	if err := p.CrewMemoryPut("k", []byte("v")); err != nil {
+	if err := p.CrewMemoryPut("crew", "k", []byte("v")); err != nil {
 		t.Fatal(err)
 	}
-	if v, found, err := p.CrewMemoryGet("k"); err != nil || !found || string(v) != "v" {
+	if v, found, err := p.CrewMemoryGet("crew", "k"); err != nil || !found || string(v) != "v" {
 		t.Fatalf("CrewMemoryGet() = %q, %v, %v; want the value", v, found, err)
 	}
 	deleteTwiceAndExpectGone(t, p, "k")
@@ -231,11 +229,11 @@ func TestCrewMemoryKeyOperationsReadAndWriteTheBucket(t *testing.T) {
 func deleteTwiceAndExpectGone(t *testing.T, p *Publisher, key string) {
 	t.Helper()
 	for i := 0; i < 2; i++ {
-		if err := p.CrewMemoryDelete(key); err != nil {
+		if err := p.CrewMemoryDelete("crew", key); err != nil {
 			t.Fatalf("CrewMemoryDelete() #%d = %v, want no error", i+1, err)
 		}
 	}
-	if _, found, _ := p.CrewMemoryGet(key); found {
+	if _, found, _ := p.CrewMemoryGet("crew", key); found {
 		t.Error("the key must be gone after the delete")
 	}
 }
@@ -252,7 +250,7 @@ func createCrewMemoryBucket(t *testing.T, url string) nats.KeyValue {
 	if err != nil {
 		t.Fatal(err)
 	}
-	kv, err := js.CreateKeyValue(&nats.KeyValueConfig{Bucket: crewmemory.Bucket})
+	kv, err := js.CreateKeyValue(&nats.KeyValueConfig{Bucket: crewmemory.BucketOf("crew")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -260,7 +258,7 @@ func createCrewMemoryBucket(t *testing.T, url string) nats.KeyValue {
 }
 
 func TestOpenCrewMemoryReportsAnUnconfiguredServerInsteadOfAnEmptyStore(t *testing.T) {
-	if _, err := (&Publisher{}).OpenCrewMemory(); err == nil {
+	if _, err := (&Publisher{}).OpenCrewMemory("crew"); err == nil {
 		t.Fatal("OpenCrewMemory() = nil error with no NATS URL, want an error so an export never reads it as no facts")
 	}
 }

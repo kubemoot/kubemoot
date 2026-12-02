@@ -28,8 +28,6 @@ import (
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
-	"github.com/kubemoot/kubemoot/operator/pkg/bus"
-	"github.com/kubemoot/kubemoot/operator/pkg/mesh"
 )
 
 // adoptCrewAgents adds the Crew as a non-controlling owner of each member Agent
@@ -88,61 +86,30 @@ func (r *CrewReconciler) deleteCrewAgents(ctx context.Context, crew *kubemootv1a
 	return utilerrors.NewAggregate(errs)
 }
 
-// crewDiscussionBus is the slice of *nats.Publisher the Crew finalizer uses to
-// remove a deleted crew's discussion state (so tests can substitute a fake).
-type crewDiscussionBus interface {
-	PurgeSubject(stream, filter string) error
-	DeleteKVKeys(bucket string, keys []string) error
+// crewAssetRemover removes a deleted crew's streams, buckets and consumers (so tests can substitute a fake).
+type crewAssetRemover interface {
+	RemoveCrewAssets(ctx context.Context, namespace, crew string) error
 }
 
-// discussionBus returns the bus for discussion cleanup, or nil when none is configured.
-func (r *CrewReconciler) discussionBus() crewDiscussionBus {
-	if r.bus != nil {
-		return r.bus
-	}
-	if r.NATSPublisher == nil {
-		return nil // a nil *Publisher must not become a non-nil interface
-	}
-	return r.NATSPublisher
-}
-
-// crewAgentNames returns the names of the Agents that carry the Crew's label. A
-// List failure yields none; deleteCrewAgents reports it and the finalizer retries.
-func (r *CrewReconciler) crewAgentNames(ctx context.Context, crew *kubemootv1alpha1.Crew) []string {
-	agents, err := r.listCrewAgents(ctx, crew)
-	if err != nil {
+// removeCrewAssets removes everything the crew kept on the bus: its discussion, coordinator log and
+// request streams, and its memory, conversations, state, resumes, schedules, workspace and fitness
+// buckets. They are the crew's own, in its namespace's account, so nothing of another crew, or of a
+// crew of the same name in another namespace, is touched. A failure is returned so the finalizer
+// keeps the Crew and retries.
+func (r *CrewReconciler) removeCrewAssets(ctx context.Context, crew *kubemootv1alpha1.Crew) error {
+	var rm crewAssetRemover
+	switch {
+	case r.assets != nil:
+		rm = r.assets
+	case r.NATS.Configured():
+		rm = r.NATS
+	default:
 		return nil
 	}
-	names := make([]string, 0, len(agents.Items))
-	for i := range agents.Items {
-		names = append(names, agents.Items[i].Name)
-	}
-	return names
-}
-
-// purgeCrewDiscussions removes the deleted crew's discussion state from NATS: every
-// message under kubemoot.discuss.<namespace>.<crew>.> in the discussion stream, and
-// the liveness heartbeat (<namespace>.<agent>) of each of its Agents. Both come from
-// the same namespace and crew name builders the sidecars use, so a same-named crew
-// in another namespace and other crews are never matched. Any failure is returned
-// so the caller keeps the finalizer and retries.
-func (r *CrewReconciler) purgeCrewDiscussions(ctx context.Context, crew *kubemootv1alpha1.Crew, agentNames []string) error {
-	b := r.discussionBus()
-	if b == nil {
-		return nil
-	}
-	id := mesh.Identity{Namespace: crew.Namespace, Crew: crew.Name}
-	if err := b.PurgeSubject(bus.DiscussStream, id.DiscussWildcard()); err != nil {
+	if err := rm.RemoveCrewAssets(ctx, crew.Namespace, crew.Name); err != nil {
 		return err
 	}
-	keys := make([]string, 0, len(agentNames))
-	for _, name := range agentNames {
-		keys = append(keys, mesh.Identity{Namespace: crew.Namespace, Agent: name}.HeartbeatKey())
-	}
-	if err := b.DeleteKVKeys(mesh.AgentStateBucket, keys); err != nil {
-		return err
-	}
-	logf.FromContext(ctx).Info("Purged crew discussion state on deletion", "crew", crew.Name, "agents", len(keys))
+	logf.FromContext(ctx).Info("Removed the crew's streams and buckets on deletion", "crew", crew.Name)
 	return nil
 }
 

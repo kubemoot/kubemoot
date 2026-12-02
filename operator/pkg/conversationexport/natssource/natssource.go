@@ -29,24 +29,26 @@ import (
 	"github.com/kubemoot/kubemoot/operator/pkg/bus"
 	"github.com/kubemoot/kubemoot/operator/pkg/conversationexport"
 	"github.com/kubemoot/kubemoot/operator/pkg/crewscope"
-	"github.com/kubemoot/kubemoot/operator/pkg/mesh"
 )
 
-// The stores the source reads. The workspace bucket is the one tool results are
-// written to; the artifact bucket is the one they were written to before it.
+// The stores the source reads are the crew's own: its discussion stream, its conversations bucket
+// and its workspace bucket, in the namespace account the source's connection belongs to.
 const (
-	StreamName      = bus.DiscussStream
-	HistoryBucket   = "kubemoot_conversations"
-	WorkspaceBucket = mesh.WorkspaceBucket
-	ArtifactBucket  = mesh.ArtifactBucket
-
 	messageThreadClose = "thread_close"
 	metaReceipt        = "receipt"
 	readTimeout        = 30 * time.Second
 	fetchBatch         = 500
 )
 
-var fileBuckets = []string{WorkspaceBucket, ArtifactBucket}
+func streamOf(scope crewscope.Scope) string { return bus.DiscussStream(scope.Crew) }
+
+func historyBucketOf(scope crewscope.Scope) string {
+	return bus.CrewAsset(bus.ConversationsBase, scope.Crew)
+}
+
+func workspaceBucketOf(scope crewscope.Scope) string {
+	return bus.CrewAsset(bus.WorkspaceBase, scope.Crew)
+}
 
 // Source reads a conversation from NATS.
 type Source struct {
@@ -110,12 +112,12 @@ func threadsOf(turns []conversationexport.Turn) []string {
 }
 
 func (s *Source) turns(ctx context.Context, scope crewscope.Scope, id string) ([]conversationexport.Turn, error) {
-	kv, err := s.js.KeyValue(ctx, HistoryBucket)
+	kv, err := s.js.KeyValue(ctx, historyBucketOf(scope))
 	if errors.Is(err, jetstream.ErrBucketNotFound) {
 		return nil, conversationexport.ErrNotHeld
 	}
 	if err != nil {
-		return nil, fmt.Errorf("open %s: %w", HistoryBucket, err)
+		return nil, fmt.Errorf("open %s: %w", historyBucketOf(scope), err)
 	}
 	entry, err := kv.Get(ctx, scope.ConversationPrefix()+id)
 	if errors.Is(err, jetstream.ErrKeyNotFound) {
@@ -154,7 +156,7 @@ func (s *Source) record(ctx context.Context, scope crewscope.Scope, thread strin
 	if strings.ContainsAny(thread, ".*> \t\r\n") {
 		return rec, nil
 	}
-	consumer, err := s.js.CreateConsumer(ctx, StreamName, jetstream.ConsumerConfig{
+	consumer, err := s.js.CreateConsumer(ctx, streamOf(scope), jetstream.ConsumerConfig{
 		AckPolicy:         jetstream.AckNonePolicy,
 		DeliverPolicy:     jetstream.DeliverAllPolicy,
 		FilterSubject:     scope.DiscussSubject("*", thread),
@@ -166,7 +168,9 @@ func (s *Source) record(ctx context.Context, scope crewscope.Scope, thread strin
 	if err != nil {
 		return rec, fmt.Errorf("read the discussion stream: %w", err)
 	}
-	defer func() { _ = s.js.DeleteConsumer(context.WithoutCancel(ctx), StreamName, consumer.CachedInfo().Name) }()
+	defer func() {
+		_ = s.js.DeleteConsumer(context.WithoutCancel(ctx), streamOf(scope), consumer.CachedInfo().Name)
+	}()
 	seen := map[string]struct{}{}
 	err = readPending(ctx, consumer, func(m bus.DiscussionMessage) {
 		if m.ThreadID != thread {
@@ -239,13 +243,9 @@ func (s *Source) files(
 		want[t] = struct{}{}
 	}
 	seen := map[string]struct{}{}
-	var out []conversationexport.File
-	for _, bucket := range fileBuckets {
-		found, err := s.bucketFiles(ctx, bucket, scope.Namespace+"/"+scope.Crew+"/", want, seen)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, found...)
+	out, err := s.bucketFiles(ctx, workspaceBucketOf(scope), scope.Namespace+"/"+scope.Crew+"/", want, seen)
+	if err != nil {
+		return nil, err
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Thread+out[i].Name < out[j].Thread+out[j].Name })
 	return out, nil

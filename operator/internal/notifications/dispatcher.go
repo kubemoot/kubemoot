@@ -24,50 +24,53 @@ import (
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
-	kubemootnats "github.com/kubemoot/kubemoot/operator/internal/nats"
 	"github.com/kubemoot/kubemoot/operator/pkg/bus"
 	"github.com/kubemoot/kubemoot/operator/pkg/crewscope"
+	"github.com/kubemoot/kubemoot/operator/pkg/mesh"
 )
-
-// DiscussionSubjectWildcard is the NATS subject the dispatcher subscribes
-// to. Discussion subjects follow `kubemoot.discuss.<ns>.<crew>.<channel>.<thread>`.
-const DiscussionSubjectWildcard = "kubemoot.discuss.>"
-
-// DiscussStreamName is the JetStream stream holding discussion messages.
-// Used for the dispatcher's durable consumer binding.
-const DiscussStreamName = bus.DiscussStream
 
 // DispatcherDurableName is the JetStream consumer name. MUST be stable
 // across operator pod restarts so the consumer's delivery position
 // resumes; renaming it strands the existing consumer + loses position.
 const DispatcherDurableName = "kubemoot-notification-dispatcher"
 
-// durableSubscriber is the slice of the NATS publisher the dispatcher uses.
-type durableSubscriber interface {
+// resyncEvery is how often the dispatcher looks for crews it has no subscription for. A crew's
+// stream appears when the operator has made it, so a crew that is not subscribed yet is the normal
+// state of a new one, not a failure.
+const resyncEvery = 15 * time.Second
+
+// DurableSubscriber is the slice of the NATS publisher the dispatcher uses.
+type DurableSubscriber interface {
 	SubscribeDurable(stream, subject, durable string, handler nats.MsgHandler) (*nats.Subscription, error)
 }
 
+// CrewLister names the crews the dispatcher listens to.
+type CrewLister func(ctx context.Context) ([]crewscope.Scope, error)
+
 // Dispatcher is a leader-elected runnable that drives the
-// NotificationSink -> webhook path. Sinks are looked up in the namespace the
-// discussion subject names; HTTP
-// client is injectable for tests.
+// NotificationSink -> webhook path. It holds one durable subscription on each crew's discussion
+// stream, through the crew's namespace account. Sinks are looked up in the namespace the
+// discussion subject names; HTTP client is injectable for tests.
 type Dispatcher struct {
-	Client    client.Client
-	Publisher durableSubscriber
-	// Backoff paces subscribe retries while NATS is unreachable; zero is kubemootnats.DefaultBackoff.
-	Backoff       kubemootnats.Backoff
+	Client client.Client
+	// Publishers returns the subscriber of a namespace's account.
+	Publishers func(namespace string) DurableSubscriber
+	// Crews lists the crews to subscribe to.
+	Crews         CrewLister
 	HTTPClient    *http.Client
 	DashboardBase string // optional, e.g. "https://dashboard.example.com"
 	Now           func() time.Time
+	// Resync overrides resyncEvery in tests.
+	Resync time.Duration
 
-	sub *nats.Subscription
+	subs map[crewscope.Scope]*nats.Subscription
 }
 
 // NeedLeaderElection ensures only the leader pod dispatches - otherwise
 // each running operator pod fires duplicate webhooks.
 func (d *Dispatcher) NeedLeaderElection() bool { return true }
 
-// Start subscribes to discussion messages and runs until ctx is cancelled.
+// Start subscribes to each crew's discussion and runs until ctx is cancelled.
 // Satisfies controller-runtime's manager.Runnable.
 func (d *Dispatcher) Start(ctx context.Context) error {
 	log := logf.FromContext(ctx).WithName("notifications")
@@ -77,65 +80,91 @@ func (d *Dispatcher) Start(ctx context.Context) error {
 	if d.Now == nil {
 		d.Now = time.Now
 	}
-
-	if d.Publisher == nil {
+	if d.Publishers == nil || d.Crews == nil {
 		log.Info("publisher not configured - notifications dispatcher idle")
 		<-ctx.Done()
 		return nil
 	}
+	d.subs = map[crewscope.Scope]*nats.Subscription{}
+	every := d.Resync
+	if every <= 0 {
+		every = resyncEvery
+	}
+	ticker := time.NewTicker(every)
+	defer ticker.Stop()
+	for {
+		d.sync(ctx)
+		select {
+		case <-ctx.Done():
+			for _, sub := range d.subs {
+				_ = sub.Drain()
+			}
+			return nil
+		case <-ticker.C:
+		}
+	}
+}
 
-	// Durable JetStream consumer survives operator restarts: concerns
-	// published while the dispatcher is offline are redelivered when it
-	// reconnects. Without this, every operator crash drops in-flight
-	// concerns on the floor.
-	sub, err := kubemootnats.SubscribeUntilReady(ctx, func() (*nats.Subscription, error) {
-		return d.Publisher.SubscribeDurable(
-			DiscussStreamName,
-			DiscussionSubjectWildcard,
-			DispatcherDurableName,
-			func(m *nats.Msg) {
-				err := d.ProcessMessage(ctx, m.Subject, m.Data)
-				if err != nil {
-					log.V(1).Info("dispatch error", "subject", m.Subject, "err", err)
-				}
-				// Ack regardless of ProcessMessage outcome. Real failure modes:
-				//   - decode error -> permanent; Nak'ing would just retry forever
-				//   - k8s API error -> may be transient, but the next message in
-				//     the stream will retry the same flow; redelivery storm is
-				//     a worse failure than dropping one message
-				//   - dispatch error -> already recorded per-sink via recordFailure;
-				//     redelivery would re-dispatch to ALL sinks, double-firing
-				//     the ones that already succeeded
-				// AckWait+MaxDeliver in SubscribeDurable still cover the
-				// "operator died mid-handler" case automatically.
-				if ackErr := m.Ack(); ackErr != nil {
-					log.V(1).Info("ack failed", "subject", m.Subject, "err", ackErr)
-				}
-			},
-		)
-	}, d.Backoff, func(err error, retryIn time.Duration) {
-		log.Info("dispatcher not subscribed yet; notifications wait", "err", err.Error(), "retryIn", retryIn.String())
-	})
+// sync subscribes to each crew that has no subscription and drops the subscription of a crew that
+// is gone. A durable JetStream consumer survives operator restarts: concerns published while the
+// dispatcher is offline are redelivered when it reconnects.
+func (d *Dispatcher) sync(ctx context.Context) {
+	log := logf.FromContext(ctx).WithName("notifications")
+	crews, err := d.Crews(ctx)
 	if err != nil {
-		log.Info("dispatcher idle: the operator is stopping", "err", err.Error())
-		<-ctx.Done()
-		return nil
+		log.V(1).Info("could not list crews; keeping the subscriptions", "err", err.Error())
+		return
 	}
-	d.sub = sub
-	if sub != nil {
-		log.Info("dispatcher subscribed (JetStream durable)",
-			"stream", DiscussStreamName,
-			"subject", DiscussionSubjectWildcard,
-			"durable", DispatcherDurableName)
-	} else {
-		log.Info("NATS not configured - dispatcher idle")
+	want := map[crewscope.Scope]bool{}
+	for _, scope := range crews {
+		want[scope] = true
+		if d.subs[scope] != nil {
+			continue
+		}
+		sub, serr := d.subscribe(ctx, scope)
+		if serr != nil {
+			log.V(1).Info("dispatcher not subscribed yet; notifications wait", "namespace", scope.Namespace,
+				"crew", scope.Crew, "err", serr.Error())
+			continue
+		}
+		if sub != nil {
+			d.subs[scope] = sub
+		}
 	}
+	for scope, sub := range d.subs {
+		if !want[scope] {
+			_ = sub.Drain()
+			delete(d.subs, scope)
+		}
+	}
+}
 
-	<-ctx.Done()
-	if d.sub != nil {
-		_ = d.sub.Drain()
+func (d *Dispatcher) subscribe(ctx context.Context, scope crewscope.Scope) (*nats.Subscription, error) {
+	log := logf.FromContext(ctx).WithName("notifications")
+	pub := d.Publishers(scope.Namespace)
+	if pub == nil {
+		return nil, nil
 	}
-	return nil
+	stream := bus.DiscussStream(scope.Crew)
+	return pub.SubscribeDurable(stream, mesh.Identity{Namespace: scope.Namespace, Crew: scope.Crew}.DiscussWildcard(),
+		DispatcherDurableName, func(m *nats.Msg) {
+			if err := d.ProcessMessage(ctx, m.Subject, m.Data); err != nil {
+				log.V(1).Info("dispatch error", "subject", m.Subject, "err", err)
+			}
+			// Ack regardless of ProcessMessage outcome. Real failure modes:
+			//   - decode error -> permanent; Nak'ing would just retry forever
+			//   - k8s API error -> may be transient, but the next message in
+			//     the stream will retry the same flow; redelivery storm is
+			//     a worse failure than dropping one message
+			//   - dispatch error -> already recorded per-sink via recordFailure;
+			//     redelivery would re-dispatch to ALL sinks, double-firing
+			//     the ones that already succeeded
+			// AckWait+MaxDeliver in SubscribeDurable still cover the
+			// "operator died mid-handler" case automatically.
+			if ackErr := m.Ack(); ackErr != nil {
+				log.V(1).Info("ack failed", "subject", m.Subject, "err", ackErr)
+			}
+		})
 }
 
 // ProcessMessage decodes, filters, routes, and dispatches one message.

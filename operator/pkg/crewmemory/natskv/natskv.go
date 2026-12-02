@@ -29,18 +29,18 @@ import (
 // Timeout bounds each call to the server.
 const Timeout = 30 * time.Second
 
-// Open binds the crew-memory bucket on an existing connection. It never creates
-// the bucket.
-func Open(nc *nats.Conn) (crewmemory.EntryReader, error) {
+// Open binds the crew's memory bucket on an existing connection to its namespace's account. It
+// never creates the bucket.
+func Open(nc *nats.Conn, crew string) (crewmemory.EntryReader, error) {
 	js, err := jetstream.New(nc)
 	if err != nil {
 		return nil, err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), Timeout)
 	defer cancel()
-	kv, err := js.KeyValue(ctx, crewmemory.Bucket)
+	kv, err := js.KeyValue(ctx, crewmemory.BucketOf(crew))
 	if err != nil {
-		return nil, fmt.Errorf("open bucket %s: %w", crewmemory.Bucket, err)
+		return nil, fmt.Errorf("open bucket %s: %w", crewmemory.BucketOf(crew), err)
 	}
 	return New(kv), nil
 }

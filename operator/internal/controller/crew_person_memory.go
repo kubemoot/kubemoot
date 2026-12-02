@@ -14,6 +14,8 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/kubemoot/kubemoot/operator/pkg/crewmemory"
+
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -36,7 +38,7 @@ const (
 // personMemoryStore is the part of the crew memory bucket the opt-in switch uses.
 type personMemoryStore interface {
 	ListKVKeys(bucket string) ([]string, error)
-	CrewMemoryDelete(key string) error
+	CrewMemoryDelete(crew, key string) error
 }
 
 // reconcilePersonMemory removes every person's facts from the crew's memory once the
@@ -59,7 +61,7 @@ func (r *CrewReconciler) reconcilePersonMemory(crew *kubemootv1alpha1.Crew) (ret
 	if prev.Status == metav1.ConditionFalse && prev.Reason == reasonPersonMemoryOff {
 		return false
 	}
-	store := r.personMemoryStore()
+	store := r.personMemoryStore(crew.Namespace)
 	if store == nil {
 		return false
 	}
@@ -89,12 +91,12 @@ func (r *CrewReconciler) warn(crew *kubemootv1alpha1.Crew, reason, message strin
 
 // personMemoryStore is the bucket the switch deletes from: the test's, else the NATS
 // publisher; nil when neither is configured.
-func (r *CrewReconciler) personMemoryStore() personMemoryStore {
+func (r *CrewReconciler) personMemoryStore(namespace string) personMemoryStore {
 	if r.personStore != nil {
 		return r.personStore
 	}
-	if r.NATSPublisher != nil {
-		return r.NATSPublisher
+	if r.NATS.Configured() {
+		return r.NATS.In(namespace)
 	}
 	return nil
 }
@@ -103,7 +105,7 @@ func (r *CrewReconciler) personMemoryStore() personMemoryStore {
 // whose topic is "u" is not one), and returns how many it deleted. It then lists the bucket
 // again and fails if any remains.
 func erasePersonMemory(store personMemoryStore, scope crewscope.Scope) (int, error) {
-	keys, err := store.ListKVKeys(crewMemoryBucket)
+	keys, err := store.ListKVKeys(crewmemory.BucketOf(scope.Crew))
 	if err != nil {
 		return 0, fmt.Errorf("list crew memory: %w", err)
 	}
@@ -113,7 +115,7 @@ func erasePersonMemory(store personMemoryStore, scope crewscope.Scope) (int, err
 		if !scope.IsPersonMemoryKey(k) {
 			continue
 		}
-		if err := store.CrewMemoryDelete(k); err != nil {
+		if err := store.CrewMemoryDelete(scope.Crew, k); err != nil {
 			errs = append(errs, err)
 			continue
 		}

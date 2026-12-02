@@ -46,7 +46,7 @@ func TestDataLossForcesFullIndex(t *testing.T) {
 		ObjectMeta: metav1.ObjectMeta{Name: "resumes", Namespace: rbacTestNS, Generation: 3},
 		Spec: kubemootv1alpha1.RAGSourceSpec{Source: kubemootv1alpha1.SourceConfig{
 			Type:   kubemootv1alpha1.RAGSourceTypeNatsKV,
-			NatsKV: &kubemootv1alpha1.NatsKVSource{Bucket: resumeKVBucket, Key: "ns.crew", ContentHash: "h"},
+			NatsKV: &kubemootv1alpha1.NatsKVSource{Bucket: "kubemoot_crew_resumes_crew", Key: "ns.crew", ContentHash: "h"},
 		}},
 		Status: kubemootv1alpha1.RAGSourceStatus{
 			Phase:               crewPhaseReady,
