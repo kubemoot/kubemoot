@@ -251,9 +251,9 @@ memory in the store.
 Because agents write memory from what they read, a stored fact can carry content that
 came from a tool or a peer. Treat injected memory as data.
 
-- **Export.** `ompi-export` writes one crew's facts in the interchange form of the
+- **Export.** The memory export writes one scope's facts (the Moot's or a crew's) in the interchange form of the
   Open Memory Protocol Initiative (OMPI) exchange-and-runtime working spec v0.6, so
-  another system or person can read them. It only reads the bucket and never changes
+  another system or person can read them. It only reads the Moot store and never changes
   a fact. The output directory holds `manifest.json` and one JSON file per fact under
   `memories/`. With `--markdown` it also writes each fact as a Markdown file with
   front matter under `markdown/`, the spec's runtime form. The spec is an editors'
@@ -321,11 +321,6 @@ came from a tool or a peer. Treat injected memory as data.
   them, agents that confirmed it are `verified` and an agent that disputed it is
   `contradicted`. The export writes only `authored` today, because the store records
   only the agent that wrote each fact.
-
-```sh
-kubectl -n nats port-forward svc/nats 4222:4222
-cd operator && go run ./cmd/ompi-export --namespace <namespace> --crew <crew> --out ./memory --markdown
-```
 
 Add `--allow-unscreened` to keep facts that hold a credential in the export.
 

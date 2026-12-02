@@ -43,7 +43,7 @@ The credential of a component is a different Secret, made by the operator for th
 
 | Component | Reads the options | Notes |
 |-----------|-------------------|-------|
-| Operator | TLS | It signs its own credential, one per account it connects to. Also `ompi-export` and `coordinator-chaos`, from the same variables; `ompi-export --creds` still overrides the credential. |
+| Operator | TLS | It signs its own credential, one per account it connects to. Also `coordinator-chaos`, from the same variables. |
 | Discussion gateway | Yes | The crew's gateway user. |
 | Agent sidecar | Yes | The agent's sidecar user. |
 | Agent runtime (Java) | Yes | The agent's runtime user. |

@@ -159,7 +159,7 @@ func TestTheStoreTokenIsMountedReadOnlyWhereTheRuntimeReadsIt(t *testing.T) {
 }
 
 func TestAnAgentPodGetsNoStoreTokenWhenTheStoreDoesNotServeItsNamespace(t *testing.T) {
-	for name, ep := range map[string]StoreEndpoint{"unset": nil, "another Moot": fakeEndpoint{otherMootNS, storeURL}} {
+	for name, ep := range map[string]StoreEndpoint{"no store": nil, "another Moot": fakeEndpoint{otherMootNS, storeURL}} {
 		if tokenVolume(deploymentOf(t, ep, storeNS)) != nil {
 			t.Errorf("%s: the agent pod has the token volume", name)
 		}
