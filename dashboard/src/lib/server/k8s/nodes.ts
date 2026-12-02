@@ -2,7 +2,6 @@ import { getCoreApi } from './client.js';
 import type { K8sNode, NodeWithAccelerator } from '#lib/types/k8s.js';
 import { compareCodeUnits } from '#lib/text-utils.js';
 import { extractAcceleratorInfo } from './accelerator-info.js';
-import { listCrews } from './kubemoot-crds.js';
 import { crewDisplayName, type CrewEntry, type CrewNameSource } from '#lib/crew-display-name.js';
 
 /**
@@ -60,14 +59,4 @@ export function crewEntries(crews: readonly CrewNameSource[]): CrewEntry[] {
 				compareCodeUnits(a.crew, b.crew) ||
 				compareCodeUnits(a.namespace, b.namespace)
 		);
-}
-
-/**
- * The crews for the top-bar selector: the Crew resources the person may list, the same ones the
- * Crews page shows. A namespace that merely carries the crew label, with no Crew in it, is not
- * offered: it has no gateway to ask.
- */
-export async function listCrewNamespaces(): Promise<CrewNamespace[]> {
-	const crews = await listCrews('');
-	return crewEntries(crews.items);
 }

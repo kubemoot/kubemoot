@@ -12,6 +12,7 @@ import type {
 	Agent,
 	KubemootConfig,
 	Crew,
+	Moot,
 	CrewFitness,
 	CrewFitnessSuite,
 	PromptModule,
@@ -280,6 +281,11 @@ export async function listCrews(namespace: string): Promise<KubemootList<Crew>> 
 
 export async function getCrew(namespace: string, name: string): Promise<Crew> {
 	return getNamespacedCRD<Crew>('crews', namespace, name);
+}
+
+// Moot functions: a namespace holds at most one, named moot
+export async function getMoot(namespace: string, name: string): Promise<Moot> {
+	return getNamespacedCRD<Moot>('moots', namespace, name);
 }
 
 // CrewFitness functions

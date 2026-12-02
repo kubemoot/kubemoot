@@ -63,29 +63,34 @@ export function errorClass(err: unknown): string {
 	return err instanceof Error ? `${err.name}: ${err.message}` : 'unknown error';
 }
 
+/** One SelfSubjectAccessReview with the person's own token; a review that cannot be made, or an answer that is not a plain yes, is no. */
+async function mayDo(attributes: { namespace: string; verb: string; resource: string; subresource?: string }): Promise<boolean> {
+	try {
+		const review = await getAuthorizationApi().createSelfSubjectAccessReview({
+			body: { spec: { resourceAttributes: { group: GROUP, ...attributes } } }
+		});
+		return review.status?.allowed === true;
+	} catch (err) {
+		warnLimited(`A review of access to ${attributes.resource} could not be made: ${errorClass(err)}`);
+		return false;
+	}
+}
+
 /**
  * Whether the signed-in person may `get` Crews in the namespace, by a SelfSubjectAccessReview with
  * their own token. A review that cannot be made, or an answer that is not a plain yes, is no.
  */
-export async function mayGetCrews(namespace: string): Promise<boolean> {
-	try {
-		const review = await getAuthorizationApi().createSelfSubjectAccessReview({
-			body: {
-				spec: {
-					resourceAttributes: {
-						namespace,
-						verb: 'get',
-						group: GROUP,
-						resource: 'crews'
-					}
-				}
-			}
-		});
-		return review.status?.allowed === true;
-	} catch (err) {
-		warnLimited(`A review of access to Crews could not be made: ${errorClass(err)}`);
-		return false;
-	}
+export function mayGetCrews(namespace: string): Promise<boolean> {
+	return mayDo({ namespace, verb: 'get', resource: 'crews' });
+}
+
+/**
+ * Whether the signed-in person may `list` `crews/conversations` in the namespace: the right to
+ * read every caller's conversations, which the door then audits with a reason. It decides only
+ * whether the dashboard offers the view; the door checks the right again on every call.
+ */
+export function mayListConversations(namespace: string): Promise<boolean> {
+	return mayDo({ namespace, verb: 'list', resource: 'crews', subresource: 'conversations' });
 }
 
 /** The namespaces of `candidates` where the signed-in person may get Crews, a few reviews at a time. */

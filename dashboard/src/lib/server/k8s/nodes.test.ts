@@ -1,17 +1,10 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 const listNamespace = vi.fn();
-const listCrews = vi.fn();
 
 vi.mock('./client.js', () => ({ getCoreApi: () => ({ listNamespace }), getServiceAccountCoreApi: () => ({ listNamespace }) }));
-vi.mock('./kubemoot-crds.js', () => ({ listCrews: (ns: string) => listCrews(ns) }));
 
-const { crewEntries, listCrewNamespaces, withAccelerator } = await import('./nodes');
-
-function ns(name: string | undefined, crew?: string) {
-	const labels: Record<string, string> = crew === undefined ? {} : { 'kubemoot.ai/crew': crew };
-	return { metadata: { name, labels } };
-}
+const { crewEntries, withAccelerator } = await import('./nodes');
 
 function crewCr(namespace: string | undefined, name: string | undefined, displayName?: string) {
 	return {
@@ -63,30 +56,5 @@ describe('crewEntries', () => {
 
 	it('is empty for empty input', () => {
 		expect(crewEntries([])).toEqual([]);
-	});
-});
-
-describe('listCrewNamespaces', () => {
-	beforeEach(() => {
-		listCrews.mockReset();
-	});
-
-	it('lists the Crew resources across all namespaces, never the namespaces', async () => {
-		listCrews.mockResolvedValue({ items: [crewCr('pilot', 'homelab-pilot', 'Homelab Pilot')] });
-		await expect(listCrewNamespaces()).resolves.toEqual([{ namespace: 'pilot', crew: 'homelab-pilot', displayName: 'Homelab Pilot' }]);
-		expect(listCrews).toHaveBeenCalledWith('');
-		expect(listNamespace).not.toHaveBeenCalled();
-	});
-
-	it('does not offer a labeled namespace that holds no Crew', async () => {
-		listNamespace.mockResolvedValue({ items: [ns('default', 'demo'), ns('workshop', 'workshop')] });
-		listCrews.mockResolvedValue({ items: [crewCr('pilot', 'homelab-pilot')] });
-		const entries = await listCrewNamespaces();
-		expect(entries.map((e) => e.namespace)).toEqual(['pilot']);
-	});
-
-	it('fails when the Crew resources cannot be listed', async () => {
-		listCrews.mockRejectedValue(new Error('forbidden'));
-		await expect(listCrewNamespaces()).rejects.toThrow('forbidden');
 	});
 });

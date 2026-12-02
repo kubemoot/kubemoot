@@ -5,7 +5,6 @@ const mocks = vi.hoisted(() => ({
 	listNamespace: vi.fn(),
 	listAgents: vi.fn(),
 	getAgent: vi.fn(),
-	listCrewNamespaces: vi.fn(),
 	getNatsConnection: vi.fn(),
 	getCrew: vi.fn(),
 	getCrewFitnessSuite: vi.fn(),
@@ -17,7 +16,6 @@ vi.mock('#lib/server/k8s/client.js', () => ({ getCoreApi: () => ({ listNamespace
 vi.mock('#lib/server/k8s/index.js', () => ({
 	listAgents: mocks.listAgents,
 	getAgent: mocks.getAgent,
-	listCrewNamespaces: mocks.listCrewNamespaces,
 	getCrewFitnessSuite: mocks.getCrewFitnessSuite
 }));
 vi.mock('#lib/server/k8s/kubemoot-crds.js', () => ({ getCrew: mocks.getCrew, GROUP: 'kubemoot.ai', VERSION: 'v1alpha1' }));
@@ -47,7 +45,6 @@ import { GET as artifactGET } from './kubemoot/discussions/workspace/+server';
 import { GET as oldArtifactGET } from './kubemoot/discussions/artifact/+server';
 import { GET as watchGET } from './kubemoot/watch/[plural]/+server';
 import { GET as subscribeGET } from './nats/subscribe/+server';
-import { GET as namespacesGET } from './namespaces/+server';
 import { GET as scoresGET } from './kubemoot/crewfitnesssuites/[namespace]/[name]/scores/+server';
 import { GET as transcriptGET } from './kubemoot/crewfitnesssuites/[namespace]/[name]/transcript/+server';
 
@@ -105,15 +102,6 @@ describe('scoped dashboard', () => {
 		expect(mocks.getAgent).not.toHaveBeenCalled();
 		const inside = await call(agentGET, { params: { name: 'x' }, url: urlOf('/api/kubemoot/agents/x?namespace=team-a') });
 		expect(inside.status).toBe(200);
-	});
-
-	it('lists only in-scope crew namespaces for the selector', async () => {
-		mocks.listCrewNamespaces.mockResolvedValue([
-			{ namespace: 'team-a', crew: 'c', displayName: 'C' },
-			{ namespace: 'homelab-pilot', crew: 'p', displayName: 'P' }
-		]);
-		const body = await (await call(namespacesGET, {})).json();
-		expect(body.crews.map((c: { namespace: string }) => c.namespace)).toEqual(['team-a']);
 	});
 
 	describe('watch', () => {
