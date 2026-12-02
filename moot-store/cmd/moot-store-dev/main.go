@@ -95,12 +95,22 @@ func devDoor() (*identity.PersonSigner, *identity.PersonVerifier, error) {
 	return signer, verifier, err
 }
 
-// devAssertion answers GET /dev/assertion?principal=&conversation= with a door's assertion, standing
+// devAssertion answers GET /dev/assertion?principal=&conversation=&ttl= (a Go duration, default the longest an
+// assertion may live) with a door's assertion, standing
 // in for the door in a test of a caller. The real store has no such route.
 func devAssertion(signer *identity.PersonSigner) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		life := identity.PersonAssertionMaxLifetime
+		if raw := r.URL.Query().Get("ttl"); raw != "" {
+			d, perr := time.ParseDuration(raw)
+			if perr != nil {
+				http.Error(w, perr.Error(), http.StatusBadRequest)
+				return
+			}
+			life = d
+		}
 		tok, err := signer.Assert(r.URL.Query().Get("principal"), r.URL.Query().Get("conversation"),
-			time.Now().Add(identity.PersonAssertionMaxLifetime))
+			time.Now().Add(life))
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return

@@ -134,7 +134,9 @@ func TestPersonKeyHelpers(t *testing.T) {
 	}
 }
 
-func at(base time.Time, d time.Duration) func() time.Time { return func() time.Time { return base.Add(d) } }
+func at(base time.Time, d time.Duration) func() time.Time {
+	return func() time.Time { return base.Add(d) }
+}
 
 func TestPersonAssertionLastsUntilTheTurnsDeadline(t *testing.T) {
 	s, v, _ := personPair(t)

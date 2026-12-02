@@ -51,6 +51,20 @@ func TestAPersonScopeNeedsTheDoorsAssertion(t *testing.T) {
 	f.want(http.StatusForbidden, tokAlpha, pathRecall, recall(person(alice), "terse"))
 }
 
+// A turn longer than a minute keeps writing person memory for as long as the turn may run, and the
+// assertion of a turn that is over is refused.
+func TestAPersonAssertionLastsUntilTheTurnsDeadlineAndNoLonger(t *testing.T) {
+	f := newFixture(t)
+	// Issued 20 minutes ago for a turn that may run 30: still good, long past a minute.
+	started := time.Now().Add(-20 * time.Minute)
+	f.assertingUntil(alice, f.doorAt(started), started.Add(identity.PersonAssertionMaxLifetime))
+	f.want(http.StatusOK, tokAlpha, pathWrite, personWrite(alice, "p1", "written 20 minutes into the turn"))
+	// The same turn after its deadline.
+	over := time.Now().Add(-40 * time.Minute)
+	f.assertingUntil(alice, f.doorAt(over), over.Add(identity.PersonAssertionMaxLifetime))
+	f.want(http.StatusForbidden, tokAlpha, pathWrite, personWrite(alice, "p2", "written after the turn ended"))
+}
+
 func TestAnExpiredOrForeignAssertionIsRefused(t *testing.T) {
 	f := newFixture(t)
 	f.signer = newSigner(t, func() time.Time { return time.Now().Add(-5 * time.Minute) })

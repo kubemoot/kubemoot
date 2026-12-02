@@ -86,6 +86,8 @@ type fixture struct {
 	nc     *nats.Conn
 	// signer is the door's: it signs the assertions the store verifies.
 	signer *identity.PersonSigner
+	// priv is the door's private key, for a signer on another clock.
+	priv string
 	// assertion is sent with every request while it is not empty.
 	assertion string
 	// logs is what the store logged.
@@ -95,11 +97,27 @@ type fixture struct {
 // asserting makes the next requests carry the door's assertion for who.
 func (f *fixture) asserting(who string) {
 	f.t.Helper()
-	tok, err := f.signer.Assert(who, "conv-1", time.Now().Add(time.Hour))
+	f.assertingUntil(who, f.signer, time.Now().Add(time.Hour))
+}
+
+// assertingUntil makes the next requests carry the assertion signer made for who, ending at expires.
+func (f *fixture) assertingUntil(who string, signer *identity.PersonSigner, expires time.Time) {
+	f.t.Helper()
+	tok, err := signer.Assert(who, "conv-1", expires)
 	if err != nil {
 		f.t.Fatal(err)
 	}
 	f.assertion = tok
+}
+
+// doorAt is the fixture's door with its clock at now.
+func (f *fixture) doorAt(now time.Time) *identity.PersonSigner {
+	f.t.Helper()
+	s, err := identity.NewPersonSigner(f.priv, "m", func() time.Time { return now })
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return s
 }
 
 func newFixture(t *testing.T) *fixture { return newFixtureKeyed(t, true) }
@@ -137,7 +155,7 @@ func newFixtureKeyed(t *testing.T, withKey bool) *fixture {
 	}
 	ts := httptest.NewServer(api.New(s, verifier, slog.New(slog.NewTextHandler(logs, nil)), opts...))
 	t.Cleanup(func() { ts.Close(); _ = s.Close() })
-	return &fixture{t: t, ts: ts, store: s, prefix: prefix, nc: nc, signer: signer, logs: logs}
+	return &fixture{t: t, ts: ts, store: s, prefix: prefix, nc: nc, signer: signer, priv: priv, logs: logs}
 }
 
 // post sends a JSON body and returns the status and the decoded answer.
