@@ -1,4 +1,4 @@
-// The icon bar of a conversation row, the same in Conversations and the Moot: Copy id, and, when the
+// The icon bar of a conversation row, the same in Conversations and Discussions: Copy id, and, when the
 // person may delete it, Delete.
 
 import { copyText } from '#lib/clipboard.js';

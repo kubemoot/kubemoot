@@ -1,4 +1,4 @@
-// The time filter of the Conversations and Moot lists: a range chosen from a short list, or a
+// The time filter of the Conversations and Discussions lists: a range chosen from a short list, or a
 // custom start and end with a time of day. Pure functions of the clock, so a test can say
 // which instants each range includes.
 

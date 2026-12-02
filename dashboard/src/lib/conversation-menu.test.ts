@@ -7,7 +7,7 @@ const base = (over: Partial<MenuContext> = {}): MenuContext => ({
 	run: { running: false, paused: false },
 	showDetails: false,
 	downloadHref: '/export?id=c-1',
-	discussionHref: '/moot?thread=t1',
+	discussionHref: '/discussions?thread=t1',
 	ontoggledetails: vi.fn(),
 	copyConversation: vi.fn(),
 	copyIdAndQuestion: vi.fn(),
@@ -24,7 +24,7 @@ describe('conversationMenu', () => {
 			'Copy conversation',
 			'Copy conversation id with the first question',
 			'Download conversation',
-			'View associated moot',
+			'View discussion',
 			'Delete conversation'
 		]);
 	});
@@ -45,7 +45,7 @@ describe('conversationMenu', () => {
 
 	it('leaves out what needs an id or a crew', () => {
 		const l = labels(base({ conversationId: undefined, downloadHref: null, run: { running: true, paused: false } }));
-		expect(l).toEqual(['Show answer details', 'Copy conversation', 'View associated moot']);
+		expect(l).toEqual(['Show answer details', 'Copy conversation', 'View discussion']);
 		expect(labels(base({ scope: null }))).not.toContain('Delete conversation');
 	});
 

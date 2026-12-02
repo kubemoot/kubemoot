@@ -1,4 +1,4 @@
-// The filter a viewer last chose on the Conversations and Moot lists, kept in this browser so
+// The filter a viewer last chose on the Conversations and Discussions lists, kept in this browser so
 // the list opens the way they left it. Storage can be missing or refuse (a private window,
 // blocked site data): every call then does nothing and the lists open on the default filter.
 

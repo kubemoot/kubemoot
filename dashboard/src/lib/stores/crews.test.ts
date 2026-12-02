@@ -1,7 +1,7 @@
 import { get } from 'svelte/store';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CrewEntry } from '#lib/crew-display-name.js';
-import { crewDirectory, loadCrewDirectory } from './crews';
+import { crewDirectory, loadCrewDirectory, mootDirectory } from './crews';
 
 const pilot: CrewEntry = { namespace: 'pilot', crew: 'homelab-pilot', displayName: 'Homelab Pilot' };
 
@@ -51,6 +51,24 @@ describe('loadCrewDirectory', () => {
 		const badJson = vi.fn(async () => ({ json: async () => Promise.reject(new SyntaxError('bad json')) }) as unknown as Response);
 		await loadCrewDirectory(badJson, '/api/namespaces');
 		expect(get(crewDirectory)).toEqual([]);
+	});
+});
+
+describe('loadCrewDirectory and the Moots', () => {
+	const moot = { namespace: 'pilot', noMoot: true, canListAll: false };
+
+	it('fills the Moots beside the crews, and empties them with the crews on a failure', async () => {
+		await loadCrewDirectory(respond({ crews: [pilot], moots: [moot] }), '/x');
+		expect(get(mootDirectory)).toEqual([moot]);
+		await loadCrewDirectory(vi.fn(async () => Promise.reject(new Error('offline'))), '/x');
+		expect(get(mootDirectory)).toEqual([]);
+		expect(get(crewDirectory)).toEqual([]);
+	});
+
+	it('takes an answer with no Moots as having none', async () => {
+		mootDirectory.set([moot]);
+		await loadCrewDirectory(respond({ crews: [pilot] }), '/x');
+		expect(get(mootDirectory)).toEqual([]);
 	});
 });
 

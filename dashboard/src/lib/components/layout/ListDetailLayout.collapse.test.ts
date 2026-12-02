@@ -5,8 +5,8 @@ import ListDetailLayout from './ListDetailLayout.svelte';
 
 const html = (text: string) => createRawSnippet(() => ({ render: () => `<p>${text}</p>` }));
 
-function mount(props: { route?: '/moot' | '/conversations'; detailOpen?: boolean } = {}) {
-	return render(ListDetailLayout, { route: props.route ?? '/moot', list: html('the list'), detail: html('the open thread'), detailOpen: props.detailOpen ?? true });
+function mount(props: { route?: '/discussions' | '/conversations'; detailOpen?: boolean } = {}) {
+	return render(ListDetailLayout, { route: props.route ?? '/discussions', list: html('the list'), detail: html('the open thread'), detailOpen: props.detailOpen ?? true });
 }
 
 const toggle = () => screen.getByRole('button', { name: /the list$/i });
@@ -42,11 +42,11 @@ describe('the list column toggle', () => {
 	});
 
 	it('remembers the choice per page, in this browser', async () => {
-		const first = mount({ route: '/moot' });
+		const first = mount({ route: '/discussions' });
 		await fireEvent.click(toggle());
-		expect(localStorage.getItem('kubemoot-dashboard-list-collapsed-moot')).toBe('true');
+		expect(localStorage.getItem('kubemoot-dashboard-list-collapsed-discussions')).toBe('true');
 		first.unmount();
-		const again = mount({ route: '/moot' });
+		const again = mount({ route: '/discussions' });
 		await vi.waitFor(() => expect(column(again.container).classList.contains('collapsed')).toBe(true));
 		again.unmount();
 		const other = mount({ route: '/conversations' });
@@ -54,7 +54,7 @@ describe('the list column toggle', () => {
 	});
 
 	it('keeps the list when nothing is open beside it, and offers no button then', () => {
-		localStorage.setItem('kubemoot-dashboard-list-collapsed-moot', 'true');
+		localStorage.setItem('kubemoot-dashboard-list-collapsed-discussions', 'true');
 		const { container } = mount({ detailOpen: false });
 		expect(column(container).classList.contains('collapsed')).toBe(false);
 		expect(screen.queryByRole('button', { name: /the list$/i })).toBeNull();

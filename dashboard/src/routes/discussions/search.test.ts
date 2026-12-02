@@ -35,36 +35,36 @@ beforeAll(() => {
 
 beforeEach(() => {
 	namespace.set('');
-	history.replaceState({}, '', '/dashboard/moot');
+	history.replaceState({}, '', '/dashboard/discussions');
 });
 
 const queries = (container: HTMLElement) => [...container.querySelectorAll('.card .query')].map((e) => e.textContent?.trim());
 
-describe('the Moot page', () => {
-	it('is named the Moot, with no subtitle line; its (i) help says it is read-only', async () => {
-		setPage('/dashboard/moot');
+describe('the Discussions page', () => {
+	it('is named Discussions, with no subtitle line; its (i) help says it is read-only', async () => {
+		setPage('/dashboard/discussions');
 		render(Page);
-		expect(screen.getByRole('heading', { name: 'The Moot' })).toBeTruthy();
+		expect(screen.getByRole('heading', { name: 'Discussions' })).toBeTruthy();
 		expect(screen.queryByText(/The agents deliberating/)).toBeNull();
-		await fireEvent.click(screen.getByRole('button', { name: 'About The Moot' }));
+		await fireEvent.click(screen.getByRole('button', { name: 'About Discussions' }));
 		expect(screen.getByRole('dialog').textContent).toContain('This page is read-only.');
 		expect(screen.queryByText('Agent Discussions')).toBeNull();
 	});
 
 	it('lists every discussion with no search', async () => {
-		setPage('/dashboard/moot');
+		setPage('/dashboard/discussions');
 		const { container } = render(Page);
 		await waitFor(() => expect(queries(container)).toHaveLength(3));
 	});
 
 	it('drops the smoke checks for "namespace -smoke", the same search as Conversations', async () => {
-		setPage('/dashboard/moot?q=namespace+-smoke');
+		setPage('/dashboard/discussions?q=namespace+-smoke');
 		const { container } = render(Page);
 		await waitFor(() => expect(queries(container)).toEqual(['Which namespace is the pod in?']));
 	});
 
 	it('says when nothing matches, and has the search help as an (i) that opens on click', async () => {
-		setPage('/dashboard/moot?q=zebra');
+		setPage('/dashboard/discussions?q=zebra');
 		const { container } = render(Page);
 		expect(await screen.findByText('No discussions match this search.')).toBeTruthy();
 		await fireEvent.click(screen.getByRole('button', { name: 'About search' }));

@@ -1,4 +1,4 @@
-// The filter of the Conversations and Moot lists as one page uses it: the address decides when
+// The filter of the Conversations and Discussions lists as one page uses it: the address decides when
 // it sets a filter, else the one this viewer last chose (kept in the browser), else the default.
 // Both pages use this, so they cannot drift apart.
 
@@ -8,7 +8,7 @@ import { DEFAULT_FILTER, hasFilterParams, parseFilter, type ListFilter } from '#
 import { loadFilter, saveFilter, type FilterPage } from '#lib/filter-storage.js';
 import { listAddress } from '#lib/list-scope.js';
 
-export function createListFilter(name: FilterPage, route: '/conversations' | '/moot') {
+export function createListFilter(name: FilterPage, route: '/conversations' | '/discussions') {
 	let restored = $state<ListFilter | null>(null);
 
 	return {

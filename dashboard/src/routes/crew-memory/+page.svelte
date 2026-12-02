@@ -1,8 +1,7 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
-	import { crewDirectory, namespace } from '#lib/stores/index.js';
-	import { tryCrewScope, type CrewScope } from '#lib/crewScope.js';
-	import { crewEntry } from '#lib/crew-display-name.js';
+	import { selectedScope } from '#lib/stores/index.js';
+	import type { CrewScope } from '#lib/crewScope.js';
 	import { PageTitle } from '#lib/components/common/index.js';
 	import { formatTimestamp } from '#lib/discussion-timing.js';
 	import MemoryExport from '#lib/components/memory/MemoryExport.svelte';
@@ -20,9 +19,7 @@
 
 	// Memory keys are <namespace>.<crew>.<topic>.<key>. The crew is the one picked in
 	// the top bar, the same selection the Discussions page uses.
-	const scope = $derived<CrewScope | null>(
-		$namespace === '' ? null : tryCrewScope($namespace, crewEntry($crewDirectory, $namespace)?.crew)
-	);
+	const scope = $derived<CrewScope | null>($selectedScope);
 
 	let facts = $state<Fact[]>([]);
 	let loading = $state(false);

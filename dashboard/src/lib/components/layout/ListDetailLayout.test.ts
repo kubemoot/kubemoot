@@ -36,7 +36,7 @@ describe('ListDetailLayout', () => {
 });
 
 describe('the pages that share it', () => {
-	it.each(['src/routes/conversations/+page.svelte', 'src/routes/moot/+page.svelte'])('%s uses the layout, the card and the header, and carries none of its own', (file) => {
+	it.each(['src/routes/conversations/+page.svelte', 'src/routes/discussions/+page.svelte'])('%s uses the layout, the card and the header, and carries none of its own', (file) => {
 		const source = readFileSync(file, 'utf8');
 		expect(source).toContain('<ListDetailLayout');
 		expect(source).toContain('<ListCard');

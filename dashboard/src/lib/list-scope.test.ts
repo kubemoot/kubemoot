@@ -10,11 +10,11 @@ describe('listAddress', () => {
 	});
 
 	it('has no query when the filter is empty and nothing is open', () => {
-		expect(listAddress('/moot', '?q=gpu', DEFAULT_FILTER)).toBe('/moot');
+		expect(listAddress('/discussions', '?q=gpu', DEFAULT_FILTER)).toBe('/discussions');
 	});
 
 	it('keeps Anytime in the address, since the default is the last 24 hours', () => {
-		expect(listAddress('/moot', '', NO_FILTER)).toBe('/moot?range=any');
+		expect(listAddress('/discussions', '', NO_FILTER)).toBe('/discussions?range=any');
 	});
 });
 

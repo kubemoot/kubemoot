@@ -1,4 +1,4 @@
-// What the Moot view shows of ratification: the draft the coordinator put to the table, the
+// What the Discussions view shows of ratification: the draft the coordinator put to the table, the
 // replies to it (which are verdicts on the draft, not findings), and the answer released with
 // the objections that stand. Pure functions of a message, so the view and its tests agree.
 import type { DiscussionMessage } from '#lib/types/kubemoot.js';
