@@ -33,6 +33,12 @@ async function namespacesToRead(): Promise<string[]> {
 	return [...new Set(everyone.map((c) => c.metadata?.namespace ?? ''))].filter((ns) => ns !== '').sort(compareCodeUnits);
 }
 
+/** The readable namespaces that hold at least one Crew, each with its Crews, in namespace order. */
+async function readableCrewNamespaces(): Promise<[string, Crew[]][]> {
+	const byNamespace = await crewsByNamespace(await namespacesToRead());
+	return [...byNamespace].filter(([, crews]) => crews.length > 0);
+}
+
 /** One Moot entry of a namespace with its crews, and whether the person may list every caller's conversations there. */
 async function mootEntry(namespace: string, crews: Crew[], signedIn: boolean): Promise<MootEntry> {
 	return { namespace, noMoot: hasNoMoot(crews), canListAll: signedIn && (await mayListConversations(namespace)) };
@@ -44,8 +50,7 @@ async function mootEntry(namespace: string, crews: Crew[], signedIn: boolean): P
  */
 export async function readableDirectory(): Promise<CrewDirectory> {
 	const signedIn = callerToken() !== undefined;
-	const byNamespace = await crewsByNamespace(await namespacesToRead());
-	const filled = [...byNamespace].filter(([, crews]) => crews.length > 0);
+	const filled = await readableCrewNamespaces();
 	const moots = await Promise.all(filled.map(([namespace, crews]) => mootEntry(namespace, crews, signedIn)));
 	return { crews: crewEntries(filled.flatMap(([, crews]) => crews)), moots: moots.toSorted((a, b) => compareCodeUnits(a.namespace, b.namespace)) };
 }
@@ -56,6 +61,7 @@ const crewNames = (moot: Moot | undefined, fallback: Crew[]): string[] =>
 /** The Moot of one namespace as the page lists it, read with the person's token; a refusal or a failure is a row of its own, never a missing one. */
 async function mootRow(namespace: string, crews: Crew[]): Promise<MootRow> {
 	const base = { namespace, doorAddress: '', crews: crewNames(undefined, crews), conditions: conditionViews(undefined) };
+	if (hasNoMoot(crews)) return { ...base, state: 'none' };
 	try {
 		const moot = await getMoot(namespace, MOOT_NAME);
 		if (moot.metadata?.deletionTimestamp) return { ...base, state: 'none' };
@@ -71,12 +77,6 @@ async function mootRow(namespace: string, crews: Crew[]): Promise<MootRow> {
  * `none` without asking for a Moot; every other is read with the person's own token.
  */
 export async function readableMoots(): Promise<MootRow[]> {
-	const byNamespace = await crewsByNamespace(await namespacesToRead());
-	const filled = [...byNamespace].filter(([, crews]) => crews.length > 0);
-	const rows = await Promise.all(
-		filled.map(([namespace, crews]) =>
-			hasNoMoot(crews) ? Promise.resolve<MootRow>({ namespace, state: 'none', doorAddress: '', crews: crewNames(undefined, crews), conditions: conditionViews(undefined) }) : mootRow(namespace, crews)
-		)
-	);
+	const rows = await Promise.all((await readableCrewNamespaces()).map(([namespace, crews]) => mootRow(namespace, crews)));
 	return rows.sort((a, b) => compareCodeUnits(a.namespace, b.namespace));
 }

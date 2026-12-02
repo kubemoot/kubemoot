@@ -52,12 +52,12 @@ beforeEach(() => {
 
 describe('readableDirectory', () => {
 	it('lists a one-namespace person their namespace and its crews, asking for no cluster-wide list', async () => {
-		mocks.readable = new Set(['crew-oguide']);
-		mocks.crews = { 'crew-oguide': [crew('crew-oguide', 'oguide', WITH_MOOT)] };
+		mocks.readable = new Set(['team-guide']);
+		mocks.crews = { 'team-guide': [crew('team-guide', 'guide', WITH_MOOT)] };
 		const dir = await readableDirectory();
-		expect(dir.crews).toEqual([{ namespace: 'crew-oguide', crew: 'oguide', displayName: 'oguide' }]);
-		expect(dir.moots).toEqual([{ namespace: 'crew-oguide', noMoot: false, canListAll: false }]);
-		expect(mocks.listCrewsCalls).toEqual(['crew-oguide']);
+		expect(dir.crews).toEqual([{ namespace: 'team-guide', crew: 'guide', displayName: 'guide' }]);
+		expect(dir.moots).toEqual([{ namespace: 'team-guide', noMoot: false, canListAll: false }]);
+		expect(mocks.listCrewsCalls).toEqual(['team-guide']);
 	});
 
 	it('marks a namespace whose crews all run on defaults as having no Moot', async () => {

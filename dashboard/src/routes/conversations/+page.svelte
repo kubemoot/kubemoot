@@ -78,6 +78,12 @@
 	// choosing another crew never sends the reason along.
 	let allAsked = $state<{ scope: string; reason: string } | null>(null);
 	const scopeKey = $derived(selectedScope ? `${selectedScope.namespace}/${selectedScope.crew}` : '');
+	// Choosing another crew ends the view for good: coming back to a crew asks for a reason again.
+	$effect(() => {
+		scopeKey;
+		mayListAll;
+		allAsked = null;
+	});
 	/** The reason the cross-person view is open with, or null while the list shows only the person's own. */
 	const allReason = $derived(allAsked && allAsked.scope === scopeKey && mayListAll ? allAsked.reason : null);
 	let loadedList = 0;

@@ -48,10 +48,10 @@ beforeAll(() => {
 });
 
 beforeEach(() => {
-	crewDirectory.set([{ namespace: 'crew-oguide', crew: 'oguide', displayName: 'O Guide' }]);
-	mootDirectory.set([{ namespace: 'crew-oguide', noMoot: false, canListAll: false }]);
-	namespace.set('crew-oguide');
-	crew.set('oguide');
+	crewDirectory.set([{ namespace: 'team-guide', crew: 'guide', displayName: 'Guide' }]);
+	mootDirectory.set([{ namespace: 'team-guide', noMoot: false, canListAll: false }]);
+	namespace.set('team-guide');
+	crew.set('guide');
 	setPageUrl('/dashboard/conversations');
 	setPageData({ user: { username: 'alice' } });
 	Object.assign(door, { own: own(), all: own(), ownStatus: 200, allStatus: 200, turns: { turns: [] } });
@@ -65,7 +65,7 @@ describe('a person with rights in one namespace', () => {
 		const { container } = render(Page);
 		await waitFor(() => expect(titles(container)).toEqual(['Which pod is failing?']));
 		expect(container.textContent).not.toContain('Question not loaded yet');
-		expect(calls.some((c) => c.url === '/api/gateway/crew-oguide/oguide/conversations')).toBe(true);
+		expect(calls.some((c) => c.url === '/api/gateway/team-guide/guide/conversations')).toBe(true);
 	});
 
 	it('lists a conversation that began before the page opened without any bus message', async () => {
@@ -89,13 +89,13 @@ describe('a person with rights in one namespace', () => {
 		await fireEvent.click(container.querySelector('.card') as HTMLElement);
 		await waitFor(() => expect(container.querySelector('.bubble.crew')?.textContent).toContain('The api pod.'));
 		expect(container.querySelector('.bubble.you')?.textContent).toContain('Which pod is failing?');
-		expect(calls.some((c) => c.url === '/api/gateway/crew-oguide/oguide/c-1/turns')).toBe(true);
+		expect(calls.some((c) => c.url === '/api/gateway/team-guide/guide/c-1/turns')).toBe(true);
 	});
 });
 
 describe('a namespace with no Moot', () => {
 	it("is listed and read the same way: the chosen crew's list", async () => {
-		mootDirectory.set([{ namespace: 'crew-oguide', noMoot: true, canListAll: false }]);
+		mootDirectory.set([{ namespace: 'team-guide', noMoot: true, canListAll: false }]);
 		door.own = own(entry('c-1', 'On defaults?'));
 		const { container } = render(Page);
 		await waitFor(() => expect(titles(container)).toEqual(['On defaults?']));
@@ -136,7 +136,7 @@ describe('the cross-person view', () => {
 	});
 
 	it('is offered with the right, asks for a reason, lists every caller with each owner, and sends the reason', async () => {
-		mootDirectory.set([{ namespace: 'crew-oguide', noMoot: false, canListAll: true }]);
+		mootDirectory.set([{ namespace: 'team-guide', noMoot: false, canListAll: true }]);
 		door.own = own(entry('c-mine', 'Mine?'));
 		door.all = own(entry('c-mine', 'Mine?', { owner: 'aaaa1111' }), entry('c-other', 'Someone else asked?', { owner: 'bbbb2222' }));
 		const { container } = render(Page);
@@ -152,7 +152,7 @@ describe('the cross-person view', () => {
 	});
 
 	it('asks nothing the audited way until a reason is given', async () => {
-		mootDirectory.set([{ namespace: 'crew-oguide', noMoot: false, canListAll: true }]);
+		mootDirectory.set([{ namespace: 'team-guide', noMoot: false, canListAll: true }]);
 		render(Page);
 		await fireEvent.click(await screen.findByRole('button', { name: 'All callers' }));
 		await fireEvent.click(screen.getByRole('button', { name: 'Show all callers' }));
@@ -161,7 +161,7 @@ describe('the cross-person view', () => {
 	});
 
 	it("shows the door's refusal when the person lacks the right the dashboard thought they held", async () => {
-		mootDirectory.set([{ namespace: 'crew-oguide', noMoot: false, canListAll: true }]);
+		mootDirectory.set([{ namespace: 'team-guide', noMoot: false, canListAll: true }]);
 		door.allStatus = 404;
 		door.all = { error: 'Not found, or not yours' };
 		render(Page);
@@ -169,5 +169,24 @@ describe('the cross-person view', () => {
 		await fireEvent.input(screen.getByLabelText(/Reason/), { target: { value: 'why' } });
 		await fireEvent.click(screen.getByRole('button', { name: 'Show all callers' }));
 		await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('Not found'));
+	});
+});
+
+describe('the cross-person view and the crew', () => {
+	it('ends when another crew is chosen, and asks for a reason again on return', async () => {
+		crewDirectory.set([
+			{ namespace: 'team-guide', crew: 'guide', displayName: 'Guide' },
+			{ namespace: 'team-guide', crew: 'other', displayName: 'Other' }
+		]);
+		mootDirectory.set([{ namespace: 'team-guide', noMoot: false, canListAll: true }]);
+		render(Page);
+		await fireEvent.click(await screen.findByRole('button', { name: 'All callers' }));
+		await fireEvent.input(screen.getByLabelText(/Reason/), { target: { value: 'checking' } });
+		await fireEvent.click(screen.getByRole('button', { name: 'Show all callers' }));
+		await screen.findByText(/Reason: checking/);
+		crew.set('other');
+		await waitFor(() => expect(screen.queryByText(/Reason: checking/)).toBeNull());
+		crew.set('guide');
+		expect(await screen.findByRole('button', { name: 'All callers' })).toBeTruthy();
 	});
 });
