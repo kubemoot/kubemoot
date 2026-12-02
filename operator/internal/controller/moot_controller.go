@@ -123,6 +123,9 @@ func (r *MootReconciler) finalize(ctx context.Context, moot *kubemootv1alpha1.Mo
 		// The door's cluster-scoped RBAC has no owner to collect it. Its namespaced objects go with
 		// the Moot, and the crews take their own gateways back when they see the Moot is gone.
 		r.removeDoorRBAC(ctx, moot)
+		if err := r.doors().removePersonKey(ctx, moot); err != nil {
+			return err
+		}
 	}
 	return client.IgnoreNotFound(removeFinalizer(ctx, r.Client, moot, mootFinalizer))
 }
