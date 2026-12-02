@@ -12,13 +12,10 @@ import { getCustomObjectsApi } from './client.js';
 import { isDenied, kubeStatus } from './errors.js';
 import { GROUP, VERSION, getCrew } from './kubemoot-crds.js';
 
-import { mootCondition } from '#lib/crew-phase.js';
+import { NO_MOOT_REASON, mootCondition } from '#lib/crew-phase.js';
 
 /** The one name a Moot may have: a namespace holds at most one. */
 export const MOOT_NAME = 'moot';
-
-/** The reason the operator gives a crew that runs its own door because its namespace has no Moot. */
-const NO_MOOT_REASON = 'Defaulted';
 
 /** The person's account may not read the namespace's Moot, so the dashboard cannot find its door. */
 export class MootDoorDenied extends Error {

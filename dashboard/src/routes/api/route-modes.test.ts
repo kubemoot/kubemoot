@@ -48,6 +48,8 @@ const CLUSTER_SCOPED: Record<string, string> = {
 	'./nats/stream/+server.ts': 'a fixed answer that a replay is available through the crew door only; reads nothing',
 	'./nats/config/+server.ts': 'whether NATS is configured; no subjects or data',
 	'./kubemoot/discussions/artifact/+server.ts': 'redirects to the workspace route, which applies the scope',
+	'./namespaces/+server.ts': 'lists the readable namespaces itself, one at a time with the caller token, within the instance scope and the caller rights (k8s/readable.ts)',
+	'./moots/+server.ts': 'lists the Moots of the readable namespaces itself, one at a time with the caller token, within the instance scope and the caller rights (k8s/readable.ts)',
 };
 
 /** Every write route the dashboard once had: the file and the method it served. */

@@ -755,6 +755,22 @@ export interface CrewRetentionStatus {
 	error?: string;
 }
 
+// Moot types: the parts of a Moot the dashboard reads. A namespace holds at most one, named moot.
+export interface Moot {
+	apiVersion: string;
+	kind: 'Moot';
+	metadata: K8sMetadata;
+	spec?: Record<string, unknown>;
+	status?: MootStatus;
+}
+
+export interface MootStatus {
+	/** The in-cluster address of the namespace's door. */
+	doorAddress?: string;
+	crews?: { name: string; lifetime?: string }[];
+	conditions?: Condition[];
+}
+
 // PromptModule types
 export interface PromptModule {
 	apiVersion: string;

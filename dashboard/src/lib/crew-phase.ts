@@ -41,6 +41,9 @@ export function capacityLabel(condition: Condition): string {
 /** The Crew condition that says which door serves the crew: its namespace's Moot, or its own. */
 export const MOOT_CONDITION = 'Moot';
 
+/** The reason a crew's Moot condition carries when its namespace has no Moot and the crew runs its own door. */
+export const NO_MOOT_REASON = 'Defaulted';
+
 /** The Moot condition of a crew, or undefined while the operator has not recorded it. */
 export function mootCondition(conditions: Condition[] | undefined): Condition | undefined {
 	return conditions?.find((c) => c.type === MOOT_CONDITION);

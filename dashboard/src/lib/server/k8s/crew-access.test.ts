@@ -5,7 +5,7 @@ const mocks = vi.hoisted(() => ({
 	items: [] as { metadata?: { namespace?: string } }[],
 	saFails: false,
 	discovery: false,
-	review: async (_ns: string): Promise<unknown> => ({ status: { allowed: true } }),
+	review: async (_ns: string, _attrs?: Record<string, unknown>): Promise<unknown> => ({ status: { allowed: true } }),
 	inFlight: 0,
 	maxInFlight: 0
 }));
@@ -18,11 +18,11 @@ vi.mock('./client.js', () => ({
 		}
 	}),
 	getAuthorizationApi: () => ({
-		createSelfSubjectAccessReview: async ({ body }: { body: { spec: { resourceAttributes: { namespace: string } } } }) => {
+		createSelfSubjectAccessReview: async ({ body }: { body: { spec: { resourceAttributes: { namespace: string } & Record<string, unknown> } } }) => {
 			mocks.inFlight++;
 			mocks.maxInFlight = Math.max(mocks.maxInFlight, mocks.inFlight);
 			try {
-				return await mocks.review(body.spec.resourceAttributes.namespace);
+				return await mocks.review(body.spec.resourceAttributes.namespace, body.spec.resourceAttributes);
 			} finally {
 				mocks.inFlight--;
 			}
@@ -30,7 +30,7 @@ vi.mock('./client.js', () => ({
 	})
 }));
 
-import { REVIEW_CONCURRENCY, crewNamespaces, mayGetCrews, readableNamespaces } from './crew-access';
+import { REVIEW_CONCURRENCY, crewNamespaces, mayGetCrews, mayListConversations, readableNamespaces } from './crew-access';
 
 const byName = (a: string, b: string) => a.localeCompare(b);
 
@@ -79,6 +79,28 @@ describe('mayGetCrews', () => {
 			throw new Error('401');
 		};
 		expect(await mayGetCrews('a')).toBe(false);
+	});
+});
+
+describe('mayListConversations', () => {
+	it('asks for list on the conversations of crews in that namespace, and is true only for a plain yes', async () => {
+		let asked: Record<string, unknown> | undefined;
+		mocks.review = async (_ns, attrs) => {
+			asked = attrs;
+			return { status: { allowed: true } };
+		};
+		expect(await mayListConversations('team-a')).toBe(true);
+		expect(asked).toMatchObject({ namespace: 'team-a', verb: 'list', group: 'kubemoot.ai', resource: 'crews', subresource: 'conversations' });
+		mocks.review = async () => ({ status: { allowed: false } });
+		expect(await mayListConversations('team-a')).toBe(false);
+	});
+
+	it('is false when the review fails', async () => {
+		vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+		mocks.review = async () => {
+			throw new Error('401');
+		};
+		expect(await mayListConversations('team-a')).toBe(false);
 	});
 });
 
