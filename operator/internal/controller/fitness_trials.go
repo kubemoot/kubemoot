@@ -15,13 +15,11 @@ You may obtain a copy of the License at
 package controller
 
 import (
+	"context"
 	"errors"
 	"fmt"
 
-	"github.com/kubemoot/kubemoot/operator/pkg/crewmemory"
-
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
-	"github.com/kubemoot/kubemoot/operator/pkg/crewscope"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
@@ -35,23 +33,23 @@ const (
 	reasonNoMemoryStore = "NoMemoryStore"
 )
 
-// memoryPurger clears keys of the crew-memory bucket by prefix.
-type memoryPurger interface {
-	PurgeKVPrefix(bucket, prefix string) (int, error)
+// MemoryPurger forgets a crew's scope in the Moot store the operator serves. The Moot store client is
+// one.
+type MemoryPurger interface {
+	// Namespace is the Moot's namespace the store serves.
+	Namespace() string
+	// EraseCrew forgets every fact of the crew's scope.
+	EraseCrew(ctx context.Context, crew string) error
 }
 
-// memoryPurger returns what clears crew memory: the test hook, else the NATS
-// publisher; nil when the operator has no bus. Returning an untyped nil keeps a
-// nil publisher from becoming a non-nil interface.
-func (r *CrewFitnessSuiteReconciler) memoryPurger(namespace string) memoryPurger {
-	switch {
-	case r.memory != nil:
-		return r.memory
-	case r.NATS.Configured():
-		return r.NATS.In(namespace)
-	default:
+// memoryPurgerFor returns what clears the crew's memory: the Moot store when it serves the suite's
+// namespace, nil otherwise (the install runs no store, or the crew is in another namespace). Returning
+// an untyped nil keeps a nil client from becoming a non-nil interface.
+func (r *CrewFitnessSuiteReconciler) memoryPurgerFor(namespace string) MemoryPurger {
+	if r.MemoryStore == nil || r.MemoryStore.Namespace() != namespace {
 		return nil
 	}
+	return r.MemoryStore
 }
 
 // trialIsolation is the suite's isolation with the default applied.
@@ -81,16 +79,15 @@ func effectiveConcurrency(suite *kubemootv1alpha1.CrewFitnessSuite) int {
 // purgeBeforeTrial clears the crew's working memory before a trial starts. A
 // failed purge is returned so the trial is not created and the reconcile
 // retries: a trial that ran on unpurged memory would not be independent.
-func (r *CrewFitnessSuiteReconciler) purgeBeforeTrial(suite *kubemootv1alpha1.CrewFitnessSuite) error {
+func (r *CrewFitnessSuiteReconciler) purgeBeforeTrial(ctx context.Context, suite *kubemootv1alpha1.CrewFitnessSuite) error {
 	if !purgesPerTrial(suite) {
 		return nil
 	}
-	purger := r.memoryPurger(suite.Namespace)
+	purger := r.memoryPurgerFor(suite.Namespace)
 	if purger == nil {
 		return nil // recorded by the TrialsIndependent condition at start
 	}
-	scope := crewscope.Scope{Namespace: suite.Namespace, Crew: suite.Spec.CrewRef}
-	if _, err := purger.PurgeKVPrefix(crewmemory.BucketOf(scope.Crew), scope.MemoryPrefix()); err != nil {
+	if err := purger.EraseCrew(ctx, suite.Spec.CrewRef); err != nil {
 		return fmt.Errorf("%w: %w", errMemoryClearFailed, err)
 	}
 	if c := meta.FindStatusCondition(suite.Status.Conditions, kubemootv1alpha1.ConditionTrialsIndependent); c != nil && c.Reason == reasonPurgeFailed {
@@ -121,9 +118,9 @@ func (r *CrewFitnessSuiteReconciler) trialsIndependentCondition(suite *kubemootv
 	case trialIsolation(suite) == kubemootv1alpha1.FitnessTrialIsolationPerSuite:
 		cond.Reason = reasonSharedMemory
 		cond.Message = "spec.trialIsolation is PerSuite: crew memory is cleared once, so later trials can use what earlier trials taught the crew"
-	case r.memoryPurger(suite.Namespace) == nil:
+	case r.memoryPurgerFor(suite.Namespace) == nil:
 		cond.Reason = reasonNoMemoryStore
-		cond.Message = "the operator has no message bus to clear crew memory with, so trials share what the crew learns"
+		cond.Message = "the operator has no Moot store for this namespace to clear crew memory with, so trials share what the crew learns"
 	default:
 		cond.Status = metav1.ConditionTrue
 		cond.Reason = reasonPerTrialPurge

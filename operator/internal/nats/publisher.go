@@ -33,8 +33,6 @@ import (
 	"github.com/kubemoot/kubemoot/operator/pkg/bus"
 	"github.com/kubemoot/kubemoot/operator/pkg/conversationexport"
 	"github.com/kubemoot/kubemoot/operator/pkg/conversationexport/natssource"
-	"github.com/kubemoot/kubemoot/operator/pkg/crewmemory"
-	"github.com/kubemoot/kubemoot/operator/pkg/crewmemory/natskv"
 	"github.com/kubemoot/kubemoot/operator/pkg/crewscope"
 	"github.com/kubemoot/kubemoot/operator/pkg/mesh"
 	"github.com/kubemoot/kubemoot/operator/pkg/natsconn"
@@ -186,109 +184,10 @@ func (p *Publisher) hasLiveConn() bool {
 	return p.conn != nil && !p.conn.IsClosed()
 }
 
-// OpenCrewMemory returns a read-only reader of the crew memory bucket. Unlike
-// ListKVKeys it reports every failure (NATS not configured, unreachable, bucket
-// missing), so an export never mistakes an unreachable store for "no facts". It asks the
-// server for the bucket without holding mu, so a slow answer does not stall publishes.
-func (p *Publisher) OpenCrewMemory(crew string) (crewmemory.EntryReader, error) {
-	if p.url == "" {
-		return nil, errNotConfigured
-	}
-	conn, err := p.liveConn()
-	if err != nil {
-		return nil, fmt.Errorf(connectFmt, err)
-	}
-	return natskv.Open(conn, crew)
-}
-
-// CrewMemoryKeys lists the keys of the crew memory bucket. Unlike ListKVKeys it reports
-// every failure: a NATS that cannot be reached, a missing bucket and a list the server did
-// not answer in time are bus.ErrNotReady, and any other failure is an error, so a caller
-// never reads an unreachable bus as "no keys". It returns no keys and no error when NATS
-// is not configured.
-func (p *Publisher) CrewMemoryKeys(crew string) ([]string, error) {
-	if p.url == "" {
-		return nil, nil
-	}
-	reader, err := p.OpenCrewMemory(crew)
-	if err != nil {
-		return nil, bus.AsNotReady(err)
-	}
-	keys, err := reader.ListKVKeys(crewmemory.BucketOf(crew))
-	return keys, bus.AsNotReady(err)
-}
-
-// crewMemoryBucket returns the crew memory bucket. Every failure to reach it (NATS not
-// reachable, JetStream or the bucket missing, a call the server did not answer) is
-// bus.ErrNotReady. It reads the connection without holding mu while it asks the server.
-func (p *Publisher) crewMemoryBucket(crew string) (nats.KeyValue, error) {
-	conn, err := p.liveConn()
-	if err != nil {
-		return nil, bus.AsNotReady(fmt.Errorf(connectFmt, err))
-	}
-	js, err := conn.JetStream()
-	if err != nil {
-		return nil, bus.AsNotReady(err)
-	}
-	kv, err := js.KeyValue(crewmemory.BucketOf(crew))
-	return kv, bus.AsNotReady(err)
-}
-
-// CrewMemoryGet reads one key of the crew memory bucket. A key that does not exist is
-// (nil, false, nil); a bus that cannot be reached is bus.ErrNotReady, never "no value".
-// It returns not found when NATS is not configured.
-func (p *Publisher) CrewMemoryGet(crew, key string) ([]byte, bool, error) {
-	if p.url == "" {
-		return nil, false, nil
-	}
-	kv, err := p.crewMemoryBucket(crew)
-	if err != nil {
-		return nil, false, err
-	}
-	entry, err := kv.Get(key)
-	if errors.Is(err, nats.ErrKeyNotFound) {
-		return nil, false, nil
-	}
-	if err != nil {
-		return nil, false, bus.AsNotReady(err)
-	}
-	return entry.Value(), true, nil
-}
-
-// CrewMemoryPut writes one key of the crew memory bucket and reports every failure.
-// It writes nothing when NATS is not configured.
-func (p *Publisher) CrewMemoryPut(crew, key string, value []byte) error {
-	if p.url == "" {
-		return nil
-	}
-	kv, err := p.crewMemoryBucket(crew)
-	if err != nil {
-		return err
-	}
-	_, err = kv.Put(key, value)
-	return bus.AsNotReady(err)
-}
-
-// CrewMemoryDelete deletes one key of the crew memory bucket and reports every failure.
-// A key that does not exist is not a failure.
-func (p *Publisher) CrewMemoryDelete(crew, key string) error {
-	if p.url == "" {
-		return nil
-	}
-	kv, err := p.crewMemoryBucket(crew)
-	if err != nil {
-		return err
-	}
-	if err := kv.Delete(key); err != nil && !errors.Is(err, nats.ErrKeyNotFound) {
-		return bus.AsNotReady(err)
-	}
-	return nil
-}
-
 // OpenConversationExport returns a builder of conversation exports over this publisher's
 // NATS connection: it reads the conversation history, the discussion stream and the
-// workspace, and the crew memory for the facts learned in the conversation. It reports
-// every failure, like OpenCrewMemory.
+// workspace. It reports every failure, so an export never mistakes an unreachable store
+// for an empty one.
 func (p *Publisher) OpenConversationExport() (*conversationexport.Builder, error) {
 	if p.url == "" {
 		return nil, errNotConfigured
@@ -301,7 +200,7 @@ func (p *Publisher) OpenConversationExport() (*conversationexport.Builder, error
 	if err != nil {
 		return nil, err
 	}
-	return &conversationexport.Builder{Source: source, Memory: p.OpenCrewMemory}, nil
+	return &conversationexport.Builder{Source: source}, nil
 }
 
 // ConversationOwner reads the owner record of a conversation. found is false when the

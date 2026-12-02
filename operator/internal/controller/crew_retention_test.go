@@ -99,36 +99,6 @@ func TestReconcileRetentionWithoutARecorder(t *testing.T) {
 	r.reconcileRetention(retentionCrew(bad)) // must not panic
 }
 
-func TestMemoryTTLDays(t *testing.T) {
-	set := func(mutate func(*kubemootv1alpha1.CrewRetention)) *kubemootv1alpha1.Crew {
-		r := filledRetention()
-		mutate(r)
-		return retentionCrew(r)
-	}
-	cases := map[string]struct {
-		crew *kubemootv1alpha1.Crew
-		want int32
-	}{
-		"default 90d":                {retentionCrew(filledRetention()), 90},
-		"never keeps all":            {set(func(r *kubemootv1alpha1.CrewRetention) { r.Memory.PurgeUnused = retentionNever }), 0},
-		"rounds up":                  {set(func(r *kubemootv1alpha1.CrewRetention) { r.Memory.PurgeUnused = "36h" }), 2},
-		"under a day is 1":           {set(func(r *kubemootv1alpha1.CrewRetention) { r.Memory.PurgeUnused = "1h" }), 1},
-		"a year":                     {set(func(r *kubemootv1alpha1.CrewRetention) { r.Memory.PurgeUnused = "1y" }), 365},
-		"invalid keeps all":          {set(func(r *kubemootv1alpha1.CrewRetention) { r.PurgeUnused = retentionBad }), 0},
-		"unfilled keeps the current": {retentionCrew(nil), 365},
-	}
-	for name, tc := range cases {
-		if got := memoryTTLDays(tc.crew, 365); got != tc.want {
-			t.Errorf("%s: got %d, want %d", name, got, tc.want)
-		}
-	}
-	legacy := retentionCrew(filledRetention())
-	legacy.Spec.Memory = &kubemootv1alpha1.CrewMemoryConfig{TTLDays: 7}
-	if got := memoryTTLDays(legacy, 365); got != 7 {
-		t.Errorf("the deprecated ttlDays still applies: %d", got)
-	}
-}
-
 // Values the retention tests repeat.
 const (
 	retentionNever = "never"

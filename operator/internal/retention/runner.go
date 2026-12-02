@@ -102,7 +102,6 @@ func (r *Runner) runCrew(ctx context.Context, crew *kubemootv1alpha1.Crew, now t
 		LastRunTime: &metav1.Time{Time: now},
 		Removed: kubemootv1alpha1.RetentionRemoved{
 			Conversations: int32(removed.Conversations), //nolint:gosec // bounded by the bucket size
-			Memory:        int32(removed.Memory),        //nolint:gosec // bounded by the bucket size
 			Other:         int32(removed.Other),         //nolint:gosec // bounded by the stream size
 		},
 	}
@@ -110,7 +109,7 @@ func (r *Runner) runCrew(ctx context.Context, crew *kubemootv1alpha1.Crew, now t
 		status.Error = runErr.Error()
 		log.Error(runErr, "Retention cleanup did not finish")
 	} else {
-		log.Info("Retention cleanup done", "conversations", removed.Conversations, "memory", removed.Memory, "other", removed.Other)
+		log.Info("Retention cleanup done", "conversations", removed.Conversations, "other", removed.Other)
 	}
 	orig := crew.DeepCopy()
 	crew.Status.Retention = status

@@ -63,6 +63,9 @@ type doorReconciler struct {
 	// AccountBrokerURL is the liaison's account broker, given to a door that leases accounts or
 	// whose askers rule is connectedAccount. Empty gives none.
 	AccountBrokerURL string
+	// MemoryStore is the Moot store, given to the Moot's door so it exports and erases memory and
+	// conversations through it. Nil, or a store serving another namespace, gives the door none.
+	MemoryStore StoreEndpoint
 }
 
 // doors is the door machinery of a Crew reconciler.
@@ -215,6 +218,7 @@ func (r doorReconciler) reconcileDeployment(ctx context.Context, d door) (*appsv
 	r.GatewayTLS.apply(&desired.Spec.Template.Spec, d.name)
 	applyAccountBroker(&desired.Spec.Template.Spec, d, r.AccountBrokerURL, r.brokerCAFile())
 	applyPersonKey(&desired.Spec.Template.Spec, d)
+	applyMootStore(&desired.Spec.Template.Spec, d, r.MemoryStore)
 	if err := r.decorate(ctx, d, desired); err != nil {
 		return nil, err
 	}

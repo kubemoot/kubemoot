@@ -20,7 +20,7 @@ import (
 
 // MaxWindow is the longest finite window a crew may choose for conversations and other
 // data. The shared conversation bucket carries a backstop expiry of this length, so no
-// crew's window is cut short by it. Memory has no such limit: it may be never.
+// crew's window is cut short by it. Memory is not governed here: the Moot store expires its own facts.
 const MaxWindow = 5 * 365 * 24 * time.Hour
 
 // MaxWindowText is MaxWindow as the install writes it to the bucket.
@@ -31,13 +31,8 @@ type Policy struct {
 	Schedule Schedule
 	// Conversations is how long a conversation is kept after its last turn.
 	Conversations time.Duration
-	// Memory is how long a fact is kept after it was last written or recalled.
-	Memory Duration
 	// Other is how long a message of the crew is kept; zero leaves the streams' limits.
 	Other time.Duration
-	// PersonMemory is how long a fact about a person is kept after it was last written; zero
-	// when the crew keeps none (the installer did not opt in, or the window is unusable).
-	PersonMemory time.Duration
 	// Warnings name a duration finer than the schedule can enforce.
 	Warnings []string
 }
@@ -68,14 +63,8 @@ func Resolve(crew *kubemootv1alpha1.Crew) (Policy, error) {
 
 	p.Conversations, err = conversationWindow(r, unused)
 	collect(err)
-	p.Memory, err = memoryPurge(crew, r, unused)
-	collect(err)
 	p.Other, err = otherWindow(r)
 	collect(err)
-	// An unusable person window keeps person memory off; RetentionValid reports it, and it does
-	// not stop the rest of the policy.
-	p.PersonMemory, _, _ = PersonMemory(crew)
-
 	if len(errs) > 0 {
 		return Policy{}, errors.Join(errs...)
 	}
@@ -133,18 +122,6 @@ func conversationWindow(r *kubemootv1alpha1.CrewRetention, unused Duration) (tim
 	return w, nil
 }
 
-// memoryPurge is the crew's memory.purgeUnused, else the crew-wide purgeUnused. The
-// deprecated memory.ttlDays overrides both when set.
-func memoryPurge(crew *kubemootv1alpha1.Crew, r *kubemootv1alpha1.CrewRetention, unused Duration) (Duration, error) {
-	if m := crew.Spec.Memory; m != nil && m.TTLDays > 0 {
-		return Of(time.Duration(m.TTLDays) * 24 * time.Hour), nil
-	}
-	if r.Memory != nil && r.Memory.PurgeUnused != "" {
-		return parseField("retention.memory.purgeUnused", string(r.Memory.PurgeUnused))
-	}
-	return unused, nil
-}
-
 func otherWindow(r *kubemootv1alpha1.CrewRetention) (time.Duration, error) {
 	if r.Other == nil {
 		return 0, nil
@@ -162,11 +139,7 @@ func finerThanSchedule(p Policy) []string {
 		}
 	}
 	check("conversations window", p.Conversations)
-	if !p.Memory.IsNever() {
-		check("memory purgeUnused", p.Memory.Value())
-	}
 	check("other window", p.Other)
-	check("person memory retention", p.PersonMemory)
 	return out
 }
 

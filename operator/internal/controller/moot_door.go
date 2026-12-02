@@ -104,7 +104,7 @@ func (r *MootReconciler) doors() doorReconciler {
 	return doorReconciler{
 		Client: r.Client, Scheme: r.Scheme, ConfigCache: r.ConfigCache, NetPol: r.NetPol,
 		GatewayTLS: r.GatewayTLS, Recorder: r.Recorder, AskerPolicyHosts: r.AskerPolicyHosts,
-		AccountBrokerURL: r.AccountBrokerURL,
+		AccountBrokerURL: r.AccountBrokerURL, MemoryStore: r.MemoryStore,
 	}
 }
 
