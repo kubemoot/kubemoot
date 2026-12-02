@@ -290,7 +290,6 @@ func TestEachComponentReachesOnlyItsOperations(t *testing.T) {
 		{tokGateway, "/v1/memory/write", write(crewAlpha, "x", "x", "", "")},
 		{tokGateway, "/v1/fitness/history", map[string]any{kCrew: crewAlpha}},
 		{tokOperator, "/v1/conversations/claim", claim},
-		{tokOperator, "/v1/memory/write", write(crewAlpha, "x", "x", "", "")},
 		{tokOperator, "/v1/memory/recall", recall(moot, "x")},
 	}
 	for _, d := range deny {

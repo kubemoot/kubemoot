@@ -29,6 +29,7 @@ const (
 	opRecallCrew   operation = "memory.recall.crew"
 	opRecallPerson operation = "memory.recall.person"
 	opRecallMoot   operation = "memory.recall.moot"
+	opDelete       operation = "memory.delete"
 	opPromote      operation = "memory.promote"
 	opReindex      operation = "memory.reindex"
 	opAuditAppend  operation = "audit.append"
@@ -48,11 +49,13 @@ const (
 var permissions = map[operation]map[workload.Component]access{
 	opCapabilities: {workload.AgentRuntime: anyTarget, workload.Gateway: anyTarget, workload.Operator: anyTarget},
 	opConversation: {workload.Gateway: anyTarget},
-	// A crew's agents write their own crew's memory. Moot memory is written by
-	// promotion only, so no component writes it directly.
-	opWriteCrew:    {workload.AgentRuntime: ownCrew},
+	// A crew's agents write their own crew's memory. Moot memory is written by promotion, and by an
+	// administrator through the operator, which also edits a crew's facts, and deletes one by id. A
+	// person's memory is written by the runtime for that person alone.
+	opWriteCrew:    {workload.AgentRuntime: ownCrew, workload.Operator: anyTarget},
 	opWritePerson:  {workload.AgentRuntime: anyTarget},
-	opWriteMoot:    {},
+	opWriteMoot:    {workload.Operator: anyTarget},
+	opDelete:       {workload.Operator: anyTarget},
 	opRecallCrew:   {workload.AgentRuntime: ownCrew},
 	opRecallPerson: {workload.AgentRuntime: anyTarget},
 	opRecallMoot:   {workload.AgentRuntime: anyTarget},

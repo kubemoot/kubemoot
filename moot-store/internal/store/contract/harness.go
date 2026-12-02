@@ -250,6 +250,7 @@ func Run(t *testing.T, f Factory) {
 		{"ScopeNamesNeverCollide", scopeNames},
 		{"PromotionLeavesPeopleAlone", promoteLeavesPeople},
 		{"PromoteCrewWithNoFacts", promoteCrewWithNoFacts},
+		{"DeleteOneFactByScope", deleteFactByScope},
 		{"EraseScopeMoot", eraseScopeMoot},
 		{"EraseScopeCrew", eraseScopeCrew},
 		{"EraseScopePerson", eraseScopePerson},

@@ -245,6 +245,10 @@ type Memory interface {
 	// exactly its own facts, so exporting a person's scope never includes
 	// another person's, the Moot's or a crew's.
 	Export(ctx context.Context, ref ScopeRef) ([]StoredFact, error)
+	// DeleteFact removes one fact of one scope by id, with its provenance links, and reports whether
+	// there was one. A fact in another scope with the same id is untouched. Nothing is audited here:
+	// the caller records what it did.
+	DeleteFact(ctx context.Context, ref ScopeRef, id string) (bool, error)
 	// Unembedded lists up to limit facts stored without a vector, oldest first.
 	// A reindexer embeds them through the model servers and calls SetVector.
 	Unembedded(ctx context.Context, limit int) ([]Pending, error)
