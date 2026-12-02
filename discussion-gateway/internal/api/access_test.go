@@ -67,12 +67,16 @@ func cluster() *fake.Clientset {
 }
 
 // enforcingServer is a gateway that checks Kubernetes tokens against cluster().
-func enforcingServer(t *testing.T, nc *natsclient.Client, allowAnonymous bool) *httptest.Server {
+func enforcingServer(t *testing.T, nc *natsclient.Client, allowAnonymous bool, opts ...func(*Handler)) *httptest.Server {
 	t.Helper()
 	rv := identity.Reviewer{Client: cluster()}
 	auth := identity.NewAuthenticator(identity.Hasher{}, allowAnonymous, identity.TokenReviewVerifier{Reviewer: rv})
 	mux := http.NewServeMux()
-	NewHandler(nc, "ns").WithAccess(auth, rv).RegisterRoutes(mux)
+	h := NewHandler(nc, "ns").WithAccess(auth, rv)
+	for _, opt := range opts {
+		opt(h)
+	}
+	h.RegisterRoutes(mux)
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 	return srv

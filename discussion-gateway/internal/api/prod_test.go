@@ -130,7 +130,7 @@ func TestTheGatewayQueuesAQuestionOnTheCrewsRequestSubject(t *testing.T) {
 	}
 }
 
-func TestTheGatewayReadsTheWorkspaceTheMemoryAndTheFitnessArtifactsOfItsCrew(t *testing.T) {
+func TestTheGatewayReadsTheWorkspaceAndTheFitnessArtifactsOfItsCrew(t *testing.T) {
 	g := newProdGateway(t)
 	ctx := context.Background()
 	ws, _ := g.op.ObjectStore(ctx, "kubemoot_workspace_alpha")
@@ -141,14 +141,9 @@ func TestTheGatewayReadsTheWorkspaceTheMemoryAndTheFitnessArtifactsOfItsCrew(t *
 	if _, err := fit.PutString(ctx, "team/suite/run1/s0-i0.json", `{"x":1}`); err != nil {
 		t.Fatal(err)
 	}
-	mem, _ := g.op.KeyValue(ctx, "kubemoot_crew_memory_alpha")
-	if _, err := mem.Put(ctx, "team.alpha.nodes.master", []byte(`{"value":"cp-1","learnedBy":"scout"}`)); err != nil {
-		t.Fatal(err)
-	}
 	g.seedThread(t) // the workspace route finds the conversation of the key's thread only when enforcing
 	for name, c := range map[string]struct{ path, want string }{
 		"workspace":        {"/workspace?key=team/alpha/t1/scout/001-tool", "tool result"},
-		"memory":           {"/memory", `"value":"cp-1"`},
 		"fitness artifact": {"/fitness-artifact?key=team/suite/run1/s0-i0.json", `{"x":1}`},
 	} {
 		t.Run(name, func(t *testing.T) {

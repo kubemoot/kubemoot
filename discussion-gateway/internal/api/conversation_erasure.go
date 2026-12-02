@@ -20,6 +20,14 @@ type eraser struct {
 	// crews are the crews of the namespace whose history decides whether the owner record goes.
 	crews  []string
 	report erasure
+	// store is the Moot store, which holds the memory facts; nil when the install runs none.
+	store MemoryStore
+}
+
+// withStore names the Moot store whose facts the conversation produced.
+func (e *eraser) withStore(s MemoryStore) *eraser {
+	e.store = s
+	return e
 }
 
 // withCrews names the crews of the namespace, whose history keeps the owner record.
@@ -266,25 +274,26 @@ func (e *eraser) scheduled(ctx context.Context, threads []string) {
 	e.fail("scheduled", err)
 }
 
-// memory removes the crew memory facts learned in the threads.
+// memory removes the facts the conversation produced, wherever the Moot store keeps them: a fact
+// names the conversation it came from, which for the agent runtime is the discussion thread id (or
+// the conversation id when the turn had no thread). The store removes a fact only this conversation
+// produced and only drops the link from one others share. An install with no store keeps no facts.
 func (e *eraser) memory(ctx context.Context, threads []string) {
-	filter := e.scope.Namespace + "." + e.scope.Crew + ".>"
-	n, err := e.purgeMatching(ctx, e.scope.MemoryBucket(), filter, func(value []byte) bool {
-		return factFromConversation(value, threads, e.id)
-	})
-	e.report.Deleted.MemoryFacts += n
-	e.fail("crew memory", err)
-}
-
-// factFromConversation reports whether a stored fact was learned in the conversation: a fact's
-// source is the discussion's thread id, or the conversation id when the turn had no thread, and
-// either names this conversation.
-func factFromConversation(value []byte, threads []string, conversationID string) bool {
-	var fact bus.CrewMemoryFact
-	if json.Unmarshal(value, &fact) != nil {
-		return false
+	if e.store == nil {
+		return
 	}
-	return contains(threads, fact.LearnedInThread) || (conversationID != "" && fact.LearnedInThread == conversationID)
+	ids := append([]string{}, threads...)
+	if e.id != "" && !contains(ids, e.id) {
+		ids = append(ids, e.id)
+	}
+	for _, id := range ids {
+		erased, err := e.store.EraseConversation(ctx, id)
+		e.report.Deleted.MemoryFacts += int64(erased.Facts)
+		if err != nil {
+			e.fail("crew memory", err)
+			return
+		}
+	}
 }
 
 func contains(values []string, v string) bool {

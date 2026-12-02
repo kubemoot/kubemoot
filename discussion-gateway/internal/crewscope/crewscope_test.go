@@ -131,7 +131,6 @@ func TestAssetsAreTheCrewsOwn(t *testing.T) {
 		s.ConversationsBucket(): "kubemoot_conversations_pilot",
 		s.ScheduledBucket():     "kubemoot_scheduled_pilot",
 		s.StateBucket():         "kubemoot_agent_state_pilot",
-		s.MemoryBucket():        "kubemoot_crew_memory_pilot",
 		s.WorkspaceBucket():     "kubemoot_workspace_pilot",
 		s.FitnessBucket():       "kubemoot_fitness_artifacts_pilot",
 	}
@@ -141,7 +140,7 @@ func TestAssetsAreTheCrewsOwn(t *testing.T) {
 		}
 	}
 	other := mustScope(t, testNamespace, "other")
-	if s.DiscussStream() == other.DiscussStream() || s.MemoryBucket() == other.MemoryBucket() {
+	if s.DiscussStream() == other.DiscussStream() || s.WorkspaceBucket() == other.WorkspaceBucket() {
 		t.Error("two crews must not share an asset")
 	}
 	// Another namespace's crew of the same name has the same assets: the namespace is the account.

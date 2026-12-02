@@ -94,9 +94,6 @@ func (s Scope) ScheduledBucket() string { return bus.CrewAsset(bus.ScheduledBase
 // StateBucket is the KV bucket of the crew's agent heartbeats.
 func (s Scope) StateBucket() string { return bus.CrewAsset(bus.AgentStateBase, s.Crew) }
 
-// MemoryBucket is the KV bucket of the crew's memory.
-func (s Scope) MemoryBucket() string { return bus.CrewAsset(bus.CrewMemoryBase, s.Crew) }
-
 // OwnersBucket is the KV bucket of the namespace's conversation owner records: one for the namespace, since a
 // conversation belongs to the Moot and not to a crew.
 func (s Scope) OwnersBucket() string { return bus.ConversationOwnersBucket }

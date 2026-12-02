@@ -64,7 +64,7 @@ var routesOutsideTheMatrix = map[string]struct{ why, test string }{
 	"GET /":                 {"lists only the caller's conversations", "TestListShowsOwnConversationsOnly"},
 	"GET /events":           {"hears only the caller's conversations", "TestACallerHearsOnlyOfTheirOwnConversations"},
 	"PUT /{id}/credential":  {"needs a gateway that keeps tokens", "TestOnlyTheOwnerMayRenew"},
-	"GET /memory":           {"shows the crew's facts and the caller's own, never another person's", "TestMemoryRouteGivesAVerifiedPersonTheCrewsFactsAndTheirOwnOnly"},
+	"GET /memory":           {"shows the Moot's, the crew's and the caller's own facts, never another person's", "TestMemoryRouteGivesAVerifiedPersonTheMootsCrewsAndTheirOwnFactsOnly"},
 	"GET /fitness-artifact": {"a test run's object in the crew's own bucket; the guard, the namespace and the crew scope hold it", "TestFitnessArtifactRouteIsGuarded"},
 	"DELETE /memory/person": {"erases a person's facts, not a conversation: the verified caller's own, or an operator's with a reason", "TestAPersonCannotEraseAnotherPersonsFactsByNamingThem"},
 }
@@ -130,9 +130,9 @@ func TestEveryConversationRouteAppliesTheOwnerRule(t *testing.T) {
 	for _, r := range conversationRoutes {
 		t.Run(r.method+" "+r.pattern, func(t *testing.T) {
 			c := newControlSetup(t)
-			c.seed(t, tokenAlice, convCtl, threadCtl, objectName, factKey, false)
+			c.seed(t, tokenAlice, convCtl, threadCtl, objectName, false)
 			coordinatorThatStops(t, c.js)
-			before := c.held(t, convCtl, threadCtl, objectName, factKey)
+			before := c.held(t, convCtl, threadCtl, objectName)
 
 			for _, tc := range []struct {
 				who    string
@@ -150,7 +150,7 @@ func TestEveryConversationRouteAppliesTheOwnerRule(t *testing.T) {
 					t.Errorf("%s: %d, want %d", tc.who, got, tc.want)
 				}
 			}
-			if after := c.held(t, convCtl, threadCtl, objectName, factKey); sum(after) != sum(before) {
+			if after := c.held(t, convCtl, threadCtl, objectName); sum(after) != sum(before) {
 				t.Fatalf("a refused call changed the stores: %v, was %v", after, before)
 			}
 			if got := c.request(t, r, tokenAlice); got != r.owner {

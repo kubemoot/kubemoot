@@ -22,8 +22,6 @@ const (
 	threadOther  = "thread-other"
 	objectName   = "ns/pilot/" + threadCtl + "/agent/result-1"
 	otherObject  = "ns/pilot/" + threadOther + "/agent/result-1"
-	factKey      = "ns.pilot.topic.fact"
-	otherFactKey = "ns.pilot.topic.other"
 	reasonText   = "support ticket 77"
 	agentGateway = "discussion-gateway"
 	stamp        = "2026-11-20T10:00:00Z"
@@ -35,7 +33,6 @@ type controlSetup struct {
 	ownedSetup
 	coordinator jetstream.Stream
 	scheduled   jetstream.KeyValue
-	memory      jetstream.KeyValue
 	workspace   jetstream.ObjectStore
 }
 
@@ -58,9 +55,6 @@ func withStores(t *testing.T, o ownedSetup, denyPurge bool) controlSetup {
 	if c.scheduled, err = o.js.CreateKeyValue(ctx, jetstream.KeyValueConfig{Bucket: scheduledBucket}); err != nil {
 		t.Fatal(err)
 	}
-	if c.memory, err = o.js.CreateKeyValue(ctx, jetstream.KeyValueConfig{Bucket: memoryBucket}); err != nil {
-		t.Fatal(err)
-	}
 	if c.workspace, err = o.js.ObjectStore(ctx, workspaceBucket); err != nil {
 		t.Fatal(err)
 	}
@@ -69,8 +63,8 @@ func withStores(t *testing.T, o ownedSetup, denyPurge bool) controlSetup {
 
 // seed gives a conversation a record in every store: an owner, a history of one answered
 // turn, the thread's messages (left open when open), its coordinator log, a workspace object,
-// a reminder scheduled from the thread and a memory fact learned in it.
-func (c controlSetup) seed(t *testing.T, token, conv, thread, object, fact string, open bool) {
+// a reminder scheduled from the thread and a memory fact in the Moot store that only it produced.
+func (c controlSetup) seed(t *testing.T, token, conv, thread, object string, open bool) {
 	t.Helper()
 	ctx := context.Background()
 	if code := c.ask(t, token, conv); code != http.StatusOK {
@@ -100,10 +94,7 @@ func (c controlSetup) seed(t *testing.T, token, conv, thread, object, fact strin
 	if _, err := c.scheduled.Put(ctx, "sch-"+thread, rec); err != nil {
 		t.Fatal(err)
 	}
-	fv, _ := json.Marshal(bus.CrewMemoryFact{Value: "v", LearnedBy: "a", LearnedInThread: thread, LearnedAt: stamp})
-	if _, err := c.memory.Put(ctx, fact, fv); err != nil {
-		t.Fatal(err)
-	}
+	c.store.produced[thread] = 1
 }
 
 func (c controlSetup) conversationPath(conv, suffix string) string {
@@ -131,7 +122,7 @@ func (c controlSetup) lastOnTheThread(t *testing.T) bus.DiscussionMessage {
 
 // held counts what every store holds of a conversation: history, owner, stream messages,
 // coordinator events, workspace objects, schedules and memory facts.
-func (c controlSetup) held(t *testing.T, conv, thread, object, fact string) []int {
+func (c controlSetup) held(t *testing.T, conv, thread, object string) []int {
 	t.Helper()
 	ctx := context.Background()
 	has := func(kv jetstream.KeyValue, key string) int {
@@ -163,7 +154,7 @@ func (c controlSetup) held(t *testing.T, conv, thread, object, fact string) []in
 		count(c.coordinator, "kubemoot.coordinator.ns.pilot."+thread),
 		objects,
 		has(c.scheduled, "sch-"+thread),
-		has(c.memory, fact),
+		c.store.producedBy(thread),
 	}
 }
 
@@ -186,7 +177,7 @@ var controls = []struct {
 
 func TestTheOwnerMayStopPauseAndResumeAndTheGatewaySendsTheMessageAsItself(t *testing.T) {
 	c := newControlSetup(t)
-	c.seed(t, tokenAlice, convCtl, threadCtl, objectName, factKey, true)
+	c.seed(t, tokenAlice, convCtl, threadCtl, objectName, true)
 	coordinatorThatStops(t, c.js)
 	for _, ctl := range controls {
 		got := c.controlAs(t, tokenAlice, ctl.name, ctl.path)
@@ -244,7 +235,7 @@ func TestTheWireNamesOfTheControlsAreTheCoordinatorsVocabulary(t *testing.T) {
 func TestStopReasonIsManualStop(t *testing.T) {
 	withStopWait(t, stopSafetyNet)
 	c := newControlSetup(t)
-	c.seed(t, tokenAlice, convCtl, threadCtl, objectName, factKey, true)
+	c.seed(t, tokenAlice, convCtl, threadCtl, objectName, true)
 	do(t, http.MethodPost, c.conversationPath(convCtl, "/stop"), tokenAlice, "")
 	m := c.lastOnTheThread(t)
 	if m.Metadata[metaReason] != "manual_stop" {
@@ -256,7 +247,7 @@ func TestStopReasonIsManualStop(t *testing.T) {
 // operator the rule admits.
 func TestAnOperatorWithAReasonAndTheRoleMayUseEveryControl(t *testing.T) {
 	c := newControlSetup(t)
-	c.seed(t, tokenAlice, convCtl, threadCtl, objectName, factKey, true)
+	c.seed(t, tokenAlice, convCtl, threadCtl, objectName, true)
 	coordinatorThatStops(t, c.js)
 	for _, ctl := range controls {
 		if got := do(t, http.MethodPost, c.conversationPath(convCtl, ctl.path), tokenAdmin, "", reasonHeader, reasonText).StatusCode; got != http.StatusOK {
@@ -267,7 +258,7 @@ func TestAnOperatorWithAReasonAndTheRoleMayUseEveryControl(t *testing.T) {
 
 func TestAControlAnswersAFinishedOrEmptyConversationWithItsState(t *testing.T) {
 	c := newControlSetup(t)
-	c.seed(t, tokenAlice, convCtl, threadCtl, objectName, factKey, false)
+	c.seed(t, tokenAlice, convCtl, threadCtl, objectName, false)
 	if got := do(t, http.MethodPost, c.conversationPath(convCtl, "/stop"), tokenAlice, "").StatusCode; got != http.StatusOK {
 		t.Fatalf("a stop of a finished conversation is a no-op that says so: %d, want 200", got)
 	}
@@ -300,11 +291,11 @@ func TestAnAnonymousCrewControlsAnyConversationAsItAlwaysCouldNotBefore(t *testi
 
 func TestDeletingARunningConversationNeedsForce(t *testing.T) {
 	c := newControlSetup(t)
-	c.seed(t, tokenAlice, convCtl, threadCtl, objectName, factKey, true)
+	c.seed(t, tokenAlice, convCtl, threadCtl, objectName, true)
 	if got := do(t, http.MethodDelete, c.conversationPath(convCtl, ""), tokenAlice, "").StatusCode; got != http.StatusConflict {
 		t.Fatalf("%d, want 409", got)
 	}
-	if sum(c.held(t, convCtl, threadCtl, objectName, factKey)) == 0 {
+	if sum(c.held(t, convCtl, threadCtl, objectName)) == 0 {
 		t.Fatal("a refused delete removed something")
 	}
 	if got := do(t, http.MethodDelete, c.conversationPath(convCtl, "?force=true"), tokenAlice, "").StatusCode; got != http.StatusOK {
@@ -314,9 +305,9 @@ func TestDeletingARunningConversationNeedsForce(t *testing.T) {
 
 func TestDeleteRemovesTheConversationFromEveryStoreAndReportsIt(t *testing.T) {
 	c := newControlSetup(t)
-	c.seed(t, tokenAlice, convCtl, threadCtl, objectName, factKey, false)
-	c.seed(t, tokenBob, convOther, threadOther, otherObject, otherFactKey, false)
-	if before := c.held(t, convCtl, threadCtl, objectName, factKey); !slices.Equal(before, fullyHeld) {
+	c.seed(t, tokenAlice, convCtl, threadCtl, objectName, false)
+	c.seed(t, tokenBob, convOther, threadOther, otherObject, false)
+	if before := c.held(t, convCtl, threadCtl, objectName); !slices.Equal(before, fullyHeld) {
 		t.Fatalf("the seed is incomplete: %v, want %v", before, fullyHeld)
 	}
 
@@ -326,10 +317,10 @@ func TestDeleteRemovesTheConversationFromEveryStoreAndReportsIt(t *testing.T) {
 		t.Fatalf("%d %v", resp.StatusCode, err)
 	}
 	assertFullReport(t, got)
-	if after := c.held(t, convCtl, threadCtl, objectName, factKey); sum(after) != 0 {
+	if after := c.held(t, convCtl, threadCtl, objectName); sum(after) != 0 {
 		t.Fatalf("still held after the delete: %v", after)
 	}
-	if other := c.held(t, convOther, threadOther, otherObject, otherFactKey); !slices.Equal(other, fullyHeld) {
+	if other := c.held(t, convOther, threadOther, otherObject); !slices.Equal(other, fullyHeld) {
 		t.Fatalf("another conversation lost something: %v, want %v", other, fullyHeld)
 	}
 	// Gone is gone: the owner asks again and is told it does not exist.
@@ -360,9 +351,9 @@ func assertFullReport(t *testing.T, got bus.ConversationErasure) {
 // operator the rule admits.
 func TestAnOperatorWithAReasonAndTheRoleMayDelete(t *testing.T) {
 	c := newControlSetup(t)
-	c.seed(t, tokenAlice, convCtl, threadCtl, objectName, factKey, false)
+	c.seed(t, tokenAlice, convCtl, threadCtl, objectName, false)
 	got := do(t, http.MethodDelete, c.conversationPath(convCtl, ""), tokenAdmin, "", reasonHeader, reasonText)
-	if got.StatusCode != http.StatusOK || sum(c.held(t, convCtl, threadCtl, objectName, factKey)) != 0 {
+	if got.StatusCode != http.StatusOK || sum(c.held(t, convCtl, threadCtl, objectName)) != 0 {
 		t.Fatalf("an operator with a reason: %d", got.StatusCode)
 	}
 }
@@ -373,7 +364,7 @@ func TestOperatorUseOfAControlIsAudited(t *testing.T) {
 	auditLog = funcr.New(func(prefix, args string) { lines = append(lines, prefix+args) }, funcr.Options{})
 	t.Cleanup(func() { auditLog = prev })
 	c := newControlSetup(t)
-	c.seed(t, tokenAlice, convCtl, threadCtl, objectName, factKey, true)
+	c.seed(t, tokenAlice, convCtl, threadCtl, objectName, true)
 	do(t, http.MethodPost, c.conversationPath(convCtl, "/pause"), tokenAlice, "")
 	do(t, http.MethodPost, c.conversationPath(convCtl, "/pause"), tokenAdmin, "", reasonHeader, reasonText)
 	do(t, http.MethodDelete, c.conversationPath(convCtl, "?force=true"), tokenAdmin, "", reasonHeader, reasonText)
@@ -407,19 +398,19 @@ func TestAnAnonymousCrewDeletesAConversationAndReportsWhatItRemoved(t *testing.T
 
 func TestADeleteThatCannotClearAStoreSaysSoAndKeepsTheOwnerRecordToRepeatIt(t *testing.T) {
 	c := newControlSetup(t)
-	c.seed(t, tokenAlice, convCtl, threadCtl, objectName, factKey, false)
+	c.seed(t, tokenAlice, convCtl, threadCtl, objectName, false)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	report := newEraser(c.js, pilotScope(), convCtl).erase(ctx, []string{threadCtl})
+	report := newEraser(c.js, pilotScope(), convCtl).withStore(c.store).erase(ctx, []string{threadCtl})
 	if len(report.Failed) < 5 {
 		t.Fatalf("every store failed to answer, failed %v", report.Failed)
 	}
-	if held := c.held(t, convCtl, threadCtl, objectName, factKey); sum(held) < sum(fullyHeld) {
+	if held := c.held(t, convCtl, threadCtl, objectName); sum(held) < sum(fullyHeld) {
 		t.Fatalf("a delete that could not clear removed %v", held)
 	}
 	// The repeat, with the stores answering, finishes the job.
-	repeat := newEraser(c.js, pilotScope(), convCtl).erase(context.Background(), []string{threadCtl})
-	if len(repeat.Failed) != 0 || sum(c.held(t, convCtl, threadCtl, objectName, factKey)) != 0 {
+	repeat := newEraser(c.js, pilotScope(), convCtl).withStore(c.store).erase(context.Background(), []string{threadCtl})
+	if len(repeat.Failed) != 0 || sum(c.held(t, convCtl, threadCtl, objectName)) != 0 {
 		t.Fatalf("repeat %+v", repeat)
 	}
 }
@@ -437,22 +428,22 @@ func TestTheEraserCountsAndSkipsWhatIsNotThere(t *testing.T) {
 // widen a purge to the crew's other conversations.
 func TestAWildcardThreadInAHistoryNeverReachesAnotherConversation(t *testing.T) {
 	c := newControlSetup(t)
-	c.seed(t, tokenBob, convOther, threadOther, otherObject, otherFactKey, false)
-	c.seed(t, tokenAlice, convCtl, threadCtl, objectName, factKey, false)
+	c.seed(t, tokenBob, convOther, threadOther, otherObject, false)
+	c.seed(t, tokenAlice, convCtl, threadCtl, objectName, false)
 	for _, evil := range []string{">", "*", "x.y", "../" + threadOther} {
 		history, _ := json.Marshal(bus.ConversationHistory{LastAccessed: stamp, Turns: []bus.StoredTurn{
 			{ThreadID: evil, Query: "q", Response: "a", Timestamp: stamp}, {ThreadID: threadCtl, Timestamp: stamp}}})
 		if _, err := c.hist.Put(context.Background(), bus.ConversationHistoryKey("ns", "pilot", convCtl), history); err != nil {
 			t.Fatal(err)
 		}
-		report := newEraser(c.js, pilotScope(), convCtl).erase(context.Background(), []string{evil, threadCtl})
+		report := newEraser(c.js, pilotScope(), convCtl).withStore(c.store).erase(context.Background(), []string{evil, threadCtl})
 		if strings.Join(report.Threads, ",") != threadCtl {
 			t.Fatalf("thread %q was used: %v", evil, report.Threads)
 		}
-		if other := c.held(t, convOther, threadOther, otherObject, otherFactKey); !slices.Equal(other, fullyHeld) {
+		if other := c.held(t, convOther, threadOther, otherObject); !slices.Equal(other, fullyHeld) {
 			t.Fatalf("thread %q reached another conversation: %v", evil, other)
 		}
-		c.seed(t, tokenAlice, convCtl, threadCtl, objectName, factKey, false)
+		c.seed(t, tokenAlice, convCtl, threadCtl, objectName, false)
 	}
 }
 
@@ -460,7 +451,7 @@ func TestAWildcardThreadInAHistoryNeverReachesAnotherConversation(t *testing.T) 
 // repeat the delete; the other stores are cleared, and the repeat finishes the job.
 func TestADeleteWithOneStoreThatCannotBeClearedKeepsTheHistoryAndTheOwnerToRepeatIt(t *testing.T) {
 	c := withStores(t, newOwnedSetup(t, false), true)
-	c.seed(t, tokenAlice, convCtl, threadCtl, objectName, factKey, false)
+	c.seed(t, tokenAlice, convCtl, threadCtl, objectName, false)
 
 	resp := do(t, http.MethodDelete, c.conversationPath(convCtl, ""), tokenAlice, "")
 	var got bus.ConversationErasure
@@ -470,7 +461,7 @@ func TestADeleteWithOneStoreThatCannotBeClearedKeepsTheHistoryAndTheOwnerToRepea
 	if strings.Join(got.Failed, ",") != "coordinator log" || got.Deleted.History != 0 || got.Deleted.Owner != 0 {
 		t.Fatalf("report %+v", got)
 	}
-	held := c.held(t, convCtl, threadCtl, objectName, factKey)
+	held := c.held(t, convCtl, threadCtl, objectName)
 	if want := []int{1, 1, 0, 2, 0, 0, 0}; !slices.Equal(held, want) {
 		t.Fatalf("held %v, want %v: the other stores cleared, the history and owner kept", held, want)
 	}
@@ -484,7 +475,7 @@ func TestADeleteWithOneStoreThatCannotBeClearedKeepsTheHistoryAndTheOwnerToRepea
 // never opens the other crew's stream, log or workspace.
 func TestADeleteLeavesAnotherCrewsDataWithTheSameThreadId(t *testing.T) {
 	c := newControlSetup(t)
-	c.seed(t, tokenAlice, convCtl, threadCtl, objectName, factKey, false)
+	c.seed(t, tokenAlice, convCtl, threadCtl, objectName, false)
 	ctx := context.Background()
 	other := crewscope.Scope{Namespace: "ns", Crew: testOtherID}
 	publishOn(t, c.js, "kubemoot.discuss.ns.other.broadcast."+threadCtl, turnStart(threadCtl, "conv-x", "q"))
