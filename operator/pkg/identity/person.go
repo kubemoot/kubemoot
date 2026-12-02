@@ -27,19 +27,24 @@ import (
 
 // A person assertion is the Moot's door vouching, to the Moot's store, for the person a turn is
 // for. The agent's runtime only forwards it: a runtime that is compromised can replay an
-// assertion it was handed, for the person and the conversation it names and for a minute, but it
+// assertion it was handed, for the person and the conversation it names until the turn's deadline, but it
 // cannot name another person or conversation, because only the door holds the signing key. The
 // store accepts person memory from a runtime only with a valid one.
 //
-// The door signs {principal id, conversation id, namespace, expiry <= 60 s} with ES256 and a
+// The door signs {principal id, conversation id, namespace, expiry} with ES256 and a
 // per-Moot key the operator generates (PersonKeyPair) and publishes: the private half to the door,
-// the public half to the store.
+// the public half to the store. The expiry is the turn's own deadline, because a turn may run for
+// many minutes and its runtime writes person memory throughout; the assertion stays bound to one
+// person and one conversation, and no assertion may outlive PersonAssertionMaxLifetime.
 const (
 	// PersonAssertionType is the `typ` header of a person assertion, so it is never read as a hop
 	// assertion or a bearer token.
 	PersonAssertionType = "kubemoot-person+jwt"
-	// PersonAssertionLifetime is the longest a person assertion may live, from issue to expiry.
-	PersonAssertionLifetime = 60 * time.Second
+	// PersonAssertionMaxLifetime is the longest a person assertion may live, from issue to expiry:
+	// the ceiling of a turn (the discussion gateway's grant ceiling is the same value, and a test
+	// there keeps them equal). The signer sets the expiry to the turn's deadline within it, and the
+	// verifier refuses anything longer.
+	PersonAssertionMaxLifetime = 30 * time.Minute
 	// PersonAssertionAudience is the audience of every person assertion: the Moot's store.
 	PersonAssertionAudience = "kubemoot-moot-store"
 	// PersonAssertionHeader is the HTTP header a runtime forwards the assertion in.
@@ -154,21 +159,28 @@ func NewPersonSigner(privatePEM, namespace string, now func() time.Time) (*Perso
 }
 
 // Assert signs the assertion that principal is the person the turn of conversationID is for. It has
-// a fresh random id and lives PersonAssertionLifetime.
-func (s *PersonSigner) Assert(principal, conversationID string) (string, error) {
+// a fresh random id and ends at expires, the turn's deadline, which must be in the future and is
+// capped at PersonAssertionMaxLifetime from now.
+func (s *PersonSigner) Assert(principal, conversationID string, expires time.Time) (string, error) {
 	if principal == "" || conversationID == "" {
 		return "", errors.New("a person assertion names a person and a conversation")
+	}
+	if !expires.After(s.now()) {
+		return "", errors.New("a person assertion must end in the future")
 	}
 	id := make([]byte, 16)
 	if _, err := rand.Read(id); err != nil {
 		return "", err
 	}
 	now := s.now()
+	if latest := now.Add(PersonAssertionMaxLifetime); expires.After(latest) {
+		expires = latest
+	}
 	return josejwt.Signed(s.signer).Claims(personClaims{
 		Claims: josejwt.Claims{
 			Issuer: "kubemoot-door/" + s.namespace, Subject: principal, ID: hex.EncodeToString(id),
 			Audience: josejwt.Audience{PersonAssertionAudience},
-			IssuedAt: josejwt.NewNumericDate(now), Expiry: josejwt.NewNumericDate(now.Add(PersonAssertionLifetime)),
+			IssuedAt: josejwt.NewNumericDate(now), Expiry: josejwt.NewNumericDate(expires),
 		},
 		ConversationID: conversationID, Namespace: s.namespace,
 	}).Serialize()
@@ -241,7 +253,7 @@ func (v *PersonVerifier) Verify(token string) (PersonClaims, error) {
 		return PersonClaims{}, ErrPersonAssertion
 	case c.Namespace != v.namespace, !now.Before(c.Expiry.Time()):
 		return PersonClaims{}, ErrPersonAssertion
-	case c.Expiry.Time().Sub(c.IssuedAt.Time()) > PersonAssertionLifetime, c.IssuedAt.Time().After(now.Add(personSkew)):
+	case c.Expiry.Time().Sub(c.IssuedAt.Time()) > PersonAssertionMaxLifetime, c.IssuedAt.Time().After(now.Add(personSkew)):
 		return PersonClaims{}, ErrPersonAssertion
 	}
 	return PersonClaims{Principal: c.Subject, ConversationID: c.ConversationID, Namespace: c.Namespace}, nil

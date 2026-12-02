@@ -99,7 +99,8 @@ func devDoor() (*identity.PersonSigner, *identity.PersonVerifier, error) {
 // in for the door in a test of a caller. The real store has no such route.
 func devAssertion(signer *identity.PersonSigner) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		tok, err := signer.Assert(r.URL.Query().Get("principal"), r.URL.Query().Get("conversation"))
+		tok, err := signer.Assert(r.URL.Query().Get("principal"), r.URL.Query().Get("conversation"),
+			time.Now().Add(identity.PersonAssertionMaxLifetime))
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return

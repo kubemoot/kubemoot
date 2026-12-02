@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/kubemoot/kubemoot/operator/pkg/bus"
 	"github.com/kubemoot/kubemoot/operator/pkg/identity"
@@ -91,5 +92,39 @@ func TestNoAssertionWithoutASignerOrForAnAnonymousCaller(t *testing.T) {
 	}
 	if p := queued(t, o.js).Principal; p == nil || p.Kind != bus.PrincipalKindAnonymous || p.Assertion != "" {
 		t.Fatalf("an anonymous caller is no person: %+v", p)
+	}
+}
+
+func TestTheAssertionLastsAsLongAsTheTurnMayRun(t *testing.T) {
+	if turnDeadline != identity.PersonAssertionMaxLifetime {
+		t.Fatalf("the turn deadline %v and the verifier's cap %v must be one value", turnDeadline, identity.PersonAssertionMaxLifetime)
+	}
+	priv, pub, err := identity.PersonKeyPair()
+	if err != nil {
+		t.Fatal(err)
+	}
+	signer, err := identity.NewPersonSigner(priv, "ns", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := &Handler{persons: signer}
+	token := h.assertionFor(bus.Principal{ID: "alice", Kind: bus.PrincipalKindKubernetes}, "c1")
+	if token == "" {
+		t.Fatal("no assertion")
+	}
+	at := func(d time.Duration) *identity.PersonVerifier {
+		v, verr := identity.NewPersonVerifier([]string{pub}, "ns", func() time.Time { return time.Now().Add(d) })
+		if verr != nil {
+			t.Fatal(verr)
+		}
+		return v
+	}
+	for _, d := range []time.Duration{2 * time.Minute, 29 * time.Minute} {
+		if _, err := at(d).Verify(token); err != nil {
+			t.Errorf("a turn %v long still has its assertion: %v", d, err)
+		}
+	}
+	if _, err := at(turnDeadline + time.Minute).Verify(token); err == nil {
+		t.Error("an expired turn's assertion must be refused")
 	}
 }

@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	josejwt "github.com/go-jose/go-jose/v4/jwt"
 )
 
 const (
@@ -40,7 +42,7 @@ func personPairKeys(t *testing.T) (*PersonSigner, *PersonVerifier, string, strin
 
 func TestPersonAssertionRoundTrip(t *testing.T) {
 	s, v, _ := personPair(t)
-	tok, err := s.Assert(testWho, testConv)
+	tok, err := s.Assert(testWho, testConv, testNow.Add(time.Minute))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,12 +57,12 @@ func TestPersonAssertionRoundTrip(t *testing.T) {
 
 func TestPersonAssertionRefusals(t *testing.T) {
 	s, v, _, pub := personPairKeys(t)
-	tok, _ := s.Assert(testWho, testConv)
+	tok, _ := s.Assert(testWho, testConv, testNow.Add(time.Minute))
 	_, otherPub, _ := PersonKeyPair()
 	otherKey, _ := NewPersonVerifier([]string{otherPub}, testNS, func() time.Time { return testNow })
 	otherNS, _ := NewPersonVerifier([]string{pub}, "team-b", func() time.Time { return testNow })
 	late := *v
-	late.now = func() time.Time { return testNow.Add(PersonAssertionLifetime + personSkew + time.Second) }
+	late.now = func() time.Time { return testNow.Add(time.Minute + personSkew + time.Second) }
 	early := *v
 	early.now = func() time.Time { return testNow.Add(-time.Minute) }
 	parts := strings.Split(tok, ".")
@@ -101,7 +103,7 @@ func hopLookalike(t *testing.T) string {
 func TestPersonAssertionNeedsAPersonAndAConversation(t *testing.T) {
 	s, _, _ := personPair(t)
 	for _, c := range [][2]string{{"", testConv}, {testWho, ""}} {
-		if _, err := s.Assert(c[0], c[1]); err == nil {
+		if _, err := s.Assert(c[0], c[1], testNow.Add(time.Minute)); err == nil {
 			t.Errorf("%v must be refused", c)
 		}
 	}
@@ -130,4 +132,71 @@ func TestPersonKeyHelpers(t *testing.T) {
 	if _, err := NewPersonVerifier([]string{"nope"}, testNS, nil); err == nil {
 		t.Fatal("a verifier needs a key that parses")
 	}
+}
+
+func at(base time.Time, d time.Duration) func() time.Time { return func() time.Time { return base.Add(d) } }
+
+func TestPersonAssertionLastsUntilTheTurnsDeadline(t *testing.T) {
+	s, v, _ := personPair(t)
+	deadline := testNow.Add(PersonAssertionMaxLifetime)
+	tok, err := s.Assert(testWho, testConv, deadline)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range []time.Duration{10 * time.Minute, 29 * time.Minute} {
+		later := *v
+		later.now = at(testNow, d)
+		if got, err := later.Verify(tok); err != nil || got.Principal != testWho || got.ConversationID != testConv {
+			t.Errorf("a turn %v long must still write person memory: %v", d, err)
+		}
+	}
+	expired := *v
+	expired.now = at(testNow, PersonAssertionMaxLifetime+personSkew)
+	if _, err := expired.Verify(tok); !errors.Is(err, ErrPersonAssertion) {
+		t.Errorf("an assertion past the turn's deadline must be refused: %v", err)
+	}
+}
+
+func TestPersonAssertionDeadlineIsBoundedAndInTheFuture(t *testing.T) {
+	s, v, _ := personPair(t)
+	if _, err := s.Assert(testWho, testConv, testNow); err == nil {
+		t.Error("a deadline that is not in the future must be refused")
+	}
+	tok, err := s.Assert(testWho, testConv, testNow.Add(24*time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	capped := *v
+	capped.now = at(testNow, PersonAssertionMaxLifetime+personSkew+time.Second)
+	if _, err := capped.Verify(tok); !errors.Is(err, ErrPersonAssertion) {
+		t.Errorf("a long deadline is capped at the maximum lifetime: %v", err)
+	}
+}
+
+func TestVerifierRefusesALifetimeAboveTheCap(t *testing.T) {
+	s, v, _ := personPair(t)
+	long := forgeLong(t, s, testNow.Add(PersonAssertionMaxLifetime+time.Minute))
+	if _, err := v.Verify(long); !errors.Is(err, ErrPersonAssertion) {
+		t.Errorf("a lifetime above the cap must be refused: %v", err)
+	}
+	ok := forgeLong(t, s, testNow.Add(PersonAssertionMaxLifetime))
+	if _, err := v.Verify(ok); err != nil {
+		t.Errorf("a lifetime at the cap is accepted: %v", err)
+	}
+}
+
+// forgeLong signs an assertion directly, bypassing the signer's cap, as a holder of the key could.
+func forgeLong(t *testing.T, s *PersonSigner, expiry time.Time) string {
+	t.Helper()
+	tok, err := josejwt.Signed(s.signer).Claims(personClaims{
+		Claims: josejwt.Claims{
+			Issuer: "x", Subject: testWho, ID: "id", Audience: josejwt.Audience{PersonAssertionAudience},
+			IssuedAt: josejwt.NewNumericDate(testNow), Expiry: josejwt.NewNumericDate(expiry),
+		},
+		ConversationID: testConv, Namespace: testNS,
+	}).Serialize()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tok
 }
