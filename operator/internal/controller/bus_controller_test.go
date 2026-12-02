@@ -287,18 +287,7 @@ func TestAMootsStoreBindsTheAssetsTheOperatorMade(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	kp, _ := jwt.ParseDecoratedNKey(creds)
-	seed, _ := kp.Seed()
-	violations := make(chan string, 16)
-	nc, err := nats.Connect(b.srv.URL, nats.UserJWTAndSeed(tok, string(seed)),
-		nats.CustomInboxPrefix(mesh.MootStoreInboxPrefix), nats.ErrorHandler(func(_ *nats.Conn, _ *nats.Subscription, e error) {
-			violations <- e.Error()
-		}))
-	if err != nil {
-		t.Fatalf("the store credential connects: %v", err)
-	}
-	defer nc.Close()
-	js, _ := nc.JetStream(nats.MaxWait(time.Second))
+	js, violations := connectAsStore(t, b.srv.URL, tok, creds)
 	for _, bucket := range []string{"mootstore_conv", "mootstore_cfact_alpha"} {
 		if _, err = js.KeyValue(bucket); err != nil {
 			t.Errorf("the store binds %s: %v", bucket, err)
@@ -316,13 +305,39 @@ func TestAMootsStoreBindsTheAssetsTheOperatorMade(t *testing.T) {
 		t.Errorf("the store's read of a stream was refused: %s", v)
 	default:
 	}
-	if _, err = js.AddStream(&nats.StreamConfig{Name: "mootstore_fit_other", Subjects: []string{"mootstore.fit.other.>"}}); err == nil {
+	assertStoreCreatesNothing(t, js)
+}
+
+// connectAsStore connects with the store's credential and returns its JetStream context and the
+// permission violations the server reports on that connection.
+func connectAsStore(t *testing.T, url, tok string, creds []byte) (nats.JetStreamContext, chan string) {
+	t.Helper()
+	kp, _ := jwt.ParseDecoratedNKey(creds)
+	seed, _ := kp.Seed()
+	violations := make(chan string, 16)
+	nc, err := nats.Connect(url, nats.UserJWTAndSeed(tok, string(seed)),
+		nats.CustomInboxPrefix(mesh.MootStoreInboxPrefix), nats.ErrorHandler(func(_ *nats.Conn, _ *nats.Subscription, e error) {
+			violations <- e.Error()
+		}))
+	if err != nil {
+		t.Fatalf("the store credential connects: %v", err)
+	}
+	t.Cleanup(nc.Close)
+	js, _ := nc.JetStream(nats.MaxWait(time.Second))
+	return js, violations
+}
+
+// assertStoreCreatesNothing checks the store may not make a stream or bucket, nor reach the
+// namespace's owners bucket.
+func assertStoreCreatesNothing(t *testing.T, js nats.JetStreamContext) {
+	t.Helper()
+	if _, err := js.AddStream(&nats.StreamConfig{Name: "mootstore_fit_other", Subjects: []string{"mootstore.fit.other.>"}}); err == nil {
 		t.Error("the store created a stream")
 	}
-	if _, err = js.CreateKeyValue(&nats.KeyValueConfig{Bucket: "mootstore_extra"}); err == nil {
+	if _, err := js.CreateKeyValue(&nats.KeyValueConfig{Bucket: "mootstore_extra"}); err == nil {
 		t.Error("the store created a bucket")
 	}
-	if _, err = js.KeyValue("kubemoot_conversation_owners"); err == nil {
+	if _, err := js.KeyValue("kubemoot_conversation_owners"); err == nil {
 		t.Error("the store reached the namespace's owners bucket")
 	}
 }
@@ -338,7 +353,7 @@ func TestOnlyTheNATSBackendKeepsAStoreTheOperatorMakes(t *testing.T) {
 		"nats": {&kubemootv1alpha1.Moot{Spec: kubemootv1alpha1.MootSpec{
 			Store: &kubemootv1alpha1.MootStore{Backend: kubemootv1alpha1.MootStoreBackendNATS}}}, true},
 		"another backend": {&kubemootv1alpha1.Moot{Spec: kubemootv1alpha1.MootSpec{
-			Store: &kubemootv1alpha1.MootStore{Backend: "postgres"}}}, false},
+			Store: &kubemootv1alpha1.MootStore{Backend: "another"}}}, false},
 	}
 	for name, c := range cases {
 		if got := mootKeepsStore(c.moot); got != c.want {
