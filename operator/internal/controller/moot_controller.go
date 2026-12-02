@@ -75,6 +75,9 @@ type MootReconciler struct {
 	// Bus is where the bus reconciler records the state of each namespace's account; the Moot's
 	// status.bus and Bus condition follow it. Nil leaves the Bus condition at NotYetWired.
 	Bus *BusStates
+	// MemoryStore is the Moot store, which the Moot's door is given the address of and a token to
+	// call. Nil gives the door none.
+	MemoryStore StoreEndpoint
 }
 
 // +kubebuilder:rbac:groups=kubemoot.ai,resources=moots,verbs=get;list;watch;update;patch

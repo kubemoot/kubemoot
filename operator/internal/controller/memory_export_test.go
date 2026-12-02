@@ -26,43 +26,44 @@ import (
 	"github.com/go-logr/logr/funcr"
 	authorizationv1 "k8s.io/api/authorization/v1"
 
-	"github.com/kubemoot/kubemoot/operator/pkg/crewmemory"
 	"github.com/kubemoot/kubemoot/operator/pkg/identity"
+	"github.com/kubemoot/kubemoot/operator/pkg/mootstore"
 )
 
 const credentialValue = "Authorization: Bearer abcdefgh12345678"
 
-type memReader map[string]string
-
-func (m memReader) ListKVKeys(string) ([]string, error) {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	return keys, nil
-}
-
-func (m memReader) GetKVEntry(_, key string) (crewmemory.Entry, error) {
-	return crewmemory.Entry{Value: []byte(m[key]), Revision: 3, Created: time.Date(2026, 11, 1, 9, 0, 0, 0, time.UTC)}, nil
-}
-
-type openerFunc func() (crewmemory.EntryReader, error)
-
-func (f openerFunc) OpenCrewMemory(string, string) (crewmemory.EntryReader, error) { return f() }
-
+// fakeOpener is a Moot store that serves namespace "ns" and answers an export with facts, or err.
 type fakeOpener struct {
-	reader crewmemory.EntryReader
-	err    error
+	facts []mootstore.Fact
+	err   error
+	// ns is the namespace the store serves; empty is "ns".
+	ns string
+	// asked records the scope of each export: kind and ref.
+	asked *[][2]string
 }
 
-func (f fakeOpener) OpenCrewMemory(string, string) (crewmemory.EntryReader, error) {
-	return f.reader, f.err
+func (f fakeOpener) Namespace() string {
+	if f.ns != "" {
+		return f.ns
+	}
+	return "ns"
 }
 
-func crewFacts() memReader {
-	return memReader{
-		"ns.c.hardware.gpu0": `{"value":"RTX 5090","learnedBy":"a"}`,
-		"ns.c.ops.login":     `{"value":"` + credentialValue + `","learnedBy":"a"}`,
+func (f fakeOpener) Export(_ context.Context, kind, ref string) ([]mootstore.Fact, error) {
+	if f.asked != nil {
+		*f.asked = append(*f.asked, [2]string{kind, ref})
+	}
+	return f.facts, f.err
+}
+
+// crewFacts is what the store exports for the crew: a plain fact and one that holds a credential.
+func crewFacts() []mootstore.Fact {
+	at := time.Date(2026, 11, 1, 9, 0, 0, 0, time.UTC)
+	return []mootstore.Fact{
+		{ID: "hardware/gpu0", Text: "RTX 5090", CreatedAt: at, UpdatedAt: at,
+			Attributes: map[string]string{"topic": "hardware", "key": "gpu0", "learnedBy": "a"}},
+		{ID: "ops/login", Text: credentialValue, CreatedAt: at, UpdatedAt: at,
+			Attributes: map[string]string{"topic": "ops", "key": "login", "learnedBy": "a"}},
 	}
 }
 
@@ -97,7 +98,7 @@ func (f fakeAuth) Allowed(context.Context, *identity.Identity, authorizationv1.R
 
 const goodToken = "dashboard-token"
 
-func serverWith(memory memoryOpener) *ReportServer {
+func serverWith(memory MemoryExporter) *ReportServer {
 	return &ReportServer{Memory: memory, Auth: fakeAuth{allowed: goodToken}}
 }
 
@@ -130,7 +131,7 @@ func zipNames(t *testing.T, body []byte) []string {
 }
 
 func TestMemoryExportServesTheScreenedZip(t *testing.T) {
-	rec := asDashboard(serverWith(fakeOpener{reader: crewFacts()}), "")
+	rec := asDashboard(serverWith(fakeOpener{facts: crewFacts()}), "")
 	if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "application/zip" {
 		t.Fatalf("status = %d, type = %q", rec.Code, rec.Header().Get("Content-Type"))
 	}
@@ -144,7 +145,7 @@ func TestMemoryExportServesTheScreenedZip(t *testing.T) {
 
 func TestMemoryExportRefusesAnUnscreenedRequestWhateverTheValue(t *testing.T) {
 	for _, q := range []string{"?allowUnscreened=true", "?allowUnscreened=false", "?allowUnscreened=", "?report=true&allowUnscreened=true"} {
-		rec := asDashboard(serverWith(fakeOpener{reader: crewFacts()}), q)
+		rec := asDashboard(serverWith(fakeOpener{facts: crewFacts()}), q)
 		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "kmctl") {
 			t.Errorf("%s: status = %d, body = %q, want 400 pointing to kmctl", q, rec.Code, rec.Body.String())
 		}
@@ -152,7 +153,7 @@ func TestMemoryExportRefusesAnUnscreenedRequestWhateverTheValue(t *testing.T) {
 }
 
 func TestMemoryExportReportNamesWhatWasLeftOutNeverTheText(t *testing.T) {
-	rec := asDashboard(serverWith(fakeOpener{reader: crewFacts()}), "?report=true")
+	rec := asDashboard(serverWith(fakeOpener{facts: crewFacts()}), "?report=true")
 	var report MemoryExportReport
 	if err := json.Unmarshal(rec.Body.Bytes(), &report); err != nil {
 		t.Fatal(err)
@@ -166,7 +167,7 @@ func TestMemoryExportReportNamesWhatWasLeftOutNeverTheText(t *testing.T) {
 }
 
 func TestMemoryExportRefusesACallerWithoutAccess(t *testing.T) {
-	s := serverWith(fakeOpener{reader: crewFacts()})
+	s := serverWith(fakeOpener{facts: crewFacts()})
 	cases := map[string]struct {
 		header []string
 		want   int
@@ -188,33 +189,25 @@ func TestMemoryExportRefusesACallerWithoutAccess(t *testing.T) {
 }
 
 func TestMemoryExportDoesNotReadMemoryBeforeTheCallerIsChecked(t *testing.T) {
-	opened := false
-	s := serverWith(openerFunc(func() (crewmemory.EntryReader, error) { opened = true; return crewFacts(), nil }))
+	var asked [][2]string
+	s := serverWith(fakeOpener{facts: crewFacts(), asked: &asked})
 	getExport(s, "")
-	if opened {
-		t.Error("the memory store was opened for an unauthenticated caller")
+	if len(asked) != 0 {
+		t.Error("the memory store was asked for an unauthenticated caller")
 	}
 }
 
 func TestMemoryExportFailsClosed(t *testing.T) {
 	cases := map[string]*ReportServer{
-		"no authorizer":             {Memory: fakeOpener{reader: crewFacts()}},
+		"no authorizer":             {Memory: fakeOpener{facts: crewFacts()}},
 		"no memory store":           {Auth: fakeAuth{allowed: goodToken}},
-		"access review unavailable": {Memory: fakeOpener{reader: crewFacts()}, Auth: fakeAuth{err: errors.New("apiserver down")}},
+		"access review unavailable": {Memory: fakeOpener{facts: crewFacts()}, Auth: fakeAuth{err: errors.New("apiserver down")}},
 	}
 	for name, s := range cases {
 		if rec := asDashboard(s, ""); rec.Code != http.StatusServiceUnavailable {
 			t.Errorf("%s: status = %d, want 503", name, rec.Code)
 		}
 	}
-}
-
-// failingEntry lists the key of a fact whose key holds a credential and fails reading it
-// with an error that carries that key, as natskv and ReadFacts wrap one.
-type failingEntry struct{ memReader }
-
-func (failingEntry) GetKVEntry(_, key string) (crewmemory.Entry, error) {
-	return crewmemory.Entry{}, fmt.Errorf("read %s: server went away", key)
 }
 
 func TestMemoryExportErrorsCarryNoKeyToTheClientOrTheLog(t *testing.T) {
@@ -224,20 +217,14 @@ func TestMemoryExportErrorsCarryNoKeyToTheClientOrTheLog(t *testing.T) {
 	exportLog = funcr.New(func(prefix, args string) { logged.WriteString(prefix + args + "\n") }, funcr.Options{})
 	defer func() { exportLog = saved }()
 
-	reader := failingEntry{memReader{"ns.c.ops." + keySecret: `{"value":"x","learnedBy":"a"}`}}
-	opens := map[string]memoryOpener{
-		"reading a fact fails":    fakeOpener{reader: reader},
-		"opening the store fails": fakeOpener{err: fmt.Errorf("bucket for key %s: down", keySecret)},
-	}
-	for name, opener := range opens {
-		for _, q := range []string{"", "?report=true"} {
-			rec := asDashboard(serverWith(opener), q)
-			if rec.Code < 500 {
-				t.Fatalf("%s%s: status = %d, want a server error", name, q, rec.Code)
-			}
-			if body := rec.Body.String(); strings.Contains(body, keySecret) || strings.Contains(body, "server went away") {
-				t.Errorf("%s%s: the body carries the cause: %q", name, q, body)
-			}
+	opener := fakeOpener{err: fmt.Errorf("fact %s: server went away", keySecret)}
+	for _, q := range []string{"", "?report=true"} {
+		rec := asDashboard(serverWith(opener), q)
+		if rec.Code < 500 {
+			t.Fatalf("%s: status = %d, want a server error", q, rec.Code)
+		}
+		if body := rec.Body.String(); strings.Contains(body, keySecret) || strings.Contains(body, "server went away") {
+			t.Errorf("%s: the body carries the cause: %q", q, body)
 		}
 	}
 	if !strings.Contains(logged.String(), "crew memory") {
@@ -255,11 +242,68 @@ func TestMemoryExportReportsAnUnreachableStore(t *testing.T) {
 }
 
 func TestMemoryExportRejectsAnInvalidScope(t *testing.T) {
-	s := serverWith(fakeOpener{reader: crewFacts()})
+	s := serverWith(fakeOpener{facts: crewFacts()})
 	mux := s.routes()
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/memory-export/n.s/c", nil))
 	if rec.Code != http.StatusBadRequest {
 		t.Errorf("status = %d, want 400", rec.Code)
+	}
+}
+
+func TestMemoryExportAsksTheStoreForTheScopeTheRequestNames(t *testing.T) {
+	for name, tc := range map[string]struct {
+		query string
+		want  [2]string
+	}{
+		"the crew by default": {"", [2]string{"crew", "c"}},
+		"the crew by name":    {"?scope=crew", [2]string{"crew", "c"}},
+		"the Moot":            {"?scope=moot", [2]string{"moot", ""}},
+	} {
+		var asked [][2]string
+		query := "?report=true"
+		if tc.query != "" {
+			query = tc.query + "&report=true"
+		}
+		rec := asDashboard(serverWith(fakeOpener{facts: crewFacts(), asked: &asked}), query)
+		if rec.Code != http.StatusOK || len(asked) != 1 || asked[0] != tc.want {
+			t.Errorf("%s: status %d, asked %v, want %v", name, rec.Code, asked, tc.want)
+			continue
+		}
+		var report MemoryExportReport
+		if err := json.Unmarshal(rec.Body.Bytes(), &report); err != nil || report.Scope != tc.want[0] || report.Crew != tc.want[1] {
+			t.Errorf("%s: report %+v (%v)", name, report, err)
+		}
+	}
+}
+
+func TestMemoryExportRefusesAPersonsScopeAndAnyOtherScope(t *testing.T) {
+	var asked [][2]string
+	s := serverWith(fakeOpener{facts: crewFacts(), asked: &asked})
+	for _, q := range []string{"?scope=person", "?scope=person&ref=p1", "?scope=other"} {
+		if rec := asDashboard(s, q); rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "door") {
+			t.Errorf("%s: status %d, body %q, want 400 pointing to the door", q, rec.Code, rec.Body.String())
+		}
+	}
+	if len(asked) != 0 {
+		t.Errorf("the store was asked for %v", asked)
+	}
+}
+
+func TestMemoryExportOfAnotherNamespaceThanTheStoreServesIsUnavailable(t *testing.T) {
+	s := serverWith(otherNamespaceStore{})
+	if rec := asDashboard(s, ""); rec.Code != http.StatusServiceUnavailable {
+		t.Errorf("status = %d, want 503", rec.Code)
+	}
+}
+
+type otherNamespaceStore struct{ fakeOpener }
+
+func (otherNamespaceStore) Namespace() string { return "elsewhere" }
+
+func TestTheMootsExportIsNamedForTheMoot(t *testing.T) {
+	rec := asDashboard(serverWith(fakeOpener{facts: crewFacts()}), "?scope=moot")
+	if got := rec.Header().Get("Content-Disposition"); !strings.Contains(got, "moot-memory-ompi.zip") {
+		t.Errorf("Content-Disposition = %q", got)
 	}
 }

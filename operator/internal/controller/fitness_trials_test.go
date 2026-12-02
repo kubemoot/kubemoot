@@ -21,9 +21,11 @@ type fakePurger struct {
 	err      error
 }
 
-func (p *fakePurger) PurgeKVPrefix(_, prefix string) (int, error) {
-	p.prefixes = append(p.prefixes, prefix)
-	return 1, p.err
+func (p *fakePurger) Namespace() string { return testCrewTest }
+
+func (p *fakePurger) EraseCrew(_ context.Context, crew string) error {
+	p.prefixes = append(p.prefixes, crew)
+	return p.err
 }
 
 func trialSuite(iterations int32) *kubemootv1alpha1.CrewFitnessSuite {
@@ -37,11 +39,11 @@ func trialSuite(iterations int32) *kubemootv1alpha1.CrewFitnessSuite {
 	}
 }
 
-func trialReconciler(t *testing.T, p memoryPurger) (*CrewFitnessSuiteReconciler, client.Client) {
+func trialReconciler(t *testing.T, p MemoryPurger) (*CrewFitnessSuiteReconciler, client.Client) {
 	t.Helper()
 	scheme := reapScheme(t)
 	cli := fake.NewClientBuilder().WithScheme(scheme).Build()
-	return &CrewFitnessSuiteReconciler{Client: cli, Scheme: scheme, memory: p}, cli
+	return &CrewFitnessSuiteReconciler{Client: cli, Scheme: scheme, MemoryStore: p}, cli
 }
 
 func TestTrialIsolationDefaultsToPerTrial(t *testing.T) {
@@ -101,7 +103,7 @@ func TestScheduleBatchPurgesBeforeEachTrialAndRunsOne(t *testing.T) {
 	if err := cli.List(context.Background(), &list); err != nil || len(list.Items) != 1 {
 		t.Fatalf("one trial at a time: got %d children (err %v)", len(list.Items), err)
 	}
-	if len(p.prefixes) != 1 || !strings.Contains(p.prefixes[0], testCrewName) {
+	if len(p.prefixes) != 1 || p.prefixes[0] != testCrewName {
 		t.Fatalf("expected one purge of the crew's memory before the trial, got %v", p.prefixes)
 	}
 	// A trial in flight blocks the next one, and no purge happens meanwhile.
@@ -123,10 +125,10 @@ func TestScheduleBatchPurgesBeforeEachTrialAndRunsOne(t *testing.T) {
 }
 
 func TestScheduleBatchDoesNotCreateTrialWhenPurgeFails(t *testing.T) {
-	p := &fakePurger{err: errors.New("bus down")}
+	p := &fakePurger{err: errors.New("store down")}
 	r, cli := trialReconciler(t, p)
 	err := r.scheduleBatch(context.Background(), trialSuite(2), nil, 0)
-	if err == nil || !strings.Contains(err.Error(), "bus down") {
+	if err == nil || !strings.Contains(err.Error(), "store down") {
 		t.Fatalf("want the purge error, got %v", err)
 	}
 	var list kubemootv1alpha1.CrewFitnessList
@@ -152,10 +154,10 @@ func TestScheduleBatchPerSuiteNeverPurges(t *testing.T) {
 	}
 }
 
-func TestPurgeBeforeTrialWithoutBusIsSkipped(t *testing.T) {
+func TestPurgeBeforeTrialWithoutAStoreIsSkipped(t *testing.T) {
 	r, _ := trialReconciler(t, nil)
-	if err := r.purgeBeforeTrial(trialSuite(2)); err != nil {
-		t.Fatalf("no bus: the condition reports it, the suite still runs: %v", err)
+	if err := r.purgeBeforeTrial(context.Background(), trialSuite(2)); err != nil {
+		t.Fatalf("no store: the condition reports it, the suite still runs: %v", err)
 	}
 }
 
@@ -163,7 +165,7 @@ func TestTrialsIndependentCondition(t *testing.T) {
 	cases := []struct {
 		name   string
 		mutate func(*kubemootv1alpha1.CrewFitnessSuite)
-		purger memoryPurger
+		purger MemoryPurger
 		status metav1.ConditionStatus
 		reason string
 	}{
@@ -173,10 +175,10 @@ func TestTrialsIndependentCondition(t *testing.T) {
 		}, &fakePurger{}, metav1.ConditionFalse, reasonSharedMemory},
 		{"purge off", func(s *kubemootv1alpha1.CrewFitnessSuite) { s.Spec.PurgeMemory = ptr.To(false) },
 			&fakePurger{}, metav1.ConditionFalse, reasonPurgeDisabled},
-		{"no bus", func(*kubemootv1alpha1.CrewFitnessSuite) {}, nil, metav1.ConditionFalse, reasonNoMemoryStore},
+		{"no store", func(*kubemootv1alpha1.CrewFitnessSuite) {}, nil, metav1.ConditionFalse, reasonNoMemoryStore},
 	}
 	for _, c := range cases {
-		r := &CrewFitnessSuiteReconciler{memory: c.purger}
+		r := &CrewFitnessSuiteReconciler{MemoryStore: c.purger}
 		suite := trialSuite(2)
 		c.mutate(suite)
 		r.recordTrialIsolation(suite)
@@ -188,7 +190,7 @@ func TestTrialsIndependentCondition(t *testing.T) {
 }
 
 func TestTrialsIndependentConditionSaysConcurrencyIgnored(t *testing.T) {
-	r := &CrewFitnessSuiteReconciler{memory: &fakePurger{}}
+	r := &CrewFitnessSuiteReconciler{MemoryStore: &fakePurger{}}
 	suite := trialSuite(2)
 	suite.Spec.Concurrency = 3
 	got := r.trialsIndependentCondition(suite)
@@ -223,7 +225,7 @@ func TestAdvanceRunningDoesNotPurgeWhileATrialRunsUnseenByTheCache(t *testing.T)
 	live.Status.Phase = kubemootv1alpha1.CrewFitnessPhaseRunning
 	base := fake.NewClientBuilder().WithScheme(scheme).WithObjects(suite, live).
 		WithStatusSubresource(&kubemootv1alpha1.CrewFitnessSuite{}).Build()
-	r := &CrewFitnessSuiteReconciler{Client: staleCacheClient(base), APIReader: base, Scheme: scheme, memory: p}
+	r := &CrewFitnessSuiteReconciler{Client: staleCacheClient(base), APIReader: base, Scheme: scheme, MemoryStore: p}
 
 	if _, err := r.advanceRunning(context.Background(), suite); err != nil {
 		t.Fatalf("advanceRunning: %v", err)
@@ -239,14 +241,14 @@ func TestAdvanceRunningDoesNotPurgeWhileATrialRunsUnseenByTheCache(t *testing.T)
 }
 
 func TestAdvanceRunningRecordsAFailedClearOnTheCondition(t *testing.T) {
-	p := &fakePurger{err: errors.New("bus down")}
+	p := &fakePurger{err: errors.New("store down")}
 	scheme := reapScheme(t)
 	suite := trialSuite(2)
 	suite.Status.Phase = kubemootv1alpha1.CrewFitnessSuitePhaseRunning
 	suite.Status.IterationsTotal = 2
 	base := fake.NewClientBuilder().WithScheme(scheme).WithObjects(suite).
 		WithStatusSubresource(&kubemootv1alpha1.CrewFitnessSuite{}).Build()
-	r := &CrewFitnessSuiteReconciler{Client: base, APIReader: base, Scheme: scheme, memory: p}
+	r := &CrewFitnessSuiteReconciler{Client: base, APIReader: base, Scheme: scheme, MemoryStore: p}
 
 	if _, err := r.advanceRunning(context.Background(), suite); err == nil {
 		t.Fatal("a failed clear must be retried")
@@ -256,7 +258,7 @@ func TestAdvanceRunningRecordsAFailedClearOnTheCondition(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := meta.FindStatusCondition(got.Status.Conditions, kubemootv1alpha1.ConditionTrialsIndependent)
-	if c == nil || c.Status != metav1.ConditionFalse || c.Reason != reasonPurgeFailed || !strings.Contains(c.Message, "bus down") {
+	if c == nil || c.Status != metav1.ConditionFalse || c.Reason != reasonPurgeFailed || !strings.Contains(c.Message, "store down") {
 		t.Fatalf("condition = %+v", c)
 	}
 

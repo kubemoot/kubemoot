@@ -17,16 +17,12 @@ import (
 	"time"
 
 	"github.com/kubemoot/kubemoot/operator/pkg/bus"
-	"github.com/kubemoot/kubemoot/operator/pkg/crewmemory"
 	"github.com/kubemoot/kubemoot/operator/pkg/crewscope"
 )
 
-// ConversationsBucket, MemoryBucket, DiscussStream, CoordinatorStream and RequestStream are the stores
+// ConversationsBucket, DiscussStream, CoordinatorStream and RequestStream are the stores
 // a crew's data lives in: each crew's own, in its namespace's account.
 func ConversationsBucket(crew string) string { return bus.ConversationsBucket(crew) }
-
-// MemoryBucket is the crew's memory bucket.
-func MemoryBucket(crew string) string { return crewmemory.BucketOf(crew) }
 
 // DiscussStream is the crew's discussion stream.
 func DiscussStream(crew string) string { return bus.DiscussStream(crew) }
@@ -57,7 +53,6 @@ type Store interface {
 // Removed counts what one run removed.
 type Removed struct {
 	Conversations int
-	Memory        int
 	Other         int
 }
 
@@ -73,7 +68,8 @@ type Cleaner struct {
 	Now   func() time.Time
 }
 
-// Run removes the crew's expired conversations, facts and messages. Each kind is tried
+// Run removes the crew's expired conversations and messages. Memory is not here: the Moot store expires
+// its own facts. Each kind is tried
 // even when another fails; every failure is returned together with what was removed.
 // Only keys under the crew's own prefix and subjects are touched.
 func (c *Cleaner) Run(scope crewscope.Scope, p Policy) (Removed, error) {
@@ -98,21 +94,6 @@ func (c *Cleaner) Run(scope crewscope.Scope, p Policy) (Removed, error) {
 		_, err = c.expireOrphanOwners(scope, cutoff)
 		errs = appendErr(errs, err)
 	}
-	if !p.Memory.IsNever() && p.Memory.IsSet() {
-		// Crew facts only: a person's facts keep their own window, however the crew's is set.
-		cutoff := now.Add(-p.Memory.Value())
-		out.Memory, err = c.expireKVWhere(MemoryBucket(scope.Crew), scope.MemoryPrefix(), func(e KVEntry) bool {
-			return !scope.IsPersonMemoryKey(e.Key) && e.Written.Before(cutoff)
-		})
-		errs = appendErr(errs, err)
-	}
-	// A fact about a person is kept for its own window when the installer opted in, and
-	// removed whenever it did not: the sweep backs up the reconcile that clears person memory
-	// when the opt-in is turned off, which an agent that has not yet restarted can outrun.
-	var n int
-	n, err = c.expirePersonMemory(scope, p.PersonMemory, now)
-	out.Memory += n
-	errs = appendErr(errs, err)
 	if p.Other > 0 {
 		out.Other, err = c.expireStreams(scope, now.Add(-p.Other))
 		errs = appendErr(errs, err)
@@ -125,16 +106,6 @@ func appendErr(errs []error, err error) []error {
 		return append(errs, err)
 	}
 	return errs
-}
-
-// expirePersonMemory deletes the crew's person-scope facts last written more than window ago,
-// or all of them when window is zero (the crew keeps none). Crew-scope facts are left to the
-// crew's memory window.
-func (c *Cleaner) expirePersonMemory(scope crewscope.Scope, window time.Duration, now time.Time) (int, error) {
-	cutoff := now.Add(-window)
-	return c.expireKVWhere(MemoryBucket(scope.Crew), scope.MemoryPrefix(), func(e KVEntry) bool {
-		return scope.IsPersonMemoryKey(e.Key) && (window <= 0 || e.Written.Before(cutoff))
-	})
 }
 
 // expireOrphanOwners deletes the owner records of the namespace last written before the cutoff

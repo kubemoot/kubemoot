@@ -11,6 +11,7 @@ You may obtain a copy of the License at
 package controller
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -22,12 +23,18 @@ import (
 	"github.com/kubemoot/kubemoot/operator/pkg/crewmemory"
 	"github.com/kubemoot/kubemoot/operator/pkg/crewmemory/ompi"
 	"github.com/kubemoot/kubemoot/operator/pkg/crewscope"
+	"github.com/kubemoot/kubemoot/operator/pkg/mootstore"
 	"github.com/kubemoot/kubemoot/operator/pkg/secretscreen"
 )
 
-// memoryOpener opens a read-only reader of the crew memory store.
-type memoryOpener interface {
-	OpenCrewMemory(namespace, crew string) (crewmemory.EntryReader, error)
+// MemoryExporter exports one scope of the Moot's memory from the Moot store. The Moot store client is
+// one. The operator may export the Moot's scope and a crew's, never a person's: a person's export
+// is the door's, which has authenticated that person.
+type MemoryExporter interface {
+	// Namespace is the Moot's namespace the store serves.
+	Namespace() string
+	// Export returns every live fact of one scope.
+	Export(ctx context.Context, kind, ref string) ([]mootstore.Fact, error)
 }
 
 // LeftOutEntry is one entry an export did not include: its key, or an opaque id
@@ -39,32 +46,33 @@ type LeftOutEntry struct {
 }
 
 // MemoryExportReport is the selection report of one export: how many memory
-// objects it holds and which entries were left out.
+// objects it holds and which entries were left out. Crew is empty for the Moot's scope.
 type MemoryExportReport struct {
 	Namespace string         `json:"namespace"`
+	Scope     string         `json:"scope"`
 	Crew      string         `json:"crew"`
 	Memories  int            `json:"memories"`
 	LeftOut   []LeftOutEntry `json:"leftOut"`
 }
 
 // memoryExportReport summarizes an export for display.
-func memoryExportReport(scope crewscope.Scope, exp ompi.Export) MemoryExportReport {
+func memoryExportReport(scope crewscope.Scope, kind string, exp ompi.Export) MemoryExportReport {
 	left := make([]LeftOutEntry, 0, len(exp.Skipped))
 	for _, o := range exp.Skipped {
 		left = append(left, LeftOutEntry{Key: o.Key, Reason: o.Reason})
 	}
 	return MemoryExportReport{
-		Namespace: scope.Namespace, Crew: scope.Crew, Memories: len(exp.Memories), LeftOut: left,
+		Namespace: scope.Namespace, Scope: kind, Crew: scope.Crew, Memories: len(exp.Memories), LeftOut: left,
 	}
 }
 
-// serveMemoryExport answers GET /memory-export/{namespace}/{crew}: the crew's
-// memory as the same OMPI export ompi-export writes, as a zip, or with
-// report=true the selection report as JSON. The export is always screened: a
-// fact that holds a credential is left out, and a request for allowUnscreened is
-// refused. It holds the crew's facts only: a person's facts are personal data and leave
-// through ompi-export --person, which reads NATS directly, or a conversation export. It is served behind gate: the caller must present a bearer token
-// whose identity may get the Crew.
+// serveMemoryExport answers GET /memory-export/{namespace}/{crew}: one scope of the Moot's memory as
+// the same OMPI export kmctl writes, as a zip, or with report=true the selection report as JSON. The
+// scope is the crew's (the default, scope=crew) or the Moot's (scope=moot), which every crew of the
+// Moot shares. A person's scope is refused: it leaves through the door, for that person. The export
+// is always screened: a fact that holds a credential is left out, and a request for allowUnscreened
+// is refused. It is served behind gate: the caller must present a bearer token whose identity may get
+// the Crew.
 func (s *ReportServer) serveMemoryExport(w http.ResponseWriter, r *http.Request) {
 	scope, _ := crewscope.New(r.PathValue("namespace"), r.PathValue("crew")) // validated by memoryExportAccess
 	q := r.URL.Query()
@@ -72,16 +80,26 @@ func (s *ReportServer) serveMemoryExport(w http.ResponseWriter, r *http.Request)
 		http.Error(w, "an unscreened export is not available here; use kmctl", http.StatusBadRequest)
 		return
 	}
-	if s.Memory == nil {
+	kind, ok := exportScopeOf(q.Get("scope"))
+	if !ok {
+		http.Error(w, "scope is crew or moot; a person's memory is exported through the door", http.StatusBadRequest)
+		return
+	}
+	if s.Memory == nil || s.Memory.Namespace() != scope.Namespace {
 		http.Error(w, "crew memory export is not available", http.StatusServiceUnavailable)
 		return
 	}
-	reader, err := s.Memory.OpenCrewMemory(scope.Namespace, scope.Crew)
+	ref, exportScope := scope.Crew, scope
+	if kind == mootstore.ScopeMoot {
+		ref, exportScope = "", crewscope.Scope{Namespace: scope.Namespace}
+	}
+	facts, err := s.Memory.Export(r.Context(), kind, ref)
 	if err != nil {
 		failExport(w, scope, err, "crew memory is not reachable", http.StatusBadGateway)
 		return
 	}
-	exp, files, err := ompi.ExportFiles(reader, scope, false, ompi.Options{ExportedAt: time.Now()})
+	res := crewmemory.FromStore(scope.Namespace, kind, ref, facts)
+	exp, files, err := ompi.ExportFiles(res, exportScope, false, ompi.Options{ExportedAt: time.Now()})
 	if err != nil {
 		failExport(w, scope, err, "crew memory export failed", http.StatusInternalServerError)
 		return
@@ -89,10 +107,21 @@ func (s *ReportServer) serveMemoryExport(w http.ResponseWriter, r *http.Request)
 	w.Header().Set("Cache-Control", "no-store")
 	if q.Get("report") == valueTrue {
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(memoryExportReport(scope, exp))
+		_ = json.NewEncoder(w).Encode(memoryExportReport(exportScope, kind, exp))
 		return
 	}
-	writeMemoryExportZip(w, scope, files)
+	writeMemoryExportZip(w, exportScope, files)
+}
+
+// exportScopeOf is the scope a request names; empty is the crew's. A person's scope is not on offer.
+func exportScopeOf(param string) (string, bool) {
+	switch param {
+	case "", mootstore.ScopeCrew:
+		return mootstore.ScopeCrew, true
+	case mootstore.ScopeMoot:
+		return mootstore.ScopeMoot, true
+	}
+	return "", false
 }
 
 // writeMemoryExportZip answers with the export files as a zip download.
@@ -103,7 +132,11 @@ func writeMemoryExportZip(w http.ResponseWriter, scope crewscope.Scope, files ma
 		return
 	}
 	w.Header().Set("Content-Type", "application/zip")
-	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%s-memory-ompi.zip", scope.Crew))
+	name := scope.Crew
+	if name == "" {
+		name = "moot"
+	}
+	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%s-memory-ompi.zip", name))
 	_, _ = w.Write(archive)
 }
 

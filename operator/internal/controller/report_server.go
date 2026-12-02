@@ -385,8 +385,9 @@ func buildSuiteReport(ctx context.Context, c client.Client, store objectStore, s
 type ReportServer struct {
 	Client client.Client
 	Pool   *kubemootnats.Pool
-	// Memory opens the crew memory store for the memory export; nil answers 503.
-	Memory memoryOpener
+	// Memory is the Moot store client for the memory export; nil, or a store that serves another
+	// namespace, answers 503.
+	Memory MemoryExporter
 	// Conversations builds the conversation export; nil answers 503.
 	Conversations conversationOpener
 	// Owners reads who owns a conversation, for the export of a crew that verifies callers;

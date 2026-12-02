@@ -77,8 +77,8 @@ type CrewFitnessSuiteReconciler struct {
 	// smokeClient replaces the default client the tool smoke calls the crew
 	// gateway with, so a test never depends on cluster DNS.
 	smokeClient *http.Client
-	// memory replaces the crew's namespace account as the crew-memory purger in tests.
-	memory memoryPurger
+	// MemoryStore is the Moot store client that clears a crew's memory before a trial. Nil clears nothing.
+	MemoryStore MemoryPurger
 	// OperatorVersion is the operator's build version, recorded in a run's realm.
 	OperatorVersion string
 	// ConfigCache supplies the cluster default time scale. Nil means no default.
@@ -474,7 +474,7 @@ func (r *CrewFitnessSuiteReconciler) scheduleBatch(ctx context.Context, suite *k
 		if next == nil {
 			return nil // nothing left to schedule
 		}
-		if err := r.purgeBeforeTrial(suite); err != nil {
+		if err := r.purgeBeforeTrial(ctx, suite); err != nil {
 			return err
 		}
 		if err := r.createIterationCR(ctx, suite, next); err != nil {

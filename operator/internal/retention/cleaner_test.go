@@ -45,15 +45,12 @@ func newFakeStore() *fakeStore {
 // "<base>_<crew>", and these tests are about what is removed, not which crew's bucket held it.
 const (
 	convBucket = "conversations"
-	memBucket  = "memory"
 )
 
 func kind(bucket string) string {
 	switch {
 	case strings.HasPrefix(bucket, "kubemoot_conversations_"):
 		return convBucket
-	case strings.HasPrefix(bucket, "kubemoot_crew_memory_"):
-		return memBucket
 	}
 	return bucket
 }
@@ -148,39 +145,9 @@ func TestCleanRemovesExpiredConversationsAndKeepsTheRest(t *testing.T) {
 	}
 }
 
-func TestCleanMemoryUnusedGoesUsedStaysNeverKeepsAll(t *testing.T) {
-	facts := func() []KVEntry {
-		return []KVEntry{
-			{"ns.crew.topic.unused", ago(91 * day)},
-			{"ns.crew.topic.used", ago(2 * day)},
-			{"ns.other.topic.unused", ago(500 * day)},
-		}
-	}
-	s := newFakeStore()
-	s.kv[memBucket] = facts()
-	got, err := cleaner(s).Run(scope, Policy{Memory: Of(90 * day)})
-	if err != nil || got.Memory != 1 {
-		t.Fatalf("removed %d %v, want 1", got.Memory, err)
-	}
-	if g := strings.Join(s.keys(memBucket), ","); g != "ns.crew.topic.used,ns.other.topic.unused" {
-		t.Errorf("left %s", g)
-	}
-
-	s = newFakeStore()
-	s.kv[memBucket] = facts()
-	got, err = cleaner(s).Run(scope, Policy{Memory: Forever})
-	if err != nil || got.Memory != 0 || len(s.kv[memBucket]) != 3 {
-		t.Errorf("never keeps every fact: %+v %v %v", got, err, s.keys(memBucket))
-	}
-	if len(s.deleted) != 0 {
-		t.Error("never must not delete")
-	}
-}
-
 func TestCleanLeavesKindsWithoutAPolicy(t *testing.T) {
 	s := newFakeStore()
 	s.kv[convBucket] = []KVEntry{{keyConvOld, ago(900 * day)}}
-	s.kv[memBucket] = []KVEntry{{"ns.crew.t.k", ago(900 * day)}}
 	got, err := cleaner(s).Run(scope, Policy{})
 	if err != nil || got != (Removed{}) || len(s.purged) != 0 || len(s.deleted) != 0 {
 		t.Errorf("an empty policy removes nothing: %+v %v", got, err)
@@ -213,13 +180,13 @@ func TestCleanStreamsOfTheCrewOnly(t *testing.T) {
 func TestCleanKeepsGoingAfterAFailureAndReportsIt(t *testing.T) {
 	s := newFakeStore()
 	s.failKV[convBucket] = errors.New("unreachable")
-	s.kv[memBucket] = []KVEntry{{"ns.crew.t.old", ago(200 * day)}}
-	got, err := cleaner(s).Run(scope, Policy{Conversations: 30 * day, Memory: Of(90 * day)})
+	s.messages["KUBEMOOT_DISCUSS_crew|kubemoot.discuss.ns.crew.>"] = []time.Time{ago(200 * day)}
+	got, err := cleaner(s).Run(scope, Policy{Conversations: 30 * day, Other: 90 * day})
 	if err == nil || !strings.Contains(err.Error(), "unreachable") {
 		t.Fatalf("the failure is reported: %v", err)
 	}
-	if got.Memory != 1 {
-		t.Errorf("memory still cleaned, removed %d", got.Memory)
+	if got.Other != 1 {
+		t.Errorf("messages still cleaned, removed %d", got.Other)
 	}
 }
 

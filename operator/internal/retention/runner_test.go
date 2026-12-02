@@ -13,6 +13,7 @@ package retention
 import (
 	"context"
 	"errors"
+	"github.com/kubemoot/kubemoot/operator/pkg/bus"
 	"testing"
 	"time"
 
@@ -59,7 +60,6 @@ func statusOf(t *testing.T, c client.Client, name string) *kubemootv1alpha1.Rete
 func TestPassRunsDueCrewAndRecordsWhatItRemoved(t *testing.T) {
 	s := newFakeStore()
 	s.kv[convBucket] = []KVEntry{{keyConvOld, ago(40 * day)}, {keyConvNew, ago(day)}}
-	s.kv[memBucket] = []KVEntry{{"ns.crew.t.stale", ago(100 * day)}}
 	r, c := runnerFor(t, s, epoch, crewCreated("crew", ago(200*day), defaulted()))
 	r.Pass(context.Background())
 
@@ -67,7 +67,7 @@ func TestPassRunsDueCrewAndRecordsWhatItRemoved(t *testing.T) {
 	if st == nil || st.LastRunTime == nil || !st.LastRunTime.Time.Equal(epoch) {
 		t.Fatalf("last run not recorded: %+v", st)
 	}
-	if st.Removed.Conversations != 1 || st.Removed.Memory != 1 || st.Removed.Other != 0 || st.Error != "" {
+	if st.Removed.Conversations != 1 || st.Removed.Other != 0 || st.Error != "" {
 		t.Errorf("removed counts: %+v", st)
 	}
 }
@@ -115,7 +115,7 @@ func TestPassSkipsInvalidUnsetAndDeletingCrews(t *testing.T) {
 
 func TestPassRecordsAFailureAndLeavesOtherCrewsRunning(t *testing.T) {
 	s := newFakeStore()
-	s.failKV[memBucket] = context.DeadlineExceeded
+	s.failKV[bus.ConversationOwnersBucket] = context.DeadlineExceeded
 	s.kv[convBucket] = []KVEntry{{"conv.ns.a.old", ago(40 * day)}, {"conv.ns.b.old", ago(40 * day)}}
 	r, c := runnerFor(t, s, epoch, crewCreated("a", ago(200*day), defaulted()), crewCreated("b", ago(200*day), defaulted()))
 	r.Pass(context.Background())

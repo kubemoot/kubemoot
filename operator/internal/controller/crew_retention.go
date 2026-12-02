@@ -52,19 +52,3 @@ func (r *CrewReconciler) reconcileRetention(crew *kubemootv1alpha1.Crew) {
 		r.Recorder.Eventf(crew, nil, corev1.EventTypeWarning, "Retention"+reason, "Reconcile", "%s", message)
 	}
 }
-
-// memoryTTLDays is the days after which an agent prunes an unused fact on read, from the
-// Crew's retention policy: 0 keeps every fact (never, or a policy that could not be read).
-func memoryTTLDays(crew *kubemootv1alpha1.Crew, current int32) int32 {
-	policy, err := retention.Resolve(crew)
-	if err != nil {
-		return 0
-	}
-	if !policy.Enforced() || !policy.Memory.IsSet() {
-		return current
-	}
-	if policy.Memory.IsNever() {
-		return 0
-	}
-	return policy.Memory.Days()
-}

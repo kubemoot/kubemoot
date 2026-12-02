@@ -45,6 +45,7 @@ import (
 	"github.com/kubemoot/kubemoot/operator/pkg/crewscope"
 	"github.com/kubemoot/kubemoot/operator/pkg/fitnessscript"
 	meshcontract "github.com/kubemoot/kubemoot/operator/pkg/mesh"
+	"github.com/kubemoot/kubemoot/operator/pkg/mootstore"
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
@@ -74,6 +75,10 @@ type AgentReconciler struct {
 	// NetPol applies the egress policy generated for an Agent that declares egress.
 	// Nil generates none.
 	NetPol *NetPolicySync
+	// MemoryStore is the Moot store. An agent of the Moot's namespace is given its address and a token
+	// to call it with, which is how a crew keeps memory. Nil, or a store that serves another namespace,
+	// gives the agent nothing, and the agent keeps no memory.
+	MemoryStore StoreEndpoint
 }
 
 // Phase names — the consent-3 archetype's phases. CrewSchedulingPolicy
@@ -812,6 +817,13 @@ func (r *AgentReconciler) buildDeployment(ctx context.Context, agent *kubemootv1
 		})
 	}
 
+	// The Moot store's token, for an agent of the Moot's namespace: the runtime presents it to keep memory.
+	if storeServes(r.MemoryStore, agent.Namespace) {
+		volume, mount := storeTokenWiring()
+		volumes = append(volumes, volume)
+		volumeMounts = append(volumeMounts, mount)
+	}
+
 	d := &appsv1.Deployment{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      agent.Name,
@@ -1224,10 +1236,6 @@ func (r *AgentReconciler) agentGatewayEnvVars(ctx context.Context, agent *kubemo
 	}
 }
 
-// memoryEnvVars resolves the agent's crew working-memory config and emits the
-// KUBEMOOT_MEMORY_* env the agent-runtime CrewMemoryClient reads. Defaults
-// mirror the MemoryConfig kubebuilder defaults; an explicit false on the
-// pointer bools is honoured (that's why they are *bool).
 // crewHasAnalysts reports whether any Agent in the namespace declares
 // discuss-role=analyst. A crew maps to a namespace, so a namespace-scoped list
 // is the crew roster. The coordinator uses this to keep the REVIEW phase (where
@@ -1247,59 +1255,50 @@ func (r *AgentReconciler) crewHasAnalysts(ctx context.Context, namespace string)
 
 // applyMemoryOverrides overlays the crew's CrewMemoryConfig onto the default
 // memory settings in place. A nil config (no Crew or no memory block) leaves the
-// defaults untouched; an explicit false on the pointer bools is honoured.
-func applyMemoryOverrides(m *kubemootv1alpha1.CrewMemoryConfig, enabled, verify *bool, maxFacts, ttlDays, injectLimit *int32) {
+// defaults untouched; an explicit false on the pointer bool is honoured. How many
+// facts are kept, and for how long, is the Moot store's own setting.
+func applyMemoryOverrides(m *kubemootv1alpha1.CrewMemoryConfig, enabled *bool, injectLimit *int32) {
 	if m == nil {
 		return
 	}
 	if m.Enabled != nil {
 		*enabled = *m.Enabled
 	}
-	if m.VerifyOnAdd != nil {
-		*verify = *m.VerifyOnAdd
-	}
-	if m.MaxFacts > 0 {
-		*maxFacts = m.MaxFacts
-	}
-	if m.TTLDays > 0 {
-		*ttlDays = m.TTLDays
-	}
 	if m.InjectLimit > 0 {
 		*injectLimit = m.InjectLimit
 	}
 }
 
-// personMemoryEnv is the person-scope memory the agent runtime is told: on only when the
-// installer opted in with a usable retention, and the retention in seconds. A crew that did
-// not opt in, or whose window cannot be read, gets off and zero.
-func personMemoryEnv(crew *kubemootv1alpha1.Crew) (enabled bool, seconds int64) {
-	window, on, err := retention.PersonMemory(crew)
-	if err != nil || !on {
-		return false, 0
-	}
-	return true, int64(window / time.Second)
+// personMemoryEnv is whether the agent runtime is told to keep facts about people: only when the
+// installer opted in with a usable retention. Whether the store accepts them, and for how long it
+// keeps them, is the store's own setting.
+func personMemoryEnv(crew *kubemootv1alpha1.Crew) bool {
+	_, on, err := retention.PersonMemory(crew)
+	return err == nil && on
 }
 
+// memoryEnvVars resolves the agent's crew memory config and emits the KUBEMOOT_MEMORY_* env the
+// agent runtime reads: whether memory is on, how many facts are shown, whether the crew keeps facts
+// about people, and, when the Moot store serves the agent's namespace, where the store is and the
+// file its token is in. Without a store the runtime has no address and keeps no memory.
 func (r *AgentReconciler) memoryEnvVars(ctx context.Context, namespace string) []corev1.EnvVar {
-	enabled, verify := true, true
-	maxFacts, ttlDays, injectLimit := int32(5000), int32(365), int32(8)
+	enabled, injectLimit := true, int32(8)
+	personEnabled := false
 	if crew := r.crewOf(ctx, namespace); crew != nil {
-		applyMemoryOverrides(crew.Spec.Memory, &enabled, &verify, &maxFacts, &ttlDays, &injectLimit)
-		ttlDays = memoryTTLDays(crew, ttlDays)
+		applyMemoryOverrides(crew.Spec.Memory, &enabled, &injectLimit)
+		personEnabled = personMemoryEnv(crew)
 	}
-	personEnabled, personSeconds := false, int64(0)
-	if crew := r.crewOf(ctx, namespace); crew != nil {
-		personEnabled, personSeconds = personMemoryEnv(crew)
-	}
-	return []corev1.EnvVar{
+	env := []corev1.EnvVar{
 		{Name: "KUBEMOOT_MEMORY_PERSON_SCOPE_ENABLED", Value: fmt.Sprintf("%t", personEnabled)},
-		{Name: "KUBEMOOT_MEMORY_PERSON_RETENTION_SECONDS", Value: fmt.Sprintf("%d", personSeconds)},
 		{Name: "KUBEMOOT_MEMORY_ENABLED", Value: fmt.Sprintf("%t", enabled)},
-		{Name: "KUBEMOOT_MEMORY_MAX_FACTS", Value: fmt.Sprintf("%d", maxFacts)},
-		{Name: "KUBEMOOT_MEMORY_TTL_DAYS", Value: fmt.Sprintf("%d", ttlDays)},
 		{Name: "KUBEMOOT_MEMORY_INJECT_LIMIT", Value: fmt.Sprintf("%d", injectLimit)},
-		{Name: "KUBEMOOT_MEMORY_VERIFY_ON_ADD", Value: fmt.Sprintf("%t", verify)},
 	}
+	if storeServes(r.MemoryStore, namespace) {
+		env = append(env,
+			corev1.EnvVar{Name: "KUBEMOOT_MEMORY_STORE_URL", Value: r.MemoryStore.URL()},
+			corev1.EnvVar{Name: "KUBEMOOT_MEMORY_STORE_TOKEN_FILE", Value: mootstore.PodTokenFile})
+	}
+	return env
 }
 
 // findCrewGateway returns the first MCPGateway CR in the given namespace,

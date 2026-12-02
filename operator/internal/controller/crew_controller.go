@@ -45,18 +45,6 @@ import (
 	"github.com/kubemoot/kubemoot/operator/pkg/identity"
 )
 
-// requeueIf asks for a retry in personMemoryRetry when retry is set and the result asks for no
-// sooner one.
-func requeueIf(result ctrl.Result, retry bool) ctrl.Result {
-	if retry && result.RequeueAfter == 0 {
-		result.RequeueAfter = personMemoryRetry
-	}
-	return result
-}
-
-// personMemoryRetry is how soon a failed removal of person memory is tried again.
-const personMemoryRetry = 30 * time.Second
-
 const (
 	crewFinalizer       = "kubemoot.ai/crew-finalizer"
 	crewGatewayPort     = int32(8080)
@@ -90,8 +78,6 @@ type CrewReconciler struct {
 	MemoryStore CrewRetirement
 	// assets replaces NATS for the removal of a deleted crew's streams and buckets in tests.
 	assets crewAssetRemover
-	// personStore replaces NATS for the removal of person memory in tests.
-	personStore personMemoryStore
 }
 
 // +kubebuilder:rbac:groups="",resources=events,verbs=create;patch
@@ -159,9 +145,9 @@ func (r *CrewReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.
 		return result, err
 	}
 
-	retryPersonMemory := r.reconcileCrewSettings(crew, moot)
+	r.reconcileCrewSettings(crew, moot)
 	result, err := r.updateAssessedStatus(ctx, crew, assessCrew(agents.Items, coordinatorName))
-	return r.withCertCheck(requeueIf(result, retryPersonMemory), crew, moot), err
+	return r.withCertCheck(result, crew, moot), err
 }
 
 // ensureFinalizer adds the crew's finalizer when it is missing. It reports handled when it did or
@@ -184,14 +170,12 @@ func runsOwnDoor(crew *kubemootv1alpha1.Crew, moot *kubemootv1alpha1.Moot) bool 
 	return moot == nil && crew.Spec.Discussion != nil && crew.Spec.Discussion.IsEnabled()
 }
 
-// reconcileCrewSettings records what the crew's own settings and its Moot say, and reports whether
-// removing the facts kept about people failed and is to be tried again.
-func (r *CrewReconciler) reconcileCrewSettings(crew *kubemootv1alpha1.Crew, moot *kubemootv1alpha1.Moot) (retryPersonMemory bool) {
+// reconcileCrewSettings records what the crew's own settings and its Moot say.
+func (r *CrewReconciler) reconcileCrewSettings(crew *kubemootv1alpha1.Crew, moot *kubemootv1alpha1.Moot) {
 	r.reconcileRetention(crew)
-	retryPersonMemory = r.reconcilePersonMemory(crew)
+	r.reconcilePersonMemory(crew)
 	reconcileMootCondition(crew, moot)
 	reconcileRestriction(crew, moot)
-	return retryPersonMemory
 }
 
 // reconcileNetworkPolicies applies the policy that admits callers from outside the namespace to

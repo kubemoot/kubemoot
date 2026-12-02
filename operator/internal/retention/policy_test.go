@@ -48,9 +48,6 @@ func TestResolveDefaults(t *testing.T) {
 	if p.Conversations != 30*day {
 		t.Errorf("conversations window %v", p.Conversations)
 	}
-	if p.Memory.IsNever() || p.Memory.Value() != 90*day {
-		t.Errorf("memory inherits the crew-wide purgeUnused, got %v", p.Memory)
-	}
 	if p.Other != 0 {
 		t.Errorf("other has no default window, got %v", p.Other)
 	}
@@ -68,27 +65,6 @@ func TestResolveUndeclaredKeepsEverything(t *testing.T) {
 	}
 }
 
-func TestResolveMemoryNeverAndOverrides(t *testing.T) {
-	r := defaulted()
-	r.Memory.PurgeUnused = Never
-	p, err := Resolve(crewWith(r))
-	if err != nil || !p.Memory.IsNever() {
-		t.Fatalf("memory never: %+v %v", p, err)
-	}
-
-	r = defaulted()
-	r.Memory.PurgeUnused = "1y"
-	if p, _ = Resolve(crewWith(r)); p.Memory.Value() != 365*day {
-		t.Errorf("memory own purgeUnused: %v", p.Memory)
-	}
-
-	r = defaulted()
-	r.PurgeUnused = Never
-	if p, _ = Resolve(crewWith(r)); !p.Memory.IsNever() || p.Conversations != 30*day {
-		t.Errorf("crew-wide never leaves memory permanent and conversations on their window: %+v", p)
-	}
-}
-
 func TestResolveConversationsTakeTheShorterOfWindowAndPurgeUnused(t *testing.T) {
 	r := defaulted()
 	r.PurgeUnused = "7d"
@@ -99,14 +75,6 @@ func TestResolveConversationsTakeTheShorterOfWindowAndPurgeUnused(t *testing.T) 
 	r.Conversations.Window = "1w"
 	if p, _ := Resolve(crewWith(r)); p.Conversations != 7*day {
 		t.Errorf("want 1w, got %v", p.Conversations)
-	}
-}
-
-func TestResolveLegacyTTLDaysOverridesMemory(t *testing.T) {
-	c := crewWith(defaulted())
-	c.Spec.Memory = &kubemootv1alpha1.CrewMemoryConfig{TTLDays: 10}
-	if p, _ := Resolve(c); p.Memory.Value() != 10*day {
-		t.Errorf("ttlDays: %v", p.Memory)
 	}
 }
 
@@ -123,13 +91,12 @@ func TestResolveRejectsInvalidValuesTogether(t *testing.T) {
 	r.Schedule = "whenever"
 	r.PurgeUnused = "1d1y"
 	r.Conversations.Window = Never
-	r.Memory.PurgeUnused = "forever"
 	r.Other = &kubemootv1alpha1.OtherRetention{Window: "6y"}
 	_, err := Resolve(crewWith(r))
 	if err == nil {
 		t.Fatal("expected an error")
 	}
-	for _, want := range []string{"schedule", "retention.purgeUnused", "retention.conversations.window", "retention.memory.purgeUnused", "retention.other.window"} {
+	for _, want := range []string{"schedule", "retention.purgeUnused", "retention.conversations.window", "retention.other.window"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("error does not mention %q: %v", want, err)
 		}
@@ -152,20 +119,18 @@ func TestResolveAcceptsTheLongestWindow(t *testing.T) {
 func TestResolveWarnsWhenFinerThanTheSchedule(t *testing.T) {
 	r := defaulted()
 	r.Conversations.Window = "12h"
-	r.Memory.PurgeUnused = "6h"
 	r.Other = &kubemootv1alpha1.OtherRetention{Window: "1h"}
 	p, err := Resolve(crewWith(r))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(p.Warnings) != 3 {
-		t.Fatalf("want a warning each for conversations, memory and other, got %v", p.Warnings)
+	if len(p.Warnings) != 2 {
+		t.Fatalf("want a warning each for conversations and other, got %v", p.Warnings)
 	}
 	r.Schedule = "@hourly"
 	if p, _ = Resolve(crewWith(r)); len(p.Warnings) != 0 {
 		t.Errorf("an hourly schedule resolves these windows: %v", p.Warnings)
 	}
-	r.Memory.PurgeUnused = Never
 	r.Schedule = DefaultSchedule
 	r.Conversations.Window = "1d"
 	r.Other = nil

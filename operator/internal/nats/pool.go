@@ -19,7 +19,6 @@ import (
 
 	"github.com/kubemoot/kubemoot/operator/pkg/bus"
 	"github.com/kubemoot/kubemoot/operator/pkg/conversationexport"
-	"github.com/kubemoot/kubemoot/operator/pkg/crewmemory"
 	"github.com/kubemoot/kubemoot/operator/pkg/crewscope"
 	"github.com/kubemoot/kubemoot/operator/pkg/natsaccounts"
 	"github.com/kubemoot/kubemoot/operator/pkg/natsconn"
@@ -109,11 +108,6 @@ func (p *Pool) RemoveCrewAssets(ctx context.Context, namespace, crew string) err
 		return err
 	}
 	return natsaccounts.DeleteCrewAssets(ctx, nc, namespace, crew)
-}
-
-// OpenCrewMemory is a read-only reader of a crew's memory in its namespace's account.
-func (p *Pool) OpenCrewMemory(namespace, crew string) (crewmemory.EntryReader, error) {
-	return p.In(namespace).OpenCrewMemory(crew)
 }
 
 // OpenConversationExport is a builder of conversation exports over a namespace's account.

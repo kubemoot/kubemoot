@@ -19,15 +19,12 @@ package controller
 import (
 	"context"
 
-	"github.com/kubemoot/kubemoot/operator/pkg/crewmemory"
-
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
-	"github.com/kubemoot/kubemoot/operator/pkg/crewscope"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 )
 
 // coldStart brings the crew to a clean starting state once, before the suite's
-// first iteration runs. It purges the crew's working memory (default ON) so a
+// first iteration runs. It forgets the crew's memory in the Moot store (default ON) so a
 // baseline is not biased by facts learned in earlier runs; it is best-effort, a
 // failure is logged but does not fail the suite.
 //
@@ -40,16 +37,14 @@ import (
 // system's job: a cold start must perform as well as a warm one.
 func (r *CrewFitnessSuiteReconciler) coldStart(ctx context.Context, suite *kubemootv1alpha1.CrewFitnessSuite) {
 	log := logf.FromContext(ctx)
-	scope := crewscope.Scope{Namespace: suite.Namespace, Crew: suite.Spec.CrewRef}
 
 	if kubemootv1alpha1.BoolOrTrue(suite.Spec.PurgeMemory) {
-		if !r.NATS.Configured() {
-			log.Info("cold-start: purgeMemory requested but NATS publisher unavailable; skipping")
-		} else if n, err := r.NATS.In(suite.Namespace).PurgeKVPrefix(crewmemory.BucketOf(suite.Spec.CrewRef),
-			scope.MemoryPrefix()); err != nil {
+		if purger := r.memoryPurgerFor(suite.Namespace); purger == nil {
+			log.Info("cold-start: purgeMemory requested but no Moot store serves the namespace; skipping")
+		} else if err := purger.EraseCrew(ctx, suite.Spec.CrewRef); err != nil {
 			log.Info("cold-start: purge crew memory failed", "crew", suite.Spec.CrewRef, "error", err)
 		} else {
-			log.Info("cold-start: purged crew memory", "crew", suite.Spec.CrewRef, "deleted", n)
+			log.Info("cold-start: purged crew memory", "crew", suite.Spec.CrewRef)
 		}
 	}
 }

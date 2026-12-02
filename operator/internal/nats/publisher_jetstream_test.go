@@ -21,7 +21,6 @@ import (
 	"github.com/nats-io/nats.go"
 
 	"github.com/kubemoot/kubemoot/operator/pkg/bus"
-	"github.com/kubemoot/kubemoot/operator/pkg/crewmemory"
 	"github.com/kubemoot/kubemoot/operator/pkg/crewscope"
 	"github.com/kubemoot/kubemoot/operator/pkg/natsconn/natstest"
 )
@@ -340,21 +339,8 @@ func TestConversationOwnerReadsTheRecord(t *testing.T) {
 
 func TestOpenConversationExportBuildsOverTheConnection(t *testing.T) {
 	p, _ := jetStreamPublisher(t)
-	if b, err := p.OpenConversationExport(); err != nil || b == nil || b.Source == nil || b.Memory == nil {
+	if b, err := p.OpenConversationExport(); err != nil || b == nil || b.Source == nil {
 		t.Errorf("OpenConversationExport = %+v, %v", b, err)
-	}
-}
-
-func TestOpenCrewMemoryFailsUntilTheBucketExists(t *testing.T) {
-	p, _ := jetStreamPublisher(t)
-	if mem, err := p.OpenCrewMemory("crew"); err == nil {
-		t.Errorf("OpenCrewMemory with no crew memory bucket = %v, nil; an export must not read it as no facts", mem)
-	}
-	if err := p.PutKVValue(crewmemory.BucketOf("crew"), "ns.crew.topic.key", []byte("{}")); err != nil {
-		t.Fatal(err)
-	}
-	if mem, err := p.OpenCrewMemory("crew"); err != nil || mem == nil {
-		t.Errorf("OpenCrewMemory = %v, %v", mem, err)
 	}
 }
 
@@ -362,9 +348,6 @@ func TestUnconfiguredPublisherReportsErrNotConfigured(t *testing.T) {
 	t.Setenv("NATS_URL", "")
 	p := NewPublisher("")
 	scope := testScope()
-	if _, err := p.OpenCrewMemory("crew"); !errors.Is(err, errNotConfigured) {
-		t.Errorf("OpenCrewMemory = %v, want errNotConfigured", err)
-	}
 	if _, err := p.OpenConversationExport(); !errors.Is(err, errNotConfigured) {
 		t.Errorf("OpenConversationExport = %v, want errNotConfigured", err)
 	}

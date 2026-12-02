@@ -73,7 +73,7 @@ func newAggregatedFixture(t *testing.T, allowed bool) *aggregatedFixture {
 	}
 	reports := &ReportServer{
 		Client: ctrlfake.NewClientBuilder().WithScheme(scheme).Build(),
-		Memory: fakeOpener{reader: crewFacts()},
+		Memory: fakeOpener{facts: crewFacts(), ns: tenantNS},
 		Auth:   NewReviewAuthorizer(cluster),
 	}
 	return &aggregatedFixture{

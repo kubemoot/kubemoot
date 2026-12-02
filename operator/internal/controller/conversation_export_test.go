@@ -29,7 +29,6 @@ import (
 
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
 	"github.com/kubemoot/kubemoot/operator/pkg/conversationexport"
-	"github.com/kubemoot/kubemoot/operator/pkg/crewmemory"
 	"github.com/kubemoot/kubemoot/operator/pkg/crewscope"
 )
 
@@ -55,7 +54,6 @@ func (c convSource) Held(_ context.Context, _ crewscope.Scope, id string) (conve
 
 type fakeConversations struct {
 	source convSource
-	mem    crewmemory.EntryReader
 	err    error
 }
 
@@ -65,7 +63,6 @@ func (f fakeConversations) OpenConversationExport(string) (*conversationexport.B
 	}
 	return &conversationexport.Builder{
 		Source: f.source,
-		Memory: func(string) (crewmemory.EntryReader, error) { return f.mem, nil },
 		Now:    func() time.Time { return time.Date(2026, 11, 20, 20, 0, 0, 0, time.UTC) },
 	}, nil
 }
@@ -95,7 +92,7 @@ func asDashboardConv(s *ReportServer, query string) *httptest.ResponseRecorder {
 }
 
 func twoConversations() fakeConversations {
-	return fakeConversations{source: convSource{convOne: heldConversation(), convTwo: heldConversation()}, mem: memReader{}}
+	return fakeConversations{source: convSource{convOne: heldConversation(), convTwo: heldConversation()}}
 }
 
 func TestConversationExportServesOneConversationAsAZip(t *testing.T) {
@@ -260,7 +257,7 @@ func TestConversationExportAbortsAResponseThatFailsAfterItStarted(t *testing.T) 
 			return io.NopCloser(errReader{}), nil
 		}},
 	}
-	s := convServer(fakeConversations{source: convSource{convOne: held}, mem: memReader{}})
+	s := convServer(fakeConversations{source: convSource{convOne: held}})
 	defer func() {
 		if r := recover(); r != http.ErrAbortHandler {
 			t.Errorf("recovered %v, want http.ErrAbortHandler so the client sees a failed transfer", r)

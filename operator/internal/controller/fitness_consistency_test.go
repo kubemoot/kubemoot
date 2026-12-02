@@ -134,7 +134,7 @@ func TestOverviewAndScenariosReportConsistency(t *testing.T) {
 		results[i].StartedAt = time.Date(2026, 6, 21, 12, 0, 0, 0, time.UTC)
 	}
 	setScenarioRollup(suite, scenarioResults(suite.Spec.Scripts, results))
-	r := &CrewFitnessSuiteReconciler{memory: &fakePurger{}}
+	r := &CrewFitnessSuiteReconciler{MemoryStore: &fakePurger{}}
 	r.recordTrialIsolation(suite)
 
 	b, err := BuildFitnessSuiteXLSX(suite, results)
