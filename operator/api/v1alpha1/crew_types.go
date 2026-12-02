@@ -18,52 +18,55 @@ package v1alpha1
 
 import (
 	corev1 "k8s.io/api/core/v1"
+	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
-// DiscussionConfig configures the crew's discussion gateway — the HTTP entry
-// point for external clients to start discussions and stream agent signals.
+// DiscussionConfig configures the crew's place at its namespace's door: the discussion gateway
+// that external clients use to start discussions and stream agent signals. Who may ask, how
+// callers sign in, and what agents are told of the caller are set once for the namespace, on
+// its Moot (spec.door); a crew can only narrow who may ask it.
+// +kubebuilder:validation:XValidation:rule="!has(self.access)",message="spec.discussion.access moved to the Moot: set spec.door.access on the namespace's Moot, and narrow one crew with spec.discussion.restrictTo"
+// +kubebuilder:validation:XValidation:rule="!has(self.identity)",message="spec.discussion.identity moved to the Moot: set spec.door.identity on the namespace's Moot"
 type DiscussionConfig struct {
-	// Enabled controls whether a discussion gateway is deployed for this crew.
-	// Unset means enabled.
+	// Enabled controls whether the crew is served at its door. Unset means enabled. A crew
+	// that is not enabled is not listed by the door and refuses every question.
 	// +kubebuilder:default=true
 	// +optional
 	Enabled *bool `json:"enabled,omitempty"`
 
-	// Resources defines resource requirements for the gateway pod
+	// Resources defines resource requirements for the gateway pod of a crew whose namespace
+	// has no Moot. With a Moot, the door's resources are the Moot's spec.door.resources.
 	// +optional
 	Resources *corev1.ResourceRequirements `json:"resources,omitempty"`
 
-	// Access declares who may call the gateway. Identity is required by default: unset or
-	// empty, the gateway refuses every caller that does not present a verified identity (a
-	// Kubernetes token checked with a TokenReview, an OIDC ID token, or a declared service
-	// token), requires get on the Crew, records the caller as the owner of the conversations
-	// they start, and shows each caller only their own. To accept callers with no token an
-	// installer sets allowAnonymous: true, and the Crew then reports Authentication=False with
-	// reason Anonymous.
+	// RestrictTo narrows who may ask this crew to a subset of the people the Moot's door
+	// admits. The door admits a person only when the Moot's rule admits them and this rule
+	// does too, so a crew can never widen who may ask. A person the Moot does not admit stays
+	// refused whatever this names, and so does an anonymous caller. It applies to people who
+	// are not Kubernetes callers: a Kubernetes token is admitted by RBAC on this Crew
+	// (get), which an administrator grants for this crew alone. Set exactly one of
+	// issuerGroups or connectedAccount.
+	// +kubebuilder:validation:XValidation:rule="has(self.issuerGroups) || has(self.connectedAccount)",message="restrictTo narrows by issuerGroups or connectedAccount"
+	// +kubebuilder:validation:XValidation:rule="!has(self.kubernetesRBAC) && !has(self.external) && !has(self.anySignedIn)",message="restrictTo supports issuerGroups and connectedAccount only: Kubernetes RBAC is already per crew, and an external policy decision belongs to the Moot's rule"
 	// +optional
-	Access *DiscussionAccess `json:"access,omitempty"`
+	RestrictTo *AskerRule `json:"restrictTo,omitempty"`
 
-	// Identity says what the crew's agents are told about the caller. Unset, agents are told
-	// nothing: the caller's opaque handle reaches tool calls as data and never a prompt.
+	// RemovedAccess is the field spec.discussion.access, which moved to the Moot. It is kept
+	// in the schema only so that an object that still sets it is refused with a message
+	// that says where it went, instead of losing its sign-in rules silently.
+	// +kubebuilder:validation:Type=object
+	// +kubebuilder:validation:XPreserveUnknownFields
 	// +optional
-	Identity *DiscussionIdentity `json:"identity,omitempty"`
-}
+	RemovedAccess *apiextensionsv1.JSON `json:"access,omitempty"`
 
-// EffectiveAccess is the access rule the gateway enforces. It is the one place that decides
-// what an unset or empty access means: identity required, no anonymous caller, Kubernetes
-// tokens checked. It never returns nil and is safe on a nil receiver, so a Crew with no
-// discussion block or no access block gets the same rule as one that names access: {}.
-func (d *DiscussionConfig) EffectiveAccess() *DiscussionAccess {
-	if d == nil || d.Access == nil {
-		return &DiscussionAccess{}
-	}
-	return d.Access
+	// RemovedIdentity is the field spec.discussion.identity, which moved to the Moot. It is
+	// refused like RemovedAccess.
+	// +kubebuilder:validation:Type=object
+	// +kubebuilder:validation:XPreserveUnknownFields
+	// +optional
+	RemovedIdentity *apiextensionsv1.JSON `json:"identity,omitempty"`
 }
-
-// AccessDeclared reports whether the Crew names an access block at all, so the operator can
-// tell an install that relies on the default from one that chose it.
-func (d *DiscussionConfig) AccessDeclared() bool { return d != nil && d.Access != nil }
 
 // DiscussionIdentity is what a crew lets its agents know of the person asking. An anonymous
 // caller has no handle and adds nothing.
@@ -278,7 +281,8 @@ func (a *DiscussionAccess) AnonymousAllowed() bool {
 }
 
 // CrewSpec defines the desired state of Crew
-// +kubebuilder:validation:XValidation:rule="!has(self.discussion) || !has(self.discussion.access) || !has(self.discussion.access.askers) || !has(self.discussion.access.askers.connectedAccount) || (has(self.connectedAccounts) && self.connectedAccounts.exists(a, a.name == self.discussion.access.askers.connectedAccount))",message="askers.connectedAccount must name an account in spec.connectedAccounts"
+// +kubebuilder:validation:XValidation:rule="!has(self.connectedAccounts)",message="spec.connectedAccounts moved to the Moot: set spec.door.connectedAccounts on the namespace's Moot"
+// +kubebuilder:validation:XValidation:rule="!has(self.network)",message="spec.network moved to the Moot: set spec.door.network on the namespace's Moot"
 type CrewSpec struct {
 	// Description is a human-readable description of the crew's purpose
 	// +optional
@@ -300,10 +304,12 @@ type CrewSpec struct {
 	// +optional
 	Retention *CrewRetention `json:"retention,omitempty"`
 
-	// Network configures who may reach the crew's discussion gateway when the operator
-	// generates network policies.
+	// RemovedNetwork is the field spec.network, which moved to the Moot (spec.door.network).
+	// It is refused, like spec.discussion.access.
+	// +kubebuilder:validation:Type=object
+	// +kubebuilder:validation:XPreserveUnknownFields
 	// +optional
-	Network *CrewNetwork `json:"network,omitempty"`
+	RemovedNetwork *apiextensionsv1.JSON `json:"network,omitempty"`
 
 	// Workspace declares the default workspace access of the crew's agents. An Agent's own
 	// workspace.access overrides it.
@@ -317,14 +323,12 @@ type CrewSpec struct {
 	// +optional
 	DefaultTimeZone string `json:"defaultTimeZone,omitempty"`
 
-	// ConnectedAccounts are the outside services whose accounts a person connects so this
-	// crew's tools act as them. Each name is unique within the crew, and an MCPServer takes its
-	// per-person token from one with registry.callerCredential.account.
-	// +kubebuilder:validation:MaxItems=16
-	// +listType=map
-	// +listMapKey=name
+	// RemovedConnectedAccounts is the field spec.connectedAccounts, which moved to the Moot
+	// (spec.door.connectedAccounts). It is refused, like spec.discussion.access.
+	// +kubebuilder:validation:items:Type=object
+	// +kubebuilder:validation:items:XPreserveUnknownFields
 	// +optional
-	ConnectedAccounts []ConnectedAccount `json:"connectedAccounts,omitempty"`
+	RemovedConnectedAccounts []apiextensionsv1.JSON `json:"connectedAccounts,omitempty"`
 }
 
 // CrewMemoryConfig governs a crew's working-memory storage, injection, and GC.

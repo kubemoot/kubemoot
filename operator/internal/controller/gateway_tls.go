@@ -16,7 +16,6 @@ import (
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
-	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/util/intstr"
@@ -86,36 +85,41 @@ func GatewayTLSFromEnv(ca *InstallCA, getenv func(string) string) *GatewayTLS {
 // gatewayTLSSecretName is the Secret holding a crew gateway's serving certificate.
 func gatewayTLSSecretName(gatewayName string) string { return gatewayName + "-tls" }
 
-// EnsureCert makes sure the crew's gateway has a current serving certificate in its namespace,
-// owned by the crew so it goes when the crew does. It returns when that certificate ends.
+// EnsureCert makes sure the door has a current serving certificate in its namespace, owned by the
+// Moot (or the crew whose own door it is) so it goes with it. It returns when that certificate ends.
 func (g *GatewayTLS) EnsureCert(
-	ctx context.Context, crew *kubemootv1alpha1.Crew, gatewayName string, scheme *runtime.Scheme,
+	ctx context.Context, owner client.Object, gatewayName string, scheme *runtime.Scheme,
 ) (time.Time, error) {
-	key := client.ObjectKey{Namespace: crew.Namespace, Name: gatewayTLSSecretName(gatewayName)}
-	own := func(secret *corev1.Secret) error { return controllerutil.SetControllerReference(crew, secret, scheme) }
-	return g.CA.EnsureLeaf(ctx, key, serviceDNSNames(gatewayName, crew.Namespace), own)
+	key := client.ObjectKey{Namespace: owner.GetNamespace(), Name: gatewayTLSSecretName(gatewayName)}
+	own := func(secret *corev1.Secret) error { return controllerutil.SetControllerReference(owner, secret, scheme) }
+	return g.CA.EnsureLeaf(ctx, key, serviceDNSNames(gatewayName, owner.GetNamespace()), own)
 }
 
-// reconcileGatewayCert issues or renews the crew gateway's serving certificate when the install
-// serves gateways over TLS, and records the outcome in the crew's GatewayTLSReady condition. A
-// failure (a CA that is expired or near its end, one that cannot be read) is an event on the crew.
-func (r *CrewReconciler) reconcileGatewayCert(ctx context.Context, crew *kubemootv1alpha1.Crew) error {
+// reconcileGatewayCert issues or renews the door's serving certificate when the install serves
+// gateways over TLS, and records the outcome in the owner's GatewayTLSReady condition. A failure
+// (a CA that is expired or near its end, one that cannot be read) is an event on the owner.
+func (r doorReconciler) reconcileGatewayCert(ctx context.Context, d door) error {
 	if r.GatewayTLS == nil {
 		// An install that no longer serves TLS must not keep a condition saying it does.
-		meta.RemoveStatusCondition(&crew.Status.Conditions, conditionTypeGatewayTLSReady)
+		d.removeCondition(conditionTypeGatewayTLSReady)
 		return nil
 	}
-	notAfter, err := r.GatewayTLS.EnsureCert(ctx, crew, r.gatewayName(crew), r.Scheme)
+	notAfter, err := r.GatewayTLS.EnsureCert(ctx, d.owner, d.name, r.Scheme)
 	if err != nil {
-		setCrewCondition(crew, conditionTypeGatewayTLSReady, metav1.ConditionFalse, "CertificateNotIssued", err.Error())
+		d.setCondition(conditionTypeGatewayTLSReady, metav1.ConditionFalse, "CertificateNotIssued", err.Error())
 		if r.Recorder != nil {
-			r.Recorder.Eventf(crew, nil, corev1.EventTypeWarning, "GatewayTLSFailed", "Issue", "The gateway's TLS certificate could not be issued: %v", err)
+			r.Recorder.Eventf(d.owner, nil, corev1.EventTypeWarning, "GatewayTLSFailed", "Issue", "The gateway's TLS certificate could not be issued: %v", err)
 		}
 		return err
 	}
-	setCrewCondition(crew, conditionTypeGatewayTLSReady, metav1.ConditionTrue, "CertificateIssued",
+	d.setCondition(conditionTypeGatewayTLSReady, metav1.ConditionTrue, "CertificateIssued",
 		fmt.Sprintf("The gateway's certificate is valid until %s", notAfter.UTC().Format(time.RFC3339)))
 	return nil
+}
+
+// reconcileGatewayCert is the crew's own door's.
+func (r *CrewReconciler) reconcileGatewayCert(ctx context.Context, crew *kubemootv1alpha1.Crew) error {
+	return r.doors().reconcileGatewayCert(ctx, crewDoor(crew))
 }
 
 // apply adds the TLS listener to a gateway pod: the certificate volume, the port, the settings
@@ -146,10 +150,10 @@ func (g *GatewayTLS) apply(spec *corev1.PodSpec, gatewayName string) {
 	}
 }
 
-// withCertCheck makes a reconcile that finished healthy come back, so the crew's certificate
+// withCertCheck makes a reconcile that finished healthy come back, so the crew's own door's certificate
 // is checked and renewed in time.
-func (r *CrewReconciler) withCertCheck(res ctrl.Result, crew *kubemootv1alpha1.Crew) ctrl.Result {
-	if r.GatewayTLS == nil || crew.Spec.Discussion == nil || !crew.Spec.Discussion.IsEnabled() {
+func (r *CrewReconciler) withCertCheck(res ctrl.Result, crew *kubemootv1alpha1.Crew, moot *kubemootv1alpha1.Moot) ctrl.Result {
+	if r.GatewayTLS == nil || !runsOwnDoor(crew, moot) {
 		return res
 	}
 	if res.RequeueAfter == 0 || res.RequeueAfter > gatewayCertCheckEvery {
@@ -163,6 +167,23 @@ func (r *CrewReconciler) withCertCheck(res ctrl.Result, crew *kubemootv1alpha1.C
 func enqueueCrewsOnCA(cli client.Reader) handler.EventHandler {
 	return handler.EnqueueRequestsFromMapFunc(func(ctx context.Context, _ client.Object) []reconcile.Request {
 		return allCrewRequests(ctx, cli)
+	})
+}
+
+// enqueueMootsOnCA queues every Moot when the CA Secret changes, so each door gets a certificate the
+// new CA signed at once.
+func enqueueMootsOnCA(cli client.Reader) handler.EventHandler {
+	return handler.EnqueueRequestsFromMapFunc(func(ctx context.Context, _ client.Object) []reconcile.Request {
+		moots := &kubemootv1alpha1.MootList{}
+		if err := cli.List(ctx, moots); err != nil {
+			gatewayTLSLog.Error(err, "could not list Moots after the install CA changed")
+			return nil
+		}
+		reqs := make([]reconcile.Request, 0, len(moots.Items))
+		for i := range moots.Items {
+			reqs = append(reqs, reconcile.Request{NamespacedName: client.ObjectKeyFromObject(&moots.Items[i])})
+		}
+		return reqs
 	})
 }
 

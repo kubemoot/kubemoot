@@ -29,7 +29,7 @@ import (
 )
 
 // subscriberDirectory identifies a crew's subscribers on the report service: a person whose
-// own token a service the crew trusts accepts (Crew.spec.discussion.access.serviceTokens).
+// own token a service the crew trusts accepts (Moot.spec.door.access.serviceTokens).
 // It builds each crew's verifier chain from the Crew and its hash key Secret with the same
 // code the crew's gateway uses (identity.NewServiceTokenChain), and keeps the chain so the
 // verifier's cache, single-flight and rate limit hold across requests. A change to the Crew's
@@ -95,14 +95,18 @@ func (d *subscriberDirectory) crewChain(ctx context.Context, name types.Namespac
 		return nil, fmt.Errorf("read the crew: %w", err)
 	}
 	var configs []identity.ServiceTokenConfig
+	var moot *kubemootv1alpha1.Moot
 	if err == nil {
-		configs = serviceTokenConfigs(discussionAccess(crew))
+		if moot, err = mootOf(ctx, d.reader, name.Namespace); err != nil {
+			return nil, fmt.Errorf("read the Moot: %w", err)
+		}
+		configs = serviceTokenConfigs(discussionAccess(moot))
 	}
 	if len(configs) == 0 {
 		d.forget(name)
 		return nil, errUnauthenticated
 	}
-	key, err := crewHashKey(ctx, d.reader, crew)
+	key, err := mootHashKey(ctx, d.reader, moot)
 	if err != nil {
 		return nil, err
 	}

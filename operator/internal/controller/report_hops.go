@@ -31,7 +31,7 @@ import (
 // hopDirectory identifies, on the report service, a person a trusted hop asserted for a crew:
 // someone signed in at the crew liaison's door, who has no Kubernetes token. The assertion is
 // the one the door signs for the crew's gateway (its audience names that crew), verified with
-// the public keys the Crew lists in spec.discussion.access.trustedHops.
+// the public keys the Moot lists in spec.door.access.trustedHops.
 //
 // It identifies and nothing more. The person reaches only the routes that narrow a caller to
 // what they own: the conversation export checks the owner, and the person is never asked of
@@ -86,7 +86,11 @@ func (d *hopDirectory) verifierFor(ctx context.Context, name types.NamespacedNam
 	}
 	var configs []identity.TrustedHopConfig
 	if err == nil {
-		configs = hopConfigsOf(crew)
+		moot, mootErr := mootOf(ctx, d.reader, name.Namespace)
+		if mootErr != nil {
+			return nil, fmt.Errorf("read the Moot: %w", mootErr)
+		}
+		configs = hopConfigsOf(crew, moot)
 	}
 	if len(configs) == 0 {
 		d.forget(name)
@@ -95,11 +99,11 @@ func (d *hopDirectory) verifierFor(ctx context.Context, name types.NamespacedNam
 	return d.verifier(name, configs)
 }
 
-// hopConfigsOf is the crew's trusted hops with the audience of its own gateway, or nothing
-// when the crew trusts none, they cannot be applied, or its people are Kubernetes users.
-func hopConfigsOf(crew *kubemootv1alpha1.Crew) []identity.TrustedHopConfig {
-	access := discussionAccess(crew)
-	if access == nil || len(access.TrustedHops) == 0 || validateTrustedHops(crew, access) != nil ||
+// hopConfigsOf is the Moot's trusted hops with the audience of the crew, or nothing when the
+// Moot trusts none, they cannot be applied, or its people are Kubernetes users.
+func hopConfigsOf(crew *kubemootv1alpha1.Crew, moot *kubemootv1alpha1.Moot) []identity.TrustedHopConfig {
+	access := discussionAccess(moot)
+	if len(access.TrustedHops) == 0 || validateTrustedHops(mootAccounts(moot), access) != nil ||
 		access.Askers == nil || access.Askers.KubernetesRBAC != nil {
 		return nil
 	}

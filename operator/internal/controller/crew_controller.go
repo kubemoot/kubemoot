@@ -20,7 +20,6 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"strings"
 	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
@@ -29,13 +28,9 @@ import (
 	rbacv1 "k8s.io/api/rbac/v1"
 	"k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
-	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
-	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
-	"k8s.io/apimachinery/pkg/util/intstr"
 	"k8s.io/client-go/tools/events"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/builder"
@@ -45,12 +40,9 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
-	"github.com/kubemoot/kubemoot/operator/internal/gomem"
 	kubemootnats "github.com/kubemoot/kubemoot/operator/internal/nats"
-	"github.com/kubemoot/kubemoot/operator/internal/netpol"
 	"github.com/kubemoot/kubemoot/operator/pkg/crewmemory"
 	"github.com/kubemoot/kubemoot/operator/pkg/crewscope"
-	"github.com/kubemoot/kubemoot/operator/pkg/httporigin"
 	"github.com/kubemoot/kubemoot/operator/pkg/identity"
 )
 
@@ -131,11 +123,8 @@ func (r *CrewReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.
 		return r.handleDeletion(ctx, crew)
 	}
 
-	if !controllerutil.ContainsFinalizer(crew, crewFinalizer) {
-		if err := addFinalizer(ctx, r.Client, crew, crewFinalizer); err != nil {
-			return ctrl.Result{}, err
-		}
-		return requeueNow(), nil
+	if result, err, handled := r.ensureFinalizer(ctx, crew); handled {
+		return result, err
 	}
 
 	log.Info("Reconciling Crew", "name", crew.Name)
@@ -147,7 +136,11 @@ func (r *CrewReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.
 	if err := r.reconcileNamespaceLabel(ctx, crew); err != nil {
 		return ctrl.Result{}, err
 	}
-	if err := r.reconcileNetworkPolicies(ctx, crew); err != nil {
+	moot, err := mootOf(ctx, r.Client, crew.Namespace)
+	if err != nil {
+		return ctrl.Result{}, err
+	}
+	if err := r.reconcileNetworkPolicies(ctx, crew, moot); err != nil {
 		return r.updateStatus(ctx, crew, "Error", false, fmt.Sprintf("Failed to reconcile network policies: %v", err))
 	}
 	provenance := crewProvenance(crew)
@@ -164,37 +157,56 @@ func (r *CrewReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.
 	crew.Status.AgentCount = int32(len(agents.Items))
 	crew.Status.CoordinatorRef = coordinatorName
 
-	if result, err, handled := r.reconcileDiscussion(ctx, crew); handled {
+	if result, err, handled := r.reconcileDiscussion(ctx, crew, moot); handled {
 		return result, err
 	}
 
-	r.reconcileRetention(crew)
-	retryPersonMemory := r.reconcilePersonMemory(crew)
-	r.reconcileAccessConditions(ctx, crew)
+	retryPersonMemory := r.reconcileCrewSettings(crew, moot)
 	result, err := r.updateAssessedStatus(ctx, crew, assessCrew(agents.Items, coordinatorName))
-	return r.withCertCheck(requeueIf(result, retryPersonMemory), crew), err
+	return r.withCertCheck(requeueIf(result, retryPersonMemory), crew, moot), err
 }
 
-// reconcileNetworkPolicies applies the policy that admits callers from outside the
-// namespace to the crew's discussion gateway, or removes it when the crew runs no gateway.
-func (r *CrewReconciler) reconcileNetworkPolicies(ctx context.Context, crew *kubemootv1alpha1.Crew) error {
+// ensureFinalizer adds the crew's finalizer when it is missing. It reports handled when it did or
+// failed to, and the reconcile then returns the result and error: it starts again with the
+// finalizer in place.
+func (r *CrewReconciler) ensureFinalizer(ctx context.Context, crew *kubemootv1alpha1.Crew) (ctrl.Result, error, bool) {
+	if controllerutil.ContainsFinalizer(crew, crewFinalizer) {
+		return ctrl.Result{}, nil, false
+	}
+	if err := addFinalizer(ctx, r.Client, crew, crewFinalizer); err != nil {
+		return ctrl.Result{}, err, true
+	}
+	return requeueNow(), nil, true
+}
+
+// runsOwnDoor reports whether the crew runs a discussion gateway of its own: it is enabled and its
+// namespace has no Moot. With a Moot the namespace's one door serves the crew, and with
+// discussion disabled nothing does.
+func runsOwnDoor(crew *kubemootv1alpha1.Crew, moot *kubemootv1alpha1.Moot) bool {
+	return moot == nil && (crew.Spec.Discussion == nil || crew.Spec.Discussion.IsEnabled())
+}
+
+// reconcileCrewSettings records what the crew's own settings and its Moot say, and reports whether
+// removing the facts kept about people failed and is to be tried again.
+func (r *CrewReconciler) reconcileCrewSettings(crew *kubemootv1alpha1.Crew, moot *kubemootv1alpha1.Moot) (retryPersonMemory bool) {
+	r.reconcileRetention(crew)
+	retryPersonMemory = r.reconcilePersonMemory(crew)
+	reconcileMootCondition(crew, moot)
+	reconcileRestriction(crew, moot)
+	return retryPersonMemory
+}
+
+// reconcileNetworkPolicies applies the policy that admits callers from outside the namespace to
+// the crew's own discussion gateway, or removes it when the crew runs none (the namespace's
+// Moot has the door's policies).
+func (r *CrewReconciler) reconcileNetworkPolicies(ctx context.Context, crew *kubemootv1alpha1.Crew, moot *kubemootv1alpha1.Moot) error {
 	if r.NetPol == nil {
 		return nil
 	}
-	var objects []client.Object
-	if crew.Spec.Discussion != nil && crew.Spec.Discussion.IsEnabled() {
-		g := netpol.GatewayProxy{Crew: crew.Name, Namespace: crew.Namespace}
-		if crew.Spec.Network != nil {
-			g.Allowed = crew.Spec.Network.AllowedIngress
-		}
-		objects = netpol.DiscussionGatewayIngress(r.NetPol.Resolved(), g)
-		// The lease policy exists from the same reconcile that labels the pod, and the network
-		// policies are applied before the Deployment, so the serving port is never closed.
-		if crewLeases(crew) {
-			objects = append(objects, netpol.DiscussionGatewayLeaseIngress(r.NetPol.Resolved(), crew.Name, crew.Namespace)...)
-		}
+	if !runsOwnDoor(crew, moot) {
+		return r.NetPol.Apply(ctx, crew, crew.Namespace, nil)
 	}
-	return r.NetPol.Apply(ctx, crew, crew.Namespace, objects)
+	return r.doors().reconcileNetworkPolicies(ctx, crewDoor(crew))
 }
 
 // reconcileNamespaceLabel puts the crew label on the namespace of a Crew, so the
@@ -271,60 +283,45 @@ func (r *CrewReconciler) discoverAgents(ctx context.Context, crew *kubemootv1alp
 	return agents, coordinatorName, nil
 }
 
-// reconcileDiscussion deploys the discussion gateway when enabled and returns
-// whether the caller should return early. When handled is true, the caller must
-// return the provided result and error.
-func (r *CrewReconciler) reconcileDiscussion(ctx context.Context, crew *kubemootv1alpha1.Crew) (ctrl.Result, error, bool) {
-	if crew.Spec.Discussion == nil || !crew.Spec.Discussion.IsEnabled() {
+// reconcileDiscussion deploys the crew's own discussion gateway when the namespace has no Moot,
+// and returns whether the caller should return early. With a Moot the crew has no gateway of its
+// own: any it ran before is removed, and its endpoint is the Moot's door. When handled is true,
+// the caller must return the provided result and error.
+func (r *CrewReconciler) reconcileDiscussion(ctx context.Context, crew *kubemootv1alpha1.Crew, moot *kubemootv1alpha1.Moot) (ctrl.Result, error, bool) {
+	doors := r.doors()
+	if moot != nil {
+		if err := doors.retire(ctx, crew); err != nil {
+			res, err := r.updateStatus(ctx, crew, "Error", false, fmt.Sprintf("Failed to remove the crew's own gateway: %v", err))
+			return res, err, true
+		}
+		crew.Status.DiscussionEndpoint = ""
+		if crew.Spec.Discussion == nil || crew.Spec.Discussion.IsEnabled() {
+			crew.Status.DiscussionEndpoint = mootDoor(moot).endpoint(os.Getenv("GATEWAY_HOSTNAME"), crew)
+		}
+		return ctrl.Result{}, nil, false
+	}
+	if !runsOwnDoor(crew, moot) {
 		crew.Status.DiscussionEndpoint = ""
 		return ctrl.Result{}, nil, false
 	}
-
-	if err := r.reconcileServiceAccount(ctx, crew); err != nil {
-		res, err := r.updateStatus(ctx, crew, "Error", false, fmt.Sprintf("Failed to reconcile ServiceAccount: %v", err))
-		return res, err, true
-	}
-	if err := r.reconcileRBAC(ctx, crew); err != nil {
-		res, err := r.updateStatus(ctx, crew, "Error", false, fmt.Sprintf("Failed to reconcile RBAC: %v", err))
-		return res, err, true
-	}
-	if err := r.reconcileGatewayCert(ctx, crew); err != nil {
-		res, err := r.updateStatus(ctx, crew, "Error", false, fmt.Sprintf("Failed to issue the gateway's TLS certificate: %v", err))
-		return res, err, true
-	}
-	deployment, err := r.reconcileDeployment(ctx, crew)
+	d := crewDoor(crew)
+	ready, err := doors.reconcile(ctx, d)
 	if err != nil {
-		res, err := r.updateStatus(ctx, crew, "Error", false, fmt.Sprintf("Failed to reconcile deployment: %v", err))
+		res, err := r.updateStatus(ctx, crew, "Error", false, fmt.Sprintf("Failed to reconcile the discussion gateway: %v", err))
 		return res, err, true
 	}
-	if err := r.reconcileService(ctx, crew); err != nil {
-		res, err := r.updateStatus(ctx, crew, "Error", false, fmt.Sprintf("Failed to reconcile service: %v", err))
-		return res, err, true
-	}
-	if err := r.reconcileHTTPRoute(ctx, crew); err != nil {
-		logf.FromContext(ctx).Error(err, "Failed to reconcile HTTPRoute — gateway may not be configured")
-	}
-
 	r.setDiscussionEndpoint(crew)
-
-	if deployment.Status.ReadyReplicas == 0 {
+	if !ready {
 		res, err := r.updateStatus(ctx, crew, phaseDeploying, false, "Discussion gateway starting")
 		return res, err, true
 	}
-
 	return ctrl.Result{}, nil, false
 }
 
 // setDiscussionEndpoint sets the external endpoint (the crew's namespaced path on
 // the shared Gateway) or falls back to the in-cluster service address.
 func (r *CrewReconciler) setDiscussionEndpoint(crew *kubemootv1alpha1.Crew) {
-	gatewayHostname := os.Getenv("GATEWAY_HOSTNAME")
-	if gatewayHostname != "" {
-		crew.Status.DiscussionEndpoint = "https://" + gatewayHostname + scopeOf(crew).RoutePathPrefix()
-	} else {
-		gwName := r.gatewayName(crew)
-		crew.Status.DiscussionEndpoint = fmt.Sprintf("http://%s.%s.svc.cluster.local", gwName, crew.Namespace)
-	}
+	crew.Status.DiscussionEndpoint = crewDoor(crew).endpoint(os.Getenv("GATEWAY_HOSTNAME"), crew)
 }
 
 func (r *CrewReconciler) handleDeletion(ctx context.Context, crew *kubemootv1alpha1.Crew) (ctrl.Result, error) {
@@ -338,48 +335,12 @@ func (r *CrewReconciler) handleDeletion(ctx context.Context, crew *kubemootv1alp
 		r.recordDeletionFailure(crew, err)
 		return ctrl.Result{RequeueAfter: 5 * time.Second}, nil
 	}
-	r.deleteClusterRBAC(ctx, crew)
+	r.doors().deleteClusterRBAC(ctx, crewDoor(crew))
 	r.removeNamespaceCrew(ctx, crew)
 	r.deleteManagedNamespace(ctx, crew)
 	r.purgeCrewMemory(ctx, crew)
 
 	return ctrl.Result{}, removeFinalizer(ctx, r.Client, crew, crewFinalizer)
-}
-
-// deleteClusterRBAC removes the cluster-scoped RBAC resources for a crew; these
-// are not garbage-collected by owner refs since they live outside any namespace.
-func (r *CrewReconciler) deleteClusterRBAC(ctx context.Context, crew *kubemootv1alpha1.Crew) {
-	r.deleteClusterRBACNamed(ctx, r.rbacName(crew))
-	r.deleteLegacyClusterRBAC(ctx, crew)
-}
-
-// deleteClusterRBACNamed deletes the ClusterRoleBinding and ClusterRole of one name.
-func (r *CrewReconciler) deleteClusterRBACNamed(ctx context.Context, name string) {
-	log := logf.FromContext(ctx)
-	if err := r.Delete(ctx, &rbacv1.ClusterRoleBinding{ObjectMeta: metav1.ObjectMeta{Name: name}}); err != nil && !errors.IsNotFound(err) {
-		log.Error(err, "Failed to delete ClusterRoleBinding", "name", name)
-	}
-	if err := r.Delete(ctx, &rbacv1.ClusterRole{ObjectMeta: metav1.ObjectMeta{Name: name}}); err != nil && !errors.IsNotFound(err) {
-		log.Error(err, "Failed to delete ClusterRole", "name", name)
-	}
-}
-
-// deleteLegacyClusterRBAC deletes the unscoped crew-<crew>-discussion RBAC when
-// its binding grants this crew's gateway service account, so a crew of the same
-// name in another namespace keeps its own.
-func (r *CrewReconciler) deleteLegacyClusterRBAC(ctx context.Context, crew *kubemootv1alpha1.Crew) {
-	name := crewscope.LegacyClusterRBACName(crew.Name)
-	crb := &rbacv1.ClusterRoleBinding{}
-	if err := r.Get(ctx, types.NamespacedName{Name: name}, crb); err != nil {
-		if !errors.IsNotFound(err) {
-			logf.FromContext(ctx).V(1).Info("Legacy ClusterRoleBinding not read", "name", name, "error", err.Error())
-		}
-		return
-	}
-	if !bindsServiceAccount(crb, r.gatewayName(crew), crew.Namespace) {
-		return
-	}
-	r.deleteClusterRBACNamed(ctx, name)
 }
 
 // bindsServiceAccount reports whether the binding names the service account.
@@ -433,392 +394,16 @@ func (r *CrewReconciler) purgeCrewMemory(ctx context.Context, crew *kubemootv1al
 	}
 }
 
-// gatewayName returns the discussion gateway resource name for a crew
-func (r *CrewReconciler) gatewayName(crew *kubemootv1alpha1.Crew) string {
-	return crewGatewayName(crew)
-}
-
-// crewGatewayName is the name of a crew's discussion gateway resources, which is also the
-// host of the Service the tool gateway leases from.
+// crewGatewayName is the name of a crew's own discussion gateway resources (a crew in a
+// namespace with no Moot), which is also the host of the Service the tool gateway leases from.
 func crewGatewayName(crew *kubemootv1alpha1.Crew) string {
 	return crew.Name + "-discussion"
-}
-
-// rbacName returns the RBAC resource name (cluster-scoped, unique per namespace and crew)
-func (r *CrewReconciler) rbacName(crew *kubemootv1alpha1.Crew) string {
-	return scopeOf(crew).ClusterRBACName()
 }
 
 // scopeOf returns the crew's namespace and name as a crewscope.Scope. Reconcile
 // rejects a crew whose name is not a single NATS token before any name is built.
 func scopeOf(crew *kubemootv1alpha1.Crew) crewscope.Scope {
 	return crewscope.Scope{Namespace: crew.Namespace, Crew: crew.Name}
-}
-
-func (r *CrewReconciler) reconcileServiceAccount(ctx context.Context, crew *kubemootv1alpha1.Crew) error {
-	name := r.gatewayName(crew)
-	sa := &corev1.ServiceAccount{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:      name,
-			Namespace: crew.Namespace,
-		},
-	}
-
-	_, err := controllerutil.CreateOrUpdate(ctx, r.Client, sa, func() error {
-		sa.Labels = r.buildLabels(crew)
-		return controllerutil.SetControllerReference(crew, sa, r.Scheme)
-	})
-	return err
-}
-
-func (r *CrewReconciler) reconcileRBAC(ctx context.Context, crew *kubemootv1alpha1.Crew) error {
-	crName := r.rbacName(crew)
-	saName := r.gatewayName(crew)
-
-	// ClusterRole — read-only access to Agent CRs for coordinator discovery
-	cr := &rbacv1.ClusterRole{
-		ObjectMeta: metav1.ObjectMeta{Name: crName},
-	}
-	_, err := controllerutil.CreateOrUpdate(ctx, r.Client, cr, func() error {
-		cr.Labels = r.buildLabels(crew)
-		cr.Rules = append([]rbacv1.PolicyRule{
-			{
-				APIGroups: []string{"kubemoot.ai"},
-				Resources: []string{"agents"},
-				Verbs:     []string{"get", "list"},
-			},
-		}, gatewayAccessRules(discussionAccess(crew))...)
-		return nil
-	})
-	if err != nil {
-		return err
-	}
-
-	// ClusterRoleBinding
-	crb := &rbacv1.ClusterRoleBinding{
-		ObjectMeta: metav1.ObjectMeta{Name: crName},
-	}
-	_, err = controllerutil.CreateOrUpdate(ctx, r.Client, crb, func() error {
-		crb.Labels = r.buildLabels(crew)
-		crb.RoleRef = rbacv1.RoleRef{
-			APIGroup: "rbac.authorization.k8s.io",
-			Kind:     kindClusterRole,
-			Name:     crName,
-		}
-		crb.Subjects = []rbacv1.Subject{
-			{
-				Kind:      "ServiceAccount",
-				Name:      saName,
-				Namespace: crew.Namespace,
-			},
-		}
-		return nil
-	})
-	if err != nil {
-		return err
-	}
-	r.deleteLegacyClusterRBAC(ctx, crew)
-	return nil
-}
-
-func (r *CrewReconciler) reconcileDeployment(ctx context.Context, crew *kubemootv1alpha1.Crew) (*appsv1.Deployment, error) {
-	log := logf.FromContext(ctx)
-	name := r.gatewayName(crew)
-
-	deployment := &appsv1.Deployment{}
-	key := types.NamespacedName{Name: name, Namespace: crew.Namespace}
-
-	err := r.Get(ctx, key, deployment)
-	if err != nil && !errors.IsNotFound(err) {
-		return nil, err
-	}
-
-	desired := r.buildDeployment(crew)
-	r.GatewayTLS.apply(&desired.Spec.Template.Spec, name)
-	applyAccountBroker(&desired.Spec.Template.Spec, crew, r.AccountBrokerURL, r.brokerCAFile())
-	if err := r.applyCredentialLease(ctx, crew, desired); err != nil {
-		return nil, err
-	}
-
-	if errors.IsNotFound(err) {
-		log.Info("Creating discussion gateway Deployment", "crew", crew.Name)
-		if err := controllerutil.SetControllerReference(crew, desired, r.Scheme); err != nil {
-			return nil, err
-		}
-		if err := r.Create(ctx, desired); err != nil {
-			return nil, err
-		}
-		return desired, nil
-	}
-
-	deployment.Spec = desired.Spec
-	if err := r.Update(ctx, deployment); err != nil {
-		if errors.IsConflict(err) {
-			log.V(1).Info("Deployment update conflict, will retry")
-			return deployment, nil
-		}
-		return nil, err
-	}
-
-	return deployment, nil
-}
-
-// gatewayAllowedOriginsEnv holds the browser origins whose pages may read a discussion
-// gateway's streams. The chart sets it from discussionGateway.allowedOrigins and the
-// operator passes it to every gateway as ALLOWED_ORIGINS; empty sets nothing.
-const gatewayAllowedOriginsEnv = "DISCUSSION_GATEWAY_ALLOWED_ORIGINS"
-
-// gatewayEnv is the environment of a crew's discussion gateway.
-func gatewayEnv(natsURL string, crew *kubemootv1alpha1.Crew) []corev1.EnvVar {
-	env := []corev1.EnvVar{
-		{Name: envPort, Value: fmt.Sprintf("%d", crewGatewayPort)},
-		{Name: "NATS_URL", Value: natsURL},
-		{Name: "COORDINATOR_CACHE_TTL", Value: "30s"},
-		namespaceEnvVar(),
-	}
-	origins, rejected := httporigin.Parse(os.Getenv(gatewayAllowedOriginsEnv))
-	if len(rejected) > 0 {
-		logf.Log.WithName("crew").Info("Ignoring discussionGateway.allowedOrigins entries that are not an exact origin",
-			"entries", rejected)
-	}
-	if len(origins) > 0 {
-		env = append(env, corev1.EnvVar{Name: "ALLOWED_ORIGINS", Value: strings.Join(origins, ",")})
-	}
-	return append(env, gatewayAccessEnv(crew, discussionAccess(crew))...)
-}
-
-// defaultGatewayResources is what a discussion gateway asks for and may use when the Crew sets
-// no spec.discussion.resources.
-func defaultGatewayResources() corev1.ResourceRequirements {
-	return corev1.ResourceRequirements{
-		Requests: corev1.ResourceList{
-			corev1.ResourceCPU:    resource.MustParse("5m"),
-			corev1.ResourceMemory: resource.MustParse("48Mi"),
-		},
-		Limits: corev1.ResourceList{
-			corev1.ResourceMemory: resource.MustParse("128Mi"),
-		},
-	}
-}
-
-// gatewayContainerEnv is everything the crew's discussion gateway is told: the service, who may
-// ask and how callers are known, and the trusted doors with the rule that admits their people.
-func (r *CrewReconciler) gatewayContainerEnv(natsURL string, crew *kubemootv1alpha1.Crew) []corev1.EnvVar {
-	env := gatewayEnv(natsURL, crew)
-	env = append(env, gatewayIdentityEnv(crew)...)
-	return append(env, gatewayTrustedHopEnv(crew, r.AskerPolicyHosts)...)
-}
-
-func (r *CrewReconciler) buildDeployment(crew *kubemootv1alpha1.Crew) *appsv1.Deployment {
-	name := r.gatewayName(crew)
-	replicas := int32(1)
-	image := r.ConfigCache.GetDiscussionGatewayImage()
-	labels := r.buildLabels(crew)
-
-	// NATS URL from operator's own environment (set by helm values nats.url)
-	natsURL := os.Getenv("NATS_URL")
-
-	// Default resources: measured use is a few MiB at rest and 43MiB at most. There is no CPU
-	// limit: the gateway's start-up work is a short burst that a limit only slows.
-	resources := defaultGatewayResources()
-	if crew.Spec.Discussion != nil && crew.Spec.Discussion.Resources != nil {
-		resources = *crew.Spec.Discussion.Resources
-	}
-
-	imagePullSecrets := r.ConfigCache.GetImagePullSecrets()
-	nonRoot := true
-	noEscalation := false
-	user := int64(65534)
-
-	d := &appsv1.Deployment{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:      name,
-			Namespace: crew.Namespace,
-			Labels:    labels,
-		},
-		Spec: appsv1.DeploymentSpec{
-			Replicas: &replicas,
-			Selector: &metav1.LabelSelector{MatchLabels: labels},
-			Template: corev1.PodTemplateSpec{
-				ObjectMeta: metav1.ObjectMeta{Labels: labels},
-				Spec: corev1.PodSpec{
-					ServiceAccountName: name,
-					ImagePullSecrets:   imagePullSecrets,
-					SecurityContext: &corev1.PodSecurityContext{
-						SeccompProfile: &corev1.SeccompProfile{Type: corev1.SeccompProfileTypeRuntimeDefault},
-					},
-					Containers: []corev1.Container{
-						{
-							Name:            netpol.ComponentDiscussionGateway,
-							Image:           image,
-							ImagePullPolicy: corev1.PullIfNotPresent,
-							Ports: []corev1.ContainerPort{
-								{Name: portNameHTTP, ContainerPort: crewGatewayPort, Protocol: corev1.ProtocolTCP},
-							},
-							Env: gomem.With(r.gatewayContainerEnv(natsURL, crew), resources),
-							SecurityContext: &corev1.SecurityContext{
-								AllowPrivilegeEscalation: &noEscalation,
-								ReadOnlyRootFilesystem:   &nonRoot,
-								RunAsNonRoot:             &nonRoot,
-								RunAsUser:                &user,
-								Capabilities: &corev1.Capabilities{
-									Drop: []corev1.Capability{dropAllCapability},
-								},
-							},
-							LivenessProbe: &corev1.Probe{
-								ProbeHandler: corev1.ProbeHandler{
-									HTTPGet: &corev1.HTTPGetAction{
-										Path: healthPath,
-										Port: intstr.FromInt32(crewGatewayPort),
-									},
-								},
-								InitialDelaySeconds: 5,
-								PeriodSeconds:       30,
-							},
-							ReadinessProbe: &corev1.Probe{
-								ProbeHandler: corev1.ProbeHandler{
-									HTTPGet: &corev1.HTTPGetAction{
-										Path: "/ready",
-										Port: intstr.FromInt32(crewGatewayPort),
-									},
-								},
-								InitialDelaySeconds: 3,
-								PeriodSeconds:       10,
-							},
-							Resources: resources,
-						},
-					},
-				},
-			},
-		},
-	}
-	applyNATSOptions(&d.Spec.Template.Spec, netpol.ComponentDiscussionGateway)
-	return d
-}
-
-func (r *CrewReconciler) reconcileService(ctx context.Context, crew *kubemootv1alpha1.Crew) error {
-	name := r.gatewayName(crew)
-
-	svc := &corev1.Service{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:      name,
-			Namespace: crew.Namespace,
-		},
-	}
-
-	_, err := controllerutil.CreateOrUpdate(ctx, r.Client, svc, func() error {
-		svc.Labels = r.buildLabels(crew)
-		ports := []corev1.ServicePort{
-			{
-				Name:       portNameHTTP,
-				Port:       80,
-				TargetPort: intstr.FromInt32(crewGatewayPort),
-				Protocol:   corev1.ProtocolTCP,
-			},
-		}
-		if r.GatewayTLS != nil {
-			ports = append(ports, corev1.ServicePort{
-				Name: portNameHTTPS, Port: gatewayTLSServicePort,
-				TargetPort: intstr.FromInt32(gatewayTLSPort), Protocol: corev1.ProtocolTCP,
-			})
-		}
-		if crewLeases(crew) {
-			// The lease port, which the network policy keeps to the crew's tool gateway.
-			ports = append(ports, corev1.ServicePort{
-				Name: portNameInternal, Port: netpol.DiscussionGatewayLeasePort,
-				TargetPort: intstr.FromInt32(netpol.DiscussionGatewayLeasePort), Protocol: corev1.ProtocolTCP,
-			})
-		}
-		svc.Spec = corev1.ServiceSpec{
-			Type:     corev1.ServiceTypeClusterIP,
-			Selector: r.buildLabels(crew),
-			Ports:    ports,
-		}
-		return controllerutil.SetControllerReference(crew, svc, r.Scheme)
-	})
-	return err
-}
-
-func (r *CrewReconciler) reconcileHTTPRoute(ctx context.Context, crew *kubemootv1alpha1.Crew) error {
-	gatewayName := os.Getenv("GATEWAY_NAME")
-	gatewayNamespace := os.Getenv("GATEWAY_NAMESPACE")
-	gatewayHostname := os.Getenv("GATEWAY_HOSTNAME")
-
-	if gatewayName == "" || gatewayHostname == "" {
-		return nil // Gateway not configured — skip HTTPRoute
-	}
-	if gatewayNamespace == "" {
-		gatewayNamespace = "default"
-	}
-
-	name := r.gatewayName(crew)
-	scope := scopeOf(crew)
-	pathPrefix := scope.RoutePathPrefix()
-
-	route := &unstructured.Unstructured{}
-	route.SetGroupVersionKind(schema.GroupVersionKind{
-		Group:   "gateway.networking.k8s.io",
-		Version: "v1",
-		Kind:    "HTTPRoute",
-	})
-	route.SetName(name)
-	route.SetNamespace(crew.Namespace)
-	route.SetLabels(r.buildLabels(crew))
-
-	_, err := controllerutil.CreateOrUpdate(ctx, r.Client, route, func() error {
-		route.Object["spec"] = map[string]interface{}{
-			"parentRefs": []interface{}{
-				map[string]interface{}{
-					jsonKeyName: gatewayName,
-					"namespace": gatewayNamespace,
-				},
-			},
-			"hostnames": []interface{}{gatewayHostname},
-			"rules": []interface{}{
-				map[string]interface{}{
-					"matches": []interface{}{
-						map[string]interface{}{
-							"path": map[string]interface{}{
-								jsonKeyType: "PathPrefix",
-								"value":     pathPrefix,
-							},
-						},
-					},
-					// The gateway serves /api/v1/discussions/<crew>; the shared
-					// route's namespaced prefix is rewritten to it.
-					"filters": []interface{}{
-						map[string]interface{}{
-							jsonKeyType: "URLRewrite",
-							"urlRewrite": map[string]interface{}{
-								"path": map[string]interface{}{
-									jsonKeyType:          "ReplacePrefixMatch",
-									"replacePrefixMatch": scope.GatewayAPIPath(),
-								},
-							},
-						},
-					},
-					"backendRefs": []interface{}{
-						map[string]interface{}{
-							jsonKeyName: name,
-							"port":      int64(80),
-						},
-					},
-				},
-			},
-		}
-		return controllerutil.SetControllerReference(crew, route, r.Scheme)
-	})
-	return err
-}
-
-func (r *CrewReconciler) buildLabels(crew *kubemootv1alpha1.Crew) map[string]string {
-	return map[string]string{
-		labelName:      r.gatewayName(crew),
-		labelInstance:  crew.Name,
-		labelManagedBy: managedByValue,
-		labelComponent: netpol.ComponentDiscussionGateway,
-		labelCrew:      crew.Name,
-	}
 }
 
 func (r *CrewReconciler) updateStatus(ctx context.Context, crew *kubemootv1alpha1.Crew, phase string, ready bool, message string) (ctrl.Result, error) {
@@ -891,9 +476,9 @@ func (r *CrewReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		// leases it, change what a crew's gateway is told and what its condition says.
 		Watches(&kubemootv1alpha1.MCPServer{}, enqueueCrewsInNamespace(mgr.GetClient())).
 		Watches(&kubemootv1alpha1.MCPGateway{}, enqueueCrewsInNamespace(mgr.GetClient())).
-		// Two crews that declare one account name for different services conflict, and the
-		// condition of each follows the other.
-		Watches(&kubemootv1alpha1.Crew{}, enqueueCrewsSharingAccounts(mgr.GetClient()),
+		// The namespace's Moot decides which door serves a crew and what it says of it: a crew
+		// takes its own gateway back when the Moot is deleted, and gives it up when one appears.
+		Watches(&kubemootv1alpha1.Moot{}, enqueueCrewsInNamespace(mgr.GetClient()),
 			builder.WithPredicates(predicate.GenerationChangedPredicate{})).
 		// Re-reconcile every Crew when KubemootConfig changes so a
 		// discussionGateway image bump propagates to the Deployment

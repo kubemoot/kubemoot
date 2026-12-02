@@ -17,6 +17,7 @@ limitations under the License.
 package v1alpha1
 
 import (
+	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
@@ -69,8 +70,7 @@ const (
 // no Moot runs on. No section is acted on yet; each is reserved for the piece that moves its
 // settings off the Crew.
 type MootSpec struct {
-	// Door is who may ask, for every crew of the namespace. Reserved: today each Crew's own
-	// spec.discussion.access still decides.
+	// Door is who may ask, for every crew of the namespace.
 	// +optional
 	Door *MootDoor `json:"door,omitempty"`
 
@@ -99,14 +99,58 @@ type MootSpec struct {
 	Crews *MootCrews `json:"crews,omitempty"`
 }
 
-// MootDoor is the namespace's front door.
+// MootDoor is the namespace's front door: the one discussion gateway that serves every crew of
+// the namespace. Who may ask, how callers sign in, what agents are told of the caller and which
+// outside accounts a person may connect are set here, once, for the namespace. A Crew can only
+// narrow who may ask it (spec.discussion.restrictTo).
+// +kubebuilder:validation:XValidation:rule="!has(self.access) || !has(self.access.askers) || !has(self.access.askers.connectedAccount) || (has(self.connectedAccounts) && self.connectedAccounts.exists(a, a.name == self.access.askers.connectedAccount))",message="access.askers.connectedAccount must name an account in connectedAccounts"
 type MootDoor struct {
-	// Access declares who may call the namespace's gateway, in the form a Crew declares it
-	// today (spec.discussion.access), so moving the rule from the Crew to the Moot reshapes
-	// nothing.
+	// Access declares who may call the door, in the form a Crew declared it before the door
+	// moved up (spec.discussion.access). Identity is required by default: unset or empty, the
+	// door refuses every caller that does not present a verified identity, records the caller
+	// as the owner of the conversations they start and shows each caller only their own. To
+	// accept callers with no token an installer sets allowAnonymous: true, and the Moot then
+	// reports Authentication=False with reason Anonymous.
 	// +optional
 	Access *DiscussionAccess `json:"access,omitempty"`
+
+	// Identity says what the namespace's agents are told about the caller. Unset, agents are
+	// told nothing: the caller's opaque handle reaches tool calls as data and never a prompt.
+	// +optional
+	Identity *DiscussionIdentity `json:"identity,omitempty"`
+
+	// ConnectedAccounts are the outside services whose accounts a person connects so the
+	// namespace's tools act as them. Each name is unique in the Moot, and an MCPServer takes
+	// its per-person token from one with registry.callerCredential.account.
+	// +kubebuilder:validation:MaxItems=16
+	// +listType=map
+	// +listMapKey=name
+	// +optional
+	ConnectedAccounts []ConnectedAccount `json:"connectedAccounts,omitempty"`
+
+	// Network configures who may reach the door when the operator generates network policies.
+	// +optional
+	Network *CrewNetwork `json:"network,omitempty"`
+
+	// Resources defines resource requirements for the door's pod. Unset uses a small default.
+	// +optional
+	Resources *corev1.ResourceRequirements `json:"resources,omitempty"`
 }
+
+// EffectiveAccess is the access rule the door enforces. It is the one place that decides what
+// an unset or empty access means: identity required, no anonymous caller, Kubernetes tokens
+// checked. It never returns nil and is safe on a nil receiver, so a namespace with no Moot, a
+// Moot with no door and a Moot whose door names access: {} all get the same rule.
+func (d *MootDoor) EffectiveAccess() *DiscussionAccess {
+	if d == nil || d.Access == nil {
+		return &DiscussionAccess{}
+	}
+	return d.Access
+}
+
+// AccessDeclared reports whether the door names an access block at all, so the operator can
+// tell an install that relies on the default from one that chose it.
+func (d *MootDoor) AccessDeclared() bool { return d != nil && d.Access != nil }
 
 // MootMemory is the namespace's memory and retention.
 type MootMemory struct {
@@ -191,6 +235,11 @@ type MootStatus struct {
 	// ObservedGeneration is the Moot generation the status describes.
 	// +optional
 	ObservedGeneration int64 `json:"observedGeneration,omitempty"`
+
+	// DoorAddress is the in-cluster address of the namespace's door, the base a client appends
+	// /api/v1/discussions/<crew> to. Empty until the door's Service exists.
+	// +optional
+	DoorAddress string `json:"doorAddress,omitempty"`
 
 	// Crews lists the Crews in the namespace, by name.
 	// +listType=map

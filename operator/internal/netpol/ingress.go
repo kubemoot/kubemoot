@@ -193,8 +193,17 @@ type GatewayProxy struct {
 	// Crew is the crew that owns the gateway; its pods carry LabelCrew=<Crew>.
 	Crew      string
 	Namespace string
-	// Allowed are the extra namespaces from Crew.spec.network.allowedIngress.
+	// Allowed are the extra namespaces from the Moot's spec.door.network.allowedIngress.
 	Allowed []metav1.LabelSelector
+}
+
+// doorPods selects a discussion gateway's pods, and names its policies: a crew's own gateway, or,
+// with an empty crew, the door of the namespace's Moot, which serves every crew.
+func doorPods(crew string) (labels map[string]string, name string) {
+	if crew == "" {
+		return map[string]string{labelComponent: ComponentDiscussionGateway, LabelMoot: MootDoorValue}, NamePrefix + "moot-door"
+	}
+	return map[string]string{labelComponent: ComponentDiscussionGateway, LabelCrew: crew}, NamePrefix + "crew-" + crew
 }
 
 // DiscussionGatewayIngress admits the callers that come from outside the crew namespace to
@@ -205,8 +214,8 @@ func DiscussionGatewayIngress(c Config, g GatewayProxy) []client.Object {
 	if !c.IngressOn() {
 		return nil
 	}
-	selector := map[string]string{labelComponent: ComponentDiscussionGateway, LabelCrew: g.Crew}
-	policy := newPolicy(NamePrefix+"crew-"+g.Crew+"-gateway-ingress", g.Namespace,
+	selector, base := doorPods(g.Crew)
+	policy := newPolicy(base+"-gateway-ingress", g.Namespace,
 		metav1.LabelSelector{MatchLabels: selector}, networkingv1.PolicyTypeIngress)
 
 	var peers []networkingv1.NetworkPolicyPeer
@@ -241,9 +250,9 @@ func DiscussionGatewayLeaseIngress(c Config, crew, namespace string) []client.Ob
 	if !c.IngressOn() {
 		return nil
 	}
-	policy := newPolicy(NamePrefix+"crew-"+crew+"-gateway-lease", namespace,
-		metav1.LabelSelector{MatchLabels: map[string]string{labelComponent: ComponentDiscussionGateway, LabelCrew: crew}},
-		networkingv1.PolicyTypeIngress)
+	selector, base := doorPods(crew)
+	policy := newPolicy(base+"-gateway-lease", namespace,
+		metav1.LabelSelector{MatchLabels: selector}, networkingv1.PolicyTypeIngress)
 	policy.Spec.Ingress = []networkingv1.NetworkPolicyIngressRule{
 		{
 			From: []networkingv1.NetworkPolicyPeer{{
@@ -260,8 +269,13 @@ func DiscussionGatewayLeaseIngress(c Config, crew, namespace string) []client.Ob
 // the node (the API server's service proxy arrives as remote-node), which a NetworkPolicy
 // cannot name.
 func ciliumGatewayEntities(c Config, g GatewayProxy) *unstructured.Unstructured {
-	return ciliumPolicy(NamePrefix+"crew-"+g.Crew+"-gateway-entities", g.Namespace, map[string]any{
-		"endpointSelector": selectorOf(map[string]any{labelComponent: ComponentDiscussionGateway, LabelCrew: g.Crew}),
+	selector, base := doorPods(g.Crew)
+	endpoint := map[string]any{}
+	for k, v := range selector {
+		endpoint[k] = v
+	}
+	return ciliumPolicy(base+"-gateway-entities", g.Namespace, map[string]any{
+		"endpointSelector": selectorOf(endpoint),
 		"ingress": []any{map[string]any{
 			"fromEntities": []any{"ingress", "kube-apiserver", "remote-node"},
 			keyToPorts:     toPorts("TCP", gatewayPorts(c), nil),

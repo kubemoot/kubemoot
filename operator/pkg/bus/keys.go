@@ -54,15 +54,36 @@ func CalibrationKey(buildID, class string) string {
 const ConversationsBucket = "kubemoot_conversations"
 
 // ConversationOwnerKey is the key of a conversation's owner record in ConversationsBucket:
-// own.<namespace>.<crew>.<conversationId>. The history of the same conversation is under
-// conv.<namespace>.<crew>.<conversationId>, so the two expire together.
-func ConversationOwnerKey(namespace, crew, conversationID string) string {
-	return ConversationOwnerPrefix(namespace, crew) + conversationID
+// own.<namespace>.<conversationId>. A conversation belongs to the namespace's Moot, not to a
+// crew: the same conversation may be asked of several crews, and one person owns it in all of
+// them. Its history is per crew, under conv.<namespace>.<crew>.<conversationId>.
+func ConversationOwnerKey(namespace, conversationID string) string {
+	return ConversationOwnerPrefix(namespace) + conversationID
 }
 
-// ConversationOwnerPrefix starts the key of every owner record of a crew.
-func ConversationOwnerPrefix(namespace, crew string) string {
-	return "own." + namespace + "." + crew + "."
+// ConversationOwnerPrefix starts the key of every owner record of a namespace.
+func ConversationOwnerPrefix(namespace string) string {
+	return "own." + namespace + "."
+}
+
+// ConversationHistoryNamespacePrefix starts the key of every conversation history of every crew of
+// a namespace: conv.<namespace>.
+func ConversationHistoryNamespacePrefix(namespace string) string {
+	return "conv." + namespace + "."
+}
+
+// ConversationIDOfHistoryKey is the conversation id in a history key of namespace, "" when the key
+// is not one: the key is conv.<namespace>.<crew>.<conversationId>.
+func ConversationIDOfHistoryKey(namespace, key string) string {
+	rest, ok := strings.CutPrefix(key, ConversationHistoryNamespacePrefix(namespace))
+	if !ok {
+		return ""
+	}
+	_, id, ok := strings.Cut(rest, ".")
+	if !ok {
+		return ""
+	}
+	return id
 }
 
 // DecodeConversationOwner reads an owner record's value. ok is false when the value cannot

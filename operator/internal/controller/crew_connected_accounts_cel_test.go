@@ -14,6 +14,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 
+	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -21,7 +22,7 @@ import (
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
 )
 
-// The Crew and MCPServer CRDs hold the connected-account rules at the API server, so they
+// The Moot and MCPServer CRDs hold the connected-account rules at the API server, so they
 // hold where the admission webhook is not installed.
 // celAccount is the account name the admission tests use.
 const (
@@ -54,23 +55,29 @@ var _ = Describe("Connected account admission validation", func() {
 		}
 		return a
 	}
-	crewWith := func(name string, accounts ...kubemootv1alpha1.ConnectedAccount) error {
-		return createObj(&kubemootv1alpha1.Crew{
-			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: credNamespace},
-			Spec:       kubemootv1alpha1.CrewSpec{ConnectedAccounts: accounts},
+	// A namespace holds one Moot, so each case is a Moot in a namespace of its own; the namespace of
+	// the last case is kept for the one that reads it back.
+	var lastNamespace string
+	crewWith := func(_ string, accounts ...kubemootv1alpha1.ConnectedAccount) error {
+		ns := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{GenerateName: "accounts-"}}
+		Expect(k8sClient.Create(ctx, ns)).To(Succeed())
+		lastNamespace = ns.Name
+		return createObj(&kubemootv1alpha1.Moot{
+			ObjectMeta: metav1.ObjectMeta{Name: kubemootv1alpha1.MootName, Namespace: ns.Name},
+			Spec:       kubemootv1alpha1.MootSpec{Door: &kubemootv1alpha1.MootDoor{ConnectedAccounts: accounts}},
 		})
 	}
 
-	Describe("Crew spec.connectedAccounts", func() {
+	Describe("Moot spec.door.connectedAccounts", func() {
 		It("is optional", func() {
 			Expect(crewWith("ca-none")).To(Succeed())
 		})
 
 		It("accepts a full declaration and defaults usage to Required", func() {
 			Expect(crewWith("ca-ok", account(nil))).To(Succeed())
-			got := &kubemootv1alpha1.Crew{}
-			Expect(k8sClient.Get(ctx, client.ObjectKey{Namespace: credNamespace, Name: "ca-ok"}, got)).To(Succeed())
-			Expect(got.Spec.ConnectedAccounts[0].Usage).To(Equal(kubemootv1alpha1.ConnectedAccountRequired))
+			got := &kubemootv1alpha1.Moot{}
+			Expect(k8sClient.Get(ctx, client.ObjectKey{Namespace: lastNamespace, Name: kubemootv1alpha1.MootName}, got)).To(Succeed())
+			Expect(got.Spec.Door.ConnectedAccounts[0].Usage).To(Equal(kubemootv1alpha1.ConnectedAccountRequired))
 		})
 
 		It("accepts the Optional usage and no revocation endpoint", func() {
@@ -123,7 +130,7 @@ var _ = Describe("Connected account admission validation", func() {
 			Expect(apierrors.IsInvalid(err)).To(BeTrue(), "got %v", err)
 		})
 
-		It("refuses two declarations of one name in a crew", func() {
+		It("refuses two declarations of one name in a Moot", func() {
 			err := crewWith("ca-dup", account(nil), account(nil))
 			Expect(apierrors.IsInvalid(err) || apierrors.IsBadRequest(err)).To(BeTrue(), "got %v", err)
 		})

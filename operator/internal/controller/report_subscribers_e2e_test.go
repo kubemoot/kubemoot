@@ -48,7 +48,7 @@ func claimAsTheGatewayDoes(t *testing.T, rig *subscriberRig, kv nats.KeyValue, t
 		t.Fatalf("the owner is %+v, want a subscriber", caller.Principal)
 	}
 	value, _ := json.Marshal(bus.ConversationOwner{Owner: caller.Principal})
-	if _, err := kv.Create(bus.ConversationOwnerKey("ns", "c", conversation), value); err != nil {
+	if _, err := kv.Create(bus.ConversationOwnerKey("ns", conversation), value); err != nil {
 		t.Fatal(err)
 	}
 	return string(value)

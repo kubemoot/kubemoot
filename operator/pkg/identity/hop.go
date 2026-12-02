@@ -71,9 +71,37 @@ type TrustedHopConfig struct {
 	KubernetesUser bool `json:"kubernetesUser,omitempty"`
 }
 
-// HopAudience is the audience of an assertion for the gateway of one crew.
+// HopAudience is the audience of an assertion for one crew.
 func HopAudience(namespace, crew string) string {
 	return "kubemoot-crew/" + namespace + "/" + crew
+}
+
+// HopMootAudience is the audience of an assertion made for the namespace's door itself, for a
+// request that names no crew, such as listing the crews of a Moot.
+func HopMootAudience(namespace string) string {
+	return "kubemoot-moot/" + namespace
+}
+
+// HopDoorAudience is the audience a Moot's door is configured with: every crew of the namespace.
+// The door does not accept this as an audience. It expects, for each request, the audience of the
+// crew the request names (HopAudience), or HopMootAudience when it names none, so an assertion
+// signed for one crew is refused for every other.
+func HopDoorAudience(namespace string) string {
+	return HopAudience(namespace, AnyCrew)
+}
+
+// expectedAudience is the audience an assertion for request r must have. A hop configured with
+// HopDoorAudience takes it from the crew in the request's path; any other is fixed.
+func (t hopTrust) expectedAudience(r *http.Request) string {
+	prefix, anyCrew := strings.CutSuffix(t.audience, "/"+AnyCrew)
+	if !anyCrew {
+		return t.audience
+	}
+	crew := r.PathValue("crew")
+	if crew == "" || crew == AnyCrew {
+		return HopMootAudience(strings.TrimPrefix(prefix, "kubemoot-crew/"))
+	}
+	return prefix + "/" + crew
 }
 
 // ParseTrustedHops reads the JSON list of ACCESS_TRUSTED_HOPS. An empty value is no hops.
@@ -194,10 +222,10 @@ func (v *HopVerifier) Verify(r *http.Request) (*Identity, error) {
 	if err != nil || len(parsed.Headers) != 1 || parsed.Headers[0].ExtraHeaders[jose.HeaderType] != HopTokenType {
 		return nil, ErrNoCredential
 	}
-	return v.check(parsed)
+	return v.check(parsed, r)
 }
 
-func (v *HopVerifier) check(parsed *josejwt.JSONWebToken) (*Identity, error) {
+func (v *HopVerifier) check(parsed *josejwt.JSONWebToken, r *http.Request) (*Identity, error) {
 	var unverified josejwt.Claims
 	if err := parsed.UnsafeClaimsWithoutVerification(&unverified); err != nil {
 		return nil, ErrInvalid
@@ -214,14 +242,14 @@ func (v *HopVerifier) check(parsed *josejwt.JSONWebToken) (*Identity, error) {
 	if err := parsed.Claims(key, &claims); err != nil {
 		return nil, ErrInvalid
 	}
-	return v.identityOf(trust, claims)
+	return v.identityOf(trust, claims, trust.expectedAudience(r))
 }
 
 // identityOf applies the rules every assertion meets: issuer, audience, time, a lifetime of
 // at most a minute, an id, and a user and groups that are not a Kubernetes system identity.
-func (v *HopVerifier) identityOf(trust hopTrust, c hopClaims) (*Identity, error) {
+func (v *HopVerifier) identityOf(trust hopTrust, c hopClaims, audience string) (*Identity, error) {
 	now := v.now()
-	err := c.ValidateWithLeeway(josejwt.Expected{AnyAudience: []string{trust.audience}, Time: now}, hopSkew)
+	err := c.ValidateWithLeeway(josejwt.Expected{AnyAudience: []string{audience}, Time: now}, hopSkew)
 	switch {
 	case err != nil, c.IssuedAt == nil, c.Expiry == nil, c.ID == "":
 		return nil, ErrInvalid

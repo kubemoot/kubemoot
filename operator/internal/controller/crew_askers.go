@@ -56,7 +56,7 @@ func validateAskerPolicyHost(access *kubemootv1alpha1.DiscussionAccess, hosts id
 // validateTrustedHops reports why the crew's trusted hops and askers rule cannot be applied,
 // or nil. The gateway is then given none of them, so no assertion is accepted: a mistake
 // closes the door and never opens it.
-func validateTrustedHops(crew *kubemootv1alpha1.Crew, access *kubemootv1alpha1.DiscussionAccess) error {
+func validateTrustedHops(accounts []kubemootv1alpha1.ConnectedAccount, access *kubemootv1alpha1.DiscussionAccess) error {
 	if access == nil || len(access.TrustedHops) == 0 {
 		return nil
 	}
@@ -73,7 +73,7 @@ func validateTrustedHops(crew *kubemootv1alpha1.Crew, access *kubemootv1alpha1.D
 	if _, _, ok := hashKeySecret(access); !ok && access.Askers.KubernetesRBAC == nil {
 		return fmt.Errorf("askers other than kubernetesRBAC need hashKeySecretRef")
 	}
-	return declaredAccount(crew, access.Askers)
+	return declaredAccount(accounts, access.Askers)
 }
 
 // validateHopKeys checks that every listed key is an ECDSA P-256 public key in PEM.
@@ -88,24 +88,24 @@ func validateHopKeys(hops []kubemootv1alpha1.TrustedHop) error {
 	return nil
 }
 
-// declaredAccount checks that a connectedAccount rule names an account the crew declares.
-func declaredAccount(crew *kubemootv1alpha1.Crew, rule *kubemootv1alpha1.AskerRule) error {
+// declaredAccount checks that a connectedAccount rule names an account the Moot declares.
+func declaredAccount(accounts []kubemootv1alpha1.ConnectedAccount, rule *kubemootv1alpha1.AskerRule) error {
 	if rule.ConnectedAccount == "" {
 		return nil
 	}
-	if !slices.ContainsFunc(crew.Spec.ConnectedAccounts, func(a kubemootv1alpha1.ConnectedAccount) bool {
+	if !slices.ContainsFunc(accounts, func(a kubemootv1alpha1.ConnectedAccount) bool {
 		return a.Name == rule.ConnectedAccount
 	}) {
-		return fmt.Errorf("askers.connectedAccount %q is not in spec.connectedAccounts", rule.ConnectedAccount)
+		return fmt.Errorf("askers.connectedAccount %q is not in spec.door.connectedAccounts", rule.ConnectedAccount)
 	}
 	return nil
 }
 
-// invalidTrustedHops records the Authentication condition False when the hops cannot be
+// invalidTrustedHops records the Moot's Authentication condition False when the hops cannot be
 // applied, and reports whether it did.
-func invalidTrustedHops(crew *kubemootv1alpha1.Crew, access *kubemootv1alpha1.DiscussionAccess, hosts identity.PolicyHosts) bool {
+func invalidTrustedHops(moot *kubemootv1alpha1.Moot, access *kubemootv1alpha1.DiscussionAccess, hosts identity.PolicyHosts) bool {
 	reason := reasonInvalidTrustedHops
-	err := validateTrustedHops(crew, access)
+	err := validateTrustedHops(mootAccounts(moot), access)
 	if err == nil && access != nil && len(access.TrustedHops) > 0 {
 		if err = validateAskerPolicyHost(access, hosts); err != nil {
 			reason = reasonUntrustedPolicyHost
@@ -114,7 +114,7 @@ func invalidTrustedHops(crew *kubemootv1alpha1.Crew, access *kubemootv1alpha1.Di
 	if err == nil {
 		return false
 	}
-	setCrewCondition(crew, conditionTypeAuthentication, metav1.ConditionFalse, reason,
+	setMootCondition(moot, kubemootv1alpha1.MootConditionAuthentication, metav1.ConditionFalse, reason,
 		"No assertion of who is asking is accepted until this is fixed: "+err.Error()+".")
 	return true
 }
@@ -135,23 +135,22 @@ func askersConfigOf(rule *kubemootv1alpha1.AskerRule) identity.AskersConfig {
 }
 
 // gatewayTrustedHopEnv is the list of doors whose assertions the gateway accepts, each with
-// the audience of this crew's gateway alone, so an assertion signed for one crew is refused by
-// every other, and the rule that decides who of their people may ask. Nothing for a crew that
-// lists no hop or whose hops cannot be applied.
-func gatewayTrustedHopEnv(crew *kubemootv1alpha1.Crew, hosts identity.PolicyHosts) []corev1.EnvVar {
-	access := discussionAccess(crew)
-	if access == nil || len(access.TrustedHops) == 0 || validateTrustedHops(crew, access) != nil ||
+// the audience of the namespace's crews (the door takes the crew from the request, so an
+// assertion signed for one crew is refused for every other), and the rule that decides who of
+// their people may ask. Nothing for a door that lists no hop or whose hops cannot be applied.
+func gatewayTrustedHopEnv(d door, hosts identity.PolicyHosts) []corev1.EnvVar {
+	access := d.access()
+	if len(access.TrustedHops) == 0 || validateTrustedHops(d.accounts(), access) != nil ||
 		validateAskerPolicyHost(access, hosts) != nil {
 		return nil
 	}
 	hops := make([]identity.TrustedHopConfig, 0, len(access.TrustedHops))
 	for _, h := range access.TrustedHops {
-		hops = append(hops, identity.TrustedHopConfig{
-			Name: h.Name, Audience: identity.HopAudience(crew.Namespace, crew.Name), PublicKeys: h.PublicKeys,
-		})
+		hops = append(hops, identity.TrustedHopConfig{Name: h.Name, Audience: d.hopAudience(), PublicKeys: h.PublicKeys})
 	}
 	rule := askersConfigOf(access.Askers)
-	rule.Namespace, rule.Crew = crew.Namespace, crew.Name
+	ref := d.crewRef()
+	rule.Namespace, rule.Crew = ref.Namespace, ref.Name
 	hopsJSON, err1 := json.Marshal(hops)
 	ruleJSON, err2 := json.Marshal(rule)
 	if err1 != nil || err2 != nil { // lists of strings and plain structs always marshal
@@ -201,9 +200,9 @@ func secretEnv(name, secret, key string) corev1.EnvVar {
 func askersSentence(rule *kubemootv1alpha1.AskerRule) string {
 	switch {
 	case rule.KubernetesRBAC != nil:
-		return "Each person needs get on the Crew in Kubernetes RBAC."
+		return "Each person needs get on the Crew they ask in Kubernetes RBAC."
 	case rule.ConnectedAccount != "":
-		return "Each person the door signed in may ask; the crew's tools need their connected account " + rule.ConnectedAccount + "."
+		return "Each person the door signed in may ask; the tools need their connected account " + rule.ConnectedAccount + "."
 	case len(rule.IssuerGroups) > 0:
 		return "Each person needs one of the groups " + strings.Join(rule.IssuerGroups, ", ") + " from the sign-in provider."
 	case rule.External != nil:

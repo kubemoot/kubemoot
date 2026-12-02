@@ -14,6 +14,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 
+	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -24,7 +25,7 @@ import (
 // askExpertsTool names the tool the tool requirement tests use.
 const askExpertsTool = "ask_experts"
 
-// The Crew and MCPServer CRDs hold the rules of the per-person fields at the API server, so
+// The Moot and MCPServer CRDs hold the rules of the per-person fields at the API server, so
 // they hold where the admission webhook is not installed, and every field is optional.
 var _ = Describe("Per-person access admission validation", func() {
 	createObj := func(obj client.Object) error {
@@ -34,11 +35,20 @@ var _ = Describe("Per-person access admission validation", func() {
 		}
 		return err
 	}
-	crewWith := func(name string, access *kubemootv1alpha1.DiscussionAccess) error {
-		return createObj(&kubemootv1alpha1.Crew{
-			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: credNamespace},
-			Spec:       kubemootv1alpha1.CrewSpec{Discussion: &kubemootv1alpha1.DiscussionConfig{Access: access}},
+	// A namespace holds one Moot, so each case is a Moot in a namespace of its own; the namespace of
+	// the last case is kept for the ones that read it back.
+	var lastNamespace string
+	mootIn := func(door *kubemootv1alpha1.MootDoor) error {
+		ns := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{GenerateName: "per-person-"}}
+		Expect(k8sClient.Create(ctx, ns)).To(Succeed())
+		lastNamespace = ns.Name
+		return createObj(&kubemootv1alpha1.Moot{
+			ObjectMeta: metav1.ObjectMeta{Name: kubemootv1alpha1.MootName, Namespace: ns.Name},
+			Spec:       kubemootv1alpha1.MootSpec{Door: door},
 		})
+	}
+	crewWith := func(_ string, access *kubemootv1alpha1.DiscussionAccess) error {
+		return mootIn(&kubemootv1alpha1.MootDoor{Access: access})
 	}
 	hashKey := &kubemootv1alpha1.HashKeySecretRef{Name: "hash"}
 	verifier := func(mutate func(*kubemootv1alpha1.ServiceTokenVerifier)) *kubemootv1alpha1.DiscussionAccess {
@@ -52,29 +62,26 @@ var _ = Describe("Per-person access admission validation", func() {
 		Expect(err.Error()).To(ContainSubstring(substring))
 	}
 
-	Describe("Crew spec.discussion.identity", func() {
-		crewWithIdentity := func(name string, access *kubemootv1alpha1.DiscussionAccess, expose bool) error {
-			return createObj(&kubemootv1alpha1.Crew{
-				ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: credNamespace},
-				Spec: kubemootv1alpha1.CrewSpec{Discussion: &kubemootv1alpha1.DiscussionConfig{
-					Access: access, Identity: &kubemootv1alpha1.DiscussionIdentity{ExposeToAgents: expose}}},
-			})
+	Describe("Moot spec.door.identity", func() {
+		crewWithIdentity := func(_ string, access *kubemootv1alpha1.DiscussionAccess, expose bool) error {
+			return mootIn(&kubemootv1alpha1.MootDoor{
+				Access: access, Identity: &kubemootv1alpha1.DiscussionIdentity{ExposeToAgents: expose}})
 		}
 
 		It("accepts exposeToAgents with access, and leaves it off by default", func() {
 			Expect(crewWithIdentity("cel-id-on", &kubemootv1alpha1.DiscussionAccess{}, true)).To(Succeed())
 			Expect(crewWithIdentity("cel-id-off", nil, false)).To(Succeed())
-			got := &kubemootv1alpha1.Crew{}
-			Expect(k8sClient.Get(ctx, client.ObjectKey{Namespace: credNamespace, Name: "cel-id-off"}, got)).To(Succeed())
-			Expect(got.Spec.Discussion.Identity.ExposeToAgents).To(BeFalse())
+			got := &kubemootv1alpha1.Moot{}
+			Expect(k8sClient.Get(ctx, client.ObjectKey{Namespace: lastNamespace, Name: kubemootv1alpha1.MootName}, got)).To(Succeed())
+			Expect(got.Spec.Door.Identity.ExposeToAgents).To(BeFalse())
 		})
 
-		It("accepts exposeToAgents on a crew with no access block: identity is required by default", func() {
+		It("accepts exposeToAgents on a Moot with no access block: identity is required by default", func() {
 			Expect(crewWithIdentity("cel-id-noaccess", nil, true)).To(Succeed())
 		})
 	})
 
-	Describe("Crew spec.discussion.access.serviceTokens", func() {
+	Describe("Moot spec.door.access.serviceTokens", func() {
 		It("is optional: a crew with no access, or access with no verifier, is accepted as before", func() {
 			Expect(crewWith("cel-st-none", nil)).To(Succeed())
 			Expect(crewWith("cel-st-empty", &kubemootv1alpha1.DiscussionAccess{})).To(Succeed())
@@ -82,14 +89,14 @@ var _ = Describe("Per-person access admission validation", func() {
 
 		It("defaults a verifier to McpInitialize, 300 seconds, AnyAccepted, and no pass to tools", func() {
 			Expect(crewWith("cel-st-defaults", verifier(func(*kubemootv1alpha1.ServiceTokenVerifier) {}))).To(Succeed())
-			got := &kubemootv1alpha1.Crew{}
-			Expect(k8sClient.Get(ctx, client.ObjectKey{Namespace: credNamespace, Name: "cel-st-defaults"}, got)).To(Succeed())
-			v := got.Spec.Discussion.Access.ServiceTokens[0]
+			got := &kubemootv1alpha1.Moot{}
+			Expect(k8sClient.Get(ctx, client.ObjectKey{Namespace: lastNamespace, Name: kubemootv1alpha1.MootName}, got)).To(Succeed())
+			v := got.Spec.Door.Access.ServiceTokens[0]
 			Expect(v.VerifyMethod).To(Equal("McpInitialize"))
 			Expect(v.MaxCacheSeconds).To(Equal(int32(300)))
 			Expect(v.Authorize).To(Equal("AnyAccepted"))
 			Expect(v.PassToTools).To(BeFalse())
-			Expect(got.Spec.Discussion.Access.HashKeySecretRef.Key).To(Equal("hash-key"))
+			Expect(got.Spec.Door.Access.HashKeySecretRef.Key).To(Equal("hash-key"))
 		})
 
 		It("accepts the full form", func() {

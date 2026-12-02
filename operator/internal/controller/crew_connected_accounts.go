@@ -26,11 +26,11 @@ import (
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
 )
 
-// A Crew declares the outside accounts a person may connect (spec.connectedAccounts); the
+// A Moot declares the outside accounts a person may connect (spec.door.connectedAccounts); the
 // install registers its own client with each service. The ConnectedAccounts condition says
-// whether a declaration can work: its name is registered, no other crew uses the name for a
+// whether a declaration can work: its name is registered, no other Moot uses the name for a
 // different service, and the namespace has the one tool gateway that carries the token.
-// It is informational and never gates the Crew's Ready.
+// It is informational and never gates the Moot's Ready.
 const (
 	conditionTypeConnectedAccounts = "ConnectedAccounts"
 	reasonConnectedAccountsReady   = "Ready"
@@ -58,10 +58,11 @@ func RegisteredAccountsFromEnv(getenv func(string) string) RegisteredAccounts {
 	return out
 }
 
-// accountsOf indexes a crew's declarations by name.
-func accountsOf(crew *kubemootv1alpha1.Crew) map[string]kubemootv1alpha1.ConnectedAccount {
-	out := make(map[string]kubemootv1alpha1.ConnectedAccount, len(crew.Spec.ConnectedAccounts))
-	for _, a := range crew.Spec.ConnectedAccounts {
+// accountsOf indexes a Moot's declarations by name.
+func accountsOf(moot *kubemootv1alpha1.Moot) map[string]kubemootv1alpha1.ConnectedAccount {
+	declared := mootAccounts(moot)
+	out := make(map[string]kubemootv1alpha1.ConnectedAccount, len(declared))
+	for _, a := range declared {
 		out[a.Name] = a
 	}
 	return out
@@ -83,69 +84,62 @@ func sameHosts(a, b []string) bool {
 	return slices.Equal(as, bs)
 }
 
-// reconcileConnectedAccounts records the ConnectedAccounts condition. A crew that declares
-// no account carries no condition. A failure to read is returned and leaves the last
-// condition in place.
-func (r *CrewReconciler) reconcileConnectedAccounts(ctx context.Context, crew *kubemootv1alpha1.Crew) error {
-	unknown, err := r.unknownAccountServers(ctx, crew.Namespace)
+// connectedAccountsReadyMessage is the message of a Moot whose accounts are ready.
+const connectedAccountsReadyMessage = "Every declared account is registered by this install and no other Moot uses its name for a different service."
+
+// reconcileConnectedAccounts records the ConnectedAccounts condition of a Moot. A Moot that
+// declares no account, and whose servers name none, carries no condition. A failure to read is
+// returned and leaves the last condition in place.
+func reconcileConnectedAccounts(ctx context.Context, c client.Reader, moot *kubemootv1alpha1.Moot, registered RegisteredAccounts) error {
+	unknown, err := unknownAccountServers(ctx, c, moot)
 	if err != nil {
 		return err
 	}
-	if len(crew.Spec.ConnectedAccounts) == 0 && len(unknown) == 0 {
-		meta.RemoveStatusCondition(&crew.Status.Conditions, conditionTypeConnectedAccounts)
+	if len(mootAccounts(moot)) == 0 && len(unknown) == 0 {
+		meta.RemoveStatusCondition(&moot.Status.Conditions, conditionTypeConnectedAccounts)
 		return nil
 	}
-	status, reason, message, err := r.connectedAccountsState(ctx, crew, unknown)
+	status, reason, message, err := connectedAccountsState(ctx, c, moot, registered, unknown)
 	if err != nil {
 		return err
 	}
-	setCrewCondition(crew, conditionTypeConnectedAccounts, status, reason, message)
+	setMootCondition(moot, conditionTypeConnectedAccounts, status, reason, message)
 	return nil
 }
 
-// connectedAccountsReadyMessage is the message of a crew whose accounts are ready.
-const connectedAccountsReadyMessage = "Every declared account is registered by this install and no other crew uses its name for a different service."
-
 // connectedAccountsState judges one check at a time, most basic first: a name that means two
-// services, a name the install has not registered, a server's account no crew declares, then the wiring that carries the token.
-func (r *CrewReconciler) connectedAccountsState(ctx context.Context, crew *kubemootv1alpha1.Crew, unknown []string) (metav1.ConditionStatus, string, string, error) {
-	conflict, err := r.accountConflict(ctx, crew)
+// services, a name the install has not registered, a server's account the Moot does not declare,
+// then the wiring that carries the token.
+func connectedAccountsState(ctx context.Context, c client.Reader, moot *kubemootv1alpha1.Moot,
+	registered RegisteredAccounts, unknown []string) (metav1.ConditionStatus, string, string, error) {
+	conflict, err := accountConflict(ctx, c, moot)
 	if err != nil {
 		return "", "", "", err
 	}
 	if conflict != "" {
 		return metav1.ConditionFalse, reasonAccountConflict, conflict, nil
 	}
-	if missing := r.unregisteredAccounts(crew); len(missing) > 0 {
+	if missing := unregisteredAccounts(moot, registered); len(missing) > 0 {
 		return metav1.ConditionFalse, reasonUnregisteredAccount, fmt.Sprintf(
 			"This install has no registration for %s; the account cannot be connected until the install registers it.",
 			quoteNames(missing)), nil
 	}
 	if len(unknown) > 0 {
 		return metav1.ConditionFalse, reasonUnknownAccount, fmt.Sprintf(
-			"No crew of this namespace declares the account a server takes: %s. Declare it in a crew's spec.connectedAccounts.",
+			"The Moot does not declare the account a server takes: %s. Declare it in spec.door.connectedAccounts.",
 			strings.Join(unknown, ", ")), nil
 	}
-	return r.connectedAccountsWiring(ctx, crew)
+	return connectedAccountsWiring(ctx, c, moot)
 }
 
 // unknownAccountServers lists, sorted, the servers of the namespace whose callerCredential
-// account no crew of the namespace declares, as "server (account)".
-func (r *CrewReconciler) unknownAccountServers(ctx context.Context, namespace string) ([]string, error) {
+// account the Moot does not declare, as "server (account)".
+func unknownAccountServers(ctx context.Context, c client.Reader, moot *kubemootv1alpha1.Moot) ([]string, error) {
 	servers := &kubemootv1alpha1.MCPServerList{}
-	if err := r.List(ctx, servers, client.InNamespace(namespace)); err != nil {
+	if err := c.List(ctx, servers, client.InNamespace(moot.Namespace)); err != nil {
 		return nil, err
 	}
-	crews := &kubemootv1alpha1.CrewList{}
-	if err := r.List(ctx, crews, client.InNamespace(namespace)); err != nil {
-		return nil, err
-	}
-	declared := map[string]struct{}{}
-	for i := range crews.Items {
-		for name := range accountsOf(&crews.Items[i]) {
-			declared[name] = struct{}{}
-		}
-	}
+	declared := accountsOf(moot)
 	var unknown []string
 	for i := range servers.Items {
 		account := serverAccount(&servers.Items[i])
@@ -157,11 +151,11 @@ func (r *CrewReconciler) unknownAccountServers(ctx context.Context, namespace st
 	return unknown, nil
 }
 
-// unregisteredAccounts are the crew's declared names the install has not registered, sorted.
-func (r *CrewReconciler) unregisteredAccounts(crew *kubemootv1alpha1.Crew) []string {
+// unregisteredAccounts are the Moot's declared names the install has not registered, sorted.
+func unregisteredAccounts(moot *kubemootv1alpha1.Moot, registered RegisteredAccounts) []string {
 	var missing []string
-	for _, a := range crew.Spec.ConnectedAccounts {
-		if _, ok := r.RegisteredAccounts[a.Name]; !ok {
+	for _, a := range mootAccounts(moot) {
+		if _, ok := registered[a.Name]; !ok {
 			missing = append(missing, a.Name)
 		}
 	}
@@ -169,41 +163,41 @@ func (r *CrewReconciler) unregisteredAccounts(crew *kubemootv1alpha1.Crew) []str
 	return missing
 }
 
-// accountConflict describes the first of the crew's names (in name order) that another crew
+// accountConflict describes the first of the Moot's names (in name order) that another Moot
 // declares for a different service, or "" when none does. One name never means two services,
 // because the install keeps one registration and one token per person per name.
-func (r *CrewReconciler) accountConflict(ctx context.Context, crew *kubemootv1alpha1.Crew) (string, error) {
-	crews := &kubemootv1alpha1.CrewList{}
-	if err := r.List(ctx, crews); err != nil {
+func accountConflict(ctx context.Context, c client.Reader, moot *kubemootv1alpha1.Moot) (string, error) {
+	moots := &kubemootv1alpha1.MootList{}
+	if err := c.List(ctx, moots); err != nil {
 		return "", err
 	}
-	mine := accountsOf(crew)
+	mine := accountsOf(moot)
 	names := make([]string, 0, len(mine))
 	for name := range mine {
 		names = append(names, name)
 	}
 	sort.Strings(names)
 	for _, name := range names {
-		if other := conflictingCrew(crews.Items, crew, mine[name]); other != "" {
+		if other := conflictingMoot(moots.Items, moot, mine[name]); other != "" {
 			return fmt.Sprintf(
-				"Account %q is declared by crew %s for a different service (another endpoint or another set of tokenHosts); "+
+				"Account %q is declared by the Moot of namespace %s for a different service (another endpoint or another set of tokenHosts); "+
 					"one name must mean one service, so give one of them another name.", name, other), nil
 		}
 	}
 	return "", nil
 }
 
-// conflictingCrew is the first crew, by namespace and name, other than self that declares
-// the account's name for a different service, as namespace/name; "" when none does.
-func conflictingCrew(crews []kubemootv1alpha1.Crew, self *kubemootv1alpha1.Crew, account kubemootv1alpha1.ConnectedAccount) string {
+// conflictingMoot is the namespace of the first Moot, by namespace, other than self that declares
+// the account's name for a different service; "" when none does.
+func conflictingMoot(moots []kubemootv1alpha1.Moot, self *kubemootv1alpha1.Moot, account kubemootv1alpha1.ConnectedAccount) string {
 	var found []string
-	for i := range crews {
-		other := &crews[i]
-		if other.Namespace == self.Namespace && other.Name == self.Name || !other.DeletionTimestamp.IsZero() {
+	for i := range moots {
+		other := &moots[i]
+		if other.Namespace == self.Namespace || !other.DeletionTimestamp.IsZero() {
 			continue
 		}
 		if theirs, ok := accountsOf(other)[account.Name]; ok && !sameService(account, theirs) {
-			found = append(found, other.Namespace+"/"+other.Name)
+			found = append(found, other.Namespace)
 		}
 	}
 	sort.Strings(found)
@@ -214,14 +208,14 @@ func conflictingCrew(crews []kubemootv1alpha1.Crew, self *kubemootv1alpha1.Crew,
 }
 
 // connectedAccountsWiring checks that a tool server of the namespace that takes one of the
-// crew's accounts has the single tool gateway to carry its token. With no such server there
-// is nothing to wire and the declaration is ready.
-func (r *CrewReconciler) connectedAccountsWiring(ctx context.Context, crew *kubemootv1alpha1.Crew) (metav1.ConditionStatus, string, string, error) {
+// Moot's accounts has the single tool gateway to carry its token. With no such server there is
+// nothing to wire and the declaration is ready.
+func connectedAccountsWiring(ctx context.Context, c client.Reader, moot *kubemootv1alpha1.Moot) (metav1.ConditionStatus, string, string, error) {
 	servers := &kubemootv1alpha1.MCPServerList{}
-	if err := r.List(ctx, servers, client.InNamespace(crew.Namespace)); err != nil {
+	if err := c.List(ctx, servers, client.InNamespace(moot.Namespace)); err != nil {
 		return "", "", "", err
 	}
-	mine := accountsOf(crew)
+	mine := accountsOf(moot)
 	uses := false
 	for i := range servers.Items {
 		if account := serverAccount(&servers.Items[i]); account != "" {
@@ -230,50 +224,16 @@ func (r *CrewReconciler) connectedAccountsWiring(ctx context.Context, crew *kube
 		}
 	}
 	if uses {
-		gateway, err := toolGatewayAccount(ctx, r.Client, crew.Namespace)
+		gateway, err := toolGatewayAccount(ctx, c, moot.Namespace)
 		if err != nil {
 			return "", "", "", err
 		}
 		if gateway == "" {
 			return metav1.ConditionFalse, reasonNoSingleToolGateway,
-				"The namespace needs exactly one MCPGateway for the servers that take the crew's accounts; it has none or several.", nil
-		}
-		return r.accountLeaseHolder(ctx, crew)
-	}
-	return metav1.ConditionTrue, reasonConnectedAccountsReady,
-		connectedAccountsReadyMessage, nil
-}
-
-// accountLeaseHolder checks that this is the only crew of the namespace the tool gateway leases
-// from, because the tool gateway has one broker address.
-func (r *CrewReconciler) accountLeaseHolder(ctx context.Context, crew *kubemootv1alpha1.Crew) (metav1.ConditionStatus, string, string, error) {
-	crews := &kubemootv1alpha1.CrewList{}
-	if err := r.List(ctx, crews, client.InNamespace(crew.Namespace)); err != nil {
-		return "", "", "", err
-	}
-	if other := otherLeasingCrew(crews.Items, crew); other != "" {
-		return metav1.ConditionFalse, reasonSeveralTokenCrews, fmt.Sprintf(
-			"Crew %s also keeps tokens or declares accounts; the namespace's tool gateway leases from one crew, "+
-				"so keep them in one crew per namespace.", other), nil
-	}
-	return metav1.ConditionTrue, reasonConnectedAccountsReady,
-		connectedAccountsReadyMessage, nil
-}
-
-// otherLeasingCrew is the name of the first crew, by name, other than self that answers the tool
-// gateway's lease; "" when none does.
-func otherLeasingCrew(crews []kubemootv1alpha1.Crew, self *kubemootv1alpha1.Crew) string {
-	var found []string
-	for i := range crews {
-		if crews[i].Name != self.Name && crews[i].DeletionTimestamp.IsZero() && crewLeases(&crews[i]) {
-			found = append(found, crews[i].Name)
+				"The namespace needs exactly one MCPGateway for the servers that take the Moot's accounts; it has none or several.", nil
 		}
 	}
-	sort.Strings(found)
-	if len(found) == 0 {
-		return ""
-	}
-	return found[0]
+	return metav1.ConditionTrue, reasonConnectedAccountsReady, connectedAccountsReadyMessage, nil
 }
 
 // serverAccount is the connected account a server takes the person's token from, or "".
@@ -293,31 +253,31 @@ func quoteNames(names []string) string {
 	return strings.Join(quoted, ", ")
 }
 
-// enqueueCrewsSharingAccounts reconciles every other Crew, in any namespace, that declares an
-// account name the changed Crew declares, because a conflict between them appears and clears
+// enqueueMootsSharingAccounts reconciles every other Moot, in any namespace, that declares an
+// account name the changed Moot declares, because a conflict between them appears and clears
 // with either one. An update maps both the old and the new object, so a renamed account
-// reaches the crews of the old name too.
-func enqueueCrewsSharingAccounts(cli client.Reader) handler.EventHandler {
+// reaches the Moots of the old name too.
+func enqueueMootsSharingAccounts(cli client.Reader) handler.EventHandler {
 	return handler.EnqueueRequestsFromMapFunc(func(ctx context.Context, obj client.Object) []reconcile.Request {
-		return crewsSharingAccounts(ctx, cli, obj)
+		return mootsSharingAccounts(ctx, cli, obj)
 	})
 }
 
-// crewsSharingAccounts is the mapping behind enqueueCrewsSharingAccounts.
-func crewsSharingAccounts(ctx context.Context, cli client.Reader, obj client.Object) []reconcile.Request {
-	changed, ok := obj.(*kubemootv1alpha1.Crew)
-	if !ok || len(changed.Spec.ConnectedAccounts) == 0 {
+// mootsSharingAccounts is the mapping behind enqueueMootsSharingAccounts.
+func mootsSharingAccounts(ctx context.Context, cli client.Reader, obj client.Object) []reconcile.Request {
+	changed, ok := obj.(*kubemootv1alpha1.Moot)
+	if !ok || len(mootAccounts(changed)) == 0 {
 		return nil
 	}
-	crews := &kubemootv1alpha1.CrewList{}
-	if err := cli.List(ctx, crews); err != nil {
+	moots := &kubemootv1alpha1.MootList{}
+	if err := cli.List(ctx, moots); err != nil {
 		return nil
 	}
 	names := accountsOf(changed)
 	var reqs []reconcile.Request
-	for i := range crews.Items {
-		other := &crews.Items[i]
-		if other.Namespace == changed.Namespace && other.Name == changed.Name {
+	for i := range moots.Items {
+		other := &moots.Items[i]
+		if other.Namespace == changed.Namespace {
 			continue
 		}
 		for name := range accountsOf(other) {

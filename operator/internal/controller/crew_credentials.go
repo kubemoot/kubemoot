@@ -19,11 +19,10 @@ import (
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
-	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
-	logf "sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
@@ -61,7 +60,6 @@ const (
 	reasonNoTokenPassingVerifier   = "NoVerifierPassesTokens"
 	reasonUnknownVerifier          = "UnknownVerifier"
 	reasonNoSingleToolGateway      = "NoSingleToolGateway"
-	reasonSeveralTokenCrews        = "SeveralCrewsPassTokens"
 )
 
 // serviceTokenConfigs is the crew's verifiers in the form the gateway reads.
@@ -80,10 +78,10 @@ func serviceTokenConfigs(access *kubemootv1alpha1.DiscussionAccess) []identity.S
 	return out
 }
 
-// gatewayServiceTokenEnv is the environment of the service token verifiers: the list, the crew
-// they belong to (a subscriber is admitted for that crew alone), and the install's hash key from
-// the Secret the crew names. Nothing for a crew with no verifier.
-func gatewayServiceTokenEnv(crew *kubemootv1alpha1.Crew, access *kubemootv1alpha1.DiscussionAccess) []corev1.EnvVar {
+// gatewayServiceTokenEnv is the environment of the service token verifiers: the list, the crews
+// they belong to (a subscriber is admitted for those crews alone), and the install's hash key from
+// the Secret the Moot names. Nothing for a door with no verifier.
+func gatewayServiceTokenEnv(d door, access *kubemootv1alpha1.DiscussionAccess) []corev1.EnvVar {
 	configs := serviceTokenConfigs(access)
 	if len(configs) == 0 {
 		return nil
@@ -94,7 +92,7 @@ func gatewayServiceTokenEnv(crew *kubemootv1alpha1.Crew, access *kubemootv1alpha
 	}
 	env := []corev1.EnvVar{
 		{Name: identity.EnvServiceTokens, Value: string(raw)},
-		{Name: identity.EnvCrew, Value: identity.CrewRef{Namespace: crew.Namespace, Name: crew.Name}.String()},
+		{Name: identity.EnvCrew, Value: d.crewRef().String()},
 	}
 	if name, key, ok := hashKeySecret(access); ok {
 		env = append(env, corev1.EnvVar{Name: identity.EnvHashKey, ValueFrom: &corev1.EnvVarSource{
@@ -131,11 +129,6 @@ func passesTokens(access *kubemootv1alpha1.DiscussionAccess) bool {
 	return false
 }
 
-// crewKeepsTokens reports whether the crew's gateway runs and keeps people's tokens.
-func crewKeepsTokens(crew *kubemootv1alpha1.Crew) bool {
-	return crew.Spec.Discussion != nil && crew.Spec.Discussion.IsEnabled() && passesTokens(discussionAccess(crew))
-}
-
 // credentialBrokerAccountName is the ServiceAccount of a tool gateway that leases tokens. It
 // is the gateway's own, so the lease can name that one account and no other pod's.
 func credentialBrokerAccountName(gatewayName string) string {
@@ -147,12 +140,7 @@ func serviceAccountUser(namespace, name string) string {
 	return "system:serviceaccount:" + namespace + ":" + name
 }
 
-// crewBrokerURL is the address of the crew's lease port, on its discussion gateway Service.
-func crewBrokerURL(crew *kubemootv1alpha1.Crew) string {
-	return "http://" + crewGatewayName(crew) + "." + crew.Namespace + ".svc:" + strconv.Itoa(int(netpol.DiscussionGatewayLeasePort))
-}
-
-// toolGatewayAccount is the ServiceAccount the crew's tool gateway leases with: the one a
+// toolGatewayAccount is the ServiceAccount the namespace's tool gateway leases with: the one a
 // single MCPGateway in the namespace gets. With none or several there is none to name.
 func toolGatewayAccount(ctx context.Context, c client.Reader, namespace string) (string, error) {
 	gateways := &kubemootv1alpha1.MCPGatewayList{}
@@ -188,27 +176,26 @@ func gatewayFronts(gw *kubemootv1alpha1.MCPGateway, s *kubemootv1alpha1.MCPServe
 	return selectorMatches(gw.Spec.MCPServerSelector, s.Labels, true)
 }
 
-// applyCredentialLease makes the discussion gateway of a crew that keeps tokens or declares
-// connected accounts listen for leases:
-// the pod carries the label its network policy keys on, the lease port is declared, and the
+// applyCredentialLease makes a door that keeps tokens or declares connected accounts listen for
+// leases: the pod carries the label its network policy keys on, the lease port is declared, and the
 // one ServiceAccount allowed to lease is named. The subject is empty when the namespace has no
-// single tool gateway, which leaves the listener off. A crew with nothing to lease is untouched.
-func (r *CrewReconciler) applyCredentialLease(ctx context.Context, crew *kubemootv1alpha1.Crew, d *appsv1.Deployment) error {
-	if !crewLeases(crew) {
+// single tool gateway, which leaves the listener off. A door with nothing to lease is untouched.
+func (r doorReconciler) applyCredentialLease(ctx context.Context, d door, dep *appsv1.Deployment) error {
+	if !d.leases() {
 		return nil
 	}
-	account, err := toolGatewayAccount(ctx, r.Client, crew.Namespace)
+	account, err := toolGatewayAccount(ctx, r.Client, d.namespace)
 	if err != nil {
 		return err
 	}
-	d.Spec.Template.Labels = mergeLabels(d.Spec.Template.Labels, map[string]string{netpol.LabelCredentialLease: netpol.CredentialLeaseValue})
-	c := &d.Spec.Template.Spec.Containers[0]
+	dep.Spec.Template.Labels = mergeLabels(dep.Spec.Template.Labels, map[string]string{netpol.LabelCredentialLease: netpol.CredentialLeaseValue})
+	c := &dep.Spec.Template.Spec.Containers[0]
 	c.Ports = append(c.Ports, corev1.ContainerPort{
 		Name: portNameInternal, ContainerPort: netpol.DiscussionGatewayLeasePort, Protocol: corev1.ProtocolTCP,
 	})
 	if account != "" {
 		c.Env = append(c.Env,
-			corev1.EnvVar{Name: envAccessBrokerSubject, Value: serviceAccountUser(crew.Namespace, account)},
+			corev1.EnvVar{Name: envAccessBrokerSubject, Value: serviceAccountUser(d.namespace, account)},
 			corev1.EnvVar{Name: envInternalPort, Value: strconv.Itoa(int(netpol.DiscussionGatewayLeasePort))})
 	}
 	return nil
@@ -229,50 +216,14 @@ func requiredCallerCredential(s *kubemootv1alpha1.MCPServer) bool {
 	return takesPersonsToken(s) && s.Spec.Registry.CallerCredential.Account == ""
 }
 
-// reconcileAccessConditions records the conditions that describe who may ask the crew and
-// whether its tools can act as the asker. They are informational: a failure to read the
-// namespace is logged and leaves the last condition in place, and never fails the reconcile.
-func (r *CrewReconciler) reconcileAccessConditions(ctx context.Context, crew *kubemootv1alpha1.Crew) {
-	reconcileAuthentication(crew, r.AskerPolicyHosts)
-	warnNoAccessBlock(ctx, crew)
-	if err := r.reconcileCallerCredentials(ctx, crew); err != nil {
-		logf.FromContext(ctx).Error(err, "Failed to check the crew's caller credentials", "crew", crew.Name)
-	}
-	if err := r.reconcileConnectedAccounts(ctx, crew); err != nil {
-		logf.FromContext(ctx).Error(err, "Failed to check the crew's connected accounts", "crew", crew.Name)
-	}
-}
-
-// reconcileCallerCredentials records the CallerCredentials condition of a crew whose namespace
-// has a tool server in mode Required: True when a verifier of the crew passes the person's
-// token to tools and the pieces that carry it exist, False with the reason when one is
-// missing, so a server that can never get a token is visible. A crew in a namespace with no
-// such server carries no condition.
-func (r *CrewReconciler) reconcileCallerCredentials(ctx context.Context, crew *kubemootv1alpha1.Crew) error {
-	required, err := r.requiredCredentialServers(ctx, crew.Namespace)
-	if err != nil {
-		return err
-	}
-	if len(required) == 0 || (crew.Spec.Discussion != nil && !crew.Spec.Discussion.IsEnabled()) {
-		meta.RemoveStatusCondition(&crew.Status.Conditions, conditionTypeCallerCredentials)
-		return nil
-	}
-	status, reason, message, err := r.callerCredentialState(ctx, crew, required)
-	if err != nil {
-		return err
-	}
-	setCrewCondition(crew, conditionTypeCallerCredentials, status, reason, message)
-	return nil
-}
-
 // requiredCredentialServers names the namespace's servers in mode Required, sorted.
-func (r *CrewReconciler) requiredCredentialServers(ctx context.Context, namespace string) ([]*kubemootv1alpha1.MCPServer, error) {
+func requiredCredentialServers(ctx context.Context, c client.Reader, namespace string) ([]*kubemootv1alpha1.MCPServer, error) {
 	servers := &kubemootv1alpha1.MCPServerList{}
-	if err := r.List(ctx, servers, client.InNamespace(namespace)); err != nil {
+	if err := c.List(ctx, servers, client.InNamespace(namespace)); err != nil {
 		return nil, err
 	}
 	gateways := &kubemootv1alpha1.MCPGatewayList{}
-	if err := r.List(ctx, gateways, client.InNamespace(namespace)); err != nil {
+	if err := c.List(ctx, gateways, client.InNamespace(namespace)); err != nil {
 		return nil, err
 	}
 	toolGateways := kubemootGatewaysOf(gateways.Items)
@@ -301,28 +252,22 @@ func frontedByAny(gateways []*kubemootv1alpha1.MCPGateway, s *kubemootv1alpha1.M
 }
 
 // callerCredentialState judges the wiring one check at a time, most basic first.
-func (r *CrewReconciler) callerCredentialState(ctx context.Context, crew *kubemootv1alpha1.Crew,
+func callerCredentialState(ctx context.Context, c client.Reader, moot *kubemootv1alpha1.Moot,
 	required []*kubemootv1alpha1.MCPServer) (metav1.ConditionStatus, string, string, error) {
-	access := discussionAccess(crew)
+	access := discussionAccess(moot)
 	if !passesTokens(access) {
 		return metav1.ConditionFalse, reasonNoTokenPassingVerifier, fmt.Sprintf(
-			"%s takes the asking person's own token, and no serviceTokens verifier of this crew has passToTools, "+
+			"%s takes the asking person's own token, and no serviceTokens verifier of this Moot has passToTools, "+
 				"so no call to it can carry one.", required[0].Name), nil
 	}
 	for _, s := range required {
 		if name := s.Spec.Registry.CallerCredential.Verifier; !passesTokensFrom(access, name) {
 			return metav1.ConditionFalse, reasonUnknownVerifier, fmt.Sprintf(
-				"%s takes tokens from verifier %q, which is not a serviceTokens entry of this crew with passToTools.",
+				"%s takes tokens from verifier %q, which is not a serviceTokens entry of this Moot with passToTools.",
 				s.Name, name), nil
 		}
 	}
-	return r.callerCredentialWiring(ctx, crew)
-}
-
-// callerCredentialWiring checks that the namespace has one tool gateway to lease and that this
-// is the only crew of the namespace that keeps tokens, because the tool gateway has one broker.
-func (r *CrewReconciler) callerCredentialWiring(ctx context.Context, crew *kubemootv1alpha1.Crew) (metav1.ConditionStatus, string, string, error) {
-	account, err := toolGatewayAccount(ctx, r.Client, crew.Namespace)
+	account, err := toolGatewayAccount(ctx, c, moot.Namespace)
 	if err != nil {
 		return "", "", "", err
 	}
@@ -330,19 +275,8 @@ func (r *CrewReconciler) callerCredentialWiring(ctx context.Context, crew *kubem
 		return metav1.ConditionFalse, reasonNoSingleToolGateway,
 			"The namespace needs exactly one MCPGateway to lease the person's token; it has none or several.", nil
 	}
-	crews := &kubemootv1alpha1.CrewList{}
-	if err := r.List(ctx, crews, client.InNamespace(crew.Namespace)); err != nil {
-		return "", "", "", err
-	}
-	for i := range crews.Items {
-		if other := &crews.Items[i]; other.Name != crew.Name && crewKeepsTokens(other) {
-			return metav1.ConditionFalse, reasonSeveralTokenCrews, fmt.Sprintf(
-				"Crew %s also keeps tokens; the namespace's tool gateway leases from one crew, so keep tokens in one crew per namespace.",
-				other.Name), nil
-		}
-	}
 	return metav1.ConditionTrue, reasonCallerCredentialsReady,
-		"The crew's gateway keeps the asking person's token for the turn and the tool gateway may lease it for each call.", nil
+		"The door keeps the asking person's token for the turn and the tool gateway may lease it for each call.", nil
 }
 
 // passesTokensFrom reports whether the named verifier passes tokens to tools.
@@ -356,7 +290,7 @@ func passesTokensFrom(access *kubemootv1alpha1.DiscussionAccess, name string) bo
 }
 
 // enqueueCrewsInNamespace reconciles every Crew of the namespace of a tool server or a tool
-// gateway, because its CallerCredentials condition and its gateway's lease subject follow them.
+// gateway, which can change what its crews report.
 func enqueueCrewsInNamespace(cli client.Reader) handler.EventHandler {
 	return handler.EnqueueRequestsFromMapFunc(func(ctx context.Context, obj client.Object) []reconcile.Request {
 		crews := &kubemootv1alpha1.CrewList{}
@@ -368,5 +302,16 @@ func enqueueCrewsInNamespace(cli client.Reader) handler.EventHandler {
 			reqs = append(reqs, reconcile.Request{NamespacedName: client.ObjectKeyFromObject(&crews.Items[i])})
 		}
 		return reqs
+	})
+}
+
+// enqueueMootOfNamespace reconciles the Moot of the namespace of a tool server or a tool gateway,
+// because its CallerCredentials and ConnectedAccounts conditions and its door's lease subject
+// follow them. A namespace with no Moot reconciles to nothing.
+func enqueueMootOfNamespace() handler.EventHandler {
+	return handler.EnqueueRequestsFromMapFunc(func(_ context.Context, obj client.Object) []reconcile.Request {
+		return []reconcile.Request{{NamespacedName: types.NamespacedName{
+			Namespace: obj.GetNamespace(), Name: kubemootv1alpha1.MootName,
+		}}}
 	})
 }

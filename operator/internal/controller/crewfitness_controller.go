@@ -219,8 +219,11 @@ func (r *CrewFitnessReconciler) resolveEndpoint(ctx context.Context, cf *kubemoo
 		// Crew exists but the gateway is still coming up: transient, wait.
 		return "", true, fmt.Errorf("crew %q has no discussion endpoint yet", cf.Spec.CrewRef)
 	}
-	return fmt.Sprintf("http://%s-discussion.%s.svc:80/api/v1/discussions/%s",
-		cf.Spec.CrewRef, cf.Namespace, cf.Spec.CrewRef), false, nil
+	host, err := doorHost(ctx, r.Client, cf.Namespace, cf.Spec.CrewRef)
+	if err != nil {
+		return "", true, err
+	}
+	return fmt.Sprintf("http://%s.%s.svc:80/api/v1/discussions/%s", host, cf.Namespace, cf.Spec.CrewRef), false, nil
 }
 
 func (r *CrewFitnessReconciler) ensureTestConfigMap(ctx context.Context, cf *kubemootv1alpha1.CrewFitness, testKey string) (string, error) {

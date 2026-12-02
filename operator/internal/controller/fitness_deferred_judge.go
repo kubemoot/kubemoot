@@ -253,8 +253,11 @@ func resolveKeywordEndpoint(ctx context.Context, c client.Client, keyword string
 	if err != nil {
 		return "", err
 	}
-	return fmt.Sprintf("http://%s-discussion.%s.svc:80/api/v1/discussions/%s",
-		crew.Name, crew.Namespace, crew.Name), nil
+	host, err := doorHost(ctx, c, crew.Namespace, crew.Name)
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("http://%s.%s.svc:80/api/v1/discussions/%s", host, crew.Namespace, crew.Name), nil
 }
 
 // errJudgeNoVerdict signals that the judge crew returned a parseable verdict with

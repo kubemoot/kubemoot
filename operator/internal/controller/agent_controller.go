@@ -1002,9 +1002,20 @@ func (r *AgentReconciler) buildEnvVars(ctx context.Context, agent *kubemootv1alp
 	// applied when the Crew or its memory block is absent. See [[Crew Working Memory]].
 	env = append(env, r.memoryEnvVars(ctx, agent.Namespace)...)
 	env = append(env, r.defaultTimeZoneEnvVars(ctx, agent.Namespace)...)
-	env = append(env, agentIdentityEnv(r.crewOf(ctx, agent.Namespace))...)
+	env = append(env, agentIdentityEnv(r.mootOfNamespace(ctx, agent.Namespace))...)
 
 	return env
+}
+
+// mootOfNamespace is the Moot of a namespace, which says whether its agents are told who is asking,
+// or nil when there is none or it cannot be read. A read that fails behaves as no Moot, which tells
+// the agents nothing: the safe side, and the next reconcile reads it again.
+func (r *AgentReconciler) mootOfNamespace(ctx context.Context, namespace string) *kubemootv1alpha1.Moot {
+	moot, err := mootOf(ctx, r.Client, namespace)
+	if err != nil {
+		return nil
+	}
+	return moot
 }
 
 // crewOf is the Crew of a namespace (a crew maps to a namespace), or nil when there is none or the
@@ -1491,6 +1502,12 @@ func (r *AgentReconciler) SetupWithManager(mgr ctrl.Manager) error {
 			&kubemootv1alpha1.Crew{},
 			enqueueNamespaceAgents[*kubemootv1alpha1.Crew](mgr.GetClient(), "Crew"),
 			builder.WithPredicates(crewAgentWiringChanged()),
+		).
+		// Re-reconcile a namespace's Agents when its Moot changes whether they are told who is asking.
+		Watches(
+			&kubemootv1alpha1.Moot{},
+			enqueueNamespaceAgents[*kubemootv1alpha1.Moot](mgr.GetClient(), "Moot"),
+			builder.WithPredicates(mootAgentWiringChanged()),
 		).
 		// Re-reconcile a namespace's Agents when an Agent in onboarding mode appears or goes, so a
 		// coordinator's reply-onboard hint follows whether the crew has an onboarding agent.

@@ -40,12 +40,12 @@ func gwLeaseServer(mode aiv1alpha1.CallerCredentialMode, onForbidden ...string) 
 	return s
 }
 
-// gwLeaseCrewOf is a crew in the gateway's namespace whose discussion gateway keeps tokens,
-// or does not.
-func gwLeaseCrewOf(name string, keepsTokens bool) *aiv1alpha1.Crew {
-	return &aiv1alpha1.Crew{
-		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: gwEgressNS},
-		Spec: aiv1alpha1.CrewSpec{Discussion: &aiv1alpha1.DiscussionConfig{Access: &aiv1alpha1.DiscussionAccess{
+// gwLeaseCrewOf is the Moot of the gateway's namespace, whose door keeps tokens, or does not. The
+// name is the crew the test is about, which the Moot's one door serves.
+func gwLeaseCrewOf(_ string, keepsTokens bool) *aiv1alpha1.Moot {
+	return &aiv1alpha1.Moot{
+		ObjectMeta: metav1.ObjectMeta{Name: aiv1alpha1.MootName, Namespace: gwEgressNS},
+		Spec: aiv1alpha1.MootSpec{Door: &aiv1alpha1.MootDoor{Access: &aiv1alpha1.DiscussionAccess{
 			ServiceTokens: []aiv1alpha1.ServiceTokenVerifier{tokenVerifier(keepsTokens)},
 		}}},
 	}
@@ -76,7 +76,7 @@ func assertNoLeaseRule(t *testing.T, e *gwEgressEnv) {
 	}
 }
 
-func TestGatewayEgressAllowsTheLeasePortOfTheCrewThatKeepsTokens(t *testing.T) {
+func TestGatewayEgressAllowsTheLeasePortOfTheMootDoorThatKeepsTokens(t *testing.T) {
 	for _, cilium := range []bool{false, true} {
 		e := newGwEgressEnv(t, gwEgressConfig(netpol.EgressDeclared), cilium,
 			gwLeaseServer(aiv1alpha1.CallerCredentialRequired), gwLeaseCrewOf(gwLeaseCrew, true))
@@ -86,11 +86,11 @@ func TestGatewayEgressAllowsTheLeasePortOfTheCrewThatKeepsTokens(t *testing.T) {
 			t.Fatalf("cilium=%v: one rule to the lease port: %+v", cilium, rules)
 		}
 		want := []networkingv1.NetworkPolicyPeer{{PodSelector: &metav1.LabelSelector{MatchLabels: map[string]string{
-			labelComponent: netpol.ComponentDiscussionGateway, labelCrew: gwLeaseCrew,
+			labelComponent: netpol.ComponentDiscussionGateway, netpol.LabelMoot: netpol.MootDoorValue,
 			netpol.LabelCredentialLease: valueTrue,
 		}}}}
 		if !reflect.DeepEqual(rules[0].To, want) {
-			t.Errorf("cilium=%v: only the crew's token-keeping gateway pods, in the namespace: %+v", cilium, rules[0].To)
+			t.Errorf("cilium=%v: only the Moot door's token-keeping pods, in the namespace: %+v", cilium, rules[0].To)
 		}
 		if len(rules[0].Ports) != 1 {
 			t.Errorf("cilium=%v: the lease port and no other: %+v", cilium, rules[0].Ports)
@@ -117,11 +117,10 @@ func TestGatewayEgressHasNoLeaseRuleWithoutAServerInModeRequired(t *testing.T) {
 	}
 }
 
-func TestGatewayEgressHasNoLeaseRuleWithoutOneCrewThatKeepsTokens(t *testing.T) {
+func TestGatewayEgressHasNoLeaseRuleWithoutADoorThatKeepsTokens(t *testing.T) {
 	for name, crews := range map[string][]client.Object{
-		"no crew at all":             nil,
-		"a crew that keeps no token": {gwLeaseCrewOf(gwLeaseCrew, false)},
-		"two crews that keep tokens": {gwLeaseCrewOf(gwLeaseCrew, true), gwLeaseCrewOf("second", true)},
+		"no Moot at all":             nil,
+		"a Moot that keeps no token": {gwLeaseCrewOf(gwLeaseCrew, false)},
 	} {
 		t.Run(name, func(t *testing.T) {
 			objs := append([]client.Object{gwLeaseServer(aiv1alpha1.CallerCredentialRequired)}, crews...)
@@ -137,13 +136,13 @@ func TestGatewayEgressHasNoLeaseRuleForAGatewayThatIsNotKubemoots(t *testing.T) 
 	assertNoLeaseRule(t, e)
 }
 
-func TestGatewayEgressFollowsTheCrewThatStartsKeepingTokens(t *testing.T) {
+func TestGatewayEgressFollowsTheMootThatStartsKeepingTokens(t *testing.T) {
 	crew := gwLeaseCrewOf(gwLeaseCrew, false)
 	e := newGwEgressEnv(t, gwEgressConfig(netpol.EgressDeclared), false,
 		gwLeaseServer(aiv1alpha1.CallerCredentialRequired), crew)
 	assertNoLeaseRule(t, e)
 
-	crew.Spec.Discussion.Access.ServiceTokens[0].PassToTools = true
+	crew.Spec.Door.Access.ServiceTokens[0].PassToTools = true
 	if err := e.cli.Update(context.Background(), crew); err != nil {
 		t.Fatal(err)
 	}
@@ -188,16 +187,16 @@ func TestGatewayEgressReportsAnOnForbiddenEndpointItCannotAllow(t *testing.T) {
 	}
 }
 
-func TestGatewayEgressReturnsACrewListErrorAndWritesNoRule(t *testing.T) {
-	boom := errors.New("crews unavailable")
+func TestGatewayEgressReturnsAMootReadErrorAndWritesNoRule(t *testing.T) {
+	boom := errors.New("the Moot is unavailable")
 	e := newGwEgressEnv(t, gwEgressConfig(netpol.EgressDeclared), false, gwLeaseServer(aiv1alpha1.CallerCredentialRequired))
 	failing := fake.NewClientBuilder().WithScheme(e.r.Scheme).WithObjects(e.gw, gwLeaseServer(aiv1alpha1.CallerCredentialRequired)).
 		WithInterceptorFuncs(interceptor.Funcs{
-			List: func(ctx context.Context, c client.WithWatch, list client.ObjectList, opts ...client.ListOption) error {
-				if _, ok := list.(*aiv1alpha1.CrewList); ok {
+			Get: func(ctx context.Context, c client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+				if _, ok := obj.(*aiv1alpha1.Moot); ok {
 					return boom
 				}
-				return c.List(ctx, list, opts...)
+				return c.Get(ctx, key, obj, opts...)
 			},
 		}).Build()
 	e.cli, e.r.Client, e.r.NetPol.Client = failing, failing, failing

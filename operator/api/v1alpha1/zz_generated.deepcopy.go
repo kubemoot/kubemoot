@@ -22,6 +22,7 @@ package v1alpha1
 
 import (
 	"k8s.io/api/core/v1"
+	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 )
@@ -1463,9 +1464,9 @@ func (in *CrewSpec) DeepCopyInto(out *CrewSpec) {
 		*out = new(CrewRetention)
 		(*in).DeepCopyInto(*out)
 	}
-	if in.Network != nil {
-		in, out := &in.Network, &out.Network
-		*out = new(CrewNetwork)
+	if in.RemovedNetwork != nil {
+		in, out := &in.RemovedNetwork, &out.RemovedNetwork
+		*out = new(apiextensionsv1.JSON)
 		(*in).DeepCopyInto(*out)
 	}
 	if in.Workspace != nil {
@@ -1473,9 +1474,9 @@ func (in *CrewSpec) DeepCopyInto(out *CrewSpec) {
 		*out = new(CrewWorkspace)
 		**out = **in
 	}
-	if in.ConnectedAccounts != nil {
-		in, out := &in.ConnectedAccounts, &out.ConnectedAccounts
-		*out = make([]ConnectedAccount, len(*in))
+	if in.RemovedConnectedAccounts != nil {
+		in, out := &in.RemovedConnectedAccounts, &out.RemovedConnectedAccounts
+		*out = make([]apiextensionsv1.JSON, len(*in))
 		for i := range *in {
 			(*in)[i].DeepCopyInto(&(*out)[i])
 		}
@@ -1779,15 +1780,20 @@ func (in *DiscussionConfig) DeepCopyInto(out *DiscussionConfig) {
 		*out = new(v1.ResourceRequirements)
 		(*in).DeepCopyInto(*out)
 	}
-	if in.Access != nil {
-		in, out := &in.Access, &out.Access
-		*out = new(DiscussionAccess)
+	if in.RestrictTo != nil {
+		in, out := &in.RestrictTo, &out.RestrictTo
+		*out = new(AskerRule)
 		(*in).DeepCopyInto(*out)
 	}
-	if in.Identity != nil {
-		in, out := &in.Identity, &out.Identity
-		*out = new(DiscussionIdentity)
-		**out = **in
+	if in.RemovedAccess != nil {
+		in, out := &in.RemovedAccess, &out.RemovedAccess
+		*out = new(apiextensionsv1.JSON)
+		(*in).DeepCopyInto(*out)
+	}
+	if in.RemovedIdentity != nil {
+		in, out := &in.RemovedIdentity, &out.RemovedIdentity
+		*out = new(apiextensionsv1.JSON)
+		(*in).DeepCopyInto(*out)
 	}
 }
 
@@ -4232,6 +4238,28 @@ func (in *MootDoor) DeepCopyInto(out *MootDoor) {
 	if in.Access != nil {
 		in, out := &in.Access, &out.Access
 		*out = new(DiscussionAccess)
+		(*in).DeepCopyInto(*out)
+	}
+	if in.Identity != nil {
+		in, out := &in.Identity, &out.Identity
+		*out = new(DiscussionIdentity)
+		**out = **in
+	}
+	if in.ConnectedAccounts != nil {
+		in, out := &in.ConnectedAccounts, &out.ConnectedAccounts
+		*out = make([]ConnectedAccount, len(*in))
+		for i := range *in {
+			(*in)[i].DeepCopyInto(&(*out)[i])
+		}
+	}
+	if in.Network != nil {
+		in, out := &in.Network, &out.Network
+		*out = new(CrewNetwork)
+		(*in).DeepCopyInto(*out)
+	}
+	if in.Resources != nil {
+		in, out := &in.Resources, &out.Resources
+		*out = new(v1.ResourceRequirements)
 		(*in).DeepCopyInto(*out)
 	}
 }

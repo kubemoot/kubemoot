@@ -24,29 +24,29 @@ import (
 	"github.com/kubemoot/kubemoot/operator/pkg/identity"
 )
 
-func crewWithIdentity(access bool, identityConfig *kubemootv1alpha1.DiscussionIdentity) *kubemootv1alpha1.Crew {
-	d := &kubemootv1alpha1.DiscussionConfig{Identity: identityConfig}
+func crewWithIdentity(access bool, identityConfig *kubemootv1alpha1.DiscussionIdentity) *kubemootv1alpha1.Moot {
+	d := &kubemootv1alpha1.MootDoor{Identity: identityConfig}
 	if access {
 		d.Access = &kubemootv1alpha1.DiscussionAccess{}
 	}
-	return &kubemootv1alpha1.Crew{
-		ObjectMeta: metav1.ObjectMeta{Name: "c", Namespace: "ns"},
-		Spec:       kubemootv1alpha1.CrewSpec{Discussion: d},
+	return &kubemootv1alpha1.Moot{
+		ObjectMeta: metav1.ObjectMeta{Name: kubemootv1alpha1.MootName, Namespace: "ns"},
+		Spec:       kubemootv1alpha1.MootSpec{Door: d},
 	}
 }
 
-func TestACrewTellsItsAgentsWhoIsAskingOnlyWhenItSaysSo(t *testing.T) {
+func TestAMootTellsItsAgentsWhoIsAskingOnlyWhenItSaysSo(t *testing.T) {
 	expose := &kubemootv1alpha1.DiscussionIdentity{ExposeToAgents: true}
 	cases := map[string]struct {
-		crew *kubemootv1alpha1.Crew
+		crew *kubemootv1alpha1.Moot
 		want bool
 	}{
 		"exposed with access":          {crewWithIdentity(true, expose), true},
 		"identity left off":            {crewWithIdentity(true, &kubemootv1alpha1.DiscussionIdentity{}), false},
 		"no identity block":            {crewWithIdentity(true, nil), false},
 		"exposed with no access block": {crewWithIdentity(false, expose), true},
-		"no discussion at all":         {&kubemootv1alpha1.Crew{}, false},
-		"no crew in the namespace":     {nil, false},
+		"no door at all":               {&kubemootv1alpha1.Moot{}, false},
+		"no Moot in the namespace":     {nil, false},
 	}
 	for name, c := range cases {
 		if got := exposesCaller(c.crew); got != c.want {
@@ -71,22 +71,22 @@ func TestTheExposureVariablesAreTheSharedNamesSetToTrue(t *testing.T) {
 	}
 }
 
-func gatewayContainerEnv(t *testing.T, crew *kubemootv1alpha1.Crew) []corev1.EnvVar {
+func gatewayContainerEnv(t *testing.T, moot *kubemootv1alpha1.Moot) []corev1.EnvVar {
 	t.Helper()
-	r := &CrewReconciler{ConfigCache: NewConfigCache()}
-	containers := r.buildDeployment(crew).Spec.Template.Spec.Containers
+	r := &MootReconciler{ConfigCache: NewConfigCache()}
+	containers := r.doors().buildDeployment(mootDoor(moot)).Spec.Template.Spec.Containers
 	if len(containers) != 1 {
 		t.Fatalf("the gateway deployment has %d containers, want 1", len(containers))
 	}
 	return containers[0].Env
 }
 
-func TestTheGatewayDeploymentStampsLabelsOnlyForACrewThatExposesTheCaller(t *testing.T) {
+func TestTheDoorDeploymentStampsLabelsOnlyForAMootThatExposesTheCaller(t *testing.T) {
 	on := crewWithIdentity(true, &kubemootv1alpha1.DiscussionIdentity{ExposeToAgents: true})
 	if v, ok := envValue(gatewayContainerEnv(t, on), identity.EnvExposeLabel); !ok || v != identity.EnvTrue {
 		t.Errorf("exposing crew: %s = %q, %v", identity.EnvExposeLabel, v, ok)
 	}
-	for name, crew := range map[string]*kubemootv1alpha1.Crew{
+	for name, crew := range map[string]*kubemootv1alpha1.Moot{
 		"identity left off": crewWithIdentity(true, &kubemootv1alpha1.DiscussionIdentity{}),
 		"no identity block": crewWithIdentity(true, nil),
 		"no access":         crewWithIdentity(false, nil),
@@ -97,17 +97,17 @@ func TestTheGatewayDeploymentStampsLabelsOnlyForACrewThatExposesTheCaller(t *tes
 	}
 }
 
-func TestAnAgentsEnvironmentCarriesTheExposureOfItsNamespacesCrew(t *testing.T) {
+func TestAnAgentsEnvironmentCarriesTheExposureOfItsNamespacesMoot(t *testing.T) {
 	scheme := agentReconcileScheme(t)
 	agent := &kubemootv1alpha1.Agent{ObjectMeta: metav1.ObjectMeta{Name: "a", Namespace: "ns"}}
 	pick := &modelPick{ModelID: "m"}
 	for name, c := range map[string]struct {
-		crew *kubemootv1alpha1.Crew
+		crew *kubemootv1alpha1.Moot
 		want bool
 	}{
 		"exposing crew": {crewWithIdentity(true, &kubemootv1alpha1.DiscussionIdentity{ExposeToAgents: true}), true},
 		"identity off":  {crewWithIdentity(true, &kubemootv1alpha1.DiscussionIdentity{}), false},
-		"no crew":       {nil, false},
+		"no Moot":       {nil, false},
 	} {
 		b := fake.NewClientBuilder().WithScheme(scheme)
 		if c.crew != nil {
@@ -122,33 +122,39 @@ func TestAnAgentsEnvironmentCarriesTheExposureOfItsNamespacesCrew(t *testing.T) 
 	}
 }
 
-func TestAgentsAreReconciledWhenTheCrewStartsOrStopsExposingTheCaller(t *testing.T) {
+func TestAgentsAreReconciledWhenTheMootStartsOrStopsExposingTheCaller(t *testing.T) {
 	off := crewWithIdentity(true, &kubemootv1alpha1.DiscussionIdentity{})
 	on := crewWithIdentity(true, &kubemootv1alpha1.DiscussionIdentity{ExposeToAgents: true})
 	noAccess := crewWithIdentity(false, &kubemootv1alpha1.DiscussionIdentity{ExposeToAgents: true})
-	p := crewAgentWiringChanged()
+	p := mootAgentWiringChanged()
 	if !p.Update(event.UpdateEvent{ObjectOld: off, ObjectNew: on}) || !p.Update(event.UpdateEvent{ObjectOld: on, ObjectNew: off}) {
 		t.Error("turning the exposure on or off did not fire")
 	}
 	if p.Update(event.UpdateEvent{ObjectOld: on, ObjectNew: noAccess}) {
 		t.Error("removing the access block does not change the exposure, and fired")
 	}
+	// A Crew's own change never changes what its agents are told about who is asking.
+	crewP := crewAgentWiringChanged()
+	if crewP.Update(event.UpdateEvent{ObjectOld: &kubemootv1alpha1.Crew{}, ObjectNew: &kubemootv1alpha1.Crew{
+		Spec: kubemootv1alpha1.CrewSpec{Description: "x"}}}) {
+		t.Error("a crew's description fired the agent wiring")
+	}
 	same := on.DeepCopy()
-	same.Spec.Description = "x"
+	same.Spec.Door.Resources = &corev1.ResourceRequirements{}
 	if p.Update(event.UpdateEvent{ObjectOld: on, ObjectNew: same}) {
 		t.Error("an unrelated change fired")
 	}
 }
 
-func TestASidecarAgentsSidecarCarriesTheExposureOfItsNamespacesCrew(t *testing.T) {
+func TestASidecarAgentsSidecarCarriesTheExposureOfItsNamespacesMoot(t *testing.T) {
 	for name, c := range map[string]struct {
-		crew *kubemootv1alpha1.Crew
+		crew *kubemootv1alpha1.Moot
 		want bool
 	}{
 		"exposing crew":   {crewWithIdentity(true, &kubemootv1alpha1.DiscussionIdentity{ExposeToAgents: true}), true},
 		"identity off":    {crewWithIdentity(true, &kubemootv1alpha1.DiscussionIdentity{}), false},
 		"no access block": {crewWithIdentity(false, &kubemootv1alpha1.DiscussionIdentity{ExposeToAgents: true}), true},
-		"crew absent":     {nil, false},
+		"Moot absent":     {nil, false},
 	} {
 		var objs []client.Object
 		if c.crew != nil {

@@ -55,12 +55,12 @@ func crewRunnerRoleName(crew string) string {
 	return componentFitnessRunner + "-" + crew
 }
 
-// identityFor is how the runner must identify itself to crew: nil when the crew's gateway
-// verifies no Kubernetes token, so the runner asks as it always did. The audience is the
-// crew's first tokenAudiences entry, which its gateway accepts.
-func identityFor(crew *kubemootv1alpha1.Crew) *gatewayIdentity {
-	access := discussionAccess(crew)
-	if access == nil || !access.TokenReviewEnabled() {
+// identityFor is how the runner must identify itself to the door that serves the crew: nil when
+// the door verifies no Kubernetes token, so the runner asks as it always did. The audience is the
+// first tokenAudiences entry, which the door accepts.
+func identityFor(moot *kubemootv1alpha1.Moot) *gatewayIdentity {
+	access := discussionAccess(moot)
+	if !access.TokenReviewEnabled() {
 		return nil
 	}
 	id := &gatewayIdentity{}
@@ -138,7 +138,11 @@ func (r *CrewFitnessReconciler) crewIdentity(ctx context.Context, cf *kubemootv1
 	if err := r.Get(ctx, client.ObjectKey{Name: cf.Spec.CrewRef, Namespace: cf.Namespace}, crew); err != nil {
 		return nil, client.IgnoreNotFound(err)
 	}
-	id := identityFor(crew)
+	moot, err := mootOf(ctx, r.Client, cf.Namespace)
+	if err != nil {
+		return nil, err
+	}
+	id := identityFor(moot)
 	if id == nil {
 		return nil, nil
 	}

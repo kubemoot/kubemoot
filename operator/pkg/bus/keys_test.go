@@ -44,21 +44,38 @@ func TestPerformanceKey(t *testing.T) {
 }
 
 func TestConversationKeys(t *testing.T) {
-	if got := ConversationOwnerKey("ns", "crew", "c1"); got != "own.ns.crew.c1" {
+	// An owner record belongs to the namespace and the conversation, never to a crew.
+	if got := ConversationOwnerKey("ns", "c1"); got != "own.ns.c1" {
 		t.Errorf("owner key %q", got)
 	}
 	if got := ConversationHistoryKey("ns", "crew", "c1"); got != "conv.ns.crew.c1" {
 		t.Errorf("history key %q", got)
 	}
-	// The owner prefix of one crew never matches another crew's or namespace's records.
-	prefix := ConversationOwnerPrefix("ns", "crew")
-	for _, other := range []string{ConversationOwnerKey("ns", "crewx", "c"), ConversationOwnerKey("ns2", "crew", "c"), ConversationHistoryKey("ns", "crew", "c")} {
+	// The owner prefix of one namespace never matches another namespace's records or a history.
+	prefix := ConversationOwnerPrefix("ns")
+	for _, other := range []string{ConversationOwnerKey("ns2", "c"), ConversationOwnerKey("nsx", "c"), ConversationHistoryKey("ns", "crew", "c")} {
 		if strings.HasPrefix(other, prefix) {
 			t.Errorf("%s matches %s", other, prefix)
 		}
 	}
-	if !strings.HasPrefix(ConversationOwnerKey("ns", "crew", "c"), prefix) {
-		t.Error("an owner key starts with its crew's prefix")
+	if !strings.HasPrefix(ConversationOwnerKey("ns", "c"), prefix) {
+		t.Error("an owner key starts with its namespace's prefix")
+	}
+}
+
+func TestConversationIDOfHistoryKey(t *testing.T) {
+	cases := map[string]string{
+		ConversationHistoryKey("ns", "crew-a", "c1"):  "c1",
+		ConversationHistoryKey("ns", "crew-b", "c1"):  "c1",
+		ConversationHistoryKey("other", "crew", "c1"): "",
+		ConversationOwnerKey("ns", "c1"):              "",
+		"conv.ns.nocrewdot":                           "",
+		"":                                            "",
+	}
+	for key, want := range cases {
+		if got := ConversationIDOfHistoryKey("ns", key); got != want {
+			t.Errorf("ConversationIDOfHistoryKey(%q) = %q, want %q", key, got, want)
+		}
 	}
 }
 

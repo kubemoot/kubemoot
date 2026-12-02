@@ -31,7 +31,6 @@ const (
 	askersHop      = "liaison"
 	askersHash     = "hash"
 	askersNS       = "askers-ns"
-	askersCrew     = "askers-crew"
 	askersPDPHost  = "pdp.example.org"
 	askersPDP      = "https://" + askersPDPHost + "/x"
 	askersTokenKey = "pdp-token"
@@ -61,37 +60,35 @@ func hopAccess(key string, rule *kubemootv1alpha1.AskerRule) *kubemootv1alpha1.D
 	}
 }
 
-func crewWithHops(access *kubemootv1alpha1.DiscussionAccess) *kubemootv1alpha1.Crew {
-	crew := crewWithAccess(access)
-	crew.Namespace, crew.Name = askersNS, askersCrew
-	return crew
+func crewWithHops(access *kubemootv1alpha1.DiscussionAccess) *kubemootv1alpha1.Moot {
+	return mootWithAccess(askersNS, access)
 }
 
-func authCondition(crew *kubemootv1alpha1.Crew) *metav1.Condition {
-	reconcileAuthentication(crew, identity.PolicyHosts{askersPDPHost})
-	return meta.FindStatusCondition(crew.Status.Conditions, conditionTypeAuthentication)
+func authCondition(moot *kubemootv1alpha1.Moot) *metav1.Condition {
+	reconcileAuthentication(moot, identity.PolicyHosts{askersPDPHost})
+	return meta.FindStatusCondition(moot.Status.Conditions, kubemootv1alpha1.MootConditionAuthentication)
 }
 
 var anySignedIn = &kubemootv1alpha1.AskerRule{AnySignedIn: &kubemootv1alpha1.AnySignedInAskers{}}
 
-func TestTrustedHopsAndTheRuleBecomeTheGatewaysEnvironmentForThisCrewAlone(t *testing.T) {
+func TestTrustedHopsAndTheRuleBecomeTheDoorsEnvironmentForTheNamespacesCrews(t *testing.T) {
 	crew := crewWithHops(hopAccess(validHopKey(t), anySignedIn))
-	env := gatewayTrustedHopEnv(crew, nil)
+	env := gatewayTrustedHopEnv(mootDoor(crew), nil)
 	raw, ok := envValue(env, identity.EnvTrustedHops)
 	if !ok {
 		t.Fatalf("no hop environment: %v", env)
 	}
 	hops, err := identity.ParseTrustedHops(raw)
-	if err != nil || len(hops) != 1 || hops[0].Name != askersHop || hops[0].Audience != identity.HopAudience(askersNS, askersCrew) {
+	if err != nil || len(hops) != 1 || hops[0].Name != askersHop || hops[0].Audience != identity.HopDoorAudience(askersNS) {
 		t.Fatalf("hops %+v, %v", hops, err)
 	}
 }
 
-func TestTheRuleIsBoundToThisCrewAndCarriesTheHashKey(t *testing.T) {
-	env := gatewayTrustedHopEnv(crewWithHops(hopAccess(validHopKey(t), anySignedIn)), nil)
+func TestTheRuleIsBoundToTheNamespacesCrewsAndCarriesTheHashKey(t *testing.T) {
+	env := gatewayTrustedHopEnv(mootDoor(crewWithHops(hopAccess(validHopKey(t), anySignedIn))), nil)
 	rule, _ := envValue(env, identity.EnvAskers)
 	if parsed, err := identity.ParseAskers(rule); err != nil || parsed.Kind() != "anySignedIn" ||
-		parsed.Namespace != askersNS || parsed.Crew != askersCrew {
+		parsed.Namespace != askersNS || parsed.Crew != identity.AnyCrew {
 		t.Errorf("rule %q, %v", rule, err)
 	}
 	if _, ok := envValue(env, identity.EnvHashKey); !ok {
@@ -102,22 +99,22 @@ func TestTheRuleIsBoundToThisCrewAndCarriesTheHashKey(t *testing.T) {
 func TestKubernetesRBACNeedsNoHashKeyAndOthersCarryOne(t *testing.T) {
 	rbac := hopAccess(validHopKey(t), &kubemootv1alpha1.AskerRule{KubernetesRBAC: &kubemootv1alpha1.KubernetesRBACAskers{}})
 	rbac.HashKeySecretRef = nil
-	env := gatewayTrustedHopEnv(crewWithHops(rbac), nil)
+	env := gatewayTrustedHopEnv(mootDoor(crewWithHops(rbac)), nil)
 	if _, ok := envValue(env, identity.EnvHashKey); ok || len(env) != 2 {
 		t.Errorf("env %v", env)
 	}
 	other := hopAccess(validHopKey(t), anySignedIn)
 	other.HashKeySecretRef = nil
-	if env := gatewayTrustedHopEnv(crewWithHops(other), nil); env != nil {
+	if env := gatewayTrustedHopEnv(mootDoor(crewWithHops(other)), nil); env != nil {
 		t.Errorf("a rule that needs the hash key got env %v", env)
 	}
 }
 
-func TestACrewWithNoTrustedHopsGetsNoHopSettings(t *testing.T) {
-	if env := gatewayTrustedHopEnv(crewWithHops(nil), nil); len(env) != 0 {
+func TestADoorWithNoTrustedHopsGetsNoHopSettings(t *testing.T) {
+	if env := gatewayTrustedHopEnv(mootDoor(crewWithHops(nil)), nil); len(env) != 0 {
 		t.Errorf("env %v", env)
 	}
-	if env := gatewayTrustedHopEnv(crewWithHops(&kubemootv1alpha1.DiscussionAccess{}), nil); len(env) != 0 {
+	if env := gatewayTrustedHopEnv(mootDoor(crewWithHops(&kubemootv1alpha1.DiscussionAccess{})), nil); len(env) != 0 {
 		t.Errorf("env %v", env)
 	}
 }
@@ -164,7 +161,7 @@ func TestAMalformedTrustedHopKeyIsReportedAndNoAssertionIsAccepted(t *testing.T)
 		!strings.Contains(c.Message, `"liaison"`) || !strings.Contains(c.Message, "publicKeys[0]") {
 		t.Fatalf("condition %+v", c)
 	}
-	if env := gatewayTrustedHopEnv(crew, nil); env != nil {
+	if env := gatewayTrustedHopEnv(mootDoor(crew), nil); env != nil {
 		t.Errorf("a malformed key reached the gateway: %v", env)
 	}
 }
@@ -184,7 +181,7 @@ func TestAnInvalidAskersRuleIsReportedAndRefusesEveryone(t *testing.T) {
 		if c == nil || c.Status != metav1.ConditionFalse || c.Reason != reasonInvalidTrustedHops {
 			t.Errorf("%s: condition %+v", name, c)
 		}
-		if env := gatewayTrustedHopEnv(crew, nil); env != nil {
+		if env := gatewayTrustedHopEnv(mootDoor(crew), nil); env != nil {
 			t.Errorf("%s: env %v", name, env)
 		}
 	}
@@ -192,7 +189,7 @@ func TestAnInvalidAskersRuleIsReportedAndRefusesEveryone(t *testing.T) {
 
 func TestADeclaredConnectedAccountIsAccepted(t *testing.T) {
 	crew := crewWithHops(hopAccess(validHopKey(t), &kubemootv1alpha1.AskerRule{ConnectedAccount: celAccount}))
-	crew.Spec.ConnectedAccounts = []kubemootv1alpha1.ConnectedAccount{{Name: celAccount}}
+	crew.Spec.Door.ConnectedAccounts = []kubemootv1alpha1.ConnectedAccount{{Name: celAccount}}
 	if c := authCondition(crew); c == nil || c.Status != metav1.ConditionTrue {
 		t.Fatalf("condition %+v", c)
 	}
@@ -202,7 +199,7 @@ func TestExternalDecisionPointTokenComesFromItsSecret(t *testing.T) {
 	rule := &kubemootv1alpha1.AskerRule{External: &kubemootv1alpha1.ExternalAskers{
 		URL: askersPDP, TokenSecretRef: &kubemootv1alpha1.SecretKeyReference{Name: "pdp", Key: askersTokenKey},
 	}}
-	env := gatewayTrustedHopEnv(crewWithHops(hopAccess(validHopKey(t), rule)), identity.PolicyHosts{askersPDPHost})
+	env := gatewayTrustedHopEnv(mootDoor(crewWithHops(hopAccess(validHopKey(t), rule))), identity.PolicyHosts{askersPDPHost})
 	for _, e := range env {
 		if e.Name == identity.EnvAskersToken && e.ValueFrom.SecretKeyRef.Name == "pdp" && e.ValueFrom.SecretKeyRef.Key == askersTokenKey {
 			return
@@ -218,11 +215,11 @@ func externalRule() *kubemootv1alpha1.AskerRule {
 func TestAnExternalRuleWithAnUnlistedHostGetsNoGatewaySettingsAndIsReported(t *testing.T) {
 	for name, hosts := range map[string]identity.PolicyHosts{"none listed": nil, "another host": {"other.example.org"}} {
 		crew := crewWithHops(hopAccess(validHopKey(t), externalRule()))
-		if env := gatewayTrustedHopEnv(crew, hosts); env != nil {
+		if env := gatewayTrustedHopEnv(mootDoor(crew), hosts); env != nil {
 			t.Errorf("%s: the gateway was given %v, so it would send identities there", name, env)
 		}
 		reconcileAuthentication(crew, hosts)
-		c := meta.FindStatusCondition(crew.Status.Conditions, conditionTypeAuthentication)
+		c := meta.FindStatusCondition(crew.Status.Conditions, kubemootv1alpha1.MootConditionAuthentication)
 		if c == nil || c.Status != metav1.ConditionFalse || c.Reason != reasonUntrustedPolicyHost ||
 			!strings.Contains(c.Message, AskerPolicyHostsEnv) {
 			t.Errorf("%s: condition %+v", name, c)
@@ -233,19 +230,19 @@ func TestAnExternalRuleWithAnUnlistedHostGetsNoGatewaySettingsAndIsReported(t *t
 func TestAnExternalRuleWithAListedHostReachesTheGatewayWithItsOwnHostOnly(t *testing.T) {
 	hosts := identity.PolicyHosts{"pdp.example.org", "second.example.org"}
 	crew := crewWithHops(hopAccess(validHopKey(t), externalRule()))
-	env := gatewayTrustedHopEnv(crew, hosts)
+	env := gatewayTrustedHopEnv(mootDoor(crew), hosts)
 	if got, _ := envValue(env, identity.EnvAskersPolicyHosts); got != askersPDPHost {
 		t.Errorf("hosts env %q in %v", got, env)
 	}
 	reconcileAuthentication(crew, hosts)
-	if c := meta.FindStatusCondition(crew.Status.Conditions, conditionTypeAuthentication); c == nil || c.Status != metav1.ConditionTrue {
+	if c := meta.FindStatusCondition(crew.Status.Conditions, kubemootv1alpha1.MootConditionAuthentication); c == nil || c.Status != metav1.ConditionTrue {
 		t.Errorf("condition %+v", c)
 	}
 }
 
 func TestTheHostListMattersOnlyToTheExternalKind(t *testing.T) {
 	crew := crewWithHops(hopAccess(validHopKey(t), anySignedIn))
-	env := gatewayTrustedHopEnv(crew, nil)
+	env := gatewayTrustedHopEnv(mootDoor(crew), nil)
 	if _, ok := envValue(env, identity.EnvTrustedHops); !ok {
 		t.Fatal("a rule that is not external was refused for want of a host list")
 	}
@@ -262,14 +259,14 @@ func TestAskerPolicyHostsFromEnvSkipsWhatIsNotAHostName(t *testing.T) {
 	}
 }
 
-func TestServiceTokenVerifiersAreBoundToTheirCrewInTheGatewayEnvironment(t *testing.T) {
+func TestServiceTokenVerifiersAreBoundToTheNamespacesCrewsInTheGatewayEnvironment(t *testing.T) {
 	crew := crewWithHops(&kubemootv1alpha1.DiscussionAccess{
 		ServiceTokens: []kubemootv1alpha1.ServiceTokenVerifier{{Name: "svc", VerifyURL: "https://svc.example.org", SubjectClaim: "sub"}},
 	})
-	if got, _ := envValue(gatewayEnv("nats://n:4222", crew), identity.EnvCrew); got != askersNS+"/"+askersCrew {
+	if got, _ := envValue(envForMoot("nats://n:4222", crew), identity.EnvCrew); got != askersNS+"/"+identity.AnyCrew {
 		t.Errorf("ACCESS_CREW = %q", got)
 	}
-	if _, found := envValue(gatewayEnv("nats://n:4222", crewWithHops(nil)), identity.EnvCrew); found {
+	if _, found := envValue(envForMoot("nats://n:4222", crewWithHops(nil)), identity.EnvCrew); found {
 		t.Error("a crew with no verifier got ACCESS_CREW")
 	}
 }

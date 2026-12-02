@@ -14,6 +14,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 
+	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -24,25 +25,26 @@ import (
 // defaultResourceType is the resource type the CRD defaults.
 const defaultResourceType = "crew"
 
-var _ = Describe("Crew spec.discussion.access.askers admission validation", func() {
+var _ = Describe("Moot spec.door.access.askers admission validation", func() {
 	const pemKey = "-----BEGIN PUBLIC KEY-----\nMFkw\n-----END PUBLIC KEY-----\n"
 	hops := []kubemootv1alpha1.TrustedHop{{Name: askersHop, PublicKeys: []string{pemKey}}}
 	hash := &kubemootv1alpha1.HashKeySecretRef{Name: askersHash}
 	rbac := &kubemootv1alpha1.AskerRule{KubernetesRBAC: &kubemootv1alpha1.KubernetesRBACAskers{}}
 
-	create := func(name string, access *kubemootv1alpha1.DiscussionAccess, accounts ...kubemootv1alpha1.ConnectedAccount) error {
-		crew := &kubemootv1alpha1.Crew{
-			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: credNamespace},
-			Spec: kubemootv1alpha1.CrewSpec{
-				Discussion:        &kubemootv1alpha1.DiscussionConfig{Access: access},
-				ConnectedAccounts: accounts,
-			},
+	// Each case is a Moot of its own, in a namespace of its own: a namespace holds one. The
+	// namespace of the last case is kept for the ones that read it back.
+	var lastNamespace string
+	create := func(_ string, access *kubemootv1alpha1.DiscussionAccess, accounts ...kubemootv1alpha1.ConnectedAccount) error {
+		ns := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{GenerateName: "askers-"}}
+		Expect(k8sClient.Create(ctx, ns)).To(Succeed())
+		lastNamespace = ns.Name
+		moot := &kubemootv1alpha1.Moot{
+			ObjectMeta: metav1.ObjectMeta{Name: kubemootv1alpha1.MootName, Namespace: ns.Name},
+			Spec: kubemootv1alpha1.MootSpec{Door: &kubemootv1alpha1.MootDoor{
+				Access: access, ConnectedAccounts: accounts,
+			}},
 		}
-		err := k8sClient.Create(ctx, crew)
-		if err == nil {
-			DeferCleanup(func() { _ = k8sClient.Delete(ctx, crew) })
-		}
-		return err
+		return k8sClient.Create(ctx, moot)
 	}
 	refused := func(err error, substring string) {
 		GinkgoHelper()
@@ -76,9 +78,9 @@ var _ = Describe("Crew spec.discussion.access.askers admission validation", func
 			TrustedHops: hops, HashKeySecretRef: hash,
 			Askers: &kubemootv1alpha1.AskerRule{External: &kubemootv1alpha1.ExternalAskers{URL: askersPDP}},
 		})).To(Succeed())
-		got := &kubemootv1alpha1.Crew{}
-		Expect(k8sClient.Get(ctx, client.ObjectKey{Namespace: credNamespace, Name: "askers-defaults"}, got)).To(Succeed())
-		e := got.Spec.Discussion.Access.Askers.External
+		got := &kubemootv1alpha1.Moot{}
+		Expect(k8sClient.Get(ctx, client.ObjectKey{Namespace: lastNamespace, Name: kubemootv1alpha1.MootName}, got)).To(Succeed())
+		e := got.Spec.Door.Access.Askers.External
 		Expect([]string{e.SubjectType, e.ResourceType, e.Action}).To(Equal([]string{"user", defaultResourceType, "ask"}))
 	})
 
@@ -104,7 +106,7 @@ var _ = Describe("Crew spec.discussion.access.askers admission validation", func
 	It("needs the named connected account to be declared", func() {
 		refused(create("askers-undeclared", &kubemootv1alpha1.DiscussionAccess{
 			TrustedHops: hops, HashKeySecretRef: hash, Askers: &kubemootv1alpha1.AskerRule{ConnectedAccount: celAccount},
-		}), "spec.connectedAccounts")
+		}), "must name an account")
 	})
 
 	It("refuses an empty group list, a bad account name and a plain http decision point", func() {

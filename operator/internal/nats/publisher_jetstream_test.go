@@ -357,10 +357,10 @@ func TestConversationOwnerReadsTheRecord(t *testing.T) {
 	p, _ := jetStreamPublisher(t)
 	scope := testScope()
 	rec, _ := json.Marshal(bus.ConversationOwner{Owner: bus.Principal{Kind: bus.PrincipalKindKubernetes}})
-	if err := p.PutKVValue(bus.ConversationsBucket, bus.ConversationOwnerKey(testScope().Namespace, testScope().Crew, "c1"), rec); err != nil {
+	if err := p.PutKVValue(bus.ConversationsBucket, bus.ConversationOwnerKey(testScope().Namespace, "c1"), rec); err != nil {
 		t.Fatal(err)
 	}
-	if err := p.PutKVValue(bus.ConversationsBucket, bus.ConversationOwnerKey(testScope().Namespace, testScope().Crew, "bad"), []byte("not json")); err != nil {
+	if err := p.PutKVValue(bus.ConversationsBucket, bus.ConversationOwnerKey(testScope().Namespace, "bad"), []byte("not json")); err != nil {
 		t.Fatal(err)
 	}
 	ctx := context.Background()

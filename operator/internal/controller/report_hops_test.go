@@ -82,19 +82,17 @@ func newHopRig(t *testing.T, rule *kubemootv1alpha1.AskerRule, owners fakeOwners
 	if err != nil {
 		t.Fatal(err)
 	}
-	crew := &kubemootv1alpha1.Crew{
-		ObjectMeta: metav1.ObjectMeta{Namespace: hopCrewNS, Name: hopCrewName},
-		Spec: kubemootv1alpha1.CrewSpec{Discussion: &kubemootv1alpha1.DiscussionConfig{Access: &kubemootv1alpha1.DiscussionAccess{
-			TokenReview:      ptr.To(false),
-			TrustedHops:      []kubemootv1alpha1.TrustedHop{{Name: hopDoor, PublicKeys: []string{hopPublicPEM(t, key)}}},
-			Askers:           rule,
-			HashKeySecretRef: &kubemootv1alpha1.HashKeySecretRef{Name: hashKeySecretNm},
-		}}},
-	}
+	crew := &kubemootv1alpha1.Crew{ObjectMeta: metav1.ObjectMeta{Namespace: hopCrewNS, Name: hopCrewName}}
+	moot := mootWithAccess(hopCrewNS, &kubemootv1alpha1.DiscussionAccess{
+		TokenReview:      ptr.To(false),
+		TrustedHops:      []kubemootv1alpha1.TrustedHop{{Name: hopDoor, PublicKeys: []string{hopPublicPEM(t, key)}}},
+		Askers:           rule,
+		HashKeySecretRef: &kubemootv1alpha1.HashKeySecretRef{Name: hashKeySecretNm},
+	})
 	scheme := runtime.NewScheme()
 	_ = kubemootv1alpha1.AddToScheme(scheme)
 	_ = corev1.AddToScheme(scheme)
-	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(crew,
+	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(crew, moot,
 		hashKeySecretOf(map[string][]byte{defaultHashKeySecretKey: testHashKey})).Build()
 	hops := NewHopDirectory(c)
 	return &hopRig{key: key, client: c, server: &ReportServer{
@@ -167,12 +165,12 @@ func TestACrewThatTrustsNoHopOrMapsPeopleToKubernetesKnowsNoDoorPerson(t *testin
 	}
 	open := newHopRig(t, anySignedInRule, fakeOwners{})
 	token := open.assertion(t, hopAlice, hopCrewNS, hopCrewName, nil)
-	crew := &kubemootv1alpha1.Crew{}
-	if err := open.client.Get(context.Background(), client.ObjectKey{Namespace: hopCrewNS, Name: hopCrewName}, crew); err != nil {
+	moot := &kubemootv1alpha1.Moot{}
+	if err := open.client.Get(context.Background(), client.ObjectKey{Namespace: hopCrewNS, Name: kubemootv1alpha1.MootName}, moot); err != nil {
 		t.Fatal(err)
 	}
-	crew.Spec.Discussion.Access.TrustedHops = nil
-	if err := open.client.Update(context.Background(), crew); err != nil {
+	moot.Spec.Door.Access.TrustedHops = nil
+	if err := open.client.Update(context.Background(), moot); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := open.authorize(token); !errors.Is(err, errUnauthenticated) {

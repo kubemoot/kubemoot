@@ -31,10 +31,14 @@ const (
 	identityAudience = "gw-a"
 )
 
-func identityCrewWith(access *kubemootv1alpha1.DiscussionAccess) *kubemootv1alpha1.Crew {
+func identityCrewWith(access *kubemootv1alpha1.DiscussionAccess) *kubemootv1alpha1.Moot {
+	return mootWithAccess(rbacTestNS, access)
+}
+
+// identityPilot is the crew the fitness runs ask.
+func identityPilot() *kubemootv1alpha1.Crew {
 	return &kubemootv1alpha1.Crew{
 		ObjectMeta: metav1.ObjectMeta{Name: identityCrew, Namespace: rbacTestNS, UID: "identity-crew-uid"},
-		Spec:       kubemootv1alpha1.CrewSpec{Discussion: &kubemootv1alpha1.DiscussionConfig{Access: access}},
 	}
 }
 
@@ -114,8 +118,8 @@ func TestWithGatewayIdentityNilLeavesThePodAlone(t *testing.T) {
 }
 
 func TestEnsureRunnerCrewAccessGrantsGetOnThatCrewOnly(t *testing.T) {
-	crew := identityCrewWith(&kubemootv1alpha1.DiscussionAccess{})
-	c := rbacTestClient(t, crew)
+	crew := identityPilot()
+	c := rbacTestClient(t, crew, identityCrewWith(&kubemootv1alpha1.DiscussionAccess{}))
 	for i := 0; i < 2; i++ {
 		if err := ensureRunnerCrewAccess(context.Background(), c, crew); err != nil {
 			t.Fatal(err)
@@ -151,9 +155,9 @@ func wantGetOnThatCrew(t *testing.T, role *rbacv1.Role) {
 	}
 }
 
-func TestCrewIdentityGrantsOnlyForACrewThatVerifies(t *testing.T) {
+func TestCrewIdentityGrantsOnlyForADoorThatVerifies(t *testing.T) {
 	open := identityCrewWith(&kubemootv1alpha1.DiscussionAccess{TokenReview: ptr.To(false), AllowAnonymous: ptr.To(true)})
-	c := rbacTestClient(t, open)
+	c := rbacTestClient(t, identityPilot(), open)
 	r := &CrewFitnessReconciler{Client: c}
 	id, err := r.crewIdentity(context.Background(), identityCF())
 	if err != nil || id != nil {
@@ -163,7 +167,7 @@ func TestCrewIdentityGrantsOnlyForACrewThatVerifies(t *testing.T) {
 		t.Error("an open crew needs no Role")
 	}
 
-	closed := rbacTestClient(t, identityCrewWith(&kubemootv1alpha1.DiscussionAccess{AllowAnonymous: ptr.To(false)}))
+	closed := rbacTestClient(t, identityPilot(), identityCrewWith(&kubemootv1alpha1.DiscussionAccess{AllowAnonymous: ptr.To(false)}))
 	r = &CrewFitnessReconciler{Client: closed}
 	id, err = (r).crewIdentity(context.Background(), identityCF())
 	if err != nil || id == nil {
@@ -171,8 +175,8 @@ func TestCrewIdentityGrantsOnlyForACrewThatVerifies(t *testing.T) {
 	}
 	getRBAC(t, closed, crewRunnerRoleName(identityCrew), &rbacv1.Role{})
 
-	// A crew that names no access block verifies callers by default, so the runner gets its Role too.
-	byDefault := rbacTestClient(t, identityCrewWith(nil))
+	// A Moot that names no access block verifies callers by default, so the runner gets its Role too.
+	byDefault := rbacTestClient(t, identityPilot(), identityCrewWith(nil))
 	id, err = (&CrewFitnessReconciler{Client: byDefault}).crewIdentity(context.Background(), identityCF())
 	if err != nil || id == nil {
 		t.Fatalf("default crew: id=%v err=%v", id, err)

@@ -47,8 +47,9 @@ type AskersConfig struct {
 	IssuerGroups     []string        `json:"issuerGroups,omitempty"`
 	AnySignedIn      *struct{}       `json:"anySignedIn,omitempty"`
 	External         *ExternalConfig `json:"external,omitempty"`
-	// Namespace and Crew name the one crew this gateway guards. The operator sets them; a rule
-	// admits a person only for that crew, never for another crew name in a request path.
+	// Namespace and Crew name the crew this gateway guards: one crew, or AnyCrew for the door of
+	// a Moot. The operator sets them; a rule admits a person only for a crew they cover, never
+	// for another namespace named in a request path.
 	Namespace string `json:"namespace,omitempty"`
 	Crew      string `json:"crew,omitempty"`
 }
@@ -140,7 +141,8 @@ type AccessEvaluator interface {
 func (a AskerAuthorizer) Allowed(
 	ctx context.Context, id *Identity, attrs authorizationv1.ResourceAttributes,
 ) (bool, error) {
-	if !isUseAccess(attrs) || a.Rule.Crew == "" || attrs.Namespace != a.Rule.Namespace || attrs.Name != a.Rule.Crew {
+	guarded := CrewRef{Namespace: a.Rule.Namespace, Name: a.Rule.Crew}
+	if !isUseAccess(attrs) || !guarded.Covers(attrs.Namespace, attrs.Name) {
 		return false, nil
 	}
 	switch a.Rule.Kind() {

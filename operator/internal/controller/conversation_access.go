@@ -56,7 +56,7 @@ func reportCallerFrom(ctx context.Context) (reportCaller, bool) {
 }
 
 // mayExportConversation is the one place that decides whether the caller may export a
-// conversation. A crew whose gateway verifies no one has no owners, so the access the route
+// conversation. A namespace whose door verifies no one has no owners, so the access the route
 // already checked (get on the Crew) is enough, as it is for a memory export. On a crew that
 // verifies callers the owner may export, and an operator who may get crews/conversations may
 // export another caller's conversation by giving a reason, which is audited. Everyone else,
@@ -69,10 +69,15 @@ func (s *ReportServer) mayExportConversation(ctx context.Context, scope crewscop
 		return fmt.Errorf("%w: the crew does not exist", conversationexport.ErrRefused)
 	case err != nil:
 		return fmt.Errorf("read the crew: %w", err)
-	case opensExport(discussionAccess(crew)):
+	}
+	moot, err := mootOf(ctx, s.Client, scope.Namespace)
+	switch {
+	case err != nil:
+		return fmt.Errorf("read the Moot: %w", err)
+	case opensExport(discussionAccess(moot)):
 		return nil
 	}
-	return s.mayExportAsCaller(ctx, crew, scope, id)
+	return s.mayExportAsCaller(ctx, moot, scope, id)
 }
 
 // opensExport reports whether the crew has no owners to protect: it accepts anonymous callers
@@ -83,12 +88,12 @@ func opensExport(access *kubemootv1alpha1.DiscussionAccess) bool {
 }
 
 // mayExportAsCaller decides the export of a conversation on a crew that verifies callers.
-func (s *ReportServer) mayExportAsCaller(ctx context.Context, crew *kubemootv1alpha1.Crew, scope crewscope.Scope, id string) error {
+func (s *ReportServer) mayExportAsCaller(ctx context.Context, moot *kubemootv1alpha1.Moot, scope crewscope.Scope, id string) error {
 	caller, ok := reportCallerFrom(ctx)
 	if !ok || s.Owners == nil || s.Auth == nil {
 		return fmt.Errorf("%w: the caller or the owner records cannot be checked", conversationexport.ErrRefused)
 	}
-	hasher, err := s.callerHasher(ctx, crew, caller.identity)
+	hasher, err := s.callerHasher(ctx, moot, caller.identity)
 	if err != nil {
 		return err
 	}
@@ -96,7 +101,7 @@ func (s *ReportServer) mayExportAsCaller(ctx context.Context, crew *kubemootv1al
 	if err != nil {
 		return fmt.Errorf("read the conversation's owner: %w", err)
 	}
-	if found && ownerMayExport(owner, identity.PrincipalOf(hasher, caller.identity), discussionAccess(crew)) {
+	if found && ownerMayExport(owner, identity.PrincipalOf(hasher, caller.identity), discussionAccess(moot)) {
 		return nil
 	}
 	return s.operatorMayExport(ctx, scope, id, caller, owner.ID)
@@ -114,33 +119,33 @@ func ownerMayExport(owner, caller bus.Principal, access *kubemootv1alpha1.Discus
 // keyed hasher for a subscriber, so the two principals agree. A Kubernetes caller's id is
 // always the unkeyed hash and needs no key. A subscriber whose crew has no readable hash
 // key cannot be matched to an owner, so the export is refused.
-func (s *ReportServer) callerHasher(ctx context.Context, crew *kubemootv1alpha1.Crew, id *identity.Identity) (identity.Hasher, error) {
+func (s *ReportServer) callerHasher(ctx context.Context, moot *kubemootv1alpha1.Moot, id *identity.Identity) (identity.Hasher, error) {
 	if id.Issuer == identity.IssuerKubernetes {
 		return identity.Hasher{}, nil
 	}
-	key, err := crewHashKey(ctx, s.Client, crew)
+	key, err := mootHashKey(ctx, s.Client, moot)
 	if err != nil {
 		return identity.Hasher{}, err
 	}
 	return identity.Hasher{Key: key}, nil
 }
 
-// crewHashKey reads the install hash key the crew names, the one its gateway names
-// subscribers with. A crew that names none, or whose Secret is missing or empty, has no key.
-func crewHashKey(ctx context.Context, c client.Reader, crew *kubemootv1alpha1.Crew) ([]byte, error) {
-	name, key, ok := hashKeySecret(discussionAccess(crew))
+// mootHashKey reads the install hash key the Moot names, the one its door names callers with. A
+// namespace that names none, or whose Secret is missing or empty, has no key.
+func mootHashKey(ctx context.Context, c client.Reader, moot *kubemootv1alpha1.Moot) ([]byte, error) {
+	name, key, ok := hashKeySecret(discussionAccess(moot))
 	if !ok {
-		return nil, fmt.Errorf("%w: the crew has no hash key to name its callers", conversationexport.ErrRefused)
+		return nil, fmt.Errorf("%w: the namespace has no hash key to name its callers", conversationexport.ErrRefused)
 	}
 	secret := &corev1.Secret{}
-	err := c.Get(ctx, types.NamespacedName{Namespace: crew.Namespace, Name: name}, secret)
+	err := c.Get(ctx, types.NamespacedName{Namespace: moot.Namespace, Name: name}, secret)
 	switch {
 	case apierrors.IsNotFound(err):
-		return nil, fmt.Errorf("%w: the crew's hash key Secret does not exist", conversationexport.ErrRefused)
+		return nil, fmt.Errorf("%w: the hash key Secret does not exist", conversationexport.ErrRefused)
 	case err != nil:
-		return nil, fmt.Errorf("read the crew's hash key: %w", err)
+		return nil, fmt.Errorf("read the hash key: %w", err)
 	case len(secret.Data[key]) == 0:
-		return nil, fmt.Errorf("%w: the crew's hash key is empty", conversationexport.ErrRefused)
+		return nil, fmt.Errorf("%w: the hash key is empty", conversationexport.ErrRefused)
 	}
 	return secret.Data[key], nil
 }

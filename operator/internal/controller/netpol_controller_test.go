@@ -537,22 +537,48 @@ var _ = Describe("Generated network policies", func() {
 				ObjectMeta: metav1.ObjectMeta{Name: "pilot", Namespace: "np-crew"},
 				Spec: aiv1alpha1.CrewSpec{
 					Discussion: &aiv1alpha1.DiscussionConfig{},
-					Network: &aiv1alpha1.CrewNetwork{AllowedIngress: []metav1.LabelSelector{
-						{MatchLabels: map[string]string{"kubernetes.io/metadata.name": "web"}},
-					}},
 				},
 			}
 			Expect(k8sClient.Create(ctx, crew)).To(Succeed())
 			r := &CrewReconciler{Client: k8sClient, Scheme: k8sClient.Scheme(), ConfigCache: NewConfigCache(), NetPol: npSync(npConfig(true), false)}
-			Expect(r.reconcileNetworkPolicies(ctx, crew)).To(Succeed())
+			Expect(r.reconcileNetworkPolicies(ctx, crew, nil)).To(Succeed())
 
+			// A crew with no Moot has no way to list a namespace: the trusted ones only.
 			p := npGenerated(ctx, "np-crew")["km-crew-pilot-gateway-ingress"]
 			npOwnedBy(&p, "Crew", "pilot")
-			Expect(p.Spec.Ingress[0].From[0].NamespaceSelector.MatchLabels).To(HaveKeyWithValue("kubernetes.io/metadata.name", "web"))
 
 			crew.Spec.Discussion = &aiv1alpha1.DiscussionConfig{Enabled: boolPtr(false)}
-			Expect(r.reconcileNetworkPolicies(ctx, crew)).To(Succeed())
+			Expect(r.reconcileNetworkPolicies(ctx, crew, nil)).To(Succeed())
 			Expect(npGenerated(ctx, "np-crew")).To(BeEmpty())
+		})
+
+		It("gives a crew no gateway policy of its own when the namespace has a Moot, and the Moot's door the namespaces it lists", func() {
+			npNamespace(ctx, "np-moot")
+			crew := &aiv1alpha1.Crew{
+				ObjectMeta: metav1.ObjectMeta{Name: selCrew, Namespace: "np-moot"},
+				Spec:       aiv1alpha1.CrewSpec{Discussion: &aiv1alpha1.DiscussionConfig{}},
+			}
+			Expect(k8sClient.Create(ctx, crew)).To(Succeed())
+			moot := &aiv1alpha1.Moot{
+				ObjectMeta: metav1.ObjectMeta{Name: aiv1alpha1.MootName, Namespace: "np-moot"},
+				Spec: aiv1alpha1.MootSpec{Door: &aiv1alpha1.MootDoor{Network: &aiv1alpha1.CrewNetwork{
+					AllowedIngress: []metav1.LabelSelector{{MatchLabels: map[string]string{"kubernetes.io/metadata.name": "web"}}},
+				}}},
+			}
+			Expect(k8sClient.Create(ctx, moot)).To(Succeed())
+			sync := npSync(npConfig(true), false)
+			cr := &CrewReconciler{Client: k8sClient, Scheme: k8sClient.Scheme(), ConfigCache: NewConfigCache(), NetPol: sync}
+			mr := &MootReconciler{Client: k8sClient, Scheme: k8sClient.Scheme(), ConfigCache: NewConfigCache(), NetPol: sync}
+
+			Expect(mr.doors().reconcileNetworkPolicies(ctx, mootDoor(moot))).To(Succeed())
+			Expect(cr.reconcileNetworkPolicies(ctx, crew, moot)).To(Succeed())
+
+			policies := npGenerated(ctx, "np-moot")
+			Expect(policies).NotTo(HaveKey("km-crew-pilot-gateway-ingress"))
+			p := policies["km-moot-door-gateway-ingress"]
+			npOwnedBy(&p, "Moot", aiv1alpha1.MootName)
+			Expect(p.Spec.PodSelector.MatchLabels).To(HaveKeyWithValue(netpol.LabelMoot, netpol.MootDoorValue))
+			Expect(p.Spec.Ingress[0].From[0].NamespaceSelector.MatchLabels).To(HaveKeyWithValue("kubernetes.io/metadata.name", "web"))
 		})
 	})
 
@@ -595,7 +621,7 @@ var _ = Describe("Generated network policies", func() {
 			}
 			Expect(k8sClient.Create(ctx, crew)).To(Succeed())
 			r := &CrewReconciler{Client: k8sClient, Scheme: k8sClient.Scheme(), ConfigCache: NewConfigCache(), NetPol: npSync(npConfig(true), true)}
-			Expect(r.reconcileNetworkPolicies(ctx, crew)).To(Succeed())
+			Expect(r.reconcileNetworkPolicies(ctx, crew, nil)).To(Succeed())
 			cnp := &unstructured.Unstructured{}
 			cnp.SetGroupVersionKind(netpol.CiliumPolicyGVK)
 			Expect(k8sClient.Get(ctx, types.NamespacedName{Namespace: "np-cilium-crew", Name: "km-crew-pilot-gateway-entities"}, cnp)).To(Succeed())

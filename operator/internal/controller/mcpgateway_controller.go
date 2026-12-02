@@ -2475,9 +2475,9 @@ func (r *MCPGatewayReconciler) SetupWithManager(mgr ctrl.Manager) error {
 			&corev1.Service{},
 			handler.EnqueueRequestsFromMapFunc(r.findGatewaysInNamespace),
 		).
-		// Watch Crews: the crew that keeps people's tokens decides where the gateway leases them.
+		// Watch Moots: the door that keeps people's tokens decides where the gateway leases them.
 		Watches(
-			&kubemootv1alpha1.Crew{},
+			&kubemootv1alpha1.Moot{},
 			handler.EnqueueRequestsFromMapFunc(r.findGatewaysInNamespace),
 			specChangedOnly,
 		).

@@ -14,10 +14,15 @@ import (
 	"context"
 	"sort"
 
+	appsv1 "k8s.io/api/apps/v1"
+	corev1 "k8s.io/api/core/v1"
+	networkingv1 "k8s.io/api/networking/v1"
 	"k8s.io/apimachinery/pkg/api/equality"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/client-go/tools/events"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -27,6 +32,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
+	"github.com/kubemoot/kubemoot/operator/pkg/identity"
 )
 
 const mootFinalizer = "kubemoot.ai/moot-finalizer"
@@ -42,11 +48,28 @@ var mootConditionTypes = []string{
 	kubemootv1alpha1.MootConditionBus,
 }
 
-// MootReconciler reconciles status only: it lists the namespace's Crews, reports a condition
-// for each section of the Moot, and holds the finalizer. It changes nothing a Crew does; a
-// namespace with no Moot, or a Moot nothing reads yet, runs on the built-in defaults.
+// MootReconciler runs the Moot's door, the one discussion gateway that serves every Crew of the
+// namespace, and reports the Moot's status: the Crews, a condition for each section of the Moot
+// and the door's address. A namespace with no Moot runs on the built-in defaults, each Crew with
+// a gateway of its own.
 type MootReconciler struct {
 	client.Client
+	Scheme *runtime.Scheme
+
+	// The settings the Moot's door is built from: the same ones a crew's own door gets.
+	ConfigCache *ConfigCache
+	NetPol      *NetPolicySync
+	// GatewayTLS issues the door's serving certificate. Nil serves it plain.
+	GatewayTLS *GatewayTLS
+	Recorder   events.EventRecorder
+	// AskerPolicyHosts are the policy decision point hosts this install trusts for an external
+	// askers rule.
+	AskerPolicyHosts identity.PolicyHosts
+	// AccountBrokerURL is the liaison's account broker. Empty gives the door none.
+	AccountBrokerURL string
+	// RegisteredAccounts are the connected-account names this install has registered a client
+	// for; a Moot declaring any other name reports UnregisteredAccount. Nil registers none.
+	RegisteredAccounts RegisteredAccounts
 }
 
 // +kubebuilder:rbac:groups=kubemoot.ai,resources=moots,verbs=get;list;watch;update;patch
@@ -71,8 +94,17 @@ func (r *MootReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.
 		}
 	}
 
-	return ctrl.Result{}, r.updateStatus(ctx, moot)
+	err := r.updateStatus(ctx, moot)
+	if err != nil || !r.runsDoor() || r.GatewayTLS == nil {
+		return ctrl.Result{}, err
+	}
+	// The door's certificate is checked and renewed in time, apart from any change to the Moot.
+	return ctrl.Result{RequeueAfter: gatewayCertCheckEvery}, nil
 }
+
+// runsDoor reports whether the reconciler is wired with the install's door settings. Without
+// them (a status-only test) it reports the Moot and builds no door.
+func (r *MootReconciler) runsDoor() bool { return r.ConfigCache != nil }
 
 // finalize is the cleanup hook of a deleted Moot. There is nothing to clean up yet: the store
 // is not wired, and retainOnDelete (default true) keeps whatever it will hold. The store piece
@@ -81,6 +113,11 @@ func (r *MootReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.
 func (r *MootReconciler) finalize(ctx context.Context, moot *kubemootv1alpha1.Moot) error {
 	if !controllerutil.ContainsFinalizer(moot, mootFinalizer) {
 		return nil
+	}
+	if r.runsDoor() {
+		// The door's cluster-scoped RBAC has no owner to collect it. Its namespaced objects go with
+		// the Moot, and the crews take their own gateways back when they see the Moot is gone.
+		r.removeDoorRBAC(ctx, moot)
 	}
 	return client.IgnoreNotFound(removeFinalizer(ctx, r.Client, moot, mootFinalizer))
 }
@@ -95,7 +132,19 @@ func (r *MootReconciler) updateStatus(ctx context.Context, moot *kubemootv1alpha
 	base := moot.DeepCopy()
 	moot.Status.ObservedGeneration = moot.Generation
 	moot.Status.Crews = crews
-	setMootConditions(moot)
+	setMootConditions(moot, r.runsDoor())
+	var doorErr error
+	if r.runsDoor() {
+		doorErr = r.reconcileDoor(ctx, moot)
+	}
+	if err := r.patchStatus(ctx, moot, base); err != nil {
+		return err
+	}
+	return doorErr
+}
+
+// patchStatus writes the status when it differs from what was stored.
+func (r *MootReconciler) patchStatus(ctx context.Context, moot, base *kubemootv1alpha1.Moot) error {
 	if equality.Semantic.DeepEqual(base.Status, moot.Status) {
 		return nil
 	}
@@ -122,10 +171,14 @@ func (r *MootReconciler) listCrews(ctx context.Context, namespace string) ([]kub
 	return crews, nil
 }
 
-// setMootConditions sets every condition Unknown with reason NotYetWired. A section's piece
-// replaces its entry here when it lands.
-func setMootConditions(moot *kubemootv1alpha1.Moot) {
+// setMootConditions sets every condition Unknown with reason NotYetWired, except the ones the door
+// sets (Ready and Authentication) when it runs. A section's piece replaces its entry here when it
+// lands.
+func setMootConditions(moot *kubemootv1alpha1.Moot, doorRuns bool) {
 	for _, t := range mootConditionTypes {
+		if doorRuns && (t == kubemootv1alpha1.MootConditionReady || t == kubemootv1alpha1.MootConditionAuthentication) {
+			continue
+		}
 		meta.SetStatusCondition(&moot.Status.Conditions, metav1.Condition{
 			Type:               t,
 			Status:             metav1.ConditionUnknown,
@@ -157,12 +210,37 @@ var crewListChanged = predicate.Funcs{
 	GenericFunc: func(event.GenericEvent) bool { return false },
 }
 
-// SetupWithManager wires the controller and the Crew watch that keeps the list current.
+// SetupWithManager wires the controller, the Crew watch that keeps the list current, and the
+// watches that change what the door is or says: the objects it owns, the tool servers and gateways
+// whose accounts and credentials it reports on, another Moot that declares the same account name,
+// the install CA, and KubemootConfig (a discussion gateway image bump).
 func (r *MootReconciler) SetupWithManager(mgr ctrl.Manager) error {
-	return ctrl.NewControllerManagedBy(mgr).
+	r.Scheme = mgr.GetScheme()
+	b := ctrl.NewControllerManagedBy(mgr).
 		For(&kubemootv1alpha1.Moot{}).
+		Owns(&appsv1.Deployment{}).
+		Owns(&corev1.Service{}).
+		Owns(&corev1.ServiceAccount{}).
+		Owns(&corev1.Secret{}, builder.WithPredicates(labelledInstallCALeaf())).
+		Owns(&networkingv1.NetworkPolicy{}).
 		Watches(&kubemootv1alpha1.Crew{}, handler.EnqueueRequestsFromMapFunc(mootForCrew),
 			builder.WithPredicates(crewListChanged)).
-		Named("moot").
-		Complete(r)
+		Watches(&kubemootv1alpha1.MCPServer{}, enqueueMootOfNamespace()).
+		Watches(&kubemootv1alpha1.MCPGateway{}, enqueueMootOfNamespace()).
+		Watches(&kubemootv1alpha1.Moot{}, enqueueMootsSharingAccounts(mgr.GetClient()),
+			builder.WithPredicates(predicate.GenerationChangedPredicate{}))
+	if r.ConfigCache != nil {
+		b = b.Watches(&kubemootv1alpha1.KubemootConfig{}, enqueueAllOnKubemootConfigChange(mgr.GetClient(), r.ConfigCache,
+			func() client.ObjectList { return &kubemootv1alpha1.MootList{} }, "moot")).
+			Watches(&corev1.Secret{}, enqueueMootsOnCA(mgr.GetClient()), builder.WithPredicates(caSecretPredicate(r.installCA())))
+	}
+	return b.Named("moot").Complete(r)
+}
+
+// installCA is the CA the reconciler's door is signed with, or nil with no gateway TLS.
+func (r *MootReconciler) installCA() *InstallCA {
+	if r.GatewayTLS == nil {
+		return nil
+	}
+	return r.GatewayTLS.CA
 }

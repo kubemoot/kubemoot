@@ -15,12 +15,11 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 
-	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
 	"github.com/kubemoot/kubemoot/operator/pkg/identity"
 )
 
-// A crew whose askers rule is connectedAccount admits a person only while they hold a live
-// connection, which the liaison keeps. The crew's gateway asks the liaison's account broker, and
+// A door whose askers rule is connectedAccount admits a person only while they hold a live
+// connection, which the liaison keeps. The door asks the liaison's account broker, and
 // proves who it is with a projected ServiceAccount token made for that broker alone.
 const (
 	// AccountBrokerURLEnv is the operator's setting: the base address of the liaison's account
@@ -35,38 +34,25 @@ const (
 	accountBrokerTokenSeconds = int64(3600)
 )
 
-// usesConnectedAccount reports whether the crew's rule is connectedAccount and can be applied.
-func usesConnectedAccount(crew *kubemootv1alpha1.Crew) bool {
-	access := discussionAccess(crew)
-	return access != nil && access.Askers != nil && access.Askers.ConnectedAccount != "" &&
-		len(access.TrustedHops) > 0 && validateTrustedHops(crew, access) == nil
+// usesConnectedAccount reports whether the door's rule is connectedAccount and can be applied.
+func usesConnectedAccount(d door) bool {
+	access := d.access()
+	return access.Askers != nil && access.Askers.ConnectedAccount != "" &&
+		len(access.TrustedHops) > 0 && validateTrustedHops(d.accounts(), access) == nil
 }
 
-// crewLeasesAccounts reports whether the crew declares connected accounts, so its gateway leases
-// a person's token for them to the tool gateway.
-func crewLeasesAccounts(crew *kubemootv1alpha1.Crew) bool {
-	return len(crew.Spec.ConnectedAccounts) > 0 && crew.Spec.Discussion != nil && crew.Spec.Discussion.IsEnabled()
-}
-
-// crewLeases reports whether the crew's gateway answers the tool gateway's lease: it keeps
-// people's tokens for the turn, or declares connected accounts.
-func crewLeases(crew *kubemootv1alpha1.Crew) bool {
-	return crewKeepsTokens(crew) || crewLeasesAccounts(crew)
-}
-
-// gatewayAccountBrokerEnv is the broker's address and the token file for a gateway that asks
-// the broker: a connectedAccount crew's, or one that leases a declared account's token (which
-// is also told its own name, to find a conversation's owner). An https broker comes with the CA
-// file that verifies it. Nothing when the install has no broker or the crew needs none.
-func gatewayAccountBrokerEnv(crew *kubemootv1alpha1.Crew, brokerURL, caFile string) []corev1.EnvVar {
+// gatewayAccountBrokerEnv is the broker's address and the token file for a door that asks the
+// broker: one whose askers rule is connectedAccount, or one that leases a declared account's
+// token. An https broker comes with the CA file that verifies it. Nothing when the install has
+// no broker or the door needs none.
+func gatewayAccountBrokerEnv(d door, brokerURL, caFile string) []corev1.EnvVar {
 	brokerURL = strings.TrimSpace(brokerURL)
-	if brokerURL == "" || (!usesConnectedAccount(crew) && !crewLeasesAccounts(crew)) {
+	if brokerURL == "" || (!usesConnectedAccount(d) && !d.leasesAccounts()) {
 		return nil
 	}
 	env := []corev1.EnvVar{
 		{Name: identity.EnvAccountBrokerURL, Value: brokerURL},
 		{Name: identity.EnvAccountBrokerTokenFile, Value: accountBrokerMountDir + "/" + accountBrokerTokenFile},
-		{Name: identity.EnvAccountCrew, Value: crew.Name},
 	}
 	if caFile != "" && strings.HasPrefix(strings.ToLower(brokerURL), "https://") {
 		env = append(env, corev1.EnvVar{Name: identity.EnvAccountBrokerCAFile, Value: caFile})
@@ -75,10 +61,10 @@ func gatewayAccountBrokerEnv(crew *kubemootv1alpha1.Crew, brokerURL, caFile stri
 }
 
 // applyAccountBroker projects the broker-audience token into the gateway's pod and mounts it
-// read-only into the gateway container. It changes nothing for a crew that needs no broker.
+// read-only into the gateway container. It changes nothing for a door that needs no broker.
 // caFile is the CA file in the pod that verifies an https broker.
-func applyAccountBroker(podSpec *corev1.PodSpec, crew *kubemootv1alpha1.Crew, brokerURL, caFile string) {
-	env := gatewayAccountBrokerEnv(crew, brokerURL, caFile)
+func applyAccountBroker(podSpec *corev1.PodSpec, d door, brokerURL, caFile string) {
+	env := gatewayAccountBrokerEnv(d, brokerURL, caFile)
 	if len(env) == 0 || len(podSpec.Containers) == 0 {
 		return
 	}

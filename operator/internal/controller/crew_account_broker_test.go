@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
 	"github.com/kubemoot/kubemoot/operator/pkg/identity"
@@ -24,21 +25,24 @@ const (
 	accountGatewayContainer = "gateway"
 )
 
-func connectedAccountCrew(t *testing.T) *kubemootv1alpha1.Crew {
+// connectedAccountMoot is a Moot whose rule is connectedAccount and which declares the account.
+func connectedAccountMoot(t *testing.T) *kubemootv1alpha1.Moot {
 	t.Helper()
-	crew := crewWithHops(hopAccess(validHopKey(t), &kubemootv1alpha1.AskerRule{ConnectedAccount: celAccount}))
-	crew.Spec.ConnectedAccounts = []kubemootv1alpha1.ConnectedAccount{{Name: celAccount}}
-	return crew
+	moot := crewWithHops(hopAccess(validHopKey(t), &kubemootv1alpha1.AskerRule{ConnectedAccount: celAccount}))
+	moot.Spec.Door.ConnectedAccounts = []kubemootv1alpha1.ConnectedAccount{{Name: celAccount}}
+	return moot
 }
+
+func connectedAccountDoor(t *testing.T) door { return mootDoor(connectedAccountMoot(t)) }
 
 func gatewayPod() *corev1.PodSpec {
 	return &corev1.PodSpec{Containers: []corev1.Container{{Name: accountGatewayContainer}}}
 }
 
-func TestAConnectedAccountCrewsGatewayGetsTheBrokerAndAScopedToken(t *testing.T) {
-	crew := connectedAccountCrew(t)
+func TestAConnectedAccountDoorGetsTheBrokerAndAScopedToken(t *testing.T) {
+	d := connectedAccountDoor(t)
 	pod := gatewayPod()
-	applyAccountBroker(pod, crew, brokerURL, "")
+	applyAccountBroker(pod, d, brokerURL, "")
 	env := pod.Containers[0].Env
 	if v, _ := envValue(env, identity.EnvAccountBrokerURL); v != brokerURL {
 		t.Errorf("broker address: %q", v)
@@ -58,86 +62,69 @@ func TestAConnectedAccountCrewsGatewayGetsTheBrokerAndAScopedToken(t *testing.T)
 	}
 }
 
-func TestOtherCrewsAndInstallsWithoutABrokerGetNothing(t *testing.T) {
-	other := crewWithHops(hopAccess(validHopKey(t), anySignedIn))
+func TestOtherDoorsAndInstallsWithoutABrokerGetNothing(t *testing.T) {
+	other := mootDoor(crewWithHops(hopAccess(validHopKey(t), anySignedIn)))
 	cases := map[string]struct {
-		crew *kubemootv1alpha1.Crew
+		door door
 		url  string
 	}{
 		"another rule kind":   {other, brokerURL},
-		"no broker installed": {connectedAccountCrew(t), ""},
-		"blank address":       {connectedAccountCrew(t), "  "},
-		"a crew with no hops": {crewWithAccess(nil), brokerURL},
+		"no broker installed": {connectedAccountDoor(t), ""},
+		"blank address":       {connectedAccountDoor(t), "  "},
+		"a door with no hops": {mootDoor(crewWithAccess(nil)), brokerURL},
 	}
 	for name, c := range cases {
 		pod := gatewayPod()
-		applyAccountBroker(pod, c.crew, c.url, "")
+		applyAccountBroker(pod, c.door, c.url, "")
 		if len(pod.Volumes) != 0 || len(pod.Containers[0].Env) != 0 || len(pod.Containers[0].VolumeMounts) != 0 {
 			t.Errorf("%s: the pod was changed: %+v", name, pod)
 		}
 	}
-	applyAccountBroker(&corev1.PodSpec{}, connectedAccountCrew(t), brokerURL, "") // no container: no panic
+	applyAccountBroker(&corev1.PodSpec{}, connectedAccountDoor(t), brokerURL, "") // no container: no panic
 }
 
-func TestAConnectedAccountCrewWhoseHopsCannotBeAppliedGetsNoBroker(t *testing.T) {
-	crew := connectedAccountCrew(t)
-	crew.Spec.ConnectedAccounts = nil // the rule names an account the crew does not declare
-	if usesConnectedAccount(crew) {
+func TestAConnectedAccountDoorWhoseHopsCannotBeAppliedGetsNoBroker(t *testing.T) {
+	moot := connectedAccountMoot(t)
+	moot.Spec.Door.ConnectedAccounts = nil // the rule names an account the Moot does not declare
+	if usesConnectedAccount(mootDoor(moot)) {
 		t.Fatal("an invalid rule must not be applied")
 	}
 }
 
-func accountLeasingCrew(t *testing.T) *kubemootv1alpha1.Crew {
+func accountLeasingMoot(t *testing.T) *kubemootv1alpha1.Moot {
 	t.Helper()
-	crew := crewWithAccess(nil)
-	crew.Name = selCrew
-	crew.Spec.ConnectedAccounts = []kubemootv1alpha1.ConnectedAccount{{Name: celAccount}}
-	return crew
+	moot := crewWithAccess(nil)
+	moot.Spec.Door.ConnectedAccounts = []kubemootv1alpha1.ConnectedAccount{{Name: celAccount}}
+	return moot
 }
 
-func TestACrewThatDeclaresAnAccountLeasesItsTokenAndKnowsItsOwnName(t *testing.T) {
-	crew := accountLeasingCrew(t)
-	if usesConnectedAccount(crew) || !crewLeasesAccounts(crew) || !crewLeases(crew) || crewKeepsTokens(crew) {
-		t.Fatal("a crew with an account and no connectedAccount rule leases, and keeps no tokens")
+func TestAMootThatDeclaresAnAccountLeasesItsToken(t *testing.T) {
+	d := mootDoor(accountLeasingMoot(t))
+	if usesConnectedAccount(d) || !d.leasesAccounts() || !d.leases() || d.keepsTokens() {
+		t.Fatal("a Moot with an account and no connectedAccount rule leases, and keeps no tokens")
 	}
 	pod := gatewayPod()
-	applyAccountBroker(pod, crew, brokerURL, "")
+	applyAccountBroker(pod, d, brokerURL, "")
 	env := pod.Containers[0].Env
 	if v, _ := envValue(env, identity.EnvAccountBrokerURL); v != brokerURL {
 		t.Errorf("broker address: %q", v)
-	}
-	if v, _ := envValue(env, identity.EnvAccountCrew); v != selCrew {
-		t.Errorf("crew name: %q", v)
 	}
 	if len(pod.Volumes) != 1 || pod.Volumes[0].Projected.Sources[0].ServiceAccountToken.Audience != identity.AccountBrokerAudience {
 		t.Errorf("the token must be for the broker alone: %+v", pod.Volumes)
 	}
 }
 
-func TestACrewWithNothingToLeaseOrADisabledGatewayLeasesNothing(t *testing.T) {
-	none := crewWithAccess(nil)
-	off := accountLeasingCrew(t)
-	disabled := false
-	off.Spec.Discussion.Enabled = &disabled
-	for name, crew := range map[string]*kubemootv1alpha1.Crew{"no accounts": none, "gateway off": off} {
-		if crewLeases(crew) {
+func TestADoorWithNothingToLeaseLeasesNothing(t *testing.T) {
+	none := mootDoor(crewWithAccess(nil))
+	crewOwn := crewDoor(&kubemootv1alpha1.Crew{ObjectMeta: metav1.ObjectMeta{Name: "c", Namespace: "ns"}})
+	for name, d := range map[string]door{"no accounts": none, "a crew's own door": crewOwn} {
+		if d.leases() {
 			t.Errorf("%s: leases", name)
 		}
 		pod := gatewayPod()
-		applyAccountBroker(pod, crew, brokerURL, "")
+		applyAccountBroker(pod, d, brokerURL, "")
 		if len(pod.Volumes) != 0 || len(pod.Containers[0].Env) != 0 {
 			t.Errorf("%s: the pod was changed: %+v", name, pod)
 		}
-	}
-}
-
-func TestOtherLeasingCrewNamesTheFirstOtherCrewThatLeases(t *testing.T) {
-	mine, other, quiet := accountLeasingCrew(t), accountLeasingCrew(t), crewWithAccess(nil)
-	mine.Name, other.Name, quiet.Name = "a", "b", "c"
-	if got := otherLeasingCrew([]kubemootv1alpha1.Crew{*mine, *other, *quiet}, mine); got != "b" {
-		t.Errorf("got %q", got)
-	}
-	if got := otherLeasingCrew([]kubemootv1alpha1.Crew{*mine, *quiet}, mine); got != "" {
-		t.Errorf("no other crew leases: %q", got)
 	}
 }
