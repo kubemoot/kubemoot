@@ -95,7 +95,6 @@ func (i kvSet) specs() []kvSpec {
 		{id.LatencyBucket(), 0, 1, 0, 1 * mib, 0},
 		{id.ConversationsBucket(), fiveYears, 1, int32(64 * kib), 64 * mib, 0},
 		{id.LeasesBucket(), 15 * time.Second, 1, 0, 1 * mib, 0},
-		{id.MemoryBucket(), 0, 5, int32(64 * kib), 64 * mib, 0},
 		{id.ScheduledBucket(), fiveYears, 1, int32(64 * kib), 4 * mib, 0},
 		{id.ResumesBucket(), 0, 1, 0, 4 * mib, 0},
 	}

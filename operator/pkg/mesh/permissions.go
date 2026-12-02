@@ -179,7 +179,7 @@ func (i Identity) agentPermissions() Permissions {
 		fmt.Sprintf("$JS.API.STREAM.INFO.KV_%s", i.StateBucket()),
 	}
 	pub = append(pub, streamConsume(i.DiscussStream())...)
-	for _, b := range []string{i.MemoryBucket(), i.ConversationsBucket(), i.LatencyBucket()} {
+	for _, b := range []string{i.ConversationsBucket(), i.LatencyBucket()} {
 		pub = append(pub, kvWrite(b)...)
 	}
 	pub = append(pub, kvRead(i.ResumesBucket())...)
@@ -255,7 +255,6 @@ func (i Identity) gatewayPermissions() Permissions {
 		kvWatch(i.ConversationsBucket()), kvWrite(i.ConversationsBucket()),
 		kvWatch(bus.ConversationOwnersBucket), kvWrite(bus.ConversationOwnersBucket),
 		kvWatch(i.ScheduledBucket()), kvWrite(i.ScheduledBucket()),
-		kvWatch(i.MemoryBucket()), kvWrite(i.MemoryBucket()),
 		kvWatch(i.StateBucket()), objectErase(i.WorkspaceBucket()), objectRead(i.FitnessBucket()))
 	return Permissions{Publish: dedupe(pub), Subscribe: []string{i.inbox(ComponentGateway)}}
 }

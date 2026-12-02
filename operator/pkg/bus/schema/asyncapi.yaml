@@ -1,7 +1,7 @@
 asyncapi: 3.1.0
 info:
   title: Kubemoot bus contract
-  version: 2.13.0
+  version: 3.0.0
   description: |
     The messages agents and Kubemoot exchange over NATS, the key-value entries they
     share, and the event stream the discussion gateway serves. Payloads are JSON
@@ -383,25 +383,6 @@ channels:
       crewResumes:
         $ref: '#/components/messages/CrewResumes'
 
-  crewMemory:
-    address: $KV.kubemoot_crew_memory.{namespace}.{crew}.{topic}.{key}
-    title: KV kubemoot_crew_memory
-    description: Facts a crew remembers. Entries expire after 30 days.
-    servers:
-      - $ref: '#/servers/nats'
-    parameters:
-      namespace:
-        $ref: '#/components/parameters/namespace'
-      crew:
-        $ref: '#/components/parameters/crew'
-      topic:
-        description: The fact's topic.
-      key:
-        description: The fact's key.
-    messages:
-      crewMemoryFact:
-        $ref: '#/components/messages/CrewMemoryFact'
-
   scheduled:
     address: $KV.kubemoot_scheduled.{scheduleId}
     title: KV kubemoot_scheduled
@@ -644,11 +625,6 @@ components:
       title: Crew resumes
       payload:
         $ref: './crew-resumes.json'
-    CrewMemoryFact:
-      name: CrewMemoryFact
-      title: Crew memory fact
-      payload:
-        $ref: './crew-memory-fact.json'
     ScheduledRecord:
       name: ScheduledRecord
       title: Scheduled record

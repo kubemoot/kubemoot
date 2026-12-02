@@ -33,7 +33,6 @@ const (
 	ConversationsBase    = "kubemoot_conversations"
 	CoordinatorLeaseBase = "kubemoot_coordinator_leases"
 	LatencyBase          = "kubemoot_latency"
-	CrewMemoryBase       = "kubemoot_crew_memory"
 	CrewResumesBase      = "kubemoot_crew_resumes"
 	ScheduledBase        = "kubemoot_scheduled"
 

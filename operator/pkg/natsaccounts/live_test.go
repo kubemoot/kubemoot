@@ -61,7 +61,7 @@ func (l *live) connect(t *testing.T, ns, name, inbox string) *nats.Conn {
 func (l *live) seed(t *testing.T, ns string, id mesh.Identity) {
 	t.Helper()
 	j := js(t, l.connect(t, ns, "breakglass", ""))
-	kv, err := j.KeyValue(id.MemoryBucket())
+	kv, err := j.KeyValue(id.ConversationsBucket())
 	if err != nil {
 		t.Fatalf("seed %s/%s: %v", ns, id.Crew, err)
 	}
@@ -111,9 +111,9 @@ func liveOwnWork(t *testing.T, j nats.JetStreamContext, id mesh.Identity) {
 }
 
 func liveOwnMemory(t *testing.T, j nats.JetStreamContext, id mesh.Identity) {
-	kv, err := j.KeyValue(id.MemoryBucket())
+	kv, err := j.KeyValue(id.ConversationsBucket())
 	if err != nil {
-		t.Fatalf("binding the crew's memory bucket: %v", err)
+		t.Fatalf("binding the crew's conversations bucket: %v", err)
 	}
 	if _, err = kv.Put("team-a.alpha.topic.mine", []byte("fact")); err != nil {
 		t.Fatalf("put: %v", err)
@@ -151,7 +151,7 @@ func liveOwnWorkspace(t *testing.T, j nats.JetStreamContext, id mesh.Identity) {
 
 func liveRefusesBravo(t *testing.T, nc *nats.Conn, j nats.JetStreamContext, bravo mesh.Identity) {
 	calls := map[string]func() error{
-		"kv bind":     func() error { _, err := j.KeyValue(bravo.MemoryBucket()); return err },
+		"kv bind":     func() error { _, err := j.KeyValue(bravo.ConversationsBucket()); return err },
 		"stream info": func() error { _, err := j.StreamInfo(bravo.DiscussStream()); return err },
 		"consumer create": func() error {
 			_, err := j.AddConsumer(bravo.DiscussStream(), &nats.ConsumerConfig{DeliverSubject: nats.NewInbox()})
@@ -173,7 +173,7 @@ func liveRefusesBravo(t *testing.T, nc *nats.Conn, j nats.JetStreamContext, brav
 			return err
 		},
 		"direct get": func() error {
-			_, err := nc.Request("$JS.API.DIRECT.GET.KV_"+bravo.MemoryBucket()+".$KV."+bravo.MemoryBucket()+".team-a.bravo.topic.secret", nil, time.Second)
+			_, err := nc.Request("$JS.API.DIRECT.GET.KV_"+bravo.ConversationsBucket()+".$KV."+bravo.ConversationsBucket()+".team-a.bravo.topic.secret", nil, time.Second)
 			return err
 		},
 	}
@@ -188,12 +188,12 @@ func liveRefusesBravo(t *testing.T, nc *nats.Conn, j nats.JetStreamContext, brav
 	if receive(got) != nil {
 		t.Error("alpha's agent received a message on bravo's discussion subject")
 	}
-	_ = nc.Publish("$KV."+bravo.MemoryBucket()+".team-a.bravo.topic.secret", []byte("overwritten"))
+	_ = nc.Publish("$KV."+bravo.ConversationsBucket()+".team-a.bravo.topic.secret", []byte("overwritten"))
 	_ = nc.Flush()
 }
 
 func liveSeparateNamespaces(t *testing.T, j nats.JetStreamContext, alpha mesh.Identity) {
-	kv, err := j.KeyValue(alpha.MemoryBucket())
+	kv, err := j.KeyValue(alpha.ConversationsBucket())
 	if err != nil {
 		t.Fatal(err)
 	}
