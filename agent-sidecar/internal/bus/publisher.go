@@ -160,9 +160,9 @@ func (p *Publisher) WriteHeartbeat(h Heartbeat) error {
 
 // stateBucket binds the agent state bucket, creating it with the 300 second expiry the contract names.
 func (p *Publisher) stateBucket() (nats.KeyValue, error) {
-	kv, err := p.JS.KeyValue(mesh.AgentStateBucket)
+	kv, err := p.JS.KeyValue(p.ID.StateBucket())
 	if err == nil {
 		return kv, nil
 	}
-	return p.JS.CreateKeyValue(&nats.KeyValueConfig{Bucket: mesh.AgentStateBucket, TTL: 300 * time.Second})
+	return p.JS.CreateKeyValue(&nats.KeyValueConfig{Bucket: p.ID.StateBucket(), TTL: 300 * time.Second})
 }

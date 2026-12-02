@@ -44,13 +44,13 @@ final class DiscussionFeed {
      * cannot be read that way, the feed falls back to a plain subscription (no sequences; controls
      * are then ordered by time) and says so.
      */
-    static void subscribe(Connection conn, Dispatcher dispatcher, String subject, Handler handler) {
+    static void subscribe(Connection conn, Dispatcher dispatcher, String stream, String subject, Handler handler) {
         try {
             var consumer = ConsumerConfiguration.builder().deliverPolicy(DeliverPolicy.New).build();
-            var options = PushSubscribeOptions.builder().stream(CoordinatorResume.DISCUSS_STREAM).ordered(true)
+            var options = PushSubscribeOptions.builder().stream(stream).ordered(true)
                     .configuration(consumer).build();
             conn.jetStream().subscribe(subject, dispatcher, msg -> deliver(msg, handler), false, options);
-            log.info("Following {} through an ordered consumer of {}", subject, CoordinatorResume.DISCUSS_STREAM);
+            log.info("Following {} through an ordered consumer of {}", subject, stream);
         } catch (IOException | JetStreamApiException | RuntimeException e) {
             log.warn("The discussion stream could not be followed with a consumer ({}); using a plain subscription, "
                     + "so stop, pause and resume messages are ordered by time", e.getMessage());

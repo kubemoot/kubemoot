@@ -56,7 +56,10 @@ final class DiscussionArtifacts {
      * check-then-create race); an "already in use" error from a concurrent or earlier create
      * is benign and ignored.
      */
-    static void ensureBucket(Connection conn) throws Exception {
+    static void ensureBucket(Connection conn, CrewScope scope) throws Exception {
+        if (scope.operatorCreatesAssets()) {
+            return; // the operator made the crew's bucket; an agent holds no right to create a stream
+        }
         try {
             conn.objectStoreManagement().create(ObjectStoreConfiguration.builder(WORKSPACE_BUCKET)
                     .ttl(TTL)
@@ -67,6 +70,11 @@ final class DiscussionArtifacts {
                 throw e;
             }
         }
+    }
+
+    /** The buckets a reader of this crew looks in. */
+    static List<String> readBuckets(CrewScope scope) {
+        return scope.operatorCreatesAssets() ? List.of(scope.workspaceBucket()) : READ_BUCKETS;
     }
 
     /** The store and the info of an object found in one of the {@link #READ_BUCKETS}. */

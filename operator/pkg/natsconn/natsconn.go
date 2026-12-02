@@ -28,6 +28,9 @@ const (
 	EnvUser           = "NATS_USER"
 	EnvPassword       = "NATS_PASSWORD"
 	EnvToken          = "NATS_TOKEN"
+	// EnvInboxPrefix is the reply-subject prefix of the connection (SPIKE S1). In a namespace account
+	// each user may subscribe only to its own prefix, so no user reads another's replies.
+	EnvInboxPrefix = "NATS_INBOX_PREFIX"
 )
 
 // Config is a component's NATS connection settings. The zero value is a plain, anonymous
@@ -41,6 +44,7 @@ type Config struct {
 	User           string
 	Password       string
 	Token          string
+	InboxPrefix    string
 }
 
 // FromEnv reads the settings through getenv (os.Getenv in a binary, a map lookup in a test).
@@ -56,6 +60,7 @@ func FromEnv(getenv func(string) string) Config {
 		User:           get(EnvUser),
 		Password:       getenv(EnvPassword),
 		Token:          get(EnvToken),
+		InboxPrefix:    get(EnvInboxPrefix),
 	}
 }
 
@@ -117,6 +122,9 @@ func (c Config) Options() ([]nats.Option, error) {
 			return nil, fmt.Errorf("%s and %s: %w", EnvClientCertFile, EnvClientKeyFile, err)
 		}
 		opts = append(opts, nats.ClientCert(c.ClientCertFile, c.ClientKeyFile))
+	}
+	if c.InboxPrefix != "" {
+		opts = append(opts, nats.CustomInboxPrefix(c.InboxPrefix))
 	}
 	return c.authOptions(opts)
 }

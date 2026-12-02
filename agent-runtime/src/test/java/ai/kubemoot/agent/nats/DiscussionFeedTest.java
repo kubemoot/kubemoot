@@ -45,7 +45,7 @@ class DiscussionFeedTest {
 
     private MessageHandler followWithAConsumer(DiscussionFeed.Handler handler) throws Exception {
         when(conn.jetStream()).thenReturn(js);
-        DiscussionFeed.subscribe(conn, dispatcher, "kubemoot.discuss.ns.crew.>", handler);
+        DiscussionFeed.subscribe(conn, dispatcher, "KUBEMOOT_DISCUSS", "kubemoot.discuss.ns.crew.>", handler);
         ArgumentCaptor<MessageHandler> captured = ArgumentCaptor.forClass(MessageHandler.class);
         verify(js).subscribe(eq("kubemoot.discuss.ns.crew.>"), eq(dispatcher), captured.capture(), eq(false),
                 any(PushSubscribeOptions.class));
@@ -95,7 +95,7 @@ class DiscussionFeedTest {
     void whenTheStreamCannotBeFollowedTheFeedFallsBackToAPlainSubscriptionWithNoSequences() throws Exception {
         when(conn.jetStream()).thenThrow(new IOException("no JetStream"));
 
-        DiscussionFeed.subscribe(conn, dispatcher, "kubemoot.discuss.ns.crew.>", (data, sequence) -> {
+        DiscussionFeed.subscribe(conn, dispatcher, "KUBEMOOT_DISCUSS", "kubemoot.discuss.ns.crew.>", (data, sequence) -> {
             bodies.add(data);
             sequences.add(sequence);
         });

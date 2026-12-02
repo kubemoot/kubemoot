@@ -337,6 +337,7 @@ public class DiscussionSubscriber {
             // Bind to the existing durable consumer (created by the operator).
             // Use wildcard subject — the consumer's server-side filter subjects define what we actually receive.
             PushSubscribeOptions opts = PushSubscribeOptions.builder()
+                    .stream(natsProvider.scope().discussStream())
                     .durable(jetstreamConsumer)
                     .build();
 

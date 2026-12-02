@@ -523,7 +523,7 @@ public class DiscussionOrchestrator {
         String sub = scope.discussWildcard();
         if (leases.get().enabled()) {
             // A stream consumer, so each message arrives with its stream sequence (see DiscussionFeed).
-            DiscussionFeed.subscribe(conn, dispatcher, sub, this::handleMessage);
+            DiscussionFeed.subscribe(conn, dispatcher, natsProvider.scope().discussStream(), sub, this::handleMessage);
         } else {
             dispatcher.subscribe(sub, msg -> {
                 try (var ignored = AgentTrace.extract(msg.getHeaders()).makeCurrent()) {
