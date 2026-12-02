@@ -38,9 +38,8 @@ type credentialConfig struct {
 	brokerSubject string
 	internalPort  string
 	maxGrants     int
-	// crew and accountBroker are set when the gateway may lease a person's connected account
-	// token: the crew it serves, and the address of the liaison's account broker.
-	crew          string
+	// accountBroker is set when the gateway may lease a person's connected account token: the
+	// address of the liaison's account broker.
 	accountBroker string
 }
 
@@ -53,7 +52,6 @@ func credentialConfigFromEnv(getenv func(string) string) (credentialConfig, erro
 	}
 	c := credentialConfig{
 		brokerSubject: getenv(envBrokerSubject), internalPort: getenv(envInternalPort),
-		crew:          strings.TrimSpace(getenv(identity.EnvAccountCrew)),
 		accountBroker: strings.TrimSpace(getenv(identity.EnvAccountBrokerURL)),
 	}
 	for _, cfg := range configs {
@@ -75,7 +73,7 @@ func (c credentialConfig) keepsTokens() bool { return len(c.issuers) > 0 }
 
 // leasesAccounts reports whether the gateway may lease a connected account's token: it knows
 // its crew and the broker that holds the tokens.
-func (c credentialConfig) leasesAccounts() bool { return c.crew != "" && c.accountBroker != "" }
+func (c credentialConfig) leasesAccounts() bool { return c.accountBroker != "" }
 
 // leases reports whether the lease listener is to run: the ServiceAccount allowed to lease is
 // named, and there are tokens to lease, kept for the turn or connected accounts'.

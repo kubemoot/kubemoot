@@ -28,7 +28,7 @@ func ownerIDOf(t *testing.T, c controlSetup, token, conv string) string {
 	if code := c.ask(t, token, conv); code != http.StatusOK {
 		t.Fatalf("ask %s: %d", conv, code)
 	}
-	entry, err := c.kv.Get(context.Background(), bus.ConversationOwnerKey("ns", "pilot", conv))
+	entry, err := c.kv.Get(context.Background(), bus.ConversationOwnerKey("ns", conv))
 	if err != nil {
 		t.Fatal(err)
 	}

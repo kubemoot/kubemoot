@@ -112,7 +112,7 @@ func TestOnlyTheOwnerMayContinueAConversation(t *testing.T) {
 func TestTheRecordNamesTheOwnerByIdOnly(t *testing.T) {
 	o := newOwnedSetup(t, false)
 	o.ask(t, tokenAlice, convA)
-	entry, err := o.kv.Get(context.Background(), bus.ConversationOwnerKey("ns", "pilot", convA))
+	entry, err := o.kv.Get(context.Background(), bus.ConversationOwnerKey("ns", convA))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -395,7 +395,7 @@ func TestAnOperatorCheckThatFailsRefuses(t *testing.T) {
 // A record that cannot be decoded owns nothing: the owner is refused, an operator may read.
 func TestAnUnreadableOwnerRecordMakesTheConversationOperatorOnly(t *testing.T) {
 	o := newOwnedSetup(t, false)
-	if _, err := o.kv.Put(context.Background(), bus.ConversationOwnerKey("ns", "pilot", "broken"), []byte("{not json")); err != nil {
+	if _, err := o.kv.Put(context.Background(), bus.ConversationOwnerKey("ns", "broken"), []byte("{not json")); err != nil {
 		t.Fatal(err)
 	}
 	o.finishThread(t, "T1", "broken")

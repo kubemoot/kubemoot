@@ -70,6 +70,12 @@ func (s Scope) DiscussFilter() string {
 	return fmt.Sprintf("%s.%s.%s.>", subjectDiscuss, s.Namespace, s.Crew)
 }
 
+// NamespaceDiscussFilter is kubemoot.discuss.<ns>.>, every discussion message of every crew of
+// the namespace: a Moot's conversations span its crews.
+func NamespaceDiscussFilter(namespace string) string {
+	return fmt.Sprintf("%s.%s.>", subjectDiscuss, namespace)
+}
+
 // ResolveNamespace returns KUBEMOOT_NAMESPACE, falling back to the
 // service-account namespace file. It fails when neither names a namespace.
 func ResolveNamespace(getenv func(string) string, readFile func(string) ([]byte, error)) (string, error) {

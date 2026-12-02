@@ -53,6 +53,9 @@ type Handler struct {
 	// auth and authz verify callers; nil means every caller is anonymous and nothing is checked.
 	auth  *identity.Authenticator
 	authz identity.Authorizer
+	// crews and restrictor make the door a Moot's: see WithCrews. Nil crews checks no crew.
+	crews      CrewDirectory
+	restrictor identity.Restrictor
 	// exposeLabel stamps a Kubernetes caller's user name on the queued principal, for a crew that
 	// tells its agents who is asking.
 	exposeLabel bool
@@ -111,6 +114,8 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /health", h.healthHandler)
 	mux.HandleFunc("GET /ready", h.readyHandler)
 	mux.HandleFunc("POST /api/v1/discussions/{crew}", h.guard(h.postDiscussion))
+	mux.HandleFunc("GET /api/v1/crews", h.guardMoot(h.listCrewsHandler))
+	mux.HandleFunc("GET /api/v1/conversations", h.guardMoot(h.listMootConversationsHandler))
 	mux.HandleFunc("GET /api/v1/discussions/{crew}", h.guard(h.listConversationsHandler))
 	mux.HandleFunc("GET /api/v1/discussions/{crew}/events", h.guard(h.streamConversationEvents))
 	mux.HandleFunc("GET /api/v1/discussions/{crew}/workspace", h.guard(h.getWorkspace))

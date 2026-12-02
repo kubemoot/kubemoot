@@ -158,7 +158,7 @@ func (c controlSetup) held(t *testing.T, conv, thread, object, fact string) []in
 	}
 	return []int{
 		has(c.kv, bus.ConversationHistoryKey("ns", "pilot", conv)),
-		has(c.kv, bus.ConversationOwnerKey("ns", "pilot", conv)),
+		has(c.kv, bus.ConversationOwnerKey("ns", conv)),
 		count(discuss, "kubemoot.discuss.ns.pilot.*."+thread),
 		count(c.coordinator, "kubemoot.coordinator.ns.pilot."+thread),
 		objects,

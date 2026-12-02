@@ -1,16 +1,35 @@
 package api
 
 import (
+	"context"
+	"errors"
 	"net/http"
 
 	"github.com/kubemoot/kubemoot/operator/pkg/bus"
 	"github.com/kubemoot/kubemoot/operator/pkg/identity"
 )
 
+var (
+	// errCrewUnavailable is the one answer for a crew that does not exist and one the door does not
+	// serve, so a name cannot be probed.
+	errCrewUnavailable = errors.New("crew not found")
+	// errCheckFailed is a check the door could not make; it answers 503 and never admits.
+	errCheckFailed = errors.New("could not check the crew")
+)
+
 // WithAccess sets who verifies callers and who decides what a verified caller may do.
 // Without it every caller is anonymous and nothing is checked, as before identity existed.
 func (h *Handler) WithAccess(auth *identity.Authenticator, authz identity.Authorizer) *Handler {
 	h.auth, h.authz = auth, authz
+	return h
+}
+
+// WithCrews gives the door the namespace's crews, and with them the rules that make it a Moot's
+// door: a request must name a crew that exists and is served, and the crew's own restriction
+// narrows who may ask it. restrictor applies that restriction. Without a directory the door
+// checks no crew, as a gateway built before the door moved up did.
+func (h *Handler) WithCrews(dir CrewDirectory, restrictor identity.Restrictor) *Handler {
+	h.crews, h.restrictor = dir, restrictor
 	return h
 }
 
@@ -38,6 +57,13 @@ func (h *Handler) guard(next http.HandlerFunc) http.HandlerFunc {
 		if err == nil && !caller.Anonymous() {
 			err = h.mayUseCrew(r, caller)
 		}
+		if err == nil {
+			err = h.mayAskCrew(r, caller)
+		}
+		if errors.Is(err, errCrewUnavailable) {
+			httpError(w, http.StatusNotFound, errCrewUnavailable.Error())
+			return
+		}
 		if err != nil {
 			if code, _ := identity.Status(err); code == http.StatusServiceUnavailable {
 				handlerLog.Error(err, "Could not check the caller", "crew", r.PathValue("crew"))
@@ -47,6 +73,46 @@ func (h *Handler) guard(next http.HandlerFunc) http.HandlerFunc {
 		}
 		next(w, r.WithContext(identity.WithCaller(r.Context(), caller)))
 	}
+}
+
+// mayAskCrew applies what the crew itself says, after the Moot's rule admitted the caller: the
+// crew must exist and be served, and its restriction, when it declares one, must admit the caller
+// as well. A restriction only narrows: it is asked after the Moot's rule and never instead of it,
+// and an anonymous caller passes none. A crew that cannot be read refuses, never admits.
+func (h *Handler) mayAskCrew(r *http.Request, caller identity.Caller) error {
+	if h.crews == nil || r.PathValue("crew") == "" {
+		return nil
+	}
+	crew, err := h.crews.Get(r.Context(), r.PathValue("crew"))
+	switch {
+	case errors.Is(err, ErrCrewNotFound):
+		return errCrewUnavailable
+	case err != nil:
+		handlerLog.Error(err, "Could not read the crew", "crew", r.PathValue("crew"))
+		return errCheckFailed
+	case !crew.Enabled:
+		return errCrewUnavailable
+	}
+	return h.restrictionAdmits(r.Context(), caller, crew)
+}
+
+// restrictionAdmits asks the crew's restriction about the caller.
+func (h *Handler) restrictionAdmits(ctx context.Context, caller identity.Caller, crew Crew) error {
+	if crew.Restrict.Empty() {
+		return nil
+	}
+	if caller.Anonymous() {
+		return identity.ErrForbidden
+	}
+	ok, err := h.restrictor.Permits(ctx, caller.Identity, crew.Restrict)
+	switch {
+	case err != nil:
+		handlerLog.Error(err, "Could not check the crew's restriction", "crew", crew.Name)
+		return errCheckFailed
+	case !ok:
+		return identity.ErrForbidden
+	}
+	return nil
 }
 
 // mayUseCrew asks whether a verified caller may use the crew in the request's path:

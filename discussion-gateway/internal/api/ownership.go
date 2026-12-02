@@ -81,7 +81,7 @@ func sameOwner(owner, caller bus.Principal) bool { return identity.SamePrincipal
 // get returns the conversation's owner, and false when it has no record. A record that
 // cannot be read owns nothing, so the conversation is the operator's, and is logged.
 func (o ownerStore) get(ctx context.Context, scope crewscope.Scope, id string) (bus.Principal, bool, error) {
-	entry, err := o.kv.Get(ctx, bus.ConversationOwnerKey(scope.Namespace, scope.Crew, id))
+	entry, err := o.kv.Get(ctx, bus.ConversationOwnerKey(scope.Namespace, id))
 	if errors.Is(err, jetstream.ErrKeyNotFound) {
 		return bus.Principal{}, false, nil
 	}
@@ -118,7 +118,7 @@ func (o ownerStore) claim(ctx context.Context, scope crewscope.Scope, id string,
 func (o ownerStore) claimOnce(
 	ctx context.Context, scope crewscope.Scope, id string, caller bus.Principal, value []byte,
 ) (done, ok bool, err error) {
-	key := bus.ConversationOwnerKey(scope.Namespace, scope.Crew, id)
+	key := bus.ConversationOwnerKey(scope.Namespace, id)
 	owner, found, err := o.get(ctx, scope, id)
 	if err != nil {
 		return true, false, err
@@ -140,13 +140,19 @@ func (o ownerStore) claimOnce(
 	return true, err == nil, err
 }
 
-// historyExists reports whether the conversation's history is still held.
+// historyExists reports whether any crew of the namespace still holds the conversation's history.
+// The owner record belongs to the namespace, so an id with history under one crew is never free
+// for another person to claim through a different crew.
 func (o ownerStore) historyExists(ctx context.Context, scope crewscope.Scope, id string) (bool, error) {
-	_, err := o.kv.Get(ctx, bus.ConversationHistoryKey(scope.Namespace, scope.Crew, id))
-	if errors.Is(err, jetstream.ErrKeyNotFound) {
-		return false, nil
+	keys, err := o.kv.ListKeysFiltered(ctx, bus.ConversationHistoryKey(scope.Namespace, "*", id))
+	if err != nil {
+		return false, err
 	}
-	return err == nil, err
+	for range keys.Keys() {
+		_ = keys.Stop()
+		return true, nil
+	}
+	return false, nil
 }
 
 // mayAsk records ownership for a question and answers the refusal itself. A caller who is
@@ -244,6 +250,25 @@ func (h *Handler) failedCheck(w http.ResponseWriter, scope crewscope.Scope, err 
 	httpError(w, http.StatusServiceUnavailable, "could not check the caller's access")
 }
 
+// ownVisibility is the visibility that lists only the conversations the caller owns. failed
+// reports the first owner lookup that could not be made, which the caller answers 503.
+func ownVisibility(r *http.Request, store ownerStore, scope crewscope.Scope) (visible visibility, failed func() error) {
+	var first error
+	ctx, cancel := context.WithTimeout(r.Context(), listReadTimeout)
+	context.AfterFunc(r.Context(), cancel)
+	visible = func(id string) (string, bool) {
+		owner, found, err := store.get(ctx, scope, id)
+		if err != nil {
+			if first == nil {
+				first = err
+			}
+			return "", false
+		}
+		return owner.ID, found && sameOwner(owner, callerOf(r).Principal)
+	}
+	return visible, func() error { cancel(); return first }
+}
+
 // listVisibility is what a list shows the caller: with all=true an operator sees every
 // conversation, with a reason and an audit record, else the caller sees their own. It
 // returns false after answering a refusal. A gateway that verifies no one lists everything.
@@ -282,14 +307,10 @@ func (h *Handler) listVisibility(
 	return visible, func() error { cancel(); return first }, true
 }
 
-// ConversationOwners is the reader of the owner records of the conversations of crew, which
+// ConversationOwners is the reader of the owner records of the namespace's conversations, which
 // the lease for a connected account resolves its person from.
-func (h *Handler) ConversationOwners(crew string) (OwnerReader, error) {
-	scope, err := crewscope.New(h.namespace, crew)
-	if err != nil {
-		return nil, err
-	}
-	return handlerOwners{h: h, scope: scope}, nil
+func (h *Handler) ConversationOwners() (OwnerReader, error) {
+	return handlerOwners{h: h, scope: crewscope.Scope{Namespace: h.namespace}}, nil
 }
 
 type handlerOwners struct {

@@ -17,6 +17,7 @@ import (
 	natsclient "github.com/kubemoot/kubemoot/discussion-gateway/internal/nats"
 	"github.com/kubemoot/kubemoot/operator/pkg/httporigin"
 	"github.com/kubemoot/kubemoot/operator/pkg/identity"
+	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/kubernetes"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/log/zap"
@@ -68,6 +69,16 @@ func main() {
 	handler := api.NewHandler(nc, namespace).AllowOrigins(origins).EndStreamsOn(ctx).
 		WithAccess(settings.Authenticator, settings.Authorizer).
 		ExposeLabel(exposesLabel(os.Getenv))
+	if settings.Authenticator.Enforcing() {
+		// A door that verifies callers also knows its namespace's crews: an ask names one that
+		// exists, and the crew's own restriction narrows who may ask it.
+		dir, err := crewDirectory(namespace)
+		if err != nil {
+			log.Error(err, "Cannot read the namespace's crews; refusing to serve without them")
+			os.Exit(1)
+		}
+		handler.WithCrews(dir, settings.Restrictor)
+	}
 	leaseSrv := startCredentials(ctx, handler, log)
 	mux := http.NewServeMux()
 	handler.RegisterRoutes(mux)
@@ -92,6 +103,19 @@ func kubernetesClient() (kubernetes.Interface, error) {
 		return nil, err
 	}
 	return kubernetes.NewForConfig(cfg)
+}
+
+// crewDirectory is the namespace's Crews, read from the Kubernetes API.
+func crewDirectory(namespace string) (*api.KubeCrews, error) {
+	cfg, err := ctrl.GetConfig()
+	if err != nil {
+		return nil, err
+	}
+	dyn, err := dynamic.NewForConfig(cfg)
+	if err != nil {
+		return nil, err
+	}
+	return api.NewKubeCrews(dyn, namespace), nil
 }
 
 // startCredentials turns on keeping callers' tokens for the turn when a verifier passes them
@@ -149,7 +173,7 @@ func accountLeases(cfg credentialConfig, handler *api.Handler, log logr.Logger) 
 	leaser, err := identity.AccountLeaserFromEnv(os.Getenv)
 	if err == nil && leaser != nil {
 		var owners api.OwnerReader
-		if owners, err = handler.ConversationOwners(cfg.crew); err == nil {
+		if owners, err = handler.ConversationOwners(); err == nil {
 			return leaser, owners
 		}
 	}

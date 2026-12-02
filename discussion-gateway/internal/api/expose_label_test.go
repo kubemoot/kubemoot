@@ -49,7 +49,7 @@ func TestAKubernetesCallersUserNameIsTheLabelWhenTheCrewExposesTheCaller(t *test
 	if p == nil || p.DisplayName != userAlice || p.ID != (identity.Hasher{}).ID(identity.IssuerKubernetes, userAlice) {
 		t.Fatalf("principal %+v: want id and label %q", p, userAlice)
 	}
-	entry, err := o.kv.Get(context.Background(), bus.ConversationOwnerKey("ns", "pilot", "c1"))
+	entry, err := o.kv.Get(context.Background(), bus.ConversationOwnerKey("ns", "c1"))
 	if err != nil {
 		t.Fatal(err)
 	}
