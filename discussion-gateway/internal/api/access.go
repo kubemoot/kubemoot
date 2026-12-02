@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"github.com/kubemoot/kubemoot/operator/pkg/bus"
+	operatorscope "github.com/kubemoot/kubemoot/operator/pkg/crewscope"
 	"github.com/kubemoot/kubemoot/operator/pkg/identity"
 )
 
@@ -30,6 +31,14 @@ func (h *Handler) WithAccess(auth *identity.Authenticator, authz identity.Author
 // checks no crew, as a gateway built before the door moved up did.
 func (h *Handler) WithCrews(dir CrewDirectory, restrictor identity.Restrictor) *Handler {
 	h.crews, h.restrictor = dir, restrictor
+	return h
+}
+
+// WithPersonSigner makes the door sign, for each question a person asks, the assertion the Moot's
+// store checks before it gives an agent's runtime that person's scope. Without it a question
+// carries none and the store gives its runtimes no person scope.
+func (h *Handler) WithPersonSigner(s *identity.PersonSigner) *Handler {
+	h.persons = s
 	return h
 }
 
@@ -159,15 +168,32 @@ func refuse(w http.ResponseWriter, err error) {
 // callerOf is the caller the guard verified for r, or the anonymous caller.
 func callerOf(r *http.Request) identity.Caller { return identity.CallerFrom(r.Context()) }
 
+// assertionFor is the door's signed statement that p is the person the turn of conversationID is
+// for: empty for a caller that is not a person (anonymous, or an id that cannot name a person
+// scope), when the door signs none, or when signing fails, which leaves the turn without person
+// memory rather than failing it.
+func (h *Handler) assertionFor(p bus.Principal, conversationID string) string {
+	if h.persons == nil || p.Kind == bus.PrincipalKindAnonymous || !operatorscope.ValidPersonID(p.ID) {
+		return ""
+	}
+	token, err := h.persons.Assert(p.ID, conversationID)
+	if err != nil {
+		handlerLog.Error(err, "Could not sign the person assertion; the turn has no person memory")
+		return ""
+	}
+	return token
+}
+
 // principalOf is the principal stamped on a request: the verified caller when this gateway
 // verifies callers, and nothing otherwise, so an unconfigured crew's requests are
 // unchanged. Any principal a client sent in the body is never read.
-func (h *Handler) principalOf(r *http.Request) *bus.Principal {
+func (h *Handler) principalOf(r *http.Request, conversationID string) *bus.Principal {
 	if !h.enforcing() {
 		return nil
 	}
 	caller := callerOf(r)
 	p := caller.Principal
+	p.Assertion = h.assertionFor(p, conversationID)
 	if h.exposeLabel && p.Kind == bus.PrincipalKindKubernetes && p.DisplayName == "" && caller.Identity != nil {
 		p.DisplayName = identity.Label(caller.Identity.Subject)
 	}

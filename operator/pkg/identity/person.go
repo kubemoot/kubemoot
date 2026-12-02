@@ -45,6 +45,9 @@ const (
 	// PersonAssertionHeader is the HTTP header a runtime forwards the assertion in.
 	PersonAssertionHeader = "X-Kubemoot-Person-Assertion"
 
+	// EnvPersonKeyFile names, in the door's environment, the file holding the Moot's private key.
+	EnvPersonKeyFile = "PERSON_ASSERTION_KEY_FILE"
+
 	maxPersonKeys = 4
 	personSkew    = 5 * time.Second
 )

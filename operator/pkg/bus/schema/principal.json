@@ -21,6 +21,10 @@
     "displayName": {
       "type": "string",
       "description": "A short label: a workload's name (a ServiceAccount) or, only on a crew that sets spec.discussion.identity.exposeToAgents, a Kubernetes caller's user name. At most 64 characters of letters, digits and . _ @ : / + = -; a name with any other character is left out, never altered. Never stored with the conversation. Absent otherwise."
+    },
+    "assertion": {
+      "type": "string",
+      "description": "The Moot door's signed assertion that this person is the one the turn is for (ES256, the person assertion type, naming the person, the conversation and the namespace, valid for at most 60 seconds). Set only by the discussion gateway on a request, and forwarded unchanged by the coordinator and the agent runtime to the Moot store, which accepts a runtime's person scope only with it. Never stored with a conversation, never shown to a model. Absent for a caller that is not a person or on a gateway that signs none."
     }
   }
 }
