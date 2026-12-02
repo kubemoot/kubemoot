@@ -75,7 +75,7 @@ func reconcileRestriction(crew *kubemootv1alpha1.Crew, moot *kubemootv1alpha1.Mo
 			"spec.discussion.restrictTo narrows who the Moot's door admits, and the namespace has no Moot, so it applies nothing.")
 		return
 	}
-	if outside := namesOutsideMoot(rule, discussionAccess(moot)); len(outside) > 0 {
+	if outside := namesOutsideMoot(rule, moot); len(outside) > 0 {
 		setCrewCondition(crew, conditionTypeRestriction, metav1.ConditionFalse, reasonOutsideMoot, fmt.Sprintf(
 			"restrictTo names %s, which the Moot's rule never admits, so no one is admitted by it. "+
 				"A crew narrows who may ask and never widens it.", strings.Join(outside, ", ")))
@@ -87,7 +87,8 @@ func reconcileRestriction(crew *kubemootv1alpha1.Crew, moot *kubemootv1alpha1.Mo
 
 // namesOutsideMoot are the names in the crew's restriction that the Moot's rule cannot admit: a
 // group when the Moot's rule is issuerGroups and lacks it, or an account the Moot does not declare.
-func namesOutsideMoot(rule *kubemootv1alpha1.AskerRule, access *kubemootv1alpha1.DiscussionAccess) []string {
+func namesOutsideMoot(rule *kubemootv1alpha1.AskerRule, moot *kubemootv1alpha1.Moot) []string {
+	access := discussionAccess(moot)
 	var outside []string
 	if askers := access.Askers; askers != nil && len(askers.IssuerGroups) > 0 {
 		for _, g := range rule.IssuerGroups {
@@ -95,6 +96,11 @@ func namesOutsideMoot(rule *kubemootv1alpha1.AskerRule, access *kubemootv1alpha1
 				outside = append(outside, fmt.Sprintf("group %q", g))
 			}
 		}
+	}
+	if account := rule.ConnectedAccount; account != "" && !slices.ContainsFunc(mootAccounts(moot), func(a kubemootv1alpha1.ConnectedAccount) bool {
+		return a.Name == account
+	}) {
+		outside = append(outside, fmt.Sprintf("account %q", account))
 	}
 	return outside
 }

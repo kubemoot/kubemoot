@@ -49,7 +49,17 @@ func (h *Handler) enforcing() bool { return h.auth != nil && h.auth.Enforcing() 
 // gateway that enforces nothing passes every request through unchanged.
 func (h *Handler) guard(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		if r.PathValue("crew") == identity.AnyCrew {
+			httpError(w, http.StatusNotFound, errCrewUnavailable.Error())
+			return
+		}
 		if !h.enforcing() {
+			// A door that verifies no one still serves only crews that exist and are served, and
+			// applies each crew's restriction to the anonymous caller, which no restriction admits.
+			if err := h.mayAskCrew(r, identity.Caller{}); err != nil {
+				h.refuseCrew(w, r, err)
+				return
+			}
 			next(w, r)
 			return
 		}
@@ -60,19 +70,24 @@ func (h *Handler) guard(next http.HandlerFunc) http.HandlerFunc {
 		if err == nil {
 			err = h.mayAskCrew(r, caller)
 		}
-		if errors.Is(err, errCrewUnavailable) {
-			httpError(w, http.StatusNotFound, errCrewUnavailable.Error())
-			return
-		}
 		if err != nil {
-			if code, _ := identity.Status(err); code == http.StatusServiceUnavailable {
-				handlerLog.Error(err, "Could not check the caller", "crew", r.PathValue("crew"))
-			}
-			refuse(w, err)
+			h.refuseCrew(w, r, err)
 			return
 		}
 		next(w, r.WithContext(identity.WithCaller(r.Context(), caller)))
 	}
+}
+
+// refuseCrew answers a refused request: 404 for a crew that is not served, else the refusal.
+func (h *Handler) refuseCrew(w http.ResponseWriter, r *http.Request, err error) {
+	if errors.Is(err, errCrewUnavailable) {
+		httpError(w, http.StatusNotFound, errCrewUnavailable.Error())
+		return
+	}
+	if code, _ := identity.Status(err); code == http.StatusServiceUnavailable {
+		handlerLog.Error(err, "Could not check the caller", "crew", r.PathValue("crew"))
+	}
+	refuse(w, err)
 }
 
 // mayAskCrew applies what the crew itself says, after the Moot's rule admitted the caller: the

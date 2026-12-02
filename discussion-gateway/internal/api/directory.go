@@ -73,7 +73,9 @@ func (k *KubeCrews) List(ctx context.Context) ([]Crew, error) {
 	for i := range list.Items {
 		c, err := crewOf(&list.Items[i])
 		if err != nil {
-			return nil, err
+			// A crew whose restriction cannot be read is listed as not served, so one bad crew
+			// neither hides the others nor is offered to anyone.
+			c = Crew{Name: list.Items[i].GetName()}
 		}
 		out = append(out, c)
 	}
