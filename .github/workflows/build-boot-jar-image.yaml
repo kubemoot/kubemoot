@@ -36,7 +36,7 @@ jobs:
         uses: ./.github/actions/install-kubectl
 
       - name: Set up the build helpers
-        uses: kubemoot/release-actions/setup@0ca2aa9f318a6ef8577c0d49ad278044355a0c66 # v0.13.0
+        uses: kubemoot/release-actions/setup@77017e17f344408ea83996348d7c52acaacbe80b # v0.13.1
 
       - name: Fetch the tested jar
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
