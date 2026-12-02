@@ -49,13 +49,16 @@ An `owner` is an opaque string the gateway derives from a verified principal. Th
 
 ## Memory
 
-A scope is `{"scope": "moot"}`, `{"scope": "crew", "ref": "<crew>"}` or `{"scope": "person", "ref": "<principal>"}`. A crew is a DNS label.
+A scope is `{"scope": "moot"}`, `{"scope": "crew", "ref": "<crew>"}` or `{"scope": "person", "ref": "<principal>"}`. A crew is a DNS label. See [Memory scopes](../moot-store/#memory-scopes).
+
+An agent runtime's request that names a person (a person scope, or a `source.principal` on any fact) must carry the door's assertion for that person in the `X-Kubemoot-Person-Assertion` header, or it is refused with 403. The gateway and the operator authenticate people themselves and send none.
 
 | Request | Body | Answer | Who |
 |---------|------|--------|-----|
 | `POST /v1/memory/write` | `{scope, fact: {id, text, attributes, vector, source: {conversationId, principal}}}` | `{status, reason}` where status is `accepted`, `merged` (same id and text), `replaced` (same id, other text) or `rejected` | agent-runtime: its own crew, any person. Nobody writes the Moot's scope directly |
 | `POST /v1/memory/recall` | `{scope, query: {text, vector, k}}` | `{hits: [{fact, score, relevant}]}` as [Recall](../moot-store/#recall) describes. `k` defaults to 5 and is at most 100 | agent-runtime: its own crew, the Moot, any person |
 | `POST /v1/memory/promote` | `{crew}` | `{promoted}`. Moves a retiring crew's facts to the Moot, keeping their sources. A fact the Moot already holds keeps its text, and gains the sources only if its text is the same | operator |
+| `POST /v1/memory/export` | `{scope}` | `{facts: [{id, text, attributes, scope, createdAt, updatedAt, usedAt}]}`, the scope's live facts, oldest first, with no sources and no vectors | gateway (any scope), operator (the Moot's and crews') |
 | `POST /v1/memory/unembedded` | `{limit}` | `{pending: [{handle, text}]}`, facts with no vector, oldest first | operator |
 | `POST /v1/memory/vector` | `{handle, vector}` | `{}`. 404 if the fact is gone | operator |
 
@@ -78,7 +81,8 @@ There is no request to change or delete an audit entry.
 |---------|------|--------|-----|
 | `POST /v1/erase/conversation` | `{id}` | `{conversations, facts, sourcesDropped}` | gateway, operator |
 | `POST /v1/erase/principal` | `{principal}` | `{conversations, facts, sourcesDropped}` | gateway, operator |
+| `POST /v1/erase/scope` | `{scope}` | `{conversations, facts, sourcesDropped}`. Deletes every fact of one scope, whatever its sources. `facts` is how many | gateway (any scope), operator (the Moot's and crews') |
 
-`facts` counts the facts deleted because no source remained, and `sourcesDropped` the links removed from facts that survive. Both write one audit entry. They are idempotent: a retry finishes an erasure that failed half way.
+Erasing a scope deletes by the scope's prefix and follows no source into another scope. `facts` counts the facts deleted because no source remained, and `sourcesDropped` the links removed from facts that survive. Both write one audit entry. They are idempotent: a retry finishes an erasure that failed half way.
 
 The `conversationId` a fact carries is whatever id the caller wrote. The agent runtime writes the discussion thread id, so a conversation is erased by the ids the gateway used when it recorded the facts.

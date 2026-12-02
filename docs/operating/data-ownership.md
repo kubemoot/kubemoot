@@ -28,7 +28,8 @@ The [Moot store](../../reference/moot-store/) is the service that will hold a Mo
 - Everything about a person is linked to them by a keyed hash, never by their name or subject. The key is yours (a Secret), and losing or rotating it ends the link and with it erasure by person.
 - Erasing a person removes their conversations, their person facts and every fact only they produced, even after the 24 hour window and even after a crew promoted the fact to the Moot.
 - A fact two people produced stays, with the erased person's link removed. Its text may still carry their words if a model wrote them in.
-- A fact with no recorded source cannot be erased by person or by conversation.
+- A fact with no recorded source cannot be erased by person or by conversation. Erasing its whole scope reaches it.
+- A scope can be erased or exported on its own: the Moot's memory, one crew's, or one person's. A retiring crew's facts are promoted to the Moot first, and nothing kept about a person is promoted. See [Memory scopes](../../reference/moot-store/#memory-scopes).
 - Audit keeps the keyed hash of an erased person, with an action and ids and no content.
 
 ## Every store Kubemoot creates
