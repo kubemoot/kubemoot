@@ -1,0 +1,102 @@
+package api
+
+import (
+	"github.com/kubemoot/kubemoot/moot-store/internal/store"
+	"github.com/kubemoot/kubemoot/moot-store/internal/workload"
+)
+
+// access says how far a component's permission on an operation reaches.
+type access int
+
+// The zero value of access is no access: a component that a row does not list
+// may not make the operation.
+const (
+	// ownCrew allows the operation only on the crew the caller is registered for.
+	ownCrew access = iota + 1
+	// anyTarget allows the operation on whatever it names.
+	anyTarget
+)
+
+// operation names what a request does, finely enough that each has one row.
+type operation string
+
+const (
+	opCapabilities operation = "capabilities"
+	opConversation operation = "conversation"
+	opWriteCrew    operation = "memory.write.crew"
+	opWritePerson  operation = "memory.write.person"
+	opWriteMoot    operation = "memory.write.moot"
+	opRecallCrew   operation = "memory.recall.crew"
+	opRecallPerson operation = "memory.recall.person"
+	opRecallMoot   operation = "memory.recall.moot"
+	opPromote      operation = "memory.promote"
+	opReindex      operation = "memory.reindex"
+	opAuditAppend  operation = "audit.append"
+	opAuditList    operation = "audit.list"
+	opFitness      operation = "fitness"
+	opErase        operation = "erase"
+)
+
+// permissions is the whole policy: who may do what, and to whose records. A
+// component absent from an operation's row may not do it. Crew confinement is
+// the ownCrew rows: an agent's runtime reaches its own crew's facts and no
+// other crew's, whatever its request names.
+var permissions = map[operation]map[workload.Component]access{
+	opCapabilities: {workload.AgentRuntime: anyTarget, workload.Gateway: anyTarget, workload.Operator: anyTarget},
+	opConversation: {workload.Gateway: anyTarget},
+	// A crew's agents write their own crew's memory. Moot memory is written by
+	// promotion only, so no component writes it directly.
+	opWriteCrew:    {workload.AgentRuntime: ownCrew},
+	opWritePerson:  {workload.AgentRuntime: anyTarget},
+	opWriteMoot:    {},
+	opRecallCrew:   {workload.AgentRuntime: ownCrew},
+	opRecallPerson: {workload.AgentRuntime: anyTarget},
+	opRecallMoot:   {workload.AgentRuntime: anyTarget},
+	opPromote:      {workload.AgentRuntime: ownCrew, workload.Operator: anyTarget},
+	opReindex:      {workload.Operator: anyTarget},
+	opAuditAppend:  {workload.Gateway: anyTarget, workload.Operator: anyTarget},
+	opAuditList:    {workload.Operator: anyTarget},
+	opFitness:      {workload.Operator: anyTarget},
+	opErase:        {workload.Gateway: anyTarget, workload.Operator: anyTarget},
+}
+
+// allowed reports whether the workload may make the operation on the crew the
+// request names ("" when the operation names none).
+func allowed(w workload.Workload, op operation, crew string) bool {
+	switch permissions[op][w.Component] {
+	case anyTarget:
+		return true
+	case ownCrew:
+		return crew != "" && crew == w.Crew
+	}
+	return false
+}
+
+// writeOp and recallOp pick the row of a memory request from its scope.
+func writeOp(ref store.ScopeRef) operation {
+	switch ref.Scope {
+	case store.ScopeCrew:
+		return opWriteCrew
+	case store.ScopePerson:
+		return opWritePerson
+	}
+	return opWriteMoot
+}
+
+func recallOp(ref store.ScopeRef) operation {
+	switch ref.Scope {
+	case store.ScopeCrew:
+		return opRecallCrew
+	case store.ScopePerson:
+		return opRecallPerson
+	}
+	return opRecallMoot
+}
+
+// crewOf is the crew a scope names, empty for the others.
+func crewOf(ref store.ScopeRef) string {
+	if ref.Scope == store.ScopeCrew {
+		return ref.Ref
+	}
+	return ""
+}

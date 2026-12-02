@@ -1,0 +1,108 @@
+package natsstore
+
+import (
+	"context"
+	"strings"
+
+	"github.com/nats-io/nats.go/jetstream"
+
+	"github.com/kubemoot/kubemoot/moot-store/internal/store"
+)
+
+// fscope is a memory scope as this store keys it: key is the crew name for a
+// crew and the keyed hash of the principal for a person, empty for the Moot.
+type fscope struct {
+	kind store.Scope
+	key  string
+}
+
+func (s *Store) scopeOf(ref store.ScopeRef) fscope {
+	if ref.Scope == store.ScopePerson {
+		return fscope{kind: store.ScopePerson, key: s.cfg.Hash(ref.Ref)}
+	}
+	return fscope{kind: ref.Scope, key: ref.Ref}
+}
+
+// id is the scope as one index token: m, c-<crew> or p-<hash>.
+func (f fscope) id() string {
+	switch f.kind {
+	case store.ScopeCrew:
+		return "c-" + f.key
+	case store.ScopePerson:
+		return "p-" + f.key
+	}
+	return "m"
+}
+
+// scopeFromID reverses id.
+func scopeFromID(id string) (fscope, bool) {
+	if id == "m" {
+		return fscope{kind: store.ScopeMoot}, true
+	}
+	kind, key, ok := strings.Cut(id, "-")
+	if !ok || key == "" {
+		return fscope{}, false
+	}
+	switch kind {
+	case "c":
+		return fscope{kind: store.ScopeCrew, key: key}, true
+	case "p":
+		return fscope{kind: store.ScopePerson, key: key}, true
+	}
+	return fscope{}, false
+}
+
+// keyPrefix is what precedes a fact token in this scope's bucket.
+func (f fscope) keyPrefix() string {
+	if f.kind == store.ScopePerson {
+		return f.key + ".f."
+	}
+	return "f."
+}
+
+func (f fscope) factKey(id string) string { return f.keyPrefix() + tok(id) }
+
+func (f fscope) listFilter() string { return f.keyPrefix() + "*" }
+
+func (s *Store) bucket(ctx context.Context, f fscope) (jetstream.KeyValue, error) {
+	switch f.kind {
+	case store.ScopeCrew:
+		return s.crewFacts(ctx, f.key)
+	case store.ScopePerson:
+		return s.pfact, nil
+	}
+	return s.mfact, nil
+}
+
+// indexKeys are the provenance index entries of one fact: one per
+// conversation and one per principal it came from.
+func indexKeys(sources []store.SourceRecord, f fscope, factTok string) []string {
+	var out []string
+	for _, src := range sources {
+		if src.ConversationID != "" {
+			out = append(out, "c."+tok(src.ConversationID)+"."+f.id()+"."+factTok)
+		}
+		if src.PrincipalHash != "" {
+			out = append(out, "p."+src.PrincipalHash+"."+f.id()+"."+factTok)
+		}
+	}
+	return out
+}
+
+func (s *Store) putIndex(ctx context.Context, keys []string) error {
+	for _, k := range keys {
+		if _, err := s.index.Put(ctx, k, []byte("1")); err != nil {
+			return wrap(err)
+		}
+	}
+	return nil
+}
+
+func (s *Store) delIndex(ctx context.Context, keys []string) error {
+	for _, k := range keys {
+		if err := purge(ctx, s.index, k); err != nil {
+			return err
+		}
+	}
+	return nil
+}

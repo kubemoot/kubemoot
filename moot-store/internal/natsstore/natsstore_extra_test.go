@@ -1,0 +1,194 @@
+package natsstore_test
+
+import (
+	"context"
+	"strings"
+	"testing"
+
+	"github.com/nats-io/nats.go"
+	"github.com/nats-io/nats.go/jetstream"
+
+	"github.com/kubemoot/kubemoot/moot-store/internal/natsstore"
+	"github.com/kubemoot/kubemoot/moot-store/internal/store"
+)
+
+var testCfg = store.Config{People: true, HashKey: []byte("extra-test-key-0123456789"), VectorDim: 3}
+
+// dump returns every byte of every record the store's buckets and streams hold,
+// keys included, so a test can assert what is never stored.
+func dump(t *testing.T, nc *nats.Conn, prefix string) string {
+	t.Helper()
+	js, err := jetstream.New(nc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dumpBuckets(js, prefix) + dumpStreams(js, prefix)
+}
+
+func dumpBuckets(js jetstream.JetStream, prefix string) string {
+	ctx := context.Background()
+	var b strings.Builder
+	names := js.KeyValueStoreNames(ctx)
+	for name := range names.Name() {
+		if !strings.HasPrefix(name, prefix+"_") {
+			continue
+		}
+		kv, _ := js.KeyValue(ctx, name)
+		keys, _ := kv.ListKeys(ctx)
+		for k := range keys.Keys() {
+			if e, err := kv.Get(ctx, k); err == nil {
+				b.WriteString(name + " " + k + " " + string(e.Value()) + "\n")
+			}
+		}
+	}
+	return b.String()
+}
+
+func dumpStreams(js jetstream.JetStream, prefix string) string {
+	ctx := context.Background()
+	var b strings.Builder
+	streams := js.ListStreams(ctx)
+	for si := range streams.Info() {
+		if !strings.HasPrefix(si.Config.Name, prefix+"_") || si.State.Msgs == 0 {
+			continue
+		}
+		st, _ := js.Stream(ctx, si.Config.Name)
+		for seq := si.State.FirstSeq; seq <= si.State.LastSeq; seq++ {
+			if m, err := st.GetMsg(ctx, seq); err == nil {
+				b.WriteString(si.Config.Name + " " + m.Subject + " " + string(m.Data) + "\n")
+			}
+		}
+	}
+	return b.String()
+}
+
+// TestNoRawPrincipalIsStored writes through every path that takes a principal
+// and then reads every record the store holds: no raw principal, token or name.
+func TestNoRawPrincipalIsStored(t *testing.T) {
+	prefix := uniquePrefix()
+	s, nc := open(t, prefix, testCfg)
+	defer func() { _ = s.Close() }()
+	const principal = "oidc|https://dex.example|subject-4711"
+	writeThroughEveryPath(t, s, principal)
+	all := dump(t, nc, prefix)
+	if !strings.Contains(all, "registry mirror") {
+		t.Fatalf("the dump found no records, so it proves nothing:\n%s", all)
+	}
+	for _, raw := range []string{principal, "subject-4711", "dex.example"} {
+		if strings.Contains(all, raw) {
+			t.Fatalf("the store holds %q:\n%s", raw, all)
+		}
+	}
+	if !strings.Contains(all, testCfg.Hash(principal)) {
+		t.Fatalf("the keyed hash should be what is kept")
+	}
+}
+
+func writeThroughEveryPath(t *testing.T, s *natsstore.Store, principal string) {
+	t.Helper()
+	ctx := context.Background()
+	if _, err := s.Claim(ctx, "conv-1", principal, "a title"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AppendTurn(ctx, "conv-1", principal, store.Turn{Role: "user", Text: "hello"}); err != nil {
+		t.Fatal(err)
+	}
+	f := store.Fact{ID: "f", Text: "the registry mirror is slow", Source: store.Source{ConversationID: "conv-1", Principal: principal}}
+	refs := []store.ScopeRef{{Scope: store.ScopeMoot}, {Scope: store.ScopeCrew, Ref: "pilot"}, {Scope: store.ScopePerson, Ref: principal}}
+	for _, ref := range refs {
+		if r, err := s.Write(ctx, ref, f); err != nil || r.Status != store.Accepted {
+			t.Fatalf("write %v: %+v %v", ref, r, err)
+		}
+	}
+	if err := s.AppendAudit(ctx, store.AuditEntry{Principal: principal, Action: "ask", Objects: []string{"conv-1"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.ErasePrincipal(ctx, "someone-else"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestCrewFactsLiveInTheCrewsOwnBucket pins the per-crew layout.
+func TestCrewFactsLiveInTheCrewsOwnBucket(t *testing.T) {
+	prefix := uniquePrefix()
+	s, nc := open(t, prefix, testCfg)
+	defer func() { _ = s.Close() }()
+	ctx := context.Background()
+	for _, crew := range []string{"alpha", "bravo"} {
+		if _, err := s.Write(ctx, store.ScopeRef{Scope: store.ScopeCrew, Ref: crew}, store.Fact{ID: "f",
+			Text: "note of " + crew}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	js, _ := jetstream.New(nc)
+	for _, crew := range []string{"alpha", "bravo"} {
+		kv, err := js.KeyValue(ctx, prefix+"_cfact_"+crew)
+		if err != nil {
+			t.Fatalf("crew %s has no bucket of its own: %v", crew, err)
+		}
+		keys, _ := kv.ListKeys(ctx)
+		n := 0
+		for k := range keys.Keys() {
+			e, _ := kv.Get(ctx, k)
+			if !strings.Contains(string(e.Value()), "note of "+crew) {
+				t.Fatalf("bucket of %s holds %s", crew, e.Value())
+			}
+			n++
+		}
+		if n != 1 {
+			t.Fatalf("bucket of %s holds %d records", crew, n)
+		}
+	}
+}
+
+// TestSweepRepairsACrashedWrite simulates a crash between the index and the
+// record, and between a record and its index: Sweep makes erasure work again.
+func TestSweepRepairsACrashedWrite(t *testing.T) {
+	prefix := uniquePrefix()
+	s, nc := open(t, prefix, testCfg)
+	defer func() { _ = s.Close() }()
+	ctx := context.Background()
+	moot := store.ScopeRef{Scope: store.ScopeMoot}
+	if _, err := s.Write(ctx, moot, store.Fact{ID: "f", Text: "learned in c1",
+		Source: store.Source{ConversationID: "c1"}}); err != nil {
+		t.Fatal(err)
+	}
+	js, _ := jetstream.New(nc)
+	idx, _ := js.KeyValue(ctx, prefix+"_index")
+	keys, _ := idx.ListKeys(ctx)
+	for k := range keys.Keys() {
+		if err := idx.Purge(ctx, k); err != nil { // the record exists, its index entry does not
+			t.Fatal(err)
+		}
+	}
+	if _, err := idx.Put(ctx, "c.deadbeef.m.cafe", []byte("1")); err != nil { // an entry that points at nothing
+		t.Fatal(err)
+	}
+	rep, err := s.Sweep(ctx)
+	if err != nil || rep.Repaired != 2 {
+		t.Fatalf("sweep must add one entry and remove one: %+v %v", rep, err)
+	}
+	erased, err := s.EraseConversation(ctx, "c1")
+	if err != nil || erased.Facts != 1 {
+		t.Fatalf("erasure must find the fact after the repair: %+v %v", erased, err)
+	}
+}
+
+func TestSemanticGapIsDeclared(t *testing.T) {
+	cfg := testCfg
+	s, _ := open(t, uniquePrefix(), cfg)
+	defer func() { _ = s.Close() }()
+	if s.Capabilities().SemanticRecall {
+		t.Fatal("the NATS store ranks by words and must say so")
+	}
+	moot := store.ScopeRef{Scope: store.ScopeMoot}
+	ctx := context.Background()
+	if _, err := s.Write(ctx, moot, store.Fact{ID: "auto", Text: "The automobile needs service every spring",
+		Vector: []float32{1, 0, 0}}); err != nil {
+		t.Fatal(err)
+	}
+	hits, err := s.Recall(ctx, moot, store.RecallQuery{Text: "my car", Vector: []float32{1, 0, 0}, K: 1})
+	if err != nil || len(hits) != 1 || hits[0].Relevant {
+		t.Fatalf("word overlap cannot call a synonym relevant: %+v %v", hits, err)
+	}
+}

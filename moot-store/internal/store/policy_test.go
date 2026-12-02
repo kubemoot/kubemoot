@@ -1,0 +1,210 @@
+package store_test
+
+import (
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/kubemoot/kubemoot/moot-store/internal/store"
+)
+
+var cfg = store.Config{People: true, HashKey: []byte("policy-test-key-0123456789"), VectorDim: 3}
+
+func TestConfigValidateAndDefaults(t *testing.T) {
+	for name, c := range map[string]store.Config{
+		"no key":         {VectorDim: 3},
+		"short key":      {HashKey: []byte("short"), VectorDim: 3},
+		"no dimension":   {HashKey: cfg.HashKey},
+		"huge dimension": {HashKey: cfg.HashKey, VectorDim: 20000},
+	} {
+		if err := c.Validate(); !errors.Is(err, store.ErrConfig) {
+			t.Errorf("%s: want ErrConfig, got %v", name, err)
+		}
+	}
+	if err := cfg.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	d := cfg.WithDefaults()
+	if d.MaxFacts != store.DefaultMaxFacts || d.MaxPersonFacts != store.DefaultMaxPersonFacts ||
+		d.TouchAfter != store.DefaultTouchAfter || d.MinSimilarity != store.DefaultMinSimilarity {
+		t.Fatalf("defaults: %+v", d)
+	}
+	if got := (store.Config{MaxFacts: 7}).WithDefaults().MaxFacts; got != 7 {
+		t.Fatalf("a set value stays: %d", got)
+	}
+}
+
+func TestPeopleSwitchClampsConversationRetention(t *testing.T) {
+	off := store.Config{People: false, ConversationRetention: 30 * 24 * time.Hour}
+	if got := off.EffectiveConversationRetention(); got != store.HotWindow {
+		t.Fatalf("people off clamps to the hot window: %v", got)
+	}
+	if got := (store.Config{}).EffectiveConversationRetention(); got != store.HotWindow {
+		t.Fatalf("people off with no retention is the hot window: %v", got)
+	}
+	short := store.Config{People: false, ConversationRetention: time.Hour}
+	if got := short.EffectiveConversationRetention(); got != time.Hour {
+		t.Fatalf("a shorter retention stays: %v", got)
+	}
+	on := store.Config{People: true}
+	if got := on.EffectiveConversationRetention(); got != 0 || !on.ConversationExpiry().IsZero() {
+		t.Fatalf("people on with no retention keeps: %v", got)
+	}
+}
+
+func TestClamps(t *testing.T) {
+	for in, want := range map[int]int{-1: store.DefaultRecallK, 0: store.DefaultRecallK, 7: 7, 10000: store.MaxRecall} {
+		if got := store.RecallK(in); got != want {
+			t.Errorf("RecallK(%d) = %d, want %d", in, got, want)
+		}
+	}
+	for in, want := range map[int]int{-5: store.DefaultListLimit, 0: store.DefaultListLimit, 9: 9,
+		99999: store.MaxList} {
+		if got := store.ListLimit(in); got != want {
+			t.Errorf("ListLimit(%d) = %d, want %d", in, got, want)
+		}
+	}
+}
+
+type writeCase struct {
+	name    string
+	cfg     store.Config
+	ref     store.ScopeRef
+	fact    store.Fact
+	refused string
+	invalid bool
+}
+
+func (c writeCase) check(t *testing.T) {
+	t.Helper()
+	rc, err := store.CheckWrite(c.cfg, c.ref, c.fact)
+	switch {
+	case c.invalid:
+		if err == nil {
+			t.Errorf("%s: want an error", c.name)
+		}
+	case err != nil:
+		t.Errorf("%s: unexpected error %v", c.name, err)
+	case c.refused != "":
+		if rc == nil || rc.Status != store.Rejected || !strings.Contains(rc.Reason, c.refused) {
+			t.Errorf("%s: want a refusal about %q, got %+v", c.name, c.refused, rc)
+		}
+	case rc != nil:
+		t.Errorf("%s: unexpected refusal %+v", c.name, rc)
+	}
+}
+
+func TestCheckWriteTheDataRule(t *testing.T) {
+	off := cfg
+	off.People = false
+	moot := store.ScopeRef{Scope: store.ScopeMoot}
+	person := store.ScopeRef{Scope: store.ScopePerson, Ref: "a"}
+	plain := store.Fact{ID: "f", Text: "the mirror is slow"}
+	secret := "token ghp_abcdefghijklmnopqrstuvwxyz0123456789"
+	cases := []writeCase{
+		{name: "plain fact", cfg: cfg, ref: moot, fact: plain},
+		{name: "person memory with people off", cfg: off, ref: person, fact: plain, refused: "person memory"},
+		{name: "identified source with people off", cfg: off, ref: moot, refused: "identified source",
+			fact: store.Fact{ID: "f", Text: "x", Source: store.Source{Principal: "a"}}},
+		{name: "conversation source with people off", cfg: off, ref: moot,
+			fact: store.Fact{ID: "f", Text: "x", Source: store.Source{ConversationID: "c"}}},
+		{name: "a credential", cfg: cfg, ref: moot, fact: store.Fact{ID: "f", Text: secret}, refused: "credential"},
+		{name: "a credential in a label", cfg: cfg, ref: moot, refused: "credential",
+			fact: store.Fact{ID: "f", Text: "x", Attributes: map[string]string{"k": "password=hunter2hunter2"}}},
+	}
+	for _, c := range cases {
+		c.check(t)
+	}
+}
+
+func TestCheckWriteMalformed(t *testing.T) {
+	moot := store.ScopeRef{Scope: store.ScopeMoot}
+	cases := []writeCase{
+		{name: "blank text", cfg: cfg, ref: moot, fact: store.Fact{ID: "f", Text: " \n"}, invalid: true},
+		{name: "no id", cfg: cfg, ref: moot, fact: store.Fact{Text: "x"}, invalid: true},
+		{name: "long id", cfg: cfg, ref: moot, fact: store.Fact{ID: strings.Repeat("i", 257), Text: "x"}, invalid: true},
+		{name: "bad vector", cfg: cfg, ref: moot, fact: store.Fact{ID: "f", Text: "x", Vector: []float32{1}}, invalid: true},
+		{name: "bad scope", cfg: cfg, ref: store.ScopeRef{Scope: "x"}, fact: store.Fact{ID: "f", Text: "x"}, invalid: true},
+	}
+	for _, c := range cases {
+		c.check(t)
+	}
+}
+
+func TestCheckRecall(t *testing.T) {
+	moot := store.ScopeRef{Scope: store.ScopeMoot}
+	huge := store.RecallQuery{Text: strings.Repeat("a", store.MaxFactBytes+1)}
+	if err := store.CheckRecall(cfg, moot, huge); !errors.Is(err, store.ErrInvalid) {
+		t.Errorf("a huge question: %v", err)
+	}
+	if err := store.CheckRecall(cfg, moot, store.RecallQuery{Vector: []float32{1}}); !errors.Is(err, store.ErrBadVector) {
+		t.Errorf("a wrong vector: %v", err)
+	}
+	bad := store.ScopeRef{Scope: store.ScopeCrew, Ref: "Not A Crew"}
+	if err := store.CheckRecall(cfg, bad, store.RecallQuery{}); !errors.Is(err, store.ErrInvalid) {
+		t.Errorf("a bad crew: %v", err)
+	}
+}
+
+func TestCrewNames(t *testing.T) {
+	for _, name := range []string{"pilot", "a", "o-guide", "a1-b2"} {
+		if !store.ValidCrew(name) {
+			t.Errorf("%q is a crew name", name)
+		}
+	}
+	for _, name := range []string{"", "Pilot", "a_b", "-a", "a-", "a.b", "a b", strings.Repeat("a", 64), "a/b"} {
+		if store.ValidCrew(name) {
+			t.Errorf("%q is not a crew name", name)
+		}
+	}
+}
+
+func TestValidators(t *testing.T) {
+	if err := store.ValidateClaim("c", "", "t"); !errors.Is(err, store.ErrInvalid) {
+		t.Errorf("a claim needs an owner: %v", err)
+	}
+	if err := store.ValidateTurn(store.Turn{Role: "", Text: "x"}); !errors.Is(err, store.ErrInvalid) {
+		t.Errorf("a turn needs a role: %v", err)
+	}
+	if err := store.ValidateAttributes(map[string]string{"": "v"}); !errors.Is(err, store.ErrInvalid) {
+		t.Errorf("an attribute needs a key: %v", err)
+	}
+}
+
+func TestHashAndHandles(t *testing.T) {
+	a, b := store.HashPrincipal(cfg.HashKey, "alice"), store.HashPrincipal([]byte("another-key-0123456789"), "alice")
+	if a == "" || a == b || a == "alice" || len(a) != 32 {
+		t.Fatalf("a keyed pseudonym differs per key and is not the principal: %q %q", a, b)
+	}
+	if store.HashPrincipal(cfg.HashKey, "") != "" {
+		t.Fatal("empty stays empty")
+	}
+	h := store.Handle{Scope: store.ScopeCrew, Key: "pilot", ID: "id with \x00 nul? no: plain id"}
+	got, err := store.ParseHandle(h.Encode())
+	if err != nil || got != h {
+		t.Fatalf("round trip: %+v %v", got, err)
+	}
+	for _, bad := range []string{"", "!!!", "YQ", store.Handle{Scope: "galaxy", ID: "x"}.Encode(),
+		store.Handle{Scope: store.ScopeMoot}.Encode()} {
+		if _, err := store.ParseHandle(bad); !errors.Is(err, store.ErrInvalid) {
+			t.Errorf("%q must be invalid: %v", bad, err)
+		}
+	}
+}
+
+func TestWordsAndOverlap(t *testing.T) {
+	got := store.Words("The GPU nodes, the gpu NODES: up to 3x!")
+	if strings.Join(got, ",") != "gpu,nodes,the" {
+		t.Fatalf("words: %v", got)
+	}
+	if store.Overlap(nil, "anything") != 0 || store.Overlap([]string{"gpu"}, "") != 0 {
+		t.Fatal("no words overlap nothing")
+	}
+	if got := store.Overlap([]string{"gpu", "nodes"}, "GPU drain"); got != 0.5 {
+		t.Fatalf("overlap: %v", got)
+	}
+	if store.SearchText("x", nil) != "x" || store.SearchText("x", map[string]string{"b": "2", "a": "1"}) != "x a 1 b 2" {
+		t.Fatal("search text is the text and the labels in key order")
+	}
+}
