@@ -33,7 +33,9 @@ const (
 type ownedSetup struct {
 	srv *httptest.Server
 	js  jetstream.JetStream
-	kv  jetstream.KeyValue
+	// kv holds the owner records, hist the history of the crew pilot's conversations.
+	kv   jetstream.KeyValue
+	hist jetstream.KeyValue
 }
 
 func newOwnedSetup(t *testing.T, allowAnonymous bool) ownedSetup {
@@ -46,14 +48,18 @@ func newOwnedSetupOn(t *testing.T, nc *natsclient.Client, js jetstream.JetStream
 	t.Helper()
 	ctx := context.Background()
 	createConversationsBucket(t, js)
-	kv, err := js.KeyValue(ctx, bus.ConversationsBucket)
+	kv, err := js.KeyValue(ctx, ownersBucket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hist, err := js.KeyValue(ctx, conversationsBucket)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := js.CreateObjectStore(ctx, jetstream.ObjectStoreConfig{Bucket: workspaceBucket}); err != nil {
 		t.Fatal(err)
 	}
-	return ownedSetup{srv: enforcingServer(t, nc, allowAnonymous), js: js, kv: kv}
+	return ownedSetup{srv: enforcingServer(t, nc, allowAnonymous), js: js, kv: kv, hist: hist}
 }
 
 func (o ownedSetup) ask(t *testing.T, token, conversation string) int {
@@ -127,7 +133,7 @@ func TestTheRecordNamesTheOwnerByIdOnly(t *testing.T) {
 
 func TestAnIdWhoseHistoryOutlivedItsRecordCannotBeClaimed(t *testing.T) {
 	o := newOwnedSetup(t, false)
-	if _, err := o.kv.Put(context.Background(), bus.ConversationHistoryKey("ns", "pilot", "orphan"), []byte(`{"turns":[]}`)); err != nil {
+	if _, err := o.hist.Put(context.Background(), bus.ConversationHistoryKey("ns", "pilot", "orphan"), []byte(`{"turns":[]}`)); err != nil {
 		t.Fatal(err)
 	}
 	if got := o.ask(t, tokenBob, "orphan"); got != http.StatusNotFound {
@@ -287,7 +293,7 @@ func TestWorkspaceKeysFollowTheirThreadsConversation(t *testing.T) {
 
 func TestAGatewayThatVerifiesNoOneWritesNoOwnersAndListsEverything(t *testing.T) {
 	nc, js := jetStreamServer(t)
-	kv, err := js.CreateKeyValue(context.Background(), jetstream.KeyValueConfig{Bucket: bus.ConversationsBucket})
+	kv, err := js.CreateKeyValue(context.Background(), jetstream.KeyValueConfig{Bucket: ownersBucket})
 	if err != nil {
 		t.Fatal(err)
 	}

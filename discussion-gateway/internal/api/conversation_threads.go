@@ -132,6 +132,6 @@ func readConversation(
 	ctx context.Context, js jetstream.JetStream, scope crewscope.Scope, id string,
 ) (*threadReducer, error) {
 	r := newThreadReducer(id)
-	err := readSubject(ctx, js, scope.DiscussFilter(), r.observe)
+	err := readSubject(ctx, js, scope, scope.DiscussFilter(), r.observe)
 	return r, err
 }

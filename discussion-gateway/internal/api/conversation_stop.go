@@ -143,7 +143,7 @@ func cancelQueued(
 			continue
 		}
 		if stream == nil {
-			if stream, err = js.Stream(ctx, requestStream); err != nil {
+			if stream, err = js.Stream(ctx, scope.RequestStream()); err != nil {
 				return cancelled, notBegun, err
 			}
 		}
@@ -198,7 +198,7 @@ func cancelOne(ctx context.Context, stream jetstream.Stream, scope crewscope.Sco
 func awaitClosed(
 	ctx context.Context, js jetstream.JetStream, scope crewscope.Scope, read *threadReducer, sent []conversationThread,
 ) ([]conversationThread, error) {
-	consumer, err := js.CreateConsumer(ctx, streamName, jetstream.ConsumerConfig{
+	consumer, err := js.CreateConsumer(ctx, scope.DiscussStream(), jetstream.ConsumerConfig{
 		AckPolicy:         jetstream.AckNonePolicy,
 		DeliverPolicy:     jetstream.DeliverByStartSequencePolicy,
 		OptStartSeq:       read.lastSeq + 1,
@@ -208,13 +208,13 @@ func awaitClosed(
 	if err != nil {
 		return nil, err
 	}
-	defer deleteConsumer(ctx, js, streamName, consumer.CachedInfo().Name)
+	defer deleteConsumer(ctx, js, scope.DiscussStream(), consumer.CachedInfo().Name)
 	var mu sync.Mutex
 	done := make(chan struct{})
 	var once sync.Once
 	consuming, err := consumer.Consume(func(msg jetstream.Msg) {
 		m, ok := toDiscussMsg(msg)
-		if !ok {
+		if !ok || !fromOwnStream(msg, scope.DiscussStream()) {
 			return
 		}
 		mu.Lock()

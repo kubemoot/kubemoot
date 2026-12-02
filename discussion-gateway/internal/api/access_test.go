@@ -102,7 +102,7 @@ func do(t *testing.T, method, url, token, body string, header ...string) *http.R
 // queued returns the first request the gateway put on the request stream.
 func queued(t *testing.T, js jetstream.JetStream) bus.DiscussionRequest {
 	t.Helper()
-	stream, err := js.Stream(context.Background(), "KUBEMOOT_REQUEST")
+	stream, err := js.Stream(context.Background(), requestStream)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,7 +125,7 @@ func TestAnUnconfiguredGatewayIgnoresTokensAndStampsNoPrincipal(t *testing.T) {
 			t.Fatalf("token %q: status %d, want 200 as before", token, resp.StatusCode)
 		}
 	}
-	stream, _ := js.Stream(context.Background(), "KUBEMOOT_REQUEST")
+	stream, _ := js.Stream(context.Background(), requestStream)
 	raw, _ := stream.GetMsg(context.Background(), 1)
 	if strings.Contains(string(raw.Data), "principal") {
 		t.Fatalf("an unconfigured crew's request must be byte for byte as before: %s", raw.Data)
@@ -241,10 +241,14 @@ func TestAnIdentityHeaderIsNotACredential(t *testing.T) {
 	}
 }
 
-// createConversationsBucket makes the bucket owner records live in.
+// createConversationsBucket makes the namespace's owners bucket, which owner records live in, and the
+// conversations bucket of every crew the tests use.
 func createConversationsBucket(t *testing.T, js jetstream.JetStream) {
 	t.Helper()
-	if _, err := js.CreateKeyValue(context.Background(), jetstream.KeyValueConfig{Bucket: bus.ConversationsBucket}); err != nil {
-		t.Fatal(err)
+	for _, bucket := range []string{ownersBucket, conversationsBucket, bus.ConversationsBucket("other"),
+		bus.ConversationsBucket(crewA), bus.ConversationsBucket(crewB)} {
+		if _, err := js.CreateKeyValue(context.Background(), jetstream.KeyValueConfig{Bucket: bucket}); err != nil {
+			t.Fatal(err)
+		}
 	}
 }

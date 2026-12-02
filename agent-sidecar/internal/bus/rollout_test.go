@@ -15,7 +15,6 @@ import (
 	"github.com/nats-io/nats.go"
 
 	kbus "github.com/kubemoot/kubemoot/operator/pkg/bus"
-	"github.com/kubemoot/kubemoot/operator/pkg/mesh"
 
 	"github.com/kubemoot/kubemoot/agent-sidecar/internal/a2a"
 	"github.com/kubemoot/kubemoot/agent-sidecar/internal/bus"
@@ -189,7 +188,7 @@ func TestWaitingForTheConsumerEndsWithTheContext(t *testing.T) {
 func TestAConsumerTheOperatorHasNotCreatedYetIsWaitedForAndThenBound(t *testing.T) {
 	p := newPod(t, options{}, answer("older"))
 	n := newerPod(p, nil)
-	n.r.Bus.Stream, n.r.Bus.Consumer = kbus.DiscussStream, id.ConsumerName()
+	n.r.Bus.Stream, n.r.Bus.Consumer = id.DiscussStream(), id.ConsumerName()
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	n.hold(ctx)
@@ -247,7 +246,7 @@ func TestALostSubscriptionIsBoundAgain(t *testing.T) {
 	if !n.next(t) {
 		t.Fatal("not subscribed")
 	}
-	if err := p.js.DeleteConsumer(kbus.DiscussStream, id.ConsumerName()); err != nil {
+	if err := p.js.DeleteConsumer(id.DiscussStream(), id.ConsumerName()); err != nil {
 		t.Fatal(err)
 	}
 	if n.next(t) {
@@ -346,7 +345,7 @@ func heartbeatNATS(t *testing.T, p *pod) bool {
 	t.Helper()
 	deadline := time.Now().Add(waitFor)
 	for {
-		if kv, err := p.js.KeyValue(mesh.AgentStateBucket); err == nil {
+		if kv, err := p.js.KeyValue(id.StateBucket()); err == nil {
 			if e, err := kv.Get(id.HeartbeatKey()); err == nil {
 				var hb kbus.AgentHeartbeat
 				if err := json.Unmarshal(e.Value(), &hb); err != nil {

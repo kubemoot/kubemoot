@@ -2,12 +2,12 @@ package app
 
 import (
 	"context"
-	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/kubemoot/kubemoot/operator/pkg/mesh"
+	"github.com/kubemoot/kubemoot/operator/pkg/natsconn"
 )
 
 func minimal() mesh.Contract {
@@ -17,37 +17,20 @@ func minimal() mesh.Contract {
 		Models: mesh.Models{Aliases: map[string]mesh.Alias{mesh.DefaultAlias: {Candidates: []string{"m"}}}}}
 }
 
-func write(t *testing.T, dir, name, body string) {
-	t.Helper()
-	if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); err != nil {
+func TestBusOptionsCarryTheInboxPrefixOfTheEnvironment(t *testing.T) {
+	t.Setenv(natsconn.EnvInboxPrefix, "")
+	bare, err := busOptions("nats://x:4222")
+	if err != nil {
 		t.Fatal(err)
 	}
-}
-
-func TestConnectOptionsReadTheSidecarsOwnCredentials(t *testing.T) {
-	if opts, err := connectOptions(""); err != nil || len(opts) != 0 {
-		t.Errorf("no directory is an anonymous connection: %v %v", opts, err)
+	t.Setenv(natsconn.EnvInboxPrefix, "_INBOX.pilot.scout.sidecar")
+	with, err := busOptions("nats://x:4222")
+	if err != nil || len(with) != len(bare)+1 {
+		t.Errorf("the prefix is one more option: %d vs %d, %v", len(with), len(bare), err)
 	}
-	empty := t.TempDir()
-	if opts, err := connectOptions(empty); err != nil || len(opts) != 0 {
-		t.Errorf("an empty directory is anonymous too: %v %v", opts, err)
-	}
-	user := t.TempDir()
-	write(t, user, userFile, "agent\n")
-	write(t, user, passwordFile, "secret\n")
-	if opts, err := connectOptions(user); err != nil || len(opts) != 1 {
-		t.Errorf("a user and password make one option: %v %v", opts, err)
-	}
-	half := t.TempDir()
-	write(t, half, userFile, "agent")
-	if _, err := connectOptions(half); err == nil {
-		t.Error("a user with no password is refused, not run anonymous")
-	}
-	creds := t.TempDir()
-	write(t, creds, credsFile, "creds")
-	write(t, creds, caFile, "ca")
-	if opts, err := connectOptions(creds); err != nil || len(opts) != 2 {
-		t.Errorf("creds and a CA make two options: %v %v", opts, err)
+	t.Setenv(natsconn.EnvCredsFile, filepath.Join(t.TempDir(), "missing"))
+	if _, err := busOptions("nats://x:4222"); err == nil {
+		t.Error("a creds file that cannot be read fails at startup")
 	}
 }
 

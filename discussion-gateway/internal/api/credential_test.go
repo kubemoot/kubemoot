@@ -171,7 +171,7 @@ func TestAFullStoreRefusesTheQuestionAndQueuesNothing(t *testing.T) {
 	if resp := r.ask(t, personTokenUntil("person-2", exp), "c2"); resp.StatusCode != http.StatusServiceUnavailable {
 		t.Fatalf("beyond the bound: %d, want 503", resp.StatusCode)
 	}
-	stream, err := r.js.Stream(t.Context(), "KUBEMOOT_REQUEST")
+	stream, err := r.js.Stream(t.Context(), requestStream)
 	if err != nil {
 		t.Fatal(err)
 	}

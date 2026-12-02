@@ -56,23 +56,52 @@ var auditLog logr.Logger = logf.Log.WithName("audit")
 // ownerLookupTimeout bounds the owner reads and writes of one request.
 const ownerLookupTimeout = 5 * time.Second
 
-// ownerStore reads and writes owner records in the conversations bucket, over a bucket
-// resolved once for the request.
+// ownerStore reads and writes owner records in the namespace's owners bucket, over a bucket
+// resolved once for the request. js and crews name where each crew's history lives, which a claim
+// checks before it frees an id: each crew's conversations are a bucket of its own.
 type ownerStore struct {
-	kv jetstream.KeyValue
+	kv    jetstream.KeyValue
+	js    jetstream.JetStream
+	crews []string
 }
 
-// ownerStore opens the conversations bucket, and answers 503 itself when it cannot.
+// ownerStore opens the owners bucket, and answers 503 itself when it cannot.
 func (h *Handler) ownerStore(w http.ResponseWriter, scope crewscope.Scope) (ownerStore, bool) {
 	js, err := h.natsClient.JetStream()
 	if err == nil {
 		var kv jetstream.KeyValue
-		if kv, err = js.KeyValue(context.Background(), bus.ConversationsBucket); err == nil {
-			return ownerStore{kv: kv}, true
+		if kv, err = js.KeyValue(context.Background(), scope.OwnersBucket()); err == nil {
+			crews, cerr := h.crewNames(context.Background(), scope)
+			if cerr == nil {
+				return ownerStore{kv: kv, js: js, crews: crews}, true
+			}
+			err = cerr
 		}
 	}
 	h.failedCheck(w, scope, err)
 	return ownerStore{}, false
+}
+
+// crewNames are the crews whose conversation history decides whether an id is free: the namespace's
+// crews when the door serves a Moot, always with the crew of the scope.
+func (h *Handler) crewNames(ctx context.Context, scope crewscope.Scope) ([]string, error) {
+	names := []string{}
+	if scope.Crew != "" {
+		names = append(names, scope.Crew)
+	}
+	if h.crews == nil {
+		return names, nil
+	}
+	list, err := h.crews.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, c := range list {
+		if c.Name != scope.Crew {
+			names = append(names, c.Name)
+		}
+	}
+	return names, nil
 }
 
 // sameOwner reports whether the principal is the one the record names.
@@ -144,7 +173,26 @@ func (o ownerStore) claimOnce(
 // The owner record belongs to the namespace, so an id with history under one crew is never free
 // for another person to claim through a different crew.
 func (o ownerStore) historyExists(ctx context.Context, scope crewscope.Scope, id string) (bool, error) {
-	keys, err := o.kv.ListKeysFiltered(ctx, bus.ConversationHistoryKey(scope.Namespace, "*", id))
+	for _, crew := range o.crews {
+		held, err := o.crewHoldsHistory(ctx, scope.Namespace, crew, id)
+		if err != nil || held {
+			return held, err
+		}
+	}
+	return false, nil
+}
+
+// crewHoldsHistory reports whether the crew's conversations bucket holds the conversation's history. A crew
+// with no bucket (one that is gone) holds none.
+func (o ownerStore) crewHoldsHistory(ctx context.Context, namespace, crew, id string) (bool, error) {
+	kv, err := o.js.KeyValue(ctx, bus.ConversationsBucket(crew))
+	if errors.Is(err, jetstream.ErrBucketNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	keys, err := kv.ListKeysFiltered(ctx, bus.ConversationHistoryKey(namespace, crew, id))
 	if err != nil {
 		return false, err
 	}
@@ -318,13 +366,13 @@ type handlerOwners struct {
 	scope crewscope.Scope
 }
 
-// Owner implements OwnerReader over the conversations bucket.
+// Owner implements OwnerReader over the owners bucket.
 func (o handlerOwners) Owner(ctx context.Context, conversationID string) (bus.Principal, bool, error) {
 	js, err := o.h.natsClient.JetStream()
 	if err != nil {
 		return bus.Principal{}, false, err
 	}
-	kv, err := js.KeyValue(ctx, bus.ConversationsBucket)
+	kv, err := js.KeyValue(ctx, o.scope.OwnersBucket())
 	if err != nil {
 		return bus.Principal{}, false, err
 	}

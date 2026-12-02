@@ -22,7 +22,7 @@ func labelServer(t *testing.T, expose bool) (*httptest.Server, ownedSetup) {
 	NewHandler(nc, "ns").WithAccess(auth, rv).ExposeLabel(expose).RegisterRoutes(mux)
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
-	kv, err := js.KeyValue(context.Background(), bus.ConversationsBucket)
+	kv, err := js.KeyValue(context.Background(), ownersBucket)
 	if err != nil {
 		t.Fatal(err)
 	}

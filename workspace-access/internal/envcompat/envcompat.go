@@ -6,6 +6,8 @@ package envcompat
 import (
 	"strings"
 	"sync"
+
+	"github.com/kubemoot/kubemoot/operator/pkg/bus"
 )
 
 const (
@@ -35,34 +37,17 @@ func Wrap(getenv func(string) string, warn func(format string, args ...any)) fun
 	}
 }
 
-// The two buckets of the discussion workspace. Writers use the new one; readers read both, the
-// new bucket first, so a discussion that spans the change keeps its calls until the old bucket's
-// TTL drains it.
-const (
-	// Bucket is the workspace bucket.
-	Bucket = "kubemoot_workspace"
-	// LegacyBucket is the bucket the workspace was stored in before it had its name.
-	LegacyBucket = "kubemoot_discussion_artifacts"
-)
-
-// Buckets are the buckets a reader tries, in order: WORKSPACE_BUCKET or the workspace bucket,
-// then ARTIFACT_BUCKET or the legacy bucket, with a bucket named twice kept once. raw reads the
-// environment without the ARTIFACT_ fallback, so the two variables stay separate.
-func Buckets(raw func(string) string, warn func(format string, args ...any)) []string {
-	current := orDefault(raw(currentPrefix+"BUCKET"), Bucket)
-	legacy := orDefault(raw(legacyPrefix+"BUCKET"), LegacyBucket)
-	if raw(legacyPrefix+"BUCKET") != "" && raw(currentPrefix+"BUCKET") == "" {
+// Buckets are the buckets a reader tries: WORKSPACE_BUCKET, else the legacy ARTIFACT_BUCKET (with
+// its warning), else the crew's own workspace bucket. A crew's user holds a grant on its own bucket
+// only, so there is no second bucket to fall back to. raw reads the environment without the
+// ARTIFACT_ fallback, so the two variables stay separate.
+func Buckets(raw func(string) string, warn func(format string, args ...any), crew string) []string {
+	if v := raw(currentPrefix + "BUCKET"); v != "" {
+		return []string{v}
+	}
+	if v := raw(legacyPrefix + "BUCKET"); v != "" {
 		warn("%sBUCKET is deprecated and is removed in the next release; set %sBUCKET instead", legacyPrefix, currentPrefix)
+		return []string{v}
 	}
-	if current == legacy {
-		return []string{current}
-	}
-	return []string{current, legacy}
-}
-
-func orDefault(v, def string) string {
-	if v == "" {
-		return def
-	}
-	return v
+	return []string{bus.CrewAsset(bus.WorkspaceBase, crew)}
 }

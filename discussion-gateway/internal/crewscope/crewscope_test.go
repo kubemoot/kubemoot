@@ -30,7 +30,7 @@ func TestSubjectsCarryNamespaceBeforeCrew(t *testing.T) {
 		"log":     s.CoordinatorSubject("t-1"),
 	}
 	want := map[string]string{
-		"request": "kubemoot.request.team-a.pilot",
+		"request": "kubemoot.request.team-a.pilot.q",
 		"discuss": "kubemoot.discuss.team-a.pilot.broadcast.t-1",
 		"filter":  "kubemoot.discuss.team-a.pilot.>",
 		"log":     "kubemoot.coordinator.team-a.pilot.t-1",
@@ -117,5 +117,35 @@ func TestResolveNamespaceRejectsDottedValue(t *testing.T) {
 	env := func(string) string { return "a.b" }
 	if _, err := ResolveNamespace(env, noFile); err == nil {
 		t.Fatal("a dotted namespace must be rejected")
+	}
+}
+
+// Every asset of a crew is its own: the crew's name ends it, so a permission naming it reaches no
+// other crew's.
+func TestAssetsAreTheCrewsOwn(t *testing.T) {
+	s := mustScope(t, testNamespace, testCrew)
+	cases := map[string]string{
+		s.DiscussStream():       "KUBEMOOT_DISCUSS_pilot",
+		s.CoordinatorStream():   "KUBEMOOT_COORDINATOR_pilot",
+		s.RequestStream():       "KUBEMOOT_REQUEST_pilot",
+		s.ConversationsBucket(): "kubemoot_conversations_pilot",
+		s.ScheduledBucket():     "kubemoot_scheduled_pilot",
+		s.StateBucket():         "kubemoot_agent_state_pilot",
+		s.MemoryBucket():        "kubemoot_crew_memory_pilot",
+		s.WorkspaceBucket():     "kubemoot_workspace_pilot",
+		s.FitnessBucket():       "kubemoot_fitness_artifacts_pilot",
+	}
+	for got, want := range cases {
+		if got != want {
+			t.Errorf("got %q, want %q", got, want)
+		}
+	}
+	other := mustScope(t, testNamespace, "other")
+	if s.DiscussStream() == other.DiscussStream() || s.MemoryBucket() == other.MemoryBucket() {
+		t.Error("two crews must not share an asset")
+	}
+	// Another namespace's crew of the same name has the same assets: the namespace is the account.
+	if s.WorkspaceBucket() != mustScope(t, "team-b", testCrew).WorkspaceBucket() {
+		t.Error("the same crew name in another namespace is the same name inside its own account")
 	}
 }

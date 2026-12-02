@@ -50,7 +50,15 @@ func jetStreamServer(t *testing.T) (*natsclient.Client, jetstream.JetStream) {
 // createStreams creates the discussion and request streams.
 func createStreams(t *testing.T, js jetstream.JetStream) {
 	t.Helper()
-	for name, subject := range map[string]string{streamName: "kubemoot.discuss.>", "KUBEMOOT_REQUEST": "kubemoot.request.>"} {
+	for name, subject := range map[string]string{
+		streamName:    "kubemoot.discuss.ns.pilot.>",
+		requestStream: "kubemoot.request.ns.pilot.>",
+		crewscope.Scope{Crew: "other"}.DiscussStream(): "kubemoot.discuss.ns.other.>",
+		crewscope.Scope{Crew: crewA}.DiscussStream():   "kubemoot.discuss.ns." + crewA + ".>",
+		crewscope.Scope{Crew: crewB}.DiscussStream():   "kubemoot.discuss.ns." + crewB + ".>",
+		crewscope.Scope{Crew: crewA}.RequestStream():   "kubemoot.request.ns." + crewA + ".>",
+		crewscope.Scope{Crew: crewB}.RequestStream():   "kubemoot.request.ns." + crewB + ".>",
+	} {
 		if _, err := js.CreateStream(context.Background(), jetstream.StreamConfig{Name: name, Subjects: []string{subject}}); err != nil {
 			t.Fatal(err)
 		}
@@ -270,7 +278,7 @@ func queuedRequest(t *testing.T, body string) bus.DiscussionRequest {
 	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusAccepted {
 		t.Fatalf("status %d for %s", resp.StatusCode, body)
 	}
-	stream, err := js.Stream(context.Background(), "KUBEMOOT_REQUEST")
+	stream, err := js.Stream(context.Background(), requestStream)
 	if err != nil {
 		t.Fatal(err)
 	}

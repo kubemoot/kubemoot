@@ -158,11 +158,8 @@ func (p *Publisher) WriteHeartbeat(h Heartbeat) error {
 	return err
 }
 
-// stateBucket binds the agent state bucket, creating it with the 300 second expiry the contract names.
+// stateBucket binds the crew's agent state bucket. The operator creates it; a missing bucket is an
+// error the next beat retries.
 func (p *Publisher) stateBucket() (nats.KeyValue, error) {
-	kv, err := p.JS.KeyValue(mesh.AgentStateBucket)
-	if err == nil {
-		return kv, nil
-	}
-	return p.JS.CreateKeyValue(&nats.KeyValueConfig{Bucket: mesh.AgentStateBucket, TTL: 300 * time.Second})
+	return p.JS.KeyValue(p.ID.StateBucket())
 }

@@ -169,7 +169,7 @@ func listConversations(
 	ctx context.Context, js jetstream.JetStream, scope crewscope.Scope, limit int, visible visibility,
 ) ([]bus.ConversationSummary, error) {
 	idx := conversationIndex{}
-	if err := readSubject(ctx, js, scope.DiscussFilter(), idx.observe); err != nil {
+	if err := readSubject(ctx, js, scope, scope.DiscussFilter(), idx.observe); err != nil {
 		return nil, err
 	}
 	return idx.newestFirstWhere(limit, visible), nil
@@ -177,8 +177,10 @@ func listConversations(
 
 // readSubject passes observe every message the discussion stream holds on filter, as they
 // were when the read began, within listReadTimeout.
-func readSubject(ctx context.Context, js jetstream.JetStream, filter string, observe func(discussMsg)) error {
-	return readStreamSubject(ctx, js, streamName, filter, func(msg jetstream.Msg) {
+func readSubject(
+	ctx context.Context, js jetstream.JetStream, scope crewscope.Scope, filter string, observe func(discussMsg),
+) error {
+	return readStreamSubject(ctx, js, scope.DiscussStream(), filter, func(msg jetstream.Msg) {
 		if m, ok := toDiscussMsg(msg); ok {
 			if d, err := opscope.ParseDiscussSubject(msg.Subject()); err == nil {
 				m.crew = d.Crew
@@ -205,7 +207,11 @@ func readStreamSubject(
 		return err
 	}
 	defer deleteConsumer(ctx, js, stream, consumer.CachedInfo().Name)
-	return readPending(ctx, consumer, int(consumer.CachedInfo().NumPending), observe)
+	return readPending(ctx, consumer, int(consumer.CachedInfo().NumPending), func(msg jetstream.Msg) {
+		if fromOwnStream(msg, stream) {
+			observe(msg)
+		}
+	})
 }
 
 // deleteConsumer removes a list's consumer, even when the request's context is done,
@@ -292,11 +298,16 @@ func (h *Handler) listConversationsHandler(w http.ResponseWriter, r *http.Reques
 // listNamespaceConversations is listConversations over every crew of the namespace: a person's
 // conversations with the whole Moot.
 func listNamespaceConversations(
-	ctx context.Context, js jetstream.JetStream, namespace string, limit int, visible visibility,
+	ctx context.Context, js jetstream.JetStream, namespace string, crews []string, limit int, visible visibility,
 ) ([]bus.ConversationSummary, error) {
 	idx := conversationIndex{}
-	if err := readSubject(ctx, js, crewscope.NamespaceDiscussFilter(namespace), idx.observe); err != nil {
-		return nil, err
+	for _, crew := range crews {
+		scope := crewscope.Scope{Namespace: namespace, Crew: crew}
+		// Each crew's discussion is a stream of its own; a crew whose stream is gone has none to list.
+		err := readSubject(ctx, js, scope, scope.DiscussFilter(), idx.observe)
+		if err != nil && !errors.Is(err, jetstream.ErrStreamNotFound) {
+			return nil, err
+		}
 	}
 	return idx.newestFirstWhere(limit, visible), nil
 }
@@ -325,7 +336,12 @@ func (h *Handler) listMootConversationsHandler(w http.ResponseWriter, r *http.Re
 	if !ok {
 		return
 	}
-	conversations, err := listNamespaceConversations(r.Context(), js, h.namespace, limit, visible)
+	crews, err := h.crewNames(r.Context(), scope)
+	if err != nil {
+		h.failedCheck(w, scope, err)
+		return
+	}
+	conversations, err := listNamespaceConversations(r.Context(), js, h.namespace, crews, limit, visible)
 	if checkErr := failed(); err == nil && checkErr != nil {
 		h.failedCheck(w, scope, checkErr)
 		return

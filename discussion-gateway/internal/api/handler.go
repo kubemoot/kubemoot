@@ -123,6 +123,8 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/discussions/{crew}/{conversationId}/stop", h.guard(h.stopHandler))
 	mux.HandleFunc("POST /api/v1/discussions/{crew}/{conversationId}/pause", h.guard(h.controlHandler(pauseControl)))
 	mux.HandleFunc("POST /api/v1/discussions/{crew}/{conversationId}/resume", h.guard(h.controlHandler(resumeControl)))
+	mux.HandleFunc("GET /api/v1/discussions/{crew}/memory", h.guard(h.getCrewMemory))
+	mux.HandleFunc("GET /api/v1/discussions/{crew}/fitness-artifact", h.guard(h.getFitnessArtifact))
 	mux.HandleFunc("DELETE /api/v1/discussions/{crew}/memory/person", h.guard(h.erasePersonMemory))
 	mux.HandleFunc("DELETE /api/v1/discussions/{crew}/{conversationId}", h.guard(h.deleteConversation))
 	mux.HandleFunc("PUT /api/v1/discussions/{crew}/{conversationId}/credential", h.guard(h.renewCredential))

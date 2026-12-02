@@ -20,12 +20,13 @@ import (
 	"github.com/nats-io/nats.go"
 )
 
-// transcriptDefaultTTL is the bucket max-age used only when this runner creates a
-// missing kubemoot_fitness_artifacts bucket. The install creates the bucket with its
-// own limit (chart value nats.stores.fitnessArtifacts), and the operator's XLSX path
-// creates a missing one with the same default, so the retention is one value whichever
-// writer is first. An existing bucket keeps its limit.
-const transcriptDefaultTTL = 168 * time.Hour
+// The wait for the crew's fitness artifacts bucket, which the operator creates: a bucket not there
+// yet is waited for with a doubling pause, never created here. The runner holds no right to create one.
+var (
+	bucketFirstWait = 250 * time.Millisecond
+	bucketMaxWait   = 4 * time.Second
+	bucketAttempts  = 5
+)
 
 // maybeWriteTranscript writes the per-iteration transcript JSON to NATS Object
 // Store when the operator wired the suite-iteration env (TRANSCRIPT_KEY +
@@ -44,7 +45,8 @@ func maybeWriteTranscript(outcome *RunOutcome, getenv func(string) string) {
 	}
 	bucket := getenv("TRANSCRIPT_BUCKET")
 	if bucket == "" {
-		bucket = "kubemoot_fitness_artifacts"
+		fmt.Fprintln(os.Stderr, "[fitness-runner] TRANSCRIPT_KEY set but TRANSCRIPT_BUCKET empty, skipping transcript")
+		return
 	}
 
 	blob, err := json.Marshal(outcome)
@@ -52,7 +54,7 @@ func maybeWriteTranscript(outcome *RunOutcome, getenv func(string) string) {
 		fmt.Fprintf(os.Stderr, "[fitness-runner] WARNING: marshal transcript: %v\n", err)
 		return
 	}
-	if err := putObject(natsURL, bucket, key, blob, transcriptDefaultTTL); err != nil {
+	if err := putObject(natsURL, bucket, key, blob); err != nil {
 		fmt.Fprintf(os.Stderr, "[fitness-runner] WARNING: write transcript %s: %v\n", key, err)
 		return
 	}
@@ -60,11 +62,10 @@ func maybeWriteTranscript(outcome *RunOutcome, getenv func(string) string) {
 		key, len(outcome.Events), len(blob))
 }
 
-// putObject connects to NATS, ensures the Object Store bucket exists (matching
-// the operator's EnsureObjectStore semantics — bucket-level max-age TTL), and
-// writes the blob at key. Each call opens and drains its own connection: the
+// putObject connects to NATS, binds the crew's Object Store bucket, which the operator
+// created, and writes the blob at key. Each call opens and drains its own connection: the
 // runner is a short-lived Job that writes exactly one transcript.
-func putObject(natsURL, bucket, key string, data []byte, ttl time.Duration) error {
+func putObject(natsURL, bucket, key string, data []byte) error {
 	nc, err := natsconn.ForURL(natsURL).Connect(nats.Name("fitness-runner-transcript"))
 	if err != nil {
 		return fmt.Errorf("connect NATS: %w", err)
@@ -76,21 +77,30 @@ func putObject(natsURL, bucket, key string, data []byte, ttl time.Duration) erro
 		return fmt.Errorf("jetstream: %w", err)
 	}
 
-	store, err := js.ObjectStore(bucket)
+	store, err := bindObjectStore(js, bucket)
 	if err != nil {
-		// Bucket doesn't exist yet — create it with the TTL (first writer).
-		store, err = js.CreateObjectStore(&nats.ObjectStoreConfig{
-			Bucket:      bucket,
-			Description: "Kubemoot fitness artifacts (XLSX + per-iteration transcripts)",
-			TTL:         ttl,
-		})
-		if err != nil {
-			return fmt.Errorf("ensure object store %q: %w", bucket, err)
-		}
+		return err
 	}
 
 	if _, err := store.PutBytes(key, data); err != nil {
 		return fmt.Errorf("put object %q: %w", key, err)
 	}
 	return nil
+}
+
+// bindObjectStore opens a bucket the operator created. A bucket that is not there yet is
+// retried with a growing pause; any other error, a permission the Job lacks among them, ends it.
+func bindObjectStore(js nats.JetStreamContext, bucket string) (nats.ObjectStore, error) {
+	wait := bucketFirstWait
+	for attempt := 1; ; attempt++ {
+		store, err := js.ObjectStore(bucket)
+		if err == nil {
+			return store, nil
+		}
+		if !bucketMissing(err) || attempt >= bucketAttempts {
+			return nil, fmt.Errorf("open object store %q: %w", bucket, err)
+		}
+		time.Sleep(wait)
+		wait = min(wait*2, bucketMaxWait)
+	}
 }

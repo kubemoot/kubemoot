@@ -12,16 +12,8 @@ import (
 	"github.com/nats-io/nats.go/jetstream"
 )
 
-// The Object Store buckets that hold a discussion's workspace. Keys are
-// <namespace>/<crew>/<threadId>/<agent>/<signal>-<uuid>. Writers store into workspaceBucket;
-// artifactBucket is the bucket they used before, read second until its TTL drains it.
-const (
-	workspaceBucket = "kubemoot_workspace"
-	artifactBucket  = "kubemoot_discussion_artifacts"
-)
-
-// readBuckets are the buckets a read tries, in order.
-var readBuckets = []string{workspaceBucket, artifactBucket}
+// A discussion's workspace is the crew's own Object Store (scope.WorkspaceBucket). Keys are
+// <namespace>/<crew>/<threadId>/<agent>/<signal>-<uuid>.
 
 // errArtifactGone means the artifact is not in the store: never written, or deleted
 // with its thread.
@@ -46,17 +38,12 @@ func inScope(scope crewscope.Scope, key string) bool {
 	return true
 }
 
-// openArtifact opens the artifact at key from the first bucket that has it, or returns
-// errArtifactGone when no bucket or object is there.
-func openArtifact(ctx context.Context, js jetstream.JetStream, key string) (jetstream.ObjectResult, error) {
-	for _, bucket := range readBuckets {
-		obj, err := openFrom(ctx, js, bucket, key)
-		if errors.Is(err, errArtifactGone) {
-			continue
-		}
-		return obj, err
-	}
-	return nil, errArtifactGone
+// openArtifact opens the artifact at key from the crew's workspace, or returns errArtifactGone when
+// the bucket or the object is not there.
+func openArtifact(
+	ctx context.Context, js jetstream.JetStream, scope crewscope.Scope, key string,
+) (jetstream.ObjectResult, error) {
+	return openFrom(ctx, js, scope.WorkspaceBucket(), key)
 }
 
 // openFrom opens key from one bucket; a bucket or an object that is not there is errArtifactGone.
@@ -116,7 +103,7 @@ func (h *Handler) getStoredResult(w http.ResponseWriter, r *http.Request) {
 	if !h.mayReadKey(w, r, js, scope, key) {
 		return
 	}
-	obj, err := openArtifact(r.Context(), js, key)
+	obj, err := openArtifact(r.Context(), js, scope, key)
 	if errors.Is(err, errArtifactGone) {
 		httpError(w, http.StatusNotFound, err.Error())
 		return
@@ -170,7 +157,7 @@ func conversationOfThread(
 	ctx context.Context, js jetstream.JetStream, scope crewscope.Scope, thread string,
 ) (string, bool, error) {
 	conversation := ""
-	err := readSubject(ctx, js, scope.DiscussSubject("*", thread), func(m discussMsg) {
+	err := readSubject(ctx, js, scope, scope.DiscussSubject("*", thread), func(m discussMsg) {
 		if m.data.MessageType == msgThreadStart && conversation == "" {
 			conversation = conversationOf(m.data)
 		}

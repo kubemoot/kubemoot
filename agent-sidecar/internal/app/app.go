@@ -15,6 +15,7 @@ import (
 
 	"github.com/kubemoot/kubemoot/operator/pkg/callerline"
 	"github.com/kubemoot/kubemoot/operator/pkg/mesh"
+	"github.com/kubemoot/kubemoot/operator/pkg/natsconn"
 
 	"github.com/kubemoot/kubemoot/agent-sidecar/internal/a2a"
 	"github.com/kubemoot/kubemoot/agent-sidecar/internal/bus"
@@ -321,9 +322,14 @@ func (a *App) holdSubscription(ctx context.Context, run *bus.Runner) {
 	}
 }
 
+// busOptions are the connection options of the sidecar: the ones every Kubemoot component reads from
+// the environment (NATS_CA_FILE, NATS_CREDS_FILE, NATS_INBOX_PREFIX and the rest). The operator mounts
+// the sidecar's own credential and sets the environment; the harness never sees either.
+func busOptions(url string) ([]nats.Option, error) { return natsconn.ForURL(url).Options() }
+
 // connect keeps trying until NATS answers; the connection state feeds readiness.
 func (a *App) connect(ctx context.Context) (*nats.Conn, error) {
-	creds, err := busOptions(a.c.Bus.CredentialsDir)
+	creds, err := busOptions(a.c.Bus.NATSURL)
 	if err != nil {
 		return nil, err
 	}

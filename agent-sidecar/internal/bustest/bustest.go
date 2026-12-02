@@ -59,11 +59,19 @@ func JetStream(t testing.TB, nc *nats.Conn) nats.JetStreamContext {
 	return js
 }
 
-// DiscussStream creates the KUBEMOOT_DISCUSS stream as the chart does.
-func DiscussStream(t testing.TB, js nats.JetStreamContext) {
+// DiscussStream creates the crew's discussion stream as the operator does.
+func DiscussStream(t testing.TB, js nats.JetStreamContext, id mesh.Identity) {
 	t.Helper()
-	if _, err := js.AddStream(&nats.StreamConfig{Name: "KUBEMOOT_DISCUSS", Subjects: []string{"kubemoot.discuss.>"},
-		MaxAge: 24 * time.Hour}); err != nil {
+	if _, err := js.AddStream(&nats.StreamConfig{Name: id.DiscussStream(),
+		Subjects: []string{"kubemoot.discuss." + id.Namespace + "." + id.Crew + ".>"}, MaxAge: 24 * time.Hour}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// StateBucket creates the crew's agent state bucket as the operator does (300 second expiry).
+func StateBucket(t testing.TB, js nats.JetStreamContext, id mesh.Identity) {
+	t.Helper()
+	if _, err := js.CreateKeyValue(&nats.KeyValueConfig{Bucket: id.StateBucket(), TTL: 300 * time.Second}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -73,7 +81,7 @@ func DiscussStream(t testing.TB, js nats.JetStreamContext) {
 // ackWait is the operator's 120 seconds in production; tests shorten it.
 func Consumer(t testing.TB, js nats.JetStreamContext, id mesh.Identity, ackWait time.Duration) {
 	t.Helper()
-	_, err := js.AddConsumer("KUBEMOOT_DISCUSS", &nats.ConsumerConfig{
+	_, err := js.AddConsumer(id.DiscussStream(), &nats.ConsumerConfig{
 		Durable: id.ConsumerName(), DeliverPolicy: nats.DeliverNewPolicy, DeliverSubject: nats.NewInbox(),
 		AckPolicy: nats.AckExplicitPolicy, AckWait: ackWait, MaxDeliver: 3, FilterSubjects: id.DiscussFilters(),
 	})

@@ -135,14 +135,14 @@ func (h *Handler) streamConversationEvents(w http.ResponseWriter, r *http.Reques
 	if !ok {
 		return
 	}
-	start, err := eventsStart(r.Context(), js, resume)
+	start, err := eventsStart(r.Context(), js, scope, resume)
 	if err != nil {
 		handlerLog.Error(err, "Could not open the conversation event stream", "crew", scope.Crew)
 		httpError(w, http.StatusServiceUnavailable, "could not read the discussion stream")
 		return
 	}
 	cfg := eventsConsumerConfig(scope, start)
-	consumer, err := js.CreateOrUpdateConsumer(r.Context(), streamName, cfg)
+	consumer, err := js.CreateOrUpdateConsumer(r.Context(), scope.DiscussStream(), cfg)
 	if err != nil {
 		handlerLog.Error(err, "Could not open the conversation event stream", "crew", scope.Crew)
 		httpError(w, http.StatusServiceUnavailable, "could not read the discussion stream")
@@ -161,7 +161,9 @@ func (h *Handler) streamConversationEvents(w http.ResponseWriter, r *http.Reques
 	emit(sequenceID(start), bus.ConversationEvent{Type: bus.ConversationEventTypeConnected})
 	f := &newsFollower{
 		js: js, scope: scope, who: who, threads: newThreadIndex(),
-		seen: resumeDeduper(ctx, js, streamRequest{resume: resumeAfter(start)}).bounded(maxSeenMessages), seq: start,
+		seen: resumeDeduper(ctx, js, scope.DiscussStream(), streamRequest{resume: resumeAfter(start)}).
+			bounded(maxSeenMessages),
+		seq: start,
 	}
 	if err := f.run(ctx, consumer, cfg, emit); err != nil && !errors.Is(err, context.Canceled) {
 		handlerLog.Info("The conversation event stream ended",
@@ -172,11 +174,11 @@ func (h *Handler) streamConversationEvents(w http.ResponseWriter, r *http.Reques
 // eventsStart is the stream sequence the event stream reads after: the one a reconnecting
 // client last handled, or the stream's last when it is new. Reading from a sequence, not
 // from now, leaves no gap between choosing the start and the consumer existing.
-func eventsStart(ctx context.Context, js jetstream.JetStream, resume uint64) (uint64, error) {
+func eventsStart(ctx context.Context, js jetstream.JetStream, scope crewscope.Scope, resume uint64) (uint64, error) {
 	if resume > 0 {
 		return resume, nil
 	}
-	stream, err := js.Stream(ctx, streamName)
+	stream, err := js.Stream(ctx, scope.DiscussStream())
 	if err != nil {
 		return 0, err
 	}
@@ -290,7 +292,7 @@ func (f *newsFollower) run(
 		streamLog.Info("The NATS subscription of a conversation event stream ended; waiting for NATS",
 			"crew", f.scope.Crew, "afterSeq", f.seq)
 		var rerr error
-		if consumer, rerr = recoverAfterPause(ctx, f.js, cfg, f.seq, stalls); rerr != nil {
+		if consumer, rerr = recoverAfterPause(ctx, f.js, f.scope.DiscussStream(), cfg, f.seq, stalls); rerr != nil {
 			return rerr
 		}
 	}
@@ -308,7 +310,7 @@ func (f *newsFollower) follow(
 	watch, stopWatch := context.WithCancel(ctx)
 	defer stopWatch()
 	lost := watchLink(watch, f.js, resumeBound)
-	msgCh := startMessagePump(ctx, iter)
+	msgCh := startMessagePump(ctx, iter, f.scope.DiscussStream())
 	heartbeat := time.NewTicker(heartbeatInterval)
 	defer heartbeat.Stop()
 	for {
@@ -388,7 +390,7 @@ func (f *newsFollower) conversationOf(ctx context.Context, m discussMsg) (id str
 	if _, gone := f.threads.unknown[thread]; gone || !threadToken(thread) {
 		return "", false, nil
 	}
-	if err := readSubject(ctx, f.js, f.scope.DiscussSubject("*", thread), f.threads.observe); err != nil {
+	if err := readSubject(ctx, f.js, f.scope, f.scope.DiscussSubject("*", thread), f.threads.observe); err != nil {
 		return "", false, err
 	}
 	if id, ok := f.threads.conversation[thread]; ok {

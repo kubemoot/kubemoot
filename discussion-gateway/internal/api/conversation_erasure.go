@@ -7,24 +7,25 @@ import (
 	"strings"
 
 	"github.com/kubemoot/kubemoot/operator/pkg/bus"
-	"github.com/kubemoot/kubemoot/operator/pkg/crewmemory"
 	"github.com/nats-io/nats.go/jetstream"
 
 	"github.com/kubemoot/kubemoot/discussion-gateway/internal/crewscope"
 )
 
-// The stores a conversation is erased from, as docs/operating/data-ownership.md lists them.
-const (
-	coordinatorStream = "KUBEMOOT_COORDINATOR"
-	scheduledBucket   = "kubemoot_scheduled"
-)
-
 // eraser removes one conversation from every store that holds it.
 type eraser struct {
-	js     jetstream.JetStream
-	scope  crewscope.Scope
-	id     string
+	js    jetstream.JetStream
+	scope crewscope.Scope
+	id    string
+	// crews are the crews of the namespace whose history decides whether the owner record goes.
+	crews  []string
 	report erasure
+}
+
+// withCrews names the crews of the namespace, whose history keeps the owner record.
+func (e *eraser) withCrews(crews []string) *eraser {
+	e.crews = crews
+	return e
 }
 
 func newEraser(js jetstream.JetStream, scope crewscope.Scope, id string) *eraser {
@@ -55,17 +56,17 @@ func (e *eraser) erase(ctx context.Context, streamThreads []string) erasure {
 		return e.report
 	}
 	if history {
-		e.purge(ctx, bus.ConversationHistoryKey(e.scope.Namespace, e.scope.Crew, e.id), "history", &e.report.Deleted.History)
+		e.purge(ctx, e.scope.ConversationsBucket(), bus.ConversationHistoryKey(e.scope.Namespace, e.scope.Crew, e.id), "history", &e.report.Deleted.History)
 	}
 	if len(e.report.Failed) == 0 {
 		// The owner record belongs to the namespace: another crew that still holds the conversation's
 		// history keeps it, so its owner stays its owner there.
 		if !e.otherCrewsHoldHistory(ctx) {
 			ownerKey := bus.ConversationOwnerKey(e.scope.Namespace, e.id)
-			e.purgeIfPresent(ctx, ownerKey, "owner", &e.report.Deleted.Owner)
+			e.purgeIfPresent(ctx, e.scope.OwnersBucket(), ownerKey, "owner", &e.report.Deleted.Owner)
 		}
 		var notes int64
-		e.purgeIfPresent(ctx, bus.ConversationNeedsKey(e.scope.Namespace, e.scope.Crew, e.id), "needs", &notes)
+		e.purgeIfPresent(ctx, e.scope.ConversationsBucket(), bus.ConversationNeedsKey(e.scope.Namespace, e.scope.Crew, e.id), "needs", &notes)
 	}
 	return e.report
 }
@@ -74,12 +75,7 @@ func (e *eraser) erase(ctx context.Context, streamThreads []string) erasure {
 // history. A failed read says it does, and records the owner store as not cleared, so the delete
 // is repeated and the record is never freed while history may remain.
 func (e *eraser) otherCrewsHoldHistory(ctx context.Context) bool {
-	kv, err := e.bucket(ctx, bus.ConversationsBucket)
-	if kv == nil || err != nil {
-		e.fail("owner", err)
-		return err != nil
-	}
-	held, err := ownerStore{kv: kv}.historyExists(ctx, e.scope, e.id)
+	held, err := ownerStore{js: e.js, crews: e.crews}.historyExists(ctx, e.scope, e.id)
 	if err != nil {
 		e.fail("owner", err)
 		return true
@@ -106,7 +102,7 @@ func (e *eraser) bucket(ctx context.Context, name string) (jetstream.KeyValue, e
 
 // readHistory reports whether the conversation has a history and the threads of its turns.
 func (e *eraser) readHistory(ctx context.Context) (held bool, threads []string, err error) {
-	kv, err := e.bucket(ctx, bus.ConversationsBucket)
+	kv, err := e.bucket(ctx, e.scope.ConversationsBucket())
 	if kv == nil || err != nil {
 		return false, nil, err
 	}
@@ -127,8 +123,8 @@ func (e *eraser) readHistory(ctx context.Context) (held bool, threads []string, 
 }
 
 // purge removes every revision of a key in the conversations bucket, counting one.
-func (e *eraser) purge(ctx context.Context, key, store string, count *int64) {
-	kv, err := e.bucket(ctx, bus.ConversationsBucket)
+func (e *eraser) purge(ctx context.Context, bucket, key, store string, count *int64) {
+	kv, err := e.bucket(ctx, bucket)
 	if kv == nil || err != nil {
 		e.fail(store, err)
 		return
@@ -141,8 +137,8 @@ func (e *eraser) purge(ctx context.Context, key, store string, count *int64) {
 }
 
 // purgeIfPresent is purge for a key that may not exist.
-func (e *eraser) purgeIfPresent(ctx context.Context, key, store string, count *int64) {
-	kv, err := e.bucket(ctx, bus.ConversationsBucket)
+func (e *eraser) purgeIfPresent(ctx context.Context, bucket, key, store string, count *int64) {
+	kv, err := e.bucket(ctx, bucket)
 	if kv == nil || err != nil {
 		e.fail(store, err)
 		return
@@ -153,7 +149,7 @@ func (e *eraser) purgeIfPresent(ctx context.Context, key, store string, count *i
 		e.fail(store, err)
 		return
 	}
-	e.purge(ctx, key, store, count)
+	e.purge(ctx, bucket, key, store, count)
 }
 
 // purgeSubjects removes from a stream every message on the subjects, and counts them. A stream
@@ -193,7 +189,7 @@ func (e *eraser) discussion(ctx context.Context, threads []string) {
 	for _, t := range threads {
 		subjects = append(subjects, e.scope.DiscussSubject("*", t))
 	}
-	n, err := e.purgeSubjects(ctx, streamName, subjects)
+	n, err := e.purgeSubjects(ctx, e.scope.DiscussStream(), subjects)
 	e.report.Deleted.DiscussionMessages += n
 	e.fail("discussion stream", err)
 }
@@ -204,23 +200,21 @@ func (e *eraser) coordinatorLog(ctx context.Context, threads []string) {
 	for _, t := range threads {
 		subjects = append(subjects, e.scope.CoordinatorSubject(t))
 	}
-	n, err := e.purgeSubjects(ctx, coordinatorStream, subjects)
+	n, err := e.purgeSubjects(ctx, e.scope.CoordinatorStream(), subjects)
 	e.report.Deleted.CoordinatorEvents += n
 	e.fail("coordinator log", err)
 }
 
 // workspace removes the threads' objects, <namespace>/<crew>/<thread>/<agent>/<object>, from
-// both workspace buckets.
+// the crew's workspace.
 func (e *eraser) workspace(ctx context.Context, threads []string) {
 	prefixes := make([]string, 0, len(threads))
 	for _, t := range threads {
 		prefixes = append(prefixes, e.scope.Namespace+"/"+e.scope.Crew+"/"+t+"/")
 	}
-	for _, bucket := range readBuckets {
-		n, err := e.clearObjects(ctx, bucket, prefixes)
-		e.report.Deleted.WorkspaceObjects += n
-		e.fail("workspace "+bucket, err)
-	}
+	n, err := e.clearObjects(ctx, e.scope.WorkspaceBucket(), prefixes)
+	e.report.Deleted.WorkspaceObjects += n
+	e.fail("workspace", err)
 }
 
 // clearObjects deletes the objects of a bucket whose names start with a prefix.
@@ -261,7 +255,7 @@ func hasAnyPrefix(name string, prefixes []string) bool {
 // scheduled removes the reminders and follow-ups scheduled from the threads, which would
 // otherwise fire into a conversation that no longer exists.
 func (e *eraser) scheduled(ctx context.Context, threads []string) {
-	n, err := e.purgeMatching(ctx, scheduledBucket, ">", func(value []byte) bool {
+	n, err := e.purgeMatching(ctx, e.scope.ScheduledBucket(), ">", func(value []byte) bool {
 		var rec bus.ScheduledRecord
 		return json.Unmarshal(value, &rec) == nil && rec.Namespace == e.scope.Namespace &&
 			rec.Crew == e.scope.Crew && contains(threads, rec.SourceThreadID)
@@ -272,7 +266,7 @@ func (e *eraser) scheduled(ctx context.Context, threads []string) {
 
 // memory removes the crew memory facts learned in the threads.
 func (e *eraser) memory(ctx context.Context, threads []string) {
-	n, err := e.purgeMatching(ctx, crewmemory.Bucket, e.scope.Namespace+"."+e.scope.Crew+".>", func(value []byte) bool {
+	n, err := e.purgeMatching(ctx, e.scope.MemoryBucket(), e.scope.Namespace+"."+e.scope.Crew+".>", func(value []byte) bool {
 		return factFromConversation(value, threads, e.id)
 	})
 	e.report.Deleted.MemoryFacts += n

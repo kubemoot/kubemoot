@@ -70,6 +70,7 @@ func memoryRig(t *testing.T) rig {
 
 func natsRig(t *testing.T) rig {
 	env := natstest.Start(t, natstest.Options{JetStream: true})
+	makeBucket(t, env.Config, tokenstore.DefaultBucket, testMaxTTL)
 	conn, err := env.Config.Connect()
 	if err != nil {
 		t.Fatal(err)

@@ -1,7 +1,7 @@
 // Package handlers implements the four scheduling tools surfaced over
 // MCP: set_reminder, schedule_followup, list_scheduled, cancel_scheduled.
 //
-// All four operate on the NATS KV bucket named in pkg/record.Bucket.
+// All four operate on the NATS KV bucket named by pkg/record.BucketOf (the crew's own).
 // Reads and deletes are filtered by the crew configured on the Set —
 // each crew sees only its own records.
 package handlers

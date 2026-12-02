@@ -45,25 +45,6 @@ func TestSidecarWithoutTheOptionsIsRefused(t *testing.T) {
 	}
 }
 
-func TestTheAgentsOwnCredentialsReplaceTheSharedOnes(t *testing.T) {
-	env := natstest.Start(t, natstest.Options{TLS: true, Auth: natstest.AuthUser})
-	// The shared credential is wrong; the agent's own directory holds the right one.
-	setSharedEnv(t, natsconn.Config{CAFile: env.Config.CAFile, User: "shared", Password: "wrong"})
-	dir := t.TempDir()
-	write(t, dir, userFile, env.Config.User)
-	write(t, dir, passwordFile, env.Config.Password)
-
-	opts, err := busOptions(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	nc, err := nats.Connect(env.URL, opts...)
-	if err != nil {
-		t.Fatalf("the agent's own credentials must win over the shared ones: %v", err)
-	}
-	nc.Close()
-}
-
 func TestBusOptionsRefuseAContradictoryEnvironment(t *testing.T) {
 	t.Setenv(natsconn.EnvClientCertFile, "/only/a/cert")
 	if _, err := busOptions(""); err == nil {

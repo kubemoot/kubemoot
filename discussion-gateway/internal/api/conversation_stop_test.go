@@ -10,15 +10,13 @@ import (
 
 	"github.com/kubemoot/kubemoot/operator/pkg/bus"
 	"github.com/nats-io/nats.go/jetstream"
-
-	"github.com/kubemoot/kubemoot/discussion-gateway/internal/crewscope"
 )
 
 const (
 	convQueued    = "conv-queued"
 	threadRunning = "thread-running"
 	stopSubject   = "kubemoot.discuss.ns.pilot.>"
-	requestSubj   = "kubemoot.request.ns.pilot"
+	requestSubj   = "kubemoot.request.ns.pilot.q"
 )
 
 // stopSafetyNet is the wait a test gives a coordinator that does not answer.
@@ -374,7 +372,7 @@ func TestACancelThatRacesTheCoordinatorTakingTheQuestionIsNotReportedAsCancelled
 	}
 	c.coordinatorTakes(t) // the coordinator pulls it after the gateway read the queue
 
-	cancelled, notBegun, err := cancelQueued(context.Background(), c.js, testScope(), waiting)
+	cancelled, notBegun, err := cancelQueued(context.Background(), c.js, testScope, waiting)
 
 	if err != nil || cancelled != 0 || notBegun != 1 {
 		t.Fatalf("cancelled %d, not begun %d, err %v: the crew had the question", cancelled, notBegun, err)
@@ -383,10 +381,8 @@ func TestACancelThatRacesTheCoordinatorTakingTheQuestionIsNotReportedAsCancelled
 
 func readTurnsFor(t *testing.T, c controlSetup, conv string) (*threadReducer, []pendingQuestion, error) {
 	t.Helper()
-	return readTurns(context.Background(), c.js, testScope(), conv)
+	return readTurns(context.Background(), c.js, testScope, conv)
 }
-
-func testScope() crewscope.Scope { return crewscope.Scope{Namespace: "ns", Crew: pilotCrew} }
 
 func TestAStoppedCloseThatFailsLeavesTheStopUnconfirmed(t *testing.T) {
 	// The coordinator got the stop and its close never reached the bus: the thread stays open, so the

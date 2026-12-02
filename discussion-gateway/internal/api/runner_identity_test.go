@@ -32,7 +32,7 @@ func runnerCluster(granted bool) *fake.Clientset {
 	c.PrependReactor("create", "subjectaccessreviews", func(a k8stesting.Action) (bool, runtime.Object, error) {
 		sar := a.(k8stesting.CreateAction).GetObject().(*authorizationv1.SubjectAccessReview)
 		allowed := granted && sar.Spec.User == runnerUser && sar.Spec.ResourceAttributes.Verb == "get" &&
-			sar.Spec.ResourceAttributes.Resource == "crews" && sar.Spec.ResourceAttributes.Name == "pilot"
+			sar.Spec.ResourceAttributes.Resource == "crews" && sar.Spec.ResourceAttributes.Name == pilotCrew
 		return true, &authorizationv1.SubjectAccessReview{Status: authorizationv1.SubjectAccessReviewStatus{Allowed: allowed}}, nil
 	})
 	return c

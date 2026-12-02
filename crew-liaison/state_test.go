@@ -1,10 +1,13 @@
 package main
 
 import (
+	"context"
 	"encoding/base64"
 	"testing"
+	"time"
 
 	"github.com/go-logr/logr"
+	"github.com/nats-io/nats.go/jetstream"
 
 	"github.com/kubemoot/kubemoot/crew-liaison/internal/signin"
 	"github.com/kubemoot/kubemoot/crew-liaison/internal/tokenstore"
@@ -28,6 +31,16 @@ func TestShareReplayStaysLocalWithoutASharedStore(t *testing.T) {
 
 func TestShareReplayUsesNATS(t *testing.T) {
 	env := natstest.Start(t, natstest.Options{JetStream: true})
+	conn, err := env.Config.Connect()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	js, _ := jetstream.New(conn)
+	if _, err = js.CreateKeyValue(context.Background(), jetstream.KeyValueConfig{Bucket: "kubemoot_liaison_door",
+		History: 1, LimitMarkerTTL: time.Minute}); err != nil {
+		t.Fatal(err)
+	}
 	op, err := tokenstore.Config{Backend: tokenstore.BackendNATS, NATS: env.Config}.Open()
 	if err != nil {
 		t.Fatal(err)

@@ -21,10 +21,6 @@ const (
 	natsWait = 5 * time.Second
 	// markerLife is how long NATS keeps the empty marker a deleted or expired key leaves.
 	markerLife = time.Minute
-	// maxValueBytes is the largest value the bucket accepts; a sealed record is far smaller.
-	maxValueBytes = 16 << 10
-	// maxBucketBytes caps the bucket. A full bucket refuses new writes until values expire.
-	maxBucketBytes = 64 << 20
 )
 
 // NATS is a Backend in a NATS JetStream key-value bucket: every liaison replica sees the same
@@ -32,18 +28,19 @@ const (
 // the server enforces, and the bucket's expiry is the longest any value can live whatever a
 // caller asks for. One bucket, one key per (group, name): "<group>.<name>".
 //
-// The bucket is created, or brought to these limits, on first use and again after a failure,
-// so a liaison that starts while NATS is away works once NATS is back.
+// The operator creates the bucket and sets its limits; the liaison only binds it, on first use and
+// again after a failure, so a liaison that starts while NATS or the bucket is away works once it is
+// back. A request that finds no bucket fails and the next request asks again.
 type NATS struct {
 	js     jetstream.JetStream
 	bucket string
-	maxTTL time.Duration
 
 	mu sync.Mutex
 	kv jetstream.KeyValue
 }
 
-// NewNATS returns a backend in bucket over conn. maxTTL becomes the bucket's expiry.
+// NewNATS returns a backend in bucket over conn. maxTTL is the longest life of a value, which
+// must be positive; the bucket's own expiry is the operator's to set.
 func NewNATS(conn *nats.Conn, bucket string, maxTTL time.Duration) (*NATS, error) {
 	if bucket == "" {
 		bucket = DefaultBucket
@@ -55,7 +52,7 @@ func NewNATS(conn *nats.Conn, bucket string, maxTTL time.Duration) (*NATS, error
 	if err != nil {
 		return nil, fmt.Errorf("token store: %w", err)
 	}
-	return &NATS{js: js, bucket: bucket, maxTTL: maxTTL}, nil
+	return &NATS{js: js, bucket: bucket}, nil
 }
 
 func (n *NATS) ready(ctx context.Context) (jetstream.KeyValue, error) {
@@ -64,16 +61,7 @@ func (n *NATS) ready(ctx context.Context) (jetstream.KeyValue, error) {
 	if n.kv != nil {
 		return n.kv, nil
 	}
-	kv, err := n.js.CreateOrUpdateKeyValue(ctx, jetstream.KeyValueConfig{
-		Bucket:         n.bucket,
-		Description:    "What the crew liaison keeps for signed-in people, sealed",
-		History:        1,
-		TTL:            n.maxTTL,
-		LimitMarkerTTL: markerLife,
-		MaxValueSize:   maxValueBytes,
-		MaxBytes:       maxBucketBytes,
-		Storage:        jetstream.FileStorage,
-	})
+	kv, err := n.js.KeyValue(ctx, n.bucket)
 	if err != nil {
 		return nil, fmt.Errorf("token store: bucket %s: %w", n.bucket, err)
 	}

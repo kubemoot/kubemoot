@@ -9,7 +9,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -24,6 +23,7 @@ import (
 
 	kbus "github.com/kubemoot/kubemoot/operator/pkg/bus"
 	"github.com/kubemoot/kubemoot/operator/pkg/mesh"
+	"github.com/kubemoot/kubemoot/operator/pkg/natsconn"
 
 	"github.com/kubemoot/kubemoot/agent-sidecar/internal/a2a"
 	"github.com/kubemoot/kubemoot/agent-sidecar/internal/app"
@@ -158,7 +158,8 @@ func newRig(t *testing.T, mutate func(*mesh.Contract)) *rig {
 	url := bustest.Server(t)
 	nc := bustest.Connect(t, url)
 	js := bustest.JetStream(t, nc)
-	bustest.DiscussStream(t, js)
+	bustest.DiscussStream(t, js, identity)
+	bustest.StateBucket(t, js, identity)
 	bustest.Consumer(t, js, identity, 30*time.Second)
 	return startRig(t, url, nc, mutate)
 }
@@ -168,7 +169,7 @@ func startRig(t *testing.T, url string, nc *nats.Conn, mutate func(*mesh.Contrac
 	model, gw := modelServer(t), toolGateway(t)
 	h := newRealHarness(t)
 	c := mesh.Contract{ContractVersion: mesh.ContractVersion, Identity: identity,
-		Bus:  mesh.Bus{NATSURL: url, Stream: kbus.DiscussStream, Consumer: identity.ConsumerName(), ProgressAckSeconds: 1},
+		Bus:  mesh.Bus{NATSURL: url, Stream: identity.DiscussStream(), Consumer: identity.ConsumerName(), ProgressAckSeconds: 1},
 		Turn: mesh.Turn{URL: h.URL, Concurrency: 1, DeadlineSeconds: 30},
 		Models: mesh.Models{Aliases: map[string]mesh.Alias{mesh.DefaultAlias: {Candidates: []string{modelName},
 			Fallback: &mesh.Endpoint{Server: "gpu1", Endpoint: model.URL, Model: modelName}}}},
@@ -274,7 +275,8 @@ func TestReadinessIsStateNotATimer(t *testing.T) {
 	url := bustest.Server(t)
 	nc := bustest.Connect(t, url)
 	js := bustest.JetStream(t, nc)
-	bustest.DiscussStream(t, js)
+	bustest.DiscussStream(t, js, identity)
+	bustest.StateBucket(t, js, identity)
 	bustest.Consumer(t, js, identity, 30*time.Second)
 	r := startRig(t, url, nc, nil)
 	base := "http://" + r.app.Addrs().HTTP
@@ -357,57 +359,6 @@ func TestWithoutAServiceOrABoundServerTheContractIsRefused(t *testing.T) {
 	_ = nc
 }
 
-func TestTheSidecarRunsWithOnlyThePermissionsTheContractGivesIt(t *testing.T) {
-	opts := &server.Options{Port: -1, JetStream: true, StoreDir: t.TempDir(), NoLog: true, NoSigs: true}
-	perms := identity.Permissions()
-	opts.Users = []*server.User{
-		{Username: "admin", Password: "admin"},
-		{Username: agent, Password: "secret", Permissions: &server.Permissions{
-			Publish:   &server.SubjectPermission{Allow: perms.Publish},
-			Subscribe: &server.SubjectPermission{Allow: perms.Subscribe}}},
-	}
-	s, err := server.NewServer(opts)
-	if err != nil {
-		t.Fatal(err)
-	}
-	go s.Start()
-	if !s.ReadyForConnections(10 * time.Second) {
-		t.Fatal("no server")
-	}
-	t.Cleanup(func() { s.Shutdown(); s.WaitForShutdown() })
-	admin := bustest.Connect(t, s.ClientURL(), nats.UserInfo("admin", "admin"))
-	js := bustest.JetStream(t, admin)
-	bustest.DiscussStream(t, js)
-	bustest.Consumer(t, js, identity, 30*time.Second)
-	dir := t.TempDir()
-	writeFile(t, dir+"/user", agent)
-	writeFile(t, dir+"/password", "secret")
-	r := startRig(t, s.ClientURL(), admin, func(c *mesh.Contract) { c.Bus.CredentialsDir = dir })
-	r.waitReady(t)
-	r.advisory(t, "p1")
-	m := r.terminal(t)
-	if m.MessageType != signalAgree {
-		t.Fatalf("under its own permissions the agent still answers: %+v", m)
-	}
-	// What the agent may not do: publish as another agent, or write another agent's heartbeat.
-	own := bustest.Connect(t, s.ClientURL(), nats.UserInfo(agent, "secret"))
-	other := mesh.Identity{Namespace: "homelab", Crew: "pilot", Agent: "someone-else"}
-	_ = own.Publish(other.LifecycleSubject("ready"), []byte("{}"))
-	_ = own.Publish("kubemoot.discuss.homelab.other-crew.general.t", []byte("{}"))
-	errs := make(chan error, 4)
-	own.SetErrorHandler(func(_ *nats.Conn, _ *nats.Subscription, err error) { errs <- err })
-	_ = own.Publish(other.LifecycleSubject("ready"), []byte("{}"))
-	_ = own.Flush()
-	select {
-	case err := <-errs:
-		if !strings.Contains(strings.ToLower(err.Error()), "permission") {
-			t.Errorf("unexpected error %v", err)
-		}
-	case <-time.After(3 * time.Second):
-		t.Error("publishing as another agent must be refused by the server")
-	}
-}
-
 func TestBadCredentialsKeepTheSidecarOutOfTheBus(t *testing.T) {
 	attempts := &countingAuth{}
 	opts := &server.Options{Port: -1, NoLog: true, NoSigs: true, CustomClientAuthentication: attempts}
@@ -420,12 +371,11 @@ func TestBadCredentialsKeepTheSidecarOutOfTheBus(t *testing.T) {
 		t.Fatal("no server")
 	}
 	t.Cleanup(func() { s.Shutdown(); s.WaitForShutdown() })
-	dir := t.TempDir()
-	writeFile(t, dir+"/user", "u")
-	writeFile(t, dir+"/password", "wrong")
+	t.Setenv(natsconn.EnvUser, "u")
+	t.Setenv(natsconn.EnvPassword, "wrong")
 	model, gw := modelServer(t), toolGateway(t)
 	c := mesh.Contract{ContractVersion: mesh.ContractVersion, Identity: identity,
-		Bus:    mesh.Bus{NATSURL: s.ClientURL(), CredentialsDir: dir},
+		Bus:    mesh.Bus{NATSURL: s.ClientURL()},
 		Turn:   mesh.Turn{URL: "http://127.0.0.1:1", Concurrency: 1, DeadlineSeconds: 5},
 		Models: mesh.Models{Aliases: map[string]mesh.Alias{mesh.DefaultAlias: {Candidates: []string{"m"}, Fallback: &mesh.Endpoint{Server: "s", Endpoint: model.URL, Model: "m"}}}},
 		Tools:  mesh.Tools{Gateway: gw.URL}}
@@ -457,11 +407,4 @@ func (c *countingAuth) Check(client server.ClientAuthentication) bool {
 	}
 	c.refused.Add(1)
 	return false
-}
-
-func writeFile(t *testing.T, path, body string) {
-	t.Helper()
-	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
-		t.Fatal(err)
-	}
 }

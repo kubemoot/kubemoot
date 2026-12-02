@@ -58,7 +58,6 @@ func TestListConversationsNewestFirstWithTheFirstQuestion(t *testing.T) {
 	publishDiscuss(t, js, turnStart("t3", "conv-a", "And their memory?"))
 	// Another crew and another namespace are not listed.
 	publishOn(t, js, "kubemoot.discuss.ns.other.broadcast.t4", turnStart("t4", "conv-other", "hidden"))
-	publishOn(t, js, "kubemoot.discuss.ns2.pilot.broadcast.t5", turnStart("t5", "conv-ns2", "hidden"))
 	srv := gatewayServer(t, nc)
 
 	var got bus.ConversationList
@@ -141,7 +140,7 @@ func TestConversationIndexKeepsTheEarliestQuestion(t *testing.T) {
 // artifactStore creates the artifact bucket and puts content at key.
 func artifactStore(t *testing.T, js jetstream.JetStream, key, content string) jetstream.ObjectStore {
 	t.Helper()
-	store, err := js.CreateObjectStore(context.Background(), jetstream.ObjectStoreConfig{Bucket: artifactBucket})
+	store, err := js.CreateObjectStore(context.Background(), jetstream.ObjectStoreConfig{Bucket: workspaceBucket})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -276,24 +275,25 @@ func workspaceStore(t *testing.T, js jetstream.JetStream, bucket, key, content s
 	}
 }
 
-func TestWorkspaceRouteReadsTheNewBucketThenTheOld(t *testing.T) {
+func TestWorkspaceRouteReadsTheCrewsOwnWorkspaceBucketOnly(t *testing.T) {
 	nc, js := jetStreamServer(t)
 	workspaceStore(t, js, workspaceBucket, "ns/pilot/t1/k8s/new", "in the workspace bucket")
-	workspaceStore(t, js, artifactBucket, "ns/pilot/t1/k8s/old", "in the old bucket")
-	workspaceStore(t, js, artifactBucket, "ns/pilot/t1/k8s/both", "old copy")
-	workspaceStore(t, js, workspaceBucket, "ns/pilot/t1/k8s/both", "new copy")
+	// Another crew's workspace holds an object under the key this crew's reader would build.
+	workspaceStore(t, js, crewscope.Scope{Namespace: "ns", Crew: testOtherID}.WorkspaceBucket(), "ns/pilot/t1/k8s/theirs", "another crew's bucket")
 	srv := gatewayServer(t, nc)
-	for key, want := range map[string]string{
-		"ns/pilot/t1/k8s/new": "in the workspace bucket", "ns/pilot/t1/k8s/old": "in the old bucket",
-		"ns/pilot/t1/k8s/both": "new copy",
-	} {
+	for key, want := range map[string]string{"ns/pilot/t1/k8s/new": "in the workspace bucket"} {
 		code, body, _ := getArtifactBody(t, srv.URL+"/api/v1/discussions/pilot/workspace?key="+key)
 		if code != http.StatusOK || body != want {
 			t.Errorf("%s: status %d body %q, want %q", key, code, body, want)
 		}
 	}
+	for _, key := range []string{"ns/pilot/t1/k8s/none", "ns/pilot/t1/k8s/theirs"} {
+		if code, _, _ := getArtifactBody(t, srv.URL+"/api/v1/discussions/pilot/workspace?key="+key); code != http.StatusNotFound {
+			t.Errorf("%s: status %d, want 404", key, code)
+		}
+	}
 	if code, _, _ := getArtifactBody(t, srv.URL+"/api/v1/discussions/pilot/workspace?key=ns/pilot/t1/k8s/none"); code != http.StatusNotFound {
-		t.Errorf("a key in neither bucket: status %d, want 404", code)
+		t.Errorf("a key the bucket does not hold: status %d, want 404", code)
 	}
 }
 

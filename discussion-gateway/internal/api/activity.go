@@ -8,6 +8,8 @@ import (
 
 	"github.com/kubemoot/kubemoot/operator/pkg/bus"
 	"github.com/nats-io/nats.go/jetstream"
+
+	"github.com/kubemoot/kubemoot/discussion-gateway/internal/crewscope"
 )
 
 const (
@@ -21,7 +23,6 @@ const (
 	threadBeatWindow = 75 * time.Second
 	// agentStateBucket holds each agent's liveness heartbeat, keyed <namespace>.<agent>.
 	// It is the agent runtime's default bucket name (agent.heartbeat.kv-bucket).
-	agentStateBucket = "kubemoot_agent_state"
 	// fallbackBeatInterval is the heartbeat interval assumed when a heartbeat carries
 	// none, and maxBeatInterval the largest one taken as plausible. The staleness rule
 	// is the dashboard's (dashboard/src/lib/agent-liveness.ts).
@@ -306,16 +307,16 @@ type unknownLiveness struct{}
 
 func (unknownLiveness) alive(context.Context, string) bool { return true }
 
-// livenessFor opens the heartbeat bucket of namespace, or falls back to
+// livenessFor opens the heartbeat bucket of the crew, or falls back to
 // unknownLiveness when it is not there.
-func livenessFor(ctx context.Context, js jetstream.JetStream, namespace string) livenessSource {
-	kv, err := js.KeyValue(ctx, agentStateBucket)
+func livenessFor(ctx context.Context, js jetstream.JetStream, scope crewscope.Scope) livenessSource {
+	kv, err := js.KeyValue(ctx, scope.StateBucket())
 	if err != nil {
 		streamLog.Info("Agent heartbeats unreadable; activity trusts the thread's messages",
-			"bucket", agentStateBucket, "error", err.Error())
+			"bucket", scope.StateBucket(), "error", err.Error())
 		return unknownLiveness{}
 	}
-	return kvLiveness{kv: kv, namespace: namespace, now: time.Now}
+	return kvLiveness{kv: kv, namespace: scope.Namespace, now: time.Now}
 }
 
 // activityReporter sends the followed thread's activity at a steady interval.

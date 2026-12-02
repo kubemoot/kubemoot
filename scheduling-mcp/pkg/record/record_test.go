@@ -84,3 +84,12 @@ func TestRecord_NamespaceIsAlwaysSerialized(t *testing.T) {
 		t.Errorf("namespace missing from %s", raw)
 	}
 }
+
+func TestBucketOfIsTheCrewsOwn(t *testing.T) {
+	if got := BucketOf("alpha"); got != "kubemoot_scheduled_alpha" {
+		t.Errorf("got %q", got)
+	}
+	if BucketOf("alpha") == BucketOf("bravo") {
+		t.Error("two crews must not share a bucket")
+	}
+}

@@ -164,7 +164,7 @@ func TestASubscriberCannotReadAnotherCallersConversationsAndTheTokenNeverReaches
 func assertNoTokenOrSubjectStored(t *testing.T, js jetstream.JetStream, kv jetstream.KeyValue) {
 	t.Helper()
 	ctx := context.Background()
-	st, err := js.Stream(ctx, "KUBEMOOT_REQUEST")
+	st, err := js.Stream(ctx, requestStream)
 	if err != nil {
 		t.Fatal(err)
 	}

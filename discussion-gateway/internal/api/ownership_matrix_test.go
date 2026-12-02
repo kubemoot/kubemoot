@@ -55,7 +55,7 @@ func registeredRoutes(t *testing.T) map[string]bool {
 }
 
 // minRegisteredRoutes is how many crew routes handler.go registers today.
-const minRegisteredRoutes = 12
+const minRegisteredRoutes = 14
 
 // Routes the matrix does not cover, each with the reason and the test that holds it. The test
 // names are checked to exist.
@@ -64,6 +64,8 @@ var routesOutsideTheMatrix = map[string]struct{ why, test string }{
 	"GET /":                 {"lists only the caller's conversations", "TestListShowsOwnConversationsOnly"},
 	"GET /events":           {"hears only the caller's conversations", "TestACallerHearsOnlyOfTheirOwnConversations"},
 	"PUT /{id}/credential":  {"needs a gateway that keeps tokens", "TestOnlyTheOwnerMayRenew"},
+	"GET /memory":           {"shows the crew's facts and the caller's own, never another person's", "TestMemoryRouteGivesAVerifiedPersonTheCrewsFactsAndTheirOwnOnly"},
+	"GET /fitness-artifact": {"a test run's object in the crew's own bucket; the guard, the namespace and the crew scope hold it", "TestFitnessArtifactRouteIsGuarded"},
 	"DELETE /memory/person": {"erases a person's facts, not a conversation: the verified caller's own, or an operator's with a reason", "TestAPersonCannotEraseAnotherPersonsFactsByNamingThem"},
 }
 
