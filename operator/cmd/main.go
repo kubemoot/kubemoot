@@ -50,6 +50,7 @@ import (
 	aiv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
 	"github.com/kubemoot/kubemoot/operator/internal/busacct"
 	"github.com/kubemoot/kubemoot/operator/internal/controller"
+	"github.com/kubemoot/kubemoot/operator/internal/mootstore"
 	kubemootnats "github.com/kubemoot/kubemoot/operator/internal/nats"
 	"github.com/kubemoot/kubemoot/operator/internal/netpol"
 	"github.com/kubemoot/kubemoot/operator/internal/notifications"
@@ -608,6 +609,7 @@ func runOperator() {
 			RegisteredAccounts: controller.RegisteredAccountsFromEnv(os.Getenv),
 			AccountBrokerURL:   os.Getenv(controller.AccountBrokerURLEnv),
 			AskerPolicyHosts:   askerPolicyHosts(),
+			MemoryStore:        memoryStore(),
 		}).SetupWithManager},
 		{"MCPCatalog", (&controller.MCPCatalogReconciler{
 			Client: mgr.GetClient(), Scheme: mgr.GetScheme(),
@@ -708,4 +710,13 @@ func driftWatch(c ctrlclient.Reader, publisher *kubemootnats.Publisher) controll
 		return nil
 	}
 	return controller.NATSDriftWatch{Client: c, KV: publisher, Crew: crew, Now: time.Now}
+}
+
+// memoryStore is the Moot store client the environment describes, as the crew reconciler's part
+// of a crew's retirement. It is nil, not a client that fails, when the install runs no store.
+func memoryStore() controller.CrewRetirement {
+	if c := mootstore.FromEnv(os.Getenv); c != nil {
+		return c
+	}
+	return nil
 }
