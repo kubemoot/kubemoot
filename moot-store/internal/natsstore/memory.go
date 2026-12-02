@@ -310,7 +310,10 @@ func (s *Store) PromoteCrew(ctx context.Context, crew string) (int, error) {
 		return 0, store.ErrInvalid
 	}
 	from := fscope{kind: store.ScopeCrew, key: crew}
-	kv, err := s.bucket(ctx, from)
+	kv, err := s.existingBucket(ctx, from)
+	if errors.Is(err, store.ErrNotFound) {
+		return 0, nil // a crew that never wrote has nothing to move, and gets no bucket
+	}
 	if err != nil {
 		return 0, err
 	}

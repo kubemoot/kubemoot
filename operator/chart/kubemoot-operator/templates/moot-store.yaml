@@ -13,7 +13,7 @@ disk and can have any number of replicas.
 {{- $ms := .Values.mootStore }}
 {{- /* The operator moves a retiring crew's facts to the Moot, so it is always a caller. */ -}}
 {{- $opSA := include "kubemoot-operator.serviceAccountName" . }}
-{{- $callers := $ms.callers }}
+{{- $callers := $ms.callers | default (list) }}
 {{- $listed := false }}
 {{- range $ms.callers }}
 {{- if and (eq .serviceAccount $opSA) (eq .namespace $.Release.Namespace) }}{{ $listed = true }}{{ end }}
@@ -201,9 +201,12 @@ spec:
           secret:
             secretName: {{ $hashSecret }}
             defaultMode: 0440
+        # Optional: the operator publishes the key when it builds the Moot's door, which may come after
+        # the store starts. The store follows the file and refuses person scope until it has a key.
         - name: person-keys
           configMap:
             name: kubemoot-person-key-{{ $ms.namespace }}
+            optional: true
         {{- include "kubemoot-operator.natsConnBlock" (dict "name" "kubemoot-operator.natsConnVolumes" "ctx" (dict "root" . "credSecret" $credsSecret) "indent" 8) }}
 ---
 apiVersion: v1

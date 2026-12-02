@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/kubemoot/kubemoot/moot-store/internal/store"
-	"github.com/kubemoot/kubemoot/operator/pkg/identity"
 )
 
 // Environment variable names.
@@ -56,9 +55,9 @@ type Settings struct {
 	TLSKeyFile    string
 	// Namespace is the Moot's namespace, which a person assertion must name.
 	Namespace string
-	// PersonKeys are the PEM public keys the Moot's door signs person assertions with. Empty means
-	// no agent runtime gets a person scope.
-	PersonKeys []string
+	// PersonKeysFile is the PEM file of public keys the Moot's door signs person assertions with. The
+	// operator publishes it, possibly after the store started, so the service follows the file.
+	PersonKeysFile string
 }
 
 // Defaults of settings the contract has no default for.
@@ -81,13 +80,14 @@ var ErrSettings = errors.New("moot-store settings")
 func FromEnv(getenv func(string) string, readFile func(string) ([]byte, error)) (Settings, error) {
 	e := &env{get: getenv}
 	s := Settings{
-		Addr:          e.str(EnvAddr, DefaultAddr),
-		Backend:       e.str(EnvBackend, BackendNATS),
-		CallersFile:   e.str(EnvCallersFile, DefaultCallersFile),
-		SweepInterval: e.duration(EnvSweepInterval, DefaultSweepInterval),
-		TLSCertFile:   e.str(EnvTLSCertFile, ""),
-		TLSKeyFile:    e.str(EnvTLSKeyFile, ""),
-		Namespace:     e.str(EnvNamespace, ""),
+		Addr:           e.str(EnvAddr, DefaultAddr),
+		Backend:        e.str(EnvBackend, BackendNATS),
+		CallersFile:    e.str(EnvCallersFile, DefaultCallersFile),
+		SweepInterval:  e.duration(EnvSweepInterval, DefaultSweepInterval),
+		TLSCertFile:    e.str(EnvTLSCertFile, ""),
+		TLSKeyFile:     e.str(EnvTLSKeyFile, ""),
+		Namespace:      e.str(EnvNamespace, ""),
+		PersonKeysFile: e.str(EnvPersonKeysFile, DefaultPersonKeys),
 	}
 	s.Store = store.Config{
 		People:                e.boolean(EnvPeople, false),
@@ -124,8 +124,8 @@ func (s Settings) finish(e *env, readFile func(string) ([]byte, error)) (Setting
 	default:
 		return Settings{}, fmt.Errorf("%w: %s must be %s or %s", ErrSettings, EnvBackend, BackendNATS, BackendPostgres)
 	}
-	if err := s.readPersonKeys(e, readFile); err != nil {
-		return Settings{}, err
+	if s.Namespace == "" && e.raw(EnvPersonKeysFile) != "" {
+		return Settings{}, fmt.Errorf("%w: person assertion keys need %s", ErrSettings, EnvNamespace)
 	}
 	if (s.TLSCertFile == "") != (s.TLSKeyFile == "") {
 		return Settings{}, fmt.Errorf("%w: set both TLS files or neither", ErrSettings)
@@ -134,27 +134,6 @@ func (s Settings) finish(e *env, readFile func(string) ([]byte, error)) (Setting
 		return Settings{}, err
 	}
 	return s, nil
-}
-
-// readPersonKeys reads the door's public keys. A missing file is no keys, which the service
-// reports: an agent runtime then has no person scope. A file that holds no key, or a key set without
-// the Moot's namespace to check assertions against, is a mistake worth stopping for.
-func (s *Settings) readPersonKeys(e *env, readFile func(string) ([]byte, error)) error {
-	data, err := readFile(e.str(EnvPersonKeysFile, DefaultPersonKeys))
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return fmt.Errorf("%w: the person assertion keys: %w", ErrSettings, err)
-	}
-	s.PersonKeys = identity.SplitPEMs(string(data))
-	switch {
-	case len(s.PersonKeys) == 0:
-		return fmt.Errorf("%w: %s holds no PEM public key", ErrSettings, EnvPersonKeysFile)
-	case s.Namespace == "":
-		return fmt.Errorf("%w: person assertion keys need %s", ErrSettings, EnvNamespace)
-	}
-	return nil
 }
 
 // OS reads the settings from the process environment and the file system.

@@ -12,11 +12,15 @@ package controller
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 
+	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
@@ -117,4 +121,30 @@ func applyPersonKey(spec *corev1.PodSpec, d door) {
 	c.VolumeMounts = append(c.VolumeMounts, corev1.VolumeMount{
 		Name: personKeyVolume, MountPath: personKeyMountDir, ReadOnly: true})
 	c.Env = append(c.Env, corev1.EnvVar{Name: identity.EnvPersonKeyFile, Value: personKeyMountDir + "/" + personKeyPrivate})
+}
+
+// personKeyAnnotation holds a fingerprint of the Moot's public person key on the door's pod
+// template. The door reads its private key once at start, so a key the operator replaced rolls the
+// door, and it signs with the key the store now accepts.
+const personKeyAnnotation = "kubemoot.ai/person-key-fingerprint"
+
+// annotatePersonKey stamps the door's pod template with the fingerprint of the Moot's key.
+func (r doorReconciler) annotatePersonKey(ctx context.Context, d door, dep *appsv1.Deployment) error {
+	if !d.isMoot() {
+		return nil
+	}
+	secret := &corev1.Secret{}
+	err := r.Get(ctx, types.NamespacedName{Namespace: d.namespace, Name: personKeySecretName}, secret)
+	if errors.IsNotFound(err) {
+		return nil // reconcilePersonKey makes it before the door is built; a door built alone has none yet
+	}
+	if err != nil {
+		return fmt.Errorf("read the person assertion key: %w", err)
+	}
+	sum := sha256.Sum256(secret.Data[personKeyPublic])
+	if dep.Spec.Template.Annotations == nil {
+		dep.Spec.Template.Annotations = map[string]string{}
+	}
+	dep.Spec.Template.Annotations[personKeyAnnotation] = hex.EncodeToString(sum[:8])
+	return nil
 }

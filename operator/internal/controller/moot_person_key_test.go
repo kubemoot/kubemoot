@@ -118,6 +118,24 @@ var _ = Describe("The Moot's person assertion key", func() {
 		Expect(v.Secret.Items).To(HaveLen(1), "only the private half is mounted")
 	})
 
+	It("rolls the door when the key is replaced, so it signs with the key the store accepts", func() {
+		reconcileMoot()
+		fingerprint := func() string {
+			d := &appsv1.Deployment{}
+			Expect(k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: mootDoorGatewayName}, d)).To(Succeed())
+			return d.Spec.Template.Annotations[personKeyAnnotation]
+		}
+		before := fingerprint()
+		Expect(before).NotTo(BeEmpty())
+		reconcileMoot()
+		Expect(fingerprint()).To(Equal(before), "an unchanged key leaves the door alone")
+		s := keySecret()
+		s.Data[personKeyPrivate] = []byte("not a key")
+		Expect(k8sClient.Update(ctx, s)).To(Succeed())
+		reconcileMoot()
+		Expect(fingerprint()).NotTo(Equal(before))
+	})
+
 	It("removes the published key when the Moot is deleted", func() {
 		reconcileMoot()
 		Expect(published()).NotTo(BeNil())

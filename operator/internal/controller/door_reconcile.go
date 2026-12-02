@@ -215,10 +215,7 @@ func (r doorReconciler) reconcileDeployment(ctx context.Context, d door) (*appsv
 	r.GatewayTLS.apply(&desired.Spec.Template.Spec, d.name)
 	applyAccountBroker(&desired.Spec.Template.Spec, d, r.AccountBrokerURL, r.brokerCAFile())
 	applyPersonKey(&desired.Spec.Template.Spec, d)
-	if err := r.applyCredentialLease(ctx, d, desired); err != nil {
-		return nil, err
-	}
-	if err := r.annotateDoorCrews(ctx, d, desired); err != nil {
+	if err := r.decorate(ctx, d, desired); err != nil {
 		return nil, err
 	}
 
@@ -242,6 +239,18 @@ func (r doorReconciler) reconcileDeployment(ctx context.Context, d door) (*appsv
 		return nil, err
 	}
 	return deployment, nil
+}
+
+// decorate adds to a door's desired Deployment what needs the cluster's state: the credential
+// lease, the crews it serves and the fingerprint of the Moot's person key.
+func (r doorReconciler) decorate(ctx context.Context, d door, desired *appsv1.Deployment) error {
+	if err := r.applyCredentialLease(ctx, d, desired); err != nil {
+		return err
+	}
+	if err := r.annotateDoorCrews(ctx, d, desired); err != nil {
+		return err
+	}
+	return r.annotatePersonKey(ctx, d, desired)
 }
 
 // brokerCAFile is the CA file a door verifies the broker against: the CA bundle its own serving
