@@ -56,14 +56,17 @@ func (f fakeOpener) Export(_ context.Context, kind, ref string) ([]mootstore.Fac
 	return f.facts, f.err
 }
 
+// attrs are the attributes the agent runtime writes on a fact.
+func attrs(topic, key string) map[string]string {
+	return map[string]string{"topic": topic, "key": key, "learnedBy": "a"}
+}
+
 // crewFacts is what the store exports for the crew: a plain fact and one that holds a credential.
 func crewFacts() []mootstore.Fact {
 	at := time.Date(2026, 11, 1, 9, 0, 0, 0, time.UTC)
 	return []mootstore.Fact{
-		{ID: "hardware/gpu0", Text: "RTX 5090", CreatedAt: at, UpdatedAt: at,
-			Attributes: map[string]string{"topic": "hardware", "key": "gpu0", "learnedBy": "a"}},
-		{ID: "ops/login", Text: credentialValue, CreatedAt: at, UpdatedAt: at,
-			Attributes: map[string]string{"topic": "ops", "key": "login", "learnedBy": "a"}},
+		{ID: "hardware/gpu0", Text: "RTX 5090", CreatedAt: at, UpdatedAt: at, Attributes: attrs("hardware", "gpu0")},
+		{ID: "ops/login", Text: credentialValue, CreatedAt: at, UpdatedAt: at, Attributes: attrs("ops", "login")},
 	}
 }
 
@@ -256,9 +259,9 @@ func TestMemoryExportAsksTheStoreForTheScopeTheRequestNames(t *testing.T) {
 		query string
 		want  [2]string
 	}{
-		"the crew by default": {"", [2]string{"crew", "c"}},
-		"the crew by name":    {"?scope=crew", [2]string{"crew", "c"}},
-		"the Moot":            {"?scope=moot", [2]string{"moot", ""}},
+		"the crew by default": {"", [2]string{mootstore.ScopeCrew, "c"}},
+		"the crew by name":    {"?scope=crew", [2]string{mootstore.ScopeCrew, "c"}},
+		"the Moot":            {"?scope=moot", [2]string{mootstore.ScopeMoot, ""}},
 	} {
 		var asked [][2]string
 		query := "?report=true"
@@ -299,7 +302,7 @@ func TestMemoryExportOfAnotherNamespaceThanTheStoreServesIsUnavailable(t *testin
 
 type otherNamespaceStore struct{ fakeOpener }
 
-func (otherNamespaceStore) Namespace() string { return "elsewhere" }
+func (otherNamespaceStore) Namespace() string { return "other-ns" }
 
 func TestTheMootsExportIsNamedForTheMoot(t *testing.T) {
 	rec := asDashboard(serverWith(fakeOpener{facts: crewFacts()}), "?scope=moot")

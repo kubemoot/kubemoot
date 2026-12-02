@@ -93,19 +93,25 @@ func TestFromEnvBuildsAClientOnlyWhenTheInstallRunsAStore(t *testing.T) {
 	}
 }
 
-func TestExportAndErasureSpeakTheStoresAPI(t *testing.T) {
-	var seen []string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+// recordingStore answers an export with one fact and everything else with fixed counts, and records
+// each request as "<path> <body>".
+func recordingStore(seen *[]string) *httptest.Server {
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var body map[string]any
 		_ = json.NewDecoder(r.Body).Decode(&body)
 		raw, _ := json.Marshal(body)
-		seen = append(seen, r.URL.Path+" "+string(raw))
+		*seen = append(*seen, r.URL.Path+" "+string(raw))
 		if r.URL.Path == "/v1/memory/export" {
 			_, _ = w.Write([]byte(`{"facts":[{"id":"a/b","text":"t","attributes":{"topic":"a","key":"b"},"scope":"crew"}]}`))
 			return
 		}
 		_, _ = w.Write([]byte(`{"conversations":1,"facts":2,"sourcesDropped":3}`))
 	}))
+}
+
+func TestExportSpeaksTheStoresAPI(t *testing.T) {
+	var seen []string
+	srv := recordingStore(&seen)
 	defer srv.Close()
 	c := New(srv.URL, "team-a", tokenFile(t))
 	facts, err := c.Export(context.Background(), ScopeCrew, crewName)
@@ -115,6 +121,17 @@ func TestExportAndErasureSpeakTheStoresAPI(t *testing.T) {
 	if _, err := c.Export(context.Background(), ScopeMoot, ""); err != nil {
 		t.Fatal(err)
 	}
+	want := []string{`/v1/memory/export {"scope":{"ref":"scout","scope":"crew"}}`, `/v1/memory/export {"scope":{"scope":"moot"}}`}
+	if len(seen) != 2 || seen[0] != want[0] || seen[1] != want[1] {
+		t.Fatalf("requests %v, want %v", seen, want)
+	}
+}
+
+func TestErasuresSpeakTheStoresAPI(t *testing.T) {
+	var seen []string
+	srv := recordingStore(&seen)
+	defer srv.Close()
+	c := New(srv.URL, "team-a", tokenFile(t))
 	for _, call := range []func() (Erased, error){
 		func() (Erased, error) { return c.EraseScope(context.Background(), ScopePerson, "p1") },
 		func() (Erased, error) { return c.EraseConversation(context.Background(), "c1") },
@@ -126,18 +143,13 @@ func TestExportAndErasureSpeakTheStoresAPI(t *testing.T) {
 		}
 	}
 	want := []string{
-		`/v1/memory/export {"scope":{"ref":"scout","scope":"crew"}}`,
-		`/v1/memory/export {"scope":{"scope":"moot"}}`,
 		`/v1/erase/scope {"scope":{"ref":"p1","scope":"person"}}`,
 		`/v1/erase/conversation {"id":"c1"}`,
 		`/v1/erase/principal {"principal":"p1"}`,
 	}
-	if len(seen) != len(want) {
-		t.Fatalf("requests %v", seen)
-	}
 	for i := range want {
-		if seen[i] != want[i] {
-			t.Errorf("request %d: %s, want %s", i, seen[i], want[i])
+		if i >= len(seen) || seen[i] != want[i] {
+			t.Errorf("request %d: %v, want %s", i, seen, want[i])
 		}
 	}
 }

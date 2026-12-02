@@ -24,14 +24,23 @@ import (
 
 const credText = "Authorization: Bearer abcdefgh12345678"
 
+// attrsOf are the attributes the agent runtime writes on a fact; learnedBy is left out when empty.
+func attrsOf(topic, key, learnedBy string) map[string]string {
+	attrs := map[string]string{"topic": topic, "key": key}
+	if learnedBy != "" {
+		attrs["learnedBy"] = learnedBy
+	}
+	return attrs
+}
+
 // storeFacts is what the store's export of a crew returns: a plain fact, one that holds a credential and
 // one with no text.
 func storeFacts() []mootstore.Fact {
 	at := time.Date(2026, 10, 31, 9, 0, 0, 0, time.UTC)
 	return []mootstore.Fact{
-		{ID: "hardware/gpu0", Text: "RTX 5090", Attributes: map[string]string{"topic": "hardware", "key": "gpu0", "learnedBy": "a"}, CreatedAt: at, UpdatedAt: at},
-		{ID: "ops/login", Text: credText, Attributes: map[string]string{"topic": "ops", "key": "login"}, CreatedAt: at, UpdatedAt: at},
-		{ID: "hardware/bad", Attributes: map[string]string{"topic": "hardware", "key": "bad"}},
+		{ID: pathGPU0, Text: "RTX 5090", Attributes: attrsOf(topicHardware, keyGPU0, "a"), CreatedAt: at, UpdatedAt: at},
+		{ID: "ops/login", Text: credText, Attributes: attrsOf("ops", "login", ""), CreatedAt: at, UpdatedAt: at},
+		{ID: "hardware/bad", Attributes: attrsOf(topicHardware, "bad", "")},
 	}
 }
 

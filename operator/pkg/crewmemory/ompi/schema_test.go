@@ -207,11 +207,11 @@ func TestManifestSchemaRejectsMissingOrWrongFields(t *testing.T) {
 // minimal profile's required fields and ISO 8601 timestamps, and has a unique
 // identifier.
 func TestExportConformsToTheSchema(t *testing.T) {
-	odd := fact("hardware", "gpu0", "RTX 5090")
+	odd := fact(topicHardware, keyGPU0, "RTX 5090")
 	odd.LearnedBy = ""
 	noRev := fact("net", "vlan", "50")
 	noRev.Revision, noRev.Recorded = 0, noRev.Recorded.Truncate(0)
-	exp := buildExport(t, fact("hardware", "gpu1", "RTX 4090"), odd, noRev,
+	exp := buildExport(t, fact(topicHardware, "gpu1", "RTX 4090"), odd, noRev,
 		fact("../x", "MEMORY", "a"), fact("t", "Foo", "upper"), fact("t", "foo", "lower"))
 	files, err := Files(exp, true)
 	if err != nil {
@@ -256,8 +256,8 @@ func checkMemoryDocument(t *testing.T, rel string, data []byte, seen map[string]
 func TestFixtureExportOfRealShapedFacts(t *testing.T) {
 	at := time.Date(2026, 10, 30, 10, 0, 0, 0, time.UTC)
 	res := crewmemory.FromStore("crew-a", mootstore.ScopeCrew, "pilot", []mootstore.Fact{
-		{ID: "hardware/gpu0", Text: "RTX 5090, 32 GB", CreatedAt: at, UpdatedAt: recorded, UsedAt: recorded,
-			Attributes: map[string]string{"topic": "hardware", "key": "gpu0", "learnedBy": "gpu-analyst"}},
+		{ID: pathGPU0, Text: "RTX 5090, 32 GB", CreatedAt: at, UpdatedAt: recorded, UsedAt: recorded,
+			Attributes: attrsOf(topicHardware, keyGPU0, analystName)},
 		{ID: "hardware/gpu1", Text: "RTX 4090", CreatedAt: at, UpdatedAt: recorded},
 		{ID: "hardware/broken"},
 	})

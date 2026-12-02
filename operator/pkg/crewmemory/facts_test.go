@@ -34,10 +34,17 @@ func TestFromStoreMapsTheRuntimesAttributes(t *testing.T) {
 		t.Fatalf("result %+v", res)
 	}
 	f := res.Facts[0]
-	if f.Topic != "hw" || f.Key != "gpu0" || f.Value != "RTX" || f.LearnedBy != "analyst" ||
-		f.Scope.Crew != "scout" || f.Scope.Namespace != "team-a" || f.Principal != "" {
+	if f.Topic != "hw" || f.Key != "gpu0" || f.Value != "RTX" || f.LearnedBy != "analyst" {
 		t.Fatalf("fact %+v", f)
 	}
+	if f.Scope.Crew != "scout" || f.Scope.Namespace != "team-a" || f.Principal != "" {
+		t.Fatalf("scope %+v", f)
+	}
+}
+
+func TestFromStoreMapsTheStoresTimes(t *testing.T) {
+	res := FromStore("team-a", mootstore.ScopeCrew, "scout", []mootstore.Fact{storeFact("hw/gpu0", "RTX", nil)})
+	f := res.Facts[0]
 	if !f.LearnedAt.Equal(created) || !f.Recorded.Equal(updated) || !f.UsedAt.Equal(updated) {
 		t.Fatalf("times %+v", f)
 	}

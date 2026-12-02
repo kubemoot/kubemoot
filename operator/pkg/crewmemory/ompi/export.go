@@ -18,7 +18,9 @@ import (
 // ExportFiles is the export of one scope before it is written anywhere: map the facts the store
 // exported to memory objects and render every document, checked against the schema. The returned
 // Export names the entries that were left out; the files map is relative path to content (see Files).
-func ExportFiles(res crewmemory.ReadResult, scope crewscope.Scope, withMarkdown bool, opts Options) (Export, map[string][]byte, error) {
+func ExportFiles(
+	res crewmemory.ReadResult, scope crewscope.Scope, withMarkdown bool, opts Options,
+) (Export, map[string][]byte, error) {
 	exp, err := Build(scope, res, opts)
 	if err != nil {
 		return Export{}, nil, err

@@ -175,7 +175,7 @@ func TestTrialsIndependentCondition(t *testing.T) {
 		}, &fakePurger{}, metav1.ConditionFalse, reasonSharedMemory},
 		{"purge off", func(s *kubemootv1alpha1.CrewFitnessSuite) { s.Spec.PurgeMemory = ptr.To(false) },
 			&fakePurger{}, metav1.ConditionFalse, reasonPurgeDisabled},
-		{"no store", func(*kubemootv1alpha1.CrewFitnessSuite) {}, nil, metav1.ConditionFalse, reasonNoMemoryStore},
+		{"no purger", func(*kubemootv1alpha1.CrewFitnessSuite) {}, nil, metav1.ConditionFalse, reasonNoMemoryStore},
 	}
 	for _, c := range cases {
 		r := &CrewFitnessSuiteReconciler{MemoryStore: c.purger}

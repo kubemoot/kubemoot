@@ -58,7 +58,7 @@
         },
         "memoryFacts": {
           "type": "integer",
-          "description": "Crew memory facts learned in the conversation's threads, removed from kubemoot_crew_memory."
+          "description": "Memory facts only the conversation produced, removed from the Moot store."
         }
       }
     },
