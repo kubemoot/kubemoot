@@ -6,7 +6,7 @@ require (
 	github.com/a2aproject/a2a-go/v2 v2.9.0
 	github.com/google/uuid v1.6.0
 	github.com/kubemoot/kubemoot/operator v0.0.0
-	github.com/modelcontextprotocol/go-sdk v1.8.0
+	github.com/modelcontextprotocol/go-sdk v1.9.0
 	github.com/nats-io/nats-server/v2 v2.15.3
 	github.com/nats-io/nats.go v1.56.0
 	github.com/prometheus/client_golang v1.25.0

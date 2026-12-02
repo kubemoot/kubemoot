@@ -180,9 +180,11 @@ func TestTheGatewayServesTLSToAClientThatTrustsItsCAAndRefusesOthers(t *testing.
 	if _, err := get(clientTrusting(newAuthority(t).pem), url); err == nil {
 		t.Fatal("a client that does not trust the CA was served")
 	}
-	if body, err := get(http.DefaultClient, "http://127.0.0.1:"+plainPort+"/"); err != nil || body != "ok" {
-		t.Fatalf("plain listener: %q, %v", body, err)
-	}
+	// The two listeners start independently, so wait for the plain one too.
+	eventually(t, "the plain listener answers", func() bool {
+		body, err := get(http.DefaultClient, "http://127.0.0.1:"+plainPort+"/")
+		return err == nil && body == "ok"
+	})
 }
 
 func TestWithThePlainListenerOffNothingAnswersInTheClear(t *testing.T) {
