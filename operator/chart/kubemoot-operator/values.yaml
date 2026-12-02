@@ -474,11 +474,11 @@ schedulingCrew:
   namespace: kubemoot-scheduling
   # Who may ask the crew. Identity is required by default: a caller presents a Kubernetes
   # token with get on the Crew (kmctl sends your kubeconfig's token). true lets any caller
-  # that can reach the crew ask, as the anonymous caller (the Crew's
-  # spec.discussion.access.allowAnonymous).
+  # that can reach the crew ask, as the anonymous caller (the namespace's Moot,
+  # spec.door.access.allowAnonymous).
   allowAnonymous: false
   # Namespaces whose pods may reach the crew's discussion gateway when
-  # security.networkPolicies is on (the Crew's spec.network.allowedIngress). Each entry is a
+  # security.networkPolicies is on (the Moot's spec.door.network.allowedIngress). Each entry is a
   # namespace selector, for example the web server that lists every Crew and calls the one
   # you pick:
   #   allowedIngress:
@@ -848,12 +848,24 @@ crews: []
 #     description: "Infrastructure conversation crew"
 #     discussion:
 #       enabled: true
-#       # Identity is required by default: a caller must present a Kubernetes token, an OIDC ID
-#       # token or a declared service token. Set exactly what the crew accepts, for example
-#       # allowAnonymous: true for a local try-out. The block is the Crew's
-#       # spec.discussion.access.
+#       # A crew may narrow who may ask it, never widen: restrictTo names groups or a
+#       # connected account, and applies after the Moot's own rule.
+#       # restrictTo:
+#       #   issuerGroups: [staff]
+
+# The Moot of the release namespace: the one door that serves every crew above, and who may ask it.
+# Off by default: a namespace with no Moot runs on built-in defaults (identity required, Kubernetes
+# tokens checked). Door is the Moot's spec.door: access (allowAnonymous, tokenReview, oidc,
+# serviceTokens, trustedHops, askers), identity, connectedAccounts, network, resources. Example,
+# for a local try-out:
+#   moot:
+#     enabled: true
+#     door:
 #       access:
 #         allowAnonymous: true
+moot:
+  enabled: false
+  door: {}
 
 # Admission webhooks for domain-logic validation
 webhook:

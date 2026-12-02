@@ -71,8 +71,8 @@ Get an ID token for alice (the same for bob):
 The Homelab Pilot web server's client: id ${PILOT_CLIENT}, redirect URI ${PILOT_REDIRECT_URI}
 (set PILOT_REDIRECT_URI before installing to list another), secret in ${state}/pilot-client.secret
 
-Name it in a Crew (the door trusts Dex's certificate through caBundle):
-  spec.discussion.access:
+Name it in the namespace's Moot (the door trusts Dex's certificate through caBundle):
+  spec.door.access:
     oidc:
       issuerURL: ${DEX_ISSUER}
       audience: ${DOOR_CLIENT}

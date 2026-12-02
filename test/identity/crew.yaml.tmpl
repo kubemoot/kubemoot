@@ -1,7 +1,8 @@
-# The crew the two-person test installs: a discussion gateway whose door verifies Dex's ID
-# tokens. Upper case words between at signs are filled in by two-person.sh. The crew has no
-# agents, so a question is queued and never answered; the test is about who may ask and who
-# may read, which the gateway decides before any agent is involved.
+# What the two-person test installs: a Moot whose door verifies Dex's ID tokens, and three crews
+# in its namespace. Upper case words between at signs are filled in by two-person.sh. The crews have
+# no agents, so a question is queued and never answered; the test is about who may ask and who may
+# read, which the door decides before any agent is involved. The third crew narrows who may ask it
+# to a group no one is in, so the door must refuse everyone the Moot admits.
 apiVersion: v1
 kind: Namespace
 metadata:
@@ -16,14 +17,12 @@ stringData:
   hash-key: "@HASH_KEY@"
 ---
 apiVersion: kubemoot.ai/v1alpha1
-kind: Crew
+kind: Moot
 metadata:
-  name: @CREW@
+  name: moot
   namespace: @NAMESPACE@
 spec:
-  description: "Identity test crew: a door that verifies OIDC ID tokens."
-  discussion:
-    enabled: true
+  door:
     access:
       tokenReview: false
       allowAnonymous: false
@@ -35,3 +34,35 @@ spec:
         usernameClaim: sub
         caBundle: |
 @CA_BUNDLE@
+---
+apiVersion: kubemoot.ai/v1alpha1
+kind: Crew
+metadata:
+  name: @CREW@
+  namespace: @NAMESPACE@
+spec:
+  description: "Identity test crew A: the Moot's door verifies OIDC ID tokens."
+  discussion:
+    enabled: true
+---
+apiVersion: kubemoot.ai/v1alpha1
+kind: Crew
+metadata:
+  name: @CREW@-b
+  namespace: @NAMESPACE@
+spec:
+  description: "Identity test crew B: a second crew behind the same door."
+  discussion:
+    enabled: true
+---
+apiVersion: kubemoot.ai/v1alpha1
+kind: Crew
+metadata:
+  name: @CREW@-c
+  namespace: @NAMESPACE@
+spec:
+  description: "Identity test crew C: narrowed to a group no one is in."
+  discussion:
+    enabled: true
+    restrictTo:
+      issuerGroups: ["nobody"]

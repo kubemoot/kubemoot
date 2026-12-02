@@ -2,13 +2,14 @@
 # The two-person identity test, on kind.
 #
 # It builds the operator and the discussion gateway from this checkout, installs them with
-# NATS and the reference Dex, applies one small crew whose door verifies Dex's ID tokens
-# (spec.discussion.access.oidc), signs alice and bob in by the password grant, and asserts who
-# the door lets in and what each person can see of the other's conversation. It also applies a
-# crew with no access block, which must refuse a caller with no verified identity, and one with
-# allowAnonymous, which accepts it.
+# NATS and the reference Dex, applies a Moot whose door verifies Dex's ID tokens
+# (spec.door.access.oidc) with three crews behind it, signs alice and bob in by the password grant,
+# and asserts who the door lets in and what each person can see of the other's conversation, also
+# across two crews of the one Moot. It also applies a namespace with no Moot, whose crew runs its own
+# door on the built-in defaults and must refuse a caller with no verified identity, and a Moot with
+# allowAnonymous, which accepts one.
 #
-# The crew has no agents and no model: every assertion is decided at the door and in the bus
+# The crews have no agents and no model: every assertion is decided at the door and in the bus
 # record the door writes, before any agent could answer. Nothing real is called and the run
 # needs no accelerator.
 #
@@ -127,15 +128,18 @@ sed -e "s|@NAMESPACE@|$NS|g" -e "s|@CREW@|$CREW|g" -e "s|@ISSUER@|$DEX_ISSUER|g"
   -e "s|@AUDIENCE@|$DOOR_CLIENT|g" -e "s|@HASH_KEY@|$(random_secret)|g" \
   "$HERE/crew.yaml.tmpl" | awk -v bundle="$ca_bundle" '{ if ($0 == "@CA_BUNDLE@") print bundle; else print }' \
   | kubectl apply -f - >/dev/null
-wait_until "the crew's discussion gateway" 300 \
-  kubectl -n "$NS" wait --for=condition=Available "deployment/${CREW}-discussion" --timeout=10s
-kubectl -n "$NS" get crew "$CREW" -o jsonpath='{range .status.conditions[?(@.type=="Authentication")]}Authentication={.status} reason={.reason}{"\n"}{end}'
+wait_until "the Moot's door" 300 \
+  kubectl -n "$NS" wait --for=condition=Available "deployment/moot-door" --timeout=10s
+kubectl -n "$NS" get moot moot -o jsonpath='{range .status.conditions[?(@.type=="Authentication")]}Authentication={.status} reason={.reason}{"\n"}{end}'
+if [ "$(kubectl -n "$NS" get deploy -o name | wc -l)" -ne 1 ]; then
+  fail "one gateway serves the namespace" "deployments: $(kubectl -n "$NS" get deploy -o name | tr '\n' ' ')"
+else pass "one gateway serves the namespace's three crews"; fi
 
 # --- reaching the door and Dex ---------------------------------------------------------------
 GW_PORT=18443
 DEX_PORT=15556
-GW_HOST="${CREW}-discussion.${NS}.svc"
-forward "$NS" "${CREW}-discussion" "$GW_PORT" 443
+GW_HOST="moot-door.${NS}.svc"
+forward "$NS" moot-door "$GW_PORT" 443
 forward "$DEX_NAMESPACE" dex "$DEX_PORT" 5556
 kubectl -n kubemoot get configmap kubemoot-ca -o jsonpath='{.data.ca\.crt}' >"$work/install-ca.crt"
 wait_until "the port-forward to the door" 60 curl -s --cacert "$work/install-ca.crt" \
@@ -324,72 +328,131 @@ if [ "$(jq -r .principal.id <<<"$via_pilot")" = "$want_id" ]; then pass "(h) the
 pilot_plain="$(token_of alice pilot-plain)"
 expect "(h) a token from the web server's client without the cross-client scope is refused" 401 "$(api "$pilot_plain" GET "$base")"
 
-# --- (f) the default: a crew that names no access block requires identity ---------------------
-step "(f) a crew with no access block refuses a caller with no verified identity"
+# --- (i) two crews behind one door -------------------------------------------------------------
+# A conversation belongs to the Moot and its owner, so alice's conversation with crew A can continue
+# with crew B and is hers through both; crew C narrows who may ask it to a group no one is in.
+step "(i) two crews behind one door, and a crew that narrows"
+CREW_B="${CREW}-b"
+CREW_C="${CREW}-c"
+base_b="/api/v1/discussions/$CREW_B"
+base_c="/api/v1/discussions/$CREW_C"
+alice_tok="$(token_of alice)"
+bob_tok="$(token_of bob)"
+crew_names() { api "$1" GET /api/v1/crews >/dev/null; jq -r '.crews[]?.name' "$work/body" | sort | tr '\n' ' '; }
+expect "(i) the door lists its crews" 200 "$(api "$alice_tok" GET /api/v1/crews)"
+want_crews="$CREW $CREW_B "
+if [ "$(crew_names "$alice_tok")" = "$want_crews" ]; then pass "(i) alice is offered the crews she may ask, and not the narrowed one"; else
+  fail "(i) alice is offered the crews she may ask" "got: $(crew_names "$alice_tok")"; fi
+expect "(i) a crew the door does not serve is not found" 404 "$(api "$alice_tok" POST "/api/v1/discussions/no-such-crew" "$ask")"
+expect "(i) crew C refuses alice though the Moot admits her" 403 "$(api "$alice_tok" POST "$base_c" "$ask")"
+expect "(i) crew C refuses bob too" 403 "$(api "$bob_tok" POST "$base_c" "$ask")"
+expect "(i) crew C refuses a caller with no token" 401 "$(api "" POST "$base_c" "$ask")"
+expect "(i) alice continues her conversation with crew B" 200 \
+  "$(api "$alice_tok" POST "$base_b" "$(jq -cn --arg c "$conv" '{message: "and you, crew B?", conversationId: $c}')")" "$(head -c 200 "$work/body")"
+expect "(i) bob cannot attach to it through crew B" 404 \
+  "$(api "$bob_tok" POST "$base_b" "$(jq -cn --arg c "$conv" '{message: "mine now", conversationId: $c}')")"
+expect "(i) bob cannot watch it through crew B" 404 "$(api "$bob_tok" GET "$base_b/$conv/stream")"
+queued_b="$(nats_cli stream get KUBEMOOT_REQUEST --last-for "kubemoot.request.${NS}.${CREW_B}" --json | jq -r '.data' | base64 -d)"
+thread_b="thread-$(cat /proc/sys/kernel/random/uuid)"
+start_b="$(jq -cn --arg conv "$conv" --arg thread "$thread_b" --argjson principal "$(jq -c .principal <<<"$queued_b")" '{
+  messageId: ("m-" + $thread), threadId: $thread, agentName: "stand-in-coordinator", messageType: "thread_start",
+  content: "and you, crew B?", channel: "broadcast", metadata: {conversationId: $conv, userQuery: "and you, crew B?"},
+  principal: $principal}')"
+nats_cli pub "kubemoot.discuss.${NS}.${CREW_B}.broadcast.${thread_b}" "$start_b" >/dev/null
+moot_list() { api "$1" GET /api/v1/conversations >/dev/null; jq -c --arg c "$conv" '[.conversations[]? | select(.conversationId == $c) | .crews | sort] | .[0] // empty' "$work/body"; }
+both_listed() { [ "$(moot_list "$alice_tok")" = "[\"$CREW\",\"$CREW_B\"]" ]; }
+wait_until "alice's conversation listed with both crews" 60 both_listed
+pass "(i) alice's one conversation lists the two crews that answered it"
+if [ -z "$(moot_list "$bob_tok")" ]; then pass "(i) bob's list across the Moot never holds alice's conversation"; else
+  fail "(i) bob's list across the Moot never holds alice's conversation" "listed: $(cat "$work/body")"; fi
+
+# --- (f) no Moot: a crew runs its own door on the defaults; a Moot may allow anonymous ----------
+step "(f) a namespace with no Moot refuses a caller with no verified identity"
+NOMOOT_NS="$NS-nomoot"
+ANON_NS="$NS-anon"
 DEFAULT_CREW=default-test
 ANON_CREW=anon-test
 kubectl apply -f - >/dev/null <<MANIFESTS
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: $NOMOOT_NS
+---
 apiVersion: kubemoot.ai/v1alpha1
 kind: Crew
 metadata:
   name: $DEFAULT_CREW
-  namespace: $NS
+  namespace: $NOMOOT_NS
 spec:
-  description: "Identity test crew: no access block, so identity is required."
+  description: "Identity test crew: no Moot, so the built-in defaults: identity required."
   discussion:
     enabled: true
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: $ANON_NS
+---
+apiVersion: kubemoot.ai/v1alpha1
+kind: Moot
+metadata:
+  name: moot
+  namespace: $ANON_NS
+spec:
+  door:
+    access:
+      allowAnonymous: true
 ---
 apiVersion: kubemoot.ai/v1alpha1
 kind: Crew
 metadata:
   name: $ANON_CREW
-  namespace: $NS
+  namespace: $ANON_NS
 spec:
-  description: "Identity test crew: allowAnonymous set on purpose."
+  description: "Identity test crew: the Moot allows anonymous callers on purpose."
   discussion:
     enabled: true
-    access:
-      allowAnonymous: true
 MANIFESTS
-for c in "$DEFAULT_CREW" "$ANON_CREW"; do
-  wait_until "the discussion gateway of $c" 300 \
-    kubectl -n "$NS" wait --for=condition=Available "deployment/${c}-discussion" --timeout=10s
-done
+wait_until "the discussion gateway of $DEFAULT_CREW" 300 \
+  kubectl -n "$NOMOOT_NS" wait --for=condition=Available "deployment/${DEFAULT_CREW}-discussion" --timeout=10s
+wait_until "the door of $ANON_NS" 300 \
+  kubectl -n "$ANON_NS" wait --for=condition=Available "deployment/moot-door" --timeout=10s
 DEFAULT_PORT=18444
 ANON_PORT=18445
-forward "$NS" "${DEFAULT_CREW}-discussion" "$DEFAULT_PORT" 443
-forward "$NS" "${ANON_CREW}-discussion" "$ANON_PORT" 443
-status_of() { # CREW PORT TOKEN METHOD: the HTTP status of one call to that crew's discussion route
-  local host="${1}-discussion.${NS}.svc"
+forward "$NOMOOT_NS" "${DEFAULT_CREW}-discussion" "$DEFAULT_PORT" 443
+forward "$ANON_NS" moot-door "$ANON_PORT" 443
+status_of() { # NAMESPACE SERVICE CREW PORT TOKEN METHOD: the HTTP status of one call to that crew's discussion route
+  local host="${2}.${1}.svc"
   local args=(-sS -m 3 -o /dev/null -w '%{http_code}' --cacert "$work/install-ca.crt"
-    --resolve "$host:$2:127.0.0.1" -X "$4")
-  [ -z "$3" ] || args+=(-H "Authorization: Bearer $3")
-  [ "$4" != POST ] || args+=(-H 'Content-Type: application/json' -d "$ask")
-  curl "${args[@]}" "https://$host:$2/api/v1/discussions/$1" 2>/dev/null || true
+    --resolve "$host:$4:127.0.0.1" -X "$6")
+  [ -z "$5" ] || args+=(-H "Authorization: Bearer $5")
+  [ "$6" != POST ] || args+=(-H 'Content-Type: application/json' -d "$ask")
+  curl "${args[@]}" "https://$host:$4/api/v1/discussions/$3" 2>/dev/null || true
 }
-healthy() { # CREW PORT
-  curl -s --cacert "$work/install-ca.crt" --resolve "${1}-discussion.${NS}.svc:$2:127.0.0.1" \
-    "https://${1}-discussion.${NS}.svc:$2/health"
+healthy() { # NAMESPACE SERVICE PORT
+  curl -s --cacert "$work/install-ca.crt" --resolve "${2}.${1}.svc:$3:127.0.0.1" "https://${2}.${1}.svc:$3/health"
 }
-wait_until "the port-forward to $DEFAULT_CREW" 60 healthy "$DEFAULT_CREW" "$DEFAULT_PORT"
-wait_until "the port-forward to $ANON_CREW" 60 healthy "$ANON_CREW" "$ANON_PORT"
-expect "(f) a question with no token is refused on a crew with no access block" 401 \
-  "$(status_of "$DEFAULT_CREW" "$DEFAULT_PORT" "" POST)"
-expect "(f) listing with no token is refused on a crew with no access block" 401 \
-  "$(status_of "$DEFAULT_CREW" "$DEFAULT_PORT" "" GET)"
-expect "(f) an ID token the crew does not verify is refused on a crew with no access block" 401 \
-  "$(status_of "$DEFAULT_CREW" "$DEFAULT_PORT" "$(token_of alice)" POST)"
-expect "(f) a question with no token is accepted only because allowAnonymous is set" 200 \
-  "$(status_of "$ANON_CREW" "$ANON_PORT" "" POST)"
-condition_of() { # CREW FIELD: one field of the crew's Authentication condition
-  kubectl -n "$NS" get crew "$1" -o jsonpath="{.status.conditions[?(@.type==\"Authentication\")].$2}"
+wait_until "the port-forward to $DEFAULT_CREW" 60 healthy "$NOMOOT_NS" "${DEFAULT_CREW}-discussion" "$DEFAULT_PORT"
+wait_until "the port-forward to the door of $ANON_NS" 60 healthy "$ANON_NS" moot-door "$ANON_PORT"
+expect "(f) a question with no token is refused with no Moot" 401 \
+  "$(status_of "$NOMOOT_NS" "${DEFAULT_CREW}-discussion" "$DEFAULT_CREW" "$DEFAULT_PORT" "" POST)"
+expect "(f) listing with no token is refused with no Moot" 401 \
+  "$(status_of "$NOMOOT_NS" "${DEFAULT_CREW}-discussion" "$DEFAULT_CREW" "$DEFAULT_PORT" "" GET)"
+expect "(f) an ID token the crew's own door does not verify is refused with no Moot" 401 \
+  "$(status_of "$NOMOOT_NS" "${DEFAULT_CREW}-discussion" "$DEFAULT_CREW" "$DEFAULT_PORT" "$(token_of alice)" POST)"
+expect "(f) a question with no token is accepted only because the Moot sets allowAnonymous" 200 \
+  "$(status_of "$ANON_NS" moot-door "$ANON_CREW" "$ANON_PORT" "" POST)"
+condition_of() { # NAMESPACE KIND NAME TYPE FIELD: one field of a condition
+  kubectl -n "$1" get "$2" "$3" -o jsonpath="{.status.conditions[?(@.type==\"$4\")].$5}"
 }
-reported() { [ -n "$(condition_of "$DEFAULT_CREW" reason)" ] && [ -n "$(condition_of "$ANON_CREW" reason)" ]; }
-wait_until "the Authentication conditions" 60 reported
-expect "(f) the crew with no access block reports identity required" "True Required" \
-  "$(condition_of "$DEFAULT_CREW" status) $(condition_of "$DEFAULT_CREW" reason)"
-expect "(f) the crew with allowAnonymous reports anonymous" "False Anonymous" \
-  "$(condition_of "$ANON_CREW" status) $(condition_of "$ANON_CREW" reason)"
+reported() { [ -n "$(condition_of "$ANON_NS" moot moot Authentication reason)" ] && [ -n "$(condition_of "$NOMOOT_NS" crew "$DEFAULT_CREW" Moot reason)" ]; }
+wait_until "the conditions" 60 reported
+expect "(f) the Moot with allowAnonymous reports anonymous" "False Anonymous" \
+  "$(condition_of "$ANON_NS" moot moot Authentication status) $(condition_of "$ANON_NS" moot moot Authentication reason)"
+expect "(f) the crew with no Moot reports the defaults" "False Defaulted" \
+  "$(condition_of "$NOMOOT_NS" crew "$DEFAULT_CREW" Moot status) $(condition_of "$NOMOOT_NS" crew "$DEFAULT_CREW" Moot reason)"
+expect "(f) the Moot reports its door address" "http://moot-door.${NS}.svc.cluster.local" \
+  "$(kubectl -n "$NS" get moot moot -o jsonpath='{.status.doorAddress}')"
 
 echo
 if [ "$failures" -eq 0 ]; then echo "two-person test: all assertions passed"; else echo "two-person test: $failures failed"; exit 1; fi
