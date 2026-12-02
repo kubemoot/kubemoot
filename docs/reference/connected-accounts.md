@@ -126,7 +126,7 @@ A crew that declares a name missing from this list reports `UnregisteredAccount`
 
 ## Who may ask: the `connectedAccount` rule
 
-A crew whose `spec.discussion.access.askers` is `connectedAccount: <name>` admits a person only while they hold a live connection to that
+A crew whose `spec.door.access.askers` is `connectedAccount: <name>` admits a person only while they hold a live connection to that
 account for this crew. The crew's gateway asks the liaison's account broker, which the operator configures (the broker's address, and a
 projected ServiceAccount token made for the broker alone) when the install has connected accounts on. A gateway with no broker, and a broker that does not
 answer, refuse. The rule needs `hashKeySecretRef` and a trusted hop, like every askers rule other than `kubernetesRBAC`.

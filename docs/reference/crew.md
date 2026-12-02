@@ -157,7 +157,24 @@ Facts are kept alive by use and aged out when abandoned:
 | `personScope.enabled` | bool | `false` | Keep facts about the people the crew talks to. Off keeps nothing about a person and deletes what was kept |
 | `personScope.retention` | duration | `30d` | How long a person's fact is kept after it was last written; finite, at most `5y` |
 
-## Access
+## Narrowing who may ask a crew
+
+Who may ask, how callers sign in, the connected accounts and the network rules are the namespace's, declared once on its [Moot](../moot/) (`spec.door`). `spec.discussion.access`, `spec.discussion.identity`, `spec.connectedAccounts` and `spec.network` are no longer fields of a Crew: the API server refuses a Crew that sets one, with a message that names where it went.
+
+A crew may narrow who may ask it with `spec.discussion.restrictTo`, and never widen it:
+
+```yaml
+spec:
+  discussion:
+    restrictTo:
+      issuerGroups: [staff]     # or connectedAccount: <name>; exactly one
+```
+
+The door asks the Moot's rule first and this rule second, and admits a person only when both say yes. A person the Moot refuses stays refused whatever this names, and an anonymous caller never passes a restriction. It applies to people the door signs in (an OIDC token, a trusted hop, a service token); a Kubernetes token is admitted by RBAC `get` on this Crew, which an administrator grants per crew. The `Restriction` condition says `Narrows`, or `OutsideMoot` when it names a group the Moot's rule never admits, or `NoMoot` when the namespace has no Moot to apply it.
+
+## Access (moved to the Moot)
+
+The sections below describe the fields that now sit under the Moot's `spec.door`.
 
 `spec.discussion.access` says who may call the crew's discussion gateway. Identity is required by default: left out or empty, the gateway refuses every caller that does not present a verified identity (a Kubernetes token checked with a TokenReview, an OIDC ID token, or a declared service token), and each conversation belongs to the caller who started it. To accept callers with no token, set `allowAnonymous: true`; the Crew then says so with the `Authentication` condition set to `False` with reason `Anonymous`. The condition never affects `Ready`.
 

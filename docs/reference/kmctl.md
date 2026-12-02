@@ -848,7 +848,7 @@ resource that were refused.
 ### Who kmctl is at the gateway
 
 Your kubeconfig's bearer token goes with every request to the gateway, so a crew that
-sets `spec.discussion.access` knows who is asking and keeps each conversation for the
+sets `spec.door.access` knows who is asking and keeps each conversation for the
 caller that started it. A crew that sets nothing requires this token and refuses a call without one; a crew that sets `allowAnonymous: true` also accepts a call with none. A kubeconfig that signs in with a client certificate (a kind cluster's) has no bearer token, so name a ServiceAccount with `--token-service-account`, or let the crew allow anonymous callers.
 `kmctl` never prints it. See [Who is asking](../../concepts/who-is-asking/).
 
@@ -858,7 +858,7 @@ apply to every `kmctl conversation` command:
 | Flag | Default | Description |
 |---|---|---|
 | `--token-service-account NAMESPACE/NAME` | | A ServiceAccount to mint a ten-minute token for. It wins over the kubeconfig's token. You need `create` on `serviceaccounts/token`; the Kubernetes audit log records who asked |
-| `--token-audience AUDIENCE` | | Audience of the minted token (repeatable, or comma-separated). Use it when the crew declares `spec.discussion.access.tokenAudiences`. A kubeconfig token cannot carry an audience |
+| `--token-audience AUDIENCE` | | Audience of the minted token (repeatable, or comma-separated). Use it when the crew declares `spec.door.access.tokenAudiences`. A kubeconfig token cannot carry an audience |
 | `--reason TEXT` | | Why you read or act on another caller's conversation, sent as the `Kubemoot-Access-Reason` header and audited by the gateway; 1 to 200 characters |
 
 ```bash

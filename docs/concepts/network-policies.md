@@ -46,7 +46,7 @@ operator wants, the operator reports an error and leaves it alone.
 | Each MCPServer with a pod | `km-mcp-<name>-ingress` | Only the crew's gateway and the operator reach the server, on its port (the bridge port for a stdio server). A shared server in the operator namespace admits the gateway of every namespace that holds a `Crew`. |
 | Each MCPGateway | the `<gateway>-admin` policy (created for every gateway, with the flag on or off) | The tool port admits the crew's namespace, the operator, and the metrics scraper when the chart names one, instead of every pod. The admin port stays operator only. |
 | Each MCPGateway that fronts an external MCPServer (`spec.externalEndpoint`) | `km-gateway-<name>-egress`, and on Cilium the same name with `-fqdn` | Outbound rules derived from the external servers, described in [A gateway's outbound traffic](#a-gateways-outbound-traffic). |
-| Each Crew with a discussion gateway | `km-crew-<crew>-gateway-ingress`, and on Cilium `km-crew-<crew>-gateway-entities` | Callers from outside the namespace reach the gateway on port 8080: the namespaces in `spec.network.allowedIngress`, the Gateway API proxy, and the API server's service proxy used by `kubectl ask`. kmctl reaches the gateway by a port-forward through the kubelet and needs no entry here. |
+| Each Crew with a discussion gateway | `km-crew-<crew>-gateway-ingress`, and on Cilium `km-crew-<crew>-gateway-entities` | Callers from outside the namespace reach the gateway on port 8080: the namespaces in `spec.door.network.allowedIngress`, the Gateway API proxy, and the API server's service proxy used by `kubectl ask`. kmctl reaches the gateway by a port-forward through the kubelet and needs no entry here. |
 | Each MCPServer or Agent with `spec.egress` | `km-mcp-<name>-egress` or `km-agent-<name>-egress`, and on Cilium the same name with `-fqdn` | Outbound rules, described below. |
 
 An MCPServer with `externalEndpoint` has no pod and gets no policy.
@@ -114,7 +114,7 @@ starts. A cluster that does not enforce `NetworkPolicy` is unaffected.
 create, such as a web server that fronts the crew. Those pods need their own allow policy
 for the callers they expect. The pods of the namespace can reach each other through
 `km-crew-internal`, but a caller from another namespace, or from the Gateway API proxy,
-needs a policy you write (or, for a crew's discussion gateway, `spec.network.allowedIngress`).
+needs a policy you write (or, for a crew's discussion gateway, `spec.door.network.allowedIngress`).
 
 Probes from the kubelet come from the node. Most CNIs, including Cilium, always allow them.
 A CNI that blocks node-to-pod traffic needs a rule for the node, which Kubemoot does not

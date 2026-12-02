@@ -64,7 +64,7 @@ polls simply runs in the background until the answer is in.
 
 ## Knowing who is asking
 
-By default the liaison accepts every caller that presents the shared token (or any caller, when no token is set) and every ticket is readable by whoever holds its id, as before. A crew's own door still requires a verified identity by default, so a crew the liaison reaches with only a shared token must set `spec.discussion.access.allowAnonymous: true` or list the liaison as a trusted hop. With `liaison.auth.kubernetesTokens: true` in the chart, the liaison also checks Kubernetes bearer tokens with a TokenReview, so a caller is a principal and not just a holder of the shared secret:
+By default the liaison accepts every caller that presents the shared token (or any caller, when no token is set) and every ticket is readable by whoever holds its id, as before. A crew's own door still requires a verified identity by default, so a crew the liaison reaches with only a shared token must set `spec.door.access.allowAnonymous: true` or list the liaison as a trusted hop. With `liaison.auth.kubernetesTokens: true` in the chart, the liaison also checks Kubernetes bearer tokens with a TokenReview, so a caller is a principal and not just a holder of the shared secret:
 
 - The caller's token is passed to the crew's discussion gateway on the question and on the stream, so the gateway, not the liaison, decides what that caller may see. The liaison's shared token is never passed on, and a caller who presents it is anonymous.
 - A ticket belongs to the caller who asked. `get_answer` and a retry through `ask` answer only for the same principal; another caller gets "unknown or expired ticket".
@@ -92,13 +92,13 @@ The chart can also let the liaison accept a person's own token from a service, s
 
 | Chart value | Default | Meaning |
 |-------------|---------|---------|
-| `liaison.auth.serviceTokens` | `[]` | The services whose acceptance of a bearer token proves who the person is. The same list and keys as a Crew's `spec.discussion.access.serviceTokens` (`name`, `verifyURL`, `subjectClaim`, `audiences`, `maxCacheSeconds`, `passToTools`, `authorize`, `subjects`). It is rendered into `ACCESS_SERVICE_TOKENS` |
+| `liaison.auth.serviceTokens` | `[]` | The services whose acceptance of a bearer token proves who the person is. The same list and keys as a Crew's `spec.door.access.serviceTokens` (`name`, `verifyURL`, `subjectClaim`, `audiences`, `maxCacheSeconds`, `passToTools`, `authorize`, `subjects`). It is rendered into `ACCESS_SERVICE_TOKENS` |
 | `liaison.auth.hashKeySecret.name` | empty | A Secret in the release namespace that you create. Required once `serviceTokens` is set; the chart refuses to render without it |
 | `liaison.auth.hashKeySecret.key` | `hash-key` | The key that holds the install's hash key. It must be the same value as the Secret each crew names in `hashKeySecretRef` |
 
 The liaison is one process for every crew, so its list belongs to the whole liaison. A crew whose gateway does not list the same service refuses the token with 401, and the question fails with that message. Turning the list on also turns on enforcement (`ACCESS_ENFORCE`); Kubernetes token review stays as `liaison.auth.kubernetesTokens` sets it.
 
-The liaison and the gateway are two doors to one crew and share one definition of who is asking (see [Who is asking](../../concepts/who-is-asking/)). Turn on `spec.discussion.access` on the crew as well: a crew that verifies callers refuses the liaison's questions when the liaison sends no token.
+The liaison and the gateway are two doors to one crew and share one definition of who is asking (see [Who is asking](../../concepts/who-is-asking/)). Turn on `spec.door.access` on the crew as well: a crew that verifies callers refuses the liaison's questions when the liaison sends no token.
 
 ## Connecting outside accounts
 

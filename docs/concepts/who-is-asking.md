@@ -4,7 +4,7 @@ weight: 9
 description: How a crew's doors verify the caller, what a principal is, and what stays open by default.
 ---
 
-A crew answers only callers who present a verified identity, until its installer says otherwise. A crew that declares nothing in `spec.discussion.access` refuses every caller that does not present a Kubernetes token, an OpenID Connect ID token or a declared service token. To accept callers with no token, an installer sets `allowAnonymous: true` on purpose, and the crew then says so in its `Authentication` condition. This page describes the seam through which a crew learns who is asking, and the verifiers behind it that exist today.
+A namespace's door answers only callers who present a verified identity, until its installer says otherwise. The rule is the [Moot's](../../reference/moot/): a namespace with no Moot, or a Moot that declares nothing in `spec.door.access`, refuses every caller that does not present a Kubernetes token, an OpenID Connect ID token or a declared service token. To accept callers with no token, an installer sets `allowAnonymous: true` on purpose, and the crew then says so in its `Authentication` condition. This page describes the seam through which a crew learns who is asking, and the verifiers behind it that exist today.
 
 ## Two audiences
 
@@ -19,12 +19,12 @@ Both doors of a crew, the discussion gateway and the [crew liaison](../../integr
 
 | Verifier | Credential | Status |
 |----------|------------|--------|
-| Anonymous | none | Off by default. A crew accepts a caller with no credential only when `spec.discussion.access.allowAnonymous` is `true`; a credential that is present and not valid is still refused |
-| Kubernetes token | `Authorization: Bearer <token>` checked with a TokenReview | Built; on by default, off only with `spec.discussion.access.tokenReview: false` |
+| Anonymous | none | Off by default. A crew accepts a caller with no credential only when `spec.door.access.allowAnonymous` is `true`; a credential that is present and not valid is still refused |
+| Kubernetes token | `Authorization: Bearer <token>` checked with a TokenReview | Built; on by default, off only with `spec.door.access.tokenReview: false` |
 | Service token | `Authorization: Bearer <token>`, a person's own token for a service the crew trusts, accepted when that service accepts it | Built; off unless `ACCESS_SERVICE_TOKENS` is set |
 | OIDC sign-in through oauth2-proxy | The dashboard only: the person's ID token as `Authorization: Bearer` from the sign-in proxy, checked with a TokenReview | Built; off unless `auth.oidc.enabled`; see [people with an identity provider](#people-with-an-identity-provider) |
-| OIDC ID token | `Authorization: Bearer <ID token>`, a person's sign-in at an identity provider you bring | Built; off unless `spec.discussion.access.oidc` names an issuer; see [people who sign in at an identity provider](#people-who-sign-in-at-an-identity-provider) |
-| Trusted hop, JWT | `Authorization: Bearer <assertion>`, a short signed assertion of the person from a door the crew lists | Built; off unless `spec.discussion.access.trustedHops` lists a door; see [a door that signs people in](#a-door-that-signs-people-in) |
+| OIDC ID token | `Authorization: Bearer <ID token>`, a person's sign-in at an identity provider you bring | Built; off unless `spec.door.access.oidc` names an issuer; see [people who sign in at an identity provider](#people-who-sign-in-at-an-identity-provider) |
+| Trusted hop, JWT | `Authorization: Bearer <assertion>`, a short signed assertion of the person from a door the crew lists | Built; off unless `spec.door.access.trustedHops` lists a door; see [a door that signs people in](#a-door-that-signs-people-in) |
 | Trusted hop from an adopted gateway, mutual TLS | the gateway's client certificate | Planned: one more verifier behind the same seam |
 
 Identity is never read from a request body, a header a client can set, or the text of a question. A `principal` a client puts in a request body is ignored; the gateway sets it.
@@ -71,7 +71,7 @@ The API server must trust the same issuer: it needs the `--oidc-issuer-url`, `--
 
 A crew can verify the person itself, with any OpenID Connect provider an install already has or brings. Kubemoot ships no identity provider and holds no password: the provider signs the person in, the client sends the person's ID token as `Authorization: Bearer`, and the crew's door checks it. This is the seam; the provider behind it can be Dex, Keycloak, a hosted service or the one a company already runs.
 
-`spec.discussion.access.oidc` names the issuer ([Crew reference](../../reference/crew/#a-persons-sign-in-at-an-openid-connect-provider)): its URL, the audience (the client id the token must be issued for), the claim that names the person and, optionally, the claim that lists groups and a CA bundle for an issuer with a private certificate authority.
+`spec.door.access.oidc` names the issuer ([Crew reference](../../reference/crew/#a-persons-sign-in-at-an-openid-connect-provider)): its URL, the audience (the client id the token must be issued for), the claim that names the person and, optionally, the claim that lists groups and a CA bundle for an issuer with a private certificate authority.
 
 **What the door checks.** The door reads the issuer's discovery document and its signing keys over HTTPS (trusting the CA bundle you give it as well as the system's roots), then accepts a token only when all of these hold:
 
@@ -88,7 +88,7 @@ The person is then the same kind of principal a service token produces: a `subsc
 
 ## Identity is required by default
 
-A Crew whose `spec.discussion.access` is absent or empty behaves as if it named `tokenReview: true` and `allowAnonymous: false`: the discussion gateway refuses (401) every request that carries no verified identity, and requires `get` on the Crew of every caller it accepts. The Crew's `Authentication` condition says which callers the door accepts:
+A Crew whose `spec.door.access` is absent or empty behaves as if it named `tokenReview: true` and `allowAnonymous: false`: the discussion gateway refuses (401) every request that carries no verified identity, and requires `get` on the Crew of every caller it accepts. The Crew's `Authentication` condition says which callers the door accepts:
 
 | Condition | When | Says |
 |-----------|------|------|
@@ -178,12 +178,12 @@ door's key, not the person's token.
   60 seconds. A gateway refuses an assertion that is expired (its minute is exact, not extended), is for another
   crew, is signed by a key the Crew does not list, names a user or group that starts with `system:`, or lives longer
   than 60 seconds. Within its minute an assertion can be shown again: it is one person's, for one crew.
-- **The crew lists the door.** `spec.discussion.access.trustedHops` names the door and holds its public keys, as PEM
+- **The crew lists the door.** `spec.door.access.trustedHops` names the door and holds its public keys, as PEM
   ([Crew reference](../../reference/crew/#a-door-that-signs-people-in)). The operator gives the gateway the list and
   this crew's audience. Listing two keys lets a key rotate. A crew that lists no door refuses an assertion like any
   token it does not know.
 - **The door checks too.** The liaison refuses to sign for a person a gateway would refuse (a name that starts with `system:`, more than 64 groups, a name over 256 characters) and answers the question with an error, rather than sending it with no credential.
-- **The crew decides who may ask.** The door proves who is asking; it does not say who may. `spec.discussion.access.askers`
+- **The crew decides who may ask.** The door proves who is asking; it does not say who may. `spec.door.access.askers`
   holds the crew's own rule, one of five kinds, so different crews can decide differently
   ([Crew reference](../../reference/crew/#a-door-that-signs-people-in)). Only the `kubernetesRBAC` kind treats the person as
   a Kubernetes user: the gateway asks the API server, with a SubjectAccessReview on the asserted user and groups, whether
@@ -214,7 +214,7 @@ Everything a verifier does is bounded:
 - **The token stays out of sight.** The verifier does not log it, trace it, put it in an error, or send it on the bus. The verified identity holds it in memory with a redacting type, so printing or marshalling the identity shows `[redacted]`. A tool that must call the service as the person receives it from the door that verified it, for the length of the turn only: the discussion gateway keeps it in memory and lends it to the crew's MCP gateway ([how](../conversations-turns-and-threads/#keeping-a-persons-own-token-for-the-turn)).
 - **A claim that is not there refuses.** The subject comes from a payload claim you name (for example `upstream_claims.sub`). If the claim is missing, not a string, empty or longer than 256 bytes, the token is refused.
 
-The configuration is two environment variables on a crew's discussion gateway and on the liaison. Both are off until set; a door with neither behaves exactly as before. The operator writes them for a crew from `spec.discussion.access.serviceTokens` and `hashKeySecretRef` ([Crew reference](../../reference/crew/#a-persons-own-token-from-a-service)); the operator chart writes them for the liaison from `liaison.auth.serviceTokens` and `liaison.auth.hashKeySecret` ([Crew liaison](../../integrations/crew-liaison/#knowing-who-is-asking)).
+The configuration is two environment variables on a crew's discussion gateway and on the liaison. Both are off until set; a door with neither behaves exactly as before. The operator writes them for a crew from `spec.door.access.serviceTokens` and `hashKeySecretRef` ([Crew reference](../../reference/crew/#a-persons-own-token-from-a-service)); the operator chart writes them for the liaison from `liaison.auth.serviceTokens` and `liaison.auth.hashKeySecret` ([Crew liaison](../../integrations/crew-liaison/#knowing-who-is-asking)).
 
 | Variable | Value |
 |----------|-------|

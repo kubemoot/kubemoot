@@ -350,7 +350,7 @@ same permission (`services/proxy` in the crew's namespace).
 
 ### Who owns a conversation
 
-A crew whose gateway [verifies callers](../who-is-asking/) (`spec.discussion.access`) gives each conversation an owner: the principal that asked its first question. The gateway records it in the conversations bucket, under `own.<namespace>.<crew>.<conversationId>`, next to the conversation's history and under the same retention: the record is rewritten with every question and removed by the crew's cleanup when the history is. It holds the owner's pseudonymous id and kind, never a username, an email address or a token.
+A crew whose gateway [verifies callers](../who-is-asking/) (`spec.door.access`) gives each conversation an owner: the principal that asked its first question. The gateway records it in the conversations bucket, under `own.<namespace>.<crew>.<conversationId>`, next to the conversation's history and under the same retention: the record is rewritten with every question and removed by the crew's cleanup when the history is. It holds the owner's pseudonymous id and kind, never a username, an email address or a token.
 
 | Operation | The owner | An operator | Anyone else |
 |-----------|-----------|-------------|-------------|
