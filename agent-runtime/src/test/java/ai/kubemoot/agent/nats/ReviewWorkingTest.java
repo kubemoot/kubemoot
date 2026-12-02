@@ -168,7 +168,7 @@ class ReviewWorkingTest {
         var conn = mock(Connection.class);
         var store = mock(ObjectStore.class);
         var info = mock(ObjectInfo.class);
-        when(conn.objectStore(DiscussionArtifacts.WORKSPACE_BUCKET)).thenReturn(store);
+        when(conn.objectStore("kubemoot_workspace_crew")).thenReturn(store);
         when(store.getInfo("ns/crew/t1/a/001-run.call")).thenReturn(info);
         when(info.isDeleted()).thenReturn(false);
         when(info.getSize()).thenReturn(7L);
@@ -177,7 +177,7 @@ class ReviewWorkingTest {
             return info;
         }).when(store).get(eq("ns/crew/t1/a/001-run.call"), any(java.io.OutputStream.class));
 
-        String shown = ReviewWorking.of(conn, "ns/crew/t1/").forFinding(LINE);
+        String shown = ReviewWorking.of(conn, "kubemoot_workspace_crew", "ns/crew/t1/").forFinding(LINE);
 
         assertTrue(shown.contains("[WORKING of a/001-run]\nprint()\n[OUTPUT of a/001-run]\n"
                 + ReviewWorking.OUTPUT_UNAVAILABLE), shown);
@@ -208,7 +208,7 @@ class ReviewWorkingTest {
         var conn = mock(Connection.class);
         var store = mock(ObjectStore.class);
         var info = mock(ObjectInfo.class);
-        when(conn.objectStore(DiscussionArtifacts.WORKSPACE_BUCKET)).thenReturn(store);
+        when(conn.objectStore("kubemoot_workspace_crew")).thenReturn(store);
         when(store.getInfo(any())).thenReturn(info);
         when(info.isDeleted()).thenReturn(false);
         doAnswer(call -> {
@@ -216,7 +216,7 @@ class ReviewWorkingTest {
             return info;
         }).when(store).get(any(), any(java.io.OutputStream.class));
 
-        String shown = ReviewWorking.of(conn, "ns/crew/t1/", () -> true).forFinding(LINE);
+        String shown = ReviewWorking.of(conn, "kubemoot_workspace_crew", "ns/crew/t1/", () -> true).forFinding(LINE);
 
         assertTrue(shown.contains(ReviewWorking.WORKING_UNAVAILABLE), shown);
         assertTrue(shown.contains(ReviewWorking.OUTPUT_UNAVAILABLE), shown);
@@ -226,10 +226,10 @@ class ReviewWorkingTest {
     void onlyKeysOfThisThreadAreRead() throws Exception {
         var conn = mock(Connection.class);
         var store = mock(ObjectStore.class);
-        when(conn.objectStore(DiscussionArtifacts.WORKSPACE_BUCKET)).thenReturn(store);
+        when(conn.objectStore("kubemoot_workspace_crew")).thenReturn(store);
         when(store.getInfo(any())).thenReturn(null);
 
-        ReviewWorking.of(conn, "ns/crew/t1/").forFinding(
+        ReviewWorking.of(conn, "kubemoot_workspace_crew", "ns/crew/t1/").forFinding(
                 LINE + " [CALL key=../t2/b/001-run tool=run call=../t2/b/001-run.call] [CALL key=/ns/crew/t3/c/001-run tool=run]");
 
         var asked = org.mockito.ArgumentCaptor.forClass(String.class);

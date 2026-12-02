@@ -36,6 +36,8 @@ import java.util.StringJoiner;
  *   <li>{@code NATS_URL} - NATS server URL</li>
  *   <li>{@code KUBEMOOT_NATS_KV_BUCKET} - KV bucket name</li>
  *   <li>{@code KUBEMOOT_NATS_KV_KEY} - Key within the bucket</li>
+ *   <li>{@code NATS_CREDS_FILE} and {@code NATS_INBOX_PREFIX} - the Job's own user and reply prefix; the
+ *   user may read this one bucket and nothing else</li>
  * </ul>
  */
 @Component
@@ -65,8 +67,7 @@ public class NatsKVSourceLoader implements SourceLoader {
 
         logger.info("Reading from NATS KV: bucket={}, key={}, url={}", bucket, key, natsUrl);
 
-        try (Connection nc = Nats.connect(NatsConnectionSettings.fromEnvironment(System::getenv)
-                .configure(new Options.Builder().server(natsUrl)).build())) {
+        try (Connection nc = Nats.connect(connectionOptions(natsUrl, System::getenv))) {
             KeyValue kv = nc.keyValue(bucket);
             byte[] value = kv.get(key).getValue();
 
@@ -91,6 +92,15 @@ public class NatsKVSourceLoader implements SourceLoader {
         } catch (Exception e) {
             throw new IllegalStateException("Failed to read from NATS KV bucket=" + bucket + " key=" + key, e);
         }
+    }
+
+    /**
+     * The connection the indexing Job makes: the URL, the CA bundle, and the Job's own user
+     * ({@code NATS_CREDS_FILE}: read of the one bucket the RAGSource names) with its own reply prefix
+     * ({@code NATS_INBOX_PREFIX}), read the way every Kubemoot component reads them.
+     */
+    static Options connectionOptions(String natsUrl, java.util.function.Function<String, String> getenv) {
+        return NatsConnectionSettings.fromEnvironment(getenv).configure(new Options.Builder().server(natsUrl)).build();
     }
 
     /**

@@ -87,9 +87,9 @@ class NatsKvConsumerNamesIT {
     };
 
     private static ai.kubemoot.agent.modelserver.NatsCapacityWatch capacityWatch(Connection c) {
-        var server = org.mockito.Mockito.mock(NatsConnectionProvider.class);
-        org.mockito.Mockito.when(server.getConnection()).thenReturn(c);
-        return new ai.kubemoot.agent.modelserver.NatsCapacityWatch(server);
+        var link = org.mockito.Mockito.mock(NatsLink.class);
+        org.mockito.Mockito.when(link.getConnection()).thenReturn(c);
+        return new ai.kubemoot.agent.modelserver.NatsCapacityWatch(link);
     }
 
     @Test

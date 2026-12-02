@@ -56,6 +56,9 @@ class NatsCallArtifactStoreIT {
         url = "nats://127.0.0.1:" + port;
         for (int i = 0; i < 50; i++) {
             try (Connection c = Nats.connect(url)) {
+                // The operator creates every crew's workspace; the agent never does.
+                c.objectStoreManagement().create(io.nats.client.api.ObjectStoreConfiguration
+                        .builder(SCOPE.workspaceBucket()).storageType(io.nats.client.api.StorageType.File).build());
                 return;
             } catch (Exception e) {
                 if (server.waitFor(100, TimeUnit.MILLISECONDS)) {
@@ -81,7 +84,7 @@ class NatsCallArtifactStoreIT {
 
     private static byte[] read(Connection conn, String key) throws Exception {
         var out = new ByteArrayOutputStream();
-        conn.objectStore(DiscussionArtifacts.WORKSPACE_BUCKET).get(key, out);
+        conn.objectStore(SCOPE.workspaceBucket()).get(key, out);
         return out.toByteArray();
     }
 
@@ -115,7 +118,7 @@ class NatsCallArtifactStoreIT {
             assertTrue(store.put("t1", "k8s-workloads", "pods_list", key, body, headers));
 
             assertEquals(new String(body, StandardCharsets.UTF_8), new String(read(conn, key), StandardCharsets.UTF_8));
-            var info = conn.objectStore(DiscussionArtifacts.WORKSPACE_BUCKET).getInfo(key);
+            var info = conn.objectStore(SCOPE.workspaceBucket()).getInfo(key);
             assertEquals("pods_list", info.getHeaders().getFirst(CallHeaders.TOOL_NAME));
             assertEquals("2", info.getHeaders().getFirst(CallHeaders.ROWS));
             assertEquals("application/json", info.getHeaders().getFirst(CallHeaders.CONTENT_TYPE));
@@ -123,10 +126,10 @@ class NatsCallArtifactStoreIT {
                     "a line break in a value is encoded, so the value reads back as written");
             assertEquals("{\"a\":\n\"b\"}", HeaderValue.decode(info.getHeaders().getFirst(CallHeaders.TOOL_CALL_ARGUMENTS)));
             // The wire form other clients (workspace-access, in Go) read: headers as name -> list of values.
-            String metaSubject = "$O." + DiscussionArtifacts.WORKSPACE_BUCKET + ".M."
+            String metaSubject = "$O." + SCOPE.workspaceBucket() + ".M."
                     + java.util.Base64.getUrlEncoder().encodeToString(key.getBytes(StandardCharsets.UTF_8));
             String rawMeta = new String(conn.jetStreamManagement()
-                    .getLastMessage("OBJ_" + DiscussionArtifacts.WORKSPACE_BUCKET, metaSubject).getData(), StandardCharsets.UTF_8);
+                    .getLastMessage("OBJ_" + SCOPE.workspaceBucket(), metaSubject).getData(), StandardCharsets.UTF_8);
             assertTrue(rawMeta.contains("\"gen_ai.tool.name\":[\"pods_list\"]"), rawMeta);
             String reference = references.poll(5, TimeUnit.SECONDS);
             assertTrue(reference != null && reference.contains("\"key\":\"" + key + "\"")
@@ -156,11 +159,11 @@ class NatsCallArtifactStoreIT {
             assertTrue(store.put("t-utf8", "k8s-workloads", "pods_list", key,
                     "[1]".getBytes(StandardCharsets.UTF_8), headers), "a non-ASCII argument does not fail the write");
 
-            var catalog = ThreadCatalog.load(conn, store.threadPrefix("t-utf8"));
+            var catalog = ThreadCatalog.load(conn, SCOPE.workspaceBucket(), store.threadPrefix("t-utf8"));
             assertEquals(1, catalog.calls());
             String line = catalog.callLine(catalog.entries().get(0));
             assertTrue(line.contains("caf\u00e9 \u65e5\u672c \ud83d\ude80 100%"), line);
-            conn.objectStore(DiscussionArtifacts.WORKSPACE_BUCKET).delete(key);
+            conn.objectStore(SCOPE.workspaceBucket()).delete(key);
         }
     }
 

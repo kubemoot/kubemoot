@@ -81,6 +81,65 @@ class DiscussionSubscriberTest {
                 any(MessageHandler.class), eq(false), any(PushSubscribeOptions.class));
     }
 
+    private static io.nats.client.Message messageWithReply(String reply) {
+        var msg = mock(io.nats.client.Message.class);
+        when(msg.getReplyTo()).thenReturn(reply);
+        when(msg.getSubject()).thenReturn("kubemoot.discuss.ns-a.crew-x.broadcast.t1");
+        when(msg.getData()).thenReturn("{}".getBytes());
+        return msg;
+    }
+
+    @Test
+    void trySubscribe_jetStreamPath_bindsTheCrewsDurableConsumerByNameAndDropsAForgedDelivery() throws Exception {
+        var natsProvider = mock(NatsConnectionProvider.class);
+        var conn = mock(Connection.class);
+        var jetStream = mock(JetStream.class);
+        when(natsProvider.getConnection()).thenReturn(conn);
+        when(natsProvider.scope()).thenReturn(CrewScope.of("ns-a", "crew-x"));
+        when(conn.createDispatcher()).thenReturn(mock(Dispatcher.class));
+        when(conn.jetStream()).thenReturn(jetStream);
+        var opts = org.mockito.ArgumentCaptor.forClass(PushSubscribeOptions.class);
+        var handler = org.mockito.ArgumentCaptor.forClass(MessageHandler.class);
+        when(jetStream.subscribe(anyString(), any(Dispatcher.class), handler.capture(), eq(false), opts.capture()))
+                .thenReturn(mock(JetStreamSubscription.class));
+
+        assertTrue(createSubscriber("agent-ns-a-crew-x-test-agent", "kubernetes", natsProvider).trySubscribe());
+
+        assertEquals("KUBEMOOT_DISCUSS_crew-x", opts.getValue().getStream(), "the stream is named, never looked up");
+        assertEquals("agent-ns-a-crew-x-test-agent", opts.getValue().getDurable());
+        assertTrue(opts.getValue().isBind(), "the consumer is bound, never created");
+
+        var forged = messageWithReply("$JS.ACK.KUBEMOOT_DISCUSS_crew-y.evil.1.1.1.1.0");
+        handler.getValue().onMessage(forged);
+        org.mockito.Mockito.verify(forged, org.mockito.Mockito.never()).getData();
+        org.mockito.Mockito.verify(forged, org.mockito.Mockito.never()).ack();
+
+        var own = messageWithReply("$JS.ACK.KUBEMOOT_DISCUSS_crew-x.agent-ns-a-crew-x-test-agent.1.1.1.1.0");
+        handler.getValue().onMessage(own);
+        org.mockito.Mockito.verify(own, org.mockito.Mockito.atLeastOnce()).getData();
+    }
+
+    @Test
+    void trySubscribe_dispatcherPath_dropsAMessageCarryingAStreamAckReply() throws Exception {
+        var natsProvider = mock(NatsConnectionProvider.class);
+        var conn = mock(Connection.class);
+        var dispatcher = mock(Dispatcher.class);
+        when(natsProvider.getConnection()).thenReturn(conn);
+        when(natsProvider.scope()).thenReturn(CrewScope.of("ns-a", "crew-x"));
+        when(conn.createDispatcher()).thenReturn(dispatcher);
+        var handler = org.mockito.ArgumentCaptor.forClass(MessageHandler.class);
+        when(dispatcher.subscribe(anyString(), handler.capture())).thenReturn(mock(Subscription.class));
+
+        assertTrue(createSubscriber(null, "kubernetes", natsProvider).trySubscribe());
+
+        for (MessageHandler h : handler.getAllValues()) {
+            var forged = messageWithReply("$JS.ACK.KUBEMOOT_DISCUSS_crew-y.evil.1.1.1.1.0");
+            h.onMessage(forged);
+            org.mockito.Mockito.verify(forged, org.mockito.Mockito.never()).getHeaders();
+        }
+        assertEquals(2, handler.getAllValues().size());
+    }
+
     @Test
     void trySubscribe_returnsNull_whenNoConnection() {
         var natsProvider = mock(NatsConnectionProvider.class);
@@ -258,7 +317,6 @@ class DiscussionSubscriberTest {
                 @Override public int evalGraceSeconds() { return 10; }
                 @Override public int conversationMaxTurns() { return 10; }
                 @Override public int conversationTtlMinutes() { return 1440; }
-                @Override public String conversationKvBucket() { return "kubemoot_conversations"; }
                 @Override public int resumePreFilterTopK() { return 5; }
             }; }
             @Override public Onboarding onboarding() { return new Onboarding() { @Override public boolean enabled() { return false; }
@@ -271,7 +329,6 @@ class DiscussionSubscriberTest {
             @Override public Heartbeat heartbeat() { return new Heartbeat() {
                 @Override public boolean enabled() { return true; }
                 @Override public int intervalSeconds() { return 60; }
-                @Override public String kvBucket() { return "kubemoot_agent_state"; }
             }; }
             @Override public Optional<List<RagSource>> ragSources() { return Optional.empty(); }
             @Override public Optional<List<McpServer>> mcpServers() { return Optional.empty(); }

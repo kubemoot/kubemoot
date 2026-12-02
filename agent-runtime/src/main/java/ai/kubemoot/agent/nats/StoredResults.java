@@ -110,12 +110,13 @@ final class StoredResults {
         if (conn == null) {
             return Source.empty();
         }
+        String bucket = natsProvider.scope().workspaceBucket();
         String prefix = DiscussionArtifacts.threadPrefix(natsProvider.scope(), threadId);
-        var calls = ThreadCatalog.load(conn, prefix).entries().stream().filter(e -> !e.error()).toList();
+        var calls = ThreadCatalog.load(conn, natsProvider.scope().workspaceBucket(), prefix).entries().stream().filter(e -> !e.error()).toList();
         OptionalLong window = chatService.simpleCallContextTokens();
         long stop = System.nanoTime() + DEADLINE_NANOS;
         BooleanSupplier timeUp = () -> System.nanoTime() - stop > 0;
-        return new Source(prefix, calls, (call, maxBytes) -> fetch(conn, call, maxBytes, timeUp),
+        return new Source(prefix, calls, (call, maxBytes) -> fetch(conn, bucket, call, maxBytes, timeUp),
                 DiscussionRoom.perResultChars(window), DiscussionRoom.perContributionChars(window),
                 Math.min(DiscussionRoom.chars(window), FALLBACK_TOTAL_CHARS_MAX), timeUp);
     }
@@ -126,12 +127,12 @@ final class StoredResults {
         return render(src.calls(), src.prefix(), src.reader(), src.perResult(), src.perAgent(), src.timeUp());
     }
 
-    private static Fetched fetch(Connection conn, ThreadCatalog.Entry call, int maxBytes, BooleanSupplier timeUp)
+    private static Fetched fetch(Connection conn, String bucket, ThreadCatalog.Entry call, int maxBytes, BooleanSupplier timeUp)
             throws InterruptedException {
         try {
-            var held = DiscussionArtifacts.storeHolding(conn, call.key());
+            var held = DiscussionArtifacts.storeHolding(conn, bucket, call.key());
             if (held == null) {
-                log.warn("Could not read stored result {}: no workspace bucket holds it", call.key());
+                log.warn("Could not read stored result {}: the workspace holds no live object under that key", call.key());
                 return null;
             }
             ObjectStore store = held.store();

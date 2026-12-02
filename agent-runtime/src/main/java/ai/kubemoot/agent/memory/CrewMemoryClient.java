@@ -66,8 +66,8 @@ public class CrewMemoryClient implements CrewMemory {
 
     private static final Logger log = LoggerFactory.getLogger(CrewMemoryClient.class);
 
-    /** Must match the bucket the operator's nats-streams-job creates. */
-    static final String MEMORY_BUCKET = "kubemoot_crew_memory";
+    /** Set once the agent has said it has no crew, so the warning is not repeated on every call. */
+    private final java.util.concurrent.atomic.AtomicBoolean warnedNoCrew = new java.util.concurrent.atomic.AtomicBoolean();
 
     // JSON field names for the stored fact value {value, learnedBy, learnedAt, usedAt}.
     private static final String F_VALUE = "value";
@@ -453,15 +453,16 @@ public class CrewMemoryClient implements CrewMemory {
         List<Fact> facts = new ArrayList<>();
         if (kv == null) return facts;
         long now = System.currentTimeMillis();
+        String bucketName = natsProvider.scope().memoryBucket();
         try {
-            for (String k : ai.kubemoot.agent.nats.KvKeys.list(natsProvider.getConnection(), MEMORY_BUCKET)) {
+            for (String k : ai.kubemoot.agent.nats.KvKeys.list(natsProvider.getConnection(), bucketName)) {
                 if (k.startsWith(prefix) && keep.test(k)) {
                     Fact f = readFact(kv, prefix, k, now, ttl);
                     if (f != null) facts.add(f);
                 }
             }
         } catch (Exception e) {
-            ai.kubemoot.agent.nats.KvKeys.warnReadFailure(log, MEMORY_BUCKET, "crew memory", e);
+            ai.kubemoot.agent.nats.KvKeys.warnReadFailure(log, bucketName, "crew memory", e);
         }
         return facts;
     }
@@ -533,9 +534,14 @@ public class CrewMemoryClient implements CrewMemory {
         Connection conn = natsProvider.getConnection();
         if (conn == null) return null;
         try {
-            return conn.keyValue(MEMORY_BUCKET);
+            return conn.keyValue(natsProvider.scope().memoryBucket());
+        } catch (IllegalStateException e) {
+            if (warnedNoCrew.compareAndSet(false, true)) {
+                log.warn("Crew memory is off: {}", e.getMessage());
+            }
+            return null;
         } catch (Exception e) {
-            log.debug("Crew-memory bucket {} unavailable: {}", MEMORY_BUCKET, LogContent.reason(e));
+            log.debug("Crew-memory bucket unavailable: {}", LogContent.reason(e));
             return null;
         }
     }

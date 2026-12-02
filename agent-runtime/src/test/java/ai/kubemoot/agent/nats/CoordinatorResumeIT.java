@@ -68,9 +68,9 @@ class CoordinatorResumeIT extends CoordinatorThreadTestBase {
 
     private static void createStreams(Connection c) throws Exception {
         var jsm = c.jetStreamManagement();
-        jsm.addStream(StreamConfiguration.builder().name("KUBEMOOT_DISCUSS").subjects("kubemoot.discuss.>")
+        jsm.addStream(StreamConfiguration.builder().name("KUBEMOOT_DISCUSS_crew").subjects("kubemoot.discuss.>")
                 .storageType(StorageType.File).build());
-        jsm.addStream(StreamConfiguration.builder().name(CrewScope.COORDINATOR_STREAM).subjects("kubemoot.coordinator.>")
+        jsm.addStream(StreamConfiguration.builder().name("KUBEMOOT_COORDINATOR_crew").subjects("kubemoot.coordinator.>")
                 .storageType(StorageType.File).build());
     }
 
@@ -129,7 +129,7 @@ class CoordinatorResumeIT extends CoordinatorThreadTestBase {
 
     private List<CoordinatorEvent> logged() {
         try {
-            return new NatsBusReader(natsProvider).readAll(CrewScope.COORDINATOR_STREAM, "kubemoot.coordinator.ns.crew.>")
+            return new NatsBusReader(natsProvider).readAll("KUBEMOOT_COORDINATOR_crew", "kubemoot.coordinator.ns.crew.>")
                     .stream().map(m -> CoordinatorEvent.parse(MAPPER, m.data())).toList();
         } catch (java.io.IOException e) {
             throw new IllegalStateException(e);
@@ -167,7 +167,7 @@ class CoordinatorResumeIT extends CoordinatorThreadTestBase {
         var events = logged();
         assertEquals(1, events.stream().filter(e -> e.type().equals("coordinator_resumed")).count());
         assertTrue(events.size() > eventsBeforeKill);
-        long answers = new NatsBusReader(natsProvider).readAll("KUBEMOOT_DISCUSS", "kubemoot.discuss.ns.crew.*." + THREAD)
+        long answers = new NatsBusReader(natsProvider).readAll("KUBEMOOT_DISCUSS_crew", "kubemoot.discuss.ns.crew.*." + THREAD)
                 .stream().map(m -> parse(m.data())).filter(m -> m.path("messageType").asText().equals("synthesis")
                         && m.path("agentName").asText().equals("coordinator")).map(m -> m.path("messageId").asText())
                 .distinct().count();

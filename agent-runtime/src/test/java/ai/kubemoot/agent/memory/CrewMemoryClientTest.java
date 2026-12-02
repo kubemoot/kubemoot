@@ -182,7 +182,7 @@ class CrewMemoryClientTest {
     private static CrewMemoryClient clientWithBucket(KeyValue kv, boolean verifyOnAdd) throws Exception {
         var nats = mock(NatsConnectionProvider.class);
         var conn = mock(Connection.class);
-        when(conn.keyValue("kubemoot_crew_memory")).thenReturn(kv);
+        when(conn.keyValue("kubemoot_crew_memory_homelab-pilot")).thenReturn(kv);
         when(nats.isAvailable()).thenReturn(true);
         when(nats.getConnection()).thenReturn(conn);
         when(nats.scope()).thenReturn(CrewScope.of("ns-a", "homelab-pilot"));

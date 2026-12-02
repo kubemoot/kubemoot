@@ -58,7 +58,7 @@ final class NatsBusReader implements BusReader {
         try {
             JetStreamSubscription sub = conn.jetStream().subscribe(filterSubject, options);
             try {
-                drain(sub, out);
+                drain(sub, stream, out);
             } finally {
                 sub.unsubscribe();
             }
@@ -71,14 +71,16 @@ final class NatsBusReader implements BusReader {
         return out;
     }
 
-    private static void drain(JetStreamSubscription sub, List<BusMessage> out) throws InterruptedException {
+    private static void drain(JetStreamSubscription sub, String stream, List<BusMessage> out) throws InterruptedException {
         Duration wait = FIRST_WAIT;
         Message message = sub.nextMessage(wait);
         while (message != null) {
-            var meta = message.metaData();
-            out.add(new BusMessage(meta.streamSequence(), message.getSubject(), message.getData()));
-            if (meta.pendingCount() == 0) {
-                return;
+            if (ProvenanceCheck.acceptFromStream(message, stream, "Bus reader")) {
+                var meta = message.metaData();
+                out.add(new BusMessage(meta.streamSequence(), message.getSubject(), message.getData()));
+                if (meta.pendingCount() == 0) {
+                    return;
+                }
             }
             wait = NEXT_WAIT;
             message = sub.nextMessage(wait);

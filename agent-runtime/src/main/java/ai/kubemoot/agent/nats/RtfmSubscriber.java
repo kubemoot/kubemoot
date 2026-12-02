@@ -88,6 +88,9 @@ public class RtfmSubscriber {
         String subject = NATS_ONBOARDING_PREFIX + "deployed";
         boolean subscribed = SubscribeRetry.onNewDispatcher(conn, "RTFM", dispatcher ->
                 dispatcher.subscribe(subject, msg -> {
+                    if (!ProvenanceCheck.acceptCore(msg, "RTFM")) {
+                        return;
+                    }
                     try {
                         handleDeploymentEvent(new String(msg.getData()));
                     } catch (Exception e) {

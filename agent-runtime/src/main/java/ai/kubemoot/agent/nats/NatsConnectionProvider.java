@@ -22,7 +22,7 @@ import java.util.concurrent.locks.ReentrantLock;
  * and DiscussionOrchestrator. Lazy connection with retry; no-op when NATS_URL is not set.
  */
 @ApplicationScoped
-public class NatsConnectionProvider implements NatsLink {
+public class NatsConnectionProvider {
 
     private static final Logger log = LoggerFactory.getLogger(NatsConnectionProvider.class);
     private static final int MAX_INITIAL_RETRIES = 5;
@@ -91,11 +91,29 @@ public class NatsConnectionProvider implements NatsLink {
         return scope;
     }
 
+    /**
+     * This agent's connection as a {@link NatsLink}, for the one placement object that uses it for what an
+     * agent may do on the bus: asking the operator to wake a model server ({@code kubemoot.server.model.>}).
+     * The cluster buckets are not reached through it; see {@link NoClusterBus}.
+     */
+    public NatsLink link() {
+        return new NatsLink() {
+            @Override
+            public boolean isAvailable() {
+                return NatsConnectionProvider.this.isAvailable();
+            }
+
+            @Override
+            public Connection getConnection() {
+                return NatsConnectionProvider.this.getConnection();
+            }
+        };
+    }
+
     public boolean isConfigured() {
         return !natsUrl.isEmpty();
     }
 
-    @Override
     public boolean isAvailable() {
         if (!isConfigured()) return false;
         var conn = getConnection();
@@ -108,7 +126,6 @@ public class NatsConnectionProvider implements NatsLink {
      * buffered publishes. A new connection is made only when there is none or the old
      * one is CLOSED, and a replaced connection is closed.
      */
-    @Override
     public Connection getConnection() {
         if (!isConfigured()) return null;
 

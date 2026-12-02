@@ -114,6 +114,9 @@ public class ServerSelector {
     /** The error from the last failed server-state read; null after a successful read. */
     private volatile String lastReadError;
 
+    /** Where the state documents come from; null reads the NATS bucket. */
+    private volatile StateDocuments documentSource;
+
     /**
      * Why the last {@link #readState} returned nothing, when it was a read error
      * rather than an empty bucket; empty when the last read succeeded.
@@ -206,8 +209,8 @@ public class ServerSelector {
         this.lifecycle.set(natsProvider == null ? null : new NatsModelLifecycle(natsProvider, objectMapper, null));
     }
 
-    /** Replaces the operator lifecycle requests; for tests. */
-    void useLifecycle(ModelLifecycle lifecycle) {
+    /** Replaces the way this selector asks the operator to wake and sleep models. */
+    public void useLifecycle(ModelLifecycle lifecycle) {
         this.lifecycle.set(lifecycle);
         noLifecycle.clear();
     }
@@ -1393,66 +1396,123 @@ public class ServerSelector {
      * up a server's endpoint by name when recording observed latency.
      */
     public List<ServerState> readState() {
-        CachedSnapshot cached = cache.get();
-        if (cached != null && cached.isFresh()) {
-            return cached.states();
-        }
-        Connection conn = natsProvider.isAvailable() ? natsProvider.getConnection() : null;
-        if (conn == null) {
-            lastReadError = "NATS unavailable";
-            return List.of();
-        }
-
-        try {
-            KeyValue kv = conn.keyValue(STATE_BUCKET);
-            List<ServerState> states = new ArrayList<>();
-            for (String key : ai.kubemoot.agent.nats.KvKeys.list(conn, STATE_BUCKET)) {
-                parseStateInto(kv, key, states);
-            }
-            lastReadError = null;
-            cache.set(new CachedSnapshot(states, Instant.now()));
-            return states;
-        } catch (Exception e) {
-            // NATS answered with an error: callers get no state (and fall back),
-            // but the failure is reported and kept apart from an empty bucket.
-            lastReadError = e.toString();
-            ai.kubemoot.agent.nats.KvKeys.warnReadFailure(log, STATE_BUCKET, "server state", e);
-            return List.of();
-        }
+        CachedSnapshot snapshot = snapshot();
+        return snapshot == null ? List.of() : snapshot.states();
     }
 
     /**
-     * Read, parse, and stale-filter a single KV entry, appending the resulting
-     * {@link ServerState} to {@code states} when it is fresh and readable.
-     * Unreadable entries are skipped (logged at debug). Pure extraction of the
-     * per-key body of {@link #readState}'s loop; behaviour is unchanged.
+     * The operator's server-state documents behind {@link #readState}, stale ones left out, from the
+     * same cached snapshot. The placement service hands these to the agents it places for, which
+     * hold no grant on the cluster bucket; they parse them with {@link #statesFrom}.
      */
-    private void parseStateInto(KeyValue kv, String key, List<ServerState> states) {
+    public List<JsonNode> readStateDocuments() {
+        CachedSnapshot snapshot = snapshot();
+        return snapshot == null ? List.of() : snapshot.documents();
+    }
+
+    /**
+     * Where the server-state documents come from when they are not read from the NATS bucket: an
+     * agent places through the placement service and holds no grant on the cluster bucket. A source
+     * that throws leaves the caller with no state, exactly like an unreachable bucket. Null restores
+     * the bucket.
+     */
+    public void useStateDocuments(StateDocuments source) {
+        this.documentSource = source;
+        cache.set(null);
+    }
+
+    /** A source of server-state documents. */
+    @FunctionalInterface
+    public interface StateDocuments {
+        /** The documents, as the operator publishes them; throws when they cannot be had. */
+        List<JsonNode> read() throws Exception;
+    }
+
+    /** The server states in {@code documents}: unreadable and stale ones are left out. */
+    public static List<ServerState> statesFrom(List<JsonNode> documents) {
+        List<ServerState> states = new ArrayList<>();
+        for (JsonNode doc : documents) {
+            parsedFresh(doc, "document").ifPresent(states::add);
+        }
+        return states;
+    }
+
+    private CachedSnapshot snapshot() {
+        CachedSnapshot cached = cache.get();
+        if (cached != null && cached.isFresh()) {
+            return cached;
+        }
         try {
-            var entry = kv.get(key);
-            if (entry == null || entry.getValue() == null) return;
-            // readTree + manual mapping, NOT readValue(.., ServerState.class):
-            // ServerState is a record, and Jackson record deserialisation
-            // fails SILENTLY in GraalVM native (the agents run native), which
-            // made readState return empty → JIT selection never engaged →
-            // every agent fell back to its static endpoint. See
-            // [[project_jit_native_deser_bug]]. readTree works in native.
-            ServerState ps = fromJson(objectMapper.readTree(entry.getValue()));
-            // Ignore STALE entries: a server whose lastProbedAt is far older
-            // than the operator's probe cycle is an orphan (e.g. a deleted
-            // ModelServer CR whose KV state was never reaped, or a test
-            // fixture). Ranking it pollutes placement - it adds a phantom GPU,
-            // splits residency/tickets across a duplicate endpoint, and feeds
-            // stale footprints. Observed 2026-06-12: a 25h-old
-            // "smoke-test-server" (no CR) duplicated the 5090 in the scheduler.
-            if (isStaleState(ps.lastProbedAt())) {
-                log.warn("Ignoring stale server state '{}' (lastProbedAt={} > {} old) - orphaned KV entry, no live ModelServer",
-                        ps.name(), ps.lastProbedAt(), STATE_STALE_AFTER);
-                return;
+            List<JsonNode> documents = documentSource == null ? readBucketDocuments() : documentSource.read();
+            List<JsonNode> fresh = new ArrayList<>();
+            List<ServerState> states = new ArrayList<>();
+            for (JsonNode doc : documents) {
+                parsedFresh(doc, doc.path("name").asText("?")).ifPresent(ps -> {
+                    states.add(ps);
+                    fresh.add(doc);
+                });
             }
-            states.add(ps);
+            lastReadError = null;
+            CachedSnapshot read = new CachedSnapshot(states, fresh, Instant.now());
+            cache.set(read);
+            return read;
+        } catch (NoStateSourceException e) {
+            lastReadError = e.getMessage();
+            return null;
         } catch (Exception e) {
-            log.debug("Skipping unreadable server state for key {}: {}", key, e.getMessage());
+            // The source answered with an error: callers get no state (and fall back), but the
+            // failure is reported and kept apart from an empty bucket.
+            lastReadError = e.toString();
+            ai.kubemoot.agent.nats.KvKeys.warnReadFailure(log, STATE_BUCKET, "server state", e);
+            return null;
+        }
+    }
+
+    private static final class NoStateSourceException extends Exception {
+        NoStateSourceException(String message) {
+            super(message);
+        }
+    }
+
+    private List<JsonNode> readBucketDocuments() throws Exception {
+        Connection conn = natsProvider.isAvailable() ? natsProvider.getConnection() : null;
+        if (conn == null) {
+            throw new NoStateSourceException("NATS unavailable");
+        }
+        KeyValue kv = conn.keyValue(STATE_BUCKET);
+        List<JsonNode> documents = new ArrayList<>();
+        for (String key : ai.kubemoot.agent.nats.KvKeys.list(conn, STATE_BUCKET)) {
+            try {
+                var entry = kv.get(key);
+                if (entry != null && entry.getValue() != null) {
+                    // readTree + manual mapping, NOT readValue(.., ServerState.class): ServerState is
+                    // a record, and Jackson record deserialisation fails SILENTLY in GraalVM native.
+                    documents.add(objectMapper.readTree(entry.getValue()));
+                }
+            } catch (Exception e) {
+                log.debug("Skipping unreadable server state for key {}: {}", key, e.getMessage());
+            }
+        }
+        return documents;
+    }
+
+    /**
+     * Parses one document and drops a stale one: a server whose lastProbedAt is far older than the
+     * operator's probe cycle is an orphan (a deleted ModelServer CR whose state was never reaped, or
+     * a test fixture), and ranking it adds a phantom GPU.
+     */
+    private static Optional<ServerState> parsedFresh(JsonNode doc, String label) {
+        try {
+            ServerState ps = fromJson(doc);
+            if (isStaleState(ps.lastProbedAt())) {
+                log.warn("Ignoring stale server state '{}' (lastProbedAt={} > {} old) - orphaned entry, no live ModelServer",
+                        ps.name(), ps.lastProbedAt(), STATE_STALE_AFTER);
+                return Optional.empty();
+            }
+            return Optional.of(ps);
+        } catch (Exception e) {
+            log.debug("Skipping unreadable server state {}: {}", label, e.getMessage());
+            return Optional.empty();
         }
     }
 
@@ -1609,7 +1669,11 @@ public class ServerSelector {
         cache.set(null);
     }
 
-    private record CachedSnapshot(List<ServerState> states, Instant fetchedAt) {
+    private record CachedSnapshot(List<ServerState> states, List<JsonNode> documents, Instant fetchedAt) {
+        CachedSnapshot(List<ServerState> states, Instant fetchedAt) {
+            this(states, List.of(), fetchedAt);
+        }
+
         boolean isFresh() {
             return Instant.now().isBefore(fetchedAt.plus(CACHE_TTL));
         }

@@ -201,6 +201,30 @@ class PlacementApiTest {
         assertEquals(200, api.take("thread-3", PlacementFixture.identity("planner-a")).getStatus());
     }
 
+    // ---- the picture of the servers ----
+
+    @Test
+    void theServerDocumentsAreTheOperatorsOwn() {
+        var docs = entity(api.servers());
+        assertEquals(1, docs.size());
+        assertEquals(SERVER, docs.get(0).path("name").asText());
+        assertTrue(docs.get(0).path("loadedModels").toString().contains(MODEL));
+    }
+
+    @Test
+    void noServerPublishedGivesAnEmptyList() {
+        PlacementFixture empty = new PlacementFixture();
+        assertEquals(0, entity(empty.resource.servers()).size());
+    }
+
+    @Test
+    void aStaleServerIsNotHandedOut() throws Exception {
+        f.state.kv.put("ghost", ("{\"name\":\"ghost\",\"endpoint\":\"http://g\",\"ready\":true,"
+                + "\"lastProbedAt\":\"2020-01-01T00:00:00Z\"}").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        f.selector.invalidateCache();
+        assertEquals(1, entity(api.servers()).size());
+    }
+
     // ---- waiting for capacity ----
 
     @Test

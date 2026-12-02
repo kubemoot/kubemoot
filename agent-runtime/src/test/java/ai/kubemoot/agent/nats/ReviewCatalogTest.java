@@ -50,7 +50,7 @@ class ReviewCatalogTest {
         var conn = mock(Connection.class);
         var store = mock(ObjectStore.class);
         when(natsProvider.getConnection()).thenReturn(conn);
-        when(conn.objectStore("kubemoot_discussion_artifacts")).thenReturn(store);
+        when(conn.objectStore("kubemoot_workspace_crew")).thenReturn(store);
         when(store.getList()).thenReturn(List.of());
 
         assertEquals("", catalog.forReview("t1"));
@@ -61,7 +61,7 @@ class ReviewCatalogTest {
         var conn = mock(Connection.class);
         var store = mock(ObjectStore.class);
         when(natsProvider.getConnection()).thenReturn(conn);
-        when(conn.objectStore("kubemoot_discussion_artifacts")).thenReturn(store);
+        when(conn.objectStore("kubemoot_workspace_crew")).thenReturn(store);
         var stored = List.of(toolCall("ns/crew/t1/k8s/001-pods_list"), toolCall("ns/crew/other/k8s/001-pods_list"));
         when(store.getList()).thenReturn(stored);
 
@@ -77,7 +77,7 @@ class ReviewCatalogTest {
         var conn = mock(Connection.class);
         var store = mock(ObjectStore.class);
         when(natsProvider.getConnection()).thenReturn(conn);
-        when(conn.objectStore("kubemoot_discussion_artifacts")).thenReturn(store);
+        when(conn.objectStore("kubemoot_workspace_crew")).thenReturn(store);
         when(store.getList()).thenThrow(new java.io.IOException("bucket gone"));
 
         assertEquals("", catalog.forReview("t1"));

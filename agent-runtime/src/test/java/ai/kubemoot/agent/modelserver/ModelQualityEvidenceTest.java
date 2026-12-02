@@ -132,4 +132,12 @@ class ModelQualityEvidenceTest {
             pool.shutdownNow();
         }
     }
+
+    @Test
+    void anAgentHasNoSourceOfEvidenceAndNeverReadsTheClusterBucket() {
+        var evidence = new ModelQualityEvidence();
+
+        assertTrue(evidence.of("any-build", "tooling").isEmpty(), "no source, no evidence");
+        assertTrue(evidence.of("any-build", "tooling").isEmpty(), "and a second ask is the same");
+    }
 }

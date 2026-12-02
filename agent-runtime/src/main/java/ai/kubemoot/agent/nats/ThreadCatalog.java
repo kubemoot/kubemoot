@@ -70,27 +70,24 @@ final class ThreadCatalog {
     }
 
     /**
-     * The catalog of the thread under {@code prefix}, from the headers of the bucket's objects; empty
+     * The catalog of the thread under {@code prefix}, from the headers of the objects in {@code bucket} (the crew's workspace); empty
      * when the bucket cannot be listed.
      */
-    static ThreadCatalog load(Connection conn, String prefix) {
+    static ThreadCatalog load(Connection conn, String bucket, String prefix) {
         var found = new ArrayList<Entry>();
-        var seen = new java.util.HashSet<String>();
-        for (String bucket : DiscussionArtifacts.READ_BUCKETS) {
-            try {
-                for (ObjectInfo info : conn.objectStore(bucket).getList()) {
-                    if (!info.isDeleted() && info.getObjectName().startsWith(prefix) && seen.add(info.getObjectName())) {
-                        entryOf(info).ifPresent(found::add);
-                    }
+        try {
+            for (ObjectInfo info : conn.objectStore(bucket).getList()) {
+                if (!info.isDeleted() && info.getObjectName().startsWith(prefix)) {
+                    entryOf(info).ifPresent(found::add);
                 }
-            } catch (Exception e) {
-                logListFailure(bucket, prefix, e);
             }
+        } catch (Exception e) {
+            logListFailure(bucket, prefix, e);
         }
         return new ThreadCatalog(prefix, found);
     }
 
-    /** A bucket no writer has created is not a failure; any other failure to list is. */
+    /** A bucket the operator has not created yet is not a failure; any other failure to list is. */
     private static void logListFailure(String bucket, String prefix, Exception e) {
         if (DiscussionArtifacts.isBucketMissing(e)) {
             log.debug("catalog: bucket {} is not readable yet: {}", bucket, LogContent.reason(e));

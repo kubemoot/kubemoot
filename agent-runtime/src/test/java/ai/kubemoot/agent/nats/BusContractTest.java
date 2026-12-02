@@ -230,7 +230,7 @@ class BusContractTest {
     @Test
     void aModelLifecycleRequestMatchesTheContract() throws Exception {
         var conn = mock(io.nats.client.Connection.class);
-        var nats = mock(NatsConnectionProvider.class);
+        var nats = mock(NatsLink.class);
         when(nats.getConnection()).thenReturn(conn);
         var lifecycle = new ai.kubemoot.agent.modelserver.NatsModelLifecycle(nats, MAPPER, "pilot-k8s");
         var sent = org.mockito.ArgumentCaptor.forClass(byte[].class);

@@ -302,10 +302,6 @@ public interface AgentProperties {
         /** TTL in minutes for conversation history. */
         @WithDefault("1440")
         int conversationTtlMinutes();
-
-        /** NATS KV bucket for durable conversation history. */
-        @WithDefault("kubemoot_conversations")
-        String conversationKvBucket();
     }
 
     interface Onboarding {
@@ -336,9 +332,6 @@ public interface AgentProperties {
         /** Seconds between heartbeats; each heartbeat carries this value as intervalSeconds. */
         @WithDefault("60")
         int intervalSeconds();
-
-        @WithDefault("kubemoot_agent_state")
-        String kvBucket();
     }
 
     /**

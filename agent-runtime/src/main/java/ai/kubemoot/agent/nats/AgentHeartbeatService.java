@@ -56,7 +56,8 @@ public class AgentHeartbeatService {
         ScheduledExecutorService scheduler = Executors.newScheduledThreadPool(1,
                 r -> Thread.ofVirtual().name("heartbeat").unstarted(r));
         scheduler.scheduleAtFixedRate(this::publishHeartbeat, intervalSeconds, intervalSeconds, TimeUnit.SECONDS);
-        log.info("Agent heartbeat started: interval={}s, bucket={}", intervalSeconds, properties.heartbeat().kvBucket());
+        log.info("Agent heartbeat started: interval={}s, bucket={}", intervalSeconds,
+                natsConnectionProvider.scope().stateBucket());
     }
 
     /** The configured interval, or the fallback when it is zero or negative. */
@@ -90,8 +91,8 @@ public class AgentHeartbeatService {
             String json = buildHeartbeatJson(agentName, now, natsConnected, ollamaReachable, model, inference,
                     effectiveIntervalSeconds());
 
-            var kv = conn.keyValue(properties.heartbeat().kvBucket());
-            kv.put(natsConnectionProvider.scope().agentStateKey(agentName), json.getBytes());
+            var scope = natsConnectionProvider.scope();
+            conn.keyValue(scope.stateBucket()).put(scope.agentStateKey(agentName), json.getBytes());
         } catch (Exception e) {
             log.warn("Failed to publish heartbeat: {}", LogContent.reason(e));
         }

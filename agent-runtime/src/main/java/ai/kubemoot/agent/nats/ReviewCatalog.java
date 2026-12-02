@@ -28,7 +28,8 @@ final class ReviewCatalog {
         if (conn == null) {
             return "";
         }
-        var catalog = ThreadCatalog.load(conn, DiscussionArtifacts.threadPrefix(natsProvider.scope(), threadId));
+        var catalog = ThreadCatalog.load(conn, natsProvider.scope().workspaceBucket(),
+                DiscussionArtifacts.threadPrefix(natsProvider.scope(), threadId));
         return catalog.isEmpty() ? "" : catalog.render(ThreadCatalog.roomChars(chatService.simpleCallContextTokens()));
     }
 }
