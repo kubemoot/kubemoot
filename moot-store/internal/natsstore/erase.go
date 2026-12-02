@@ -1,0 +1,178 @@
+package natsstore
+
+import (
+	"context"
+	"errors"
+	"strings"
+
+	"github.com/kubemoot/kubemoot/moot-store/internal/store"
+)
+
+// EraseConversation removes the conversation and every fact only it produced,
+// and drops its link from facts others produced too. It is idempotent: a retry
+// finishes a half-done erasure.
+func (s *Store) EraseConversation(ctx context.Context, id string) (store.EraseReport, error) {
+	var rep store.EraseReport
+	if err := store.ValidateID(id); err != nil {
+		return rep, err
+	}
+	if err := s.eraseConversation(ctx, id, &rep); err != nil {
+		return rep, err
+	}
+	return rep, s.AppendAudit(ctx, store.AuditEntry{Action: "erase.conversation", Objects: []string{id}})
+}
+
+func (s *Store) eraseConversation(ctx context.Context, id string, rep *store.EraseReport) error {
+	if err := s.dropSources(ctx, "c."+tok(id), func(x store.SourceRecord) bool { return x.ConversationID == id },
+		rep); err != nil {
+		return err
+	}
+	r, _, err := getJSON[convRec](ctx, s.conv, convKey(id))
+	if errors.Is(err, store.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if err := s.dropTurns(ctx, id); err != nil {
+		return err
+	}
+	if err := purge(ctx, s.conv, ownKey(r.OwnerHash, id)); err != nil {
+		return err
+	}
+	rep.Conversations++
+	return purge(ctx, s.conv, convKey(id))
+}
+
+// ErasePrincipal removes the person's conversations, their person-scope facts
+// and every fact only they produced, anywhere, and drops their link from facts
+// others produced too. Audit keeps the keyed hash and is not touched.
+func (s *Store) ErasePrincipal(ctx context.Context, principal string) (store.EraseReport, error) {
+	var rep store.EraseReport
+	if principal == "" || len(principal) > store.MaxRefBytes {
+		return rep, store.ErrInvalid
+	}
+	h := s.cfg.Hash(principal)
+	if err := s.eraseOwned(ctx, h, &rep); err != nil {
+		return rep, err
+	}
+	if err := s.dropSources(ctx, "p."+h, func(x store.SourceRecord) bool { return x.PrincipalHash == h },
+		&rep); err != nil {
+		return rep, err
+	}
+	if err := s.erasePersonScope(ctx, h, &rep); err != nil {
+		return rep, err
+	}
+	return rep, s.AppendAudit(ctx, store.AuditEntry{Principal: principal, Action: "erase.principal"})
+}
+
+func (s *Store) eraseOwned(ctx context.Context, ownerHash string, rep *store.EraseReport) error {
+	keys, err := listKeys(ctx, s.conv, "own."+ownerHash+".>")
+	if err != nil {
+		return err
+	}
+	prefix := "own." + ownerHash + "."
+	for _, k := range keys {
+		r, _, err := getJSON[convRec](ctx, s.conv, "conv."+strings.TrimPrefix(k, prefix))
+		if errors.Is(err, store.ErrNotFound) {
+			if err := purge(ctx, s.conv, k); err != nil {
+				return err
+			}
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if r.OwnerHash != ownerHash {
+			continue
+		}
+		if err := s.eraseConversation(ctx, r.ID, rep); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// erasePersonScope removes what is left of the person's own scope: facts with no source.
+func (s *Store) erasePersonScope(ctx context.Context, h string, rep *store.EraseReport) error {
+	fs := fscope{kind: store.ScopePerson, key: h}
+	keys, err := listKeys(ctx, s.pfact, fs.listFilter())
+	if err != nil {
+		return err
+	}
+	for _, k := range keys {
+		r, _, err := getJSON[factRec](ctx, s.pfact, k)
+		if errors.Is(err, store.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if err := s.removeFact(ctx, s.pfact, fs, k, r); err != nil {
+			return err
+		}
+		rep.Facts++
+	}
+	return nil
+}
+
+// dropSources walks the index entries under idxPrefix (c.<conversation> or
+// p.<hash>), removes the matching sources from each fact and deletes a fact
+// left with none.
+func (s *Store) dropSources(ctx context.Context, idxPrefix string, match func(store.SourceRecord) bool,
+	rep *store.EraseReport) error {
+	keys, err := listKeys(ctx, s.index, idxPrefix+".>")
+	if err != nil {
+		return err
+	}
+	for _, ik := range keys {
+		parts := strings.Split(ik, ".")
+		if len(parts) != 4 {
+			continue
+		}
+		if err := s.dropFromFact(ctx, ik, parts[2], parts[3], match, rep); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *Store) dropFromFact(ctx context.Context, indexKey, scopeID, factTok string,
+	match func(store.SourceRecord) bool, rep *store.EraseReport) error {
+	fs, ok := scopeFromID(scopeID)
+	if !ok {
+		return purge(ctx, s.index, indexKey)
+	}
+	kv, err := s.bucket(ctx, fs)
+	if err != nil {
+		return err
+	}
+	key := fs.keyPrefix() + factTok
+	f, _, err := getJSON[factRec](ctx, kv, key)
+	if errors.Is(err, store.ErrNotFound) {
+		return purge(ctx, s.index, indexKey)
+	}
+	if err != nil {
+		return err
+	}
+	var keep []store.SourceRecord
+	for _, src := range f.Sources {
+		if !match(src) {
+			keep = append(keep, src)
+		}
+	}
+	dropped := droppedSources(f.Sources, keep)
+	if len(keep) == 0 {
+		rep.Facts++
+		return s.removeFact(ctx, kv, fs, key, f)
+	}
+	if len(dropped) == 0 {
+		return purge(ctx, s.index, indexKey)
+	}
+	err = updateJSON(ctx, kv, key, func(r *factRec) bool { r.Sources = keep; return true })
+	if err != nil {
+		return err
+	}
+	rep.SourcesDropped += len(dropped)
+	return s.delIndex(ctx, indexKeys(dropped, fs, factTok))
+}
