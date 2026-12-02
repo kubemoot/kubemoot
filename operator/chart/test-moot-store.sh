@@ -64,7 +64,9 @@ out="$(render "${on[@]}" --set mootStore.people=true --set mootStore.conversatio
 [ "$(callers '.callers[0].crew')" = pilot ] || fail "callers not rendered"
 [ "$(callers '.callers[0].component')" = agent-runtime ] || fail "caller component"
 
-# NATS credentials from a Secret.
-out="$(render "${on[@]}" --set mootStore.nats.existingSecret=nats-creds)"
-[ "$(pick Deployment "$c.env[] | select(.name == \"NATS_USER\") | .valueFrom.secretKeyRef.name" "$out")" = nats-creds ] || fail "NATS_USER secret"
+# NATS credential: a creds file from a Secret, mounted and named in the environment.
+out="$(render "${on[@]}" --set mootStore.nats.credsSecret=nats-creds)"
+[ "$(pick Deployment "$c.env[] | select(.name == \"NATS_CREDS_FILE\") | .value" "$out")" = /etc/kubemoot/nats-conn/auth/nats.creds ] || fail "NATS_CREDS_FILE"
+[ "$(pick Deployment '.spec.template.spec.volumes[] | select(.name == "nats-conn-auth") | .secret.secretName' "$out")" = nats-creds ] || fail "creds Secret volume"
+[ -z "$(pick Deployment "$c.env[] | select(.name == \"NATS_USER\") | .name" "$out")" ] || fail "a user and password next to a creds file"
 echo "ok: moot store chart"

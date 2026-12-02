@@ -763,11 +763,14 @@ mootStore:
   hashKey:
     existingSecret: ""
     key: hash-key
-  # Optional NATS credentials from an existing Secret (NATS_USER, NATS_PASSWORD).
+  # The store's NATS credential: an existing Secret holding a user's .creds file under the key
+  # nats.creds. The store makes its own streams and buckets, so its user is one the installer
+  # issues, not one of the operator's per-component users. Empty connects without a credential,
+  # which only a server that runs without accounts accepts.
   nats:
-    existingSecret: ""
-    userKey: user
-    passwordKey: password
+    credsSecret: ""
+    # The reply prefix of that user.
+    inboxPrefix: _INBOX
     # JetStream replicas of the store's streams and buckets.
     replicas: 1
   # The ServiceAccounts that may call the store, and what each may touch. A caller not

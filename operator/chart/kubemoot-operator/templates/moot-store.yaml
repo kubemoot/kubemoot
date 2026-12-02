@@ -116,21 +116,7 @@ spec:
           env:
             - name: NATS_URL
               value: {{ .Values.nats.url | quote }}
-            {{- include "kubemoot-operator.natsConnBlock" (dict "name" "kubemoot-operator.natsConnEnv" "ctx" (dict "root" . "skipAuth" (ne (default "" $ms.nats.existingSecret) "")) "indent" 12) }}
-            {{- if $ms.nats.existingSecret }}
-            - name: NATS_USER
-              valueFrom:
-                secretKeyRef:
-                  name: {{ $ms.nats.existingSecret }}
-                  key: {{ $ms.nats.userKey }}
-                  optional: true
-            - name: NATS_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: {{ $ms.nats.existingSecret }}
-                  key: {{ $ms.nats.passwordKey }}
-                  optional: true
-            {{- end }}
+            {{- include "kubemoot-operator.natsConnBlock" (dict "name" "kubemoot-operator.natsConnEnv" "ctx" (dict "root" . "credSecret" $ms.nats.credsSecret "inbox" $ms.nats.inboxPrefix) "indent" 12) }}
             - name: MOOT_STORE_BACKEND
               value: nats
             - name: MOOT_STORE_NATS_REPLICAS
@@ -186,7 +172,7 @@ spec:
               mountPath: /etc/moot-store/hash-key
               subPath: {{ $ms.hashKey.key }}
               readOnly: true
-            {{- include "kubemoot-operator.natsConnBlock" (dict "name" "kubemoot-operator.natsConnMounts" "ctx" . "indent" 12) }}
+            {{- include "kubemoot-operator.natsConnBlock" (dict "name" "kubemoot-operator.natsConnMounts" "ctx" (dict "root" . "credSecret" $ms.nats.credsSecret) "indent" 12) }}
           resources:
             {{- toYaml $ms.resources | nindent 12 }}
       volumes:
@@ -197,7 +183,7 @@ spec:
           secret:
             secretName: {{ $hashSecret }}
             defaultMode: 0440
-        {{- include "kubemoot-operator.natsConnBlock" (dict "name" "kubemoot-operator.natsConnVolumes" "ctx" . "indent" 8) }}
+        {{- include "kubemoot-operator.natsConnBlock" (dict "name" "kubemoot-operator.natsConnVolumes" "ctx" (dict "root" . "credSecret" $ms.nats.credsSecret) "indent" 8) }}
 ---
 apiVersion: v1
 kind: Service
