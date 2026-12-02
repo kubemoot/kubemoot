@@ -45,13 +45,15 @@ only_read_verbs "operator chart dashboard" "$(dash_only "$out")"
 only_read_verbs "standalone dashboard chart" "$(helm template x "$here/../../dashboard/charts/kubemoot-dashboard")"
 only_read_verbs "standalone dashboard chart, anonymous read-only" "$(helm template x "$here/../../dashboard/charts/kubemoot-dashboard" --set auth.anonymousReadOnly=true)"
 only_read_verbs "workshop dashboard" "$(dash_only "$(render kubemoot-operator --set dashboard.enabled=true --set dashboard.workshop.enabled=true)")"
-# By default the dashboard's own ServiceAccount can only create TokenReviews: people read with their own token.
-default_rules="$(helm template x "$here/../../dashboard/charts/kubemoot-dashboard" | yq -N 'select(.kind == "ClusterRole") | .rules[] | (.apiGroups | join(",")) + "/" + (.resources | join(",")) + ":" + (.verbs | join(","))')"
-[ "$default_rules" = "$TOKEN_REVIEW_RULE" ] || fail "the default dashboard ServiceAccount holds more than TokenReview create: $default_rules"
-# Namespace discovery is opt-in: with it the ServiceAccount also lists Crews, and nothing more.
-discovery_rules="$(helm template x "$here/../../dashboard/charts/kubemoot-dashboard" --set rbac.crewNamespaceDiscovery=true | yq -N 'select(.kind == "ClusterRole") | .rules[] | (.apiGroups | join(",")) + "/" + (.resources | join(",")) + ":" + (.verbs | join(","))')"
-[ "$discovery_rules" = "$(printf '%s\n%s' "$TOKEN_REVIEW_RULE" 'kubemoot.ai/crews:list')" ] || fail "namespace discovery renders more than list on crews beside TokenReview create: $discovery_rules"
-only_read_verbs "standalone dashboard chart, namespace discovery" "$(helm template x "$here/../../dashboard/charts/kubemoot-dashboard" --set rbac.crewNamespaceDiscovery=true)"
+# Namespace discovery is on by default: the ServiceAccount creates TokenReviews and lists Crews (to name
+# the candidate namespaces, each checked with the person's own token), and holds nothing more.
+dashboard_rules() { yq -N 'select(.kind == "ClusterRole") | .rules[] | (.apiGroups | join(",")) + "/" + (.resources | join(",")) + ":" + (.verbs | join(","))'; }
+default_rules="$(helm template x "$here/../../dashboard/charts/kubemoot-dashboard" | dashboard_rules)"
+[ "$default_rules" = "$(printf '%s\n%s' "$TOKEN_REVIEW_RULE" 'kubemoot.ai/crews:list')" ] || fail "the default dashboard ServiceAccount holds more than TokenReview create and list on crews: $default_rules"
+only_read_verbs "standalone dashboard chart, namespace discovery" "$(helm template x "$here/../../dashboard/charts/kubemoot-dashboard")"
+# Turned off, the ServiceAccount can only create TokenReviews: people read with their own token.
+off_rules="$(helm template x "$here/../../dashboard/charts/kubemoot-dashboard" --set rbac.crewNamespaceDiscovery=false | dashboard_rules)"
+[ "$off_rules" = "$TOKEN_REVIEW_RULE" ] || fail "with discovery off the dashboard ServiceAccount holds more than TokenReview create: $off_rules"
 anon_rules="$(helm template x "$here/../../dashboard/charts/kubemoot-dashboard" --set auth.anonymousReadOnly=true | yq -N 'select(.kind == "ClusterRole") | .rules[] | (.resources | join(","))')"
 grep -q 'kubemoot.ai' <<<"$(helm template x "$here/../../dashboard/charts/kubemoot-dashboard" --set auth.anonymousReadOnly=true | yq -N 'select(.kind == "ClusterRole") | .rules[].apiGroups[]')" \
   || fail "anonymous read-only mode renders no read rule for Kubemoot kinds ($anon_rules)"
@@ -206,7 +208,7 @@ done
 grep -q -- '--proxy-prefix=/dashboard/oauth2"' <<<"$on" || fail "the proxy prefix does not follow the gateway path prefix"
 [ "$(helm template x "$dash" "${oidc_set[@]}" --set gateway.pathPrefix=/ | grep -c -- '--proxy-prefix=/oauth2"$')" = "1" ] || fail "the proxy prefix for a root route is wrong"
 oidc_rules="$(yq -N 'select(.kind == "ClusterRole") | .rules[] | (.apiGroups | join(",")) + "/" + (.resources | join(",")) + ":" + (.verbs | join(","))' <<<"$on")"
-[ "$oidc_rules" = "$TOKEN_REVIEW_RULE" ] || fail "OIDC changed the dashboard ServiceAccount rights: $oidc_rules"
+[ "$oidc_rules" = "$(printf '%s\n%s' "$TOKEN_REVIEW_RULE" 'kubemoot.ai/crews:list')" ] || fail "OIDC changed the dashboard ServiceAccount rights: $oidc_rules"
 # The trusted proxy alone (your own proxy) turns the dashboard switch on and lists its addresses, and renders no proxy.
 own="$(helm template x "$dash" --set auth.trustedProxy.enabled=true --set 'auth.trustedProxy.addresses={10.0.0.1,10.0.0.2}')"
 [ "$(env_of "$own" KUBEMOOT_DASHBOARD_TRUSTED_PROXY_ADDRESSES)" = "10.0.0.1,10.0.0.2" ] || fail "auth.trustedProxy.addresses did not reach the Deployment"
