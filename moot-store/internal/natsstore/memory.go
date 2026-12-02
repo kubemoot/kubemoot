@@ -51,11 +51,8 @@ func addSource(list []store.SourceRecord, s store.SourceRecord) []store.SourceRe
 // Write applies the data rule, then creates, merges or replaces the fact. The
 // index entries go in before the fact.
 func (s *Store) Write(ctx context.Context, ref store.ScopeRef, f store.Fact) (store.Receipt, error) {
-	if rc, err := store.CheckWrite(s.cfg, ref, f); rc != nil || err != nil {
-		if rc != nil {
-			return *rc, nil
-		}
-		return store.Receipt{}, err
+	if rc, done, err := store.Guard(s.cfg, ref, f); done {
+		return rc, err
 	}
 	fs := s.scopeOf(ref)
 	kv, err := s.bucket(ctx, fs)
@@ -68,6 +65,11 @@ func (s *Store) Write(ctx context.Context, ref store.ScopeRef, f store.Fact) (st
 	}
 	status, err := s.upsert(ctx, kv, fs, f, src)
 	if err != nil {
+		return store.Receipt{}, err
+	}
+	// An erasure that raced this write may have removed the entries as it passed
+	// the not yet written fact: put them back, so a later erasure still finds it.
+	if err := s.putIndex(ctx, indexKeys([]store.SourceRecord{src}, fs, tok(f.ID))); err != nil {
 		return store.Receipt{}, err
 	}
 	if status == store.Accepted {
@@ -316,8 +318,8 @@ func (s *Store) PromoteCrew(ctx context.Context, crew string) (int, error) {
 		return 0, err
 	}
 	n := 0
-	for key, f := range facts {
-		if err := s.moveToMoot(ctx, kv, from, key, f); err != nil {
+	for key := range facts {
+		if err := s.moveToMoot(ctx, kv, from, key); err != nil {
 			return n, err
 		}
 		n++
@@ -325,18 +327,41 @@ func (s *Store) PromoteCrew(ctx context.Context, crew string) (int, error) {
 	return n, nil
 }
 
-func (s *Store) moveToMoot(ctx context.Context, kv jetstream.KeyValue, from fscope, oldKey string, f factRec) error {
+// moveToMoot moves one crew fact to the Moot. It works on the revision it read
+// and deletes the crew fact only if that revision is still current, so a source
+// a concurrent write added to the crew fact is carried over on the next pass
+// and never lost with the delete.
+func (s *Store) moveToMoot(ctx context.Context, kv jetstream.KeyValue, from fscope, key string) error {
 	to := fscope{kind: store.ScopeMoot}
-	if err := s.putIndex(ctx, indexKeys(f.Sources, to, tok(f.ID))); err != nil {
-		return err
+	for i := 0; i < maxCASAttempts; i++ {
+		f, rev, err := getJSON[factRec](ctx, kv, key)
+		if errors.Is(err, store.ErrNotFound) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if err := s.putIndex(ctx, indexKeys(f.Sources, to, tok(f.ID))); err != nil {
+			return err
+		}
+		if err := s.mergeIntoMoot(ctx, to.factKey(f.ID), f); err != nil {
+			return err
+		}
+		err = kv.Purge(ctx, key, jetstream.LastRevision(rev))
+		if err == nil {
+			return s.delIndex(ctx, indexKeys(f.Sources, from, tok(f.ID)))
+		}
+		if !isConflict(err) {
+			return wrap(err)
+		}
 	}
-	nk := to.factKey(f.ID)
-	if err := s.mergeIntoMoot(ctx, nk, f); err != nil {
-		return err
-	}
-	return s.removeFact(ctx, kv, from, oldKey, f)
+	return errContention
 }
 
+// mergeIntoMoot puts a promoted fact into the Moot. A fact the Moot already
+// holds keeps its text, and gains the sources only when the promoted text is the
+// same, so a conversation is never linked to words it did not produce. A target
+// that is past its retention counts as absent.
 func (s *Store) mergeIntoMoot(ctx context.Context, nk string, f factRec) error {
 	for i := 0; i < maxCASAttempts; i++ {
 		f.Expires = s.cfg.FactExpiry(store.ScopeMoot)
@@ -349,17 +374,43 @@ func (s *Store) mergeIntoMoot(ctx context.Context, nk string, f factRec) error {
 		} else if !errors.Is(err, jetstream.ErrKeyExists) {
 			return wrap(err)
 		}
-		err = updateJSON(ctx, s.mfact, nk, func(cur *factRec) bool {
-			for _, src := range f.Sources {
-				cur.Sources = addSource(cur.Sources, src)
-			}
-			return true
-		})
-		if !errors.Is(err, store.ErrNotFound) {
+		done, err := s.mergeOrReplace(ctx, nk, f, b)
+		if err != nil || done {
 			return err
 		}
 	}
 	return errContention
+}
+
+// mergeOrReplace updates the Moot's record at nk; false means the race moved
+// and the caller tries again.
+func (s *Store) mergeOrReplace(ctx context.Context, nk string, f factRec, replacement []byte) (bool, error) {
+	cur, rev, err := getJSON[factRec](ctx, s.mfact, nk)
+	if errors.Is(err, store.ErrNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	next := replacement
+	if !expired(cur.Expires, s.now()) {
+		if cur.Text != f.Text {
+			return true, nil
+		}
+		for _, src := range f.Sources {
+			cur.Sources = addSource(cur.Sources, src)
+		}
+		if next, err = json.Marshal(cur); err != nil {
+			return false, err
+		}
+	}
+	if _, err := s.mfact.Update(ctx, nk, next, rev); err != nil {
+		if isConflict(err) {
+			return false, nil
+		}
+		return false, wrap(err)
+	}
+	return true, nil
 }
 
 // Unembedded lists live facts that have no vector, oldest first.
@@ -462,7 +513,7 @@ func (s *Store) SetVector(ctx context.Context, handle string, v []float32) error
 		return store.ErrBadVector
 	}
 	fs := fscope{kind: h.Scope, key: h.Key}
-	kv, err := s.bucket(ctx, fs)
+	kv, err := s.existingBucket(ctx, fs)
 	if err != nil {
 		return err
 	}

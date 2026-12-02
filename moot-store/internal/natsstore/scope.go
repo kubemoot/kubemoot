@@ -2,6 +2,7 @@ package natsstore
 
 import (
 	"context"
+	"errors"
 	"strings"
 
 	"github.com/nats-io/nats.go/jetstream"
@@ -105,4 +106,23 @@ func (s *Store) delIndex(ctx context.Context, keys []string) error {
 		}
 	}
 	return nil
+}
+
+// existingBucket is bucket for a request that must not create one: a crew that
+// has no bucket has no facts.
+func (s *Store) existingBucket(ctx context.Context, f fscope) (jetstream.KeyValue, error) {
+	if f.kind != store.ScopeCrew {
+		return s.bucket(ctx, f)
+	}
+	s.mu.Lock()
+	kv, ok := s.crew[f.key]
+	s.mu.Unlock()
+	if ok {
+		return kv, nil
+	}
+	kv, err := s.js.KeyValue(ctx, s.bucketName("cfact", f.key))
+	if errors.Is(err, jetstream.ErrBucketNotFound) {
+		return nil, store.ErrNotFound
+	}
+	return kv, wrap(err)
 }

@@ -70,16 +70,24 @@ public class StoreCrewMemory implements CrewMemory {
         this.personScopeEnabled = mem.personScopeEnabled();
     }
 
+    /**
+     * The client for the configured store, or null when there is no URL: the flag is on and the
+     * address is missing, which keeps no memory rather than failing every turn.
+     */
     private static MootStoreClient newClient(AgentProperties properties, ObjectMapper mapper) {
         var cfg = properties.memory().store();
-        URI url = URI.create(cfg.url().orElseThrow(() -> new IllegalStateException(
-                "kubemoot.memory.store.url is required when kubemoot.memory.store.enabled is true")));
-        return new MootStoreClient(url, Path.of(cfg.tokenFile()), Duration.ofMillis(cfg.timeoutMillis()), mapper);
+        if (cfg.url().isEmpty()) {
+            log.error("kubemoot.memory.store.enabled is true and kubemoot.memory.store.url is not set: "
+                    + "crew memory is off until it is");
+            return null;
+        }
+        return new MootStoreClient(URI.create(cfg.url().get()), Path.of(cfg.tokenFile()),
+                Duration.ofMillis(cfg.timeoutMillis()), mapper);
     }
 
     @Override
     public String recallForContext(String query, Principal principal) {
-        if (!enabled || injectLimit <= 0 || crew == null) {
+        if (store == null || !enabled || injectLimit <= 0 || crew == null) {
             return "";
         }
         String personId = personIdOf(principal);
@@ -164,12 +172,12 @@ public class StoreCrewMemory implements CrewMemory {
     }
 
     private boolean writes(String agentText) {
-        return enabled && crew != null && MemoryDirectives.hasDirective(agentText);
+        return store != null && enabled && crew != null && MemoryDirectives.hasDirective(agentText);
     }
 
     /** The verified person whose scope a REMEMBER_PERSON fact goes to; null when the crew keeps none. */
     private String personIdOf(Principal principal) {
-        return personScopeEnabled ? CrewMemoryClient.verifiedPersonId(principal) : null;
+        return personScopeEnabled ? MemoryPrincipals.verifiedPersonId(principal) : null;
     }
 
     private void logDropped(int dropped, String learnedBy) {
@@ -185,7 +193,7 @@ public class StoreCrewMemory implements CrewMemory {
      * when it does not, so the answer is asked, not guessed.
      */
     private String linkedPerson(Principal principal) {
-        String id = CrewMemoryClient.verifiedPersonId(principal);
+        String id = MemoryPrincipals.verifiedPersonId(principal);
         if (id == null) {
             return null;
         }

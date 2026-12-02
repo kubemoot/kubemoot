@@ -83,10 +83,14 @@ func (s *Store) tryClaim(ctx context.Context, rec convRec) (res store.ClaimResul
 		return s.lostClaim(ctx, rec, cur)
 	}
 	// An expired owner record does not block a new claim: replace it by compare-and-set.
+	// The old turns go first, so the new owner can never read them, and a failure to
+	// remove them leaves the old record in place and the claim refused.
+	if err := s.dropTurns(ctx, cur.ID); err != nil {
+		return res, false, err
+	}
 	if _, err := s.conv.Update(ctx, convKey(rec.ID), b, rev); err != nil {
 		return res, true, nil
 	}
-	_ = s.dropTurns(ctx, cur.ID)
 	if cur.OwnerHash != rec.OwnerHash {
 		_ = purge(ctx, s.conv, ownKey(cur.OwnerHash, cur.ID))
 	}

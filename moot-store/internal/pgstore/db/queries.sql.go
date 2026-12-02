@@ -175,6 +175,23 @@ func (q *Queries) DeleteSources(ctx context.Context, arg DeleteSourcesParams) er
 	return err
 }
 
+const dropExpiredPromotionTargets = `-- name: DropExpiredPromotionTargets :exec
+DELETE FROM facts m
+WHERE m.scope = 'moot' AND m.scope_ref = '-' AND m.expires_at IS NOT NULL AND m.expires_at <= $1
+  AND m.id IN (SELECT c.id FROM facts c WHERE c.scope = 'crew' AND c.scope_ref = $2)
+`
+
+type DropExpiredPromotionTargetsParams struct {
+	Now  *time.Time
+	Crew string
+}
+
+// A Moot fact past its retention counts as absent when a crew fact with its id is promoted.
+func (q *Queries) DropExpiredPromotionTargets(ctx context.Context, arg DropExpiredPromotionTargetsParams) error {
+	_, err := q.db.Exec(ctx, dropExpiredPromotionTargets, arg.Now, arg.Crew)
+	return err
+}
+
 const dropSourcesByConversation = `-- name: DropSourcesByConversation :many
 DELETE FROM fact_sources WHERE conversation_id = $1 RETURNING scope, scope_ref, fact_id
 `
@@ -674,7 +691,7 @@ func (q *Queries) LockFactBody(ctx context.Context, arg LockFactBodyParams) (str
 
 const mergeFact = `-- name: MergeFact :exec
 UPDATE facts
-SET attrs = $4, embedding = COALESCE(embedding, $5), updated_at = $6, used_at = $6, expires_at = $7
+SET attrs = $4, search = $5, embedding = COALESCE(embedding, $6), updated_at = $7, used_at = $7, expires_at = $8
 WHERE scope = $1 AND scope_ref = $2 AND id = $3
 `
 
@@ -683,6 +700,7 @@ type MergeFactParams struct {
 	ScopeRef  string
 	ID        string
 	Attrs     []byte
+	Search    string
 	Embedding *pgvector_go.Vector
 	UpdatedAt time.Time
 	ExpiresAt *time.Time
@@ -694,6 +712,7 @@ func (q *Queries) MergeFact(ctx context.Context, arg MergeFactParams) error {
 		arg.ScopeRef,
 		arg.ID,
 		arg.Attrs,
+		arg.Search,
 		arg.Embedding,
 		arg.UpdatedAt,
 		arg.ExpiresAt,
@@ -724,6 +743,7 @@ INSERT INTO fact_sources (scope, scope_ref, fact_id, conversation_id, principal_
 SELECT 'moot', '-', s.fact_id, s.conversation_id, s.principal_hash
 FROM fact_sources s
 JOIN facts f ON f.scope = s.scope AND f.scope_ref = s.scope_ref AND f.id = s.fact_id
+JOIN facts m ON m.scope = 'moot' AND m.scope_ref = '-' AND m.id = f.id AND m.body = f.body
 WHERE s.scope = 'crew' AND s.scope_ref = $1 AND (f.expires_at IS NULL OR f.expires_at > $2)
 ON CONFLICT DO NOTHING
 `
@@ -733,6 +753,8 @@ type PromoteSourcesParams struct {
 	Now  *time.Time
 }
 
+// The Moot keeps its own text: sources move only to a Moot fact with the same text, so a
+// conversation is never linked to words it did not produce.
 func (q *Queries) PromoteSources(ctx context.Context, arg PromoteSourcesParams) error {
 	_, err := q.db.Exec(ctx, promoteSources, arg.Crew, arg.Now)
 	return err
@@ -970,6 +992,32 @@ DELETE FROM facts WHERE expires_at IS NOT NULL AND expires_at <= $1
 
 func (q *Queries) SweepFacts(ctx context.Context, expiresAt *time.Time) (int64, error) {
 	result, err := q.db.Exec(ctx, sweepFacts, expiresAt)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const sweepIdleConversations = `-- name: SweepIdleConversations :execrows
+DELETE FROM conversations WHERE updated_at <= $1
+`
+
+// A conversation idle past the hot window, for a Moot that keeps no people data.
+func (q *Queries) SweepIdleConversations(ctx context.Context, updatedAt time.Time) (int64, error) {
+	result, err := q.db.Exec(ctx, sweepIdleConversations, updatedAt)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const sweepPersonScope = `-- name: SweepPersonScope :execrows
+DELETE FROM facts WHERE scope = 'person'
+`
+
+// A Moot that keeps no people data keeps no person scope.
+func (q *Queries) SweepPersonScope(ctx context.Context) (int64, error) {
+	result, err := q.db.Exec(ctx, sweepPersonScope)
 	if err != nil {
 		return 0, err
 	}

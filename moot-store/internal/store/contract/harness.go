@@ -100,10 +100,22 @@ func (h *harness) must(err error) {
 	}
 }
 
+// defaultConv is the conversation a fact comes from when a test names none: a Moot or
+// crew fact always names one.
+const defaultConv = "conv-default"
+
 // fact is a fact with the suite's embedding of its text.
 func fact(id, text, conv, principal string) store.Fact {
+	if conv == "" {
+		conv = defaultConv
+	}
 	return store.Fact{ID: id, Text: text, Vector: Embed(text), Source: store.Source{ConversationID: conv,
 		Principal: principal}}
+}
+
+// bare is a fact with no vector, from the default conversation.
+func bare(id, text string) store.Fact {
+	return store.Fact{ID: id, Text: text, Source: store.Source{ConversationID: defaultConv}}
 }
 
 func (h *harness) write(ref store.ScopeRef, f store.Fact) store.Receipt {
@@ -235,13 +247,17 @@ func Run(t *testing.T, f Factory) {
 		{"AttributesAndInputLimits", attributesAndLimits},
 		{"CredentialsAreRefused", credentialsRefused},
 		{"PromoteCrewToMoot", promote},
+		{"PromoteKeepsTheMootsText", promoteKeepsMootText},
+		{"PromoteReplacesAnExpiredTarget", promoteExpiredTarget},
 		{"LeastRecentlyUsedEviction", eviction},
 		{"PersonFactCap", personCap},
 		{"FactTimeToLive", factTTL},
 		{"Reindex", reindex},
 		{"AuditAppendAndList", audit},
 		{"FitnessHistory", fitness},
+		{"AuditIsContentFree", auditContentFree},
 		{"EraseConversation", eraseConversation},
+		{"EraseReachesExpiredUnsweptFacts", eraseExpired},
 		{"ErasePrincipalReachesPromotedFacts", erasePrincipal},
 		{"RetentionExpiryAndSweep", retention},
 		{"PeopleOffSwitch", peopleOff},

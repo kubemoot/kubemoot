@@ -497,7 +497,7 @@ public class ChatService {
         if (crewMemory != null) {
             // Facts come only from what the model itself wrote, never from tool output.
             // The person a fact is about is the turn's verified principal, set from the thread, never by the model.
-            crewMemory.persistDirectives(loopResult.modelText(), properties.agentName(), request.discussionThreadId(),
+            crewMemory.persistDirectives(loopResult.modelText(), properties.agentName(), learnedIn(request),
                     request.caller() == null ? null : request.caller().principal());
             if (!loopResult.contributionIsToolOutput()) {
                 text = crewMemory.stripDirectives(text);
@@ -2868,6 +2868,15 @@ public class ChatService {
     }
 
     // Request/Response records (framework-agnostic)
+    /**
+     * Where the facts of this turn were learned: the discussion thread, else the conversation. A
+     * fact always names where it came from, so a conversation can take away what it taught.
+     */
+    static String learnedIn(ChatRequest request) {
+        String thread = request.discussionThreadId();
+        return thread == null || thread.isBlank() ? request.conversationId() : thread;
+    }
+
     /**
      * A chat turn. retrievalQuery, when set, is what knowledge retrieval and crew memory
      * search with instead of the whole message: inside a discussion the message is the

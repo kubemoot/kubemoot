@@ -2,8 +2,11 @@ package natsstore
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
+
+	"github.com/nats-io/nats.go/jetstream"
 
 	"github.com/kubemoot/kubemoot/moot-store/internal/store"
 )
@@ -137,6 +140,9 @@ func (s *Store) dropSources(ctx context.Context, idxPrefix string, match func(st
 	return nil
 }
 
+// dropFromFact removes the matching sources from one fact and deletes the fact
+// when none is left. It decides on the revision it read and writes only if that
+// revision is still current, so a source a concurrent write added is kept.
 func (s *Store) dropFromFact(ctx context.Context, indexKey, scopeID, factTok string,
 	match func(store.SourceRecord) bool, rep *store.EraseReport) error {
 	fs, ok := scopeFromID(scopeID)
@@ -148,13 +154,26 @@ func (s *Store) dropFromFact(ctx context.Context, indexKey, scopeID, factTok str
 		return err
 	}
 	key := fs.keyPrefix() + factTok
-	f, _, err := getJSON[factRec](ctx, kv, key)
-	if errors.Is(err, store.ErrNotFound) {
-		return purge(ctx, s.index, indexKey)
+	for i := 0; i < maxCASAttempts; i++ {
+		f, rev, err := getJSON[factRec](ctx, kv, key)
+		if errors.Is(err, store.ErrNotFound) {
+			return purge(ctx, s.index, indexKey)
+		}
+		if err != nil {
+			return err
+		}
+		done, err := s.applyDrop(ctx, kv, fs, key, indexKey, f, rev, match, rep)
+		if err != nil || done {
+			return err
+		}
 	}
-	if err != nil {
-		return err
-	}
+	return errContention
+}
+
+// applyDrop makes one attempt at the decision dropFromFact reached; false means
+// the revision moved and the caller reads again.
+func (s *Store) applyDrop(ctx context.Context, kv jetstream.KeyValue, fs fscope, key, indexKey string, f factRec,
+	rev uint64, match func(store.SourceRecord) bool, rep *store.EraseReport) (bool, error) {
 	var keep []store.SourceRecord
 	for _, src := range f.Sources {
 		if !match(src) {
@@ -162,17 +181,32 @@ func (s *Store) dropFromFact(ctx context.Context, indexKey, scopeID, factTok str
 		}
 	}
 	dropped := droppedSources(f.Sources, keep)
-	if len(keep) == 0 {
+	switch {
+	case len(keep) == 0:
+		if err := kv.Purge(ctx, key, jetstream.LastRevision(rev)); err != nil {
+			return false, conflictOr(err)
+		}
 		rep.Facts++
-		return s.removeFact(ctx, kv, fs, key, f)
+		return true, s.delIndex(ctx, indexKeys(f.Sources, fs, tok(f.ID)))
+	case len(dropped) == 0:
+		return true, purge(ctx, s.index, indexKey)
 	}
-	if len(dropped) == 0 {
-		return purge(ctx, s.index, indexKey)
-	}
-	err = updateJSON(ctx, kv, key, func(r *factRec) bool { r.Sources = keep; return true })
+	f.Sources = keep
+	b, err := json.Marshal(f)
 	if err != nil {
-		return err
+		return false, err
+	}
+	if _, err := kv.Update(ctx, key, b, rev); err != nil {
+		return false, conflictOr(err)
 	}
 	rep.SourcesDropped += len(dropped)
-	return s.delIndex(ctx, indexKeys(dropped, fs, factTok))
+	return true, s.delIndex(ctx, indexKeys(dropped, fs, tok(f.ID)))
+}
+
+// conflictOr turns a lost compare-and-set into "try again" and anything else into an error.
+func conflictOr(err error) error {
+	if isConflict(err) {
+		return nil
+	}
+	return wrap(err)
 }

@@ -51,7 +51,7 @@ SELECT body FROM facts WHERE scope = $1 AND scope_ref = $2 AND id = $3 FOR UPDAT
 
 -- name: MergeFact :exec
 UPDATE facts
-SET attrs = $4, embedding = COALESCE(embedding, $5), updated_at = $6, used_at = $6, expires_at = $7
+SET attrs = $4, search = $5, embedding = COALESCE(embedding, $6), updated_at = $7, used_at = $7, expires_at = $8
 WHERE scope = $1 AND scope_ref = $2 AND id = $3;
 
 -- name: ReplaceFact :exec
@@ -108,13 +108,22 @@ SELECT 'moot', '-', f.id, f.body, f.search, f.attrs, f.embedding, f.created_at, 
 FROM facts f WHERE f.scope = 'crew' AND f.scope_ref = sqlc.arg('crew') AND (f.expires_at IS NULL OR f.expires_at > sqlc.arg('now'))
 ON CONFLICT (scope, scope_ref, id) DO NOTHING;
 
+-- The Moot keeps its own text: sources move only to a Moot fact with the same text, so a
+-- conversation is never linked to words it did not produce.
 -- name: PromoteSources :exec
 INSERT INTO fact_sources (scope, scope_ref, fact_id, conversation_id, principal_hash)
 SELECT 'moot', '-', s.fact_id, s.conversation_id, s.principal_hash
 FROM fact_sources s
 JOIN facts f ON f.scope = s.scope AND f.scope_ref = s.scope_ref AND f.id = s.fact_id
+JOIN facts m ON m.scope = 'moot' AND m.scope_ref = '-' AND m.id = f.id AND m.body = f.body
 WHERE s.scope = 'crew' AND s.scope_ref = sqlc.arg('crew') AND (f.expires_at IS NULL OR f.expires_at > sqlc.arg('now'))
 ON CONFLICT DO NOTHING;
+
+-- A Moot fact past its retention counts as absent when a crew fact with its id is promoted.
+-- name: DropExpiredPromotionTargets :exec
+DELETE FROM facts m
+WHERE m.scope = 'moot' AND m.scope_ref = '-' AND m.expires_at IS NOT NULL AND m.expires_at <= sqlc.arg('now')
+  AND m.id IN (SELECT c.id FROM facts c WHERE c.scope = 'crew' AND c.scope_ref = sqlc.arg('crew'));
 
 -- name: DeleteScope :execrows
 DELETE FROM facts WHERE scope = $1 AND scope_ref = $2;
@@ -167,3 +176,11 @@ WHERE crew = sqlc.arg('crew')
   AND at >= sqlc.arg('since')
 ORDER BY at DESC, run_id DESC
 LIMIT sqlc.arg('max');
+
+-- A conversation idle past the hot window, for a Moot that keeps no people data.
+-- name: SweepIdleConversations :execrows
+DELETE FROM conversations WHERE updated_at <= $1;
+
+-- A Moot that keeps no people data keeps no person scope.
+-- name: SweepPersonScope :execrows
+DELETE FROM facts WHERE scope = 'person';

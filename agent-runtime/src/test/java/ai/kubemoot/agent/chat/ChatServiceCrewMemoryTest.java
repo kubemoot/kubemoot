@@ -118,6 +118,16 @@ class ChatServiceCrewMemoryTest {
     }
 
     @Test
+    void withoutAThreadFactsRecordTheConversationTheyWereLearnedIn() {
+        registerTool("{\"gpu\":\"idle\"}");
+        scriptModel(n -> n == 0 ? callWithText("", 0) : new AiMessage("rig0 is idle\n" + FACT));
+
+        service(5, "tooler", memory).directChat(new ChatService.ChatRequest("c9", "gpu?"), false);
+
+        verify(memory, atLeastOnce()).persistDirectives(any(), eq("test-agent"), eq("c9"), any());
+    }
+
+    @Test
     void toolerRememberBesideAToolCall_isPersisted() {
         registerTool("{\"gpu\":\"idle\"}");
         scriptModel(n -> n == 0 ? callWithText(FACT, 0) : new AiMessage("done"));

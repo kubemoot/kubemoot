@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"time"
 
 	"github.com/nats-io/nats.go/jetstream"
 
@@ -43,7 +44,7 @@ func (s *Store) sweepConversations(ctx context.Context) (int, error) {
 		if err != nil {
 			return n, err
 		}
-		if !expired(r.ExpiresAt, now) {
+		if !expired(r.ExpiresAt, now) && !s.pastHotWindow(r.UpdatedAt, now) {
 			continue
 		}
 		if err := s.removeConversation(ctx, r); err != nil {
@@ -52,6 +53,18 @@ func (s *Store) sweepConversations(ctx context.Context) (int, error) {
 		n++
 	}
 	return n, nil
+}
+
+// pastHotWindow is true for a conversation idle longer than the hot window when
+// the Moot keeps no people data. It covers data written while people was on and
+// kept past the window by a retention that people being turned off has not run out.
+func (s *Store) pastHotWindow(updated, now time.Time) bool {
+	return !s.cfg.People && !updated.Add(store.HotWindow).After(now)
+}
+
+// peopleTurnedOff is true for a person's facts when the Moot keeps no people data.
+func (s *Store) peopleTurnedOff(fs fscope) bool {
+	return !s.cfg.People && fs.kind == store.ScopePerson
 }
 
 func (s *Store) removeConversation(ctx context.Context, r convRec) error {
@@ -75,7 +88,7 @@ func (s *Store) sweepFacts(ctx context.Context) (int, error) {
 			if err != nil {
 				return err
 			}
-			if !expired(r.Expires, s.now()) {
+			if !expired(r.Expires, s.now()) && !s.peopleTurnedOff(fs) {
 				continue
 			}
 			if err := s.removeFact(ctx, kv, fs, k, r); err != nil {

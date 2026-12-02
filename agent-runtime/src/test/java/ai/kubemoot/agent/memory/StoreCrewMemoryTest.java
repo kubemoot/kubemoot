@@ -247,6 +247,34 @@ class StoreCrewMemoryTest {
     }
 
     @Test
+    void theStoreUrlMayCarryAPathPrefix() throws Exception {
+        answers.put("/prefix/v1/memory/recall", "{\"hits\":[]}");
+        var props = mock(AgentProperties.class);
+        when(props.crew()).thenReturn(Optional.of("alpha"));
+        var mem = mock(AgentProperties.Memory.class);
+        when(mem.enabled()).thenReturn(true);
+        when(mem.injectLimit()).thenReturn(8);
+        when(props.memory()).thenReturn(mem);
+        var client = new MootStoreClient(URI.create("http://127.0.0.1:" + server.getAddress().getPort() + "/prefix/"),
+                tokenFile, Duration.ofSeconds(2), mapper);
+        new StoreCrewMemory(client, mapper, props).recallForContext("q", null);
+        assertEquals("/prefix/v1/memory/recall", seen.get(0).path());
+    }
+
+    @Test
+    void aStoreWithoutAUrlKeepsNoMemoryAndNeverFailsATurn() {
+        var props = mock(AgentProperties.class, org.mockito.Mockito.RETURNS_DEEP_STUBS);
+        when(props.crew()).thenReturn(Optional.of("alpha"));
+        when(props.memory().enabled()).thenReturn(true);
+        when(props.memory().injectLimit()).thenReturn(8);
+        when(props.memory().store().url()).thenReturn(Optional.empty());
+        var memory = new StoreCrewMemory(props, mapper);
+        assertEquals("", memory.recallForContext("q", alice()));
+        assertEquals(0, memory.persistDirectives("REMEMBER: a | b | c", "agent", "t", alice()));
+        assertTrue(seen.isEmpty());
+    }
+
+    @Test
     void directivesAreStrippedFromTheUserText() {
         assertEquals("kept", memory("alpha", false).stripDirectives("kept\nREMEMBER: t | k | v"));
     }
