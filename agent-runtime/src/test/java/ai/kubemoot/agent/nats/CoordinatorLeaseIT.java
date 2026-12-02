@@ -157,7 +157,7 @@ class CoordinatorLeaseIT extends CoordinatorThreadTestBase {
             c.flush(Duration.ofSeconds(2));
             var received = new CopyOnWriteArrayList<long[]>();
             var bodies = new CopyOnWriteArrayList<String>();
-            DiscussionFeed.subscribe(c, c.createDispatcher(), "kubemoot.discuss.ns.feed.>", (data, sequence) -> {
+            DiscussionFeed.subscribe(c, c.createDispatcher(), "KUBEMOOT_DISCUSS", "kubemoot.discuss.ns.feed.>", (data, sequence) -> {
                 bodies.add(data);
                 received.add(new long[] {sequence});
             });
@@ -215,7 +215,7 @@ class CoordinatorLeaseIT extends CoordinatorThreadTestBase {
         orch.useResume(resume);
         resume.discover();
         Dispatcher feed = conn.createDispatcher();
-        DiscussionFeed.subscribe(conn, feed, "kubemoot.discuss.ns.crew.>", orch::handleMessage);
+        DiscussionFeed.subscribe(conn, feed, "KUBEMOOT_DISCUSS", "kubemoot.discuss.ns.crew.>", orch::handleMessage);
         return new Replica(pod, orch, resume, feed, natsProvider);
     }
 

@@ -12,6 +12,7 @@ package mesh
 
 import (
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 )
@@ -88,4 +89,55 @@ func (i Identity) HeartbeatKey() string { return i.Namespace + "." + i.Agent }
 // with hyphens is enough.
 func (i Identity) ConsumerName() string {
 	return strings.Join([]string{"sidecar", i.Namespace, i.Crew, i.Agent}, "-")
+}
+
+// Per-crew assets (SPIKE S1). Inside one namespace account every crew owns its streams and
+// buckets, so a permission can name them: the JetStream API subjects carry the stream name, while
+// a filter inside a request body (stream info with a subject filter) cannot be narrowed by one.
+// A crew name is a DNS label and holds no underscore, so "<prefix>_<crew>" cannot collide with
+// another prefix and crew.
+const (
+	crewMemoryPrefix    = "kubemoot_crew_memory_"
+	crewStatePrefix     = "kubemoot_agent_state_"
+	crewWorkspacePrefix = "kubemoot_workspace_"
+	crewDiscussPrefix   = "KUBEMOOT_DISCUSS_"
+)
+
+// CrewMemoryBucket is the crew's memory KV bucket.
+func (i Identity) CrewMemoryBucket() string { return crewMemoryPrefix + i.Crew }
+
+// CrewStateBucket is the crew's agent state (heartbeat) KV bucket.
+func (i Identity) CrewStateBucket() string { return crewStatePrefix + i.Crew }
+
+// CrewWorkspaceBucket is the crew's workspace Object Store bucket.
+func (i Identity) CrewWorkspaceBucket() string { return crewWorkspacePrefix + i.Crew }
+
+// CrewDiscussStream is the crew's discussion stream.
+func (i Identity) CrewDiscussStream() string { return crewDiscussPrefix + i.Crew }
+
+// InboxPrefix is the reply-subject prefix of one component's connection. Every user in the
+// account must hold a prefix of its own: a grant on "_INBOX.>" lets a user read the replies
+// addressed to every other user, including their JetStream answers.
+func (i Identity) InboxPrefix(component string) string {
+	return fmt.Sprintf("_INBOX.%s.%s.%s", i.Crew, i.Agent, component)
+}
+
+// AgentDeliverSubject is the delivery subject of the agent-runtime's push consumer.
+func (i Identity) AgentDeliverSubject() string { return i.InboxPrefix("agent") + ".deliver" }
+
+// AgentConsumerName is the durable consumer the agent-runtime binds.
+func (i Identity) AgentConsumerName() string {
+	return strings.Join([]string{"agent", i.Namespace, i.Crew, i.Agent}, "-")
+}
+
+// PerCrewAssetsEnv turns the per-crew layout on for a component (SPIKE S1: the real layout reads it
+// from the contract the operator writes).
+const PerCrewAssetsEnv = "KUBEMOOT_BUS_PER_CREW_ASSETS"
+
+// StateBucket is the heartbeat bucket the agent writes: its crew's in the per-crew layout.
+func (i Identity) StateBucket() string {
+	if os.Getenv(PerCrewAssetsEnv) == "true" {
+		return i.CrewStateBucket()
+	}
+	return AgentStateBucket
 }

@@ -350,6 +350,36 @@ public record CrewScope(String namespace, String crew) {
         return rest.length == 4 && PERSON_SEGMENT.equals(rest[0]);
     }
 
+    // SPIKE S1: with -Dkubemoot.bus.perCrewAssets=true every crew owns its streams and buckets inside the
+    // namespace account, named "<today's name>_<crew>", so a NATS permission can name them.
+    private static boolean perCrewAssets() {
+        return Boolean.getBoolean("kubemoot.bus.perCrewAssets");
+    }
+
+    private String assetName(String base, String sep) {
+        return perCrewAssets() && hasCrew() ? base + sep + crew : base;
+    }
+
+    /** The crew's memory KV bucket. */
+    public String memoryBucket() {
+        return assetName("kubemoot_crew_memory", "_");
+    }
+
+    /** The crew's discussion stream. */
+    public String discussStream() {
+        return assetName("KUBEMOOT_DISCUSS", "_");
+    }
+
+    /** The crew's workspace Object Store bucket. */
+    public String workspaceBucket() {
+        return assetName("kubemoot_workspace", "_");
+    }
+
+    /** Whether the operator, not the agent, creates the workspace bucket (the per-crew layout). */
+    public boolean operatorCreatesAssets() {
+        return perCrewAssets();
+    }
+
     /** Key in {@code kubemoot_agent_state}: {@code <ns>.<agent>}. */
     public String agentStateKey(String agent) {
         return namespace + DOT + agent;

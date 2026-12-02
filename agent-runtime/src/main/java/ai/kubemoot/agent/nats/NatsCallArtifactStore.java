@@ -91,7 +91,7 @@ public class NatsCallArtifactStore implements CallArtifactStore {
             }
             ensureBucket(conn);
             int highest = 0;
-            for (String bucket : DiscussionArtifacts.READ_BUCKETS) {
+            for (String bucket : DiscussionArtifacts.readBuckets(natsProvider.scope())) {
                 highest = Math.max(highest, highestIn(conn, bucket, agentPrefix));
             }
             return highest;
@@ -130,7 +130,7 @@ public class NatsCallArtifactStore implements CallArtifactStore {
             ensureBucket(conn);
             String part = headers.containsKey(CallHeaders.WORKING_OF) ? "call" : "result";
             var meta = ObjectMeta.builder(key).description(tool + " " + part).headers(natsHeaders(headers)).build();
-            conn.objectStore(DiscussionArtifacts.WORKSPACE_BUCKET).put(meta, new ByteArrayInputStream(body));
+            conn.objectStore(natsProvider.scope().workspaceBucket()).put(meta, new ByteArrayInputStream(body));
             // A working is announced like a result: the materializer follows the notice to put the
             // object where execute_code inputs read it.
             conn.publish(natsProvider.scope().artifactSubject(threadId),
@@ -146,7 +146,7 @@ public class NatsCallArtifactStore implements CallArtifactStore {
 
     private void ensureBucket(Connection conn) throws Exception {
         if (!bucketEnsured) {
-            DiscussionArtifacts.ensureBucket(conn);
+            DiscussionArtifacts.ensureBucket(conn, natsProvider.scope());
             bucketEnsured = true;
         }
     }
@@ -161,10 +161,10 @@ public class NatsCallArtifactStore implements CallArtifactStore {
         return headers;
     }
 
-    private static Map<String, Object> reference(String agent, String tool, String key, int bytes,
+    private Map<String, Object> reference(String agent, String tool, String key, int bytes,
                                                  Map<String, String> headers) {
         var ref = new LinkedHashMap<String, Object>();
-        ref.put("bucket", DiscussionArtifacts.WORKSPACE_BUCKET);
+        ref.put("bucket", natsProvider.scope().workspaceBucket());
         ref.put("key", key);
         ref.put("bytes", bytes);
         ref.put("agent", agent);

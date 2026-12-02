@@ -486,7 +486,7 @@ public class CrewMemoryClient {
         if (kv == null) return facts;
         long now = System.currentTimeMillis();
         try {
-            for (String k : ai.kubemoot.agent.nats.KvKeys.list(natsProvider.getConnection(), MEMORY_BUCKET)) {
+            for (String k : ai.kubemoot.agent.nats.KvKeys.list(natsProvider.getConnection(), natsProvider.scope().memoryBucket())) {
                 if (k.startsWith(prefix) && keep.test(k)) {
                     Fact f = readFact(kv, prefix, k, now, ttl);
                     if (f != null) facts.add(f);
@@ -565,7 +565,7 @@ public class CrewMemoryClient {
         Connection conn = natsProvider.getConnection();
         if (conn == null) return null;
         try {
-            return conn.keyValue(MEMORY_BUCKET);
+            return conn.keyValue(natsProvider.scope().memoryBucket());
         } catch (Exception e) {
             log.debug("Crew-memory bucket {} unavailable: {}", MEMORY_BUCKET, LogContent.reason(e));
             return null;
