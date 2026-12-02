@@ -67,6 +67,14 @@ describe('the shared definition', () => {
 		expect(storeForStream('OBJ_kubemoot_workspace')?.kind).toBe('object');
 	});
 
+	it('finds a crew\'s own store by its per-crew name', () => {
+		expect(storeForStream('KUBEMOOT_DISCUSS_pilot')?.name).toBe('KUBEMOOT_DISCUSS');
+		expect(storeForStream('KV_kubemoot_conversations_pilot')?.name).toBe('kubemoot_conversations');
+		expect(storeForStream('OBJ_kubemoot_workspace_pilot')?.kind).toBe('object');
+		expect(storeForStream('KV_kubemoot_conversation_owners')?.name).toBe('kubemoot_conversation_owners');
+		expect(storeForStream('KV_KUBEMOOT_DISCUSS_pilot')).toBeUndefined();
+	});
+
 	it('does not take a name of the wrong kind or an unknown one', () => {
 		expect(storeForStream('KV_KUBEMOOT_DISCUSS')).toBeUndefined();
 		expect(storeForStream('OBJ_kubemoot_crew_memory')).toBeUndefined();

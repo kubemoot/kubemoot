@@ -198,7 +198,7 @@ env:
   nodeEnv: production
 
 # NATS connection. Off by default: with none of these set the dashboard connects to its default
-# in-cluster URL plainly and anonymously. Same shape and meaning as the operator chart's nats.tls
+# in-cluster URL plainly; a NATS server that runs in operator mode needs the creds file below. Same shape and meaning as the operator chart's nats.tls
 # and nats.auth; the Secrets are in the dashboard's namespace.
 nats:
   url: ""            # tls:// accepted; empty keeps the default
@@ -209,9 +209,6 @@ nats:
   auth:
     secret: ""
     credsKey: ""
-    userKey: ""
-    passwordKey: ""
-    tokenKey: ""
     # The reply-subject prefix of the user (NATS_INBOX_PREFIX), sent with a creds file. A user in a
     # NATS account may subscribe only to its own prefix. The operator chart sets the observer's:
     # _INBOX.cluster.observer.

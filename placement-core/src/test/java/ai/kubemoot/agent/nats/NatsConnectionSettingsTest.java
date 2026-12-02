@@ -91,9 +91,8 @@ class NatsConnectionSettingsTest {
     }
 
     @Test
-    void withUserInfoAndWithUrlKeepTheInboxPrefix() {
+    void withUrlKeepsTheInboxPrefix() {
         var s = of(Map.of("NATS_INBOX_PREFIX", "_INBOX.a.b.agent"));
-        assertEquals("_INBOX.a.b.agent", s.withUserInfo("u", "p").inboxPrefix());
         assertEquals("_INBOX.a.b.agent", s.withUrl("nats://x:4222").inboxPrefix());
     }
 
@@ -101,14 +100,6 @@ class NatsConnectionSettingsTest {
     void describeNeverShowsASecret() {
         String d = of(Map.of("NATS_USER", "alice", "NATS_PASSWORD", "hunter2")).describe();
         assertFalse(d.contains("alice") || d.contains("hunter2"), d);
-    }
-
-    @Test
-    void explicitUserInfoReplacesAnyOtherCredential() {
-        var s = of(Map.of("NATS_TOKEN", "t")).withUserInfo("u", "p");
-        s.validate();
-        assertEquals("u", s.user());
-        assertEquals("", s.token());
     }
 
     @Test

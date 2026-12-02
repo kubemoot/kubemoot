@@ -73,6 +73,17 @@
 			"defaultMaxBytes": 16777216
 		},
 		{
+			"name": "kubemoot_conversation_owners",
+			"kind": "kv",
+			"holds": "Who owns each conversation: an owner id, one record per conversation of the namespace, however many crews answered it",
+			"peoplesData": "yes",
+			"owner": "kubemoot",
+			"crewKey": null,
+			"crewPolicy": null,
+			"namespaceKey": "own.{ns}.>",
+			"defaultMaxBytes": 8388608
+		},
+		{
 			"name": "kubemoot_conversations",
 			"kind": "kv",
 			"holds": "Earlier turns of each conversation (question and answer per turn), for follow-up questions",

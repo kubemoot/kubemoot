@@ -18,8 +18,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /** The service connects as its own user with its own reply prefix, the way every Kubemoot component does. */
 class NatsConnectionOptionsTest {
 
-    private static ServiceSettings settings(Optional<String> user, Optional<String> password) {
-        return new ServiceSettings(Optional.of("nats://nats:4222"), user, password, "pod-a",
+    private static ServiceSettings settings() {
+        return new ServiceSettings(Optional.of("nats://nats:4222"), "pod-a",
                 Duration.ofSeconds(15), Duration.ofMinutes(10), "algorithm");
     }
 
@@ -29,7 +29,7 @@ class NatsConnectionOptionsTest {
         Files.writeString(creds, "-----BEGIN NATS USER JWT-----\nx\n------END NATS USER JWT------\n");
         var env = Map.of("NATS_CREDS_FILE", creds.toString(), "NATS_INBOX_PREFIX", "_INBOX._placement");
 
-        var options = NatsConnection.connectionOptions(settings(Optional.empty(), Optional.empty()), env::get);
+        var options = NatsConnection.connectionOptions(settings(), env::get);
 
         assertEquals("_INBOX._placement.", options.getInboxPrefix());
         assertNotNull(options.getAuthHandler());
@@ -38,18 +38,8 @@ class NatsConnectionOptionsTest {
     }
 
     @Test
-    void theServicesOwnUserAndPasswordTakeTheCredentialsPlaceButKeepThePrefix() {
-        var env = Map.of("NATS_INBOX_PREFIX", "_INBOX._placement");
-
-        var options = NatsConnection.connectionOptions(settings(Optional.of("svc"), Optional.of("pw")), env::get);
-
-        assertEquals("svc", options.getUsername());
-        assertEquals("_INBOX._placement.", options.getInboxPrefix());
-    }
-
-    @Test
     void withNothingSetTheDefaultsHold() {
-        var options = NatsConnection.connectionOptions(settings(Optional.empty(), Optional.empty()), n -> null);
+        var options = NatsConnection.connectionOptions(settings(), n -> null);
 
         assertEquals("_INBOX.", options.getInboxPrefix());
         assertNull(options.getAuthHandler());
@@ -58,7 +48,7 @@ class NatsConnectionOptionsTest {
     @Test
     void aMissingCredsFileFailsNamingTheVariable() {
         var e = assertThrows(IllegalArgumentException.class, () -> NatsConnection.connectionOptions(
-                settings(Optional.empty(), Optional.empty()), Map.of("NATS_CREDS_FILE", "/no/such.creds")::get));
+                settings(), Map.of("NATS_CREDS_FILE", "/no/such.creds")::get));
         assertTrue(e.getMessage().contains("NATS_CREDS_FILE"), e.getMessage());
     }
 }

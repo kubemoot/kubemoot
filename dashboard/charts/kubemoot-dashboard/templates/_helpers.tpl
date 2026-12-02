@@ -136,23 +136,19 @@ package that builds the same pods.
 */}}
 
 {{/*
-The NATS connection options (nats.tls, nats.auth), checked: a credential Secret needs exactly one
-kind of credential (a creds key, a user key with a password key, or a token key).
+The NATS connection options (nats.tls, nats.auth), checked: a credential Secret is a creds file, so the Secret and its
+key go together.
 */}}
 {{- define "kubemoot-dashboard.natsCheck" -}}
 {{- $a := (.Values.nats.auth | default dict) -}}
-{{- $kinds := 0 -}}
-{{- if $a.credsKey }}{{ $kinds = add1 $kinds }}{{ end -}}
-{{- if or $a.userKey $a.passwordKey }}{{ $kinds = add1 $kinds }}{{ end -}}
-{{- if $a.tokenKey }}{{ $kinds = add1 $kinds }}{{ end -}}
-{{- if and $a.secret (ne (int $kinds) 1) -}}
-{{- fail "nats.auth.secret needs exactly one of nats.auth.credsKey, nats.auth.userKey with nats.auth.passwordKey, or nats.auth.tokenKey" -}}
+{{- if or $a.userKey $a.passwordKey $a.tokenKey -}}
+{{- fail "nats.auth.userKey, passwordKey and tokenKey are gone: the NATS server runs in operator mode and a component presents a creds file (nats.auth.credsKey)" -}}
 {{- end -}}
-{{- if and (not $a.secret) (gt (int $kinds) 0) -}}
+{{- if and $a.secret (not $a.credsKey) -}}
+{{- fail "nats.auth.secret needs nats.auth.credsKey, the key of the .creds file in it" -}}
+{{- end -}}
+{{- if and (not $a.secret) (or $a.credsKey $a.inboxPrefix) -}}
 {{- fail "nats.auth keys need nats.auth.secret" -}}
-{{- end -}}
-{{- if or (and $a.userKey (not $a.passwordKey)) (and $a.passwordKey (not $a.userKey)) -}}
-{{- fail "nats.auth.userKey and nats.auth.passwordKey go together" -}}
 {{- end -}}
 {{- end }}
 
@@ -183,23 +179,6 @@ kind of credential (a creds key, a user key with a password key, or a token key)
 - name: NATS_INBOX_PREFIX
   value: {{ . | quote }}
 {{- end }}
-{{- else if $a.userKey }}
-- name: NATS_USER
-  valueFrom:
-    secretKeyRef:
-      name: {{ $a.secret | quote }}
-      key: {{ $a.userKey | quote }}
-- name: NATS_PASSWORD
-  valueFrom:
-    secretKeyRef:
-      name: {{ $a.secret | quote }}
-      key: {{ $a.passwordKey | quote }}
-{{- else if $a.tokenKey }}
-- name: NATS_TOKEN
-  valueFrom:
-    secretKeyRef:
-      name: {{ $a.secret | quote }}
-      key: {{ $a.tokenKey | quote }}
 {{- end }}
 {{- end }}
 {{- end }}
