@@ -50,15 +50,10 @@ class CdiWiringTest {
                 beanClass.getSimpleName() + " lost its @Observes StartupEvent observer");
     }
 
-    /**
-     * Crew memory has two implementations behind one type: the producer picks one by the
-     * {@code kubemoot.memory.store.enabled} flag, and neither implementation is itself a
-     * {@code CrewMemory} bean, so the type resolves to exactly one.
-     */
+    /** Crew memory is the Moot store's: the type resolves to exactly one bean, the store-backed one. */
     @Test
-    void crewMemoryResolvesToOneBeanAndTheStoreIsOffByDefault() {
+    void crewMemoryResolvesToTheStoreBackedBean() {
         assertTrue(Arc.container().instance(ai.kubemoot.agent.memory.CrewMemory.class).isAvailable());
-        assertTrue(Arc.container().instance(ai.kubemoot.agent.memory.CrewMemoryClient.class).isAvailable());
         assertTrue(Arc.container().instance(ai.kubemoot.agent.memory.StoreCrewMemory.class).isAvailable());
     }
 

@@ -27,8 +27,6 @@ import java.util.Optional;
  *   <li>artifacts {@code kubemoot.artifacts.<ns>.<crew>.<thread>}, objects {@code <ns>/<crew>/<thread>/...}</li>
  *   <li>chat {@code kubemoot.chat.<ns>.<agent>}</li>
  *   <li>KV: resumes {@code <ns>.<crew>}, conversations {@code conv.<ns>.<crew>.<conversationId>},
- *       memory {@code <ns>.<crew>.<topic>.<key>} (crew scope) and
- *       {@code <ns>.<crew>.u.<principalId>.<topic>.<key>} (person scope),
  *       agent state {@code <ns>.<agent>}, latency {@code latency.<ns>.<agent>.<server>}</li>
  * </ul>
  */
@@ -39,11 +37,11 @@ public record CrewScope(String namespace, String crew) {
             "/var/run/secrets/kubernetes.io/serviceaccount/namespace";
 
     // Crewless placeholders. They differ because each keeps the token its own store
-    // has always used: artifact keys and subjects say "nocrew", crew-memory keys say
+    // has always used: artifact keys and subjects say "nocrew", conversation keys say
     // "default".
     /** Crew segment of artifact subjects and object keys for a crewless agent. */
     static final String ARTIFACT_NO_CREW = "nocrew";
-    /** Crew segment of crew-memory keys for a crewless agent. */
+    /** Crew segment of KV keys for a crewless agent. */
     static final String MEMORY_NO_CREW = "default";
 
     private static final String DISCUSS = "kubemoot.discuss.";
@@ -66,7 +64,6 @@ public record CrewScope(String namespace, String crew) {
     static final String CONVERSATIONS_BASE = "kubemoot_conversations";
     static final String LEASES_BASE = "kubemoot_coordinator_leases";
     static final String LATENCY_BASE = "kubemoot_latency";
-    static final String MEMORY_BASE = "kubemoot_crew_memory";
     static final String RESUMES_BASE = "kubemoot_crew_resumes";
     static final String WORKSPACE_BASE = "kubemoot_workspace";
 
@@ -297,64 +294,22 @@ public record CrewScope(String namespace, String crew) {
         return "conv." + kvScope() + DOT + conversationId;
     }
 
-    /** Prefix of every crew-memory key in this scope: {@code <ns>.<crew>.}. */
-    public String memoryPrefix() {
-        return kvScope() + DOT;
-    }
-
     /** The {@code <ns>.<crew>} part of a KV key; a crewless scope uses the placeholder crew. */
     private String kvScope() {
         return kvToken(namespace) + DOT + kvToken(hasCrew() ? crew : MEMORY_NO_CREW);
     }
 
-    /** Key in {@code kubemoot_crew_memory}: {@code <ns>.<crew>.<topic>.<key>}. */
-    public String memoryKey(String topic, String key) {
-        return memoryPrefix() + kvToken(topic) + DOT + kvToken(key);
-    }
-
-    /** The segment after the crew that marks a person-scope memory key. */
-    public static final String PERSON_SEGMENT = "u";
-
-    /** The longest principal id a person-scope key carries; a keyed hash in hex is 64 characters. */
+    /** The longest principal id a person scope carries; a keyed hash in hex is 64 characters. */
     private static final int MAX_PERSON_ID = 128;
 
     /**
-     * True when the id can be a key segment as it is: letters, digits, underscore, equals and
-     * hyphen. An id is never rewritten into a key (a rewrite could give two people one segment),
-     * so an id outside this set has no person scope.
+     * True when the id can name a person scope as it is: letters, digits, underscore, equals and
+     * hyphen. An id is never rewritten (a rewrite could give two people one scope), so an id
+     * outside this set has no person scope.
      */
     public static boolean validPersonId(String id) {
         return id != null && !id.isEmpty() && id.length() <= MAX_PERSON_ID
                 && id.matches("[A-Za-z0-9_=-]+");
-    }
-
-    /**
-     * Prefix of every person-scope memory key of one person in this crew:
-     * {@code <ns>.<crew>.u.<principalId>.}. The id must satisfy {@link #validPersonId}.
-     */
-    public String personMemoryPrefix(String principalId) {
-        if (!validPersonId(principalId)) {
-            throw new IllegalArgumentException("not a usable person id");
-        }
-        return memoryPrefix() + PERSON_SEGMENT + DOT + principalId + DOT;
-    }
-
-    /** Key in {@code kubemoot_crew_memory}: {@code <ns>.<crew>.u.<principalId>.<topic>.<key>}. */
-    public String personMemoryKey(String principalId, String topic, String key) {
-        return personMemoryPrefix(principalId) + kvToken(topic) + DOT + kvToken(key);
-    }
-
-    /**
-     * True when the key is a person-scope key of this crew. A crew-scope key has exactly two
-     * parts after the crew ({@code <topic>.<key>}, tokens never hold a dot), a person key four.
-     */
-    public boolean isPersonMemoryKey(String memoryKey) {
-        String prefix = memoryPrefix();
-        if (memoryKey == null || !memoryKey.startsWith(prefix)) {
-            return false;
-        }
-        String[] rest = memoryKey.substring(prefix.length()).split("\\.", -1);
-        return rest.length == 4 && PERSON_SEGMENT.equals(rest[0]);
     }
 
     /** Key in {@code kubemoot_agent_state}: {@code <ns>.<agent>}. */
@@ -413,11 +368,6 @@ public record CrewScope(String namespace, String crew) {
     /** The KV bucket of the crew's per-server latency: {@code kubemoot_latency_<crew>}. */
     public String latencyBucket() {
         return asset(LATENCY_BASE);
-    }
-
-    /** The KV bucket of the crew's memory: {@code kubemoot_crew_memory_<crew>}. */
-    public String memoryBucket() {
-        return asset(MEMORY_BASE);
     }
 
     /** The KV bucket of the crew's agent resumes: {@code kubemoot_crew_resumes_<crew>}. */

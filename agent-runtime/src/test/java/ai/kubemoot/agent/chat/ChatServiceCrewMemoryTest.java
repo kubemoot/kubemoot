@@ -1,6 +1,6 @@
 package ai.kubemoot.agent.chat;
 
-import ai.kubemoot.agent.memory.CrewMemoryClient;
+import ai.kubemoot.agent.memory.CrewMemory;
 import ai.kubemoot.agent.mcp.McpClientService;
 import ai.kubemoot.agent.nats.AgentHeartbeatService;
 import ai.kubemoot.agent.nats.DiscussionOrchestrator;
@@ -43,18 +43,18 @@ class ChatServiceCrewMemoryTest {
 
     private ChatModel chatModel;
     private McpClientService mcpClient;
-    private CrewMemoryClient memory;
+    private CrewMemory memory;
 
     @BeforeEach
     void setUp() {
         chatModel = mock(ChatModel.class);
         mcpClient = mock(McpClientService.class);
-        memory = mock(CrewMemoryClient.class);
+        memory = mock(CrewMemory.class);
         when(memory.recallForContext(anyString(), any())).thenReturn("");
         when(memory.stripDirectives(anyString())).thenAnswer(inv -> inv.getArgument(0));
     }
 
-    private ChatService service(int maxIterations, String role, CrewMemoryClient crewMemory) {
+    private ChatService service(int maxIterations, String role, CrewMemory crewMemory) {
         return new ChatService(chatModel, mock(RagClient.class), mcpClient, mock(DiscussionOrchestrator.class),
                 ChatServiceToolLoopTest.stubProperties(maxIterations, role),
                 mock(AgentHeartbeatService.class), new ObjectMapper(),

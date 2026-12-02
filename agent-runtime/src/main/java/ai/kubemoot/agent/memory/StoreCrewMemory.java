@@ -26,10 +26,8 @@ import java.util.List;
  * facts in the crew scope, a person's in the person scope, both keyed by the topic and key the
  * agent wrote.
  *
- * <p>Differences from {@link CrewMemoryClient}, all the store's doing: touch-on-read, the cap, the
- * time to live and the same-key supersede are the store's own (the store's settings replace
- * {@code Crew.spec.memory.maxFacts}, {@code ttlDays} and {@code verifyOnAdd} when this class is on);
- * and a fact is linked to the keyed hash of the verified person who produced it when, and only
+ * <p>Touch-on-read, the cap, the time to live and the same-key supersede are the store's own, and
+ * a fact is linked to the keyed hash of the verified person who produced it when, and only
  * when, the store says it keeps people data.
  *
  * <p>Memory never fails a turn: an unreachable or refusing store means no recall and no writes.
@@ -37,11 +35,12 @@ import java.util.List;
  * token (which only authenticates this pod).
  */
 @ApplicationScoped
-@Typed(StoreCrewMemory.class)
+@Typed({StoreCrewMemory.class, CrewMemory.class})
 public class StoreCrewMemory implements CrewMemory {
 
     private static final Logger log = LoggerFactory.getLogger(StoreCrewMemory.class);
 
+    private static final String SCOPE_MOOT = "moot";
     private static final String SCOPE_CREW = "crew";
     private static final String SCOPE_PERSON = "person";
     private static final String ATTR_TOPIC = "topic";
@@ -92,40 +91,43 @@ public class StoreCrewMemory implements CrewMemory {
         }
         String personId = personIdOf(principal);
         List<String> crewLines = recall(SCOPE_CREW, crew, query, null);
-        if (crewLines == null) {
+        List<String> personLines = personId == null ? List.of()
+                : recall(SCOPE_PERSON, personId, query, principal.assertion());
+        List<String> mootLines = recall(SCOPE_MOOT, null, query, null);
+        if (crewLines == null && personLines == null && mootLines == null) {
             return ""; // the store could not be asked: no memory this turn, never a failed turn
         }
-        List<String> personLines = personId == null ? List.of()
-                : orEmpty(recall(SCOPE_PERSON, personId, query, principal.assertion()));
-        return render(crewLines, personLines, personId != null);
+        return render(orEmpty(mootLines), orEmpty(crewLines), orEmpty(personLines), personId != null);
     }
 
     private static List<String> orEmpty(List<String> lines) {
         return lines == null ? List.of() : lines;
     }
 
-    private String render(List<String> crewLines, List<String> personLines, boolean hasPerson) {
-        if (crewLines.isEmpty() && personLines.isEmpty() && !personScopeEnabled) {
+    private String render(List<String> mootLines, List<String> crewLines, List<String> personLines,
+                           boolean hasPerson) {
+        if (mootLines.isEmpty() && crewLines.isEmpty() && personLines.isEmpty() && !personScopeEnabled) {
             return "";
         }
         var sb = new StringBuilder();
-        appendSection(sb, crewLines, true);
-        appendSection(sb, personLines, false);
+        appendSection(sb, mootLines, MemoryPrompt.Scope.MOOT);
+        appendSection(sb, crewLines, MemoryPrompt.Scope.CREW);
+        appendSection(sb, personLines, MemoryPrompt.Scope.PERSON);
         sb.append(MemoryPrompt.scopeNote(personScopeEnabled, hasPerson)).append("\n");
         return sb.toString();
     }
 
-    private static void appendSection(StringBuilder sb, List<String> lines, boolean crewScope) {
+    private static void appendSection(StringBuilder sb, List<String> lines, MemoryPrompt.Scope scope) {
         if (lines.isEmpty()) {
             return;
         }
-        sb.append(MemoryPrompt.sectionHead(crewScope));
+        sb.append(MemoryPrompt.sectionHead(scope));
         lines.forEach(sb::append);
         sb.append("\n");
     }
 
     /**
-     * The scope's facts for the question, best first: relevant ones, then the most recently used,
+     * The scope's facts for the question ({@code ref} is null for the Moot's), best first: relevant ones, then the most recently used,
      * which is the store's contract and the order the prompt has always had. Null when the store
      * could not be asked, which is not the same as having nothing to say.
      */
@@ -268,7 +270,10 @@ public class StoreCrewMemory implements CrewMemory {
     }
 
     private static void scope(ObjectNode node, String scope, String ref) {
-        node.put("scope", scope).put("ref", ref);
+        node.put("scope", scope);
+        if (ref != null) {
+            node.put("ref", ref);
+        }
     }
 
     @Override

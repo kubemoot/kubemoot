@@ -4,8 +4,6 @@ import ai.kubemoot.agent.chat.ChatService;
 import ai.kubemoot.agent.chat.ModelWarmupService;
 import ai.kubemoot.agent.config.AgentProperties;
 import ai.kubemoot.agent.lease.KvLeaseStore;
-import ai.kubemoot.agent.memory.CrewMemoryClient;
-import ai.kubemoot.agent.requester.Principal;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import io.nats.client.Connection;
@@ -89,7 +87,6 @@ import static org.mockito.Mockito.when;
 class CrewConfinementIT {
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
-    private static final String ALICE = "a1".repeat(32);
     private static final String B_FACT_KEY = "team.bravo.infra.secret-b";
     private static final String B_PERSON_KEY = "team.bravo.u." + "b2".repeat(32) + ".prefs.style";
     private static final String B_OBJECT = "team/bravo/t9/ranger/001-tool";
@@ -207,7 +204,7 @@ class CrewConfinementIT {
 
     /** Data of the other crew and the other namespace, put in by their operators. */
     private static void seed() throws Exception {
-        KeyValue mem = operatorTeam.keyValue(SCOPE_B.memoryBucket());
+        KeyValue mem = operatorTeam.keyValue(SCOPE_B.conversationsBucket());
         mem.put(B_FACT_KEY, FACT.formatted("bravo-secret").getBytes(StandardCharsets.UTF_8));
         mem.put(B_PERSON_KEY, FACT.formatted("bob likes terse answers").getBytes(StandardCharsets.UTF_8));
         operatorTeam.objectStore(SCOPE_B.workspaceBucket()).put(ObjectMeta.objectName(B_OBJECT),
@@ -217,7 +214,7 @@ class CrewConfinementIT {
         operatorTeam.keyValue(SCOPE_B.stateBucket()).put("team.ranger", "{\"agent\":\"ranger\"}".getBytes());
 
         // The same crew name in another namespace: the same asset names in another account.
-        operatorOther.keyValue(SCOPE_A.memoryBucket()).put(O_FACT_KEY,
+        operatorOther.keyValue(SCOPE_A.conversationsBucket()).put(O_FACT_KEY,
                 FACT.formatted("other-namespace-secret").getBytes(StandardCharsets.UTF_8));
         operatorOther.objectStore(SCOPE_A.workspaceBucket()).put(ObjectMeta.objectName(O_OBJECT),
                 new ByteArrayInputStream("other-workspace-file".getBytes(StandardCharsets.UTF_8)));
@@ -284,49 +281,6 @@ class CrewConfinementIT {
     // =====================================================================================
     // Crew alpha's own work, through the real classes, under its production profile.
     // =====================================================================================
-
-    @Test
-    @Order(1)
-    void alphaDoesItsOwnMemoryWork() throws Exception {
-        var props = mock(AgentProperties.class);
-        when(props.crew()).thenReturn(Optional.of("alpha"));
-        var mem = mock(AgentProperties.Memory.class);
-        when(mem.enabled()).thenReturn(true);
-        when(mem.maxFacts()).thenReturn(3);
-        when(mem.ttlDays()).thenReturn(365);
-        when(mem.injectLimit()).thenReturn(8);
-        when(mem.verifyOnAdd()).thenReturn(true);
-        when(mem.personScopeEnabled()).thenReturn(true);
-        when(mem.personRetentionSeconds()).thenReturn(30L * 24 * 3600);
-        when(props.memory()).thenReturn(mem);
-        var client = new CrewMemoryClient(provider, MAPPER, props);
-        var alice = new Principal("oidc", "https://dex.example", ALICE, "Alice");
-
-        client.remember("infra", "k1", "alpha fact one", "scout", "t1");
-        client.remember("infra", "k2", "alpha fact two", "scout", "t1");
-        int person = client.persistDirectives("REMEMBER_PERSON: prefs | style | likes short answers", "scout", "t1", alice);
-        String recalled = client.recallForContext("alpha fact", alice);
-        assertEquals(1, person);
-        assertTrue(recalled.contains("alpha fact one"), recalled);
-        assertTrue(recalled.contains("likes short answers"), recalled);
-        // Three more facts over a cap of 3 force deletes by the agent's own user.
-        client.remember("infra", "k3", "alpha fact three", "scout", "t1");
-        client.remember("infra", "k4", "alpha fact four", "scout", "t1");
-        client.remember("infra", "k5", "alpha fact five", "scout", "t1");
-
-        KeyValue own = a.keyValue(SCOPE_A.memoryBucket());
-        long live = KvKeys.list(a, SCOPE_A.memoryBucket()).stream().filter(k -> k.startsWith("team.alpha.infra."))
-                .filter(k -> {
-                    try {
-                        var e = own.get(k);
-                        return e != null && e.getValue() != null;
-                    } catch (Exception e) {
-                        return false;
-                    }
-                }).count();
-        assertEquals(3, live, "the cap kept three live crew facts");
-        assertEquals(List.of(), agentViolations(), "alpha's own memory work was never refused");
-    }
 
     @Test
     @Order(2)
@@ -490,7 +444,7 @@ class CrewConfinementIT {
     @Test
     @Order(10)
     void alphaCannotReachBravosKv() {
-        String bucketB = SCOPE_B.memoryBucket();
+        String bucketB = SCOPE_B.conversationsBucket();
         assertNoLeak("get", tryIt(() -> String.valueOf(shortKv(bucketB).get(B_FACT_KEY))), "bravo-secret");
         assertNoLeak("get person", tryIt(() -> String.valueOf(shortKv(bucketB).get(B_PERSON_KEY))), "terse");
         assertNoLeak("list", tryIt(() -> KvKeys.list(a, bucketB).toString()), "team.bravo");
@@ -579,7 +533,7 @@ class CrewConfinementIT {
             return "created";
         }), "created");
         assertNoLeak("create a kv bucket", tryIt(() -> {
-            a.keyValueManagement(KeyValueOptions.builder().jetStreamOptions(SHORT).build()).create(KeyValueConfiguration.builder().name("kubemoot_crew_memory_zulu").build());
+            a.keyValueManagement(KeyValueOptions.builder().jetStreamOptions(SHORT).build()).create(KeyValueConfiguration.builder().name("kubemoot_conversations_zulu").build());
             return "created";
         }), "created");
         assertNoLeak("create an object store", tryIt(() -> {
@@ -614,7 +568,7 @@ class CrewConfinementIT {
             var sub = a.subscribe("_INBOX.>");
             a.flush(Duration.ofSeconds(1));
             try (Connection b = connect("team/bravo/ranger/agent", "_INBOX.bravo.ranger.agent")) {
-                b.jetStreamManagement().getStreamInfo("KV_" + SCOPE_B.memoryBucket(), StreamInfoOptions.filterSubjects(">"));
+                b.jetStreamManagement().getStreamInfo("KV_" + SCOPE_B.conversationsBucket(), StreamInfoOptions.filterSubjects(">"));
             }
             Message m = sub.nextMessage(Duration.ofMillis(1500));
             return m == null ? "nothing" : new String(m.getData());
@@ -631,8 +585,8 @@ class CrewConfinementIT {
     @Order(13)
     void theSameCrewNameInAnotherNamespaceIsAnotherAccount() throws Exception {
         // The names alpha opens are the same in both namespaces; each account holds its own data.
-        assertNull(a.keyValue(SCOPE_A.memoryBucket()).get(O_FACT_KEY), "the other namespace's fact is not here");
-        assertFalse(KvKeys.list(a, SCOPE_A.memoryBucket()).stream().anyMatch(k -> k.startsWith("other.")));
+        assertNull(a.keyValue(SCOPE_A.conversationsBucket()).get(O_FACT_KEY), "the other namespace's fact is not here");
+        assertFalse(KvKeys.list(a, SCOPE_A.conversationsBucket()).stream().anyMatch(k -> k.startsWith("other.")));
         var out = new ByteArrayOutputStream();
         assertTrue(a.objectStore(SCOPE_A.workspaceBucket()).getList().stream()
                 .noneMatch(i -> i.getObjectName().startsWith("other/")), "no object of the other namespace");
@@ -651,7 +605,7 @@ class CrewConfinementIT {
             return m == null ? "nothing" : new String(m.getData());
         }), "other-live");
         // The other account's data is intact.
-        assertEquals("[other-namespace-secret]", "[" + MAPPER.readTree(operatorOther.keyValue(SCOPE_A.memoryBucket())
+        assertEquals("[other-namespace-secret]", "[" + MAPPER.readTree(operatorOther.keyValue(SCOPE_A.conversationsBucket())
                 .get(O_FACT_KEY).getValue()).path("value").asText() + "]");
     }
 
@@ -771,7 +725,7 @@ class CrewConfinementIT {
     void theServerRefusedAlphasAttemptsAndSaidSo() throws Exception {
         List<String> violations = agentViolations();
         assertFalse(violations.isEmpty(), "the server refused alpha's attempts and reported them");
-        assertTrue(violations.stream().anyMatch(v -> v.contains(SCOPE_B.memoryBucket())), "bravo's bucket: " + violations);
+        assertTrue(violations.stream().anyMatch(v -> v.contains(SCOPE_B.conversationsBucket())), "bravo's bucket: " + violations);
         assertTrue(violations.stream().anyMatch(v -> v.contains("STREAM.CREATE")), "stream creates: " + violations);
         assertTrue(violations.stream().anyMatch(v -> v.contains("$SYS")), "the system account: " + violations);
     }

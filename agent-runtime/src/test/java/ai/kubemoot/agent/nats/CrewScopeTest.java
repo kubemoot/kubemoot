@@ -69,9 +69,6 @@ class CrewScopeTest {
     @Test
     void kvKeys() {
         assertEquals("team-a.homelab-pilot", A.resumesKey());
-        assertEquals("team-a.homelab-pilot.", A.memoryPrefix());
-        assertEquals("team-a.homelab-pilot.gpu-topology.rig0", A.memoryKey("gpu-topology", "rig0"));
-        assertEquals("team-a.homelab-pilot.gpu_topology.a_b", A.memoryKey("gpu topology", "a.b"));
         assertEquals("team-a.k8s-config", A.agentStateKey("k8s-config"));
         assertEquals("latency.team-a.k8s-config.RTX_5090", A.latencyKey("k8s-config", "RTX 5090"));
     }
@@ -87,7 +84,6 @@ class CrewScopeTest {
         assertNotEquals(A.artifactKeyPrefix(), B.artifactKeyPrefix());
         assertNotEquals(A.chatSubject("x"), B.chatSubject("x"));
         assertNotEquals(A.resumesKey(), B.resumesKey());
-        assertNotEquals(A.memoryPrefix(), B.memoryPrefix());
         assertNotEquals(A.agentStateKey("x"), B.agentStateKey("x"));
         assertNotEquals(A.latencyKey("x", "p"), B.latencyKey("x", "p"));
         // Neither namespace's wildcard matches the other's subjects.
@@ -101,7 +97,6 @@ class CrewScopeTest {
         assertEquals("kubemoot.discuss.team-a.broadcast.t1", CREWLESS.broadcastSubject("t1"));
         assertEquals("kubemoot.lifecycle.team-a.ready.solo", CREWLESS.lifecycleSubject("ready", "solo"));
         assertEquals("kubemoot.artifacts.team-a.nocrew.t1", CREWLESS.artifactSubject("t1"));
-        assertEquals("team-a.default.", CREWLESS.memoryPrefix());
     }
 
     @Test
@@ -215,15 +210,14 @@ class CrewScopeTest {
         assertEquals("kubemoot_conversations_alpha", s.conversationsBucket());
         assertEquals("kubemoot_coordinator_leases_alpha", s.leasesBucket());
         assertEquals("kubemoot_latency_alpha", s.latencyBucket());
-        assertEquals("kubemoot_crew_memory_alpha", s.memoryBucket());
         assertEquals("kubemoot_crew_resumes_alpha", s.resumesBucket());
         assertEquals("kubemoot_workspace_alpha", s.workspaceBucket());
     }
 
     @Test
     void sameCrewNameInAnotherNamespaceHasTheSameAssetNamesInItsOwnAccount() {
-        assertEquals(CrewScope.of("team", "alpha").memoryBucket(), CrewScope.of("other", "alpha").memoryBucket());
-        assertNotEquals(CrewScope.of("team", "alpha").memoryBucket(), CrewScope.of("team", "bravo").memoryBucket());
+        assertEquals(CrewScope.of("team", "alpha").latencyBucket(), CrewScope.of("other", "alpha").latencyBucket());
+        assertNotEquals(CrewScope.of("team", "alpha").latencyBucket(), CrewScope.of("team", "bravo").latencyBucket());
     }
 
     @Test
@@ -231,7 +225,7 @@ class CrewScopeTest {
         var s = CrewScope.of("team", null);
         for (java.util.function.Supplier<String> asset : java.util.List.<java.util.function.Supplier<String>>of(
                 s::discussStream, s::coordinatorStream, s::requestStream, s::stateBucket, s::conversationsBucket,
-                s::leasesBucket, s::latencyBucket, s::memoryBucket, s::resumesBucket, s::workspaceBucket)) {
+                s::leasesBucket, s::latencyBucket, s::resumesBucket, s::workspaceBucket)) {
             var e = assertThrows(IllegalStateException.class, asset::get);
             assertTrue(e.getMessage().contains("has no crew"), e.getMessage());
         }
@@ -244,34 +238,11 @@ class CrewScopeTest {
     }
 
     @Test
-    void personMemoryKeysCarryTheIdAndNeverOverlapAnotherId() {
-        var scope = CrewScope.of("ns1", "crew-a");
-        assertEquals("ns1.crew-a.u.abc.", scope.personMemoryPrefix("abc"));
-        assertEquals("ns1.crew-a.u.abc.prefs.style", scope.personMemoryKey("abc", "prefs", "style"));
-        assertFalse(scope.personMemoryPrefix("abcd").startsWith(scope.personMemoryPrefix("abc")));
-        assertEquals("ns1.crew-a.u.abc.a_b.c_d", scope.personMemoryKey("abc", "a.b", "c d"),
-                "a model's topic and key never add a key part");
-    }
-
-    @Test
-    void anIdThatCannotBeAKeySegmentHasNoPersonScope() {
-        var scope = CrewScope.of("ns1", "crew-a");
+    void anIdThatCannotNameAScopeHasNoPersonScope() {
         for (String id : new String[] {null, "", "a.b", "a b", "a>b", "a*", "../x", "a".repeat(129)}) {
             assertFalse(CrewScope.validPersonId(id), String.valueOf(id));
-            assertThrows(IllegalArgumentException.class, () -> scope.personMemoryPrefix(id));
         }
         assertTrue(CrewScope.validPersonId("a".repeat(128)));
         assertTrue(CrewScope.validPersonId("Ab_=-09"));
-    }
-
-    @Test
-    void aPersonKeyIsToldFromACrewKeyByItsShape() {
-        var scope = CrewScope.of("ns1", "crew-a");
-        assertTrue(scope.isPersonMemoryKey("ns1.crew-a.u.abc.prefs.style"));
-        assertTrue(scope.isPersonMemoryKey("ns1.crew-a.u.bad!.p.k"), "malformed ids fail closed");
-        assertFalse(scope.isPersonMemoryKey("ns1.crew-a.u.style"), "a crew topic named u");
-        assertFalse(scope.isPersonMemoryKey("ns1.crew-a.gpu.rig0"));
-        assertFalse(scope.isPersonMemoryKey("ns1.other.u.abc.prefs.style"));
-        assertFalse(scope.isPersonMemoryKey(null));
     }
 }

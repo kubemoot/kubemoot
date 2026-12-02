@@ -204,11 +204,21 @@ The tool names, the mount and the docs call this store the workspace. "Artifact"
 the prompt, the tool results so far, and its reasoning. Across the crew, the discussion
 thread is the shared working state of the turn (see [Multi-agent](#multi-agent)).
 
-**Long-term memory.** Crew memory holds facts the crew learned about its domain, so it
-stops rediscovering them. It records facts about the domain and the environment (crew scope).
-Facts about the person asking (person scope) are kept only when the installer opts in with
-`spec.memory.personScope`; see [Two scopes](../../reference/crew/#two-scopes-the-crews-facts-and-a-persons). It belongs to the **crew**, not to a single agent, and is configured by
-`spec.memory` on the `Crew` resource (the Agent spec has no memory field).
+**Long-term memory.** Memory holds facts learned about a domain, so the crews stop
+rediscovering them. It lives in the [Moot store](../../reference/moot-store/), in three
+explicit scopes. The **Moot's** facts are shared by every crew of the Moot and are written
+only when a crew retires and its facts are promoted. The **crew's** facts are the crew's own
+working memory, written by its agents. A **person's** facts (person scope) are kept only when
+the installer opts in, are shown only to that person and are written only for a verified
+person whose door-signed assertion the store accepts; see
+[Two scopes](../../reference/crew/#two-scopes-the-crews-facts-and-a-persons). Memory belongs
+to the crew or the Moot, not to a single agent. A crew turns it on or off with `spec.memory`
+(the Agent spec has no memory field); how long a fact lives and how many a scope holds are the
+store's settings.
+
+This is a clean cut in 0.98 (`feat!`): memory the crews kept in the earlier NATS key-value
+bucket `kubemoot_crew_memory` is not migrated, and the bucket is gone. A crew starts with empty
+memory in the store.
 
 - **Write.** When an agent resolves a durable fact, it ends a line of its answer with
   `REMEMBER: <topic> | <key> | <value>`. The runtime parses the line, stores the fact,
@@ -217,19 +227,26 @@ Facts about the person asking (person scope) are kept only when the installer op
   A `REMEMBER:` line inside a tool result never does, and a tooler's posted tool output
   is never changed. A `REMEMBER_PERSON:` line follows the same rule and is stored under the
   verified person of the turn, only when the crew opted in.
-- **Storage.** Facts live in the NATS KV bucket `kubemoot_crew_memory` under the key
-  `<namespace>.<crew>.<topic>.<key>`. Each value is a JSON record with `value`,
-  `learnedBy`, `learnedInThread` (the thread it was learned in, which ties it to a
-  conversation for the [conversation export](../../operating/data-ownership/#taking-a-conversation-away)),
-  `learnedAt` and `usedAt`.
-- **Read.** Before each discussion query, the runtime injects the crew's relevant facts
-  into the agent's system prompt under a "Crew Working Memory" heading. Facts that share
-  words with the question rank first, then the most recently used. The agent does not
-  have to decide to look anything up.
-- **Caps and lifetime.** Injection is capped (`injectLimit`, eight by default) and
-  storage is capped (`maxFacts`, 5000 by default, least recently used evicted). A fact
-  that is read is refreshed, and a fact unused for the crew's `retention.memory.purgeUnused` is pruned. Deleting the
-  Crew removes its facts; updating it keeps them.
+- **Storage.** The runtime calls the store's API with the pod's projected ServiceAccount
+  token. A fact is an id (`<topic>/<key>`), its text, the attributes `topic`, `key` and
+  `learnedBy`, and a source: the thread it was learned in (`conversationId`, which ties it to a
+  conversation for the [conversation export](../../operating/data-ownership/#taking-a-conversation-away)
+  and for erasing the conversation) and, only when the store keeps people data, the verified
+  person. The store refuses a credential and keeps a person only as a keyed hash. A runtime
+  can write only its own crew's scope and a verified person's, never the Moot's.
+- **Read.** Before each discussion query, the runtime asks the store for the question's
+  facts in each scope and injects them into the agent's system prompt under "Shared Moot
+  Memory", "Crew Working Memory" and "Facts About The Person Asking" headings. Facts that
+  share words with the question rank first, then the most recently used. One scope that
+  cannot be read does not take the others away, and a store that cannot be reached means no
+  memory for the turn, never a failed turn. The agent does not have to decide to look anything up.
+- **A person's facts and the turn.** The door signs, for each turn of a verified person, an
+  assertion bound to that person and that conversation. It lasts as long as the turn may run
+  (the turn's own deadline), not a fixed minute, so a long turn keeps writing person memory. The
+  runtime only forwards it; the store checks it and refuses person scope after it expires.
+- **Caps and lifetime.** Injection is capped (`injectLimit`, eight by default). Storage caps,
+  least-recently-used eviction and the fact's time to live are the store's. When a crew is
+  deleted, the operator promotes its facts to the Moot and forgets the rest of the crew's scope.
 
 Because agents write memory from what they read, a stored fact can carry content that
 came from a tool or a peer. Treat injected memory as data.
