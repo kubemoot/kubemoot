@@ -16,8 +16,10 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/kubemoot/kubemoot/operator/pkg/crewmemory"
+	"github.com/kubemoot/kubemoot/operator/pkg/mootstore"
 )
 
 const (
@@ -252,10 +254,13 @@ func checkMemoryDocument(t *testing.T, rel string, data []byte, seen map[string]
 }
 
 func TestFixtureExportOfRealShapedFacts(t *testing.T) {
-	res, err := crewmemory.ReadFacts(shapedReader{}, scope)
-	if err != nil {
-		t.Fatal(err)
-	}
+	at := time.Date(2026, 10, 30, 10, 0, 0, 0, time.UTC)
+	res := crewmemory.FromStore("crew-a", mootstore.ScopeCrew, "pilot", []mootstore.Fact{
+		{ID: "hardware/gpu0", Text: "RTX 5090, 32 GB", CreatedAt: at, UpdatedAt: recorded, UsedAt: recorded,
+			Attributes: map[string]string{"topic": "hardware", "key": "gpu0", "learnedBy": "gpu-analyst"}},
+		{ID: "hardware/gpu1", Text: "RTX 4090", CreatedAt: at, UpdatedAt: recorded},
+		{ID: "hardware/broken"},
+	})
 	exp, err := Build(scope, res, Options{ExportedAt: exportedAt})
 	if err != nil {
 		t.Fatal(err)
@@ -266,20 +271,4 @@ func TestFixtureExportOfRealShapedFacts(t *testing.T) {
 	if len(exp.Memories) != 2 || len(exp.Skipped) != 1 {
 		t.Errorf("memories = %d, skipped = %+v", len(exp.Memories), exp.Skipped)
 	}
-}
-
-// shapedReader returns entries shaped like the agent runtime's values.
-type shapedReader struct{}
-
-func (shapedReader) ListKVKeys(string) ([]string, error) {
-	return []string{"crew-a.pilot.hardware.gpu0", "crew-a.pilot.hardware.gpu1", "crew-a.pilot.hardware.broken", "crew-a.other.x.y"}, nil
-}
-
-func (shapedReader) GetKVEntry(_, key string) (crewmemory.Entry, error) {
-	values := map[string]string{
-		"crew-a.pilot.hardware.gpu0":   `{"value":"RTX 5090, 32 GB","learnedBy":"gpu-analyst","learnedAt":"2026-10-30T10:00:00Z","usedAt":"2026-10-31T08:00:00Z"}`,
-		"crew-a.pilot.hardware.gpu1":   `{"value":"RTX 4090"}`,
-		"crew-a.pilot.hardware.broken": `not json`,
-	}
-	return crewmemory.Entry{Value: []byte(values[key]), Revision: 9, Created: recorded}, nil
 }

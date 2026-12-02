@@ -22,6 +22,9 @@ import (
 )
 
 const (
+	// storeName is what the manifest says the facts came from.
+	storeName = "moot-store"
+
 	plainText  = "text/plain"
 	comparator = "integer"
 
@@ -40,31 +43,31 @@ type Options struct {
 	// ExportedAt is the time the export is as of (manifest exported_at).
 	ExportedAt time.Time
 	// Origin is the store identifier for the manifest. When empty, a stable
-	// one is derived from the bucket, namespace and crew.
+	// one is derived from the namespace and the scope.
 	Origin string
-	// Person, when set, adds that person's own person-scope facts to the export beside
-	// the crew's. Another person's facts are never read. Empty exports the crew's facts only.
-	Person string
 	// AllowUnscreened exports facts that hold a credential. By default such a
 	// fact is left out and listed in Skipped, because the spec (section 3.5.6)
 	// says credentials must not be exported as memory.
 	AllowUnscreened bool
 }
 
-// ScopeTag names the crew that owns a memory: crew:<namespace>/<crew>. The
-// crew is one owner however many agents it has; the spec treats scope tags as
+// ScopeTag names the owner of a memory: crew:<namespace>/<crew> for a crew's, and moot:<namespace>
+// for the Moot's. The crew is one owner however many agents it has; the spec treats scope tags as
 // opaque strings, and a receiver reads this one as the owner's name.
 func ScopeTag(s crewscope.Scope) string {
+	if s.Crew == "" {
+		return "moot:" + s.Namespace
+	}
 	return "crew:" + s.Namespace + "/" + s.Crew
 }
 
-// PersonScopeTag names the person a person-scope memory is about: person:<namespace>/<crew>/<id>.
-// The id is the keyed hash the door gave the person, never a name, subject or token.
+// PersonScopeTag names the person a person-scope memory is about: person:<namespace>/<id>. The id
+// is the keyed hash the door gave the person, never a name, subject or token.
 func PersonScopeTag(s crewscope.Scope, principalID string) string {
-	return "person:" + s.Namespace + "/" + s.Crew + "/" + principalID
+	return "person:" + s.Namespace + "/" + principalID
 }
 
-// scopeTagOf is the scope a fact really has: its person's, or its crew's.
+// scopeTagOf is the scope a fact really has: its person's, the Moot's or its crew's.
 func scopeTagOf(f crewmemory.Fact) string {
 	if f.Principal != "" {
 		return PersonScopeTag(f.Scope, f.Principal)
@@ -73,15 +76,15 @@ func scopeTagOf(f crewmemory.Fact) string {
 }
 
 // Identifier is the stable identifier of a fact: a UUIDv5 of
-// <namespace>.<crew>.<topic>.<key>, the fact's key in the store.
+// the fact's StoreKey, which names its scope, topic and key.
 func Identifier(f crewmemory.Fact) string {
 	return uuid.NewSHA1(idNamespace, []byte(f.StoreKey())).String()
 }
 
-// DefaultOrigin derives a stable origin for one crew's memory store. Pass an
-// explicit origin to Options when several clusters hold a crew of the same name.
+// DefaultOrigin derives a stable origin for one scope of a Moot's store. Pass an explicit origin
+// to Options when several clusters hold a Moot of the same name.
 func DefaultOrigin(s crewscope.Scope) string {
-	name := crewmemory.Bucket + "/" + s.Namespace + "/" + s.Crew
+	name := "moot-store/" + s.Namespace + "/" + s.Crew
 	return "store:" + uuid.NewSHA1(idNamespace, []byte(name)).String()
 }
 
@@ -115,10 +118,8 @@ func Build(scope crewscope.Scope, res crewmemory.ReadResult, opts Options) (Expo
 	return exp, nil
 }
 
-// memoryOf maps one fact. created_at is the agent's learnedAt: the store does
-// not keep the time of the first write, and the store's own time (Recorded) is
-// that of the latest write, so learnedAt is the closest record of when the crew
-// learned the fact. Recorded stands in only when learnedAt is missing.
+// memoryOf maps one fact. created_at is the store's creation time of the fact;
+// Recorded, the time of the latest write, stands in only when it is missing.
 func memoryOf(p placed) (Memory, bool) {
 	f := p.fact
 	created := f.LearnedAt
@@ -142,7 +143,7 @@ func memoryOf(p placed) (Memory, bool) {
 		Body:            f.Value,
 		Extension: MemoryExt{
 			Namespace: f.Scope.Namespace, Crew: f.Scope.Crew, Principal: f.Principal, Topic: f.Topic, Key: f.Key,
-			UsedAt: formatTime(f.UsedAt), LearnedInThread: f.LearnedInThread, EvidenceUnavailable: true,
+			UsedAt: formatTime(f.UsedAt), EvidenceUnavailable: true,
 		},
 	}, true
 }
@@ -181,7 +182,7 @@ func manifestOf(scope crewscope.Scope, exp Export, opts Options) Manifest {
 		Intent:          "copy",
 		MediaTypes:      []string{plainText},
 		Extension: ManifestExt{
-			Bucket: crewmemory.Bucket, Namespace: scope.Namespace, Crew: scope.Crew, Skipped: len(exp.Skipped),
+			Store: storeName, Namespace: scope.Namespace, Crew: scope.Crew, Skipped: len(exp.Skipped),
 		},
 	}
 }
@@ -224,14 +225,17 @@ func keyHoldsCredential(f crewmemory.Fact) bool {
 	return false
 }
 
-// opaqueKey names a fact whose store key holds a credential: <namespace>.<crew>.#<id>,
-// where the id is the start of the one-way hash that also seeds the fact's identifier.
+// opaqueKey names a fact whose store key holds a credential: <namespace>.<crew>.#<id> (<namespace>.#<id>
+// for the Moot's), where the id is the start of the one-way hash that also seeds the fact's identifier.
 func opaqueKey(f crewmemory.Fact) string {
 	return opaqueName(f.Scope, Identifier(f))
 }
 
 func opaqueName(s crewscope.Scope, hash string) string {
 	const idLen = 8
+	if s.Crew == "" {
+		return s.Namespace + ".#" + hash[:idLen]
+	}
 	return s.Namespace + "." + s.Crew + ".#" + hash[:idLen]
 }
 

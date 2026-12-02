@@ -71,17 +71,6 @@ func (s Scope) ResumeCollection() string {
 	return underscore(fmt.Sprintf("crew_%s_%s_resumes", s.Namespace, s.Crew))
 }
 
-// MemoryPrefix is the kubemoot_crew_memory key prefix <ns>.<crew>. that holds
-// every working-memory fact of the crew.
-func (s Scope) MemoryPrefix() string {
-	return s.Namespace + "." + s.Crew + "."
-}
-
-// PersonSegment is the key segment after the crew that marks a person-scope memory key:
-// <ns>.<crew>.u.<principalId>.<topic>.<key>. A crew-scope key has two parts after the crew
-// (<topic>.<key>) and a person-scope key four, so the two never collide.
-const PersonSegment = "u"
-
 // maxPersonID is the longest principal id a person-scope key carries.
 const maxPersonID = 128
 
@@ -92,38 +81,6 @@ var personIDPattern = regexp.MustCompile(`^[A-Za-z0-9_=-]+$`)
 // cannot name another person's prefix.
 func ValidPersonID(id string) bool {
 	return id != "" && len(id) <= maxPersonID && personIDPattern.MatchString(id)
-}
-
-// PersonMemoryPrefix is the key prefix <ns>.<crew>.u.<principalId>. that holds every
-// person-scope fact of one person in this crew; deleting by it erases one person. It is
-// empty for an id that is not valid, so a caller that deletes by it matches nothing.
-func (s Scope) PersonMemoryPrefix(principalID string) string {
-	if !ValidPersonID(principalID) {
-		return ""
-	}
-	return s.MemoryPrefix() + PersonSegment + "." + principalID + "."
-}
-
-// PersonOf returns the principal id of a person-scope key of this crew, and false for a
-// crew-scope key or a key of another crew.
-func (s Scope) PersonOf(key string) (string, bool) {
-	rest, ok := strings.CutPrefix(key, s.MemoryPrefix())
-	if !ok {
-		return "", false
-	}
-	parts := strings.Split(rest, ".")
-	// Shape alone decides, so a key with an unusable id still reads as a person's: it is kept out
-	// of crew scope and removed with the rest, never taken for a crew fact.
-	if len(parts) != 4 || parts[0] != PersonSegment {
-		return "", false
-	}
-	return parts[1], true
-}
-
-// IsPersonMemoryKey reports whether the key is a person-scope memory key of this crew.
-func (s Scope) IsPersonMemoryKey(key string) bool {
-	_, ok := s.PersonOf(key)
-	return ok
 }
 
 // ConversationPrefix is the kubemoot_conversations key prefix conv.<ns>.<crew>. that
@@ -208,43 +165,6 @@ func ParseDiscussSubject(subject string) (Discussion, error) {
 		return Discussion{}, fmt.Errorf("subject %q has an empty channel or thread", subject)
 	}
 	return Discussion{Scope: scope, Channel: parts[2], Thread: parts[3]}, nil
-}
-
-// MemoryKey is a parsed kubemoot_crew_memory key.
-type MemoryKey struct {
-	Scope
-	// Rest is <topic>.<key>.
-	Rest string
-}
-
-// Key renders <ns>.<crew>.<topic>.<key>.
-func (k MemoryKey) Key() string {
-	return k.MemoryPrefix() + k.Rest
-}
-
-// SplitLegacyMemoryKey splits an unscoped <crew>.<topic>.<key> into the crew
-// name and <topic>.<key>. It reports false when the key has no dot.
-func SplitLegacyMemoryKey(key string) (crew, rest string, ok bool) {
-	crew, rest, ok = strings.Cut(key, ".")
-	if !ok || crew == "" || rest == "" {
-		return "", "", false
-	}
-	return crew, rest, true
-}
-
-// ParseMemoryKey parses <ns>.<crew>.<topic>.<key>. It cannot by itself tell a
-// scoped key from an unscoped one with a dotted key; callers that care check
-// the namespace and crew against the cluster.
-func ParseMemoryKey(key string) (MemoryKey, error) {
-	parts := strings.SplitN(key, ".", 3)
-	if len(parts) < 3 || parts[2] == "" {
-		return MemoryKey{}, fmt.Errorf("memory key %q lacks namespace, crew, or topic", key)
-	}
-	scope, err := New(parts[0], parts[1])
-	if err != nil {
-		return MemoryKey{}, fmt.Errorf("memory key %q: %w", key, err)
-	}
-	return MemoryKey{Scope: scope, Rest: parts[2]}, nil
 }
 
 // underscore turns hyphens into underscores for vector-store identifiers.

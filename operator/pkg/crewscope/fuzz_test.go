@@ -69,23 +69,3 @@ func FuzzDiscussSubjectRoundTrip(f *testing.F) {
 	})
 }
 
-// FuzzParseMemoryKey feeds arbitrary crew-memory KV keys. An accepted key
-// renders back to itself, and a key built from a valid scope parses to it.
-func FuzzParseMemoryKey(f *testing.F) {
-	f.Add("team-a.pilot.infra.disk.size")
-	f.Add("pilot.infra")
-	f.Add("..x")
-	f.Fuzz(func(t *testing.T, key string) {
-		k, err := ParseMemoryKey(key)
-		if err != nil {
-			return
-		}
-		if k.Key() != key {
-			t.Fatalf("ParseMemoryKey(%q).Key() = %q", key, k.Key())
-		}
-		again, err := ParseMemoryKey(k.MemoryPrefix() + k.Rest)
-		if err != nil || again != k {
-			t.Fatalf("re-parse of %q = (%+v, %v), want %+v", key, again, err, k)
-		}
-	})
-}

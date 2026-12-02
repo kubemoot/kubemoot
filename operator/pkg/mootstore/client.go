@@ -78,6 +78,13 @@ func FromEnv(getenv func(string) string) *Client {
 // Namespace is the Moot's namespace this store serves.
 func (c *Client) Namespace() string { return c.namespace }
 
+// URL is the store's base URL, for the pods of the Moot that call it.
+func (c *Client) URL() string { return c.base }
+
+// PodTokenFile is where a pod of the Moot (an agent runtime, the discussion gateway) gets the
+// projected ServiceAccount token it presents to the store: audience Audience.
+const PodTokenFile = "/var/run/secrets/kubemoot-moot-store/token"
+
 type scope struct {
 	Scope string `json:"scope"`
 	Ref   string `json:"ref,omitempty"`

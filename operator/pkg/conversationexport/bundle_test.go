@@ -18,7 +18,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/kubemoot/kubemoot/operator/pkg/crewmemory"
 	"github.com/kubemoot/kubemoot/operator/pkg/crewscope"
 )
 
@@ -46,7 +45,7 @@ func ids(es []Entry) []string {
 }
 
 func TestBundleListsIncludedRefusedExpiredAndFailed(t *testing.T) {
-	b := builderWith(fakeSource{"mine": fullHeld(), theirs: fullHeld()}, nil)
+	b := builderWith(fakeSource{"mine": fullHeld(), theirs: fullHeld()})
 	b.Allow = func(_ context.Context, _ crewscope.Scope, id string) error {
 		if id == theirs {
 			return ErrRefused
@@ -77,7 +76,7 @@ func TestBundleListsIncludedRefusedExpiredAndFailed(t *testing.T) {
 }
 
 func TestBundleHoldsEachConversationZipUnchanged(t *testing.T) {
-	b := builderWith(fakeSource{"one": fullHeld(), "two": fullHeld()}, crewMemory())
+	b := builderWith(fakeSource{"one": fullHeld(), "two": fullHeld()})
 	files, bm := writeBundle(t, b, "one", "two")
 	if len(bm.Included) != 2 {
 		t.Fatalf("included = %+v", bm.Included)
@@ -115,7 +114,7 @@ func requireBundledZipUnchanged(t *testing.T, b *Builder, files map[string][]byt
 }
 
 func TestBundleAsksEachDuplicateOnce(t *testing.T) {
-	_, bm := writeBundle(t, builderWith(fakeSource{"one": fullHeld()}, nil), "one", "one", "one")
+	_, bm := writeBundle(t, builderWith(fakeSource{"one": fullHeld()}), "one", "one", "one")
 	if len(bm.Included) != 1 {
 		t.Errorf("included = %+v, want one", bm.Included)
 	}
@@ -127,30 +126,20 @@ func TestBundleRefusesMoreThanTheLimit(t *testing.T) {
 		all = append(all, "id")
 	}
 	var buf bytes.Buffer
-	if _, err := builderWith(fakeSource{}, nil).WriteBundle(context.Background(), &buf, testScope, all, Options{}); !errors.Is(err, ErrTooMany) || buf.Len() != 0 {
+	if _, err := builderWith(fakeSource{}).WriteBundle(context.Background(), &buf, testScope, all, Options{}); !errors.Is(err, ErrTooMany) || buf.Len() != 0 {
 		t.Errorf("err = %v, wrote %d bytes", err, buf.Len())
 	}
 }
 
 func TestBundleOfOnlyRefusedIdsIsStillAZipWithItsManifest(t *testing.T) {
-	files, bm := writeBundle(t, builderWith(fakeSource{}, nil), "a.b", "c.d")
+	files, bm := writeBundle(t, builderWith(fakeSource{}), "a.b", "c.d")
 	if len(bm.Refused) != 2 || len(files) != 1 || !strings.Contains(string(files["manifest.json"]), "refused") {
 		t.Errorf("refused = %+v, files = %v", bm.Refused, keys(files))
 	}
 }
 
-func TestBundleReadsTheCrewMemoryOnce(t *testing.T) {
-	opened := 0
-	b := builderWith(fakeSource{"a": fullHeld(), "b": fullHeld(), "c": fullHeld()}, nil)
-	b.Memory = func(string) (crewmemory.EntryReader, error) { opened++; return crewMemory(), nil }
-	writeBundle(t, b, "a", "b", "c")
-	if opened != 1 {
-		t.Errorf("the memory store was opened %d times for three conversations, want once", opened)
-	}
-}
-
 func TestBundleManifestMatchesTheBundleWithoutBuildingIt(t *testing.T) {
-	b := builderWith(fakeSource{"a": fullHeld()}, nil)
+	b := builderWith(fakeSource{"a": fullHeld()})
 	report, err := b.BundleManifest(context.Background(), testScope, []string{"a", "gone"}, Options{})
 	if err != nil || len(report.Included) != 1 || len(report.Expired) != 1 {
 		t.Errorf("report = %+v, err = %v", report, err)

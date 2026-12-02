@@ -69,16 +69,14 @@ type Memory struct {
 // MemoryExt is the Kubemoot-only data on a memory.
 type MemoryExt struct {
 	Namespace string `json:"namespace"`
-	Crew      string `json:"crew"`
+	// Crew is empty for a memory of the Moot or of a person.
+	Crew string `json:"crew"`
 	// Principal is the id of the person a person-scope memory is about; absent for a crew's.
 	Principal string `json:"principal,omitempty"`
 	Topic     string `json:"topic"`
 	Key       string `json:"key"`
 	// UsedAt is when the fact was last read; it drives eviction and expiry.
 	UsedAt string `json:"usedAt,omitempty"`
-	// LearnedInThread is the discussion thread the fact was learned in, which
-	// names the conversation. Left out for a fact written before it was recorded.
-	LearnedInThread string `json:"learnedInThread,omitempty"`
 	// EvidenceUnavailable says the fact rests on something the store does not
 	// record (section 3.1.4): the memory carries no evidence because none exists.
 	EvidenceUnavailable bool `json:"evidenceUnavailable"`
@@ -99,7 +97,8 @@ type Manifest struct {
 
 // ManifestExt is the Kubemoot-only data on the manifest.
 type ManifestExt struct {
-	Bucket    string `json:"bucket"`
+	// Store names where the facts were kept.
+	Store     string `json:"store"`
 	Namespace string `json:"namespace"`
 	Crew      string `json:"crew"`
 	// Skipped counts entries that were read but left out: unreadable, with no

@@ -21,8 +21,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/kubemoot/kubemoot/operator/pkg/crewmemory"
-	"github.com/kubemoot/kubemoot/operator/pkg/crewmemory/ompi"
 	"github.com/kubemoot/kubemoot/operator/pkg/crewscope"
 )
 
@@ -73,46 +71,11 @@ func fullHeld() Held {
 	}
 }
 
-type memReader map[string]string
-
-func (m memReader) ListKVKeys(string) ([]string, error) {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	return keys, nil
-}
-
-func (m memReader) GetKVEntry(_, key string) (crewmemory.Entry, error) {
-	return crewmemory.Entry{Value: []byte(m[key]), Revision: 2, Created: time.Date(2026, 11, 20, 18, 0, 0, 0, time.UTC)}, nil
-}
-
-func fact(value, thread string) string {
-	b, _ := json.Marshal(map[string]string{
-		"value": value, "learnedBy": "obs", "learnedAt": "2026-11-20T18:00:00Z", "learnedInThread": thread,
-	})
-	return string(b)
-}
-
-func crewMemory() memReader {
-	return memReader{
-		"ns.c.hw.gpu":     fact("RTX 5090", thread1),
-		"ns.c.hw.other":   fact("a fact from another conversation", "th-99"),
-		"ns.c.hw.nothrd":  fact("a fact with no thread", ""),
-		"ns.c.ops.login":  fact(credential, thread2),
-		"other.c.hw.leak": fact("another crew", thread1),
-	}
-}
-
-func builderWith(src fakeSource, mem crewmemory.EntryReader) *Builder {
-	b := &Builder{
+func builderWith(src fakeSource) *Builder {
+	return &Builder{
 		Source: src, Now: func() time.Time { return exportAt },
 		Allow: func(context.Context, crewscope.Scope, string) error { return nil },
 	}
-	if mem != nil {
-		b.Memory = func(string) (crewmemory.EntryReader, error) { return mem, nil }
-	}
-	return b
 }
 
 // unzip returns the files of a zip by name.
@@ -155,10 +118,10 @@ func part(m Manifest, path string) Part {
 }
 
 func TestConversationZipHoldsEveryPartWhenAllAreStored(t *testing.T) {
-	files, m := exportOne(t, builderWith(fakeSource{convID: fullHeld()}, crewMemory()), Options{})
+	files, m := exportOne(t, builderWith(fakeSource{convID: fullHeld()}), Options{})
 	for _, name := range []string{
 		"conversation.md", "conversation.json", "discussion.md", "receipts/th-1.json", "receipts/th-2.json",
-		"artifacts/th-1/obs/result-1", "memory/manifest.json", "manifest.json",
+		"artifacts/th-1/obs/result-1", "manifest.json",
 	} {
 		if _, ok := files[name]; !ok {
 			t.Errorf("zip lacks %s; has %v", name, keys(files))
@@ -168,8 +131,8 @@ func TestConversationZipHoldsEveryPartWhenAllAreStored(t *testing.T) {
 		t.Error("a receipt or an artifact was changed")
 	}
 	for _, p := range m.Parts {
-		if p.Status != StatusIncluded {
-			t.Errorf("part %s is %s, want included", p.Path, p.Status)
+		if p.Status != StatusIncluded && p.Path != "memory/" {
+			t.Errorf("part %s is %s, want included (memory is exported by scope)", p.Path, p.Status)
 		}
 	}
 	assertManifest(t, m, files["manifest.json"])
@@ -196,15 +159,12 @@ func keys(m map[string][]byte) []string {
 
 func TestExpiredAndUnkeptPartsAreListedInTheManifest(t *testing.T) {
 	held := Held{Turns: fullHeld().Turns} // no receipts, no files
-	files, m := exportOne(t, builderWith(fakeSource{convID: held}, nil), Options{})
+	files, m := exportOne(t, builderWith(fakeSource{convID: held}), Options{})
 	if p := part(m, "receipts/"); p.Status != StatusNotKept || p.Reason == "" {
 		t.Errorf("receipts part = %+v, want not-kept with a reason", p)
 	}
 	if p := part(m, "artifacts/"); p.Status != StatusExpired || !strings.Contains(p.Reason, "deleted when the thread closes") {
 		t.Errorf("artifacts part = %+v, want expired", p)
-	}
-	if p := part(m, "memory/"); p.Status != StatusNotKept {
-		t.Errorf("memory part = %+v, want not-kept when the installation offers none", p)
 	}
 	for name := range files {
 		if strings.HasPrefix(name, "receipts/") || strings.HasPrefix(name, "artifacts/") || strings.HasPrefix(name, "memory/") {
@@ -216,109 +176,27 @@ func TestExpiredAndUnkeptPartsAreListedInTheManifest(t *testing.T) {
 func TestSomeReceiptsStoredAreIncludedAndTheGapIsSaid(t *testing.T) {
 	held := fullHeld()
 	delete(held.Receipts, thread2)
-	_, m := exportOne(t, builderWith(fakeSource{convID: held}, nil), Options{})
+	_, m := exportOne(t, builderWith(fakeSource{convID: held}), Options{})
 	if p := part(m, "receipts/"); p.Status != StatusIncluded || p.Count != 1 || !strings.Contains(p.Reason, "1 of 2") {
 		t.Errorf("receipts part = %+v", p)
 	}
 }
 
-func TestMemoryHoldsOnlyFactsLearnedInThisConversation(t *testing.T) {
-	files, m := exportOne(t, builderWith(fakeSource{convID: fullHeld()}, crewMemory()), Options{})
-	var all strings.Builder
-	for name, body := range files {
-		if strings.HasPrefix(name, "memory/memories/") {
-			all.Write(body)
+func TestMemoryPartSaysMemoryIsExportedByScope(t *testing.T) {
+	files, m := exportOne(t, builderWith(fakeSource{convID: fullHeld()}), Options{})
+	p := part(m, "memory/")
+	if p.Status != StatusNotKept || p.Count != 0 || p.Reason != memoryReason {
+		t.Errorf("memory part = %+v, want not-kept with the reason", p)
+	}
+	for name := range files {
+		if strings.HasPrefix(name, "memory/") {
+			t.Errorf("zip holds %s: a conversation export lists no facts", name)
 		}
-	}
-	got := all.String()
-	if !strings.Contains(got, "RTX 5090") {
-		t.Fatalf("the fact learned in this conversation is missing: %s", got)
-	}
-	for _, leak := range []string{"another conversation", "no thread", "another crew"} {
-		if strings.Contains(got, leak) {
-			t.Errorf("memory holds %q, which this conversation did not teach the crew", leak)
-		}
-	}
-	if p := part(m, "memory/"); p.Status != StatusIncluded || p.Count != 1 {
-		t.Errorf("memory part = %+v", p)
-	}
-}
-
-func TestMemoryPartPassesTheOMPIValidator(t *testing.T) {
-	files, _ := exportOne(t, builderWith(fakeSource{convID: fullHeld()}, crewMemory()), Options{})
-	if err := ompi.ValidateManifest(files["memory/manifest.json"]); err != nil {
-		t.Errorf("memory/manifest.json: %v", err)
-	}
-	checked := 0
-	for name, body := range files {
-		if strings.HasPrefix(name, "memory/memories/") {
-			checked++
-			if err := ompi.ValidateMemory(body); err != nil {
-				t.Errorf("%s: %v", name, err)
-			}
-		}
-	}
-	if checked == 0 {
-		t.Error("no memory object was checked")
-	}
-}
-
-func TestMemoryPartIsTheFilesTheMemoryExportWrites(t *testing.T) {
-	// The same screened export the memory endpoint serves, for the one fact.
-	scope := testScope
-	res, _ := crewmemory.ReadFacts(crewMemory(), scope)
-	res = crewmemory.LearnedInThreads(res, map[string]struct{}{thread1: {}, thread2: {}})
-	exp, _ := ompi.Build(scope, res, ompi.Options{ExportedAt: exportAt})
-	want, err := ompi.Files(exp, false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	files, _ := exportOne(t, builderWith(fakeSource{convID: fullHeld()}, crewMemory()), Options{})
-	threaded := 0
-	for name, body := range want {
-		if !bytes.Equal(files["memory/"+name], body) {
-			t.Errorf("memory/%s differs from the memory export's file", name)
-		}
-		if strings.HasPrefix(name, "memories/") && strings.Contains(string(body), `"learnedInThread": "`+thread1+`"`) {
-			threaded++
-		}
-	}
-	if threaded != 1 {
-		t.Errorf("%d memory files name the thread %s, want 1", threaded, thread1)
-	}
-}
-
-func TestACredentialShapedFactIsScreenedOutAndListedWithoutItsText(t *testing.T) {
-	files, m := exportOne(t, builderWith(fakeSource{convID: fullHeld()}, crewMemory()), Options{})
-	for name, body := range files {
-		if strings.Contains(string(body), "abcdefgh12345678") {
-			t.Errorf("%s holds the credential", name)
-		}
-	}
-	if len(m.LeftOut) != 1 || !strings.Contains(m.LeftOut[0].Reason, "credential") {
-		t.Fatalf("leftOut = %+v, want the credential fact listed with its reason", m.LeftOut)
-	}
-}
-
-func TestAConversationWithNoFactOfItsOwnSaysMemoryIsEmpty(t *testing.T) {
-	mem := memReader{"ns.c.hw.other": fact("elsewhere", "th-99")}
-	_, m := exportOne(t, builderWith(fakeSource{convID: fullHeld()}, mem), Options{})
-	if p := part(m, "memory/"); p.Status != StatusEmpty {
-		t.Errorf("memory part = %+v, want empty", p)
-	}
-}
-
-func TestAnUnreadableMemoryStoreIsListedNotMistakenForEmpty(t *testing.T) {
-	b := builderWith(fakeSource{convID: fullHeld()}, nil)
-	b.Memory = func(string) (crewmemory.EntryReader, error) { return nil, errors.New("down") }
-	_, m := exportOne(t, b, Options{})
-	if p := part(m, "memory/"); p.Status != StatusUnavailable {
-		t.Errorf("memory part = %+v, want unavailable", p)
 	}
 }
 
 func TestTimesAreInTheAskersZoneWhenKnown(t *testing.T) {
-	files, m := exportOne(t, builderWith(fakeSource{convID: fullHeld()}, nil), Options{TimeZone: zoneNewYork})
+	files, m := exportOne(t, builderWith(fakeSource{convID: fullHeld()}), Options{TimeZone: zoneNewYork})
 	if m.TimeZone != "America/New_York" {
 		t.Errorf("zone = %q", m.TimeZone)
 	}
@@ -338,7 +216,7 @@ func TestTimesAreInTheAskersZoneWhenKnown(t *testing.T) {
 
 func TestAnUnknownZoneFallsBackToUTC(t *testing.T) {
 	for _, zone := range []string{"", "Mars/Olympus", "../../etc/passwd"} {
-		files, m := exportOne(t, builderWith(fakeSource{convID: fullHeld()}, nil), Options{TimeZone: zone})
+		files, m := exportOne(t, builderWith(fakeSource{convID: fullHeld()}), Options{TimeZone: zone})
 		if m.TimeZone != "UTC" || !strings.Contains(string(files["conversation.md"]), "19:03 UTC") {
 			t.Errorf("zone %q: manifest zone = %q", zone, m.TimeZone)
 		}
@@ -346,7 +224,7 @@ func TestAnUnknownZoneFallsBackToUTC(t *testing.T) {
 }
 
 func TestConversationMarkdownReadsAsTurns(t *testing.T) {
-	files, _ := exportOne(t, builderWith(fakeSource{convID: fullHeld()}, nil), Options{})
+	files, _ := exportOne(t, builderWith(fakeSource{convID: fullHeld()}), Options{})
 	md := string(files["conversation.md"])
 	for _, want := range []string{"# Conversation conv-1", "## Turn 1", "what is failing?", "## Turn 2", "idle"} {
 		if !strings.Contains(md, want) {
@@ -358,7 +236,7 @@ func TestConversationMarkdownReadsAsTurns(t *testing.T) {
 func TestArtifactNamesCannotEscapeTheirFolder(t *testing.T) {
 	held := fullHeld()
 	held.Files = []File{file("../th", "../../evil/..", "x")}
-	files, _ := exportOne(t, builderWith(fakeSource{convID: held}, nil), Options{})
+	files, _ := exportOne(t, builderWith(fakeSource{convID: held}), Options{})
 	for name := range files {
 		for _, element := range strings.Split(name, "/") {
 			if element == ".." || element == "." || element == "" {
@@ -373,7 +251,7 @@ func TestAnArtifactThatCannotBeOpenedIsLeftOutAndListed(t *testing.T) {
 	held.Files = append(held.Files, File{Thread: thread1, Name: "obs/gone", Open: func(context.Context) (io.ReadCloser, error) {
 		return nil, errors.New("object deleted")
 	}})
-	files, m := exportOne(t, builderWith(fakeSource{convID: held}, nil), Options{})
+	files, m := exportOne(t, builderWith(fakeSource{convID: held}), Options{})
 	if _, ok := files["artifacts/th-1/obs/result-1"]; !ok {
 		t.Error("the readable artifact is missing")
 	}
@@ -387,7 +265,7 @@ func TestAnArtifactThatCannotBeOpenedIsLeftOutAndListed(t *testing.T) {
 }
 
 func TestInvalidIDsAreRefusedBeforeAnyRead(t *testing.T) {
-	b := builderWith(fakeSource{}, nil)
+	b := builderWith(fakeSource{})
 	for _, id := range []string{"", "a.b", "a/b", "a*", strings.Repeat("a", 129), "ns.c.x"} {
 		var buf bytes.Buffer
 		_, err := b.WriteConversation(context.Background(), &buf, testScope, id, Options{})
@@ -399,7 +277,7 @@ func TestInvalidIDsAreRefusedBeforeAnyRead(t *testing.T) {
 
 func TestARefusalWritesNothingAndReadsNothing(t *testing.T) {
 	read := false
-	b := builderWith(fakeSource{convID: fullHeld()}, nil)
+	b := builderWith(fakeSource{convID: fullHeld()})
 	b.Source = sourceFunc(func() { read = true })
 	b.Allow = func(context.Context, crewscope.Scope, string) error { return ErrRefused }
 	var buf bytes.Buffer
@@ -418,14 +296,14 @@ func (f sourceFunc) Held(context.Context, crewscope.Scope, string) (Held, error)
 
 func TestAConversationThatIsNotHeldIsNotHeldNotEmpty(t *testing.T) {
 	var buf bytes.Buffer
-	_, err := builderWith(fakeSource{}, nil).WriteConversation(context.Background(), &buf, testScope, "gone", Options{})
+	_, err := builderWith(fakeSource{}).WriteConversation(context.Background(), &buf, testScope, "gone", Options{})
 	if !errors.Is(err, ErrNotHeld) || buf.Len() != 0 {
 		t.Errorf("err = %v, wrote %d bytes", err, buf.Len())
 	}
 }
 
 func TestManifestReportMatchesTheZipsManifest(t *testing.T) {
-	b := builderWith(fakeSource{convID: fullHeld()}, crewMemory())
+	b := builderWith(fakeSource{convID: fullHeld()})
 	report, err := b.ConversationManifest(context.Background(), testScope, convID, Options{})
 	if err != nil {
 		t.Fatal(err)
@@ -447,17 +325,8 @@ func TestFileNames(t *testing.T) {
 	}
 }
 
-func TestAMemoryOpenerThatReturnsNoReaderIsUnavailable(t *testing.T) {
-	b := builderWith(fakeSource{convID: fullHeld()}, nil)
-	b.Memory = func(string) (crewmemory.EntryReader, error) { return nil, nil }
-	_, m := exportOne(t, b, Options{})
-	if p := part(m, "memory/"); p.Status != StatusUnavailable {
-		t.Errorf("memory part = %+v, want unavailable", p)
-	}
-}
-
 func TestABuilderWithNoAllowRefusesEveryConversation(t *testing.T) {
-	b := builderWith(fakeSource{convID: fullHeld()}, nil)
+	b := builderWith(fakeSource{convID: fullHeld()})
 	b.Allow = nil
 	var buf bytes.Buffer
 	if _, err := b.WriteConversation(context.Background(), &buf, testScope, convID, Options{}); !errors.Is(err, ErrRefused) || buf.Len() != 0 {
@@ -472,7 +341,7 @@ func TestTheReportCountsArtifactsWithoutOpeningThem(t *testing.T) {
 		opened++
 		return io.NopCloser(strings.NewReader("x")), nil
 	}}}
-	m, err := builderWith(fakeSource{convID: held}, nil).ConversationManifest(context.Background(), testScope, convID, Options{})
+	m, err := builderWith(fakeSource{convID: held}).ConversationManifest(context.Background(), testScope, convID, Options{})
 	if err != nil || opened != 0 || part(m, "artifacts/").Count != 1 {
 		t.Errorf("err = %v, opened %d times, artifacts part = %+v", err, opened, part(m, "artifacts/"))
 	}
@@ -481,41 +350,8 @@ func TestTheReportCountsArtifactsWithoutOpeningThem(t *testing.T) {
 func TestNamesThatCleanToTheSameEntryGetDistinctNames(t *testing.T) {
 	held := fullHeld()
 	held.Files = []File{file(thread1, "obs/a b", "one"), file(thread1, "obs/a_b", "two")}
-	files, _ := exportOne(t, builderWith(fakeSource{convID: held}, nil), Options{})
+	files, _ := exportOne(t, builderWith(fakeSource{convID: held}), Options{})
 	if string(files["artifacts/th-1/obs/a_b"]) == "" || string(files["artifacts/th-1/obs/a_b-2"]) == "" {
 		t.Errorf("files = %v, want both artifacts under distinct names", keys(files))
-	}
-}
-
-func memoryBodies(files map[string][]byte) string {
-	var all strings.Builder
-	for name, content := range files {
-		if strings.HasPrefix(name, "memory/memories/") {
-			all.Write(content)
-		}
-	}
-	return all.String()
-}
-
-func TestAConversationExportHoldsThePersonFactsItsThreadsTaughtAndNoOthers(t *testing.T) {
-	mem := crewMemory()
-	mem["ns.c.u.aaaa.prefs.style"] = fact("alice likes short answers", thread1)
-	mem["ns.c.u.bbbb.prefs.style"] = fact("bob likes long answers", "th-99") // another conversation
-	mem["ns.c.u.bbbb.prefs.tone"] = fact("bob likes formal tone", "")        // no thread recorded
-	files, _ := exportOne(t, builderWith(fakeSource{convID: fullHeld()}, mem), Options{})
-	bodies := memoryBodies(files)
-	if !strings.Contains(bodies, "alice likes short answers") {
-		t.Error("a person fact learned in this conversation is missing")
-	}
-	if !strings.Contains(bodies, `"person:ns/c/aaaa"`) {
-		t.Errorf("the person fact does not carry its person scope: %s", bodies)
-	}
-	if !strings.Contains(bodies, `"crew:ns/c"`) {
-		t.Error("the crew fact does not carry its crew scope")
-	}
-	for _, leaked := range []string{"bob likes long answers", "bob likes formal tone"} {
-		if strings.Contains(bodies, leaked) {
-			t.Errorf("%q from outside the conversation is in the export", leaked)
-		}
 	}
 }

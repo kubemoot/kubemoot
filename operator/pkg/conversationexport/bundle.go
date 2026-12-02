@@ -65,14 +65,13 @@ func (b *Builder) bundle(
 		Included: []Entry{}, Refused: []Entry{}, Expired: []Entry{}, Failed: []Entry{},
 	}
 	zw := zip.NewWriter(w)
-	mem := &memoryRead{}
 	seen := map[string]struct{}{}
 	for _, id := range ids {
 		if _, dup := seen[id]; dup {
 			continue
 		}
 		seen[id] = struct{}{}
-		run := bundleRun{mem: mem, dry: dry, zw: zw, now: now, bm: &bm}
+		run := bundleRun{dry: dry, zw: zw, now: now, bm: &bm}
 		if err := b.addConversation(ctx, scope, id, opts, run); err != nil {
 			return bm, err
 		}
@@ -87,10 +86,9 @@ func (b *Builder) bundle(
 	return bm, zw.Close()
 }
 
-// bundleRun is what the conversations of one bundle share: the memory read once, and whether
-// the run only builds the manifest; it also carries the zip being written and its manifest.
+// bundleRun is what the conversations of one bundle share: whether the run only builds the
+// manifest; it also carries the zip being written and its manifest.
 type bundleRun struct {
-	mem *memoryRead
 	dry bool
 	zw  *zip.Writer
 	now time.Time
@@ -103,7 +101,7 @@ func (b *Builder) addConversation(
 	ctx context.Context, scope crewscope.Scope, id string, opts Options, run bundleRun,
 ) error {
 	zw, now, bm := run.zw, run.now, run.bm
-	p, err := b.prepare(ctx, scope, id, opts, run.mem)
+	p, err := b.prepare(ctx, scope, id, opts)
 	if err != nil {
 		bm.list(id, err)
 		return nil
