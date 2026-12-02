@@ -447,7 +447,7 @@ function stuckFindings(threads: ThreadLike[], now: number): Finding[] {
 			const last = threadActivity(t);
 			if (last <= 0 || now - last < STUCK_AFTER_MS) return [];
 			const quiet = formatDuration(Math.round((now - last) / 1000));
-			const link = { path: '/moot', search: `?thread=${encoded(t.threadId)}` };
+			const link = { path: '/discussions', search: `?thread=${encoded(t.threadId)}` };
 			return [{ health: 'degraded' as const, subject: stuckSubject(t.userQuery), problem: `Open, no message for ${quiet}`, link }];
 		});
 }
@@ -549,6 +549,39 @@ export function buildOverview(data: OverviewData, now: number = Date.now()): Ove
 	const judgments = judgeAll(data);
 	const attention = collapseFindings(findingsFor(data, judgments, now)).toSorted((a, b) => Number(b.health === 'down') - Number(a.health === 'down'));
 	return { tiles: tilesOf(data, judgments, now), attention };
+}
+
+/** The sources of the page whose refusal takes a tile away: the tile is not shown for an account that may not read it. */
+const TILES_REFUSED_WITH: readonly { tile: string; sources: readonly (keyof OverviewData)[] }[] = [
+	{ tile: 'operator', sources: ['componentStatuses', 'operator'] },
+	{ tile: 'nodes', sources: ['nodes'] },
+	{ tile: 'accelerators', sources: ['nodes'] },
+	{ tile: 'crews', sources: ['crews'] },
+	{ tile: 'modelservers', sources: ['modelServers'] },
+	{ tile: 'models', sources: ['models'] },
+	{ tile: 'embeddingmodels', sources: ['embeddingModels'] },
+	{ tile: 'mcpservers', sources: ['mcpServers'] },
+	{ tile: 'mcpgateways', sources: ['mcpGateways'] },
+	{ tile: 'ragsources', sources: ['ragSources'] },
+	{ tile: 'agents', sources: ['agents'] },
+	{ tile: 'nats', sources: ['nats'] }
+];
+
+/**
+ * The tiles the person's account may read, and the labels of those it may not. A person with
+ * rights in one namespace reads that namespace's crews, tools and agents but not the nodes or the
+ * model servers; their Overview shows what they can read and says once what they cannot, instead
+ * of a tile of "Unknown" for each. A source that failed for another reason keeps its tile, which
+ * says Unavailable.
+ */
+export function withoutRefused(tiles: readonly Tile[], refused: ReadonlySet<keyof OverviewData>): { tiles: Tile[]; hidden: string[] } {
+	const gone = new Set(TILES_REFUSED_WITH.filter((t) => t.sources.every((source) => refused.has(source))).map((t) => t.tile));
+	return { tiles: tiles.filter((t) => !gone.has(t.key)), hidden: tiles.filter((t) => gone.has(t.key)).map((t) => t.label) };
+}
+
+/** The one line that says which tiles are not shown and why. */
+export function hiddenTilesLine(hidden: readonly string[]): string {
+	return hidden.length === 0 ? '' : `Not shown, because your account may not read them: ${hidden.join(', ')}.`;
 }
 
 export type { TileBar } from './usage-bar.js';

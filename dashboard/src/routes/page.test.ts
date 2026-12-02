@@ -76,6 +76,34 @@ describe('the Overview page', () => {
 		expect(screen.getByTestId('tile-nodes').textContent).toContain('2/2');
 	});
 
+	it('shows a person with rights in one namespace the tiles they can read and one line for the rest, not a page of Unknown', async () => {
+		const forbidden = new Response('{"error":"forbidden"}', { status: 403 });
+		const cluster = ['/componentstatuses', '/api/nodes', '/api/node-usage', '/modelservers', '/models', '/embeddingmodels', '/api/kubemoot/operator'];
+		const own: Record<string, object> = { ...healthyCluster };
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(async (input: string) => {
+				const path = input.split('?')[0];
+				if (cluster.some((c) => path.endsWith(c))) return forbidden.clone();
+				const key = Object.keys(own).find((k) => path.endsWith(k));
+				return key ? new Response(JSON.stringify(own[key]), { status: 200 }) : new Response('{}', { status: 503 });
+			})
+		);
+		const { container } = render(Page);
+		await waitFor(() => expect(screen.getByTestId('tile-crews').textContent).toContain('1/1'));
+		await waitFor(() => expect(container.querySelector('.hidden-tiles')?.textContent).toContain('Operator, Nodes, Accelerators, Model servers, Models, Embeddings'));
+		expect(container.querySelector('.hidden-tiles')?.textContent).toContain('your account may not read them');
+		for (const gone of ['operator', 'nodes', 'accelerators', 'modelservers', 'models', 'embeddingmodels']) expect(screen.queryByTestId(`tile-${gone}`)).toBeNull();
+		expect(container.textContent).not.toContain('Unknown');
+	});
+
+	it('says nothing about hidden tiles for an account that may read everything', async () => {
+		serve(healthyCluster);
+		const { container } = render(Page);
+		await waitFor(() => expect(screen.getByTestId('tile-nodes').textContent).toContain('2/2'));
+		expect(container.querySelector('.hidden-tiles')).toBeNull();
+	});
+
 	it('has the NATS tile as one cell like the others', () => {
 		const css = [...document.querySelectorAll('style')].map((s) => s.textContent).join('');
 		expect(css).not.toContain('span 2');
