@@ -333,7 +333,7 @@
 		loadChannels();
 		loadAcceleratorLabels();
 		fetchDashboardVersion(fetch, resolve('/api/version')).then((v) => { dashboardVersion = v; });
-		// A link from Conversations opens its thread: /moot?thread=<id>
+		// A link from Conversations opens its thread: /discussions?thread=<id>
 		requested = requestedThread(location.search);
 		if (requested) {
 			selectedThreadId = requested.threadId;

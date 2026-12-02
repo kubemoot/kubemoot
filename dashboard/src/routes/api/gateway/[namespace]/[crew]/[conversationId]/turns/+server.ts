@@ -9,6 +9,7 @@ import { MootDoorDenied } from '#lib/server/k8s/moot-door.js';
  * The conversation's turns, each with its question and, when it has ended, its answer, read
  * through the crew's door as the signed-in person: the door shows a person only their own
  * conversations (another caller's only to an operator who gives a reason, which is passed on).
+ * The client sends a reason only for another caller's conversation; the door decides whether it applies.
  * It is how a conversation older than the open page is read, since the page's own bus credential
  * holds no stored data.
  */
