@@ -31,7 +31,7 @@ import (
 // claimAsTheGatewayDoes records the person as the owner of the conversation the way the
 // crew's gateway does: the principal comes from the same verifier chain (the person's own
 // token, accepted by the service, named with the crew's keyed hasher) and is written as the
-// owner record in the conversations bucket.
+// owner record in the namespace's owners bucket.
 func claimAsTheGatewayDoes(t *testing.T, rig *subscriberRig, kv nats.KeyValue, token, conversation string) string {
 	t.Helper()
 	c, err := rig.server.Subscribers.crewChain(context.Background(), types.NamespacedName{Namespace: "ns", Name: "c"})
@@ -68,7 +68,7 @@ func ownedConversationRig(t *testing.T) (*subscriberRig, *kubemootnats.Publisher
 	if err != nil {
 		t.Fatal(err)
 	}
-	kv, err := js.CreateKeyValue(&nats.KeyValueConfig{Bucket: bus.ConversationsBucket("c")})
+	kv, err := js.CreateKeyValue(&nats.KeyValueConfig{Bucket: bus.ConversationOwnersBucket})
 	if err != nil {
 		t.Fatal(err)
 	}
