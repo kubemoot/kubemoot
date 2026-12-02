@@ -68,7 +68,7 @@ func seedTwoPeople(h *harness) {
 	h.write(crew, fact("bobs", "bob owns the dns zone", "b1", bob))
 	_, err := h.s.PromoteCrew(h.ctx, "c")
 	h.must(err)
-	h.must(h.s.AppendAudit(h.ctx, store.AuditEntry{Principal: alice, Action: "ask", Objects: []string{"a1"}}))
+	h.must(h.s.AppendAudit(h.ctx, store.AuditEntry{Principal: alice, Action: actionAsk, Objects: []string{"a1"}}))
 }
 
 func checkAfterErasingAlice(h *harness) {
@@ -86,7 +86,7 @@ func checkAfterErasingAlice(h *harness) {
 	if a := h.audit(store.AuditQuery{Action: "erase.principal"}); len(a) != 1 {
 		h.t.Fatalf("erasure audit: %+v", a)
 	}
-	if k := h.audit(store.AuditQuery{Principal: alice, Action: "ask"}); len(k) != 1 {
+	if k := h.audit(store.AuditQuery{Principal: alice, Action: actionAsk}); len(k) != 1 {
 		h.t.Fatalf("alice's content-free audit row must remain: %+v", k)
 	}
 }
@@ -117,6 +117,9 @@ func retention(t *testing.T, f Factory) {
 		t.Fatalf("expired owner record must not block a new claim: %+v", r)
 	}
 	h.wantNotFound("old", alice, "the old owner must not see the reused id")
+	if c, err := h.s.GetConversation(h.ctx, "old", "mallory"); err != nil || len(c.Turns) != 0 {
+		t.Fatalf("the new owner must not read the old owner's turns: %+v %v", c, err)
+	}
 	h.clk.Advance(time.Hour) // person fact at 3.5h: expired
 	h.wantIDs(h.recall(ps, "person fact", 5))
 	n, err := h.s.Sweep(h.ctx)
@@ -171,5 +174,24 @@ func failClosed(t *testing.T, f Factory) {
 	}
 	if errors.Is(err, store.ErrNotFound) || !errors.Is(err, store.ErrUnavailable) {
 		t.Fatalf("an unreachable store must say unavailable, never not found: %v", err)
+	}
+}
+
+// eraseExpired pins that erasure reaches a fact past its retention that no sweep has removed yet.
+func eraseExpired(t *testing.T, f Factory) {
+	h := newHarness(t, f, func(c *store.Config) { c.FactTTL = time.Hour })
+	h.claim("c1", alice)
+	h.write(moot, fact("f", "learned in the first conversation", "c1", alice))
+	h.clk.Advance(2 * time.Hour)
+	h.wantIDs(h.recall(moot, "learned conversation", 5))
+	rep, err := h.s.EraseConversation(h.ctx, "c1")
+	h.must(err)
+	if rep.Facts != 1 || rep.Conversations != 1 {
+		t.Fatalf("an expired fact that was not swept is still data: %+v", rep)
+	}
+	n, err := h.s.Sweep(h.ctx)
+	h.must(err)
+	if n.Expired != 0 {
+		t.Fatalf("nothing is left to sweep: %+v", n)
 	}
 }

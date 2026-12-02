@@ -88,11 +88,9 @@ func hitOut(h store.Hit) hitJSON {
 	f := h.Fact
 	out := storedFactJSON{
 		ID: f.ID, Text: f.Text, Attributes: f.Attributes, Scope: string(f.Scope),
-		CreatedAt: f.CreatedAt, UpdatedAt: f.UpdatedAt, UsedAt: f.UsedAt, Sources: []sourceRecordJSON{},
+		CreatedAt: f.CreatedAt, UpdatedAt: f.UpdatedAt, UsedAt: f.UsedAt,
 	}
-	for _, s := range f.Sources {
-		out.Sources = append(out.Sources, sourceRecordJSON{ConversationID: s.ConversationID,
-			PrincipalHash: s.PrincipalHash})
-	}
+	// The sources stay in the store: a runtime reads facts, and a conversation id or a person's
+	// hash would be a handle to correlate people across crews.
 	return hitJSON{Fact: out, Score: h.Score, Relevant: h.Relevant}
 }

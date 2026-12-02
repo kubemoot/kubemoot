@@ -92,7 +92,9 @@ public class MootStoreClient {
 
     private HttpRequest.Builder request(String path) throws IOException {
         String token = Files.readString(tokenFile, StandardCharsets.UTF_8).strip();
-        return HttpRequest.newBuilder(base.resolve(path)).timeout(timeout).header("Authorization", "Bearer " + token);
+        // The path is appended, never resolved: resolving an absolute path would drop any prefix of the base URL.
+        URI uri = URI.create(base.toString().replaceAll("/+$", "") + path);
+        return HttpRequest.newBuilder(uri).timeout(timeout).header("Authorization", "Bearer " + token);
     }
 
     private JsonNode send(HttpRequest request) throws IOException, InterruptedException {

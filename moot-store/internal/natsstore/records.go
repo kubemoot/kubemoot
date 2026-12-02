@@ -13,8 +13,8 @@ import (
 
 // AppendAudit publishes a content-free entry to the append-only audit stream.
 func (s *Store) AppendAudit(ctx context.Context, e store.AuditEntry) error {
-	if e.Action == "" || len(e.Action) > store.MaxAttrKeyBytes {
-		return store.ErrInvalid
+	if err := store.CheckAudit(e); err != nil {
+		return err
 	}
 	h := s.cfg.Hash(e.Principal)
 	b, err := json.Marshal(store.AuditRecord{At: s.now(), PrincipalHash: h, Action: e.Action, Objects: e.Objects})
@@ -61,17 +61,9 @@ func limit[T any](in []T, n int) []T {
 	return in
 }
 
-func validFitness(f store.FitnessScore) error {
-	if !store.ValidCrew(f.Crew) || f.RunID == "" || f.Scenario == "" || len(f.RunID) > store.MaxIDBytes ||
-		len(f.Scenario) > store.MaxIDBytes || len(f.Suite) > store.MaxIDBytes {
-		return store.ErrInvalid
-	}
-	return nil
-}
-
 // AppendFitness appends to the crew's own stream, once per (crew, run, scenario).
 func (s *Store) AppendFitness(ctx context.Context, f store.FitnessScore) (bool, error) {
-	if err := validFitness(f); err != nil {
+	if err := store.CheckFitness(f); err != nil {
 		return false, err
 	}
 	if f.At.IsZero() {

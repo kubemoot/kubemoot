@@ -26,7 +26,7 @@ func TestThePolicyMatrix(t *testing.T) {
 	}{
 		{agent, opWriteCrew, crewAlpha, true}, {agent, opWriteCrew, crewBravo, false}, {agent, opWriteCrew, "", false},
 		{agent, opRecallCrew, crewAlpha, true}, {agent, opRecallCrew, crewBravo, false},
-		{agent, opPromote, crewAlpha, true}, {agent, opPromote, crewBravo, false},
+		{agent, opPromote, crewAlpha, false}, {agent, opPromote, crewBravo, false},
 		{agent, opWriteMoot, "", false}, {agent, opRecallMoot, "", true},
 		{agent, opWritePerson, "", true}, {agent, opRecallPerson, "", true},
 		{agent, opConversation, "", false}, {agent, opErase, "", false}, {agent, opAuditAppend, "", false},

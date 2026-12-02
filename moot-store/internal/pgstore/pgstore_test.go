@@ -112,6 +112,13 @@ func TestDimensionIsPinned(t *testing.T) {
 	})
 }
 
+func TestPeopleTurnedOffIsEnforcedBySweep(t *testing.T) {
+	dsn := freshDB()
+	contract.RunPeopleTurnedOff(t, func(cfg store.Config) (store.Store, error) {
+		return pgstore.New(context.Background(), dsn, cfg)
+	})
+}
+
 func TestAuditIsAppendOnlyInTheDatabase(t *testing.T) {
 	conn, err := pgx.Connect(context.Background(), freshDB())
 	if err != nil {

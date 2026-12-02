@@ -198,10 +198,11 @@ func TestACallerIsConfinedToItsCrew(t *testing.T) {
 	f.want(http.StatusForbidden, tokAlpha, "/v1/memory/recall", recall(bravo, "cluster note"))
 	f.want(http.StatusForbidden, tokAlpha, "/v1/memory/write", write(crewBravo, "x", "planted", "c1", ""))
 	f.want(http.StatusForbidden, tokAlpha, "/v1/memory/promote", map[string]any{kCrew: crewBravo})
+	f.want(http.StatusForbidden, tokAlpha, "/v1/memory/promote", map[string]any{kCrew: crewAlpha})
 	// The Moot's memory is read-only for a crew, and promotion is how it grows.
 	f.want(http.StatusForbidden, tokAlpha, "/v1/memory/write", write("", "m", "straight to the moot", "c1", ""))
 	f.want(http.StatusOK, tokAlpha, "/v1/memory/recall", recall(map[string]any{kScope: kMoot}, "cluster"))
-	f.want(http.StatusOK, tokAlpha, "/v1/memory/promote", map[string]any{kCrew: crewAlpha})
+	f.want(http.StatusOK, tokOperator, "/v1/memory/promote", map[string]any{kCrew: crewAlpha})
 	if got := hitIDs(f.want(http.StatusOK, tokBravo, "/v1/memory/recall", recall(map[string]any{kScope: kMoot},
 		"alpha cluster note"))); len(got) != 1 || got[0] != "a1" {
 		t.Fatalf("the Moot's memory is shared by every crew: %v", got)
@@ -324,7 +325,7 @@ func TestErrorsAreClassified(t *testing.T) {
 		t.Fatalf("oversized body: %d", got)
 	}
 	out := f.want(http.StatusOK, tokAlpha, "/v1/memory/write", write(crewAlpha, "k",
-		"the deploy token is ghp_abcdefghijklmnopqrstuvwxyz0123456789", "", ""))
+		"the deploy token is ghp_abcdefghijklmnopqrstuvwxyz0123456789", "c9", ""))
 	if out["status"] != "rejected" {
 		t.Fatalf("a credential is a refusal the caller is told about, not an error: %v", out)
 	}

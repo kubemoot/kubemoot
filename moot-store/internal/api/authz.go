@@ -52,12 +52,14 @@ var permissions = map[operation]map[workload.Component]access{
 	opRecallCrew:   {workload.AgentRuntime: ownCrew},
 	opRecallPerson: {workload.AgentRuntime: anyTarget},
 	opRecallMoot:   {workload.AgentRuntime: anyTarget},
-	opPromote:      {workload.AgentRuntime: ownCrew, workload.Operator: anyTarget},
-	opReindex:      {workload.Operator: anyTarget},
-	opAuditAppend:  {workload.Gateway: anyTarget, workload.Operator: anyTarget},
-	opAuditList:    {workload.Operator: anyTarget},
-	opFitness:      {workload.Operator: anyTarget},
-	opErase:        {workload.Gateway: anyTarget, workload.Operator: anyTarget},
+	// Promotion moves a crew's facts to the Moot, where every crew reads them, and cannot be
+	// undone. It is the operator's, at a crew's retirement, until a promotion rule exists.
+	opPromote:     {workload.Operator: anyTarget},
+	opReindex:     {workload.Operator: anyTarget},
+	opAuditAppend: {workload.Gateway: anyTarget, workload.Operator: anyTarget},
+	opAuditList:   {workload.Operator: anyTarget},
+	opFitness:     {workload.Operator: anyTarget},
+	opErase:       {workload.Gateway: anyTarget, workload.Operator: anyTarget},
 }
 
 // allowed reports whether the workload may make the operation on the crew the

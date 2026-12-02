@@ -55,17 +55,17 @@ A scope is `{"scope": "moot"}`, `{"scope": "crew", "ref": "<crew>"}` or `{"scope
 |---------|------|--------|-----|
 | `POST /v1/memory/write` | `{scope, fact: {id, text, attributes, vector, source: {conversationId, principal}}}` | `{status, reason}` where status is `accepted`, `merged` (same id and text), `replaced` (same id, other text) or `rejected` | agent-runtime: its own crew, any person. Nobody writes the Moot's scope directly |
 | `POST /v1/memory/recall` | `{scope, query: {text, vector, k}}` | `{hits: [{fact, score, relevant}]}` as [Recall](../moot-store/#recall) describes. `k` defaults to 5 and is at most 100 | agent-runtime: its own crew, the Moot, any person |
-| `POST /v1/memory/promote` | `{crew}` | `{promoted}`. Moves a retiring crew's facts to the Moot, keeping their sources. A fact the Moot already holds keeps its text and gains the sources | agent-runtime: its own crew. operator: any |
+| `POST /v1/memory/promote` | `{crew}` | `{promoted}`. Moves a retiring crew's facts to the Moot, keeping their sources. A fact the Moot already holds keeps its text, and gains the sources only if its text is the same | operator |
 | `POST /v1/memory/unembedded` | `{limit}` | `{pending: [{handle, text}]}`, facts with no vector, oldest first | operator |
 | `POST /v1/memory/vector` | `{handle, vector}` | `{}`. 404 if the fact is gone | operator |
 
-A fact is at most 8 KiB, an id at most 256 bytes, and it has at most 16 attributes (a key of at most 64 bytes, a value of at most 512). A vector must have the Moot's pinned dimension. A source's `principal` is raw on the way in and is stored only as a keyed hash. The `fact` in an answer carries `attributes`, `scope`, `sources` (conversation id and principal hash) and the created, updated and used times.
+A fact is at most 8 KiB, an id at most 256 bytes, and it has at most 16 attributes (a key of at most 64 bytes, a value of at most 512). A vector must have the Moot's pinned dimension. A Moot or crew fact must carry `source.conversationId`. A source's `principal` is raw on the way in and is stored only as a keyed hash. The `fact` in an answer carries `id`, `text`, `attributes`, `scope` and the created, updated and used times. Its sources stay in the store: a runtime reads facts, and a conversation id or a person's hash would be a handle to correlate people across crews.
 
 ## Records
 
 | Request | Body | Answer | Who |
 |---------|------|--------|-----|
-| `POST /v1/audit/append` | `{principal, action, objects}` | `{}`. Content-free: ids only | gateway, operator |
+| `POST /v1/audit/append` | `{principal, action, objects}` | `{}`. Content-free: an action name such as `crew.form` and ids, checked before it is written (400 otherwise), because audit cannot be erased | gateway, operator |
 | `POST /v1/audit/list` | `{principal, action, since, limit}` | `{entries: [{at, principalHash, action, objects}]}`, newest first | operator |
 | `POST /v1/fitness/append` | `{runId, crew, suite, scenario, score, at}` | `{inserted}`. Idempotent on (crew, run, scenario) | operator |
 | `POST /v1/fitness/history` | `{crew, scenario, since, limit}` | `{scores: [...]}`, newest first | operator |

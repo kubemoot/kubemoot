@@ -126,6 +126,29 @@ func (s *Store) tx(ctx context.Context, fn func(q *db.Queries) error) error {
 	return wrap(pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error { return fn(s.q.WithTx(tx)) }))
 }
 
+// serializationFailure is PostgreSQL's SQLSTATE for a transaction that lost a race.
+const serializationFailure = "40001"
+
+// maxSerializableAttempts bounds the retries of a serializable transaction.
+const maxSerializableAttempts = 5
+
+// serializable runs fn in a serializable transaction and runs it again when it
+// loses a race. Promotion and erasure read what they are about to delete (a fact's
+// sources, a crew's facts), so a write that commits in between would be deleted
+// with them under READ COMMITTED; serializable turns that into a retry.
+func (s *Store) serializable(ctx context.Context, fn func(q *db.Queries) error) error {
+	var err error
+	for i := 0; i < maxSerializableAttempts; i++ {
+		err = pgx.BeginTxFunc(ctx, s.pool, pgx.TxOptions{IsoLevel: pgx.Serializable},
+			func(tx pgx.Tx) error { return fn(s.q.WithTx(tx)) })
+		var pe *pgconn.PgError
+		if !errors.As(err, &pe) || pe.Code != serializationFailure {
+			return wrap(err)
+		}
+	}
+	return wrap(err)
+}
+
 func timePtr(t time.Time) *time.Time {
 	if t.IsZero() {
 		return nil

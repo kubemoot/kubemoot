@@ -2,7 +2,10 @@ package natsstore_test
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/nats-io/nats.go"
@@ -10,6 +13,7 @@ import (
 
 	"github.com/kubemoot/kubemoot/moot-store/internal/natsstore"
 	"github.com/kubemoot/kubemoot/moot-store/internal/store"
+	"github.com/kubemoot/kubemoot/moot-store/internal/store/contract"
 )
 
 var testCfg = store.Config{People: true, HashKey: []byte("extra-test-key-0123456789"), VectorDim: 3}
@@ -116,7 +120,7 @@ func TestCrewFactsLiveInTheCrewsOwnBucket(t *testing.T) {
 	ctx := context.Background()
 	for _, crew := range []string{"alpha", "bravo"} {
 		if _, err := s.Write(ctx, store.ScopeRef{Scope: store.ScopeCrew, Ref: crew}, store.Fact{ID: "f",
-			Text: "note of " + crew}); err != nil {
+			Text: "note of " + crew, Source: store.Source{ConversationID: "c1"}}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -184,11 +188,86 @@ func TestSemanticGapIsDeclared(t *testing.T) {
 	moot := store.ScopeRef{Scope: store.ScopeMoot}
 	ctx := context.Background()
 	if _, err := s.Write(ctx, moot, store.Fact{ID: "auto", Text: "The automobile needs service every spring",
-		Vector: []float32{1, 0, 0}}); err != nil {
+		Vector: []float32{1, 0, 0}, Source: store.Source{ConversationID: "c1"}}); err != nil {
 		t.Fatal(err)
 	}
 	hits, err := s.Recall(ctx, moot, store.RecallQuery{Text: "my car", Vector: []float32{1, 0, 0}, K: 1})
 	if err != nil || len(hits) != 1 || hits[0].Relevant {
 		t.Fatalf("word overlap cannot call a synonym relevant: %+v %v", hits, err)
+	}
+}
+
+func TestPeopleTurnedOffIsEnforcedBySweep(t *testing.T) {
+	prefix := uniquePrefix()
+	contract.RunPeopleTurnedOff(t, func(cfg store.Config) (store.Store, error) {
+		nc, err := nats.Connect(srv.ClientURL())
+		if err != nil {
+			return nil, err
+		}
+		return natsstore.New(context.Background(), nc, natsstore.Options{Prefix: prefix, Memory: true}, cfg)
+	})
+}
+
+// TestSetVectorNeverCreatesABucket pins that a handle for a crew with no facts
+// finds nothing and creates nothing.
+func TestSetVectorNeverCreatesABucket(t *testing.T) {
+	prefix := uniquePrefix()
+	s, nc := open(t, prefix, testCfg)
+	defer func() { _ = s.Close() }()
+	h := store.Handle{Scope: store.ScopeCrew, Key: "ghost", ID: "x"}
+	if err := s.SetVector(context.Background(), h.Encode(), []float32{1, 0, 0}); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("want ErrNotFound, got %v", err)
+	}
+	js, _ := jetstream.New(nc)
+	if _, err := js.KeyValue(context.Background(), prefix+"_cfact_ghost"); err == nil {
+		t.Fatal("a bucket was created for a crew that has no facts")
+	}
+}
+
+// TestErasureSurvivesConcurrentWrites is a stress test: writes that add sources to
+// one fact run while the conversations of half of them are erased. Whatever the
+// order, no source may be lost from the record while its conversation can still be
+// erased: erasing every conversation afterwards must leave no fact and no index
+// entry. It does not force the interleaving; the guarantee itself is the
+// compare-and-set in dropFromFact and moveToMoot.
+func TestErasureSurvivesConcurrentWrites(t *testing.T) {
+	prefix := uniquePrefix()
+	s, nc := open(t, prefix, testCfg)
+	defer func() { _ = s.Close() }()
+	ctx := context.Background()
+	moot := store.ScopeRef{Scope: store.ScopeMoot}
+	const n = 16
+	var wg sync.WaitGroup
+	for i := 0; i < n; i++ {
+		conv := fmt.Sprintf("c%d", i)
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			f := store.Fact{ID: "shared", Text: "a fact several conversations confirmed", Source: store.Source{ConversationID: conv}}
+			if _, err := s.Write(ctx, moot, f); err != nil {
+				t.Errorf("write %s: %v", conv, err)
+			}
+		}()
+		if i%2 == 0 {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				if _, err := s.EraseConversation(ctx, conv); err != nil {
+					t.Errorf("erase %s: %v", conv, err)
+				}
+			}()
+		}
+	}
+	wg.Wait()
+	for i := 0; i < n; i++ {
+		if _, err := s.EraseConversation(ctx, fmt.Sprintf("c%d", i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if hits, err := s.Recall(ctx, moot, store.RecallQuery{Text: "confirmed"}); err != nil || len(hits) != 0 {
+		t.Fatalf("a source was lost and its fact survived erasure: %+v %v", hits, err)
+	}
+	if idx := dump(t, nc, prefix); strings.Contains(idx, "shared") {
+		t.Fatalf("a record is left behind:\n%s", idx)
 	}
 }

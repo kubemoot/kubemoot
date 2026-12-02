@@ -180,11 +180,7 @@ public class CrewMemoryClient implements CrewMemory {
 
     /** The principal's id when it is a verified person whose id is usable in a key; otherwise null. */
     static String verifiedPersonId(Principal principal) {
-        if (principal == null || Principal.KIND_ANONYMOUS.equals(principal.kind())
-                || !CrewScope.validPersonId(principal.id())) {
-            return null;
-        }
-        return principal.id();
+        return MemoryPrincipals.verifiedPersonId(principal);
     }
 
     /**

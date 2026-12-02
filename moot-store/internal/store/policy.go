@@ -28,8 +28,7 @@ const (
 
 var dnsLabel = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$`)
 
-// ValidCrew reports whether name is a crew name: a DNS label. The same rule
-// keeps a crew name safe as part of a bucket, stream or subject name.
+// ValidCrew reports whether name is a crew name: a DNS label.
 func ValidCrew(name string) bool { return dnsLabel.MatchString(name) }
 
 // HashPrincipal is the keyed pseudonym of a principal. Empty stays empty.
@@ -154,6 +153,22 @@ func validateFact(cfg Config, ref ScopeRef, f Fact) error {
 	if f.Vector != nil && len(f.Vector) != cfg.VectorDim {
 		return ErrBadVector
 	}
+	return validateSource(ref, f.Source)
+}
+
+// validateSource requires a Moot or crew fact to name the conversation it came
+// from: the data rule's tag, and the only way erasure by conversation can reach
+// it. A person's own fact is reached through the person, so it needs none.
+func validateSource(ref ScopeRef, src Source) error {
+	if len(src.Principal) > MaxRefBytes {
+		return invalid("a source principal is at most 256 bytes")
+	}
+	if ref.Scope == ScopePerson {
+		return nil
+	}
+	if err := ValidateID(src.ConversationID); err != nil {
+		return invalid("a Moot or crew fact names the conversation it came from")
+	}
 	return nil
 }
 
@@ -210,8 +225,9 @@ func Overlap(query []string, text string) float64 {
 	return float64(n) / float64(len(query))
 }
 
-// Handle names a fact for SetVector. Key is the store's own scope key (the
-// crew name, or the keyed hash of a person), never a raw principal.
+// Handle names a fact for SetVector. Key is the scope's own identifier (the
+// crew name, or the keyed hash of a person), never a raw principal. Callers
+// treat the encoded handle as opaque.
 type Handle struct {
 	Scope Scope
 	Key   string
@@ -234,11 +250,26 @@ func ParseHandle(s string) (Handle, error) {
 		return Handle{}, invalid("not a fact handle")
 	}
 	h := Handle{Scope: Scope(parts[0]), Key: parts[1], ID: parts[2]}
-	switch h.Scope {
-	case ScopeMoot, ScopeCrew, ScopePerson:
-		return h, nil
+	if !validHandleKey(h) || len(h.ID) > MaxIDBytes {
+		return Handle{}, invalid("not a fact handle")
 	}
-	return Handle{}, invalid("not a fact handle")
+	return h, nil
+}
+
+var personKey = regexp.MustCompile(`^[0-9a-f]{32}$`)
+
+// validHandleKey checks the key against what Unembedded issues: no key for the
+// Moot, a crew name, or a keyed hash.
+func validHandleKey(h Handle) bool {
+	switch h.Scope {
+	case ScopeMoot:
+		return h.Key == ""
+	case ScopeCrew:
+		return ValidCrew(h.Key)
+	case ScopePerson:
+		return personKey.MatchString(h.Key)
+	}
+	return false
 }
 
 // SearchText is what word matching reads of a fact: its text and its labels.
@@ -270,6 +301,60 @@ func CheckRecall(cfg Config, ref ScopeRef, q RecallQuery) error {
 	}
 	if q.Vector != nil && len(q.Vector) != cfg.VectorDim {
 		return ErrBadVector
+	}
+	return nil
+}
+
+// Guard is CheckWrite in the shape a backend's Write wants: when done is true,
+// the write is over and the receipt and error are its answer.
+func Guard(cfg Config, ref ScopeRef, f Fact) (rc Receipt, done bool, err error) {
+	refusal, err := CheckWrite(cfg, ref, f)
+	if err != nil {
+		return Receipt{}, true, err
+	}
+	if refusal != nil {
+		return *refusal, true, nil
+	}
+	return Receipt{}, false, nil
+}
+
+// MaxAuditObjects and MaxAuditObjectBytes bound an audit entry.
+const (
+	MaxAuditObjects     = 32
+	MaxAuditObjectBytes = 256
+)
+
+var auditAction = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
+
+// CheckAudit keeps the audit trail content-free: an entry is an action name and
+// ids, nothing a person wrote. Audit is the one record that cannot be erased, so
+// it is checked before it is written: no whitespace or control characters, no
+// more than 32 objects of 256 bytes, nothing shaped like a credential.
+func CheckAudit(e AuditEntry) error {
+	if !auditAction.MatchString(e.Action) {
+		return invalid("an audit action is a lower-case name such as crew.form")
+	}
+	if len(e.Principal) > MaxRefBytes || len(e.Objects) > MaxAuditObjects {
+		return invalid("an audit entry has at most 32 objects")
+	}
+	for _, o := range e.Objects {
+		if o == "" || len(o) > MaxAuditObjectBytes || strings.IndexFunc(o, notIDChar) >= 0 {
+			return invalid("an audit object is an id of printable characters without spaces")
+		}
+	}
+	if _, found := secretscreen.Find(strings.Join(e.Objects, " ")); found {
+		return invalid("an audit object looks like a credential")
+	}
+	return nil
+}
+
+func notIDChar(r rune) bool { return r < 0x21 || r > 0x7e }
+
+// CheckFitness validates a fitness row.
+func CheckFitness(f FitnessScore) error {
+	if !ValidCrew(f.Crew) || f.RunID == "" || f.Scenario == "" || len(f.RunID) > MaxIDBytes ||
+		len(f.Scenario) > MaxIDBytes || len(f.Suite) > MaxIDBytes {
+		return ErrInvalid
 	}
 	return nil
 }

@@ -91,8 +91,7 @@ func recallNothingRelevant(t *testing.T, f Factory) {
 // recallWithoutVector pins that a fact stored without a vector is still found.
 func recallWithoutVector(t *testing.T, f Factory) {
 	h := newHarness(t, f, nil)
-	plain := store.Fact{ID: "nov", Text: "Quarterly invoices are filed by finance"}
-	h.write(moot, plain)
+	h.write(moot, bare("nov", "Quarterly invoices are filed by finance"))
 	h.write(moot, fact("vec", "Weekly backups run on Sunday night", "", ""))
 	hits := h.recall(moot, "invoices finance", 1)
 	h.wantIDs(hits, "nov")
@@ -117,6 +116,18 @@ func mergeSameText(t *testing.T, f Factory) {
 		if src.PrincipalHash != h.cfg.Hash(alice) && src.PrincipalHash != h.cfg.Hash(bob) {
 			t.Fatalf("provenance must hold the keyed hash only: %+v", src)
 		}
+	}
+	mergeTakesNewLabels(h)
+}
+
+// mergeTakesNewLabels pins that a merge takes the new labels and word recall reads them.
+func mergeTakesNewLabels(h *harness) {
+	labelled := fact("f", "backups run nightly", "conv-3", bob)
+	labelled.Attributes = map[string]string{attrTopic: "retention"}
+	h.wantStatus(moot, labelled, store.Merged)
+	got := h.recall(moot, "retention", 1)
+	if len(got) != 1 || !got[0].Relevant || got[0].Fact.Attributes[attrTopic] != "retention" {
+		h.t.Fatalf("a merged fact must be found by its new label: %+v", got)
 	}
 }
 
@@ -178,6 +189,9 @@ func attributesAndLimits(t *testing.T, f Factory) {
 		{"moot with a reference", store.ScopeRef{Scope: store.ScopeMoot, Ref: "x"}, store.Fact{ID: "x", Text: "x"}},
 		{"person without a principal", personRef(""), store.Fact{ID: "x", Text: "x"}},
 		{"unknown scope", store.ScopeRef{Scope: "galaxy"}, store.Fact{ID: "x", Text: "x"}},
+		{"a Moot fact with no conversation", moot, store.Fact{ID: "x", Text: "x"}},
+		{"a crew fact with only a person", crewRef(pilot),
+			store.Fact{ID: "x", Text: "x", Source: store.Source{Principal: alice}}},
 	}
 	for _, b := range bad {
 		if _, err := h.s.Write(h.ctx, b.ref, b.fact); !errors.Is(err, store.ErrInvalid) {
@@ -194,19 +208,12 @@ func credentialsRefused(t *testing.T, f Factory) {
 		"password = correct-horse-battery-staple",
 	}
 	for i, text := range secrets {
-		if r := h.write(moot, store.Fact{ID: idsOf("s", 3)[i], Text: text}); r.Status != store.Rejected {
-			t.Fatalf("a credential must be refused: %q -> %+v", text, r)
-		}
+		h.wantStatus(moot, bare(idsOf("s", 3)[i], text), store.Rejected)
 	}
-	leak := store.Fact{ID: "attr", Text: "harmless",
-		Attributes: map[string]string{"note": "api_key=sk-abcdefghijklmnopqrstuvwxyz123456"}}
-	if r := h.write(moot, leak); r.Status != store.Rejected {
-		t.Fatalf("a credential in a label must be refused: %+v", r)
-	}
-	if r := h.write(moot, store.Fact{ID: "ok",
-		Text: "the registry mirror is slow after midnight"}); r.Status != store.Accepted {
-		t.Fatalf("ordinary text must be accepted: %+v", r)
-	}
+	leak := bare("attr", "harmless")
+	leak.Attributes = map[string]string{"note": "api_key=sk-abcdefghijklmnopqrstuvwxyz123456"}
+	h.wantStatus(moot, leak, store.Rejected)
+	h.wantStatus(moot, bare("ok", "the registry mirror is slow after midnight"), store.Accepted)
 }
 
 func promote(t *testing.T, f Factory) {
@@ -275,12 +282,12 @@ func factTTL(t *testing.T, f Factory) {
 
 func reindex(t *testing.T, f Factory) {
 	h := newHarness(t, f, nil)
-	h.write(moot, store.Fact{ID: "x1", Text: "no vector yet"})
+	h.write(moot, bare("x1", "no vector yet"))
 	h.clk.Advance(time.Second)
 	h.write(moot, fact("x2", "has a vector", "", ""))
-	h.write(personRef(alice), store.Fact{ID: "p1", Text: "alice likes terse answers"})
+	h.write(personRef(alice), bare("p1", "alice likes terse answers"))
 	h.clk.Advance(time.Second)
-	h.write(crewRef(pilot), store.Fact{ID: "c1", Text: "pilot keeps a note"})
+	h.write(crewRef(pilot), bare("c1", "pilot keeps a note"))
 	pending, err := h.s.Unembedded(h.ctx, 10)
 	h.must(err)
 	if len(pending) != 3 {
@@ -340,5 +347,39 @@ func semantic(t *testing.T, f Factory) {
 	h.wantIDs(hits, "auto")
 	if !hits[0].Relevant {
 		t.Fatalf("a close meaning is relevant: %+v", hits[0])
+	}
+}
+
+// promoteKeepsMootText pins that a fact the Moot already holds keeps its text, and that a
+// conversation is not linked to words it did not produce.
+func promoteKeepsMootText(t *testing.T, f Factory) {
+	h := newHarness(t, f, nil)
+	h.write(moot, fact("t", "the registry mirror is slow after midnight", "c-moot", alice))
+	h.write(crewRef("retiring"), fact("t", "the registry mirror is fast after midnight", "c-crew", bob))
+	_, err := h.s.PromoteCrew(h.ctx, "retiring")
+	h.must(err)
+	hits := h.recall(moot, "registry mirror", 5)
+	const kept = "the registry mirror is slow after midnight"
+	if len(hits) != 1 || hits[0].Fact.Text != kept || len(hits[0].Fact.Sources) != 1 {
+		t.Fatalf("the Moot keeps its own text and its own source: %+v", hits)
+	}
+	rep, err := h.s.EraseConversation(h.ctx, "c-crew")
+	h.must(err)
+	if rep.Facts != 0 || rep.SourcesDropped != 0 {
+		t.Fatalf("the crew's conversation was never linked to the Moot's text: %+v", rep)
+	}
+}
+
+// promoteExpiredTarget pins that a Moot fact past its retention counts as absent.
+func promoteExpiredTarget(t *testing.T, f Factory) {
+	h := newHarness(t, f, func(c *store.Config) { c.FactTTL = 10 * time.Hour })
+	h.write(moot, fact("t", "the old text of the note", "c-old", alice))
+	h.clk.Advance(11 * time.Hour)
+	h.write(crewRef("retiring"), fact("t", "the new text of the note", "c-new", bob))
+	_, err := h.s.PromoteCrew(h.ctx, "retiring")
+	h.must(err)
+	hits := h.recall(moot, "note", 5)
+	if len(hits) != 1 || hits[0].Fact.Text != "the new text of the note" || len(hits[0].Fact.Sources) != 1 {
+		t.Fatalf("the promoted fact replaces the expired one: %+v", hits)
 	}
 }

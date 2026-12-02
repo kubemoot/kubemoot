@@ -2,6 +2,7 @@ package pgstore
 
 import (
 	"context"
+	"time"
 
 	"github.com/kubemoot/kubemoot/moot-store/internal/pgstore/db"
 	"github.com/kubemoot/kubemoot/moot-store/internal/store"
@@ -51,7 +52,8 @@ func (s *Store) EraseConversation(ctx context.Context, id string) (store.EraseRe
 	if err := store.ValidateID(id); err != nil {
 		return rep, err
 	}
-	err := s.tx(ctx, func(q *db.Queries) error {
+	err := s.serializable(ctx, func(q *db.Queries) error {
+		rep = store.EraseReport{}
 		if err := s.eraseConversation(ctx, q, id, &rep); err != nil {
 			return err
 		}
@@ -67,7 +69,8 @@ func (s *Store) ErasePrincipal(ctx context.Context, principal string) (store.Era
 		return rep, store.ErrInvalid
 	}
 	h := s.cfg.Hash(principal)
-	err := s.tx(ctx, func(q *db.Queries) error {
+	err := s.serializable(ctx, func(q *db.Queries) error {
+		rep = store.EraseReport{}
 		owned, err := q.ConversationIDsByOwner(ctx, h)
 		if err != nil {
 			return err
@@ -111,5 +114,24 @@ func (s *Store) Sweep(ctx context.Context) (store.SweepReport, error) {
 		return store.SweepReport{}, wrap(err)
 	}
 	b, err := s.q.SweepFacts(ctx, &now)
-	return store.SweepReport{Expired: int(a + b)}, wrap(err)
+	if err != nil {
+		return store.SweepReport{}, wrap(err)
+	}
+	c, err := s.sweepPeopleOff(ctx, now)
+	return store.SweepReport{Expired: int(a + b + c)}, wrap(err)
+}
+
+// sweepPeopleOff removes what a Moot that keeps no people data must not keep: a
+// conversation idle past the hot window and every person's facts. It covers data
+// written while people was on, which its retention has not yet run out.
+func (s *Store) sweepPeopleOff(ctx context.Context, now time.Time) (int64, error) {
+	if s.cfg.People {
+		return 0, nil
+	}
+	a, err := s.q.SweepIdleConversations(ctx, now.Add(-store.HotWindow))
+	if err != nil {
+		return 0, err
+	}
+	b, err := s.q.SweepPersonScope(ctx)
+	return a + b, err
 }

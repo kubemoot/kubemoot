@@ -50,11 +50,8 @@ func attrsOf(b []byte) map[string]string {
 
 // Write applies the data rule, then creates, merges or replaces the fact.
 func (s *Store) Write(ctx context.Context, ref store.ScopeRef, f store.Fact) (store.Receipt, error) {
-	if rc, err := store.CheckWrite(s.cfg, ref, f); rc != nil || err != nil {
-		if rc != nil {
-			return *rc, nil
-		}
-		return store.Receipt{}, err
+	if rc, done, err := store.Guard(s.cfg, ref, f); done {
+		return rc, err
 	}
 	attrs, err := attrsJSON(f.Attributes)
 	if err != nil {
@@ -101,8 +98,8 @@ func (s *Store) upsert(ctx context.Context, q *db.Queries, sc dbScope, scope sto
 	}
 	if body == f.Text {
 		return store.Merged, q.MergeFact(ctx, db.MergeFactParams{
-			Scope: sc.scope, ScopeRef: sc.ref, ID: f.ID, Attrs: attrs, Embedding: vectorOf(f.Vector), UpdatedAt: now,
-			ExpiresAt: expires,
+			Scope: sc.scope, ScopeRef: sc.ref, ID: f.ID, Attrs: attrs, Search: store.SearchText(f.Text, f.Attributes),
+			Embedding: vectorOf(f.Vector), UpdatedAt: now, ExpiresAt: expires,
 		})
 	}
 	if err := q.DeleteSources(ctx, db.DeleteSourcesParams{Scope: sc.scope, ScopeRef: sc.ref, FactID: f.ID}); err != nil {
@@ -139,9 +136,12 @@ func (s *Store) PromoteCrew(ctx context.Context, crew string) (int, error) {
 		return 0, store.ErrInvalid
 	}
 	var n int64
-	err := s.tx(ctx, func(q *db.Queries) error {
+	err := s.serializable(ctx, func(q *db.Queries) error {
 		now := s.now()
 		var err error
+		if err = q.DropExpiredPromotionTargets(ctx, db.DropExpiredPromotionTargetsParams{Crew: crew, Now: &now}); err != nil {
+			return err
+		}
 		if n, err = q.CountScope(ctx, db.CountScopeParams{Crew: crew, Now: &now}); err != nil {
 			return err
 		}

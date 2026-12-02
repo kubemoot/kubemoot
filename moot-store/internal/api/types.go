@@ -24,20 +24,14 @@ type factJSON struct {
 	Source     sourceJSON        `json:"source"`
 }
 
-type sourceRecordJSON struct {
-	ConversationID string `json:"conversationId,omitempty"`
-	PrincipalHash  string `json:"principalHash,omitempty"`
-}
-
 type storedFactJSON struct {
-	ID         string             `json:"id"`
-	Text       string             `json:"text"`
-	Attributes map[string]string  `json:"attributes,omitempty"`
-	Scope      string             `json:"scope"`
-	Sources    []sourceRecordJSON `json:"sources"`
-	CreatedAt  time.Time          `json:"createdAt"`
-	UpdatedAt  time.Time          `json:"updatedAt"`
-	UsedAt     time.Time          `json:"usedAt"`
+	ID         string            `json:"id"`
+	Text       string            `json:"text"`
+	Attributes map[string]string `json:"attributes,omitempty"`
+	Scope      string            `json:"scope"`
+	CreatedAt  time.Time         `json:"createdAt"`
+	UpdatedAt  time.Time         `json:"updatedAt"`
+	UsedAt     time.Time         `json:"usedAt"`
 }
 
 type hitJSON struct {

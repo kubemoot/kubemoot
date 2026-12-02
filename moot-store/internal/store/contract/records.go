@@ -1,6 +1,7 @@
 package contract
 
 import (
+	"errors"
 	"testing"
 	"time"
 
@@ -11,6 +12,7 @@ import (
 const (
 	actionTick   = "system.tick"
 	actionExport = "export"
+	actionAsk    = "ask"
 )
 
 func audit(t *testing.T, f Factory) {
@@ -93,4 +95,24 @@ func fitness(t *testing.T, f Factory) {
 	check(store.FitnessQuery{Crew: pilot, Scenario: "s1", Limit: 1}, "r2/s1")
 	check(store.FitnessQuery{Crew: pilot, Since: start.Add(90 * time.Minute)}, "r2/s1")
 	check(store.FitnessQuery{Crew: "other"}, "r1/s1")
+}
+
+// auditContentFree pins that the audit trail takes ids and action names and nothing a person wrote.
+func auditContentFree(t *testing.T, f Factory) {
+	h := newHarness(t, f, nil)
+	bad := []store.AuditEntry{
+		{Action: ""},
+		{Action: "Has Spaces"},
+		{Action: actionAsk, Objects: []string{"what is the admin password for the staging cluster"}},
+		{Action: actionAsk, Objects: []string{""}},
+		{Action: actionAsk, Objects: []string{"ghp_abcdefghijklmnopqrstuvwxyz0123456789"}},
+		{Action: actionAsk, Objects: idsOf("o", store.MaxAuditObjects+1)},
+		{Action: actionAsk, Objects: []string{string(make([]byte, store.MaxAuditObjectBytes+1))}},
+	}
+	for i, e := range bad {
+		if err := h.s.AppendAudit(h.ctx, e); !errors.Is(err, store.ErrInvalid) {
+			t.Fatalf("entry %d must be invalid: %v", i, err)
+		}
+	}
+	h.must(h.s.AppendAudit(h.ctx, store.AuditEntry{Action: actionAsk, Objects: []string{"conv/1", "crew:pilot"}}))
 }

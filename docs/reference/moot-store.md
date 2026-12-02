@@ -26,8 +26,10 @@ The store holds no credentials. A connected account's token stays in its own sea
 Three classes, enforced once in the store above both backends, so a third backend inherits them:
 
 1. **Nothing about people is kept unless you opt in.** With `people` off (the default) a conversation and its owner record live for at most 24 hours, person memory is refused, and a fact is not allowed to name a person as its source. Turning `people` on keeps conversations for the retention you set and allows person memory and person-linked facts. Keeping them is then your decision and your responsibility, as it is for the NATS disks (see [Data ownership](../../operating/data-ownership/)).
-2. **Facts about the project are kept, and never a credential.** Moot and crew facts persist, expiring after `factTTL` without being used. A fact text or label that looks like a credential (a token, a key, a password assignment, a URL with a password) is refused, and the caller is told. Every fact carries the conversation it came from, so erasing the conversation erases the facts only it produced.
-3. **Audit is content-free, and telemetry is never stored.** The audit trail holds a keyed hash of a person, an action and object ids, never text.
+2. **Facts about the project are kept, and never a credential.** Moot and crew facts persist, expiring after `factTTL` without being used. A fact text or label that looks like a credential (a token, a key, a password assignment, a URL with a password) is refused, and the caller is told. A Moot or crew fact must name the conversation it came from, and the store refuses one that does not, so erasing the conversation erases the facts only it produced.
+3. **Audit is content-free, and telemetry is never stored.** The audit trail holds a keyed hash of a person, an action name and object ids, never text. Because it is the one record that cannot be erased, the store checks an entry before writing it: an action is a lower-case name such as `crew.form`, an object is an id of printable characters with no spaces (at most 32 of them, 256 bytes each) and nothing shaped like a credential.
+
+If you turn `people` off after it was on, nothing about people is added from then on, and the next sweep removes the conversations idle for more than 24 hours and every person's facts, which their longer retention had not yet run out. Erasure by person removes a person's data at once, whatever the switch says.
 
 ## Erasure
 
@@ -36,8 +38,8 @@ A person can ask for everything derived from them to go. The store reaches it fo
 - **The link is a keyed hash.** The store never keeps a raw principal anywhere: not as a conversation owner, not as a fact source, not in the audit trail, not in a person scope. It keeps a keyed hash of it (HMAC-SHA-256 with the Moot's key, shortened to 32 hex characters). The hash is still data about a person, so treat it as such.
 - **The key is the forget-everyone lever.** The per-Moot hash key lives in a Secret you control. Losing or rotating it ends every link between a person and what they produced, and with it erasure by person. Rotate it only when that is what you want.
 - **A fact two people produced survives one person's erasure.** Its text stays and the erased person's link is removed. The text may still carry that person's words if a model wrote them in, which is why the credential screen exists and why no classifier can promise a fact is free of personal content.
-- **A fact with no recorded source cannot be erased by person or by conversation.** Callers always pass a source.
-- **Writing different text over a fact replaces it.** The earlier writer's link goes with their words, and the new writer alone is linked.
+- **A Moot or crew fact names its conversation, so erasing the conversation reaches it.** The store refuses one that does not. A person's own fact is reached through the person. Erasure also reaches a fact that is past its retention but not yet swept.
+- **Writing different text over a fact replaces it.** The earlier writer's link goes with their words, and the new writer alone is linked. Promoting a crew's fact to a Moot that already holds one with other text keeps the Moot's text and links nothing, so a conversation is never tied to words it did not produce.
 - **Audit keeps an erased person's hash.** It is content-free and append-only, and erasure does not touch it. Each erasure writes one audit entry that names no content.
 - **Erasing a person removes** their conversations, their person-scope facts, every fact only they produced (in the Moot or any crew, including facts a retiring crew promoted to the Moot), and their link from facts others also produced.
 
@@ -100,11 +102,13 @@ A caller presents its projected ServiceAccount token, with the audience `kubemoo
 
 | Component | May do |
 |-----------|--------|
-| `agent-runtime` (names its one crew) | Read and write its own crew's facts and promote its own crew. Read the Moot's facts. Read and write the person memory of the person a turn is answering |
+| `agent-runtime` (names its one crew) | Read and write its own crew's facts. Read the Moot's facts. Read and write the person memory of the person a turn is answering |
 | `gateway` | The conversation operations, erasure, append to the audit trail |
-| `operator` | Fitness history, the audit trail, promote any crew, reindex, erasure |
+| `operator` | Fitness history, the audit trail, promote a crew's facts to the Moot (a retiring crew's), reindex, erasure |
 
 A ServiceAccount shared by two crews can be registered for only one of them, so give each crew's agents their own.
+
+Crew confinement is the registry: a runtime reaches its own crew's facts and no other crew's, whatever its request names. Person memory is not confined that way. The person a turn is answering is the runtime's assertion (it comes from the verified principal of the turn, never from the model's text), so a runtime that is compromised could name another person. Person memory is off until you turn `people` on, and a signed assertion from the door is the planned answer.
 
 ### Settings
 

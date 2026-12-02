@@ -11,8 +11,8 @@ import (
 
 // AppendAudit adds a content-free entry; a database trigger refuses any update or delete.
 func (s *Store) AppendAudit(ctx context.Context, e store.AuditEntry) error {
-	if e.Action == "" || len(e.Action) > store.MaxAttrKeyBytes {
-		return store.ErrInvalid
+	if err := store.CheckAudit(e); err != nil {
+		return err
 	}
 	return wrap(s.appendAudit(ctx, s.q, e))
 }
@@ -45,17 +45,9 @@ func (s *Store) ListAudit(ctx context.Context, q store.AuditQuery) ([]store.Audi
 	return out, nil
 }
 
-func validFitness(f store.FitnessScore) error {
-	if !store.ValidCrew(f.Crew) || f.RunID == "" || f.Scenario == "" || len(f.RunID) > store.MaxIDBytes ||
-		len(f.Scenario) > store.MaxIDBytes || len(f.Suite) > store.MaxIDBytes {
-		return store.ErrInvalid
-	}
-	return nil
-}
-
 // AppendFitness is idempotent on (crew, run, scenario).
 func (s *Store) AppendFitness(ctx context.Context, f store.FitnessScore) (bool, error) {
-	if err := validFitness(f); err != nil {
+	if err := store.CheckFitness(f); err != nil {
 		return false, err
 	}
 	if f.At.IsZero() {
