@@ -1,6 +1,6 @@
 {{- /*
 One standalone Moot store: the service that owns the schema and the data rule for a
-Moot's conversations, memory and records. Off by default; nothing in 0.98 calls it.
+Moot's conversations, memory and records. Off by default.
 
 Callers present their projected ServiceAccount token (audience kubemoot-moot-store); the
 store checks it with a TokenReview and looks the ServiceAccount up in the callers list, so
@@ -11,6 +11,16 @@ disk and can have any number of replicas.
 {{- if .Values.mootStore.enabled }}
 {{- $name := printf "%s-moot-store" (include "kubemoot-operator.fullname" .) }}
 {{- $ms := .Values.mootStore }}
+{{- /* The operator moves a retiring crew's facts to the Moot, so it is always a caller. */ -}}
+{{- $opSA := include "kubemoot-operator.serviceAccountName" . }}
+{{- $callers := $ms.callers }}
+{{- $listed := false }}
+{{- range $ms.callers }}
+{{- if and (eq .serviceAccount $opSA) (eq .namespace $.Release.Namespace) }}{{ $listed = true }}{{ end }}
+{{- end }}
+{{- if not $listed }}
+{{- $callers = append $callers (dict "namespace" .Release.Namespace "serviceAccount" $opSA "component" "operator") }}
+{{- end }}
 {{- $credsSecret := $ms.nats.credsSecret | default (printf "nats.s.%s" (required "mootStore.namespace is required when mootStore.enabled: the namespace of the Moot this store serves, whose account the operator mints the store's credential in" $ms.namespace)) }}
 {{- $hashSecret := required "mootStore.hashKey.existingSecret is required when mootStore.enabled: it holds the per-Moot pseudonym key" $ms.hashKey.existingSecret }}
 ---
@@ -62,7 +72,7 @@ metadata:
     app.kubernetes.io/component: moot-store
 data:
   callers.json: |
-    {{- dict "callers" $ms.callers | toPrettyJson | nindent 4 }}
+    {{- dict "callers" $callers | toPrettyJson | nindent 4 }}
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -85,7 +95,7 @@ spec:
         app.kubernetes.io/component: moot-store
       annotations:
         # A change to the callers list restarts the pods that read it at start.
-        checksum/callers: {{ dict "callers" $ms.callers | toJson | sha256sum }}
+        checksum/callers: {{ dict "callers" $callers | toJson | sha256sum }}
     spec:
       {{- with (include "kubemoot-operator.pullSecrets" . | fromYamlArray) }}
       imagePullSecrets:
@@ -120,6 +130,9 @@ spec:
             {{- include "kubemoot-operator.natsConnBlock" (dict "name" "kubemoot-operator.natsConnEnv" "ctx" (dict "root" . "credSecret" $credsSecret "inbox" $ms.nats.inboxPrefix) "indent" 12) }}
             - name: MOOT_STORE_BACKEND
               value: nats
+            # The Moot's namespace, which a person assertion must name.
+            - name: MOOT_STORE_NAMESPACE
+              value: {{ $ms.namespace | quote }}
             - name: MOOT_STORE_PEOPLE
               value: {{ $ms.people | quote }}
             {{- if $ms.conversationRetention }}
@@ -171,6 +184,12 @@ spec:
               mountPath: /etc/moot-store/hash-key
               subPath: {{ $ms.hashKey.key }}
               readOnly: true
+            # The public half of the key the Moot's door signs person assertions with, published by the
+            # operator when the Moot's door is built. A runtime gets a person's scope only with an
+            # assertion this key verifies.
+            - name: person-keys
+              mountPath: /etc/moot-store/person-keys
+              readOnly: true
             {{- include "kubemoot-operator.natsConnBlock" (dict "name" "kubemoot-operator.natsConnMounts" "ctx" (dict "root" . "credSecret" $credsSecret) "indent" 12) }}
           resources:
             {{- toYaml $ms.resources | nindent 12 }}
@@ -182,6 +201,9 @@ spec:
           secret:
             secretName: {{ $hashSecret }}
             defaultMode: 0440
+        - name: person-keys
+          configMap:
+            name: kubemoot-person-key-{{ $ms.namespace }}
         {{- include "kubemoot-operator.natsConnBlock" (dict "name" "kubemoot-operator.natsConnVolumes" "ctx" (dict "root" . "credSecret" $credsSecret) "indent" 8) }}
 ---
 apiVersion: v1
