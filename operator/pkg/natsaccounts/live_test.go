@@ -89,7 +89,7 @@ func liveID(ns, crew, agent string) mesh.Identity {
 // crew alpha of team-b (the same name) is refused or finds nothing.
 func TestLiveIsolation(t *testing.T) {
 	l := newLive(t)
-	alpha, bravo, other := liveID("team-a", crewAlpha, "scout"), liveID("team-a", "bravo", "ranger"), liveID("team-b", crewAlpha, "scout")
+	alpha, bravo, other := liveID("team-a", crewAlpha, "scout"), liveID("team-a", crewBravo, "ranger"), liveID("team-b", crewAlpha, "scout")
 	for _, id := range []mesh.Identity{alpha, bravo, other} {
 		l.seed(t, id.Namespace, id)
 	}

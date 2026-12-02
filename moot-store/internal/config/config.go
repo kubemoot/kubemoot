@@ -31,7 +31,6 @@ const (
 	EnvTouchAfter            = "MOOT_STORE_TOUCH_AFTER"
 	EnvMinSimilarity         = "MOOT_STORE_MIN_SIMILARITY"
 	EnvSweepInterval         = "MOOT_STORE_SWEEP_INTERVAL"
-	EnvNATSPrefix            = "MOOT_STORE_NATS_PREFIX"
 	EnvTLSCertFile           = "MOOT_STORE_TLS_CERT_FILE"
 	EnvTLSKeyFile            = "MOOT_STORE_TLS_KEY_FILE"
 )
@@ -50,7 +49,6 @@ type Settings struct {
 	CallersFile   string
 	Store         store.Config
 	SweepInterval time.Duration
-	NATSPrefix    string
 	TLSCertFile   string
 	TLSKeyFile    string
 }
@@ -78,7 +76,6 @@ func FromEnv(getenv func(string) string, readFile func(string) ([]byte, error)) 
 		Backend:       e.str(EnvBackend, BackendNATS),
 		CallersFile:   e.str(EnvCallersFile, DefaultCallersFile),
 		SweepInterval: e.duration(EnvSweepInterval, DefaultSweepInterval),
-		NATSPrefix:    e.str(EnvNATSPrefix, ""),
 		TLSCertFile:   e.str(EnvTLSCertFile, ""),
 		TLSKeyFile:    e.str(EnvTLSKeyFile, ""),
 	}

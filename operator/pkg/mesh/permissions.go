@@ -399,6 +399,7 @@ func MootStorePermissions(crews []string) Permissions {
 	for _, kind := range []string{"turns", "audit"} {
 		pub = append(pub, bus.MootStoreSubject(kind), "$JS.API.STREAM.INFO."+bus.MootStoreStream(kind))
 		pub = append(pub, streamConsume(bus.MootStoreStream(kind))...)
+		pub = append(pub, pullFrom(bus.MootStoreStream(kind))...)
 	}
 	pub = append(pub, "$JS.API.STREAM.PURGE."+bus.MootStoreStream("turns"))
 	for _, crew := range crews {
@@ -408,6 +409,7 @@ func MootStorePermissions(crews []string) Permissions {
 		pub = append(pub, kvWrite(bucket)...)
 		pub = append(pub, bus.MootStorePrefix+".fit."+crew+".>", "$JS.API.STREAM.INFO."+fit)
 		pub = append(pub, streamConsume(fit)...)
+		pub = append(pub, pullFrom(fit)...)
 	}
 	return Permissions{Publish: dedupe(pub), Subscribe: []string{MootStoreInboxPrefix + ".>"}}
 }

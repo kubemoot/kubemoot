@@ -14,4 +14,5 @@ package natsaccounts_test
 const (
 	nsTeam    = "team"
 	crewAlpha = "alpha"
+	crewBravo = "bravo"
 )

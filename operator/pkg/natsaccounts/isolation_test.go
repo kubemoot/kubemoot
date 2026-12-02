@@ -87,7 +87,7 @@ func newWorld(t *testing.T) *world {
 		w.creds["operator/"+name] = c
 		w.operator[name] = w.connect(t, "operator/"+name, nats.NewInbox())
 	}
-	for ns, crews := range map[string][]string{"team-a": {crewAlpha, "bravo"}, "team-b": {crewAlpha}} {
+	for ns, crews := range map[string][]string{"team-a": {crewAlpha, crewBravo}, "team-b": {crewAlpha}} {
 		w.provision(t, ns, crews)
 	}
 	return w
@@ -208,7 +208,7 @@ func TestNoOneCreatesAnAsset(t *testing.T) {
 // TestCrewsInOneNamespaceAreConfined: alpha's agent cannot read, list, watch, consume or write bravo's assets.
 func TestCrewsInOneNamespaceAreConfined(t *testing.T) {
 	w := newWorld(t)
-	alpha, bravo := w.agent("team-a", crewAlpha), w.agent("team-a", "bravo")
+	alpha, bravo := w.agent("team-a", crewAlpha), w.agent("team-a", crewBravo)
 	opJS := js(t, w.operator["team-a"])
 	bkv, _ := opJS.KeyValue(bravo.MemoryBucket())
 	_, _ = bkv.Put("team-a.bravo.topic.secret", []byte("bravo only"))
@@ -305,7 +305,7 @@ func TestNamespacesAreSeparate(t *testing.T) {
 // drop what arrives, both a plain subscription and the push subscription of the other crew's own consumer.
 func TestForgedDeliveryIsDropped(t *testing.T) {
 	w := newWorld(t)
-	alpha, bravo := w.agent("team-a", crewAlpha), w.agent("team-a", "bravo")
+	alpha, bravo := w.agent("team-a", crewAlpha), w.agent("team-a", crewBravo)
 	core, bound := victimSubscriptions(t, w, bravo)
 	nc := w.connect(t, "team-a/alpha/agent", alpha.InboxPrefix(mesh.ComponentAgent))
 	j := js(t, nc)

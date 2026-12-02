@@ -14,6 +14,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/nats-io/nats.go"
@@ -388,7 +390,33 @@ func EnsureMootStoreAssets(ctx context.Context, nc *nats.Conn, crews []string) e
 			return err
 		}
 	}
-	return nil
+	return pruneStoreCrews(ctx, js, meta, crews)
+}
+
+// pruneStoreCrews removes the store's assets and meta record of every crew that is no longer in the list: a crew that
+// is gone leaves nothing behind for the store to list and then fail to reach.
+func pruneStoreCrews(ctx context.Context, js jetstream.JetStream, meta jetstream.KeyValue, crews []string) error {
+	keys, err := meta.Keys(ctx)
+	if err != nil {
+		if errors.Is(err, jetstream.ErrNoKeysFound) {
+			return nil
+		}
+		return err
+	}
+	var errs []error
+	for _, key := range keys {
+		crew, ok := strings.CutPrefix(key, bus.MootStoreCrewKeyPrefix)
+		if !ok || slices.Contains(crews, crew) {
+			continue
+		}
+		errs = append(errs,
+			ignoreMissing(js.DeleteKeyValue(ctx, bus.MootStoreName(bus.MootStorePrefix, "cfact", crew))),
+			ignoreMissing(js.DeleteStream(ctx, bus.MootStoreName(bus.MootStorePrefix, "fit", crew))))
+		if errors.Join(errs...) == nil {
+			errs = append(errs, meta.Purge(ctx, key))
+		}
+	}
+	return errors.Join(errs...)
 }
 
 func ensureStoreCrew(ctx context.Context, js jetstream.JetStream, meta jetstream.KeyValue, crew string) error {
