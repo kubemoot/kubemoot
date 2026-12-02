@@ -28,7 +28,8 @@ const PAGES: Record<string, { route: string; kind: string }> = {
 };
 const SINGLETON_PAGES = { config: 'KubemootConfig' };
 // Kinds with no page in the dashboard, so nothing to put a view on.
-const NO_PAGE = ['CrewSchedulingPolicy', 'MootArchetype', 'NotificationSink', 'Skill'];
+// Moot: its page comes with the Moot door, which gives it the door address, crews and conditions to show.
+const NO_PAGE = ['CrewSchedulingPolicy', 'Moot', 'MootArchetype', 'NotificationSink', 'Skill'];
 
 // vitest runs from the dashboard directory.
 const routesDir = join(process.cwd(), 'src/routes');
