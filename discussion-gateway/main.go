@@ -69,7 +69,7 @@ func main() {
 	handler := api.NewHandler(nc, namespace).AllowOrigins(origins).EndStreamsOn(ctx).
 		WithAccess(settings.Authenticator, settings.Authorizer).
 		ExposeLabel(exposesLabel(os.Getenv))
-	if settings.Authenticator.Enforcing() {
+	if os.Getenv(identity.EnvEnforce) == identity.EnvTrue {
 		// A door that verifies callers also knows its namespace's crews: an ask names one that
 		// exists, and the crew's own restriction narrows who may ask it.
 		dir, err := crewDirectory(namespace)

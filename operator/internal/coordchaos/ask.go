@@ -28,10 +28,17 @@ type GatewayAsker struct {
 	K         Kubectl
 	Namespace string
 	Crew      string
+	// Service is the Service that serves the crew: the namespace's Moot door ("moot-door"), or, empty,
+	// the crew's own gateway.
+	Service string
 }
 
 func (g GatewayAsker) proxy() string {
-	return fmt.Sprintf("/api/v1/namespaces/%s/services/%s-discussion:80/proxy/api/v1/discussions/%s", g.Namespace, g.Crew, g.Crew)
+	service := g.Service
+	if service == "" {
+		service = g.Crew + "-discussion"
+	}
+	return fmt.Sprintf("/api/v1/namespaces/%s/services/%s:80/proxy/api/v1/discussions/%s", g.Namespace, service, g.Crew)
 }
 
 // Ask posts the question and starts reading the conversation's stream.

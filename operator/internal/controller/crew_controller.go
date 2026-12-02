@@ -183,7 +183,7 @@ func (r *CrewReconciler) ensureFinalizer(ctx context.Context, crew *kubemootv1al
 // namespace has no Moot. With a Moot the namespace's one door serves the crew, and with
 // discussion disabled nothing does.
 func runsOwnDoor(crew *kubemootv1alpha1.Crew, moot *kubemootv1alpha1.Moot) bool {
-	return moot == nil && (crew.Spec.Discussion == nil || crew.Spec.Discussion.IsEnabled())
+	return moot == nil && crew.Spec.Discussion != nil && crew.Spec.Discussion.IsEnabled()
 }
 
 // reconcileCrewSettings records what the crew's own settings and its Moot say, and reports whether
@@ -301,6 +301,10 @@ func (r *CrewReconciler) reconcileDiscussion(ctx context.Context, crew *kubemoot
 		return ctrl.Result{}, nil, false
 	}
 	if !runsOwnDoor(crew, moot) {
+		if err := doors.retire(ctx, crew); err != nil {
+			res, err := r.updateStatus(ctx, crew, "Error", false, fmt.Sprintf("Failed to remove the crew's own gateway: %v", err))
+			return res, err, true
+		}
 		crew.Status.DiscussionEndpoint = ""
 		return ctrl.Result{}, nil, false
 	}

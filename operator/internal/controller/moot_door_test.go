@@ -46,7 +46,10 @@ var _ = Describe("The Moot's door", func() {
 		return n.Name
 	}
 	crewIn := func(namespace, name string) *kubemootv1alpha1.Crew {
-		c := &kubemootv1alpha1.Crew{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: namespace}}
+		c := &kubemootv1alpha1.Crew{
+			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: namespace},
+			Spec:       kubemootv1alpha1.CrewSpec{Discussion: &kubemootv1alpha1.DiscussionConfig{}},
+		}
 		Expect(k8sClient.Create(ctx, c)).To(Succeed())
 		return c
 	}

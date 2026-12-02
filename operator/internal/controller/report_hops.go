@@ -74,6 +74,9 @@ func (d *hopDirectory) Authorize(r *http.Request, attrs authorizationv1.Resource
 	case err != nil:
 		return nil, err
 	}
+	if err := crewRestrictionAdmits(r.Context(), d.reader, name, id); err != nil {
+		return nil, err
+	}
 	return id, nil
 }
 

@@ -76,6 +76,9 @@ func (d *subscriberDirectory) Authorize(r *http.Request, attrs authorizationv1.R
 	case err != nil:
 		return nil, err
 	}
+	if err := crewRestrictionAdmits(r.Context(), d.reader, types.NamespacedName{Namespace: attrs.Namespace, Name: attrs.Name}, caller.Identity); err != nil {
+		return nil, err
+	}
 	allowed, err := c.chain.Authorizer.Allowed(r.Context(), caller.Identity, attrs)
 	if err != nil {
 		return nil, err

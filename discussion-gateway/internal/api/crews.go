@@ -1,6 +1,7 @@
 package api
 
 import (
+	"errors"
 	"net/http"
 
 	authorizationv1 "k8s.io/api/authorization/v1"
@@ -23,7 +24,7 @@ type crewList struct {
 
 // guardMoot authenticates the caller of a route that names no crew, and hands the verified caller
 // to next. What the caller may see is decided inside, crew by crew. A gateway that enforces
-// nothing passes every request through unchanged.
+// nothing passes every request through as the anonymous caller.
 func (h *Handler) guardMoot(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !h.enforcing() {
@@ -74,11 +75,8 @@ func (h *Handler) mayListCrew(r *http.Request, c Crew) (bool, error) {
 	if !c.Enabled {
 		return false, nil
 	}
-	if !h.enforcing() {
-		return true, nil
-	}
 	caller := callerOf(r)
-	if !caller.Anonymous() {
+	if h.enforcing() && !caller.Anonymous() {
 		if h.authz == nil {
 			return false, nil
 		}
@@ -88,10 +86,10 @@ func (h *Handler) mayListCrew(r *http.Request, c Crew) (bool, error) {
 		}
 	}
 	err := h.restrictionAdmits(r.Context(), caller, c)
-	switch err {
-	case nil:
+	switch {
+	case err == nil:
 		return true, nil
-	case identity.ErrForbidden:
+	case errors.Is(err, identity.ErrForbidden):
 		return false, nil
 	}
 	return false, err

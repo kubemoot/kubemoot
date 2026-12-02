@@ -307,3 +307,39 @@ func TestDeletingThroughOneCrewKeepsTheOwnerWhileAnotherCrewHoldsHistory(t *test
 		t.Error("the owner record outlived the last crew's history")
 	}
 }
+
+// A Moot that allows anonymous callers and verifies no one still serves only crews that exist and
+// are served, and a crew's restriction refuses the anonymous caller there too.
+func TestADoorThatVerifiesNoOneStillAppliesTheCrewsRules(t *testing.T) {
+	nc, js := jetStreamServer(t)
+	createConversationsBucket(t, js)
+	mux := http.NewServeMux()
+	NewHandler(nc, "ns").WithCrews(fakeCrews{standardCrews()}, identity.Restrictor{}).RegisterRoutes(mux)
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	ask := func(crew string) int {
+		return do(t, http.MethodPost, srv.URL+"/api/v1/discussions/"+crew, "", `{"message":"hi"}`).StatusCode
+	}
+	for crew, want := range map[string]int{
+		crewA: http.StatusOK, crewB: http.StatusForbidden, crewOff: http.StatusNotFound,
+		"no-such-crew": http.StatusNotFound, identity.AnyCrew: http.StatusNotFound,
+	} {
+		if got := ask(crew); got != want {
+			t.Errorf("%s: %d, want %d", crew, got, want)
+		}
+	}
+	resp := do(t, http.MethodGet, srv.URL+"/api/v1/crews", "", "")
+	var list crewList
+	_ = json.NewDecoder(resp.Body).Decode(&list)
+	if len(list.Crews) != 1 || list.Crews[0].Name != crewA {
+		t.Errorf("the list offers the anonymous caller only the unrestricted crew: %+v", list.Crews)
+	}
+}
+
+// The wildcard is no crew: a door that guards every crew of the namespace must not take it for one.
+func TestTheWildcardIsNotACrewName(t *testing.T) {
+	m := newMootSetup(t, false, standardCrews(), "")
+	if got := m.ask(t, tokenStaff, identity.AnyCrew, "c"); got != http.StatusNotFound {
+		t.Errorf("asking crew *: %d, want 404", got)
+	}
+}
