@@ -195,7 +195,8 @@ func runWithRetry(ctx context.Context, name string, run func(context.Context) er
 	const pause = 30 * time.Second
 	for ctx.Err() == nil {
 		if err := run(ctx); err != nil && ctx.Err() == nil {
-			setupLog.Info("a watcher is not running yet; it retries", "watcher", name, "error", err.Error(), "retryIn", pause.String())
+			setupLog.Info("a watcher is not running yet; it retries", "watcher", name, "error", err.Error(),
+				"retryIn", pause.String())
 		}
 		select {
 		case <-ctx.Done():
