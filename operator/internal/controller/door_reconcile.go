@@ -101,6 +101,9 @@ func (r doorReconciler) reconcile(ctx context.Context, d door) (ready bool, err 
 	if err := r.reconcileGatewayCert(ctx, d); err != nil {
 		return false, fmt.Errorf("issue the door's TLS certificate: %w", err)
 	}
+	if err := r.reconcilePersonKey(ctx, d); err != nil {
+		return false, err
+	}
 	deployment, err := r.reconcileDeployment(ctx, d)
 	if err != nil {
 		return false, fmt.Errorf("reconcile deployment: %w", err)
@@ -211,6 +214,7 @@ func (r doorReconciler) reconcileDeployment(ctx context.Context, d door) (*appsv
 	desired := r.buildDeployment(d)
 	r.GatewayTLS.apply(&desired.Spec.Template.Spec, d.name)
 	applyAccountBroker(&desired.Spec.Template.Spec, d, r.AccountBrokerURL, r.brokerCAFile())
+	applyPersonKey(&desired.Spec.Template.Spec, d)
 	if err := r.applyCredentialLease(ctx, d, desired); err != nil {
 		return nil, err
 	}
