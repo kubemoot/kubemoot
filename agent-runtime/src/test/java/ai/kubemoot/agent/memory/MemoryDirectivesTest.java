@@ -46,8 +46,9 @@ class MemoryDirectivesTest {
 
     @Test
     void promptWordingIsOneForBothScopes() {
-        assertTrue(MemoryPrompt.sectionHead(true).startsWith("## Crew Working Memory"));
-        assertTrue(MemoryPrompt.sectionHead(false).startsWith("## Facts About The Person Asking"));
+        assertTrue(MemoryPrompt.sectionHead(MemoryPrompt.Scope.CREW).startsWith("## Crew Working Memory"));
+        assertTrue(MemoryPrompt.sectionHead(MemoryPrompt.Scope.PERSON).startsWith("## Facts About The Person Asking"));
+        assertTrue(MemoryPrompt.sectionHead(MemoryPrompt.Scope.MOOT).startsWith("## Shared Moot Memory"));
         assertEquals("- [gpu] rig0 = 5090\n", MemoryPrompt.line("gpu", "rig0", "5090"));
         assertEquals("This crew does not keep facts about people.", MemoryPrompt.scopeNote(false, false));
         assertTrue(MemoryPrompt.scopeNote(true, false).contains("no verified person"));

@@ -335,25 +335,16 @@ public interface AgentProperties {
     }
 
     /**
-     * Crew working-memory GC/injection policy, declared in Crew.spec.memory and
-     * propagated by the operator as KUBEMOOT_MEMORY_* env. Defaults mirror the
-     * CRD defaults so the agent is sane even if the operator omits them.
+     * Crew memory settings the operator sets per agent
+     * (KUBEMOOT_MEMORY_* env): whether memory is on, how many facts are shown, whether the crew keeps
+     * facts about people, and where the store is. How long and how many facts are kept is the store settings.
      */
     interface Memory {
         @WithDefault("true")
         boolean enabled();
 
-        @WithDefault("5000")
-        int maxFacts();
-
-        @WithDefault("365")
-        int ttlDays();
-
         @WithDefault("8")
         int injectLimit();
-
-        @WithDefault("true")
-        boolean verifyOnAdd();
 
         /**
          * Whether the crew keeps facts about the people it talks to
@@ -362,22 +353,15 @@ public interface AgentProperties {
         @WithDefault("false")
         boolean personScopeEnabled();
 
-        /** How long a person-scope fact is kept after it was last written, in seconds (default 30 days). */
-        @WithDefault("2592000")
-        long personRetentionSeconds();
-
-        /** Where facts are kept: the Moot's store service when enabled, NATS KV from this runtime otherwise. */
+        /** Where facts are kept: the Moot's store service. */
         Store store();
 
         /**
-         * The Moot store service (KUBEMOOT_MEMORY_STORE_*). Off by default, so nothing changes for a
-         * running crew until the installer, or the Moot wiring, turns it on.
+         * The Moot store service (KUBEMOOT_MEMORY_STORE_*). With no URL there is no memory: recall is
+         * empty and nothing is kept.
          */
         interface Store {
-            @WithDefault("false")
-            boolean enabled();
-
-            /** The store's base URL, for example {@code http://moot-store:8080}. Required when enabled. */
+            /** The store's base URL, for example {@code http://moot-store:8080}. Memory is off without it. */
             Optional<String> url();
 
             /** The projected ServiceAccount token (audience kubemoot-moot-store), re-read on every request. */

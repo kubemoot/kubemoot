@@ -1570,7 +1570,7 @@ class ChatServiceToolLoopTest {
                 // (the mock chatModel above). All existing tool-loop assertions
                 // therefore continue to exercise the mock, not a NATS-backed
                 // pool. See ChatService.pickMullingChatModel for the fallback.
-                // null CrewMemoryClient = memory recall/persist no-op in tests.
+                // null CrewMemory = memory recall/persist no-op in tests.
                 // null TicketManager = v2 VRAM-headroom ticket claim/release
                 // skipped in tests (footprint=0 → pickMullingChatModel falls
                 // back to static chatModel anyway, ticket release is no-op).
@@ -1724,7 +1724,7 @@ class ChatServiceToolLoopTest {
         when(response.tokenUsage()).thenReturn(new TokenUsage(10, 5));
         when(chatModel.chat(any(ChatRequest.class))).thenReturn(response);
         when(ragClient.queryForContext(anyString())).thenReturn("");
-        var memory = mock(ai.kubemoot.agent.memory.CrewMemoryClient.class);
+        var memory = mock(ai.kubemoot.agent.memory.CrewMemory.class);
         when(memory.recallForContext(anyString(), any())).thenReturn("");
         when(memory.stripDirectives(anyString())).thenAnswer(inv -> inv.getArgument(0));
 

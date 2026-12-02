@@ -49,6 +49,7 @@ class MootStoreMemoryIT {
     private static final String TOKEN_ALPHA = "token-agent-alpha";
     private static final String TOKEN_BRAVO = "token-agent-bravo";
     private static final String TOKEN_GATEWAY = "token-gateway";
+    private static final String TOKEN_OPERATOR = "token-operator";
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
@@ -109,7 +110,14 @@ class MootStoreMemoryIT {
 
     /** A verified person with the door's assertion, which the development store mints for the test. */
     private static Principal person(String id, String name) throws Exception {
-        var req = HttpRequest.newBuilder(base.resolve("/dev/assertion?principal=" + id + "&conversation=conv-it")).GET().build();
+        return person(id, name, "");
+    }
+
+    /** As {@link #person(String, String)}, with an assertion that lives only for {@code ttl} (a Go duration). */
+    private static Principal person(String id, String name, String ttl) throws Exception {
+        String life = ttl.isEmpty() ? "" : "&ttl=" + ttl;
+        var req = HttpRequest.newBuilder(base.resolve("/dev/assertion?principal=" + id + "&conversation=conv-it" + life))
+                .GET().build();
         HttpResponse<String> resp = HttpClient.newHttpClient().send(req, HttpResponse.BodyHandlers.ofString());
         assertEquals(200, resp.statusCode());
         return new Principal("oidc", "https://dex.example", id, name, resp.body());
@@ -134,7 +142,7 @@ class MootStoreMemoryIT {
                 "obs-metrics", "thread-roundtrip", null));
         String out = alpha.recallForContext("which namespace exports rig0?", null);
         assertTrue(out.contains("- [gpu-topology] rig0 = exported_namespace=ollama-rig0"), out);
-        assertTrue(out.startsWith("## Crew Working Memory\n"), out);
+        assertTrue(out.contains("## Crew Working Memory\n"), out);
     }
 
     @Test
@@ -150,7 +158,8 @@ class MootStoreMemoryIT {
         memory("alpha", TOKEN_ALPHA, false).persistDirectives("REMEMBER: secret | alpha-only | alpha value", "a", "t", null);
         // bravo's pod presents bravo's token but claims to be crew alpha: the store decides by the token.
         var impostor = memory("alpha", TOKEN_BRAVO, false);
-        assertEquals("", impostor.recallForContext("alpha value", null), "bravo's token must not read alpha's scope");
+        assertFalse(impostor.recallForContext("alpha value", null).contains("alpha value"),
+                "bravo's token must not read alpha's scope");
         assertEquals(0, impostor.persistDirectives("REMEMBER: planted | k | v", "b", "t", null),
                 "bravo's token must not write alpha's scope");
         var bravo = memory("bravo", TOKEN_BRAVO, false);
@@ -199,6 +208,45 @@ class MootStoreMemoryIT {
                 .header(MootStoreClient.PERSON_ASSERTION_HEADER, assertion)
                 .header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofString(json)).build();
         return HttpClient.newHttpClient().send(req, HttpResponse.BodyHandlers.ofString()).statusCode();
+    }
+
+    /** The three scopes, end to end: bravo's work is promoted to the Moot, and every crew then reads it. */
+    @Test
+    void theMootsFactsPromotedFromARetiredCrewAreRecalledByAnotherCrewInTheirOwnSection() throws Exception {
+        var bravo = memory("bravo", TOKEN_BRAVO, false);
+        assertEquals(1, bravo.persistDirectives("REMEMBER: cluster | region | the cluster runs in eu-central-7",
+                "agent", "thread-promote", null));
+        assertEquals(200, post(TOKEN_OPERATOR, "/v1/memory/promote", "{\"crew\":\"bravo\"}"));
+
+        var alpha = memory("alpha", TOKEN_ALPHA, true);
+        alpha.persistDirectives("REMEMBER: gpu | rig9 | rig nine has two accelerators", "agent", "thread-scopes", null);
+        alpha.persistDirectives("REMEMBER_PERSON: style | pace | slow and careful", "agent", "thread-scopes",
+                person(BOB, "Bob Example"));
+        String out = alpha.recallForContext("which region and accelerators and pace?", person(BOB, "Bob Example"));
+        int moot = out.indexOf("## Shared Moot Memory");
+        int crew = out.indexOf("## Crew Working Memory");
+        int person = out.indexOf("## Facts About The Person Asking");
+        assertTrue(moot >= 0 && moot < crew && crew < person, out);
+        assertTrue(out.contains("eu-central-7") && out.contains("two accelerators") && out.contains("slow and careful"), out);
+        String mootWrite = "{\"scope\":{\"scope\":\"moot\"},\"fact\":{\"id\":\"a/b\",\"text\":\"t\"}}";
+        assertEquals(403, post(TOKEN_ALPHA, "/v1/memory/write", mootWrite), "no runtime writes the Moot's scope");
+    }
+
+    /** The store, not the runtime, decides when the door's assertion has run out. */
+    @Test
+    void anExpiredAssertionKeepsNothingAndFailsNoTurnWhileALiveOneKeepsWriting() throws Exception {
+        var alpha = memory("alpha", TOKEN_ALPHA, true);
+        Principal shortLived = person(BOB, "Bob Example", "1s");
+        assertEquals(1, alpha.persistDirectives("REMEMBER_PERSON: style | note | written while it lived", "agent", "t",
+                shortLived));
+        Thread.sleep(7_000); // past the assertion's expiry and the verifier's clock skew
+        assertEquals(0, alpha.persistDirectives("REMEMBER_PERSON: style | note | written after it ended", "agent", "t",
+                shortLived), "an expired assertion opens no person scope");
+        assertFalse(alpha.recallForContext("note", shortLived).contains("## Facts About The Person Asking"),
+                "an expired assertion reads no person scope");
+        String fresh = alpha.recallForContext("note", person(BOB, "Bob Example"));
+        assertTrue(fresh.contains("written while it lived"), fresh);
+        assertFalse(fresh.contains("written after it ended"), fresh);
     }
 
     @Test

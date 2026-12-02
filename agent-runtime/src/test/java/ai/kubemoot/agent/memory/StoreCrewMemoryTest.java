@@ -108,11 +108,11 @@ class StoreCrewMemoryTest {
     }
 
     @Test
-    void recallFormatsTheCrewsFactsAndAsksTheStoreForExactlyTheCrewsScope() throws Exception {
+    void recallFormatsTheCrewsFactsAndAsksTheStoreForTheCrewsScopeAndTheMoots() throws Exception {
         answers.put("/v1/memory/recall", "{\"hits\":[{\"fact\":{\"id\":\"gpu/rig0\",\"text\":\"RTX 5090, 32 GB\","
                 + "\"attributes\":{\"topic\":\"gpu\",\"key\":\"rig0\"}},\"relevant\":true}]}");
         String out = memory("alpha", false).recallForContext("what GPU is on rig0?", null);
-        assertTrue(out.startsWith("## Crew Working Memory\n"), out);
+        assertTrue(out.contains("## Crew Working Memory\n"), out);
         assertTrue(out.contains("- [gpu] rig0 = RTX 5090, 32 GB\n"), out);
         assertTrue(out.endsWith("This crew does not keep facts about people.\n"), out);
         Seen call = seen.get(0);
@@ -122,6 +122,9 @@ class StoreCrewMemoryTest {
         assertEquals("alpha", body.path("scope").path("ref").asText());
         assertEquals(8, body.path("query").path("k").asInt());
         assertFalse(call.body().contains(TOKEN), "the token authenticates the pod; it is never in a body");
+        JsonNode moot = mapper.readTree(seen.get(1).body()).path("scope");
+        assertEquals("moot", moot.path("scope").asText());
+        assertFalse(moot.has("ref"), "the Moot's scope names nothing");
     }
 
     @Test
@@ -139,16 +142,18 @@ class StoreCrewMemoryTest {
         String out = memory("alpha", true).recallForContext("q", alice());
         assertTrue(out.contains("## Facts About The Person Asking"), out);
         List<String> scopes = seen.stream().map(s -> s.body()).toList();
-        assertEquals(2, scopes.size(), "one recall for the crew, one for the person");
+        assertEquals(3, scopes.size(), "one recall for the crew, one for the person, one for the Moot");
         JsonNode person = mapper.readTree(scopes.get(1));
         assertEquals("person", person.path("scope").path("scope").asText());
         assertEquals(ALICE, person.path("scope").path("ref").asText());
         seen.clear();
         memory("alpha", false).recallForContext("q", alice());
-        assertEquals(1, seen.size(), "a crew that keeps no facts about people never asks for a person's");
+        assertEquals(2, seen.size(), "a crew that keeps no facts about people never asks for a person's");
+        assertTrue(seen.stream().noneMatch(s -> s.body().contains("\"person\"")));
         seen.clear();
         memory("alpha", true).recallForContext("q", new Principal(Principal.KIND_ANONYMOUS, null, null, null));
-        assertEquals(1, seen.size(), "an anonymous turn gets crew scope only");
+        assertEquals(2, seen.size(), "an anonymous turn gets the crew's and the Moot's scope only");
+        assertTrue(seen.stream().noneMatch(s -> s.body().contains("\"person\"")));
     }
 
     @Test
@@ -165,7 +170,8 @@ class StoreCrewMemoryTest {
             }
             assertFalse(s.body().contains(ASSERTION), "the assertion is a header, never a body");
         }
-        assertEquals(1, seen.stream().filter(s -> s.assertion() != null && s.path().endsWith("/recall")).count());
+        assertEquals(1, seen.stream().filter(s -> s.assertion() != null && s.path().endsWith("/recall")).count(),
+                "only the person's recall carries the assertion");
         assertEquals(2, seen.stream().filter(s -> s.assertion() != null && s.path().endsWith("/write")).count());
     }
 
@@ -173,7 +179,8 @@ class StoreCrewMemoryTest {
     void aTurnWithNoAssertionHasNoPersonScopeAndLinksNoFactToAPerson() throws Exception {
         var memory = memory("alpha", true);
         memory.recallForContext("q", aliceWithoutAssertion());
-        assertEquals(1, seen.size(), "only the crew's recall: the store would refuse a person's");
+        assertEquals(2, seen.size(), "no person recall: the store would refuse it");
+        assertTrue(seen.stream().noneMatch(s -> s.body().contains("\"person\"")));
         seen.clear();
         assertEquals(1, memory.persistDirectives("REMEMBER: a | b | c\nREMEMBER_PERSON: d | e | f", "agent", "t",
                 aliceWithoutAssertion()));
@@ -315,5 +322,97 @@ class StoreCrewMemoryTest {
     @Test
     void directivesAreStrippedFromTheUserText() {
         assertEquals("kept", memory("alpha", false).stripDirectives("kept\nREMEMBER: t | k | v"));
+    }
+
+    private static String hit(String topic, String key, String text) {
+        return "{\"fact\":{\"id\":\"" + topic + "/" + key + "\",\"text\":\"" + text
+                + "\",\"attributes\":{\"topic\":\"" + topic + "\",\"key\":\"" + key + "\"}}}";
+    }
+
+    /** Answers a recall by the scope the request names. */
+    private void answerRecallsByScope(Map<String, String> hitsByScope) {
+        server.removeContext("/");
+        server.createContext("/", exchange -> {
+            String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+            String path = exchange.getRequestURI().getPath();
+            seen.add(new Seen(exchange.getRequestMethod(), path, exchange.getRequestHeaders().getFirst("Authorization"), body,
+                    exchange.getRequestHeaders().getFirst(MootStoreClient.PERSON_ASSERTION_HEADER)));
+            String scope = body.isEmpty() ? "" : mapper.readTree(body).path("scope").path("scope").asText();
+            String answer = path.endsWith("/recall") ? hitsByScope.get(scope) : answers.getOrDefault(path, "{}");
+            int status = answer == null ? 503 : 200;
+            byte[] out = (answer == null ? "{}" : answer).getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(status, out.length);
+            exchange.getResponseBody().write(out);
+            exchange.close();
+        });
+    }
+
+    @Test
+    void theMootsCrewsAndPersonsFactsAreShownInThreeSectionsInThatOrder() {
+        answerRecallsByScope(Map.of(
+                "moot", "{\"hits\":[" + hit("env", "region", "eu-west") + "]}",
+                "crew", "{\"hits\":[" + hit("gpu", "rig0", "RTX") + "]}",
+                "person", "{\"hits\":[" + hit("style", "tone", "terse") + "]}"));
+        String out = memory("alpha", true).recallForContext("q", alice());
+        int moot = out.indexOf("## Shared Moot Memory");
+        int crew = out.indexOf("## Crew Working Memory");
+        int person = out.indexOf("## Facts About The Person Asking");
+        assertTrue(moot >= 0 && moot < crew && crew < person, out);
+        assertTrue(out.contains("- [env] region = eu-west\n"), out);
+    }
+
+    @Test
+    void aMootWithNoFactsAddsNoSection() {
+        answerRecallsByScope(Map.of("moot", "{\"hits\":[]}", "crew", "{\"hits\":[" + hit("a", "b", "c") + "]}"));
+        String out = memory("alpha", false).recallForContext("q", null);
+        assertFalse(out.contains("Shared Moot Memory"), out);
+        assertTrue(out.contains("## Crew Working Memory"), out);
+    }
+
+    @Test
+    void oneScopeFailingDoesNotTakeTheOthersAway() {
+        // the Moot's recall fails (503), the crew's and the person's answer
+        answerRecallsByScope(Map.of("crew", "{\"hits\":[" + hit("a", "b", "crew-fact") + "]}",
+                "person", "{\"hits\":[" + hit("c", "d", "person-fact") + "]}"));
+        String out = memory("alpha", true).recallForContext("q", alice());
+        assertTrue(out.contains("crew-fact") && out.contains("person-fact"), out);
+        assertFalse(out.contains("Shared Moot Memory"), out);
+        // the person's recall fails (refused assertion), the others answer
+        seen.clear();
+        answerRecallsByScope(Map.of("moot", "{\"hits\":[" + hit("e", "f", "moot-fact") + "]}",
+                "crew", "{\"hits\":[" + hit("a", "b", "crew-fact") + "]}"));
+        out = memory("alpha", true).recallForContext("q", alice());
+        assertTrue(out.contains("moot-fact") && out.contains("crew-fact"), out);
+        assertFalse(out.contains("## Facts About The Person Asking"), out);
+    }
+
+    @Test
+    void theAgentNeverWritesTheMootsScope() throws Exception {
+        memory("alpha", true).persistDirectives("REMEMBER: a | b | c\nREMEMBER_PERSON: d | e | f", "agent", "t", alice());
+        for (Seen s : seen) {
+            if (s.path().equals("/v1/memory/write")) {
+                assertFalse("moot".equals(mapper.readTree(s.body()).path("scope").path("scope").asText()));
+            }
+        }
+    }
+
+    @Test
+    void aLongTurnStillForwardsTheAssertionItWasHandedUnchanged() {
+        // The runtime holds no clock for the assertion: the store alone says when it ran out, so a turn
+        // that runs for minutes keeps writing person memory for as long as the door's assertion lives.
+        var memory = memory("alpha", true);
+        for (int round = 0; round < 3; round++) {
+            assertEquals(1, memory.persistDirectives("REMEMBER_PERSON: d | e | f" + round, "agent", "t", alice()));
+        }
+        assertEquals(3, seen.stream().filter(s -> ASSERTION.equals(s.assertion())).count());
+    }
+
+    @Test
+    void anExpiredAssertionIsRefusedByTheStoreAndKeepsNothingWithoutFailingTheTurn() {
+        statuses.put("/v1/memory/write", 403);
+        statuses.put("/v1/memory/recall", 403);
+        var memory = memory("alpha", true);
+        assertEquals(0, memory.persistDirectives("REMEMBER_PERSON: d | e | f", "agent", "t", alice()));
+        assertEquals("", memory.recallForContext("q", alice()));
     }
 }

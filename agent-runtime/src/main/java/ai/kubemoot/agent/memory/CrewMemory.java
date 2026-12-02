@@ -4,16 +4,15 @@ import ai.kubemoot.agent.requester.Principal;
 
 /**
  * What a turn needs of crew memory: the facts to show the agent before it answers, and what to keep
- * of what it wrote. Two implementations stand behind it. {@link CrewMemoryClient} keeps facts in
- * NATS KV from this runtime; {@link StoreCrewMemory} keeps them in the Moot's store service. The
- * installer chooses with {@code kubemoot.memory.store.enabled}, off by default
- * ({@link CrewMemoryProducer}); a caller never knows which one it has.
+ * of what it wrote. The facts live in the Moot's store service ({@link StoreCrewMemory}), in three
+ * explicit scopes: the Moot's (shared by every crew, written only when a crew retires), the crew's
+ * and a person's.
  */
 public interface CrewMemory {
 
     /**
-     * The facts relevant to the question, formatted for the system prompt: the crew's, and, when the
-     * principal is a verified person and the crew keeps facts about people, that person's own.
+     * The facts relevant to the question, formatted for the system prompt: the Moot's, the crew's,
+     * and, when the principal is a verified person and the crew keeps facts about people, that person's own.
      * Empty when memory is off, empty or unreachable.
      */
     String recallForContext(String query, Principal principal);
