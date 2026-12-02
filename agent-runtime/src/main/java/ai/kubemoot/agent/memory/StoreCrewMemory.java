@@ -1,0 +1,258 @@
+package ai.kubemoot.agent.memory;
+
+import ai.kubemoot.agent.config.AgentProperties;
+import ai.kubemoot.agent.logging.LogContent;
+import ai.kubemoot.agent.requester.Principal;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.enterprise.inject.Typed;
+import jakarta.inject.Inject;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.io.IOException;
+import java.net.URI;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Crew memory in the Moot's store service. The store owns the schema and the data rule: how long a
+ * fact lives, how many a scope holds, which are least recently used, what a credential looks like,
+ * and who may be named as a source. This class only maps the turn onto the store's API: a crew's
+ * facts in the crew scope, a person's in the person scope, both keyed by the topic and key the
+ * agent wrote.
+ *
+ * <p>Differences from {@link CrewMemoryClient}, all the store's doing: touch-on-read, the cap, the
+ * time to live and the same-key supersede are the store's own (the store's settings replace
+ * {@code Crew.spec.memory.maxFacts}, {@code ttlDays} and {@code verifyOnAdd} when this class is on);
+ * and a fact is linked to the keyed hash of the verified person who produced it when, and only
+ * when, the store says it keeps people data.
+ *
+ * <p>Memory never fails a turn: an unreachable or refusing store means no recall and no writes.
+ * Nothing about a person but the id the door gave them is ever sent: not the display name, not the
+ * token (which only authenticates this pod).
+ */
+@ApplicationScoped
+@Typed(StoreCrewMemory.class)
+public class StoreCrewMemory implements CrewMemory {
+
+    private static final Logger log = LoggerFactory.getLogger(StoreCrewMemory.class);
+
+    private static final String SCOPE_CREW = "crew";
+    private static final String SCOPE_PERSON = "person";
+    private static final String ATTR_TOPIC = "topic";
+    private static final String ATTR_KEY = "key";
+    private static final String ATTR_LEARNED_BY = "learnedBy";
+
+    private final MootStoreClient store;
+    private final ObjectMapper mapper;
+    private final String crew;
+    private final boolean enabled;
+    private final int injectLimit;
+    private final boolean personScopeEnabled;
+
+    @Inject
+    public StoreCrewMemory(AgentProperties properties, ObjectMapper mapper) {
+        this(newClient(properties, mapper), mapper, properties);
+    }
+
+    StoreCrewMemory(MootStoreClient store, ObjectMapper mapper, AgentProperties properties) {
+        var mem = properties.memory();
+        this.store = store;
+        this.mapper = mapper;
+        this.crew = properties.crew().orElse(null);
+        this.enabled = mem.enabled();
+        this.injectLimit = mem.injectLimit();
+        this.personScopeEnabled = mem.personScopeEnabled();
+    }
+
+    private static MootStoreClient newClient(AgentProperties properties, ObjectMapper mapper) {
+        var cfg = properties.memory().store();
+        URI url = URI.create(cfg.url().orElseThrow(() -> new IllegalStateException(
+                "kubemoot.memory.store.url is required when kubemoot.memory.store.enabled is true")));
+        return new MootStoreClient(url, Path.of(cfg.tokenFile()), Duration.ofMillis(cfg.timeoutMillis()), mapper);
+    }
+
+    @Override
+    public String recallForContext(String query, Principal principal) {
+        if (!enabled || injectLimit <= 0 || crew == null) {
+            return "";
+        }
+        String personId = personIdOf(principal);
+        List<String> crewLines = recall(SCOPE_CREW, crew, query);
+        if (crewLines == null) {
+            return ""; // the store could not be asked: no memory this turn, never a failed turn
+        }
+        List<String> personLines = personId == null ? List.of() : orEmpty(recall(SCOPE_PERSON, personId, query));
+        return render(crewLines, personLines, personId != null);
+    }
+
+    private static List<String> orEmpty(List<String> lines) {
+        return lines == null ? List.of() : lines;
+    }
+
+    private String render(List<String> crewLines, List<String> personLines, boolean hasPerson) {
+        if (crewLines.isEmpty() && personLines.isEmpty() && !personScopeEnabled) {
+            return "";
+        }
+        var sb = new StringBuilder();
+        appendSection(sb, crewLines, true);
+        appendSection(sb, personLines, false);
+        sb.append(MemoryPrompt.scopeNote(personScopeEnabled, hasPerson)).append("\n");
+        return sb.toString();
+    }
+
+    private static void appendSection(StringBuilder sb, List<String> lines, boolean crewScope) {
+        if (lines.isEmpty()) {
+            return;
+        }
+        sb.append(MemoryPrompt.sectionHead(crewScope));
+        lines.forEach(sb::append);
+        sb.append("\n");
+    }
+
+    /**
+     * The scope's facts for the question, best first: relevant ones, then the most recently used,
+     * which is the store's contract and the order the prompt has always had. Null when the store
+     * could not be asked, which is not the same as having nothing to say.
+     */
+    private List<String> recall(String scope, String ref, String query) {
+        ObjectNode body = mapper.createObjectNode();
+        scope(body.putObject("scope"), scope, ref);
+        body.putObject("query").put("text", query == null ? "" : query).put("k", injectLimit);
+        List<String> lines = new ArrayList<>();
+        try {
+            for (JsonNode hit : store.post("/v1/memory/recall", body).path("hits")) {
+                JsonNode fact = hit.path("fact");
+                JsonNode attrs = fact.path("attributes");
+                String key = attrs.path(ATTR_KEY).asText(fact.path("id").asText(""));
+                lines.add(MemoryPrompt.line(attrs.path(ATTR_TOPIC).asText(""), key, fact.path("text").asText("")));
+            }
+        } catch (IOException e) {
+            log.debug("Memory recall unavailable: {}", LogContent.reason(e));
+            return null;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return null;
+        }
+        return lines;
+    }
+
+    @Override
+    public int persistDirectives(String agentText, String learnedBy, String learnedInThread, Principal principal) {
+        if (!writes(agentText)) {
+            return 0;
+        }
+        String personId = personIdOf(principal);
+        String linked = linkedPerson(principal);
+        int stored = 0;
+        int dropped = 0;
+        for (MemoryDirectives.Directive d : MemoryDirectives.parse(agentText)) {
+            String owner = d.person() ? personId : linked;
+            if (d.person() && owner == null) {
+                dropped++;
+            } else if (write(d, learnedBy, learnedInThread, owner)) {
+                stored++;
+            }
+        }
+        logDropped(dropped, learnedBy);
+        return stored;
+    }
+
+    private boolean writes(String agentText) {
+        return enabled && crew != null && MemoryDirectives.hasDirective(agentText);
+    }
+
+    /** The verified person whose scope a REMEMBER_PERSON fact goes to; null when the crew keeps none. */
+    private String personIdOf(Principal principal) {
+        return personScopeEnabled ? CrewMemoryClient.verifiedPersonId(principal) : null;
+    }
+
+    private void logDropped(int dropped, String learnedBy) {
+        if (dropped > 0) {
+            log.info("Dropped {} person-scope fact(s) from {}: {}", dropped, learnedBy, personScopeEnabled
+                    ? "the turn has no verified person" : "this crew does not keep facts about people");
+        }
+    }
+
+    /**
+     * The person a crew fact is linked to, so erasing the person reaches it: the turn's verified id
+     * when the store keeps people data, otherwise none. The store refuses an identified source
+     * when it does not, so the answer is asked, not guessed.
+     */
+    private String linkedPerson(Principal principal) {
+        String id = CrewMemoryClient.verifiedPersonId(principal);
+        if (id == null) {
+            return null;
+        }
+        try {
+            return store.capabilities().people() ? id : null;
+        } catch (IOException e) {
+            return null;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return null;
+        }
+    }
+
+    /** Writes one directive; {@code principal} is the person the fact belongs to or is linked to. */
+    private boolean write(MemoryDirectives.Directive d, String learnedBy, String thread, String principal) {
+        ObjectNode body = mapper.createObjectNode();
+        if (d.person()) {
+            scope(body.putObject("scope"), SCOPE_PERSON, principal);
+        } else {
+            scope(body.putObject("scope"), SCOPE_CREW, crew);
+        }
+        fact(body.putObject("fact"), d, learnedBy, thread, principal);
+        return stored(body, d);
+    }
+
+    private static void fact(ObjectNode fact, MemoryDirectives.Directive d, String learnedBy, String thread,
+                             String principal) {
+        fact.put("id", d.topic() + "/" + d.key());
+        fact.put("text", d.value().strip());
+        ObjectNode attrs = fact.putObject("attributes");
+        attrs.put(ATTR_TOPIC, d.topic());
+        attrs.put(ATTR_KEY, d.key());
+        putIfPresent(attrs, ATTR_LEARNED_BY, learnedBy);
+        ObjectNode source = fact.putObject("source");
+        putIfPresent(source, "conversationId", thread);
+        putIfPresent(source, "principal", principal);
+    }
+
+    private static void putIfPresent(ObjectNode node, String field, String value) {
+        if (value != null && !value.isBlank()) {
+            node.put(field, value);
+        }
+    }
+
+    private boolean stored(ObjectNode body, MemoryDirectives.Directive d) {
+        try {
+            String status = store.post("/v1/memory/write", body).path("status").asText("");
+            if ("rejected".equals(status)) {
+                log.info("The store refused a {}-scope fact", d.person() ? SCOPE_PERSON : SCOPE_CREW);
+                return false;
+            }
+            return true;
+        } catch (IOException e) {
+            log.debug("Failed to remember a fact: {}", LogContent.reason(e));
+            return false;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return false;
+        }
+    }
+
+    private static void scope(ObjectNode node, String scope, String ref) {
+        node.put("scope", scope).put("ref", ref);
+    }
+
+    @Override
+    public String stripDirectives(String response) {
+        return MemoryDirectives.strip(response);
+    }
+}

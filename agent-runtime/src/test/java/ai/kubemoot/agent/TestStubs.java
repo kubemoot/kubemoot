@@ -17,6 +17,17 @@ public final class TestStubs {
             @Override public boolean verifyOnAdd() { return true; }
             @Override public boolean personScopeEnabled() { return false; }
             @Override public long personRetentionSeconds() { return 2592000L; }
+            @Override public Store store() { return storeOff(); }
+        };
+    }
+
+    /** The Moot store settings with the store off, as they default. */
+    public static AgentProperties.Memory.Store storeOff() {
+        return new AgentProperties.Memory.Store() {
+            @Override public boolean enabled() { return false; }
+            @Override public java.util.Optional<String> url() { return java.util.Optional.empty(); }
+            @Override public String tokenFile() { return "/var/run/secrets/kubemoot/moot-store/token"; }
+            @Override public int timeoutMillis() { return 5000; }
         };
     }
 

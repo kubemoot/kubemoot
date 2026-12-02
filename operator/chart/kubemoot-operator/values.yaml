@@ -734,6 +734,63 @@ placementService:
   # Replaces the default soft anti-affinity on hostname when set.
   affinity: {}
 
+# The Moot store: the one service that owns the schema and the data rule for a Moot's
+# conversations, memory and records (see docs/reference/moot-store.md). One instance
+# serves one Moot. Off by default, and nothing calls it in 0.98: the Moot wiring
+# (0.99) creates one per Moot and points the gateway, the operator and the agents at it.
+# This block renders one standalone instance, for tests and for that wiring to copy.
+# The default backend keeps everything in NATS; the PostgreSQL backend is built and
+# tested but this chart does not deploy it yet.
+mootStore:
+  enabled: false
+  image: moot-store:0.0.0
+  replicaCount: 1
+  # store.people: off keeps nothing about a person for longer than 24 hours, refuses
+  # person memory and refuses to name a person as the source of a fact. The installer
+  # turns it on to keep people data, for the retention below, under their own backup
+  # and encryption.
+  people: false
+  # How long a conversation is kept after its last turn when people is on, such as 720h.
+  # Empty keeps it.
+  conversationRetention: ""
+  personFactRetention: 720h
+  # How long a Moot or crew fact is kept after it was last used.
+  factTTL: 8760h
+  maxFacts: 5000
+  maxPersonFacts: 200
+  # The embedding dimension, pinned for the Moot when the store first opens. Changing the
+  # embedding model is a re-embedding migration, never a value change here.
+  vectorDim: 768
+  sweepInterval: 10m
+  # The per-Moot key of the pseudonym a person is stored under. Required when enabled: an
+  # existing Secret holding at least 16 random bytes. Losing or rotating it ends every
+  # link between a person and what they produced, and with it erasure by person.
+  hashKey:
+    existingSecret: ""
+    key: hash-key
+  # Optional NATS credentials from an existing Secret (NATS_USER, NATS_PASSWORD).
+  nats:
+    existingSecret: ""
+    userKey: user
+    passwordKey: password
+    # JetStream replicas of the store's streams and buckets.
+    replicas: 1
+  # The ServiceAccounts that may call the store, and what each may touch. A caller not
+  # listed here is refused whatever its token. component is agent-runtime (names its one
+  # crew), gateway or operator.
+  # - {namespace: moot-a, serviceAccount: pilot-agents, component: agent-runtime, crew: pilot}
+  callers: []
+  resources:
+    requests:
+      cpu: 20m
+      memory: 64Mi
+      ephemeral-storage: 16Mi
+    limits:
+      memory: 256Mi
+      ephemeral-storage: 32Mi
+  nodeSelector: {}
+  tolerations: []
+
 kubemootConfig:
   # Whether to create the default KubemootConfig singleton
   create: true

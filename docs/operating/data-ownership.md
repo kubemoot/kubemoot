@@ -21,6 +21,16 @@ A crew's memory has two scopes (see [the Crew reference](../../reference/crew/#t
 
 What is stored: the fact's text, which agent wrote it, when, and the thread it was learned in, under a key that holds the person's id (the keyed hash the door gave the person). The person's name, their subject at your identity provider and their token are never stored. A fact is recalled only into that person's own conversations. If you turn the opt-in off, the operator deletes every person's facts for the crew on its next reconcile.
 
+## The Moot store keeps the durable data, behind rules
+
+The [Moot store](../../reference/moot-store/) is the service that will hold a Moot's conversations, memory and records. It enforces the data rule in one place: nothing about people is kept unless you opt in, project facts are kept and never a credential, and audit holds no text. Its erasure rules are the ones to give a person who asks:
+
+- Everything about a person is linked to them by a keyed hash, never by their name or subject. The key is yours (a Secret), and losing or rotating it ends the link and with it erasure by person.
+- Erasing a person removes their conversations, their person facts and every fact only they produced, even after the 24 hour window and even after a crew promoted the fact to the Moot.
+- A fact two people produced stays, with the erased person's link removed. Its text may still carry their words if a model wrote them in.
+- A fact with no recorded source cannot be erased by person or by conversation.
+- Audit keeps the keyed hash of an erased person, with an action and ids and no content.
+
 ## Every store Kubemoot creates
 
 The operator chart's NATS bootstrap job creates the stores below on install and brings an existing store to these limits on every upgrade. A KV bucket or object store that reaches its size limit refuses new writes until entries expire; a stream drops its oldest messages. "People's data" means questions, answers, tool output, or notes and facts derived from them. "System learning" means state about models, servers and crews, with no question text.

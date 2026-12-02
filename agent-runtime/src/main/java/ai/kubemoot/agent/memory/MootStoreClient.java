@@ -1,0 +1,105 @@
+package ai.kubemoot.agent.memory;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+
+import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.time.Instant;
+
+/**
+ * The Moot store's API, as this runtime calls it: JSON over POST under {@code /v1}, authenticated
+ * by the pod's projected ServiceAccount token. The token is read from its file on every request,
+ * because the kubelet rotates it; it is sent as a bearer header and never stored, logged or put in
+ * a request body.
+ *
+ * <p>Native-safe: the JDK HTTP client and Jackson trees ({@code readTree}), no reflection.
+ */
+public class MootStoreClient {
+
+    /** How long the store's answer to {@code GET /v1/capabilities} is reused. */
+    private static final Duration CAPABILITIES_TTL = Duration.ofMinutes(1);
+
+    private final URI base;
+    private final Path tokenFile;
+    private final Duration timeout;
+    private final ObjectMapper mapper;
+    private final HttpClient http;
+
+    private volatile Capabilities cached;
+    private volatile Instant cachedAt = Instant.EPOCH;
+
+    /** What the store says about itself. */
+    public record Capabilities(boolean semanticRecall, int vectorDim, boolean people) {
+    }
+
+    /** A non-2xx answer; the status is the whole message, the body is never echoed. */
+    public static class StoreException extends IOException {
+        private final int status;
+
+        StoreException(int status) {
+            super("the store answered " + status);
+            this.status = status;
+        }
+
+        public int status() {
+            return status;
+        }
+    }
+
+    public MootStoreClient(URI base, Path tokenFile, Duration timeout, ObjectMapper mapper) {
+        this(base, tokenFile, timeout, mapper, HttpClient.newBuilder().connectTimeout(timeout).build());
+    }
+
+    MootStoreClient(URI base, Path tokenFile, Duration timeout, ObjectMapper mapper, HttpClient http) {
+        this.base = base;
+        this.tokenFile = tokenFile;
+        this.timeout = timeout;
+        this.mapper = mapper;
+        this.http = http;
+    }
+
+    /** POSTs the body to the path and returns the answer's JSON tree. */
+    public JsonNode post(String path, ObjectNode body) throws IOException, InterruptedException {
+        HttpRequest request = request(path)
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(mapper.writeValueAsString(body), StandardCharsets.UTF_8))
+                .build();
+        return send(request);
+    }
+
+    /** The store's capabilities, reused for a minute. */
+    public Capabilities capabilities() throws IOException, InterruptedException {
+        Capabilities c = cached;
+        if (c != null && Instant.now().isBefore(cachedAt.plus(CAPABILITIES_TTL))) {
+            return c;
+        }
+        JsonNode n = send(request("/v1/capabilities").GET().build());
+        c = new Capabilities(n.path("semanticRecall").asBoolean(false), n.path("vectorDim").asInt(0),
+                n.path("people").asBoolean(false));
+        cached = c;
+        cachedAt = Instant.now();
+        return c;
+    }
+
+    private HttpRequest.Builder request(String path) throws IOException {
+        String token = Files.readString(tokenFile, StandardCharsets.UTF_8).strip();
+        return HttpRequest.newBuilder(base.resolve(path)).timeout(timeout).header("Authorization", "Bearer " + token);
+    }
+
+    private JsonNode send(HttpRequest request) throws IOException, InterruptedException {
+        HttpResponse<byte[]> response = http.send(request, HttpResponse.BodyHandlers.ofByteArray());
+        if (response.statusCode() / 100 != 2) {
+            throw new StoreException(response.statusCode());
+        }
+        return mapper.readTree(response.body());
+    }
+}

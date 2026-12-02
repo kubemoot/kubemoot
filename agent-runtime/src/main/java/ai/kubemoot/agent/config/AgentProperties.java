@@ -372,6 +372,28 @@ public interface AgentProperties {
         /** How long a person-scope fact is kept after it was last written, in seconds (default 30 days). */
         @WithDefault("2592000")
         long personRetentionSeconds();
+
+        /** Where facts are kept: the Moot's store service when enabled, NATS KV from this runtime otherwise. */
+        Store store();
+
+        /**
+         * The Moot store service (KUBEMOOT_MEMORY_STORE_*). Off by default, so nothing changes for a
+         * running crew until the installer, or the Moot wiring, turns it on.
+         */
+        interface Store {
+            @WithDefault("false")
+            boolean enabled();
+
+            /** The store's base URL, for example {@code http://moot-store:8080}. Required when enabled. */
+            Optional<String> url();
+
+            /** The projected ServiceAccount token (audience kubemoot-moot-store), re-read on every request. */
+            @WithDefault("/var/run/secrets/kubemoot/moot-store/token")
+            String tokenFile();
+
+            @WithDefault("5000")
+            int timeoutMillis();
+        }
     }
 
     /**

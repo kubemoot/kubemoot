@@ -1,0 +1,84 @@
+---
+title: "Moot Store API"
+description: "The Moot store's HTTP API: every operation, who may call it, and the errors it answers with."
+weight: 14
+---
+
+The [Moot store](../moot-store/) serves JSON over HTTP. Every operation is a `POST` under `/v1` with a JSON body, except two `GET` probes and the capabilities read. Principals and questions travel in bodies, never in paths or query strings, so no access log or proxy records one.
+
+## Authentication and authorization
+
+Send the caller's projected ServiceAccount token, with the audience `kubemoot-moot-store`:
+
+```
+Authorization: Bearer <token>
+```
+
+The store checks it with a TokenReview and looks the ServiceAccount up in its callers list. What the caller may touch comes from that entry, never from the request. A request that names another crew's scope is refused.
+
+| Status | Meaning |
+|--------|---------|
+| 200 | Done. A write the data rule refuses is still 200: the `status` in the body is `rejected` and says why |
+| 400 | The body is not valid, or an id, scope, vector or text is not acceptable |
+| 401 | No token, or one that is not valid |
+| 403 | The token is valid but the ServiceAccount is not registered, or may not make this request |
+| 404 | The record does not exist, or the caller does not own it. The two look the same, so an id cannot be probed |
+| 413 | The body is over 1 MiB |
+| 503 | The store, or the check of the caller, is unreachable. Callers fail closed |
+
+Errors are `{"error": "..."}` with a fixed message. Nothing a request carried comes back in one.
+
+## Probes
+
+| Request | Answer |
+|---------|--------|
+| `GET /healthz` | 200 while the process is up. No token |
+| `GET /readyz` | 200 while the backend is reachable, otherwise 503. No token |
+| `GET /v1/capabilities` | `{"semanticRecall": bool, "vectorDim": int, "people": bool}` for any registered caller. `people` is the store's `people` switch: name a person as a fact's source only when it is true |
+
+## Conversations (gateway)
+
+An `owner` is an opaque string the gateway derives from a verified principal. The store keeps only its keyed hash.
+
+| Request | Body | Answer |
+|---------|------|--------|
+| `POST /v1/conversations/claim` | `{id, owner, title}` | `{won, owned}`. Exactly one concurrent claimant wins. `owned` tells every caller whether it is the owner |
+| `POST /v1/conversations/turns` | `{id, owner, role, text, crew}` | `{}`. 404 for a non-owner |
+| `POST /v1/conversations/list` | `{owner, since, limit}` | `{conversations: [{id, title, createdAt, updatedAt}]}`, most recently updated first. Limit defaults to 50 and is at most 500 |
+| `POST /v1/conversations/get` | `{id, owner}` | `{id, title, createdAt, updatedAt, turns: [{role, text, crew, at}]}`. 404 for a non-owner |
+
+## Memory
+
+A scope is `{"scope": "moot"}`, `{"scope": "crew", "ref": "<crew>"}` or `{"scope": "person", "ref": "<principal>"}`. A crew is a DNS label.
+
+| Request | Body | Answer | Who |
+|---------|------|--------|-----|
+| `POST /v1/memory/write` | `{scope, fact: {id, text, attributes, vector, source: {conversationId, principal}}}` | `{status, reason}` where status is `accepted`, `merged` (same id and text), `replaced` (same id, other text) or `rejected` | agent-runtime: its own crew, any person. Nobody writes the Moot's scope directly |
+| `POST /v1/memory/recall` | `{scope, query: {text, vector, k}}` | `{hits: [{fact, score, relevant}]}` as [Recall](../moot-store/#recall) describes. `k` defaults to 5 and is at most 100 | agent-runtime: its own crew, the Moot, any person |
+| `POST /v1/memory/promote` | `{crew}` | `{promoted}`. Moves a retiring crew's facts to the Moot, keeping their sources. A fact the Moot already holds keeps its text and gains the sources | agent-runtime: its own crew. operator: any |
+| `POST /v1/memory/unembedded` | `{limit}` | `{pending: [{handle, text}]}`, facts with no vector, oldest first | operator |
+| `POST /v1/memory/vector` | `{handle, vector}` | `{}`. 404 if the fact is gone | operator |
+
+A fact is at most 8 KiB, an id at most 256 bytes, and it has at most 16 attributes (a key of at most 64 bytes, a value of at most 512). A vector must have the Moot's pinned dimension. A source's `principal` is raw on the way in and is stored only as a keyed hash. The `fact` in an answer carries `attributes`, `scope`, `sources` (conversation id and principal hash) and the created, updated and used times.
+
+## Records
+
+| Request | Body | Answer | Who |
+|---------|------|--------|-----|
+| `POST /v1/audit/append` | `{principal, action, objects}` | `{}`. Content-free: ids only | gateway, operator |
+| `POST /v1/audit/list` | `{principal, action, since, limit}` | `{entries: [{at, principalHash, action, objects}]}`, newest first | operator |
+| `POST /v1/fitness/append` | `{runId, crew, suite, scenario, score, at}` | `{inserted}`. Idempotent on (crew, run, scenario) | operator |
+| `POST /v1/fitness/history` | `{crew, scenario, since, limit}` | `{scores: [...]}`, newest first | operator |
+
+There is no request to change or delete an audit entry.
+
+## Erasure
+
+| Request | Body | Answer | Who |
+|---------|------|--------|-----|
+| `POST /v1/erase/conversation` | `{id}` | `{conversations, facts, sourcesDropped}` | gateway, operator |
+| `POST /v1/erase/principal` | `{principal}` | `{conversations, facts, sourcesDropped}` | gateway, operator |
+
+`facts` counts the facts deleted because no source remained, and `sourcesDropped` the links removed from facts that survive. Both write one audit entry. They are idempotent: a retry finishes an erasure that failed half way.
+
+The `conversationId` a fact carries is whatever id the caller wrote. The agent runtime writes the discussion thread id, so a conversation is erased by the ids the gateway used when it recorded the facts.

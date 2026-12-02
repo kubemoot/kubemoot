@@ -1,0 +1,220 @@
+{{- /*
+One standalone Moot store: the service that owns the schema and the data rule for a
+Moot's conversations, memory and records. Off by default; nothing in 0.98 calls it.
+
+Callers present their projected ServiceAccount token (audience kubemoot-moot-store); the
+store checks it with a TokenReview and looks the ServiceAccount up in the callers list, so
+its own ServiceAccount mounts an API token and is bound to create tokenreviews, nothing
+else. All durable data lives in NATS (the default backend), so the pod keeps nothing on
+disk and can have any number of replicas.
+*/ -}}
+{{- if .Values.mootStore.enabled }}
+{{- $name := printf "%s-moot-store" (include "kubemoot-operator.fullname" .) }}
+{{- $ms := .Values.mootStore }}
+{{- $hashSecret := required "mootStore.hashKey.existingSecret is required when mootStore.enabled: it holds the per-Moot pseudonym key" $ms.hashKey.existingSecret }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "kubemoot-operator.labels" . | nindent 4 }}
+    app.kubernetes.io/component: moot-store
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "kubemoot-operator.labels" . | nindent 4 }}
+    app.kubernetes.io/component: moot-store
+rules:
+  # Verifying a caller's token is the only thing the store asks of the API server.
+  - apiGroups: ["authentication.k8s.io"]
+    resources: ["tokenreviews"]
+    verbs: ["create"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "kubemoot-operator.labels" . | nindent 4 }}
+    app.kubernetes.io/component: moot-store
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ $name }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ $name }}
+    namespace: {{ .Release.Namespace }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $name }}-callers
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "kubemoot-operator.labels" . | nindent 4 }}
+    app.kubernetes.io/component: moot-store
+data:
+  callers.json: |
+    {{- dict "callers" $ms.callers | toPrettyJson | nindent 4 }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "kubemoot-operator.labels" . | nindent 4 }}
+    app.kubernetes.io/component: moot-store
+spec:
+  replicas: {{ $ms.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "kubemoot-operator.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: moot-store
+  template:
+    metadata:
+      labels:
+        {{- include "kubemoot-operator.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: moot-store
+      annotations:
+        # A change to the callers list restarts the pods that read it at start.
+        checksum/callers: {{ dict "callers" $ms.callers | toJson | sha256sum }}
+    spec:
+      {{- with (include "kubemoot-operator.pullSecrets" . | fromYamlArray) }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      serviceAccountName: {{ $name }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      {{- with $ms.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $ms.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: moot-store
+          image: {{ include "kubemoot-operator.image" (dict "root" . "image" $ms.image) | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          env:
+            - name: NATS_URL
+              value: {{ .Values.nats.url | quote }}
+            {{- include "kubemoot-operator.natsConnBlock" (dict "name" "kubemoot-operator.natsConnEnv" "ctx" (dict "root" . "skipAuth" (ne (default "" $ms.nats.existingSecret) "")) "indent" 12) }}
+            {{- if $ms.nats.existingSecret }}
+            - name: NATS_USER
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $ms.nats.existingSecret }}
+                  key: {{ $ms.nats.userKey }}
+                  optional: true
+            - name: NATS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $ms.nats.existingSecret }}
+                  key: {{ $ms.nats.passwordKey }}
+                  optional: true
+            {{- end }}
+            - name: MOOT_STORE_BACKEND
+              value: nats
+            - name: MOOT_STORE_NATS_REPLICAS
+              value: {{ $ms.nats.replicas | quote }}
+            - name: MOOT_STORE_PEOPLE
+              value: {{ $ms.people | quote }}
+            {{- if $ms.conversationRetention }}
+            - name: MOOT_STORE_CONVERSATION_RETENTION
+              value: {{ $ms.conversationRetention | quote }}
+            {{- end }}
+            - name: MOOT_STORE_PERSON_FACT_RETENTION
+              value: {{ $ms.personFactRetention | quote }}
+            - name: MOOT_STORE_FACT_TTL
+              value: {{ $ms.factTTL | quote }}
+            - name: MOOT_STORE_MAX_FACTS
+              value: {{ $ms.maxFacts | quote }}
+            - name: MOOT_STORE_MAX_PERSON_FACTS
+              value: {{ $ms.maxPersonFacts | quote }}
+            - name: MOOT_STORE_VECTOR_DIM
+              value: {{ $ms.vectorDim | quote }}
+            - name: MOOT_STORE_SWEEP_INTERVAL
+              value: {{ $ms.sweepInterval | quote }}
+          startupProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 2
+            failureThreshold: 30
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 10
+            failureThreshold: 3
+          # Not ready while the backend is unreachable: callers fail closed.
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            periodSeconds: 5
+            failureThreshold: 2
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: callers
+              mountPath: /etc/moot-store/callers.json
+              subPath: callers.json
+              readOnly: true
+            - name: hash-key
+              mountPath: /etc/moot-store/hash-key
+              subPath: {{ $ms.hashKey.key }}
+              readOnly: true
+            {{- include "kubemoot-operator.natsConnBlock" (dict "name" "kubemoot-operator.natsConnMounts" "ctx" . "indent" 12) }}
+          resources:
+            {{- toYaml $ms.resources | nindent 12 }}
+      volumes:
+        - name: callers
+          configMap:
+            name: {{ $name }}-callers
+        - name: hash-key
+          secret:
+            secretName: {{ $hashSecret }}
+            defaultMode: 0440
+        {{- include "kubemoot-operator.natsConnBlock" (dict "name" "kubemoot-operator.natsConnVolumes" "ctx" . "indent" 8) }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "kubemoot-operator.labels" . | nindent 4 }}
+    app.kubernetes.io/component: moot-store
+spec:
+  type: ClusterIP
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+      protocol: TCP
+  selector:
+    {{- include "kubemoot-operator.selectorLabels" . | nindent 4 }}
+    app.kubernetes.io/component: moot-store
+{{- end }}

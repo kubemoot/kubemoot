@@ -88,6 +88,11 @@ jobs:
         run: go test -coverprofile=cover.out ./...
         continue-on-error: true
 
+      - name: Moot Store tests with coverage
+        working-directory: moot-store
+        run: go test -coverprofile=cover.out ./...
+        continue-on-error: true
+
       - name: Query Service (Go) tests with coverage
         working-directory: query-service-go
         run: go test -coverprofile=cover.out ./...
