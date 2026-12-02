@@ -6,10 +6,10 @@
 
 # Web framework
 fastapi>=0.165.0,<0.166.0
-uvicorn[standard]>=0.54.0,<0.55.0
+uvicorn[standard]>=0.55.0,<0.56.0
 
 # HTTP client for embedding calls
-httpx>=0.28.1,<0.29.0
+httpx>=0.29.0,<0.30.0
 
 # PostgreSQL/pgvector
 psycopg2-binary>=2.9.13,<3.0.0
