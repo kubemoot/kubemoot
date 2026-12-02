@@ -292,19 +292,14 @@ function mergeThread(threadId: string, fetched: HistoryMessage[]) {
 	});
 }
 
-/**
- * Single SSE connection backed by a JetStream ordered consumer.
- * Replays all historical messages in stream order, then seamlessly
- * transitions to live messages. No separate history load needed.
- */
+/** One SSE connection to the live feed (/api/nats/subscribe): live messages only. */
 function startStream() {
 	if (eventSource) return;
 
-	// Start the live tail from the stream tip recorded by the preceding bounded
-	// history load (loadRecent sets lastSeq). On a from_seq at/near the tip this
-	// replays ~nothing and goes live - it does NOT re-replay the whole stream, which
-	// is what froze the page once suite runs filled it with thousands of threads.
-	const streamUrl = `${resolve('/api/nats/stream')}?stream=KUBEMOOT_DISCUSS&subject=${encodeURIComponent(DISCUSS_ALL)}&from_seq=${lastSeq}`;
+	// The live feed of every namespace's discussion subjects, read as the cluster account's
+	// observer: it has no replay (a consumer needs JetStream, which the observer does not hold),
+	// so messages published while the page was closed are not shown here.
+	const streamUrl = `${resolve('/api/nats/subscribe')}?subject=${encodeURIComponent(DISCUSS_ALL)}`;
 	eventSource = new EventSource(streamUrl);
 
 	eventSource.onopen = () => {
@@ -337,7 +332,7 @@ function startStream() {
 
 	eventSource.onerror = () => {
 		connected.set(false);
-		// EventSource auto-reconnects; from_seq ensures we resume correctly
+		// EventSource auto-reconnects to the live feed
 	};
 }
 

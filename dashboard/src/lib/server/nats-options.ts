@@ -13,7 +13,10 @@ export const ENV = {
 	credsFile: 'NATS_CREDS_FILE',
 	user: 'NATS_USER',
 	userSecret: 'NATS_PASSWORD',
-	token: 'NATS_TOKEN'
+	token: 'NATS_TOKEN',
+	// The reply-subject prefix. In a NATS account each user may subscribe only to its own prefix,
+	// so no user reads another's replies (the Go components read the same name).
+	inboxPrefix: 'NATS_INBOX_PREFIX'
 } as const;
 
 type Env = Record<string, string | undefined>;
@@ -46,6 +49,7 @@ export function describeNatsEnv(env: Env): string {
 	if (get(env, ENV.credsFile)) parts.push('creds file');
 	else if (get(env, ENV.user)) parts.push('user and password');
 	else if (get(env, ENV.token)) parts.push('token');
+	if (get(env, ENV.inboxPrefix)) parts.push(`inbox prefix ${get(env, ENV.inboxPrefix)}`);
 	return parts.length ? parts.join(', ') : 'no TLS options, anonymous';
 }
 
@@ -87,11 +91,13 @@ export function natsConnectionOptions(
 	env: Env,
 	url: string,
 	read: ReadFile = readFileSync
-): Pick<ConnectionOptions, 'tls' | 'authenticator' | 'user' | 'pass' | 'token'> {
+): Pick<ConnectionOptions, 'tls' | 'authenticator' | 'user' | 'pass' | 'token' | 'inboxPrefix'> {
 	validateNatsEnv(env);
-	const out: Pick<ConnectionOptions, 'tls' | 'authenticator' | 'user' | 'pass' | 'token'> = {};
+	const out: Pick<ConnectionOptions, 'tls' | 'authenticator' | 'user' | 'pass' | 'token' | 'inboxPrefix'> = {};
 	const tls = tlsOptions(env, url, read);
 	if (tls) out.tls = tls;
+	const inbox = get(env, ENV.inboxPrefix);
+	if (inbox) out.inboxPrefix = inbox;
 	const creds = get(env, ENV.credsFile);
 	if (creds) {
 		out.authenticator = credsAuthenticator(requireFile(ENV.credsFile, creds, read));

@@ -1,20 +1,16 @@
 import type { RequestHandler } from './$types';
-import { kubeFailure } from '#lib/server/k8s/errors.js';
-import { getCrewFitnessSuite } from '#lib/server/k8s/index.js';
-import { listFitnessObjects, readFitnessTranscript } from '#lib/server/nats-object-store.js';
+import { readSuiteJson, suiteDoor } from '#lib/server/fitness-door.js';
 import {
-	isIterationKey,
+	iterationKeys,
 	parseIterationKey,
 	scenarioLabel,
 	summarizeTranscript,
-	type IterationResult,
-	type TranscriptSummary
+	type IterationResult
 } from '#lib/server/fitness-iterations.js';
-import { guardNatsNamespace } from '#lib/server/scope.js';
 
 /**
  * Bounded-concurrency map - reads transcripts in parallel without firing N
- * simultaneous object-store fetches for a large (e.g. 260-iteration) suite.
+ * simultaneous door reads for a large (e.g. 260-iteration) suite.
  */
 async function mapLimit<T, R>(items: T[], limit: number, fn: (t: T) => Promise<R>): Promise<R[]> {
 	const out: R[] = new Array(items.length);
@@ -33,44 +29,40 @@ async function mapLimit<T, R>(items: T[], limit: number, fn: (t: T) => Promise<R
  * GET /api/kubemoot/crewfitnesssuites/{namespace}/{name}/iterations
  *
  * Returns one summary row per iteration (scenario, status, assertions, duration)
- * for the suite's drill-down sub-table. Enumerates the per-iteration transcript
- * blobs in NATS Object Store and reads each for its summary; the full event
- * timeline is fetched lazily via the /transcript endpoint when a row is opened.
+ * for the suite's drill-down sub-table. The crew's door reads one object by key and lists none,
+ * so the transcripts s{script}-i{iteration}.json a run writes are asked for by key, as the
+ * signed-in person, and a key that is not there is no row; each is read for its summary. The
+ * full event timeline is fetched lazily via the /transcript endpoint when a row is opened.
  * Children are auto-reaped after a run, so this is transcript-backed.
  */
 export const GET: RequestHandler = async ({ params }) => {
 	const { namespace, name } = params;
-	const denied = await guardNatsNamespace(namespace);
-	if (denied) return denied;
-	try {
-		const suite = await getCrewFitnessSuite(namespace, name);
-		const runId = suite.status?.runId;
-		if (!runId) {
-			return Response.json({ iterations: [] });
-		}
-		const scripts = suite.spec?.scripts ?? [];
-		const prefix = `${namespace}/${name}/${runId}/`;
-		const allKeys = await listFitnessObjects(prefix);
-		// Skip non-transcript sidecars (judge-v1.json, consistency-v1.json, *.xlsx);
-		// only s{idx}-i{iter}.json blobs are per-iteration transcripts. Without this,
-		// the cache objects parse to scriptIdx -1 and render a phantom "script -1" group.
-		const keys = allKeys.filter((k) => isIterationKey(k.slice(prefix.length)));
-
-		const iterations = await mapLimit(keys, 16, async (key) => {
-			const { scriptIdx, iter } = parseIterationKey(key.slice(prefix.length));
-			const scenario = scenarioLabel(scripts, scriptIdx);
-			let result: IterationResult = summarizeTranscript(null);
-			try {
-				result = summarizeTranscript((await readFitnessTranscript(key)) as TranscriptSummary | null);
-			} catch {
-				/* leave defaults - row still renders, conversation lazy-loads */
-			}
-			return { key, scriptIdx, iter, scenario, ...result };
-		});
-
-		iterations.sort((a, b) => a.scriptIdx - b.scriptIdx || a.iter - b.iter);
-		return Response.json({ runId, iterations });
-	} catch (e) {
-		return kubeFailure(e, 'Failed to list iterations');
+	const suite = await suiteDoor(namespace, name);
+	if (suite instanceof Response) return suite;
+	const { runId } = suite;
+	if (!runId) {
+		return Response.json({ iterations: [] });
 	}
+	const prefix = `${namespace}/${name}/${runId}/`;
+	const keys = iterationKeys(prefix, suite.scripts.length, suite.iterations);
+	let refused: Response | undefined;
+	const found = await mapLimit(keys, 16, async (key) => {
+		if (refused) return null;
+		const read = await readSuiteJson(suite, key);
+		if (read instanceof Response) {
+			refused ??= read;
+			return null;
+		}
+		return read.value ? { key, transcript: read.value } : null;
+	});
+	if (refused) return refused;
+
+	const iterations = found.flatMap((hit) => {
+		if (!hit) return [];
+		const { scriptIdx, iter } = parseIterationKey(hit.key.slice(prefix.length));
+		const result: IterationResult = summarizeTranscript(hit.transcript);
+		return [{ key: hit.key, scriptIdx, iter, scenario: scenarioLabel(suite.scripts, scriptIdx), ...result }];
+	});
+	iterations.sort((a, b) => a.scriptIdx - b.scriptIdx || a.iter - b.iter);
+	return Response.json({ runId, iterations });
 };

@@ -63,6 +63,8 @@ export interface NatsStatus {
 	/** Definitions of stores the server does not hold. */
 	absent: string[];
 	historyReads?: HistoryReadSummary;
+	/** Set when the stores and account limits are not read here: they come through a crew's door. */
+	throughTheDoor?: string;
 }
 
 export interface HistoryReadSummary {

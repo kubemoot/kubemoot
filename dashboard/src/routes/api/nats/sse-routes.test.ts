@@ -9,13 +9,12 @@ vi.mock('#lib/server/nats-client.js', () => ({
 }));
 
 import { GET as subscribeGET } from './subscribe/+server';
-import { GET as streamGET } from './stream/+server';
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
 /** An async-iterable NATS source (subscription or consumer messages) driven by the test. */
-function fakeSource(items: { subject: string; data: Uint8Array; seq?: number }[]) {
+function fakeSource(items: { subject: string; data: Uint8Array; reply?: string }[]) {
 	let release: () => void = () => {};
 	const stopped = new Promise<void>((resolve) => (release = resolve));
 	return {
@@ -47,30 +46,58 @@ beforeEach(() => {
 });
 
 describe('GET /api/nats/subscribe', () => {
-	it('relays messages and unsubscribes when the browser disconnects', async () => {
-		const sub = fakeSource([{ subject: 'kubemoot.chat.a', data: encoder.encode('hello') }]);
+	it('subscribes to the imports, maps messages back to their original subject and unsubscribes when the browser disconnects', async () => {
+		const sub = fakeSource([{ subject: 'from.alpha.kubemoot.chat.alpha.scout', data: encoder.encode('hello') }]);
 		const subscribe = vi.fn(() => sub);
 		getNatsConnection.mockResolvedValue({ subscribe });
 
-		const reader = await open(
-			subscribeGET as unknown as Handler,
-			'/nats/subscribe?subject=kubemoot.chat.>'
-		);
+		const reader = await open(subscribeGET as unknown as Handler, '/nats/subscribe?subject=kubemoot.chat.>');
 
-		expect(await readEvent(reader)).toEqual({
-			type: 'connected',
-			subject: 'kubemoot.chat.>'
-		});
-		expect(await readEvent(reader)).toMatchObject({
-			type: 'message',
-			subject: 'kubemoot.chat.a',
-			data: 'hello'
-		});
-		expect(subscribe).toHaveBeenCalledWith('kubemoot.chat.>');
+		expect(await readEvent(reader)).toEqual({ type: 'connected', subject: 'kubemoot.chat.>' });
+		expect(await readEvent(reader)).toMatchObject({ type: 'message', subject: 'kubemoot.chat.alpha.scout', data: 'hello' });
+		expect(subscribe).toHaveBeenCalledTimes(1);
+		expect(subscribe).toHaveBeenCalledWith('from.*.kubemoot.chat.>');
 
 		await reader.cancel('browser closed the tab');
 
 		expect(sub.unsubscribe).toHaveBeenCalledTimes(1);
+	});
+
+	it('subscribes to the three imported families by default and releases each', async () => {
+		const subs = [fakeSource([]), fakeSource([]), fakeSource([])];
+		const subscribe = vi.fn().mockReturnValueOnce(subs[0]).mockReturnValueOnce(subs[1]).mockReturnValueOnce(subs[2]);
+		getNatsConnection.mockResolvedValue({ subscribe });
+
+		const reader = await open(subscribeGET as unknown as Handler, '/nats/subscribe');
+		expect(await readEvent(reader)).toEqual({ type: 'connected', subject: 'kubemoot.>' });
+		expect(subscribe.mock.calls.map((c) => c[0])).toEqual([
+			'from.*.kubemoot.discuss.>',
+			'from.*.kubemoot.lifecycle.>',
+			'from.*.kubemoot.chat.>'
+		]);
+		await reader.cancel();
+		subs.forEach((sub) => expect(sub.unsubscribe).toHaveBeenCalledTimes(1));
+	});
+
+	it('drops a message a JetStream consumer aimed at the subscription, and one that is not an import', async () => {
+		const sub = fakeSource([
+			{ subject: 'from.alpha.kubemoot.chat.alpha.a', data: encoder.encode('replayed'), reply: '$JS.ACK.S.C.1.1.1.1.0' },
+			{ subject: 'kubemoot.chat.alpha.b', data: encoder.encode('not from the feed') },
+			{ subject: 'from.alpha.kubemoot.chat.alpha.c', data: encoder.encode('live') }
+		]);
+		getNatsConnection.mockResolvedValue({ subscribe: () => sub });
+		const reader = await open(subscribeGET as unknown as Handler, '/nats/subscribe?subject=kubemoot.chat.>');
+		await readEvent(reader);
+		expect(await readEvent(reader)).toMatchObject({ subject: 'kubemoot.chat.alpha.c', data: 'live' });
+		await reader.cancel();
+	});
+
+	it.each(['from.>', '>', 'kubemoot.streams.>', '$JS.API.>', 'kubemoot.discuss'])('refuses the filter %s, which is not feed, and opens no subscription', async (subject) => {
+		const subscribe = vi.fn();
+		getNatsConnection.mockResolvedValue({ subscribe });
+		const res = await (subscribeGET as unknown as Handler)({ url: new URL(`http://dashboard/api/nats/subscribe?subject=${encodeURIComponent(subject)}`) });
+		expect(res.status).toBe(403);
+		expect(subscribe).not.toHaveBeenCalled();
 	});
 
 	it('sends an error event when NATS is unreachable', async () => {
@@ -80,103 +107,5 @@ describe('GET /api/nats/subscribe', () => {
 			type: 'error',
 			error: 'connection refused'
 		});
-	});
-});
-
-describe('GET /api/nats/stream', () => {
-	function fakeJetStream(
-		messages: ReturnType<typeof fakeSource>,
-		streamExists = true,
-		consume: () => Promise<unknown> = async () => messages
-	) {
-		const jsm = {
-			streams: {
-				info: vi.fn(() => (streamExists ? Promise.resolve({}) : Promise.reject(new Error('404'))))
-			},
-			consumers: {
-				add: vi.fn(async () => ({ name: 'eph-1' })),
-				delete: vi.fn(async () => true)
-			}
-		};
-		const nc = {
-			isClosed: () => false,
-			jetstreamManager: async () => jsm,
-			jetstream: () => ({
-				consumers: { get: async () => ({ consume }) }
-			})
-		};
-		getNatsConnection.mockResolvedValue(nc);
-		return jsm;
-	}
-
-	it('stops and deletes the consumer when the browser disconnects', async () => {
-		const messages = fakeSource([
-			{
-				subject: 'kubemoot.discuss.ns.crew.general.t1',
-				data: encoder.encode('{}'),
-				seq: 7
-			}
-		]);
-		const jsm = fakeJetStream(messages);
-
-		const reader = await open(
-			streamGET as unknown as Handler,
-			'/nats/stream?stream=KUBEMOOT_DISCUSS&subject=kubemoot.discuss.>&from_seq=6'
-		);
-
-		expect(await readEvent(reader)).toEqual({
-			type: 'connected',
-			stream: 'KUBEMOOT_DISCUSS',
-			subject: 'kubemoot.discuss.>',
-			fromSeq: 6
-		});
-		expect(await readEvent(reader)).toMatchObject({ type: 'message', seq: 7 });
-		expect(jsm.consumers.add).toHaveBeenCalledWith(
-			'KUBEMOOT_DISCUSS',
-			expect.objectContaining({
-				filter_subject: 'kubemoot.discuss.>',
-				opt_start_seq: 7
-			})
-		);
-
-		await reader.cancel('browser closed the tab');
-
-		expect(messages.close).toHaveBeenCalledTimes(1);
-		expect(jsm.consumers.delete).toHaveBeenCalledWith('KUBEMOOT_DISCUSS', 'eph-1');
-	});
-
-	it('replays from the start when no sequence is given', async () => {
-		const jsm = fakeJetStream(fakeSource([]));
-		const reader = await open(streamGET as unknown as Handler, '/nats/stream?from_seq=junk');
-
-		expect(await readEvent(reader)).toMatchObject({
-			type: 'connected',
-			fromSeq: 0
-		});
-		const config = (jsm.consumers.add.mock.calls[0] as unknown[])[1] as Record<string, unknown>;
-		expect(config).not.toHaveProperty('opt_start_seq');
-		await reader.cancel();
-	});
-
-	it('deletes the consumer when it cannot start consuming', async () => {
-		const jsm = fakeJetStream(fakeSource([]), true, () =>
-			Promise.reject(new Error('consumer not ready'))
-		);
-		const reader = await open(streamGET as unknown as Handler, '/nats/stream');
-
-		expect(await readEvent(reader)).toEqual({ type: 'error', error: 'consumer not ready' });
-		expect(jsm.consumers.delete).toHaveBeenCalledWith('KUBEMOOT_DISCUSS', 'eph-1');
-	});
-
-	it('reports a missing stream without creating a consumer', async () => {
-		const jsm = fakeJetStream(fakeSource([]), false);
-		const reader = await open(streamGET as unknown as Handler, '/nats/stream?stream=NOPE');
-
-		expect(await readEvent(reader)).toEqual({
-			type: 'error',
-			error: 'Stream NOPE not found'
-		});
-		expect((await reader.read()).done).toBe(true);
-		expect(jsm.consumers.add).not.toHaveBeenCalled();
 	});
 });

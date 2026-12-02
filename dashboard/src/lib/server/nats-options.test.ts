@@ -53,6 +53,14 @@ describe('natsConnectionOptions', () => {
 		expect(() => natsConnectionOptions({ NATS_CREDS_FILE: '/u.creds' }, PLAIN, empty)).toThrow('NATS_CREDS_FILE: /u.creds is empty');
 	});
 
+	it('passes the reply prefix, trimmed, and treats a blank one as absent', () => {
+		expect(natsConnectionOptions({ NATS_INBOX_PREFIX: ' _INBOX.cluster.observer ' }, PLAIN, present)).toEqual({
+			inboxPrefix: '_INBOX.cluster.observer'
+		});
+		expect(natsConnectionOptions({ NATS_INBOX_PREFIX: '  ' }, PLAIN, present)).toEqual({});
+		expect(describeNatsEnv({ NATS_INBOX_PREFIX: '_INBOX.cluster.observer' })).toContain('inbox prefix _INBOX.cluster.observer');
+	});
+
 	it('never shows a secret in the description', () => {
 		const d = describeNatsEnv({ NATS_USER: 'alice', NATS_PASSWORD: 'hunter2' });
 		expect(d).not.toContain('alice');

@@ -27,12 +27,13 @@ serviceAccount:
 # RBAC configuration
 rbac:
   create: true
-  # Off by default: the dashboard's ServiceAccount holds only the right to create TokenReviews.
-  # The namespaces that hold crews are found from the bus the dashboard already reads (the agent
-  # heartbeat keys), then each is checked with the signed-in person's own token (a
-  # SelfSubjectAccessReview for get on crews there). On, the ServiceAccount may also `list` Crews
-  # cluster-wide as a second source, so a crew whose agents are all down still shows its history.
-  # Nothing it lists reaches a person who may not read it.
+  # Off by default in this chart: the dashboard's ServiceAccount holds only the right to create
+  # TokenReviews. The dashboard's NATS credential is the cluster account's observer, which reads
+  # the live feed and no stored data, so the bus does not say which namespaces hold crews. On, the
+  # ServiceAccount may `list` Crews cluster-wide to find them, and each namespace is then checked
+  # with the signed-in person's own token (a SelfSubjectAccessReview for get on crews there).
+  # Nothing it lists reaches a person who may not read it. The operator chart turns it on. Off, a
+  # signed-in person sees no namespace.
   crewNamespaceDiscovery: false
   # Sign-in needs only the right to create TokenReviews, which the chart always grants. This
   # ClusterRole, for reading Kubemoot CRDs and K8s resources, is created only when
@@ -211,6 +212,10 @@ nats:
     userKey: ""
     passwordKey: ""
     tokenKey: ""
+    # The reply-subject prefix of the user (NATS_INBOX_PREFIX), sent with a creds file. A user in a
+    # NATS account may subscribe only to its own prefix. The operator chart sets the observer's:
+    # _INBOX.cluster.observer.
+    inboxPrefix: ""
 
 # Resource limits and requests
 resources:

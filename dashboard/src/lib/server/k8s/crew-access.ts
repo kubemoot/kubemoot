@@ -1,24 +1,14 @@
 // What a signed-in person may read of the crews, asked of the API server with their own token.
 //
-// A NATS-backed view reads conversations with the dashboard's own connection, which the bus cannot
-// tie to a person. So that the person's RBAC still decides, each namespace that holds Crews is
+// The live feed is read with the dashboard's own connection, which the bus cannot tie to a person.
+// So that the person's RBAC still decides, each namespace that holds Crews is
 // checked with a SelfSubjectAccessReview for `get crews` in that namespace, never a cluster-wide
 // list of the person's: a person with rights in one namespace sees that namespace's conversations
 // and no other.
 
 import { getAuthorizationApi, getServiceAccountCustomObjectsApi } from './client.js';
-import { readKvSnapshot } from '../kv-snapshot.js';
 import { crewNamespaceDiscovery } from '../mode.js';
-import { getNatsConnection } from '../nats-client.js';
 import { GROUP, VERSION } from './kubemoot-crds.js';
-
-/** The bucket of agent heartbeats, keyed `<namespace>.<agent>`. */
-const HEARTBEAT_BUCKET = 'kubemoot_agent_state';
-
-/** The namespace a key of the form `<namespace>.<name>...` belongs to, or '' when it names none. */
-export function keyNamespace(key: string): string {
-	return key.split('.')[0];
-}
 
 const WARN_EVERY_MS = 60_000;
 const lastWarned = new Map<string, number>();
@@ -46,17 +36,6 @@ function namespacesOf(list: CrewList): string[] {
 	return [...names];
 }
 
-/**
- * The namespace of each agent key in the heartbeat bucket the dashboard already reads
- * (`<namespace>.<agent>`): the namespaces that have run agents.
- */
-export async function natsNamespaces(): Promise<string[]> {
-	const kv = await (await getNatsConnection()).jetstream().views.kv(HEARTBEAT_BUCKET, { bindOnly: true });
-	const { values, complete } = await readKvSnapshot(kv, (entry) => (entry.operation === 'PUT' ? keyNamespace(entry.key) : undefined));
-	if (!complete) warnLimited('The agent heartbeat bucket was not fully read; some namespaces may be missing');
-	return [...new Set(Object.values(values).filter((ns): ns is string => typeof ns === 'string' && ns !== ''))];
-}
-
 /** The namespaces that hold a Crew, listed with the dashboard's ServiceAccount; only when the chart granted it. */
 async function listedNamespaces(): Promise<string[]> {
 	if (!crewNamespaceDiscovery()) return [];
@@ -64,19 +43,19 @@ async function listedNamespaces(): Promise<string[]> {
 }
 
 /**
- * The namespaces to review for a person: those with agents on the bus, and, when the chart lets
- * the ServiceAccount list Crews, those that hold a Crew. It says where to look, not what a person
+ * The namespaces to review for a person: those that hold a Crew, listed with the dashboard's
+ * ServiceAccount when the chart lets it (the dashboard's NATS credential is the observer, which
+ * reads no stored data, so the bus names no namespaces). It says where to look, not what a person
  * may see: every namespace is reviewed with the person's token afterwards. A source that fails
  * adds nothing, so with none the answer is empty and the views show nothing.
  */
 export async function crewNamespaces(): Promise<string[]> {
-	const found = await Promise.allSettled([natsNamespaces(), listedNamespaces()]);
-	const names = new Set<string>();
-	for (const source of found) {
-		if (source.status === 'fulfilled') source.value.forEach((ns) => names.add(ns));
-		else warnLimited(`A source of crew namespaces failed: ${errorClass(source.reason)}`);
+	try {
+		return await listedNamespaces();
+	} catch (err) {
+		warnLimited(`A source of crew namespaces failed: ${errorClass(err)}`);
+		return [];
 	}
-	return [...names];
 }
 
 /** What went wrong, by class and message only: an error never carries the token. */

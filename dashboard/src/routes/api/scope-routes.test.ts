@@ -7,9 +7,9 @@ const mocks = vi.hoisted(() => ({
 	getAgent: vi.fn(),
 	listCrewNamespaces: vi.fn(),
 	getNatsConnection: vi.fn(),
-	readDiscussionArtifact: vi.fn(),
-	listFitnessObjects: vi.fn(),
-	readFitnessTranscript: vi.fn(),
+	getCrew: vi.fn(),
+	getCrewFitnessSuite: vi.fn(),
+	fetch: vi.fn(),
 	crdWatchResponse: vi.fn()
 }));
 
@@ -18,8 +18,9 @@ vi.mock('#lib/server/k8s/index.js', () => ({
 	listAgents: mocks.listAgents,
 	getAgent: mocks.getAgent,
 	listCrewNamespaces: mocks.listCrewNamespaces,
-	getCrewFitnessSuite: vi.fn()
+	getCrewFitnessSuite: mocks.getCrewFitnessSuite
 }));
+vi.mock('#lib/server/k8s/kubemoot-crds.js', () => ({ getCrew: mocks.getCrew, GROUP: 'kubemoot.ai', VERSION: 'v1alpha1' }));
 vi.mock('#lib/server/k8s/watch-sse.js', () => ({
 	crdWatchResponse: mocks.crdWatchResponse,
 	isWatchableCrd: () => true
@@ -31,27 +32,25 @@ vi.mock('#lib/server/nats-client.js', () => ({
 		decode = (b: Uint8Array) => new TextDecoder().decode(b);
 	})()
 }));
-vi.mock('#lib/server/nats-object-store.js', () => ({
-	readDiscussionArtifact: mocks.readDiscussionArtifact,
-	listFitnessObjects: mocks.listFitnessObjects,
-	readFitnessTranscript: mocks.readFitnessTranscript
-}));
 
+import { BearerToken } from '#lib/server/auth/bearer-token.js';
+import { runWithIdentity } from '#lib/server/auth/identity.js';
 import { resetScopeCache } from '#lib/server/scope.js';
 import { GET as agentsGET } from './kubemoot/agents/+server';
 import { GET as agentGET } from './kubemoot/agents/[name]/+server';
 import { GET as artifactGET } from './kubemoot/discussions/workspace/+server';
 import { GET as oldArtifactGET } from './kubemoot/discussions/artifact/+server';
-import { GET as kvGET } from './nats/kv/+server';
 import { GET as watchGET } from './kubemoot/watch/[plural]/+server';
 import { GET as subscribeGET } from './nats/subscribe/+server';
-import { GET as historyGET } from './nats/history/+server';
 import { GET as namespacesGET } from './namespaces/+server';
 import { GET as scoresGET } from './kubemoot/crewfitnesssuites/[namespace]/[name]/scores/+server';
 import { GET as transcriptGET } from './kubemoot/crewfitnesssuites/[namespace]/[name]/transcript/+server';
 
 type Call = (event: any) => Response | Promise<Response>;
 const call = (handler: unknown, event: Record<string, unknown>) => (handler as Call)(event);
+/** Runs a route as a signed-in person, whose token the crew's door is called with. */
+const asCaller = (handler: unknown, event: Record<string, unknown>) =>
+	runWithIdentity({ kind: 'caller', username: 'u', token: new BearerToken('callers-token'), ended: new AbortController().signal }, () => call(handler, event));
 const BASE = 'https://dashboard';
 const urlOf = (path: string) => new URL(`${BASE}${path}`);
 
@@ -68,9 +67,12 @@ beforeEach(() => {
 	resetScopeCache();
 	for (const m of Object.values(mocks)) m.mockReset();
 	mocks.listNamespace.mockResolvedValue({ items: [{ metadata: { name: 'team-a' } }, { metadata: { name: 'team-b' } }] });
+	mocks.getCrew.mockResolvedValue({});
+	vi.stubGlobal('fetch', mocks.fetch);
 });
 
 afterEach(() => {
+	vi.unstubAllGlobals();
 	vi.unstubAllEnvs();
 });
 
@@ -133,16 +135,17 @@ describe('scoped dashboard', () => {
 
 	describe('discussion artifacts and fitness data', () => {
 		it('refuses an artifact keyed by a namespace outside the scope without reading it', async () => {
-			const res = await call(artifactGET, { url: urlOf('/api/kubemoot/discussions/workspace?key=kubemoot/crew/t1/agent/finding-1') });
+			const res = await asCaller(artifactGET, { url: urlOf('/api/kubemoot/discussions/workspace?key=kubemoot/crew/t1/agent/finding-1') });
 			expect(res.status).toBe(404);
-			expect(mocks.readDiscussionArtifact).not.toHaveBeenCalled();
+			expect(mocks.fetch).not.toHaveBeenCalled();
 		});
 
 		it('serves an artifact of an in-scope namespace', async () => {
-			mocks.readDiscussionArtifact.mockResolvedValue(new TextEncoder().encode('full text'));
-			const res = await call(artifactGET, { url: urlOf('/api/kubemoot/discussions/workspace?key=team-a/crew/t1/agent/finding-1') });
+			mocks.fetch.mockResolvedValue(new Response('full text'));
+			const res = await asCaller(artifactGET, { url: urlOf('/api/kubemoot/discussions/workspace?key=team-a/crew/t1/agent/finding-1') });
 			expect(res.status).toBe(200);
 			expect(await res.text()).toBe('full text');
+			expect(mocks.fetch.mock.calls[0][0]).toContain('/api/v1/discussions/crew/workspace?key=team-a%2Fcrew%2Ft1%2Fagent%2Ffinding-1');
 		});
 
 		it('sends the older artifact route to the workspace route with a deprecation header', async () => {
@@ -151,7 +154,7 @@ describe('scoped dashboard', () => {
 			expect(res.headers.get('Location')).toBe('/api/kubemoot/discussions/workspace?key=team-a/crew/t1/agent/finding-1');
 			expect(res.headers.get('Deprecation')).toBe('true');
 			expect(res.headers.get('Cache-Control')).toBe('no-store');
-			expect(mocks.readDiscussionArtifact).not.toHaveBeenCalled();
+			expect(mocks.fetch).not.toHaveBeenCalled();
 		});
 
 		it('logs the older route as deprecated once per process', async () => {
@@ -172,40 +175,14 @@ describe('scoped dashboard', () => {
 
 		it('refuses fitness scores and transcripts of a namespace outside the scope', async () => {
 			const params = { namespace: 'kubemoot', name: 'suite' };
-			expect((await call(scoresGET, { params })).status).toBe(404);
-			expect((await call(transcriptGET, { params, url: urlOf('/x?key=kubemoot/suite/r.json') })).status).toBe(404);
-			expect(mocks.listFitnessObjects).not.toHaveBeenCalled();
-			expect(mocks.readFitnessTranscript).not.toHaveBeenCalled();
+			expect((await asCaller(scoresGET, { params })).status).toBe(404);
+			expect((await asCaller(transcriptGET, { params, url: urlOf('/x?key=kubemoot/suite/r.json') })).status).toBe(404);
+			expect(mocks.getCrewFitnessSuite).not.toHaveBeenCalled();
+			expect(mocks.fetch).not.toHaveBeenCalled();
 		});
 	});
 
 	describe('NATS', () => {
-		it('refuses a key-value bucket outside the allowlist', async () => {
-			const res = await call(kvGET, { url: urlOf('/api/nats/kv?bucket=kubemoot_crew_memory') });
-			expect(res.status).toBe(403);
-			expect(mocks.getNatsConnection).not.toHaveBeenCalled();
-		});
-
-		it('returns only the agent-state entries of in-scope namespaces', async () => {
-			const entry = (key: string) => ({ key, operation: 'PUT', value: new TextEncoder().encode('{"ok":true}') });
-			const kv = {
-				watch: async (opts: { initializedFn: () => void }) => ({
-					stop: vi.fn(),
-					async *[Symbol.asyncIterator]() {
-						yield entry('team-a.agent1');
-						yield entry('kubemoot.agent2');
-						yield entry('team-b.agent3');
-						opts.initializedFn();
-						yield { key: 'end', operation: 'DEL', value: new Uint8Array() };
-					}
-				})
-			};
-			const views = { kv: vi.fn(async () => kv) };
-			mocks.getNatsConnection.mockResolvedValue({ jetstream: () => ({ views }) });
-			const body = await (await call(kvGET, { url: urlOf('/api/nats/kv') })).json();
-			expect(Object.keys(body.agents)).toEqual(['team-a.agent1', 'team-b.agent3']);
-		});
-
 		it('refuses to subscribe outside discussion and chat subjects', async () => {
 			for (const subject of ['kubemoot.>', '>', 'kubemoot.quality.>', 'kubemoot.discuss.kubemoot.>']) {
 				const res = await call(subscribeGET, { url: urlOf(`/api/nats/subscribe?subject=${encodeURIComponent(subject)}`) });
@@ -216,8 +193,8 @@ describe('scoped dashboard', () => {
 
 		it('relays only in-scope messages of a wildcard subscription', async () => {
 			const messages = [
-				{ subject: 'kubemoot.chat.kubemoot.admin', data: new TextEncoder().encode('hidden') },
-				{ subject: 'kubemoot.chat.team-a.admin', data: new TextEncoder().encode('shown') }
+				{ subject: 'from.kubemoot.kubemoot.chat.kubemoot.admin', data: new TextEncoder().encode('hidden') },
+				{ subject: 'from.team-a.kubemoot.chat.team-a.admin', data: new TextEncoder().encode('shown') }
 			];
 			let release: () => void = () => {};
 			const stopped = new Promise<void>((r) => (release = r));
@@ -238,13 +215,6 @@ describe('scoped dashboard', () => {
 			await reader.cancel();
 			expect(sub.unsubscribe).toHaveBeenCalled();
 		});
-
-		it('history refuses other streams and subjects outside the scope', async () => {
-			expect((await call(historyGET, { url: urlOf('/api/nats/history?stream=KV_kubemoot_crew_memory') })).status).toBe(403);
-			const res = await call(historyGET, { url: urlOf('/api/nats/history?subject=kubemoot.discuss.kubemoot.>') });
-			expect(res.status).toBe(403);
-			expect(mocks.getNatsConnection).not.toHaveBeenCalled();
-		});
 	});
 });
 
@@ -257,13 +227,7 @@ describe('unscoped dashboard', () => {
 		expect(mocks.listNamespace).not.toHaveBeenCalled();
 	});
 
-	it('serves the agent-state bucket and any subscription, but no other key-value bucket', async () => {
-		expect((await call(kvGET, { url: urlOf('/api/nats/kv?bucket=anything') })).status).toBe(403);
-		mocks.getNatsConnection.mockResolvedValue({
-			jetstream: () => ({ views: { kv: async () => ({ watch: async () => ({ stop: vi.fn(), async *[Symbol.asyncIterator]() {} }) }) } })
-		});
-		const res = await call(kvGET, { url: urlOf('/api/nats/kv') });
-		expect(res.status).toBe(200);
+	it('serves any live-feed subscription', async () => {
 		mocks.getNatsConnection.mockResolvedValue({ subscribe: () => ({ unsubscribe: vi.fn(), async *[Symbol.asyncIterator]() {} }) });
 		const sub = await call(subscribeGET, { url: urlOf('/api/nats/subscribe') });
 		expect(sub.status).toBe(200);

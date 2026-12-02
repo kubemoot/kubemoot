@@ -7,20 +7,15 @@ import { runWithIdentity } from './auth/identity';
 const mocks = vi.hoisted(() => ({
 	/** Cluster-wide Crew lists made with the dashboard's own account. */
 	lists: 0,
-	/** Reads of the heartbeat bucket. */
-	snapshots: 0,
 	/** Reviews under way now, and the most at once. */
 	inFlight: 0,
 	maxInFlight: 0,
 	/** What each self-review asked, in order. */
 	asked: [] as Record<string, string>[],
-	/** Namespaces of the agent heartbeat keys on the bus. */
-	heartbeatNamespaces: [] as string[],
 	/** Namespaces of the Crews the service account lists, when it may. */
 	crewNamespaces: [] as string[],
 	allowed: new Set<string>(),
 	listFails: false,
-	busFails: false,
 	reviewFails: false,
 	namespaces: ['team-a', 'team-b'] as string[]
 }));
@@ -48,24 +43,10 @@ vi.mock('./k8s/client.js', () => ({
 		}
 	})
 }));
-vi.mock('./nats-client.js', () => ({
-	getNatsConnection: async () => {
-		if (mocks.busFails) throw new Error('nats down');
-		return { jetstream: () => ({ views: { kv: async () => ({}) } }) };
-	}
-}));
-vi.mock('./kv-snapshot.js', () => ({
-	readKvSnapshot: async (_kv: unknown, pick: (e: { key: string; operation: string }) => unknown) => (mocks.snapshots++, {
-		values: Object.fromEntries(mocks.heartbeatNamespaces.map((ns, i) => [`k${i}`, pick({ key: `${ns}.agent-${i}`, operation: 'PUT' })])),
-		complete: true
-	})
-}));
-
 import {
 	callerNamespaces,
 	resetScopeCache,
 	guardNatsNamespace,
-	keyNamespaceAllowed,
 	messageSubjectAllowed,
 	subjectFilterAllowed
 } from './scope';
@@ -77,20 +58,19 @@ const SUBJECT = (ns: string) => `kubemoot.discuss.${ns}.crew.chan.thread`;
 
 const reviewed = () => mocks.asked.map((a) => a.namespace);
 
-/** Agents run in these namespaces, and the signed-in person may get Crews in `allowed`. */
+/** Crews are in these namespaces (the chart lets the service account list them), and the signed-in person may get Crews in `allowed`. */
 function cluster(holding: string[], allowed: string[] = holding) {
-	mocks.heartbeatNamespaces = holding;
+	process.env.KUBEMOOT_DASHBOARD_CREW_NAMESPACE_DISCOVERY = 'true';
+	mocks.crewNamespaces = holding;
 	mocks.allowed = new Set(allowed);
 }
 
 beforeEach(() => {
 	mocks.lists = 0;
-	mocks.snapshots = 0;
 	mocks.inFlight = 0;
 	mocks.maxInFlight = 0;
 	mocks.asked = [];
 	mocks.listFails = false;
-	mocks.busFails = false;
 	mocks.reviewFails = false;
 	mocks.crewNamespaces = [];
 	mocks.namespaces = ['team-a', 'team-b'];
@@ -106,8 +86,6 @@ describe('NATS reads of a signed-in caller', () => {
 			expect(await callerNamespaces()).toEqual(new Set(['team-a']));
 			expect(messageSubjectAllowed(SUBJECT('team-a'))).toBe(true);
 			expect(messageSubjectAllowed(SUBJECT('team-b'))).toBe(false);
-			expect(keyNamespaceAllowed('team-a.agent')).toBe(true);
-			expect(keyNamespaceAllowed('team-b.agent')).toBe(false);
 			expect(await subjectFilterAllowed(SUBJECT('team-b'))).toBe(false);
 			expect(await subjectFilterAllowed(SUBJECT('team-a'))).toBe(true);
 			expect(await subjectFilterAllowed('kubemoot.discuss.>')).toBe(true);
@@ -151,9 +129,9 @@ describe('NATS reads of a signed-in caller', () => {
 		});
 	});
 
-	it('see nothing when the bus cannot be read (fails closed)', async () => {
+	it('see nothing when the Crew list cannot be read (fails closed)', async () => {
 		cluster(['team-a'], ['team-a']);
-		mocks.busFails = true;
+		mocks.listFails = true;
 		await asCaller(async () => {
 			expect(await callerNamespaces()).toEqual(new Set());
 			expect(messageSubjectAllowed(SUBJECT('team-a'))).toBe(false);
@@ -162,24 +140,9 @@ describe('NATS reads of a signed-in caller', () => {
 
 	it('never list Crews with the service account unless the chart granted it', async () => {
 		cluster(['team-a']);
-		mocks.crewNamespaces = ['team-b'];
-		await asCaller(async () => expect(await callerNamespaces()).toEqual(new Set(['team-a'])));
+		delete process.env.KUBEMOOT_DASHBOARD_CREW_NAMESPACE_DISCOVERY;
+		await asCaller(async () => expect(await callerNamespaces()).toEqual(new Set()));
 		expect(mocks.lists).toBe(0);
-	});
-
-	it('add the namespaces of Crews when the chart lets the service account list them', async () => {
-		process.env.KUBEMOOT_DASHBOARD_CREW_NAMESPACE_DISCOVERY = 'true';
-		cluster(['team-a'], ['team-a', 'team-b']);
-		mocks.crewNamespaces = ['team-b'];
-		await asCaller(async () => expect(await callerNamespaces()).toEqual(new Set(['team-a', 'team-b'])));
-		expect(mocks.lists).toBe(1);
-	});
-
-	it('keep the bus namespaces when the optional list fails', async () => {
-		process.env.KUBEMOOT_DASHBOARD_CREW_NAMESPACE_DISCOVERY = 'true';
-		cluster(['team-a']);
-		mocks.listFails = true;
-		await asCaller(async () => expect(await callerNamespaces()).toEqual(new Set(['team-a'])));
 	});
 
 	it('review only the namespaces the instance serves', async () => {
@@ -214,7 +177,7 @@ describe('NATS reads of a signed-in caller', () => {
 			const sets = await Promise.all(Array.from({ length: 10 }, () => callerNamespaces()));
 			sets.forEach((set) => expect(set?.size).toBe(20));
 		});
-		expect(mocks.snapshots).toBe(1);
+		expect(mocks.lists).toBe(1);
 		expect(mocks.asked).toHaveLength(20);
 		expect(mocks.maxInFlight).toBeLessThanOrEqual(8);
 	});

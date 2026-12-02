@@ -9,8 +9,6 @@ import {
 	guardKeyNamespace,
 	guardNamespace,
 	guardNamespaceOrAll,
-	keyNamespaceAllowed,
-	kvBucketAllowed,
 	messageSubjectAllowed,
 	namespaceAllowed,
 	namespaceAllowedNow,
@@ -20,7 +18,6 @@ import {
 	scopeKindFor,
 	scopeList,
 	scopedNamespaces,
-	streamAllowed,
 	subjectFilterAllowed,
 	subjectNamespace,
 } from './scope';
@@ -68,9 +65,6 @@ describe('not scoped (selector empty)', () => {
 		expect(await scopeItems([1, 2], () => 'x')).toEqual([1, 2]);
 		expect(await subjectFilterAllowed('kubemoot.>')).toBe(true);
 		expect(messageSubjectAllowed('kubemoot.other.thing')).toBe(true);
-		expect(keyNamespaceAllowed('x.y')).toBe(true);
-		expect(streamAllowed('ANY')).toBe(true);
-		expect(kvBucketAllowed('kubemoot_agent_state')).toBe(true);
 		expect(objectAccepter()({ metadata: { namespace: 'x' } })).toBe(true);
 		expect(listNamespace).not.toHaveBeenCalled();
 	});
@@ -270,28 +264,6 @@ describe('scoped', () => {
 			expect(messageSubjectAllowed('kubemoot.quality.team-a.x')).toBe(false);
 			expect(messageSubjectAllowed('not-a-subject')).toBe(false);
 		});
-
-		it('filters KV keys by their leading namespace', async () => {
-			await scopedNamespaces();
-			expect(keyNamespaceAllowed('team-a.agent')).toBe(true);
-			expect(keyNamespaceAllowed('kubemoot.agent')).toBe(false);
-			expect(keyNamespaceAllowed('.x')).toBe(false);
-		});
-
-		it('serves only the discussion stream and the agent-state bucket', () => {
-			expect(streamAllowed('KUBEMOOT_DISCUSS')).toBe(true);
-			expect(streamAllowed('KV_kubemoot_crew_memory')).toBe(false);
-			expect(kvBucketAllowed('kubemoot_agent_state')).toBe(true);
-			expect(kvBucketAllowed('kubemoot_crew_memory')).toBe(false);
-			expect(kvBucketAllowed('made_up_bucket')).toBe(false);
-		});
 	});
 });
 
-describe('key-value buckets', () => {
-	it('serves only the allowlisted bucket, never an arbitrary name', () => {
-		expect(kvBucketAllowed('kubemoot_agent_state')).toBe(true);
-		expect(kvBucketAllowed('kubemoot_crew_memory')).toBe(false);
-		expect(kvBucketAllowed('made_up_bucket')).toBe(false);
-	});
-});
