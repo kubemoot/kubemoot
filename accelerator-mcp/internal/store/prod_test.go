@@ -13,8 +13,8 @@ import (
 	"github.com/kubemoot/kubemoot/operator/pkg/mesh"
 
 	"github.com/kubemoot/kubemoot/accelerator-mcp/internal/engine"
-	"github.com/kubemoot/kubemoot/accelerator-mcp/internal/prodbus"
 	"github.com/kubemoot/kubemoot/accelerator-mcp/internal/store"
+	"github.com/kubemoot/kubemoot/operator/pkg/prodbus"
 )
 
 func acceleratorConn(t *testing.T, pb *prodbus.ProdBus) *nats.Conn {

@@ -13,10 +13,10 @@ import (
 	"github.com/kubemoot/kubemoot/operator/pkg/mesh"
 	"github.com/kubemoot/kubemoot/operator/pkg/natsconn"
 
+	"github.com/kubemoot/kubemoot/operator/pkg/prodbus"
 	"github.com/kubemoot/kubemoot/workspace-access/internal/artifact"
 	"github.com/kubemoot/kubemoot/workspace-access/internal/materializer"
 	"github.com/kubemoot/kubemoot/workspace-access/internal/natsstore"
-	"github.com/kubemoot/kubemoot/workspace-access/internal/prodbus"
 )
 
 var (

@@ -12,8 +12,11 @@ package controller
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"os"
+	"sort"
 	"strings"
 
 	appsv1 "k8s.io/api/apps/v1"
@@ -209,6 +212,9 @@ func (r doorReconciler) reconcileDeployment(ctx context.Context, d door) (*appsv
 	r.GatewayTLS.apply(&desired.Spec.Template.Spec, d.name)
 	applyAccountBroker(&desired.Spec.Template.Spec, d, r.AccountBrokerURL, r.brokerCAFile())
 	if err := r.applyCredentialLease(ctx, d, desired); err != nil {
+		return nil, err
+	}
+	if err := r.annotateDoorCrews(ctx, d, desired); err != nil {
 		return nil, err
 	}
 
@@ -488,4 +494,38 @@ func (r doorReconciler) deleteOwned(ctx context.Context, obj client.Object, key 
 		return err
 	}
 	return nil
+}
+
+// annotationDoorCrews carries a fingerprint of the crews a Moot's door serves on its pod template. The door's NATS user
+// holds a grant for each of those crews and a connection keeps the grants it connected with, so a changed crew list
+// rolls the pod: it then connects with the credential minted for the new list.
+const annotationDoorCrews = "kubemoot.ai/door-crews"
+
+// annotateDoorCrews sets the fingerprint on a Moot door's pod template. A crew's own door serves one crew and needs none.
+func (r doorReconciler) annotateDoorCrews(ctx context.Context, d door, dep *appsv1.Deployment) error {
+	if d.moot == nil {
+		return nil
+	}
+	var crews kubemootv1alpha1.CrewList
+	if err := r.List(ctx, &crews, client.InNamespace(d.namespace)); err != nil {
+		return err
+	}
+	if dep.Spec.Template.Annotations == nil {
+		dep.Spec.Template.Annotations = map[string]string{}
+	}
+	dep.Spec.Template.Annotations[annotationDoorCrews] = doorCrewsFingerprint(crews.Items)
+	return nil
+}
+
+// doorCrewsFingerprint is a short hash of the names of the crews that are not being deleted, in order.
+func doorCrewsFingerprint(crews []kubemootv1alpha1.Crew) string {
+	names := make([]string, 0, len(crews))
+	for i := range crews {
+		if crews[i].DeletionTimestamp.IsZero() {
+			names = append(names, crews[i].Name)
+		}
+	}
+	sort.Strings(names)
+	sum := sha256.Sum256([]byte(strings.Join(names, ",")))
+	return hex.EncodeToString(sum[:])[:16]
 }

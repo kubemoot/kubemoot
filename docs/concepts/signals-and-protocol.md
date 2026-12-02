@@ -742,7 +742,7 @@ from it.
 | Onboarding | `kubemoot.operator.onboarding.deployed`, `.progress`, `.docs-indexed` | `OnboardingDeployed`, `OnboardingProgress`, `OnboardingDocsIndexed` |
 | Discussion stream | `GET /api/v1/discussions/{crew}/{conversationId}/stream` on the gateway | `StreamEvent`, as server-sent events |
 
-The key-value buckets are channels too, addressed as `$KV.<bucket>.<key>`:
+The key-value buckets are channels too, addressed as `$KV.<bucket>.<key>`. A crew's buckets are named `<name>_<crew>` inside its namespace's account, and the conversation owners are one bucket for the namespace, `kubemoot_conversation_owners`:
 `kubemoot_agent_state` (heartbeats), `kubemoot_server_state` and
 `kubemoot_server_tickets` (accelerator capacity and claims), `kubemoot_model_demand`,
 `kubemoot_scheduler_performance` (what the scheduler observed), `kubemoot_latency`,

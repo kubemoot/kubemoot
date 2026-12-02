@@ -30,7 +30,7 @@ obey. See [Why the split matters in a crew](#why-the-split-matters-in-a-crew).
 | Skills or instruction files loaded on demand | `Skill` resources the coordinator selects and injects for the discussion that needs them | Trusted instructions |
 | **Conversational** | | |
 | User messages | The question sent to the crew's discussion gateway | Trusted instructions |
-| Conversation history | The `kubemoot_conversations` bucket; the last 10 turns, expiring after 24 hours of inactivity (defaults) | Your earlier turns are trusted instructions; the crew's earlier answers are untrusted data |
+| Conversation history | The `kubemoot_conversations_<crew>` bucket; the last 10 turns, expiring after 24 hours of inactivity (defaults) | Your earlier turns are trusted instructions; the crew's earlier answers are untrusted data |
 | Conversation compaction | Not yet. Proposed: an adopted agent harness that compacts long conversations, rather than growing Kubemoot's own runtime | Not applicable |
 | **Retrieved** | | |
 | RAG | `RAGSource` documents, indexed into a vector store. Searched per question when named in `spec.ragSources`, or on demand when the agent lists `<source>_search` in `spec.enabledTools` | Untrusted data |
@@ -99,7 +99,7 @@ in front of the discussion so the question is read in context.
 
 The history is bounded and durable. It keeps the most recent turns (ten by default),
 expires after a period of inactivity (a day by default), and is stored in the NATS KV
-bucket `kubemoot_conversations` under the key `conv.<namespace>.<crew>.<conversationId>`,
+bucket `kubemoot_conversations_<crew>` under the key `conv.<namespace>.<crew>.<conversationId>`,
 so a session survives a coordinator restart and two crews that receive the same
 `conversationId` never share history. Supplying the same `conversationId` continues a
 conversation; omitting it starts a new one. Old turns drop off the end. Kubemoot does

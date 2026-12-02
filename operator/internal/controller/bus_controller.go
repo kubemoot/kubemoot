@@ -231,7 +231,9 @@ func (r *BusReconciler) ensureMootDoorCreds(ctx context.Context, ns string, crew
 	moot *kubemootv1alpha1.Moot) error {
 	names := make([]string, 0, len(crews))
 	for i := range crews {
-		names = append(names, crews[i].Name)
+		if crews[i].DeletionTimestamp.IsZero() {
+			names = append(names, crews[i].Name)
+		}
 	}
 	_, err := r.Bus.EnsureCreds(ctx, MootDoorUser(ns, names, moot))
 	return err

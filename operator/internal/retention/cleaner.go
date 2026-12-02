@@ -25,9 +25,6 @@ import (
 // a crew's data lives in: each crew's own, in its namespace's account.
 func ConversationsBucket(crew string) string { return bus.ConversationsBucket(crew) }
 
-// ConversationOwnersBucket is the namespace's bucket of conversation owner records.
-const ConversationOwnersBucket = bus.ConversationOwnersBucket
-
 // MemoryBucket is the crew's memory bucket.
 func MemoryBucket(crew string) string { return crewmemory.BucketOf(crew) }
 
@@ -70,8 +67,9 @@ type Cleaner struct {
 	Store  Store
 	Stores func(namespace string) Store
 	// Crews names the crews of a namespace, whose conversation histories decide when an owner record
-	// is orphaned. Nil counts the crew being cleaned only.
-	Crews func(namespace string) []string
+	// is orphaned. Nil counts the crew being cleaned only. An error skips the owner records of the run: a
+	// record is never freed on a partial list.
+	Crews func(namespace string) ([]string, error)
 	Now   func() time.Time
 }
 
@@ -147,7 +145,11 @@ func (c *Cleaner) expireOrphanOwners(scope crewscope.Scope, cutoff time.Time) (i
 	namespace := scope.Namespace
 	crews := []string{scope.Crew}
 	if c.Crews != nil {
-		crews = append(crews, c.Crews(namespace)...)
+		others, err := c.Crews(namespace)
+		if err != nil {
+			return 0, fmt.Errorf("list the crews of %s: %w", namespace, err)
+		}
+		crews = append(crews, others...)
 	}
 	held := map[string]struct{}{}
 	seen := map[string]struct{}{}
@@ -168,7 +170,7 @@ func (c *Cleaner) expireOrphanOwners(scope crewscope.Scope, cutoff time.Time) (i
 		}
 	}
 	prefix := bus.ConversationOwnerPrefix(namespace)
-	return c.expireKVWhere(ConversationOwnersBucket, prefix, func(e KVEntry) bool {
+	return c.expireKVWhere(bus.ConversationOwnersBucket, prefix, func(e KVEntry) bool {
 		_, hasHistory := held[strings.TrimPrefix(e.Key, prefix)]
 		return !hasHistory && e.Written.Before(cutoff)
 	})

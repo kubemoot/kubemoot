@@ -260,11 +260,11 @@ export interface ConversationErasure {
 	threads?: string[];
 	deleted: {
 		/**
-		 * Conversation history entries removed from kubemoot_conversations: 1, or 0 when there was none.
+		 * Conversation history entries removed from kubemoot_conversations_<crew>: 1, or 0 when there was none.
 		 */
 		history: number;
 		/**
-		 * Owner records removed from kubemoot_conversations: 1, or 0 when there was none.
+		 * Owner records removed from kubemoot_conversation_owners: 1, or 0 when there was none.
 		 */
 		owner: number;
 		/**
@@ -326,7 +326,7 @@ export interface ConversationEvent {
 	at?: string;
 }
 /**
- * The turns of a conversation, in the kubemoot_conversations bucket, key conv.<namespace>.<crew>.<conversationId>. The coordinator gives earlier turns to the agents as context.
+ * The turns of a conversation, in the crew's kubemoot_conversations_<crew> bucket, key conv.<namespace>.<crew>.<conversationId>. The coordinator gives earlier turns to the agents as context.
  *
  * This interface was referenced by `KubemootBus`'s JSON-Schema
  * via the `definition` "conversation-history".
@@ -407,7 +407,7 @@ export interface ConversationSummary {
 	owner?: string;
 }
 /**
- * Who owns a conversation, in the kubemoot_conversations bucket, key own.<namespace>.<crew>.<conversationId>. The discussion gateway writes it when it accepts the first question of a conversation on a crew that verifies callers, and rewrites it with every later question so it lives exactly as long as the conversation's history. It holds the principal's pseudonymous id only, never a subject or a token. A conversation with no record is owned by no one: only an operator may read it.
+ * Who owns a conversation, in the namespace's kubemoot_conversation_owners bucket, key own.<namespace>.<conversationId>. The discussion gateway writes it when it accepts the first question of a conversation on a crew that verifies callers, and rewrites it with every later question so it lives exactly as long as the conversation's history. It holds the principal's pseudonymous id only, never a subject or a token. A conversation with no record is owned by no one: only an operator may read it.
  *
  * This interface was referenced by `KubemootBus`'s JSON-Schema
  * via the `definition` "conversation-owner".

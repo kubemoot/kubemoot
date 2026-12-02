@@ -161,17 +161,17 @@ func crewScopes(c client.Reader) func(context.Context) ([]crewscope.Scope, error
 
 // crewNamesOf lists the names of a namespace's standing crews, for the retention cleanup's check of which
 // conversations a crew of the namespace still holds.
-func crewNamesOf(c client.Reader) func(string) []string {
-	return func(namespace string) []string {
+func crewNamesOf(c client.Reader) func(string) ([]string, error) {
+	return func(namespace string) ([]string, error) {
 		var list kubemootv1alpha1.CrewList
 		if err := c.List(context.Background(), &list, client.InNamespace(namespace)); err != nil {
-			return nil
+			return nil, err
 		}
 		out := make([]string, 0, len(list.Items))
 		for i := range list.Items {
 			out = append(out, list.Items[i].Name)
 		}
-		return out
+		return out, nil
 	}
 }
 

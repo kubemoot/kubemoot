@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kubemoot/kubemoot/operator/pkg/bus"
 	"github.com/kubemoot/kubemoot/operator/pkg/crewscope"
 )
 
@@ -31,7 +32,10 @@ type fakeStore struct {
 }
 
 // testCrew is the crew the cleanup tests clean.
-const testCrew = "crew"
+const (
+	testCrew = "crew"
+	ownOld   = "own.ns.old"
+)
 
 func newFakeStore() *fakeStore {
 	return &fakeStore{kv: map[string][]KVEntry{}, messages: map[string][]time.Time{}, failKV: map[string]error{}, deleted: map[string][]string{}}
@@ -223,8 +227,8 @@ func TestCleanKeepsGoingAfterAFailureAndReportsIt(t *testing.T) {
 // its conversation, and only the namespace's own records are touched.
 func TestCleanRemovesExpiredOwnerRecordsOfTheNamespaceOnly(t *testing.T) {
 	s := newFakeStore()
-	s.kv[ConversationOwnersBucket] = []KVEntry{
-		{"own.ns.old", ago(31 * day)},
+	s.kv[bus.ConversationOwnersBucket] = []KVEntry{
+		{ownOld, ago(31 * day)},
 		{"own.ns.new", ago(day)},
 		{"own.ns2.old", ago(400 * day)},
 	}
@@ -236,7 +240,7 @@ func TestCleanRemovesExpiredOwnerRecordsOfTheNamespaceOnly(t *testing.T) {
 		t.Errorf("an owner record is not a conversation: counted %d", got.Conversations)
 	}
 	want := "own.ns.new,own.ns2.old"
-	if g := strings.Join(s.keys(ConversationOwnersBucket), ","); g != want {
+	if g := strings.Join(s.keys(bus.ConversationOwnersBucket), ","); g != want {
 		t.Errorf("left %s, want %s", g, want)
 	}
 }
@@ -246,7 +250,7 @@ func TestCleanRemovesExpiredOwnerRecordsOfTheNamespaceOnly(t *testing.T) {
 // crew's history is under, which would let another person claim the conversation.
 func TestCleanKeepsAnOwnerRecordWhileAnyCrewHoldsTheConversation(t *testing.T) {
 	s := newFakeStore()
-	s.kv[ConversationOwnersBucket] = []KVEntry{
+	s.kv[bus.ConversationOwnersBucket] = []KVEntry{
 		{"own.ns.shared", ago(400 * day)},
 		{"own.ns.alone", ago(400 * day)},
 	}
@@ -255,7 +259,7 @@ func TestCleanKeepsAnOwnerRecordWhileAnyCrewHoldsTheConversation(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := "own.ns.shared"
-	if g := strings.Join(s.keys(ConversationOwnersBucket), ","); g != want {
+	if g := strings.Join(s.keys(bus.ConversationOwnersBucket), ","); g != want {
 		t.Errorf("left %s, want %s", g, want)
 	}
 }
@@ -264,7 +268,7 @@ func TestCleanKeepsAnOwnerRecordWhileAnyCrewHoldsTheConversation(t *testing.T) {
 func TestCleanReadsEveryCrewsHistoryBeforeFreeingAnOwnerRecord(t *testing.T) {
 	s := newFakeStore()
 	c := cleaner(s)
-	c.Crews = func(namespace string) []string { return []string{"crew", "other"} }
+	c.Crews = func(namespace string) ([]string, error) { return []string{"crew", "other"}, nil }
 	if _, err := c.Run(scope, Policy{Conversations: 30 * day}); err != nil {
 		t.Fatal(err)
 	}
@@ -274,5 +278,19 @@ func TestCleanReadsEveryCrewsHistoryBeforeFreeingAnOwnerRecord(t *testing.T) {
 	}
 	if !other {
 		t.Errorf("the sibling crew's conversation bucket was not read: %v", s.listed)
+	}
+}
+
+// When the crews cannot be listed, no owner record is freed, whatever its age.
+func TestCleanKeepsOwnerRecordsWhenTheCrewsCannotBeListed(t *testing.T) {
+	s := newFakeStore()
+	s.kv[bus.ConversationOwnersBucket] = []KVEntry{{ownOld, ago(400 * day)}}
+	c := cleaner(s)
+	c.Crews = func(string) ([]string, error) { return nil, errors.New("api down") }
+	if _, err := c.Run(scope, Policy{Conversations: 30 * day}); err == nil {
+		t.Error("the failure is reported")
+	}
+	if g := strings.Join(s.keys(bus.ConversationOwnersBucket), ","); g != ownOld {
+		t.Errorf("left %s, want the record kept", g)
 	}
 }
