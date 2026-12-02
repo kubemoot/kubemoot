@@ -199,7 +199,8 @@ spec:
             {{- end }}
             {{- end }}
             {{- if .Values.mootStore.enabled }}
-            # A crew that retires has its facts moved to the Moot's memory in the Moot store.
+            # The operator calls the Moot store for crews' memory: a crew that retires has its facts moved to the
+            # Moot's memory, a memory export reads it, and the agents and the door are given its address.
             - name: MOOT_STORE_URL
               value: http://{{ include "kubemoot-operator.fullname" . }}-moot-store.{{ .Release.Namespace }}.svc:8080
             - name: MOOT_STORE_NAMESPACE

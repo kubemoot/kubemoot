@@ -10,7 +10,7 @@ Kubemoot keeps no one's data longer than its crews' retention policies say, and 
 
 Two things decide how long data lives:
 
-- **A crew's retention policy** for the data that belongs to a crew: its conversations, its working memory, its discussion messages. It is part of the Crew (`spec.retention`, see [the Crew reference](../reference/crew.md#retention)). The operator runs a cleanup for each crew on the crew's schedule and removes what has expired, by the crew's key prefix, from the shared stores.
+- **A crew's retention policy** for the data that belongs to a crew: its conversations and its discussion messages. Memory is not among them: the Moot store keeps and expires it. It is part of the Crew (`spec.retention`, see [the Crew reference](../reference/crew.md#retention)). The operator runs a cleanup for each crew on the crew's schedule and removes what has expired, by the crew's key prefix, from the shared stores.
 - **The install's limits** on each shared store: an age, a size, or both. They are set once when the chart's bootstrap job runs, and the job brings an existing store to them on every upgrade. A store whose limit is lower than a crew's policy wins: the policy can shorten what a store keeps, never extend it past its own limit.
 
 A crew that declares nothing still has the defaults the Crew schema carries. Read them from the cluster, not from this page: `kubectl explain crew.spec.retention`.
@@ -21,7 +21,7 @@ A crew that declares nothing still has the defaults the Crew schema carries. Rea
 |------|-------|----------------------|------------|
 | Conversations (earlier turns) | KV `kubemoot_conversations_<crew>`, key `conv.<namespace>.<crew>.<id>` | the crew: `retention.conversations.window` and `retention.purgeUnused`; the bucket's own expiry is only a backstop at the longest window a crew may declare | yes |
 | Conversation owners | KV `kubemoot_conversation_owners` (one bucket for the namespace), key `own.<namespace>.<id>`, only on a crew that verifies callers | the crew, with its conversations: removed by the same cleanup and window once no crew of the namespace holds the history; holds the owner's pseudonymous id only | yes |
-| Crew memory (facts) | KV `kubemoot_crew_memory_<crew>`, key `<namespace>.<crew>.<topic>.<key>` | the crew: `retention.memory.purgeUnused`, which may be `never`; the bucket has no expiry | yes, plus `memory.maxFacts` per crew |
+| Crew memory (facts) | The [Moot store](../../reference/moot-store/), by scope (the Moot's, a crew's, a person's) | the store: a Moot or crew fact expires `factTTL` after it was last used, a person's `personFactRetention` after it was last written; `retention.memory.purgeUnused` and `memory.maxFacts` are no longer read | yes, the store's `maxFacts` and `maxPersonFacts` per scope |
 | Discussion messages | stream `KUBEMOOT_DISCUSS`, subject `kubemoot.discuss.<namespace>.<crew>.>` | the stream's age (chart `nats.streams.discuss`), and the crew may shorten it with `retention.other.window` | yes |
 | Coordinator logs | stream `KUBEMOOT_COORDINATOR` | the stream's age; `retention.other.window` may shorten it | yes |
 | Queued questions | stream `KUBEMOOT_REQUEST` | the stream's age; `retention.other.window` may shorten it | yes |
@@ -41,7 +41,7 @@ The bootstrap job removes the legacy `kubemoot_pinned_threads` bucket if it exis
 
 ## Upgrading
 
-A crew's retention policy takes effect on upgrade. A crew that declared nothing takes the schema defaults, which keep an unused fact for a shorter time than the fact age earlier releases applied, so facts a crew has not used for longer than its policy allows are removed at the first cleanup. A crew that set `memory.ttlDays` keeps that value (the field is deprecated). To keep memory longer, set `retention.memory.purgeUnused` on the Crew before upgrading. The shared stores are brought to their declared limits by the bootstrap job in the same upgrade.
+A crew's retention policy takes effect on upgrade. A crew that declared nothing takes the schema defaults for its conversations and messages. Memory is the exception: it moved to the Moot store in 0.98, which applies its own settings (`factTTL`, `personFactRetention`), and the earlier `kubemoot_crew_memory_<crew>` buckets are not migrated. A crew starts with empty memory in the store.
 
 ## Seeing what the cleanup did
 
