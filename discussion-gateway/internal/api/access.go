@@ -4,10 +4,13 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"time"
 
 	"github.com/kubemoot/kubemoot/operator/pkg/bus"
 	operatorscope "github.com/kubemoot/kubemoot/operator/pkg/crewscope"
 	"github.com/kubemoot/kubemoot/operator/pkg/identity"
+
+	"github.com/kubemoot/kubemoot/discussion-gateway/internal/grants"
 )
 
 var (
@@ -168,6 +171,10 @@ func refuse(w http.ResponseWriter, err error) {
 // callerOf is the caller the guard verified for r, or the anonymous caller.
 func callerOf(r *http.Request) identity.Caller { return identity.CallerFrom(r.Context()) }
 
+// turnDeadline is how long a turn may run, and so how long the assertion for it lasts: the same
+// ceiling the turn's credential grant has, which the identity package's verifier cap equals.
+const turnDeadline = grants.MaxLifetime
+
 // assertionFor is the door's signed statement that p is the person the turn of conversationID is
 // for: empty for a caller that is not a person (anonymous, or an id that cannot name a person
 // scope), when the door signs none, or when signing fails, which leaves the turn without person
@@ -176,7 +183,7 @@ func (h *Handler) assertionFor(p bus.Principal, conversationID string) string {
 	if h.persons == nil || p.Kind == bus.PrincipalKindAnonymous || !operatorscope.ValidPersonID(p.ID) {
 		return ""
 	}
-	token, err := h.persons.Assert(p.ID, conversationID)
+	token, err := h.persons.Assert(p.ID, conversationID, time.Now().Add(turnDeadline))
 	if err != nil {
 		handlerLog.Error(err, "Could not sign the person assertion; the turn has no person memory")
 		return ""

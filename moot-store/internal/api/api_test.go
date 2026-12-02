@@ -95,7 +95,7 @@ type fixture struct {
 // asserting makes the next requests carry the door's assertion for who.
 func (f *fixture) asserting(who string) {
 	f.t.Helper()
-	tok, err := f.signer.Assert(who, "conv-1")
+	tok, err := f.signer.Assert(who, "conv-1", time.Now().Add(time.Hour))
 	if err != nil {
 		f.t.Fatal(err)
 	}

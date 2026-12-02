@@ -39,7 +39,7 @@ func write(t *testing.T, path, content string, at time.Time) {
 
 func accepts(t *testing.T, v *identity.PersonVerifier, s *identity.PersonSigner) bool {
 	t.Helper()
-	tok, err := s.Assert(testPerson, "c1")
+	tok, err := s.Assert(testPerson, "c1", time.Now().Add(time.Hour))
 	if err != nil {
 		t.Fatal(err)
 	}
