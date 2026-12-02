@@ -67,8 +67,8 @@ class RequestQueueConsumerTest {
 
     @Test
     void filterSubjectIncludesNamespaceAndCrew() {
-        assertEquals("kubemoot.request.ns-a.homelab-pilot", CrewScope.of("ns-a", "homelab-pilot").requestSubject());
-        assertEquals("kubemoot.request.ns-b.hello", CrewScope.of("ns-b", "hello").requestSubject());
+        assertEquals("kubemoot.request.ns-a.homelab-pilot.q", CrewScope.of("ns-a", "homelab-pilot").requestSubject());
+        assertEquals("kubemoot.request.ns-b.hello.q", CrewScope.of("ns-b", "hello").requestSubject());
     }
 
     @Test
@@ -89,54 +89,61 @@ class RequestQueueConsumerTest {
         assertTrue(request.useTools());
     }
 
-    // resetConsumerIfPresent — guards the queue against the recurring wedge where
-    // a previous coordinator pod died with a message in ack-pending state. With
-    // maxAckPending=1 that blocks redeliveries until ackWait (now bounded to 10m,
-    // was 30m); the reset clears the consumer position so the new pod starts fresh.
+    // The coordinator binds the durable pull consumer the operator made; it creates and deletes nothing.
 
     @Test
-    void resetConsumerIfPresentDeletesExistingConsumer() throws Exception {
-        JetStreamManagement jsm = mock(JetStreamManagement.class);
-        when(jsm.deleteConsumer("KUBEMOOT_REQUEST", "request-homelab-pilot")).thenReturn(true);
+    void theRequestConsumerIsBoundByStreamAndNameNeverCreated() throws Exception {
+        var provider = mock(NatsConnectionProvider.class);
+        var conn = mock(io.nats.client.Connection.class);
+        var js = mock(io.nats.client.JetStream.class);
+        var sub = mock(io.nats.client.JetStreamSubscription.class);
+        when(provider.getConnection()).thenReturn(conn);
+        when(provider.scope()).thenReturn(CrewScope.of("ns-a", "crew-x"));
+        when(conn.jetStream()).thenReturn(js);
+        var opts = org.mockito.ArgumentCaptor.forClass(io.nats.client.PullSubscribeOptions.class);
+        when(js.subscribe(org.mockito.ArgumentMatchers.isNull(), opts.capture())).thenReturn(sub);
 
-        RequestQueueConsumer.resetConsumerIfPresent(jsm, "KUBEMOOT_REQUEST", "request-homelab-pilot");
+        var consumer = new RequestQueueConsumer(provider, mock(DiscussionOrchestrator.class), props());
 
-        verify(jsm, times(1)).deleteConsumer("KUBEMOOT_REQUEST", "request-homelab-pilot");
+        assertEquals(sub, consumer.createSubscription());
+        assertEquals("KUBEMOOT_REQUEST_crew-x", opts.getValue().getStream());
+        assertEquals("request-ns-a-crew-x", opts.getValue().getName());
+        assertTrue(opts.getValue().isBind());
+        org.mockito.Mockito.verify(conn, org.mockito.Mockito.never()).jetStreamManagement();
     }
 
     @Test
-    void resetConsumerIfPresentSilentOnNotFound() throws Exception {
-        JetStreamManagement jsm = mock(JetStreamManagement.class);
-        JetStreamApiException notFound = mock(JetStreamApiException.class);
-        when(notFound.getApiErrorCode()).thenReturn(10014);
-        when(jsm.deleteConsumer(anyString(), anyString())).thenThrow(notFound);
+    void aConsumerThatIsNotThereYetMeansNoSubscriptionSoTheLoopWaitsAndAsksAgain() throws Exception {
+        var provider = mock(NatsConnectionProvider.class);
+        var conn = mock(io.nats.client.Connection.class);
+        var js = mock(io.nats.client.JetStream.class);
+        when(provider.getConnection()).thenReturn(conn);
+        when(provider.scope()).thenReturn(CrewScope.of("ns-a", "crew-x"));
+        when(conn.jetStream()).thenReturn(js);
+        when(js.subscribe(org.mockito.ArgumentMatchers.isNull(), org.mockito.ArgumentMatchers.any(
+                io.nats.client.PullSubscribeOptions.class))).thenThrow(new IOException("consumer not found"));
 
-        // Should not propagate — first-time startup is the expected case
-        assertDoesNotThrow(() ->
-                RequestQueueConsumer.resetConsumerIfPresent(jsm, "KUBEMOOT_REQUEST", "request-new-crew"));
+        var consumer = new RequestQueueConsumer(provider, mock(DiscussionOrchestrator.class), props());
+
+        org.junit.jupiter.api.Assertions.assertNull(consumer.createSubscription());
+        org.mockito.Mockito.verify(conn, org.mockito.Mockito.never()).jetStreamManagement();
     }
 
     @Test
-    void resetConsumerIfPresentSwallowsUnexpectedApiException() throws Exception {
-        JetStreamManagement jsm = mock(JetStreamManagement.class);
-        JetStreamApiException other = mock(JetStreamApiException.class);
-        when(other.getApiErrorCode()).thenReturn(10003); // arbitrary non-10014 code
-        when(other.getMessage()).thenReturn("forbidden");
-        when(jsm.deleteConsumer(anyString(), anyString())).thenThrow(other);
-
-        // Failure path: do not propagate. The subsequent subscribe will surface
-        // any real connectivity issue with a clearer error.
-        assertDoesNotThrow(() ->
-                RequestQueueConsumer.resetConsumerIfPresent(jsm, "KUBEMOOT_REQUEST", "request-x"));
+    void noConnectionMeansNoSubscription() {
+        var provider = mock(NatsConnectionProvider.class);
+        var consumer = new RequestQueueConsumer(provider, mock(DiscussionOrchestrator.class), props());
+        org.junit.jupiter.api.Assertions.assertNull(consumer.createSubscription());
     }
 
-    @Test
-    void resetConsumerIfPresentSwallowsIOException() throws Exception {
-        JetStreamManagement jsm = mock(JetStreamManagement.class);
-        when(jsm.deleteConsumer(anyString(), anyString())).thenThrow(new IOException("connection reset"));
-
-        assertDoesNotThrow(() ->
-                RequestQueueConsumer.resetConsumerIfPresent(jsm, "KUBEMOOT_REQUEST", "request-x"));
+    private static ai.kubemoot.agent.config.AgentProperties props() {
+        var props = mock(ai.kubemoot.agent.config.AgentProperties.class);
+        var discuss = mock(ai.kubemoot.agent.config.AgentProperties.Discuss.class);
+        when(discuss.coordinator()).thenReturn(true);
+        when(props.discuss()).thenReturn(discuss);
+        when(props.crew()).thenReturn(java.util.Optional.of("crew-x"));
+        when(props.defaultTimeZone()).thenReturn(java.util.Optional.empty());
+        return props;
     }
 
     // --- Ack reliability + poison handling (Discussion Request Pump Can Wedge a Crew) ---

@@ -152,6 +152,9 @@ public class OnboardingSubscriber {
     private void subscribeBroadcast(Dispatcher dispatcher, CrewScope scope) {
         String broadcastSubject = scope.channelWildcard("broadcast");
         dispatcher.subscribe(broadcastSubject, msg -> {
+            if (!ProvenanceCheck.acceptCore(msg, "Onboarding broadcast")) {
+                return;
+            }
             try {
                 handleMessage(msg.getSubject(), new String(msg.getData()));
             } catch (Exception e) {
@@ -164,6 +167,9 @@ public class OnboardingSubscriber {
         for (String channel : channels) {
             String subject = scope.channelWildcard(channel);
             dispatcher.subscribe(subject, msg -> {
+                if (!ProvenanceCheck.acceptCore(msg, "Onboarding channel")) {
+                    return;
+                }
                 try {
                     handleMessage(msg.getSubject(), new String(msg.getData()));
                 } catch (Exception e) {

@@ -5,8 +5,6 @@ import io.nats.client.Connection;
 import io.nats.client.ObjectStore;
 import io.nats.client.JetStreamApiException;
 import io.nats.client.api.ObjectInfo;
-import io.nats.client.api.ObjectStoreConfiguration;
-import io.nats.client.api.StorageType;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Collection;
@@ -16,9 +14,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Shared naming + lifecycle helpers for discussion artifacts in the NATS Object
- * Store. This is the single source of truth for the bucket name and the
- * thread-scoped key schema, so the producer ({@link NatsCallArtifactStore})
+ * Naming and clean-up helpers for discussion artifacts in the NATS Object
+ * Store. This is the single source of truth for the thread-scoped key schema, so the producer ({@link NatsCallArtifactStore})
  * and the GC reaper (eviction in {@link DiscussionOrchestrator}) agree byte-for-byte
  * on where an object lives. A drift between the written key and the delete prefix would
  * silently leak artifacts, which is exactly the divergent-duplication class this
@@ -26,50 +23,12 @@ import org.slf4j.LoggerFactory;
  */
 final class DiscussionArtifacts {
 
-    /** The workspace bucket: the one every writer stores into. */
-    static final String WORKSPACE_BUCKET = "kubemoot_workspace";
-
-    /**
-     * The bucket the workspace was stored in before it had its name. Nothing writes to it; readers and
-     * clean-up still look in it so a discussion that spans the move keeps its calls until the bucket's
-     * TTL drains it.
-     */
-    static final String LEGACY_BUCKET = "kubemoot_discussion_artifacts";
-
-    /** The buckets a reader looks in, in order: the workspace bucket, then the one it replaced. */
-    static final List<String> READ_BUCKETS = List.of(WORKSPACE_BUCKET, LEGACY_BUCKET);
-
     private static final Logger log = LoggerFactory.getLogger(DiscussionArtifacts.class);
-
-    /** JetStream API error code for "stream name already in use": the bucket already exists. */
-    private static final int JSAPI_STREAM_NAME_IN_USE = 10058;
-
-    /** How long an object lives: the bucket's TTL, which bounds anything thread-end clean-up misses. */
-    static final Duration TTL = Duration.ofHours(48);
 
     private DiscussionArtifacts() {
     }
 
-    /**
-     * Create the workspace bucket, with its TTL, if it does not exist. Only a writer creates it: a
-     * reader that created it would leave it without the TTL. create() is called unconditionally (no
-     * check-then-create race); an "already in use" error from a concurrent or earlier create
-     * is benign and ignored.
-     */
-    static void ensureBucket(Connection conn) throws Exception {
-        try {
-            conn.objectStoreManagement().create(ObjectStoreConfiguration.builder(WORKSPACE_BUCKET)
-                    .ttl(TTL)
-                    .storageType(StorageType.File)
-                    .build());
-        } catch (JetStreamApiException e) {
-            if (e.getApiErrorCode() != JSAPI_STREAM_NAME_IN_USE) {
-                throw e;
-            }
-        }
-    }
-
-    /** The store and the info of an object found in one of the {@link #READ_BUCKETS}. */
+    /** The store and the info of an object found in the crew's workspace. */
     record Held(ObjectStore store, ObjectInfo info) {
     }
 
@@ -94,23 +53,22 @@ final class DiscussionArtifacts {
     }
 
     /**
-     * The first {@link #READ_BUCKETS} bucket that holds a live object under {@code key}, with its info,
-     * or null when none does. A bucket that does not exist yet is skipped; any other failure is thrown.
+     * The workspace store of {@code bucket} and the info of the live object under {@code key}, or null when
+     * the bucket holds none. The bucket is the crew's own ({@link CrewScope#workspaceBucket()}); the operator
+     * creates it, so one that does not exist yet reads as empty and any other failure is thrown.
      */
-    static Held storeHolding(Connection conn, String key) throws Exception {
-        for (String bucket : READ_BUCKETS) {
-            try {
-                ObjectStore store = conn.objectStore(bucket);
-                ObjectInfo info = store == null ? null : store.getInfo(key);
-                if (info != null && !info.isDeleted()) {
-                    return new Held(store, info);
-                }
-            } catch (Exception e) {
-                if (!isBucketMissing(e)) {
-                    throw e;
-                }
-                log.debug("{} does not exist yet", bucket);
+    static Held storeHolding(Connection conn, String bucket, String key) throws Exception {
+        try {
+            ObjectStore store = conn.objectStore(bucket);
+            ObjectInfo info = store == null ? null : store.getInfo(key);
+            if (info != null && !info.isDeleted()) {
+                return new Held(store, info);
             }
+        } catch (Exception e) {
+            if (!isBucketMissing(e)) {
+                throw e;
+            }
+            log.debug("{} does not exist yet", bucket);
         }
         return null;
     }
@@ -165,7 +123,7 @@ final class DiscussionArtifacts {
         }
         List<String> prefixes = threadIds.stream().map(t -> threadPrefix(scope, t)).toList();
         try {
-            int deleted = filterAndDelete(conn, info ->
+            int deleted = filterAndDelete(conn, scope.workspaceBucket(), info ->
                     !info.isDeleted() && prefixes.stream().anyMatch(info.getObjectName()::startsWith));
             if (deleted > 0) {
                 log.info("GC: deleted {} artifact(s) for {} closed thread(s)", deleted, threadIds.size());
@@ -181,13 +139,12 @@ final class DiscussionArtifacts {
     /**
      * Orphan reaper (GC Layer 3): repairs leaks the lifecycle delete missed (a failed
      * prefix-delete, or a coordinator crash that left a thread's artifacts behind).
-     * Scoped to one namespace and crew: only objects under {@code {ns}/{crew}/} are
-     * considered, so one crew's reaper never touches another crew's artifacts in the
-     * shared bucket, including a same-named crew in another namespace. An
+     * Scoped to one namespace and crew: only objects under {@code {ns}/{crew}/} in the crew's own
+     * bucket are considered. An
      * object is reaped only when BOTH its thread is no longer live ({@code threadLive}
      * is the coordinator's in-memory thread set) AND it is older than {@code grace} -
      * the generous grace window means a live discussion's artifacts are never at risk.
-     * The 48h bucket TTL still bounds anything this misses. Best-effort; failures are
+     * The bucket's TTL (set by the operator) still bounds anything this misses. Best-effort; failures are
      * logged and swallowed. {@code now} is injected for deterministic testing.
      */
     static int reapOrphans(Connection conn, CrewScope scope, Predicate<String> threadLive,
@@ -198,7 +155,7 @@ final class DiscussionArtifacts {
         String scopePrefix = scope.artifactKeyPrefix();
         Instant cutoff = now.minus(grace);
         try {
-            int reaped = filterAndDelete(conn, info ->
+            int reaped = filterAndDelete(conn, scope.workspaceBucket(), info ->
                     isReapableOrphan(info, scopePrefix, threadLive, cutoff));
             if (reaped > 0) {
                 log.info("GC: reaped {} orphan artifact(s) under {} (no live thread, age > grace)",
@@ -218,18 +175,8 @@ final class DiscussionArtifacts {
      * A {@code getList()} failure propagates to the caller (which logs + returns 0), but
      * a single object's {@code delete()} failure is logged and skipped so one corrupt or
      * locked object never aborts the rest of the pass - best-effort per object, not
-     * per pass. Returns the number actually deleted.
+     * per pass. Returns the number actually deleted. The workspace bucket may not exist yet.
      */
-    private static int filterAndDelete(Connection conn, Predicate<ObjectInfo> shouldDelete)
-            throws Exception {
-        int deleted = 0;
-        for (String bucket : READ_BUCKETS) {
-            deleted += filterAndDelete(conn, bucket, shouldDelete);
-        }
-        return deleted;
-    }
-
-    /** One bucket's share of {@link #filterAndDelete(Connection, Predicate)}; the workspace bucket may not exist yet. */
     private static int filterAndDelete(Connection conn, String bucket, Predicate<ObjectInfo> shouldDelete)
             throws Exception {
         // The client binds a bucket lazily: a missing bucket can surface from objectStore() or from the
@@ -241,7 +188,7 @@ final class DiscussionArtifacts {
             infos = store == null ? List.of() : store.getList();
         } catch (Exception e) {
             if (isBucketMissing(e)) {
-                return 0; // no writer has created it
+                return 0; // the operator has not created it yet
             }
             throw e;
         }

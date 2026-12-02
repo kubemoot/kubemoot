@@ -1195,6 +1195,42 @@ class ServerSelectorTest {
         assertEquals("NATS unavailable", sel.lastReadError().orElseThrow());
     }
 
+    private static com.fasterxml.jackson.databind.JsonNode doc(String json) throws Exception {
+        return new com.fasterxml.jackson.databind.ObjectMapper().readTree(json);
+    }
+
+    @Test
+    void aStateSourceReplacesTheBucket_andNeverTouchesNats() throws Exception {
+        var nats = org.mockito.Mockito.mock(ai.kubemoot.agent.nats.NatsLink.class);
+        var sel = new ServerSelector(nats, new com.fasterxml.jackson.databind.ObjectMapper(), null, null, null);
+        sel.useStateDocuments(() -> List.of(
+                doc("{\"name\":\"rig0\",\"endpoint\":\"http://rig0\",\"ready\":true}"),
+                doc("{\"name\":\"ghost\",\"endpoint\":\"http://g\",\"ready\":true,"
+                        + "\"lastProbedAt\":\"2020-01-01T00:00:00Z\"}")));
+        assertEquals(List.of("rig0"), sel.readState().stream().map(ServerState::name).toList());
+        assertEquals(1, sel.readStateDocuments().size(), "a stale document is not handed on");
+        assertTrue(sel.lastReadError().isEmpty());
+        org.mockito.Mockito.verifyNoInteractions(nats);
+    }
+
+    @Test
+    void aStateSourceThatFailsLeavesNoStateAndSaysWhy() {
+        var sel = new ServerSelector(null, new com.fasterxml.jackson.databind.ObjectMapper(), null, null, null);
+        sel.useStateDocuments(() -> {
+            throw new java.io.IOException("service answered 503");
+        });
+        assertTrue(sel.readState().isEmpty());
+        assertTrue(sel.readStateDocuments().isEmpty());
+        assertTrue(sel.lastReadError().orElseThrow().contains("503"));
+    }
+
+    @Test
+    void statesFromSkipsADocumentItCannotRead() throws Exception {
+        var states = ServerSelector.statesFrom(List.of(doc("{\"name\":\"a\",\"endpoint\":\"http://a\"}"),
+                doc("\"not an object\""), doc("[]")));
+        assertEquals(1, states.stream().filter(s -> s.name().equals("a")).count());
+    }
+
     /** A server that has not downloaded the model cannot load it: the engine answers 404. */
     @Test
     void rankCandidates_skipsAServerWithoutTheModel() {

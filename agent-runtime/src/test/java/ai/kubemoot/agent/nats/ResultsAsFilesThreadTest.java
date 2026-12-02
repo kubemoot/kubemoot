@@ -29,7 +29,7 @@ class ResultsAsFilesThreadTest extends CoordinatorThreadTestBase {
 
     private static final String THREAD = "t-files";
     private static final String DIR = "ns/crew/" + THREAD + "/k8s-workloads/";
-    private static final String BUCKET = "kubemoot_discussion_artifacts";
+    private static final String BUCKET = "kubemoot_workspace_crew";
     private static final String SECRET_ROW = "UNIQUE-ROW-ONLY-IN-THE-FILE";
 
     private final Map<String, String> stored = new LinkedHashMap<>();

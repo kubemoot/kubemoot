@@ -97,7 +97,7 @@ class CoordinatorLeaseTest extends CoordinatorThreadTestBase {
             @Override
             public List<BusMessage> readAll(String streamName, String filter) {
                 var all = new ArrayList<BusMessage>();
-                if (CrewScope.COORDINATOR_STREAM.equals(streamName)) {
+                if ("KUBEMOOT_COORDINATOR_crew".equals(streamName)) {
                     all.addAll(sharedLog.asMessages());
                 } else {
                     long sequence = 0;

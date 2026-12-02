@@ -60,7 +60,6 @@ final class CoordinatorResume {
 
     /** The setting that turns resume on: environment variable {@code KUBEMOOT_COORDINATOR_RESUME}. */
     static final String CONFIG_KEY = "kubemoot.coordinator.resume";
-    static final String DISCUSS_STREAM = "KUBEMOOT_DISCUSS";
 
     private static final Logger log = LoggerFactory.getLogger(CoordinatorResume.class);
     /** How long a request waits for the start-up read of the log before it is treated as new. */
@@ -179,7 +178,7 @@ final class CoordinatorResume {
         }
         Duration maxAge = configuredMaxAge();
         log.info("Coordinator resume is on: threads left in flight are picked up from {}; age limit {}",
-                CrewScope.COORDINATOR_STREAM, maxAge.isZero() ? "none" : maxAge);
+                natsProvider.scope().coordinatorStream(), maxAge.isZero() ? "none" : maxAge);
         CoordinatorLeases leases = CoordinatorLeases.configured()
                 ? CoordinatorLeases.forRuntime(natsProvider, orchestrator::threadIsOpen, orchestrator::threadLost)
                 : CoordinatorLeases.off();
@@ -215,7 +214,7 @@ final class CoordinatorResume {
             return;
         }
         try {
-            List<Candidate> found = group(reader.readAll(CrewScope.COORDINATOR_STREAM, scope.get().coordinatorWildcard()));
+            List<Candidate> found = group(reader.readAll(scope.get().coordinatorStream(), scope.get().coordinatorWildcard()));
             found.forEach(this::sort);
             log.info("Coordinator log read: {} thread(s) in flight, {} closed", candidates.size(), closed.size());
         } catch (IOException | RuntimeException e) {
@@ -253,7 +252,7 @@ final class CoordinatorResume {
             return;
         }
         try {
-            group(reader.readSince(CrewScope.COORDINATOR_STREAM, scope.get().coordinatorWildcard(), logWindowStart()))
+            group(reader.readSince(scope.get().coordinatorStream(), scope.get().coordinatorWildcard(), logWindowStart()))
                     .forEach(this::sort);
             launch(executor);
         } catch (IOException | RuntimeException e) {
@@ -420,7 +419,7 @@ final class CoordinatorResume {
     private Candidate findByRequest(long requestSeq) {
         try {
             Candidate newest = null;
-            for (Candidate candidate : group(reader.readSince(CrewScope.COORDINATOR_STREAM,
+            for (Candidate candidate : group(reader.readSince(scope.get().coordinatorStream(),
                     scope.get().coordinatorWildcard(), logWindowStart()))) {
                 CoordinatorThreadState state = candidate.state();
                 if (state.requestSeq == requestSeq && state.openedAt != null
@@ -532,7 +531,7 @@ final class CoordinatorResume {
 
     private List<Streamed> readMessages(String threadId) throws IOException {
         var out = new ArrayList<Streamed>();
-        for (BusMessage message : reader.readAll(DISCUSS_STREAM, scope.get().threadWildcard(threadId))) {
+        for (BusMessage message : reader.readAll(scope.get().discussStream(), scope.get().threadWildcard(threadId))) {
             try {
                 out.add(new Streamed(message.sequence(), mapper.readTree(message.data())));
             } catch (IOException e) {

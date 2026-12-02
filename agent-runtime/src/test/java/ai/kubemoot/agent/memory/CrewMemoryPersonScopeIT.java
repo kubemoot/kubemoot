@@ -41,7 +41,7 @@ import static org.mockito.Mockito.when;
  */
 class CrewMemoryPersonScopeIT {
 
-    private static final String BUCKET = "kubemoot_crew_memory";
+    private static final String BUCKET = "kubemoot_crew_memory_homelab-pilot";
     private static final CrewScope SCOPE = CrewScope.of("ns-a", "homelab-pilot");
     // Principal ids are keyed hashes in hex; a name is a label that is never stored.
     private static final String ALICE = "a1".repeat(32);

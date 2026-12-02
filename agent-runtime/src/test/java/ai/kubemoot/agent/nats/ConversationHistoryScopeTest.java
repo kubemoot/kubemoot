@@ -44,7 +44,8 @@ class ConversationHistoryScopeTest {
         var provider = mock(NatsConnectionProvider.class);
         var conn = mock(Connection.class);
         var kv = fakeKv();
-        when(conn.keyValue(anyString())).thenReturn(kv);
+        // Only the crew's own conversations bucket exists for this agent.
+        when(conn.keyValue("kubemoot_conversations_" + crew)).thenReturn(kv);
         when(provider.getConnection()).thenReturn(conn);
         when(provider.scope()).thenReturn(CrewScope.of(namespace, crew));
         return new DiscussionOrchestrator(provider, DiscussionOrchestratorTest.stubProperties("general"),
@@ -68,35 +69,19 @@ class ConversationHistoryScopeTest {
     }
 
     @Test
-    void oldKeyIsReadAsFallbackAndNeverWritten() throws Exception {
-        var seed = orchestrator("team-a", "ops");
-        seed.recordConversationTurn("c-2", "old question", "old answer", "t-1", false);
-        store.put("conv.c-2", store.remove("conv.team-a.ops.c-2"));
-
-        var restarted = orchestrator("team-a", "ops");
-        var context = restarted.buildConversationContext("c-2");
-        assertEquals("old question", context.get(0).get("query"));
-
-        restarted.recordConversationTurn("c-2", "next question", "next answer", "t-2", false);
-        assertTrue(store.containsKey("conv.team-a.ops.c-2"));
-        assertTrue(store.containsKey("conv.c-2"));
-        assertEquals(2, DiscussionOrchestrator.deserializeHistory(store.get("conv.team-a.ops.c-2")).getTurns().size());
-    }
-
-    @Test
-    void scopedKeyWinsOverTheOldKey() throws Exception {
+    void anOldSharedKeyIsNeverReadNorWritten() throws Exception {
+        store.put("conv.c-2", "{}".getBytes());
         var crew = orchestrator("team-a", "ops");
-        crew.recordConversationTurn("c-3", "scoped question", "scoped answer", "t-1", false);
-        var old = orchestrator("team-b", "other");
-        old.recordConversationTurn("c-3", "old question", "old answer", "t-9", false);
-        store.put("conv.c-3", store.get("conv.team-b.other.c-3"));
 
-        var restarted = orchestrator("team-a", "ops");
-        assertEquals("scoped question", restarted.buildConversationContext("c-3").get(0).get("query"));
+        assertTrue(crew.buildConversationContext("c-2").isEmpty(), "the crew's bucket holds its own keys only");
+        crew.recordConversationTurn("c-2", "next question", "next answer", "t-2", false);
+
+        assertTrue(store.containsKey("conv.team-a.ops.c-2"));
+        assertEquals("{}", new String(store.get("conv.c-2")), "the old key is left alone");
     }
 
     @Test
-    void noEntryUnderEitherKeyGivesNoContext() throws Exception {
+    void noEntryGivesNoContext() throws Exception {
         assertTrue(orchestrator("team-a", "ops").buildConversationContext("missing").isEmpty());
     }
 

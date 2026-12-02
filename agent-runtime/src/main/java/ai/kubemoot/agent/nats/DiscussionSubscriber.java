@@ -334,13 +334,23 @@ public class DiscussionSubscriber {
         boolean subscribed = SubscribeRetry.onNewDispatcher(conn, "Discussion JetStream", dispatcher -> {
             JetStream js = conn.jetStream();
 
-            // Bind to the existing durable consumer (created by the operator).
+            // Bind to the existing durable consumer (created by the operator): the crew's stream is named
+            // (the agent's user may not list streams) and nothing is created if the consumer is missing.
             // Use wildcard subject — the consumer's server-side filter subjects define what we actually receive.
+            CrewScope scope = natsProvider.scope();
+            String stream = scope.discussStream();
             PushSubscribeOptions opts = PushSubscribeOptions.builder()
+                    .stream(stream)
                     .durable(jetstreamConsumer)
+                    .bind(true)
                     .build();
 
-            js.subscribe(natsProvider.scope().discussWildcard(), dispatcher, msg -> {
+            js.subscribe(scope.discussWildcard(), dispatcher, msg -> {
+                // A consumer of another crew's stream can aim its messages at this subscription's delivery
+                // subject; only what the crew's own stream delivered is handled (and acknowledged).
+                if (!ProvenanceCheck.acceptFromStream(msg, stream, "Discussion JetStream")) {
+                    return;
+                }
                 try {
                     handleJetStreamMessage(msg);
                 } catch (Exception e) {
@@ -373,6 +383,9 @@ public class DiscussionSubscriber {
         CrewScope scope = natsProvider.scope();
         String broadcastSubject = scope.channelWildcard("broadcast");
         dispatcher.subscribe(broadcastSubject, msg -> {
+            if (!ProvenanceCheck.acceptCore(msg, "Discussion broadcast")) {
+                return;
+            }
             try {
                 handleMessage(msg.getSubject(), new String(msg.getData()), AgentTrace.extract(msg.getHeaders()));
             } catch (Exception e) {
@@ -384,6 +397,9 @@ public class DiscussionSubscriber {
         for (String channel : channels) {
             String subject = scope.channelWildcard(channel);
             dispatcher.subscribe(subject, msg -> {
+                if (!ProvenanceCheck.acceptCore(msg, "Discussion channel")) {
+                    return;
+                }
                 try {
                     handleMessage(msg.getSubject(), new String(msg.getData()), AgentTrace.extract(msg.getHeaders()));
                 } catch (Exception e) {

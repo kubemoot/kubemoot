@@ -266,8 +266,8 @@ abstract class ResumeRestartHarness extends CoordinatorThreadTestBase {
         resumeRegistry = new SimpleMeterRegistry();
         resumeMetrics = new DiscussionMetrics(resumeRegistry);
         var reader = new FakeBusReader();
-        eventLog.asMessages().forEach(m -> reader.put(CrewScope.COORDINATOR_STREAM, m));
-        bus.forEach(m -> reader.publish(CoordinatorResume.DISCUSS_STREAM, m.subject(), m.json().getBytes()));
+        eventLog.asMessages().forEach(m -> reader.put("KUBEMOOT_COORDINATOR_crew", m));
+        bus.forEach(m -> reader.publish("KUBEMOOT_DISCUSS_crew", m.subject(), m.json().getBytes()));
         var resume = new CoordinatorResume(true, orchestrator, reader, () -> CrewScope.of("ns", "crew"), MAPPER,
                 resumeMetrics, new CoordinatorResume.Timing(clock, maxAge, CoordinatorLeases.off()));
         orchestrator.useResume(resume);

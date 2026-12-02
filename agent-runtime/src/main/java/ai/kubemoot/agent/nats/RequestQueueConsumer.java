@@ -9,11 +9,9 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.nats.client.Connection;
 import io.nats.client.JetStreamApiException;
-import io.nats.client.JetStreamManagement;
 import io.nats.client.JetStreamSubscription;
 import io.nats.client.Message;
 import io.nats.client.PullSubscribeOptions;
-import io.nats.client.api.ConsumerConfiguration;
 import io.quarkus.runtime.ShutdownEvent;
 import io.quarkus.runtime.StartupEvent;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -31,7 +29,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * FIFO discussion request consumer via NATS JetStream pull subscription.
  *
  * Activated only on coordinator agents (KUBEMOOT_DISCUSS_COORDINATOR=true).
- * Pulls one request at a time from the KUBEMOOT_REQUEST stream, processes it
+ * Pulls one request at a time from the crew's request stream (KUBEMOOT_REQUEST_<crew>), processes it
  * via the DiscussionOrchestrator, acks on completion, then pulls the next.
  *
  * Different crews have separate consumers (request-{namespace}-{crew}, see
@@ -44,14 +42,7 @@ public class RequestQueueConsumer {
 
     private static final Logger log = LoggerFactory.getLogger(RequestQueueConsumer.class);
     private static final ObjectMapper mapper = new ObjectMapper();
-    private static final String STREAM_NAME = "KUBEMOOT_REQUEST";
     private static final Duration POLL_TIMEOUT = Duration.ofSeconds(30);
-    // Bounded ackWait: the orchestrator's watchdog force-closes a stuck discussion
-    // within its hard ceiling (~7 min), so orchestrate() always returns well under
-    // this. A bound (not the old 30 min) means that even if a slot is somehow held -
-    // a lost ack, a hard JVM stall - the message redelivers in minutes and the crew
-    // self-heals, instead of wedging for half an hour. See [[Discussion Request Pump Can Wedge a Crew]].
-    private static final Duration ACK_WAIT = Duration.ofMinutes(10);
     // Confirmed-ack timeout: ackSync waits this long for the server to confirm, so a
     // dropped ack can't silently leave the (maxAckPending=1) slot occupied.
     private static final Duration ACK_CONFIRM_TIMEOUT = Duration.ofSeconds(5);
@@ -156,8 +147,12 @@ public class RequestQueueConsumer {
         // pull(1)+nextMessage pattern, which could stall after the first
         // message and silently stop delivering (observed wedge).
         // See [[Discussion Request Pump Can Wedge a Crew]].
+        String stream = natsProvider.scope().requestStream();
         for (Message msg : subscription.fetch(1, POLL_TIMEOUT)) {
-            processMessage(msg);
+            // The ack reply names the request stream; anything else is not from the crew's door.
+            if (ProvenanceCheck.acceptFromStream(msg, stream, "Request queue")) {
+                processMessage(msg);
+            }
         }
         return subscription;
     }
@@ -196,81 +191,26 @@ public class RequestQueueConsumer {
         }
     }
 
-    private JetStreamSubscription createSubscription() {
+    /**
+     * Binds the crew's durable pull consumer, which the operator creates (filter on the crew's request
+     * subject, one message in flight). The coordinator creates and deletes nothing: when the consumer is
+     * not there yet the bind fails and the loop waits and asks again.
+     */
+    // Visible for testing.
+    JetStreamSubscription createSubscription() {
         Connection conn = natsProvider.getConnection();
         if (conn == null) return null;
 
         CrewScope scope = natsProvider.scope();
         String consumerName = scope.requestConsumer();
-        String filterSubject = scope.requestSubject();
-
+        String stream = scope.requestStream();
         try {
-            // Reset any pre-existing durable consumer left over from a previous pod
-            // instance. With ackWait=30m and maxAckPending=1, a previous pod that
-            // died mid-message would otherwise block all redeliveries for up to
-            // 30 minutes — every coordinator pod restart caused the queue to
-            // wedge. Workqueue retention guarantees the messages persist in the
-            // stream until acked, not until the consumer is deleted, so resetting
-            // the consumer position is safe.
-            resetConsumerIfPresent(conn.jetStreamManagement(), STREAM_NAME, consumerName);
-
-            ConsumerConfiguration cc = ConsumerConfiguration.builder()
-                    .durable(consumerName)
-                    .filterSubject(filterSubject)
-                    .ackWait(ACK_WAIT)
-                    .maxAckPending(1)
-                    .maxDeliver(MAX_DELIVER)
-                    .maxPullWaiting(512)
-                    .build();
-
-            PullSubscribeOptions opts = PullSubscribeOptions.builder()
-                    .stream(STREAM_NAME)
-                    .configuration(cc)
-                    .build();
-
-            JetStreamSubscription sub = conn.jetStream().subscribe(filterSubject, opts);
-            log.info("Subscribed to request queue: stream={}, consumer={}, filter={}",
-                    STREAM_NAME, consumerName, filterSubject);
+            JetStreamSubscription sub = conn.jetStream().subscribe(null, PullSubscribeOptions.bind(stream, consumerName));
+            log.info("Bound the request queue: stream={}, consumer={}", stream, consumerName);
             return sub;
-        } catch (JetStreamApiException e) {
-            if (e.getMessage() != null && e.getMessage().contains("cannot be modified")) {
-                log.info("Consumer config changed — deleting and recreating: {}", consumerName);
-                try {
-                    conn.jetStreamManagement().deleteConsumer(STREAM_NAME, consumerName);
-                    return createSubscription(); // retry with fresh consumer
-                } catch (Exception ex) {
-                    log.warn("Failed to recreate consumer: {}", LogContent.reason(ex));
-                }
-            } else {
-                log.warn("Failed to create request queue subscription: {}", LogContent.reason(e));
-            }
+        } catch (JetStreamApiException | IOException e) {
+            log.warn("The request consumer {} of {} is not available yet: {}", consumerName, stream, LogContent.reason(e));
             return null;
-        } catch (IOException e) {
-            log.warn("Failed to create request queue subscription: {}", LogContent.reason(e));
-            return null;
-        }
-    }
-
-    // Visible for testing.
-    // Deletes the named durable consumer if it exists. Used on startup to
-    // clear stale ack-pending state left by a previous pod instance.
-    // - 10014 = "consumer not found" — fine, first-time startup
-    // - any other JetStreamApiException is logged but not propagated; the
-    //   subsequent subscribe call will surface a clearer error if the actual
-    //   reset failed
-    static void resetConsumerIfPresent(JetStreamManagement jsm, String stream, String consumerName) {
-        try {
-            jsm.deleteConsumer(stream, consumerName);
-            log.info("Reset pre-existing consumer for clean startup: {}", consumerName);
-        } catch (JetStreamApiException e) {
-            if (e.getApiErrorCode() == 10014) {
-                log.debug("No pre-existing consumer to reset: {}", consumerName);
-            } else {
-                log.warn("Failed to reset consumer {} (apiErrorCode={}): {}",
-                        consumerName, e.getApiErrorCode(), LogContent.reason(e));
-            }
-        } catch (IOException e) {
-            log.warn("Failed to reset consumer {}: {}", consumerName, LogContent.reason(e));
         }
     }
 

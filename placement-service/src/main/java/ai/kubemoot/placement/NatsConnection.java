@@ -67,20 +67,28 @@ public class NatsConnection implements NatsLink {
         return conn;
     }
 
-    private Connection connect() {
+    /**
+     * What the service connects with: the URL, the CA bundle, the service's own user
+     * ({@code NATS_CREDS_FILE}: the cluster buckets, nothing of a crew) and its reply prefix
+     * ({@code NATS_INBOX_PREFIX}), all read the way every Kubemoot component reads them; the user and
+     * password of the service's own settings take the credential's place when set.
+     */
+    static Options connectionOptions(ServiceSettings settings, java.util.function.Function<String, String> getenv) {
         Options.Builder options = new Options.Builder()
                 .server(settings.natsUrl().orElseThrow())
                 .maxReconnects(-1)
                 .reconnectWait(Duration.ofSeconds(2))
                 .connectionName("placement-" + settings.holderId());
-        // The CA, client certificate and credential come from the variables every Kubemoot component
-        // reads; the user and password of this service's own settings take their place when set.
-        NatsConnectionSettings conn = NatsConnectionSettings.fromEnvironment(System::getenv);
+        NatsConnectionSettings conn = NatsConnectionSettings.fromEnvironment(getenv);
         if (settings.natsUser().isPresent()) {
             conn = conn.withUserInfo(settings.natsUser().get(), settings.natsPassword().orElse(""));
         }
+        return conn.configure(options).build();
+    }
+
+    private Connection connect() {
         try {
-            connection = Nats.connect(conn.configure(options).build());
+            connection = Nats.connect(connectionOptions(settings, System::getenv));
             lastFailure = null;
             log.info("Connected to NATS");
             return connection;

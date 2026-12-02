@@ -31,11 +31,14 @@ import java.util.function.Function;
  *
  * <p>The names are the contract shared with the Go and TypeScript components: {@code NATS_URL},
  * {@code NATS_CA_FILE}, {@code NATS_CLIENT_CERT_FILE}, {@code NATS_CLIENT_KEY_FILE},
- * {@code NATS_CREDS_FILE}, {@code NATS_USER}, {@code NATS_PASSWORD}, {@code NATS_TOKEN}. The CA bundle
+ * {@code NATS_CREDS_FILE}, {@code NATS_USER}, {@code NATS_PASSWORD}, {@code NATS_TOKEN}, and
+ * {@code NATS_INBOX_PREFIX} (the prefix of this connection's reply subjects: a user's permissions name it, so
+ * the connection never subscribes to the shared {@code _INBOX.>}). The CA bundle
  * and the certificate are PEM; the private key is PEM PKCS#8 ({@code BEGIN PRIVATE KEY}).
  */
 public record NatsConnectionSettings(String url, String caFile, String clientCertFile, String clientKeyFile,
-                                     String credsFile, String user, String password, String token) {
+                                     String credsFile, String user, String password, String token,
+                                     String inboxPrefix) {
 
     public static final String ENV_URL = "NATS_URL";
     public static final String ENV_CA_FILE = "NATS_CA_FILE";
@@ -45,6 +48,16 @@ public record NatsConnectionSettings(String url, String caFile, String clientCer
     public static final String ENV_USER = "NATS_USER";
     public static final String ENV_PASSWORD = "NATS_PASSWORD";
     public static final String ENV_TOKEN = "NATS_TOKEN";
+    /** The reply-subject prefix of this component's connection, {@code _INBOX.<crew>.<agent>.<component>}. */
+    public static final String ENV_INBOX_PREFIX = "NATS_INBOX_PREFIX";
+
+    /**
+     * The longest control line the client accepts. The CONNECT line carries the user's JWT, and a crew
+     * agent's JWT holds its whole permission profile (over 5 KiB), more than the client's default of
+     * 4096 bytes; with the default the connect fails with "Error sending connect string". The server's
+     * {@code max_control_line} must allow the same.
+     */
+    public static final int MAX_CONTROL_LINE = 64 * 1024;
 
     private static final String PRIVATE_KEY_BEGIN = "-----BEGIN PRIVATE KEY-----";
     private static final String PRIVATE_KEY_END = "-----END PRIVATE KEY-----";
@@ -57,6 +70,7 @@ public record NatsConnectionSettings(String url, String caFile, String clientCer
         credsFile = blankToEmpty(credsFile);
         user = blankToEmpty(user);
         token = blankToEmpty(token);
+        inboxPrefix = blankToEmpty(inboxPrefix);
         password = password == null ? "" : password;
     }
 
@@ -65,18 +79,19 @@ public record NatsConnectionSettings(String url, String caFile, String clientCer
         return new NatsConnectionSettings(getenv.apply(ENV_URL), getenv.apply(ENV_CA_FILE),
                 getenv.apply(ENV_CLIENT_CERT_FILE), getenv.apply(ENV_CLIENT_KEY_FILE),
                 getenv.apply(ENV_CREDS_FILE), getenv.apply(ENV_USER), getenv.apply(ENV_PASSWORD),
-                getenv.apply(ENV_TOKEN));
+                getenv.apply(ENV_TOKEN), getenv.apply(ENV_INBOX_PREFIX));
     }
 
     /** The same settings with an explicit user and password, which replace any other credential. */
     public NatsConnectionSettings withUserInfo(String newUser, String newPassword) {
-        return new NatsConnectionSettings(url, caFile, clientCertFile, clientKeyFile, "", newUser, newPassword, "");
+        return new NatsConnectionSettings(url, caFile, clientCertFile, clientKeyFile, "", newUser, newPassword, "",
+                inboxPrefix);
     }
 
     /** The same settings dialing another URL. */
     public NatsConnectionSettings withUrl(String newUrl) {
         return new NatsConnectionSettings(newUrl, caFile, clientCertFile, clientKeyFile, credsFile, user,
-                password, token);
+                password, token, inboxPrefix);
     }
 
     /**
@@ -121,6 +136,10 @@ public record NatsConnectionSettings(String url, String caFile, String clientCer
      */
     public Options.Builder configure(Options.Builder builder) {
         validate();
+        builder.maxControlLine(MAX_CONTROL_LINE);
+        if (!inboxPrefix.isEmpty()) {
+            builder.inboxPrefix(inboxPrefix);
+        }
         if (!caFile.isEmpty() || !clientCertFile.isEmpty()) {
             builder.sslContext(sslContext());
         }
@@ -143,6 +162,9 @@ public record NatsConnectionSettings(String url, String caFile, String clientCer
         }
         if (!clientCertFile.isEmpty()) {
             parts.add("client certificate");
+        }
+        if (!inboxPrefix.isEmpty()) {
+            parts.add("inbox prefix " + inboxPrefix);
         }
         if (!credsFile.isEmpty()) {
             parts.add("creds file");

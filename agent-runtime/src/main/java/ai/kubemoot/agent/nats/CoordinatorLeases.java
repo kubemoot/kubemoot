@@ -24,8 +24,8 @@ import java.util.function.Supplier;
 
 /**
  * The leases that let more than one coordinator replica run: one per thread a replica owns, and
- * one for the crew's request pump. A lease is a key in the {@value #BUCKET} KV bucket (the chart
- * creates it with a TTL equal to {@link #LEASE}). A replica takes a lease with a create, renews it
+ * one for the crew's request pump. A lease is a key in the crew's own leases KV bucket
+ * ({@link CrewScope#leasesBucket()}), which the operator creates with a TTL equal to {@link #LEASE}. A replica takes a lease with a create, renews it
  * every {@link #RENEW_EVERY} with a compare-and-set, and gives it up when the thread closes or the
  * replica stops. A replica that dies stops renewing, and the bucket drops the key within the TTL.
  *
@@ -41,8 +41,6 @@ final class CoordinatorLeases {
 
     /** The setting that turns leases on: environment variable {@code KUBEMOOT_COORDINATOR_LEASE}. */
     static final String CONFIG_KEY = "kubemoot.coordinator.lease";
-    /** The KV bucket the chart creates for the leases. */
-    static final String BUCKET = "kubemoot_coordinator_leases";
     /** The name of the crew's request pump lease; no thread id looks like it. */
     static final String PUMP = "request-pump";
     /** How long a lease lives without a renewal: the TTL of the bucket. */
@@ -109,7 +107,7 @@ final class CoordinatorLeases {
             if (conn == null) {
                 throw new java.io.IOException("no NATS connection");
             }
-            return new KvLeaseStore(conn, BUCKET);
+            return new KvLeaseStore(conn, natsProvider.scope().leasesBucket());
         }, prefix, podName(), System::nanoTime, stillNeeded, onLost);
     }
 

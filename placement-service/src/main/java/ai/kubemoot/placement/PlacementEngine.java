@@ -235,6 +235,15 @@ public class PlacementEngine {
         });
     }
 
+    /**
+     * The server-state documents the operator publishes, as this service reads them. Agents hold no
+     * grant on the cluster bucket; they take the picture of the servers from here.
+     */
+    public List<com.fasterxml.jackson.databind.JsonNode> serverDocuments() {
+        requireServing();
+        return selector.readStateDocuments();
+    }
+
     // ---- what happened after a call ----
 
     /** A finished call: its time on {@code server} and whether it succeeded. */

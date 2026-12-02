@@ -36,7 +36,7 @@ class CrewScopeTest {
 
     @Test
     void requestSubjectAndConsumer() {
-        assertEquals("kubemoot.request.team-a.homelab-pilot", A.requestSubject());
+        assertEquals("kubemoot.request.team-a.homelab-pilot.q", A.requestSubject());
         assertEquals("request-team-a-homelab-pilot", A.requestConsumer());
     }
 
@@ -46,7 +46,6 @@ class CrewScopeTest {
         assertEquals("kubemoot.coordinator.team-a.homelab-pilot.>", A.coordinatorWildcard());
         assertEquals("kubemoot.coordinator.team-b.homelab-pilot.t1", B.coordinatorSubject("t1"));
         assertEquals("kubemoot.coordinator.team-a.t1", CREWLESS.coordinatorSubject("t1"));
-        assertEquals("KUBEMOOT_COORDINATOR", CrewScope.COORDINATOR_STREAM);
     }
 
     @Test
@@ -207,10 +206,41 @@ class CrewScopeTest {
     }
 
     @Test
+    void everyAssetIsTheCrewsOwnAndNamedLikeTheOperatorsContract() {
+        var s = CrewScope.of("team", "alpha");
+        assertEquals("KUBEMOOT_DISCUSS_alpha", s.discussStream());
+        assertEquals("KUBEMOOT_COORDINATOR_alpha", s.coordinatorStream());
+        assertEquals("KUBEMOOT_REQUEST_alpha", s.requestStream());
+        assertEquals("kubemoot_agent_state_alpha", s.stateBucket());
+        assertEquals("kubemoot_conversations_alpha", s.conversationsBucket());
+        assertEquals("kubemoot_coordinator_leases_alpha", s.leasesBucket());
+        assertEquals("kubemoot_latency_alpha", s.latencyBucket());
+        assertEquals("kubemoot_crew_memory_alpha", s.memoryBucket());
+        assertEquals("kubemoot_crew_resumes_alpha", s.resumesBucket());
+        assertEquals("kubemoot_workspace_alpha", s.workspaceBucket());
+    }
+
+    @Test
+    void sameCrewNameInAnotherNamespaceHasTheSameAssetNamesInItsOwnAccount() {
+        assertEquals(CrewScope.of("team", "alpha").memoryBucket(), CrewScope.of("other", "alpha").memoryBucket());
+        assertNotEquals(CrewScope.of("team", "alpha").memoryBucket(), CrewScope.of("team", "bravo").memoryBucket());
+    }
+
+    @Test
+    void aCrewlessAgentOwnsNoAssetAndSaysSo() {
+        var s = CrewScope.of("team", null);
+        for (java.util.function.Supplier<String> asset : java.util.List.<java.util.function.Supplier<String>>of(
+                s::discussStream, s::coordinatorStream, s::requestStream, s::stateBucket, s::conversationsBucket,
+                s::leasesBucket, s::latencyBucket, s::memoryBucket, s::resumesBucket, s::workspaceBucket)) {
+            var e = assertThrows(IllegalStateException.class, asset::get);
+            assertTrue(e.getMessage().contains("has no crew"), e.getMessage());
+        }
+    }
+
+    @Test
     void conversationKeyCarriesNamespaceAndCrew() {
         assertEquals("conv.ns1.crew-a.c-9", CrewScope.of("ns1", "crew-a").conversationKey("c-9"));
         assertEquals("conv.ns1.default.c-9", CrewScope.of("ns1", null).conversationKey("c-9"));
-        assertEquals("conv.c-9", CrewScope.legacyConversationKey("c-9"));
     }
 
     @Test

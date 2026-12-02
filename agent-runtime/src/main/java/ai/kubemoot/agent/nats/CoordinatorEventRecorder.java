@@ -94,7 +94,7 @@ final class CoordinatorEventRecorder {
         if (!on) {
             return off();
         }
-        log.info("Coordinator event log is on: decisions are written to {}", CrewScope.COORDINATOR_STREAM);
+        log.info("Coordinator event log is on: decisions are written to the crew's coordinator stream (KUBEMOOT_COORDINATOR_<crew>)");
         return new CoordinatorEventRecorder(true, new NatsCoordinatorEventLog(natsProvider, mapper),
                 (crew, threadId) -> natsProvider.scope().forCrew(crew).coordinatorSubject(threadId),
                 coordinator, mapper, Instant::now, metrics);

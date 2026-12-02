@@ -22,7 +22,7 @@ import org.slf4j.LoggerFactory;
 /**
  * Writes an agent's tool calls to the discussion workspace, one NATS object for each call's result and
  * one for its working (its arguments, under the result's key with {@code .call}), in the
- * bucket {@link DiscussionArtifacts#WORKSPACE_BUCKET} under the thread's key prefix. Objects carry the call's
+ * crew's own workspace bucket ({@link CrewScope#workspaceBucket()}) under the thread's key prefix. Objects carry the call's
  * description as NATS object headers, so they expire with the bucket's TTL and are deleted with the
  * thread's other objects by prefix ({@link DiscussionArtifacts#deleteThreadArtifacts}). Each object
  * is also announced on the artifact subject so a sandbox's materializer gets the file.
@@ -45,7 +45,6 @@ public class NatsCallArtifactStore implements CallArtifactStore {
                     return size() > MAX_COUNTERS;
                 }
             });
-    private volatile boolean bucketEnsured;
 
     @Inject
     public NatsCallArtifactStore(NatsConnectionProvider natsProvider, ObjectMapper mapper) {
@@ -89,12 +88,7 @@ public class NatsCallArtifactStore implements CallArtifactStore {
             if (conn == null) {
                 return 0;
             }
-            ensureBucket(conn);
-            int highest = 0;
-            for (String bucket : DiscussionArtifacts.READ_BUCKETS) {
-                highest = Math.max(highest, highestIn(conn, bucket, agentPrefix));
-            }
-            return highest;
+            return highestIn(conn, natsProvider.scope().workspaceBucket(), agentPrefix);
         } catch (Exception e) {
             log.warn("Could not list stored calls under {} ({}): {} - this call is not stored",
                     agentPrefix, e.getClass().getSimpleName(), LogContent.reason(e));
@@ -127,27 +121,20 @@ public class NatsCallArtifactStore implements CallArtifactStore {
             if (conn == null) {
                 return false;
             }
-            ensureBucket(conn);
+            String bucket = natsProvider.scope().workspaceBucket();
             String part = headers.containsKey(CallHeaders.WORKING_OF) ? "call" : "result";
             var meta = ObjectMeta.builder(key).description(tool + " " + part).headers(natsHeaders(headers)).build();
-            conn.objectStore(DiscussionArtifacts.WORKSPACE_BUCKET).put(meta, new ByteArrayInputStream(body));
+            conn.objectStore(bucket).put(meta, new ByteArrayInputStream(body));
             // A working is announced like a result: the materializer follows the notice to put the
             // object where execute_code inputs read it.
             conn.publish(natsProvider.scope().artifactSubject(threadId),
-                    mapper.writeValueAsBytes(Map.of("artifact", reference(agent, tool, key, body.length, headers))));
+                    mapper.writeValueAsBytes(Map.of("artifact", reference(bucket, agent, tool, key, body.length, headers))));
             log.info("Stored {} call {} ({} bytes) as workspace artifact {}", tool, part, body.length, key);
             return true;
         } catch (Exception e) {
             log.warn("Workspace artifact write failed for {} ({}): {} - the contribution carries the output",
                     key, e.getClass().getSimpleName(), LogContent.reason(e));
             return false;
-        }
-    }
-
-    private void ensureBucket(Connection conn) throws Exception {
-        if (!bucketEnsured) {
-            DiscussionArtifacts.ensureBucket(conn);
-            bucketEnsured = true;
         }
     }
 
@@ -161,10 +148,10 @@ public class NatsCallArtifactStore implements CallArtifactStore {
         return headers;
     }
 
-    private static Map<String, Object> reference(String agent, String tool, String key, int bytes,
+    private static Map<String, Object> reference(String bucket, String agent, String tool, String key, int bytes,
                                                  Map<String, String> headers) {
         var ref = new LinkedHashMap<String, Object>();
-        ref.put("bucket", DiscussionArtifacts.WORKSPACE_BUCKET);
+        ref.put("bucket", bucket);
         ref.put("key", key);
         ref.put("bytes", bytes);
         ref.put("agent", agent);

@@ -207,6 +207,17 @@ public class PlacementResource {
         });
     }
 
+    /** The server-state documents the operator publishes, for agents that hold no grant on the cluster bucket. */
+    @GET
+    @Path("/servers")
+    public Response servers() {
+        return timed("servers", () -> {
+            ArrayNode out = mapper.createArrayNode();
+            engine.serverDocuments().forEach(out::add);
+            return Response.ok(out).build();
+        });
+    }
+
     @GET
     @Path("/tickets")
     public Response tickets() {

@@ -33,7 +33,7 @@ import static org.mockito.Mockito.when;
 class OutageAwarePublisherIT {
 
     private static final String SUBJECT = "kubemoot.discuss.ns.crew.broadcast.t1";
-    private static final String STREAM = "KUBEMOOT_DISCUSS";
+    private static final String STREAM = "KUBEMOOT_DISCUSS_crew";
 
     private String bin;
     private int port;

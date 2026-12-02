@@ -36,18 +36,15 @@ public class LatencyTracker {
     private final NatsConnectionProvider natsProvider;
     private final int defaultSeconds;
     private final int windowSize;
-    private final String kvBucket;
 
     public LatencyTracker(
             NatsConnectionProvider natsProvider,
             @ConfigProperty(name = "kubemoot.eval.default-seconds", defaultValue = "90") int defaultSeconds,
-            @ConfigProperty(name = "kubemoot.eval.window-size", defaultValue = "20") int windowSize,
-            @ConfigProperty(name = "kubemoot.latency.kv-bucket", defaultValue = "kubemoot_latency") String kvBucket
+            @ConfigProperty(name = "kubemoot.eval.window-size", defaultValue = "20") int windowSize
     ) {
         this.natsProvider = natsProvider;
         this.defaultSeconds = defaultSeconds;
         this.windowSize = windowSize;
-        this.kvBucket = kvBucket;
     }
 
     /**
@@ -115,7 +112,7 @@ public class LatencyTracker {
             var conn = natsProvider.getConnection();
             if (conn == null) return null;
 
-            var kv = conn.keyValue(kvBucket);
+            var kv = conn.keyValue(natsProvider.scope().latencyBucket());
             var entry = kv.get(key);
             if (entry == null || entry.getValue() == null) return null;
 
@@ -131,7 +128,7 @@ public class LatencyTracker {
             var conn = natsProvider.getConnection();
             if (conn == null) return;
 
-            var kv = conn.keyValue(kvBucket);
+            var kv = conn.keyValue(natsProvider.scope().latencyBucket());
             kv.put(key, mapper.writeValueAsBytes(latency));
         } catch (Exception e) {
             log.warn("Failed to persist latency entry {}: {}", key, LogContent.reason(e));

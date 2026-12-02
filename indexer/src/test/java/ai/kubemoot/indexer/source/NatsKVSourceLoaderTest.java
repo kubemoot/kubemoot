@@ -337,4 +337,33 @@ class NatsKVSourceLoaderTest {
         String text = loader.buildResumeText(resume);
         assertEquals("Agent: a\nRole: specialist", text);
     }
+
+    @Test
+    void connectionOptions_carryTheJobsCredentialsAndItsOwnReplyPrefix(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir)
+            throws Exception {
+        java.nio.file.Path creds = dir.resolve("indexer.creds");
+        java.nio.file.Files.writeString(creds, "-----BEGIN NATS USER JWT-----\nx\n------END NATS USER JWT------\n");
+        var env = Map.of("NATS_CREDS_FILE", creds.toString(), "NATS_INBOX_PREFIX", "_INBOX.alpha._indexer");
+
+        var options = NatsKVSourceLoader.connectionOptions("nats://nats:4222", env::get);
+
+        assertEquals("_INBOX.alpha._indexer.", options.getInboxPrefix());
+        assertNotNull(options.getAuthHandler(), "the creds file is the credential");
+        assertEquals(List.of(java.net.URI.create("nats://nats:4222")), options.getServers());
+    }
+
+    @Test
+    void connectionOptions_withNothingSetUseTheDefaultPrefixAndNoCredential() {
+        var options = NatsKVSourceLoader.connectionOptions("nats://nats:4222", n -> null);
+
+        assertEquals("_INBOX.", options.getInboxPrefix());
+        assertNull(options.getAuthHandler());
+    }
+
+    @Test
+    void connectionOptions_aCredsFileThatIsMissingFailsNamingTheVariable() {
+        var e = assertThrows(IllegalArgumentException.class, () -> NatsKVSourceLoader.connectionOptions(
+                "nats://nats:4222", Map.of("NATS_CREDS_FILE", "/no/such/file.creds")::get));
+        assertTrue(e.getMessage().contains("NATS_CREDS_FILE"), e.getMessage());
+    }
 }

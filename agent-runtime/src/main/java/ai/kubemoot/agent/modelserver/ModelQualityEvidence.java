@@ -1,17 +1,12 @@
 package ai.kubemoot.agent.modelserver;
 
 import ai.kubemoot.agent.logging.LogContent;
-import ai.kubemoot.agent.nats.NatsLink;
 import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import io.nats.client.Connection;
-import io.nats.client.KeyValue;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.Executor;
@@ -21,8 +16,9 @@ import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 
 /**
- * What fitness runs measured about each model build for each kind of work, read from the
- * NATS KV bucket {@value #BUCKET} (bus schema ModelQuality, key {@code <build id>.<work>}).
+ * What fitness runs measured about each model build for each kind of work (bus schema ModelQuality in
+ * {@value #BUCKET}, key {@code <build id>.<work>}). An agent has no grant on that cluster bucket; see
+ * {@link #ModelQualityEvidence()}.
  *
  * <p>The bucket is read as a whole into a snapshot that is refreshed at most every
  * {@value #REFRESH_MS} ms on a background thread, so a call never waits on NATS. Until the
@@ -35,7 +31,7 @@ public class ModelQualityEvidence {
 
     private static final Logger log = LoggerFactory.getLogger(ModelQualityEvidence.class);
 
-    /** NATS KV bucket name; created by the operator's nats-streams-job. */
+    /** The cluster bucket the fitness runner writes; an agent does not read it. */
     public static final String BUCKET = "kubemoot_model_quality";
 
     /** How long a snapshot answers before the next read is started. */
@@ -48,9 +44,14 @@ public class ModelQualityEvidence {
     private final AtomicReference<Map<String, QualityBlend.Evidence>> snapshot = new AtomicReference<>(Map.of());
     private volatile long readAt = -1_000_000_000_000L;
 
+    /**
+     * Evidence from no source: an agent holds no grant on the cluster bucket the fitness runner writes
+     * ({@value #BUCKET} in the KUBEMOOT account), so a build has no quality evidence here and ranks on
+     * what the servers report. A placement service endpoint for it is the way to bring it back.
+     */
     @Inject
-    public ModelQualityEvidence(NatsLink natsProvider, ObjectMapper mapper) {
-        this(() -> readBucket(natsProvider, mapper), System::currentTimeMillis, backgroundReader());
+    public ModelQualityEvidence() {
+        this(Map::of, System::currentTimeMillis, Runnable::run);
     }
 
     /** A view over fixed results, read from no bucket: for tests and embedding. */
@@ -101,29 +102,9 @@ public class ModelQualityEvidence {
         try {
             snapshot.set(Map.copyOf(loader.get()));
         } catch (Exception e) {
-            log.debug("Reading {} failed, keeping the last evidence: {}", BUCKET, LogContent.reason(e));
+            log.debug("Reading the evidence failed, keeping the last: {}", LogContent.reason(e));
         } finally {
             reading.set(false);
-        }
-    }
-
-    private static Map<String, QualityBlend.Evidence> readBucket(NatsLink natsProvider, ObjectMapper mapper) {
-        Connection conn = natsProvider == null ? null : natsProvider.getConnection();
-        if (conn == null) {
-            throw new IllegalStateException("no NATS connection");
-        }
-        try {
-            KeyValue kv = conn.keyValue(BUCKET);
-            Map<String, QualityBlend.Evidence> out = new HashMap<>();
-            for (String key : kv.keys()) {
-                var entry = kv.get(key);
-                if (entry != null && entry.getValue() != null) {
-                    parse(key, mapper.readTree(entry.getValue()), out);
-                }
-            }
-            return out;
-        } catch (Exception e) {
-            throw new IllegalStateException("cannot read " + BUCKET + ": " + LogContent.reason(e), e);
         }
     }
 

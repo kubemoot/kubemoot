@@ -32,7 +32,7 @@ class LatencyTrackerTest {
 
     private static final int DEFAULT_SECONDS = 90;
     private static final int WINDOW_SIZE = 5; // small window for test clarity
-    private static final String BUCKET = "kubemoot_agent_state";
+    private static final String BUCKET = "kubemoot_latency_homelab-pilot";
 
     @BeforeEach
     void setUp() throws Exception {
@@ -43,7 +43,7 @@ class LatencyTrackerTest {
         when(natsProvider.scope()).thenReturn(CrewScope.of("ns-a", "homelab-pilot"));
         when(conn.keyValue(BUCKET)).thenReturn(kv);
 
-        tracker = new LatencyTracker(natsProvider, DEFAULT_SECONDS, WINDOW_SIZE, BUCKET);
+        tracker = new LatencyTracker(natsProvider, DEFAULT_SECONDS, WINDOW_SIZE);
     }
 
     // --- AgentLatency unit tests (pure math, no NATS) ---

@@ -310,7 +310,6 @@ public class DiscussionOrchestrator {
     private final ConcurrentHashMap<String, ConversationHistory> conversationCache = new ConcurrentHashMap<>();
     private final int maxConversationTurns;
     private final int conversationTtlMinutes;
-    private final String conversationKvBucket;
 
     private final ScheduledExecutorService scheduler = Executors.newScheduledThreadPool(2);
     private SubscribeRetry subscribeRetry = new SubscribeRetry("discussion-orchestrator");
@@ -339,7 +338,6 @@ public class DiscussionOrchestrator {
     // NATS KV bucket the operator keeps current with each crew's full capability
     // catalog (key = crew name). The coordinator reads it when no resumes file is
     // mounted - the grounding source for reasoning-based subcommittee selection.
-    private static final String CREW_RESUMES_KV_BUCKET = "kubemoot_crew_resumes";
     private volatile String crewResumesCache;
     // Where the cached catalog came from: a mounted file is read once; a KV catalog is
     // re-checked by revision at each discussion so an added agent or skill is seen.
@@ -420,7 +418,6 @@ public class DiscussionOrchestrator {
         this.evalGraceMs = properties.discuss().evalGraceSeconds() * 1000L;
         this.maxConversationTurns = properties.discuss().conversationMaxTurns();
         this.conversationTtlMinutes = properties.discuss().conversationTtlMinutes();
-        this.conversationKvBucket = properties.discuss().conversationKvBucket();
 
         String channelsConfig = properties.discuss().channels().orElse("");
         if (!channelsConfig.isEmpty()) {
@@ -523,9 +520,12 @@ public class DiscussionOrchestrator {
         String sub = scope.discussWildcard();
         if (leases.get().enabled()) {
             // A stream consumer, so each message arrives with its stream sequence (see DiscussionFeed).
-            DiscussionFeed.subscribe(conn, dispatcher, sub, this::handleMessage);
+            DiscussionFeed.subscribe(conn, dispatcher, scope.discussStream(), sub, this::handleMessage);
         } else {
             dispatcher.subscribe(sub, msg -> {
+                if (!ProvenanceCheck.acceptCore(msg, "Coordinator discussion")) {
+                    return;
+                }
                 try (var ignored = AgentTrace.extract(msg.getHeaders()).makeCurrent()) {
                     handleMessage(new String(msg.getData()));
                 } catch (Exception e) {
@@ -539,6 +539,9 @@ public class DiscussionOrchestrator {
         // storms where waking signals create consumer lag that wakes more agents.
         String lifecycleSub = scope.lifecycleWildcard();
         dispatcher.subscribe(lifecycleSub, msg -> {
+            if (!ProvenanceCheck.acceptCore(msg, "Coordinator lifecycle")) {
+                return;
+            }
             try {
                 handleMessage(new String(msg.getData()));
             } catch (Exception e) {
@@ -3131,7 +3134,8 @@ public class DiscussionOrchestrator {
         if (conn == null) {
             return ReviewWorking.none();
         }
-        return ReviewWorking.of(conn, DiscussionArtifacts.threadPrefix(natsProvider.scope(), state.threadId));
+        return ReviewWorking.of(conn, natsProvider.scope().workspaceBucket(),
+                DiscussionArtifacts.threadPrefix(natsProvider.scope(), state.threadId));
     }
 
     private static final java.util.regex.Pattern CALL_LINE =
@@ -4828,9 +4832,10 @@ public class DiscussionOrchestrator {
         try {
             var conn = natsProvider.getConnection();
             if (conn == null) return crewResumesCache;
-            var entry = conn.keyValue(CREW_RESUMES_KV_BUCKET).get(natsProvider.scope().resumesKey());
+            String bucket = natsProvider.scope().resumesBucket();
+            var entry = conn.keyValue(bucket).get(natsProvider.scope().resumesKey());
             if (entry == null || entry.getValue() == null) {
-                log.info("Crew capability catalog for '{}' not found in KV bucket {}", crew, CREW_RESUMES_KV_BUCKET);
+                log.info("Crew capability catalog for '{}' not found in KV bucket {}", crew, bucket);
                 return crewResumesCache;
             }
             if (crewResumesCache != null && entry.getRevision() == crewResumesRevision) {
@@ -5920,7 +5925,7 @@ public class DiscussionOrchestrator {
         try {
             var conn = natsProvider.getConnection();
             if (conn != null) {
-                var kv = conn.keyValue(conversationKvBucket);
+                var kv = conn.keyValue(natsProvider.scope().conversationsBucket());
                 var entry = readConversationEntry(kv, conversationId);
                 if (entry != null && entry.getValue() != null) {
                     var history = deserializeHistory(entry.getValue());
@@ -5941,14 +5946,10 @@ public class DiscussionOrchestrator {
         return empty;
     }
 
-    /**
-     * The conversation's entry under this crew's key, else under the key conversations had
-     * before they were scoped (entries there expire with the bucket's time to live).
-     */
+    /** The conversation's entry under this crew's key in the crew's own bucket. */
     KeyValueEntry readConversationEntry(KeyValue kv, String conversationId)
             throws IOException, JetStreamApiException {
-        var entry = kv.get(natsProvider.scope().conversationKey(conversationId));
-        return entry != null ? entry : kv.get(CrewScope.legacyConversationKey(conversationId));
+        return kv.get(natsProvider.scope().conversationKey(conversationId));
     }
 
     /**
@@ -5961,7 +5962,7 @@ public class DiscussionOrchestrator {
                 log.debug("NATS unavailable — conversation {} is in-memory only", truncate(conversationId, LOG_ID_PREVIEW_CHARS));
                 return;
             }
-            var kv = conn.keyValue(conversationKvBucket);
+            var kv = conn.keyValue(natsProvider.scope().conversationsBucket());
             kv.put(natsProvider.scope().conversationKey(conversationId), serializeHistory(history));
         } catch (Exception e) {
             log.warn("Failed to persist conversation {} to KV: {}", truncate(conversationId, LOG_ID_PREVIEW_CHARS), LogContent.reason(e));

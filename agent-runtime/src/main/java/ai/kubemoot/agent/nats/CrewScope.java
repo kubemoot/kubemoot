@@ -21,7 +21,7 @@ import java.util.Optional;
  *
  * <p>Formats (ns = namespace):
  * <ul>
- *   <li>requests {@code kubemoot.request.<ns>.<crew>}, durable {@code request-<ns>-<crew>}</li>
+ *   <li>requests {@code kubemoot.request.<ns>.<crew>.q}, durable {@code request-<ns>-<crew>}</li>
  *   <li>discussion {@code kubemoot.discuss.<ns>.<crew>.<channel>.<thread>}</li>
  *   <li>lifecycle {@code kubemoot.lifecycle.<ns>.<crew>.<signal>.<agent>}</li>
  *   <li>artifacts {@code kubemoot.artifacts.<ns>.<crew>.<thread>}, objects {@code <ns>/<crew>/<thread>/...}</li>
@@ -56,8 +56,19 @@ public record CrewScope(String namespace, String crew) {
     private static final String BROADCAST = "broadcast";
     private static final String DOT = ".";
 
-    /** The JetStream stream that holds the coordinators' decision logs. */
-    public static final String COORDINATOR_STREAM = "KUBEMOOT_COORDINATOR";
+    // The bases of the assets a crew owns inside its namespace's NATS account (the operator's pkg/bus/assets.go).
+    // A crew's asset is "<base>_<crew>": every JetStream API subject then carries the crew's own name, which
+    // is what a user's permissions can name. The operator creates every one; an agent only opens them.
+    static final String DISCUSS_STREAM_BASE = "KUBEMOOT_DISCUSS";
+    static final String COORDINATOR_STREAM_BASE = "KUBEMOOT_COORDINATOR";
+    static final String REQUEST_STREAM_BASE = "KUBEMOOT_REQUEST";
+    static final String AGENT_STATE_BASE = "kubemoot_agent_state";
+    static final String CONVERSATIONS_BASE = "kubemoot_conversations";
+    static final String LEASES_BASE = "kubemoot_coordinator_leases";
+    static final String LATENCY_BASE = "kubemoot_latency";
+    static final String MEMORY_BASE = "kubemoot_crew_memory";
+    static final String RESUMES_BASE = "kubemoot_crew_resumes";
+    static final String WORKSPACE_BASE = "kubemoot_workspace";
 
     /** A parsed crew-scoped discussion subject. */
     public record DiscussSubject(String namespace, String crew, String channel, String threadId) {}
@@ -206,9 +217,13 @@ public record CrewScope(String namespace, String crew) {
 
     // --- request queue ---
 
-    /** {@code kubemoot.request.<ns>.<crew>}. */
+    /**
+     * {@code kubemoot.request.<ns>.<crew>.q}: the one subject requests are published to and the request
+     * consumer filters on. The stream captures {@code kubemoot.request.<ns>.<crew>.>}, a wildcard, so a
+     * consumer aimed at the subject cannot place a message in the stream.
+     */
     public String requestSubject() {
-        return REQUEST + namespace + DOT + requireCrew();
+        return REQUEST + namespace + DOT + requireCrew() + ".q";
     }
 
     /** Durable consumer on the request stream: {@code request-<ns>-<crew>}. */
@@ -280,14 +295,6 @@ public record CrewScope(String namespace, String crew) {
     /** Key in {@code kubemoot_conversations}: {@code conv.<ns>.<crew>.<conversationId>}. */
     public String conversationKey(String conversationId) {
         return "conv." + kvScope() + DOT + conversationId;
-    }
-
-    /**
-     * The unscoped key {@code conv.<conversationId>}, shared by every crew in the cluster. It
-     * is a read-only fallback and is never written.
-     */
-    public static String legacyConversationKey(String conversationId) {
-        return "conv." + conversationId;
     }
 
     /** Prefix of every crew-memory key in this scope: {@code <ns>.<crew>.}. */
@@ -369,6 +376,71 @@ public record CrewScope(String namespace, String crew) {
     /** A server label as a latency key token (spaces, slashes, and dots become underscores). */
     static String latencyToken(String value) {
         return value.replace(" ", "_").replace("/", "_").replace(".", "_");
+    }
+
+    // --- the crew's own streams, buckets and object stores ---
+
+    /** The crew's discussion stream: {@code KUBEMOOT_DISCUSS_<crew>}. */
+    public String discussStream() {
+        return asset(DISCUSS_STREAM_BASE);
+    }
+
+    /** The crew's coordinator decision log: {@code KUBEMOOT_COORDINATOR_<crew>}. */
+    public String coordinatorStream() {
+        return asset(COORDINATOR_STREAM_BASE);
+    }
+
+    /** The crew's request queue: {@code KUBEMOOT_REQUEST_<crew>}. */
+    public String requestStream() {
+        return asset(REQUEST_STREAM_BASE);
+    }
+
+    /** The KV bucket of the crew's agent heartbeats: {@code kubemoot_agent_state_<crew>}. */
+    public String stateBucket() {
+        return asset(AGENT_STATE_BASE);
+    }
+
+    /** The KV bucket of the crew's conversations: {@code kubemoot_conversations_<crew>}. */
+    public String conversationsBucket() {
+        return asset(CONVERSATIONS_BASE);
+    }
+
+    /** The KV bucket of the crew's coordinator leases: {@code kubemoot_coordinator_leases_<crew>}. */
+    public String leasesBucket() {
+        return asset(LEASES_BASE);
+    }
+
+    /** The KV bucket of the crew's per-server latency: {@code kubemoot_latency_<crew>}. */
+    public String latencyBucket() {
+        return asset(LATENCY_BASE);
+    }
+
+    /** The KV bucket of the crew's memory: {@code kubemoot_crew_memory_<crew>}. */
+    public String memoryBucket() {
+        return asset(MEMORY_BASE);
+    }
+
+    /** The KV bucket of the crew's agent resumes: {@code kubemoot_crew_resumes_<crew>}. */
+    public String resumesBucket() {
+        return asset(RESUMES_BASE);
+    }
+
+    /** The object store of the crew's discussion workspace: {@code kubemoot_workspace_<crew>}. */
+    public String workspaceBucket() {
+        return asset(WORKSPACE_BASE);
+    }
+
+    /**
+     * The name of the crew's own asset of {@code base}.
+     *
+     * @throws IllegalStateException for an agent with no crew: it owns no stream, bucket or object store
+     */
+    private String asset(String base) {
+        if (!hasCrew()) {
+            throw new IllegalStateException("agent in namespace " + namespace + " has no crew (KUBEMOOT_CREW is "
+                    + "unset), so it owns no " + base + " asset: every stream and bucket is a crew's own");
+        }
+        return base + "_" + crew;
     }
 
     // --- internals ---

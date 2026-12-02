@@ -170,9 +170,9 @@ class CoordinatorResumeTest extends ResumeRestartHarness {
         build(true);
         eventLog.preload(rec.subjects().get(0), rec.events().subList(0, afterEvaluationStarted));
         var coordinatorLog = new FakeBusReader();
-        eventLog.asMessages().forEach(m -> coordinatorLog.put(CrewScope.COORDINATOR_STREAM, m));
+        eventLog.asMessages().forEach(m -> coordinatorLog.put("KUBEMOOT_COORDINATOR_crew", m));
         BusReader failing = (stream, filter) -> {
-            if (CoordinatorResume.DISCUSS_STREAM.equals(stream)) {
+            if ("KUBEMOOT_DISCUSS_crew".equals(stream)) {
                 throw new java.io.IOException("stream unavailable");
             }
             return coordinatorLog.readAll(stream, filter);
@@ -199,7 +199,7 @@ class CoordinatorResumeTest extends ResumeRestartHarness {
         build(true);
         eventLog.preload(rec.subjects().get(0), rec.events().subList(0, afterEvaluationStarted));
         var reader = new FakeBusReader();
-        eventLog.asMessages().forEach(m -> reader.put(CrewScope.COORDINATOR_STREAM, m));
+        eventLog.asMessages().forEach(m -> reader.put("KUBEMOOT_COORDINATOR_crew", m));
         var resume = new CoordinatorResume(true, orchestrator, reader, () -> CrewScope.of("ns", "crew"), MAPPER,
                 resumeMetrics, System::currentTimeMillis);
         orchestrator.useResume(resume);
@@ -226,7 +226,7 @@ class CoordinatorResumeTest extends ResumeRestartHarness {
         build(true);
         eventLog.preload(rec.subjects().get(0), rec.events().subList(0, afterEvaluationStarted));
         var reader = new FakeBusReader();
-        eventLog.asMessages().forEach(m -> reader.put(CrewScope.COORDINATOR_STREAM, m));
+        eventLog.asMessages().forEach(m -> reader.put("KUBEMOOT_COORDINATOR_crew", m));
         var resume = new CoordinatorResume(true, orchestrator, reader, () -> CrewScope.of("ns", "crew"), MAPPER,
                 resumeMetrics, System::currentTimeMillis);
         resume.discover();

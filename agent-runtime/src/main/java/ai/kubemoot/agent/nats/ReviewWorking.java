@@ -85,15 +85,15 @@ final class ReviewWorking {
         return new ReviewWorking(source, true);
     }
 
-    /** A message's view of the working stored in the thread under {@code prefix} on {@code conn}. */
-    static ReviewWorking of(Connection conn, String prefix) {
+    /** A message's view of the working stored in the thread under {@code prefix} in the workspace {@code bucket}. */
+    static ReviewWorking of(Connection conn, String bucket, String prefix) {
         long stop = System.nanoTime() + DEADLINE_NANOS;
-        return of(conn, prefix, () -> System.nanoTime() - stop > 0);
+        return of(conn, bucket, prefix, () -> System.nanoTime() - stop > 0);
     }
 
-    /** As {@link #of(Connection, String)}, with {@code timeUp} ending the reads. */
-    static ReviewWorking of(Connection conn, String prefix, BooleanSupplier timeUp) {
-        return of((key, maxChars) -> isInThread(key) ? readStored(conn, prefix + key, maxChars, timeUp) : null);
+    /** As {@link #of(Connection, String, String)}, with {@code timeUp} ending the reads. */
+    static ReviewWorking of(Connection conn, String bucket, String prefix, BooleanSupplier timeUp) {
+        return of((key, maxChars) -> isInThread(key) ? readStored(conn, bucket, prefix + key, maxChars, timeUp) : null);
     }
 
     /** A key names a file of this thread only when it is relative and climbs nowhere. */
@@ -101,9 +101,9 @@ final class ReviewWorking {
         return !key.startsWith("/") && !key.contains("..");
     }
 
-    private static Stored readStored(Connection conn, String fullKey, int maxChars, BooleanSupplier timeUp) {
+    private static Stored readStored(Connection conn, String bucket, String fullKey, int maxChars, BooleanSupplier timeUp) {
         try {
-            var held = DiscussionArtifacts.storeHolding(conn, fullKey);
+            var held = DiscussionArtifacts.storeHolding(conn, bucket, fullKey);
             if (held == null) {
                 return null;
             }

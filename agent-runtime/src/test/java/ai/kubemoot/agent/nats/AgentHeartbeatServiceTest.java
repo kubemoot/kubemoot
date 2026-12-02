@@ -26,9 +26,9 @@ class AgentHeartbeatServiceTest {
     @BeforeEach
     void setUp() {
         natsProvider = mock(NatsConnectionProvider.class);
-        when(natsProvider.scope()).thenReturn(CrewScope.of("ns-a", null));
+        when(natsProvider.scope()).thenReturn(CrewScope.of("ns-a", "crew-a"));
         warmupService = mock(ModelWarmupService.class);
-        properties = stubProperties("test-agent", true, 60, "kubemoot_agent_state");
+        properties = stubProperties("test-agent", true, 60, "kubemoot_agent_state_crew-a");
         service = new AgentHeartbeatService(natsProvider, warmupService, properties);
     }
 
@@ -40,7 +40,7 @@ class AgentHeartbeatServiceTest {
         when(natsProvider.getConnection()).thenReturn(conn);
         when(natsProvider.isAvailable()).thenReturn(true);
         when(warmupService.isOllamaReachable()).thenReturn(true);
-        when(conn.keyValue("kubemoot_agent_state")).thenReturn(kv);
+        when(conn.keyValue("kubemoot_agent_state_crew-a")).thenReturn(kv);
 
         service.publishHeartbeat();
 
@@ -59,7 +59,7 @@ class AgentHeartbeatServiceTest {
     void publishHeartbeat_gracefulOnException() throws Exception {
         var conn = mock(Connection.class);
         when(natsProvider.getConnection()).thenReturn(conn);
-        when(conn.keyValue("kubemoot_agent_state")).thenThrow(new RuntimeException("NATS down"));
+        when(conn.keyValue("kubemoot_agent_state_crew-a")).thenThrow(new RuntimeException("NATS down"));
 
         // Should not throw
         service.publishHeartbeat();
@@ -97,9 +97,9 @@ class AgentHeartbeatServiceTest {
         var conn = mock(Connection.class);
         var kv = mock(KeyValue.class);
         when(natsProvider.getConnection()).thenReturn(conn);
-        when(conn.keyValue("kubemoot_agent_state")).thenReturn(kv);
+        when(conn.keyValue("kubemoot_agent_state_crew-a")).thenReturn(kv);
         var svc = new AgentHeartbeatService(natsProvider, warmupService,
-                stubProperties("test-agent", true, configured, "kubemoot_agent_state"));
+                stubProperties("test-agent", true, configured, "kubemoot_agent_state_crew-a"));
 
         svc.publishHeartbeat();
 
@@ -128,7 +128,7 @@ class AgentHeartbeatServiceTest {
         when(natsProvider.getConnection()).thenReturn(conn);
         when(natsProvider.isAvailable()).thenReturn(true);
         when(warmupService.isOllamaReachable()).thenReturn(true);
-        when(conn.keyValue("kubemoot_agent_state")).thenReturn(kv);
+        when(conn.keyValue("kubemoot_agent_state_crew-a")).thenReturn(kv);
 
         service.recordInference();
         service.publishHeartbeat();
@@ -209,7 +209,6 @@ class AgentHeartbeatServiceTest {
                 @Override public int evalGraceSeconds() { return 10; }
                 @Override public int conversationMaxTurns() { return 10; }
                 @Override public int conversationTtlMinutes() { return 1440; }
-                @Override public String conversationKvBucket() { return "kubemoot_conversations"; }
                 @Override public int resumePreFilterTopK() { return 5; }
             }; }
             @Override public Onboarding onboarding() { return new Onboarding() { @Override public boolean enabled() { return false; }
@@ -222,7 +221,6 @@ class AgentHeartbeatServiceTest {
             @Override public Heartbeat heartbeat() { return new Heartbeat() {
                 @Override public boolean enabled() { return heartbeatEnabled; }
                 @Override public int intervalSeconds() { return intervalSeconds; }
-                @Override public String kvBucket() { return kvBucket; }
             }; }
             @Override public Optional<List<RagSource>> ragSources() { return Optional.empty(); }
             @Override public Optional<List<McpServer>> mcpServers() { return Optional.empty(); }

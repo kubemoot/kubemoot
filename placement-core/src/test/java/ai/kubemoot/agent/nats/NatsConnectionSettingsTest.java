@@ -74,6 +74,30 @@ class NatsConnectionSettingsTest {
     }
 
     @Test
+    void inboxPrefixReachesTheOptionsAndBlankIsAbsent() {
+        var s = of(Map.of("NATS_INBOX_PREFIX", " _INBOX.alpha.scout.agent "));
+        assertEquals("_INBOX.alpha.scout.agent", s.inboxPrefix());
+        assertEquals("_INBOX.alpha.scout.agent.", s.configure(builder()).build().getInboxPrefix());
+        assertTrue(s.describe().contains("_INBOX.alpha.scout.agent"));
+        assertEquals("", of(Map.of("NATS_INBOX_PREFIX", "  ")).inboxPrefix());
+        assertEquals("_INBOX.", of(Map.of()).configure(builder()).build().getInboxPrefix());
+    }
+
+    @Test
+    void theControlLineHoldsAJwtThatCarriesAWholePermissionProfile() {
+        Options options = of(Map.of()).configure(builder()).build();
+        assertEquals(NatsConnectionSettings.MAX_CONTROL_LINE, options.getMaxControlLine());
+        assertTrue(options.getMaxControlLine() >= 8 * 1024, "a crew agent's CONNECT line is over 5 KiB");
+    }
+
+    @Test
+    void withUserInfoAndWithUrlKeepTheInboxPrefix() {
+        var s = of(Map.of("NATS_INBOX_PREFIX", "_INBOX.a.b.agent"));
+        assertEquals("_INBOX.a.b.agent", s.withUserInfo("u", "p").inboxPrefix());
+        assertEquals("_INBOX.a.b.agent", s.withUrl("nats://x:4222").inboxPrefix());
+    }
+
+    @Test
     void describeNeverShowsASecret() {
         String d = of(Map.of("NATS_USER", "alice", "NATS_PASSWORD", "hunter2")).describe();
         assertFalse(d.contains("alice") || d.contains("hunter2"), d);

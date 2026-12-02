@@ -53,7 +53,6 @@ class DiscussionOrchestratorStopTest {
         when(discuss.evalGraceSeconds()).thenReturn(10);
         when(discuss.conversationMaxTurns()).thenReturn(10);
         when(discuss.conversationTtlMinutes()).thenReturn(1440);
-        when(discuss.conversationKvBucket()).thenReturn("kubemoot_conversations");
         when(properties.triageModel()).thenReturn(triageModel);
         when(triageModel.timeoutSeconds()).thenReturn(120);
         orchestrator = spy(new DiscussionOrchestrator(mock(NatsConnectionProvider.class), properties,

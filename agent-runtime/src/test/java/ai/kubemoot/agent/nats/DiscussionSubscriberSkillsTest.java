@@ -379,7 +379,6 @@ class DiscussionSubscriberSkillsTest {
                 @Override public int evalGraceSeconds() { return 10; }
                 @Override public int conversationMaxTurns() { return 10; }
                 @Override public int conversationTtlMinutes() { return 1440; }
-                @Override public String conversationKvBucket() { return "kubemoot_conversations"; }
                 @Override public int resumePreFilterTopK() { return 5; }
             }; }
             @Override public Onboarding onboarding() { return new Onboarding() { @Override public boolean enabled() { return false; }
@@ -392,7 +391,6 @@ class DiscussionSubscriberSkillsTest {
             @Override public Heartbeat heartbeat() { return new Heartbeat() {
                 @Override public boolean enabled() { return false; }
                 @Override public int intervalSeconds() { return 60; }
-                @Override public String kvBucket() { return "kubemoot_agent_state"; }
             }; }
             @Override public Optional<java.util.List<RagSource>> ragSources() { return Optional.empty(); }
             @Override public Optional<java.util.List<McpServer>> mcpServers() { return Optional.empty(); }

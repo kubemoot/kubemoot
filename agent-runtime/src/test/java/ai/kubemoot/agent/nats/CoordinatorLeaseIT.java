@@ -43,7 +43,7 @@ import static org.mockito.Mockito.when;
  */
 class CoordinatorLeaseIT extends CoordinatorThreadTestBase {
 
-    private static final String BUCKET = "kubemoot_coordinator_leases";
+    private static final String BUCKET = "kubemoot_coordinator_leases_crew";
     private static final String START_META = "{\"crew\":\"crew\",\"namespace\":\"ns\"}";
     private static final String KEY_PREFIX = "ns.crew.";
 
@@ -79,9 +79,9 @@ class CoordinatorLeaseIT extends CoordinatorThreadTestBase {
     /** The streams as the chart creates them, and the lease bucket with a short TTL so a test need not wait 15s. */
     private static void create(Connection c) throws Exception {
         var jsm = c.jetStreamManagement();
-        jsm.addStream(StreamConfiguration.builder().name("KUBEMOOT_DISCUSS").subjects("kubemoot.discuss.>")
+        jsm.addStream(StreamConfiguration.builder().name("KUBEMOOT_DISCUSS_crew").subjects("kubemoot.discuss.>")
                 .storageType(StorageType.File).build());
-        jsm.addStream(StreamConfiguration.builder().name(CrewScope.COORDINATOR_STREAM).subjects("kubemoot.coordinator.>")
+        jsm.addStream(StreamConfiguration.builder().name("KUBEMOOT_COORDINATOR_crew").subjects("kubemoot.coordinator.>")
                 .storageType(StorageType.File).build());
         c.keyValueManagement().create(KeyValueConfiguration.builder().name(BUCKET).ttl(Duration.ofSeconds(2))
                 .maxHistoryPerKey(1).storageType(StorageType.File).build());
@@ -157,7 +157,7 @@ class CoordinatorLeaseIT extends CoordinatorThreadTestBase {
             c.flush(Duration.ofSeconds(2));
             var received = new CopyOnWriteArrayList<long[]>();
             var bodies = new CopyOnWriteArrayList<String>();
-            DiscussionFeed.subscribe(c, c.createDispatcher(), "kubemoot.discuss.ns.feed.>", (data, sequence) -> {
+            DiscussionFeed.subscribe(c, c.createDispatcher(), "KUBEMOOT_DISCUSS_crew", "kubemoot.discuss.ns.feed.>", (data, sequence) -> {
                 bodies.add(data);
                 received.add(new long[] {sequence});
             });
@@ -185,7 +185,7 @@ class CoordinatorLeaseIT extends CoordinatorThreadTestBase {
             c.publish("kubemoot.discuss.ns.since.broadcast.t1", "after".getBytes());
             c.flush(Duration.ofSeconds(2));
 
-            var read = new NatsBusReader(natsProvider).readSince("KUBEMOOT_DISCUSS", "kubemoot.discuss.ns.since.>", cutoff);
+            var read = new NatsBusReader(natsProvider).readSince("KUBEMOOT_DISCUSS_crew", "kubemoot.discuss.ns.since.>", cutoff);
 
             assertEquals(List.of("after"), read.stream().map(m -> new String(m.data())).toList());
         }
@@ -215,7 +215,7 @@ class CoordinatorLeaseIT extends CoordinatorThreadTestBase {
         orch.useResume(resume);
         resume.discover();
         Dispatcher feed = conn.createDispatcher();
-        DiscussionFeed.subscribe(conn, feed, "kubemoot.discuss.ns.crew.>", orch::handleMessage);
+        DiscussionFeed.subscribe(conn, feed, "KUBEMOOT_DISCUSS_crew", "kubemoot.discuss.ns.crew.>", orch::handleMessage);
         return new Replica(pod, orch, resume, feed, natsProvider);
     }
 
@@ -239,7 +239,7 @@ class CoordinatorLeaseIT extends CoordinatorThreadTestBase {
     private List<CoordinatorEvent> logged(Connection conn, String threadId) throws Exception {
         when(natsProvider.getConnection()).thenReturn(conn);
         var out = new ArrayList<CoordinatorEvent>();
-        for (var message : new NatsBusReader(natsProvider).readAll(CrewScope.COORDINATOR_STREAM,
+        for (var message : new NatsBusReader(natsProvider).readAll("KUBEMOOT_COORDINATOR_crew",
                 CrewScope.of("ns", "crew").coordinatorSubject(threadId))) {
             out.add(CoordinatorEvent.parse(MAPPER, message.data()));
         }
@@ -249,7 +249,7 @@ class CoordinatorLeaseIT extends CoordinatorThreadTestBase {
     private int answersOn(Connection conn, String threadId) throws Exception {
         when(natsProvider.getConnection()).thenReturn(conn);
         int answers = 0;
-        for (var message : new NatsBusReader(natsProvider).readAll("KUBEMOOT_DISCUSS", "kubemoot.discuss.ns.crew.broadcast." + threadId)) {
+        for (var message : new NatsBusReader(natsProvider).readAll("KUBEMOOT_DISCUSS_crew", "kubemoot.discuss.ns.crew.broadcast." + threadId)) {
             JsonNode body = MAPPER.readTree(message.data());
             if ("synthesis".equals(body.path("messageType").asText())) {
                 answers++;
