@@ -4,6 +4,11 @@ import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({ getCrew: vi.fn(), getCrewFitnessSuite: vi.fn(), fetch: vi.fn(), listNamespace: vi.fn() }));
 vi.mock('#lib/server/k8s/client.js', () => ({ getCoreApi: () => ({}), getServiceAccountCoreApi: () => ({ listNamespace: mocks.listNamespace }) }));
 vi.mock('#lib/server/k8s/kubemoot-crds.js', () => ({ getCrew: mocks.getCrew, GROUP: 'kubemoot.ai', VERSION: 'v1alpha1' }));
+// A namespace with no Moot: each crew's own gateway serves it.
+vi.mock('#lib/server/k8s/moot-door.js', async (original) => ({
+	...(await original<typeof import('#lib/server/k8s/moot-door.js')>()),
+	getMootDoorAddress: async () => ''
+}));
 vi.mock('#lib/server/k8s/index.js', () => ({ getCrewFitnessSuite: mocks.getCrewFitnessSuite }));
 
 import { BearerToken } from '#lib/server/auth/bearer-token.js';
