@@ -25,6 +25,9 @@ import java.time.Instant;
  */
 public class MootStoreClient {
 
+    /** The header the door's person assertion travels in. */
+    static final String PERSON_ASSERTION_HEADER = "X-Kubemoot-Person-Assertion";
+
     /** How long the store's answer to {@code GET /v1/capabilities} is reused. */
     private static final Duration CAPABILITIES_TTL = Duration.ofMinutes(1);
 
@@ -69,8 +72,20 @@ public class MootStoreClient {
 
     /** POSTs the body to the path and returns the answer's JSON tree. */
     public JsonNode post(String path, ObjectNode body) throws IOException, InterruptedException {
-        HttpRequest request = request(path)
-                .header("Content-Type", "application/json")
+        return post(path, body, null);
+    }
+
+    /**
+     * POSTs the body with the door's person assertion, which the store needs before it gives this
+     * runtime a person's scope. The assertion is forwarded as it came: never altered, stored or logged.
+     */
+    public JsonNode post(String path, ObjectNode body, String personAssertion)
+            throws IOException, InterruptedException {
+        HttpRequest.Builder builder = request(path).header("Content-Type", "application/json");
+        if (personAssertion != null && !personAssertion.isBlank()) {
+            builder.header(PERSON_ASSERTION_HEADER, personAssertion);
+        }
+        HttpRequest request = builder
                 .POST(HttpRequest.BodyPublishers.ofString(mapper.writeValueAsString(body), StandardCharsets.UTF_8))
                 .build();
         return send(request);

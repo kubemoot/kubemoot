@@ -91,11 +91,12 @@ public class StoreCrewMemory implements CrewMemory {
             return "";
         }
         String personId = personIdOf(principal);
-        List<String> crewLines = recall(SCOPE_CREW, crew, query);
+        List<String> crewLines = recall(SCOPE_CREW, crew, query, null);
         if (crewLines == null) {
             return ""; // the store could not be asked: no memory this turn, never a failed turn
         }
-        List<String> personLines = personId == null ? List.of() : orEmpty(recall(SCOPE_PERSON, personId, query));
+        List<String> personLines = personId == null ? List.of()
+                : orEmpty(recall(SCOPE_PERSON, personId, query, principal.assertion()));
         return render(crewLines, personLines, personId != null);
     }
 
@@ -128,13 +129,13 @@ public class StoreCrewMemory implements CrewMemory {
      * which is the store's contract and the order the prompt has always had. Null when the store
      * could not be asked, which is not the same as having nothing to say.
      */
-    private List<String> recall(String scope, String ref, String query) {
+    private List<String> recall(String scope, String ref, String query, String assertion) {
         ObjectNode body = mapper.createObjectNode();
         scope(body.putObject("scope"), scope, ref);
         body.putObject("query").put("text", query == null ? "" : query).put("k", injectLimit);
         List<String> lines = new ArrayList<>();
         try {
-            for (JsonNode hit : store.post("/v1/memory/recall", body).path("hits")) {
+            for (JsonNode hit : store.post("/v1/memory/recall", body, assertion).path("hits")) {
                 JsonNode fact = hit.path("fact");
                 JsonNode attrs = fact.path("attributes");
                 String key = attrs.path(ATTR_KEY).asText(fact.path("id").asText(""));
@@ -163,7 +164,7 @@ public class StoreCrewMemory implements CrewMemory {
             String owner = d.person() ? personId : linked;
             if (d.person() && owner == null) {
                 dropped++;
-            } else if (write(d, learnedBy, learnedInThread, owner)) {
+            } else if (write(d, learnedBy, learnedInThread, owner, principal)) {
                 stored++;
             }
         }
@@ -175,9 +176,16 @@ public class StoreCrewMemory implements CrewMemory {
         return store != null && enabled && crew != null && MemoryDirectives.hasDirective(agentText);
     }
 
-    /** The verified person whose scope a REMEMBER_PERSON fact goes to; null when the crew keeps none. */
+    /**
+     * The verified person whose scope a REMEMBER_PERSON fact goes to; null when the crew keeps none,
+     * or when the door signed no assertion for the turn, which the store would refuse.
+     */
     private String personIdOf(Principal principal) {
-        return personScopeEnabled ? MemoryPrincipals.verifiedPersonId(principal) : null;
+        return personScopeEnabled && asserted(principal) ? MemoryPrincipals.verifiedPersonId(principal) : null;
+    }
+
+    private static boolean asserted(Principal principal) {
+        return principal != null && principal.assertion() != null && !principal.assertion().isBlank();
     }
 
     private void logDropped(int dropped, String learnedBy) {
@@ -193,7 +201,7 @@ public class StoreCrewMemory implements CrewMemory {
      * when it does not, so the answer is asked, not guessed.
      */
     private String linkedPerson(Principal principal) {
-        String id = MemoryPrincipals.verifiedPersonId(principal);
+        String id = asserted(principal) ? MemoryPrincipals.verifiedPersonId(principal) : null;
         if (id == null) {
             return null;
         }
@@ -207,16 +215,20 @@ public class StoreCrewMemory implements CrewMemory {
         }
     }
 
-    /** Writes one directive; {@code principal} is the person the fact belongs to or is linked to. */
-    private boolean write(MemoryDirectives.Directive d, String learnedBy, String thread, String principal) {
+    /**
+     * Writes one directive; {@code owner} is the person the fact belongs to or is linked to, and the
+     * asker's assertion goes with the request exactly when it names one.
+     */
+    private boolean write(MemoryDirectives.Directive d, String learnedBy, String thread, String owner,
+                          Principal asker) {
         ObjectNode body = mapper.createObjectNode();
         if (d.person()) {
-            scope(body.putObject("scope"), SCOPE_PERSON, principal);
+            scope(body.putObject("scope"), SCOPE_PERSON, owner);
         } else {
             scope(body.putObject("scope"), SCOPE_CREW, crew);
         }
-        fact(body.putObject("fact"), d, learnedBy, thread, principal);
-        return stored(body, d);
+        fact(body.putObject("fact"), d, learnedBy, thread, owner);
+        return stored(body, d, owner == null ? null : asker.assertion());
     }
 
     private static void fact(ObjectNode fact, MemoryDirectives.Directive d, String learnedBy, String thread,
@@ -238,9 +250,9 @@ public class StoreCrewMemory implements CrewMemory {
         }
     }
 
-    private boolean stored(ObjectNode body, MemoryDirectives.Directive d) {
+    private boolean stored(ObjectNode body, MemoryDirectives.Directive d, String assertion) {
         try {
-            String status = store.post("/v1/memory/write", body).path("status").asText("");
+            String status = store.post("/v1/memory/write", body, assertion).path("status").asText("");
             if ("rejected".equals(status)) {
                 log.info("The store refused a {}-scope fact", d.person() ? SCOPE_PERSON : SCOPE_CREW);
                 return false;

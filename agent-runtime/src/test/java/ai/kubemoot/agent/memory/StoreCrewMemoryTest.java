@@ -40,7 +40,9 @@ class StoreCrewMemoryTest {
     private static final String ALICE = "a1".repeat(32);
     private static final String ALICE_NAME = "Alice Example";
 
-    private record Seen(String method, String path, String auth, String body) {
+    private static final String ASSERTION = "eyJhbGciOiJFUzI1NiJ9.eyJzdWIiOiJhbGljZSJ9.c2lnbmF0dXJl";
+
+    private record Seen(String method, String path, String auth, String body, String assertion) {
     }
 
     private final ObjectMapper mapper = new ObjectMapper();
@@ -58,7 +60,8 @@ class StoreCrewMemoryTest {
         server.createContext("/", exchange -> {
             String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
             String path = exchange.getRequestURI().getPath();
-            seen.add(new Seen(exchange.getRequestMethod(), path, exchange.getRequestHeaders().getFirst("Authorization"), body));
+            seen.add(new Seen(exchange.getRequestMethod(), path, exchange.getRequestHeaders().getFirst("Authorization"), body,
+                    exchange.getRequestHeaders().getFirst(MootStoreClient.PERSON_ASSERTION_HEADER)));
             byte[] out = answers.getOrDefault(path, "{}").getBytes(StandardCharsets.UTF_8);
             exchange.sendResponseHeaders(statuses.getOrDefault(path, 200), out.length);
             exchange.getResponseBody().write(out);
@@ -88,6 +91,10 @@ class StoreCrewMemoryTest {
     }
 
     private static Principal alice() {
+        return new Principal("oidc", "https://dex.example", ALICE, ALICE_NAME, ASSERTION);
+    }
+
+    private static Principal aliceWithoutAssertion() {
         return new Principal("oidc", "https://dex.example", ALICE, ALICE_NAME);
     }
 
@@ -142,6 +149,37 @@ class StoreCrewMemoryTest {
         seen.clear();
         memory("alpha", true).recallForContext("q", new Principal(Principal.KIND_ANONYMOUS, null, null, null));
         assertEquals(1, seen.size(), "an anonymous turn gets crew scope only");
+    }
+
+    @Test
+    void theDoorsAssertionTravelsWithEveryRequestThatNamesThePersonAndOnlyThose() throws Exception {
+        var memory = memory("alpha", true);
+        memory.recallForContext("q", alice());
+        memory.persistDirectives("REMEMBER: a | b | c\nREMEMBER_PERSON: d | e | f", "agent", "thread-1", alice());
+        for (Seen s : seen) {
+            boolean namesPerson = s.body().contains("\"person\"") || s.body().contains("\"principal\"");
+            if (s.path().startsWith("/v1/memory/")) {
+                assertEquals(namesPerson ? ASSERTION : null, s.assertion(), s.path() + " " + s.body());
+            } else {
+                assertEquals(null, s.assertion(), "capabilities need none");
+            }
+            assertFalse(s.body().contains(ASSERTION), "the assertion is a header, never a body");
+        }
+        assertEquals(1, seen.stream().filter(s -> s.assertion() != null && s.path().endsWith("/recall")).count());
+        assertEquals(2, seen.stream().filter(s -> s.assertion() != null && s.path().endsWith("/write")).count());
+    }
+
+    @Test
+    void aTurnWithNoAssertionHasNoPersonScopeAndLinksNoFactToAPerson() throws Exception {
+        var memory = memory("alpha", true);
+        memory.recallForContext("q", aliceWithoutAssertion());
+        assertEquals(1, seen.size(), "only the crew's recall: the store would refuse a person's");
+        seen.clear();
+        assertEquals(1, memory.persistDirectives("REMEMBER: a | b | c\nREMEMBER_PERSON: d | e | f", "agent", "t",
+                aliceWithoutAssertion()));
+        assertFalse(lastWrite().path("fact").path("source").has("principal"));
+        assertTrue(seen.stream().noneMatch(s -> s.assertion() != null));
+        assertTrue(seen.stream().noneMatch(s -> s.body().contains("\"person\"")), "no person-scope request was made");
     }
 
     @Test
