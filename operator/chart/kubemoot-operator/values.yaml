@@ -737,11 +737,11 @@ placementService:
 
 # The Moot store: the one service that owns the schema and the data rule for a Moot's
 # conversations, memory and records (see docs/reference/moot-store.md). One instance
-# serves one Moot. Off by default, and nothing calls it in 0.98: the Moot wiring
-# (0.99) creates one per Moot and points the gateway, the operator and the agents at it.
-# This block renders one standalone instance, for tests and for that wiring to copy.
+# serves one Moot. Off by default. This block renders one standalone instance for the Moot
+# named by namespace below; the operator points that Moot's agents, its door and itself at it.
 # The default backend keeps everything in NATS; the PostgreSQL backend is built and
-# tested but this chart does not deploy it yet.
+# tested but this chart does not deploy it yet. Crews keep their memory here: without a
+# store, a crew has none.
 mootStore:
   enabled: false
   image: moot-store:0.0.0
@@ -780,8 +780,17 @@ mootStore:
     inboxPrefix: _INBOX._moot._store
   # The ServiceAccounts that may call the store, and what each may touch. A caller not
   # listed here is refused whatever its token. component is agent-runtime (names its one
-  # crew), gateway or operator.
-  # - {namespace: moot-a, serviceAccount: pilot-agents, component: agent-runtime, crew: pilot}
+  # crew), gateway or operator. Crews keep their memory in this store, so list:
+  # - the Moot's door, the ServiceAccount moot-door of the Moot's namespace, as gateway;
+  # - for each crew, the ServiceAccount its agents run as (the Agent's
+  #   spec.deployment.serviceAccountName, else the namespace's default) as agent-runtime, with the crew.
+  # A crew that is not listed has no memory: the store refuses its agents and they carry on without.
+  # The operator and every pod of the Moot's namespace get the store's address and a projected
+  # token (audience kubemoot-moot-store) from the operator, only when this store is enabled and
+  # serves their namespace. Where egress is enforced, allow the store's Service in this release's
+  # namespace.
+  # - {namespace: moot-a, serviceAccount: moot-door, component: gateway}
+  # - {namespace: moot-a, serviceAccount: default, component: agent-runtime, crew: pilot}
   callers: []
   resources:
     requests:

@@ -25,12 +25,14 @@ Inside its namespace's account every crew has streams and buckets of its own, na
 | Kind | Name |
 |------|------|
 | Streams | `KUBEMOOT_DISCUSS_<crew>`, `KUBEMOOT_COORDINATOR_<crew>`, `KUBEMOOT_REQUEST_<crew>` |
-| KV buckets | `kubemoot_agent_state_<crew>` (the heartbeats), `kubemoot_conversations_<crew>`, `kubemoot_coordinator_leases_<crew>`, `kubemoot_latency_<crew>`, `kubemoot_crew_memory_<crew>`, `kubemoot_crew_resumes_<crew>`, `kubemoot_scheduled_<crew>` |
+| KV buckets | `kubemoot_agent_state_<crew>` (the heartbeats), `kubemoot_conversations_<crew>`, `kubemoot_coordinator_leases_<crew>`, `kubemoot_latency_<crew>`, `kubemoot_crew_resumes_<crew>`, `kubemoot_scheduled_<crew>` |
 | Object stores | `kubemoot_workspace_<crew>`, `kubemoot_fitness_artifacts_<crew>` |
 
 The namespace's chat stream `KUBEMOOT_CHAT` is the one asset that is not a crew's: chat subjects name an agent, not a crew, and no agent holds a consumer on it.
 
 A permission can name a stream or bucket in the JetStream API subject, but it cannot narrow what a request carries in its body. A list of a shared bucket asks for every key, and no permission can cut that down. So a bucket is never shared between crews: a crew name is a DNS label with no underscore, so `<kind>_<crew>` cannot be another crew's name, and `alpha` never covers `alpha-b`.
+
+A crew's memory is not among them: it lives in the [Moot store](../../reference/moot-store/), which the agent calls over its own authenticated API. Releases before 0.98 kept it in a `kubemoot_crew_memory_<crew>` bucket; that bucket and its grants are gone (a clean cut, not migrated).
 
 **The operator creates every stream, bucket, object store and durable consumer. No agent-side user can create one.** A component that finds its asset missing waits and retries.
 
@@ -40,7 +42,7 @@ Each component connects as a user of its own, with exactly the permissions of it
 
 | User | Reaches |
 |------|---------|
-| agent (the runtime) | Its crew's discussion, memory, conversations, latency and workspace, its own heartbeat key, its own durable consumer; for a coordinator also the request queue, the decision log and the thread leases |
+| agent (the runtime) | Its crew's discussion, conversations, latency and workspace, its own heartbeat key, its own durable consumer; for a coordinator also the request queue, the decision log and the thread leases |
 | sidecar | Its crew's discussion, its own signals and heartbeat, the consumer made for it, the workspace |
 | door (a Moot's door) | One user for the whole namespace, minted when the namespace has a Moot: it holds the gateway profile below for each crew of the namespace, and the namespace's one bucket of conversation owner records (`kubemoot_conversation_owners`), which no agent can reach. The credential is re-minted when a crew comes or goes |
 | store (a Moot's durable store) | One user per Moot, with its Secret `nats.s.<namespace>` in the operator's namespace: it reads and writes the store's buckets and streams, `mootstore_*`, which the operator made for the namespace and each crew. It creates nothing and holds no grant on a crew's assets. Re-minted when the crew list changes, and a crew that is gone loses its store assets. The old user is revoked at once, so the pod reconnects with the new credential once the mounted Secret syncs (up to about a minute) |

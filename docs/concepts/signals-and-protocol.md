@@ -746,7 +746,7 @@ The key-value buckets are channels too, addressed as `$KV.<bucket>.<key>`. A cre
 `kubemoot_agent_state` (heartbeats), `kubemoot_server_state` and
 `kubemoot_server_tickets` (accelerator capacity and claims), `kubemoot_model_demand`,
 `kubemoot_scheduler_performance` (what the scheduler observed), `kubemoot_latency`,
-`kubemoot_conversations`, `kubemoot_crew_resumes`, `kubemoot_crew_memory`,
+`kubemoot_conversations`, `kubemoot_crew_resumes`,
 `kubemoot_scheduled` and `kubemoot_pinned_threads`.
 
 A field is required only where its writer always sends it; every other field is
