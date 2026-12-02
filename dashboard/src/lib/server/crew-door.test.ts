@@ -4,6 +4,11 @@ import { BearerToken } from './auth/bearer-token';
 import { runWithIdentity } from './auth/identity';
 
 vi.mock('./k8s/kubemoot-crds.js', () => ({ getCrew: vi.fn() }));
+// The tests read the doors of a namespace with no Moot: a crew's own gateway.
+vi.mock('./k8s/moot-door.js', async (original) => ({
+	...(await original<typeof import('./k8s/moot-door.js')>()),
+	getMootDoorAddress: async () => ''
+}));
 vi.mock('./scope.js', () => ({ guardNamespace: async () => null }));
 
 import { doorOnly, doorPath, readJsonThroughDoor, readThroughDoor } from './crew-door';
