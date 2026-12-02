@@ -57,6 +57,7 @@ package scheduler
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -72,16 +73,20 @@ import (
 // DefaultInterval is the polling cadence when none is configured.
 const DefaultInterval = 30 * time.Second
 
-// Re-export of the bucket name for convenience.
+// Bucket is the base name of the scheduled-records bucket; each crew's is "<Bucket>_<crew>".
 const Bucket = record.Bucket
 
-// DiscussStreamName is the JetStream stream holding discussion messages.
-// The scheduler checks for source-thread existence before firing inline.
-const DiscussStreamName = bus.DiscussStream
+// CrewLister names the crews whose schedules the poller reads.
+type CrewLister func(ctx context.Context) ([]crewscope.Scope, error)
 
 // Poller runs the scheduling loop. Construct via New() and add to the
 // controller-runtime Manager via mgr.Add().
 type Poller struct {
+	// Pool and Crews make the poller read each crew's own bucket through its namespace's account.
+	Pool  *kubemootnats.Pool
+	Crews CrewLister
+	// Publisher is the connection of the crew being read. The poller sets it for each crew; tests may
+	// set it to read one bucket directly.
 	Publisher *kubemootnats.Publisher
 	Interval  time.Duration
 	// Now is injectable for tests. Defaults to time.Now.
@@ -92,6 +97,16 @@ type Poller struct {
 	// When nil, the poller assumes source threads exist (optimistic) —
 	// matches the no-NATS no-op behavior elsewhere in this package.
 	SubjectHasMessages func(stream, subject string) bool
+
+	// bucket is the bucket of the crew being read; empty means Bucket.
+	bucket string
+}
+
+func (p *Poller) bucketName() string {
+	if p.bucket != "" {
+		return p.bucket
+	}
+	return Bucket
 }
 
 // NeedLeaderElection makes controller-runtime defer scheduling to the
@@ -111,7 +126,7 @@ func (p *Poller) Start(ctx context.Context) error {
 		p.Now = time.Now
 	}
 
-	log.Info("starting scheduler poller", "bucket", Bucket, "interval", interval)
+	log.Info("starting scheduler poller", "bucketBase", Bucket, "interval", interval)
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 
@@ -128,17 +143,37 @@ func (p *Poller) Start(ctx context.Context) error {
 	}
 }
 
-// tick scans the KV bucket and fires due records.
+// tick scans each crew's bucket and fires due records.
 func (p *Poller) tick(ctx context.Context) error {
+	if p.Pool == nil || p.Crews == nil {
+		return p.scan(ctx)
+	}
+	crews, err := p.Crews(ctx)
+	if err != nil {
+		return fmt.Errorf("list crews: %w", err)
+	}
+	var errs []error
+	for _, scope := range crews {
+		pub := p.Pool.In(scope.Namespace)
+		cp := *p
+		cp.Publisher, cp.bucket = pub, bus.CrewAsset(bus.ScheduledBase, scope.Crew)
+		cp.SubjectHasMessages = func(stream, subject string) bool { return pub.SubjectHasMessages(stream, subject) }
+		if err := cp.scan(ctx); err != nil {
+			errs = append(errs, fmt.Errorf("%s/%s: %w", scope.Namespace, scope.Crew, err))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// scan reads one bucket and fires its due records.
+func (p *Poller) scan(ctx context.Context) error {
 	if p.Publisher == nil {
 		return nil
 	}
-
-	keys, err := p.Publisher.ListKVKeys(Bucket)
+	keys, err := p.Publisher.ListKVKeys(p.bucketName())
 	if err != nil {
 		return fmt.Errorf("list KV keys: %w", err)
 	}
-
 	now := p.Now()
 	for _, key := range keys {
 		p.processKey(ctx, key, now)
@@ -151,19 +186,19 @@ func (p *Poller) tick(ctx context.Context) error {
 // failed publish leaves the record for the next tick to retry.
 func (p *Poller) processKey(ctx context.Context, key string, now time.Time) {
 	log := logf.FromContext(ctx).WithName("scheduler")
-	raw, err := p.Publisher.GetKVValue(Bucket, key)
+	raw, err := p.Publisher.GetKVValue(p.bucketName(), key)
 	if err != nil || raw == nil {
 		return
 	}
 	var rec record.Record
 	if err := json.Unmarshal(raw, &rec); err != nil {
 		log.Info("dropping malformed schedule record", "key", key, "err", err)
-		_ = p.Publisher.DeleteKVKey(Bucket, key)
+		_ = p.Publisher.DeleteKVKey(p.bucketName(), key)
 		return
 	}
 	if _, err := recordScope(&rec); err != nil {
 		log.Info("dropping unscoped schedule record", "key", key, "err", err)
-		_ = p.Publisher.DeleteKVKey(Bucket, key)
+		_ = p.Publisher.DeleteKVKey(p.bucketName(), key)
 		return
 	}
 	if rec.TriggerAt.After(now) {
@@ -173,7 +208,7 @@ func (p *Poller) processKey(ctx context.Context, key string, now time.Time) {
 		log.Info("failed to fire schedule", "scheduleId", rec.ScheduleID, "err", err)
 		return
 	}
-	_ = p.Publisher.DeleteKVKey(Bucket, key)
+	_ = p.Publisher.DeleteKVKey(p.bucketName(), key)
 }
 
 // recordScope is the namespace and crew a record fires into.
@@ -369,17 +404,9 @@ func fireMetadata(rec *record.Record, newThread bool) map[string]any {
 	return m
 }
 
-// New constructs a Poller with sane defaults. The default
-// SubjectHasMessages closes over the supplied Publisher so the scheduler
-// can detect deleted source threads at fire time.
-func New(pub *kubemootnats.Publisher) *Poller {
-	p := &Poller{Publisher: pub, Interval: DefaultInterval, Now: time.Now}
-	if pub != nil {
-		p.SubjectHasMessages = func(stream, subject string) bool {
-			return pub.SubjectHasMessages(stream, subject)
-		}
-	}
-	return p
+// New constructs a Poller that reads each crew's schedules through the crew's namespace account.
+func New(pool *kubemootnats.Pool, crews CrewLister) *Poller {
+	return &Poller{Pool: pool, Crews: crews, Interval: DefaultInterval, Now: time.Now}
 }
 
 // sourceExists reports whether the source thread for the given record
@@ -390,5 +417,5 @@ func (p *Poller) sourceExists(rec *record.Record, channel, threadID string) bool
 	if p.SubjectHasMessages == nil {
 		return true
 	}
-	return p.SubjectHasMessages(DiscussStreamName, threadSubject(rec, channel, threadID))
+	return p.SubjectHasMessages(bus.DiscussStream(rec.Crew), threadSubject(rec, channel, threadID))
 }

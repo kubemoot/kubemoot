@@ -12,7 +12,15 @@ kernel between the agent and the host.
 Kubemoot builds no sandbox. It sets the standard `runtimeClassName` field on the pods it
 creates for Agents and MCP servers and leaves the runtime to the cluster.
 
-## It is optional
+## The bus is isolated too
+
+Isolation of pods is one wall; the message bus is another. Every namespace has a NATS account
+of its own, and every component a user limited to its own crew's streams and buckets, so a
+namespace cannot read another's discussions or memory and a crew inside a namespace cannot forge
+a peer's messages. That is on for every install and needs no setting. It is described in
+[The bus: one NATS account per namespace](../../operating/bus-accounts/).
+
+## Pod sandboxing is optional
 
 Nothing changes until you ask. With no runtime class set, the pods carry no
 `runtimeClassName` and run under the node's default runtime, as they always did. A plain

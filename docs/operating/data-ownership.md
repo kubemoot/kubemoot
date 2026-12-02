@@ -33,37 +33,37 @@ The [Moot store](../../reference/moot-store/) is the service that will hold a Mo
 
 ## Every store Kubemoot creates
 
-The operator chart's NATS bootstrap job creates the stores below on install and brings an existing store to these limits on every upgrade. A KV bucket or object store that reaches its size limit refuses new writes until entries expire; a stream drops its oldest messages. "People's data" means questions, answers, tool output, or notes and facts derived from them. "System learning" means state about models, servers and crews, with no question text.
+The operator creates the stores below in each namespace's NATS account (the first group, one set for each crew, named `<kind>_<crew>`) and in the `KUBEMOOT` account (the cluster-wide group), and brings an existing store to these limits on every reconcile. A crew's own stores are removed with the crew, and a namespace's account with the namespace ([the bus](../bus-accounts/)). A KV bucket or object store that reaches its size limit refuses new writes until entries expire; a stream drops its oldest messages. "People's data" means questions, answers, tool output, or notes and facts derived from them. "System learning" means state about models, servers and crews, with no question text.
 
 ### Streams
 
 | Stream | What it holds | Can it hold people's data | Default retention and size limit | Setting that changes it |
 |--------|---------------|---------------------------|----------------------------------|-------------------------|
-| `KUBEMOOT_DISCUSS` | Every message of every discussion: the question, each agent's finding and reason, the synthesis, the closing receipt. The thread's first message carries the asking principal: its id, and a user-name label only on a crew that exposes the caller to its agents (erased with the conversation) | Yes | 24 hours, 5000 messages, 1 GiB | Chart values `nats.streams.discuss.maxAge`, `maxMessages`, `maxBytes` (`-1` for no limit); a crew may shorten it with `retention.other.window` |
-| `KUBEMOOT_COORDINATOR` | Each coordinator's decision log per thread, including the question, the brief and the synthesis | Yes | 24 hours, 100000 messages, 512 per thread, 256 MiB | Chart value `coordinator.eventLog` (`false` leaves it empty; it also turns off coordinator resume); a crew may shorten it with `retention.other.window`; the limits are in the bootstrap job |
-| `KUBEMOOT_REQUEST` | Questions waiting for a crew to pick them up, with the requester's time zone and local time, and the asking principal (its id; also a user-name label on a crew that exposes the caller to its agents). A work queue: a question is removed once a crew takes it | Yes | 24 hours, 1000 messages, 64 MiB | A crew may shorten it with `retention.other.window`; the limits are in the bootstrap job |
-| `KUBEMOOT_CHAT` | Direct chat exchanges: the question cut to 500 characters, the answer cut to 2000 | Yes | 168 hours, 5000 messages, 64 MiB | The limits are in the bootstrap job |
-| `KUBEMOOT_OPERATOR` | Onboarding progress of MCP servers | No, system learning | 168 hours, 10000 messages, 64 MiB | The limits are in the bootstrap job |
-| `KUBEMOOT_CHRONICLE` | MCP server verdicts and trials | No, system learning | 720 hours, 10000 messages, 128 MiB | The limits are in the bootstrap job |
-| `KUBEMOOT_QUALITY` | Reserved for quality events; nothing writes to it today | No | 720 hours, 10000 messages, 16 MiB | The limits are in the bootstrap job |
+| `KUBEMOOT_DISCUSS_<crew>` | Every message of every discussion: the question, each agent's finding and reason, the synthesis, the closing receipt. The thread's first message carries the asking principal: its id, and a user-name label only on a crew that exposes the caller to its agents (erased with the conversation) | Yes | 24 hours, 5000 messages, 1 GiB | Chart values `nats.streams.discuss.maxAge`, `maxMessages`, `maxBytes` (`-1` for no limit); a crew may shorten it with `retention.other.window` |
+| `KUBEMOOT_COORDINATOR_<crew>` | Each coordinator's decision log per thread, including the question, the brief and the synthesis | Yes | 24 hours, 100000 messages, 512 per thread, 256 MiB | Chart value `coordinator.eventLog` (`false` leaves it empty; it also turns off coordinator resume); a crew may shorten it with `retention.other.window`; the limits are in the bootstrap job |
+| `KUBEMOOT_REQUEST_<crew>` | Questions waiting for a crew to pick them up, with the requester's time zone and local time, and the asking principal (its id; also a user-name label on a crew that exposes the caller to its agents). A work queue: a question is removed once a crew takes it | Yes | 24 hours, 1000 messages, 64 MiB | A crew may shorten it with `retention.other.window`; the limits are in the bootstrap job |
+| `KUBEMOOT_CHAT` | Direct chat exchanges: the question cut to 500 characters, the answer cut to 2000 | Yes | 168 hours, 5000 messages, 64 MiB | The operator sets the limits |
+| `KUBEMOOT_OPERATOR` | Onboarding progress of MCP servers | No, system learning | 168 hours, 10000 messages, 64 MiB | The operator sets the limits |
+| `KUBEMOOT_CHRONICLE` | MCP server verdicts and trials | No, system learning | 720 hours, 10000 messages, 128 MiB | The operator sets the limits |
+| `KUBEMOOT_QUALITY` | Reserved for quality events; nothing writes to it today | No | 720 hours, 10000 messages, 16 MiB | The operator sets the limits |
 
 ### KV buckets
 
 | Bucket | What it holds | Can it hold people's data | Default retention and size limit | Setting that changes it |
 |--------|---------------|---------------------------|----------------------------------|-------------------------|
-| `kubemoot_conversations` | Earlier turns of each conversation (question and answer per turn), for follow-up questions | Yes | A crew keeps a conversation 30 days after its last turn; the bucket's own 5 year expiry is a backstop; 256 MiB | Crew `retention.conversations.window` and `retention.purgeUnused` |
-| `kubemoot_crew_memory` | Facts a crew learned, written by a model from conversations and tool results. Crew-scope facts are about the cluster and the domain. Person-scope facts are about one person and exist only when you opt in | Yes, derived | A crew removes a fact not written or recalled for 90 days; at most 5000 facts per crew; a person-scope fact is removed 30 days after it was last written, at most 200 per person; the bucket has no expiry of its own; 64 MiB | Crew `retention.memory.purgeUnused` (`never` keeps facts), `retention.purgeUnused`, `memory.maxFacts`, `memory.enabled` (`false` turns memory off), `memory.personScope.enabled` (default `false`) and `memory.personScope.retention` |
-| `kubemoot_scheduled` | Reminders and follow-ups an agent scheduled, with their text; a record is deleted when it fires | Yes | No record outlives 5 years; 16 MiB | The limits are in the bootstrap job |
-| `kubemoot_scheduler_performance` | What the scheduler observed per model server, model and agent | No, system learning | No expiry; removed when its ModelServer is deleted; 64 MiB | The limits are in the bootstrap job |
-| `kubemoot_model_quality` | How often each model build did each kind of work right, from fitness runs; kept by build, never by server | No, system learning | No expiry; 16 MiB | The limits are in the bootstrap job |
-| `kubemoot_model_calibration` | What each model build was measured to cost (load time, generation and prompt speed) on each class of accelerator; kept by build and class, never by server | No, system learning | No expiry; 4 MiB | The limits are in the bootstrap job |
-| `kubemoot_crew_resumes` | What each crew's agents and skills offer | No, system learning | Deleted with its Crew; 64 MiB | The limits are in the bootstrap job |
-| `kubemoot_server_state` | A ModelServer's probed capacity | No, system learning | Deleted with its ModelServer; 4 MiB | The limits are in the bootstrap job |
-| `kubemoot_latency` | Evaluation latencies per server | No, system learning | No expiry; 1 MiB | The limits are in the bootstrap job |
-| `kubemoot_model_demand` | Which models crews wait for or used recently | No, system learning | 6 hours; 8 MiB | The limits are in the bootstrap job |
-| `kubemoot_server_tickets` | Per-call reservations of accelerator memory | No, system learning | 10 minutes; 4 MiB | The limits are in the bootstrap job |
-| `kubemoot_agent_state` | Agent heartbeats | No | 300 seconds; 8 MiB | The limits are in the bootstrap job |
-| `kubemoot_coordinator_leases` | Which coordinator owns a thread (created only with `coordinator.lease`) | No | 15 seconds; 1 MiB | The limits are in the bootstrap job |
+| `kubemoot_conversations_<crew>` | Earlier turns of each conversation (question and answer per turn), for follow-up questions | Yes | A crew keeps a conversation 30 days after its last turn; the bucket's own 5 year expiry is a backstop; 256 MiB | Crew `retention.conversations.window` and `retention.purgeUnused` |
+| `kubemoot_crew_memory_<crew>` | Facts a crew learned, written by a model from conversations and tool results. Crew-scope facts are about the cluster and the domain. Person-scope facts are about one person and exist only when you opt in | Yes, derived | A crew removes a fact not written or recalled for 90 days; at most 5000 facts per crew; a person-scope fact is removed 30 days after it was last written, at most 200 per person; the bucket has no expiry of its own; 64 MiB | Crew `retention.memory.purgeUnused` (`never` keeps facts), `retention.purgeUnused`, `memory.maxFacts`, `memory.enabled` (`false` turns memory off), `memory.personScope.enabled` (default `false`) and `memory.personScope.retention` |
+| `kubemoot_scheduled_<crew>` | Reminders and follow-ups an agent scheduled, with their text; a record is deleted when it fires | Yes | No record outlives 5 years; 16 MiB | The operator sets the limits |
+| `kubemoot_scheduler_performance` | What the scheduler observed per model server, model and agent | No, system learning | No expiry; removed when its ModelServer is deleted; 64 MiB | The operator sets the limits |
+| `kubemoot_model_quality` | How often each model build did each kind of work right, from fitness runs; kept by build, never by server | No, system learning | No expiry; 16 MiB | The operator sets the limits |
+| `kubemoot_model_calibration` | What each model build was measured to cost (load time, generation and prompt speed) on each class of accelerator; kept by build and class, never by server | No, system learning | No expiry; 4 MiB | The operator sets the limits |
+| `kubemoot_crew_resumes_<crew>` | What each crew's agents and skills offer | No, system learning | Deleted with its Crew; 64 MiB | The operator sets the limits |
+| `kubemoot_server_state` | A ModelServer's probed capacity | No, system learning | Deleted with its ModelServer; 4 MiB | The operator sets the limits |
+| `kubemoot_latency_<crew>` | Evaluation latencies per server | No, system learning | No expiry; 1 MiB | The operator sets the limits |
+| `kubemoot_model_demand` | Which models crews wait for or used recently | No, system learning | 6 hours; 8 MiB | The operator sets the limits |
+| `kubemoot_server_tickets` | Per-call reservations of accelerator memory | No, system learning | 10 minutes; 4 MiB | The operator sets the limits |
+| `kubemoot_agent_state_<crew>` | Agent heartbeats | No | 300 seconds; 8 MiB | The operator sets the limits |
+| `kubemoot_coordinator_leases_<crew>` | Which coordinator owns a thread (created only with `coordinator.lease`) | No | 15 seconds; 1 MiB | The operator sets the limits |
 | `kubemoot_liaison_door` | The door's single-use marks, sealed: which codes and refresh tokens it has seen (created by the liaison, only when `liaison.state.backend` is `nats`) | No: an opaque id and an expiry | Each mark lasts until its code or sign-in would have expired; the bucket's backstop is the longer of a sign-in's absolute life and the 30 day refresh idle life, plus an hour | Chart value `liaison.state.backend`, `liaison.signIn.identity.refreshMaxHours` |
 | `kubemoot_liaison_accounts` | A person's connected accounts, sealed (created by the liaison, only when `liaison.connectedAccounts.enabled` and the `nats` backend) | Yes: a token for a service as that person | 30 days unused; never longer than the service's own lifetime; the bucket's backstop is 30 days and an hour | Chart values `liaison.connectedAccounts.*` |
 | `kubemoot_placement_leader` | The placement service's leader lease | No | `placementService.leaseSeconds` (15 seconds); 1 MiB | Chart value `placementService.leaseSeconds` |
@@ -72,8 +72,8 @@ The operator chart's NATS bootstrap job creates the stores below on install and 
 
 | Object store | What it holds | Can it hold people's data | Default retention and size limit | Setting that changes it |
 |--------------|---------------|---------------------------|----------------------------------|-------------------------|
-| `kubemoot_workspace` | Tool results and contributions agents spill during a thread, stored as the tool returned them | Yes: a tool can return anything | Deleted when the thread closes; 48 hours is the backstop; 2 GiB | Chart value `nats.stores.workspace.maxBytes`; the 48 hour age is in the bootstrap job |
-| `kubemoot_fitness_artifacts` | Fitness result spreadsheets and per-iteration transcripts | Test questions written by the crew's author; people's questions only if a suite replays real ones | 168 hours; 1 GiB | Chart values `nats.stores.fitnessArtifacts.maxAge` and `maxBytes`; a suite's `spec.artifactRetention` applies only when the suite creates the store first |
+| `kubemoot_workspace_<crew>` | Tool results and contributions agents spill during a thread, stored as the tool returned them | Yes: a tool can return anything | Deleted when the thread closes; 48 hours is the backstop; 2 GiB | Chart value `nats.stores.workspace.maxBytes`; the 48 hour age is in the bootstrap job |
+| `kubemoot_fitness_artifacts_<crew>` | Fitness result spreadsheets and per-iteration transcripts | Test questions written by the crew's author; people's questions only if a suite replays real ones | 168 hours; 1 GiB | Chart values `nats.stores.fitnessArtifacts.maxAge` and `maxBytes`; a suite's `spec.artifactRetention` applies only when the suite creates the store first |
 
 The [dashboard's NATS page](../dashboard/#nats) shows each of these stores live, with its use against its limit and each crew's share. Its list of stores, what each holds and whether it can hold people's data is one file in the dashboard that a test holds to these tables, so a change here is made in that file too.
 
@@ -129,12 +129,12 @@ A person's data has no account key in NATS; it is keyed by namespace, crew, and 
 
 | Store | What is removed |
 |-------|-----------------|
-| `kubemoot_conversations` | The history, `conv.<namespace>.<crew>.<id>`, and the owner record, `own.<namespace>.<crew>.<id>`, every revision of each; with connected accounts, a note of the account names a tool call was refused for, `needs.<namespace>.<crew>.<id>` (names and times only, never a token or a person) |
-| `KUBEMOOT_DISCUSS` | Every message of each thread, `kubemoot.discuss.<namespace>.<crew>.*.<threadId>` |
-| `KUBEMOOT_COORDINATOR` | The coordinator's decision log of each thread, `kubemoot.coordinator.<namespace>.<crew>.<threadId>` |
+| `kubemoot_conversations_<crew>` | The history, `conv.<namespace>.<crew>.<id>`, and the owner record, `own.<namespace>.<crew>.<id>`, every revision of each; with connected accounts, a note of the account names a tool call was refused for, `needs.<namespace>.<crew>.<id>` (names and times only, never a token or a person) |
+| `KUBEMOOT_DISCUSS_<crew>` | Every message of each thread, `kubemoot.discuss.<namespace>.<crew>.*.<threadId>` |
+| `KUBEMOOT_COORDINATOR_<crew>` | The coordinator's decision log of each thread, `kubemoot.coordinator.<namespace>.<crew>.<threadId>` |
 | `kubemoot_workspace` (and the bucket it replaced) | Each thread's objects, `<namespace>/<crew>/<threadId>/...` |
-| `kubemoot_scheduled` | Reminders and follow-ups scheduled from the conversation's threads, so none fires into a deleted conversation |
-| `kubemoot_crew_memory` | The facts learned in the conversation's threads, as the conversation export attributes them |
+| `kubemoot_scheduled_<crew>` | Reminders and follow-ups scheduled from the conversation's threads, so none fires into a deleted conversation |
+| `kubemoot_crew_memory_<crew>` | The facts learned in the conversation's threads, as the conversation export attributes them |
 
 `kmctl conversation delete <crew> <id>` calls it for you, asks first, and prints the report ([reference](../../reference/kmctl/#kmctl-conversation-delete)); CrewForge offers the same in its chat header. The answer lists the threads found and how many entries each store gave up, so you can show the person what was removed. It also lists what it cannot remove for one conversation: a question still waiting in `KUBEMOOT_REQUEST` (it expires within its stream's age) and your logs and backups. A conversation still running is refused until it is stopped (or `force=true`), since the coordinator would write its answer again. Facts written before the agent runtime recorded the thread cannot be tied to a conversation; find them with `kmctl memory export <crew>`. A thread whose messages the stream has already expired is still found through the history, but one that is in neither is not.
 
@@ -142,7 +142,7 @@ When the person asks for everything about them across conversations, or the endp
 
 1. Find the crew and the time window of the person's questions.
 2. Remove the conversation keys from `kubemoot_conversations` (`conv.<namespace>.<crew>.<id>`, the owner record `own.<namespace>.<crew>.<id>` and the account note `needs.<namespace>.<crew>.<id>`) and the facts from `kubemoot_crew_memory` (`<namespace>.<crew>.<topic>.<key>`) with the `nats kv` command line. `kmctl memory export <crew>` lists a crew's facts so you can find those that mention the person.
-3. Messages in the streams cannot be edited. They expire with the stream's age. If the request cannot wait, purge the stream by subject (`nats stream purge KUBEMOOT_DISCUSS --subject 'kubemoot.discuss.<namespace>.<crew>.>'`), which removes that crew's messages for everyone.
+3. Messages in the streams cannot be edited. They expire with the stream's age. If the request cannot wait, purge the stream by subject (`nats stream purge KUBEMOOT_DISCUSS_<crew> --subject 'kubemoot.discuss.<namespace>.<crew>.>'`, with a credential for the namespace from a [`BusAccess`](../bus-accounts/#break-glass-access)), which removes that crew's messages for everyone.
 4. Check your backups of the NATS volumes and your log backend: erasing from NATS does not erase from them.
 
 Shorter retention is the stronger answer: data that has already expired needs no erasure.
@@ -197,10 +197,10 @@ Whichever you choose, encrypt before the install keeps people's data, and treat 
 
 NATS traffic between the operator, agents, gateways and the dashboard is plain by default: the quickstart and chart point at `nats://nats.nats.svc.cluster.local:4222`, and every component connects without authentication. [SECURITY.md](https://github.com/kubemoot/kubemoot/blob/main/SECURITY.md) states this. Anyone who can reach the NATS port can read and write every subject and key, so namespaces separate names and do not protect data.
 
-- **TLS and credentials.** Configure TLS and an account on your NATS server, then set `nats.url` to a `tls://` address and the chart values `nats.tls` (a CA bundle, and a client certificate for mutual TLS) and `nats.auth` (a creds file, a user and password, or a token), each from a Secret. Every Kubemoot component that dials NATS reads them, and the operator passes them to the agents, gateways and jobs it creates. The options, the components they cover and the ones they do not are in [Connecting to NATS with TLS and credentials](../nats-connection/).
+- **TLS and credentials.** Configure TLS on your NATS server, then set `nats.url` to a `tls://` address and the chart value `nats.tls` (a CA bundle, and a client certificate for mutual TLS), each from a Secret. The credentials are made by the operator, one NATS account per namespace and one user per component. Every Kubemoot component that dials NATS reads them, and the operator passes them to the agents, gateways and jobs it creates. The options, the components they cover and the ones they do not are in [Connecting to NATS with TLS and credentials](../nats-connection/).
 - **Limit who reaches NATS** with a NetworkPolicy on the NATS namespace that admits only the Kubemoot namespaces and the crews' namespaces.
 - **A service mesh or CNI-level encryption** also encrypts the pod-to-pod path, with no change to Kubemoot.
-- **Per-crew accounts** that would give each crew its own view of NATS are a direction, not a shipped feature. One shared credential gives every crew the same view.
+- **Accounts.** Each namespace has its own NATS account and each component its own credential, so a namespace cannot read another's streams, buckets or messages, and a crew sees only its own inside its namespace (see [The bus](../bus-accounts/)). The NATS server's own volume, snapshots and backups hold every account's data together; they are yours to protect.
 
 ## A person's own token during a turn
 

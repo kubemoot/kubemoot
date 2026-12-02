@@ -383,8 +383,8 @@ func buildSuiteReport(ctx context.Context, c client.Client, store objectStore, s
 
 // ReportServer is a manager Runnable that serves on-demand fitness reports.
 type ReportServer struct {
-	Client    client.Client
-	Publisher *kubemootnats.Publisher
+	Client client.Client
+	Pool   *kubemootnats.Pool
 	// Memory opens the crew memory store for the memory export; nil answers 503.
 	Memory memoryOpener
 	// Conversations builds the conversation export; nil answers 503.
@@ -511,7 +511,7 @@ func (s *ReportServer) routes() http.Handler {
 }
 
 func (s *ReportServer) serveComponentStatuses(w http.ResponseWriter, r *http.Request) {
-	natsConnected := s.Publisher != nil && s.Publisher.Connected()
+	natsConnected := s.Pool.Configured() && s.Pool.Cluster().Connected()
 	statuses := buildComponentStatuses(r.Context(), s.Client, natsConnected)
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
@@ -520,7 +520,14 @@ func (s *ReportServer) serveComponentStatuses(w http.ResponseWriter, r *http.Req
 
 func (s *ReportServer) serveSuiteReport(w http.ResponseWriter, r *http.Request) {
 	ns, name := r.PathValue("namespace"), r.PathValue("name")
-	data, err := GenerateSuiteReport(r.Context(), s.Client, s.Publisher, ns, name)
+	var store objectStore
+	if s.Pool.Configured() {
+		var suite kubemootv1alpha1.CrewFitnessSuite
+		if err := s.Client.Get(r.Context(), client.ObjectKey{Namespace: ns, Name: name}, &suite); err == nil {
+			store = crewObjects{pub: s.Pool.In(ns), crew: suite.Spec.CrewRef}
+		}
+	}
+	data, err := GenerateSuiteReport(r.Context(), s.Client, store, ns, name)
 	if err != nil {
 		reportLog.Error(err, "report generation failed", "namespace", ns, "name", name)
 		http.Error(w, "fitness report generation failed", http.StatusInternalServerError)

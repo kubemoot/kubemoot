@@ -36,6 +36,8 @@ import (
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
+	"github.com/kubemoot/kubemoot/operator/pkg/bus"
+	meshcontract "github.com/kubemoot/kubemoot/operator/pkg/mesh"
 )
 
 const (
@@ -442,7 +444,7 @@ func buildRunnerEnv(cf *kubemootv1alpha1.CrewFitness, endpoint, testKey, jobName
 			cf.Labels[suiteScriptIndexLabel], cf.Labels[suiteIterationIndexLabel])
 		env = append(env,
 			corev1.EnvVar{Name: envNATSURL, Value: natsURL},
-			corev1.EnvVar{Name: "TRANSCRIPT_BUCKET", Value: FitnessArtifactsBucket},
+			corev1.EnvVar{Name: "TRANSCRIPT_BUCKET", Value: bus.CrewAsset(FitnessArtifactsBucket, cf.Spec.CrewRef)},
 			corev1.EnvVar{Name: "TRANSCRIPT_KEY", Value: key},
 		)
 	}
@@ -551,7 +553,8 @@ func (r *CrewFitnessReconciler) buildJob(cf *kubemootv1alpha1.CrewFitness, jobNa
 	}
 	// Only a runner that writes a transcript dials NATS.
 	if slices.ContainsFunc(job.Spec.Template.Spec.Containers[0].Env, func(e corev1.EnvVar) bool { return e.Name == envNATSURL }) {
-		applyNATSOptions(&job.Spec.Template.Spec, componentFitnessRunner)
+		applyBusCreds(&job.Spec.Template.Spec, CrewSecretName(cf.Spec.CrewRef, meshcontract.ComponentFitness),
+			crewIdentity(cf.Namespace, cf.Spec.CrewRef).InboxPrefix(meshcontract.ComponentFitness), componentFitnessRunner)
 	}
 	return job
 }

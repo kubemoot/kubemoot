@@ -27,7 +27,7 @@ import (
 
 // memoryOpener opens a read-only reader of the crew memory store.
 type memoryOpener interface {
-	OpenCrewMemory() (crewmemory.EntryReader, error)
+	OpenCrewMemory(namespace, crew string) (crewmemory.EntryReader, error)
 }
 
 // LeftOutEntry is one entry an export did not include: its key, or an opaque id
@@ -76,7 +76,7 @@ func (s *ReportServer) serveMemoryExport(w http.ResponseWriter, r *http.Request)
 		http.Error(w, "crew memory export is not available", http.StatusServiceUnavailable)
 		return
 	}
-	reader, err := s.Memory.OpenCrewMemory()
+	reader, err := s.Memory.OpenCrewMemory(scope.Namespace, scope.Crew)
 	if err != nil {
 		failExport(w, scope, err, "crew memory is not reachable", http.StatusBadGateway)
 		return

@@ -41,15 +41,9 @@ import (
 
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
 	kubemootnats "github.com/kubemoot/kubemoot/operator/internal/nats"
-	"github.com/kubemoot/kubemoot/operator/pkg/crewmemory"
 	"github.com/kubemoot/kubemoot/operator/pkg/crewscope"
 	"github.com/kubemoot/kubemoot/operator/pkg/identity"
 )
-
-// crewMemoryBucket is the NATS KV bucket holding crew working memory; keys are
-// <ns>.<crew>.<topic>.<key>. Must match the agent-runtime CrewMemoryClient and the
-// operator nats-streams-job. Purged per-crew on Crew deletion.
-const crewMemoryBucket = crewmemory.Bucket
 
 // requeueIf asks for a retry in personMemoryRetry when retry is set and the result asks for no
 // sooner one.
@@ -72,9 +66,9 @@ const (
 // CrewReconciler reconciles a Crew object
 type CrewReconciler struct {
 	client.Client
-	Scheme        *runtime.Scheme
-	ConfigCache   *ConfigCache
-	NATSPublisher *kubemootnats.Publisher
+	Scheme      *runtime.Scheme
+	ConfigCache *ConfigCache
+	NATS        *kubemootnats.Pool
 	// Recorder emits events on a Crew whose deletion cleanup fails. Nil emits none.
 	Recorder events.EventRecorder
 	// NetPol applies the network policy of the crew's discussion gateway. Nil generates none.
@@ -90,9 +84,9 @@ type CrewReconciler struct {
 	// AccountBrokerURL is the liaison's account broker, given to the gateway of a crew whose askers
 	// rule is connectedAccount. Empty gives none.
 	AccountBrokerURL string
-	// bus replaces NATSPublisher for discussion-state cleanup in tests.
-	bus crewDiscussionBus
-	// personStore replaces NATSPublisher for the removal of person memory in tests.
+	// assets replaces NATS for the removal of a deleted crew's streams and buckets in tests.
+	assets crewAssetRemover
+	// personStore replaces NATS for the removal of person memory in tests.
 	personStore personMemoryStore
 }
 
@@ -329,20 +323,19 @@ func (r *CrewReconciler) setDiscussionEndpoint(crew *kubemootv1alpha1.Crew) {
 }
 
 func (r *CrewReconciler) handleDeletion(ctx context.Context, crew *kubemootv1alpha1.Crew) (ctrl.Result, error) {
-	agentNames := r.crewAgentNames(ctx, crew)
 	if err := r.deleteCrewAgents(ctx, crew); err != nil {
 		logf.FromContext(ctx).Error(err, "Failed to delete Crew agents; keeping finalizer", "crew", crew.Name)
 		return ctrl.Result{RequeueAfter: 5 * time.Second}, nil
 	}
-	if err := r.purgeCrewDiscussions(ctx, crew, agentNames); err != nil {
-		logf.FromContext(ctx).Error(err, "Failed to purge Crew discussion state; keeping finalizer", "crew", crew.Name)
+	if err := r.removeCrewAssets(ctx, crew); err != nil {
+		logf.FromContext(ctx).Error(err, "Failed to remove the Crew's streams and buckets; keeping finalizer",
+			"crew", crew.Name)
 		r.recordDeletionFailure(crew, err)
 		return ctrl.Result{RequeueAfter: 5 * time.Second}, nil
 	}
 	r.doors().deleteClusterRBAC(ctx, crewDoor(crew))
 	r.removeNamespaceCrew(ctx, crew)
 	r.deleteManagedNamespace(ctx, crew)
-	r.purgeCrewMemory(ctx, crew)
 
 	return ctrl.Result{}, removeFinalizer(ctx, r.Client, crew, crewFinalizer)
 }
@@ -381,21 +374,6 @@ func (r *CrewReconciler) deleteManagedNamespace(ctx context.Context, crew *kubem
 // consents through its own label (see namespaceDeletableForCrew).
 func (r *CrewReconciler) isManagedNamespace(ns *corev1.Namespace, crew *kubemootv1alpha1.Crew) bool {
 	return crewRequestsNamespaceManagement(crew) && namespaceDeletableForCrew(ns, crew.Name)
-}
-
-// purgeCrewMemory removes this crew's working memory — facts are crew-scoped
-// (<ns>.<crew>.*) in a shared bucket, so they would otherwise orphan when the crew is
-// deleted. Crew UPDATE keeps memory; only DELETE purges. See [[Crew Working Memory]].
-func (r *CrewReconciler) purgeCrewMemory(ctx context.Context, crew *kubemootv1alpha1.Crew) {
-	if r.NATSPublisher == nil {
-		return
-	}
-	log := logf.FromContext(ctx)
-	if n, err := r.NATSPublisher.PurgeKVPrefix(crewMemoryBucket, scopeOf(crew).MemoryPrefix()); err != nil {
-		log.Error(err, "Failed to purge crew working memory", "crew", crew.Name)
-	} else if n > 0 {
-		log.Info("Purged crew working memory on deletion", "crew", crew.Name, "facts", n)
-	}
 }
 
 // crewGatewayName is the name of a crew's own discussion gateway resources (a crew in a

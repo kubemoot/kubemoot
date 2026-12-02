@@ -281,7 +281,7 @@ spec:
             {{- if eq $backend "nats" }}
             - name: NATS_URL
               value: {{ .Values.nats.url | quote }}
-            {{- include "kubemoot-operator.natsConnBlock" (dict "name" "kubemoot-operator.natsConnEnv" "ctx" (dict "root" .) "indent" 12) }}
+            {{- include "kubemoot-operator.natsConnBlock" (dict "name" "kubemoot-operator.natsConnEnv" "ctx" (dict "root" . "credSecret" "nats.k.liaison" "inbox" "_INBOX.cluster.liaison") "indent" 12) }}
             {{- end }}
             {{- if eq $backend "openbao" }}
             {{- $bao := .Values.liaison.state.openbao }}
@@ -397,7 +397,7 @@ spec:
               readOnly: true
             {{- end }}
             {{- if eq $backend "nats" }}
-            {{- include "kubemoot-operator.natsConnBlock" (dict "name" "kubemoot-operator.natsConnMounts" "ctx" . "indent" 12) }}
+            {{- include "kubemoot-operator.natsConnBlock" (dict "name" "kubemoot-operator.natsConnMounts" "ctx" (dict "root" . "credSecret" (ternary "nats.k.liaison" "" (eq $backend "nats"))) "indent" 12) }}
             {{- end }}
       volumes:
         # The install CA's public certificates, which the operator publishes. The pod waits for
@@ -488,7 +488,7 @@ spec:
               {{- end }}
         {{- end }}
         {{- if eq $backend "nats" }}
-        {{- include "kubemoot-operator.natsConnBlock" (dict "name" "kubemoot-operator.natsConnVolumes" "ctx" . "indent" 8) }}
+        {{- include "kubemoot-operator.natsConnBlock" (dict "name" "kubemoot-operator.natsConnVolumes" "ctx" (dict "root" . "credSecret" (ternary "nats.k.liaison" "" (eq $backend "nats"))) "indent" 8) }}
         {{- end }}
 ---
 apiVersion: v1

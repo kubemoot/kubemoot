@@ -132,7 +132,7 @@ type fakeJS struct {
 }
 
 func (f *fakeJS) KeyValue(_ context.Context, bucket string) (jetstream.KeyValue, error) {
-	if f.kvErr != nil || bucket != HistoryBucket {
+	if f.kvErr != nil || bucket != "kubemoot_conversations_c" {
 		return nil, errOr(f.kvErr, jetstream.ErrBucketNotFound)
 	}
 	return f.kv, nil
@@ -195,13 +195,12 @@ func newJS() *fakeJS {
 			thread2: {synthesisMsg(thread2)}, // no thread_close: its receipt is gone
 		},
 		objects: map[string]fakeObjects{
-			WorkspaceBucket: {bodies: map[string]string{
+			"kubemoot_workspace_c": {bodies: map[string]string{
 				"ns/c/th-1/obs/result-1": "table",
 				"ns/c/th-9/obs/result-2": "another conversation's",
 				"ns/other/th-1/obs/leak": "another crew's",
 				"ns/c/th-1/too/deep/x":   "not a workspace key",
 			}},
-			ArtifactBucket: {bodies: map[string]string{"ns/c/th-2/obs/old": "older bucket"}},
 		},
 	}
 }
@@ -225,8 +224,8 @@ func TestHeldReadsTurnsReceiptsAndFilesOfTheConversation(t *testing.T) {
 
 func assertFiles(t *testing.T, files []conversationexport.File) {
 	t.Helper()
-	if len(files) != 2 || files[0].Thread != "th-1" || files[0].Name != "obs/result-1" || files[1].Thread != thread2 {
-		t.Fatalf("files = %+v, want the two workspace files of this conversation's threads", files)
+	if len(files) != 1 || files[0].Thread != "th-1" || files[0].Name != "obs/result-1" {
+		t.Fatalf("files = %+v, want the one workspace file of this conversation's threads", files)
 	}
 	rc, err := files[0].Open(context.Background())
 	if err != nil {

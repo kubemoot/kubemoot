@@ -24,7 +24,7 @@ import (
 
 // conversationOpener gives a builder of conversation exports over the stores.
 type conversationOpener interface {
-	OpenConversationExport() (*conversationexport.Builder, error)
+	OpenConversationExport(namespace string) (*conversationexport.Builder, error)
 }
 
 // downloadWriter sends the download headers with the first byte, so an export that is
@@ -57,7 +57,7 @@ func (s *ReportServer) serveConversationExport(w http.ResponseWriter, r *http.Re
 	if !ok {
 		return
 	}
-	b, err := s.Conversations.OpenConversationExport()
+	b, err := s.Conversations.OpenConversationExport(scope.Namespace)
 	if err != nil {
 		failExport(w, scope, err, "the conversation stores are not reachable", http.StatusBadGateway)
 		return

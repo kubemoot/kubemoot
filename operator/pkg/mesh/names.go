@@ -14,19 +14,13 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+
+	"github.com/kubemoot/kubemoot/operator/pkg/bus"
 )
 
 // The names the sidecar uses on the bus. The formats are the bus contract's (asyncapi.yaml);
 // the operator's pkg/crewscope builds the same subjects for its own use.
 const (
-	// AgentStateBucket is the KV bucket holding each agent's liveness heartbeat.
-	AgentStateBucket = "kubemoot_agent_state"
-	// ArtifactBucket is the Object Store bucket the discussion's workspace was stored in before it
-	// was renamed. Nothing writes to it; it is read, listed and cleaned until its TTL drains it.
-	ArtifactBucket = "kubemoot_discussion_artifacts"
-	// WorkspaceBucket is the discussion workspace's bucket: every writer stores into it.
-	// Permissions name both buckets so a thread that spans the change keeps working.
-	WorkspaceBucket = "kubemoot_workspace"
 	// BroadcastChannel is the channel the coordinator's steps go to.
 	BroadcastChannel = "broadcast"
 )
@@ -88,4 +82,85 @@ func (i Identity) HeartbeatKey() string { return i.Namespace + "." + i.Agent }
 // with hyphens is enough.
 func (i Identity) ConsumerName() string {
 	return strings.Join([]string{"sidecar", i.Namespace, i.Crew, i.Agent}, "-")
+}
+
+// The streams and buckets of the crew inside its namespace's account. Every one is the crew's
+// own (pkg/bus/assets.go says why): a permission names the asset in the JetStream API subject.
+
+// DiscussStream is the crew's discussion stream.
+func (i Identity) DiscussStream() string { return bus.DiscussStream(i.Crew) }
+
+// CoordinatorStream is the crew's coordinator decision log.
+func (i Identity) CoordinatorStream() string { return bus.CoordinatorStream(i.Crew) }
+
+// RequestStream is the crew's work queue of requests from its door.
+func (i Identity) RequestStream() string { return bus.RequestStream(i.Crew) }
+
+// StateBucket is the KV bucket of the crew's agent heartbeats.
+func (i Identity) StateBucket() string { return bus.CrewAsset(bus.AgentStateBase, i.Crew) }
+
+// ConversationsBucket is the KV bucket of the crew's conversations.
+func (i Identity) ConversationsBucket() string { return bus.CrewAsset(bus.ConversationsBase, i.Crew) }
+
+// LeasesBucket is the KV bucket of the crew's coordinator leases.
+func (i Identity) LeasesBucket() string { return bus.CrewAsset(bus.CoordinatorLeaseBase, i.Crew) }
+
+// LatencyBucket is the KV bucket of the crew's per-server latency.
+func (i Identity) LatencyBucket() string { return bus.CrewAsset(bus.LatencyBase, i.Crew) }
+
+// MemoryBucket is the KV bucket of the crew's memory.
+func (i Identity) MemoryBucket() string { return bus.CrewAsset(bus.CrewMemoryBase, i.Crew) }
+
+// ResumesBucket is the KV bucket of the crew's agent resumes.
+func (i Identity) ResumesBucket() string { return bus.CrewAsset(bus.CrewResumesBase, i.Crew) }
+
+// ScheduledBucket is the KV bucket of the crew's scheduled wake-ups.
+func (i Identity) ScheduledBucket() string { return bus.CrewAsset(bus.ScheduledBase, i.Crew) }
+
+// WorkspaceBucket is the Object Store of the crew's discussion workspace.
+func (i Identity) WorkspaceBucket() string { return bus.CrewAsset(bus.WorkspaceBase, i.Crew) }
+
+// FitnessBucket is the Object Store of the crew's fitness artifacts.
+func (i Identity) FitnessBucket() string { return bus.CrewAsset(bus.FitnessArtifactsBase, i.Crew) }
+
+// The components that hold a NATS user of their own.
+const (
+	ComponentAgent        = "agent"
+	ComponentSidecar      = "sidecar"
+	ComponentMaterializer = "materializer"
+	ComponentGateway      = "gateway"
+	ComponentScheduling   = "scheduled"
+	ComponentWorkspace    = "workspace-read"
+	ComponentFitness      = "fitness"
+	ComponentIndexer      = "indexer"
+	// ComponentOperator is the operator's connection to one namespace's account.
+	ComponentOperator = "operator"
+)
+
+// InboxPrefix is the reply-subject prefix of one component's connection. Every user in the
+// account holds a prefix of its own: a grant on "_INBOX.>" would let a user read the replies
+// addressed to every other user, including their JetStream answers. A crew-level component (no
+// agent) uses "_<component>" in the agent's place; an agent name is a DNS label and holds no
+// underscore, so the two shapes cannot overlap.
+func (i Identity) InboxPrefix(component string) string {
+	if i.Agent == "" {
+		return fmt.Sprintf("_INBOX.%s._%s", i.Crew, component)
+	}
+	return fmt.Sprintf("_INBOX.%s.%s.%s", i.Crew, i.Agent, component)
+}
+
+// AgentDeliverSubject is the delivery subject of the agent-runtime's push consumer.
+func (i Identity) AgentDeliverSubject() string { return i.InboxPrefix(ComponentAgent) + ".deliver" }
+
+// SidecarDeliverSubject is the delivery subject of the sidecar's push consumer.
+func (i Identity) SidecarDeliverSubject() string { return i.InboxPrefix(ComponentSidecar) + ".deliver" }
+
+// AgentConsumerName is the durable consumer the agent-runtime binds.
+func (i Identity) AgentConsumerName() string {
+	return strings.Join([]string{"agent", i.Namespace, i.Crew, i.Agent}, "-")
+}
+
+// RequestConsumer is the durable pull consumer of the crew's request queue: request-<ns>-<crew>.
+func (i Identity) RequestConsumer() string {
+	return strings.Join([]string{"request", i.Namespace, i.Crew}, "-")
 }

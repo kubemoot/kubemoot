@@ -39,6 +39,7 @@ import (
 	"github.com/kubemoot/kubemoot/operator/pkg/crewscope"
 	"github.com/kubemoot/kubemoot/operator/pkg/httporigin"
 	"github.com/kubemoot/kubemoot/operator/pkg/identity"
+	meshcontract "github.com/kubemoot/kubemoot/operator/pkg/mesh"
 )
 
 // doorReconciler builds and keeps the objects of a door: its ServiceAccount, RBAC, serving
@@ -338,7 +339,12 @@ func (r doorReconciler) buildDeployment(d door) *appsv1.Deployment {
 			},
 		},
 	}
-	applyNATSOptions(&dep.Spec.Template.Spec, netpol.ComponentDiscussionGateway)
+	secret, inbox := MootDoorSecretName(), meshcontract.DoorInboxPrefix
+	if d.moot == nil {
+		secret = CrewSecretName(d.crew.Name, meshcontract.ComponentGateway)
+		inbox = crewIdentity(d.namespace, d.crew.Name).InboxPrefix(meshcontract.ComponentGateway)
+	}
+	applyBusCreds(&dep.Spec.Template.Spec, secret, inbox, netpol.ComponentDiscussionGateway)
 	return dep
 }
 

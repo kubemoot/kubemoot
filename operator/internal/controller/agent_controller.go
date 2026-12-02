@@ -44,6 +44,7 @@ import (
 	"github.com/kubemoot/kubemoot/operator/internal/retention"
 	"github.com/kubemoot/kubemoot/operator/pkg/crewscope"
 	"github.com/kubemoot/kubemoot/operator/pkg/fitnessscript"
+	meshcontract "github.com/kubemoot/kubemoot/operator/pkg/mesh"
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
@@ -69,7 +70,7 @@ type AgentReconciler struct {
 	// NATSPublisher publishes crew resumes to NATS KV for embedding-based triage
 	// selection (resume_sync.go). Nil in tests / when NATS is unconfigured — the
 	// resume sync is a no-op and the agent-runtime degrades to keyword selection.
-	NATSPublisher *kubemootnats.Publisher
+	NATS *kubemootnats.Pool
 	// NetPol applies the egress policy generated for an Agent that declares egress.
 	// Nil generates none.
 	NetPol *NetPolicySync
@@ -873,7 +874,11 @@ func (r *AgentReconciler) buildDeployment(ctx context.Context, agent *kubemootv1
 		override = agent.Spec.Deployment.Resources
 	}
 	d.Spec.Template.Spec.Containers[0].Resources = r.agentContainerResources("", override)
-	applyNATSOptions(&d.Spec.Template.Spec, "agent")
+	if crew := agent.Labels[labelCrew]; crew != "" {
+		id := agentIdentity(agent)
+		applyBusCreds(&d.Spec.Template.Spec, AgentSecretName(crew, agent.Name, meshcontract.ComponentAgent),
+			id.InboxPrefix(meshcontract.ComponentAgent), "agent")
+	}
 	// Prompt hash on the pod template: changing it rolls the pod (agents cache
 	// the system prompt at startup) and feeds computeDeploymentHash so a
 	// PromptModule-only edit triggers a Deployment update.

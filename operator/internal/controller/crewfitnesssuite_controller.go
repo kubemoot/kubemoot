@@ -53,7 +53,10 @@ import (
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
+	"github.com/nats-io/nats.go"
+
 	kubemootnats "github.com/kubemoot/kubemoot/operator/internal/nats"
+	"github.com/kubemoot/kubemoot/operator/pkg/bus"
 	"github.com/kubemoot/kubemoot/operator/pkg/fitnessscript"
 )
 
@@ -63,10 +66,10 @@ type CrewFitnessSuiteReconciler struct {
 	// APIReader reads children straight from the API server, bypassing the
 	// informer cache. The pause and cancel decisions use it so a child created
 	// on the previous tick is never missed. Nil falls back to Client.
-	APIReader     client.Reader
-	Scheme        *runtime.Scheme
-	NATSPublisher *kubemootnats.Publisher
-	// artifacts replaces NATSPublisher as the artifact object store in tests.
+	APIReader client.Reader
+	Scheme    *runtime.Scheme
+	NATS      *kubemootnats.Pool
+	// artifacts replaces the suite's crew bucket as the artifact object store in tests.
 	artifacts objectStore
 	// judgeClient replaces the default judge dispatch client in tests, so a
 	// pass never depends on the host's network or DNS.
@@ -74,7 +77,7 @@ type CrewFitnessSuiteReconciler struct {
 	// smokeClient replaces the default client the tool smoke calls the crew
 	// gateway with, so a test never depends on cluster DNS.
 	smokeClient *http.Client
-	// memory replaces NATSPublisher as the crew-memory purger in tests.
+	// memory replaces the crew's namespace account as the crew-memory purger in tests.
 	memory memoryPurger
 	// OperatorVersion is the operator's build version, recorded in a run's realm.
 	OperatorVersion string
@@ -90,21 +93,47 @@ func (r *CrewFitnessSuiteReconciler) judgeHTTPClient() *http.Client {
 	return newJudgeHTTPClient()
 }
 
-// store returns the artifact object store, or nil when none is configured.
-func (r *CrewFitnessSuiteReconciler) store() objectStore {
+// storeFor returns the artifact object store of the suite's crew, or nil when none is configured.
+func (r *CrewFitnessSuiteReconciler) storeFor(suite *kubemootv1alpha1.CrewFitnessSuite) objectStore {
 	if r.artifacts != nil {
 		return r.artifacts
 	}
-	if r.NATSPublisher == nil {
+	if !r.NATS.Configured() {
 		return nil // a nil *Publisher must not become a non-nil interface
 	}
-	return r.NATSPublisher
+	return crewObjects{pub: r.NATS.In(suite.Namespace), crew: suite.Spec.CrewRef}
 }
 
-// FitnessArtifactsBucket is the NATS Object Store bucket where the
-// reconciler writes XLSX outputs. Dashboard backend reads from the
-// same bucket on download.
-const FitnessArtifactsBucket = "kubemoot_fitness_artifacts"
+// FitnessArtifactsBucket names the NATS Object Store bucket where the reconciler writes XLSX
+// outputs. Each crew's is "<FitnessArtifactsBucket>_<crew>" in its namespace's account: the
+// reconciler's store maps the name, so a caller names the kind of bucket and the store picks the
+// crew's.
+const FitnessArtifactsBucket = bus.FitnessArtifactsBase
+
+// crewObjects is a crew's object stores in its namespace's account. A bucket named by its base is
+// the crew's own.
+type crewObjects struct {
+	pub  *kubemootnats.Publisher
+	crew string
+}
+
+func (c crewObjects) bucket(base string) string { return bus.CrewAsset(base, c.crew) }
+
+func (c crewObjects) ListObjects(bucket, prefix string) ([]string, error) {
+	return c.pub.ListObjects(c.bucket(bucket), prefix)
+}
+
+func (c crewObjects) GetObject(bucket, key string) ([]byte, error) {
+	return c.pub.GetObject(c.bucket(bucket), key)
+}
+
+func (c crewObjects) PutObject(bucket, key string, data []byte, ttl time.Duration) (*nats.ObjectInfo, error) {
+	return c.pub.PutObject(c.bucket(bucket), key, data, ttl)
+}
+
+func (c crewObjects) DeleteObject(bucket, key string) error {
+	return c.pub.DeleteObject(c.bucket(bucket), key)
+}
 
 // crewFitnessSuiteFinalizer guards deletion so the run's NATS Object Store
 // artifacts (XLSX, per-iteration transcripts, deferred-score sidecars) are
@@ -252,7 +281,7 @@ func (r *CrewFitnessSuiteReconciler) finalizeSuite(ctx context.Context, suite *k
 	if !controllerutil.ContainsFinalizer(suite, crewFitnessSuiteFinalizer) {
 		return ctrl.Result{}, nil
 	}
-	if store := r.store(); store != nil {
+	if store := r.storeFor(suite); store != nil {
 		prefix := fmt.Sprintf("%s/%s/", suite.Namespace, suite.Name)
 		if n, err := purgeArtifacts(store, FitnessArtifactsBucket, prefix); err != nil {
 			log.Error(err, "Failed to purge fitness artifacts on deletion (bucket TTL is the backstop)",
@@ -302,7 +331,7 @@ func (r *CrewFitnessSuiteReconciler) startSuite(ctx context.Context, suite *kube
 	suite.Status.Errored = 0
 	setScenarioRollup(suite, scenarioResults(suite.Spec.Scripts, nil))
 	r.recordScenarioLimits(ctx, suite)
-	suite.Status.Judge = r.newJudgeStatus(kubemootv1alpha1.FitnessJudgePhasePending)
+	suite.Status.Judge = r.newJudgeStatus(suite, kubemootv1alpha1.FitnessJudgePhasePending)
 	if err := r.Status().Update(ctx, suite); err != nil {
 		return ctrl.Result{}, err
 	}
@@ -492,7 +521,7 @@ func (r *CrewFitnessSuiteReconciler) cancelSuite(ctx context.Context, suite *kub
 	finished := terminalChildren(children)
 	applyProgress(suite, summarizeChildren(finished))
 	setScenarioRollup(suite, scenarioResults(suite.Spec.Scripts, HarvestIterationResults(finished)))
-	suite.Status.Judge = r.newJudgeStatus(kubemootv1alpha1.FitnessJudgePhaseSkipped)
+	suite.Status.Judge = r.newJudgeStatus(suite, kubemootv1alpha1.FitnessJudgePhaseSkipped)
 	if suite.Status.RunID == "" {
 		// Cancelled before it started: record the run identity and the planned
 		// total so the status and any report read "0 of N".
@@ -762,7 +791,7 @@ func terminalUpkeepAction(hasArtifact, judgeComplete bool, childCount int) termi
 // With no NATS there is no deferred judge → report complete with no scores so
 // terminalUpkeep keeps the original write-then-reap flow.
 func (r *CrewFitnessSuiteReconciler) deferredJudgeState(suite *kubemootv1alpha1.CrewFitnessSuite) (complete bool, scores map[string]float64) {
-	store := r.store()
+	store := r.storeFor(suite)
 	if store == nil || suite.Status.RunID == "" || judgeSkipped(suite) {
 		return true, nil
 	}
@@ -917,7 +946,7 @@ func buildIterationCR(suite *kubemootv1alpha1.CrewFitnessSuite, next *nextIterat
 // real scores instead of the 0-until-judged placeholders. See terminalUpkeep
 // for the regenerate-then-reap ordering.
 func (r *CrewFitnessSuiteReconciler) writeArtifact(ctx context.Context, suite *kubemootv1alpha1.CrewFitnessSuite, children []kubemootv1alpha1.CrewFitness, judgeQuality map[string]float64) (*kubemootv1alpha1.SuiteArtifactRef, error) {
-	store := r.store()
+	store := r.storeFor(suite)
 	if store == nil {
 		// NATS not configured (dev-without-NATS path). Skip silently -
 		// the suite still completes, status counts are accurate.

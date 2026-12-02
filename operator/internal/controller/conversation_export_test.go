@@ -59,13 +59,13 @@ type fakeConversations struct {
 	err    error
 }
 
-func (f fakeConversations) OpenConversationExport() (*conversationexport.Builder, error) {
+func (f fakeConversations) OpenConversationExport(string) (*conversationexport.Builder, error) {
 	if f.err != nil {
 		return nil, f.err
 	}
 	return &conversationexport.Builder{
 		Source: f.source,
-		Memory: func() (crewmemory.EntryReader, error) { return f.mem, nil },
+		Memory: func(string) (crewmemory.EntryReader, error) { return f.mem, nil },
 		Now:    func() time.Time { return time.Date(2026, 11, 20, 20, 0, 0, 0, time.UTC) },
 	}, nil
 }
@@ -205,7 +205,7 @@ func TestConversationExportRefusesACallerWithoutAccess(t *testing.T) {
 
 type openFunc func() (*conversationexport.Builder, error)
 
-func (f openFunc) OpenConversationExport() (*conversationexport.Builder, error) { return f() }
+func (f openFunc) OpenConversationExport(string) (*conversationexport.Builder, error) { return f() }
 
 func TestConversationExportFailsClosed(t *testing.T) {
 	cases := map[string]*ReportServer{

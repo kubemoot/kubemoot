@@ -1,7 +1,8 @@
-// Package natspod gives the pods the operator creates the NATS connection options the
-// installer set once on the chart: a CA bundle, a client certificate, and a credential, each
-// from a Secret, mounted at fixed paths and named to the container by the variables in
-// pkg/natsconn. With nothing set it changes nothing.
+// Package natspod gives the pods the operator creates their NATS connection: the TLS options the
+// installer set once on the chart (a CA bundle and a client certificate), and the credential of the
+// workload's own user, each from a Secret, mounted at fixed paths and named to the container by the
+// variables in pkg/natsconn. A credential belongs to one component of one crew and is mounted only
+// into the containers that name it.
 package natspod
 
 import (
@@ -15,35 +16,28 @@ import (
 
 // The chart sets these on the operator; they name the Secrets and the keys in them.
 const (
-	EnvCASecret      = "KUBEMOOT_NATS_CA_SECRET"
-	EnvCAKey         = "KUBEMOOT_NATS_CA_KEY"
-	EnvClientSecret  = "KUBEMOOT_NATS_CLIENT_SECRET"
-	EnvAuthSecret    = "KUBEMOOT_NATS_AUTH_SECRET"
-	EnvAuthCredsKey  = "KUBEMOOT_NATS_AUTH_CREDS_KEY"
-	EnvAuthUserKey   = "KUBEMOOT_NATS_AUTH_USER_KEY"
-	EnvAuthPasswdKey = "KUBEMOOT_NATS_AUTH_PASSWORD_KEY"
-	EnvAuthTokenKey  = "KUBEMOOT_NATS_AUTH_TOKEN_KEY"
-	defaultCAKey     = "ca.crt"
-	clientCertKey    = "tls.crt"
-	clientKeyKey     = "tls.key"
-	mountRoot        = "/etc/kubemoot/nats-conn"
-	volumeCA         = "nats-conn-ca"
-	volumeClient     = "nats-conn-client"
-	volumeAuth       = "nats-conn-auth"
-	credsFileName    = "nats.creds"
-	dirCA            = mountRoot + "/ca"
-	dirClient        = mountRoot + "/client"
-	dirAuth          = mountRoot + "/auth"
+	EnvCASecret     = "KUBEMOOT_NATS_CA_SECRET"
+	EnvCAKey        = "KUBEMOOT_NATS_CA_KEY"
+	EnvClientSecret = "KUBEMOOT_NATS_CLIENT_SECRET"
+	defaultCAKey    = "ca.crt"
+	clientCertKey   = "tls.crt"
+	clientKeyKey    = "tls.key"
+	mountRoot       = "/etc/kubemoot/nats-conn"
+	volumeCA        = "nats-conn-ca"
+	volumeClient    = "nats-conn-client"
+	volumeAuth      = "nats-conn-auth"
+	credsFileName   = "nats.creds"
+	dirCA           = mountRoot + "/ca"
+	dirClient       = mountRoot + "/client"
+	dirAuth         = mountRoot + "/auth"
+	// CredsKey is the key of a credential Secret that holds the .creds file.
+	CredsKey = "nats.creds"
 )
 
 // Source is where the connection options come from.
 type Source struct {
-	CASecret, CAKey      string
-	ClientSecret         string
-	AuthSecret           string
-	CredsKey             string
-	UserKey, PasswordKey string
-	TokenKey             string
+	CASecret, CAKey string
+	ClientSecret    string
 }
 
 // FromEnv reads the source from the operator's environment.
@@ -52,8 +46,6 @@ func FromEnv() Source { return fromGetenv(os.Getenv) }
 func fromGetenv(get func(string) string) Source {
 	s := Source{
 		CASecret: get(EnvCASecret), CAKey: get(EnvCAKey), ClientSecret: get(EnvClientSecret),
-		AuthSecret: get(EnvAuthSecret), CredsKey: get(EnvAuthCredsKey),
-		UserKey: get(EnvAuthUserKey), PasswordKey: get(EnvAuthPasswdKey), TokenKey: get(EnvAuthTokenKey),
 	}
 	if s.CAKey == "" {
 		s.CAKey = defaultCAKey
@@ -65,7 +57,7 @@ func fromGetenv(get func(string) string) Source {
 // namespaces its workloads run in.
 func (s Source) SecretNames() []string {
 	var out []string
-	for _, n := range []string{s.CASecret, s.ClientSecret, s.AuthSecret} {
+	for _, n := range []string{s.CASecret, s.ClientSecret} {
 		if n != "" && !slices.Contains(out, n) {
 			out = append(out, n)
 		}
@@ -115,11 +107,6 @@ func (s Source) fileMounts() []fileMount {
 			env: [][2]string{{natsconn.EnvClientCertFile, dirClient + "/" + clientCertKey},
 				{natsconn.EnvClientKeyFile, dirClient + "/" + clientKeyKey}}})
 	}
-	if s.AuthSecret != "" && s.CredsKey != "" {
-		out = append(out, fileMount{volume: volumeAuth, secret: s.AuthSecret, dir: dirAuth,
-			items: map[string]string{s.CredsKey: credsFileName},
-			env:   [][2]string{{natsconn.EnvCredsFile, dirAuth + "/" + credsFileName}}})
-	}
 	return out
 }
 
@@ -148,22 +135,7 @@ func (s Source) env() []corev1.EnvVar {
 			out = append(out, corev1.EnvVar{Name: e[0], Value: e[1]})
 		}
 	}
-	if s.AuthSecret == "" || s.CredsKey != "" {
-		return out
-	}
-	switch {
-	case s.UserKey != "" && s.PasswordKey != "":
-		out = append(out, s.secretEnv(natsconn.EnvUser, s.UserKey), s.secretEnv(natsconn.EnvPassword, s.PasswordKey))
-	case s.TokenKey != "":
-		out = append(out, s.secretEnv(natsconn.EnvToken, s.TokenKey))
-	}
 	return out
-}
-
-func (s Source) secretEnv(name, key string) corev1.EnvVar {
-	return corev1.EnvVar{Name: name, ValueFrom: &corev1.EnvVarSource{SecretKeyRef: &corev1.SecretKeySelector{
-		LocalObjectReference: corev1.LocalObjectReference{Name: s.AuthSecret}, Key: key,
-	}}}
 }
 
 // secretVolume projects the named keys (source key to file name), or the whole Secret when
@@ -201,4 +173,27 @@ func appendMissingEnv(have, add []corev1.EnvVar) []corev1.EnvVar {
 		}
 	}
 	return have
+}
+
+// ApplyCreds gives the named containers the credential of their own user: the Secret mounted
+// read-only, the variable that names the file, and the inbox prefix the user may subscribe to. It also
+// applies the install's TLS settings.
+func (s Source) ApplyCreds(spec *corev1.PodSpec, secretName, inboxPrefix string, containers ...string) {
+	s.Apply(spec, containers...)
+	vol := secretVolume(volumeAuth, secretName, map[string]string{CredsKey: credsFileName})
+	spec.Volumes = appendMissingVolumes(spec.Volumes, []corev1.Volume{vol})
+	mounts := []corev1.VolumeMount{{Name: volumeAuth, MountPath: dirAuth, ReadOnly: true}}
+	env := []corev1.EnvVar{
+		{Name: natsconn.EnvCredsFile, Value: dirAuth + "/" + credsFileName},
+		{Name: natsconn.EnvInboxPrefix, Value: inboxPrefix},
+	}
+	for _, list := range []*[]corev1.Container{&spec.InitContainers, &spec.Containers} {
+		for i := range *list {
+			if slices.Contains(containers, (*list)[i].Name) {
+				c := &(*list)[i]
+				c.VolumeMounts = appendMissingMounts(c.VolumeMounts, mounts)
+				c.Env = appendMissingEnv(c.Env, env)
+			}
+		}
+	}
 }

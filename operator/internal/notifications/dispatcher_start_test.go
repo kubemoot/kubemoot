@@ -25,7 +25,7 @@ import (
 
 	"github.com/nats-io/nats.go"
 
-	kubemootnats "github.com/kubemoot/kubemoot/operator/internal/nats"
+	"github.com/kubemoot/kubemoot/operator/pkg/crewscope"
 )
 
 // flakyDurable refuses the first fails subscribes (NATS down, or the stream not yet
@@ -45,7 +45,7 @@ func (f *flakyDurable) SubscribeDurable(stream, subject, durable string, _ nats.
 	if f.calls <= f.fails {
 		return nil, errors.New("nats: stream not found")
 	}
-	if stream != DiscussStreamName || subject != DiscussionSubjectWildcard || durable != DispatcherDurableName {
+	if stream != "KUBEMOOT_DISCUSS_alpha" || subject != "kubemoot.discuss.team.alpha.>" || durable != DispatcherDurableName {
 		return nil, errors.New("unexpected stream, subject or durable")
 	}
 	f.once.Do(func() { close(f.accepted) })
@@ -54,7 +54,13 @@ func (f *flakyDurable) SubscribeDurable(stream, subject, durable string, _ nats.
 
 func TestTheDispatcherSubscribesOnceNATSComesBack(t *testing.T) {
 	sub := &flakyDurable{fails: 2, accepted: make(chan struct{})}
-	d := &Dispatcher{Publisher: sub, Backoff: kubemootnats.Backoff{First: time.Millisecond, Max: 2 * time.Millisecond}}
+	d := &Dispatcher{
+		Publishers: func(string) DurableSubscriber { return sub },
+		Crews: func(context.Context) ([]crewscope.Scope, error) {
+			return []crewscope.Scope{{Namespace: "team", Crew: "alpha"}}, nil
+		},
+		Resync: time.Millisecond,
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	stopped := make(chan struct{})
 	go func() { _ = d.Start(ctx); close(stopped) }()

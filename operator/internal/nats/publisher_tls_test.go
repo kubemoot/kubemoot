@@ -22,7 +22,7 @@ func TestPublisherConnectsOverTLSWithCredentials(t *testing.T) {
 
 	p := NewPublisher(env.URL)
 	defer p.Close()
-	_, _ = p.OpenCrewMemory() // the bucket may be absent; the connection is what is under test
+	_, _ = p.OpenCrewMemory("crew") // the bucket may be absent; the connection is what is under test
 	if !p.Connected() {
 		t.Fatal("the publisher must connect with the CA and the credentials from its environment")
 	}
@@ -34,7 +34,7 @@ func TestPublisherRefusedWithoutTheOptionsSaysSo(t *testing.T) {
 
 	p := NewPublisher(env.URL)
 	defer p.Close()
-	_, err := p.OpenCrewMemory()
+	_, err := p.OpenCrewMemory("crew")
 	if err == nil || !strings.Contains(err.Error(), "connect NATS") || !strings.Contains(err.Error(), env.URL) {
 		t.Fatalf("want a connection error naming the URL, got %v", err)
 	}

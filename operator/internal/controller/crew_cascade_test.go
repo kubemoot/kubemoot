@@ -222,7 +222,7 @@ var _ = Describe("hasOwnerUID", func() {
 	})
 })
 
-var _ = Describe("Crew deletion discussion purge", func() {
+var _ = Describe("Crew deletion bus cleanup", func() {
 	ctx := context.Background()
 	const (
 		ns           = "default"
@@ -240,7 +240,7 @@ var _ = Describe("Crew deletion discussion purge", func() {
 	}
 
 	{
-		It("purges only the crew's scoped subjects and its agents' heartbeats", func() {
+		It("removes the deleted crew's streams and buckets, and no other crew's", func() {
 			crew := &aiv1alpha1.Crew{
 				ObjectMeta: metav1.ObjectMeta{Name: "purge-crew", Namespace: ns},
 				Spec:       aiv1alpha1.CrewSpec{Description: "purge"},
@@ -249,14 +249,13 @@ var _ = Describe("Crew deletion discussion purge", func() {
 			newAgent("purge-member", map[string]string{labelCrew: "purge-crew"})
 			newAgent("purge-other", map[string]string{labelCrew: "other-crew"})
 
-			fake := &fakeDiscussionBus{}
-			r := &CrewReconciler{Client: k8sClient, Scheme: k8sClient.Scheme(), ConfigCache: NewConfigCache(), bus: fake}
+			fake := &fakeAssetRemover{}
+			r := &CrewReconciler{Client: k8sClient, Scheme: k8sClient.Scheme(), ConfigCache: NewConfigCache(), assets: fake}
 			reconcileCrew(r, "purge-crew")
 			Expect(k8sClient.Delete(ctx, crew)).To(Succeed())
 			reconcileCrew(r, "purge-crew")
 
-			Expect(fake.purged).To(Equal([]string{"KUBEMOOT_DISCUSS kubemoot.discuss.default.purge-crew.>"}))
-			Expect(fake.deleted).To(Equal([]string{"kubemoot_agent_state/default.purge-member"}))
+			Expect(fake.removed).To(Equal([]string{"default/purge-crew"}))
 		})
 
 		It("keeps the finalizer and requeues when NATS fails, then finishes once it recovers", func() {
@@ -265,8 +264,8 @@ var _ = Describe("Crew deletion discussion purge", func() {
 				Spec:       aiv1alpha1.CrewSpec{Description: "nats down"},
 			}
 			Expect(k8sClient.Create(ctx, crew)).To(Succeed())
-			fake := &fakeDiscussionBus{purgeErr: fmt.Errorf("nats unreachable")}
-			r := &CrewReconciler{Client: k8sClient, Scheme: k8sClient.Scheme(), ConfigCache: NewConfigCache(), bus: fake}
+			fake := &fakeAssetRemover{err: fmt.Errorf("nats unreachable")}
+			r := &CrewReconciler{Client: k8sClient, Scheme: k8sClient.Scheme(), ConfigCache: NewConfigCache(), assets: fake}
 			reconcileCrew(r, natsDownCrew)
 			Expect(k8sClient.Delete(ctx, crew)).To(Succeed())
 
@@ -277,7 +276,7 @@ var _ = Describe("Crew deletion discussion purge", func() {
 			Expect(k8sClient.Get(ctx, types.NamespacedName{Name: natsDownCrew, Namespace: ns}, got)).To(Succeed())
 			Expect(got.Finalizers).To(ContainElement(crewFinalizer))
 
-			fake.purgeErr = nil
+			fake.err = nil
 			reconcileCrew(r, natsDownCrew)
 			err = k8sClient.Get(ctx, types.NamespacedName{Name: natsDownCrew, Namespace: ns}, got)
 			Expect(errors.IsNotFound(err)).To(BeTrue(), "finalizer should release once NATS recovers")
@@ -285,23 +284,15 @@ var _ = Describe("Crew deletion discussion purge", func() {
 	}
 })
 
-type fakeDiscussionBus struct {
-	purgeErr error
-	purged   []string
-	deleted  []string
+type fakeAssetRemover struct {
+	err     error
+	removed []string
 }
 
-func (f *fakeDiscussionBus) PurgeSubject(stream, filter string) error {
-	if f.purgeErr != nil {
-		return f.purgeErr
+func (f *fakeAssetRemover) RemoveCrewAssets(_ context.Context, namespace, crew string) error {
+	if f.err != nil {
+		return f.err
 	}
-	f.purged = append(f.purged, stream+" "+filter)
-	return nil
-}
-
-func (f *fakeDiscussionBus) DeleteKVKeys(bucket string, keys []string) error {
-	for _, k := range keys {
-		f.deleted = append(f.deleted, bucket+"/"+k)
-	}
+	f.removed = append(f.removed, namespace+"/"+crew)
 	return nil
 }

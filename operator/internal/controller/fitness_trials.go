@@ -18,6 +18,8 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/kubemoot/kubemoot/operator/pkg/crewmemory"
+
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
 	"github.com/kubemoot/kubemoot/operator/pkg/crewscope"
 	"k8s.io/apimachinery/pkg/api/meta"
@@ -41,12 +43,12 @@ type memoryPurger interface {
 // memoryPurger returns what clears crew memory: the test hook, else the NATS
 // publisher; nil when the operator has no bus. Returning an untyped nil keeps a
 // nil publisher from becoming a non-nil interface.
-func (r *CrewFitnessSuiteReconciler) memoryPurger() memoryPurger {
+func (r *CrewFitnessSuiteReconciler) memoryPurger(namespace string) memoryPurger {
 	switch {
 	case r.memory != nil:
 		return r.memory
-	case r.NATSPublisher != nil:
-		return r.NATSPublisher
+	case r.NATS.Configured():
+		return r.NATS.In(namespace)
 	default:
 		return nil
 	}
@@ -83,12 +85,12 @@ func (r *CrewFitnessSuiteReconciler) purgeBeforeTrial(suite *kubemootv1alpha1.Cr
 	if !purgesPerTrial(suite) {
 		return nil
 	}
-	purger := r.memoryPurger()
+	purger := r.memoryPurger(suite.Namespace)
 	if purger == nil {
 		return nil // recorded by the TrialsIndependent condition at start
 	}
 	scope := crewscope.Scope{Namespace: suite.Namespace, Crew: suite.Spec.CrewRef}
-	if _, err := purger.PurgeKVPrefix(crewMemoryBucket, scope.MemoryPrefix()); err != nil {
+	if _, err := purger.PurgeKVPrefix(crewmemory.BucketOf(scope.Crew), scope.MemoryPrefix()); err != nil {
 		return fmt.Errorf("%w: %w", errMemoryClearFailed, err)
 	}
 	if c := meta.FindStatusCondition(suite.Status.Conditions, kubemootv1alpha1.ConditionTrialsIndependent); c != nil && c.Reason == reasonPurgeFailed {
@@ -119,7 +121,7 @@ func (r *CrewFitnessSuiteReconciler) trialsIndependentCondition(suite *kubemootv
 	case trialIsolation(suite) == kubemootv1alpha1.FitnessTrialIsolationPerSuite:
 		cond.Reason = reasonSharedMemory
 		cond.Message = "spec.trialIsolation is PerSuite: crew memory is cleared once, so later trials can use what earlier trials taught the crew"
-	case r.memoryPurger() == nil:
+	case r.memoryPurger(suite.Namespace) == nil:
 		cond.Reason = reasonNoMemoryStore
 		cond.Message = "the operator has no message bus to clear crew memory with, so trials share what the crew learns"
 	default:

@@ -1,12 +1,16 @@
 # Upstream nats chart (https://nats-io.github.io/k8s/helm/charts/) values for the
 # quickstart. JetStream on, one replica, a small file store on the cluster's default
 # storage class. Release name and namespace must both be "nats": that is the address
-# the operator chart's nats.url points at.
+# the operator chart's nats.url points at. The server runs in operator mode: quickstart.sh
+# runs "bus-init" first and gives helm its output as a second values file (the operator
+# certificate, the system account), so the operator can sign the accounts of the namespaces.
+# The volume must hold the storage caps of every account together (the KUBEMOOT account's 1GiB
+# and each namespace's, 2GiB in operator-values.yaml), or JetStream is not enabled for an account.
 config:
   jetstream:
     enabled: true
     fileStore:
       pvc:
-        size: 2Gi
+        size: 8Gi
 natsBox:
   enabled: false

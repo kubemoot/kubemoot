@@ -46,7 +46,7 @@ type Builder struct {
 	Source Source
 	// Memory opens a read-only reader of the crew's memory. Nil means this
 	// installation offers no memory part; the manifest says so.
-	Memory func() (crewmemory.EntryReader, error)
+	Memory func(crew string) (crewmemory.EntryReader, error)
 	// Allow decides who may export; nil refuses every conversation.
 	Allow Allow
 	// MaxDiscussionBytes bounds the discussion message text; zero means DefaultMaxDiscussionBytes.

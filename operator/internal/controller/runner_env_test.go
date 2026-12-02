@@ -34,6 +34,7 @@ func TestBuildRunnerEnv_SuiteIterationGetsTranscriptCoords(t *testing.T) {
 	t.Setenv("NATS_URL", "nats://nats.nats:4222")
 
 	suiteChild := &kubemootv1alpha1.CrewFitness{
+		Spec: kubemootv1alpha1.CrewFitnessSpec{CrewRef: "homelab-pilot"},
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      "run-abc12345-s1-i3",
 			Namespace: testCrewHomelabPilotNS,
@@ -50,8 +51,8 @@ func TestBuildRunnerEnv_SuiteIterationGetsTranscriptCoords(t *testing.T) {
 	if m["NATS_URL"] != "nats://nats.nats:4222" {
 		t.Errorf("NATS_URL not wired: %q", m["NATS_URL"])
 	}
-	if m["TRANSCRIPT_BUCKET"] != FitnessArtifactsBucket {
-		t.Errorf("TRANSCRIPT_BUCKET = %q, want %q", m["TRANSCRIPT_BUCKET"], FitnessArtifactsBucket)
+	if want := "kubemoot_fitness_artifacts_homelab-pilot"; m["TRANSCRIPT_BUCKET"] != want {
+		t.Errorf("TRANSCRIPT_BUCKET = %q, want the crew's own bucket %q", m["TRANSCRIPT_BUCKET"], want)
 	}
 	wantKey := "crew-homelab-pilot/baseline-n10/abc12345/s1-i3.json"
 	if m["TRANSCRIPT_KEY"] != wantKey {

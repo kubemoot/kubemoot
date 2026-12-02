@@ -22,6 +22,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"slices"
+	"strings"
 	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
@@ -45,10 +47,12 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
+	"github.com/kubemoot/kubemoot/operator/internal/busacct"
 	"github.com/kubemoot/kubemoot/operator/internal/gomem"
 	kubemootnats "github.com/kubemoot/kubemoot/operator/internal/nats"
 	"github.com/kubemoot/kubemoot/operator/internal/netpol"
 	"github.com/kubemoot/kubemoot/operator/pkg/crewscope"
+	meshcontract "github.com/kubemoot/kubemoot/operator/pkg/mesh"
 )
 
 const maxReportTrials = 20
@@ -379,9 +383,15 @@ func (r *MCPServerReconciler) buildDeployment(mcpServer *kubemootv1alpha1.MCPSer
 		},
 	}
 
-	if mcpServer.Annotations[AnnotationNATSConnection] == valueTrue {
+	if mcpServer.Annotations[AnnotationNATSConnection] == natsClusterProfile &&
+		mcpServer.Namespace == OperatorNamespace() {
 		spec := &deployment.Spec.Template.Spec
-		applyNATSOptions(spec, containerNames(spec.Containers)...)
+		applyBusCreds(spec, ClusterSecretName(natsClusterProfile), meshcontract.ClusterInboxPrefix(natsClusterProfile),
+			natsContainersOf(mcpServer, spec)...)
+	} else if profile, crew, ok := natsAccessOf(mcpServer); ok {
+		spec := &deployment.Spec.Template.Spec
+		applyBusCreds(spec, busacct.SecretName(busacct.ClassMCP, mcpServer.Name),
+			crewIdentity(mcpServer.Namespace, crew).InboxPrefix(profile), natsContainersOf(mcpServer, spec)...)
 	}
 	return deployment
 }
@@ -1313,10 +1323,56 @@ func (r *MCPServerReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Complete(r)
 }
 
-// AnnotationNATSConnection on an MCPServer asks the operator to give its pod the NATS
-// connection options (CA bundle, client certificate, credential) the chart sets. Only a
-// server that dials NATS needs it.
+// AnnotationNATSConnection on an MCPServer names the built-in NATS access profile its pod needs
+// (workspace-read, scheduled or materializer; "true" means workspace-read). The operator mints
+// one user with that profile for the crew the server serves (AnnotationNATSCrew) and mounts its
+// credential into the containers named by AnnotationNATSContainers, or the main container only
+// when none is named. A server with no annotation holds no NATS credential.
 const AnnotationNATSConnection = "kubemoot.ai/nats-connection"
+
+// AnnotationNATSCrew names the crew whose assets the profile is granted on.
+const AnnotationNATSCrew = "kubemoot.ai/nats-crew"
+
+// AnnotationNATSContainers lists, comma separated, the containers that receive the credential.
+const AnnotationNATSContainers = "kubemoot.ai/nats-containers"
+
+// natsProfiles are the profiles an MCPServer may ask for.
+var natsProfiles = []string{
+	meshcontract.ComponentWorkspace, meshcontract.ComponentScheduling, meshcontract.ComponentMaterializer,
+}
+
+// natsClusterProfile is the profile of the accelerator MCP server the operator chart installs: a user of
+// the KUBEMOOT account, not of a crew. Only an MCPServer in the operator's namespace may ask for it.
+const natsClusterProfile = meshcontract.ClusterAccelerator
+
+// natsAccessOf reads the MCPServer's NATS access: the profile and the crew. ok is false when the
+// server asks for none, or names a profile or crew that does not exist: it then gets no credential.
+func natsAccessOf(s *kubemootv1alpha1.MCPServer) (profile, crew string, ok bool) {
+	profile = s.Annotations[AnnotationNATSConnection]
+	if profile == valueTrue {
+		profile = meshcontract.ComponentWorkspace
+	}
+	crew = s.Annotations[AnnotationNATSCrew]
+	return profile, crew, slices.Contains(natsProfiles, profile) && crew != ""
+}
+
+// natsContainersOf is the containers that get the credential: those the annotation names, else the
+// first container (the server itself).
+func natsContainersOf(s *kubemootv1alpha1.MCPServer, spec *corev1.PodSpec) []string {
+	if v := s.Annotations[AnnotationNATSContainers]; v != "" {
+		var out []string
+		for _, n := range strings.Split(v, ",") {
+			if n = strings.TrimSpace(n); n != "" {
+				out = append(out, n)
+			}
+		}
+		return out
+	}
+	if len(spec.Containers) == 0 {
+		return nil
+	}
+	return []string{spec.Containers[0].Name}
+}
 
 // statusSubject is the operator subject an MCPServer's status is published on.
 func statusSubject(serverName string) string {

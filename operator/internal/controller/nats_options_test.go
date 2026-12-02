@@ -20,9 +20,6 @@ import (
 func setNATSOptions(t *testing.T) {
 	t.Helper()
 	t.Setenv(natspod.EnvCASecret, "nats-ca")
-	t.Setenv(natspod.EnvAuthSecret, "nats-auth")
-	t.Setenv(natspod.EnvAuthUserKey, "user")
-	t.Setenv(natspod.EnvAuthPasswdKey, "password")
 }
 
 func containerNamed(t *testing.T, spec corev1.PodSpec, name string) corev1.Container {
@@ -44,7 +41,7 @@ func wantNATSOptions(t *testing.T, what string, c corev1.Container, spec corev1.
 	for _, e := range c.Env {
 		got[e.Name] = true
 	}
-	for _, name := range []string{natsconn.EnvCAFile, natsconn.EnvUser, natsconn.EnvPassword} {
+	for _, name := range []string{natsconn.EnvCAFile, natsconn.EnvCredsFile, natsconn.EnvInboxPrefix} {
 		if !got[name] {
 			t.Errorf("%s: %s is not set in %v", what, name, c.Env)
 		}
@@ -57,7 +54,7 @@ func wantNATSOptions(t *testing.T, what string, c corev1.Container, spec corev1.
 func wantNoNATSOptions(t *testing.T, what string, c corev1.Container) {
 	t.Helper()
 	for _, e := range c.Env {
-		if e.Name == natsconn.EnvCAFile || e.Name == natsconn.EnvUser {
+		if e.Name == natsconn.EnvCAFile || e.Name == natsconn.EnvCredsFile {
 			t.Errorf("%s: %s set without chart options", what, e.Name)
 		}
 	}
@@ -66,13 +63,14 @@ func wantNoNATSOptions(t *testing.T, what string, c corev1.Container) {
 func TestAgentPodsGetTheNATSOptions(t *testing.T) {
 	setNATSOptions(t)
 	r, agent := replicasFixture(t, nil, roleCoordinator, 1)
+	agent.Labels = map[string]string{labelCrew: "crew-x"}
 	d := deploymentFor(r, agent)
 	wantNATSOptions(t, "classic agent", containerNamed(t, d.Spec.Template.Spec, "agent"), d.Spec.Template.Spec)
 
 	sd := buildSidecarPod(t, sidecarAgent())
 	wantNATSOptions(t, "sidecar", containerNamed(t, sd.Spec.Template.Spec, mesh.SidecarContainerName), sd.Spec.Template.Spec)
 	for _, e := range containerNamed(t, sd.Spec.Template.Spec, harnessContainerName).Env {
-		if e.Name == natsconn.EnvUser || e.Name == natsconn.EnvPassword {
+		if e.Name == natsconn.EnvCredsFile || e.Name == natsconn.EnvInboxPrefix {
 			t.Errorf("the harness must never see the NATS credential: %s", e.Name)
 		}
 	}
@@ -118,11 +116,11 @@ func TestNATSSecretsAreCopiedIntoWorkloadNamespacesAndWatched(t *testing.T) {
 		return &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: operatorNamespace()},
 			Data: map[string][]byte{"k": []byte("v")}}
 	}
-	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(mk("nats-ca"), mk("nats-auth"), mk(unrelatedSecret)).Build()
+	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(mk("nats-ca"), mk(unrelatedSecret)).Build()
 
 	replicateNATSSecrets(context.Background(), c, testPlacementNS)
 
-	for _, name := range []string{"nats-ca", "nats-auth"} {
+	for _, name := range []string{"nats-ca"} {
 		if err := c.Get(context.Background(), types.NamespacedName{Name: name, Namespace: testPlacementNS}, &corev1.Secret{}); err != nil {
 			t.Errorf("%s was not copied: %v", name, err)
 		}

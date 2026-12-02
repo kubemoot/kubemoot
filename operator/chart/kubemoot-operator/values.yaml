@@ -337,8 +337,9 @@ internalAgents:
 
 # NATS JetStream carries every discussion, so a Kubemoot install needs a NATS server
 # with JetStream enabled (the quickstart installs the upstream nats chart as release
-# "nats" in namespace "nats"). The chart bootstraps the streams and KV buckets with a
-# post-install Job.
+# "nats" in namespace "nats", in operator mode with the full resolver: its values come from
+# "bus-init", see docs/operating/bus-accounts.md). The operator creates the streams and KV buckets
+# of each namespace's account and of the cluster-wide services.
 nats:
   enabled: true
   url: "nats://nats.nats.svc.cluster.local:4222"
@@ -349,14 +350,14 @@ nats:
     caSecret: ""      # Secret holding the CA bundle that signed the NATS server certificate
     caKey: ca.crt     # the key in that Secret
     clientSecret: ""  # kubernetes.io/tls Secret (tls.crt, tls.key): the client certificate for mutual TLS
-  # The credential every Kubemoot component presents to NATS. Set secret and exactly one of:
-  # credsKey (a .creds file), userKey with passwordKey, or tokenKey. Each names a key of the Secret.
-  auth:
-    secret: ""
-    credsKey: ""
-    userKey: ""
-    passwordKey: ""
-    tokenKey: ""
+  # Credentials. The operator signs them: it holds the trust (the Secret kubemoot-nats-trust, made by
+  # "bus-init" before the NATS server starts) and mints one NATS account per namespace and one short-lived
+  # user per component. Nothing is set here for them, and NATS never calls Kubemoot.
+  bus:
+    # The most JetStream storage one namespace's account may use, counting what each of its streams
+    # and buckets may grow to. A Moot sets its own with spec.bus.storageCap. One crew reserves about
+    # 540MiB with the sizes below, so 4GiB holds seven crews.
+    defaultStorageCap: 4GiB
   # MCPServer that lets agents inspect NATS (sinadarbouy/mcp-nats, Apache-2.0, via
   # mcp-bridge). Off for a minimal install; the operator needs only the server above.
   # A crew's gateway selects servers in its own namespace, so a crew that should use
@@ -364,19 +365,18 @@ nats:
   mcpServer:
     enabled: false   # an MCPServer that lets agents inspect NATS; opt in per cluster
     image: ghcr.io/sinadarbouy/mcp-nats:0.1.4
-  # Limits of the stream that carries every crew's discussion messages (agents, the
-  # coordinator, the dashboard). The stream is shared by all crews in the cluster. These
-  # are the limits a thread needs to be read back after its coordinator restarts: the
-  # stream must still hold the thread's messages, so size maxMessages for the busiest
-  # hour's traffic times the time a restart takes, with headroom. The defaults hold about
-  # four hours of the busiest traffic measured on a two-crew cluster (about 1,200 messages
-  # an hour at the peak). An existing stream is updated to these values on upgrade.
+  # Limits of the stream that carries one crew's discussion messages (agents, the coordinator, the
+  # dashboard). Each crew has a stream of its own with these limits. They are what a thread needs to be
+  # read back after its coordinator restarts: the stream must still hold the thread's messages, so size
+  # maxMessages for the busiest hour's traffic times the time a restart takes, with headroom. The
+  # defaults hold about four hours of the busiest traffic measured on a two-crew cluster (about 1,200
+  # messages an hour at the peak). An existing stream is updated to these values by the operator.
   # See docs/concepts/signals-and-protocol.md, "The coordinator log".
   streams:
     discuss:
       maxMessages: 5000   # messages kept; the oldest go first. -1 for no limit
       maxAge: 24h         # how long a message is kept: a number and s, m, h, d, w or y. -1 for no limit
-      maxBytes: 1GiB      # bytes kept, for example 256MiB. -1 for no limit
+      maxBytes: 128MiB    # bytes kept, for example 256MiB. -1 for no limit
   # Size limits of the object stores the install creates. The workspace holds the tool
   # results agents spill during a thread (an agent deletes them when the thread closes; it
   # keeps them at most 48h). The fitness artifacts are the XLSX and transcripts of fitness
@@ -384,10 +384,10 @@ nats:
   # store is brought to these limits on upgrade.
   stores:
     workspace:
-      maxBytes: 2GiB
+      maxBytes: 128MiB
     fitnessArtifacts:
       maxAge: 168h
-      maxBytes: 1GiB
+      maxBytes: 64MiB
 
 # The crew coordinators. eventLog makes each coordinator write every decision it makes about
 # a thread (who it convened, the signals it applied, the answer) to the KUBEMOOT_COORDINATOR
@@ -712,15 +712,10 @@ placementService:
   url: ""
   replicaCount: 2
   image: placement-service:0.0.0
-  # Also the TTL of the kubemoot_placement_leader bucket. An existing bucket keeps its TTL
-  # (the stream job only creates missing buckets); delete the bucket to apply a new value.
+  # Also the TTL of the kubemoot_placement_leader bucket, which the operator creates in the
+  # KUBEMOOT account and brings to this value.
   leaseSeconds: 15
   ticketTtlSeconds: 600
-  # Optional NATS credentials from an existing Secret (NATS_USER, NATS_PASSWORD).
-  nats:
-    existingSecret: ""
-    userKey: user
-    passwordKey: password
   resources:
     requests:
       cpu: 20m
@@ -1009,6 +1004,19 @@ dashboard:
   rbac:
     clusterRole:
       name: ""
+    # The dashboard reads the bus as the observer of the cluster account (below), which sees the
+    # live feed and no stored data, so it finds the namespaces that hold crews by listing Crews.
+    # Each namespace is then checked with the signed-in person's own token.
+    crewNamespaceDiscovery: true
+  # The dashboard's NATS user: "observer" of the cluster account. The operator makes the Secret
+  # in the dashboard's namespace. The observer may subscribe to the namespaces' live feed
+  # (from.>) and its own reply prefix, and holds no JetStream grant: everything else the
+  # dashboard shows comes through each crew's door as the signed-in person.
+  nats:
+    auth:
+      secret: nats.k.observer
+      credsKey: nats.creds
+      inboxPrefix: _INBOX.cluster.observer
   # A second dashboard for workshop attendees, off by default. It is the same
   # image and tag as the dashboard above (read-only like it), set by environment to
   # show only the namespaces matching namespaceSelector, with its own ServiceAccount that

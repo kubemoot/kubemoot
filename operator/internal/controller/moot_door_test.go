@@ -296,11 +296,6 @@ func TestARestrictionIsReportedAsNarrowingAndNeverAsWidening(t *testing.T) {
 	}
 }
 
-// mootKey is the key of the namespace's Moot.
-func mootKey(namespace string) types.NamespacedName {
-	return types.NamespacedName{Namespace: namespace, Name: kubemootv1alpha1.MootName}
-}
-
 // controllerRemoveFinalizers clears the Moot's finalizer so a test can delete it without the
 // controller running.
 func controllerRemoveFinalizers(m *kubemootv1alpha1.Moot) {

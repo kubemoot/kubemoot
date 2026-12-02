@@ -48,14 +48,16 @@ func (m memReader) GetKVEntry(_, key string) (crewmemory.Entry, error) {
 
 type openerFunc func() (crewmemory.EntryReader, error)
 
-func (f openerFunc) OpenCrewMemory() (crewmemory.EntryReader, error) { return f() }
+func (f openerFunc) OpenCrewMemory(string, string) (crewmemory.EntryReader, error) { return f() }
 
 type fakeOpener struct {
 	reader crewmemory.EntryReader
 	err    error
 }
 
-func (f fakeOpener) OpenCrewMemory() (crewmemory.EntryReader, error) { return f.reader, f.err }
+func (f fakeOpener) OpenCrewMemory(string, string) (crewmemory.EntryReader, error) {
+	return f.reader, f.err
+}
 
 func crewFacts() memReader {
 	return memReader{

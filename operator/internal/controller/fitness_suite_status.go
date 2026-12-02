@@ -380,8 +380,9 @@ func completedAt(cur *kubemootv1alpha1.FitnessJudgeStatus, now metav1.Time) *met
 
 // newJudgeStatus is status.judge for a suite that is starting (Pending) or was
 // cancelled (Skipped); nil when there is no artifact store, so no judge.
-func (r *CrewFitnessSuiteReconciler) newJudgeStatus(phase kubemootv1alpha1.FitnessJudgePhase) *kubemootv1alpha1.FitnessJudgeStatus {
-	if r.store() == nil {
+func (r *CrewFitnessSuiteReconciler) newJudgeStatus(suite *kubemootv1alpha1.CrewFitnessSuite,
+	phase kubemootv1alpha1.FitnessJudgePhase) *kubemootv1alpha1.FitnessJudgeStatus {
+	if r.storeFor(suite) == nil {
 		return nil
 	}
 	return &kubemootv1alpha1.FitnessJudgeStatus{Phase: phase}
@@ -419,7 +420,7 @@ func (r *CrewFitnessSuiteReconciler) applyJudgeStatus(ctx context.Context, suite
 // The status patch replaces suite with the server's copy, so callers must not
 // hold an unsaved status change when they call it.
 func (r *CrewFitnessSuiteReconciler) syncJudgeStatus(ctx context.Context, suite *kubemootv1alpha1.CrewFitnessSuite) error {
-	store := r.store()
+	store := r.storeFor(suite)
 	if store == nil || suite.Status.RunID == "" {
 		return nil
 	}

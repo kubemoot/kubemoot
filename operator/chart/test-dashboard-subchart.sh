@@ -232,4 +232,27 @@ tmp_mount="$(yq -N 'select(.kind == "Deployment") | .spec.template.spec.containe
 [ -n "$tmp_mount" ] || fail "the dashboard container mounts nothing writable at /tmp"
 [ "$(yq -N "select(.kind == \"Deployment\") | .spec.template.spec.volumes[] | select(.name == \"${tmp_mount}\") | has(\"emptyDir\")" <<<"$standalone" | grep .)" = true ] \
   || fail "the dashboard /tmp volume is not an emptyDir"
+# The dashboard reads the bus as the observer of the cluster account: the operator chart gives it
+# the nats.k.observer credential and the observer's reply prefix, and lets it list Crews to find the
+# namespaces (the bus names none). It mounts no other NATS credential.
+dash_chart="$here/../../dashboard/charts/kubemoot-dashboard"
+observer="$(render kubemoot-operator --set dashboard.enabled=true)"
+dash_dep() { yq -N 'select(.kind == "Deployment" and .metadata.name == "kubemoot-operator-dashboard")' <<<"$observer"; }
+[ "$(env_of "$observer" NATS_CREDS_FILE)" = /etc/kubemoot/nats-conn/auth/nats.creds ] || fail "the dashboard has no creds file by default"
+[ "$(env_of "$observer" NATS_INBOX_PREFIX)" = _INBOX.cluster.observer ] || fail "the dashboard's reply prefix is not the observer's"
+[ "$(dash_dep | yq -N '.spec.template.spec.volumes[] | select(.name == "nats-conn-auth") | .secret.secretName')" = nats.k.observer ] || fail "the dashboard does not mount the nats.k.observer Secret"
+[ "$(dash_dep | yq -N '.spec.template.spec.volumes[] | select(.name == "nats-conn-auth") | .secret.items[0].key')" = nats.creds ] || fail "the dashboard does not read the key nats.creds"
+[ "$(env_of "$observer" KUBEMOOT_DASHBOARD_CREW_NAMESPACE_DISCOVERY)" = true ] || fail "the operator chart does not let the dashboard find the namespaces that hold crews"
+for name in NATS_USER NATS_PASSWORD NATS_TOKEN; do
+  [ -z "$(dash_dep | yq -N ".spec.template.spec.containers[0].env[] | select(.name == \"$name\") | .name")" ] || fail "the dashboard sets $name next to its creds file"
+done
+# The standalone chart stays anonymous by default, takes a reply prefix with a creds file, and
+# refuses the prefix without one (it is only the creds user's).
+standalone_nats="$(helm template x "$dash_chart")"
+[ -z "$(env_of "$standalone_nats" NATS_INBOX_PREFIX)" ] || fail "the standalone dashboard sets a reply prefix by default"
+with_creds="$(helm template x "$dash_chart" --set nats.auth.secret=c --set nats.auth.credsKey=nats.creds --set nats.auth.inboxPrefix=_INBOX.x.y)"
+[ "$(env_of "$with_creds" NATS_INBOX_PREFIX)" = _INBOX.x.y ] || fail "nats.auth.inboxPrefix did not reach the Deployment"
+with_password="$(helm template x "$dash_chart" --set nats.auth.secret=c --set nats.auth.userKey=u --set nats.auth.passwordKey=p --set nats.auth.inboxPrefix=_INBOX.x.y)"
+[ -z "$(env_of "$with_password" NATS_INBOX_PREFIX)" ] || fail "a reply prefix was sent with a user and password"
+helm template x "$dash_chart" --set nats.auth.credsKey=nats.creds >/dev/null 2>&1 && fail "nats.auth keys without a secret were accepted"
 echo "dashboard subchart tests: PASS"

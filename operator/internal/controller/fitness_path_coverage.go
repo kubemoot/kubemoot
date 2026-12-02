@@ -271,7 +271,7 @@ func loadRealmProviders(suite *kubemootv1alpha1.CrewFitnessSuite, pc *pathContex
 // what it holds: a transient failure must not lower a correct count or replace a table
 // with an empty one.
 func (r *CrewFitnessSuiteReconciler) recordTranscriptStatus(ctx context.Context, suite *kubemootv1alpha1.CrewFitnessSuite) {
-	results, ok := readRunResults(r.store(), suite)
+	results, ok := readRunResults(r.storeFor(suite), suite)
 	if !ok {
 		return
 	}

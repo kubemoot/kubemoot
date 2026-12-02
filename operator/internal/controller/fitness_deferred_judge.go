@@ -668,7 +668,7 @@ func streamJudgeSynthesis(ctx context.Context, hc *http.Client, streamURL string
 // declares its keyword, caching per-scenario mean scores. Idempotent (skips when
 // the sidecar exists), deduped per run, and runs the slow crew calls off-reconcile.
 func (r *CrewFitnessSuiteReconciler) runDeferredJudgePass(suite *kubemootv1alpha1.CrewFitnessSuite) {
-	store := r.store()
+	store := r.storeFor(suite)
 	if store == nil || suite.Status.RunID == "" {
 		return
 	}
@@ -719,10 +719,10 @@ func (r *CrewFitnessSuiteReconciler) deferredJudgeWorker(suite *kubemootv1alpha1
 
 	p := &judgePass{
 		r:         r,
-		store:     r.store(), // the NATS publisher; tests inject a fake
+		store:     r.storeFor(suite), // the NATS publisher; tests inject a fake
 		suite:     suite,
 		prefix:    prefix,
-		cache:     loadDeferredCache(r.store(), prefix), // resume any prior checkpoint
+		cache:     loadDeferredCache(r.storeFor(suite), prefix), // resume any prior checkpoint
 		endpoints: map[string]string{},
 		hc:        r.judgeHTTPClient(),
 		log:       log,

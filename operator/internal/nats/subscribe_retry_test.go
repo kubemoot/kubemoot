@@ -188,7 +188,7 @@ func TestADialInProgressDoesNotHoldThePublisherLock(t *testing.T) {
 		"PublishOnChange": func(p *Publisher) { _ = p.PublishOnChange("kubemoot.test", "x") },
 		"Connected":       func(p *Publisher) { _ = p.Connected() },
 		"GetKVValue":      func(p *Publisher) { _, _ = p.GetKVValue("b", "k") },
-		"CrewMemoryKeys":  func(p *Publisher) { _, _ = p.CrewMemoryKeys() },
+		"CrewMemoryKeys":  func(p *Publisher) { _, _ = p.CrewMemoryKeys("crew") },
 		"GetObject":       func(p *Publisher) { _, _ = p.GetObject("b", "k") },
 	}
 	for name, call := range calls {

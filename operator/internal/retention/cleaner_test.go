@@ -27,13 +27,33 @@ type fakeStore struct {
 	failKV   map[string]error
 	deleted  map[string][]string
 	purged   []string
+	listed   []string // every bucket listed, in order
 }
 
 func newFakeStore() *fakeStore {
 	return &fakeStore{kv: map[string][]KVEntry{}, messages: map[string][]time.Time{}, failKV: map[string]error{}, deleted: map[string][]string{}}
 }
 
+// The fake keys its buckets by kind, whatever crew a bucket belongs to: a crew's bucket is
+// "<base>_<crew>", and these tests are about what is removed, not which crew's bucket held it.
+const (
+	convBucket = "conversations"
+	memBucket  = "memory"
+)
+
+func kind(bucket string) string {
+	switch {
+	case strings.HasPrefix(bucket, "kubemoot_conversations_"):
+		return convBucket
+	case strings.HasPrefix(bucket, "kubemoot_crew_memory_"):
+		return memBucket
+	}
+	return bucket
+}
+
 func (f *fakeStore) KVEntries(bucket, prefix string) ([]KVEntry, error) {
+	f.listed = append(f.listed, bucket)
+	bucket = kind(bucket)
 	if err := f.failKV[bucket]; err != nil {
 		return nil, err
 	}
@@ -47,6 +67,7 @@ func (f *fakeStore) KVEntries(bucket, prefix string) ([]KVEntry, error) {
 }
 
 func (f *fakeStore) DeleteKVKeys(bucket string, keys []string) error {
+	bucket = kind(bucket)
 	f.deleted[bucket] = append(f.deleted[bucket], keys...)
 	drop := map[string]bool{}
 	for _, k := range keys {
@@ -98,7 +119,7 @@ func cleaner(s Store) *Cleaner { return &Cleaner{Store: s, Now: func() time.Time
 
 func TestCleanRemovesExpiredConversationsAndKeepsTheRest(t *testing.T) {
 	s := newFakeStore()
-	s.kv[ConversationsBucket] = []KVEntry{
+	s.kv[convBucket] = []KVEntry{
 		{keyConvOld, ago(31 * day)},
 		{"conv.ns.crew.edge", ago(30*day + time.Second)},
 		{"conv.ns.crew.exactly", ago(30 * day)},
@@ -115,7 +136,7 @@ func TestCleanRemovesExpiredConversationsAndKeepsTheRest(t *testing.T) {
 		t.Errorf("removed %d, want 2", got.Conversations)
 	}
 	want := []string{"conv.ns.crew.exactly", keyConvNew, "conv.ns.crewx.old", "conv.ns.other.old", "conv.ns2.crew.old"}
-	if g := s.keys(ConversationsBucket); strings.Join(g, ",") != strings.Join(want, ",") {
+	if g := s.keys(convBucket); strings.Join(g, ",") != strings.Join(want, ",") {
 		t.Errorf("left %v, want %v", g, want)
 	}
 }
@@ -129,20 +150,20 @@ func TestCleanMemoryUnusedGoesUsedStaysNeverKeepsAll(t *testing.T) {
 		}
 	}
 	s := newFakeStore()
-	s.kv[MemoryBucket] = facts()
+	s.kv[memBucket] = facts()
 	got, err := cleaner(s).Run(scope, Policy{Memory: Of(90 * day)})
 	if err != nil || got.Memory != 1 {
 		t.Fatalf("removed %d %v, want 1", got.Memory, err)
 	}
-	if g := strings.Join(s.keys(MemoryBucket), ","); g != "ns.crew.topic.used,ns.other.topic.unused" {
+	if g := strings.Join(s.keys(memBucket), ","); g != "ns.crew.topic.used,ns.other.topic.unused" {
 		t.Errorf("left %s", g)
 	}
 
 	s = newFakeStore()
-	s.kv[MemoryBucket] = facts()
+	s.kv[memBucket] = facts()
 	got, err = cleaner(s).Run(scope, Policy{Memory: Forever})
-	if err != nil || got.Memory != 0 || len(s.kv[MemoryBucket]) != 3 {
-		t.Errorf("never keeps every fact: %+v %v %v", got, err, s.keys(MemoryBucket))
+	if err != nil || got.Memory != 0 || len(s.kv[memBucket]) != 3 {
+		t.Errorf("never keeps every fact: %+v %v %v", got, err, s.keys(memBucket))
 	}
 	if len(s.deleted) != 0 {
 		t.Error("never must not delete")
@@ -151,8 +172,8 @@ func TestCleanMemoryUnusedGoesUsedStaysNeverKeepsAll(t *testing.T) {
 
 func TestCleanLeavesKindsWithoutAPolicy(t *testing.T) {
 	s := newFakeStore()
-	s.kv[ConversationsBucket] = []KVEntry{{keyConvOld, ago(900 * day)}}
-	s.kv[MemoryBucket] = []KVEntry{{"ns.crew.t.k", ago(900 * day)}}
+	s.kv[convBucket] = []KVEntry{{keyConvOld, ago(900 * day)}}
+	s.kv[memBucket] = []KVEntry{{"ns.crew.t.k", ago(900 * day)}}
 	got, err := cleaner(s).Run(scope, Policy{})
 	if err != nil || got != (Removed{}) || len(s.purged) != 0 || len(s.deleted) != 0 {
 		t.Errorf("an empty policy removes nothing: %+v %v", got, err)
@@ -161,9 +182,9 @@ func TestCleanLeavesKindsWithoutAPolicy(t *testing.T) {
 
 func TestCleanStreamsOfTheCrewOnly(t *testing.T) {
 	s := newFakeStore()
-	s.messages["KUBEMOOT_DISCUSS|kubemoot.discuss.ns.crew.>"] = []time.Time{ago(3 * day), ago(2 * day), ago(time.Hour)}
-	s.messages["KUBEMOOT_COORDINATOR|kubemoot.coordinator.ns.crew.>"] = []time.Time{ago(5 * day)}
-	s.messages["KUBEMOOT_REQUEST|kubemoot.request.ns.crew"] = []time.Time{ago(time.Minute)}
+	s.messages["KUBEMOOT_DISCUSS_crew|kubemoot.discuss.ns.crew.>"] = []time.Time{ago(3 * day), ago(2 * day), ago(time.Hour)}
+	s.messages["KUBEMOOT_COORDINATOR_crew|kubemoot.coordinator.ns.crew.>"] = []time.Time{ago(5 * day)}
+	s.messages["KUBEMOOT_REQUEST_crew|kubemoot.request.ns.crew.q"] = []time.Time{ago(time.Minute)}
 	s.messages["KUBEMOOT_DISCUSS|kubemoot.discuss.ns.other.>"] = []time.Time{ago(30 * day)}
 	got, err := cleaner(s).Run(scope, Policy{Other: 36 * time.Hour})
 	if err != nil {
@@ -184,8 +205,8 @@ func TestCleanStreamsOfTheCrewOnly(t *testing.T) {
 
 func TestCleanKeepsGoingAfterAFailureAndReportsIt(t *testing.T) {
 	s := newFakeStore()
-	s.failKV[ConversationsBucket] = errors.New("unreachable")
-	s.kv[MemoryBucket] = []KVEntry{{"ns.crew.t.old", ago(200 * day)}}
+	s.failKV[convBucket] = errors.New("unreachable")
+	s.kv[memBucket] = []KVEntry{{"ns.crew.t.old", ago(200 * day)}}
 	got, err := cleaner(s).Run(scope, Policy{Conversations: 30 * day, Memory: Of(90 * day)})
 	if err == nil || !strings.Contains(err.Error(), "unreachable") {
 		t.Fatalf("the failure is reported: %v", err)
@@ -199,7 +220,7 @@ func TestCleanKeepsGoingAfterAFailureAndReportsIt(t *testing.T) {
 // its conversation, and only the namespace's own records are touched.
 func TestCleanRemovesExpiredOwnerRecordsOfTheNamespaceOnly(t *testing.T) {
 	s := newFakeStore()
-	s.kv[ConversationsBucket] = []KVEntry{
+	s.kv[ConversationOwnersBucket] = []KVEntry{
 		{"own.ns.old", ago(31 * day)},
 		{"own.ns.new", ago(day)},
 		{"own.ns2.old", ago(400 * day)},
@@ -212,7 +233,7 @@ func TestCleanRemovesExpiredOwnerRecordsOfTheNamespaceOnly(t *testing.T) {
 		t.Errorf("an owner record is not a conversation: counted %d", got.Conversations)
 	}
 	want := "own.ns.new,own.ns2.old"
-	if g := strings.Join(s.keys(ConversationsBucket), ","); g != want {
+	if g := strings.Join(s.keys(ConversationOwnersBucket), ","); g != want {
 		t.Errorf("left %s, want %s", g, want)
 	}
 }
@@ -222,16 +243,33 @@ func TestCleanRemovesExpiredOwnerRecordsOfTheNamespaceOnly(t *testing.T) {
 // crew's history is under, which would let another person claim the conversation.
 func TestCleanKeepsAnOwnerRecordWhileAnyCrewHoldsTheConversation(t *testing.T) {
 	s := newFakeStore()
-	s.kv[ConversationsBucket] = []KVEntry{
+	s.kv[ConversationOwnersBucket] = []KVEntry{
 		{"own.ns.shared", ago(400 * day)},
-		{"conv.ns.other.shared", ago(day)},
 		{"own.ns.alone", ago(400 * day)},
 	}
+	s.kv[convBucket] = []KVEntry{{"conv.ns.other.shared", ago(day)}}
 	if _, err := cleaner(s).Run(scope, Policy{Conversations: 30 * day}); err != nil {
 		t.Fatal(err)
 	}
-	want := "conv.ns.other.shared,own.ns.shared"
-	if g := strings.Join(s.keys(ConversationsBucket), ","); g != want {
+	want := "own.ns.shared"
+	if g := strings.Join(s.keys(ConversationOwnersBucket), ","); g != want {
 		t.Errorf("left %s, want %s", g, want)
+	}
+}
+
+// The orphan check reads the history of every crew the cleaner is told of, in each crew's own bucket.
+func TestCleanReadsEveryCrewsHistoryBeforeFreeingAnOwnerRecord(t *testing.T) {
+	s := newFakeStore()
+	c := cleaner(s)
+	c.Crews = func(namespace string) []string { return []string{"crew", "other"} }
+	if _, err := c.Run(scope, Policy{Conversations: 30 * day}); err != nil {
+		t.Fatal(err)
+	}
+	var other bool
+	for _, b := range s.listed {
+		other = other || b == ConversationsBucket("other")
+	}
+	if !other {
+		t.Errorf("the sibling crew's conversation bucket was not read: %v", s.listed)
 	}
 }

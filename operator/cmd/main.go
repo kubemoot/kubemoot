@@ -21,6 +21,7 @@ import (
 	"crypto/tls"
 	"errors"
 	"flag"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -47,8 +48,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
 	aiv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
+	"github.com/kubemoot/kubemoot/operator/internal/busacct"
 	"github.com/kubemoot/kubemoot/operator/internal/controller"
-	"github.com/kubemoot/kubemoot/operator/internal/crewmemory"
 	kubemootnats "github.com/kubemoot/kubemoot/operator/internal/nats"
 	"github.com/kubemoot/kubemoot/operator/internal/netpol"
 	"github.com/kubemoot/kubemoot/operator/internal/notifications"
@@ -132,8 +133,10 @@ func mustAddBrokerCertificate(mgr ctrl.Manager, installCA *controller.InstallCA)
 // mustAddRunnables registers the operator's non-controller runnables, logging
 // and exiting on any failure.
 func mustAddRunnables(
-	mgr ctrl.Manager, natsPublisher *kubemootnats.Publisher, reports reportsAPIFlags, installCA *controller.InstallCA,
+	mgr ctrl.Manager, pool *kubemootnats.Pool, bm *busacct.Manager, reports reportsAPIFlags,
+	installCA *controller.InstallCA,
 ) {
+	natsPublisher := pool.Cluster()
 	kube, err := kubernetes.NewForConfig(mgr.GetConfig())
 	if err != nil {
 		setupLog.Error(err, "unable to create the Kubernetes client for access reviews")
@@ -141,10 +144,10 @@ func mustAddRunnables(
 	}
 	reportServer := &controller.ReportServer{
 		Client:        mgr.GetClient(),
-		Publisher:     natsPublisher,
-		Memory:        natsPublisher,
-		Conversations: natsPublisher,
-		Owners:        natsPublisher,
+		Pool:          pool,
+		Memory:        pool,
+		Conversations: pool,
+		Owners:        pool,
 		// The report service is reachable by any pod; every endpoint checks the
 		// caller's token and RBAC before it answers.
 		Auth: controller.NewReviewAuthorizer(kube),
@@ -160,23 +163,22 @@ func mustAddRunnables(
 	runnables := []runnableSetup{
 		// Agent self-scheduling poller. Reads the kubemoot_scheduled KV bucket
 		// every 30s and publishes thread_start for any due records.
-		{"scheduler poller", kubemootscheduler.New(natsPublisher)},
-		// One-time crew-memory key migration: <crew>.<topic>.<key> becomes
-		// <ns>.<crew>.<topic>.<key> when exactly one namespace has a Crew of that name.
-		{"crew memory migration", &crewmemory.Migrator{Reader: mgr.GetAPIReader(), KV: natsPublisher}},
+		{"scheduler poller", kubemootscheduler.New(pool, crewScopes(mgr.GetClient()))},
 		// Removes each crew's expired conversations, facts and messages on the crew's
 		// retention schedule and records what it removed in the Crew status.
 		{"crew retention cleanup", &retention.Runner{
-			Client:  mgr.GetClient(),
-			Cleaner: &retention.Cleaner{Store: natsPublisher, Now: time.Now},
-			Active:  natsPublisher.Configured,
+			Client: mgr.GetClient(),
+			Cleaner: &retention.Cleaner{Stores: func(ns string) retention.Store { return pool.In(ns) },
+				Crews: crewNamesOf(mgr.GetClient()), Now: time.Now},
+			Active: pool.Configured,
 		}},
 		// NotificationSink dispatcher. Subscribes to kubemoot.discuss.> and
 		// fires per-crew webhooks on concern signals. Leader-elected so only
 		// one operator pod dispatches at a time.
 		{"notifications dispatcher", &notifications.Dispatcher{
 			Client:        mgr.GetClient(),
-			Publisher:     natsPublisher,
+			Publishers:    func(ns string) notifications.DurableSubscriber { return pool.In(ns) },
+			Crews:         crewScopes(mgr.GetClient()),
 			DashboardBase: os.Getenv("KUBEMOOT_DASHBOARD_BASE"),
 		}},
 		// Removes the Kubernetes MCP bindings earlier releases made: the cluster-wide one, and
@@ -197,6 +199,12 @@ func mustAddRunnables(
 			Reader: mgr.GetAPIReader(),
 			Store:  natsPublisher,
 		}},
+		// Logs each connection a break-glass credential makes, from the server's connection events.
+		{"break-glass audit", manager.RunnableFunc(func(ctx context.Context) error {
+			return runWithRetry(ctx, "break-glass audit", func(ctx context.Context) error {
+				return bm.WatchConnections(ctx, func(msg string, kv ...any) { setupLog.Info(msg, kv...) })
+			})
+		})},
 		// On-demand fitness report server: generates the XLSX fresh from transcripts
 		// on each download (no pre-baked artifact), so every report reflects the
 		// currently deployed generator. The dashboard's download endpoint proxies here.
@@ -442,7 +450,22 @@ func withLeaderElection(o ctrl.Options, f managerFlags) ctrl.Options {
 	return o
 }
 
+// runSubcommand runs "bus-init", the one subcommand, and reports whether it handled the arguments.
+func runSubcommand(args []string) bool {
+	if len(args) < 2 || args[1] != "bus-init" {
+		return false
+	}
+	if err := runBusInit(args[2:], os.Stdout); err != nil {
+		fmt.Fprintln(os.Stderr, "bus-init:", err)
+		os.Exit(1)
+	}
+	return true
+}
+
 func main() {
+	if runSubcommand(os.Args) {
+		return
+	}
 	f := parseFlags()
 	tlsOpts := buildTLSOpts(f.enableHTTP2)
 
@@ -490,10 +513,12 @@ func main() {
 		setupLog.Error(err, "unable to load KubemootConfig at startup; using fallback defaults until it reconciles")
 	}
 
-	// Create NATS publisher (no-op when NATS_URL is not set)
-	natsPublisher := kubemootnats.NewPublisher("")
-	defer natsPublisher.Close()
-
+	// The bus: the operator signs one NATS account per namespace and one for the cluster-wide
+	// services, and reaches each through a connection of its own. No-op when NATS_URL is not set.
+	busManager, natsPool, closeBus := mustSetupBus(mgr)
+	defer closeBus()
+	natsPublisher := natsPool.Cluster()
+	busStates := controller.NewBusStates()
 	netPol := newNetPolicySync(mgr)
 
 	// The install CA that signs the serving certificates of the services that carry tokens.
@@ -542,7 +567,7 @@ func main() {
 			HTTPClient: &http.Client{Timeout: 10 * time.Second},
 		}).SetupWithManager},
 		{"Agent", (&controller.AgentReconciler{
-			Client: mgr.GetClient(), ConfigCache: configCache, NATSPublisher: natsPublisher, NetPol: netPol,
+			Client: mgr.GetClient(), ConfigCache: configCache, NATS: natsPool, NetPol: netPol,
 		}).SetupWithManager},
 		{"Skill", (&controller.SkillReconciler{
 			Client: mgr.GetClient(), Scheme: mgr.GetScheme(), NATSPublisher: natsPublisher,
@@ -559,13 +584,21 @@ func main() {
 			RegisteredAccounts: controller.RegisteredAccountsFromEnv(os.Getenv),
 			AccountBrokerURL:   os.Getenv(controller.AccountBrokerURLEnv),
 			AskerPolicyHosts:   askerPolicyHosts(),
+			Bus:                busStates,
+		}).SetupWithManager},
+		{"Bus", (&controller.BusReconciler{
+			Client: mgr.GetClient(), Bus: busManager, Pool: natsPool, States: busStates,
+		}).SetupWithManager},
+		{"BusAccess", (&controller.BusAccessReconciler{
+			Client: mgr.GetClient(), Bus: busManager, OperatorNamespace: controller.OperatorNamespace(),
+			Recorder: mgr.GetEventRecorder("busaccess-controller"),
 		}).SetupWithManager},
 		{"MCPGateway", (&controller.MCPGatewayReconciler{
 			Client: mgr.GetClient(), APIReader: mgr.GetAPIReader(), Scheme: mgr.GetScheme(),
 			ConfigCache: configCache, NATSPublisher: natsPublisher, NetPol: netPol,
 		}).SetupWithManager},
 		{"Crew", (&controller.CrewReconciler{
-			Client: mgr.GetClient(), Scheme: mgr.GetScheme(), ConfigCache: configCache, NATSPublisher: natsPublisher,
+			Client: mgr.GetClient(), Scheme: mgr.GetScheme(), ConfigCache: configCache, NATS: natsPool,
 			Recorder: mgr.GetEventRecorder("crew-controller"), NetPol: netPol, GatewayTLS: gatewayTLS,
 			RegisteredAccounts: controller.RegisteredAccountsFromEnv(os.Getenv),
 			AccountBrokerURL:   os.Getenv(controller.AccountBrokerURLEnv),
@@ -581,7 +614,7 @@ func main() {
 			Client: mgr.GetClient(), Scheme: mgr.GetScheme(), ConfigCache: configCache,
 		}).SetupWithManager},
 		{"CrewFitnessSuite", (&controller.CrewFitnessSuiteReconciler{
-			Client: mgr.GetClient(), APIReader: mgr.GetAPIReader(), Scheme: mgr.GetScheme(), NATSPublisher: natsPublisher,
+			Client: mgr.GetClient(), APIReader: mgr.GetAPIReader(), Scheme: mgr.GetScheme(), NATS: natsPool,
 			OperatorVersion: buildVersion(), ConfigCache: configCache,
 		}).SetupWithManager},
 		{"NotificationSink", (&controller.NotificationSinkReconciler{
@@ -594,7 +627,7 @@ func main() {
 	// +kubebuilder:scaffold:builder
 
 	f.reports.http2 = f.enableHTTP2
-	mustAddRunnables(mgr, natsPublisher, f.reports, installCA)
+	mustAddRunnables(mgr, natsPool, busManager, f.reports, installCA)
 	mustAddModelLifecycleServer(mgr, natsPublisher, modelServers)
 
 	// Register validating webhooks

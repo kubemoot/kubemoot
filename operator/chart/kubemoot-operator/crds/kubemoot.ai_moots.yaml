@@ -83,8 +83,9 @@ spec:
                     anyOf:
                     - type: integer
                     - type: string
-                    description: StorageCap caps the JetStream storage the namespace's
-                      account may use.
+                    description: |-
+                      StorageCap caps the JetStream storage the namespace's account may use, counting what each
+                      stream and bucket may grow to, used or not. Unset means the install's default cap.
                     pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
                     x-kubernetes-int-or-string: true
                 type: object
@@ -807,6 +808,31 @@ spec:
           status:
             description: MootStatus is what Kubemoot observes about the Moot.
             properties:
+              bus:
+                description: Bus is the namespace's NATS account as the operator signed
+                  it.
+                properties:
+                  account:
+                    description: Account is the public key of the namespace's account,
+                      the name the server knows it by.
+                    type: string
+                  storageCap:
+                    anyOf:
+                    - type: integer
+                    - type: string
+                    description: StorageCap is the JetStream storage the account may
+                      use.
+                    pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                    x-kubernetes-int-or-string: true
+                  storageReserved:
+                    anyOf:
+                    - type: integer
+                    - type: string
+                    description: StorageReserved is what the namespace's streams and
+                      buckets may grow to, which the cap counts.
+                    pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                    x-kubernetes-int-or-string: true
+                type: object
               conditions:
                 description: |-
                   Conditions are the latest observations: Ready, and one for each section of the spec

@@ -110,7 +110,7 @@ func builderWith(src fakeSource, mem crewmemory.EntryReader) *Builder {
 		Allow: func(context.Context, crewscope.Scope, string) error { return nil },
 	}
 	if mem != nil {
-		b.Memory = func() (crewmemory.EntryReader, error) { return mem, nil }
+		b.Memory = func(string) (crewmemory.EntryReader, error) { return mem, nil }
 	}
 	return b
 }
@@ -310,7 +310,7 @@ func TestAConversationWithNoFactOfItsOwnSaysMemoryIsEmpty(t *testing.T) {
 
 func TestAnUnreadableMemoryStoreIsListedNotMistakenForEmpty(t *testing.T) {
 	b := builderWith(fakeSource{convID: fullHeld()}, nil)
-	b.Memory = func() (crewmemory.EntryReader, error) { return nil, errors.New("down") }
+	b.Memory = func(string) (crewmemory.EntryReader, error) { return nil, errors.New("down") }
 	_, m := exportOne(t, b, Options{})
 	if p := part(m, "memory/"); p.Status != StatusUnavailable {
 		t.Errorf("memory part = %+v, want unavailable", p)
@@ -449,7 +449,7 @@ func TestFileNames(t *testing.T) {
 
 func TestAMemoryOpenerThatReturnsNoReaderIsUnavailable(t *testing.T) {
 	b := builderWith(fakeSource{convID: fullHeld()}, nil)
-	b.Memory = func() (crewmemory.EntryReader, error) { return nil, nil }
+	b.Memory = func(string) (crewmemory.EntryReader, error) { return nil, nil }
 	_, m := exportOne(t, b, Options{})
 	if p := part(m, "memory/"); p.Status != StatusUnavailable {
 		t.Errorf("memory part = %+v, want unavailable", p)

@@ -49,11 +49,9 @@ c='.spec.template.spec.containers[0]'
 cfg="$(yq -N 'select(.kind == "KubemootConfig") | .spec.defaults.scheduler.placementService' <<<"$out")"
 case "$cfg" in ""|null) ;; *) fail "agents pointed at the service without agentsUse: $cfg" ;; esac
 
-# NATS credentials and a custom replica count.
-out="$(render --set placementService.enabled=true --set placementService.replicaCount=3 --set placementService.nats.existingSecret=nats-creds)"
+# A custom replica count.
+out="$(render --set placementService.enabled=true --set placementService.replicaCount=3)"
 [ "$(pick Deployment .spec.replicas "$out")" = 3 ] || fail "replicaCount ignored"
-[ "$(pick Deployment "$c.env[] | select(.name == \"NATS_USER\") | .valueFrom.secretKeyRef.name" "$out")" = nats-creds ] || fail "NATS_USER secret"
-[ "$(pick Deployment "$c.env[] | select(.name == \"NATS_PASSWORD\") | .valueFrom.secretKeyRef.key" "$out")" = password ] || fail "NATS_PASSWORD key"
 
 # agentsUse turns agents onto the service; the URL defaults to the in-cluster Service.
 out="$(render --set placementService.enabled=true --set placementService.agentsUse=true)"
@@ -66,9 +64,9 @@ case "$cfg" in ""|null) ;; *) fail "agentsUse without enabled still points agent
 out="$(render --set placementService.enabled=true --set placementService.agentsUse=true --set placementService.url=http://example:9)"
 [ "$(yq -N 'select(.kind == "KubemootConfig") | .spec.defaults.scheduler.placementService.url' <<<"$out")" = "http://example:9" ] || fail "url override"
 
-# The leader bucket's TTL follows placementService.leaseSeconds.
-out="$(helm template t "$chart" --show-only templates/nats-streams-job.yaml --set placementService.leaseSeconds=30)"
-grep -q 'kv_bucket kubemoot_placement_leader --ttl=30s ' <<<"$out" || fail "leader bucket TTL ignores leaseSeconds"
+# The leader bucket's TTL follows placementService.leaseSeconds: the operator creates the bucket and is told.
+out="$(helm template t "$chart" --show-only templates/deployment.yaml --set placementService.leaseSeconds=30)"
+[ "$(yq -N '.spec.template.spec.containers[0].env[] | select(.name == "KUBEMOOT_PLACEMENT_LEASE_SECONDS") | .value' <<<"$out")" = 30 ] || fail "the operator is not told the leader bucket TTL"
 
 # A private mirror prefixes the image like every other Kubemoot image.
 out="$(render --set placementService.enabled=true --set global.imageRegistry=harbor.example/kubemoot)"

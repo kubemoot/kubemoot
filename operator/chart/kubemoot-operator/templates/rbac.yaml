@@ -57,6 +57,7 @@ rules:
   - delete
   - get
   - list
+  - patch
   - update
   - watch
 - apiGroups:
@@ -157,6 +158,7 @@ rules:
   - kubemoot.ai
   resources:
   - agents/finalizers
+  - busaccesses/finalizers
   - crewfitnesses/finalizers
   - crewfitnesssuites/finalizers
   - crews/finalizers
@@ -180,6 +182,7 @@ rules:
   - kubemoot.ai
   resources:
   - agents/status
+  - busaccesses/status
   - crewfitnesses/status
   - crewfitnesssuites/status
   - crews/status
@@ -205,6 +208,17 @@ rules:
 - apiGroups:
   - kubemoot.ai
   resources:
+  - busaccesses
+  - moots
+  verbs:
+  - get
+  - list
+  - patch
+  - update
+  - watch
+- apiGroups:
+  - kubemoot.ai
+  resources:
   - crewfitnesses
   verbs:
   - create
@@ -223,16 +237,6 @@ rules:
   verbs:
   - get
   - list
-  - watch
-- apiGroups:
-  - kubemoot.ai
-  resources:
-  - moots
-  verbs:
-  - get
-  - list
-  - patch
-  - update
   - watch
 - apiGroups:
   - networking.k8s.io
@@ -339,3 +343,58 @@ subjects:
 - kind: ServiceAccount
   name: {{ include "kubemoot-operator.serviceAccountName" . }}
   namespace: {{ .Release.Namespace }}
+---
+# The operator removes the Secrets of its own namespace that it made: an account's key when the namespace
+# is gone, and a break-glass credential when its access ends. It deletes no Secret anywhere else; the
+# credentials of crews and agents go with their owner (garbage collection).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ include "kubemoot-operator.fullname" . }}-bus-secrets
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "kubemoot-operator.labels" . | nindent 4 }}
+rules:
+- apiGroups:
+  - ""
+  resources:
+  - secrets
+  verbs:
+  - delete
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ include "kubemoot-operator.fullname" . }}-bus-secrets
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "kubemoot-operator.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ include "kubemoot-operator.fullname" . }}-bus-secrets
+subjects:
+- kind: ServiceAccount
+  name: {{ include "kubemoot-operator.serviceAccountName" . }}
+  namespace: {{ .Release.Namespace }}
+---
+# Break-glass access to one namespace's NATS account is a BusAccess. Nobody holds this by default:
+# bind it (to a person or a group) for the people who may troubleshoot a namespace's bus. The
+# credential it yields lives at most an hour and every issue is an Event and a log line.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ include "kubemoot-operator.fullname" . }}-bus-breakglass
+  labels:
+    {{- include "kubemoot-operator.labels" . | nindent 4 }}
+rules:
+- apiGroups:
+  - kubemoot.ai
+  resources:
+  - busaccesses
+  verbs:
+  - create
+  - get
+  - list
+  - watch
+  - delete

@@ -51,7 +51,7 @@ func (s *fakePersonStore) ListKVKeys(bucket string) ([]string, error) {
 	return out, nil
 }
 
-func (s *fakePersonStore) CrewMemoryDelete(key string) error {
+func (s *fakePersonStore) CrewMemoryDelete(_, key string) error {
 	if err := s.deleteErr[key]; err != nil {
 		return err
 	}

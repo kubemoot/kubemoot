@@ -100,7 +100,7 @@ func TestParseDiscussSubjectRoundTrip(t *testing.T) {
 func TestParseDiscussSubjectRejectsMalformed(t *testing.T) {
 	for _, subject := range []string{
 		"",
-		"kubemoot.request.team-a.pilot",
+		"kubemoot.request.team-a.pilot.q",
 		"kubemoot.discuss.pilot.general.t",
 		"kubemoot.discuss.team-a.pilot.general",
 		"kubemoot.discuss..pilot.general.t",
@@ -150,7 +150,7 @@ func TestSubjectAndKeyHelpers(t *testing.T) {
 		s.ConversationPrefix(): "conv.ns.crew.",
 		s.DiscussFilter():      "kubemoot.discuss.ns.crew.>",
 		s.CoordinatorFilter():  "kubemoot.coordinator.ns.crew.>",
-		s.RequestSubject():     "kubemoot.request.ns.crew",
+		s.RequestSubject():     "kubemoot.request.ns.crew.q",
 	} {
 		if got != want {
 			t.Errorf("got %q, want %q", got, want)

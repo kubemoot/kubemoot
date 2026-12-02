@@ -51,7 +51,7 @@ Every section is optional. Absent means the built-in defaults.
 | `memory.retention` | object | How long the namespace's data is kept. The same shape as a crew's `spec.retention` |
 | `store.backend` | `nats` | Where durable state lives. Default `nats`, the try-out store: short history and recall by shared words |
 | `store.retainOnDelete` | bool | Keep the stored data when the Moot is deleted. Default `true` |
-| `bus.storageCap` | quantity | The JetStream storage the namespace's NATS account may use |
+| `bus.storageCap` | quantity | The JetStream storage the namespace's NATS account may use, counting what each stream and bucket may grow to, used or not. Default: the install's `nats.bus.defaultStorageCap` (4GiB) |
 | `bus.accountPolicy` | object | Reserved. No fields yet |
 | `archetype.name` | string | The `MootArchetype` crews use unless they name their own |
 | `crews` | object | Reserved for policy over the namespace's crews. No fields yet |
@@ -64,9 +64,10 @@ The `store` section is always present: a Moot with an empty spec has `store.back
 |-------|---------|
 | `observedGeneration` | The Moot generation the status describes |
 | `crews` | The crews in the namespace: `name` and `lifetime`. A crew declared by an installer is `standing`, kept until someone deletes it |
+| `bus` | The namespace's NATS account: `account` (its public key, the name the server knows it by), `storageCap` and `storageReserved` (what the namespace's crews may grow to, which the cap counts). Present while the account is ready |
 | `conditions` | `Ready`, and one for each section: `Authentication`, `Store`, `Bus` |
 
-Each condition is `Unknown` with the reason `NotYetWired` until the Moot acts on that section.
+The `Bus` condition is `True` with the reason `Isolated` while the namespace has its own NATS account and its crews' streams and buckets exist. It is `False` with the cause when the account cannot be made: `TrustMissing` (the `kubemoot-nats-trust` Secret does not exist; see [the bus](../../operating/bus-accounts/)) or `AccountFailed` (for example, the cap does not hold the crews, or the NATS server has no room for it). A namespace's account exists as soon as it holds a crew, with or without a Moot; the Moot sets its cap and reports it. The other conditions are `Unknown` with the reason `NotYetWired` until the Moot acts on that section.
 
 ## Deleting
 

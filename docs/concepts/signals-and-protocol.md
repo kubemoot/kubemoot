@@ -692,9 +692,9 @@ controls are ordered by time as before.
 
 ### Stream limits
 
-The coordinator log is held by `KUBEMOOT_COORDINATOR` for 24 hours: 100,000 events, 512 per
-thread, 256 MiB. The discussion messages the log points at (`messageId`) stay on the
-`KUBEMOOT_DISCUSS` stream, which every crew in the cluster shares. Its limits are chart
+The coordinator log is held by the crew's `KUBEMOOT_COORDINATOR_<crew>` stream for 24 hours: 100,000 events, 512 per
+thread, 64 MiB. The discussion messages the log points at (`messageId`) stay on the
+crew's `KUBEMOOT_DISCUSS_<crew>` stream, which holds that crew alone. Its limits are chart
 values, because a thread can be read back only while its messages are still on the stream:
 
 | Chart value | Default | Meaning |

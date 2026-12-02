@@ -50,10 +50,11 @@ func CalibrationKey(buildID, class string) string {
 	return KeyToken(buildID) + "." + KeyToken(class)
 }
 
-// ConversationsBucket is the NATS KV bucket holding each conversation's history and owner.
-const ConversationsBucket = "kubemoot_conversations"
+// ConversationsBucket is the NATS KV bucket holding each conversation's history: the crew's own,
+// "<ConversationsBase>_<crew>". The owner records are in ConversationOwnersBucket.
+func ConversationsBucket(crew string) string { return CrewAsset(ConversationsBase, crew) }
 
-// ConversationOwnerKey is the key of a conversation's owner record in ConversationsBucket:
+// ConversationOwnerKey is the key of a conversation's owner record in ConversationOwnersBucket:
 // own.<namespace>.<conversationId>. A conversation belongs to the namespace's Moot, not to a
 // crew: the same conversation may be asked of several crews, and one person owns it in all of
 // them. Its history is per crew, under conv.<namespace>.<crew>.<conversationId>.

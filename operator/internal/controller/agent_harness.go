@@ -25,7 +25,6 @@ import (
 
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
 	"github.com/kubemoot/kubemoot/operator/internal/mesh"
-	"github.com/kubemoot/kubemoot/operator/pkg/bus"
 	meshcontract "github.com/kubemoot/kubemoot/operator/pkg/mesh"
 )
 
@@ -152,8 +151,7 @@ func (r *AgentReconciler) buildContract(ctx context.Context, agent *kubemootv1al
 		ContractVersion: meshcontract.ContractVersion,
 		Identity:        id,
 		HTTPPort:        int(sidecarHTTPPort(agent)),
-		Bus: meshcontract.Bus{NATSURL: agentNATSURL(), Stream: bus.DiscussStream, Consumer: id.ConsumerName(),
-			CredentialsDir: meshcontract.NATSCredentialsDir},
+		Bus:             meshcontract.Bus{NATSURL: agentNATSURL(), Stream: id.DiscussStream(), Consumer: id.ConsumerName()},
 		Turn: meshcontract.Turn{
 			URL:         fmt.Sprintf("http://127.0.0.1:%d", harnessPort(h)),
 			Concurrency: concurrency, DeadlineSeconds: turnDeadlineSeconds,
@@ -239,21 +237,6 @@ func (r *AgentReconciler) ensureContractConfigMap(ctx context.Context, agent *ku
 	return r.Update(ctx, existing)
 }
 
-// consumerEnsurer is the part of the NATS publisher that creates a durable consumer.
-type consumerEnsurer interface {
-	EnsureConsumer(stream, consumerName string, filterSubjects []string) error
-}
-
-// ensureSidecarConsumer creates the durable consumer the agent's sidecar binds by name. A
-// failure is logged and never fails the reconcile: the sidecar subscribes on core NATS until the
-// consumer exists, and the next reconcile tries again.
-func ensureSidecarConsumer(ctx context.Context, e consumerEnsurer, agent *kubemootv1alpha1.Agent) {
-	id := agentIdentity(agent)
-	if err := e.EnsureConsumer(bus.DiscussStream, id.ConsumerName(), id.DiscussFilters()); err != nil {
-		logf.FromContext(ctx).Info("Could not ensure the sidecar's JetStream consumer", "consumer", id.ConsumerName(), "error", err.Error())
-	}
-}
-
 // ensureAgentConfig writes the ConfigMaps the Deployment mounts: the policy always, and for a
 // sidecar-mode Agent the contract, after validating the Agent, and the sidecar's consumer. stop
 // is true when the Agent cannot be built (its status says why) or the reconcile failed.
@@ -276,9 +259,6 @@ func (r *AgentReconciler) reconcileHarness(ctx context.Context, agent *kubemootv
 	}
 	if err := r.ensureContractConfigMap(ctx, agent, data); err != nil {
 		return true, err
-	}
-	if r.NATSPublisher != nil {
-		ensureSidecarConsumer(ctx, r.NATSPublisher, agent)
 	}
 	return false, nil
 }
@@ -340,7 +320,11 @@ func (r *AgentReconciler) buildSidecarDeployment(ctx context.Context, agent *kub
 			Template: tmpl,
 		},
 	}
-	applyNATSOptions(&d.Spec.Template.Spec, mesh.SidecarContainerName)
+	if crew := agent.Labels[labelCrew]; crew != "" {
+		id := agentIdentity(agent)
+		applyBusCreds(&d.Spec.Template.Spec, AgentSecretName(crew, agent.Name, meshcontract.ComponentSidecar),
+			id.InboxPrefix(meshcontract.ComponentSidecar), mesh.SidecarContainerName)
+	}
 	r.setCoordinatorStrategy(d, agent)
 	d.Annotations[deploymentHashAnnotation] = computeDeploymentHash(d)
 	return d, nil
@@ -364,8 +348,8 @@ func (r *AgentReconciler) sidecarPatch(agent *kubemootv1alpha1.Agent, policyCMNa
 		Image: image, PullPolicy: corev1.PullIfNotPresent,
 		HTTPPort: sidecarHTTPPort(agent), TurnPort: harnessPort(agent.Spec.Harness),
 		ContractConfigMap: contractConfigMapName(agent), PolicyConfigMap: policyCMName,
-		NATSCredentialsSecret: agent.Name + "-nats",
-		NativeTools:           meshcontract.NativeTools(stringOrDefault(agent.Spec.Harness.NativeTools, string(meshcontract.NativeToolsNone))),
+		NativeTools: meshcontract.NativeTools(stringOrDefault(agent.Spec.Harness.NativeTools,
+			string(meshcontract.NativeToolsNone))),
 	}
 	if crew := agent.Labels[labelCrew]; crew != "" {
 		p.SkillsConfigMap = "crew-" + crew + "-skills"

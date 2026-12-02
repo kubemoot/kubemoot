@@ -16,7 +16,9 @@ import (
 
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
 
+	"github.com/kubemoot/kubemoot/operator/internal/busacct"
 	"github.com/kubemoot/kubemoot/operator/internal/natspod"
+	meshcontract "github.com/kubemoot/kubemoot/operator/pkg/mesh"
 )
 
 // replicateSecret copies a Secret from the operator's namespace into the target namespace
@@ -203,19 +205,15 @@ func secretSourceAllowed(namespace string) bool {
 	return false
 }
 
+// OperatorNamespace is the namespace the operator runs in.
+func OperatorNamespace() string { return operatorNamespace() }
+
 func operatorNamespace() string {
 	ns := os.Getenv("OPERATOR_NAMESPACE")
 	if ns == "" {
 		ns = defaultOperatorNamespace
 	}
 	return ns
-}
-
-// applyNATSOptions gives the named containers of a pod the NATS connection options the
-// installer set on the chart: a CA bundle, a client certificate and a credential. It changes
-// nothing when none are set.
-func applyNATSOptions(spec *corev1.PodSpec, containers ...string) {
-	natspod.FromEnv().Apply(spec, containers...)
 }
 
 // replicateNATSSecrets copies the Secrets behind those options into a namespace that runs
@@ -230,14 +228,13 @@ func replicateNATSSecrets(ctx context.Context, c client.Client, targetNamespace 
 // key; no other source dials NATS.
 func applyIndexerNATSOptions(rs *kubemootv1alpha1.RAGSource, spec *corev1.PodSpec) {
 	if rs.Spec.Source.NatsKV != nil {
-		applyNATSOptions(spec, componentIndexer)
+		applyBusCreds(spec, busacct.SecretName(busacct.ClassIndexer, rs.Name),
+			indexerIdentity(rs).InboxPrefix(meshcontract.ComponentIndexer), componentIndexer)
 	}
 }
 
-func containerNames(list []corev1.Container) []string {
-	names := make([]string, 0, len(list))
-	for _, c := range list {
-		names = append(names, c.Name)
-	}
-	return names
+// indexerIdentity is the identity an indexing Job's inbox is named by: the RAGSource, since a source
+// belongs to no crew.
+func indexerIdentity(rs *kubemootv1alpha1.RAGSource) meshcontract.Identity {
+	return meshcontract.Identity{Namespace: rs.Namespace, Crew: rs.Name}
 }

@@ -25,7 +25,7 @@ const (
 )
 
 func TestNew_AppliesDefaults(t *testing.T) {
-	p := New(nil)
+	p := New(nil, nil)
 	if p.Interval != DefaultInterval {
 		t.Errorf("default interval: got %v, want %v", p.Interval, DefaultInterval)
 	}
@@ -35,7 +35,7 @@ func TestNew_AppliesDefaults(t *testing.T) {
 }
 
 func TestFire_RequiresCrew(t *testing.T) {
-	p := New(nil)
+	p := New(nil, nil)
 	err := p.fire(t.Context(), &record.Record{Namespace: testNamespace, Kind: record.KindReminder, Message: "hi"})
 	if err == nil {
 		t.Error("expected error when crew is empty")
@@ -43,7 +43,7 @@ func TestFire_RequiresCrew(t *testing.T) {
 }
 
 func TestFire_RequiresNamespace(t *testing.T) {
-	p := New(nil)
+	p := New(nil, nil)
 	err := p.fire(t.Context(), &record.Record{Crew: "x", Kind: record.KindReminder, Message: "hi"})
 	if err == nil {
 		t.Error("expected error when namespace is empty")
@@ -51,7 +51,7 @@ func TestFire_RequiresNamespace(t *testing.T) {
 }
 
 func TestFire_FollowupRequiresQuery(t *testing.T) {
-	p := New(nil)
+	p := New(nil, nil)
 	err := p.fire(t.Context(), &record.Record{Namespace: testNamespace, Crew: "x", Kind: record.KindFollowup})
 	if err == nil {
 		t.Error("expected error when followup has no query")
@@ -59,7 +59,7 @@ func TestFire_FollowupRequiresQuery(t *testing.T) {
 }
 
 func TestFire_ReminderRequiresMessage(t *testing.T) {
-	p := New(nil)
+	p := New(nil, nil)
 	err := p.fire(t.Context(), &record.Record{Namespace: testNamespace, Crew: "x", Kind: record.KindReminder})
 	if err == nil {
 		t.Error("expected error when reminder has no message")
@@ -67,7 +67,7 @@ func TestFire_ReminderRequiresMessage(t *testing.T) {
 }
 
 func TestFire_UnknownKindRejected(t *testing.T) {
-	p := New(nil)
+	p := New(nil, nil)
 	err := p.fire(t.Context(), &record.Record{Namespace: testNamespace, Crew: "x", Kind: "bogus", Query: "q", Message: "m"})
 	if err == nil {
 		t.Error("expected error on unknown kind")
@@ -215,7 +215,7 @@ func TestFire_DegradesToNewThreadWhenSourceMissing(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			p := New(nil)
+			p := New(nil, nil)
 			var checkedStream, checkedSubject string
 			p.SubjectHasMessages = func(stream, subject string) bool {
 				checkedStream = stream
@@ -229,8 +229,8 @@ func TestFire_DegradesToNewThreadWhenSourceMissing(t *testing.T) {
 			if err := p.fire(t.Context(), &tc.rec); err != nil {
 				t.Fatalf("fire returned error: %v", err)
 			}
-			if checkedStream != DiscussStreamName {
-				t.Errorf("stream: got %q, want %q", checkedStream, DiscussStreamName)
+			if checkedStream != "KUBEMOOT_DISCUSS_homelab-pilot" {
+				t.Errorf("stream: got %q, want the crew's own stream", checkedStream)
 			}
 			wantSubject := "kubemoot.discuss.team-a.homelab-pilot.general.thread-gone"
 			if checkedSubject != wantSubject {
@@ -243,7 +243,7 @@ func TestFire_DegradesToNewThreadWhenSourceMissing(t *testing.T) {
 // TestFire_DoesNotCheckWhenNoSource — no SourceThreadID → no JetStream
 // roundtrip needed, the fire is unambiguously new-thread.
 func TestFire_DoesNotCheckWhenNoSource(t *testing.T) {
-	p := New(nil)
+	p := New(nil, nil)
 	called := false
 	p.SubjectHasMessages = func(string, string) bool {
 		called = true
@@ -269,7 +269,7 @@ func TestFire_DoesNotCheckWhenNoSource(t *testing.T) {
 // (publisher nil, no NATS), the scheduler is optimistic about source
 // existence; the publish path will no-op anyway.
 func TestSourceExists_NoCheckerReturnsTrue(t *testing.T) {
-	p := New(nil)
+	p := New(nil, nil)
 	if !p.sourceExists(&record.Record{Namespace: testNamespace, Crew: "crew"}, testChannelGeneral, "thread-x") {
 		t.Error("expected sourceExists to be optimistic when no checker is wired")
 	}
@@ -277,7 +277,7 @@ func TestSourceExists_NoCheckerReturnsTrue(t *testing.T) {
 
 // Smoke test: time arithmetic isn't broken.
 func TestPoller_NowReturnsCurrentTime(t *testing.T) {
-	p := New(nil)
+	p := New(nil, nil)
 	// Start() sets Now if nil — invoke once to mimic that defaulting.
 	if p.Now == nil {
 		p.Now = time.Now

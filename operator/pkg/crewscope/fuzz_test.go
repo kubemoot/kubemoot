@@ -31,7 +31,7 @@ func FuzzParseDiscussSubject(f *testing.F) {
 		"kubemoot.discuss.team-a.pilot.general.",
 		"kubemoot.discuss..pilot.general.t",
 		"kubemoot.discuss.team a.pilot.general.t",
-		"kubemoot.request.team-a.pilot",
+		"kubemoot.request.team-a.pilot.q",
 	} {
 		f.Add(s)
 	}

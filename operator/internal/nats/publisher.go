@@ -66,6 +66,8 @@ type Publisher struct {
 	// conf holds the TLS and credential settings every component reads the same way
 	// (pkg/natsconn); the zero value is a plain, anonymous connection.
 	conf natsconn.Config
+	// extra are options added to every dial: the certificate of one account.
+	extra []nats.Option
 	// dialFn replaces the real dial in tests; nil dials with conf.
 	dialFn func() (*nats.Conn, error)
 	// lastSent holds, per subject, the hash of the payload last published through
@@ -92,9 +94,9 @@ func (p *Publisher) dial() (*nats.Conn, error) {
 	if p.dialFn != nil {
 		return p.dialFn()
 	}
-	return p.conf.Connect(
+	return p.conf.Connect(append([]nats.Option{
 		nats.Name("kubemoot-operator"),
-		nats.ReconnectWait(5*time.Second),
+		nats.ReconnectWait(5 * time.Second),
 		nats.MaxReconnects(-1),
 		nats.DisconnectErrHandler(func(_ *nats.Conn, err error) {
 			if err != nil {
@@ -104,7 +106,7 @@ func (p *Publisher) dial() (*nats.Conn, error) {
 		nats.ReconnectHandler(func(_ *nats.Conn) {
 			log.V(1).Info("NATS reconnected")
 		}),
-	)
+	}, p.extra...)...)
 }
 
 // ensureConnected makes sure a connection exists, dialing WITHOUT holding mu: a dial to a
@@ -158,6 +160,15 @@ func (p *Publisher) lockConnected() error {
 	return nil
 }
 
+// Connection is the live connection, dialed when there is none. The bus reconciler uses it to
+// create the assets of an account.
+func (p *Publisher) Connection() (*nats.Conn, error) {
+	if p.url == "" {
+		return nil, errNotConfigured
+	}
+	return p.liveConn()
+}
+
 // liveConn returns the live connection for a caller that works on it without holding mu.
 func (p *Publisher) liveConn() (*nats.Conn, error) {
 	if err := p.lockConnected(); err != nil {
@@ -179,7 +190,7 @@ func (p *Publisher) hasLiveConn() bool {
 // ListKVKeys it reports every failure (NATS not configured, unreachable, bucket
 // missing), so an export never mistakes an unreachable store for "no facts". It asks the
 // server for the bucket without holding mu, so a slow answer does not stall publishes.
-func (p *Publisher) OpenCrewMemory() (crewmemory.EntryReader, error) {
+func (p *Publisher) OpenCrewMemory(crew string) (crewmemory.EntryReader, error) {
 	if p.url == "" {
 		return nil, errNotConfigured
 	}
@@ -187,7 +198,7 @@ func (p *Publisher) OpenCrewMemory() (crewmemory.EntryReader, error) {
 	if err != nil {
 		return nil, fmt.Errorf(connectFmt, err)
 	}
-	return natskv.Open(conn)
+	return natskv.Open(conn, crew)
 }
 
 // CrewMemoryKeys lists the keys of the crew memory bucket. Unlike ListKVKeys it reports
@@ -195,22 +206,22 @@ func (p *Publisher) OpenCrewMemory() (crewmemory.EntryReader, error) {
 // not answer in time are bus.ErrNotReady, and any other failure is an error, so a caller
 // never reads an unreachable bus as "no keys". It returns no keys and no error when NATS
 // is not configured.
-func (p *Publisher) CrewMemoryKeys() ([]string, error) {
+func (p *Publisher) CrewMemoryKeys(crew string) ([]string, error) {
 	if p.url == "" {
 		return nil, nil
 	}
-	reader, err := p.OpenCrewMemory()
+	reader, err := p.OpenCrewMemory(crew)
 	if err != nil {
 		return nil, bus.AsNotReady(err)
 	}
-	keys, err := reader.ListKVKeys(crewmemory.Bucket)
+	keys, err := reader.ListKVKeys(crewmemory.BucketOf(crew))
 	return keys, bus.AsNotReady(err)
 }
 
 // crewMemoryBucket returns the crew memory bucket. Every failure to reach it (NATS not
 // reachable, JetStream or the bucket missing, a call the server did not answer) is
 // bus.ErrNotReady. It reads the connection without holding mu while it asks the server.
-func (p *Publisher) crewMemoryBucket() (nats.KeyValue, error) {
+func (p *Publisher) crewMemoryBucket(crew string) (nats.KeyValue, error) {
 	conn, err := p.liveConn()
 	if err != nil {
 		return nil, bus.AsNotReady(fmt.Errorf(connectFmt, err))
@@ -219,18 +230,18 @@ func (p *Publisher) crewMemoryBucket() (nats.KeyValue, error) {
 	if err != nil {
 		return nil, bus.AsNotReady(err)
 	}
-	kv, err := js.KeyValue(crewmemory.Bucket)
+	kv, err := js.KeyValue(crewmemory.BucketOf(crew))
 	return kv, bus.AsNotReady(err)
 }
 
 // CrewMemoryGet reads one key of the crew memory bucket. A key that does not exist is
 // (nil, false, nil); a bus that cannot be reached is bus.ErrNotReady, never "no value".
 // It returns not found when NATS is not configured.
-func (p *Publisher) CrewMemoryGet(key string) ([]byte, bool, error) {
+func (p *Publisher) CrewMemoryGet(crew, key string) ([]byte, bool, error) {
 	if p.url == "" {
 		return nil, false, nil
 	}
-	kv, err := p.crewMemoryBucket()
+	kv, err := p.crewMemoryBucket(crew)
 	if err != nil {
 		return nil, false, err
 	}
@@ -246,11 +257,11 @@ func (p *Publisher) CrewMemoryGet(key string) ([]byte, bool, error) {
 
 // CrewMemoryPut writes one key of the crew memory bucket and reports every failure.
 // It writes nothing when NATS is not configured.
-func (p *Publisher) CrewMemoryPut(key string, value []byte) error {
+func (p *Publisher) CrewMemoryPut(crew, key string, value []byte) error {
 	if p.url == "" {
 		return nil
 	}
-	kv, err := p.crewMemoryBucket()
+	kv, err := p.crewMemoryBucket(crew)
 	if err != nil {
 		return err
 	}
@@ -260,11 +271,11 @@ func (p *Publisher) CrewMemoryPut(key string, value []byte) error {
 
 // CrewMemoryDelete deletes one key of the crew memory bucket and reports every failure.
 // A key that does not exist is not a failure.
-func (p *Publisher) CrewMemoryDelete(key string) error {
+func (p *Publisher) CrewMemoryDelete(crew, key string) error {
 	if p.url == "" {
 		return nil
 	}
-	kv, err := p.crewMemoryBucket()
+	kv, err := p.crewMemoryBucket(crew)
 	if err != nil {
 		return err
 	}
@@ -310,7 +321,7 @@ func (p *Publisher) ConversationOwner(_ context.Context, scope crewscope.Scope, 
 	if err != nil {
 		return bus.Principal{}, false, err
 	}
-	kv, err := js.KeyValue(bus.ConversationsBucket)
+	kv, err := js.KeyValue(bus.ConversationOwnersBucket)
 	if err != nil {
 		return bus.Principal{}, false, err
 	}
@@ -427,87 +438,6 @@ func (p *Publisher) Connected() bool {
 	}
 	defer p.mu.Unlock()
 	return p.conn.IsConnected()
-}
-
-// EnsureConsumer creates or updates a durable JetStream consumer on the given stream.
-// Filter subjects define which messages the consumer receives.
-// Returns nil (no-op) when NATS is not configured.
-func (p *Publisher) EnsureConsumer(stream, consumerName string, filterSubjects []string) error {
-	if p.url == "" {
-		return nil
-	}
-
-	if err := p.lockConnected(); err != nil {
-		log.V(1).Info("Failed to connect to NATS for consumer management", "error", err)
-		return nil // Non-fatal
-	}
-	defer p.mu.Unlock()
-
-	js, err := p.conn.JetStream()
-	if err != nil {
-		log.V(1).Info("Failed to get JetStream context", "error", err)
-		return nil
-	}
-
-	config := &nats.ConsumerConfig{
-		Durable:           consumerName,
-		DeliverPolicy:     nats.DeliverNewPolicy,
-		DeliverSubject:    nats.NewInbox(), // Push consumer — agent-runtime uses js.subscribe()
-		AckPolicy:         nats.AckExplicitPolicy,
-		AckWait:           mesh.ConsumerAckWait,
-		MaxDeliver:        3,
-		InactiveThreshold: 24 * time.Hour,
-		FilterSubjects:    filterSubjects,
-	}
-
-	// Check if existing consumer is a pull consumer (no DeliverSubject).
-	// If so, delete and recreate as push — AddConsumer won't change delivery mode.
-	existing, err := js.ConsumerInfo(stream, consumerName)
-	if err == nil && existing.Config.DeliverSubject == "" {
-		log.Info("Migrating pull consumer to push consumer", "stream", stream, "consumer", consumerName)
-		_ = js.DeleteConsumer(stream, consumerName)
-	}
-
-	_, err = js.AddConsumer(stream, config)
-	if err != nil {
-		log.Info("Failed to ensure JetStream consumer", "stream", stream, "consumer", consumerName, "error", err)
-		return err
-	}
-
-	log.Info("Ensured JetStream consumer", "stream", stream, "consumer", consumerName, "filterSubjects", filterSubjects)
-	return nil
-}
-
-// DeleteConsumer removes a durable JetStream consumer.
-// Returns nil (no-op) when NATS is not configured or consumer doesn't exist.
-func (p *Publisher) DeleteConsumer(stream, consumerName string) error {
-	if p.url == "" {
-		return nil
-	}
-
-	if err := p.lockConnected(); err != nil {
-		log.V(1).Info("Failed to connect to NATS for consumer deletion", "error", err)
-		return nil
-	}
-	defer p.mu.Unlock()
-
-	js, err := p.conn.JetStream()
-	if err != nil {
-		log.V(1).Info("Failed to get JetStream context", "error", err)
-		return nil
-	}
-
-	if err := js.DeleteConsumer(stream, consumerName); err != nil {
-		// Not found is fine — consumer may already be deleted
-		if err == nats.ErrConsumerNotFound {
-			return nil
-		}
-		log.V(1).Info("Failed to delete JetStream consumer", "stream", stream, "consumer", consumerName, "error", err)
-		return nil // Non-fatal
-	}
-
-	log.Info("Deleted JetStream consumer", "stream", stream, "consumer", consumerName)
-	return nil
 }
 
 // GetKVValue reads a single key from a NATS KV bucket.
@@ -760,7 +690,7 @@ func (p *Publisher) Subscribe(subject string, handler nats.MsgHandler) (*nats.Su
 		return nil, err
 	}
 	defer p.mu.Unlock()
-	return p.conn.Subscribe(subject, handler)
+	return p.conn.Subscribe(subject, dropForged(subject, handler))
 }
 
 // SubscribeDurable registers a handler on a JetStream durable push
@@ -796,7 +726,7 @@ func (p *Publisher) SubscribeDurable(stream, subject, durable string, handler na
 
 	sub, err := js.Subscribe(
 		subject,
-		handler,
+		dropForgedDelivery(stream, handler),
 		nats.BindStream(stream),
 		nats.Durable(durable),
 		nats.ManualAck(),
@@ -1054,4 +984,31 @@ func (p *Publisher) DeleteObject(bucket, key string) error {
 		return fmt.Errorf("deleting object %s: %w", key, err)
 	}
 	return nil
+}
+
+// dropForged is the provenance check of a plain subscription: a message carrying a JetStream
+// acknowledgement reply was delivered by a consumer someone aimed at this subscription (a consumer's
+// delivery subject is not checked against the creator's permissions), so it is dropped.
+func dropForged(subject string, handler nats.MsgHandler) nats.MsgHandler {
+	return func(m *nats.Msg) {
+		if !mesh.CoreReplyOK(m.Reply) {
+			log.Info("Dropped a message with a JetStream acknowledgement reply on a plain subscription",
+				"subject", subject, "deliveredSubject", m.Subject)
+			return
+		}
+		handler(m)
+	}
+}
+
+// dropForgedDelivery is the provenance check of a push consumer's subscription: the acknowledgement
+// reply names the stream the message came from, and a message from any other stream was aimed at
+// this subscription by someone who may create a consumer on that stream.
+func dropForgedDelivery(stream string, handler nats.MsgHandler) nats.MsgHandler {
+	return func(m *nats.Msg) {
+		if !mesh.ProvenanceOK(m.Reply, stream) {
+			log.Info("Dropped a delivery that does not come from this stream", "stream", stream, "subject", m.Subject)
+			return
+		}
+		handler(m)
+	}
 }

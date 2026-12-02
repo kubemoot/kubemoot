@@ -195,7 +195,8 @@ func (s *MootStore) RetainsOnDelete() bool {
 
 // MootBus is the namespace's NATS account.
 type MootBus struct {
-	// StorageCap caps the JetStream storage the namespace's account may use.
+	// StorageCap caps the JetStream storage the namespace's account may use, counting what each
+	// stream and bucket may grow to, used or not. Unset means the install's default cap.
 	// +optional
 	StorageCap *resource.Quantity `json:"storageCap,omitempty"`
 
@@ -207,6 +208,21 @@ type MootBus struct {
 
 // MootBusAccountPolicy is reserved. It has no fields yet.
 type MootBusAccountPolicy struct{}
+
+// MootBusStatus is the namespace's NATS account.
+type MootBusStatus struct {
+	// Account is the public key of the namespace's account, the name the server knows it by.
+	// +optional
+	Account string `json:"account,omitempty"`
+
+	// StorageCap is the JetStream storage the account may use.
+	// +optional
+	StorageCap *resource.Quantity `json:"storageCap,omitempty"`
+
+	// StorageReserved is what the namespace's streams and buckets may grow to, which the cap counts.
+	// +optional
+	StorageReserved *resource.Quantity `json:"storageReserved,omitempty"`
+}
 
 // MootArchetypeRef names a MootArchetype, which is cluster scoped.
 type MootArchetypeRef struct {
@@ -246,6 +262,10 @@ type MootStatus struct {
 	// +listMapKey=name
 	// +optional
 	Crews []MootCrewStatus `json:"crews,omitempty"`
+
+	// Bus is the namespace's NATS account as the operator signed it.
+	// +optional
+	Bus *MootBusStatus `json:"bus,omitempty"`
 
 	// Conditions are the latest observations: Ready, and one for each section of the spec
 	// (Authentication, Store, Bus).

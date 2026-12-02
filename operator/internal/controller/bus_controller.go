@@ -1,0 +1,346 @@
+/*
+Copyright 2026.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+*/
+
+package controller
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"time"
+
+	"github.com/nats-io/nats.go"
+	"github.com/nats-io/nats.go/jetstream"
+	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/builder"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	logf "sigs.k8s.io/controller-runtime/pkg/log"
+	"sigs.k8s.io/controller-runtime/pkg/reconcile"
+
+	"sigs.k8s.io/controller-runtime/pkg/handler"
+
+	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
+	"github.com/kubemoot/kubemoot/operator/internal/busacct"
+	kubemootnats "github.com/kubemoot/kubemoot/operator/internal/nats"
+	"github.com/kubemoot/kubemoot/operator/pkg/mesh"
+	"github.com/kubemoot/kubemoot/operator/pkg/natsaccounts"
+)
+
+// busResync is how often the bus reconciler looks again, to re-mint credentials at two thirds of
+// their life and to heal an asset someone removed.
+const busResync = 6 * time.Hour
+
+// BusReconciler gives each namespace that has a Crew or a Moot its NATS account, and gives each of
+// the namespace's crews the streams, buckets and consumers its agents use. It is the only
+// component that creates any of them: no agent-side user may. The reconcile key is the namespace.
+type BusReconciler struct {
+	client.Client
+	Bus    *busacct.Manager
+	Pool   *kubemootnats.Pool
+	States *BusStates
+}
+
+// +kubebuilder:rbac:groups="",resources=namespaces,verbs=get;list;watch
+// +kubebuilder:rbac:groups="",resources=secrets,verbs=get;list;watch;create;update;patch
+// +kubebuilder:rbac:groups=kubemoot.ai,resources=crews;agents;moots,verbs=get;list;watch
+
+// Reconcile brings one namespace's account, assets and credentials up to date.
+func (r *BusReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
+	ns := req.Name
+	crews, agents, moot, terminating, err := r.inventory(ctx, ns)
+	if err != nil {
+		return ctrl.Result{}, err
+	}
+	if len(crews) == 0 && terminating == 0 && moot == nil {
+		return ctrl.Result{}, r.release(ctx, ns)
+	}
+	st, err := r.ensure(ctx, ns, crews, agents, moot)
+	r.States.Set(ns, st)
+	switch {
+	case errors.Is(err, busacct.ErrNoTrust):
+		return ctrl.Result{RequeueAfter: time.Minute}, nil
+	case err != nil:
+		logf.FromContext(ctx).Info("The bus account is not ready", "namespace", ns, "error", err.Error())
+		return ctrl.Result{RequeueAfter: 30 * time.Second}, nil
+	}
+	return ctrl.Result{RequeueAfter: busResync}, nil
+}
+
+// inventory lists what the namespace holds: its crews that are not being deleted, its agents, its Moot,
+// and how many crews are being deleted (their finalizers still need the account to remove their assets).
+func (r *BusReconciler) inventory(ctx context.Context, ns string) (
+	[]kubemootv1alpha1.Crew, []kubemootv1alpha1.Agent, *kubemootv1alpha1.Moot, int, error) {
+	// A namespace that is going still has crews whose finalizers remove their assets from its account, and they
+	// need it: the account is dropped only when no crew is left, not when the namespace starts to terminate.
+	var crewList kubemootv1alpha1.CrewList
+	if err := r.List(ctx, &crewList, client.InNamespace(ns)); err != nil {
+		return nil, nil, nil, 0, err
+	}
+	var agentList kubemootv1alpha1.AgentList
+	if err := r.List(ctx, &agentList, client.InNamespace(ns)); err != nil {
+		return nil, nil, nil, 0, err
+	}
+	moot := &kubemootv1alpha1.Moot{}
+	if err := r.Get(ctx, mootKey(ns), moot); err != nil {
+		if !apierrors.IsNotFound(err) {
+			return nil, nil, nil, 0, err
+		}
+		moot = nil
+	}
+	crews := crewList.Items[:0:0]
+	terminating := 0
+	for i := range crewList.Items {
+		if crewList.Items[i].DeletionTimestamp.IsZero() {
+			crews = append(crews, crewList.Items[i])
+		} else {
+			terminating++
+		}
+	}
+	return crews, agentList.Items, moot, terminating, nil
+}
+
+// ensureCluster creates the assets of the KUBEMOOT account: what the placement service, the
+// scheduler and the door's token store share across namespaces.
+func (r *BusReconciler) ensureCluster(ctx context.Context) error {
+	if _, err := r.Bus.EnsureAccount(ctx, natsaccounts.KubemootAccountName, 0); err != nil {
+		return err
+	}
+	nc, err := r.Pool.Cluster().Connection()
+	if err != nil {
+		return fmt.Errorf("connecting to the KUBEMOOT account: %w", err)
+	}
+	if err = natsaccounts.EnsureClusterAssets(ctx, nc, r.Bus.Cluster); err != nil {
+		return err
+	}
+	var errs []error
+	for _, comp := range mesh.ClusterComponents {
+		_, err = r.Bus.EnsureCreds(ctx, ClusterComponentUser(r.Bus.OperatorNamespace, comp))
+		errs = append(errs, err)
+	}
+	return errors.Join(errs...)
+}
+
+// release drops the account of a namespace that has no crew and no Moot, with the data in it.
+func (r *BusReconciler) release(ctx context.Context, ns string) error {
+	namespaces, err := r.Bus.Namespaces(ctx)
+	if err != nil {
+		return err
+	}
+	for _, n := range namespaces {
+		if n == ns {
+			if err = r.Bus.DeleteNamespace(ctx, ns); err != nil && !errors.Is(err, busacct.ErrNoTrust) {
+				return err
+			}
+			logf.FromContext(ctx).Info("Dropped the bus account of a namespace with no crew and no Moot", "namespace", ns)
+		}
+	}
+	r.States.Forget(ns)
+	return nil
+}
+
+func storageCap(moot *kubemootv1alpha1.Moot) int64 {
+	if moot == nil || moot.Spec.Bus == nil || moot.Spec.Bus.StorageCap == nil {
+		return 0
+	}
+	return moot.Spec.Bus.StorageCap.Value()
+}
+
+// ensure does the work of one namespace and reports the state it reached.
+func (r *BusReconciler) ensure(ctx context.Context, ns string, crews []kubemootv1alpha1.Crew,
+	agents []kubemootv1alpha1.Agent, moot *kubemootv1alpha1.Moot,
+) (BusState, error) {
+	st := BusState{Reason: BusReasonPending, Message: "the account is being set up"}
+	acc, err := r.Bus.EnsureAccount(ctx, ns, storageCap(moot))
+	if errors.Is(err, busacct.ErrNoTrust) {
+		st.Reason, st.Message = BusReasonTrustMissing, err.Error()
+		return st, err
+	}
+	if err != nil {
+		st.Reason, st.Message = BusReasonFailed, err.Error()
+		return st, err
+	}
+	st.Account, st.Cap = acc.Public, storageCap(moot)
+	if err = r.ensureCluster(ctx); err != nil {
+		st.Reason, st.Message = BusReasonFailed, err.Error()
+		return st, err
+	}
+	if st.Cap == 0 {
+		st.Cap = r.Bus.DefaultCap
+	}
+	st.Reserved = natsaccounts.NamespaceReserved() + int64(len(crews))*r.Bus.Limits.CrewReserved()
+	if err = r.ensureAssets(ctx, ns, crews, agents, moot); err != nil {
+		st.Reason, st.Message = BusReasonFailed, err.Error()
+		return st, err
+	}
+	st.Ready, st.Reason = true, BusReasonIsolated
+	st.Message = fmt.Sprintf("the namespace has its own NATS account; %d crews reserve %d of %d bytes",
+		len(crews), st.Reserved, st.Cap)
+	return st, nil
+}
+
+func (r *BusReconciler) ensureAssets(ctx context.Context, ns string, crews []kubemootv1alpha1.Crew,
+	agents []kubemootv1alpha1.Agent, moot *kubemootv1alpha1.Moot) error {
+	nc, err := r.Pool.In(ns).Connection()
+	if err != nil {
+		return fmt.Errorf("connecting to the account: %w", err)
+	}
+	if err = natsaccounts.EnsureNamespaceAssets(ctx, nc); err != nil {
+		return explainNoJetStream(err)
+	}
+	errs := make([]error, 0, len(crews)*2+len(agents)+1)
+	for i := range crews {
+		crew := &crews[i]
+		errs = append(errs, natsaccounts.EnsureCrewAssets(ctx, nc, ns, crew.Name, r.Bus.Limits))
+		errs = append(errs, r.ensureCrewCreds(ctx, crew, moot != nil))
+	}
+	for i := range agents {
+		errs = append(errs, r.ensureAgent(ctx, nc, &agents[i]))
+	}
+	if moot != nil {
+		errs = append(errs, r.ensureMootDoorCreds(ctx, ns, crews, moot))
+	}
+	errs = append(errs, r.ensureServiceCreds(ctx, ns, crews))
+	return errors.Join(errs...)
+}
+
+// explainNoJetStream turns the server's silence into the cause a person can act on. A server enables
+// JetStream for an account only when the account's cap fits in what is left of the server's file store
+// after every other account's cap, so an account whose cap does not fit has no JetStream and its
+// API calls get no answer.
+func explainNoJetStream(err error) error {
+	if errors.Is(err, nats.ErrNoResponders) || errors.Is(err, jetstream.ErrJetStreamNotEnabledForAccount) {
+		return fmt.Errorf("JetStream is not enabled for the account: its storage cap, added to the caps of the other "+
+			"accounts, does not fit in the server's file store; lower spec.bus.storageCap or nats.bus.defaultStorageCap, "+
+			"or give the NATS server a larger volume: %w", err)
+	}
+	return err
+}
+
+// ensureMootDoorCreds mints the credential of the Moot's door, which serves every crew of the namespace.
+func (r *BusReconciler) ensureMootDoorCreds(ctx context.Context, ns string, crews []kubemootv1alpha1.Crew,
+	moot *kubemootv1alpha1.Moot) error {
+	names := make([]string, 0, len(crews))
+	for i := range crews {
+		names = append(names, crews[i].Name)
+	}
+	_, err := r.Bus.EnsureCreds(ctx, MootDoorUser(ns, names, moot))
+	return err
+}
+
+// ensureCrewCreds mints the credentials of the crew's own door, when the namespace has no Moot (a Moot's
+// door has a credential of its own), and of its fitness runs.
+func (r *BusReconciler) ensureCrewCreds(ctx context.Context, crew *kubemootv1alpha1.Crew, hasMoot bool) error {
+	errs := make([]error, 0, 2)
+	components := []string{mesh.ComponentGateway, mesh.ComponentFitness}
+	if hasMoot {
+		components = components[1:]
+	}
+	for _, comp := range components {
+		_, err := r.Bus.EnsureCreds(ctx, CrewComponentUser(crew.Namespace, crew.Name, comp, crew))
+		errs = append(errs, err)
+	}
+	return errors.Join(errs...)
+}
+
+// ensureServiceCreds mints a user for each MCPServer that asked for a NATS profile, and for each
+// RAGSource that reads a bucket. Each user holds its profile on one crew's assets, or one bucket.
+func (r *BusReconciler) ensureServiceCreds(ctx context.Context, ns string, crews []kubemootv1alpha1.Crew) error {
+	var servers kubemootv1alpha1.MCPServerList
+	if err := r.List(ctx, &servers, client.InNamespace(ns)); err != nil {
+		return err
+	}
+	var sources kubemootv1alpha1.RAGSourceList
+	if err := r.List(ctx, &sources, client.InNamespace(ns)); err != nil {
+		return err
+	}
+	known := crewBuckets(ns, crews)
+	var errs []error
+	for i := range servers.Items {
+		s := &servers.Items[i]
+		profile, crew, ok := natsAccessOf(s)
+		if _, exists := known[crew]; !ok || !exists {
+			// A server names the crew its profile is granted on; a crew that does not exist in the namespace
+			// grants nothing, so an MCP server author cannot name any crew's assets but one that is there.
+			continue
+		}
+		u := CrewComponentUser(ns, crew, profile, s)
+		u.Name = busacct.SecretName(busacct.ClassMCP, s.Name)
+		u.Spec.Name = fmt.Sprintf("%s/%s/mcp/%s", ns, crew, s.Name)
+		_, err := r.Bus.EnsureCreds(ctx, u)
+		errs = append(errs, err)
+	}
+	for i := range sources.Items {
+		rs := &sources.Items[i]
+		if rs.Spec.Source.NatsKV == nil || !readableBucket(known, rs.Spec.Source.NatsKV.Bucket) {
+			continue
+		}
+		_, err := r.Bus.EnsureCreds(ctx, busacct.ComponentUser{Account: ns, Namespace: ns,
+			Name: busacct.SecretName(busacct.ClassIndexer, rs.Name), Owner: rs,
+			Spec: natsaccounts.UserSpec{Name: fmt.Sprintf("%s/indexer/%s", ns, rs.Name), Tags: []string{"component:indexer"},
+				Permissions: mesh.IndexerPermissions(rs.Name, rs.Spec.Source.NatsKV.Bucket)}})
+		errs = append(errs, err)
+	}
+	return errors.Join(errs...)
+}
+
+// crewBuckets maps each crew of the namespace to the buckets an indexing Job may read: its memory and its resumes.
+func crewBuckets(ns string, crews []kubemootv1alpha1.Crew) map[string][]string {
+	out := make(map[string][]string, len(crews))
+	for i := range crews {
+		id := crewIdentity(ns, crews[i].Name)
+		out[crews[i].Name] = []string{id.MemoryBucket(), id.ResumesBucket()}
+	}
+	return out
+}
+
+func readableBucket(known map[string][]string, bucket string) bool {
+	for _, buckets := range known {
+		if slices.Contains(buckets, bucket) {
+			return true
+		}
+	}
+	return false
+}
+
+// ensureAgent makes the agent's durable consumers and mints its credentials. An Agent outside a
+// Crew has no crew's assets and gets nothing: its pod waits, and says so.
+func (r *BusReconciler) ensureAgent(ctx context.Context, nc *nats.Conn, agent *kubemootv1alpha1.Agent) error {
+	if agent.Labels[labelCrew] == "" {
+		return nil
+	}
+	id := agentIdentity(agent)
+	var errs []error
+	errs = append(errs, natsaccounts.EnsureAgentConsumers(ctx, nc, id))
+	for _, comp := range mesh.AgentComponents {
+		_, err := r.Bus.EnsureCreds(ctx, AgentComponentUser(id, comp, agent))
+		errs = append(errs, err)
+	}
+	return errors.Join(errs...)
+}
+
+// SetupWithManager keys the controller by namespace: any Crew, Agent or Moot change reconciles its
+// namespace, and so does the namespace itself.
+func (r *BusReconciler) SetupWithManager(mgr ctrl.Manager) error {
+	byNamespace := handler.EnqueueRequestsFromMapFunc(func(_ context.Context, o client.Object) []reconcile.Request {
+		return []reconcile.Request{{NamespacedName: client.ObjectKey{Name: o.GetNamespace()}}}
+	})
+	return ctrl.NewControllerManagedBy(mgr).
+		For(&corev1.Namespace{}, builder.WithPredicates(namespaceTerminating)).
+		Watches(&kubemootv1alpha1.Crew{}, byNamespace, builder.WithPredicates(crewListChanged)).
+		Watches(&kubemootv1alpha1.Agent{}, byNamespace, builder.WithPredicates(agentAddedOrRemoved)).
+		Watches(&kubemootv1alpha1.Moot{}, byNamespace, builder.WithPredicates(mootSpecChanged)).
+		Watches(&kubemootv1alpha1.MCPServer{}, byNamespace, builder.WithPredicates(natsAccessChanged)).
+		Watches(&kubemootv1alpha1.RAGSource{}, byNamespace, builder.WithPredicates(natsAccessChanged)).
+		Named("bus").
+		Complete(r)
+}

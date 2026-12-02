@@ -8,6 +8,8 @@ nats:
   enabled: true           # discussions run over NATS JetStream (installed by the script)
   mcpServer:
     enabled: false        # agents do not need to inspect NATS here
+  bus:
+    defaultStorageCap: 2GiB   # one crew reserves about 540MiB; the NATS volume holds every cap together
 grafana:
   dashboards:
     enabled: false

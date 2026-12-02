@@ -69,7 +69,7 @@ type memoryRead struct {
 
 func (m *memoryRead) read(b *Builder, scope crewscope.Scope) (crewmemory.ReadResult, error) {
 	m.once.Do(func() {
-		reader, err := b.Memory()
+		reader, err := b.Memory(scope.Crew)
 		if err != nil || reader == nil {
 			m.err = errors.New("the crew memory store is not available")
 			return
