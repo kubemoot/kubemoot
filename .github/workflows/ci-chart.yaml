@@ -61,8 +61,8 @@ jobs:
         run: operator/chart/test-scheduling-crew.sh
       - name: MootArchetype render tests
         run: operator/chart/test-moot-archetypes.sh
-      - name: NATS bootstrap tests
-        run: operator/chart/test-nats-bootstrap.sh
+      - name: NATS connection render tests
+        run: operator/chart/test-nats-connection.sh
       - name: Placement service render tests
         run: operator/chart/test-placement-service.sh
       - name: Secret use grant render tests
