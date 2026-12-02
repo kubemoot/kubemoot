@@ -22,7 +22,18 @@ export interface CrewDirectory {
 	moots: MootEntry[];
 	/** The person may list across namespaces, which the resource pages' "All namespaces" does. */
 	listsAcrossNamespaces: boolean;
+	/** Where the shared catalog lives and which of its kinds the person may list there. */
+	catalog: CatalogAccess;
 }
+
+/** The operator's namespace, which holds the shared catalog, and the catalog kinds (plurals) the person may list in it. */
+export interface CatalogAccess {
+	namespace: string;
+	kinds: string[];
+}
+
+/** No catalog access: what a failed read or an older answer means. */
+export const NO_CATALOG: CatalogAccess = { namespace: '', kinds: [] };
 
 /** Whether a namespace's crews all say they run on defaults, which means the namespace has no Moot. */
 export function hasNoMoot(crews: readonly { status?: { conditions?: Condition[] } }[]): boolean {

@@ -9,16 +9,24 @@ interface Fake {
 	moots: Record<string, unknown>;
 	listAll: Set<string>;
 	acrossAll: boolean;
+	catalogKinds: Set<string>;
+	listKindCalls: string[];
 	listCrewsCalls: string[];
 }
-const mocks = vi.hoisted((): Fake => ({ signedIn: true, readable: new Set(), crews: {}, allCrews: [], moots: {}, listAll: new Set(), acrossAll: false, listCrewsCalls: [] }));
+const mocks = vi.hoisted((): Fake => ({ signedIn: true, readable: new Set(), crews: {}, allCrews: [], moots: {}, listAll: new Set(), acrossAll: false, catalogKinds: new Set(), listKindCalls: [], listCrewsCalls: [] }));
 
 vi.mock('../auth/identity.js', () => ({ callerToken: () => (mocks.signedIn ? {} : undefined) }));
 vi.mock('../scope.js', () => ({
 	callerNamespaces: async () => (mocks.signedIn ? mocks.readable : null),
 	scopeItems: async (items: unknown[]) => items
 }));
-vi.mock('./crew-access.js', () => ({ mayListConversations: async (ns: string) => mocks.listAll.has(ns), mayListAcrossNamespaces: async () => mocks.acrossAll }));
+vi.mock('./crew-access.js', () => ({ mayListConversations: async (ns: string) => mocks.listAll.has(ns), mayListAcrossNamespaces: async () => mocks.acrossAll,
+	mayListKind: async (ns: string, plural: string) => {
+		mocks.listKindCalls.push(`${ns}/${plural}`);
+		return mocks.catalogKinds.has(plural);
+	}
+}));
+vi.mock('../mode.js', () => ({ infraNamespace: () => 'kubemoot' }));
 vi.mock('./kubemoot-crds.js', () => ({
 	getMoot: async (namespace: string) => {
 		const found = mocks.moots[namespace];
@@ -49,6 +57,8 @@ beforeEach(() => {
 	mocks.moots = {};
 	mocks.listAll = new Set();
 	mocks.acrossAll = false;
+	mocks.catalogKinds = new Set();
+	mocks.listKindCalls = [];
 	mocks.listCrewsCalls = [];
 });
 
@@ -93,8 +103,22 @@ describe('readableDirectory', () => {
 		expect((await readableDirectory()).listsAcrossNamespaces).toBe(true);
 	});
 
+	it('names the operator namespace and the catalog kinds the person may list there, one review per kind', async () => {
+		mocks.catalogKinds = new Set(['models', 'modelservers']);
+		const { catalog } = await readableDirectory();
+		expect(catalog).toEqual({ namespace: 'kubemoot', kinds: ['models', 'modelservers'] });
+		expect(mocks.listKindCalls.toSorted((a, b) => a.localeCompare(b))).toEqual(['kubemoot/embeddingmodels', 'kubemoot/mcpcatalogs', 'kubemoot/models', 'kubemoot/modelservers']);
+	});
+
+	it('offers an anonymous viewer every catalog kind without a review', async () => {
+		mocks.signedIn = false;
+		const { catalog } = await readableDirectory();
+		expect(catalog.kinds).toEqual(['models', 'modelservers', 'embeddingmodels', 'mcpcatalogs']);
+		expect(mocks.listKindCalls).toEqual([]);
+	});
+
 	it('is empty for a person who may read no namespace', async () => {
-		expect(await readableDirectory()).toEqual({ crews: [], moots: [], listsAcrossNamespaces: false });
+		expect(await readableDirectory()).toEqual({ crews: [], moots: [], listsAcrossNamespaces: false, catalog: { namespace: 'kubemoot', kinds: [] } });
 	});
 
 	it('reads an anonymous viewer from the instance list and offers no cross-person view', async () => {

@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+	catalogFor,
+	catalogUnreadable,
 	defaultNamespace,
 	menuNamespaces,
 	namespaceInAddress,
@@ -77,5 +79,54 @@ describe('sameScope', () => {
 		expect(sameScope({ state: 'ready', namespace: '' }, { state: 'ready', namespace: '' })).toBe(true);
 		expect(sameScope({ state: 'ready', namespace: 'a' }, { state: 'ready', namespace: '' })).toBe(false);
 		expect(sameScope({ state: 'none' }, { state: 'loading' })).toBe(false);
+	});
+});
+
+describe('the catalog pages of a person with one namespace', () => {
+	const withCatalog: ResourceChoices = { ...oneNamespace, catalog: 'kubemoot' };
+
+	it('default to the operator namespace, where the catalog lives', () => {
+		expect(defaultNamespace(withCatalog)).toBe('kubemoot');
+		expect(resolveResourceScope('', null, withCatalog)).toEqual({ state: 'ready', namespace: 'kubemoot' });
+	});
+
+	it('still let the address name their own namespace, and offer both in the menu', () => {
+		expect(resolveResourceScope('?namespace=team-guide', null, withCatalog)).toEqual({ state: 'ready', namespace: 'team-guide' });
+		expect(menuNamespaces(withCatalog, 'kubemoot')).toEqual(['team-guide', 'kubemoot']);
+	});
+
+	it('reach the catalog even with no readable namespace, and refuse a namespace they may not read', () => {
+		expect(resolveResourceScope('', null, { readable: [], canListAll: false, catalog: 'kubemoot' })).toEqual({ state: 'ready', namespace: 'kubemoot' });
+		expect(resolveResourceScope('?namespace=other', null, withCatalog)).toEqual({ state: 'ready', namespace: 'kubemoot' });
+	});
+
+	it('keep All namespaces for a person who may list across, and add the operator namespace to the menu', () => {
+		const wide: ResourceChoices = { ...admin, catalog: 'kubemoot' };
+		expect(defaultNamespace(wide)).toBe('');
+		expect(menuNamespaces(wide, '')).toEqual(['team-a', 'team-b', 'kubemoot']);
+	});
+
+	it('are unchanged for a person without catalog read', () => {
+		expect(defaultNamespace({ ...oneNamespace, catalog: null })).toBe('team-guide');
+		expect(menuNamespaces({ ...oneNamespace, catalog: null }, 'team-guide')).toEqual(['team-guide']);
+	});
+});
+
+describe('which pages are catalog pages for a person', () => {
+	const access = { namespace: 'kubemoot', kinds: ['models', 'mcpcatalogs'] };
+
+	it('names the operator namespace only for a catalog kind the person may list', () => {
+		expect(catalogFor('/models', access)).toBe('kubemoot');
+		expect(catalogFor('/mcpcatalogs', access)).toBe('kubemoot');
+		expect(catalogFor('/modelservers', access)).toBeNull();
+		expect(catalogFor('/mcpservers', access)).toBeNull();
+		expect(catalogFor(null, access)).toBeNull();
+		expect(catalogFor('/models', { namespace: '', kinds: ['models'] })).toBeNull();
+	});
+
+	it('reads a catalog as hidden only when nothing lets the person list it', () => {
+		expect(catalogUnreadable('models', false, { kinds: [] })).toBe(true);
+		expect(catalogUnreadable('models', false, { kinds: ['models'] })).toBe(false);
+		expect(catalogUnreadable('models', true, { kinds: [] })).toBe(false);
 	});
 });

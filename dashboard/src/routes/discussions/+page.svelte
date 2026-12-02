@@ -7,7 +7,7 @@
 	import { page } from '$app/state';
 	import { marked } from 'marked';
 	import { threadStartedAt } from '#lib/stores/discussions.js';
-	import { crewDirectory, forgetThreads, threads, sortedThreads, discussionsConnected, historyLoaded, initDiscussions, ensureThreadLoaded, loadThreadBySubject, loadOlder, loadingOlder, hasOlder, showStandAsides, showDebugDetail, namespace, selectedScope as chosenScope } from '#lib/stores/index.js';
+	import { crewDirectory, forgetThreads, threads, sortedThreads, discussionsConnected, feedReady, initDiscussions, showStandAsides, showDebugDetail, namespace, selectedScope as chosenScope } from '#lib/stores/index.js';
 	import type { Thread } from '#lib/stores/index.js';
 	import { tryCrewScope, type CrewScope } from '#lib/crewScope.js';
 	import { crewLabel, crewPillNamespace, crewTooltip } from '#lib/crew-display-name.js';
@@ -53,7 +53,6 @@
 	// The thread the address asked for. It stays selected whatever the filter or the loaded history
 	// holds, until a person picks another thread or the thread is found not to exist.
 	let requested = $state<ThreadTarget | null>(null);
-	let requestRead = $state(false);
 
 	// $crewDirectory holds the crews (namespace, crew, display name) of the global
 	// top-bar "Crew:" selector, loaded by the root layout. The
@@ -182,18 +181,6 @@
 		return 'Closed';
 	}
 
-	// Opening a thread reads its own subject, so a thread that began before the loaded
-	// history shows complete without loading the stream around it.
-	$effect(() => {
-		if (selectedThreadId) void ensureThreadLoaded(selectedThreadId);
-	});
-
-	// Older threads load a page at a time when the list is scrolled near its end.
-	function onListScroll(e: Event) {
-		const el = e.currentTarget as HTMLElement;
-		if (el.scrollHeight - el.scrollTop - el.clientHeight < 200) void loadOlder();
-	}
-
 	function selectThread(threadId: string) {
 		requested = null;
 		selectedThreadId = threadId;
@@ -203,7 +190,7 @@
 	$effect(() => {
 		const id = selectedThreadId;
 		if (!id) return;
-		const target = { threadId: id, subject: $threads.get(id)?.subject };
+		const target = { threadId: id };
 		const next = withThread(page.url.search, target).toString();
 		if (next === new URLSearchParams(page.url.search).toString()) return;
 		void goto(resolve('/discussions') + `?${next}`, { replace: true, reset: false });
@@ -217,9 +204,9 @@
 		namespace.reset();
 	}
 
-	// Once the history and the direct read are done, a requested thread that is still unknown does not exist.
+	// Once the live feed is connected, a requested thread that is still unknown does not exist.
 	$effect(() => {
-		if (requested && $historyLoaded && requestRead && !$threads.has(requested.threadId)) requested = null;
+		if (requested && $feedReady && !$threads.has(requested.threadId)) requested = null;
 	});
 
 	function buildThreadHeader(thread: Thread, version: string): string {
@@ -337,11 +324,6 @@
 		requested = requestedThread(location.search);
 		if (requested) {
 			selectedThreadId = requested.threadId;
-			const target = requested;
-			// A thread older than the loaded history is read by its own subject.
-			void (target.subject ? loadThreadBySubject(target.threadId, target.subject) : Promise.resolve(false)).finally(() => {
-				requestRead = true;
-			});
 		}
 		// Auto-select first thread once history loads (if nothing selected)
 		const unsub = sortedThreads.subscribe((sorted) => {
@@ -355,7 +337,7 @@
 	});
 </script>
 
-<ListDetailLayout route="/discussions" onlistscroll={onListScroll} bind:detailEl detailOpen={!!selectedThread}>
+<ListDetailLayout route="/discussions" bind:detailEl detailOpen={!!selectedThread}>
 	{#snippet actions()}
 		<div class="connection-status" class:connected={$discussionsConnected}>
 			<span class="status-dot"></span>
@@ -363,9 +345,9 @@
 		</div>
 	{/snippet}
 	{#snippet list()}
-			<FilterBar {filter} {signedIn} loaded={$sortedThreads.length} hasOlder={$hasOlder} onchange={setFilter} onloadolder={() => void loadOlder()} error={mineError} />
-			{#if !$historyLoaded && $sortedThreads.length === 0}
-				<div class="empty-state">Loading discussion history...</div>
+			<FilterBar {filter} {signedIn} loaded={$sortedThreads.length} onchange={setFilter} error={mineError} />
+			{#if !$feedReady && $sortedThreads.length === 0}
+				<div class="empty-state">Waiting for the live feed...</div>
 			{:else if visibleThreads.length === 0}
 				<div class="empty-state">
 					{#if emptyBecauseOfFilter(filter, 'discussions')}
@@ -401,11 +383,6 @@
 						{/snippet}
 					</ListCard>
 				{/each}
-				{#if $hasOlder}
-					<button class="load-older" disabled={$loadingOlder} onclick={() => loadOlder()}>
-						{$loadingOlder ? 'Loading older threads...' : 'Load older threads'}
-					</button>
-				{/if}
 			{/if}
 	{/snippet}
 	{#snippet detail()}
@@ -449,7 +426,7 @@
 							ontoggledebug={() => showDebugDetail.toggle()}
 							oncopydiscussion={copyThread}
 							oncopythreadid={copyThreadId}
-							conversationHref={selectedConversationId ? resolve('/conversations') + conversationQuery({ conversationId: selectedConversationId, threadId: selectedThread.threadId, subject: selectedThread.subject }) : null}
+							conversationHref={selectedConversationId ? resolve('/conversations') + conversationQuery({ conversationId: selectedConversationId, threadId: selectedThread.threadId }) : null}
 							downloadHref={selectedConversationId ? exportHref(resolve('/api/kubemoot/conversation-export'), selectedThreadScope, [selectedConversationId], browserTimeZone()) : null}
 						/>
 					</div>
@@ -627,16 +604,6 @@
 	}
 
 
-
-	.load-older {
-		background: transparent;
-		border: 1px dashed var(--color-border);
-		border-radius: 0.5rem;
-		color: var(--color-text-muted);
-		padding: 0.5rem;
-		font-size: 0.8rem;
-		cursor: pointer;
-	}
 
 	.empty-state {
 		padding: 2rem 1rem;

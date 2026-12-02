@@ -3,18 +3,21 @@
 	import { identityTitle, shortIdentity } from '#lib/identity-label.js';
 	import { resolve } from '$app/paths';
 	import { showsCrewSelector } from '#lib/route-section.js';
-	import { LOADING_SCOPE, showsNamespaceMenu } from '#lib/resource-namespace.js';
+	import { LOADING_SCOPE, catalogFor, showsNamespaceMenu } from '#lib/resource-namespace.js';
 	import { page } from '$app/state';
 	import { Sidebar } from '#lib/components/layout/index.js';
 	import { MootSelector, NamespaceMenu } from '#lib/components/common/index.js';
 	import { onMount } from 'svelte';
-	import { canListAcrossNamespaces, crewDirectory, dashboardMode, loadCrewDirectory, mootDirectory, refresh, resourceScope, themePref } from '#lib/stores/index.js';
+	import { canListAcrossNamespaces, catalogAccess, crewDirectory, dashboardMode, loadCrewDirectory, mootDirectory, refresh, resourceScope, themePref } from '#lib/stores/index.js';
+	import { NO_CATALOG } from '#lib/moot-directory.js';
 	import { fetchDashboardVersion } from '#lib/dashboard-version.js';
 
 	let showNamespace = $derived(showsCrewSelector(page.route.id));
 	// The list pages of namespaced resource kinds belong to no one Moot: the top bar offers their own
 	// namespace menu there, and the page is shown once the person's rights have settled it.
 	let showMenu = $derived(showsNamespaceMenu(page.route.id));
+	// The shared catalog (models, model servers, embedding models, MCP catalogs) lives in the operator's namespace.
+	let catalog = $derived(catalogFor(page.route.id, $catalogAccess));
 
 	interface Props {
 		children: import('svelte').Snippet;
@@ -66,6 +69,7 @@
 				crewDirectory.set([]);
 				mootDirectory.set([]);
 				canListAcrossNamespaces.set(false);
+				catalogAccess.set(NO_CATALOG);
 				resourceScope.set(LOADING_SCOPE);
 			}
 			return;
@@ -94,7 +98,7 @@
 		<header class="topbar">
 			<div class="topbar-left">
 				{#if showMenu}
-					<NamespaceMenu readable={$mootDirectory.map((m) => m.namespace)} canListAll={$canListAcrossNamespaces} loading={namespacesLoading} />
+					<NamespaceMenu readable={$mootDirectory.map((m) => m.namespace)} canListAll={$canListAcrossNamespaces} {catalog} loading={namespacesLoading} />
 				{:else if showNamespace}
 					<MootSelector moots={$mootDirectory} crews={$crewDirectory} loading={namespacesLoading} />
 				{/if}

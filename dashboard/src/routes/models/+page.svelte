@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { CatalogGate } from '#lib/components/common/index.js';
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
@@ -49,7 +50,6 @@
 	function clearFilter() {
 		goto(withoutModelFilter(page.url), { replace: true, reset: false });
 	}
-
 </script>
 
 <ResourceList route="/models" count={total} loading={live.loading || servers.loading} error={live.error && servers.error}>
@@ -75,13 +75,15 @@
 	{/snippet}
 
 	{#snippet empty()}
-		{#if filterActive}
-			<p>No models match the current filter.</p>
-		{:else if $resourceNamespace === ''}
-			<p>No models found in any namespace.</p>
-		{:else}
-			<p>No models found in namespace <code>{$resourceNamespace}</code>.</p>
-		{/if}
+		<CatalogGate plural="models" what="models">
+			{#if filterActive}
+				<p>No models match the current filter.</p>
+			{:else if $resourceNamespace === ''}
+				<p>No models found in any namespace.</p>
+			{:else}
+				<p>No models found in namespace <code>{$resourceNamespace}</code>.</p>
+			{/if}
+		</CatalogGate>
 	{/snippet}
 </ResourceList>
 

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { CatalogGate } from '#lib/components/common/index.js';
 	import { onMount } from 'svelte';
 	import { ResourceList } from '#lib/components/layout/index.js';
 	import { ModelServerCard } from '#lib/components/resources/index.js';
@@ -37,10 +38,12 @@
 	{/snippet}
 
 	{#snippet empty()}
-		{#if $resourceNamespace === ''}
-			<p>No model servers found in any namespace.</p>
-		{:else}
-			<p>No model servers found in namespace <code>{$resourceNamespace}</code>.</p>
-		{/if}
+		<CatalogGate plural="modelservers" what="model servers">
+			{#if $resourceNamespace === ''}
+				<p>No model servers found in any namespace.</p>
+			{:else}
+				<p>No model servers found in namespace <code>{$resourceNamespace}</code>.</p>
+			{/if}
+		</CatalogGate>
 	{/snippet}
 </ResourceList>

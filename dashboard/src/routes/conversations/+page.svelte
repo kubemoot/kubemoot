@@ -10,13 +10,10 @@
 		sortedThreads,
 		initDiscussions,
 		forgetThreads,
-		loadThreadBySubject,
 		showChatDetails,
 		selectedScope as chosenScope,
 		mootDirectory,
-		refreshTrigger,
-		hasOlder,
-		loadOlder
+		refreshTrigger
 	} from '#lib/stores/index.js';
 	import { tryCrewScope, type CrewScope } from '#lib/crewScope.js';
 	import { crewLabel, crewTooltip } from '#lib/crew-display-name.js';
@@ -28,7 +25,7 @@
 	import { ConversationDownload, CopyIcon, HoverActions } from '#lib/components/common/index.js';
 	import { copyText } from '#lib/clipboard.js';
 	import { rowActions } from '#lib/row-actions.js';
-	import { mootQuery, requestedThread } from '#lib/moot-open.js';
+	import { mootQuery } from '#lib/moot-open.js';
 	import type { HoverAction } from '#lib/hover-actions.js';
 	import { CrewBadge, DetailHeader, ListCard, ListDetailLayout, ThreadStatus } from '#lib/components/layout/index.js';
 	import { browserTimeZone, conversationIds, exportHref, threadConversationId } from '#lib/conversation-export.js';
@@ -168,15 +165,6 @@
 		if (!found) return;
 		appliedFromUrl = key;
 		openConversation(found, true);
-	});
-
-	// A conversation older than the loaded history is read by the subject of the thread the link carries.
-	$effect(() => {
-		const link = requestedThread(page.url.search);
-		if (!wanted.conversation || !link?.subject) return;
-		const id = wanted.conversation;
-		if (untrack(() => conversations.some((c) => threadConversationId(c) === id))) return;
-		void loadThreadBySubject(link.threadId, link.subject);
 	});
 
 	// A conversation the filter would not list stays open, with a note and a way to clear the filter.
@@ -376,7 +364,7 @@
 
 <ListDetailLayout route="/conversations" detailOpen={!!selected || starting || !!live || !!erasure}>
 	{#snippet list()}
-		<FilterBar {filter} {signedIn} loaded={$sortedThreads.length} hasOlder={$hasOlder} onchange={setFilter} onloadolder={() => void loadOlder()} error={listError}>
+		<FilterBar {filter} {signedIn} loaded={$sortedThreads.length} onchange={setFilter} error={listError}>
 			{#snippet trailing()}
 				{#if signedIn}
 					<button type="button" class="new-btn" onclick={startNew}>+ New</button>
@@ -440,7 +428,7 @@
 						showDetails={$showChatDetails}
 						ontoggledetails={() => showChatDetails.toggle()}
 						{downloadHref}
-						discussionHref={resolve('/discussions') + mootQuery({ threadId: selected.latestThreadId, subject: selected.latestSubject })}
+						discussionHref={resolve('/discussions') + mootQuery({ threadId: selected.latestThreadId })}
 						ondeleted={deleted}
 					/>
 				{/snippet}

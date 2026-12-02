@@ -2,7 +2,7 @@
 	// Kubemoot Dashboard - Overview Page
 	import { onMount } from 'svelte';
 	import { resolve } from '$app/paths';
-	import { namespace, refreshTrigger, threads, historyLoaded, initDiscussions } from '#lib/stores/index.js';
+	import { namespace, refreshTrigger, threads, feedReady, initDiscussions } from '#lib/stores/index.js';
 	import { PageTitle } from '#lib/components/common/index.js';
 	import OverviewTile from '#lib/components/overview/OverviewTile.svelte';
 	import NeedsAttention from '#lib/components/overview/NeedsAttention.svelte';
@@ -113,7 +113,7 @@
 	});
 
 	const overview = $derived(
-		buildOverview({ ...data, threads: $historyLoaded ? [...$threads.values()] : undefined }, Date.now())
+		buildOverview({ ...data, threads: $feedReady ? [...$threads.values()] : undefined }, Date.now())
 	);
 	const shown = $derived(withoutRefused(overview.tiles, refused));
 </script>

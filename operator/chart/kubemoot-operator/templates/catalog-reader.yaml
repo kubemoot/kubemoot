@@ -1,0 +1,38 @@
+{{- if .Values.catalog.readableByAuthenticated }}
+# The shared catalog (models, model servers, embedding models and MCP catalogs) lives in the
+# operator's namespace, where a person with `view` in one crew namespace has no rights. Every
+# signed-in person may read it, so the dashboard's Models page lists what their crew runs on. Read
+# verbs on those four kinds in this namespace only; no Secret, no Crew, nothing that holds person
+# data. Set catalog.readableByAuthenticated=false to hide it.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ include "kubemoot-operator.fullname" . }}-catalog-reader
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "kubemoot-operator.labels" . | nindent 4 }}
+rules:
+  - apiGroups: ["kubemoot.ai"]
+    resources:
+      - embeddingmodels
+      - mcpcatalogs
+      - models
+      - modelservers
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ include "kubemoot-operator.fullname" . }}-catalog-reader
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "kubemoot-operator.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ include "kubemoot-operator.fullname" . }}-catalog-reader
+subjects:
+  - apiGroup: rbac.authorization.k8s.io
+    kind: Group
+    name: system:authenticated
+{{- end }}

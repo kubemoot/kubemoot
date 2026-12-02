@@ -9,7 +9,8 @@
 		resolveResourceScope,
 		sameScope,
 		withResourceNamespace,
-		type ResourceChoices
+		type ResourceChoices,
+		type ResourceScope
 	} from '#lib/resource-namespace.js';
 
 	interface Props {
@@ -17,13 +18,19 @@
 		readable: string[];
 		/** The person may list across namespaces. */
 		canListAll: boolean;
+		/** The operator's namespace, on a catalog page whose kind the person may list there. */
+		catalog?: string | null;
 		loading?: boolean;
 	}
 
-	let { readable, canListAll, loading = false }: Props = $props();
+	let { readable, canListAll, catalog = null, loading = false }: Props = $props();
 
-	const choices = $derived<ResourceChoices>({ readable, canListAll });
-	const chosen = $derived($resourceScope.state === 'ready' ? $resourceScope.namespace : ALL_NAMESPACES);
+	const choices = $derived<ResourceChoices>({ readable, canListAll, catalog });
+	const chosen = $derived(readyNamespace($resourceScope) ?? ALL_NAMESPACES);
+
+	function readyNamespace(scope: ResourceScope): string | null {
+		return scope.state === 'ready' ? scope.namespace : null;
+	}
 
 	// The address decides first, else the choice made on another resource page; a choice the person
 	// may not call gives way to the default (All, or their first readable namespace). The address
@@ -33,9 +40,14 @@
 	// An address that has not changed since the last look is not asked again: the choice just made
 	// by the person is newer than it.
 	let lastSearch: string | null = null;
+	let lastPath: string | null = null;
 	$effect(() => {
 		if (loading) return;
-		const remembered = $resourceScope.state === 'ready' ? $resourceScope.namespace : null;
+		// A person who may list only the catalog's namespace and their own lands on a catalog page in the
+		// catalog's namespace, not in the crew namespace remembered from another page.
+		const keep = page.url.pathname === lastPath || !catalog || canListAll;
+		lastPath = page.url.pathname;
+		const remembered = keep ? readyNamespace($resourceScope) : null;
 		const search = page.url.search;
 		const addressChanged = search !== lastSearch;
 		lastSearch = search;

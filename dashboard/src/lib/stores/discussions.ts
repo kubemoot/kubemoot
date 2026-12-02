@@ -1,4 +1,4 @@
-import { writable, derived, get } from 'svelte/store';
+import { writable, derived } from 'svelte/store';
 import { browser } from '$app/env';
 import { resolve } from '$app/paths';
 import { compareCodeUnits } from '#lib/text-utils.js';
@@ -31,8 +31,6 @@ export interface Thread {
 	namespace?: string;
 	crew?: string;
 	crewVersion?: string;
-	/** The NATS subject of the thread, which a thread-scoped history read needs. */
-	subject?: string;
 	// Legacy aliases
 	contributorCount: number;
 	declineCount: number;
@@ -45,8 +43,6 @@ export const streamReady = writable(false);
 
 let eventSource: EventSource | undefined;
 let initialized = false;
-// Track last sequence for reconnection
-let lastSeq = 0;
 
 const reopen = (t: Thread) => {
 	t.status = 'open';
@@ -209,8 +205,6 @@ function foldMessage(threads: Map<string, Thread>, msg: DiscussionMessage, subje
 		// Message arrived for unknown thread (rare with ordered delivery)
 		applyUnknownThreadMessage(threads, msg, parsed);
 	}
-	const folded = threads.get(msg.threadId);
-	if (folded && subject) folded.subject ??= subject;
 	return true;
 }
 
@@ -226,70 +220,6 @@ export function forgetThreads(threadIds: readonly string[]) {
 /** Folds one live discussion message into the threads and notifies subscribers once. */
 export function handleMessage(msg: DiscussionMessage, subject?: string) {
 	threadsMap.update((threads) => (foldMessage(threads, msg, subject) ? new Map(threads) : threads));
-}
-
-/** A message as the history endpoint returns it. */
-interface HistoryMessage {
-	seq?: unknown;
-	data?: unknown;
-	subject?: string;
-}
-
-/** The message a history entry holds, or null when it is not a discussion message. */
-function parseHistoryMessage(m: HistoryMessage): DiscussionMessage | null {
-	try {
-		const d = typeof m.data === 'string' ? JSON.parse(m.data) : m.data;
-		return d?.threadId && d.messageType ? (d as DiscussionMessage) : null;
-	} catch {
-		return null;
-	}
-}
-
-/** Folds a page of history into the threads with one notification, not one per message. */
-export function foldHistory(messages: HistoryMessage[]) {
-	threadsMap.update((threads) => {
-		for (const m of messages) {
-			if (typeof m.seq === 'number' && m.seq > lastSeq) lastSeq = m.seq;
-			const msg = parseHistoryMessage(m);
-			if (msg) foldMessage(threads, msg, m.subject);
-		}
-		return new Map(threads);
-	});
-}
-
-/** What identifies a message: its id, else its time, sender and type. */
-function messageKey(m: DiscussionMessage): string {
-	return m.messageId ?? `${m.timestamp}|${m.agentName}|${m.messageType}`;
-}
-
-/** A message's time for ordering; one with no usable time sorts last, in arrival order. */
-function timeRank(m: DiscussionMessage): number {
-	const t = Date.parse(m.timestamp ?? '');
-	return Number.isNaN(t) ? Number.MAX_SAFE_INTEGER : t;
-}
-
-/**
- * Replaces one thread with everything the stream holds for it, keeping any live message
- * that arrived while the read was in flight. Messages are ordered by time, ties by the
- * order they arrived.
- */
-function mergeThread(threadId: string, fetched: HistoryMessage[]) {
-	threadsMap.update((threads) => {
-		const held = threads.get(threadId)?.messages ?? [];
-		const heldSubject = threads.get(threadId)?.subject;
-		const parsed = fetched.flatMap((m) => {
-			const msg = parseHistoryMessage(m);
-			return msg ? [{ msg, subject: m.subject }] : [];
-		});
-		const known = new Set(parsed.map((p) => messageKey(p.msg)));
-		const all = [
-			...parsed,
-			...held.filter((m) => !known.has(messageKey(m))).map((msg) => ({ msg, subject: heldSubject }))
-		].sort((a, b) => timeRank(a.msg) - timeRank(b.msg));
-		threads.delete(threadId);
-		for (const { msg, subject } of all) foldMessage(threads, msg, subject);
-		return new Map(threads);
-	});
 }
 
 /** One SSE connection to the live feed (/api/nats/subscribe): live messages only. */
@@ -317,11 +247,6 @@ function startStream() {
 
 			if (envelope.type !== 'message' || !envelope.data) return;
 
-			// Track sequence for in-session reconnection (not persisted across refreshes)
-			if (envelope.seq && envelope.seq > lastSeq) {
-				lastSeq = envelope.seq;
-			}
-
 			const data = typeof envelope.data === 'string' ? JSON.parse(envelope.data) : envelope.data;
 			if (!data.threadId || !data.messageType) return;
 			handleMessage(data as DiscussionMessage, envelope.subject);
@@ -336,164 +261,11 @@ function startStream() {
 	};
 }
 
-// How many of the newest sequence numbers one history page covers. The page needs only
-// enough to list the newest threads; opening a thread reads that thread's own subject,
-// and older threads load a page at a time when the list is scrolled to its end.
-export const HISTORY_PAGE = 200;
-
-/** True while an older page is being read. */
-export const loadingOlder = writable(false);
-/** True while the stream holds messages older than the oldest page loaded. */
-export const hasOlder = writable(false);
-
-// The sequence the oldest loaded page starts at: the next page back is read before it.
-let windowStart = 0;
-
-const historyUrl = (subject: string, extra: string) =>
-	`${resolve('/api/nats/history')}?stream=KUBEMOOT_DISCUSS&subject=${encodeURIComponent(subject)}&${extra}`;
-
-interface HistoryPage {
-	messages: HistoryMessage[];
-	lastSeq?: number;
-	windowStart?: number;
-	hasMore?: boolean;
-	/** A thread read that stopped at the per-read maximum. */
-	truncated?: boolean;
-}
-
-async function fetchHistory(url: string): Promise<HistoryPage | null> {
-	try {
-		const res = await fetch(url);
-		return res.ok ? ((await res.json()) as HistoryPage) : null;
-	} catch {
-		return null;
-	}
-}
-
-// Threads whose own subject was read, or is being read, so a thread is fetched once.
-const threadReads = new Set<string>();
-
-/** A thread started before the loaded pages has no start message: its title and counts are partial. */
-function isPartial(thread: Thread): boolean {
-	return !thread.messages.some((m) => m.messageType === 'thread_start');
-}
-
-/**
- * Reads everything the stream holds for one thread, by its subject, and merges it in. A no-op
- * for a thread already read, one that is complete, or one whose subject is not known.
- */
-export async function ensureThreadLoaded(threadId: string): Promise<void> {
-	const thread = get(threadsMap).get(threadId);
-	if (!thread?.subject || !isPartial(thread) || threadReads.has(threadId)) return;
-	threadReads.add(threadId);
-	const page = await fetchHistory(historyUrl(thread.subject, 'limit=2000'));
-	if (page) mergeThread(threadId, page.messages ?? []);
-	if (page?.truncated) console.warn('discussions: a thread holds more messages than one read returns');
-	else threadReads.delete(threadId);
-}
-
-/**
- * Reads one thread by its subject when the loaded history does not hold it (an older thread
- * than the first page), and merges it in. Returns whether the thread is now known. A subject
- * that is not a thread subject reads nothing.
- */
-export async function loadThreadBySubject(threadId: string, subject: string): Promise<boolean> {
-	const parsed = parseDiscussSubject(subject);
-	if (parsed?.threadId !== threadId) return get(threadsMap).has(threadId);
-	if (get(threadsMap).has(threadId)) {
-		await ensureThreadLoaded(threadId);
-		return true;
-	}
-	const page = await fetchHistory(historyUrl(subject, 'limit=2000'));
-	if (page) mergeThread(threadId, page.messages ?? []);
-	return get(threadsMap).has(threadId);
-}
-
-const HYDRATE_CONCURRENCY = 4;
-
-// The partial threads being read now. The lists leave them out until their own read is done, so a
-// thread is listed once, whole, with its question and date, and never as a nameless entry that
-// merges into another a moment later.
-const hydrating = writable<Set<string>>(new Set());
-
-function setHydrating(change: (ids: Set<string>) => void) {
-	hydrating.update((current) => {
-		const next = new Set(current);
-		change(next);
-		return next;
-	});
-}
-
-/** Reads the partial threads at the edge of a page, a few at a time. */
-async function completePartialThreads(): Promise<void> {
-	const busy = get(hydrating);
-	const ids = [...get(threadsMap).values()].filter((t) => isPartial(t) && !busy.has(t.threadId)).map((t) => t.threadId);
-	setHydrating((set) => ids.forEach((id) => set.add(id)));
-	let next = 0;
-	const worker = async () => {
-		while (next < ids.length) {
-			const id = ids[next++];
-			try {
-				await ensureThreadLoaded(id);
-			} finally {
-				setHydrating((set) => set.delete(id));
-			}
-		}
-	};
-	try {
-		await Promise.all(Array.from({ length: Math.min(HYDRATE_CONCURRENCY, ids.length) }, worker));
-	} finally {
-		// Whatever a failed worker left unread is listed as it is, never hidden for good.
-		setHydrating((set) => ids.forEach((id) => set.delete(id)));
-	}
-}
-
-function noteWindow(page: HistoryPage) {
-	if (typeof page.lastSeq === 'number' && page.lastSeq > lastSeq) lastSeq = page.lastSeq;
-	if (typeof page.windowStart === 'number') windowStart = page.windowStart;
-	hasOlder.set(page.hasMore === true);
-}
-
-// loadRecent pulls the newest HISTORY_PAGE sequence numbers, builds the recent thread
-// map, and records the stream tip so the live tail starts there rather than replaying the
-// entire stream on every page load.
-async function loadRecent() {
-	const page = await fetchHistory(historyUrl(DISCUSS_ALL, `limit=${HISTORY_PAGE}`));
-	if (page) {
-		foldHistory(page.messages ?? []);
-		noteWindow(page);
-	}
-	streamReady.set(true);
-	// A thread whose start is older than the page shows its answer as its title until its own
-	// subject is read; the lists name a thread by its question, so read those now.
-	void completePartialThreads();
-}
-
-/** Reads the page of history before the oldest one loaded; call when the thread list is scrolled to its end. */
-export async function loadOlder(): Promise<void> {
-	if (get(loadingOlder) || !get(hasOlder)) return;
-	loadingOlder.set(true);
-	try {
-		const page = await fetchHistory(historyUrl(DISCUSS_ALL, `limit=${HISTORY_PAGE}&before=${windowStart}`));
-		if (!page) return;
-		foldHistory(page.messages ?? []);
-		noteWindow(page);
-		await completePartialThreads();
-	} finally {
-		loadingOlder.set(false);
-	}
-}
-
-/** Call from onMount - bounded recent load, then the live tail. No-op if already initialized. */
+/** Call from onMount: opens the live feed. No-op if already initialized. */
 export function initDiscussions() {
 	if (!browser || initialized) return;
 	initialized = true;
-	loadRecent()
-		.then(() => {
-			startStream();
-			void completePartialThreads();
-		})
-		.catch((err) => console.error('discussions: initial load/stream failed', err));
+	startStream();
 }
 
 export const threads = {
@@ -525,8 +297,4 @@ export function byLatestActivity(a: Thread, b: Thread): number {
 	return threadActivity(b) - threadActivity(a) || compareCodeUnits(a.threadId, b.threadId);
 }
 
-export const sortedThreads = derived([threadsMap, hydrating], ([$threads, $hydrating]) =>
-	Array.from($threads.values())
-		.filter((t) => !$hydrating.has(t.threadId))
-		.sort(byLatestActivity)
-);
+export const sortedThreads = derived(threadsMap, ($threads) => Array.from($threads.values()).sort(byLatestActivity));

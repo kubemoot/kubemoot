@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import FilterBar from './FilterBar.svelte';
 import { NO_FILTER } from '#lib/conversation-filter.js';
 
-const base = () => ({ filter: NO_FILTER, signedIn: true, loaded: 3, hasOlder: false, onchange: vi.fn(), onloadolder: vi.fn() });
+const base = () => ({ filter: NO_FILTER, signedIn: true, loaded: 3, onchange: vi.fn() });
 
 const range = () => screen.getByLabelText<HTMLSelectElement>('Time range');
 
