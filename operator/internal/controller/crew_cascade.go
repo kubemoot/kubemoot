@@ -119,3 +119,33 @@ func (r *CrewReconciler) recordDeletionFailure(crew *kubemootv1alpha1.Crew, err 
 		r.Recorder.Eventf(crew, nil, corev1.EventTypeWarning, "DiscussionPurgeFailed", "Delete", "Removing discussion state from NATS failed, will retry: %v", err)
 	}
 }
+
+// CrewRetirement is the store's part of a crew's retirement.
+type CrewRetirement interface {
+	// Namespace is the Moot's namespace the store serves.
+	Namespace() string
+	// Promote moves the crew's facts to the Moot's memory and returns how many moved.
+	Promote(ctx context.Context, crew string) (int, error)
+	// EraseCrew forgets what is left of the crew's scope.
+	EraseCrew(ctx context.Context, crew string) error
+}
+
+// retireCrewMemory writes up a retiring crew: its facts move to the Moot's memory, where every crew
+// of the Moot reads them, and the rest of its scope is forgotten. Nothing about a person moves,
+// because only the crew's scope is read. It runs only for a crew of the namespace whose Moot the
+// store serves, and a failure is returned so the finalizer keeps the crew and the retirement is
+// tried again: a crew that retires must not leave behind what only it knew.
+func (r *CrewReconciler) retireCrewMemory(ctx context.Context, crew *kubemootv1alpha1.Crew) error {
+	if r.MemoryStore == nil || r.MemoryStore.Namespace() != crew.Namespace {
+		return nil
+	}
+	n, err := r.MemoryStore.Promote(ctx, crew.Name)
+	if err != nil {
+		return fmt.Errorf("promote the crew's facts: %w", err)
+	}
+	if err := r.MemoryStore.EraseCrew(ctx, crew.Name); err != nil {
+		return fmt.Errorf("forget the crew's scope: %w", err)
+	}
+	logf.FromContext(ctx).Info("Moved the crew's facts to the Moot's memory on retirement", "crew", crew.Name, "facts", n)
+	return nil
+}

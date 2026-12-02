@@ -84,6 +84,10 @@ type CrewReconciler struct {
 	// AccountBrokerURL is the liaison's account broker, given to the gateway of a crew whose askers
 	// rule is connectedAccount. Empty gives none.
 	AccountBrokerURL string
+	// MemoryStore keeps the memory of the Moot whose namespace it serves. A crew of that
+	// namespace that retires has its facts promoted to the Moot, and what is left of its scope
+	// forgotten, before its assets go. Nil keeps no memory in a store and promotes nothing.
+	MemoryStore CrewRetirement
 	// assets replaces NATS for the removal of a deleted crew's streams and buckets in tests.
 	assets crewAssetRemover
 	// personStore replaces NATS for the removal of person memory in tests.
@@ -325,6 +329,11 @@ func (r *CrewReconciler) setDiscussionEndpoint(crew *kubemootv1alpha1.Crew) {
 func (r *CrewReconciler) handleDeletion(ctx context.Context, crew *kubemootv1alpha1.Crew) (ctrl.Result, error) {
 	if err := r.deleteCrewAgents(ctx, crew); err != nil {
 		logf.FromContext(ctx).Error(err, "Failed to delete Crew agents; keeping finalizer", "crew", crew.Name)
+		return ctrl.Result{RequeueAfter: 5 * time.Second}, nil
+	}
+	if err := r.retireCrewMemory(ctx, crew); err != nil {
+		logf.FromContext(ctx).Error(err, "Failed to promote the Crew's facts to the Moot; keeping finalizer", "crew", crew.Name)
+		r.warn(crew, "MemoryPromotionFailed", "Moving the crew's facts to the Moot failed and is retried.")
 		return ctrl.Result{RequeueAfter: 5 * time.Second}, nil
 	}
 	if err := r.removeCrewAssets(ctx, crew); err != nil {
