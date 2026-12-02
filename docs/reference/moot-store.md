@@ -8,7 +8,7 @@ A Moot is the namespace-level resource that holds a namespace's door, who may as
 
 There is one store per Moot, never one per install. It is a small Go service. The discussion gateway (conversations), the operator (fitness history and audit) and the agent runtime (memory) call it over an authenticated API, described in [the Moot store API](../moot-store-api/). Nothing else touches the data, so the schema and the rules about what may be kept are written once, in one place.
 
-The store is new in 0.98 and nothing calls it yet. The agent runtime has a client for its memory, off by default. The Moot wiring that creates a store per Moot and turns the clients on comes after it. Until then every running crew keeps its memory where it always did.
+The store is new in 0.98. The agent runtime has a client for its memory, off by default, and the operator calls it when a crew retires. The Moot wiring that creates a store per Moot and turns the clients on comes after it. Until then every running crew keeps its memory where it always did.
 
 ## What it holds
 
@@ -20,6 +20,24 @@ The store is new in 0.98 and nothing calls it yet. The agent runtime has a clien
 | Erasure | Removing everything derived from a person or from a conversation | The gateway and the operator |
 
 The store holds no credentials. A connected account's token stays in its own sealed store, and the token a caller presents to the store is checked and forgotten.
+
+## Memory scopes
+
+Every fact lives in exactly one scope, and the scope is part of the record, never a convention in a key. A crew called `moot` or `person`, or a person whose id equals a crew's name, shares nothing with another scope.
+
+| Scope | Names | Lives | Written by | Read by |
+|-------|-------|-------|------------|---------|
+| Moot | nothing (one per Moot) | With the Moot, expiring after `factTTL` without use | Promotion only, when a crew retires | Every crew of the Moot |
+| Crew | the crew (a DNS label) | While the crew lives, and until it retires | The crew's own agents | The crew |
+| Person | the person (the id the door gave them) | Until they erase it or `personFactRetention` runs out. Off until you turn `people` on | The agent runtime, for a verified person | That person's turns, in any crew of the Moot |
+
+**Retirement promotes what the crew learned about the project.** When a crew is deleted, the operator moves every fact of its crew scope to the Moot's, keeping each fact's link to the conversation that produced it, and then forgets what is left of the crew's scope. Nothing about a person is promoted: the person scope is never read, so a fact someone asked to be remembered stays theirs. A promotion that fails keeps the crew and is tried again, so a crew never retires with what only it knew.
+
+**This is a clean cut.** The scopes replace the earlier memory keys and nothing is migrated. A crew that kept memory under the earlier layout starts with empty memory in the store, and the earlier layout still serves a crew that has not turned the store on.
+
+**Export by scope.** `memory/export` returns every live fact of one scope, oldest first: its id, text, attributes and times. It carries no sources and no vectors, because the pseudonymous links stay in the store, and it names exactly one scope, so exporting a person never includes another person's facts, the Moot's or a crew's. The Moot's and a crew's export are the gateway's and the operator's. A person's export is the gateway's alone, which has authenticated that person.
+
+**Erasure by scope.** `erase/scope` deletes every fact of one scope by its prefix, whatever its sources, even one past its retention that no sweep has removed. It forgets the Moot's, a crew's or one person's scope and nothing outside it. It does not follow sources into other scopes: erasing a person (below) does.
 
 ## The data rule
 
@@ -41,6 +59,7 @@ A person can ask for everything derived from them to go. The store reaches it fo
 - **A Moot or crew fact names its conversation, so erasing the conversation reaches it.** The store refuses one that does not. A person's own fact is reached through the person. Erasure also reaches a fact that is past its retention but not yet swept.
 - **Writing different text over a fact replaces it.** The earlier writer's link goes with their words, and the new writer alone is linked. Promoting a crew's fact to a Moot that already holds one with other text keeps the Moot's text and links nothing, so a conversation is never tied to words it did not produce.
 - **Audit keeps an erased person's hash.** It is content-free and append-only, and erasure does not touch it. Each erasure writes one audit entry that names no content.
+- **A fact with no recorded source cannot be erased by person.** A Moot or crew fact always names its conversation, so erasing the conversation, or the whole scope, reaches it. A person's own fact is reached through the person.
 - **Erasing a person removes** their conversations, their person-scope facts, every fact only they produced (in the Moot or any crew, including facts a retiring crew promoted to the Moot), and their link from facts others also produced.
 
 ## Recall
@@ -106,12 +125,16 @@ A caller presents its projected ServiceAccount token, with the audience `kubemoo
 | Component | May do |
 |-----------|--------|
 | `agent-runtime` (names its one crew) | Read and write its own crew's facts. Read the Moot's facts. Read and write the person memory of the person a turn is answering |
-| `gateway` | The conversation operations, erasure, append to the audit trail |
-| `operator` | Fitness history, the audit trail, promote a crew's facts to the Moot (a retiring crew's), reindex, erasure |
+| `gateway` | The conversation operations, erasure, export and erase any scope (a person's included), append to the audit trail |
+| `operator` | Fitness history, the audit trail, promote a crew's facts to the Moot (a retiring crew's), export and erase the Moot's or a crew's scope, reindex, erasure |
 
 A ServiceAccount shared by two crews can be registered for only one of them, so give each crew's agents their own.
 
-Crew confinement is the registry: a runtime reaches its own crew's facts and no other crew's, whatever its request names. Person memory is not confined that way. The person a turn is answering is the runtime's assertion (it comes from the verified principal of the turn, never from the model's text), so a runtime that is compromised could name another person. Person memory is off until you turn `people` on, and a signed assertion from the door is the planned answer.
+Crew confinement is the registry: a runtime reaches its own crew's facts and no other crew's, whatever its request names.
+
+**The door signs who a turn is for.** A runtime cannot be trusted to name a person, because a compromised one could name anyone. For each question a person asks, the Moot's door signs an assertion (ES256, with a key the operator makes for the Moot) that names the person, the conversation and the namespace and lives at most 60 seconds. The coordinator and the runtime forward it unchanged, and the runtime sends it to the store in the `X-Kubemoot-Person-Assertion` header. The store gives a runtime a person's scope, and lets it link a fact to a person, only with a valid assertion for that person. Without one, or with another person's, the request is refused with 403, and a store with no door key configured gives its runtimes no person scope at all. A runtime holds no key, so it can replay an assertion it was handed, for that person and that minute, and cannot make another.
+
+An assertion that has expired when a late write arrives is refused too, and the person's fact is not kept: memory never fails a turn. The operator makes the key in a Secret in the Moot's namespace (`kubemoot-person-key`), mounts the private half into the door and publishes the public half in a ConfigMap, `kubemoot-person-key-<namespace>`, in its own namespace, which the store's pod mounts.
 
 ### Settings
 
@@ -121,6 +144,8 @@ The service reads its settings from the environment. The chart sets them from th
 |----------------------|---------|--------------|
 | `MOOT_STORE_BACKEND` | `nats` | `nats` or `postgres` |
 | `MOOT_STORE_PEOPLE` | `false` | The `people` switch |
+| `MOOT_STORE_NAMESPACE` | none | The Moot's namespace, which a person assertion must name. Required with the door's key |
+| `MOOT_STORE_PERSON_KEYS_FILE` | `/etc/moot-store/person-keys/public.pem` | The PEM public key or keys (up to four, so a key can rotate) the door signs assertions with. A missing file means no runtime has a person scope |
 | `MOOT_STORE_CONVERSATION_RETENTION` | keep (24 hours when `people` is off) | How long a conversation is kept after its last turn |
 | `MOOT_STORE_PERSON_FACT_RETENTION` | `720h` | How long a person fact is kept after it was written |
 | `MOOT_STORE_FACT_TTL` | `8760h` | How long a Moot or crew fact is kept after it was last used |
