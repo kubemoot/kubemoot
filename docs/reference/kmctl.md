@@ -267,6 +267,15 @@ demo/
   README.md
 ```
 
+**The Moot.** Who may ask a crew is set by its namespace's [Moot](../moot/), not by the crew, so
+the scaffolded `Crew` sets no access. `kmctl create` also writes `<name>-moot.yaml` next to
+`<dir>/<name>/`, never inside it (a crew chart that rendered the Moot would fight any other chart
+in the namespace over it): a Moot named `moot` with `spec.door.access.allowAnonymous: true`, for a
+namespace that has none, as the quickstart does. It lets anyone who can reach the door ask, for a
+try-out on your own cluster; remove `allowAnonymous` and set an identity before anyone else can reach
+the namespace. Apply it once with `kmctl apply -n <namespace> -f <dir>/<name>-moot.yaml`, and skip it when the
+namespace already has a Moot, whose rules then apply to the crew. The `Next:` line includes the step.
+
 The fitness suite is kept in `fitness/`, outside `templates/`, so `helm install` never
 starts a run on its own; apply it yourself when you want one. This is the layout
 [CrewForge](../../ecosystem/crewforge/) scaffolds when you use **New Kubemoot Crew Here**,
@@ -388,8 +397,9 @@ kmctl create demo --chart --members 2 --no-input
 #   demo/templates/fitness-scenarios.yaml
 #   demo/fitness/fitness.yaml
 #   demo/README.md
+#   demo-moot.yaml
 #
-# Next: helm upgrade --install demo demo --namespace demo --create-namespace
+# Next: helm upgrade --install demo demo --namespace demo --create-namespace && kmctl apply -n demo -f ./demo-moot.yaml
 ```
 
 **Example (with a display name):**
@@ -835,21 +845,25 @@ kmctl conversation export <crew> <conversation-id>... [-n <namespace>] [--output
 ```
 
 Start a conversation turn with a crew and stream the moot's deliberation in real
-time. `kmctl conversation` reaches the crew's discussion gateway by opening a
+time. `kmctl conversation` reaches the discussion gateway that serves the crew by opening a
 port-forward to a ready pod behind its Service, through the kubelet as
-`kubectl port-forward` does, using your kubeconfig credentials. You do not run a
+`kubectl port-forward` does, using your kubeconfig credentials. A namespace with a
+[Moot](../moot/) has one door for every crew in it: kmctl reads the Moot's `status.doorAddress`,
+forwards to that Service (`moot-door`) and names the crew in each call. A namespace with no Moot
+keeps a gateway for each crew (`<crew>-discussion`), which kmctl reaches the same way. A Moot
+that cannot be read is an error, never taken for "no Moot". You do not run a
 port-forward yourself, and the connection works under a default-deny network policy
 with no cluster-specific policy.
 
-Permissions, in the namespace of the Service: `get` on `services`, `list` on `pods`, and
-`create` on `pods/portforward`. A missing permission is reported with the verb and
+Permissions, in the namespace of the Service: `get` on `moots.kubemoot.ai` (to find the door, needed only where the namespace has a Moot: the crew's `Moot` condition says when it has none),
+`get` on `services`, `list` on `pods`, and `create` on `pods/portforward`. A missing permission is reported with the verb and
 resource that were refused.
 
 ### Who kmctl is at the gateway
 
-Your kubeconfig's bearer token goes with every request to the gateway, so a crew that
-sets `spec.door.access` knows who is asking and keeps each conversation for the
-caller that started it. A crew that sets nothing requires this token and refuses a call without one; a crew that sets `allowAnonymous: true` also accepts a call with none. A kubeconfig that signs in with a client certificate (a kind cluster's) has no bearer token, so name a ServiceAccount with `--token-service-account`, or let the crew allow anonymous callers.
+Your kubeconfig's bearer token goes with every request to the gateway, so a Moot that sets
+`spec.door.access` knows who is asking and keeps each conversation for the
+caller that started it. A namespace with no Moot, or a Moot that sets nothing, requires this token and refuses a call without one; a Moot that sets `allowAnonymous: true` also accepts a call with none. A crew may narrow who may ask it (`spec.discussion.restrictTo`) and never widen it. A kubeconfig that signs in with a client certificate (a kind cluster's) has no bearer token, so name a ServiceAccount with `--token-service-account`, or let the Moot allow anonymous callers.
 `kmctl` never prints it. See [Who is asking](../../concepts/who-is-asking/).
 
 A kubeconfig that signs in with a client certificate has no bearer token. These flags
@@ -858,7 +872,7 @@ apply to every `kmctl conversation` command:
 | Flag | Default | Description |
 |---|---|---|
 | `--token-service-account NAMESPACE/NAME` | | A ServiceAccount to mint a ten-minute token for. It wins over the kubeconfig's token. You need `create` on `serviceaccounts/token`; the Kubernetes audit log records who asked |
-| `--token-audience AUDIENCE` | | Audience of the minted token (repeatable, or comma-separated). Use it when the crew declares `spec.door.access.tokenAudiences`. A kubeconfig token cannot carry an audience |
+| `--token-audience AUDIENCE` | | Audience of the minted token (repeatable, or comma-separated). Use it when the Moot declares `spec.door.access.tokenAudiences`. A kubeconfig token cannot carry an audience |
 | `--reason TEXT` | | Why you read or act on another caller's conversation, sent as the `Kubemoot-Access-Reason` header and audited by the gateway; 1 to 200 characters |
 
 ```bash

@@ -344,8 +344,8 @@ answered as not found. The coordinator deletes a thread's artifacts soon after t
 thread closes ([The workspace](../workspace/)), and the
 gateway then answers `404`.
 
-Both endpoints are reached the same way as the stream, through the crew's
-`<crew>-discussion` Service, so through the API server's service proxy they need the
+Both endpoints are reached the same way as the stream, through the namespace's door (the Moot's
+`moot-door` Service, or `<crew>-discussion` with no Moot), so through the API server's service proxy they need the
 same permission (`services/proxy` in the crew's namespace).
 
 ### Who owns a conversation
