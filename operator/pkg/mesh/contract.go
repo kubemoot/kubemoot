@@ -29,7 +29,7 @@ import (
 // major version of the bus contract the sidecar serves, so a sidecar refuses a file written for
 // a bus it does not speak. A change that removes a field or changes its meaning is a new
 // version.
-const ContractVersion = "2"
+const ContractVersion = "3"
 
 // Fixed locations inside an agent pod. The operator mounts files here and the sidecar reads
 // them, so the paths live in one place.

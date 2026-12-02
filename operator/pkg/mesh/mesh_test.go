@@ -55,7 +55,7 @@ func TestAContractRoundTripsThroughYAML(t *testing.T) {
 
 func TestParseRefusesWhatTheSidecarCannotServe(t *testing.T) {
 	cases := map[string]func(*mesh.Contract){
-		"another contract version":    func(c *mesh.Contract) { c.ContractVersion = "3" },
+		"another contract version":    func(c *mesh.Contract) { c.ContractVersion = "4" },
 		"a namespace with a dot":      func(c *mesh.Contract) { c.Identity.Namespace = "a.b" },
 		"a missing crew":              func(c *mesh.Contract) { c.Identity.Crew = "" },
 		"a wildcard agent":            func(c *mesh.Contract) { c.Identity.Agent = "*" },

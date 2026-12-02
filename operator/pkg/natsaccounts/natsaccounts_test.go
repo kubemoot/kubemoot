@@ -156,7 +156,7 @@ func TestANamespaceAccountOffersTheFeedBehindATokenAndTakesTheWakeService(t *tes
 
 func TestAProvisionedCrewHasEveryAssetTheProfilesName(t *testing.T) {
 	id := mesh.Identity{Namespace: nsTeam, Crew: crewAlpha}
-	if id.DiscussStream() != "KUBEMOOT_DISCUSS_alpha" || id.MemoryBucket() != "kubemoot_crew_memory_alpha" ||
+	if id.DiscussStream() != "KUBEMOOT_DISCUSS_alpha" || id.ConversationsBucket() != "kubemoot_conversations_alpha" ||
 		id.StateBucket() != "kubemoot_agent_state_alpha" || id.WorkspaceBucket() != "kubemoot_workspace_alpha" {
 		t.Error("names are <kind>_<crew>")
 	}

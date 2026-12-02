@@ -142,8 +142,8 @@ func assertAgentCredentialOpensItsCrewOnly(t *testing.T, b *busRig, creds []byte
 	}
 	defer nc.Close()
 	js, _ := nc.JetStream(nats.MaxWait(time.Second))
-	if _, err = js.KeyValue("kubemoot_crew_memory_alpha"); err != nil {
-		t.Errorf("the agent binds its crew's memory: %v", err)
+	if _, err = js.KeyValue("kubemoot_conversations_alpha"); err != nil {
+		t.Errorf("the agent binds its crew's conversations: %v", err)
 	}
 	if _, err = js.SubscribeSync("kubemoot.discuss.team.alpha.>", nats.Bind("KUBEMOOT_DISCUSS_alpha", "agent-team-alpha-scout")); err != nil {
 		t.Errorf("the agent binds the durable consumer the operator made: %v", err)
@@ -266,7 +266,7 @@ func TestServiceCredentialsAreGrantedOnlyOnTheNamespacesOwnCrews(t *testing.T) {
 				Type: kubemootv1alpha1.RAGSourceTypeNatsKV, NatsKV: &kubemootv1alpha1.NatsKVSource{Bucket: bucket, Key: "k"}}}}
 	}
 	b := newBusRig(t, teamNamespace(), teamCrew("alpha"), mk("good", "alpha"), mk("stranger", "elsewhere"),
-		source("mine", "kubemoot_crew_resumes_alpha"), source("theirs", "kubemoot_crew_memory_elsewhere"))
+		source("mine", "kubemoot_crew_resumes_alpha"), source("theirs", "kubemoot_crew_resumes_elsewhere"))
 	b.reconcile(t)
 	b.secret(t, busTeam, busacct.SecretName(busacct.ClassMCP, "good"))
 	b.secret(t, busTeam, busacct.SecretName(busacct.ClassIndexer, "mine"))

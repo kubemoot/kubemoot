@@ -343,12 +343,12 @@ func (r *BusReconciler) ensureServiceCreds(ctx context.Context, ns string, crews
 	return errors.Join(errs...)
 }
 
-// crewBuckets maps each crew of the namespace to the buckets an indexing Job may read: its memory and its resumes.
+// crewBuckets maps each crew of the namespace to the buckets an indexing Job may read: its resumes.
 func crewBuckets(ns string, crews []kubemootv1alpha1.Crew) map[string][]string {
 	out := make(map[string][]string, len(crews))
 	for i := range crews {
 		id := crewIdentity(ns, crews[i].Name)
-		out[crews[i].Name] = []string{id.MemoryBucket(), id.ResumesBucket()}
+		out[crews[i].Name] = []string{id.ResumesBucket()}
 	}
 	return out
 }

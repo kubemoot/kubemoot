@@ -1,5 +1,5 @@
 {
-  "version": "2.13.0",
+  "version": "3.0.0",
   "surface": {
     "agent-activity.json#": {
       "type": "object"
@@ -771,27 +771,6 @@
     },
     "coordinator-event.json#/v": {
       "type": "integer",
-      "required": true
-    },
-    "crew-memory-fact.json#": {
-      "type": "object"
-    },
-    "crew-memory-fact.json#/learnedAt": {
-      "type": "string",
-      "required": true
-    },
-    "crew-memory-fact.json#/learnedBy": {
-      "type": "string",
-      "required": true
-    },
-    "crew-memory-fact.json#/learnedInThread": {
-      "type": "string"
-    },
-    "crew-memory-fact.json#/usedAt": {
-      "type": "string"
-    },
-    "crew-memory-fact.json#/value": {
-      "type": "string",
       "required": true
     },
     "crew-resumes.json#": {

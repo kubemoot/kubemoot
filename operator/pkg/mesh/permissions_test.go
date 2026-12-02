@@ -48,7 +48,7 @@ func TestNoProfileLeavesAnAllowListEmpty(t *testing.T) {
 			t.Errorf("%s: publish %d, subscribe %d: both lists must be named", c, len(p.Publish), len(p.Subscribe))
 		}
 	}
-	if p := mesh.IndexerPermissions("alpha", "kubemoot_crew_memory_alpha"); len(p.Publish) == 0 || len(p.Subscribe) == 0 {
+	if p := mesh.IndexerPermissions("alpha", "kubemoot_crew_resumes_alpha"); len(p.Publish) == 0 || len(p.Subscribe) == 0 {
 		t.Error("the indexer profile must name both lists")
 	}
 }
@@ -206,7 +206,7 @@ func TestShippedProfilesMatchTheGoldenFile(t *testing.T) {
 	for _, c := range allComponents() {
 		got[c] = identity("alpha").CrewPermissions(c)
 	}
-	got["indexer"] = mesh.IndexerPermissions("alpha", "kubemoot_crew_memory_alpha")
+	got["indexer"] = mesh.IndexerPermissions("alpha", "kubemoot_crew_resumes_alpha")
 	data, err := json.MarshalIndent(got, "", "  ")
 	if err != nil {
 		t.Fatal(err)

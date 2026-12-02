@@ -155,7 +155,7 @@ func validate(t *testing.T, sch *jsonschema.Schema, data []byte) error {
 // entry here. agent-runtime's BusContractTest covers several of these.
 var unrecorded = map[string]bool{
 	"agent-activity.json": true, "artifact-ref.json": true, "artifact-reference.json": true,
-	"chat-event.json": true, "crew-memory-fact.json": true, "discussion-metadata.json": true,
+	"chat-event.json": true, "discussion-metadata.json": true,
 	"discussion-request.json": true, "error-response.json": true, "onboarding-deployed.json": true,
 	"onboarding-docs-indexed.json": true, "onboarding-progress.json": true, "pinned-thread.json": true,
 	"placement-call.json": true, "principal.json": true, "work.json": true, "model-build.json": true, "model-serving.json": true,

@@ -134,16 +134,16 @@ func TestOwnWorkSucceeds(t *testing.T) {
 	id := w.agent("team-a", crewAlpha)
 	nc := w.connect(t, "team-a/alpha/agent", id.InboxPrefix(mesh.ComponentAgent))
 	j := js(t, nc)
-	ownMemory(t, j, id)
+	ownConversations(t, j, id)
 	ownDiscussion(t, j, id)
 	ownWorkspace(t, j, id)
 }
 
-func ownMemory(t *testing.T, j nats.JetStreamContext, id mesh.Identity) {
+func ownConversations(t *testing.T, j nats.JetStreamContext, id mesh.Identity) {
 	t.Helper()
-	kv, err := j.KeyValue(id.MemoryBucket())
+	kv, err := j.KeyValue(id.ConversationsBucket())
 	if err != nil {
-		t.Fatalf("binding the crew's memory bucket: %v", err)
+		t.Fatalf("binding the crew's conversations bucket: %v", err)
 	}
 	if _, err = kv.Put("team-a.alpha.topic.key", []byte("fact")); err != nil {
 		t.Fatalf("put: %v", err)
@@ -210,14 +210,14 @@ func TestCrewsInOneNamespaceAreConfined(t *testing.T) {
 	w := newWorld(t)
 	alpha, bravo := w.agent("team-a", crewAlpha), w.agent("team-a", crewBravo)
 	opJS := js(t, w.operator["team-a"])
-	bkv, _ := opJS.KeyValue(bravo.MemoryBucket())
+	bkv, _ := opJS.KeyValue(bravo.ConversationsBucket())
 	_, _ = bkv.Put("team-a.bravo.topic.secret", []byte("bravo only"))
 	_, _ = opJS.Publish(bravo.DiscussSubject("broadcast", "t1"), []byte("bravo thread"))
 
 	nc := w.connect(t, "team-a/alpha/agent", alpha.InboxPrefix(mesh.ComponentAgent))
 	j := js(t, nc)
 	checks := map[string]func() error{
-		"kv bind":     func() error { _, err := j.KeyValue(bravo.MemoryBucket()); return err },
+		"kv bind":     func() error { _, err := j.KeyValue(bravo.ConversationsBucket()); return err },
 		"stream info": func() error { _, err := j.StreamInfo(bravo.DiscussStream()); return err },
 		"consumer create": func() error {
 			_, err := j.AddConsumer(bravo.DiscussStream(), &nats.ConsumerConfig{DeliverSubject: nats.NewInbox()})
@@ -245,7 +245,7 @@ func TestCrewsInOneNamespaceAreConfined(t *testing.T) {
 		},
 		"object store": func() error { _, err := j.ObjectStore(bravo.WorkspaceBucket()); return err },
 		"raw kv put": func() error {
-			return nc.Publish("$KV."+bravo.MemoryBucket()+".team-a.bravo.topic.secret", []byte("overwritten"))
+			return nc.Publish("$KV."+bravo.ConversationsBucket()+".team-a.bravo.topic.secret", []byte("overwritten"))
 		},
 	}
 	for name, call := range checks {
@@ -271,13 +271,13 @@ func TestCrewsInOneNamespaceAreConfined(t *testing.T) {
 func TestNamespacesAreSeparate(t *testing.T) {
 	w := newWorld(t)
 	other := w.agent("team-b", crewAlpha)
-	bkv, _ := js(t, w.operator["team-b"]).KeyValue(other.MemoryBucket())
+	bkv, _ := js(t, w.operator["team-b"]).KeyValue(other.ConversationsBucket())
 	if _, err := bkv.Put("team-b.alpha.topic.secret", []byte("team b")); err != nil {
 		t.Fatal(err)
 	}
 	mine := w.agent("team-a", crewAlpha)
 	nc := w.connect(t, "team-a/alpha/agent", mine.InboxPrefix(mesh.ComponentAgent))
-	kv, err := js(t, nc).KeyValue(mine.MemoryBucket()) // the same name, in team-a's account
+	kv, err := js(t, nc).KeyValue(mine.ConversationsBucket()) // the same name, in team-a's account
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -460,7 +460,7 @@ func TestAConsumersDeliveryIsNotCapturedByAStream(t *testing.T) {
 	for name, target := range map[string]struct{ subject, stream string }{
 		"a peer's discussion stream": {"kubemoot.discuss.team-a.bravo.broadcast.forged", "KUBEMOOT_DISCUSS_bravo"},
 		"the request stream":         {"kubemoot.request.team-a.alpha.q", "KUBEMOOT_REQUEST_alpha"},
-		"a peer's memory bucket":     {"$KV.kubemoot_crew_memory_bravo.team-a.bravo.topic.k", "KV_kubemoot_crew_memory_bravo"},
+		"a peer's conversations bucket":     {"$KV.kubemoot_conversations_bravo.team-a.bravo.topic.k", "KV_kubemoot_conversations_bravo"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)
