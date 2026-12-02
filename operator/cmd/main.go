@@ -553,6 +553,9 @@ func main() {
 		{"MootArchetype", (&controller.MootArchetypeReconciler{
 			Client: mgr.GetClient(),
 		}).SetupWithManager},
+		{"Moot", (&controller.MootReconciler{
+			Client: mgr.GetClient(),
+		}).SetupWithManager},
 		{"MCPGateway", (&controller.MCPGatewayReconciler{
 			Client: mgr.GetClient(), APIReader: mgr.GetAPIReader(), Scheme: mgr.GetScheme(),
 			ConfigCache: configCache, NATSPublisher: natsPublisher, NetPol: netPol,

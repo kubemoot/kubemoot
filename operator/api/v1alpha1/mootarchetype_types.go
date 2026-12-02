@@ -328,7 +328,7 @@ type MootArchetypeStatus struct {
 
 // +kubebuilder:object:root=true
 // +kubebuilder:subresource:status
-// +kubebuilder:resource:scope=Cluster,shortName=moot
+// +kubebuilder:resource:scope=Cluster,shortName=mootarch
 // +kubebuilder:printcolumn:name="Phases",type=string,JSONPath=`.spec.phases[*].name`
 // +kubebuilder:printcolumn:name="Valid",type=boolean,JSONPath=`.status.valid`
 // +kubebuilder:printcolumn:name="Age",type=date,JSONPath=`.metadata.creationTimestamp`

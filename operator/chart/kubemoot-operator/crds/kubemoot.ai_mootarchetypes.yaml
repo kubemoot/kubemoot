@@ -12,7 +12,7 @@ spec:
     listKind: MootArchetypeList
     plural: mootarchetypes
     shortNames:
-    - moot
+    - mootarch
     singular: mootarchetype
   scope: Cluster
   versions:

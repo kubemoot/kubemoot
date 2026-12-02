@@ -1,0 +1,670 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.22.0
+  name: moots.kubemoot.ai
+spec:
+  group: kubemoot.ai
+  names:
+    kind: Moot
+    listKind: MootList
+    plural: moots
+    singular: moot
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .spec.store.backend
+      name: Store
+      type: string
+    - jsonPath: .status.conditions[?(@.type=="Ready")].status
+      name: Ready
+      type: string
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: |-
+          Moot is a namespace's durable layer: the front door, who may ask, memory, the policy crews
+          form under, the archetype and the store. A namespace holds at most one, named moot, which the
+          installer creates; a Crew chart never renders it and the operator never creates it. A
+          namespace with no Moot runs on built-in defaults.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            default: {}
+            description: |-
+              MootSpec declares a namespace's Moot: the durable layer that crews work inside. Every
+              section is optional and absent means the built-in defaults, which are what a namespace with
+              no Moot runs on. No section is acted on yet; each is reserved for the piece that moves its
+              settings off the Crew.
+            properties:
+              archetype:
+                description: |-
+                  Archetype is the consensus archetype crews of the namespace use unless they name their
+                  own. Reserved: today a CrewSchedulingPolicy names the archetype.
+                properties:
+                  name:
+                    description: Name is the MootArchetype's name.
+                    maxLength: 253
+                    minLength: 1
+                    type: string
+                required:
+                - name
+                type: object
+              bus:
+                description: Bus is the policy of the namespace's NATS account. Reserved.
+                properties:
+                  accountPolicy:
+                    description: |-
+                      AccountPolicy is reserved for the rules the account applies to its users. It has no
+                      fields yet.
+                    type: object
+                  storageCap:
+                    anyOf:
+                    - type: integer
+                    - type: string
+                    description: StorageCap caps the JetStream storage the namespace's
+                      account may use.
+                    pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                    x-kubernetes-int-or-string: true
+                type: object
+              crews:
+                description: |-
+                  Crews is the policy for the crews that form in the namespace. Reserved for the crew pool
+                  and its limits.
+                type: object
+              door:
+                description: |-
+                  Door is who may ask, for every crew of the namespace. Reserved: today each Crew's own
+                  spec.discussion.access still decides.
+                properties:
+                  access:
+                    description: |-
+                      Access declares who may call the namespace's gateway, in the form a Crew declares it
+                      today (spec.discussion.access), so moving the rule from the Crew to the Moot reshapes
+                      nothing.
+                    properties:
+                      allowAnonymous:
+                        default: false
+                        description: AllowAnonymous lets a caller with no token ask
+                          as the anonymous caller. A token that is present and not
+                          valid is always refused.
+                        type: boolean
+                      askers:
+                        description: |-
+                          Askers is the rule that decides which of the people a trusted hop asserts may ask this
+                          crew. Required with trustedHops, and only meaningful with it. Every kind but
+                          kubernetesRBAC needs hashKeySecretRef, because such a person is named on the bus by a
+                          keyed id.
+                        properties:
+                          anySignedIn:
+                            description: AnySignedIn admits every person the door
+                              asserts.
+                            type: object
+                          connectedAccount:
+                            description: |-
+                              ConnectedAccount admits every person the door signed in and names the account the crew's
+                              tools act with, which this crew declares in spec.connectedAccounts. The outside service
+                              decides entitlement on each call the crew's tools make. Today the gateway does not check
+                              that the person has connected the account; leasing it per person is a later step.
+                            pattern: ^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$
+                            type: string
+                          external:
+                            description: |-
+                              External delegates the decision to a policy decision point the install runs, through the
+                              OpenID AuthZEN Authorization API 1.0 access evaluation call.
+                            properties:
+                              action:
+                                default: ask
+                                description: Action is the action name sent.
+                                maxLength: 64
+                                minLength: 1
+                                type: string
+                              resourceType:
+                                default: crew
+                                description: ResourceType is the type the Crew is
+                                  sent with. Its id is "<namespace>/<name>".
+                                maxLength: 64
+                                minLength: 1
+                                type: string
+                              subjectType:
+                                default: user
+                                description: SubjectType is the type the subject is
+                                  sent with.
+                                maxLength: 64
+                                minLength: 1
+                                type: string
+                              tokenSecretRef:
+                                description: |-
+                                  TokenSecretRef names a Secret key, in the crew's namespace, with a bearer token the
+                                  gateway presents to the policy decision point. Without it no credential is sent.
+                                properties:
+                                  key:
+                                    description: Key is the key in the Secret.
+                                    minLength: 1
+                                    type: string
+                                  name:
+                                    description: Name is the Secret's name.
+                                    minLength: 1
+                                    type: string
+                                required:
+                                - key
+                                - name
+                                type: object
+                              url:
+                                description: |-
+                                  URL is the policy decision point's access evaluation endpoint, such as
+                                  https://pdp.example.org/access/v1/evaluation. It must be https, and its host must be one
+                                  the install lists as a trusted policy decision point (the chart's
+                                  discussionGateway.askerPolicyHosts); any other host is refused and reported on the Crew
+                                  as Authentication=False, reason UntrustedPolicyHost.
+                                maxLength: 512
+                                pattern: ^https://[^/?#\s]+(/[^?#\s]*)?$
+                                type: string
+                            required:
+                            - url
+                            type: object
+                          issuerGroups:
+                            description: |-
+                              IssuerGroups admits a person whose asserted groups, as the sign-in provider sent them
+                              (with the door's group prefix), include at least one of these.
+                            items:
+                              maxLength: 256
+                              minLength: 1
+                              type: string
+                            maxItems: 32
+                            minItems: 1
+                            type: array
+                          kubernetesRBAC:
+                            description: |-
+                              KubernetesRBAC maps the person to a Kubernetes user name and groups and asks the API
+                              server with a SubjectAccessReview whether they may get this Crew. Use it for a crew only
+                              a cluster's administrators ask. It is the only kind that calls the Kubernetes API for the
+                              asker.
+                            type: object
+                        type: object
+                        x-kubernetes-validations:
+                        - message: set exactly one of kubernetesRBAC, connectedAccount,
+                            issuerGroups, anySignedIn, external
+                          rule: '(has(self.kubernetesRBAC) ? 1 : 0) + (has(self.connectedAccount)
+                            ? 1 : 0) + (has(self.issuerGroups) ? 1 : 0) + (has(self.anySignedIn)
+                            ? 1 : 0) + (has(self.external) ? 1 : 0) == 1'
+                      hashKeySecretRef:
+                        description: |-
+                          HashKeySecretRef names the Secret key, in the crew's namespace, that holds the install's
+                          hash key. The gateway uses it to turn a person's account id into the opaque principal id
+                          the bus carries, the same key in every door (the liaison's chart takes the same Secret).
+                          Required while serviceTokens is set; the installer creates the Secret.
+                        properties:
+                          key:
+                            default: hash-key
+                            description: Key is the key in the Secret that holds the
+                              hash key.
+                            type: string
+                          name:
+                            description: Name is the Secret's name.
+                            minLength: 1
+                            type: string
+                        required:
+                        - name
+                        type: object
+                      oidc:
+                        description: |-
+                          OIDC makes the gateway verify a person's OpenID Connect ID token against one issuer the
+                          installer brings (any OIDC provider; Dex is the reference one). The token's issuer,
+                          audience, signature and times are checked, and the person is the configured claims. Kubernetes
+                          never sees the person: the API server is not asked to trust this issuer, and a crew's own
+                          Kubernetes access stays its ServiceAccount. Needs hashKeySecretRef. Unset by default.
+                        properties:
+                          audience:
+                            description: |-
+                              Audience is the client id a token must have been issued for: its aud claim must hold it.
+                              A token for any other client of the same issuer is refused.
+                            maxLength: 256
+                            minLength: 1
+                            type: string
+                          caBundle:
+                            description: |-
+                              CABundle is PEM certificates that sign the issuer's TLS certificate, for an issuer with a
+                              private certificate authority. The system's roots are trusted as well.
+                            maxLength: 65536
+                            type: string
+                          groupsClaim:
+                            description: GroupsClaim is the claim that lists the person's
+                              groups. Empty means none.
+                            maxLength: 256
+                            type: string
+                          issuerURL:
+                            description: |-
+                              IssuerURL is the issuer's https URL, exactly as it is in the tokens' iss claim and in the
+                              issuer's discovery document.
+                            maxLength: 512
+                            pattern: ^https://[^\s/?#@]+(/[^\s?#]*)?$
+                            type: string
+                          usernameClaim:
+                            default: sub
+                            description: |-
+                              UsernameClaim is the claim that names the person. Choose one that never changes for a
+                              person: the person's conversations belong to its value. Empty means sub.
+                            maxLength: 256
+                            type: string
+                        required:
+                        - audience
+                        - issuerURL
+                        type: object
+                      serviceTokens:
+                        description: |-
+                          ServiceTokens are services whose acceptance of a person's own bearer token proves who
+                          that person is, so a chat app signed in to the service can ask the crew as that person.
+                          Empty by default: no service token is accepted. With more than one entry each needs
+                          audiences, so a token is only ever tried against the service it was issued for.
+                        items:
+                          description: |-
+                            ServiceTokenVerifier is one service that vouches for a person by accepting their own
+                            bearer token. The gateway tries the token against VerifyURL and reads the person's id from
+                            the token's payload; it never reads an identity from anything the caller says.
+                          properties:
+                            audiences:
+                              description: Audiences, when set, are the values the
+                                token's aud must have one of.
+                              items:
+                                type: string
+                              maxItems: 16
+                              type: array
+                            authorize:
+                              default: AnyAccepted
+                              description: |-
+                                Authorize says who the crew accepts: AnyAccepted lets every person the service accepts
+                                use the crew, Subjects only the listed ones.
+                              enum:
+                              - AnyAccepted
+                              - Subjects
+                              type: string
+                            maxCacheSeconds:
+                              default: 300
+                              description: |-
+                                MaxCacheSeconds bounds how long an accepted token is remembered, never beyond its own
+                                expiry. Empty means 300.
+                              format: int32
+                              maximum: 900
+                              minimum: 1
+                              type: integer
+                            name:
+                              description: |-
+                                Name is the issuer of the people this service vouches for, a DNS label. It appears in
+                                the principal, so it cannot change without changing every person's id.
+                              pattern: ^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$
+                              type: string
+                              x-kubernetes-validations:
+                              - message: kubernetes and oidc are the issuers of Kubernetes
+                                  tokens and OIDC tokens
+                                rule: self != 'kubernetes' && self != 'oidc'
+                            passToTools:
+                              default: false
+                              description: |-
+                                PassToTools lets the gateway keep the accepted token in memory for the turn, so a tool
+                                server registered with callerCredential Required can call the service as the person.
+                              type: boolean
+                            subjectClaim:
+                              description: |-
+                                SubjectClaim is the dotted path in the token's payload that names the person,
+                                for example upstream_claims.sub.
+                              maxLength: 256
+                              pattern: ^[A-Za-z0-9_]+(\.[A-Za-z0-9_]+)*$
+                              type: string
+                            subjects:
+                              description: Subjects are the raw account ids allowed
+                                when authorize is Subjects.
+                              items:
+                                type: string
+                              maxItems: 256
+                              type: array
+                            verifyMethod:
+                              default: McpInitialize
+                              description: 'VerifyMethod is how the token is tried:
+                                McpInitialize posts an MCP initialize request.'
+                              enum:
+                              - McpInitialize
+                              type: string
+                            verifyURL:
+                              description: VerifyURL is the service endpoint the token
+                                is tried against. https only.
+                              pattern: ^https://[^\s/]+(/\S*)?$
+                              type: string
+                          required:
+                          - name
+                          - subjectClaim
+                          - verifyURL
+                          type: object
+                          x-kubernetes-validations:
+                          - message: authorize Subjects needs at least one subject
+                            rule: self.authorize != 'Subjects' || (has(self.subjects)
+                              && size(self.subjects) > 0)
+                          - message: subjects are only used with authorize Subjects
+                            rule: self.authorize == 'Subjects' || !has(self.subjects)
+                              || size(self.subjects) == 0
+                        maxItems: 8
+                        type: array
+                        x-kubernetes-list-map-keys:
+                        - name
+                        x-kubernetes-list-type: map
+                      tokenAudiences:
+                        description: |-
+                          TokenAudiences are the audiences a token must be bound to, so a token minted for the
+                          API server alone is not accepted. Empty accepts the API server's own audience.
+                        items:
+                          type: string
+                        type: array
+                      tokenReview:
+                        default: true
+                        description: |-
+                          TokenReview makes the gateway check Kubernetes bearer tokens with a TokenReview and
+                          a SubjectAccessReview.
+                        type: boolean
+                      trustedHops:
+                        description: |-
+                          TrustedHops are doors in front of the crew that sign people in themselves, such as the
+                          crew liaison with its own sign-in. The gateway accepts the short signed assertion such a
+                          door makes of the person asking (user and groups, valid for one minute, for this crew
+                          only) and applies askers to that person. Empty by default: no assertion is accepted.
+                        items:
+                          description: |-
+                            TrustedHop is one door whose assertions of who is asking the gateway accepts. The door's
+                            private key stays with the door; the crew holds only the public half.
+                          properties:
+                            name:
+                              description: Name is the issuer the door signs as, a
+                                DNS label. The liaison signs as "liaison".
+                              pattern: ^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$
+                              type: string
+                            publicKeys:
+                              description: |-
+                                PublicKeys are the door's ECDSA P-256 public keys as PEM ("-----BEGIN PUBLIC KEY-----").
+                                List the old and the new key while a key rotates.
+                              items:
+                                maxLength: 512
+                                pattern: ^-----BEGIN PUBLIC KEY-----
+                                type: string
+                              maxItems: 4
+                              minItems: 1
+                              type: array
+                          required:
+                          - name
+                          - publicKeys
+                          type: object
+                        maxItems: 4
+                        type: array
+                        x-kubernetes-list-map-keys:
+                        - name
+                        x-kubernetes-list-type: map
+                    type: object
+                    x-kubernetes-validations:
+                    - message: serviceTokens needs hashKeySecretRef
+                      rule: '!has(self.serviceTokens) || size(self.serviceTokens)
+                        == 0 || has(self.hashKeySecretRef)'
+                    - message: oidc needs hashKeySecretRef
+                      rule: '!has(self.oidc) || has(self.hashKeySecretRef)'
+                    - message: 'trustedHops needs askers: the rule that decides who
+                        may ask'
+                      rule: '!has(self.trustedHops) || size(self.trustedHops) == 0
+                        || has(self.askers)'
+                    - message: 'askers needs trustedHops: the door that asserts who
+                        is asking'
+                      rule: '!has(self.askers) || (has(self.trustedHops) && size(self.trustedHops)
+                        > 0)'
+                    - message: askers other than kubernetesRBAC need hashKeySecretRef
+                      rule: '!has(self.askers) || has(self.askers.kubernetesRBAC)
+                        || has(self.hashKeySecretRef)'
+                    - message: with more than one serviceTokens entry each needs audiences
+                      rule: '!has(self.serviceTokens) || size(self.serviceTokens)
+                        < 2 || self.serviceTokens.all(t, has(t.audiences) && size(t.audiences)
+                        > 0)'
+                type: object
+              memory:
+                description: |-
+                  Memory is what the namespace remembers and for how long. Reserved: today each Crew's own
+                  spec.memory and spec.retention still decide.
+                properties:
+                  personScope:
+                    description: |-
+                      PersonScope lets the namespace keep facts about the people it talks to. Off unless the
+                      installer turns it on: Kubemoot keeps no data about a person by default.
+                    properties:
+                      enabled:
+                        default: false
+                        description: |-
+                          Enabled turns person memory on. False or absent keeps nothing about a person, and
+                          removes what was kept.
+                        type: boolean
+                      retention:
+                        default: 30d
+                        description: |-
+                          Retention is how long a fact about a person is kept after it was last written. A fact
+                          written again keeps its place for another window. It is a finite duration of at most 5y.
+                        minLength: 2
+                        pattern: ^(never|([1-9][0-9]*y)?([1-9][0-9]*w)?([1-9][0-9]*d)?([1-9][0-9]*h)?([1-9][0-9]*m)?([1-9][0-9]*s)?)$
+                        type: string
+                        x-kubernetes-validations:
+                        - message: person memory is kept for a finite time
+                          rule: self != 'never'
+                    type: object
+                  retention:
+                    description: |-
+                      Retention is how long the namespace's data is kept, in the form a Crew declares it
+                      today (spec.retention).
+                    properties:
+                      conversations:
+                        default: {}
+                        description: Conversations governs the earlier turns the crew
+                          keeps for follow-up questions.
+                        properties:
+                          window:
+                            default: 30d
+                            description: |-
+                              Window is how long a conversation is kept after its last turn; the oldest go first.
+                              never is not accepted: conversations are people's data and always age out.
+                            minLength: 2
+                            pattern: ^(never|([1-9][0-9]*y)?([1-9][0-9]*w)?([1-9][0-9]*d)?([1-9][0-9]*h)?([1-9][0-9]*m)?([1-9][0-9]*s)?)$
+                            type: string
+                        type: object
+                      memory:
+                        default: {}
+                        description: Memory governs the facts the crew learns.
+                        properties:
+                          purgeUnused:
+                            description: |-
+                              PurgeUnused removes a fact not written or recalled for this long. never keeps
+                              every fact until it is superseded, invalidated, evicted by the size cap, or deleted.
+                              Unset takes the crew-wide purgeUnused.
+                            minLength: 2
+                            pattern: ^(never|([1-9][0-9]*y)?([1-9][0-9]*w)?([1-9][0-9]*d)?([1-9][0-9]*h)?([1-9][0-9]*m)?([1-9][0-9]*s)?)$
+                            type: string
+                        type: object
+                      other:
+                        description: |-
+                          Other governs the crew's remaining NATS data: its discussion messages and the
+                          coordinators' logs. These streams also keep the size and age limits the install
+                          sets on them, so this can only shorten what the streams keep.
+                        properties:
+                          window:
+                            description: |-
+                              Window is how long a message of the crew is kept. Unset leaves the streams' own limits.
+                              never is not accepted.
+                            minLength: 2
+                            pattern: ^(never|([1-9][0-9]*y)?([1-9][0-9]*w)?([1-9][0-9]*d)?([1-9][0-9]*h)?([1-9][0-9]*m)?([1-9][0-9]*s)?)$
+                            type: string
+                        type: object
+                      purgeUnused:
+                        default: 90d
+                        description: |-
+                          PurgeUnused removes anything with no activity (written or recalled) for this long.
+                          It applies to conversations (their last turn is their activity) and to memory,
+                          unless memory sets its own.
+                        minLength: 2
+                        pattern: ^(never|([1-9][0-9]*y)?([1-9][0-9]*w)?([1-9][0-9]*d)?([1-9][0-9]*h)?([1-9][0-9]*m)?([1-9][0-9]*s)?)$
+                        type: string
+                      schedule:
+                        default: '@daily'
+                        description: |-
+                          Schedule is when the cleanup runs, in UTC: a cron expression of five fields, or @hourly,
+                          @daily, @weekly, @monthly, @yearly. The operator reports a duration finer than the
+                          interval between runs.
+                        type: string
+                    type: object
+                  scopes:
+                    description: |-
+                      Scopes are the scopes of memory kept at the namespace, apart from person memory, which
+                      is the personScope opt-in. Unset keeps both.
+                    items:
+                      description: MootMemoryScope names a scope of memory.
+                      enum:
+                      - moot
+                      - crew
+                      type: string
+                    maxItems: 2
+                    type: array
+                    x-kubernetes-list-type: set
+                type: object
+              store:
+                default: {}
+                description: Store is where the namespace's durable state lives. Reserved.
+                properties:
+                  backend:
+                    default: nats
+                    description: |-
+                      Backend is the store. nats is the try-out store: short history and recall by shared
+                      words. A database backend arrives with its implementation.
+                    enum:
+                    - nats
+                    type: string
+                  retainOnDelete:
+                    default: true
+                    description: |-
+                      RetainOnDelete keeps the stored data when the Moot is deleted. It is true by default:
+                      deleting a Moot, whether by mistake or by a GitOps prune, never erases what the
+                      namespace learned. Set it false to delete the data with the Moot.
+                    type: boolean
+                type: object
+            type: object
+          status:
+            description: MootStatus is what Kubemoot observes about the Moot.
+            properties:
+              conditions:
+                description: |-
+                  Conditions are the latest observations: Ready, and one for each section of the spec
+                  (Authentication, Store, Bus).
+                items:
+                  description: Condition contains details for one aspect of the current
+                    state of this API Resource.
+                  properties:
+                    lastTransitionTime:
+                      description: |-
+                        lastTransitionTime is the last time the condition transitioned from one status to another.
+                        This should be when the underlying condition changed.  If that is not known, then using the time when the API field changed is acceptable.
+                      format: date-time
+                      type: string
+                    message:
+                      description: |-
+                        message is a human readable message indicating details about the transition.
+                        This may be an empty string.
+                      maxLength: 32768
+                      type: string
+                    observedGeneration:
+                      description: |-
+                        observedGeneration represents the .metadata.generation that the condition was set based upon.
+                        For instance, if .metadata.generation is currently 12, but the .status.conditions[x].observedGeneration is 9, the condition is out of date
+                        with respect to the current state of the instance.
+                      format: int64
+                      minimum: 0
+                      type: integer
+                    reason:
+                      description: |-
+                        reason contains a programmatic identifier indicating the reason for the condition's last transition.
+                        Producers of specific condition types may define expected values and meanings for this field,
+                        and whether the values are considered a guaranteed API.
+                        The value should be a CamelCase string.
+                        This field may not be empty.
+                      maxLength: 1024
+                      minLength: 1
+                      pattern: ^[A-Za-z]([A-Za-z0-9_,:]*[A-Za-z0-9_])?$
+                      type: string
+                    status:
+                      description: status of the condition, one of True, False, Unknown.
+                      enum:
+                      - "True"
+                      - "False"
+                      - Unknown
+                      type: string
+                    type:
+                      description: type of condition in CamelCase or in foo.example.com/CamelCase.
+                      maxLength: 316
+                      pattern: ^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])$
+                      type: string
+                  required:
+                  - lastTransitionTime
+                  - message
+                  - reason
+                  - status
+                  - type
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - type
+                x-kubernetes-list-type: map
+              crews:
+                description: Crews lists the Crews in the namespace, by name.
+                items:
+                  description: MootCrewStatus is one Crew of the namespace.
+                  properties:
+                    lifetime:
+                      description: |-
+                        Lifetime is how long the Crew lives: standing, kept until someone deletes it. Every
+                        Crew is standing today.
+                      enum:
+                      - standing
+                      type: string
+                    name:
+                      description: Name is the Crew's name.
+                      type: string
+                  required:
+                  - lifetime
+                  - name
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - name
+                x-kubernetes-list-type: map
+              observedGeneration:
+                description: ObservedGeneration is the Moot generation the status
+                  describes.
+                format: int64
+                type: integer
+            type: object
+        type: object
+        x-kubernetes-validations:
+        - message: 'a Moot is named moot: a namespace holds at most one'
+          rule: self.metadata.name == 'moot'
+    served: true
+    storage: true
+    subresources:
+      status: {}
