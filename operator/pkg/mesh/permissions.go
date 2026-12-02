@@ -381,3 +381,33 @@ func BreakGlassPermissions(write bool) Permissions {
 		Subscribe: []string{">"},
 	}
 }
+
+// MootStoreInboxPrefix is the reply-subject prefix of a Moot's store. A crew name is a DNS label and
+// holds no underscore.
+const MootStoreInboxPrefix = "_INBOX._moot._store"
+
+// MootStorePermissions is the Moot store's user: it reads and writes the store's buckets, publishes to
+// its streams and reads them back with consumers, and purges the turns stream. It creates no stream
+// and no bucket (the operator made them all, see natsaccounts.EnsureMootStoreAssets) and names only
+// the crews it is minted for, so the credential is re-minted when the crew list changes.
+func MootStorePermissions(crews []string) Permissions {
+	pub := make([]string, 0, 64)
+	for _, kind := range bus.MootStoreKVKinds {
+		pub = append(pub, kvWatch(bus.MootStoreName(bus.MootStorePrefix, kind))...)
+		pub = append(pub, kvWrite(bus.MootStoreName(bus.MootStorePrefix, kind))...)
+	}
+	for _, kind := range []string{"turns", "audit"} {
+		pub = append(pub, bus.MootStoreSubject(kind), "$JS.API.STREAM.INFO."+bus.MootStoreStream(kind))
+		pub = append(pub, streamConsume(bus.MootStoreStream(kind))...)
+	}
+	pub = append(pub, "$JS.API.STREAM.PURGE."+bus.MootStoreStream("turns"))
+	for _, crew := range crews {
+		bucket := bus.MootStoreName(bus.MootStorePrefix, "cfact", crew)
+		fit := bus.MootStoreName(bus.MootStorePrefix, "fit", crew)
+		pub = append(pub, kvWatch(bucket)...)
+		pub = append(pub, kvWrite(bucket)...)
+		pub = append(pub, bus.MootStorePrefix+".fit."+crew+".>", "$JS.API.STREAM.INFO."+fit)
+		pub = append(pub, streamConsume(fit)...)
+	}
+	return Permissions{Publish: dedupe(pub), Subscribe: []string{MootStoreInboxPrefix + ".>"}}
+}

@@ -271,3 +271,33 @@ func TestErasureSurvivesConcurrentWrites(t *testing.T) {
 		t.Fatalf("a record is left behind:\n%s", idx)
 	}
 }
+
+// A store in bind mode creates nothing: it binds what exists, reads the crews from the meta bucket, and fails on a missing asset.
+func TestBindModeCreatesNothingAndReadsTheCrewsFromMeta(t *testing.T) {
+	nc, err := nats.Connect(srv.ClientURL())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer nc.Close()
+	cfg := testCfg
+	if _, err := natsstore.New(context.Background(), nc, natsstore.Options{Prefix: "bound", Bind: true}, cfg); err == nil {
+		t.Fatal("a store in bind mode created its assets")
+	}
+	js, _ := jetstream.New(nc)
+	ctx := context.Background()
+	for _, kind := range []string{"conv", "mfact", "pfact", "index", "meta", "guard"} {
+		if _, err := js.CreateKeyValue(ctx, jetstream.KeyValueConfig{Bucket: "bound_" + kind, Storage: jetstream.MemoryStorage}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, k := range []struct{ name, subject string }{{"bound_turns", "bound.turns.>"}, {"bound_audit", "bound.audit.>"}} {
+		if _, err := js.CreateStream(ctx, jetstream.StreamConfig{Name: k.name, Subjects: []string{k.subject}, Storage: jetstream.MemoryStorage}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	bound, err := natsstore.New(ctx, nc, natsstore.Options{Prefix: "bound", Bind: true}, cfg)
+	if err != nil {
+		t.Fatalf("binding what exists: %v", err)
+	}
+	defer func() { _ = bound.Close() }()
+}

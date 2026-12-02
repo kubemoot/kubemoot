@@ -763,16 +763,15 @@ mootStore:
   hashKey:
     existingSecret: ""
     key: hash-key
-  # The store's NATS credential: an existing Secret holding a user's .creds file under the key
-  # nats.creds. The store makes its own streams and buckets, so its user is one the installer
-  # issues, not one of the operator's per-component users. Empty connects without a credential,
-  # which only a server that runs without accounts accepts.
+  # The namespace of the Moot this store serves. The operator makes the store's streams and buckets in that
+  # namespace's NATS account and mints the store's credential, in the operator's namespace under the name
+  # nats.s.<namespace>; the store binds what the operator made and creates nothing. Required when enabled.
+  namespace: ""
   nats:
+    # Names a Secret holding a creds file under the key nats.creds, instead of the one the operator mints.
     credsSecret: ""
-    # The reply prefix of that user.
-    inboxPrefix: _INBOX
-    # JetStream replicas of the store's streams and buckets.
-    replicas: 1
+    # The reply prefix of the store's user.
+    inboxPrefix: _INBOX._moot._store
   # The ServiceAccounts that may call the store, and what each may touch. A caller not
   # listed here is refused whatever its token. component is agent-runtime (names its one
   # crew), gateway or operator.
