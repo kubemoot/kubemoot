@@ -87,4 +87,28 @@ class PrincipalTest {
         var again = Principal.fromJson(MAPPER.valueToTree(principal.toBusMetadata())).orElseThrow();
         assertEquals(principal, again);
     }
+
+    private static final String ASSERTION = "eyJhbGciOiJFUzI1NiJ9.eyJzdWIiOiJhYmMifQ.c2ln";
+
+    @Test
+    void theDoorsAssertionIsReadForwardedAndNeverShownInTheStringForm() throws IOException {
+        var principal = Principal.fromJson(json(
+                "{\"kind\":\"subscriber\",\"id\":\"abc\",\"assertion\":\"" + ASSERTION + "\"}")).orElseThrow();
+        assertEquals(ASSERTION, principal.assertion());
+        assertEquals(ASSERTION, principal.toBusMetadata().get("assertion"));
+        assertFalse(principal.toString().contains(ASSERTION), "a bearer proof stays out of logs");
+        assertEquals(principal, Principal.fromJson(MAPPER.valueToTree(principal.toBusMetadata())).orElseThrow());
+    }
+
+    @Test
+    void anAssertionThatIsNotATokenIsDroppedAndThePrincipalStaysUsable() throws IOException {
+        for (String bad : new String[] {"\"not a token\"", "\"a.b\"", "7", "null", "\"a.b.c d\"",
+            "\"" + "a".repeat(Principal.MAX_ASSERTION_CHARS) + ".b.c\""}) {
+            var principal = Principal.fromJson(json("{\"kind\":\"subscriber\",\"id\":\"abc\",\"assertion\":" + bad + "}"))
+                    .orElseThrow();
+            assertNull(principal.assertion(), bad);
+            assertFalse(principal.toBusMetadata().containsKey("assertion"));
+            assertEquals("abc", principal.id());
+        }
+    }
 }

@@ -107,8 +107,17 @@ class MootStoreMemoryIT {
         return new StoreCrewMemory(client, MAPPER, props);
     }
 
-    private static Principal person(String id, String name) {
-        return new Principal("oidc", "https://dex.example", id, name);
+    /** A verified person with the door's assertion, which the development store mints for the test. */
+    private static Principal person(String id, String name) throws Exception {
+        var req = HttpRequest.newBuilder(base.resolve("/dev/assertion?principal=" + id + "&conversation=conv-it")).GET().build();
+        HttpResponse<String> resp = HttpClient.newHttpClient().send(req, HttpResponse.BodyHandlers.ofString());
+        assertEquals(200, resp.statusCode());
+        return new Principal("oidc", "https://dex.example", id, name, resp.body());
+    }
+
+    /** The same person as the door left them when it signed no assertion. */
+    private static Principal unasserted(Principal p) {
+        return new Principal(p.kind(), p.issuer(), p.id(), p.displayName());
     }
 
     private static int post(String token, String path, String json) throws Exception {
@@ -165,6 +174,31 @@ class MootStoreMemoryIT {
         assertTrue(alpha.recallForContext("how should you answer?", person(BOB, "Bob Example")).contains("terse and direct"));
         assertFalse(alpha.recallForContext("how should you answer?", person(ALICE, ALICE_NAME)).contains("terse and direct"));
         assertFalse(alpha.recallForContext("how should you answer?", null).contains("terse and direct"));
+    }
+
+    /**
+     * The person scope belongs to the door's assertion, not to the runtime's word: a runtime that
+     * names a person with no assertion, or with another person's, is refused by the store itself.
+     */
+    @Test
+    void aRuntimeThatNamesAPersonWithoutTheDoorsAssertionIsRefusedByTheStore() throws Exception {
+        var alpha = memory("alpha", TOKEN_ALPHA, true);
+        assertEquals(1, alpha.persistDirectives("REMEMBER_PERSON: style | tone | likes diagrams", "agent", "t",
+                person(BOB, "Bob Example")));
+        assertEquals(0, alpha.persistDirectives("REMEMBER_PERSON: style | tone | forged", "agent", "t",
+                unasserted(person(BOB, "Bob Example"))), "no assertion, no person scope");
+        String scope = "{\"scope\":{\"scope\":\"person\",\"ref\":\"" + BOB + "\"},\"query\":{\"text\":\"x\"}}";
+        assertEquals(403, post(TOKEN_ALPHA, "/v1/memory/recall", scope), "the store refuses a bare person request");
+        String forged = person(ALICE, ALICE_NAME).assertion();
+        assertEquals(403, postWithAssertion(TOKEN_ALPHA, "/v1/memory/recall", scope, forged),
+                "alice's assertion opens alice's scope, not bob's");
+    }
+
+    private static int postWithAssertion(String token, String path, String json, String assertion) throws Exception {
+        var req = HttpRequest.newBuilder(base.resolve(path)).header("Authorization", "Bearer " + token)
+                .header(MootStoreClient.PERSON_ASSERTION_HEADER, assertion)
+                .header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofString(json)).build();
+        return HttpClient.newHttpClient().send(req, HttpResponse.BodyHandlers.ofString()).statusCode();
     }
 
     @Test
