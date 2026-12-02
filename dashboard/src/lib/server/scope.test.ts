@@ -249,7 +249,7 @@ describe('scoped', () => {
 			['>', false],
 			['kubemoot.quality.>', false],
 			['kubemoot.operator.>', false],
-			['$KV.kubemoot_crew_memory.>', false],
+			['$KV.kubemoot_scheduled.>', false],
 			['kubemoot.discuss', false]
 		])('subject filter %s -> %s', async (subject, allowed) => {
 			expect(await subjectFilterAllowed(subject)).toBe(allowed);

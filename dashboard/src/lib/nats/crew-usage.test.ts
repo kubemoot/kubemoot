@@ -5,8 +5,8 @@ const subjects = (n: number, each = 1) => Object.fromEntries(Array.from({ length
 
 describe('usageFromSubjects', () => {
 	it('counts messages and keys, and estimates bytes from the share of the stream', () => {
-		const u = usageFromSubjects('kubemoot_crew_memory', { subjects: subjects(4, 2), total: 4 }, 80, 8000);
-		expect(u).toMatchObject({ store: 'kubemoot_crew_memory', messages: 8, keys: 4, bytes: 800, bytesEstimated: true, capped: false });
+		const u = usageFromSubjects('kubemoot_scheduled', { subjects: subjects(4, 2), total: 4 }, 80, 8000);
+		expect(u).toMatchObject({ store: 'kubemoot_scheduled', messages: 8, keys: 4, bytes: 800, bytesEstimated: true, capped: false });
 	});
 
 	it('is empty for a crew with no subjects', () => {
@@ -60,6 +60,6 @@ describe('display', () => {
 	});
 
 	it('builds the subject filter of a KV key pattern', () => {
-		expect(kvSubjectFilter('kubemoot_crew_memory', 'team.pilot.>')).toBe('$KV.kubemoot_crew_memory.team.pilot.>');
+		expect(kvSubjectFilter('kubemoot_scheduled', 'team.pilot.>')).toBe('$KV.kubemoot_scheduled.team.pilot.>');
 	});
 });

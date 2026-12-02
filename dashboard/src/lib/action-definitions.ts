@@ -39,6 +39,7 @@ export const ACTIONS = {
 			: 'Ask: sends your question to the crew as you and starts a new conversation',
 	dismissNotice: 'Dismiss: closes this message; nothing is changed',
 	exportMemory: 'Export: downloads this crew\'s memory as an OMPI zip, one JSON file per fact with who learned it and when. Credential facts are left out.',
+	exportMootMemory: 'Export Moot: downloads the facts every crew of this Moot shares as an OMPI zip, one JSON file per fact. Credential facts are left out.',
 	exportMemoryEmpty: 'Nothing to export: this crew has not learned any facts yet'
 } as const;
 

@@ -114,9 +114,9 @@ export const PAGE_DEFINITIONS = {
 	'/crew-memory': {
 		title: 'Crew Memory',
 		menu: 'Memory',
-		term: 'Crew memory is what a crew has learned about its cluster and keeps between conversations.',
-		purpose: 'Read what a crew remembers and export it.',
-		notes: ['Facts belong to one crew, and the least recently used are dropped over time.']
+		term: 'Memory is what a Moot and its crews keep between conversations. It has three scopes: the Moot, the crew and the person.',
+		purpose: 'Read what the Moot, a crew and you remember, and export it.',
+		notes: ['Moot facts are shared by every crew and come from crews that retired. Crew facts belong to one crew. Person facts are yours alone. The least recently used are dropped over time.']
 	},
 	'/topology': {
 		title: 'Agent Topology',

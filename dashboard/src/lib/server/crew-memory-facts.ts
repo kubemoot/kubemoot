@@ -1,4 +1,12 @@
-// The facts of a crew's memory as the Crew memory page reads them, from the crew's door.
+// The facts of a crew's memory as the Crew memory page reads them, from the crew's door. A fact is
+// in exactly one of three scopes: the Moot's (shared by every crew), the crew's, or the person's.
+
+/** The scopes a fact can be in. */
+export type MemoryScope = 'moot' | 'crew' | 'person';
+
+function scopeOf(value: unknown): MemoryScope {
+	return value === 'moot' || value === 'person' ? value : 'crew';
+}
 
 /** The text of a field, or '' when it is not text. */
 function text(value: unknown): string {
@@ -11,9 +19,12 @@ export function toFact(namespace: string, crew: string, raw: unknown) {
 	const f = raw as Record<string, unknown>;
 	if (!text(f.topic) || !text(f.key)) return null;
 	const learnedAt = text(f.learnedAt);
+	const scope = scopeOf(f.scope);
 	return {
 		namespace,
-		crew,
+		// A fact of the Moot belongs to no one crew.
+		crew: scope === 'moot' ? '' : crew,
+		scope,
 		topic: text(f.topic),
 		key: text(f.key),
 		value: text(f.value),

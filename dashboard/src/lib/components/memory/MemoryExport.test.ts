@@ -49,4 +49,13 @@ describe('MemoryExport', () => {
 		expect(screen.getByRole('link', { name: 'Export' })).toBeTruthy();
 		expect(screen.queryByText(/The export holds/)).toBeNull();
 	});
+
+	it("exports the Moot's scope: a link that names no crew and its own file", async () => {
+		const fetchFn = answer(held);
+		render(MemoryExport, { scope, endpoint: '/api/export', hasFacts: true, memoryScope: 'moot', fetchFn });
+		const link = screen.getByRole('link', { name: 'Export Moot' });
+		expect(link.getAttribute('href')).toBe('/api/export?namespace=pilot&scope=moot');
+		expect(link.getAttribute('download')).toBe('pilot-moot-memory-ompi.zip');
+		await waitFor(() => expect(fetchFn).toHaveBeenCalledWith('/api/export?namespace=pilot&scope=moot&report=true'));
+	});
 });
