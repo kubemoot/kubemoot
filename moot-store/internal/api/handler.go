@@ -17,6 +17,7 @@ import (
 
 	"github.com/kubemoot/kubemoot/moot-store/internal/store"
 	"github.com/kubemoot/kubemoot/moot-store/internal/workload"
+	"github.com/kubemoot/kubemoot/operator/pkg/identity"
 )
 
 // MaxBody bounds a request body.
@@ -34,11 +35,25 @@ type Handler struct {
 	verifier workload.WorkloadVerifier
 	log      *slog.Logger
 	mux      *http.ServeMux
+	persons  *identity.PersonVerifier
+}
+
+// Option configures the handler.
+type Option func(*Handler)
+
+// WithPersonAssertions makes the handler accept an agent runtime's person-scope request only with
+// an assertion the Moot's door signed for that person, checked by v. Without it an agent runtime
+// gets no person scope at all: the store never takes a runtime's word for who a person is.
+func WithPersonAssertions(v *identity.PersonVerifier) Option {
+	return func(h *Handler) { h.persons = v }
 }
 
 // New builds the handler and registers every route.
-func New(s store.Store, v workload.WorkloadVerifier, log *slog.Logger) *Handler {
+func New(s store.Store, v workload.WorkloadVerifier, log *slog.Logger, opts ...Option) *Handler {
 	h := &Handler{store: s, verifier: v, log: log, mux: http.NewServeMux()}
+	for _, o := range opts {
+		o(h)
+	}
 	h.mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
 	h.mux.HandleFunc("GET /readyz", h.ready)
 	h.mux.HandleFunc("GET /v1/capabilities", h.capabilities)
@@ -150,6 +165,17 @@ type endpoint[Req, Resp any] struct {
 	path      string
 	authorize func(wl workload.Workload, req *Req) bool
 	call      func(ctx context.Context, req *Req) (*Resp, error)
+	// person names the person the request is for, "" when it is for none. An agent runtime's
+	// request that names one needs the door's assertion for that person.
+	person func(req *Req) string
+}
+
+// personOf is the person a request names, "" when the endpoint names none.
+func personOf[Req any](f func(*Req) string, req *Req) string {
+	if f == nil {
+		return ""
+	}
+	return f(req)
 }
 
 func register[Req, Resp any](h *Handler, e endpoint[Req, Resp]) {
@@ -162,7 +188,7 @@ func register[Req, Resp any](h *Handler, e endpoint[Req, Resp]) {
 		if !decode(w, r, &req) {
 			return
 		}
-		if !e.authorize(wl, &req) {
+		if !e.authorize(wl, &req) || !h.asserted(r, wl, personOf(e.person, &req)) {
 			h.refuse(w, r, wl)
 			return
 		}
@@ -178,4 +204,19 @@ func register[Req, Resp any](h *Handler, e endpoint[Req, Resp]) {
 // anyOf authorizes by operation alone, for operations that name no crew.
 func anyOf[Req any](op operation) func(workload.Workload, *Req) bool {
 	return func(wl workload.Workload, _ *Req) bool { return allowed(wl, op, "") }
+}
+
+// asserted reports whether a request that names a person (who) carries the door's assertion for
+// that person, when its caller is an agent runtime. The Moot-wide components (the gateway, the
+// operator) authenticate people themselves, so they need none. Without a verifier, or with a
+// missing, invalid or other person's assertion, the answer is no.
+func (h *Handler) asserted(r *http.Request, wl workload.Workload, who string) bool {
+	if who == "" || wl.Component != workload.AgentRuntime {
+		return true
+	}
+	if h.persons == nil {
+		return false
+	}
+	claims, err := h.persons.Verify(r.Header.Get(identity.PersonAssertionHeader))
+	return err == nil && claims.Principal == who
 }

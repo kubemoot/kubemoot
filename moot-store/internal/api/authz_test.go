@@ -37,6 +37,12 @@ func TestThePolicyMatrix(t *testing.T) {
 		{operator, opFitness, crewAlpha, true}, {operator, opPromote, crewBravo, true}, {operator, opReindex, "", true},
 		{operator, opAuditList, "", true}, {operator, opErase, "", true}, {operator, opConversation, "", false},
 		{operator, opWriteCrew, crewAlpha, false}, {operator, opRecallMoot, "", false}, {operator, opWriteMoot, "", false},
+		{agent, opExport, "", false}, {agent, opExportPerson, "", false}, {agent, opEraseScope, "", false},
+		{agent, opErasePerson, "", false},
+		{gateway, opExport, "", true}, {gateway, opExportPerson, "", true}, {gateway, opEraseScope, "", true},
+		{gateway, opErasePerson, "", true},
+		{operator, opExport, "", true}, {operator, opExportPerson, "", false}, {operator, opEraseScope, "", true},
+		{operator, opErasePerson, "", false},
 		{workload.Workload{Component: "stranger"}, opCapabilities, "", false},
 	}
 	for _, c := range cases {
@@ -56,6 +62,11 @@ func TestScopeSelectsTheOperation(t *testing.T) {
 		if writeOp(ref) != want[0] || recallOp(ref) != want[1] {
 			t.Errorf("%+v: %s %s", ref, writeOp(ref), recallOp(ref))
 		}
+	}
+	person, moot := store.ScopeRef{Scope: store.ScopePerson, Ref: "p"}, store.ScopeRef{Scope: store.ScopeMoot}
+	if exportOp(person) != opExportPerson || exportOp(moot) != opExport ||
+		eraseScopeOp(person) != opErasePerson || eraseScopeOp(moot) != opEraseScope {
+		t.Error("a person's export and erasure are the gateway's alone")
 	}
 	if crewOf(store.ScopeRef{Scope: store.ScopeCrew, Ref: "a"}) != "a" ||
 		crewOf(store.ScopeRef{Scope: store.ScopePerson, Ref: "a"}) != "" {

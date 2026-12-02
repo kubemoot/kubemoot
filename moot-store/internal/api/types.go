@@ -124,6 +124,18 @@ type promoteResponse struct {
 	Promoted int `json:"promoted"`
 }
 
+type exportRequest struct {
+	Scope scopeJSON `json:"scope"`
+}
+
+type exportResponse struct {
+	Facts []storedFactJSON `json:"facts"`
+}
+
+type eraseScopeRequest struct {
+	Scope scopeJSON `json:"scope"`
+}
+
 type unembeddedRequest struct {
 	Limit int `json:"limit"`
 }

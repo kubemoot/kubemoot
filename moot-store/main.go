@@ -26,6 +26,7 @@ import (
 	"github.com/kubemoot/kubemoot/moot-store/internal/sweep"
 	"github.com/kubemoot/kubemoot/moot-store/internal/version"
 	"github.com/kubemoot/kubemoot/moot-store/internal/workload"
+	"github.com/kubemoot/kubemoot/operator/pkg/identity"
 	"github.com/kubemoot/kubemoot/operator/pkg/natsconn"
 )
 
@@ -56,7 +57,26 @@ func run(log *slog.Logger) error {
 	go sweep.Run(ctx, s, cfg.SweepInterval, log)
 	log.Info("moot-store starting", "version", version.Version, "backend", cfg.Backend, "addr", cfg.Addr,
 		"people", cfg.Store.People, "semanticRecall", s.Capabilities().SemanticRecall)
-	return serve(ctx, cfg, api.New(s, verifier, log))
+	opts, err := personOptions(cfg, log)
+	if err != nil {
+		return err
+	}
+	return serve(ctx, cfg, api.New(s, verifier, log, opts...))
+}
+
+// personOptions turns the door's public keys into the check on an agent runtime's person scope.
+// With no key the store runs and refuses every runtime's person request: it never takes a
+// runtime's word for who a person is.
+func personOptions(cfg config.Settings, log *slog.Logger) ([]api.Option, error) {
+	if len(cfg.PersonKeys) == 0 {
+		log.Warn("no person assertion key: an agent runtime has no person scope")
+		return nil, nil
+	}
+	v, err := identity.NewPersonVerifier(cfg.PersonKeys, cfg.Namespace, nil)
+	if err != nil {
+		return nil, err
+	}
+	return []api.Option{api.WithPersonAssertions(v)}, nil
 }
 
 func openStore(ctx context.Context, cfg config.Settings) (store.Store, error) {

@@ -35,6 +35,10 @@ const (
 	opAuditList    operation = "audit.list"
 	opFitness      operation = "fitness"
 	opErase        operation = "erase"
+	opExport       operation = "memory.export"
+	opExportPerson operation = "memory.export.person"
+	opEraseScope   operation = "erase.scope"
+	opErasePerson  operation = "erase.scope.person"
 )
 
 // permissions is the whole policy: who may do what, and to whose records. A
@@ -60,6 +64,13 @@ var permissions = map[operation]map[workload.Component]access{
 	opAuditList:   {workload.Operator: anyTarget},
 	opFitness:     {workload.Operator: anyTarget},
 	opErase:       {workload.Gateway: anyTarget, workload.Operator: anyTarget},
+	// Export and scope erasure: the Moot's and a crew's by the Moot-wide components (an admin's
+	// request through the gateway, the operator at a crew's retirement), a person's only by the
+	// gateway, which has authenticated that person. An agent's runtime never exports or erases.
+	opExport:       {workload.Gateway: anyTarget, workload.Operator: anyTarget},
+	opExportPerson: {workload.Gateway: anyTarget},
+	opEraseScope:   {workload.Gateway: anyTarget, workload.Operator: anyTarget},
+	opErasePerson:  {workload.Gateway: anyTarget},
 }
 
 // allowed reports whether the workload may make the operation on the crew the
@@ -101,4 +112,19 @@ func crewOf(ref store.ScopeRef) string {
 		return ref.Ref
 	}
 	return ""
+}
+
+// exportOp and eraseScopeOp pick the row of an export or a scope erasure from its scope.
+func exportOp(ref store.ScopeRef) operation {
+	if ref.Scope == store.ScopePerson {
+		return opExportPerson
+	}
+	return opExport
+}
+
+func eraseScopeOp(ref store.ScopeRef) operation {
+	if ref.Scope == store.ScopePerson {
+		return opErasePerson
+	}
+	return opEraseScope
 }
