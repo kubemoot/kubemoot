@@ -283,7 +283,7 @@ describe('needs attention', () => {
 	it('names a model server that is down, with the page that explains it', () => {
 		const o = buildOverview(data({ modelServers: [server('rig0', { ready: false, phase: 'Failed', message: 'engine unreachable' })] as never }), NOW);
 		expect(o.attention).toEqual([
-			{ health: 'down', subject: 'Model server rig0', problem: 'engine unreachable', link: { path: '/modelservers/rig0', search: '?namespace=kubemoot' }, group: { noun: 'Model server', name: 'rig0', path: '/modelservers' } }
+			{ health: 'down', subject: 'Model server rig0 in kubemoot', problem: 'engine unreachable', link: { path: '/modelservers/rig0', search: '?namespace=kubemoot' }, group: { noun: 'Model server', name: 'rig0', path: '/modelservers' } }
 		]);
 	});
 
@@ -293,7 +293,7 @@ describe('needs attention', () => {
 			server('rig0', { ready: false, phase: 'Failed', message: 'engine unreachable' })
 		];
 		const o = buildOverview(data({ modelServers: servers as never }), NOW);
-		expect(o.attention.map((a) => a.subject)).toEqual(['Model server rig0']);
+		expect(o.attention.map((a) => a.subject)).toEqual(['Model server rig0 in kubemoot']);
 		expect(tile(o, 'modelservers').health).toBe('down');
 		const quiet = buildOverview(data({ modelServers: [servers[0]] as never }), NOW);
 		expect(quiet.attention).toEqual([]);
@@ -302,14 +302,24 @@ describe('needs attention', () => {
 
 	it('names a crew that is not Ready', () => {
 		const o = buildOverview(data({ crews: [{ metadata: meta('pilot', 'crew-pilot'), spec: {}, status: { ready: false, phase: 'Pending' } }] as never }), NOW);
-		expect(o.attention[0]).toMatchObject({ health: 'degraded', subject: 'Crew pilot', problem: 'Not Ready (Pending)', link: { path: '/crews/pilot', search: '?namespace=crew-pilot' } });
+		expect(o.attention[0]).toMatchObject({ health: 'degraded', subject: 'Crew pilot in crew-pilot', problem: 'Not Ready (Pending)', link: { path: '/crews/pilot', search: '?namespace=crew-pilot' } });
 	});
 
 	it('names an MCP server that is Ready with fewer replicas than it asks for', () => {
 		const mcp = [{ metadata: meta('k8s'), spec: { replicas: 2 }, status: { ready: true, availableReplicas: 0 } }];
 		const o = buildOverview(data({ mcpServers: mcp as never }), NOW);
 		expect(tile(o, 'mcpservers')).toMatchObject({ figure: '0/1', health: 'degraded' });
-		expect(o.attention[0]).toMatchObject({ subject: 'MCP server k8s', problem: 'Ready, but 0 of 2 replicas available' });
+		expect(o.attention[0]).toMatchObject({ subject: 'MCP server k8s in kubemoot', problem: 'Ready, but 0 of 2 replicas available' });
+	});
+
+	it('tells apart two MCP servers of one name in two namespaces', () => {
+		const short = (ns: string) => ({ metadata: meta('workspace-mcp', ns), spec: { replicas: 2 }, status: { ready: true, availableReplicas: 1 } });
+		const o = buildOverview(data({ mcpServers: [short('crew-a'), short('crew-b')] as never }), NOW);
+		const subjects = o.attention.flatMap((a) => (a.subject.startsWith('2 ') ? [] : [a.subject]));
+		const all = o.attention.map((a) => `${a.subject}|${a.problem}`).join(' / ');
+		expect(new Set(o.attention.map((a) => `${a.subject}|${a.problem}|${a.link.path}${a.link.search ?? ''}`)).size).toBe(o.attention.length);
+		expect(all.includes('crew-a') && all.includes('crew-b')).toBe(true);
+		expect(subjects.every((s) => /in crew-[ab]$/.test(s))).toBe(true);
 	});
 
 	it('leaves alone an MCP server that has all the replicas it asks for, or manages none', () => {
