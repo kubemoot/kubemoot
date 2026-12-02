@@ -1,0 +1,51 @@
+import { fireEvent, render, screen } from '@testing-library/svelte';
+import { describe, expect, it, vi } from 'vitest';
+import AllCallersBar from './AllCallersBar.svelte';
+
+function mount(reason: string | null = null) {
+	const onapply = vi.fn();
+	const onclear = vi.fn();
+	render(AllCallersBar, { props: { reason, onapply, onclear } });
+	return { onapply, onclear };
+}
+
+describe('the All callers control', () => {
+	it('offers All callers, and asks for a reason before it shows anything', async () => {
+		const { onapply } = mount();
+		await fireEvent.click(screen.getByRole('button', { name: 'All callers' }));
+		expect(screen.getByLabelText(/Reason/)).toBeTruthy();
+		expect(onapply).not.toHaveBeenCalled();
+	});
+
+	it('refuses an empty reason and a blank one, and does not apply', async () => {
+		const { onapply } = mount();
+		await fireEvent.click(screen.getByRole('button', { name: 'All callers' }));
+		await fireEvent.click(screen.getByRole('button', { name: 'Show all callers' }));
+		expect(screen.getByRole('alert').textContent).toContain('1 to 200');
+		await fireEvent.input(screen.getByLabelText(/Reason/), { target: { value: '   ' } });
+		await fireEvent.click(screen.getByRole('button', { name: 'Show all callers' }));
+		expect(onapply).not.toHaveBeenCalled();
+	});
+
+	it('applies the trimmed reason', async () => {
+		const { onapply } = mount();
+		await fireEvent.click(screen.getByRole('button', { name: 'All callers' }));
+		await fireEvent.input(screen.getByLabelText(/Reason/), { target: { value: '  checking a stuck run ' } });
+		await fireEvent.click(screen.getByRole('button', { name: 'Show all callers' }));
+		expect(onapply).toHaveBeenCalledWith('checking a stuck run');
+	});
+
+	it('cancels back to the offer', async () => {
+		mount();
+		await fireEvent.click(screen.getByRole('button', { name: 'All callers' }));
+		await fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+		expect(screen.getByRole('button', { name: 'All callers' })).toBeTruthy();
+	});
+
+	it('says what is shown and why while open, and goes back to mine', async () => {
+		const { onclear } = mount('checking a stuck run');
+		expect(screen.getByText(/Every caller's conversations. Reason: checking a stuck run/)).toBeTruthy();
+		await fireEvent.click(screen.getByRole('button', { name: 'Back to mine' }));
+		expect(onclear).toHaveBeenCalled();
+	});
+});

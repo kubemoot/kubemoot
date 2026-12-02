@@ -225,10 +225,10 @@ describe('starting a conversation', () => {
 		expect(container.textContent).not.toMatch(/kmctl|terminal/i);
 	});
 
-	it('asks which crew when none is selected', async () => {
+	it('says there is no crew to ask when none is chosen (a person who may read no Moot)', async () => {
 		render(Page);
 		await fireEvent.click(screen.getByRole('button', { name: '+ New' }));
-		expect(await screen.findByLabelText('Crew to ask')).toBeTruthy();
+		expect(await screen.findByText(/There is no crew to ask/)).toBeTruthy();
 	});
 
 	it('shows no ask field and no + New to a visitor who is not signed in', () => {
@@ -285,7 +285,7 @@ describe('a conversation with a follow-up', () => {
 });
 
 
-describe('View associated moot from a conversation of several turns', () => {
+describe('View discussion from a conversation of several turns', () => {
 	it('opens the latest turn\'s thread, with its subject so it can be read when it is not loaded', async () => {
 		const meta = { crew: 'demo', conversationId: 'c-link' };
 		const subject = (id: string) => `kubemoot.discuss.crew-demo.demo.general.${id}`;
@@ -298,7 +298,7 @@ describe('View associated moot from a conversation of several turns', () => {
 		await waitFor(() => expect(titles(container)).toEqual(['Quokka first question?']));
 		await fireEvent.click(container.querySelector('.card') as HTMLElement);
 		await fireEvent.click(screen.getByRole('button', { name: 'Conversation actions' }));
-		const href = screen.getByRole('menuitem', { name: 'View associated moot' }).getAttribute('href') ?? '';
+		const href = screen.getByRole('menuitem', { name: 'View discussion' }).getAttribute('href') ?? '';
 		const query = new URLSearchParams(href.split('?')[1]);
 		expect(query.get('thread')).toBe('t-l2');
 		expect(query.get('subject')).toBe(subject('t-l2'));
@@ -377,16 +377,6 @@ describe('the open conversation and the top-bar crew', () => {
 		const badges = [...container.querySelectorAll('.crew-badge')].map((b) => b.textContent?.trim());
 		expect(badges.length).toBeGreaterThan(3);
 		expect(badges.every((b) => b === 'Demo')).toBe(true);
-	});
-
-	it('does not change the top-bar crew when a new conversation is started with a crew chosen on the page', async () => {
-		namespace.set('');
-		setPage('/dashboard/conversations', { user: { username: 'alice' } });
-		render(Page);
-		await fireEvent.click(screen.getByRole('button', { name: '+ New' }));
-		await fireEvent.change(await screen.findByLabelText('Crew to ask'), { target: { value: 'crew-demo' } });
-		expect(await screen.findByText('New conversation with Demo')).toBeTruthy();
-		expect(get(namespace)).toBe('');
 	});
 });
 

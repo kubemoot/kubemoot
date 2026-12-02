@@ -19,6 +19,14 @@ describe('fetchConversationState', () => {
 		expect((fetchFn as unknown as ReturnType<typeof vi.fn>).mock.calls[0][0]).toBe('/api/gateway/ns/pilot/c-1/state');
 	});
 
+	it("passes the person's access reason on only for another caller's conversation", async () => {
+		const fetchFn = vi.fn(async () => json(state([])));
+		await fetchConversationState(fetchFn, scope, 'c-1', 'checking a stuck run');
+		expect(fetchFn).toHaveBeenLastCalledWith('/api/gateway/ns/pilot/c-1/state', { headers: { 'Kubemoot-Access-Reason': 'checking a stuck run' } });
+		await fetchConversationState(fetchFn, scope, 'c-1');
+		expect(fetchFn).toHaveBeenLastCalledWith('/api/gateway/ns/pilot/c-1/state', undefined);
+	});
+
 	it('is null for a refusal, a body that is not a state, and a failed call', async () => {
 		expect(await fetchConversationState(async () => json({ error: 'no' }, 404), scope, 'c-1')).toBeNull();
 		expect(await fetchConversationState(async () => json({ hello: 1 }), scope, 'c-1')).toBeNull();

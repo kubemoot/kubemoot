@@ -12,18 +12,19 @@
 		forgetThreads,
 		loadThreadBySubject,
 		showChatDetails,
-		namespace,
+		selectedScope as chosenScope,
+		mootDirectory,
+		refreshTrigger,
 		hasOlder,
 		loadOlder
 	} from '#lib/stores/index.js';
 	import { tryCrewScope, type CrewScope } from '#lib/crewScope.js';
-	import { crewEntry, crewLabel, crewTooltip, pickerLabel } from '#lib/crew-display-name.js';
+	import { crewLabel, crewTooltip } from '#lib/crew-display-name.js';
 	import { chatAsText, chatTurns, crewThreads, detailsLine } from '#lib/chat-view.js';
 	import { groupConversations, onBus, withPending, type Conversation, type PendingAsk } from '#lib/conversation-group.js';
 	import { threadStartedAt } from '#lib/stores/discussions.js';
 	import { openRef, withOpen } from '#lib/conversation-url.js';
-	import { mineScopesFor } from '#lib/list-scope.js';
-	import { formatTimestamp } from '#lib/discussion-timing.js';
+		import { formatTimestamp } from '#lib/discussion-timing.js';
 	import { ConversationDownload, CopyIcon, HoverActions } from '#lib/components/common/index.js';
 	import { copyText } from '#lib/clipboard.js';
 	import { rowActions } from '#lib/row-actions.js';
@@ -36,9 +37,10 @@
 	import { fetchConversationState, isActive, queuedQuestions, runFromState, statusFromState, waitingText } from '#lib/conversation-state.js';
 	import type { ConversationState } from '#lib/types/bus.js';
 	import { page } from '$app/state';
-	import { AskBox, ConversationActions, OutsideFilterNote, ThreadDeleteDialog, ErasureReport as ErasureReportPanel, FilterBar } from '#lib/components/conversations/index.js';
+	import { AllCallersBar, AskBox, ConversationActions, OutsideFilterNote, ThreadDeleteDialog, ErasureReport as ErasureReportPanel, FilterBar } from '#lib/components/conversations/index.js';
 	import type { Live } from '#lib/components/conversations/AskBox.svelte';
-	import { listMine } from '#lib/ask-client.js';
+	import { AskRefused } from '#lib/ask-client.js';
+	import { fetchTurns, isNameless, listDoorConversations, withListed, type DoorConversation, type TurnView } from '#lib/door-conversations.js';
 	import {
 		firstHit,
 		highlight,
@@ -51,11 +53,11 @@
 
 	marked.setOptions({ breaks: true, gfm: true });
 
-	// The crew picker is the top-bar "Crew:" selector, the same one the Moot uses.
-	const selectedScope = $derived<CrewScope | null>(
-		$namespace === '' ? null : tryCrewScope($namespace, crewEntry($crewDirectory, $namespace)?.crew)
-	);
+	// The crew is the top-bar "Crew:" selector's, within the Moot chosen beside it.
+	const selectedScope = $derived<CrewScope | null>($chosenScope);
 	const signedIn = $derived(!!page.data.user);
+	// The person may list every caller's conversations in this namespace (the door checks the right on each call).
+	const mayListAll = $derived(signedIn && !!$mootDirectory.find((m) => m.namespace === selectedScope?.namespace)?.canListAll);
 
 	// The filters and the search live in the URL query, so a link reproduces the view; a link with
 	// none opens on the filter this viewer last chose.
@@ -64,25 +66,55 @@
 	const filter = $derived(listFilter.filter);
 	const setFilter = listFilter.set;
 
-	// The conversations the signed-in person started, listed by each crew's gateway with their own
-	// token: the selected crew, or every crew when none is selected. A crew the person may not use
-	// lists nothing.
-	let mine = $state<Set<string> | null>(null);
-	let mineError = $state('');
+	// The conversations the crew's door lists for the signed-in person: their own, each with its
+	// first question (what kmctl shows), and with a reason every caller's. The live feed shows only
+	// what happens while the page is open, so this list is what names the conversations that began
+	// before. A refusal of the door is shown in its words and never turned into an empty list.
+	let ownList = $state<DoorConversation[]>([]);
+	let allList = $state<DoorConversation[]>([]);
+	let listError = $state('');
+	let listVersion = $state(0);
+	// The cross-person view, asked for one crew with a reason; it is open only for that crew, so
+	// choosing another crew never sends the reason along.
+	let allAsked = $state<{ scope: string; reason: string } | null>(null);
+	const scopeKey = $derived(selectedScope ? `${selectedScope.namespace}/${selectedScope.crew}` : '');
+	/** The reason the cross-person view is open with, or null while the list shows only the person's own. */
+	const allReason = $derived(allAsked && allAsked.scope === scopeKey && mayListAll ? allAsked.reason : null);
+	let loadedList = 0;
 
-	async function loadMine(scopes: CrewScope[]) {
-		mine = null;
-		mineError = '';
-		if (!signedIn || scopes.length === 0) return;
-		const found = await listMine(fetch, scopes);
-		mine = found.ids;
-		mineError = found.error;
+	const mine = $derived<Set<string> | null>(signedIn && selectedScope ? new Set(ownList.map((c) => c.conversationId)) : null);
+	const listed = $derived(allReason === null ? ownList : allList);
+	const ownerOf = $derived(new Map(listed.flatMap((c) => (c.owner ? [[c.conversationId, c.owner] as const] : []))));
+
+	function refusalText(reason: unknown): string {
+		return reason instanceof AskRefused ? reason.message : 'Could not list the conversations.';
 	}
 
-	const mineScopes = $derived(mineScopesFor(selectedScope, $crewDirectory));
+	async function readLists(scope: CrewScope, reason: string | null, run: number) {
+		const [own, all] = await Promise.allSettled([
+			listDoorConversations(fetch, scope),
+			reason === null ? Promise.resolve<DoorConversation[]>([]) : listDoorConversations(fetch, scope, { reason })
+		]);
+		if (run !== loadedList) return;
+		ownList = own.status === 'fulfilled' ? own.value : [];
+		allList = all.status === 'fulfilled' ? all.value : [];
+		const refused = [own, all].find((r) => r.status === 'rejected');
+		listError = refused?.status === 'rejected' ? refusalText(refused.reason) : '';
+	}
 
 	$effect(() => {
-		void loadMine(mineScopes);
+		$refreshTrigger;
+		listVersion;
+		const scope = selectedScope;
+		const reason = allReason;
+		const run = ++loadedList;
+		if (!signedIn || !scope) {
+			ownList = [];
+			allList = [];
+			listError = '';
+			return;
+		}
+		void readLists(scope, reason, run);
 	});
 
 	// One entry per conversation: a follow-up is a new thread under the same conversation id.
@@ -91,7 +123,8 @@
 	// A question the crew has just taken is listed at once, from what the page knows, until the bus
 	// shows its thread.
 	let asks = $state<PendingAsk[]>([]);
-	const conversations = $derived(groupConversations(withPending($sortedThreads, asks)));
+	let turnsRead = $state<Map<string, readonly TurnView[]>>(new Map());
+	const conversations = $derived(groupConversations(withListed(withPending($sortedThreads, asks), listed, selectedScope, turnsRead)));
 
 	// The gateway's own stream feeds the stand-in its answer and state; a stand-in the bus now shows is dropped.
 	$effect(() => {
@@ -104,7 +137,7 @@
 	});
 	const chats = $derived(
 		crewThreads(conversations, selectedScope)
-			.filter((t) => chatTurns(t.messages).length > 0)
+			.filter((t) => chatTurns(t.messages).length > 0 && !isNameless(t))
 			.filter((t) => matchesFilter(t, filter, mine))
 	);
 
@@ -144,7 +177,6 @@
 
 	function showAll() {
 		setFilter(NO_FILTER);
-		namespace.reset();
 	}
 
 	function showInUrl(item: { conversationId?: string; threadId: string } | null) {
@@ -184,14 +216,11 @@
 			asks = [...asks.filter((a) => a.conversationId !== id || a.question !== question), fresh];
 		}
 		askedId = id;
+		listVersion++;
 	}
 
-	// The crew a new conversation goes to: the top-bar selection, or one chosen here when the
-	// selector shows all crews. Choosing here never changes the selector.
-	let chosenNamespace = $state('');
-	const newScope = $derived<CrewScope | null>(
-		selectedScope ?? (chosenNamespace === '' ? null : tryCrewScope(chosenNamespace, crewEntry($crewDirectory, chosenNamespace)?.crew))
-	);
+	// The crew a new conversation goes to: the one chosen in the top bar.
+	const newScope = $derived<CrewScope | null>(selectedScope);
 
 	function startNew() {
 		selectedThreadId = null;
@@ -217,16 +246,13 @@
 		openConversation(item);
 	}
 
-	function pickCrew(event: Event) {
-		chosenNamespace = (event.currentTarget as HTMLSelectElement).value;
-	}
-
 	// A deleted conversation leaves the list at once. When it was the open one, the page says what was removed.
 	let erasure = $state<{ report: ErasureReport; question: string } | null>(null);
 
 	function deleted(report: ErasureReport, item: Conversation | undefined = selected) {
 		const wasOpen = !!item && item === selected;
 		forgetThreads([...(report.threads ?? []), ...(item?.threadIds ?? [])]);
+		listVersion++;
 		asks = asks.filter((a) => a.conversationId !== report.conversationId);
 		if (!wasOpen) return;
 		erasure = { report, question: item ? conversationTitle(item) : '' };
@@ -270,10 +296,8 @@
 		setTimeout(() => (copiedConversation = false), 2000);
 	}
 
-	const noConversations = $derived(
-		emptyBecauseOfFilter(filter, 'conversations') ??
-			(selectedScope ? 'No conversations with this crew yet.' : 'No conversations yet.')
-	);
+	// What an empty list says is the truth: a filter, a refusal of the door (shown above the list), or nothing yet.
+	const noConversations = $derived(emptyBecauseOfFilter(filter, 'conversations') ?? (listError ? '' : 'No conversations yet.'));
 
 	// Where the open conversation stands, read from the crew's gateway: it covers a conversation
 	// running elsewhere and a question still waiting in the queue, which the messages here cannot.
@@ -284,6 +308,11 @@
 	const convState = $derived(read && read.id === selectedConversationId ? read.state : null);
 	const run = $derived(convState ? runFromState(convState) : runState(selected));
 
+	/** The reason to give when the open conversation is another caller's: only the cross-person view reads one. */
+	function reasonFor(id: string): string | undefined {
+		return allReason !== null && !mine?.has(id) ? allReason : undefined;
+	}
+
 	const stateKey = $derived(`${selectedConversationId ?? ''}|${selected?.messages.length ?? 0}|${stateTick}`);
 
 	$effect(() => {
@@ -293,7 +322,7 @@
 		let cancelled = false;
 		let timer: ReturnType<typeof setTimeout> | undefined;
 		const poll = async () => {
-			const state = await fetchConversationState(fetch, scope, id);
+			const state = await fetchConversationState(fetch, scope, id, reasonFor(id));
 			if (cancelled) return;
 			read = { id, state };
 			if (isActive(state)) timer = setTimeout(() => void poll(), 4000);
@@ -315,6 +344,24 @@
 		return run.queuedOnly ? '' : 'The crew is working on an answer...';
 	});
 
+	// The turns of the open conversation come from the door: the live feed holds only what happened
+	// while the page was open. They are read again when the crew's state says a turn finished.
+	const finishedTurns = $derived(convState?.turns.filter((t) => t.state === 'finished' || t.state === 'stopped').length ?? 0);
+	$effect(() => {
+		const scope = selectedScopeOfThread;
+		const id = selectedConversationId;
+		finishedTurns;
+		if (!signedIn || !scope || !id || !listed.some((c) => c.conversationId === id)) return;
+		let cancelled = false;
+		void fetchTurns(fetch, scope, id, reasonFor(id)).then((turns) => {
+			if (cancelled || !turns) return;
+			turnsRead = new Map(untrack(() => turnsRead)).set(id, turns);
+		});
+		return () => {
+			cancelled = true;
+		};
+	});
+
 	onMount(() => {
 		initDiscussions();
 	});
@@ -322,17 +369,20 @@
 
 <ListDetailLayout route="/conversations" detailOpen={!!selected || starting || !!live || !!erasure}>
 	{#snippet list()}
-		<FilterBar {filter} {signedIn} loaded={$sortedThreads.length} hasOlder={$hasOlder} onchange={setFilter} onloadolder={() => void loadOlder()} error={mineError}>
+		<FilterBar {filter} {signedIn} loaded={$sortedThreads.length} hasOlder={$hasOlder} onchange={setFilter} onloadolder={() => void loadOlder()} error={listError}>
 			{#snippet trailing()}
 				{#if signedIn}
 					<button type="button" class="new-btn" onclick={startNew}>+ New</button>
 				{/if}
 			{/snippet}
 		</FilterBar>
+		{#if mayListAll}
+			<AllCallersBar reason={allReason} onapply={(reason) => (allAsked = { scope: scopeKey, reason })} onclear={() => (allAsked = null)} />
+		{/if}
 		{#if selectedScope && tickedIds.length > 0}
 			<div class="download-row"><ConversationDownload scope={selectedScope} ids={tickedIds} endpoint={exportEndpoint} /></div>
 		{/if}
-		{#if chats.length === 0}
+		{#if chats.length === 0 && noConversations}
 			<p class="hint">{noConversations}</p>
 		{/if}
 		{#each chats as t (t.threadId)}
@@ -354,7 +404,8 @@
 				{/snippet}
 				{#each highlight(filter.q ? snippet(firstHit(t, filter.q) ?? conversationTitle(t), filter.q) : conversationTitle(t), filter.q) as piece, i (i)}{#if piece.hit}<mark>{piece.text}</mark>{:else}{piece.text}{/if}{/each}
 				{#snippet foot()}
-					<span></span>
+					{@const owner = ownerOf.get(threadConversationId(t) ?? '')}
+					{#if owner}<span class="owner">Owner {owner}</span>{:else}<span></span>{/if}
 					<span title={threadStartedAt(t)}>{formatTimestamp(threadStartedAt(t))}</span>
 				{/snippet}
 			</ListCard>
@@ -369,6 +420,7 @@
 					<CrewBadge label={crewLabel($crewDirectory, selected.namespace, selected.crew)} title={crewTooltip($crewDirectory, selected.namespace, selected.crew)} />
 				{/if}
 				<ThreadStatus status={shownStatus(selected)} />
+				{#if ownerOf.get(selectedConversationId ?? '')}<span class="owner">Owner {ownerOf.get(selectedConversationId ?? '')}</span>{/if}
 				{#snippet actions()}
 					<button class="action-btn" use:tooltip={ACTIONS.copyConversation} onclick={copyConversation} aria-label="Copy conversation"><CopyIcon done={copiedConversation} /></button>
 					<ConversationActions
@@ -381,7 +433,7 @@
 						showDetails={$showChatDetails}
 						ontoggledetails={() => showChatDetails.toggle()}
 						{downloadHref}
-						discussionHref={resolve('/moot') + mootQuery({ threadId: selected.latestThreadId, subject: selected.latestSubject })}
+						discussionHref={resolve('/discussions') + mootQuery({ threadId: selected.latestThreadId, subject: selected.latestSubject })}
 						ondeleted={deleted}
 					/>
 				{/snippet}
@@ -440,11 +492,7 @@
 				{:else}
 					<div class="empty-state">
 						{#if starting && !newScope}
-							<p>Which crew do you want to ask?</p>
-							<select onchange={pickCrew} aria-label="Crew to ask">
-								<option value="">Choose a crew</option>
-								{#each $crewDirectory as entry (`${entry.namespace}/${entry.crew}`)}<option value={entry.namespace}>{pickerLabel(entry, $crewDirectory)}</option>{/each}
-							</select>
+							<p>There is no crew to ask. Choose a Moot and a crew in the top bar.</p>
 						{:else if starting && newScope}
 							<p>New conversation with {crewLabel($crewDirectory, newScope.namespace, newScope.crew)}</p>
 						{:else}
@@ -488,6 +536,7 @@
 	.stopped { color: var(--color-text-muted); font-size: 0.85rem; }
 	.stopped strong { color: var(--color-text); font-weight: 600; margin-right: 0.35rem; }
 	.hint { color: var(--color-text-muted); font-size: 0.85rem; }
+	.owner { color: var(--color-text-muted); font-size: 0.7rem; font-family: var(--font-mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 	.new-btn {
 		background: none; border: 1px solid var(--color-border); border-radius: 0.3rem; padding: 0.25rem 0.55rem;
 		cursor: pointer; color: var(--color-text); font-size: 0.8rem; white-space: nowrap;
@@ -499,11 +548,7 @@
 	.conversation { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 	.chat-timeline { flex: 1; overflow-y: auto; padding: 1rem 0 0.25rem; display: flex; flex-direction: column; gap: 0.75rem; }
 	.empty-state { margin: auto; color: var(--color-text-muted); display: flex; flex-direction: column; align-items: center; gap: 0.5rem; }
-	.empty-state select {
-		padding: 0.3rem 0.5rem; border-radius: 0.3rem; border: 1px solid var(--color-border);
-		background: var(--color-bg-secondary); color: var(--color-text); max-width: 24rem;
-	}
-	/* The icon bar floats over the bubble's top edge, so it never covers the text. */
+		/* The icon bar floats over the bubble's top edge, so it never covers the text. */
 	.bubble { --hover-actions-top: -0.9rem; --hover-actions-right: 0.6rem; position: relative; border-radius: 0.6rem; padding: 0.6rem 0.9rem; border: 1px solid var(--color-border); min-width: 0; overflow-wrap: anywhere; }
 	.bubble.you { align-self: flex-end; max-width: 75%; background: var(--color-bg-tertiary); }
 	.bubble.crew { align-self: flex-start; max-width: 90%; background: var(--color-bg-secondary); }

@@ -6,3 +6,4 @@ export { default as ErasureReport } from './ErasureReport.svelte';
 export { default as ConversationDeleteDialog } from './ConversationDeleteDialog.svelte';
 export { default as OutsideFilterNote } from './OutsideFilterNote.svelte';
 export { default as ThreadDeleteDialog } from './ThreadDeleteDialog.svelte';
+export { default as AllCallersBar } from './AllCallersBar.svelte';
