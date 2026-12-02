@@ -41,7 +41,7 @@ The bootstrap job removes the legacy `kubemoot_pinned_threads` bucket if it exis
 
 ## Upgrading
 
-A crew's retention policy takes effect on upgrade. A crew that declared nothing takes the schema defaults for its conversations and messages. Memory is the exception: it moved to the Moot store in 0.98, which applies its own settings (`factTTL`, `personFactRetention`), and the earlier `kubemoot_crew_memory_<crew>` buckets are not migrated. A crew starts with empty memory in the store.
+A crew's retention policy takes effect on upgrade. A crew that declared nothing takes the schema defaults for its conversations and messages. Memory is the exception: it lives in the Moot store, which applies its own settings (`factTTL`, `personFactRetention`). A crew's `personScope` switch only controls whether that crew recalls and writes person memory. Turning it off deletes nothing: a person's facts go when the store's `people` switch is off (the next sweep) or when the person erases them.
 
 ## Seeing what the cleanup did
 
