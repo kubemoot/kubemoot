@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildOverview, STUCK_AFTER_MS, type OverviewData, type Tile } from './overview-model';
+import { buildOverview, hiddenTilesLine, withoutRefused, STUCK_AFTER_MS, type OverviewData, type Tile } from './overview-model';
 import type { NatsStatus, StoreStatus } from './nats/status';
 
 const NOW = Date.parse('2026-11-22T18:00:00Z');
@@ -342,7 +342,7 @@ describe('needs attention', () => {
 		const threads = [thread('old', 'open', ago(STUCK_AFTER_MS + 26 * HOUR)), thread('fresh', 'open', ago(5 * 60_000)), thread('done', 'synthesized', ago(30 * HOUR))];
 		const o = buildOverview(data({ threads: threads as never }), NOW);
 		expect(o.attention).toHaveLength(1);
-		expect(o.attention[0]).toMatchObject({ health: 'degraded', subject: 'Discussion "What are the two GPU temperatures?"', link: { path: '/moot', search: '?thread=old' } });
+		expect(o.attention[0]).toMatchObject({ health: 'degraded', subject: 'Discussion "What are the two GPU temperatures?"', link: { path: '/discussions', search: '?thread=old' } });
 		expect(o.attention[0].problem).toMatch(/^Open, no message for (1 day|27 hours)/);
 	});
 
@@ -469,5 +469,37 @@ describe('NATS', () => {
 		const o = buildOverview(data({ nats: status([], false) }), NOW);
 		expect(tile(o, 'nats')).toMatchObject({ health: 'down', figure: 'Down', line: 'dial tcp: no route to host' });
 		expect(o.attention[0]).toMatchObject({ health: 'down', subject: 'NATS' });
+	});
+});
+
+describe('an account that may read only some of the Overview', () => {
+	const tiles = () => buildOverview({ ...empty, operator: null, componentStatuses: null, nodes: null, modelServers: null, nats: undefined }, NOW).tiles;
+	const keys = (list: Tile[]) => list.map((t) => t.key);
+
+	it('drops the tiles of the sources it was refused and names them once', () => {
+		const out = withoutRefused(tiles(), new Set(['componentStatuses', 'operator', 'nodes', 'modelServers']));
+		expect(keys(out.tiles)).not.toContain('nodes');
+		expect(keys(out.tiles)).not.toContain('accelerators');
+		expect(keys(out.tiles)).not.toContain('operator');
+		expect(keys(out.tiles)).not.toContain('modelservers');
+		expect(keys(out.tiles)).toContain('crews');
+		expect(out.hidden).toEqual(['Operator', 'Nodes', 'Accelerators', 'Model servers']);
+	});
+
+	it('keeps the operator tile when only one of its two sources was refused', () => {
+		const out = withoutRefused(tiles(), new Set(['operator']));
+		expect(keys(out.tiles)).toContain('operator');
+		expect(out.hidden).toEqual([]);
+	});
+
+	it('keeps the tile of a source that failed for another reason, which says Unavailable', () => {
+		const out = withoutRefused(tiles(), new Set());
+		expect(keys(out.tiles)).toContain('nodes');
+		expect(out.hidden).toEqual([]);
+	});
+
+	it('writes one plain line, and none when nothing is hidden', () => {
+		expect(hiddenTilesLine(['Nodes', 'Models'])).toBe('Not shown, because your account may not read them: Nodes, Models.');
+		expect(hiddenTilesLine([])).toBe('');
 	});
 });

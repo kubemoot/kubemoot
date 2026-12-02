@@ -7,7 +7,7 @@
 	import OverviewTile from '#lib/components/overview/OverviewTile.svelte';
 	import NeedsAttention from '#lib/components/overview/NeedsAttention.svelte';
 	import { overviewNamespace } from '#lib/overview-counts.js';
-	import { buildOverview, type OverviewData } from '#lib/overview-model.js';
+	import { buildOverview, hiddenTilesLine, withoutRefused, type OverviewData } from '#lib/overview-model.js';
 	import { fetchAcceleratorUse } from '#lib/client/accelerator-data.js';
 	import type { NatsStatus } from '#lib/nats/status.js';
 
@@ -33,9 +33,14 @@
 		threads: undefined
 	});
 
-	async function read<T>(url: string, pick: (body: never) => T): Promise<T | null> {
+	// The sources this account was refused (401 or 403): their tiles are not shown, and one line says so.
+	let refused = $state<Set<keyof OverviewData>>(new Set());
+	let refusedNow = new Set<keyof OverviewData>();
+
+	async function read<T>(url: string, pick: (body: never) => T, source: keyof OverviewData): Promise<T | null> {
 		try {
 			const r = await fetch(url);
+			if (r.status === 401 || r.status === 403) refusedNow.add(source);
 			if (!r.ok) throw new Error(`HTTP ${r.status}`);
 			return pick((await r.json()) as never);
 		} catch {
@@ -50,29 +55,31 @@
 	}
 
 	async function readNats(): Promise<NatsStatus | null> {
-		return read(resolve('/api/nats/status'), (body: NatsStatus) => body);
+		return read(resolve('/api/nats/status'), (body: NatsStatus) => body, 'nats');
 	}
 
 	async function refresh(ns: string) {
+		refusedNow = new Set();
 		const own = (plural: string) => listUrl(plural, overviewNamespace(plural, ns));
 		const [componentStatuses, operator, nodes, usage, acceleratorUse, crews, modelServers, models, embeddingModels, mcpServers, mcpGateways, ragSources, agents, suites, nats] =
 			await Promise.all([
-				read(resolve('/api/kubemoot/componentstatuses'), (b: never) => b),
-				read(resolve('/api/kubemoot/operator'), (b: never) => b),
-				read(resolve('/api/nodes'), (b: { nodes?: never[] }) => b.nodes ?? []),
-				read(resolve('/api/node-usage'), (b: { metrics: never; pods: never }) => b),
+				read(resolve('/api/kubemoot/componentstatuses'), (b: never) => b, 'componentStatuses'),
+				read(resolve('/api/kubemoot/operator'), (b: never) => b, 'operator'),
+				read(resolve('/api/nodes'), (b: { nodes?: never[] }) => b.nodes ?? [], 'nodes'),
+				read(resolve('/api/node-usage'), (b: { metrics: never; pods: never }) => b, 'metrics'),
 				fetchAcceleratorUse(resolve('/api/accelerator-use')),
-				read(own('crews'), items),
-				read(own('modelservers'), items),
-				read(own('models'), items),
-				read(own('embeddingmodels'), items),
-				read(own('mcpservers'), items),
-				read(own('mcpgateways'), items),
-				read(own('ragsources'), items),
-				read(own('agents'), items),
-				read(listUrl('crewfitnesssuites', ns), items),
+				read(own('crews'), items, 'crews'),
+				read(own('modelservers'), items, 'modelServers'),
+				read(own('models'), items, 'models'),
+				read(own('embeddingmodels'), items, 'embeddingModels'),
+				read(own('mcpservers'), items, 'mcpServers'),
+				read(own('mcpgateways'), items, 'mcpGateways'),
+				read(own('ragsources'), items, 'ragSources'),
+				read(own('agents'), items, 'agents'),
+				read(listUrl('crewfitnesssuites', ns), items, 'suites'),
 				readNats()
 			]);
+		refused = refusedNow;
 		data = {
 			threads: undefined,
 			componentStatuses,
@@ -106,20 +113,24 @@
 	const overview = $derived(
 		buildOverview({ ...data, threads: $historyLoaded ? [...$threads.values()] : undefined }, Date.now())
 	);
+	const shown = $derived(withoutRefused(overview.tiles, refused));
 </script>
 
 <div class="overview">
 	<header class="header">
-		<PageTitle route="/" notes={$namespace === '' ? [] : [`Showing the crew namespace ${$namespace}. Nodes, model servers, models and embedding models are shared by every crew and always counted in full.`]} />
+		<PageTitle route="/" notes={$namespace === '' ? [] : [`Showing the Moot of namespace ${$namespace}. Nodes, model servers, models and embedding models are shared by every crew and always counted in full.`]} />
 	</header>
 
 	<NeedsAttention findings={overview.attention} />
 
 	<div class="grid">
-		{#each overview.tiles as tile (tile.key)}
+		{#each shown.tiles as tile (tile.key)}
 			<OverviewTile {tile} />
 		{/each}
 	</div>
+	{#if shown.hidden.length > 0}
+		<p class="hidden-tiles">{hiddenTilesLine(shown.hidden)}</p>
+	{/if}
 </div>
 
 <style>
@@ -129,6 +140,12 @@
 
 	.header {
 		margin-bottom: 1.5rem;
+	}
+
+	.hidden-tiles {
+		margin-top: 1rem;
+		font-size: 0.85rem;
+		color: var(--color-text-muted);
 	}
 
 	.grid {
