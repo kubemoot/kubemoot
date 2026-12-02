@@ -338,3 +338,71 @@ func ensureClusterKV(ctx context.Context, js jetstream.JetStream, lim ClusterLim
 	}
 	return nil
 }
+
+// Sizes of the Moot store's assets, counted against the namespace's storage cap.
+const (
+	storeBucketBytes     = 32 * mib
+	storeStreamBytes     = 64 * mib
+	storeCrewBucketBytes = 16 * mib
+)
+
+// MootStoreReserved is what the Moot store's assets reserve in the namespace's account for the crews
+// named.
+func MootStoreReserved(crews int) int64 {
+	n := int64(len(bus.MootStoreKVKinds))*storeBucketBytes + 2*storeStreamBytes
+	return n + int64(crews)*(storeCrewBucketBytes+storeStreamBytes)
+}
+
+// EnsureMootStoreAssets creates the Moot store's buckets and streams in the namespace's account, and a
+// record in its meta bucket for each crew (the store lists the crews from there, since its user may
+// list no bucket). The store binds these and creates nothing. The audit stream is append-only by its
+// configuration: the store's contract has no way to change it.
+func EnsureMootStoreAssets(ctx context.Context, nc *nats.Conn, crews []string) error {
+	js, err := jetstream.New(nc)
+	if err != nil {
+		return err
+	}
+	for _, kind := range bus.MootStoreKVKinds {
+		name := bus.MootStoreName(bus.MootStorePrefix, kind)
+		if _, err = js.CreateOrUpdateKeyValue(ctx, jetstream.KeyValueConfig{Bucket: name,
+			Storage: jetstream.FileStorage, Replicas: 1, MaxBytes: storeBucketBytes}); err != nil {
+			return fmt.Errorf("store bucket %s: %w", kind, err)
+		}
+	}
+	for _, st := range []struct {
+		kind       string
+		appendOnly bool
+	}{{"turns", false}, {"audit", true}} {
+		if _, err = js.CreateOrUpdateStream(ctx, jetstream.StreamConfig{Name: bus.MootStoreStream(st.kind),
+			Subjects: []string{bus.MootStoreSubject(st.kind)}, Storage: jetstream.FileStorage, Replicas: 1,
+			MaxBytes: storeStreamBytes, DenyDelete: st.appendOnly, DenyPurge: st.appendOnly}); err != nil {
+			return fmt.Errorf("store stream %s: %w", st.kind, err)
+		}
+	}
+	meta, err := js.KeyValue(ctx, bus.MootStoreName(bus.MootStorePrefix, "meta"))
+	if err != nil {
+		return err
+	}
+	for _, crew := range crews {
+		if err = ensureStoreCrew(ctx, js, meta, crew); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func ensureStoreCrew(ctx context.Context, js jetstream.JetStream, meta jetstream.KeyValue, crew string) error {
+	bucket := bus.MootStoreName(bus.MootStorePrefix, "cfact", crew)
+	if _, err := js.CreateOrUpdateKeyValue(ctx, jetstream.KeyValueConfig{Bucket: bucket,
+		Storage: jetstream.FileStorage, Replicas: 1, MaxBytes: storeCrewBucketBytes}); err != nil {
+		return fmt.Errorf("store bucket for crew %s: %w", crew, err)
+	}
+	fit := bus.MootStoreName(bus.MootStorePrefix, "fit", crew)
+	if _, err := js.CreateOrUpdateStream(ctx, jetstream.StreamConfig{Name: fit,
+		Subjects: []string{bus.MootStorePrefix + ".fit." + crew + ".>"}, Storage: jetstream.FileStorage, Replicas: 1,
+		MaxBytes: storeStreamBytes}); err != nil {
+		return fmt.Errorf("store stream for crew %s: %w", crew, err)
+	}
+	_, err := meta.Put(ctx, bus.MootStoreCrewKeyPrefix+crew, []byte(crew))
+	return err
+}

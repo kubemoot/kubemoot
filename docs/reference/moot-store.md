@@ -79,6 +79,7 @@ The operator chart renders one standalone store when `mootStore.enabled` is set.
 ```yaml
 mootStore:
   enabled: true
+  namespace: moot-a                 # the namespace of the Moot this store serves
   hashKey:
     existingSecret: moot-hash       # at least 16 random bytes under the key "hash-key"
   people: false                     # keep nothing about people unless you turn this on
@@ -88,7 +89,7 @@ mootStore:
     - {namespace: kubemoot, serviceAccount: kubemoot-operator, component: operator}
 ```
 
-The store makes its own streams and buckets, so it dials NATS as a user the installer issues, not as one of the operator's per-component users. Put that user's `.creds` file in a Secret under the key `nats.creds` and name it in `mootStore.nats.credsSecret`; `mootStore.nats.inboxPrefix` is the reply prefix of that user. The operator does not issue this user.
+The store serves one Moot: set `mootStore.namespace` to the Moot's namespace. The operator makes the store's streams and buckets in that namespace's NATS account (and one set for each crew), and mints the store's credential in its own namespace as the Secret `nats.s.<namespace>`, which the chart mounts. The store only binds what the operator made and creates nothing, and its user holds grants on those assets and nothing else. `mootStore.nats.credsSecret` names a Secret of your own instead.
 
 Create the hash key once and keep it:
 

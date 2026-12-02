@@ -68,7 +68,7 @@ func openStore(ctx context.Context, cfg config.Settings) (store.Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	return natsstore.New(ctx, nc, natsstore.Options{Prefix: cfg.NATSPrefix, Replicas: cfg.NATSReplicas}, cfg.Store)
+	return natsstore.New(ctx, nc, natsstore.Options{Prefix: cfg.NATSPrefix, Bind: true}, cfg.Store)
 }
 
 func newVerifier(callersFile string) (workload.WorkloadVerifier, error) {

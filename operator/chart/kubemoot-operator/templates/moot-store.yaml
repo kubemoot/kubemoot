@@ -11,6 +11,7 @@ disk and can have any number of replicas.
 {{- if .Values.mootStore.enabled }}
 {{- $name := printf "%s-moot-store" (include "kubemoot-operator.fullname" .) }}
 {{- $ms := .Values.mootStore }}
+{{- $credsSecret := $ms.nats.credsSecret | default (printf "nats.s.%s" (required "mootStore.namespace is required when mootStore.enabled: the namespace of the Moot this store serves, whose account the operator mints the store's credential in" $ms.namespace)) }}
 {{- $hashSecret := required "mootStore.hashKey.existingSecret is required when mootStore.enabled: it holds the per-Moot pseudonym key" $ms.hashKey.existingSecret }}
 ---
 apiVersion: v1
@@ -116,11 +117,9 @@ spec:
           env:
             - name: NATS_URL
               value: {{ .Values.nats.url | quote }}
-            {{- include "kubemoot-operator.natsConnBlock" (dict "name" "kubemoot-operator.natsConnEnv" "ctx" (dict "root" . "credSecret" $ms.nats.credsSecret "inbox" $ms.nats.inboxPrefix) "indent" 12) }}
+            {{- include "kubemoot-operator.natsConnBlock" (dict "name" "kubemoot-operator.natsConnEnv" "ctx" (dict "root" . "credSecret" $credsSecret "inbox" $ms.nats.inboxPrefix) "indent" 12) }}
             - name: MOOT_STORE_BACKEND
               value: nats
-            - name: MOOT_STORE_NATS_REPLICAS
-              value: {{ $ms.nats.replicas | quote }}
             - name: MOOT_STORE_PEOPLE
               value: {{ $ms.people | quote }}
             {{- if $ms.conversationRetention }}
@@ -172,7 +171,7 @@ spec:
               mountPath: /etc/moot-store/hash-key
               subPath: {{ $ms.hashKey.key }}
               readOnly: true
-            {{- include "kubemoot-operator.natsConnBlock" (dict "name" "kubemoot-operator.natsConnMounts" "ctx" (dict "root" . "credSecret" $ms.nats.credsSecret) "indent" 12) }}
+            {{- include "kubemoot-operator.natsConnBlock" (dict "name" "kubemoot-operator.natsConnMounts" "ctx" (dict "root" . "credSecret" $credsSecret) "indent" 12) }}
           resources:
             {{- toYaml $ms.resources | nindent 12 }}
       volumes:
@@ -183,7 +182,7 @@ spec:
           secret:
             secretName: {{ $hashSecret }}
             defaultMode: 0440
-        {{- include "kubemoot-operator.natsConnBlock" (dict "name" "kubemoot-operator.natsConnVolumes" "ctx" (dict "root" . "credSecret" $ms.nats.credsSecret) "indent" 8) }}
+        {{- include "kubemoot-operator.natsConnBlock" (dict "name" "kubemoot-operator.natsConnVolumes" "ctx" (dict "root" . "credSecret" $credsSecret) "indent" 8) }}
 ---
 apiVersion: v1
 kind: Service

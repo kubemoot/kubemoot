@@ -16,7 +16,7 @@ pick() { yq -N "select(.kind == \"$1\" and .metadata.name == \"$name\") | $2" <<
 callers() {
   yq -N "select(.kind == \"ConfigMap\" and .metadata.name == \"$name-callers\") | .data[\"callers.json\"]" <<<"$out" | yq -p json -N "$1"
 }
-on=(--set mootStore.enabled=true --set mootStore.hashKey.existingSecret=moot-hash)
+on=(--set mootStore.enabled=true --set mootStore.hashKey.existingSecret=moot-hash --set mootStore.namespace=moot-a)
 
 # Off by default: nothing is rendered.
 out="$(render)"
@@ -64,9 +64,13 @@ out="$(render "${on[@]}" --set mootStore.people=true --set mootStore.conversatio
 [ "$(callers '.callers[0].crew')" = pilot ] || fail "callers not rendered"
 [ "$(callers '.callers[0].component')" = agent-runtime ] || fail "caller component"
 
-# NATS credential: a creds file from a Secret, mounted and named in the environment.
-out="$(render "${on[@]}" --set mootStore.nats.credsSecret=nats-creds)"
+# The NATS credential is the one the operator mints for the Moot's namespace, bound by default.
+out="$(render "${on[@]}")"
 [ "$(pick Deployment "$c.env[] | select(.name == \"NATS_CREDS_FILE\") | .value" "$out")" = /etc/kubemoot/nats-conn/auth/nats.creds ] || fail "NATS_CREDS_FILE"
-[ "$(pick Deployment '.spec.template.spec.volumes[] | select(.name == "nats-conn-auth") | .secret.secretName' "$out")" = nats-creds ] || fail "creds Secret volume"
+[ "$(pick Deployment '.spec.template.spec.volumes[] | select(.name == "nats-conn-auth") | .secret.secretName' "$out")" = nats.s.moot-a ] || fail "the store does not mount the credential the operator mints"
+[ "$(env NATS_INBOX_PREFIX)" = _INBOX._moot._store ] || fail "the store's reply prefix"
+out="$(render "${on[@]}" --set mootStore.nats.credsSecret=nats-creds)"
+[ "$(pick Deployment '.spec.template.spec.volumes[] | select(.name == "nats-conn-auth") | .secret.secretName' "$out")" = nats-creds ] || fail "an explicit creds Secret wins"
 [ -z "$(pick Deployment "$c.env[] | select(.name == \"NATS_USER\") | .name" "$out")" ] || fail "a user and password next to a creds file"
+if helm template t "$chart" --set mootStore.enabled=true --set mootStore.hashKey.existingSecret=h >/dev/null 2>&1; then fail "enabled without a namespace rendered"; fi
 echo "ok: moot store chart"

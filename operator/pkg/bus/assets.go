@@ -10,6 +10,8 @@ You may obtain a copy of the License at
 
 package bus
 
+import "strings"
+
 // The bases of the assets every crew owns inside its namespace's NATS account. A crew's asset is
 // "<base>_<crew>": every JetStream API subject then carries the crew's own stream or bucket name,
 // which is what a user's permissions can name. A filter inside a request body (stream info with a
@@ -56,3 +58,26 @@ func CoordinatorStream(crew string) string { return CrewAsset(CoordinatorStreamB
 
 // RequestStream is the crew's work queue of requests from its door.
 func RequestStream(crew string) string { return CrewAsset(RequestStreamBase, crew) }
+
+// The Moot store's assets inside its Moot's namespace account. The operator creates every one and the store only binds
+// them (the store's user may create nothing). Names are "<prefix>_<kind>[_<crew>]".
+const (
+	// MootStorePrefix is the prefix the operator's store assets carry.
+	MootStorePrefix = "mootstore"
+	// MootStoreCrewKeyPrefix starts the key, in the store's meta bucket, that names a crew the operator made assets for.
+	MootStoreCrewKeyPrefix = "crew."
+)
+
+// MootStoreKVKinds are the kinds of the store's namespace-wide buckets.
+var MootStoreKVKinds = []string{"conv", "mfact", "pfact", "index", "meta", "guard"}
+
+// MootStoreName is the name of a store asset of the given kind, for a crew when one is given.
+func MootStoreName(prefix, kind string, crew ...string) string {
+	return strings.Join(append([]string{prefix, kind}, crew...), "_")
+}
+
+// MootStoreStream is the name of the store's stream of a kind ("turns" or "audit").
+func MootStoreStream(kind string) string { return MootStorePrefix + "_" + kind }
+
+// MootStoreSubject is the subject space of a store stream: "<prefix>.<kind>.>".
+func MootStoreSubject(kind string) string { return MootStorePrefix + "." + kind + ".>" }

@@ -26,6 +26,7 @@ var update = flag.Bool("update", false, "rewrite the golden permission file")
 
 // The namespace and crews the profile tests use.
 const (
+	jsAPIAll      = "$JS.API.>"
 	testNamespace = "team"
 	crewAlpha     = "alpha"
 	crewBeta      = "beta"
@@ -54,7 +55,7 @@ func TestNoProfileLeavesAnAllowListEmpty(t *testing.T) {
 
 func TestEveryGrantNamesTheCrewsOwnAssetsOnly(t *testing.T) {
 	forbidden := []string{
-		"$JS.API.>", "$JS.API.*", "$JS.API.STREAM.>", "$JS.API.STREAM.CREATE", "$JS.API.STREAM.UPDATE",
+		jsAPIAll, "$JS.API.*", "$JS.API.STREAM.>", "$JS.API.STREAM.CREATE", "$JS.API.STREAM.UPDATE",
 		"$JS.API.STREAM.NAMES", "$JS.API.STREAM.LIST", "$JS.API.CONSUMER.NAMES", "$JS.API.CONSUMER.LIST",
 		"$JS.API.INFO", "$JS.EVENT", "_INBOX.>", "$SYS", ">", "*", "$KV.>", "$O.>",
 	}
@@ -327,4 +328,50 @@ func TestADoorMintedWithoutACrewCannotReachIt(t *testing.T) {
 	if slices.Contains(p.Publish, mesh.Identity{Namespace: testNamespace, Crew: crewAlpha}.RequestSubject()) {
 		t.Error("a door minted without alpha can publish alpha's requests")
 	}
+}
+
+// The Moot store's user creates, lists and deletes nothing, and holds nothing of a crew or a cluster asset.
+func TestMootStorePermissionsCreateNothing(t *testing.T) {
+	p := mesh.MootStorePermissions([]string{crewAlpha})
+	if len(p.Publish) == 0 || len(p.Subscribe) == 0 {
+		t.Fatal("both lists must be named")
+	}
+	for _, s := range p.Publish {
+		if bad := storeGrantProblem(s); bad != "" {
+			t.Errorf("the store holds %q (%s)", s, bad)
+		}
+	}
+	if slices.Contains(p.Publish, "$JS.API.STREAM.PURGE."+bus.MootStoreStream("audit")) {
+		t.Error("the store can purge the append-only audit stream")
+	}
+}
+
+// The store's grants name its own buckets and streams, and only for the crews it is minted for.
+func TestMootStorePermissionsNameTheCrewsItIsMintedFor(t *testing.T) {
+	p := mesh.MootStorePermissions([]string{crewAlpha})
+	for _, want := range []string{"$KV.mootstore_cfact_alpha.>", "mootstore.fit.alpha.>", "mootstore.audit.>"} {
+		if !slices.Contains(p.Publish, want) {
+			t.Errorf("the store cannot use %q", want)
+		}
+	}
+	if slices.Contains(mesh.MootStorePermissions([]string{crewBeta}).Publish, "$KV.mootstore_cfact_alpha.>") {
+		t.Error("a store minted without alpha reaches alpha's bucket")
+	}
+}
+
+// storeGrantProblem names what is wrong with one grant of the store's user: administration of a stream, a bare wildcard,
+// or an asset outside the store's own.
+func storeGrantProblem(s string) string {
+	if s == ">" || s == jsAPIAll {
+		return "a wildcard"
+	}
+	for _, admin := range []string{"STREAM.CREATE", "STREAM.DELETE", "STREAM.UPDATE", "STREAM.NAMES", "STREAM.LIST"} {
+		if strings.Contains(s, admin) {
+			return "stream administration"
+		}
+	}
+	if strings.Contains(s, "kubemoot_") || strings.Contains(s, crewBeta) {
+		return "an asset outside the store's own"
+	}
+	return ""
 }

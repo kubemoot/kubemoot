@@ -276,3 +276,40 @@ func TestServiceCredentialsAreGrantedOnlyOnTheNamespacesOwnCrews(t *testing.T) {
 		}
 	}
 }
+
+// A Moot's store gets its assets and one credential, in the operator's namespace, that binds them and creates nothing.
+func TestAMootsStoreBindsTheAssetsTheOperatorMade(t *testing.T) {
+	moot := &kubemootv1alpha1.Moot{ObjectMeta: metav1.ObjectMeta{Name: kubemootv1alpha1.MootName, Namespace: busTeam}}
+	b := newBusRig(t, teamNamespace(), moot, teamCrew(busAlpha))
+	b.reconcile(t)
+	creds := b.secret(t, busOpNS, MootStoreSecretName(busTeam)).Data[busacct.CredsKey]
+	tok, err := jwt.ParseDecoratedJWT(creds)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kp, _ := jwt.ParseDecoratedNKey(creds)
+	seed, _ := kp.Seed()
+	nc, err := nats.Connect(b.srv.URL, nats.UserJWTAndSeed(tok, string(seed)), nats.CustomInboxPrefix(mesh.MootStoreInboxPrefix))
+	if err != nil {
+		t.Fatalf("the store credential connects: %v", err)
+	}
+	defer nc.Close()
+	js, _ := nc.JetStream(nats.MaxWait(time.Second))
+	for _, bucket := range []string{"mootstore_conv", "mootstore_cfact_alpha"} {
+		if _, err = js.KeyValue(bucket); err != nil {
+			t.Errorf("the store binds %s: %v", bucket, err)
+		}
+	}
+	if _, err = js.StreamInfo("mootstore_audit"); err != nil {
+		t.Errorf("the store reads the audit stream: %v", err)
+	}
+	if _, err = js.AddStream(&nats.StreamConfig{Name: "mootstore_fit_other", Subjects: []string{"mootstore.fit.other.>"}}); err == nil {
+		t.Error("the store created a stream")
+	}
+	if _, err = js.CreateKeyValue(&nats.KeyValueConfig{Bucket: "mootstore_extra"}); err == nil {
+		t.Error("the store created a bucket")
+	}
+	if _, err = js.KeyValue("kubemoot_conversation_owners"); err == nil {
+		t.Error("the store reached the namespace's owners bucket")
+	}
+}

@@ -50,6 +50,22 @@ func MootDoorUser(namespace string, crews []string, owner client.Object) busacct
 	}
 }
 
+// MootStoreSecretName is the credential Secret of the store of the Moot of a namespace. It lives in the operator's
+// namespace, beside the store's Deployment, and holds a user of the Moot's namespace account.
+func MootStoreSecretName(namespace string) string {
+	return busacct.SecretName(busacct.ClassStore, namespace)
+}
+
+// MootStoreUser is the user of a Moot's store: in the Moot's namespace account, with the profile of the store on the
+// crews of that namespace. The Secret is in operatorNamespace.
+func MootStoreUser(namespace, operatorNamespace string, crews []string) busacct.ComponentUser {
+	return busacct.ComponentUser{
+		Account: namespace, Namespace: operatorNamespace, Name: MootStoreSecretName(namespace),
+		Spec: natsaccounts.UserSpec{Name: namespace + "/moot/store", Tags: []string{"component:store"},
+			Permissions: mesh.MootStorePermissions(slices.Sorted(slices.Values(crews)))},
+	}
+}
+
 // AgentSecretName is the credential Secret of one component of an agent.
 func AgentSecretName(crew, agent, component string) string {
 	return busacct.SecretName(busacct.ClassAgent, crew, agent, component)

@@ -21,6 +21,7 @@ import (
 	"github.com/nats-io/nats.go/jetstream"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -141,6 +142,9 @@ func (r *BusReconciler) release(ctx context.Context, ns string) error {
 			if err = r.Bus.DeleteNamespace(ctx, ns); err != nil && !errors.Is(err, busacct.ErrNoTrust) {
 				return err
 			}
+			if err = r.dropMootStoreCreds(ctx, ns); err != nil {
+				return err
+			}
 			logf.FromContext(ctx).Info("Dropped the bus account of a namespace with no crew and no Moot", "namespace", ns)
 		}
 	}
@@ -178,6 +182,9 @@ func (r *BusReconciler) ensure(ctx context.Context, ns string, crews []kubemootv
 		st.Cap = r.Bus.DefaultCap
 	}
 	st.Reserved = natsaccounts.NamespaceReserved() + int64(len(crews))*r.Bus.Limits.CrewReserved()
+	if moot != nil && mootKeepsStore(moot) {
+		st.Reserved += natsaccounts.MootStoreReserved(len(crews))
+	}
 	if err = r.ensureAssets(ctx, ns, crews, agents, moot); err != nil {
 		st.Reason, st.Message = BusReasonFailed, err.Error()
 		return st, err
@@ -208,6 +215,13 @@ func (r *BusReconciler) ensureAssets(ctx context.Context, ns string, crews []kub
 	}
 	if moot != nil {
 		errs = append(errs, r.ensureMootDoorCreds(ctx, ns, crews, moot))
+		if mootKeepsStore(moot) {
+			errs = append(errs, r.ensureMootStore(ctx, nc, ns, crews))
+		} else {
+			errs = append(errs, r.dropMootStoreCreds(ctx, ns))
+		}
+	} else {
+		errs = append(errs, r.dropMootStoreCreds(ctx, ns))
 	}
 	errs = append(errs, r.ensureServiceCreds(ctx, ns, crews))
 	return errors.Join(errs...)
@@ -345,4 +359,32 @@ func (r *BusReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Watches(&kubemootv1alpha1.RAGSource{}, byNamespace, builder.WithPredicates(natsAccessChanged)).
 		Named("bus").
 		Complete(r)
+}
+
+// mootKeepsStore reports whether the Moot's durable store is the NATS one, whose assets and user the operator makes.
+func mootKeepsStore(moot *kubemootv1alpha1.Moot) bool {
+	return moot.Spec.Store == nil || moot.Spec.Store.Backend == "" ||
+		moot.Spec.Store.Backend == kubemootv1alpha1.MootStoreBackendNATS
+}
+
+// ensureMootStore makes the store's streams and buckets in the namespace's account, for each crew, and mints the
+// store's credential: the store binds what the operator made and creates nothing.
+func (r *BusReconciler) ensureMootStore(ctx context.Context, nc *nats.Conn, ns string,
+	crews []kubemootv1alpha1.Crew) error {
+	names := make([]string, 0, len(crews))
+	for i := range crews {
+		names = append(names, crews[i].Name)
+	}
+	if err := natsaccounts.EnsureMootStoreAssets(ctx, nc, names); err != nil {
+		return explainNoJetStream(err)
+	}
+	_, err := r.Bus.EnsureCreds(ctx, MootStoreUser(ns, r.Bus.OperatorNamespace, names))
+	return err
+}
+
+// dropMootStoreCreds removes the store's credential Secret of a namespace that keeps no store (the Secret is in the
+// operator's namespace, so no owner reference removes it).
+func (r *BusReconciler) dropMootStoreCreds(ctx context.Context, ns string) error {
+	secret := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: MootStoreSecretName(ns), Namespace: r.Bus.OperatorNamespace}}
+	return client.IgnoreNotFound(r.Delete(ctx, secret))
 }

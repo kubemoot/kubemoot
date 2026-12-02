@@ -32,10 +32,11 @@ import (
 	"github.com/nats-io/nats.go/jetstream"
 
 	"github.com/kubemoot/kubemoot/moot-store/internal/store"
+	"github.com/kubemoot/kubemoot/operator/pkg/bus"
 )
 
 // DefaultPrefix names this store's buckets and streams.
-const DefaultPrefix = "mootstore"
+const DefaultPrefix = bus.MootStorePrefix
 
 // Options are the deployment choices of the NATS store.
 type Options struct {
@@ -46,6 +47,10 @@ type Options struct {
 	Memory bool
 	// Replicas is the JetStream replica count; zero means one.
 	Replicas int
+	// Bind makes the store bind its streams and buckets and never create one: the operator made them (an account's
+	// store user holds no right to create) and a missing one is an error. The crews come from the meta bucket's
+	// "crew.<name>" keys the operator writes, since the user may list no bucket.
+	Bind bool
 }
 
 // Store is the NATS implementation.
@@ -104,10 +109,14 @@ func (s *Store) replicas() int {
 }
 
 func (s *Store) bucketName(kind string, crew ...string) string {
-	return strings.Join(append([]string{s.opt.Prefix, kind}, crew...), "_")
+	return bus.MootStoreName(s.opt.Prefix, kind, crew...)
 }
 
 func (s *Store) createKV(ctx context.Context, name string) (jetstream.KeyValue, error) {
+	if s.opt.Bind {
+		kv, err := s.js.KeyValue(ctx, name)
+		return kv, wrap(err)
+	}
 	kv, err := s.js.CreateOrUpdateKeyValue(ctx, jetstream.KeyValueConfig{
 		Bucket: name, Storage: s.storage(), Replicas: s.replicas(),
 	})
@@ -115,6 +124,10 @@ func (s *Store) createKV(ctx context.Context, name string) (jetstream.KeyValue, 
 }
 
 func (s *Store) createStream(ctx context.Context, name, subject string, appendOnly bool) (jetstream.Stream, error) {
+	if s.opt.Bind {
+		st, err := s.js.Stream(ctx, name)
+		return st, wrap(err)
+	}
 	st, err := s.js.CreateOrUpdateStream(ctx, jetstream.StreamConfig{
 		Name: name, Subjects: []string{subject}, Storage: s.storage(), Replicas: s.replicas(),
 		DenyDelete: appendOnly, DenyPurge: appendOnly,
@@ -197,6 +210,17 @@ func (s *Store) crewFitness(ctx context.Context, crew string) (jetstream.Stream,
 
 // crewNames lists the crews that have a fact bucket, from the account.
 func (s *Store) crewNames(ctx context.Context) ([]string, error) {
+	if s.opt.Bind {
+		keys, err := listKeys(ctx, s.meta, strings.TrimSuffix(bus.MootStoreCrewKeyPrefix, ".")+".*")
+		if err != nil {
+			return nil, err
+		}
+		out := make([]string, 0, len(keys))
+		for _, k := range keys {
+			out = append(out, strings.TrimPrefix(k, bus.MootStoreCrewKeyPrefix))
+		}
+		return out, nil
+	}
 	prefix := s.bucketName("cfact") + "_"
 	var out []string
 	names := s.js.KeyValueStoreNames(ctx)
