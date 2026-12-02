@@ -16,13 +16,14 @@ func TestChartHelpersUseTheSameNamesAndPathsAsThePackage(t *testing.T) {
 		dirAuth + "/" + credsFileName, "path: " + credsFileName, "path: " + defaultCAKey,
 		"NATS_CA_FILE", "NATS_CLIENT_CERT_FILE", "NATS_CLIENT_KEY_FILE", "NATS_CREDS_FILE",
 	}
-	// The dashboard still takes a user and password or a token of its own; the operator chart makes none.
-	dashboardOnly := []string{"NATS_USER", "NATS_PASSWORD", "NATS_TOKEN"}
+	// Neither chart gives a pod a user and password or a token: every component connects with the
+	// credential the operator signs.
+	retired := []string{"NATS_USER", "NATS_PASSWORD", "NATS_TOKEN"}
 	charts := map[string][]string{
 		"../../chart/kubemoot-operator/templates/_helpers.tpl": append([]string{
 			EnvCASecret, EnvCAKey, EnvClientSecret, "NATS_INBOX_PREFIX",
 		}, shared...),
-		"../../../dashboard/charts/kubemoot-dashboard/templates/_helpers.tpl": append(append([]string{}, shared...), dashboardOnly...),
+		"../../../dashboard/charts/kubemoot-dashboard/templates/_helpers.tpl": append([]string{"NATS_INBOX_PREFIX"}, shared...),
 	}
 	for file, want := range charts {
 		b, err := os.ReadFile(file)
@@ -32,6 +33,11 @@ func TestChartHelpersUseTheSameNamesAndPathsAsThePackage(t *testing.T) {
 		for _, w := range want {
 			if !strings.Contains(string(b), w) {
 				t.Errorf("%s does not contain %q", file, w)
+			}
+		}
+		for _, r := range retired {
+			if strings.Contains(string(b), r) {
+				t.Errorf("%s still renders %q", file, r)
 			}
 		}
 	}
