@@ -279,13 +279,13 @@ release. This is how the reference deployment runs Kubemoot.
 
 ### A crew's door requires identity by default
 
-A crew that declares no `spec.discussion.access` used to accept every caller, as the anonymous caller. It now refuses every caller that does not present a verified identity: a Kubernetes token, an OpenID Connect ID token or a declared service token. The change applies when the operator reconciles the crew: its discussion gateway restarts with the new setting, the operator logs one warning per such crew, and the crew's `Authentication` condition reads `True` with reason `Required` and says what to set.
+A crew that declares no `spec.door.access` used to accept every caller, as the anonymous caller. It now refuses every caller that does not present a verified identity: a Kubernetes token, an OpenID Connect ID token or a declared service token. The change applies when the operator reconciles the crew: its discussion gateway restarts with the new setting, the operator logs one warning per such crew, and the crew's `Authentication` condition reads `True` with reason `Required` and says what to set.
 
 Before upgrading, decide for each crew:
 
 - **Callers present a token already** (the dashboard, `kmctl` with a kubeconfig that has a bearer token, the fitness runner, the crew liaison with `liaison.auth.kubernetesTokens`): nothing to set. Each caller needs `get` on the Crew.
-- **Anyone who can reach the crew may ask** (a local try-out, a crew behind your own authenticating proxy, a crew the liaison reaches with only a shared token): set `spec.discussion.access.allowAnonymous: true` on the Crew, or `access:` under the crew's entry in the chart's `crews` value.
-- **People sign in** at your identity provider: set `spec.discussion.access.oidc` ([Who is asking](../../concepts/who-is-asking/)).
+- **Anyone who can reach the crew may ask** (a local try-out, a crew behind your own authenticating proxy, a crew the liaison reaches with only a shared token): set `spec.door.access.allowAnonymous: true` on the Crew, or `access:` under the crew's entry in the chart's `crews` value.
+- **People sign in** at your identity provider: set `spec.door.access.oidc` ([Who is asking](../../concepts/who-is-asking/)).
 
 ```yaml
 spec:

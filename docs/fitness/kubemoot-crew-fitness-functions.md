@@ -338,7 +338,7 @@ The runner needs minimal resources (50m CPU, 64Mi RAM) - it's an HTTP client, no
 
 ### A crew that requires identity
 
-A crew with `tokenReview` on (the default) and `allowAnonymous: false` (the default, whether or not `spec.discussion.access` is set) refuses every caller that sends no verified Kubernetes token, and the fitness runner is such a caller. When the crew under test verifies tokens, the operator:
+A crew with `tokenReview` on (the default) and `allowAnonymous: false` (the default, whether or not `spec.door.access` is set) refuses every caller that sends no verified Kubernetes token, and the fitness runner is such a caller. When the crew under test verifies tokens, the operator:
 
 - runs the Job as the `fitness-runner` ServiceAccount with a projected ServiceAccount token, bound to the crew's first `tokenAudiences` entry (or to the API server's own audience when the crew lists none), renewed by the kubelet;
 - creates a Role and RoleBinding named `fitness-runner-<crew>` that give that ServiceAccount `get` on that one Crew, the access a gateway asks of every caller, and nothing else. They are owned by the Crew and go with it.

@@ -25,13 +25,27 @@ spec:
 
 `kubectl get moot` lists the Moot in the current namespace with its store backend and `Ready` status.
 
+## The door
+
+A Moot runs one discussion gateway, the door, in its namespace. It serves every crew there: a client asks `POST /api/v1/discussions/<crew>` and names the crew, and `GET /api/v1/crews` lists the crews the caller may ask, each with its description and readiness. The door is the Deployment, Service and ServiceAccount named `moot-door`, and `status.doorAddress` is its in-cluster address. A conversation belongs to the Moot and its owner, not to a crew: one person's conversation may continue with another crew, is hers through both, and is never visible to anyone else. `GET /api/v1/conversations` lists a caller's conversations with every crew of the namespace, each with the crews that answered it.
+
+Who may ask is the Moot's rule alone. A crew can only narrow it with `spec.discussion.restrictTo` (see the [Crew reference](../crew/#narrowing-who-may-ask-a-crew)): the door admits a person when the Moot's rule admits them and the crew's rule does too.
+
+A namespace with no Moot keeps one gateway per crew, running on the built-in defaults: identity required, Kubernetes tokens checked, nothing else. Such a crew reports `Moot=False` with reason `Defaulted`, and cannot set who may ask. The operator never creates a Moot. A crew that is served by the Moot's door runs no gateway of its own.
+
+The Moot reports `Authentication` (who the door accepts), `ConnectedAccounts` and `CallerCredentials` (when its tools take a person's token), and `GatewayTLSReady`.
+
 ## Spec
 
 Every section is optional. Absent means the built-in defaults.
 
 | Field | Type | Meaning |
 |-------|------|---------|
-| `door.access` | `DiscussionAccess` | Who may call the namespace's gateway. The same shape as a crew's `spec.discussion.access`, with the same validation, so moving the rule from the crew reshapes nothing |
+| `door.access` | `DiscussionAccess` | Who may call the namespace's door, and how callers sign in. Identity is required by default; `allowAnonymous: true` accepts a caller with no token. See [Who is asking](../../concepts/who-is-asking/) |
+| `door.identity` | object | `exposeToAgents` (default `false`) puts the caller in each agent's turn context |
+| `door.connectedAccounts` | list | The outside services whose accounts a person connects so the namespace's tools act as them. Each name is unique in the Moot; see [Connected accounts](../connected-accounts/) |
+| `door.network` | object | `allowedIngress`: namespace selectors whose pods may reach the door when the operator generates network policies |
+| `door.resources` | object | Resource requirements of the door's pod |
 | `memory.scopes` | list of `moot`, `crew` | The scopes of memory kept at the namespace. Unset keeps both |
 | `memory.personScope` | object | The opt-in for facts about people: `enabled` (default `false`) and `retention` (default `30d`, finite). The same shape as a crew's `spec.memory.personScope` |
 | `memory.retention` | object | How long the namespace's data is kept. The same shape as a crew's `spec.retention` |

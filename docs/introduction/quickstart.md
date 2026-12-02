@@ -103,7 +103,7 @@ Ask another question by rerunning with `QUESTION="..." EXPECT=""` set, or with
 [its README](https://github.com/kubemoot/kmctl#install) first). The script is idempotent: rerunning it
 against the same cluster upgrades in place rather than failing.
 
-The `hello` crew sets `spec.discussion.access.allowAnonymous: true`, because this is a local, single-user try-out and a kind cluster's kubeconfig has no bearer token for `kmctl` to present. A crew's door requires a verified identity unless it says otherwise; see [Who is asking](../../concepts/who-is-asking/#identity-is-required-by-default) to require one, and to try signing people in with Dex.
+The namespace's Moot (`quickstart/crew/moot.yaml`) sets `spec.door.access.allowAnonymous: true`, because this is a local, single-user try-out and a kind cluster's kubeconfig has no bearer token for `kmctl` to present. A namespace's door requires a verified identity unless its Moot says otherwise; see [Who is asking](../../concepts/who-is-asking/#identity-is-required-by-default) to require one, and to try signing people in with Dex.
 
 CI runs this exact script on a fresh `kind` cluster against every release's images, so
 if it breaks, the build is red before you see it. Full details, environment variables,
