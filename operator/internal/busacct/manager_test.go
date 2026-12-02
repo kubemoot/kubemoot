@@ -287,9 +287,19 @@ func TestAChangedProfileIsMintedAgainAtOnce(t *testing.T) {
 	if wrote, _ := r.mgr.EnsureCreds(ctx, u); wrote {
 		t.Fatal("an unchanged profile is not minted again")
 	}
+	var before corev1.Secret
+	_ = r.kc.Get(ctx, types.NamespacedName{Namespace: nsTeam, Name: u.Name}, &before)
+	oldUser, err := jwt.DecodeUserClaims(userJWT(t, before.Data[busacct.CredsKey]))
+	if err != nil {
+		t.Fatal(err)
+	}
 	u.Spec.Permissions.Publish = []string{"a", "c"}
 	if wrote, err := r.mgr.EnsureCreds(ctx, u); err != nil || !wrote {
 		t.Errorf("a changed profile must be minted again: %v %v", wrote, err)
+	}
+	// The superseded user is revoked in the account, so its old credential stops working.
+	if !r.revoked(t, oldUser.Subject) {
+		t.Errorf("the superseded user %s is not revoked", oldUser.Subject)
 	}
 }
 
@@ -302,4 +312,19 @@ func TestSecretNamesNameTheComponentUnambiguously(t *testing.T) {
 	if busacct.SecretName(busacct.ClassCrew, "mcp", "gateway") == busacct.SecretName(busacct.ClassMCP, "gateway") {
 		t.Error("a crew called mcp and an MCP server called gateway share a Secret")
 	}
+}
+
+// revoked reports whether any account Secret of the operator's namespace lists the user key as revoked.
+func (r *rig) revoked(t *testing.T, userKey string) bool {
+	t.Helper()
+	var list corev1.SecretList
+	if err := r.kc.List(context.Background(), &list, client.InNamespace(opNS)); err != nil {
+		t.Fatal(err)
+	}
+	for i := range list.Items {
+		if strings.Contains(list.Items[i].Annotations["kubemoot.ai/nats-revoked"], userKey) {
+			return true
+		}
+	}
+	return false
 }

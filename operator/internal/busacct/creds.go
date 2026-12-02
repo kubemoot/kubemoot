@@ -21,6 +21,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/nats-io/jwt/v2"
 	"github.com/nats-io/nats.go"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -67,6 +68,7 @@ const (
 	ClassIndexer = "i" // an indexing Job: nats.i.<ragsource>
 	ClassCluster = "k" // a cluster-wide component: nats.k.<component>
 	ClassMoot    = "d" // a Moot's door: nats.d.door
+	ClassStore   = "s" // a Moot's store, in the operator's namespace: nats.s.<namespace>
 )
 
 // SecretName is the name of a component's credential Secret: "nats." and the class, then the labels that name the
@@ -112,7 +114,33 @@ func (m *Manager) EnsureCreds(ctx context.Context, u ComponentUser) (bool, error
 	if err2 != nil {
 		return false, err2
 	}
-	return true, m.writeSecret(ctx, &cur, key, u, creds)
+	superseded := m.supersededUser(&cur, u)
+	if err = m.writeSecret(ctx, &cur, key, u, creds); err != nil {
+		return true, err
+	}
+	// A user whose permissions changed is revoked at once: its old credential holds grants the profile no longer
+	// names (a crew that was removed from a door's list) and would otherwise stay valid until it expires.
+	if superseded != "" {
+		return true, m.Revoke(ctx, u.Account, superseded)
+	}
+	return true, nil
+}
+
+// supersededUser is the public key of the user in the existing Secret when the new profile replaces it with different
+// permissions, and "" for a first mint or a rotation of the same profile.
+func (m *Manager) supersededUser(cur *corev1.Secret, u ComponentUser) string {
+	if cur.Name == "" || cur.Annotations[annotationProfile] == "" || cur.Annotations[annotationProfile] == profileHash(u) {
+		return ""
+	}
+	token, err := jwt.ParseDecoratedJWT(cur.Data[CredsKey])
+	if err != nil {
+		return ""
+	}
+	claims, err := jwt.DecodeUserClaims(token)
+	if err != nil {
+		return ""
+	}
+	return claims.Subject
 }
 
 func (m *Manager) dueForRotation(s *corev1.Secret, u ComponentUser) bool {
