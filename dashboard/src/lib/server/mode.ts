@@ -17,9 +17,11 @@
 //   KUBEMOOT_DASHBOARD_SESSION_MAX_MINUTES=<minutes>           (default: 480)
 //       The longest a sign-in lasts; a token that expires sooner ends it sooner.
 //   KUBEMOOT_DASHBOARD_GATEWAY_URL=<url template>               (default: in-cluster Service)
-//       Where a crew's discussion gateway is; {crew} and {namespace} are replaced. Empty uses
-//       https://<crew>-discussion.<namespace>.svc.cluster.local, a gateway that serves TLS from the
-//       install CA (KUBEMOOT_DASHBOARD_CA_FILE below).
+//       Where a crew's own discussion gateway is in a namespace with no Moot; {crew} and
+//       {namespace} are replaced. Empty uses https://<crew>-discussion.<namespace>.svc.cluster.local,
+//       a gateway that serves TLS from the install CA (KUBEMOOT_DASHBOARD_CA_FILE below). A
+//       namespace with a Moot is reached at the in-cluster Service its status.doorAddress names,
+//       with the scheme of this template (https when empty).
 //   KUBEMOOT_DASHBOARD_CA_FILE=<path>                           (default: empty)
 //       The install CA's public certificates (the chart mounts them from the ConfigMap the
 //       operator publishes). An https call that carries a person's token, to the operator's report

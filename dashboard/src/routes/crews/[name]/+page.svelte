@@ -8,7 +8,15 @@
 	import type { Crew, Agent } from '#lib/types/kubemoot.js';
 	import { chartName, chartVersion } from '#lib/crew-chart.js';
 	import { crewDisplayName, crewTechnicalHint } from '#lib/crew-display-name.js';
-	import { WAITING_FOR_CAPACITY, capacityCondition, capacityLabel, crewCanAnswer, crewPhaseLabel } from '#lib/crew-phase.js';
+	import {
+		WAITING_FOR_CAPACITY,
+		capacityCondition,
+		capacityLabel,
+		crewCanAnswer,
+		crewPhaseLabel,
+		mootCondition,
+		mootLabel
+	} from '#lib/crew-phase.js';
 	import { NO_VALUE, yesNo } from '#lib/resource-status.js';
 
 	// The per-crew resume model (embedding-based subcommittee selection): the
@@ -31,6 +39,7 @@
 	const signedIn = $derived(!!page.data.user);
 	let crew = $state<Crew | null>(null);
 	const capacity = $derived(capacityCondition(crew?.status?.conditions));
+	const moot = $derived(mootLabel(mootCondition(crew?.status?.conditions)));
 	let agents = $state<Agent[]>([]);
 	let resumeModel = $state<ResumeModel | null>(null);
 	let loaded = false;
@@ -162,6 +171,9 @@
 					<tr><th>Can answer</th><td>{crewCanAnswer(crew.status?.phase, crew.status?.ready) ? 'Yes' : 'No'}</td></tr>
 					<tr><th>Agents</th><td>{crew.status?.agentCount ?? '-'}</td></tr>
 					<tr><th>Coordinator</th><td class="mono">{crew.status?.coordinatorRef || '-'}</td></tr>
+					{#if moot}
+						<tr><th>Moot</th><td>{moot}</td></tr>
+					{/if}
 					<tr><th>Discussion Endpoint</th><td class="mono">{crew.status?.discussionEndpoint || '-'}</td></tr>
 					{#if crew.status?.message}
 						<tr><th>Message</th><td>{crew.status.message}</td></tr>
