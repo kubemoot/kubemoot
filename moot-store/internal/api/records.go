@@ -71,6 +71,16 @@ func (h *Handler) erasure() {
 			return eraseOut(rep), err
 		},
 	})
+	register(h, endpoint[eraseScopeRequest, eraseResponse]{
+		path: "/v1/erase/scope",
+		authorize: func(wl workload.Workload, r *eraseScopeRequest) bool {
+			return allowed(wl, eraseScopeOp(r.Scope.ref()), "")
+		},
+		call: func(ctx context.Context, r *eraseScopeRequest) (*eraseResponse, error) {
+			rep, err := s.EraseScope(ctx, r.Scope.ref())
+			return eraseOut(rep), err
+		},
+	})
 }
 
 func eraseOut(r store.EraseReport) *eraseResponse {

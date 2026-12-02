@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/kubemoot/kubemoot/moot-store/internal/config"
+	"github.com/kubemoot/kubemoot/operator/pkg/identity"
 )
 
 func env(m map[string]string) func(string) string { return func(k string) string { return m[k] } }
@@ -84,5 +85,28 @@ func TestBadSettingsAreRefused(t *testing.T) {
 	}
 	if _, err := config.FromEnv(env(nil), files(map[string]string{config.DefaultHashKeyFile: "short"})); err == nil {
 		t.Error("a short hash key is refused")
+	}
+}
+
+func TestPersonKeysAreOptionalAndNeedTheNamespace(t *testing.T) {
+	_, pub, err := identity.PersonKeyPair()
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := config.FromEnv(env(nil), files(goodFiles))
+	if err != nil || len(s.PersonKeys) != 0 {
+		t.Fatalf("no key file is no keys: %+v %v", s, err)
+	}
+	with := map[string]string{config.DefaultHashKeyFile: "0123456789abcdef-hash-key", config.DefaultPersonKeys: pub + pub}
+	s, err = config.FromEnv(env(map[string]string{config.EnvNamespace: "team-a"}), files(with))
+	if err != nil || len(s.PersonKeys) != 2 || s.Namespace != "team-a" {
+		t.Fatalf("two keys rotate: %+v %v", s, err)
+	}
+	if _, err = config.FromEnv(env(nil), files(with)); !errors.Is(err, config.ErrSettings) {
+		t.Fatalf("keys without a namespace: %v", err)
+	}
+	empty := map[string]string{config.DefaultHashKeyFile: "0123456789abcdef-hash-key", config.DefaultPersonKeys: "nope"}
+	if _, err = config.FromEnv(env(map[string]string{config.EnvNamespace: "team-a"}), files(empty)); !errors.Is(err, config.ErrSettings) {
+		t.Fatalf("a file with no key: %v", err)
 	}
 }

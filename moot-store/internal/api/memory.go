@@ -7,6 +7,23 @@ import (
 	"github.com/kubemoot/kubemoot/moot-store/internal/workload"
 )
 
+// personRef is the person a scope names, "" when it is not a person scope.
+func personRef(ref store.ScopeRef) string {
+	if ref.Scope == store.ScopePerson {
+		return ref.Ref
+	}
+	return ""
+}
+
+// writtenFor is the person a write names: the owner of a person scope, else the person a fact is
+// linked to, so a runtime cannot link a fact to someone it holds no assertion for.
+func writtenFor(r *writeRequest) string {
+	if who := personRef(r.Scope.ref()); who != "" {
+		return who
+	}
+	return r.Fact.Source.Principal
+}
+
 func (s scopeJSON) ref() store.ScopeRef {
 	return store.ScopeRef{Scope: store.Scope(s.Scope), Ref: s.Ref}
 }
@@ -23,6 +40,7 @@ func (h *Handler) memory() {
 			ref := r.Scope.ref()
 			return allowed(wl, writeOp(ref), crewOf(ref))
 		},
+		person: writtenFor,
 		call: func(ctx context.Context, r *writeRequest) (*writeResponse, error) {
 			rc, err := s.Write(ctx, r.Scope.ref(), factIn(r.Fact))
 			return &writeResponse{Status: string(rc.Status), Reason: rc.Reason}, err
@@ -34,6 +52,7 @@ func (h *Handler) memory() {
 			ref := r.Scope.ref()
 			return allowed(wl, recallOp(ref), crewOf(ref))
 		},
+		person: func(r *recallRequest) string { return personRef(r.Scope.ref()) },
 		call: func(ctx context.Context, r *recallRequest) (*recallResponse, error) {
 			hits, err := s.Recall(ctx, r.Scope.ref(), store.RecallQuery{Text: r.Query.Text, Vector: r.Query.Vector,
 				K: r.Query.K})
@@ -50,6 +69,20 @@ func (h *Handler) memory() {
 		call: func(ctx context.Context, r *promoteRequest) (*promoteResponse, error) {
 			n, err := s.PromoteCrew(ctx, r.Crew)
 			return &promoteResponse{Promoted: n}, err
+		},
+	})
+	register(h, endpoint[exportRequest, exportResponse]{
+		path: "/v1/memory/export",
+		authorize: func(wl workload.Workload, r *exportRequest) bool {
+			return allowed(wl, exportOp(r.Scope.ref()), "")
+		},
+		call: func(ctx context.Context, r *exportRequest) (*exportResponse, error) {
+			facts, err := s.Export(ctx, r.Scope.ref())
+			out := &exportResponse{Facts: make([]storedFactJSON, len(facts))}
+			for i, f := range facts {
+				out.Facts[i] = storedFactOut(f)
+			}
+			return out, err
 		},
 	})
 	h.reindex()
@@ -85,12 +118,14 @@ func factIn(f factJSON) store.Fact {
 }
 
 func hitOut(h store.Hit) hitJSON {
-	f := h.Fact
-	out := storedFactJSON{
+	return hitJSON{Fact: storedFactOut(h.Fact), Score: h.Score, Relevant: h.Relevant}
+}
+
+// storedFactOut leaves the sources in the store: a reader gets facts, and a conversation id or a
+// person's hash would be a handle to correlate people across crews.
+func storedFactOut(f store.StoredFact) storedFactJSON {
+	return storedFactJSON{
 		ID: f.ID, Text: f.Text, Attributes: f.Attributes, Scope: string(f.Scope),
 		CreatedAt: f.CreatedAt, UpdatedAt: f.UpdatedAt, UsedAt: f.UsedAt,
 	}
-	// The sources stay in the store: a runtime reads facts, and a conversation id or a person's
-	// hash would be a handle to correlate people across crews.
-	return hitJSON{Fact: out, Score: h.Score, Relevant: h.Relevant}
 }

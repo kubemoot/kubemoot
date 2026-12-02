@@ -21,6 +21,7 @@ import (
 	"github.com/kubemoot/kubemoot/moot-store/internal/natsstore"
 	"github.com/kubemoot/kubemoot/moot-store/internal/store"
 	"github.com/kubemoot/kubemoot/moot-store/internal/workload"
+	"github.com/kubemoot/kubemoot/operator/pkg/identity"
 )
 
 // devNamespace is the namespace of the development callers.
@@ -67,8 +68,44 @@ func run(people bool) error {
 	}
 	fmt.Printf("NATS %s\n", ns.ClientURL())
 	fmt.Printf("LISTENING http://%s\n", ln.Addr())
-	h := api.New(s, devCallers(), slog.New(slog.NewTextHandler(os.Stderr, nil)))
-	return (&http.Server{Handler: h, ReadHeaderTimeout: 10 * time.Second}).Serve(ln)
+	signer, verifier, err := devDoor()
+	if err != nil {
+		return err
+	}
+	h := api.New(s, devCallers(), slog.New(slog.NewTextHandler(os.Stderr, nil)), api.WithPersonAssertions(verifier))
+	mux := http.NewServeMux()
+	mux.Handle("/v1/", h)
+	mux.Handle("/healthz", h)
+	mux.HandleFunc("GET /dev/assertion", devAssertion(signer))
+	return (&http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}).Serve(ln)
+}
+
+// devDoor is the door's key pair for the development store: the signer mints the assertions a test
+// forwards, the verifier is the store's.
+func devDoor() (*identity.PersonSigner, *identity.PersonVerifier, error) {
+	priv, pub, err := identity.PersonKeyPair()
+	if err != nil {
+		return nil, nil, err
+	}
+	signer, err := identity.NewPersonSigner(priv, devNamespace, nil)
+	if err != nil {
+		return nil, nil, err
+	}
+	verifier, err := identity.NewPersonVerifier([]string{pub}, devNamespace, nil)
+	return signer, verifier, err
+}
+
+// devAssertion answers GET /dev/assertion?principal=&conversation= with a door's assertion, standing
+// in for the door in a test of a caller. The real store has no such route.
+func devAssertion(signer *identity.PersonSigner) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		tok, err := signer.Assert(r.URL.Query().Get("principal"), r.URL.Query().Get("conversation"))
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		_, _ = w.Write([]byte(tok))
+	}
 }
 
 // devCallers are the fixed tokens a test sends: one runtime per crew, a

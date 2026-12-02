@@ -22,6 +22,7 @@ import (
 	"github.com/kubemoot/kubemoot/moot-store/internal/natsstore"
 	"github.com/kubemoot/kubemoot/moot-store/internal/store"
 	"github.com/kubemoot/kubemoot/moot-store/internal/workload"
+	"github.com/kubemoot/kubemoot/operator/pkg/identity"
 )
 
 // Names the tests reuse, as crews and as keys of the JSON they send.
@@ -81,6 +82,20 @@ type fixture struct {
 	store  *natsstore.Store
 	prefix string
 	nc     *nats.Conn
+	// signer is the door's: it signs the assertions the store verifies.
+	signer *identity.PersonSigner
+	// assertion is sent with every request while it is not empty.
+	assertion string
+}
+
+// asserting makes the next requests carry the door's assertion for who.
+func (f *fixture) asserting(who string) {
+	f.t.Helper()
+	tok, err := f.signer.Assert(who, "conv-1")
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	f.assertion = tok
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -96,9 +111,22 @@ func newFixture(t *testing.T) *fixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ts := httptest.NewServer(api.New(s, verifier, slog.New(slog.NewTextHandler(io.Discard, nil))))
+	priv, pub, err := identity.PersonKeyPair()
+	if err != nil {
+		t.Fatal(err)
+	}
+	signer, err := identity.NewPersonSigner(priv, "m", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pv, err := identity.NewPersonVerifier([]string{pub}, "m", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts := httptest.NewServer(api.New(s, verifier, slog.New(slog.NewTextHandler(io.Discard, nil)),
+		api.WithPersonAssertions(pv)))
 	t.Cleanup(func() { ts.Close(); _ = s.Close() })
-	return &fixture{t: t, ts: ts, store: s, prefix: prefix, nc: nc}
+	return &fixture{t: t, ts: ts, store: s, prefix: prefix, nc: nc, signer: signer}
 }
 
 // post sends a JSON body and returns the status and the decoded answer.
@@ -119,6 +147,9 @@ func (f *fixture) send(token, method, path string, body io.Reader) (int, map[str
 	}
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	if f.assertion != "" {
+		req.Header.Set(identity.PersonAssertionHeader, f.assertion)
 	}
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
@@ -274,6 +305,7 @@ func TestErasureReachesPromotedFacts(t *testing.T) {
 	for _, c := range []string{"c1", "c2"} {
 		f.want(http.StatusOK, tokGateway, "/v1/conversations/claim", map[string]any{"id": c, kOwner: alice, kTitle: c})
 	}
+	f.asserting(alice)
 	f.want(http.StatusOK, tokAlpha, "/v1/memory/write", write(crewAlpha, "from-c1", "learned in the first conversation",
 		"c1", alice))
 	f.want(http.StatusOK, tokAlpha, "/v1/memory/write", write(crewAlpha, "from-c2", "learned in the second conversation",
@@ -340,6 +372,7 @@ func TestNothingAboutThePersonOrTheCallerIsStored(t *testing.T) {
 	f := newFixture(t)
 	f.want(http.StatusOK, tokGateway, "/v1/conversations/claim", map[string]any{"id": "c1", kOwner: alice,
 		kTitle: "t"})
+	f.asserting(alice)
 	f.want(http.StatusOK, tokAlpha, "/v1/memory/write", write(crewAlpha, "f", "the mirror is slow", "c1", alice))
 	f.want(http.StatusOK, tokAlpha, "/v1/memory/write", map[string]any{
 		kScope: map[string]any{kScope: "person", kRef: alice},
