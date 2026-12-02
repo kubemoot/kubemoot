@@ -30,6 +30,7 @@ rules:
       - models
       - modelservers
       - mootarchetypes
+      - moots
       - notificationsinks
       - promptmodules
       - ragsources

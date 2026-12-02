@@ -16,7 +16,7 @@ policies that reference it.
 > [What it does today](#what-it-does-today) and
 > [What it does not do yet](#what-it-does-not-do-yet) before building on it.
 
-A `MootArchetype` is cluster-scoped (short name `moot`), so one archetype can be
+A `MootArchetype` is cluster-scoped (short name `mootarch`), so one archetype can be
 referenced by `CrewSchedulingPolicy` resources in any namespace. The concept behind it
 is described in [Consensus Model](../../concepts/consensus-model/#consensus-archetypes).
 
@@ -268,7 +268,7 @@ Quote `"on"` as a YAML key so it is not read as a boolean.
 | `message` | The result: a summary when valid, the first violation when not. |
 | `conditions` | Standard Kubernetes conditions. |
 
-`kubectl get mootarchetypes` (or `kubectl get moot`) lists each archetype with its
+`kubectl get mootarchetypes` (or `kubectl get mootarch`) lists each archetype with its
 phase names and validity.
 
 ## What it does today

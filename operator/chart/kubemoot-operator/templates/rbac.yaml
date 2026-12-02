@@ -169,6 +169,7 @@ rules:
   - models/finalizers
   - modelservers/finalizers
   - mootarchetypes/finalizers
+  - moots/finalizers
   - notificationsinks/finalizers
   - ragsources/finalizers
   - skills/finalizers
@@ -192,6 +193,7 @@ rules:
   - models/status
   - modelservers/status
   - mootarchetypes/status
+  - moots/status
   - notificationsinks/status
   - ragsources/status
   - skills/status
@@ -220,6 +222,16 @@ rules:
   verbs:
   - get
   - list
+  - watch
+- apiGroups:
+  - kubemoot.ai
+  resources:
+  - moots
+  verbs:
+  - get
+  - list
+  - patch
+  - update
   - watch
 - apiGroups:
   - networking.k8s.io
