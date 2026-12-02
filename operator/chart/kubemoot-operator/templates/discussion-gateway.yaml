@@ -23,9 +23,29 @@ spec:
     resources:
       {{- toYaml . | nindent 6 }}
     {{- end }}
-    {{- with .access }}
-    access:
+    {{- with .restrictTo }}
+    restrictTo:
       {{- toYaml . | nindent 6 }}
     {{- end }}
+  {{- end }}
+{{- end }}
+{{- /*
+The release namespace's Moot, only when the installer asks: who may ask, how callers sign in, the
+connected accounts and the network rules of the one door that serves every crew above. A crew chart
+never renders it: a namespace has one, and two charts would fight over it.
+*/ -}}
+{{- if .Values.moot.enabled }}
+---
+apiVersion: kubemoot.ai/v1alpha1
+kind: Moot
+metadata:
+  name: moot
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    {{- include "kubemoot-operator.labels" $ | nindent 4 }}
+spec:
+  {{- with .Values.moot.door }}
+  door:
+    {{- toYaml . | nindent 4 }}
   {{- end }}
 {{- end }}

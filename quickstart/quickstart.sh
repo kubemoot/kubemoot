@@ -120,15 +120,15 @@ wait_for "catalog model" "$READY_TIMEOUT" \
 step "5/6 The hello crew (namespace $CREW_NS)"
 kubectl create namespace "$CREW_NS" --dry-run=client -o yaml | kubectl apply -f -
 # The crew ships no Models; its agents are scheduled from the catalog.
-kubectl apply -n "$CREW_NS" -f "$HERE/crew/promptmodules.yaml" -f "$HERE/crew/agents.yaml" -f "$HERE/crew/crew.yaml"
+kubectl apply -n "$CREW_NS" -f "$HERE/crew/moot.yaml" -f "$HERE/crew/promptmodules.yaml" -f "$HERE/crew/agents.yaml" -f "$HERE/crew/crew.yaml"
 wait_for "Crew $CREW" "$READY_TIMEOUT" \
   kubectl get crew "$CREW" -n "$CREW_NS" -o jsonpath='{.status.ready}'
 kubectl rollout status deployment -n "$CREW_NS" -l kubemoot.ai/crew="$CREW" --timeout="${READY_TIMEOUT}s"
 
 step "6/6 Ask: $QUESTION"
-# The crew's discussion gateway is reached through the API server's service proxy, so
+# The namespace's door (the Moot's one gateway) is reached through the API server's service proxy, so
 # the only credential needed is the kubeconfig already in use (kmctl does the same).
-proxy="/api/v1/namespaces/$CREW_NS/services/$CREW-discussion:80/proxy/api/v1/discussions/$CREW"
+proxy="/api/v1/namespaces/$CREW_NS/services/moot-door:80/proxy/api/v1/discussions/$CREW"
 body="$(python3 -c 'import json,sys; print(json.dumps({"message": sys.argv[1]}))' "$QUESTION")"
 conversation="$(printf '%s' "$body" | kubectl create --raw "$proxy" -f - \
   | python3 -c 'import json,sys; print(json.load(sys.stdin)["conversationId"])')"

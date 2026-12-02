@@ -1,0 +1,16 @@
+# The namespace's Moot: the one door that serves every crew in it, and who may ask. The installer
+# creates it, a crew never does, and a namespace with no Moot runs on built-in defaults (identity
+# required, Kubernetes tokens checked).
+#
+# The quickstart is a local, single-user try-out on a kind cluster whose kubeconfig has no bearer
+# token, so anyone who can reach the door may ask. Remove allowAnonymous, or follow the identity
+# docs to sign people in with Dex, for a namespace more than one person uses:
+# docs/concepts/who-is-asking.md
+apiVersion: kubemoot.ai/v1alpha1
+kind: Moot
+metadata:
+  name: moot
+spec:
+  door:
+    access:
+      allowAnonymous: true
