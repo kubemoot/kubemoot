@@ -34,6 +34,8 @@ const (
 	// storeTokenExpiry is how long a projected token lives; the kubelet renews it, and callers read
 	// the file again on every request.
 	storeTokenExpiry = int64(3600)
+	// storeTokenPath is the token file in the projected volume.
+	storeTokenPath = "token"
 )
 
 // storeServes reports whether the store serves the namespace: a store that serves another Moot's
@@ -50,7 +52,7 @@ func storeTokenWiring() (corev1.Volume, corev1.VolumeMount) {
 			Name: storeTokenVolume,
 			VolumeSource: corev1.VolumeSource{Projected: &corev1.ProjectedVolumeSource{
 				Sources: []corev1.VolumeProjection{{ServiceAccountToken: &corev1.ServiceAccountTokenProjection{
-					Audience: mootstore.Audience, ExpirationSeconds: &expiry, Path: "token",
+					Audience: mootstore.Audience, ExpirationSeconds: &expiry, Path: storeTokenPath,
 				}}},
 			}},
 		},

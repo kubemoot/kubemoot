@@ -22,7 +22,7 @@ import (
 )
 
 func TestFilesAddsMarkdownOnlyWhenAsked(t *testing.T) {
-	exp := buildExport(t, fact("hardware", "gpu0", "RTX 5090"))
+	exp := buildExport(t, fact(topicHardware, keyGPU0, "RTX 5090"))
 	plain, err := Files(exp, false)
 	if err != nil {
 		t.Fatal(err)
@@ -40,7 +40,7 @@ func TestFilesAddsMarkdownOnlyWhenAsked(t *testing.T) {
 }
 
 func TestProjectionKeepsRuntimeFieldsOnly(t *testing.T) {
-	m := buildExport(t, fact("hardware", "gpu0", "RTX 5090, 32 GB")).Memories[0]
+	m := buildExport(t, fact(topicHardware, keyGPU0, "RTX 5090, 32 GB")).Memories[0]
 	md, err := Projection(m)
 	if err != nil {
 		t.Fatal(err)
@@ -171,7 +171,7 @@ func TestWriteRefusesANonEmptyDirectory(t *testing.T) {
 }
 
 func TestWrittenFilesRevalidateFromDisk(t *testing.T) {
-	exp := buildExport(t, fact("hardware", "gpu0", "RTX 5090"), fact("net", "vlan", "50"))
+	exp := buildExport(t, fact(topicHardware, keyGPU0, "RTX 5090"), fact("net", "vlan", "50"))
 	files, err := Files(exp, true)
 	if err != nil {
 		t.Fatal(err)

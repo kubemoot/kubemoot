@@ -13,7 +13,6 @@ package retention
 import (
 	"context"
 	"errors"
-	"github.com/kubemoot/kubemoot/operator/pkg/bus"
 	"testing"
 	"time"
 
@@ -25,6 +24,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
+	"github.com/kubemoot/kubemoot/operator/pkg/bus"
 )
 
 func runnerFor(t *testing.T, store Store, now time.Time, crews ...*kubemootv1alpha1.Crew) (*Runner, client.Client) {

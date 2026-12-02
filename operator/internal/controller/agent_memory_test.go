@@ -74,8 +74,9 @@ func (f fakeEndpoint) Namespace() string { return f.ns }
 func (f fakeEndpoint) URL() string       { return f.url }
 
 const (
-	storeNS  = "moot-a"
-	storeURL = "http://moot-store.kubemoot.svc:8080"
+	otherMootNS = "moot-b"
+	storeNS     = "moot-a"
+	storeURL    = "http://moot-store.kubemoot.svc:8080"
 )
 
 func memoryEnv(t *testing.T, ep StoreEndpoint, namespace string) map[string]string {
@@ -105,13 +106,13 @@ func TestAnAgentOfTheMootsNamespaceIsToldWhereTheStoreIs(t *testing.T) {
 func TestAnAgentWithNoStoreForItsNamespaceGetsNoAddress(t *testing.T) {
 	for name, ep := range map[string]StoreEndpoint{
 		"no store":                nil,
-		"a store of another Moot": fakeEndpoint{"moot-b", storeURL},
+		"a store of another Moot": fakeEndpoint{otherMootNS, storeURL},
 	} {
 		env := memoryEnv(t, ep, storeNS)
 		if _, ok := env["KUBEMOOT_MEMORY_STORE_URL"]; ok {
 			t.Errorf("%s: the agent is given a store address: %v", name, env)
 		}
-		if env["KUBEMOOT_MEMORY_ENABLED"] != "true" {
+		if env["KUBEMOOT_MEMORY_ENABLED"] != valueTrue {
 			t.Errorf("%s: env = %v", name, env)
 		}
 	}
@@ -126,33 +127,41 @@ func deploymentOf(t *testing.T, ep StoreEndpoint, namespace string) corev1.PodSp
 	return r.buildDeployment(context.Background(), agent, nil, nil, "cm", "hash").Spec.Template.Spec
 }
 
-func TestAnAgentPodGetsTheStoreTokenOnlyWhenTheStoreServesItsNamespace(t *testing.T) {
-	spec := deploymentOf(t, fakeEndpoint{storeNS, storeURL}, storeNS)
-	var volume *corev1.Volume
+func tokenVolume(spec corev1.PodSpec) *corev1.Volume {
 	for i := range spec.Volumes {
 		if spec.Volumes[i].Name == storeTokenVolume {
-			volume = &spec.Volumes[i]
+			return &spec.Volumes[i]
 		}
 	}
+	return nil
+}
+
+func TestAnAgentPodGetsTheStoreTokenWithTheStoresAudience(t *testing.T) {
+	volume := tokenVolume(deploymentOf(t, fakeEndpoint{storeNS, storeURL}, storeNS))
 	if volume == nil || volume.Projected == nil || len(volume.Projected.Sources) != 1 {
-		t.Fatalf("no projected token volume: %+v", spec.Volumes)
+		t.Fatalf("no projected token volume: %+v", volume)
 	}
 	tok := volume.Projected.Sources[0].ServiceAccountToken
-	if tok == nil || tok.Audience != mootstore.Audience || tok.Path != "token" || *tok.ExpirationSeconds != 3600 {
+	if tok == nil || tok.Audience != mootstore.Audience || tok.Path != storeTokenPath || *tok.ExpirationSeconds != 3600 {
 		t.Errorf("token projection = %+v", tok)
 	}
+}
+
+func TestTheStoreTokenIsMountedReadOnlyWhereTheRuntimeReadsIt(t *testing.T) {
+	spec := deploymentOf(t, fakeEndpoint{storeNS, storeURL}, storeNS)
 	mounted := false
 	for _, m := range spec.Containers[0].VolumeMounts {
-		mounted = mounted || (m.Name == storeTokenVolume && m.ReadOnly && m.MountPath+"/token" == mootstore.PodTokenFile)
+		mounted = mounted || (m.Name == storeTokenVolume && m.ReadOnly && m.MountPath+"/"+storeTokenPath == mootstore.PodTokenFile)
 	}
 	if !mounted {
-		t.Errorf("the token is not mounted read-only where the runtime reads it: %+v", spec.Containers[0].VolumeMounts)
+		t.Errorf("the token is not mounted read-only: %+v", spec.Containers[0].VolumeMounts)
 	}
-	for name, ep := range map[string]StoreEndpoint{"no store": nil, "another Moot": fakeEndpoint{"moot-b", storeURL}} {
-		for _, v := range deploymentOf(t, ep, storeNS).Volumes {
-			if v.Name == storeTokenVolume {
-				t.Errorf("%s: the agent pod has the token volume", name)
-			}
+}
+
+func TestAnAgentPodGetsNoStoreTokenWhenTheStoreDoesNotServeItsNamespace(t *testing.T) {
+	for name, ep := range map[string]StoreEndpoint{"unset": nil, "another Moot": fakeEndpoint{otherMootNS, storeURL}} {
+		if tokenVolume(deploymentOf(t, ep, storeNS)) != nil {
+			t.Errorf("%s: the agent pod has the token volume", name)
 		}
 	}
 }
@@ -178,7 +187,7 @@ func TestTheMootsDoorGetsTheStoreAddressAndToken(t *testing.T) {
 		t.Error("the door has no token volume")
 	}
 	bare := r.doors().buildDeployment(mootDoor(moot)).Spec.Template.Spec
-	applyMootStore(&bare, mootDoor(moot), fakeEndpoint{"moot-b", storeURL})
+	applyMootStore(&bare, mootDoor(moot), fakeEndpoint{otherMootNS, storeURL})
 	applyMootStore(&bare, mootDoor(moot), nil)
 	for _, e := range bare.Containers[0].Env {
 		if e.Name == mootstore.EnvURL {

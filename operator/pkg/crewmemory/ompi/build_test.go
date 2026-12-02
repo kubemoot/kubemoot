@@ -21,9 +21,13 @@ import (
 )
 
 const (
-	crewA        = "crew-a"
-	pilotCrew    = "pilot"
-	recordedText = "2026-10-31T08:15:00Z"
+	pathGPU0      = "hardware/gpu0"
+	analystName   = "gpu-analyst"
+	topicHardware = "hardware"
+	keyGPU0       = "gpu0"
+	crewA         = "crew-a"
+	pilotCrew     = "pilot"
+	recordedText  = "2026-10-31T08:15:00Z"
 )
 
 var (
@@ -35,7 +39,7 @@ var (
 
 func fact(topic, key, value string) crewmemory.Fact {
 	return crewmemory.Fact{
-		Scope: scope, Topic: topic, Key: key, Value: value, LearnedBy: "gpu-analyst",
+		Scope: scope, Topic: topic, Key: key, Value: value, LearnedBy: analystName,
 		LearnedAt: learned, UsedAt: recorded, Revision: 41, Recorded: recorded,
 	}
 }
@@ -50,19 +54,19 @@ func buildExport(t *testing.T, facts ...crewmemory.Fact) Export {
 }
 
 func TestMemoryMapsEveryField(t *testing.T) {
-	m := buildExport(t, fact("hardware", "gpu0", "RTX 5090, 32 GB")).Memories[0]
+	m := buildExport(t, fact(topicHardware, keyGPU0, "RTX 5090, 32 GB")).Memories[0]
 	checks := map[string][2]string{
-		"title":        {m.Title, "hardware / gpu0"},
-		"path":         {m.Path, "hardware/gpu0"},
-		fieldMediaType: {m.MediaType, "text/plain"},
-		"body":         {m.Body, "RTX 5090, 32 GB"},
-		fieldCreatedAt: {m.CreatedAt, "2026-10-30T10:00:00Z"},
-		"updated_at":   {m.UpdatedAt, recordedText},
-		"usedAt":       {m.Extension.UsedAt, recordedText},
-		"namespace":    {m.Extension.Namespace, "crew-a"},
-		"crew":         {m.Extension.Crew, pilotCrew},
-		"topic":        {m.Extension.Topic, "hardware"},
-		"key":          {m.Extension.Key, "gpu0"},
+		"title":           {m.Title, "hardware / gpu0"},
+		"path":            {m.Path, pathGPU0},
+		fieldMediaType:    {m.MediaType, "text/plain"},
+		"body":            {m.Body, "RTX 5090, 32 GB"},
+		fieldCreatedAt:    {m.CreatedAt, "2026-10-30T10:00:00Z"},
+		"updated_at":      {m.UpdatedAt, recordedText},
+		"usedAt":          {m.Extension.UsedAt, recordedText},
+		"namespace":       {m.Extension.Namespace, "crew-a"},
+		"crew":            {m.Extension.Crew, pilotCrew},
+		"extension topic": {m.Extension.Topic, topicHardware},
+		"extension key":   {m.Extension.Key, keyGPU0},
 	}
 	for field, c := range checks {
 		if c[0] != c[1] {
@@ -83,7 +87,7 @@ func TestScopeIsTheProposedTeamTag(t *testing.T) {
 
 func TestProvenanceNamesTheWritingAgent(t *testing.T) {
 	m := buildExport(t, fact("t", "k", "v")).Memories[0]
-	want := Contributor{ID: "gpu-analyst", Kind: "agent", Contribution: "authored", At: "2026-10-30T10:00:00Z"}
+	want := Contributor{ID: analystName, Kind: "agent", Contribution: "authored", At: "2026-10-30T10:00:00Z"}
 	if len(m.Provenance) != 1 || m.Provenance[0] != want {
 		t.Errorf("provenance = %+v, want [%+v]", m.Provenance, want)
 	}
@@ -187,7 +191,7 @@ func TestIdentifiersAreStableAcrossRunsAndOrder(t *testing.T) {
 
 func TestIdentifierIsPinned(t *testing.T) {
 	// A change here breaks every previous export's identifiers (the scope word in the key changed them once, with the Moot store).
-	got := Identifier(fact("hardware", "gpu0", "x"))
+	got := Identifier(fact(topicHardware, keyGPU0, "x"))
 	if got != "1dc5cd6c-88a2-55bf-9ed4-2dfe520c6126" {
 		t.Errorf("Identifier() = %s", got)
 	}
@@ -342,8 +346,8 @@ const (
 )
 
 func TestFactWithACredentialIsLeftOutAndNamedWithoutTheSecret(t *testing.T) {
-	exp := buildExport(t, fact("hardware", "gpu0", "RTX 5090"), fact("ops", secretKey, secretValue))
-	if len(exp.Memories) != 1 || exp.Memories[0].Extension.Key != "gpu0" {
+	exp := buildExport(t, fact(topicHardware, keyGPU0, "RTX 5090"), fact("ops", secretKey, secretValue))
+	if len(exp.Memories) != 1 || exp.Memories[0].Extension.Key != keyGPU0 {
 		t.Fatalf("memories = %+v, want only gpu0", exp.Memories)
 	}
 	if len(exp.Skipped) != 1 || exp.Skipped[0].Key != "crew-a.crew.pilot.ops."+secretKey {
@@ -399,7 +403,7 @@ func TestAllowUnscreenedExportsTheCredentialFact(t *testing.T) {
 }
 
 func TestOrdinaryFactsAreNotScreenedOut(t *testing.T) {
-	exp := buildExport(t, fact("hardware", "gpu0", "RTX 5090, 32 GB"), fact("ops", "note", "tokens used 12"))
+	exp := buildExport(t, fact(topicHardware, keyGPU0, "RTX 5090, 32 GB"), fact("ops", "note", "tokens used 12"))
 	if len(exp.Memories) != 2 || len(exp.Skipped) != 0 {
 		t.Errorf("memories = %d, skipped = %d, want 2 and 0", len(exp.Memories), len(exp.Skipped))
 	}

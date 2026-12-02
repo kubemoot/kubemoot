@@ -238,12 +238,6 @@ func startLocalNATS(t *testing.T) string {
 	return startLocalServer(t, &natsd.Options{})
 }
 
-// startLocalJetStream runs an in-process NATS server with JetStream and returns its URL.
-func startLocalJetStream(t *testing.T) string {
-	t.Helper()
-	return startLocalServer(t, &natsd.Options{JetStream: true, StoreDir: t.TempDir()})
-}
-
 // startLocalServer runs an in-process NATS server with opts on a loopback port of its own.
 func startLocalServer(t *testing.T, opts *natsd.Options) string {
 	t.Helper()
