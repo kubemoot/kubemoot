@@ -226,10 +226,9 @@ func TestSetVectorNeverCreatesABucket(t *testing.T) {
 
 // TestErasureSurvivesConcurrentWrites is a stress test: writes that add sources to
 // one fact run while the conversations of half of them are erased. Whatever the
-// order, no source may be lost from the record while its conversation can still be
-// erased: erasing every conversation afterwards must leave no fact and no index
-// entry. It does not force the interleaving; the guarantee itself is the
-// compare-and-set in dropFromFact and moveToMoot.
+// order, erasing every conversation afterwards must leave no fact and no index
+// entry. It does not force the interleaving; erase_race_internal_test.go covers
+// the steps of it deterministically.
 func TestErasureSurvivesConcurrentWrites(t *testing.T) {
 	prefix := uniquePrefix()
 	s, nc := open(t, prefix, testCfg)

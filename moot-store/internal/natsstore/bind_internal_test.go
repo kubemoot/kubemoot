@@ -14,6 +14,16 @@ import (
 
 func bindJetStream(t *testing.T) jetstream.JetStream {
 	t.Helper()
+	js, err := jetstream.New(testConn(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return js
+}
+
+// testConn starts a JetStream server and returns a connection to it.
+func testConn(t *testing.T) *nats.Conn {
+	t.Helper()
 	srv, err := server.NewServer(&server.Options{Host: "127.0.0.1", Port: -1, JetStream: true, StoreDir: t.TempDir(),
 		NoLog: true, NoSigs: true})
 	if err != nil {
@@ -29,11 +39,7 @@ func bindJetStream(t *testing.T) jetstream.JetStream {
 		t.Fatal(err)
 	}
 	t.Cleanup(nc.Close)
-	js, err := jetstream.New(nc)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return js
+	return nc
 }
 
 // In bind mode the crews are the "crew.<name>" keys of the meta bucket.

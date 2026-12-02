@@ -157,7 +157,11 @@ func (s *Store) dropFromFact(ctx context.Context, indexKey, scopeID, factTok str
 	for i := 0; i < maxCASAttempts; i++ {
 		f, rev, err := getJSON[factRec](ctx, kv, key)
 		if errors.Is(err, store.ErrNotFound) {
-			return purge(ctx, s.index, indexKey)
+			done, err := s.dropStaleEntry(ctx, kv, key, indexKey, match)
+			if err != nil || done {
+				return err
+			}
+			continue
 		}
 		if err != nil {
 			return err
@@ -187,9 +191,9 @@ func (s *Store) applyDrop(ctx context.Context, kv jetstream.KeyValue, fs fscope,
 			return false, conflictOr(err)
 		}
 		rep.Facts++
-		return true, s.delIndex(ctx, indexKeys(f.Sources, fs, tok(f.ID)))
+		return true, s.delIndexKeepLive(ctx, kv, fs, key, indexKeys(f.Sources, fs, tok(f.ID)))
 	case len(dropped) == 0:
-		return true, purge(ctx, s.index, indexKey)
+		return s.dropStaleEntry(ctx, kv, key, indexKey, match)
 	}
 	f.Sources = keep
 	b, err := json.Marshal(f)
@@ -200,7 +204,32 @@ func (s *Store) applyDrop(ctx context.Context, kv jetstream.KeyValue, fs fscope,
 		return false, conflictOr(err)
 	}
 	rep.SourcesDropped += len(dropped)
-	return true, s.delIndex(ctx, indexKeys(dropped, fs, tok(f.ID)))
+	return true, s.delIndexKeepLive(ctx, kv, fs, key, indexKeys(dropped, fs, tok(f.ID)))
+}
+
+// dropStaleEntry removes an index entry whose fact holds no matching source. A
+// write may have added one since the fact was read, so it reads the fact again
+// after the delete: false means a matching source is there and the caller goes
+// through the fact again.
+func (s *Store) dropStaleEntry(ctx context.Context, kv jetstream.KeyValue, key, indexKey string,
+	match func(store.SourceRecord) bool) (bool, error) {
+	if err := purge(ctx, s.index, indexKey); err != nil {
+		return false, err
+	}
+	f, _, err := getJSON[factRec](ctx, kv, key)
+	if errors.Is(err, store.ErrNotFound) {
+		return true, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	for _, src := range f.Sources {
+		if match(src) {
+			// Keep the entry for the source the fact holds, so it does not depend on the retry budget.
+			return false, s.putIndex(ctx, []string{indexKey})
+		}
+	}
+	return true, nil
 }
 
 // conflictOr turns a lost compare-and-set into "try again" and anything else into an error.

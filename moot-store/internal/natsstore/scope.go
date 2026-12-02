@@ -108,6 +108,26 @@ func (s *Store) delIndex(ctx context.Context, keys []string) error {
 	return nil
 }
 
+// delIndexKeepLive removes index entries of sources a fact lost, then reads the
+// fact again and puts back the entries of every source it holds. A write puts
+// its entries in before the fact and again after it, so a write that landed
+// between the decision and the delete would otherwise leave a source whose
+// entry is gone, and a later erasure would not find it.
+func (s *Store) delIndexKeepLive(ctx context.Context, kv jetstream.KeyValue, fs fscope, factKey string,
+	keys []string) error {
+	if err := s.delIndex(ctx, keys); err != nil {
+		return err
+	}
+	f, _, err := getJSON[factRec](ctx, kv, factKey)
+	if errors.Is(err, store.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return s.putIndex(ctx, indexKeys(f.Sources, fs, tok(f.ID)))
+}
+
 // existingBucket is bucket for a request that must not create one: a crew that
 // has no bucket has no facts.
 func (s *Store) existingBucket(ctx context.Context, f fscope) (jetstream.KeyValue, error) {
