@@ -32,6 +32,7 @@ one.
 | MCP gateway | `mcp-gateway/` | Java |
 | Discussion gateway, crew liaison, fitness runner | `discussion-gateway/`, `crew-liaison/`, `fitness-runner/` | Go |
 | Indexer | `indexer/` | Java |
+| Moot store | `moot-store/` | Go, pgx, sqlc, golang-migrate, nats.go |
 | Query service | `query-service-go/` (the default, one per crew) and `query-service/` (one pod per RAGSource, kept for one more release) | Python, Go |
 | Quickstart | `quickstart/` | Shell |
 | Integration tests | `k8s/tests/` | Shell |
@@ -123,6 +124,15 @@ in the reflection configuration) and logs `NATIVE_SELFTEST_OK` or exits 1; the c
 dependencies, the native configuration, `ResultType`, `NativeSelfTest` or the check itself, and on a
 manual dispatch of CI Agent Runtime with `native_check`. To run it locally against a built binary:
 `.github/scripts/run-native-check.sh agent-runtime/build/agent-runtime-*-runner`.
+
+**Moot store** (`moot-store/`): one contract suite (`internal/store/contract`) runs against both
+backends. `go test -short ./...` runs the NATS half (an embedded server) and the API tests, and is
+what pull requests run. `go test ./...` also runs the PostgreSQL half, the medium tier, in the
+staging workflow: it starts a pgvector container pinned by digest with testcontainers, or uses the
+server named by `MOOT_STORE_TEST_PG_URL`. Change a query in `internal/pgstore/queries.sql` and run
+`sqlc generate` in `internal/pgstore/` (sqlc 1.x); the generated `db/` package is committed. The
+agent runtime's `MootStoreMemoryIT` runs its memory client against the real service: build
+`go build -o /tmp/moot-store-dev ./cmd/moot-store-dev` and set `MOOT_STORE_DEV_BIN` to it.
 
 **Query service** (`query-service/`):
 

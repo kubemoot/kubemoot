@@ -11,6 +11,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.nats.client.Connection;
 import io.nats.client.KeyValue;
 import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.enterprise.inject.Typed;
 import jakarta.inject.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -60,7 +61,8 @@ import java.util.regex.Pattern;
  * is unavailable, exactly like {@link ai.kubemoot.agent.modelserver.ServerSelector}.
  */
 @ApplicationScoped
-public class CrewMemoryClient {
+@Typed(CrewMemoryClient.class)
+public class CrewMemoryClient implements CrewMemory {
 
     private static final Logger log = LoggerFactory.getLogger(CrewMemoryClient.class);
 
@@ -84,30 +86,17 @@ public class CrewMemoryClient {
     // Max chars of a fact value echoed into conflict logs (longer values are ellipsized).
     private static final int LOG_VALUE_CHARS = 80;
 
-    /**
-     * REMEMBER: &lt;topic&gt; | &lt;key&gt; | &lt;value&gt;
-     * Structured directive an agent emits to persist a learned fact. Topic and
-     * key are short identifiers; value is free text. Same structured-output
-     * convention as TOOL_GAP: / NOTHING_TO_ADD.
-     */
-    static final Pattern REMEMBER_LINE =
-            Pattern.compile("(?m)^\\s*REMEMBER:\\s*([^|]+?)\\s*\\|\\s*([^|]+?)\\s*\\|\\s*(.+?)\\s*$");
+    /** The directive grammar, shared with {@link StoreCrewMemory}. */
+    static final Pattern REMEMBER_LINE = MemoryDirectives.REMEMBER_LINE;
 
-    /**
-     * REMEMBER_PERSON: &lt;topic&gt; | &lt;key&gt; | &lt;value&gt; keeps a fact about the person
-     * asking, in person scope. Same grammar as {@link #REMEMBER_LINE}.
-     */
-    static final Pattern REMEMBER_PERSON_LINE =
-            Pattern.compile("(?m)^\\s*REMEMBER_PERSON:\\s*([^|]+?)\\s*\\|\\s*([^|]+?)\\s*\\|\\s*(.+?)\\s*$");
+    /** The person-scope directive grammar. */
+    static final Pattern REMEMBER_PERSON_LINE = MemoryDirectives.REMEMBER_PERSON_LINE;
 
     /** The most facts one person has in one crew; the least recently written go first. */
     static final int PERSON_MAX_FACTS = 200;
 
     /** Used when the operator gives no usable person retention: the shortest of the defaults. */
     private static final long DEFAULT_PERSON_RETENTION_MILLIS = 30L * 24 * 60 * 60 * 1000;
-
-    private static final String HEADING_CREW = "## Crew Working Memory\n";
-    private static final String HEADING_PERSON = "## Facts About The Person Asking\n";
 
     private final NatsConnectionProvider natsProvider;
     private final ObjectMapper objectMapper;
@@ -156,6 +145,7 @@ public class CrewMemoryClient {
      * read: the person's key prefix is built from this principal's id alone. An anonymous turn
      * gets crew scope only.
      */
+    @Override
     public String recallForContext(String query, Principal principal) {
         if (!enabled || injectLimit <= 0) return "";
         KeyValue kv = bucket();
@@ -168,7 +158,7 @@ public class CrewMemoryClient {
         var sb = new StringBuilder();
         appendSection(sb, crewFacts, qTokens, kv, true);
         appendSection(sb, personFacts, qTokens, kv, false);
-        sb.append(scopeNote(personId != null)).append("\n");
+        sb.append(MemoryPrompt.scopeNote(personScopeEnabled, personId != null)).append("\n");
         return sb.toString();
     }
 
@@ -183,24 +173,9 @@ public class CrewMemoryClient {
         // Keeps injection small + targeted even with large storage - a GPU query surfaces GPU
         // facts, not the whole memory.
         rankByRelevanceThenRecency(facts, qTokens);
-        sb.append(crewScope ? HEADING_CREW : HEADING_PERSON);
-        sb.append(crewScope
-                ? "Facts the crew learned in earlier work. Re-verify a fact that looks stale.\n"
-                : "What this person told the crew earlier. It is shown only in their own conversations.\n");
+        sb.append(MemoryPrompt.sectionHead(crewScope));
         appendInjectedFacts(sb, facts, kv, crewScope);
         sb.append("\n");
-    }
-
-    /** What each scope is, as plain statements; which one applies depends on the crew and the turn. */
-    private String scopeNote(boolean hasPerson) {
-        if (!personScopeEnabled) {
-            return "This crew does not keep facts about people.";
-        }
-        if (!hasPerson) {
-            return "This conversation has no verified person, so facts about the person asking are not kept.";
-        }
-        return "A REMEMBER: line keeps a fact about the cluster or domain for every asker. "
-                + "A REMEMBER_PERSON: line keeps a fact about the person asking, shown only to them.";
     }
 
     /** The principal's id when it is a verified person whose id is usable in a key; otherwise null. */
@@ -234,8 +209,7 @@ public class CrewMemoryClient {
         int limit = Math.min(injectLimit, facts.size());
         for (int i = 0; i < limit; i++) {
             Fact f = facts.get(i);
-            sb.append("- [").append(f.topic).append("] ").append(f.key)
-              .append(" = ").append(f.value).append("\n");
+            sb.append(MemoryPrompt.line(f.topic, f.key, f.value));
             // Touch-on-read (throttled): refresh usedAt so LRU keeps facts that
             // are actually used and evicts abandoned ones.
             if (touchOnRead && now - f.usedAtMillis > TOUCH_AFTER.toMillis()) {
@@ -300,6 +274,7 @@ public class CrewMemoryClient {
      * people or the principal is not a verified person. The principal comes only from the turn
      * (the caller of the request), never from the text.
      */
+    @Override
     public int persistDirectives(String agentText, String learnedBy, String learnedInThread, Principal principal) {
         if (!enabled || agentText == null || !hasDirective(agentText)) {
             return 0;
@@ -339,16 +314,13 @@ public class CrewMemoryClient {
     }
 
     private static boolean hasDirective(String text) {
-        return text.contains("REMEMBER:") || text.contains("REMEMBER_PERSON:");
+        return MemoryDirectives.hasDirective(text);
     }
 
     /** The text without its {@code REMEMBER:} lines (control directives, not content). */
+    @Override
     public String stripDirectives(String response) {
-        if (response == null || response.isEmpty() || !hasDirective(response)) {
-            return response;
-        }
-        String crew = REMEMBER_LINE.matcher(response).replaceAll("");
-        return REMEMBER_PERSON_LINE.matcher(crew).replaceAll("").strip();
+        return MemoryDirectives.strip(response);
     }
 
     /**

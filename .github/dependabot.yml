@@ -53,6 +53,7 @@ updates:
       - "/fitness-runner"
       - "/harness-shim"
       - "/mcp-bridge"
+      - "/moot-store"
       - "/query-service-go"
       - "/operator"
       - "/scheduling-mcp"

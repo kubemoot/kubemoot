@@ -12,6 +12,7 @@ on:
       - 'agent-runtime/**'
       - 'placement-core/**'
       - 'placement-service/**'
+      - 'moot-store/**'
       - 'config/checkstyle/**'
       - 'config/gradle/**'
       - '.github/scripts/check-native-libs.sh'
@@ -73,16 +74,29 @@ jobs:
           "${RUNNER_TEMP}/nats-server" --version
           echo "NATS_SERVER_BIN=${RUNNER_TEMP}/nats-server" >> "${GITHUB_ENV}"
 
+      # MootStoreMemoryIT runs the memory client against the real Moot store: the Go service with an
+      # embedded NATS server (cmd/moot-store-dev), built here. Without MOOT_STORE_DEV_BIN it skips.
+      - name: Set up Go
+        uses: ./.github/actions/setup-go-cached
+        with:
+          go-version-file: moot-store/go.mod
+
+      - name: Build the development Moot store
+        working-directory: moot-store
+        run: |
+          go build -o "${RUNNER_TEMP}/moot-store-dev" ./cmd/moot-store-dev
+          echo "MOOT_STORE_DEV_BIN=${RUNNER_TEMP}/moot-store-dev" >> "${GITHUB_ENV}"
+
       - name: Build and test
         working-directory: agent-runtime
         run: ./gradlew build
 
       # A skipped integration test passes, so a missing binary would hide it. Fail instead.
-      - name: Check the nats-server integration tests ran
+      - name: Check the nats-server and Moot store integration tests ran
         working-directory: agent-runtime
         run: |
-          for suite in CoordinatorResumeIT CoordinatorLeaseIT NatsKvConsumerNamesIT; do
-            report="build/test-results/test/TEST-ai.kubemoot.agent.nats.${suite}.xml"
+          for suite in nats.CoordinatorResumeIT nats.CoordinatorLeaseIT nats.NatsKvConsumerNamesIT memory.MootStoreMemoryIT; do
+            report="build/test-results/test/TEST-ai.kubemoot.agent.${suite}.xml"
             if ! grep -Eq 'tests="[1-9][0-9]*" skipped="0" failures="0" errors="0"' "${report}"; then
               echo "::error::${suite} did not run to success against nats-server (skipped, failed or missing)"
               head -c 600 "${report}" 2>/dev/null || true

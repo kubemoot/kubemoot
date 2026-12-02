@@ -122,7 +122,7 @@ public class ChatService {
      * {@code REMEMBER:} directives in responses are persisted. Null in unit
      * tests; guarded at every use. See [[Crew Working Memory]].
      */
-    private final ai.kubemoot.agent.memory.CrewMemoryClient crewMemory;
+    private final ai.kubemoot.agent.memory.CrewMemory crewMemory;
 
     // The triage model: its static endpoint (used when the scheduler cannot place the call) and its name.
     private final String triageEndpoint;
@@ -248,7 +248,7 @@ public class ChatService {
             ObjectMapper objectMapper,
             ServerSelector serverSelector,
             ChatModelPool chatModelPool,
-            ai.kubemoot.agent.memory.CrewMemoryClient crewMemory,
+            ai.kubemoot.agent.memory.CrewMemory crewMemory,
             ai.kubemoot.agent.modelserver.TicketManager ticketManager,
             OllamaDirectProber directProber,
             ai.kubemoot.agent.modelserver.GpuCapacityWaiter capacityWaiter,

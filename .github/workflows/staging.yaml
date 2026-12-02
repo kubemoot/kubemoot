@@ -145,6 +145,7 @@ jobs:
           - fitness-runner
           - harness-shim
           - mcp-bridge
+          - moot-store
           - query-service-go
           - scheduling-mcp
           - workspace-access

@@ -43,6 +43,7 @@ on:
       - Release Indexer
       - Release MCP Bridge
       - Release MCP Gateway
+      - Release Moot Store
       - Release Placement Service
       - Release Query Service
       - Release Query Service (Go)
