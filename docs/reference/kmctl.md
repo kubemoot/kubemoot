@@ -883,6 +883,15 @@ kmctl conversation ask homelab-pilot "Describe the proxmox nodes." -n crew-homel
 The account also needs `get` on the Crew. A refused request prints the permission or
 setting to check.
 
+#### Signing in with a certificate
+
+A client-certificate kubeconfig has no Kubernetes token, so ask a Moot's door with a
+ServiceAccount token. The flags above explain the token, `create` on `serviceaccounts/token` and `--token-audience`:
+
+```bash
+kmctl conversation ask <crew> "..." -n <namespace> --token-service-account <namespace>/<serviceaccount>
+```
+
 ### kmctl conversation ask
 
 ```

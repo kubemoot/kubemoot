@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/go-logr/logr/funcr"
 	"github.com/kubemoot/kubemoot/operator/pkg/bus"
@@ -419,5 +420,96 @@ func TestTheAccessReasonIsBoundedInCharactersNotBytes(t *testing.T) {
 	o.finishThread(t, "T1", convA)
 	if got := o.streamStatus(t, tokenAdmin, convA, reasonHeader, strings.Repeat("é", identity.MaxAccessReason)); got != http.StatusOK {
 		t.Fatalf("200 two-byte characters are 200 characters: %d", got)
+	}
+}
+
+// captureAudit replaces the audit log with one that collects its lines.
+func captureAudit(t *testing.T) *[]string {
+	t.Helper()
+	lines := []string{}
+	prev := auditLog
+	auditLog = funcr.New(func(prefix, args string) { lines = append(lines, prefix+args) }, funcr.Options{})
+	t.Cleanup(func() { auditLog = prev })
+	return &lines
+}
+
+// wantFields fails for each field the audit line does not hold.
+func wantFields(t *testing.T, line string, fields ...string) {
+	t.Helper()
+	for _, want := range fields {
+		if !strings.Contains(line, want) {
+			t.Errorf("audit record lacks %s: %s", want, line)
+		}
+	}
+}
+
+// Every cross-person read leaves one record with the same fields: who, where, which
+// conversation, why and when.
+func TestCrossPersonReadsAuditEveryField(t *testing.T) {
+	lines := captureAudit(t)
+	o := listSetup(t)
+	alice := (identity.Hasher{}).ID(identity.IssuerKubernetes, userAlice)
+
+	if got := o.streamStatus(t, tokenAdmin, convA, reasonHeader, "ticket 7"); got != http.StatusOK {
+		t.Fatalf("read with a reason: %d", got)
+	}
+	if len(*lines) != 1 {
+		t.Fatalf("one record for the read: %v", *lines)
+	}
+	wantFields(t, (*lines)[0], `"event"="`+identity.AuditEvent+`"`, `"operator"="admin"`,
+		`"operatorIssuer"="`+identity.IssuerKubernetes+`"`, `"operation"="stream"`, `"namespace"="ns"`,
+		`"crew"="pilot"`, `"conversationId"="`+convA+`"`, `"owner"="`+alice+`"`, `"reason"="ticket 7"`)
+
+	assertRecentTime(t, (*lines)[0])
+	*lines = nil
+	if code, _ := o.list(t, tokenAdmin, "?all=true", reasonHeader, "weekly review"); code != http.StatusOK {
+		t.Fatalf("list with a reason: %d", code)
+	}
+	if len(*lines) != 1 {
+		t.Fatalf("one record for the list: %v", *lines)
+	}
+	wantFields(t, (*lines)[0], `"event"="`+identity.AuditEvent+`"`, `"operator"="admin"`,
+		`"operatorIssuer"="`+identity.IssuerKubernetes+`"`, `"operation"="list"`, `"namespace"="ns"`,
+		`"crew"="pilot"`, `"conversationId"=""`, `"reason"="weekly review"`)
+}
+
+// A cross-person read with no reason, or a reason past the bound, is refused before any
+// conversation is read, and leaves no record of access granted.
+func TestCrossPersonReadWithoutAReasonIsRefusedBeforeAnyRead(t *testing.T) {
+	lines := captureAudit(t)
+	o := listSetup(t)
+	for _, reason := range []string{"", "   ", strings.Repeat("x", 201)} {
+		header := []string{reasonHeader, reason}
+		if got := o.streamStatus(t, tokenAdmin, convA, header...); got != http.StatusBadRequest {
+			t.Errorf("stream with reason %q: %d", reason, got)
+		}
+		resp := do(t, http.MethodGet, o.srv.URL+listPath+"?all=true", tokenAdmin, "", header...)
+		body, _ := io.ReadAll(resp.Body)
+		if resp.StatusCode != http.StatusBadRequest {
+			t.Errorf("list with reason %q: %d", reason, resp.StatusCode)
+		}
+		if strings.Contains(string(body), convA) || strings.Contains(string(body), "conv-bob") {
+			t.Errorf("a refused list carried conversations: %s", body)
+		}
+	}
+	if got := o.streamStatus(t, tokenAdmin, convA); got != http.StatusBadRequest {
+		t.Errorf("stream with no header: %d", got)
+	}
+	if len(*lines) != 0 {
+		t.Fatalf("a refused read left a record: %v", *lines)
+	}
+}
+
+// assertRecentTime fails unless the record's time is RFC 3339 UTC and within a minute of now.
+func assertRecentTime(t *testing.T, line string) {
+	t.Helper()
+	_, rest, ok := strings.Cut(line, `"time"="`)
+	if !ok {
+		t.Fatalf("no time in the audit record: %s", line)
+	}
+	val, _, _ := strings.Cut(rest, `"`)
+	at, err := time.Parse(time.RFC3339, val)
+	if err != nil || !strings.HasSuffix(val, "Z") || time.Since(at) > time.Minute || time.Until(at) > time.Minute {
+		t.Fatalf("time %q is not a recent UTC RFC 3339 time: %v", val, err)
 	}
 }

@@ -12,6 +12,7 @@ package identity
 
 import (
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/go-logr/logr"
@@ -31,7 +32,8 @@ func ValidateAccessReason(header string) (reason string, ok bool) {
 // OperatorAccess is what an audit record of an operator reading another caller's data holds.
 // It records access granted, not data delivered: a batch export that later fails still has
 // its record. Subject is the operator's own name, which the audit record is for; the owner
-// is named by pseudonymous id only.
+// is named by pseudonymous id only. At is when access was granted; it is the current time
+// when left zero.
 type OperatorAccess struct {
 	Operator       *Identity
 	Operation      string
@@ -40,12 +42,17 @@ type OperatorAccess struct {
 	ConversationID string
 	OwnerID        string
 	Reason         string
+	At             time.Time
 }
 
 // Audit writes the record with the fixed event name, the same fields wherever it is written.
 func (a OperatorAccess) Audit(log logr.Logger) {
+	at := a.At
+	if at.IsZero() {
+		at = time.Now()
+	}
 	log.Info("Operator access to another caller's conversation", "event", AuditEvent,
 		"operator", a.Operator.Subject, "operatorIssuer", a.Operator.Issuer, "operation", a.Operation,
 		"crew", a.Crew, "namespace", a.Namespace, "conversationId", a.ConversationID,
-		"owner", a.OwnerID, "reason", a.Reason)
+		"owner", a.OwnerID, "reason", a.Reason, "time", at.UTC().Format(time.RFC3339))
 }
