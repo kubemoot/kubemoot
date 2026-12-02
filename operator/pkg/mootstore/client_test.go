@@ -51,6 +51,9 @@ func TestPromoteAndEraseSpeakTheStoresAPI(t *testing.T) {
 	if len(seen) != 2 || seen[0] != want[0] || seen[1] != want[1] {
 		t.Fatalf("requests %v, want %v", seen, want)
 	}
+	if c.URL() != srv.URL {
+		t.Fatalf("url %q, want %q (the trailing slash is dropped)", c.URL(), srv.URL)
+	}
 	if c.Namespace() != "team-a" {
 		t.Fatalf("namespace %q", c.Namespace())
 	}

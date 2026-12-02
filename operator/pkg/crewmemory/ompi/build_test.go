@@ -186,9 +186,9 @@ func TestIdentifiersAreStableAcrossRunsAndOrder(t *testing.T) {
 }
 
 func TestIdentifierIsPinned(t *testing.T) {
-	// A change here breaks every previous export's identifiers.
+	// A change here breaks every previous export's identifiers (the scope word in the key changed them once, with the Moot store).
 	got := Identifier(fact("hardware", "gpu0", "x"))
-	if got != "1a5fba7d-787c-5e63-997a-5c05542531d1" {
+	if got != "1dc5cd6c-88a2-55bf-9ed4-2dfe520c6126" {
 		t.Errorf("Identifier() = %s", got)
 	}
 }
@@ -346,7 +346,7 @@ func TestFactWithACredentialIsLeftOutAndNamedWithoutTheSecret(t *testing.T) {
 	if len(exp.Memories) != 1 || exp.Memories[0].Extension.Key != "gpu0" {
 		t.Fatalf("memories = %+v, want only gpu0", exp.Memories)
 	}
-	if len(exp.Skipped) != 1 || exp.Skipped[0].Key != "crew-a.pilot.ops."+secretKey {
+	if len(exp.Skipped) != 1 || exp.Skipped[0].Key != "crew-a.crew.pilot.ops."+secretKey {
 		t.Fatalf("skipped = %+v, want the ops fact", exp.Skipped)
 	}
 	reason := exp.Skipped[0].Reason
@@ -441,28 +441,12 @@ func TestUnreadableEntryWithACredentialKeyIsListedByOpaqueId(t *testing.T) {
 	}
 }
 
-func TestMemoryCarriesTheThreadItWasLearnedIn(t *testing.T) {
-	f := fact("t", "k", "v")
-	f.LearnedInThread = "th-1"
-	m := buildExport(t, f).Memories[0]
-	if m.Extension.LearnedInThread != "th-1" {
-		t.Errorf("learnedInThread = %q, want th-1", m.Extension.LearnedInThread)
-	}
-	if err := ValidateMemory([]byte(mustJSON(t, m))); err != nil {
-		t.Errorf("a memory with a thread fails the validator: %v", err)
-	}
-	if !strings.Contains(mustJSON(t, m), `"learnedInThread": "th-1"`) {
-		t.Errorf("learnedInThread not in %s", mustJSON(t, m))
-	}
-}
-
-func TestFactWithoutAThreadOmitsTheField(t *testing.T) {
-	m := buildExport(t, fact("t", "k", "v")).Memories[0]
-	data := mustJSON(t, m)
+func TestMemoryHasNoThreadField(t *testing.T) {
+	data := mustJSON(t, buildExport(t, fact("t", "k", "v")).Memories[0])
 	if strings.Contains(data, "learnedInThread") {
-		t.Errorf("learnedInThread present for a fact with no thread: %s", data)
+		t.Errorf("a store fact names no thread: %s", data)
 	}
 	if err := ValidateMemory([]byte(data)); err != nil {
-		t.Errorf("a memory without a thread fails the validator: %v", err)
+		t.Errorf("the memory fails the validator: %v", err)
 	}
 }

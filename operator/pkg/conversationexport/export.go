@@ -22,7 +22,6 @@ import (
 	"time"
 
 	"github.com/kubemoot/kubemoot/operator/pkg/askerzone"
-	"github.com/kubemoot/kubemoot/operator/pkg/crewmemory"
 	"github.com/kubemoot/kubemoot/operator/pkg/crewmemory/ompi"
 	"github.com/kubemoot/kubemoot/operator/pkg/crewscope"
 )
@@ -44,9 +43,6 @@ type Allow func(ctx context.Context, scope crewscope.Scope, id string) error
 type Builder struct {
 	// Source reads the conversation.
 	Source Source
-	// Memory opens a read-only reader of the crew's memory. Nil means this
-	// installation offers no memory part; the manifest says so.
-	Memory func(crew string) (crewmemory.EntryReader, error)
 	// Allow decides who may export; nil refuses every conversation.
 	Allow Allow
 	// MaxDiscussionBytes bounds the discussion message text; zero means DefaultMaxDiscussionBytes.
@@ -93,7 +89,7 @@ func zoneOf(name string) (string, *time.Location) {
 // prepare checks the id and the caller's right to it, then reads what is held. It
 // writes nothing, so a refusal or an expired conversation is known before a byte is sent.
 func (b *Builder) prepare(
-	ctx context.Context, scope crewscope.Scope, id string, opts Options, mem *memoryRead,
+	ctx context.Context, scope crewscope.Scope, id string, opts Options,
 ) (*prepared, error) {
 	if !crewscope.ValidConversationID(id) {
 		return nil, ErrInvalidID
@@ -110,7 +106,7 @@ func (b *Builder) prepare(
 	}
 	zone, loc := zoneOf(opts.TimeZone)
 	p := &prepared{scope: scope, id: id, held: held, zone: zone, loc: loc, now: b.clock()}
-	p.memory = b.memoryOf(p, mem)
+	p.memory = memoryOf()
 	p.moot = b.discussionOf(p)
 	return p, nil
 }
@@ -120,7 +116,7 @@ func (b *Builder) prepare(
 func (b *Builder) WriteConversation(
 	ctx context.Context, w io.Writer, scope crewscope.Scope, id string, opts Options,
 ) (Manifest, error) {
-	p, err := b.prepare(ctx, scope, id, opts, &memoryRead{})
+	p, err := b.prepare(ctx, scope, id, opts)
 	if err != nil {
 		return Manifest{}, err
 	}
@@ -132,7 +128,7 @@ func (b *Builder) WriteConversation(
 func (b *Builder) ConversationManifest(
 	ctx context.Context, scope crewscope.Scope, id string, opts Options,
 ) (Manifest, error) {
-	p, err := b.prepare(ctx, scope, id, opts, &memoryRead{})
+	p, err := b.prepare(ctx, scope, id, opts)
 	if err != nil {
 		return Manifest{}, err
 	}

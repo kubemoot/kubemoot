@@ -36,7 +36,6 @@ func TestFormats(t *testing.T) {
 		{"discuss", s.DiscussSubject("general", "t-1"), "kubemoot.discuss.team-a.homelab-pilot.general.t-1"},
 		{"resume key", s.ResumeKey(), "team-a.homelab-pilot"},
 		{"resume collection", s.ResumeCollection(), "crew_team_a_homelab_pilot_resumes"},
-		{"memory prefix", s.MemoryPrefix(), "team-a.homelab-pilot."},
 		{"cluster rbac", s.ClusterRBACName(), "crew-team-a-homelab-pilot-discussion"},
 		{"route", s.RoutePathPrefix(), "/api/v1/namespaces/team-a/discussions/homelab-pilot"},
 		{"gateway path", s.GatewayAPIPath(), "/api/v1/discussions/homelab-pilot"},
@@ -57,7 +56,6 @@ func TestSameCrewNameInTwoNamespacesDiffers(t *testing.T) {
 		{"discuss", a.DiscussSubject("general", "t"), b.DiscussSubject("general", "t")},
 		{"resume key", a.ResumeKey(), b.ResumeKey()},
 		{"resume collection", a.ResumeCollection(), b.ResumeCollection()},
-		{"memory prefix", a.MemoryPrefix(), b.MemoryPrefix()},
 		{"cluster rbac", a.ClusterRBACName(), b.ClusterRBACName()},
 		{"route", a.RoutePathPrefix(), b.RoutePathPrefix()},
 	}
@@ -114,36 +112,6 @@ func TestParseDiscussSubjectRejectsMalformed(t *testing.T) {
 	}
 }
 
-func TestMemoryKeyRoundTrip(t *testing.T) {
-	k, err := ParseMemoryKey("team-a.pilot.infra.disk.size")
-	if err != nil {
-		t.Fatalf("parse: %v", err)
-	}
-	if k.Namespace != nsA || k.Crew != crewPilot || k.Rest != "infra.disk.size" {
-		t.Errorf("parsed %+v", k)
-	}
-	if k.Key() != "team-a.pilot.infra.disk.size" {
-		t.Errorf("Key() = %q", k.Key())
-	}
-	for _, bad := range []string{"", nsA, "team-a.pilot", "team-a.pilot.", ".pilot.topic"} {
-		if _, err := ParseMemoryKey(bad); err == nil {
-			t.Errorf("ParseMemoryKey(%q) accepted a malformed key", bad)
-		}
-	}
-}
-
-func TestSplitLegacyMemoryKey(t *testing.T) {
-	crew, rest, ok := SplitLegacyMemoryKey("pilot.infra.disk")
-	if !ok || crew != crewPilot || rest != "infra.disk" {
-		t.Errorf("got %q %q %v", crew, rest, ok)
-	}
-	for _, bad := range []string{"", crewPilot, ".infra", "pilot."} {
-		if _, _, ok := SplitLegacyMemoryKey(bad); ok {
-			t.Errorf("SplitLegacyMemoryKey(%q) accepted a malformed key", bad)
-		}
-	}
-}
-
 func TestSubjectAndKeyHelpers(t *testing.T) {
 	s := Scope{Namespace: "ns", Crew: "crew"}
 	for got, want := range map[string]string{
@@ -183,53 +151,10 @@ func TestValidConversationID(t *testing.T) {
 	}
 }
 
-func TestPersonMemoryKeys(t *testing.T) {
-	s := Scope{Namespace: nsA, Crew: crewPilot}
-	id := strings.Repeat("ab", 32)
-	if got, want := s.PersonMemoryPrefix(id), "team-a.pilot.u."+id+"."; got != want {
-		t.Fatalf("PersonMemoryPrefix = %q, want %q", got, want)
-	}
-	key := s.PersonMemoryPrefix(id) + "prefs.style"
-	if got, ok := s.PersonOf(key); !ok || got != id {
-		t.Errorf("PersonOf(%q) = %q, %v", key, got, ok)
-	}
-	for name, k := range map[string]string{
-		"crew scope":              "team-a.pilot.prefs.style",
-		"crew topic named u":      "team-a.pilot.u.style",
-		"another crew":            "team-a.other.u." + id + ".prefs.style",
-		"another namespace":       "team-b.pilot.u." + id + ".prefs.style",
-		"too many parts":          key + ".more",
-		"person segment, no rest": "team-a.pilot.u." + id + ".prefs",
-	} {
-		if s.IsPersonMemoryKey(k) {
-			t.Errorf("%s: %q read as a person key", name, k)
-		}
-	}
-}
-
-func TestAPersonIDThatIsNotAKeySegmentHasNoPrefix(t *testing.T) {
-	s := Scope{Namespace: nsA, Crew: crewPilot}
+func TestAPersonIDThatIsNotAKeySegmentIsInvalid(t *testing.T) {
 	for _, id := range []string{"", "a.b", "a b", "a>b", "a*", "../x", strings.Repeat("a", 129)} {
 		if ValidPersonID(id) {
 			t.Errorf("ValidPersonID(%q) = true", id)
 		}
-		if p := s.PersonMemoryPrefix(id); p != "" {
-			t.Errorf("PersonMemoryPrefix(%q) = %q, want none: a delete by it would match every fact", id, p)
-		}
-	}
-}
-
-func TestTwoPeoplesPrefixesNeverOverlap(t *testing.T) {
-	s := Scope{Namespace: nsA, Crew: crewPilot}
-	a, b := s.PersonMemoryPrefix("abc"), s.PersonMemoryPrefix("abcd")
-	if strings.HasPrefix(b, a) || strings.HasPrefix(a, b) {
-		t.Errorf("prefixes %q and %q overlap: erasing one person would erase the other", a, b)
-	}
-}
-
-func TestAPersonShapedKeyWithAnUnusableIdStillReadsAsAPersons(t *testing.T) {
-	s := Scope{Namespace: nsA, Crew: crewPilot}
-	if !s.IsPersonMemoryKey("team-a.pilot.u.bad!.t.k") {
-		t.Error("a malformed person key read as a crew fact; it must fail closed")
 	}
 }

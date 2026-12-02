@@ -66,7 +66,7 @@ func decodeConversation(t *testing.T, raw []byte) exportedConversation {
 }
 
 func TestEveryMessageOfEveryTurnIsExportedInOrderWithAgentSignalAndTime(t *testing.T) {
-	files, m := exportOne(t, builderWith(fakeSource{convID: fullHeld()}, nil), Options{TimeZone: zoneNewYork})
+	files, m := exportOne(t, builderWith(fakeSource{convID: fullHeld()}), Options{TimeZone: zoneNewYork})
 	md := string(files["discussion.md"])
 	assertInOrder(t, md, []string{
 		"## Turn 1", "### coordinator, advisory, 2026-11-20 14:02:00 EST", "ask the th-1 specialists",
@@ -111,7 +111,7 @@ func assertInOrder(t *testing.T, md string, wants []string) {
 func TestAMessageHoldingACredentialKeepsItsPlaceButNotItsText(t *testing.T) {
 	held := fullHeld()
 	held.Messages[thread1][1].Content = "use " + credential + " to log in"
-	files, m := exportOne(t, builderWith(fakeSource{convID: held}, nil), Options{})
+	files, m := exportOne(t, builderWith(fakeSource{convID: held}), Options{})
 	for name, body := range files {
 		if strings.Contains(string(body), "abcdefgh12345678") {
 			t.Errorf("%s holds the credential", name)
@@ -137,32 +137,29 @@ func assertWithheld(t *testing.T, files map[string][]byte) {
 	}
 }
 
-func TestScreeningIsTheMemoryExportsScreen(t *testing.T) {
+func TestScreeningHoldsACredentialOutOfTheDiscussion(t *testing.T) {
 	held := fullHeld()
 	held.Messages[thread2][0].ID = ""
 	held.Messages[thread2][0].Content = credential
-	_, m := exportOne(t, builderWith(fakeSource{convID: held}, crewMemory()), Options{})
-	var message, fact int
+	_, m := exportOne(t, builderWith(fakeSource{convID: held}), Options{})
+	var message int
 	for _, l := range m.LeftOut {
-		switch {
-		case l.Key == "discussion/th-2/#1":
+		if l.Key == "discussion/th-2/#1" {
 			message++
-		case strings.Contains(l.Key, "ops"):
-			fact++
 		}
 		if strings.Contains(l.Reason, "abcdefgh12345678") {
 			t.Errorf("reason holds the credential: %q", l.Reason)
 		}
 	}
-	if message != 1 || fact != 1 {
-		t.Errorf("leftOut = %+v, want one message and one fact, both listed without their text", m.LeftOut)
+	if message != 1 || len(m.LeftOut) != 1 {
+		t.Errorf("leftOut = %+v, want one message, listed without its text", m.LeftOut)
 	}
 }
 
 func TestAnEmptyThreadExportsCleanly(t *testing.T) {
 	held := fullHeld()
 	delete(held.Messages, thread2)
-	files, m := exportOne(t, builderWith(fakeSource{convID: held}, nil), Options{})
+	files, m := exportOne(t, builderWith(fakeSource{convID: held}), Options{})
 	if !strings.Contains(string(files["discussion.md"]), "No message of this turn's discussion is stored.") {
 		t.Errorf("discussion.md = %s", files["discussion.md"])
 	}
@@ -176,7 +173,7 @@ func TestAnEmptyThreadExportsCleanly(t *testing.T) {
 }
 
 func TestAConversationWithNoStoredMessagesSaysNotKept(t *testing.T) {
-	files, m := exportOne(t, builderWith(fakeSource{convID: Held{Turns: fullHeld().Turns}}, nil), Options{})
+	files, m := exportOne(t, builderWith(fakeSource{convID: Held{Turns: fullHeld().Turns}}), Options{})
 	if p := part(m, FileMoot); p.Status != StatusNotKept || p.Count != 0 || p.Reason == "" {
 		t.Errorf("discussion part = %+v", p)
 	}
@@ -186,7 +183,7 @@ func TestAConversationWithNoStoredMessagesSaysNotKept(t *testing.T) {
 }
 
 func TestTheDiscussionStopsAtTheSizeBoundAndSaysSo(t *testing.T) {
-	b := builderWith(fakeSource{convID: fullHeld()}, nil)
+	b := builderWith(fakeSource{convID: fullHeld()})
 	b.MaxDiscussionBytes = 70 // three of the six messages
 	files, m := exportOne(t, b, Options{})
 	conv := decodeConversation(t, files["conversation.json"])
@@ -210,14 +207,14 @@ func TestTheDiscussionStopsAtTheSizeBoundAndSaysSo(t *testing.T) {
 func TestTheDefaultSizeBoundIsUsedWhenNoneIsSet(t *testing.T) {
 	held := fullHeld()
 	held.Messages[thread1][0].Content = strings.Repeat("x", DefaultMaxDiscussionBytes+1)
-	_, m := exportOne(t, builderWith(fakeSource{convID: held}, nil), Options{})
+	_, m := exportOne(t, builderWith(fakeSource{convID: held}), Options{})
 	if p := part(m, FileMoot); !strings.Contains(p.Reason, "size limit") {
 		t.Errorf("discussion part = %+v, want the default bound applied", p)
 	}
 }
 
 func TestTheDiscussionOwnershipCheckIsUnchanged(t *testing.T) {
-	b := builderWith(fakeSource{convID: fullHeld()}, nil)
+	b := builderWith(fakeSource{convID: fullHeld()})
 	b.Allow = func(context.Context, crewscope.Scope, string) error { return ErrRefused }
 	var buf strings.Builder
 	_, err := b.WriteConversation(context.Background(), &buf, testScope, convID, Options{})
