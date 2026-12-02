@@ -45,7 +45,12 @@ env() { pick Deployment "$c.env[] | select(.name == \"$1\") | .value" "$out"; }
 [ -z "$(env MOOT_STORE_CONVERSATION_RETENTION)" ] || fail "conversation retention set by default"
 [ "$(pick Deployment ".spec.template.spec.volumes[] | select(.name == \"hash-key\") | .secret.secretName" "$out")" = moot-hash ] || fail "hash key Secret not mounted"
 [ "$(pick Service .spec.ports[0].port "$out")" = 8080 ] || fail "Service port"
-[ "$(callers '.callers | length')" = 0 ] || fail "callers not empty by default"
+# The door's public key, published by the operator, and the namespace its assertions name.
+[ "$(env MOOT_STORE_NAMESPACE)" = moot-a ] || fail "the store does not know its Moot's namespace"
+[ "$(pick Deployment ".spec.template.spec.volumes[] | select(.name == \"person-keys\") | .configMap.name" "$out")" = kubemoot-person-key-moot-a ] || fail "person key ConfigMap not mounted"
+[ "$(pick Deployment "$c.volumeMounts[] | select(.name == \"person-keys\") | .mountPath" "$out")" = /etc/moot-store/person-keys ] || fail "person keys mount path"
+[ "$(callers '.callers | length')" = 1 ] || fail "the operator is the one default caller"
+[ "$(callers '.callers[0].component')" = operator ] || fail "the default caller is not the operator"
 
 # The one permission: create tokenreviews.
 role="$(yq -N "select(.kind == \"ClusterRole\" and .metadata.name == \"$name\")" <<<"$out")"
@@ -63,6 +68,18 @@ out="$(render "${on[@]}" --set mootStore.people=true --set mootStore.conversatio
 [ "$(env MOOT_STORE_MAX_FACTS)" = 99 ] || fail "max facts"
 [ "$(callers '.callers[0].crew')" = pilot ] || fail "callers not rendered"
 [ "$(callers '.callers[0].component')" = agent-runtime ] || fail "caller component"
+[ "$(callers '.callers | length')" = 2 ] || fail "the operator is added next to the installer's callers"
+
+# An installer who lists the operator already is not listed twice.
+out="$(render "${on[@]}" --set 'mootStore.callers[0].namespace=kubemoot' --set 'mootStore.callers[0].serviceAccount=kubemoot-operator' \
+  --set 'mootStore.callers[0].component=operator')"
+[ "$(callers '.callers | length')" = 1 ] || fail "the operator is listed twice"
+
+# The operator learns the store's address, and gets a token for it, only when a store is enabled.
+opdep() { yq -N "select(.kind == \"Deployment\" and .metadata.name == \"kubemoot-operator\") | $1" <<<"$2"; }
+[ "$(opdep '.spec.template.spec.containers[0].env[] | select(.name == "MOOT_STORE_NAMESPACE") | .value' "$(render "${on[@]}")")" = moot-a ] || fail "the operator does not know the store"
+[ "$(opdep '.spec.template.spec.volumes[] | select(.name == "moot-store-token") | .projected.sources[0].serviceAccountToken.audience' "$(render "${on[@]}")")" = kubemoot-moot-store ] || fail "the operator has no store token"
+[ -z "$(opdep '.spec.template.spec.containers[0].env[] | select(.name == "MOOT_STORE_URL") | .value' "$(render)")" ] || fail "the operator knows a store that is not enabled"
 
 # The NATS credential is the one the operator mints for the Moot's namespace, bound by default.
 out="$(render "${on[@]}")"

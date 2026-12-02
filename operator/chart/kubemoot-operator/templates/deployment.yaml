@@ -198,6 +198,13 @@ spec:
               value: {{ join "," .clusterCIDRs | quote }}
             {{- end }}
             {{- end }}
+            {{- if .Values.mootStore.enabled }}
+            # A crew that retires has its facts moved to the Moot's memory in the Moot store.
+            - name: MOOT_STORE_URL
+              value: http://{{ include "kubemoot-operator.fullname" . }}-moot-store.{{ .Release.Namespace }}.svc:8080
+            - name: MOOT_STORE_NAMESPACE
+              value: {{ .Values.mootStore.namespace | quote }}
+            {{- end }}
             {{- if .Values.gateway.enabled }}
             - name: GATEWAY_NAME
               value: {{ .Values.gateway.name | quote }}
@@ -227,6 +234,11 @@ spec:
               mountPath: /tmp/k8s-reports-api/serving-certs
               readOnly: true
             {{- end }}
+            {{- if .Values.mootStore.enabled }}
+            - name: moot-store-token
+              mountPath: /var/run/secrets/kubemoot-moot-store
+              readOnly: true
+            {{- end }}
             {{- include "kubemoot-operator.natsConnBlock" (dict "name" "kubemoot-operator.natsConnMounts" "ctx" (dict "root" .) "indent" 12) }}
       volumes:
         - name: tmp
@@ -240,6 +252,15 @@ spec:
         - name: reports-api-certs
           secret:
             secretName: {{ include "kubemoot-operator.fullname" . }}-reports-api-cert
+        {{- end }}
+        {{- if .Values.mootStore.enabled }}
+        - name: moot-store-token
+          projected:
+            sources:
+              - serviceAccountToken:
+                  audience: kubemoot-moot-store
+                  expirationSeconds: 3600
+                  path: token
         {{- end }}
         {{- include "kubemoot-operator.natsConnBlock" (dict "name" "kubemoot-operator.natsConnVolumes" "ctx" (dict "root" .) "indent" 8) }}
       terminationGracePeriodSeconds: 10
