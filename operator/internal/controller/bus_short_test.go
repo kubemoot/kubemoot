@@ -32,7 +32,7 @@ func TestAnMCPServerNamesItsProfileAndCrew(t *testing.T) {
 		ok      bool
 	}{
 		"true means workspace-read": {map[string]string{AnnotationNATSConnection: valueTrue, AnnotationNATSCrew: busAlpha}, mesh.ComponentWorkspace, true},
-		"a named profile":           {map[string]string{AnnotationNATSConnection: "scheduled", AnnotationNATSCrew: busAlpha}, mesh.ComponentScheduling, true},
+		"a named profile":           {map[string]string{AnnotationNATSConnection: mesh.ComponentScheduling, AnnotationNATSCrew: busAlpha}, mesh.ComponentScheduling, true},
 		busNoCrew:                   {map[string]string{AnnotationNATSConnection: valueTrue}, mesh.ComponentWorkspace, false},
 		"an unknown profile":        {map[string]string{AnnotationNATSConnection: "everything", AnnotationNATSCrew: busAlpha}, "everything", false},
 		"a profile no MCP server may take": {map[string]string{AnnotationNATSConnection: mesh.ComponentGateway, AnnotationNATSCrew: busAlpha},

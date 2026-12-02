@@ -112,7 +112,7 @@ func TestTheBusReconcilerMakesAnAccountAssetsAndCredentials(t *testing.T) {
 		t.Fatalf("state %+v", st)
 	}
 	agentSecret := b.secret(t, busTeam, AgentSecretName(busAlpha, busScout, "agent"))
-	if refs := agentSecret.OwnerReferences; len(refs) != 1 || refs[0].Kind != "Agent" || refs[0].APIVersion == "" {
+	if refs := agentSecret.OwnerReferences; len(refs) != 1 || refs[0].Kind != workAgentKind || refs[0].APIVersion == "" {
 		t.Errorf("the credential goes with its agent, by a reference a real API server accepts: %+v", refs)
 	}
 	creds := agentSecret.Data[busacct.CredsKey]
@@ -123,6 +123,12 @@ func TestTheBusReconcilerMakesAnAccountAssetsAndCredentials(t *testing.T) {
 		b.secret(t, busOpNS, ClusterSecretName(c))
 	}
 
+	assertAgentCredentialOpensItsCrewOnly(t, b, creds)
+}
+
+// assertAgentCredentialOpensItsCrewOnly connects with the minted agent credential and binds what the agent owns.
+func assertAgentCredentialOpensItsCrewOnly(t *testing.T, b *busRig, creds []byte) {
+	t.Helper()
 	tok, err := jwt.ParseDecoratedJWT(creds)
 	if err != nil {
 		t.Fatal(err)
@@ -142,6 +148,22 @@ func TestTheBusReconcilerMakesAnAccountAssetsAndCredentials(t *testing.T) {
 	if _, err = js.SubscribeSync("kubemoot.discuss.team.alpha.>", nats.Bind("KUBEMOOT_DISCUSS_alpha", "agent-team-alpha-scout")); err != nil {
 		t.Errorf("the agent binds the durable consumer the operator made: %v", err)
 	}
+}
+
+// A namespace with a Moot has one door user for every crew, and its crews' own door users are not minted.
+func TestAMootsDoorHasOneUserForEveryCrew(t *testing.T) {
+	moot := &kubemootv1alpha1.Moot{ObjectMeta: metav1.ObjectMeta{Name: kubemootv1alpha1.MootName, Namespace: busTeam}}
+	b := newBusRig(t, teamNamespace(), moot, teamCrew(busAlpha), teamCrew("bravo"))
+	b.reconcile(t)
+	door := b.secret(t, busTeam, MootDoorSecretName())
+	if len(door.Data[busacct.CredsKey]) == 0 {
+		t.Fatal("the door has no credential")
+	}
+	if err := b.kc.Get(context.Background(), types.NamespacedName{Namespace: busTeam, Name: CrewSecretName(busAlpha, "gateway")},
+		&corev1.Secret{}); err == nil {
+		t.Error("a crew's own door user is minted although the Moot's door serves it")
+	}
+	b.secret(t, busTeam, CrewSecretName(busAlpha, "fitness"))
 }
 
 // The credentials are rotated by a later reconcile, and the namespace is dropped when it holds nothing.
@@ -212,7 +234,7 @@ func TestTheAccountOutlivesACrewThatIsStillBeingDeleted(t *testing.T) {
 	terminating.SetFinalizers([]string{"kubemoot.ai/test"})
 	nsObj := teamNamespace()
 	nsObj.SetDeletionTimestamp(&now)
-	nsObj.SetFinalizers([]string{"kubernetes"})
+	nsObj.SetFinalizers([]string{kubernetesServiceName})
 	b := newBusRig(t, nsObj, teamCrew("bravo"))
 	b.reconcile(t)
 	if names, _ := b.mgr.Namespaces(context.Background()); len(names) != 1 {
@@ -236,7 +258,7 @@ func TestTheAccountOutlivesACrewThatIsStillBeingDeleted(t *testing.T) {
 func TestServiceCredentialsAreGrantedOnlyOnTheNamespacesOwnCrews(t *testing.T) {
 	mk := func(name, crewName string) *kubemootv1alpha1.MCPServer {
 		return &kubemootv1alpha1.MCPServer{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: busTeam,
-			Annotations: map[string]string{AnnotationNATSConnection: "scheduled", AnnotationNATSCrew: crewName}}}
+			Annotations: map[string]string{AnnotationNATSConnection: mesh.ComponentScheduling, AnnotationNATSCrew: crewName}}}
 	}
 	source := func(name, bucket string) *kubemootv1alpha1.RAGSource {
 		return &kubemootv1alpha1.RAGSource{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: busTeam},

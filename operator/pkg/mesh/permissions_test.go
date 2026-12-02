@@ -24,12 +24,19 @@ import (
 
 var update = flag.Bool("update", false, "rewrite the golden permission file")
 
+// The namespace and crews the profile tests use.
+const (
+	testNamespace = "team"
+	crewAlpha     = "alpha"
+	crewBeta      = "beta"
+)
+
 func allComponents() []string {
 	return append(append([]string{}, mesh.AgentComponents...), mesh.Components...)
 }
 
 func identity(crew string) mesh.Identity {
-	return mesh.Identity{Namespace: "team", Crew: crew, Agent: "scout", Role: "coordinator", Channels: []string{"analysis"}}
+	return mesh.Identity{Namespace: testNamespace, Crew: crew, Agent: "scout", Role: "coordinator", Channels: []string{"analysis"}}
 }
 
 // An empty allow list means "allow everything" in a NATS user, so every profile names both.
@@ -143,7 +150,7 @@ func TestOnlyTheGatewayPublishesRequests(t *testing.T) {
 // Each component replies on an inbox of its own, and no two overlap.
 func TestEveryComponentHasAnInboxOfItsOwn(t *testing.T) {
 	id := identity("alpha")
-	crewLevel := mesh.Identity{Namespace: "team", Crew: "alpha"}
+	crewLevel := mesh.Identity{Namespace: testNamespace, Crew: crewAlpha}
 	seen := map[string]string{}
 	for _, c := range allComponents() {
 		own := id.InboxPrefix(c)
@@ -290,12 +297,12 @@ func changesAStream(s string) bool {
 // The Moot's door reaches the crews it is minted for, all of the namespace's, and a crew that is not listed
 // is not reachable; both lists are named; the namespace's owner records are in the profile.
 func TestDoorPermissionsCoverTheListedCrewsOnly(t *testing.T) {
-	p := mesh.DoorPermissions("team", []string{"alpha", "beta"})
+	p := mesh.DoorPermissions(testNamespace, []string{crewAlpha, crewBeta})
 	if len(p.Publish) == 0 || len(p.Subscribe) == 0 {
 		t.Fatal("the door profile must name both lists")
 	}
-	for _, crew := range []string{"alpha", "beta"} {
-		if !slices.Contains(p.Publish, mesh.Identity{Namespace: "team", Crew: crew}.RequestSubject()) {
+	for _, crew := range []string{crewAlpha, crewBeta} {
+		if !slices.Contains(p.Publish, mesh.Identity{Namespace: testNamespace, Crew: crew}.RequestSubject()) {
 			t.Errorf("the door cannot publish %s's requests", crew)
 		}
 	}
@@ -312,7 +319,12 @@ func TestDoorPermissionsCoverTheListedCrewsOnly(t *testing.T) {
 			t.Errorf("the door subscribes to %q, outside its own inbox", s)
 		}
 	}
-	if slices.Contains(mesh.DoorPermissions("team", []string{"beta"}).Publish, mesh.Identity{Namespace: "team", Crew: "alpha"}.RequestSubject()) {
+}
+
+// A door minted without a crew cannot publish that crew's requests.
+func TestADoorMintedWithoutACrewCannotReachIt(t *testing.T) {
+	p := mesh.DoorPermissions(testNamespace, []string{crewBeta})
+	if slices.Contains(p.Publish, mesh.Identity{Namespace: testNamespace, Crew: crewAlpha}.RequestSubject()) {
 		t.Error("a door minted without alpha can publish alpha's requests")
 	}
 }

@@ -32,7 +32,7 @@ func defaulted() *kubemootv1alpha1.CrewRetention {
 
 func crewWith(r *kubemootv1alpha1.CrewRetention) *kubemootv1alpha1.Crew {
 	return &kubemootv1alpha1.Crew{
-		ObjectMeta: metav1.ObjectMeta{Namespace: "ns", Name: "crew"},
+		ObjectMeta: metav1.ObjectMeta{Namespace: "ns", Name: testCrew},
 		Spec:       kubemootv1alpha1.CrewSpec{Retention: r},
 	}
 }

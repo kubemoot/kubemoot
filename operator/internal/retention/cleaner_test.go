@@ -30,6 +30,9 @@ type fakeStore struct {
 	listed   []string // every bucket listed, in order
 }
 
+// testCrew is the crew the cleanup tests clean.
+const testCrew = "crew"
+
 func newFakeStore() *fakeStore {
 	return &fakeStore{kv: map[string][]KVEntry{}, messages: map[string][]time.Time{}, failKV: map[string]error{}, deleted: map[string][]string{}}
 }
@@ -110,7 +113,7 @@ func (f *fakeStore) keys(bucket string) []string {
 
 var (
 	epoch = time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
-	scope = crewscope.Scope{Namespace: "ns", Crew: "crew"}
+	scope = crewscope.Scope{Namespace: "ns", Crew: testCrew}
 )
 
 func ago(d time.Duration) time.Time { return epoch.Add(-d) }

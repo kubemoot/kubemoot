@@ -213,7 +213,8 @@ func EnsureRequestConsumer(ctx context.Context, nc *nats.Conn, id mesh.Identity)
 	}
 	_, err = js.CreateOrUpdateConsumer(ctx, id.RequestStream(), jetstream.ConsumerConfig{
 		Durable: id.RequestConsumer(), FilterSubject: fmt.Sprintf("kubemoot.request.%s.%s.q", id.Namespace, id.Crew),
-		AckPolicy: jetstream.AckExplicitPolicy, AckWait: requestAckWait, MaxAckPending: 1, MaxDeliver: requestMaxDeliver, MaxWaiting: 512,
+		AckPolicy: jetstream.AckExplicitPolicy, AckWait: requestAckWait, MaxAckPending: 1, MaxDeliver: requestMaxDeliver,
+		MaxWaiting: 512,
 	})
 	if err != nil {
 		return fmt.Errorf("consumer %s: %w", id.RequestConsumer(), err)

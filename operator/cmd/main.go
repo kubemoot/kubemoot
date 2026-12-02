@@ -466,6 +466,11 @@ func main() {
 	if runSubcommand(os.Args) {
 		return
 	}
+	runOperator()
+}
+
+// runOperator runs the controller manager until it is stopped.
+func runOperator() {
 	f := parseFlags()
 	tlsOpts := buildTLSOpts(f.enableHTTP2)
 
