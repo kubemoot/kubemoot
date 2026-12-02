@@ -148,7 +148,7 @@ jobs:
 
       - name: Set up the build helpers
         if: ${{ !inputs.native_check }}
-        uses: kubemoot/release-actions/setup@0ca2aa9f318a6ef8577c0d49ad278044355a0c66 # v0.13.0
+        uses: kubemoot/release-actions/setup@77017e17f344408ea83996348d7c52acaacbe80b # v0.13.1
 
       # The run image must hold every shared library the binary links against; the image
       # would build and push without one and the pod would fail at startup. The
