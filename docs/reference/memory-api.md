@@ -1,6 +1,6 @@
 ---
 title: "Memory API"
-description: "The operator's API for a Moot's and a crew's memory: export in the Open Memory Protocol format, and write, delete and clear for an administrator. The routes, their request shapes, who may call them, and what is recorded."
+description: "The operator's API for a Moot's and a crew's memory: export and import in the Open Memory Protocol format, and write, delete and clear for an administrator. The routes, their request shapes, who may call them, and what is recorded."
 weight: 14
 ---
 
@@ -15,11 +15,12 @@ A person's own memory is not served here. It belongs to the person, who exports 
 | Route | Aggregated path under `/apis/reports.kubemoot.ai/v1alpha1` |
 |-------|--------------------------------------------------------|
 | Export | `GET /namespaces/{namespace}/crews/{crew}/memory-export` |
+| Import | `POST /namespaces/{namespace}/crews/{crew}/memory-import` |
 | Write | `PUT /namespaces/{namespace}/crews/{crew}/memory/{topic}/{key}` |
 | Delete one fact | `DELETE /namespaces/{namespace}/crews/{crew}/memory/{topic}/{key}` |
 | Clear a scope | `DELETE /namespaces/{namespace}/crews/{crew}/memory` |
 
-**On the operator's report service (the dashboard).** The same handlers answer on the plain path with a bearer token: `GET /memory-export/{namespace}/{crew}`, `PUT` and `DELETE /memory/{namespace}/{crew}/facts/{topic}/{key}`, and `DELETE /memory/{namespace}/{crew}`.
+**On the operator's report service (the dashboard).** The same handlers answer on the plain path with a bearer token: `GET /memory-export/{namespace}/{crew}`, `PUT` and `DELETE /memory/{namespace}/{crew}/facts/{topic}/{key}`, and `DELETE /memory/{namespace}/{crew}`, and `POST /memory-import/{namespace}/{crew}`.
 
 `{crew}` is always the crew's name, also for the Moot's scope (it names the crew the request came through and must be a valid crew name). The scope is the query parameter `scope=crew` (the default) or `scope=moot`.
 
@@ -28,10 +29,10 @@ A person's own memory is not served here. It belongs to the person, who exports 
 | Route | The caller must be allowed to |
 |-------|-------------------------------|
 | Export | `get` the Crew `{crew}` in `{namespace}` |
-| Write, delete, clear, `scope=crew` | `update` the Crew `{crew}` in `{namespace}` |
-| Write, delete, clear, `scope=moot` | `update` the Moot `moot` in `{namespace}` |
+| Write, delete, clear, import, `scope=crew` | `update` the Crew `{crew}` in `{namespace}` |
+| Write, delete, clear, import, `scope=moot` | `update` the Moot `moot` in `{namespace}` |
 
-A request with no valid token is refused with 401, one without the access with 403, and a failed review with 503. An edit is stricter than an export because it changes what every agent of the scope recalls.
+A request with no valid token is refused with 401, one without the access with 403, and a failed review with 503. An edit or an import is stricter than an export because it changes what every agent of the scope recalls.
 
 ## Export
 
@@ -42,6 +43,41 @@ Answers a zip in the [Open Memory Protocol](https://the-ai-disclosures-project.g
 Each memory object carries `identifier` (a stable UUID of the fact's scope, topic and key), `media_type`, `body`, `created_at`, `updated_at`, `scope` (`crew:<namespace>/<crew>` or `moot:<namespace>`), `provenance` (the writer by a pseudonymous id: an agent by its name, `administrator` for a hand edit) and `valid_until` where the fact expires. The export is always screened: a fact whose topic, key or value looks like a credential is left out and listed, and `allowUnscreened` is refused with 400 (use `kmctl`, which runs with your own credentials). An export of a person's scope is the door's, for that person.
 
 The export is pinned to the spec version by tests: every object and the manifest is checked against a schema derived from the spec's field table, and the spec's own examples are fixtures, so the feature cannot be broken or removed without a failing test.
+
+## Import
+
+`POST .../memory-import?scope=crew|moot[&dryRun=true|false]`
+
+Takes an [Open Memory Protocol](https://the-ai-disclosures-project.github.io/Open-Memory-Protocol/) (OMPI) export in the request body, at most 16 MiB: the zip the export route answers (`manifest.json` and `memories/*.json`; a Markdown projection is ignored), or JSON (`{"manifest": {...}, "memories": [...]}`, an array of memory objects, one memory object, or a manifest alone). It reads the spec version the export writes, v0.6, and the v0.5 the spec's own manifest example still carries, and refuses any other `protocol_version` with 422. A body that is not an export is 400 and one above the limits (16 MiB, 32 MiB unpacked, 5000 objects, the most a scope keeps) is 413. A person's scope is refused with 400, as on every route here: a person imports their own memory through the Moot's door, which has authenticated them.
+
+Each object is judged on its own, and the answer is a receipt (OMPI section 3.5.4):
+
+```json
+{"namespace": "team", "scope": "crew", "crew": "pilot", "dryRun": false, "protocolVersion": "0.6",
+ "counts": {"accepted": 2, "merged": 1, "replaced": 0, "refused": 1, "tombstones": 1},
+ "results": [{"identifier": "9b2e...", "status": "accepted"},
+             {"identifier": "7c1a...", "status": "refused", "reason": "forgotten: a tombstone in this import says it was forgotten, and a forgotten memory is not restored"}]}
+```
+
+| Status | Meaning |
+|--------|---------|
+| `accepted` | A new fact of the scope |
+| `merged` | The scope already holds a fact with the same topic, key and text; nothing is written |
+| `replaced` | The scope held that topic and key with other text, and the imported text now replaces it |
+| `refused` | Not imported, with the reason: `invalid` (a required field of the spec is missing or wrong: `identifier`, `media_type`, `created_at`, `body`), `forgotten` (a tombstone, below), `credential`, `people`, `scope`, `media_type`, `body`, `expired` or `duplicate`, or the store's own refusal |
+
+A reason never repeats a fact's text. The rules an object meets, in order:
+
+- **Required fields.** Every memory object is checked against the same schema the export is checked against.
+- **Forgotten stays forgotten.** A tombstone is an object with `stub: true` and `forgotten_at` (a date-time) and the identifier it forgets and no content. Any object of the same import with that identifier is refused, wherever it appears, because a receiver must not restore forgotten content from an older copy (spec section 3.3.6). Tombstones are counted and never written. The store keeps no record of its own forgets, so an older archive of a fact an administrator deleted is restored unless the archive carries the tombstone.
+- **The Moot's data rule.** A person named as a contributor (a `human` provenance entry other than `administrator`) is refused while the Moot keeps nothing about people (`spec.memory.personScope.enabled` off), as the store refuses a fact that names a person as its source. A text, topic or key that looks like a credential is refused (spec section 3.5.6), as are a body that is not text, a `person:` scope tag, an empty body, one above 8 KiB, and a `valid_until` that has passed. The store applies its own rule again when it writes.
+- **Names.** An object that carries Kubemoot's own `x-kubemoot` topic and key (an export of Kubemoot's) is kept under them. Any other object becomes the fact `imported/<identifier>` (the identifier is hashed when it is not a valid name), with the origin's identifier kept in the label `ompiIdentifier`. Importing the same file twice therefore changes nothing: retries never duplicate (section 3.5.4).
+- **Provenance is a claim.** An imported fact is written by the administrator who imports it, as an edit is (`learnedBy` is `administrator`), so an import is never taken for an agent's own memory. Who the origin says wrote it is kept apart in the label `importedWriter`, the first `authored` contributor or the first one, as a pseudonymous id: an agent or a system by its id, the `administrator` role as it is, and a person only as `person-` and a hash of their id, never a name (section 3.5.7). Every imported fact carries the label `imported: ompi`. The expiry (`valid_until`) is not carried: the store's own time to live applies from the import.
+- **References.** `links` and `evidence` are not carried, because the Moot's store has no place for them, and a reference that points at nothing never refuses a memory (section 3.5.5). An identifier is echoed in the receipt only when it is short and holds no credential; otherwise the receipt names the object by its place in the import.
+
+`dryRun=true` reads the scope and reports what an import would do, and writes and records nothing. A real import writes one fact at a time, stops at the first failure of the store (502) and leaves what was written; the same import completes the rest.
+
+Export then import into an empty scope gives the same facts, with the same topics, keys and texts (and the origin's writers in `importedWriter`). Tests with fixtures from the spec pin that to v0.6.
 
 ## Write
 
@@ -71,6 +107,6 @@ Deletes every fact of the one scope, whatever its sources, and answers `{"facts"
 
 ## What is recorded
 
-Each write, delete and clear that changed something is recorded in the store's content-free audit trail with the action (`memory.write`, `memory.delete`, `memory.clear`), the scope (`scope.crew.<crew>` or `scope.moot`), the fact's id for a write or a delete, and the asking person as a principal the store keeps only as a keyed hash. Never a fact's text. A refused or unchanged request records nothing. If the record cannot be written the answer is 502 `the change was made but could not be recorded`, so the gap is visible.
+Each write, delete and clear that changed something is recorded in the store's content-free audit trail with the action (`memory.write`, `memory.delete`, `memory.clear`, `memory.import`), the scope (`scope.crew.<crew>` or `scope.moot`), the fact's id for a write or a delete (for an import, the counts as `count.accepted.N` and the like), and the asking person as a principal the store keeps only as a keyed hash. Never a fact's text. A refused or unchanged request, and a dry run, records nothing. If the record cannot be written the answer is 502 `the change was made but could not be recorded`, so the gap is visible.
 
 Other answers: 400 for a bad name, scope, mode or body; 502 when the store cannot be reached (the cause is logged redacted and never sent); 503 when no store serves the namespace.

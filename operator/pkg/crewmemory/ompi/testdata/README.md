@@ -11,3 +11,6 @@ schemas accept them, and reject memories that break the spec's tiers.
 declare and the kinds of contributor. The compliance tests check every exported object and manifest
 against it, and are pinned to this spec version, so they change together with the schemas and fixtures
 when the spec moves.
+
+The import's compliance tests (compliance_import_test.go) use the same fixtures: the spec's own examples are
+imported, and an export read back gives the same facts.

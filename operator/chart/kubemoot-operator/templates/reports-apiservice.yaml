@@ -163,6 +163,11 @@ rules:
     resources:
       - crews/memory
     verbs: ["update", "delete"]
+  # Importing an OMPI export into the memory of a crew or a Moot (create), after the same update check an edit gets.
+  - apiGroups: [{{ $group | quote }}]
+    resources:
+      - crews/memory-import
+    verbs: ["create"]
   - apiGroups: [{{ $group | quote }}]
     resources: ["componentstatuses"]
     verbs: ["get", "list"]

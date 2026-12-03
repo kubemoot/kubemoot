@@ -263,7 +263,7 @@ func TestAggregatedDiscoveryListsTheReportsForTheAPIServer(t *testing.T) {
 	for _, r := range list.APIResources {
 		names[r.Name] = true
 	}
-	for _, want := range []string{"crews/memory-export", "crews/memory", "crews/conversation-export", "crewfitnesssuites/report", "componentstatuses"} {
+	for _, want := range []string{"crews/memory-export", "crews/memory", "crews/memory-import", "crews/conversation-export", "crewfitnesssuites/report", "componentstatuses"} {
 		if !names[want] {
 			t.Errorf("discovery lacks %s: %v", want, names)
 		}
