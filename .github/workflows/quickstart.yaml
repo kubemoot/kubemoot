@@ -446,7 +446,7 @@ jobs:
           kubectl get events -A --sort-by=.lastTimestamp > diag/events.txt 2>&1 || true
           kubectl logs -n kubemoot deployment/kubemoot-operator --tail=-1 > diag/operator.log 2>&1 || true
           kubectl logs -n hello -l kubemoot.ai/crew=hello --all-containers --tail=-1 --prefix > diag/crew.log 2>&1 || true
-          kubectl logs -n hello deployment/hello-discussion --tail=-1 > diag/discussion-gateway.log 2>&1 || true
+          kubectl logs -n hello deployment/moot-door --tail=-1 > diag/discussion-gateway.log 2>&1 || true
           kubectl logs -n crew-starter-guide --all-containers --tail=-1 --prefix -l kubemoot.ai/crew=starter-guide > diag/scaffolded-crew.log 2>&1 || true
           kubectl get crew,agents,mcpservers,mcpgateways -n crew-starter-guide -o yaml > diag/scaffolded-crew-crs.yaml 2>&1 || true
           kubectl logs -n ollama deployment/ollama --tail=-1 > diag/ollama.log 2>&1 || true

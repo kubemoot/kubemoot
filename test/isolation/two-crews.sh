@@ -127,13 +127,13 @@ spec:
 YAML
 done
 secret_ready() { kubectl -n "$1" get secret "$2" -o name; }
-for spec in team-a:nats.a.alpha.scout.agent team-a:nats.a.alpha.scout.sidecar team-a:nats.c.alpha.gateway team-a:nats.a.bravo.ranger.agent \
-            team-b:nats.a.alpha.scout.agent team-b:nats.c.alpha.gateway; do
+for spec in team-a:nats.a.alpha.scout.agent team-a:nats.a.alpha.scout.sidecar team-a:nats.d.door team-a:nats.a.bravo.ranger.agent \
+            team-b:nats.a.alpha.scout.agent team-b:nats.d.door; do
   wait_until "credential Secret ${spec#*:} in ${spec%%:*}" 300 secret_ready "${spec%%:*}" "${spec#*:}"
 done
 
 step "the credentials every component got expire"
-for spec in team-a:nats.a.alpha.scout.agent team-b:nats.c.alpha.gateway; do
+for spec in team-a:nats.a.alpha.scout.agent team-b:nats.d.door; do
   exp="$(kubectl -n "${spec%%:*}" get secret "${spec#*:}" -o jsonpath='{.metadata.annotations.kubemoot\.ai/nats-expires}')"
   [ -n "$exp" ] && [ "$exp" -gt "$(date +%s)" ] && [ "$exp" -le "$(( $(date +%s) + 31 * 24 * 3600 ))" ] \
     || { echo "FAIL ${spec#*:} has no expiry within 30 days: '$exp'" >&2; exit 1; }
@@ -157,11 +157,11 @@ creds="$work/creds"; mkdir -p "$creds"
 export_creds() { # NAMESPACE SECRET FILENAME-NAMESPACE FILENAME-NAME [SECRET-NAMESPACE]
   kubectl -n "${5:-$1}" get secret "$2" -o jsonpath='{.data.nats\.creds}' | base64 -d >"$creds/$3__$4.creds"
 }
-for spec in team-a:nats.a.alpha.scout.agent team-a:nats.a.alpha.scout.sidecar team-a:nats.c.alpha.gateway team-a:nats.a.bravo.ranger.agent; do
+for spec in team-a:nats.a.alpha.scout.agent team-a:nats.a.alpha.scout.sidecar team-a:nats.d.door team-a:nats.a.bravo.ranger.agent; do
   export_creds "${spec%%:*}" "${spec#*:}" "${spec%%:*}" "${spec#*:}"
 done
 export_creds team-b nats.a.alpha.scout.agent team-b nats.a.alpha.scout.agent
-export_creds team-b nats.c.alpha.gateway team-b nats.c.alpha.gateway
+export_creds team-b nats.d.door team-b nats.d.door
 export_creds kubemoot busaccess-bga team-a breakglass kubemoot
 export_creds kubemoot busaccess-bgb team-b breakglass kubemoot
 export_creds kubemoot busaccess-bgr team-a breakglass-read kubemoot
