@@ -78,7 +78,7 @@ type CrewFitnessSuiteReconciler struct {
 	// gateway with, so a test never depends on cluster DNS.
 	smokeClient *http.Client
 	// MemoryStore is the Moot store client that clears a crew's memory before a trial. Nil clears nothing.
-	MemoryStore MemoryPurger
+	MemoryStore StoreOf[MemoryPurger]
 	// OperatorVersion is the operator's build version, recorded in a run's realm.
 	OperatorVersion string
 	// ConfigCache supplies the cluster default time scale. Nil means no default.

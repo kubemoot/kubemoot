@@ -12,6 +12,7 @@ package controller
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -82,7 +83,7 @@ var _ = Describe("The Moot's door", func() {
 	reconcileCrew := func(c *kubemootv1alpha1.Crew, moot *kubemootv1alpha1.Moot) {
 		GinkgoHelper()
 		r := &CrewReconciler{Client: k8sClient, Scheme: k8sClient.Scheme(), ConfigCache: NewConfigCache()}
-		_, _, _ = r.reconcileDiscussion(ctx, c, moot)
+		r.setDiscussionEndpoint(c, moot)
 	}
 
 	BeforeEach(func() { ns = newNamespace() })
@@ -117,56 +118,12 @@ var _ = Describe("The Moot's door", func() {
 		Expect(meta.FindStatusCondition(crew.Status.Conditions, "Authentication")).To(BeNil())
 	})
 
-	It("keeps a crew's own door when the namespace has no Moot", func() {
-		crew := crewIn(ns, "alone")
-		reconcileCrew(crew, nil)
-		Expect(deployments(ns)).To(ConsistOf("alone-discussion"))
-		Expect(crew.Status.DiscussionEndpoint).To(Equal(fmt.Sprintf("http://alone-discussion.%s.svc.cluster.local", ns)))
-		var cond *metav1.Condition
-		reconcileMootCondition(crew, nil)
-		cond = meta.FindStatusCondition(crew.Status.Conditions, conditionTypeMoot)
-		Expect(cond.Reason).To(Equal(reasonMootDefaulted))
-	})
-
-	It("takes a crew's own door away when a Moot appears, and gives it back when the Moot goes", func() {
-		crew := crewIn(ns, "alone")
-		reconcileCrew(crew, nil)
-		Expect(deployments(ns)).To(ConsistOf("alone-discussion"))
-
+	It("points a crew at the Moot's door", func() {
+		crew := crewIn(ns, "alpha")
 		moot := mootIn(ns, &kubemootv1alpha1.MootDoor{})
 		reconcileCrew(crew, moot)
-		reconcileMootDoor(ns)
-		Expect(deployments(ns)).To(ConsistOf(mootDoorGatewayName), "the crew's own gateway is gone, the Moot's serves it")
 		Expect(crew.Status.DiscussionEndpoint).To(Equal(fmt.Sprintf("http://%s.%s.svc.cluster.local", mootDoorGatewayName, ns)))
-
-		current := &kubemootv1alpha1.Moot{}
-		Expect(k8sClient.Get(ctx, mootKey(ns), current)).To(Succeed())
-		controllerRemoveFinalizers(current)
-		Expect(k8sClient.Delete(ctx, current)).To(Succeed())
-		Eventually(func() bool {
-			m, err := mootOf(ctx, k8sClient, ns)
-			return err == nil && m == nil
-		}).Should(BeTrue())
-		reconcileCrew(crew, nil)
-		Expect(deployments(ns)).To(ContainElement("alone-discussion"), "without a Moot the crew runs its own door again")
-	})
-
-	It("does not touch an object of the crew's name that the crew does not control", func() {
-		crew := crewIn(ns, "alone")
-		other := &appsv1.Deployment{
-			ObjectMeta: metav1.ObjectMeta{Name: "alone-discussion", Namespace: ns},
-			Spec: appsv1.DeploymentSpec{
-				Selector: &metav1.LabelSelector{MatchLabels: map[string]string{"a": "b"}},
-				Template: corev1.PodTemplateSpec{
-					ObjectMeta: metav1.ObjectMeta{Labels: map[string]string{"a": "b"}},
-					Spec:       corev1.PodSpec{Containers: []corev1.Container{{Name: "c", Image: "i"}}},
-				},
-			},
-		}
-		Expect(k8sClient.Create(ctx, other)).To(Succeed())
-		moot := mootIn(ns, &kubemootv1alpha1.MootDoor{})
-		reconcileCrew(crew, moot)
-		Expect(deployments(ns)).To(ContainElement("alone-discussion"))
+		Expect(deployments(ns)).To(BeEmpty(), "a crew runs no gateway of its own")
 	})
 
 	It("answers a crew that is not enabled with no endpoint", func() {
@@ -248,9 +205,11 @@ var _ = Describe("The Crew fields that moved to the Moot", func() {
 
 func TestTheCrewReportsWhichDoorServesIt(t *testing.T) {
 	crew := &kubemootv1alpha1.Crew{}
-	reconcileMootCondition(crew, nil)
-	if c := meta.FindStatusCondition(crew.Status.Conditions, conditionTypeMoot); c == nil || c.Status != metav1.ConditionFalse || c.Reason != reasonMootDefaulted {
-		t.Errorf("no Moot: %+v", c)
+	made := defaultMoot("ns")
+	reconcileMootCondition(crew, made)
+	if c := meta.FindStatusCondition(crew.Status.Conditions, conditionTypeMoot); c == nil || c.Status != metav1.ConditionTrue ||
+		c.Reason != reasonInMoot || !strings.Contains(c.Message, "operator made") {
+		t.Errorf("the operator's Moot: %+v", c)
 	}
 	reconcileMootCondition(crew, &kubemootv1alpha1.Moot{})
 	if c := meta.FindStatusCondition(crew.Status.Conditions, conditionTypeMoot); c.Status != metav1.ConditionTrue || c.Reason != reasonInMoot {
@@ -279,7 +238,6 @@ func TestARestrictionIsReportedAsNarrowingAndNeverAsWidening(t *testing.T) {
 	}{
 		"a subset of the Moot's groups narrows":  {crewWith(groups("admins")), moot, reasonNarrows, metav1.ConditionTrue},
 		"a group the Moot never admits is named": {crewWith(groups("admins", "guests")), moot, reasonOutsideMoot, metav1.ConditionFalse},
-		"no Moot applies nothing":                {crewWith(groups("admins")), nil, reasonNoMoot, metav1.ConditionFalse},
 	}
 	for name, c := range cases {
 		reconcileRestriction(c.crew, c.moot)
@@ -294,13 +252,6 @@ func TestARestrictionIsReportedAsNarrowingAndNeverAsWidening(t *testing.T) {
 	if meta.FindStatusCondition(none.Status.Conditions, conditionTypeRestriction) != nil {
 		t.Error("a crew with no restriction keeps a stale condition")
 	}
-}
-
-// controllerRemoveFinalizers clears the Moot's finalizer so a test can delete it without the
-// controller running.
-func controllerRemoveFinalizers(m *kubemootv1alpha1.Moot) {
-	m.Finalizers = nil
-	Expect(k8sClient.Update(ctx, m)).To(Succeed())
 }
 
 // The door's pod template changes with the crews it serves, so the pod rolls onto the credential minted for the new list.

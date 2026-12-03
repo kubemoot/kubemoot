@@ -46,8 +46,6 @@ func (i Identity) CrewPermissions(component string) Permissions {
 		return i.sidecarPermissions()
 	case ComponentMaterializer:
 		return i.materializerPermissions()
-	case ComponentGateway:
-		return i.gatewayPermissions()
 	case ComponentScheduling:
 		return i.schedulingPermissions()
 	case ComponentWorkspace:
@@ -60,7 +58,7 @@ func (i Identity) CrewPermissions(component string) Permissions {
 
 // Components are the crew-level components that hold a user: those a Crew's own workloads run as.
 var Components = []string{
-	ComponentGateway, ComponentScheduling, ComponentWorkspace, ComponentMaterializer, ComponentFitness,
+	ComponentScheduling, ComponentWorkspace, ComponentMaterializer, ComponentFitness,
 }
 
 // AgentComponents are the components of one agent's pod.
@@ -234,12 +232,13 @@ func (i Identity) materializerPermissions() Permissions {
 	}
 }
 
-// gatewayPermissions is the crew's door: the only user that may publish the crew's request subject,
-// which closes the forged thread start. It reads the discussion and the decision log (by ordered and pull
-// consumers), publishes a thread's control messages (stop, pause, resume), owns the conversations, reads the
-// crew's state, memory and fitness artifacts, and erases what a deleted conversation or person left: queued
-// requests, a thread's messages, memory keys, scheduled wake-ups and workspace objects.
-func (i Identity) gatewayPermissions() Permissions {
+// doorCrewPublish is what a Moot's door may publish for one crew: the only user that may publish the
+// crew's request subject, which closes the forged thread start. It reads the discussion and the decision
+// log (by ordered and pull consumers), publishes a thread's control messages (stop, pause, resume), owns
+// the conversations, reads the crew's state, memory and fitness artifacts, and erases what a deleted
+// conversation or person left: queued requests, a thread's messages, memory keys, scheduled wake-ups and
+// workspace objects.
+func (i Identity) doorCrewPublish() []string {
 	req, discuss, log := i.RequestStream(), i.DiscussStream(), i.CoordinatorStream()
 	pub := slices.Concat([]string{
 		i.RequestSubject(),
@@ -256,7 +255,7 @@ func (i Identity) gatewayPermissions() Permissions {
 		kvWatch(bus.ConversationOwnersBucket), kvWrite(bus.ConversationOwnersBucket),
 		kvWatch(i.ScheduledBucket()), kvWrite(i.ScheduledBucket()),
 		kvWatch(i.StateBucket()), objectErase(i.WorkspaceBucket()), objectRead(i.FitnessBucket()))
-	return Permissions{Publish: dedupe(pub), Subscribe: []string{i.inbox(ComponentGateway)}}
+	return dedupe(pub)
 }
 
 // DoorInboxPrefix is the reply-subject prefix of a Moot's door. A crew name is a DNS label and holds no
@@ -264,14 +263,14 @@ func (i Identity) gatewayPermissions() Permissions {
 const DoorInboxPrefix = "_INBOX._moot._door"
 
 // DoorPermissions is the Moot's door: the one gateway that serves every crew of a namespace. It holds the
-// profile of each crew's door, for each of the namespace's crews named, and nothing beyond them: the grants
+// profile for each of the namespace's crews named, and nothing beyond them: the grants
 // of a crew's door name that crew's assets, so a crew that is not listed is not reachable, and a user minted
 // for a changed crew list is a different user (the credential is re-minted when the list changes). The
 // conversation owner records are one bucket for the namespace, in every crew's profile.
 func DoorPermissions(namespace string, crews []string) Permissions {
 	var pub []string
 	for _, crew := range crews {
-		pub = append(pub, Identity{Namespace: namespace, Crew: crew}.gatewayPermissions().Publish...)
+		pub = append(pub, Identity{Namespace: namespace, Crew: crew}.doorCrewPublish()...)
 	}
 	pub = append(pub, kvWatch(bus.ConversationOwnersBucket)...)
 	pub = append(pub, kvWrite(bus.ConversationOwnersBucket)...)

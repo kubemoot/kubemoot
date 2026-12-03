@@ -38,10 +38,10 @@ var _ = Describe("Moot", func() {
 	newMoot := func(ns, name string) *kubemootv1alpha1.Moot {
 		return &kubemootv1alpha1.Moot{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns}}
 	}
-	newCrew := func(ns, name string) {
-		Expect(k8sClient.Create(ctx, &kubemootv1alpha1.Crew{
-			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns},
-		})).To(Succeed())
+	newCrew := func(ns, name string) *kubemootv1alpha1.Crew {
+		crew := &kubemootv1alpha1.Crew{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns}}
+		Expect(k8sClient.Create(ctx, crew)).To(Succeed())
+		return crew
 	}
 	reconcileMoot := func(ns string) {
 		r := &MootReconciler{Client: k8sClient}
@@ -201,9 +201,9 @@ var _ = Describe("Moot", func() {
 	})
 
 	Context("finalizer", func() {
-		It("adds the finalizer and removes it when the Moot is deleted, while its crews stay", func() {
+		It("adds the finalizer, and holds the deletion while the namespace has crews", func() {
 			ns := newNamespace()
-			newCrew(ns, "stays")
+			crew := newCrew(ns, "stays")
 			Expect(k8sClient.Create(ctx, newMoot(ns, kubemootv1alpha1.MootName))).To(Succeed())
 
 			reconcileMoot(ns)
@@ -211,22 +211,37 @@ var _ = Describe("Moot", func() {
 			Expect(controllerutil.ContainsFinalizer(m, mootFinalizer)).To(BeTrue())
 
 			Expect(k8sClient.Delete(ctx, m)).To(Succeed())
-			Expect(get(ns).DeletionTimestamp).NotTo(BeNil(), "held by the finalizer")
 			reconcileMoot(ns)
+			held := get(ns)
+			Expect(held.DeletionTimestamp).NotTo(BeNil(), "held while a crew remains")
+			ready := meta.FindStatusCondition(held.Status.Conditions, kubemootv1alpha1.MootConditionReady)
+			Expect(ready).NotTo(BeNil())
+			Expect(ready.Reason).To(Equal(reasonDeletionHeld))
 
+			Expect(k8sClient.Delete(ctx, crew)).To(Succeed())
+			reconcileMoot(ns)
 			err := k8sClient.Get(ctx, client.ObjectKeyFromObject(m), &kubemootv1alpha1.Moot{})
+			Expect(apierrors.IsNotFound(err)).To(BeTrue(), "the Moot goes once the namespace has no crew: %v", err)
+		})
+
+		It("deletes at once when the namespace has no crew", func() {
+			ns := newNamespace()
+			Expect(k8sClient.Create(ctx, newMoot(ns, kubemootv1alpha1.MootName))).To(Succeed())
+			reconcileMoot(ns)
+			Expect(k8sClient.Delete(ctx, get(ns))).To(Succeed())
+			reconcileMoot(ns)
+			err := k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: kubemootv1alpha1.MootName}, &kubemootv1alpha1.Moot{})
 			Expect(apierrors.IsNotFound(err)).To(BeTrue(), "the Moot is gone: %v", err)
-			Expect(k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: "stays"}, &kubemootv1alpha1.Crew{})).To(Succeed())
 		})
 	})
 
 	// The API server has no namespace controller in this environment, so this test does that
-	// controller's step: it deletes the namespace, then deletes what is in it, the Moot with its
-	// crews still present, and checks that nothing refuses and the Moot goes once reconciled.
+	// controller's step: it deletes the namespace, then the namespace's crews, then the Moot, and
+	// checks that the Moot goes once its crews have: a namespace being deleted always converges.
 	Context("namespace deletion", func() {
-		It("never blocks: the Moot deletes with its namespace terminating and its crews present", func() {
+		It("converges: the Moot is held while its crews stay and goes when the last one has", func() {
 			ns := newNamespace()
-			newCrew(ns, "member")
+			crew := newCrew(ns, "member")
 			Expect(k8sClient.Create(ctx, newMoot(ns, kubemootv1alpha1.MootName))).To(Succeed())
 			reconcileMoot(ns)
 
@@ -245,7 +260,10 @@ var _ = Describe("Moot", func() {
 
 			Expect(k8sClient.Delete(ctx, m)).To(Succeed(), "no admission rule refuses deleting a Moot")
 			reconcileMoot(ns)
+			Expect(get(ns).DeletionTimestamp).NotTo(BeNil(), "the Moot waits for the crew")
 
+			Expect(k8sClient.Delete(ctx, crew)).To(Succeed())
+			reconcileMoot(ns)
 			err := k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: kubemootv1alpha1.MootName}, &kubemootv1alpha1.Moot{})
 			Expect(apierrors.IsNotFound(err)).To(BeTrue(), "the Moot is gone: %v", err)
 		})

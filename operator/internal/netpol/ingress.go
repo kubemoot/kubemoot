@@ -187,23 +187,17 @@ func crewGatewayPeers(namespaces []string, gateway *metav1.LabelSelector) []netw
 	}}
 }
 
-// GatewayProxy describes a crew's discussion gateway for the policy that lets callers
-// from outside the namespace reach it.
+// GatewayProxy describes a Moot's door for the policy that lets callers from outside the
+// namespace reach it.
 type GatewayProxy struct {
-	// Crew is the crew that owns the gateway; its pods carry LabelCrew=<Crew>.
-	Crew      string
 	Namespace string
 	// Allowed are the extra namespaces from the Moot's spec.door.network.allowedIngress.
 	Allowed []metav1.LabelSelector
 }
 
-// doorPods selects a discussion gateway's pods, and names its policies: a crew's own gateway, or,
-// with an empty crew, the door of the namespace's Moot, which serves every crew.
-func doorPods(crew string) (labels map[string]string, name string) {
-	if crew == "" {
-		return map[string]string{labelComponent: ComponentDiscussionGateway, LabelMoot: MootDoorValue}, NamePrefix + "moot-door"
-	}
-	return map[string]string{labelComponent: ComponentDiscussionGateway, LabelCrew: crew}, NamePrefix + "crew-" + crew
+// doorPods selects the pods of the Moot's door, the one discussion gateway of a namespace, and names its policies.
+func doorPods() (labels map[string]string, name string) {
+	return map[string]string{labelComponent: ComponentDiscussionGateway, LabelMoot: MootDoorValue}, NamePrefix + "moot-door"
 }
 
 // DiscussionGatewayIngress admits the callers that come from outside the crew namespace to
@@ -214,7 +208,7 @@ func DiscussionGatewayIngress(c Config, g GatewayProxy) []client.Object {
 	if !c.IngressOn() {
 		return nil
 	}
-	selector, base := doorPods(g.Crew)
+	selector, base := doorPods()
 	policy := newPolicy(base+"-gateway-ingress", g.Namespace,
 		metav1.LabelSelector{MatchLabels: selector}, networkingv1.PolicyTypeIngress)
 
@@ -246,11 +240,11 @@ func DiscussionGatewayIngress(c Config, g GatewayProxy) []client.Object {
 // serving port is open to the namespace's pods, the operator and the metrics scraper, as the
 // baseline opens it to every other gateway. DiscussionGatewayIngress adds the callers from
 // outside the namespace.
-func DiscussionGatewayLeaseIngress(c Config, crew, namespace string) []client.Object {
+func DiscussionGatewayLeaseIngress(c Config, namespace string) []client.Object {
 	if !c.IngressOn() {
 		return nil
 	}
-	selector, base := doorPods(crew)
+	selector, base := doorPods()
 	policy := newPolicy(base+"-gateway-lease", namespace,
 		metav1.LabelSelector{MatchLabels: selector}, networkingv1.PolicyTypeIngress)
 	policy.Spec.Ingress = []networkingv1.NetworkPolicyIngressRule{
@@ -269,7 +263,7 @@ func DiscussionGatewayLeaseIngress(c Config, crew, namespace string) []client.Ob
 // the node (the API server's service proxy arrives as remote-node), which a NetworkPolicy
 // cannot name.
 func ciliumGatewayEntities(c Config, g GatewayProxy) *unstructured.Unstructured {
-	selector, base := doorPods(g.Crew)
+	selector, base := doorPods()
 	endpoint := map[string]any{}
 	for k, v := range selector {
 		endpoint[k] = v

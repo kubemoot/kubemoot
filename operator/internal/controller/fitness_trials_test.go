@@ -43,7 +43,7 @@ func trialReconciler(t *testing.T, p MemoryPurger) (*CrewFitnessSuiteReconciler,
 	t.Helper()
 	scheme := reapScheme(t)
 	cli := fake.NewClientBuilder().WithScheme(scheme).Build()
-	return &CrewFitnessSuiteReconciler{Client: cli, Scheme: scheme, MemoryStore: p}, cli
+	return &CrewFitnessSuiteReconciler{Client: cli, Scheme: scheme, MemoryStore: fixedStore[MemoryPurger](p)}, cli
 }
 
 func TestTrialIsolationDefaultsToPerTrial(t *testing.T) {
@@ -178,7 +178,7 @@ func TestTrialsIndependentCondition(t *testing.T) {
 		{"no purger", func(*kubemootv1alpha1.CrewFitnessSuite) {}, nil, metav1.ConditionFalse, reasonNoMemoryStore},
 	}
 	for _, c := range cases {
-		r := &CrewFitnessSuiteReconciler{MemoryStore: c.purger}
+		r := &CrewFitnessSuiteReconciler{MemoryStore: fixedStore[MemoryPurger](c.purger)}
 		suite := trialSuite(2)
 		c.mutate(suite)
 		r.recordTrialIsolation(suite)
@@ -190,7 +190,7 @@ func TestTrialsIndependentCondition(t *testing.T) {
 }
 
 func TestTrialsIndependentConditionSaysConcurrencyIgnored(t *testing.T) {
-	r := &CrewFitnessSuiteReconciler{MemoryStore: &fakePurger{}}
+	r := &CrewFitnessSuiteReconciler{MemoryStore: fixedStore[MemoryPurger](&fakePurger{})}
 	suite := trialSuite(2)
 	suite.Spec.Concurrency = 3
 	got := r.trialsIndependentCondition(suite)
@@ -225,7 +225,7 @@ func TestAdvanceRunningDoesNotPurgeWhileATrialRunsUnseenByTheCache(t *testing.T)
 	live.Status.Phase = kubemootv1alpha1.CrewFitnessPhaseRunning
 	base := fake.NewClientBuilder().WithScheme(scheme).WithObjects(suite, live).
 		WithStatusSubresource(&kubemootv1alpha1.CrewFitnessSuite{}).Build()
-	r := &CrewFitnessSuiteReconciler{Client: staleCacheClient(base), APIReader: base, Scheme: scheme, MemoryStore: p}
+	r := &CrewFitnessSuiteReconciler{Client: staleCacheClient(base), APIReader: base, Scheme: scheme, MemoryStore: fixedStore[MemoryPurger](p)}
 
 	if _, err := r.advanceRunning(context.Background(), suite); err != nil {
 		t.Fatalf("advanceRunning: %v", err)
@@ -248,7 +248,7 @@ func TestAdvanceRunningRecordsAFailedClearOnTheCondition(t *testing.T) {
 	suite.Status.IterationsTotal = 2
 	base := fake.NewClientBuilder().WithScheme(scheme).WithObjects(suite).
 		WithStatusSubresource(&kubemootv1alpha1.CrewFitnessSuite{}).Build()
-	r := &CrewFitnessSuiteReconciler{Client: base, APIReader: base, Scheme: scheme, MemoryStore: p}
+	r := &CrewFitnessSuiteReconciler{Client: base, APIReader: base, Scheme: scheme, MemoryStore: fixedStore[MemoryPurger](p)}
 
 	if _, err := r.advanceRunning(context.Background(), suite); err == nil {
 		t.Fatal("a failed clear must be retried")

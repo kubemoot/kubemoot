@@ -117,7 +117,6 @@ func TestTheBusReconcilerMakesAnAccountAssetsAndCredentials(t *testing.T) {
 	}
 	creds := agentSecret.Data[busacct.CredsKey]
 	b.secret(t, busTeam, AgentSecretName(busAlpha, busScout, "sidecar"))
-	b.secret(t, busTeam, CrewSecretName(busAlpha, "gateway"))
 	b.secret(t, busTeam, CrewSecretName(busAlpha, "fitness"))
 	for _, c := range mesh.ClusterComponents {
 		b.secret(t, busOpNS, ClusterSecretName(c))
@@ -362,13 +361,17 @@ func TestOnlyTheNATSBackendKeepsAStoreTheOperatorMakes(t *testing.T) {
 	}
 }
 
-// The store's credential goes when its Moot goes or the Moot keeps its store elsewhere.
+// The store's credential goes when its namespace has neither a Moot nor a crew left.
 func TestTheStoreCredentialGoesWithItsMoot(t *testing.T) {
 	moot := &kubemootv1alpha1.Moot{ObjectMeta: metav1.ObjectMeta{Name: kubemootv1alpha1.MootName, Namespace: busTeam}}
-	b := newBusRig(t, teamNamespace(), moot, teamCrew(busAlpha))
+	crew := teamCrew(busAlpha)
+	b := newBusRig(t, teamNamespace(), moot, crew)
 	b.reconcile(t)
 	b.secret(t, busOpNS, MootStoreSecretName(busTeam))
 	if err := b.kc.Delete(context.Background(), moot); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.kc.Delete(context.Background(), crew); err != nil {
 		t.Fatal(err)
 	}
 	b.reconcile(t)

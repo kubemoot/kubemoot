@@ -174,12 +174,12 @@ func TestDiscussionGatewayLeaseIngressAdmitsOnlyTheToolGatewayToTheLeasePort(t *
 	cfg := testConfig()
 	cfg.GatewayTLS = true
 	cfg.Metrics = PodRef{Namespace: testScraperNS, Labels: map[string]string{"app": "prom"}}
-	objs := DiscussionGatewayLeaseIngress(cfg, testPilot, testNS)
+	objs := DiscussionGatewayLeaseIngress(cfg, testNS)
 	eq(t, "one policy", len(objs), 1)
 	p := asPolicy(t, objs[0])
-	eq(t, "name", p.Name, "km-crew-pilot-gateway-lease")
+	eq(t, "name", p.Name, "km-moot-door-gateway-lease")
 	eq(t, "selector", p.Spec.PodSelector.MatchLabels,
-		map[string]string{labelComponent: ComponentDiscussionGateway, LabelCrew: testPilot})
+		map[string]string{labelComponent: ComponentDiscussionGateway, LabelMoot: MootDoorValue})
 	lease := p.Spec.Ingress[0]
 	eq(t, "lease port", lease.Ports[0].Port.IntVal, int32(DiscussionGatewayLeasePort))
 	eq(t, "only tool gateway pods", lease.From,
@@ -202,15 +202,15 @@ func TestTheTLSPortIsAdmittedOnlyWhenTheGatewaysServeTLS(t *testing.T) {
 	cfg.GatewayTLS = true
 	eq(t, "plain and TLS", gatewayPorts(cfg), []int32{DiscussionGatewayPort, DiscussionGatewayTLSPort})
 	cfg.UseCilium = true
-	entities := ciliumGatewayEntities(cfg, GatewayProxy{Namespace: testNS, Crew: testPilot})
+	entities := ciliumGatewayEntities(cfg, GatewayProxy{Namespace: testNS})
 	ports := entities.Object["spec"].(map[string]any)["ingress"].([]any)[0].(map[string]any)[keyToPorts].([]any)[0].(map[string]any)["ports"].([]any)
 	eq(t, "cilium ports", len(ports), 2)
 }
 
 func TestDiscussionGatewayLeaseDestIsTheCrewsTokenKeepingGatewayOnTheLeasePort(t *testing.T) {
-	d := DiscussionGatewayLeaseDest(testPilot)
+	d := DiscussionGatewayLeaseDest()
 	eq(t, "dest", d, Dest{SameNamespace: true, Port: DiscussionGatewayLeasePort, PodLabels: map[string]string{
-		labelComponent: ComponentDiscussionGateway, LabelCrew: testPilot, LabelCredentialLease: "true",
+		labelComponent: ComponentDiscussionGateway, LabelMoot: MootDoorValue, LabelCredentialLease: "true",
 	}})
 	res := Egress(Config{Enabled: true, Egress: EgressDeclared, DNS: PodRef{Namespace: "kube-system"}}, Workload{
 		Name: "gateway-lease", Namespace: testNS, Selector: map[string]string{labelComponent: ComponentMCPGateway},
@@ -225,7 +225,7 @@ func TestDiscussionGatewayLeaseDestIsTheCrewsTokenKeepingGatewayOnTheLeasePort(t
 }
 
 func TestDiscussionGatewayLeaseIngressIsOffWithIngressPolicies(t *testing.T) {
-	eq(t, "no policy", len(DiscussionGatewayLeaseIngress(Config{}, testPilot, testNS)), 0)
+	eq(t, "no policy", len(DiscussionGatewayLeaseIngress(Config{}, testNS)), 0)
 }
 
 // A RAGSource's query service pod (component query-service) is neither a tool server nor a
@@ -252,7 +252,7 @@ func TestGeneratedObjectsCarryTheLabelAndNamespace(t *testing.T) {
 	all := make([]client.Object, 0, 8)
 	all = append(all, Baseline(cfg, testNS)...)
 	all = append(all, MCPServerIngress(cfg, MCPServer{PodName: testMailName, Namespace: testNS, Port: 1})...)
-	all = append(all, DiscussionGatewayIngress(cfg, GatewayProxy{Crew: testPilot, Namespace: testNS})...)
+	all = append(all, DiscussionGatewayIngress(cfg, GatewayProxy{Namespace: testNS})...)
 	all = append(all, Egress(cfg, egressWorkload(&kubemootv1alpha1.EgressRules{AllowedHosts: []string{testSMTPHost}})).Objects...)
 	eq(t, "object count", len(all), 7)
 	for _, o := range all {
@@ -270,7 +270,7 @@ func TestIngressFlagsOff(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			eq(t, "baseline", len(Baseline(cfg, testNS)), 0)
 			eq(t, "tool server", len(MCPServerIngress(cfg, MCPServer{PodName: "a", Namespace: testNS, Port: 1})), 0)
-			eq(t, "gateway", len(DiscussionGatewayIngress(cfg, GatewayProxy{Crew: "c", Namespace: testNS})), 0)
+			eq(t, "gateway", len(DiscussionGatewayIngress(cfg, GatewayProxy{Namespace: testNS})), 0)
 		})
 	}
 }
@@ -329,11 +329,11 @@ func TestDiscussionGatewayIngress(t *testing.T) {
 	cfg.TrustedIngressNamespaces = []string{"envoy"}
 	cfg.ControlPlaneCIDRs = []string{testControlPlane}
 	allowed := []metav1.LabelSelector{{MatchLabels: map[string]string{"team": testPilot}}}
-	objs := DiscussionGatewayIngress(cfg, GatewayProxy{Crew: testPilot, Namespace: testNS, Allowed: allowed})
+	objs := DiscussionGatewayIngress(cfg, GatewayProxy{Namespace: testNS, Allowed: allowed})
 	eq(t, "without Cilium only the NetworkPolicy", len(objs), 1)
 	p := asPolicy(t, objs[0])
-	eq(t, "name", p.Name, "km-crew-pilot-gateway-ingress")
-	eq(t, "selector", p.Spec.PodSelector.MatchLabels, map[string]string{labelComponent: ComponentDiscussionGateway, LabelCrew: testPilot})
+	eq(t, "name", p.Name, "km-moot-door-gateway-ingress")
+	eq(t, "selector", p.Spec.PodSelector.MatchLabels, map[string]string{labelComponent: ComponentDiscussionGateway, LabelMoot: MootDoorValue})
 	from := p.Spec.Ingress[0].From
 	eq(t, "peers: listed namespace, trusted namespace, control plane range", len(from), 3)
 	eq(t, "listed namespace", from[0].NamespaceSelector, &allowed[0])
@@ -342,16 +342,16 @@ func TestDiscussionGatewayIngress(t *testing.T) {
 }
 
 func TestDiscussionGatewayIngressWithCiliumAddsEntities(t *testing.T) {
-	objs := DiscussionGatewayIngress(testConfig().WithCilium(true), GatewayProxy{Crew: testPilot, Namespace: testNS})
+	objs := DiscussionGatewayIngress(testConfig().WithCilium(true), GatewayProxy{Namespace: testNS})
 	eq(t, "object count", len(objs), 2)
 	u := asCilium(t, objs[1])
-	eq(t, "name", u.GetName(), "km-crew-pilot-gateway-entities")
+	eq(t, "name", u.GetName(), "km-moot-door-gateway-entities")
 	rules, _, _ := unstructured.NestedSlice(u.Object, "spec", "ingress")
 	eq(t, "entities", rules[0].(map[string]any)["fromEntities"], []any{"ingress", "kube-apiserver", "remote-node"})
 }
 
 func TestDiscussionGatewayIngressWithoutPeersAdmitsNoOutsider(t *testing.T) {
-	p := asPolicy(t, DiscussionGatewayIngress(testConfig(), GatewayProxy{Crew: "c", Namespace: testNS})[0])
+	p := asPolicy(t, DiscussionGatewayIngress(testConfig(), GatewayProxy{Namespace: testNS})[0])
 	eq(t, "rules", len(p.Spec.Ingress), 0)
 }
 

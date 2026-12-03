@@ -11,6 +11,8 @@ You may obtain a copy of the License at
 package controller
 
 import (
+	"fmt"
+
 	corev1 "k8s.io/api/core/v1"
 
 	"github.com/kubemoot/kubemoot/operator/pkg/mootstore"
@@ -26,6 +28,32 @@ type StoreEndpoint interface {
 	URL() string
 }
 
+// StoreOf finds the part of the Moot store a reconciler uses for the Moot of a namespace. Every Moot
+// has a store of its own in its namespace, so the address follows from the namespace and the answer is
+// never "another Moot's store". A nil StoreOf, as in a test that runs no store, finds none.
+type StoreOf[T any] func(namespace string) T
+
+// of returns the store of the namespace's Moot, or the zero value (a nil interface) when there is none.
+func (s StoreOf[T]) of(namespace string) T {
+	var none T
+	if s == nil {
+		return none
+	}
+	return s(namespace)
+}
+
+// MootStoreName is the name of a Moot store's Deployment, Service and ServiceAccount, in its Moot's
+// namespace.
+const MootStoreName = "moot-store"
+
+// MootStorePort is the port of a Moot store's Service.
+const MootStorePort = 8080
+
+// MootStoreURL is the base URL of the store of the Moot in namespace.
+func MootStoreURL(namespace string) string {
+	return fmt.Sprintf("http://%s.%s.svc:%d", MootStoreName, namespace, MootStorePort)
+}
+
 const (
 	// storeTokenVolume is the projected token volume of a pod that calls the store.
 	storeTokenVolume = "moot-store-token"
@@ -37,12 +65,6 @@ const (
 	// storeTokenPath is the token file in the projected volume.
 	storeTokenPath = "token"
 )
-
-// storeServes reports whether the store serves the namespace: a store that serves another Moot's
-// namespace gives this one nothing, and nil is no store.
-func storeServes(ep StoreEndpoint, namespace string) bool {
-	return ep != nil && ep.Namespace() == namespace
-}
 
 // storeTokenWiring is the volume and mount that give a pod the token it presents to the store, with
 // the audience the store checks.
@@ -67,10 +89,9 @@ const (
 )
 
 // applyMootStore gives the Moot's door the store's address, the Moot it serves and a projected token to
-// call it with. A crew's own door has no Moot and no store, and a store serving another namespace is
-// no store of this one.
-func applyMootStore(spec *corev1.PodSpec, d door, ep StoreEndpoint) {
-	if !d.isMoot() || len(spec.Containers) == 0 || !storeServes(ep, d.namespace) {
+// call it with. A nil endpoint (an install that runs no store, as in a test) gives it none.
+func applyMootStore(spec *corev1.PodSpec, ep StoreEndpoint) {
+	if ep == nil || len(spec.Containers) == 0 {
 		return
 	}
 	volume, mount := storeTokenWiring()

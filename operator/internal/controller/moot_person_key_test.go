@@ -43,7 +43,7 @@ var _ = Describe("The Moot's person assertion key", func() {
 	}
 	published := func() *corev1.ConfigMap {
 		cm := &corev1.ConfigMap{}
-		err := k8sClient.Get(ctx, types.NamespacedName{Namespace: operatorNamespace(), Name: PersonKeyConfigMapName(ns)}, cm)
+		err := k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: storePersonKeyMap}, cm)
 		if apierrors.IsNotFound(err) {
 			return nil
 		}
@@ -134,22 +134,5 @@ var _ = Describe("The Moot's person assertion key", func() {
 		Expect(k8sClient.Update(ctx, s)).To(Succeed())
 		reconcileMoot()
 		Expect(fingerprint()).NotTo(Equal(before))
-	})
-
-	It("removes the published key when the Moot is deleted", func() {
-		reconcileMoot()
-		Expect(published()).NotTo(BeNil())
-		moot := &kubemootv1alpha1.Moot{}
-		Expect(k8sClient.Get(ctx, mootKey(ns), moot)).To(Succeed())
-		Expect(k8sClient.Delete(ctx, moot)).To(Succeed())
-		reconcileMoot()
-		Expect(published()).To(BeNil())
-	})
-
-	It("gives a crew's own door no key", func() {
-		crew := &kubemootv1alpha1.Crew{ObjectMeta: metav1.ObjectMeta{Name: "alone", Namespace: ns}}
-		spec := (&CrewReconciler{ConfigCache: NewConfigCache()}).buildDeployment(crew)
-		applyPersonKey(&spec.Spec.Template.Spec, crewDoor(crew))
-		Expect(envText(spec.Spec.Template.Spec.Containers[0].Env, identity.EnvPersonKeyFile)).To(BeEmpty())
 	})
 })

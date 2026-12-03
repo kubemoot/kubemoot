@@ -46,10 +46,7 @@ type MemoryPurger interface {
 // namespace, nil otherwise (the install runs no store, or the crew is in another namespace). Returning
 // an untyped nil keeps a nil client from becoming a non-nil interface.
 func (r *CrewFitnessSuiteReconciler) memoryPurgerFor(namespace string) MemoryPurger {
-	if r.MemoryStore == nil || r.MemoryStore.Namespace() != namespace {
-		return nil
-	}
-	return r.MemoryStore
+	return r.MemoryStore.of(namespace)
 }
 
 // trialIsolation is the suite's isolation with the default applied.

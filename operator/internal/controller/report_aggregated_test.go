@@ -73,7 +73,7 @@ func newAggregatedFixture(t *testing.T, allowed bool) *aggregatedFixture {
 	}
 	reports := &ReportServer{
 		Client: ctrlfake.NewClientBuilder().WithScheme(scheme).Build(),
-		Memory: fakeOpener{facts: crewFacts(), ns: tenantNS},
+		Memory: fixedStore[MemoryExporter](fakeOpener{facts: crewFacts(), ns: tenantNS}),
 		Auth:   NewReviewAuthorizer(cluster),
 	}
 	return &aggregatedFixture{
@@ -87,7 +87,11 @@ func newAggregatedFixture(t *testing.T, allowed bool) *aggregatedFixture {
 // proxyRequest is a request as the API server forwards it for a user, with the TLS state of
 // a verified connection when cert is set.
 func proxyRequest(path string, cert *tls.Certificate) *http.Request {
-	r := httptest.NewRequest(http.MethodGet, path, nil)
+	return proxyRequestAs(http.MethodGet, path, cert)
+}
+
+func proxyRequestAs(method, path string, cert *tls.Certificate) *http.Request {
+	r := httptest.NewRequest(method, path, nil)
 	r.Header.Set("X-Remote-User", forwardedUser)
 	r.Header.Add("X-Remote-Group", "devs")
 	r.Header.Set("X-Remote-Extra-Scopes", "a")
@@ -158,7 +162,7 @@ func TestAggregatedRouteIgnoresForgedHeadersWithoutAVerifiedProxyCertificate(t *
 		t.Errorf("a forged caller reached the access review %d times; the forged subject must never be asked about", len(*f.asked))
 	}
 	for _, a := range f.cluster.Actions() {
-		if a.GetResource().Resource == "tokenreviews" {
+		if a.GetResource().Resource == tokenReviewsResource {
 			t.Error("the aggregated listener must not review bearer tokens")
 		}
 	}
@@ -209,10 +213,11 @@ func TestEveryReportRouteIsServedOnTheAggregatedAPIBehindTheGate(t *testing.T) {
 			continue
 		}
 		url := wildcard.ReplaceAllString(aggregatedBase+path, "x")
-		if rec := f.serve(proxyRequest(url, nil)); rec.Code != http.StatusUnauthorized {
+		method, _, _ := strings.Cut(rt.pattern, " ")
+		if rec := f.serve(proxyRequestAs(method, url, nil)); rec.Code != http.StatusUnauthorized {
 			t.Errorf("%s without the front proxy: status = %d, want 401", url, rec.Code)
 		}
-		if rec := f.serve(proxyRequest(url, cert)); rec.Code != http.StatusForbidden {
+		if rec := f.serve(proxyRequestAs(method, url, cert)); rec.Code != http.StatusForbidden {
 			t.Errorf("%s for a caller without RBAC: status = %d, want 403", url, rec.Code)
 		}
 	}
@@ -258,7 +263,7 @@ func TestAggregatedDiscoveryListsTheReportsForTheAPIServer(t *testing.T) {
 	for _, r := range list.APIResources {
 		names[r.Name] = true
 	}
-	for _, want := range []string{"crews/memory-export", "crews/conversation-export", "crewfitnesssuites/report", "componentstatuses"} {
+	for _, want := range []string{"crews/memory-export", "crews/memory", "crews/conversation-export", "crewfitnesssuites/report", "componentstatuses"} {
 		if !names[want] {
 			t.Errorf("discovery lacks %s: %v", want, names)
 		}

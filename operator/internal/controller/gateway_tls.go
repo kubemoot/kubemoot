@@ -19,7 +19,6 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/util/intstr"
-	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 	"sigs.k8s.io/controller-runtime/pkg/event"
@@ -117,11 +116,6 @@ func (r doorReconciler) reconcileGatewayCert(ctx context.Context, d door) error 
 	return nil
 }
 
-// reconcileGatewayCert is the crew's own door's.
-func (r *CrewReconciler) reconcileGatewayCert(ctx context.Context, crew *kubemootv1alpha1.Crew) error {
-	return r.doors().reconcileGatewayCert(ctx, crewDoor(crew))
-}
-
 // apply adds the TLS listener to a gateway pod: the certificate volume, the port, the settings
 // the gateway reads, and probes over https (the plain listener may be off). A nil issuer leaves
 // the pod as it was.
@@ -150,26 +144,6 @@ func (g *GatewayTLS) apply(spec *corev1.PodSpec, gatewayName string) {
 	}
 }
 
-// withCertCheck makes a reconcile that finished healthy come back, so the crew's own door's certificate
-// is checked and renewed in time.
-func (r *CrewReconciler) withCertCheck(res ctrl.Result, crew *kubemootv1alpha1.Crew, moot *kubemootv1alpha1.Moot) ctrl.Result {
-	if r.GatewayTLS == nil || !runsOwnDoor(crew, moot) {
-		return res
-	}
-	if res.RequeueAfter == 0 || res.RequeueAfter > gatewayCertCheckEvery {
-		res.RequeueAfter = gatewayCertCheckEvery
-	}
-	return res
-}
-
-// enqueueCrewsOnCA queues every crew when the CA Secret changes, so each gets a certificate the
-// new CA signed at once.
-func enqueueCrewsOnCA(cli client.Reader) handler.EventHandler {
-	return handler.EnqueueRequestsFromMapFunc(func(ctx context.Context, _ client.Object) []reconcile.Request {
-		return allCrewRequests(ctx, cli)
-	})
-}
-
 // enqueueMootsOnCA queues every Moot when the CA Secret changes, so each door gets a certificate the
 // new CA signed at once.
 func enqueueMootsOnCA(cli client.Reader) handler.EventHandler {
@@ -187,20 +161,6 @@ func enqueueMootsOnCA(cli client.Reader) handler.EventHandler {
 	})
 }
 
-// allCrewRequests is a reconcile request for every crew.
-func allCrewRequests(ctx context.Context, cli client.Reader) []reconcile.Request {
-	crews := &kubemootv1alpha1.CrewList{}
-	if err := cli.List(ctx, crews); err != nil {
-		gatewayTLSLog.Error(err, "could not list crews after the install CA changed")
-		return nil
-	}
-	reqs := make([]reconcile.Request, 0, len(crews.Items))
-	for i := range crews.Items {
-		reqs = append(reqs, reconcile.Request{NamespacedName: client.ObjectKeyFromObject(&crews.Items[i])})
-	}
-	return reqs
-}
-
 // caSecretPredicate lets through the install CA Secret when it appears or its content changes,
 // and nothing else, so no other Secret event queues a crew.
 func caSecretPredicate(ca *InstallCA) predicate.Predicate {
@@ -215,14 +175,6 @@ func caSecretPredicate(ca *InstallCA) predicate.Predicate {
 		DeleteFunc:  func(event.DeleteEvent) bool { return false },
 		GenericFunc: func(event.GenericEvent) bool { return false },
 	}
-}
-
-// installCA is the CA the reconciler's gateways are signed with, or nil with no gateway TLS.
-func (r *CrewReconciler) installCA() *InstallCA {
-	if r.GatewayTLS == nil {
-		return nil
-	}
-	return r.GatewayTLS.CA
 }
 
 // labelledInstallCALeaf lets through events of the Secrets that hold a certificate the install CA

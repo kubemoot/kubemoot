@@ -266,7 +266,7 @@ func TestAskPostsThroughTheGatewayProxy(t *testing.T) {
 	if a.ConversationID() != "c1" {
 		t.Fatalf("conversation %q", a.ConversationID())
 	}
-	if got := strings.Join(r.calls[0], " "); !strings.Contains(got, "/api/v1/namespaces/hello/services/hello-discussion:80/proxy/api/v1/discussions/hello") {
+	if got := strings.Join(r.calls[0], " "); !strings.Contains(got, "/api/v1/namespaces/hello/services/moot-door:80/proxy/api/v1/discussions/hello") {
 		t.Fatalf("path: %q", got)
 	}
 	bad := &recorded{out: map[string]string{"create --raw": `{"error":"no"}`}}

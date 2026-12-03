@@ -385,9 +385,11 @@ func buildSuiteReport(ctx context.Context, c client.Client, store objectStore, s
 type ReportServer struct {
 	Client client.Client
 	Pool   *kubemootnats.Pool
-	// Memory is the Moot store client for the memory export; nil, or a store that serves another
-	// namespace, answers 503.
-	Memory MemoryExporter
+	// Memory finds the Moot store of a namespace for the memory export; nil answers 503.
+	Memory StoreOf[MemoryExporter]
+	// Edit finds the Moot store of a namespace for the memory edit routes (write, delete, clear); nil
+	// answers 503.
+	Edit StoreOf[MemoryEditor]
 	// Conversations builds the conversation export; nil answers 503.
 	Conversations conversationOpener
 	// Owners reads who owns a conversation, for the export of a crew that verifies callers;
@@ -490,6 +492,9 @@ func (s *ReportServer) routeTable() []reportRoute {
 			func(*http.Request) (authorizationv1.ResourceAttributes, error) { return componentStatusAccess(), nil },
 			s.serveComponentStatuses, false},
 		{"GET /memory-export/{namespace}/{crew}", memoryExportAccess, s.serveMemoryExport, false},
+		{"PUT /memory/{namespace}/{crew}/facts/{topic}/{key}", editAccess, s.serveMemoryWrite, false},
+		{"DELETE /memory/{namespace}/{crew}/facts/{topic}/{key}", editAccess, s.serveMemoryDelete, false},
+		{"DELETE /memory/{namespace}/{crew}", editAccess, s.serveMemoryClear, false},
 		// A subscriber exports a conversation they own: mayExportConversation checks the owner.
 		{"GET /conversation-export/{namespace}/{crew}", memoryExportAccess, s.serveConversationExport, true},
 		{"GET /report/{namespace}/{name}",

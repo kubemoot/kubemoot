@@ -121,7 +121,7 @@ func TestSetDiscussionEndpointUsesNamespacedRoute(t *testing.T) {
 	t.Setenv("GATEWAY_HOSTNAME", "moot.example.com")
 	r := &CrewReconciler{}
 	crew := &kubemootv1alpha1.Crew{ObjectMeta: metav1.ObjectMeta{Name: testCrewPilot, Namespace: testNamespaceA}}
-	r.setDiscussionEndpoint(crew)
+	r.setDiscussionEndpoint(crew, defaultMoot(testNamespaceA))
 	want := "https://moot.example.com/api/v1/namespaces/team-a/discussions/pilot"
 	if crew.Status.DiscussionEndpoint != want {
 		t.Errorf("endpoint = %q, want %q", crew.Status.DiscussionEndpoint, want)
@@ -134,31 +134,31 @@ func TestReconcileHTTPRouteRewritesNamespacedPrefix(t *testing.T) {
 	t.Setenv("GATEWAY_HOSTNAME", "moot.example.com")
 	scheme := scopeTestScheme(t)
 	cli := fake.NewClientBuilder().WithScheme(scheme).Build()
-	r := &CrewReconciler{Client: cli, Scheme: scheme}
+	r := &MootReconciler{Client: cli, Scheme: scheme}
 	crew := &kubemootv1alpha1.Crew{ObjectMeta: metav1.ObjectMeta{Name: testCrewPilot, Namespace: testNamespaceA, UID: "u1"}}
 	if err := r.reconcileHTTPRoute(context.Background(), crew); err != nil {
 		t.Fatalf("reconcileHTTPRoute: %v", err)
 	}
 	route := &unstructured.Unstructured{}
 	route.SetGroupVersionKind(schema.GroupVersionKind{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "HTTPRoute"})
-	if err := cli.Get(context.Background(), types.NamespacedName{Name: "pilot-discussion", Namespace: testNamespaceA}, route); err != nil {
+	if err := cli.Get(context.Background(), types.NamespacedName{Name: mootDoorGatewayName, Namespace: testNamespaceA}, route); err != nil {
 		t.Fatalf("get route: %v", err)
 	}
 	rules, _, _ := unstructured.NestedSlice(route.Object, "spec", "rules")
-	if len(rules) != 1 {
-		t.Fatalf("want one rule, got %d", len(rules))
+	if len(rules) != 2 {
+		t.Fatalf("want a rule for the discussions and one for the crews, got %d", len(rules))
 	}
 	rule := rules[0].(map[string]interface{})
 	matches := rule["matches"].([]interface{})
 	path, _, _ := unstructured.NestedString(matches[0].(map[string]interface{}), "path", "value")
-	if path != "/api/v1/namespaces/team-a/discussions/pilot" {
+	if path != "/api/v1/namespaces/team-a/discussions" {
 		t.Errorf("match path = %q", path)
 	}
 	filters := rule["filters"].([]interface{})
 	filter := filters[0].(map[string]interface{})
 	rewrite, _, _ := unstructured.NestedString(filter, "urlRewrite", "path", "replacePrefixMatch")
 	kind, _, _ := unstructured.NestedString(filter, "urlRewrite", "path", "type")
-	if filter["type"] != "URLRewrite" || kind != "ReplacePrefixMatch" || rewrite != "/api/v1/discussions/pilot" {
+	if filter["type"] != "URLRewrite" || kind != "ReplacePrefixMatch" || rewrite != "/api/v1/discussions" {
 		t.Errorf("rewrite filter = %+v", filter)
 	}
 }

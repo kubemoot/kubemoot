@@ -125,7 +125,6 @@ const (
 	ComponentAgent        = "agent"
 	ComponentSidecar      = "sidecar"
 	ComponentMaterializer = "materializer"
-	ComponentGateway      = "gateway"
 	ComponentScheduling   = "scheduled"
 	ComponentWorkspace    = "workspace-read"
 	ComponentFitness      = "fitness"

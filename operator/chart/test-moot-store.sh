@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
-# Render tests for the standalone Moot store: nothing by default; a ServiceAccount bound
-# only to create tokenreviews, a callers ConfigMap, a Deployment and a Service when
-# enabled; the hash key Secret is required; the data rule's strict defaults; a locked
-# down pod. Needs helm and yq. Run from anywhere: operator/chart/test-moot-store.sh
+# Render tests for the Moot store's install-wide settings. The chart renders no store: the operator
+# runs one per Moot, in the Moot's namespace, from the settings it is given here. Nothing names a
+# namespace or a caller. Needs helm and yq. Run from anywhere: operator/chart/test-moot-store.sh
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 chart="$here/kubemoot-operator"
@@ -10,84 +9,50 @@ helm dependency build "$chart" >/dev/null
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
 render() { helm template kubemoot-operator "$chart" --namespace kubemoot "$@"; }
-name=kubemoot-operator-moot-store
-pick() { yq -N "select(.kind == \"$1\" and .metadata.name == \"$name\") | $2" <<<"$3"; }
-# callers Q: the callers list the ConfigMap carries, queried with yq expression Q.
-callers() {
-  yq -N "select(.kind == \"ConfigMap\" and .metadata.name == \"$name-callers\") | .data[\"callers.json\"]" <<<"$out" | yq -p json -N "$1"
-}
-on=(--set mootStore.enabled=true --set mootStore.hashKey.existingSecret=moot-hash --set mootStore.namespace=moot-a)
-
-# Off by default: nothing is rendered.
-out="$(render)"
-[ -z "$(yq -N "select(.metadata.name == \"$name\" or .metadata.name == \"$name-callers\") | .kind" <<<"$out")" ] || fail "rendered by default"
-
-# Enabled without its key: the render refuses.
-if render --set mootStore.enabled=true >/dev/null 2>&1; then fail "rendered without the hash key Secret"; fi
-
-out="$(render "${on[@]}")"
-c='.spec.template.spec.containers[0]'
-env() { pick Deployment "$c.env[] | select(.name == \"$1\") | .value" "$out"; }
-[ "$(pick Deployment .spec.replicas "$out")" = 1 ] || fail "replicas"
-[ "$(pick Deployment "$c.image" "$out")" = "ghcr.io/kubemoot/moot-store:0.0.0" ] || fail "image ignores the global registry or tag"
-[ "$(pick Deployment .spec.template.spec.serviceAccountName "$out")" = "$name" ] || fail "serviceAccountName"
-[ "$(pick Deployment "$c.securityContext.readOnlyRootFilesystem" "$out")" = true ] || fail "root filesystem is writable"
-[ "$(pick Deployment "$c.securityContext.allowPrivilegeEscalation" "$out")" = false ] || fail "privilege escalation"
-[ "$(pick Deployment "$c.securityContext.capabilities.drop[0]" "$out")" = ALL ] || fail "capabilities not dropped"
-[ "$(pick Deployment .spec.template.spec.securityContext.runAsNonRoot "$out")" = true ] || fail "runs as root"
-[ "$(pick Deployment .spec.template.spec.securityContext.seccompProfile.type "$out")" = RuntimeDefault ] || fail "no seccomp profile"
-[ "$(pick Deployment "$c.readinessProbe.httpGet.path" "$out")" = /readyz ] || fail "readiness path"
-[ "$(pick Deployment "$c.livenessProbe.httpGet.path" "$out")" = /healthz ] || fail "liveness path"
-[ "$(env MOOT_STORE_BACKEND)" = nats ] || fail "default backend is not nats"
-[ "$(env MOOT_STORE_PEOPLE)" = false ] || fail "people data is not off by default"
-[ "$(env MOOT_STORE_VECTOR_DIM)" = 768 ] || fail "vector dimension"
-[ "$(env NATS_URL)" = "nats://nats.nats.svc.cluster.local:4222" ] || fail "NATS_URL"
-[ -z "$(env MOOT_STORE_CONVERSATION_RETENTION)" ] || fail "conversation retention set by default"
-[ "$(pick Deployment ".spec.template.spec.volumes[] | select(.name == \"hash-key\") | .secret.secretName" "$out")" = moot-hash ] || fail "hash key Secret not mounted"
-[ "$(pick Service .spec.ports[0].port "$out")" = 8080 ] || fail "Service port"
-# The door's public key, published by the operator, and the namespace its assertions name.
-[ "$(env MOOT_STORE_NAMESPACE)" = moot-a ] || fail "the store does not know its Moot's namespace"
-[ "$(pick Deployment ".spec.template.spec.volumes[] | select(.name == \"person-keys\") | .configMap.name" "$out")" = kubemoot-person-key-moot-a ] || fail "person key ConfigMap not mounted"
-[ "$(pick Deployment "$c.volumeMounts[] | select(.name == \"person-keys\") | .mountPath" "$out")" = /etc/moot-store/person-keys ] || fail "person keys mount path"
-[ "$(callers '.callers | length')" = 1 ] || fail "the operator is the one default caller"
-[ "$(callers '.callers[0].component')" = operator ] || fail "the default caller is not the operator"
-
-# The one permission: create tokenreviews.
-role="$(yq -N "select(.kind == \"ClusterRole\" and .metadata.name == \"$name\")" <<<"$out")"
-[ "$(yq -N '.rules | length' <<<"$role")" = 1 ] || fail "the role has more than one rule"
-[ "$(yq -N '.rules[0].resources[0]' <<<"$role")" = tokenreviews ] || fail "the role is not for tokenreviews"
-[ "$(yq -N '.rules[0].verbs | join(",")' <<<"$role")" = create ] || fail "the role does more than create"
-[ "$(pick ClusterRoleBinding '.subjects[0].name' "$out")" = "$name" ] || fail "binding subject"
-
-# Settings and callers flow through.
-out="$(render "${on[@]}" --set mootStore.people=true --set mootStore.conversationRetention=720h --set mootStore.maxFacts=99 \
-  --set 'mootStore.callers[0].namespace=moot-a' --set 'mootStore.callers[0].serviceAccount=pilot' \
-  --set 'mootStore.callers[0].component=agent-runtime' --set 'mootStore.callers[0].crew=pilot')"
-[ "$(env MOOT_STORE_PEOPLE)" = true ] || fail "people not set"
-[ "$(env MOOT_STORE_CONVERSATION_RETENTION)" = 720h ] || fail "conversation retention"
-[ "$(env MOOT_STORE_MAX_FACTS)" = 99 ] || fail "max facts"
-[ "$(callers '.callers[0].crew')" = pilot ] || fail "callers not rendered"
-[ "$(callers '.callers[0].component')" = agent-runtime ] || fail "caller component"
-[ "$(callers '.callers | length')" = 2 ] || fail "the operator is added next to the installer's callers"
-
-# An installer who lists the operator already is not listed twice.
-out="$(render "${on[@]}" --set 'mootStore.callers[0].namespace=kubemoot' --set 'mootStore.callers[0].serviceAccount=kubemoot-operator' \
-  --set 'mootStore.callers[0].component=operator')"
-[ "$(callers '.callers | length')" = 1 ] || fail "the operator is listed twice"
-
-# The operator learns the store's address, and gets a token for it, only when a store is enabled.
 opdep() { yq -N "select(.kind == \"Deployment\" and .metadata.name == \"kubemoot-operator\") | $1" <<<"$2"; }
-[ "$(opdep '.spec.template.spec.containers[0].env[] | select(.name == "MOOT_STORE_NAMESPACE") | .value' "$(render "${on[@]}")")" = moot-a ] || fail "the operator does not know the store"
-[ "$(opdep '.spec.template.spec.volumes[] | select(.name == "moot-store-token") | .projected.sources[0].serviceAccountToken.audience' "$(render "${on[@]}")")" = kubemoot-moot-store ] || fail "the operator has no store token"
-[ -z "$(opdep '.spec.template.spec.containers[0].env[] | select(.name == "MOOT_STORE_URL") | .value' "$(render)")" ] || fail "the operator knows a store that is not enabled"
+openv() { opdep ".spec.template.spec.containers[0].env[] | select(.name == \"$1\") | .value" "$2"; }
 
-# The NATS credential is the one the operator mints for the Moot's namespace, bound by default.
-out="$(render "${on[@]}")"
-[ "$(pick Deployment "$c.env[] | select(.name == \"NATS_CREDS_FILE\") | .value" "$out")" = /etc/kubemoot/nats-conn/auth/nats.creds ] || fail "NATS_CREDS_FILE"
-[ "$(pick Deployment '.spec.template.spec.volumes[] | select(.name == "nats-conn-auth") | .secret.secretName' "$out")" = nats.s.moot-a ] || fail "the store does not mount the credential the operator mints"
-[ "$(env NATS_INBOX_PREFIX)" = _INBOX._moot._store ] || fail "the store's reply prefix"
-out="$(render "${on[@]}" --set mootStore.nats.credsSecret=nats-creds)"
-[ "$(pick Deployment '.spec.template.spec.volumes[] | select(.name == "nats-conn-auth") | .secret.secretName' "$out")" = nats-creds ] || fail "an explicit creds Secret wins"
-[ -z "$(pick Deployment "$c.env[] | select(.name == \"NATS_USER\") | .name" "$out")" ] || fail "a user and password next to a creds file"
-if helm template t "$chart" --set mootStore.enabled=true --set mootStore.hashKey.existingSecret=h >/dev/null 2>&1; then fail "enabled without a namespace rendered"; fi
+out="$(render)"
+
+# The chart renders no store of its own: not a Deployment, a Service, a ConfigMap of callers or RBAC.
+[ -z "$(yq -N 'select(.metadata.name == "kubemoot-operator-moot-store" or .metadata.name == "kubemoot-operator-moot-store-callers") | .kind' <<<"$out")" ] \
+  || fail "the chart renders a store: the operator runs one per Moot"
+
+# The settings that were per namespace are gone, so no values file can still set them.
+for removed in enabled namespace callers hashKey; do
+  [ "$(yq ".mootStore | has(\"$removed\")" "$chart/values.yaml")" = false ] || fail "mootStore.$removed is still a value"
+done
+
+# The operator learns the image and the shared settings, and gets a token for the stores.
+[ "$(openv KUBEMOOT_MOOT_STORE_IMAGE "$out")" = "ghcr.io/kubemoot/moot-store:0.0.0" ] || fail "image ignores the global registry or tag"
+[ "$(openv KUBEMOOT_MOOT_STORE_REPLICAS "$out")" = 1 ] || fail "replicas"
+[ "$(openv KUBEMOOT_MOOT_STORE_RESOURCES "$out" | yq -p json '.limits.memory')" = 256Mi ] || fail "resources"
+settings="$(openv KUBEMOOT_MOOT_STORE_SETTINGS "$out")"
+[ "$(yq -p json '.MOOT_STORE_BACKEND' <<<"$settings")" = nats ] || fail "default backend is not nats"
+[ "$(yq -p json '.MOOT_STORE_VECTOR_DIM' <<<"$settings")" = 768 ] || fail "vector dimension"
+[ "$(yq -p json '.MOOT_STORE_FACT_TTL' <<<"$settings")" = 8760h ] || fail "fact time to live"
+[ "$(yq -p json 'has("MOOT_STORE_CONVERSATION_RETENTION")' <<<"$settings")" = false ] || fail "conversation retention set by default"
+# People data is a Moot's own choice (spec.memory.personScope), never an install-wide switch.
+[ "$(yq -p json 'has("MOOT_STORE_PEOPLE")' <<<"$settings")" = false ] || fail "an install-wide people switch"
+[ "$(yq -p json 'has("MOOT_STORE_NAMESPACE")' <<<"$settings")" = false ] || fail "an install-wide namespace"
+[ "$(opdep '.spec.template.spec.volumes[] | select(.name == "moot-store-token") | .projected.sources[0].serviceAccountToken.audience' "$out")" = kubemoot-moot-store ] || fail "the operator has no store token"
+[ "$(opdep '.spec.template.spec.containers[0].volumeMounts[] | select(.name == "moot-store-token") | .mountPath' "$out")" = /var/run/secrets/kubemoot-moot-store ] || fail "the token is not mounted where the client reads it"
+[ "$(opdep '.spec.template.spec.containers[0].env[] | select(.name == "KUBEMOOT_OPERATOR_SERVICE_ACCOUNT") | .valueFrom.fieldRef.fieldPath' "$out")" = spec.serviceAccountName ] || fail "the operator does not tell the stores which ServiceAccount it is"
+[ -z "$(openv MOOT_STORE_URL "$out")" ] && [ -z "$(openv MOOT_STORE_NAMESPACE "$out")" ] || fail "the operator is told one store's address"
+
+# The settings flow through.
+out="$(render --set mootStore.conversationRetention=720h --set mootStore.maxFacts=99 --set mootStore.replicaCount=2 \
+  --set 'mootStore.nodeSelector.disk=ssd' --set mootStore.image=custom-store:9)"
+settings="$(openv KUBEMOOT_MOOT_STORE_SETTINGS "$out")"
+[ "$(yq -p json '.MOOT_STORE_CONVERSATION_RETENTION' <<<"$settings")" = 720h ] || fail "conversation retention"
+[ "$(yq -p json '.MOOT_STORE_MAX_FACTS' <<<"$settings")" = 99 ] || fail "max facts"
+[ "$(openv KUBEMOOT_MOOT_STORE_REPLICAS "$out")" = 2 ] || fail "replicas not set"
+[ "$(openv KUBEMOOT_MOOT_STORE_NODE_SELECTOR "$out" | yq -p json '.disk')" = ssd ] || fail "node selector"
+[ "$(openv KUBEMOOT_MOOT_STORE_IMAGE "$out")" = "ghcr.io/kubemoot/custom-store:9" ] || fail "image override"
+
+# The operator may create the default Moot, and make the objects each Moot's store is made of.
+rules="$(yq -N 'select(.kind == "ClusterRole" and (.metadata.name | test("-manager$"))) | .rules' <<<"$out")"
+[ "$(yq '[.[] | select(.resources[] == "moots") | .verbs[] | select(. == "create")] | length' <<<"$rules")" -ge 1 ] \
+  || fail "the operator cannot create a Moot, so a crew in a namespace with none gets no default Moot"
+
 echo "ok: moot store chart"

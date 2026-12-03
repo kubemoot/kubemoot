@@ -407,3 +407,14 @@ The liaison's account broker Service, and the Secret the operator puts its servi
 {{- define "kubemoot-operator.brokerTLSSecret" -}}
 {{- printf "%s-tls" (include "kubemoot-operator.brokerService" .) -}}
 {{- end }}
+
+{{/*
+The store settings every Moot's store shares, as a JSON object of the store's environment variables.
+The operator adds what is a Moot's own (the namespace, whether it keeps data about people).
+*/}}
+{{- define "kubemoot-operator.mootStoreSettings" -}}
+{{- $ms := .Values.mootStore -}}
+{{- $s := dict "MOOT_STORE_BACKEND" $ms.backend "MOOT_STORE_PERSON_FACT_RETENTION" $ms.personFactRetention "MOOT_STORE_FACT_TTL" $ms.factTTL "MOOT_STORE_MAX_FACTS" ($ms.maxFacts | toString) "MOOT_STORE_MAX_PERSON_FACTS" ($ms.maxPersonFacts | toString) "MOOT_STORE_VECTOR_DIM" ($ms.vectorDim | toString) "MOOT_STORE_SWEEP_INTERVAL" $ms.sweepInterval -}}
+{{- if $ms.conversationRetention }}{{- $_ := set $s "MOOT_STORE_CONVERSATION_RETENTION" $ms.conversationRetention -}}{{- end -}}
+{{- $s | toJson -}}
+{{- end }}

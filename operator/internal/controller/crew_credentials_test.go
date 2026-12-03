@@ -79,9 +79,6 @@ var _ = Describe("Each person's own access: operator wiring", func() {
 		DeferCleanup(func() { _ = k8sClient.Delete(ctx, obj) })
 	}
 
-	crewOf := func(name string) *kubemootv1alpha1.Crew {
-		return &kubemootv1alpha1.Crew{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns}}
-	}
 	// mootOf is the namespace's Moot, whose door declares the access.
 	mootOf := func(access *kubemootv1alpha1.DiscussionAccess) *kubemootv1alpha1.Moot {
 		return &kubemootv1alpha1.Moot{
@@ -101,9 +98,6 @@ var _ = Describe("Each person's own access: operator wiring", func() {
 	netPolSync := func() *NetPolicySync {
 		return &NetPolicySync{Client: k8sClient, Scheme: k8sClient.Scheme(), Config: netpol.Config{
 			Enabled: true, Ingress: true, Cilium: netpol.CiliumOff, OperatorNamespace: defaultOperatorNamespace}}
-	}
-	crewReconciler := func() *CrewReconciler {
-		return &CrewReconciler{Client: k8sClient, Scheme: k8sClient.Scheme(), ConfigCache: NewConfigCache(), NetPol: netPolSync()}
 	}
 	mootReconciler := func() *MootReconciler {
 		return &MootReconciler{Client: k8sClient, Scheme: k8sClient.Scheme(), ConfigCache: NewConfigCache(), NetPol: netPolSync()}
@@ -125,31 +119,7 @@ var _ = Describe("Each person's own access: operator wiring", func() {
 		create(&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: ns}})
 	})
 
-	Context("a namespace with no Moot", func() {
-		It("renders the crew's own gateway as it always did", func() {
-			crew := crewOf("plain")
-			create(crew)
-			r := crewReconciler()
-			d, err := r.reconcileDeployment(ctx, crew)
-			Expect(err).NotTo(HaveOccurred())
-			Expect(r.reconcileService(ctx, crew)).To(Succeed())
-			Expect(r.reconcileNetworkPolicies(ctx, crew, nil)).To(Succeed())
-
-			Expect(d.Spec.Template.Labels).NotTo(HaveKey(netpol.LabelCredentialLease))
-			Expect(d.Spec.Template.Spec.Containers[0].Ports).To(HaveLen(1))
-			for _, name := range []string{identity.EnvServiceTokens, identity.EnvHashKey, envAccessBrokerSubject, envInternalPort} {
-				Expect(envNamed(envOf(d), name)).To(BeEmpty(), name)
-			}
-			svc := &corev1.Service{}
-			Expect(k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: "plain-discussion"}, svc)).To(Succeed())
-			Expect(svc.Spec.Ports).To(HaveLen(1))
-			policies := &networkingv1.NetworkPolicyList{}
-			Expect(k8sClient.List(ctx, policies, client.InNamespace(ns))).To(Succeed())
-			for _, p := range policies.Items {
-				Expect(p.Name).NotTo(ContainSubstring("lease"))
-			}
-		})
-
+	Context("a Moot with a tool server that sets none", func() {
 		It("is not changed by a tool server that sets no caller credential", func() {
 			moot := mootOf(&kubemootv1alpha1.DiscussionAccess{})
 			create(moot)
@@ -280,7 +250,7 @@ var _ = Describe("Each person's own access: operator wiring", func() {
 			access.TokenReview = &off
 			rules := gatewayAccessRules(access)
 			Expect(rules).To(HaveLen(1))
-			Expect(rules[0].Resources).To(Equal([]string{"tokenreviews"}))
+			Expect(rules[0].Resources).To(Equal([]string{tokenReviewsResource}))
 			Expect(gatewayAccessRules(tokenAccess(false))).To(HaveLen(2), "the default is unchanged")
 		})
 

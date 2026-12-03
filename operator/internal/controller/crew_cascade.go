@@ -136,14 +136,15 @@ type CrewRetirement interface {
 // store serves, and a failure is returned so the finalizer keeps the crew and the retirement is
 // tried again: a crew that retires must not leave behind what only it knew.
 func (r *CrewReconciler) retireCrewMemory(ctx context.Context, crew *kubemootv1alpha1.Crew) error {
-	if r.MemoryStore == nil || r.MemoryStore.Namespace() != crew.Namespace {
+	store := r.MemoryStore.of(crew.Namespace)
+	if store == nil {
 		return nil
 	}
-	n, err := r.MemoryStore.Promote(ctx, crew.Name)
+	n, err := store.Promote(ctx, crew.Name)
 	if err != nil {
 		return fmt.Errorf("promote the crew's facts: %w", err)
 	}
-	if err := r.MemoryStore.EraseCrew(ctx, crew.Name); err != nil {
+	if err := store.EraseCrew(ctx, crew.Name); err != nil {
 		return fmt.Errorf("forget the crew's scope: %w", err)
 	}
 	logf.FromContext(ctx).Info("Moved the crew's facts to the Moot's memory on retirement", "crew", crew.Name, "facts", n)

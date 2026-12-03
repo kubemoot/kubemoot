@@ -190,7 +190,7 @@ func ownWorkspace(t *testing.T, j nats.JetStreamContext, id mesh.Identity) {
 func TestNoOneCreatesAnAsset(t *testing.T) {
 	w := newWorld(t)
 	id := w.agent("team-a", crewAlpha)
-	for _, comp := range []string{"agent", "sidecar", "materializer", "gateway", "scheduled", "workspace-read", "fitness"} {
+	for _, comp := range []string{"agent", "sidecar", "materializer", "scheduled", "workspace-read", "fitness"} {
 		nc := w.connect(t, "team-a/alpha/"+comp, inboxOf(id, comp))
 		j := js(t, nc)
 		if _, err := j.AddStream(&nats.StreamConfig{Name: "NEW", Subjects: []string{"kubemoot.discuss.team-a.bravo.>"}}); err == nil {

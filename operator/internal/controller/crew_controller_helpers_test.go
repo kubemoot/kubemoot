@@ -17,11 +17,14 @@ limitations under the License.
 package controller
 
 import (
+	"reflect"
 	"testing"
 
-	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+
+	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
+	"github.com/kubemoot/kubemoot/operator/internal/netpol"
 )
 
 // newTestCrewReconciler creates a minimal CrewReconciler for testing pure helper methods.
@@ -37,8 +40,8 @@ func TestCrewGatewayName(t *testing.T) {
 	crew := &kubemootv1alpha1.Crew{
 		ObjectMeta: metav1.ObjectMeta{Name: "my-crew"},
 	}
-	if got := r.gatewayName(crew); got != "my-crew-discussion" {
-		t.Errorf("expected my-crew-discussion, got %s", got)
+	if got := r.gatewayName(crew); got != mootDoorGatewayName {
+		t.Errorf("expected the Moot's door %s, got %s", mootDoorGatewayName, got)
 	}
 }
 
@@ -47,12 +50,12 @@ func TestCrewRbacName(t *testing.T) {
 	crew := &kubemootv1alpha1.Crew{
 		ObjectMeta: metav1.ObjectMeta{Name: testCrewPilot, Namespace: testNamespaceA},
 	}
-	if got := r.rbacName(crew); got != "crew-team-a-pilot-discussion" {
-		t.Errorf("expected crew-team-a-pilot-discussion, got %s", got)
+	if got := r.rbacName(crew); got != "moot-team-a-door" {
+		t.Errorf("expected moot-team-a-door, got %s", got)
 	}
 }
 
-func TestCrewRbacName_SameCrewInTwoNamespacesDiffers(t *testing.T) {
+func TestCrewRbacName_TheSameCrewInTwoNamespacesDiffers(t *testing.T) {
 	r := newTestCrewReconciler()
 	a := &kubemootv1alpha1.Crew{ObjectMeta: metav1.ObjectMeta{Name: testCrewPilot, Namespace: testNamespaceA}}
 	b := &kubemootv1alpha1.Crew{ObjectMeta: metav1.ObjectMeta{Name: testCrewPilot, Namespace: testNamespaceB}}
@@ -61,52 +64,19 @@ func TestCrewRbacName_SameCrewInTwoNamespacesDiffers(t *testing.T) {
 	}
 }
 
-func TestCrewBuildLabels(t *testing.T) {
+func TestDoorLabelsNameTheMootsDoor(t *testing.T) {
 	r := newTestCrewReconciler()
-	crew := &kubemootv1alpha1.Crew{
-		ObjectMeta: metav1.ObjectMeta{Name: testAlpha},
-	}
-	labels := r.buildLabels(crew)
-
-	if labels[labelName] != "alpha-discussion" {
-		t.Errorf("expected alpha-discussion, got %s", labels[labelName])
-	}
-	if labels[labelInstance] != testAlpha {
-		t.Errorf("expected alpha, got %s", labels[labelInstance])
-	}
-	if labels[labelManagedBy] != managedByValue {
-		t.Errorf("expected %s, got %s", managedByValue, labels[labelManagedBy])
-	}
-	if labels[labelComponent] != "discussion-gateway" {
-		t.Errorf("expected discussion-gateway, got %s", labels[labelComponent])
-	}
-	if labels[labelCrew] != testAlpha {
-		t.Errorf("expected alpha, got %s", labels[labelCrew])
-	}
-}
-
-func TestCrewBuildLabels_DifferentNames(t *testing.T) {
-	r := newTestCrewReconciler()
-	tests := []struct {
-		name         string
-		expectedGW   string
-		expectedCrew string
-	}{
-		{testCrewName, "homelab-pilot-discussion", testCrewName},
-		{"x", "x-discussion", "x"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			crew := &kubemootv1alpha1.Crew{
-				ObjectMeta: metav1.ObjectMeta{Name: tt.name},
-			}
-			labels := r.buildLabels(crew)
-			if labels[labelName] != tt.expectedGW {
-				t.Errorf("expected %s, got %s", tt.expectedGW, labels[labelName])
-			}
-			if labels[labelCrew] != tt.expectedCrew {
-				t.Errorf("expected %s, got %s", tt.expectedCrew, labels[labelCrew])
-			}
-		})
+	for _, name := range []string{testAlpha, testCrewName, "x"} {
+		labels := r.buildLabels(&kubemootv1alpha1.Crew{ObjectMeta: metav1.ObjectMeta{Name: name}})
+		want := map[string]string{
+			labelName: mootDoorGatewayName, labelInstance: kubemootv1alpha1.MootName, labelManagedBy: managedByValue,
+			labelComponent: "discussion-gateway", netpol.LabelMoot: netpol.MootDoorValue,
+		}
+		if !reflect.DeepEqual(labels, want) {
+			t.Errorf("%s: labels = %v, want %v", name, labels, want)
+		}
+		if _, ok := labels[labelCrew]; ok {
+			t.Errorf("%s: the door serves every crew, so it names none", name)
+		}
 	}
 }

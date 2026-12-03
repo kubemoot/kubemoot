@@ -37,13 +37,19 @@ type Dest struct {
 	Port int32
 }
 
-// DiscussionGatewayLeaseDest is the lease port of a discussion gateway that keeps
-// people's tokens (a crew's own, or with an empty crew the Moot's door), in the workload's own namespace: the pods DiscussionGatewayLeaseIngress
-// admits the tool gateway to, and only those that carry LabelCredentialLease.
-func DiscussionGatewayLeaseDest(crew string) Dest {
-	labels, _ := doorPods(crew)
+// DiscussionGatewayLeaseDest is the lease port of the Moot's door when it keeps people's tokens, in the
+// workload's own namespace: the pods DiscussionGatewayLeaseIngress admits the tool gateway to, and only
+// those that carry LabelCredentialLease.
+func DiscussionGatewayLeaseDest() Dest {
+	labels, _ := doorPods()
 	labels[LabelCredentialLease] = CredentialLeaseValue
 	return Dest{SameNamespace: true, PodLabels: labels, Port: DiscussionGatewayLeasePort}
+}
+
+// MootStoreDest is the port of a Moot's store, in the workload's own namespace: the pods the namespace's
+// agents and door call to keep and read memory.
+func MootStoreDest(port int32) Dest {
+	return Dest{SameNamespace: true, PodLabels: map[string]string{labelComponent: ComponentMootStore}, Port: port}
 }
 
 // labelSvc is the third label of a cluster Service name.

@@ -24,7 +24,6 @@ import (
 
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
 	"github.com/kubemoot/kubemoot/operator/internal/netpol"
-	"github.com/kubemoot/kubemoot/operator/pkg/crewscope"
 	"github.com/kubemoot/kubemoot/operator/pkg/identity"
 )
 
@@ -32,35 +31,23 @@ import (
 // route. One door serves every crew of the namespace.
 const mootDoorGatewayName = "moot-door"
 
-// door is one discussion gateway the operator runs. A namespace with a Moot has one door, the
-// Moot's, which serves every crew in it under the Moot's rules. A namespace with no Moot keeps
-// today's gateway per crew, run on the built-in defaults: identity required, Kubernetes tokens
-// checked, nothing else. Everything that differs between the two is answered here, so the
-// builders of the Deployment, Service, route and policies are one set of code.
+// door is the discussion gateway the operator runs for a Moot: its one door, which serves every crew
+// of the namespace under the Moot's rules. Every namespace with a crew has a Moot, so there is no other
+// kind of door. It carries what the builders of the Deployment, Service, route and policies read.
 type door struct {
 	namespace string
 	// name is the name of the door's Deployment, Service, ServiceAccount and route.
 	name string
-	// owner owns the door's namespaced objects: the Moot, or the crew whose own door this is.
+	// owner owns the door's namespaced objects: the Moot.
 	owner client.Object
-	// moot is the Moot whose door this is, nil for a crew's own door.
+	// moot is the Moot whose door this is.
 	moot *kubemootv1alpha1.Moot
-	// crew is the crew a crew's own door serves, nil for a Moot's door.
-	crew *kubemootv1alpha1.Crew
 }
 
 // mootDoor is the door of a Moot.
 func mootDoor(moot *kubemootv1alpha1.Moot) door {
 	return door{namespace: moot.Namespace, name: mootDoorGatewayName, owner: moot, moot: moot}
 }
-
-// crewDoor is the gateway of a crew in a namespace that has no Moot.
-func crewDoor(crew *kubemootv1alpha1.Crew) door {
-	return door{namespace: crew.Namespace, name: crewGatewayName(crew), owner: crew, crew: crew}
-}
-
-// isMoot reports whether this is a Moot's door.
-func (d door) isMoot() bool { return d.moot != nil }
 
 // settings is the door the Moot declares, nil for a crew's own door.
 func (d door) settings() *kubemootv1alpha1.MootDoor { return mootDoorOf(d.moot) }
@@ -76,63 +63,31 @@ func (d door) accounts() []kubemootv1alpha1.ConnectedAccount {
 	return nil
 }
 
-// crewRef names the crews the door admits a person to: every crew of the namespace for a Moot's
-// door, the one crew for a crew's own.
+// crewRef names the crews the door admits a person to: every crew of the namespace.
 func (d door) crewRef() identity.CrewRef {
-	if d.isMoot() {
-		return identity.CrewRef{Namespace: d.namespace, Name: identity.AnyCrew}
-	}
-	return identity.CrewRef{Namespace: d.namespace, Name: d.crew.Name}
+	return identity.CrewRef{Namespace: d.namespace, Name: identity.AnyCrew}
 }
 
 // hopAudience is the audience trusted hops sign for.
-func (d door) hopAudience() string {
-	if d.isMoot() {
-		return identity.HopDoorAudience(d.namespace)
-	}
-	return identity.HopAudience(d.namespace, d.crew.Name)
-}
+func (d door) hopAudience() string { return identity.HopDoorAudience(d.namespace) }
 
 // instance is the value of the instance label, and what a human reads as the door's owner.
-func (d door) instance() string {
-	if d.isMoot() {
-		return kubemootv1alpha1.MootName
-	}
-	return d.crew.Name
-}
+func (d door) instance() string { return kubemootv1alpha1.MootName }
 
 // labels are the labels of the door's objects and the selector of its pods.
 func (d door) labels() map[string]string {
 	labels := map[string]string{
-		labelName:      d.name,
-		labelInstance:  d.instance(),
-		labelManagedBy: managedByValue,
-		labelComponent: netpol.ComponentDiscussionGateway,
-	}
-	if d.isMoot() {
-		labels[netpol.LabelMoot] = netpol.MootDoorValue
-	} else {
-		labels[labelCrew] = d.crew.Name
+		labelName:        d.name,
+		labelInstance:    d.instance(),
+		labelManagedBy:   managedByValue,
+		labelComponent:   netpol.ComponentDiscussionGateway,
+		netpol.LabelMoot: netpol.MootDoorValue,
 	}
 	return labels
 }
 
-// netpolCrew is the crew name the door's network policies select its pods by: empty for a Moot's
-// door, which has its own selector.
-func (d door) netpolCrew() string {
-	if d.isMoot() {
-		return ""
-	}
-	return d.crew.Name
-}
-
 // rbacName is the name of the door's cluster-scoped RBAC objects.
-func (d door) rbacName() string {
-	if d.isMoot() {
-		return "moot-" + d.namespace + "-door"
-	}
-	return crewscope.Scope{Namespace: d.namespace, Crew: d.crew.Name}.ClusterRBACName()
-}
+func (d door) rbacName() string { return "moot-" + d.namespace + "-door" }
 
 // keepsTokens reports whether the door keeps people's tokens for the turn.
 func (d door) keepsTokens() bool { return passesTokens(d.access()) }
@@ -151,11 +106,8 @@ func (d door) brokerURL() string {
 
 // resources are the resource requirements of the door's pod.
 func (d door) resources() corev1.ResourceRequirements {
-	switch {
-	case d.isMoot() && d.settings() != nil && d.settings().Resources != nil:
+	if d.settings() != nil && d.settings().Resources != nil {
 		return *d.settings().Resources
-	case !d.isMoot() && d.crew.Spec.Discussion != nil && d.crew.Spec.Discussion.Resources != nil:
-		return *d.crew.Spec.Discussion.Resources
 	}
 	return defaultGatewayResources()
 }
@@ -182,10 +134,10 @@ func (d door) address() string {
 	return fmt.Sprintf("http://%s.%s.svc.cluster.local", d.name, d.namespace)
 }
 
-// mootOf returns the Moot of a namespace, nil when it has none: such a namespace runs on the
-// built-in defaults. A Moot being deleted counts as none, so its crews take their own doors
-// back as soon as its cleanup has begun. An error means the read failed, which the caller
-// retries and never treats as "no Moot": a failed read must not open or close a door.
+// mootOf returns the Moot of a namespace, nil when it has none yet: the Crew reconciler makes the
+// default one when a Crew appears. A Moot being deleted is still the Moot, serving its crews until the
+// last one has gone. An error means the read failed, which the caller retries and never treats as "no
+// Moot".
 func mootOf(ctx context.Context, c client.Reader, namespace string) (*kubemootv1alpha1.Moot, error) {
 	moot := &kubemootv1alpha1.Moot{}
 	err := c.Get(ctx, types.NamespacedName{Namespace: namespace, Name: kubemootv1alpha1.MootName}, moot)
@@ -194,8 +146,6 @@ func mootOf(ctx context.Context, c client.Reader, namespace string) (*kubemootv1
 		return nil, nil
 	case err != nil:
 		return nil, err
-	case !moot.DeletionTimestamp.IsZero():
-		return nil, nil
 	}
 	return moot, nil
 }
@@ -208,35 +158,12 @@ func mootAccounts(moot *kubemootv1alpha1.Moot) []kubemootv1alpha1.ConnectedAccou
 	return nil
 }
 
-// setCondition records a condition on the door's owner: the Moot for a Moot's door, the crew for a
-// crew's own.
+// setCondition records a condition on the Moot.
 func (d door) setCondition(conditionType string, status metav1.ConditionStatus, reason, message string) {
-	if d.isMoot() {
-		setMootCondition(d.moot, conditionType, status, reason, message)
-		return
-	}
-	setCrewCondition(d.crew, conditionType, status, reason, message)
+	setMootCondition(d.moot, conditionType, status, reason, message)
 }
 
-// removeCondition drops a condition from the door's owner.
+// removeCondition drops a condition from the Moot.
 func (d door) removeCondition(conditionType string) {
-	if d.isMoot() {
-		meta.RemoveStatusCondition(&d.moot.Status.Conditions, conditionType)
-		return
-	}
-	meta.RemoveStatusCondition(&d.crew.Status.Conditions, conditionType)
-}
-
-// doorHost is the name of the Service that serves the crew: the Moot's door when the namespace has a
-// Moot, else the crew's own gateway. A failed read is an error and never a guess: asking the wrong
-// door would send a question to a gateway that does not exist.
-func doorHost(ctx context.Context, c client.Reader, namespace, crew string) (string, error) {
-	moot, err := mootOf(ctx, c, namespace)
-	if err != nil {
-		return "", err
-	}
-	if moot != nil {
-		return mootDoorGatewayName, nil
-	}
-	return crew + "-discussion", nil
+	meta.RemoveStatusCondition(&d.moot.Status.Conditions, conditionType)
 }

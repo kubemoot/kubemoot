@@ -22,9 +22,7 @@ import (
 	"os"
 	"time"
 
-	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
-	networkingv1 "k8s.io/api/networking/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	"k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
@@ -42,7 +40,6 @@ import (
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
 	kubemootnats "github.com/kubemoot/kubemoot/operator/internal/nats"
 	"github.com/kubemoot/kubemoot/operator/pkg/crewscope"
-	"github.com/kubemoot/kubemoot/operator/pkg/identity"
 )
 
 const (
@@ -61,21 +58,10 @@ type CrewReconciler struct {
 	Recorder events.EventRecorder
 	// NetPol applies the network policy of the crew's discussion gateway. Nil generates none.
 	NetPol *NetPolicySync
-	// RegisteredAccounts are the connected-account names this install has registered a client
-	// for; a crew declaring any other name reports UnregisteredAccount. Nil registers none.
-	RegisteredAccounts RegisteredAccounts
-	// GatewayTLS issues the gateways' serving certificates. Nil serves the gateways plain.
-	GatewayTLS *GatewayTLS
-	// AskerPolicyHosts are the policy decision point hosts this install trusts for a crew's
-	// external askers rule. A rule naming any other host is refused and reported on the Crew.
-	AskerPolicyHosts identity.PolicyHosts
-	// AccountBrokerURL is the liaison's account broker, given to the gateway of a crew whose askers
-	// rule is connectedAccount. Empty gives none.
-	AccountBrokerURL string
 	// MemoryStore keeps the memory of the Moot whose namespace it serves. A crew of that
 	// namespace that retires has its facts promoted to the Moot, and what is left of its scope
 	// forgotten, before its assets go. Nil keeps no memory in a store and promotes nothing.
-	MemoryStore CrewRetirement
+	MemoryStore StoreOf[CrewRetirement]
 	// assets replaces NATS for the removal of a deleted crew's streams and buckets in tests.
 	assets crewAssetRemover
 }
@@ -120,12 +106,13 @@ func (r *CrewReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.
 	if err := r.reconcileNamespaceLabel(ctx, crew); err != nil {
 		return ctrl.Result{}, err
 	}
-	moot, err := mootOf(ctx, r.Client, crew.Namespace)
+	// Every crew has a Moot: the namespace's, made here with secure defaults when it has none.
+	moot, err := ensureMoot(ctx, r.Client, crew.Namespace)
 	if err != nil {
 		return ctrl.Result{}, err
 	}
-	if err := r.reconcileNetworkPolicies(ctx, crew, moot); err != nil {
-		return r.updateStatus(ctx, crew, "Error", false, fmt.Sprintf("Failed to reconcile network policies: %v", err))
+	if err := r.ensureAgentServiceAccount(ctx, crew); err != nil {
+		return r.updateStatus(ctx, crew, "Error", false, fmt.Sprintf("Failed to reconcile the agents' ServiceAccount: %v", err))
 	}
 	provenance := crewProvenance(crew)
 	r.reconcileNamespaceCrews(ctx, crew, provenance)
@@ -141,13 +128,10 @@ func (r *CrewReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.
 	crew.Status.AgentCount = int32(len(agents.Items))
 	crew.Status.CoordinatorRef = coordinatorName
 
-	if result, err, handled := r.reconcileDiscussion(ctx, crew, moot); handled {
-		return result, err
-	}
+	r.setDiscussionEndpoint(crew, moot)
 
 	r.reconcileCrewSettings(crew, moot)
-	result, err := r.updateAssessedStatus(ctx, crew, assessCrew(agents.Items, coordinatorName))
-	return r.withCertCheck(result, crew, moot), err
+	return r.updateAssessedStatus(ctx, crew, assessCrew(agents.Items, coordinatorName))
 }
 
 // ensureFinalizer adds the crew's finalizer when it is missing. It reports handled when it did or
@@ -163,32 +147,12 @@ func (r *CrewReconciler) ensureFinalizer(ctx context.Context, crew *kubemootv1al
 	return requeueNow(), nil, true
 }
 
-// runsOwnDoor reports whether the crew runs a discussion gateway of its own: it is enabled and its
-// namespace has no Moot. With a Moot the namespace's one door serves the crew, and with
-// discussion disabled nothing does.
-func runsOwnDoor(crew *kubemootv1alpha1.Crew, moot *kubemootv1alpha1.Moot) bool {
-	return moot == nil && crew.Spec.Discussion != nil && crew.Spec.Discussion.IsEnabled()
-}
-
 // reconcileCrewSettings records what the crew's own settings and its Moot say.
 func (r *CrewReconciler) reconcileCrewSettings(crew *kubemootv1alpha1.Crew, moot *kubemootv1alpha1.Moot) {
 	r.reconcileRetention(crew)
 	r.reconcilePersonMemory(crew)
 	reconcileMootCondition(crew, moot)
 	reconcileRestriction(crew, moot)
-}
-
-// reconcileNetworkPolicies applies the policy that admits callers from outside the namespace to
-// the crew's own discussion gateway, or removes it when the crew runs none (the namespace's
-// Moot has the door's policies).
-func (r *CrewReconciler) reconcileNetworkPolicies(ctx context.Context, crew *kubemootv1alpha1.Crew, moot *kubemootv1alpha1.Moot) error {
-	if r.NetPol == nil {
-		return nil
-	}
-	if !runsOwnDoor(crew, moot) {
-		return r.NetPol.Apply(ctx, crew, crew.Namespace, nil)
-	}
-	return r.doors().reconcileNetworkPolicies(ctx, crewDoor(crew))
 }
 
 // reconcileNamespaceLabel puts the crew label on the namespace of a Crew, so the
@@ -265,49 +229,14 @@ func (r *CrewReconciler) discoverAgents(ctx context.Context, crew *kubemootv1alp
 	return agents, coordinatorName, nil
 }
 
-// reconcileDiscussion deploys the crew's own discussion gateway when the namespace has no Moot,
-// and returns whether the caller should return early. With a Moot the crew has no gateway of its
-// own: any it ran before is removed, and its endpoint is the Moot's door. When handled is true,
-// the caller must return the provided result and error.
-func (r *CrewReconciler) reconcileDiscussion(ctx context.Context, crew *kubemootv1alpha1.Crew, moot *kubemootv1alpha1.Moot) (ctrl.Result, error, bool) {
-	doors := r.doors()
-	if moot != nil {
-		if err := doors.retire(ctx, crew); err != nil {
-			res, err := r.updateStatus(ctx, crew, "Error", false, fmt.Sprintf("Failed to remove the crew's own gateway: %v", err))
-			return res, err, true
-		}
-		crew.Status.DiscussionEndpoint = ""
-		if crew.Spec.Discussion == nil || crew.Spec.Discussion.IsEnabled() {
-			crew.Status.DiscussionEndpoint = mootDoor(moot).endpoint(os.Getenv("GATEWAY_HOSTNAME"), crew)
-		}
-		return ctrl.Result{}, nil, false
+// setDiscussionEndpoint records where the crew is asked: the Moot's door, at the crew's path on the
+// shared Gateway when the install has one, else the door's Service. A crew with discussion disabled
+// has none.
+func (r *CrewReconciler) setDiscussionEndpoint(crew *kubemootv1alpha1.Crew, moot *kubemootv1alpha1.Moot) {
+	crew.Status.DiscussionEndpoint = ""
+	if crew.Spec.Discussion == nil || crew.Spec.Discussion.IsEnabled() {
+		crew.Status.DiscussionEndpoint = mootDoor(moot).endpoint(os.Getenv("GATEWAY_HOSTNAME"), crew)
 	}
-	if !runsOwnDoor(crew, moot) {
-		if err := doors.retire(ctx, crew); err != nil {
-			res, err := r.updateStatus(ctx, crew, "Error", false, fmt.Sprintf("Failed to remove the crew's own gateway: %v", err))
-			return res, err, true
-		}
-		crew.Status.DiscussionEndpoint = ""
-		return ctrl.Result{}, nil, false
-	}
-	d := crewDoor(crew)
-	ready, err := doors.reconcile(ctx, d)
-	if err != nil {
-		res, err := r.updateStatus(ctx, crew, "Error", false, fmt.Sprintf("Failed to reconcile the discussion gateway: %v", err))
-		return res, err, true
-	}
-	r.setDiscussionEndpoint(crew)
-	if !ready {
-		res, err := r.updateStatus(ctx, crew, phaseDeploying, false, "Discussion gateway starting")
-		return res, err, true
-	}
-	return ctrl.Result{}, nil, false
-}
-
-// setDiscussionEndpoint sets the external endpoint (the crew's namespaced path on
-// the shared Gateway) or falls back to the in-cluster service address.
-func (r *CrewReconciler) setDiscussionEndpoint(crew *kubemootv1alpha1.Crew) {
-	crew.Status.DiscussionEndpoint = crewDoor(crew).endpoint(os.Getenv("GATEWAY_HOSTNAME"), crew)
 }
 
 func (r *CrewReconciler) handleDeletion(ctx context.Context, crew *kubemootv1alpha1.Crew) (ctrl.Result, error) {
@@ -326,7 +255,6 @@ func (r *CrewReconciler) handleDeletion(ctx context.Context, crew *kubemootv1alp
 		r.recordDeletionFailure(crew, err)
 		return ctrl.Result{RequeueAfter: 5 * time.Second}, nil
 	}
-	r.doors().deleteClusterRBAC(ctx, crewDoor(crew))
 	r.removeNamespaceCrew(ctx, crew)
 	r.deleteManagedNamespace(ctx, crew)
 
@@ -367,12 +295,6 @@ func (r *CrewReconciler) deleteManagedNamespace(ctx context.Context, crew *kubem
 // consents through its own label (see namespaceDeletableForCrew).
 func (r *CrewReconciler) isManagedNamespace(ns *corev1.Namespace, crew *kubemootv1alpha1.Crew) bool {
 	return crewRequestsNamespaceManagement(crew) && namespaceDeletableForCrew(ns, crew.Name)
-}
-
-// crewGatewayName is the name of a crew's own discussion gateway resources (a crew in a
-// namespace with no Moot), which is also the host of the Service the tool gateway leases from.
-func crewGatewayName(crew *kubemootv1alpha1.Crew) string {
-	return crew.Name + "-discussion"
 }
 
 // scopeOf returns the crew's namespace and name as a crewscope.Scope. Reconcile
@@ -439,25 +361,19 @@ func setCrewCondition(crew *kubemootv1alpha1.Crew, conditionType string, status 
 func (r *CrewReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	return ctrl.NewControllerManagedBy(mgr).
 		For(&kubemootv1alpha1.Crew{}).
-		Owns(&appsv1.Deployment{}).
-		Owns(&corev1.Service{}).
+		// The ServiceAccount the crew's agents run as is made again when it is deleted.
 		Owns(&corev1.ServiceAccount{}).
-		// A gateway's serving certificate is made again when it is deleted or edited.
-		Owns(&corev1.Secret{}, builder.WithPredicates(labelledInstallCALeaf())).
-		Owns(&networkingv1.NetworkPolicy{}).
 		// A crew's readiness is derived from its agents' phases.
 		Watches(&kubemootv1alpha1.Agent{}, enqueueCrewForAgent()).
 		// A tool server that takes the asking person's token, and the tool gateway that
 		// leases it, change what a crew's gateway is told and what its condition says.
 		Watches(&kubemootv1alpha1.MCPServer{}, enqueueCrewsInNamespace(mgr.GetClient())).
 		Watches(&kubemootv1alpha1.MCPGateway{}, enqueueCrewsInNamespace(mgr.GetClient())).
-		// The namespace's Moot decides which door serves a crew and what it says of it: a crew
-		// takes its own gateway back when the Moot is deleted, and gives it up when one appears.
+		// The namespace's Moot decides what a crew's status says of its door and rules.
 		Watches(&kubemootv1alpha1.Moot{}, enqueueCrewsInNamespace(mgr.GetClient()),
 			builder.WithPredicates(predicate.GenerationChangedPredicate{})).
-		// Re-reconcile every Crew when KubemootConfig changes so a
-		// discussionGateway image bump propagates to the Deployment
-		// spec without per-CR annotation. See kubemootconfig_propagation.go.
+		// Re-reconcile every Crew when KubemootConfig changes, so a rotated image pull secret
+		// list reaches each crew namespace.
 		Watches(
 			&kubemootv1alpha1.KubemootConfig{},
 			enqueueAllOnKubemootConfigChange(mgr.GetClient(), r.ConfigCache,
@@ -467,7 +383,5 @@ func (r *CrewReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		// A rotated image pull secret reaches the crew namespace copies at once.
 		Watches(&corev1.Secret{}, enqueueCrewsForSecret(mgr.GetClient(), r.ConfigCache),
 			builder.WithPredicates(sourceSecretPredicate())).
-		// A new gateway CA means every crew's certificate is made again.
-		Watches(&corev1.Secret{}, enqueueCrewsOnCA(mgr.GetClient()), builder.WithPredicates(caSecretPredicate(r.installCA()))).
 		Complete(r)
 }

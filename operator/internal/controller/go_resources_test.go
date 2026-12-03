@@ -26,22 +26,22 @@ import (
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
 )
 
-func gatewayContainer(t *testing.T, crew *kubemootv1alpha1.Crew) corev1.Container {
+func gatewayContainer(t *testing.T, moot *kubemootv1alpha1.Moot) corev1.Container {
 	t.Helper()
-	r := &CrewReconciler{ConfigCache: NewConfigCache()}
-	cs := r.buildDeployment(crew).Spec.Template.Spec.Containers
+	r := &MootReconciler{ConfigCache: NewConfigCache()}
+	cs := r.doors().buildDeployment(mootDoor(moot)).Spec.Template.Spec.Containers
 	if len(cs) != 1 {
 		t.Fatalf("want one gateway container, got %d", len(cs))
 	}
 	return cs[0]
 }
 
-func testCrew() *kubemootv1alpha1.Crew {
-	return &kubemootv1alpha1.Crew{ObjectMeta: metav1.ObjectMeta{Name: "c", Namespace: "ns"}}
+func testMoot() *kubemootv1alpha1.Moot {
+	return &kubemootv1alpha1.Moot{ObjectMeta: metav1.ObjectMeta{Name: kubemootv1alpha1.MootName, Namespace: "ns"}}
 }
 
 func TestDiscussionGatewayDefaultsAreBurstableWithNoCPULimitAndGoMemLimit(t *testing.T) {
-	c := gatewayContainer(t, testCrew())
+	c := gatewayContainer(t, testMoot())
 	wantQty(t, "cpu request", c.Resources.Requests, corev1.ResourceCPU, "5m")
 	wantQty(t, "memory request", c.Resources.Requests, corev1.ResourceMemory, "48Mi")
 	wantQty(t, "memory limit", c.Resources.Limits, corev1.ResourceMemory, "128Mi")
@@ -53,19 +53,19 @@ func TestDiscussionGatewayDefaultsAreBurstableWithNoCPULimitAndGoMemLimit(t *tes
 	}
 }
 
-func TestDiscussionGatewayGoMemLimitFollowsTheCrewsOwnResources(t *testing.T) {
-	crew := testCrew()
-	crew.Spec.Discussion = &kubemootv1alpha1.DiscussionConfig{Resources: &corev1.ResourceRequirements{
+func TestDiscussionGatewayGoMemLimitFollowsTheMootsDoorResources(t *testing.T) {
+	moot := testMoot()
+	moot.Spec.Door = &kubemootv1alpha1.MootDoor{Resources: &corev1.ResourceRequirements{
 		Limits: corev1.ResourceList{corev1.ResourceMemory: resource.MustParse("512Mi")},
 	}}
-	if got := goMemLimitOf(gatewayContainer(t, crew).Env); got != "460MiB" {
+	if got := goMemLimitOf(gatewayContainer(t, moot).Env); got != "460MiB" {
 		t.Errorf("GOMEMLIMIT = %q, want 460MiB", got)
 	}
-	crew.Spec.Discussion.Resources = &corev1.ResourceRequirements{
+	moot.Spec.Door.Resources = &corev1.ResourceRequirements{
 		Requests: corev1.ResourceList{corev1.ResourceMemory: resource.MustParse("64Mi")},
 	}
-	if got := goMemLimitOf(gatewayContainer(t, crew).Env); got != "" {
-		t.Errorf("a crew with no memory limit got GOMEMLIMIT %q", got)
+	if got := goMemLimitOf(gatewayContainer(t, moot).Env); got != "" {
+		t.Errorf("a door with no memory limit got GOMEMLIMIT %q", got)
 	}
 }
 

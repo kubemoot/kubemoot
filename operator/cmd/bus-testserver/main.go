@@ -247,6 +247,7 @@ func provisionNamespace(ctx context.Context, nc *nats.Conn, ns string, acc *nats
 	if err := natsaccounts.EnsureNamespaceAssets(ctx, nc); err != nil {
 		return err
 	}
+	var names []string
 	for _, c := range crews {
 		if c.ns != ns {
 			continue
@@ -254,8 +255,19 @@ func provisionNamespace(ctx context.Context, nc *nats.Conn, ns string, acc *nats
 		if err := provisionCrew(ctx, nc, acc, c, w); err != nil {
 			return err
 		}
+		names = append(names, c.crew)
 	}
-	return nil
+	return mintDoor(acc, w, ns, names)
+}
+
+// mintDoor mints the user of the namespace's Moot door, the one gateway that serves its crews.
+func mintDoor(acc *natsaccounts.Account, w *writer, ns string, crewNames []string) error {
+	cr, err := acc.MintUser(natsaccounts.UserSpec{Name: "moot/door",
+		Permissions: mesh.DoorPermissions(ns, crewNames), TTL: credTTL})
+	if err != nil {
+		return err
+	}
+	return w.write(ns+"/moot/door", cr)
 }
 
 func provisionCrew(ctx context.Context, nc *nats.Conn, acc *natsaccounts.Account, c crewSpec, w *writer) error {

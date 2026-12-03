@@ -78,7 +78,7 @@ type AgentReconciler struct {
 	// MemoryStore is the Moot store. An agent of the Moot's namespace is given its address and a token
 	// to call it with, which is how a crew keeps memory. Nil, or a store that serves another namespace,
 	// gives the agent nothing, and the agent keeps no memory.
-	MemoryStore StoreEndpoint
+	MemoryStore StoreOf[StoreEndpoint]
 }
 
 // Phase names — the consent-3 archetype's phases. CrewSchedulingPolicy
@@ -818,7 +818,7 @@ func (r *AgentReconciler) buildDeployment(ctx context.Context, agent *kubemootv1
 	}
 
 	// The Moot store's token, for an agent of the Moot's namespace: the runtime presents it to keep memory.
-	if storeServes(r.MemoryStore, agent.Namespace) {
+	if r.MemoryStore.of(agent.Namespace) != nil {
 		volume, mount := storeTokenWiring()
 		volumes = append(volumes, volume)
 		volumeMounts = append(volumeMounts, mount)
@@ -841,7 +841,7 @@ func (r *AgentReconciler) buildDeployment(ctx context.Context, agent *kubemootv1
 					ServiceAccountName: serviceAccountName,
 					RuntimeClassName:   r.podRuntimeClass(agent),
 					// An agent calls no Kubernetes API; only a named ServiceAccount keeps a token.
-					AutomountServiceAccountToken: automountTokenFor(serviceAccountName),
+					AutomountServiceAccountToken: automountTokenForAgent(agent, serviceAccountName),
 					ImagePullSecrets:             r.imagePullSecrets(),
 					Containers: []corev1.Container{{
 						Name:            "agent",
@@ -941,7 +941,7 @@ func (r *AgentReconciler) resolveDeploymentParams(agent *kubemootv1alpha1.Agent)
 		}
 		serviceAccountName = agent.Spec.Deployment.ServiceAccountName
 	}
-	return replicas, port, image, serviceAccountName
+	return replicas, port, image, agentServiceAccount(agent, serviceAccountName)
 }
 
 // buildDeploymentLabels builds the Deployment labels, including the per-phase
@@ -1293,9 +1293,9 @@ func (r *AgentReconciler) memoryEnvVars(ctx context.Context, namespace string) [
 		{Name: "KUBEMOOT_MEMORY_ENABLED", Value: fmt.Sprintf("%t", enabled)},
 		{Name: "KUBEMOOT_MEMORY_INJECT_LIMIT", Value: fmt.Sprintf("%d", injectLimit)},
 	}
-	if storeServes(r.MemoryStore, namespace) {
+	if store := r.MemoryStore.of(namespace); store != nil {
 		env = append(env,
-			corev1.EnvVar{Name: "KUBEMOOT_MEMORY_STORE_URL", Value: r.MemoryStore.URL()},
+			corev1.EnvVar{Name: "KUBEMOOT_MEMORY_STORE_URL", Value: store.URL()},
 			corev1.EnvVar{Name: "KUBEMOOT_MEMORY_STORE_TOKEN_FILE", Value: mootstore.PodTokenFile})
 	}
 	return env
@@ -1537,4 +1537,24 @@ func (r *AgentReconciler) SetupWithManager(mgr ctrl.Manager) error {
 			builder.WithPredicates(runtimeClassAppearsOrGoes()),
 		).
 		Complete(r)
+}
+
+// automountTokenForAgent decides whether an agent's pod gets a ServiceAccount token. The crew's own
+// ServiceAccount, which the operator makes, is like the default account: the agents have no business with
+// the Kubernetes API, and the token they present to the Moot store is a projected one.
+func automountTokenForAgent(agent *kubemootv1alpha1.Agent, serviceAccountName string) *bool {
+	if crew := agent.Labels[labelCrew]; crew != "" && serviceAccountName == crewAgentServiceAccount(crew) &&
+		(agent.Spec.Deployment == nil || agent.Spec.Deployment.ServiceAccountName == "") {
+		return boolPtr(false)
+	}
+	return automountTokenFor(serviceAccountName)
+}
+
+// agentServiceAccount is the ServiceAccount an agent runs as: the one it names, else its crew's own, so the
+// Moot's store can tell its agents from another crew's. An agent in no crew runs as the namespace default.
+func agentServiceAccount(agent *kubemootv1alpha1.Agent, named string) string {
+	if named == "" && agent.Labels[labelCrew] != "" {
+		return crewAgentServiceAccount(agent.Labels[labelCrew])
+	}
+	return named
 }
