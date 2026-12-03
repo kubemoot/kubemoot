@@ -20,7 +20,7 @@ New to Kubernetes, or unsure where each piece runs? Read
 
 - `kubectl`, `helm`, and `python3`.
 - A node with 2 CPUs and 8 GB free.
-- **Kubernetes 1.35 or later**, with containerd 2.1 or CRI-O 1.31 or later. The vector store the trial installs mounts its pgvector extension as an image volume. `kind create cluster --image kindest/node:v1.35.8` is enough.
+- **Kubernetes 1.35 or later**, with containerd 2.1 or CRI-O 1.31 or later. The vector store the trial installs mounts its pgvector extension as an image volume. The current `kind` node image qualifies.
 - **`amd64` (x86-64) nodes.** `amd64` is the processor family of Intel and AMD PCs;
   `arm64` is the family of the Raspberry Pi and Apple silicon. Kubemoot's release images
   are `amd64` only today, so on an `arm64` node the image pulls but the
@@ -32,7 +32,7 @@ New to Kubernetes, or unsure where each piece runs? Read
 ```bash
 git clone https://github.com/kubemoot/kubemoot.git && cd kubemoot
 git checkout "$(git describe --tags --abbrev=0 --match 'operator-chart-v[0-9]*' --exclude '*-rc.*')"
-kind create cluster --name kubemoot --image kindest/node:v1.35.8   # or any cluster at Kubernetes 1.35 or later
+kind create cluster --name kubemoot     # or any cluster at Kubernetes 1.35 or later
 ./quickstart/quickstart.sh
 ```
 

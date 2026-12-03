@@ -17,7 +17,7 @@ footprint that still holds a real consensus discussion:
 
 ```bash
 git checkout "$(git describe --tags --abbrev=0 --match 'operator-chart-v[0-9]*' --exclude '*-rc.*')"
-kind create cluster --name kubemoot --image kindest/node:v1.35.8   # or any cluster at Kubernetes 1.35 or later
+kind create cluster --name kubemoot     # or any cluster at Kubernetes 1.35 or later
 ./quickstart/quickstart.sh
 ```
 

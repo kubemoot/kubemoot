@@ -155,8 +155,6 @@ jobs:
         uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
         with:
           cluster_name: kubemoot
-          # Kubernetes 1.35 or later: the vector store's pgvector image is mounted as an image volume.
-          node_image: kindest/node:v1.35.8@sha256:07b2536e30b803ed61d1677a79df6115f798ce64c80f9e22f6ed45afd09323c0
 
       - name: Install the checkout's CRDs and validate what the quickstart applies
         # A server-side dry run runs the CRD schemas and validation rules of the checkout
@@ -317,8 +315,6 @@ jobs:
         uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
         with:
           cluster_name: kubemoot
-          # Kubernetes 1.35 or later: the vector store's pgvector image is mounted as an image volume.
-          node_image: kindest/node:v1.35.8@sha256:07b2536e30b803ed61d1677a79df6115f798ce64c80f9e22f6ed45afd09323c0
 
       - name: Pull the released images the chart pins and load them into kind
         if: needs.plan.outputs.candidate != 'true'
