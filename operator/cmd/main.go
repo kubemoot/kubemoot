@@ -54,6 +54,7 @@ import (
 	"github.com/kubemoot/kubemoot/operator/internal/netpol"
 	"github.com/kubemoot/kubemoot/operator/internal/notifications"
 	"github.com/kubemoot/kubemoot/operator/internal/retention"
+	"github.com/kubemoot/kubemoot/operator/internal/retrievalcheck"
 	kubemootscheduler "github.com/kubemoot/kubemoot/operator/internal/scheduler"
 	"github.com/kubemoot/kubemoot/operator/internal/vectorstore"
 	kubemootwebhook "github.com/kubemoot/kubemoot/operator/internal/webhook"
@@ -578,6 +579,7 @@ func runOperator() {
 			Client: mgr.GetClient(), Scheme: mgr.GetScheme(), ConfigCache: configCache,
 			HTTPClient:   &http.Client{Timeout: 10 * time.Second},
 			VectorStores: vectorStores, Fingerprints: vectorStores,
+			ExternalEngines: &retrievalcheck.Checker{HTTPClient: &http.Client{Timeout: 30 * time.Second}},
 		}).SetupWithManager},
 		{"VectorStoreCleanup", (&controller.VectorStoreCleanupReconciler{
 			Client: mgr.GetClient(), Stores: vectorStores,

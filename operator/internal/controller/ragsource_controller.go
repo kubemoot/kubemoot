@@ -74,6 +74,8 @@ type RAGSourceReconciler struct {
 	// Fingerprints keeps the vectors of embedding fingerprints, which the reconciler probes the
 	// embedding model against around an index build. Without it only the identity guards an index.
 	Fingerprints FingerprintStore
+	// ExternalEngines checks an external retrieval engine before it is served.
+	ExternalEngines ExternalEngineChecker
 }
 
 // +kubebuilder:rbac:groups=kubemoot.ai,resources=ragsources,verbs=get;list;watch;create;update;patch;delete
@@ -111,6 +113,11 @@ func (r *RAGSourceReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 			return ctrl.Result{}, err
 		}
 		return requeueNow(), nil
+	}
+
+	// An external engine owns its content and embeddings: nothing here applies to it.
+	if isExternalEngine(ragSource) {
+		return r.reconcileExternal(ctx, ragSource)
 	}
 
 	// Validate referenced EmbeddingModel exists and is ready

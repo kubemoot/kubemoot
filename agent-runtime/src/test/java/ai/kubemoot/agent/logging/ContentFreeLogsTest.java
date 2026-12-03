@@ -107,6 +107,8 @@ class ContentFreeLogsTest {
         var source = mock(AgentProperties.RagSource.class);
         when(source.name()).thenReturn("docs");
         when(source.endpoint()).thenReturn(serve(status, body));
+        when(source.mcpEndpoint()).thenReturn(Optional.empty());
+        when(source.tool()).thenReturn(Optional.empty());
         when(source.topK()).thenReturn(3);
         var props = mock(AgentProperties.class);
         when(props.ragSources()).thenReturn(Optional.of(List.of(source)));

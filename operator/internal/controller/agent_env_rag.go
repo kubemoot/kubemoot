@@ -31,7 +31,7 @@ func (r *AgentReconciler) ragSourceEnvVars(ctx context.Context, agent *kubemootv
 	targets := r.ragQueryTargets(ctx, agent)
 	env := make([]corev1.EnvVar, 0, 4*len(targets))
 	for i, t := range targets {
-		env = append(env, ragSourceEnv(i, t.Ref, t.Endpoint)...)
+		env = append(env, ragSourceEnv(i, t.Ref, t.Endpoint, t.MCPEndpoint, t.Tool)...)
 	}
 	return env
 }
@@ -40,6 +40,9 @@ func (r *AgentReconciler) ragSourceEnvVars(ctx context.Context, agent *kubemootv
 type ragQueryTarget struct {
 	Ref      kubemootv1alpha1.RAGSourceRef
 	Endpoint string
+	// MCPEndpoint and Tool are where and through which tool the retrieval contract is called.
+	MCPEndpoint string
+	Tool        string
 }
 
 // ragQueryTargets is the one list of RAG query services an agent is configured with,
@@ -50,7 +53,8 @@ func (r *AgentReconciler) ragQueryTargets(ctx context.Context, agent *kubemootv1
 	var out []ragQueryTarget
 	for _, ref := range byPriority(agent.Spec.RAGSources) {
 		if endpoint, ok := r.ragQueryEndpointFor(ctx, ref.Name, agent.Namespace); ok {
-			out = append(out, ragQueryTarget{Ref: ref, Endpoint: endpoint})
+			mcp, tool := r.ragContractFor(ctx, ref.Name, agent.Namespace, endpoint)
+			out = append(out, ragQueryTarget{Ref: ref, Endpoint: endpoint, MCPEndpoint: mcp, Tool: tool})
 		}
 	}
 	return out
@@ -69,11 +73,14 @@ func byPriority(refs []kubemootv1alpha1.RAGSourceRef) []kubemootv1alpha1.RAGSour
 // index; the single-underscore form maps to nothing. TOP_K is emitted only when positive:
 // the runtime skips a source whose topK is 0 and defaults an absent one. THRESHOLD is
 // emitted only when set: the runtime sends the query service no floor for an absent one.
-func ragSourceEnv(i int, ref kubemootv1alpha1.RAGSourceRef, endpoint string) []corev1.EnvVar {
+func ragSourceEnv(i int, ref kubemootv1alpha1.RAGSourceRef, endpoint, mcpEndpoint, tool string) []corev1.EnvVar {
 	prefix := fmt.Sprintf("KUBEMOOT_RAG_SOURCES_%d__", i)
 	env := []corev1.EnvVar{
 		{Name: prefix + "NAME", Value: ref.Name},
 		{Name: prefix + "ENDPOINT", Value: endpoint},
+		// The retrieval contract: the runtime calls this MCP tool for the up-front search.
+		{Name: prefix + "MCP_ENDPOINT", Value: mcpEndpoint},
+		{Name: prefix + "TOOL", Value: tool},
 	}
 	if ref.TopK > 0 {
 		env = append(env, corev1.EnvVar{Name: prefix + "TOP_K", Value: fmt.Sprintf("%d", ref.TopK)})
@@ -84,6 +91,16 @@ func ragSourceEnv(i int, ref kubemootv1alpha1.RAGSourceRef, endpoint string) []c
 	return env
 }
 
+// ragContractFor is the MCP endpoint and the tool the retrieval contract is called through for a RAGSource:
+// an external engine's own, else the query service's /mcp and its <name>_search.
+func (r *AgentReconciler) ragContractFor(ctx context.Context, name, namespace, endpoint string) (string, string) {
+	ragSource := &kubemootv1alpha1.RAGSource{}
+	if err := r.Get(ctx, types.NamespacedName{Name: name, Namespace: namespace}, ragSource); err == nil && isExternalEngine(ragSource) {
+		return ragSource.Spec.Engine.External.URL, externalTool(ragSource)
+	}
+	return endpoint + ragSearchPath, name + searchToolSuffix
+}
+
 // ragQueryEndpointFor is the query endpoint the RAGSource reports, or the one its
 // controller will create when the RAGSource is not yet reconciled or not yet applied;
 // the RAGSource watch re-renders the agent when the reported endpoint differs. It
@@ -92,6 +109,9 @@ func (r *AgentReconciler) ragQueryEndpointFor(ctx context.Context, name, namespa
 	ragSource := &kubemootv1alpha1.RAGSource{}
 	if err := r.Get(ctx, types.NamespacedName{Name: name, Namespace: namespace}, ragSource); err != nil {
 		return ragQueryEndpoint(r.ConfigCache.GetQueryServiceEngine(), name, namespace, defaultQueryServicePort), true
+	}
+	if isExternalEngine(ragSource) {
+		return ragSource.Spec.Engine.External.URL, true
 	}
 	if !queryServiceEnabled(ragSource) {
 		return "", false
@@ -104,6 +124,9 @@ func (r *AgentReconciler) ragQueryEndpointFor(ctx context.Context, name, namespa
 
 // queryServiceEnabled reports whether the RAGSource runs a query service; it does unless switched off.
 func queryServiceEnabled(ragSource *kubemootv1alpha1.RAGSource) bool {
+	if isExternalEngine(ragSource) {
+		return false
+	}
 	qs := ragSource.Spec.QueryService
 	return qs == nil || kubemootv1alpha1.BoolOrTrue(qs.Enabled)
 }

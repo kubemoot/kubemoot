@@ -155,10 +155,11 @@ type RAGMCPRegistryFilter struct {
 
 // SourceConfig defines the document source configuration
 type SourceConfig struct {
-	// Type is the source type (git, s3, url, mcp-registry, document, nats-kv)
+	// Type is the source type (git, s3, url, mcp-registry, document, nats-kv). It is required
+	// unless the RAGSource uses an external engine, which owns its own content.
 	// +kubebuilder:validation:Enum=git;s3;url;mcp-registry;document;nats-kv
-	// +kubebuilder:validation:Required
-	Type RAGSourceType `json:"type"`
+	// +optional
+	Type RAGSourceType `json:"type,omitempty"`
 
 	// Git is the git source configuration
 	// +optional
@@ -305,15 +306,47 @@ type IndexerConfig struct {
 	BackoffLimit *int32 `json:"backoffLimit,omitempty"`
 }
 
-// RAGSourceSpec defines the desired state of RAGSource
-type RAGSourceSpec struct {
-	// Source defines where to get documents from
-	// +kubebuilder:validation:Required
-	Source SourceConfig `json:"source"`
+// RAGEngineConfig chooses the engine that serves a RAGSource. Without it the operator indexes the
+// source and runs a query service over the index.
+type RAGEngineConfig struct {
+	// External serves the RAGSource from a retrieval engine you run, through the retrieval
+	// contract (docs/reference/retrieval-contract.md): an MCP server with the <source>_search tool.
+	// Kubemoot does not index or embed for it, so the embedding model, the source, the indexer,
+	// chunking, reranking and the query service do not apply: the engine owns its embeddings.
+	// +optional
+	External *ExternalEngine `json:"external,omitempty"`
+}
 
-	// EmbeddingModelRef references the EmbeddingModel to use
+// ExternalEngine is a retrieval engine outside Kubemoot.
+type ExternalEngine struct {
+	// URL is the engine's MCP endpoint (streamable HTTP).
 	// +kubebuilder:validation:Required
-	EmbeddingModelRef string `json:"embeddingModelRef"`
+	// +kubebuilder:validation:Pattern=`^https?://[^\s]+$`
+	URL string `json:"url"`
+
+	// Tool is the name of the engine's search tool. It defaults to <name>_search, the name the
+	// contract gives it.
+	// +optional
+	Tool string `json:"tool,omitempty"`
+}
+
+// RAGSourceSpec defines the desired state of RAGSource
+// +kubebuilder:validation:XValidation:rule="(has(self.engine) && has(self.engine.external)) || (has(self.source) && has(self.source.type) && has(self.embeddingModelRef))",message="source.type and embeddingModelRef are required unless engine.external is set"
+// +kubebuilder:validation:XValidation:rule="!(has(self.engine) && has(self.engine.external)) || (!has(self.rerank) && !has(self.indexer) && !has(self.chunking) && !has(self.queryService))",message="an external engine owns its indexing, ranking and serving: set no rerank, indexer, chunking or queryService"
+type RAGSourceSpec struct {
+	// Engine chooses who serves the RAGSource. Leave it out for the Kubemoot engine.
+	// +optional
+	Engine *RAGEngineConfig `json:"engine,omitempty"`
+
+	// Source defines where to get documents from. Its type is required unless the RAGSource
+	// uses an external engine.
+	// +optional
+	Source SourceConfig `json:"source,omitempty"`
+
+	// EmbeddingModelRef references the EmbeddingModel to use. It is required unless the
+	// RAGSource uses an external engine, which owns its embeddings.
+	// +optional
+	EmbeddingModelRef string `json:"embeddingModelRef,omitempty"`
 
 	// Rerank orders the candidates of every search with a cross-encoder. Only the Go query
 	// service reranks; the Python one, kept for one more release, serves without it and says
