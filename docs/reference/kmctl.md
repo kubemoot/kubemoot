@@ -266,14 +266,18 @@ demo/
   README.md
 ```
 
-**The Moot.** Who may ask a crew is set by its namespace's [Moot](../moot/), not by the crew, so
-the scaffolded `Crew` sets no access. `kmctl create` also writes `<name>-moot.yaml` next to
+**The Moot.** Who may ask a crew is set by the [Moot](../moot/) that owns its namespace, not by the crew,
+so the scaffolded `Crew` sets no access. A Moot is cluster scoped and named for the project, and the
+operator creates the namespace it owns (`spec.namespacePattern`, default `*`: the namespace is the Moot's
+name) and records it in `status.namespace`. `kmctl create` also writes `<name>-moot.yaml` next to
 `<dir>/<name>/`, never inside it (a crew chart that rendered the Moot would fight any other chart
-in the namespace over it): a Moot named `moot` with `spec.door.access.allowAnonymous: true`, for a
-namespace that has none, as the quickstart does. It lets anyone who can reach the door ask, for a
+in the namespace over it): a Moot named `<name>` with `namespacePattern: "*"` and
+`spec.door.access.allowAnonymous: true`, so the namespace is `<name>`. With `-n NAME` the project is named
+`NAME` instead and so are its Moot and namespace. It lets anyone who can reach the door ask, for a
 try-out on your own cluster; remove `allowAnonymous` and set an identity before anyone else can reach
-the namespace. Apply it once with `kmctl apply -n <namespace> -f <dir>/<name>-moot.yaml`, and skip it when the
-namespace already has a Moot, whose rules then apply to the crew. The `Next:` line includes the step.
+the namespace. The `Next:` line creates the Moot only where it does not exist (it never replaces
+one), waits for the operator to report `status.namespace`, and then deploys the crew into that
+namespace.
 
 The fitness suite is kept in `fitness/`, outside `templates/`, so `helm install` never
 starts a run on its own; apply it yourself when you want one. This is the layout
@@ -398,7 +402,7 @@ kmctl create demo --chart --members 2 --no-input
 #   demo/README.md
 #   demo-moot.yaml
 #
-# Next: helm upgrade --install demo demo --namespace demo --create-namespace && kmctl apply -n demo -f ./demo-moot.yaml
+# Next: (kubectl get moot demo >/dev/null 2>&1 || kubectl create -f ./demo-moot.yaml) && kubectl wait --for=jsonpath='{.status.namespace}'=demo moot/demo --timeout=2m && helm upgrade --install demo demo --namespace demo
 ```
 
 **Example (with a display name):**
@@ -409,6 +413,42 @@ kmctl create homelab-health-guide --display-name "Homelab Health Guide"
 ```
 
 ---
+
+## kmctl moot
+
+Manage the [Moots](../moot/) of a cluster. A Moot is cluster scoped, named for its project, and owns one
+namespace that the operator creates and deletes with it; the namespace is recorded in the Moot's
+`status.namespace`. `kmctl` finds the Moot of a namespace as the Moot whose `status.namespace` is that
+namespace, whatever its name.
+
+```bash
+kmctl moot list
+kmctl moot create NAME [--namespace-pattern PATTERN] [--dry-run]
+kmctl moot delete NAME [--yes] [--dry-run]
+```
+
+### kmctl moot list
+
+List the Moots whose namespace you may view, through the operator's reports API as you. A Moot with no
+namespace yet is not listed. Where that API is not installed, the cluster's own list is read, which takes
+the right to list `moots`. Takes `-o wide`, `-o yaml` and `-o json`.
+
+### kmctl moot create
+
+Create a Moot named `NAME`, a DNS label of at most 63 characters. The operator creates its namespace;
+`kmctl` never does. `--namespace-pattern` names the namespace: it holds lowercase letters, digits and
+hyphens and exactly one `*`, which stands for the Moot's name (`moot-*` gives `moot-NAME`). Left out, the
+install's default applies, which is `*`: the namespace is named `NAME`. The pattern cannot change afterwards.
+The Moot has the secure defaults (identity required, no memory about people, its own bus account and store).
+`create` refuses to replace a Moot that exists; change one by applying its manifest with `kmctl apply`.
+
+### kmctl moot delete
+
+Delete a Moot. The operator then deletes its crews, everything they and the Moot store (memory,
+conversations), and the namespace it created; a namespace the Moot only uses (the default Moot the operator
+makes for a namespace that had crews) stays. `kmctl` lists the crews, says what goes, names the memory
+export to run first (`kmctl memory export CREW -n NAMESPACE --scope moot`), and asks; `--yes` skips the
+question and `--dry-run` has the API server check the delete and change nothing.
 
 ## kmctl crew
 
@@ -849,7 +889,7 @@ port-forward to a ready pod behind its Service, through the kubelet as
 `kubectl port-forward` does, using your kubeconfig credentials. A namespace with a
 [Moot](../moot/) has one door for every crew in it: kmctl reads the Moot's `status.doorAddress`,
 forwards to that Service (`moot-door`) and names the crew in each call. Every namespace with a crew
-has a Moot, which the operator creates when none is declared, so there is no other door. A Moot
+has a Moot, found as the Moot whose `status.namespace` is the namespace, which the operator creates when none is declared, so there is no other door. A Moot
 that cannot be read is an error, and one that does not exist yet is "being created". You do not run a
 port-forward yourself, and the connection works under a default-deny network policy
 with no cluster-specific policy.
