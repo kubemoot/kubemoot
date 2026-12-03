@@ -4,13 +4,11 @@
   "items": [
     {
       "metadata": {
-        "name": "moot",
-        "namespace": "crew-pilot"
+        "name": "crew-pilot"
       },
       "spec": {
         "store": {
-          "backend": "nats",
-          "retainOnDelete": true
+          "backend": "nats"
         }
       },
       "status": {
@@ -44,19 +42,24 @@
             "status": "True",
             "reason": "Required",
             "message": "Callers must present a verified identity: a Kubernetes token (each caller needs get on the Crew it asks). Conversations belong to their caller."
+          },
+          {
+            "type": "NamespaceAvailable",
+            "status": "True",
+            "reason": "Adopted",
+            "message": "The Moot owns namespace crew-pilot."
           }
-        ]
+        ],
+        "namespace": "crew-pilot"
       }
     },
     {
       "metadata": {
-        "name": "moot",
-        "namespace": "crew-kubemoot-fitness"
+        "name": "crew-kubemoot-fitness"
       },
       "spec": {
         "store": {
-          "backend": "nats",
-          "retainOnDelete": true
+          "backend": "nats"
         }
       },
       "status": {
@@ -90,19 +93,24 @@
             "status": "True",
             "reason": "Required",
             "message": "Callers must present a verified identity: a Kubernetes token (each caller needs get on the Crew it asks). Conversations belong to their caller."
+          },
+          {
+            "type": "NamespaceAvailable",
+            "status": "True",
+            "reason": "Adopted",
+            "message": "The Moot owns namespace crew-kubemoot-fitness."
           }
-        ]
+        ],
+        "namespace": "crew-kubemoot-fitness"
       }
     },
     {
       "metadata": {
-        "name": "moot",
-        "namespace": "crew-oguide"
+        "name": "crew-oguide"
       },
       "spec": {
         "store": {
-          "backend": "nats",
-          "retainOnDelete": true
+          "backend": "nats"
         }
       },
       "status": {
@@ -142,19 +150,24 @@
             "status": "True",
             "reason": "Ready",
             "message": "The door keeps the asking person's token for the turn and the tool gateway may lease it for each call."
+          },
+          {
+            "type": "NamespaceAvailable",
+            "status": "True",
+            "reason": "Adopted",
+            "message": "The Moot owns namespace crew-oguide."
           }
-        ]
+        ],
+        "namespace": "crew-oguide"
       }
     },
     {
       "metadata": {
-        "name": "moot",
-        "namespace": "kubemoot-scheduling"
+        "name": "kubemoot-scheduling"
       },
       "spec": {
         "store": {
-          "backend": "nats",
-          "retainOnDelete": true
+          "backend": "nats"
         }
       },
       "status": {
@@ -188,8 +201,15 @@
             "status": "True",
             "reason": "CertificateIssued",
             "message": "The gateway's certificate is valid until 2027-12-02T04:58:47Z"
+          },
+          {
+            "type": "NamespaceAvailable",
+            "status": "True",
+            "reason": "Adopted",
+            "message": "The Moot owns namespace kubemoot-scheduling."
           }
-        ]
+        ],
+        "namespace": "kubemoot-scheduling"
       }
     }
   ]

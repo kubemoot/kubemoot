@@ -417,6 +417,7 @@ chart-value	kubemoot-operator	modelServers
 chart-value	kubemoot-operator	moot
 chart-value	kubemoot-operator	moot.door
 chart-value	kubemoot-operator	moot.enabled
+chart-value	kubemoot-operator	mootOwners
 chart-value	kubemoot-operator	mootStore
 chart-value	kubemoot-operator	mootStore.backend
 chart-value	kubemoot-operator	mootStore.conversationRetention
@@ -1270,6 +1271,8 @@ crd-field	KubemootConfig.spec.images.mcpGateway
 crd-field	KubemootConfig.spec.images.queryService
 crd-field	KubemootConfig.spec.images.queryServiceGo
 crd-field	KubemootConfig.spec.images.workspaceAccess
+crd-field	KubemootConfig.spec.moot
+crd-field	KubemootConfig.spec.moot.namespacePattern
 crd-field	KubemootConfig.spec.queryService
 crd-field	KubemootConfig.spec.queryService.engine
 crd-field	KubemootConfig.spec.timeScale
@@ -2100,6 +2103,7 @@ crd-field	Moot.apiVersion
 crd-field	Moot.kind
 crd-field	Moot.metadata
 crd-field	Moot.spec
+crd-field	Moot.spec.adoptNamespace
 crd-field	Moot.spec.archetype
 crd-field	Moot.spec.archetype.name
 crd-field	Moot.spec.bus
@@ -2185,9 +2189,9 @@ crd-field	Moot.spec.memory.retention.other.window
 crd-field	Moot.spec.memory.retention.purgeUnused
 crd-field	Moot.spec.memory.retention.schedule
 crd-field	Moot.spec.memory.scopes
+crd-field	Moot.spec.namespacePattern
 crd-field	Moot.spec.store
 crd-field	Moot.spec.store.backend
-crd-field	Moot.spec.store.retainOnDelete
 crd-field	Moot.status
 crd-field	Moot.status.bus
 crd-field	Moot.status.bus.account
@@ -2204,6 +2208,8 @@ crd-field	Moot.status.crews
 crd-field	Moot.status.crews.lifetime
 crd-field	Moot.status.crews.name
 crd-field	Moot.status.doorAddress
+crd-field	Moot.status.namespace
+crd-field	Moot.status.namespaceOrigin
 crd-field	Moot.status.observedGeneration
 crd-field	MootArchetype.apiVersion
 crd-field	MootArchetype.kind
@@ -2641,6 +2647,7 @@ go-route	operator	DELETE /memory/{namespace}/{crew}/facts/{topic}/{key}
 go-route	operator	GET /componentstatuses
 go-route	operator	GET /conversation-export/{namespace}/{crew}
 go-route	operator	GET /memory-export/{namespace}/{crew}
+go-route	operator	GET /moots
 go-route	operator	GET /report/{namespace}/{name}
 go-route	operator	POST /memory-import/{namespace}/{crew}
 go-route	operator	PUT /memory/{namespace}/{crew}/facts/{topic}/{key}
