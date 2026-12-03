@@ -43,7 +43,7 @@ class NatsConnectionProviderTest {
         assertThrows(IllegalStateException.class, server::scope);
     }
 
-    
+    @Test
     void unusableNatsOptions_stopTheAgentAtStartup() {
         var settings = new NatsConnectionSettings("nats://nats:4222", "/no/such/ca.crt", "", "", "", "", "", "", "");
         var e = assertThrows(IllegalArgumentException.class, () -> new NatsConnectionProvider(
@@ -52,7 +52,7 @@ class NatsConnectionProviderTest {
         assertTrue(e.getMessage().contains("NATS_CA_FILE"), e.getMessage());
     }
 
-    
+    @Test
     void credential_reachesTheConnectionOptions() {
         var settings = new NatsConnectionSettings("", "", "", "", "", "alice", "s3cret", "", "");
         var seen = new java.util.concurrent.atomic.AtomicReference<io.nats.client.Options>();
@@ -64,7 +64,7 @@ class NatsConnectionProviderTest {
         assertEquals("alice", seen.get().getUsername());
     }
 
-    
+    @Test
     void withoutNatsOptions_connectsAsBefore() {
         var seen = new java.util.concurrent.atomic.AtomicReference<io.nats.client.Options>();
         var p = new NatsConnectionProvider(props("nats://nats:4222", "ns", "crew"),
