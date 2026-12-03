@@ -136,7 +136,7 @@ func connectedAccountsState(ctx context.Context, c client.Reader, moot *kubemoot
 // account the Moot does not declare, as "server (account)".
 func unknownAccountServers(ctx context.Context, c client.Reader, moot *kubemootv1alpha1.Moot) ([]string, error) {
 	servers := &kubemootv1alpha1.MCPServerList{}
-	if err := c.List(ctx, servers, client.InNamespace(moot.Namespace)); err != nil {
+	if err := c.List(ctx, servers, client.InNamespace(moot.Status.Namespace)); err != nil {
 		return nil, err
 	}
 	declared := accountsOf(moot)
@@ -193,11 +193,11 @@ func conflictingMoot(moots []kubemootv1alpha1.Moot, self *kubemootv1alpha1.Moot,
 	var found []string
 	for i := range moots {
 		other := &moots[i]
-		if other.Namespace == self.Namespace || !other.DeletionTimestamp.IsZero() {
+		if other.Name == self.Name || !other.DeletionTimestamp.IsZero() {
 			continue
 		}
 		if theirs, ok := accountsOf(other)[account.Name]; ok && !sameService(account, theirs) {
-			found = append(found, other.Namespace)
+			found = append(found, other.Status.Namespace)
 		}
 	}
 	sort.Strings(found)
@@ -212,7 +212,7 @@ func conflictingMoot(moots []kubemootv1alpha1.Moot, self *kubemootv1alpha1.Moot,
 // nothing to wire and the declaration is ready.
 func connectedAccountsWiring(ctx context.Context, c client.Reader, moot *kubemootv1alpha1.Moot) (metav1.ConditionStatus, string, string, error) {
 	servers := &kubemootv1alpha1.MCPServerList{}
-	if err := c.List(ctx, servers, client.InNamespace(moot.Namespace)); err != nil {
+	if err := c.List(ctx, servers, client.InNamespace(moot.Status.Namespace)); err != nil {
 		return "", "", "", err
 	}
 	mine := accountsOf(moot)
@@ -224,7 +224,7 @@ func connectedAccountsWiring(ctx context.Context, c client.Reader, moot *kubemoo
 		}
 	}
 	if uses {
-		gateway, err := toolGatewayAccount(ctx, c, moot.Namespace)
+		gateway, err := toolGatewayAccount(ctx, c, moot.Status.Namespace)
 		if err != nil {
 			return "", "", "", err
 		}
@@ -277,7 +277,7 @@ func mootsSharingAccounts(ctx context.Context, cli client.Reader, obj client.Obj
 	var reqs []reconcile.Request
 	for i := range moots.Items {
 		other := &moots.Items[i]
-		if other.Namespace == changed.Namespace {
+		if other.Name == changed.Name {
 			continue
 		}
 		for name := range accountsOf(other) {

@@ -15,7 +15,7 @@ import (
 	"reflect"
 	"testing"
 
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -36,6 +36,9 @@ func mootFakeClient(t *testing.T, objs ...client.Object) client.Client {
 	if err := kubemootv1alpha1.AddToScheme(s); err != nil {
 		t.Fatal(err)
 	}
+	if err := corev1.AddToScheme(s); err != nil {
+		t.Fatal(err)
+	}
 	return fake.NewClientBuilder().WithScheme(s).WithObjects(objs...).
 		WithStatusSubresource(&kubemootv1alpha1.Moot{}).Build()
 }
@@ -44,11 +47,17 @@ func mootCrew(name string) *kubemootv1alpha1.Crew {
 	return &kubemootv1alpha1.Crew{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: mootTestNamespace}}
 }
 
-func TestMootForCrewNamesTheNamespacesMoot(t *testing.T) {
-	got := mootForCrew(context.Background(), mootCrew("any"))
-	want := types.NamespacedName{Namespace: mootTestNamespace, Name: kubemootv1alpha1.MootName}
+func TestMootForCrewNamesTheMootThatOwnsTheNamespace(t *testing.T) {
+	owner := mootIn(mootTestNamespace)
+	owner.Name = "pilot" // a Moot's name need not be its namespace's
+	c := mootFakeClient(t, owner, mootIn("other"))
+	got := mootForCrew(c)(context.Background(), mootCrew("any"))
+	want := types.NamespacedName{Name: "pilot"}
 	if len(got) != 1 || got[0].NamespacedName != want {
 		t.Fatalf("got %v, want one request for %v", got, want)
+	}
+	if got := mootForCrew(c)(context.Background(), &kubemootv1alpha1.Crew{ObjectMeta: metav1.ObjectMeta{Namespace: "no-moot"}}); len(got) != 0 {
+		t.Errorf("a namespace no Moot owns maps to %v, want nothing", got)
 	}
 }
 
@@ -56,7 +65,7 @@ func reconcileFakeMoot(t *testing.T, objs ...client.Object) *kubemootv1alpha1.Mo
 	t.Helper()
 	c := mootFakeClient(t, objs...)
 	r := &MootReconciler{Client: c}
-	key := types.NamespacedName{Namespace: mootTestNamespace, Name: kubemootv1alpha1.MootName}
+	key := types.NamespacedName{Name: mootTestNamespace}
 	if _, err := r.Reconcile(context.Background(), reconcile.Request{NamespacedName: key}); err != nil {
 		t.Fatal(err)
 	}
@@ -68,8 +77,8 @@ func reconcileFakeMoot(t *testing.T, objs ...client.Object) *kubemootv1alpha1.Mo
 }
 
 func fakeMoot() *kubemootv1alpha1.Moot {
-	return &kubemootv1alpha1.Moot{ObjectMeta: metav1.ObjectMeta{
-		Name: kubemootv1alpha1.MootName, Namespace: mootTestNamespace, Generation: 3}}
+	return &kubemootv1alpha1.Moot{ObjectMeta: metav1.ObjectMeta{Name: mootTestNamespace, Generation: 3},
+		Status: kubemootv1alpha1.MootStatus{Namespace: mootTestNamespace}}
 }
 
 func TestMootReconcileAddsFinalizerAndRecordsGeneration(t *testing.T) {
@@ -102,8 +111,8 @@ func TestMootReconcileListsThisNamespacesLiveCrewsSorted(t *testing.T) {
 
 func TestMootReconcileReportsEverySectionNotYetWired(t *testing.T) {
 	got := reconcileFakeMoot(t, fakeMoot())
-	if len(got.Status.Conditions) != len(mootConditionTypes) {
-		t.Errorf("got %d conditions, want %d", len(got.Status.Conditions), len(mootConditionTypes))
+	if len(got.Status.Conditions) != len(mootConditionTypes)+1 { // and NamespaceAvailable
+		t.Errorf("got %d conditions, want %d", len(got.Status.Conditions), len(mootConditionTypes)+1)
 	}
 	for _, typ := range mootConditionTypes {
 		cond := meta.FindStatusCondition(got.Status.Conditions, typ)
@@ -117,59 +126,9 @@ func TestMootReconcileWithoutMootIsNotAnError(t *testing.T) {
 	c := mootFakeClient(t, mootCrew("a"))
 	r := &MootReconciler{Client: c}
 	_, err := r.Reconcile(context.Background(), reconcile.Request{NamespacedName: types.NamespacedName{
-		Namespace: mootTestNamespace, Name: kubemootv1alpha1.MootName}})
+		Name: mootTestNamespace}})
 	if err != nil {
 		t.Fatal(err)
-	}
-}
-
-func TestMootStoreRetainsOnDeleteUnlessSetFalse(t *testing.T) {
-	no, yes := false, true
-	cases := []struct {
-		name string
-		s    *kubemootv1alpha1.MootStore
-		want bool
-	}{
-		{"nil store", nil, true},
-		{"no value", &kubemootv1alpha1.MootStore{}, true},
-		{"explicit yes", &kubemootv1alpha1.MootStore{RetainOnDelete: &yes}, true},
-		{"explicit no", &kubemootv1alpha1.MootStore{RetainOnDelete: &no}, false},
-	}
-	for _, tc := range cases {
-		if got := tc.s.RetainsOnDelete(); got != tc.want {
-			t.Errorf("%s: got %v, want %v", tc.name, got, tc.want)
-		}
-	}
-}
-
-func TestMootReconcileHoldsADeletedMootWhileItHasCrews(t *testing.T) {
-	moot := fakeMoot()
-	moot.Finalizers = []string{mootFinalizer}
-	crew := mootCrew("member-one")
-	c := mootFakeClient(t, moot, crew)
-	if err := c.Delete(context.Background(), moot); err != nil {
-		t.Fatal(err)
-	}
-	r := &MootReconciler{Client: c}
-	key := client.ObjectKeyFromObject(moot)
-	if _, err := r.Reconcile(context.Background(), reconcile.Request{NamespacedName: key}); err != nil {
-		t.Fatal(err)
-	}
-	held := &kubemootv1alpha1.Moot{}
-	if err := c.Get(context.Background(), key, held); err != nil {
-		t.Fatalf("the Moot should be held while its crew remains, got %v", err)
-	}
-	if cond := meta.FindStatusCondition(held.Status.Conditions, kubemootv1alpha1.MootConditionReady); cond == nil || cond.Reason != reasonDeletionHeld {
-		t.Errorf("Ready = %+v, want reason %s", cond, reasonDeletionHeld)
-	}
-	if err := c.Delete(context.Background(), crew); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := r.Reconcile(context.Background(), reconcile.Request{NamespacedName: key}); err != nil {
-		t.Fatal(err)
-	}
-	if err := c.Get(context.Background(), key, &kubemootv1alpha1.Moot{}); !apierrors.IsNotFound(err) {
-		t.Fatalf("the Moot should go once its crew has, got %v", err)
 	}
 }
 

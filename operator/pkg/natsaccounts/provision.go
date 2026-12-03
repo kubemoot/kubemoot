@@ -270,6 +270,33 @@ func DeleteCrewAssets(ctx context.Context, nc *nats.Conn, namespace, crew string
 	return errors.Join(errs...)
 }
 
+// DeleteAllAssets deletes every stream in the account the connection is in, which covers every KV
+// bucket (KV_*) and object store (OBJ_*) too, since JetStream keeps them as streams, and returns
+// an error if any remains. It is the first step of deleting a Moot's data: dropping the account
+// alone can leave the stream files on the server's disk. An account with no JetStream is not an error.
+func DeleteAllAssets(ctx context.Context, nc *nats.Conn) error {
+	js, err := jetstream.New(nc)
+	if err != nil {
+		return err
+	}
+	names := js.StreamNames(ctx)
+	var errs []error
+	for name := range names.Name() {
+		errs = append(errs, ignoreMissing(js.DeleteStream(ctx, name)))
+	}
+	if err := names.Err(); err != nil && !errors.Is(err, jetstream.ErrJetStreamNotEnabledForAccount) {
+		return err
+	}
+	if err := errors.Join(errs...); err != nil {
+		return err
+	}
+	left := js.StreamNames(ctx)
+	for name := range left.Name() {
+		return fmt.Errorf("stream %q is still in the account after its deletion", name)
+	}
+	return nil
+}
+
 func ignoreMissing(err error) error {
 	if errors.Is(err, jetstream.ErrStreamNotFound) || errors.Is(err, jetstream.ErrBucketNotFound) ||
 		errors.Is(err, jetstream.ErrNoStreamResponse) {

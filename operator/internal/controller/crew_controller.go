@@ -35,7 +35,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
-	"sigs.k8s.io/controller-runtime/pkg/predicate"
 
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
 	kubemootnats "github.com/kubemoot/kubemoot/operator/internal/nats"
@@ -370,8 +369,8 @@ func (r *CrewReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Watches(&kubemootv1alpha1.MCPServer{}, enqueueCrewsInNamespace(mgr.GetClient())).
 		Watches(&kubemootv1alpha1.MCPGateway{}, enqueueCrewsInNamespace(mgr.GetClient())).
 		// The namespace's Moot decides what a crew's status says of its door and rules.
-		Watches(&kubemootv1alpha1.Moot{}, enqueueCrewsInNamespace(mgr.GetClient()),
-			builder.WithPredicates(predicate.GenerationChangedPredicate{})).
+		Watches(&kubemootv1alpha1.Moot{}, enqueueCrewsOfMoot(mgr.GetClient()),
+			builder.WithPredicates(mootRulesOrNamespaceChanged)).
 		// Re-reconcile every Crew when KubemootConfig changes, so a rotated image pull secret
 		// list reaches each crew namespace.
 		Watches(

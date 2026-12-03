@@ -174,7 +174,7 @@ func warnNoAccessBlock(ctx context.Context, moot *kubemootv1alpha1.Moot) {
 	}
 	logf.FromContext(ctx).Info("WARNING: the Moot declares no spec.door.access, so its door "+
 		"refuses callers that present no verified identity; set spec.door.access.allowAnonymous: true to accept "+
-		"them, or declare how callers sign in", "namespace", moot.Namespace)
+		"them, or declare how callers sign in", "namespace", moot.Status.Namespace)
 }
 
 const (

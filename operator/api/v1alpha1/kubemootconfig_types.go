@@ -209,8 +209,26 @@ type PlacementServiceConfig struct {
 	URL string `json:"url,omitempty"`
 }
 
+// MootConfig holds the install-wide defaults of Moots.
+type MootConfig struct {
+	// NamespacePattern is the pattern a Moot with no spec.namespacePattern of its own uses to
+	// name its namespace: exactly one * stands for the Moot's name. The default, *, makes the
+	// namespace the Moot's name.
+	// +kubebuilder:default="*"
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=63
+	// +kubebuilder:validation:XValidation:rule="self.matches('^[a-z0-9*-]+$') && self.split('*').size() == 2",message="namespacePattern is lowercase letters, digits and hyphens with exactly one *"
+	// +optional
+	NamespacePattern string `json:"namespacePattern,omitempty"`
+}
+
 // KubemootConfigSpec defines the desired state of KubemootConfig
 type KubemootConfigSpec struct {
+	// Moot holds the install-wide defaults of Moots.
+	// +kubebuilder:default={}
+	// +optional
+	Moot *MootConfig `json:"moot,omitempty"`
+
 	// Images defines the default container images for Kubemoot components
 	// +optional
 	Images ImageConfig `json:"images,omitempty"`

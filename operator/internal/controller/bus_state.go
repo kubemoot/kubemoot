@@ -13,10 +13,9 @@ package controller
 import (
 	"sync"
 
-	"k8s.io/apimachinery/pkg/types"
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/event"
-
-	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
 )
 
 // BusState is what the bus reconciler last observed of one namespace's account.
@@ -71,10 +70,8 @@ func (s *BusStates) Set(namespace string, st BusState) {
 	if had && old == st {
 		return
 	}
-	moot := &kubemootv1alpha1.Moot{}
-	moot.Namespace, moot.Name = namespace, kubemootv1alpha1.MootName
 	select {
-	case s.Changed <- event.GenericEvent{Object: moot}:
+	case s.Changed <- event.GenericEvent{Object: &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: namespace}}}:
 	default: // the Moot controller is behind; it reads the latest state when it runs
 	}
 }
@@ -84,8 +81,4 @@ func (s *BusStates) Forget(namespace string) {
 	s.mu.Lock()
 	delete(s.m, namespace)
 	s.mu.Unlock()
-}
-
-func mootKey(namespace string) types.NamespacedName {
-	return types.NamespacedName{Namespace: namespace, Name: kubemootv1alpha1.MootName}
 }

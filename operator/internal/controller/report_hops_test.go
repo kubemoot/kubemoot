@@ -166,7 +166,7 @@ func TestACrewThatTrustsNoHopOrMapsPeopleToKubernetesKnowsNoDoorPerson(t *testin
 	open := newHopRig(t, anySignedInRule, fakeOwners{})
 	token := open.assertion(t, hopAlice, hopCrewNS, hopCrewName, nil)
 	moot := &kubemootv1alpha1.Moot{}
-	if err := open.client.Get(context.Background(), client.ObjectKey{Namespace: hopCrewNS, Name: kubemootv1alpha1.MootName}, moot); err != nil {
+	if err := open.client.Get(context.Background(), client.ObjectKey{Name: hopCrewNS}, moot); err != nil {
 		t.Fatal(err)
 	}
 	moot.Spec.Door.Access.TrustedHops = nil

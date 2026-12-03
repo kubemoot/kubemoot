@@ -13,7 +13,7 @@ import (
 
 // crewDoor is the door that serves the crew: its namespace's Moot's.
 func crewDoor(crew *kubemootv1alpha1.Crew) door {
-	return mootDoor(&kubemootv1alpha1.Moot{ObjectMeta: metav1.ObjectMeta{Name: kubemootv1alpha1.MootName, Namespace: crew.Namespace}})
+	return mootDoor(mootIn(crew.Namespace))
 }
 
 // doors is the door machinery of a CrewReconciler in a test.
@@ -42,7 +42,7 @@ func (r *MootReconciler) reconcileHTTPRoute(ctx context.Context, crew *kubemootv
 // mootWithAccess is a Moot whose door declares the access.
 func mootWithAccess(namespace string, access *kubemootv1alpha1.DiscussionAccess) *kubemootv1alpha1.Moot {
 	return &kubemootv1alpha1.Moot{
-		ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: kubemootv1alpha1.MootName},
-		Spec:       kubemootv1alpha1.MootSpec{Door: &kubemootv1alpha1.MootDoor{Access: access}},
+		ObjectMeta: metav1.ObjectMeta{Name: namespace}, Status: kubemootv1alpha1.MootStatus{Namespace: namespace},
+		Spec: kubemootv1alpha1.MootSpec{Door: &kubemootv1alpha1.MootDoor{Access: access}},
 	}
 }

@@ -56,14 +56,14 @@ func newGWFixture(t *testing.T) *gwFixture {
 	if err := kubemootv1alpha1.AddToScheme(f.scheme); err != nil {
 		t.Fatal(err)
 	}
-	moot := &kubemootv1alpha1.Moot{ObjectMeta: metav1.ObjectMeta{Name: gwTestCrew, Namespace: gwTestCrewNS, UID: "u1"}}
+	moot := &kubemootv1alpha1.Moot{ObjectMeta: metav1.ObjectMeta{Name: gwTestCrewNS, UID: "u1"}, Status: kubemootv1alpha1.MootStatus{Namespace: gwTestCrewNS}}
 	f.ca.Client = fake.NewClientBuilder().WithScheme(f.scheme).WithObjects(moot).WithStatusSubresource(moot).Build()
 	return &gwFixture{caFixture: f, g: &GatewayTLS{CA: f.ca, PlainListener: true}, moot: moot}
 }
 
 func (f *gwFixture) ensure(t *testing.T) time.Time {
 	t.Helper()
-	notAfter, err := f.g.EnsureCert(context.Background(), f.moot, gwTestName, f.scheme)
+	notAfter, err := f.g.EnsureCert(context.Background(), f.moot, gwTestCrewNS, gwTestName, f.scheme)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,7 +101,7 @@ func TestEnsureCertIssuesALabelledOwnedCertificateTheBundleVerifies(t *testing.T
 	if !notAfter.Equal(leaf.NotAfter) || s.Labels[LabelInstallCALeaf] != valueTrue || s.Type != corev1.SecretTypeTLS {
 		t.Errorf("notAfter %v labels %v type %s", notAfter, s.Labels, s.Type)
 	}
-	if len(s.OwnerReferences) != 1 || s.OwnerReferences[0].Name != gwTestCrew {
+	if len(s.OwnerReferences) != 1 || s.OwnerReferences[0].Name != gwTestCrewNS {
 		t.Errorf("owners %v", s.OwnerReferences)
 	}
 }
@@ -172,7 +172,7 @@ func TestEnsureCertEndsNoLaterThanTheCAAndRefusesAnExpiringCA(t *testing.T) {
 		t.Fatalf("certificate ends %v, after the CA at %v", got, ca.cert.NotAfter)
 	}
 	f.now = ca.cert.NotAfter.Add(-caMinRemaining / 2)
-	if _, err := f.g.EnsureCert(context.Background(), f.moot, gwTestName, f.scheme); !errors.Is(err, errCAExpiring) {
+	if _, err := f.g.EnsureCert(context.Background(), f.moot, gwTestCrewNS, gwTestName, f.scheme); !errors.Is(err, errCAExpiring) {
 		t.Fatalf("a certificate was issued by a CA near its end: %v", err)
 	}
 }

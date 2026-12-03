@@ -11,21 +11,22 @@ You may obtain a copy of the License at
 package controller
 
 import (
-	"context"
 	"fmt"
 	"strconv"
 
 	corev1 "k8s.io/api/core/v1"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
 	"github.com/kubemoot/kubemoot/operator/internal/netpol"
 	"github.com/kubemoot/kubemoot/operator/pkg/identity"
 )
+
+// mootInstanceLabel is the value of the instance label on a Moot's door and store. Selectors are
+// per namespace, and a namespace has one Moot, so it need not name the Moot.
+const mootInstanceLabel = "moot"
 
 // mootDoorGatewayName is the name of a Moot's door: its Deployment, Service, ServiceAccount and
 // route. One door serves every crew of the namespace.
@@ -46,7 +47,7 @@ type door struct {
 
 // mootDoor is the door of a Moot.
 func mootDoor(moot *kubemootv1alpha1.Moot) door {
-	return door{namespace: moot.Namespace, name: mootDoorGatewayName, owner: moot, moot: moot}
+	return door{namespace: kubemootv1alpha1.MootNamespace(moot), name: mootDoorGatewayName, owner: moot, moot: moot}
 }
 
 // settings is the door the Moot declares, nil for a crew's own door.
@@ -72,7 +73,7 @@ func (d door) crewRef() identity.CrewRef {
 func (d door) hopAudience() string { return identity.HopDoorAudience(d.namespace) }
 
 // instance is the value of the instance label, and what a human reads as the door's owner.
-func (d door) instance() string { return kubemootv1alpha1.MootName }
+func (d door) instance() string { return mootInstanceLabel }
 
 // labels are the labels of the door's objects and the selector of its pods.
 func (d door) labels() map[string]string {
@@ -132,22 +133,6 @@ func (d door) endpoint(gatewayHostname string, crew *kubemootv1alpha1.Crew) stri
 // address is the in-cluster address of the door's Service.
 func (d door) address() string {
 	return fmt.Sprintf("http://%s.%s.svc.cluster.local", d.name, d.namespace)
-}
-
-// mootOf returns the Moot of a namespace, nil when it has none yet: the Crew reconciler makes the
-// default one when a Crew appears. A Moot being deleted is still the Moot, serving its crews until the
-// last one has gone. An error means the read failed, which the caller retries and never treats as "no
-// Moot".
-func mootOf(ctx context.Context, c client.Reader, namespace string) (*kubemootv1alpha1.Moot, error) {
-	moot := &kubemootv1alpha1.Moot{}
-	err := c.Get(ctx, types.NamespacedName{Namespace: namespace, Name: kubemootv1alpha1.MootName}, moot)
-	switch {
-	case apierrors.IsNotFound(err):
-		return nil, nil
-	case err != nil:
-		return nil, err
-	}
-	return moot, nil
 }
 
 // mootAccounts are the connected accounts a Moot declares, none for a nil Moot.

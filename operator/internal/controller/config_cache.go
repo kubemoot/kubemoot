@@ -265,6 +265,20 @@ func (c *ConfigCache) GetAgentResources() *corev1.ResourceRequirements {
 	return c.config.Spec.Defaults.AgentResources.DeepCopy()
 }
 
+// GetMootNamespacePattern returns the install default of a Moot's namespace pattern: * unless
+// KubemootConfig moot.namespacePattern says otherwise.
+func (c *ConfigCache) GetMootNamespacePattern() string {
+	if c == nil {
+		return kubemootv1alpha1.DefaultMootNamespacePattern
+	}
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	if c.config != nil && c.config.Spec.Moot != nil && c.config.Spec.Moot.NamespacePattern != "" {
+		return c.config.Spec.Moot.NamespacePattern
+	}
+	return kubemootv1alpha1.DefaultMootNamespacePattern
+}
+
 // GetAgentRuntimeClassName returns the KubemootConfig default RuntimeClass for agent pods;
 // empty when none is configured.
 func (c *ConfigCache) GetAgentRuntimeClassName() string {

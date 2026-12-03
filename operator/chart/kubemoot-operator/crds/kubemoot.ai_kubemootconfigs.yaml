@@ -414,6 +414,25 @@ spec:
                       there is no default, because a floating tag would break version pinning.
                     type: string
                 type: object
+              moot:
+                default: {}
+                description: Moot holds the install-wide defaults of Moots.
+                properties:
+                  namespacePattern:
+                    default: '*'
+                    description: |-
+                      NamespacePattern is the pattern a Moot with no spec.namespacePattern of its own uses to
+                      name its namespace: exactly one * stands for the Moot's name. The default, *, makes the
+                      namespace the Moot's name.
+                    maxLength: 63
+                    minLength: 1
+                    type: string
+                    x-kubernetes-validations:
+                    - message: namespacePattern is lowercase letters, digits and hyphens
+                        with exactly one *
+                      rule: self.matches('^[a-z0-9*-]+$') && self.split('*').size()
+                        == 2
+                type: object
               queryService:
                 description: |-
                   QueryService chooses the engine behind the RAG query services. Go, the default, runs

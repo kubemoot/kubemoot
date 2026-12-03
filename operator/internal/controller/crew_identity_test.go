@@ -30,8 +30,8 @@ func crewWithIdentity(access bool, identityConfig *kubemootv1alpha1.DiscussionId
 		d.Access = &kubemootv1alpha1.DiscussionAccess{}
 	}
 	return &kubemootv1alpha1.Moot{
-		ObjectMeta: metav1.ObjectMeta{Name: kubemootv1alpha1.MootName, Namespace: "ns"},
-		Spec:       kubemootv1alpha1.MootSpec{Door: d},
+		ObjectMeta: metav1.ObjectMeta{Name: "ns"}, Status: kubemootv1alpha1.MootStatus{Namespace: "ns"},
+		Spec: kubemootv1alpha1.MootSpec{Door: d},
 	}
 }
 

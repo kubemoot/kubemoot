@@ -39,7 +39,7 @@ var _ = Describe("Moot spec.door.access.askers admission validation", func() {
 		Expect(k8sClient.Create(ctx, ns)).To(Succeed())
 		lastNamespace = ns.Name
 		moot := &kubemootv1alpha1.Moot{
-			ObjectMeta: metav1.ObjectMeta{Name: kubemootv1alpha1.MootName, Namespace: ns.Name},
+			ObjectMeta: metav1.ObjectMeta{Name: ns.Name},
 			Spec: kubemootv1alpha1.MootSpec{Door: &kubemootv1alpha1.MootDoor{
 				Access: access, ConnectedAccounts: accounts,
 			}},
@@ -79,7 +79,7 @@ var _ = Describe("Moot spec.door.access.askers admission validation", func() {
 			Askers: &kubemootv1alpha1.AskerRule{External: &kubemootv1alpha1.ExternalAskers{URL: askersPDP}},
 		})).To(Succeed())
 		got := &kubemootv1alpha1.Moot{}
-		Expect(k8sClient.Get(ctx, client.ObjectKey{Namespace: lastNamespace, Name: kubemootv1alpha1.MootName}, got)).To(Succeed())
+		Expect(k8sClient.Get(ctx, client.ObjectKey{Name: lastNamespace}, got)).To(Succeed())
 		e := got.Spec.Door.Access.Askers.External
 		Expect([]string{e.SubjectType, e.ResourceType, e.Action}).To(Equal([]string{"user", defaultResourceType, "ask"}))
 	})

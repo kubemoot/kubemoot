@@ -154,15 +154,15 @@ func crewAgentServiceAccount(crew string) string { return crew + "-agents" }
 // (by name), and the others are returned so the Moot can say so.
 func (r *MootReconciler) storeCallers(ctx context.Context, moot *kubemootv1alpha1.Moot) ([]storeCaller, []string, error) {
 	crews := &kubemootv1alpha1.CrewList{}
-	if err := r.List(ctx, crews, client.InNamespace(moot.Namespace)); err != nil {
+	if err := r.List(ctx, crews, client.InNamespace(moot.Status.Namespace)); err != nil {
 		return nil, nil, err
 	}
 	agents := &kubemootv1alpha1.AgentList{}
-	if err := r.List(ctx, agents, client.InNamespace(moot.Namespace)); err != nil {
+	if err := r.List(ctx, agents, client.InNamespace(moot.Status.Namespace)); err != nil {
 		return nil, nil, err
 	}
 	callers := []storeCaller{
-		{Namespace: moot.Namespace, ServiceAccount: storeDoorServiceAccount, Component: "gateway"},
+		{Namespace: moot.Status.Namespace, ServiceAccount: storeDoorServiceAccount, Component: "gateway"},
 		{Namespace: operatorNamespace(), ServiceAccount: r.operatorServiceAccount(), Component: componentOperator},
 	}
 	names := make([]string, 0, len(crews.Items))
@@ -170,7 +170,7 @@ func (r *MootReconciler) storeCallers(ctx context.Context, moot *kubemootv1alpha
 		names = append(names, crews.Items[i].Name)
 	}
 	sort.Strings(names)
-	agentCallers, shared := agentRuntimeCallers(moot.Namespace, names, explicitAgentAccounts(agents.Items))
+	agentCallers, shared := agentRuntimeCallers(moot.Status.Namespace, names, explicitAgentAccounts(agents.Items))
 	return slices.Concat(callers, agentCallers), shared, nil
 }
 
@@ -224,7 +224,7 @@ func (r *MootReconciler) operatorServiceAccount() string {
 // storeLabels are the labels of the store's objects and the selector of its pods.
 func storeLabels() map[string]string {
 	return map[string]string{
-		labelName: MootStoreName, labelInstance: kubemootv1alpha1.MootName,
+		labelName: MootStoreName, labelInstance: mootInstanceLabel,
 		labelManagedBy: managedByValue, labelComponent: storeComponentLabel,
 	}
 }
@@ -241,7 +241,7 @@ func (r *MootReconciler) reconcileStore(ctx context.Context, moot *kubemootv1alp
 			"The store backend is not deployed by the operator; only nats is")
 		return nil
 	}
-	if !secretExists(ctx, r.Client, MootStoreSecretName(moot.Namespace), operatorNamespace()) {
+	if !secretExists(ctx, r.Client, MootStoreSecretName(moot.Status.Namespace), operatorNamespace()) {
 		setMootCondition(moot, kubemootv1alpha1.MootConditionStore, metav1.ConditionFalse, reasonStoreWaitingOnBus,
 			"The store's NATS credential is not minted yet")
 		return nil
@@ -272,10 +272,10 @@ func (r *MootReconciler) ensureStore(ctx context.Context, moot *kubemootv1alpha1
 		func() error { return r.ensureStoreRBAC(ctx, moot) },
 		func() error { return r.ensureHashKey(ctx, moot) },
 		func() error {
-			replicateSecret(ctx, r.Client, MootStoreSecretName(moot.Namespace), moot.Namespace)
+			replicateSecret(ctx, r.Client, MootStoreSecretName(moot.Status.Namespace), moot.Status.Namespace)
 			return nil
 		},
-		func() error { replicateNATSSecrets(ctx, r.Client, moot.Namespace); return nil },
+		func() error { replicateNATSSecrets(ctx, r.Client, moot.Status.Namespace); return nil },
 		func() error { return r.ensureStoreCallers(ctx, moot, callers) },
 		func() error { return r.ensureStoreService(ctx, moot) },
 	}
@@ -292,7 +292,7 @@ func (r *MootReconciler) ensureStore(ctx context.Context, moot *kubemootv1alpha1
 }
 
 func (r *MootReconciler) ensureStoreServiceAccount(ctx context.Context, moot *kubemootv1alpha1.Moot) error {
-	sa := &corev1.ServiceAccount{ObjectMeta: metav1.ObjectMeta{Name: MootStoreName, Namespace: moot.Namespace}}
+	sa := &corev1.ServiceAccount{ObjectMeta: metav1.ObjectMeta{Name: MootStoreName, Namespace: moot.Status.Namespace}}
 	_, err := controllerutil.CreateOrUpdate(ctx, r.Client, sa, func() error {
 		sa.Labels = storeLabels()
 		sa.AutomountServiceAccountToken = boolPtr(true)
@@ -303,7 +303,7 @@ func (r *MootReconciler) ensureStoreServiceAccount(ctx context.Context, moot *ku
 
 // ensureStoreRBAC gives the store's ServiceAccount the one right it needs: create TokenReviews.
 func (r *MootReconciler) ensureStoreRBAC(ctx context.Context, moot *kubemootv1alpha1.Moot) error {
-	name := storeRBACName(moot.Namespace)
+	name := storeRBACName(moot.Status.Namespace)
 	cr := &rbacv1.ClusterRole{ObjectMeta: metav1.ObjectMeta{Name: name}}
 	if _, err := controllerutil.CreateOrUpdate(ctx, r.Client, cr, func() error {
 		cr.Labels = storeLabels()
@@ -316,7 +316,7 @@ func (r *MootReconciler) ensureStoreRBAC(ctx context.Context, moot *kubemootv1al
 	_, err := controllerutil.CreateOrUpdate(ctx, r.Client, crb, func() error {
 		crb.Labels = storeLabels()
 		crb.RoleRef = rbacv1.RoleRef{APIGroup: "rbac.authorization.k8s.io", Kind: kindClusterRole, Name: name}
-		crb.Subjects = []rbacv1.Subject{{Kind: "ServiceAccount", Name: MootStoreName, Namespace: moot.Namespace}}
+		crb.Subjects = []rbacv1.Subject{{Kind: "ServiceAccount", Name: MootStoreName, Namespace: moot.Status.Namespace}}
 		return nil
 	})
 	return err
@@ -326,7 +326,7 @@ func (r *MootReconciler) ensureStoreRBAC(ctx context.Context, moot *kubemootv1al
 // between a person and what they produced. It has no owner, so deleting the Moot keeps it unless the
 // Moot's store says not to retain.
 func (r *MootReconciler) ensureHashKey(ctx context.Context, moot *kubemootv1alpha1.Moot) error {
-	key := types.NamespacedName{Namespace: moot.Namespace, Name: storeHashKeySecret}
+	key := types.NamespacedName{Namespace: moot.Status.Namespace, Name: storeHashKeySecret}
 	err := r.Get(ctx, key, &corev1.Secret{})
 	if err == nil || !apierrors.IsNotFound(err) {
 		return err
@@ -350,7 +350,7 @@ func (r *MootReconciler) ensureStoreCallers(ctx context.Context, moot *kubemootv
 	if err != nil {
 		return err
 	}
-	cm := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: storeCallersMap, Namespace: moot.Namespace}}
+	cm := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: storeCallersMap, Namespace: moot.Status.Namespace}}
 	_, err = controllerutil.CreateOrUpdate(ctx, r.Client, cm, func() error {
 		cm.Labels = storeLabels()
 		cm.Data = map[string]string{storeCallersFile: raw}
@@ -365,7 +365,7 @@ func storeCallersJSON(callers []storeCaller) (string, error) {
 }
 
 func (r *MootReconciler) ensureStoreService(ctx context.Context, moot *kubemootv1alpha1.Moot) error {
-	svc := &corev1.Service{ObjectMeta: metav1.ObjectMeta{Name: MootStoreName, Namespace: moot.Namespace}}
+	svc := &corev1.Service{ObjectMeta: metav1.ObjectMeta{Name: MootStoreName, Namespace: moot.Status.Namespace}}
 	_, err := controllerutil.CreateOrUpdate(ctx, r.Client, svc, func() error {
 		svc.Labels = storeLabels()
 		svc.Spec.Type = corev1.ServiceTypeClusterIP
@@ -383,7 +383,7 @@ func (r *MootReconciler) ensureStoreDeployment(ctx context.Context, moot *kubemo
 	if err != nil {
 		return nil, err
 	}
-	dep := &appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Name: MootStoreName, Namespace: moot.Namespace}}
+	dep := &appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Name: MootStoreName, Namespace: moot.Status.Namespace}}
 	_, err = controllerutil.CreateOrUpdate(ctx, r.Client, dep, func() error {
 		dep.Labels = storeLabels()
 		dep.Spec = r.storeDeploymentSpec(moot, raw)
@@ -440,7 +440,7 @@ func (r *MootReconciler) storeDeploymentSpec(moot *kubemootv1alpha1.Moot, caller
 				LocalObjectReference: corev1.LocalObjectReference{Name: storePersonKeyMap}, Optional: boolPtr(true)}}},
 		},
 	}
-	natspod.FromEnv().ApplyCreds(&spec, MootStoreSecretName(moot.Namespace), mesh.MootStoreInboxPrefix, storeContainer)
+	natspod.FromEnv().ApplyCreds(&spec, MootStoreSecretName(moot.Status.Namespace), mesh.MootStoreInboxPrefix, storeContainer)
 	replicas := cfg.Replicas
 	return appsv1.DeploymentSpec{
 		Replicas: &replicas,
@@ -464,7 +464,7 @@ func (r *MootReconciler) storeEnv(moot *kubemootv1alpha1.Moot) []corev1.EnvVar {
 	own := map[string]string{
 		envNATSURL:             os.Getenv(envNATSURL),
 		"MOOT_STORE_BACKEND":   string(kubemootv1alpha1.MootStoreBackendNATS),
-		"MOOT_STORE_NAMESPACE": moot.Namespace,
+		"MOOT_STORE_NAMESPACE": moot.Status.Namespace,
 		"MOOT_STORE_PEOPLE":    strconv.FormatBool(mootKeepsPeople(moot)),
 	}
 	merged := map[string]string{}
@@ -493,13 +493,15 @@ func mootKeepsPeople(moot *kubemootv1alpha1.Moot) bool {
 }
 
 // removeStore removes what the store left that no owner reference collects: its cluster RBAC, its
-// NATS credential's copy and, when the Moot does not retain its data, the hash key.
+// NATS credential's copy and the hash key.
 func (r *MootReconciler) removeStore(ctx context.Context, moot *kubemootv1alpha1.Moot) error {
-	name := storeRBACName(moot.Namespace)
+	name := storeRBACName(moot.Status.Namespace)
 	r.doors().deleteClusterRBACNamed(ctx, name)
-	objs := []client.Object{&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: MootStoreSecretName(moot.Namespace), Namespace: moot.Namespace}}}
-	if !moot.Spec.Store.RetainsOnDelete() {
-		objs = append(objs, &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: storeHashKeySecret, Namespace: moot.Namespace}})
+	// Deleting a Moot deletes its data: the hash key goes with the rest, whether or not the namespace is
+	// deleted after it (a protected namespace is kept).
+	objs := []client.Object{
+		&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: MootStoreSecretName(moot.Status.Namespace), Namespace: moot.Status.Namespace}},
+		&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: storeHashKeySecret, Namespace: moot.Status.Namespace}},
 	}
 	for _, o := range objs {
 		if err := r.Delete(ctx, o); err != nil && !apierrors.IsNotFound(err) {

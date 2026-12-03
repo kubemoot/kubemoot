@@ -138,7 +138,7 @@ func mootHashKey(ctx context.Context, c client.Reader, moot *kubemootv1alpha1.Mo
 		return nil, fmt.Errorf("%w: the namespace has no hash key to name its callers", conversationexport.ErrRefused)
 	}
 	secret := &corev1.Secret{}
-	err := c.Get(ctx, types.NamespacedName{Namespace: moot.Namespace, Name: name}, secret)
+	err := c.Get(ctx, types.NamespacedName{Namespace: moot.Status.Namespace, Name: name}, secret)
 	switch {
 	case apierrors.IsNotFound(err):
 		return nil, fmt.Errorf("%w: the hash key Secret does not exist", conversationexport.ErrRefused)

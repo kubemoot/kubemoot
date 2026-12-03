@@ -11,6 +11,9 @@ You may obtain a copy of the License at
 package controller
 
 import (
+	"errors"
+	"fmt"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 
@@ -21,77 +24,127 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
-	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
 )
 
-// The Moot resource against a real API server: the name rule that makes it one per namespace,
-// the defaults, and the status controller.
+// The Moot resource against a real API server: it is cluster scoped and named for the project, its
+// namespace pattern is checked and immutable, the defaults, the status controller, and the namespace
+// it creates, refuses, adopts and deletes.
 var _ = Describe("Moot", func() {
+	var counter int
 	newNamespace := func() string {
 		ns := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{GenerateName: "moot-test-"}}
 		Expect(k8sClient.Create(ctx, ns)).To(Succeed())
 		return ns.Name
 	}
-	newMoot := func(ns, name string) *kubemootv1alpha1.Moot {
-		return &kubemootv1alpha1.Moot{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns}}
+	uniqueName := func() string {
+		counter++
+		return fmt.Sprintf("proj%d-%d", GinkgoParallelProcess(), counter)
 	}
+	// newMoot is a Moot of the given name that has no namespace yet: the controller creates it.
+	newMoot := func(name string) *kubemootv1alpha1.Moot {
+		return &kubemootv1alpha1.Moot{ObjectMeta: metav1.ObjectMeta{Name: name}}
+	}
+	// adopting is a Moot named for an existing namespace, which it adopts.
+	adopting := func(ns string) *kubemootv1alpha1.Moot { return adoptingMoot(ns, kubemootv1alpha1.MootSpec{}) }
 	newCrew := func(ns, name string) *kubemootv1alpha1.Crew {
 		crew := &kubemootv1alpha1.Crew{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns}}
 		Expect(k8sClient.Create(ctx, crew)).To(Succeed())
 		return crew
 	}
-	reconcileMoot := func(ns string) {
+	reconcileMoot := func(name string) {
+		GinkgoHelper()
 		r := &MootReconciler{Client: k8sClient}
-		_, err := r.Reconcile(ctx, reconcile.Request{NamespacedName: types.NamespacedName{
-			Namespace: ns, Name: kubemootv1alpha1.MootName}})
+		_, err := r.Reconcile(ctx, reconcile.Request{NamespacedName: types.NamespacedName{Name: name}})
 		Expect(err).NotTo(HaveOccurred())
 	}
-	get := func(ns string) *kubemootv1alpha1.Moot {
+	get := func(name string) *kubemootv1alpha1.Moot {
+		GinkgoHelper()
 		m := &kubemootv1alpha1.Moot{}
-		Expect(k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: kubemootv1alpha1.MootName}, m)).To(Succeed())
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Name: name}, m)).To(Succeed())
 		return m
 	}
+	getNamespace := func(name string) *corev1.Namespace {
+		GinkgoHelper()
+		ns := &corev1.Namespace{}
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Name: name}, ns)).To(Succeed())
+		return ns
+	}
 
-	Context("one per namespace", func() {
-		It("accepts the Moot named moot and refuses a second, differently named", func() {
-			ns := newNamespace()
-			Expect(k8sClient.Create(ctx, newMoot(ns, kubemootv1alpha1.MootName))).To(Succeed())
-
-			err := k8sClient.Create(ctx, newMoot(ns, "second"))
-			Expect(err).To(HaveOccurred())
-			Expect(apierrors.IsInvalid(err)).To(BeTrue(), "the API server refuses it: %v", err)
-			Expect(err.Error()).To(ContainSubstring("a Moot is named moot"))
+	Context("cluster scoped and named for the project", func() {
+		It("takes any name, and two Moots may share neither a name nor an owned namespace", func() {
+			name := uniqueName()
+			Expect(k8sClient.Create(ctx, newMoot(name))).To(Succeed())
+			Expect(apierrors.IsAlreadyExists(k8sClient.Create(ctx, newMoot(name)))).To(BeTrue())
+			Expect(k8sClient.Create(ctx, newMoot(uniqueName()))).To(Succeed())
 		})
 
-		It("refuses a wrong name even when the namespace has no Moot", func() {
-			err := k8sClient.Create(ctx, newMoot(newNamespace(), "not-moot"))
-			Expect(apierrors.IsInvalid(err)).To(BeTrue(), "got %v", err)
+		It("is not namespaced", func() {
+			m := newMoot(uniqueName())
+			m.Namespace = "default"
+			err := k8sClient.Create(ctx, m)
+			if err == nil {
+				Expect(get(m.Name).Namespace).To(BeEmpty())
+			}
+		})
+	})
+
+	Context("spec.namespacePattern", func() {
+		It("accepts exactly one star among lowercase letters, digits and hyphens", func() {
+			for _, pattern := range []string{"*", "moot-*", "jon-*-moot", "*-x"} {
+				m := newMoot(uniqueName())
+				m.Spec.NamespacePattern = pattern
+				Expect(k8sClient.Create(ctx, m)).To(Succeed(), pattern)
+			}
 		})
 
-		It("refuses a second Moot of the same name by the API server's own uniqueness", func() {
-			ns := newNamespace()
-			Expect(k8sClient.Create(ctx, newMoot(ns, kubemootv1alpha1.MootName))).To(Succeed())
-			Expect(apierrors.IsAlreadyExists(k8sClient.Create(ctx, newMoot(ns, kubemootv1alpha1.MootName)))).To(BeTrue())
+		It("refuses no star, two stars, capitals and other characters", func() {
+			for _, pattern := range []string{"plain", "a-*-*", "Moot-*", "moot_*", "moot.*", "moot/*"} {
+				m := newMoot(uniqueName())
+				m.Spec.NamespacePattern = pattern
+				err := k8sClient.Create(ctx, m)
+				Expect(apierrors.IsInvalid(err)).To(BeTrue(), "%q: %v", pattern, err)
+			}
 		})
 
-		It("allows one Moot in each namespace", func() {
-			Expect(k8sClient.Create(ctx, newMoot(newNamespace(), kubemootv1alpha1.MootName))).To(Succeed())
-			Expect(k8sClient.Create(ctx, newMoot(newNamespace(), kubemootv1alpha1.MootName))).To(Succeed())
+		It("cannot change once the Moot exists, and cannot be added later", func() {
+			m := newMoot(uniqueName())
+			m.Spec.NamespacePattern = "moot-*"
+			Expect(k8sClient.Create(ctx, m)).To(Succeed())
+
+			m.Spec.NamespacePattern = "other-*"
+			err := k8sClient.Update(ctx, m)
+			Expect(apierrors.IsInvalid(err)).To(BeTrue(), "%v", err)
+			Expect(err.Error()).To(ContainSubstring("namespacePattern is immutable"))
+
+			m = get(m.Name)
+			m.Spec.NamespacePattern = ""
+			Expect(apierrors.IsInvalid(k8sClient.Update(ctx, m))).To(BeTrue(), "removing it moves the namespace too")
+
+			bare := newMoot(uniqueName())
+			Expect(k8sClient.Create(ctx, bare)).To(Succeed())
+			bare.Spec.NamespacePattern = "late-*"
+			Expect(apierrors.IsInvalid(k8sClient.Update(ctx, bare))).To(BeTrue(), "adding one moves the namespace")
+		})
+
+		It("leaves the rest of the spec editable", func() {
+			m := newMoot(uniqueName())
+			m.Spec.NamespacePattern = "moot-*"
+			Expect(k8sClient.Create(ctx, m)).To(Succeed())
+			m.Spec.AdoptNamespace = true
+			Expect(k8sClient.Update(ctx, m)).To(Succeed())
 		})
 	})
 
 	Context("defaults", func() {
-		It("keeps the store on NATS and retains its data on delete when the spec is empty", func() {
-			ns := newNamespace()
-			m := newMoot(ns, kubemootv1alpha1.MootName)
+		It("keeps the store on NATS when the spec is empty", func() {
+			m := newMoot(uniqueName())
 			Expect(k8sClient.Create(ctx, m)).To(Succeed())
 			Expect(m.Spec.Store).NotTo(BeNil())
 			Expect(m.Spec.Store.Backend).To(Equal(kubemootv1alpha1.MootStoreBackendNATS))
-			Expect(m.Spec.Store.RetainOnDelete).NotTo(BeNil())
-			Expect(*m.Spec.Store.RetainOnDelete).To(BeTrue())
+			Expect(m.Spec.NamespacePattern).To(BeEmpty(), "the install default applies, in KubemootConfig")
 			Expect(m.Spec.Door).To(BeNil(), "reserved sections stay absent")
 			Expect(m.Spec.Memory).To(BeNil())
 			Expect(m.Spec.Bus).To(BeNil())
@@ -99,31 +152,20 @@ var _ = Describe("Moot", func() {
 			Expect(m.Spec.Crews).To(BeNil())
 		})
 
-		It("defaults the store on a manifest that has no spec key at all", func() {
-			ns := newNamespace()
+		It("defaults the store on a manifest that has no spec key at all, and has no retainOnDelete", func() {
 			u := &unstructured.Unstructured{}
 			u.SetGroupVersionKind(kubemootv1alpha1.GroupVersion.WithKind("Moot"))
-			u.SetName(kubemootv1alpha1.MootName)
-			u.SetNamespace(ns)
+			u.SetName(uniqueName())
 			Expect(k8sClient.Create(ctx, u)).To(Succeed())
 			store, found, err := unstructured.NestedMap(u.Object, "spec", "store")
 			Expect(err).NotTo(HaveOccurred())
 			Expect(found).To(BeTrue())
 			Expect(store).To(HaveKeyWithValue("backend", "nats"))
-			Expect(store).To(HaveKeyWithValue("retainOnDelete", true))
-		})
-
-		It("keeps retainOnDelete false when the installer sets it", func() {
-			m := newMoot(newNamespace(), kubemootv1alpha1.MootName)
-			off := false
-			m.Spec.Store = &kubemootv1alpha1.MootStore{RetainOnDelete: &off}
-			Expect(k8sClient.Create(ctx, m)).To(Succeed())
-			Expect(*m.Spec.Store.RetainOnDelete).To(BeFalse())
-			Expect(m.Spec.Store.Backend).To(Equal(kubemootv1alpha1.MootStoreBackendNATS))
+			Expect(store).NotTo(HaveKey("retainOnDelete"))
 		})
 
 		It("refuses a store backend that does not exist", func() {
-			m := newMoot(newNamespace(), kubemootv1alpha1.MootName)
+			m := newMoot(uniqueName())
 			m.Spec.Store = &kubemootv1alpha1.MootStore{Backend: "mysql"}
 			Expect(k8sClient.Create(ctx, m)).NotTo(Succeed())
 		})
@@ -131,7 +173,7 @@ var _ = Describe("Moot", func() {
 
 	Context("the door", func() {
 		It("carries the Crew's access rules: trustedHops without askers is refused", func() {
-			m := newMoot(newNamespace(), kubemootv1alpha1.MootName)
+			m := newMoot(uniqueName())
 			m.Spec.Door = &kubemootv1alpha1.MootDoor{Access: &kubemootv1alpha1.DiscussionAccess{
 				TrustedHops: []kubemootv1alpha1.TrustedHop{{Name: "front", PublicKeys: []string{"-----BEGIN PUBLIC KEY-----"}}},
 			}}
@@ -141,12 +183,78 @@ var _ = Describe("Moot", func() {
 		})
 	})
 
+	Context("the namespace", func() {
+		It("creates it from the pattern with both ownership labels and records it", func() {
+			m := newMoot(uniqueName())
+			m.Spec.NamespacePattern = "moot-*"
+			Expect(k8sClient.Create(ctx, m)).To(Succeed())
+			reconcileMoot(m.Name)
+
+			got := get(m.Name)
+			Expect(got.Status.Namespace).To(Equal("moot-" + m.Name))
+			Expect(got.Status.NamespaceOrigin).To(Equal(kubemootv1alpha1.MootNamespaceCreated))
+			ns := getNamespace(got.Status.Namespace)
+			Expect(ns.Labels).To(HaveKeyWithValue("app.kubernetes.io/managed-by", "kubemoot"))
+			Expect(ns.Labels).To(HaveKeyWithValue("kubemoot.ai/moot", m.Name))
+			cond := meta.FindStatusCondition(got.Status.Conditions, kubemootv1alpha1.MootConditionNamespaceAvailable)
+			Expect(cond).NotTo(BeNil())
+			Expect(cond.Status).To(Equal(metav1.ConditionTrue))
+		})
+
+		It("refuses a namespace that exists and takes nothing, reporting why", func() {
+			ns := newNamespace()
+			Expect(k8sClient.Create(ctx, newMoot(ns))).To(Succeed())
+			reconcileMoot(ns)
+
+			got := get(ns)
+			Expect(got.Status.Namespace).To(BeEmpty())
+			cond := meta.FindStatusCondition(got.Status.Conditions, kubemootv1alpha1.MootConditionNamespaceAvailable)
+			Expect(cond).NotTo(BeNil())
+			Expect(cond.Status).To(Equal(metav1.ConditionFalse))
+			Expect(cond.Reason).To(Equal(reasonNamespaceExists))
+			Expect(getNamespace(ns).Labels).NotTo(HaveKey("kubemoot.ai/moot"))
+		})
+
+		It("takes the namespace once the Moot opts in to adopting it", func() {
+			ns := newNamespace()
+			m := newMoot(ns)
+			Expect(k8sClient.Create(ctx, m)).To(Succeed())
+			reconcileMoot(ns)
+			Expect(get(ns).Status.Namespace).To(BeEmpty())
+
+			m = get(ns)
+			m.Spec.AdoptNamespace = true
+			Expect(k8sClient.Update(ctx, m)).To(Succeed())
+			reconcileMoot(ns)
+
+			got := get(ns)
+			Expect(got.Status.Namespace).To(Equal(ns))
+			Expect(got.Status.NamespaceOrigin).To(Equal(kubemootv1alpha1.MootNamespaceAdopted))
+			Expect(getNamespace(ns).Labels).To(HaveKeyWithValue("kubemoot.ai/moot", ns))
+		})
+
+		It("does not take a namespace another Moot owns, even with adoptNamespace", func() {
+			ns := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{GenerateName: "moot-test-", Labels: map[string]string{
+				"app.kubernetes.io/managed-by": "kubemoot", "kubemoot.ai/moot": "first"}}}
+			Expect(k8sClient.Create(ctx, ns)).To(Succeed())
+			Expect(k8sClient.Create(ctx, adopting(ns.Name))).To(Succeed())
+			reconcileMoot(ns.Name)
+
+			got := get(ns.Name)
+			Expect(got.Status.Namespace).To(BeEmpty())
+			cond := meta.FindStatusCondition(got.Status.Conditions, kubemootv1alpha1.MootConditionNamespaceAvailable)
+			Expect(cond).NotTo(BeNil())
+			Expect(cond.Reason).To(Equal(reasonNamespaceOwned))
+			Expect(getNamespace(ns.Name).Labels).To(HaveKeyWithValue("kubemoot.ai/moot", "first"))
+		})
+	})
+
 	Context("status", func() {
 		It("lists the crews, reports every section NotYetWired and records the generation", func() {
 			ns := newNamespace()
 			newCrew(ns, "member-two")
 			newCrew(ns, "member-one")
-			Expect(k8sClient.Create(ctx, newMoot(ns, kubemootv1alpha1.MootName))).To(Succeed())
+			Expect(k8sClient.Create(ctx, adopting(ns))).To(Succeed())
 
 			reconcileMoot(ns)
 			m := get(ns)
@@ -167,14 +275,14 @@ var _ = Describe("Moot", func() {
 
 		It("follows the crews and the generation", func() {
 			ns := newNamespace()
-			Expect(k8sClient.Create(ctx, newMoot(ns, kubemootv1alpha1.MootName))).To(Succeed())
+			Expect(k8sClient.Create(ctx, adopting(ns))).To(Succeed())
 			reconcileMoot(ns)
 			Expect(get(ns).Status.Crews).To(BeEmpty())
 
 			newCrew(ns, "late")
 			m := get(ns)
-			off := false
-			m.Spec.Store.RetainOnDelete = &off
+			m.Spec.Store.Backend = kubemootv1alpha1.MootStoreBackendNATS
+			m.Spec.Memory = &kubemootv1alpha1.MootMemory{}
 			Expect(k8sClient.Update(ctx, m)).To(Succeed())
 			reconcileMoot(ns)
 
@@ -188,84 +296,94 @@ var _ = Describe("Moot", func() {
 
 		It("touches nothing when a reconcile finds nothing changed", func() {
 			ns := newNamespace()
-			Expect(k8sClient.Create(ctx, newMoot(ns, kubemootv1alpha1.MootName))).To(Succeed())
+			Expect(k8sClient.Create(ctx, adopting(ns))).To(Succeed())
 			reconcileMoot(ns)
 			before := get(ns).ResourceVersion
 			reconcileMoot(ns)
 			Expect(get(ns).ResourceVersion).To(Equal(before))
 		})
 
-		It("reconciles a namespace with no Moot to nothing", func() {
-			reconcileMoot(newNamespace())
+		It("reconciles a Moot that does not exist to nothing", func() {
+			reconcileMoot(uniqueName())
 		})
 	})
 
-	Context("finalizer", func() {
-		It("adds the finalizer, and holds the deletion while the namespace has crews", func() {
-			ns := newNamespace()
-			crew := newCrew(ns, "stays")
-			Expect(k8sClient.Create(ctx, newMoot(ns, kubemootv1alpha1.MootName))).To(Succeed())
+	// The API server has no namespace controller in this environment, so a deleted namespace stays
+	// Terminating: these tests check the deletion request, never the namespace's disappearance.
+	Context("deletion", func() {
+		It("deletes the crews, then the namespace it created, then goes", func() {
+			m := newMoot(uniqueName())
+			Expect(k8sClient.Create(ctx, m)).To(Succeed())
+			reconcileMoot(m.Name)
+			ns := get(m.Name).Status.Namespace
+			crew := newCrew(ns, "member")
+			crew.Finalizers = []string{"test.example/retire"}
+			Expect(k8sClient.Update(ctx, crew)).To(Succeed())
 
-			reconcileMoot(ns)
-			m := get(ns)
-			Expect(controllerutil.ContainsFinalizer(m, mootFinalizer)).To(BeTrue())
-
-			Expect(k8sClient.Delete(ctx, m)).To(Succeed())
-			reconcileMoot(ns)
-			held := get(ns)
-			Expect(held.DeletionTimestamp).NotTo(BeNil(), "held while a crew remains")
-			ready := meta.FindStatusCondition(held.Status.Conditions, kubemootv1alpha1.MootConditionReady)
+			Expect(k8sClient.Delete(ctx, get(m.Name))).To(Succeed(), "no admission rule refuses deleting a Moot")
+			reconcileMoot(m.Name)
+			gone := &kubemootv1alpha1.Crew{}
+			Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(crew), gone)).To(Succeed())
+			Expect(gone.DeletionTimestamp).NotTo(BeNil(), "the crews are deleted first")
+			Expect(getNamespace(ns).DeletionTimestamp).To(BeNil(), "the namespace waits for the crews")
+			ready := meta.FindStatusCondition(get(m.Name).Status.Conditions, kubemootv1alpha1.MootConditionReady)
 			Expect(ready).NotTo(BeNil())
-			Expect(ready.Reason).To(Equal(reasonDeletionHeld))
+			Expect(ready.Reason).To(Equal(reasonDeletingCrews))
 
-			Expect(k8sClient.Delete(ctx, crew)).To(Succeed())
-			reconcileMoot(ns)
-			err := k8sClient.Get(ctx, client.ObjectKeyFromObject(m), &kubemootv1alpha1.Moot{})
-			Expect(apierrors.IsNotFound(err)).To(BeTrue(), "the Moot goes once the namespace has no crew: %v", err)
+			gone.Finalizers = nil
+			Expect(k8sClient.Update(ctx, gone)).To(Succeed())
+			reconcileMoot(m.Name)
+			Expect(getNamespace(ns).DeletionTimestamp).NotTo(BeNil(), "the namespace it created is deleted")
+			err := k8sClient.Get(ctx, types.NamespacedName{Name: m.Name}, &kubemootv1alpha1.Moot{})
+			Expect(apierrors.IsNotFound(err)).To(BeTrue(), "the Moot is gone: %v", err)
 		})
 
-		It("deletes at once when the namespace has no crew", func() {
+		It("deletes a namespace it adopted", func() {
 			ns := newNamespace()
-			Expect(k8sClient.Create(ctx, newMoot(ns, kubemootv1alpha1.MootName))).To(Succeed())
+			Expect(k8sClient.Create(ctx, adopting(ns))).To(Succeed())
 			reconcileMoot(ns)
 			Expect(k8sClient.Delete(ctx, get(ns))).To(Succeed())
 			reconcileMoot(ns)
-			err := k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: kubemootv1alpha1.MootName}, &kubemootv1alpha1.Moot{})
-			Expect(apierrors.IsNotFound(err)).To(BeTrue(), "the Moot is gone: %v", err)
+			Expect(getNamespace(ns).DeletionTimestamp).NotTo(BeNil())
 		})
-	})
 
-	// The API server has no namespace controller in this environment, so this test does that
-	// controller's step: it deletes the namespace, then the namespace's crews, then the Moot, and
-	// checks that the Moot goes once its crews have: a namespace being deleted always converges.
-	Context("namespace deletion", func() {
-		It("converges: the Moot is held while its crews stay and goes when the last one has", func() {
+		It("keeps a namespace whose labels do not both name the Moot, and still goes", func() {
 			ns := newNamespace()
-			crew := newCrew(ns, "member")
-			Expect(k8sClient.Create(ctx, newMoot(ns, kubemootv1alpha1.MootName))).To(Succeed())
+			Expect(k8sClient.Create(ctx, adopting(ns))).To(Succeed())
 			reconcileMoot(ns)
+			n := getNamespace(ns)
+			n.Labels["app.kubernetes.io/managed-by"] = "someone-else"
+			Expect(k8sClient.Update(ctx, n)).To(Succeed())
 
-			Expect(k8sClient.Delete(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: ns}})).To(Succeed())
-			terminating := &corev1.Namespace{}
-			Expect(k8sClient.Get(ctx, types.NamespacedName{Name: ns}, terminating)).To(Succeed())
-			Expect(terminating.Status.Phase).To(Equal(corev1.NamespaceTerminating))
-
-			m := get(ns)
-			off := false
-			m.Spec.Store.RetainOnDelete = &off
-			Expect(k8sClient.Update(ctx, m)).To(Succeed(), "a Moot in a terminating namespace still updates")
+			Expect(k8sClient.Delete(ctx, get(ns))).To(Succeed())
 			reconcileMoot(ns)
-			m = get(ns)
-			Expect(m.Status.ObservedGeneration).To(Equal(m.Generation), "status still patches while the namespace terminates")
+			Expect(getNamespace(ns).DeletionTimestamp).To(BeNil(), "not owned by both labels: kept")
+			err := k8sClient.Get(ctx, types.NamespacedName{Name: ns}, &kubemootv1alpha1.Moot{})
+			Expect(apierrors.IsNotFound(err)).To(BeTrue(), "%v", err)
+		})
 
-			Expect(k8sClient.Delete(ctx, m)).To(Succeed(), "no admission rule refuses deleting a Moot")
+		It("keeps the namespace of a Moot that never got one", func() {
+			ns := newNamespace()
+			Expect(k8sClient.Create(ctx, newMoot(ns))).To(Succeed()) // refused: not adopting
 			reconcileMoot(ns)
-			Expect(get(ns).DeletionTimestamp).NotTo(BeNil(), "the Moot waits for the crew")
+			Expect(k8sClient.Delete(ctx, get(ns))).To(Succeed())
+			reconcileMoot(ns)
+			Expect(getNamespace(ns).DeletionTimestamp).To(BeNil())
+			err := k8sClient.Get(ctx, types.NamespacedName{Name: ns}, &kubemootv1alpha1.Moot{})
+			Expect(apierrors.IsNotFound(err)).To(BeTrue(), "%v", err)
+		})
 
-			Expect(k8sClient.Delete(ctx, crew)).To(Succeed())
-			reconcileMoot(ns)
-			err := k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: kubemootv1alpha1.MootName}, &kubemootv1alpha1.Moot{})
-			Expect(apierrors.IsNotFound(err)).To(BeTrue(), "the Moot is gone: %v", err)
+		It("holds the Moot, namespace and all, while the data cannot be deleted", func() {
+			ns := newNamespace()
+			Expect(k8sClient.Create(ctx, adopting(ns))).To(Succeed())
+			r := &MootReconciler{Client: k8sClient, Data: &recordingRemover{err: errors.New("the bus is down")}}
+			_, err := r.Reconcile(ctx, reconcile.Request{NamespacedName: types.NamespacedName{Name: ns}})
+			Expect(err).NotTo(HaveOccurred())
+			Expect(k8sClient.Delete(ctx, get(ns))).To(Succeed())
+			_, err = r.Reconcile(ctx, reconcile.Request{NamespacedName: types.NamespacedName{Name: ns}})
+			Expect(err).To(HaveOccurred())
+			Expect(getNamespace(ns).DeletionTimestamp).To(BeNil())
+			Expect(get(ns).DeletionTimestamp).NotTo(BeNil())
 		})
 	})
 })

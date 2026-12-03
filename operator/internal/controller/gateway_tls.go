@@ -87,11 +87,11 @@ func gatewayTLSSecretName(gatewayName string) string { return gatewayName + "-tl
 // EnsureCert makes sure the door has a current serving certificate in its namespace, owned by the
 // Moot (or the crew whose own door it is) so it goes with it. It returns when that certificate ends.
 func (g *GatewayTLS) EnsureCert(
-	ctx context.Context, owner client.Object, gatewayName string, scheme *runtime.Scheme,
+	ctx context.Context, owner client.Object, namespace, gatewayName string, scheme *runtime.Scheme,
 ) (time.Time, error) {
-	key := client.ObjectKey{Namespace: owner.GetNamespace(), Name: gatewayTLSSecretName(gatewayName)}
+	key := client.ObjectKey{Namespace: namespace, Name: gatewayTLSSecretName(gatewayName)}
 	own := func(secret *corev1.Secret) error { return controllerutil.SetControllerReference(owner, secret, scheme) }
-	return g.CA.EnsureLeaf(ctx, key, serviceDNSNames(gatewayName, owner.GetNamespace()), own)
+	return g.CA.EnsureLeaf(ctx, key, serviceDNSNames(gatewayName, namespace), own)
 }
 
 // reconcileGatewayCert issues or renews the door's serving certificate when the install serves
@@ -103,7 +103,7 @@ func (r doorReconciler) reconcileGatewayCert(ctx context.Context, d door) error 
 		d.removeCondition(conditionTypeGatewayTLSReady)
 		return nil
 	}
-	notAfter, err := r.GatewayTLS.EnsureCert(ctx, d.owner, d.name, r.Scheme)
+	notAfter, err := r.GatewayTLS.EnsureCert(ctx, d.owner, d.namespace, d.name, r.Scheme)
 	if err != nil {
 		d.setCondition(conditionTypeGatewayTLSReady, metav1.ConditionFalse, "CertificateNotIssued", err.Error())
 		if r.Recorder != nil {

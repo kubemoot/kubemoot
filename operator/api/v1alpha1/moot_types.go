@@ -22,9 +22,25 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
-// MootName is the one name a Moot may have. A namespace holds at most one Moot, and the API
-// server enforces it by refusing every other name, so no webhook is involved.
-const MootName = "moot"
+// MootNamespaceLabel is the label the operator puts on the namespace a Moot owns, with the Moot's
+// name as its value. It is how the namespace's owner is found and the only thing that lets the
+// Moot's deletion delete the namespace: a namespace without it is never deleted by a Moot.
+const MootNamespaceLabel = "kubemoot.ai/moot"
+
+// DefaultMootNamespacePattern is the install default of spec.namespacePattern: the namespace is
+// the Moot's name.
+const DefaultMootNamespacePattern = "*"
+
+// MootNamespaceOrigin says how a Moot came to own its namespace.
+// +kubebuilder:validation:Enum=created;adopted
+type MootNamespaceOrigin string
+
+const (
+	// MootNamespaceCreated: the Moot's controller created the namespace.
+	MootNamespaceCreated MootNamespaceOrigin = "created"
+	// MootNamespaceAdopted: the namespace existed and the Moot opted in with spec.adoptNamespace.
+	MootNamespaceAdopted MootNamespaceOrigin = "adopted"
+)
 
 // Condition types a Moot reports. Each section of the spec has one; it is Unknown with reason
 // MootReasonNotYetWired until the controller acts on that section.
@@ -38,10 +54,23 @@ const (
 	MootConditionStore = "Store"
 	// MootConditionBus reports the namespace's bus account.
 	MootConditionBus = "Bus"
+	// MootConditionNamespaceAvailable reports whether the Moot owns its namespace: True once the
+	// namespace is created or adopted, False with the reason when the pattern resolves to a
+	// namespace the Moot may not take or to a name that is not a namespace name.
+	MootConditionNamespaceAvailable = "NamespaceAvailable"
 )
 
 // MootReasonNotYetWired is the reason of a condition whose section nothing acts on yet.
 const MootReasonNotYetWired = "NotYetWired"
+
+// MootNamespace is the namespace a Moot owns, from its status. Empty until the operator has
+// resolved it, and safe on nil.
+func MootNamespace(m *Moot) string {
+	if m == nil {
+		return ""
+	}
+	return m.Status.Namespace
+}
 
 // MootCrewLifetimeStanding is the lifetime of a Crew declared by an installer: it is kept until
 // someone deletes it. Every Crew is standing today.
@@ -65,11 +94,29 @@ const (
 	MootMemoryScopeCrew MootMemoryScope = "crew"
 )
 
-// MootSpec declares a namespace's Moot: the durable layer that crews work inside. Every
-// section is optional and absent means the built-in defaults, which are what a namespace with
-// no Moot runs on. No section is acted on yet; each is reserved for the piece that moves its
-// settings off the Crew.
+// MootSpec declares a Moot: the durable layer that crews work inside, in the one namespace the
+// Moot owns. Every section is optional and absent means the built-in defaults.
+// +kubebuilder:validation:XValidation:rule="has(self.namespacePattern) == has(oldSelf.namespacePattern) && (!has(self.namespacePattern) || self.namespacePattern == oldSelf.namespacePattern)",message="namespacePattern is immutable: changing it would move the namespace"
 type MootSpec struct {
+	// NamespacePattern names the Moot's namespace: exactly one * stands for the Moot's name, so
+	// moot-* gives moot-pilot for a Moot named pilot. Unset, the install default applies
+	// (KubemootConfig moot.namespacePattern, * unless the installer changed it), so the
+	// namespace is the Moot's name. The result must be a valid namespace name. It cannot change
+	// once the Moot exists, because that would move the namespace. status.namespace records
+	// the namespace it resolved to.
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=63
+	// +kubebuilder:validation:XValidation:rule="self.matches('^[a-z0-9*-]+$') && self.split('*').size() == 2",message="namespacePattern is lowercase letters, digits and hyphens with exactly one *"
+	// +optional
+	NamespacePattern string `json:"namespacePattern,omitempty"`
+
+	// AdoptNamespace lets the Moot take over a namespace that already exists and that it did not
+	// create. Off by default: a pattern that resolves to an existing namespace is reported
+	// (NamespaceAvailable=False) and nothing is taken. An adopted namespace is deleted with the
+	// Moot, like one the Moot created, so set it only for a namespace the Moot is meant to own.
+	// +optional
+	AdoptNamespace bool `json:"adoptNamespace,omitempty"`
+
 	// Door is who may ask, for every crew of the namespace.
 	// +optional
 	Door *MootDoor `json:"door,omitempty"`
@@ -179,18 +226,6 @@ type MootStore struct {
 	// +kubebuilder:default=nats
 	// +optional
 	Backend MootStoreBackend `json:"backend,omitempty"`
-
-	// RetainOnDelete keeps the stored data when the Moot is deleted. It is true by default:
-	// deleting a Moot, whether by mistake or by a GitOps prune, never erases what the
-	// namespace learned. Set it false to delete the data with the Moot.
-	// +kubebuilder:default=true
-	// +optional
-	RetainOnDelete *bool `json:"retainOnDelete,omitempty"`
-}
-
-// RetainsOnDelete reports whether the store's data outlives the Moot; unset means it does.
-func (s *MootStore) RetainsOnDelete() bool {
-	return s == nil || s.RetainOnDelete == nil || *s.RetainOnDelete
 }
 
 // MootBus is the namespace's NATS account.
@@ -252,6 +287,16 @@ type MootStatus struct {
 	// +optional
 	ObservedGeneration int64 `json:"observedGeneration,omitempty"`
 
+	// Namespace is the namespace the Moot owns, the result of the pattern. Empty until the
+	// operator has resolved it; once set it is never recomputed.
+	// +optional
+	Namespace string `json:"namespace,omitempty"`
+
+	// NamespaceOrigin says whether the Moot created the namespace or adopted it. Only a
+	// namespace with an origin and the Moot's label is deleted with the Moot.
+	// +optional
+	NamespaceOrigin MootNamespaceOrigin `json:"namespaceOrigin,omitempty"`
+
 	// DoorAddress is the in-cluster address of the namespace's door, the base a client appends
 	// /api/v1/discussions/<crew> to. Empty until the door's Service exists.
 	// +optional
@@ -277,16 +322,17 @@ type MootStatus struct {
 
 // +kubebuilder:object:root=true
 // +kubebuilder:subresource:status
-// +kubebuilder:resource:scope=Namespaced
-// +kubebuilder:validation:XValidation:rule="self.metadata.name == 'moot'",message="a Moot is named moot: a namespace holds at most one"
+// +kubebuilder:resource:scope=Cluster
+// +kubebuilder:printcolumn:name="Namespace",type=string,JSONPath=`.status.namespace`
 // +kubebuilder:printcolumn:name="Store",type=string,JSONPath=`.spec.store.backend`
 // +kubebuilder:printcolumn:name="Ready",type=string,JSONPath=`.status.conditions[?(@.type=="Ready")].status`
 // +kubebuilder:printcolumn:name="Age",type=date,JSONPath=`.metadata.creationTimestamp`
 
-// Moot is a namespace's durable layer: the front door, who may ask, memory, the policy crews
-// form under, the archetype and the store. A namespace holds at most one, named moot, which the
-// installer creates; a Crew chart never renders it and the operator never creates it. A
-// namespace with no Moot runs on built-in defaults.
+// Moot is a project's durable layer: the front door, who may ask, memory, the policy crews form
+// under, the archetype and the store. It is cluster scoped and named for the project (pilot). It
+// owns exactly one namespace, named from spec.namespacePattern, which the operator creates and
+// deletes with the Moot. A crew in a namespace no Moot owns gets a default Moot named after the
+// namespace, which adopts it. A crew chart never renders a Moot.
 type Moot struct {
 	metav1.TypeMeta   `json:",inline"`
 	metav1.ObjectMeta `json:"metadata,omitempty"`

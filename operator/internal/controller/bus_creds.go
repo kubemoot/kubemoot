@@ -19,6 +19,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/event"
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 
+	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
 	"github.com/kubemoot/kubemoot/operator/internal/busacct"
 	"github.com/kubemoot/kubemoot/operator/internal/natspod"
 	"github.com/kubemoot/kubemoot/operator/pkg/mesh"
@@ -109,12 +110,19 @@ var agentAddedOrRemoved = predicate.Funcs{
 	GenericFunc: func(event.GenericEvent) bool { return false },
 }
 
-// mootSpecChanged passes a Moot appearing, going, or changing its bus section.
+// mootSpecChanged passes a Moot appearing, going, starting to be deleted, changing its spec, or the
+// moment the namespace it owns is recorded.
 var mootSpecChanged = predicate.Funcs{
 	CreateFunc: func(event.CreateEvent) bool { return true },
 	DeleteFunc: func(event.DeleteEvent) bool { return true },
 	UpdateFunc: func(e event.UpdateEvent) bool {
-		return e.ObjectOld.GetGeneration() != e.ObjectNew.GetGeneration()
+		oldM, ok1 := e.ObjectOld.(*kubemootv1alpha1.Moot)
+		newM, ok2 := e.ObjectNew.(*kubemootv1alpha1.Moot)
+		if ok1 && ok2 && oldM.Status.Namespace != newM.Status.Namespace {
+			return true
+		}
+		return e.ObjectOld.GetGeneration() != e.ObjectNew.GetGeneration() ||
+			e.ObjectOld.GetDeletionTimestamp().IsZero() != e.ObjectNew.GetDeletionTimestamp().IsZero()
 	},
 	GenericFunc: func(event.GenericEvent) bool { return false },
 }

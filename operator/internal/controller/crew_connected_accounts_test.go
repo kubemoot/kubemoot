@@ -31,7 +31,16 @@ var _ = Describe("Connected accounts: the ConnectedAccounts condition and the re
 
 	create := func(obj client.Object) {
 		GinkgoHelper()
+		recorded := &kubemootv1alpha1.MootStatus{}
+		if m, ok := obj.(*kubemootv1alpha1.Moot); ok {
+			*recorded = m.Status
+		}
 		Expect(k8sClient.Create(ctx, obj)).To(Succeed())
+		if m, ok := obj.(*kubemootv1alpha1.Moot); ok {
+			// The API server drops status on create; the Moot controller records the namespace after it.
+			m.Status = *recorded
+			Expect(k8sClient.Status().Update(ctx, m)).To(Succeed())
+		}
 		DeferCleanup(func() { _ = k8sClient.Delete(ctx, obj) })
 	}
 	account := func(name, tokenURL string) kubemootv1alpha1.ConnectedAccount {
@@ -43,8 +52,8 @@ var _ = Describe("Connected accounts: the ConnectedAccounts condition and the re
 	// crewIn is the namespace's Moot, with the accounts. The name is only a label for the case.
 	crewIn := func(namespace, _ string, accounts ...kubemootv1alpha1.ConnectedAccount) *kubemootv1alpha1.Moot {
 		return &kubemootv1alpha1.Moot{
-			ObjectMeta: metav1.ObjectMeta{Name: kubemootv1alpha1.MootName, Namespace: namespace},
-			Spec:       kubemootv1alpha1.MootSpec{Door: &kubemootv1alpha1.MootDoor{ConnectedAccounts: accounts}},
+			ObjectMeta: metav1.ObjectMeta{Name: namespace}, Status: kubemootv1alpha1.MootStatus{Namespace: namespace},
+			Spec: kubemootv1alpha1.MootSpec{Door: &kubemootv1alpha1.MootDoor{ConnectedAccounts: accounts}},
 		}
 	}
 	accountServer := func(name, accountName string) *kubemootv1alpha1.MCPServer {

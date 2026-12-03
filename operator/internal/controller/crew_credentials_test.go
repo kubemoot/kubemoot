@@ -75,15 +75,24 @@ var _ = Describe("Each person's own access: operator wiring", func() {
 
 	create := func(obj client.Object) {
 		GinkgoHelper()
+		recorded := &kubemootv1alpha1.MootStatus{}
+		if m, ok := obj.(*kubemootv1alpha1.Moot); ok {
+			*recorded = m.Status
+		}
 		Expect(k8sClient.Create(ctx, obj)).To(Succeed())
+		if m, ok := obj.(*kubemootv1alpha1.Moot); ok {
+			// The API server drops status on create; the Moot controller records the namespace after it.
+			m.Status = *recorded
+			Expect(k8sClient.Status().Update(ctx, m)).To(Succeed())
+		}
 		DeferCleanup(func() { _ = k8sClient.Delete(ctx, obj) })
 	}
 
 	// mootOf is the namespace's Moot, whose door declares the access.
 	mootOf := func(access *kubemootv1alpha1.DiscussionAccess) *kubemootv1alpha1.Moot {
 		return &kubemootv1alpha1.Moot{
-			ObjectMeta: metav1.ObjectMeta{Name: kubemootv1alpha1.MootName, Namespace: ns},
-			Spec:       kubemootv1alpha1.MootSpec{Door: &kubemootv1alpha1.MootDoor{Access: access}},
+			ObjectMeta: metav1.ObjectMeta{Name: ns}, Status: kubemootv1alpha1.MootStatus{Namespace: ns},
+			Spec: kubemootv1alpha1.MootSpec{Door: &kubemootv1alpha1.MootDoor{Access: access}},
 		}
 	}
 	tokenAccess := func(passToTools bool) *kubemootv1alpha1.DiscussionAccess {

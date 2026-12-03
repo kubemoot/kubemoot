@@ -55,11 +55,9 @@ var _ = Describe("The Moot's door", func() {
 		return c
 	}
 	mootIn := func(namespace string, door *kubemootv1alpha1.MootDoor) *kubemootv1alpha1.Moot {
-		m := &kubemootv1alpha1.Moot{
-			ObjectMeta: metav1.ObjectMeta{Name: kubemootv1alpha1.MootName, Namespace: namespace},
-			Spec:       kubemootv1alpha1.MootSpec{Door: door},
-		}
+		m := adoptingMoot(namespace, kubemootv1alpha1.MootSpec{Door: door})
 		Expect(k8sClient.Create(ctx, m)).To(Succeed())
+		m.Status.Namespace = namespace // what the Moot controller records on its first pass
 		return m
 	}
 	mootReconciler := func() *MootReconciler {
@@ -68,7 +66,7 @@ var _ = Describe("The Moot's door", func() {
 	reconcileMootDoor := func(namespace string) {
 		GinkgoHelper()
 		_, err := mootReconciler().Reconcile(ctx, reconcile.Request{NamespacedName: types.NamespacedName{
-			Namespace: namespace, Name: kubemootv1alpha1.MootName}})
+			Name: namespace}})
 		Expect(err).NotTo(HaveOccurred())
 	}
 	deployments := func(namespace string) []string {
@@ -101,7 +99,7 @@ var _ = Describe("The Moot's door", func() {
 		Expect(envText(d.Spec.Template.Spec.Containers[0].Env, "ACCESS_CREW")).To(Equal(""), "no oidc, no verifier: nothing to bind")
 
 		got := &kubemootv1alpha1.Moot{}
-		Expect(k8sClient.Get(ctx, mootKey(ns), got)).To(Succeed())
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Name: ns}, got)).To(Succeed())
 		Expect(got.Status.DoorAddress).To(Equal(fmt.Sprintf("http://%s.%s.svc.cluster.local", mootDoorGatewayName, ns)))
 		auth := meta.FindStatusCondition(got.Status.Conditions, kubemootv1alpha1.MootConditionAuthentication)
 		Expect(auth).NotTo(BeNil())
@@ -113,7 +111,7 @@ var _ = Describe("The Moot's door", func() {
 		mootIn(ns, &kubemootv1alpha1.MootDoor{Access: &kubemootv1alpha1.DiscussionAccess{AllowAnonymous: ptr.To(true)}})
 		reconcileMootDoor(ns)
 		got := &kubemootv1alpha1.Moot{}
-		Expect(k8sClient.Get(ctx, mootKey(ns), got)).To(Succeed())
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Name: ns}, got)).To(Succeed())
 		Expect(meta.FindStatusCondition(got.Status.Conditions, kubemootv1alpha1.MootConditionAuthentication).Reason).To(Equal(reasonAnonymous))
 		Expect(meta.FindStatusCondition(crew.Status.Conditions, "Authentication")).To(BeNil())
 	})
@@ -138,7 +136,7 @@ var _ = Describe("The Moot's door", func() {
 		mootIn(ns, nil)
 		reconcileMootDoor(ns)
 		got := &kubemootv1alpha1.Moot{}
-		Expect(k8sClient.Get(ctx, mootKey(ns), got)).To(Succeed())
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Name: ns}, got)).To(Succeed())
 		Expect(meta.FindStatusCondition(got.Status.Conditions, kubemootv1alpha1.MootConditionAuthentication).Reason).To(Equal(reasonRequired))
 	})
 })

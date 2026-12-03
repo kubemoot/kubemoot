@@ -21,7 +21,6 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
 )
@@ -37,7 +36,7 @@ func gatewayContainer(t *testing.T, moot *kubemootv1alpha1.Moot) corev1.Containe
 }
 
 func testMoot() *kubemootv1alpha1.Moot {
-	return &kubemootv1alpha1.Moot{ObjectMeta: metav1.ObjectMeta{Name: kubemootv1alpha1.MootName, Namespace: "ns"}}
+	return mootIn("ns")
 }
 
 func TestDiscussionGatewayDefaultsAreBurstableWithNoCPULimitAndGoMemLimit(t *testing.T) {

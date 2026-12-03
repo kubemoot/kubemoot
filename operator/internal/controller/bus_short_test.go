@@ -82,7 +82,7 @@ func TestAnMCPServerWithAProfileMountsItsOwnUsersCredential(t *testing.T) {
 func TestTheMootReportsTheBusAccount(t *testing.T) {
 	states := NewBusStates()
 	r := &MootReconciler{Bus: states}
-	moot := &kubemootv1alpha1.Moot{ObjectMeta: metav1.ObjectMeta{Name: kubemootv1alpha1.MootName, Namespace: busTeam}}
+	moot := mootIn(busTeam)
 	setMootConditions(moot, false, false)
 	r.reportBus(moot)
 	if c := meta.FindStatusCondition(moot.Status.Conditions, kubemootv1alpha1.MootConditionBus); c.Reason != kubemootv1alpha1.MootReasonNotYetWired {
@@ -111,8 +111,8 @@ func TestAStateChangeWakesTheMootOnce(t *testing.T) {
 		t.Errorf("events %d, want 2 (first sight and the change)", n)
 	}
 	ev := <-s.Changed
-	if ev.Object.GetNamespace() != busTeam || ev.Object.GetName() != kubemootv1alpha1.MootName {
-		t.Errorf("event for %s/%s", ev.Object.GetNamespace(), ev.Object.GetName())
+	if ev.Object.GetName() != busTeam {
+		t.Errorf("event for %s", ev.Object.GetName())
 	}
 	s.Forget(busTeam)
 	if _, ok := s.Get(busTeam); ok {

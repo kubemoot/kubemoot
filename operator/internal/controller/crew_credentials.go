@@ -20,9 +20,10 @@ import (
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/event"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
+	"sigs.k8s.io/controller-runtime/pkg/predicate"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
@@ -267,7 +268,7 @@ func callerCredentialState(ctx context.Context, c client.Reader, moot *kubemootv
 				s.Name, name), nil
 		}
 	}
-	account, err := toolGatewayAccount(ctx, c, moot.Namespace)
+	account, err := toolGatewayAccount(ctx, c, moot.Status.Namespace)
 	if err != nil {
 		return "", "", "", err
 	}
@@ -305,13 +306,31 @@ func enqueueCrewsInNamespace(cli client.Reader) handler.EventHandler {
 	})
 }
 
-// enqueueMootOfNamespace reconciles the Moot of the namespace of a tool server or a tool gateway,
-// because its CallerCredentials and ConnectedAccounts conditions and its door's lease subject
-// follow them. A namespace with no Moot reconciles to nothing.
-func enqueueMootOfNamespace() handler.EventHandler {
-	return handler.EnqueueRequestsFromMapFunc(func(_ context.Context, obj client.Object) []reconcile.Request {
-		return []reconcile.Request{{NamespacedName: types.NamespacedName{
-			Namespace: obj.GetNamespace(), Name: kubemootv1alpha1.MootName,
-		}}}
+// enqueueCrewsOfMoot reconciles every Crew of the namespace the Moot owns.
+func enqueueCrewsOfMoot(cli client.Reader) handler.EventHandler {
+	return handler.EnqueueRequestsFromMapFunc(func(ctx context.Context, obj client.Object) []reconcile.Request {
+		moot, ok := obj.(*kubemootv1alpha1.Moot)
+		if !ok || moot.Status.Namespace == "" {
+			return nil
+		}
+		crews := &kubemootv1alpha1.CrewList{}
+		if err := cli.List(ctx, crews, client.InNamespace(moot.Status.Namespace)); err != nil {
+			return nil
+		}
+		reqs := make([]reconcile.Request, 0, len(crews.Items))
+		for i := range crews.Items {
+			reqs = append(reqs, reconcile.Request{NamespacedName: client.ObjectKeyFromObject(&crews.Items[i])})
+		}
+		return reqs
 	})
+}
+
+// mootRulesOrNamespaceChanged passes a Moot's creation, a change to its spec, and the moment the
+// operator records the namespace it owns (a Crew waiting on a fresh default Moot goes on then).
+var mootRulesOrNamespaceChanged = predicate.Funcs{
+	UpdateFunc: func(e event.UpdateEvent) bool {
+		oldM, ok1 := e.ObjectOld.(*kubemootv1alpha1.Moot)
+		newM, ok2 := e.ObjectNew.(*kubemootv1alpha1.Moot)
+		return !ok1 || !ok2 || oldM.Generation != newM.Generation || oldM.Status.Namespace != newM.Status.Namespace
+	},
 }

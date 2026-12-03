@@ -148,7 +148,7 @@ func importServer(t *testing.T, store *memStore, keepPeople bool) (*ReportServer
 	s, _ := editServer(store)
 	s.Memory = fixedStore[MemoryExporter](store)
 	if keepPeople {
-		moot := &kubemootv1alpha1.Moot{ObjectMeta: metav1.ObjectMeta{Name: kubemootv1alpha1.MootName, Namespace: "ns"},
+		moot := &kubemootv1alpha1.Moot{ObjectMeta: metav1.ObjectMeta{Name: "ns"}, Status: kubemootv1alpha1.MootStatus{Namespace: "ns"},
 			Spec: kubemootv1alpha1.MootSpec{Memory: &kubemootv1alpha1.MootMemory{
 				PersonScope: &kubemootv1alpha1.PersonMemoryScope{Enabled: true}}}}
 		s.Client = fake.NewClientBuilder().WithScheme(gatewayScheme(t)).WithObjects(moot).Build()
@@ -355,11 +355,11 @@ func TestAnImportChecksUpdateOnTheCrewOrTheMoot(t *testing.T) {
 		if rec.Code != http.StatusOK {
 			t.Fatalf("%s: %d %s", scope, rec.Code, rec.Body)
 		}
-		name := selCrew
 		if scope == "moot" {
-			name = "moot"
+			checkMootAccess(t, *asked, "update", "ns")
+			continue
 		}
-		checkAccess(t, *asked, "update", resource, name)
+		checkAccess(t, *asked, "update", resource, selCrew)
 	}
 }
 

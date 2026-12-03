@@ -101,3 +101,35 @@ func TestTheMootStoreReservationGrowsWithItsCrews(t *testing.T) {
 		t.Error("the reservation does not follow the crews")
 	}
 }
+
+// Every stream, KV bucket and object store of the account is deleted, and none remains: JetStream
+// keeps buckets and stores as streams, so one pass reaches them all.
+func TestDeleteAllAssetsLeavesNothingInTheAccount(t *testing.T) {
+	nc, js := plainJetStream(t)
+	ctx := context.Background()
+	if err := natsaccounts.EnsureMootStoreAssets(ctx, nc, []string{crewAlpha, crewBravo}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := js.CreateStream(ctx, jetstream.StreamConfig{Name: "PLAIN", Subjects: []string{"plain.>"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := js.CreateKeyValue(ctx, jetstream.KeyValueConfig{Bucket: "kvb"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := js.CreateObjectStore(ctx, jetstream.ObjectStoreConfig{Bucket: "objb"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := natsaccounts.DeleteAllAssets(ctx, nc); err != nil {
+		t.Fatal(err)
+	}
+	var left []string
+	for n := range js.StreamNames(ctx).Name() {
+		left = append(left, n)
+	}
+	if len(left) != 0 {
+		t.Fatalf("streams remain after the purge: %v", left)
+	}
+	if err := natsaccounts.DeleteAllAssets(ctx, nc); err != nil {
+		t.Fatalf("an empty account is not an error: %v", err)
+	}
+}

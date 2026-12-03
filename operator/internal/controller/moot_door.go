@@ -52,7 +52,7 @@ func (r *MootReconciler) reconcileDoor(ctx context.Context, moot *kubemootv1alph
 	}
 	moot.Status.DoorAddress = d.address()
 	if gw := os.Getenv("GATEWAY_HOSTNAME"); gw != "" {
-		moot.Status.DoorAddress = "https://" + gw + "/api/v1/namespaces/" + moot.Namespace
+		moot.Status.DoorAddress = "https://" + gw + "/api/v1/namespaces/" + moot.Status.Namespace
 	}
 	if !ready {
 		setMootCondition(moot, kubemootv1alpha1.MootConditionReady, metav1.ConditionFalse, reasonDoorStarting, "The door is starting.")
@@ -71,10 +71,10 @@ func (r *MootReconciler) reconcileAccessConditions(ctx context.Context, moot *ku
 	reconcileAuthentication(moot, r.AskerPolicyHosts)
 	warnNoAccessBlock(ctx, moot)
 	if err := reconcileCallerCredentials(ctx, r.Client, moot); err != nil {
-		logf.FromContext(ctx).Error(err, "Failed to check the Moot's caller credentials", "namespace", moot.Namespace)
+		logf.FromContext(ctx).Error(err, "Failed to check the Moot's caller credentials", "namespace", moot.Status.Namespace)
 	}
 	if err := reconcileConnectedAccounts(ctx, r.Client, moot, r.RegisteredAccounts); err != nil {
-		logf.FromContext(ctx).Error(err, "Failed to check the Moot's connected accounts", "namespace", moot.Namespace)
+		logf.FromContext(ctx).Error(err, "Failed to check the Moot's connected accounts", "namespace", moot.Status.Namespace)
 	}
 }
 
@@ -83,7 +83,7 @@ func (r *MootReconciler) reconcileAccessConditions(ctx context.Context, moot *ku
 // the pieces that carry it exist, False with the reason when one is missing, so a server that can
 // never get a token is visible. A Moot in a namespace with no such server carries no condition.
 func reconcileCallerCredentials(ctx context.Context, c client.Reader, moot *kubemootv1alpha1.Moot) error {
-	required, err := requiredCredentialServers(ctx, c, moot.Namespace)
+	required, err := requiredCredentialServers(ctx, c, moot.Status.Namespace)
 	if err != nil {
 		return err
 	}
