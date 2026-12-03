@@ -205,7 +205,7 @@ func write(crew, id, text, conv, principal string) map[string]any {
 		scope = map[string]any{kScope: kMoot}
 	}
 	return map[string]any{kScope: scope, kFact: map[string]any{
-		"id": id, kText: text, "source": map[string]any{"conversationId": conv, kPrin: principal},
+		"id": id, kText: text, kSource: map[string]any{kConv: conv, kPrin: principal},
 	}}
 }
 
@@ -404,7 +404,7 @@ func TestNothingAboutThePersonOrTheCallerIsStored(t *testing.T) {
 	f.want(http.StatusOK, tokAlpha, "/v1/memory/write", write(crewAlpha, "f", "the mirror is slow", "c1", alice))
 	f.want(http.StatusOK, tokAlpha, "/v1/memory/write", map[string]any{
 		kScope: map[string]any{kScope: "person", kRef: alice},
-		kFact:  map[string]any{"id": "p", kText: "prefers terse answers", "source": map[string]any{kPrin: alice}},
+		kFact:  map[string]any{"id": "p", kText: "prefers terse answers", kSource: map[string]any{kPrin: alice}},
 	})
 	f.want(http.StatusOK, tokGateway, "/v1/audit/append", map[string]any{kPrin: alice, kAction: "ask"})
 	all := dumpAll(t, f)

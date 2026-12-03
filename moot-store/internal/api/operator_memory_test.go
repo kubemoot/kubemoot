@@ -5,7 +5,11 @@ import (
 	"testing"
 )
 
-const pathDelete = "/v1/memory/delete"
+const (
+	pathDelete = "/v1/memory/delete"
+	kConv      = "conversationId"
+	kSource    = "source"
+)
 
 func del(scope map[string]any, id string) map[string]any {
 	return map[string]any{kScope: scope, "id": id}
@@ -20,7 +24,7 @@ func TestTheOperatorWritesAndDeletesTheMootsAndACrewsFacts(t *testing.T) {
 	for _, scope := range []map[string]any{mootScope, crewScope} {
 		f.want(http.StatusOK, tokOperator, pathWrite, map[string]any{kScope: scope, kFact: map[string]any{
 			"id": "f1", kText: "curated by an administrator about backups",
-			"source": map[string]any{"conversationId": "admin-edit"}}})
+			kSource: map[string]any{kConv: "admin-edit"}}})
 		out := f.want(http.StatusOK, tokOperator, pathExport, map[string]any{kScope: scope})
 		if facts, _ := out["facts"].([]any); len(facts) != 1 {
 			t.Fatalf("%v: export = %v", scope, out)
@@ -48,5 +52,5 @@ func TestOnlyTheOperatorDeletesAFactAndNeverAPersons(t *testing.T) {
 func TestAnAgentRuntimeStillCannotWriteTheMootsScope(t *testing.T) {
 	f := newFixture(t)
 	f.want(http.StatusForbidden, tokAlpha, pathWrite, map[string]any{kScope: map[string]any{kScope: kMoot},
-		kFact: map[string]any{"id": "m", kText: "planted", "source": map[string]any{"conversationId": "c1"}}})
+		kFact: map[string]any{"id": "m", kText: "planted", kSource: map[string]any{kConv: "c1"}}})
 }

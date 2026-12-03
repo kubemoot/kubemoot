@@ -248,7 +248,15 @@ func deleteFactByScope(t *testing.T, f Factory) {
 	h.wantIDs(h.recall(crewRef("b"), "dns", 10), "same")
 	h.wantIDs(h.recall(moot, "dns", 10), "same")
 	h.wantIDs(h.recall(personRef(alice), "dns", 10), "same")
+	deleteFactRefusals(t, h)
+	// The deleted fact left no link behind: erasing its conversation reaches only what is still there.
+	if rep, err := h.s.EraseConversation(h.ctx, "c1"); err != nil || rep.Facts != 2 {
+		t.Fatalf("the crew b and moot facts remain: %+v %v", rep, err)
+	}
+}
 
+func deleteFactRefusals(t *testing.T, h *harness) {
+	t.Helper()
 	if ok, err := h.s.DeleteFact(h.ctx, crewRef("a"), "same"); err != nil || ok {
 		t.Fatalf("deleting it again finds nothing: %v %v", ok, err)
 	}
@@ -261,8 +269,27 @@ func deleteFactByScope(t *testing.T, f Factory) {
 	if _, err := h.s.DeleteFact(h.ctx, crewRef("a"), ""); !errors.Is(err, store.ErrInvalid) {
 		t.Fatalf("an empty id must be invalid: %v", err)
 	}
-	// The deleted fact left no link behind: erasing its conversation reaches only what is still there.
-	if rep, err := h.s.EraseConversation(h.ctx, "c1"); err != nil || rep.Facts != 2 {
-		t.Fatalf("the crew b and moot facts remain: %+v %v", rep, err)
+}
+
+// An export says when a fact ages out, so a copy of it can say so (OMPI's valid_until), and says nothing
+// for a fact that never does.
+func exportCarriesExpiry(t *testing.T, f Factory) {
+	ttl := 48 * time.Hour
+	h := newHarness(t, f, func(c *store.Config) { c.FactTTL = ttl; c.PersonFactRetention = 24 * time.Hour })
+	h.put(crewRef(pilot), [2]string{"c1", "crew fact one"})
+	h.put(personRef(alice), [2]string{"a1", "alice fact one"})
+	for ref, want := range map[store.ScopeRef]time.Duration{crewRef(pilot): ttl, personRef(alice): 24 * time.Hour} {
+		got, err := h.s.Export(h.ctx, ref)
+		h.must(err)
+		if len(got) != 1 || !got[0].ExpiresAt.Equal(got[0].CreatedAt.Add(want)) {
+			t.Fatalf("%v: expiry %+v, want created + %s", ref, got, want)
+		}
+	}
+	forever := newHarness(t, f, func(c *store.Config) { c.FactTTL = 0 })
+	forever.put(moot, [2]string{"m1", "moot fact one"})
+	got, err := forever.s.Export(forever.ctx, moot)
+	forever.must(err)
+	if len(got) != 1 || !got[0].ExpiresAt.IsZero() {
+		t.Fatalf("a fact that never expires carries no expiry: %+v", got)
 	}
 }
