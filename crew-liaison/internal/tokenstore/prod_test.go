@@ -2,7 +2,6 @@ package tokenstore_test
 
 import (
 	"context"
-	"strings"
 	"testing"
 	"time"
 
@@ -31,41 +30,43 @@ func liaisonStore(t *testing.T, pb *prodbus.ProdBus, purpose string) tokenstore.
 	return be
 }
 
-// The bucket the operator provisions for the liaison is kubemoot_liaison_tokens, the one its profile
-// grants.
-func TestTheLiaisonDoesItsWorkInItsProvisionedBucketUnderItsProductionProfile(t *testing.T) {
-	pb := prodbus.StartProdBus(t)
-	be, ctx := liaisonStore(t, pb, "tokens"), context.Background()
+// roundTrip does the liaison's work in one purpose's bucket under the production profile: a value with a
+// time to live, read back, listed, and deleted. A permission violation or a refused time to live fails it.
+func roundTrip(t *testing.T, pb *prodbus.ProdBus, purpose string) {
+	t.Helper()
+	be, ctx := liaisonStore(t, pb, purpose), context.Background()
 	if _, err := be.Put(ctx, "g", "n", []byte("v"), time.Minute, tokenstore.MustNotExist); err != nil {
-		if strings.Contains(err.Error(), "per-message TTL is disabled") {
-			t.Skip("operator/pkg/natsaccounts provisions kubemoot_liaison_tokens without LimitMarkerTTL, so the server " +
-				"refuses every value's time to live (err_code 10166); the bucket needs LimitMarkerTTL set")
-		}
 		t.Fatalf("put with a time to live: %v; violations %v", err, pb.Violations())
 	}
 	if e, err := be.Get(ctx, "g", "n"); err != nil || string(e.Value) != "v" {
-		t.Fatalf("get: %v %v", e, err)
+		t.Fatalf("get: %v %v; violations %v", e, err, pb.Violations())
 	}
 	if names, err := be.Names(ctx, "g"); err != nil || len(names) != 1 {
 		t.Fatalf("names: %v %v; violations %v", names, err, pb.Violations())
 	}
 	if groups, err := be.Groups(ctx); err != nil || len(groups) != 1 {
-		t.Fatalf("groups: %v %v", groups, err)
+		t.Fatalf("groups: %v %v; violations %v", groups, err, pb.Violations())
 	}
 	if err := be.Delete(ctx, "g", "n"); err != nil {
-		t.Fatalf("delete: %v", err)
+		t.Fatalf("delete: %v; violations %v", err, pb.Violations())
+	}
+	if v := pb.Violations(); len(v) > 0 {
+		t.Fatalf("the liaison profile refused: %v", v)
 	}
 }
 
-// The liaison asks for the buckets of its two purposes, "door" and "accounts"; the operator provisions
-// only kubemoot_liaison_tokens, and the liaison creates nothing.
+// The bucket the operator provisions for the liaison's tokens purpose is kubemoot_liaison_tokens, the one
+// its profile grants, with a per-message time to live.
+func TestTheLiaisonDoesItsWorkInItsProvisionedBucketUnderItsProductionProfile(t *testing.T) {
+	roundTrip(t, prodbus.StartProdBus(t), "tokens")
+}
+
+// The liaison asks for the buckets of its two other purposes, "door" and "accounts"; the operator
+// provisions kubemoot_liaison_door and kubemoot_liaison_accounts and the profile grants them, and the
+// liaison creates nothing.
 func TestTheLiaisonsDoorAndAccountsPurposesNeedBucketsTheOperatorProvisions(t *testing.T) {
 	pb := prodbus.StartProdBus(t)
 	for _, purpose := range []string{"door", "accounts"} {
-		be := liaisonStore(t, pb, purpose)
-		if _, err := be.Get(context.Background(), "g", "n"); err == nil {
-			return // provisioned: nothing to report
-		}
+		t.Run(purpose, func(t *testing.T) { roundTrip(t, pb, purpose) })
 	}
-	t.Skip("kubemoot_liaison_door and kubemoot_liaison_accounts are neither provisioned nor granted; only kubemoot_liaison_tokens is")
 }

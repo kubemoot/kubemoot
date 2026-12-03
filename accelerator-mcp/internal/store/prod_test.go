@@ -53,7 +53,7 @@ func TestTheAcceleratorServerUsesItsClusterBucketsUnderItsProductionProfile(t *t
 
 // A calibration wakes a model by asking the operator on the model's lifecycle subject, exactly as an
 // agent does. The accelerator profile holds no publish grant on that subject, so the request is
-// refused; the grant is reported to the profile's owner and this test skips until it is made.
+// refused; the test fails with the permission violation.
 func TestTheAcceleratorServerAsksTheOperatorToWakeAModel(t *testing.T) {
 	pb := prodbus.StartProdBus(t)
 	op := pb.Connect(t, "KUBEMOOT/operator", "_INBOX.operator")
@@ -68,8 +68,8 @@ func TestTheAcceleratorServerAsksTheOperatorToWakeAModel(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	err := engine.NATSLifecycle{Conn: acceleratorConn(t, pb), Agent: "accelerator-mcp"}.Ready(ctx, "gpu-1", "model-a")
-	if err != nil && len(pb.Violations()) > 0 {
-		t.Skipf("the accelerator profile lacks a publish grant on %q: %v", bus.ModelLifecycleSubjectPrefix+"*", pb.Violations())
+	if v := pb.Violations(); len(v) > 0 {
+		t.Fatalf("the accelerator profile lacks a publish grant on %q: %v (ready: %v)", bus.ModelLifecycleSubjectPrefix+"*", v, err)
 	}
 	if err != nil {
 		t.Fatalf("ready: %v", err)

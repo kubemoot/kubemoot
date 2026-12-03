@@ -35,8 +35,8 @@ func TestTheSchedulingServerDoesItsWorkUnderItsProductionProfile(t *testing.T) {
 }
 
 // list_scheduled lists the keys, which creates a consumer on the bucket's stream. The scheduled
-// profile holds no consumer grant on the bucket today, so the call gets no answer: the grant is
-// reported to the profile's owner (see the commit message), and this test skips until it is made.
+// profile must hold a consumer grant on the bucket; without it the call gets no answer and the test
+// fails with the permission violation.
 func TestListingTheKeysNeedsAConsumerGrantOnTheBucketsStream(t *testing.T) {
 	pb := prodbus.StartProdBus(t)
 	nc := pb.Connect(t, "team/alpha/scheduled", alpha.InboxPrefix(mesh.ComponentScheduling))
@@ -49,9 +49,9 @@ func TestListingTheKeysNeedsAConsumerGrantOnTheBucketsStream(t *testing.T) {
 		t.Fatal(err)
 	}
 	keys, err := kv.Keys(ctx)
-	if err != nil && len(pb.Violations()) > 0 {
-		t.Skipf("the scheduled profile lacks $JS.API.CONSUMER.CREATE.KV_%s.> (and CONSUMER.DELETE/INFO): %v",
-			alpha.ScheduledBucket(), pb.Violations())
+	if v := pb.Violations(); len(v) > 0 {
+		t.Fatalf("the scheduled profile refused listing the keys (needs $JS.API.CONSUMER.CREATE.KV_%s.> and CONSUMER.DELETE/INFO): %v",
+			alpha.ScheduledBucket(), v)
 	}
 	if err != nil || !slices.Equal(keys, []string{"s1"}) {
 		t.Fatalf("keys: %v %v", keys, err)

@@ -49,15 +49,14 @@ func newProdGateway(t *testing.T) *prodGateway {
 	return &prodGateway{pb: pb, srv: srv, op: op}
 }
 
-// denied skips the test, naming the subjects, when the real calls since before hit a permission the
+// denied fails the test, naming the subjects, when the real calls since before hit a permission the
 // gateway profile lacks: a denied JetStream call gets no answer, so the route can still answer 200 with
-// less than it should. Every skip is a grant reported to the profile's owner; once it is made the test
-// runs for real. failed is only for a route that failed without a violation.
+// less than it should. failed is for a route that failed without a violation.
 func (g *prodGateway) denied(t *testing.T, before int, failed bool) {
 	t.Helper()
 	time.Sleep(200 * time.Millisecond) // the server's refusal reaches the connection asynchronously
 	if v := g.pb.Violations(); len(v) > before {
-		t.Skipf("the gateway profile lacks a grant: %v", v[before:])
+		t.Fatalf("the gateway profile lacks a grant: %v", v[before:])
 	}
 	if failed {
 		t.Fatal("the call failed with no permission violation")
