@@ -22,7 +22,7 @@ TEST_NAME="RAGSource-Real"
 SERVER_NAME="test-server-real"
 EMBEDDING_MODEL_NAME="test-embedding-real"
 RAGSOURCE_NAME="test-ragsource-real"
-COLLECTION_NAME="kubemoot_test_kubectl"
+COLLECTION_NAME="${RAGSOURCE_NAME//-/_}"   # the operator names the collection from the RAGSource
 
 parse_common_args "$@"
 
@@ -153,13 +153,6 @@ spec:
       paths:
         - "content/en/docs/reference/kubectl/generated"
 
-  vectorStore:
-    type: pgvector
-    endpoint: postgres://clusteragent@postgresql.clusteragent-db.svc.cluster.local:5432/clusteragent
-    secretRef: clusteragent-db-secret
-    collection: $COLLECTION_NAME
-    dimensions: 768
-    distanceMetric: cosine
 
   embeddingModelRef: $EMBEDDING_MODEL_NAME
 
@@ -263,27 +256,20 @@ log_section "Test 5: Verify Vectors in pgvector"
 # Run a query against pgvector to check if vectors were stored
 log_info "Checking if vectors were stored in pgvector..."
 
-# Create a temporary pod to query postgres
-kubectl run pgvector-check --rm -i --restart=Never \
-    --image=postgres:15-alpine \
-    --env="PGPASSWORD=$(kubectl get secret clusteragent-db-secret -n $NAMESPACE -o jsonpath='{.data.password}' | base64 -d)" \
-    -n "$NAMESPACE" \
-    -- psql -h postgresql.clusteragent-db.svc.cluster.local -U clusteragent -d clusteragent \
-    -c "SELECT COUNT(*) as vector_count FROM data_${COLLECTION_NAME};" 2>/dev/null || true
-
-# Alternative: Check via direct SQL through a job
+# The namespace's own login, which the operator wrote: host, database, schema, user and password.
+store() { kubectl get secret kubemoot-vectorstore -n "$NAMESPACE" -o jsonpath="{.data.$1}" | base64 -d; }
 VECTOR_COUNT=$(kubectl run pgcheck-$RANDOM --rm -i --restart=Never \
     --image=postgres:15-alpine \
-    --env="PGPASSWORD=$(kubectl get secret clusteragent-db-secret -n $NAMESPACE -o jsonpath='{.data.password}' | base64 -d)" \
+    --env="PGPASSWORD=$(store password)" \
     -n "$NAMESPACE" \
-    -- psql -h postgresql.clusteragent-db.svc.cluster.local -U clusteragent -d clusteragent -t \
-    -c "SELECT COUNT(*) FROM data_${COLLECTION_NAME};" 2>/dev/null | tr -d ' ' || echo "0")
+    -- psql -h "$(store host)" -p "$(store port)" -U "$(store username)" -d "$(store database)" -t \
+    -c "SELECT COUNT(*) FROM $(store schema).data_${COLLECTION_NAME};" 2>/dev/null | tr -d ' ' || echo "0")
 
 if [ -n "$VECTOR_COUNT" ] && [ "$VECTOR_COUNT" -gt 0 ] 2>/dev/null; then
     log_ok "Vectors stored in pgvector: $VECTOR_COUNT"
 else
     log_warn "Could not verify vector count (may need manual check)"
-    log_info "Check manually with: kubectl exec -it <postgres-pod> -- psql -c 'SELECT COUNT(*) FROM data_${COLLECTION_NAME};'"
+    log_info "Check manually with: kubectl exec -it <postgres-pod> -- psql -c 'SELECT COUNT(*) FROM <schema>.data_${COLLECTION_NAME};'"
 fi
 
 #

@@ -172,11 +172,10 @@ type MCPRegistryFilter struct {
 	MinRating string `json:"minRating,omitempty"`
 }
 
-// ToolIndexConfig configures the vector store for semantic search
+// ToolIndexConfig configures the semantic search over the gateway's tools. The tool
+// index is kept in the installation's vector store (KubemootConfig spec.vectorStore),
+// in the gateway's namespace schema.
 type ToolIndexConfig struct {
-	// VectorStore configures the vector database backend
-	VectorStore GatewayVectorStoreConfig `json:"vectorStore"`
-
 	// EmbeddingModelRef names the EmbeddingModel resource the tool index embeds
 	// with (in the gateway's namespace, else cluster-wide). The operator reads the
 	// endpoint from that resource's status, so the gateway names no server. When it
@@ -190,32 +189,11 @@ type ToolIndexConfig struct {
 	// +optional
 	EmbeddingModel GatewayEmbeddingModelConfig `json:"embeddingModel,omitempty"`
 
-	// Collection is the name of the vector store collection/table
-	// +kubebuilder:default="mcp_tools"
+	// Collection is no longer read: the operator names the collection from the
+	// gateway's tool-index RAGSource, in the namespace's schema.
+	// Deprecated: the operator names collections.
 	// +optional
 	Collection string `json:"collection,omitempty"`
-}
-
-// GatewayVectorStoreConfig configures the vector database for MCPGateway
-type GatewayVectorStoreConfig struct {
-	// Type is the vector store backend (pgvector, qdrant, milvus)
-	// +kubebuilder:validation:Enum=pgvector;qdrant;milvus
-	// +kubebuilder:default=pgvector
-	Type string `json:"type,omitempty"`
-
-	// Host is the database host
-	Host string `json:"host"`
-
-	// Port is the database port
-	// +kubebuilder:default=5432
-	// +optional
-	Port int32 `json:"port,omitempty"`
-
-	// Database is the database name
-	Database string `json:"database"`
-
-	// SecretRef references credentials for the database
-	SecretRef string `json:"secretRef"`
 }
 
 // GatewayEmbeddingModelConfig configures the embedding model for MCPGateway

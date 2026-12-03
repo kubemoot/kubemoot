@@ -24,32 +24,6 @@ import (
 // These tests drive EvaluateServerQuality (and the matcher helpers it calls)
 // through each branch without needing the AI agent or live HTTP.
 
-func TestBuildToolIndexVectorStore(t *testing.T) {
-	// No ToolIndex -> zero-value config.
-	if vs := buildToolIndexVectorStore(&kubemootv1alpha1.MCPGateway{}); vs.Type != "" || vs.Collection != "" {
-		t.Errorf("no ToolIndex should yield a zero-value config, got %+v", vs)
-	}
-	gw := &kubemootv1alpha1.MCPGateway{Spec: kubemootv1alpha1.MCPGatewaySpec{
-		ToolIndex: &kubemootv1alpha1.ToolIndexConfig{
-			VectorStore:    kubemootv1alpha1.GatewayVectorStoreConfig{Host: "pg", Port: 5432, Database: "tools", SecretRef: "pg-creds"},
-			EmbeddingModel: kubemootv1alpha1.GatewayEmbeddingModelConfig{Dimensions: 1024},
-		},
-	}}
-	vs := buildToolIndexVectorStore(gw)
-	if vs.Type != kubemootv1alpha1.VectorStorePgvector {
-		t.Errorf("type = %q, want pgvector", vs.Type)
-	}
-	if vs.Endpoint != "postgres://pg:5432/tools" {
-		t.Errorf("endpoint = %q", vs.Endpoint)
-	}
-	if vs.Dimensions != 1024 {
-		t.Errorf("dimensions = %d, want 1024", vs.Dimensions)
-	}
-	if vs.Collection != "mcp_tools" {
-		t.Errorf("collection should default to mcp_tools, got %q", vs.Collection)
-	}
-}
-
 func TestBuildToolIndexIndexerConfig(t *testing.T) {
 	// No Registries -> nil.
 	if c := buildToolIndexIndexerConfig(&kubemootv1alpha1.MCPGateway{}); c != nil {
@@ -74,7 +48,6 @@ func TestBuildToolIndexRAGSource(t *testing.T) {
 				Sources:      []kubemootv1alpha1.MCPRegistrySource{{Name: "mcprun", URL: "https://reg", Type: "mcp-run"}},
 			},
 			ToolIndex: &kubemootv1alpha1.ToolIndexConfig{
-				VectorStore:    kubemootv1alpha1.GatewayVectorStoreConfig{Host: "pg", Port: 5432, Database: "tools", SecretRef: "pg-creds"},
 				EmbeddingModel: kubemootv1alpha1.GatewayEmbeddingModelConfig{Model: testNomicEmbed, Dimensions: 768},
 			},
 		},
@@ -92,6 +65,11 @@ func TestBuildToolIndexRAGSource(t *testing.T) {
 	// The gateway's explicit embedding model overrides the config-cache default.
 	if rag.Spec.EmbeddingModelRef != testNomicEmbed {
 		t.Errorf("embedding model ref = %q, want the gateway override", rag.Spec.EmbeddingModelRef)
+	}
+	// The tool index is kept in the installation's store: the RAGSource names none of its own, so
+	// the operator names its collection and puts it in the gateway namespace's schema.
+	if got, want := ragSourceCollection(rag), "gw_tools"; got != want {
+		t.Errorf("collection = %q, want %q", got, want)
 	}
 }
 

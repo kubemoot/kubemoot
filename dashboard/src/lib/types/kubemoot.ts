@@ -326,12 +326,6 @@ export interface RAGSource {
 
 export interface RAGSourceSpec {
 	embeddingModelRef: string;
-	vectorStore: {
-		type: 'pgvector' | 'qdrant' | 'milvus';
-		endpoint: string;
-		secretRef?: string;
-		collectionName?: string;
-	};
 	source: {
 		type: 'git' | 'web' | 's3';
 		gitUrl?: string;
@@ -354,6 +348,8 @@ export interface RAGSourceStatus {
 	message?: string;
 	queryEndpoint?: string;
 	conditions?: Condition[];
+	// The index readers use: the namespace's schema and the collection in it.
+	index?: { schema?: string; collection?: string };
 	indexStatus?: {
 		documentCount?: number;
 		chunkCount?: number;
@@ -596,10 +592,10 @@ export interface KubemootConfigSpec {
 	defaults?: {
 		modelServer?: string;
 		embeddingModel?: string;
-		vectorStore?: {
-			type?: string;
-			endpoint?: string;
-		};
+	};
+	// The installation's vector store; its login is never shown.
+	vectorStore?: {
+		endpoint?: string;
 	};
 }
 

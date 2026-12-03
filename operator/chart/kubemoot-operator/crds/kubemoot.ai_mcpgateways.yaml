@@ -532,8 +532,10 @@ spec:
                   search
                 properties:
                   collection:
-                    default: mcp_tools
-                    description: Collection is the name of the vector store collection/table
+                    description: |-
+                      Collection is no longer read: the operator names the collection from the
+                      gateway's tool-index RAGSource, in the namespace's schema.
+                      Deprecated: the operator names collections.
                     type: string
                   embeddingModel:
                     description: |-
@@ -570,39 +572,6 @@ spec:
                       is empty the resource is found by embeddingModel.model, then by the
                       KubemootConfig default.
                     type: string
-                  vectorStore:
-                    description: VectorStore configures the vector database backend
-                    properties:
-                      database:
-                        description: Database is the database name
-                        type: string
-                      host:
-                        description: Host is the database host
-                        type: string
-                      port:
-                        default: 5432
-                        description: Port is the database port
-                        format: int32
-                        type: integer
-                      secretRef:
-                        description: SecretRef references credentials for the database
-                        type: string
-                      type:
-                        default: pgvector
-                        description: Type is the vector store backend (pgvector, qdrant,
-                          milvus)
-                        enum:
-                        - pgvector
-                        - qdrant
-                        - milvus
-                        type: string
-                    required:
-                    - database
-                    - host
-                    - secretRef
-                    type: object
-                required:
-                - vectorStore
                 type: object
             type: object
           status:

@@ -24,13 +24,22 @@ const (
 // ClampTopK keeps a configured result count inside what a query accepts.
 func ClampTopK(n int) int { return max(MinTopK, min(n, MaxTopK)) }
 
+// identifierRE is a schema name that is safe to put in a search path: an unquoted
+// PostgreSQL identifier.
+var identifierRE = regexp.MustCompile(`^[a-z_][a-z0-9_]{0,62}$`)
+
 // nameRE is a source name that is safe in a URL path segment (a Kubernetes name).
 var nameRE = regexp.MustCompile(`^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$`)
 
 // VectorStore says where a source's vectors live.
 type VectorStore struct {
-	Type       string `json:"type"`
-	Endpoint   string `json:"endpoint"`
+	Type     string `json:"type"`
+	Endpoint string `json:"endpoint"`
+	// Schema is the PostgreSQL schema the collection's table is in; the connection's
+	// search path is set to it. Empty leaves the role's own search path.
+	Schema string `json:"schema,omitempty"`
+	// SSLMode is the PostgreSQL sslmode of the connection; empty leaves the driver's default.
+	SSLMode    string `json:"sslMode,omitempty"`
 	Collection string `json:"collection"`
 	Dimensions int    `json:"dimensions"`
 	// CredentialsDir is a mounted Secret directory holding the files "username" and
@@ -87,6 +96,8 @@ func validate(s *Source, seen map[string]bool) error {
 		return fmt.Errorf("registry: source %q has no collection", s.Name)
 	case s.Embedding.Endpoint == "" || s.Embedding.Model == "":
 		return fmt.Errorf("registry: source %q needs an embedding endpoint and model", s.Name)
+	case s.VectorStore.Schema != "" && !identifierRE.MatchString(s.VectorStore.Schema):
+		return fmt.Errorf("registry: source %q has an invalid schema %q", s.Name, s.VectorStore.Schema)
 	case s.DefaultTopK < 0 || s.DefaultTopK > MaxTopK:
 		return fmt.Errorf("registry: source %q defaultTopK must be 0 to %d", s.Name, MaxTopK)
 	}

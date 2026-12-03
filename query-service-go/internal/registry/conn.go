@@ -40,6 +40,8 @@ type Conn struct {
 	DBName   string `json:"dbname"`
 	User     string `json:"user"`
 	Password string `json:"-"`
+	Schema   string `json:"schema,omitempty"`
+	SSLMode  string `json:"sslMode,omitempty"`
 }
 
 // String describes the connection without its password, for logs.
@@ -55,6 +57,9 @@ func (c Conn) URL() string {
 		Host:   fmt.Sprintf("%s:%d", c.Host, c.Port),
 		Path:   "/" + c.DBName,
 	}
+	if c.SSLMode != "" {
+		u.RawQuery = url.Values{"sslmode": {c.SSLMode}}.Encode()
+	}
 	return u.String()
 }
 
@@ -67,6 +72,7 @@ func ResolveConn(vs VectorStore, env Env) (Conn, error) {
 	if err != nil {
 		return Conn{}, err
 	}
+	conn.Schema, conn.SSLMode = vs.Schema, vs.SSLMode
 	if vs.CredentialsDir != "" {
 		return withCredentials(conn, vs.CredentialsDir)
 	}

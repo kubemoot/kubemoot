@@ -300,10 +300,11 @@ func (r *RAGSourceReconciler) ragSourcesOfQueryGroup(ctx context.Context, obj cl
 	return r.ragSourceRequests(ctx, obj.GetNamespace(), func(*kubemootv1alpha1.RAGSource) bool { return true })
 }
 
-// ragSourcesOfSecret maps a Secret to the RAGSources that name it as their vector store Secret.
+// ragSourcesOfSecret maps a Secret to the RAGSources that read it: the namespace's vector
+// store Secret concerns every RAGSource of the namespace.
 func (r *RAGSourceReconciler) ragSourcesOfSecret(ctx context.Context, obj client.Object) []reconcile.Request {
-	return r.ragSourceRequests(ctx, obj.GetNamespace(), func(rs *kubemootv1alpha1.RAGSource) bool {
-		return rs.Spec.VectorStore.SecretRef == obj.GetName()
+	return r.ragSourceRequests(ctx, obj.GetNamespace(), func(*kubemootv1alpha1.RAGSource) bool {
+		return obj.GetName() == vectorStoreSecretName
 	})
 }
 

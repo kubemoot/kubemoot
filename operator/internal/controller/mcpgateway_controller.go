@@ -629,9 +629,6 @@ func (r *MCPGatewayReconciler) buildToolIndexRAGSource(gateway *kubemootv1alpha1
 		mcpRegistrySource.AuthSecretRef = registry.AuthSecretRef
 	}
 
-	// Build VectorStore config from ToolIndex
-	vectorStoreConfig := buildToolIndexVectorStore(gateway)
-
 	// Determine embedding model reference (name of an EmbeddingModel CR)
 	embeddingModelRef := toolIndexEmbeddingRef(gateway, r.ConfigCache.GetEmbeddingModel())
 
@@ -663,7 +660,6 @@ func (r *MCPGatewayReconciler) buildToolIndexRAGSource(gateway *kubemootv1alpha1
 				Type:        kubemootv1alpha1.RAGSourceTypeMCPRegistry,
 				MCPRegistry: mcpRegistrySource,
 			},
-			VectorStore:       vectorStoreConfig,
 			EmbeddingModelRef: embeddingModelRef,
 			Indexer:           indexerConfig,
 			QueryService:      queryServiceConfig,
@@ -671,33 +667,6 @@ func (r *MCPGatewayReconciler) buildToolIndexRAGSource(gateway *kubemootv1alpha1
 	}
 
 	return ragSource
-}
-
-// buildToolIndexVectorStore builds the VectorStore config for the tool index from the gateway's ToolIndex spec.
-// Returns a zero-value config when no ToolIndex is specified.
-func buildToolIndexVectorStore(gateway *kubemootv1alpha1.MCPGateway) kubemootv1alpha1.VectorStoreConfig {
-	if gateway.Spec.ToolIndex == nil {
-		return kubemootv1alpha1.VectorStoreConfig{}
-	}
-
-	vs := gateway.Spec.ToolIndex.VectorStore
-	collection := gateway.Spec.ToolIndex.Collection
-	if collection == "" {
-		collection = "mcp_tools"
-	}
-
-	dimensions := int32(768)
-	if gateway.Spec.ToolIndex.EmbeddingModel.Dimensions > 0 {
-		dimensions = int32(gateway.Spec.ToolIndex.EmbeddingModel.Dimensions)
-	}
-
-	return kubemootv1alpha1.VectorStoreConfig{
-		Type:       kubemootv1alpha1.VectorStorePgvector,
-		Endpoint:   fmt.Sprintf("postgres://%s:%d/%s", vs.Host, vs.Port, vs.Database),
-		SecretRef:  vs.SecretRef,
-		Collection: collection,
-		Dimensions: dimensions,
-	}
 }
 
 // buildToolIndexIndexerConfig builds the IndexerConfig for the tool index from the gateway's Registries spec.

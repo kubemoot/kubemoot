@@ -47,6 +47,7 @@ import (
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
+	"github.com/kubemoot/kubemoot/operator/internal/vectorstore"
 )
 
 const (
@@ -116,7 +117,6 @@ func (r *RAGSourceReconciler) buildRegistry(ctx context.Context, namespace strin
 		return nil, nil, err
 	}
 	var entries []queryRegistrySource
-	secretOf := map[string]string{}
 	for _, rs := range sources {
 		entry, reason := r.servableEntry(ctx, rs)
 		if reason != "" {
@@ -128,10 +128,9 @@ func (r *RAGSourceReconciler) buildRegistry(ctx context.Context, namespace strin
 			entry = old
 		}
 		entries = append(entries, entry)
-		secretOf[rs.Name] = rs.Spec.VectorStore.SecretRef
 	}
 	data, err := marshalRegistry(entries)
-	return data, registryCredentials(entries, secretOf), err
+	return data, registryCredentials(entries), err
 }
 
 // servableEntry is the registry entry of a RAGSource, or the reason it cannot be served yet.
@@ -140,14 +139,35 @@ func (r *RAGSourceReconciler) servableEntry(ctx context.Context, rs *kubemootv1a
 	if err != nil {
 		em = nil
 	}
-	entry, reason := registryEntry(rs, em)
-	if reason != "" || rs.Spec.VectorStore.SecretRef == "" {
+	entry, reason := registryEntry(rs, em, r.storeEndpoint())
+	if reason != "" {
 		return entry, reason
 	}
-	if !r.vectorStoreSecretUsable(ctx, rs.Namespace, rs.Spec.VectorStore.SecretRef) {
-		return queryRegistrySource{}, fmt.Sprintf("its vector store Secret %q is missing or has no %s", rs.Spec.VectorStore.SecretRef, secretKeyPassword)
+	if !r.vectorStoreSecretUsable(ctx, rs.Namespace, vectorStoreSecretName) {
+		return queryRegistrySource{}, fmt.Sprintf("the namespace's vector store Secret %q is missing or has no %s", vectorStoreSecretName, secretKeyPassword)
 	}
 	return entry, ""
+}
+
+// storeEndpoint is where the installation's vector store is, nil when it names none or
+// names one that cannot be read (the setting's own errors surface when a namespace's
+// store is provisioned).
+func (r *RAGSourceReconciler) storeEndpoint() *storeLocation {
+	settings := r.ConfigCache.GetVectorStore()
+	if settings == nil {
+		return nil
+	}
+	ep, err := vectorstore.ParseEndpoint(settings.Endpoint)
+	if err != nil {
+		return nil
+	}
+	return &storeLocation{endpoint: ep, sslMode: sslModeOf(settings)}
+}
+
+// storeLocation is where the installation's vector store is and how to connect to it.
+type storeLocation struct {
+	endpoint vectorstore.Endpoint
+	sslMode  string
 }
 
 // vectorStoreSecretUsable reports whether the Secret exists and holds the password the service reads.

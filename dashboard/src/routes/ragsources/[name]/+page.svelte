@@ -77,10 +77,9 @@
 					{/if}
 				</Section>
 
-				<Section title="Vector Store">
-					<InfoRow label="Type" value={source.spec.vectorStore.type} />
-					<InfoRow label="Endpoint" value={source.spec.vectorStore.endpoint} mono />
-					<InfoRow label="Collection" value={source.spec.vectorStore.collectionName} />
+				<Section title="Index">
+					<InfoRow label="Schema" value={source.status?.index?.schema} mono />
+					<InfoRow label="Collection" value={source.status?.index?.collection} mono />
 					<InfoRow label="Embedding Model" value={source.spec.embeddingModelRef} />
 				</Section>
 

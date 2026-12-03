@@ -23,15 +23,16 @@ You may obtain a copy of the License at
 //	  → write the resume set to NATS KV bucket kubemoot_crew_resumes, key=<ns>.<crew>
 //	      (and delete the unscoped key <crew> it replaces)
 //	  → create/update a per-crew RAGSource crew-<crew>-resumes in the crew namespace
-//	      (collection crew_<ns>_<crew>_resumes), copying the cluster's existing
-//	      vectorStore + embeddingModel config; the RAGSource controller runs the
-//	      indexer (embeds) and stands up the query service automatically
+//	      copying the cluster's existing embeddingModel; the RAGSource controller
+//	      provisions the namespace's vector store schema, runs the indexer
+//	      (embeds) and stands up the query service automatically
 //	  → buildEnvVars injects KUBEMOOT_RESUME_SEARCH_ENDPOINT on the coordinator
 //
 // Change detection anchors on the RAGSource's NatsKV.ContentHash: re-embedding
 // happens only when an agent's resume changes, so resumes are ready before the
 // first discussion and never perturb run timing. Per-crew collections keep
-// crews isolated; the RAGSource is owner-referenced to the coordinator so it is
+// crews isolated (each RAGSource has its own collection in the namespace's
+// schema); the RAGSource is owner-referenced to the coordinator so it is
 // garbage-collected with the crew.
 package controller
 
@@ -94,11 +95,11 @@ func (r *AgentReconciler) syncCrewResumes(ctx context.Context, coordinator *kube
 		return
 	}
 
-	vectorStore, embeddingModelRef, ok := r.resumeVectorStore(ctx, coordinator, crewName)
+	embeddingModelRef, ok := r.resumeEmbeddingModel(ctx, coordinator, crewName)
 	if !ok {
 		return
 	}
-	desiredSpec := buildResumeRAGSourceSpec(scope, newHash, vectorStore, embeddingModelRef)
+	desiredSpec := buildResumeRAGSourceSpec(scope, newHash, embeddingModelRef)
 	if r.createOrUpdateResumeRAGSource(ctx, coordinator, ragSourceName, crewName, desiredSpec) {
 		log.Info("Resume RAGSource synced", "crew", crewName, "agents", len(resumes), "hash", newHash[:12])
 	}
@@ -128,11 +129,10 @@ func resumeSearchEndpoint(engine kubemootv1alpha1.QueryServiceEngine, agent *kub
 }
 
 // resumesUnchanged reports whether the resume RAGSource already carries hash and
-// reads the crew's scoped key into its scoped collection, and the record itself
-// is in the bucket. A RAGSource with the same content under an old key or
-// collection still needs its spec rewritten; a spec whose record is gone (a
-// recreated bucket, a renamed namespace) needs the record republished, which
-// the spec hash alone cannot show.
+// reads the crew's scoped key, and the record itself is in the bucket. A
+// RAGSource with the same content under an old key still needs its spec
+// rewritten; a spec whose record is gone (a recreated bucket, a renamed
+// namespace) needs the record republished, which the spec hash alone cannot show.
 func (r *AgentReconciler) resumesUnchanged(ctx context.Context, namespace, ragSourceName, hash string, scope crewscope.Scope) bool {
 	existing := &kubemootv1alpha1.RAGSource{}
 	if err := r.Get(ctx, types.NamespacedName{Name: ragSourceName, Namespace: namespace}, existing); err != nil {
@@ -159,44 +159,24 @@ func resumeRecordPresent(kv resumeKVReader, scope crewscope.Scope) bool {
 }
 
 // resumeSpecCurrent reports whether a resume RAGSource spec already matches the
-// content hash, the scoped KV key, and the scoped collection.
+// content hash and the scoped KV key.
 func resumeSpecCurrent(spec kubemootv1alpha1.RAGSourceSpec, hash string, scope crewscope.Scope) bool {
 	kv := spec.Source.NatsKV
-	return kv != nil && kv.ContentHash == hash && kv.Key == scope.ResumeKey() &&
-		spec.VectorStore.Collection == scope.ResumeCollection()
+	return kv != nil && kv.ContentHash == hash && kv.Key == scope.ResumeKey()
 }
 
-// resumeVectorStore finds the vectorStore and embedding model the resume
-// RAGSource copies and makes sure the vectorStore secret is present in the crew
-// namespace. It reports false when the RAGSource cannot be created yet.
-func (r *AgentReconciler) resumeVectorStore(ctx context.Context, coordinator *kubemootv1alpha1.Agent, crewName string) (*kubemootv1alpha1.VectorStoreConfig, string, bool) {
-	log := logf.FromContext(ctx)
-	vectorStore, embeddingModelRef, sourceNamespace := r.discoverRAGSourceDefaults(ctx, coordinator.Namespace)
-	if vectorStore == nil {
-		// Surfaced at Info (not debug): the resume pipeline cannot engage without a
-		// vectorStore to copy, so this is an actionable "feature off" signal, not noise.
-		log.Info("Resume RAGSource not created: no existing RAGSource found to copy vectorStore/embeddingModel config from", "crew", crewName)
-		return nil, "", false
+// resumeEmbeddingModel finds the embedding model the resume RAGSource copies. It
+// reports false when the RAGSource cannot be created yet.
+func (r *AgentReconciler) resumeEmbeddingModel(ctx context.Context, coordinator *kubemootv1alpha1.Agent, crewName string) (string, bool) {
+	embeddingModelRef := r.discoverEmbeddingModelRef(ctx, coordinator.Namespace)
+	if embeddingModelRef == "" {
+		// Surfaced at Info (not debug): the resume pipeline cannot engage without an
+		// embedding model to copy, so this is an actionable "feature off" signal, not noise.
+		log := logf.FromContext(ctx)
+		log.Info("Resume RAGSource not created: no existing RAGSource found to copy the embeddingModel from", "crew", crewName)
+		return "", false
 	}
-	if vectorStore.SecretRef == "" {
-		return vectorStore, embeddingModelRef, true
-	}
-	// Replicate the vectorStore secret into the crew namespace from the source
-	// RAGSource's namespace if it isn't already here.
-	if sourceNamespace != coordinator.Namespace && !secretExists(ctx, r.Client, vectorStore.SecretRef, coordinator.Namespace) {
-		replicateSecretFrom(ctx, r.Client, vectorStore.SecretRef, sourceNamespace, coordinator.Namespace)
-	}
-	// Gate RAGSource creation on the secret actually being present. Otherwise the
-	// resume indexer/query pods come up into CreateContainerConfigError and the
-	// resume collection never indexes (selection silently falls back to broadcast).
-	// A later reconcile — or the namespace controller's own secret replication —
-	// lands the secret; we create the RAGSource on that retry.
-	if !secretExists(ctx, r.Client, vectorStore.SecretRef, coordinator.Namespace) {
-		log.Info("Resume RAGSource deferred: vectorStore secret not yet present in crew namespace; will retry",
-			"crew", crewName, "secret", vectorStore.SecretRef, "namespace", coordinator.Namespace)
-		return nil, "", false
-	}
-	return vectorStore, embeddingModelRef, true
+	return embeddingModelRef, true
 }
 
 // compileCrewResumes lists the crew's tooler agents and builds one resume
@@ -340,14 +320,12 @@ func (r *AgentReconciler) listCrewSkills(ctx context.Context, coordinator *kubem
 	return skills
 }
 
-// discoverRAGSourceDefaults copies vectorStore + embeddingModel config from an
-// existing non-resume RAGSource so the resume RAGSource embeds with the same
-// store the cluster already uses. Tries the coordinator's namespace first, then
-// each namespace Secrets may be replicated from (the operator's own plus the
-// configured allowlist), since a crew namespace often has no RAGSources of its own.
-// Other namespaces are never searched: their vectorStore secret could not be copied
-// in. Returns the config plus the namespace it came from (for secret replication).
-func (r *AgentReconciler) discoverRAGSourceDefaults(ctx context.Context, namespace string) (*kubemootv1alpha1.VectorStoreConfig, string, string) {
+// discoverEmbeddingModelRef copies the embeddingModel from an existing non-resume
+// RAGSource so the resume RAGSource embeds with the same model the cluster already
+// uses. Tries the coordinator's namespace first, then each namespace Secrets may be
+// replicated from (the operator's own plus the configured allowlist), since a crew
+// namespace often has no RAGSources of its own. Other namespaces are never searched.
+func (r *AgentReconciler) discoverEmbeddingModelRef(ctx context.Context, namespace string) string {
 	searchOrder := []string{namespace}
 	for _, ns := range allowedSecretSourceNamespaces() {
 		if ns != namespace {
@@ -364,19 +342,18 @@ func (r *AgentReconciler) discoverRAGSourceDefaults(ctx context.Context, namespa
 			if rag.Spec.Source.Type == kubemootv1alpha1.RAGSourceTypeNatsKV {
 				continue // skip resume sources themselves
 			}
-			if rag.Spec.VectorStore.Endpoint != "" && rag.Spec.EmbeddingModelRef != "" {
-				return rag.Spec.VectorStore.DeepCopy(), rag.Spec.EmbeddingModelRef, rag.Namespace
+			if rag.Spec.EmbeddingModelRef != "" {
+				return rag.Spec.EmbeddingModelRef
 			}
 		}
 	}
-	return nil, "", ""
+	return ""
 }
 
 // buildResumeRAGSourceSpec builds the per-crew resume RAGSource spec: a nats-kv
 // source (the bucket/key written above, carrying the content hash) feeding the
-// crew's namespaced collection via the discovered vectorStore + embeddingModel.
-func buildResumeRAGSourceSpec(scope crewscope.Scope, contentHash string, vectorStore *kubemootv1alpha1.VectorStoreConfig,
-	embeddingModelRef string) kubemootv1alpha1.RAGSourceSpec {
+// crew's own RAGSource via the discovered embeddingModel.
+func buildResumeRAGSourceSpec(scope crewscope.Scope, contentHash string, embeddingModelRef string) kubemootv1alpha1.RAGSourceSpec {
 	return kubemootv1alpha1.RAGSourceSpec{
 		Source: kubemootv1alpha1.SourceConfig{
 			Type: kubemootv1alpha1.RAGSourceTypeNatsKV,
@@ -385,13 +362,6 @@ func buildResumeRAGSourceSpec(scope crewscope.Scope, contentHash string, vectorS
 				Key:         scope.ResumeKey(),
 				ContentHash: contentHash,
 			},
-		},
-		VectorStore: kubemootv1alpha1.VectorStoreConfig{
-			Type:       vectorStore.Type,
-			Endpoint:   vectorStore.Endpoint,
-			SecretRef:  vectorStore.SecretRef,
-			Collection: scope.ResumeCollection(),
-			Dimensions: vectorStore.Dimensions,
 		},
 		EmbeddingModelRef: embeddingModelRef,
 		// One vector per resume: a resume must stay a single chunk so a top-K

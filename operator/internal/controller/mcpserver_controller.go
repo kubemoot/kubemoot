@@ -1056,14 +1056,13 @@ func buildMCPServerEndpoint(mcpServer *kubemootv1alpha1.MCPServer) string {
 }
 
 // ensureToolIndexed creates or updates a RAGSource for indexing tools from this MCPServer.
-// Requires a vector store endpoint to be configured in KubemootConfig — skips when not set.
+// Requires the installation's vector store (KubemootConfig spec.vectorStore); skips when not set.
 func (r *MCPServerReconciler) ensureToolIndexed(ctx context.Context, mcpServer *kubemootv1alpha1.MCPServer) error {
 	log := logf.FromContext(ctx)
 
-	// Skip tool indexing when no vector store endpoint is configured
-	vectorStoreEndpoint := r.ConfigCache.GetVectorStoreEndpoint()
-	if vectorStoreEndpoint == "" {
-		log.V(1).Info("Skipping tool indexing: no vectorStoreEndpoint configured in KubemootConfig", "mcpServer", mcpServer.Name)
+	// Skip tool indexing when the installation has no vector store
+	if r.ConfigCache.GetVectorStore() == nil {
+		log.V(1).Info("Skipping tool indexing: no vectorStore configured in KubemootConfig", "mcpServer", mcpServer.Name)
 		return nil
 	}
 
@@ -1105,11 +1104,6 @@ func (r *MCPServerReconciler) ensureToolIndexed(ctx context.Context, mcpServer *
 					URL:  endpoint,
 					Type: "custom",
 				},
-			},
-			VectorStore: kubemootv1alpha1.VectorStoreConfig{
-				Type:       kubemootv1alpha1.VectorStorePgvector,
-				Endpoint:   vectorStoreEndpoint,
-				Collection: "mcp_tools",
 			},
 			EmbeddingModelRef: r.ConfigCache.GetEmbeddingModel(),
 		},

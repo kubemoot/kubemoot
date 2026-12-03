@@ -31,8 +31,8 @@
 				<span class="value type-badge">{source.spec.source.type}</span>
 			</div>
 			<div class="row">
-				<span class="label">Vector Store</span>
-				<span class="value">{source.spec.vectorStore.type}</span>
+				<span class="label">Collection</span>
+				<span class="value">{source.status?.index?.collection ?? '-'}</span>
 			</div>
 			{#if source.status?.indexStatus?.documentCount !== undefined}
 				<div class="row">

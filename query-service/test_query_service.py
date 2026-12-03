@@ -4,6 +4,7 @@ embedding service replaced by mocks."""
 import asyncio
 import importlib.util
 import json
+import os
 import unittest
 from pathlib import Path
 from typing import ClassVar
@@ -557,3 +558,27 @@ class SimilarityQueryTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SchemaTest(unittest.TestCase):
+    """The namespace's schema confines the connection; it never reaches the SQL as text."""
+
+    def test_the_connection_is_confined_to_the_namespace_schema(self):
+        with mock.patch.dict("os.environ", {"KUBEMOOT_DB_SCHEMA": "kubemoot_team_a"}):
+            config = qs.get_db_config()
+        self.assertEqual(config["options"], "-c search_path=kubemoot_team_a,public")
+
+    def test_the_sslmode_of_the_store_reaches_the_connection(self):
+        with mock.patch.dict("os.environ", {"KUBEMOOT_DB_SSLMODE": "require"}):
+            self.assertEqual(qs.get_db_config()["sslmode"], "require")
+
+    def test_without_a_schema_the_roles_own_search_path_applies(self):
+        with mock.patch.dict("os.environ"):
+            os.environ.pop("KUBEMOOT_DB_SCHEMA", None)
+            self.assertNotIn("options", qs.get_db_config())
+
+    def test_a_schema_that_is_not_an_identifier_is_refused(self):
+        for bad in ['a"; DROP SCHEMA x', "Has-Dash", "a b", "1x"]:
+            with mock.patch.dict("os.environ", {"KUBEMOOT_DB_SCHEMA": bad}):
+                with self.assertRaises(ValueError):
+                    qs.get_db_config()

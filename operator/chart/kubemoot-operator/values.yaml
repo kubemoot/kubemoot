@@ -775,6 +775,17 @@ mootStore:
 kubemootConfig:
   # Whether to create the default KubemootConfig singleton
   create: true
+  # The installation's vector store: one PostgreSQL with the pgvector extension, which you
+  # bring (this chart does not install one). The operator gives every namespace that has
+  # RAGSources its own schema and role in it and writes that role's Secret in the namespace;
+  # a crew never names a store. Leave it unset and RAGSources wait for one.
+  # vectorStore:
+  #   endpoint: postgres.databases.svc:5432/vectors   # host[:port][/database], no credentials
+  #   sslMode: require   # disable | require (default) | verify-ca | verify-full
+  #   adminSecretRef:                                  # keys: username, password
+  #     name: vectorstore-admin
+  #     namespace: kubemoot-system                     # defaults to the operator's namespace
+  vectorStore: {}
   # The factor every test time gate is multiplied by, a decimal string such as "2". The
   # gates are written for a reference platform (a 24 GB and a 32 GB consumer accelerator);
   # set it above 1 on a cluster with less accelerator capacity, below 1 on one with more.
@@ -814,7 +825,6 @@ kubemootConfig:
     doclingServe: quay.io/docling-project/docling-serve-cpu:latest
   # Default configurations
   defaults:
-    vectorStoreType: pgvector
     embeddingModel: nomic-embed
     # RuntimeClass for the pods of every Agent, for example gvisor (see docs/concepts/isolation.md).
     # Empty: agent pods set no runtimeClassName. An Agent's spec.deployment.runtimeClassName wins.

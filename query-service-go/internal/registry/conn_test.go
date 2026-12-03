@@ -13,11 +13,11 @@ func TestResolveConnForms(t *testing.T) {
 		endpoint string
 		want     Conn
 	}{
-		{"postgresql://u:p%40ss@db.example:6543/vecs", Conn{exampleHost, 6543, "vecs", "u", "p@ss"}},
-		{"postgres://db.example", Conn{exampleHost, 5432, defaultDBName, "postgres", ""}},
-		{exampleHost + ":5433", Conn{exampleHost, 5433, envDB, envUser, envPass}},
-		{exampleHost + ":5433/other", Conn{exampleHost, 5433, "other", envUser, envPass}},
-		{exampleHost, Conn{exampleHost, 5432, envDB, envUser, envPass}},
+		{"postgresql://u:p%40ss@db.example:6543/vecs", Conn{exampleHost, 6543, "vecs", "u", "p@ss", "", ""}},
+		{"postgres://db.example", Conn{exampleHost, 5432, defaultDBName, "postgres", "", "", ""}},
+		{exampleHost + ":5433", Conn{exampleHost, 5433, envDB, envUser, envPass, "", ""}},
+		{exampleHost + ":5433/other", Conn{exampleHost, 5433, "other", envUser, envPass, "", ""}},
+		{exampleHost, Conn{exampleHost, 5432, envDB, envUser, envPass, "", ""}},
 	}
 	for _, c := range cases {
 		got, err := ResolveConn(VectorStore{Endpoint: c.endpoint}, env)
@@ -29,7 +29,7 @@ func TestResolveConnForms(t *testing.T) {
 
 func TestResolveConnDefaultsWithoutEnv(t *testing.T) {
 	got, err := ResolveConn(VectorStore{Endpoint: "db"}, Env{})
-	want := Conn{"db", 5432, defaultDBName, "postgres", ""}
+	want := Conn{"db", 5432, defaultDBName, "postgres", "", "", ""}
 	if err != nil || got != want {
 		t.Fatalf("got %+v, %v", got, err)
 	}
@@ -83,5 +83,27 @@ func TestAConnectionNeverMarshalsItsPassword(t *testing.T) {
 	b, err := json.Marshal(Conn{Host: "h", Password: "hunter2"})
 	if err != nil || strings.Contains(string(b), "hunter2") {
 		t.Fatalf("%s %v", b, err)
+	}
+}
+
+func TestSchemaOfTheSourceReachesTheConnection(t *testing.T) {
+	got, err := ResolveConn(VectorStore{Endpoint: "db:5432/vectors", Schema: "kubemoot_team_a"}, Env{})
+	if err != nil || got.Schema != "kubemoot_team_a" {
+		t.Fatalf("got %+v, %v", got, err)
+	}
+	other, _ := ResolveConn(VectorStore{Endpoint: "db:5432/vectors", Schema: "kubemoot_team_b"}, Env{})
+	if got == other {
+		t.Error("two namespaces' schemas share one connection key, so one pool would serve both")
+	}
+}
+
+func TestSSLModeReachesTheConnectionURL(t *testing.T) {
+	got, err := ResolveConn(VectorStore{Endpoint: "db:5432/vectors", SSLMode: "require"}, Env{})
+	if err != nil || !strings.HasSuffix(got.URL(), "/vectors?sslmode=require") {
+		t.Fatalf("got %q, %v", got.URL(), err)
+	}
+	plain, _ := ResolveConn(VectorStore{Endpoint: "db:5432/vectors"}, Env{})
+	if strings.Contains(plain.URL(), "sslmode") {
+		t.Errorf("a source with no sslMode forces one: %s", plain.URL())
 	}
 }

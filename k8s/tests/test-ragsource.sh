@@ -124,12 +124,6 @@ spec:
       paths:
         - "content/en/docs/concepts/*.md"
 
-  vectorStore:
-    type: pgvector
-    endpoint: postgres://mock:5432/vectors
-    collection: test_docs
-    dimensions: 768
-    distanceMetric: cosine
 
   embeddingModelRef: $EMBEDDING_MODEL_NAME
 
@@ -218,10 +212,10 @@ if [ -n "$POD_NAME" ]; then
         log_fail "Job missing KUBEMOOT_SOURCE_TYPE env"
     fi
 
-    if echo "$ENV_VARS" | grep -q "KUBEMOOT_VECTORSTORE_TYPE"; then
-        log_ok "Job has KUBEMOOT_VECTORSTORE_TYPE env"
+    if echo "$ENV_VARS" | grep -q "KUBEMOOT_VECTORSTORE_SCHEMA"; then
+        log_ok "Job has KUBEMOOT_VECTORSTORE_SCHEMA env"
     else
-        log_fail "Job missing KUBEMOOT_VECTORSTORE_TYPE env"
+        log_fail "Job missing KUBEMOOT_VECTORSTORE_SCHEMA env"
     fi
 
     if echo "$ENV_VARS" | grep -q "KUBEMOOT_GIT_URL"; then

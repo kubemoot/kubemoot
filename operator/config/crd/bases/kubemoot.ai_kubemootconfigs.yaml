@@ -302,22 +302,6 @@ spec:
                         - bin-pack
                         type: string
                     type: object
-                  vectorStoreEndpoint:
-                    description: |-
-                      VectorStoreEndpoint is the default vector store endpoint for tool indexing
-                      When empty, automatic tool indexing on MCPServers is disabled
-                      Example: "homelab-pilot-db.homelab-pilot:5432/homelab_pilot"
-                    type: string
-                  vectorStoreType:
-                    default: pgvector
-                    description: VectorStoreType is the default vector store type
-                      (pgvector, qdrant, milvus, chroma)
-                    enum:
-                    - pgvector
-                    - qdrant
-                    - milvus
-                    - chroma
-                    type: string
                 type: object
               fitness:
                 description: Fitness holds the cluster-wide defaults of fitness runs.
@@ -480,6 +464,56 @@ spec:
                 maximum: 100000
                 minimum: 1
                 type: integer
+              vectorStore:
+                description: |-
+                  VectorStore is the installation's vector store: one PostgreSQL with the pgvector
+                  extension, which you bring. The operator gives every namespace that has RAGSources
+                  or a gateway tool index its own schema and role in it and writes that role's Secret
+                  in the namespace. A crew never names a store. Without it, RAGSources wait and tool
+                  indexing is off.
+                properties:
+                  adminSecretRef:
+                    description: |-
+                      AdminSecretRef names the Secret that holds the administrator login the operator
+                      provisions schemas and roles with: keys username and password. Only the operator
+                      reads it; crew namespaces get a role of their own. The namespace defaults to the
+                      operator's.
+                    properties:
+                      name:
+                        description: name is unique within a namespace to reference
+                          a secret resource.
+                        type: string
+                      namespace:
+                        description: namespace defines the space within which the
+                          secret name must be unique.
+                        type: string
+                    type: object
+                    x-kubernetes-map-type: atomic
+                  endpoint:
+                    description: |-
+                      Endpoint is host[:port][/database] of the PostgreSQL server, as the operator and
+                      the pods in crew namespaces reach it (the port defaults to 5432, the database to
+                      "vectors"). It holds no credentials.
+                    minLength: 1
+                    type: string
+                  sslMode:
+                    default: require
+                    description: |-
+                      SSLMode is the PostgreSQL sslmode every Kubemoot connection to the store uses, the
+                      operator's as administrator and the pods' as their namespace's role. The default,
+                      require, never sends a password over a plain connection; set disable only for a
+                      store on a network you trust, and verify-full when the store's certificate is
+                      signed by a CA the pods trust.
+                    enum:
+                    - disable
+                    - require
+                    - verify-ca
+                    - verify-full
+                    type: string
+                required:
+                - adminSecretRef
+                - endpoint
+                type: object
               workspace:
                 description: Workspace configures the discussion workspace cluster-wide.
                 properties:

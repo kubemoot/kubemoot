@@ -42,7 +42,6 @@ func toolIndexGateway(ref, model string) *kubemootv1alpha1.MCPGateway {
 				Sources: []kubemootv1alpha1.MCPRegistrySource{{Name: "reg", URL: "https://registry.test", Type: "mcp-run"}},
 			},
 			ToolIndex: &kubemootv1alpha1.ToolIndexConfig{
-				VectorStore:       kubemootv1alpha1.GatewayVectorStoreConfig{Host: "pg", Port: 5432, Database: "toolsdb", SecretRef: "pg"},
 				EmbeddingModelRef: ref,
 				EmbeddingModel:    kubemootv1alpha1.GatewayEmbeddingModelConfig{Model: model},
 			},

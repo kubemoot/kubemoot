@@ -135,7 +135,7 @@ func TestCompileCrewResumes(t *testing.T) {
 	}
 }
 
-// TestDiscoverRAGSourceDefaults copies vectorStore + embeddingModel config from a
+// TestDiscoverRAGSourceDefaults copies the embeddingModel from a
 // real (non-resume) RAGSource and skips nats-kv resume sources.
 func TestDiscoverRAGSourceDefaults(t *testing.T) {
 	scheme := resumeScheme(t)
@@ -143,7 +143,6 @@ func TestDiscoverRAGSourceDefaults(t *testing.T) {
 		ObjectMeta: metav1.ObjectMeta{Name: "k8s-docs", Namespace: testCrewNamespace},
 		Spec: kubemootv1alpha1.RAGSourceSpec{
 			Source:            kubemootv1alpha1.SourceConfig{Type: kubemootv1alpha1.RAGSourceTypeGit},
-			VectorStore:       kubemootv1alpha1.VectorStoreConfig{Type: "pgvector", Endpoint: "postgres://pg:5432", Dimensions: 384},
 			EmbeddingModelRef: testNomicEmbed,
 		},
 	}
@@ -151,22 +150,17 @@ func TestDiscoverRAGSourceDefaults(t *testing.T) {
 		ObjectMeta: metav1.ObjectMeta{Name: "crew-other-resumes", Namespace: testCrewNamespace},
 		Spec: kubemootv1alpha1.RAGSourceSpec{
 			Source:            kubemootv1alpha1.SourceConfig{Type: kubemootv1alpha1.RAGSourceTypeNatsKV},
-			VectorStore:       kubemootv1alpha1.VectorStoreConfig{Type: "pgvector", Endpoint: "should-be-skipped", Dimensions: 384},
-			EmbeddingModelRef: testNomicEmbed,
+			EmbeddingModelRef: "should-be-skipped",
 		},
 	}
 	cli := fake.NewClientBuilder().WithScheme(scheme).WithObjects(gitRag, natsRag).Build()
 	r := &AgentReconciler{Client: cli}
 
-	vs, embRef, ns := r.discoverRAGSourceDefaults(context.Background(), testCrewNamespace)
-	if vs == nil {
-		t.Fatal("expected a vectorStore from the git RAGSource, got nil")
+	if embRef := r.discoverEmbeddingModelRef(context.Background(), testCrewNamespace); embRef != testNomicEmbed {
+		t.Errorf("embRef = %q, want nomic-embed from the git source (nats-kv must be skipped)", embRef)
 	}
-	if vs.Endpoint != "postgres://pg:5432" {
-		t.Errorf("endpoint = %q, want the git source's (nats-kv must be skipped)", vs.Endpoint)
-	}
-	if embRef != testNomicEmbed || ns != testCrewNamespace {
-		t.Errorf("embRef/ns = %q/%q, want nomic-embed/crew-x", embRef, ns)
+	if embRef := (&AgentReconciler{Client: fake.NewClientBuilder().WithScheme(scheme).Build()}).discoverEmbeddingModelRef(context.Background(), testCrewNamespace); embRef != "" {
+		t.Errorf("embRef = %q with no RAGSource, want none", embRef)
 	}
 }
 
@@ -204,5 +198,26 @@ func TestBuildAgentResume_CarriesTheDeclaredWork(t *testing.T) {
 	bare := mkResumeAgent(testCrewNamespace, "x", testCrewName, "", nil)
 	if got := buildAgentResume(bare).Work; got != "" {
 		t.Errorf("an agent that declares no work has none in its resume, got %q", got)
+	}
+}
+
+func TestResumeEmbeddingModelIsNotFoundWithoutARAGSourceToCopyFrom(t *testing.T) {
+	scheme := resumeScheme(t)
+	r := &AgentReconciler{Client: fake.NewClientBuilder().WithScheme(scheme).Build()}
+	coord := &kubemootv1alpha1.Agent{ObjectMeta: metav1.ObjectMeta{Name: "c", Namespace: testCrewNamespace}}
+
+	if ref, ok := r.resumeEmbeddingModel(context.Background(), coord, "crew"); ok || ref != "" {
+		t.Errorf("got %q, %v; want none while no RAGSource names an embedding model", ref, ok)
+	}
+
+	rag := &kubemootv1alpha1.RAGSource{
+		ObjectMeta: metav1.ObjectMeta{Name: "resume-source", Namespace: testCrewNamespace},
+		Spec: kubemootv1alpha1.RAGSourceSpec{
+			Source: kubemootv1alpha1.SourceConfig{Type: kubemootv1alpha1.RAGSourceTypeGit}, EmbeddingModelRef: testNomicEmbed,
+		},
+	}
+	r = &AgentReconciler{Client: fake.NewClientBuilder().WithScheme(scheme).WithObjects(rag).Build()}
+	if ref, ok := r.resumeEmbeddingModel(context.Background(), coord, "crew"); !ok || ref != testNomicEmbed {
+		t.Errorf("got %q, %v; want %s", ref, ok, testNomicEmbed)
 	}
 }

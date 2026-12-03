@@ -38,7 +38,6 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/intstr"
-	"k8s.io/utils/ptr"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -69,6 +68,9 @@ type RAGSourceReconciler struct {
 	Scheme      *runtime.Scheme
 	ConfigCache *ConfigCache
 	HTTPClient  *http.Client
+	// VectorStores provisions each namespace's schema, role and Secret in the
+	// installation's vector store. Without it RAGSources wait for one.
+	VectorStores VectorStoreProvider
 }
 
 // +kubebuilder:rbac:groups=kubemoot.ai,resources=ragsources,verbs=get;list;watch;create;update;patch;delete
@@ -80,7 +82,7 @@ type RAGSourceReconciler struct {
 // +kubebuilder:rbac:groups=apps,resources=deployments,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=core,resources=services,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=core,resources=configmaps,verbs=get;list;watch;create;update;patch;delete
-// +kubebuilder:rbac:groups=core,resources=secrets,verbs=get;list;watch
+// +kubebuilder:rbac:groups=core,resources=secrets,verbs=get;list;watch;create;update;patch
 // +kubebuilder:rbac:groups=core,resources=pods,verbs=get;list;watch
 
 // Reconcile handles RAGSource reconciliation
@@ -120,6 +122,10 @@ func (r *RAGSourceReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 
 	if msg := r.invalidScheduleMessage(ragSource); msg != "" {
 		return r.updateStatus(ctx, ragSource, "Error", false, msg)
+	}
+
+	if err := ensureVectorStore(ctx, r.VectorStores, ragSource.Namespace); err != nil {
+		return r.updateStatus(ctx, ragSource, "Pending", false, fmt.Sprintf("Waiting for the vector store: %v", err))
 	}
 
 	r.reconcileQueryService(ctx, ragSource, embeddingModel)
@@ -762,7 +768,6 @@ func (r *RAGSourceReconciler) buildIndexerEnv(ragSource *kubemootv1alpha1.RAGSou
 	env := r.buildIndexerCoreEnv(ragSource, embeddingModel)
 	env = append(env, buildSourceTypeEnv(ragSource)...)
 	env = append(env, buildChunkingEnv(ragSource)...)
-	env = append(env, buildVectorStoreSecretEnv(ragSource)...)
 	env = append(env, buildSourceSecretEnv(ragSource)...)
 	return env
 }
@@ -770,14 +775,11 @@ func (r *RAGSourceReconciler) buildIndexerEnv(ragSource *kubemootv1alpha1.RAGSou
 // buildIndexerCoreEnv builds common env vars: source type, vector store, embedding, checksum, force-reindex.
 func (r *RAGSourceReconciler) buildIndexerCoreEnv(ragSource *kubemootv1alpha1.RAGSource, embeddingModel *kubemootv1alpha1.EmbeddingModel) []corev1.EnvVar {
 	target := jobTarget(ragSource, embeddingModel)
-	env := []corev1.EnvVar{
-		{Name: "KUBEMOOT_SOURCE_TYPE", Value: string(ragSource.Spec.Source.Type)},
-		{Name: envVectorstoreType, Value: string(ragSource.Spec.VectorStore.Type)},
-		{Name: envVectorstoreEndpoint, Value: r.buildJDBCUrl(ragSource.Spec.VectorStore.Endpoint)},
-		{Name: envVectorstoreCollection, Value: target.Collection},
-		{Name: envVectorstoreDimensions, Value: fmt.Sprintf("%d", target.Dimensions)},
-		{Name: "KUBEMOOT_EMBEDDING_MODEL", Value: target.Model},
-	}
+	env := append([]corev1.EnvVar{{Name: "KUBEMOOT_SOURCE_TYPE", Value: string(ragSource.Spec.Source.Type)}}, storeEnv(indexerStoreEnv)...)
+	env = append(env,
+		corev1.EnvVar{Name: envVectorstoreCollection, Value: target.Collection},
+		corev1.EnvVar{Name: envVectorstoreDimensions, Value: fmt.Sprintf("%d", target.Dimensions)},
+		corev1.EnvVar{Name: "KUBEMOOT_EMBEDDING_MODEL", Value: target.Model})
 
 	// A new collection is empty, so it is always indexed in full.
 	building := rebuilding(ragSource)
@@ -992,38 +994,6 @@ func buildChunkingEnv(ragSource *kubemootv1alpha1.RAGSource) []corev1.EnvVar {
 	return []corev1.EnvVar{
 		{Name: "KUBEMOOT_CHUNK_SIZE", Value: fmt.Sprintf("%d", ragSource.Spec.Chunking.ChunkSize)},
 		{Name: "KUBEMOOT_CHUNK_OVERLAP", Value: fmt.Sprintf("%d", ragSource.Spec.Chunking.ChunkOverlap)},
-	}
-}
-
-// buildVectorStoreSecretEnv builds env vars for vector store credentials.
-func buildVectorStoreSecretEnv(ragSource *kubemootv1alpha1.RAGSource) []corev1.EnvVar {
-	if ragSource.Spec.VectorStore.SecretRef == "" {
-		return nil
-	}
-	return []corev1.EnvVar{
-		{
-			Name: "KUBEMOOT_VECTORSTORE_USER",
-			ValueFrom: &corev1.EnvVarSource{
-				SecretKeyRef: &corev1.SecretKeySelector{
-					LocalObjectReference: corev1.LocalObjectReference{
-						Name: ragSource.Spec.VectorStore.SecretRef,
-					},
-					Key:      secretKeyUsername,
-					Optional: ptr.To(true),
-				},
-			},
-		},
-		{
-			Name: "KUBEMOOT_VECTORSTORE_PASSWORD",
-			ValueFrom: &corev1.EnvVarSource{
-				SecretKeyRef: &corev1.SecretKeySelector{
-					LocalObjectReference: corev1.LocalObjectReference{
-						Name: ragSource.Spec.VectorStore.SecretRef,
-					},
-					Key: secretKeyPassword,
-				},
-			},
-		},
 	}
 }
 
@@ -1547,17 +1517,11 @@ func (r *RAGSourceReconciler) buildQueryServiceDeployment(ragSource *kubemootv1a
 		// New-style variables (preferred)
 		{Name: "KUBEMOOT_RAGSOURCE_NAME", Value: ragSource.Name},
 		{Name: "KUBEMOOT_RAGSOURCE_NAMESPACE", Value: ragSource.Namespace},
-		{Name: envVectorstoreType, Value: string(ragSource.Spec.VectorStore.Type)},
-		{Name: envVectorstoreEndpoint, Value: ragSource.Spec.VectorStore.Endpoint},
 		{Name: envVectorstoreCollection, Value: serving.Collection},
 		{Name: envVectorstoreDimensions, Value: fmt.Sprintf("%d", serving.Dimensions)},
 		{Name: "KUBEMOOT_QUERY_PORT", Value: fmt.Sprintf("%d", port)},
 		{Name: "KUBEMOOT_DEFAULT_TOP_K", Value: fmt.Sprintf("%d", topK)},
 		// Legacy variables (for backwards compatibility)
-		{Name: "KUBEMOOT_DB_HOST", Value: r.extractHost(ragSource.Spec.VectorStore.Endpoint)},
-		{Name: "KUBEMOOT_DB_PORT", Value: r.extractPort(ragSource.Spec.VectorStore.Endpoint)},
-		{Name: "KUBEMOOT_DB_NAME", Value: r.extractDBName(ragSource.Spec.VectorStore.Endpoint)},
-		{Name: envDBUser, Value: r.extractUser(ragSource.Spec.VectorStore.Endpoint)},
 		{Name: "KUBEMOOT_COLLECTION", Value: serving.Collection},
 		{Name: "KUBEMOOT_TOP_K", Value: fmt.Sprintf("%d", topK)},
 		{Name: envPort, Value: fmt.Sprintf("%d", port)},
@@ -1571,33 +1535,8 @@ func (r *RAGSourceReconciler) buildQueryServiceDeployment(ragSource *kubemootv1a
 	// Every engine serves the OpenAI-compatible embeddings API.
 	env = append(env, corev1.EnvVar{Name: "KUBEMOOT_EMBEDDING_TYPE", Value: "openai"})
 
-	// Add database credentials from secret
-	if ragSource.Spec.VectorStore.SecretRef != "" {
-		// Override username from secret
-		env = append(env, corev1.EnvVar{
-			Name: envDBUser,
-			ValueFrom: &corev1.EnvVarSource{
-				SecretKeyRef: &corev1.SecretKeySelector{
-					LocalObjectReference: corev1.LocalObjectReference{
-						Name: ragSource.Spec.VectorStore.SecretRef,
-					},
-					Key:      secretKeyUsername,
-					Optional: ptr.To(true), // Fall back to default if not present
-				},
-			},
-		})
-		env = append(env, corev1.EnvVar{
-			Name: "KUBEMOOT_DB_PASSWORD",
-			ValueFrom: &corev1.EnvVarSource{
-				SecretKeyRef: &corev1.SecretKeySelector{
-					LocalObjectReference: corev1.LocalObjectReference{
-						Name: ragSource.Spec.VectorStore.SecretRef,
-					},
-					Key: secretKeyPassword,
-				},
-			},
-		})
-	}
+	// The namespace's login and where its schema is, from the Secret the operator wrote.
+	env = append(env, storeEnv(pythonStoreEnv)...)
 
 	// Default resources
 	resources := corev1.ResourceRequirements{
@@ -1755,93 +1694,4 @@ func (r *RAGSourceReconciler) getQueryServiceTopK(ragSource *kubemootv1alpha1.RA
 		return ragSource.Spec.QueryService.TopK
 	}
 	return 5
-}
-
-// buildJDBCUrl constructs a JDBC URL from a raw endpoint.
-// If the endpoint already starts with "jdbc:", it is returned as-is.
-// Handles postgres:// and postgresql:// URI schemes by converting to jdbc: format.
-// Credentials embedded in postgres:// URIs (user:pass@host) are moved to
-// JDBC query parameters since PostgreSQL JDBC doesn't parse userinfo from URLs.
-func (r *RAGSourceReconciler) buildJDBCUrl(endpoint string) string {
-	if strings.HasPrefix(endpoint, "jdbc:") {
-		return endpoint
-	}
-	// Convert postgres:// or postgresql:// URI to jdbc:postgresql:// format
-	var raw string
-	if strings.HasPrefix(endpoint, "postgres://") {
-		raw = strings.TrimPrefix(endpoint, "postgres://")
-	} else if strings.HasPrefix(endpoint, "postgresql://") {
-		raw = strings.TrimPrefix(endpoint, "postgresql://")
-	} else {
-		return jdbcPostgresPrefix + endpoint
-	}
-
-	// Check for embedded credentials: user:pass@host:port/db
-	if atIdx := strings.Index(raw, "@"); atIdx > 0 {
-		userInfo := raw[:atIdx]
-		hostAndDB := raw[atIdx+1:]
-		parts := strings.SplitN(userInfo, ":", 2)
-		jdbcUrl := jdbcPostgresPrefix + hostAndDB
-		if len(parts) == 2 {
-			jdbcUrl += "?user=" + parts[0] + "&password=" + parts[1]
-		} else {
-			jdbcUrl += "?user=" + parts[0]
-		}
-		return jdbcUrl
-	}
-
-	return jdbcPostgresPrefix + raw
-}
-
-// Endpoint parsing helpers (basic parsing for host:port format)
-func (r *RAGSourceReconciler) extractHost(endpoint string) string {
-	// Handle format: host:port or host:port/dbname
-	if idx := colonIndex(endpoint); idx > 0 {
-		return endpoint[:idx]
-	}
-	return endpoint
-}
-
-func (r *RAGSourceReconciler) extractPort(endpoint string) string {
-	// Handle format: host:port or host:port/dbname
-	start := colonIndex(endpoint)
-	if start < 0 {
-		return "5432"
-	}
-	end := slashIndex(endpoint[start:])
-	if end < 0 {
-		return endpoint[start+1:]
-	}
-	return endpoint[start+1 : start+end]
-}
-
-func (r *RAGSourceReconciler) extractDBName(endpoint string) string {
-	// Handle format: host:port/dbname
-	if idx := slashIndex(endpoint); idx > 0 {
-		return endpoint[idx+1:]
-	}
-	return "vectors"
-}
-
-func (r *RAGSourceReconciler) extractUser(endpoint string) string {
-	// For now, default to postgres - could be extended to parse from endpoint
-	return "clusteragent"
-}
-
-func colonIndex(s string) int {
-	for i, c := range s {
-		if c == ':' {
-			return i
-		}
-	}
-	return -1
-}
-
-func slashIndex(s string) int {
-	for i, c := range s {
-		if c == '/' {
-			return i
-		}
-	}
-	return -1
 }

@@ -26,12 +26,12 @@
 	interface ResumeModel {
 		spec?: {
 			embeddingModelRef?: string;
-			vectorStore?: { collection?: string; collectionName?: string };
 			source?: { natsKV?: { contentHash?: string; bucket?: string; key?: string } };
 		};
 		status?: {
 			phase?: string;
 			queryEndpoint?: string;
+			index?: { collection?: string };
 			indexingStats?: { lastIndexed?: string; duration?: string; documentCount?: number };
 		};
 	}
@@ -185,7 +185,7 @@
 				<h2>Resume Model</h2>
 				{#if resumeModel}
 					<table class="detail-table"><tbody>
-						<tr><th>Collection</th><td class="mono">{resumeModel.spec?.vectorStore?.collection ?? '-'}</td></tr>
+						<tr><th>Collection</th><td class="mono">{resumeModel.status?.index?.collection ?? '-'}</td></tr>
 						<tr><th>Content Hash</th><td class="mono" title={resumeModel.spec?.source?.natsKV?.contentHash ?? ''}>{shortHash(resumeModel.spec?.source?.natsKV?.contentHash)}</td></tr>
 						<tr><th>Last Embedded</th><td>{fmtTimestamp(resumeModel.status?.indexingStats?.lastIndexed)}</td></tr>
 						<tr><th>Phase</th><td>{resumeModel.status?.phase ?? '-'}</td></tr>

@@ -223,3 +223,38 @@ func checkMetadata(t *testing.T, rows []Row) {
 		t.Errorf("metadata %+v", []map[string]any{rows[0].Metadata, rows[1].Metadata, rows[2].Metadata})
 	}
 }
+
+// A source with a schema reads the table in that schema, and a source of another schema
+// does not see it.
+func TestASourceReadsTheTableOfItsOwnSchema(t *testing.T) {
+	f := newFixture(t, uniqueName())
+	ctx := context.Background()
+	schema := fmt.Sprintf("qs_test_%d", time.Now().UnixNano())
+	if _, err := f.pool.Exec(ctx, "CREATE SCHEMA "+schema); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = f.pool.Exec(ctx, "DROP SCHEMA "+schema+" CASCADE") })
+	table := schema + "." + quote(f.entry.Table())
+	if _, err := f.pool.Exec(ctx, "CREATE TABLE "+table+" (id uuid DEFAULT gen_random_uuid() PRIMARY KEY, content text, metadata json, embedding vector(3))"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.pool.Exec(ctx, "INSERT INTO "+table+" (content, embedding) VALUES ('here', '[1,0,0]')"); err != nil {
+		t.Fatal(err)
+	}
+
+	mine := *f.entry
+	mine.Conn.Schema = schema
+	other := *f.entry
+	other.Conn.Schema = "public"
+	s := New()
+	t.Cleanup(s.Close)
+	if err := s.Sync(&registry.Snapshot{Entries: map[string]*registry.Entry{"mine": &mine, "other": &other}}); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := s.Count(ctx, &mine); err != nil || n != 1 {
+		t.Errorf("own schema: count %d, %v, want 1", n, err)
+	}
+	if _, err := s.Count(ctx, &other); !errors.Is(err, ErrNoTable) {
+		t.Errorf("another schema saw the table: %v", err)
+	}
+}

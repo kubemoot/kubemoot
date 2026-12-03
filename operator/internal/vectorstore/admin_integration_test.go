@@ -1,0 +1,176 @@
+/*
+Copyright 2026.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package vectorstore
+
+import (
+	"context"
+	"net/url"
+	"os"
+	"strconv"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+)
+
+// testDatabaseEnv names the administrator's URL of a PostgreSQL with the pgvector
+// extension, for example postgres://postgres:admin@127.0.0.1:5432/vectors. Without it these
+// tests skip; the repository's CI runs a pgvector service container and sets it.
+const testDatabaseEnv = "KUBEMOOT_TEST_DATABASE_URL"
+
+func adminLogin(t *testing.T) Login {
+	t.Helper()
+	raw := os.Getenv(testDatabaseEnv)
+	if raw == "" {
+		t.Skipf("%s is not set", testDatabaseEnv)
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	port, _ := strconv.Atoi(u.Port())
+	pass, _ := u.User.Password()
+	return Login{
+		Endpoint: Endpoint{Host: u.Hostname(), Port: port, Database: u.Path[1:]},
+		Username: u.User.Username(),
+		Password: pass,
+		SSLMode:  "disable", // the test database has no certificate
+	}
+}
+
+func connectAs(t *testing.T, admin Login, role, password string) *pgx.Conn {
+	t.Helper()
+	as := admin
+	as.Username, as.Password = role, password
+	conn, err := pgx.Connect(context.Background(), as.url())
+	if err != nil {
+		t.Fatalf("connect as %s: %v", role, err)
+	}
+	t.Cleanup(func() { _ = conn.Close(context.Background()) })
+	return conn
+}
+
+func dropTenant(t *testing.T, admin Login, tn Tenant) {
+	t.Helper()
+	conn := connectAs(t, admin, admin.Username, admin.Password)
+	ctx := context.Background()
+	_, _ = conn.Exec(ctx, "DROP SCHEMA IF EXISTS "+pgx.Identifier{tn.Schema}.Sanitize()+" CASCADE")
+	_, _ = conn.Exec(ctx, "DROP ROLE IF EXISTS "+pgx.Identifier{tn.Role}.Sanitize())
+}
+
+func uniqueTenant(t *testing.T, ns string) Tenant {
+	t.Helper()
+	name := SchemaName(ns + "-" + strconv.FormatInt(time.Now().UnixNano()%1_000_000, 36))
+	return Tenant{Schema: name, Role: name, Password: "pw-" + name}
+}
+
+func TestEnsureGivesANamespaceItsOwnSchemaAndRole(t *testing.T) {
+	admin := adminLogin(t)
+	a, b := uniqueTenant(t, "team-a"), uniqueTenant(t, "team-b")
+	t.Cleanup(func() { dropTenant(t, admin, a); dropTenant(t, admin, b) })
+	ctx := context.Background()
+	for _, tn := range []Tenant{a, b} {
+		if err := (PGAdmin{}).Ensure(ctx, admin, tn); err != nil {
+			t.Fatalf("Ensure %s: %v", tn.Schema, err)
+		}
+	}
+	ca := connectAs(t, admin, a.Role, a.Password)
+	if _, err := ca.Exec(ctx, "CREATE TABLE data_docs (id int, embedding vector(3))"); err != nil {
+		t.Fatalf("a role cannot create a table with a vector column in its own schema: %v", err)
+	}
+	var schema string
+	if err := ca.QueryRow(ctx, "SELECT table_schema FROM information_schema.tables WHERE table_name = 'data_docs'").Scan(&schema); err != nil || schema != a.Schema {
+		t.Fatalf("the table landed in %q (%v), want the role's schema %q through its search path", schema, err, a.Schema)
+	}
+	if _, err := ca.Exec(ctx, "CREATE TABLE public.shared_channel (id int)"); err == nil {
+		_, _ = ca.Exec(ctx, "DROP TABLE public.shared_channel")
+		t.Fatal("a namespace's role created an object in the public schema every namespace shares")
+	}
+	cb := connectAs(t, admin, b.Role, b.Password)
+	if _, err := cb.Exec(ctx, "SELECT * FROM "+pgx.Identifier{a.Schema, "data_docs"}.Sanitize()); err == nil {
+		t.Fatal("one namespace's role read another namespace's schema")
+	}
+	if _, err := cb.Exec(ctx, "CREATE TABLE "+pgx.Identifier{a.Schema, "stray"}.Sanitize()+" (id int)"); err == nil {
+		t.Fatal("one namespace's role created a table in another namespace's schema")
+	}
+}
+
+func TestEnsureIsRepeatableAndRotatesThePassword(t *testing.T) {
+	admin := adminLogin(t)
+	tn := uniqueTenant(t, "rotate")
+	t.Cleanup(func() { dropTenant(t, admin, tn) })
+	ctx := context.Background()
+	if err := (PGAdmin{}).Ensure(ctx, admin, tn); err != nil {
+		t.Fatal(err)
+	}
+	conn := connectAs(t, admin, tn.Role, tn.Password)
+	if _, err := conn.Exec(ctx, "CREATE TABLE data_keep (id int)"); err != nil {
+		t.Fatal(err)
+	}
+	tn.Password += "-rotated"
+	if err := (PGAdmin{}).Ensure(ctx, admin, tn); err != nil { // not Fresh: the data stays
+		t.Fatalf("second Ensure: %v", err)
+	}
+	again := connectAs(t, admin, tn.Role, tn.Password)
+	var n int
+	if err := again.QueryRow(ctx, "SELECT count(*) FROM data_keep").Scan(&n); err != nil {
+		t.Fatalf("the data did not survive a repeated Ensure: %v", err)
+	}
+}
+
+func TestEnsureReportsAnAdministratorItCannotUse(t *testing.T) {
+	admin := adminLogin(t)
+	admin.Password = "not-the-password"
+	if err := (PGAdmin{}).Ensure(context.Background(), admin, uniqueTenant(t, "bad")); err == nil {
+		t.Fatal("Ensure accepted a wrong administrator password")
+	}
+}
+
+func TestEnsureQuotesHostileNames(t *testing.T) {
+	admin := adminLogin(t)
+	tn := Tenant{Schema: `kubemoot_x"; DROP TABLE y; --`, Role: `kubemoot_x"; DROP TABLE y; --`, Password: `p'w"; --`}
+	t.Cleanup(func() { dropTenant(t, admin, tn) })
+	if err := (PGAdmin{}).Ensure(context.Background(), admin, tn); err != nil {
+		t.Fatalf("a hostile name was not quoted safely: %v", err)
+	}
+	connectAs(t, admin, tn.Role, tn.Password)
+}
+
+// A namespace of a name that was used before starts empty: what the earlier namespace left in
+// the schema is not handed to it.
+func TestAFreshTenantDoesNotInheritALeftOverSchema(t *testing.T) {
+	admin := adminLogin(t)
+	tn := uniqueTenant(t, "reborn")
+	t.Cleanup(func() { dropTenant(t, admin, tn) })
+	ctx := context.Background()
+	if err := (PGAdmin{}).Ensure(ctx, admin, tn); err != nil {
+		t.Fatal(err)
+	}
+	old := connectAs(t, admin, tn.Role, tn.Password)
+	if _, err := old.Exec(ctx, "CREATE TABLE data_old (id int)"); err != nil {
+		t.Fatal(err)
+	}
+
+	tn.Fresh, tn.Password = true, "new-"+tn.Password
+	if err := (PGAdmin{}).Ensure(ctx, admin, tn); err != nil {
+		t.Fatal(err)
+	}
+	conn := connectAs(t, admin, tn.Role, tn.Password)
+	if _, err := conn.Exec(ctx, "SELECT * FROM data_old"); err == nil {
+		t.Fatal("a new namespace of an old name inherited the old namespace's table")
+	}
+}

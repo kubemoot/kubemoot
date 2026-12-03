@@ -1,6 +1,7 @@
 package registry
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -129,3 +130,18 @@ func write(t *testing.T, path, content string) {
 		t.Fatal(err)
 	}
 }
+
+func TestParseRefusesASchemaThatIsNotAnIdentifier(t *testing.T) {
+	for _, schema := range []string{`a"; DROP SCHEMA x`, "Has-Dash", "a b", "1x"} {
+		doc := `{"sources":[{"name":"docs","vectorStore":{"endpoint":"db:5432","schema":` + strconvQuote(schema) + `,"collection":"c","dimensions":3},"embedding":{"endpoint":"http://e","model":"m"}}]}`
+		if _, err := Parse([]byte(doc)); err == nil {
+			t.Errorf("schema %q accepted", schema)
+		}
+	}
+	ok := `{"sources":[{"name":"docs","vectorStore":{"endpoint":"db:5432","schema":"kubemoot_team_a","collection":"c","dimensions":3},"embedding":{"endpoint":"http://e","model":"m"}}]}`
+	if _, err := Parse([]byte(ok)); err != nil {
+		t.Errorf("a valid schema was refused: %v", err)
+	}
+}
+
+func strconvQuote(s string) string { b, _ := json.Marshal(s); return string(b) }

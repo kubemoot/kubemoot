@@ -28,15 +28,6 @@ spec:
         - "content/en/docs/reference/kubectl/**/*.md"
         - "content/en/docs/tasks/**/*.md"
 
-  # Vector store: PostgreSQL with pgvector
-  vectorStore:
-    type: pgvector
-    endpoint: postgres://vectordb.databases:5432/vectors
-    secretRef: vectordb-credentials  # Secret with 'password' key
-    collection: kubectl_docs
-    dimensions: 768
-    distanceMetric: cosine
-
   # Embedding model to use
   embeddingModelRef: nomic-embed
 
