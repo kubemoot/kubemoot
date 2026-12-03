@@ -61,6 +61,12 @@ func (s *Store) Write(ctx context.Context, ref store.ScopeRef, f store.Fact) (st
 	sc := s.scope(ref)
 	var status store.ReceiptStatus
 	err = s.tx(ctx, func(q *db.Queries) error {
+		if gone, err := s.isForgotten(ctx, q, sc, f.ID); err != nil || gone {
+			if gone {
+				status = store.Rejected
+			}
+			return err
+		}
 		var err error
 		if status, err = s.upsert(ctx, q, sc, ref.Scope, f, attrs); err != nil {
 			return err
@@ -72,6 +78,9 @@ func (s *Store) Write(ctx context.Context, ref store.ScopeRef, f store.Fact) (st
 		}
 		return s.recordSource(ctx, q, sc, f)
 	})
+	if status == store.Rejected {
+		return store.RefuseForgotten(), err
+	}
 	return store.Receipt{Status: status}, err
 }
 
@@ -139,11 +148,16 @@ func (s *Store) DeleteFact(ctx context.Context, ref store.ScopeRef, id string) (
 		return false, err
 	}
 	sc := s.scope(ref)
-	tag, err := s.pool.Exec(ctx, "DELETE FROM facts WHERE scope = $1 AND scope_ref = $2 AND id = $3", sc.scope, sc.ref, id)
-	if err != nil {
-		return false, wrap(err)
-	}
-	return tag.RowsAffected() > 0, nil
+	var removed bool
+	err := s.tx(ctx, func(q *db.Queries) error {
+		tag, err := q.DeleteFact(ctx, db.DeleteFactParams{Scope: sc.scope, ScopeRef: sc.ref, ID: id})
+		if err != nil || tag == 0 {
+			return err
+		}
+		removed = true
+		return s.recordForgotten(ctx, q, sc.scope, sc.ref, id)
+	})
+	return removed, err
 }
 
 // PromoteCrew is set-based statements in one transaction. A fact the Moot

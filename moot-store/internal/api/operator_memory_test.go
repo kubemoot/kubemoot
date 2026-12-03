@@ -1,14 +1,19 @@
 package api_test
 
 import (
+	"fmt"
 	"net/http"
 	"testing"
+
+	"github.com/kubemoot/kubemoot/moot-store/internal/store"
 )
 
 const (
-	pathDelete = "/v1/memory/delete"
-	kConv      = "conversationId"
-	kSource    = "source"
+	pathDelete    = "/v1/memory/delete"
+	pathForgotten = "/v1/memory/forgotten"
+	kIDs          = "ids"
+	kConv         = "conversationId"
+	kSource       = "source"
 )
 
 func del(scope map[string]any, id string) map[string]any {
@@ -53,4 +58,31 @@ func TestAnAgentRuntimeStillCannotWriteTheMootsScope(t *testing.T) {
 	f := newFixture(t)
 	f.want(http.StatusForbidden, tokAlpha, pathWrite, map[string]any{kScope: map[string]any{kScope: kMoot},
 		kFact: map[string]any{"id": "m", kText: "planted", kSource: map[string]any{kConv: "c1"}}})
+}
+
+// A fact the administrator deleted stays forgotten: the write of its id is rejected, the operator can ask
+// which ids a scope forgot (an import's dry run), and nothing else may.
+func TestADeletedFactStaysForgottenAndOnlyTheOperatorAsks(t *testing.T) {
+	f := newFixture(t)
+	crewScope := map[string]any{kScope: kCrew, kRef: crewAlpha}
+	body := map[string]any{kScope: crewScope, kFact: map[string]any{
+		"id": "f1", kText: "curated by an administrator about backups", kSource: map[string]any{kConv: "admin-edit"}}}
+	f.want(http.StatusOK, tokOperator, pathWrite, body)
+	f.want(http.StatusOK, tokOperator, pathDelete, del(crewScope, "f1"))
+	if out := f.want(http.StatusOK, tokOperator, pathWrite, body); out["status"] != "rejected" || out["reason"] != "forgotten" {
+		t.Fatalf("a deleted fact is not written again: %v", out)
+	}
+	ask := map[string]any{kScope: crewScope, kIDs: []string{"f1", "f2"}}
+	out := f.want(http.StatusOK, tokOperator, pathForgotten, ask)
+	if got, _ := out["forgotten"].([]any); len(got) != 1 || got[0] != "f1" {
+		t.Fatalf("forgotten = %v", out)
+	}
+	f.want(http.StatusForbidden, tokAlpha, pathForgotten, ask)
+	f.want(http.StatusForbidden, tokGateway, pathForgotten, ask)
+	f.want(http.StatusForbidden, tokOperator, pathForgotten, map[string]any{kScope: person(alice), kIDs: []string{"f1"}})
+	many := make([]string, store.MaxForgottenIDs+1)
+	for i := range many {
+		many[i] = fmt.Sprint("id", i)
+	}
+	f.want(http.StatusBadRequest, tokOperator, pathForgotten, map[string]any{kScope: crewScope, kIDs: many})
 }

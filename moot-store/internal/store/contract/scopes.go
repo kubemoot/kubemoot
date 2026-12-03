@@ -87,8 +87,9 @@ func eraseScopeMoot(t *testing.T, f Factory) {
 	h.wantIDs(h.recall(moot, "backups restores", 10))
 	h.wantIDs(h.recall(crewRef(pilot), "backups", 10), "c")
 	h.wantIDs(h.recall(personRef(alice), "backups", 10), "p")
-	// A fact written again after the erasure is a new fact, and its link still works.
-	h.wantStatus(moot, fact("m1", "the moot keeps a note about backups", "c1", alice), store.Accepted)
+	// The erased id is forgotten and refused. A new fact written after the erasure is new, and its link still works.
+	h.wantRefused(moot, fact("m1", "the moot keeps a note about backups", "c1", alice))
+	h.wantStatus(moot, fact("m3", "the moot keeps a note about backups", "c1", alice), store.Accepted)
 	if rep, err := h.s.EraseConversation(h.ctx, "c1"); err != nil || rep.Facts != 2 {
 		t.Fatalf("the rewritten moot fact and the crew fact still link to c1: %+v %v", rep, err)
 	}

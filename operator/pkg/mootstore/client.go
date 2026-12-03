@@ -167,6 +167,17 @@ func (c *Client) DeleteFact(ctx context.Context, kind, ref, id string) (bool, er
 	return out.Deleted, err
 }
 
+// Forgotten returns the ids, of those asked about, that an erasure removed from the Moot's or a crew's
+// scope. The store keeps a content-free forgotten record of every erased fact and refuses to write it
+// again; this is how an import's dry run learns that, and how a real run reports it before writing.
+func (c *Client) Forgotten(ctx context.Context, kind, ref string, ids []string) ([]string, error) {
+	var out struct {
+		Forgotten []string `json:"forgotten"`
+	}
+	err := c.post(ctx, "/v1/memory/forgotten", map[string]any{keyScope: scope{Scope: kind, Ref: ref}, "ids": ids}, &out)
+	return out.Forgotten, err
+}
+
 // AppendAudit records an action in the store's content-free audit trail: an action name and object ids
 // (never text), by a principal the store keeps only as a keyed hash.
 func (c *Client) AppendAudit(ctx context.Context, principal, action string, objects []string) error {

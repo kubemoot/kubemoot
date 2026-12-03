@@ -125,8 +125,14 @@ DELETE FROM facts m
 WHERE m.scope = 'moot' AND m.scope_ref = '-' AND m.expires_at IS NOT NULL AND m.expires_at <= sqlc.arg('now')
   AND m.id IN (SELECT c.id FROM facts c WHERE c.scope = 'crew' AND c.scope_ref = sqlc.arg('crew'));
 
--- name: DeleteScope :execrows
-DELETE FROM facts WHERE scope = $1 AND scope_ref = $2;
+-- name: DeleteScope :many
+DELETE FROM facts WHERE scope = $1 AND scope_ref = $2 RETURNING id;
+
+-- name: InsertForgotten :exec
+INSERT INTO forgotten (key, at) VALUES ($1, $2) ON CONFLICT (key) DO NOTHING;
+
+-- name: ForgottenKeys :many
+SELECT key FROM forgotten WHERE key = ANY($1::text[]);
 
 -- name: DropSourcesByConversation :many
 DELETE FROM fact_sources WHERE conversation_id = $1 RETURNING scope, scope_ref, fact_id;
@@ -137,7 +143,7 @@ DELETE FROM fact_sources WHERE principal_hash = $1 RETURNING scope, scope_ref, f
 -- name: CountSources :one
 SELECT count(*) FROM fact_sources WHERE scope = $1 AND scope_ref = $2 AND fact_id = $3;
 
--- name: DeleteFact :exec
+-- name: DeleteFact :execrows
 DELETE FROM facts WHERE scope = $1 AND scope_ref = $2 AND id = $3;
 
 -- name: SweepFacts :execrows

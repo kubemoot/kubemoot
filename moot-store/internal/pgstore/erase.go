@@ -11,7 +11,7 @@ import (
 type factRef struct{ scope, ref, id string }
 
 // settle deletes facts left with no source and counts the rest as dropped.
-func settle(ctx context.Context, q *db.Queries, dropped map[factRef]int, rep *store.EraseReport) error {
+func (s *Store) settle(ctx context.Context, q *db.Queries, dropped map[factRef]int, rep *store.EraseReport) error {
 	for f, n := range dropped {
 		left, err := q.CountSources(ctx, db.CountSourcesParams{Scope: f.scope, ScopeRef: f.ref, FactID: f.id})
 		if err != nil {
@@ -21,7 +21,10 @@ func settle(ctx context.Context, q *db.Queries, dropped map[factRef]int, rep *st
 			rep.SourcesDropped += n
 			continue
 		}
-		if err := q.DeleteFact(ctx, db.DeleteFactParams{Scope: f.scope, ScopeRef: f.ref, ID: f.id}); err != nil {
+		if err := s.recordForgotten(ctx, q, f.scope, f.ref, f.id); err != nil {
+			return err
+		}
+		if _, err := q.DeleteFact(ctx, db.DeleteFactParams{Scope: f.scope, ScopeRef: f.ref, ID: f.id}); err != nil {
 			return err
 		}
 		rep.Facts++
@@ -38,7 +41,7 @@ func (s *Store) eraseConversation(ctx context.Context, q *db.Queries, id string,
 	for _, r := range rows {
 		dropped[factRef{r.Scope, r.ScopeRef, r.FactID}]++
 	}
-	if err := settle(ctx, q, dropped, rep); err != nil {
+	if err := s.settle(ctx, q, dropped, rep); err != nil {
 		return err
 	}
 	n, err := q.DeleteConversation(ctx, id)
@@ -83,11 +86,14 @@ func (s *Store) ErasePrincipal(ctx context.Context, principal string) (store.Era
 		if err := s.dropPrincipalSources(ctx, q, h, &rep); err != nil {
 			return err
 		}
-		n, err := q.DeleteScope(ctx, db.DeleteScopeParams{Scope: "person", ScopeRef: h})
+		gone, err := q.DeleteScope(ctx, db.DeleteScopeParams{Scope: "person", ScopeRef: h})
 		if err != nil {
 			return err
 		}
-		rep.Facts += int(n)
+		if err := s.forgetAll(ctx, q, "person", h, gone); err != nil {
+			return err
+		}
+		rep.Facts += len(gone)
 		return s.appendAudit(ctx, q, store.AuditEntry{Principal: principal, Action: "erase.principal"})
 	})
 	return rep, err
@@ -102,7 +108,7 @@ func (s *Store) dropPrincipalSources(ctx context.Context, q *db.Queries, h strin
 	for _, r := range rows {
 		dropped[factRef{r.Scope, r.ScopeRef, r.FactID}]++
 	}
-	return settle(ctx, q, dropped, rep)
+	return s.settle(ctx, q, dropped, rep)
 }
 
 // EraseScope deletes every fact of the scope, in one transaction; the sources go with them.
@@ -114,11 +120,14 @@ func (s *Store) EraseScope(ctx context.Context, ref store.ScopeRef) (store.Erase
 	sc := s.scope(ref)
 	err := s.serializable(ctx, func(q *db.Queries) error {
 		rep = store.EraseReport{}
-		n, err := q.DeleteScope(ctx, db.DeleteScopeParams{Scope: sc.scope, ScopeRef: sc.ref})
+		gone, err := q.DeleteScope(ctx, db.DeleteScopeParams{Scope: sc.scope, ScopeRef: sc.ref})
 		if err != nil {
 			return err
 		}
-		rep.Facts = int(n)
+		if err := s.forgetAll(ctx, q, sc.scope, sc.ref, gone); err != nil {
+			return err
+		}
+		rep.Facts = len(gone)
 		e := store.AuditEntry{Action: "erase.scope", Objects: []string{store.ScopeObject(ref)}}
 		if ref.Scope == store.ScopePerson {
 			e.Principal = ref.Ref

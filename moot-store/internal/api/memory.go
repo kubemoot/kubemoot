@@ -82,6 +82,20 @@ func (h *Handler) memory() {
 			return &deleteResponse{Deleted: ok}, err
 		},
 	})
+	register(h, endpoint[forgottenRequest, forgottenResponse]{
+		path: "/v1/memory/forgotten",
+		authorize: func(wl workload.Workload, r *forgottenRequest) bool {
+			// The operator's dry run of an import asks which ids a scope forgot; never a person's scope.
+			return r.Scope.Scope != string(store.ScopePerson) && allowed(wl, opDelete, crewOf(r.Scope.ref()))
+		},
+		call: func(ctx context.Context, r *forgottenRequest) (*forgottenResponse, error) {
+			if len(r.IDs) > store.MaxForgottenIDs {
+				return nil, store.ErrInvalid
+			}
+			ids, err := s.Forgotten(ctx, r.Scope.ref(), r.IDs)
+			return &forgottenResponse{Forgotten: ids}, err
+		},
+	})
 	register(h, endpoint[exportRequest, exportResponse]{
 		path: "/v1/memory/export",
 		authorize: func(wl workload.Workload, r *exportRequest) bool {

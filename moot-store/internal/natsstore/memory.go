@@ -55,6 +55,11 @@ func (s *Store) Write(ctx context.Context, ref store.ScopeRef, f store.Fact) (st
 		return rc, err
 	}
 	fs := s.scopeOf(ref)
+	if gone, err := s.isForgotten(ctx, fs, f.ID); err != nil {
+		return store.Receipt{}, err
+	} else if gone {
+		return store.RefuseForgotten(), nil
+	}
 	kv, err := s.bucket(ctx, fs)
 	if err != nil {
 		return store.Receipt{}, err
@@ -190,6 +195,9 @@ func (s *Store) DeleteFact(ctx context.Context, ref store.ScopeRef, id string) (
 		return false, nil
 	}
 	if err != nil {
+		return false, err
+	}
+	if err := s.recordForgotten(ctx, fs, rec.ID); err != nil {
 		return false, err
 	}
 	return true, s.removeFact(ctx, kv, fs, key, rec)

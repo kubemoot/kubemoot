@@ -226,7 +226,8 @@ type Hit struct {
 
 // Memory is the facet shaped like an Open Memory Protocol object.
 type Memory interface {
-	// Write applies the data rule, then creates, merges or replaces the fact.
+	// Write applies the data rule, then creates, merges or replaces the fact. A fact the scope forgot
+	// is rejected with ReasonForgotten.
 	// A new fact over the scope's cap evicts the least recently used.
 	Write(ctx context.Context, ref ScopeRef, f Fact) (Receipt, error)
 	// Recall returns up to K facts of one scope, best first. The contract when
@@ -248,9 +249,15 @@ type Memory interface {
 	// another person's, the Moot's or a crew's.
 	Export(ctx context.Context, ref ScopeRef) ([]StoredFact, error)
 	// DeleteFact removes one fact of one scope by id, with its provenance links, and reports whether
-	// there was one. A fact in another scope with the same id is untouched. Nothing is audited here:
-	// the caller records what it did.
+	// there was one; a fact it removes leaves a forgotten record, so its id stays erased. A fact in
+	// another scope with the same id is untouched. Nothing is audited here: the caller records what it did.
 	DeleteFact(ctx context.Context, ref ScopeRef, id string) (bool, error)
+	// Forgotten returns the ids, of those asked about, that an erasure removed from the scope. Every
+	// erasure of a fact (by conversation, by person, by scope, by id) leaves a content-free forgotten
+	// record, and Write refuses a fact whose id the scope has one for, with the reason ReasonForgotten.
+	// Eviction, expiry and promotion are not erasure and leave none. A record holds only a keyed hash of
+	// the scope and the id and the time, is kept as long as the Moot, and is never exported.
+	Forgotten(ctx context.Context, ref ScopeRef, ids []string) ([]string, error)
 	// Unembedded lists up to limit facts stored without a vector, oldest first.
 	// A reindexer embeds them through the model servers and calls SetVector.
 	Unembedded(ctx context.Context, limit int) ([]Pending, error)
