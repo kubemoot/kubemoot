@@ -13,6 +13,7 @@ import (
 	"github.com/testcontainers/testcontainers-go"
 	tcpg "github.com/testcontainers/testcontainers-go/modules/postgres"
 
+	"github.com/kubemoot/kubemoot/moot-store/internal/pgdrop"
 	"github.com/kubemoot/kubemoot/moot-store/internal/pgstore"
 	"github.com/kubemoot/kubemoot/moot-store/internal/store"
 	"github.com/kubemoot/kubemoot/moot-store/internal/store/contract"
@@ -241,4 +242,29 @@ func TestARotatedHashKeyUnmatchesTheForgottenRecords(t *testing.T) {
 	contract.RunForgottenKeyRotation(t, func(cfg store.Config) (store.Store, error) {
 		return pgstore.New(context.Background(), dsn, cfg)
 	})
+}
+
+// TestADeletedMootsDatabaseIsDropped drops a Moot's own database on the shared server, with a pool still
+// connected to it, and checks that it is gone and that dropping it again is not an error.
+func TestADeletedMootsDatabaseIsDropped(t *testing.T) {
+	dsn := freshDB()
+	cfg, err := pgx.ParseConfig(dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := pgstore.New(context.Background(), dsn, store.Config{People: true, HashKey: []byte("drop-test-key-0123456789"), VectorDim: 3})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = s.Close() }()
+	if err := pgdrop.Drop(context.Background(), admin, cfg.Database); err != nil {
+		t.Fatal(err)
+	}
+	if conn, err := pgx.Connect(context.Background(), dsn); err == nil {
+		_ = conn.Close(context.Background())
+		t.Fatal("the Moot's database still accepts connections after its drop")
+	}
+	if err := pgdrop.Drop(context.Background(), admin, cfg.Database); err != nil {
+		t.Errorf("a second drop: %v", err)
+	}
 }
