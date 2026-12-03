@@ -534,12 +534,13 @@ var _ = Describe("Generated network policies", func() {
 		It("admits the namespaces the Moot lists to its door, owned by the Moot, and gives a crew no gateway policy", func() {
 			npNamespace(ctx, "np-moot")
 			moot := &aiv1alpha1.Moot{
-				ObjectMeta: metav1.ObjectMeta{Name: aiv1alpha1.MootName, Namespace: "np-moot"},
+				ObjectMeta: metav1.ObjectMeta{Name: "np-moot"},
 				Spec: aiv1alpha1.MootSpec{Door: &aiv1alpha1.MootDoor{Network: &aiv1alpha1.CrewNetwork{
 					AllowedIngress: []metav1.LabelSelector{{MatchLabels: map[string]string{"kubernetes.io/metadata.name": "web"}}},
 				}}},
 			}
 			Expect(k8sClient.Create(ctx, moot)).To(Succeed())
+			moot.Status.Namespace = "np-moot"
 			mr := &MootReconciler{Client: k8sClient, Scheme: k8sClient.Scheme(), ConfigCache: NewConfigCache(), NetPol: npSync(npConfig(true), false)}
 
 			Expect(mr.doors().reconcileNetworkPolicies(ctx, mootDoor(moot))).To(Succeed())
@@ -547,7 +548,7 @@ var _ = Describe("Generated network policies", func() {
 			policies := npGenerated(ctx, "np-moot")
 			Expect(policies).NotTo(HaveKey("km-crew-pilot-gateway-ingress"))
 			p := policies["km-moot-door-gateway-ingress"]
-			npOwnedBy(&p, "Moot", aiv1alpha1.MootName)
+			npOwnedBy(&p, "Moot", moot.Name)
 			Expect(p.Spec.PodSelector.MatchLabels).To(HaveKeyWithValue(netpol.LabelMoot, netpol.MootDoorValue))
 			Expect(p.Spec.Ingress[0].From[0].NamespaceSelector.MatchLabels).To(HaveKeyWithValue("kubernetes.io/metadata.name", "web"))
 		})
@@ -586,8 +587,9 @@ var _ = Describe("Generated network policies", func() {
 
 		It("adds the gateway entity policy for the Moot's door", func() {
 			npNamespace(ctx, "np-cilium-moot")
-			moot := &aiv1alpha1.Moot{ObjectMeta: metav1.ObjectMeta{Name: aiv1alpha1.MootName, Namespace: "np-cilium-moot"}}
+			moot := mootIn("np-cilium-moot")
 			Expect(k8sClient.Create(ctx, moot)).To(Succeed())
+			moot.Status.Namespace = "np-cilium-moot"
 			r := &MootReconciler{Client: k8sClient, Scheme: k8sClient.Scheme(), ConfigCache: NewConfigCache(), NetPol: npSync(npConfig(true), true)}
 			Expect(r.doors().reconcileNetworkPolicies(ctx, mootDoor(moot))).To(Succeed())
 			cnp := &unstructured.Unstructured{}

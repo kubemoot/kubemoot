@@ -54,7 +54,7 @@ func storeScheme(t *testing.T) *runtime.Scheme {
 }
 
 func storeMoot() *kubemootv1alpha1.Moot {
-	return &kubemootv1alpha1.Moot{ObjectMeta: metav1.ObjectMeta{Name: kubemootv1alpha1.MootName, Namespace: storeTestNS, UID: "m1"}}
+	return &kubemootv1alpha1.Moot{ObjectMeta: metav1.ObjectMeta{Name: storeTestNS, UID: "m1"}, Status: kubemootv1alpha1.MootStatus{Namespace: storeTestNS}}
 }
 
 func storeCrew(name string) *kubemootv1alpha1.Crew {
@@ -382,18 +382,17 @@ func TestAnotherBackendIsNotDeployedByTheOperator(t *testing.T) {
 	}
 }
 
-func TestRemovingAMootsStoreKeepsItsHashKeyUnlessTheMootDoesNotRetain(t *testing.T) {
-	for retain, wantKey := range map[bool]bool{true: true, false: false} {
+func TestRemovingAMootsStoreDeletesItsHashKey(t *testing.T) {
+	{
 		moot := storeMoot()
-		moot.Spec.Store = &kubemootv1alpha1.MootStore{RetainOnDelete: &retain}
 		g := newStoreRig(t, true, moot)
 		g.reconcile(t, moot)
 		if err := g.r.removeStore(context.Background(), moot); err != nil {
 			t.Fatal(err)
 		}
 		err := g.c.Get(context.Background(), g.key(storeHashKeySecret), &corev1.Secret{})
-		if kept := err == nil; kept != wantKey {
-			t.Errorf("retainOnDelete=%v: key kept=%v, want %v", retain, kept, wantKey)
+		if !apierrors.IsNotFound(err) {
+			t.Errorf("the hash key outlives the Moot: %v", err)
 		}
 		if err := g.c.Get(context.Background(), types.NamespacedName{Name: storeRBACName(storeTestNS)}, &rbacv1.ClusterRole{}); !apierrors.IsNotFound(err) {
 			t.Errorf("the store's cluster RBAC outlives the store: %v", err)
@@ -450,7 +449,7 @@ func TestACrewInANamespaceWithNoMootGetsTheDefaultMoot(t *testing.T) {
 		t.Fatalf("%v %v", moot, err)
 	}
 	got := &kubemootv1alpha1.Moot{}
-	if err := c.Get(context.Background(), types.NamespacedName{Namespace: storeTestNS, Name: kubemootv1alpha1.MootName}, got); err != nil {
+	if err := c.Get(context.Background(), types.NamespacedName{Name: storeTestNS}, got); err != nil {
 		t.Fatal(err)
 	}
 	if got.Labels[labelMadeBy] != madeByOperatorValue {

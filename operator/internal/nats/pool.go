@@ -110,6 +110,34 @@ func (p *Pool) RemoveCrewAssets(ctx context.Context, namespace, crew string) err
 	return natsaccounts.DeleteCrewAssets(ctx, nc, namespace, crew)
 }
 
+// RemoveNamespaceAssets deletes every stream, KV bucket and object store in a namespace's account,
+// so no JetStream file of it stays on the server's disk when the account is dropped next.
+func (p *Pool) RemoveNamespaceAssets(ctx context.Context, namespace string) error {
+	if !p.Configured() {
+		return nil
+	}
+	nc, err := p.In(namespace).Connection()
+	if err != nil {
+		return err
+	}
+	return natsaccounts.DeleteAllAssets(ctx, nc)
+}
+
+// Forget closes and drops the connection to a namespace's account, which no longer exists, so a
+// later account of the same name connects afresh.
+func (p *Pool) Forget(namespace string) {
+	if p == nil || p.single != nil {
+		return
+	}
+	p.mu.Lock()
+	pub := p.pubs[namespace]
+	delete(p.pubs, namespace)
+	p.mu.Unlock()
+	if pub != nil {
+		pub.Close()
+	}
+}
+
 // OpenConversationExport is a builder of conversation exports over a namespace's account.
 func (p *Pool) OpenConversationExport(namespace string) (*conversationexport.Builder, error) {
 	return p.In(namespace).OpenConversationExport()

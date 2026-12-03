@@ -102,7 +102,7 @@ var _ = Describe("Crew Controller", func() {
 			}
 
 			moot := &aiv1alpha1.Moot{}
-			Expect(k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: aiv1alpha1.MootName}, moot)).To(Succeed())
+			Expect(k8sClient.Get(ctx, types.NamespacedName{Name: ns}, moot)).To(Succeed())
 			Expect(moot.Labels).To(HaveKeyWithValue(labelMadeBy, madeByOperatorValue))
 			Expect(*moot.Spec.Door.Access.AllowAnonymous).To(BeFalse())
 			Expect(moot.Spec.Memory.PersonScope.Enabled).To(BeFalse())
@@ -120,7 +120,7 @@ var _ = Describe("Crew Controller", func() {
 				Expect(err).NotTo(HaveOccurred())
 			}
 			again := &aiv1alpha1.Moot{}
-			Expect(k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: aiv1alpha1.MootName}, again)).To(Succeed())
+			Expect(k8sClient.Get(ctx, types.NamespacedName{Name: ns}, again)).To(Succeed())
 			Expect(again.UID).To(Equal(moot.UID))
 
 			for _, name := range []string{everyCrewFirst, everyCrewSecond} {

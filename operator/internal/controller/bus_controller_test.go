@@ -12,12 +12,14 @@ package controller
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/nats-io/jwt/v2"
 	"github.com/nats-io/nats.go"
+	"github.com/nats-io/nats.go/jetstream"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -151,7 +153,7 @@ func assertAgentCredentialOpensItsCrewOnly(t *testing.T, b *busRig, creds []byte
 
 // A namespace with a Moot has one door user for every crew, and its crews' own door users are not minted.
 func TestAMootsDoorHasOneUserForEveryCrew(t *testing.T) {
-	moot := &kubemootv1alpha1.Moot{ObjectMeta: metav1.ObjectMeta{Name: kubemootv1alpha1.MootName, Namespace: busTeam}}
+	moot := mootIn(busTeam)
 	b := newBusRig(t, teamNamespace(), moot, teamCrew(busAlpha), teamCrew("bravo"))
 	b.reconcile(t)
 	door := b.secret(t, busTeam, MootDoorSecretName())
@@ -186,7 +188,7 @@ func TestAnEmptyNamespaceLosesItsAccount(t *testing.T) {
 
 // A crew whose assets do not fit the namespace's cap is reported, and the crews that fit are kept.
 func TestACapSmallerThanTheCrewsIsReported(t *testing.T) {
-	moot := &kubemootv1alpha1.Moot{ObjectMeta: metav1.ObjectMeta{Name: kubemootv1alpha1.MootName, Namespace: busTeam}}
+	moot := mootIn(busTeam)
 	b := newBusRig(t, teamNamespace(), moot, teamCrew(busAlpha), teamCrew("bravo"))
 	one := natsaccounts.NamespaceReserved() + natsaccounts.DefaultAssetLimits().CrewReserved()
 	moot.Spec.Bus = &kubemootv1alpha1.MootBus{StorageCap: bytesQuantity(one)}
@@ -278,7 +280,7 @@ func TestServiceCredentialsAreGrantedOnlyOnTheNamespacesOwnCrews(t *testing.T) {
 
 // A Moot's store gets its assets and one credential, in the operator's namespace, that binds them and creates nothing.
 func TestAMootsStoreBindsTheAssetsTheOperatorMade(t *testing.T) {
-	moot := &kubemootv1alpha1.Moot{ObjectMeta: metav1.ObjectMeta{Name: kubemootv1alpha1.MootName, Namespace: busTeam}}
+	moot := mootIn(busTeam)
 	b := newBusRig(t, teamNamespace(), moot, teamCrew(busAlpha))
 	b.reconcile(t)
 	creds := b.secret(t, busOpNS, MootStoreSecretName(busTeam)).Data[busacct.CredsKey]
@@ -363,7 +365,7 @@ func TestOnlyTheNATSBackendKeepsAStoreTheOperatorMakes(t *testing.T) {
 
 // The store's credential goes when its namespace has neither a Moot nor a crew left.
 func TestTheStoreCredentialGoesWithItsMoot(t *testing.T) {
-	moot := &kubemootv1alpha1.Moot{ObjectMeta: metav1.ObjectMeta{Name: kubemootv1alpha1.MootName, Namespace: busTeam}}
+	moot := mootIn(busTeam)
 	crew := teamCrew(busAlpha)
 	b := newBusRig(t, teamNamespace(), moot, crew)
 	b.reconcile(t)
@@ -379,4 +381,93 @@ func TestTheStoreCredentialGoesWithItsMoot(t *testing.T) {
 		&corev1.Secret{}); err == nil {
 		t.Error("the credential of a Moot that is gone is still there")
 	}
+}
+
+// A Moot's data outside its namespace is deleted in order: every stream, KV bucket and object store of its
+// account first, then the account, then the store's credential copy. Nothing of the account is left.
+func TestDeletingAMootPurgesItsAccountStreamsBeforeTheAccount(t *testing.T) {
+	moot := mootIn(busTeam)
+	b := newBusRig(t, teamNamespace(), moot, teamCrew(busAlpha))
+	b.reconcile(t)
+	ctx := context.Background()
+	nc, err := b.pool.In(busTeam).Connection()
+	if err != nil {
+		t.Fatal(err)
+	}
+	js, err := jetstream.New(nc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := len(streamNamesOf(ctx, js)); n == 0 {
+		t.Fatal("the account has no streams or buckets to delete: the test proves nothing")
+	}
+	if _, err := js.CreateKeyValue(ctx, jetstream.KeyValueConfig{Bucket: "leftover", MaxBytes: 1 << 20}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := js.CreateObjectStore(ctx, jetstream.ObjectStoreConfig{Bucket: "leftover-files", MaxBytes: 1 << 20}); err != nil {
+		t.Fatal(err)
+	}
+	b.secret(t, busOpNS, MootStoreSecretName(busTeam))
+
+	remover := &NATSDataRemover{Pool: b.pool, Bus: b.mgr, Client: b.kc}
+	if err := remover.RemoveNamespaceData(ctx, busTeam); err != nil {
+		t.Fatal(err)
+	}
+	if names, _ := b.mgr.Namespaces(ctx); slices.Contains(names, busTeam) {
+		t.Errorf("the account is still on the server: %v", names)
+	}
+	if err := b.kc.Get(ctx, types.NamespacedName{Namespace: busOpNS, Name: MootStoreSecretName(busTeam)}, &corev1.Secret{}); err == nil {
+		t.Error("the store's credential copy outlives the Moot")
+	}
+	// Deleting again is not an error: the data is already gone.
+	if err := remover.RemoveNamespaceData(ctx, busTeam); err != nil {
+		t.Errorf("a second pass: %v", err)
+	}
+}
+
+// The streams are the first step: after the purge and before the account is dropped, no stream, KV bucket or
+// object store remains (the account is dropped as the second step, and the order is asserted by the state
+// between them).
+func TestThePurgeLeavesNoStreamBucketOrObjectStoreInTheAccount(t *testing.T) {
+	b := newBusRig(t, teamNamespace(), mootIn(busTeam), teamCrew(busAlpha))
+	b.reconcile(t)
+	ctx := context.Background()
+	if _, err := b.pool.In(busTeam).Connection(); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.pool.RemoveNamespaceAssets(ctx, busTeam); err != nil {
+		t.Fatal(err)
+	}
+	nc, _ := b.pool.In(busTeam).Connection()
+	js, _ := jetstream.New(nc)
+	if left := streamNamesOf(ctx, js); len(left) != 0 {
+		t.Fatalf("streams remain after the purge, before the account is dropped: %v", left)
+	}
+	if names, _ := b.mgr.Namespaces(ctx); !slices.Contains(names, busTeam) {
+		t.Error("the account must still exist after the purge: it is dropped as the second step")
+	}
+}
+
+// While a Moot is being deleted with no crew left, the bus controller neither drops nor remakes the account:
+// the Moot's finalizer is purging it in order.
+func TestTheBusLeavesTheAccountOfAMootBeingDeletedToItsFinalizer(t *testing.T) {
+	moot := mootIn(busTeam)
+	moot.Finalizers = []string{mootFinalizer}
+	b := newBusRig(t, teamNamespace(), moot)
+	b.reconcile(t)
+	if err := b.kc.Delete(context.Background(), moot); err != nil {
+		t.Fatal(err)
+	}
+	b.reconcile(t)
+	if names, _ := b.mgr.Namespaces(context.Background()); !slices.Contains(names, busTeam) {
+		t.Errorf("the account was dropped under the finalizer: %v", names)
+	}
+}
+
+func streamNamesOf(ctx context.Context, js jetstream.JetStream) []string {
+	var names []string
+	for n := range js.StreamNames(ctx).Name() {
+		names = append(names, n)
+	}
+	return names
 }

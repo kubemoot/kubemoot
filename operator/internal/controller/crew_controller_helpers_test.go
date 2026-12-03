@@ -69,7 +69,7 @@ func TestDoorLabelsNameTheMootsDoor(t *testing.T) {
 	for _, name := range []string{testAlpha, testCrewName, "x"} {
 		labels := r.buildLabels(&kubemootv1alpha1.Crew{ObjectMeta: metav1.ObjectMeta{Name: name}})
 		want := map[string]string{
-			labelName: mootDoorGatewayName, labelInstance: kubemootv1alpha1.MootName, labelManagedBy: managedByValue,
+			labelName: mootDoorGatewayName, labelInstance: mootInstanceLabel, labelManagedBy: managedByValue,
 			labelComponent: "discussion-gateway", netpol.LabelMoot: netpol.MootDoorValue,
 		}
 		if !reflect.DeepEqual(labels, want) {

@@ -275,7 +275,7 @@ func TestSubscriberChecksThatCannotBeMadeAnswer503(t *testing.T) {
 	}
 	bad := newSubscriberRig(t, false)
 	moot := &kubemootv1alpha1.Moot{}
-	_ = bad.server.Client.Get(context.Background(), client.ObjectKey{Namespace: "ns", Name: kubemootv1alpha1.MootName}, moot)
+	_ = bad.server.Client.Get(context.Background(), client.ObjectKey{Name: "ns"}, moot)
 	moot.Spec.Door.Access.ServiceTokens[0].VerifyURL = "http://plain.example"
 	_ = bad.server.Client.Update(context.Background(), moot)
 	if rec := asPerson(bad, ownerSubject, exportPath); rec.Code != http.StatusServiceUnavailable {
@@ -296,7 +296,7 @@ func TestChainIsRebuiltWhenTheVerifiersChangeAndDroppedWithTheCrew(t *testing.T)
 	moot := &kubemootv1alpha1.Moot{}
 	crew := &kubemootv1alpha1.Crew{}
 	ctx := context.Background()
-	_ = rig.server.Client.Get(ctx, client.ObjectKey{Namespace: "ns", Name: kubemootv1alpha1.MootName}, moot)
+	_ = rig.server.Client.Get(ctx, client.ObjectKey{Name: "ns"}, moot)
 	_ = rig.server.Client.Get(ctx, client.ObjectKey{Namespace: "ns", Name: "c"}, crew)
 	moot.Spec.Door.Access.ServiceTokens[0].MaxCacheSeconds = 60
 	if err := rig.server.Client.Update(ctx, moot); err != nil {

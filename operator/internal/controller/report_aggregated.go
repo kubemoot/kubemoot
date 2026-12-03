@@ -47,6 +47,7 @@ const (
 // (a test checks that every route has an entry).
 var aggregatedPaths = map[string]string{
 	"GET /componentstatuses":                      "/componentstatuses",
+	"GET /moots":                                  "/moots",
 	"GET /memory-export/{namespace}/{crew}":       "/namespaces/{namespace}/crews/{crew}/memory-export",
 	"GET /conversation-export/{namespace}/{crew}": "/namespaces/{namespace}/crews/{crew}/conversation-export",
 	"GET /report/{namespace}/{name}":              "/namespaces/{namespace}/crewfitnesssuites/{name}/report",
@@ -76,6 +77,7 @@ func reportsDiscovery() *metav1.APIResourceList {
 			{Name: "crews/memory", Namespaced: true, Kind: "MemoryEdit", Verbs: metav1.Verbs{"update", "delete"}},
 			{Name: "crewfitnesssuites/report", Namespaced: true, Kind: "FitnessReport", Verbs: get},
 			{Name: "componentstatuses", Namespaced: false, Kind: "ComponentStatusList", Verbs: get},
+			{Name: "moots", Namespaced: false, Kind: "MootList", Verbs: metav1.Verbs{"list"}},
 		},
 	}
 }

@@ -63,7 +63,7 @@ var _ = Describe("Connected account admission validation", func() {
 		Expect(k8sClient.Create(ctx, ns)).To(Succeed())
 		lastNamespace = ns.Name
 		return createObj(&kubemootv1alpha1.Moot{
-			ObjectMeta: metav1.ObjectMeta{Name: kubemootv1alpha1.MootName, Namespace: ns.Name},
+			ObjectMeta: metav1.ObjectMeta{Name: ns.Name},
 			Spec:       kubemootv1alpha1.MootSpec{Door: &kubemootv1alpha1.MootDoor{ConnectedAccounts: accounts}},
 		})
 	}
@@ -76,7 +76,7 @@ var _ = Describe("Connected account admission validation", func() {
 		It("accepts a full declaration and defaults usage to Required", func() {
 			Expect(crewWith("ca-ok", account(nil))).To(Succeed())
 			got := &kubemootv1alpha1.Moot{}
-			Expect(k8sClient.Get(ctx, client.ObjectKey{Namespace: lastNamespace, Name: kubemootv1alpha1.MootName}, got)).To(Succeed())
+			Expect(k8sClient.Get(ctx, client.ObjectKey{Name: lastNamespace}, got)).To(Succeed())
 			Expect(got.Spec.Door.ConnectedAccounts[0].Usage).To(Equal(kubemootv1alpha1.ConnectedAccountRequired))
 		})
 

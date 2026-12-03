@@ -21,7 +21,10 @@ import (
 	"testing"
 
 	authorizationv1 "k8s.io/api/authorization/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
+	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
 	"github.com/kubemoot/kubemoot/operator/pkg/identity"
 	"github.com/kubemoot/kubemoot/operator/pkg/mootstore"
 )
@@ -103,7 +106,8 @@ func (a recordingAuth) Allowed(context.Context, *identity.Identity, authorizatio
 
 func editServer(editor MemoryEditor) (*ReportServer, *[]authorizationv1.ResourceAttributes) {
 	asked := &[]authorizationv1.ResourceAttributes{}
-	s := &ReportServer{Auth: recordingAuth{asked: asked}}
+	s := &ReportServer{Auth: recordingAuth{asked: asked},
+		Client: fake.NewClientBuilder().WithScheme(editScheme()).WithObjects(mootIn("ns")).Build()}
 	if editor != nil {
 		s.Edit = fixedStore(editor)
 	}
@@ -163,6 +167,25 @@ func checkAccess(t *testing.T, asked []authorizationv1.ResourceAttributes, verb,
 	}
 }
 
+// checkMootAccess checks that the one request was authorized as verb on the cluster-scoped Moot that owns
+// the namespace, by that Moot's name (the "Moot owner" role grants it on one Moot).
+func checkMootAccess(t *testing.T, asked []authorizationv1.ResourceAttributes, verb, mootName string) {
+	t.Helper()
+	if len(asked) != 1 {
+		t.Fatalf("checked %d times, want once", len(asked))
+	}
+	got := asked[0]
+	if got.Verb != verb || got.Resource != "moots" || got.Name != mootName || got.Namespace != "" || got.Group != "kubemoot.ai" {
+		t.Errorf("checked against %+v, want %s on the cluster-scoped moots %s", got, verb, mootName)
+	}
+}
+
+func editScheme() *runtime.Scheme {
+	s := runtime.NewScheme()
+	_ = kubemootv1alpha1.AddToScheme(s)
+	return s
+}
+
 func TestAMootEditIsCheckedAgainstTheMootAndNamesTheMootsScope(t *testing.T) {
 	f := &fakeEditor{deleted: true}
 	for _, c := range []struct{ method, path, body string }{
@@ -174,7 +197,7 @@ func TestAMootEditIsCheckedAgainstTheMootAndNamesTheMootsScope(t *testing.T) {
 		if rec := edit(s, c.method, c.path, c.body, goodToken); rec.Code != http.StatusOK {
 			t.Fatalf("%s %s: %d %s", c.method, c.path, rec.Code, rec.Body)
 		}
-		checkAccess(t, *asked, "update", "moots", "moot")
+		checkMootAccess(t, *asked, "update", "ns")
 	}
 	for _, call := range f.calls {
 		if !strings.Contains(call, "moot/") {

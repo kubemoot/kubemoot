@@ -491,11 +491,13 @@ func (s *ReportServer) routeTable() []reportRoute {
 		{"GET /componentstatuses",
 			func(*http.Request) (authorizationv1.ResourceAttributes, error) { return componentStatusAccess(), nil },
 			s.serveComponentStatuses, false},
+		// The Moots the caller may see: those whose namespace they may get crews in (serveMoots).
+		{"GET /moots", mootListAccess, s.serveMoots, false},
 		{"GET /memory-export/{namespace}/{crew}", memoryExportAccess, s.serveMemoryExport, false},
-		{"PUT /memory/{namespace}/{crew}/facts/{topic}/{key}", editAccess, s.serveMemoryWrite, false},
-		{"DELETE /memory/{namespace}/{crew}/facts/{topic}/{key}", editAccess, s.serveMemoryDelete, false},
-		{"DELETE /memory/{namespace}/{crew}", editAccess, s.serveMemoryClear, false},
-		{"POST /memory-import/{namespace}/{crew}", editAccess, s.serveMemoryImport, false},
+		{"PUT /memory/{namespace}/{crew}/facts/{topic}/{key}", s.editAccess, s.serveMemoryWrite, false},
+		{"DELETE /memory/{namespace}/{crew}/facts/{topic}/{key}", s.editAccess, s.serveMemoryDelete, false},
+		{"DELETE /memory/{namespace}/{crew}", s.editAccess, s.serveMemoryClear, false},
+		{"POST /memory-import/{namespace}/{crew}", s.editAccess, s.serveMemoryImport, false},
 		// A subscriber exports a conversation they own: mayExportConversation checks the owner.
 		{"GET /conversation-export/{namespace}/{crew}", memoryExportAccess, s.serveConversationExport, true},
 		{"GET /report/{namespace}/{name}",

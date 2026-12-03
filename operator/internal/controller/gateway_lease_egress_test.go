@@ -44,7 +44,7 @@ func gwLeaseServer(mode aiv1alpha1.CallerCredentialMode, onForbidden ...string) 
 // name is the crew the test is about, which the Moot's one door serves.
 func gwLeaseCrewOf(_ string, keepsTokens bool) *aiv1alpha1.Moot {
 	return &aiv1alpha1.Moot{
-		ObjectMeta: metav1.ObjectMeta{Name: aiv1alpha1.MootName, Namespace: gwEgressNS},
+		ObjectMeta: metav1.ObjectMeta{Name: gwEgressNS}, Status: aiv1alpha1.MootStatus{Namespace: gwEgressNS},
 		Spec: aiv1alpha1.MootSpec{Door: &aiv1alpha1.MootDoor{Access: &aiv1alpha1.DiscussionAccess{
 			ServiceTokens: []aiv1alpha1.ServiceTokenVerifier{tokenVerifier(keepsTokens)},
 		}}},
@@ -192,11 +192,11 @@ func TestGatewayEgressReturnsAMootReadErrorAndWritesNoRule(t *testing.T) {
 	e := newGwEgressEnv(t, gwEgressConfig(netpol.EgressDeclared), false, gwLeaseServer(aiv1alpha1.CallerCredentialRequired))
 	failing := fake.NewClientBuilder().WithScheme(e.r.Scheme).WithObjects(e.gw, gwLeaseServer(aiv1alpha1.CallerCredentialRequired)).
 		WithInterceptorFuncs(interceptor.Funcs{
-			Get: func(ctx context.Context, c client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
-				if _, ok := obj.(*aiv1alpha1.Moot); ok {
+			List: func(ctx context.Context, c client.WithWatch, list client.ObjectList, opts ...client.ListOption) error {
+				if _, ok := list.(*aiv1alpha1.MootList); ok {
 					return boom
 				}
-				return c.Get(ctx, key, obj, opts...)
+				return c.List(ctx, list, opts...)
 			},
 		}).Build()
 	e.cli, e.r.Client, e.r.NetPol.Client = failing, failing, failing

@@ -48,7 +48,7 @@ func reconcileMootCondition(crew *kubemootv1alpha1.Crew, moot *kubemootv1alpha1.
 	case moot.Labels[labelMadeBy] == madeByOperatorValue:
 		setCrewCondition(crew, conditionTypeMoot, metav1.ConditionTrue, reasonInMoot,
 			"The namespace's Moot, which the operator made with secure defaults, serves this crew at its door. "+
-				"Declare a Moot named "+kubemootv1alpha1.MootName+" to set who may ask.")
+				"Declare a Moot for the namespace to set who may ask.")
 	default:
 		setCrewCondition(crew, conditionTypeMoot, metav1.ConditionTrue, reasonInMoot,
 			"The namespace's Moot serves this crew at its door and sets who may ask.")

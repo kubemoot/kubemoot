@@ -15,6 +15,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -24,7 +25,6 @@ import (
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
-	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/tools/events"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/builder"
@@ -32,15 +32,17 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 	"sigs.k8s.io/controller-runtime/pkg/event"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
+	logf "sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
+	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 	"sigs.k8s.io/controller-runtime/pkg/source"
 
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
 	"github.com/kubemoot/kubemoot/operator/pkg/identity"
 )
 
-// reasonDeletionHeld is the Ready reason of a Moot whose deletion waits for its Crews.
-const reasonDeletionHeld = "DeletionHeld"
+// reasonDeletingCrews is the Ready reason of a Moot being deleted while its Crews retire.
+const reasonDeletingCrews = "DeletingCrews"
 
 const mootFinalizer = "kubemoot.ai/moot-finalizer"
 
@@ -57,8 +59,9 @@ var mootConditionTypes = []string{
 
 // MootReconciler runs the Moot's door, the one discussion gateway that serves every Crew of the
 // namespace, and the Moot's store, and reports the Moot's status: the Crews, a condition for each
-// section of the Moot and the door's address. Every namespace with a Crew has a Moot (the Crew
-// reconciler makes the default one), so no Crew runs a gateway of its own.
+// section of the Moot and the door's address. A Moot is cluster scoped and owns one namespace, which
+// it creates (or adopts when asked) and deletes with itself. Every namespace with a Crew has a Moot
+// (the Crew reconciler makes the default one), so no Crew runs a gateway of its own.
 type MootReconciler struct {
 	client.Client
 	Scheme *runtime.Scheme
@@ -85,9 +88,14 @@ type MootReconciler struct {
 	MemoryStore StoreOf[StoreEndpoint]
 	// Store is what every Moot's store is built from. Nil runs no store (a status-only test).
 	Store *MootStoreConfig
+	// Data deletes what the Moot keeps outside its namespace when the Moot is deleted. Nil deletes
+	// nothing outside the namespace (a test with no bus).
+	Data MootDataRemover
 }
 
 // +kubebuilder:rbac:groups=kubemoot.ai,resources=moots,verbs=get;list;watch;create;update;patch
+// +kubebuilder:rbac:groups=core,resources=namespaces,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=core,resources=events,verbs=create;patch
 // +kubebuilder:rbac:groups=kubemoot.ai,resources=moots/status,verbs=get;update;patch
 // +kubebuilder:rbac:groups=kubemoot.ai,resources=moots/finalizers,verbs=update
 // +kubebuilder:rbac:groups=kubemoot.ai,resources=crews,verbs=get;list;watch
@@ -111,6 +119,10 @@ func (r *MootReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.
 		}
 	}
 
+	if owned, err := r.takeNamespace(ctx, moot); err != nil || !owned {
+		return ctrl.Result{}, err
+	}
+
 	err := r.updateStatus(ctx, moot)
 	if err != nil || !r.runsDoor() || r.GatewayTLS == nil {
 		return ctrl.Result{}, err
@@ -119,26 +131,56 @@ func (r *MootReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.
 	return ctrl.Result{RequeueAfter: gatewayCertCheckEvery}, nil
 }
 
+// takeNamespace makes the Moot's namespace exist and records it in status before anything is made in it. It
+// reports false when the Moot may not have its namespace (the condition says why).
+func (r *MootReconciler) takeNamespace(ctx context.Context, moot *kubemootv1alpha1.Moot) (bool, error) {
+	base := moot.DeepCopy()
+	owned, err := r.reconcileNamespace(ctx, moot)
+	if err != nil {
+		return false, err
+	}
+	moot.Status.ObservedGeneration = moot.Generation
+	return owned, r.patchStatus(ctx, moot, base)
+}
+
 // runsDoor reports whether the reconciler is wired with the install's door settings. Without
 // them (a status-only test) it reports the Moot and builds no door.
 func (r *MootReconciler) runsDoor() bool { return r.ConfigCache != nil }
 
-// finalize is the cleanup hook of a deleted Moot. It holds the deletion while the namespace has
-// Crews, as the default namespace cannot be deleted while it serves workloads: the door and the store
-// keep serving the Crews, and a retiring Crew promotes its facts through the store. A Crew going
-// wakes the Moot again. A namespace being deleted converges, since its Crews go with it. Then the door
-// and the store are taken down; retainOnDelete (default true) keeps the Moot's data and its hash key.
+// finalize is the cleanup hook of a deleted Moot, and the one place a project is deleted. It runs in
+// order, each step waiting on state (the Crew watch wakes it when a Crew goes):
+//
+//  1. delete the namespace's Crews, and wait until none is left: a retiring Crew promotes its facts
+//     through the store, so the door and the store keep serving until the last one has gone;
+//  2. take down the door and the store;
+//  3. delete the Moot's data outside the namespace: every stream, KV bucket and object store of its
+//     NATS account, then the account;
+//  4. delete the namespace, only when both ownership labels name this Moot;
+//  5. record "Moot <name> deleted" as an Event and a log line, and release the Moot.
+//
+// A Moot that never got a namespace (it was refused) has nothing to delete.
 func (r *MootReconciler) finalize(ctx context.Context, moot *kubemootv1alpha1.Moot) error {
 	if !controllerutil.ContainsFinalizer(moot, mootFinalizer) {
 		return nil
 	}
-	crews, err := r.listAllCrews(ctx, moot.Namespace)
-	if err != nil {
-		return err
+	if ns := moot.Status.Namespace; ns != "" {
+		crews, err := r.listAllCrews(ctx, ns)
+		if err != nil {
+			return err
+		}
+		if len(crews) > 0 {
+			return r.deleteCrews(ctx, moot, crews)
+		}
+		if err := r.removeOwned(ctx, moot, ns); err != nil {
+			return err
+		}
 	}
-	if len(crews) > 0 {
-		return r.holdDeletion(ctx, moot, crews)
-	}
+	r.recordDeleted(ctx, moot)
+	return client.IgnoreNotFound(removeFinalizer(ctx, r.Client, moot, mootFinalizer))
+}
+
+// removeOwned takes down what the Moot made and deletes its data and its namespace.
+func (r *MootReconciler) removeOwned(ctx context.Context, moot *kubemootv1alpha1.Moot, ns string) error {
 	if r.runsStore() {
 		if err := r.removeStore(ctx, moot); err != nil {
 			return err
@@ -146,10 +188,35 @@ func (r *MootReconciler) finalize(ctx context.Context, moot *kubemootv1alpha1.Mo
 	}
 	if r.runsDoor() {
 		// The door's cluster-scoped RBAC has no owner to collect it. Its namespaced objects go with
-		// the Moot, and the crews take their own gateways back when they see the Moot is gone.
+		// the Moot or the namespace.
 		r.removeDoorRBAC(ctx, moot)
 	}
-	return client.IgnoreNotFound(removeFinalizer(ctx, r.Client, moot, mootFinalizer))
+	if r.Data != nil {
+		if err := r.Data.RemoveNamespaceData(ctx, ns); err != nil {
+			return err
+		}
+	}
+	return r.deleteNamespace(ctx, moot)
+}
+
+// recordDeleted records, content free, that the Moot was deleted: its name, the user when a client
+// said who (the kubemoot.ai/deleted-by annotation; the API server records no requester on the object)
+// and the time.
+func (r *MootReconciler) recordDeleted(ctx context.Context, moot *kubemootv1alpha1.Moot) {
+	by := moot.Annotations[annoDeletedBy]
+	if by == "" {
+		by = "unknown"
+	}
+	when := metav1.Now()
+	if t := moot.DeletionTimestamp; t != nil {
+		when = *t
+	}
+	logf.FromContext(ctx).Info(fmt.Sprintf("Moot %s deleted", moot.Name), "moot", moot.Name, "namespace", moot.Status.Namespace,
+		"by", by, "time", when.UTC().Format(time.RFC3339))
+	if r.Recorder != nil {
+		r.Recorder.Eventf(moot, nil, corev1.EventTypeNormal, "Deleted", "Delete", "Moot %s deleted by %s at %s",
+			moot.Name, by, when.UTC().Format(time.RFC3339))
+	}
 }
 
 // runsStore reports whether the reconciler is wired with the install's store settings.
@@ -164,18 +231,26 @@ func (r *MootReconciler) listAllCrews(ctx context.Context, namespace string) ([]
 	return list.Items, nil
 }
 
-// holdDeletion keeps a Moot that is being deleted running while its namespace has Crews, and says so on
+// deleteCrews deletes the Moot's Crews, then leaves the Moot running while they retire, and says so on
 // the Ready condition. The Crew watch wakes the reconciler when the last Crew goes.
-func (r *MootReconciler) holdDeletion(ctx context.Context, moot *kubemootv1alpha1.Moot, crews []kubemootv1alpha1.Crew) error {
+func (r *MootReconciler) deleteCrews(ctx context.Context, moot *kubemootv1alpha1.Moot, crews []kubemootv1alpha1.Crew) error {
+	for i := range crews {
+		if !crews[i].DeletionTimestamp.IsZero() {
+			continue
+		}
+		if err := r.Delete(ctx, &crews[i]); client.IgnoreNotFound(err) != nil {
+			return err
+		}
+	}
 	base := moot.DeepCopy()
 	if r.runsDoor() {
 		if err := r.reconcileDoor(ctx, moot); err != nil {
 			return err
 		}
 	}
-	// The door's own Ready is replaced: while the deletion is held, that is what the Moot has to say.
-	setMootCondition(moot, kubemootv1alpha1.MootConditionReady, metav1.ConditionFalse, reasonDeletionHeld,
-		fmt.Sprintf("Deletion waits for the namespace's %d crew(s): delete them first.", len(crews)))
+	// The door's own Ready is replaced: while the deletion waits, that is what the Moot has to say.
+	setMootCondition(moot, kubemootv1alpha1.MootConditionReady, metav1.ConditionFalse, reasonDeletingCrews,
+		fmt.Sprintf("Deleting the namespace's %d crew(s); the namespace and the Moot's data go after them.", len(crews)))
 	if r.runsStore() {
 		if err := r.reconcileStore(ctx, moot); err != nil {
 			return err
@@ -187,7 +262,7 @@ func (r *MootReconciler) holdDeletion(ctx context.Context, moot *kubemootv1alpha
 // updateStatus writes the observed generation, the namespace's Crews and the conditions, and
 // only when they differ from what is stored.
 func (r *MootReconciler) updateStatus(ctx context.Context, moot *kubemootv1alpha1.Moot) error {
-	crews, err := r.listCrews(ctx, moot.Namespace)
+	crews, err := r.listCrews(ctx, moot.Status.Namespace)
 	if err != nil {
 		return err
 	}
@@ -260,7 +335,7 @@ func setMootConditions(moot *kubemootv1alpha1.Moot, doorRuns, storeRuns bool) {
 
 // reportBus sets status.bus and the Bus condition from the state of the namespace's account.
 func (r *MootReconciler) reportBus(moot *kubemootv1alpha1.Moot) {
-	st, ok := r.Bus.Get(moot.Namespace)
+	st, ok := r.Bus.Get(moot.Status.Namespace)
 	if !ok {
 		return
 	}
@@ -277,13 +352,12 @@ func (r *MootReconciler) reportBus(moot *kubemootv1alpha1.Moot) {
 	meta.SetStatusCondition(&moot.Status.Conditions, cond)
 }
 
-// mootForCrew maps a Crew event to the namespace's Moot, whether or not one exists: a missing
-// Moot reconciles to nothing.
-func mootForCrew(_ context.Context, obj client.Object) []ctrl.Request {
-	return []ctrl.Request{{NamespacedName: types.NamespacedName{
-		Namespace: obj.GetNamespace(),
-		Name:      kubemootv1alpha1.MootName,
-	}}}
+// mootForCrew maps an event of an object in a namespace to the Moot that owns the namespace: a
+// namespace no Moot owns reconciles to nothing.
+func mootForCrew(c client.Reader) handler.MapFunc {
+	return func(ctx context.Context, obj client.Object) []ctrl.Request {
+		return mootRequestOf(ctx, c, obj.GetNamespace())
+	}
 }
 
 // crewListChanged passes the Crew events that change a Moot's status: a Crew appearing or
@@ -312,12 +386,13 @@ func (r *MootReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Owns(&corev1.Secret{}, builder.WithPredicates(labelledInstallCALeaf())).
 		Owns(&networkingv1.NetworkPolicy{}).
 		Owns(&corev1.ConfigMap{}).
-		Watches(&kubemootv1alpha1.Agent{}, handler.EnqueueRequestsFromMapFunc(mootForCrew),
+		Watches(&kubemootv1alpha1.Agent{}, handler.EnqueueRequestsFromMapFunc(mootForCrew(mgr.GetClient())),
 			builder.WithPredicates(predicate.GenerationChangedPredicate{})).
-		Watches(&kubemootv1alpha1.Crew{}, handler.EnqueueRequestsFromMapFunc(mootForCrew),
+		Watches(&kubemootv1alpha1.Crew{}, handler.EnqueueRequestsFromMapFunc(mootForCrew(mgr.GetClient())),
 			builder.WithPredicates(crewListChanged)).
-		Watches(&kubemootv1alpha1.MCPServer{}, enqueueMootOfNamespace()).
-		Watches(&kubemootv1alpha1.MCPGateway{}, enqueueMootOfNamespace()).
+		Watches(&kubemootv1alpha1.MCPServer{}, enqueueMootOfNamespaceObject(mgr.GetClient())).
+		Watches(&kubemootv1alpha1.MCPGateway{}, enqueueMootOfNamespaceObject(mgr.GetClient())).
+		Watches(&corev1.Namespace{}, r.enqueueMootsOfNamespace(mgr.GetClient())).
 		Watches(&kubemootv1alpha1.Moot{}, enqueueMootsSharingAccounts(mgr.GetClient()),
 			builder.WithPredicates(predicate.GenerationChangedPredicate{}))
 	if r.ConfigCache != nil {
@@ -326,7 +401,7 @@ func (r *MootReconciler) SetupWithManager(mgr ctrl.Manager) error {
 			Watches(&corev1.Secret{}, enqueueMootsOnCA(mgr.GetClient()), builder.WithPredicates(caSecretPredicate(r.installCA())))
 	}
 	if r.Bus != nil {
-		b = b.WatchesRawSource(source.Channel(r.Bus.Changed, &handler.EnqueueRequestForObject{}))
+		b = b.WatchesRawSource(source.Channel(r.Bus.Changed, mootOfNamespaceEvent(mgr.GetClient())))
 	}
 	return b.Named("moot").Complete(r)
 }
@@ -337,4 +412,11 @@ func (r *MootReconciler) installCA() *InstallCA {
 		return nil
 	}
 	return r.GatewayTLS.CA
+}
+
+// mootOfNamespaceEvent maps an event naming a namespace (a Namespace object) to the Moot that owns it.
+func mootOfNamespaceEvent(c client.Reader) handler.EventHandler {
+	return handler.EnqueueRequestsFromMapFunc(func(ctx context.Context, obj client.Object) []reconcile.Request {
+		return mootRequestOf(ctx, c, obj.GetName())
+	})
 }

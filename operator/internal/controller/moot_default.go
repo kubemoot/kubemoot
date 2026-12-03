@@ -12,6 +12,8 @@ package controller
 
 import (
 	"context"
+	"errors"
+	"fmt"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -27,16 +29,19 @@ const (
 )
 
 // defaultMoot is the Moot the operator makes for a namespace that has Crews and no Moot, like
-// Kubernetes' default namespace: identity required, no anonymous callers, nothing kept about people.
-// An installer who wants other rules declares their own Moot, which is simply the Moot.
+// Kubernetes' default namespace: named after the namespace, pattern * (so it owns the namespace by
+// name), adopting the namespace that already exists, identity required, no anonymous callers, nothing
+// kept about people. An installer who wants other rules declares their own Moot, which is simply the Moot.
 func defaultMoot(namespace string) *kubemootv1alpha1.Moot {
 	off, on := false, true
 	return &kubemootv1alpha1.Moot{
 		ObjectMeta: metav1.ObjectMeta{
-			Name: kubemootv1alpha1.MootName, Namespace: namespace,
+			Name:   namespace,
 			Labels: map[string]string{labelMadeBy: madeByOperatorValue},
 		},
 		Spec: kubemootv1alpha1.MootSpec{
+			NamespacePattern: kubemootv1alpha1.DefaultMootNamespacePattern,
+			AdoptNamespace:   true,
 			Door: &kubemootv1alpha1.MootDoor{Access: &kubemootv1alpha1.DiscussionAccess{
 				TokenReview: &on, AllowAnonymous: &off,
 			}},
@@ -45,19 +50,35 @@ func defaultMoot(namespace string) *kubemootv1alpha1.Moot {
 	}
 }
 
-// ensureMoot returns the Moot of the Crew's namespace, making the default one when the namespace has
-// none. A Moot that exists, declared or made, is never changed here: the operator only fills the gap.
+// errMootNameTaken says a Moot named like the namespace exists and owns another namespace, so the
+// default Moot cannot take the name.
+var errMootNameTaken = errors.New("a Moot is already named like the namespace")
+
+// ensureMoot returns the Moot that owns the Crew's namespace, making the default one when none does.
+// A Moot that exists, declared or made, is never changed here: the operator only fills the gap. A Moot
+// named like the namespace that owns another namespace is reported, never replaced.
 func ensureMoot(ctx context.Context, c client.Client, namespace string) (*kubemootv1alpha1.Moot, error) {
 	moot, err := mootOf(ctx, c, namespace)
 	if err != nil || moot != nil {
 		return moot, err
 	}
 	moot = defaultMoot(namespace)
-	if err := c.Create(ctx, moot); err != nil {
-		if apierrors.IsAlreadyExists(err) {
-			return mootOf(ctx, c, namespace)
+	err = c.Create(ctx, moot)
+	switch {
+	case err == nil:
+	case apierrors.IsAlreadyExists(err):
+		moot = &kubemootv1alpha1.Moot{}
+		if err := c.Get(ctx, client.ObjectKey{Name: namespace}, moot); err != nil {
+			return nil, err
 		}
+		if moot.Labels[labelMadeBy] != madeByOperatorValue {
+			return nil, fmt.Errorf("%w: Moot %q does not own namespace %q", errMootNameTaken, namespace, namespace)
+		}
+	default:
 		return nil, err
 	}
+	// The default Moot owns the namespace of its own name. The Moot controller records it in status next;
+	// the Crew goes on with the namespace it will record.
+	moot.Status.Namespace = namespace
 	return moot, nil
 }

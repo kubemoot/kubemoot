@@ -52,7 +52,7 @@ func envForMoot(natsURL string, moot *kubemootv1alpha1.Moot) []corev1.EnvVar {
 func TestAnUnconfiguredCrewsGatewayEnforcesIdentity(t *testing.T) {
 	for name, crew := range map[string]*kubemootv1alpha1.Moot{
 		"no Moot":         nil,
-		"no door":         {ObjectMeta: metav1.ObjectMeta{Namespace: "ns", Name: kubemootv1alpha1.MootName}},
+		"no door":         mootIn("ns"),
 		"no access block": crewWithAccess(nil),
 		"an empty access": crewWithAccess(&kubemootv1alpha1.DiscussionAccess{}),
 	} {

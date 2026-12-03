@@ -17,10 +17,6 @@ import (
 	"net/http"
 	"time"
 
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	"k8s.io/apimachinery/pkg/types"
-
-	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
 	"github.com/kubemoot/kubemoot/operator/pkg/crewmemory/ompi"
 	"github.com/kubemoot/kubemoot/operator/pkg/crewscope"
 	"github.com/kubemoot/kubemoot/operator/pkg/mootstore"
@@ -264,13 +260,10 @@ func (s *ReportServer) mootKeepsPeople(r *http.Request, namespace string) bool {
 	if s.Client == nil {
 		return false
 	}
-	var moot kubemootv1alpha1.Moot
-	key := types.NamespacedName{Namespace: namespace, Name: kubemootv1alpha1.MootName}
-	if err := s.Client.Get(r.Context(), key, &moot); err != nil {
-		if !apierrors.IsNotFound(err) {
-			reportLog.Error(err, "could not read the Moot for an import", "namespace", namespace)
-		}
+	moot, err := mootOf(r.Context(), s.Client, namespace)
+	if err != nil {
+		reportLog.Error(err, "could not read the Moot for an import", "namespace", namespace)
 		return false
 	}
-	return mootKeepsPeople(&moot)
+	return moot != nil && mootKeepsPeople(moot)
 }

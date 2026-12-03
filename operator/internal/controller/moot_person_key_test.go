@@ -32,7 +32,7 @@ var _ = Describe("The Moot's person assertion key", func() {
 		GinkgoHelper()
 		r := &MootReconciler{Client: k8sClient, Scheme: k8sClient.Scheme(), ConfigCache: NewConfigCache()}
 		_, err := r.Reconcile(ctx, reconcile.Request{NamespacedName: types.NamespacedName{
-			Namespace: ns, Name: kubemootv1alpha1.MootName}})
+			Name: ns}})
 		Expect(err).NotTo(HaveOccurred())
 	}
 	keySecret := func() *corev1.Secret {
@@ -55,8 +55,7 @@ var _ = Describe("The Moot's person assertion key", func() {
 		n := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{GenerateName: "pkey-"}}
 		Expect(k8sClient.Create(ctx, n)).To(Succeed())
 		ns = n.Name
-		Expect(k8sClient.Create(ctx, &kubemootv1alpha1.Moot{
-			ObjectMeta: metav1.ObjectMeta{Name: kubemootv1alpha1.MootName, Namespace: ns}})).To(Succeed())
+		Expect(k8sClient.Create(ctx, adoptingMoot(ns, kubemootv1alpha1.MootSpec{}))).To(Succeed())
 		if err := k8sClient.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: operatorNamespace()}}); err != nil {
 			Expect(apierrors.IsAlreadyExists(err)).To(BeTrue())
 		}

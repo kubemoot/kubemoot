@@ -63,10 +63,14 @@ const maxFactBody = 64 << 10
 // audit object (printable, no space) and nothing that looks like a credential can ride in a name.
 var factNamePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
 
+// mootsResource is the cluster-scoped resource the memory of a Moot is edited as.
+const mootsResource = "moots"
+
 // editAccess is the access an edit equals: update the Crew the memory is a crew's, or update the Moot
-// when it is the Moot's. It is stricter than an export's get, because an edit changes what every agent
-// of the scope recalls.
-func editAccess(r *http.Request) (authorizationv1.ResourceAttributes, error) {
+// when it is the Moot's (the cluster-scoped Moot that owns the namespace, by name: the "Moot owner"
+// role grants it on one Moot). It is stricter than an export's get, because an edit changes what every
+// agent of the scope recalls.
+func (s *ReportServer) editAccess(r *http.Request) (authorizationv1.ResourceAttributes, error) {
 	scope, err := crewscope.New(r.PathValue("namespace"), r.PathValue("crew"))
 	if err != nil {
 		return authorizationv1.ResourceAttributes{}, err
@@ -79,7 +83,14 @@ func editAccess(r *http.Request) (authorizationv1.ResourceAttributes, error) {
 		Namespace: scope.Namespace, Verb: "update", Group: kubemootv1alpha1.GroupVersion.Group, Resource: crewsResource, Name: scope.Crew,
 	}
 	if kind == mootstore.ScopeMoot {
-		attrs.Resource, attrs.Name = "moots", kubemootv1alpha1.MootName
+		moot, err := mootOf(r.Context(), s.Client, scope.Namespace)
+		if err != nil {
+			return authorizationv1.ResourceAttributes{}, err
+		}
+		if moot == nil {
+			return authorizationv1.ResourceAttributes{}, fmt.Errorf("no Moot owns namespace %s", scope.Namespace)
+		}
+		attrs.Namespace, attrs.Resource, attrs.Name = "", mootsResource, moot.Name
 	}
 	return attrs, nil
 }

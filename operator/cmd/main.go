@@ -595,6 +595,7 @@ func runOperator() {
 			Bus:                busStates,
 			MemoryStore:        mootStore[controller.StoreEndpoint](),
 			Store:              mootStoreConfig(),
+			Data:               mootDataRemover(mgr.GetClient(), busManager, natsPool),
 		}).SetupWithManager},
 		{"Bus", (&controller.BusReconciler{
 			Client: mgr.GetClient(), Bus: busManager, Pool: natsPool, States: busStates,
@@ -741,4 +742,13 @@ func mootStoreConfig() *controller.MootStoreConfig {
 		os.Exit(1)
 	}
 	return cfg
+}
+
+// mootDataRemover is what a deleted Moot's data is deleted with: its NATS streams, buckets and account.
+// With no bus manager nothing lives outside the namespace to delete.
+func mootDataRemover(c ctrlclient.Client, bus *busacct.Manager, pool *kubemootnats.Pool) controller.MootDataRemover {
+	if bus == nil {
+		return nil
+	}
+	return &controller.NATSDataRemover{Pool: pool, Bus: bus, Client: c}
 }

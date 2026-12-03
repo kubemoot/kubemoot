@@ -22,7 +22,6 @@ import (
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
 	corev1 "k8s.io/api/core/v1"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/builder"
@@ -64,8 +63,8 @@ func (r *BusReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.R
 	if err != nil {
 		return ctrl.Result{}, err
 	}
-	if len(crews) == 0 && terminating == 0 && moot == nil {
-		return ctrl.Result{}, r.release(ctx, ns)
+	if idle(crews, terminating, moot) {
+		return ctrl.Result{}, r.releaseOrLeave(ctx, ns, moot)
 	}
 	st, err := r.ensure(ctx, ns, crews, agents, moot)
 	r.States.Set(ns, st)
@@ -77,6 +76,23 @@ func (r *BusReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.R
 		return ctrl.Result{RequeueAfter: 30 * time.Second}, nil
 	}
 	return ctrl.Result{RequeueAfter: busResync}, nil
+}
+
+// idle reports whether a namespace has nothing that needs its account: no live crew, none being deleted
+// (their finalizers still need it), and no Moot or one that is being deleted. A Moot that is not being
+// deleted keeps the account even with no crew.
+func idle(crews []kubemootv1alpha1.Crew, terminating int, moot *kubemootv1alpha1.Moot) bool {
+	return len(crews) == 0 && terminating == 0 && (moot == nil || !moot.DeletionTimestamp.IsZero())
+}
+
+// releaseOrLeave handles an idle namespace. With no Moot its account is dropped. A Moot being deleted with
+// no crew left is purging its account itself, in order (every stream and bucket, then the account), so the
+// account is neither made again under it nor dropped before its streams are deleted.
+func (r *BusReconciler) releaseOrLeave(ctx context.Context, ns string, moot *kubemootv1alpha1.Moot) error {
+	if moot == nil {
+		return r.release(ctx, ns)
+	}
+	return nil
 }
 
 // inventory lists what the namespace holds: its crews that are not being deleted, its agents, its Moot,
@@ -93,12 +109,9 @@ func (r *BusReconciler) inventory(ctx context.Context, ns string) (
 	if err := r.List(ctx, &agentList, client.InNamespace(ns)); err != nil {
 		return nil, nil, nil, 0, err
 	}
-	moot := &kubemootv1alpha1.Moot{}
-	if err := r.Get(ctx, mootKey(ns), moot); err != nil {
-		if !apierrors.IsNotFound(err) {
-			return nil, nil, nil, 0, err
-		}
-		moot = nil
+	moot, err := mootOf(ctx, r.Client, ns)
+	if err != nil {
+		return nil, nil, nil, 0, err
 	}
 	crews := crewList.Items[:0:0]
 	terminating := 0
@@ -374,11 +387,19 @@ func (r *BusReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	byNamespace := handler.EnqueueRequestsFromMapFunc(func(_ context.Context, o client.Object) []reconcile.Request {
 		return []reconcile.Request{{NamespacedName: client.ObjectKey{Name: o.GetNamespace()}}}
 	})
+	// A Moot is cluster scoped: it reconciles the namespace it owns.
+	byMootNamespace := handler.EnqueueRequestsFromMapFunc(func(_ context.Context, o client.Object) []reconcile.Request {
+		moot, ok := o.(*kubemootv1alpha1.Moot)
+		if !ok || moot.Status.Namespace == "" {
+			return nil
+		}
+		return []reconcile.Request{{NamespacedName: client.ObjectKey{Name: moot.Status.Namespace}}}
+	})
 	return ctrl.NewControllerManagedBy(mgr).
 		For(&corev1.Namespace{}, builder.WithPredicates(namespaceTerminating)).
 		Watches(&kubemootv1alpha1.Crew{}, byNamespace, builder.WithPredicates(crewListChanged)).
 		Watches(&kubemootv1alpha1.Agent{}, byNamespace, builder.WithPredicates(agentAddedOrRemoved)).
-		Watches(&kubemootv1alpha1.Moot{}, byNamespace, builder.WithPredicates(mootSpecChanged)).
+		Watches(&kubemootv1alpha1.Moot{}, byMootNamespace, builder.WithPredicates(mootSpecChanged)).
 		Watches(&kubemootv1alpha1.MCPServer{}, byNamespace, builder.WithPredicates(natsAccessChanged)).
 		Watches(&kubemootv1alpha1.RAGSource{}, byNamespace, builder.WithPredicates(natsAccessChanged)).
 		Named("bus").
