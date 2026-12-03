@@ -569,12 +569,12 @@ func runOperator() {
 			NetPol: netPol,
 		}).SetupWithManager},
 		{"EmbeddingModel", (&controller.EmbeddingModelReconciler{
-			Client: mgr.GetClient(), Scheme: mgr.GetScheme(), Pulls: modelPulls,
+			Client: mgr.GetClient(), Scheme: mgr.GetScheme(), Pulls: modelPulls, Fingerprints: vectorStores,
 		}).SetupWithManager},
 		{"RAGSource", (&controller.RAGSourceReconciler{
 			Client: mgr.GetClient(), Scheme: mgr.GetScheme(), ConfigCache: configCache,
 			HTTPClient:   &http.Client{Timeout: 10 * time.Second},
-			VectorStores: vectorStores,
+			VectorStores: vectorStores, Fingerprints: vectorStores,
 		}).SetupWithManager},
 		{"VectorStoreCleanup", (&controller.VectorStoreCleanupReconciler{
 			Client: mgr.GetClient(), Stores: vectorStores,

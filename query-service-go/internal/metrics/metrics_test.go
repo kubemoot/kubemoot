@@ -49,3 +49,26 @@ func TestCountersAreKeptPerSourceAndForgotten(t *testing.T) {
 		t.Fatalf("forget removed the wrong series:\n%s", out)
 	}
 }
+
+func TestFingerprintChecksAreExportedPerSource(t *testing.T) {
+	m := New()
+	m.FingerprintChecked("docs", true, false)
+	if out := scrape(t, m); !strings.Contains(out, `kubemoot_query_fingerprint_match{ragsource="docs"} 1`) {
+		t.Errorf("a matched source has no match series:\n%s", out)
+	}
+	m.FingerprintChecked("docs", false, true)
+	out := scrape(t, m)
+	for _, want := range []string{`kubemoot_query_fingerprint_match{ragsource="docs"} 0`, `kubemoot_query_fingerprint_mismatch_total{ragsource="docs"} 1`} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %s", want)
+		}
+	}
+	m.FingerprintChecked("docs", false, false) // unchecked or unverified: no claim either way
+	if out = scrape(t, m); strings.Contains(out, "kubemoot_query_fingerprint_match{") {
+		t.Error("a source with no settled check keeps a match series")
+	}
+	m.Forget("docs")
+	if out = scrape(t, m); strings.Contains(out, `kubemoot_query_fingerprint_mismatch_total{ragsource="docs"}`) {
+		t.Error("a removed source keeps its series")
+	}
+}

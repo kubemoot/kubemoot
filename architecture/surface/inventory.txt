@@ -316,6 +316,23 @@ chart-value	kubemoot-operator	kubemootConfig.images.workspaceAccess
 chart-value	kubemoot-operator	kubemootConfig.timeScale
 chart-value	kubemoot-operator	kubemootConfig.timeScaleReference
 chart-value	kubemoot-operator	kubemootConfig.vectorStore
+chart-value	kubemoot-operator	kubemootConfig.vectorStore.adminSecretRef
+chart-value	kubemoot-operator	kubemootConfig.vectorStore.cloudNativePG
+chart-value	kubemoot-operator	kubemootConfig.vectorStore.cloudNativePG.enabled
+chart-value	kubemoot-operator	kubemootConfig.vectorStore.cloudNativePG.image
+chart-value	kubemoot-operator	kubemootConfig.vectorStore.cloudNativePG.instances
+chart-value	kubemoot-operator	kubemootConfig.vectorStore.cloudNativePG.name
+chart-value	kubemoot-operator	kubemootConfig.vectorStore.cloudNativePG.operator
+chart-value	kubemoot-operator	kubemootConfig.vectorStore.cloudNativePG.operator.namespace
+chart-value	kubemoot-operator	kubemootConfig.vectorStore.cloudNativePG.operator.podLabels
+chart-value	kubemoot-operator	kubemootConfig.vectorStore.cloudNativePG.operator.podLabels.app.kubernetes.io/name
+chart-value	kubemoot-operator	kubemootConfig.vectorStore.cloudNativePG.pgvectorImage
+chart-value	kubemoot-operator	kubemootConfig.vectorStore.cloudNativePG.resources
+chart-value	kubemoot-operator	kubemootConfig.vectorStore.cloudNativePG.storage
+chart-value	kubemoot-operator	kubemootConfig.vectorStore.cloudNativePG.storage.size
+chart-value	kubemoot-operator	kubemootConfig.vectorStore.cloudNativePG.storage.storageClass
+chart-value	kubemoot-operator	kubemootConfig.vectorStore.endpoint
+chart-value	kubemoot-operator	kubemootConfig.vectorStore.sslMode
 chart-value	kubemoot-operator	leaderElection
 chart-value	kubemoot-operator	leaderElection.enabled
 chart-value	kubemoot-operator	leaderElection.leaseDuration
@@ -1199,6 +1216,13 @@ crd-field	EmbeddingModel.spec.batchSize
 crd-field	EmbeddingModel.spec.dimensions
 crd-field	EmbeddingModel.spec.model
 crd-field	EmbeddingModel.spec.serverRef
+crd-field	EmbeddingModel.spec.source
+crd-field	EmbeddingModel.spec.source.huggingFace
+crd-field	EmbeddingModel.spec.source.huggingFace.quantization
+crd-field	EmbeddingModel.spec.source.huggingFace.repo
+crd-field	EmbeddingModel.spec.source.huggingFace.revision
+crd-field	EmbeddingModel.spec.source.ollama
+crd-field	EmbeddingModel.spec.source.ollama.tag
 crd-field	EmbeddingModel.status
 crd-field	EmbeddingModel.status.boundServer
 crd-field	EmbeddingModel.status.conditions
@@ -1209,6 +1233,17 @@ crd-field	EmbeddingModel.status.conditions.reason
 crd-field	EmbeddingModel.status.conditions.status
 crd-field	EmbeddingModel.status.conditions.type
 crd-field	EmbeddingModel.status.endpoint
+crd-field	EmbeddingModel.status.fingerprint
+crd-field	EmbeddingModel.status.fingerprint.id
+crd-field	EmbeddingModel.status.fingerprint.probeSet
+crd-field	EmbeddingModel.status.identity
+crd-field	EmbeddingModel.status.identity.digest
+crd-field	EmbeddingModel.status.identity.format
+crd-field	EmbeddingModel.status.identity.quantization
+crd-field	EmbeddingModel.status.identity.repo
+crd-field	EmbeddingModel.status.identity.revision
+crd-field	EmbeddingModel.status.identity.sourceKind
+crd-field	EmbeddingModel.status.measuredFor
 crd-field	EmbeddingModel.status.message
 crd-field	EmbeddingModel.status.modelInfo
 crd-field	EmbeddingModel.status.modelInfo.dimensions
@@ -2420,6 +2455,16 @@ crd-field	RAGSource.status.building.base
 crd-field	RAGSource.status.building.collection
 crd-field	RAGSource.status.building.dimensions
 crd-field	RAGSource.status.building.endpoint
+crd-field	RAGSource.status.building.fingerprint
+crd-field	RAGSource.status.building.fingerprint.id
+crd-field	RAGSource.status.building.fingerprint.probeSet
+crd-field	RAGSource.status.building.identity
+crd-field	RAGSource.status.building.identity.digest
+crd-field	RAGSource.status.building.identity.format
+crd-field	RAGSource.status.building.identity.quantization
+crd-field	RAGSource.status.building.identity.repo
+crd-field	RAGSource.status.building.identity.revision
+crd-field	RAGSource.status.building.identity.sourceKind
 crd-field	RAGSource.status.building.model
 crd-field	RAGSource.status.building.schema
 crd-field	RAGSource.status.building.server
@@ -2436,6 +2481,16 @@ crd-field	RAGSource.status.index.base
 crd-field	RAGSource.status.index.collection
 crd-field	RAGSource.status.index.dimensions
 crd-field	RAGSource.status.index.endpoint
+crd-field	RAGSource.status.index.fingerprint
+crd-field	RAGSource.status.index.fingerprint.id
+crd-field	RAGSource.status.index.fingerprint.probeSet
+crd-field	RAGSource.status.index.identity
+crd-field	RAGSource.status.index.identity.digest
+crd-field	RAGSource.status.index.identity.format
+crd-field	RAGSource.status.index.identity.quantization
+crd-field	RAGSource.status.index.identity.repo
+crd-field	RAGSource.status.index.identity.revision
+crd-field	RAGSource.status.index.identity.sourceKind
 crd-field	RAGSource.status.index.model
 crd-field	RAGSource.status.index.schema
 crd-field	RAGSource.status.index.server
@@ -2670,6 +2725,7 @@ mcp-tool	crew-liaison	get_answer
 mcp-tool	crew-liaison	list_conversations
 mcp-tool	crew-liaison	list_crews
 mcp-tool	crew-liaison	my_accounts
+mcp-tool	query-service-go	kubemoot_query_fingerprint_match
 mcp-tool	scheduling-mcp	cancel_scheduled
 mcp-tool	scheduling-mcp	list_scheduled
 mcp-tool	scheduling-mcp	schedule_followup

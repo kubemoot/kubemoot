@@ -225,8 +225,9 @@ func modelServerEmbeddingPredicate() predicate.Predicate {
 }
 
 // enqueueUnboundEmbeddingModels maps a ModelServer change to the EmbeddingModels
-// that choose their server from the catalog, so they re-bind at once.
-func (r *EmbeddingModelReconciler) enqueueUnboundEmbeddingModels(ctx context.Context, _ client.Object) []reconcile.Request {
+// that choose their server from the catalog, so they re-bind at once, and to the ones bound to
+// that server, so a restart or a change of what it serves is seen and the model is measured again.
+func (r *EmbeddingModelReconciler) enqueueUnboundEmbeddingModels(ctx context.Context, server client.Object) []reconcile.Request {
 	var list aiv1alpha1.EmbeddingModelList
 	if err := r.List(ctx, &list); err != nil {
 		logf.FromContext(ctx).Error(err, "could not list EmbeddingModels to re-bind")
@@ -234,7 +235,7 @@ func (r *EmbeddingModelReconciler) enqueueUnboundEmbeddingModels(ctx context.Con
 	}
 	var reqs []reconcile.Request
 	for i := range list.Items {
-		if e := &list.Items[i]; e.Spec.ServerRef == "" {
+		if e := &list.Items[i]; e.Spec.ServerRef == "" || e.BoundServerName() == server.GetName() {
 			reqs = append(reqs, reconcile.Request{NamespacedName: types.NamespacedName{Namespace: e.Namespace, Name: e.Name}})
 		}
 	}

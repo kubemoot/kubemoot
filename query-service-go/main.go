@@ -15,6 +15,7 @@ import (
 
 	"github.com/kubemoot/kubemoot/query-service-go/internal/api"
 	"github.com/kubemoot/kubemoot/query-service-go/internal/embed"
+	"github.com/kubemoot/kubemoot/query-service-go/internal/fpcheck"
 	"github.com/kubemoot/kubemoot/query-service-go/internal/metrics"
 	"github.com/kubemoot/kubemoot/query-service-go/internal/pgstore"
 	"github.com/kubemoot/kubemoot/query-service-go/internal/registry"
@@ -43,7 +44,9 @@ func run(log *slog.Logger) error {
 	defer store.Close()
 	m := metrics.New()
 	holder := &registry.Holder{}
-	loader := newLoader(holder, store, m, log)
+	embedder := embed.NewClient(os.Getenv("KUBEMOOT_EMBEDDING_API_KEY"))
+	verifier := &fpcheck.Verifier{Embedder: embedder, Reader: store, Observer: metricsObserver{m}, Log: log}
+	loader := newLoader(holder, store, m, log, func(next *registry.Snapshot) { go verifier.Verify(ctx, next) })
 
 	// The service starts without a registry (it reports not ready) and picks it up when
 	// it appears; an invalid one is logged and the previous one stays.
@@ -57,13 +60,14 @@ func run(log *slog.Logger) error {
 	}()
 
 	h := &api.Handler{
-		Registry: holder, Embedder: embed.NewClient(os.Getenv("KUBEMOOT_EMBEDDING_API_KEY")),
-		Store: store, Metrics: m, DefaultTopK: defaultTopK(), Log: log,
+		Registry: holder, Embedder: embedder,
+		Store: store, Metrics: m, DefaultTopK: defaultTopK(), Log: log, Fingerprints: verifier,
 	}
 	return serve(ctx, h, log)
 }
 
-func newLoader(holder *registry.Holder, store *pgstore.Store, m *metrics.Metrics, log *slog.Logger) *registry.Loader {
+func newLoader(holder *registry.Holder, store *pgstore.Store, m *metrics.Metrics, log *slog.Logger,
+	swapped func(*registry.Snapshot)) *registry.Loader {
 	return &registry.Loader{
 		Path:   envOr("KUBEMOOT_REGISTRY_FILE", defaultRegistry),
 		Env:    registry.EnvFromProcess(),
@@ -78,9 +82,19 @@ func newLoader(holder *registry.Holder, store *pgstore.Store, m *metrics.Metrics
 				m.For(name)
 			}
 			forgetRemoved(m, prev, next)
+			// The embedding model of each source is checked against its index when the service
+			// starts and whenever the registry changes.
+			swapped(next)
 			return nil
 		},
 	}
+}
+
+// metricsObserver reports the fingerprint checks as metrics.
+type metricsObserver struct{ m *metrics.Metrics }
+
+func (o metricsObserver) Checked(source string, r fpcheck.Result) {
+	o.m.FingerprintChecked(source, r.State == fpcheck.Matched, r.State == fpcheck.Mismatched)
 }
 
 func forgetRemoved(m *metrics.Metrics, prev, next *registry.Snapshot) {

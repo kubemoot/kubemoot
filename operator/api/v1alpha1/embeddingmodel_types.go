@@ -33,6 +33,14 @@ type EmbeddingModelSpec struct {
 	// +kubebuilder:validation:Required
 	Model string `json:"model"`
 
+	// Source is where the model's weights come from: an Ollama tag, or a Hugging Face
+	// repository pinned to a commit. Declaring it lets the operator name exactly what
+	// produced a RAGSource's vectors (status.identity), so an index is rebuilt when the
+	// weights change under the same model name. Without it the identity is what the
+	// server reports, and the embedding fingerprint still catches a change.
+	// +optional
+	Source *ModelSource `json:"source,omitempty"`
+
 	// Dimensions is the vector dimension size produced by this model
 	// +kubebuilder:validation:Minimum=1
 	// +kubebuilder:default=768
@@ -68,6 +76,49 @@ type EmbeddingModelInfo struct {
 	Family string `json:"family,omitempty"`
 }
 
+// ModelIdentity names what is serving an embedding model: where the weights come from and, where
+// the server says, which exact weights they are. Two models with the same identity are the same
+// weights; the fingerprint says whether they still behave the same.
+type ModelIdentity struct {
+	// SourceKind is where the weights come from: ollama or huggingFace.
+	// +optional
+	SourceKind string `json:"sourceKind,omitempty"`
+
+	// Repo is the Hugging Face repository, or the Ollama tag.
+	// +optional
+	Repo string `json:"repo,omitempty"`
+
+	// Revision is the Hugging Face commit the weights are pinned to.
+	// +optional
+	Revision string `json:"revision,omitempty"`
+
+	// Digest is the checksum the server reports for the weights (Ollama's digest).
+	// +optional
+	Digest string `json:"digest,omitempty"`
+
+	// Quantization is the quantization of the weights, as declared or as the server reports.
+	// +optional
+	Quantization string `json:"quantization,omitempty"`
+
+	// Format is the file format of the weights the server reports (gguf).
+	// +optional
+	Format string `json:"format,omitempty"`
+}
+
+// EmbeddingFingerprint names a measurement of how a model embeds a fixed set of probe texts.
+// The vectors themselves are in the fingerprint table of the namespace's schema in the vector
+// store, under ID: the same weights give slightly different numbers on another accelerator, batch
+// size or kernel, so a fingerprint is compared by cosine similarity, never by a hash.
+type EmbeddingFingerprint struct {
+	// ID names the measurement. A new measurement that is as similar to this one as the
+	// tolerance asks keeps the ID; a model that embeds differently gets a new one.
+	ID string `json:"id"`
+
+	// ProbeSet is the version of the probe texts the measurement embedded. Measurements of
+	// different probe sets are not compared.
+	ProbeSet string `json:"probeSet"`
+}
+
 // EmbeddingModelStatus defines the observed state of EmbeddingModel
 type EmbeddingModelStatus struct {
 	// State is the current state (Pending, Pulling, Available, Error)
@@ -85,6 +136,20 @@ type EmbeddingModelStatus struct {
 	// Endpoint is the embedding API endpoint (from the server)
 	// Used by RAGSource to configure the indexer
 	Endpoint string `json:"endpoint,omitempty"`
+
+	// Identity is what is serving the model now.
+	// +optional
+	Identity *ModelIdentity `json:"identity,omitempty"`
+
+	// Fingerprint is the measurement of how the model embeds the probe set. It is made
+	// when the model binds, when its server changes, and when its identity changes.
+	// +optional
+	Fingerprint *EmbeddingFingerprint `json:"fingerprint,omitempty"`
+
+	// MeasuredFor is what the fingerprint was measured against (the server, its endpoint
+	// and the identity), so a change of any of them measures again.
+	// +optional
+	MeasuredFor string `json:"measuredFor,omitempty"`
 
 	// ModelInfo contains discovered model metadata
 	// +optional

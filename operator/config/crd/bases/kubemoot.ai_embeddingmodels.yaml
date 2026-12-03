@@ -85,6 +85,55 @@ spec:
                   with the embedding capability, so the crew names the model and the cluster
                   supplies the server. The bound server is in status.boundServer.
                 type: string
+              source:
+                description: |-
+                  Source is where the model's weights come from: an Ollama tag, or a Hugging Face
+                  repository pinned to a commit. Declaring it lets the operator name exactly what
+                  produced a RAGSource's vectors (status.identity), so an index is rebuilt when the
+                  weights change under the same model name. Without it the identity is what the
+                  server reports, and the embedding fingerprint still catches a change.
+                properties:
+                  huggingFace:
+                    description: HuggingFace names a Hugging Face repository pinned
+                      to a revision.
+                    properties:
+                      quantization:
+                        description: |-
+                          Quantization names the quantization of the repository's weights
+                          (e.g., awq, gptq).
+                        type: string
+                      repo:
+                        description: Repo is the repository (e.g., "Qwen/Qwen3-14B-AWQ").
+                        minLength: 1
+                        type: string
+                      revision:
+                        description: |-
+                          Revision is the commit sha the weights are pinned to: 7 to 40 hex
+                          characters. A branch or tag name is not accepted, so the weights never
+                          change under a running Model.
+                        pattern: ^[0-9a-fA-F]{7,40}$
+                        type: string
+                    required:
+                    - repo
+                    - revision
+                    type: object
+                  ollama:
+                    description: Ollama names an Ollama library tag.
+                    properties:
+                      tag:
+                        description: |-
+                          Tag is the Ollama tag to pull (e.g., "qwen3:14b"). It must equal
+                          spec.model, because Ollama serves a model only under its tag.
+                        minLength: 1
+                        type: string
+                    required:
+                    - tag
+                    type: object
+                type: object
+                x-kubernetes-validations:
+                - message: exactly one of ollama or huggingFace must be set
+                  rule: '(has(self.ollama) ? 1 : 0) + (has(self.huggingFace) ? 1 :
+                    0) == 1'
             required:
             - model
             type: object
@@ -158,6 +207,58 @@ spec:
                 description: |-
                   Endpoint is the embedding API endpoint (from the server)
                   Used by RAGSource to configure the indexer
+                type: string
+              fingerprint:
+                description: |-
+                  Fingerprint is the measurement of how the model embeds the probe set. It is made
+                  when the model binds, when its server changes, and when its identity changes.
+                properties:
+                  id:
+                    description: |-
+                      ID names the measurement. A new measurement that is as similar to this one as the
+                      tolerance asks keeps the ID; a model that embeds differently gets a new one.
+                    type: string
+                  probeSet:
+                    description: |-
+                      ProbeSet is the version of the probe texts the measurement embedded. Measurements of
+                      different probe sets are not compared.
+                    type: string
+                required:
+                - id
+                - probeSet
+                type: object
+              identity:
+                description: Identity is what is serving the model now.
+                properties:
+                  digest:
+                    description: Digest is the checksum the server reports for the
+                      weights (Ollama's digest).
+                    type: string
+                  format:
+                    description: Format is the file format of the weights the server
+                      reports (gguf).
+                    type: string
+                  quantization:
+                    description: Quantization is the quantization of the weights,
+                      as declared or as the server reports.
+                    type: string
+                  repo:
+                    description: Repo is the Hugging Face repository, or the Ollama
+                      tag.
+                    type: string
+                  revision:
+                    description: Revision is the Hugging Face commit the weights are
+                      pinned to.
+                    type: string
+                  sourceKind:
+                    description: 'SourceKind is where the weights come from: ollama
+                      or huggingFace.'
+                    type: string
+                type: object
+              measuredFor:
+                description: |-
+                  MeasuredFor is what the fingerprint was measured against (the server, its endpoint
+                  and the identity), so a change of any of them measures again.
                 type: string
               message:
                 description: Message provides additional status information

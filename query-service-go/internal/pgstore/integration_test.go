@@ -258,3 +258,24 @@ func TestASourceReadsTheTableOfItsOwnSchema(t *testing.T) {
 		t.Errorf("another schema saw the table: %v", err)
 	}
 }
+
+func TestFingerprintIsReadByIDFromTheSourcesSchema(t *testing.T) {
+	f := newFixture(t, uniqueName())
+	ctx := context.Background()
+	if _, err := f.pool.Exec(ctx, "CREATE TABLE IF NOT EXISTS "+quote(FingerprintTable)+" (id text PRIMARY KEY, probe_set text NOT NULL, vectors jsonb NOT NULL)"); err != nil {
+		t.Fatal(err)
+	}
+	id := uniqueName()
+	t.Cleanup(func() { _, _ = f.pool.Exec(ctx, "DELETE FROM "+quote(FingerprintTable)+" WHERE id = $1", id) })
+	if _, err := f.pool.Exec(ctx, "INSERT INTO "+quote(FingerprintTable)+" (id, probe_set, vectors) VALUES ($1, 'v1', '[[1,0],[0,1]]')", id); err != nil {
+		t.Fatal(err)
+	}
+
+	probeSet, vectors, found, err := f.store.Fingerprint(ctx, f.entry, id)
+	if err != nil || !found || probeSet != "v1" || len(vectors) != 2 || vectors[1][1] != 1 {
+		t.Fatalf("got %q %v %v %v", probeSet, vectors, found, err)
+	}
+	if _, _, found, err := f.store.Fingerprint(ctx, f.entry, "nope"); err != nil || found {
+		t.Errorf("an unknown id: found %v, %v", found, err)
+	}
+}

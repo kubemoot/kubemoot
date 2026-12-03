@@ -56,6 +56,9 @@ func (h *Handler) sourceReady(w http.ResponseWriter, r *http.Request, e *registr
 	if err := h.Embedder.Ping(ctx, e.Embedding.Endpoint); err != nil {
 		failures = append(failures, "embedding: "+reason(err))
 	}
+	if why := h.notReady(e); why != "" {
+		failures = append(failures, "fingerprint: "+why)
+	}
 	if len(failures) > 0 {
 		writeDetail(w, http.StatusServiceUnavailable, strings.Join(failures, "; "))
 		return

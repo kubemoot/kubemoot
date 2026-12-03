@@ -295,3 +295,29 @@ func VectorLiteral(vec []float64) string {
 	}
 	return "[" + strings.Join(parts, ",") + "]"
 }
+
+// FingerprintTable is the table of the source's schema that holds embedding fingerprints.
+const FingerprintTable = "kubemoot_fingerprints"
+
+// Fingerprint reads an embedding fingerprint of the source's schema by id: the probe set and
+// the vectors the model made of the probe texts. found is false when the schema has none.
+func (s *Store) Fingerprint(ctx context.Context, e *registry.Entry, id string) (probeSet string,
+	vectors [][]float64, found bool, err error) {
+	pool, err := s.pool(e.Conn)
+	if err != nil {
+		return "", nil, false, err
+	}
+	var raw []byte
+	query := "SELECT probe_set, vectors FROM " + quote(FingerprintTable) + " WHERE id = $1"
+	err = pool.QueryRow(ctx, query, id).Scan(&probeSet, &raw)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows), errors.Is(classify(err), ErrNoTable):
+		return "", nil, false, nil
+	case err != nil:
+		return "", nil, false, err
+	}
+	if err := json.Unmarshal(raw, &vectors); err != nil {
+		return "", nil, false, fmt.Errorf("fingerprint %s is not readable: %w", id, err)
+	}
+	return probeSet, vectors, true, nil
+}

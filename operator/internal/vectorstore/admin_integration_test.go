@@ -207,3 +207,42 @@ func TestDropRemovesTheSchemaAndRoleAndIsRepeatable(t *testing.T) {
 		t.Errorf("%d of the schema and role remain, %v", n, err)
 	}
 }
+
+func TestAFingerprintIsStoredByIDAndTheRoleCanReadIt(t *testing.T) {
+	admin := adminLogin(t)
+	tn := uniqueTenant(t, "fp")
+	t.Cleanup(func() { dropTenant(t, admin, tn) })
+	ctx := context.Background()
+	if err := (PGAdmin{}).Ensure(ctx, admin, tn); err != nil {
+		t.Fatal(err)
+	}
+	assertNoFingerprint(t, admin, tn, "fp-1")
+	fp := Fingerprint{ID: "fp-1", ProbeSet: "v1", Vectors: [][]float32{{0.5, 0.25}, {1, 0}}}
+	for i := 0; i < 2; i++ { // a second store of the same id changes nothing
+		if err := (PGAdmin{}).PutFingerprint(ctx, admin, tn, fp); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, found, err := (PGAdmin{}).GetFingerprint(ctx, admin, tn, "fp-1")
+	if err != nil || !found || got.ProbeSet != "v1" || len(got.Vectors) != 2 || got.Vectors[0][0] != 0.5 {
+		t.Fatalf("got %+v, found %v, %v", got, found, err)
+	}
+	assertRoleReadsFingerprint(t, admin, tn)
+	assertNoFingerprint(t, admin, tn, "never-stored")
+}
+
+func assertNoFingerprint(t *testing.T, admin Login, tn Tenant, id string) {
+	t.Helper()
+	if _, found, err := (PGAdmin{}).GetFingerprint(context.Background(), admin, tn, id); err != nil || found {
+		t.Errorf("%s: found %v, %v; want none", id, found, err)
+	}
+}
+
+func assertRoleReadsFingerprint(t *testing.T, admin Login, tn Tenant) {
+	t.Helper()
+	var probeSet string
+	row := connectAs(t, admin, tn.Role, tn.Password).QueryRow(context.Background(), "SELECT probe_set FROM "+FingerprintTable+" WHERE id = 'fp-1'")
+	if err := row.Scan(&probeSet); err != nil || probeSet != "v1" {
+		t.Errorf("the namespace's own role cannot read its fingerprint: %v", err)
+	}
+}

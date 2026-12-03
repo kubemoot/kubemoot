@@ -648,6 +648,55 @@ spec:
                       Endpoint is where the embedding model was reached. It follows the server
                       if the server moves, without changing the index.
                     type: string
+                  fingerprint:
+                    description: |-
+                      Fingerprint is the measurement of the embedding model the vectors came from. The query
+                      service embeds the probe texts again and compares; a source whose live model no longer
+                      matches is not ready, so a question is never compared with vectors of another model.
+                    properties:
+                      id:
+                        description: |-
+                          ID names the measurement. A new measurement that is as similar to this one as the
+                          tolerance asks keeps the ID; a model that embeds differently gets a new one.
+                        type: string
+                      probeSet:
+                        description: |-
+                          ProbeSet is the version of the probe texts the measurement embedded. Measurements of
+                          different probe sets are not compared.
+                        type: string
+                    required:
+                    - id
+                    - probeSet
+                    type: object
+                  identity:
+                    description: Identity is what served the embedding model when
+                      the index was built.
+                    properties:
+                      digest:
+                        description: Digest is the checksum the server reports for
+                          the weights (Ollama's digest).
+                        type: string
+                      format:
+                        description: Format is the file format of the weights the
+                          server reports (gguf).
+                        type: string
+                      quantization:
+                        description: Quantization is the quantization of the weights,
+                          as declared or as the server reports.
+                        type: string
+                      repo:
+                        description: Repo is the Hugging Face repository, or the Ollama
+                          tag.
+                        type: string
+                      revision:
+                        description: Revision is the Hugging Face commit the weights
+                          are pinned to.
+                        type: string
+                      sourceKind:
+                        description: 'SourceKind is where the weights come from: ollama
+                          or huggingFace.'
+                        type: string
+                    type: object
                   model:
                     description: Model is the embedding model name the vectors came
                       from.
@@ -755,6 +804,55 @@ spec:
                       Endpoint is where the embedding model was reached. It follows the server
                       if the server moves, without changing the index.
                     type: string
+                  fingerprint:
+                    description: |-
+                      Fingerprint is the measurement of the embedding model the vectors came from. The query
+                      service embeds the probe texts again and compares; a source whose live model no longer
+                      matches is not ready, so a question is never compared with vectors of another model.
+                    properties:
+                      id:
+                        description: |-
+                          ID names the measurement. A new measurement that is as similar to this one as the
+                          tolerance asks keeps the ID; a model that embeds differently gets a new one.
+                        type: string
+                      probeSet:
+                        description: |-
+                          ProbeSet is the version of the probe texts the measurement embedded. Measurements of
+                          different probe sets are not compared.
+                        type: string
+                    required:
+                    - id
+                    - probeSet
+                    type: object
+                  identity:
+                    description: Identity is what served the embedding model when
+                      the index was built.
+                    properties:
+                      digest:
+                        description: Digest is the checksum the server reports for
+                          the weights (Ollama's digest).
+                        type: string
+                      format:
+                        description: Format is the file format of the weights the
+                          server reports (gguf).
+                        type: string
+                      quantization:
+                        description: Quantization is the quantization of the weights,
+                          as declared or as the server reports.
+                        type: string
+                      repo:
+                        description: Repo is the Hugging Face repository, or the Ollama
+                          tag.
+                        type: string
+                      revision:
+                        description: Revision is the Hugging Face commit the weights
+                          are pinned to.
+                        type: string
+                      sourceKind:
+                        description: 'SourceKind is where the weights come from: ollama
+                          or huggingFace.'
+                        type: string
+                    type: object
                   model:
                     description: Model is the embedding model name the vectors came
                       from.

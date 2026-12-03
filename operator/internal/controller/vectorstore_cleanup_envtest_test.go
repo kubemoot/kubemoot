@@ -61,7 +61,7 @@ var _ = Describe("Vector store cleanup", func() {
 			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns, Finalizers: []string{ragSourceFinalizer}},
 			Spec: aiv1alpha1.RAGSourceSpec{
 				Source:            aiv1alpha1.SourceConfig{Type: aiv1alpha1.RAGSourceTypeURL},
-				EmbeddingModelRef: "embed",
+				EmbeddingModelRef: fpModelName,
 			},
 		}
 		Expect(k8sClient.Create(ctx, rs)).To(Succeed())

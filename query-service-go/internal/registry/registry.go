@@ -52,6 +52,18 @@ type VectorStore struct {
 type Embedding struct {
 	Endpoint string `json:"endpoint"`
 	Model    string `json:"model"`
+	// Fingerprint is how the model embedded the probe texts when the index was built: the
+	// service embeds the texts again and compares with the vectors of its schema's fingerprint
+	// table, and a source whose model no longer matches is not ready. Nil leaves the source
+	// unchecked.
+	Fingerprint *Fingerprint `json:"fingerprint,omitempty"`
+}
+
+// Fingerprint names a measurement of an embedding model and carries the probe texts it embedded.
+type Fingerprint struct {
+	ID       string   `json:"id"`
+	ProbeSet string   `json:"probeSet"`
+	Texts    []string `json:"texts"`
 }
 
 // Source is one RAGSource a crew's query service serves.
@@ -87,19 +99,8 @@ func Parse(data []byte) (*File, error) {
 }
 
 func validate(s *Source, seen map[string]bool) error {
-	switch {
-	case !nameRE.MatchString(s.Name):
-		return fmt.Errorf("registry: source name %q is not a valid name", s.Name)
-	case seen[s.Name]:
-		return fmt.Errorf("registry: source %q is listed twice", s.Name)
-	case s.VectorStore.Collection == "":
-		return fmt.Errorf("registry: source %q has no collection", s.Name)
-	case s.Embedding.Endpoint == "" || s.Embedding.Model == "":
-		return fmt.Errorf("registry: source %q needs an embedding endpoint and model", s.Name)
-	case s.VectorStore.Schema != "" && !identifierRE.MatchString(s.VectorStore.Schema):
-		return fmt.Errorf("registry: source %q has an invalid schema %q", s.Name, s.VectorStore.Schema)
-	case s.DefaultTopK < 0 || s.DefaultTopK > MaxTopK:
-		return fmt.Errorf("registry: source %q defaultTopK must be 0 to %d", s.Name, MaxTopK)
+	if err := validateShape(s, seen); err != nil {
+		return err
 	}
 	if s.VectorStore.Type == "" {
 		s.VectorStore.Type = "pgvector"
@@ -109,6 +110,33 @@ func validate(s *Source, seen map[string]bool) error {
 	}
 	seen[s.Name] = true
 	return nil
+}
+
+// validateShape checks what a source must carry.
+func validateShape(s *Source, seen map[string]bool) error {
+	switch {
+	case !nameRE.MatchString(s.Name):
+		return fmt.Errorf("registry: source name %q is not a valid name", s.Name)
+	case seen[s.Name]:
+		return fmt.Errorf("registry: source %q is listed twice", s.Name)
+	case s.VectorStore.Collection == "":
+		return fmt.Errorf("registry: source %q has no collection", s.Name)
+	case s.Embedding.Endpoint == "" || s.Embedding.Model == "":
+		return fmt.Errorf("registry: source %q needs an embedding endpoint and model", s.Name)
+	case badSchema(s.VectorStore.Schema):
+		return fmt.Errorf("registry: source %q has an invalid schema %q", s.Name, s.VectorStore.Schema)
+	case badFingerprint(s.Embedding.Fingerprint):
+		return fmt.Errorf("registry: source %q has a fingerprint without an id or probe texts", s.Name)
+	case s.DefaultTopK < 0 || s.DefaultTopK > MaxTopK:
+		return fmt.Errorf("registry: source %q defaultTopK must be 0 to %d", s.Name, MaxTopK)
+	}
+	return nil
+}
+
+func badSchema(schema string) bool { return schema != "" && !identifierRE.MatchString(schema) }
+
+func badFingerprint(fp *Fingerprint) bool {
+	return fp != nil && (fp.ID == "" || len(fp.Texts) == 0)
 }
 
 // Table is the table the Java indexer writes a collection to.
