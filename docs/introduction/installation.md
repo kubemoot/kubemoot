@@ -293,6 +293,16 @@ release. This is how the reference deployment runs Kubemoot.
 
 ## Upgrading
 
+### The Moot is cluster scoped: delete the Moot CRD first
+
+The `Moot` CRD changed scope, from namespaced to cluster scoped, and Kubernetes does not allow a CRD's scope to change in place. Helm does not change it either: the CRDs in the chart's `crds/` directory are installed once and never upgraded, and `kubectl apply --server-side` (the quickstart's way) and Flux's `upgrade.crds: CreateReplace` both fail on the immutable `spec.scope`. There is no migration (a namespaced Moot named `moot` is not read), so this is a clean cut. Before upgrading an install that has the namespaced Moot:
+
+1. Save what you want to keep: `kubectl get moots -A -o yaml`, and export each Moot's memory ([OMPI](../../reference/memory-api/)).
+2. Delete the old Moots and then the CRD: `kubectl delete moots --all -A` (each finalizer holds until its crews have gone, so delete or suspend the crews' sources first), then `kubectl delete crd moots.kubemoot.ai`. Deleting the CRD deletes every Moot.
+3. Upgrade the chart and apply the new CRDs, then declare a cluster-scoped Moot for each project (or let the operator make a default Moot for each namespace that has crews).
+
+The chart does not do the deletion for you: a hook that deletes a CRD would delete every Moot, so it is left to the person upgrading.
+
 ### A crew's door requires identity by default
 
 A crew that declares no `spec.door.access` used to accept every caller, as the anonymous caller. It now refuses every caller that does not present a verified identity: a Kubernetes token, an OpenID Connect ID token or a declared service token. The change applies when the operator reconciles the crew: its discussion gateway restarts with the new setting, the operator logs one warning per such crew, and the crew's `Authentication` condition reads `True` with reason `Required` and says what to set.
