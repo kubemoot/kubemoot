@@ -35,7 +35,9 @@ import (
 // No owner reference is used: one rule (the labels) covers a created and an adopted namespace, and a
 // Moot's deletion stays an ordered step of its finalizer rather than the garbage collector's.
 const (
-	// mootNamespaceManagedBy is the value of app.kubernetes.io/managed-by on a namespace a Moot owns.
+	// mootNamespaceManagedBy is the value of app.kubernetes.io/managed-by on a namespace a Moot owns. It is
+	// not managedByValue ("kubemoot-operator", the operator's mark on the objects it makes): a namespace
+	// labelled by the operator for a crew is not thereby a Moot's.
 	mootNamespaceManagedBy = "kubemoot"
 
 	// Reasons of the NamespaceAvailable condition.
@@ -45,6 +47,7 @@ const (
 	reasonNamespaceExists      = "AlreadyExists"
 	reasonNamespaceOwned       = "OwnedByAnotherMoot"
 	reasonNamespaceTerminating = "Terminating"
+	reasonNamespaceProtected   = "Protected"
 	reasonNamespaceFailed      = "Failed"
 	// reasonNamespaceUnavailable is the Ready reason of a Moot with no namespace to run in.
 	reasonNamespaceUnavailable = "NamespaceUnavailable"
@@ -80,6 +83,13 @@ func (r *MootReconciler) mootPattern(moot *kubemootv1alpha1.Moot) string {
 // test that allows a Moot to delete a namespace.
 func ownsNamespaceLabels(ns *corev1.Namespace, mootName string) bool {
 	return ns.Labels[labelManagedBy] == mootNamespaceManagedBy && ns.Labels[kubemootv1alpha1.MootNamespaceLabel] == mootName
+}
+
+// isKubernetesSystemNamespace reports whether the namespace is one of the cluster's own (kube-system,
+// kube-public, kube-node-lease), which a Moot never owns. default and the operator's namespace may hold
+// crews and so may be adopted, but they are never deleted (isProtectedNamespace).
+func isKubernetesSystemNamespace(name string) bool {
+	return systemNamespaces[name] && name != "default"
 }
 
 // markMootNamespace puts both ownership labels on a namespace.
@@ -169,6 +179,10 @@ func (r *MootReconciler) claimNamespace(ctx context.Context, moot *kubemootv1alp
 		}
 		r.namespaceOwned(moot, ns.Name, origin)
 		return true, nil
+	case isKubernetesSystemNamespace(ns.Name):
+		r.namespaceUnavailable(moot, reasonNamespaceProtected,
+			fmt.Sprintf("Namespace %q is a Kubernetes system namespace: a Moot never owns it.", ns.Name))
+		return false, nil
 	case ns.Labels[kubemootv1alpha1.MootNamespaceLabel] != "":
 		r.namespaceUnavailable(moot, reasonNamespaceOwned,
 			fmt.Sprintf("Namespace %q belongs to Moot %q.", ns.Name, ns.Labels[kubemootv1alpha1.MootNamespaceLabel]))
@@ -213,6 +227,9 @@ func (r *MootReconciler) deleteNamespace(ctx context.Context, moot *kubemootv1al
 // Moot". Moots are few and cluster scoped, so the lookup reads them from the cache and matches
 // status.namespace.
 func mootOf(ctx context.Context, c client.Reader, namespace string) (*kubemootv1alpha1.Moot, error) {
+	if namespace == "" {
+		return nil, nil // a Moot with no namespace yet owns none: "" matches nothing
+	}
 	moots := &kubemootv1alpha1.MootList{}
 	if err := c.List(ctx, moots); err != nil {
 		return nil, err

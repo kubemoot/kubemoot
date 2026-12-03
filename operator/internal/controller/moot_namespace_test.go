@@ -429,3 +429,57 @@ func TestADefaultMootNeverTakesTheNameOfAMootThatOwnsAnotherNamespace(t *testing
 func mootCrewIn(namespace, name string) *kubemootv1alpha1.Crew {
 	return &kubemootv1alpha1.Crew{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: namespace}}
 }
+
+// A declared Moot whose status the reader has not seen yet still owns the namespace its label names: no
+// default Moot is made over it, and the crew goes on with the declared one.
+func TestNoDefaultMootIsMadeOverANamespaceLabelledForADeclaredMoot(t *testing.T) {
+	declared := newMootNamed("pilot", "moot-*") // status not cached yet
+	labelled := ownedNamespace("moot-pilot")
+	labelled.Labels[kubemootv1alpha1.MootNamespaceLabel] = "pilot"
+	c := mootFakeClient(t, declared, labelled)
+	got, err := ensureMoot(context.Background(), c, "moot-pilot")
+	if err != nil || got == nil || got.Name != "pilot" || got.Status.Namespace != "moot-pilot" {
+		t.Fatalf("%+v %v", got, err)
+	}
+	if err := c.Get(context.Background(), types.NamespacedName{Name: "moot-pilot"}, &kubemootv1alpha1.Moot{}); !apierrors.IsNotFound(err) {
+		t.Errorf("a default Moot was made over the declared one's namespace: %v", err)
+	}
+}
+
+func TestANamespaceLabelledForAMootThatIsGoneMakesNoDefaultMoot(t *testing.T) {
+	labelled := ownedNamespace("moot-pilot")
+	labelled.Labels[kubemootv1alpha1.MootNamespaceLabel] = "gone"
+	c := mootFakeClient(t, labelled)
+	if _, err := ensureMoot(context.Background(), c, "moot-pilot"); err == nil {
+		t.Fatal("a label naming a Moot that does not exist is an error, not a reason to make another")
+	}
+}
+
+func TestAMootNeverOwnsAKubernetesSystemNamespace(t *testing.T) {
+	for _, name := range []string{"kube-system", "kube-public", "kube-node-lease"} {
+		m := newMootNamed(name, "*")
+		m.Spec.AdoptNamespace = true
+		got, c := reconcileNew(t, m, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: name}})
+		if cond := availability(got); got.Status.Namespace != "" || cond == nil || cond.Reason != reasonNamespaceProtected {
+			t.Errorf("%s: status %+v condition %+v", name, got.Status, cond)
+		}
+		ns := &corev1.Namespace{}
+		_ = c.Get(context.Background(), types.NamespacedName{Name: name}, ns)
+		if ns.Labels[kubemootv1alpha1.MootNamespaceLabel] != "" {
+			t.Errorf("%s was labelled: %v", name, ns.Labels)
+		}
+	}
+	// default may hold crews, so it may be adopted; it is never deleted.
+	m := newMootNamed("default", "*")
+	m.Spec.AdoptNamespace = true
+	if got, _ := reconcileNew(t, m, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "default"}}); got.Status.Namespace != "default" {
+		t.Errorf("default was not adopted: %+v", got.Status)
+	}
+}
+
+func TestNoMootOwnsTheNamespaceNamedByAnEmptyString(t *testing.T) {
+	c := mootFakeClient(t, newMootNamed("refused", "*")) // status.namespace is empty
+	if got, err := mootOf(context.Background(), c, ""); err != nil || got != nil {
+		t.Fatalf("%+v %v", got, err)
+	}
+}
