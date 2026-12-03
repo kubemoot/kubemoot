@@ -14,8 +14,8 @@ import (
 
 func mootWith(ns string, accts ...kubemootv1alpha1.ConnectedAccount) *kubemootv1alpha1.Moot {
 	return &kubemootv1alpha1.Moot{
-		ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: mootName},
-		Spec:       kubemootv1alpha1.MootSpec{Door: &kubemootv1alpha1.MootDoor{ConnectedAccounts: accts}},
+		ObjectMeta: metav1.ObjectMeta{Name: ns}, Status: kubemootv1alpha1.MootStatus{Namespace: ns},
+		Spec: kubemootv1alpha1.MootSpec{Door: &kubemootv1alpha1.MootDoor{ConnectedAccounts: accts}},
 	}
 }
 
@@ -49,7 +49,7 @@ func TestDeclarationsGatherMootsThatDeclareOneService(t *testing.T) {
 		mootWith("a", account("library", "Library", kubemootv1alpha1.ConnectedAccountOptional), account("mail", "Mail", "")),
 		mootWith("c"),
 		gone,
-		&kubemootv1alpha1.Moot{ObjectMeta: metav1.ObjectMeta{Namespace: "e", Name: mootName}},
+		&kubemootv1alpha1.Moot{ObjectMeta: metav1.ObjectMeta{Name: "e"}, Status: kubemootv1alpha1.MootStatus{Namespace: "e"}},
 	)
 	ctx := context.Background()
 	all, err := d.All(ctx)

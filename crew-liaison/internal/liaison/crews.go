@@ -11,14 +11,16 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-// mootName is the name of every Moot: a namespace holds at most one.
-const mootName = kubemootv1alpha1.MootName
+// mootKeyName is the suffix of the key the accounts package knows a namespace's Moot by, "namespace/moot".
+// The key is derived from the namespace alone (a door's ServiceAccount names no Moot), so it is not the
+// Moot's own name, which the cluster holds.
+const mootKeyName = "moot"
 
 // Crew is what a client may learn about a crew: where it is and what it is for.
 type Crew struct {
 	Name      string `json:"name"`
 	Namespace string `json:"namespace"`
-	// Moot is the Moot whose door the crew is asked through: its namespace's.
+	// Moot is the name of the Moot whose door the crew is asked through: the one that owns its namespace.
 	Moot        string `json:"moot"`
 	Description string `json:"description,omitempty"`
 	Ready       bool   `json:"ready"`

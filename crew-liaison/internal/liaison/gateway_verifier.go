@@ -31,15 +31,15 @@ func (g *k8sGateways) Verify(ctx context.Context, namespace, serviceAccount stri
 		return false, notFoundIsNo(err)
 	}
 	owner := metav1.GetControllerOf(sa)
-	if owner == nil || owner.Kind != "Moot" || owner.Name != mootName ||
-		owner.APIVersion != kubemootv1alpha1.GroupVersion.String() {
+	if owner == nil || owner.Kind != "Moot" || owner.APIVersion != kubemootv1alpha1.GroupVersion.String() {
 		return false, nil
 	}
 	found := &kubemootv1alpha1.Moot{}
-	if err := g.reader.Get(ctx, types.NamespacedName{Namespace: namespace, Name: mootName}, found); err != nil {
+	if err := g.reader.Get(ctx, types.NamespacedName{Name: owner.Name}, found); err != nil {
 		return false, notFoundIsNo(err)
 	}
-	return found.UID == owner.UID, nil
+	// The Moot that made the door is the one that owns this namespace, and is the same object.
+	return found.UID == owner.UID && found.Status.Namespace == namespace, nil
 }
 
 // notFoundIsNo turns "not there" into a plain no and any other failure into an error.

@@ -36,6 +36,10 @@ func (g *Gateway) MootCrews(ctx context.Context, namespace string) ([]Crew, erro
 	if err := g.getMoot(ctx, namespace, "/api/v1/crews", nil, &list); err != nil {
 		return nil, err
 	}
+	mootName, err := g.doors.Name(ctx, namespace)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]Crew, 0, len(list.Crews))
 	for _, c := range list.Crews {
 		out = append(out, Crew{
