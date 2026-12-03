@@ -115,6 +115,9 @@ func (s *Store) eraseFacts(ctx context.Context, kv jetstream.KeyValue, fs fscope
 		if err != nil {
 			return err
 		}
+		if err := s.recordForgotten(ctx, fs, r.ID); err != nil {
+			return err
+		}
 		if err := s.removeFact(ctx, kv, fs, k, r); err != nil {
 			return err
 		}
@@ -214,6 +217,11 @@ func (s *Store) applyDrop(ctx context.Context, kv jetstream.KeyValue, fs fscope,
 	case len(keep) == 0:
 		if err := kv.Purge(ctx, key, jetstream.LastRevision(rev)); err != nil {
 			return false, conflictOr(err)
+		}
+		// The record goes in only once the purge won its compare-and-set: a lost race keeps the fact, and a
+		// fact that was not erased must not be forgotten.
+		if err := s.recordForgotten(ctx, fs, f.ID); err != nil {
+			return false, err
 		}
 		rep.Facts++
 		return true, s.delIndexKeepLive(ctx, kv, fs, key, indexKeys(f.Sources, fs, tok(f.ID)))

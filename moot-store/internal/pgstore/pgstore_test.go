@@ -203,3 +203,42 @@ func allRows(t *testing.T, dsn string) []string {
 	}
 	return all
 }
+
+// TestForgottenRecordsAreContentFree reads every row of the forgotten table the store wrote.
+func TestForgottenRecordsAreContentFree(t *testing.T) {
+	var dsn string
+	contract.RunForgottenIsContentFree(t, func(t *testing.T, cfg store.Config) store.Store {
+		dsn = freshDB()
+		s, err := pgstore.New(context.Background(), dsn, cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}, func(store.Store) []string { return forgottenRows(t, dsn) })
+}
+
+func forgottenRows(t *testing.T, dsn string) []string {
+	t.Helper()
+	ctx := context.Background()
+	conn, err := pgx.Connect(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close(ctx) }()
+	rows, err := conn.Query(ctx, "SELECT row_to_json(t)::text FROM forgotten t")
+	if err != nil {
+		t.Fatal(err)
+	}
+	all, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		t.Fatal(err)
+	}
+	return all
+}
+
+func TestARotatedHashKeyUnmatchesTheForgottenRecords(t *testing.T) {
+	dsn := freshDB()
+	contract.RunForgottenKeyRotation(t, func(cfg store.Config) (store.Store, error) {
+		return pgstore.New(context.Background(), dsn, cfg)
+	})
+}

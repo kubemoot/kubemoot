@@ -37,10 +37,13 @@ type memStore struct {
 	audits []string
 	err    error
 	reject string
+	// forgotten is what the store keeps of an erasure: the ids of the facts it removed, no text.
+	forgotten    map[string]bool
+	forgottenErr error
 }
 
 func newMemStore(facts ...mootstore.Fact) *memStore {
-	m := &memStore{facts: map[string]mootstore.Fact{}}
+	m := &memStore{facts: map[string]mootstore.Fact{}, forgotten: map[string]bool{}}
 	for _, f := range facts {
 		m.facts[f.ID] = f
 	}
@@ -62,8 +65,11 @@ func (m *memStore) Write(_ context.Context, _, _, id, text string, attrs map[str
 	if m.err != nil {
 		return mootstore.WriteResult{}, m.err
 	}
+	if m.forgotten[id] {
+		return mootstore.WriteResult{Status: receiptRejected, Reason: storeReasonForgotten}, nil
+	}
 	if m.reject != "" {
-		return mootstore.WriteResult{Status: "rejected", Reason: m.reject}, nil
+		return mootstore.WriteResult{Status: receiptRejected, Reason: m.reject}, nil
 	}
 	m.writes++
 	status := "accepted"
@@ -78,12 +84,35 @@ func (m *memStore) Write(_ context.Context, _, _, id, text string, attrs map[str
 	return mootstore.WriteResult{Status: status}, nil
 }
 
-func (m *memStore) DeleteFact(context.Context, string, string, string) (bool, error) {
-	return false, nil
+func (m *memStore) DeleteFact(_ context.Context, _, _, id string) (bool, error) {
+	_, had := m.facts[id]
+	if had {
+		m.forgotten[id] = true
+		delete(m.facts, id)
+	}
+	return had, nil
 }
 
 func (m *memStore) EraseScope(context.Context, string, string) (mootstore.Erased, error) {
-	return mootstore.Erased{}, nil
+	n := len(m.facts)
+	for id := range m.facts {
+		m.forgotten[id] = true
+	}
+	m.facts = map[string]mootstore.Fact{}
+	return mootstore.Erased{Facts: n}, nil
+}
+
+func (m *memStore) Forgotten(_ context.Context, _, _ string, ids []string) ([]string, error) {
+	if m.forgottenErr != nil {
+		return nil, m.forgottenErr
+	}
+	var out []string
+	for _, id := range ids {
+		if m.forgotten[id] {
+			out = append(out, id)
+		}
+	}
+	return out, m.err
 }
 
 func (m *memStore) AppendAudit(_ context.Context, _, action string, objects []string) error {
@@ -367,5 +396,81 @@ func TestAnUnreachableStoreIsAnErrorAndAMissingOneIsUnavailable(t *testing.T) {
 	missing, _ := editServer(nil)
 	if rec := postImport(missing, scopeCrewQuery, memoryObject("x"), goodToken); rec.Code != http.StatusServiceUnavailable {
 		t.Errorf("no store: %d", rec.Code)
+	}
+}
+
+// An export taken before an erasure, imported after it, restores nothing: each memory is reported as
+// forgotten, with no text, in a dry run and in a real one (Open Memory Protocol section 3.3.6).
+func TestAnExportTakenBeforeAnErasureRestoresNothingAndReportsEachAsForgotten(t *testing.T) {
+	for _, scope := range []string{mootstore.ScopeCrew, mootstore.ScopeMoot} {
+		target := newMemStore(storeFacts()...)
+		archive := exportZip(t, target, scope)
+		if _, err := target.EraseScope(context.Background(), scope, ""); err != nil {
+			t.Fatal(err)
+		}
+		s, audits := importServer(t, target, false)
+		for _, query := range []string{"?scope=" + scope + "&dryRun=true", "?scope=" + scope} {
+			checkAllForgotten(t, scope+query, postImport(s, query, archive, goodToken))
+		}
+		if target.writes != 0 || len(target.facts) != 0 || len(*audits) != 0 {
+			t.Errorf("%s: an erased fact came back: %d writes, %v, audit %v", scope, target.writes, target.snapshot(), *audits)
+		}
+	}
+}
+
+// checkAllForgotten checks the receipt refuses all three facts of storeFacts as forgotten, without their text.
+func checkAllForgotten(t *testing.T, label string, rec *httptest.ResponseRecorder) {
+	t.Helper()
+	report := reportOf(t, rec)
+	if c := report.Counts; c.Refused != 3 || c.Accepted+c.Merged+c.Replaced != 0 {
+		t.Fatalf("%s: counts %+v, want 3 refused", label, c)
+	}
+	for _, r := range report.Results {
+		if r.Status != "refused" || !strings.HasPrefix(r.Reason, storeReasonForgotten) {
+			t.Errorf("%s: %+v, want a refusal that says forgotten", label, r)
+		}
+	}
+	for _, text := range []string{gpuModel, "restores are tested monthly", "VLAN 50"} {
+		if strings.Contains(rec.Body.String(), text) {
+			t.Errorf("%s: the receipt repeats a fact's text: %q", label, text)
+		}
+	}
+}
+
+// Only what was erased is refused: the facts the scope still holds, or never held, import as before.
+func TestAnImportRefusesOnlyTheFactsTheScopeForgot(t *testing.T) {
+	archive := exportZip(t, newMemStore(storeFacts()...), "crew")
+	target := newMemStore(storeFacts()...)
+	if ok, err := target.DeleteFact(context.Background(), "crew", "pilot", "ops/policy"); err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	s, _ := importServer(t, target, false)
+	report := reportOf(t, postImport(s, scopeCrewQuery, archive, goodToken))
+	if c := report.Counts; c.Refused != 1 || c.Merged != 2 || c.Accepted != 0 {
+		t.Fatalf("counts %+v, want 1 refused and 2 merged", c)
+	}
+	if _, back := target.facts["ops/policy"]; back {
+		t.Error("the deleted fact came back")
+	}
+}
+
+// A write the store rejects as forgotten, though the check before it did not know (an erasure in
+// between), is reported the same way.
+func TestAStoreRejectionAsForgottenIsReportedAsForgotten(t *testing.T) {
+	target := newMemStore()
+	target.reject = storeReasonForgotten
+	s, _ := importServer(t, target, false)
+	report := reportOf(t, postImport(s, scopeCrewQuery, memoryObject("fine"), goodToken))
+	if report.Counts.Refused != 1 || !strings.HasPrefix(report.Results[0].Reason, "forgotten") {
+		t.Errorf("%+v", report)
+	}
+}
+
+func TestAnImportThatCannotAskWhatWasForgottenFailsInsteadOfWriting(t *testing.T) {
+	target := newMemStore()
+	target.forgottenErr = errors.New("store down")
+	s, _ := importServer(t, target, false)
+	if rec := postImport(s, scopeCrewQuery, memoryObject("fine"), goodToken); rec.Code == http.StatusOK || target.writes != 0 {
+		t.Errorf("status %d, %d writes", rec.Code, target.writes)
 	}
 }

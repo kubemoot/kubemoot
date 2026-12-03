@@ -14,6 +14,7 @@ import (
 	"github.com/kubemoot/kubemoot/moot-store/internal/natsstore"
 	"github.com/kubemoot/kubemoot/moot-store/internal/store"
 	"github.com/kubemoot/kubemoot/moot-store/internal/store/contract"
+	"github.com/kubemoot/kubemoot/operator/pkg/bus"
 )
 
 var testCfg = store.Config{People: true, HashKey: []byte("extra-test-key-0123456789"), VectorDim: 3}
@@ -299,4 +300,55 @@ func TestBindModeCreatesNothingAndReadsTheCrewsFromMeta(t *testing.T) {
 		t.Fatalf("binding what exists: %v", err)
 	}
 	defer func() { _ = bound.Close() }()
+}
+
+// forgottenRecords is every key and value of the forgotten records in the store's meta bucket.
+func forgottenRecords(t *testing.T, nc *nats.Conn, prefix string) []string {
+	t.Helper()
+	js, err := jetstream.New(nc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kv, err := js.KeyValue(context.Background(), bus.MootStoreName(prefix, "meta"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys, err := kv.Keys(context.Background())
+	if err != nil && !errors.Is(err, jetstream.ErrNoKeysFound) {
+		t.Fatal(err)
+	}
+	var out []string
+	for _, k := range keys {
+		if !strings.HasPrefix(k, "forgot.") {
+			continue
+		}
+		e, err := kv.Get(context.Background(), k)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, k+" "+string(e.Value()))
+	}
+	return out
+}
+
+func TestForgottenRecordsAreContentFree(t *testing.T) {
+	var nc *nats.Conn
+	var prefix string
+	contract.RunForgottenIsContentFree(t, func(t *testing.T, cfg store.Config) store.Store {
+		prefix = uniquePrefix()
+		var s *natsstore.Store
+		s, nc = open(t, prefix, cfg)
+		return s
+	}, func(store.Store) []string { return forgottenRecords(t, nc, prefix) })
+}
+
+func TestARotatedHashKeyUnmatchesTheForgottenRecords(t *testing.T) {
+	prefix := uniquePrefix()
+	contract.RunForgottenKeyRotation(t, func(cfg store.Config) (store.Store, error) {
+		nc, err := nats.Connect(srv.ClientURL())
+		if err != nil {
+			return nil, err
+		}
+		return natsstore.New(context.Background(), nc, natsstore.Options{Prefix: prefix, Memory: true}, cfg)
+	})
 }

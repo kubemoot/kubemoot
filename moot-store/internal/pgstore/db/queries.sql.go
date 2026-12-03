@@ -128,7 +128,7 @@ func (q *Queries) DeleteExpiredFact(ctx context.Context, arg DeleteExpiredFactPa
 	return err
 }
 
-const deleteFact = `-- name: DeleteFact :exec
+const deleteFact = `-- name: DeleteFact :execrows
 DELETE FROM facts WHERE scope = $1 AND scope_ref = $2 AND id = $3
 `
 
@@ -138,13 +138,16 @@ type DeleteFactParams struct {
 	ID       string
 }
 
-func (q *Queries) DeleteFact(ctx context.Context, arg DeleteFactParams) error {
-	_, err := q.db.Exec(ctx, deleteFact, arg.Scope, arg.ScopeRef, arg.ID)
-	return err
+func (q *Queries) DeleteFact(ctx context.Context, arg DeleteFactParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteFact, arg.Scope, arg.ScopeRef, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
-const deleteScope = `-- name: DeleteScope :execrows
-DELETE FROM facts WHERE scope = $1 AND scope_ref = $2
+const deleteScope = `-- name: DeleteScope :many
+DELETE FROM facts WHERE scope = $1 AND scope_ref = $2 RETURNING id
 `
 
 type DeleteScopeParams struct {
@@ -152,12 +155,24 @@ type DeleteScopeParams struct {
 	ScopeRef string
 }
 
-func (q *Queries) DeleteScope(ctx context.Context, arg DeleteScopeParams) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteScope, arg.Scope, arg.ScopeRef)
+func (q *Queries) DeleteScope(ctx context.Context, arg DeleteScopeParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, deleteScope, arg.Scope, arg.ScopeRef)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
-	return result.RowsAffected(), nil
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const deleteSources = `-- name: DeleteSources :exec
@@ -279,6 +294,30 @@ func (q *Queries) EvictLeastRecentlyUsed(ctx context.Context, arg EvictLeastRece
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const forgottenKeys = `-- name: ForgottenKeys :many
+SELECT key FROM forgotten WHERE key = ANY($1::text[])
+`
+
+func (q *Queries) ForgottenKeys(ctx context.Context, dollar_1 []string) ([]string, error) {
+	rows, err := q.db.Query(ctx, forgottenKeys, dollar_1)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var key string
+		if err := rows.Scan(&key); err != nil {
+			return nil, err
+		}
+		items = append(items, key)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const getLiveConversation = `-- name: GetLiveConversation :one
@@ -425,6 +464,20 @@ func (q *Queries) InsertFitness(ctx context.Context, arg InsertFitnessParams) (i
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const insertForgotten = `-- name: InsertForgotten :exec
+INSERT INTO forgotten (key, at) VALUES ($1, $2) ON CONFLICT (key) DO NOTHING
+`
+
+type InsertForgottenParams struct {
+	Key string
+	At  time.Time
+}
+
+func (q *Queries) InsertForgotten(ctx context.Context, arg InsertForgottenParams) error {
+	_, err := q.db.Exec(ctx, insertForgotten, arg.Key, arg.At)
+	return err
 }
 
 const insertSource = `-- name: InsertSource :exec

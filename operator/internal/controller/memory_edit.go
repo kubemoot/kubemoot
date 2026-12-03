@@ -35,6 +35,9 @@ type MemoryEditor interface {
 	Write(ctx context.Context, kind, ref, id, text string, attributes map[string]string) (mootstore.WriteResult, error)
 	// DeleteFact removes one fact by id and reports whether there was one.
 	DeleteFact(ctx context.Context, kind, ref, id string) (bool, error)
+	// Forgotten returns the ids, of those asked about, the scope has a forgotten record for: an erasure
+	// removed the fact, and the store does not take it back.
+	Forgotten(ctx context.Context, kind, ref string, ids []string) ([]string, error)
 	// Export lists the live facts of one scope, for the checks of add and edit.
 	Export(ctx context.Context, kind, ref string) ([]mootstore.Fact, error)
 	// EraseScope deletes every fact of one scope.
@@ -49,6 +52,9 @@ const (
 	auditMemoryDelete = "memory.delete"
 	auditMemoryClear  = "memory.clear"
 )
+
+// receiptRejected is the status of a write the store's data rule, or its forgotten records, refused.
+const receiptRejected = "rejected"
 
 // maxFactBody bounds an edit's request body.
 const maxFactBody = 64 << 10
@@ -162,7 +168,7 @@ func (s *ReportServer) serveMemoryWrite(w http.ResponseWriter, r *http.Request) 
 		failExport(w, crewscope.Scope{Namespace: r.PathValue("namespace"), Crew: ref}, err, errStoreUnreachable, http.StatusBadGateway)
 		return
 	}
-	if receipt.Status == "rejected" {
+	if receipt.Status == receiptRejected {
 		http.Error(w, "the store refused the fact: "+receipt.Reason, http.StatusUnprocessableEntity)
 		return
 	}

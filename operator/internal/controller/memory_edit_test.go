@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -36,6 +37,7 @@ type fakeEditor struct {
 	err        error
 	auditErr   error
 	existing   []mootstore.Fact
+	forgotten  []string
 }
 
 func (f *fakeEditor) Write(_ context.Context, kind, ref, id, text string, attrs map[string]string) (mootstore.WriteResult, error) {
@@ -51,6 +53,17 @@ func (f *fakeEditor) Write(_ context.Context, kind, ref, id, text string, attrs 
 func (f *fakeEditor) Export(context.Context, string, string) ([]mootstore.Fact, error) {
 	f.calls = append(f.calls, "export")
 	return f.existing, f.err
+}
+
+func (f *fakeEditor) Forgotten(_ context.Context, kind, ref string, ids []string) ([]string, error) {
+	f.calls = append(f.calls, "forgotten "+kind+"/"+ref)
+	var out []string
+	for _, id := range ids {
+		if slices.Contains(f.forgotten, id) {
+			out = append(out, id)
+		}
+	}
+	return out, f.err
 }
 
 func (f *fakeEditor) DeleteFact(_ context.Context, kind, ref, id string) (bool, error) {
@@ -277,7 +290,7 @@ func TestBadEditRequestsAreRefusedBeforeTheStoreIsAsked(t *testing.T) {
 }
 
 func TestTheStoresRefusalOfAFactIsPassedOnAndNotAudited(t *testing.T) {
-	f := &fakeEditor{receipt: "rejected"}
+	f := &fakeEditor{receipt: receiptRejected}
 	s, _ := editServer(f)
 	rec := edit(s, http.MethodPut, factPath, `{"text":"Authorization: Bearer abcdefgh12345678"}`, goodToken)
 	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), "credential") {

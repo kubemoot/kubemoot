@@ -19,6 +19,7 @@ published prompt and committed, so the result is the same on every run.
 |---|---|---|
 | `memory-ompi-export` | OMPI memory export exists in the operator route and in the dashboard, and passes the spec compliance tests | route and files present, compliance tests run |
 | `memory-ompi-import` | OMPI memory import exists in the operator route and in the dashboard, and passes the spec compliance tests | route and files present, compliance tests run |
+| `memory-erasure-survives-import` | Every erasure path of the Moot store writes a content-free forgotten record (a keyed hash of the scope and identifier, and the time) on both backends, a write or import of such a fact is refused as forgotten, and the operator's import asks the store first | source checks on both backends and the import, the record's shape, and the forgotten-record tests run |
 | `memory-dashboard-operator-routes` | The URLs the dashboard builds for the memory export and import match a route in the operator's route table, with the same method and path segments | compares the dashboard's built URLs with the operator's route patterns |
 | `memory-kmctl-commands` | kmctl keeps its memory commands: export (crew, Moot, person), import, add, edit, delete and clear | checked in the kmctl repository |
 | `memory-store-api-only` | Memory is reached only through the Moot store's API: no component outside the store imports a store backend or names a memory bucket | source scan, with the operator packages that make the assets as the stated exception |

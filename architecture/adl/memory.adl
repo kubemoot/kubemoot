@@ -11,6 +11,11 @@ DESCRIPTION OMPI memory import is a kept feature, and the only way an export of 
 PATHS operator/pkg/crewmemory/ompi/import.go operator/internal/controller/memory_import.go dashboard/src/lib/crew-memory-import.ts
 ASSERT [memory-ompi-import] OMPI memory import exists in the operator route and in the dashboard, and passes the spec compliance tests
 
+DEFINE COMPONENT memory-erasure
+DESCRIPTION Erasure is final: the Moot store keeps a content-free forgotten record of every fact an erasure removes, and neither a write nor an import brings it back (Open Memory Protocol 3.3.6)
+PATHS moot-store/internal/store/forgotten.go moot-store/internal/natsstore moot-store/internal/pgstore operator/internal/controller/memory_import.go
+ASSERT [memory-erasure-survives-import] every erasure path of the Moot store (by conversation, by person, by scope, by id) writes a forgotten record holding only a keyed hash of the fact's scope and identifier and the time, on both backends; a write or an import of a fact with such a record is refused with the reason forgotten, and the operator's import asks the store before it writes
+
 DEFINE COMPONENT memory-dashboard-calls
 DESCRIPTION The dashboard's memory export and import call the operator routes the operator serves
 PATHS dashboard/src/routes/api/kubemoot/crew-memory/export/+server.ts dashboard/src/routes/api/kubemoot/crew-memory/import/+server.ts operator/internal/controller/report_server.go

@@ -57,6 +57,7 @@ An agent runtime's request that names a person (a person scope, or a `source.pri
 |---------|------|--------|-----|
 | `POST /v1/memory/write` | `{scope, fact: {id, text, attributes, vector, source: {conversationId, principal}}}` | `{status, reason}` where status is `accepted`, `merged` (same id and text), `replaced` (same id, other text) or `rejected` | agent-runtime: its own crew, any person. operator: the Moot's and any crew's scope (an administrator's edit, which names the conversation `admin-edit`), never a person's. Nobody else writes the Moot's scope |
 | `POST /v1/memory/delete` | `{scope, id}` | `{deleted}`: whether a fact of that id was in that scope, which is then removed with its links. A fact of another scope with the same id is untouched. A person's scope is refused (403) | operator (the Moot's and crews') |
+| `POST /v1/memory/forgotten` | `{scope, ids}` (at most 5000 ids) | `{forgotten}`: the ids, of those asked about, that an erasure removed from that scope. A person's scope is refused (403). Answers only about ids the caller names | operator (the Moot's and crews') |
 | `POST /v1/memory/recall` | `{scope, query: {text, vector, k}}` | `{hits: [{fact, score, relevant}]}` as [Recall](../moot-store/#recall) describes. `k` defaults to 5 and is at most 100 | agent-runtime: its own crew, the Moot, any person |
 | `POST /v1/memory/promote` | `{crew}` | `{promoted}`. Moves a retiring crew's facts to the Moot, keeping their sources. A fact the Moot already holds keeps its text, and gains the sources only if its text is the same | operator |
 | `POST /v1/memory/export` | `{scope}` (a person's scope is the gateway's alone, served to that person at `GET /api/v1/memory/person/export`) | `{facts: [{id, text, attributes, scope, createdAt, updatedAt, usedAt, expiresAt}]}` (`expiresAt` is absent for a fact that never expires), the scope's live facts, oldest first, with no sources and no vectors | gateway (any scope), operator (the Moot's and crews') |
@@ -87,6 +88,8 @@ There is no request to change or delete an audit entry.
 | `POST /v1/erase/conversation` | `{id}` | `{conversations, facts, sourcesDropped}` | gateway, operator |
 | `POST /v1/erase/principal` | `{principal}` | `{conversations, facts, sourcesDropped}` | gateway, operator |
 | `POST /v1/erase/scope` | `{scope}` | `{conversations, facts, sourcesDropped}`. Deletes every fact of one scope, whatever its sources. `facts` is how many | gateway (any scope), operator (the Moot's and crews') |
+
+Every fact an erasure removes, by conversation, by person, by scope or by id (`POST /v1/memory/delete`), leaves a [forgotten record](../moot-store/#erasure): a keyed hash of its scope and identifier and the time, and nothing of the fact. `POST /v1/memory/write` rejects a fact whose identifier the scope has a record for, with `status: rejected` and `reason: forgotten`, and the operator's import reports the memory as refused with the reason `forgotten`. Eviction, expiry and promotion leave no record.
 
 Erasing a scope deletes by the scope's prefix and follows no source into another scope. `facts` counts the facts deleted because no source remained, and `sourcesDropped` the links removed from facts that survive. Both write one audit entry. They are idempotent: a retry finishes an erasure that failed half way.
 

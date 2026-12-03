@@ -240,3 +240,19 @@ func TestAppendAuditSendsTheActionAndObjectsAndNoText(t *testing.T) {
 		t.Errorf("a refused entry: %v", err)
 	}
 }
+
+func TestForgottenAsksWhichIdsTheScopeForgot(t *testing.T) {
+	c, seen := answeringStore(t, http.StatusOK, `{"forgotten":["a/b"]}`)
+	got, err := c.Forgotten(context.Background(), ScopeCrew, crewName, []string{"a/b", "c/d"})
+	if err != nil || len(got) != 1 || got[0] != "a/b" {
+		t.Fatalf("%v %v", got, err)
+	}
+	want := `/v1/memory/forgotten {"ids":["a/b","c/d"],"scope":{"ref":"scout","scope":"crew"}}`
+	if len(*seen) != 1 || (*seen)[0] != want {
+		t.Fatalf("request %v, want %s", *seen, want)
+	}
+	refused, _ := answeringStore(t, http.StatusForbidden, "no")
+	if _, err := refused.Forgotten(context.Background(), ScopeCrew, crewName, []string{"x"}); !errors.Is(err, ErrStore) {
+		t.Fatalf("a refusal: %v", err)
+	}
+}

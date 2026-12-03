@@ -58,6 +58,11 @@ type FitnessScore struct {
 	At       time.Time
 }
 
+type Forgotten struct {
+	Key string
+	At  time.Time
+}
+
 type MootMetum struct {
 	Key   string
 	Value string

@@ -159,9 +159,17 @@ func (s *ReportServer) applyImport(
 	r *http.Request, editor MemoryEditor, kind, ref string, plan ompi.Plan, existing map[string]string, dry bool,
 	report *MemoryImportReport,
 ) error {
+	forgotten, err := s.forgottenIDs(r, editor, kind, ref, plan)
+	if err != nil {
+		return err
+	}
 	for _, p := range plan.Objects {
 		if p.Fact == nil {
 			report.add(p.Identifier, ompi.StatusRefused, p.Reason)
+			continue
+		}
+		if forgotten[p.Fact.ID] {
+			report.add(p.Identifier, ompi.StatusRefused, reasonForgotten)
 			continue
 		}
 		status := statusAgainst(existing, p.Fact)
@@ -170,14 +178,48 @@ func (s *ReportServer) applyImport(
 			if err != nil {
 				return err
 			}
-			if receipt.Status == "rejected" {
-				report.add(p.Identifier, ompi.StatusRefused, "the store refused the fact: "+ompi.Brief(receipt.Reason))
+			if receipt.Status == receiptRejected {
+				report.add(p.Identifier, ompi.StatusRefused, refusalOf(receipt.Reason))
 				continue
 			}
 		}
 		report.add(p.Identifier, status, "")
 	}
 	return nil
+}
+
+// reasonForgotten is the receipt line of a memory the store erased. It names no text.
+const reasonForgotten = "forgotten: an erasure removed this memory from the scope, and a forgotten memory is not restored"
+
+// storeReasonForgotten is the reason the store rejects a write of an erased fact with.
+const storeReasonForgotten = "forgotten"
+
+// refusalOf is the receipt line of a write the store rejected.
+func refusalOf(reason string) string {
+	if reason == storeReasonForgotten {
+		return reasonForgotten
+	}
+	return "the store refused the fact: " + ompi.Brief(reason)
+}
+
+// forgottenIDs asks the store which of the plan's fact ids the scope forgot, so a dry run and a real run
+// report the same. It asks nothing when the plan has no fact.
+func (s *ReportServer) forgottenIDs(r *http.Request, editor MemoryEditor, kind, ref string, plan ompi.Plan) (map[string]bool, error) {
+	var ids []string
+	for _, p := range plan.Objects {
+		if p.Fact != nil {
+			ids = append(ids, p.Fact.ID)
+		}
+	}
+	out := map[string]bool{}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	found, err := editor.Forgotten(r.Context(), kind, ref, ids)
+	for _, id := range found {
+		out[id] = true
+	}
+	return out, err
 }
 
 // statusAgainst is what writing the fact does to a scope that holds the existing texts.
