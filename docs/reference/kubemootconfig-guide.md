@@ -63,12 +63,22 @@ The singleton must be named `default`. The operator creates it via the Helm char
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
 | `defaults.imagePullSecrets` | []LocalObjectReference | | Default pull secrets for all Kubemoot workloads |
-| `defaults.vectorStoreType` | enum | `pgvector` | Default vector store: `pgvector`, `qdrant`, `milvus`, `chroma` |
-| `defaults.vectorStoreEndpoint` | string | | Default vector store endpoint for tool indexing. When empty, MCPServer tool indexing is disabled |
 | `defaults.embeddingModel` | string | `nomic-embed` | Default EmbeddingModel CR name for RAGSources |
 | `defaults.agentResources` | ResourceRequirements | requests cpu `25m`, memory `96Mi`; limit memory `256Mi` (goose: `100m`/`128Mi`, limit `512Mi`) | Default resources for the agent container of every Agent. Merged per resource name over the built-in default and under the Agent's own `spec.deployment.resources` or `spec.harness.resources`. No CPU limit by default. See [Agent resources](agent.md#resources) |
 | `defaults.agentRuntimeClassName` | string | | Default RuntimeClass for the pods of every Agent, for example `gvisor`. Empty means the pods set no `runtimeClassName`. An Agent's `spec.deployment.runtimeClassName` wins, and `""` there turns the default off for that Agent. Covers Agent pods only. See [Isolation](../../concepts/isolation/) |
 | `defaults.otelCollectorEndpoint` | string | | Default OpenTelemetry collector for all agents. Moot Mesh sidecars and native agents export spans to it over OTLP/HTTP |
+
+### Vector store
+
+The installation's vector store: one PostgreSQL with the pgvector extension, which every RAGSource and every gateway's tool index uses. It is the one setting that says where vectors live; a RAGSource or an MCPGateway names no store of its own. Without it, RAGSources wait in `Pending` and MCPServer tool indexing is off.
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `vectorStore.endpoint` | string | (required) | `host[:port][/database]` of the PostgreSQL server as the operator and the pods in crew namespaces reach it. The port defaults to 5432 and the database to `vectors`. It holds no credentials: a scheme or a user is refused |
+| `vectorStore.adminSecretRef` | SecretReference | (required) | The Secret with the administrator login the operator provisions with, keys `username` and `password`. Its namespace defaults to the operator's. Only the operator reads it |
+| `vectorStore.sslMode` | enum | `require` | The sslmode of every Kubemoot connection to the store: `disable`, `require`, `verify-ca`, `verify-full`. The administrator's password never crosses a connection that may fall back to plain text; set `disable` only for a store on a network you trust |
+
+The operator gives every namespace that has a RAGSource its own schema and role in the database and writes that role's login in the Secret `kubemoot-vectorstore` of the namespace (see [The vector store](../ragsource-guide/#the-vector-store)). The operator chart sets this from `kubemootConfig.vectorStore`: your own PostgreSQL (`endpoint`, `adminSecretRef`), or a CloudNativePG Cluster the chart runs (`cloudNativePG.enabled`); see [Install the operator](../../introduction/installation/#a-vector-store).
 
 ### Artifacts
 
@@ -150,8 +160,12 @@ spec:
     mcpGateway: "ghcr.io/kubemoot/mcp-gateway:0.5.2"
     mcpBridge: "ghcr.io/kubemoot/mcp-bridge:0.4.0"
     doclingServe: "quay.io/docling-project/docling-serve-cpu:latest"
+  vectorStore:
+    endpoint: postgres.databases.svc:5432/vectors
+    adminSecretRef:
+      name: vectorstore-admin
+      namespace: kubemoot-system
   defaults:
-    vectorStoreType: pgvector
     embeddingModel: nomic-embed
 ```
 
@@ -231,6 +245,7 @@ enforces are in [Network policies](../../concepts/network-policies/).
 | `security.networkPolicies.metricsScraper` | none | Namespace and pod labels of the metrics scraper, admitted to the pods it scrapes. |
 | `security.networkPolicies.trustedIngressNamespaces` | `[]` | Without Cilium: namespaces of the Gateway API proxy pods, admitted to the discussion gateways. |
 | `security.networkPolicies.controlPlaneCIDRs` | `[]` | Without Cilium: source ranges of the API server's service proxy (`kubectl ask`). kmctl uses a port-forward and needs no range. |
+| `kubemootConfig.vectorStore.cloudNativePG.operator` | `cnpg-system`, `app.kubernetes.io/name=cloudnative-pg` | Namespace and pod labels of CloudNativePG's own operator, admitted to the vector store's instances. Only with the chart-run store. |
 | `security.networkPolicies.clusterCIDRs` | `[]` | Pod and service ranges that are not private addresses; the fallback for undeclared host enforcement keeps them blocked. |
 | `schedulingCrew.allowedIngress` | `[]` | Namespace selectors copied to the scheduling crew's `spec.door.network.allowedIngress`, so a web server in another namespace that lists the crews can reach its discussion gateway, for example `- matchLabels: {kubernetes.io/metadata.name: homelab-pilot}`. Empty leaves the `network` key off the Crew. |
 

@@ -54,9 +54,11 @@ its own page:
   [Quickstart](../quickstart/) does it for you. NATS is where Kubemoot's data lives, so its storage
   (large enough for the storage caps of every account together), encryption and backups are your
   decisions: see [Data ownership](../../operating/data-ownership/).
-- **A vector store (pgvector)** - only if a crew uses RAG knowledge sources. Not
-  required for a discussion-only crew. See [pgvector](https://github.com/pgvector/pgvector)
-  for PostgreSQL with vector search.
+- **A vector store (PostgreSQL with pgvector)** - only if a crew uses RAG knowledge sources.
+  Not required for a discussion-only crew. It is an installation setting: one PostgreSQL, and
+  the operator gives every namespace its own schema and role in it (see
+  [A vector store](#a-vector-store)). Bring your own, or let the chart run one as a
+  [CloudNativePG](https://cloudnative-pg.io/) Cluster, which you install first, like NATS.
 
 ## CPU trial vs. accelerator deployment
 
@@ -213,6 +215,49 @@ mootOwners:
 ```
 
 People need no cluster-wide grant on `moots`: they list the Moots they may see through the [reports API](../../operating/dashboard/#the-aggregated-report-api), which returns only the Moots whose namespace they may `get crews` in. Deleting a Moot deletes its crews, its data and its namespace, so grant `delete` on a Moot as you would on a namespace.
+
+### A vector store
+
+RAGSources and the gateway tool index keep their vectors in one PostgreSQL with the
+[pgvector](https://github.com/pgvector/pgvector) extension. The store belongs to the installation:
+crews never name a database. Pick one of two ways in your values.
+
+**Bring your own.** Give the operator the server and an administrator login. The operator
+makes one schema and one role for every namespace that has a RAGSource, and writes the role's login in a Secret
+in that namespace; it drops them with the namespace's last RAGSource.
+
+```yaml
+kubemootConfig:
+  vectorStore:
+    endpoint: postgres.databases.svc:5432/vectors   # host[:port][/database], no credentials
+    sslMode: require                                # the default; disable only on a network you trust
+    adminSecretRef:
+      name: vectorstore-admin                       # keys: username, password
+      namespace: kubemoot-system                    # default: the operator's namespace
+```
+
+The database must exist, allow `CREATE EXTENSION vector` for the administrator, and be dedicated to
+Kubemoot: the operator closes the `public` schema to new objects.
+
+**Let the chart run it.** Install the [CloudNativePG](https://cloudnative-pg.io/) operator first, then:
+
+```yaml
+kubemootConfig:
+  vectorStore:
+    cloudNativePG:
+      enabled: true
+      instances: 1          # 3 for a store that survives a node
+      storage:
+        size: 10Gi
+```
+
+The chart renders a CloudNativePG `Cluster` named `kubemoot-vectors` with the pgvector extension, only when the
+cluster serves the `postgresql.cnpg.io` API, and points the operator at its read-write Service and
+superuser Secret. The extension is mounted as an image volume: that needs Kubernetes 1.35 or later and
+containerd 2.1 or CRI-O 1.31 or later (PostgreSQL 18). The chart pins both images by digest. Backups,
+replicas beyond `instances` and storage classes are CloudNativePG's to configure; the chart sets none of them.
+With `security.networkPolicies` on, the Cluster admits PostgreSQL only from Kubemoot's pods (see
+[Network policies](../../concepts/network-policies/#the-vector-store)).
 
 ### Optional: TLS and credentials for NATS
 

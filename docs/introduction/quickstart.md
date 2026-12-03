@@ -20,6 +20,7 @@ New to Kubernetes, or unsure where each piece runs? Read
 
 - `kubectl`, `helm`, and `python3`.
 - A node with 2 CPUs and 8 GB free.
+- **Kubernetes 1.35 or later**, with containerd 2.1 or CRI-O 1.31 or later. The vector store the trial installs mounts its pgvector extension as an image volume. `kind create cluster --image kindest/node:v1.35.8` is enough.
 - **`amd64` (x86-64) nodes.** `amd64` is the processor family of Intel and AMD PCs;
   `arm64` is the family of the Raspberry Pi and Apple silicon. Kubemoot's release images
   are `amd64` only today, so on an `arm64` node the image pulls but the
@@ -31,7 +32,7 @@ New to Kubernetes, or unsure where each piece runs? Read
 ```bash
 git clone https://github.com/kubemoot/kubemoot.git && cd kubemoot
 git checkout "$(git describe --tags --abbrev=0 --match 'operator-chart-v[0-9]*' --exclude '*-rc.*')"
-kind create cluster --name kubemoot     # or any cluster your kubectl points at
+kind create cluster --name kubemoot --image kindest/node:v1.35.8   # or any cluster at Kubernetes 1.35 or later
 ./quickstart/quickstart.sh
 ```
 
@@ -50,7 +51,7 @@ soon as the cluster is actually ready, not on a guessed clock.
 | Step | What | Why |
 |---|---|---|
 | 1 | NATS with JetStream | Every discussion is carried over NATS; the operator bootstraps its streams. |
-| 2 | Ollama on CPU | The model server of the trial: familiar, and it runs anywhere, with no accelerator. |
+| 2 | Ollama on CPU, and the CloudNativePG operator | The model server of the trial: familiar, and it runs anywhere, with no accelerator. CloudNativePG runs the vector store (PostgreSQL with pgvector) the operator chart creates in step 3; a crew that uses RAG needs one. |
 | 3 | The operator Helm chart, minimal profile, with the dashboard on, a `ModelServer` for that Ollama, and one model (`qwen2.5:1.5b`) in the cluster's model catalog | The dashboard has no login, so it gets no route; the script prints the `kubectl port-forward` command that opens it. Admission webhooks, Grafana dashboards, the internal MCP servers, the NATS MCP server, and the verify runner are off. The `ModelServer` is the endpoint the scheduler binds agents to at inference time. |
 | 4 | The operator marks the `ModelServer` ready and downloads the model onto it | The model is a catalog entry, not part of the crew: the script waits for the download to finish. |
 | 5 | The `hello` crew: a coordinator plus one Tooler, with no Models of its own | The smallest crew that actually deliberates; its prompts are ADL rules you can `kubectl apply` and change. |

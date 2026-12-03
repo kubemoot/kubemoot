@@ -298,6 +298,29 @@ Outbound to the API server needs no address from you. On Cilium the rule is the
 the `default` namespace, which lists the control plane node addresses and port (for example
 6443), not the Service address 10.96.0.1:443 that clients dial.
 
+## The vector store
+
+When the chart runs the installation's vector store as a CloudNativePG Cluster
+(`kubemootConfig.vectorStore.cloudNativePG`), the same flag protects it. Only Kubemoot reaches it: the
+chart renders an ingress `NetworkPolicy`, `<cluster>-ingress`, on the Cluster's pods, and the PostgreSQL port
+(5432) is open to exactly these:
+
+| From | Ports | Why |
+|---|---|---|
+| Pods labelled `kubemoot.ai/vector-store-client: "true"`, in any namespace | 5432 | The indexer Jobs, the query services (and so the gateway tool index) and the operator. The operator puts the label on every pod it makes that connects to the store |
+| This release's operator | 5432 | It provisions each namespace's schema as the administrator |
+| CloudNativePG's operator (`kubemootConfig.vectorStore.cloudNativePG.operator`) | 8000, 5432 | Its instance manager's status port, and PostgreSQL |
+| The Cluster's own instances | 8000, 5432 | Replication and status |
+| The metrics scraper (`security.networkPolicies.metricsScraper`), when one is named | 9187 | CloudNativePG's metrics, on the metrics port only |
+
+A pod that is not Kubemoot's cannot open a connection to the store, whatever namespace it is in and
+whatever login it holds. A label alone is not a credential: a pod still needs the namespace's role login, which
+reads one schema. Where Cilium is installed (`security.networkPolicies.cilium` `auto` or `on`), the chart also
+renders a `CiliumNetworkPolicy` that admits the kubelet's probes to the status port from the node, which a
+`NetworkPolicy` cannot name. The clients' own egress is not restricted by these policies; the operator's egress
+policies restrict only the workloads that declare `spec.egress`. A store you run yourself is outside the chart:
+protect it with your own policy, admitting pods that carry `kubemoot.ai/vector-store-client=true` and the operator.
+
 ## What is not covered
 
 - A mode that denies all outbound traffic unless declared (`Deny`) is a possible later

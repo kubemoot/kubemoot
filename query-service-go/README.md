@@ -36,13 +36,19 @@ when it appears.
       "name": "pilot-docs",
       "namespace": "pilot",
       "vectorStore": {
-        "type": "pgvector",
         "endpoint": "pg.pilot:5432/vectors",
-        "collection": "pilot-docs-v2",
+        "schema": "kubemoot_pilot",
+        "sslMode": "require",
+        "collection": "pilot_docs",
         "dimensions": 768,
-        "credentialsDir": "/etc/kubemoot/credentials/pilot-docs"
+        "credentialsDir": "/etc/kubemoot/credentials/kubemoot-vectorstore"
       },
-      "embedding": {"endpoint": "http://vllm-embed.models:8000", "model": "nomic-embed-text"},
+      "embedding": {
+        "endpoint": "http://vllm-embed.models:8000",
+        "model": "nomic-embed-text",
+        "fingerprint": {"id": "fp-8x2kq1m0ab", "probeSet": "v1", "texts": ["..."]}
+      },
+      "rerank": {"endpoint": "http://vllm-rerank.models:8000", "model": "BAAI/bge-reranker-v2-m3", "protocol": "vllm", "candidates": 20},
       "defaultTopK": 5
     }
   ]
@@ -50,8 +56,20 @@ when it appears.
 ```
 
 - `name` is the URL segment (`/sources/<name>/...`): lowercase letters, digits, `.` and `-`.
-- `vectorStore.endpoint` accepts `postgresql://user:pass@host:5432/db`, `host:port/db`,
-  `host:port` or `host`. Missing parts default to `localhost`, `5432`, `vectors`, `postgres`.
+- `vectorStore.endpoint` accepts `host:port/db`, `host:port` or `host` (the operator writes the first form;
+  `postgresql://user:pass@host:5432/db` is still read for a hand-written registry, but a password in a registry is
+  a password in a ConfigMap). Missing parts default to `localhost`, `5432`, `vectors`, `postgres`.
+- `vectorStore.schema` is the PostgreSQL schema the namespace's tables are in; the connection's search path is set
+  to it, and the namespace's role reads no other. `vectorStore.sslMode` is the connection's sslmode (the driver's
+  default when empty).
+- `embedding.fingerprint` is how the model embedded the probe texts when the index was built. The service embeds
+  the texts again when it starts and whenever the registry changes, compares them (cosine similarity, at least
+  0.9999 per probe) with the vectors of the same id in the schema's `kubemoot_fingerprints` table, and holds the
+  source back (`503`, `/ready` names why) when they differ. A check that cannot be made (the database or the model
+  does not answer) keeps serving and is tried again.
+- `rerank` has the cross-encoder order the `candidates` the vector search fetched and return the best `top_k`
+  (`vllm`: `POST /v1/rerank`; `tei`: `POST /rerank`). The passage's `score` is then the reranker's and
+  `vector_score` is the search's.
 - The file holds no secrets. Credentials come from `credentialsDir`, a mounted Secret with the
   files `password` (required) and `username` (optional), read again on every rescan so a
   rotated Secret takes effect without a restart. Without a `credentialsDir`, the user info of a
@@ -71,7 +89,7 @@ when it appears.
 | `GET /sources/<name>/info` | source, vector store, embedding and `stats.document_count` (null when the table cannot be counted) |
 | `GET /sources/<name>/health` | `{status, ragsource, vectorstore, embedding}` |
 | `GET /sources/<name>/ready` | checks that source's database and embedding server; 503 names what is down |
-| `POST /sources/<name>/mcp` | MCP over streamable HTTP (stateless, JSON answers) with one tool, `<name>_search(query, top_k)` |
+| `POST /sources/<name>/mcp` | MCP over streamable HTTP (stateless, JSON answers) with one tool, `<name>_search(query, top_k, threshold)`, which answers with structured passages and, for clients that do not read them, the delimited text; see the [retrieval contract](../docs/reference/retrieval-contract.md) |
 | `GET /health` | `{status:"healthy"}`; does not depend on the registry or any backend |
 | `GET /ready` | 200 once a registry is loaded, with its version and each source's collection; 503 before. A source's database being down does not make the pod unready |
 | `GET /version` | `{version, service}` |
