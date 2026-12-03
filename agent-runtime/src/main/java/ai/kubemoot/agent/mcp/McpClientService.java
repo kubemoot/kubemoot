@@ -56,7 +56,7 @@ public class McpClientService {
     private static final Logger log = LoggerFactory.getLogger(McpClientService.class);
     private static final ObjectMapper objectMapper = new ObjectMapper();
     /** JSON binding for the MCP SDK in direct mode: Jackson 2, the one Jackson Quarkus manages. */
-    static final McpJsonMapper MCP_JSON = new JacksonMcpJsonMapper(objectMapper);
+    public static final McpJsonMapper MCP_JSON = new JacksonMcpJsonMapper(objectMapper);
 
     private final AgentProperties properties;
     private final Map<String, McpSyncClient> clients = new ConcurrentHashMap<>();

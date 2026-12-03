@@ -2365,6 +2365,10 @@ crd-field	RAGSource.spec.chunking
 crd-field	RAGSource.spec.chunking.chunkOverlap
 crd-field	RAGSource.spec.chunking.chunkSize
 crd-field	RAGSource.spec.embeddingModelRef
+crd-field	RAGSource.spec.engine
+crd-field	RAGSource.spec.engine.external
+crd-field	RAGSource.spec.engine.external.tool
+crd-field	RAGSource.spec.engine.external.url
 crd-field	RAGSource.spec.indexer
 crd-field	RAGSource.spec.indexer.backoffLimit
 crd-field	RAGSource.spec.indexer.delay
@@ -2748,6 +2752,7 @@ go-route	query-service-go	/health
 go-route	query-service-go	/metrics
 go-route	query-service-go	/ready
 go-route	query-service-go	/sources/{name}/{op}
+go-route	query-service-go	/v1/embeddings
 go-route	query-service-go	/version
 mcp-tool	accelerator-mcp	calibrate_server
 mcp-tool	accelerator-mcp	list_servers

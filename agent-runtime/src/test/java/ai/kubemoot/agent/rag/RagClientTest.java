@@ -2,14 +2,10 @@ package ai.kubemoot.agent.rag;
 
 import ai.kubemoot.agent.config.AgentProperties;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
-import java.io.OutputStream;
-import java.net.InetSocketAddress;
-import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -133,6 +129,8 @@ class RagClientTest {
             @Override public String endpoint() { return endpoint; }
             @Override public int topK() { return topK; }
             @Override public Optional<Double> threshold() { return Optional.empty(); }
+            @Override public Optional<String> mcpEndpoint() { return Optional.empty(); }
+            @Override public Optional<String> tool() { return Optional.empty(); }
         };
     }
 
@@ -240,49 +238,110 @@ class RagClientTest {
         };
     }
 
-    /**
-     * A query service that behaves like the Python one: a request carrying an
-     * HTTP/2 upgrade gets 422 without its body, a plain HTTP/1.1 request gets results.
-     */
-    private static HttpServer queryService(int plainStatus) throws IOException {
-        var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-        server.createContext("/query", exchange -> {
-            boolean upgrade = exchange.getRequestHeaders().containsKey("Upgrade");
-            int status = upgrade ? 422 : plainStatus;
-            String body = status == 200
-                    ? "{\"results\":[{\"content\":\"Degraded means the coordinator cannot be scheduled.\",\"score\":0.6,\"metadata\":{}}]}"
-                    : "{\"detail\":\"unprocessable\"}";
-            byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
-            exchange.sendResponseHeaders(status, bytes.length);
-            try (OutputStream out = exchange.getResponseBody()) {
-                out.write(bytes);
-            }
-        });
-        server.start();
-        return server;
-    }
-
     @Test
-    void queryGetsResultsFromAServiceThatRejectsHttp2Upgrades() throws IOException {
-        var server = queryService(200);
-        try {
-            var source = stubRagSource("docs", "http://127.0.0.1:" + server.getAddress().getPort(), 3);
+    void queryGetsResultsFromAServiceThatRejectsHttp2Upgrades() throws Exception {
+        try (var stub = new McpStubServer("docs_search")) {
+            var source = stubRagSource("docs", stub.endpoint(), 3);
             var results = new RagClient(stubProperties(List.of(source)), mapper).query("What does Degraded mean?");
             assertEquals(1, results.size());
             assertTrue(results.get(0).content().contains("Degraded means"));
-        } finally {
-            server.stop(0);
         }
     }
 
     @Test
-    void anErrorStatusYieldsNoResults() throws IOException {
-        var server = queryService(500);
-        try {
-            var source = stubRagSource("docs", "http://127.0.0.1:" + server.getAddress().getPort(), 3);
+    void anErrorStatusYieldsNoResults() throws Exception {
+        try (var stub = new McpStubServer("docs_search")) {
+            stub.httpStatus = 500;
+            var source = stubRagSource("docs", stub.endpoint(), 3);
             assertTrue(new RagClient(stubProperties(List.of(source)), mapper).query("q").isEmpty());
-        } finally {
-            server.stop(0);
+        }
+    }
+
+    @Test
+    void theSourceIsSearchedThroughItsContractToolWithTheQuestionAndTopK() throws Exception {
+        try (var stub = new McpStubServer("docs_search")) {
+            var client = new RagClient(stubProperties(List.of(stubRagSource("docs", stub.endpoint(), 3))), mapper);
+            client.query("What does Degraded mean?");
+            assertEquals(1, stub.calls.size());
+            assertEquals("What does Degraded mean?", stub.calls.get(0).path("query").asText());
+            assertEquals(3, stub.calls.get(0).path("top_k").asInt());
+        }
+    }
+
+    @Test
+    void aDeclaredToolAndEndpointAreUsedInsteadOfTheDefaults() throws Exception {
+        try (var stub = new McpStubServer("custom_tool")) {
+            var source = new AgentProperties.RagSource() {
+                @Override public String name() { return "docs"; }
+                @Override public String endpoint() { return "http://127.0.0.1:1"; }
+                @Override public int topK() { return 2; }
+                @Override public Optional<Double> threshold() { return Optional.empty(); }
+                @Override public Optional<String> mcpEndpoint() { return Optional.of(stub.endpoint() + "/mcp"); }
+                @Override public Optional<String> tool() { return Optional.of("custom_tool"); }
+            };
+            assertEquals(1, new RagClient(stubProperties(List.of(source)), mapper).query("q").size());
+            assertEquals("custom_tool", RagClient.toolName(source));
+        }
+    }
+
+    @Test
+    void anAnswerWithoutStructuredPassagesIsNotAnAnswer() throws Exception {
+        try (var stub = new McpStubServer("docs_search")) {
+            stub.structured = null;
+            var client = new RagClient(stubProperties(List.of(stubRagSource("docs", stub.endpoint(), 3))), mapper);
+            assertEquals("", client.queryForContext("q"), "an engine that breaks the contract adds nothing to the prompt");
+            stub.structured = "{\"results\":[]}";
+            assertTrue(client.query("q").isEmpty());
+        }
+    }
+
+    @Test
+    void aToolErrorYieldsNoResults() throws Exception {
+        try (var stub = new McpStubServer("docs_search")) {
+            stub.toolError = true;
+            assertTrue(new RagClient(stubProperties(List.of(stubRagSource("docs", stub.endpoint(), 3))), mapper).query("q").isEmpty());
+        }
+    }
+
+    @Test
+    void thePassageCarriesItsPathAndScoreIntoTheContext() throws Exception {
+        try (var stub = new McpStubServer("docs_search")) {
+            var context = new RagClient(stubProperties(List.of(stubRagSource("docs", stub.endpoint(), 3))), mapper)
+                    .queryForContext("q");
+            assertTrue(context.contains("### From: docs"));
+            assertTrue(context.contains("Document: docs/status.md"));
+            assertTrue(context.contains("Degraded means the coordinator cannot be scheduled."));
+        }
+    }
+
+    @Test
+    void aSourceIsHealthyWhenItListsItsSearchTool() throws Exception {
+        try (var stub = new McpStubServer("docs_search")) {
+            var client = new RagClient(stubProperties(List.of(stubRagSource("docs", stub.endpoint(), 3))), mapper);
+            assertTrue(client.healthCheck().get("docs"));
+            stub.tools = List.of("other_search");
+            assertFalse(client.healthCheck().get("docs"), "a server without the source's tool is not healthy");
+        }
+    }
+
+    @Test
+    void aFailureIsLoggedByItsStatusNeverByTheBodyTheTransportQuotes() {
+        var quoting = new RuntimeException("Client failed to initialize",
+                new RuntimeException("Received unexpected status code: 502, response body: why does ACME-7731 fail"));
+        assertEquals("answered HTTP 502", RagClient.failureLine(quoting));
+        assertEquals("ConnectException", RagClient.failureLine(new RuntimeException("x", new java.net.ConnectException("refused: secret"))));
+        assertFalse(RagClient.failureLine(quoting).contains("ACME"));
+    }
+
+    @Test
+    void aConnectionThatFailedIsMadeAgainOnTheNextQuestion() throws Exception {
+        try (var stub = new McpStubServer("docs_search")) {
+            var client = new RagClient(stubProperties(List.of(stubRagSource("docs", stub.endpoint(), 3))), mapper);
+            assertEquals(1, client.query("q").size());
+            stub.httpStatus = 503;
+            assertTrue(client.query("q").isEmpty());
+            stub.httpStatus = 0;
+            assertEquals(1, client.query("q").size(), "the next question reconnects");
         }
     }
 

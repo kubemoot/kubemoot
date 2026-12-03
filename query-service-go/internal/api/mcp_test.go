@@ -12,7 +12,11 @@ import (
 	"github.com/kubemoot/kubemoot/query-service-go/internal/pgstore"
 )
 
-const mcpPath = "/sources/docs/mcp"
+const (
+	mcpPath      = "/sources/docs/mcp"
+	keyRepoURL   = "repo_url"
+	getsResource = "kubectl get lists resources"
+)
 
 // rpc posts one JSON-RPC request the way the crew's gateway does: streamable HTTP, JSON
 // answers.
@@ -72,7 +76,7 @@ func TestMCPInitializeNamesTheSourceServer(t *testing.T) {
 func TestMCPSearchAnswersWithDelimitedPassages(t *testing.T) {
 	r := newRig(t)
 	r.be.rows = []pgstore.Row{
-		{Content: "kubectl get lists resources", Metadata: map[string]any{keyFilePath: "docs/get.md"}, Score: 0.8123},
+		{Content: getsResource, Metadata: map[string]any{keyFilePath: "docs/get.md"}, Score: 0.8123},
 		{Content: "second chunk", Metadata: map[string]any{}, Score: 0.5},
 	}
 	isErr, text := r.callTool(t, `{"query":"how do I list pods","top_k":2}`)
@@ -199,6 +203,85 @@ func TestSourcePathPrefersFilePathThenTheBestIdentifier(t *testing.T) {
 	for _, c := range cases {
 		if got := sourcePath(c.meta); got != c.want {
 			t.Errorf("%v: %q want %q", c.meta, got, c.want)
+		}
+	}
+}
+
+// structured is the structuredContent of a tools/call answer.
+func (r *rig) structured(t *testing.T, args string) []any {
+	t.Helper()
+	out := r.rpc(t, mcpPath, "tools/call", `{"name":"docs_search","arguments":`+args+`}`)
+	result := out["result"].(map[string]any)
+	if result["isError"] == true {
+		t.Fatalf("error: %v", result)
+	}
+	return result["structuredContent"].(map[string]any)["passages"].([]any)
+}
+
+func TestMCPSearchAnswersWithStructuredPassagesToo(t *testing.T) {
+	r := newRig(t)
+	r.be.rows = []pgstore.Row{
+		{Content: getsResource, Score: 0.8, Metadata: map[string]any{
+			keyFilePath: "website/docs/get.md", keyRepoURL: "https://github.com/example/website.git", "ref": "main", "repo_path": "docs/get.md"}},
+		{Content: "second chunk", Score: 0.5, Metadata: map[string]any{}},
+	}
+
+	passages := r.structured(t, `{"query":"how do I list pods","top_k":2}`)
+
+	first, second := passages[0].(map[string]any), passages[1].(map[string]any)
+	if first["text"] != getsResource || first["source"] != "website/docs/get.md" || first["score"] != 0.8 ||
+		first["link"] != "https://github.com/example/website/blob/main/docs/get.md" {
+		t.Errorf("first passage = %v", first)
+	}
+	if second["source"] != "unknown" || second["link"] != nil {
+		t.Errorf("a passage with no path or repository = %v, want source unknown and no link", second)
+	}
+}
+
+func TestMCPSearchPassesTheThresholdToTheSearch(t *testing.T) {
+	r := newRig(t)
+	r.structured(t, `{"query":"q","threshold":0.4}`)
+	if r.be.gotThresh == nil || *r.be.gotThresh != 0.4 {
+		t.Errorf("threshold = %v, want 0.4", r.be.gotThresh)
+	}
+}
+
+func TestMCPThresholdOutsideZeroToOneIsAToolError(t *testing.T) {
+	for _, bad := range []string{`1.5`, `-0.1`, `"high"`} {
+		isErr, text := newRig(t).callTool(t, `{"query":"q","threshold":`+bad+`}`)
+		if !isErr || !strings.Contains(text, "threshold") {
+			t.Errorf("threshold %s: error=%v %q", bad, isErr, text)
+		}
+	}
+}
+
+func TestMCPToolDeclaresItsThresholdAndItsStructuredAnswer(t *testing.T) {
+	tool := newRig(t).rpc(t, mcpPath, "tools/list", `{}`)["result"].(map[string]any)["tools"].([]any)[0].(map[string]any)
+	threshold := tool["inputSchema"].(map[string]any)["properties"].(map[string]any)["threshold"].(map[string]any)
+	if threshold["minimum"] != float64(0) || threshold["maximum"] != float64(1) {
+		t.Errorf("threshold = %v", threshold)
+	}
+	out := tool["outputSchema"].(map[string]any)
+	item := out["properties"].(map[string]any)["passages"].(map[string]any)["items"].(map[string]any)
+	if out["required"].([]any)[0] != "passages" || len(item["required"].([]any)) != 3 {
+		t.Errorf("output schema = %v", out)
+	}
+}
+
+func TestPassageLinkOnlyFromWebAddresses(t *testing.T) {
+	cases := map[string]struct {
+		md   map[string]any
+		want string
+	}{
+		"a web file":         {map[string]any{keyFilePath: "https://example.org/a.html"}, "https://example.org/a.html"},
+		"a repository only":  {map[string]any{keyRepoURL: "https://github.com/x/y"}, "https://github.com/x/y"},
+		"a file in a branch": {map[string]any{keyRepoURL: "https://github.com/x/y.git", "ref": "dev", "repo_path": "a/b.md"}, "https://github.com/x/y/blob/dev/a/b.md"},
+		"not a web address":  {map[string]any{keyRepoURL: "git@github.com:x/y.git", keyFilePath: "y/a.md"}, ""},
+		"nothing":            {map[string]any{}, ""},
+	}
+	for name, c := range cases {
+		if got := passageLink(c.md); got != c.want {
+			t.Errorf("%s: %q, want %q", name, got, c.want)
 		}
 	}
 }

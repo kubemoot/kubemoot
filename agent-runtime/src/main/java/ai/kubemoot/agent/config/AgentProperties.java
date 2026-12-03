@@ -471,6 +471,12 @@ public interface AgentProperties {
         String name();
         String endpoint();
 
+        /** The source's MCP endpoint (streamable HTTP), where the search tool is called. Absent: endpoint plus /mcp. */
+        Optional<String> mcpEndpoint();
+
+        /** The search tool's name. Absent: the source's name plus _search, the retrieval contract's name. */
+        Optional<String> tool();
+
         @WithDefault("5")
         int topK();
 

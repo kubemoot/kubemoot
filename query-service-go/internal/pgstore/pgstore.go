@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 	"sync"
@@ -233,6 +234,11 @@ func scanRows(rows pgx.Rows) ([]Row, error) {
 			return nil, err
 		}
 		r.Metadata = m
+		if math.IsNaN(r.Score) || math.IsInf(r.Score, 0) {
+			// A question that embeds to the zero vector has no cosine to anything: PostgreSQL scores
+			// it NaN, which cannot be ranked, passes any floor and cannot be written as JSON.
+			continue
+		}
 		out = append(out, r)
 	}
 	return out, rows.Err()

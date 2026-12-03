@@ -3,17 +3,13 @@ package ai.kubemoot.agent.rag;
 import ai.kubemoot.agent.config.AgentProperties;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
-import java.net.InetSocketAddress;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
-import java.util.concurrent.CopyOnWriteArrayList;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -24,33 +20,31 @@ import static org.mockito.Mockito.when;
 /** The per-source relevance floor: sent only when set, and an empty answer is said plainly. */
 class RagClientThresholdTest {
 
-    private static final String ONE_CHUNK = "{\"results\":[{\"content\":\"kubectl apply\",\"score\":0.82,"
-            + "\"metadata\":{\"file_path\":\"docs/kubectl.md\"}}]}";
-    private static final String NO_CHUNKS = "{\"results\":[]}";
+    private static final String ONE_CHUNK = "{\"passages\":[{\"text\":\"kubectl apply\",\"source\":\"docs/kubectl.md\","
+            + "\"score\":0.82,\"metadata\":{\"file_path\":\"docs/kubectl.md\"}}]}";
+    private static final String NO_CHUNKS = "{\"passages\":[]}";
 
     private final ObjectMapper mapper = new ObjectMapper();
-    private final List<HttpServer> servers = new ArrayList<>();
-    private final List<String> bodies = new CopyOnWriteArrayList<>();
+    private final List<McpStubServer> servers = new ArrayList<>();
 
     @AfterEach
     void stopServers() {
-        servers.forEach(server -> server.stop(0));
+        servers.forEach(McpStubServer::close);
     }
 
-    /** A query service stand-in that records each request body and answers with the given status and body. */
+    /**
+     * A retrieval engine stand-in that records each tool call's arguments. A status other than 200 refuses
+     * every request with it; a body that is not JSON is an answer without structured passages.
+     */
     private String queryService(int status, String response) throws IOException {
-        var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-        server.createContext("/query", exchange -> {
-            bodies.add(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
-            byte[] out = response.getBytes(StandardCharsets.UTF_8);
-            exchange.getResponseHeaders().add("Content-Type", "application/json");
-            exchange.sendResponseHeaders(status, out.length);
-            exchange.getResponseBody().write(out);
-            exchange.close();
-        });
-        server.start();
-        servers.add(server);
-        return "http://127.0.0.1:" + server.getAddress().getPort();
+        var stub = new McpStubServer("docs_search");
+        if (status != 200) {
+            stub.httpStatus = status;
+        } else {
+            stub.structured = response.startsWith("{") ? response : null;
+        }
+        servers.add(stub);
+        return stub.endpoint();
     }
 
     private static AgentProperties.RagSource source(String name, String endpoint, Optional<Double> threshold) {
@@ -59,6 +53,8 @@ class RagClientThresholdTest {
             @Override public String endpoint() { return endpoint; }
             @Override public int topK() { return 4; }
             @Override public Optional<Double> threshold() { return threshold; }
+            @Override public Optional<String> mcpEndpoint() { return Optional.empty(); }
+            @Override public Optional<String> tool() { return Optional.empty(); }
         };
     }
 
@@ -69,8 +65,9 @@ class RagClientThresholdTest {
     }
 
     private JsonNode onlyBody() throws IOException {
-        assertEquals(1, bodies.size());
-        return mapper.readTree(bodies.get(0));
+        assertEquals(1, servers.size());
+        assertEquals(1, servers.get(0).calls.size());
+        return servers.get(0).calls.get(0);
     }
 
     @Test
@@ -166,6 +163,8 @@ class RagClientThresholdTest {
             @Override public String endpoint() { return "http://127.0.0.1:1"; }
             @Override public int topK() { return 0; }
             @Override public Optional<Double> threshold() { return Optional.of(0.9); }
+            @Override public Optional<String> mcpEndpoint() { return Optional.empty(); }
+            @Override public Optional<String> tool() { return Optional.empty(); }
         };
         assertEquals("", client(skipped).queryForContext("q"));
     }

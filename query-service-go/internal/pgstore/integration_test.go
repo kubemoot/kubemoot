@@ -279,3 +279,17 @@ func TestFingerprintIsReadByIDFromTheSourcesSchema(t *testing.T) {
 		t.Errorf("an unknown id: found %v, %v", found, err)
 	}
 }
+
+// A question that embeds to the zero vector scores NaN against everything; PostgreSQL ranks NaN above
+// every number and it passes any floor, so such rows are left out rather than answered.
+func TestAZeroVectorQuestionMatchesNothing(t *testing.T) {
+	f := newFixture(t, uniqueName())
+	f.createTable(t, [][3]string{{"a", "", vecEast}, {"b", "", vecNorth}})
+	th := 0.5
+	for _, threshold := range []*float64{nil, &th} {
+		rows, err := f.store.Search(context.Background(), f.entry, []float64{0, 0, 0}, 5, threshold)
+		if err != nil || len(rows) != 0 {
+			t.Errorf("threshold %v: %+v, %v, want no rows", threshold, rows, err)
+		}
+	}
+}

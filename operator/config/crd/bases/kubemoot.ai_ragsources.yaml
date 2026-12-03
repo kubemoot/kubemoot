@@ -78,8 +78,35 @@ spec:
                     type: integer
                 type: object
               embeddingModelRef:
-                description: EmbeddingModelRef references the EmbeddingModel to use
+                description: |-
+                  EmbeddingModelRef references the EmbeddingModel to use. It is required unless the
+                  RAGSource uses an external engine, which owns its embeddings.
                 type: string
+              engine:
+                description: Engine chooses who serves the RAGSource. Leave it out
+                  for the Kubemoot engine.
+                properties:
+                  external:
+                    description: |-
+                      External serves the RAGSource from a retrieval engine you run, through the retrieval
+                      contract (docs/reference/retrieval-contract.md): an MCP server with the <source>_search tool.
+                      Kubemoot does not index or embed for it, so the embedding model, the source, the indexer,
+                      chunking, reranking and the query service do not apply: the engine owns its embeddings.
+                    properties:
+                      tool:
+                        description: |-
+                          Tool is the name of the engine's search tool. It defaults to <name>_search, the name the
+                          contract gives it.
+                        type: string
+                      url:
+                        description: URL is the engine's MCP endpoint (streamable
+                          HTTP).
+                        pattern: ^https?://[^\s]+$
+                        type: string
+                    required:
+                    - url
+                    type: object
+                type: object
               indexer:
                 description: |-
                   Indexer defines the indexer job configuration
@@ -494,7 +521,9 @@ spec:
                 - modelRef
                 type: object
               source:
-                description: Source defines where to get documents from
+                description: |-
+                  Source defines where to get documents from. Its type is required unless the RAGSource
+                  uses an external engine.
                 properties:
                   document:
                     description: Document is the document source configuration for
@@ -616,8 +645,9 @@ spec:
                     - bucket
                     type: object
                   type:
-                    description: Type is the source type (git, s3, url, mcp-registry,
-                      document, nats-kv)
+                    description: |-
+                      Type is the source type (git, s3, url, mcp-registry, document, nats-kv). It is required
+                      unless the RAGSource uses an external engine, which owns its own content.
                     enum:
                     - git
                     - s3
@@ -637,13 +667,17 @@ spec:
                     required:
                     - urls
                     type: object
-                required:
-                - type
                 type: object
-            required:
-            - embeddingModelRef
-            - source
             type: object
+            x-kubernetes-validations:
+            - message: source.type and embeddingModelRef are required unless engine.external
+                is set
+              rule: (has(self.engine) && has(self.engine.external)) || (has(self.source)
+                && has(self.source.type) && has(self.embeddingModelRef))
+            - message: 'an external engine owns its indexing, ranking and serving:
+                set no rerank, indexer, chunking or queryService'
+              rule: '!(has(self.engine) && has(self.engine.external)) || (!has(self.rerank)
+                && !has(self.indexer) && !has(self.chunking) && !has(self.queryService))'
           status:
             description: RAGSourceStatus defines the observed state of RAGSource
             properties:

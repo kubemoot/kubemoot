@@ -55,6 +55,9 @@ func ragSearchServerName(ragSourceName string) string {
 
 // ragSearchEndpoint is the MCP endpoint of a RAGSource's query service.
 func ragSearchEndpoint(engine kubemootv1alpha1.QueryServiceEngine, ragSource *kubemootv1alpha1.RAGSource) string {
+	if isExternalEngine(ragSource) {
+		return ragSource.Spec.Engine.External.URL
+	}
 	return ragQueryEndpoint(engine, ragSource.Name, ragSource.Namespace, queryServicePort(ragSource)) + ragSearchPath
 }
 
@@ -63,7 +66,7 @@ func ragSearchEndpoint(engine kubemootv1alpha1.QueryServiceEngine, ragSource *ku
 // the operator made for its own use (the tool index, a crew's agent resumes) is not
 // something an agent searches, so it gets no tool.
 func ragSearchOffered(ragSource *kubemootv1alpha1.RAGSource) bool {
-	return queryServiceEnabled(ragSource) && metav1.GetControllerOf(ragSource) == nil
+	return (queryServiceEnabled(ragSource) || isExternalEngine(ragSource)) && metav1.GetControllerOf(ragSource) == nil
 }
 
 // isHelmOrFluxLabel reports whether a label belongs to the tool that installed the

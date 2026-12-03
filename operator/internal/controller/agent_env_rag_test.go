@@ -32,6 +32,7 @@ const (
 	ragSyllabus  = "syllabus"
 	ragLow       = "notes-a"
 	ragLowToo    = "notes-b"
+	ragExternal  = "wiki"
 )
 
 func TestRAGSourceEnvRendering(t *testing.T) {
@@ -52,7 +53,13 @@ func TestRAGSourceEnvRendering(t *testing.T) {
 		ObjectMeta: metav1.ObjectMeta{Name: "offline", Namespace: ragEnvTestNS},
 		Spec:       kubemootv1alpha1.RAGSourceSpec{QueryService: &kubemootv1alpha1.QueryServiceConfig{Enabled: &off}},
 	}
-	objs := []client.Object{reported, customPort, disabled}
+	external := &kubemootv1alpha1.RAGSource{
+		ObjectMeta: metav1.ObjectMeta{Name: ragExternal, Namespace: ragEnvTestNS},
+		Spec: kubemootv1alpha1.RAGSourceSpec{Engine: &kubemootv1alpha1.RAGEngineConfig{
+			External: &kubemootv1alpha1.ExternalEngine{URL: "https://kb.example.org/mcp", Tool: "kb_lookup"},
+		}},
+	}
+	objs := []client.Object{reported, customPort, disabled, external}
 	cli := fake.NewClientBuilder().WithScheme(scheme).WithObjects(objs...).Build()
 	r := &AgentReconciler{Client: cli, ConfigCache: pythonEngineCache()}
 	pick := &modelPick{ModelID: "rag-test-model", Endpoint: "http://ollama.rag-test:11434"}
@@ -84,6 +91,19 @@ func TestRAGSourceEnvRendering(t *testing.T) {
 		want(t, env, "KUBEMOOT_RAG_SOURCES_0__NAME", ragTextbook)
 		want(t, env, "KUBEMOOT_RAG_SOURCES_0__ENDPOINT", "http://textbook-query.team-rag:8000")
 		want(t, env, "KUBEMOOT_RAG_SOURCES_0__TOP_K", "3")
+	})
+
+	t.Run("the retrieval contract's endpoint and tool are given with every source", func(t *testing.T) {
+		env := render(agent(kubemootv1alpha1.RAGSourceRef{Name: ragTextbook, TopK: 3}))
+		want(t, env, "KUBEMOOT_RAG_SOURCES_0__MCP_ENDPOINT", "http://textbook-query.team-rag:8000/mcp")
+		want(t, env, "KUBEMOOT_RAG_SOURCES_0__TOOL", ragTextbook+"_search")
+	})
+
+	t.Run("an external engine is called at its own endpoint through its own tool", func(t *testing.T) {
+		env := render(agent(kubemootv1alpha1.RAGSourceRef{Name: ragExternal, TopK: 2}))
+		want(t, env, "KUBEMOOT_RAG_SOURCES_0__ENDPOINT", "https://kb.example.org/mcp")
+		want(t, env, "KUBEMOOT_RAG_SOURCES_0__MCP_ENDPOINT", "https://kb.example.org/mcp")
+		want(t, env, "KUBEMOOT_RAG_SOURCES_0__TOOL", "kb_lookup")
 	})
 
 	t.Run("unreconciled RAGSource gets the endpoint its controller will create", func(t *testing.T) {
