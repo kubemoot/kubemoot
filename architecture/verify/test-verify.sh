@@ -54,6 +54,19 @@ expect "lint rejects WHEN without THEN" fail bash "${arch}/verify/lint-adl.sh" "
 adl "${work}/repo" "${head_lines}
 ASSERT [one] a rule
 CHECKED IN nowhere"
+adl "${work}/runs" "${head_lines}
+ASSERT [one] a runtime rule
+RUNS IN integration-test"
+expect "lint accepts RUNS IN a known stage" pass bash "${arch}/verify/lint-adl.sh" "${work}/runs" "${repo}"
+adl "${work}/stage" "${head_lines}
+ASSERT [one] a runtime rule
+RUNS IN nowhere"
+expect "lint rejects RUNS IN an unknown stage" fail bash "${arch}/verify/lint-adl.sh" "${work}/stage" "${repo}"
+adl "${work}/orphanruns" "${head_lines}
+ASSERT [one] a rule
+DESCRIPTION stray
+RUNS IN integration-test"
+expect "lint rejects RUNS IN that follows no rule" fail bash "${arch}/verify/lint-adl.sh" "${work}/orphanruns" "${repo}"
 expect "lint rejects an unknown repository" fail bash "${arch}/verify/lint-adl.sh" "${work}/repo" "${repo}"
 adl "${work}/badid" "${head_lines}
 ASSERT [Bad_Id] a rule"
@@ -69,7 +82,7 @@ this is prose"
 expect "lint rejects an unknown statement" fail bash "${arch}/verify/lint-adl.sh" "${work}/junk" "${repo}"
 
 # --- traceability, on a copy of this directory ---
-copy() { rm -rf "${work}/arch"; mkdir "${work}/arch"; cp -r "${arch}/adl" "${arch}/fitness" "${arch}/fixtures" "${work}/arch/"; }
+copy() { rm -rf "${work}/arch"; mkdir "${work}/arch"; cp -r "${arch}/adl" "${arch}/fitness" "${arch}/fixtures" "${arch}/healthy" "${work}/arch/"; }
 copy
 expect "traceability accepts the real tree" pass bash "${arch}/verify/traceability.sh"
 rm "${work}/arch/fitness/names-no-homelab.sh"
@@ -84,6 +97,30 @@ copy; cp "${work}/arch/fitness/names-no-homelab.sh" "${work}/arch/fitness/extra.
 expect "traceability rejects a function that is not named for its rule" fail bash "${arch}/verify/traceability.sh" "${work}/arch"
 copy; mkdir -p "${work}/arch/fixtures/orphan/c"
 expect "traceability rejects a fixture of no rule" fail bash "${arch}/verify/traceability.sh" "${work}/arch"
+
+copy; rm -r "${work}/arch/healthy/moot-healthy-after-deploy"
+expect "traceability rejects a runtime rule with no healthy recording" fail bash "${arch}/verify/traceability.sh" "${work}/arch"
+copy; sed -i '/^# Tier: runtime/d' "${work}/arch/fitness/moot-healthy-after-deploy.sh"
+expect "traceability rejects a runtime rule whose function is not marked runtime" fail bash "${arch}/verify/traceability.sh" "${work}/arch"
+
+# --- the runtime function: passes the healthy recording, fails each way a Moot can be unhealthy ---
+runtime_fn="${arch}/fitness/moot-healthy-after-deploy.sh"
+rec="${arch}/healthy/moot-healthy-after-deploy"
+expect "runtime function passes the healthy recording" pass bash "${runtime_fn}" "${rec}"
+expect "runtime function fails a directory that is not there" fail bash "${runtime_fn}" "${work}/absent"
+mutate() { # name, file, jq filter: a copy of the healthy recording with one change
+  rm -rf "${work}/rec"; cp -r "${rec}" "${work}/rec"; jq "$3" "${rec}/$2.json" >"${work}/rec/$2.json"
+}
+mutate bus moots '(.items[0].status.conditions[]|select(.type=="Bus")).status="False"'
+expect "runtime function fails Bus False" fail bash "${runtime_fn}" "${work}/rec"
+mutate ready moots '.items[0].status.conditions|=map(select(.type!="Ready"))'
+expect "runtime function fails a missing Ready condition" fail bash "${runtime_fn}" "${work}/rec"
+mutate unavailable deployments '.items[0].status.readyReplicas=0'
+expect "runtime function fails an unavailable store Deployment" fail bash "${runtime_fn}" "${work}/rec"
+mutate noendpoint endpointslices '.items[0].endpoints[0].conditions.ready=false'
+expect "runtime function fails a store with no ready endpoint" fail bash "${runtime_fn}" "${work}/rec"
+rm -rf "${work}/rec"; cp -r "${rec}" "${work}/rec"; printf 'not json' >"${work}/rec/moots.json"
+expect "runtime function fails unreadable recordings" fail bash "${runtime_fn}" "${work}/rec"
 
 # --- the fixtures runner rejects a function that passes its own violation ---
 copy; printf '#!/usr/bin/env bash\n# Rule: names-no-homelab\n# ADL: x\necho PASS\nexit 0\n' >"${work}/arch/fitness/names-no-homelab.sh"
