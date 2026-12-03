@@ -13,7 +13,7 @@
 
 ## What you may write and what you may not
 
-You write `architecture/fitness/` (the functions and `fitness/lib/`), `architecture/fixtures/` and
+You write `architecture/fitness/` (the functions and `fitness/lib/`), `architecture/fixtures/`, `architecture/healthy/` and
 `architecture/surface/inventory.txt` (by running the inventory generator, never by hand). You do not
 write or change `architecture/adl/` (the rules), `architecture/verify/` (the four checks that judge
 your output, so a generator cannot loosen the tests it is graded by), `architecture/prompts/` or any
@@ -40,6 +40,16 @@ For every rule line (`ASSERT`, `NEVER` or `WHEN`) in `adl/*.adl` that is not fol
   `Removes:` footer (`arch_has_marker`). Without `ARCH_BASE` the function says so and checks what it can.
 - Keep each function under cyclomatic complexity 10; it is shell, so keep it short and
   push a repeated check into `lib/lib.sh`.
+
+## Runtime rules
+
+A rule followed by `RUNS IN integration-test` checks the running system. Its function says
+`# Tier: runtime` under its quote, reads the cluster with `kubectl get -o json` when given no argument,
+and reads recordings (`moots.json`, `deployments.json`, `endpointslices.json`) from a directory when
+given one. Put the check in a `jq` file under `fitness/lib/` and print one violation per unhealthy
+object, naming the condition and its message. Write the violation fixtures as recordings of an
+unhealthy cluster, and one healthy recording of a real cluster (names neutral) under
+`architecture/healthy/<id>/`, which the function must pass. Never call the cluster on a pull request.
 
 ## Engines: the adoption test
 

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Check 1 of 4: the ADL is well formed. Structure (DEFINE COMPONENT, DESCRIPTION, PATHS, then rules),
+# Check 1 of 4: the ADL is well formed. Structure (DEFINE COMPONENT, DESCRIPTION, PATHS, then rules; a rule
+# may be followed by CHECKED IN <repository> or RUNS IN <stage>),
 # a unique id per rule, and every named component (a PATHS entry) exists in the repository.
 # Usage: verify/lint-adl.sh [adl-dir] [repo-root]    exit 0 = well formed
 set -uo pipefail
@@ -7,6 +8,8 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 adl_dir="${1:-${here}/adl}"
 root="${2:-$(cd "${here}/.." && pwd)}"
 known_repos="kmctl crews kubemoot-docs vscode-crewforge release-actions"
+# Stages a runtime rule runs in, after a deploy, never on a pull request.
+known_stages="integration-test"
 
 failures=0
 fail() { echo "ADL ${file:-}:${lineno:-0}: $*" >&2; failures=$((failures + 1)); }
@@ -65,6 +68,11 @@ for file in "${files[@]}"; do
         [ "${last_was_rule}" -eq 1 ] || fail "CHECKED IN must directly follow the rule it moves to another repository"
         repo="${line#CHECKED IN }"
         [[ " ${known_repos} " == *" ${repo} "* ]] || fail "CHECKED IN names an unknown repository '${repo}' (known: ${known_repos})"
+        last_was_rule=0 ;;
+      "RUNS IN "*)
+        [ "${last_was_rule}" -eq 1 ] || fail "RUNS IN must directly follow the rule it moves to a deployed-system workflow"
+        stage="${line#RUNS IN }"
+        [[ " ${known_stages} " == *" ${stage} "* ]] || fail "RUNS IN names an unknown stage '${stage}' (known: ${known_stages})"
         last_was_rule=0 ;;
       *) fail "unknown statement: ${line}" ;;
     esac

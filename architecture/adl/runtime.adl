@@ -1,0 +1,7 @@
+# The running system: a rule proved on the deployed cluster, not on the code. A rule marked RUNS IN is
+# not run on pull requests; it runs in the Integration Test workflow after a deploy's reconciliation.
+DEFINE COMPONENT moot-runtime
+DESCRIPTION After a deploy reconciles, every Moot is healthy and its crews can reach their store
+PATHS operator/internal/controller/moot_store.go operator/api/v1alpha1/moot_types.go
+ASSERT [moot-healthy-after-deploy] after every deploy reconciles, every Moot reports Ready, Store and Bus True, its store Deployment is available, and its store Service has a ready endpoint, the address its crews' agents call
+RUNS IN integration-test

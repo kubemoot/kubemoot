@@ -8,7 +8,7 @@ dir="$(cd "${1:-$(dirname "${BASH_SOURCE[0]}")/..}" && pwd)"
 failures=0
 fail() { echo "TRACE $*" >&2; failures=$((failures + 1)); }
 
-declare -A rule_line moved
+declare -A rule_line moved runtime
 prev=""
 for f in "${dir}"/adl/*.adl; do
   while IFS= read -r line || [ -n "${line}" ]; do
@@ -16,6 +16,8 @@ for f in "${dir}"/adl/*.adl; do
       prev="${BASH_REMATCH[2]}"; rule_line[${prev}]="${line}"
     elif [[ "${line}" == "CHECKED IN "* && -n "${prev}" ]]; then
       moved[${prev}]="${line#CHECKED IN }"; prev=""
+    elif [[ "${line}" == "RUNS IN "* && -n "${prev}" ]]; then
+      runtime[${prev}]="${line#RUNS IN }"; prev=""
     else
       prev=""
     fi
@@ -38,6 +40,12 @@ done
 for rule in "${!rule_line[@]}"; do
   [ -n "${moved[${rule}]:-}" ] && continue
   [ -n "${has_fn[${rule}]:-}" ] || fail "rule ${rule} has no fitness function fitness/${rule}.sh"
+  if [ -n "${runtime[${rule}]:-}" ]; then
+    [ -s "${dir}/healthy/${rule}/moots.json" ] || fail "runtime rule ${rule} has no healthy recording under healthy/${rule}/"
+    grep -q '^# Tier: runtime' "${dir}/fitness/${rule}.sh" 2>/dev/null || fail "runtime rule ${rule}: fitness/${rule}.sh must say '# Tier: runtime' so pull request runs skip the cluster"
+  elif grep -q '^# Tier: runtime' "${dir}/fitness/${rule}.sh" 2>/dev/null; then
+    fail "fitness/${rule}.sh says '# Tier: runtime' but the rule has no RUNS IN line in adl/"
+  fi
   cases=("${dir}/fixtures/${rule}"/*/)
   [ -d "${cases[0]:-}" ] || fail "rule ${rule} has no violation fixture under fixtures/${rule}/<case>/"
 done
@@ -48,4 +56,4 @@ for d in "${dir}"/fixtures/*/; do
 done
 
 if [ "${failures}" -gt 0 ]; then echo "traceability: ${failures} problem(s)" >&2; exit 1; fi
-echo "traceability: ${#has_fn[@]} rules, each with one function and a fixture; ${#moved[@]} checked in another repository"
+echo "traceability: ${#has_fn[@]} rules, each with one function and a fixture; ${#moved[@]} checked in another repository, ${#runtime[@]} runtime"
