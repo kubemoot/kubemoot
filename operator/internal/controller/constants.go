@@ -44,6 +44,10 @@ const (
 	// chart's labels helper. Provenance: which crew VERSION produced a thread/run.
 	crewVersionLabel = "kubemoot.ai/crew-version"
 	labelRAGSource   = "kubemoot.ai/ragsource"
+	// labelVectorStoreClient marks every pod Kubemoot runs that connects to the installation's
+	// vector store (indexer Jobs, query services, the operator). The store's network policy
+	// admits PostgreSQL connections from pods with it and from no others.
+	labelVectorStoreClient = "kubemoot.ai/vector-store-client"
 	// labelFitnessHarness marks the operator's own ephemeral fitness-runner
 	// (cf-run-*) Job pods so crews can exclude the test harness from
 	// "what is failing in the cluster" assessments. Value is always "true".

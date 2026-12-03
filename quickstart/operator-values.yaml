@@ -1,5 +1,11 @@
 # Operator chart values for the quickstart: a minimal install on an empty cluster.
 # Everything that needs another add-on (cert-manager, KEDA, Grafana, a GPU) is off.
+kubemootConfig:
+  vectorStore:
+    cloudNativePG:
+      enabled: true       # a one-instance CloudNativePG Cluster with pgvector, no backups; the operator reads its superuser Secret
+      storage:
+        size: 2Gi
 webhook:
   enabled: false          # admission webhooks need cert-manager; not part of the quickstart
 internalAgents:

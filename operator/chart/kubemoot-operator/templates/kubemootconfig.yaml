@@ -40,19 +40,27 @@ spec:
   fitness:
     timeScale: {{ . | quote }}
   {{- end }}
-  {{- with .Values.kubemootConfig.vectorStore }}
-  {{- if .endpoint }}
+  {{- if include "kubemoot-operator.cnpgVectorStore" . }}
+  {{- /* CloudNativePG serves the store: its read-write Service and its superuser Secret. */}}
   vectorStore:
-    endpoint: {{ .endpoint | quote }}
-    {{- with .sslMode }}
+    endpoint: {{ printf "%s-rw.%s.svc:5432/vectors" (include "kubemoot-operator.cnpgName" .) .Release.Namespace | quote }}
+    {{- with .Values.kubemootConfig.vectorStore.sslMode }}
     sslMode: {{ . | quote }}
     {{- end }}
     adminSecretRef:
-      name: {{ required "kubemootConfig.vectorStore.adminSecretRef.name is required with an endpoint" (.adminSecretRef | default dict).name | quote }}
-      {{- with .adminSecretRef.namespace }}
+      name: {{ printf "%s-superuser" (include "kubemoot-operator.cnpgName" .) | quote }}
+      namespace: {{ .Release.Namespace | quote }}
+  {{- else if .Values.kubemootConfig.vectorStore.endpoint }}
+  vectorStore:
+    endpoint: {{ .Values.kubemootConfig.vectorStore.endpoint | quote }}
+    {{- with .Values.kubemootConfig.vectorStore.sslMode }}
+    sslMode: {{ . | quote }}
+    {{- end }}
+    adminSecretRef:
+      name: {{ required "kubemootConfig.vectorStore.adminSecretRef.name is required with an endpoint" (.Values.kubemootConfig.vectorStore.adminSecretRef | default dict).name | quote }}
+      {{- with .Values.kubemootConfig.vectorStore.adminSecretRef.namespace }}
       namespace: {{ . | quote }}
       {{- end }}
-  {{- end }}
   {{- end }}
   defaults:
     {{- with (include "kubemoot-operator.pullSecrets" . | fromYamlArray) }}

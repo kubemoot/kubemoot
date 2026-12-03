@@ -1,0 +1,112 @@
+{{- /*
+Only Kubemoot reaches the vector store. With security.networkPolicies on (ingress), the CloudNativePG
+Cluster's pods admit PostgreSQL from pods that carry kubemoot.ai/vector-store-client=true (the indexer
+Jobs, the query services and the operator, in any namespace) and from this release's operator, and
+nothing else on the PostgreSQL port except what CloudNativePG itself needs: its operator (the instance
+status port and PostgreSQL) and the Cluster's own instances (replication and status). The metrics port
+is open only to the scraper security.networkPolicies.metricsScraper names. Pods outside Kubemoot, in
+any namespace, cannot connect. Egress of the clients is not restricted by these policies, and the
+operator's egress policies (security.networkPolicies.egress) restrict only workloads that declare it.
+*/ -}}
+{{- $np := .Values.security.networkPolicies }}
+{{- if and (include "kubemoot-operator.cnpgVectorStore" .) $np.enabled $np.ingress }}
+{{- $c := .Values.kubemootConfig.vectorStore.cloudNativePG }}
+{{- $name := include "kubemoot-operator.cnpgName" . }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $name }}-ingress
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "kubemoot-operator.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      cnpg.io/cluster: {{ $name }}
+  policyTypes: [Ingress]
+  ingress:
+    # Kubemoot's clients, in any namespace.
+    - from:
+        - namespaceSelector: {}
+          podSelector:
+            matchLabels:
+              kubemoot.ai/vector-store-client: "true"
+      ports:
+        - port: 5432
+          protocol: TCP
+    # This release's operator.
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Release.Namespace }}
+          podSelector:
+            matchLabels:
+              {{- include "kubemoot-operator.selectorLabels" . | nindent 14 }}
+              control-plane: controller-manager
+      ports:
+        - port: 5432
+          protocol: TCP
+    # CloudNativePG's operator: the instance manager's status port, and PostgreSQL.
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ ($c.operator | default dict).namespace | default "cnpg-system" }}
+          podSelector:
+            matchLabels:
+              {{- toYaml (($c.operator | default dict).podLabels | default (dict "app.kubernetes.io/name" "cloudnative-pg")) | nindent 14 }}
+      ports:
+        - port: 8000
+          protocol: TCP
+        - port: 5432
+          protocol: TCP
+    # The Cluster's own instances: replication and status.
+    - from:
+        - podSelector:
+            matchLabels:
+              cnpg.io/cluster: {{ $name }}
+      ports:
+        - port: 8000
+          protocol: TCP
+        - port: 5432
+          protocol: TCP
+    {{- with $np.metricsScraper }}
+    {{- if .namespace }}
+    # The metrics scraper, on the metrics port only.
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .namespace }}
+          {{- with .podLabels }}
+          podSelector:
+            matchLabels:
+              {{- toYaml . | nindent 14 }}
+          {{- end }}
+      ports:
+        - port: 9187
+          protocol: TCP
+    {{- end }}
+    {{- end }}
+{{- $cilium := $np.cilium | default "auto" }}
+{{- if or (eq $cilium "on") (and (eq $cilium "auto") (.Capabilities.APIVersions.Has "cilium.io/v2/CiliumNetworkPolicy")) }}
+---
+# The kubelet's probes reach the instance manager's status port from the node, which a
+# NetworkPolicy cannot name; Cilium names it as the host and remote-node entities.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: {{ $name }}-node-probes
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "kubemoot-operator.labels" . | nindent 4 }}
+spec:
+  endpointSelector:
+    matchLabels:
+      cnpg.io/cluster: {{ $name }}
+  ingress:
+    - fromEntities: [host, remote-node]
+      toPorts:
+        - ports:
+            - port: "8000"
+              protocol: TCP
+{{- end }}
+{{- end }}

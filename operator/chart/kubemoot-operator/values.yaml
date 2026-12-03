@@ -775,17 +775,43 @@ mootStore:
 kubemootConfig:
   # Whether to create the default KubemootConfig singleton
   create: true
-  # The installation's vector store: one PostgreSQL with the pgvector extension, which you
-  # bring (this chart does not install one). The operator gives every namespace that has
-  # RAGSources its own schema and role in it and writes that role's Secret in the namespace;
-  # a crew never names a store. Leave it unset and RAGSources wait for one.
-  # vectorStore:
-  #   endpoint: postgres.databases.svc:5432/vectors   # host[:port][/database], no credentials
-  #   sslMode: require   # disable | require (default) | verify-ca | verify-full
-  #   adminSecretRef:                                  # keys: username, password
-  #     name: vectorstore-admin
-  #     namespace: kubemoot-system                     # defaults to the operator's namespace
-  vectorStore: {}
+  # The installation's vector store: one PostgreSQL with the pgvector extension. Two ways to
+  # have one; the operator gives every namespace that has RAGSources its own schema and role
+  # in it and writes that role's Secret in the namespace, and a crew never names a store.
+  # Leave both off and RAGSources wait for one.
+  #
+  # 1. Bring your own: set endpoint and adminSecretRef (keys username, password).
+  #      endpoint: postgres.databases.svc:5432/vectors   # host[:port][/database], no credentials
+  #      sslMode: require                                 # disable | require (default) | verify-ca | verify-full
+  #      adminSecretRef: {name: vectorstore-admin, namespace: kubemoot-system}
+  # 2. Let this chart run it as a CloudNativePG Cluster (cloudnativePG.enabled). The CloudNativePG
+  #    operator is a prerequisite you install, like NATS; the Cluster renders only on a cluster
+  #    that serves the postgresql.cnpg.io API. The operator reads the superuser Secret CloudNativePG
+  #    makes as its administrator login, so endpoint and adminSecretRef stay empty.
+  vectorStore:
+    endpoint: ""
+    sslMode: ""
+    adminSecretRef: {}
+    cloudNativePG:
+      enabled: false
+      # The Cluster, in this release's namespace.
+      name: kubemoot-vectors
+      instances: 1
+      storage:
+        size: 10Gi
+        storageClass: ""
+      # PostgreSQL 18 minimal image, and the pgvector extension image CloudNativePG mounts onto
+      # it (the ImageVolume feature: Kubernetes 1.35 or later, containerd 2.1 or CRI-O 1.31).
+      # The extension image must match the PostgreSQL major version and the operating system.
+      image: ghcr.io/cloudnative-pg/postgresql:18-minimal-trixie@sha256:84dec7a9ef8f378ce785742f66dd5659ebcae8674c062298e74d8d3672dfebab
+      pgvectorImage: ghcr.io/cloudnative-pg/pgvector:0.8.7-18-trixie@sha256:839782c9574f3a4a637beefeb8a02ae15e2ca5172e28e22ebeed156b3217f3fa
+      resources: {}
+      # Where CloudNativePG's own operator runs, so the network policy admits it to the
+      # instances (security.networkPolicies).
+      operator:
+        namespace: cnpg-system
+        podLabels:
+          app.kubernetes.io/name: cloudnative-pg
   # The factor every test time gate is multiplied by, a decimal string such as "2". The
   # gates are written for a reference platform (a 24 GB and a 32 GB consumer accelerator);
   # set it above 1 on a cluster with less accelerator capacity, below 1 on one with more.

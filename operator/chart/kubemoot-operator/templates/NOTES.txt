@@ -6,6 +6,12 @@ default, and discussionGateway.tls is off, so those calls fail. Set dashboard.au
 http://{crew}-discussion.{namespace}.svc.cluster.local (its http scheme also keeps a Moot's door over http; your
 token then crosses the pod network unencrypted) or turn discussionGateway.tls.enabled on.
 {{- end }}
+{{- if and (.Values.kubemootConfig.vectorStore.cloudNativePG).enabled (not (include "kubemoot-operator.cnpgVectorStore" .)) }}
+
+kubemootConfig.vectorStore.cloudNativePG.enabled is set, but this cluster does not serve the
+postgresql.cnpg.io API, so no vector store was created and RAGSources will wait. Install the
+CloudNativePG operator (https://cloudnative-pg.io), then upgrade this release.
+{{- end }}
 {{- if .Values.modelServers }}
 
 ModelServers declared by this release:

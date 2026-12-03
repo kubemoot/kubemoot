@@ -1,0 +1,67 @@
+name: CI Vector Store
+
+# The operator's provisioning of a namespace's schema and role (and the query service's use of a
+# schema) against a real PostgreSQL with the pgvector extension, which the hosted runner gets as a
+# service container. The short operator and query-service CI skip these tests without a database.
+on:
+  workflow_call:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'operator/internal/vectorstore/**'
+      - 'operator/internal/controller/vectorstore_*'
+      - 'query-service-go/internal/pgstore/**'
+      - 'query-service-go/internal/registry/**'
+      - '.github/workflows/ci-vectorstore.yaml'
+  workflow_dispatch:
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+permissions:
+  contents: read
+
+jobs:
+  vectorstore:
+    name: vectorstore-test
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17@sha256:b513c48566e4777cd3370451400000c78eda6a08131d68f4c31d4a76f27bd8fd
+        env:
+          POSTGRES_PASSWORD: ci-only-password
+          POSTGRES_DB: vectors
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      KUBEMOOT_TEST_DATABASE_URL: postgres://postgres:ci-only-password@127.0.0.1:5432/vectors
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: ./.github/actions/setup-go-cached
+        with:
+          go-version-file: operator/go.mod
+
+      - name: Operator provisioning and isolation
+        working-directory: operator
+        run: go test -count=1 ./internal/vectorstore/...
+
+      - name: Namespace cleanup (envtest against the database)
+        working-directory: operator
+        run: |
+          make setup-envtest
+          KUBEBUILDER_ASSETS="$(find "$PWD/bin/k8s" -mindepth 1 -maxdepth 1 -type d | head -n1)" \
+            go test -count=1 ./internal/controller/ -run TestControllers -ginkgo.focus "Vector store cleanup"
+
+      - name: Query service reads its schema
+        working-directory: query-service-go
+        run: go test -count=1 ./internal/pgstore/... ./internal/registry/...

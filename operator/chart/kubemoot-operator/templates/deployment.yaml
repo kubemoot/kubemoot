@@ -17,6 +17,9 @@ spec:
       labels:
         {{- include "kubemoot-operator.selectorLabels" . | nindent 8 }}
         control-plane: controller-manager
+        # The operator provisions the vector store as its administrator, so its network policy
+        # admits it like every other pod that connects there.
+        kubemoot.ai/vector-store-client: "true"
     spec:
       {{- with (include "kubemoot-operator.pullSecrets" . | fromYamlArray) }}
       imagePullSecrets:

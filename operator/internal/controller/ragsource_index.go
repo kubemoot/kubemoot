@@ -453,11 +453,12 @@ func (r *RAGSourceReconciler) finishCleanup(ctx context.Context, rs *kubemootv1a
 // collections. It connects to the collection readers use, which it never deletes.
 func (r *RAGSourceReconciler) buildCleanupJob(rs *kubemootv1alpha1.RAGSource, name string) *batchv1.Job {
 	labels := map[string]string{
-		labelName:         rs.Name,
-		labelInstance:     name,
-		labelManagedBy:    managedByValue,
-		labelComponent:    componentIndexCleanup,
-		labelIndexCleanup: rs.Name,
+		labelName:              rs.Name,
+		labelInstance:          name,
+		labelManagedBy:         managedByValue,
+		labelComponent:         componentIndexCleanup,
+		labelIndexCleanup:      rs.Name,
+		labelVectorStoreClient: valueTrue,
 	}
 	env := append(storeEnv(indexerStoreEnv),
 		corev1.EnvVar{Name: envVectorstoreCollection, Value: rs.Status.Index.Collection},
