@@ -6,6 +6,7 @@
 	import { personExportUrl } from '#lib/crew-memory-export.js';
 	import { formatTimestamp } from '#lib/discussion-timing.js';
 	import MemoryExport from '#lib/components/memory/MemoryExport.svelte';
+	import MemoryImport from '#lib/components/memory/MemoryImport.svelte';
 
 	interface Fact {
 		namespace: string;
@@ -82,6 +83,7 @@
 
 	// Export: the operator builds the OMPI export; the control downloads it.
 	const exportEndpoint = resolve('/api/kubemoot/crew-memory/export');
+	const importEndpoint = resolve('/api/kubemoot/crew-memory/import');
 	const personEndpoint = resolve('/api/kubemoot/crew-memory/person');
 
 	const byScope = (s: Fact['scope']) => facts.filter((f) => (f.scope ?? 'crew') === s);
@@ -96,6 +98,8 @@
 				{#if byScope('moot').length > 0}
 					<MemoryExport {scope} endpoint={exportEndpoint} hasFacts memoryScope="moot" />
 				{/if}
+				<MemoryImport {scope} endpoint={importEndpoint} onimported={() => load(scope)} />
+				<MemoryImport {scope} endpoint={importEndpoint} memoryScope="moot" onimported={() => load(scope)} />
 				<a class="button" href={personExportUrl(personEndpoint, scope)} download="my-memory.json">Download my memory</a>
 			</div>
 		{/if}

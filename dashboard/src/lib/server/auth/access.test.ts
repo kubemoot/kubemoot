@@ -91,6 +91,14 @@ describe('with a session', () => {
 		}
 	});
 
+	it('allows importing memory as a signed-in person, and no other method on it', () => {
+		const path = '/api/kubemoot/crew-memory/import';
+		expect(decide({ method: 'POST', path, ...on })).toEqual({ action: 'allow' });
+		expect(decide({ method: 'POST', path })).toMatchObject({ status: 401 });
+		expect(decide({ method: 'POST', path, anonymousReadOnly: true })).toMatchObject({ status: 401 });
+		for (const method of ['PUT', 'PATCH', 'DELETE']) expect(decide({ method, path, ...on })).toMatchObject({ status: 405 });
+	});
+
 	it('asks a visitor who is not signed in to sign in before deleting, even in anonymous read-only mode', () => {
 		expect(decide({ method: 'DELETE', path: '/api/kubemoot/crews/homelab-pilot' })).toMatchObject({ status: 401 });
 		expect(decide({ method: 'DELETE', path: '/api/kubemoot/crewfitnesssuites/ns/run', anonymousReadOnly: true })).toMatchObject({ status: 401 });
