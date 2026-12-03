@@ -1102,6 +1102,7 @@ func (r *RAGSourceReconciler) checkJobStatus(ctx context.Context, ragSource *kub
 // handleJobFailure records a failed indexing job: a failed rebuild is rolled back, any other
 // failure becomes the source's Error status.
 func (r *RAGSourceReconciler) handleJobFailure(ctx context.Context, ragSource *kubemootv1alpha1.RAGSource, message string) (ctrl.Result, error) {
+	recordIndexBuild(ragSource.Namespace, ragSource.Name, outcomeFailed, 0)
 	if rebuilding(ragSource) {
 		return r.failBuild(ctx, ragSource, message)
 	}
@@ -1133,6 +1134,8 @@ func (r *RAGSourceReconciler) handleJobSuccess(ctx context.Context, ragSource *k
 		log.Info("Source unchanged, indexing skipped")
 		return r.handleIndexingSkipped(ctx, ragSource, now)
 	}
+
+	recordIndexBuild(ragSource.Namespace, ragSource.Name, outcomeSuccess, jobSeconds(job))
 
 	// The new index is complete: readers move to it and the old one is retired.
 	promoteBuild(ragSource)
@@ -1175,6 +1178,14 @@ func (r *RAGSourceReconciler) handleJobSuccess(ctx context.Context, ragSource *k
 	ragSource.Status.LastJobName = ""
 
 	return r.updateStatus(ctx, ragSource, phaseReady, true, statusMessage)
+}
+
+// jobSeconds is how long the Job ran, 0 while it has no start or end.
+func jobSeconds(job *batchv1.Job) time.Duration {
+	if job.Status.StartTime == nil || job.Status.CompletionTime == nil {
+		return 0
+	}
+	return job.Status.CompletionTime.Sub(job.Status.StartTime.Time)
 }
 
 // jobDuration is how long the Job ran, rounded to the second; empty while it has no start or end.

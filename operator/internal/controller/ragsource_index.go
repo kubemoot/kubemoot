@@ -124,6 +124,19 @@ func sameProducer(a, b kubemootv1alpha1.IndexProvenance) bool {
 		identitiesMatch(a.Identity, b.Identity) && fingerprintsMatch(a.Fingerprint, b.Fingerprint)
 }
 
+// rebuildReason says why the serving index and what would be built now differ, the first that applies.
+func rebuildReason(serving, want kubemootv1alpha1.IndexProvenance) string {
+	switch {
+	case serving.Model != want.Model || serving.Server != want.Server || serving.Dimensions != want.Dimensions:
+		return rebuildForModel
+	case !identitiesMatch(serving.Identity, want.Identity):
+		return rebuildForIdentity
+	case !fingerprintsMatch(serving.Fingerprint, want.Fingerprint):
+		return rebuildForPrint
+	}
+	return rebuildForStore
+}
+
 // jobNameFor names a new Job of a RAGSource. The suffix is random, never the time: a
 // name made from the clock repeats when two Jobs start in one second or the clock steps
 // back, and a repeated name is mistaken for the earlier Job, whose result it then reports.
@@ -241,6 +254,7 @@ func (r *RAGSourceReconciler) startRebuild(ctx context.Context, rs *kubemootv1al
 	if rs.Status.Phase == phaseIndexing && rs.Status.LastJobName != "" {
 		return r.checkJobStatus(ctx, rs, em)
 	}
+	rebuildsStarted.WithLabelValues(rs.Namespace, rs.Name, rebuildReason(*rs.Status.Index, want)).Inc()
 	want.Collection = buildCollectionName(ragSourceCollection(rs), want, time.Now())
 	rs.Status.Building = &want
 	forceFullIndex(rs)
@@ -314,6 +328,7 @@ func promoteBuild(rs *kubemootv1alpha1.RAGSource) {
 // discardBuild drops an index that was built while the embedding model changed under it. A rebuild
 // leaves the serving index in place and is tried again; a first build starts over.
 func (r *RAGSourceReconciler) discardBuild(ctx context.Context, rs *kubemootv1alpha1.RAGSource, why string) (ctrl.Result, error) {
+	recordIndexBuild(rs.Namespace, rs.Name, outcomeDiscarded, 0)
 	if rebuilding(rs) {
 		return r.failBuild(ctx, rs, why)
 	}

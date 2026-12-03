@@ -103,12 +103,29 @@ cm='select(.kind == "ConfigMap" and .metadata.name == "t-kubemoot-operator-dashb
 [ -z "$(render --set grafana.dashboards.enabled=false | yq -N 'select(.kind == "ConfigMap" and (.metadata.name | test("dashboard-")))')" ] \
   || fail "dashboards render when disabled"
 
+# The retrieval dashboard: valid JSON, unique panel ids, and a panel for each thing it promises to show.
+python3 - "$chart/dashboards/kubemoot-retrieval.json" <<'PY' || exit 1
+import json, sys
+d = json.load(open(sys.argv[1]))
+ids = [p["id"] for p in d["panels"]]
+assert len(ids) == len(set(ids)), "panel ids repeat"
+assert d["uid"] == "kubemoot-retrieval", d["uid"]
+titles = " | ".join(p["title"].lower() for p in d["panels"])
+for want in ("store up", "connections", "schema size per namespace", "search latency", "embedding time", "query rate",
+             "index build duration", "index builds by outcome", "rebuilds started", "fingerprint mismatches", "rerank time"):
+    assert want in titles, f"no panel for {want!r}"
+for p in d["panels"]:
+    if p["type"] != "row":
+        assert p["targets"], f"panel {p['title']!r} has no query"
+        assert all(t["expr"].strip() for t in p["targets"]), f"panel {p['title']!r} has an empty query"
+PY
+
 # GrafanaDashboard: only when asked for and the Grafana Operator's API is served.
 go=(--set grafana.dashboards.grafanaOperator.enabled=true --set grafana.dashboards.grafanaOperator.instanceSelector.matchLabels.dashboards=grafana)
 [ "$(render "${go[@]}" | yq -N 'select(.kind == "GrafanaDashboard")' | grep -c 'kind' || true)" = 0 ] \
   || fail "GrafanaDashboard renders without the Grafana Operator's API"
 gd="$(render "${go[@]}" --api-versions grafana.integreatly.org/v1beta1/GrafanaDashboard)"
-[ "$(yq -N 'select(.kind == "GrafanaDashboard") | .metadata.name' <<<"$gd" | wc -l)" = 3 ] || fail "expected a GrafanaDashboard per dashboard"
+[ "$(yq -N 'select(.kind == "GrafanaDashboard") | .metadata.name' <<<"$gd" | wc -l)" = 4 ] || fail "expected a GrafanaDashboard per dashboard"
 [ "$(yq -N 'select(.kind == "GrafanaDashboard" and .metadata.name == "t-kubemoot-operator-dashboard-scheduler") | .spec.configMapRef.key' <<<"$gd")" = "kubemoot-scheduler.json" ] \
   || fail "the GrafanaDashboard does not point at its ConfigMap"
 [ -z "$(render --api-versions grafana.integreatly.org/v1beta1/GrafanaDashboard | yq -N 'select(.kind == "GrafanaDashboard")')" ] \

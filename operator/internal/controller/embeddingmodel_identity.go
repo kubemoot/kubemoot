@@ -164,27 +164,46 @@ func (r *EmbeddingModelReconciler) recordFingerprint(ctx context.Context, em *ku
 		return
 	}
 	key := measuredForKey(em)
-	if fp := em.Status.Fingerprint; wasReady && fp != nil && fp.ProbeSet == fingerprint.ProbeSet && em.Status.MeasuredFor == key {
+	if measuredFor(em, key) && wasReady {
 		return
 	}
-	log := logf.FromContext(ctx)
-	measured, err := r.measure(ctx, em)
+	id, reason, err := r.measureID(ctx, em)
 	if err != nil {
-		log.Info("The embedding model could not be fingerprinted yet", "model", em.Spec.Model, "error", err.Error())
-		setFingerprinted(em, metav1.ConditionFalse, "ProbeFailed", err.Error())
+		recordProbe(em.Namespace, em.Name, probeAtBind, probeError)
+		setFingerprinted(em, metav1.ConditionFalse, reason, err.Error())
 		return
 	}
-	id, err := r.fingerprintID(ctx, em, measured)
-	if err != nil {
-		setFingerprinted(em, metav1.ConditionFalse, "StoreFailed", err.Error())
-		return
-	}
+	result := probeOK
 	if previous := em.Status.Fingerprint; previous == nil || previous.ID != id {
-		log.Info("Embedding fingerprint recorded", "model", em.Spec.Model, "id", id)
+		logf.FromContext(ctx).Info("Embedding fingerprint recorded", "model", em.Spec.Model, "id", id)
+		if previous != nil {
+			result = probeMismatch // the model embeds differently from the last measurement
+		}
 	}
+	recordProbe(em.Namespace, em.Name, probeAtBind, result)
 	em.Status.Fingerprint = &kubemootv1alpha1.EmbeddingFingerprint{ID: id, ProbeSet: fingerprint.ProbeSet}
 	em.Status.MeasuredFor = key
 	setFingerprinted(em, metav1.ConditionTrue, "Measured", "The model's embeddings of the probe texts are recorded")
+}
+
+// measuredFor reports whether the current fingerprint was measured against key.
+func measuredFor(em *kubemootv1alpha1.EmbeddingModel, key string) bool {
+	fp := em.Status.Fingerprint
+	return fp != nil && fp.ProbeSet == fingerprint.ProbeSet && em.Status.MeasuredFor == key
+}
+
+// measureID probes the model and settles the id of the measurement. The string names what failed.
+func (r *EmbeddingModelReconciler) measureID(ctx context.Context, em *kubemootv1alpha1.EmbeddingModel) (string, string, error) {
+	measured, err := r.measure(ctx, em)
+	if err != nil {
+		logf.FromContext(ctx).Info("The embedding model could not be fingerprinted yet", "model", em.Spec.Model, "error", err.Error())
+		return "", "ProbeFailed", err
+	}
+	id, err := r.fingerprintID(ctx, em, measured)
+	if err != nil {
+		return "", "StoreFailed", err
+	}
+	return id, "", nil
 }
 
 // measure embeds the probe texts through the model's endpoint.
