@@ -1,4 +1,5 @@
 # Every unhealthy Moot, one line each, naming the namespace, the condition and its message.
+# An endpoint with no ready field is ready, as the Kubernetes API reads it.
 # Inputs (--slurpfile): moots, deployments and slices, the `kubectl get -o json` lists of Moots,
 # moot-store Deployments and moot-store EndpointSlices. Prints nothing when every Moot is healthy.
 def cond($c; $t): ([($c // [])[] | select(.type == $t)] | first);
@@ -21,14 +22,14 @@ def line($ns; $what; $c):
         | line($ns; "condition " + $t; $c)
       ),
       (
-        ([$deps[] | select(.metadata.namespace == $ns)] | first) as $d
+        ([$deps[] | select(.metadata.namespace == $ns and .metadata.name == "moot-store")] | first) as $d
         | if $d == null then "\($ns): the store Deployment moot-store does not exist"
           elif (cond($d.status.conditions; "Available").status != "True") or (($d.status.readyReplicas // 0) < 1)
           then "\($ns): the store Deployment is not available (\($d.status.readyReplicas // 0) ready of \($d.status.replicas // 0)): \(cond($d.status.conditions; "Available").message // "no Available condition")"
           else empty end
       ),
       (
-        ([$slices[] | select(.metadata.namespace == $ns) | (.endpoints // [])[] | select(.conditions.ready == true)] | length) as $n
-        | if $n == 0 then "\($ns): the store Service has no ready endpoint, so the crews' agents cannot reach their store" else empty end
+        ([$slices[] | select(.metadata.namespace == $ns and .metadata.labels["kubernetes.io/service-name"] == "moot-store") | (.endpoints // [])[] | select(.conditions.ready != false)] | length) as $n
+        | if $n == 0 then "\($ns): the store Service has no ready endpoint, so the agents of its crews cannot reach their store" else empty end
       )
   end
