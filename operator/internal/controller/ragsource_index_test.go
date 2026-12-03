@@ -591,3 +591,25 @@ func TestIndexerJobReadsTheStoreOnlyFromTheNamespaceSecret(t *testing.T) {
 		t.Errorf("the Job lacks %v", want)
 	}
 }
+
+// The vector store's network policy admits only pods that carry the client label, so every
+// pod that connects to the store carries it.
+func TestEveryPodThatConnectsToTheStoreCarriesTheClientLabel(t *testing.T) {
+	h := newIndexHarness(t, idxOldServer, idxOldURL, 768)
+	h.rag.Generation = 2
+	h.reconcile()
+	jobs := h.jobs(componentIndexer)
+	if len(jobs) != 1 {
+		t.Fatalf("jobs = %d, want 1", len(jobs))
+	}
+	check := func(what string, labels map[string]string) {
+		t.Helper()
+		if labels[labelVectorStoreClient] != valueTrue {
+			t.Errorf("%s lacks %s=true: %v", what, labelVectorStoreClient, labels)
+		}
+	}
+	check("indexer Job pods", jobs[0].Spec.Template.Labels)
+	check("cleanup Job pods", h.r.buildCleanupJob(h.rag, "c").Spec.Template.Labels)
+	check("Python query service pods", h.r.buildQueryServiceDeployment(h.rag, h.em, "q").Spec.Template.Labels)
+	check("Go query service pods", h.r.buildGroupDeployment(idxNS, resolveQueryGroupSettings([]*kubemootv1alpha1.RAGSource{h.rag}), nil, nil).Spec.Template.Labels)
+}

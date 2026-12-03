@@ -89,6 +89,8 @@ jobs:
         run: operator/chart/test-verify-rbac.sh
       - name: Kubernetes MCP read RBAC render tests
         run: operator/chart/test-kubernetes-mcp-read.sh
+      - name: Vector store render tests
+        run: operator/chart/test-vectorstore.sh
       - name: Network policy render tests
         run: operator/chart/test-network-policies.sh
       - name: Aggregated report API render tests

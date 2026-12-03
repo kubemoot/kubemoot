@@ -26,6 +26,9 @@
 #   READY_TIMEOUT           safety net in seconds for each readiness wait (default 900).
 #   ASK_TIMEOUT             safety net for the discussion (default 15m).
 #
+# The CloudNativePG chart the quickstart installs (its operator is 1.30.x).
+CNPG_CHART_VERSION="${CNPG_CHART_VERSION:-0.29.2}"
+
 # Every wait below polls a Kubernetes status field; the timeouts only stop a run that
 # is never going to finish.
 set -euo pipefail
@@ -98,8 +101,13 @@ nats_chart="$("$HERE/fetch-chart.sh" nats https://nats-io.github.io/k8s/helm/cha
 helm upgrade --install nats "$nats_chart" --namespace nats --create-namespace \
   --values "$HERE/nats-values.yaml" --values "$trust_values" --wait --timeout 10m
 
-step "2/6 Ollama on CPU"
+step "2/6 Ollama on CPU, and the CloudNativePG operator for the vector store"
 kubectl apply -f "$HERE/ollama.yaml"
+# The vector store is a PostgreSQL with pgvector that the Kubemoot chart runs as a CloudNativePG
+# Cluster (operator-values.yaml); CloudNativePG is a prerequisite, like NATS. Its pgvector image is
+# mounted as an image volume, which needs Kubernetes 1.35 or later.
+helm upgrade --install cnpg cloudnative-pg --repo https://cloudnative-pg.github.io/charts --version "$CNPG_CHART_VERSION" \
+  --namespace cnpg-system --create-namespace --wait --timeout 10m
 kubectl rollout status deployment/ollama -n ollama --timeout="${READY_TIMEOUT}s"
 
 step "3/6 Kubemoot operator ($KUBEMOOT_CHART), its ModelServer and catalog model"
@@ -125,7 +133,9 @@ crd_args=("$KUBEMOOT_CHART"); [ -n "$KUBEMOOT_CHART_VERSION" ] && crd_args+=(--v
 helm show crds "${crd_args[@]}" | kubectl apply --server-side --force-conflicts -f -
 helm upgrade --install kubemoot-operator "$KUBEMOOT_CHART" "${chart_args[@]}"
 
-step "4/6 ModelServer ollama-local and its catalog model"
+step "4/6 The vector store, ModelServer ollama-local and its catalog model"
+wait_for "the vector store (CloudNativePG Cluster kubemoot-vectors)" "$READY_TIMEOUT" \
+  bash -c "[ \"\$(kubectl get cluster kubemoot-vectors -n kubemoot -o jsonpath='{.status.conditions[?(@.type==\"Ready\")].status}')\" = True ] && echo true"
 wait_for "ModelServer ollama-local" "$READY_TIMEOUT" \
   kubectl get modelserver ollama-local -n kubemoot -o jsonpath='{.status.ready}'
 # The operator downloads the model onto the server; the Model is ready once it is there.

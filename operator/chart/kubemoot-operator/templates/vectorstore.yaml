@@ -1,0 +1,74 @@
+{{- /*
+The installation's vector store as a CloudNativePG Cluster with the pgvector extension, for
+kubemootConfig.vectorStore.cloudNativePG.enabled. Rendered only when the cluster serves the
+postgresql.cnpg.io API (install CloudNativePG first). The operator reads the superuser Secret
+CloudNativePG makes (<cluster>-superuser) as its administrator login and gives every namespace
+its own schema and role; the extension itself is created by the operator when it provisions.
+*/ -}}
+{{- if include "kubemoot-operator.cnpgVectorStore" . }}
+{{- $c := .Values.kubemootConfig.vectorStore.cloudNativePG }}
+{{- $name := include "kubemoot-operator.cnpgName" . }}
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "kubemoot-operator.labels" . | nindent 4 }}
+    app.kubernetes.io/component: vectorstore
+spec:
+  instances: {{ $c.instances | default 1 }}
+  imageName: {{ $c.image | quote }}
+  # The operator's own login: the superuser Secret, used over the network and never by a crew.
+  enableSuperuserAccess: true
+  bootstrap:
+    initdb:
+      database: vectors
+      owner: vectors
+  storage:
+    size: {{ ($c.storage | default dict).size | default "10Gi" | quote }}
+    {{- with ($c.storage | default dict).storageClass }}
+    storageClass: {{ . | quote }}
+    {{- end }}
+  postgresql:
+    extensions:
+      - name: pgvector
+        image:
+          reference: {{ $c.pgvectorImage | quote }}
+  monitoring:
+    customQueriesConfigMap:
+      - name: {{ $name }}-queries
+        key: queries.yaml
+  {{- with $c.resources }}
+  resources:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+---
+# What Kubemoot adds to CloudNativePG's own metrics: the size of every namespace's schema.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $name }}-queries
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "kubemoot-operator.labels" . | nindent 4 }}
+    cnpg.io/reload: ""
+data:
+  queries.yaml: |
+    vectorstore_schema:
+      query: |
+        SELECT n.nspname AS schema,
+               COALESCE(sum(pg_total_relation_size(c.oid)), 0)::bigint AS size_bytes
+          FROM pg_namespace n
+          LEFT JOIN pg_class c ON c.relnamespace = n.oid AND c.relkind IN ('r', 'm', 't', 'i')
+         WHERE n.nspname LIKE 'kubemoot\_%'
+         GROUP BY n.nspname
+      metrics:
+        - schema:
+            usage: LABEL
+            description: The namespace's schema in the vector store
+        - size_bytes:
+            usage: GAUGE
+            description: Bytes the schema holds, tables and indexes
+      target_databases: ["vectors"]
+{{- end }}

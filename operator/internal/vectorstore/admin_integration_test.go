@@ -48,8 +48,16 @@ func adminLogin(t *testing.T) Login {
 		Endpoint: Endpoint{Host: u.Hostname(), Port: port, Database: u.Path[1:]},
 		Username: u.User.Username(),
 		Password: pass,
-		SSLMode:  "disable", // the test database has no certificate
+		SSLMode:  sslModeOf(u),
 	}
+}
+
+// sslModeOf is the sslmode the test URL names; a test database without a certificate uses none.
+func sslModeOf(u *url.URL) string {
+	if m := u.Query().Get("sslmode"); m != "" {
+		return m
+	}
+	return "disable"
 }
 
 func connectAs(t *testing.T, admin Login, role, password string) *pgx.Conn {

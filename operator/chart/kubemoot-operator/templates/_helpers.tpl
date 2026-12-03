@@ -418,3 +418,19 @@ The operator adds what is a Moot's own (the namespace, whether it keeps data abo
 {{- if $ms.conversationRetention }}{{- $_ := set $s "MOOT_STORE_CONVERSATION_RETENTION" $ms.conversationRetention -}}{{- end -}}
 {{- $s | toJson -}}
 {{- end }}
+
+{{/*
+The CloudNativePG vector store is rendered: asked for, and the cluster serves its API.
+Prints "true" or nothing.
+*/}}
+{{- define "kubemoot-operator.cnpgVectorStore" -}}
+{{- $vs := (.Values.kubemootConfig.vectorStore | default dict) -}}
+{{- if and ($vs.cloudNativePG | default dict).enabled (.Capabilities.APIVersions.Has "postgresql.cnpg.io/v1/Cluster") -}}
+true
+{{- end -}}
+{{- end }}
+
+{{/* The name of the CloudNativePG Cluster that is the vector store. */}}
+{{- define "kubemoot-operator.cnpgName" -}}
+{{- (.Values.kubemootConfig.vectorStore.cloudNativePG).name | default "kubemoot-vectors" -}}
+{{- end }}

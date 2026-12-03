@@ -208,11 +208,12 @@ func ownerReferencesOf(sources []*kubemootv1alpha1.RAGSource) []metav1.OwnerRefe
 func queryGroupLabels(namespace string) map[string]string {
 	name := queryGroupName(namespace)
 	return map[string]string{
-		labelName:       name,
-		labelInstance:   name,
-		labelManagedBy:  managedByValue,
-		labelComponent:  componentQueryService,
-		labelQueryGroup: name,
+		labelName:              name,
+		labelInstance:          name,
+		labelManagedBy:         managedByValue,
+		labelComponent:         componentQueryService,
+		labelQueryGroup:        name,
+		labelVectorStoreClient: valueTrue,
 	}
 }
 

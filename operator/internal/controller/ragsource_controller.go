@@ -1499,11 +1499,12 @@ func (r *RAGSourceReconciler) ensureQueryServiceDeployment(ctx context.Context, 
 // buildQueryServiceDeployment creates the Deployment spec for the query service
 func (r *RAGSourceReconciler) buildQueryServiceDeployment(ragSource *kubemootv1alpha1.RAGSource, embeddingModel *kubemootv1alpha1.EmbeddingModel, name string) *appsv1.Deployment {
 	labels := map[string]string{
-		labelName:      name,
-		labelInstance:  name,
-		labelManagedBy: managedByValue,
-		labelComponent: componentQueryService,
-		labelRAGSource: ragSource.Name,
+		labelName:              name,
+		labelInstance:          name,
+		labelManagedBy:         managedByValue,
+		labelComponent:         componentQueryService,
+		labelRAGSource:         ragSource.Name,
+		labelVectorStoreClient: valueTrue,
 	}
 
 	replicas := r.getQueryServiceReplicas(ragSource)

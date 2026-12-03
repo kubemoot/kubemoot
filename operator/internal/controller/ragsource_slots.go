@@ -65,11 +65,12 @@ func embeddingServerKey(em *kubemootv1alpha1.EmbeddingModel) string {
 // server it embeds through.
 func indexingJobLabels(rs *kubemootv1alpha1.RAGSource, em *kubemootv1alpha1.EmbeddingModel, jobName string) map[string]string {
 	labels := map[string]string{
-		labelName:      rs.Name,
-		labelInstance:  jobName,
-		labelManagedBy: managedByValue,
-		labelComponent: componentIndexer,
-		labelRAGSource: rs.Name,
+		labelName:              rs.Name,
+		labelInstance:          jobName,
+		labelManagedBy:         managedByValue,
+		labelComponent:         componentIndexer,
+		labelRAGSource:         rs.Name,
+		labelVectorStoreClient: valueTrue,
 	}
 	if key := embeddingServerKey(em); key != "" {
 		labels[labelEmbeddingServer] = key
