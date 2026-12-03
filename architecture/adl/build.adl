@@ -13,3 +13,8 @@ DEFINE COMPONENT shipped-names
 DESCRIPTION What every install ships names no install
 PATHS scripts/check-neutral-names.sh crew-liaison operator/chart/kubemoot-operator/templates
 NEVER [names-no-homelab] what every install ships (the liaison, the operator chart templates and values, their docs) names a homelab or its hosts
+
+DEFINE COMPONENT java-tests
+DESCRIPTION A Java test method that JUnit never runs proves nothing
+PATHS agent-runtime/src/test mcp-gateway/src/test placement-service/src/test
+NEVER [tests-are-annotated] a Java test class has a package-private or public void method that looks like a test (its name holds an underscore or starts with test or should) and carries no @Test, @ParameterizedTest, @RepeatedTest or @TestFactory annotation
