@@ -16,6 +16,7 @@ on:
       - 'operator/pkg/httporigin/**'
       - 'operator/pkg/identity/**'
       - 'operator/pkg/mesh/**'
+      - 'operator/pkg/mootstore/**'
       - 'operator/pkg/natsconn/**'
       - 'operator/pkg/filereload/**'
       - 'operator/pkg/catransport/**'
