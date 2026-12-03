@@ -69,10 +69,6 @@ spec:
     git:
       url: https://github.com/example/docs.git
       branch: main
-  vectorStore:
-    type: pgvector
-    endpoint: pgvector:5432/vectors
-    collection: docs
   embeddingModelRef: nomic-embed
   indexer:
     delay: "2m"             # Stagger start

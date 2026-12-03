@@ -126,6 +126,10 @@ func (s *Store) openLocked(conn registry.Conn) (fresh bool, err error) {
 		return false, fmt.Errorf("connection %s: %w", conn, err)
 	}
 	cfg.MaxConns = maxConns
+	if conn.Schema != "" {
+		// The namespace's role reads its own schema only; its search path says which.
+		cfg.ConnConfig.RuntimeParams["search_path"] = conn.Schema + ",public"
+	}
 	cfg.ConnConfig.ConnectTimeout = connectTimeout
 	pool, err := pgxpool.NewWithConfig(context.Background(), cfg)
 	if err != nil {

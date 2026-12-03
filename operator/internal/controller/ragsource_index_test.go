@@ -34,10 +34,10 @@ import (
 )
 
 const (
-	idxOtherColl  = "other-collection"
+	idxOtherColl  = "other_collection"
 	idxEndpointA  = "http://a"
 	idxNS         = "idx-ns"
-	idxCollection = "docs"
+	idxCollection = "docs_rag"
 	idxModel      = "nomic-embed-text"
 	idxOldServer  = "ollama"
 	idxNewServer  = "vllm"
@@ -72,13 +72,13 @@ func newIndexHarness(t *testing.T, server, endpoint string, dims int32) *indexHa
 		Spec: kubemootv1alpha1.RAGSourceSpec{
 			EmbeddingModelRef: embedTestName,
 			Source:            kubemootv1alpha1.SourceConfig{Type: kubemootv1alpha1.RAGSourceTypeURL},
-			VectorStore:       kubemootv1alpha1.VectorStoreConfig{Type: FallbackVectorStoreType, Endpoint: "postgres://u@db:5432/v", Collection: idxCollection, Dimensions: 768},
 		},
 		Status: kubemootv1alpha1.RAGSourceStatus{
 			Phase: phaseReady, Ready: true, ObservedGeneration: 1, LastIndexedChecksum: "sha256:old",
 			IndexingStats: &kubemootv1alpha1.IndexingStats{LastIndexed: &now, DocumentCount: 5},
 			Index: &kubemootv1alpha1.IndexProvenance{
-				Collection: idxCollection, Base: idxCollection, Model: idxModel, Server: idxOldServer, Endpoint: idxOldURL, Dimensions: 768,
+				Collection: idxCollection, Base: idxCollection, Schema: vectorStoreSchema(idxNS),
+				Model: idxModel, Server: idxOldServer, Endpoint: idxOldURL, Dimensions: 768,
 			},
 		},
 	}
@@ -86,7 +86,7 @@ func newIndexHarness(t *testing.T, server, endpoint string, dims int32) *indexHa
 	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(rag, em).
 		WithStatusSubresource(rag, &batchv1.Job{}).Build()
 	return &indexHarness{t: t, c: c, rag: rag, em: em,
-		r: &RAGSourceReconciler{Client: c, Scheme: scheme, ConfigCache: pythonEngineCache()}}
+		r: &RAGSourceReconciler{Client: c, Scheme: scheme, ConfigCache: pythonEngineCache(), VectorStores: fakeVectorStores{}}}
 }
 
 // reconcile runs one pass of the indexing state machine and reloads the RAGSource.
@@ -323,15 +323,16 @@ func TestIndexedBeforeTheStatusRecordedItAdoptsTheCurrentBinding(t *testing.T) {
 	}
 }
 
-func TestNewSpecCollectionStartsOverWithoutRetiringTheOldOne(t *testing.T) {
+func TestAnIndexInAnotherCollectionStartsOverWithoutRetiringTheOldOne(t *testing.T) {
 	h := newIndexHarness(t, idxOldServer, idxOldURL, 768)
-	h.rag.Spec.VectorStore.Collection = idxOtherColl
+	h.rag.Status.Index.Base = idxOtherColl
+	h.rag.Status.Index.Collection = idxOtherColl
 	h.rag.Generation = 2
 
 	h.reconcile()
 
 	jobs := h.jobs(componentIndexer)
-	if len(jobs) != 1 || envOf(jobs[0], envVectorstoreCollection) != idxOtherColl || len(h.rag.Status.RetiredCollections) != 0 {
+	if len(jobs) != 1 || envOf(jobs[0], envVectorstoreCollection) != idxCollection || len(h.rag.Status.RetiredCollections) != 0 {
 		t.Errorf("jobs = %d retired = %v, want one job into the new collection and nothing retired", len(jobs), h.rag.Status.RetiredCollections)
 	}
 }
@@ -374,7 +375,7 @@ func retiredHarness(t *testing.T, dep func(*kubemootv1alpha1.RAGSource) *appsv1.
 	t.Helper()
 	h := newIndexHarness(t, idxNewServer, idxNewURL, 768)
 	h.rag.Status.Index = &kubemootv1alpha1.IndexProvenance{
-		Collection: "docs_new", Base: idxCollection, Model: idxModel, Server: idxNewServer, Endpoint: idxNewURL, Dimensions: 768}
+		Collection: "docs_new", Base: idxCollection, Schema: vectorStoreSchema(idxNS), Model: idxModel, Server: idxNewServer, Endpoint: idxNewURL, Dimensions: 768}
 	h.rag.Status.RetiredCollections = []string{idxCollection}
 	if err := h.c.Status().Update(context.Background(), h.rag); err != nil {
 		t.Fatal(err)
@@ -541,5 +542,52 @@ func TestJobNamesDoNotRepeatWithinASecond(t *testing.T) {
 		if !strings.HasPrefix(name, "docs-rag-indexer-") || len(name) != len("docs-rag-indexer-")+jobSuffixLength {
 			t.Fatalf("job name %q has the wrong shape", name)
 		}
+	}
+}
+
+// An index recorded before the installation had a vector store of its own was written to a
+// store the RAGSource named itself; it is rebuilt in the namespace's schema, and what it
+// left behind is not touched.
+func TestAnIndexWithoutASchemaIsRebuiltInTheNamespaceSchema(t *testing.T) {
+	h := newIndexHarness(t, idxOldServer, idxOldURL, 768)
+	h.rag.Status.Index.Schema = ""
+
+	h.reconcile()
+
+	jobs := h.jobs(componentIndexer)
+	if len(jobs) != 1 || envOf(jobs[0], envVectorstoreCollection) != idxCollection || len(h.rag.Status.RetiredCollections) != 0 {
+		t.Fatalf("jobs = %d retired = %v, want one job and nothing retired", len(jobs), h.rag.Status.RetiredCollections)
+	}
+	if got := h.rag.Status.Index; got == nil || got.Schema != vectorStoreSchema(idxNS) {
+		t.Errorf("index = %+v, want an index in the namespace schema %q", got, vectorStoreSchema(idxNS))
+	}
+}
+
+// The indexer Job reads the store only from the namespace's Secret.
+func TestIndexerJobReadsTheStoreOnlyFromTheNamespaceSecret(t *testing.T) {
+	h := newIndexHarness(t, idxOldServer, idxOldURL, 768)
+	h.rag.Generation = 2
+	h.reconcile()
+	jobs := h.jobs(componentIndexer)
+	if len(jobs) != 1 {
+		t.Fatalf("jobs = %d, want 1", len(jobs))
+	}
+	want := map[string]string{
+		envVectorstoreHost: secretKeyStoreHost, envVectorstorePort: secretKeyStorePort, envVectorstoreDatabase: secretKeyStoreDatabase,
+		envVectorstoreSchema: secretKeyStoreSchema, envVectorstoreSSLMode: secretKeyStoreSSLMode, envVectorstoreUser: secretKeyUsername, envVectorstorePassword: secretKeyPassword,
+	}
+	for _, e := range jobs[0].Spec.Template.Spec.Containers[0].Env {
+		key, fromStore := want[e.Name]
+		if !fromStore {
+			continue
+		}
+		ref := e.ValueFrom
+		if ref == nil || ref.SecretKeyRef == nil || ref.SecretKeyRef.Name != vectorStoreSecretName || ref.SecretKeyRef.Key != key {
+			t.Errorf("%s = %+v, want the key %s of Secret %s", e.Name, e, key, vectorStoreSecretName)
+		}
+		delete(want, e.Name)
+	}
+	if len(want) != 0 {
+		t.Errorf("the Job lacks %v", want)
 	}
 }

@@ -25,7 +25,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"fmt"
 	"path"
 	"sort"
 
@@ -66,8 +65,9 @@ type queryRegistrySource struct {
 // queryRegistryStore says where a source's vectors are. The file holds no secret: the
 // credentials are read from CredentialsDir, a mounted Secret.
 type queryRegistryStore struct {
-	Type           string `json:"type"`
 	Endpoint       string `json:"endpoint"`
+	Schema         string `json:"schema"`
+	SSLMode        string `json:"sslMode,omitempty"`
 	Collection     string `json:"collection"`
 	Dimensions     int32  `json:"dimensions"`
 	CredentialsDir string `json:"credentialsDir,omitempty"`
@@ -79,8 +79,8 @@ type queryRegistryEmbedding struct {
 	Model    string `json:"model"`
 }
 
-// credentialsDirFor is where a vector store Secret is mounted in the service pod. One Secret
-// shared by several sources is mounted once.
+// credentialsDirFor is where a vector store Secret is mounted in the service pod. The one
+// Secret of a namespace, shared by all its sources, is mounted once.
 func credentialsDirFor(secretName string) string {
 	return path.Join(credentialsRoot, secretName)
 }
@@ -90,32 +90,29 @@ func credentialsDirFor(secretName string) string {
 // that index's vectors were made, and the collection is the serving one, so an index swap is a
 // change to this entry. The second result says why the RAGSource cannot be served yet, or is
 // empty.
-func registryEntry(rs *kubemootv1alpha1.RAGSource, em *kubemootv1alpha1.EmbeddingModel) (queryRegistrySource, string) {
+func registryEntry(rs *kubemootv1alpha1.RAGSource, em *kubemootv1alpha1.EmbeddingModel, store *storeLocation) (queryRegistrySource, string) {
 	if em == nil {
 		return queryRegistrySource{}, "its EmbeddingModel is not ready"
 	}
-	vs := rs.Spec.VectorStore
-	if vs.Type != kubemootv1alpha1.VectorStorePgvector {
-		return queryRegistrySource{}, fmt.Sprintf("the Go query service reads pgvector, not %q", vs.Type)
+	if store == nil {
+		return queryRegistrySource{}, errVectorStoreNotConfigured.Error()
 	}
 	serving := servingIndex(rs, em)
 	if serving.Endpoint == "" || serving.Model == "" {
 		return queryRegistrySource{}, "its EmbeddingModel has no endpoint yet"
 	}
-	if vs.Endpoint == "" || serving.Collection == "" {
-		return queryRegistrySource{}, "its vector store has no endpoint or collection"
+	if serving.Collection == "" {
+		return queryRegistrySource{}, "its index has no collection"
 	}
 	entry := queryRegistrySource{
 		Name:      rs.Name,
 		Namespace: rs.Namespace,
 		VectorStore: queryRegistryStore{
-			Type: string(vs.Type), Endpoint: vs.Endpoint, Collection: serving.Collection, Dimensions: serving.Dimensions,
+			Endpoint: store.endpoint.String(), SSLMode: store.sslMode, Schema: vectorStoreSchema(rs.Namespace), Collection: serving.Collection,
+			Dimensions: serving.Dimensions, CredentialsDir: credentialsDirFor(vectorStoreSecretName),
 		},
 		Embedding:   queryRegistryEmbedding{Endpoint: serving.Endpoint, Model: serving.Model},
 		DefaultTopK: registryTopK(rs),
-	}
-	if vs.SecretRef != "" {
-		entry.VectorStore.CredentialsDir = credentialsDirFor(vs.SecretRef)
 	}
 	return entry, ""
 }
@@ -160,20 +157,13 @@ func registryVersion(data []byte) string {
 	return hex.EncodeToString(sum[:])[:registryVersionLength]
 }
 
-// registryCredentials lists the Secrets the entries read credentials from, once each and in
-// name order, so the pod template is the same every time.
-func registryCredentials(entries []queryRegistrySource, secretOf map[string]string) []string {
-	seen := map[string]bool{}
-	var out []string
-	for _, e := range entries {
-		name := secretOf[e.Name]
-		if name != "" && !seen[name] {
-			seen[name] = true
-			out = append(out, name)
-		}
+// registryCredentials lists the Secrets the entries read credentials from: the namespace's
+// one vector store Secret when any entry is served, else none.
+func registryCredentials(entries []queryRegistrySource) []string {
+	if len(entries) == 0 {
+		return nil
 	}
-	sort.Strings(out)
-	return out
+	return []string{vectorStoreSecretName}
 }
 
 // credentialVolumeName is the volume that mounts one vector store Secret. The Secret's own

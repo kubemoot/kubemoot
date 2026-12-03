@@ -75,27 +75,19 @@ func TestControllerSetOwnerReference(t *testing.T) {
 }
 
 func TestBuildResumeRAGSourceSpec(t *testing.T) {
-	vs := &kubemootv1alpha1.VectorStoreConfig{
-		Type:       kubemootv1alpha1.VectorStoreQdrant,
-		Endpoint:   "http://qdrant:6333",
-		Dimensions: 768,
-	}
-	spec := buildResumeRAGSourceSpec(crewscope.Scope{Namespace: testNamespaceA, Crew: testCrewPilot}, "hash123", vs, "embed-model")
+	spec := buildResumeRAGSourceSpec(crewscope.Scope{Namespace: testNamespaceA, Crew: testCrewPilot}, "hash123", "embed-model")
 	if spec.Source.Type != kubemootv1alpha1.RAGSourceTypeNatsKV {
 		t.Errorf("source type = %q, want NatsKV", spec.Source.Type)
 	}
 	if spec.Source.NatsKV == nil || spec.Source.NatsKV.Key != "team-a.pilot" || spec.Source.NatsKV.ContentHash != "hash123" {
 		t.Errorf("NatsKV source not wired: %+v", spec.Source.NatsKV)
 	}
-	assertResumeStoreAndChunking(t, spec)
+	assertResumeEmbeddingAndChunking(t, spec)
 }
 
-// assertResumeStoreAndChunking checks the vector store and the atomic chunking of a resume RAGSource spec.
-func assertResumeStoreAndChunking(t *testing.T, spec kubemootv1alpha1.RAGSourceSpec) {
+// assertResumeEmbeddingAndChunking checks the embedding model and the atomic chunking of a resume RAGSource spec.
+func assertResumeEmbeddingAndChunking(t *testing.T, spec kubemootv1alpha1.RAGSourceSpec) {
 	t.Helper()
-	if spec.VectorStore.Collection != "crew_team_a_pilot_resumes" || spec.VectorStore.Endpoint != "http://qdrant:6333" {
-		t.Errorf("vector store not carried through: %+v", spec.VectorStore)
-	}
 	if spec.EmbeddingModelRef != "embed-model" {
 		t.Errorf("embedding model ref = %q", spec.EmbeddingModelRef)
 	}

@@ -46,12 +46,18 @@ import (
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
+	"github.com/kubemoot/kubemoot/operator/internal/vectorstore"
 )
 
 const (
 	componentIndexer         = "indexer"
-	envVectorstoreType       = "KUBEMOOT_VECTORSTORE_TYPE"
-	envVectorstoreEndpoint   = "KUBEMOOT_VECTORSTORE_ENDPOINT"
+	envVectorstoreHost       = "KUBEMOOT_VECTORSTORE_HOST"
+	envVectorstorePort       = "KUBEMOOT_VECTORSTORE_PORT"
+	envVectorstoreDatabase   = "KUBEMOOT_VECTORSTORE_DATABASE"
+	envVectorstoreSchema     = "KUBEMOOT_VECTORSTORE_SCHEMA"
+	envVectorstoreSSLMode    = "KUBEMOOT_VECTORSTORE_SSLMODE"
+	envVectorstoreUser       = "KUBEMOOT_VECTORSTORE_USER"
+	envVectorstorePassword   = "KUBEMOOT_VECTORSTORE_PASSWORD"
 	envVectorstoreCollection = "KUBEMOOT_VECTORSTORE_COLLECTION"
 	envVectorstoreDimensions = "KUBEMOOT_VECTORSTORE_DIMENSIONS"
 )
@@ -78,24 +84,32 @@ func embeddingDimensions(em *kubemootv1alpha1.EmbeddingModel) int32 {
 }
 
 // indexDimensions is the vector size an index is built with: the size the
-// EmbeddingModel reports, else the one the RAGSource names.
-func indexDimensions(rs *kubemootv1alpha1.RAGSource, em *kubemootv1alpha1.EmbeddingModel) int32 {
+// EmbeddingModel reports, else the one it declares.
+func indexDimensions(em *kubemootv1alpha1.EmbeddingModel) int32 {
 	if d := embeddingDimensions(em); d > 0 {
 		return d
 	}
-	return rs.Spec.VectorStore.Dimensions
+	return em.Spec.Dimensions
+}
+
+// ragSourceCollection is the collection the operator names for a RAGSource. A crew
+// never chooses one, so the name follows the RAGSource and a namespace's schema never
+// holds two RAGSources' vectors in one table.
+func ragSourceCollection(rs *kubemootv1alpha1.RAGSource) string {
+	return vectorstore.CollectionName(rs.Name)
 }
 
 // desiredIndex is what an index built now is produced by. Its collection is the
 // RAGSource's own; a rebuild gives it a new one.
 func desiredIndex(rs *kubemootv1alpha1.RAGSource, em *kubemootv1alpha1.EmbeddingModel) kubemootv1alpha1.IndexProvenance {
 	return kubemootv1alpha1.IndexProvenance{
-		Collection: rs.Spec.VectorStore.Collection,
-		Base:       rs.Spec.VectorStore.Collection,
+		Collection: ragSourceCollection(rs),
+		Base:       ragSourceCollection(rs),
+		Schema:     vectorStoreSchema(rs.Namespace),
 		Model:      em.Spec.Model,
 		Server:     em.Status.BoundServer,
 		Endpoint:   em.Status.Endpoint,
-		Dimensions: indexDimensions(rs, em),
+		Dimensions: indexDimensions(em),
 	}
 }
 
@@ -125,15 +139,19 @@ func buildCollectionName(base string, want kubemootv1alpha1.IndexProvenance, now
 
 // adoptIndex records the index of a RAGSource indexed before the status carried it:
 // it was produced by the embedding model the RAGSource uses now. A RAGSource whose
-// spec now names another collection starts over in that collection, as it always has;
-// the collection it left is not touched.
+// index lives in another collection or another schema (it was written to a store the
+// RAGSource named itself, before the installation had one) starts over in the namespace's
+// schema; what it left behind is not touched.
 func adoptIndex(rs *kubemootv1alpha1.RAGSource, em *kubemootv1alpha1.EmbeddingModel) {
-	if rs.Status.Index != nil && rs.Status.Index.Base != rs.Spec.VectorStore.Collection {
+	if rs.Status.Index != nil && (rs.Status.Index.Base != ragSourceCollection(rs) || rs.Status.Index.Schema != vectorStoreSchema(rs.Namespace)) {
 		if rs.Status.Building != nil {
 			retireCollection(rs, rs.Status.Building.Collection)
 		}
 		idx := desiredIndex(rs, em)
 		rs.Status.Index, rs.Status.Building = &idx, nil
+		// Nothing is in the new place yet, whatever the spec's generation says.
+		rs.Status.ObservedGeneration = 0
+		forceFullIndex(rs)
 		return
 	}
 	if rs.Status.Index != nil || rs.Status.Building != nil {
@@ -219,7 +237,7 @@ func (r *RAGSourceReconciler) startRebuild(ctx context.Context, rs *kubemootv1al
 	if rs.Status.Phase == phaseIndexing && rs.Status.LastJobName != "" {
 		return r.checkJobStatus(ctx, rs)
 	}
-	want.Collection = buildCollectionName(rs.Spec.VectorStore.Collection, want, time.Now())
+	want.Collection = buildCollectionName(ragSourceCollection(rs), want, time.Now())
 	rs.Status.Building = &want
 	forceFullIndex(rs)
 	logf.FromContext(ctx).Info("Embedding binding changed; building a new index beside the current one",
@@ -441,15 +459,10 @@ func (r *RAGSourceReconciler) buildCleanupJob(rs *kubemootv1alpha1.RAGSource, na
 		labelComponent:    componentIndexCleanup,
 		labelIndexCleanup: rs.Name,
 	}
-	secrets := buildVectorStoreSecretEnv(rs)
-	env := make([]corev1.EnvVar, 0, 5+len(secrets))
-	env = append(env,
-		corev1.EnvVar{Name: envVectorstoreType, Value: string(rs.Spec.VectorStore.Type)},
-		corev1.EnvVar{Name: envVectorstoreEndpoint, Value: r.buildJDBCUrl(rs.Spec.VectorStore.Endpoint)},
+	env := append(storeEnv(indexerStoreEnv),
 		corev1.EnvVar{Name: envVectorstoreCollection, Value: rs.Status.Index.Collection},
 		corev1.EnvVar{Name: envVectorstoreDimensions, Value: fmt.Sprintf("%d", rs.Status.Index.Dimensions)},
 		corev1.EnvVar{Name: "KUBEMOOT_DROP_COLLECTIONS", Value: strings.Join(rs.Status.RetiredCollections, ",")})
-	env = append(env, secrets...)
 	backoff := int32(2)
 	ttl := int32(3600)
 	podSpec := hardenedPodSpec(componentIndexer, r.getIndexerImage(rs), env, r.ConfigCache.GetImagePullSecrets())

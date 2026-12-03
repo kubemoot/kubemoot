@@ -358,7 +358,6 @@ var _ = Describe("RAGSource search tool", func() {
 				Source: kubemootv1alpha1.SourceConfig{
 					Type: kubemootv1alpha1.RAGSourceTypeGit, Git: &kubemootv1alpha1.GitSource{URL: searchTestRepo},
 				},
-				VectorStore:       kubemootv1alpha1.VectorStoreConfig{Type: FallbackVectorStoreType, Endpoint: "pg:5432", Collection: "c"},
 				EmbeddingModelRef: "nomic",
 			},
 		}

@@ -55,6 +55,7 @@ import (
 	"github.com/kubemoot/kubemoot/operator/internal/notifications"
 	"github.com/kubemoot/kubemoot/operator/internal/retention"
 	kubemootscheduler "github.com/kubemoot/kubemoot/operator/internal/scheduler"
+	"github.com/kubemoot/kubemoot/operator/internal/vectorstore"
 	kubemootwebhook "github.com/kubemoot/kubemoot/operator/internal/webhook"
 	"github.com/kubemoot/kubemoot/operator/pkg/identity"
 	"github.com/kubemoot/kubemoot/operator/pkg/mootstore"
@@ -572,6 +573,9 @@ func runOperator() {
 		{"RAGSource", (&controller.RAGSourceReconciler{
 			Client: mgr.GetClient(), Scheme: mgr.GetScheme(), ConfigCache: configCache,
 			HTTPClient: &http.Client{Timeout: 10 * time.Second},
+			VectorStores: &controller.VectorStores{
+				Client: mgr.GetClient(), Config: configCache, Admin: vectorstore.PGAdmin{},
+			},
 		}).SetupWithManager},
 		{"Agent", (&controller.AgentReconciler{
 			Client: mgr.GetClient(), ConfigCache: configCache, NATS: natsPool, NetPol: netPol,

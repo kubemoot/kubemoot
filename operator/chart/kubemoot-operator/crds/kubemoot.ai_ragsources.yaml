@@ -20,9 +20,6 @@ spec:
     - jsonPath: .spec.source.type
       name: Source
       type: string
-    - jsonPath: .spec.vectorStore.type
-      name: VectorStore
-      type: string
     - jsonPath: .status.ready
       name: Ready
       type: boolean
@@ -619,54 +616,9 @@ spec:
                 required:
                 - type
                 type: object
-              vectorStore:
-                description: VectorStore defines where to store vectors
-                properties:
-                  collection:
-                    description: Collection is the collection/table name for vectors
-                    type: string
-                  dimensions:
-                    default: 768
-                    description: Dimensions is the vector dimension size (must match
-                      embedding model)
-                    format: int32
-                    minimum: 1
-                    type: integer
-                  distanceMetric:
-                    default: cosine
-                    description: DistanceMetric is the distance metric for similarity
-                      search
-                    enum:
-                    - cosine
-                    - euclidean
-                    - dotProduct
-                    type: string
-                  endpoint:
-                    description: |-
-                      Endpoint is the vector store connection endpoint
-                      For pgvector: postgres://user:pass@host:5432/dbname
-                      For qdrant: http://qdrant:6333
-                    type: string
-                  secretRef:
-                    description: SecretRef references a secret containing credentials
-                    type: string
-                  type:
-                    description: Type is the vector store type
-                    enum:
-                    - pgvector
-                    - qdrant
-                    - milvus
-                    - chroma
-                    type: string
-                required:
-                - collection
-                - endpoint
-                - type
-                type: object
             required:
             - embeddingModelRef
             - source
-            - vectorStore
             type: object
           status:
             description: RAGSourceStatus defines the observed state of RAGSource
@@ -679,8 +631,9 @@ spec:
                 properties:
                   base:
                     description: |-
-                      Base is spec.vectorStore.collection when the index was built. A rebuild
-                      stores its index in a collection named from it.
+                      Base is the collection name the operator derived from the RAGSource's name
+                      when the index was built. A rebuild stores its index in a collection named
+                      from it.
                     type: string
                   collection:
                     description: Collection is where the index is stored in the vector
@@ -698,6 +651,12 @@ spec:
                   model:
                     description: Model is the embedding model name the vectors came
                       from.
+                    type: string
+                  schema:
+                    description: |-
+                      Schema is the namespace's schema in the installation's vector store that
+                      holds the collection. An index recorded without a schema was written to a
+                      store the RAGSource named itself, which no longer exists, so it is rebuilt.
                     type: string
                   server:
                     description: Server is the ModelServer that served the embedding
@@ -779,8 +738,9 @@ spec:
                 properties:
                   base:
                     description: |-
-                      Base is spec.vectorStore.collection when the index was built. A rebuild
-                      stores its index in a collection named from it.
+                      Base is the collection name the operator derived from the RAGSource's name
+                      when the index was built. A rebuild stores its index in a collection named
+                      from it.
                     type: string
                   collection:
                     description: Collection is where the index is stored in the vector
@@ -798,6 +758,12 @@ spec:
                   model:
                     description: Model is the embedding model name the vectors came
                       from.
+                    type: string
+                  schema:
+                    description: |-
+                      Schema is the namespace's schema in the installation's vector store that
+                      holds the collection. An index recorded without a schema was written to a
+                      store the RAGSource named itself, which no longer exists, so it is rebuilt.
                     type: string
                   server:
                     description: Server is the ModelServer that served the embedding

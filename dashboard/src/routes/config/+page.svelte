@@ -97,10 +97,12 @@
 					<Section title="Defaults">
 						<InfoRow label="Model Server" value={config.spec.defaults.modelServer} />
 						<InfoRow label="Embedding Model" value={config.spec.defaults.embeddingModel} />
-						{#if config.spec.defaults.vectorStore}
-							<InfoRow label="Vector Store Type" value={config.spec.defaults.vectorStore.type} />
-							<InfoRow label="Vector Store Endpoint" value={config.spec.defaults.vectorStore.endpoint} mono />
-						{/if}
+					</Section>
+				{/if}
+
+				{#if config.spec.vectorStore}
+					<Section title="Vector Store">
+						<InfoRow label="Endpoint" value={config.spec.vectorStore.endpoint} mono />
 					</Section>
 				{/if}
 

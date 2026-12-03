@@ -39,20 +39,6 @@ const (
 	RAGSourceTypeNatsKV RAGSourceType = "nats-kv"
 )
 
-// VectorStoreType defines the type of vector store
-type VectorStoreType string
-
-const (
-	// VectorStorePgvector is PostgreSQL with pgvector extension
-	VectorStorePgvector VectorStoreType = "pgvector"
-	// VectorStoreQdrant is Qdrant vector database
-	VectorStoreQdrant VectorStoreType = "qdrant"
-	// VectorStoreMilvus is Milvus vector database
-	VectorStoreMilvus VectorStoreType = "milvus"
-	// VectorStoreChroma is Chroma vector database
-	VectorStoreChroma VectorStoreType = "chroma"
-)
-
 // GitSource defines a git repository source
 type GitSource struct {
 	// URL is the git repository URL
@@ -199,40 +185,6 @@ type SourceConfig struct {
 	NatsKV *NatsKVSource `json:"natsKV,omitempty"`
 }
 
-// VectorStoreConfig defines the vector store configuration
-type VectorStoreConfig struct {
-	// Type is the vector store type
-	// +kubebuilder:validation:Enum=pgvector;qdrant;milvus;chroma
-	// +kubebuilder:validation:Required
-	Type VectorStoreType `json:"type"`
-
-	// Endpoint is the vector store connection endpoint
-	// For pgvector: postgres://user:pass@host:5432/dbname
-	// For qdrant: http://qdrant:6333
-	// +kubebuilder:validation:Required
-	Endpoint string `json:"endpoint"`
-
-	// SecretRef references a secret containing credentials
-	// +optional
-	SecretRef string `json:"secretRef,omitempty"`
-
-	// Collection is the collection/table name for vectors
-	// +kubebuilder:validation:Required
-	Collection string `json:"collection"`
-
-	// Dimensions is the vector dimension size (must match embedding model)
-	// +kubebuilder:validation:Minimum=1
-	// +kubebuilder:default=768
-	// +optional
-	Dimensions int32 `json:"dimensions,omitempty"`
-
-	// DistanceMetric is the distance metric for similarity search
-	// +kubebuilder:validation:Enum=cosine;euclidean;dotProduct
-	// +kubebuilder:default=cosine
-	// +optional
-	DistanceMetric string `json:"distanceMetric,omitempty"`
-}
-
 // ChunkingConfig defines how documents are chunked
 type ChunkingConfig struct {
 	// ChunkSize is the target chunk size in characters
@@ -359,10 +311,6 @@ type RAGSourceSpec struct {
 	// +kubebuilder:validation:Required
 	Source SourceConfig `json:"source"`
 
-	// VectorStore defines where to store vectors
-	// +kubebuilder:validation:Required
-	VectorStore VectorStoreConfig `json:"vectorStore"`
-
 	// EmbeddingModelRef references the EmbeddingModel to use
 	// +kubebuilder:validation:Required
 	EmbeddingModelRef string `json:"embeddingModelRef"`
@@ -473,8 +421,15 @@ type IndexProvenance struct {
 	// Collection is where the index is stored in the vector store.
 	Collection string `json:"collection"`
 
-	// Base is spec.vectorStore.collection when the index was built. A rebuild
-	// stores its index in a collection named from it.
+	// Schema is the namespace's schema in the installation's vector store that
+	// holds the collection. An index recorded without a schema was written to a
+	// store the RAGSource named itself, which no longer exists, so it is rebuilt.
+	// +optional
+	Schema string `json:"schema,omitempty"`
+
+	// Base is the collection name the operator derived from the RAGSource's name
+	// when the index was built. A rebuild stores its index in a collection named
+	// from it.
 	// +optional
 	Base string `json:"base,omitempty"`
 
@@ -499,7 +454,6 @@ type IndexProvenance struct {
 // +kubebuilder:subresource:status
 // +kubebuilder:resource:shortName=rag
 // +kubebuilder:printcolumn:name="Source",type=string,JSONPath=`.spec.source.type`
-// +kubebuilder:printcolumn:name="VectorStore",type=string,JSONPath=`.spec.vectorStore.type`
 // +kubebuilder:printcolumn:name="Ready",type=boolean,JSONPath=`.status.ready`
 // +kubebuilder:printcolumn:name="Documents",type=integer,JSONPath=`.status.indexingStats.documentCount`
 // +kubebuilder:printcolumn:name="QueryEndpoint",type=string,JSONPath=`.status.queryEndpoint`,priority=1

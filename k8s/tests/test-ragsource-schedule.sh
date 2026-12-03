@@ -112,12 +112,6 @@ spec:
       branch: main
       paths:
         - content/en/docs/reference/kubectl/generated/kubectl/kubectl.md
-  vectorStore:
-    type: pgvector
-    endpoint: "homelab-pilot-db.homelab-pilot.svc.cluster.local:5432"
-    collection: "kubemoot_schedule_test"
-    dimensions: 768
-    secretRef: "homelab-pilot-db-credentials"
   embeddingModelRef: "$EMBEDDING_MODEL_NAME"
   indexer:
     schedule: "0 2 * * *"  # Daily at 2:00 AM
@@ -187,12 +181,6 @@ spec:
       branch: main
       paths:
         - content/en/docs/reference/kubectl/generated/kubectl/kubectl.md
-  vectorStore:
-    type: pgvector
-    endpoint: "homelab-pilot-db.homelab-pilot.svc.cluster.local:5432"
-    collection: "kubemoot_invalid_test"
-    dimensions: 768
-    secretRef: "homelab-pilot-db-credentials"
   embeddingModelRef: "$EMBEDDING_MODEL_NAME"
   indexer:
     schedule: "invalid cron"

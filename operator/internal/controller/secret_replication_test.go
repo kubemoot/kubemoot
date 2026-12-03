@@ -182,29 +182,27 @@ func TestDiscoverRAGSourceDefaultsSearchesOnlyAllowedNamespaces(t *testing.T) {
 		return &kubemootv1alpha1.RAGSource{
 			ObjectMeta: metav1.ObjectMeta{Name: "docs", Namespace: ns},
 			Spec: kubemootv1alpha1.RAGSourceSpec{
-				VectorStore:       kubemootv1alpha1.VectorStoreConfig{Endpoint: "pg:5432", SecretRef: "db-" + ns},
-				EmbeddingModelRef: "embed",
+				EmbeddingModelRef: "embed-" + ns,
 			},
 		}
 	}
 	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(rag(testTenantNS), rag(testOperatorNS)).Build()
 	r := &AgentReconciler{Client: c}
 
-	vs, _, src := r.discoverRAGSourceDefaults(context.Background(), "crew-ns")
-	if vs == nil || src != testOperatorNS {
-		t.Fatalf("expected the operator namespace RAGSource, got source %q", src)
+	if ref := r.discoverEmbeddingModelRef(context.Background(), "crew-ns"); ref != "embed-"+testOperatorNS {
+		t.Fatalf("expected the operator namespace RAGSource, got embedding model %q", ref)
 	}
 
 	t.Setenv(secretSourceNamespacesEnv, testTenantNS)
 	c = fake.NewClientBuilder().WithScheme(scheme).WithObjects(rag(testTenantNS)).Build()
 	r = &AgentReconciler{Client: c}
-	if _, _, src := r.discoverRAGSourceDefaults(context.Background(), "crew-ns"); src != testTenantNS {
-		t.Fatalf("an allowlisted namespace should be searched, got source %q", src)
+	if ref := r.discoverEmbeddingModelRef(context.Background(), "crew-ns"); ref != "embed-"+testTenantNS {
+		t.Fatalf("an allowlisted namespace should be searched, got embedding model %q", ref)
 	}
 
 	t.Setenv(secretSourceNamespacesEnv, "")
-	if vs, _, src := r.discoverRAGSourceDefaults(context.Background(), "crew-ns"); vs != nil {
-		t.Fatalf("a RAGSource in a non-allowed namespace was used (source %q)", src)
+	if ref := r.discoverEmbeddingModelRef(context.Background(), "crew-ns"); ref != "" {
+		t.Fatalf("a RAGSource in a non-allowed namespace was used (embedding model %q)", ref)
 	}
 }
 

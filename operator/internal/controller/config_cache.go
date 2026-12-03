@@ -43,7 +43,6 @@ const (
 	FallbackDiscussionGatewayImage = "ghcr.io/kubemoot/discussion-gateway:latest"
 	FallbackDoclingServeImage      = "quay.io/docling-project/docling-serve-cpu:latest"
 	FallbackFitnessRunnerImage     = "ghcr.io/kubemoot/fitness-runner:latest"
-	FallbackVectorStoreType        = "pgvector"
 	FallbackEmbeddingModel         = "nomic-embed"
 	// FallbackMaxIndexBuildsPerServer is how many index builds one embedding server runs at once.
 	FallbackMaxIndexBuildsPerServer int32 = 2
@@ -301,14 +300,15 @@ func (c *ConfigCache) GetMaxIndexBuildsPerServer() int32 {
 	return FallbackMaxIndexBuildsPerServer
 }
 
-// GetVectorStoreType returns the default vector store type from config or fallback
-func (c *ConfigCache) GetVectorStoreType() string {
+// GetVectorStore returns the installation's vector store setting, nil when the
+// KubemootConfig names none (RAGSources then wait and tool indexing is off).
+func (c *ConfigCache) GetVectorStore() *kubemootv1alpha1.VectorStoreSettings {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
-	if c.config != nil && c.config.Spec.Defaults.VectorStoreType != "" {
-		return c.config.Spec.Defaults.VectorStoreType
+	if c.config == nil || c.config.Spec.VectorStore == nil {
+		return nil
 	}
-	return FallbackVectorStoreType
+	return c.config.Spec.VectorStore.DeepCopy()
 }
 
 // GetEmbeddingModel returns the default embedding model from config or fallback
@@ -319,17 +319,6 @@ func (c *ConfigCache) GetEmbeddingModel() string {
 		return c.config.Spec.Defaults.EmbeddingModel
 	}
 	return FallbackEmbeddingModel
-}
-
-// GetVectorStoreEndpoint returns the default vector store endpoint from config
-// Returns empty string when not configured (disables automatic tool indexing)
-func (c *ConfigCache) GetVectorStoreEndpoint() string {
-	c.mu.RLock()
-	defer c.mu.RUnlock()
-	if c.config != nil {
-		return c.config.Spec.Defaults.VectorStoreEndpoint
-	}
-	return ""
 }
 
 // GetOTelCollectorEndpoint returns the default OTel collector endpoint from config

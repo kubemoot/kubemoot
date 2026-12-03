@@ -8,6 +8,7 @@ Auto-deployed by the operator for each RAGSource.
 import logging
 import math
 import os
+import re
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -121,6 +122,23 @@ SEARCH_MS = Counter("kubemoot_search_time_ms", "Time spent searching the vector 
                     ["ragsource"]).labels(RAGSOURCE_NAME)
 
 
+SAFE_SCHEMA = re.compile(r"^[a-z_][a-z0-9_]{0,62}$")
+
+
+def with_schema(config: dict) -> dict:
+    """Confine the connection to the namespace's schema (KUBEMOOT_DB_SCHEMA), where the operator
+    put the tables; the role of the namespace reads no other schema."""
+    schema = os.environ.get("KUBEMOOT_DB_SCHEMA", "")
+    sslmode = os.environ.get("KUBEMOOT_DB_SSLMODE", "")
+    if sslmode:
+        config = {**config, "sslmode": sslmode}
+    if not schema:
+        return config
+    if not SAFE_SCHEMA.match(schema):
+        raise ValueError(f"KUBEMOOT_DB_SCHEMA {schema!r} is not a schema name")
+    return {**config, "options": f"-c search_path={schema},public"}
+
+
 def get_db_config() -> dict:
     """
     Get database configuration from environment variables.
@@ -128,7 +146,7 @@ def get_db_config() -> dict:
     """
     # New style: full endpoint URL or host:port
     if VECTORSTORE_ENDPOINT:
-        return parse_postgres_endpoint(VECTORSTORE_ENDPOINT)
+        return with_schema(parse_postgres_endpoint(VECTORSTORE_ENDPOINT))
 
     # Legacy style: individual KUBEMOOT_DB_* variables
     db_host = os.environ.get("KUBEMOOT_DB_HOST", "localhost")
@@ -137,13 +155,13 @@ def get_db_config() -> dict:
     db_user = os.environ.get("KUBEMOOT_DB_USER", "postgres")
     db_password = os.environ.get("KUBEMOOT_DB_PASSWORD", "")
 
-    return {
+    return with_schema({
         "host": db_host,
         "port": db_port,
         "dbname": db_name,
         "user": db_user,
         "password": db_password,
-    }
+    })
 
 
 # Parse database connection

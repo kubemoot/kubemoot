@@ -38,7 +38,7 @@ const typesDir = join(process.cwd(), '../operator/api/v1alpha1');
 const modules = import.meta.glob<{ default: Component }>(['./*/[[]name[]]/+page.svelte', './config/+page.svelte']);
 
 // What a page reads without a guard, beyond the marker every fixture carries.
-const REQUIRED_SPEC: Record<string, object> = { RAGSource: { source: { type: 'git' }, vectorStore: { type: 'qdrant' } } };
+const REQUIRED_SPEC: Record<string, object> = { RAGSource: { source: { type: 'git' } } };
 
 function fixture(kind: string) {
 	return {

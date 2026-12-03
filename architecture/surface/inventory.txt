@@ -298,7 +298,6 @@ chart-value	kubemoot-operator	kubemootConfig.create
 chart-value	kubemoot-operator	kubemootConfig.defaults
 chart-value	kubemoot-operator	kubemootConfig.defaults.agentRuntimeClassName
 chart-value	kubemoot-operator	kubemootConfig.defaults.embeddingModel
-chart-value	kubemoot-operator	kubemootConfig.defaults.vectorStoreType
 chart-value	kubemoot-operator	kubemootConfig.fitness
 chart-value	kubemoot-operator	kubemootConfig.fitness.timeScale
 chart-value	kubemoot-operator	kubemootConfig.images
@@ -316,6 +315,7 @@ chart-value	kubemoot-operator	kubemootConfig.images.queryServiceGo
 chart-value	kubemoot-operator	kubemootConfig.images.workspaceAccess
 chart-value	kubemoot-operator	kubemootConfig.timeScale
 chart-value	kubemoot-operator	kubemootConfig.timeScaleReference
+chart-value	kubemoot-operator	kubemootConfig.vectorStore
 chart-value	kubemoot-operator	leaderElection
 chart-value	kubemoot-operator	leaderElection.enabled
 chart-value	kubemoot-operator	leaderElection.leaseDuration
@@ -1253,8 +1253,6 @@ crd-field	KubemootConfig.spec.defaults.scheduler.placementService.url
 crd-field	KubemootConfig.spec.defaults.scheduler.probeIntervalSeconds
 crd-field	KubemootConfig.spec.defaults.scheduler.prometheusEndpoint
 crd-field	KubemootConfig.spec.defaults.scheduler.strategy
-crd-field	KubemootConfig.spec.defaults.vectorStoreEndpoint
-crd-field	KubemootConfig.spec.defaults.vectorStoreType
 crd-field	KubemootConfig.spec.fitness
 crd-field	KubemootConfig.spec.fitness.timeScale
 crd-field	KubemootConfig.spec.images
@@ -1277,6 +1275,12 @@ crd-field	KubemootConfig.spec.queryService
 crd-field	KubemootConfig.spec.queryService.engine
 crd-field	KubemootConfig.spec.timeScale
 crd-field	KubemootConfig.spec.timeScaleReference
+crd-field	KubemootConfig.spec.vectorStore
+crd-field	KubemootConfig.spec.vectorStore.adminSecretRef
+crd-field	KubemootConfig.spec.vectorStore.adminSecretRef.name
+crd-field	KubemootConfig.spec.vectorStore.adminSecretRef.namespace
+crd-field	KubemootConfig.spec.vectorStore.endpoint
+crd-field	KubemootConfig.spec.vectorStore.sslMode
 crd-field	KubemootConfig.spec.workspace
 crd-field	KubemootConfig.spec.workspace.defaultAccess
 crd-field	KubemootConfig.spec.workspace.queryEngine
@@ -1420,12 +1424,6 @@ crd-field	MCPGateway.spec.toolIndex.embeddingModel.endpoint
 crd-field	MCPGateway.spec.toolIndex.embeddingModel.model
 crd-field	MCPGateway.spec.toolIndex.embeddingModel.provider
 crd-field	MCPGateway.spec.toolIndex.embeddingModelRef
-crd-field	MCPGateway.spec.toolIndex.vectorStore
-crd-field	MCPGateway.spec.toolIndex.vectorStore.database
-crd-field	MCPGateway.spec.toolIndex.vectorStore.host
-crd-field	MCPGateway.spec.toolIndex.vectorStore.port
-crd-field	MCPGateway.spec.toolIndex.vectorStore.secretRef
-crd-field	MCPGateway.spec.toolIndex.vectorStore.type
 crd-field	MCPGateway.status
 crd-field	MCPGateway.status.adminEndpoint
 crd-field	MCPGateway.status.availableReplicas
@@ -2416,13 +2414,6 @@ crd-field	RAGSource.spec.source.s3.secretRef
 crd-field	RAGSource.spec.source.type
 crd-field	RAGSource.spec.source.url
 crd-field	RAGSource.spec.source.url.urls
-crd-field	RAGSource.spec.vectorStore
-crd-field	RAGSource.spec.vectorStore.collection
-crd-field	RAGSource.spec.vectorStore.dimensions
-crd-field	RAGSource.spec.vectorStore.distanceMetric
-crd-field	RAGSource.spec.vectorStore.endpoint
-crd-field	RAGSource.spec.vectorStore.secretRef
-crd-field	RAGSource.spec.vectorStore.type
 crd-field	RAGSource.status
 crd-field	RAGSource.status.building
 crd-field	RAGSource.status.building.base
@@ -2430,6 +2421,7 @@ crd-field	RAGSource.status.building.collection
 crd-field	RAGSource.status.building.dimensions
 crd-field	RAGSource.status.building.endpoint
 crd-field	RAGSource.status.building.model
+crd-field	RAGSource.status.building.schema
 crd-field	RAGSource.status.building.server
 crd-field	RAGSource.status.conditions
 crd-field	RAGSource.status.conditions.lastTransitionTime
@@ -2445,6 +2437,7 @@ crd-field	RAGSource.status.index.collection
 crd-field	RAGSource.status.index.dimensions
 crd-field	RAGSource.status.index.endpoint
 crd-field	RAGSource.status.index.model
+crd-field	RAGSource.status.index.schema
 crd-field	RAGSource.status.index.server
 crd-field	RAGSource.status.indexingStats
 crd-field	RAGSource.status.indexingStats.chunkCount

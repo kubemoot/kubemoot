@@ -181,21 +181,24 @@ func TestConfigCache_GetImagePullSecrets_FromConfig(t *testing.T) {
 	}
 }
 
-func TestConfigCache_GetVectorStoreType(t *testing.T) {
+func TestConfigCache_GetVectorStore(t *testing.T) {
 	cache := NewConfigCache()
-	if got := cache.GetVectorStoreType(); got != FallbackVectorStoreType {
-		t.Errorf("fallback: got %s, want %s", got, FallbackVectorStoreType)
+	if got := cache.GetVectorStore(); got != nil {
+		t.Errorf("unconfigured: got %+v, want nil", got)
 	}
 
 	cache.Update(&kubemootv1alpha1.KubemootConfig{
 		Spec: kubemootv1alpha1.KubemootConfigSpec{
-			Defaults: kubemootv1alpha1.DefaultConfig{
-				VectorStoreType: "qdrant",
-			},
+			VectorStore: &kubemootv1alpha1.VectorStoreSettings{Endpoint: vsTestEndpnt},
 		},
 	})
-	if got := cache.GetVectorStoreType(); got != "qdrant" {
-		t.Errorf("configured: got %s, want qdrant", got)
+	got := cache.GetVectorStore()
+	if got == nil || got.Endpoint != vsTestEndpnt {
+		t.Fatalf("configured: got %+v", got)
+	}
+	got.Endpoint = "changed"
+	if cache.GetVectorStore().Endpoint != vsTestEndpnt {
+		t.Error("a caller changed the cached setting through the copy it was given")
 	}
 }
 

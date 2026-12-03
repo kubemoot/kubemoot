@@ -55,7 +55,7 @@ public class IndexerApplication {
             logger.info("=".repeat(50));
             logger.info("Kubemoot Indexer Starting");
             logger.info("Source: {}", config.sourceType());
-            logger.info("VectorStore: {} -> {}", config.vectorstoreType(), config.vectorstoreCollection());
+            logger.info("VectorStore: pgvector {} -> {}", config.vectorstoreSchema(), config.vectorstoreCollection());
             logger.info("Embedding: {} @ {}", config.embeddingModel(), config.embeddingEndpoint());
             if (config.lastChecksum() != null && !config.lastChecksum().isBlank()) {
                 logger.info("Last Checksum: {}", config.lastChecksum());

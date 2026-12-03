@@ -25,8 +25,8 @@ import java.util.List;
  *   KUBEMOOT_DOCUMENT_DISABLE_OCR - "true" to skip OCR for text-based PDFs
  *   KUBEMOOT_NATS_KV_BUCKET       - NATS KV bucket name (for nats-kv source)
  *   KUBEMOOT_NATS_KV_KEY          - NATS KV key (for nats-kv source)
- *   KUBEMOOT_VECTORSTORE_TYPE     - Vector store: pgvector (default)
- *   KUBEMOOT_VECTORSTORE_ENDPOINT - Vector store connection string
+ *   KUBEMOOT_VECTORSTORE_HOST, _PORT, _DATABASE, _SCHEMA, _SSLMODE, _USER, _PASSWORD - the installation's
+ *                                   vector store (PostgreSQL with pgvector): the namespace's login
  *   KUBEMOOT_VECTORSTORE_COLLECTION - Collection/table name
  *   KUBEMOOT_VECTORSTORE_DIMENSIONS - Embedding dimensions (default: 768)
  *   KUBEMOOT_EMBEDDING_ENDPOINT   - Embedding server base URL; it serves /v1/embeddings (Ollama, vLLM)
@@ -71,8 +71,7 @@ public record IndexerConfig(
     @DefaultValue("false") String documentDisableOcr,
 
     // Vector store configuration
-    @DefaultValue("pgvector") String vectorstoreType,
-    String vectorstoreEndpoint,
+    @DefaultValue("public") String vectorstoreSchema,
     @DefaultValue("default") String vectorstoreCollection,
     @DefaultValue("768") int vectorstoreDimensions,
 

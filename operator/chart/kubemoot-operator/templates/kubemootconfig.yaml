@@ -40,12 +40,25 @@ spec:
   fitness:
     timeScale: {{ . | quote }}
   {{- end }}
+  {{- with .Values.kubemootConfig.vectorStore }}
+  {{- if .endpoint }}
+  vectorStore:
+    endpoint: {{ .endpoint | quote }}
+    {{- with .sslMode }}
+    sslMode: {{ . | quote }}
+    {{- end }}
+    adminSecretRef:
+      name: {{ required "kubemootConfig.vectorStore.adminSecretRef.name is required with an endpoint" (.adminSecretRef | default dict).name | quote }}
+      {{- with .adminSecretRef.namespace }}
+      namespace: {{ . | quote }}
+      {{- end }}
+  {{- end }}
+  {{- end }}
   defaults:
     {{- with (include "kubemoot-operator.pullSecrets" . | fromYamlArray) }}
     imagePullSecrets:
       {{- toYaml . | nindent 6 }}
     {{- end }}
-    vectorStoreType: {{ .Values.kubemootConfig.defaults.vectorStoreType | quote }}
     embeddingModel: {{ .Values.kubemootConfig.defaults.embeddingModel | quote }}
     {{- with .Values.kubemootConfig.defaults.agentRuntimeClassName }}
     agentRuntimeClassName: {{ . | quote }}

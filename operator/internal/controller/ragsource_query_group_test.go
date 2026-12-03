@@ -45,7 +45,7 @@ const (
 	gqImage      = "ghcr.io/kubemoot/query-service-go:1.2.3"
 	gqEmbedURL   = "http://vllm-embed.models:8000"
 	gqModel      = "nomic-embed-text"
-	gqSecret     = "pg-creds"
+	gqSecret     = vectorStoreSecretName
 	gqPG         = "pg.crew-a:5432/vectors"
 	gqDocsA      = "docs-a"
 	gqDocsB      = "docs-b"
@@ -83,10 +83,6 @@ func gqSource(name, namespace string) *kubemootv1alpha1.RAGSource {
 		Spec: kubemootv1alpha1.RAGSourceSpec{
 			EmbeddingModelRef: embedTestName,
 			Source:            kubemootv1alpha1.SourceConfig{Type: kubemootv1alpha1.RAGSourceTypeURL},
-			VectorStore: kubemootv1alpha1.VectorStoreConfig{
-				Type: kubemootv1alpha1.VectorStorePgvector, Endpoint: "pg." + namespace + ":5432/vectors",
-				Collection: strings.ReplaceAll(name, "-", "_"), Dimensions: 768,
-			},
 		},
 	}
 }
@@ -131,6 +127,9 @@ func (h *gqHarness) setEngine(engine kubemootv1alpha1.QueryServiceEngine) {
 	h.cache.Update(&kubemootv1alpha1.KubemootConfig{Spec: kubemootv1alpha1.KubemootConfigSpec{
 		Images:       kubemootv1alpha1.ImageConfig{QueryServiceGo: gqImage, QueryService: "ghcr.io/kubemoot/query-service:9.9.9"},
 		QueryService: &kubemootv1alpha1.QueryServiceSettings{Engine: engine},
+		VectorStore: &kubemootv1alpha1.VectorStoreSettings{
+			Endpoint: gqPG, AdminSecretRef: corev1.SecretReference{Name: "pg-admin"},
+		},
 	}})
 }
 
@@ -218,9 +217,7 @@ func (h *gqHarness) markAvailable(name string) {
 }
 
 func threeSources() []*kubemootv1alpha1.RAGSource {
-	a, b, c := gqSource(gqDocsA, gqNS), gqSource(gqDocsB, gqNS), gqSource(gqDocsC, gqNS)
-	a.Spec.VectorStore.SecretRef, b.Spec.VectorStore.SecretRef = gqSecret, gqSecret
-	return []*kubemootv1alpha1.RAGSource{a, b, c}
+	return []*kubemootv1alpha1.RAGSource{gqSource(gqDocsA, gqNS), gqSource(gqDocsB, gqNS), gqSource(gqDocsC, gqNS)}
 }
 
 func TestOneNamespaceWithThreeSourcesGetsOneDeploymentServiceAndRegistry(t *testing.T) {
@@ -244,15 +241,17 @@ func TestOneNamespaceWithThreeSourcesGetsOneDeploymentServiceAndRegistry(t *test
 	if got := reg[gqDocsA].VectorStore.CredentialsDir; got != "/etc/kubemoot/credentials/"+gqSecret {
 		t.Errorf("credentialsDir = %q, want the Secret's directory", got)
 	}
-	if got := reg[gqDocsC].VectorStore.CredentialsDir; got != "" {
-		t.Errorf("a source with no secretRef has credentialsDir %q", got)
+	for name, e := range reg {
+		if e.VectorStore.CredentialsDir != "/etc/kubemoot/credentials/"+gqSecret {
+			t.Errorf("source %s reads credentials from %q, want the namespace's one Secret", name, e.VectorStore.CredentialsDir)
+		}
 	}
 }
 
 // checkRegistryEntry says what a source's entry holds when it is the plain test RAGSource.
 func checkRegistryEntry(t *testing.T, name string, e queryRegistrySource) {
 	t.Helper()
-	if e.Namespace != gqNS || e.VectorStore.Type != string(kubemootv1alpha1.VectorStorePgvector) || e.VectorStore.Endpoint != gqPG ||
+	if e.Namespace != gqNS || e.VectorStore.Endpoint != gqPG || e.VectorStore.Schema != "kubemoot_crew_a" ||
 		e.VectorStore.Dimensions != 768 || e.Embedding.Endpoint != gqEmbedURL || e.Embedding.Model != gqModel {
 		t.Errorf("entry %s = %+v", name, e)
 	}
@@ -402,7 +401,7 @@ func TestAnIndexSwapChangesTheRegistryAndLeavesThePodsAlone(t *testing.T) {
 		t.Fatal(err)
 	}
 	rs.Status.Index = &kubemootv1alpha1.IndexProvenance{
-		Collection: gqNewColl, Base: rs.Spec.VectorStore.Collection, Model: gqModel, Server: gqServer, Endpoint: gqEmbedURL, Dimensions: 768,
+		Collection: gqNewColl, Base: ragSourceCollection(rs), Model: gqModel, Server: gqServer, Endpoint: gqEmbedURL, Dimensions: 768,
 	}
 	if err := h.c.Update(ctx, rs); err != nil {
 		t.Fatal(err)
@@ -498,7 +497,6 @@ func TestASourceThatCannotBeServedYetKeepsItsEntryOrIsLeftOut(t *testing.T) {
 		t.Fatal(err)
 	}
 	fresh := gqSource("docs-d", gqNS)
-	fresh.Spec.VectorStore.SecretRef = gqSecret
 	if err := h.c.Create(ctx, fresh); err != nil {
 		t.Fatal(err)
 	}
@@ -513,16 +511,17 @@ func TestASourceThatCannotBeServedYetKeepsItsEntryOrIsLeftOut(t *testing.T) {
 	}
 }
 
-func TestASourceOnAnotherVectorStoreIsNotInTheGoRegistry(t *testing.T) {
-	sources := threeSources()
-	sources[1].Spec.VectorStore.Type = kubemootv1alpha1.VectorStoreQdrant
-	h := newGQHarness(t, kubemootv1alpha1.QueryServiceEngineGo, sources...)
+func TestNoSourceIsServedWhileTheInstallationHasNoVectorStore(t *testing.T) {
+	h := newGQHarness(t, kubemootv1alpha1.QueryServiceEngineGo, threeSources()...)
+	h.cache.Update(&kubemootv1alpha1.KubemootConfig{Spec: kubemootv1alpha1.KubemootConfigSpec{
+		Images:       kubemootv1alpha1.ImageConfig{QueryServiceGo: gqImage},
+		QueryService: &kubemootv1alpha1.QueryServiceSettings{Engine: kubemootv1alpha1.QueryServiceEngineGo},
+	}})
 
 	h.reconcileAll()
 
-	reg := h.registry(gqNS)
-	if _, ok := reg[gqDocsB]; ok || len(reg) != 2 {
-		t.Errorf("registry = %v, want the two pgvector sources: the service refuses a file with another type", reg)
+	if reg := h.registry(gqNS); len(reg) != 0 {
+		t.Errorf("registry = %v, want no entries without a vector store", reg)
 	}
 }
 

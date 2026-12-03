@@ -99,23 +99,36 @@ type ImageConfig struct {
 	ArtifactAccess string `json:"artifactAccess,omitempty"`
 }
 
+// VectorStoreSettings is how the operator reaches the installation's PostgreSQL.
+type VectorStoreSettings struct {
+	// Endpoint is host[:port][/database] of the PostgreSQL server, as the operator and
+	// the pods in crew namespaces reach it (the port defaults to 5432, the database to
+	// "vectors"). It holds no credentials.
+	// +kubebuilder:validation:MinLength=1
+	Endpoint string `json:"endpoint"`
+
+	// AdminSecretRef names the Secret that holds the administrator login the operator
+	// provisions schemas and roles with: keys username and password. Only the operator
+	// reads it; crew namespaces get a role of their own. The namespace defaults to the
+	// operator's.
+	AdminSecretRef corev1.SecretReference `json:"adminSecretRef"`
+
+	// SSLMode is the PostgreSQL sslmode every Kubemoot connection to the store uses, the
+	// operator's as administrator and the pods' as their namespace's role. The default,
+	// require, never sends a password over a plain connection; set disable only for a
+	// store on a network you trust, and verify-full when the store's certificate is
+	// signed by a CA the pods trust.
+	// +kubebuilder:validation:Enum=disable;require;verify-ca;verify-full
+	// +kubebuilder:default=require
+	// +optional
+	SSLMode string `json:"sslMode,omitempty"`
+}
+
 // DefaultConfig defines default configurations for Kubemoot components
 type DefaultConfig struct {
 	// ImagePullSecrets are the default image pull secrets for all operator-managed workloads
 	// +optional
 	ImagePullSecrets []corev1.LocalObjectReference `json:"imagePullSecrets,omitempty"`
-
-	// VectorStoreType is the default vector store type (pgvector, qdrant, milvus, chroma)
-	// +kubebuilder:validation:Enum=pgvector;qdrant;milvus;chroma
-	// +kubebuilder:default=pgvector
-	// +optional
-	VectorStoreType string `json:"vectorStoreType,omitempty"`
-
-	// VectorStoreEndpoint is the default vector store endpoint for tool indexing
-	// When empty, automatic tool indexing on MCPServers is disabled
-	// Example: "homelab-pilot-db.homelab-pilot:5432/homelab_pilot"
-	// +optional
-	VectorStoreEndpoint string `json:"vectorStoreEndpoint,omitempty"`
 
 	// EmbeddingModel is the default EmbeddingModel CR name referenced by RAGSources
 	// +kubebuilder:default=nomic-embed
@@ -236,6 +249,14 @@ type KubemootConfigSpec struct {
 	// Defaults defines default configurations for Kubemoot components
 	// +optional
 	Defaults DefaultConfig `json:"defaults,omitempty"`
+
+	// VectorStore is the installation's vector store: one PostgreSQL with the pgvector
+	// extension, which you bring. The operator gives every namespace that has RAGSources
+	// or a gateway tool index its own schema and role in it and writes that role's Secret
+	// in the namespace. A crew never names a store. Without it, RAGSources wait and tool
+	// indexing is off.
+	// +optional
+	VectorStore *VectorStoreSettings `json:"vectorStore,omitempty"`
 
 	// Artifacts is the old home of the workspace settings. Its queryEngine is read only when
 	// workspace.queryEngine is empty, and the field is removed in the next release.

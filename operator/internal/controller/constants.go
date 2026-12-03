@@ -71,11 +71,6 @@ const (
 	keySystemTxt = "system.txt"
 )
 
-// Connection string prefixes
-const (
-	jdbcPostgresPrefix = "jdbc:postgresql://"
-)
-
 // Component names
 const (
 	componentAgent         = "agent"

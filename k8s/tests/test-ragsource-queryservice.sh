@@ -125,12 +125,6 @@ spec:
       branch: master
       paths:
         - pkg/cmd/get
-  vectorStore:
-    type: pgvector
-    endpoint: "homelab-pilot-db.homelab-pilot.svc.cluster.local:5432"
-    collection: ${RAGSOURCE_NAME//-/_}
-    dimensions: 768
-    secretRef: "homelab-pilot-db-credentials"
   embeddingModelRef: $EMBEDDING_MODEL_NAME
   chunking:
     chunkSize: 512
@@ -231,8 +225,8 @@ check_env() {
 
 if [ "$ENGINE" = "python" ]; then
     check_env "KUBEMOOT_RAGSOURCE_NAME"
-    check_env "KUBEMOOT_VECTORSTORE_TYPE"
-    check_env "KUBEMOOT_VECTORSTORE_ENDPOINT"
+    check_env "KUBEMOOT_VECTORSTORE_SCHEMA"
+    check_env "KUBEMOOT_VECTORSTORE_HOST"
     check_env "KUBEMOOT_VECTORSTORE_COLLECTION"
     check_env "KUBEMOOT_EMBEDDING_ENDPOINT"
     check_env "KUBEMOOT_EMBEDDING_MODEL"
