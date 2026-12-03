@@ -151,8 +151,7 @@ func reportExporter(getenv func(string) string) (*liaison.Exporter, error) {
 // verifies each gateway against LIAISON_CA_FILE; the chart sets it only when gateway TLS is off.
 const envAllowInsecureGateway = "LIAISON_ALLOW_INSECURE_GATEWAY"
 
-// crewGateway builds the client of the namespaces' discussion gateways: a Moot's door, or a
-// crew's own gateway in a namespace with no Moot.
+// crewGateway builds the client of the namespaces' discussion gateways, the Moots' doors.
 func crewGateway(getenv func(string) string) (*liaison.Gateway, error) {
 	if getenv(envAllowInsecureGateway) == envTrue {
 		return liaison.NewGateway(), nil

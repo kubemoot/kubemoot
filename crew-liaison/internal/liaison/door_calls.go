@@ -64,40 +64,15 @@ func (g *Gateway) MootConversations(ctx context.Context, namespace string, limit
 	if err := g.getMoot(ctx, namespace, "/api/v1/conversations", limitQuery(limit), &list); err != nil {
 		return nil, err
 	}
-	return viewsOf(namespace, "", list.Conversations), nil
+	return viewsOf(namespace, list.Conversations), nil
 }
 
-// CrewConversations lists the caller's conversations with one crew that has its own gateway
-// (a namespace with no Moot), newest first.
-func (g *Gateway) CrewConversations(
-	ctx context.Context, namespace, crew string, limit int,
-) ([]ConversationView, error) {
-	base, err := g.crewURL(ctx, namespace, crew)
-	if err != nil {
-		return nil, err
-	}
-	token, err := credentialFor(ctx, namespace, crew)
-	if err != nil {
-		return nil, err
-	}
-	var list bus.ConversationList
-	what := fmt.Sprintf("crew %s/%s", namespace, crew)
-	if err := g.getJSON(ctx, base, limitQuery(limit), token, &list, what); err != nil {
-		return nil, err
-	}
-	return viewsOf(namespace, crew, list.Conversations), nil
-}
-
-func viewsOf(namespace, crew string, in []bus.ConversationSummary) []ConversationView {
+func viewsOf(namespace string, in []bus.ConversationSummary) []ConversationView {
 	out := make([]ConversationView, 0, len(in))
 	for _, c := range in {
-		crews := c.Crews
-		if len(crews) == 0 && crew != "" {
-			crews = []string{crew}
-		}
 		out = append(out, ConversationView{
 			Namespace: namespace, ConversationID: c.ConversationID, Question: c.Question,
-			StartedAt: c.StartedAt, LastTurnAt: c.LastTurnAt, Turns: c.Turns, Crews: crews,
+			StartedAt: c.StartedAt, LastTurnAt: c.LastTurnAt, Turns: c.Turns, Crews: c.Crews,
 		})
 	}
 	return out
@@ -111,14 +86,11 @@ func limitQuery(limit int) url.Values {
 }
 
 // getMoot reads a route of the namespace's door that names no crew, presenting the caller as the
-// door's own audience. A namespace with no Moot has no such route and is an error.
+// door's own audience.
 func (g *Gateway) getMoot(ctx context.Context, namespace, route string, query url.Values, into any) error {
 	door, err := g.doorOf(ctx, namespace)
 	if err != nil {
 		return err
-	}
-	if door == "" {
-		return fmt.Errorf("namespace %s has no Moot", namespace)
 	}
 	token, err := credentialForMoot(ctx, namespace)
 	if err != nil {

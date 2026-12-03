@@ -18,9 +18,8 @@ const mootName = kubemootv1alpha1.MootName
 type Crew struct {
 	Name      string `json:"name"`
 	Namespace string `json:"namespace"`
-	// Moot is the Moot whose door the crew is asked through, empty for a crew in a namespace with
-	// no Moot, which has a gateway of its own.
-	Moot        string `json:"moot,omitempty"`
+	// Moot is the Moot whose door the crew is asked through: its namespace's.
+	Moot        string `json:"moot"`
 	Description string `json:"description,omitempty"`
 	Ready       bool   `json:"ready"`
 }
@@ -45,9 +44,9 @@ type k8sLister struct {
 	gate   *Gateway
 }
 
-// NewLister lists the crews a caller may ask. A namespace with a Moot is listed by asking the
-// Moot's door, which shows only the crews the caller may ask. A namespace with no Moot is listed
-// from its Crew resources, each with a discussion gateway of its own.
+// NewLister lists the crews a caller may ask by asking each namespace's Moot's door, which shows
+// only the crews the caller may ask. A namespace that holds crews and whose Moot is not there yet
+// is reported unavailable, never listed from its Crew resources.
 func NewLister(reader client.Reader, doors Doors, gateway *Gateway) Lister {
 	return &k8sLister{reader: reader, doors: doors, gate: gateway}
 }
@@ -61,19 +60,13 @@ func (l *k8sLister) List(ctx context.Context, namespace string) (Listing, error)
 	if err := l.reader.List(ctx, &crews); err != nil {
 		return Listing{}, fmt.Errorf("listing crews: %w", err)
 	}
-	out := Listing{Crews: make([]Crew, 0, len(crews.Items))}
-	for i := range crews.Items {
-		c := &crews.Items[i]
-		if _, moot := moots[c.Namespace]; moot || !hasGateway(c) || (namespace != "" && c.Namespace != namespace) {
-			continue
-		}
-		out.Crews = append(out.Crews, Crew{
-			Name: c.Name, Namespace: c.Namespace, Description: c.Spec.Description, Ready: c.Status.Ready,
-		})
+	out := Listing{Crews: []Crew{}}
+	for _, ns := range namespacesWithoutMoot(crews.Items, moots, namespace) {
+		out.Unavailable = append(out.Unavailable, fmt.Sprintf("%s: %s", ns, ErrNoMoot))
 	}
 	listed, unavailable := l.mootCrews(ctx, sortedKeys(moots), namespace)
 	out.Crews = append(out.Crews, listed...)
-	out.Unavailable = unavailable
+	out.Unavailable = append(out.Unavailable, unavailable...)
 	return out, nil
 }
 
@@ -123,9 +116,21 @@ func sortedKeys(m map[string]string) []string {
 	return keys
 }
 
-// hasGateway is true when the crew deploys a discussion gateway (the CRD default).
-func hasGateway(c *kubemootv1alpha1.Crew) bool {
-	return c.Spec.Discussion == nil || c.Spec.Discussion.IsEnabled()
+// namespacesWithoutMoot are the namespaces (only one when only is not empty) that hold crews and no
+// Moot, in name order.
+func namespacesWithoutMoot(crews []kubemootv1alpha1.Crew, moots map[string]string, only string) []string {
+	seen := map[string]bool{}
+	var out []string
+	for i := range crews {
+		ns := crews[i].Namespace
+		if _, ok := moots[ns]; ok || seen[ns] || (only != "" && ns != only) {
+			continue
+		}
+		seen[ns] = true
+		out = append(out, ns)
+	}
+	sort.Strings(out)
+	return out
 }
 
 // find resolves a crew by name, and by namespace when the name is not unique.

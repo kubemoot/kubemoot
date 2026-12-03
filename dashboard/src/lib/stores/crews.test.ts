@@ -56,7 +56,7 @@ describe('loadCrewDirectory', () => {
 });
 
 describe('loadCrewDirectory and the Moots', () => {
-	const moot = { namespace: 'pilot', noMoot: true, canListAll: false };
+	const moot = { namespace: 'pilot', canListAll: false };
 
 	it('fills the Moots beside the crews, and empties them with the crews on a failure', async () => {
 		await loadCrewDirectory(respond({ crews: [pilot], moots: [moot] }), '/x');

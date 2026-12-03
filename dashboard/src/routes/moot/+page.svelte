@@ -29,7 +29,6 @@
 	onMount(() => void load());
 
 	const ABSENT: Record<string, string> = {
-		none: 'This namespace has no Moot. Its crews run on built-in defaults, each with its own door.',
 		denied: 'Your account may not read the Moot of this namespace. Ask the cluster administrator to let you get it.',
 		error: 'The Moot of this namespace could not be read just now.'
 	};

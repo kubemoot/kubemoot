@@ -1,18 +1,14 @@
-// Where a namespace's door is. A namespace with a Moot has one discussion gateway, the Moot's door,
-// and the Moot's status publishes its address; a namespace with no Moot has a gateway for each crew.
+// Where a namespace's door is. Every namespace with a crew has a Moot, which has one discussion
+// gateway, the Moot's door, and the Moot's status publishes its address.
 //
-// Like every Kubernetes read the dashboard makes for a signed-in person, the reads use the person's
+// Like every Kubernetes read the dashboard makes for a signed-in person, the read uses the person's
 // own token, so their RBAC decides; the dashboard's ServiceAccount holds no right to read Moots.
-// The crew, which the person must be allowed to get to ask it, says whether its namespace has a
-// Moot (its Moot condition), so a namespace with none needs no right on Moots. A namespace with a
-// Moot needs the person to be allowed to get it, and says so when they are not. The door checks the
-// person on every call.
+// The person must be allowed to get the Moot, and is told so when they are not. The door checks
+// the person on every call.
 
 import { getCustomObjectsApi } from './client.js';
 import { isDenied, kubeStatus } from './errors.js';
-import { GROUP, VERSION, getCrew } from './kubemoot-crds.js';
-
-import { NO_MOOT_REASON, mootCondition } from '#lib/crew-phase.js';
+import { GROUP, VERSION } from './kubemoot-crds.js';
 
 /** The one name a Moot may have: a namespace holds at most one. */
 export const MOOT_NAME = 'moot';
@@ -30,29 +26,15 @@ export class MootDoorDenied extends Error {
 }
 
 interface MootObject {
-	metadata?: { deletionTimestamp?: string };
 	status?: { doorAddress?: string };
 }
 
-/** Whether the crew says its namespace has no Moot. A crew that cannot be read, or says nothing, is not "no Moot". */
-async function crewHasNoMoot(namespace: string, crew: string): Promise<boolean> {
-	try {
-		const found = await getCrew(namespace, crew);
-		return mootCondition(found.status?.conditions)?.reason === NO_MOOT_REASON;
-	} catch {
-		return false;
-	}
-}
-
 /**
- * The address the namespace's Moot publishes for its door, or '' when the namespace has no Moot
- * (the crew says so, or the Moot is not there or is being deleted), so each crew has its own
- * gateway. Three things are errors and never "no Moot", which would send a question to a gateway
- * that is not there: a Moot that has no door address yet, a read that fails, and a read the
- * person's account is refused (MootDoorDenied).
+ * The address the namespace's Moot publishes for its door. A Moot that is not there, that has no
+ * door address yet, a read that fails, and a read the person's account is refused (MootDoorDenied)
+ * are all errors: the door is unavailable, and a question is never sent anywhere else.
  */
-export async function getMootDoorAddress(namespace: string, crew: string): Promise<string> {
-	if (await crewHasNoMoot(namespace, crew)) return '';
+export async function getMootDoorAddress(namespace: string): Promise<string> {
 	let moot: MootObject;
 	try {
 		moot = (await getCustomObjectsApi().getNamespacedCustomObject({
@@ -63,11 +45,10 @@ export async function getMootDoorAddress(namespace: string, crew: string): Promi
 			name: MOOT_NAME
 		})) as MootObject;
 	} catch (err) {
-		if (kubeStatus(err) === 404) return '';
+		if (kubeStatus(err) === 404) throw new Error(`the namespace ${namespace} has no Moot yet`, { cause: err });
 		if (isDenied(err)) throw new MootDoorDenied(namespace, { cause: err });
 		throw new Error(`the Moot of namespace ${namespace} could not be read`, { cause: err });
 	}
-	if (moot.metadata?.deletionTimestamp) return '';
 	const address = moot.status?.doorAddress ?? '';
 	if (address === '') throw new Error(`the Moot of namespace ${namespace} has no door address yet`);
 	return address;

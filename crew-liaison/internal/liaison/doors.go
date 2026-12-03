@@ -13,13 +13,13 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-// Doors says where a namespace's door is. A namespace with a Moot has one door, the Moot's, and
-// the Moot's status holds its address; a namespace with no Moot has a gateway for each crew.
+// Doors says where a namespace's door is. Every namespace with a crew has a Moot, which has one
+// door, and the Moot's status holds its address.
 type Doors interface {
-	// Address is the door address the Moot of namespace publishes in status.doorAddress, and ""
-	// when the namespace has no Moot (or its Moot is being deleted), so each crew has its own
-	// gateway. An error means the Moot could not be read, or has no door yet: a failed read is
-	// never "no Moot", which would send a question to a gateway that is not there.
+	// Address is the door address the Moot of namespace publishes in status.doorAddress. A Moot
+	// that is being deleted still serves its crews. An error means the namespace has no Moot yet
+	// (ErrNoMoot), it could not be read, or its door has no address yet (ErrDoorStarting): the
+	// door is unavailable, and a question is never sent anywhere else.
 	Address(ctx context.Context, namespace string) (string, error)
 	// Moots is the door address of every live Moot, by namespace, read once.
 	Moots(ctx context.Context) (map[string]string, error)
@@ -30,6 +30,9 @@ const (
 	schemeHTTP  = "http"
 	schemeHTTPS = "https"
 )
+
+// ErrNoMoot means the namespace has no Moot, which the operator makes when a crew appears.
+var ErrNoMoot = errors.New("the namespace has no Moot yet")
 
 // ErrDoorStarting means the namespace's Moot has no door address yet.
 var ErrDoorStarting = errors.New("the Moot's door has no address yet")
@@ -44,19 +47,17 @@ func (d *k8sDoors) Address(ctx context.Context, namespace string) (string, error
 	err := d.reader.Get(ctx, types.NamespacedName{Namespace: namespace, Name: kubemootv1alpha1.MootName}, moot)
 	switch {
 	case apierrors.IsNotFound(err):
-		return "", nil
+		return "", fmt.Errorf("namespace %s: %w", namespace, ErrNoMoot)
 	case err != nil:
 		return "", fmt.Errorf("reading the Moot of namespace %s: %w", namespace, err)
-	case !moot.DeletionTimestamp.IsZero():
-		return "", nil
 	case moot.Status.DoorAddress == "":
 		return "", fmt.Errorf("namespace %s: %w", namespace, ErrDoorStarting)
 	}
 	return moot.Status.DoorAddress, nil
 }
 
-// Moots implements Doors: the address of each live Moot's door, by namespace. A Moot that is
-// being deleted is left out, and one whose door has no address yet is listed with "".
+// Moots implements Doors: the address of each Moot's door, by namespace. One whose door has no
+// address yet is listed with "".
 func (d *k8sDoors) Moots(ctx context.Context) (map[string]string, error) {
 	var moots kubemootv1alpha1.MootList
 	if err := d.reader.List(ctx, &moots); err != nil {
@@ -65,7 +66,7 @@ func (d *k8sDoors) Moots(ctx context.Context) (map[string]string, error) {
 	out := map[string]string{}
 	for i := range moots.Items {
 		m := &moots.Items[i]
-		if m.Name == mootName && m.DeletionTimestamp.IsZero() {
+		if m.Name == mootName {
 			out[m.Namespace] = m.Status.DoorAddress
 		}
 	}

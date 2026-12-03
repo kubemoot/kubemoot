@@ -38,11 +38,8 @@ export function capacityLabel(condition: Condition): string {
 	return CAPACITY_LABELS[condition.status] ?? 'Unknown';
 }
 
-/** The Crew condition that says which door serves the crew: its namespace's Moot, or its own. */
+/** The Crew condition that says which door serves the crew: its namespace's Moot. */
 export const MOOT_CONDITION = 'Moot';
-
-/** The reason a crew's Moot condition carries when its namespace has no Moot and the crew runs its own door. */
-export const NO_MOOT_REASON = 'Defaulted';
 
 /** The Moot condition of a crew, or undefined while the operator has not recorded it. */
 export function mootCondition(conditions: Condition[] | undefined): Condition | undefined {
@@ -50,13 +47,11 @@ export function mootCondition(conditions: Condition[] | undefined): Condition | 
 }
 
 /**
- * The door that serves the crew, as people read it: the namespace's Moot, or, when the namespace
- * has none, the crew's own door on the built-in defaults. Empty when the crew is not served at a
- * door (its discussion is off) or the operator has not said.
+ * The door that serves the crew, as people read it: the namespace's Moot. Empty when the crew is
+ * not served at a door (its discussion is off) or the operator has not said.
  */
 export function mootLabel(condition: Condition | undefined): string {
 	if (!condition) return '';
 	if (condition.status === 'True') return 'The namespace Moot';
-	if (condition.reason === 'Defaulted') return 'None in this namespace: the crew has its own door';
 	return '';
 }

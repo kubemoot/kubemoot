@@ -19,7 +19,7 @@ vi.mock('./scope.js', () => ({ guardNamespace: async () => null }));
 
 import { callGateway } from './gateway';
 import { resetCA } from './internal-tls';
-import { CA_FILE_ENV, GATEWAY_URL_ENV } from './mode';
+import { CA_FILE_ENV, DOOR_URL_ENV } from './mode';
 import { makeCerts } from './testing/tls-certs';
 
 const asCaller = <T>(fn: () => T) =>
@@ -50,26 +50,26 @@ afterAll(() => {
 afterEach(() => {
 	resetCA();
 	delete process.env[CA_FILE_ENV];
-	delete process.env[GATEWAY_URL_ENV];
+	delete process.env[DOOR_URL_ENV];
 	seen = [];
 });
 
 describe('the dashboard calling a gateway over https', () => {
 	it('refuses a certificate it has no CA for, and sends no token', async () => {
-		process.env[GATEWAY_URL_ENV] = base;
+		process.env[DOOR_URL_ENV] = base;
 		await expect(asCaller(() => callGateway('ns', 'pilot', '/x'))).rejects.toThrow();
 		expect(seen).toEqual([]);
 	});
 
 	it('refuses a certificate signed by a different CA than the one it is given', async () => {
-		process.env[GATEWAY_URL_ENV] = base;
+		process.env[DOOR_URL_ENV] = base;
 		process.env[CA_FILE_ENV] = join(dir, 'other-ca.crt');
 		await expect(asCaller(() => callGateway('ns', 'pilot', '/x'))).rejects.toThrow();
 		expect(seen).toEqual([]);
 	});
 
 	it('connects, with the caller token, once the CA that signed the certificate is given', async () => {
-		process.env[GATEWAY_URL_ENV] = base;
+		process.env[DOOR_URL_ENV] = base;
 		process.env[CA_FILE_ENV] = join(dir, 'gw-ca.crt');
 		const res = await asCaller(() => callGateway('ns', 'pilot', '/x'));
 		expect(res?.status).toBe(200);
@@ -77,7 +77,7 @@ describe('the dashboard calling a gateway over https', () => {
 	});
 
 	it('does not trust the CA for anything else the process connects to', async () => {
-		process.env[GATEWAY_URL_ENV] = base;
+		process.env[DOOR_URL_ENV] = base;
 		process.env[CA_FILE_ENV] = join(dir, 'gw-ca.crt');
 		await asCaller(() => callGateway('ns', 'pilot', '/x'));
 		await expect(fetch(`${base}/x`)).rejects.toThrow();
@@ -86,15 +86,15 @@ describe('the dashboard calling a gateway over https', () => {
 	it('does not need the CA file for a gateway given as http', async () => {
 		const fetchMock = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => new Response('{}'));
 		vi.stubGlobal('fetch', fetchMock);
-		process.env[GATEWAY_URL_ENV] = 'http://gw.test/{namespace}/{crew}';
+		process.env[DOOR_URL_ENV] = 'http://gw.test/{namespace}';
 		process.env[CA_FILE_ENV] = '/nonexistent/ca.crt';
 		await asCaller(() => callGateway('ns', 'pilot', '/x'));
-		expect(fetchMock.mock.calls[0][0]).toBe('http://gw.test/ns/pilot/x');
+		expect(fetchMock.mock.calls[0][0]).toBe('http://gw.test/ns/x');
 		vi.unstubAllGlobals();
 	});
 
 	it('fails before any call when the gateway is https and the named CA file is missing', async () => {
-		process.env[GATEWAY_URL_ENV] = base;
+		process.env[DOOR_URL_ENV] = base;
 		process.env[CA_FILE_ENV] = '/nonexistent/ca.crt';
 		await expect(asCaller(() => callGateway('ns', 'pilot', '/x'))).rejects.toThrow();
 		expect(seen).toEqual([]);

@@ -19,7 +19,7 @@ vi.mock('#lib/server/k8s/index.js', () => ({
 	getCrewFitnessSuite: mocks.getCrewFitnessSuite
 }));
 vi.mock('#lib/server/k8s/kubemoot-crds.js', () => ({ getCrew: mocks.getCrew, GROUP: 'kubemoot.ai', VERSION: 'v1alpha1' }));
-// A namespace with no Moot: each crew's own gateway serves it.
+// The Moot's door serves the namespace's crews.
 vi.mock('#lib/server/k8s/moot-door.js', async (original) => ({
 	...(await original<typeof import('#lib/server/k8s/moot-door.js')>()),
 	getMootDoorAddress: async () => ''

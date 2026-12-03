@@ -21,7 +21,7 @@ beforeEach(() => {
 
 describe('GET /api/namespaces', () => {
 	it('answers the crews and the Moots the person may read, never cached', async () => {
-		const dir = { crews: [{ namespace: 'a', crew: 'x', displayName: 'X' }], moots: [{ namespace: 'a', noMoot: false, canListAll: true }] };
+		const dir = { crews: [{ namespace: 'a', crew: 'x', displayName: 'X' }], moots: [{ namespace: 'a', canListAll: true }] };
 		mocks.readableDirectory.mockResolvedValue(dir);
 		const res = await call(namespacesGET, {});
 		expect(await res.json()).toEqual(dir);

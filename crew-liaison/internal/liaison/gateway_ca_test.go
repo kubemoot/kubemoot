@@ -9,15 +9,16 @@ import (
 	"github.com/kubemoot/kubemoot/operator/pkg/catransport/catest"
 )
 
-func TestTheGatewayClientUsesHTTPSAtTheCrewServiceAndTrustsOnlyTheCA(t *testing.T) {
+func TestTheGatewayClientUsesHTTPSAtTheMootDoorAndTrustsOnlyTheCA(t *testing.T) {
 	srv := httptest.NewTLSServer(http.NotFoundHandler())
 	defer srv.Close()
 	g, err := NewGatewayWithCA(catest.WriteCA(t, srv))
 	if err != nil {
 		t.Fatal(err)
 	}
+	g.WithDoors(fixedDoors{"crew-ns": "http://moot-door.crew-ns.svc.cluster.local"})
 	if got, err := g.crewURL(context.Background(), "crew-ns", "pilot"); err != nil ||
-		got != "https://pilot-discussion.crew-ns.svc/api/v1/discussions/pilot" {
+		got != "https://moot-door.crew-ns.svc.cluster.local/api/v1/discussions/pilot" {
 		t.Fatalf("base URL %q %v", got, err)
 	}
 	if code, err := catest.Get(t, g.client.Transport, srv.URL); err != nil || code != http.StatusNotFound {

@@ -8,8 +8,8 @@ import { page, setPageUrl } from '../../../../vitest-mocks/app-state.svelte';
 import MootSelector from './MootSelector.svelte';
 
 const moots: MootEntry[] = [
-	{ namespace: 'team-a', noMoot: false, canListAll: false },
-	{ namespace: 'plain', noMoot: true, canListAll: false }
+	{ namespace: 'team-a', canListAll: false },
+	{ namespace: 'plain', canListAll: false }
 ];
 const crews: CrewEntry[] = [
 	{ namespace: 'team-a', crew: 'alpha', displayName: 'Alpha' },
@@ -27,9 +27,9 @@ beforeEach(() => {
 });
 
 describe('the Moot and Crew selectors', () => {
-	it('lists each Moot by its namespace and marks a namespace that has none, with no All', () => {
+	it('lists each Moot by its namespace alone, with no All', () => {
 		const { container } = render(MootSelector, { props: { moots, crews } });
-		expect(options(container, 'moot-select').map((o) => o.textContent)).toEqual(['team-a', 'plain (no Moot)']);
+		expect(options(container, 'moot-select').map((o) => o.textContent)).toEqual(['team-a', 'plain']);
 		expect(container.textContent).not.toMatch(/All crews|All Moots/);
 	});
 
@@ -105,7 +105,7 @@ describe('the Moot and Crew selectors', () => {
 describe('the width of the selectors', () => {
 	it('sizes each menu to its longest option so a name is not cut short', () => {
 		const { container } = render(MootSelector, { props: { moots, crews } });
-		expect(select(container, 'moot-select').style.width).toBe('21ch');
+		expect(select(container, 'moot-select').style.width).toBe('12ch');
 		expect(select(container, 'crew-select').style.width).toBe('15ch');
 	});
 });
