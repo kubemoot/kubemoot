@@ -88,6 +88,6 @@ describe('crew memory page', () => {
 		render(Page);
 		const link = await screen.findByRole('link', { name: 'Export Moot' });
 		expect(link.getAttribute('href')).toContain('scope=moot');
-		expect(link.getAttribute('href')).not.toContain('crew=');
+		expect(link.getAttribute('href')).toContain('crew=homelab-pilot');
 	});
 });
