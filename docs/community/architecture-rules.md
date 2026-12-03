@@ -37,6 +37,7 @@ published prompt and committed, so the result is the same on every run.
 | `names-no-homelab` | What every install ships names no homelab or host | the repository's neutral-names check |
 | `surface-no-silent-removal` | No route, MCP tool, CRD field or chart value leaves the inventory without a recorded decision | inventory diff, pull request base |
 | `tests-no-silent-removal` | No test is deleted, and no test case removed from a file that stays, without a recorded decision | pull request diff |
+| `tests-are-annotated` | No Java test class holds a void method that looks like a test (an underscore in its name, or a name starting `test` or `should`) and has no `@Test`, `@ParameterizedTest`, `@RepeatedTest` or `@TestFactory`, because JUnit never runs it | source scan of the Java test sources |
 | `moot-healthy-after-deploy` | After every deploy reconciles, every Moot reports Ready, Store and Bus True, its store Deployment is available, and its store Service has a ready endpoint | runtime: reads the cluster in the Integration Test workflow |
 
 ## Runtime rules
