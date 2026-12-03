@@ -71,13 +71,13 @@ export const PAGE_DEFINITIONS = {
 	},
 	'/moot': {
 		title: 'Moot',
-		term: "A Moot is a namespace's one door: it sets who may ask and where conversations are kept.",
-		purpose: 'See the Moot of each namespace you may read: its door address, its crews and whether it is ready.',
-		notes: ['A namespace with crews and no Moot runs on built-in defaults and is listed as having no Moot.']
+		term: "A Moot is a project's one door: it sets who may ask and where conversations are kept. It owns one namespace.",
+		purpose: 'See the Moots whose namespace you may read crews in: their door address, crews and whether each is ready.',
+		notes: ['Deleting a Moot deletes its crews, its data and the namespace it owns.']
 	},
 	'/moot/[name]': {
 		title: 'Moot',
-		term: "A Moot is a namespace's one door: it sets who may ask and where conversations are kept.",
+		term: "A Moot is a project's one door: it sets who may ask and where conversations are kept. It owns one namespace.",
 		purpose: "Read this Moot's door address, crews and conditions, and its YAML."
 	},
 	'/crews': {

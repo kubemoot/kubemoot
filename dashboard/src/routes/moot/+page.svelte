@@ -29,8 +29,8 @@
 	onMount(() => void load());
 
 	const ABSENT: Record<string, string> = {
-		denied: 'Your account may not read the Moot of this namespace. Ask the cluster administrator to let you get it.',
-		error: 'The Moot of this namespace could not be read just now.'
+		denied: 'Your account may not list Moots. Ask the cluster administrator to let you list them in the reports API.',
+		error: 'No Moot owns this namespace yet, or the Moots could not be listed just now.'
 	};
 </script>
 
@@ -48,10 +48,11 @@
 {:else}
 	<div class="moot-grid">
 		{#each rows as row (row.namespace)}
-			<section class="moot-card" class:chosen={$selectedScope?.namespace === row.namespace} aria-label="Moot of {row.namespace}">
+			<section class="moot-card" class:chosen={$selectedScope?.namespace === row.namespace} aria-label="Moot {row.name}">
 				<h2 class="ns">
-					{#if row.state === 'found'}<a href="{resolve('/moot/[name]', { name: 'moot' })}?namespace={encodeURIComponent(row.namespace)}">{row.namespace}</a>{:else}{row.namespace}{/if}
+					{#if row.state === 'found'}<a href="{resolve('/moot/[name]', { name: row.name })}">{row.name}</a>{:else}{row.name}{/if}
 				</h2>
+				{#if row.name !== row.namespace}<p class="namespace">Namespace <span class="mono">{row.namespace}</span></p>{/if}
 				{#if row.state === 'found'}
 					<dl>
 						<dt>Door</dt>
@@ -95,6 +96,7 @@
 		background: var(--color-bg-secondary); border: 1px solid var(--color-border); border-radius: 0.5rem; min-width: 0;
 	}
 	.moot-card.chosen { border-color: var(--color-primary); }
+	.namespace { margin: 0; font-size: 0.8rem; color: var(--color-text-muted); }
 	.ns { margin: 0; font-family: var(--font-mono); font-size: 1.05rem; color: var(--color-primary); overflow-wrap: anywhere; }
 	dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 0.2rem 0.75rem; font-size: 0.85rem; }
 	dt { color: var(--color-text-muted); }
