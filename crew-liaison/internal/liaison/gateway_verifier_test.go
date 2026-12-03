@@ -37,7 +37,7 @@ func gatewayCluster(t *testing.T, objs ...client.Object) client.Reader {
 }
 
 func mootObject() *kubemootv1alpha1.Moot {
-	return &kubemootv1alpha1.Moot{ObjectMeta: metav1.ObjectMeta{Namespace: gwNS, Name: mootName, UID: mootUID}}
+	return &kubemootv1alpha1.Moot{ObjectMeta: metav1.ObjectMeta{Name: mootName, UID: mootUID}, Status: kubemootv1alpha1.MootStatus{Namespace: gwNS}}
 }
 
 func serviceAccount(name string, owners []metav1.OwnerReference) *corev1.ServiceAccount {
@@ -55,6 +55,8 @@ func TestOnlyTheServiceAccountTheOperatorMadeForTheMootIsItsDoor(t *testing.T) {
 		"owned by a crew":                   {[]client.Object{mootObject(), serviceAccount(gwSA, ownedBy("Crew", "guide", mootUID))}, false},
 		"owned by a Moot that was replaced": {[]client.Object{mootObject(), serviceAccount(gwSA, ownedBy("Moot", mootName, "old-uid"))}, false},
 		"the Moot does not exist":           {[]client.Object{serviceAccount(gwSA, made)}, false},
+		"the Moot owns another namespace": {[]client.Object{&kubemootv1alpha1.Moot{ObjectMeta: metav1.ObjectMeta{Name: mootName, UID: mootUID},
+			Status: kubemootv1alpha1.MootStatus{Namespace: "elsewhere"}}, serviceAccount(gwSA, made)}, false},
 		"the ServiceAccount does not exist": {[]client.Object{mootObject()}, false},
 		"owner is not a controller kind": {[]client.Object{mootObject(), serviceAccount(gwSA, []metav1.OwnerReference{{
 			APIVersion: "v1", Kind: "ConfigMap", Name: mootName, UID: mootUID, Controller: ptr.To(true)}})}, false},

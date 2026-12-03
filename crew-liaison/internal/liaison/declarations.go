@@ -24,8 +24,9 @@ func NewDeclarations(reader client.Reader) accounts.Declarations {
 	return &mootDeclarations{reader: reader}
 }
 
-// MootKey is how the accounts package names a Moot: "namespace/moot".
-func MootKey(namespace string) string { return namespace + "/" + mootName }
+// MootKey is how the accounts package names a namespace's Moot: "namespace/moot". A namespace has one Moot,
+// so the namespace alone identifies it.
+func MootKey(namespace string) string { return namespace + "/" + mootKeyName }
 
 // All implements accounts.Declarations: one entry per distinct service a name is declared for
 // (its endpoints and token hosts), each with the Moots that declare it that way. Which entry
@@ -35,12 +36,12 @@ func (d *mootDeclarations) All(ctx context.Context) ([]accounts.Declaration, err
 	if err := d.reader.List(ctx, &moots); err != nil {
 		return nil, fmt.Errorf("listing Moots: %w", err)
 	}
-	sort.Slice(moots.Items, func(i, j int) bool { return moots.Items[i].Namespace < moots.Items[j].Namespace })
+	sort.Slice(moots.Items, func(i, j int) bool { return moots.Items[i].Status.Namespace < moots.Items[j].Status.Namespace })
 	byVariant := map[string]*accounts.Declaration{}
 	var order []string
 	for i := range moots.Items {
 		m := &moots.Items[i]
-		if m.Name != mootName || !m.DeletionTimestamp.IsZero() || m.Spec.Door == nil {
+		if m.Status.Namespace == "" || !m.DeletionTimestamp.IsZero() || m.Spec.Door == nil {
 			continue
 		}
 		for _, a := range m.Spec.Door.ConnectedAccounts {
@@ -52,7 +53,7 @@ func (d *mootDeclarations) All(ctx context.Context) ([]accounts.Declaration, err
 				byVariant[key] = decl
 				order = append(order, key)
 			}
-			decl.Crews = append(decl.Crews, MootKey(m.Namespace))
+			decl.Crews = append(decl.Crews, MootKey(m.Status.Namespace))
 		}
 	}
 	out := make([]accounts.Declaration, 0, len(order))

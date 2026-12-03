@@ -32,6 +32,15 @@ func (f fixedDoors) Address(_ context.Context, ns string) (string, error) {
 	return "", ErrNoMoot
 }
 func (f fixedDoors) Moots(context.Context) (map[string]string, error) { return f, nil }
+func (f fixedDoors) Name(_ context.Context, ns string) (string, error) {
+	if _, ok := f[ns]; ok {
+		return mootName, nil
+	}
+	return "", ErrNoMoot
+}
+
+// mootName is the name the tests give a Moot whose own name does not matter.
+const mootName = "moot"
 
 // fakeMootDoor imitates a Moot's door: it lists crews and conversations and takes asks that name
 // a crew, and remembers what each request carried.
@@ -245,8 +254,8 @@ func TestATamperedDoorAddressNeverReceivesACredential(t *testing.T) {
 
 func mootNamed(ns, address string) *kubemootv1alpha1.Moot {
 	return &kubemootv1alpha1.Moot{
-		ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: mootName},
-		Status:     kubemootv1alpha1.MootStatus{DoorAddress: address},
+		ObjectMeta: metav1.ObjectMeta{Name: ns},
+		Status:     kubemootv1alpha1.MootStatus{Namespace: ns, DoorAddress: address},
 	}
 }
 
@@ -313,8 +322,8 @@ func TestListerShowsCrewsFromTheMootsDoorOnly(t *testing.T) {
 	for _, cr := range listing.Crews {
 		got[cr.Namespace+"/"+cr.Name] = cr
 	}
-	if len(got) != 2 || got["m/alpha"].Moot != mootName || got["m/alpha"].Description != "the first" ||
-		got["m/beta"].Moot != mootName {
+	if len(got) != 2 || got["m/alpha"].Moot != "m" || got["m/alpha"].Description != "the first" ||
+		got["m/beta"].Moot != "m" {
 		t.Fatalf("%+v", got)
 	}
 	if _, ok := got["m/hidden"]; ok {
@@ -444,5 +453,30 @@ func TestOneDoorThatIsDownDelaysNoOther(t *testing.T) {
 	listing, err := NewLister(c, doors, doorGateway(doors)).List(ctx, "")
 	if err != nil || len(listing.Crews) != 2 || len(listing.Unavailable) != 1 || !strings.HasPrefix(listing.Unavailable[0], "b: ") {
 		t.Fatalf("%+v %v", listing, err)
+	}
+}
+
+// A Moot is named for the project and owns the namespace its status names: the lookups follow the status.
+func TestDoorsFindTheMootByTheNamespaceItsStatusNamesNotByItsName(t *testing.T) {
+	pilot := &kubemootv1alpha1.Moot{ObjectMeta: metav1.ObjectMeta{Name: "pilot"},
+		Status: kubemootv1alpha1.MootStatus{Namespace: "moot-pilot", DoorAddress: plainDoor}}
+	refused := &kubemootv1alpha1.Moot{ObjectMeta: metav1.ObjectMeta{Name: "moot-other"}}
+	doors := NewDoors(clusterWith(t, pilot, refused))
+	ctx := context.Background()
+	if got, err := doors.Address(ctx, "moot-pilot"); err != nil || got != plainDoor {
+		t.Fatalf("%q %v", got, err)
+	}
+	if got, err := doors.Name(ctx, "moot-pilot"); err != nil || got != "pilot" {
+		t.Fatalf("name %q %v", got, err)
+	}
+	if _, err := doors.Name(ctx, "pilot"); !errors.Is(err, ErrNoMoot) {
+		t.Fatalf("a namespace named like a Moot it does not own has no Moot: %v", err)
+	}
+	if _, err := doors.Name(ctx, "moot-other"); !errors.Is(err, ErrNoMoot) {
+		t.Fatalf("a Moot with no namespace owns none: %v", err)
+	}
+	all, err := doors.Moots(ctx)
+	if err != nil || len(all) != 1 || all["moot-pilot"] != plainDoor {
+		t.Fatalf("%v %v", all, err)
 	}
 }
