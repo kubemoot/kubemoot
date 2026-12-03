@@ -5,9 +5,9 @@
 # NATS and the reference Dex, applies a Moot whose door verifies Dex's ID tokens
 # (spec.door.access.oidc) with three crews behind it, signs alice and bob in by the password grant,
 # and asserts who the door lets in and what each person can see of the other's conversation, also
-# across two crews of the one Moot. It also applies a namespace with no Moot, whose crew runs its own
-# door on the built-in defaults and must refuse a caller with no verified identity, and a Moot with
-# allowAnonymous, which accepts one.
+# across two crews of the one Moot. It also applies a namespace with a crew and no Moot, where the
+# operator makes the default Moot, whose door must refuse a caller with no verified identity, and a
+# declared Moot with allowAnonymous, which accepts one.
 #
 # The crews have no agents and no model: every assertion is decided at the door and in the bus
 # record the door writes, before any agent could answer. Nothing real is called and the run
@@ -366,8 +366,8 @@ pass "(i) alice's one conversation lists the two crews that answered it"
 if [ -z "$(moot_list "$bob_tok")" ]; then pass "(i) bob's list across the Moot never holds alice's conversation"; else
   fail "(i) bob's list across the Moot never holds alice's conversation" "listed: $(cat "$work/body")"; fi
 
-# --- (f) no Moot: a crew runs its own door on the defaults; a Moot may allow anonymous ----------
-step "(f) a namespace with no Moot refuses a caller with no verified identity"
+# --- (f) the default Moot: made for a crew with no Moot; a declared Moot may allow anonymous ----
+step "(f) the default Moot refuses a caller with no verified identity"
 NOMOOT_NS="$NS-nomoot"
 ANON_NS="$NS-anon"
 DEFAULT_CREW=default-test
@@ -384,7 +384,7 @@ metadata:
   name: $DEFAULT_CREW
   namespace: $NOMOOT_NS
 spec:
-  description: "Identity test crew: no Moot, so the built-in defaults: identity required."
+  description: "Identity test crew: no Moot declared, so the operator makes one with identity required."
   discussion:
     enabled: true
 ---
@@ -413,13 +413,13 @@ spec:
   discussion:
     enabled: true
 MANIFESTS
-wait_until "the discussion gateway of $DEFAULT_CREW" 300 \
-  kubectl -n "$NOMOOT_NS" wait --for=condition=Available "deployment/${DEFAULT_CREW}-discussion" --timeout=10s
+wait_until "the door of the default Moot of $NOMOOT_NS" 300 \
+  kubectl -n "$NOMOOT_NS" wait --for=condition=Available "deployment/moot-door" --timeout=10s
 wait_until "the door of $ANON_NS" 300 \
   kubectl -n "$ANON_NS" wait --for=condition=Available "deployment/moot-door" --timeout=10s
 DEFAULT_PORT=18444
 ANON_PORT=18445
-forward "$NOMOOT_NS" "${DEFAULT_CREW}-discussion" "$DEFAULT_PORT" 443
+forward "$NOMOOT_NS" moot-door "$DEFAULT_PORT" 443
 forward "$ANON_NS" moot-door "$ANON_PORT" 443
 status_of() { # NAMESPACE SERVICE CREW PORT TOKEN METHOD: the HTTP status of one call to that crew's discussion route
   local host="${2}.${1}.svc"
@@ -432,14 +432,14 @@ status_of() { # NAMESPACE SERVICE CREW PORT TOKEN METHOD: the HTTP status of one
 healthy() { # NAMESPACE SERVICE PORT
   curl -s --cacert "$work/install-ca.crt" --resolve "${2}.${1}.svc:$3:127.0.0.1" "https://${2}.${1}.svc:$3/health"
 }
-wait_until "the port-forward to $DEFAULT_CREW" 60 healthy "$NOMOOT_NS" "${DEFAULT_CREW}-discussion" "$DEFAULT_PORT"
+wait_until "the port-forward to the door of $NOMOOT_NS" 60 healthy "$NOMOOT_NS" moot-door "$DEFAULT_PORT"
 wait_until "the port-forward to the door of $ANON_NS" 60 healthy "$ANON_NS" moot-door "$ANON_PORT"
-expect "(f) a question with no token is refused with no Moot" 401 \
-  "$(status_of "$NOMOOT_NS" "${DEFAULT_CREW}-discussion" "$DEFAULT_CREW" "$DEFAULT_PORT" "" POST)"
-expect "(f) listing with no token is refused with no Moot" 401 \
-  "$(status_of "$NOMOOT_NS" "${DEFAULT_CREW}-discussion" "$DEFAULT_CREW" "$DEFAULT_PORT" "" GET)"
-expect "(f) an ID token the crew's own door does not verify is refused with no Moot" 401 \
-  "$(status_of "$NOMOOT_NS" "${DEFAULT_CREW}-discussion" "$DEFAULT_CREW" "$DEFAULT_PORT" "$(token_of alice)" POST)"
+expect "(f) a question with no token is refused by the default Moot" 401 \
+  "$(status_of "$NOMOOT_NS" moot-door "$DEFAULT_CREW" "$DEFAULT_PORT" "" POST)"
+expect "(f) listing with no token is refused by the default Moot" 401 \
+  "$(status_of "$NOMOOT_NS" moot-door "$DEFAULT_CREW" "$DEFAULT_PORT" "" GET)"
+expect "(f) an ID token the default Moot's door does not verify is refused by the default Moot" 401 \
+  "$(status_of "$NOMOOT_NS" moot-door "$DEFAULT_CREW" "$DEFAULT_PORT" "$(token_of alice)" POST)"
 expect "(f) a question with no token is accepted only because the Moot sets allowAnonymous" 200 \
   "$(status_of "$ANON_NS" moot-door "$ANON_CREW" "$ANON_PORT" "" POST)"
 condition_of() { # NAMESPACE KIND NAME TYPE FIELD: one field of a condition
@@ -449,7 +449,7 @@ reported() { [ -n "$(condition_of "$ANON_NS" moot moot Authentication reason)" ]
 wait_until "the conditions" 60 reported
 expect "(f) the Moot with allowAnonymous reports anonymous" "False Anonymous" \
   "$(condition_of "$ANON_NS" moot moot Authentication status) $(condition_of "$ANON_NS" moot moot Authentication reason)"
-expect "(f) the crew with no Moot reports the defaults" "False Defaulted" \
+expect "(f) the crew reports the Moot the operator made" "True InMoot" \
   "$(condition_of "$NOMOOT_NS" crew "$DEFAULT_CREW" Moot status) $(condition_of "$NOMOOT_NS" crew "$DEFAULT_CREW" Moot reason)"
 expect "(f) the Moot reports its door address" "http://moot-door.${NS}.svc.cluster.local" \
   "$(kubectl -n "$NS" get moot moot -o jsonpath='{.status.doorAddress}')"
