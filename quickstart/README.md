@@ -7,7 +7,7 @@ footprint that still holds a real consensus discussion:
 | Step | What | Why |
 |---|---|---|
 | 1 | NATS with JetStream (release `nats`, namespace `nats`) | every discussion is carried over NATS; the operator bootstraps its streams |
-| 2 | Ollama on CPU | the quickstart engine: familiar, and it runs anywhere. An installation on accelerators prefers vLLM (see the installation guide) |
+| 2 | Ollama on CPU, and the CloudNativePG operator | Ollama is the quickstart engine: familiar, and it runs anywhere. CloudNativePG runs the vector store (a Cluster with pgvector, `kubemootConfig.vectorStore.cloudNativePG` in `operator-values.yaml`); it needs Kubernetes 1.35 or later, because the extension is mounted as an image volume. An installation on accelerators prefers vLLM over Ollama (see the installation guide) |
 | 3 | The operator Helm chart with `operator-values.yaml`, which also declares a `ModelServer` for that Ollama and one model, `qwen2.5:1.5b`, in the cluster's model catalog | the dashboard is on with no route (the script prints the `kubectl port-forward` that opens it); admission webhooks, Grafana dashboards, the internal MCP servers, the NATS MCP server and the verify runner are off. The `ModelServer` is the endpoint the scheduler binds agents to at inference time |
 | 4 | The operator marks the `ModelServer` ready and downloads the model onto it | the model is a catalog entry, not part of the crew; the script waits for the download |
 | 5 | The `hello` crew: a coordinator, one Tooler, six `PromptModule`s, and no `Model`s | the smallest crew that deliberates; prompts are ADL rules you can `kubectl apply`. Its agents are scheduled from the catalog |
@@ -17,7 +17,7 @@ footprint that still holds a real consensus discussion:
 
 ```bash
 git checkout "$(git describe --tags --abbrev=0 --match 'operator-chart-v[0-9]*' --exclude '*-rc.*')"
-kind create cluster --name kubemoot     # or any cluster your kubectl points at
+kind create cluster --name kubemoot --image kindest/node:v1.35.8   # or any cluster at Kubernetes 1.35 or later
 ./quickstart/quickstart.sh
 ```
 

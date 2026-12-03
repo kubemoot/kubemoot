@@ -782,6 +782,7 @@ Declares an embedding model for RAGSource indexing. Not consumed by chat agents;
 | `dimensions` | int32 | 768 | Vector dimension size. A server that reports a different size for the model is not bound. |
 | `serverRef` | string | (none) | Name of the ModelServer CR to pin the model to. Leave it out and the cluster's catalog supplies a server (see Binding below). |
 | `batchSize` | int32 | 8 | Max texts per embedding request; the indexer splits larger inputs into requests of this size |
+| `source` | ModelSource | (none) | Where the weights come from: an Ollama tag, or a Hugging Face repository pinned to a commit (the same form as a Model's `source`). Declaring it puts the exact weights in `status.identity`, so an index is rebuilt when they change |
 
 ### Status
 
@@ -794,6 +795,8 @@ Declares an embedding model for RAGSource indexing. Not consumed by chat agents;
 | `endpoint` | Embedding API endpoint (from the bound server). RAGSource indexers, query services and the MCP gateway tool index read this, not the spec. |
 | `conditions` | `Ready`, and `Bound`: `True` with the server named, or `False` with reason `NoServer` naming the model and what the cluster owner can add |
 | `modelInfo` | Dimensions, max input tokens, family |
+| `identity` | What serves the model now: `sourceKind`, `repo`, `revision`, `digest` (the server's checksum of the weights, Ollama), `quantization`, `format`. A RAGSource index records it and is rebuilt when it changes |
+| `fingerprint` | `id` and `probeSet` of the measurement of how the model embeds a fixed set of probe texts. The vectors are in the `kubemoot_fingerprints` table of the namespace's schema in the vector store. Measured when the model binds, when its server or identity changes, and when a RAGSource asks; compared by cosine similarity (at least 0.9999 per probe is the same model), so the same weights on another accelerator keep the id. Condition `Fingerprinted` says whether it is measured (`NoVectorStore` when there is no store to keep it in) |
 
 ### Binding
 
@@ -1123,3 +1126,27 @@ To move a cluster:
 - [Scheduler](../../architecture/scheduler/) - Filter / score / bind algorithm and CrewSchedulingPolicy reference
 - [Agent CRD](agent.md) - Agent CRD spec
 - [KubemootConfig Guide](kubemootconfig-guide.md) - Image versioning and operator config
+
+## RerankModel
+
+Declares a cross-encoder a RAGSource may rerank its candidates with (`spec.rerank.modelRef`). It is served through a ModelServer like an EmbeddingModel, and shaped like one.
+
+### Spec
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `model` | string | (required) | The reranker's name on the server, for example `BAAI/bge-reranker-v2-m3` |
+| `serverRef` | string | (none) | Name of the ModelServer to pin the model to. Leave it out and the operator binds it to the first ready vLLM ModelServer, by name, that serves the model |
+| `source` | ModelSource | (none) | Where the weights come from, as for an EmbeddingModel; recorded in `status.identity` |
+| `protocol` | `vllm` or `tei` | by server | The rerank interface the server answers in: `vllm` for a vLLM server (`POST /v1/rerank`, answered with `results[].relevance_score`), `tei` for Hugging Face Text Embeddings Inference (`POST /rerank`, answered with `[{index, score}]`). Left out, a vLLM ModelServer means `vllm` and any other `tei` |
+
+### Status
+
+| Field | Description |
+|-------|-------------|
+| `state`, `ready` | `Pending` until a server serves the model, then `Available` |
+| `boundServer`, `endpoint`, `protocol` | The server, the model's base URL and the protocol the query service speaks to it |
+| `identity` | What serves the model, from `spec.source` |
+| `conditions` | `Ready` |
+
+A reranker leaves no vectors behind, so it has no fingerprint and a change of it rebuilds no index. It does not download models: a vLLM server serves the models it was started with. See [Reranking](../ragsource-guide/#reranking).

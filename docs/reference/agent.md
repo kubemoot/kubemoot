@@ -113,6 +113,17 @@ Read is enforced through the agent's tool list. NATS does not enforce read or wr
 
 The `NoWorkspaceServer` check recognizes only an MCPServer that selects the image with `spec.kubemootImage`; a server that names its image directly or an external endpoint is not counted. In a KubemootConfig `workspace.defaultAccess`, omit the field to leave agents implicit; an empty string is refused.
 
+### Retrieval mode per agent
+
+An agent gets reference text in one of two modes, and the spec declares which, per source:
+
+| Mode | Declare it with | What happens |
+|---|---|---|
+| **Up front** | the RAGSource in `spec.ragSources` | Before every model call the runtime calls the source's search tool with the question and puts the top passages in the system prompt |
+| **On demand** | the source's `<source>_search` in `spec.enabledTools` | The model calls the tool when it decides to; nothing is added to the prompt |
+
+Both modes call the same MCP tool, so one contract covers them: [the retrieval contract](../retrieval-contract/), served by Kubemoot's query services and by any external engine (`spec.engine.external` on the RAGSource). Naming a source in both places searches it up front and also offers the tool. The mode is an Agent's declaration, never the RAGSource's: two agents of one crew may use one source in different modes.
+
 ### `spec.ragSources[]`
 Optional. RAGSource references the runtime searches up front: before every model call it queries each listed source with the question and puts the top results in the system prompt.
 
@@ -127,7 +138,7 @@ To get reference text on demand instead, leave the source out of `ragSources` an
 
 #### ragSources threshold
 
-`threshold` is the relevance floor for one source. The query service scores each chunk by cosine similarity to the question (1 is identical) and drops every chunk below the floor, so a source can return fewer than `topK` chunks or none. Written as a string, like `spec.temperature`, because Kubernetes API types avoid floating-point fields; the CRD refuses a value outside 0 to 1. The operator passes it to the runtime as `KUBEMOOT_RAG_SOURCES_<n>__THRESHOLD`, and the runtime sends it in the `/query` body as `threshold`. Both query services (Go and Python) apply it the same way: `score >= threshold`, and `"0"` is a floor like any other.
+`threshold` is the relevance floor for one source. The query service scores each chunk by cosine similarity to the question (1 is identical) and drops every chunk below the floor, so a source can return fewer than `topK` chunks or none. Written as a string, like `spec.temperature`, because Kubernetes API types avoid floating-point fields; the CRD refuses a value outside 0 to 1. The operator passes it to the runtime as `KUBEMOOT_RAG_SOURCES_<n>__THRESHOLD`, and the runtime sends it as the `threshold` argument of the search tool. Both query services (Go and Python) apply it the same way: `score >= threshold`, and `"0"` is a floor like any other.
 
 Unset, nothing is sent and the agent receives its full `topK` however weakly the chunks match. When a floor leaves no chunk from any source, the prompt carries one line, "No documentation matched the question.", in place of the retrieved context. A source that fails to answer is not reported that way: a failure adds nothing to the prompt. The runtime logs each chunk's score at debug, which is the record to choose a floor from.
 

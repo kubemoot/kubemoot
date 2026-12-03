@@ -1,12 +1,12 @@
 ---
 title: "RAGSource Guide"
-description: "RAGSource manages a retrieval knowledge source end to end: cloning documents, chunking, embedding through a model server, storing in pgvector, and verifying the index."
+description: "RAGSource manages a retrieval knowledge source end to end: cloning documents, chunking, embedding through a model server, storing in the installation's pgvector store, and verifying the index. It can also serve a source from an engine you run."
 weight: 4
 ---
 
 ## Overview
 
-RAGSource is a Kubemoot CRD that manages the complete lifecycle of Retrieval-Augmented Generation knowledge sources. It automates: cloning source documents, chunking, embedding through a model server, storing vectors in pgvector, deploying a query service, and continuously verifying data integrity.
+RAGSource is a Kubemoot CRD that manages the complete lifecycle of Retrieval-Augmented Generation knowledge sources. It automates: cloning source documents, chunking, embedding through a model server, storing vectors in the installation's pgvector store, deploying a query service, and continuously verifying data integrity.
 
 The operator follows the Kubernetes reconciler contract: compare desired state (the RAGSource spec) against observed state (what's actually in the vector store), and reconcile the difference.
 
@@ -19,7 +19,7 @@ RAGSource CR
     │       ├── Clone git repo / fetch documents
     │       ├── Chunk documents (TokenTextSplitter)
     │       ├── Generate embeddings (model server, /v1/embeddings)
-    │       └── Store vectors in pgvector (Spring AI schema: data_{collection})
+    │       └── Store vectors in the namespace's schema of the installation's pgvector store (table data_{collection})
     │
     ├─── Query Service (Python/FastAPI, or Go: see Query service engines)
     │       ├── Deployment + Service (auto-deployed)
@@ -41,6 +41,36 @@ RAGSource CR
 
 All image versions are managed centrally via the KubemootConfig singleton - never hardcode image tags.
 
+## The vector store
+
+The vector store is an installation setting, never a crew choice. A RAGSource names no database, no
+credentials and no collection. The installation has one PostgreSQL with the pgvector extension
+(KubemootConfig `spec.vectorStore`, see the [KubemootConfig guide](../kubemootconfig-guide/#vector-store)); you
+bring it, or let the operator chart run it as a CloudNativePG Cluster. Only that store is supported: no other
+vector database is, and the RAGSource has no field to choose one.
+
+The operator gives every namespace that has a RAGSource its own corner of the store:
+
+- **A schema and a role.** The schema is named `kubemoot_<namespace>` (hyphens become underscores) and the role
+  of the same name owns it and nothing else. The role cannot read another namespace's schema, create objects in
+  `public`, or log in as anyone else. The operator holds the administrator login; a crew namespace never sees it.
+- **A Secret.** `kubemoot-vectorstore` in the namespace holds the role's login (`username`, `password`) and where to
+  reach its schema (`host`, `port`, `database`, `schema`, `sslmode`). Indexer Jobs and query services read that
+  Secret and nothing else.
+- **A collection per RAGSource.** The operator names it from the RAGSource's name (hyphens become underscores) and
+  sizes it from its EmbeddingModel. The table is `data_<collection>` in the namespace's schema. A RAGSource waits
+  in `Pending` while the installation has no vector store, and says so in `status.message`.
+
+**Cleanup.** When the last RAGSource of a namespace is deleted (a gateway's tool index counts), the operator drops
+the namespace's schema and role and deletes the Secret. A finalizer on the Secret holds it until the schema is
+dropped, so the same happens when the whole namespace is deleted; a namespace that waits on a store it cannot reach
+stays `Terminating` until the store answers. While other RAGSources of the namespace remain, a deleted
+RAGSource's table stays; the schema goes with the last one. A namespace created again under an old name starts
+empty.
+
+A RAGSource indexed before the installation had a store of its own was written to a store the RAGSource named
+itself. It is rebuilt in the namespace's schema, and the old collection is not touched.
+
 ## Static RAGSource Declarations
 
 Static RAGSources are declared in Helm charts and deployed via GitOps. They define permanent knowledge bases that agents can query.
@@ -56,35 +86,30 @@ ragSources:
     - name: kubectl-reference
       gitUrl: https://github.com/kubernetes/website
       branch: main
-      collection: kubectl_reference
       paths:
         - "content/en/docs/reference/kubectl"
 
     - name: helm-reference
       gitUrl: https://github.com/helm/helm-www
       branch: main
-      collection: helm_reference
       paths:
         - "docs"
 
     - name: talos-reference
       gitUrl: https://github.com/siderolabs/talos
       branch: main
-      collection: talos_reference
       paths:
         - "website/content"
 
     - name: prometheus-reference
       gitUrl: https://github.com/prometheus/docs
       branch: main
-      collection: prometheus_reference
       paths:
         - "docs"
 
     - name: proxmox-reference
       gitUrl: https://github.com/proxmox/pve-docs
       branch: master
-      collection: proxmox_reference
       paths:
         - "."
 ```
@@ -106,16 +131,11 @@ spec:
       paths:
         - "content/en/docs/reference/kubectl"
   embeddingModelRef: nomic-embed
-  vectorStore:
-    type: pgvector
-    endpoint: pgvector.pgvector:5432/vectors
-    collection: kubectl_reference
-    secretRef: pgvector-credentials
 ```
 
 ### Key Rules for Static Declarations
 
-- **Collection names must use underscores**, not hyphens. They become PostgreSQL table names (`data_{collection}`), and hyphens are invalid SQL identifiers.
+- **A RAGSource names no store and no collection.** The operator names the collection from the RAGSource and keeps it in the namespace's schema of the installation's vector store.
 - **Never use glob patterns** (`/**`) in `spec.source.git.paths` - the indexer resolves them as literal directory paths. Use plain directory paths; file matching within directories is handled by `includePatterns`.
 - **Always verify repo structure** before configuring paths. For example, `helm/helm-www` has docs at `/docs/` (Docusaurus), NOT `/content/en/docs`.
 
@@ -201,6 +221,83 @@ the old one.
 A RAGSource indexed before the status carried `index` is recorded as produced by the
 embedding model it uses now.
 
+### The embedding follows its model
+
+A model name alone does not say what produced the vectors: new weights under the same name, another
+quantization, or another engine serving it make vectors that cannot be compared with the old ones. The operator
+therefore records two more things, and rebuilds when either changes.
+
+- **Identity** (`EmbeddingModel.status.identity`, copied into `status.index.identity`): where the weights come
+  from and, where the server says, which exact weights they are. You declare the source in
+  `EmbeddingModel.spec.source` (an Ollama tag, or a Hugging Face repository pinned to a commit, the same form as a
+  Model's), and the operator adds what the server reports: Ollama's digest, quantization and format. A field one
+  side does not know is not a difference.
+- **Fingerprint** (`status.fingerprint`, copied into `status.index.fingerprint`): how the model embeds a fixed set
+  of probe texts, measured through the live endpoint, so it works on any engine, including a hosted API that
+  reports no checksum. The vectors of the probes are kept in the `kubemoot_fingerprints` table of the
+  namespace's schema, and the status carries only their id and the version of the probe set. The same weights give
+  slightly different floats on another accelerator, batch size or kernel, so two measurements are compared by
+  cosine similarity, probe by probe, and are the same model when every probe is at least 0.9999 alike; the
+  scheduler may move a model between accelerators without any rebuild. A measurement that is as alike as that
+  keeps the id; a model that embeds differently gets a new one.
+
+A new identity or a new fingerprint id is a changed producer, so the rebuild above starts.
+
+The probes run when the state says they should, never on a timer: when an EmbeddingModel binds, when its server's
+status changes (a restart, a rebind, a changed catalog), when its identity changes, and when a RAGSource asks
+for another measurement. An index build checks the model before its Job starts (a model that no longer embeds as
+it did when it was measured holds the build, and the EmbeddingModel is measured again) and after it ends (a Job
+whose model changed while it ran is discarded, because its vectors are of two models). The Go query service
+embeds the probe texts again when it starts and whenever its registry changes, and a source whose live model no
+longer matches its index is not ready, so a question is never compared with vectors of another model. The
+`kubemoot_embedding_fingerprint_probes_total` metric counts the probes by result.
+
+An EmbeddingModel with no store to keep its fingerprint in has an identity and no fingerprint
+(`Fingerprinted` is `False`, reason `NoVectorStore`); its indexes are then guarded by the identity alone.
+
+## Reranking
+
+A RAGSource may have its candidates ordered by a cross-encoder before the best are returned:
+
+```yaml
+spec:
+  rerank:
+    modelRef: bge-reranker   # a RerankModel
+    candidates: 20           # fetched from the vector store for the reranker to order
+```
+
+A [RerankModel](../models/#rerankmodel) is served through a ModelServer, like an EmbeddingModel. The Go query
+service fetches `candidates` passages (or the query's `top_k` if that is more), sends them to the reranker and
+returns the best `top_k` in the reranker's order. The passage's `score` is then the reranker's score, and the vector
+search's stays beside it as `vector_score`; `threshold` applies to the vector search. A reranker that fails answers
+the query `502`, like an embedding server that fails.
+
+Only the Go query service reranks. With the Python engine (kept for one more release) the RAGSource is served in
+vector order and says so in the `RerankUnsupported` condition. A RAGSource whose RerankModel is not found or not
+ready is served in vector order too, and `RerankReady` says why. Choosing a default reranker and measuring what it
+gains are not part of this feature.
+
+## Serving a RAGSource from your own engine
+
+`spec.engine.external` serves a RAGSource from a retrieval engine you run, through the
+[retrieval contract](../retrieval-contract/):
+
+```yaml
+spec:
+  engine:
+    external:
+      url: https://retrieval.example.org/mcp
+      tool: wiki_search          # optional: <name>_search
+```
+
+Kubemoot does not index, embed, chunk or rerank for it and runs no query service: the engine owns its content and
+its embeddings, so `source`, `embeddingModelRef`, `indexer`, `chunking`, `rerank` and `queryService` are not set
+(the CRD refuses them), and the EmbeddingModel and fingerprint rules do not apply. The operator checks that the
+endpoint answers as an MCP server, lists the tool with a `query` input and answers one probe query with structured
+passages; until it does, the RAGSource is `Pending` and says what is missing. When it does, `status.queryEndpoint`
+is the engine's URL, and agents use the RAGSource through `ragSources` or the `<name>_search` tool as for any
+other.
+
 ## Source Types
 
 ### Git (`type: git`)
@@ -260,9 +357,12 @@ The docling-serve image (`quay.io/docling-project/docling-serve-cpu`) is managed
 
 ### Other Source Types
 
-- **S3** (`type: s3`): For documents in S3-compatible storage
 - **URL** (`type: url`): For web pages
 - **MCP Registry** (`type: mcp-registry`): For indexing MCP tool descriptions
+- **NATS KV** (`type: nats-kv`): For a key of a NATS KV bucket, which the operator uses for a crew's agent resumes
+
+`type: s3` is in the schema and the indexer reads it, but it is not supported: it has no tests and no
+documented credentials flow. Use git, document or url until it is.
 
 ## Indexing Pipeline
 
@@ -362,11 +462,8 @@ The controller passes configuration to the indexer job via environment variables
 | `KUBEMOOT_GIT_BRANCH` | Git branch (git sources) |
 | `KUBEMOOT_GIT_PATHS` | Comma-separated paths to index (git sources) |
 | `KUBEMOOT_URL` | Document URL (URL sources) |
-| `KUBEMOOT_VECTORSTORE_TYPE` | Always `pgvector` currently |
-| `KUBEMOOT_VECTORSTORE_ENDPOINT` | PostgreSQL connection string |
-| `KUBEMOOT_VECTORSTORE_COLLECTION` | Collection name (becomes table `data_{name}`) |
-| `KUBEMOOT_VECTORSTORE_USER` | DB username (from secret) |
-| `KUBEMOOT_VECTORSTORE_PASSWORD` | DB password (from secret) |
+| `KUBEMOOT_VECTORSTORE_HOST`, `_PORT`, `_DATABASE`, `_SCHEMA`, `_SSLMODE`, `_USER`, `_PASSWORD` | The namespace's login and where its schema is, each read from the `kubemoot-vectorstore` Secret |
+| `KUBEMOOT_VECTORSTORE_COLLECTION` | Collection name (becomes table `data_{name}` in the schema) |
 | `KUBEMOOT_EMBEDDING_ENDPOINT` | Embedding server base URL (the EmbeddingModel's `status.endpoint`) |
 | `KUBEMOOT_EMBEDDING_MODEL` | Embedding model name |
 | `KUBEMOOT_EMBEDDING_BATCH_SIZE` | Texts per embedding request (the EmbeddingModel's `spec.batchSize`; indexer default 8) |
@@ -401,7 +498,9 @@ selectable with `queryService.engine: python` for one more release, then it is r
 | Image | `images.queryServiceGo` (the RAGSource's `image` is not read: it names a Python image) | `images.queryService`, or the RAGSource's `spec.queryService.image` |
 | `status.queryEndpoint` | `http://<ragsource>-query.<namespace>:<port>` | `http://<namespace>-query.<namespace>:<port>/sources/<ragsource>` |
 | Memory | about 90 MiB a pod, so a crew with ten RAGSources runs about 900 MiB | a pod of a few tens of MiB per namespace, however many RAGSources it has |
-| Vector stores | pgvector | pgvector only: a RAGSource on another type is left out of the registry |
+| Vector store | the installation's pgvector store | the same store |
+| Reranking, embedding fingerprint check | yes | no: the RAGSource says `RerankUnsupported` and its index is not checked against the model at query time |
+| The contract | `<source>_search` at `/sources/<name>/mcp` | `<source>_search` at `/mcp` |
 
 Everything an agent, the MCP gateway or the operator's own check calls is the same: the routes
 under the endpoint (`/query`, `/info`, `/health`, `/mcp`) answer the same way, so the endpoint is
@@ -411,9 +510,9 @@ agent whose RAGSource is not applied yet, a coordinator's resume search) builds 
 #### How the Go engine runs
 
 The operator writes a registry ConfigMap, `<namespace>-query-registry`, from every RAGSource of
-the namespace that has a query service: its name, vector store endpoint, collection, vector size,
-credentials directory, default result count and the embedding endpoint and model of the index
-readers use. The Deployment mounts it as a directory, so a change reaches the running pods in
+the namespace that has a query service: its name, the vector store's endpoint and the namespace's schema,
+the collection, vector size, credentials directory, default result count, the embedding endpoint and model of the
+index readers use, its fingerprint and its reranker. The Deployment mounts it as a directory, so a change reaches the running pods in
 about a minute with no restart, and the service swaps to the new registry in one step. A pod keeps
 the registry it has when a new one is invalid or a connection in it cannot be opened.
 
@@ -422,13 +521,11 @@ the registry it has when a new one is invalid or a connection in it cannot be op
   changes the entry's collection. The old collection is deleted only after every pod's `/ready`
   reports the registry version the operator wrote and the new collection for the RAGSource, so a
   pod that has not yet picked up the registry never loses its collection.
-- **Credentials**: each distinct `spec.vectorStore.secretRef` is mounted once as a directory
-  (`/etc/kubemoot/credentials/<secret>`, files `username` and `password`). The service reads it again
-  on every rescan, so a rotated Secret takes effect with no restart. A RAGSource whose Secret is
-  missing or has no `password` is not listed, and a RAGSource that was listed keeps its entry while
-  its Secret is briefly missing, so one bad Secret never takes the namespace's other searches away.
-  The registry holds no password. An endpoint that carries one (`postgres://user:pass@host`) puts it in
-  the ConfigMap, so use `secretRef`.
+- **Credentials**: the namespace's `kubemoot-vectorstore` Secret is mounted once as a directory
+  (`/etc/kubemoot/credentials/kubemoot-vectorstore`, files `username` and `password`). The service reads it again
+  on every rescan, so a rotated Secret takes effect with no restart. A RAGSource is not listed while the Secret
+  is missing or has no `password`, and a RAGSource that was listed keeps its entry while the Secret is briefly
+  missing. The registry holds no password.
 - **A RAGSource that cannot be served yet** (its EmbeddingModel is not ready) keeps the entry it
   had, or is left out until it can be.
 
@@ -594,11 +691,11 @@ spec:
   enabledTools: [kubectl-reference_search]
 ```
 
-The agent then calls the tool when it needs reference text, and nothing is added to its system prompt. See [Agent Context](../../concepts/agent-context/#retrieved) for when to choose which.
+The agent then calls the tool when it needs reference text, and nothing is added to its system prompt. See [Agent Context](../../concepts/agent-context/#retrieved) for when to choose which, and [Retrieval mode per agent](../agent/#retrieval-mode-per-agent) for what each mode declares. Both modes call the same MCP tool, [the retrieval contract](../retrieval-contract/).
 
 With `ragSources`, the agent runtime:
-1. Resolves each RAGSource name → `status.queryEndpoint`
-2. On each chat message, queries all RAG sources with the user's question
+1. Resolves each RAGSource name → its MCP endpoint and tool (`<name>_search`; an external engine's own)
+2. On each chat message, calls the search tool of every RAG source with the user's question
 3. Injects retrieved context into the system prompt before calling the LLM
 4. Skips sources with `topK <= 0`
 5. Sends the binding's optional `threshold` (a minimum similarity from 0 to 1) with the query when one is set, so weak chunks never reach the prompt; when it leaves nothing, the prompt says no documentation matched. See [Agent: ragSources](../agent/#ragsources-threshold)
@@ -645,21 +742,18 @@ Common causes:
 - Git clone fails (check URL, branch, credentials)
 - Embedding server unreachable (check the EmbeddingModel's `status.endpoint`)
 - Phase `Queued` is not stuck: the embedding server is running its limit of index builds (see Build slots per embedding server)
-- pgvector connection refused (check endpoint, credentials)
+- The vector store cannot be reached or provisioned: the RAGSource is `Pending` with the reason; check KubemootConfig `spec.vectorStore`, its administrator Secret and `kubemoot_vectorstore_provisions_total`
 
 ### Query service returns null documents
 
 The `/info` endpoint returning `"document_count": null` means the pgvector table doesn't exist. The vector store verification will detect this and trigger re-indexing automatically within 5 minutes.
 
-### Collection name errors
+### A RAGSource waits for the vector store
 
-If the collection name contains hyphens, pgvector will fail because hyphens are invalid in SQL identifiers. Always use underscores:
-
-```yaml
-# Wrong: collection: kubectl-reference
-# Right:
-collection: kubectl_reference
-```
+`status.message` reads `Waiting for the vector store: ...`. The installation has no `spec.vectorStore` in its
+KubemootConfig, its endpoint cannot be read, its administrator Secret is missing or lacks `username` or `password`,
+the database refuses the administrator, the extension `vector` is not available in it, or the namespace's store is
+being removed (a namespace of that name was deleted a moment ago). The message carries the database's own reason.
 
 ### Indexer JGit HOME error
 
@@ -680,4 +774,4 @@ sources, roughly how dense the chunking is) as the useful signal, not the exact 
 | prometheus-reference | prometheus/docs | ~100 | 334 |
 | proxmox-reference | proxmox/pve-docs | ~10 | 5 |
 
-All use the `nomic-embed-text` embedding model and pgvector for storage, with vector store verification running every 5 minutes.
+All use the `nomic-embed-text` embedding model and the installation's pgvector store, with vector store verification running every 5 minutes.
