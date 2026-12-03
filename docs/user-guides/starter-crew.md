@@ -91,9 +91,13 @@ kmctl create homelab-health-guide --display-name "Homelab Health Guide"
 
 ### 2. Install it
 
+A Moot owns the namespace, so create it first and wait for the operator to report the namespace:
+
 ```bash
-helm upgrade --install hello . --namespace crew-hello --create-namespace
-kmctl crew get hello -n crew-hello      # wait for Ready
+kubectl create -f ../hello-moot.yaml
+kubectl wait --for=jsonpath='{.status.namespace}'=hello moot/hello --timeout=2m
+helm upgrade --install hello . --namespace hello
+kmctl crew get hello -n hello      # wait for Ready
 ```
 
 The prompts name no namespace: Kubemoot tells each agent the namespace it runs in (see
@@ -103,20 +107,20 @@ chart installs into any namespace.
 ### 3. Ask it something
 
 ```bash
-kmctl conversation ask hello "List the pods in this namespace and their status." -n crew-hello
+kmctl conversation ask hello "List the pods in this namespace and their status." -n hello
 ```
 
 A crew's door requires a verified identity, and `kmctl` presents your kubeconfig's bearer token. A kubeconfig that signs in with a client certificate (a kind cluster's) has none: pass `--token-service-account NAMESPACE/NAME` for a ServiceAccount you may create tokens for, or set `spec.door.access.allowAnonymous: true` on the crew for a local try-out.
 
-The answer names the crew's own pods. Check it with `kubectl get pods -n crew-hello`. Ask
+The answer names the crew's own pods. Check it with `kubectl get pods -n hello`. Ask
 the crew to delete something and it declines: it is read-only by its prompts and by its
 `Role`.
 
 ### 4. Run its fitness suite
 
 ```bash
-kmctl fitness run -f fitness/fitness.yaml -n crew-hello
-kmctl fitness get hello-starter -n crew-hello
+kmctl fitness run -f fitness/fitness.yaml -n hello
+kmctl fitness get hello-starter -n hello
 ```
 
 Each scenario asks a question whose answer the namespace itself proves. The suite sits
@@ -124,7 +128,7 @@ outside `templates/`, so installing the chart never starts a run. Delete the sui
 running it again:
 
 ```bash
-kubectl delete crewfitnesssuite hello-starter -n crew-hello
+kubectl delete crewfitnesssuite hello-starter -n hello
 ```
 
 ### 5. Change one rule and ask again
@@ -139,7 +143,7 @@ ALWAYS end with a one-line summary that starts "In short:"
 Apply it and let the operator roll the agents:
 
 ```bash
-helm upgrade --install hello . --namespace crew-hello
+helm upgrade --install hello . --namespace hello
 ```
 
 Ask the same question again. The answer now ends with that line. A rule in a specialist's

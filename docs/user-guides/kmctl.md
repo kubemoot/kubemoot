@@ -169,8 +169,8 @@ own), add `--chart`:
 kmctl create demo --chart --members 2 --no-input
 ```
 
-A chart deploys with `helm upgrade --install demo demo --namespace demo --create-namespace`
-instead of the `kubectl` and `kmctl apply` steps below; both forms scaffold the same manifests. This is the
+A chart deploys with `helm upgrade --install demo demo --namespace demo`
+(into the namespace the Moot made, see step 4) instead of the `kubectl` and `kmctl apply` steps below; both forms scaffold the same manifests. This is the
 form [CrewForge](../../ecosystem/crewforge/) scaffolds with **New Kubemoot Crew Here**,
 and the layout its Crew Sources view expects a chart source to have; see
 [Develop a crew in VS Code](../../ecosystem/crewforge/develop-a-crew/) for that workflow.
@@ -196,13 +196,20 @@ for guidance on what to customise and how.
 ### 4. Apply to the cluster
 
 `kmctl create` prints the command that deploys what it scaffolded. For the loose-manifest
-form, with the default namespace `crew-demo`:
+form:
 
 ```bash
-kubectl create namespace crew-demo && \
-  kubectl apply -n crew-demo -f ./demo/access && \
-  kmctl apply -n crew-demo -f ./demo
+(kubectl get moot demo >/dev/null 2>&1 || kubectl create -f ./demo-moot.yaml) && \
+  kubectl wait --for=jsonpath='{.status.namespace}'=demo moot/demo --timeout=2m && \
+  kubectl apply -n demo -f ./demo/access && \
+  kmctl apply -n demo -f ./demo
 ```
+
+A [Moot](../../concepts/moot/) is cluster scoped, named for the project, and owns the namespace: the
+scaffolded `demo-moot.yaml` names it `demo` with `namespacePattern: "*"`, so the namespace is `demo`, and
+the operator creates it. The command creates the Moot only where it does not exist, waits for the operator
+to report its namespace, and deploys the crew into it. `-n NAME` names the project, Moot and namespace
+`NAME` instead.
 
 The `access/` folder holds the Role the tool server runs with, so it applies first, with
 `kubectl`. `kmctl apply` uses server-side apply, accepts only Kubemoot CRD resources, and
@@ -213,18 +220,18 @@ would write.
 ### 5. Watch the crew come up
 
 ```bash
-kmctl crew get demo -n crew-demo
-kmctl agent list -n crew-demo
+kmctl crew get demo -n demo
+kmctl agent list -n demo
 ```
 
-To block until the crew can answer, run `kmctl crew wait demo -n crew-demo`. While no model in
+To block until the crew can answer, run `kmctl crew wait demo -n demo`. While no model in
 the cluster catalog can run the crew's agents, it says it is waiting for an accelerator and
 keeps waiting; the `Capacity` column of `kmctl crew list` shows the same state.
 
 ### 6. Ask the crew
 
 ```bash
-kmctl conversation ask demo "List the pods in this namespace and their status." -n crew-demo
+kmctl conversation ask demo "List the pods in this namespace and their status." -n demo
 ```
 
 `kmctl conversation` reaches the crew by opening a port-forward to a ready pod of the
@@ -241,9 +248,9 @@ Your kubeconfig's bearer token goes with each request, so a crew that verifies w
 ### 7. Run the fitness suite
 
 ```bash
-kmctl fitness run -f ./demo/fitness/fitness.yaml -n crew-demo
-kmctl fitness scenarios demo-starter -n crew-demo
-kmctl fitness get demo-starter -n crew-demo
+kmctl fitness run -f ./demo/fitness/fitness.yaml -n demo
+kmctl fitness scenarios demo-starter -n demo
+kmctl fitness get demo-starter -n demo
 ```
 
 `kmctl fitness run` returns when every iteration has run (`phase=Completed`). It exits 0
@@ -256,7 +263,7 @@ columns. The two are independent: see
 workbook:
 
 ```bash
-kmctl fitness download demo-starter -n crew-demo
+kmctl fitness download demo-starter -n demo
 ```
 
 [The starter crew](../starter-crew/) walks through this flow end to end, including how to
@@ -345,7 +352,7 @@ kmctl create my-crew \
 
 ```bash
 kmctl create my-crew --chart --display-name "My Crew" --members 2 --no-input
-helm upgrade --install my-crew my-crew --namespace my-crew --create-namespace
+helm upgrade --install my-crew my-crew --namespace my-crew
 ```
 
 ### Preview what apply would do
