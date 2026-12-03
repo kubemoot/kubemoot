@@ -542,7 +542,7 @@ check "without a vllm release everything goes to the operator's" 3 \
 
 # 11. This repository: versions live only in tags.
 cd "$repo_root"
-for f in $(git ls-files '*Chart.yaml'); do
+for f in $(git ls-files '*Chart.yaml' ':!:architecture/fixtures/**'); do  # fixtures break the rule on purpose
   check "${f} holds version 0.0.0" "0.0.0|0.0.0" \
     "$(sed -nE 's/^version: *"?([^"]*)"?$/\1/p' "$f")|$(sed -nE 's/^appVersion: *"?([^"]*)"?$/\1/p' "$f")"
 done
