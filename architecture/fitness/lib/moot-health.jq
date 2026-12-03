@@ -1,4 +1,5 @@
-# Every unhealthy Moot, one line each, naming the namespace, the condition and its message.
+# Every unhealthy Moot, one line each, naming the namespace it owns (status.namespace; a Moot is cluster
+# scoped), the condition and its message.
 # An endpoint with no ready field is ready, as the Kubernetes API reads it.
 # Inputs (--slurpfile): moots, deployments and slices, the `kubectl get -o json` lists of Moots,
 # moot-store Deployments and moot-store EndpointSlices. Prints nothing when every Moot is healthy.
@@ -13,10 +14,10 @@ def line($ns; $what; $c):
 | if ($moots | length) == 0 then "no Moot found: a deployed install has one in each crew namespace"
   else
     $moots[]
-    | .metadata.namespace as $ns
+    | (.status.namespace // .metadata.name) as $ns
     | (.status.conditions // []) as $conds
     | (
-        ("Ready", "Store", "Bus") as $t
+        ("Ready", "NamespaceAvailable", "Store", "Bus") as $t
         | cond($conds; $t) as $c
         | select($c == null or $c.status != "True")
         | line($ns; "condition " + $t; $c)

@@ -3,3 +3,9 @@ DEFINE COMPONENT crew-moot
 DESCRIPTION Every crew has a Moot, and the door and the store are the ways in, never a crew's own gateway
 PATHS operator/pkg/crewscope operator/api/v1alpha1/moot_types.go discussion-gateway
 NEVER [crew-gateway-untargeted] code targets a crew's own <crew>-discussion gateway by name
+
+DEFINE COMPONENT moot-namespace
+DESCRIPTION A Moot is cluster scoped and owns one namespace: deleting it never deletes a namespace it did not create or adopt, and a person lists only the Moots whose namespace they may view
+PATHS operator/internal/controller/moot_namespace.go operator/internal/controller/report_moots.go operator/internal/controller/report_server.go dashboard/src/lib/server/k8s/kubemoot-crds.ts
+ASSERT [moot-owns-its-namespace] deleting a Moot never deletes a namespace it did not create or adopt: the operator deletes a namespace only when app.kubernetes.io/managed-by=kubemoot and kubemoot.ai/moot=<this Moot's name> are both on it, and never a system namespace or its own
+ASSERT [moot-list-filtered] the Moot list for a person never includes a Moot whose namespace they may not view: the operator's reports API lists a Moot only after a SubjectAccessReview as the caller allows get crews in its namespace, and the dashboard lists Moots only through that API
