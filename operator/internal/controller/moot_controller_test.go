@@ -84,7 +84,7 @@ var _ = Describe("Moot", func() {
 
 		It("is not namespaced", func() {
 			m := newMoot(uniqueName())
-			m.Namespace = "default"
+			m.Namespace = testDefaultNS
 			err := k8sClient.Create(ctx, m)
 			if err == nil {
 				Expect(get(m.Name).Namespace).To(BeEmpty())
@@ -94,7 +94,7 @@ var _ = Describe("Moot", func() {
 
 	Context("the Moot's name", func() {
 		It("is a DNS-1123 label: a valid name is accepted", func() {
-			for _, name := range []string{"a", "pilot", "my-project-2", "a1", strings.Repeat("a", 63)} {
+			for _, name := range []string{"a", selCrew, "my-project-2", "a1", strings.Repeat("a", 63)} {
 				m := newMoot(name)
 				err := k8sClient.Create(ctx, m)
 				if apierrors.IsAlreadyExists(err) {
@@ -116,13 +116,13 @@ var _ = Describe("Moot", func() {
 	Context("the namespace the pattern resolves to", func() {
 		It("must also be a label of at most 63 characters", func() {
 			long := newMoot(strings.Repeat("a", 60))
-			long.Spec.NamespacePattern = "moot-*"
+			long.Spec.NamespacePattern = mootTestPattern
 			err := k8sClient.Create(ctx, long)
 			Expect(apierrors.IsInvalid(err)).To(BeTrue(), "%v", err)
 			Expect(err.Error()).To(ContainSubstring("must be a valid namespace name"))
 
 			fits := newMoot(strings.Repeat("b", 58))
-			fits.Spec.NamespacePattern = "moot-*"
+			fits.Spec.NamespacePattern = mootTestPattern
 			Expect(k8sClient.Create(ctx, fits)).To(Succeed(), "5 + 58 = 63")
 		})
 
@@ -138,7 +138,7 @@ var _ = Describe("Moot", func() {
 
 	Context("spec.namespacePattern", func() {
 		It("accepts exactly one star among lowercase letters, digits and hyphens", func() {
-			for _, pattern := range []string{"*", "moot-*", "jon-*-moot", "*-x"} {
+			for _, pattern := range []string{"*", mootTestPattern, "jon-*-moot", "*-x"} {
 				m := newMoot(uniqueName())
 				m.Spec.NamespacePattern = pattern
 				Expect(k8sClient.Create(ctx, m)).To(Succeed(), pattern)
@@ -146,7 +146,7 @@ var _ = Describe("Moot", func() {
 		})
 
 		It("refuses no star, two stars, capitals and other characters", func() {
-			for _, pattern := range []string{"plain", "a-*-*", "Moot-*", "moot_*", "moot.*", "moot/*"} {
+			for _, pattern := range []string{"no-star", "a-*-*", "Moot-*", "moot_*", "moot.*", "moot/*"} {
 				m := newMoot(uniqueName())
 				m.Spec.NamespacePattern = pattern
 				err := k8sClient.Create(ctx, m)
@@ -156,7 +156,7 @@ var _ = Describe("Moot", func() {
 
 		It("cannot change once the Moot exists, and cannot be added later", func() {
 			m := newMoot(uniqueName())
-			m.Spec.NamespacePattern = "moot-*"
+			m.Spec.NamespacePattern = mootTestPattern
 			Expect(k8sClient.Create(ctx, m)).To(Succeed())
 
 			m.Spec.NamespacePattern = "other-*"
@@ -176,7 +176,7 @@ var _ = Describe("Moot", func() {
 
 		It("leaves the rest of the spec editable", func() {
 			m := newMoot(uniqueName())
-			m.Spec.NamespacePattern = "moot-*"
+			m.Spec.NamespacePattern = mootTestPattern
 			Expect(k8sClient.Create(ctx, m)).To(Succeed())
 			m.Spec.AdoptNamespace = true
 			Expect(k8sClient.Update(ctx, m)).To(Succeed())
@@ -231,7 +231,7 @@ var _ = Describe("Moot", func() {
 	Context("the namespace", func() {
 		It("creates it from the pattern with both ownership labels and records it", func() {
 			m := newMoot(uniqueName())
-			m.Spec.NamespacePattern = "moot-*"
+			m.Spec.NamespacePattern = mootTestPattern
 			Expect(k8sClient.Create(ctx, m)).To(Succeed())
 			reconcileMoot(m.Name)
 
@@ -239,8 +239,8 @@ var _ = Describe("Moot", func() {
 			Expect(got.Status.Namespace).To(Equal("moot-" + m.Name))
 			Expect(got.Status.NamespaceOrigin).To(Equal(kubemootv1alpha1.MootNamespaceCreated))
 			ns := getNamespace(got.Status.Namespace)
-			Expect(ns.Labels).To(HaveKeyWithValue("app.kubernetes.io/managed-by", "kubemoot"))
-			Expect(ns.Labels).To(HaveKeyWithValue("kubemoot.ai/moot", m.Name))
+			Expect(ns.Labels).To(HaveKeyWithValue("app.kubernetes.io/managed-by", mootNamespaceManagedBy))
+			Expect(ns.Labels).To(HaveKeyWithValue(kubemootv1alpha1.MootNamespaceLabel, m.Name))
 			cond := meta.FindStatusCondition(got.Status.Conditions, kubemootv1alpha1.MootConditionNamespaceAvailable)
 			Expect(cond).NotTo(BeNil())
 			Expect(cond.Status).To(Equal(metav1.ConditionTrue))
@@ -257,7 +257,7 @@ var _ = Describe("Moot", func() {
 			Expect(cond).NotTo(BeNil())
 			Expect(cond.Status).To(Equal(metav1.ConditionFalse))
 			Expect(cond.Reason).To(Equal(reasonNamespaceExists))
-			Expect(getNamespace(ns).Labels).NotTo(HaveKey("kubemoot.ai/moot"))
+			Expect(getNamespace(ns).Labels).NotTo(HaveKey(kubemootv1alpha1.MootNamespaceLabel))
 		})
 
 		It("takes the namespace once the Moot opts in to adopting it", func() {
@@ -275,12 +275,12 @@ var _ = Describe("Moot", func() {
 			got := get(ns)
 			Expect(got.Status.Namespace).To(Equal(ns))
 			Expect(got.Status.NamespaceOrigin).To(Equal(kubemootv1alpha1.MootNamespaceAdopted))
-			Expect(getNamespace(ns).Labels).To(HaveKeyWithValue("kubemoot.ai/moot", ns))
+			Expect(getNamespace(ns).Labels).To(HaveKeyWithValue(kubemootv1alpha1.MootNamespaceLabel, ns))
 		})
 
 		It("does not take a namespace another Moot owns, even with adoptNamespace", func() {
 			ns := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{GenerateName: "moot-test-", Labels: map[string]string{
-				"app.kubernetes.io/managed-by": "kubemoot", "kubemoot.ai/moot": "first"}}}
+				"app.kubernetes.io/managed-by": mootNamespaceManagedBy, kubemootv1alpha1.MootNamespaceLabel: "owner-moot"}}}
 			Expect(k8sClient.Create(ctx, ns)).To(Succeed())
 			Expect(k8sClient.Create(ctx, adopting(ns.Name))).To(Succeed())
 			reconcileMoot(ns.Name)
@@ -290,7 +290,7 @@ var _ = Describe("Moot", func() {
 			cond := meta.FindStatusCondition(got.Status.Conditions, kubemootv1alpha1.MootConditionNamespaceAvailable)
 			Expect(cond).NotTo(BeNil())
 			Expect(cond.Reason).To(Equal(reasonNamespaceOwned))
-			Expect(getNamespace(ns.Name).Labels).To(HaveKeyWithValue("kubemoot.ai/moot", "first"))
+			Expect(getNamespace(ns.Name).Labels).To(HaveKeyWithValue(kubemootv1alpha1.MootNamespaceLabel, "owner-moot"))
 		})
 	})
 
@@ -364,46 +364,46 @@ var _ = Describe("Moot", func() {
 		It("is applied to the namespace the Moot creates, with the Pod Security default", func() {
 			m := newMoot(uniqueName())
 			m.Spec.NamespaceMetadata = &kubemootv1alpha1.MootNamespaceMetadata{
-				Labels:      map[string]string{"team": "alpha"},
+				Labels:      map[string]string{mootTestTeamKey: rjAlpha},
 				Annotations: map[string]string{"kubemoot.ai/replicate-secrets": "image-pull"},
 			}
 			Expect(k8sClient.Create(ctx, m)).To(Succeed())
 			ns := namespaceOf(m)
-			Expect(ns.Labels).To(HaveKeyWithValue("team", "alpha"))
+			Expect(ns.Labels).To(HaveKeyWithValue(mootTestTeamKey, rjAlpha))
 			Expect(ns.Labels).To(HaveKeyWithValue("pod-security.kubernetes.io/enforce", "baseline"))
 			Expect(ns.Annotations).To(HaveKeyWithValue("kubemoot.ai/replicate-secrets", "image-pull"))
-			Expect(ns.Labels).To(HaveKeyWithValue("kubemoot.ai/moot", m.Name), "the ownership labels stay")
+			Expect(ns.Labels).To(HaveKeyWithValue(kubemootv1alpha1.MootNamespaceLabel, m.Name), "the ownership labels stay")
 			applied := get(m.Name).Status.AppliedNamespaceMetadata
-			Expect(applied.Labels).To(ConsistOf("pod-security.kubernetes.io/enforce", "team"))
+			Expect(applied.Labels).To(ConsistOf("pod-security.kubernetes.io/enforce", mootTestTeamKey))
 			Expect(applied.Annotations).To(ConsistOf("kubemoot.ai/replicate-secrets"))
 		})
 
 		It("keeps the namespace in sync on a change, and removes a key only because the operator applied it", func() {
 			m := newMoot(uniqueName())
-			m.Spec.NamespaceMetadata = &kubemootv1alpha1.MootNamespaceMetadata{Labels: map[string]string{"team": "alpha", "env": "dev"}}
+			m.Spec.NamespaceMetadata = &kubemootv1alpha1.MootNamespaceMetadata{Labels: map[string]string{mootTestTeamKey: rjAlpha, "env": "qa"}}
 			Expect(k8sClient.Create(ctx, m)).To(Succeed())
 			ns := namespaceOf(m)
-			ns.Labels["added-by-hand"] = "keep"
+			ns.Labels["added-by-hand"] = mootTestByHand
 			Expect(k8sClient.Update(ctx, ns)).To(Succeed())
 
 			m = get(m.Name)
-			m.Spec.NamespaceMetadata = &kubemootv1alpha1.MootNamespaceMetadata{Labels: map[string]string{"team": "beta"}}
+			m.Spec.NamespaceMetadata = &kubemootv1alpha1.MootNamespaceMetadata{Labels: map[string]string{mootTestTeamKey: "beta"}}
 			Expect(k8sClient.Update(ctx, m)).To(Succeed())
 			ns = namespaceOf(m)
-			Expect(ns.Labels).To(HaveKeyWithValue("team", "beta"), "an update is applied")
+			Expect(ns.Labels).To(HaveKeyWithValue(mootTestTeamKey, "beta"), "an update is applied")
 			Expect(ns.Labels).NotTo(HaveKey("env"), "a key the operator applied and the spec dropped is removed")
-			Expect(ns.Labels).To(HaveKeyWithValue("added-by-hand", "keep"), "a key the operator did not set is never stripped")
+			Expect(ns.Labels).To(HaveKeyWithValue("added-by-hand", mootTestByHand), "a key the operator did not set is never stripped")
 		})
 
 		It("sets the Pod Security level the Moot names instead of the default", func() {
 			m := newMoot(uniqueName())
-			m.Spec.NamespaceMetadata = &kubemootv1alpha1.MootNamespaceMetadata{Labels: map[string]string{"pod-security.kubernetes.io/enforce": "restricted"}}
+			m.Spec.NamespaceMetadata = &kubemootv1alpha1.MootNamespaceMetadata{Labels: map[string]string{"pod-security.kubernetes.io/enforce": mootTestRestricted}}
 			Expect(k8sClient.Create(ctx, m)).To(Succeed())
-			Expect(namespaceOf(m).Labels).To(HaveKeyWithValue("pod-security.kubernetes.io/enforce", "restricted"))
+			Expect(namespaceOf(m).Labels).To(HaveKeyWithValue("pod-security.kubernetes.io/enforce", mootTestRestricted))
 		})
 
 		It("refuses the two ownership labels", func() {
-			for _, key := range []string{"app.kubernetes.io/managed-by", "kubemoot.ai/moot"} {
+			for _, key := range []string{"app.kubernetes.io/managed-by", kubemootv1alpha1.MootNamespaceLabel} {
 				m := newMoot(uniqueName())
 				m.Spec.NamespaceMetadata = &kubemootv1alpha1.MootNamespaceMetadata{Labels: map[string]string{key: "x"}}
 				err := k8sClient.Create(ctx, m)
@@ -415,12 +415,12 @@ var _ = Describe("Moot", func() {
 		It("is not applied by a default Moot, which sets its kubemoot.ai/moot label and nothing else", func() {
 			ns := newNamespace()
 			def := defaultMoot(ns)
-			def.Spec.NamespaceMetadata = &kubemootv1alpha1.MootNamespaceMetadata{Labels: map[string]string{"team": "alpha"}}
+			def.Spec.NamespaceMetadata = &kubemootv1alpha1.MootNamespaceMetadata{Labels: map[string]string{mootTestTeamKey: rjAlpha}}
 			Expect(k8sClient.Create(ctx, def)).To(Succeed())
 			reconcileMoot(ns)
 			labels := getNamespace(ns).Labels
-			Expect(labels).To(HaveKeyWithValue("kubemoot.ai/moot", ns))
-			Expect(labels).NotTo(HaveKey("team"))
+			Expect(labels).To(HaveKeyWithValue(kubemootv1alpha1.MootNamespaceLabel, ns))
+			Expect(labels).NotTo(HaveKey(mootTestTeamKey))
 			Expect(labels).NotTo(HaveKey("pod-security.kubernetes.io/enforce"))
 			Expect(get(ns).Status.AppliedNamespaceMetadata).To(BeNil())
 		})
@@ -468,7 +468,7 @@ var _ = Describe("Moot", func() {
 			Expect(k8sClient.Create(ctx, adopting(ns))).To(Succeed())
 			reconcileMoot(ns)
 			n := getNamespace(ns)
-			n.Labels["app.kubernetes.io/managed-by"] = "someone-else"
+			n.Labels["app.kubernetes.io/managed-by"] = mootTestElse
 			Expect(k8sClient.Update(ctx, n)).To(Succeed())
 
 			Expect(k8sClient.Delete(ctx, get(ns))).To(Succeed())
@@ -488,7 +488,7 @@ var _ = Describe("Moot", func() {
 			got := get(ns)
 			Expect(got.Status.NamespaceOrigin).To(Equal(kubemootv1alpha1.MootNamespaceUsed))
 			labels := getNamespace(ns).Labels
-			Expect(labels).To(HaveKeyWithValue("kubemoot.ai/moot", ns))
+			Expect(labels).To(HaveKeyWithValue(kubemootv1alpha1.MootNamespaceLabel, ns))
 			Expect(labels).NotTo(HaveKey("app.kubernetes.io/managed-by"), "the deletion gate needs both labels")
 
 			Expect(k8sClient.Delete(ctx, got)).To(Succeed())

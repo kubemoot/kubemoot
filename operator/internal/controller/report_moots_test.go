@@ -50,7 +50,7 @@ func (a mayGetCrewsIn) Allowed(_ context.Context, _ *identity.Identity, attrs au
 	if a.err != nil {
 		return false, a.err
 	}
-	return attrs.Resource == "crews" && attrs.Verb == "get" && attrs.Name == "" && slices.Contains(a.namespaces, attrs.Namespace), nil
+	return attrs.Resource == crewsResource && attrs.Verb == "get" && attrs.Name == "" && slices.Contains(a.namespaces, attrs.Namespace), nil
 }
 
 func mootListServer(t *testing.T, may []string, objs ...client.Object) (*ReportServer, *[]authorizationv1.ResourceAttributes) {
@@ -98,16 +98,16 @@ func mootOwning(name, namespace string) *kubemootv1alpha1.Moot {
 
 // The Moot list is the caller's: only Moots whose namespace they may get crews in.
 func TestTheMootListHoldsOnlyMootsWhoseNamespaceTheCallerMayViewCrewsIn(t *testing.T) {
-	s, _ := mootListServer(t, []string{"team-a"},
-		mootOwning("alpha", "team-a"), mootOwning("beta", "team-b"), mootOwning("gamma", "team-c"))
+	s, _ := mootListServer(t, []string{testNamespaceA},
+		mootOwning(rjAlpha, testNamespaceA), mootOwning("beta", "team-b"), mootOwning("gamma", "team-c"))
 	code, names := listMoots(t, s, goodToken)
-	if code != http.StatusOK || !slices.Equal(names, []string{"alpha"}) {
+	if code != http.StatusOK || !slices.Equal(names, []string{rjAlpha}) {
 		t.Fatalf("status %d names %v, want only alpha", code, names)
 	}
 }
 
 func TestTheMootListIsEmptyNotForbiddenWhenTheCallerMayViewNone(t *testing.T) {
-	s, _ := mootListServer(t, nil, mootOwning("alpha", "team-a"))
+	s, _ := mootListServer(t, nil, mootOwning(rjAlpha, testNamespaceA))
 	code, names := listMoots(t, s, goodToken)
 	if code != http.StatusOK || len(names) != 0 {
 		t.Fatalf("status %d names %v", code, names)
@@ -115,47 +115,47 @@ func TestTheMootListIsEmptyNotForbiddenWhenTheCallerMayViewNone(t *testing.T) {
 }
 
 func TestTheMootListNeverShowsAMootWithNoNamespaceYet(t *testing.T) {
-	refused := &kubemootv1alpha1.Moot{ObjectMeta: metav1.ObjectMeta{Name: "refused"}}
-	s, _ := mootListServer(t, []string{"refused", "team-a"}, refused, mootOwning("alpha", "team-a"))
-	if _, names := listMoots(t, s, goodToken); !slices.Equal(names, []string{"alpha"}) {
+	refused := &kubemootv1alpha1.Moot{ObjectMeta: metav1.ObjectMeta{Name: mootTestRefused}}
+	s, _ := mootListServer(t, []string{mootTestRefused, testNamespaceA}, refused, mootOwning(rjAlpha, testNamespaceA))
+	if _, names := listMoots(t, s, goodToken); !slices.Equal(names, []string{rjAlpha}) {
 		t.Fatalf("names %v", names)
 	}
 }
 
 func TestTheMootListChecksEachNamespaceAsTheCallerOncePerNamespace(t *testing.T) {
-	s, asked := mootListServer(t, []string{"team-a"}, mootOwning("alpha", "team-a"), mootOwning("beta", "team-b"))
+	s, asked := mootListServer(t, []string{testNamespaceA}, mootOwning(rjAlpha, testNamespaceA), mootOwning("beta", "team-b"))
 	listMoots(t, s, goodToken)
 	crewChecks := map[string]int{}
 	for _, a := range *asked {
-		if a.Resource == "crews" {
+		if a.Resource == crewsResource {
 			crewChecks[a.Namespace]++
 		}
 	}
-	if crewChecks["team-a"] != 1 || crewChecks["team-b"] != 1 {
+	if crewChecks[testNamespaceA] != 1 || crewChecks["team-b"] != 1 {
 		t.Errorf("checks per namespace = %v", crewChecks)
 	}
 }
 
 // The door check is the list right on the reports group: no cluster-wide get of moots is asked.
 func TestTheMootListAsksTheReportsDoorAndNeverAClusterWideGrantOnMoots(t *testing.T) {
-	s, asked := mootListServer(t, []string{"team-a"}, mootOwning("alpha", "team-a"))
+	s, asked := mootListServer(t, []string{testNamespaceA}, mootOwning(rjAlpha, testNamespaceA))
 	listMoots(t, s, goodToken)
-	if first := (*asked)[0]; first.Group != ReportsAPIGroup || first.Resource != "moots" || first.Verb != "list" {
+	if first := (*asked)[0]; first.Group != ReportsAPIGroup || first.Resource != mootsResource || first.Verb != verbList {
 		t.Errorf("the gate asked %+v", first)
 	}
 	for _, a := range *asked {
-		if a.Group == "kubemoot.ai" && a.Resource == "moots" {
+		if a.Group == kubemootv1alpha1.GroupVersion.Group && a.Resource == mootsResource {
 			t.Errorf("the list asked for a cluster-wide grant on moots: %+v", a)
 		}
 	}
 }
 
 func TestTheMootListNeedsACallerAndFailsClosedWhenTheCheckFails(t *testing.T) {
-	s, _ := mootListServer(t, []string{"team-a"}, mootOwning("alpha", "team-a"))
+	s, _ := mootListServer(t, []string{testNamespaceA}, mootOwning(rjAlpha, testNamespaceA))
 	if code, _ := listMoots(t, s, ""); code != http.StatusUnauthorized {
 		t.Errorf("no token: %d", code)
 	}
-	failing, _ := mootListServer(t, nil, mootOwning("alpha", "team-a"))
+	failing, _ := mootListServer(t, nil, mootOwning(rjAlpha, testNamespaceA))
 	failing.Auth = mayGetCrewsIn{asked: &[]authorizationv1.ResourceAttributes{}, err: errors.New("the API server is down")}
 	// The gate's own check also asks Allowed? Authorize passes it; the per-namespace check then fails.
 	if code, _ := listMoots(t, failing, goodToken); code != http.StatusServiceUnavailable {
@@ -177,7 +177,7 @@ func TestTheMootListIsServedOnTheAggregatedAPIToo(t *testing.T) {
 	}
 	found := false
 	for _, r := range reportsDiscovery().APIResources {
-		if r.Name == "moots" && !r.Namespaced && slices.Contains(r.Verbs, "list") {
+		if r.Name == mootsResource && !r.Namespaced && slices.Contains(r.Verbs, verbList) {
 			found = true
 		}
 	}

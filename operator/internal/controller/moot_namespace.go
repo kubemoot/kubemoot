@@ -90,7 +90,7 @@ func ownsNamespaceLabels(ns *corev1.Namespace, mootName string) bool {
 // kube-public, kube-node-lease), which a Moot never owns. default and the operator's namespace may hold
 // crews and so may be adopted, but they are never deleted (isProtectedNamespace).
 func isKubernetesSystemNamespace(name string) bool {
-	return systemNamespaces[name] && name != "default"
+	return systemNamespaces[name] && name != defaultNamespace
 }
 
 // markMootNamespace puts both ownership labels on a namespace.

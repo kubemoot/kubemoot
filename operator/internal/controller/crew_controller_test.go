@@ -33,14 +33,14 @@ import (
 )
 
 const (
-	everyCrewFirst  = "first"
+	everyCrewFirst  = "owner-moot"
 	everyCrewSecond = "second"
 )
 
 var _ = Describe("Crew Controller", func() {
 	const (
 		crewName  = "test-crew"
-		namespace = "default"
+		namespace = testDefaultNS
 	)
 
 	ctx := context.Background()
@@ -144,13 +144,13 @@ var _ = Describe("Crew Controller", func() {
 			Expect(k8sClient.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{
 				Name: nsName,
 				Labels: map[string]string{
-					labelCrew: crewName, testLabelManagedBy: "kubemoot-operator", "kubemoot.ai/managed-namespace": "true",
+					labelCrew: crewName, testLabelManagedBy: "kubemoot-operator", "kubemoot.ai/managed-namespace": valueTrue,
 				},
 			}})).To(Succeed())
 			crew := &aiv1alpha1.Crew{
 				ObjectMeta: metav1.ObjectMeta{
 					Name: crewName, Namespace: nsName,
-					Annotations: map[string]string{"kubemoot.ai/manage-namespace": "true"},
+					Annotations: map[string]string{"kubemoot.ai/manage-namespace": valueTrue},
 				},
 				Spec: aiv1alpha1.CrewSpec{Description: "a crew that asks for its namespace to go"},
 			}
@@ -173,11 +173,11 @@ var _ = Describe("Crew Controller", func() {
 
 		It("should NOT label a protected namespace", func() {
 			crew := &aiv1alpha1.Crew{
-				ObjectMeta: metav1.ObjectMeta{Name: "crew-in-kube-system", Namespace: "kube-system"},
+				ObjectMeta: metav1.ObjectMeta{Name: "crew-in-kube-system", Namespace: testKubeSystemNS},
 			}
 			Expect(newReconciler().reconcileNamespaceLabel(ctx, crew)).To(Succeed())
 			got := &corev1.Namespace{}
-			Expect(k8sClient.Get(ctx, types.NamespacedName{Name: "kube-system"}, got)).To(Succeed())
+			Expect(k8sClient.Get(ctx, types.NamespacedName{Name: testKubeSystemNS}, got)).To(Succeed())
 			Expect(got.Labels).NotTo(HaveKey(labelCrew))
 		})
 	})

@@ -4,12 +4,15 @@ import (
 	corev1 "k8s.io/api/core/v1"
 )
 
+// defaultNamespace is the namespace Kubernetes makes for objects that name none.
+const defaultNamespace = "default"
+
 // systemNamespaces are never deleted or adopted, whatever their labels say.
 var systemNamespaces = map[string]bool{
 	"kube-system":     true,
 	"kube-public":     true,
 	"kube-node-lease": true,
-	"default":         true,
+	defaultNamespace:  true,
 }
 
 // isProtectedNamespace reports whether the operator must never delete or label

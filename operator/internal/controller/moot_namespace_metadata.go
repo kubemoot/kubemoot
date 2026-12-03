@@ -45,16 +45,12 @@ func mergeMetadata(current, hard, soft map[string]string, applied []string, prot
 	}
 	now := map[string]bool{}
 	for k, v := range hard {
-		if protected[k] {
-			continue
+		if !protected[k] {
+			out[k], now[k] = v, true
 		}
-		out[k], now[k] = v, true
 	}
 	for k, v := range soft {
-		if _, isHard := hard[k]; isHard || protected[k] {
-			continue
-		}
-		if _, there := current[k]; !there || slices.Contains(applied, k) {
+		if setsSoftDefault(k, current, hard, applied, protected) {
 			out[k], now[k] = v, true
 		}
 	}
@@ -69,6 +65,16 @@ func mergeMetadata(current, hard, soft map[string]string, applied []string, prot
 	}
 	sort.Strings(keys)
 	return out, keys, !equalStringMaps(current, out)
+}
+
+// setsSoftDefault reports whether a default key is set: not when the Moot declares it, not a protected key,
+// and only when the key is absent or the operator set it before.
+func setsSoftDefault(k string, current, hard map[string]string, applied []string, protected map[string]bool) bool {
+	if _, isHard := hard[k]; isHard || protected[k] {
+		return false
+	}
+	_, there := current[k]
+	return !there || slices.Contains(applied, k)
 }
 
 func equalStringMaps(a, b map[string]string) bool {
@@ -87,14 +93,33 @@ func equalStringMaps(a, b map[string]string) bool {
 // Moot created or adopted, and records the keys it set. A namespace a default Moot only uses gets nothing
 // of it: that Moot does not own the namespace's metadata.
 func (r *MootReconciler) syncNamespaceMetadata(ctx context.Context, moot *kubemootv1alpha1.Moot) error {
-	origin := moot.Status.NamespaceOrigin
-	if moot.Status.Namespace == "" || (origin != kubemootv1alpha1.MootNamespaceCreated && origin != kubemootv1alpha1.MootNamespaceAdopted) {
+	if !ownsMetadata(moot) {
 		return nil
 	}
 	ns := &corev1.Namespace{}
 	if err := r.Get(ctx, types.NamespacedName{Name: moot.Status.Namespace}, ns); err != nil {
 		return client.IgnoreNotFound(err)
 	}
+	keys, changed := mergeNamespaceMetadata(moot, ns)
+	if changed {
+		if err := r.Update(ctx, ns); err != nil {
+			return err
+		}
+	}
+	moot.Status.AppliedNamespaceMetadata = keys
+	return nil
+}
+
+// ownsMetadata reports whether the Moot created or adopted its namespace, and so owns its metadata.
+func ownsMetadata(moot *kubemootv1alpha1.Moot) bool {
+	origin := moot.Status.NamespaceOrigin
+	return moot.Status.Namespace != "" &&
+		(origin == kubemootv1alpha1.MootNamespaceCreated || origin == kubemootv1alpha1.MootNamespaceAdopted)
+}
+
+// mergeNamespaceMetadata brings the namespace's labels and annotations to what the Moot declares and returns
+// the keys the operator now holds (nil when none) and whether the namespace changed.
+func mergeNamespaceMetadata(moot *kubemootv1alpha1.Moot, ns *corev1.Namespace) (*kubemootv1alpha1.MootNamespaceMetadataKeys, bool) {
 	var wantLabels, wantAnnos map[string]string
 	if md := moot.Spec.NamespaceMetadata; md != nil {
 		wantLabels, wantAnnos = md.Labels, md.Annotations
@@ -111,13 +136,9 @@ func (r *MootReconciler) syncNamespaceMetadata(ctx context.Context, moot *kubemo
 		if len(annos) == 0 {
 			ns.Annotations = nil
 		}
-		if err := r.Update(ctx, ns); err != nil {
-			return err
-		}
 	}
-	moot.Status.AppliedNamespaceMetadata = &kubemootv1alpha1.MootNamespaceMetadataKeys{Labels: labelKeys, Annotations: annoKeys}
-	if len(annoKeys) == 0 && len(labelKeys) == 0 {
-		moot.Status.AppliedNamespaceMetadata = nil
+	if len(labelKeys) == 0 && len(annoKeys) == 0 {
+		return nil, labelsChanged || annosChanged
 	}
-	return nil
+	return &kubemootv1alpha1.MootNamespaceMetadataKeys{Labels: labelKeys, Annotations: annoKeys}, labelsChanged || annosChanged
 }

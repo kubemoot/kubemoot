@@ -28,7 +28,7 @@ import (
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
 )
 
-const mootTestNamespace = "team"
+const mootTestNamespace = mootTestTeamKey
 
 func mootFakeClient(t *testing.T, objs ...client.Object) client.Client {
 	t.Helper()
@@ -49,10 +49,10 @@ func mootCrew(name string) *kubemootv1alpha1.Crew {
 
 func TestMootForCrewNamesTheMootThatOwnsTheNamespace(t *testing.T) {
 	owner := mootIn(mootTestNamespace)
-	owner.Name = "pilot" // a Moot's name need not be its namespace's
-	c := mootFakeClient(t, owner, mootIn("other"))
+	owner.Name = selCrew // a Moot's name need not be its namespace's
+	c := mootFakeClient(t, owner, mootIn(mootTestRival))
 	got := mootForCrew(c)(context.Background(), mootCrew("any"))
-	want := types.NamespacedName{Name: "pilot"}
+	want := types.NamespacedName{Name: selCrew}
 	if len(got) != 1 || got[0].NamespacedName != want {
 		t.Fatalf("got %v, want one request for %v", got, want)
 	}
