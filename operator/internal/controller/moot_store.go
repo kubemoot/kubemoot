@@ -406,6 +406,8 @@ func (r *MootReconciler) storeDeploymentSpec(moot *kubemootv1alpha1.Moot, caller
 		Tolerations:        cfg.Tolerations,
 		SecurityContext: &corev1.PodSecurityContext{
 			RunAsNonRoot: boolPtr(true), RunAsUser: int64Ptr(65532), RunAsGroup: int64Ptr(65532),
+			// The mounted key Secrets (0440) are owned by this group, so the non-root store can read them.
+			FSGroup:        int64Ptr(65532),
 			SeccompProfile: &corev1.SeccompProfile{Type: corev1.SeccompProfileTypeRuntimeDefault},
 		},
 		Containers: []corev1.Container{{

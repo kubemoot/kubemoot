@@ -145,6 +145,16 @@ func TestTheMootStoreIsMadeInTheMootsNamespaceFromTheInstallsSettings(t *testing
 	if sc := c.SecurityContext; sc == nil || !*sc.ReadOnlyRootFilesystem || *sc.AllowPrivilegeEscalation {
 		t.Errorf("security context %+v", sc)
 	}
+	checkStoreReadsItsKeys(t, pod.SecurityContext)
+}
+
+// checkStoreReadsItsKeys: the key Secrets mount 0440, so without the pod's group on them the
+// non-root store cannot read its hash key.
+func checkStoreReadsItsKeys(t *testing.T, psc *corev1.PodSecurityContext) {
+	t.Helper()
+	if psc == nil || psc.FSGroup == nil || psc.RunAsGroup == nil || *psc.FSGroup != *psc.RunAsGroup {
+		t.Errorf("the store's group must own its mounted keys: pod security context %+v", psc)
+	}
 }
 
 func TestTheMootStoreHasAServiceAtTheAddressTheClientsUse(t *testing.T) {
