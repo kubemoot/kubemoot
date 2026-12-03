@@ -15,7 +15,7 @@ import { caFile } from './mode.js';
 export interface InternalInit {
 	method?: string;
 	headers?: Record<string, string>;
-	body?: string;
+	body?: string | Uint8Array;
 	signal?: AbortSignal | null;
 	/** Read by the ordinary fetch only; a call verified against the CA never follows a redirect. */
 	redirect?: RequestRedirect;
@@ -82,6 +82,6 @@ function request(url: string, init: InternalInit, ca: string): Promise<Response>
  * address an administrator chose, or https with no CA configured, which uses the system roots).
  */
 export async function internalFetch(url: string, init: InternalInit = {}, file: string = caFile()): Promise<Response> {
-	if (!file || !isHttps(url)) return fetch(url, init);
+	if (!file || !isHttps(url)) return fetch(url, init as RequestInit);
 	return request(url, init, readCA(file));
 }

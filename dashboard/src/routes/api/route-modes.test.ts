@@ -20,12 +20,14 @@ const WRITE_EXPORTS = ['POST', 'PUT', 'PATCH', 'DELETE', 'fallback'];
 /**
  * The only API writes: asking a crew, and stopping, pausing, resuming or deleting its
  * conversations, all through the crew's gateway as the signed-in person; and deleting a crew or a
- * fitness run, as the signed-in person, leaving the cleanup to the operator's finalizer (the hook lists them too).
+ * fitness run, as the signed-in person, leaving the cleanup to the operator's finalizer; and importing an OMPI export
+ * into a crew's or the Moot's memory, as the signed-in person, which the operator authorizes (the hook lists them too).
  */
 const ALLOWED_WRITES = [
 	'DELETE ./gateway/[namespace]/[crew]/[conversationId]/+server.ts',
 	'POST ./gateway/[namespace]/[crew]/[conversationId]/[control]/+server.ts',
 	'POST ./gateway/[namespace]/[crew]/ask/+server.ts',
+	'POST ./kubemoot/crew-memory/import/+server.ts',
 	'DELETE ./kubemoot/crewfitnesssuites/[namespace]/[name]/+server.ts',
 	'DELETE ./kubemoot/crews/[name]/+server.ts'
 ];
