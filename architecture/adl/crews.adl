@@ -1,0 +1,5 @@
+# Crews: every crew belongs to a Moot, and the Moot is how a crew is reached.
+DEFINE COMPONENT crew-moot
+DESCRIPTION Every crew has a Moot, and the door and the store are the ways in, never a crew's own gateway
+PATHS operator/pkg/crewscope operator/api/v1alpha1/moot_types.go discussion-gateway
+NEVER [crew-gateway-untargeted] code targets a crew's own <crew>-discussion gateway by name

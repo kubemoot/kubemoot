@@ -1,0 +1,2681 @@
+chart-value	kubemoot-dashboard	affinity
+chart-value	kubemoot-dashboard	auth
+chart-value	kubemoot-dashboard	auth.anonymousReadOnly
+chart-value	kubemoot-dashboard	auth.doorUrl
+chart-value	kubemoot-dashboard	auth.oidc
+chart-value	kubemoot-dashboard	auth.oidc.clientId
+chart-value	kubemoot-dashboard	auth.oidc.cookieSecure
+chart-value	kubemoot-dashboard	auth.oidc.emailDomains
+chart-value	kubemoot-dashboard	auth.oidc.emailDomains.[]
+chart-value	kubemoot-dashboard	auth.oidc.enabled
+chart-value	kubemoot-dashboard	auth.oidc.existingSecret
+chart-value	kubemoot-dashboard	auth.oidc.extraArgs
+chart-value	kubemoot-dashboard	auth.oidc.image
+chart-value	kubemoot-dashboard	auth.oidc.issuerUrl
+chart-value	kubemoot-dashboard	auth.oidc.proxyPrefix
+chart-value	kubemoot-dashboard	auth.oidc.redirectUrl
+chart-value	kubemoot-dashboard	auth.oidc.replicaCount
+chart-value	kubemoot-dashboard	auth.oidc.resources
+chart-value	kubemoot-dashboard	auth.oidc.resources.limits
+chart-value	kubemoot-dashboard	auth.oidc.resources.limits.cpu
+chart-value	kubemoot-dashboard	auth.oidc.resources.limits.memory
+chart-value	kubemoot-dashboard	auth.oidc.resources.requests
+chart-value	kubemoot-dashboard	auth.oidc.resources.requests.cpu
+chart-value	kubemoot-dashboard	auth.oidc.resources.requests.memory
+chart-value	kubemoot-dashboard	auth.oidc.scope
+chart-value	kubemoot-dashboard	auth.origin
+chart-value	kubemoot-dashboard	auth.sessionMaxMinutes
+chart-value	kubemoot-dashboard	auth.trustForwardedHeaders
+chart-value	kubemoot-dashboard	auth.trustedProxy
+chart-value	kubemoot-dashboard	auth.trustedProxy.addresses
+chart-value	kubemoot-dashboard	auth.trustedProxy.enabled
+chart-value	kubemoot-dashboard	env
+chart-value	kubemoot-dashboard	env.nodeEnv
+chart-value	kubemoot-dashboard	gateway
+chart-value	kubemoot-dashboard	gateway.enabled
+chart-value	kubemoot-dashboard	gateway.hostnames
+chart-value	kubemoot-dashboard	gateway.hostnames.[]
+chart-value	kubemoot-dashboard	gateway.name
+chart-value	kubemoot-dashboard	gateway.namespace
+chart-value	kubemoot-dashboard	gateway.pathPrefix
+chart-value	kubemoot-dashboard	image
+chart-value	kubemoot-dashboard	image.pullPolicy
+chart-value	kubemoot-dashboard	image.registry
+chart-value	kubemoot-dashboard	image.repository
+chart-value	kubemoot-dashboard	image.tag
+chart-value	kubemoot-dashboard	imagePullSecrets
+chart-value	kubemoot-dashboard	ingress
+chart-value	kubemoot-dashboard	ingress.annotations
+chart-value	kubemoot-dashboard	ingress.className
+chart-value	kubemoot-dashboard	ingress.enabled
+chart-value	kubemoot-dashboard	ingress.hosts
+chart-value	kubemoot-dashboard	ingress.tls
+chart-value	kubemoot-dashboard	installCA
+chart-value	kubemoot-dashboard	installCA.configMap
+chart-value	kubemoot-dashboard	livenessProbe
+chart-value	kubemoot-dashboard	livenessProbe.httpGet
+chart-value	kubemoot-dashboard	livenessProbe.httpGet.path
+chart-value	kubemoot-dashboard	livenessProbe.httpGet.port
+chart-value	kubemoot-dashboard	livenessProbe.initialDelaySeconds
+chart-value	kubemoot-dashboard	livenessProbe.periodSeconds
+chart-value	kubemoot-dashboard	metrics
+chart-value	kubemoot-dashboard	metrics.prometheusUrl
+chart-value	kubemoot-dashboard	nats
+chart-value	kubemoot-dashboard	nats.auth
+chart-value	kubemoot-dashboard	nats.auth.credsKey
+chart-value	kubemoot-dashboard	nats.auth.inboxPrefix
+chart-value	kubemoot-dashboard	nats.auth.secret
+chart-value	kubemoot-dashboard	nats.tls
+chart-value	kubemoot-dashboard	nats.tls.caKey
+chart-value	kubemoot-dashboard	nats.tls.caSecret
+chart-value	kubemoot-dashboard	nats.tls.clientSecret
+chart-value	kubemoot-dashboard	nats.url
+chart-value	kubemoot-dashboard	nodeSelector
+chart-value	kubemoot-dashboard	podSecurityContext
+chart-value	kubemoot-dashboard	podSecurityContext.seccompProfile
+chart-value	kubemoot-dashboard	podSecurityContext.seccompProfile.type
+chart-value	kubemoot-dashboard	rbac
+chart-value	kubemoot-dashboard	rbac.clusterRole
+chart-value	kubemoot-dashboard	rbac.clusterRole.name
+chart-value	kubemoot-dashboard	rbac.clusterRole.rules
+chart-value	kubemoot-dashboard	rbac.clusterRole.rules.[]
+chart-value	kubemoot-dashboard	rbac.clusterRole.rules.[].apiGroups
+chart-value	kubemoot-dashboard	rbac.clusterRole.rules.[].apiGroups.[]
+chart-value	kubemoot-dashboard	rbac.clusterRole.rules.[].resources
+chart-value	kubemoot-dashboard	rbac.clusterRole.rules.[].resources.[]
+chart-value	kubemoot-dashboard	rbac.clusterRole.rules.[].verbs
+chart-value	kubemoot-dashboard	rbac.clusterRole.rules.[].verbs.[]
+chart-value	kubemoot-dashboard	rbac.create
+chart-value	kubemoot-dashboard	rbac.crewNamespaceDiscovery
+chart-value	kubemoot-dashboard	readinessProbe
+chart-value	kubemoot-dashboard	readinessProbe.httpGet
+chart-value	kubemoot-dashboard	readinessProbe.httpGet.path
+chart-value	kubemoot-dashboard	readinessProbe.httpGet.port
+chart-value	kubemoot-dashboard	readinessProbe.initialDelaySeconds
+chart-value	kubemoot-dashboard	readinessProbe.periodSeconds
+chart-value	kubemoot-dashboard	replicaCount
+chart-value	kubemoot-dashboard	resources
+chart-value	kubemoot-dashboard	resources.limits
+chart-value	kubemoot-dashboard	resources.limits.cpu
+chart-value	kubemoot-dashboard	resources.limits.memory
+chart-value	kubemoot-dashboard	resources.requests
+chart-value	kubemoot-dashboard	resources.requests.cpu
+chart-value	kubemoot-dashboard	resources.requests.memory
+chart-value	kubemoot-dashboard	securityContext
+chart-value	kubemoot-dashboard	securityContext.allowPrivilegeEscalation
+chart-value	kubemoot-dashboard	securityContext.capabilities
+chart-value	kubemoot-dashboard	securityContext.capabilities.drop
+chart-value	kubemoot-dashboard	securityContext.capabilities.drop.[]
+chart-value	kubemoot-dashboard	securityContext.readOnlyRootFilesystem
+chart-value	kubemoot-dashboard	securityContext.runAsGroup
+chart-value	kubemoot-dashboard	securityContext.runAsNonRoot
+chart-value	kubemoot-dashboard	securityContext.runAsUser
+chart-value	kubemoot-dashboard	service
+chart-value	kubemoot-dashboard	service.annotations
+chart-value	kubemoot-dashboard	service.port
+chart-value	kubemoot-dashboard	service.targetPort
+chart-value	kubemoot-dashboard	service.type
+chart-value	kubemoot-dashboard	serviceAccount
+chart-value	kubemoot-dashboard	serviceAccount.annotations
+chart-value	kubemoot-dashboard	serviceAccount.create
+chart-value	kubemoot-dashboard	serviceAccount.name
+chart-value	kubemoot-dashboard	tolerations
+chart-value	kubemoot-dashboard	verify
+chart-value	kubemoot-dashboard	verify.image
+chart-value	kubemoot-dashboard	workshop
+chart-value	kubemoot-dashboard	workshop.enabled
+chart-value	kubemoot-dashboard	workshop.infraNamespace
+chart-value	kubemoot-dashboard	workshop.namespaceSelector
+chart-value	kubemoot-dashboard	workshop.replicaCount
+chart-value	kubemoot-dashboard	workshop.resources
+chart-value	kubemoot-operator	acceleratorMcp
+chart-value	kubemoot-operator	acceleratorMcp.enabled
+chart-value	kubemoot-operator	acceleratorMcp.image
+chart-value	kubemoot-operator	acceleratorMcp.resources
+chart-value	kubemoot-operator	acceleratorMcp.resources.limits
+chart-value	kubemoot-operator	acceleratorMcp.resources.limits.memory
+chart-value	kubemoot-operator	acceleratorMcp.resources.requests
+chart-value	kubemoot-operator	acceleratorMcp.resources.requests.cpu
+chart-value	kubemoot-operator	acceleratorMcp.resources.requests.memory
+chart-value	kubemoot-operator	affinity
+chart-value	kubemoot-operator	catalog
+chart-value	kubemoot-operator	catalog.readableByAuthenticated
+chart-value	kubemoot-operator	coordinator
+chart-value	kubemoot-operator	coordinator.eventLog
+chart-value	kubemoot-operator	coordinator.lease
+chart-value	kubemoot-operator	coordinator.resume
+chart-value	kubemoot-operator	coordinator.resumeMaxAge
+chart-value	kubemoot-operator	crews
+chart-value	kubemoot-operator	dashboard
+chart-value	kubemoot-operator	dashboard.enabled
+chart-value	kubemoot-operator	dashboard.nats
+chart-value	kubemoot-operator	dashboard.nats.auth
+chart-value	kubemoot-operator	dashboard.nats.auth.credsKey
+chart-value	kubemoot-operator	dashboard.nats.auth.inboxPrefix
+chart-value	kubemoot-operator	dashboard.nats.auth.secret
+chart-value	kubemoot-operator	dashboard.rbac
+chart-value	kubemoot-operator	dashboard.rbac.clusterRole
+chart-value	kubemoot-operator	dashboard.rbac.clusterRole.name
+chart-value	kubemoot-operator	dashboard.rbac.crewNamespaceDiscovery
+chart-value	kubemoot-operator	dashboard.serviceAccount
+chart-value	kubemoot-operator	dashboard.serviceAccount.name
+chart-value	kubemoot-operator	discussionGateway
+chart-value	kubemoot-operator	discussionGateway.allowedOrigins
+chart-value	kubemoot-operator	discussionGateway.askerPolicyHosts
+chart-value	kubemoot-operator	discussionGateway.tls
+chart-value	kubemoot-operator	discussionGateway.tls.enabled
+chart-value	kubemoot-operator	discussionGateway.tls.plainListener
+chart-value	kubemoot-operator	fullnameOverride
+chart-value	kubemoot-operator	gateway
+chart-value	kubemoot-operator	gateway.enabled
+chart-value	kubemoot-operator	gateway.hostname
+chart-value	kubemoot-operator	gateway.name
+chart-value	kubemoot-operator	gateway.namespace
+chart-value	kubemoot-operator	global
+chart-value	kubemoot-operator	global.imagePullSecrets
+chart-value	kubemoot-operator	global.imageRegistry
+chart-value	kubemoot-operator	global.installCA
+chart-value	kubemoot-operator	global.installCA.configMap
+chart-value	kubemoot-operator	global.installCA.secret
+chart-value	kubemoot-operator	goMemLimitPercent
+chart-value	kubemoot-operator	grafana
+chart-value	kubemoot-operator	grafana.dashboards
+chart-value	kubemoot-operator	grafana.dashboards.enabled
+chart-value	kubemoot-operator	grafana.dashboards.folder
+chart-value	kubemoot-operator	grafana.dashboards.grafanaOperator
+chart-value	kubemoot-operator	grafana.dashboards.grafanaOperator.enabled
+chart-value	kubemoot-operator	grafana.dashboards.grafanaOperator.instanceSelector
+chart-value	kubemoot-operator	grafana.dashboards.label
+chart-value	kubemoot-operator	grafana.dashboards.labelValue
+chart-value	kubemoot-operator	grafana.dashboards.namespace
+chart-value	kubemoot-operator	health
+chart-value	kubemoot-operator	health.port
+chart-value	kubemoot-operator	image
+chart-value	kubemoot-operator	image.pullPolicy
+chart-value	kubemoot-operator	image.repository
+chart-value	kubemoot-operator	image.tag
+chart-value	kubemoot-operator	imagePullSecrets
+chart-value	kubemoot-operator	internalAgents
+chart-value	kubemoot-operator	internalAgents.catalogDiscovery
+chart-value	kubemoot-operator	internalAgents.catalogDiscovery.enabled
+chart-value	kubemoot-operator	internalAgents.catalogDiscovery.replicas
+chart-value	kubemoot-operator	internalAgents.catalogDiscovery.resources
+chart-value	kubemoot-operator	internalAgents.catalogDiscovery.resources.limits
+chart-value	kubemoot-operator	internalAgents.catalogDiscovery.resources.limits.cpu
+chart-value	kubemoot-operator	internalAgents.catalogDiscovery.resources.limits.memory
+chart-value	kubemoot-operator	internalAgents.catalogDiscovery.resources.requests
+chart-value	kubemoot-operator	internalAgents.catalogDiscovery.resources.requests.cpu
+chart-value	kubemoot-operator	internalAgents.catalogDiscovery.resources.requests.memory
+chart-value	kubemoot-operator	internalAgents.chronicler
+chart-value	kubemoot-operator	internalAgents.chronicler.enabled
+chart-value	kubemoot-operator	internalAgents.chronicler.replicas
+chart-value	kubemoot-operator	internalAgents.chronicler.resources
+chart-value	kubemoot-operator	internalAgents.chronicler.resources.limits
+chart-value	kubemoot-operator	internalAgents.chronicler.resources.limits.cpu
+chart-value	kubemoot-operator	internalAgents.chronicler.resources.limits.memory
+chart-value	kubemoot-operator	internalAgents.chronicler.resources.requests
+chart-value	kubemoot-operator	internalAgents.chronicler.resources.requests.cpu
+chart-value	kubemoot-operator	internalAgents.chronicler.resources.requests.memory
+chart-value	kubemoot-operator	internalAgents.enabled
+chart-value	kubemoot-operator	internalAgents.mcpServers
+chart-value	kubemoot-operator	internalAgents.mcpServers.enabled
+chart-value	kubemoot-operator	internalAgents.mcpServers.fetch
+chart-value	kubemoot-operator	internalAgents.mcpServers.fetch.command
+chart-value	kubemoot-operator	internalAgents.mcpServers.fetch.command.[]
+chart-value	kubemoot-operator	internalAgents.mcpServers.fetch.enabled
+chart-value	kubemoot-operator	internalAgents.mcpServers.fetch.image
+chart-value	kubemoot-operator	internalAgents.mcpServers.fetch.replicas
+chart-value	kubemoot-operator	internalAgents.mcpServers.fetch.resources
+chart-value	kubemoot-operator	internalAgents.mcpServers.fetch.resources.limits
+chart-value	kubemoot-operator	internalAgents.mcpServers.fetch.resources.limits.cpu
+chart-value	kubemoot-operator	internalAgents.mcpServers.fetch.resources.limits.memory
+chart-value	kubemoot-operator	internalAgents.mcpServers.fetch.resources.requests
+chart-value	kubemoot-operator	internalAgents.mcpServers.fetch.resources.requests.cpu
+chart-value	kubemoot-operator	internalAgents.mcpServers.fetch.resources.requests.memory
+chart-value	kubemoot-operator	internalAgents.mcpServers.fetch.securityMode
+chart-value	kubemoot-operator	internalAgents.mcpServers.github
+chart-value	kubemoot-operator	internalAgents.mcpServers.github.command
+chart-value	kubemoot-operator	internalAgents.mcpServers.github.command.[]
+chart-value	kubemoot-operator	internalAgents.mcpServers.github.enabled
+chart-value	kubemoot-operator	internalAgents.mcpServers.github.image
+chart-value	kubemoot-operator	internalAgents.mcpServers.github.replicas
+chart-value	kubemoot-operator	internalAgents.mcpServers.github.resources
+chart-value	kubemoot-operator	internalAgents.mcpServers.github.resources.limits
+chart-value	kubemoot-operator	internalAgents.mcpServers.github.resources.limits.cpu
+chart-value	kubemoot-operator	internalAgents.mcpServers.github.resources.limits.memory
+chart-value	kubemoot-operator	internalAgents.mcpServers.github.resources.requests
+chart-value	kubemoot-operator	internalAgents.mcpServers.github.resources.requests.cpu
+chart-value	kubemoot-operator	internalAgents.mcpServers.github.resources.requests.memory
+chart-value	kubemoot-operator	internalAgents.mcpServers.github.secretKey
+chart-value	kubemoot-operator	internalAgents.mcpServers.github.secretRef
+chart-value	kubemoot-operator	internalAgents.mcpServers.github.securityMode
+chart-value	kubemoot-operator	internalAgents.mcpServers.kubernetes
+chart-value	kubemoot-operator	internalAgents.mcpServers.kubernetes.command
+chart-value	kubemoot-operator	internalAgents.mcpServers.kubernetes.command.[]
+chart-value	kubemoot-operator	internalAgents.mcpServers.kubernetes.enabled
+chart-value	kubemoot-operator	internalAgents.mcpServers.kubernetes.image
+chart-value	kubemoot-operator	internalAgents.mcpServers.kubernetes.replicas
+chart-value	kubemoot-operator	internalAgents.mcpServers.kubernetes.resources
+chart-value	kubemoot-operator	internalAgents.mcpServers.kubernetes.resources.limits
+chart-value	kubemoot-operator	internalAgents.mcpServers.kubernetes.resources.limits.cpu
+chart-value	kubemoot-operator	internalAgents.mcpServers.kubernetes.resources.limits.memory
+chart-value	kubemoot-operator	internalAgents.mcpServers.kubernetes.resources.requests
+chart-value	kubemoot-operator	internalAgents.mcpServers.kubernetes.resources.requests.cpu
+chart-value	kubemoot-operator	internalAgents.mcpServers.kubernetes.resources.requests.memory
+chart-value	kubemoot-operator	internalAgents.mcpServers.kubernetes.securityMode
+chart-value	kubemoot-operator	internalAgents.onboardingAgent
+chart-value	kubemoot-operator	internalAgents.onboardingAgent.enabled
+chart-value	kubemoot-operator	internalAgents.onboardingAgent.replicas
+chart-value	kubemoot-operator	internalAgents.onboardingAgent.resources
+chart-value	kubemoot-operator	internalAgents.onboardingAgent.resources.limits
+chart-value	kubemoot-operator	internalAgents.onboardingAgent.resources.limits.cpu
+chart-value	kubemoot-operator	internalAgents.onboardingAgent.resources.limits.memory
+chart-value	kubemoot-operator	internalAgents.onboardingAgent.resources.requests
+chart-value	kubemoot-operator	internalAgents.onboardingAgent.resources.requests.cpu
+chart-value	kubemoot-operator	internalAgents.onboardingAgent.resources.requests.memory
+chart-value	kubemoot-operator	internalAgents.qualityEvaluator
+chart-value	kubemoot-operator	internalAgents.qualityEvaluator.enabled
+chart-value	kubemoot-operator	internalAgents.qualityEvaluator.replicas
+chart-value	kubemoot-operator	internalAgents.qualityEvaluator.resources
+chart-value	kubemoot-operator	internalAgents.qualityEvaluator.resources.limits
+chart-value	kubemoot-operator	internalAgents.qualityEvaluator.resources.limits.cpu
+chart-value	kubemoot-operator	internalAgents.qualityEvaluator.resources.limits.memory
+chart-value	kubemoot-operator	internalAgents.qualityEvaluator.resources.requests
+chart-value	kubemoot-operator	internalAgents.qualityEvaluator.resources.requests.cpu
+chart-value	kubemoot-operator	internalAgents.qualityEvaluator.resources.requests.memory
+chart-value	kubemoot-operator	internalAgents.rtfmAgent
+chart-value	kubemoot-operator	internalAgents.rtfmAgent.enabled
+chart-value	kubemoot-operator	internalAgents.rtfmAgent.replicas
+chart-value	kubemoot-operator	internalAgents.rtfmAgent.resources
+chart-value	kubemoot-operator	internalAgents.rtfmAgent.resources.limits
+chart-value	kubemoot-operator	internalAgents.rtfmAgent.resources.limits.cpu
+chart-value	kubemoot-operator	internalAgents.rtfmAgent.resources.limits.memory
+chart-value	kubemoot-operator	internalAgents.rtfmAgent.resources.requests
+chart-value	kubemoot-operator	internalAgents.rtfmAgent.resources.requests.cpu
+chart-value	kubemoot-operator	internalAgents.rtfmAgent.resources.requests.memory
+chart-value	kubemoot-operator	kubemootConfig
+chart-value	kubemoot-operator	kubemootConfig.create
+chart-value	kubemoot-operator	kubemootConfig.defaults
+chart-value	kubemoot-operator	kubemootConfig.defaults.agentRuntimeClassName
+chart-value	kubemoot-operator	kubemootConfig.defaults.embeddingModel
+chart-value	kubemoot-operator	kubemootConfig.defaults.vectorStoreType
+chart-value	kubemoot-operator	kubemootConfig.fitness
+chart-value	kubemoot-operator	kubemootConfig.fitness.timeScale
+chart-value	kubemoot-operator	kubemootConfig.images
+chart-value	kubemoot-operator	kubemootConfig.images.agentRuntime
+chart-value	kubemoot-operator	kubemootConfig.images.agentSidecar
+chart-value	kubemoot-operator	kubemootConfig.images.discussionGateway
+chart-value	kubemoot-operator	kubemootConfig.images.doclingServe
+chart-value	kubemoot-operator	kubemootConfig.images.fitnessRunner
+chart-value	kubemoot-operator	kubemootConfig.images.harnessGoose
+chart-value	kubemoot-operator	kubemootConfig.images.indexer
+chart-value	kubemoot-operator	kubemootConfig.images.mcpBridge
+chart-value	kubemoot-operator	kubemootConfig.images.mcpGateway
+chart-value	kubemoot-operator	kubemootConfig.images.queryService
+chart-value	kubemoot-operator	kubemootConfig.images.queryServiceGo
+chart-value	kubemoot-operator	kubemootConfig.images.workspaceAccess
+chart-value	kubemoot-operator	kubemootConfig.timeScale
+chart-value	kubemoot-operator	kubemootConfig.timeScaleReference
+chart-value	kubemoot-operator	leaderElection
+chart-value	kubemoot-operator	leaderElection.enabled
+chart-value	kubemoot-operator	leaderElection.leaseDuration
+chart-value	kubemoot-operator	leaderElection.renewDeadline
+chart-value	kubemoot-operator	leaderElection.retryPeriod
+chart-value	kubemoot-operator	liaison
+chart-value	kubemoot-operator	liaison.auth
+chart-value	kubemoot-operator	liaison.auth.allowAnonymous
+chart-value	kubemoot-operator	liaison.auth.existingSecret
+chart-value	kubemoot-operator	liaison.auth.hashKeySecret
+chart-value	kubemoot-operator	liaison.auth.hashKeySecret.key
+chart-value	kubemoot-operator	liaison.auth.hashKeySecret.name
+chart-value	kubemoot-operator	liaison.auth.key
+chart-value	kubemoot-operator	liaison.auth.kubernetesTokens
+chart-value	kubemoot-operator	liaison.auth.serviceTokens
+chart-value	kubemoot-operator	liaison.auth.token
+chart-value	kubemoot-operator	liaison.connectedAccounts
+chart-value	kubemoot-operator	liaison.connectedAccounts.accounts
+chart-value	kubemoot-operator	liaison.connectedAccounts.brokerPort
+chart-value	kubemoot-operator	liaison.connectedAccounts.enabled
+chart-value	kubemoot-operator	liaison.connectedAccounts.rateLimits
+chart-value	kubemoot-operator	liaison.connectedAccounts.rateLimits.addressBurst
+chart-value	kubemoot-operator	liaison.connectedAccounts.rateLimits.addressPerMinute
+chart-value	kubemoot-operator	liaison.connectedAccounts.rateLimits.personBurst
+chart-value	kubemoot-operator	liaison.connectedAccounts.rateLimits.personPerMinute
+chart-value	kubemoot-operator	liaison.connectedAccounts.sealKeySecret
+chart-value	kubemoot-operator	liaison.connectedAccounts.sealKeySecret.key
+chart-value	kubemoot-operator	liaison.connectedAccounts.sealKeySecret.name
+chart-value	kubemoot-operator	liaison.connectedAccounts.trustedProxy
+chart-value	kubemoot-operator	liaison.connectedAccounts.trustedProxy.cidrs
+chart-value	kubemoot-operator	liaison.connectedAccounts.trustedProxy.header
+chart-value	kubemoot-operator	liaison.displayName
+chart-value	kubemoot-operator	liaison.enabled
+chart-value	kubemoot-operator	liaison.expose
+chart-value	kubemoot-operator	liaison.expose.enabled
+chart-value	kubemoot-operator	liaison.expose.hostname
+chart-value	kubemoot-operator	liaison.image
+chart-value	kubemoot-operator	liaison.maxInflight
+chart-value	kubemoot-operator	liaison.replicas
+chart-value	kubemoot-operator	liaison.resources
+chart-value	kubemoot-operator	liaison.resources.limits
+chart-value	kubemoot-operator	liaison.resources.limits.cpu
+chart-value	kubemoot-operator	liaison.resources.limits.memory
+chart-value	kubemoot-operator	liaison.resources.requests
+chart-value	kubemoot-operator	liaison.resources.requests.cpu
+chart-value	kubemoot-operator	liaison.resources.requests.ephemeral-storage
+chart-value	kubemoot-operator	liaison.resources.requests.memory
+chart-value	kubemoot-operator	liaison.signIn
+chart-value	kubemoot-operator	liaison.signIn.allowedRedirectHosts
+chart-value	kubemoot-operator	liaison.signIn.enabled
+chart-value	kubemoot-operator	liaison.signIn.identity
+chart-value	kubemoot-operator	liaison.signIn.identity.hopKeySecret
+chart-value	kubemoot-operator	liaison.signIn.identity.hopKeySecret.key
+chart-value	kubemoot-operator	liaison.signIn.identity.hopKeySecret.name
+chart-value	kubemoot-operator	liaison.signIn.identity.oidc
+chart-value	kubemoot-operator	liaison.signIn.identity.oidc.clientId
+chart-value	kubemoot-operator	liaison.signIn.identity.oidc.clientSecret
+chart-value	kubemoot-operator	liaison.signIn.identity.oidc.clientSecret.key
+chart-value	kubemoot-operator	liaison.signIn.identity.oidc.clientSecret.name
+chart-value	kubemoot-operator	liaison.signIn.identity.oidc.groupsClaim
+chart-value	kubemoot-operator	liaison.signIn.identity.oidc.issuer
+chart-value	kubemoot-operator	liaison.signIn.identity.oidc.scopes
+chart-value	kubemoot-operator	liaison.signIn.identity.oidc.userPrefix
+chart-value	kubemoot-operator	liaison.signIn.identity.provider
+chart-value	kubemoot-operator	liaison.signIn.identity.refreshMaxHours
+chart-value	kubemoot-operator	liaison.signIn.identity.signingKeySecret
+chart-value	kubemoot-operator	liaison.signIn.identity.signingKeySecret.key
+chart-value	kubemoot-operator	liaison.signIn.identity.signingKeySecret.name
+chart-value	kubemoot-operator	liaison.signIn.publicURL
+chart-value	kubemoot-operator	liaison.signIn.sealKeySecret
+chart-value	kubemoot-operator	liaison.signIn.sealKeySecret.key
+chart-value	kubemoot-operator	liaison.signIn.sealKeySecret.name
+chart-value	kubemoot-operator	liaison.signIn.upstream
+chart-value	kubemoot-operator	liaison.signIn.upstream.authorizeURL
+chart-value	kubemoot-operator	liaison.signIn.upstream.clientId
+chart-value	kubemoot-operator	liaison.signIn.upstream.scopes
+chart-value	kubemoot-operator	liaison.signIn.upstream.tokenURL
+chart-value	kubemoot-operator	liaison.state
+chart-value	kubemoot-operator	liaison.state.backend
+chart-value	kubemoot-operator	liaison.state.openbao
+chart-value	kubemoot-operator	liaison.state.openbao.address
+chart-value	kubemoot-operator	liaison.state.openbao.caSecret
+chart-value	kubemoot-operator	liaison.state.openbao.caSecret.key
+chart-value	kubemoot-operator	liaison.state.openbao.caSecret.name
+chart-value	kubemoot-operator	liaison.state.openbao.mount
+chart-value	kubemoot-operator	liaison.state.openbao.prefix
+chart-value	kubemoot-operator	liaison.state.openbao.tokenSecret
+chart-value	kubemoot-operator	liaison.state.openbao.tokenSecret.key
+chart-value	kubemoot-operator	liaison.state.openbao.tokenSecret.name
+chart-value	kubemoot-operator	liaison.ticketTTLMinutes
+chart-value	kubemoot-operator	metrics
+chart-value	kubemoot-operator	metrics.enabled
+chart-value	kubemoot-operator	metrics.podMonitor
+chart-value	kubemoot-operator	metrics.podMonitor.enabled
+chart-value	kubemoot-operator	metrics.podMonitor.interval
+chart-value	kubemoot-operator	metrics.podMonitor.labels
+chart-value	kubemoot-operator	metrics.port
+chart-value	kubemoot-operator	modelServers
+chart-value	kubemoot-operator	moot
+chart-value	kubemoot-operator	moot.door
+chart-value	kubemoot-operator	moot.enabled
+chart-value	kubemoot-operator	mootStore
+chart-value	kubemoot-operator	mootStore.backend
+chart-value	kubemoot-operator	mootStore.conversationRetention
+chart-value	kubemoot-operator	mootStore.factTTL
+chart-value	kubemoot-operator	mootStore.image
+chart-value	kubemoot-operator	mootStore.maxFacts
+chart-value	kubemoot-operator	mootStore.maxPersonFacts
+chart-value	kubemoot-operator	mootStore.nodeSelector
+chart-value	kubemoot-operator	mootStore.personFactRetention
+chart-value	kubemoot-operator	mootStore.replicaCount
+chart-value	kubemoot-operator	mootStore.resources
+chart-value	kubemoot-operator	mootStore.resources.limits
+chart-value	kubemoot-operator	mootStore.resources.limits.ephemeral-storage
+chart-value	kubemoot-operator	mootStore.resources.limits.memory
+chart-value	kubemoot-operator	mootStore.resources.requests
+chart-value	kubemoot-operator	mootStore.resources.requests.cpu
+chart-value	kubemoot-operator	mootStore.resources.requests.ephemeral-storage
+chart-value	kubemoot-operator	mootStore.resources.requests.memory
+chart-value	kubemoot-operator	mootStore.sweepInterval
+chart-value	kubemoot-operator	mootStore.tolerations
+chart-value	kubemoot-operator	mootStore.vectorDim
+chart-value	kubemoot-operator	nameOverride
+chart-value	kubemoot-operator	nats
+chart-value	kubemoot-operator	nats.bus
+chart-value	kubemoot-operator	nats.bus.defaultStorageCap
+chart-value	kubemoot-operator	nats.enabled
+chart-value	kubemoot-operator	nats.mcpServer
+chart-value	kubemoot-operator	nats.mcpServer.enabled
+chart-value	kubemoot-operator	nats.mcpServer.image
+chart-value	kubemoot-operator	nats.stores
+chart-value	kubemoot-operator	nats.stores.fitnessArtifacts
+chart-value	kubemoot-operator	nats.stores.fitnessArtifacts.maxAge
+chart-value	kubemoot-operator	nats.stores.fitnessArtifacts.maxBytes
+chart-value	kubemoot-operator	nats.stores.workspace
+chart-value	kubemoot-operator	nats.stores.workspace.maxBytes
+chart-value	kubemoot-operator	nats.streams
+chart-value	kubemoot-operator	nats.streams.discuss
+chart-value	kubemoot-operator	nats.streams.discuss.maxAge
+chart-value	kubemoot-operator	nats.streams.discuss.maxBytes
+chart-value	kubemoot-operator	nats.streams.discuss.maxMessages
+chart-value	kubemoot-operator	nats.tls
+chart-value	kubemoot-operator	nats.tls.caKey
+chart-value	kubemoot-operator	nats.tls.caSecret
+chart-value	kubemoot-operator	nats.tls.clientSecret
+chart-value	kubemoot-operator	nats.url
+chart-value	kubemoot-operator	nodeSelector
+chart-value	kubemoot-operator	notifications
+chart-value	kubemoot-operator	notifications.receiverMock
+chart-value	kubemoot-operator	notifications.receiverMock.enabled
+chart-value	kubemoot-operator	notifications.receiverMock.image
+chart-value	kubemoot-operator	notifications.receiverMock.resources
+chart-value	kubemoot-operator	notifications.receiverMock.resources.limits
+chart-value	kubemoot-operator	notifications.receiverMock.resources.limits.cpu
+chart-value	kubemoot-operator	notifications.receiverMock.resources.limits.memory
+chart-value	kubemoot-operator	notifications.receiverMock.resources.requests
+chart-value	kubemoot-operator	notifications.receiverMock.resources.requests.cpu
+chart-value	kubemoot-operator	notifications.receiverMock.resources.requests.memory
+chart-value	kubemoot-operator	placementService
+chart-value	kubemoot-operator	placementService.affinity
+chart-value	kubemoot-operator	placementService.agentsUse
+chart-value	kubemoot-operator	placementService.enabled
+chart-value	kubemoot-operator	placementService.image
+chart-value	kubemoot-operator	placementService.leaseSeconds
+chart-value	kubemoot-operator	placementService.nodeSelector
+chart-value	kubemoot-operator	placementService.replicaCount
+chart-value	kubemoot-operator	placementService.resources
+chart-value	kubemoot-operator	placementService.resources.limits
+chart-value	kubemoot-operator	placementService.resources.limits.ephemeral-storage
+chart-value	kubemoot-operator	placementService.resources.limits.memory
+chart-value	kubemoot-operator	placementService.resources.requests
+chart-value	kubemoot-operator	placementService.resources.requests.cpu
+chart-value	kubemoot-operator	placementService.resources.requests.ephemeral-storage
+chart-value	kubemoot-operator	placementService.resources.requests.memory
+chart-value	kubemoot-operator	placementService.ticketTtlSeconds
+chart-value	kubemoot-operator	placementService.tolerations
+chart-value	kubemoot-operator	placementService.url
+chart-value	kubemoot-operator	proxyInjection
+chart-value	kubemoot-operator	proxyInjection.port
+chart-value	kubemoot-operator	queryService
+chart-value	kubemoot-operator	queryService.engine
+chart-value	kubemoot-operator	rbac
+chart-value	kubemoot-operator	rbac.create
+chart-value	kubemoot-operator	replicaCount
+chart-value	kubemoot-operator	reportsAPI
+chart-value	kubemoot-operator	reportsAPI.enabled
+chart-value	kubemoot-operator	reportsAPI.groupPriorityMinimum
+chart-value	kubemoot-operator	reportsAPI.port
+chart-value	kubemoot-operator	reportsAPI.rbac
+chart-value	kubemoot-operator	reportsAPI.rbac.bindAuthenticated
+chart-value	kubemoot-operator	reportsAPI.tls
+chart-value	kubemoot-operator	reportsAPI.tls.certManager
+chart-value	kubemoot-operator	reportsAPI.tls.certManager.enabled
+chart-value	kubemoot-operator	reportsAPI.versionPriority
+chart-value	kubemoot-operator	resources
+chart-value	kubemoot-operator	resources.limits
+chart-value	kubemoot-operator	resources.limits.ephemeral-storage
+chart-value	kubemoot-operator	resources.limits.memory
+chart-value	kubemoot-operator	resources.requests
+chart-value	kubemoot-operator	resources.requests.cpu
+chart-value	kubemoot-operator	resources.requests.ephemeral-storage
+chart-value	kubemoot-operator	resources.requests.memory
+chart-value	kubemoot-operator	scaleToZero
+chart-value	kubemoot-operator	scaleToZero.cooldownPeriod
+chart-value	kubemoot-operator	scaleToZero.enabled
+chart-value	kubemoot-operator	scaleToZero.natsMonitoringEndpoint
+chart-value	kubemoot-operator	schedulingCrew
+chart-value	kubemoot-operator	schedulingCrew.allowAnonymous
+chart-value	kubemoot-operator	schedulingCrew.allowedIngress
+chart-value	kubemoot-operator	schedulingCrew.enabled
+chart-value	kubemoot-operator	schedulingCrew.gateway
+chart-value	kubemoot-operator	schedulingCrew.gateway.resources
+chart-value	kubemoot-operator	schedulingCrew.gateway.resources.limits
+chart-value	kubemoot-operator	schedulingCrew.gateway.resources.limits.cpu
+chart-value	kubemoot-operator	schedulingCrew.gateway.resources.limits.memory
+chart-value	kubemoot-operator	schedulingCrew.gateway.resources.requests
+chart-value	kubemoot-operator	schedulingCrew.gateway.resources.requests.cpu
+chart-value	kubemoot-operator	schedulingCrew.gateway.resources.requests.memory
+chart-value	kubemoot-operator	schedulingCrew.namespace
+chart-value	kubemoot-operator	schedulingCrew.retention
+chart-value	kubemoot-operator	schedulingCrew.retention.conversationWindow
+chart-value	kubemoot-operator	secretReplication
+chart-value	kubemoot-operator	secretReplication.allowedSourceNamespaces
+chart-value	kubemoot-operator	security
+chart-value	kubemoot-operator	security.networkPolicies
+chart-value	kubemoot-operator	security.networkPolicies.cilium
+chart-value	kubemoot-operator	security.networkPolicies.clusterCIDRs
+chart-value	kubemoot-operator	security.networkPolicies.controlPlaneCIDRs
+chart-value	kubemoot-operator	security.networkPolicies.dns
+chart-value	kubemoot-operator	security.networkPolicies.dns.namespace
+chart-value	kubemoot-operator	security.networkPolicies.dns.podLabels
+chart-value	kubemoot-operator	security.networkPolicies.dns.podLabels.k8s-app
+chart-value	kubemoot-operator	security.networkPolicies.egress
+chart-value	kubemoot-operator	security.networkPolicies.egress.mode
+chart-value	kubemoot-operator	security.networkPolicies.enabled
+chart-value	kubemoot-operator	security.networkPolicies.ingress
+chart-value	kubemoot-operator	security.networkPolicies.metricsScraper
+chart-value	kubemoot-operator	security.networkPolicies.metricsScraper.namespace
+chart-value	kubemoot-operator	security.networkPolicies.metricsScraper.podLabels
+chart-value	kubemoot-operator	security.networkPolicies.trustedIngressNamespaces
+chart-value	kubemoot-operator	security.secretUseGrants
+chart-value	kubemoot-operator	security.secretUseGrants.enabled
+chart-value	kubemoot-operator	security.secretUseGrants.exemptUsers
+chart-value	kubemoot-operator	security.secretUseGrants.namespaceSelector
+chart-value	kubemoot-operator	security.secretUseGrants.validationActions
+chart-value	kubemoot-operator	security.secretUseGrants.validationActions.[]
+chart-value	kubemoot-operator	serviceAccount
+chart-value	kubemoot-operator	serviceAccount.create
+chart-value	kubemoot-operator	serviceAccount.name
+chart-value	kubemoot-operator	tolerations
+chart-value	kubemoot-operator	verify
+chart-value	kubemoot-operator	verify.deployJobs
+chart-value	kubemoot-operator	verify.enabled
+chart-value	kubemoot-operator	verify.image
+chart-value	kubemoot-operator	webhook
+chart-value	kubemoot-operator	webhook.certManager
+chart-value	kubemoot-operator	webhook.certManager.enabled
+chart-value	kubemoot-operator	webhook.enabled
+chart-value	kubemoot-operator	webhook.failurePolicy
+chart-value	kubemoot-operator	webhook.port
+chart-value	kubemoot-operator	workspace
+chart-value	kubemoot-vllm	metrics
+chart-value	kubemoot-vllm	metrics.serviceMonitor
+chart-value	kubemoot-vllm	metrics.serviceMonitor.enabled
+chart-value	kubemoot-vllm	metrics.serviceMonitor.interval
+chart-value	kubemoot-vllm	metrics.serviceMonitor.labels
+chart-value	kubemoot-vllm	metrics.serviceMonitor.scrapeTimeout
+chart-value	kubemoot-vllm	models
+chart-value	kubemoot-vllm	shmSize
+chart-value	kubemoot-vllm	sleepLevel
+chart-value	kubemoot-vllm	template
+chart-value	kubemoot-vllm	template.affinity
+chart-value	kubemoot-vllm	template.container
+chart-value	kubemoot-vllm	template.container.image
+chart-value	kubemoot-vllm	template.container.imagePullPolicy
+chart-value	kubemoot-vllm	template.container.resources
+chart-value	kubemoot-vllm	template.imagePullSecrets
+chart-value	kubemoot-vllm	template.nodeSelector
+chart-value	kubemoot-vllm	template.tolerations
+chart-value	kubemoot-vllm	weights
+chart-value	kubemoot-vllm	weights.size
+chart-value	kubemoot-vllm	weights.storageClassName
+crd-field	Agent.apiVersion
+crd-field	Agent.kind
+crd-field	Agent.metadata
+crd-field	Agent.spec
+crd-field	Agent.spec.capabilities
+crd-field	Agent.spec.deployment
+crd-field	Agent.spec.deployment.env
+crd-field	Agent.spec.deployment.env.name
+crd-field	Agent.spec.deployment.env.value
+crd-field	Agent.spec.deployment.env.valueFrom
+crd-field	Agent.spec.deployment.env.valueFrom.configMapKeyRef
+crd-field	Agent.spec.deployment.env.valueFrom.configMapKeyRef.key
+crd-field	Agent.spec.deployment.env.valueFrom.configMapKeyRef.name
+crd-field	Agent.spec.deployment.env.valueFrom.configMapKeyRef.optional
+crd-field	Agent.spec.deployment.env.valueFrom.fieldRef
+crd-field	Agent.spec.deployment.env.valueFrom.fieldRef.apiVersion
+crd-field	Agent.spec.deployment.env.valueFrom.fieldRef.fieldPath
+crd-field	Agent.spec.deployment.env.valueFrom.fileKeyRef
+crd-field	Agent.spec.deployment.env.valueFrom.fileKeyRef.key
+crd-field	Agent.spec.deployment.env.valueFrom.fileKeyRef.optional
+crd-field	Agent.spec.deployment.env.valueFrom.fileKeyRef.path
+crd-field	Agent.spec.deployment.env.valueFrom.fileKeyRef.volumeName
+crd-field	Agent.spec.deployment.env.valueFrom.resourceFieldRef
+crd-field	Agent.spec.deployment.env.valueFrom.resourceFieldRef.containerName
+crd-field	Agent.spec.deployment.env.valueFrom.resourceFieldRef.divisor
+crd-field	Agent.spec.deployment.env.valueFrom.resourceFieldRef.resource
+crd-field	Agent.spec.deployment.env.valueFrom.secretKeyRef
+crd-field	Agent.spec.deployment.env.valueFrom.secretKeyRef.key
+crd-field	Agent.spec.deployment.env.valueFrom.secretKeyRef.name
+crd-field	Agent.spec.deployment.env.valueFrom.secretKeyRef.optional
+crd-field	Agent.spec.deployment.image
+crd-field	Agent.spec.deployment.port
+crd-field	Agent.spec.deployment.replicas
+crd-field	Agent.spec.deployment.resources
+crd-field	Agent.spec.deployment.resources.claims
+crd-field	Agent.spec.deployment.resources.claims.name
+crd-field	Agent.spec.deployment.resources.claims.request
+crd-field	Agent.spec.deployment.resources.limits
+crd-field	Agent.spec.deployment.resources.requests
+crd-field	Agent.spec.deployment.runtimeClassName
+crd-field	Agent.spec.deployment.serviceAccountName
+crd-field	Agent.spec.description
+crd-field	Agent.spec.disabledTools
+crd-field	Agent.spec.discussChannels
+crd-field	Agent.spec.discussKeywords
+crd-field	Agent.spec.discussRelevance
+crd-field	Agent.spec.discussRelevance.mode
+crd-field	Agent.spec.discussRelevance.promptHint
+crd-field	Agent.spec.discussRole
+crd-field	Agent.spec.domains
+crd-field	Agent.spec.egress
+crd-field	Agent.spec.egress.allowedCIDRs
+crd-field	Agent.spec.egress.allowedCIDRs.cidr
+crd-field	Agent.spec.egress.allowedCIDRs.except
+crd-field	Agent.spec.egress.allowedHosts
+crd-field	Agent.spec.egress.allowedServices
+crd-field	Agent.spec.egress.allowedServices.name
+crd-field	Agent.spec.egress.allowedServices.namespace
+crd-field	Agent.spec.egress.allowedServices.ports
+crd-field	Agent.spec.egress.apiServer
+crd-field	Agent.spec.egress.bus
+crd-field	Agent.spec.egress.ports
+crd-field	Agent.spec.enabledTools
+crd-field	Agent.spec.harness
+crd-field	Agent.spec.harness.args
+crd-field	Agent.spec.harness.command
+crd-field	Agent.spec.harness.concurrency
+crd-field	Agent.spec.harness.env
+crd-field	Agent.spec.harness.env.name
+crd-field	Agent.spec.harness.env.value
+crd-field	Agent.spec.harness.env.valueFrom
+crd-field	Agent.spec.harness.env.valueFrom.configMapKeyRef
+crd-field	Agent.spec.harness.env.valueFrom.configMapKeyRef.key
+crd-field	Agent.spec.harness.env.valueFrom.configMapKeyRef.name
+crd-field	Agent.spec.harness.env.valueFrom.configMapKeyRef.optional
+crd-field	Agent.spec.harness.env.valueFrom.fieldRef
+crd-field	Agent.spec.harness.env.valueFrom.fieldRef.apiVersion
+crd-field	Agent.spec.harness.env.valueFrom.fieldRef.fieldPath
+crd-field	Agent.spec.harness.env.valueFrom.fileKeyRef
+crd-field	Agent.spec.harness.env.valueFrom.fileKeyRef.key
+crd-field	Agent.spec.harness.env.valueFrom.fileKeyRef.optional
+crd-field	Agent.spec.harness.env.valueFrom.fileKeyRef.path
+crd-field	Agent.spec.harness.env.valueFrom.fileKeyRef.volumeName
+crd-field	Agent.spec.harness.env.valueFrom.resourceFieldRef
+crd-field	Agent.spec.harness.env.valueFrom.resourceFieldRef.containerName
+crd-field	Agent.spec.harness.env.valueFrom.resourceFieldRef.divisor
+crd-field	Agent.spec.harness.env.valueFrom.resourceFieldRef.resource
+crd-field	Agent.spec.harness.env.valueFrom.secretKeyRef
+crd-field	Agent.spec.harness.env.valueFrom.secretKeyRef.key
+crd-field	Agent.spec.harness.env.valueFrom.secretKeyRef.name
+crd-field	Agent.spec.harness.env.valueFrom.secretKeyRef.optional
+crd-field	Agent.spec.harness.image
+crd-field	Agent.spec.harness.mode
+crd-field	Agent.spec.harness.name
+crd-field	Agent.spec.harness.nativeTools
+crd-field	Agent.spec.harness.port
+crd-field	Agent.spec.harness.profile
+crd-field	Agent.spec.harness.protocol
+crd-field	Agent.spec.harness.resources
+crd-field	Agent.spec.harness.resources.claims
+crd-field	Agent.spec.harness.resources.claims.name
+crd-field	Agent.spec.harness.resources.claims.request
+crd-field	Agent.spec.harness.resources.limits
+crd-field	Agent.spec.harness.resources.requests
+crd-field	Agent.spec.maxTokens
+crd-field	Agent.spec.mcpServers
+crd-field	Agent.spec.mcpServers.disabledTools
+crd-field	Agent.spec.mcpServers.enabledTools
+crd-field	Agent.spec.mcpServers.name
+crd-field	Agent.spec.memory
+crd-field	Agent.spec.memory.endpoint
+crd-field	Agent.spec.memory.maxMessages
+crd-field	Agent.spec.memory.maxTokens
+crd-field	Agent.spec.memory.secretRef
+crd-field	Agent.spec.memory.ttlSeconds
+crd-field	Agent.spec.memory.type
+crd-field	Agent.spec.promptRefs
+crd-field	Agent.spec.ragAutoDiscover
+crd-field	Agent.spec.ragAutoDiscover.enabled
+crd-field	Agent.spec.ragAutoDiscover.keywords
+crd-field	Agent.spec.ragAutoDiscover.minOverlap
+crd-field	Agent.spec.ragAutoDiscover.topK
+crd-field	Agent.spec.ragSources
+crd-field	Agent.spec.ragSources.name
+crd-field	Agent.spec.ragSources.priority
+crd-field	Agent.spec.ragSources.threshold
+crd-field	Agent.spec.ragSources.topK
+crd-field	Agent.spec.temperature
+crd-field	Agent.spec.think
+crd-field	Agent.spec.triageSummary
+crd-field	Agent.spec.type
+crd-field	Agent.spec.work
+crd-field	Agent.spec.workspace
+crd-field	Agent.spec.workspace.access
+crd-field	Agent.status
+crd-field	Agent.status.autoDiscoveredRAGSources
+crd-field	Agent.status.autoDiscoveredRAGSources.documentCount
+crd-field	Agent.status.autoDiscoveredRAGSources.name
+crd-field	Agent.status.autoDiscoveredRAGSources.ready
+crd-field	Agent.status.availableReplicas
+crd-field	Agent.status.conditions
+crd-field	Agent.status.conditions.lastTransitionTime
+crd-field	Agent.status.conditions.message
+crd-field	Agent.status.conditions.observedGeneration
+crd-field	Agent.status.conditions.reason
+crd-field	Agent.status.conditions.status
+crd-field	Agent.status.conditions.type
+crd-field	Agent.status.degraded
+crd-field	Agent.status.degraded.capabilities
+crd-field	Agent.status.degraded.models
+crd-field	Agent.status.endpoint
+crd-field	Agent.status.mcpServerStatus
+crd-field	Agent.status.mcpServerStatus.name
+crd-field	Agent.status.mcpServerStatus.ready
+crd-field	Agent.status.mcpServerStatus.toolCount
+crd-field	Agent.status.message
+crd-field	Agent.status.phase
+crd-field	Agent.status.ragSourceStatus
+crd-field	Agent.status.ragSourceStatus.documentCount
+crd-field	Agent.status.ragSourceStatus.name
+crd-field	Agent.status.ragSourceStatus.ready
+crd-field	Agent.status.ready
+crd-field	Agent.status.workspace
+crd-field	Agent.status.workspace.access
+crd-field	Agent.status.workspace.source
+crd-field	BusAccess.apiVersion
+crd-field	BusAccess.kind
+crd-field	BusAccess.metadata
+crd-field	BusAccess.spec
+crd-field	BusAccess.spec.duration
+crd-field	BusAccess.spec.namespace
+crd-field	BusAccess.spec.reason
+crd-field	BusAccess.spec.write
+crd-field	BusAccess.status
+crd-field	BusAccess.status.expiresAt
+crd-field	BusAccess.status.message
+crd-field	BusAccess.status.phase
+crd-field	BusAccess.status.secretName
+crd-field	BusAccess.status.secretNamespace
+crd-field	BusAccess.status.userKey
+crd-field	Crew.apiVersion
+crd-field	Crew.kind
+crd-field	Crew.metadata
+crd-field	Crew.spec
+crd-field	Crew.spec.connectedAccounts
+crd-field	Crew.spec.defaultTimeZone
+crd-field	Crew.spec.description
+crd-field	Crew.spec.discussion
+crd-field	Crew.spec.discussion.access
+crd-field	Crew.spec.discussion.enabled
+crd-field	Crew.spec.discussion.identity
+crd-field	Crew.spec.discussion.resources
+crd-field	Crew.spec.discussion.resources.claims
+crd-field	Crew.spec.discussion.resources.claims.name
+crd-field	Crew.spec.discussion.resources.claims.request
+crd-field	Crew.spec.discussion.resources.limits
+crd-field	Crew.spec.discussion.resources.requests
+crd-field	Crew.spec.discussion.restrictTo
+crd-field	Crew.spec.discussion.restrictTo.anySignedIn
+crd-field	Crew.spec.discussion.restrictTo.connectedAccount
+crd-field	Crew.spec.discussion.restrictTo.external
+crd-field	Crew.spec.discussion.restrictTo.external.action
+crd-field	Crew.spec.discussion.restrictTo.external.resourceType
+crd-field	Crew.spec.discussion.restrictTo.external.subjectType
+crd-field	Crew.spec.discussion.restrictTo.external.tokenSecretRef
+crd-field	Crew.spec.discussion.restrictTo.external.tokenSecretRef.key
+crd-field	Crew.spec.discussion.restrictTo.external.tokenSecretRef.name
+crd-field	Crew.spec.discussion.restrictTo.external.url
+crd-field	Crew.spec.discussion.restrictTo.issuerGroups
+crd-field	Crew.spec.discussion.restrictTo.kubernetesRBAC
+crd-field	Crew.spec.memory
+crd-field	Crew.spec.memory.enabled
+crd-field	Crew.spec.memory.injectLimit
+crd-field	Crew.spec.memory.maxFacts
+crd-field	Crew.spec.memory.personScope
+crd-field	Crew.spec.memory.personScope.enabled
+crd-field	Crew.spec.memory.personScope.retention
+crd-field	Crew.spec.memory.ttlDays
+crd-field	Crew.spec.memory.verifyOnAdd
+crd-field	Crew.spec.network
+crd-field	Crew.spec.retention
+crd-field	Crew.spec.retention.conversations
+crd-field	Crew.spec.retention.conversations.window
+crd-field	Crew.spec.retention.memory
+crd-field	Crew.spec.retention.memory.purgeUnused
+crd-field	Crew.spec.retention.other
+crd-field	Crew.spec.retention.other.window
+crd-field	Crew.spec.retention.purgeUnused
+crd-field	Crew.spec.retention.schedule
+crd-field	Crew.spec.workspace
+crd-field	Crew.spec.workspace.defaultAccess
+crd-field	Crew.status
+crd-field	Crew.status.agentCount
+crd-field	Crew.status.conditions
+crd-field	Crew.status.conditions.lastTransitionTime
+crd-field	Crew.status.conditions.message
+crd-field	Crew.status.conditions.observedGeneration
+crd-field	Crew.status.conditions.reason
+crd-field	Crew.status.conditions.status
+crd-field	Crew.status.conditions.type
+crd-field	Crew.status.coordinatorRef
+crd-field	Crew.status.discussionEndpoint
+crd-field	Crew.status.message
+crd-field	Crew.status.observedGeneration
+crd-field	Crew.status.phase
+crd-field	Crew.status.ready
+crd-field	Crew.status.retention
+crd-field	Crew.status.retention.error
+crd-field	Crew.status.retention.lastRunTime
+crd-field	Crew.status.retention.removed
+crd-field	Crew.status.retention.removed.conversations
+crd-field	Crew.status.retention.removed.memory
+crd-field	Crew.status.retention.removed.other
+crd-field	Crew.status.revisions
+crd-field	Crew.status.revisions.channel
+crd-field	Crew.status.revisions.crewVersion
+crd-field	Crew.status.revisions.deployedAt
+crd-field	Crew.status.revisions.observedAt
+crd-field	Crew.status.revisions.owner
+crd-field	Crew.status.revisions.revision
+crd-field	Crew.status.revisions.source
+crd-field	CrewFitness.apiVersion
+crd-field	CrewFitness.kind
+crd-field	CrewFitness.metadata
+crd-field	CrewFitness.spec
+crd-field	CrewFitness.spec.configMapRef
+crd-field	CrewFitness.spec.crewRef
+crd-field	CrewFitness.spec.testContent
+crd-field	CrewFitness.spec.testRef
+crd-field	CrewFitness.spec.timeScale
+crd-field	CrewFitness.spec.ttl
+crd-field	CrewFitness.status
+crd-field	CrewFitness.status.assertions
+crd-field	CrewFitness.status.assertions.message
+crd-field	CrewFitness.status.assertions.passed
+crd-field	CrewFitness.status.assertions.raw
+crd-field	CrewFitness.status.completedAt
+crd-field	CrewFitness.status.conditions
+crd-field	CrewFitness.status.conditions.lastTransitionTime
+crd-field	CrewFitness.status.conditions.message
+crd-field	CrewFitness.status.conditions.observedGeneration
+crd-field	CrewFitness.status.conditions.reason
+crd-field	CrewFitness.status.conditions.status
+crd-field	CrewFitness.status.conditions.type
+crd-field	CrewFitness.status.durationMs
+crd-field	CrewFitness.status.error
+crd-field	CrewFitness.status.jobRef
+crd-field	CrewFitness.status.phase
+crd-field	CrewFitness.status.quality
+crd-field	CrewFitness.status.quality.builds
+crd-field	CrewFitness.status.quality.note
+crd-field	CrewFitness.status.quality.recorded
+crd-field	CrewFitness.status.quality.right
+crd-field	CrewFitness.status.quality.work
+crd-field	CrewFitness.status.startedAt
+crd-field	CrewFitnessSuite.apiVersion
+crd-field	CrewFitnessSuite.kind
+crd-field	CrewFitnessSuite.metadata
+crd-field	CrewFitnessSuite.spec
+crd-field	CrewFitnessSuite.spec.artifactRetention
+crd-field	CrewFitnessSuite.spec.cancel
+crd-field	CrewFitnessSuite.spec.concurrency
+crd-field	CrewFitnessSuite.spec.crewRef
+crd-field	CrewFitnessSuite.spec.description
+crd-field	CrewFitnessSuite.spec.iterations
+crd-field	CrewFitnessSuite.spec.perIterationTimeout
+crd-field	CrewFitnessSuite.spec.purgeMemory
+crd-field	CrewFitnessSuite.spec.purpose
+crd-field	CrewFitnessSuite.spec.rejudge
+crd-field	CrewFitnessSuite.spec.rejudge.runId
+crd-field	CrewFitnessSuite.spec.rejudge.suite
+crd-field	CrewFitnessSuite.spec.scripts
+crd-field	CrewFitnessSuite.spec.scripts.configMapRef
+crd-field	CrewFitnessSuite.spec.scripts.testContent
+crd-field	CrewFitnessSuite.spec.scripts.testRef
+crd-field	CrewFitnessSuite.spec.skipToolSmoke
+crd-field	CrewFitnessSuite.spec.suspend
+crd-field	CrewFitnessSuite.spec.tier
+crd-field	CrewFitnessSuite.spec.timeScale
+crd-field	CrewFitnessSuite.spec.trialIsolation
+crd-field	CrewFitnessSuite.status
+crd-field	CrewFitnessSuite.status.artifactRef
+crd-field	CrewFitnessSuite.status.artifactRef.bucket
+crd-field	CrewFitnessSuite.status.artifactRef.objectKey
+crd-field	CrewFitnessSuite.status.artifactRef.sizeBytes
+crd-field	CrewFitnessSuite.status.completedAt
+crd-field	CrewFitnessSuite.status.conditions
+crd-field	CrewFitnessSuite.status.conditions.lastTransitionTime
+crd-field	CrewFitnessSuite.status.conditions.message
+crd-field	CrewFitnessSuite.status.conditions.observedGeneration
+crd-field	CrewFitnessSuite.status.conditions.reason
+crd-field	CrewFitnessSuite.status.conditions.status
+crd-field	CrewFitnessSuite.status.conditions.type
+crd-field	CrewFitnessSuite.status.consistency
+crd-field	CrewFitnessSuite.status.consistency.meanPassAllK
+crd-field	CrewFitnessSuite.status.consistency.regressions
+crd-field	CrewFitnessSuite.status.consistency.scenariosToCheck
+crd-field	CrewFitnessSuite.status.error
+crd-field	CrewFitnessSuite.status.errored
+crd-field	CrewFitnessSuite.status.failed
+crd-field	CrewFitnessSuite.status.iterationsCompleted
+crd-field	CrewFitnessSuite.status.iterationsTotal
+crd-field	CrewFitnessSuite.status.judge
+crd-field	CrewFitnessSuite.status.judge.answerMean
+crd-field	CrewFitnessSuite.status.judge.completedAt
+crd-field	CrewFitnessSuite.status.judge.fabrications
+crd-field	CrewFitnessSuite.status.judge.judged
+crd-field	CrewFitnessSuite.status.judge.judgedAnswers
+crd-field	CrewFitnessSuite.status.judge.mean
+crd-field	CrewFitnessSuite.status.judge.phase
+crd-field	CrewFitnessSuite.status.judge.scores
+crd-field	CrewFitnessSuite.status.judge.scores.answers
+crd-field	CrewFitnessSuite.status.judge.scores.fabrications
+crd-field	CrewFitnessSuite.status.judge.scores.gated
+crd-field	CrewFitnessSuite.status.judge.scores.reason
+crd-field	CrewFitnessSuite.status.judge.scores.scenario
+crd-field	CrewFitnessSuite.status.judge.scores.score
+crd-field	CrewFitnessSuite.status.judge.total
+crd-field	CrewFitnessSuite.status.judge.unjudged
+crd-field	CrewFitnessSuite.status.judge.unjudged.reason
+crd-field	CrewFitnessSuite.status.judge.unjudged.scenario
+crd-field	CrewFitnessSuite.status.judge.zeros
+crd-field	CrewFitnessSuite.status.passed
+crd-field	CrewFitnessSuite.status.pathCoverage
+crd-field	CrewFitnessSuite.status.pathCoverage.calls
+crd-field	CrewFitnessSuite.status.pathCoverage.gaps
+crd-field	CrewFitnessSuite.status.pathCoverage.kinds
+crd-field	CrewFitnessSuite.status.pathCoverage.kinds.calls
+crd-field	CrewFitnessSuite.status.pathCoverage.kinds.name
+crd-field	CrewFitnessSuite.status.pathCoverage.models
+crd-field	CrewFitnessSuite.status.pathCoverage.models.calls
+crd-field	CrewFitnessSuite.status.pathCoverage.models.name
+crd-field	CrewFitnessSuite.status.pathCoverage.phases
+crd-field	CrewFitnessSuite.status.pathCoverage.phases.calls
+crd-field	CrewFitnessSuite.status.pathCoverage.phases.name
+crd-field	CrewFitnessSuite.status.pathCoverage.providers
+crd-field	CrewFitnessSuite.status.pathCoverage.providers.calls
+crd-field	CrewFitnessSuite.status.pathCoverage.providers.name
+crd-field	CrewFitnessSuite.status.pathCoverage.thinking
+crd-field	CrewFitnessSuite.status.pathCoverage.thinking.calls
+crd-field	CrewFitnessSuite.status.pathCoverage.thinking.name
+crd-field	CrewFitnessSuite.status.pathCoverage.transcripts
+crd-field	CrewFitnessSuite.status.phase
+crd-field	CrewFitnessSuite.status.realm
+crd-field	CrewFitnessSuite.status.realm.copiedFrom
+crd-field	CrewFitnessSuite.status.realm.copiedFrom.runId
+crd-field	CrewFitnessSuite.status.realm.copiedFrom.suite
+crd-field	CrewFitnessSuite.status.realm.digests
+crd-field	CrewFitnessSuite.status.realm.digests.isolation
+crd-field	CrewFitnessSuite.status.realm.digests.models
+crd-field	CrewFitnessSuite.status.realm.digests.placement
+crd-field	CrewFitnessSuite.status.realm.digests.resources
+crd-field	CrewFitnessSuite.status.realm.digests.servers
+crd-field	CrewFitnessSuite.status.realm.digests.timeScale
+crd-field	CrewFitnessSuite.status.realm.digests.versions
+crd-field	CrewFitnessSuite.status.realm.drift
+crd-field	CrewFitnessSuite.status.realm.end
+crd-field	CrewFitnessSuite.status.realm.end.agents
+crd-field	CrewFitnessSuite.status.realm.end.agents.container
+crd-field	CrewFitnessSuite.status.realm.end.agents.cpuLimit
+crd-field	CrewFitnessSuite.status.realm.end.agents.cpuRequest
+crd-field	CrewFitnessSuite.status.realm.end.agents.image
+crd-field	CrewFitnessSuite.status.realm.end.agents.memoryLimit
+crd-field	CrewFitnessSuite.status.realm.end.agents.memoryRequest
+crd-field	CrewFitnessSuite.status.realm.end.agents.pods
+crd-field	CrewFitnessSuite.status.realm.end.concurrentRuns
+crd-field	CrewFitnessSuite.status.realm.end.concurrentSuites
+crd-field	CrewFitnessSuite.status.realm.end.crewVersion
+crd-field	CrewFitnessSuite.status.realm.end.degradedPlacements
+crd-field	CrewFitnessSuite.status.realm.end.degradedPlacements.agent
+crd-field	CrewFitnessSuite.status.realm.end.degradedPlacements.missing
+crd-field	CrewFitnessSuite.status.realm.end.degradedPlacements.models
+crd-field	CrewFitnessSuite.status.realm.end.modelServers
+crd-field	CrewFitnessSuite.status.realm.end.modelServers.accelerator
+crd-field	CrewFitnessSuite.status.realm.end.modelServers.accelerator.contextLength
+crd-field	CrewFitnessSuite.status.realm.end.modelServers.accelerator.maxParallel
+crd-field	CrewFitnessSuite.status.realm.end.modelServers.accelerator.memoryMiB
+crd-field	CrewFitnessSuite.status.realm.end.modelServers.accelerator.memoryUsedMiB
+crd-field	CrewFitnessSuite.status.realm.end.modelServers.engine
+crd-field	CrewFitnessSuite.status.realm.end.modelServers.engineVersion
+crd-field	CrewFitnessSuite.status.realm.end.modelServers.models
+crd-field	CrewFitnessSuite.status.realm.end.modelServers.models.build
+crd-field	CrewFitnessSuite.status.realm.end.modelServers.models.build.digest
+crd-field	CrewFitnessSuite.status.realm.end.modelServers.models.build.id
+crd-field	CrewFitnessSuite.status.realm.end.modelServers.models.build.quantization
+crd-field	CrewFitnessSuite.status.realm.end.modelServers.models.build.repo
+crd-field	CrewFitnessSuite.status.realm.end.modelServers.models.build.revision
+crd-field	CrewFitnessSuite.status.realm.end.modelServers.models.build.tag
+crd-field	CrewFitnessSuite.status.realm.end.modelServers.models.contextLength
+crd-field	CrewFitnessSuite.status.realm.end.modelServers.models.digest
+crd-field	CrewFitnessSuite.status.realm.end.modelServers.models.fromCatalog
+crd-field	CrewFitnessSuite.status.realm.end.modelServers.models.name
+crd-field	CrewFitnessSuite.status.realm.end.modelServers.models.quantization
+crd-field	CrewFitnessSuite.status.realm.end.modelServers.models.resident
+crd-field	CrewFitnessSuite.status.realm.end.modelServers.name
+crd-field	CrewFitnessSuite.status.realm.end.modelServers.namespace
+crd-field	CrewFitnessSuite.status.realm.end.modelServers.ready
+crd-field	CrewFitnessSuite.status.realm.end.observedAt
+crd-field	CrewFitnessSuite.status.realm.end.operatorVersion
+crd-field	CrewFitnessSuite.status.realm.end.resourceNotes
+crd-field	CrewFitnessSuite.status.realm.end.timeScale
+crd-field	CrewFitnessSuite.status.realm.end.trialIsolation
+crd-field	CrewFitnessSuite.status.realm.start
+crd-field	CrewFitnessSuite.status.realm.start.agents
+crd-field	CrewFitnessSuite.status.realm.start.agents.container
+crd-field	CrewFitnessSuite.status.realm.start.agents.cpuLimit
+crd-field	CrewFitnessSuite.status.realm.start.agents.cpuRequest
+crd-field	CrewFitnessSuite.status.realm.start.agents.image
+crd-field	CrewFitnessSuite.status.realm.start.agents.memoryLimit
+crd-field	CrewFitnessSuite.status.realm.start.agents.memoryRequest
+crd-field	CrewFitnessSuite.status.realm.start.agents.pods
+crd-field	CrewFitnessSuite.status.realm.start.concurrentRuns
+crd-field	CrewFitnessSuite.status.realm.start.concurrentSuites
+crd-field	CrewFitnessSuite.status.realm.start.crewVersion
+crd-field	CrewFitnessSuite.status.realm.start.degradedPlacements
+crd-field	CrewFitnessSuite.status.realm.start.degradedPlacements.agent
+crd-field	CrewFitnessSuite.status.realm.start.degradedPlacements.missing
+crd-field	CrewFitnessSuite.status.realm.start.degradedPlacements.models
+crd-field	CrewFitnessSuite.status.realm.start.modelServers
+crd-field	CrewFitnessSuite.status.realm.start.modelServers.accelerator
+crd-field	CrewFitnessSuite.status.realm.start.modelServers.accelerator.contextLength
+crd-field	CrewFitnessSuite.status.realm.start.modelServers.accelerator.maxParallel
+crd-field	CrewFitnessSuite.status.realm.start.modelServers.accelerator.memoryMiB
+crd-field	CrewFitnessSuite.status.realm.start.modelServers.accelerator.memoryUsedMiB
+crd-field	CrewFitnessSuite.status.realm.start.modelServers.engine
+crd-field	CrewFitnessSuite.status.realm.start.modelServers.engineVersion
+crd-field	CrewFitnessSuite.status.realm.start.modelServers.models
+crd-field	CrewFitnessSuite.status.realm.start.modelServers.models.build
+crd-field	CrewFitnessSuite.status.realm.start.modelServers.models.build.digest
+crd-field	CrewFitnessSuite.status.realm.start.modelServers.models.build.id
+crd-field	CrewFitnessSuite.status.realm.start.modelServers.models.build.quantization
+crd-field	CrewFitnessSuite.status.realm.start.modelServers.models.build.repo
+crd-field	CrewFitnessSuite.status.realm.start.modelServers.models.build.revision
+crd-field	CrewFitnessSuite.status.realm.start.modelServers.models.build.tag
+crd-field	CrewFitnessSuite.status.realm.start.modelServers.models.contextLength
+crd-field	CrewFitnessSuite.status.realm.start.modelServers.models.digest
+crd-field	CrewFitnessSuite.status.realm.start.modelServers.models.fromCatalog
+crd-field	CrewFitnessSuite.status.realm.start.modelServers.models.name
+crd-field	CrewFitnessSuite.status.realm.start.modelServers.models.quantization
+crd-field	CrewFitnessSuite.status.realm.start.modelServers.models.resident
+crd-field	CrewFitnessSuite.status.realm.start.modelServers.name
+crd-field	CrewFitnessSuite.status.realm.start.modelServers.namespace
+crd-field	CrewFitnessSuite.status.realm.start.modelServers.ready
+crd-field	CrewFitnessSuite.status.realm.start.observedAt
+crd-field	CrewFitnessSuite.status.realm.start.operatorVersion
+crd-field	CrewFitnessSuite.status.realm.start.resourceNotes
+crd-field	CrewFitnessSuite.status.realm.start.timeScale
+crd-field	CrewFitnessSuite.status.realm.start.trialIsolation
+crd-field	CrewFitnessSuite.status.rejudge
+crd-field	CrewFitnessSuite.status.rejudge.notInSource
+crd-field	CrewFitnessSuite.status.rejudge.source
+crd-field	CrewFitnessSuite.status.rejudge.source.runId
+crd-field	CrewFitnessSuite.status.rejudge.source.suite
+crd-field	CrewFitnessSuite.status.rejudge.transcripts
+crd-field	CrewFitnessSuite.status.runId
+crd-field	CrewFitnessSuite.status.scenarios
+crd-field	CrewFitnessSuite.status.scenarios.allPassed
+crd-field	CrewFitnessSuite.status.scenarios.assertionsPassed
+crd-field	CrewFitnessSuite.status.scenarios.assertionsTotal
+crd-field	CrewFitnessSuite.status.scenarios.checkScenario
+crd-field	CrewFitnessSuite.status.scenarios.errored
+crd-field	CrewFitnessSuite.status.scenarios.failed
+crd-field	CrewFitnessSuite.status.scenarios.failureReason
+crd-field	CrewFitnessSuite.status.scenarios.inventedNameRuns
+crd-field	CrewFitnessSuite.status.scenarios.iterations
+crd-field	CrewFitnessSuite.status.scenarios.limits
+crd-field	CrewFitnessSuite.status.scenarios.limits.maxDuration
+crd-field	CrewFitnessSuite.status.scenarios.limits.referenceMaxDuration
+crd-field	CrewFitnessSuite.status.scenarios.limits.withinSeconds
+crd-field	CrewFitnessSuite.status.scenarios.meanDurationMs
+crd-field	CrewFitnessSuite.status.scenarios.name
+crd-field	CrewFitnessSuite.status.scenarios.passAllK
+crd-field	CrewFitnessSuite.status.scenarios.passRate
+crd-field	CrewFitnessSuite.status.scenarios.passed
+crd-field	CrewFitnessSuite.status.scenarios.qualityRecorded
+crd-field	CrewFitnessSuite.status.scenarios.qualityUnrecorded
+crd-field	CrewFitnessSuite.status.scenarios.tests
+crd-field	CrewFitnessSuite.status.startedAt
+crd-field	CrewFitnessSuite.status.tier
+crd-field	CrewFitnessSuite.status.tier.available
+crd-field	CrewFitnessSuite.status.tier.name
+crd-field	CrewFitnessSuite.status.tier.resolvedAt
+crd-field	CrewFitnessSuite.status.tier.scenarios
+crd-field	CrewFitnessSuite.status.tier.source
+crd-field	CrewFitnessSuite.status.timeScale
+crd-field	CrewFitnessSuite.status.toolSmoke
+crd-field	CrewFitnessSuite.status.toolSmoke.failures
+crd-field	CrewFitnessSuite.status.toolSmoke.passed
+crd-field	CrewFitnessSuite.status.toolSmoke.results
+crd-field	CrewFitnessSuite.status.toolSmoke.results.durationMs
+crd-field	CrewFitnessSuite.status.toolSmoke.results.error
+crd-field	CrewFitnessSuite.status.toolSmoke.results.invoked
+crd-field	CrewFitnessSuite.status.toolSmoke.results.passed
+crd-field	CrewFitnessSuite.status.toolSmoke.results.server
+crd-field	CrewFitnessSuite.status.toolSmoke.results.tool
+crd-field	CrewSchedulingPolicy.apiVersion
+crd-field	CrewSchedulingPolicy.kind
+crd-field	CrewSchedulingPolicy.metadata
+crd-field	CrewSchedulingPolicy.spec
+crd-field	CrewSchedulingPolicy.spec.abilityWeight
+crd-field	CrewSchedulingPolicy.spec.archetypeRef
+crd-field	CrewSchedulingPolicy.spec.crewRef
+crd-field	CrewSchedulingPolicy.spec.placementPolicy
+crd-field	CrewSchedulingPolicy.spec.qualityBias
+crd-field	CrewSchedulingPolicy.spec.qualityEvidence
+crd-field	CrewSchedulingPolicy.spec.qualityEvidence.exploreRate
+crd-field	CrewSchedulingPolicy.spec.qualityEvidence.minResults
+crd-field	CrewSchedulingPolicy.spec.rules
+crd-field	CrewSchedulingPolicy.spec.rules.phase
+crd-field	CrewSchedulingPolicy.spec.rules.prefer
+crd-field	CrewSchedulingPolicy.spec.rules.prefer.expressions
+crd-field	CrewSchedulingPolicy.spec.rules.prefer.expressions.key
+crd-field	CrewSchedulingPolicy.spec.rules.prefer.expressions.operator
+crd-field	CrewSchedulingPolicy.spec.rules.prefer.expressions.values
+crd-field	CrewSchedulingPolicy.spec.rules.prefer.selector
+crd-field	CrewSchedulingPolicy.spec.rules.prefer.selector.matchExpressions
+crd-field	CrewSchedulingPolicy.spec.rules.prefer.selector.matchExpressions.key
+crd-field	CrewSchedulingPolicy.spec.rules.prefer.selector.matchExpressions.operator
+crd-field	CrewSchedulingPolicy.spec.rules.prefer.selector.matchExpressions.values
+crd-field	CrewSchedulingPolicy.spec.rules.prefer.selector.matchLabels
+crd-field	CrewSchedulingPolicy.spec.rules.prefer.weight
+crd-field	CrewSchedulingPolicy.spec.rules.preferFaster
+crd-field	CrewSchedulingPolicy.spec.rules.require
+crd-field	CrewSchedulingPolicy.spec.rules.require.matchExpressions
+crd-field	CrewSchedulingPolicy.spec.rules.require.matchExpressions.key
+crd-field	CrewSchedulingPolicy.spec.rules.require.matchExpressions.operator
+crd-field	CrewSchedulingPolicy.spec.rules.require.matchExpressions.values
+crd-field	CrewSchedulingPolicy.spec.rules.require.matchLabels
+crd-field	CrewSchedulingPolicy.spec.rules.requireExpressions
+crd-field	CrewSchedulingPolicy.spec.rules.requireExpressions.key
+crd-field	CrewSchedulingPolicy.spec.rules.requireExpressions.operator
+crd-field	CrewSchedulingPolicy.spec.rules.requireExpressions.values
+crd-field	CrewSchedulingPolicy.spec.topologySpread
+crd-field	CrewSchedulingPolicy.spec.topologySpread.phaseKeys
+crd-field	CrewSchedulingPolicy.spec.topologySpread.topologyKey
+crd-field	CrewSchedulingPolicy.spec.topologySpread.whenUnsatisfiable
+crd-field	CrewSchedulingPolicy.status
+crd-field	CrewSchedulingPolicy.status.conditions
+crd-field	CrewSchedulingPolicy.status.conditions.lastTransitionTime
+crd-field	CrewSchedulingPolicy.status.conditions.message
+crd-field	CrewSchedulingPolicy.status.conditions.observedGeneration
+crd-field	CrewSchedulingPolicy.status.conditions.reason
+crd-field	CrewSchedulingPolicy.status.conditions.status
+crd-field	CrewSchedulingPolicy.status.conditions.type
+crd-field	CrewSchedulingPolicy.status.lastValidated
+crd-field	CrewSchedulingPolicy.status.phaseStatus
+crd-field	CrewSchedulingPolicy.status.phaseStatus.message
+crd-field	CrewSchedulingPolicy.status.phaseStatus.observedAt
+crd-field	CrewSchedulingPolicy.status.phaseStatus.phase
+crd-field	CrewSchedulingPolicy.status.phaseStatus.reason
+crd-field	CrewSchedulingPolicy.status.phaseStatus.state
+crd-field	CrewSchedulingPolicy.status.validationError
+crd-field	EmbeddingModel.apiVersion
+crd-field	EmbeddingModel.kind
+crd-field	EmbeddingModel.metadata
+crd-field	EmbeddingModel.spec
+crd-field	EmbeddingModel.spec.batchSize
+crd-field	EmbeddingModel.spec.dimensions
+crd-field	EmbeddingModel.spec.model
+crd-field	EmbeddingModel.spec.serverRef
+crd-field	EmbeddingModel.status
+crd-field	EmbeddingModel.status.boundServer
+crd-field	EmbeddingModel.status.conditions
+crd-field	EmbeddingModel.status.conditions.lastTransitionTime
+crd-field	EmbeddingModel.status.conditions.message
+crd-field	EmbeddingModel.status.conditions.observedGeneration
+crd-field	EmbeddingModel.status.conditions.reason
+crd-field	EmbeddingModel.status.conditions.status
+crd-field	EmbeddingModel.status.conditions.type
+crd-field	EmbeddingModel.status.endpoint
+crd-field	EmbeddingModel.status.message
+crd-field	EmbeddingModel.status.modelInfo
+crd-field	EmbeddingModel.status.modelInfo.dimensions
+crd-field	EmbeddingModel.status.modelInfo.family
+crd-field	EmbeddingModel.status.modelInfo.maxInputTokens
+crd-field	EmbeddingModel.status.pull
+crd-field	EmbeddingModel.status.pull.completedBytes
+crd-field	EmbeddingModel.status.pull.percent
+crd-field	EmbeddingModel.status.pull.totalBytes
+crd-field	EmbeddingModel.status.ready
+crd-field	EmbeddingModel.status.state
+crd-field	KubemootConfig.apiVersion
+crd-field	KubemootConfig.kind
+crd-field	KubemootConfig.metadata
+crd-field	KubemootConfig.spec
+crd-field	KubemootConfig.spec.artifacts
+crd-field	KubemootConfig.spec.artifacts.queryEngine
+crd-field	KubemootConfig.spec.coordinator
+crd-field	KubemootConfig.spec.coordinator.eventLog
+crd-field	KubemootConfig.spec.coordinator.lease
+crd-field	KubemootConfig.spec.coordinator.resume
+crd-field	KubemootConfig.spec.coordinator.resumeMaxAge
+crd-field	KubemootConfig.spec.defaults
+crd-field	KubemootConfig.spec.defaults.agentResources
+crd-field	KubemootConfig.spec.defaults.agentResources.claims
+crd-field	KubemootConfig.spec.defaults.agentResources.claims.name
+crd-field	KubemootConfig.spec.defaults.agentResources.claims.request
+crd-field	KubemootConfig.spec.defaults.agentResources.limits
+crd-field	KubemootConfig.spec.defaults.agentResources.requests
+crd-field	KubemootConfig.spec.defaults.agentRuntimeClassName
+crd-field	KubemootConfig.spec.defaults.embeddingModel
+crd-field	KubemootConfig.spec.defaults.imagePullSecrets
+crd-field	KubemootConfig.spec.defaults.imagePullSecrets.name
+crd-field	KubemootConfig.spec.defaults.maxIndexBuildsPerServer
+crd-field	KubemootConfig.spec.defaults.otelCollectorEndpoint
+crd-field	KubemootConfig.spec.defaults.scheduler
+crd-field	KubemootConfig.spec.defaults.scheduler.enabled
+crd-field	KubemootConfig.spec.defaults.scheduler.placementPolicy
+crd-field	KubemootConfig.spec.defaults.scheduler.placementService
+crd-field	KubemootConfig.spec.defaults.scheduler.placementService.enabled
+crd-field	KubemootConfig.spec.defaults.scheduler.placementService.url
+crd-field	KubemootConfig.spec.defaults.scheduler.probeIntervalSeconds
+crd-field	KubemootConfig.spec.defaults.scheduler.prometheusEndpoint
+crd-field	KubemootConfig.spec.defaults.scheduler.strategy
+crd-field	KubemootConfig.spec.defaults.vectorStoreEndpoint
+crd-field	KubemootConfig.spec.defaults.vectorStoreType
+crd-field	KubemootConfig.spec.fitness
+crd-field	KubemootConfig.spec.fitness.timeScale
+crd-field	KubemootConfig.spec.images
+crd-field	KubemootConfig.spec.images.agentRuntime
+crd-field	KubemootConfig.spec.images.agentSidecar
+crd-field	KubemootConfig.spec.images.artifactAccess
+crd-field	KubemootConfig.spec.images.discussionGateway
+crd-field	KubemootConfig.spec.images.doclingServe
+crd-field	KubemootConfig.spec.images.fitnessRunner
+crd-field	KubemootConfig.spec.images.harnessGoose
+crd-field	KubemootConfig.spec.images.indexer
+crd-field	KubemootConfig.spec.images.mcpBridge
+crd-field	KubemootConfig.spec.images.mcpGateway
+crd-field	KubemootConfig.spec.images.queryService
+crd-field	KubemootConfig.spec.images.queryServiceGo
+crd-field	KubemootConfig.spec.images.workspaceAccess
+crd-field	KubemootConfig.spec.queryService
+crd-field	KubemootConfig.spec.queryService.engine
+crd-field	KubemootConfig.spec.timeScale
+crd-field	KubemootConfig.spec.timeScaleReference
+crd-field	KubemootConfig.spec.workspace
+crd-field	KubemootConfig.spec.workspace.defaultAccess
+crd-field	KubemootConfig.spec.workspace.queryEngine
+crd-field	KubemootConfig.status
+crd-field	KubemootConfig.status.autoTimeScale
+crd-field	KubemootConfig.status.conditions
+crd-field	KubemootConfig.status.conditions.lastTransitionTime
+crd-field	KubemootConfig.status.conditions.message
+crd-field	KubemootConfig.status.conditions.observedGeneration
+crd-field	KubemootConfig.status.conditions.reason
+crd-field	KubemootConfig.status.conditions.status
+crd-field	KubemootConfig.status.conditions.type
+crd-field	KubemootConfig.status.effectiveTimeScale
+crd-field	KubemootConfig.status.lastUpdated
+crd-field	KubemootConfig.status.message
+crd-field	KubemootConfig.status.ready
+crd-field	KubemootConfig.status.release
+crd-field	KubemootConfig.status.timeScaleNote
+crd-field	MCPCatalog.apiVersion
+crd-field	MCPCatalog.kind
+crd-field	MCPCatalog.metadata
+crd-field	MCPCatalog.spec
+crd-field	MCPCatalog.spec.agentRef
+crd-field	MCPCatalog.spec.auth
+crd-field	MCPCatalog.spec.auth.secretRef
+crd-field	MCPCatalog.spec.maxServers
+crd-field	MCPCatalog.spec.qualityPolicyRef
+crd-field	MCPCatalog.spec.queries
+crd-field	MCPCatalog.spec.syncInterval
+crd-field	MCPCatalog.spec.type
+crd-field	MCPCatalog.spec.url
+crd-field	MCPCatalog.status
+crd-field	MCPCatalog.status.conditions
+crd-field	MCPCatalog.status.conditions.lastTransitionTime
+crd-field	MCPCatalog.status.conditions.message
+crd-field	MCPCatalog.status.conditions.observedGeneration
+crd-field	MCPCatalog.status.conditions.reason
+crd-field	MCPCatalog.status.conditions.status
+crd-field	MCPCatalog.status.conditions.type
+crd-field	MCPCatalog.status.discoveredServers
+crd-field	MCPCatalog.status.discoveredServers.author
+crd-field	MCPCatalog.status.discoveredServers.categories
+crd-field	MCPCatalog.status.discoveredServers.description
+crd-field	MCPCatalog.status.discoveredServers.githubUrl
+crd-field	MCPCatalog.status.discoveredServers.name
+crd-field	MCPCatalog.status.discoveredServers.packageIdentifier
+crd-field	MCPCatalog.status.discoveredServers.qualityDecision
+crd-field	MCPCatalog.status.discoveredServers.qualityReason
+crd-field	MCPCatalog.status.discoveredServers.registryType
+crd-field	MCPCatalog.status.discoveredServers.transport
+crd-field	MCPCatalog.status.discoveredServers.version
+crd-field	MCPCatalog.status.lastSync
+crd-field	MCPCatalog.status.message
+crd-field	MCPCatalog.status.nextSync
+crd-field	MCPCatalog.status.phase
+crd-field	MCPCatalog.status.serversAllowed
+crd-field	MCPCatalog.status.serversBlocked
+crd-field	MCPCatalog.status.serversDiscovered
+crd-field	MCPGateway.apiVersion
+crd-field	MCPGateway.kind
+crd-field	MCPGateway.metadata
+crd-field	MCPGateway.spec
+crd-field	MCPGateway.spec.adminUI
+crd-field	MCPGateway.spec.auth
+crd-field	MCPGateway.spec.auth.basicAuth
+crd-field	MCPGateway.spec.auth.basicAuth.password
+crd-field	MCPGateway.spec.auth.basicAuth.secretRef
+crd-field	MCPGateway.spec.auth.basicAuth.username
+crd-field	MCPGateway.spec.auth.enabled
+crd-field	MCPGateway.spec.auth.jwtSecretRef
+crd-field	MCPGateway.spec.auth.type
+crd-field	MCPGateway.spec.catalogRefs
+crd-field	MCPGateway.spec.contextForge
+crd-field	MCPGateway.spec.contextForge.adminAPISecretRef
+crd-field	MCPGateway.spec.contextForge.databaseURL
+crd-field	MCPGateway.spec.contextForge.enableFederation
+crd-field	MCPGateway.spec.contextForge.image
+crd-field	MCPGateway.spec.contextForge.redisURL
+crd-field	MCPGateway.spec.contextForge.tlsEnabled
+crd-field	MCPGateway.spec.contextForge.tlsSecretRef
+crd-field	MCPGateway.spec.coreServerSelector
+crd-field	MCPGateway.spec.coreServerSelector.matchExpressions
+crd-field	MCPGateway.spec.coreServerSelector.matchExpressions.key
+crd-field	MCPGateway.spec.coreServerSelector.matchExpressions.operator
+crd-field	MCPGateway.spec.coreServerSelector.matchExpressions.values
+crd-field	MCPGateway.spec.coreServerSelector.matchLabels
+crd-field	MCPGateway.spec.credentialPolicies
+crd-field	MCPGateway.spec.credentialPolicies.categories
+crd-field	MCPGateway.spec.credentialPolicies.emptyDirVolumes
+crd-field	MCPGateway.spec.credentialPolicies.emptyDirVolumes.mountPath
+crd-field	MCPGateway.spec.credentialPolicies.emptyDirVolumes.sizeLimit
+crd-field	MCPGateway.spec.credentialPolicies.secretRef
+crd-field	MCPGateway.spec.credentialPolicies.secretVolumes
+crd-field	MCPGateway.spec.credentialPolicies.secretVolumes.mountPath
+crd-field	MCPGateway.spec.credentialPolicies.secretVolumes.name
+crd-field	MCPGateway.spec.credentialPolicies.secretVolumes.readOnly
+crd-field	MCPGateway.spec.credentialPolicies.secretVolumes.subPath
+crd-field	MCPGateway.spec.credentialPolicies.serviceAccountName
+crd-field	MCPGateway.spec.credentialPolicies.transport
+crd-field	MCPGateway.spec.imagePullSecrets
+crd-field	MCPGateway.spec.imagePullSecrets.name
+crd-field	MCPGateway.spec.implementation
+crd-field	MCPGateway.spec.logLevel
+crd-field	MCPGateway.spec.mcpServerSelector
+crd-field	MCPGateway.spec.mcpServerSelector.matchExpressions
+crd-field	MCPGateway.spec.mcpServerSelector.matchExpressions.key
+crd-field	MCPGateway.spec.mcpServerSelector.matchExpressions.operator
+crd-field	MCPGateway.spec.mcpServerSelector.matchExpressions.values
+crd-field	MCPGateway.spec.mcpServerSelector.matchLabels
+crd-field	MCPGateway.spec.metaTools
+crd-field	MCPGateway.spec.metaTools.discovery
+crd-field	MCPGateway.spec.metaTools.discovery.agentEndpoint
+crd-field	MCPGateway.spec.metaTools.discovery.enabled
+crd-field	MCPGateway.spec.metaTools.enabled
+crd-field	MCPGateway.spec.metaTools.maxResultsPerSearch
+crd-field	MCPGateway.spec.port
+crd-field	MCPGateway.spec.qualityPolicyRef
+crd-field	MCPGateway.spec.registries
+crd-field	MCPGateway.spec.registries.indexerImage
+crd-field	MCPGateway.spec.registries.sources
+crd-field	MCPGateway.spec.registries.sources.authSecretRef
+crd-field	MCPGateway.spec.registries.sources.filter
+crd-field	MCPGateway.spec.registries.sources.filter.categories
+crd-field	MCPGateway.spec.registries.sources.filter.minRating
+crd-field	MCPGateway.spec.registries.sources.name
+crd-field	MCPGateway.spec.registries.sources.type
+crd-field	MCPGateway.spec.registries.sources.url
+crd-field	MCPGateway.spec.registries.syncInterval
+crd-field	MCPGateway.spec.replicas
+crd-field	MCPGateway.spec.resources
+crd-field	MCPGateway.spec.resources.claims
+crd-field	MCPGateway.spec.resources.claims.name
+crd-field	MCPGateway.spec.resources.claims.request
+crd-field	MCPGateway.spec.resources.limits
+crd-field	MCPGateway.spec.resources.requests
+crd-field	MCPGateway.spec.toolIndex
+crd-field	MCPGateway.spec.toolIndex.collection
+crd-field	MCPGateway.spec.toolIndex.embeddingModel
+crd-field	MCPGateway.spec.toolIndex.embeddingModel.dimensions
+crd-field	MCPGateway.spec.toolIndex.embeddingModel.endpoint
+crd-field	MCPGateway.spec.toolIndex.embeddingModel.model
+crd-field	MCPGateway.spec.toolIndex.embeddingModel.provider
+crd-field	MCPGateway.spec.toolIndex.embeddingModelRef
+crd-field	MCPGateway.spec.toolIndex.vectorStore
+crd-field	MCPGateway.spec.toolIndex.vectorStore.database
+crd-field	MCPGateway.spec.toolIndex.vectorStore.host
+crd-field	MCPGateway.spec.toolIndex.vectorStore.port
+crd-field	MCPGateway.spec.toolIndex.vectorStore.secretRef
+crd-field	MCPGateway.spec.toolIndex.vectorStore.type
+crd-field	MCPGateway.status
+crd-field	MCPGateway.status.adminEndpoint
+crd-field	MCPGateway.status.availableReplicas
+crd-field	MCPGateway.status.catalogSync
+crd-field	MCPGateway.status.catalogSync.jobName
+crd-field	MCPGateway.status.catalogSync.jobStatus
+crd-field	MCPGateway.status.catalogSync.lastSync
+crd-field	MCPGateway.status.catalogSync.registrySyncStatus
+crd-field	MCPGateway.status.catalogSync.registrySyncStatus.checksum
+crd-field	MCPGateway.status.catalogSync.registrySyncStatus.lastSync
+crd-field	MCPGateway.status.catalogSync.registrySyncStatus.name
+crd-field	MCPGateway.status.catalogSync.registrySyncStatus.status
+crd-field	MCPGateway.status.catalogSync.registrySyncStatus.toolCount
+crd-field	MCPGateway.status.conditions
+crd-field	MCPGateway.status.conditions.lastTransitionTime
+crd-field	MCPGateway.status.conditions.message
+crd-field	MCPGateway.status.conditions.observedGeneration
+crd-field	MCPGateway.status.conditions.reason
+crd-field	MCPGateway.status.conditions.status
+crd-field	MCPGateway.status.conditions.type
+crd-field	MCPGateway.status.endpoint
+crd-field	MCPGateway.status.mcpServerEndpoints
+crd-field	MCPGateway.status.mcpServers
+crd-field	MCPGateway.status.message
+crd-field	MCPGateway.status.phase
+crd-field	MCPGateway.status.ready
+crd-field	MCPGateway.status.registeredServers
+crd-field	MCPGateway.status.toolIndex
+crd-field	MCPGateway.status.toolIndex.indexedAt
+crd-field	MCPGateway.status.toolIndex.ready
+crd-field	MCPGateway.status.toolIndex.totalTools
+crd-field	MCPGateway.status.toolIndexEndpoint
+crd-field	MCPQualityPolicy.apiVersion
+crd-field	MCPQualityPolicy.kind
+crd-field	MCPQualityPolicy.metadata
+crd-field	MCPQualityPolicy.spec
+crd-field	MCPQualityPolicy.spec.allowing
+crd-field	MCPQualityPolicy.spec.allowing.author
+crd-field	MCPQualityPolicy.spec.allowing.name
+crd-field	MCPQualityPolicy.spec.blocking
+crd-field	MCPQualityPolicy.spec.blocking.author
+crd-field	MCPQualityPolicy.spec.blocking.author.negate
+crd-field	MCPQualityPolicy.spec.blocking.author.type
+crd-field	MCPQualityPolicy.spec.blocking.author.value
+crd-field	MCPQualityPolicy.spec.blocking.name
+crd-field	MCPQualityPolicy.spec.blocking.name.negate
+crd-field	MCPQualityPolicy.spec.blocking.name.type
+crd-field	MCPQualityPolicy.spec.blocking.name.value
+crd-field	MCPQualityPolicy.spec.blocking.reason
+crd-field	MCPQualityPolicy.spec.blocking.version
+crd-field	MCPQualityPolicy.spec.considering
+crd-field	MCPQualityPolicy.spec.considering.agentRef
+crd-field	MCPQualityPolicy.spec.considering.confidenceThreshold
+crd-field	MCPQualityPolicy.spec.considering.criteria
+crd-field	MCPQualityPolicy.spec.considering.criteriaFromConfigMap
+crd-field	MCPQualityPolicy.spec.considering.criteriaFromConfigMap.key
+crd-field	MCPQualityPolicy.spec.considering.criteriaFromConfigMap.name
+crd-field	MCPQualityPolicy.spec.considering.enabled
+crd-field	MCPQualityPolicy.spec.considering.fallbackAction
+crd-field	MCPQualityPolicy.spec.considering.timeoutSeconds
+crd-field	MCPQualityPolicy.spec.tested
+crd-field	MCPQualityPolicy.spec.tested.blockBroken
+crd-field	MCPQualityPolicy.spec.tested.enabled
+crd-field	MCPQualityPolicy.spec.tested.minSuccessRate
+crd-field	MCPQualityPolicy.spec.tested.preferTested
+crd-field	MCPQualityPolicy.status
+crd-field	MCPQualityPolicy.status.conditions
+crd-field	MCPQualityPolicy.status.conditions.lastTransitionTime
+crd-field	MCPQualityPolicy.status.conditions.message
+crd-field	MCPQualityPolicy.status.conditions.observedGeneration
+crd-field	MCPQualityPolicy.status.conditions.reason
+crd-field	MCPQualityPolicy.status.conditions.status
+crd-field	MCPQualityPolicy.status.conditions.type
+crd-field	MCPQualityPolicy.status.lastEvaluated
+crd-field	MCPQualityPolicy.status.serversAllowed
+crd-field	MCPQualityPolicy.status.serversBlocked
+crd-field	MCPQualityPolicy.status.serversEvaluated
+crd-field	MCPServer.apiVersion
+crd-field	MCPServer.kind
+crd-field	MCPServer.metadata
+crd-field	MCPServer.spec
+crd-field	MCPServer.spec.args
+crd-field	MCPServer.spec.capabilities
+crd-field	MCPServer.spec.command
+crd-field	MCPServer.spec.description
+crd-field	MCPServer.spec.egress
+crd-field	MCPServer.spec.egress.allowedCIDRs
+crd-field	MCPServer.spec.egress.allowedCIDRs.cidr
+crd-field	MCPServer.spec.egress.allowedCIDRs.except
+crd-field	MCPServer.spec.egress.allowedHosts
+crd-field	MCPServer.spec.egress.allowedServices
+crd-field	MCPServer.spec.egress.allowedServices.name
+crd-field	MCPServer.spec.egress.allowedServices.namespace
+crd-field	MCPServer.spec.egress.allowedServices.ports
+crd-field	MCPServer.spec.egress.apiServer
+crd-field	MCPServer.spec.egress.bus
+crd-field	MCPServer.spec.egress.ports
+crd-field	MCPServer.spec.emptyDirVolumes
+crd-field	MCPServer.spec.emptyDirVolumes.mountPath
+crd-field	MCPServer.spec.emptyDirVolumes.sizeLimit
+crd-field	MCPServer.spec.env
+crd-field	MCPServer.spec.env.name
+crd-field	MCPServer.spec.env.value
+crd-field	MCPServer.spec.env.valueFrom
+crd-field	MCPServer.spec.env.valueFrom.configMapKeyRef
+crd-field	MCPServer.spec.env.valueFrom.configMapKeyRef.key
+crd-field	MCPServer.spec.env.valueFrom.configMapKeyRef.name
+crd-field	MCPServer.spec.env.valueFrom.configMapKeyRef.optional
+crd-field	MCPServer.spec.env.valueFrom.fieldRef
+crd-field	MCPServer.spec.env.valueFrom.fieldRef.apiVersion
+crd-field	MCPServer.spec.env.valueFrom.fieldRef.fieldPath
+crd-field	MCPServer.spec.env.valueFrom.fileKeyRef
+crd-field	MCPServer.spec.env.valueFrom.fileKeyRef.key
+crd-field	MCPServer.spec.env.valueFrom.fileKeyRef.optional
+crd-field	MCPServer.spec.env.valueFrom.fileKeyRef.path
+crd-field	MCPServer.spec.env.valueFrom.fileKeyRef.volumeName
+crd-field	MCPServer.spec.env.valueFrom.resourceFieldRef
+crd-field	MCPServer.spec.env.valueFrom.resourceFieldRef.containerName
+crd-field	MCPServer.spec.env.valueFrom.resourceFieldRef.divisor
+crd-field	MCPServer.spec.env.valueFrom.resourceFieldRef.resource
+crd-field	MCPServer.spec.env.valueFrom.secretKeyRef
+crd-field	MCPServer.spec.env.valueFrom.secretKeyRef.key
+crd-field	MCPServer.spec.env.valueFrom.secretKeyRef.name
+crd-field	MCPServer.spec.env.valueFrom.secretKeyRef.optional
+crd-field	MCPServer.spec.externalEndpoint
+crd-field	MCPServer.spec.healthPath
+crd-field	MCPServer.spec.image
+crd-field	MCPServer.spec.kubemootImage
+crd-field	MCPServer.spec.port
+crd-field	MCPServer.spec.proxyInjection
+crd-field	MCPServer.spec.proxyInjection.enabled
+crd-field	MCPServer.spec.proxyInjection.image
+crd-field	MCPServer.spec.proxyInjection.port
+crd-field	MCPServer.spec.readinessPath
+crd-field	MCPServer.spec.registry
+crd-field	MCPServer.spec.registry.authHeader
+crd-field	MCPServer.spec.registry.authSecretRef
+crd-field	MCPServer.spec.registry.callerCredential
+crd-field	MCPServer.spec.registry.callerCredential.account
+crd-field	MCPServer.spec.registry.callerCredential.accountName
+crd-field	MCPServer.spec.registry.callerCredential.leaseUrl
+crd-field	MCPServer.spec.registry.callerCredential.mode
+crd-field	MCPServer.spec.registry.callerCredential.onForbidden
+crd-field	MCPServer.spec.registry.callerCredential.relayContext
+crd-field	MCPServer.spec.registry.callerCredential.toolRequirements
+crd-field	MCPServer.spec.registry.callerCredential.toolRequirements.scopes
+crd-field	MCPServer.spec.registry.callerCredential.toolRequirements.tool
+crd-field	MCPServer.spec.registry.callerCredential.verifier
+crd-field	MCPServer.spec.registry.categories
+crd-field	MCPServer.spec.registry.enabled
+crd-field	MCPServer.spec.replicas
+crd-field	MCPServer.spec.resources
+crd-field	MCPServer.spec.resources.claims
+crd-field	MCPServer.spec.resources.claims.name
+crd-field	MCPServer.spec.resources.claims.request
+crd-field	MCPServer.spec.resources.limits
+crd-field	MCPServer.spec.resources.requests
+crd-field	MCPServer.spec.runtimeClassName
+crd-field	MCPServer.spec.secretRef
+crd-field	MCPServer.spec.secretVolumes
+crd-field	MCPServer.spec.secretVolumes.mountPath
+crd-field	MCPServer.spec.secretVolumes.name
+crd-field	MCPServer.spec.secretVolumes.readOnly
+crd-field	MCPServer.spec.secretVolumes.subPath
+crd-field	MCPServer.spec.securityContext
+crd-field	MCPServer.spec.securityContext.allowPrivilegeEscalation
+crd-field	MCPServer.spec.securityContext.appArmorProfile
+crd-field	MCPServer.spec.securityContext.appArmorProfile.localhostProfile
+crd-field	MCPServer.spec.securityContext.appArmorProfile.type
+crd-field	MCPServer.spec.securityContext.capabilities
+crd-field	MCPServer.spec.securityContext.capabilities.add
+crd-field	MCPServer.spec.securityContext.capabilities.drop
+crd-field	MCPServer.spec.securityContext.privileged
+crd-field	MCPServer.spec.securityContext.procMount
+crd-field	MCPServer.spec.securityContext.readOnlyRootFilesystem
+crd-field	MCPServer.spec.securityContext.runAsGroup
+crd-field	MCPServer.spec.securityContext.runAsNonRoot
+crd-field	MCPServer.spec.securityContext.runAsUser
+crd-field	MCPServer.spec.securityContext.seLinuxOptions
+crd-field	MCPServer.spec.securityContext.seLinuxOptions.level
+crd-field	MCPServer.spec.securityContext.seLinuxOptions.role
+crd-field	MCPServer.spec.securityContext.seLinuxOptions.type
+crd-field	MCPServer.spec.securityContext.seLinuxOptions.user
+crd-field	MCPServer.spec.securityContext.seccompProfile
+crd-field	MCPServer.spec.securityContext.seccompProfile.localhostProfile
+crd-field	MCPServer.spec.securityContext.seccompProfile.type
+crd-field	MCPServer.spec.securityContext.windowsOptions
+crd-field	MCPServer.spec.securityContext.windowsOptions.gmsaCredentialSpec
+crd-field	MCPServer.spec.securityContext.windowsOptions.gmsaCredentialSpecName
+crd-field	MCPServer.spec.securityContext.windowsOptions.hostProcess
+crd-field	MCPServer.spec.securityContext.windowsOptions.runAsUserName
+crd-field	MCPServer.spec.securityMode
+crd-field	MCPServer.spec.serviceAccountName
+crd-field	MCPServer.spec.sidecars
+crd-field	MCPServer.spec.sidecars.args
+crd-field	MCPServer.spec.sidecars.command
+crd-field	MCPServer.spec.sidecars.env
+crd-field	MCPServer.spec.sidecars.env.name
+crd-field	MCPServer.spec.sidecars.env.value
+crd-field	MCPServer.spec.sidecars.env.valueFrom
+crd-field	MCPServer.spec.sidecars.env.valueFrom.configMapKeyRef
+crd-field	MCPServer.spec.sidecars.env.valueFrom.configMapKeyRef.key
+crd-field	MCPServer.spec.sidecars.env.valueFrom.configMapKeyRef.name
+crd-field	MCPServer.spec.sidecars.env.valueFrom.configMapKeyRef.optional
+crd-field	MCPServer.spec.sidecars.env.valueFrom.fieldRef
+crd-field	MCPServer.spec.sidecars.env.valueFrom.fieldRef.apiVersion
+crd-field	MCPServer.spec.sidecars.env.valueFrom.fieldRef.fieldPath
+crd-field	MCPServer.spec.sidecars.env.valueFrom.fileKeyRef
+crd-field	MCPServer.spec.sidecars.env.valueFrom.fileKeyRef.key
+crd-field	MCPServer.spec.sidecars.env.valueFrom.fileKeyRef.optional
+crd-field	MCPServer.spec.sidecars.env.valueFrom.fileKeyRef.path
+crd-field	MCPServer.spec.sidecars.env.valueFrom.fileKeyRef.volumeName
+crd-field	MCPServer.spec.sidecars.env.valueFrom.resourceFieldRef
+crd-field	MCPServer.spec.sidecars.env.valueFrom.resourceFieldRef.containerName
+crd-field	MCPServer.spec.sidecars.env.valueFrom.resourceFieldRef.divisor
+crd-field	MCPServer.spec.sidecars.env.valueFrom.resourceFieldRef.resource
+crd-field	MCPServer.spec.sidecars.env.valueFrom.secretKeyRef
+crd-field	MCPServer.spec.sidecars.env.valueFrom.secretKeyRef.key
+crd-field	MCPServer.spec.sidecars.env.valueFrom.secretKeyRef.name
+crd-field	MCPServer.spec.sidecars.env.valueFrom.secretKeyRef.optional
+crd-field	MCPServer.spec.sidecars.envFrom
+crd-field	MCPServer.spec.sidecars.envFrom.configMapRef
+crd-field	MCPServer.spec.sidecars.envFrom.configMapRef.name
+crd-field	MCPServer.spec.sidecars.envFrom.configMapRef.optional
+crd-field	MCPServer.spec.sidecars.envFrom.prefix
+crd-field	MCPServer.spec.sidecars.envFrom.secretRef
+crd-field	MCPServer.spec.sidecars.envFrom.secretRef.name
+crd-field	MCPServer.spec.sidecars.envFrom.secretRef.optional
+crd-field	MCPServer.spec.sidecars.image
+crd-field	MCPServer.spec.sidecars.imagePullPolicy
+crd-field	MCPServer.spec.sidecars.lifecycle
+crd-field	MCPServer.spec.sidecars.lifecycle.postStart
+crd-field	MCPServer.spec.sidecars.lifecycle.postStart.exec
+crd-field	MCPServer.spec.sidecars.lifecycle.postStart.exec.command
+crd-field	MCPServer.spec.sidecars.lifecycle.postStart.httpGet
+crd-field	MCPServer.spec.sidecars.lifecycle.postStart.httpGet.host
+crd-field	MCPServer.spec.sidecars.lifecycle.postStart.httpGet.httpHeaders
+crd-field	MCPServer.spec.sidecars.lifecycle.postStart.httpGet.httpHeaders.name
+crd-field	MCPServer.spec.sidecars.lifecycle.postStart.httpGet.httpHeaders.value
+crd-field	MCPServer.spec.sidecars.lifecycle.postStart.httpGet.path
+crd-field	MCPServer.spec.sidecars.lifecycle.postStart.httpGet.port
+crd-field	MCPServer.spec.sidecars.lifecycle.postStart.httpGet.protocol
+crd-field	MCPServer.spec.sidecars.lifecycle.postStart.httpGet.scheme
+crd-field	MCPServer.spec.sidecars.lifecycle.postStart.sleep
+crd-field	MCPServer.spec.sidecars.lifecycle.postStart.sleep.seconds
+crd-field	MCPServer.spec.sidecars.lifecycle.postStart.tcpSocket
+crd-field	MCPServer.spec.sidecars.lifecycle.postStart.tcpSocket.host
+crd-field	MCPServer.spec.sidecars.lifecycle.postStart.tcpSocket.port
+crd-field	MCPServer.spec.sidecars.lifecycle.preStop
+crd-field	MCPServer.spec.sidecars.lifecycle.preStop.exec
+crd-field	MCPServer.spec.sidecars.lifecycle.preStop.exec.command
+crd-field	MCPServer.spec.sidecars.lifecycle.preStop.httpGet
+crd-field	MCPServer.spec.sidecars.lifecycle.preStop.httpGet.host
+crd-field	MCPServer.spec.sidecars.lifecycle.preStop.httpGet.httpHeaders
+crd-field	MCPServer.spec.sidecars.lifecycle.preStop.httpGet.httpHeaders.name
+crd-field	MCPServer.spec.sidecars.lifecycle.preStop.httpGet.httpHeaders.value
+crd-field	MCPServer.spec.sidecars.lifecycle.preStop.httpGet.path
+crd-field	MCPServer.spec.sidecars.lifecycle.preStop.httpGet.port
+crd-field	MCPServer.spec.sidecars.lifecycle.preStop.httpGet.protocol
+crd-field	MCPServer.spec.sidecars.lifecycle.preStop.httpGet.scheme
+crd-field	MCPServer.spec.sidecars.lifecycle.preStop.sleep
+crd-field	MCPServer.spec.sidecars.lifecycle.preStop.sleep.seconds
+crd-field	MCPServer.spec.sidecars.lifecycle.preStop.tcpSocket
+crd-field	MCPServer.spec.sidecars.lifecycle.preStop.tcpSocket.host
+crd-field	MCPServer.spec.sidecars.lifecycle.preStop.tcpSocket.port
+crd-field	MCPServer.spec.sidecars.lifecycle.stopSignal
+crd-field	MCPServer.spec.sidecars.livenessProbe
+crd-field	MCPServer.spec.sidecars.livenessProbe.exec
+crd-field	MCPServer.spec.sidecars.livenessProbe.exec.command
+crd-field	MCPServer.spec.sidecars.livenessProbe.failureThreshold
+crd-field	MCPServer.spec.sidecars.livenessProbe.grpc
+crd-field	MCPServer.spec.sidecars.livenessProbe.grpc.mode
+crd-field	MCPServer.spec.sidecars.livenessProbe.grpc.port
+crd-field	MCPServer.spec.sidecars.livenessProbe.grpc.service
+crd-field	MCPServer.spec.sidecars.livenessProbe.httpGet
+crd-field	MCPServer.spec.sidecars.livenessProbe.httpGet.host
+crd-field	MCPServer.spec.sidecars.livenessProbe.httpGet.httpHeaders
+crd-field	MCPServer.spec.sidecars.livenessProbe.httpGet.httpHeaders.name
+crd-field	MCPServer.spec.sidecars.livenessProbe.httpGet.httpHeaders.value
+crd-field	MCPServer.spec.sidecars.livenessProbe.httpGet.path
+crd-field	MCPServer.spec.sidecars.livenessProbe.httpGet.port
+crd-field	MCPServer.spec.sidecars.livenessProbe.httpGet.protocol
+crd-field	MCPServer.spec.sidecars.livenessProbe.httpGet.scheme
+crd-field	MCPServer.spec.sidecars.livenessProbe.initialDelaySeconds
+crd-field	MCPServer.spec.sidecars.livenessProbe.periodSeconds
+crd-field	MCPServer.spec.sidecars.livenessProbe.successThreshold
+crd-field	MCPServer.spec.sidecars.livenessProbe.tcpSocket
+crd-field	MCPServer.spec.sidecars.livenessProbe.tcpSocket.host
+crd-field	MCPServer.spec.sidecars.livenessProbe.tcpSocket.port
+crd-field	MCPServer.spec.sidecars.livenessProbe.terminationGracePeriodSeconds
+crd-field	MCPServer.spec.sidecars.livenessProbe.timeoutSeconds
+crd-field	MCPServer.spec.sidecars.name
+crd-field	MCPServer.spec.sidecars.ports
+crd-field	MCPServer.spec.sidecars.ports.containerPort
+crd-field	MCPServer.spec.sidecars.ports.hostIP
+crd-field	MCPServer.spec.sidecars.ports.hostPort
+crd-field	MCPServer.spec.sidecars.ports.name
+crd-field	MCPServer.spec.sidecars.ports.protocol
+crd-field	MCPServer.spec.sidecars.readinessProbe
+crd-field	MCPServer.spec.sidecars.readinessProbe.exec
+crd-field	MCPServer.spec.sidecars.readinessProbe.exec.command
+crd-field	MCPServer.spec.sidecars.readinessProbe.failureThreshold
+crd-field	MCPServer.spec.sidecars.readinessProbe.grpc
+crd-field	MCPServer.spec.sidecars.readinessProbe.grpc.mode
+crd-field	MCPServer.spec.sidecars.readinessProbe.grpc.port
+crd-field	MCPServer.spec.sidecars.readinessProbe.grpc.service
+crd-field	MCPServer.spec.sidecars.readinessProbe.httpGet
+crd-field	MCPServer.spec.sidecars.readinessProbe.httpGet.host
+crd-field	MCPServer.spec.sidecars.readinessProbe.httpGet.httpHeaders
+crd-field	MCPServer.spec.sidecars.readinessProbe.httpGet.httpHeaders.name
+crd-field	MCPServer.spec.sidecars.readinessProbe.httpGet.httpHeaders.value
+crd-field	MCPServer.spec.sidecars.readinessProbe.httpGet.path
+crd-field	MCPServer.spec.sidecars.readinessProbe.httpGet.port
+crd-field	MCPServer.spec.sidecars.readinessProbe.httpGet.protocol
+crd-field	MCPServer.spec.sidecars.readinessProbe.httpGet.scheme
+crd-field	MCPServer.spec.sidecars.readinessProbe.initialDelaySeconds
+crd-field	MCPServer.spec.sidecars.readinessProbe.periodSeconds
+crd-field	MCPServer.spec.sidecars.readinessProbe.successThreshold
+crd-field	MCPServer.spec.sidecars.readinessProbe.tcpSocket
+crd-field	MCPServer.spec.sidecars.readinessProbe.tcpSocket.host
+crd-field	MCPServer.spec.sidecars.readinessProbe.tcpSocket.port
+crd-field	MCPServer.spec.sidecars.readinessProbe.terminationGracePeriodSeconds
+crd-field	MCPServer.spec.sidecars.readinessProbe.timeoutSeconds
+crd-field	MCPServer.spec.sidecars.resizePolicy
+crd-field	MCPServer.spec.sidecars.resizePolicy.resourceName
+crd-field	MCPServer.spec.sidecars.resizePolicy.restartPolicy
+crd-field	MCPServer.spec.sidecars.resources
+crd-field	MCPServer.spec.sidecars.resources.claims
+crd-field	MCPServer.spec.sidecars.resources.claims.name
+crd-field	MCPServer.spec.sidecars.resources.claims.request
+crd-field	MCPServer.spec.sidecars.resources.limits
+crd-field	MCPServer.spec.sidecars.resources.requests
+crd-field	MCPServer.spec.sidecars.restartPolicy
+crd-field	MCPServer.spec.sidecars.restartPolicyRules
+crd-field	MCPServer.spec.sidecars.restartPolicyRules.action
+crd-field	MCPServer.spec.sidecars.restartPolicyRules.exitCodes
+crd-field	MCPServer.spec.sidecars.restartPolicyRules.exitCodes.operator
+crd-field	MCPServer.spec.sidecars.restartPolicyRules.exitCodes.values
+crd-field	MCPServer.spec.sidecars.securityContext
+crd-field	MCPServer.spec.sidecars.securityContext.allowPrivilegeEscalation
+crd-field	MCPServer.spec.sidecars.securityContext.appArmorProfile
+crd-field	MCPServer.spec.sidecars.securityContext.appArmorProfile.localhostProfile
+crd-field	MCPServer.spec.sidecars.securityContext.appArmorProfile.type
+crd-field	MCPServer.spec.sidecars.securityContext.capabilities
+crd-field	MCPServer.spec.sidecars.securityContext.capabilities.add
+crd-field	MCPServer.spec.sidecars.securityContext.capabilities.drop
+crd-field	MCPServer.spec.sidecars.securityContext.privileged
+crd-field	MCPServer.spec.sidecars.securityContext.procMount
+crd-field	MCPServer.spec.sidecars.securityContext.readOnlyRootFilesystem
+crd-field	MCPServer.spec.sidecars.securityContext.runAsGroup
+crd-field	MCPServer.spec.sidecars.securityContext.runAsNonRoot
+crd-field	MCPServer.spec.sidecars.securityContext.runAsUser
+crd-field	MCPServer.spec.sidecars.securityContext.seLinuxOptions
+crd-field	MCPServer.spec.sidecars.securityContext.seLinuxOptions.level
+crd-field	MCPServer.spec.sidecars.securityContext.seLinuxOptions.role
+crd-field	MCPServer.spec.sidecars.securityContext.seLinuxOptions.type
+crd-field	MCPServer.spec.sidecars.securityContext.seLinuxOptions.user
+crd-field	MCPServer.spec.sidecars.securityContext.seccompProfile
+crd-field	MCPServer.spec.sidecars.securityContext.seccompProfile.localhostProfile
+crd-field	MCPServer.spec.sidecars.securityContext.seccompProfile.type
+crd-field	MCPServer.spec.sidecars.securityContext.windowsOptions
+crd-field	MCPServer.spec.sidecars.securityContext.windowsOptions.gmsaCredentialSpec
+crd-field	MCPServer.spec.sidecars.securityContext.windowsOptions.gmsaCredentialSpecName
+crd-field	MCPServer.spec.sidecars.securityContext.windowsOptions.hostProcess
+crd-field	MCPServer.spec.sidecars.securityContext.windowsOptions.runAsUserName
+crd-field	MCPServer.spec.sidecars.startupProbe
+crd-field	MCPServer.spec.sidecars.startupProbe.exec
+crd-field	MCPServer.spec.sidecars.startupProbe.exec.command
+crd-field	MCPServer.spec.sidecars.startupProbe.failureThreshold
+crd-field	MCPServer.spec.sidecars.startupProbe.grpc
+crd-field	MCPServer.spec.sidecars.startupProbe.grpc.mode
+crd-field	MCPServer.spec.sidecars.startupProbe.grpc.port
+crd-field	MCPServer.spec.sidecars.startupProbe.grpc.service
+crd-field	MCPServer.spec.sidecars.startupProbe.httpGet
+crd-field	MCPServer.spec.sidecars.startupProbe.httpGet.host
+crd-field	MCPServer.spec.sidecars.startupProbe.httpGet.httpHeaders
+crd-field	MCPServer.spec.sidecars.startupProbe.httpGet.httpHeaders.name
+crd-field	MCPServer.spec.sidecars.startupProbe.httpGet.httpHeaders.value
+crd-field	MCPServer.spec.sidecars.startupProbe.httpGet.path
+crd-field	MCPServer.spec.sidecars.startupProbe.httpGet.port
+crd-field	MCPServer.spec.sidecars.startupProbe.httpGet.protocol
+crd-field	MCPServer.spec.sidecars.startupProbe.httpGet.scheme
+crd-field	MCPServer.spec.sidecars.startupProbe.initialDelaySeconds
+crd-field	MCPServer.spec.sidecars.startupProbe.periodSeconds
+crd-field	MCPServer.spec.sidecars.startupProbe.successThreshold
+crd-field	MCPServer.spec.sidecars.startupProbe.tcpSocket
+crd-field	MCPServer.spec.sidecars.startupProbe.tcpSocket.host
+crd-field	MCPServer.spec.sidecars.startupProbe.tcpSocket.port
+crd-field	MCPServer.spec.sidecars.startupProbe.terminationGracePeriodSeconds
+crd-field	MCPServer.spec.sidecars.startupProbe.timeoutSeconds
+crd-field	MCPServer.spec.sidecars.stdin
+crd-field	MCPServer.spec.sidecars.stdinOnce
+crd-field	MCPServer.spec.sidecars.terminationMessagePath
+crd-field	MCPServer.spec.sidecars.terminationMessagePolicy
+crd-field	MCPServer.spec.sidecars.tty
+crd-field	MCPServer.spec.sidecars.volumeDevices
+crd-field	MCPServer.spec.sidecars.volumeDevices.devicePath
+crd-field	MCPServer.spec.sidecars.volumeDevices.name
+crd-field	MCPServer.spec.sidecars.volumeMounts
+crd-field	MCPServer.spec.sidecars.volumeMounts.bindMountOptions
+crd-field	MCPServer.spec.sidecars.volumeMounts.mountPath
+crd-field	MCPServer.spec.sidecars.volumeMounts.mountPropagation
+crd-field	MCPServer.spec.sidecars.volumeMounts.name
+crd-field	MCPServer.spec.sidecars.volumeMounts.readOnly
+crd-field	MCPServer.spec.sidecars.volumeMounts.recursiveReadOnly
+crd-field	MCPServer.spec.sidecars.volumeMounts.subPath
+crd-field	MCPServer.spec.sidecars.volumeMounts.subPathExpr
+crd-field	MCPServer.spec.sidecars.workingDir
+crd-field	MCPServer.spec.smokeInputs
+crd-field	MCPServer.spec.smokeInputs.arguments
+crd-field	MCPServer.spec.smokeInputs.name
+crd-field	MCPServer.spec.smokeInputs.timeout
+crd-field	MCPServer.spec.toolOverrides
+crd-field	MCPServer.spec.toolOverrides.description
+crd-field	MCPServer.spec.toolOverrides.name
+crd-field	MCPServer.spec.toolOverrides.parameters
+crd-field	MCPServer.spec.transport
+crd-field	MCPServer.status
+crd-field	MCPServer.status.availableReplicas
+crd-field	MCPServer.status.capabilities
+crd-field	MCPServer.status.conditions
+crd-field	MCPServer.status.conditions.lastTransitionTime
+crd-field	MCPServer.status.conditions.message
+crd-field	MCPServer.status.conditions.observedGeneration
+crd-field	MCPServer.status.conditions.reason
+crd-field	MCPServer.status.conditions.status
+crd-field	MCPServer.status.conditions.type
+crd-field	MCPServer.status.discoverable
+crd-field	MCPServer.status.endpoint
+crd-field	MCPServer.status.image
+crd-field	MCPServer.status.message
+crd-field	MCPServer.status.phase
+crd-field	MCPServer.status.ready
+crd-field	MCPServer.status.registeredWith
+crd-field	MCPServer.status.registeredWith.error
+crd-field	MCPServer.status.registeredWith.gatewayName
+crd-field	MCPServer.status.registeredWith.gatewayNamespace
+crd-field	MCPServer.status.registeredWith.lastRegistration
+crd-field	MCPServer.status.registeredWith.registered
+crd-field	MCPServer.status.replicas
+crd-field	MCPServer.status.tools
+crd-field	MCPServer.status.tools.description
+crd-field	MCPServer.status.tools.name
+crd-field	MCPServerReport.apiVersion
+crd-field	MCPServerReport.kind
+crd-field	MCPServerReport.metadata
+crd-field	MCPServerReport.spec
+crd-field	MCPServerReport.spec.adminAuthor
+crd-field	MCPServerReport.spec.adminNotes
+crd-field	MCPServerReport.spec.adminVerdict
+crd-field	MCPServerReport.spec.githubUrl
+crd-field	MCPServerReport.spec.packageIdentifier
+crd-field	MCPServerReport.spec.registryType
+crd-field	MCPServerReport.spec.serverName
+crd-field	MCPServerReport.status
+crd-field	MCPServerReport.status.chroniclerNotes
+crd-field	MCPServerReport.status.conditions
+crd-field	MCPServerReport.status.conditions.lastTransitionTime
+crd-field	MCPServerReport.status.conditions.message
+crd-field	MCPServerReport.status.conditions.observedGeneration
+crd-field	MCPServerReport.status.conditions.reason
+crd-field	MCPServerReport.status.conditions.status
+crd-field	MCPServerReport.status.conditions.type
+crd-field	MCPServerReport.status.failureCount
+crd-field	MCPServerReport.status.lastSuccessful
+crd-field	MCPServerReport.status.lastTested
+crd-field	MCPServerReport.status.recommendedTransport
+crd-field	MCPServerReport.status.recommendedVersion
+crd-field	MCPServerReport.status.successCount
+crd-field	MCPServerReport.status.successRate
+crd-field	MCPServerReport.status.trials
+crd-field	MCPServerReport.status.trials.errorMessage
+crd-field	MCPServerReport.status.trials.image
+crd-field	MCPServerReport.status.trials.phase
+crd-field	MCPServerReport.status.trials.setupRecipe
+crd-field	MCPServerReport.status.trials.success
+crd-field	MCPServerReport.status.trials.testedAt
+crd-field	MCPServerReport.status.trials.toolsFound
+crd-field	MCPServerReport.status.trials.transport
+crd-field	MCPServerReport.status.trials.version
+crd-field	MCPServerReport.status.verdict
+crd-field	Model.apiVersion
+crd-field	Model.kind
+crd-field	Model.metadata
+crd-field	Model.spec
+crd-field	Model.spec.acceleratorMemoryMiB
+crd-field	Model.spec.capabilities
+crd-field	Model.spec.contextLength
+crd-field	Model.spec.disabled
+crd-field	Model.spec.kvCachePrecision
+crd-field	Model.spec.maxConcurrentSequences
+crd-field	Model.spec.model
+crd-field	Model.spec.parameters
+crd-field	Model.spec.quantization
+crd-field	Model.spec.quantizationScheme
+crd-field	Model.spec.quantizationScheme.bits
+crd-field	Model.spec.quantizationScheme.method
+crd-field	Model.spec.serverRef
+crd-field	Model.spec.source
+crd-field	Model.spec.source.huggingFace
+crd-field	Model.spec.source.huggingFace.quantization
+crd-field	Model.spec.source.huggingFace.repo
+crd-field	Model.spec.source.huggingFace.revision
+crd-field	Model.spec.source.ollama
+crd-field	Model.spec.source.ollama.tag
+crd-field	Model.spec.vramMib
+crd-field	Model.status
+crd-field	Model.status.conditions
+crd-field	Model.status.conditions.lastTransitionTime
+crd-field	Model.status.conditions.message
+crd-field	Model.status.conditions.observedGeneration
+crd-field	Model.status.conditions.reason
+crd-field	Model.status.conditions.status
+crd-field	Model.status.conditions.type
+crd-field	Model.status.endpoint
+crd-field	Model.status.message
+crd-field	Model.status.modelInfo
+crd-field	Model.status.modelInfo.contextLength
+crd-field	Model.status.modelInfo.digest
+crd-field	Model.status.modelInfo.family
+crd-field	Model.status.modelInfo.format
+crd-field	Model.status.modelInfo.modifiedAt
+crd-field	Model.status.modelInfo.parameters
+crd-field	Model.status.modelInfo.quantization
+crd-field	Model.status.modelInfo.size
+crd-field	Model.status.pull
+crd-field	Model.status.pull.completedBytes
+crd-field	Model.status.pull.percent
+crd-field	Model.status.pull.totalBytes
+crd-field	Model.status.ready
+crd-field	Model.status.state
+crd-field	ModelServer.apiVersion
+crd-field	ModelServer.kind
+crd-field	ModelServer.metadata
+crd-field	ModelServer.spec
+crd-field	ModelServer.spec.calibration
+crd-field	ModelServer.spec.calibration.enabled
+crd-field	ModelServer.spec.endpoint
+crd-field	ModelServer.spec.pinnedModel
+crd-field	ModelServer.spec.scheduling
+crd-field	ModelServer.spec.scheduling.memoryMiB
+crd-field	ModelServer.spec.scheduling.weight
+crd-field	ModelServer.spec.secretRef
+crd-field	ModelServer.spec.servers
+crd-field	ModelServer.spec.servers.endpoint
+crd-field	ModelServer.spec.servers.model
+crd-field	ModelServer.spec.serviceRef
+crd-field	ModelServer.spec.serviceRef.name
+crd-field	ModelServer.spec.serviceRef.namespace
+crd-field	ModelServer.spec.sleepLevel
+crd-field	ModelServer.spec.swappable
+crd-field	ModelServer.spec.type
+crd-field	ModelServer.status
+crd-field	ModelServer.status.calibration
+crd-field	ModelServer.status.calibration.completedAt
+crd-field	ModelServer.status.calibration.engineVersion
+crd-field	ModelServer.status.calibration.message
+crd-field	ModelServer.status.calibration.models
+crd-field	ModelServer.status.calibration.models.calibratedAt
+crd-field	ModelServer.status.calibration.models.contextLength
+crd-field	ModelServer.status.calibration.models.fits
+crd-field	ModelServer.status.calibration.models.generateTokensPerSecond
+crd-field	ModelServer.status.calibration.models.loadMs
+crd-field	ModelServer.status.calibration.models.model
+crd-field	ModelServer.status.calibration.models.parallelGenerateTokensPerSecond
+crd-field	ModelServer.status.calibration.models.parallelRequests
+crd-field	ModelServer.status.calibration.models.promptTokensPerSecond
+crd-field	ModelServer.status.calibration.models.reason
+crd-field	ModelServer.status.calibration.models.residentMiB
+crd-field	ModelServer.status.calibration.models.status
+crd-field	ModelServer.status.calibration.phase
+crd-field	ModelServer.status.calibration.reason
+crd-field	ModelServer.status.calibration.resetToken
+crd-field	ModelServer.status.calibration.updatedAt
+crd-field	ModelServer.status.calibrationDrift
+crd-field	ModelServer.status.calibrationDrift.askedAt
+crd-field	ModelServer.status.calibrationDrift.detectedAt
+crd-field	ModelServer.status.calibrationDrift.key
+crd-field	ModelServer.status.calibrationDrift.models
+crd-field	ModelServer.status.calibrationDrift.models.calibratedTokensPerSecond
+crd-field	ModelServer.status.calibrationDrift.models.model
+crd-field	ModelServer.status.calibrationDrift.models.observedTokensPerSecond
+crd-field	ModelServer.status.calibrationDrift.models.samples
+crd-field	ModelServer.status.calibrationRequest
+crd-field	ModelServer.status.calibrationRequest.key
+crd-field	ModelServer.status.calibrationRequest.reason
+crd-field	ModelServer.status.calibrationRequest.requestedAt
+crd-field	ModelServer.status.capacity
+crd-field	ModelServer.status.capacity.acceleratorMemoryTotalMiB
+crd-field	ModelServer.status.capacity.acceleratorMemoryUsedMiB
+crd-field	ModelServer.status.capacity.acceleratorModel
+crd-field	ModelServer.status.capacity.agentCount
+crd-field	ModelServer.status.capacity.availableModels
+crd-field	ModelServer.status.capacity.availableModels.name
+crd-field	ModelServer.status.capacity.availableModels.sizeBytes
+crd-field	ModelServer.status.capacity.contextLength
+crd-field	ModelServer.status.capacity.gpuModel
+crd-field	ModelServer.status.capacity.lastProbed
+crd-field	ModelServer.status.capacity.loadedModels
+crd-field	ModelServer.status.capacity.loadedModels.acceleratorMemory
+crd-field	ModelServer.status.capacity.loadedModels.contextLength
+crd-field	ModelServer.status.capacity.loadedModels.name
+crd-field	ModelServer.status.capacity.loadedModels.size
+crd-field	ModelServer.status.capacity.loadedModels.sizeVram
+crd-field	ModelServer.status.capacity.maxParallel
+crd-field	ModelServer.status.capacity.mullingAgentCount
+crd-field	ModelServer.status.capacity.nodeName
+crd-field	ModelServer.status.capacity.triageAgentCount
+crd-field	ModelServer.status.capacity.vramTotalMiB
+crd-field	ModelServer.status.capacity.vramUsedMiB
+crd-field	ModelServer.status.conditions
+crd-field	ModelServer.status.conditions.lastTransitionTime
+crd-field	ModelServer.status.conditions.message
+crd-field	ModelServer.status.conditions.observedGeneration
+crd-field	ModelServer.status.conditions.reason
+crd-field	ModelServer.status.conditions.status
+crd-field	ModelServer.status.conditions.type
+crd-field	ModelServer.status.embeddingModels
+crd-field	ModelServer.status.embeddingModels.dimensions
+crd-field	ModelServer.status.embeddingModels.name
+crd-field	ModelServer.status.health
+crd-field	ModelServer.status.health.generationTokensPerSecond
+crd-field	ModelServer.status.health.kvCacheUsagePercent
+crd-field	ModelServer.status.health.message
+crd-field	ModelServer.status.health.observedAt
+crd-field	ModelServer.status.health.requestsRunning
+crd-field	ModelServer.status.health.requestsWaiting
+crd-field	ModelServer.status.health.unknownSince
+crd-field	ModelServer.status.message
+crd-field	ModelServer.status.models
+crd-field	ModelServer.status.models.acceleratorMemoryMiB
+crd-field	ModelServer.status.models.build
+crd-field	ModelServer.status.models.build.digest
+crd-field	ModelServer.status.models.build.id
+crd-field	ModelServer.status.models.build.quantization
+crd-field	ModelServer.status.models.build.repo
+crd-field	ModelServer.status.models.build.revision
+crd-field	ModelServer.status.models.build.tag
+crd-field	ModelServer.status.models.capabilities
+crd-field	ModelServer.status.models.contextLength
+crd-field	ModelServer.status.models.labels
+crd-field	ModelServer.status.models.modelRef
+crd-field	ModelServer.status.models.name
+crd-field	ModelServer.status.models.parameterCount
+crd-field	ModelServer.status.models.present
+crd-field	ModelServer.status.models.serving
+crd-field	ModelServer.status.models.serving.kvCachePrecision
+crd-field	ModelServer.status.models.serving.maxConcurrentSequences
+crd-field	ModelServer.status.models.serving.quantization
+crd-field	ModelServer.status.models.serving.quantization.bits
+crd-field	ModelServer.status.models.serving.quantization.method
+crd-field	ModelServer.status.models.size
+crd-field	ModelServer.status.models.source
+crd-field	ModelServer.status.models.vramMib
+crd-field	ModelServer.status.phase
+crd-field	ModelServer.status.ready
+crd-field	ModelServer.status.serverInfo
+crd-field	ModelServer.status.serverInfo.lastChecked
+crd-field	ModelServer.status.serverInfo.rateLimits
+crd-field	ModelServer.status.serverInfo.rateLimits.requestsPerMinute
+crd-field	ModelServer.status.serverInfo.rateLimits.requestsRemaining
+crd-field	ModelServer.status.serverInfo.rateLimits.tokensPerMinute
+crd-field	ModelServer.status.serverInfo.version
+crd-field	ModelServer.status.storage
+crd-field	ModelServer.status.storage.freeBytes
+crd-field	ModelServer.status.storage.lastProbed
+crd-field	ModelServer.status.storage.modelBytes
+crd-field	ModelServer.status.storage.partialBytes
+crd-field	ModelServer.status.storage.totalBytes
+crd-field	ModelServer.status.storage.volume
+crd-field	ModelServer.status.vllmServers
+crd-field	ModelServer.status.vllmServers.endpoint
+crd-field	ModelServer.status.vllmServers.model
+crd-field	Moot.apiVersion
+crd-field	Moot.kind
+crd-field	Moot.metadata
+crd-field	Moot.spec
+crd-field	Moot.spec.archetype
+crd-field	Moot.spec.archetype.name
+crd-field	Moot.spec.bus
+crd-field	Moot.spec.bus.accountPolicy
+crd-field	Moot.spec.bus.storageCap
+crd-field	Moot.spec.crews
+crd-field	Moot.spec.door
+crd-field	Moot.spec.door.access
+crd-field	Moot.spec.door.access.allowAnonymous
+crd-field	Moot.spec.door.access.askers
+crd-field	Moot.spec.door.access.askers.anySignedIn
+crd-field	Moot.spec.door.access.askers.connectedAccount
+crd-field	Moot.spec.door.access.askers.external
+crd-field	Moot.spec.door.access.askers.external.action
+crd-field	Moot.spec.door.access.askers.external.resourceType
+crd-field	Moot.spec.door.access.askers.external.subjectType
+crd-field	Moot.spec.door.access.askers.external.tokenSecretRef
+crd-field	Moot.spec.door.access.askers.external.tokenSecretRef.key
+crd-field	Moot.spec.door.access.askers.external.tokenSecretRef.name
+crd-field	Moot.spec.door.access.askers.external.url
+crd-field	Moot.spec.door.access.askers.issuerGroups
+crd-field	Moot.spec.door.access.askers.kubernetesRBAC
+crd-field	Moot.spec.door.access.hashKeySecretRef
+crd-field	Moot.spec.door.access.hashKeySecretRef.key
+crd-field	Moot.spec.door.access.hashKeySecretRef.name
+crd-field	Moot.spec.door.access.oidc
+crd-field	Moot.spec.door.access.oidc.audience
+crd-field	Moot.spec.door.access.oidc.caBundle
+crd-field	Moot.spec.door.access.oidc.groupsClaim
+crd-field	Moot.spec.door.access.oidc.issuerURL
+crd-field	Moot.spec.door.access.oidc.usernameClaim
+crd-field	Moot.spec.door.access.serviceTokens
+crd-field	Moot.spec.door.access.serviceTokens.audiences
+crd-field	Moot.spec.door.access.serviceTokens.authorize
+crd-field	Moot.spec.door.access.serviceTokens.maxCacheSeconds
+crd-field	Moot.spec.door.access.serviceTokens.name
+crd-field	Moot.spec.door.access.serviceTokens.passToTools
+crd-field	Moot.spec.door.access.serviceTokens.subjectClaim
+crd-field	Moot.spec.door.access.serviceTokens.subjects
+crd-field	Moot.spec.door.access.serviceTokens.verifyMethod
+crd-field	Moot.spec.door.access.serviceTokens.verifyURL
+crd-field	Moot.spec.door.access.tokenAudiences
+crd-field	Moot.spec.door.access.tokenReview
+crd-field	Moot.spec.door.access.trustedHops
+crd-field	Moot.spec.door.access.trustedHops.name
+crd-field	Moot.spec.door.access.trustedHops.publicKeys
+crd-field	Moot.spec.door.connectedAccounts
+crd-field	Moot.spec.door.connectedAccounts.authorizeURL
+crd-field	Moot.spec.door.connectedAccounts.displayName
+crd-field	Moot.spec.door.connectedAccounts.name
+crd-field	Moot.spec.door.connectedAccounts.purpose
+crd-field	Moot.spec.door.connectedAccounts.revocationURL
+crd-field	Moot.spec.door.connectedAccounts.scopes
+crd-field	Moot.spec.door.connectedAccounts.tokenHosts
+crd-field	Moot.spec.door.connectedAccounts.tokenURL
+crd-field	Moot.spec.door.connectedAccounts.usage
+crd-field	Moot.spec.door.identity
+crd-field	Moot.spec.door.identity.exposeToAgents
+crd-field	Moot.spec.door.network
+crd-field	Moot.spec.door.network.allowedIngress
+crd-field	Moot.spec.door.network.allowedIngress.matchExpressions
+crd-field	Moot.spec.door.network.allowedIngress.matchExpressions.key
+crd-field	Moot.spec.door.network.allowedIngress.matchExpressions.operator
+crd-field	Moot.spec.door.network.allowedIngress.matchExpressions.values
+crd-field	Moot.spec.door.network.allowedIngress.matchLabels
+crd-field	Moot.spec.door.resources
+crd-field	Moot.spec.door.resources.claims
+crd-field	Moot.spec.door.resources.claims.name
+crd-field	Moot.spec.door.resources.claims.request
+crd-field	Moot.spec.door.resources.limits
+crd-field	Moot.spec.door.resources.requests
+crd-field	Moot.spec.memory
+crd-field	Moot.spec.memory.personScope
+crd-field	Moot.spec.memory.personScope.enabled
+crd-field	Moot.spec.memory.personScope.retention
+crd-field	Moot.spec.memory.retention
+crd-field	Moot.spec.memory.retention.conversations
+crd-field	Moot.spec.memory.retention.conversations.window
+crd-field	Moot.spec.memory.retention.memory
+crd-field	Moot.spec.memory.retention.memory.purgeUnused
+crd-field	Moot.spec.memory.retention.other
+crd-field	Moot.spec.memory.retention.other.window
+crd-field	Moot.spec.memory.retention.purgeUnused
+crd-field	Moot.spec.memory.retention.schedule
+crd-field	Moot.spec.memory.scopes
+crd-field	Moot.spec.store
+crd-field	Moot.spec.store.backend
+crd-field	Moot.spec.store.retainOnDelete
+crd-field	Moot.status
+crd-field	Moot.status.bus
+crd-field	Moot.status.bus.account
+crd-field	Moot.status.bus.storageCap
+crd-field	Moot.status.bus.storageReserved
+crd-field	Moot.status.conditions
+crd-field	Moot.status.conditions.lastTransitionTime
+crd-field	Moot.status.conditions.message
+crd-field	Moot.status.conditions.observedGeneration
+crd-field	Moot.status.conditions.reason
+crd-field	Moot.status.conditions.status
+crd-field	Moot.status.conditions.type
+crd-field	Moot.status.crews
+crd-field	Moot.status.crews.lifetime
+crd-field	Moot.status.crews.name
+crd-field	Moot.status.doorAddress
+crd-field	Moot.status.observedGeneration
+crd-field	MootArchetype.apiVersion
+crd-field	MootArchetype.kind
+crd-field	MootArchetype.metadata
+crd-field	MootArchetype.spec
+crd-field	MootArchetype.spec.description
+crd-field	MootArchetype.spec.phases
+crd-field	MootArchetype.spec.phases.description
+crd-field	MootArchetype.spec.phases.name
+crd-field	MootArchetype.spec.phases.role
+crd-field	MootArchetype.spec.ratify
+crd-field	MootArchetype.spec.ratify.enabled
+crd-field	MootArchetype.spec.ratify.maxRounds
+crd-field	MootArchetype.spec.ratify.roster
+crd-field	MootArchetype.spec.recheck
+crd-field	MootArchetype.spec.recheck.maxRounds
+crd-field	MootArchetype.spec.review
+crd-field	MootArchetype.spec.review.convene
+crd-field	MootArchetype.spec.review.fallback
+crd-field	MootArchetype.spec.review.generalists
+crd-field	MootArchetype.spec.review.order
+crd-field	MootArchetype.spec.signals
+crd-field	MootArchetype.spec.signals.addressed
+crd-field	MootArchetype.spec.signals.meaning
+crd-field	MootArchetype.spec.signals.name
+crd-field	MootArchetype.spec.signals.startsRecheck
+crd-field	MootArchetype.spec.signals.terminal
+crd-field	MootArchetype.spec.stateMachine
+crd-field	MootArchetype.spec.stateMachine.initial
+crd-field	MootArchetype.spec.stateMachine.transitions
+crd-field	MootArchetype.spec.stateMachine.transitions.from
+crd-field	MootArchetype.spec.stateMachine.transitions.on
+crd-field	MootArchetype.spec.stateMachine.transitions.to
+crd-field	MootArchetype.status
+crd-field	MootArchetype.status.conditions
+crd-field	MootArchetype.status.conditions.lastTransitionTime
+crd-field	MootArchetype.status.conditions.message
+crd-field	MootArchetype.status.conditions.observedGeneration
+crd-field	MootArchetype.status.conditions.reason
+crd-field	MootArchetype.status.conditions.status
+crd-field	MootArchetype.status.conditions.type
+crd-field	MootArchetype.status.message
+crd-field	MootArchetype.status.valid
+crd-field	NotificationSink.apiVersion
+crd-field	NotificationSink.kind
+crd-field	NotificationSink.metadata
+crd-field	NotificationSink.spec
+crd-field	NotificationSink.spec.agents
+crd-field	NotificationSink.spec.channels
+crd-field	NotificationSink.spec.priority
+crd-field	NotificationSink.spec.title
+crd-field	NotificationSink.spec.webhook
+crd-field	NotificationSink.spec.webhook.headers
+crd-field	NotificationSink.spec.webhook.headers.name
+crd-field	NotificationSink.spec.webhook.headers.value
+crd-field	NotificationSink.spec.webhook.headers.valueFrom
+crd-field	NotificationSink.spec.webhook.headers.valueFrom.configMapKeyRef
+crd-field	NotificationSink.spec.webhook.headers.valueFrom.configMapKeyRef.key
+crd-field	NotificationSink.spec.webhook.headers.valueFrom.configMapKeyRef.name
+crd-field	NotificationSink.spec.webhook.headers.valueFrom.configMapKeyRef.optional
+crd-field	NotificationSink.spec.webhook.headers.valueFrom.fieldRef
+crd-field	NotificationSink.spec.webhook.headers.valueFrom.fieldRef.apiVersion
+crd-field	NotificationSink.spec.webhook.headers.valueFrom.fieldRef.fieldPath
+crd-field	NotificationSink.spec.webhook.headers.valueFrom.fileKeyRef
+crd-field	NotificationSink.spec.webhook.headers.valueFrom.fileKeyRef.key
+crd-field	NotificationSink.spec.webhook.headers.valueFrom.fileKeyRef.optional
+crd-field	NotificationSink.spec.webhook.headers.valueFrom.fileKeyRef.path
+crd-field	NotificationSink.spec.webhook.headers.valueFrom.fileKeyRef.volumeName
+crd-field	NotificationSink.spec.webhook.headers.valueFrom.resourceFieldRef
+crd-field	NotificationSink.spec.webhook.headers.valueFrom.resourceFieldRef.containerName
+crd-field	NotificationSink.spec.webhook.headers.valueFrom.resourceFieldRef.divisor
+crd-field	NotificationSink.spec.webhook.headers.valueFrom.resourceFieldRef.resource
+crd-field	NotificationSink.spec.webhook.headers.valueFrom.secretKeyRef
+crd-field	NotificationSink.spec.webhook.headers.valueFrom.secretKeyRef.key
+crd-field	NotificationSink.spec.webhook.headers.valueFrom.secretKeyRef.name
+crd-field	NotificationSink.spec.webhook.headers.valueFrom.secretKeyRef.optional
+crd-field	NotificationSink.spec.webhook.method
+crd-field	NotificationSink.spec.webhook.url
+crd-field	NotificationSink.status
+crd-field	NotificationSink.status.conditions
+crd-field	NotificationSink.status.conditions.lastTransitionTime
+crd-field	NotificationSink.status.conditions.message
+crd-field	NotificationSink.status.conditions.observedGeneration
+crd-field	NotificationSink.status.conditions.reason
+crd-field	NotificationSink.status.conditions.status
+crd-field	NotificationSink.status.conditions.type
+crd-field	NotificationSink.status.lastError
+crd-field	NotificationSink.status.lastFiredAgent
+crd-field	NotificationSink.status.lastFiredAt
+crd-field	NotificationSink.status.ready
+crd-field	NotificationSink.status.totalDispatched
+crd-field	NotificationSink.status.totalFailed
+crd-field	PromptModule.apiVersion
+crd-field	PromptModule.kind
+crd-field	PromptModule.metadata
+crd-field	PromptModule.spec
+crd-field	PromptModule.spec.content
+crd-field	PromptModule.spec.order
+crd-field	PromptModule.status
+crd-field	PromptModule.status.conditions
+crd-field	PromptModule.status.conditions.lastTransitionTime
+crd-field	PromptModule.status.conditions.message
+crd-field	PromptModule.status.conditions.observedGeneration
+crd-field	PromptModule.status.conditions.reason
+crd-field	PromptModule.status.conditions.status
+crd-field	PromptModule.status.conditions.type
+crd-field	PromptModule.status.ready
+crd-field	PromptModule.status.referencedBy
+crd-field	RAGSource.apiVersion
+crd-field	RAGSource.kind
+crd-field	RAGSource.metadata
+crd-field	RAGSource.spec
+crd-field	RAGSource.spec.chunking
+crd-field	RAGSource.spec.chunking.chunkOverlap
+crd-field	RAGSource.spec.chunking.chunkSize
+crd-field	RAGSource.spec.embeddingModelRef
+crd-field	RAGSource.spec.indexer
+crd-field	RAGSource.spec.indexer.backoffLimit
+crd-field	RAGSource.spec.indexer.delay
+crd-field	RAGSource.spec.indexer.env
+crd-field	RAGSource.spec.indexer.env.name
+crd-field	RAGSource.spec.indexer.env.value
+crd-field	RAGSource.spec.indexer.env.valueFrom
+crd-field	RAGSource.spec.indexer.env.valueFrom.configMapKeyRef
+crd-field	RAGSource.spec.indexer.env.valueFrom.configMapKeyRef.key
+crd-field	RAGSource.spec.indexer.env.valueFrom.configMapKeyRef.name
+crd-field	RAGSource.spec.indexer.env.valueFrom.configMapKeyRef.optional
+crd-field	RAGSource.spec.indexer.env.valueFrom.fieldRef
+crd-field	RAGSource.spec.indexer.env.valueFrom.fieldRef.apiVersion
+crd-field	RAGSource.spec.indexer.env.valueFrom.fieldRef.fieldPath
+crd-field	RAGSource.spec.indexer.env.valueFrom.fileKeyRef
+crd-field	RAGSource.spec.indexer.env.valueFrom.fileKeyRef.key
+crd-field	RAGSource.spec.indexer.env.valueFrom.fileKeyRef.optional
+crd-field	RAGSource.spec.indexer.env.valueFrom.fileKeyRef.path
+crd-field	RAGSource.spec.indexer.env.valueFrom.fileKeyRef.volumeName
+crd-field	RAGSource.spec.indexer.env.valueFrom.resourceFieldRef
+crd-field	RAGSource.spec.indexer.env.valueFrom.resourceFieldRef.containerName
+crd-field	RAGSource.spec.indexer.env.valueFrom.resourceFieldRef.divisor
+crd-field	RAGSource.spec.indexer.env.valueFrom.resourceFieldRef.resource
+crd-field	RAGSource.spec.indexer.env.valueFrom.secretKeyRef
+crd-field	RAGSource.spec.indexer.env.valueFrom.secretKeyRef.key
+crd-field	RAGSource.spec.indexer.env.valueFrom.secretKeyRef.name
+crd-field	RAGSource.spec.indexer.env.valueFrom.secretKeyRef.optional
+crd-field	RAGSource.spec.indexer.forceReindex
+crd-field	RAGSource.spec.indexer.image
+crd-field	RAGSource.spec.indexer.resources
+crd-field	RAGSource.spec.indexer.resources.claims
+crd-field	RAGSource.spec.indexer.resources.claims.name
+crd-field	RAGSource.spec.indexer.resources.claims.request
+crd-field	RAGSource.spec.indexer.resources.limits
+crd-field	RAGSource.spec.indexer.resources.requests
+crd-field	RAGSource.spec.indexer.schedule
+crd-field	RAGSource.spec.indexer.script
+crd-field	RAGSource.spec.indexer.script.configMapRef
+crd-field	RAGSource.spec.indexer.script.configMapRef.name
+crd-field	RAGSource.spec.indexer.script.inline
+crd-field	RAGSource.spec.indexer.script.scriptKey
+crd-field	RAGSource.spec.indexer.serviceAccountName
+crd-field	RAGSource.spec.indexer.ttlSecondsAfterFinished
+crd-field	RAGSource.spec.queryService
+crd-field	RAGSource.spec.queryService.enabled
+crd-field	RAGSource.spec.queryService.image
+crd-field	RAGSource.spec.queryService.port
+crd-field	RAGSource.spec.queryService.replicas
+crd-field	RAGSource.spec.queryService.resources
+crd-field	RAGSource.spec.queryService.resources.claims
+crd-field	RAGSource.spec.queryService.resources.claims.name
+crd-field	RAGSource.spec.queryService.resources.claims.request
+crd-field	RAGSource.spec.queryService.resources.limits
+crd-field	RAGSource.spec.queryService.resources.requests
+crd-field	RAGSource.spec.queryService.topK
+crd-field	RAGSource.spec.source
+crd-field	RAGSource.spec.source.document
+crd-field	RAGSource.spec.source.document.disableOcr
+crd-field	RAGSource.spec.source.document.urls
+crd-field	RAGSource.spec.source.git
+crd-field	RAGSource.spec.source.git.branch
+crd-field	RAGSource.spec.source.git.paths
+crd-field	RAGSource.spec.source.git.secretRef
+crd-field	RAGSource.spec.source.git.url
+crd-field	RAGSource.spec.source.mcpRegistry
+crd-field	RAGSource.spec.source.mcpRegistry.authSecretRef
+crd-field	RAGSource.spec.source.mcpRegistry.filter
+crd-field	RAGSource.spec.source.mcpRegistry.filter.categories
+crd-field	RAGSource.spec.source.mcpRegistry.filter.minRating
+crd-field	RAGSource.spec.source.mcpRegistry.type
+crd-field	RAGSource.spec.source.mcpRegistry.url
+crd-field	RAGSource.spec.source.natsKV
+crd-field	RAGSource.spec.source.natsKV.bucket
+crd-field	RAGSource.spec.source.natsKV.contentHash
+crd-field	RAGSource.spec.source.natsKV.key
+crd-field	RAGSource.spec.source.s3
+crd-field	RAGSource.spec.source.s3.bucket
+crd-field	RAGSource.spec.source.s3.endpoint
+crd-field	RAGSource.spec.source.s3.prefix
+crd-field	RAGSource.spec.source.s3.region
+crd-field	RAGSource.spec.source.s3.secretRef
+crd-field	RAGSource.spec.source.type
+crd-field	RAGSource.spec.source.url
+crd-field	RAGSource.spec.source.url.urls
+crd-field	RAGSource.spec.vectorStore
+crd-field	RAGSource.spec.vectorStore.collection
+crd-field	RAGSource.spec.vectorStore.dimensions
+crd-field	RAGSource.spec.vectorStore.distanceMetric
+crd-field	RAGSource.spec.vectorStore.endpoint
+crd-field	RAGSource.spec.vectorStore.secretRef
+crd-field	RAGSource.spec.vectorStore.type
+crd-field	RAGSource.status
+crd-field	RAGSource.status.building
+crd-field	RAGSource.status.building.base
+crd-field	RAGSource.status.building.collection
+crd-field	RAGSource.status.building.dimensions
+crd-field	RAGSource.status.building.endpoint
+crd-field	RAGSource.status.building.model
+crd-field	RAGSource.status.building.server
+crd-field	RAGSource.status.conditions
+crd-field	RAGSource.status.conditions.lastTransitionTime
+crd-field	RAGSource.status.conditions.message
+crd-field	RAGSource.status.conditions.observedGeneration
+crd-field	RAGSource.status.conditions.reason
+crd-field	RAGSource.status.conditions.status
+crd-field	RAGSource.status.conditions.type
+crd-field	RAGSource.status.delayUntil
+crd-field	RAGSource.status.index
+crd-field	RAGSource.status.index.base
+crd-field	RAGSource.status.index.collection
+crd-field	RAGSource.status.index.dimensions
+crd-field	RAGSource.status.index.endpoint
+crd-field	RAGSource.status.index.model
+crd-field	RAGSource.status.index.server
+crd-field	RAGSource.status.indexingStats
+crd-field	RAGSource.status.indexingStats.chunkCount
+crd-field	RAGSource.status.indexingStats.documentCount
+crd-field	RAGSource.status.indexingStats.duration
+crd-field	RAGSource.status.indexingStats.lastIndexed
+crd-field	RAGSource.status.lastIndexedChecksum
+crd-field	RAGSource.status.lastJobName
+crd-field	RAGSource.status.message
+crd-field	RAGSource.status.nextIndexTime
+crd-field	RAGSource.status.observedGeneration
+crd-field	RAGSource.status.phase
+crd-field	RAGSource.status.queryEndpoint
+crd-field	RAGSource.status.ready
+crd-field	RAGSource.status.retiredCollections
+crd-field	RAGSource.status.topics
+crd-field	Skill.apiVersion
+crd-field	Skill.kind
+crd-field	Skill.metadata
+crd-field	Skill.spec
+crd-field	Skill.spec.content
+crd-field	Skill.spec.description
+crd-field	Skill.spec.mcpServers
+crd-field	Skill.spec.mcpServers.disabledTools
+crd-field	Skill.spec.mcpServers.enabledTools
+crd-field	Skill.spec.mcpServers.name
+crd-field	Skill.spec.order
+crd-field	Skill.spec.ragSources
+crd-field	Skill.spec.ragSources.name
+crd-field	Skill.spec.ragSources.priority
+crd-field	Skill.spec.ragSources.threshold
+crd-field	Skill.spec.ragSources.topK
+crd-field	Skill.status
+crd-field	Skill.status.conditions
+crd-field	Skill.status.conditions.lastTransitionTime
+crd-field	Skill.status.conditions.message
+crd-field	Skill.status.conditions.observedGeneration
+crd-field	Skill.status.conditions.reason
+crd-field	Skill.status.conditions.status
+crd-field	Skill.status.conditions.type
+crd-field	Skill.status.observedGeneration
+dashboard-page	
+dashboard-page	/agents
+dashboard-page	/agents/[name]
+dashboard-page	/config
+dashboard-page	/conversations
+dashboard-page	/crew-memory
+dashboard-page	/crewfitnesses
+dashboard-page	/crewfitnesses/[name]
+dashboard-page	/crewfitnesssuites
+dashboard-page	/crewfitnesssuites/[name]
+dashboard-page	/crews
+dashboard-page	/crews/[name]
+dashboard-page	/discussions
+dashboard-page	/embeddingmodels
+dashboard-page	/embeddingmodels/[name]
+dashboard-page	/fitness
+dashboard-page	/mcpcatalogs
+dashboard-page	/mcpcatalogs/[name]
+dashboard-page	/mcpgateways
+dashboard-page	/mcpgateways/[name]
+dashboard-page	/mcpqualitypolicies
+dashboard-page	/mcpqualitypolicies/[name]
+dashboard-page	/mcpreports
+dashboard-page	/mcpreports/[name]
+dashboard-page	/mcpservers
+dashboard-page	/mcpservers/[name]
+dashboard-page	/models
+dashboard-page	/models/[name]
+dashboard-page	/modelservers
+dashboard-page	/modelservers/[name]
+dashboard-page	/moot
+dashboard-page	/moot/[name]
+dashboard-page	/nats
+dashboard-page	/nodes
+dashboard-page	/nodes/[name]
+dashboard-page	/operator
+dashboard-page	/promptmodules
+dashboard-page	/promptmodules/[name]
+dashboard-page	/ragsources
+dashboard-page	/ragsources/[name]
+dashboard-page	/signin
+dashboard-page	/topology
+dashboard-route	/api/accelerator-use	GET
+dashboard-route	/api/gateway/[namespace]/[crew]/[conversationId]	DELETE
+dashboard-route	/api/gateway/[namespace]/[crew]/[conversationId]/[control]	POST
+dashboard-route	/api/gateway/[namespace]/[crew]/[conversationId]/state	GET
+dashboard-route	/api/gateway/[namespace]/[crew]/[conversationId]/stream	GET
+dashboard-route	/api/gateway/[namespace]/[crew]/[conversationId]/turns	GET
+dashboard-route	/api/gateway/[namespace]/[crew]/ask	POST
+dashboard-route	/api/gateway/[namespace]/[crew]/conversations	GET
+dashboard-route	/api/health	GET
+dashboard-route	/api/kubemoot/agents	GET
+dashboard-route	/api/kubemoot/agents/[name]	GET
+dashboard-route	/api/kubemoot/agents/[name]/prompt	GET
+dashboard-route	/api/kubemoot/agents/[name]/replicas	GET
+dashboard-route	/api/kubemoot/channels	GET
+dashboard-route	/api/kubemoot/componentstatuses	GET
+dashboard-route	/api/kubemoot/config	GET
+dashboard-route	/api/kubemoot/conversation-export	GET
+dashboard-route	/api/kubemoot/crew-memory	GET
+dashboard-route	/api/kubemoot/crew-memory/export	GET
+dashboard-route	/api/kubemoot/crew-memory/person	GET
+dashboard-route	/api/kubemoot/crewfitnesses	GET
+dashboard-route	/api/kubemoot/crewfitnesses/[name]	GET
+dashboard-route	/api/kubemoot/crewfitnesssuites	GET
+dashboard-route	/api/kubemoot/crewfitnesssuites/[namespace]/[name]	DELETE
+dashboard-route	/api/kubemoot/crewfitnesssuites/[namespace]/[name]	GET
+dashboard-route	/api/kubemoot/crewfitnesssuites/[namespace]/[name]/artifact	GET
+dashboard-route	/api/kubemoot/crewfitnesssuites/[namespace]/[name]/iterations	GET
+dashboard-route	/api/kubemoot/crewfitnesssuites/[namespace]/[name]/scores	GET
+dashboard-route	/api/kubemoot/crewfitnesssuites/[namespace]/[name]/transcript	GET
+dashboard-route	/api/kubemoot/crews	GET
+dashboard-route	/api/kubemoot/crews/[name]	DELETE
+dashboard-route	/api/kubemoot/crews/[name]	GET
+dashboard-route	/api/kubemoot/discussions/artifact	GET
+dashboard-route	/api/kubemoot/discussions/workspace	GET
+dashboard-route	/api/kubemoot/embeddingmodels	GET
+dashboard-route	/api/kubemoot/embeddingmodels/[name]	GET
+dashboard-route	/api/kubemoot/fitness/watch	GET
+dashboard-route	/api/kubemoot/mcpcatalogs	GET
+dashboard-route	/api/kubemoot/mcpcatalogs/[name]	GET
+dashboard-route	/api/kubemoot/mcpgateways	GET
+dashboard-route	/api/kubemoot/mcpgateways/[name]	GET
+dashboard-route	/api/kubemoot/mcpqualitypolicies	GET
+dashboard-route	/api/kubemoot/mcpqualitypolicies/[name]	GET
+dashboard-route	/api/kubemoot/mcpserverreports	GET
+dashboard-route	/api/kubemoot/mcpserverreports/[name]	GET
+dashboard-route	/api/kubemoot/mcpservers	GET
+dashboard-route	/api/kubemoot/mcpservers/[name]	GET
+dashboard-route	/api/kubemoot/models	GET
+dashboard-route	/api/kubemoot/models/[name]	GET
+dashboard-route	/api/kubemoot/modelservers	GET
+dashboard-route	/api/kubemoot/modelservers/[name]	GET
+dashboard-route	/api/kubemoot/moots/[name]	GET
+dashboard-route	/api/kubemoot/operator	GET
+dashboard-route	/api/kubemoot/promptmodules	GET
+dashboard-route	/api/kubemoot/promptmodules/[name]	GET
+dashboard-route	/api/kubemoot/ragsources	GET
+dashboard-route	/api/kubemoot/ragsources/[name]	GET
+dashboard-route	/api/kubemoot/system-info	GET
+dashboard-route	/api/kubemoot/topology	GET
+dashboard-route	/api/kubemoot/watch/[plural]	GET
+dashboard-route	/api/moots	GET
+dashboard-route	/api/namespaces	GET
+dashboard-route	/api/nats/config	GET
+dashboard-route	/api/nats/crews	GET
+dashboard-route	/api/nats/history	GET
+dashboard-route	/api/nats/kv	GET
+dashboard-route	/api/nats/status	GET
+dashboard-route	/api/nats/stream	GET
+dashboard-route	/api/nats/subscribe	GET
+dashboard-route	/api/node-usage	GET
+dashboard-route	/api/nodes	GET
+dashboard-route	/api/nodes/[name]	GET
+dashboard-route	/api/version	GET
+dashboard-route	/signout	POST
+go-route	agent-sidecar	/api/chat
+go-route	agent-sidecar	/healthz
+go-route	agent-sidecar	/mcp
+go-route	agent-sidecar	/metrics
+go-route	agent-sidecar	/readyz
+go-route	crew-liaison	/.well-known/
+go-route	crew-liaison	/mcp
+go-route	crew-liaison	/oauth/
+go-route	crew-liaison	GET /health
+go-route	crew-liaison	GET /ready
+go-route	crew-liaison	POST /internal/v1/accounts/connected
+go-route	crew-liaison	POST /internal/v1/accounts/lease
+go-route	discussion-gateway	DELETE /api/v1/discussions/{crew}/memory/person
+go-route	discussion-gateway	DELETE /api/v1/discussions/{crew}/{conversationId}
+go-route	discussion-gateway	GET /api/v1/conversations
+go-route	discussion-gateway	GET /api/v1/crews
+go-route	discussion-gateway	GET /api/v1/discussions/{crew}
+go-route	discussion-gateway	GET /api/v1/discussions/{crew}/artifact
+go-route	discussion-gateway	GET /api/v1/discussions/{crew}/events
+go-route	discussion-gateway	GET /api/v1/discussions/{crew}/fitness-artifact
+go-route	discussion-gateway	GET /api/v1/discussions/{crew}/memory
+go-route	discussion-gateway	GET /api/v1/discussions/{crew}/workspace
+go-route	discussion-gateway	GET /api/v1/discussions/{crew}/{conversationId}/state
+go-route	discussion-gateway	GET /api/v1/discussions/{crew}/{conversationId}/stream
+go-route	discussion-gateway	GET /api/v1/memory/person/export
+go-route	discussion-gateway	GET /health
+go-route	discussion-gateway	GET /ready
+go-route	discussion-gateway	POST /api/v1/discussions/{crew}
+go-route	discussion-gateway	POST /api/v1/discussions/{crew}/{conversationId}/pause
+go-route	discussion-gateway	POST /api/v1/discussions/{crew}/{conversationId}/resume
+go-route	discussion-gateway	POST /api/v1/discussions/{crew}/{conversationId}/stop
+go-route	discussion-gateway	POST /internal/v1/lease
+go-route	discussion-gateway	PUT /api/v1/discussions/{crew}/{conversationId}/credential
+go-route	harness-shim	GET /.well-known/agent-card.json
+go-route	harness-shim	POST /message:send
+go-route	harness-shim	POST /tasks/{action}
+go-route	mcp-bridge	/message
+go-route	mcp-bridge	/readyz
+go-route	mcp-bridge	/sse
+go-route	moot-store	/healthz
+go-route	moot-store	/v1/
+go-route	moot-store	GET /dev/assertion
+go-route	moot-store	GET /healthz
+go-route	moot-store	GET /readyz
+go-route	moot-store	GET /v1/capabilities
+go-route	operator	DELETE /memory/{namespace}/{crew}
+go-route	operator	DELETE /memory/{namespace}/{crew}/facts/{topic}/{key}
+go-route	operator	GET /componentstatuses
+go-route	operator	GET /conversation-export/{namespace}/{crew}
+go-route	operator	GET /memory-export/{namespace}/{crew}
+go-route	operator	GET /report/{namespace}/{name}
+go-route	operator	PUT /memory/{namespace}/{crew}/facts/{topic}/{key}
+go-route	query-service-go	/
+go-route	query-service-go	/health
+go-route	query-service-go	/metrics
+go-route	query-service-go	/ready
+go-route	query-service-go	/sources/{name}/{op}
+go-route	query-service-go	/version
+mcp-tool	accelerator-mcp	calibrate_server
+mcp-tool	accelerator-mcp	list_servers
+mcp-tool	accelerator-mcp	observed_performance
+mcp-tool	accelerator-mcp	probe_model
+mcp-tool	accelerator-mcp	record_calibration
+mcp-tool	accelerator-mcp	server_state
+mcp-tool	code-sandbox	execute_code
+mcp-tool	code-sandbox	validate_code
+mcp-tool	crew-liaison	ask
+mcp-tool	crew-liaison	export_conversation
+mcp-tool	crew-liaison	get_answer
+mcp-tool	crew-liaison	list_conversations
+mcp-tool	crew-liaison	list_crews
+mcp-tool	crew-liaison	my_accounts
+mcp-tool	scheduling-mcp	cancel_scheduled
+mcp-tool	scheduling-mcp	list_scheduled
+mcp-tool	scheduling-mcp	schedule_followup
+mcp-tool	scheduling-mcp	set_reminder
+mcp-tool	workspace-access	artifact_count
+mcp-tool	workspace-access	artifact_grep
+mcp-tool	workspace-access	artifact_head
+mcp-tool	workspace-access	artifact_jq
+mcp-tool	workspace-access	artifact_rows
+mcp-tool	workspace-access	artifact_select
+mcp-tool	workspace-access	artifact_tail
+mcp-tool	workspace-access	workspace_describe
+mcp-tool	workspace-access	workspace_grep
+mcp-tool	workspace-access	workspace_head
+mcp-tool	workspace-access	workspace_list
+mcp-tool	workspace-access	workspace_query
+mcp-tool	workspace-access	workspace_tail

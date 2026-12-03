@@ -1,0 +1,10 @@
+# The surface users rely on, and the tests that guard it.
+DEFINE COMPONENT surface-inventory
+DESCRIPTION Kubemoot's own HTTP routes, MCP tools, CRD fields and chart values are inventoried; a removal is a recorded decision, never a side effect
+PATHS architecture/surface operator/config/crd/bases dashboard/src/routes
+NEVER [surface-no-silent-removal] a pull request removes an inventoried route, tool, CRD field or chart value unless the inventory changes in the same pull request and a commit says feat!, BREAKING CHANGE or Removes
+
+DEFINE COMPONENT test-retention
+DESCRIPTION A test is a kept decision: deleting one is itself a decision
+PATHS operator dashboard agent-runtime
+NEVER [tests-no-silent-removal] a pull request deletes a test, or removes test cases from a file that stays, unless a commit says feat!, BREAKING CHANGE or Removes, or names the removed test

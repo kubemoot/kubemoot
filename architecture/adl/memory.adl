@@ -1,0 +1,12 @@
+# Memory: the export is a kept feature, and the Moot store is the only way in.
+DEFINE COMPONENT memory-export
+DESCRIPTION OMPI memory export is a kept feature on every surface that offers it, and no change removes it without a recorded decision
+PATHS operator/pkg/crewmemory/ompi operator/internal/controller/memory_export.go dashboard/src/lib/crew-memory-export.ts
+ASSERT [memory-ompi-export] OMPI memory export exists in the operator route and in the dashboard, and passes the spec compliance tests
+ASSERT [memory-kmctl-commands] kmctl keeps its memory commands: export (crew, Moot, person), add, edit, delete and clear
+CHECKED IN kmctl
+
+DEFINE COMPONENT memory-access
+DESCRIPTION Memory is reached only through the Moot store's API
+PATHS moot-store operator/pkg/bus/assets.go operator/pkg/natsaccounts operator/pkg/mesh
+NEVER [memory-store-api-only] a component outside moot-store imports a store backend or names a memory bucket (the operator packages that make the assets and write the store's grants, bus, natsaccounts and mesh, are the one stated exception)
