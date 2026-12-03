@@ -31,19 +31,23 @@ spec:
 {{- end }}
 {{- /*
 The release namespace's Moot, only when the installer asks: who may ask, how callers sign in, the
-connected accounts and the network rules of the one door that serves every crew above. A crew chart
-never renders it: a namespace has one, and two charts would fight over it.
+connected accounts and the network rules of the one door that serves every crew above. A Moot is
+cluster scoped and owns one namespace; this one is named after the release namespace (pattern *) and
+adopts it, because the release created it. A crew chart never renders a Moot: two charts would fight
+over it. Deleting this Moot deletes the namespace it adopted, except the operator's own, which is never
+deleted.
 */ -}}
 {{- if .Values.moot.enabled }}
 ---
 apiVersion: kubemoot.ai/v1alpha1
 kind: Moot
 metadata:
-  name: moot
-  namespace: {{ $.Release.Namespace }}
+  name: {{ $.Release.Namespace }}
   labels:
     {{- include "kubemoot-operator.labels" $ | nindent 4 }}
 spec:
+  namespacePattern: "*"
+  adoptNamespace: true
   {{- with .Values.moot.door }}
   door:
     {{- toYaml . | nindent 4 }}

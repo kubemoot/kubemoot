@@ -132,10 +132,13 @@ wait_for "ModelServer ollama-local" "$READY_TIMEOUT" \
 wait_for "catalog model" "$READY_TIMEOUT" \
   kubectl get models -n kubemoot -o jsonpath='{.items[?(@.spec.serverRef=="ollama-local")].status.ready}'
 
-step "5/6 The hello crew (namespace $CREW_NS)"
-kubectl create namespace "$CREW_NS" --dry-run=client -o yaml | kubectl apply -f -
+step "5/6 The hello Moot, which owns namespace $CREW_NS, and its crew"
+# The Moot is cluster scoped and makes its own namespace (pattern *: the namespace is the Moot's name).
+kubectl apply -f "$HERE/crew/moot.yaml"
+wait_for "namespace $CREW_NS of Moot $CREW_NS" "$READY_TIMEOUT" \
+  bash -c "[ \"\$(kubectl get moot $CREW_NS -o jsonpath='{.status.namespace}')\" = $CREW_NS ] && echo true"
 # The crew ships no Models; its agents are scheduled from the catalog.
-kubectl apply -n "$CREW_NS" -f "$HERE/crew/moot.yaml" -f "$HERE/crew/promptmodules.yaml" -f "$HERE/crew/agents.yaml" -f "$HERE/crew/crew.yaml"
+kubectl apply -n "$CREW_NS" -f "$HERE/crew/promptmodules.yaml" -f "$HERE/crew/agents.yaml" -f "$HERE/crew/crew.yaml"
 wait_for "Crew $CREW" "$READY_TIMEOUT" \
   kubectl get crew "$CREW" -n "$CREW_NS" -o jsonpath='{.status.ready}'
 kubectl rollout status deployment -n "$CREW_NS" -l kubemoot.ai/crew="$CREW" --timeout="${READY_TIMEOUT}s"

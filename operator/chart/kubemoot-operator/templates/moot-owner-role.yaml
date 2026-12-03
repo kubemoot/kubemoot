@@ -1,0 +1,37 @@
+{{- /*
+A "Moot owner" ClusterRole for each Moot in mootOwners: get, update and delete on that one Moot by
+resourceNames. Whoever may delete the Moot deletes the project: the operator carries the deletion out in the
+Moot's finalizer. With subjects, the role is bound to them; without, an installer binds it.
+*/ -}}
+{{- $fullname := include "kubemoot-operator.fullname" . }}
+{{- range .Values.mootOwners }}
+{{- $moot := .moot }}
+{{- $role := printf "%s-moot-owner-%s" $fullname $moot | trunc 63 | trimSuffix "-" }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ $role }}
+  labels:
+    {{- include "kubemoot-operator.labels" $ | nindent 4 }}
+rules:
+  - apiGroups: ["kubemoot.ai"]
+    resources: ["moots"]
+    resourceNames: [{{ $moot | quote }}]
+    verbs: ["get", "update", "delete"]
+{{- with .subjects }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ $role }}
+  labels:
+    {{- include "kubemoot-operator.labels" $ | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ $role }}
+subjects:
+  {{- toYaml . | nindent 2 }}
+{{- end }}
+{{- end }}
