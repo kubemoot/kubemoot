@@ -41,16 +41,18 @@ spec:
     conversations:
       window: {{ .Values.schedulingCrew.retention.conversationWindow | quote }}
 ---
-# The namespace's Moot: this chart installs the scheduling namespace, so it declares the door. Who
-# may ask is explicit: identity is required unless the installer allows anonymous callers.
+# The scheduling namespace's Moot: cluster scoped, named after the namespace this chart creates above
+# (pattern *), which it adopts. It declares the door: who may ask is explicit, and identity is required
+# unless the installer allows anonymous callers.
 apiVersion: kubemoot.ai/v1alpha1
 kind: Moot
 metadata:
-  name: moot
-  namespace: {{ $ns }}
+  name: {{ $ns }}
   labels:
     {{- include "kubemoot-operator.labels" . | nindent 4 }}
 spec:
+  namespacePattern: "*"
+  adoptNamespace: true
   door:
     access:
       allowAnonymous: {{ .Values.schedulingCrew.allowAnonymous | default false }}

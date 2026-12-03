@@ -134,11 +134,11 @@ other="$(render "${servers[@]}" --set schedulingCrew.namespace=km-sched)"
 [ "$(crew_env "$other")" = "km-sched/kubemoot-scheduling" ] || fail "the operator is told the wrong crew namespace"
 
 # allowedIngress: unset renders no network key; set renders the selector on the Crew.
-[ "$(get "$out" Moot moot '.spec.door | has("network")')" = false ] || fail "the Moot has a network key without allowedIngress"
+[ "$(get "$out" Moot kubemoot-scheduling '.spec.door | has("network")')" = false ] || fail "the Moot has a network key without allowedIngress"
 admitted="$(render "${servers[@]}" --set 'schedulingCrew.allowedIngress[0].matchLabels.kubernetes\.io/metadata\.name=homelab-pilot')"
-[ "$(get "$admitted" Moot moot '.spec.door.network.allowedIngress[0].matchLabels["kubernetes.io/metadata.name"]')" = homelab-pilot ] \
+[ "$(get "$admitted" Moot kubemoot-scheduling '.spec.door.network.allowedIngress[0].matchLabels["kubernetes.io/metadata.name"]')" = homelab-pilot ] \
   || fail "allowedIngress is not rendered on the Moot"
-[ "$(get "$admitted" Moot moot '.spec.door.network.allowedIngress | length')" = 1 ] || fail "allowedIngress renders the wrong number of selectors"
+[ "$(get "$admitted" Moot kubemoot-scheduling '.spec.door.network.allowedIngress | length')" = 1 ] || fail "allowedIngress renders the wrong number of selectors"
 
 # A vLLM server alone is enough: the crew renders with no Model on it.
 vllm="$(render --set 'modelServers[0].name=vllm-gpu' --set 'modelServers[0].type=vllm' \
@@ -154,12 +154,12 @@ window="$(render "${servers[@]}" --set schedulingCrew.retention.conversationWind
 [ "$(get "$window" Crew kubemoot-scheduling .spec.retention.conversations.window)" = "36h" ] || fail "schedulingCrew.retention.conversationWindow does not reach the crew"
 
 # Who may ask is explicit: identity is required unless the installer allows anonymous callers.
-[ "$(get "$out" Moot moot .spec.door.access.allowAnonymous)" = "false" ] \
+[ "$(get "$out" Moot kubemoot-scheduling .spec.door.access.allowAnonymous)" = "false" ] \
   || fail "the namespace's door does not require identity by default"
 [ "$(get "$out" Crew kubemoot-scheduling '.spec.discussion | has("access")')" = "false" ] \
   || fail "the crew carries an access block: it moved to the Moot"
 anon="$(render "${servers[@]}" --set schedulingCrew.allowAnonymous=true)"
-[ "$(get "$anon" Moot moot .spec.door.access.allowAnonymous)" = "true" ] \
+[ "$(get "$anon" Moot kubemoot-scheduling .spec.door.access.allowAnonymous)" = "true" ] \
   || fail "schedulingCrew.allowAnonymous does not reach the Moot"
 
 # A crew the chart renders from crews[] carries the restriction its installer names and no access
@@ -168,9 +168,9 @@ crews="$(render "${servers[@]}" --set 'crews[0].name=a' --set 'crews[0].discussi
   --set 'crews[0].discussion.restrictTo.issuerGroups[0]=staff' --set 'crews[1].name=b' --set 'crews[1].discussion.enabled=true')"
 [ "$(get "$crews" Crew a '.spec.discussion.restrictTo.issuerGroups[0]')" = "staff" ] || fail "crews[].discussion.restrictTo does not reach the Crew"
 [ "$(get "$crews" Crew b '.spec.discussion | has("restrictTo")')" = "false" ] || fail "a crew with no restriction renders one"
-[ "$(count "$crews" '.kind == "Moot" and .metadata.namespace != "kubemoot-scheduling"')" = 0 ] || fail "a Moot renders for the release namespace without moot.enabled"
+[ "$(count "$crews" '.kind == "Moot" and .metadata.name != "kubemoot-scheduling"')" = 0 ] || fail "a Moot renders for the release namespace without moot.enabled"
 mooted="$(render "${servers[@]}" --set moot.enabled=true --set moot.door.access.allowAnonymous=true)"
-[ "$(count "$mooted" '.kind == "Moot" and .metadata.namespace != "kubemoot-scheduling"')" = 1 ] || fail "moot.enabled does not render the release namespace's Moot"
-[ "$(yq -N 'select(.kind == "Moot" and .metadata.namespace != "kubemoot-scheduling") | .spec.door.access.allowAnonymous' <<<"$mooted")" = "true" ] || fail "moot.door does not reach the Moot"
+[ "$(count "$mooted" '.kind == "Moot" and .metadata.name != "kubemoot-scheduling"')" = 1 ] || fail "moot.enabled does not render the release namespace's Moot"
+[ "$(yq -N 'select(.kind == "Moot" and .metadata.name != "kubemoot-scheduling") | .spec.door.access.allowAnonymous' <<<"$mooted")" = "true" ] || fail "moot.door does not reach the Moot"
 
 echo "PASS: scheduling crew render tests"

@@ -19,9 +19,12 @@ stringData:
 apiVersion: kubemoot.ai/v1alpha1
 kind: Moot
 metadata:
-  name: moot
-  namespace: @NAMESPACE@
+  name: @NAMESPACE@
 spec:
+  # The Moot is cluster scoped, named for its namespace (pattern *). The namespace above holds the hash
+  # key the door reads, so it exists first and the Moot adopts it; (f) below has a Moot make its own.
+  namespacePattern: "*"
+  adoptNamespace: true
   door:
     access:
       tokenReview: false

@@ -7,7 +7,8 @@
 # and asserts who the door lets in and what each person can see of the other's conversation, also
 # across two crews of the one Moot. It also applies a namespace with a crew and no Moot, where the
 # operator makes the default Moot, whose door must refuse a caller with no verified identity, and a
-# declared Moot with allowAnonymous, which accepts one.
+# declared Moot with allowAnonymous, which accepts one and makes its own namespace (a Moot is cluster
+# scoped and owns the namespace its pattern names).
 #
 # The crews have no agents and no model: every assertion is decided at the door and in the bus
 # record the door writes, before any agent could answer. Nothing real is called and the run
@@ -130,7 +131,7 @@ sed -e "s|@NAMESPACE@|$NS|g" -e "s|@CREW@|$CREW|g" -e "s|@ISSUER@|$DEX_ISSUER|g"
   | kubectl apply -f - >/dev/null
 wait_until "the Moot's door" 300 \
   kubectl -n "$NS" wait --for=condition=Available "deployment/moot-door" --timeout=10s
-kubectl -n "$NS" get moot moot -o jsonpath='{range .status.conditions[?(@.type=="Authentication")]}Authentication={.status} reason={.reason}{"\n"}{end}'
+kubectl get moot "$NS" -o jsonpath='{range .status.conditions[?(@.type=="Authentication")]}Authentication={.status} reason={.reason}{"\n"}{end}'
 if [ "$(kubectl -n "$NS" get deploy -o name | wc -l)" -ne 1 ]; then
   fail "one gateway serves the namespace" "deployments: $(kubectl -n "$NS" get deploy -o name | tr '\n' ' ')"
 else pass "one gateway serves the namespace's three crews"; fi
@@ -388,21 +389,20 @@ spec:
   discussion:
     enabled: true
 ---
-apiVersion: v1
-kind: Namespace
-metadata:
-  name: $ANON_NS
----
 apiVersion: kubemoot.ai/v1alpha1
 kind: Moot
 metadata:
-  name: moot
-  namespace: $ANON_NS
+  name: $ANON_NS
 spec:
+  namespacePattern: "*"
   door:
     access:
       allowAnonymous: true
----
+MANIFESTS
+# The Moot makes its own namespace; its crew goes in once the Moot has taken it.
+wait_until "the Moot $ANON_NS to take its namespace" 120 \
+  bash -c "[ \"\$(kubectl get moot $ANON_NS -o jsonpath='{.status.namespace}')\" = $ANON_NS ]"
+kubectl apply -f - >/dev/null <<MANIFESTS
 apiVersion: kubemoot.ai/v1alpha1
 kind: Crew
 metadata:

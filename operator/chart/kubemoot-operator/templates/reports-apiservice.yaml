@@ -171,6 +171,12 @@ rules:
   - apiGroups: [{{ $group | quote }}]
     resources: ["componentstatuses"]
     verbs: ["get", "list"]
+  # The Moot list: the operator returns only the Moots whose namespace the caller may get crews in
+  # (a SubjectAccessReview per namespace, as the caller), so no cluster-wide get or list of
+  # moots.kubemoot.ai is granted to people.
+  - apiGroups: [{{ $group | quote }}]
+    resources: ["moots"]
+    verbs: ["list"]
 {{- if .Values.reportsAPI.rbac.bindAuthenticated }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1

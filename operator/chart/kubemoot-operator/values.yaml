@@ -835,8 +835,9 @@ crews: []
 #       #   issuerGroups: [staff]
 
 # The Moot of the release namespace: the one door that serves every crew above, and who may ask it.
-# Off by default: a namespace with no Moot runs on built-in defaults (identity required, Kubernetes
-# tokens checked). Door is the Moot's spec.door: access (allowAnonymous, tokenReview, oidc,
+# It is cluster scoped, named after the release namespace, and adopts that namespace. Off by default:
+# a crew in a namespace no Moot owns gets a default Moot named after the namespace (identity required,
+# Kubernetes tokens checked, nothing kept about people). Door is the Moot's spec.door: access (allowAnonymous, tokenReview, oidc,
 # serviceTokens, trustedHops, askers), identity, connectedAccounts, network, resources. Example,
 # for a local try-out:
 #   moot:
@@ -847,6 +848,20 @@ crews: []
 moot:
   enabled: false
   door: {}
+
+# A "Moot owner" ClusterRole for each Moot named here: get, update and delete on that one Moot by
+# resourceNames (no cluster-wide grant). Deleting a project is RBAC on its Moot: whoever may delete the
+# Moot deletes the project, and the operator carries it out in the Moot's finalizer (crews, then the
+# Moot's data, then its namespace). Bind the role per person or group, here with subjects or with your
+# own RoleBinding. Moots are cluster scoped, so the binding is a ClusterRoleBinding.
+#
+# mootOwners:
+#   - moot: pilot
+#     subjects:
+#       - kind: Group
+#         name: oidc:pilot-owners
+#         apiGroup: rbac.authorization.k8s.io
+mootOwners: []
 
 # Admission webhooks for domain-logic validation
 webhook:

@@ -107,16 +107,24 @@ main() {
   step "1/4 Scaffold the crew with $("$KMCTL" version 2>&1 | head -n 1)"
   "$KMCTL" create "$CREW" --members "$MEMBERS" --no-input -n "$NS" -o "$work"
 
-  step "2/4 Install it in namespace $NS"
-  kubectl create namespace "$NS" --dry-run=client -o yaml | kubectl apply -f -
-  kubectl apply -n "$NS" -f "$work/$CREW/access/rbac.yaml"
-  "$KMCTL" apply -f "$work/$CREW" -n "$NS"
+  step "2/4 Install it in namespace $NS, which its Moot makes"
   # The namespace's door requires a verified identity unless its Moot says otherwise, and the kind
   # cluster's kubeconfig signs in with a client certificate, so kmctl has no bearer token to present.
   # This is a local, single-user try-out, so the Moot accepts anonymous callers, as the quickstart's
-  # does. The kmctl this test runs must address the Moot's door (a client of the door, which moved
-  # up from the crew in the same release).
-  kubectl apply -n "$NS" -f "$(dirname "${BASH_SOURCE[0]}")/crew/moot.yaml"
+  # does. The Moot is cluster scoped, named for the namespace it makes (pattern *), and the kmctl this
+  # test runs must address the Moot's door.
+  sed "s/^  name: hello\$/  name: $NS/" "$(dirname "${BASH_SOURCE[0]}")/crew/moot.yaml" | kubectl apply -f -
+  local deadline=$(( $(date +%s) + READY_TIMEOUT ))
+  until [ "$(kubectl get moot "$NS" -o jsonpath='{.status.namespace}' 2>/dev/null)" = "$NS" ]; do
+    if [ "$(date +%s)" -gt "$deadline" ]; then
+      echo "scaffolded-crew: the Moot did not take namespace $NS" >&2
+      kubectl get moot "$NS" -o yaml >&2 || true
+      exit 1
+    fi
+    sleep 2
+  done
+  kubectl apply -n "$NS" -f "$work/$CREW/access/rbac.yaml"
+  "$KMCTL" apply -f "$work/$CREW" -n "$NS"
 
   step "3/4 Wait for the crew, by state (phase Ready and CapacityAvailable True)"
   wait_for_crew

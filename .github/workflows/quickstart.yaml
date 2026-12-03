@@ -171,6 +171,7 @@ jobs:
           helm template kubemoot-operator operator/chart/kubemoot-operator --namespace kubemoot \
               --values quickstart/operator-values.yaml \
             | kubectl apply --server-side --dry-run=server -f -
+          kubectl apply --server-side --dry-run=server -f quickstart/crew/moot.yaml
           kubectl apply --server-side --dry-run=server -n hello \
             -f quickstart/crew/promptmodules.yaml -f quickstart/crew/agents.yaml -f quickstart/crew/crew.yaml
 

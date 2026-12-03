@@ -1,6 +1,8 @@
-# The namespace's Moot: the one door that serves every crew in it, and who may ask. The installer
-# creates it, a crew never does, and a namespace with no Moot runs on built-in defaults (identity
-# required, Kubernetes tokens checked).
+# The hello Moot: the project's one door, who may ask, and the namespace it owns. A Moot is cluster
+# scoped and named for the project. With the install's default namespacePattern (*) its namespace is its
+# name, so this Moot makes and owns the namespace hello, and deleting the Moot deletes the namespace, its
+# crews and their data. The installer creates a Moot, a crew never does; a crew in a namespace no Moot
+# owns gets a default Moot (identity required, Kubernetes tokens checked) named after the namespace.
 #
 # The quickstart is a local, single-user try-out on a kind cluster whose kubeconfig has no bearer
 # token, so anyone who can reach the door may ask. Remove allowAnonymous, or follow the identity
@@ -9,8 +11,9 @@
 apiVersion: kubemoot.ai/v1alpha1
 kind: Moot
 metadata:
-  name: moot
+  name: hello
 spec:
+  namespacePattern: "*"
   door:
     access:
       allowAnonymous: true
