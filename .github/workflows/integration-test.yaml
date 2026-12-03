@@ -1,6 +1,6 @@
 # Integration Test: checks a deployed install.
 #   short   (every deploy, by the flux-reconciliation dispatch): the operator is up and leading,
-#           the CRDs are installed, the ModelServers are Ready, the KubemootConfig is present.
+#           every Moot is healthy (the runtime architecture rule), the CRDs are installed, the ModelServers are Ready, the KubemootConfig is present.
 #           Seconds, and no model call, so a deploy does not occupy an accelerator.
 #   medium  (the Staging workflow, and on demand with smoke_tier=medium): the crew-answer check
 #           asks a crew real questions by the bus and by the queue and waits for the answers.
@@ -104,6 +104,12 @@ jobs:
       - name: Wait for operator rollout
         run: |
           kubectl rollout status deployment/kubemoot-operator -n kubemoot --timeout=120s
+
+      # The runtime architecture rule (architecture/adl/runtime.adl): after the deploy reconciles, every
+      # Moot is healthy. It reads the cluster and prints one line per unhealthy Moot, naming the
+      # condition and its message. Static checks cannot see a store that crash-loops after a deploy.
+      - name: Every Moot is healthy (architecture rule moot-healthy-after-deploy)
+        run: bash architecture/fitness/moot-healthy-after-deploy.sh
 
       - name: Delete previous smoke test job
         run: |
