@@ -6,16 +6,16 @@ weight: 13
 
 A Moot is the namespace-level resource that holds a namespace's door, who may ask, memory, retention and the crews that work there. The Moot store is the service that keeps what must outlive any one crew: the conversations people have, the facts the crews and the Moot learn, and the records of what happened (audit and fitness history).
 
-There is one store per Moot, never one per install. It is a small Go service. The discussion gateway (conversations), the operator (fitness history and audit) and the agent runtime (memory) call it over an authenticated API, described in [the Moot store API](../moot-store-api/). Nothing else touches the data, so the schema and the rules about what may be kept are written once, in one place.
+There is one store per Moot, never one per install, and the operator runs it. It is a small Go service. The discussion gateway (conversations), the operator (fitness history and audit) and the agent runtime (memory) call it over an authenticated API, described in [the Moot store API](../moot-store-api/). Nothing else touches the data, so the schema and the rules about what may be kept are written once, in one place.
 
-The store is new in 0.98, and it is where every crew's memory lives. The agent runtime recalls and writes through it, the operator calls it when a crew retires, and the gateway reads, exports and erases through it. The earlier memory in NATS key-value buckets is gone.
+The store is new in 0.98, and it is where every crew's memory lives, because every crew has a Moot and every Moot has a store. The agent runtime recalls and writes through it, the operator calls it when a crew retires and for an administrator's memory edits, and the door reads, exports and erases through it. The earlier memory in NATS key-value buckets is gone.
 
 ## What it holds
 
 | Facet | What it holds | Who calls it |
 |-------|---------------|--------------|
 | Conversations | A conversation's owner, title and turns, so a person can list their conversations, read one and continue it. The door authorizes against the owner on every request | The discussion gateway |
-| Memory | Facts, in three scopes: the Moot's (shared by every crew), a crew's (its own working memory) and a person's (shown only to them) | The agent runtime (crew and person scope, and a read of the Moot's), the operator (promotion) |
+| Memory | Facts, in three scopes: the Moot's (shared by every crew), a crew's (its own working memory) and a person's (shown only to them) | The agent runtime (crew and person scope, and a read of the Moot's), the operator (promotion, and an administrator's edits to the Moot's and a crew's scope) |
 | Records | An append-only audit trail and per-run, per-scenario fitness scores | The gateway and the operator |
 | Erasure | Removing everything derived from a person or from a conversation | The gateway and the operator |
 
@@ -35,7 +35,9 @@ Every fact lives in exactly one scope, and the scope is part of the record, neve
 
 **This is a clean cut (a breaking change).** The scopes replace the earlier memory keys and the `kubemoot_crew_memory_<crew>` buckets, and nothing is migrated: a crew that kept memory in the earlier layout starts with empty memory in the store, and that layout is no longer read. An install that runs no store keeps no memory.
 
-**Export by scope.** The gateway also serves a person their own: `GET /api/v1/memory/person/export`, for every crew of the Moot, with the person taken from the verified caller and never from the request. `memory/export` returns every live fact of one scope, oldest first: its id, text, attributes and times. It carries no sources and no vectors, because the pseudonymous links stay in the store, and it names exactly one scope, so exporting a person never includes another person's facts, the Moot's or a crew's. The Moot's and a crew's export are the gateway's and the operator's. A person's export is the gateway's alone, which has authenticated that person.
+**Edits by an administrator.** The operator can write a fact into the Moot's scope or a crew's, delete one by id and clear a scope, for an administrator who asks through [the memory edit routes](../moot-store-api/#administrators-memory-edits). A fact written this way names the conversation `admin-edit` and the writer `administrator`, and is audited content-free. A person's scope is never edited: it belongs to the person.
+
+**Export by scope.** The gateway also serves a person their own: `GET /api/v1/memory/person/export`, for every crew of the Moot, with the person taken from the verified caller and never from the request. `memory/export` returns every live fact of one scope, oldest first: its id, text, attributes and times. It carries when each fact expires (`expiresAt`, absent for one that never does) and no sources and no vectors, because the pseudonymous links stay in the store, and it names exactly one scope, so exporting a person never includes another person's facts, the Moot's or a crew's. The Moot's and a crew's export are the gateway's and the operator's. A person's export is the gateway's alone, which has authenticated that person.
 
 **Erasure by scope.** `erase/scope` deletes every fact of one scope by its prefix, whatever its sources, even one past its retention that no sweep has removed. It forgets the Moot's, a crew's or one person's scope and nothing outside it. It does not follow sources into other scopes: erasing a person (below) does.
 
@@ -91,32 +93,44 @@ The NATS backend declares word-overlap recall in the API (`semanticRecall: false
 - A model may write personal content into a fact. Linkage is not content: erasure removes facts only the person produced, and the credential screen refuses what looks like a secret, but neither can find a name a model wrote into a fact two people produced.
 - A NATS backend whose disks are not encrypted holds the text in the clear. Encrypt them as [Data ownership](../../operating/data-ownership/) describes.
 
-## Running one
+## How it runs
 
-The operator chart renders one standalone store when `mootStore.enabled` is set. It is for tests, and for the Moot wiring to copy. It is off by default.
+You do not run a Moot store by hand. The operator runs one for every Moot, in the Moot's namespace, and wires it. For each Moot it makes:
+
+- a Deployment and a ClusterIP Service on port 8080, named `moot-store`;
+- a ServiceAccount, `moot-store`, whose only permission is to create TokenReviews (checking a caller's token);
+- a ConfigMap with the callers, `moot-store-callers`, built from the Moot's own door, the operator and each crew's agents, and kept in step as crews come and go (the pods restart to read a change);
+- the hash key Secret, `moot-store-hash-key`, generated once and never rotated by the operator. It has no owner, so deleting the Moot keeps it unless the Moot's `spec.store.retainOnDelete` is `false`;
+- the store's NATS credential, the Secret `nats.s.<namespace>` the operator mints in its own namespace and copies into the Moot's namespace. The store only binds the streams and buckets the operator made in the namespace's account (and one set for each crew), creates nothing, and its user holds grants on those and nothing else.
+
+The pod runs as a non-root user with a read-only root file system and keeps nothing on disk: the durable data is in NATS. The Moot's `Store` condition is `True` when the Deployment has a ready replica.
+
+What every Moot's store shares is the operator chart's `mootStore` block:
 
 ```yaml
 mootStore:
-  enabled: true
-  namespace: moot-a                 # the namespace of the Moot this store serves
-  hashKey:
-    existingSecret: moot-hash       # at least 16 random bytes under the key "hash-key"
-  people: false                     # keep nothing about people unless you turn this on
-  callers:
-    - {namespace: moot-a, serviceAccount: gateway,       component: gateway}
-    - {namespace: moot-a, serviceAccount: pilot-agents,  component: agent-runtime, crew: pilot}
-    - {namespace: kubemoot, serviceAccount: kubemoot-operator, component: operator}
+  image: moot-store:0.0.0
+  replicaCount: 1
+  backend: nats                     # the only backend the operator deploys
+  conversationRetention: ""         # for a Moot that keeps data about people, such as 720h; empty keeps it
+  personFactRetention: 720h
+  factTTL: 8760h
+  maxFacts: 5000
+  maxPersonFacts: 200
+  vectorDim: 768                    # pinned for a Moot when its store first opens
+  sweepInterval: 10m
+  resources: {}
+  nodeSelector: {}
+  tolerations: []
 ```
 
-The store serves one Moot: set `mootStore.namespace` to the Moot's namespace. The operator makes the store's streams and buckets in that namespace's NATS account (and one set for each crew), and mints the store's credential in its own namespace as the Secret `nats.s.<namespace>`, which the chart mounts. The store only binds what the operator made and creates nothing, and its user holds grants on those assets and nothing else. `mootStore.nats.credsSecret` names a Secret of your own instead.
+There is nothing per namespace to set: no namespace, no callers list, no key Secret. The one choice that is a Moot's own, whether it keeps anything about people, is on the Moot: `spec.memory.personScope.enabled`, off by default. A Moot that keeps nothing about people holds a conversation for at most 24 hours, refuses person memory, and refuses a fact that names a person as its source.
 
-Create the hash key once and keep it:
+### Network policy
 
-```sh
-kubectl create secret generic moot-hash -n kubemoot --from-literal=hash-key="$(openssl rand -hex 32)"
-```
+Where the operator generates network policies, the namespace's baseline admits the pods of the namespace and the operator to every pod that is not a tool server or tool gateway, and the store is one of those: the namespace's agents and its door reach their store, and no other namespace does. Where egress is declared, each agent's policy allows its namespace's store on port 8080.
 
-The pod has a ServiceAccount whose only permission is to create TokenReviews, a ConfigMap with the callers, a Deployment and a ClusterIP Service on port 8080. It runs as a non-root user with a read-only root file system and keeps nothing on disk: the durable data is in NATS.
+Create no hash key and no callers file. If you want to keep the key out of the cluster's reach of the operator's namespace, note that it lives in the Moot's namespace under the name above, and back it up there: losing it ends every link between a person and what they produced, and with it erasure by person.
 
 ### Callers
 
@@ -126,19 +140,21 @@ A caller presents its projected ServiceAccount token, with the audience `kubemoo
 |-----------|--------|
 | `agent-runtime` (names its one crew) | Read and write its own crew's facts. Read the Moot's facts. Read and write the person memory of the person a turn is answering |
 | `gateway` | The conversation operations, erasure, export and erase any scope (a person's included), append to the audit trail |
-| `operator` | Fitness history, the audit trail, promote a crew's facts to the Moot (a retiring crew's), export and erase the Moot's or a crew's scope, reindex, erasure |
+| `operator` | Fitness history, the audit trail, promote a crew's facts to the Moot (a retiring crew's), write the Moot's or a crew's facts, delete one fact of those scopes by id, export and erase the Moot's or a crew's scope, reindex, erasure |
 
-A ServiceAccount shared by two crews can be registered for only one of them, so give each crew's agents their own.
+The operator makes the list. Each crew's agents run as their own ServiceAccount, `<crew>-agents`, which the operator creates (with no API token mounted) unless an Agent names its own in `spec.deployment.serviceAccountName`. A ServiceAccount two crews name can be registered for only one of them, so the Moot's `Store` condition says `ServiceAccountShared` and the first crew by name has memory: give each crew's agents their own.
 
 Crew confinement is the registry: a runtime reaches its own crew's facts and no other crew's, whatever its request names.
 
 **The door signs who a turn is for.** A runtime cannot be trusted to name a person, because a compromised one could name anyone. For each question a person asks, the Moot's door signs an assertion (ES256, with a key the operator makes for the Moot) that names the person, the conversation and the namespace and lasts as long as the turn may run: its expiry is the turn's own deadline, never more than 30 minutes, so a turn that runs for many minutes keeps writing person memory and the assertion of a turn that is over is refused. The coordinator and the runtime forward it unchanged, and the runtime sends it to the store in the `X-Kubemoot-Person-Assertion` header. The store gives a runtime a person's scope, and lets it link a fact to a person, only with a valid assertion for that person. Without one, or with another person's, the request is refused with 403, and a store with no door key configured gives its runtimes no person scope at all. A runtime holds no key, so it can replay an assertion it was handed, for that person and that conversation until the turn's deadline, and cannot make another.
 
-An assertion that has expired when a late write arrives is refused too, and the person's fact is not kept: memory never fails a turn. The operator makes the key in a Secret in the Moot's namespace (`kubemoot-person-key`), mounts the private half into the door and publishes the public half in a ConfigMap, `kubemoot-person-key-<namespace>`, in its own namespace, which the store's pod mounts. The door restarts when its key is replaced, and a refused assertion is logged by its class (no assertion, invalid, or for another person) with no token and no person in the log.
+An assertion that has expired when a late write arrives is refused too, and the person's fact is not kept: memory never fails a turn. The operator makes the key in a Secret in the Moot's namespace (`kubemoot-person-key`), mounts the private half into the door and publishes the public half in a ConfigMap beside it, `kubemoot-person-key-public`, which the store's pod mounts. The door restarts when its key is replaced, and a refused assertion is logged by its class (no assertion, invalid, or for another person) with no token and no person in the log.
 
 ### Settings
 
 The service reads its settings from the environment. The chart sets them from the `mootStore` values.
+
+The operator sets these from the chart's `mootStore` values and the Moot; they are listed for anyone who runs the service on its own, as the development server does.
 
 | Environment variable | Default | What it sets |
 |----------------------|---------|--------------|

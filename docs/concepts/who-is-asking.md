@@ -4,7 +4,7 @@ weight: 9
 description: How a crew's doors verify the caller, what a principal is, and what stays open by default.
 ---
 
-A namespace's door answers only callers who present a verified identity, until its installer says otherwise. The rule is the [Moot's](../../reference/moot/): a namespace with no Moot, or a Moot that declares nothing in `spec.door.access`, refuses every caller that does not present a Kubernetes token, an OpenID Connect ID token or a declared service token. To accept callers with no token, an installer sets `allowAnonymous: true` on purpose, and the crew then says so in its `Authentication` condition. This page describes the seam through which a crew learns who is asking, and the verifiers behind it that exist today.
+A namespace's door answers only callers who present a verified identity, until its installer says otherwise. The rule is the [Moot's](../../reference/moot/): a Moot that declares nothing in `spec.door.access` (and so the Moot the operator makes by default) refuses every caller that does not present a Kubernetes token, an OpenID Connect ID token or a declared service token. To accept callers with no token, an installer sets `allowAnonymous: true` on purpose, and the crew then says so in its `Authentication` condition. This page describes the seam through which a crew learns who is asking, and the verifiers behind it that exist today.
 
 ## Two audiences
 
@@ -279,7 +279,7 @@ The operator trusts the forwarded headers (`X-Remote-User`, `X-Remote-Group`, `X
 
 The listener asks for the certificate in the handshake, and the handler checks it again on each request, so a request that did not come from the API server never has its headers read, whatever it sends. The plain report port never reads them. The caller is then an ordinary Kubernetes identity, and the same SubjectAccessReview as for a token decides, so the caller's own RBAC applies and a subscriber (a person a service vouches for) is not served here: the API server knows only Kubernetes users.
 
-The API server also checks a caller's right to the aggregated path before it forwards the request, so a caller needs `get` on `crews/memory-export`, `crews/conversation-export` and `crewfitnesssuites/report`, and `get` and `list` on `componentstatuses`, in the `reports.kubemoot.ai` group. The chart ships that as the ClusterRole `<release>-kubemoot-operator-reports-api` and binds it to `system:authenticated` unless `reportsAPI.rbac.bindAuthenticated` is `false`. It opens a door and grants no data: the operator then asks whether the caller may `get` the Crew, the CrewFitnessSuite or the ModelServers the report is built from.
+The API server also checks a caller's right to the aggregated path before it forwards the request, so a caller needs `get` on `crews/memory-export`, `crews/conversation-export` and `crewfitnesssuites/report`, `update` and `delete` on `crews/memory` (the memory edits of the [memory API](../../reference/memory-api/)), and `get` and `list` on `componentstatuses`, in the `reports.kubemoot.ai` group. The chart ships that as the ClusterRole `<release>-kubemoot-operator-reports-api` and binds it to `system:authenticated` unless `reportsAPI.rbac.bindAuthenticated` is `false`. It opens a door and grants no data: the operator then asks whether the caller may `get` the Crew, the CrewFitnessSuite or the ModelServers the report is built from.
 
 Without the aggregated API, use a ServiceAccount token (kmctl: `--token-service-account`; CrewForge: `crewforge.tokenServiceAccount`).
 

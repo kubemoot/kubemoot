@@ -55,12 +55,17 @@ An agent runtime's request that names a person (a person scope, or a `source.pri
 
 | Request | Body | Answer | Who |
 |---------|------|--------|-----|
-| `POST /v1/memory/write` | `{scope, fact: {id, text, attributes, vector, source: {conversationId, principal}}}` | `{status, reason}` where status is `accepted`, `merged` (same id and text), `replaced` (same id, other text) or `rejected` | agent-runtime: its own crew, any person. Nobody writes the Moot's scope directly |
+| `POST /v1/memory/write` | `{scope, fact: {id, text, attributes, vector, source: {conversationId, principal}}}` | `{status, reason}` where status is `accepted`, `merged` (same id and text), `replaced` (same id, other text) or `rejected` | agent-runtime: its own crew, any person. operator: the Moot's and any crew's scope (an administrator's edit, which names the conversation `admin-edit`), never a person's. Nobody else writes the Moot's scope |
+| `POST /v1/memory/delete` | `{scope, id}` | `{deleted}`: whether a fact of that id was in that scope, which is then removed with its links. A fact of another scope with the same id is untouched. A person's scope is refused (403) | operator (the Moot's and crews') |
 | `POST /v1/memory/recall` | `{scope, query: {text, vector, k}}` | `{hits: [{fact, score, relevant}]}` as [Recall](../moot-store/#recall) describes. `k` defaults to 5 and is at most 100 | agent-runtime: its own crew, the Moot, any person |
 | `POST /v1/memory/promote` | `{crew}` | `{promoted}`. Moves a retiring crew's facts to the Moot, keeping their sources. A fact the Moot already holds keeps its text, and gains the sources only if its text is the same | operator |
-| `POST /v1/memory/export` | `{scope}` (a person's scope is the gateway's alone, served to that person at `GET /api/v1/memory/person/export`) | `{facts: [{id, text, attributes, scope, createdAt, updatedAt, usedAt}]}`, the scope's live facts, oldest first, with no sources and no vectors | gateway (any scope), operator (the Moot's and crews') |
+| `POST /v1/memory/export` | `{scope}` (a person's scope is the gateway's alone, served to that person at `GET /api/v1/memory/person/export`) | `{facts: [{id, text, attributes, scope, createdAt, updatedAt, usedAt, expiresAt}]}` (`expiresAt` is absent for a fact that never expires), the scope's live facts, oldest first, with no sources and no vectors | gateway (any scope), operator (the Moot's and crews') |
 | `POST /v1/memory/unembedded` | `{limit}` | `{pending: [{handle, text}]}`, facts with no vector, oldest first | operator |
 | `POST /v1/memory/vector` | `{handle, vector}` | `{}`. 404 if the fact is gone | operator |
+
+### Administrator's memory edits
+
+The operator writes and deletes facts of the Moot's and a crew's scope for an administrator who asks through [the operator's memory API](../memory-api/). It uses `POST /v1/memory/write` (with the source conversation `admin-edit`, and the attributes `topic`, `key` and `learnedBy: administrator`), `POST /v1/memory/delete`, `POST /v1/erase/scope` for a whole scope, and `POST /v1/audit/append` with the action `memory.write`, `memory.delete` or `memory.clear`, the scope and the fact's id, and the asking person as a principal the store keeps only as a keyed hash. No component can edit a person's scope; that is the person's, through the door.
 
 A fact is at most 8 KiB, an id at most 256 bytes, and it has at most 16 attributes (a key of at most 64 bytes, a value of at most 512). A vector must have the Moot's pinned dimension. A Moot or crew fact must carry `source.conversationId`. A source's `principal` is raw on the way in and is stored only as a keyed hash. The `fact` in an answer carries `id`, `text`, `attributes`, `scope` and the created, updated and used times. Its sources stay in the store: a runtime reads facts, and a conversation id or a person's hash would be a handle to correlate people across crews.
 

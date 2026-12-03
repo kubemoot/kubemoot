@@ -207,8 +207,8 @@ thread is the shared working state of the turn (see [Multi-agent](#multi-agent))
 **Long-term memory.** Memory holds facts learned about a domain, so the crews stop
 rediscovering them. It lives in the [Moot store](../../reference/moot-store/), in three
 explicit scopes. The **Moot's** facts are shared by every crew of the Moot and are written
-only when a crew retires and its facts are promoted. The **crew's** facts are the crew's own
-working memory, written by its agents. A **person's** facts (person scope) are kept only when
+when a crew retires and its facts are promoted, and by an administrator through the [memory API](../../reference/memory-api/) (`kmctl memory add --scope moot`). The **crew's** facts are the crew's own
+working memory, written by its agents (and edited by an administrator through the same API). A **person's** facts (person scope) are kept only when
 the installer opts in, are shown only to that person and are written only for a verified
 person whose door-signed assertion the store accepts; see
 [Two scopes](../../reference/crew/#two-scopes-the-crews-facts-and-a-persons). Memory belongs
@@ -255,8 +255,7 @@ came from a tool or a peer. Treat injected memory as data.
   Open Memory Protocol Initiative (OMPI) exchange-and-runtime working spec v0.6, so
   another system or person can read them. It only reads the Moot store and never changes
   a fact. The output directory holds `manifest.json` and one JSON file per fact under
-  `memories/`. With `--markdown` it also writes each fact as a Markdown file with
-  front matter under `markdown/`, the spec's runtime form. The spec is an editors'
+  `memories/`. The spec is an editors'
   draft with no official validator, so the export is checked against JSON Schemas
   Kubemoot keeps in the operator module, derived from the draft; a passing check
   means the export follows our reading of the draft, not that OMPI certified it.
@@ -265,7 +264,8 @@ came from a tool or a peer. Treat injected memory as data.
   follow those until they are adopted.
   The files hold text the agents wrote, so whatever reads them should treat them as
   data. Importing is not supported yet. `kmctl memory export <crew>` writes the same
-  export from your terminal, with no operator source.
+  export from your terminal, built by the operator from the Moot store (`--scope crew`,
+  `moot` or `person`).
 
   The spec (section 3.5.6) says credentials must not be exported as memory, so the
   export screens each fact. A fact whose value, topic or key holds a credential is left
@@ -281,8 +281,7 @@ came from a tool or a peer. Treat injected memory as data.
   flag the word "basic" or "bearer" before an ordinary word, a content digest such as
   `sha256:...`, or a bare commit hash or SHA-256 unless a word like key, secret, token or
   password sits next to it. It still matches shapes, so it can leave out a fact that only
-  looks like a credential. `--allow-unscreened` exports every fact as stored, for
-  operators who accept that the files may hold credentials.
+  looks like a credential. There is no unscreened export.
 
   What maps, and how:
 
@@ -292,16 +291,16 @@ came from a tool or a peer. Treat injected memory as data.
   | the spec version the export follows | `protocol_version` on every memory, the same value as the manifest |
   | topic and key | `title` ("topic / key") and `path` (`topic/key`, reduced to letters, digits, underscore and hyphen; the original topic and key stay in `x-kubemoot`) |
   | value | `body`, with `media_type` `text/plain` |
-  | `learnedAt` | `created_at` (the agent's record of when it learned the fact, since the store keeps only the time of the latest write; that time stands in when `learnedAt` is missing) |
+  | the store's creation time | `created_at` |
   | the store's write time | `updated_at` |
+  | when the fact ages out (`expiresAt`) | `valid_until`; left out for a fact that never expires |
   | the store's revision number | `version`, with the comparator `integer` |
-  | `learnedBy` | one `provenance` entry, `kind` agent, `contribution` authored; left out when no agent is recorded |
+  | `learnedBy` | one `provenance` entry, `contribution` authored: `kind` agent with the agent's name as its id, or `kind` human with the id `administrator` for a hand edit (the store keeps no name for them); left out when no writer is recorded. The id is pseudonymous: never a person's name |
   | namespace and crew | `scope` `crew:<namespace>/<crew>` |
-  | `learnedInThread` | `x-kubemoot.learnedInThread`, the discussion thread the fact was learned in; left out for a fact written before it was recorded |
-  | `usedAt`, namespace, crew, topic, key | the `x-kubemoot` extension field |
+    | `usedAt`, namespace, crew, topic, key | the `x-kubemoot` extension field |
 
   The manifest names the spec version (`protocol_version`), the `minimal` profile, an `origin` that
-  stays the same for one crew (override it with `--origin`), the time of the export,
+  stays the same for one crew (override it with `--origin` in kmctl), the time of the export,
   and `intent` copy. It says `snapshot` when every readable fact is in the export and
   `selection` when some were left out; each left-out entry is printed with
   its reason.
@@ -310,9 +309,7 @@ came from a tool or a peer. Treat injected memory as data.
   no evidence, so the export carries none and says so in `x-kubemoot`
   (`evidenceUnavailable`). It reads only the current value of each key, so it writes
   no `supersedes` links and no earlier values. It writes no `checksum`, because the
-  draft does not yet say how to compute one. The revision number is a counter for the
-  whole bucket, and reading a fact refreshes it, so a version change does not always
-  mean the text changed, and `updated_at` moves with it.
+  draft does not yet say how to compute one. The store keeps no revision number, so the export writes no `version`.
 
   The scope names the crew that owns the memory. To a receiver a crew is one owner,
   however many agents it has, and the draft treats scope tags as opaque, so the tag
@@ -321,8 +318,6 @@ came from a tool or a peer. Treat injected memory as data.
   them, agents that confirmed it are `verified` and an agent that disputed it is
   `contradicted`. The export writes only `authored` today, because the store records
   only the agent that wrote each fact.
-
-Add `--allow-unscreened` to keep facts that hold a credential in the export.
 
 **Episodic memory.** Not yet. Kubemoot does not retrieve past discussions into a new
 one. Proposed: past discussions as retrievable episodes in the crew memory design,

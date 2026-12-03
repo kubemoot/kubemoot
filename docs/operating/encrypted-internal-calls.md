@@ -67,21 +67,20 @@ Every call to a crew's discussion gateway carries the asking person's own bearer
 gateway serves TLS (`discussionGateway.tls.enabled`, on by default).
 
 - **Certificates.** The operator signs a serving certificate for each gateway Service: the Moot's
-  door (`moot-door`) or, in a namespace with no Moot, a crew's own (`<crew>-discussion`), with the names
+  door (`moot-door`), with the names
   `.<namespace>`, `.svc`, `.svc.cluster.local` with the install CA into a Secret
-  in the crew's namespace, owned by the Crew and labelled so the CA bundle keeps the previous
+  in the Moot's namespace, owned by the Moot and labelled so the CA bundle keeps the previous
   CA until every such certificate is replaced. It makes a new one when the names, the CA or the key
   no longer match, and when a third of its year is left, and the gateway reads it again as it changes
-  (no restart). A crew with a gateway is reconciled every 12 hours to check this, and every crew at once
+  (no restart). A Moot's door is checked every 12 hours, and every Moot at once
   when the CA Secret changes.
-- **Crew condition.** `GatewayTLSReady` says when the certificate ends. If the CA is expired or
-  within 30 days of its end, or cannot be read, the condition is false, the crew's status is `Error` with the
-  reason, and a `GatewayTLSFailed` event is recorded on the crew; no gateway Deployment is made or changed
+- **Moot condition.** `GatewayTLSReady` on the Moot says when the certificate ends. If the CA is expired or
+  within 30 days of its end, or cannot be read, the condition is false, the Moot's `Ready` says why,
+  and a `GatewayTLSFailed` event is recorded on the Moot; no door Deployment is made or changed
   until it is fixed.
 - **The gateway.** It serves https on 8443 (Service port 443). Its probes use https.
 - **Callers.** The dashboard and the liaison call the Moot's door at the address the Moot reports
-  (`status.doorAddress`, raised to https), or, with no Moot, `https://<crew>-discussion.<namespace>.svc.cluster.local`
-  and `https://<crew>-discussion.<namespace>.svc`. Each verifies against the install CA bundle and
+  (`status.doorAddress`, raised to https). Each verifies against the install CA bundle and
   refuses any other certificate before the token is sent. The liaison pod waits for the CA ConfigMap
   to exist; the dashboard's mount is optional, and a call over https before the operator has published
   it fails rather than going unverified. The liaison refuses plain http to a gateway unless
@@ -120,5 +119,5 @@ rolls once) and keeps the plain port, so nothing that works now stops. There is 
 gateways roll, in which the dashboard and the liaison already call https and a gateway has not yet got its
 TLS port: those calls fail and succeed again once the gateway is ready. The chart pins the gateway image
 with the operator, so a gateway never runs with TLS settings its image does not read. A dashboard installed
-from its own chart, not the operator chart, sets `installCA.configMap`, or `auth.gatewayUrl` to an address
-it can verify. With `discussionGateway.tls.enabled: false` set `dashboard.auth.gatewayUrl` to an http address.
+from its own chart, not the operator chart, sets `installCA.configMap`, or `auth.doorUrl` to an address
+it can verify. With `discussionGateway.tls.enabled: false` set `dashboard.auth.doorUrl` to an http address.
