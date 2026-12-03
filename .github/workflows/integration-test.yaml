@@ -1,6 +1,7 @@
 # Integration Test: checks a deployed install.
 #   short   (every deploy, by the flux-reconciliation dispatch): the operator is up and leading,
-#           every Moot is healthy (the runtime architecture rule), the CRDs are installed, the ModelServers are Ready, the KubemootConfig is present.
+#           the CRDs are installed, the ModelServers are Ready, the KubemootConfig is present, and
+#           every Moot is healthy (the runtime architecture rule moot-healthy-after-deploy).
 #           Seconds, and no model call, so a deploy does not occupy an accelerator.
 #   medium  (the Staging workflow, and on demand with smoke_tier=medium): the crew-answer check
 #           asks a crew real questions by the bus and by the queue and waits for the answers.
@@ -109,7 +110,13 @@ jobs:
       # Moot is healthy. It reads the cluster and prints one line per unhealthy Moot, naming the
       # condition and its message. Static checks cannot see a store that crash-loops after a deploy.
       - name: Every Moot is healthy (architecture rule moot-healthy-after-deploy)
-        run: bash architecture/fitness/moot-healthy-after-deploy.sh
+        run: |
+          # A store is legitimately Starting just after a rollout. Wait for the state the rule needs;
+          # the timeout is only a safety net, and the function below names whatever is still unhealthy.
+          for cond in Ready Store Bus; do
+            kubectl wait moots --all -A --for="condition=${cond}" --timeout=180s || true
+          done
+          bash architecture/fitness/moot-healthy-after-deploy.sh
 
       - name: Delete previous smoke test job
         run: |

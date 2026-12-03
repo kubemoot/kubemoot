@@ -119,6 +119,10 @@ mutate unavailable deployments '.items[0].status.readyReplicas=0'
 expect "runtime function fails an unavailable store Deployment" fail bash "${runtime_fn}" "${work}/rec"
 mutate noendpoint endpointslices '.items[0].endpoints[0].conditions.ready=false'
 expect "runtime function fails a store with no ready endpoint" fail bash "${runtime_fn}" "${work}/rec"
+mutate noreadyfield endpointslices '.items[0].endpoints[0].conditions|=del(.ready)'
+expect "runtime function reads an endpoint with no ready field as ready" pass bash "${runtime_fn}" "${work}/rec"
+mutate otherdeploy deployments '.items[0].metadata.name="other"'
+expect "runtime function fails when the Deployment is not named moot-store" fail bash "${runtime_fn}" "${work}/rec"
 rm -rf "${work}/rec"; cp -r "${rec}" "${work}/rec"; printf 'not json' >"${work}/rec/moots.json"
 expect "runtime function fails unreadable recordings" fail bash "${runtime_fn}" "${work}/rec"
 

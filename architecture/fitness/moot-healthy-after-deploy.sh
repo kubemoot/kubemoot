@@ -8,6 +8,7 @@
 set -uo pipefail
 # shellcheck source=lib/lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/lib.sh"
+# A recording directory is made absolute before arch_init changes into the repository.
 src="${1:-}"
 [ -z "${src}" ] || src="$(cd "${src}" 2>/dev/null && pwd)" || src="/nonexistent-recording-dir"
 arch_init moot-healthy-after-deploy ""
@@ -27,7 +28,7 @@ else
 fi
 if [ "${FAILURES}" -eq 0 ]; then
   bad="$(jq -nr --slurpfile moots "${work}/moots.json" --slurpfile deployments "${work}/deployments.json" \
-    --slurpfile slices "${work}/endpointslices.json" -f "${jq_file}")" || arch_fail "the recordings are not readable JSON"
+    --slurpfile slices "${work}/endpointslices.json" -f "${jq_file}")" || arch_fail "the recordings are not readable JSON (jq said the above)"
   while IFS= read -r line; do
     [ -n "${line}" ] && arch_fail "${line}"
   done <<<"${bad:-}"
