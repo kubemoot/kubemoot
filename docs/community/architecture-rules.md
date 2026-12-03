@@ -1,0 +1,97 @@
+---
+title: "Architecture Rules"
+weight: 16
+description: "The architectural rules Kubemoot enforces on itself, written in ADL, and how a pull request adds one."
+---
+
+Kubemoot states its own architecture as rules in ADL, the same language the crews' prompts use, and
+proves each rule with a fitness function that runs on every pull request. A change that quietly
+breaks a rule fails a check that names the rule and quotes its line. The rules live in
+[`architecture/adl/`](https://github.com/kubemoot/kubemoot/tree/main/architecture/adl); this page
+lists them and explains how to add one.
+
+No model runs in the checks. Each function is a deterministic script, written from the ADL by a
+published prompt and committed, so the result is the same on every run.
+
+## The rules
+
+| Rule | What it requires | Check |
+|---|---|---|
+| `memory-ompi-export` | OMPI memory export exists in the operator route and in the dashboard, and passes the spec compliance tests | route and files present, compliance tests run |
+| `memory-kmctl-commands` | kmctl keeps its memory commands: export (crew, Moot, person), add, edit, delete and clear | checked in the kmctl repository |
+| `memory-store-api-only` | Memory is reached only through the Moot store's API: no component outside the store imports a store backend or names a memory bucket | source scan, with the operator packages that make the assets as the stated exception |
+| `crew-gateway-untargeted` | Every crew has a Moot, and no code targets a crew's own `<crew>-discussion` gateway | source scan |
+| `bus-no-broad-grant` | No NATS profile grants `$JS.API.>`, `_INBOX.>`, `$SYS.>`, a bare `>` or a bare `*` | the pinned profile file |
+| `bus-bind-never-create` | Components bind to streams and buckets and never create them | source scan with a short allow list |
+| `bus-prod-profile-never-skips` | A test under the production NATS profile fails on a violation and never skips | test source scan |
+| `generated-matches-types` | Generated CRDs, RBAC and deepcopy code match the API types, and the chart's CRD copy matches | regenerates and diffs |
+| `versions-only-in-tags` | Every `Chart.yaml` and `package.json` holds `0.0.0` | file scan |
+| `names-no-homelab` | What every install ships names no homelab or host | the repository's neutral-names check |
+| `surface-no-silent-removal` | No route, MCP tool, CRD field or chart value leaves the inventory without a recorded decision | inventory diff, pull request base |
+| `tests-no-silent-removal` | No test is deleted, and no test case removed from a file that stays, without a recorded decision | pull request diff |
+
+## A recorded decision
+
+Two rules guard what users rely on and what the tests protect. A pull request that removes an
+inventoried route, MCP tool, CRD field or chart value, or deletes a test, fails unless a commit in
+the pull request records the decision in one of three ways:
+
+- a conventional commit type with a bang, such as `feat!: remove the old export route`
+- a `BREAKING CHANGE:` footer
+- a `Removes:` footer that says what goes and why, such as `Removes: TestLegacyExport, folded into the contract suite`
+
+One such commit covers the whole pull request, so keep a removal and its decision in the same pull request and say what goes. For a removed test, a commit message that names the test also counts. A test that only moves to
+another file keeps its name and is not a removal.
+
+The surface inventory is `architecture/surface/inventory.txt`. When the surface changes on purpose
+(a new route, a new value, a removal with its decision), regenerate it:
+
+```sh
+bash architecture/fitness/lib/surface-inventory.sh > architecture/surface/inventory.txt
+```
+
+The inventory is a sorted file, so two pull requests that both change the surface conflict in it: the second regenerates the file after rebasing.
+
+## Run the checks
+
+```sh
+bash architecture/verify/run-all.sh                  # the ADL linter, traceability, every function, every fixture
+ARCH_BASE=origin/main bash architecture/verify/run-all.sh   # adds the pull request gates
+bash architecture/verify/test-verify.sh              # tests of the checks themselves
+```
+
+## Add a rule
+
+A rule is added in the pull request that makes the decision or fixes the regression it prevents. The
+fix for a caught regression includes its rule, so the same mistake fails the build next time.
+
+1. Write the rule in a file under `architecture/adl/`, inside a component that has a `DESCRIPTION` and
+   a `PATHS` line naming what exists. A rule is one line: `ASSERT [id] ...`, `NEVER [id] ...` or
+   `WHEN [id] ... THEN ...`, with an id of lower-case words joined by hyphens that no other rule uses.
+2. Regenerate the function and its fixtures from the ADL with the prompt in
+   `architecture/prompts/generate-fitness.md`. Review the result as you would any code. Never edit
+   a generated file by hand: when a function is wrong, change the rule or the prompt and regenerate.
+3. Check that every fixture is a real violation and that the function fails on each one:
+   `bash architecture/verify/run-all.sh`.
+4. A rule whose check belongs to another repository, such as kmctl, carries a `CHECKED IN <repo>` line
+   under it and is traced there.
+
+Removing a rule is also a decision: the pull request deletes the rule, its function and its fixtures
+together, and says why in a commit. The traceability check fails when a rule has no function or a
+function has no rule.
+
+## How the checks check themselves
+
+Four checks keep the rules honest. The ADL linter checks the structure, the unique ids and that every
+named path exists. The traceability check requires one function and one fixture per rule, and that
+each function quotes its ADL line verbatim. The fixture check runs every function against a small
+violation of its rule and fails the build when a function passes its own violation, so a check that
+cannot fire is rejected. The functions are generated from the ADL and committed, which keeps the
+rules, not the scripts, as the thing a maintainer edits.
+
+## Engines
+
+A function uses an existing tool where one fits: the repository's own generator for generated files, its neutral-names check
+for names, and small shell scripts over `jq`, `yq` and `grep` for the rest. depguard or arch-go for Go
+package rules, dependency-cruiser for TypeScript and conftest for rendered manifests are the choices
+when a rule needs them.
