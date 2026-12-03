@@ -52,7 +52,9 @@ done
 for d in "${dir}"/fixtures/*/; do
   [ -d "${d}" ] || continue
   rule="$(basename "${d}")"
-  [ -n "${rule_line[${rule}]:-}" ] && [ -z "${moved[${rule}]:-}" ] || fail "fixtures/${rule} belongs to no rule checked here"
+  if [ -z "${rule_line[${rule}]:-}" ] || [ -n "${moved[${rule}]:-}" ]; then
+    fail "fixtures/${rule} belongs to no rule checked here"
+  fi
 done
 
 if [ "${failures}" -gt 0 ]; then echo "traceability: ${failures} problem(s)" >&2; exit 1; fi

@@ -8,7 +8,9 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib/lib.sh"
 arch_init generated-matches-types "${1:-}"
 crds=operator/config/crd/bases
 chart=operator/chart/kubemoot-operator/crds
-[ -d "${crds}" ] && [ -d "${chart}" ] || arch_fail "${crds} or ${chart} is missing"
+if ! { [ -d "${crds}" ] && [ -d "${chart}" ]; }; then
+  arch_fail "${crds} or ${chart} is missing"
+fi
 if [ -d "${crds}" ] && [ -d "${chart}" ]; then
   d="$(diff -rq "${crds}" "${chart}" 2>&1)" || arch_fail "the chart's CRD copy differs from ${crds}: ${d}"
 fi
