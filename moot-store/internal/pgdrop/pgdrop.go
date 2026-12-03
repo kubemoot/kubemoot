@@ -24,7 +24,8 @@ var serverDatabases = map[string]bool{"postgres": true, "template0": true, "temp
 // A name that is not a database a Moot may own, or is one the server itself needs, is refused.
 func Statement(name string) (string, error) {
 	if !databaseName.MatchString(name) {
-		return "", fmt.Errorf("%q is not a database name a Moot owns (lower case letters, digits and underscores, starting with a letter)", name)
+		return "", fmt.Errorf("%q is not a database name a Moot owns "+
+			"(lower case letters, digits and underscores, starting with a letter)", name)
 	}
 	if serverDatabases[name] {
 		return "", fmt.Errorf("%q is a database of the server itself, never a Moot's", name)

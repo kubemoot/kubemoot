@@ -36,7 +36,9 @@ func (d *mootDeclarations) All(ctx context.Context) ([]accounts.Declaration, err
 	if err := d.reader.List(ctx, &moots); err != nil {
 		return nil, fmt.Errorf("listing Moots: %w", err)
 	}
-	sort.Slice(moots.Items, func(i, j int) bool { return moots.Items[i].Status.Namespace < moots.Items[j].Status.Namespace })
+	sort.Slice(moots.Items, func(i, j int) bool {
+		return moots.Items[i].Status.Namespace < moots.Items[j].Status.Namespace
+	})
 	byVariant := map[string]*accounts.Declaration{}
 	var order []string
 	for i := range moots.Items {
