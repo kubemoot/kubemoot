@@ -153,3 +153,90 @@ func TestErasuresSpeakTheStoresAPI(t *testing.T) {
 		}
 	}
 }
+
+// answeringStore answers every request with body and records the path and the JSON body of each.
+func answeringStore(t *testing.T, status int, body string) (*Client, *[]string) {
+	t.Helper()
+	var seen []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var got map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&got)
+		raw, _ := json.Marshal(got)
+		seen = append(seen, r.URL.Path+" "+string(raw))
+		w.WriteHeader(status)
+		_, _ = w.Write([]byte(body))
+	}))
+	t.Cleanup(srv.Close)
+	return New(srv.URL, "team-a", tokenFile(t)), &seen
+}
+
+func TestWriteSendsAnAdministratorsFactWithTheAdminConversation(t *testing.T) {
+	c, seen := answeringStore(t, http.StatusOK, `{"status":"replaced","reason":""}`)
+	got, err := c.Write(context.Background(), ScopeCrew, crewName, "hardware/gpu0", "RTX 5090", map[string]string{"topic": "hardware"})
+	if err != nil || got.Status != "replaced" {
+		t.Fatalf("%+v %v", got, err)
+	}
+	want := `/v1/memory/write {"fact":{"attributes":{"topic":"hardware"},"id":"hardware/gpu0",` +
+		`"source":{"conversationId":"admin-edit"},"text":"RTX 5090"},"scope":{"ref":"scout","scope":"crew"}}`
+	if len(*seen) != 1 || (*seen)[0] != want {
+		t.Fatalf("request %v, want %s", *seen, want)
+	}
+	if AdminConversation != "admin-edit" {
+		t.Errorf("the conversation an edit names is %q", AdminConversation)
+	}
+}
+
+func TestAMootWriteNamesNoCrew(t *testing.T) {
+	c, seen := answeringStore(t, http.StatusOK, `{"status":"accepted"}`)
+	if _, err := c.Write(context.Background(), ScopeMoot, "", "a/b", "t", nil); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains((*seen)[0], `"scope":{"scope":"moot"}`) {
+		t.Errorf("request %v", *seen)
+	}
+}
+
+func TestARejectedWriteIsAReceiptAndARefusedOneIsAnError(t *testing.T) {
+	c, _ := answeringStore(t, http.StatusOK, `{"status":"rejected","reason":"it looks like a credential"}`)
+	got, err := c.Write(context.Background(), ScopeCrew, crewName, "a/b", "t", nil)
+	if err != nil || got.Status != "rejected" || got.Reason == "" {
+		t.Fatalf("a rejection is the store's answer, not a failure: %+v %v", got, err)
+	}
+	refused, _ := answeringStore(t, http.StatusForbidden, "secret detail")
+	if _, err := refused.Write(context.Background(), ScopeCrew, crewName, "a/b", "t", nil); !errors.Is(err, ErrStore) || strings.Contains(err.Error(), "secret detail") {
+		t.Fatalf("a refusal: %v", err)
+	}
+}
+
+func TestDeleteFactSaysWhetherThereWasOne(t *testing.T) {
+	c, seen := answeringStore(t, http.StatusOK, `{"deleted":true}`)
+	ok, err := c.DeleteFact(context.Background(), ScopeCrew, crewName, "a/b")
+	if err != nil || !ok {
+		t.Fatalf("%v %v", ok, err)
+	}
+	if (*seen)[0] != `/v1/memory/delete {"id":"a/b","scope":{"ref":"scout","scope":"crew"}}` {
+		t.Errorf("request %v", *seen)
+	}
+	none, _ := answeringStore(t, http.StatusOK, `{"deleted":false}`)
+	if ok, err := none.DeleteFact(context.Background(), ScopeMoot, "", "a/b"); err != nil || ok {
+		t.Errorf("%v %v", ok, err)
+	}
+	down, _ := answeringStore(t, http.StatusServiceUnavailable, "")
+	if _, err := down.DeleteFact(context.Background(), ScopeMoot, "", "a/b"); !errors.Is(err, ErrStore) {
+		t.Errorf("an outage: %v", err)
+	}
+}
+
+func TestAppendAuditSendsTheActionAndObjectsAndNoText(t *testing.T) {
+	c, seen := answeringStore(t, http.StatusOK, `{}`)
+	if err := c.AppendAudit(context.Background(), "alice", "memory.write", []string{"scope.moot", "fact.a/b"}); err != nil {
+		t.Fatal(err)
+	}
+	if (*seen)[0] != `/v1/audit/append {"action":"memory.write","objects":["scope.moot","fact.a/b"],"principal":"alice"}` {
+		t.Errorf("request %v", *seen)
+	}
+	down, _ := answeringStore(t, http.StatusBadRequest, "")
+	if err := down.AppendAudit(context.Background(), "alice", "Bad Action", nil); !errors.Is(err, ErrStore) {
+		t.Errorf("a refused entry: %v", err)
+	}
+}

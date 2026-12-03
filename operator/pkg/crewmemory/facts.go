@@ -47,6 +47,8 @@ type Fact struct {
 	LearnedAt time.Time
 	UsedAt    time.Time
 	Recorded  time.Time
+	// ExpiresAt is when the fact ages out unless it is used again; zero when it never does.
+	ExpiresAt time.Time
 	// Revision is zero: the store keeps no revision number.
 	Revision uint64
 }
@@ -57,6 +59,11 @@ type Skipped struct {
 	Key    string
 	Reason string
 }
+
+// WriterAdministrator is the writer recorded for a fact an administrator wrote or edited by hand, through
+// the operator's memory API. The store keeps no name for the administrator, so a copy of the fact names the
+// role, never a person.
+const WriterAdministrator = "administrator"
 
 // ReadResult is what FromStore found: the facts in order and the entries it skipped.
 type ReadResult struct {
@@ -105,6 +112,7 @@ func factOf(scope crewscope.Scope, person string, sf mootstore.Fact) (Fact, erro
 		Scope: scope, Principal: person, Topic: topic, Key: key, Value: sf.Text,
 		LearnedBy: sf.Attributes[attrLearnedBy],
 		LearnedAt: sf.CreatedAt.UTC(), UsedAt: sf.UsedAt.UTC(), Recorded: sf.UpdatedAt.UTC(),
+		ExpiresAt: expiryOf(sf.ExpiresAt),
 	}, nil
 }
 
@@ -143,4 +151,11 @@ func SortFacts(facts []Fact) {
 		}
 		return facts[i].StoreKey() < facts[j].StoreKey()
 	})
+}
+
+func expiryOf(t *time.Time) time.Time {
+	if t == nil {
+		return time.Time{}
+	}
+	return t.UTC()
 }

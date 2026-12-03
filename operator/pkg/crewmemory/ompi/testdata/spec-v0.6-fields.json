@@ -1,0 +1,11 @@
+{
+  "specVersion": "0.6",
+  "memoryFields": ["identifier", "media_type", "body", "created_at", "updated_at", "valid_from", "valid_until", "scope",
+    "provenance", "version", "checksum", "protocol_version", "path", "title", "stub", "tags", "evidence",
+    "links", "weight", "x-kubemoot"],
+  "requiredMemoryFields": ["identifier", "media_type", "body", "created_at"],
+  "manifestFields": ["protocol_version", "profiles", "origin", "exported_at", "selection", "intent", "media_types", "x-kubemoot"],
+  "requiredManifestFields": ["protocol_version", "origin", "exported_at", "selection"],
+  "selections": ["snapshot", "selection", "full-history"],
+  "contributorKinds": ["human", "agent", "system"]
+}
