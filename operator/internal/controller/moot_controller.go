@@ -139,6 +139,11 @@ func (r *MootReconciler) takeNamespace(ctx context.Context, moot *kubemootv1alph
 	if err != nil {
 		return false, err
 	}
+	if owned {
+		if err := r.syncNamespaceMetadata(ctx, moot); err != nil {
+			return false, err
+		}
+	}
 	moot.Status.ObservedGeneration = moot.Generation
 	return owned, r.patchStatus(ctx, moot, base)
 }

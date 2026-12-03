@@ -23,10 +23,9 @@ describe('crewGoes', () => {
 		expect(crewGoes(crew())[1]).toBe('Its agents');
 	});
 
-	it('adds the namespace only when the crew asked Kubemoot to manage it', () => {
-		const text = crewGoes(crew({ annotations: { 'kubemoot.ai/manage-namespace': 'true' } })).join('|');
-		expect(text).toContain('Its namespace crew-a, which it asked Kubemoot to manage');
-		expect(crewGoes(crew({ annotations: { 'kubemoot.ai/manage-namespace': 'false' } })).join('|')).not.toContain('namespace');
+	it('never lists the namespace: a crew does not delete it, only its Moot does', () => {
+		expect(crewGoes(crew({ annotations: { 'kubemoot.ai/manage-namespace': 'true' } })).join('|')).not.toContain('Its namespace');
+		expect(crewGoes(crew()).join('|')).not.toContain('Its namespace');
 	});
 
 	it('warns that a release which manages the crew may create it again', () => {

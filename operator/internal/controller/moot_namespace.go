@@ -43,6 +43,7 @@ const (
 	// Reasons of the NamespaceAvailable condition.
 	reasonNamespaceCreated     = "Created"
 	reasonNamespaceAdopted     = "Adopted"
+	reasonNamespaceUsed        = "Used"
 	reasonNamespaceInvalidName = "InvalidName"
 	reasonNamespaceExists      = "AlreadyExists"
 	reasonNamespaceOwned       = "OwnedByAnotherMoot"
@@ -142,8 +143,11 @@ func (r *MootReconciler) namespaceUnavailable(moot *kubemootv1alpha1.Moot, reaso
 func (r *MootReconciler) namespaceOwned(moot *kubemootv1alpha1.Moot, name string, origin kubemootv1alpha1.MootNamespaceOrigin) {
 	moot.Status.Namespace, moot.Status.NamespaceOrigin = name, origin
 	reason, verb := reasonNamespaceCreated, "created"
-	if origin == kubemootv1alpha1.MootNamespaceAdopted {
+	switch origin {
+	case kubemootv1alpha1.MootNamespaceAdopted:
 		reason, verb = reasonNamespaceAdopted, "adopted"
+	case kubemootv1alpha1.MootNamespaceUsed:
+		reason, verb = reasonNamespaceUsed, "uses and never deletes"
 	}
 	setMootCondition(moot, kubemootv1alpha1.MootConditionNamespaceAvailable, metav1.ConditionTrue, reason,
 		fmt.Sprintf("The Moot owns namespace %q, which it %s.", name, verb))
@@ -164,35 +168,58 @@ func (r *MootReconciler) createNamespace(ctx context.Context, moot *kubemootv1al
 	return true, nil
 }
 
-// claimNamespace decides what to do with a namespace that exists. A namespace carrying this Moot's
-// labels is the Moot's already (a restart, or a status write that was lost). One that another Moot
-// owns is never taken. Any other is taken only when spec.adoptNamespace says so.
-func (r *MootReconciler) claimNamespace(ctx context.Context, moot *kubemootv1alpha1.Moot, ns *corev1.Namespace) (bool, error) {
+// isDefaultMoot reports whether the operator made the Moot as a namespace's default Moot (the label
+// kubemoot.ai/made-by=operator). A default Moot uses the namespace its crews are in and never deletes it.
+func isDefaultMoot(moot *kubemootv1alpha1.Moot) bool {
+	return moot.Labels[labelMadeBy] == madeByOperatorValue
+}
+
+// labelledOrigin is how a Moot came to own a namespace that already carries its ownership label, from
+// status, or, when a status write was lost, from the labels and the Moot: only both labels make a namespace
+// the Moot's to delete.
+func labelledOrigin(moot *kubemootv1alpha1.Moot, ns *corev1.Namespace) kubemootv1alpha1.MootNamespaceOrigin {
 	switch {
-	case ownsNamespaceLabels(ns, moot.Name):
-		origin := moot.Status.NamespaceOrigin
-		if origin == "" {
-			origin = kubemootv1alpha1.MootNamespaceCreated
-			if moot.Spec.AdoptNamespace {
-				origin = kubemootv1alpha1.MootNamespaceAdopted
-			}
-		}
-		r.namespaceOwned(moot, ns.Name, origin)
+	case moot.Status.NamespaceOrigin != "":
+		return moot.Status.NamespaceOrigin
+	case !ownsNamespaceLabels(ns, moot.Name):
+		return kubemootv1alpha1.MootNamespaceUsed
+	case moot.Spec.AdoptNamespace:
+		return kubemootv1alpha1.MootNamespaceAdopted
+	}
+	return kubemootv1alpha1.MootNamespaceCreated
+}
+
+// claimNamespace decides what to do with a namespace that exists. A namespace carrying this Moot's
+// label is the Moot's already (a restart, or a status write that was lost). A Kubernetes system namespace
+// and one another Moot owns are never taken. A default Moot uses the namespace its crews are in. Any other
+// Moot takes it only when spec.adoptNamespace says so.
+func (r *MootReconciler) claimNamespace(ctx context.Context, moot *kubemootv1alpha1.Moot, ns *corev1.Namespace) (bool, error) {
+	owner := ns.Labels[kubemootv1alpha1.MootNamespaceLabel]
+	switch {
+	case owner == moot.Name:
+		r.namespaceOwned(moot, ns.Name, labelledOrigin(moot, ns))
 		return true, nil
 	case isKubernetesSystemNamespace(ns.Name):
 		r.namespaceUnavailable(moot, reasonNamespaceProtected,
 			fmt.Sprintf("Namespace %q is a Kubernetes system namespace: a Moot never owns it.", ns.Name))
 		return false, nil
-	case ns.Labels[kubemootv1alpha1.MootNamespaceLabel] != "":
-		r.namespaceUnavailable(moot, reasonNamespaceOwned,
-			fmt.Sprintf("Namespace %q belongs to Moot %q.", ns.Name, ns.Labels[kubemootv1alpha1.MootNamespaceLabel]))
+	case owner != "":
+		r.namespaceUnavailable(moot, reasonNamespaceOwned, fmt.Sprintf("Namespace %q belongs to Moot %q.", ns.Name, owner))
 		return false, nil
+	case isDefaultMoot(moot):
+		return r.useNamespace(ctx, moot, ns)
 	case !moot.Spec.AdoptNamespace:
 		r.namespaceUnavailable(moot, reasonNamespaceExists, fmt.Sprintf(
 			"Namespace %q already exists and this Moot did not create it. Nothing is taken: pick another name or "+
 				"namespacePattern, or set spec.adoptNamespace to true to have the Moot own it (it is then deleted with the Moot).", ns.Name))
 		return false, nil
 	}
+	return r.adoptNamespace(ctx, moot, ns)
+}
+
+// adoptNamespace takes an existing namespace the Moot was explicitly told to adopt: it carries both
+// ownership labels from now on and is deleted with the Moot.
+func (r *MootReconciler) adoptNamespace(ctx context.Context, moot *kubemootv1alpha1.Moot, ns *corev1.Namespace) (bool, error) {
 	markMootNamespace(ns, moot.Name)
 	if err := r.Update(ctx, ns); err != nil {
 		return false, err
@@ -202,13 +229,31 @@ func (r *MootReconciler) claimNamespace(ctx context.Context, moot *kubemootv1alp
 	return true, nil
 }
 
+// useNamespace is what a default Moot does with the namespace its crews are in: it labels it with the
+// Moot's name (kubemoot.ai/moot) so lookups and the other Moots find the owner, and never with
+// app.kubernetes.io/managed-by=kubemoot, so the deletion gate (both labels) never fires for it. The
+// namespace was not created by the operator and was not adopted on purpose: deleting the default Moot
+// leaves it alone.
+func (r *MootReconciler) useNamespace(ctx context.Context, moot *kubemootv1alpha1.Moot, ns *corev1.Namespace) (bool, error) {
+	if ns.Labels == nil {
+		ns.Labels = map[string]string{}
+	}
+	ns.Labels[kubemootv1alpha1.MootNamespaceLabel] = moot.Name
+	if err := r.Update(ctx, ns); err != nil {
+		return false, err
+	}
+	logf.FromContext(ctx).Info("The default Moot uses its namespace and will not delete it", "moot", moot.Name, "namespace", ns.Name)
+	r.namespaceOwned(moot, ns.Name, kubemootv1alpha1.MootNamespaceUsed)
+	return true, nil
+}
+
 // deleteNamespace deletes the Moot's namespace when, and only when, the Moot owns it: both labels name
 // this Moot, the Moot recorded an origin, and the namespace is not one the operator must never delete.
 // A namespace the Moot did not create or adopt is left alone, whatever the Moot's status says.
 func (r *MootReconciler) deleteNamespace(ctx context.Context, moot *kubemootv1alpha1.Moot) error {
 	name := moot.Status.Namespace
-	if name == "" || moot.Status.NamespaceOrigin == "" {
-		return nil
+	if name == "" || moot.Status.NamespaceOrigin == "" || moot.Status.NamespaceOrigin == kubemootv1alpha1.MootNamespaceUsed {
+		return nil // a namespace a Moot only uses is never deleted with it
 	}
 	ns := &corev1.Namespace{}
 	if err := r.Get(ctx, types.NamespacedName{Name: name}, ns); err != nil {

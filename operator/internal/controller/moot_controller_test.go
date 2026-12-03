@@ -13,6 +13,7 @@ package controller
 import (
 	"errors"
 	"fmt"
+	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -87,6 +88,50 @@ var _ = Describe("Moot", func() {
 			err := k8sClient.Create(ctx, m)
 			if err == nil {
 				Expect(get(m.Name).Namespace).To(BeEmpty())
+			}
+		})
+	})
+
+	Context("the Moot's name", func() {
+		It("is a DNS-1123 label: a valid name is accepted", func() {
+			for _, name := range []string{"a", "pilot", "my-project-2", "a1", strings.Repeat("a", 63)} {
+				m := newMoot(name)
+				err := k8sClient.Create(ctx, m)
+				if apierrors.IsAlreadyExists(err) {
+					continue // a name of an earlier run of this suite
+				}
+				Expect(err).NotTo(HaveOccurred(), name)
+			}
+		})
+
+		It("is refused when it is not one: capitals, dots, underscores, a leading or trailing hyphen, 64 characters", func() {
+			for _, name := range []string{"Pilot", "my.project", "my_project", "-pilot", "pilot-", strings.Repeat("a", 64)} {
+				err := k8sClient.Create(ctx, newMoot(name))
+				Expect(apierrors.IsInvalid(err)).To(BeTrue(), "%q: %v", name, err)
+				Expect(err.Error()).To(ContainSubstring("DNS-1123 label"), name)
+			}
+		})
+	})
+
+	Context("the namespace the pattern resolves to", func() {
+		It("must also be a label of at most 63 characters", func() {
+			long := newMoot(strings.Repeat("a", 60))
+			long.Spec.NamespacePattern = "moot-*"
+			err := k8sClient.Create(ctx, long)
+			Expect(apierrors.IsInvalid(err)).To(BeTrue(), "%v", err)
+			Expect(err.Error()).To(ContainSubstring("must be a valid namespace name"))
+
+			fits := newMoot(strings.Repeat("b", 58))
+			fits.Spec.NamespacePattern = "moot-*"
+			Expect(k8sClient.Create(ctx, fits)).To(Succeed(), "5 + 58 = 63")
+		})
+
+		It("must start and end with a letter or digit", func() {
+			for _, pattern := range []string{"-*", "*-", "-*-"} {
+				m := newMoot(uniqueName())
+				m.Spec.NamespacePattern = pattern
+				err := k8sClient.Create(ctx, m)
+				Expect(apierrors.IsInvalid(err)).To(BeTrue(), "%q: %v", pattern, err)
 			}
 		})
 	})
@@ -310,6 +355,77 @@ var _ = Describe("Moot", func() {
 
 	// The API server has no namespace controller in this environment, so a deleted namespace stays
 	// Terminating: these tests check the deletion request, never the namespace's disappearance.
+	Context("spec.namespaceMetadata", func() {
+		namespaceOf := func(m *kubemootv1alpha1.Moot) *corev1.Namespace {
+			GinkgoHelper()
+			reconcileMoot(m.Name)
+			return getNamespace(get(m.Name).Status.Namespace)
+		}
+		It("is applied to the namespace the Moot creates, with the Pod Security default", func() {
+			m := newMoot(uniqueName())
+			m.Spec.NamespaceMetadata = &kubemootv1alpha1.MootNamespaceMetadata{
+				Labels:      map[string]string{"team": "alpha"},
+				Annotations: map[string]string{"kubemoot.ai/replicate-secrets": "image-pull"},
+			}
+			Expect(k8sClient.Create(ctx, m)).To(Succeed())
+			ns := namespaceOf(m)
+			Expect(ns.Labels).To(HaveKeyWithValue("team", "alpha"))
+			Expect(ns.Labels).To(HaveKeyWithValue("pod-security.kubernetes.io/enforce", "baseline"))
+			Expect(ns.Annotations).To(HaveKeyWithValue("kubemoot.ai/replicate-secrets", "image-pull"))
+			Expect(ns.Labels).To(HaveKeyWithValue("kubemoot.ai/moot", m.Name), "the ownership labels stay")
+			applied := get(m.Name).Status.AppliedNamespaceMetadata
+			Expect(applied.Labels).To(ConsistOf("pod-security.kubernetes.io/enforce", "team"))
+			Expect(applied.Annotations).To(ConsistOf("kubemoot.ai/replicate-secrets"))
+		})
+
+		It("keeps the namespace in sync on a change, and removes a key only because the operator applied it", func() {
+			m := newMoot(uniqueName())
+			m.Spec.NamespaceMetadata = &kubemootv1alpha1.MootNamespaceMetadata{Labels: map[string]string{"team": "alpha", "env": "dev"}}
+			Expect(k8sClient.Create(ctx, m)).To(Succeed())
+			ns := namespaceOf(m)
+			ns.Labels["added-by-hand"] = "keep"
+			Expect(k8sClient.Update(ctx, ns)).To(Succeed())
+
+			m = get(m.Name)
+			m.Spec.NamespaceMetadata = &kubemootv1alpha1.MootNamespaceMetadata{Labels: map[string]string{"team": "beta"}}
+			Expect(k8sClient.Update(ctx, m)).To(Succeed())
+			ns = namespaceOf(m)
+			Expect(ns.Labels).To(HaveKeyWithValue("team", "beta"), "an update is applied")
+			Expect(ns.Labels).NotTo(HaveKey("env"), "a key the operator applied and the spec dropped is removed")
+			Expect(ns.Labels).To(HaveKeyWithValue("added-by-hand", "keep"), "a key the operator did not set is never stripped")
+		})
+
+		It("sets the Pod Security level the Moot names instead of the default", func() {
+			m := newMoot(uniqueName())
+			m.Spec.NamespaceMetadata = &kubemootv1alpha1.MootNamespaceMetadata{Labels: map[string]string{"pod-security.kubernetes.io/enforce": "restricted"}}
+			Expect(k8sClient.Create(ctx, m)).To(Succeed())
+			Expect(namespaceOf(m).Labels).To(HaveKeyWithValue("pod-security.kubernetes.io/enforce", "restricted"))
+		})
+
+		It("refuses the two ownership labels", func() {
+			for _, key := range []string{"app.kubernetes.io/managed-by", "kubemoot.ai/moot"} {
+				m := newMoot(uniqueName())
+				m.Spec.NamespaceMetadata = &kubemootv1alpha1.MootNamespaceMetadata{Labels: map[string]string{key: "x"}}
+				err := k8sClient.Create(ctx, m)
+				Expect(apierrors.IsInvalid(err)).To(BeTrue(), "%s: %v", key, err)
+				Expect(err.Error()).To(ContainSubstring("ownership labels"))
+			}
+		})
+
+		It("is not applied by a default Moot, which sets its kubemoot.ai/moot label and nothing else", func() {
+			ns := newNamespace()
+			def := defaultMoot(ns)
+			def.Spec.NamespaceMetadata = &kubemootv1alpha1.MootNamespaceMetadata{Labels: map[string]string{"team": "alpha"}}
+			Expect(k8sClient.Create(ctx, def)).To(Succeed())
+			reconcileMoot(ns)
+			labels := getNamespace(ns).Labels
+			Expect(labels).To(HaveKeyWithValue("kubemoot.ai/moot", ns))
+			Expect(labels).NotTo(HaveKey("team"))
+			Expect(labels).NotTo(HaveKey("pod-security.kubernetes.io/enforce"))
+			Expect(get(ns).Status.AppliedNamespaceMetadata).To(BeNil())
+		})
+	})
+
 	Context("deletion", func() {
 		It("deletes the crews, then the namespace it created, then goes", func() {
 			m := newMoot(uniqueName())
@@ -358,6 +474,26 @@ var _ = Describe("Moot", func() {
 			Expect(k8sClient.Delete(ctx, get(ns))).To(Succeed())
 			reconcileMoot(ns)
 			Expect(getNamespace(ns).DeletionTimestamp).To(BeNil(), "not owned by both labels: kept")
+			err := k8sClient.Get(ctx, types.NamespacedName{Name: ns}, &kubemootv1alpha1.Moot{})
+			Expect(apierrors.IsNotFound(err)).To(BeTrue(), "%v", err)
+		})
+
+		// A default Moot (made by the operator for a namespace with crews) uses the namespace and never deletes it.
+		It("keeps the namespace a default Moot uses, labelled for the Moot only, when the Moot is deleted", func() {
+			ns := newNamespace()
+			def := defaultMoot(ns)
+			Expect(k8sClient.Create(ctx, def)).To(Succeed())
+			reconcileMoot(ns)
+
+			got := get(ns)
+			Expect(got.Status.NamespaceOrigin).To(Equal(kubemootv1alpha1.MootNamespaceUsed))
+			labels := getNamespace(ns).Labels
+			Expect(labels).To(HaveKeyWithValue("kubemoot.ai/moot", ns))
+			Expect(labels).NotTo(HaveKey("app.kubernetes.io/managed-by"), "the deletion gate needs both labels")
+
+			Expect(k8sClient.Delete(ctx, got)).To(Succeed())
+			reconcileMoot(ns)
+			Expect(getNamespace(ns).DeletionTimestamp).To(BeNil(), "a default Moot never deletes the namespace it uses")
 			err := k8sClient.Get(ctx, types.NamespacedName{Name: ns}, &kubemootv1alpha1.Moot{})
 			Expect(apierrors.IsNotFound(err)).To(BeTrue(), "%v", err)
 		})

@@ -385,10 +385,10 @@ func TestAMootWithAPatternThatIsNotANamespaceNameSaysSo(t *testing.T) {
 	}
 }
 
-func TestADefaultMootAdoptsTheNamespaceOfItsName(t *testing.T) {
+func TestADefaultMootUsesTheNamespaceOfItsNameAndLabelsItWithTheMootOnly(t *testing.T) {
 	c := mootFakeClient(t, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "legacy"}}, mootCrewIn("legacy", "pilot"))
 	moot, err := ensureMoot(context.Background(), c, "legacy")
-	if err != nil || moot.Name != "legacy" || !moot.Spec.AdoptNamespace || moot.Spec.NamespacePattern != "*" {
+	if err != nil || moot.Name != "legacy" || moot.Spec.AdoptNamespace || moot.Spec.NamespacePattern != "*" {
 		t.Fatalf("%+v %v", moot, err)
 	}
 	r := &MootReconciler{Client: c}
@@ -396,8 +396,54 @@ func TestADefaultMootAdoptsTheNamespaceOfItsName(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, err := mootOf(context.Background(), c, "legacy")
-	if err != nil || got == nil || got.Status.NamespaceOrigin != kubemootv1alpha1.MootNamespaceAdopted {
+	if err != nil || got == nil || got.Status.NamespaceOrigin != kubemootv1alpha1.MootNamespaceUsed {
 		t.Fatalf("%+v %v", got, err)
+	}
+	ns := &corev1.Namespace{}
+	_ = c.Get(context.Background(), types.NamespacedName{Name: "legacy"}, ns)
+	if ns.Labels[kubemootv1alpha1.MootNamespaceLabel] != "legacy" {
+		t.Errorf("the namespace does not name its Moot: %v", ns.Labels)
+	}
+	if _, has := ns.Labels[labelManagedBy]; has || ownsNamespaceLabels(ns, "legacy") {
+		t.Errorf("a default Moot must never set managed-by, the other half of the deletion gate: %v", ns.Labels)
+	}
+}
+
+// Deleting a default Moot deletes its crews and what it made, and leaves the namespace it only uses.
+func TestDeletingADefaultMootKeepsTheNamespaceItUses(t *testing.T) {
+	c := mootFakeClient(t, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "legacy"}})
+	moot, err := ensureMoot(context.Background(), c, "legacy")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := &MootReconciler{Client: c}
+	key := types.NamespacedName{Name: moot.Name}
+	if _, err := r.Reconcile(context.Background(), reconcile.Request{NamespacedName: key}); err != nil {
+		t.Fatal(err)
+	}
+	stored := &kubemootv1alpha1.Moot{}
+	_ = c.Get(context.Background(), key, stored)
+	if err := c.Delete(context.Background(), stored); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Reconcile(context.Background(), reconcile.Request{NamespacedName: key}); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Get(context.Background(), key, &kubemootv1alpha1.Moot{}); !apierrors.IsNotFound(err) {
+		t.Errorf("the Moot goes: %v", err)
+	}
+	ns := &corev1.Namespace{}
+	if err := c.Get(context.Background(), types.NamespacedName{Name: "legacy"}, ns); err != nil || !ns.DeletionTimestamp.IsZero() {
+		t.Errorf("the namespace a default Moot uses must stay: %v", err)
+	}
+}
+
+// Even a namespace that carries both labels is kept when the Moot only uses it: the origin says so.
+func TestAMootThatOnlyUsesANamespaceNeverDeletesItEvenWithBothLabels(t *testing.T) {
+	d := newDeletionRig(t, ownedNamespace(mootTestNamespace), kubemootv1alpha1.MootNamespaceUsed)
+	d.reconcile(t)
+	if !d.namespaceExists(t) || d.mootExists(t) {
+		t.Errorf("namespace kept %v, moot gone %v", d.namespaceExists(t), !d.mootExists(t))
 	}
 }
 

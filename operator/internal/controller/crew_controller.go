@@ -24,7 +24,6 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
-	"k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -42,9 +41,8 @@ import (
 )
 
 const (
-	crewFinalizer       = "kubemoot.ai/crew-finalizer"
-	crewGatewayPort     = int32(8080)
-	manageNamespaceAnno = "kubemoot.ai/manage-namespace"
+	crewFinalizer   = "kubemoot.ai/crew-finalizer"
+	crewGatewayPort = int32(8080)
 )
 
 // CrewReconciler reconciles a Crew object
@@ -154,52 +152,24 @@ func (r *CrewReconciler) reconcileCrewSettings(crew *kubemootv1alpha1.Crew, moot
 	reconcileRestriction(crew, moot)
 }
 
-// reconcileNamespaceLabel puts the crew label on the namespace of a Crew, so the
-// namespace is selected by the network policy baseline and by the cross-namespace
-// allows. While generated network policies are on it runs for every Crew, however it was
-// created, and never overwrites a label that is there (the same rule the namespace
-// reconciler follows), so Crews from several sources do not rewrite each other's value.
-// With them off it runs only for a Crew that asks for namespace management (the
-// kubemoot.ai/manage-namespace annotation) and records that Crew on the namespace. The
-// label is bookkeeping: deletion also requires the namespace to carry
-// kubemoot.ai/managed-namespace=true, which only a Namespace-level author can set.
-// Protected namespaces are never labeled.
+// reconcileNamespaceLabel records the Crew on its namespace, for the network policy baseline and
+// the cross-namespace allows, while generated network policies are on. It never overwrites a label
+// that is there (the same rule the namespace reconciler follows), so Crews from several sources do not
+// rewrite each other's value. Protected namespaces are never labeled. A namespace's lifecycle belongs
+// to its Moot alone: no Crew deletes or asks to delete a namespace.
 func (r *CrewReconciler) reconcileNamespaceLabel(ctx context.Context, crew *kubemootv1alpha1.Crew) error {
-	if isProtectedNamespace(crew.Namespace) {
+	if isProtectedNamespace(crew.Namespace) || !r.NetPol.GeneratesPolicies() {
 		return nil
 	}
-	generated := r.NetPol.GeneratesPolicies()
-	if !generated && !crewRequestsNamespaceManagement(crew) {
-		return nil
-	}
-
 	ns := &corev1.Namespace{}
 	if err := r.Get(ctx, types.NamespacedName{Name: crew.Namespace}, ns); err != nil {
 		return client.IgnoreNotFound(err)
 	}
-	if generated {
-		crewName, err := firstCrewIn(ctx, r, crew.Namespace)
-		if err != nil {
-			return err
-		}
-		return ensureCrewLabel(ctx, r.Client, ns, crewName)
+	crewName, err := firstCrewIn(ctx, r, crew.Namespace)
+	if err != nil {
+		return err
 	}
-	return r.recordManagedCrew(ctx, ns, crew)
-}
-
-// recordManagedCrew sets the crew label on a namespace to the Crew that asked for its
-// management, replacing another value.
-func (r *CrewReconciler) recordManagedCrew(ctx context.Context, ns *corev1.Namespace, crew *kubemootv1alpha1.Crew) error {
-	if ns.Labels[labelCrew] == crew.Name {
-		return nil
-	}
-	if ns.Labels == nil {
-		ns.Labels = map[string]string{}
-	}
-	ns.Labels[labelCrew] = crew.Name
-	ns.Labels[labelManagedBy] = managedByValue
-	// A failed write (a conflict with the namespace reconciler, for one) requeues the Crew.
-	return r.Update(ctx, ns)
+	return ensureCrewLabel(ctx, r.Client, ns, crewName)
 }
 
 // replicateImagePullSecrets ensures image pull secrets exist in the crew namespace.
@@ -255,7 +225,6 @@ func (r *CrewReconciler) handleDeletion(ctx context.Context, crew *kubemootv1alp
 		return ctrl.Result{RequeueAfter: 5 * time.Second}, nil
 	}
 	r.removeNamespaceCrew(ctx, crew)
-	r.deleteManagedNamespace(ctx, crew)
 
 	return ctrl.Result{}, removeFinalizer(ctx, r.Client, crew, crewFinalizer)
 }
@@ -268,32 +237,6 @@ func bindsServiceAccount(crb *rbacv1.ClusterRoleBinding, name, namespace string)
 		}
 	}
 	return false
-}
-
-// deleteManagedNamespace deletes the Crew's namespace only when the Crew asked
-// for it (kubemoot.ai/manage-namespace annotation) and the namespace itself opted
-// in (kubemoot.ai/managed-namespace=true). Protected and shared namespaces are
-// never deleted.
-func (r *CrewReconciler) deleteManagedNamespace(ctx context.Context, crew *kubemootv1alpha1.Crew) {
-	ns := &corev1.Namespace{}
-	if err := r.Get(ctx, types.NamespacedName{Name: crew.Namespace}, ns); err != nil {
-		return
-	}
-	if !r.isManagedNamespace(ns, crew) {
-		return
-	}
-	log := logf.FromContext(ctx)
-	log.Info("Deleting crew namespace", "namespace", crew.Namespace)
-	if err := r.Delete(ctx, ns); err != nil && !errors.IsNotFound(err) {
-		log.Error(err, "Failed to delete namespace", "namespace", crew.Namespace)
-	}
-}
-
-// isManagedNamespace reports whether the operator may delete the namespace on
-// behalf of the crew: the Crew requested it by annotation and the namespace
-// consents through its own label (see namespaceDeletableForCrew).
-func (r *CrewReconciler) isManagedNamespace(ns *corev1.Namespace, crew *kubemootv1alpha1.Crew) bool {
-	return crewRequestsNamespaceManagement(crew) && namespaceDeletableForCrew(ns, crew.Name)
 }
 
 // scopeOf returns the crew's namespace and name as a crewscope.Scope. Reconcile
