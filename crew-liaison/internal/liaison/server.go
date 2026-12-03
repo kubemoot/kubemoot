@@ -116,7 +116,13 @@ func NewHandlerWithFront(svc *Service, token string, auth *identity.Authenticato
 		mux.Handle("/oauth/", front.Handler)
 	}
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, http.StatusOK, "ok") })
-	mux.HandleFunc("GET /ready", func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, http.StatusOK, "ready") })
+	mux.HandleFunc("GET /ready", func(w http.ResponseWriter, _ *http.Request) {
+		if !svc.isReady() {
+			writeJSON(w, http.StatusServiceUnavailable, "not ready: the state connection is down")
+			return
+		}
+		writeJSON(w, http.StatusOK, "ready")
+	})
 	return mux
 }
 

@@ -38,6 +38,7 @@ type Service struct {
 	tickets  *Store
 	exporter *Exporter
 	accounts Accounts
+	ready    func() bool
 	title    string
 	sealer   StateSealer
 	inflight chan struct{}
@@ -71,6 +72,17 @@ func (s *Service) WithDisplayName(name string) *Service {
 	s.title = strings.TrimSpace(name)
 	return s
 }
+
+// WithReady sets the check the readiness route makes besides answering: a liaison whose state
+// connection is down is not ready, so no traffic is sent to a replica that cannot keep what a request
+// needs. Nil, the default, is always ready.
+func (s *Service) WithReady(ready func() bool) *Service {
+	s.ready = ready
+	return s
+}
+
+// isReady reports whether the service can serve now.
+func (s *Service) isReady() bool { return s.ready == nil || s.ready() }
 
 // displayName is the configured title, or the default.
 func (s *Service) displayName() string {

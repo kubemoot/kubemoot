@@ -130,6 +130,33 @@ type CrewRetirement interface {
 	EraseCrew(ctx context.Context, crew string) error
 }
 
+// mootEnding says why the Moot of the crew's namespace is going, or "" while it is live: it no longer
+// exists, it has a deletion timestamp, or its namespace is terminating or gone. Its store goes with
+// it, so a crew that retires then has nowhere to promote its facts, and waiting on the store would
+// hold the crew, and so the Moot's deletion, forever.
+func (r *CrewReconciler) mootEnding(ctx context.Context, namespace string) (string, error) {
+	moot, err := mootOf(ctx, r.Client, namespace)
+	if err != nil {
+		return "", err
+	}
+	if moot == nil {
+		return "the Moot no longer exists", nil
+	}
+	if !moot.DeletionTimestamp.IsZero() {
+		return "the Moot is being deleted", nil
+	}
+	ns := &corev1.Namespace{}
+	switch err = r.Get(ctx, client.ObjectKey{Name: namespace}, ns); {
+	case errors.IsNotFound(err):
+		return "the namespace is gone", nil
+	case err != nil:
+		return "", err
+	case !ns.DeletionTimestamp.IsZero() || ns.Status.Phase == corev1.NamespaceTerminating:
+		return "the namespace is terminating", nil
+	}
+	return "", nil
+}
+
 // retireCrewMemory writes up a retiring crew: its facts move to the Moot's memory, where every crew
 // of the Moot reads them, and the rest of its scope is forgotten. Nothing about a person moves,
 // because only the crew's scope is read. It runs only for a crew of the namespace whose Moot the

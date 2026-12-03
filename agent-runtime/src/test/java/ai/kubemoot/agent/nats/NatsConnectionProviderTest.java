@@ -196,4 +196,37 @@ class NatsConnectionProviderTest {
         assertNull(p.getConnection());
         assertEquals(0, calls.get());
     }
+
+    @Test
+    void disconnected_reportsNotReadyAndConnectedReportsReady() {
+        var calls = new AtomicInteger();
+        var first = conn(Connection.Status.CONNECTED);
+        var p = provider(calls, queue(first));
+        assertFalse(p.isDisconnected(), "before the first attempt nothing is lost");
+        assertEquals(0, calls.get(), "asking never connects");
+        p.getConnection();
+        assertFalse(p.isDisconnected());
+        assertEquals(org.eclipse.microprofile.health.HealthCheckResponse.Status.UP, new NatsReadiness(p).call().getStatus());
+        when(first.getStatus()).thenReturn(Connection.Status.RECONNECTING);
+        assertTrue(p.isDisconnected());
+        assertEquals(org.eclipse.microprofile.health.HealthCheckResponse.Status.DOWN, new NatsReadiness(p).call().getStatus());
+        when(first.getStatus()).thenReturn(Connection.Status.CONNECTED);
+        assertFalse(p.isDisconnected(), "ready again the moment it reconnects");
+    }
+
+    @Test
+    void failedFirstConnect_reportsNotReady() {
+        var calls = new AtomicInteger();
+        var p = provider(calls, queue(new java.io.IOException("1"), new java.io.IOException("2"),
+                new java.io.IOException("3"), new java.io.IOException("4"), new java.io.IOException("5")));
+        assertNull(p.getConnection());
+        assertTrue(p.isDisconnected());
+    }
+
+    @Test
+    void notConfigured_isNeverDisconnected() {
+        var p = new NatsConnectionProvider(props(null, "ns", "crew"), o -> null, Duration.ofMillis(1),
+                Duration.ofSeconds(30));
+        assertFalse(p.isDisconnected());
+    }
 }

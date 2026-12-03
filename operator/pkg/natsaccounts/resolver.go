@@ -70,6 +70,22 @@ func (a *Authority) Delete(nc *nats.Conn, timeout time.Duration, accounts ...str
 	return resolverReply(msg.Data)
 }
 
+// ReleaseStorage tells the server the account holds no JetStream storage, by pushing its certificate
+// once more with the limits at zero (JetStream off). The server keeps a deleted account loaded with
+// its limits until it restarts, so its storage cap would stay counted against the file store and a
+// new account could be refused as not fitting; an account is released here before it is deleted. The
+// push is acknowledged only after the server has applied it, so on return the cap is free.
+func (a *Authority) ReleaseStorage(nc *nats.Conn, timeout time.Duration, seed []byte, name string) error {
+	acc, err := a.Account(seed, AccountSpec{Name: name})
+	if err != nil {
+		return err
+	}
+	if err = Push(nc, acc.JWT, timeout); err != nil {
+		return fmt.Errorf("releasing the storage of account %s: %w", name, err)
+	}
+	return nil
+}
+
 // resolverReply reads the answer of a claims request: {"data":{"code":200,...}} or {"error":...}.
 func resolverReply(data []byte) error {
 	var r struct {

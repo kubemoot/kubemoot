@@ -26,8 +26,11 @@ published prompt and committed, so the result is the same on every run.
 | `crew-gateway-untargeted` | Every crew has a Moot, and no code targets a crew's own `<crew>-discussion` gateway | source scan |
 | `moot-owns-its-namespace` | Deleting a Moot never deletes a namespace it did not create or adopt: the operator deletes a namespace only when `app.kubernetes.io/managed-by=kubemoot` and `kubemoot.ai/moot=<this Moot's name>` are both on it, and never a system namespace or its own | source scan of the one deletion function and its label test |
 | `moot-list-filtered` | The Moot list for a person never includes a Moot whose namespace they may not view: the reports API lists a Moot only after a SubjectAccessReview as the caller allows `get crews` in its namespace, and the dashboard lists Moots only through that API | source scan of the list, its check, its route and the dashboard's call |
+| `moot-deletion-completes` | A Moot's deletion never waits on its own store: a retiring crew skips moving its facts, and says so in an event, when its Moot or namespace is going, and retries only while the Moot is live | source scan of the crew's deletion path |
 | `bus-no-broad-grant` | No NATS profile grants `$JS.API.>`, `_INBOX.>`, `$SYS.>`, a bare `>` or a bare `*` | the pinned profile file |
 | `bus-bind-never-create` | Components bind to streams and buckets and never create them | source scan with a short allow list |
+| `bus-clients-recover` | Every NATS client reconnects forever and re-reads its credential file on each reconnect, in Go (through `natsconn`) and in Java (through `NatsConnectionSettings`) | source scan of the shared options and every direct dial |
+| `bus-account-release-before-delete` | The operator releases a deleted account's storage cap before it deletes the account, so the next account is not refused until the server restarts | source scan of the account deletion |
 | `bus-prod-profile-never-skips` | A test under the production NATS profile fails on a violation and never skips | test source scan |
 | `generated-matches-types` | Generated CRDs, RBAC and deepcopy code match the API types, and the chart's CRD copy matches | regenerates and diffs |
 | `versions-only-in-tags` | Every `Chart.yaml` and `package.json` holds `0.0.0` | file scan |

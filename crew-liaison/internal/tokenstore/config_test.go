@@ -114,3 +114,17 @@ func TestOpenerOpenBao(t *testing.T) {
 		t.Fatal("a missing CA file")
 	}
 }
+
+func TestAnOpenerWithNoConnectionIsConnected(t *testing.T) {
+	var none *tokenstore.Opener
+	if !none.Connected() {
+		t.Error("no opener means no connection to lose")
+	}
+	o, err := tokenstore.Config{Backend: tokenstore.BackendMemory}.Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !o.Connected() {
+		t.Error("the memory backend has no connection to lose")
+	}
+}

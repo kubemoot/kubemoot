@@ -116,6 +116,10 @@ func (o *Opener) Close() {
 	}
 }
 
+// Connected reports whether the state is reachable: always for a backend with no connection of its own,
+// else whether the NATS connection is up now.
+func (o *Opener) Connected() bool { return o == nil || o.conn == nil || o.conn.IsConnected() }
+
 // Backend returns the backend for one purpose. purpose names the NATS bucket and the OpenBao
 // path below the prefix; maxTTL is the longest any value there is kept.
 func (o *Opener) Backend(purpose string, maxTTL time.Duration) (Backend, error) {

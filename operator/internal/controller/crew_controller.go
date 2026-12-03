@@ -213,7 +213,7 @@ func (r *CrewReconciler) handleDeletion(ctx context.Context, crew *kubemootv1alp
 		logf.FromContext(ctx).Error(err, "Failed to delete Crew agents; keeping finalizer", "crew", crew.Name)
 		return ctrl.Result{RequeueAfter: 5 * time.Second}, nil
 	}
-	if err := r.retireCrewMemory(ctx, crew); err != nil {
+	if err := r.retireMemoryUnlessMootEnds(ctx, crew); err != nil {
 		logf.FromContext(ctx).Error(err, "Failed to promote the Crew's facts to the Moot; keeping finalizer", "crew", crew.Name)
 		r.warn(crew, "MemoryPromotionFailed", "Moving the crew's facts to the Moot failed and is retried.")
 		return ctrl.Result{RequeueAfter: 5 * time.Second}, nil
@@ -227,6 +227,22 @@ func (r *CrewReconciler) handleDeletion(ctx context.Context, crew *kubemootv1alp
 	r.removeNamespaceCrew(ctx, crew)
 
 	return ctrl.Result{}, removeFinalizer(ctx, r.Client, crew, crewFinalizer)
+}
+
+// retireMemoryUnlessMootEnds promotes the crew's facts, except when its Moot is going: the store is
+// going with it and the facts have nowhere to live, so promotion is skipped, and an event says so. The
+// promotion is retried only while the Moot is live and its store is temporarily unavailable.
+func (r *CrewReconciler) retireMemoryUnlessMootEnds(ctx context.Context, crew *kubemootv1alpha1.Crew) error {
+	why, err := r.mootEnding(ctx, crew.Namespace)
+	if err != nil {
+		return err
+	}
+	if why != "" {
+		logf.FromContext(ctx).Info("Skipping the promotion of the Crew's facts", "crew", crew.Name, "reason", why)
+		r.note(crew, "MemoryPromotionSkipped", "The crew's facts were not moved to the Moot's memory: "+why+".")
+		return nil
+	}
+	return r.retireCrewMemory(ctx, crew)
 }
 
 // bindsServiceAccount reports whether the binding names the service account.

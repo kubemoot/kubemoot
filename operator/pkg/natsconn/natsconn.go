@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/nats-io/nats.go"
 )
@@ -98,6 +99,20 @@ func (c Config) Validate() error {
 	return nil
 }
 
+// ReconnectWait is how long a client waits between attempts to reach the server again. The Java
+// components use the same value (NatsConnectionSettings.RECONNECT_WAIT).
+const ReconnectWait = 2 * time.Second
+
+// RecoveryOptions make a client outlive its bus: it reconnects forever (a server restart or a long
+// outage ends with the client connected again, never closed), and it keeps trying after the server
+// refuses its credential, because the operator re-mints a revoked credential into the creds file and
+// the next attempt reads the new one. Without IgnoreAuthErrorAbort the client closes for good on the
+// second identical refusal. Connect puts them before the component's own options, and the last
+// option wins; a component that dials with Options adds them itself.
+func RecoveryOptions() []nats.Option {
+	return []nats.Option{nats.MaxReconnects(-1), nats.ReconnectWait(ReconnectWait), nats.IgnoreAuthErrorAbort()}
+}
+
 // Options turns the settings into nats.go options. It reads the CA bundle, the client
 // certificate and the creds file now, so a missing or unreadable file fails at startup with
 // the variable that names it instead of as a bare handshake error later.
@@ -135,6 +150,8 @@ func (c Config) authOptions(opts []nats.Option) ([]nats.Option, error) {
 		if err := checkReadable(EnvCredsFile, c.CredsFile); err != nil {
 			return nil, err
 		}
+		// The handler reads the file on every connect and reconnect, never once at start: a credential
+		// the operator re-mints (a revoked user, a rotation) is picked up by the next attempt.
 		opts = append(opts, nats.UserCredentials(c.CredsFile))
 	case c.User != "":
 		opts = append(opts, nats.UserInfo(c.User, c.Password))
@@ -174,7 +191,9 @@ func (c Config) Connect(extra ...nats.Option) (*nats.Conn, error) {
 	if err != nil {
 		return nil, err
 	}
-	conn, err := nats.Connect(c.URL, append(opts, extra...)...)
+	// Recovery first, so a component's own options (a shorter wait in a test) win.
+	all := append(append(RecoveryOptions(), opts...), extra...)
+	conn, err := nats.Connect(c.URL, all...)
 	if err != nil {
 		return nil, c.explain(err)
 	}

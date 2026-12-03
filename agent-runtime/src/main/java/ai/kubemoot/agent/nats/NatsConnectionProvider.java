@@ -121,6 +121,22 @@ public class NatsConnectionProvider {
     }
 
     /**
+     * True when NATS is configured and the connection is down now: an open connection that is
+     * reconnecting, or an attempt that failed with no connection yet. Readiness reports it. Before the
+     * first attempt there is nothing lost, so it is false, and it never connects.
+     */
+    public boolean isDisconnected() {
+        if (!isConfigured()) {
+            return false;
+        }
+        var current = connection;
+        if (current != null) {
+            return current.getStatus() != Connection.Status.CONNECTED;
+        }
+        return lastFailedAttempt != null;
+    }
+
+    /**
      * The shared connection. An existing connection that is CONNECTED, RECONNECTING or
      * DISCONNECTED is returned as is: the client reconnects it by itself and keeps its
      * buffered publishes. A new connection is made only when there is none or the old

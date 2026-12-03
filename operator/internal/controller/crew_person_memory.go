@@ -39,6 +39,13 @@ func (r *CrewReconciler) reconcilePersonMemory(crew *kubemootv1alpha1.Crew) {
 		"The crew's agents are told to keep no facts about people.")
 }
 
+// note records a Normal event: something expected, such as a skipped step, that is worth saying.
+func (r *CrewReconciler) note(crew *kubemootv1alpha1.Crew, reason, message string) {
+	if r.Recorder != nil {
+		r.Recorder.Eventf(crew, nil, "Normal", reason, "Reconcile", "%s", message)
+	}
+}
+
 func (r *CrewReconciler) warn(crew *kubemootv1alpha1.Crew, reason, message string) {
 	if r.Recorder != nil {
 		r.Recorder.Eventf(crew, nil, "Warning", reason, "Reconcile", "%s", message)

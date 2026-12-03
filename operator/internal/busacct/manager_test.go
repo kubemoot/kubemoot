@@ -155,6 +155,39 @@ func TestADeletedNamespaceLosesItsAccountAndSecret(t *testing.T) {
 	}
 }
 
+func TestDeletingAnAccountThatWasNeverPushedIsNotAnError(t *testing.T) {
+	r := newRig(t)
+	if err := r.mgr.DeleteNamespace(context.Background(), nsTeam); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// When the server cannot be reached the account and its Secret stay, so the delete is tried again; the
+// retry releases the cap and deletes.
+func TestAFailedDeleteLeavesTheAccountForTheRetry(t *testing.T) {
+	r := newRig(t)
+	ctx := context.Background()
+	if _, err := r.mgr.EnsureAccount(ctx, nsTeam, 0); err != nil {
+		t.Fatal(err)
+	}
+	dial := r.mgr.Dial
+	r.mgr.Dial = func(...nats.Option) (*nats.Conn, error) { return nil, errors.New("server down") }
+	r.mgr.Close() // drops the cached system connection, so the delete must dial again
+	if err := r.mgr.DeleteNamespace(ctx, nsTeam); err == nil {
+		t.Fatal("a delete that cannot reach the server must fail")
+	}
+	if ns, _ := r.mgr.Namespaces(ctx); len(ns) != 1 {
+		t.Fatalf("the account must stay for the retry: %v", ns)
+	}
+	r.mgr.Dial = dial
+	if err := r.mgr.DeleteNamespace(ctx, nsTeam); err != nil {
+		t.Fatalf("the retry: %v", err)
+	}
+	if ns, _ := r.mgr.Namespaces(ctx); len(ns) != 0 {
+		t.Errorf("namespaces after the retry: %v", ns)
+	}
+}
+
 func userJWT(t *testing.T, creds []byte) string {
 	t.Helper()
 	tok, err := jwt.ParseDecoratedJWT(creds)

@@ -333,7 +333,9 @@ func (a *App) connect(ctx context.Context) (*nats.Conn, error) {
 	if err != nil {
 		return nil, err
 	}
-	opts := append(creds, nats.MaxReconnects(-1), nats.Name("kubemoot-sidecar-"+a.c.Identity.Agent),
+	// Reconnect forever and re-read the creds file on every attempt (natsconn.RecoveryOptions): a
+	// credential the operator re-mints is picked up, and a refusal never closes the connection.
+	opts := append(append(creds, natsconn.RecoveryOptions()...), nats.Name("kubemoot-sidecar-"+a.c.Identity.Agent),
 		nats.DisconnectErrHandler(func(*nats.Conn, error) { a.natsUp.Store(false) }),
 		nats.ReconnectHandler(func(*nats.Conn) { a.natsUp.Store(true) }))
 	for {

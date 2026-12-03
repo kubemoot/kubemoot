@@ -1,5 +1,6 @@
 package ai.kubemoot.agent.nats;
 
+import io.nats.client.Nats;
 import io.nats.client.Options;
 
 import javax.net.ssl.KeyManagerFactory;
@@ -17,6 +18,7 @@ import java.security.PrivateKey;
 import java.security.cert.Certificate;
 import java.security.cert.CertificateFactory;
 import java.security.spec.PKCS8EncodedKeySpec;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.Collection;
@@ -58,6 +60,9 @@ public record NatsConnectionSettings(String url, String caFile, String clientCer
      * {@code max_control_line} must allow the same.
      */
     public static final int MAX_CONTROL_LINE = 64 * 1024;
+
+    /** How long the client waits between attempts to reach the server again (the Go natsconn.ReconnectWait). */
+    public static final Duration RECONNECT_WAIT = Duration.ofSeconds(2);
 
     private static final String PRIVATE_KEY_BEGIN = "-----BEGIN PRIVATE KEY-----";
     private static final String PRIVATE_KEY_END = "-----END PRIVATE KEY-----";
@@ -131,6 +136,8 @@ public record NatsConnectionSettings(String url, String caFile, String clientCer
     public Options.Builder configure(Options.Builder builder) {
         validate();
         builder.maxControlLine(MAX_CONTROL_LINE);
+        // Reconnect forever: a server restart or a long outage ends with the client connected again.
+        builder.maxReconnects(-1).reconnectWait(RECONNECT_WAIT);
         if (!inboxPrefix.isEmpty()) {
             builder.inboxPrefix(inboxPrefix);
         }
@@ -139,7 +146,9 @@ public record NatsConnectionSettings(String url, String caFile, String clientCer
         }
         if (!credsFile.isEmpty()) {
             requireReadable(ENV_CREDS_FILE, credsFile);
-            builder.credentialPath(credsFile);
+            // The handler reads the creds file on every connect and reconnect, never once at start, so
+            // a credential the operator re-mints after a revocation is picked up by the next attempt.
+            builder.authHandler(Nats.credentials(credsFile));
         } else if (!user.isEmpty()) {
             builder.userInfo(user, password);
         } else if (!token.isEmpty()) {
