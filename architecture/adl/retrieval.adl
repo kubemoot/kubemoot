@@ -1,0 +1,23 @@
+# Retrieval: the contract is the seam, the store is the installation's, and an embedding follows its model.
+DEFINE COMPONENT retrieval-seam
+DESCRIPTION Retrieval is a declared seam: agents reach it only through the MCP tool contract and the mode an agent declares, and a crew never names a store
+PATHS agent-runtime operator/api/v1alpha1 operator/config/crd/bases operator/internal/controller docs/reference/retrieval-contract.md
+NEVER [retrieval-contract-only] the agent runtime reaches retrieval through anything but the MCP tool contract: it imports no JDBC, PostgreSQL or vector database client and opens no database connection
+NEVER [retrieval-no-crew-store] a CRD a crew writes (RAGSource, MCPGateway, Agent) has a field that names a vector store, its address, its credentials or its collection, unless the field is marked Deprecated and ignored
+NEVER [retrieval-mode-declared] retrieval reaches an agent by any path but spec.ragSources or an enabled <source>_search tool: only the agent environment builder writes the runtime's rag-sources, and only RagClient reads them
+
+DEFINE COMPONENT retrieval-store
+DESCRIPTION The vector store is the installation's one PostgreSQL with pgvector, and only Kubemoot's own pods and operator may open its port
+PATHS operator/chart/kubemoot-operator/templates operator/chart/kubemoot-operator/values.yaml operator/internal/vectorstore
+NEVER [retrieval-store-pgvector-only] a dependency file or an import names a vector database other than pgvector: qdrant, milvus, chroma or weaviate
+NEVER [retrieval-store-kubemoot-only] a rendered policy of the chart opens the vector store's PostgreSQL port to anything but pods labelled kubemoot.ai/vector-store-client, the Kubemoot operator, CloudNativePG's operator and the store's own instances
+
+DEFINE COMPONENT retrieval-engines
+DESCRIPTION Every retrieval engine Kubemoot ships passes the conformance suite, which takes an endpoint
+PATHS query-service-go/conformance query-service-go/internal/api query-service .github/workflows/ci-retrieval-conformance.yaml
+ASSERT [retrieval-engines-conform] the conformance suite runs in CI against every retrieval engine this repository ships, the Go and the Python query service, through one endpoint-taking test, and the Go engine also runs it in process
+
+DEFINE COMPONENT retrieval-embeddings
+DESCRIPTION An index is rebuilt when its embedding model changes in a way that would break retrieval: by identity and by a fingerprint compared by similarity, never by a hash
+PATHS operator/internal/fingerprint operator/internal/controller
+ASSERT [embeddings-follow-model] an index is rebuilt when its embedding model, server, identity or fingerprint changes: the producer comparison covers all four, the fingerprint is compared by cosine similarity against a tolerance and never by a hash, and the tests for identity change, fingerprint change, tolerance and probe disagreement are kept

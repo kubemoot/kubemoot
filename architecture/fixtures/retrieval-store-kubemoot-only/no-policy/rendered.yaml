@@ -1,0 +1,11 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: something-else
+spec:
+  podSelector:
+    matchLabels:
+      app: other
+  ingress:
+    - ports:
+        - port: 5432

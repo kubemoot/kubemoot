@@ -1,0 +1,12 @@
+name: CI Retrieval Conformance
+on:
+  pull_request:
+    paths:
+      - 'query-service-go/**'
+jobs:
+  conformance:
+    runs-on: ubuntu-latest
+    steps:
+      - run: go test -count=1 -run TestEndpoint ./conformance
+        env:
+          KUBEMOOT_CONFORMANCE_ENDPOINT: http://127.0.0.1:8101/sources/conformance/mcp

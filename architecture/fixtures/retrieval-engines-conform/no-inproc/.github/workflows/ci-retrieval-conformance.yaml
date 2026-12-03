@@ -1,0 +1,115 @@
+name: CI Retrieval Conformance
+
+# Holds every retrieval engine this repository ships to the retrieval contract
+# (docs/reference/retrieval-contract.md): the Go query service and the Python one, against the same
+# PostgreSQL with pgvector and the same deterministic embeddings, with the suite in
+# query-service-go/conformance. An engine you run for RAGSource spec.engine.external is held to the
+# same suite by pointing KUBEMOOT_CONFORMANCE_ENDPOINT at it.
+on:
+  workflow_call:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'query-service-go/**'
+      - 'query-service/**'
+      - 'docs/reference/retrieval-contract.md'
+      - '.github/workflows/ci-retrieval-conformance.yaml'
+  workflow_dispatch:
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+permissions:
+  contents: read
+
+jobs:
+  conformance:
+    name: retrieval-conformance
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17@sha256:b513c48566e4777cd3370451400000c78eda6a08131d68f4c31d4a76f27bd8fd
+        env:
+          POSTGRES_PASSWORD: ci-only-password
+          POSTGRES_DB: vectors
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      KUBEMOOT_TEST_DATABASE_URL: postgres://postgres:ci-only-password@127.0.0.1:5432/vectors
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: query-service-go/go.mod
+          cache-dependency-path: query-service-go/go.sum
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.14'
+
+      - name: Install the Python query service's dependencies
+        working-directory: query-service
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --require-hashes -r requirements.txt
+
+      - name: Build the fixture and the Go query service
+        working-directory: query-service-go
+        run: |
+          go build -o "$RUNNER_TEMP/qs-fixture" ./cmd/qs-conformance-fixture
+          go build -o "$RUNNER_TEMP/qs-go" .
+
+      - name: Load the corpus and serve its embeddings
+        run: |
+          "$RUNNER_TEMP/qs-fixture" -listen 127.0.0.1:9100 > "$RUNNER_TEMP/fixture.log" 2>&1 &
+          for _ in $(seq 1 30); do grep -q loaded "$RUNNER_TEMP/fixture.log" && exit 0; sleep 1; done
+          cat "$RUNNER_TEMP/fixture.log"; exit 1
+
+      - name: Start the Go query service
+        run: |
+          cat > "$RUNNER_TEMP/registry.json" <<'JSON'
+          {"sources":[{"name":"conformance","namespace":"ci","vectorStore":{"endpoint":"127.0.0.1:5432/vectors","collection":"conformance","dimensions":4,"sslMode":"disable"},"embedding":{"endpoint":"http://127.0.0.1:9100","model":"keywords"}}]}
+          JSON
+          KUBEMOOT_REGISTRY_FILE="$RUNNER_TEMP/registry.json" KUBEMOOT_DB_USER=postgres KUBEMOOT_DB_PASSWORD=ci-only-password \
+            KUBEMOOT_QUERY_PORT=8101 "$RUNNER_TEMP/qs-go" > "$RUNNER_TEMP/go.log" 2>&1 &
+
+      - name: Start the Python query service
+        working-directory: query-service
+        run: |
+          KUBEMOOT_RAGSOURCE_NAME=conformance KUBEMOOT_DB_HOST=127.0.0.1 KUBEMOOT_DB_PORT=5432 KUBEMOOT_DB_NAME=vectors \
+            KUBEMOOT_DB_USER=postgres KUBEMOOT_DB_PASSWORD=ci-only-password KUBEMOOT_DB_SSLMODE=disable \
+            KUBEMOOT_VECTORSTORE_COLLECTION=conformance KUBEMOOT_VECTORSTORE_DIMENSIONS=4 \
+            KUBEMOOT_EMBEDDING_ENDPOINT=http://127.0.0.1:9100 KUBEMOOT_EMBEDDING_MODEL=keywords KUBEMOOT_EMBEDDING_TYPE=openai \
+            KUBEMOOT_QUERY_PORT=8102 KUBEMOOT_QUERY_HOST=127.0.0.1 "$RUNNER_TEMP/venv/bin/python" query-service.py > "$RUNNER_TEMP/py.log" 2>&1 &
+
+      - name: Wait for both engines
+        run: |
+          for port in 8101 8102; do
+            for _ in $(seq 1 60); do curl -fs "http://127.0.0.1:${port}/health" > /dev/null && break; sleep 1; done
+            curl -fs "http://127.0.0.1:${port}/health" > /dev/null || { cat "$RUNNER_TEMP/go.log" "$RUNNER_TEMP/py.log"; exit 1; }
+          done
+
+      - name: The Go query service meets the contract
+        working-directory: query-service-go
+        env:
+          KUBEMOOT_CONFORMANCE_ENDPOINT: http://127.0.0.1:8101/sources/conformance/mcp
+          KUBEMOOT_CONFORMANCE_TOOL: conformance_search
+        run: go test -count=1 -run TestEndpoint -v ./conformance
+
+      - name: The Python query service meets the contract
+        working-directory: query-service-go
+        env:
+          KUBEMOOT_CONFORMANCE_ENDPOINT: http://127.0.0.1:8102/mcp
+          KUBEMOOT_CONFORMANCE_TOOL: conformance_search
+        run: go test -count=1 -run TestEndpoint -v ./conformance
