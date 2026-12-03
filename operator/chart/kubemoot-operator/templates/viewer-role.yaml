@@ -35,5 +35,6 @@ rules:
       - notificationsinks
       - promptmodules
       - ragsources
+      - rerankmodels
       - skills
     verbs: ["get", "list", "watch"]
