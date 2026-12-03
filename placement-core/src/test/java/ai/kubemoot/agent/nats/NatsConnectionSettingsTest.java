@@ -1,11 +1,13 @@
 package ai.kubemoot.agent.nats;
 
+import io.nats.client.NKey;
 import io.nats.client.Options;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.SecureRandom;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -134,5 +136,34 @@ class NatsConnectionSettingsTest {
         var s = of(Map.of("NATS_CLIENT_CERT_FILE", cert.toString(), "NATS_CLIENT_KEY_FILE", key.toString()));
         var e = assertThrows(IllegalArgumentException.class, () -> s.configure(builder()));
         assertTrue(e.getMessage().contains("unusable"), e.getMessage());
+    }
+
+    @Test
+    void theClientReconnectsForever() {
+        Options options = of(Map.of()).configure(builder()).build();
+        assertEquals(-1, options.getMaxReconnect());
+        assertEquals(NatsConnectionSettings.RECONNECT_WAIT, options.getReconnectWait());
+    }
+
+    private static String creds(String jwt, NKey key) {
+        return "-----BEGIN NATS USER JWT-----\n" + jwt + "\n------END NATS USER JWT------\n\n"
+                + "-----BEGIN USER NKEY SEED-----\n" + new String(key.getSeed())
+                + "\n------END USER NKEY SEED------\n";
+    }
+
+    @Test
+    void theCredsFileIsReadAgainOnEveryConnect(@TempDir Path dir) throws Exception {
+        NKey first = NKey.createUser(new SecureRandom());
+        NKey second = NKey.createUser(new SecureRandom());
+        Path file = Files.writeString(dir.resolve("door.creds"), creds("jwt-one", first));
+        Options options = of(Map.of("NATS_CREDS_FILE", file.toString())).configure(builder()).build();
+        var handler = options.getAuthHandler();
+        assertEquals("jwt-one", new String(handler.getJWT()));
+        assertEquals(new String(first.getPublicKey()), new String(handler.getID()));
+
+        // The operator re-mints a revoked credential into the same file.
+        Files.writeString(file, creds("jwt-two", second));
+        assertEquals("jwt-two", new String(handler.getJWT()), "the next attempt must read the new credential");
+        assertEquals(new String(second.getPublicKey()), new String(handler.getID()));
     }
 }

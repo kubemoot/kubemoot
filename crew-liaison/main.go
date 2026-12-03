@@ -72,6 +72,7 @@ func main() {
 		os.Exit(1)
 	}
 	defer state.Close()
+	svc.WithReady(state.Connected)
 
 	acct, err := buildAccounts(os.Getenv, state, k8s, log.WithName("accounts"))
 	if err != nil {

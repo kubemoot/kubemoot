@@ -1,0 +1,130 @@
+/*
+Copyright 2026.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+*/
+
+package controller
+
+import (
+	"context"
+	"fmt"
+	"strings"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/client-go/tools/events"
+	"sigs.k8s.io/controller-runtime/pkg/reconcile"
+
+	aiv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
+)
+
+// A Moot's deletion never waits on its own store: a crew retiring while its Moot or namespace is going
+// does not promote its facts, and a crew of a live Moot whose store is down keeps retrying.
+var _ = Describe("Crew deletion while its Moot is going", func() {
+	ctx := context.Background()
+	const crewName = "retiring"
+
+	// scene makes a namespace with a crew that has its finalizer and a Moot that owns the namespace
+	// (when withMoot), and returns the reconciler whose store fails every promotion.
+	scene := func(ns string, withMoot bool) (*CrewReconciler, *fakeRetirement, *events.FakeRecorder) {
+		Expect(k8sClient.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: ns}})).To(Succeed())
+		if withMoot {
+			moot := &aiv1alpha1.Moot{ObjectMeta: metav1.ObjectMeta{Name: ns, Finalizers: []string{"test/hold"}}}
+			Expect(k8sClient.Create(ctx, moot)).To(Succeed())
+			moot.Status.Namespace = ns
+			Expect(k8sClient.Status().Update(ctx, moot)).To(Succeed())
+			DeferCleanup(func() {
+				held := &aiv1alpha1.Moot{}
+				if k8sClient.Get(ctx, types.NamespacedName{Name: ns}, held) == nil {
+					held.Finalizers = nil
+					Expect(k8sClient.Update(ctx, held)).To(Succeed())
+				}
+			})
+		}
+		Expect(k8sClient.Create(ctx, &aiv1alpha1.Crew{ObjectMeta: metav1.ObjectMeta{Name: crewName, Namespace: ns},
+			Spec: aiv1alpha1.CrewSpec{Description: "retiring"}})).To(Succeed())
+		store := &fakeRetirement{namespace: ns, promoteErr: fmt.Errorf("store unavailable")}
+		rec := events.NewFakeRecorder(8)
+		r := &CrewReconciler{Client: k8sClient, Scheme: k8sClient.Scheme(), ConfigCache: NewConfigCache(),
+			MemoryStore: fixedStore[CrewRetirement](store), Recorder: rec}
+		key := types.NamespacedName{Name: crewName, Namespace: ns}
+		_, err := r.Reconcile(ctx, reconcile.Request{NamespacedName: key}) // adds the finalizer
+		Expect(err).NotTo(HaveOccurred())
+		return r, store, rec
+	}
+	retire := func(r *CrewReconciler, ns string) reconcile.Result {
+		crew := &aiv1alpha1.Crew{}
+		key := types.NamespacedName{Name: crewName, Namespace: ns}
+		Expect(k8sClient.Get(ctx, key, crew)).To(Succeed())
+		Expect(k8sClient.Delete(ctx, crew)).To(Succeed())
+		res, err := r.Reconcile(ctx, reconcile.Request{NamespacedName: key})
+		Expect(err).NotTo(HaveOccurred())
+		return res
+	}
+	crewGone := func(ns string) bool {
+		err := k8sClient.Get(ctx, types.NamespacedName{Name: crewName, Namespace: ns}, &aiv1alpha1.Crew{})
+		return errors.IsNotFound(err)
+	}
+	sawEvent := func(rec *events.FakeRecorder, reason string) bool {
+		for {
+			select {
+			case e := <-rec.Events:
+				if strings.Contains(e, reason) {
+					return true
+				}
+			default:
+				return false
+			}
+		}
+	}
+
+	It("keeps retrying while the Moot is live and its store is unavailable", func() {
+		const ns = "ending-live"
+		r, store, rec := scene(ns, true)
+		res := retire(r, ns)
+		Expect(res.RequeueAfter).To(BeNumerically(">", 0))
+		Expect(crewGone(ns)).To(BeFalse(), "a live Moot's store coming back is worth the wait")
+		Expect(store.calls).To(ContainElement("promote " + crewName))
+		Expect(sawEvent(rec, "MemoryPromotionFailed")).To(BeTrue())
+	})
+
+	It("skips promotion and finishes when the Moot has a deletion timestamp", func() {
+		const ns = "ending-moot-deleting"
+		r, store, rec := scene(ns, true)
+		moot := &aiv1alpha1.Moot{}
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Name: ns}, moot)).To(Succeed())
+		Expect(k8sClient.Delete(ctx, moot)).To(Succeed()) // held by its finalizer: deleting
+		retire(r, ns)
+		Expect(crewGone(ns)).To(BeTrue())
+		Expect(store.calls).To(BeEmpty(), "a store that goes with its Moot is never asked")
+		Expect(sawEvent(rec, "MemoryPromotionSkipped")).To(BeTrue(), "the skip is said in an event")
+	})
+
+	It("skips promotion and finishes when the namespace is terminating", func() {
+		const ns = "ending-ns-terminating"
+		r, store, rec := scene(ns, true)
+		Expect(k8sClient.Delete(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: ns}})).To(Succeed())
+		retire(r, ns)
+		Expect(crewGone(ns)).To(BeTrue())
+		Expect(store.calls).To(BeEmpty())
+		Expect(sawEvent(rec, "MemoryPromotionSkipped")).To(BeTrue())
+	})
+
+	It("skips promotion and finishes when the Moot no longer exists", func() {
+		const ns = "ending-moot-gone"
+		r, store, rec := scene(ns, false)
+		retire(r, ns)
+		Expect(crewGone(ns)).To(BeTrue())
+		Expect(store.calls).To(BeEmpty())
+		Expect(sawEvent(rec, "MemoryPromotionSkipped")).To(BeTrue())
+	})
+})

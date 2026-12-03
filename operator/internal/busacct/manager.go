@@ -448,6 +448,14 @@ func (m *Manager) DeleteNamespace(ctx context.Context, namespace string) error {
 	if err != nil {
 		return err
 	}
+	// The server keeps a deleted account loaded with its storage cap until it restarts: release the cap
+	// first, so the next account is not refused as not fitting the file store.
+	if err = auth.ReleaseStorage(nc, 10*time.Second, seed, namespace); err != nil {
+		return err
+	}
+	// The server now holds the account without storage, revocations or exports: if the delete below
+	// fails, the next reconcile must push the full certificate again, not skip it as already pushed.
+	delete(m.pushed, namespace)
 	if err = auth.Delete(nc, 10*time.Second, pub); err != nil {
 		return err
 	}

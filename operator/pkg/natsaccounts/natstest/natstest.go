@@ -36,7 +36,11 @@ type Server struct {
 }
 
 // Start trusts a new operator, starts the server and stops it when the test ends.
-func Start(tb testing.TB) *Server {
+func Start(tb testing.TB) *Server { return StartWithStore(tb, 0) }
+
+// StartWithStore is Start with the server's file store capped at maxFileStore bytes (zero leaves the
+// server's default), so a test can fill it with account caps.
+func StartWithStore(tb testing.TB, maxFileStore int64) *Server {
 	tb.Helper()
 	trust, err := natsaccounts.NewTrust()
 	if err != nil {
@@ -47,8 +51,9 @@ func Start(tb testing.TB) *Server {
 		tb.Fatal(err)
 	}
 	dir := tb.TempDir()
-	conf := fmt.Sprintf("host: 127.0.0.1\nport: -1\nserver_name: test\nlogfile: %q\njetstream: {store_dir: %q}\n%s",
-		filepath.Join(dir, "server.log"), filepath.Join(dir, "js"), auth.Bundle().Config(filepath.Join(dir, "resolver")))
+	conf := fmt.Sprintf("host: 127.0.0.1\nport: -1\nserver_name: test\nlogfile: %q\njetstream: {store_dir: %q%s}\n%s",
+		filepath.Join(dir, "server.log"), filepath.Join(dir, "js"), storeCap(maxFileStore),
+		auth.Bundle().Config(filepath.Join(dir, "resolver")))
 	confFile := filepath.Join(dir, "nats.conf")
 	if err = os.WriteFile(confFile, []byte(conf), 0o600); err != nil {
 		tb.Fatal(err)
@@ -123,3 +128,10 @@ func logViolations(tb testing.TB, path string) {
 
 // Trust is the seeds the server was started with, for tests that load them the way the operator does.
 func (s *Server) Trust() natsaccounts.Trust { return s.trust }
+
+func storeCap(maxFileStore int64) string {
+	if maxFileStore <= 0 {
+		return ""
+	}
+	return fmt.Sprintf(", max_file_store: %d", maxFileStore)
+}
