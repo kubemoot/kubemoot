@@ -50,12 +50,19 @@ func (f fakeVectorStores) Ensure(context.Context, string) error { return f.err }
 type recordingAdmin struct {
 	logins  []vectorstore.Login
 	tenants []vectorstore.Tenant
+	dropped []vectorstore.Tenant
 	err     error
+	dropErr error
 }
 
 func (a *recordingAdmin) Ensure(_ context.Context, l vectorstore.Login, t vectorstore.Tenant) error {
 	a.logins, a.tenants = append(a.logins, l), append(a.tenants, t)
 	return a.err
+}
+
+func (a *recordingAdmin) Drop(_ context.Context, l vectorstore.Login, t vectorstore.Tenant) error {
+	a.dropped = append(a.dropped, t)
+	return a.dropErr
 }
 
 func vsConfig(endpoint string) *ConfigCache {

@@ -1269,8 +1269,11 @@ func (r *RAGSourceReconciler) handleDeletion(ctx context.Context, ragSource *kub
 		}
 	}
 
-	// Note: We don't delete vectors from the vector store
-	// That's the responsibility of the admin
+	// The last RAGSource of a namespace takes the namespace's schema in the vector store with it;
+	// its tables stay while another RAGSource of the namespace lives.
+	if err := releaseVectorStore(ctx, r.Client, ragSource.Namespace); err != nil {
+		return ctrl.Result{}, err
+	}
 
 	// Remove finalizer
 	if err := removeFinalizer(ctx, r.Client, ragSource, ragSourceFinalizer); err != nil {

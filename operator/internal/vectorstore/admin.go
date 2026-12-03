@@ -56,6 +56,9 @@ type Tenant struct {
 // schema.
 type Admin interface {
 	Ensure(ctx context.Context, login Login, tenant Tenant) error
+	// Drop removes the tenant's schema with everything in it, and its role. A tenant that is
+	// already gone is not an error.
+	Drop(ctx context.Context, login Login, tenant Tenant) error
 }
 
 // PGAdmin provisions through a PostgreSQL connection made as the administrator.
@@ -70,8 +73,12 @@ const (
 	sqlCreateRole = "SELECT format('CREATE ROLE %I " + roleFlags + " PASSWORD %L', $1::text, $2::text)"
 	sqlAlterRole  = "SELECT format('ALTER ROLE %I " + roleFlags + " PASSWORD %L', $1::text, $2::text)"
 	sqlDropSchema = "SELECT format('DROP SCHEMA IF EXISTS %I CASCADE', $1::text)"
-	sqlSchema     = "SELECT format('CREATE SCHEMA IF NOT EXISTS %I AUTHORIZATION %I', $1::text, $2::text)"
-	sqlLock       = "SELECT pg_advisory_xact_lock(hashtext($1))"
+	// The role holds grants on the public schema, which keep it from being dropped until its
+	// privileges and anything it owns are gone.
+	sqlDropOwned = "SELECT format('DROP OWNED BY %I', $1::text)"
+	sqlDropRole  = "SELECT format('DROP ROLE IF EXISTS %I', $1::text)"
+	sqlSchema    = "SELECT format('CREATE SCHEMA IF NOT EXISTS %I AUTHORIZATION %I', $1::text, $2::text)"
+	sqlLock      = "SELECT pg_advisory_xact_lock(hashtext($1))"
 	// The role gets its schema and the use of public (the vector type lives there), never the
 	// right to create in public, which every namespace's role would then share.
 	sqlNoPublicCreate = "REVOKE CREATE ON SCHEMA public FROM PUBLIC"
@@ -96,6 +103,43 @@ func (PGAdmin) Ensure(ctx context.Context, login Login, t Tenant) error {
 		return err
 	}
 	return tx.Commit(ctx)
+}
+
+// Drop removes the schema and the role of a tenant, in one transaction.
+func (PGAdmin) Drop(ctx context.Context, login Login, t Tenant) error {
+	conn, err := pgx.Connect(ctx, login.url())
+	if err != nil {
+		return fmt.Errorf("connect to the vector store as its administrator: %w", err)
+	}
+	defer func() { _ = conn.Close(ctx) }()
+	tx, err := conn.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, sqlLock, t.Schema); err != nil {
+		return err
+	}
+	if err := execFormatted(ctx, tx, sqlDropSchema, t.Schema); err != nil {
+		return fmt.Errorf("drop schema %s: %w", t.Schema, err)
+	}
+	if err := dropRole(ctx, tx, t.Role); err != nil {
+		return fmt.Errorf("drop role %s: %w", t.Role, err)
+	}
+	return tx.Commit(ctx)
+}
+
+// dropRole drops the role's privileges and objects, then the role. A role that does not
+// exist has nothing to drop.
+func dropRole(ctx context.Context, tx pgx.Tx, role string) error {
+	var exists bool
+	if err := tx.QueryRow(ctx, sqlRoleExists, role).Scan(&exists); err != nil || !exists {
+		return err
+	}
+	if err := execFormatted(ctx, tx, sqlDropOwned, role); err != nil {
+		return err
+	}
+	return execFormatted(ctx, tx, sqlDropRole, role)
 }
 
 // ensureTenant runs the provisioning statements in one transaction, serialized per

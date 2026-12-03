@@ -1,0 +1,180 @@
+/*
+Copyright 2026.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package controller
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
+	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+
+	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
+)
+
+func ragIn(ns, name string, deleting bool) *kubemootv1alpha1.RAGSource {
+	rs := &kubemootv1alpha1.RAGSource{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns}}
+	if deleting {
+		now := metav1.NewTime(time.Now())
+		rs.DeletionTimestamp = &now
+		rs.Finalizers = []string{ragSourceFinalizer}
+	}
+	return rs
+}
+
+func storeSecretExists(t *testing.T, c client.Client) bool {
+	t.Helper()
+	err := c.Get(context.Background(), types.NamespacedName{Namespace: vsTestNS, Name: vectorStoreSecretName}, &corev1.Secret{})
+	if err != nil && !apierrors.IsNotFound(err) {
+		t.Fatal(err)
+	}
+	return err == nil
+}
+
+func cleanupClient(t *testing.T, objs ...client.Object) client.Client {
+	t.Helper()
+	return fake.NewClientBuilder().WithScheme(rbacTestClient(t).Scheme()).WithObjects(objs...).Build()
+}
+
+func TestTheSecretGoesOnlyWhenNoLiveRAGSourceIsLeftInTheNamespace(t *testing.T) {
+	cases := map[string]struct {
+		sources []client.Object
+		gone    bool
+	}{
+		"another RAGSource lives":          {[]client.Object{ragIn(vsTestNS, "a", true), ragIn(vsTestNS, "b", false)}, false},
+		"the rest are being deleted":       {[]client.Object{ragIn(vsTestNS, "a", true), ragIn(vsTestNS, "b", true)}, true},
+		"none is left":                     {nil, true},
+		"a RAGSource of another namespace": {[]client.Object{ragIn("other", "a", false)}, true},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			objs := append([]client.Object{&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: vectorStoreSecretName, Namespace: vsTestNS}}}, c.sources...)
+			cl := cleanupClient(t, objs...)
+			if err := releaseVectorStore(context.Background(), cl, vsTestNS); err != nil {
+				t.Fatal(err)
+			}
+			if storeSecretExists(t, cl) == c.gone {
+				t.Errorf("Secret present = %v, want gone = %v", !c.gone, c.gone)
+			}
+		})
+	}
+}
+
+func TestReleasingAnAlreadyGoneSecretIsNotAnError(t *testing.T) {
+	if err := releaseVectorStore(context.Background(), cleanupClient(t), vsTestNS); err != nil {
+		t.Errorf("got %v, want nil", err)
+	}
+}
+
+func deletingStoreSecret() *corev1.Secret {
+	now := metav1.NewTime(time.Now())
+	return &corev1.Secret{ObjectMeta: metav1.ObjectMeta{
+		Name: vectorStoreSecretName, Namespace: vsTestNS, DeletionTimestamp: &now, Finalizers: []string{vectorStoreFinalizer},
+		Labels: map[string]string{labelComponent: componentVectorStore},
+	}}
+}
+
+func cleanupReconciler(t *testing.T, endpoint string, objs ...client.Object) (*VectorStoreCleanupReconciler, *recordingAdmin, client.Client) {
+	t.Helper()
+	stores, admin, c := newStores(t, endpoint, append([]client.Object{vsAdminSecret()}, objs...)...)
+	return &VectorStoreCleanupReconciler{Client: c, Stores: stores}, admin, c
+}
+
+func reconcileStoreSecret(r *VectorStoreCleanupReconciler) (ctrl.Result, error) {
+	return r.Reconcile(context.Background(), ctrl.Request{NamespacedName: types.NamespacedName{Namespace: vsTestNS, Name: vectorStoreSecretName}})
+}
+
+func TestADeletedSecretDropsTheNamespaceSchemaAndRoleThenLetsGo(t *testing.T) {
+	r, admin, c := cleanupReconciler(t, vsTestEndpnt, deletingStoreSecret())
+
+	if _, err := reconcileStoreSecret(r); err != nil {
+		t.Fatal(err)
+	}
+
+	if len(admin.dropped) != 1 || admin.dropped[0].Schema != vsSchemaA || admin.dropped[0].Role != vsSchemaA {
+		t.Fatalf("dropped = %+v, want schema and role %s", admin.dropped, vsSchemaA)
+	}
+	if storeSecretExists(t, c) {
+		t.Error("the Secret is still held after its schema was dropped")
+	}
+}
+
+func TestTheNamespaceWaitsWhileTheDatabaseCannotBeReached(t *testing.T) {
+	r, admin, c := cleanupReconciler(t, vsTestEndpnt, deletingStoreSecret())
+	admin.dropErr = errors.New("connection refused")
+
+	res, err := reconcileStoreSecret(r)
+
+	if err != nil || res.RequeueAfter != retryAfterStoreCleanupFailure {
+		t.Errorf("result %+v, %v; want a retry later", res, err)
+	}
+	if !storeSecretExists(t, c) {
+		t.Error("the Secret was released although its schema is still there")
+	}
+}
+
+func TestWithoutAStoreSettingTheSecretIsReleasedWithoutADrop(t *testing.T) {
+	r, admin, c := cleanupReconciler(t, "", deletingStoreSecret())
+
+	if _, err := reconcileStoreSecret(r); err != nil {
+		t.Fatal(err)
+	}
+	if len(admin.dropped) != 0 || storeSecretExists(t, c) {
+		t.Errorf("dropped %d, Secret present %v; want no drop and the Secret released", len(admin.dropped), storeSecretExists(t, c))
+	}
+}
+
+func TestALiveSecretIsLeftAlone(t *testing.T) {
+	live := deletingStoreSecret()
+	live.DeletionTimestamp = nil
+	r, admin, c := cleanupReconciler(t, vsTestEndpnt, live)
+
+	if _, err := reconcileStoreSecret(r); err != nil {
+		t.Fatal(err)
+	}
+	if len(admin.dropped) != 0 || !storeSecretExists(t, c) {
+		t.Error("a Secret that is not being deleted was dropped or released")
+	}
+}
+
+func TestANamespaceWhoseStoreIsBeingRemovedWaitsInsteadOfUsingIt(t *testing.T) {
+	v, admin, _ := newStores(t, vsTestEndpnt, vsAdminSecret(), deletingStoreSecret())
+
+	err := v.Ensure(context.Background(), vsTestNS)
+
+	if err == nil || !strings.Contains(err.Error(), "being removed") || len(admin.tenants) != 0 {
+		t.Errorf("got %v after %d provisionings, want a wait", err, len(admin.tenants))
+	}
+}
+
+func TestANewSecretHoldsTheCleanupFinalizer(t *testing.T) {
+	v, _, c := newStores(t, vsTestEndpnt, vsAdminSecret())
+	if err := v.Ensure(context.Background(), vsTestNS); err != nil {
+		t.Fatal(err)
+	}
+	if f := storeSecretOf(t, c, vsTestNS).Finalizers; len(f) != 1 || f[0] != vectorStoreFinalizer {
+		t.Errorf("finalizers = %v, want %s", f, vectorStoreFinalizer)
+	}
+}
