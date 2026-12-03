@@ -189,13 +189,12 @@ Genuine failures still hold a wait: a reconcile error or an invalid spec leaves 
 
 ## Namespace lifecycle
 
-Deleting a Crew leaves its namespace alone by default. A Crew that carries the annotation
-`kubemoot.ai/manage-namespace: "true"` asks the operator to delete the namespace with it,
-and the operator does so only when the namespace itself opts in with the label
-`kubemoot.ai/managed-namespace: "true"`. Someone with rights on the `Namespace` object sets
-that label; a namespaced Crew author cannot, and the operator never writes it. The operator
-never deletes `kube-system`, `default`, `kube-public`, `kube-node-lease`, or its own
-namespace, whatever the annotation and labels say.
+Deleting a Crew never deletes its namespace, and a Crew cannot ask for it: the annotation
+`kubemoot.ai/manage-namespace` and the label `kubemoot.ai/managed-namespace` mean nothing.
+A namespace's lifecycle belongs to its [Moot](../moot/#the-namespace): the operator deletes a
+namespace only when its Moot is deleted, and only one the Moot created or was explicitly told to
+adopt. The operator never deletes `kube-system`, `default`, `kube-public`, `kube-node-lease`,
+or its own namespace.
 
 ## What deleting a Crew removes
 

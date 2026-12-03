@@ -76,9 +76,8 @@ the feature on, the operator keeps it equal to the set of namespaces that hold a
   belongs to another tool, such as Helm, is not touched.
 - The system namespaces and the operator's own namespace are never labeled.
 
-With the feature off the operator labels a namespace only for a `Crew` that asks for
-namespace management (`kubemoot.ai/manage-namespace`). The label is bookkeeping: it is never
-consent to delete a namespace.
+With the feature off the operator labels no namespace. The label is bookkeeping: it is never
+consent to delete a namespace, which only a Moot does.
 
 The operator's own namespace is not covered by the generated default-deny. Tool servers
 there are protected one by one by their `km-mcp-<name>-ingress` policy.

@@ -27,7 +27,7 @@ Every crew has a Moot. A crew manifest never names its Moot, as a Kubernetes man
 
 **No takeover.** A pattern that resolves to an existing namespace the Moot did not create is reported (`NamespaceAvailable=False`) and nothing is taken, unless the Moot sets `spec.adoptNamespace: true`. The namespace of another Moot is never taken.
 
-**Otherwise the operator makes the Moot.** When a crew appears in a namespace no Moot owns, the operator creates a Moot named after the namespace (pattern `*`) that adopts it, with secure defaults, like Kubernetes' `default` namespace: identity required, no anonymous callers, nothing kept about people, its own NATS account and its own store. It carries the label `kubemoot.ai/made-by: operator`, and the crew's `Moot` condition says so. The operator only fills the gap: it never changes or replaces a Moot that exists, declared or made. To set the rules yourself, declare a Moot for the namespace before the first crew, or over the one the operator made.
+**Otherwise the operator makes the Moot.** When a crew appears in a namespace no Moot owns, the operator creates a Moot named after the namespace (pattern `*`) that uses it, with secure defaults, like Kubernetes' `default` namespace: identity required, no anonymous callers, nothing kept about people, its own NATS account and its own store. It carries the label `kubemoot.ai/made-by: operator`, and the crew's `Moot` condition says so. The operator only fills the gap: it never changes or replaces a Moot that exists, declared or made. To set the rules yourself, declare a Moot for the namespace before the first crew, or over the one the operator made.
 
 ```yaml
 apiVersion: kubemoot.ai/v1alpha1
@@ -50,7 +50,7 @@ Its spec has the sections below. They are declared, validated and documented, an
 
 | Field or section | Holds |
 |---------|-------|
-| `namespacePattern`, `adoptNamespace` | The namespace the Moot owns, and whether it may take one that exists |
+| `namespacePattern`, `adoptNamespace` | The namespace the Moot owns, and whether it may take one that exists and delete it with the Moot |
 | `door` | Who may ask: the sign-in and asker rules, in the form a crew declares them today |
 | `memory` | Which scopes the namespace remembers, the opt-in for facts about people, and retention |
 | `store` | Where durable state lives |
@@ -62,7 +62,7 @@ As each section is wired, the setting moves from the crew to the Moot and the cr
 
 ## Deleting a Moot
 
-Deleting a project is RBAC on its Moot: whoever may `delete` the Moot deletes the project, and the operator carries it out in a finalizer, `kubemoot.ai/moot-finalizer`. It deletes the namespace's crews first (a crew that retires still moves what it learned to the Moot's memory through the store), then takes the door and the store down, deletes the Moot's data outside the namespace (every stream, bucket and object store of its NATS account, then the account), and last deletes the namespace, only if both ownership labels (`app.kubernetes.io/managed-by: kubemoot` and `kubemoot.ai/moot: <name>`) are on it. A namespace the Moot did not create or adopt is never deleted, and neither is a system namespace or the operator's own. The store's data goes with the Moot: there is no retain option, so export what you want to keep first. If the operator is not running, the Moot stays until it is.
+Deleting a project is RBAC on its Moot: whoever may `delete` the Moot deletes the project, and the operator carries it out in a finalizer, `kubemoot.ai/moot-finalizer`. It deletes the namespace's crews first (a crew that retires still moves what it learned to the Moot's memory through the store), then takes the door and the store down, deletes the Moot's data outside the namespace (every stream, bucket and object store of its NATS account, then the account), and last deletes the namespace, only if both ownership labels (`app.kubernetes.io/managed-by: kubemoot` and `kubemoot.ai/moot: <name>`) are on it. A namespace the Moot did not create or adopt on purpose is never deleted (the namespace a default Moot uses stays, labelled for the Moot only), and neither is a system namespace or the operator's own. The store's data goes with the Moot: there is no retain option, so export what you want to keep first. If the operator is not running, the Moot stays until it is.
 
 Kubemoot keeps no data about people by default. Keeping any is the installer's opt-in, and the store's retention applies.
 

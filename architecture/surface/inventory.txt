@@ -2189,10 +2189,16 @@ crd-field	Moot.spec.memory.retention.other.window
 crd-field	Moot.spec.memory.retention.purgeUnused
 crd-field	Moot.spec.memory.retention.schedule
 crd-field	Moot.spec.memory.scopes
+crd-field	Moot.spec.namespaceMetadata
+crd-field	Moot.spec.namespaceMetadata.annotations
+crd-field	Moot.spec.namespaceMetadata.labels
 crd-field	Moot.spec.namespacePattern
 crd-field	Moot.spec.store
 crd-field	Moot.spec.store.backend
 crd-field	Moot.status
+crd-field	Moot.status.appliedNamespaceMetadata
+crd-field	Moot.status.appliedNamespaceMetadata.annotations
+crd-field	Moot.status.appliedNamespaceMetadata.labels
 crd-field	Moot.status.bus
 crd-field	Moot.status.bus.account
 crd-field	Moot.status.bus.storageCap
