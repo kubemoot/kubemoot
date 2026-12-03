@@ -445,14 +445,14 @@ expect "(f) a question with no token is accepted only because the Moot sets allo
 condition_of() { # NAMESPACE KIND NAME TYPE FIELD: one field of a condition
   kubectl -n "$1" get "$2" "$3" -o jsonpath="{.status.conditions[?(@.type==\"$4\")].$5}"
 }
-reported() { [ -n "$(condition_of "$ANON_NS" moot moot Authentication reason)" ] && [ -n "$(condition_of "$NOMOOT_NS" crew "$DEFAULT_CREW" Moot reason)" ]; }
+reported() { [ -n "$(condition_of "$ANON_NS" moot "$ANON_NS" Authentication reason)" ] && [ -n "$(condition_of "$NOMOOT_NS" crew "$DEFAULT_CREW" Moot reason)" ]; }
 wait_until "the conditions" 60 reported
 expect "(f) the Moot with allowAnonymous reports anonymous" "False Anonymous" \
-  "$(condition_of "$ANON_NS" moot moot Authentication status) $(condition_of "$ANON_NS" moot moot Authentication reason)"
+  "$(condition_of "$ANON_NS" moot "$ANON_NS" Authentication status) $(condition_of "$ANON_NS" moot "$ANON_NS" Authentication reason)"
 expect "(f) the crew reports the Moot the operator made" "True InMoot" \
   "$(condition_of "$NOMOOT_NS" crew "$DEFAULT_CREW" Moot status) $(condition_of "$NOMOOT_NS" crew "$DEFAULT_CREW" Moot reason)"
 expect "(f) the Moot reports its door address" "http://moot-door.${NS}.svc.cluster.local" \
-  "$(kubectl -n "$NS" get moot moot -o jsonpath='{.status.doorAddress}')"
+  "$(kubectl get moot "$NS" -o jsonpath='{.status.doorAddress}')"
 
 echo
 if [ "$failures" -eq 0 ]; then echo "two-person test: all assertions passed"; else echo "two-person test: $failures failed"; exit 1; fi
