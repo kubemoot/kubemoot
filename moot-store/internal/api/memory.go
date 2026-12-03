@@ -135,8 +135,12 @@ func hitOut(h store.Hit) hitJSON {
 // storedFactOut leaves the sources in the store: a reader gets facts, and a conversation id or a
 // person's hash would be a handle to correlate people across crews.
 func storedFactOut(f store.StoredFact) storedFactJSON {
-	return storedFactJSON{
+	out := storedFactJSON{
 		ID: f.ID, Text: f.Text, Attributes: f.Attributes, Scope: string(f.Scope),
 		CreatedAt: f.CreatedAt, UpdatedAt: f.UpdatedAt, UsedAt: f.UsedAt,
 	}
+	if !f.ExpiresAt.IsZero() {
+		out.ExpiresAt = &f.ExpiresAt
+	}
+	return out
 }

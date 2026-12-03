@@ -180,6 +180,8 @@ type StoredFact struct {
 	CreatedAt  time.Time
 	UpdatedAt  time.Time
 	UsedAt     time.Time
+	// ExpiresAt is when the fact ages out unless it is used or written again; zero when it never does.
+	ExpiresAt time.Time
 }
 
 // ReceiptStatus is the outcome of a memory write.

@@ -27,7 +27,7 @@ type factRec struct {
 
 func (f factRec) stored(sc store.Scope) store.StoredFact {
 	return store.StoredFact{ID: f.ID, Text: f.Text, Attributes: f.Attrs, Scope: sc, Sources: f.Sources,
-		CreatedAt: f.Created, UpdatedAt: f.Updated, UsedAt: f.Used}
+		CreatedAt: f.Created, UpdatedAt: f.Updated, UsedAt: f.Used, ExpiresAt: f.Expires}
 }
 
 func (f factRec) searchText() string { return store.SearchText(f.Text, f.Attrs) }

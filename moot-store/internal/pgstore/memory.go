@@ -3,6 +3,7 @@ package pgstore
 import (
 	"context"
 	"encoding/json"
+	"time"
 
 	pgvector "github.com/pgvector/pgvector-go"
 
@@ -187,7 +188,7 @@ func (s *Store) Export(ctx context.Context, ref store.ScopeRef) ([]store.StoredF
 	out := make([]store.StoredFact, len(rows))
 	for i, r := range rows {
 		out[i] = store.StoredFact{ID: r.id, Text: r.body, Attributes: attrsOf(r.attrs), Scope: ref.Scope,
-			CreatedAt: r.created, UpdatedAt: r.updated, UsedAt: r.use}
+			CreatedAt: r.created, UpdatedAt: r.updated, UsedAt: r.use, ExpiresAt: expiryOf(r.expires)}
 	}
 	store.SortExport(out)
 	return out, nil
@@ -234,4 +235,12 @@ func (s *Store) SetVector(ctx context.Context, handle string, v []float32) error
 		return store.ErrNotFound
 	}
 	return nil
+}
+
+// expiryOf is the time a fact expires, zero when it never does.
+func expiryOf(t *time.Time) time.Time {
+	if t == nil {
+		return time.Time{}
+	}
+	return *t
 }

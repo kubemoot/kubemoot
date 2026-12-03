@@ -85,7 +85,7 @@ ORDER BY score DESC, used_at DESC, id
 LIMIT $5;
 
 -- name: RecallRecent :many
-SELECT id, body, attrs, created_at, updated_at, used_at FROM facts
+SELECT id, body, attrs, created_at, updated_at, used_at, expires_at FROM facts
 WHERE scope = $1 AND scope_ref = $2 AND (expires_at IS NULL OR expires_at > $3)
 ORDER BY used_at DESC, id
 LIMIT $4;

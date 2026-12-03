@@ -21,6 +21,7 @@ type row struct {
 	created, updated, use time.Time
 	score                 float64
 	relevant              bool
+	expires               *time.Time
 }
 
 // Recall returns up to K facts of one scope. Relevant facts come first: those
@@ -87,7 +88,7 @@ func (s *Store) byWords(ctx context.Context, sc dbScope, text string, k int) ([]
 	})
 	out := make([]row, len(rs))
 	for i, r := range rs {
-		out[i] = row{r.ID, r.Body, r.Attrs, r.CreatedAt, r.UpdatedAt, r.UsedAt, r.Score, true}
+		out[i] = row{r.ID, r.Body, r.Attrs, r.CreatedAt, r.UpdatedAt, r.UsedAt, r.Score, true, nil}
 	}
 	return out, err
 }
@@ -98,7 +99,7 @@ func (s *Store) recent(ctx context.Context, sc dbScope, k int) ([]row, error) {
 		Limit: int32(k)})
 	out := make([]row, len(rs))
 	for i, r := range rs {
-		out[i] = row{r.ID, r.Body, r.Attrs, r.CreatedAt, r.UpdatedAt, r.UsedAt, 0, false}
+		out[i] = row{r.ID, r.Body, r.Attrs, r.CreatedAt, r.UpdatedAt, r.UsedAt, 0, false, r.ExpiresAt}
 	}
 	return out, err
 }

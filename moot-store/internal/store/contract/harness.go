@@ -256,6 +256,7 @@ func Run(t *testing.T, f Factory) {
 		{"EraseScopePerson", eraseScopePerson},
 		{"ErasureRulesSharedAndSourcelessFacts", erasureRules},
 		{"ExportByScope", exportByScope},
+		{"ExportCarriesWhenAFactExpires", exportCarriesExpiry},
 		{"ExportHidesExpiredFacts", exportHidesExpired},
 		{"PromoteKeepsTheMootsText", promoteKeepsMootText},
 		{"PromoteReplacesAnExpiredTarget", promoteExpiredTarget},

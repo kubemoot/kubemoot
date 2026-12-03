@@ -823,7 +823,7 @@ func (q *Queries) RecallByWords(ctx context.Context, arg RecallByWordsParams) ([
 }
 
 const recallRecent = `-- name: RecallRecent :many
-SELECT id, body, attrs, created_at, updated_at, used_at FROM facts
+SELECT id, body, attrs, created_at, updated_at, used_at, expires_at FROM facts
 WHERE scope = $1 AND scope_ref = $2 AND (expires_at IS NULL OR expires_at > $3)
 ORDER BY used_at DESC, id
 LIMIT $4
@@ -843,6 +843,7 @@ type RecallRecentRow struct {
 	CreatedAt time.Time
 	UpdatedAt time.Time
 	UsedAt    time.Time
+	ExpiresAt *time.Time
 }
 
 func (q *Queries) RecallRecent(ctx context.Context, arg RecallRecentParams) ([]RecallRecentRow, error) {
@@ -866,6 +867,7 @@ func (q *Queries) RecallRecent(ctx context.Context, arg RecallRecentParams) ([]R
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.UsedAt,
+			&i.ExpiresAt,
 		); err != nil {
 			return nil, err
 		}

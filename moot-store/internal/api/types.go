@@ -32,6 +32,8 @@ type storedFactJSON struct {
 	CreatedAt  time.Time         `json:"createdAt"`
 	UpdatedAt  time.Time         `json:"updatedAt"`
 	UsedAt     time.Time         `json:"usedAt"`
+	// ExpiresAt is when the fact ages out unless it is used again; absent when it never does.
+	ExpiresAt *time.Time `json:"expiresAt,omitempty"`
 }
 
 type hitJSON struct {
