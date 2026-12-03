@@ -66,8 +66,7 @@ before it does anything and prints what is missing and the fix: `kubectl config 
 `--context NAME`, or `--kubeconfig PATH`. A process running in a pod with a service
 account and no kubeconfig context uses the service account as its identity.
 
-These commands also refuse `--nats-url`, because it would write to a server that does not
-check who you are. `memory export` still accepts `--nats-url`.
+Memory commands go through the operator's [memory API](../memory-api/) and take no NATS address.
 
 Commands that only read, and the local commands `create`, `version` and `completion`,
 do not run this check.
@@ -849,13 +848,13 @@ time. `kmctl conversation` reaches the discussion gateway that serves the crew b
 port-forward to a ready pod behind its Service, through the kubelet as
 `kubectl port-forward` does, using your kubeconfig credentials. A namespace with a
 [Moot](../moot/) has one door for every crew in it: kmctl reads the Moot's `status.doorAddress`,
-forwards to that Service (`moot-door`) and names the crew in each call. A namespace with no Moot
-keeps a gateway for each crew (`<crew>-discussion`), which kmctl reaches the same way. A Moot
-that cannot be read is an error, never taken for "no Moot". You do not run a
+forwards to that Service (`moot-door`) and names the crew in each call. Every namespace with a crew
+has a Moot, which the operator creates when none is declared, so there is no other door. A Moot
+that cannot be read is an error, and one that does not exist yet is "being created". You do not run a
 port-forward yourself, and the connection works under a default-deny network policy
 with no cluster-specific policy.
 
-Permissions, in the namespace of the Service: `get` on `moots.kubemoot.ai` (to find the door, needed only where the namespace has a Moot: the crew's `Moot` condition says when it has none),
+Permissions, in the namespace of the Service: `get` on `moots.kubemoot.ai` (to find the door),
 `get` on `services`, `list` on `pods`, and `create` on `pods/portforward`. A missing permission is reported with the verb and
 resource that were refused.
 
@@ -863,7 +862,7 @@ resource that were refused.
 
 Your kubeconfig's bearer token goes with every request to the gateway, so a Moot that sets
 `spec.door.access` knows who is asking and keeps each conversation for the
-caller that started it. A namespace with no Moot, or a Moot that sets nothing, requires this token and refuses a call without one; a Moot that sets `allowAnonymous: true` also accepts a call with none. A crew may narrow who may ask it (`spec.discussion.restrictTo`) and never widen it. A kubeconfig that signs in with a client certificate (a kind cluster's) has no bearer token, so name a ServiceAccount with `--token-service-account`, or let the Moot allow anonymous callers.
+caller that started it. A Moot that sets nothing (the one the operator makes by default) requires this token and refuses a call without one; a Moot that sets `allowAnonymous: true` also accepts a call with none. A crew may narrow who may ask it (`spec.discussion.restrictTo`) and never widen it. A kubeconfig that signs in with a client certificate (a kind cluster's) has no bearer token, so name a ServiceAccount with `--token-service-account`, or let the Moot allow anonymous callers.
 `kmctl` never prints it. See [Who is asking](../../concepts/who-is-asking/).
 
 A kubeconfig that signs in with a client certificate has no bearer token. These flags
@@ -1490,117 +1489,122 @@ kmctl memory delete <crew> <topic> <key> [flags]
 kmctl memory clear <crew> [flags]
 ```
 
-Commands for a crew's long-term memory (the facts it learned, see
-[Agent context](../../concepts/agent-context/#memory)): export them, or add, edit,
-delete and clear them. Memory lives in a NATS key-value bucket, so every command opens a
-port-forward to the NATS Service with your kubeconfig credentials (it needs `create` on
-`pods/portforward` in the NATS namespace). `export` can instead connect to the server you
-name with `--nats-url`; `add`, `edit`, `delete` and `clear` change state, need a usable
-Kubernetes context (see [Commands that change state need a Kubernetes context](#commands-that-change-state-need-a-kubernetes-context)),
-and refuse `--nats-url`.
+Commands for a crew's and a Moot's long-term memory (the facts they learned, see
+[Agent context](../../concepts/agent-context/#memory)): export them, or add, edit, delete and
+clear them. Memory lives in the namespace's [Moot store](../moot-store/), and the commands reach
+it through the operator's [memory API](../memory-api/), as an aggregated API on the Kubernetes API
+server, with your kubeconfig credentials. They need no port-forward and no NATS address: the API
+server tells the operator who you are, and your RBAC decides. Only `--scope person` needs your bearer
+token, because it reads the Moot's door. There is no `--nats-url`, `--creds`, `--nats-namespace` or
+`--nats-service`; memory is no longer in NATS.
+
+`add`, `edit`, `delete` and `clear` change state and need a usable Kubernetes context (see
+[Commands that change state need a Kubernetes context](#commands-that-change-state-need-a-kubernetes-context)).
+
+Memory has three scopes, and the commands name one with `--scope`:
+
+| Scope | What it is | Who may use it |
+|-------|------------|----------------|
+| `crew` (default) | The crew's own working memory | export, add, edit, delete, clear: `get` (export) or `update` (the others) on the Crew |
+| `moot` | The Moot's memory, shared by every crew of the namespace | the same, with `update` on the Moot (`moots.kubemoot.ai`) for the others |
+| `person` | Your own facts, for the whole Moot | `export` only, and only your own, through the Moot's door |
 
 ### kmctl memory export
 
 ```
-kmctl memory export <crew> [-n <namespace>] [--dir <dir>] [--markdown] [--origin ID] [--allow-unscreened]
-                    [--nats-url URL] [--creds FILE] [--nats-namespace NS] [--nats-service SVC]
+kmctl memory export <crew> [-n <namespace>] [--scope crew|moot|person] [--dir <dir>] [--report [--json]] [--origin ID]
 ```
 
-Write the crew's memory in the interchange format of the Open Memory Protocol
-Initiative (OMPI) exchange-and-runtime working spec v0.6: `manifest.json` and one JSON
-memory object per fact under `memories/`. With `--markdown` it also writes each fact as
-a Markdown file under `markdown/`. The mapping is the one the operator's memory export
-uses; see [Agent context](../../concepts/agent-context/#memory) for what maps and what
-does not.
+Write the memory of one scope in the interchange format of the Open Memory Protocol Initiative
+(OMPI) exchange-and-runtime working spec v0.6: `manifest.json` and one JSON memory object per fact
+under `memories/`. Each object says when its fact expires (`valid_until`) where it does, which scope
+it is in, and who wrote it by a pseudonymous id (an agent's name, or `administrator` for a hand edit).
+Every document is checked against the spec's schema before anything is written, and the directory is
+written whole or not at all. Compliance tests with fixtures from the spec pin the output to v0.6.
 
-`export` only reads. Crew memory lives in a NATS key-value bucket, and the NATS
-server is not an HTTP service the Kubernetes API server can proxy, so kmctl opens a
-port-forward to a ready pod of the NATS Service with your kubeconfig credentials, lists
-the bucket's keys and gets the values it needs, and closes the forward. It never writes,
-deletes or touches a fact. An unreachable server or a missing bucket is an error; only a
-crew with no facts gives an export with none. This command needs no bearer token, so a kubeconfig that signs in with a client certificate works; the operator's report service, which the dashboard calls, checks bearer tokens only (see [who is asking](../../concepts/who-is-asking/#the-operators-report-service)). Every document is checked against the
-schema before anything is written, and the directory is written atomically.
+`--scope crew` (the default) and `--scope moot` download the export the operator builds from the Moot
+store, through its [memory API](../memory-api/#export); you need `get` on the Crew. `--scope person`
+exports your own facts, kept about you for the whole Moot: only the Moot's door has verified who you
+are, so kmctl reads `GET /api/v1/memory/person/export` there as the person you signed in as (see [Who
+is asking](../../concepts/who-is-asking/)) and builds the export with the operator's mapping. It never
+includes another person's facts.
+
+The export is always screened: a fact whose value, topic or key holds a credential is left out and
+never printed as text, because the spec says credentials must not be exported as memory. The screen
+matches shapes, so a fact that only looks like a credential can be left out. `--report` prints what
+the operator left out (each entry named by its key, or by an opaque id such as
+`<namespace>.<crew>.#1a2b3c4d` when the key itself held the credential, with the reason, never the
+text) and writes no files; with `--json` the report is JSON. There is no unscreened export, no
+Markdown projection and no NATS flag: memory is in the Moot store, not in NATS.
 
 | Flag | Short | Default | Description |
 |---|---|---|---|
 | `-n` | `-n` | the context's namespace | Namespace of the crew |
+| `--scope` | | `crew` | `crew`, `moot` or `person` |
 | `--dir DIR` | | `./<crew>-memory` | Directory to write; it must not exist or be empty |
-| `--markdown` | | off | Also write the runtime projection as Markdown files |
+| `--report` | | off | Print what the export holds and leaves out, and write nothing |
+| `--json` | | off | With `--report`, print JSON |
 | `--origin` | | derived from namespace and crew | Origin id for the manifest |
-| `--allow-unscreened` | | off | Export facts that hold a credential. By default each fact whose value, topic or key matches a credential shape is left out |
-| `--nats-namespace` | | `nats` | Namespace of the NATS Service |
-| `--nats-service` | | `nats` | Name of the NATS Service |
-| `--nats-url` | | empty | Connect to this NATS URL instead of port-forwarding |
-| `--creds` | | empty | NATS credentials file, for a server that needs them |
-
-Each entry that could not be turned into a fact is printed with its reason, and the
-manifest says `selection` instead of `snapshot`. A fact whose value, topic or key holds a
-credential (a bearer or basic token, an API
-key, a token or password assignment, a JSON Web Token, a cloud access key, or a long
-hexadecimal string, a private key header, a password in a URL) is left out the same way,
-never printed as text, because the spec says credentials must not be exported as memory.
-A credential in the value is listed with the shape it matched. A credential in the topic
-or key is found with the strict redaction, and the fact is listed by an opaque id
-(`<namespace>.<crew>.#<id>`, a truncated one-way hash of the store key) so the key does
-not print it. The screen does not flag
-ordinary words such as "basic authentication", content digests, or a bare commit hash,
-but it matches shapes, so a fact that only looks like a credential can be left out.
-`--allow-unscreened` turns the screen off: the export then holds every fact as stored,
-credentials included, so check it before you share it.
 
 **Example:**
 
 ```bash
-kmctl memory export homelab-pilot -n crew-homelab-pilot --dir ./pilot-memory --markdown
+kmctl memory export homelab-pilot -n crew-homelab-pilot --dir ./pilot-memory
 # left out "crew-homelab-pilot.homelab-pilot.ops.login": its value holds a credential (key, token, secret or password assignment); not exported as memory
 # wrote 11 memory object(s) of crew-homelab-pilot/homelab-pilot to ./pilot-memory
 
-kmctl memory export homelab-pilot -n crew-homelab-pilot --dir ./pilot-raw --allow-unscreened
-# wrote 12 memory object(s) of crew-homelab-pilot/homelab-pilot to ./pilot-raw
+kmctl memory export homelab-pilot -n crew-homelab-pilot --scope moot --report
+kmctl memory export homelab-pilot -n crew-homelab-pilot --scope person --dir ./my-memory
 ```
 
 ### kmctl memory add and edit
 
 ```
-kmctl memory add <crew> <topic> <key> [value] [-n <namespace>] [--from-file FILE] [--allow-unscreened] [--dry-run]
-kmctl memory edit <crew> <topic> <key> [value] [-n <namespace>] [--from-file FILE] [--allow-unscreened] [--dry-run]
+kmctl memory add <crew> <topic> <key> [value] [-n <namespace>] [--scope crew|moot] [--from-file FILE] [--dry-run]
+kmctl memory edit <crew> <topic> <key> [value] [-n <namespace>] [--scope crew|moot] [--from-file FILE] [--dry-run]
 ```
 
-`add` stores a fact the crew will remember under a topic and a key. It fails when that
-fact already exists. `edit` replaces the value of a fact the crew already holds, keeps
-the time it was first learned, and fails when the fact does not exist. The value is the
-`value` argument, or the content of `--from-file` (`-` reads stdin). Topic and key keep
-letters, digits, underscore, equals and hyphen; any other character becomes an
-underscore, and the command says so.
+`add` stores a fact under a topic and a key in the crew's scope, or the Moot's with `--scope moot`. It
+fails when that fact already exists (the operator answers 409). `edit` replaces the value of a fact
+that exists, and fails when it does not (404). The value is the `value` argument, or the content of
+`--from-file` (`-` reads stdin). A topic and a key are 1 to 64 letters, digits, dots, hyphens or
+underscores, starting with a letter or digit; kmctl refuses anything else. `--scope person` is
+refused: a person's memory is theirs.
 
-Agents read and trust facts, so a value that holds a credential (a bearer token, an API
-key, a password in a URL, a private key header) is refused. `--allow-unscreened` stores
-it anyway; use it only when you accept that. `--dry-run` writes nothing. The NATS flags
-are those of `export`: `--nats-namespace`, `--nats-service` and `--creds`. `--nats-url` is refused.
+Agents read and trust facts, so the store refuses a value that holds a credential (a bearer token, an
+API key, a password in a URL, a private key header), and kmctl prints the reason. There is no way
+around the refusal. `--dry-run` sends nothing. The fact is recorded as written by `administrator`, and the change is audited without its
+text.
 
 ```bash
 kmctl memory add homelab-pilot hardware gpu0 "RTX 5090, 32 GiB" -n crew-homelab-pilot
 kmctl memory edit homelab-pilot hardware gpu0 "RTX 5090, 32 GiB, water cooled" -n crew-homelab-pilot
 echo "new text" | kmctl memory edit homelab-pilot notes rack --from-file - -n crew-homelab-pilot
+kmctl memory add homelab-pilot policy backups "restores are tested monthly" --scope moot -n crew-homelab-pilot
 ```
 
 ### kmctl memory delete and clear
 
 ```
-kmctl memory delete <crew> <topic> <key> [-n <namespace>] [--dry-run] [-y]
-kmctl memory clear <crew> [-n <namespace>] [--dry-run] [-y]
+kmctl memory delete <crew> <topic> <key> [-n <namespace>] [--scope crew|moot] [--dry-run] [-y]
+kmctl memory clear <crew> [-n <namespace>] [--scope crew|moot] [--dry-run] [-y]
 ```
 
-`delete` removes the fact a crew holds under a topic and a key, and fails when there is
-none. `clear` removes every fact one crew holds in the namespace in effect; a crew of the
-same name in another namespace, and a crew whose name only starts with this one, keep
-their facts. Both ask first unless you pass `-y` (`--yes`), and remove nothing with
-`--dry-run`. `clear` cannot be undone: export the memory first to keep a copy.
+`delete` removes the fact a scope holds under a topic and a key, and fails when there is none (404).
+`clear` removes every fact of one scope: the crew's own, or with `--scope moot` the Moot's, which every
+crew of the namespace shares. A crew of the same name in another namespace, and a crew whose name only
+starts with this one, keep their facts, and a person's facts are never touched. Both ask first unless
+you pass `-y` (`--yes`), and send nothing with `--dry-run`. `clear` cannot be undone: export the
+memory first to keep a copy. Each change is recorded in the store's audit trail without the facts'
+text.
 
 ```bash
 kmctl memory export homelab-pilot -n crew-homelab-pilot && kmctl memory clear homelab-pilot -n crew-homelab-pilot
 kmctl memory delete homelab-pilot hardware gpu0 --yes -n crew-homelab-pilot
 ```
+
+Moot memory grows by promotion when a crew retires (see [Moot store](../moot-store/#memory-scopes));
+`--scope moot` is how an administrator adds or corrects a fact in it by hand.
 
 ---
 
@@ -1627,7 +1631,6 @@ Hint: Pass -n crew-homelab-pilot
 | Context user has no credentials (state-changing command) | `context "NAME" has no credentials, so the request would be anonymous` |
 | API server unreachable (state-changing command) | `cannot reach the Kubernetes API server (context "NAME")` |
 | Credentials rejected (state-changing command) | `the Kubernetes API server did not accept the credentials of context "NAME"` |
-| `--nats-url` on a state-changing command | `--nats-url is not accepted by "COMMAND": it changes Kubemoot state and must go through your Kubernetes context` |
 | Missing permission (RBAC) | `you are not allowed to VERB RESOURCE in namespace "NS"` |
 | Kubemoot not installed | `the cluster does not serve the Kubemoot API (kubemoot.ai)` |
 | `get` of a missing object | `no crew "NAME" in namespace "NS"` (and the same for the other nouns) |

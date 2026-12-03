@@ -78,7 +78,7 @@ The crew learns facts about *its* environment at runtime and recalls them later,
 
 Memory is kept in the namespace's [Moot store](../moot-store/), not in the crew's own NATS buckets. This is a clean cut: facts a crew kept in a `kubemoot_crew_memory_<crew>` bucket before are not migrated, and the bucket is gone. A crew starts with empty memory in the store.
 
-A crew has memory only where a store serves its namespace. The operator gives the crew's agents the store's address and a projected ServiceAccount token (audience `kubemoot-moot-store`) when the install enables the store for the crew's namespace (`mootStore` in the operator chart, with the crew's agent ServiceAccount listed as a caller). Without a store the agents get no address, recall is empty and nothing is kept; the turn is never failed for it.
+Every crew has memory, because every crew has a Moot and every Moot has a store. The operator gives the crew's agents the store's address and a projected ServiceAccount token (audience `kubemoot-moot-store`), runs the agents as the crew's own ServiceAccount, `<crew>-agents` (unless an Agent names its own), and lists that ServiceAccount as the crew's caller of the store. There is nothing to configure per crew or per namespace. If the store is not ready the turn is never failed for it: recall is empty and nothing is kept until it is.
 
 Storage is cheap (facts are a few hundred bytes); injection into LLM context is expensive (tokens and tool-calling degradation). They are separate:
 
@@ -115,7 +115,7 @@ A person's fact is kept in the person scope under the id the door gave the perso
 
 **Erasing one person.** A person erases their own facts with `DELETE /api/v1/discussions/{crew}/memory/person` on the Moot's door, using the credential they use to talk to the crew. An operator who may `delete` the crew's conversations erases another person's with `?principal=<id>` and a reason in the `Kubemoot-Access-Reason` header; the access is audited like any operator access to a person's data. The door asks the store to erase the person's scope and everything else derived from them. Deleting a conversation also removes the facts only it produced. [Data ownership](../../operating/data-ownership/#a-persons-facts) has the procedure.
 
-**Export.** The [OMPI export](../kmctl/#kmctl-memory-export) writes each fact's real scope: `crew:<namespace>/<crew>` for a crew fact, `moot:<namespace>` for the Moot's and `person:<namespace>/<principalId>` for a person's. The operator's report service exports the crew's scope (`scope=crew`, the default) or the Moot's (`scope=moot`) and never a person's. A person exports their own memory through the Moot's door, which has authenticated them. A conversation export lists no facts: the store names no conversation, so it says memory is exported by scope.
+**Export.** The [OMPI export](../kmctl/#kmctl-memory-export) writes each fact's real scope: `crew:<namespace>/<crew>` for a crew fact, `moot:<namespace>` for the Moot's and `person:<namespace>/<principalId>` for a person's. The operator's [memory API](../memory-api/#export) exports the crew's scope (`scope=crew`, the default) or the Moot's (`scope=moot`) and never a person's. A person exports their own memory through the Moot's door, which has authenticated them. A conversation export lists no facts: the store names no conversation, so it says memory is exported by scope.
 
 ### Dedup and conflict
 
