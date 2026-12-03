@@ -19,6 +19,7 @@ import (
 	"github.com/kubemoot/kubemoot/query-service-go/internal/metrics"
 	"github.com/kubemoot/kubemoot/query-service-go/internal/pgstore"
 	"github.com/kubemoot/kubemoot/query-service-go/internal/registry"
+	"github.com/kubemoot/kubemoot/query-service-go/internal/rerank"
 	"github.com/kubemoot/kubemoot/query-service-go/internal/version"
 )
 
@@ -60,7 +61,7 @@ func run(log *slog.Logger) error {
 	}()
 
 	h := &api.Handler{
-		Registry: holder, Embedder: embedder,
+		Registry: holder, Embedder: embedder, Reranker: rerank.NewClient(os.Getenv("KUBEMOOT_EMBEDDING_API_KEY")),
 		Store: store, Metrics: m, DefaultTopK: defaultTopK(), Log: log, Fingerprints: verifier,
 	}
 	return serve(ctx, h, log)

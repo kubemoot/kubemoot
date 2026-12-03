@@ -160,3 +160,24 @@ func TestParseReadsAFingerprintAndRefusesOneWithoutIDOrTexts(t *testing.T) {
 		}
 	}
 }
+
+func TestParseReadsARerankAndRefusesOneThatCannotWork(t *testing.T) {
+	doc := func(rr string) string {
+		return `{"sources":[{"name":"docs","vectorStore":{"endpoint":"db:5432","collection":"c","dimensions":3},"embedding":{"endpoint":"http://e","model":"m"},"rerank":` + rr + `}]}`
+	}
+	f, err := Parse([]byte(doc(`{"endpoint":"http://r","model":"bge","protocol":"vllm","candidates":20}`)))
+	if err != nil || f.Sources[0].Rerank == nil || f.Sources[0].Rerank.Candidates != 20 {
+		t.Fatalf("got %+v, %v", f, err)
+	}
+	for _, bad := range []string{
+		`{"endpoint":"","model":"bge","protocol":"vllm","candidates":20}`,
+		`{"endpoint":"http://r","model":"","protocol":"tei","candidates":20}`,
+		`{"endpoint":"http://r","model":"bge","protocol":"cohere","candidates":20}`,
+		`{"endpoint":"http://r","model":"bge","protocol":"tei","candidates":0}`,
+		`{"endpoint":"http://r","model":"bge","protocol":"tei","candidates":101}`,
+	} {
+		if _, err := Parse([]byte(doc(bad))); err == nil {
+			t.Errorf("accepted %s", bad)
+		}
+	}
+}

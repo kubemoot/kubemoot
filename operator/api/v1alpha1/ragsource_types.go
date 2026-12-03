@@ -315,6 +315,12 @@ type RAGSourceSpec struct {
 	// +kubebuilder:validation:Required
 	EmbeddingModelRef string `json:"embeddingModelRef"`
 
+	// Rerank orders the candidates of every search with a cross-encoder. Only the Go query
+	// service reranks; the Python one, kept for one more release, serves without it and says
+	// so in the RerankUnsupported condition.
+	// +optional
+	Rerank *RerankConfig `json:"rerank,omitempty"`
+
 	// Chunking defines how to chunk documents
 	// +optional
 	Chunking *ChunkingConfig `json:"chunking,omitempty"`
@@ -328,6 +334,24 @@ type RAGSourceSpec struct {
 	// By default, a query service is auto-deployed for each RAGSource
 	// +optional
 	QueryService *QueryServiceConfig `json:"queryService,omitempty"`
+}
+
+// RerankConfig asks for the candidates of a search to be reranked by a cross-encoder before the
+// best are returned.
+type RerankConfig struct {
+	// ModelRef references the RerankModel to rerank with, in the RAGSource's namespace or
+	// cluster-wide.
+	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:MinLength=1
+	ModelRef string `json:"modelRef"`
+
+	// Candidates is how many passages the vector search fetches for the reranker to order. The
+	// best topK of them are returned. A search asking for more than this fetches that many.
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=100
+	// +kubebuilder:default=20
+	// +optional
+	Candidates int32 `json:"candidates,omitempty"`
 }
 
 // IndexingStats contains statistics from the last indexing run

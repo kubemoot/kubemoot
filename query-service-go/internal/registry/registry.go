@@ -66,6 +66,21 @@ type Fingerprint struct {
 	Texts    []string `json:"texts"`
 }
 
+// The rerank protocols a source may name.
+const (
+	RerankProtocolVLLM = "vllm"
+	RerankProtocolTEI  = "tei"
+)
+
+// Rerank says how the candidates of a search are reordered by a cross-encoder.
+type Rerank struct {
+	Endpoint string `json:"endpoint"`
+	Model    string `json:"model"`
+	Protocol string `json:"protocol"`
+	// Candidates is how many passages the vector search fetches for the reranker to order.
+	Candidates int `json:"candidates"`
+}
+
 // Source is one RAGSource a crew's query service serves.
 type Source struct {
 	Name        string      `json:"name"`
@@ -73,6 +88,8 @@ type Source struct {
 	VectorStore VectorStore `json:"vectorStore"`
 	Embedding   Embedding   `json:"embedding"`
 	DefaultTopK int         `json:"defaultTopK,omitempty"`
+	// Rerank reorders the candidates of a search; nil serves vector order.
+	Rerank *Rerank `json:"rerank,omitempty"`
 }
 
 // File is the registry file's content.
@@ -114,6 +131,25 @@ func validate(s *Source, seen map[string]bool) error {
 
 // validateShape checks what a source must carry.
 func validateShape(s *Source, seen map[string]bool) error {
+	if err := validateIdentity(s, seen); err != nil {
+		return err
+	}
+	switch {
+	case badSchema(s.VectorStore.Schema):
+		return fmt.Errorf("registry: source %q has an invalid schema %q", s.Name, s.VectorStore.Schema)
+	case badRerank(s.Rerank):
+		return fmt.Errorf("registry: source %q has a rerank without an endpoint, a model, a known protocol "+
+			"or 1 to %d candidates", s.Name, MaxTopK)
+	case badFingerprint(s.Embedding.Fingerprint):
+		return fmt.Errorf("registry: source %q has a fingerprint without an id or probe texts", s.Name)
+	case s.DefaultTopK < 0 || s.DefaultTopK > MaxTopK:
+		return fmt.Errorf("registry: source %q defaultTopK must be 0 to %d", s.Name, MaxTopK)
+	}
+	return nil
+}
+
+// validateIdentity checks the name, the collection and the embedding a source cannot work without.
+func validateIdentity(s *Source, seen map[string]bool) error {
 	switch {
 	case !nameRE.MatchString(s.Name):
 		return fmt.Errorf("registry: source name %q is not a valid name", s.Name)
@@ -123,14 +159,16 @@ func validateShape(s *Source, seen map[string]bool) error {
 		return fmt.Errorf("registry: source %q has no collection", s.Name)
 	case s.Embedding.Endpoint == "" || s.Embedding.Model == "":
 		return fmt.Errorf("registry: source %q needs an embedding endpoint and model", s.Name)
-	case badSchema(s.VectorStore.Schema):
-		return fmt.Errorf("registry: source %q has an invalid schema %q", s.Name, s.VectorStore.Schema)
-	case badFingerprint(s.Embedding.Fingerprint):
-		return fmt.Errorf("registry: source %q has a fingerprint without an id or probe texts", s.Name)
-	case s.DefaultTopK < 0 || s.DefaultTopK > MaxTopK:
-		return fmt.Errorf("registry: source %q defaultTopK must be 0 to %d", s.Name, MaxTopK)
 	}
 	return nil
+}
+
+func badRerank(r *Rerank) bool {
+	if r == nil {
+		return false
+	}
+	known := r.Protocol == RerankProtocolVLLM || r.Protocol == RerankProtocolTEI
+	return r.Endpoint == "" || r.Model == "" || !known || r.Candidates < MinTopK || r.Candidates > MaxTopK
 }
 
 func badSchema(schema string) bool { return schema != "" && !identifierRE.MatchString(schema) }

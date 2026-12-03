@@ -6,12 +6,14 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"sort"
 	"time"
 
 	"github.com/kubemoot/kubemoot/query-service-go/internal/embed"
 	"github.com/kubemoot/kubemoot/query-service-go/internal/metrics"
 	"github.com/kubemoot/kubemoot/query-service-go/internal/pgstore"
 	"github.com/kubemoot/kubemoot/query-service-go/internal/registry"
+	"github.com/kubemoot/kubemoot/query-service-go/internal/rerank"
 )
 
 // queryTimeout is a safety net for a query that never settles; callers give up sooner.
@@ -22,6 +24,9 @@ type Result struct {
 	Content  string         `json:"content"`
 	Metadata map[string]any `json:"metadata"`
 	Score    float64        `json:"score"`
+	// VectorScore is the score of the vector search, present when the source reranks and Score is
+	// the reranker's.
+	VectorScore *float64 `json:"vector_score,omitempty"`
 }
 
 // QueryResponse is a query answer.
@@ -31,6 +36,8 @@ type QueryResponse struct {
 	Collection      string   `json:"collection"`
 	EmbeddingTimeMS int64    `json:"embedding_time_ms"`
 	SearchTimeMS    int64    `json:"search_time_ms"`
+	// RerankTimeMS is the time the reranker took, present when the source reranks.
+	RerankTimeMS *int64 `json:"rerank_time_ms,omitempty"`
 }
 
 // failure is a failed search with the HTTP status /query answers it with.
@@ -103,18 +110,67 @@ func (h *Handler) search(ctx context.Context, e *registry.Entry, req QueryReques
 	embedMS := time.Since(start).Milliseconds()
 	counters.EmbedMS.Add(float64(embedMS))
 
+	fetch := topK
+	if e.Rerank != nil {
+		fetch = min(max(e.Rerank.Candidates, topK), registry.MaxTopK)
+	}
 	start = time.Now()
-	rows, err := h.Store.Search(ctx, e, vec, topK, req.Threshold)
+	rows, err := h.Store.Search(ctx, e, vec, fetch, req.Threshold)
 	if err != nil {
 		return nil, err
 	}
 	searchMS := time.Since(start).Milliseconds()
 	counters.SearchMS.Add(float64(searchMS))
 
-	return &QueryResponse{
+	resp := &QueryResponse{
 		Query: req.Query, Results: toResults(rows), Collection: e.VectorStore.Collection,
 		EmbeddingTimeMS: embedMS, SearchTimeMS: searchMS,
-	}, nil
+	}
+	if e.Rerank != nil {
+		if err := h.rerank(ctx, e, req.Query, topK, resp, counters); err != nil {
+			return nil, err
+		}
+	}
+	return resp, nil
+}
+
+// rerank reorders the candidates of a response by the cross-encoder's score and keeps the best topK.
+// The vector score moves to vector_score and the reranker's becomes the score.
+func (h *Handler) rerank(ctx context.Context, e *registry.Entry, query string, topK int, resp *QueryResponse,
+	counters metrics.Source) error {
+	if len(resp.Results) == 0 {
+		zero := int64(0)
+		resp.RerankTimeMS = &zero
+		return nil
+	}
+	docs := make([]string, len(resp.Results))
+	for i, r := range resp.Results {
+		docs[i] = r.Content
+	}
+	start := time.Now()
+	scores, err := h.Reranker.Rerank(ctx, *e.Rerank, query, docs)
+	if err != nil {
+		counters.RerankErrors.Inc()
+		return err
+	}
+	ms := time.Since(start).Milliseconds()
+	counters.RerankMS.Add(float64(ms))
+	resp.RerankTimeMS = &ms
+	resp.Results = reorder(resp.Results, scores, topK)
+	return nil
+}
+
+// reorder puts the results in the order of their rerank scores, best first, and keeps topK of them.
+func reorder(results []Result, scores []rerank.Score, topK int) []Result {
+	sort.SliceStable(scores, func(i, j int) bool { return scores[i].Score > scores[j].Score })
+	out := make([]Result, 0, min(topK, len(scores)))
+	for _, s := range scores[:min(topK, len(scores))] {
+		r := results[s.Index]
+		vector := r.Score
+		r.VectorScore, r.Score = &vector, s.Score
+		out = append(out, r)
+	}
+	return out
 }
 
 func toResults(rows []pgstore.Row) []Result {
@@ -130,12 +186,16 @@ func toResults(rows []pgstore.Row) []Result {
 // other than a missing table are logged here, with their detail.
 func (h *Handler) describe(e *registry.Entry, err error) *failure {
 	var unavailable *embed.UnavailableError
+	var rerankErr *rerank.Error
 	switch {
 	case errors.Is(err, pgstore.ErrNoTable):
 		return &failure{http.StatusNotFound, notFoundDetail(e.VectorStore.Collection)}
 	case errors.Is(err, context.DeadlineExceeded):
 		h.Log.Error("query timed out", "source", e.Name)
 		return &failure{http.StatusGatewayTimeout, "Query timed out"}
+	case errors.As(err, &rerankErr):
+		h.Log.Error("rerank service error", "source", e.Name, "error", err)
+		return &failure{http.StatusBadGateway, err.Error()}
 	case errors.As(err, &unavailable):
 		h.Log.Error("embedding service error", "source", e.Name, "error", err)
 		return &failure{http.StatusBadGateway, err.Error()}
