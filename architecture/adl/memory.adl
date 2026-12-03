@@ -3,8 +3,13 @@ DEFINE COMPONENT memory-export
 DESCRIPTION OMPI memory export is a kept feature on every surface that offers it, and no change removes it without a recorded decision
 PATHS operator/pkg/crewmemory/ompi operator/internal/controller/memory_export.go dashboard/src/lib/crew-memory-export.ts
 ASSERT [memory-ompi-export] OMPI memory export exists in the operator route and in the dashboard, and passes the spec compliance tests
-ASSERT [memory-kmctl-commands] kmctl keeps its memory commands: export (crew, Moot, person), add, edit, delete and clear
+ASSERT [memory-kmctl-commands] kmctl keeps its memory commands: export (crew, Moot, person), import, add, edit, delete and clear
 CHECKED IN kmctl
+
+DEFINE COMPONENT memory-import
+DESCRIPTION OMPI memory import is a kept feature, and the only way an export of another system, or of an older copy, enters a scope
+PATHS operator/pkg/crewmemory/ompi/import.go operator/internal/controller/memory_import.go dashboard/src/lib/crew-memory-import.ts
+ASSERT [memory-ompi-import] OMPI memory import exists in the operator route and in the dashboard, and passes the spec compliance tests
 
 DEFINE COMPONENT memory-access
 DESCRIPTION Memory is reached only through the Moot store's API
