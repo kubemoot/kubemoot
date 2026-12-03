@@ -76,17 +76,18 @@ func main() {
 	} else if signer != nil {
 		handler.WithPersonSigner(signer)
 	}
-	withMemoryStore(handler)
-	if os.Getenv(identity.EnvEnforce) == identity.EnvTrue {
-		// A door that verifies callers also knows its namespace's crews: an ask names one that
-		// exists, and the crew's own restriction narrows who may ask it.
-		dir, err := crewDirectory(namespace)
-		if err != nil {
-			log.Error(err, "Cannot read the namespace's crews; refusing to serve without them")
-			os.Exit(1)
-		}
-		handler.WithCrews(dir, settings.Restrictor)
+	if err := withMemoryStore(handler); err != nil {
+		log.Error(err, "Cannot reach the Moot's store; refusing to serve without it")
+		os.Exit(1)
 	}
+	// The door serves every crew of its Moot's namespace and knows them: an ask names one that exists
+	// and is served, and the crew's own restriction narrows who may ask it.
+	dir, err := crewDirectory(namespace)
+	if err != nil {
+		log.Error(err, "Cannot read the namespace's crews; refusing to serve without them")
+		os.Exit(1)
+	}
+	handler.WithCrews(dir, settings.Restrictor)
 	leaseSrv := startCredentials(ctx, handler, log)
 	mux := http.NewServeMux()
 	handler.RegisterRoutes(mux)
@@ -207,9 +208,8 @@ func exposesLabel(getenv func(string) string) bool {
 }
 
 // personSigner is the door's signer of person assertions, built from the key file the operator
-// mounts. It is nil when the environment names no file (a crew's own door, or an install with no
-// Moot store), and an error when it names one that cannot be used: a door meant to sign must not
-// serve as if it did not.
+// mounts. It is nil when the environment names no file, and an error when it names one that cannot be
+// used: a door meant to sign must not serve as if it did not.
 func personSigner(getenv func(string) string, readFile func(string) ([]byte, error), namespace string,
 ) (*identity.PersonSigner, error) {
 	path := getenv(identity.EnvPersonKeyFile)
@@ -223,10 +223,16 @@ func personSigner(getenv func(string) string, readFile func(string) ([]byte, err
 	return identity.NewPersonSigner(string(key), namespace, nil)
 }
 
-// withMemoryStore gives the door the Moot store the environment describes. An install that runs
-// none keeps no memory: memory views are empty and a memory erasure answers 503.
-func withMemoryStore(h *api.Handler) {
-	if store := mootstore.FromEnv(os.Getenv); store != nil {
-		h.WithMemoryStore(store)
+// errNoStoreEnv is the answer when the environment names no Moot store. Every Moot has one, and the
+// operator gives its door the address, so a door without it is misconfigured and does not serve.
+var errNoStoreEnv = errors.New("the environment names no Moot store")
+
+// withMemoryStore gives the door the Moot's store the environment describes.
+func withMemoryStore(h *api.Handler) error {
+	store := mootstore.FromEnv(os.Getenv)
+	if store == nil {
+		return errNoStoreEnv
 	}
+	h.WithMemoryStore(store)
+	return nil
 }

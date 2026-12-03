@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -19,7 +20,7 @@ import (
 	"github.com/kubemoot/kubemoot/operator/pkg/prodbus"
 )
 
-// prodGateway runs the real handler as crew alpha's gateway user in namespace team: the credential and
+// prodGateway runs the real handler as the Moot door user of namespace team: the credential and
 // reply prefix the operator mounts, the streams and buckets the operator made. Data is seeded through
 // the operator's own connection to the account.
 type prodGateway struct {
@@ -31,11 +32,10 @@ type prodGateway struct {
 func newProdGateway(t *testing.T) *prodGateway {
 	t.Helper()
 	pb := prodbus.StartProdBus(t)
-	gw := mesh.Identity{Namespace: "team", Crew: "alpha"}
-	t.Setenv(natsconn.EnvCredsFile, pb.Creds["team/alpha/gateway"])
-	t.Setenv(natsconn.EnvInboxPrefix, gw.InboxPrefix(mesh.ComponentGateway))
+	t.Setenv(natsconn.EnvCredsFile, pb.Creds["team/moot/door"])
+	t.Setenv(natsconn.EnvInboxPrefix, mesh.DoorInboxPrefix)
 	client := natsclient.NewClient(pb.URL).WithOptions(nats.ErrorHandler(func(_ *nats.Conn, _ *nats.Subscription, err error) {
-		pb.Record("team/alpha/gateway", err)
+		pb.Record("team/moot/door", err)
 	}))
 	t.Cleanup(client.Close)
 	mux := http.NewServeMux()
@@ -154,22 +154,22 @@ func TestTheGatewayReadsTheWorkspaceAndTheFitnessArtifactsOfItsCrew(t *testing.T
 	}
 }
 
-func TestTheGatewayCannotReadAnotherCrewsAssets(t *testing.T) {
+func TestTheDoorReadsEveryCrewOfItsMootAndNoOtherNamespaceAsksForOne(t *testing.T) {
 	g := newProdGateway(t)
 	ctx := context.Background()
 	ws, _ := g.op.ObjectStore(ctx, "kubemoot_workspace_bravo")
-	if _, err := ws.PutString(ctx, "team/bravo/t1/ranger/001-tool", "bravo only"); err != nil {
+	if _, err := ws.PutString(ctx, "team/bravo/t1/ranger/001-tool", "bravo's"); err != nil {
 		t.Fatal(err)
 	}
-	// A route of crew bravo asked of crew alpha's gateway: the bucket is bravo's, and no grant names it.
+	// The door of namespace team serves both its crews, so it reads bravo's workspace as well as alpha's.
+	before := len(g.pb.Violations())
 	resp, err := http.Get(g.srv.URL + "/api/v1/discussions/bravo/workspace?key=team/bravo/t1/ranger/001-tool")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode == http.StatusOK {
-		t.Fatal("crew alpha's gateway read crew bravo's workspace")
-	}
+	body, _ := io.ReadAll(resp.Body)
+	g.denied(t, before, resp.StatusCode != http.StatusOK || !strings.Contains(string(body), "bravo's"))
 }
 
 func (g *prodGateway) send(t *testing.T, method, path string) (int, string) {

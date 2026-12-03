@@ -28,10 +28,9 @@ func (h *Handler) WithAccess(auth *identity.Authenticator, authz identity.Author
 	return h
 }
 
-// WithCrews gives the door the namespace's crews, and with them the rules that make it a Moot's
-// door: a request must name a crew that exists and is served, and the crew's own restriction
-// narrows who may ask it. restrictor applies that restriction. Without a directory the door
-// checks no crew, as a gateway built before the door moved up did.
+// WithCrews gives the door the namespace's crews: a request must name a crew that exists and is
+// served, and the crew's own restriction narrows who may ask it. restrictor applies that
+// restriction. The binary always sets it; a handler built without one (a test) checks no crew.
 func (h *Handler) WithCrews(dir CrewDirectory, restrictor identity.Restrictor) *Handler {
 	h.crews, h.restrictor = dir, restrictor
 	return h
