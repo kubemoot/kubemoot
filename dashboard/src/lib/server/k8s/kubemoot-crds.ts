@@ -284,9 +284,28 @@ export async function getCrew(namespace: string, name: string): Promise<Crew> {
 	return getNamespacedCRD<Crew>('crews', namespace, name);
 }
 
-// Moot functions: a namespace holds at most one, named moot
-export async function getMoot(namespace: string, name: string): Promise<Moot> {
-	return getNamespacedCRD<Moot>('moots', namespace, name);
+// Moot functions. A Moot is cluster scoped and named for its project, and a person needs no cluster-wide
+// grant on moots: the operator's reports API lists them as the caller, returning only the Moots whose
+// namespace the caller may get crews in (a SubjectAccessReview per namespace).
+export const REPORTS_GROUP = 'reports.kubemoot.ai';
+
+/** The Moots the signed-in person may see, from the operator's reports API (GET /apis/reports.kubemoot.ai/v1alpha1/moots). */
+export async function listMoots(): Promise<Moot[]> {
+	const api = getCustomObjectsApi();
+	const result = await withK8sRetry(() => api.listClusterCustomObject({ group: REPORTS_GROUP, version: VERSION, plural: 'moots' }));
+	return (result as KubemootList<Moot>).items ?? [];
+}
+
+/** The Moot of a namespace among those the person may see: the one whose status.namespace names it. */
+export async function mootOfNamespace(namespace: string): Promise<Moot | undefined> {
+	return (await listMoots()).find((m) => m.status?.namespace === namespace);
+}
+
+/** One Moot by name among those the person may see; a Moot they may not see answers 404, as if it were not there. */
+export async function getMoot(name: string): Promise<Moot> {
+	const found = (await listMoots()).find((m) => m.metadata.name === name);
+	if (!found) throw Object.assign(new Error(`Moot ${name} not found, or your account may not see it`), { code: 404 });
+	return found;
 }
 
 // CrewFitness functions

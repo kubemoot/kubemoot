@@ -6,14 +6,14 @@ interface Fake {
 	readable: Set<string>;
 	crews: Record<string, unknown[] | Error>;
 	allCrews: unknown[];
-	moots: Record<string, unknown>;
+	moots: unknown[] | Error;
 	listAll: Set<string>;
 	acrossAll: boolean;
 	catalogKinds: Set<string>;
 	listKindCalls: string[];
 	listCrewsCalls: string[];
 }
-const mocks = vi.hoisted((): Fake => ({ signedIn: true, readable: new Set(), crews: {}, allCrews: [], moots: {}, listAll: new Set(), acrossAll: false, catalogKinds: new Set(), listKindCalls: [], listCrewsCalls: [] }));
+const mocks = vi.hoisted((): Fake => ({ signedIn: true, readable: new Set(), crews: {}, allCrews: [], moots: [], listAll: new Set(), acrossAll: false, catalogKinds: new Set(), listKindCalls: [], listCrewsCalls: [] }));
 
 vi.mock('../auth/identity.js', () => ({ callerToken: () => (mocks.signedIn ? {} : undefined) }));
 vi.mock('../scope.js', () => ({
@@ -28,10 +28,9 @@ vi.mock('./crew-access.js', () => ({ mayListConversations: async (ns: string) =>
 }));
 vi.mock('../mode.js', () => ({ infraNamespace: () => 'kubemoot' }));
 vi.mock('./kubemoot-crds.js', () => ({
-	getMoot: async (namespace: string) => {
-		const found = mocks.moots[namespace];
-		if (found instanceof Error) throw found;
-		return found;
+	listMoots: async () => {
+		if (mocks.moots instanceof Error) throw mocks.moots;
+		return mocks.moots;
 	},
 	listCrews: async (ns: string) => {
 		mocks.listCrewsCalls.push(ns);
@@ -46,6 +45,7 @@ import { readableDirectory, readableMoots } from './readable';
 
 const WITH_MOOT = { type: 'Moot', status: 'True', reason: 'Served' };
 const crew = (namespace: string, name: string, condition?: object) => ({ metadata: { namespace, name }, status: { conditions: condition ? [condition] : [] } });
+const moot = (name: string, namespace: string, status: object = {}) => ({ metadata: { name }, status: { namespace, ...status } });
 const failure = (code: number) => Object.assign(new Error(`HTTP ${code}`), { code });
 
 beforeEach(() => {
@@ -53,7 +53,7 @@ beforeEach(() => {
 	mocks.readable = new Set();
 	mocks.crews = {};
 	mocks.allCrews = [];
-	mocks.moots = {};
+	mocks.moots = [];
 	mocks.listAll = new Set();
 	mocks.acrossAll = false;
 	mocks.catalogKinds = new Set();
@@ -67,7 +67,7 @@ describe('readableDirectory', () => {
 		mocks.crews = { 'team-guide': [crew('team-guide', 'guide', WITH_MOOT)] };
 		const dir = await readableDirectory();
 		expect(dir.crews).toEqual([{ namespace: 'team-guide', crew: 'guide', displayName: 'guide' }]);
-		expect(dir.moots).toEqual([{ namespace: 'team-guide', canListAll: false }]);
+		expect(dir.moots).toEqual([{ name: 'team-guide', namespace: 'team-guide', canListAll: false }]);
 		expect(mocks.listCrewsCalls).toEqual(['team-guide']);
 	});
 
@@ -75,7 +75,22 @@ describe('readableDirectory', () => {
 		mocks.readable = new Set(['a', 'b']);
 		mocks.crews = { a: [crew('a', 'x')], b: [crew('b', 'y', WITH_MOOT)] };
 		const dir = await readableDirectory();
-		expect(dir.moots.map((m) => Object.keys(m).toSorted((a, b) => a.localeCompare(b)))).toEqual([['canListAll', 'namespace'], ['canListAll', 'namespace']]);
+		expect(dir.moots.map((m) => Object.keys(m).toSorted((a, b) => a.localeCompare(b)))).toEqual([['canListAll', 'name', 'namespace'], ['canListAll', 'name', 'namespace']]);
+	});
+
+	it('names each entry for the Moot that owns its namespace, which may be named otherwise', async () => {
+		mocks.readable = new Set(['moot-pilot', 'plain']);
+		mocks.crews = { 'moot-pilot': [crew('moot-pilot', 'guide')], plain: [crew('plain', 'x')] };
+		mocks.moots = [moot('pilot', 'moot-pilot')];
+		const dir = await readableDirectory();
+		expect(dir.moots.map((m) => [m.name, m.namespace])).toEqual([['pilot', 'moot-pilot'], ['plain', 'plain']]);
+	});
+
+	it('still lists the namespaces when the Moot list cannot be read', async () => {
+		mocks.readable = new Set(['a']);
+		mocks.crews = { a: [crew('a', 'x')] };
+		mocks.moots = failure(500);
+		expect((await readableDirectory()).moots.map((m) => m.name)).toEqual(['a']);
 	});
 
 	it('leaves out a readable namespace with no crew and one whose list fails', async () => {
@@ -126,7 +141,7 @@ describe('readableDirectory', () => {
 		mocks.crews = { 'team-a': [crew('team-a', 'c1', WITH_MOOT)] };
 		mocks.listAll = new Set(['team-a']);
 		const dir = await readableDirectory();
-		expect(dir.moots).toEqual([{ namespace: 'team-a', canListAll: false }]);
+		expect(dir.moots).toEqual([{ name: 'team-a', namespace: 'team-a', canListAll: false }]);
 	});
 });
 
@@ -134,11 +149,11 @@ describe('readableMoots', () => {
 	it('reads each Moot with its door address, crews and conditions', async () => {
 		mocks.readable = new Set(['a']);
 		mocks.crews = { a: [crew('a', 'x', WITH_MOOT)] };
-		mocks.moots = {
-			a: { status: { doorAddress: 'https://moot-door.a.svc', crews: [{ name: 'x' }, { name: 'w' }], conditions: [{ type: 'Ready', status: 'True', message: 'ok' }, { type: 'Bus', status: 'False', message: 'account not signed' }] } }
-		};
+		mocks.moots = [
+			moot('alpha', 'a', { doorAddress: 'https://moot-door.a.svc', crews: [{ name: 'x' }, { name: 'w' }], conditions: [{ type: 'Ready', status: 'True', message: 'ok' }, { type: 'Bus', status: 'False', message: 'account not signed' }] })
+		];
 		const [row] = await readableMoots();
-		expect(row).toMatchObject({ namespace: 'a', state: 'found', doorAddress: 'https://moot-door.a.svc', crews: ['w', 'x'] });
+		expect(row).toMatchObject({ name: 'alpha', namespace: 'a', state: 'found', doorAddress: 'https://moot-door.a.svc', crews: ['w', 'x'] });
 		expect(row.conditions).toEqual([
 			{ type: 'Ready', status: 'True', message: 'ok' },
 			{ type: 'Authentication', status: 'Unknown', message: '' },
@@ -147,18 +162,34 @@ describe('readableMoots', () => {
 		]);
 	});
 
-	it('shows a Moot the person may not read as denied, and any other failure, a Moot not made yet included, as an error', async () => {
-		mocks.readable = new Set(['denied', 'down', 'gone']);
-		mocks.crews = { denied: [crew('denied', 'a')], down: [crew('down', 'b')], gone: [crew('gone', 'c')] };
-		mocks.moots = { denied: failure(403), down: failure(500), gone: failure(404) };
+	it('shows a namespace whose Moot the list does not show as an error row, never as a missing one', async () => {
+		mocks.readable = new Set(['has', 'gone']);
+		mocks.crews = { has: [crew('has', 'a')], gone: [crew('gone', 'c')] };
+		mocks.moots = [moot('has', 'has')];
 		const rows = await readableMoots();
-		expect(rows.map((r) => [r.namespace, r.state])).toEqual([['denied', 'denied'], ['down', 'error'], ['gone', 'error']]);
+		expect(rows.map((r) => [r.namespace, r.state])).toEqual([['gone', 'error'], ['has', 'found']]);
+	});
+
+	it('shows every namespace as denied when the Moot list is refused, and as an error when it fails', async () => {
+		mocks.readable = new Set(['a', 'b']);
+		mocks.crews = { a: [crew('a', 'x')], b: [crew('b', 'y')] };
+		mocks.moots = failure(403);
+		expect((await readableMoots()).map((r) => r.state)).toEqual(['denied', 'denied']);
+		mocks.moots = failure(500);
+		expect((await readableMoots()).map((r) => r.state)).toEqual(['error', 'error']);
+	});
+
+	it('lists only the Moots the operator returned: one the person may not see is not a row of its own', async () => {
+		mocks.readable = new Set(['mine']);
+		mocks.crews = { mine: [crew('mine', 'x')] };
+		mocks.moots = [moot('mine', 'mine')];
+		expect((await readableMoots()).map((r) => r.name)).toEqual(['mine']);
 	});
 
 	it('still shows a Moot being deleted, which holds until its crews are gone', async () => {
 		mocks.readable = new Set(['a']);
 		mocks.crews = { a: [crew('a', 'x')] };
-		mocks.moots = { a: { metadata: { deletionTimestamp: '2026-12-02T00:00:00Z' }, status: { doorAddress: 'x' } } };
+		mocks.moots = [{ metadata: { name: 'a', deletionTimestamp: '2026-12-02T00:00:00Z' }, status: { namespace: 'a', doorAddress: 'x' } }];
 		expect((await readableMoots())[0].state).toBe('found');
 	});
 });

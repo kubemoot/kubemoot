@@ -8,6 +8,8 @@ import type { Condition } from '#lib/types/kubemoot.js';
 
 /** A namespace the person may read, as a Moot of the selector. */
 export interface MootEntry {
+	/** The Moot's name, the project's: its namespace is derived from it by the Moot's pattern. */
+	name: string;
 	namespace: string;
 	/** The person may list every caller's conversations here (the door audits each use). */
 	canListAll: boolean;
@@ -32,9 +34,9 @@ export interface CatalogAccess {
 /** No catalog access: what a failed read or an older answer means. */
 export const NO_CATALOG: CatalogAccess = { namespace: '', kinds: [] };
 
-/** What the selector shows for a Moot: its namespace. */
+/** What the selector shows for a Moot: its name, and its namespace when that is another name. */
 export function mootOptionLabel(entry: MootEntry): string {
-	return entry.namespace;
+	return entry.name && entry.name !== entry.namespace ? `${entry.name} (${entry.namespace})` : entry.namespace;
 }
 
 /** The crews of one Moot, in the order given. */
@@ -53,8 +55,10 @@ export interface MootConditionView {
 	message: string;
 }
 
-/** A Moot as the Moot page lists it. A namespace the person may read but whose Moot they may not is `denied`. */
+/** A Moot as the Moot page lists it. A namespace the person may read crews in but whose Moot the list does not show is `error`. */
 export interface MootRow {
+	/** The Moot's name; the namespace's name when no Moot is listed for it. */
+	name: string;
 	namespace: string;
 	state: 'found' | 'denied' | 'error';
 	doorAddress: string;

@@ -2,10 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { conditionViews, crewsOfMoot, mootOptionLabel } from './moot-directory.js';
 
 describe('the Moot list', () => {
-	it('names a Moot by its namespace alone, and an entry carries no noMoot', () => {
-		const entry = { namespace: 'team-a', canListAll: false };
+	it('names a Moot by its namespace alone when it is named for it, and an entry carries no noMoot', () => {
+		const entry = { name: 'team-a', namespace: 'team-a', canListAll: false };
 		expect(mootOptionLabel(entry)).toBe('team-a');
 		expect(Object.keys(entry)).not.toContain('noMoot');
+	});
+
+	it('names a Moot by its name and its namespace when the pattern made them differ', () => {
+		expect(mootOptionLabel({ name: 'pilot', namespace: 'moot-pilot', canListAll: false })).toBe('pilot (moot-pilot)');
 	});
 
 	it('narrows the crews to one Moot', () => {

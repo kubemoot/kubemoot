@@ -2,16 +2,13 @@
 // gateway, the Moot's door, and the Moot's status publishes its address.
 //
 // Like every Kubernetes read the dashboard makes for a signed-in person, the read uses the person's
-// own token, so their RBAC decides; the dashboard's ServiceAccount holds no right to read Moots.
-// The person must be allowed to get the Moot, and is told so when they are not. The door checks
-// the person on every call.
+// own token, so their RBAC decides. A Moot is cluster scoped and people hold no cluster-wide grant on
+// moots: the operator's reports API lists the Moots they may see (those whose namespace they may get
+// crews in). The door checks the person on every call.
 
-import { getCustomObjectsApi } from './client.js';
-import { isDenied, kubeStatus } from './errors.js';
-import { GROUP, VERSION } from './kubemoot-crds.js';
-
-/** The one name a Moot may have: a namespace holds at most one. */
-export const MOOT_NAME = 'moot';
+import { isDenied } from './errors.js';
+import { mootOfNamespace } from './kubemoot-crds.js';
+import type { Moot } from '#lib/types/kubemoot.js';
 
 /** The person's account may not read the namespace's Moot, so the dashboard cannot find its door. */
 export class MootDoorDenied extends Error {
@@ -25,30 +22,21 @@ export class MootDoorDenied extends Error {
 	}
 }
 
-interface MootObject {
-	status?: { doorAddress?: string };
-}
-
 /**
- * The address the namespace's Moot publishes for its door. A Moot that is not there, that has no
- * door address yet, a read that fails, and a read the person's account is refused (MootDoorDenied)
- * are all errors: the door is unavailable, and a question is never sent anywhere else.
+ * The address the namespace's Moot publishes for its door, found among the Moots the person may see
+ * (the one whose status.namespace names the namespace). A Moot that is not there, that has no door
+ * address yet, a read that fails, and a read the person's account is refused (MootDoorDenied) are all
+ * errors: the door is unavailable, and a question is never sent anywhere else.
  */
 export async function getMootDoorAddress(namespace: string): Promise<string> {
-	let moot: MootObject;
+	let moot: Moot | undefined;
 	try {
-		moot = (await getCustomObjectsApi().getNamespacedCustomObject({
-			group: GROUP,
-			version: VERSION,
-			namespace,
-			plural: 'moots',
-			name: MOOT_NAME
-		})) as MootObject;
+		moot = await mootOfNamespace(namespace);
 	} catch (err) {
-		if (kubeStatus(err) === 404) throw new Error(`the namespace ${namespace} has no Moot yet`, { cause: err });
 		if (isDenied(err)) throw new MootDoorDenied(namespace, { cause: err });
 		throw new Error(`the Moot of namespace ${namespace} could not be read`, { cause: err });
 	}
+	if (!moot) throw new Error(`the namespace ${namespace} has no Moot yet, or none your account may see`);
 	const address = moot.status?.doorAddress ?? '';
 	if (address === '') throw new Error(`the Moot of namespace ${namespace} has no door address yet`);
 	return address;

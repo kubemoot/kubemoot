@@ -8,8 +8,8 @@ import { page, setPageUrl } from '../../../../vitest-mocks/app-state.svelte';
 import MootSelector from './MootSelector.svelte';
 
 const moots: MootEntry[] = [
-	{ namespace: 'team-a', canListAll: false },
-	{ namespace: 'plain', canListAll: false }
+	{ name: 'team-a', namespace: 'team-a', canListAll: false },
+	{ name: 'plain', namespace: 'plain', canListAll: false }
 ];
 const crews: CrewEntry[] = [
 	{ namespace: 'team-a', crew: 'alpha', displayName: 'Alpha' },

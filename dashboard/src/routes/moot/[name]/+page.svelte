@@ -15,13 +15,12 @@
 	let error = $state<string | null>(null);
 
 	const name = $derived(page.params.name as string);
-	const ns = $derived(page.url.searchParams.get('namespace') ?? '');
 
 	async function fetchMoot() {
 		loading = loadingOnStart(loaded);
 		error = null;
 		try {
-			const res = await fetch(`${resolve('/api/kubemoot/moots/[name]', { name })}?namespace=${encodeURIComponent(ns)}`);
+			const res = await fetch(resolve('/api/kubemoot/moots/[name]', { name }));
 			if (!res.ok) throw new Error('Moot not found, or your account may not read it');
 			moot = await res.json();
 		} catch (e) {
@@ -37,7 +36,7 @@
 	});
 
 	$effect(() => {
-		ns;
+		name;
 		$refreshTrigger;
 		fetchMoot();
 	});
@@ -51,7 +50,7 @@
 		<div class="header-content">
 			<div class="title-section">
 				<span class="kind">Moot</span>
-				<PageTitle route="/moot/[name]" title={ns} />
+				<PageTitle route="/moot/[name]" title={name} />
 			</div>
 			{#if moot}
 				<StatusBadge status={ready ? 'success' : 'pending'} label={ready ? 'Ready' : 'Not ready'} />
@@ -72,7 +71,8 @@
 					{/each}
 				</Section>
 				<Section title="Metadata" collapsible defaultOpen={false}>
-					<InfoRow label="Namespace" value={moot.metadata.namespace} />
+					<InfoRow label="Namespace" value={moot.status?.namespace || 'Not taken yet'} />
+					<InfoRow label="Namespace origin" value={moot.status?.namespaceOrigin || 'None'} />
 					<InfoRow label="UID" value={moot.metadata.uid} mono />
 					<InfoRow label="Created" value={moot.metadata.creationTimestamp} />
 				</Section>

@@ -47,22 +47,28 @@ describe('GET /api/moots', () => {
 });
 
 describe('GET /api/kubemoot/moots/<name>', () => {
-	const event = (namespace: string) => ({ params: { name: 'moot' }, url: new URL(`https://d/api/kubemoot/moots/moot?namespace=${namespace}`) });
+	const event = (name: string) => ({ params: { name } });
 
-	it('reads the Moot with the namespace asked for', async () => {
-		mocks.getMoot.mockResolvedValue({ kind: 'Moot' });
-		expect(await (await call(mootGET, event('team-a'))).json()).toEqual({ kind: 'Moot' });
-		expect(mocks.getMoot).toHaveBeenCalledWith('team-a', 'moot');
+	it('reads the Moot by its name among those the person may see, with no namespace asked for', async () => {
+		mocks.getMoot.mockResolvedValue({ kind: 'Moot', status: { namespace: 'team-a' } });
+		expect(await (await call(mootGET, event('pilot'))).json()).toEqual({ kind: 'Moot', status: { namespace: 'team-a' } });
+		expect(mocks.getMoot).toHaveBeenCalledWith('pilot');
+		expect(mocks.guardNamespace).toHaveBeenCalledWith('team-a');
 	});
 
-	it('is the scope response for a namespace this instance does not serve, and reads nothing', async () => {
+	it('is the scope response for a Moot whose namespace this instance does not serve', async () => {
+		mocks.getMoot.mockResolvedValue({ kind: 'Moot', status: { namespace: 'kube-system' } });
 		mocks.guardNamespace.mockResolvedValue(Response.json({ error: 'not found' }, { status: 404 }));
-		expect((await call(mootGET, event('kube-system'))).status).toBe(404);
-		expect(mocks.getMoot).not.toHaveBeenCalled();
+		expect((await call(mootGET, event('pilot'))).status).toBe(404);
+	});
+
+	it('answers 404 for a Moot the person may not see, as if it were not there', async () => {
+		mocks.getMoot.mockRejectedValue(Object.assign(new Error('Moot x not found, or your account may not see it'), { code: 404 }));
+		expect((await call(mootGET, event('x'))).status).toBe(404);
 	});
 
 	it('answers the refusal of the person account with its status', async () => {
 		mocks.getMoot.mockRejectedValue(denied);
-		expect((await call(mootGET, event('team-a'))).status).toBe(403);
+		expect((await call(mootGET, event('pilot'))).status).toBe(403);
 	});
 });

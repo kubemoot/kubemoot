@@ -9,8 +9,7 @@ import { callerNamespaces, scopeItems } from '../scope.js';
 import { isDenied } from './errors.js';
 import { mayListAcrossNamespaces, mayListConversations, mayListKind } from './crew-access.js';
 import { infraNamespace } from '../mode.js';
-import { getMoot, listCrews } from './kubemoot-crds.js';
-import { MOOT_NAME } from './moot-door.js';
+import { listCrews, listMoots } from './kubemoot-crds.js';
 import { crewEntries } from './nodes.js';
 import { compareCodeUnits } from '#lib/text-utils.js';
 import { CATALOG_PLURALS } from '#lib/resource-namespace.js';
@@ -41,9 +40,18 @@ async function readableCrewNamespaces(): Promise<[string, Crew[]][]> {
 	return [...byNamespace].filter(([, crews]) => crews.length > 0);
 }
 
-/** One Moot entry of a namespace with its crews, and whether the person may list every caller's conversations there. */
-async function mootEntry(namespace: string, crews: Crew[], signedIn: boolean): Promise<MootEntry> {
-	return { namespace, canListAll: signedIn && (await mayListConversations(namespace)) };
+/** The Moots the person may see, by the namespace each owns; none when the list cannot be read (the namespaces still show). */
+async function mootsByNamespace(): Promise<Map<string, Moot>> {
+	try {
+		return new Map((await listMoots()).filter((m) => m.status?.namespace).map((m) => [m.status?.namespace ?? '', m]));
+	} catch {
+		return new Map();
+	}
+}
+
+/** One Moot entry of a namespace, named for its Moot when the list shows it, and whether the person may list every caller's conversations there. */
+async function mootEntry(namespace: string, moot: Moot | undefined, signedIn: boolean): Promise<MootEntry> {
+	return { name: moot?.metadata.name ?? namespace, namespace, canListAll: signedIn && (await mayListConversations(namespace)) };
 }
 
 /** The shared catalog's namespace and the kinds of it the person may list there; an anonymous viewer reads all, as the instance allows. */
@@ -61,12 +69,13 @@ async function catalogAccess(signedIn: boolean): Promise<CatalogAccess> {
  */
 export async function readableDirectory(): Promise<CrewDirectory> {
 	const signedIn = callerToken() !== undefined;
-	const [filled, listsAcrossNamespaces, catalog] = await Promise.all([
+	const [filled, listsAcrossNamespaces, catalog, owned] = await Promise.all([
 		readableCrewNamespaces(),
 		signedIn ? mayListAcrossNamespaces() : true,
-		catalogAccess(signedIn)
+		catalogAccess(signedIn),
+		mootsByNamespace()
 	]);
-	const moots = await Promise.all(filled.map(([namespace, crews]) => mootEntry(namespace, crews, signedIn)));
+	const moots = await Promise.all(filled.map(([namespace]) => mootEntry(namespace, owned.get(namespace), signedIn)));
 	return {
 		crews: crewEntries(filled.flatMap(([, crews]) => crews)),
 		moots: moots.toSorted((a, b) => compareCodeUnits(a.namespace, b.namespace)),
@@ -78,22 +87,41 @@ export async function readableDirectory(): Promise<CrewDirectory> {
 const crewNames = (moot: Moot | undefined, fallback: Crew[]): string[] =>
 	(moot?.status?.crews?.map((c) => c.name) ?? fallback.map((c) => c.metadata.name)).toSorted(compareCodeUnits);
 
-/** The Moot of one namespace as the page lists it, read with the person's token; a refusal or a failure is a row of its own, never a missing one. */
-async function mootRow(namespace: string, crews: Crew[]): Promise<MootRow> {
-	const base = { namespace, doorAddress: '', crews: crewNames(undefined, crews), conditions: conditionViews(undefined) };
-	try {
-		const moot = await getMoot(namespace, MOOT_NAME);
-		return { ...base, state: 'found', doorAddress: moot.status?.doorAddress ?? '', crews: crewNames(moot, crews), conditions: conditionViews(moot.status?.conditions) };
-	} catch (err) {
-		return { ...base, state: isDenied(err) ? 'denied' : 'error' };
-	}
+/** The row of a namespace whose Moot the list does not show: it has none yet, or the list could not be read. */
+function absentRow(namespace: string, crews: Crew[], state: MootRow['state']): MootRow {
+	return { name: namespace, namespace, state, doorAddress: '', crews: crewNames(undefined, crews), conditions: conditionViews(undefined) };
+}
+
+/** The Moot of one namespace as the page lists it. */
+function mootRow(namespace: string, crews: Crew[], moot: Moot): MootRow {
+	return {
+		name: moot.metadata.name,
+		namespace,
+		state: 'found',
+		doorAddress: moot.status?.doorAddress ?? '',
+		crews: crewNames(moot, crews),
+		conditions: conditionViews(moot.status?.conditions)
+	};
 }
 
 /**
- * The Moot of each namespace the person may read, each read with the person's own token. A Moot
- * the operator has not made yet is an `error` row, like any read that fails.
+ * The Moot of each namespace the person may read crews in, from the operator's Moot list, which holds
+ * only the Moots whose namespace they may get crews in. A namespace whose Moot the operator has not
+ * made yet is an `error` row; when the list itself is refused or fails, each namespace is a row that
+ * says so, never a missing one.
  */
 export async function readableMoots(): Promise<MootRow[]> {
-	const rows = await Promise.all((await readableCrewNamespaces()).map(([namespace, crews]) => mootRow(namespace, crews)));
+	const namespaces = await readableCrewNamespaces();
+	let owned: Map<string, Moot>;
+	try {
+		owned = new Map((await listMoots()).filter((m) => m.status?.namespace).map((m) => [m.status?.namespace ?? '', m]));
+	} catch (err) {
+		const state = isDenied(err) ? 'denied' : 'error';
+		return namespaces.map(([namespace, crews]) => absentRow(namespace, crews, state)).sort((a, b) => compareCodeUnits(a.namespace, b.namespace));
+	}
+	const rows = namespaces.map(([namespace, crews]) => {
+		const moot = owned.get(namespace);
+		return moot ? mootRow(namespace, crews, moot) : absentRow(namespace, crews, 'error');
+	});
 	return rows.sort((a, b) => compareCodeUnits(a.namespace, b.namespace));
 }

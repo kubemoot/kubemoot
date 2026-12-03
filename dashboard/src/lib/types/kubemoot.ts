@@ -765,6 +765,10 @@ export interface Moot {
 }
 
 export interface MootStatus {
+	/** The namespace the Moot owns, the result of its namespacePattern; empty until the operator has taken it. */
+	namespace?: string;
+	/** Whether the Moot created the namespace or adopted it. */
+	namespaceOrigin?: 'created' | 'adopted';
 	/** The in-cluster address of the namespace's door. */
 	doorAddress?: string;
 	crews?: { name: string; lifetime?: string }[];
