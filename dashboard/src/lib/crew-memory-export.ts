@@ -24,10 +24,10 @@ export interface MemoryExportReport {
  * offers the screened export. The unscreened export is `kmctl`, which runs as the caller.
  */
 export function exportQuery(scope: CrewScope, options: { report: boolean; memoryScope?: 'crew' | 'moot' }): string {
-	// The crew's own scope is the default; the Moot's names no crew.
-	const q = new URLSearchParams({ namespace: scope.namespace });
+	// The crew is always named: it is the crew the page is on, and the operator's route needs one even for
+	// the Moot's scope. The scope is a separate parameter; the crew's own is the default.
+	const q = new URLSearchParams({ namespace: scope.namespace, crew: scope.crew });
 	if (options.memoryScope === 'moot') q.set('scope', 'moot');
-	else q.set('crew', scope.crew);
 	if (options.report) q.set('report', 'true');
 	return q.toString();
 }

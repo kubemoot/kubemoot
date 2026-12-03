@@ -30,9 +30,9 @@ describe('exportQuery', () => {
 });
 
 describe('the Moot scope', () => {
-	it('names no crew in the query and names its own file', () => {
-		expect(exportQuery(scope, { report: false, memoryScope: 'moot' })).toBe('namespace=pilot&scope=moot');
-		expect(exportQuery(scope, { report: true, memoryScope: 'moot' })).toBe('namespace=pilot&scope=moot&report=true');
+	it('names the crew the page is on, as the operator route needs, and its own file', () => {
+		expect(exportQuery(scope, { report: false, memoryScope: 'moot' })).toBe('namespace=pilot&crew=homelab-pilot&scope=moot');
+		expect(exportQuery(scope, { report: true, memoryScope: 'moot' })).toBe('namespace=pilot&crew=homelab-pilot&scope=moot&report=true');
 		expect(exportFileName(scope, 'moot')).toBe('pilot-moot-memory-ompi.zip');
 	});
 

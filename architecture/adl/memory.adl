@@ -11,6 +11,11 @@ DESCRIPTION OMPI memory import is a kept feature, and the only way an export of 
 PATHS operator/pkg/crewmemory/ompi/import.go operator/internal/controller/memory_import.go dashboard/src/lib/crew-memory-import.ts
 ASSERT [memory-ompi-import] OMPI memory import exists in the operator route and in the dashboard, and passes the spec compliance tests
 
+DEFINE COMPONENT memory-dashboard-calls
+DESCRIPTION The dashboard's memory export and import call the operator routes the operator serves
+PATHS dashboard/src/routes/api/kubemoot/crew-memory/export/+server.ts dashboard/src/routes/api/kubemoot/crew-memory/import/+server.ts operator/internal/controller/report_server.go
+ASSERT [memory-dashboard-operator-routes] the URLs the dashboard builds for the memory export and the memory import match a route in the operator's route table, with the same method and the same path segments
+
 DEFINE COMPONENT memory-access
 DESCRIPTION Memory is reached only through the Moot store's API
 PATHS moot-store operator/pkg/bus/assets.go operator/pkg/natsaccounts operator/pkg/mesh

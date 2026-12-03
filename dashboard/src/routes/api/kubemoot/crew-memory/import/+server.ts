@@ -33,9 +33,8 @@ function targetOf(url: URL): { namespace: string; crew: string; scope: 'crew' | 
 }
 
 function upstreamUrl(target: { namespace: string; crew: string; scope: string }, dryRun: boolean): string {
-	const path = `${encodeURIComponent(target.namespace)}/${encodeURIComponent(target.crew)}`;
 	const query = new URLSearchParams({ scope: target.scope, dryRun: String(dryRun) });
-	return `${operatorReportBase()}/memory-import/${path}?${query}`;
+	return `${operatorReportBase()}/memory-import/${encodeURIComponent(target.namespace)}/${encodeURIComponent(target.crew)}?${query}`;
 }
 
 /** The operator's answer passed on, or the error answer for a failure, in the operator's own words for what is the file's fault. */

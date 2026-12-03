@@ -1,5 +1,5 @@
 import type { RequestHandler } from './$types';
-import { isNamespace, tryCrewScope } from '#lib/crewScope.js';
+import { tryCrewScope } from '#lib/crewScope.js';
 import { internalFetch } from '#lib/server/internal-tls.js';
 import { operatorAuthHeaders, operatorReportBase } from '#lib/server/operator-report.js';
 import { guardNamespace } from '#lib/server/scope.js';
@@ -11,8 +11,8 @@ import { guardNamespace } from '#lib/server/scope.js';
  *
  *   GET /api/kubemoot/crew-memory/export?namespace=&crew=
  *       -> a zip: the manifest and one memory object per fact of the crew's scope
- *   GET /api/kubemoot/crew-memory/export?namespace=&scope=moot
- *       -> the same for the Moot's scope, the facts every crew shares (no crew is named)
+ *   GET /api/kubemoot/crew-memory/export?namespace=&crew=&scope=moot
+ *       -> the same for the Moot's scope, the facts every crew shares; the crew is the one the page is on
  *   GET /api/kubemoot/crew-memory/export?namespace=&crew=&report=true
  *       -> JSON selection report: how many facts and which entries were left out
  *          (by shape or opaque id, never their text)
@@ -29,24 +29,19 @@ function fail(message: string, status: number) {
 	return Response.json({ error: message }, { status });
 }
 
-/** The operator URL; `scope` and `report` are forwarded, and `report` only when exactly "true". */
-function upstreamUrl(target: { namespace: string; crew: string | null }, url: URL): string {
-	const query = new URLSearchParams({ scope: target.crew === null ? 'moot' : 'crew' });
+/** The operator URL: always /memory-export/{ns}/{crew}; `scope` and `report` are forwarded, and `report` only when exactly "true". */
+function upstreamUrl(target: { namespace: string; crew: string; scope: 'crew' | 'moot' }, url: URL): string {
+	const query = new URLSearchParams({ scope: target.scope });
 	if (url.searchParams.get('report') === 'true') query.set('report', 'true');
-	const ns = encodeURIComponent(target.namespace);
-	const path = target.crew === null ? ns : `${ns}/${encodeURIComponent(target.crew)}`;
-	return `${operatorReportBase()}/memory-export/${path}?${query}`;
+	return `${operatorReportBase()}/memory-export/${encodeURIComponent(target.namespace)}/${encodeURIComponent(target.crew)}?${query}`;
 }
 
-/** What the request asks for: the Moot's scope (crew null) or a crew's, or null when it is neither well formed. */
-function targetOf(url: URL): { namespace: string; crew: string | null } | null {
-	const scopeParam = url.searchParams.get('scope');
-	if (scopeParam !== null && scopeParam !== 'moot' && scopeParam !== 'crew') return null;
-	if (scopeParam === 'moot') {
-		const namespace = url.searchParams.get('namespace');
-		return namespace && isNamespace(namespace) && !url.searchParams.has('crew') ? { namespace, crew: null } : null;
-	}
-	return tryCrewScope(url.searchParams.get('namespace'), url.searchParams.get('crew'));
+/** What the request asks for: a crew's scope or the Moot's, through a crew; null when it is not well formed. */
+function targetOf(url: URL): { namespace: string; crew: string; scope: 'crew' | 'moot' } | null {
+	const scope = url.searchParams.get('scope') ?? 'crew';
+	if (scope !== 'moot' && scope !== 'crew') return null;
+	const target = tryCrewScope(url.searchParams.get('namespace'), url.searchParams.get('crew'));
+	return target ? { ...target, scope } : null;
 }
 
 /** The operator's answer passed on as it is, or the error response for a failure. */
@@ -66,7 +61,7 @@ async function relay(upstream: Response): Promise<Response> {
 
 export const GET: RequestHandler = async ({ url }) => {
 	const scope = targetOf(url);
-	if (!scope) return fail('a valid namespace and crew are required (scope=moot takes a namespace and no crew)', 400);
+	if (!scope) return fail('a valid namespace and crew are required, and scope is crew or moot', 400);
 	if (url.searchParams.has('allowUnscreened')) return fail('an unscreened export is not available here; use kmctl', 400);
 	const denied = await guardNamespace(scope.namespace);
 	if (denied) return denied;

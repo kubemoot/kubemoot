@@ -45,13 +45,18 @@ describe('crew memory export route', () => {
 		expect(mocks.fetch).toHaveBeenCalledWith('http://operator.test:8082/memory-export/pilot/c?scope=crew', AUTH);
 	});
 
-	it("asks for the Moot's scope with no crew, and refuses a crew beside it or an unknown scope", async () => {
+	it("reaches the operator's /memory-export/{ns}/{crew}?scope=moot for the Moot's scope", async () => {
 		mocks.fetch.mockImplementation(async () => new Response('PK'));
-		expect((await get('namespace=pilot&scope=moot')).status).toBe(200);
-		expect(mocks.fetch).toHaveBeenCalledWith('http://operator.test:8082/memory-export/pilot?scope=moot', AUTH);
-		mocks.fetch.mockClear();
-		for (const query of ['namespace=pilot&scope=moot&crew=c', 'namespace=pilot&scope=person', 'namespace=pilot&scope=nope', 'scope=moot', 'namespace=Bad_NS&scope=moot']) {
-			expect((await get(query)).status).toBe(400);
+		expect((await get('namespace=pilot&crew=c&scope=moot')).status).toBe(200);
+		expect(mocks.fetch).toHaveBeenCalledWith('http://operator.test:8082/memory-export/pilot/c?scope=moot', AUTH);
+	});
+
+	it('refuses a request without a crew, or with an unknown scope, in plain words before the operator is asked', async () => {
+		mocks.fetch.mockImplementation(async () => new Response('PK'));
+		for (const query of ['namespace=pilot&scope=moot', 'namespace=pilot', 'namespace=pilot&crew=c&scope=person', 'namespace=pilot&crew=c&scope=nope', 'scope=moot', 'namespace=Bad_NS&crew=c&scope=moot']) {
+			const res = await get(query);
+			expect(res.status, query).toBe(400);
+			expect((await res.json()).error).toBe('a valid namespace and crew are required, and scope is crew or moot');
 		}
 		expect(mocks.fetch).not.toHaveBeenCalled();
 	});
