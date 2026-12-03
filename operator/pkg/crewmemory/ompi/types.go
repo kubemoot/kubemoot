@@ -53,17 +53,19 @@ type Memory struct {
 	Identifier string `json:"identifier"`
 	// ProtocolVersion is the protocol version the memory was written against;
 	// the spec lets an exporter add it at export.
-	ProtocolVersion string        `json:"protocol_version,omitempty"`
-	Path            string        `json:"path,omitempty"`
-	Title           string        `json:"title,omitempty"`
-	MediaType       string        `json:"media_type"`
-	Scope           []string      `json:"scope,omitempty"`
-	CreatedAt       string        `json:"created_at"`
-	UpdatedAt       string        `json:"updated_at,omitempty"`
-	Version         *Version      `json:"version,omitempty"`
-	Provenance      []Contributor `json:"provenance,omitempty"`
-	Body            string        `json:"body"`
-	Extension       MemoryExt     `json:"x-kubemoot"`
+	ProtocolVersion string   `json:"protocol_version,omitempty"`
+	Path            string   `json:"path,omitempty"`
+	Title           string   `json:"title,omitempty"`
+	MediaType       string   `json:"media_type"`
+	Scope           []string `json:"scope,omitempty"`
+	CreatedAt       string   `json:"created_at"`
+	UpdatedAt       string   `json:"updated_at,omitempty"`
+	// ValidUntil is when the fact expires unless it is used again; absent for a fact that never does.
+	ValidUntil string        `json:"valid_until,omitempty"`
+	Version    *Version      `json:"version,omitempty"`
+	Provenance []Contributor `json:"provenance,omitempty"`
+	Body       string        `json:"body"`
+	Extension  MemoryExt     `json:"x-kubemoot"`
 }
 
 // MemoryExt is the Kubemoot-only data on a memory.

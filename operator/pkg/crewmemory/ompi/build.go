@@ -138,6 +138,7 @@ func memoryOf(p placed) (Memory, bool) {
 		Scope:           []string{scopeTagOf(f)},
 		CreatedAt:       formatTime(created),
 		UpdatedAt:       formatTime(f.Recorded),
+		ValidUntil:      formatTime(f.ExpiresAt),
 		Version:         versionOf(f),
 		Provenance:      provenanceOf(f),
 		Body:            f.Value,
@@ -155,11 +156,19 @@ func versionOf(f crewmemory.Fact) *Version {
 	return &Version{Value: f.Revision, Comparator: comparator}
 }
 
-// provenanceOf names the writing agent. With no recorded writer the field is
-// left out, so a receiver reads the author as unknown (section 3.1.5).
+// administrator is the writer the operator records for a fact an administrator wrote or edited by hand.
+// The store keeps no name for them, so the export names the role, never a person.
+const administrator = crewmemory.WriterAdministrator
+
+// provenanceOf names the writer by a pseudonymous id: an agent by its name within its crew, never a
+// person (the store keeps a person only as a keyed hash and exports none), and a hand edit by its role.
+// With no recorded writer the field is left out, so a receiver reads the author as unknown (section 3.1.5).
 func provenanceOf(f crewmemory.Fact) []Contributor {
 	if f.LearnedBy == "" {
 		return nil
+	}
+	if f.LearnedBy == administrator {
+		return []Contributor{{ID: administrator, Kind: "human", Contribution: "authored", At: formatTime(f.LearnedAt)}}
 	}
 	return []Contributor{{ID: f.LearnedBy, Kind: "agent", Contribution: "authored", At: formatTime(f.LearnedAt)}}
 }
@@ -214,10 +223,13 @@ func credentialOmission(f crewmemory.Fact, opts Options) (Omitted, bool) {
 	return Omitted{}, false
 }
 
-// keyHoldsCredential is true when the strict redaction would change the topic,
-// the key or the whole store key.
+// keyHoldsCredential is true when the strict redaction would change the topic or the key (or the two
+// together, which a credential split across them would form). The store key is not screened as a whole:
+// it carries the namespace, the crew and, for a person's fact, the person's pseudonymous id, a 32 digit
+// hex string the strict redaction takes for a secret, which would leave every fact of every person out
+// of their own export.
 func keyHoldsCredential(f crewmemory.Fact) bool {
-	for _, text := range []string{f.Topic, f.Key, f.StoreKey()} {
+	for _, text := range []string{f.Topic, f.Key, f.Topic + "." + f.Key} {
 		if secretscreen.Redact(text) != text {
 			return true
 		}

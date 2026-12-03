@@ -85,6 +85,9 @@ func (c *Client) URL() string { return c.base }
 // projected ServiceAccount token it presents to the store: audience Audience.
 const PodTokenFile = "/var/run/secrets/kubemoot-moot-store/token"
 
+// keyScope is the JSON key of a request that names a scope.
+const keyScope = "scope"
+
 type scope struct {
 	Scope string `json:"scope"`
 	Ref   string `json:"ref,omitempty"`
@@ -123,6 +126,52 @@ type Fact struct {
 	CreatedAt  time.Time         `json:"createdAt"`
 	UpdatedAt  time.Time         `json:"updatedAt"`
 	UsedAt     time.Time         `json:"usedAt"`
+	// ExpiresAt is when the fact ages out unless it is used again; nil when it never does.
+	ExpiresAt *time.Time `json:"expiresAt,omitempty"`
+}
+
+// AdminConversation is the conversation an administrator's edit names as its source, so a fact written by
+// hand has the conversation a Moot or crew fact must name, and erasing a real conversation never reaches it.
+const AdminConversation = "admin-edit"
+
+// WriteResult is the store's receipt for a written fact: accepted, merged (same text), replaced (other
+// text) or rejected, with the reason it gives for a rejection.
+type WriteResult struct {
+	Status string `json:"status"`
+	Reason string `json:"reason"`
+}
+
+// Write adds or replaces one fact of the Moot's or a crew's scope, as an administrator's edit. The
+// store applies its data rule and may reject the fact: the receipt says so.
+func (c *Client) Write(
+	ctx context.Context, kind, ref, id, text string, attributes map[string]string,
+) (WriteResult, error) {
+	body := map[string]any{
+		keyScope: scope{Scope: kind, Ref: ref},
+		"fact": map[string]any{
+			"id": id, "text": text, "attributes": attributes,
+			"source": map[string]string{"conversationId": AdminConversation},
+		},
+	}
+	var out WriteResult
+	err := c.post(ctx, "/v1/memory/write", body, &out)
+	return out, err
+}
+
+// DeleteFact removes one fact of the Moot's or a crew's scope by id and reports whether there was one.
+func (c *Client) DeleteFact(ctx context.Context, kind, ref, id string) (bool, error) {
+	var out struct {
+		Deleted bool `json:"deleted"`
+	}
+	err := c.post(ctx, "/v1/memory/delete", map[string]any{keyScope: scope{Scope: kind, Ref: ref}, "id": id}, &out)
+	return out.Deleted, err
+}
+
+// AppendAudit records an action in the store's content-free audit trail: an action name and object ids
+// (never text), by a principal the store keeps only as a keyed hash.
+func (c *Client) AppendAudit(ctx context.Context, principal, action string, objects []string) error {
+	body := map[string]any{"principal": principal, "action": action, "objects": objects}
+	return c.post(ctx, "/v1/audit/append", body, &struct{}{})
 }
 
 // Erased says what an erasure removed: facts deleted, and links removed from facts that survive.
@@ -138,14 +187,14 @@ func (c *Client) Export(ctx context.Context, kind, ref string) ([]Fact, error) {
 	var out struct {
 		Facts []Fact `json:"facts"`
 	}
-	err := c.post(ctx, "/v1/memory/export", map[string]scope{"scope": {Scope: kind, Ref: ref}}, &out)
+	err := c.post(ctx, "/v1/memory/export", map[string]scope{keyScope: {Scope: kind, Ref: ref}}, &out)
 	return out.Facts, err
 }
 
 // EraseScope deletes every fact of one scope by its prefix and follows no source into another.
 func (c *Client) EraseScope(ctx context.Context, kind, ref string) (Erased, error) {
 	var out Erased
-	err := c.post(ctx, "/v1/erase/scope", map[string]scope{"scope": {Scope: kind, Ref: ref}}, &out)
+	err := c.post(ctx, "/v1/erase/scope", map[string]scope{keyScope: {Scope: kind, Ref: ref}}, &out)
 	return out, err
 }
 
