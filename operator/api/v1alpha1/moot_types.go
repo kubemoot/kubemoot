@@ -32,7 +32,7 @@ const MootNamespaceLabel = "kubemoot.ai/moot"
 const DefaultMootNamespacePattern = "*"
 
 // MootNamespaceOrigin says how a Moot came to own its namespace.
-// +kubebuilder:validation:Enum=created;adopted
+// +kubebuilder:validation:Enum=created;adopted;used
 type MootNamespaceOrigin string
 
 const (
@@ -40,6 +40,9 @@ const (
 	MootNamespaceCreated MootNamespaceOrigin = "created"
 	// MootNamespaceAdopted: the namespace existed and the Moot opted in with spec.adoptNamespace.
 	MootNamespaceAdopted MootNamespaceOrigin = "adopted"
+	// MootNamespaceUsed: a default Moot, made for a namespace that has crews, uses the namespace and never
+	// deletes it. It carries the Moot's label only, never the managed-by label the deletion gate needs.
+	MootNamespaceUsed MootNamespaceOrigin = "used"
 )
 
 // Condition types a Moot reports. Each section of the spec has one; it is Unknown with reason
@@ -94,6 +97,25 @@ const (
 	MootMemoryScopeCrew MootMemoryScope = "crew"
 )
 
+// MootNamespaceMetadata is labels and annotations for the namespace a Moot owns.
+// +kubebuilder:validation:XValidation:rule="!has(self.labels) || (!('app.kubernetes.io/managed-by' in self.labels) && !('kubemoot.ai/moot' in self.labels))",message="app.kubernetes.io/managed-by and kubemoot.ai/moot are the ownership labels of the namespace: the operator sets them, a Moot cannot"
+type MootNamespaceMetadata struct {
+	// Labels are put on the namespace.
+	// +optional
+	Labels map[string]string `json:"labels,omitempty"`
+	// Annotations are put on the namespace.
+	// +optional
+	Annotations map[string]string `json:"annotations,omitempty"`
+}
+
+// MootNamespaceMetadataKeys are the keys of namespace metadata the operator applied.
+type MootNamespaceMetadataKeys struct {
+	// +optional
+	Labels []string `json:"labels,omitempty"`
+	// +optional
+	Annotations []string `json:"annotations,omitempty"`
+}
+
 // MootSpec declares a Moot: the durable layer that crews work inside, in the one namespace the
 // Moot owns. Every section is optional and absent means the built-in defaults.
 // +kubebuilder:validation:XValidation:rule="has(self.namespacePattern) == has(oldSelf.namespacePattern) && (!has(self.namespacePattern) || self.namespacePattern == oldSelf.namespacePattern)",message="namespacePattern is immutable: changing it would move the namespace"
@@ -109,6 +131,16 @@ type MootSpec struct {
 	// +kubebuilder:validation:XValidation:rule="self.matches('^[a-z0-9*-]+$') && self.split('*').size() == 2",message="namespacePattern is lowercase letters, digits and hyphens with exactly one *"
 	// +optional
 	NamespacePattern string `json:"namespacePattern,omitempty"`
+
+	// NamespaceMetadata is the metadata the operator puts on the namespace the Moot owns, so an install
+	// keeps what its namespace needs (a Pod Security level, kubemoot.ai/replicate-secrets) now that the
+	// operator makes the namespace. The operator applies it to a namespace it created or adopted and keeps
+	// it in sync: a key removed here is removed from the namespace only if the operator applied it, and a
+	// key it did not set is never touched. pod-security.kubernetes.io/enforce is baseline unless set here.
+	// The two ownership labels cannot be set through it. A default Moot applies nothing but its
+	// kubemoot.ai/moot label.
+	// +optional
+	NamespaceMetadata *MootNamespaceMetadata `json:"namespaceMetadata,omitempty"`
 
 	// AdoptNamespace lets the Moot take over a namespace that already exists and that it did not
 	// create. Off by default: a pattern that resolves to an existing namespace is reported
@@ -292,10 +324,16 @@ type MootStatus struct {
 	// +optional
 	Namespace string `json:"namespace,omitempty"`
 
-	// NamespaceOrigin says whether the Moot created the namespace or adopted it. Only a
-	// namespace with an origin and the Moot's label is deleted with the Moot.
+	// NamespaceOrigin says whether the Moot created the namespace, adopted it on purpose, or
+	// only uses it (a default Moot). Only a created or adopted namespace, carrying both ownership
+	// labels, is deleted with the Moot.
 	// +optional
 	NamespaceOrigin MootNamespaceOrigin `json:"namespaceOrigin,omitempty"`
+
+	// AppliedNamespaceMetadata lists the keys of spec.namespaceMetadata (and the Pod Security default) the
+	// operator has put on the namespace. Only these keys are removed again when they leave the spec.
+	// +optional
+	AppliedNamespaceMetadata *MootNamespaceMetadataKeys `json:"appliedNamespaceMetadata,omitempty"`
 
 	// DoorAddress is the in-cluster address of the namespace's door, the base a client appends
 	// /api/v1/discussions/<crew> to. Empty until the door's Service exists.
@@ -323,6 +361,8 @@ type MootStatus struct {
 // +kubebuilder:object:root=true
 // +kubebuilder:subresource:status
 // +kubebuilder:resource:scope=Cluster
+// +kubebuilder:validation:XValidation:rule="self.metadata.name.matches('^[a-z0-9]([-a-z0-9]*[a-z0-9])?$') && size(self.metadata.name) <= 63",message="a Moot is named like a namespace, a DNS-1123 label: lowercase letters, digits and '-', starting and ending with a letter or digit, at most 63 characters"
+// +kubebuilder:validation:XValidation:rule="!has(self.spec.namespacePattern) || (self.spec.namespacePattern.replace('*', self.metadata.name).matches('^[a-z0-9]([-a-z0-9]*[a-z0-9])?$') && size(self.spec.namespacePattern.replace('*', self.metadata.name)) <= 63)",message="the namespace the pattern resolves to must be a valid namespace name: a DNS-1123 label of at most 63 characters (lowercase letters, digits and '-', starting and ending with a letter or digit)"
 // +kubebuilder:printcolumn:name="Namespace",type=string,JSONPath=`.status.namespace`
 // +kubebuilder:printcolumn:name="Store",type=string,JSONPath=`.spec.store.backend`
 // +kubebuilder:printcolumn:name="Ready",type=string,JSONPath=`.status.conditions[?(@.type=="Ready")].status`

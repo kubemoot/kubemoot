@@ -793,6 +793,33 @@ spec:
                     type: array
                     x-kubernetes-list-type: set
                 type: object
+              namespaceMetadata:
+                description: |-
+                  NamespaceMetadata is the metadata the operator puts on the namespace the Moot owns, so an install
+                  keeps what its namespace needs (a Pod Security level, kubemoot.ai/replicate-secrets) now that the
+                  operator makes the namespace. The operator applies it to a namespace it created or adopted and keeps
+                  it in sync: a key removed here is removed from the namespace only if the operator applied it, and a
+                  key it did not set is never touched. pod-security.kubernetes.io/enforce is baseline unless set here.
+                  The two ownership labels cannot be set through it. A default Moot applies nothing but its
+                  kubemoot.ai/moot label.
+                properties:
+                  annotations:
+                    additionalProperties:
+                      type: string
+                    description: Annotations are put on the namespace.
+                    type: object
+                  labels:
+                    additionalProperties:
+                      type: string
+                    description: Labels are put on the namespace.
+                    type: object
+                type: object
+                x-kubernetes-validations:
+                - message: 'app.kubernetes.io/managed-by and kubemoot.ai/moot are
+                    the ownership labels of the namespace: the operator sets them,
+                    a Moot cannot'
+                  rule: '!has(self.labels) || (!(''app.kubernetes.io/managed-by''
+                    in self.labels) && !(''kubemoot.ai/moot'' in self.labels))'
               namespacePattern:
                 description: |-
                   NamespacePattern names the Moot's namespace: exactly one * stands for the Moot's name, so
@@ -831,6 +858,20 @@ spec:
           status:
             description: MootStatus is what Kubemoot observes about the Moot.
             properties:
+              appliedNamespaceMetadata:
+                description: |-
+                  AppliedNamespaceMetadata lists the keys of spec.namespaceMetadata (and the Pod Security default) the
+                  operator has put on the namespace. Only these keys are removed again when they leave the spec.
+                properties:
+                  annotations:
+                    items:
+                      type: string
+                    type: array
+                  labels:
+                    items:
+                      type: string
+                    type: array
+                type: object
               bus:
                 description: Bus is the namespace's NATS account as the operator signed
                   it.
@@ -953,11 +994,13 @@ spec:
                 type: string
               namespaceOrigin:
                 description: |-
-                  NamespaceOrigin says whether the Moot created the namespace or adopted it. Only a
-                  namespace with an origin and the Moot's label is deleted with the Moot.
+                  NamespaceOrigin says whether the Moot created the namespace, adopted it on purpose, or
+                  only uses it (a default Moot). Only a created or adopted namespace, carrying both ownership
+                  labels, is deleted with the Moot.
                 enum:
                 - created
                 - adopted
+                - used
                 type: string
               observedGeneration:
                 description: ObservedGeneration is the Moot generation the status
@@ -966,6 +1009,18 @@ spec:
                 type: integer
             type: object
         type: object
+        x-kubernetes-validations:
+        - message: 'a Moot is named like a namespace, a DNS-1123 label: lowercase
+            letters, digits and ''-'', starting and ending with a letter or digit,
+            at most 63 characters'
+          rule: self.metadata.name.matches('^[a-z0-9]([-a-z0-9]*[a-z0-9])?$') && size(self.metadata.name)
+            <= 63
+        - message: 'the namespace the pattern resolves to must be a valid namespace
+            name: a DNS-1123 label of at most 63 characters (lowercase letters, digits
+            and ''-'', starting and ending with a letter or digit)'
+          rule: '!has(self.spec.namespacePattern) || (self.spec.namespacePattern.replace(''*'',
+            self.metadata.name).matches(''^[a-z0-9]([-a-z0-9]*[a-z0-9])?$'') && size(self.spec.namespacePattern.replace(''*'',
+            self.metadata.name)) <= 63)'
     served: true
     storage: true
     subresources:

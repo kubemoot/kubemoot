@@ -104,6 +104,7 @@ var _ = Describe("Crew Controller", func() {
 			moot := &aiv1alpha1.Moot{}
 			Expect(k8sClient.Get(ctx, types.NamespacedName{Name: ns}, moot)).To(Succeed())
 			Expect(moot.Labels).To(HaveKeyWithValue(labelMadeBy, madeByOperatorValue))
+			Expect(moot.Spec.AdoptNamespace).To(BeFalse(), "a default Moot uses its namespace; it does not adopt it")
 			Expect(*moot.Spec.Door.Access.AllowAnonymous).To(BeFalse())
 			Expect(moot.Spec.Memory.PersonScope.Enabled).To(BeFalse())
 			Expect(k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: everyCrewFirst + "-agents"}, &corev1.ServiceAccount{})).To(Succeed())
@@ -134,57 +135,24 @@ var _ = Describe("Crew Controller", func() {
 	})
 
 	Context("Deletion handling", func() {
-		It("should NOT delete namespace when crew label is absent", func() {
-			// Create a crew in the default namespace (which is NOT labeled with kubemoot.ai/crew)
-			crew := &aiv1alpha1.Crew{
-				ObjectMeta: metav1.ObjectMeta{
-					Name:      testCrewNoNSDelete,
-					Namespace: namespace,
-				},
-				Spec: aiv1alpha1.CrewSpec{
-					Description: "crew in shared namespace",
-				},
-			}
-			Expect(k8sClient.Create(ctx, crew)).To(Succeed())
-
-			reconciler := newReconciler()
-
-			// First reconcile adds finalizer
-			_, err := reconciler.Reconcile(ctx, reconcile.Request{
-				NamespacedName: types.NamespacedName{Name: testCrewNoNSDelete, Namespace: namespace},
-			})
-			Expect(err).NotTo(HaveOccurred())
-
-			// Delete the crew
-			updated := &aiv1alpha1.Crew{}
-			Expect(k8sClient.Get(ctx, types.NamespacedName{Name: testCrewNoNSDelete, Namespace: namespace}, updated)).To(Succeed())
-			Expect(k8sClient.Delete(ctx, updated)).To(Succeed())
-
-			// Reconcile handles deletion
-			_, err = reconciler.Reconcile(ctx, reconcile.Request{
-				NamespacedName: types.NamespacedName{Name: testCrewNoNSDelete, Namespace: namespace},
-			})
-			Expect(err).NotTo(HaveOccurred())
-
-			// Verify namespace still exists (default namespace should not be deleted)
-			ns := &corev1.Namespace{}
-			Expect(k8sClient.Get(ctx, types.NamespacedName{Name: namespace}, ns)).To(Succeed())
-			Expect(ns.DeletionTimestamp.IsZero()).To(BeTrue(), "namespace without crew label must not be deleted")
-		})
-
-		It("should NOT delete a namespace that carries the crew label but not the opt-in label", func() {
-			const crewName = "crew-no-optin"
-			nsName := "crew-no-optin-ns-test"
+		// A namespace's lifecycle belongs to its Moot alone: a crew's deletion never deletes the namespace,
+		// whatever annotation the crew carries or label the namespace has (the old manage-namespace
+		// annotation and the managed-namespace label no longer mean anything).
+		It("never deletes the crew's namespace, whatever the old consent markers say", func() {
+			const crewName = "crew-keeps-ns"
+			nsName := "crew-keeps-ns-test"
 			Expect(k8sClient.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{
-				Name:   nsName,
-				Labels: map[string]string{labelCrew: crewName, testLabelManagedBy: "kubemoot-operator"},
+				Name: nsName,
+				Labels: map[string]string{
+					labelCrew: crewName, testLabelManagedBy: "kubemoot-operator", "kubemoot.ai/managed-namespace": "true",
+				},
 			}})).To(Succeed())
 			crew := &aiv1alpha1.Crew{
 				ObjectMeta: metav1.ObjectMeta{
 					Name: crewName, Namespace: nsName,
-					Annotations: map[string]string{manageNamespaceAnno: manageNamespaceRequested},
+					Annotations: map[string]string{"kubemoot.ai/manage-namespace": "true"},
 				},
-				Spec: aiv1alpha1.CrewSpec{Description: "annotated crew in a namespace that did not opt in"},
+				Spec: aiv1alpha1.CrewSpec{Description: "a crew that asks for its namespace to go"},
 			}
 			Expect(k8sClient.Create(ctx, crew)).To(Succeed())
 
@@ -200,178 +168,17 @@ var _ = Describe("Crew Controller", func() {
 
 			got := &corev1.Namespace{}
 			Expect(k8sClient.Get(ctx, types.NamespacedName{Name: nsName}, got)).To(Succeed())
-			Expect(got.DeletionTimestamp.IsZero()).To(BeTrue(), "the operator's own label is not consent to delete")
+			Expect(got.DeletionTimestamp.IsZero()).To(BeTrue(), "only a Moot deletes a namespace")
 		})
 
 		It("should NOT label a protected namespace", func() {
 			crew := &aiv1alpha1.Crew{
-				ObjectMeta: metav1.ObjectMeta{
-					Name: "crew-in-kube-system", Namespace: "kube-system",
-					Annotations: map[string]string{manageNamespaceAnno: manageNamespaceRequested},
-				},
+				ObjectMeta: metav1.ObjectMeta{Name: "crew-in-kube-system", Namespace: "kube-system"},
 			}
 			Expect(newReconciler().reconcileNamespaceLabel(ctx, crew)).To(Succeed())
 			got := &corev1.Namespace{}
 			Expect(k8sClient.Get(ctx, types.NamespacedName{Name: "kube-system"}, got)).To(Succeed())
 			Expect(got.Labels).NotTo(HaveKey(labelCrew))
-		})
-
-		It("should delete namespace when kubemoot.ai/crew label is present", func() {
-			// Create a dedicated namespace with the crew label
-			nsName := "crew-managed-ns-test"
-			ns := &corev1.Namespace{
-				ObjectMeta: metav1.ObjectMeta{
-					Name: nsName,
-					Labels: map[string]string{
-						labelCrew:             testCrewManagedDelete,
-						managedNamespaceLabel: managedNamespaceOptIn,
-						testLabelManagedBy:    "kubemoot-operator",
-					},
-				},
-			}
-			Expect(k8sClient.Create(ctx, ns)).To(Succeed())
-
-			crew := &aiv1alpha1.Crew{
-				ObjectMeta: metav1.ObjectMeta{
-					Name:      testCrewManagedDelete,
-					Namespace: nsName,
-					Annotations: map[string]string{
-						manageNamespaceAnno: managedNamespaceOptIn,
-					},
-				},
-				Spec: aiv1alpha1.CrewSpec{
-					Description: "crew with managed namespace",
-				},
-			}
-			Expect(k8sClient.Create(ctx, crew)).To(Succeed())
-
-			reconciler := newReconciler()
-
-			// First reconcile adds finalizer
-			_, err := reconciler.Reconcile(ctx, reconcile.Request{
-				NamespacedName: types.NamespacedName{Name: testCrewManagedDelete, Namespace: nsName},
-			})
-			Expect(err).NotTo(HaveOccurred())
-
-			// Delete the crew
-			updated := &aiv1alpha1.Crew{}
-			Expect(k8sClient.Get(ctx, types.NamespacedName{Name: testCrewManagedDelete, Namespace: nsName}, updated)).To(Succeed())
-			Expect(k8sClient.Delete(ctx, updated)).To(Succeed())
-
-			// Reconcile handles deletion
-			_, err = reconciler.Reconcile(ctx, reconcile.Request{
-				NamespacedName: types.NamespacedName{Name: testCrewManagedDelete, Namespace: nsName},
-			})
-			Expect(err).NotTo(HaveOccurred())
-
-			// Verify namespace has been marked for deletion
-			deletedNs := &corev1.Namespace{}
-			err = k8sClient.Get(ctx, types.NamespacedName{Name: nsName}, deletedNs)
-			if err == nil {
-				Expect(deletedNs.DeletionTimestamp.IsZero()).To(BeFalse(), "labeled namespace should be marked for deletion")
-			}
-			// If NotFound, that also means deletion succeeded
-		})
-	})
-
-	Context("Namespace labeling", func() {
-		It("should label namespace when manage-namespace annotation is set", func() {
-			nsName := "crew-label-ns-test"
-			ns := &corev1.Namespace{
-				ObjectMeta: metav1.ObjectMeta{
-					Name: nsName,
-				},
-			}
-			Expect(k8sClient.Create(ctx, ns)).To(Succeed())
-
-			crew := &aiv1alpha1.Crew{
-				ObjectMeta: metav1.ObjectMeta{
-					Name:      testCrewLabelTest,
-					Namespace: nsName,
-					Annotations: map[string]string{
-						manageNamespaceAnno: managedNamespaceOptIn,
-					},
-				},
-				Spec: aiv1alpha1.CrewSpec{
-					Description: "crew for namespace labeling test",
-				},
-			}
-			Expect(k8sClient.Create(ctx, crew)).To(Succeed())
-
-			reconciler := newReconciler()
-
-			// First reconcile adds finalizer
-			_, err := reconciler.Reconcile(ctx, reconcile.Request{
-				NamespacedName: types.NamespacedName{Name: testCrewLabelTest, Namespace: nsName},
-			})
-			Expect(err).NotTo(HaveOccurred())
-
-			// Second reconcile processes the crew logic (including namespace labeling)
-			_, err = reconciler.Reconcile(ctx, reconcile.Request{
-				NamespacedName: types.NamespacedName{Name: testCrewLabelTest, Namespace: nsName},
-			})
-			Expect(err).NotTo(HaveOccurred())
-
-			// Verify namespace was labeled
-			updatedNs := &corev1.Namespace{}
-			Expect(k8sClient.Get(ctx, types.NamespacedName{Name: nsName}, updatedNs)).To(Succeed())
-			Expect(updatedNs.Labels[labelCrew]).To(Equal(testCrewLabelTest))
-			Expect(updatedNs.Labels[testLabelManagedBy]).To(Equal("kubemoot-operator"))
-
-			// Cleanup: remove finalizer and delete
-			crewObj := &aiv1alpha1.Crew{}
-			Expect(k8sClient.Get(ctx, types.NamespacedName{Name: testCrewLabelTest, Namespace: nsName}, crewObj)).To(Succeed())
-			crewObj.Finalizers = nil
-			Expect(k8sClient.Update(ctx, crewObj)).To(Succeed())
-			Expect(k8sClient.Delete(ctx, crewObj)).To(Succeed())
-		})
-
-		It("should NOT label namespace when manage-namespace annotation is missing", func() {
-			nsName := "crew-nolabel-ns-test"
-			ns := &corev1.Namespace{
-				ObjectMeta: metav1.ObjectMeta{
-					Name: nsName,
-				},
-			}
-			Expect(k8sClient.Create(ctx, ns)).To(Succeed())
-
-			crew := &aiv1alpha1.Crew{
-				ObjectMeta: metav1.ObjectMeta{
-					Name:      testCrewNoLabelTest,
-					Namespace: nsName,
-					// No manage-namespace annotation
-				},
-				Spec: aiv1alpha1.CrewSpec{
-					Description: "crew without manage-namespace",
-				},
-			}
-			Expect(k8sClient.Create(ctx, crew)).To(Succeed())
-
-			reconciler := newReconciler()
-
-			// First reconcile adds finalizer
-			_, err := reconciler.Reconcile(ctx, reconcile.Request{
-				NamespacedName: types.NamespacedName{Name: testCrewNoLabelTest, Namespace: nsName},
-			})
-			Expect(err).NotTo(HaveOccurred())
-
-			// Second reconcile processes the crew logic
-			_, err = reconciler.Reconcile(ctx, reconcile.Request{
-				NamespacedName: types.NamespacedName{Name: testCrewNoLabelTest, Namespace: nsName},
-			})
-			Expect(err).NotTo(HaveOccurred())
-
-			// Verify namespace was NOT labeled
-			updatedNs := &corev1.Namespace{}
-			Expect(k8sClient.Get(ctx, types.NamespacedName{Name: nsName}, updatedNs)).To(Succeed())
-			Expect(updatedNs.Labels[labelCrew]).To(BeEmpty())
-
-			// Cleanup
-			crewObj := &aiv1alpha1.Crew{}
-			Expect(k8sClient.Get(ctx, types.NamespacedName{Name: testCrewNoLabelTest, Namespace: nsName}, crewObj)).To(Succeed())
-			crewObj.Finalizers = nil
-			Expect(k8sClient.Update(ctx, crewObj)).To(Succeed())
-			Expect(k8sClient.Delete(ctx, crewObj)).To(Succeed())
 		})
 	})
 

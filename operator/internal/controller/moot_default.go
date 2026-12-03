@@ -30,8 +30,8 @@ const (
 )
 
 // defaultMoot is the Moot the operator makes for a namespace that has Crews and no Moot, like
-// Kubernetes' default namespace: named after the namespace, pattern * (so it owns the namespace by
-// name), adopting the namespace that already exists, identity required, no anonymous callers, nothing
+// Kubernetes' default namespace: named after the namespace, pattern * (so it is the namespace's Moot by
+// name), using the namespace that already exists without ever deleting it (isDefaultMoot), identity required, no anonymous callers, nothing
 // kept about people. An installer who wants other rules declares their own Moot, which is simply the Moot.
 func defaultMoot(namespace string) *kubemootv1alpha1.Moot {
 	off, on := false, true
@@ -42,7 +42,6 @@ func defaultMoot(namespace string) *kubemootv1alpha1.Moot {
 		},
 		Spec: kubemootv1alpha1.MootSpec{
 			NamespacePattern: kubemootv1alpha1.DefaultMootNamespacePattern,
-			AdoptNamespace:   true,
 			Door: &kubemootv1alpha1.MootDoor{Access: &kubemootv1alpha1.DiscussionAccess{
 				TokenReview: &on, AllowAnonymous: &off,
 			}},

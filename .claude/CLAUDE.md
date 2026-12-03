@@ -56,9 +56,9 @@ ASSERT architecture boundary: the operator owns lifecycle/cleanup, the CRD edito
 DEFINE COMPONENT namespace-lifecycle
 DESCRIPTION Namespace management for crew deployments
 
-ASSERT namespace lifecycle is opt-in via kubemoot.ai/manage-namespace annotation
+ASSERT namespace lifecycle belongs to the Moot alone: a Moot creates its namespace, or adopts one only with spec.adoptNamespace, and deletes it with the Moot only when both app.kubernetes.io/managed-by=kubemoot and kubemoot.ai/moot=<name> are on it; a default Moot uses a namespace and never deletes it
+NEVER let a Crew delete or ask to delete a namespace (the kubemoot.ai/manage-namespace annotation is gone)
 WHEN namespace has kubemoot.ai/crew label THEN operator replicates secrets into it
-WHEN Crew CR has manage-namespace annotation THEN operator records the crew on the namespace; it deletes the namespace on CR removal ONLY if the namespace itself carries kubemoot.ai/managed-namespace=true (set by a Namespace-level author, never by the operator)
 NEVER delete kube-system, kube-public, kube-node-lease, default, or the operator's own namespace, whatever the labels say
 NEVER treat the operator's own kubemoot.ai/crew label as consent to delete
 WHEN copying Secrets into crew namespaces THEN sources are the operator namespace plus chart value secretReplication.allowedSourceNamespaces only

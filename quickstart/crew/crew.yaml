@@ -4,9 +4,8 @@
 # templates live in the kmctl repo (internal/scaffold/templates.go); when they change,
 # re-diff these manifests against a fresh `kmctl create` so the two do not drift apart.
 #
-# The namespace is created by quickstart.sh, not by the operator, and the Crew
-# carries no kubemoot.ai/manage-namespace annotation: deleting this crew must never
-# delete the namespace it was applied into.
+# The namespace is made by the hello Moot (crew/moot.yaml), and deleting this crew never
+# deletes it: only deleting the Moot does.
 apiVersion: kubemoot.ai/v1alpha1
 kind: Crew
 metadata:

@@ -115,17 +115,6 @@ var _ = Describe("The crew namespace label follows the Crews", func() {
 			"both reconcilers use the first Crew by name, and the value stays")
 	})
 
-	It("keeps replacing the value for a Crew that asks for namespace management while the flag is off", func() {
-		bareNamespace("npl-managed", map[string]string{netpol.LabelCrew: "older", labelManagedBy: npLabelHelm})
-		crew := npCrew(ctx, "npl-managed", "mine")
-		crew.Annotations = map[string]string{manageNamespaceAnno: manageNamespaceRequested}
-		Expect(crewReconciler(false).reconcileNamespaceLabel(ctx, crew)).To(Succeed())
-
-		ns := getNamespace("npl-managed")
-		Expect(ns.Labels).To(HaveKeyWithValue(netpol.LabelCrew, "mine"))
-		Expect(ns.Labels).To(HaveKeyWithValue(labelManagedBy, managedByValue))
-	})
-
 	It("labels from the Crew reconciler too, and not with the flag off or in a protected namespace", func() {
 		bareNamespace("npl-crew", nil)
 		crew := npCrew(ctx, "npl-crew", "c1")
