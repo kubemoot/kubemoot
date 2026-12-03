@@ -149,8 +149,10 @@ func (v *VectorStores) provision(ctx context.Context, namespace string, ep vecto
 		Fresh: !found,
 	}
 	if err := v.Admin.Ensure(ctx, login, tenant); err != nil {
+		vectorStoreProvisions.WithLabelValues(probeError).Inc()
 		return fmt.Errorf("provision the vector store for namespace %s: %w", namespace, err)
 	}
+	vectorStoreProvisions.WithLabelValues(probeOK).Inc()
 	desired := storeSecret(namespace, ep, sslModeOf(settings), tenant)
 	if !found {
 		return v.Client.Create(ctx, desired)

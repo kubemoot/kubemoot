@@ -90,12 +90,41 @@ endpoints with your own scrape configuration.
 Accelerator metrics (utilization, memory, temperature) come from the accelerator's own
 exporter where one runs, such as NVIDIA's DCGM exporter; Kubemoot does not install it.
 
+### Retrieval metrics
+
+The vector store, the query services and the index builds export these. The names are stable; each has a
+`# HELP` line. A query service's series carry the `ragsource` label; the operator's carry
+`ragsource_namespace` (not `namespace`, which a scrape sets to the pod's own).
+
+| Metric | Type | Labels | Served by | Meaning |
+|---|---|---|---|---|
+| `kubemoot_query_requests_total`, `kubemoot_query_success_total`, `kubemoot_query_errors_total` | counter | `ragsource` | query service | Queries received, answered and failed |
+| `kubemoot_embedding_time_ms_total` | counter | `ragsource` | query service | Time spent embedding questions. Divide its rate by the rate of answered queries for the average |
+| `kubemoot_search_time_ms_total` | counter | `ragsource` | query service | Time spent searching the vector store |
+| `kubemoot_query_rerank_time_ms_total`, `kubemoot_query_rerank_errors_total` | counter | `ragsource` | Go query service | Time the reranker took, and reranks that failed. Only a source with `spec.rerank` reports them |
+| `kubemoot_query_fingerprint_match` | gauge | `ragsource` | Go query service | 1 while the source's embedding model embeds as it did when its index was built, 0 while it does not (the source is then not ready). Absent while unchecked |
+| `kubemoot_query_fingerprint_mismatch_total` | counter | `ragsource` | Go query service | Checks that found the model changed |
+| `kubemoot_rag_index_builds_total` | counter | `ragsource_namespace`, `ragsource`, `outcome` | operator | Index builds by how they ended: `success`, `failed`, or `discarded` (the model changed while the build ran) |
+| `kubemoot_rag_index_build_seconds` | histogram | `ragsource_namespace`, `ragsource`, `outcome` | operator | How long builds ran |
+| `kubemoot_rag_rebuilds_started_total` | counter | `ragsource_namespace`, `ragsource`, `reason` | operator | Rebuilds beside a serving index, by why: `model` (another model, server or vector size), `identity` (other weights), `fingerprint` (the model embeds differently), `store` |
+| `kubemoot_embedding_fingerprint_probes_total` | counter | `ragsource_namespace`, `embeddingmodel`, `where`, `result` | operator | Probes by where they ran (`bind`, `before_build`, `after_build`) and what they found (`ok`, `mismatch`, `error`) |
+| `kubemoot_vectorstore_provisions_total` | counter | `result` | operator | Provisionings of a namespace's schema and role, `ok` or `error` |
+
+The vector store's own health comes from CloudNativePG's metrics when the chart runs the store
+(`kubemootConfig.vectorStore.cloudNativePG`): `cnpg_collector_up`, `cnpg_backends_total` and
+`cnpg_pg_database_size_bytes`, scraped by the chart's `PodMonitor` for the Cluster. The chart adds one query to
+them, `cnpg_vectorstore_schema_size_bytes{schema}`, the size of every namespace's schema (the schema is named
+`kubemoot_<namespace>`, hyphens becoming underscores). The query services are scraped by the existing query
+service `PodMonitor`. An index build's pod is gone before a scrape, so the operator measures builds from the Job
+and exports the result; the indexer has no metrics endpoint of its own.
+
 ### Grafana dashboards
 
-Kubemoot ships three dashboards, in a `Kubemoot` folder by default:
+Kubemoot ships four dashboards, in a `Kubemoot` folder by default:
 
 - **Kubemoot Overview**: model calls and their duration, agents evaluating, RAG query rates and timings, memory and CPU.
 - **Kubemoot Discussions**: discussion threads, signals, phases, and tokens.
+- **Kubemoot Retrieval**: the vector store (health, connections, the size of the database and of every namespace's schema), query rate, errors, search, embedding and rerank time per RAGSource, index build duration and outcome, rebuilds started and why, and the embedding fingerprint (mismatches and where they were found, and which sources are held back). See [Retrieval metrics](#retrieval-metrics).
 - **Kubemoot Scheduler**: where agents' model calls run (by server, model, and kind), cold starts, waits for capacity, generation speed, the placement policy (how far each policy's predicted completion time was from the measured one, and, in shadow mode, how often the learned policy agrees), and each server's calibration, speeds, and drift.
 
 They are agnostic of any one cluster: every panel picks its Prometheus through a

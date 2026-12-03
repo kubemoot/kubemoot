@@ -41,7 +41,7 @@ import (
 // fingerprint recorded for the EmbeddingModel. With no store to keep fingerprints in, or none recorded
 // yet, there is nothing to compare and the model passes: identity alone guards the index then. The
 // string says why the model does not match.
-func (r *RAGSourceReconciler) liveMatchesRecorded(ctx context.Context, em *kubemootv1alpha1.EmbeddingModel) (bool, string) {
+func (r *RAGSourceReconciler) liveMatchesRecorded(ctx context.Context, em *kubemootv1alpha1.EmbeddingModel, where string) (bool, string) {
 	fp := em.Status.Fingerprint
 	if r.Fingerprints == nil || fp == nil || fp.ProbeSet != fingerprint.ProbeSet {
 		return true, ""
@@ -49,19 +49,24 @@ func (r *RAGSourceReconciler) liveMatchesRecorded(ctx context.Context, em *kubem
 	recorded, found, err := r.Fingerprints.GetFingerprint(ctx, em.Namespace, fp.ID)
 	switch {
 	case err != nil:
+		recordProbe(em.Namespace, em.Name, where, probeError)
 		return false, fmt.Sprintf("the recorded fingerprint of embedding model %s cannot be read: %v", em.Name, err)
 	case !found:
+		recordProbe(em.Namespace, em.Name, where, probeError)
 		return false, fmt.Sprintf("the recorded fingerprint %s of embedding model %s is gone", fp.ID, em.Name)
 	}
 	live, err := fingerprint.Measure(ctx, r.httpClient(), em.Status.Endpoint, em.Spec.Model)
 	if err != nil {
+		recordProbe(em.Namespace, em.Name, where, probeError)
 		return false, fmt.Sprintf("embedding model %s cannot be probed: %v", em.Name, err)
 	}
 	similarity, err := fingerprint.Similarity(recorded.Vectors, live)
 	if err != nil || similarity < fingerprint.Tolerance {
+		recordProbe(em.Namespace, em.Name, where, probeMismatch)
 		return false, fmt.Sprintf("embedding model %s no longer embeds as it did when it was measured (similarity %.5f, at least %.4f is the same model)",
 			em.Name, similarity, fingerprint.Tolerance)
 	}
+	recordProbe(em.Namespace, em.Name, where, probeOK)
 	return true, ""
 }
 
@@ -76,7 +81,7 @@ func (r *RAGSourceReconciler) httpClient() *http.Client {
 // is asked to measure again, which gives it a new fingerprint id if it changed; the build then
 // goes through the rebuild path, or starts, as the new fingerprint says.
 func (r *RAGSourceReconciler) holdForFingerprint(ctx context.Context, rs *kubemootv1alpha1.RAGSource, em *kubemootv1alpha1.EmbeddingModel) (bool, error) {
-	ok, why := r.liveMatchesRecorded(ctx, em)
+	ok, why := r.liveMatchesRecorded(ctx, em, probeBeforeBuild)
 	if ok {
 		return false, r.shareFingerprint(ctx, rs, em)
 	}
@@ -125,7 +130,7 @@ func (r *RAGSourceReconciler) modelChangedDuringBuild(ctx context.Context, rs *k
 	if built != nil && !fingerprintsMatch(built.Fingerprint, em.Status.Fingerprint) {
 		return true, "the embedding model was fingerprinted as another model while the index was building"
 	}
-	if ok, why := r.liveMatchesRecorded(ctx, em); !ok {
+	if ok, why := r.liveMatchesRecorded(ctx, em, probeAfterBuild); !ok {
 		_ = r.requestRemeasure(ctx, em)
 		return true, why
 	}

@@ -35,6 +35,8 @@ const (
 	rrRevision = "rr0rev1"
 	rrAbsent   = "rr-absent"
 	rrDocs     = "rr-docs"
+	rrNotFound = "not found"
+	rrNotReady = "not ready"
 	rrNS       = "rr-ns"
 	rrModel    = "BAAI/bge-reranker-v2-m3"
 	rrName     = "reranker"
@@ -98,7 +100,7 @@ func TestARerankModelWaitsWhenNoServerCanServeIt(t *testing.T) {
 	}{
 		"no server lists the model":    {kubemootv1alpha1.RerankModelSpec{Model: rrModel}, []client.Object{rrServer("v", true, "other")}, "No ready vLLM ModelServer"},
 		"the only server is not ready": {kubemootv1alpha1.RerankModelSpec{Model: rrModel}, []client.Object{rrServer("v", false, rrModel)}, "No ready vLLM ModelServer"},
-		"serverRef names no server":    {kubemootv1alpha1.RerankModelSpec{Model: rrModel, ServerRef: rrAbsent}, nil, "not found"},
+		"serverRef names no server":    {kubemootv1alpha1.RerankModelSpec{Model: rrModel, ServerRef: rrAbsent}, nil, rrNotFound},
 		"serverRef is not ready":       {kubemootv1alpha1.RerankModelSpec{Model: rrModel, ServerRef: "v"}, []client.Object{rrServer("v", false, rrModel)}, "Waiting for ModelServer"},
 		"serverRef does not serve it":  {kubemootv1alpha1.RerankModelSpec{Model: rrModel, ServerRef: "v"}, []client.Object{rrServer("v", true, "other")}, "does not serve"},
 	}
@@ -159,7 +161,7 @@ func TestNoRerankerIsInTheEntryWhenNoneIsAskedForOrReady(t *testing.T) {
 	}
 	rs.Spec.Rerank = &kubemootv1alpha1.RerankConfig{ModelRef: rrName}
 	notReady := rerankModel(kubemootv1alpha1.RerankModelSpec{Model: rrModel})
-	for name, rm := range map[string]*kubemootv1alpha1.RerankModel{rrAbsent: nil, "not ready": notReady} {
+	for name, rm := range map[string]*kubemootv1alpha1.RerankModel{rrAbsent: nil, rrNotReady: notReady} {
 		if registryRerank(rs, rm) != nil {
 			t.Errorf("%s: a reranker that cannot answer is in the entry", name)
 		}
@@ -189,7 +191,7 @@ func TestTheGoEngineSaysWhetherTheRerankerIsReady(t *testing.T) {
 		reason string
 	}{
 		"not found": {nil, metav1.ConditionFalse, "NotFound"},
-		"not ready": {[]client.Object{rm}, metav1.ConditionFalse, "NotReady"},
+		rrNotReady:  {[]client.Object{rm}, metav1.ConditionFalse, "NotReady"},
 	}
 	ready := rm.DeepCopy()
 	ready.Status = kubemootv1alpha1.RerankModelStatus{Ready: true, Endpoint: rrVLLMURL}
