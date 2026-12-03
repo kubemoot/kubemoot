@@ -8,6 +8,7 @@
 #   - gnupg, dirmngr: SonarSource/sonarqube-scan-action verifies the scanner's GPG
 #     signature, and gpg needs dirmngr to fetch the signing key.
 #   - gettext-base (envsubst): sigstore/cosign-installer expands its install path with it.
+#   - shellcheck: the architecture fitness job lints its scripts, as the hosted runners can.
 #   - gh (GitHub CLI) and yq (mikefarah): release scripts and their tests call both, and
 #     the hosted runners carry them. Each is a pinned release, checked against its
 #     published SHA-256; Dependabot does not see these, so bump them by hand with the
@@ -23,7 +24,7 @@ FROM ghcr.io/actions/actions-runner:2.338.2@sha256:6d0b2d80d80f143f77dcb676e5092
 
 USER root
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends libatomic1 make jq gnupg dirmngr gettext-base \
+    && apt-get install -y --no-install-recommends libatomic1 make jq gnupg dirmngr gettext-base shellcheck \
     && rm -rf /var/lib/apt/lists/*
 
 ARG GH_VERSION=2.106.0
@@ -41,5 +42,6 @@ RUN set -eu \
     && install -m 0755 yq /usr/local/bin/yq \
     && rm -rf /tmp/gh.tar.gz "/tmp/gh_${GH_VERSION}_linux_amd64" /tmp/yq \
     && gh --version \
-    && yq --version
+    && yq --version \
+    && shellcheck --version
 USER runner
