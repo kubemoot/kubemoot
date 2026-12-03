@@ -143,6 +143,10 @@ func (r *RAGSourceReconciler) servableEntry(ctx context.Context, rs *kubemootv1a
 	if reason != "" {
 		return entry, reason
 	}
+	if rs.Spec.Rerank != nil {
+		rm, _ := findRerankModel(ctx, r.Client, rs.Namespace, rs.Spec.Rerank.ModelRef)
+		entry.Rerank = registryRerank(rs, rm)
+	}
 	if !r.vectorStoreSecretUsable(ctx, rs.Namespace, vectorStoreSecretName) {
 		return queryRegistrySource{}, fmt.Sprintf("the namespace's vector store Secret %q is missing or has no %s", vectorStoreSecretName, secretKeyPassword)
 	}

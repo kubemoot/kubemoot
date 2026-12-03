@@ -469,6 +469,30 @@ spec:
                     format: int32
                     type: integer
                 type: object
+              rerank:
+                description: |-
+                  Rerank orders the candidates of every search with a cross-encoder. Only the Go query
+                  service reranks; the Python one, kept for one more release, serves without it and says
+                  so in the RerankUnsupported condition.
+                properties:
+                  candidates:
+                    default: 20
+                    description: |-
+                      Candidates is how many passages the vector search fetches for the reranker to order. The
+                      best topK of them are returned. A search asking for more than this fetches that many.
+                    format: int32
+                    maximum: 100
+                    minimum: 1
+                    type: integer
+                  modelRef:
+                    description: |-
+                      ModelRef references the RerankModel to rerank with, in the RAGSource's namespace or
+                      cluster-wide.
+                    minLength: 1
+                    type: string
+                required:
+                - modelRef
+                type: object
               source:
                 description: Source defines where to get documents from
                 properties:

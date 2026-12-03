@@ -1,0 +1,246 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.22.0
+  name: rerankmodels.kubemoot.ai
+spec:
+  group: kubemoot.ai
+  names:
+    kind: RerankModel
+    listKind: RerankModelList
+    plural: rerankmodels
+    shortNames:
+    - rrk
+    singular: rerankmodel
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .spec.model
+      name: Model
+      type: string
+    - jsonPath: .status.boundServer
+      name: Server
+      type: string
+    - jsonPath: .status.ready
+      name: Ready
+      type: boolean
+    - jsonPath: .status.state
+      name: State
+      type: string
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: |-
+          RerankModel is the Schema for the rerankmodels API: a cross-encoder a RAGSource may rerank its
+          candidates with. Like an EmbeddingModel it is served through a ModelServer.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: RerankModelSpec defines the desired state of RerankModel
+            properties:
+              model:
+                description: Model is the reranker's name on the server (for example
+                  BAAI/bge-reranker-v2-m3).
+                minLength: 1
+                type: string
+              protocol:
+                description: |-
+                  Protocol is the rerank interface the server answers in. The default follows the server:
+                  vllm for a vLLM ModelServer, tei otherwise.
+                enum:
+                - vllm
+                - tei
+                type: string
+              serverRef:
+                description: |-
+                  ServerRef pins this reranker to one ModelServer. Leave it out and the operator binds
+                  the model to a ready vLLM ModelServer that serves it.
+                type: string
+              source:
+                description: |-
+                  Source is where the model's weights come from, as for an EmbeddingModel. Declaring it
+                  puts the exact weights in status.identity.
+                properties:
+                  huggingFace:
+                    description: HuggingFace names a Hugging Face repository pinned
+                      to a revision.
+                    properties:
+                      quantization:
+                        description: |-
+                          Quantization names the quantization of the repository's weights
+                          (e.g., awq, gptq).
+                        type: string
+                      repo:
+                        description: Repo is the repository (e.g., "Qwen/Qwen3-14B-AWQ").
+                        minLength: 1
+                        type: string
+                      revision:
+                        description: |-
+                          Revision is the commit sha the weights are pinned to: 7 to 40 hex
+                          characters. A branch or tag name is not accepted, so the weights never
+                          change under a running Model.
+                        pattern: ^[0-9a-fA-F]{7,40}$
+                        type: string
+                    required:
+                    - repo
+                    - revision
+                    type: object
+                  ollama:
+                    description: Ollama names an Ollama library tag.
+                    properties:
+                      tag:
+                        description: |-
+                          Tag is the Ollama tag to pull (e.g., "qwen3:14b"). It must equal
+                          spec.model, because Ollama serves a model only under its tag.
+                        minLength: 1
+                        type: string
+                    required:
+                    - tag
+                    type: object
+                type: object
+                x-kubernetes-validations:
+                - message: exactly one of ollama or huggingFace must be set
+                  rule: '(has(self.ollama) ? 1 : 0) + (has(self.huggingFace) ? 1 :
+                    0) == 1'
+            required:
+            - model
+            type: object
+          status:
+            description: RerankModelStatus defines the observed state of RerankModel
+            properties:
+              boundServer:
+                description: BoundServer is the ModelServer that serves this reranker.
+                type: string
+              conditions:
+                description: Conditions represent the latest available observations
+                items:
+                  description: Condition contains details for one aspect of the current
+                    state of this API Resource.
+                  properties:
+                    lastTransitionTime:
+                      description: |-
+                        lastTransitionTime is the last time the condition transitioned from one status to another.
+                        This should be when the underlying condition changed.  If that is not known, then using the time when the API field changed is acceptable.
+                      format: date-time
+                      type: string
+                    message:
+                      description: |-
+                        message is a human readable message indicating details about the transition.
+                        This may be an empty string.
+                      maxLength: 32768
+                      type: string
+                    observedGeneration:
+                      description: |-
+                        observedGeneration represents the .metadata.generation that the condition was set based upon.
+                        For instance, if .metadata.generation is currently 12, but the .status.conditions[x].observedGeneration is 9, the condition is out of date
+                        with respect to the current state of the instance.
+                      format: int64
+                      minimum: 0
+                      type: integer
+                    reason:
+                      description: |-
+                        reason contains a programmatic identifier indicating the reason for the condition's last transition.
+                        Producers of specific condition types may define expected values and meanings for this field,
+                        and whether the values are considered a guaranteed API.
+                        The value should be a CamelCase string.
+                        This field may not be empty.
+                      maxLength: 1024
+                      minLength: 1
+                      pattern: ^[A-Za-z]([A-Za-z0-9_,:]*[A-Za-z0-9_])?$
+                      type: string
+                    status:
+                      description: status of the condition, one of True, False, Unknown.
+                      enum:
+                      - "True"
+                      - "False"
+                      - Unknown
+                      type: string
+                    type:
+                      description: type of condition in CamelCase or in foo.example.com/CamelCase.
+                      maxLength: 316
+                      pattern: ^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])$
+                      type: string
+                  required:
+                  - lastTransitionTime
+                  - message
+                  - reason
+                  - status
+                  - type
+                  type: object
+                type: array
+              endpoint:
+                description: Endpoint is the server's base URL for this model.
+                type: string
+              identity:
+                description: |-
+                  Identity is what is serving the model now. Reranking leaves no vectors behind, so a
+                  reranker has no fingerprint and a change of it rebuilds no index.
+                properties:
+                  digest:
+                    description: Digest is the checksum the server reports for the
+                      weights (Ollama's digest).
+                    type: string
+                  format:
+                    description: Format is the file format of the weights the server
+                      reports (gguf).
+                    type: string
+                  quantization:
+                    description: Quantization is the quantization of the weights,
+                      as declared or as the server reports.
+                    type: string
+                  repo:
+                    description: Repo is the Hugging Face repository, or the Ollama
+                      tag.
+                    type: string
+                  revision:
+                    description: Revision is the Hugging Face commit the weights are
+                      pinned to.
+                    type: string
+                  sourceKind:
+                    description: 'SourceKind is where the weights come from: ollama
+                      or huggingFace.'
+                    type: string
+                type: object
+              message:
+                description: Message provides additional status information
+                type: string
+              protocol:
+                description: Protocol is the rerank interface the query service speaks
+                  to the endpoint.
+                enum:
+                - vllm
+                - tei
+                type: string
+              ready:
+                description: Ready indicates if the reranker can be used
+                type: boolean
+              state:
+                description: State is the current state (Pending, Available, Error)
+                type: string
+            type: object
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}

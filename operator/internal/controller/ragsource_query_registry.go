@@ -61,6 +61,8 @@ type queryRegistrySource struct {
 	VectorStore queryRegistryStore     `json:"vectorStore"`
 	Embedding   queryRegistryEmbedding `json:"embedding"`
 	DefaultTopK int                    `json:"defaultTopK,omitempty"`
+	// Rerank orders the candidates of a search with a cross-encoder; absent serves vector order.
+	Rerank *queryRegistryRerank `json:"rerank,omitempty"`
 }
 
 // queryRegistryStore says where a source's vectors are. The file holds no secret: the

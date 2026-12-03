@@ -571,6 +571,9 @@ func runOperator() {
 		{"EmbeddingModel", (&controller.EmbeddingModelReconciler{
 			Client: mgr.GetClient(), Scheme: mgr.GetScheme(), Pulls: modelPulls, Fingerprints: vectorStores,
 		}).SetupWithManager},
+		{"RerankModel", (&controller.RerankModelReconciler{
+			Client: mgr.GetClient(), Scheme: mgr.GetScheme(),
+		}).SetupWithManager},
 		{"RAGSource", (&controller.RAGSourceReconciler{
 			Client: mgr.GetClient(), Scheme: mgr.GetScheme(), ConfigCache: configCache,
 			HTTPClient:   &http.Client{Timeout: 10 * time.Second},

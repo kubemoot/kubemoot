@@ -131,6 +131,7 @@ func (r *RAGSourceReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 		return r.updateStatus(ctx, ragSource, "Pending", false, fmt.Sprintf("Waiting for the vector store: %v", err))
 	}
 
+	r.setRerankConditions(ctx, ragSource)
 	r.reconcileQueryService(ctx, ragSource, embeddingModel)
 
 	res, err := r.reconcileIndexingState(ctx, ragSource, embeddingModel)
@@ -1382,6 +1383,10 @@ func (r *RAGSourceReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Watches(&kubemootv1alpha1.EmbeddingModel{},
 			handler.EnqueueRequestsFromMapFunc(r.ragSourcesOfEmbeddingModel),
 			builder.WithPredicates(embeddingEndpointPredicate())).
+		// A reranker that becomes ready, moves or goes reaches the registry at once.
+		Watches(&kubemootv1alpha1.RerankModel{},
+			handler.EnqueueRequestsFromMapFunc(r.ragSourcesOfRerankModel),
+			builder.WithPredicates(rerankModelPredicate())).
 		// The Go engine's Deployment of a namespace is owned by no one RAGSource, so a change to it
 		// (its rollout finishing, someone editing it) reconciles the RAGSources of its namespace.
 		Watches(&appsv1.Deployment{},

@@ -13,6 +13,7 @@ import (
 	"github.com/kubemoot/kubemoot/query-service-go/internal/metrics"
 	"github.com/kubemoot/kubemoot/query-service-go/internal/pgstore"
 	"github.com/kubemoot/kubemoot/query-service-go/internal/registry"
+	"github.com/kubemoot/kubemoot/query-service-go/internal/rerank"
 	"github.com/kubemoot/kubemoot/query-service-go/internal/version"
 )
 
@@ -39,6 +40,11 @@ type Embedder interface {
 	Ping(ctx context.Context, endpoint string) error
 }
 
+// Reranker scores passages against a question with a cross-encoder.
+type Reranker interface {
+	Rerank(ctx context.Context, rr registry.Rerank, query string, documents []string) ([]rerank.Score, error)
+}
+
 // Backend searches a source's vector store.
 type Backend interface {
 	Search(ctx context.Context, e *registry.Entry, vec []float64, topK int, threshold *float64) ([]pgstore.Row, error)
@@ -60,6 +66,7 @@ type Handler struct {
 
 	Registry    *registry.Holder
 	Embedder    Embedder
+	Reranker    Reranker
 	Store       Backend
 	Metrics     *metrics.Metrics
 	DefaultTopK int

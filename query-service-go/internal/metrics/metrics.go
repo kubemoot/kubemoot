@@ -22,8 +22,10 @@ type Metrics struct {
 	embedMS   *prometheus.CounterVec
 	searchMS  *prometheus.CounterVec
 
-	fpMatch    *prometheus.GaugeVec
-	fpMismatch *prometheus.CounterVec
+	rerankMS     *prometheus.CounterVec
+	rerankErrors *prometheus.CounterVec
+	fpMatch      *prometheus.GaugeVec
+	fpMismatch   *prometheus.CounterVec
 }
 
 // New registers the counters, with the Go runtime and process collectors.
@@ -34,6 +36,9 @@ func New() *Metrics {
 	m.errors = m.counter("kubemoot_query_errors_total", "Query requests that failed")
 	m.embedMS = m.counter("kubemoot_embedding_time_ms_total", "Time spent embedding queries, in milliseconds")
 	m.searchMS = m.counter("kubemoot_search_time_ms_total", "Time spent searching the vector store, in milliseconds")
+	m.rerankMS = m.counter("kubemoot_query_rerank_time_ms_total",
+		"Time spent reranking candidates, in milliseconds")
+	m.rerankErrors = m.counter("kubemoot_query_rerank_errors_total", "Reranks that failed")
 	m.fpMatch = prometheus.NewGaugeVec(prometheus.GaugeOpts{
 		Name: "kubemoot_query_fingerprint_match",
 		Help: "1 while the embedding model of a source embeds as it did when its index was built, 0 while it does not",
@@ -54,6 +59,7 @@ func (m *Metrics) counter(name, help string) *prometheus.CounterVec {
 // Source is the counters bound to one RAGSource.
 type Source struct {
 	Requests, Successes, Errors, EmbedMS, SearchMS prometheus.Counter
+	RerankMS, RerankErrors                         prometheus.Counter
 }
 
 // For returns the counters of a source, creating its series at zero.
@@ -64,6 +70,9 @@ func (m *Metrics) For(name string) Source {
 		Errors:    m.errors.WithLabelValues(name),
 		EmbedMS:   m.embedMS.WithLabelValues(name),
 		SearchMS:  m.searchMS.WithLabelValues(name),
+
+		RerankMS:     m.rerankMS.WithLabelValues(name),
+		RerankErrors: m.rerankErrors.WithLabelValues(name),
 	}
 }
 
@@ -83,7 +92,9 @@ func (m *Metrics) FingerprintChecked(name string, matched, mismatched bool) {
 
 // Forget drops a removed source's series so a renamed source leaves nothing behind.
 func (m *Metrics) Forget(name string) {
-	for _, c := range []*prometheus.CounterVec{m.requests, m.successes, m.errors, m.embedMS, m.searchMS, m.fpMismatch} {
+	counters := []*prometheus.CounterVec{m.requests, m.successes, m.errors, m.embedMS, m.searchMS,
+		m.rerankMS, m.rerankErrors, m.fpMismatch}
+	for _, c := range counters {
 		c.DeleteLabelValues(name)
 	}
 	m.fpMatch.DeleteLabelValues(name)
