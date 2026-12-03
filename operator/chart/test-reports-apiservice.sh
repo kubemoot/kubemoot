@@ -28,6 +28,8 @@ svc=k-kubemoot-operator-reports-api
 [ "$(sel Role "$svc-front-proxy" '.rules[0].verbs | join(",")' "$out")" = get ] || fail "front proxy Role verbs"
 [ "$(sel RoleBinding "$svc-front-proxy" '.subjects[0].namespace' "$out")" = kubemoot ] || fail "front proxy RoleBinding subject"
 [ "$(sel ClusterRole "$svc" '.rules[0].resources | join(",")' "$out")" = "crews/memory-export,crews/conversation-export,crewfitnesssuites/report" ] || fail "door ClusterRole"
+[ "$(sel ClusterRole "$svc" '.rules[2].resources | join(",")' "$out")" = "crews/memory-import" ] || fail "import ClusterRole resource"
+[ "$(sel ClusterRole "$svc" '.rules[2].verbs | join(",")' "$out")" = "create" ] || fail "import ClusterRole verb"
 [ "$(sel ClusterRoleBinding "$svc" '.subjects[0].name' "$out")" = system:authenticated ] || fail "door binding"
 args="$(yq -N 'select(.kind == "Deployment" and .metadata.name == "k-kubemoot-operator") | .spec.template.spec.containers[0].args[]' <<<"$out")"
 grep -q -- '--reports-api-bind-address=:8444' <<<"$args" || fail "listener flag"

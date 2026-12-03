@@ -11,7 +11,8 @@ You may obtain a copy of the License at
 // Package ompi exports a crew's memory in the interchange representation of
 // the Open Memory Protocol Initiative (OMPI) exchange-and-runtime working spec
 // v0.6 (editors' draft of 2026-11-09): one memory object per crew fact and a
-// manifest, with an optional Markdown projection of the runtime representation.
+// manifest, with an optional Markdown projection of the runtime representation. The same package reads
+// such an export back (import.go): it checks each object, honors tombstones and plans the facts to write.
 //
 // The export follows the spec's unmarked and agreed text. Text the spec marks
 // "Proposed" is not adopted and is not followed. The spec is a draft and has no

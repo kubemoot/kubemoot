@@ -55,6 +55,8 @@ var aggregatedPaths = map[string]string{
 	"PUT /memory/{namespace}/{crew}/facts/{topic}/{key}":    "/namespaces/{namespace}/crews/{crew}/memory/{topic}/{key}",
 	"DELETE /memory/{namespace}/{crew}/facts/{topic}/{key}": "/namespaces/{namespace}/crews/{crew}/memory/{topic}/{key}",
 	"DELETE /memory/{namespace}/{crew}":                     "/namespaces/{namespace}/crews/{crew}/memory",
+	// Importing an OMPI export into a scope: the subresource crews/memory-import with the verb create.
+	"POST /memory-import/{namespace}/{crew}": "/namespaces/{namespace}/crews/{crew}/memory-import",
 }
 
 // errNoForwardedCaller answers a request the API server did not forward a caller on.
@@ -70,6 +72,7 @@ func reportsDiscovery() *metav1.APIResourceList {
 		APIResources: []metav1.APIResource{
 			{Name: "crews/memory-export", Namespaced: true, Kind: "MemoryExport", Verbs: get},
 			{Name: "crews/conversation-export", Namespaced: true, Kind: "ConversationExport", Verbs: get},
+			{Name: "crews/memory-import", Namespaced: true, Kind: "MemoryImport", Verbs: metav1.Verbs{"create"}},
 			{Name: "crews/memory", Namespaced: true, Kind: "MemoryEdit", Verbs: metav1.Verbs{"update", "delete"}},
 			{Name: "crewfitnesssuites/report", Namespaced: true, Kind: "FitnessReport", Verbs: get},
 			{Name: "componentstatuses", Namespaced: false, Kind: "ComponentStatusList", Verbs: get},
