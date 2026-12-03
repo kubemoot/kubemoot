@@ -17,4 +17,4 @@ NEVER [names-no-homelab] what every install ships (the liaison, the operator cha
 DEFINE COMPONENT java-tests
 DESCRIPTION A Java test method that JUnit never runs proves nothing
 PATHS agent-runtime/src/test mcp-gateway/src/test placement-service/src/test
-NEVER [tests-are-annotated] a Java test class has a package-private or public void method that looks like a test (its name holds an underscore or starts with test or should) and carries no @Test, @ParameterizedTest, @RepeatedTest or @TestFactory annotation
+NEVER [tests-are-annotated] a Java test class has a package-private or public void method that looks like a test (its name holds an underscore or starts with test or should) and carries no @Test, @ParameterizedTest, @RepeatedTest, @TestFactory or @TestTemplate annotation (a lifecycle annotation such as @BeforeEach also counts)

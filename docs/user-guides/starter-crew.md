@@ -91,10 +91,12 @@ kmctl create homelab-health-guide --display-name "Homelab Health Guide"
 
 ### 2. Install it
 
-A Moot owns the namespace, so create it first and wait for the operator to report the namespace:
+A Moot owns the namespace, so create it first and wait for the operator to report the namespace.
+`kmctl create` wrote `hello-moot.yaml` beside the crew's directory; skip the create when a Moot named
+`hello` already exists:
 
 ```bash
-kubectl create -f ../hello-moot.yaml
+kubectl get moot hello >/dev/null 2>&1 || kubectl create -f ../hello-moot.yaml
 kubectl wait --for=jsonpath='{.status.namespace}'=hello moot/hello --timeout=2m
 helm upgrade --install hello . --namespace hello
 kmctl crew get hello -n hello      # wait for Ready

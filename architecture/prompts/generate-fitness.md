@@ -62,7 +62,7 @@ Do not build what exists. A function is a thin caller of an engine where one fit
 | Rendered manifest rules | conftest with Rego, only when a manifest rule needs it |
 | Generated files | the repository's own `make manifests generate` and `git status` |
 | Names in shipped files | the repository's own `scripts/check-neutral-names.sh` |
-| Java test methods JUnit would skip | an awk scan of the `*Test.java` files; ArchUnit cannot see a method that carries no annotation in a rule about annotations it must find |
+| Java test methods JUnit would skip | an awk scan of the `*Test.java` files; ArchUnit selects methods by annotation, so it cannot find a method that lost it |
 | Everything else | a small script, like `.github/scripts/test-bucket-names.sh` |
 
 Name the engine in the function's opening comment. Use `jq`, `yq`, `grep` and `awk` only; no Python.
