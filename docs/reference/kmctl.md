@@ -889,7 +889,8 @@ port-forward to a ready pod behind its Service, through the kubelet as
 `kubectl port-forward` does, using your kubeconfig credentials. A namespace with a
 [Moot](../moot/) has one door for every crew in it: kmctl reads the Moot's `status.doorAddress`,
 forwards to that Service (`moot-door`) and names the crew in each call. Every namespace with a crew
-has a Moot, found as the Moot whose `status.namespace` is the namespace, which the operator creates when none is declared, so there is no other door. A Moot
+has a Moot, which the operator creates when none is declared, so there is no other door. `kmctl` finds it as the
+Moot whose `status.namespace` is the namespace. A Moot
 that cannot be read is an error, and one that does not exist yet is "being created". You do not run a
 port-forward yourself, and the connection works under a default-deny network policy
 with no cluster-specific policy.
