@@ -41,7 +41,7 @@ func TestTheLoaderOpensPoolsAndTracksMetricSeriesAcrossSwaps(t *testing.T) {
 	t.Setenv("KUBEMOOT_REGISTRY_FILE", path)
 	store, m, holder := pgstore.New(), metrics.New(), &registry.Holder{}
 	defer store.Close()
-	l := newLoader(holder, store, m, slog.New(slog.DiscardHandler))
+	l := newLoader(holder, store, m, slog.New(slog.DiscardHandler), func(*registry.Snapshot) {})
 	if err := l.Reload(); err != nil || holder.Load() == nil {
 		t.Fatalf("%v", err)
 	}

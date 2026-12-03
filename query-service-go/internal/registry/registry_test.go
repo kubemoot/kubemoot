@@ -145,3 +145,18 @@ func TestParseRefusesASchemaThatIsNotAnIdentifier(t *testing.T) {
 }
 
 func strconvQuote(s string) string { b, _ := json.Marshal(s); return string(b) }
+
+func TestParseReadsAFingerprintAndRefusesOneWithoutIDOrTexts(t *testing.T) {
+	doc := func(fp string) string {
+		return `{"sources":[{"name":"docs","vectorStore":{"endpoint":"db:5432","collection":"c","dimensions":3},"embedding":{"endpoint":"http://e","model":"m","fingerprint":` + fp + `}}]}`
+	}
+	f, err := Parse([]byte(doc(`{"id":"fp-1","probeSet":"v1","texts":["a","b"]}`)))
+	if err != nil || f.Sources[0].Embedding.Fingerprint == nil || f.Sources[0].Embedding.Fingerprint.ID != "fp-1" {
+		t.Fatalf("got %+v, %v", f, err)
+	}
+	for _, bad := range []string{`{"id":"","probeSet":"v1","texts":["a"]}`, `{"id":"fp-1","probeSet":"v1","texts":[]}`} {
+		if _, err := Parse([]byte(doc(bad))); err == nil {
+			t.Errorf("accepted %s", bad)
+		}
+	}
+}

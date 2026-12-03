@@ -63,6 +63,10 @@ func (h *Handler) query(w http.ResponseWriter, r *http.Request, e *registry.Entr
 func (h *Handler) runSearch(ctx context.Context, e *registry.Entry, req QueryRequest) (*QueryResponse, *failure) {
 	counters := h.Metrics.For(e.Name)
 	counters.Requests.Inc()
+	if why := h.notReady(e); why != "" {
+		counters.Errors.Inc()
+		return nil, &failure{http.StatusServiceUnavailable, why}
+	}
 	ctx, cancel := context.WithTimeout(ctx, queryTimeout)
 	defer cancel()
 	resp, err := h.search(ctx, e, req, counters)
@@ -74,6 +78,14 @@ func (h *Handler) runSearch(ctx context.Context, e *registry.Entry, req QueryReq
 	h.Log.Info("query answered", "source", e.Name, "queryChars", len(req.Query), "results", len(resp.Results),
 		"embedMs", resp.EmbeddingTimeMS, "searchMs", resp.SearchTimeMS)
 	return resp, nil
+}
+
+// notReady is why the source is held back, empty when it is served.
+func (h *Handler) notReady(e *registry.Entry) string {
+	if h.Fingerprints == nil {
+		return ""
+	}
+	return h.Fingerprints.NotReady(e.Name)
 }
 
 // search embeds the question and runs the similarity query, timing each step.

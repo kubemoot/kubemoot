@@ -103,21 +103,25 @@ func ragSourceCollection(rs *kubemootv1alpha1.RAGSource) string {
 // RAGSource's own; a rebuild gives it a new one.
 func desiredIndex(rs *kubemootv1alpha1.RAGSource, em *kubemootv1alpha1.EmbeddingModel) kubemootv1alpha1.IndexProvenance {
 	return kubemootv1alpha1.IndexProvenance{
-		Collection: ragSourceCollection(rs),
-		Base:       ragSourceCollection(rs),
-		Schema:     vectorStoreSchema(rs.Namespace),
-		Model:      em.Spec.Model,
-		Server:     em.Status.BoundServer,
-		Endpoint:   em.Status.Endpoint,
-		Dimensions: indexDimensions(em),
+		Collection:  ragSourceCollection(rs),
+		Base:        ragSourceCollection(rs),
+		Schema:      vectorStoreSchema(rs.Namespace),
+		Model:       em.Spec.Model,
+		Server:      em.Status.BoundServer,
+		Endpoint:    em.Status.Endpoint,
+		Dimensions:  indexDimensions(em),
+		Identity:    em.Status.Identity.DeepCopy(),
+		Fingerprint: em.Status.Fingerprint.DeepCopy(),
 	}
 }
 
 // sameProducer reports whether two indexes come from the same model, on the same
-// server, with the same vector size. The endpoint is not part of it: a server that
-// moves keeps serving the same vectors.
+// server, with the same vector size, the same weights (the identity) and a model that
+// still embeds the same way (the fingerprint). The endpoint is not part of it: a server that
+// moves keeps serving the same vectors. A part either side does not know is not a difference.
 func sameProducer(a, b kubemootv1alpha1.IndexProvenance) bool {
-	return a.Model == b.Model && a.Server == b.Server && a.Dimensions == b.Dimensions
+	return a.Model == b.Model && a.Server == b.Server && a.Dimensions == b.Dimensions &&
+		identitiesMatch(a.Identity, b.Identity) && fingerprintsMatch(a.Fingerprint, b.Fingerprint)
 }
 
 // jobNameFor names a new Job of a RAGSource. The suffix is random, never the time: a
@@ -235,7 +239,7 @@ func (r *RAGSourceReconciler) reconcileIndexBinding(ctx context.Context, rs *kub
 // the current index finishes first.
 func (r *RAGSourceReconciler) startRebuild(ctx context.Context, rs *kubemootv1alpha1.RAGSource, em *kubemootv1alpha1.EmbeddingModel, want kubemootv1alpha1.IndexProvenance) (ctrl.Result, error) {
 	if rs.Status.Phase == phaseIndexing && rs.Status.LastJobName != "" {
-		return r.checkJobStatus(ctx, rs)
+		return r.checkJobStatus(ctx, rs, em)
 	}
 	want.Collection = buildCollectionName(ragSourceCollection(rs), want, time.Now())
 	rs.Status.Building = &want
@@ -248,7 +252,7 @@ func (r *RAGSourceReconciler) startRebuild(ctx context.Context, rs *kubemootv1al
 // continueBuild runs or watches the job that builds the new index.
 func (r *RAGSourceReconciler) continueBuild(ctx context.Context, rs *kubemootv1alpha1.RAGSource, em *kubemootv1alpha1.EmbeddingModel) (ctrl.Result, error) {
 	if rs.Status.LastJobName != "" && rs.Status.Phase == phaseIndexing {
-		return r.checkJobStatus(ctx, rs)
+		return r.checkJobStatus(ctx, rs, em)
 	}
 	return r.runIndexingJob(ctx, rs, em)
 }
@@ -305,6 +309,20 @@ func promoteBuild(rs *kubemootv1alpha1.RAGSource) {
 	if old != nil {
 		retireCollection(rs, old.Collection)
 	}
+}
+
+// discardBuild drops an index that was built while the embedding model changed under it. A rebuild
+// leaves the serving index in place and is tried again; a first build starts over.
+func (r *RAGSourceReconciler) discardBuild(ctx context.Context, rs *kubemootv1alpha1.RAGSource, why string) (ctrl.Result, error) {
+	if rebuilding(rs) {
+		return r.failBuild(ctx, rs, why)
+	}
+	rs.Status.LastJobName = ""
+	forceFullIndex(rs)
+	if _, err := r.updateStatus(ctx, rs, "Error", false, "The index was discarded: "+why+"; it is built again"); err != nil {
+		return ctrl.Result{}, err
+	}
+	return ctrl.Result{RequeueAfter: retryAfterBuildFailure}, nil
 }
 
 // failBuild records that the index build failed. The current index keeps serving

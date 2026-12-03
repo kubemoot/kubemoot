@@ -71,6 +71,9 @@ type RAGSourceReconciler struct {
 	// VectorStores provisions each namespace's schema, role and Secret in the
 	// installation's vector store. Without it RAGSources wait for one.
 	VectorStores VectorStoreProvider
+	// Fingerprints keeps the vectors of embedding fingerprints, which the reconciler probes the
+	// embedding model against around an index build. Without it only the identity guards an index.
+	Fingerprints FingerprintStore
 }
 
 // +kubebuilder:rbac:groups=kubemoot.ai,resources=ragsources,verbs=get;list;watch;create;update;patch;delete
@@ -178,7 +181,7 @@ func (r *RAGSourceReconciler) reconcileIndexingState(ctx context.Context, ragSou
 	}
 
 	if ragSource.Status.LastJobName != "" && ragSource.Status.Phase == phaseIndexing {
-		return r.checkJobStatus(ctx, ragSource)
+		return r.checkJobStatus(ctx, ragSource, embeddingModel)
 	}
 
 	if ragSource.Status.QueryEndpoint != "" && r.verifyVectorStore(ctx, ragSource) {
@@ -499,7 +502,7 @@ func (r *RAGSourceReconciler) runIndexingJob(ctx context.Context, ragSource *kub
 		if errors.IsAlreadyExists(err) {
 			// Job already exists, check its status
 			ragSource.Status.LastJobName = jobName
-			return r.checkJobStatus(ctx, ragSource)
+			return r.checkJobStatus(ctx, ragSource, embeddingModel)
 		}
 		return r.updateStatus(ctx, ragSource, "Error", false,
 			fmt.Sprintf("Failed to create indexing job: %v", err))
@@ -530,7 +533,11 @@ func (r *RAGSourceReconciler) holdIndexing(ctx context.Context, ragSource *kubem
 	}
 
 	queued, err := r.queueForSlot(ctx, ragSource, embeddingModel)
-	return ctrl.Result{RequeueAfter: indexSlotPoll}, queued, err
+	if queued || err != nil {
+		return ctrl.Result{RequeueAfter: indexSlotPoll}, queued, err
+	}
+	waiting, err := r.holdForFingerprint(ctx, ragSource, embeddingModel)
+	return ctrl.Result{RequeueAfter: indexSlotPoll}, waiting, err
 }
 
 // watchActiveJob records the Job already indexing this RAGSource and waits for it.
@@ -1046,7 +1053,7 @@ func buildSourceSecretEnv(ragSource *kubemootv1alpha1.RAGSource) []corev1.EnvVar
 }
 
 // checkJobStatus checks the status of the indexing job
-func (r *RAGSourceReconciler) checkJobStatus(ctx context.Context, ragSource *kubemootv1alpha1.RAGSource) (ctrl.Result, error) {
+func (r *RAGSourceReconciler) checkJobStatus(ctx context.Context, ragSource *kubemootv1alpha1.RAGSource, embeddingModel *kubemootv1alpha1.EmbeddingModel) (ctrl.Result, error) {
 	log := logf.FromContext(ctx)
 
 	job := &batchv1.Job{}
@@ -1070,7 +1077,7 @@ func (r *RAGSourceReconciler) checkJobStatus(ctx context.Context, ragSource *kub
 		case batchv1.JobComplete:
 			if condition.Status == corev1.ConditionTrue {
 				log.Info("Indexing job completed successfully", "job", job.Name)
-				return r.handleJobSuccess(ctx, ragSource, job)
+				return r.handleJobSuccess(ctx, ragSource, embeddingModel, job)
 			}
 		case batchv1.JobFailed:
 			if condition.Status == corev1.ConditionTrue {
@@ -1094,18 +1101,16 @@ func (r *RAGSourceReconciler) handleJobFailure(ctx context.Context, ragSource *k
 }
 
 // handleJobSuccess handles successful job completion
-func (r *RAGSourceReconciler) handleJobSuccess(ctx context.Context, ragSource *kubemootv1alpha1.RAGSource, job *batchv1.Job) (ctrl.Result, error) {
+func (r *RAGSourceReconciler) handleJobSuccess(ctx context.Context, ragSource *kubemootv1alpha1.RAGSource, embeddingModel *kubemootv1alpha1.EmbeddingModel, job *batchv1.Job) (ctrl.Result, error) {
 	log := logf.FromContext(ctx)
 	now := metav1.Now()
 
-	// Calculate duration
-	var duration string
-	if job.Status.StartTime != nil && job.Status.CompletionTime != nil {
-		d := job.Status.CompletionTime.Sub(job.Status.StartTime.Time)
-		duration = d.Round(time.Second).String()
-	}
+	duration := jobDuration(job)
 
 	jobStatus, checksum, documentCount, chunkCount := parseJobAnnotations(job)
+	if res, discarded, err := r.discardIfModelChanged(ctx, ragSource, embeddingModel, jobStatus); discarded {
+		return res, err
+	}
 
 	if topics := job.Annotations["kubemoot.ai/topics"]; topics != "" {
 		ragSource.Status.Topics = strings.Split(topics, ",")
@@ -1162,6 +1167,28 @@ func (r *RAGSourceReconciler) handleJobSuccess(ctx context.Context, ragSource *k
 	ragSource.Status.LastJobName = ""
 
 	return r.updateStatus(ctx, ragSource, phaseReady, true, statusMessage)
+}
+
+// jobDuration is how long the Job ran, rounded to the second; empty while it has no start or end.
+func jobDuration(job *batchv1.Job) string {
+	if job.Status.StartTime == nil || job.Status.CompletionTime == nil {
+		return ""
+	}
+	return job.Status.CompletionTime.Sub(job.Status.StartTime.Time).Round(time.Second).String()
+}
+
+// discardIfModelChanged drops the index of a Job that wrote vectors while the embedding model changed.
+// A Job that indexed nothing (its source was unchanged) wrote none, so it is not discarded.
+func (r *RAGSourceReconciler) discardIfModelChanged(ctx context.Context, ragSource *kubemootv1alpha1.RAGSource, em *kubemootv1alpha1.EmbeddingModel, jobStatus string) (ctrl.Result, bool, error) {
+	if jobStatus == "unchanged" {
+		return ctrl.Result{}, false, nil
+	}
+	changed, why := r.modelChangedDuringBuild(ctx, ragSource, em)
+	if !changed {
+		return ctrl.Result{}, false, nil
+	}
+	res, err := r.discardBuild(ctx, ragSource, why)
+	return res, true, err
 }
 
 // parseJobAnnotations extracts indexing status, checksum, document count, and chunk count from job annotations.

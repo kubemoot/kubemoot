@@ -60,6 +60,14 @@ func (a *recordingAdmin) Ensure(_ context.Context, l vectorstore.Login, t vector
 	return a.err
 }
 
+func (a *recordingAdmin) PutFingerprint(context.Context, vectorstore.Login, vectorstore.Tenant, vectorstore.Fingerprint) error {
+	return nil
+}
+
+func (a *recordingAdmin) GetFingerprint(context.Context, vectorstore.Login, vectorstore.Tenant, string) (vectorstore.Fingerprint, bool, error) {
+	return vectorstore.Fingerprint{}, false, nil
+}
+
 func (a *recordingAdmin) Drop(_ context.Context, l vectorstore.Login, t vectorstore.Tenant) error {
 	a.dropped = append(a.dropped, t)
 	return a.dropErr

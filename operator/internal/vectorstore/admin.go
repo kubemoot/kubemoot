@@ -56,6 +56,11 @@ type Tenant struct {
 // schema.
 type Admin interface {
 	Ensure(ctx context.Context, login Login, tenant Tenant) error
+	// PutFingerprint stores the vectors of an embedding fingerprint in the tenant's schema, under
+	// id. Storing an id that exists changes nothing.
+	PutFingerprint(ctx context.Context, login Login, tenant Tenant, fp Fingerprint) error
+	// GetFingerprint reads a fingerprint of the tenant's schema; found is false when there is none.
+	GetFingerprint(ctx context.Context, login Login, tenant Tenant, id string) (fp Fingerprint, found bool, err error)
 	// Drop removes the tenant's schema with everything in it, and its role. A tenant that is
 	// already gone is not an error.
 	Drop(ctx context.Context, login Login, tenant Tenant) error

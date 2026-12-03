@@ -48,6 +48,10 @@ type EmbeddingModelReconciler struct {
 	// Pulls is the download tracker shared with the Model controller; a reconciler
 	// without one uses a private tracker.
 	Pulls *PullTracker
+
+	// Fingerprints keeps the vectors of the model's fingerprint. Without it the model has an
+	// identity and no fingerprint.
+	Fingerprints FingerprintStore
 }
 
 // tracker returns the shared pull tracker, or a private one created on first use.
@@ -126,7 +130,7 @@ func (r *EmbeddingModelReconciler) reportServed(ctx context.Context, em *kubemoo
 			info.Dimensions = e.Dimensions
 		}
 	}
-	return r.markAvailable(ctx, em, server.EndpointFor(em.Spec.Model), info)
+	return r.markAvailable(ctx, em, server.EndpointFor(em.Spec.Model), info, nil)
 }
 
 // resolveServer finds the ModelServer that serves the embedding model: the one
@@ -228,24 +232,27 @@ func (r *EmbeddingModelReconciler) pullOrWait(ctx context.Context, httpClient *h
 // reportAvailable records an embedding model the server lists as Available.
 func (r *EmbeddingModelReconciler) reportAvailable(ctx context.Context, httpClient *http.Client, embeddingModel *kubemootv1alpha1.EmbeddingModel, endpoint string) (ctrl.Result, error) {
 	// Model exists - get info and mark as available
-	modelInfo, err := r.getOllamaModelInfo(ctx, httpClient, endpoint, embeddingModel.Spec.Model)
+	modelInfo, served, err := r.getOllamaModelInfo(ctx, httpClient, endpoint, embeddingModel.Spec.Model)
 	if err != nil {
 		logf.FromContext(ctx).Error(err, "Failed to get model info, continuing anyway")
 		// Use spec dimensions if we couldn't get info
 		modelInfo = &kubemootv1alpha1.EmbeddingModelInfo{Dimensions: embeddingModel.Spec.Dimensions}
 	}
-	return r.markAvailable(ctx, embeddingModel, endpoint, modelInfo)
+	return r.markAvailable(ctx, embeddingModel, endpoint, modelInfo, served)
 }
 
 // markAvailable writes the Available status: the endpoint a consumer embeds through
 // and the model's info.
-func (r *EmbeddingModelReconciler) markAvailable(ctx context.Context, embeddingModel *kubemootv1alpha1.EmbeddingModel, endpoint string, info *kubemootv1alpha1.EmbeddingModelInfo) (ctrl.Result, error) {
+func (r *EmbeddingModelReconciler) markAvailable(ctx context.Context, embeddingModel *kubemootv1alpha1.EmbeddingModel, endpoint string, info *kubemootv1alpha1.EmbeddingModelInfo, served *ollama.ModelInfo) (ctrl.Result, error) {
+	wasReady := embeddingModel.Status.Ready
 	embeddingModel.Status.State = stateAvailable
 	embeddingModel.Status.Ready = true
 	embeddingModel.Status.Message = fmt.Sprintf("Embedding model %s is available", embeddingModel.Spec.Model)
 	embeddingModel.Status.Endpoint = endpoint // Set endpoint for RAGSource to use
 	embeddingModel.Status.Pull = nil
 	embeddingModel.Status.ModelInfo = info
+	embeddingModel.Status.Identity = embeddingIdentity(embeddingModel, served)
+	r.recordFingerprint(ctx, embeddingModel, wasReady)
 
 	meta.SetStatusCondition(&embeddingModel.Status.Conditions, metav1.Condition{
 		Type:               conditionTypeReady,
@@ -323,12 +330,27 @@ func (r *EmbeddingModelReconciler) reportAfterPull(ctx context.Context, httpClie
 }
 
 // getOllamaModelInfo retrieves model metadata from Ollama
-func (r *EmbeddingModelReconciler) getOllamaModelInfo(ctx context.Context, httpClient *http.Client, endpoint, modelName string) (*kubemootv1alpha1.EmbeddingModelInfo, error) {
+func (r *EmbeddingModelReconciler) getOllamaModelInfo(ctx context.Context, httpClient *http.Client, endpoint, modelName string) (*kubemootv1alpha1.EmbeddingModelInfo, *ollama.ModelInfo, error) {
 	shown, err := ollama.Show(ctx, httpClient, endpoint, modelName)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return &kubemootv1alpha1.EmbeddingModelInfo{Family: shown.Family, Dimensions: shown.EmbeddingLength}, nil
+	return &kubemootv1alpha1.EmbeddingModelInfo{Family: shown.Family, Dimensions: shown.EmbeddingLength}, r.servedWeights(ctx, httpClient, endpoint, modelName), nil
+}
+
+// servedWeights is what Ollama lists of the model (its digest, quantization and format), nil when
+// it lists nothing under that name.
+func (r *EmbeddingModelReconciler) servedWeights(ctx context.Context, httpClient *http.Client, endpoint, modelName string) *ollama.ModelInfo {
+	models, err := listOllamaTags(ctx, httpClient, endpoint)
+	if err != nil {
+		return nil
+	}
+	for i := range models {
+		if latestTag(models[i].Name) == latestTag(modelName) {
+			return &models[i]
+		}
+	}
+	return nil
 }
 
 // handleDeletion handles EmbeddingModel deletion

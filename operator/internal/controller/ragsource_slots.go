@@ -125,8 +125,13 @@ func (r *RAGSourceReconciler) queueForSlot(ctx context.Context, rs *kubemootv1al
 // recordQueued writes the Queued status. A RAGSource that already serves an index stays
 // Ready while its new index waits.
 func (r *RAGSourceReconciler) recordQueued(ctx context.Context, rs *kubemootv1alpha1.RAGSource, em *kubemootv1alpha1.EmbeddingModel, active, limit int) error {
-	message := fmt.Sprintf("Queued: embedding server %s is running %d of %d index builds; this one starts when a build finishes",
-		em.BoundServerName(), active, limit)
+	return r.recordHeld(ctx, rs, fmt.Sprintf("Queued: embedding server %s is running %d of %d index builds; this one starts when a build finishes",
+		em.BoundServerName(), active, limit))
+}
+
+// recordHeld writes the Queued status with a message: an index build that waits, whatever for. A
+// RAGSource that already serves an index stays Ready while its new index waits.
+func (r *RAGSourceReconciler) recordHeld(ctx context.Context, rs *kubemootv1alpha1.RAGSource, message string) error {
 	if rs.Status.Phase == phaseQueued && rs.Status.Message == message {
 		return nil
 	}

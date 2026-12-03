@@ -21,6 +21,9 @@ type Metrics struct {
 	errors    *prometheus.CounterVec
 	embedMS   *prometheus.CounterVec
 	searchMS  *prometheus.CounterVec
+
+	fpMatch    *prometheus.GaugeVec
+	fpMismatch *prometheus.CounterVec
 }
 
 // New registers the counters, with the Go runtime and process collectors.
@@ -31,6 +34,13 @@ func New() *Metrics {
 	m.errors = m.counter("kubemoot_query_errors_total", "Query requests that failed")
 	m.embedMS = m.counter("kubemoot_embedding_time_ms_total", "Time spent embedding queries, in milliseconds")
 	m.searchMS = m.counter("kubemoot_search_time_ms_total", "Time spent searching the vector store, in milliseconds")
+	m.fpMatch = prometheus.NewGaugeVec(prometheus.GaugeOpts{
+		Name: "kubemoot_query_fingerprint_match",
+		Help: "1 while the embedding model of a source embeds as it did when its index was built, 0 while it does not",
+	}, []string{label})
+	m.fpMismatch = m.counter("kubemoot_query_fingerprint_mismatch_total",
+		"Checks that found the embedding model of a source changed since its index was built")
+	m.reg.MustRegister(m.fpMatch)
 	m.reg.MustRegister(collectors.NewGoCollector(), collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}))
 	return m
 }
@@ -57,11 +67,26 @@ func (m *Metrics) For(name string) Source {
 	}
 }
 
+// FingerprintChecked records the outcome of a source's embedding fingerprint check. A source whose
+// check settled neither way (unchecked, unverified) has no series.
+func (m *Metrics) FingerprintChecked(name string, matched, mismatched bool) {
+	switch {
+	case matched:
+		m.fpMatch.WithLabelValues(name).Set(1)
+	case mismatched:
+		m.fpMatch.WithLabelValues(name).Set(0)
+		m.fpMismatch.WithLabelValues(name).Inc()
+	default:
+		m.fpMatch.DeleteLabelValues(name)
+	}
+}
+
 // Forget drops a removed source's series so a renamed source leaves nothing behind.
 func (m *Metrics) Forget(name string) {
-	for _, c := range []*prometheus.CounterVec{m.requests, m.successes, m.errors, m.embedMS, m.searchMS} {
+	for _, c := range []*prometheus.CounterVec{m.requests, m.successes, m.errors, m.embedMS, m.searchMS, m.fpMismatch} {
 		c.DeleteLabelValues(name)
 	}
+	m.fpMatch.DeleteLabelValues(name)
 }
 
 // Handler serves the Prometheus text exposition.

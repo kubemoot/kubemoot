@@ -86,23 +86,25 @@ func TestAConnectionNeverMarshalsItsPassword(t *testing.T) {
 	}
 }
 
+const dbEndpoint = "db:5432/vectors"
+
 func TestSchemaOfTheSourceReachesTheConnection(t *testing.T) {
-	got, err := ResolveConn(VectorStore{Endpoint: "db:5432/vectors", Schema: "kubemoot_team_a"}, Env{})
+	got, err := ResolveConn(VectorStore{Endpoint: dbEndpoint, Schema: "kubemoot_team_a"}, Env{})
 	if err != nil || got.Schema != "kubemoot_team_a" {
 		t.Fatalf("got %+v, %v", got, err)
 	}
-	other, _ := ResolveConn(VectorStore{Endpoint: "db:5432/vectors", Schema: "kubemoot_team_b"}, Env{})
+	other, _ := ResolveConn(VectorStore{Endpoint: dbEndpoint, Schema: "kubemoot_team_b"}, Env{})
 	if got == other {
 		t.Error("two namespaces' schemas share one connection key, so one pool would serve both")
 	}
 }
 
 func TestSSLModeReachesTheConnectionURL(t *testing.T) {
-	got, err := ResolveConn(VectorStore{Endpoint: "db:5432/vectors", SSLMode: "require"}, Env{})
+	got, err := ResolveConn(VectorStore{Endpoint: dbEndpoint, SSLMode: "require"}, Env{})
 	if err != nil || !strings.HasSuffix(got.URL(), "/vectors?sslmode=require") {
 		t.Fatalf("got %q, %v", got.URL(), err)
 	}
-	plain, _ := ResolveConn(VectorStore{Endpoint: "db:5432/vectors"}, Env{})
+	plain, _ := ResolveConn(VectorStore{Endpoint: dbEndpoint}, Env{})
 	if strings.Contains(plain.URL(), "sslmode") {
 		t.Errorf("a source with no sslMode forces one: %s", plain.URL())
 	}

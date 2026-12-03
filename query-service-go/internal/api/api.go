@@ -46,8 +46,18 @@ type Backend interface {
 	Ping(ctx context.Context, e *registry.Entry) error
 }
 
+// Gate says whether a source may be served now.
+type Gate interface {
+	// NotReady is the reason a source must not be served, empty when it may be.
+	NotReady(source string) string
+}
+
 // Handler is the service's HTTP surface.
 type Handler struct {
+	// Fingerprints holds back a source whose embedding model no longer matches its index. Nil serves
+	// every source.
+	Fingerprints Gate
+
 	Registry    *registry.Holder
 	Embedder    Embedder
 	Store       Backend

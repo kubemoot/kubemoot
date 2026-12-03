@@ -448,6 +448,16 @@ type IndexProvenance struct {
 	// Dimensions is the vector size.
 	// +optional
 	Dimensions int32 `json:"dimensions,omitempty"`
+
+	// Identity is what served the embedding model when the index was built.
+	// +optional
+	Identity *ModelIdentity `json:"identity,omitempty"`
+
+	// Fingerprint is the measurement of the embedding model the vectors came from. The query
+	// service embeds the probe texts again and compares; a source whose live model no longer
+	// matches is not ready, so a question is never compared with vectors of another model.
+	// +optional
+	Fingerprint *EmbeddingFingerprint `json:"fingerprint,omitempty"`
 }
 
 // +kubebuilder:object:root=true

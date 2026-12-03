@@ -31,6 +31,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
+	"github.com/kubemoot/kubemoot/operator/internal/fingerprint"
 )
 
 const (
@@ -77,6 +78,18 @@ type queryRegistryStore struct {
 type queryRegistryEmbedding struct {
 	Endpoint string `json:"endpoint"`
 	Model    string `json:"model"`
+	// Fingerprint says how the model embedded the probe texts when the index was built. The
+	// service embeds the texts again and compares with the vectors it reads from its schema's
+	// fingerprint table by id; a source whose model no longer matches is not ready. The texts are
+	// here so the service holds no copy of them.
+	Fingerprint *queryRegistryFingerprint `json:"fingerprint,omitempty"`
+}
+
+// queryRegistryFingerprint is the fingerprint an index was built under.
+type queryRegistryFingerprint struct {
+	ID       string   `json:"id"`
+	ProbeSet string   `json:"probeSet"`
+	Texts    []string `json:"texts"`
 }
 
 // credentialsDirFor is where a vector store Secret is mounted in the service pod. The one
@@ -111,10 +124,19 @@ func registryEntry(rs *kubemootv1alpha1.RAGSource, em *kubemootv1alpha1.Embeddin
 			Endpoint: store.endpoint.String(), SSLMode: store.sslMode, Schema: vectorStoreSchema(rs.Namespace), Collection: serving.Collection,
 			Dimensions: serving.Dimensions, CredentialsDir: credentialsDirFor(vectorStoreSecretName),
 		},
-		Embedding:   queryRegistryEmbedding{Endpoint: serving.Endpoint, Model: serving.Model},
+		Embedding:   queryRegistryEmbedding{Endpoint: serving.Endpoint, Model: serving.Model, Fingerprint: registryFingerprint(serving.Fingerprint)},
 		DefaultTopK: registryTopK(rs),
 	}
 	return entry, ""
+}
+
+// registryFingerprint is the fingerprint of an index for the registry, nil when it has none or was
+// measured against probe texts this operator no longer knows.
+func registryFingerprint(fp *kubemootv1alpha1.EmbeddingFingerprint) *queryRegistryFingerprint {
+	if fp == nil || fp.ProbeSet != fingerprint.ProbeSet {
+		return nil
+	}
+	return &queryRegistryFingerprint{ID: fp.ID, ProbeSet: fp.ProbeSet, Texts: fingerprint.Texts()}
 }
 
 // registryTopK is the result count a query gets when it names none: the RAGSource's own
