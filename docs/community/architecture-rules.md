@@ -18,7 +18,8 @@ published prompt and committed, so the result is the same on every run.
 | Rule | What it requires | Check |
 |---|---|---|
 | `memory-ompi-export` | OMPI memory export exists in the operator route and in the dashboard, and passes the spec compliance tests | route and files present, compliance tests run |
-| `memory-kmctl-commands` | kmctl keeps its memory commands: export (crew, Moot, person), add, edit, delete and clear | checked in the kmctl repository |
+| `memory-ompi-import` | OMPI memory import exists in the operator route and in the dashboard, and passes the spec compliance tests | route and files present, compliance tests run |
+| `memory-kmctl-commands` | kmctl keeps its memory commands: export (crew, Moot, person), import, add, edit, delete and clear | checked in the kmctl repository |
 | `memory-store-api-only` | Memory is reached only through the Moot store's API: no component outside the store imports a store backend or names a memory bucket | source scan, with the operator packages that make the assets as the stated exception |
 | `crew-gateway-untargeted` | Every crew has a Moot, and no code targets a crew's own `<crew>-discussion` gateway | source scan |
 | `bus-no-broad-grant` | No NATS profile grants `$JS.API.>`, `_INBOX.>`, `$SYS.>`, a bare `>` or a bare `*` | the pinned profile file |

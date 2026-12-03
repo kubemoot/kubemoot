@@ -1,0 +1,3 @@
+package ompi
+
+func PlanImport() {}
