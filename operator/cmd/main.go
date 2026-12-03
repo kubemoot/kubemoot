@@ -542,6 +542,7 @@ func runOperator() {
 	// One pull tracker serves every controller that downloads models, so a tag that
 	// a Model and an EmbeddingModel both name is downloaded once.
 	modelPulls := &controller.PullTracker{}
+	vectorStores := &controller.VectorStores{Client: mgr.GetClient(), Config: configCache, Admin: vectorstore.PGAdmin{}}
 	// The ModelServer reconciler is shared with the model lifecycle server, which
 	// publishes the server state after a model wakes or sleeps.
 	modelServers := &controller.ModelServerReconciler{
@@ -572,10 +573,11 @@ func runOperator() {
 		}).SetupWithManager},
 		{"RAGSource", (&controller.RAGSourceReconciler{
 			Client: mgr.GetClient(), Scheme: mgr.GetScheme(), ConfigCache: configCache,
-			HTTPClient: &http.Client{Timeout: 10 * time.Second},
-			VectorStores: &controller.VectorStores{
-				Client: mgr.GetClient(), Config: configCache, Admin: vectorstore.PGAdmin{},
-			},
+			HTTPClient:   &http.Client{Timeout: 10 * time.Second},
+			VectorStores: vectorStores,
+		}).SetupWithManager},
+		{"VectorStoreCleanup", (&controller.VectorStoreCleanupReconciler{
+			Client: mgr.GetClient(), Stores: vectorStores,
 		}).SetupWithManager},
 		{"Agent", (&controller.AgentReconciler{
 			Client: mgr.GetClient(), ConfigCache: configCache, NATS: natsPool, NetPol: netPol,

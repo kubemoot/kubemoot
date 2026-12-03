@@ -36,6 +36,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
 	"github.com/kubemoot/kubemoot/operator/internal/vectorstore"
@@ -52,12 +53,18 @@ const (
 	secretKeyStoreDatabase = "database"
 	secretKeyStoreSchema   = "schema"
 	secretKeyStoreSSLMode  = "sslmode"
+	// vectorStoreFinalizer keeps the namespace's Secret until its schema and role are dropped,
+	// so cleanup also happens when the whole namespace is deleted.
+	vectorStoreFinalizer = "kubemoot.ai/vectorstore-cleanup"
 	// storePasswordBytes is the entropy of a generated role password.
 	storePasswordBytes = 24
 )
 
 // errVectorStoreNotConfigured says the installation has no vector store setting.
 var errVectorStoreNotConfigured = errors.New("the installation has no vector store: set KubemootConfig spec.vectorStore (a PostgreSQL with the pgvector extension and an administrator Secret)")
+
+// componentVectorStore labels the namespace's vector store Secret.
+const componentVectorStore = "vectorstore"
 
 // VectorStoreProvider makes a namespace's schema, role and Secret exist. A reconciler
 // without one reports the vector store as not configured.
@@ -103,6 +110,9 @@ func (v *VectorStores) Ensure(ctx context.Context, namespace string) error {
 		return err
 	}
 	found := err == nil
+	if found && !existing.DeletionTimestamp.IsZero() {
+		return fmt.Errorf("the vector store of namespace %s is being removed; it is made again once that finishes", namespace)
+	}
 	if found && storeSecretCurrent(existing, ep, settings, namespace) {
 		return nil
 	}
@@ -146,6 +156,7 @@ func (v *VectorStores) provision(ctx context.Context, namespace string, ep vecto
 		return v.Client.Create(ctx, desired)
 	}
 	existing.Data, existing.Labels = desired.Data, desired.Labels
+	controllerutil.AddFinalizer(existing, vectorStoreFinalizer)
 	return v.Client.Update(ctx, existing)
 }
 
@@ -172,7 +183,8 @@ func storeSecret(namespace string, ep vectorstore.Endpoint, sslMode string, t ve
 	return &corev1.Secret{
 		ObjectMeta: metav1.ObjectMeta{
 			Name: vectorStoreSecretName, Namespace: namespace,
-			Labels: map[string]string{labelManagedBy: managedByValue, labelComponent: "vectorstore"},
+			Labels:     map[string]string{labelManagedBy: managedByValue, labelComponent: componentVectorStore},
+			Finalizers: []string{vectorStoreFinalizer},
 		},
 		Type: corev1.SecretTypeOpaque,
 		Data: map[string][]byte{

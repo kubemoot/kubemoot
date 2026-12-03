@@ -174,3 +174,28 @@ func TestAFreshTenantDoesNotInheritALeftOverSchema(t *testing.T) {
 		t.Fatal("a new namespace of an old name inherited the old namespace's table")
 	}
 }
+
+func TestDropRemovesTheSchemaAndRoleAndIsRepeatable(t *testing.T) {
+	admin := adminLogin(t)
+	tn := uniqueTenant(t, "dropme")
+	ctx := context.Background()
+	if err := (PGAdmin{}).Ensure(ctx, admin, tn); err != nil {
+		t.Fatal(err)
+	}
+	conn := connectAs(t, admin, tn.Role, tn.Password)
+	if _, err := conn.Exec(ctx, "CREATE TABLE data_docs (id int)"); err != nil {
+		t.Fatal(err)
+	}
+
+	for i := 0; i < 2; i++ {
+		if err := (PGAdmin{}).Drop(ctx, admin, tn); err != nil {
+			t.Fatalf("Drop #%d: %v", i+1, err)
+		}
+	}
+
+	root := connectAs(t, admin, admin.Username, admin.Password)
+	var n int
+	if err := root.QueryRow(ctx, "SELECT (SELECT count(*) FROM pg_namespace WHERE nspname = $1) + (SELECT count(*) FROM pg_roles WHERE rolname = $1)", tn.Schema).Scan(&n); err != nil || n != 0 {
+		t.Errorf("%d of the schema and role remain, %v", n, err)
+	}
+}

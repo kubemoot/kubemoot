@@ -128,7 +128,7 @@ func (h *gqHarness) setEngine(engine kubemootv1alpha1.QueryServiceEngine) {
 		Images:       kubemootv1alpha1.ImageConfig{QueryServiceGo: gqImage, QueryService: "ghcr.io/kubemoot/query-service:9.9.9"},
 		QueryService: &kubemootv1alpha1.QueryServiceSettings{Engine: engine},
 		VectorStore: &kubemootv1alpha1.VectorStoreSettings{
-			Endpoint: gqPG, AdminSecretRef: corev1.SecretReference{Name: "pg-admin"},
+			Endpoint: gqPG, AdminSecretRef: corev1.SecretReference{Name: vsAdminName},
 		},
 	}})
 }

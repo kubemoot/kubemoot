@@ -45,7 +45,7 @@ var _ = Describe("RAGSource Go query service", func() {
 		cache.Update(&aiv1alpha1.KubemootConfig{Spec: aiv1alpha1.KubemootConfigSpec{
 			Images:       aiv1alpha1.ImageConfig{QueryServiceGo: gqImage},
 			QueryService: &aiv1alpha1.QueryServiceSettings{Engine: engine},
-			VectorStore:  &aiv1alpha1.VectorStoreSettings{Endpoint: gqPG, AdminSecretRef: corev1.SecretReference{Name: "pg-admin"}},
+			VectorStore:  &aiv1alpha1.VectorStoreSettings{Endpoint: gqPG, AdminSecretRef: corev1.SecretReference{Name: vsAdminName}},
 		}})
 	}
 
