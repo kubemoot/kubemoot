@@ -21,9 +21,8 @@ type ListConversationsOutput struct {
 	Unavailable []string `json:"unavailable,omitempty"`
 }
 
-// ListConversations lists the caller's conversations. A namespace with a Moot is read from the
-// Moot's door, once, across all its crews; a namespace with no Moot is read from each crew's own
-// gateway. Each gateway lists only the caller's own conversations.
+// ListConversations lists the caller's conversations. Each namespace is read from its Moot's door,
+// once, across all its crews. The door lists only the caller's own conversations.
 func (s *Service) ListConversations(
 	ctx context.Context, _ *mcp.CallToolRequest, in ListConversationsInput,
 ) (*mcp.CallToolResult, ListConversationsOutput, error) {
@@ -50,10 +49,9 @@ func (s *Service) ListConversations(
 	return nil, out, nil
 }
 
-// askedNamespace is a namespace the caller may ask: through its Moot's door, or crew by crew.
+// askedNamespace is a namespace the caller may ask, through its Moot's door.
 type askedNamespace struct {
 	name  string
-	moot  bool
 	crews []string
 }
 
@@ -67,7 +65,7 @@ func namespacesOf(crews []Crew, only string) []askedNamespace {
 		}
 		ns, ok := byName[c.Namespace]
 		if !ok {
-			ns = &askedNamespace{name: c.Namespace, moot: c.Moot != ""}
+			ns = &askedNamespace{name: c.Namespace}
 			byName[c.Namespace] = ns
 			order = append(order, c.Namespace)
 		}
@@ -84,16 +82,5 @@ func namespacesOf(crews []Crew, only string) []askedNamespace {
 func (s *Service) namespaceConversations(
 	ctx context.Context, ns askedNamespace, limit int,
 ) ([]ConversationView, error) {
-	if ns.moot {
-		return s.gateway.MootConversations(ctx, ns.name, limit)
-	}
-	var out []ConversationView
-	for _, crew := range ns.crews {
-		views, err := s.gateway.CrewConversations(ctx, ns.name, crew, limit)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, views...)
-	}
-	return out, nil
+	return s.gateway.MootConversations(ctx, ns.name, limit)
 }

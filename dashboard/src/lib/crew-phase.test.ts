@@ -67,8 +67,8 @@ describe('mootCondition and mootLabel', () => {
 	it('says the namespace Moot serves a crew that is in one', () => {
 		expect(mootLabel(moot('True', 'InMoot'))).toBe('The namespace Moot');
 	});
-	it('says a crew in a namespace with no Moot has its own door', () => {
-		expect(mootLabel(moot('False', 'Defaulted'))).toContain('the crew has its own door');
+	it('has no wording for a crew with its own door: every crew is in a Moot', () => {
+		expect(mootLabel(moot('False', 'Defaulted'))).toBe('');
 	});
 	it('says nothing for a crew that is not served at a door, or one the operator has not assessed', () => {
 		expect(mootLabel(moot('False', 'DiscussionDisabled'))).toBe('');

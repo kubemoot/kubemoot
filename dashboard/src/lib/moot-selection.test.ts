@@ -9,8 +9,8 @@ const crews: CrewEntry[] = [
 	{ namespace: 'b', crew: 'gamma', displayName: 'Gamma' }
 ];
 const moots: MootEntry[] = [
-	{ namespace: 'a', noMoot: false, canListAll: false },
-	{ namespace: 'b', noMoot: true, canListAll: false }
+	{ namespace: 'a', canListAll: false },
+	{ namespace: 'b', canListAll: false }
 ];
 
 describe('resolveSelection', () => {

@@ -284,13 +284,15 @@ func TestPendingNamesOnlyTheRequiredAccountsNotYetConnected(t *testing.T) {
 	pendingAfterReconnectMark(t, r, tok)
 }
 
-// Accounts belong to a Moot, so a crew in a namespace with none declares nothing: nothing is pending
-// for it, and it is not an error.
-func TestACrewWithNoMootDeclaresNoAccounts(t *testing.T) {
+// Accounts belong to a Moot and every crew is in one, so a crew is keyed by its namespace's Moot whatever
+// its Moot field says: the same person's consent covers every crew of the Moot.
+func TestEveryCrewsAccountsAreItsMootsAccounts(t *testing.T) {
 	r := newAccountsRig(t)
-	got, err := r.acc.Pending(context.Background(), janeUser, Crew{Name: guideName, Namespace: "ns"})
-	if err != nil || len(got) != 0 {
-		t.Fatalf("a crew with no Moot: %+v %v", got, err)
+	for _, crew := range []Crew{{Name: guideName, Namespace: "ns"}, {Name: guideName, Namespace: "ns", Moot: mootName}} {
+		got, err := r.acc.Pending(context.Background(), janeUser, crew)
+		if err != nil || len(got) != 1 || !strings.Contains(got[0].ConnectURL, "for=ns/moot") {
+			t.Fatalf("%+v %v", got, err)
+		}
 	}
 }
 

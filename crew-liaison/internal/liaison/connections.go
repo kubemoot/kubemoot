@@ -75,14 +75,9 @@ func NewAccounts(svc *accounts.Service, links LinkMaker, manageURL string) Accou
 func (c *connections) ManageURL() string { return c.manageURL }
 
 // crewKeyOf is the name the accounts package knows the asked crew by. Connected accounts belong to
-// a namespace's Moot, so a crew in a Moot is its Moot's key, and the same person's consent covers
-// every crew of the Moot. A crew with no Moot declares none, and keeps its own name.
-func crewKeyOf(crew Crew) string {
-	if crew.Moot != "" {
-		return MootKey(crew.Namespace)
-	}
-	return crew.Namespace + "/" + crew.Name
-}
+// a namespace's Moot, so every crew is its Moot's key, and the same person's consent covers every
+// crew of the Moot.
+func crewKeyOf(crew Crew) string { return MootKey(crew.Namespace) }
 
 func (c *connections) Pending(ctx context.Context, user string, crew Crew) ([]ConnectionView, error) {
 	return c.needed(ctx, user, crew, func(d accounts.Declaration) bool { return d.Required })

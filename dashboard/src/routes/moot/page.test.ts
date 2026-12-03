@@ -33,11 +33,11 @@ describe('the Moot page', () => {
 		expect(card.textContent).not.toContain('ok');
 	});
 
-	it('says a namespace has no Moot, a Moot the person may not read, and one that could not be read, each in words', async () => {
-		serve([bare('plain', 'none'), bare('locked', 'denied'), bare('down', 'error')]);
-		render(Page);
-		expect((await screen.findByRole('region', { name: 'Moot of plain' })).textContent).toContain('has no Moot');
-		expect(screen.getByRole('region', { name: 'Moot of locked' }).textContent).toContain('may not read the Moot');
+	it('says a Moot the person may not read, and one that could not be read, each in words, and never that a namespace has no Moot', async () => {
+		serve([bare('locked', 'denied'), bare('down', 'error')]);
+		const { container } = render(Page);
+		expect((await screen.findByRole('region', { name: 'Moot of locked' })).textContent).toContain('may not read the Moot');
+		expect(container.textContent).not.toContain('has no Moot');
 		expect(screen.getByRole('region', { name: 'Moot of down' }).textContent).toContain('could not be read');
 	});
 

@@ -1,26 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { conditionViews, crewsOfMoot, hasNoMoot, mootOptionLabel } from './moot-directory.js';
-
-const defaulted = { type: 'Moot', status: 'False' as const, reason: 'Defaulted', message: '', lastTransitionTime: '' };
-const served = { ...defaulted, status: 'True' as const, reason: 'Served' };
-
-describe('hasNoMoot', () => {
-	it('is true when every crew says it runs on defaults', () => {
-		expect(hasNoMoot([{ status: { conditions: [defaulted] } }, { status: { conditions: [defaulted] } }])).toBe(true);
-	});
-
-	it('is false when a crew is served by a Moot, says nothing, or the namespace has no crew', () => {
-		expect(hasNoMoot([{ status: { conditions: [defaulted] } }, { status: { conditions: [served] } }])).toBe(false);
-		expect(hasNoMoot([{ status: { conditions: [] } }])).toBe(false);
-		expect(hasNoMoot([{}])).toBe(false);
-		expect(hasNoMoot([])).toBe(false);
-	});
-});
+import { conditionViews, crewsOfMoot, mootOptionLabel } from './moot-directory.js';
 
 describe('the Moot list', () => {
-	it('names a Moot by its namespace and marks a namespace that has none', () => {
-		expect(mootOptionLabel({ namespace: 'team-a', noMoot: false, canListAll: false })).toBe('team-a');
-		expect(mootOptionLabel({ namespace: 'plain', noMoot: true, canListAll: false })).toBe('plain (no Moot)');
+	it('names a Moot by its namespace alone, and an entry carries no noMoot', () => {
+		const entry = { namespace: 'team-a', canListAll: false };
+		expect(mootOptionLabel(entry)).toBe('team-a');
+		expect(Object.keys(entry)).not.toContain('noMoot');
 	});
 
 	it('narrows the crews to one Moot', () => {

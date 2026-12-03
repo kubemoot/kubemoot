@@ -2,6 +2,7 @@ package liaison
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
@@ -19,7 +20,7 @@ func crew(name, ns string, discussion *kubemootv1alpha1.DiscussionConfig, ready 
 	}
 }
 
-func TestK8sListerFiltersGatewayless(t *testing.T) {
+func TestK8sListerNeverListsACrewFromItsResourceAndNamesAMootNotMadeYet(t *testing.T) {
 	scheme := runtime.NewScheme()
 	if err := kubemootv1alpha1.AddToScheme(scheme); err != nil {
 		t.Fatal(err)
@@ -27,22 +28,17 @@ func TestK8sListerFiltersGatewayless(t *testing.T) {
 	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(
 		crew(testCrew, testCrew, nil, true),
 		crew("pilot", "pilot", &kubemootv1alpha1.DiscussionConfig{Enabled: ptr.To(true)}, false),
-		crew("silent", "silent", &kubemootv1alpha1.DiscussionConfig{Enabled: ptr.To(false)}, true),
 	).Build()
 
 	listing, err := NewLister(c, NewDoors(c), NewGateway().WithDoors(NewDoors(c))).List(context.Background(), "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := map[string]Crew{}
-	for _, cr := range listing.Crews {
-		got[cr.Name] = cr
+	if len(listing.Crews) != 0 {
+		t.Fatalf("a crew was listed from its resource, not its Moot's door: %+v", listing.Crews)
 	}
-	if len(got) != 2 || got[testCrew].Description != "hello crew" || !got[testCrew].Ready || got["pilot"].Ready {
-		t.Fatalf("listed %+v", got)
-	}
-	if _, ok := got["silent"]; ok {
-		t.Fatal("crew without a gateway was listed")
+	if len(listing.Unavailable) != 2 || !strings.Contains(listing.Unavailable[0], "has no Moot yet") {
+		t.Fatalf("a namespace whose Moot is not there is reported unavailable: %v", listing.Unavailable)
 	}
 }
 

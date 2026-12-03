@@ -1,5 +1,5 @@
-// The dashboard asks a crew through its namespace's discussion gateway (the Moot's door, or the
-// crew's own gateway when the namespace has no Moot), as the signed-in person: the
+// The dashboard asks a crew through its namespace's Moot door, the one discussion gateway that
+// serves every crew of the namespace, as the signed-in person: the
 // same HTTP API kmctl uses, with the person's own bearer token. The gateway checks the token
 // (a TokenReview) and the person's right to use the crew (a SubjectAccessReview), and records
 // the person as the owner of the conversation; the dashboard decides none of that itself.
@@ -7,7 +7,7 @@
 import { callerEnded, callerToken } from './auth/identity.js';
 import { jsonError } from './json-error.js';
 import { internalFetch } from './internal-tls.js';
-import { gatewayUrlTemplate } from './mode.js';
+import { doorUrlTemplate } from './mode.js';
 import { getCrew } from './k8s/kubemoot-crds.js';
 import { MootDoorDenied, getMootDoorAddress } from './k8s/moot-door.js';
 import { guardNamespace } from './scope.js';
@@ -33,28 +33,19 @@ export function validConversationId(value: string): boolean {
 	return isConversationId(value);
 }
 
-/** The gateway's address for a crew: the template from the environment, else the in-cluster Service over https. */
-export function gatewayUrl(namespace: string, crew: string, path: string, template = gatewayUrlTemplate()): string {
-	if (!validLabel(namespace) || !validLabel(crew)) throw new Error('invalid namespace or crew name');
-	const fallback = 'https://{crew}-discussion.{namespace}.svc.cluster.local';
-	const base = trimSlashes((template || fallback).replaceAll('{crew}', crew).replaceAll('{namespace}', namespace));
-	return `${base}${path}`;
-}
-
 /** The one name the operator gives the Service of a Moot's door. */
 const DOOR_SERVICE = 'moot-door';
 
 /**
  * Where the dashboard reaches the door of a namespace's Moot: an in-cluster Service of that
- * namespace, which the Moot's published address names, over https (the install's CA verifies it),
- * or over http when the install's gateway template is http. The person's token goes only to that
- * Service: an address that names another host or namespace, another scheme or a user is not
- * followed, so a status that was tampered with cannot send a token elsewhere. An address that is a
- * shared Gateway's route, which a pod in the cluster does not use, reaches the namespace's door
- * Service.
+ * namespace, which the Moot's published address names, over https (the install's CA verifies it).
+ * The person's token goes only to that Service: an address that names another host or namespace,
+ * another scheme or a user is not followed, so a status that was tampered with cannot send a token
+ * elsewhere. An address that is a shared Gateway's route, which a pod in the cluster does not use,
+ * reaches the namespace's door Service.
  */
-export function doorBase(address: string, namespace: string, template = gatewayUrlTemplate()): string {
-	const scheme = /^http:/i.test(template) ? 'http' : 'https';
+export function doorBase(address: string, namespace: string): string {
+	const scheme = 'https';
 	const named = inClusterService(address, namespace);
 	return `${scheme}://${named.service}.${namespace}.${named.domain}`;
 }
@@ -80,21 +71,20 @@ function isPlainServiceUrl(url: URL): boolean {
 }
 
 /**
- * The address of a route of the namespace's gateway. A namespace with a Moot is reached at the
- * Moot's door, at the Service its status publishes; every crew of the namespace is asked there.
- * A namespace with no Moot keeps a gateway for each crew, at the template's address or the crew's
- * Service. The caller chooses the crew, which the path names.
+ * The address of a route of the namespace's door. Every crew of the namespace is asked at the
+ * Moot's door, at the Service its status publishes, or at the install's door URL template when it
+ * sets one. The caller chooses the crew, which the path names.
  */
 export async function resolveGatewayUrl(
 	namespace: string,
 	crew: string,
 	path: string,
-	template = gatewayUrlTemplate(),
-	doorOf: (namespace: string, crew: string) => Promise<string> = getMootDoorAddress
+	template = doorUrlTemplate(),
+	doorOf: (namespace: string) => Promise<string> = getMootDoorAddress
 ): Promise<string> {
 	if (!validLabel(namespace) || !validLabel(crew)) throw new Error('invalid namespace or crew name');
-	const door = await doorOf(namespace, crew);
-	return door === '' ? gatewayUrl(namespace, crew, path, template) : `${doorBase(door, namespace, template)}${path}`;
+	if (template) return `${trimSlashes(template.replaceAll('{namespace}', namespace))}${path}`;
+	return `${doorBase(await doorOf(namespace), namespace)}${path}`;
 }
 
 /** An answer the dashboard gives for a refusal or a failure, in words a person can act on. */

@@ -4,7 +4,7 @@ import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({ getCrew: vi.fn(), getCrewFitnessSuite: vi.fn(), fetch: vi.fn(), listNamespace: vi.fn() }));
 vi.mock('#lib/server/k8s/client.js', () => ({ getCoreApi: () => ({}), getServiceAccountCoreApi: () => ({ listNamespace: mocks.listNamespace }) }));
 vi.mock('#lib/server/k8s/kubemoot-crds.js', () => ({ getCrew: mocks.getCrew, GROUP: 'kubemoot.ai', VERSION: 'v1alpha1' }));
-// A namespace with no Moot: each crew's own gateway serves it.
+// The door is always the Moot's, at its Service in the crew's namespace.
 vi.mock('#lib/server/k8s/moot-door.js', async (original) => ({
 	...(await original<typeof import('#lib/server/k8s/moot-door.js')>()),
 	getMootDoorAddress: async () => ''
@@ -80,7 +80,8 @@ describe('GET /api/kubemoot/crew-memory', () => {
 			facts: [{ namespace: 'team-a', crew: 'pilot', scope: 'crew', ...fact, usedAt: fact.learnedAt }]
 		});
 		const [url, init] = mocks.fetch.mock.calls[0];
-		expect(url).toContain('pilot-discussion.team-a.svc');
+		expect(url).toContain('moot-door.team-a.svc');
+		expect(url).not.toContain('-discussion.');
 		expect(url).toContain('/api/v1/discussions/pilot/memory');
 		expect(init.headers.Authorization).toBe('Bearer callers-token');
 	});

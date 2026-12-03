@@ -18,7 +18,6 @@ import {
 	describeRefusal,
 	doorBase,
 	gateRequest,
-	gatewayUrl,
 	parseAsk,
 	relayRefusal,
 	requireCrewAccess,
@@ -39,38 +38,15 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
-describe('gatewayUrl', () => {
-	it('addresses the crew Service in its namespace', () => {
-		expect(gatewayUrl('team-a', 'pilot', '/api/v1/discussions/pilot', '')).toBe(
-			'https://pilot-discussion.team-a.svc.cluster.local/api/v1/discussions/pilot'
-		);
-	});
-
-	it('fills a template', () => {
-		expect(gatewayUrl('ns', 'c', '/x', 'http://localhost:8080/{namespace}/{crew}/')).toBe('http://localhost:8080/ns/c/x');
-	});
-
-	it.each(['', 'A', 'a.b', 'a/b', '-a', 'a b', 'x@evil.test', 'a'.repeat(64)])('refuses the name %j', (name) => {
-		expect(() => gatewayUrl(name, 'c', '/x', '')).toThrow();
-		expect(() => gatewayUrl('ns', name, '/x', '')).toThrow();
-	});
-});
-
 describe('doorBase', () => {
 	it('is the in-cluster Service the Moot names, over https, which is how the dashboard reaches gateways by default', () => {
-		expect(doorBase('http://moot-door.ns.svc.cluster.local', 'ns', '')).toBe('https://moot-door.ns.svc.cluster.local');
-		expect(doorBase('http://moot-door.ns.svc.cluster.local/', 'ns', 'https://x/{crew}')).toBe('https://moot-door.ns.svc.cluster.local');
-		expect(doorBase('https://front.ns.svc:8443/x?y#z', 'ns', '')).toBe('https://front.ns.svc');
-	});
-
-	it('speaks http when the install says its gateways are plain http', () => {
-		expect(doorBase('http://moot-door.ns.svc.cluster.local', 'ns', 'http://{crew}-discussion.{namespace}.svc')).toBe(
-			'http://moot-door.ns.svc.cluster.local'
-		);
+		expect(doorBase('http://moot-door.ns.svc.cluster.local', 'ns')).toBe('https://moot-door.ns.svc.cluster.local');
+		expect(doorBase('http://moot-door.ns.svc.cluster.local/', 'ns')).toBe('https://moot-door.ns.svc.cluster.local');
+		expect(doorBase('https://front.ns.svc:8443/x?y#z', 'ns')).toBe('https://front.ns.svc');
 	});
 
 	it('does not follow the address of a shared Gateway route: the namespace door Service is reached', () => {
-		expect(doorBase('https://gw.example.org/api/v1/namespaces/ns/', 'ns', '')).toBe('https://moot-door.ns.svc');
+		expect(doorBase('https://gw.example.org/api/v1/namespaces/ns/', 'ns')).toBe('https://moot-door.ns.svc');
 	});
 
 	it.each([
@@ -83,7 +59,7 @@ describe('doorBase', () => {
 		'moot-door',
 		''
 	])('never sends a token to %j: the namespace door Service is reached instead', (address) => {
-		expect(doorBase(address, 'ns', '')).toBe('https://moot-door.ns.svc');
+		expect(doorBase(address, 'ns')).toBe('https://moot-door.ns.svc');
 	});
 });
 
@@ -95,7 +71,7 @@ describe('resolveGatewayUrl', () => {
 		expect(await resolveGatewayUrl('team-a', 'pilot', path, '', door)).toBe(
 			'https://moot-door.team-a.svc.cluster.local/api/v1/discussions/pilot'
 		);
-		expect(door).toHaveBeenCalledWith('team-a', 'pilot');
+		expect(door).toHaveBeenCalledWith('team-a');
 	});
 
 	it('uses the door for every crew of the namespace, never a name built from the crew', async () => {
@@ -106,13 +82,16 @@ describe('resolveGatewayUrl', () => {
 		expect(one).not.toContain('-discussion');
 	});
 
-	it('keeps the crew gateway when the namespace has no Moot', async () => {
-		expect(await resolveGatewayUrl('team-a', 'pilot', path, '', async () => '')).toBe(
-			'https://pilot-discussion.team-a.svc.cluster.local/api/v1/discussions/pilot'
-		);
-		expect(await resolveGatewayUrl('ns', 'c', '/x', 'http://localhost:8080/{namespace}/{crew}/', async () => '')).toBe(
-			'http://localhost:8080/ns/c/x'
-		);
+	it('uses the install door URL template, filled with the namespace, and does not read the Moot', async () => {
+		const door = vi.fn(async () => 'http://moot-door.ns.svc');
+		expect(await resolveGatewayUrl('ns', 'c', '/x', 'http://localhost:8080/{namespace}/', door)).toBe('http://localhost:8080/ns/x');
+		expect(door).not.toHaveBeenCalled();
+	});
+
+	it('never builds a per-crew address: with no address in the Moot status the door Service is reached', async () => {
+		const url = await resolveGatewayUrl('team-a', 'pilot', path, '', async () => '');
+		expect(url).toBe('https://moot-door.team-a.svc/api/v1/discussions/pilot');
+		expect(url).not.toContain('-discussion.');
 	});
 
 	it('is an error, not a fallback, when the Moot cannot be read', async () => {
@@ -178,7 +157,7 @@ describe('callGateway', () => {
 	it('sends the signed-in caller bearer token, exactly as kmctl does', async () => {
 		await asCaller(() => callGateway('ns', 'pilot', '/api/v1/discussions/pilot', { method: 'POST', body: { message: 'hi' } }));
 		const [url, init] = fetchMock.mock.calls[0];
-		expect(url).toContain('pilot-discussion.ns.svc');
+		expect(url).toContain('moot-door.ns.svc');
 		expect(init.method).toBe('POST');
 		expect(init.headers.Authorization).toBe('Bearer callers-token');
 		expect(init.redirect).toBe('manual');

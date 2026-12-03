@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -31,14 +32,13 @@ const (
 	EventDone      = "done"
 )
 
-// Gateway talks to a namespace's discussion gateway over its HTTP API: the Moot's door when the
-// namespace has a Moot, a crew's own gateway when it has none.
+// Gateway talks to a namespace's discussion gateway over its HTTP API: the Moot's door.
 type Gateway struct {
 	client *http.Client
 	// scheme is how the liaison reaches gateways: https verified against the CA bundle, or
 	// plain http when the install serves no TLS.
 	scheme string
-	// doors says where a namespace's door is; nil means every crew has its own gateway.
+	// doors says where a namespace's door is.
 	doors Doors
 	// doorURL turns the address a Moot publishes into the base the liaison calls; inClusterDoor
 	// unless a test points the gateway at a server of its own.
@@ -47,9 +47,8 @@ type Gateway struct {
 	resolve func(namespace, crew string) string
 }
 
-// NewGateway returns a client that reaches a crew's own gateway through its in-cluster Service,
-// <crew>-discussion in the crew's namespace, over plain http. WithDoors points it at the Moot's
-// door in a namespace that has one.
+// NewGateway returns a client that reaches each namespace's Moot door over plain http. WithDoors
+// says where the doors are.
 func NewGateway() *Gateway {
 	return &Gateway{
 		client: &http.Client{Timeout: 0}, // streams are long-lived; callers bound them with ctx
@@ -76,14 +75,14 @@ func NewGatewayAt(resolve func(namespace, crew string) string) *Gateway {
 }
 
 // WithDoors makes the gateway reach a namespace's Moot door, at the address the Moot publishes,
-// and returns it. A namespace with no Moot still uses the crew's own gateway.
+// and returns it.
 func (g *Gateway) WithDoors(doors Doors) *Gateway {
 	g.doors = doors
 	return g
 }
 
 // crewURL is the URL of one crew's discussion API: <door>/api/v1/discussions/<crew> at the Moot's
-// door, or the crew's own gateway when the namespace has no Moot.
+// door.
 func (g *Gateway) crewURL(ctx context.Context, namespace, crew string) (string, error) {
 	if g.resolve != nil {
 		return g.resolve(namespace, crew), nil
@@ -92,20 +91,20 @@ func (g *Gateway) crewURL(ctx context.Context, namespace, crew string) (string, 
 	if err != nil {
 		return "", err
 	}
-	if door == "" {
-		return fmt.Sprintf("%s://%s-discussion.%s.svc/api/v1/discussions/%s", g.scheme, crew, namespace, crew), nil
-	}
 	return door + "/api/v1/discussions/" + crew, nil
 }
 
-// doorOf is the door of namespace's Moot, ready to append a route to, or "" when the namespace
-// has no Moot.
+// errNoDoors means the gateway was built without a say in where the doors are.
+var errNoDoors = errors.New("the liaison has no way to find a Moot's door")
+
+// doorOf is the door of namespace's Moot, ready to append a route to. A namespace whose Moot is not
+// there is an error, never a fallback to another gateway.
 func (g *Gateway) doorOf(ctx context.Context, namespace string) (string, error) {
 	if g.doors == nil {
-		return "", nil
+		return "", errNoDoors
 	}
 	address, err := g.doors.Address(ctx, namespace)
-	if err != nil || address == "" {
+	if err != nil {
 		return "", err
 	}
 	if g.doorURL != nil {

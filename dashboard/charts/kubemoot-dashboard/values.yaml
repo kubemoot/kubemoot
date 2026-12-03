@@ -101,13 +101,12 @@ auth:
   trustForwardedHeaders: false
   # The longest a sign-in lasts; a token that expires sooner ends it sooner.
   sessionMaxMinutes: 480
-  # Where a crew's own discussion gateway is in a namespace with no Moot, with {crew} and
-  # {namespace} replaced. Empty uses the crew's in-cluster Service,
-  # https://<crew>-discussion.<namespace>.svc.cluster.local. A namespace with a Moot is reached at
-  # the Service the Moot reports in status.doorAddress, over https (http when this is an http
-  # address), and the signed-in person needs get on moots.kubemoot.ai there. A namespace with no
-  # Moot needs no such right.
-  gatewayUrl: ""
+  # Where a namespace's Moot door is, with {namespace} replaced. Empty reaches the in-cluster
+  # Service the Moot reports in status.doorAddress, over https, and the signed-in person needs get on
+  # moots.kubemoot.ai there. Set it to reach the door another way, or to an http address such as
+  # http://moot-door.{namespace}.svc.cluster.local when discussionGateway.tls.enabled is false (a
+  # trusted network only: the token crosses the pod network unencrypted).
+  doorUrl: ""
   # Sign-in through a proxy that vouches for people (off by default). On, the dashboard accepts
   # "Authorization: Bearer <token>" from the proxy's addresses and from no one else, checks the
   # token with the same TokenReview as a pasted one, and opens the usual in-memory session.

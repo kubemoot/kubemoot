@@ -1,5 +1,5 @@
 // The Conversations page as the door's list and turns feed it: what a person with rights in one
-// namespace sees, a namespace with no Moot, the audited cross-person view and a refusal.
+// namespace sees, the audited cross-person view and a refusal.
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { crewDirectory, mootDirectory } from '#lib/stores/crews.js';
@@ -49,7 +49,7 @@ beforeAll(() => {
 
 beforeEach(() => {
 	crewDirectory.set([{ namespace: 'team-guide', crew: 'guide', displayName: 'Guide' }]);
-	mootDirectory.set([{ namespace: 'team-guide', noMoot: false, canListAll: false }]);
+	mootDirectory.set([{ namespace: 'team-guide', canListAll: false }]);
 	namespace.set('team-guide');
 	crew.set('guide');
 	setPageUrl('/dashboard/conversations');
@@ -93,15 +93,6 @@ describe('a person with rights in one namespace', () => {
 	});
 });
 
-describe('a namespace with no Moot', () => {
-	it("is listed and read the same way: the chosen crew's list", async () => {
-		mootDirectory.set([{ namespace: 'team-guide', noMoot: true, canListAll: false }]);
-		door.own = own(entry('c-1', 'On defaults?'));
-		const { container } = render(Page);
-		await waitFor(() => expect(titles(container)).toEqual(['On defaults?']));
-	});
-});
-
 describe('the empty states', () => {
 	it('say there are no conversations yet, never "with this crew"', async () => {
 		setPageUrl('/dashboard/conversations?range=any');
@@ -136,7 +127,7 @@ describe('the cross-person view', () => {
 	});
 
 	it('is offered with the right, asks for a reason, lists every caller with each owner, and sends the reason', async () => {
-		mootDirectory.set([{ namespace: 'team-guide', noMoot: false, canListAll: true }]);
+		mootDirectory.set([{ namespace: 'team-guide', canListAll: true }]);
 		door.own = own(entry('c-mine', 'Mine?'));
 		door.all = own(entry('c-mine', 'Mine?', { owner: 'aaaa1111' }), entry('c-other', 'Someone else asked?', { owner: 'bbbb2222' }));
 		const { container } = render(Page);
@@ -159,7 +150,7 @@ describe('the cross-person view', () => {
 	});
 
 	it('asks nothing the audited way until a reason is given', async () => {
-		mootDirectory.set([{ namespace: 'team-guide', noMoot: false, canListAll: true }]);
+		mootDirectory.set([{ namespace: 'team-guide', canListAll: true }]);
 		render(Page);
 		await fireEvent.click(await screen.findByRole('button', { name: 'All callers' }));
 		await fireEvent.click(screen.getByRole('button', { name: 'Show all callers' }));
@@ -168,7 +159,7 @@ describe('the cross-person view', () => {
 	});
 
 	it("shows the door's refusal when the person lacks the right the dashboard thought they held", async () => {
-		mootDirectory.set([{ namespace: 'team-guide', noMoot: false, canListAll: true }]);
+		mootDirectory.set([{ namespace: 'team-guide', canListAll: true }]);
 		door.allStatus = 404;
 		door.all = { error: 'Not found, or not yours' };
 		render(Page);
@@ -185,7 +176,7 @@ describe('the cross-person view and the crew', () => {
 			{ namespace: 'team-guide', crew: 'guide', displayName: 'Guide' },
 			{ namespace: 'team-guide', crew: 'other', displayName: 'Other' }
 		]);
-		mootDirectory.set([{ namespace: 'team-guide', noMoot: false, canListAll: true }]);
+		mootDirectory.set([{ namespace: 'team-guide', canListAll: true }]);
 		render(Page);
 		await fireEvent.click(await screen.findByRole('button', { name: 'All callers' }));
 		await fireEvent.input(screen.getByLabelText(/Reason/), { target: { value: 'checking' } });

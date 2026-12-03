@@ -16,12 +16,11 @@
 //       anything.
 //   KUBEMOOT_DASHBOARD_SESSION_MAX_MINUTES=<minutes>           (default: 480)
 //       The longest a sign-in lasts; a token that expires sooner ends it sooner.
-//   KUBEMOOT_DASHBOARD_GATEWAY_URL=<url template>               (default: in-cluster Service)
-//       Where a crew's own discussion gateway is in a namespace with no Moot; {crew} and
-//       {namespace} are replaced. Empty uses https://<crew>-discussion.<namespace>.svc.cluster.local,
-//       a gateway that serves TLS from the install CA (KUBEMOOT_DASHBOARD_CA_FILE below). A
-//       namespace with a Moot is reached at the in-cluster Service its status.doorAddress names,
-//       with the scheme of this template (https when empty).
+//   KUBEMOOT_DASHBOARD_DOOR_URL=<url template>                  (default: the Moot's door Service)
+//       Where a namespace's Moot door is; {namespace} is replaced. Empty reaches the in-cluster
+//       Service the Moot's status.doorAddress names, over https, a door that serves TLS from the
+//       install CA (KUBEMOOT_DASHBOARD_CA_FILE below). Set it to reach the door another way, or
+//       to an http address when the install serves its doors without TLS.
 //   KUBEMOOT_DASHBOARD_CA_FILE=<path>                           (default: empty)
 //       The install CA's public certificates (the chart mounts them from the ConfigMap the
 //       operator publishes). An https call that carries a person's token, to the operator's report
@@ -48,7 +47,7 @@ export const INFRA_NAMESPACE_ENV = 'KUBEMOOT_DASHBOARD_INFRA_NAMESPACE';
 export const ANONYMOUS_READ_ONLY_ENV = 'KUBEMOOT_DASHBOARD_ANONYMOUS_READ_ONLY';
 export const CREW_NAMESPACE_DISCOVERY_ENV = 'KUBEMOOT_DASHBOARD_CREW_NAMESPACE_DISCOVERY';
 export const SESSION_MAX_MINUTES_ENV = 'KUBEMOOT_DASHBOARD_SESSION_MAX_MINUTES';
-export const GATEWAY_URL_ENV = 'KUBEMOOT_DASHBOARD_GATEWAY_URL';
+export const DOOR_URL_ENV = 'KUBEMOOT_DASHBOARD_DOOR_URL';
 export const CA_FILE_ENV = 'KUBEMOOT_DASHBOARD_CA_FILE';
 export const PROMETHEUS_URL_ENV = 'KUBEMOOT_DASHBOARD_PROMETHEUS_URL';
 
@@ -101,9 +100,9 @@ export function sessionMaxMs(): number {
 	return (Number.isFinite(minutes) && minutes > 0 ? minutes : DEFAULT_SESSION_MINUTES) * 60_000;
 }
 
-/** The gateway URL template from the environment, or '' for the in-cluster Service. */
-export function gatewayUrlTemplate(): string {
-	return (process.env[GATEWAY_URL_ENV] ?? '').trim();
+/** The door URL template from the environment, or '' for the Service the Moot reports. */
+export function doorUrlTemplate(): string {
+	return (process.env[DOOR_URL_ENV] ?? '').trim();
 }
 
 /** The file holding the install CA's public certificates, or '' when none is set. */

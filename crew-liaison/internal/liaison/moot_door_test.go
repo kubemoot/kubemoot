@@ -22,11 +22,16 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
-// fixedDoors says where each namespace's Moot door is; a namespace not named has no Moot.
+// fixedDoors says where each namespace's Moot door is; a namespace not named has no Moot yet.
 type fixedDoors map[string]string
 
-func (f fixedDoors) Address(_ context.Context, ns string) (string, error) { return f[ns], nil }
-func (f fixedDoors) Moots(context.Context) (map[string]string, error)     { return f, nil }
+func (f fixedDoors) Address(_ context.Context, ns string) (string, error) {
+	if address, ok := f[ns]; ok {
+		return address, nil
+	}
+	return "", ErrNoMoot
+}
+func (f fixedDoors) Moots(context.Context) (map[string]string, error) { return f, nil }
 
 // fakeMootDoor imitates a Moot's door: it lists crews and conversations and takes asks that name
 // a crew, and remembers what each request carried.
@@ -189,15 +194,17 @@ func TestMootCrewsRefusedByTheDoorAreAnError(t *testing.T) {
 	}
 }
 
-func TestNoMootKeepsThePerCrewGateway(t *testing.T) {
+func TestANamespaceWithNoMootHasNoDoorAndNeverAPerCrewGateway(t *testing.T) {
 	g := NewGateway().WithDoors(fixedDoors{"other": "http://moot-door.other.svc.cluster.local"})
-	got, err := g.crewURL(context.Background(), "ns", "pilot")
-	if err != nil || got != "http://pilot-discussion.ns.svc/api/v1/discussions/pilot" {
-		t.Fatalf("%q %v", got, err)
+	if got, err := g.crewURL(context.Background(), "ns", "pilot"); !errors.Is(err, ErrNoMoot) || got != "" {
+		t.Fatalf("%q %v: the door is unavailable, never a gateway of the crew", got, err)
 	}
-	got, err = g.crewURL(context.Background(), "other", "pilot")
+	got, err := g.crewURL(context.Background(), "other", "pilot")
 	if err != nil || got != "http://moot-door.other.svc.cluster.local/api/v1/discussions/pilot" {
 		t.Fatalf("%q %v", got, err)
+	}
+	if _, err := NewGateway().crewURL(context.Background(), "ns", "pilot"); !errors.Is(err, errNoDoors) {
+		t.Fatalf("a gateway that cannot find doors is an error: %v", err)
 	}
 }
 
@@ -263,25 +270,25 @@ func TestDoorsReadTheAddressFromTheMootStatus(t *testing.T) {
 	if got, err := doors.Address(ctx, "ns"); err != nil || got != plainDoor {
 		t.Fatalf("%q %v", got, err)
 	}
-	if got, err := doors.Address(ctx, "plain"); err != nil || got != "" {
-		t.Fatalf("a namespace with no Moot: %q %v", got, err)
+	if got, err := doors.Address(ctx, "plain"); !errors.Is(err, ErrNoMoot) || got != "" {
+		t.Fatalf("a namespace with no Moot is an unavailable door: %q %v", got, err)
 	}
-	if got, err := doors.Address(ctx, "going"); err != nil || got != "" {
-		t.Fatalf("a Moot being deleted counts as none: %q %v", got, err)
+	if got, err := doors.Address(ctx, "going"); err != nil || got != "http://moot-door.going.svc.cluster.local" {
+		t.Fatalf("a Moot being deleted still serves its crews: %q %v", got, err)
 	}
 	if _, err := doors.Address(ctx, "fresh"); !errors.Is(err, ErrDoorStarting) {
 		t.Fatalf("a Moot with no door address yet: %v", err)
 	}
 }
 
-func TestDoorsListEveryLiveMoot(t *testing.T) {
+func TestDoorsListEveryMoot(t *testing.T) {
 	deleting := mootNamed("going", plainDoor)
 	now := metav1.Now()
 	deleting.DeletionTimestamp, deleting.Finalizers = &now, []string{"x"}
 	doors := NewDoors(clusterWith(t, mootNamed("ns", plainDoor), mootNamed("fresh", ""), deleting))
 	ctx := context.Background()
 	all, err := doors.Moots(ctx)
-	if err != nil || len(all) != 2 || all["fresh"] != "" || all["ns"] == "" {
+	if err != nil || len(all) != 3 || all["going"] == "" || all["fresh"] != "" || all["ns"] == "" {
 		t.Fatalf("%v %v", all, err)
 	}
 	if _, err := NewDoors(failingReader{}).Moots(ctx); err == nil {
@@ -289,14 +296,13 @@ func TestDoorsListEveryLiveMoot(t *testing.T) {
 	}
 }
 
-func TestListerShowsMootCrewsFromTheDoorAndOtherCrewsFromTheirResources(t *testing.T) {
+func TestListerShowsCrewsFromTheMootsDoorOnly(t *testing.T) {
 	door := newFakeMootDoor()
 	defer door.srv.Close()
 	// The Moot namespace holds a Crew resource the door does not list: the door decides there.
 	c := clusterWith(t,
 		mootNamed("m", door.srv.URL),
 		crew("hidden", "m", nil, true),
-		crew(pilotName, "plain", &kubemootv1alpha1.DiscussionConfig{Enabled: ptr.To(true)}, true),
 	)
 	doors := NewDoors(c)
 	listing, err := NewLister(c, doors, doorGateway(doors)).List(context.Background(), "")
@@ -307,8 +313,8 @@ func TestListerShowsMootCrewsFromTheDoorAndOtherCrewsFromTheirResources(t *testi
 	for _, cr := range listing.Crews {
 		got[cr.Namespace+"/"+cr.Name] = cr
 	}
-	if len(got) != 3 || got["m/alpha"].Moot != mootName || got["m/alpha"].Description != "the first" ||
-		got["plain/pilot"].Moot != "" || !got["plain/pilot"].Ready {
+	if len(got) != 2 || got["m/alpha"].Moot != mootName || got["m/alpha"].Description != "the first" ||
+		got["m/beta"].Moot != mootName {
 		t.Fatalf("%+v", got)
 	}
 	if _, ok := got["m/hidden"]; ok {
@@ -321,7 +327,7 @@ func TestAMootWhoseDoorCannotBeAskedIsReportedNotHidden(t *testing.T) {
 		crew(pilotName, "plain", nil, true))
 	doors := NewDoors(c)
 	listing, err := NewLister(c, doors, doorGateway(doors)).List(context.Background(), "")
-	if err != nil || len(listing.Crews) != 1 || len(listing.Unavailable) != 2 {
+	if err != nil || len(listing.Crews) != 0 || len(listing.Unavailable) != 3 {
 		t.Fatalf("%+v %v", listing, err)
 	}
 	svc := NewService(staticLister{unavailable: listing.Unavailable}, NewGateway(), NewStore(time.Hour), 1)
@@ -330,14 +336,13 @@ func TestAMootWhoseDoorCannotBeAskedIsReportedNotHidden(t *testing.T) {
 		t.Fatalf("an unknown crew with an unlistable Moot must say so: %+v", res)
 	}
 	_, out, _ := svc.ListCrews(context.Background(), nil, ListCrewsInput{})
-	if len(out.Unavailable) != 2 {
+	if len(out.Unavailable) != 3 {
 		t.Fatalf("%+v", out)
 	}
 }
 
 var conversationCrews = staticLister{crews: []Crew{
 	{Name: crewAlpha, Namespace: "m", Moot: mootName}, {Name: crewBeta, Namespace: "m", Moot: mootName},
-	{Name: pilotName, Namespace: "plain"},
 }}
 
 func TestListConversationsReadsAMootOnceAtItsDoor(t *testing.T) {
@@ -356,20 +361,12 @@ func TestListConversationsReadsAMootOnceAtItsDoor(t *testing.T) {
 	}
 }
 
-func TestListConversationsOfANamespaceWithNoMootAsksEachCrewsGateway(t *testing.T) {
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /api/v1/discussions/{crew}", func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = fmt.Fprint(w, `{"conversations":[{"conversationId":"p1","startedAt":"2026-12-01T11:00:00Z",`+
-			`"lastTurnAt":"2026-12-01T11:00:00Z","turns":1}]}`)
-	})
-	perCrew := httptest.NewServer(mux)
-	defer perCrew.Close()
-	gateway := NewGatewayAt(func(_, crew string) string { return perCrew.URL + "/api/v1/discussions/" + crew })
-	svc := NewService(conversationCrews, gateway, NewStore(time.Hour), 1)
+func TestListConversationsOfANamespaceWithNoMootIsReportedUnavailable(t *testing.T) {
+	crews := staticLister{crews: []Crew{{Name: pilotName, Namespace: "plain", Moot: mootName}}}
+	svc := NewService(crews, doorGateway(fixedDoors{}), NewStore(time.Hour), 1)
 	_, out, err := svc.ListConversations(context.Background(), nil, ListConversationsInput{Namespace: "plain"})
-	if err != nil || len(out.Conversations) != 1 || out.Conversations[0].ConversationID != "p1" ||
-		strings.Join(out.Conversations[0].Crews, ",") != pilotName {
-		t.Fatalf("a namespace with no Moot lists each crew's gateway: %+v %v", out, err)
+	if err != nil || len(out.Conversations) != 0 || len(out.Unavailable) != 1 || !strings.Contains(out.Unavailable[0], "has no Moot yet") {
+		t.Fatalf("no per-crew gateway is asked: %+v %v", out, err)
 	}
 }
 
@@ -388,12 +385,11 @@ func TestListConversationsSortsNewestFirstAndReportsWhatFailed(t *testing.T) {
 	}
 }
 
-func TestAccountsKeyAMootCrewByItsMoot(t *testing.T) {
-	if got := crewKeyOf(Crew{Name: guideName, Namespace: "ns", Moot: mootName}); got != "ns/moot" {
-		t.Fatalf("%q", got)
-	}
-	if got := crewKeyOf(Crew{Name: guideName, Namespace: "ns"}); got != "ns/guide" {
-		t.Fatalf("%q", got)
+func TestAccountsKeyEveryCrewByItsMoot(t *testing.T) {
+	for _, c := range []Crew{{Name: guideName, Namespace: "ns", Moot: mootName}, {Name: guideName, Namespace: "ns"}} {
+		if got := crewKeyOf(c); got != "ns/moot" {
+			t.Fatalf("%q", got)
+		}
 	}
 }
 
@@ -412,7 +408,7 @@ func TestListingOneNamespaceAsksNoOtherDoor(t *testing.T) {
 	wanted, other := newFakeMootDoor(), newFakeMootDoor()
 	defer wanted.srv.Close()
 	defer other.srv.Close()
-	c := clusterWith(t, mootNamed("a", wanted.srv.URL), mootNamed("b", other.srv.URL), crew(pilotName, "plain", nil, true))
+	c := clusterWith(t, mootNamed("a", wanted.srv.URL), mootNamed("b", other.srv.URL))
 	doors := NewDoors(c)
 	lister := NewLister(c, doors, doorGateway(doors))
 
@@ -423,11 +419,8 @@ func TestListingOneNamespaceAsksNoOtherDoor(t *testing.T) {
 	if calls, _ := other.seen(); len(calls) != 0 {
 		t.Fatalf("an ask in one namespace called another namespace's door: %v", calls)
 	}
-	if listing, _ := lister.List(context.Background(), "plain"); len(listing.Crews) != 1 || listing.Crews[0].Name != pilotName {
-		t.Fatalf("a namespace with no Moot: %+v", listing)
-	}
 	all, err := lister.List(context.Background(), "")
-	if err != nil || len(all.Crews) != 5 {
+	if err != nil || len(all.Crews) != 4 {
 		t.Fatalf("every namespace: %+v %v", all, err)
 	}
 }
