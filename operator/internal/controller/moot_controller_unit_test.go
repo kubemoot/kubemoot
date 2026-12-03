@@ -142,10 +142,11 @@ func TestMootStoreRetainsOnDeleteUnlessSetFalse(t *testing.T) {
 	}
 }
 
-func TestMootReconcileRemovesTheFinalizerOfADeletedMoot(t *testing.T) {
+func TestMootReconcileHoldsADeletedMootWhileItHasCrews(t *testing.T) {
 	moot := fakeMoot()
 	moot.Finalizers = []string{mootFinalizer}
-	c := mootFakeClient(t, moot, mootCrew("member-one"))
+	crew := mootCrew("member-one")
+	c := mootFakeClient(t, moot, crew)
 	if err := c.Delete(context.Background(), moot); err != nil {
 		t.Fatal(err)
 	}
@@ -154,8 +155,21 @@ func TestMootReconcileRemovesTheFinalizerOfADeletedMoot(t *testing.T) {
 	if _, err := r.Reconcile(context.Background(), reconcile.Request{NamespacedName: key}); err != nil {
 		t.Fatal(err)
 	}
+	held := &kubemootv1alpha1.Moot{}
+	if err := c.Get(context.Background(), key, held); err != nil {
+		t.Fatalf("the Moot should be held while its crew remains, got %v", err)
+	}
+	if cond := meta.FindStatusCondition(held.Status.Conditions, kubemootv1alpha1.MootConditionReady); cond == nil || cond.Reason != reasonDeletionHeld {
+		t.Errorf("Ready = %+v, want reason %s", cond, reasonDeletionHeld)
+	}
+	if err := c.Delete(context.Background(), crew); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Reconcile(context.Background(), reconcile.Request{NamespacedName: key}); err != nil {
+		t.Fatal(err)
+	}
 	if err := c.Get(context.Background(), key, &kubemootv1alpha1.Moot{}); !apierrors.IsNotFound(err) {
-		t.Fatalf("the Moot should be gone with its crew still present, got %v", err)
+		t.Fatalf("the Moot should go once its crew has, got %v", err)
 	}
 }
 

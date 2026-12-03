@@ -24,12 +24,10 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/intstr"
 	"k8s.io/client-go/tools/events"
-	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 	"sigs.k8s.io/controller-runtime/pkg/event"
-	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
 )
@@ -49,7 +47,7 @@ const (
 type gwFixture struct {
 	*caFixture
 	g    *GatewayTLS
-	crew *kubemootv1alpha1.Crew
+	moot *kubemootv1alpha1.Moot
 }
 
 func newGWFixture(t *testing.T) *gwFixture {
@@ -58,14 +56,14 @@ func newGWFixture(t *testing.T) *gwFixture {
 	if err := kubemootv1alpha1.AddToScheme(f.scheme); err != nil {
 		t.Fatal(err)
 	}
-	crew := &kubemootv1alpha1.Crew{ObjectMeta: metav1.ObjectMeta{Name: gwTestCrew, Namespace: gwTestCrewNS, UID: "u1"}}
-	f.ca.Client = fake.NewClientBuilder().WithScheme(f.scheme).WithObjects(crew).WithStatusSubresource(crew).Build()
-	return &gwFixture{caFixture: f, g: &GatewayTLS{CA: f.ca, PlainListener: true}, crew: crew}
+	moot := &kubemootv1alpha1.Moot{ObjectMeta: metav1.ObjectMeta{Name: gwTestCrew, Namespace: gwTestCrewNS, UID: "u1"}}
+	f.ca.Client = fake.NewClientBuilder().WithScheme(f.scheme).WithObjects(moot).WithStatusSubresource(moot).Build()
+	return &gwFixture{caFixture: f, g: &GatewayTLS{CA: f.ca, PlainListener: true}, moot: moot}
 }
 
 func (f *gwFixture) ensure(t *testing.T) time.Time {
 	t.Helper()
-	notAfter, err := f.g.EnsureCert(context.Background(), f.crew, gwTestName, f.scheme)
+	notAfter, err := f.g.EnsureCert(context.Background(), f.moot, gwTestName, f.scheme)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -174,7 +172,7 @@ func TestEnsureCertEndsNoLaterThanTheCAAndRefusesAnExpiringCA(t *testing.T) {
 		t.Fatalf("certificate ends %v, after the CA at %v", got, ca.cert.NotAfter)
 	}
 	f.now = ca.cert.NotAfter.Add(-caMinRemaining / 2)
-	if _, err := f.g.EnsureCert(context.Background(), f.crew, gwTestName, f.scheme); !errors.Is(err, errCAExpiring) {
+	if _, err := f.g.EnsureCert(context.Background(), f.moot, gwTestName, f.scheme); !errors.Is(err, errCAExpiring) {
 		t.Fatalf("a certificate was issued by a CA near its end: %v", err)
 	}
 }
@@ -182,19 +180,19 @@ func TestEnsureCertEndsNoLaterThanTheCAAndRefusesAnExpiringCA(t *testing.T) {
 func TestReconcileGatewayCertRecordsAConditionAndAnEventOnFailure(t *testing.T) {
 	f := newGWFixture(t)
 	rec := events.NewFakeRecorder(4)
-	r := &CrewReconciler{Client: f.ca.Client, Scheme: f.scheme, GatewayTLS: f.g, Recorder: rec}
-	if err := r.reconcileGatewayCert(context.Background(), f.crew); err != nil {
+	r := &MootReconciler{Client: f.ca.Client, Scheme: f.scheme, GatewayTLS: f.g, Recorder: rec}
+	if err := r.doors().reconcileGatewayCert(context.Background(), mootDoor(f.moot)); err != nil {
 		t.Fatal(err)
 	}
-	cond := meta.FindStatusCondition(f.crew.Status.Conditions, conditionTypeGatewayTLSReady)
+	cond := meta.FindStatusCondition(f.moot.Status.Conditions, conditionTypeGatewayTLSReady)
 	if cond == nil || cond.Status != metav1.ConditionTrue {
 		t.Fatalf("condition %+v", cond)
 	}
 	f.now = f.now.Add(caLifetime)
-	if err := r.reconcileGatewayCert(context.Background(), f.crew); !errors.Is(err, errCAExpiring) {
+	if err := r.doors().reconcileGatewayCert(context.Background(), mootDoor(f.moot)); !errors.Is(err, errCAExpiring) {
 		t.Fatalf("an expired CA: %v", err)
 	}
-	cond = meta.FindStatusCondition(f.crew.Status.Conditions, conditionTypeGatewayTLSReady)
+	cond = meta.FindStatusCondition(f.moot.Status.Conditions, conditionTypeGatewayTLSReady)
 	if cond == nil || cond.Status != metav1.ConditionFalse {
 		t.Fatalf("condition after the failure %+v", cond)
 	}
@@ -208,18 +206,13 @@ func TestReconcileGatewayCertRecordsAConditionAndAnEventOnFailure(t *testing.T) 
 	}
 }
 
-func TestAFailedCertificateStopsTheDiscussionReconcileBeforeAnyDeployment(t *testing.T) {
+func TestAFailedCertificateStopsTheDoorBeforeAnyDeployment(t *testing.T) {
 	f := newGWFixture(t)
 	f.ca.SecretName = "missing-ca"
 	f.ca.Client = interceptCreateFail(f)
-	f.crew.Spec.Discussion = &kubemootv1alpha1.DiscussionConfig{}
-	r := &CrewReconciler{Client: f.ca.Client, Scheme: f.scheme, GatewayTLS: f.g, ConfigCache: NewConfigCache()}
-	_, err, handled := r.reconcileDiscussion(context.Background(), f.crew, nil)
-	if !handled || err != nil {
-		t.Fatalf("handled=%v err=%v", handled, err)
-	}
-	if f.crew.Status.Phase != phaseError || !strings.Contains(f.crew.Status.Message, "TLS certificate") {
-		t.Fatalf("status %q: %q, want an Error about the TLS certificate", f.crew.Status.Phase, f.crew.Status.Message)
+	r := &MootReconciler{Client: f.ca.Client, Scheme: f.scheme, GatewayTLS: f.g, ConfigCache: NewConfigCache()}
+	if _, err := r.doors().reconcile(context.Background(), mootDoor(f.moot)); err == nil || !strings.Contains(err.Error(), "TLS certificate") {
+		t.Fatalf("err = %v, want one about the TLS certificate", err)
 	}
 	deployments := &appsv1.DeploymentList{}
 	if err := f.ca.Client.List(context.Background(), deployments); err != nil || len(deployments.Items) != 0 {
@@ -229,7 +222,7 @@ func TestAFailedCertificateStopsTheDiscussionReconcileBeforeAnyDeployment(t *tes
 
 // interceptCreateFail is a client that finds no CA and cannot create one.
 func interceptCreateFail(f *gwFixture) client.Client {
-	return fake.NewClientBuilder().WithScheme(f.scheme).WithObjects(f.crew).WithStatusSubresource(f.crew).
+	return fake.NewClientBuilder().WithScheme(f.scheme).WithObjects(f.moot).WithStatusSubresource(f.moot).
 		WithInterceptorFuncs(interceptor.Funcs{Create: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.CreateOption) error {
 			if _, ok := obj.(*corev1.Secret); ok {
 				return errors.New("forbidden")
@@ -314,15 +307,15 @@ func TestApplyWithoutTLSChangesNothing(t *testing.T) {
 func TestTheGatewayServiceOffersHTTPSOnlyWithTLS(t *testing.T) {
 	f := newGWFixture(t)
 	service := func(tlsOn bool) *corev1.Service {
-		r := &CrewReconciler{Client: f.ca.Client, Scheme: f.scheme}
+		r := &MootReconciler{Client: f.ca.Client, Scheme: f.scheme}
 		if tlsOn {
 			r.GatewayTLS = f.g
 		}
-		if err := r.reconcileService(context.Background(), f.crew); err != nil {
+		if err := r.doors().reconcileService(context.Background(), mootDoor(f.moot)); err != nil {
 			t.Fatal(err)
 		}
 		svc := &corev1.Service{}
-		if err := f.ca.Client.Get(context.Background(), client.ObjectKey{Namespace: gwTestCrewNS, Name: r.gatewayName(f.crew)}, svc); err != nil {
+		if err := f.ca.Client.Get(context.Background(), client.ObjectKey{Namespace: gwTestCrewNS, Name: mootDoor(f.moot).name}, svc); err != nil {
 			t.Fatal(err)
 		}
 		return svc
@@ -336,29 +329,6 @@ func TestTheGatewayServiceOffersHTTPSOnlyWithTLS(t *testing.T) {
 	}
 	if https := secured.Spec.Ports[1]; https.Name != portNameHTTPS || https.Port != 443 || https.TargetPort.IntValue() != 8443 {
 		t.Fatalf("https port %+v", https)
-	}
-}
-
-func TestAHealthyCrewIsCheckedAgainBeforeItsCertificateCanExpire(t *testing.T) {
-	f := newGWFixture(t)
-	f.crew.Spec.Discussion = &kubemootv1alpha1.DiscussionConfig{}
-	r := &CrewReconciler{GatewayTLS: f.g}
-	if got := r.withCertCheck(ctrl.Result{}, f.crew, nil).RequeueAfter; got != gatewayCertCheckEvery {
-		t.Fatalf("requeue %v", got)
-	}
-	if got := r.withCertCheck(ctrl.Result{RequeueAfter: time.Minute}, f.crew, nil).RequeueAfter; got != time.Minute {
-		t.Fatalf("a sooner requeue was replaced: %v", got)
-	}
-	if got := r.withCertCheck(ctrl.Result{RequeueAfter: 100 * time.Hour}, f.crew, nil).RequeueAfter; got != gatewayCertCheckEvery {
-		t.Fatalf("a later requeue was kept: %v", got)
-	}
-	disabled := false
-	f.crew.Spec.Discussion = &kubemootv1alpha1.DiscussionConfig{Enabled: &disabled}
-	if got := r.withCertCheck(ctrl.Result{}, f.crew, nil).RequeueAfter; got != 0 {
-		t.Fatalf("a crew with no gateway was requeued: %v", got)
-	}
-	if got := (&CrewReconciler{}).withCertCheck(ctrl.Result{}, f.crew, nil).RequeueAfter; got != 0 {
-		t.Fatalf("a plain install requeued: %v", got)
 	}
 }
 
@@ -397,22 +367,6 @@ func TestTheCASecretQueuesCrewsOnlyWhenItsContentChanges(t *testing.T) {
 	if p.Update(event.UpdateEvent{ObjectOld: ca, ObjectNew: gwSecret(caTestNS, caTestSecret, "a")}) {
 		t.Fatal("an unchanged CA (a metadata-only write) queued")
 	}
-	reqs := allCrewRequests(context.Background(), f.ca.Client)
-	if len(reqs) != 1 || reqs[0] != (reconcile.Request{NamespacedName: client.ObjectKeyFromObject(f.crew)}) {
-		t.Fatalf("requests %v", reqs)
-	}
-}
-
-func TestAnUnlistableCrewSetQueuesNothing(t *testing.T) {
-	f := newGWFixture(t)
-	failing := fake.NewClientBuilder().WithScheme(f.scheme).WithInterceptorFuncs(interceptor.Funcs{
-		List: func(context.Context, client.WithWatch, client.ObjectList, ...client.ListOption) error {
-			return errors.New("unavailable")
-		},
-	}).Build()
-	if reqs := allCrewRequests(context.Background(), failing); reqs != nil {
-		t.Fatalf("requests %v", reqs)
-	}
 }
 
 func TestOnlyCertificateSecretsOfTheInstallCAWakeACrew(t *testing.T) {
@@ -429,18 +383,18 @@ func TestOnlyCertificateSecretsOfTheInstallCAWakeACrew(t *testing.T) {
 
 func TestTheGatewayTLSConditionIsRemovedWhenTheInstallStopsServingTLS(t *testing.T) {
 	f := newGWFixture(t)
-	r := &CrewReconciler{Client: f.ca.Client, Scheme: f.scheme, GatewayTLS: f.g}
-	if err := r.reconcileGatewayCert(context.Background(), f.crew); err != nil {
+	r := &MootReconciler{Client: f.ca.Client, Scheme: f.scheme, GatewayTLS: f.g}
+	if err := r.doors().reconcileGatewayCert(context.Background(), mootDoor(f.moot)); err != nil {
 		t.Fatal(err)
 	}
-	if meta.FindStatusCondition(f.crew.Status.Conditions, conditionTypeGatewayTLSReady) == nil {
+	if meta.FindStatusCondition(f.moot.Status.Conditions, conditionTypeGatewayTLSReady) == nil {
 		t.Fatal("no condition with TLS on")
 	}
 	r.GatewayTLS = nil
-	if err := r.reconcileGatewayCert(context.Background(), f.crew); err != nil {
+	if err := r.doors().reconcileGatewayCert(context.Background(), mootDoor(f.moot)); err != nil {
 		t.Fatal(err)
 	}
-	if meta.FindStatusCondition(f.crew.Status.Conditions, conditionTypeGatewayTLSReady) != nil {
+	if meta.FindStatusCondition(f.moot.Status.Conditions, conditionTypeGatewayTLSReady) != nil {
 		t.Fatal("the condition stayed after TLS was turned off")
 	}
 }

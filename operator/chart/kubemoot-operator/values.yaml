@@ -736,23 +736,21 @@ placementService:
   affinity: {}
 
 # The Moot store: the one service that owns the schema and the data rule for a Moot's
-# conversations, memory and records (see docs/reference/moot-store.md). One instance
-# serves one Moot. Off by default. This block renders one standalone instance for the Moot
-# named by namespace below; the operator points that Moot's agents, its door and itself at it.
-# The default backend keeps everything in NATS; the PostgreSQL backend is built and
-# tested but this chart does not deploy it yet. Crews keep their memory here: without a
-# store, a crew has none.
+# conversations, memory and records (see docs/reference/moot-store.md). The operator runs one
+# store for every Moot, in the Moot's namespace, and wires it: its callers (the Moot's door, the
+# operator and each crew's agents), its pseudonym key (made once, never rotated), its NATS
+# credential and its address. Nothing here names a namespace or a caller. These are the settings
+# every Moot's store shares. What is a Moot's own (whether it keeps data about people) is on the
+# Moot: spec.memory.personScope.enabled, off unless the Moot turns it on.
+# The default backend keeps everything in NATS; the PostgreSQL backend is built and tested but
+# the operator does not deploy it yet.
 mootStore:
-  enabled: false
   image: moot-store:0.0.0
   replicaCount: 1
-  # store.people: off keeps nothing about a person for longer than 24 hours, refuses
-  # person memory and refuses to name a person as the source of a fact. The installer
-  # turns it on to keep people data, for the retention below, under their own backup
-  # and encryption.
-  people: false
-  # How long a conversation is kept after its last turn when people is on, such as 720h.
-  # Empty keeps it.
+  # The store's backend. Only nats is deployed.
+  backend: nats
+  # How long a conversation is kept after its last turn in a Moot that keeps data about people,
+  # such as 720h. Empty keeps it. A Moot that keeps none holds a conversation for 24 hours.
   conversationRetention: ""
   personFactRetention: 720h
   # How long a Moot or crew fact is kept after it was last used.
@@ -763,35 +761,6 @@ mootStore:
   # embedding model is a re-embedding migration, never a value change here.
   vectorDim: 768
   sweepInterval: 10m
-  # The per-Moot key of the pseudonym a person is stored under. Required when enabled: an
-  # existing Secret holding at least 16 random bytes. Losing or rotating it ends every
-  # link between a person and what they produced, and with it erasure by person.
-  hashKey:
-    existingSecret: ""
-    key: hash-key
-  # The namespace of the Moot this store serves. The operator makes the store's streams and buckets in that
-  # namespace's NATS account and mints the store's credential, in the operator's namespace under the name
-  # nats.s.<namespace>; the store binds what the operator made and creates nothing. Required when enabled.
-  namespace: ""
-  nats:
-    # Names a Secret holding a creds file under the key nats.creds, instead of the one the operator mints.
-    credsSecret: ""
-    # The reply prefix of the store's user.
-    inboxPrefix: _INBOX._moot._store
-  # The ServiceAccounts that may call the store, and what each may touch. A caller not
-  # listed here is refused whatever its token. component is agent-runtime (names its one
-  # crew), gateway or operator. Crews keep their memory in this store, so list:
-  # - the Moot's door, the ServiceAccount moot-door of the Moot's namespace, as gateway;
-  # - for each crew, the ServiceAccount its agents run as (the Agent's
-  #   spec.deployment.serviceAccountName, else the namespace's default) as agent-runtime, with the crew.
-  # A crew that is not listed has no memory: the store refuses its agents and they carry on without.
-  # The operator and every pod of the Moot's namespace get the store's address and a projected
-  # token (audience kubemoot-moot-store) from the operator, only when this store is enabled and
-  # serves their namespace. Where egress is enforced, allow the store's Service in this release's
-  # namespace.
-  # - {namespace: moot-a, serviceAccount: moot-door, component: gateway}
-  # - {namespace: moot-a, serviceAccount: default, component: agent-runtime, crew: pilot}
-  callers: []
   resources:
     requests:
       cpu: 20m

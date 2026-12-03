@@ -242,7 +242,7 @@ func (r *BusReconciler) ensureAssets(ctx context.Context, ns string, crews []kub
 	for i := range crews {
 		crew := &crews[i]
 		errs = append(errs, natsaccounts.EnsureCrewAssets(ctx, nc, ns, crew.Name, r.Bus.Limits))
-		errs = append(errs, r.ensureCrewCreds(ctx, crew, moot != nil))
+		errs = append(errs, r.ensureCrewCreds(ctx, crew))
 	}
 	for i := range agents {
 		errs = append(errs, r.ensureAgent(ctx, nc, &agents[i]))
@@ -254,8 +254,6 @@ func (r *BusReconciler) ensureAssets(ctx context.Context, ns string, crews []kub
 		} else {
 			errs = append(errs, r.dropMootStoreCreds(ctx, ns))
 		}
-	} else {
-		errs = append(errs, r.dropMootStoreCreds(ctx, ns))
 	}
 	errs = append(errs, r.ensureServiceCreds(ctx, ns, crews))
 	return errors.Join(errs...)
@@ -287,19 +285,11 @@ func (r *BusReconciler) ensureMootDoorCreds(ctx context.Context, ns string, crew
 	return err
 }
 
-// ensureCrewCreds mints the credentials of the crew's own door, when the namespace has no Moot (a Moot's
-// door has a credential of its own), and of its fitness runs.
-func (r *BusReconciler) ensureCrewCreds(ctx context.Context, crew *kubemootv1alpha1.Crew, hasMoot bool) error {
-	errs := make([]error, 0, 2)
-	components := []string{mesh.ComponentGateway, mesh.ComponentFitness}
-	if hasMoot {
-		components = components[1:]
-	}
-	for _, comp := range components {
-		_, err := r.Bus.EnsureCreds(ctx, CrewComponentUser(crew.Namespace, crew.Name, comp, crew))
-		errs = append(errs, err)
-	}
-	return errors.Join(errs...)
+// ensureCrewCreds mints the credential of the crew's fitness runs. The crew's door is the Moot's, which has
+// a credential of its own.
+func (r *BusReconciler) ensureCrewCreds(ctx context.Context, crew *kubemootv1alpha1.Crew) error {
+	_, err := r.Bus.EnsureCreds(ctx, CrewComponentUser(crew.Namespace, crew.Name, mesh.ComponentFitness, crew))
+	return err
 }
 
 // ensureServiceCreds mints a user for each MCPServer that asked for a NATS profile, and for each

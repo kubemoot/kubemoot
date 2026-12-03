@@ -23,7 +23,6 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	"k8s.io/apimachinery/pkg/api/errors"
-	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -39,16 +38,13 @@ import (
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
 	"github.com/kubemoot/kubemoot/operator/internal/gomem"
 	"github.com/kubemoot/kubemoot/operator/internal/netpol"
-	"github.com/kubemoot/kubemoot/operator/pkg/crewscope"
 	"github.com/kubemoot/kubemoot/operator/pkg/httporigin"
 	"github.com/kubemoot/kubemoot/operator/pkg/identity"
 	meshcontract "github.com/kubemoot/kubemoot/operator/pkg/mesh"
 )
 
-// doorReconciler builds and keeps the objects of a door: its ServiceAccount, RBAC, serving
-// certificate, Deployment, Service, route and network policies. The Moot's reconciler runs it
-// for the Moot's door and the Crew's reconciler for the own door of a crew in a namespace with no
-// Moot; they hold the same install settings, so both build the same objects the same way.
+// doorReconciler builds and keeps the objects of a Moot's door: its ServiceAccount, RBAC, serving
+// certificate, Deployment, Service, route and network policies.
 type doorReconciler struct {
 	client.Client
 	Scheme      *runtime.Scheme
@@ -65,30 +61,21 @@ type doorReconciler struct {
 	AccountBrokerURL string
 	// MemoryStore is the Moot store, given to the Moot's door so it exports and erases memory and
 	// conversations through it. Nil, or a store serving another namespace, gives the door none.
-	MemoryStore StoreEndpoint
-}
-
-// doors is the door machinery of a Crew reconciler.
-func (r *CrewReconciler) doors() doorReconciler {
-	return doorReconciler{
-		Client: r.Client, Scheme: r.Scheme, ConfigCache: r.ConfigCache, NetPol: r.NetPol,
-		GatewayTLS: r.GatewayTLS, Recorder: r.Recorder, AskerPolicyHosts: r.AskerPolicyHosts,
-		AccountBrokerURL: r.AccountBrokerURL,
-	}
+	MemoryStore StoreOf[StoreEndpoint]
 }
 
 // reconcileNetworkPolicies applies the policy that admits callers from outside the namespace to
-// the door, or removes it when there is no door.
+// the door.
 func (r doorReconciler) reconcileNetworkPolicies(ctx context.Context, d door) error {
 	if r.NetPol == nil {
 		return nil
 	}
-	g := netpol.GatewayProxy{Crew: d.netpolCrew(), Namespace: d.namespace, Allowed: d.allowedIngress()}
+	g := netpol.GatewayProxy{Namespace: d.namespace, Allowed: d.allowedIngress()}
 	objects := netpol.DiscussionGatewayIngress(r.NetPol.Resolved(), g)
 	// The lease policy exists from the same reconcile that labels the pod, and the network
 	// policies are applied before the Deployment, so the serving port is never closed.
 	if d.leases() {
-		objects = append(objects, netpol.DiscussionGatewayLeaseIngress(r.NetPol.Resolved(), d.netpolCrew(), d.namespace)...)
+		objects = append(objects, netpol.DiscussionGatewayLeaseIngress(r.NetPol.Resolved(), d.namespace)...)
 	}
 	return r.NetPol.Apply(ctx, d.owner, d.namespace, objects)
 }
@@ -163,9 +150,6 @@ func (r doorReconciler) reconcileRBAC(ctx context.Context, d door) error {
 	}); err != nil {
 		return err
 	}
-	if !d.isMoot() {
-		r.deleteLegacyClusterRBAC(ctx, d)
-	}
 	return nil
 }
 
@@ -173,9 +157,6 @@ func (r doorReconciler) reconcileRBAC(ctx context.Context, d door) error {
 // collects because they live outside any namespace.
 func (r doorReconciler) deleteClusterRBAC(ctx context.Context, d door) {
 	r.deleteClusterRBACNamed(ctx, d.rbacName())
-	if !d.isMoot() {
-		r.deleteLegacyClusterRBAC(ctx, d)
-	}
 }
 
 func (r doorReconciler) deleteClusterRBACNamed(ctx context.Context, name string) {
@@ -186,23 +167,6 @@ func (r doorReconciler) deleteClusterRBACNamed(ctx context.Context, name string)
 	if err := r.Delete(ctx, &rbacv1.ClusterRole{ObjectMeta: metav1.ObjectMeta{Name: name}}); err != nil && !errors.IsNotFound(err) {
 		log.Error(err, "Failed to delete ClusterRole", "name", name)
 	}
-}
-
-// deleteLegacyClusterRBAC deletes the unscoped crew-<crew>-discussion RBAC when its binding grants
-// this crew's gateway service account, so a crew of the same name in another namespace keeps its own.
-func (r doorReconciler) deleteLegacyClusterRBAC(ctx context.Context, d door) {
-	name := crewscope.LegacyClusterRBACName(d.crew.Name)
-	crb := &rbacv1.ClusterRoleBinding{}
-	if err := r.Get(ctx, types.NamespacedName{Name: name}, crb); err != nil {
-		if !errors.IsNotFound(err) {
-			logf.FromContext(ctx).V(1).Info("Legacy ClusterRoleBinding not read", "name", name, "error", err.Error())
-		}
-		return
-	}
-	if !bindsServiceAccount(crb, d.name, d.namespace) {
-		return
-	}
-	r.deleteClusterRBACNamed(ctx, name)
 }
 
 func (r doorReconciler) reconcileDeployment(ctx context.Context, d door) (*appsv1.Deployment, error) {
@@ -217,8 +181,8 @@ func (r doorReconciler) reconcileDeployment(ctx context.Context, d door) (*appsv
 	desired := r.buildDeployment(d)
 	r.GatewayTLS.apply(&desired.Spec.Template.Spec, d.name)
 	applyAccountBroker(&desired.Spec.Template.Spec, d, r.AccountBrokerURL, r.brokerCAFile())
-	applyPersonKey(&desired.Spec.Template.Spec, d)
-	applyMootStore(&desired.Spec.Template.Spec, d, r.MemoryStore)
+	applyPersonKey(&desired.Spec.Template.Spec)
+	applyMootStore(&desired.Spec.Template.Spec, r.MemoryStore.of(d.namespace))
 	if err := r.decorate(ctx, d, desired); err != nil {
 		return nil, err
 	}
@@ -275,7 +239,7 @@ const gatewayAllowedOriginsEnv = "DISCUSSION_GATEWAY_ALLOWED_ORIGINS"
 func gatewayEnv(natsURL string, d door) []corev1.EnvVar {
 	env := []corev1.EnvVar{
 		{Name: envPort, Value: fmt.Sprintf("%d", crewGatewayPort)},
-		{Name: "NATS_URL", Value: natsURL},
+		{Name: envNATSURL, Value: natsURL},
 		{Name: "COORDINATOR_CACHE_TTL", Value: "30s"},
 		namespaceEnvVar(),
 	}
@@ -362,12 +326,7 @@ func (r doorReconciler) buildDeployment(d door) *appsv1.Deployment {
 			},
 		},
 	}
-	secret, inbox := MootDoorSecretName(), meshcontract.DoorInboxPrefix
-	if d.moot == nil {
-		secret = CrewSecretName(d.crew.Name, meshcontract.ComponentGateway)
-		inbox = crewIdentity(d.namespace, d.crew.Name).InboxPrefix(meshcontract.ComponentGateway)
-	}
-	applyBusCreds(&dep.Spec.Template.Spec, secret, inbox, netpol.ComponentDiscussionGateway)
+	applyBusCreds(&dep.Spec.Template.Spec, MootDoorSecretName(), meshcontract.DoorInboxPrefix, netpol.ComponentDiscussionGateway)
 	return dep
 }
 
@@ -401,18 +360,13 @@ func (r doorReconciler) reconcileService(ctx context.Context, d door) error {
 // door's own API path.
 type route struct{ prefix, rewrite string }
 
-// routes are the door's rules: for a crew's own door, the crew's path; for a Moot's door, the
-// namespace's discussions (every crew) and its list of crews.
+// routes are the door's rules: the namespace's discussions (every crew) and its list of crews.
 func (d door) routes() []route {
-	if d.isMoot() {
-		base := "/api/v1/namespaces/" + d.namespace
-		return []route{
-			{base + "/discussions", "/api/v1/discussions"},
-			{base + "/crews", "/api/v1/crews"},
-		}
+	base := "/api/v1/namespaces/" + d.namespace
+	return []route{
+		{base + "/discussions", "/api/v1/discussions"},
+		{base + "/crews", "/api/v1/crews"},
 	}
-	scope := scopeOf(d.crew)
-	return []route{{scope.RoutePathPrefix(), scope.GatewayAPIPath()}}
 }
 
 func (r doorReconciler) reconcileHTTPRoute(ctx context.Context, d door) error {
@@ -465,64 +419,13 @@ func httpRouteRule(rt route, backend string) map[string]interface{} {
 
 // +kubebuilder:rbac:groups=core,resources=secrets,verbs=delete
 
-// retire removes a crew's own door: its Deployment, Service, ServiceAccount, route, serving
-// certificate, network policies and cluster RBAC. A crew runs without one when the namespace's
-// Moot serves it, and the Moot's door takes the traffic. Each object is removed only when this
-// crew owns it, so an object a person named the same is left alone.
-func (r doorReconciler) retire(ctx context.Context, crew *kubemootv1alpha1.Crew) error {
-	d := crewDoor(crew)
-	route := &unstructured.Unstructured{}
-	route.SetGroupVersionKind(schema.GroupVersionKind{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "HTTPRoute"})
-	objects := []client.Object{
-		&appsv1.Deployment{}, &corev1.Service{}, &corev1.ServiceAccount{},
-		&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: gatewayTLSSecretName(d.name)}}, route,
-	}
-	for _, obj := range objects {
-		name := d.name
-		if obj.GetName() != "" {
-			name = obj.GetName()
-		}
-		if err := r.deleteOwned(ctx, obj, types.NamespacedName{Namespace: d.namespace, Name: name}, crew); err != nil {
-			return err
-		}
-	}
-	if r.NetPol != nil {
-		if err := r.NetPol.Apply(ctx, crew, crew.Namespace, nil); err != nil {
-			return err
-		}
-	}
-	r.deleteClusterRBAC(ctx, d)
-	return nil
-}
-
-// deleteOwned deletes the object when the owner controls it. A missing object, a missing kind
-// (no Gateway API) and an object someone else controls are all fine.
-func (r doorReconciler) deleteOwned(ctx context.Context, obj client.Object, key types.NamespacedName, owner client.Object) error {
-	if err := r.Get(ctx, key, obj); err != nil {
-		if errors.IsNotFound(err) || meta.IsNoMatchError(err) {
-			return nil
-		}
-		return err
-	}
-	if !metav1.IsControlledBy(obj, owner) {
-		return nil
-	}
-	if err := r.Delete(ctx, obj); err != nil && !errors.IsNotFound(err) {
-		return err
-	}
-	return nil
-}
-
 // annotationDoorCrews carries a fingerprint of the crews a Moot's door serves on its pod template. The door's NATS user
 // holds a grant for each of those crews and a connection keeps the grants it connected with, so a changed crew list
 // rolls the pod: it then connects with the credential minted for the new list.
 const annotationDoorCrews = "kubemoot.ai/door-crews"
 
-// annotateDoorCrews sets the fingerprint on a Moot door's pod template. A crew's own door serves one crew and needs none.
+// annotateDoorCrews sets the fingerprint on the door's pod template.
 func (r doorReconciler) annotateDoorCrews(ctx context.Context, d door, dep *appsv1.Deployment) error {
-	if d.moot == nil {
-		return nil
-	}
 	var crews kubemootv1alpha1.CrewList
 	if err := r.List(ctx, &crews, client.InNamespace(d.namespace)); err != nil {
 		return err

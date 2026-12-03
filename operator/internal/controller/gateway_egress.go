@@ -190,7 +190,7 @@ func (s *NetPolicySync) callerCredentialDests(ctx context.Context, gateway *kube
 	var dests []netpol.Dest
 	var invalid []string
 	if holder != nil {
-		dests = append(dests, netpol.DiscussionGatewayLeaseDest(holder.netpolCrew()))
+		dests = append(dests, netpol.DiscussionGatewayLeaseDest())
 	}
 	for i := range servers {
 		if !takesPersonsToken(&servers[i]) {

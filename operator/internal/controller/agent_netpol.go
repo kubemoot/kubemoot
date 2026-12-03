@@ -90,6 +90,9 @@ func (r *AgentReconciler) agentEgressDefaults(ctx context.Context, agent *kubemo
 			PodLabels: map[string]string{labelComponent: componentMCPGateway},
 		})
 	}
+	if r.MemoryStore.of(agent.Namespace) != nil {
+		dests = append(dests, netpol.MootStoreDest(MootStorePort))
+	}
 	return dests, unresolved, nil
 }
 

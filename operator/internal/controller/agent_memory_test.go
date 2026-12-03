@@ -82,7 +82,7 @@ const (
 func memoryEnv(t *testing.T, ep StoreEndpoint, namespace string) map[string]string {
 	t.Helper()
 	scheme := agentReconcileScheme(t)
-	r := &AgentReconciler{Client: fake.NewClientBuilder().WithScheme(scheme).Build(), Scheme: scheme, MemoryStore: ep}
+	r := &AgentReconciler{Client: fake.NewClientBuilder().WithScheme(scheme).Build(), Scheme: scheme, MemoryStore: fixedStore(ep)}
 	out := map[string]string{}
 	for _, e := range r.memoryEnvVars(context.Background(), namespace) {
 		out[e.Name] = e.Value
@@ -103,18 +103,13 @@ func TestAnAgentOfTheMootsNamespaceIsToldWhereTheStoreIs(t *testing.T) {
 	}
 }
 
-func TestAnAgentWithNoStoreForItsNamespaceGetsNoAddress(t *testing.T) {
-	for name, ep := range map[string]StoreEndpoint{
-		"no store":                nil,
-		"a store of another Moot": fakeEndpoint{otherMootNS, storeURL},
-	} {
-		env := memoryEnv(t, ep, storeNS)
-		if _, ok := env["KUBEMOOT_MEMORY_STORE_URL"]; ok {
-			t.Errorf("%s: the agent is given a store address: %v", name, env)
-		}
-		if env["KUBEMOOT_MEMORY_ENABLED"] != valueTrue {
-			t.Errorf("%s: env = %v", name, env)
-		}
+func TestAnAgentOfAnInstallWithNoStoreGetsNoAddress(t *testing.T) {
+	env := memoryEnv(t, nil, storeNS)
+	if _, ok := env["KUBEMOOT_MEMORY_STORE_URL"]; ok {
+		t.Errorf("the agent is given a store address: %v", env)
+	}
+	if env["KUBEMOOT_MEMORY_ENABLED"] != valueTrue {
+		t.Errorf("env = %v", env)
 	}
 }
 
@@ -122,7 +117,7 @@ func deploymentOf(t *testing.T, ep StoreEndpoint, namespace string) corev1.PodSp
 	t.Helper()
 	scheme := agentReconcileScheme(t)
 	r := &AgentReconciler{Client: fake.NewClientBuilder().WithScheme(scheme).Build(), Scheme: scheme,
-		ConfigCache: NewConfigCache(), MemoryStore: ep}
+		ConfigCache: NewConfigCache(), MemoryStore: fixedStore(ep)}
 	agent := &kubemootv1alpha1.Agent{ObjectMeta: metav1.ObjectMeta{Name: "a1", Namespace: namespace, Labels: map[string]string{labelCrew: testCrewA}}}
 	return r.buildDeployment(context.Background(), agent, nil, nil, "cm", "hash").Spec.Template.Spec
 }
@@ -158,20 +153,18 @@ func TestTheStoreTokenIsMountedReadOnlyWhereTheRuntimeReadsIt(t *testing.T) {
 	}
 }
 
-func TestAnAgentPodGetsNoStoreTokenWhenTheStoreDoesNotServeItsNamespace(t *testing.T) {
-	for name, ep := range map[string]StoreEndpoint{"no endpoint": nil, "another Moot": fakeEndpoint{otherMootNS, storeURL}} {
-		if tokenVolume(deploymentOf(t, ep, storeNS)) != nil {
-			t.Errorf("%s: the agent pod has the token volume", name)
-		}
+func TestAnAgentPodGetsNoStoreTokenWithoutAStore(t *testing.T) {
+	if tokenVolume(deploymentOf(t, nil, storeNS)) != nil {
+		t.Error("the agent pod has the token volume")
 	}
 }
 
 func TestTheMootsDoorGetsTheStoreAddressAndToken(t *testing.T) {
 	moot := crewWithIdentity(true, nil)
 	moot.Namespace = storeNS
-	r := &MootReconciler{ConfigCache: NewConfigCache(), MemoryStore: fakeEndpoint{storeNS, storeURL}}
+	r := &MootReconciler{ConfigCache: NewConfigCache(), MemoryStore: fixedStore[StoreEndpoint](fakeEndpoint{storeNS, storeURL})}
 	spec := r.doors().buildDeployment(mootDoor(moot)).Spec.Template.Spec
-	applyMootStore(&spec, mootDoor(moot), r.MemoryStore)
+	applyMootStore(&spec, r.MemoryStore.of(storeNS))
 	env := map[string]string{}
 	for _, e := range spec.Containers[0].Env {
 		env[e.Name] = e.Value
@@ -187,11 +180,10 @@ func TestTheMootsDoorGetsTheStoreAddressAndToken(t *testing.T) {
 		t.Error("the door has no token volume")
 	}
 	bare := r.doors().buildDeployment(mootDoor(moot)).Spec.Template.Spec
-	applyMootStore(&bare, mootDoor(moot), fakeEndpoint{otherMootNS, storeURL})
-	applyMootStore(&bare, mootDoor(moot), nil)
+	applyMootStore(&bare, nil)
 	for _, e := range bare.Containers[0].Env {
 		if e.Name == mootstore.EnvURL {
-			t.Error("a store of another Moot, or none, reached the door")
+			t.Error("no store reached the door")
 		}
 	}
 }

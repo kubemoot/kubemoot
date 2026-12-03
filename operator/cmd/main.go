@@ -147,6 +147,7 @@ func mustAddRunnables(
 		Client:        mgr.GetClient(),
 		Pool:          pool,
 		Memory:        mootStore[controller.MemoryExporter](),
+		Edit:          mootStore[controller.MemoryEditor](),
 		Conversations: pool,
 		Owners:        pool,
 		// The report service is reachable by any pod; every endpoint checks the
@@ -593,6 +594,7 @@ func runOperator() {
 			AskerPolicyHosts:   askerPolicyHosts(),
 			Bus:                busStates,
 			MemoryStore:        mootStore[controller.StoreEndpoint](),
+			Store:              mootStoreConfig(),
 		}).SetupWithManager},
 		{"Bus", (&controller.BusReconciler{
 			Client: mgr.GetClient(), Bus: busManager, Pool: natsPool, States: busStates,
@@ -607,11 +609,8 @@ func runOperator() {
 		}).SetupWithManager},
 		{"Crew", (&controller.CrewReconciler{
 			Client: mgr.GetClient(), Scheme: mgr.GetScheme(), ConfigCache: configCache, NATS: natsPool,
-			Recorder: mgr.GetEventRecorder("crew-controller"), NetPol: netPol, GatewayTLS: gatewayTLS,
-			RegisteredAccounts: controller.RegisteredAccountsFromEnv(os.Getenv),
-			AccountBrokerURL:   os.Getenv(controller.AccountBrokerURLEnv),
-			AskerPolicyHosts:   askerPolicyHosts(),
-			MemoryStore:        mootStore[controller.CrewRetirement](),
+			Recorder: mgr.GetEventRecorder("crew-controller"), NetPol: netPol,
+			MemoryStore: mootStore[controller.CrewRetirement](),
 		}).SetupWithManager},
 		{"MCPCatalog", (&controller.MCPCatalogReconciler{
 			Client: mgr.GetClient(), Scheme: mgr.GetScheme(),
@@ -714,15 +713,32 @@ func driftWatch(c ctrlclient.Reader, publisher *kubemootnats.Publisher) controll
 	return controller.NATSDriftWatch{Client: c, KV: publisher, Crew: crew, Now: time.Now}
 }
 
-// mootStore is the Moot store client the environment describes, as the part of the operator T takes
-// it. It is the zero value of T (nil), not a client that fails, when the install runs no store: a nil
-// *Client put in an interface is not nil, so the guard lives here once.
-func mootStore[T any]() T {
-	var none T
-	if c := mootstore.FromEnv(os.Getenv); c != nil {
-		if t, ok := any(c).(T); ok {
-			return t
-		}
+// mootStore finds the Moot store of a namespace as the part of the operator T takes it. Every Moot has a
+// store of its own in its namespace, so the address follows from the namespace and the operator presents
+// its projected token to each.
+func mootStore[T any]() controller.StoreOf[T] {
+	if os.Getenv(controller.EnvMootStoreImage) == "" {
+		return nil // an install that names no store image runs none: nothing is wired to an address that is not there
 	}
-	return none
+	tokenFile := os.Getenv(mootstore.EnvTokenFile)
+	if tokenFile == "" {
+		tokenFile = mootstore.DefaultTokenFile
+	}
+	return func(namespace string) T {
+		c := mootstore.New(controller.MootStoreURL(namespace), namespace, tokenFile)
+		t, _ := any(c).(T)
+		return t
+	}
+}
+
+// mootStoreConfig reads what every Moot's store is built from. An install with no store image runs no
+// store, and a setting that cannot be read stops the operator at start: a store built from a half-read
+// setting would run with the wrong rules.
+func mootStoreConfig() *controller.MootStoreConfig {
+	cfg, err := controller.MootStoreConfigFromEnv(os.Getenv)
+	if err != nil {
+		setupLog.Error(err, "unable to read the Moot store settings")
+		os.Exit(1)
+	}
+	return cfg
 }

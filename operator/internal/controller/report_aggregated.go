@@ -16,6 +16,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strings"
 	"time"
 
 	authorizationv1 "k8s.io/api/authorization/v1"
@@ -49,6 +50,11 @@ var aggregatedPaths = map[string]string{
 	"GET /memory-export/{namespace}/{crew}":       "/namespaces/{namespace}/crews/{crew}/memory-export",
 	"GET /conversation-export/{namespace}/{crew}": "/namespaces/{namespace}/crews/{crew}/conversation-export",
 	"GET /report/{namespace}/{name}":              "/namespaces/{namespace}/crewfitnesssuites/{name}/report",
+	// Editing memory: a fact by topic and key, or a whole scope. The API server's RBAC sees the
+	// subresource crews/memory with the verbs update (PUT) and delete.
+	"PUT /memory/{namespace}/{crew}/facts/{topic}/{key}":    "/namespaces/{namespace}/crews/{crew}/memory/{topic}/{key}",
+	"DELETE /memory/{namespace}/{crew}/facts/{topic}/{key}": "/namespaces/{namespace}/crews/{crew}/memory/{topic}/{key}",
+	"DELETE /memory/{namespace}/{crew}":                     "/namespaces/{namespace}/crews/{crew}/memory",
 }
 
 // errNoForwardedCaller answers a request the API server did not forward a caller on.
@@ -64,6 +70,7 @@ func reportsDiscovery() *metav1.APIResourceList {
 		APIResources: []metav1.APIResource{
 			{Name: "crews/memory-export", Namespaced: true, Kind: "MemoryExport", Verbs: get},
 			{Name: "crews/conversation-export", Namespaced: true, Kind: "ConversationExport", Verbs: get},
+			{Name: "crews/memory", Namespaced: true, Kind: "MemoryEdit", Verbs: metav1.Verbs{"update", "delete"}},
 			{Name: "crewfitnesssuites/report", Namespaced: true, Kind: "FitnessReport", Verbs: get},
 			{Name: "componentstatuses", Namespaced: false, Kind: "ComponentStatusList", Verbs: get},
 		},
@@ -104,7 +111,8 @@ func (a *AggregatedReportServer) Handler() http.Handler {
 		}
 		// A subscriber has no Kubernetes identity for the API server to forward, so only
 		// Kubernetes callers reach these routes.
-		mux.HandleFunc("GET "+aggregatedBase+path, a.Reports.gateWith(a.check, rt.access, false, rt.handler))
+		method, _, _ := strings.Cut(rt.pattern, " ")
+		mux.HandleFunc(method+" "+aggregatedBase+path, a.Reports.gateWith(a.check, rt.access, false, rt.handler))
 	}
 	return mux
 }

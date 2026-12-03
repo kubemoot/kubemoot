@@ -85,7 +85,8 @@ func (s *ReportServer) serveMemoryExport(w http.ResponseWriter, r *http.Request)
 		http.Error(w, "scope is crew or moot; a person's memory is exported through the door", http.StatusBadRequest)
 		return
 	}
-	if s.Memory == nil || s.Memory.Namespace() != scope.Namespace {
+	store := s.Memory.of(scope.Namespace)
+	if store == nil {
 		http.Error(w, "crew memory export is not available", http.StatusServiceUnavailable)
 		return
 	}
@@ -93,7 +94,7 @@ func (s *ReportServer) serveMemoryExport(w http.ResponseWriter, r *http.Request)
 	if kind == mootstore.ScopeMoot {
 		ref, exportScope = "", crewscope.Scope{Namespace: scope.Namespace}
 	}
-	facts, err := s.Memory.Export(r.Context(), kind, ref)
+	facts, err := store.Export(r.Context(), kind, ref)
 	if err != nil {
 		failExport(w, scope, err, "crew memory is not reachable", http.StatusBadGateway)
 		return

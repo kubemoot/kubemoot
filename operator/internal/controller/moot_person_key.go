@@ -23,7 +23,6 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 
-	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
 	"github.com/kubemoot/kubemoot/operator/pkg/identity"
 )
 
@@ -35,28 +34,18 @@ const (
 	personKeyPublic     = "public.pem"
 	personKeyVolume     = "person-key"
 	personKeyMountDir   = "/etc/kubemoot/person-key"
-	// personKeyConfigMapPrefix names, in the operator's namespace, the ConfigMap that publishes a
-	// Moot's public key to its store: the prefix and the Moot's namespace.
-	personKeyConfigMapPrefix = "kubemoot-person-key-"
 )
 
-// PersonKeyConfigMapName is the ConfigMap, in the operator's namespace, that holds the public half
-// of the person assertion key of the Moot in namespace. The Moot's store mounts it.
-func PersonKeyConfigMapName(namespace string) string { return personKeyConfigMapPrefix + namespace }
-
 // reconcilePersonKey makes the Moot's person assertion key and publishes its public half. The
-// private half stays in the Secret the door mounts; the public half goes to a ConfigMap in the
-// operator's namespace, where the Moot's store reads it. An existing key is kept, so a door that
+// private half stays in the Secret the door mounts; the public half goes to a ConfigMap in the Moot's
+// namespace, which the Moot's store mounts. An existing key is kept, so a door that
 // is running keeps signing what the store keeps accepting; one that cannot be read is replaced.
 func (r doorReconciler) reconcilePersonKey(ctx context.Context, d door) error {
-	if !d.isMoot() {
-		return nil
-	}
 	public, err := r.ensurePersonKeySecret(ctx, d)
 	if err != nil {
 		return fmt.Errorf("person assertion key: %w", err)
 	}
-	return r.publishPersonKey(ctx, d.namespace, public)
+	return r.publishPersonKey(ctx, d, public)
 }
 
 func (r doorReconciler) ensurePersonKeySecret(ctx context.Context, d door) (string, error) {
@@ -79,36 +68,20 @@ func (r doorReconciler) ensurePersonKeySecret(ctx context.Context, d door) (stri
 	return public, err
 }
 
-func (r doorReconciler) publishPersonKey(ctx context.Context, namespace, public string) error {
-	cm := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{
-		Name: PersonKeyConfigMapName(namespace), Namespace: operatorNamespace()}}
+func (r doorReconciler) publishPersonKey(ctx context.Context, d door, public string) error {
+	cm := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: storePersonKeyMap, Namespace: d.namespace}}
 	_, err := controllerutil.CreateOrUpdate(ctx, r.Client, cm, func() error {
-		cm.Labels = map[string]string{labelPersonKeyOf: namespace}
+		cm.Labels = storeLabels()
 		cm.Data = map[string]string{personKeyPublic: public}
-		return nil
+		return controllerutil.SetControllerReference(d.owner, cm, r.Scheme)
 	})
 	return err
 }
 
-// labelPersonKeyOf marks a published person key with the namespace of the Moot it belongs to.
-const labelPersonKeyOf = "kubemoot.ai/person-key-of"
-
-// removePersonKey removes the published public key of a deleted Moot. The private half goes with
-// the Moot, which owns its Secret; the ConfigMap lives in another namespace and has no owner.
-func (r doorReconciler) removePersonKey(ctx context.Context, moot *kubemootv1alpha1.Moot) error {
-	cm := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{
-		Name: PersonKeyConfigMapName(moot.Namespace), Namespace: operatorNamespace()}}
-	if err := r.Delete(ctx, cm); err != nil && !errors.IsNotFound(err) {
-		return err
-	}
-	return nil
-}
-
 // applyPersonKey mounts the Moot's private person key into its door and tells the door where it
-// is, so the door signs, for each question a person asks, who the turn is for. A crew's own door
-// has no Moot and no key, and signs nothing.
-func applyPersonKey(spec *corev1.PodSpec, d door) {
-	if !d.isMoot() || len(spec.Containers) == 0 {
+// is, so the door signs, for each question a person asks, who the turn is for.
+func applyPersonKey(spec *corev1.PodSpec) {
+	if len(spec.Containers) == 0 {
 		return
 	}
 	spec.Volumes = append(spec.Volumes, corev1.Volume{Name: personKeyVolume, VolumeSource: corev1.VolumeSource{
@@ -130,9 +103,6 @@ const personKeyAnnotation = "kubemoot.ai/person-key-fingerprint"
 
 // annotatePersonKey stamps the door's pod template with the fingerprint of the Moot's key.
 func (r doorReconciler) annotatePersonKey(ctx context.Context, d door, dep *appsv1.Deployment) error {
-	if !d.isMoot() {
-		return nil
-	}
 	secret := &corev1.Secret{}
 	err := r.Get(ctx, types.NamespacedName{Namespace: d.namespace, Name: personKeySecretName}, secret)
 	if errors.IsNotFound(err) {

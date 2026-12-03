@@ -55,3 +55,18 @@ func TestDriftWatch(t *testing.T) {
 		t.Errorf("crew watch: %+v", w)
 	}
 }
+
+func TestAnInstallThatNamesNoStoreImageWiresNoStore(t *testing.T) {
+	t.Setenv(controller.EnvMootStoreImage, "")
+	if mootStore[controller.StoreEndpoint]() != nil || mootStore[controller.CrewRetirement]() != nil {
+		t.Fatal("a store address was wired though no store runs")
+	}
+	t.Setenv(controller.EnvMootStoreImage, "moot-store:1")
+	finder := mootStore[controller.StoreEndpoint]()
+	if finder == nil {
+		t.Fatal("no stores are found though an image is named")
+	}
+	if got := finder("team-a"); got == nil || got.URL() != "http://moot-store.team-a.svc:8080" || got.Namespace() != "team-a" {
+		t.Fatalf("the store of team-a: %v", got)
+	}
+}

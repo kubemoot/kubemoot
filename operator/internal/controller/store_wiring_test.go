@@ -15,7 +15,6 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 
-	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
 	"github.com/kubemoot/kubemoot/operator/pkg/mootstore"
 )
 
@@ -24,16 +23,19 @@ const (
 	wiringURL = "http://store"
 )
 
-func TestStoreServesOnlyTheNamespaceItServes(t *testing.T) {
-	ep := fakeEndpoint{wiringNS, wiringURL}
-	if !storeServes(ep, wiringNS) {
-		t.Error("the store serves its own namespace")
+func TestAStoreOfNoneFindsNone(t *testing.T) {
+	var none StoreOf[StoreEndpoint]
+	if none.of(wiringNS) != nil {
+		t.Error("a nil StoreOf finds a store")
 	}
-	if storeServes(ep, otherMootNS) {
-		t.Error("a store serves one Moot, not another's namespace")
+	if got := fixedStore[StoreEndpoint](fakeEndpoint{wiringNS, wiringURL}).of(wiringNS); got == nil || got.URL() != wiringURL {
+		t.Errorf("fixedStore found %v", got)
 	}
-	if storeServes(nil, wiringNS) {
-		t.Error("no store serves nothing")
+}
+
+func TestMootStoreURLFollowsFromTheNamespace(t *testing.T) {
+	if got := MootStoreURL("team-a"); got != "http://moot-store.team-a.svc:8080" {
+		t.Errorf("URL = %s", got)
 	}
 }
 
@@ -48,24 +50,20 @@ func TestStoreTokenWiringMatchesTheFileTheClientsRead(t *testing.T) {
 	}
 }
 
-func TestApplyMootStoreWiresOnlyAMootsDoor(t *testing.T) {
+func TestApplyMootStoreWiresTheDoorOnlyWithAStore(t *testing.T) {
 	ep := fakeEndpoint{wiringNS, wiringURL}
-	moot := door{namespace: wiringNS, moot: &kubemootv1alpha1.Moot{}}
 	cases := map[string]struct {
-		d     door
 		ep    StoreEndpoint
 		spec  corev1.PodSpec
 		wired bool
 	}{
-		"a Moot's door":            {moot, ep, corev1.PodSpec{Containers: []corev1.Container{{}}}, true},
-		"a crew's own door":        {door{namespace: wiringNS, crew: &kubemootv1alpha1.Crew{}}, ep, corev1.PodSpec{Containers: []corev1.Container{{}}}, false},
-		"another namespace":        {door{namespace: otherMootNS, moot: &kubemootv1alpha1.Moot{}}, ep, corev1.PodSpec{Containers: []corev1.Container{{}}}, false},
-		"no endpoint":              {moot, nil, corev1.PodSpec{Containers: []corev1.Container{{}}}, false},
-		"a pod with no containers": {moot, ep, corev1.PodSpec{}, false},
+		"a store":                  {ep, corev1.PodSpec{Containers: []corev1.Container{{}}}, true},
+		"no endpoint":              {nil, corev1.PodSpec{Containers: []corev1.Container{{}}}, false},
+		"a pod with no containers": {ep, corev1.PodSpec{}, false},
 	}
 	for name, c := range cases {
 		spec := c.spec
-		applyMootStore(&spec, c.d, c.ep)
+		applyMootStore(&spec, c.ep)
 		if got := len(spec.Volumes) == 1; got != c.wired {
 			t.Errorf("%s: wired=%v, want %v", name, got, c.wired)
 		}

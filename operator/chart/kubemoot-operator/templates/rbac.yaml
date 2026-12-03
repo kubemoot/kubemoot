@@ -198,7 +198,6 @@ rules:
   - kubemoot.ai
   resources:
   - busaccesses
-  - moots
   verbs:
   - get
   - list
@@ -226,6 +225,17 @@ rules:
   verbs:
   - get
   - list
+  - watch
+- apiGroups:
+  - kubemoot.ai
+  resources:
+  - moots
+  verbs:
+  - create
+  - get
+  - list
+  - patch
+  - update
   - watch
 - apiGroups:
   - networking.k8s.io

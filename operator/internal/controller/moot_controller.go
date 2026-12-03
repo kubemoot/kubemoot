@@ -12,6 +12,8 @@ package controller
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"sort"
 
 	appsv1 "k8s.io/api/apps/v1"
@@ -37,6 +39,9 @@ import (
 	"github.com/kubemoot/kubemoot/operator/pkg/identity"
 )
 
+// reasonDeletionHeld is the Ready reason of a Moot whose deletion waits for its Crews.
+const reasonDeletionHeld = "DeletionHeld"
+
 const mootFinalizer = "kubemoot.ai/moot-finalizer"
 
 // mootNotYetWiredMessage is what a condition says while nothing acts on its section.
@@ -51,9 +56,9 @@ var mootConditionTypes = []string{
 }
 
 // MootReconciler runs the Moot's door, the one discussion gateway that serves every Crew of the
-// namespace, and reports the Moot's status: the Crews, a condition for each section of the Moot
-// and the door's address. A namespace with no Moot runs on the built-in defaults, each Crew with
-// a gateway of its own.
+// namespace, and the Moot's store, and reports the Moot's status: the Crews, a condition for each
+// section of the Moot and the door's address. Every namespace with a Crew has a Moot (the Crew
+// reconciler makes the default one), so no Crew runs a gateway of its own.
 type MootReconciler struct {
 	client.Client
 	Scheme *runtime.Scheme
@@ -77,13 +82,17 @@ type MootReconciler struct {
 	Bus *BusStates
 	// MemoryStore is the Moot store, which the Moot's door is given the address of and a token to
 	// call. Nil gives the door none.
-	MemoryStore StoreEndpoint
+	MemoryStore StoreOf[StoreEndpoint]
+	// Store is what every Moot's store is built from. Nil runs no store (a status-only test).
+	Store *MootStoreConfig
 }
 
-// +kubebuilder:rbac:groups=kubemoot.ai,resources=moots,verbs=get;list;watch;update;patch
+// +kubebuilder:rbac:groups=kubemoot.ai,resources=moots,verbs=get;list;watch;create;update;patch
 // +kubebuilder:rbac:groups=kubemoot.ai,resources=moots/status,verbs=get;update;patch
 // +kubebuilder:rbac:groups=kubemoot.ai,resources=moots/finalizers,verbs=update
 // +kubebuilder:rbac:groups=kubemoot.ai,resources=crews,verbs=get;list;watch
+// +kubebuilder:rbac:groups=kubemoot.ai,resources=agents,verbs=get;list;watch
+// +kubebuilder:rbac:groups=core,resources=configmaps,verbs=get;list;watch;create;update;patch;delete
 
 // Reconcile brings a Moot's status up to date.
 func (r *MootReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
@@ -114,23 +123,65 @@ func (r *MootReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.
 // them (a status-only test) it reports the Moot and builds no door.
 func (r *MootReconciler) runsDoor() bool { return r.ConfigCache != nil }
 
-// finalize is the cleanup hook of a deleted Moot. There is nothing to clean up yet: the store
-// is not wired, and retainOnDelete (default true) keeps whatever it will hold. The store piece
-// acts here, before the finalizer is removed. Deleting a Moot never waits for its Crews, so a
-// namespace being deleted always converges.
+// finalize is the cleanup hook of a deleted Moot. It holds the deletion while the namespace has
+// Crews, as the default namespace cannot be deleted while it serves workloads: the door and the store
+// keep serving the Crews, and a retiring Crew promotes its facts through the store. A Crew going
+// wakes the Moot again. A namespace being deleted converges, since its Crews go with it. Then the door
+// and the store are taken down; retainOnDelete (default true) keeps the Moot's data and its hash key.
 func (r *MootReconciler) finalize(ctx context.Context, moot *kubemootv1alpha1.Moot) error {
 	if !controllerutil.ContainsFinalizer(moot, mootFinalizer) {
 		return nil
+	}
+	crews, err := r.listAllCrews(ctx, moot.Namespace)
+	if err != nil {
+		return err
+	}
+	if len(crews) > 0 {
+		return r.holdDeletion(ctx, moot, crews)
+	}
+	if r.runsStore() {
+		if err := r.removeStore(ctx, moot); err != nil {
+			return err
+		}
 	}
 	if r.runsDoor() {
 		// The door's cluster-scoped RBAC has no owner to collect it. Its namespaced objects go with
 		// the Moot, and the crews take their own gateways back when they see the Moot is gone.
 		r.removeDoorRBAC(ctx, moot)
-		if err := r.doors().removePersonKey(ctx, moot); err != nil {
+	}
+	return client.IgnoreNotFound(removeFinalizer(ctx, r.Client, moot, mootFinalizer))
+}
+
+// runsStore reports whether the reconciler is wired with the install's store settings.
+func (r *MootReconciler) runsStore() bool { return r.Store != nil && r.ConfigCache != nil }
+
+// listAllCrews lists the Crews of a namespace, those being deleted included.
+func (r *MootReconciler) listAllCrews(ctx context.Context, namespace string) ([]kubemootv1alpha1.Crew, error) {
+	list := &kubemootv1alpha1.CrewList{}
+	if err := r.List(ctx, list, client.InNamespace(namespace)); err != nil {
+		return nil, err
+	}
+	return list.Items, nil
+}
+
+// holdDeletion keeps a Moot that is being deleted running while its namespace has Crews, and says so on
+// the Ready condition. The Crew watch wakes the reconciler when the last Crew goes.
+func (r *MootReconciler) holdDeletion(ctx context.Context, moot *kubemootv1alpha1.Moot, crews []kubemootv1alpha1.Crew) error {
+	base := moot.DeepCopy()
+	if r.runsDoor() {
+		if err := r.reconcileDoor(ctx, moot); err != nil {
 			return err
 		}
 	}
-	return client.IgnoreNotFound(removeFinalizer(ctx, r.Client, moot, mootFinalizer))
+	// The door's own Ready is replaced: while the deletion is held, that is what the Moot has to say.
+	setMootCondition(moot, kubemootv1alpha1.MootConditionReady, metav1.ConditionFalse, reasonDeletionHeld,
+		fmt.Sprintf("Deletion waits for the namespace's %d crew(s): delete them first.", len(crews)))
+	if r.runsStore() {
+		if err := r.reconcileStore(ctx, moot); err != nil {
+			return err
+		}
+	}
+	return r.patchStatus(ctx, moot, base)
 }
 
 // updateStatus writes the observed generation, the namespace's Crews and the conditions, and
@@ -143,16 +194,19 @@ func (r *MootReconciler) updateStatus(ctx context.Context, moot *kubemootv1alpha
 	base := moot.DeepCopy()
 	moot.Status.ObservedGeneration = moot.Generation
 	moot.Status.Crews = crews
-	setMootConditions(moot, r.runsDoor())
+	setMootConditions(moot, r.runsDoor(), r.runsStore())
 	r.reportBus(moot)
-	var doorErr error
+	var doorErr, storeErr error
 	if r.runsDoor() {
 		doorErr = r.reconcileDoor(ctx, moot)
+	}
+	if r.runsStore() {
+		storeErr = r.reconcileStore(ctx, moot)
 	}
 	if err := r.patchStatus(ctx, moot, base); err != nil {
 		return err
 	}
-	return doorErr
+	return errors.Join(doorErr, storeErr)
 }
 
 // patchStatus writes the status when it differs from what was stored.
@@ -186,9 +240,12 @@ func (r *MootReconciler) listCrews(ctx context.Context, namespace string) ([]kub
 // setMootConditions sets every condition Unknown with reason NotYetWired, except the ones the door
 // sets (Ready and Authentication) when it runs. A section's piece replaces its entry here when it
 // lands.
-func setMootConditions(moot *kubemootv1alpha1.Moot, doorRuns bool) {
+func setMootConditions(moot *kubemootv1alpha1.Moot, doorRuns, storeRuns bool) {
 	for _, t := range mootConditionTypes {
 		if doorRuns && (t == kubemootv1alpha1.MootConditionReady || t == kubemootv1alpha1.MootConditionAuthentication) {
+			continue
+		}
+		if storeRuns && t == kubemootv1alpha1.MootConditionStore {
 			continue
 		}
 		meta.SetStatusCondition(&moot.Status.Conditions, metav1.Condition{
@@ -254,6 +311,9 @@ func (r *MootReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Owns(&corev1.ServiceAccount{}).
 		Owns(&corev1.Secret{}, builder.WithPredicates(labelledInstallCALeaf())).
 		Owns(&networkingv1.NetworkPolicy{}).
+		Owns(&corev1.ConfigMap{}).
+		Watches(&kubemootv1alpha1.Agent{}, handler.EnqueueRequestsFromMapFunc(mootForCrew),
+			builder.WithPredicates(predicate.GenerationChangedPredicate{})).
 		Watches(&kubemootv1alpha1.Crew{}, handler.EnqueueRequestsFromMapFunc(mootForCrew),
 			builder.WithPredicates(crewListChanged)).
 		Watches(&kubemootv1alpha1.MCPServer{}, enqueueMootOfNamespace()).

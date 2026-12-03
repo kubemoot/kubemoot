@@ -35,8 +35,8 @@ func TestAnMCPServerNamesItsProfileAndCrew(t *testing.T) {
 		"a named profile":           {map[string]string{AnnotationNATSConnection: mesh.ComponentScheduling, AnnotationNATSCrew: busAlpha}, mesh.ComponentScheduling, true},
 		busNoCrew:                   {map[string]string{AnnotationNATSConnection: valueTrue}, mesh.ComponentWorkspace, false},
 		"an unknown profile":        {map[string]string{AnnotationNATSConnection: "everything", AnnotationNATSCrew: busAlpha}, "everything", false},
-		"a profile no MCP server may take": {map[string]string{AnnotationNATSConnection: mesh.ComponentGateway, AnnotationNATSCrew: busAlpha},
-			mesh.ComponentGateway, false},
+		"a profile no MCP server may take": {map[string]string{AnnotationNATSConnection: mesh.ComponentFitness, AnnotationNATSCrew: busAlpha},
+			mesh.ComponentFitness, false},
 		busNone: {nil, "", false},
 	} {
 		p, crew, ok := natsAccessOf(mcpServerWith(tc.a))
@@ -83,7 +83,7 @@ func TestTheMootReportsTheBusAccount(t *testing.T) {
 	states := NewBusStates()
 	r := &MootReconciler{Bus: states}
 	moot := &kubemootv1alpha1.Moot{ObjectMeta: metav1.ObjectMeta{Name: kubemootv1alpha1.MootName, Namespace: busTeam}}
-	setMootConditions(moot, false)
+	setMootConditions(moot, false, false)
 	r.reportBus(moot)
 	if c := meta.FindStatusCondition(moot.Status.Conditions, kubemootv1alpha1.MootConditionBus); c.Reason != kubemootv1alpha1.MootReasonNotYetWired {
 		t.Errorf("before the account is seen the condition stays %+v", c)
@@ -130,8 +130,8 @@ func TestComponentUsersNameTheirOwnCrewAndOwnInbox(t *testing.T) {
 	if u.Name != "nats.a.alpha.scout.sidecar" || u.Account != busTeam || u.Spec.Name != "team/alpha/scout/sidecar" {
 		t.Errorf("%+v", u)
 	}
-	g := CrewComponentUser(busTeam, busAlpha, mesh.ComponentGateway, nil)
-	if g.Name != "nats.c.alpha.gateway" || len(g.Spec.Permissions.Publish) == 0 {
+	g := CrewComponentUser(busTeam, busAlpha, mesh.ComponentFitness, nil)
+	if g.Name != "nats.c.alpha.fitness" || len(g.Spec.Permissions.Publish) == 0 {
 		t.Errorf("%+v", g)
 	}
 	c := ClusterComponentUser(busOpNS, mesh.ClusterPlacement)

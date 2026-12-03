@@ -23,7 +23,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	corev1 "k8s.io/api/core/v1"
-	rbacv1 "k8s.io/api/rbac/v1"
 	"k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
@@ -31,6 +30,11 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	aiv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
+)
+
+const (
+	everyCrewFirst  = "first"
+	everyCrewSecond = "second"
 )
 
 var _ = Describe("Crew Controller", func() {
@@ -84,87 +88,52 @@ var _ = Describe("Crew Controller", func() {
 		})
 	})
 
+	Context("Every crew has a Moot", func() {
+		It("makes the namespace's Moot with secure defaults, and the crew's agents their own ServiceAccount", func() {
+			const ns = "every-crew-moot"
+			Expect(k8sClient.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: ns}})).To(Succeed())
+			crew := &aiv1alpha1.Crew{ObjectMeta: metav1.ObjectMeta{Name: everyCrewFirst, Namespace: ns}, Spec: aiv1alpha1.CrewSpec{Description: "a crew"}}
+			Expect(k8sClient.Create(ctx, crew)).To(Succeed())
+			reconciler := newReconciler()
+			key := types.NamespacedName{Name: everyCrewFirst, Namespace: ns}
+			for i := 0; i < 2; i++ {
+				_, err := reconciler.Reconcile(ctx, reconcile.Request{NamespacedName: key})
+				Expect(err).NotTo(HaveOccurred())
+			}
+
+			moot := &aiv1alpha1.Moot{}
+			Expect(k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: aiv1alpha1.MootName}, moot)).To(Succeed())
+			Expect(moot.Labels).To(HaveKeyWithValue(labelMadeBy, madeByOperatorValue))
+			Expect(*moot.Spec.Door.Access.AllowAnonymous).To(BeFalse())
+			Expect(moot.Spec.Memory.PersonScope.Enabled).To(BeFalse())
+			Expect(k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: everyCrewFirst + "-agents"}, &corev1.ServiceAccount{})).To(Succeed())
+
+			got := &aiv1alpha1.Crew{}
+			Expect(k8sClient.Get(ctx, key, got)).To(Succeed())
+			Expect(got.Status.DiscussionEndpoint).To(ContainSubstring(mootDoorGatewayName))
+
+			// A second crew lands in the same Moot, and the Moot is not made again.
+			second := &aiv1alpha1.Crew{ObjectMeta: metav1.ObjectMeta{Name: everyCrewSecond, Namespace: ns}, Spec: aiv1alpha1.CrewSpec{Description: "the other"}}
+			Expect(k8sClient.Create(ctx, second)).To(Succeed())
+			for i := 0; i < 2; i++ {
+				_, err := reconciler.Reconcile(ctx, reconcile.Request{NamespacedName: types.NamespacedName{Name: everyCrewSecond, Namespace: ns}})
+				Expect(err).NotTo(HaveOccurred())
+			}
+			again := &aiv1alpha1.Moot{}
+			Expect(k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: aiv1alpha1.MootName}, again)).To(Succeed())
+			Expect(again.UID).To(Equal(moot.UID))
+
+			for _, name := range []string{everyCrewFirst, everyCrewSecond} {
+				c := &aiv1alpha1.Crew{}
+				Expect(k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: name}, c)).To(Succeed())
+				c.Finalizers = nil
+				Expect(k8sClient.Update(ctx, c)).To(Succeed())
+				Expect(k8sClient.Delete(ctx, c)).To(Succeed())
+			}
+		})
+	})
+
 	Context("Deletion handling", func() {
-		It("should clean up ClusterRole and ClusterRoleBinding on deletion", func() {
-			crew := &aiv1alpha1.Crew{
-				ObjectMeta: metav1.ObjectMeta{
-					Name:      testCrewRBACTest,
-					Namespace: namespace,
-				},
-				Spec: aiv1alpha1.CrewSpec{
-					Description: "crew for RBAC cleanup test",
-				},
-			}
-			Expect(k8sClient.Create(ctx, crew)).To(Succeed())
-
-			reconciler := newReconciler()
-
-			// First reconcile adds finalizer
-			_, err := reconciler.Reconcile(ctx, reconcile.Request{
-				NamespacedName: types.NamespacedName{Name: testCrewRBACTest, Namespace: namespace},
-			})
-			Expect(err).NotTo(HaveOccurred())
-
-			// Create cluster-scoped RBAC resources that handleDeletion should clean up:
-			// the namespaced name and the unscoped legacy name it replaces.
-			rbacName := "crew-" + namespace + "-crew-rbac-test-discussion"
-			legacyName := "crew-crew-rbac-test-discussion"
-			for _, name := range []string{rbacName, legacyName} {
-				createGatewayClusterRBAC(ctx, name, "crew-rbac-test-discussion", namespace)
-			}
-
-			// Mark the crew for deletion
-			updated := &aiv1alpha1.Crew{}
-			Expect(k8sClient.Get(ctx, types.NamespacedName{Name: testCrewRBACTest, Namespace: namespace}, updated)).To(Succeed())
-			Expect(k8sClient.Delete(ctx, updated)).To(Succeed())
-
-			// Reconcile should handle the deletion
-			_, err = reconciler.Reconcile(ctx, reconcile.Request{
-				NamespacedName: types.NamespacedName{Name: testCrewRBACTest, Namespace: namespace},
-			})
-			Expect(err).NotTo(HaveOccurred())
-
-			// Verify ClusterRole was deleted
-			err = k8sClient.Get(ctx, types.NamespacedName{Name: rbacName}, &rbacv1.ClusterRole{})
-			Expect(errors.IsNotFound(err)).To(BeTrue(), "ClusterRole should be deleted")
-
-			// Verify ClusterRoleBinding was deleted
-			err = k8sClient.Get(ctx, types.NamespacedName{Name: rbacName}, &rbacv1.ClusterRoleBinding{})
-			Expect(errors.IsNotFound(err)).To(BeTrue(), "ClusterRoleBinding should be deleted")
-
-			// The legacy RBAC bound this crew's service account, so it goes too
-			err = k8sClient.Get(ctx, types.NamespacedName{Name: legacyName}, &rbacv1.ClusterRoleBinding{})
-			Expect(errors.IsNotFound(err)).To(BeTrue(), "legacy ClusterRoleBinding should be deleted")
-		})
-
-		It("should keep a legacy ClusterRoleBinding that binds another namespace's gateway", func() {
-			crew := &aiv1alpha1.Crew{
-				ObjectMeta: metav1.ObjectMeta{Name: "crew-rbac-foreign", Namespace: namespace},
-				Spec:       aiv1alpha1.CrewSpec{Description: "crew whose legacy name is taken elsewhere"},
-			}
-			Expect(k8sClient.Create(ctx, crew)).To(Succeed())
-			key := types.NamespacedName{Name: "crew-rbac-foreign", Namespace: namespace}
-			reconciler := newReconciler()
-			_, err := reconciler.Reconcile(ctx, reconcile.Request{NamespacedName: key})
-			Expect(err).NotTo(HaveOccurred())
-
-			legacyName := "crew-crew-rbac-foreign-discussion"
-			createGatewayClusterRBAC(ctx, legacyName, "crew-rbac-foreign-discussion", "some-other-namespace")
-
-			updated := &aiv1alpha1.Crew{}
-			Expect(k8sClient.Get(ctx, key, updated)).To(Succeed())
-			Expect(k8sClient.Delete(ctx, updated)).To(Succeed())
-			_, err = reconciler.Reconcile(ctx, reconcile.Request{NamespacedName: key})
-			Expect(err).NotTo(HaveOccurred())
-
-			Expect(k8sClient.Get(ctx, types.NamespacedName{Name: legacyName}, &rbacv1.ClusterRoleBinding{})).To(Succeed(),
-				"another namespace's legacy binding must survive")
-			Expect(k8sClient.Get(ctx, types.NamespacedName{Name: legacyName}, &rbacv1.ClusterRole{})).To(Succeed(),
-				"another namespace's legacy role must survive")
-			Expect(k8sClient.Delete(ctx, &rbacv1.ClusterRoleBinding{ObjectMeta: metav1.ObjectMeta{Name: legacyName}})).To(Succeed())
-			Expect(k8sClient.Delete(ctx, &rbacv1.ClusterRole{ObjectMeta: metav1.ObjectMeta{Name: legacyName}})).To(Succeed())
-		})
-
 		It("should NOT delete namespace when crew label is absent", func() {
 			// Create a crew in the default namespace (which is NOT labeled with kubemoot.ai/crew)
 			crew := &aiv1alpha1.Crew{
@@ -471,21 +440,3 @@ var _ = Describe("Crew Controller", func() {
 		})
 	})
 })
-
-// createGatewayClusterRBAC creates a discussion-gateway ClusterRole and a
-// ClusterRoleBinding of one name, binding the service account saName in saNamespace.
-func createGatewayClusterRBAC(ctx context.Context, name, saName, saNamespace string) {
-	cr := &rbacv1.ClusterRole{
-		ObjectMeta: metav1.ObjectMeta{Name: name},
-		Rules: []rbacv1.PolicyRule{
-			{APIGroups: []string{"kubemoot.ai"}, Resources: []string{"agents"}, Verbs: []string{"get"}},
-		},
-	}
-	Expect(k8sClient.Create(ctx, cr)).To(Succeed())
-	crb := &rbacv1.ClusterRoleBinding{
-		ObjectMeta: metav1.ObjectMeta{Name: name},
-		RoleRef:    rbacv1.RoleRef{APIGroup: "rbac.authorization.k8s.io", Kind: "ClusterRole", Name: name},
-		Subjects:   []rbacv1.Subject{{Kind: "ServiceAccount", Name: saName, Namespace: saNamespace}},
-	}
-	Expect(k8sClient.Create(ctx, crb)).To(Succeed())
-}

@@ -44,7 +44,7 @@ func routesWithReviews(authenticated, allowed bool) (*ReportServer, *authorizati
 	c, asked := reviewClient(authenticated, allowed)
 	return &ReportServer{
 		Client: fake.NewClientBuilder().WithScheme(scheme).Build(),
-		Memory: fakeOpener{facts: crewFacts(), ns: tenantNS},
+		Memory: fixedStore[MemoryExporter](fakeOpener{facts: crewFacts(), ns: tenantNS}),
 		Auth:   NewReviewAuthorizer(c),
 	}, asked
 }

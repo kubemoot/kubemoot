@@ -138,13 +138,16 @@ func TestNoAgentSideUserCreatesAnAsset(t *testing.T) {
 	}
 }
 
-// Only the gateway may publish the crew's request subject: that closes the forged thread start.
-func TestOnlyTheGatewayPublishesRequests(t *testing.T) {
+// Only the Moot's door may publish a crew's request subject: that closes the forged thread start. No
+// component of the crew itself holds it.
+func TestOnlyTheDoorPublishesRequests(t *testing.T) {
 	for _, c := range allComponents() {
-		holds := slices.Contains(identity("alpha").CrewPermissions(c).Publish, "kubemoot.request.team.alpha.q")
-		if holds != (c == mesh.ComponentGateway) {
-			t.Errorf("%s: request publish = %v", c, holds)
+		if slices.Contains(identity("alpha").CrewPermissions(c).Publish, "kubemoot.request.team.alpha.q") {
+			t.Errorf("%s may publish the crew's request subject", c)
 		}
+	}
+	if !slices.Contains(mesh.DoorPermissions(testNamespace, []string{"alpha"}).Publish, "kubemoot.request.team.alpha.q") {
+		t.Error("the Moot's door may not publish the crew's request subject")
 	}
 }
 
@@ -170,11 +173,6 @@ func TestEveryComponentHasAnInboxOfItsOwn(t *testing.T) {
 				t.Errorf("%s subscribes %q, not its own prefix %q", c, s, own)
 			}
 		}
-	}
-	// A crew-level component and an agent-level one cannot overlap: an agent name holds no underscore.
-	gateway, agentNamedGateway := id.InboxPrefix(mesh.ComponentGateway), mesh.Identity{Crew: "alpha", Agent: "gateway"}.InboxPrefix("agent")
-	if strings.HasPrefix(agentNamedGateway, gateway+".") {
-		t.Errorf("an agent named gateway reads the gateway's replies: %s under %s", agentNamedGateway, gateway)
 	}
 }
 

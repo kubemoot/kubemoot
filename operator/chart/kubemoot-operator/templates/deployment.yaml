@@ -198,14 +198,25 @@ spec:
               value: {{ join "," .clusterCIDRs | quote }}
             {{- end }}
             {{- end }}
-            {{- if .Values.mootStore.enabled }}
-            # The operator calls the Moot store for crews' memory: a crew that retires has its facts moved to the
-            # Moot's memory, a memory export reads it, and the agents and the door are given its address.
-            - name: MOOT_STORE_URL
-              value: http://{{ include "kubemoot-operator.fullname" . }}-moot-store.{{ .Release.Namespace }}.svc:8080
-            - name: MOOT_STORE_NAMESPACE
-              value: {{ .Values.mootStore.namespace | quote }}
-            {{- end }}
+            # Every Moot has a store of its own, made by the operator in the Moot's namespace from these
+            # settings. The operator calls each one for crews' memory (a crew that retires has its facts
+            # moved to the Moot's), and gives the agents and the door their store's address.
+            - name: KUBEMOOT_MOOT_STORE_IMAGE
+              value: {{ include "kubemoot-operator.image" (dict "root" . "image" .Values.mootStore.image) | quote }}
+            - name: KUBEMOOT_MOOT_STORE_REPLICAS
+              value: {{ .Values.mootStore.replicaCount | quote }}
+            - name: KUBEMOOT_MOOT_STORE_RESOURCES
+              value: {{ .Values.mootStore.resources | toJson | quote }}
+            - name: KUBEMOOT_MOOT_STORE_NODE_SELECTOR
+              value: {{ .Values.mootStore.nodeSelector | toJson | quote }}
+            - name: KUBEMOOT_MOOT_STORE_TOLERATIONS
+              value: {{ .Values.mootStore.tolerations | toJson | quote }}
+            - name: KUBEMOOT_MOOT_STORE_SETTINGS
+              value: {{ include "kubemoot-operator.mootStoreSettings" . | quote }}
+            - name: KUBEMOOT_OPERATOR_SERVICE_ACCOUNT
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.serviceAccountName
             {{- if .Values.gateway.enabled }}
             - name: GATEWAY_NAME
               value: {{ .Values.gateway.name | quote }}
@@ -235,11 +246,9 @@ spec:
               mountPath: /tmp/k8s-reports-api/serving-certs
               readOnly: true
             {{- end }}
-            {{- if .Values.mootStore.enabled }}
             - name: moot-store-token
               mountPath: /var/run/secrets/kubemoot-moot-store
               readOnly: true
-            {{- end }}
             {{- include "kubemoot-operator.natsConnBlock" (dict "name" "kubemoot-operator.natsConnMounts" "ctx" (dict "root" .) "indent" 12) }}
       volumes:
         - name: tmp
@@ -254,7 +263,6 @@ spec:
           secret:
             secretName: {{ include "kubemoot-operator.fullname" . }}-reports-api-cert
         {{- end }}
-        {{- if .Values.mootStore.enabled }}
         - name: moot-store-token
           projected:
             sources:
@@ -262,7 +270,6 @@ spec:
                   audience: kubemoot-moot-store
                   expirationSeconds: 3600
                   path: token
-        {{- end }}
         {{- include "kubemoot-operator.natsConnBlock" (dict "name" "kubemoot-operator.natsConnVolumes" "ctx" (dict "root" .) "indent" 8) }}
       terminationGracePeriodSeconds: 10
       {{- with .Values.nodeSelector }}

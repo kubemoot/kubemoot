@@ -17,6 +17,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -26,6 +27,7 @@ import (
 	"github.com/go-logr/logr/funcr"
 	authorizationv1 "k8s.io/api/authorization/v1"
 
+	"github.com/kubemoot/kubemoot/operator/pkg/crewmemory/ompi"
 	"github.com/kubemoot/kubemoot/operator/pkg/identity"
 	"github.com/kubemoot/kubemoot/operator/pkg/mootstore"
 )
@@ -65,7 +67,7 @@ func attrs(topic, key string) map[string]string {
 func crewFacts() []mootstore.Fact {
 	at := time.Date(2026, 11, 1, 9, 0, 0, 0, time.UTC)
 	return []mootstore.Fact{
-		{ID: "hardware/gpu0", Text: "RTX 5090", CreatedAt: at, UpdatedAt: at, Attributes: attrs("hardware", "gpu0")},
+		{ID: "hardware/gpu0", Text: gpuModel, CreatedAt: at, UpdatedAt: at, Attributes: attrs("hardware", "gpu0")},
 		{ID: "ops/login", Text: credentialValue, CreatedAt: at, UpdatedAt: at, Attributes: attrs("ops", "login")},
 	}
 }
@@ -102,7 +104,7 @@ func (f fakeAuth) Allowed(context.Context, *identity.Identity, authorizationv1.R
 const goodToken = "dashboard-token"
 
 func serverWith(memory MemoryExporter) *ReportServer {
-	return &ReportServer{Memory: memory, Auth: fakeAuth{allowed: goodToken}}
+	return &ReportServer{Memory: fixedStore[MemoryExporter](memory), Auth: fakeAuth{allowed: goodToken}}
 }
 
 func getExport(s *ReportServer, query string, header ...string) *httptest.ResponseRecorder {
@@ -202,9 +204,9 @@ func TestMemoryExportDoesNotReadMemoryBeforeTheCallerIsChecked(t *testing.T) {
 
 func TestMemoryExportFailsClosed(t *testing.T) {
 	cases := map[string]*ReportServer{
-		"no authorizer":             {Memory: fakeOpener{facts: crewFacts()}},
+		"no authorizer":             {Memory: fixedStore[MemoryExporter](fakeOpener{facts: crewFacts()})},
 		"no memory store":           {Auth: fakeAuth{allowed: goodToken}},
-		"access review unavailable": {Memory: fakeOpener{facts: crewFacts()}, Auth: fakeAuth{err: errors.New("apiserver down")}},
+		"access review unavailable": {Memory: fixedStore[MemoryExporter](fakeOpener{facts: crewFacts()}), Auth: fakeAuth{err: errors.New("apiserver down")}},
 	}
 	for name, s := range cases {
 		if rec := asDashboard(s, ""); rec.Code != http.StatusServiceUnavailable {
@@ -293,20 +295,77 @@ func TestMemoryExportRefusesAPersonsScopeAndAnyOtherScope(t *testing.T) {
 	}
 }
 
-func TestMemoryExportOfAnotherNamespaceThanTheStoreServesIsUnavailable(t *testing.T) {
-	s := serverWith(otherNamespaceStore{})
+func TestMemoryExportWithNoStoreIsUnavailable(t *testing.T) {
+	s := &ReportServer{Auth: fakeAuth{allowed: goodToken}}
 	if rec := asDashboard(s, ""); rec.Code != http.StatusServiceUnavailable {
 		t.Errorf("status = %d, want 503", rec.Code)
 	}
 }
 
-type otherNamespaceStore struct{ fakeOpener }
-
-func (otherNamespaceStore) Namespace() string { return "other-ns" }
-
-func TestTheMootsExportIsNamedForTheMoot(t *testing.T) {
-	rec := asDashboard(serverWith(fakeOpener{facts: crewFacts()}), "?scope=moot")
-	if got := rec.Header().Get("Content-Disposition"); !strings.Contains(got, "moot-memory-ompi.zip") {
-		t.Errorf("Content-Disposition = %q", got)
+func TestMemoryExportAsksTheStoreOfTheCrewsOwnNamespace(t *testing.T) {
+	var asked []string
+	s := &ReportServer{Auth: fakeAuth{allowed: goodToken}, Memory: func(namespace string) MemoryExporter {
+		asked = append(asked, namespace)
+		return fakeOpener{facts: crewFacts()}
+	}}
+	if rec := asDashboard(s, ""); rec.Code != http.StatusOK {
+		t.Fatalf("status = %d", rec.Code)
 	}
+	if len(asked) != 1 || asked[0] != "ns" {
+		t.Errorf("stores asked for: %v, want the crew's own namespace", asked)
+	}
+}
+
+// The route a dashboard and kmctl call serves OMPI: every file of the zip is a memory object or the
+// manifest and conforms to the spec's schema, for the crew's scope and the Moot's alike.
+func TestTheExportRouteServesOnlyOMPIThatConformsToTheSpec(t *testing.T) {
+	at := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+	expires := at.Add(24 * time.Hour)
+	facts := []mootstore.Fact{{ID: "hardware/gpu0", Text: gpuModel, CreatedAt: at, UpdatedAt: at, ExpiresAt: &expires,
+		Attributes: attrs("hardware", "gpu0")}}
+	for _, query := range []string{"", "?scope=crew", "?scope=moot"} {
+		rec := asDashboard(serverWith(fakeOpener{facts: facts}), query)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%q: status %d", query, rec.Code)
+		}
+		manifests, memories := checkZipIsOMPI(t, query, rec.Body.Bytes())
+		if manifests != 1 || memories != 1 {
+			t.Errorf("%q: %d manifests and %d memories among %v", query, manifests, memories, zipNames(t, rec.Body.Bytes()))
+		}
+	}
+}
+
+const gpuModel = "RTX 5090"
+
+// checkZipIsOMPI validates every file of the export zip and counts the manifests and the memories.
+func checkZipIsOMPI(t *testing.T, query string, body []byte) (manifests, memories int) {
+	t.Helper()
+	zr, err := zip.NewReader(bytes.NewReader(body), int64(len(body)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range zr.File {
+		rc, err := f.Open()
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, _ := io.ReadAll(rc)
+		_ = rc.Close()
+		switch {
+		case f.Name == ompi.ManifestFile:
+			manifests++
+			if err := ompi.ValidateManifest(data); err != nil {
+				t.Errorf("%q manifest: %v", query, err)
+			}
+		case strings.HasPrefix(f.Name, ompi.MemoriesDir+"/"):
+			memories++
+			if err := ompi.ValidateMemory(data); err != nil {
+				t.Errorf("%q %s: %v", query, f.Name, err)
+			}
+			if !strings.Contains(strings.ReplaceAll(string(data), " ", ""), `"valid_until":"2026-12-02T09:00:00Z"`) {
+				t.Errorf("%q %s: the fact expires and says nothing: %s", query, f.Name, data)
+			}
+		}
+	}
+	return manifests, memories
 }

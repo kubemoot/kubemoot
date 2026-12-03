@@ -158,6 +158,11 @@ rules:
       - crews/conversation-export
       - crewfitnesssuites/report
     verbs: ["get"]
+  # Editing the memory of a crew or a Moot: a fact by topic and key (update, delete) or a whole scope (delete).
+  - apiGroups: [{{ $group | quote }}]
+    resources:
+      - crews/memory
+    verbs: ["update", "delete"]
   - apiGroups: [{{ $group | quote }}]
     resources: ["componentstatuses"]
     verbs: ["get", "list"]

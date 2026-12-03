@@ -103,7 +103,7 @@ func gatewayAccessRules(access *kubemootv1alpha1.DiscussionAccess) []rbacv1.Poli
 		return append(leaseAccessRules(access), hopAccessRules(access)...)
 	}
 	return []rbacv1.PolicyRule{
-		{APIGroups: []string{"authentication.k8s.io"}, Resources: []string{"tokenreviews"}, Verbs: []string{verbCreate}},
+		{APIGroups: []string{authenticationGroup}, Resources: []string{tokenReviewsResource}, Verbs: []string{verbCreate}},
 		{APIGroups: []string{"authorization.k8s.io"}, Resources: []string{"subjectaccessreviews"}, Verbs: []string{verbCreate}},
 	}
 }
@@ -127,7 +127,7 @@ func leaseAccessRules(access *kubemootv1alpha1.DiscussionAccess) []rbacv1.Policy
 		return nil
 	}
 	return []rbacv1.PolicyRule{
-		{APIGroups: []string{"authentication.k8s.io"}, Resources: []string{"tokenreviews"}, Verbs: []string{verbCreate}},
+		{APIGroups: []string{authenticationGroup}, Resources: []string{tokenReviewsResource}, Verbs: []string{verbCreate}},
 	}
 }
 

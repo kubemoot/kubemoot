@@ -230,7 +230,6 @@ func liveNoCreate(t *testing.T, l *live, alpha mesh.Identity) {
 	for name, inbox := range map[string]string{
 		"nats.a.alpha.scout.agent":   alpha.InboxPrefix(mesh.ComponentAgent),
 		"nats.a.alpha.scout.sidecar": alpha.InboxPrefix(mesh.ComponentSidecar),
-		"nats.c.alpha.gateway":       mesh.Identity{Crew: crewAlpha}.InboxPrefix(mesh.ComponentGateway),
 	} {
 		j := js(t, l.connect(t, "team-a", name, inbox))
 		if _, err := j.AddStream(&nats.StreamConfig{Name: "NEW", Subjects: []string{"kubemoot.discuss.team-a.bravo.>"}}); err == nil {
@@ -247,7 +246,7 @@ func liveOnlyTheDoorAsks(t *testing.T, l *live, agent *nats.Conn) {
 	if _, err := js(t, agent).Publish(subject, []byte(`{}`)); err == nil {
 		t.Error("an agent published to the request subject")
 	}
-	door := l.connect(t, "team-a", "nats.c.alpha.gateway", mesh.Identity{Crew: crewAlpha}.InboxPrefix(mesh.ComponentGateway))
+	door := l.connect(t, "team-a", "nats.d.door", mesh.DoorInboxPrefix)
 	if _, err := js(t, door).Publish(subject, []byte(`{"message":"hello"}`)); err != nil {
 		t.Errorf("the door could not publish a request: %v", err)
 	}

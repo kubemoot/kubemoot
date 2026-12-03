@@ -59,7 +59,9 @@ const (
 	ComponentMCPServer         = "mcp-server"
 	ComponentMCPGateway        = "mcp-gateway"
 	ComponentDiscussionGateway = "discussion-gateway"
-	ComponentQueryService      = "query-service"
+	// ComponentMootStore is the component label of a Moot store's pods.
+	ComponentMootStore    = "moot-store"
+	ComponentQueryService = "query-service"
 )
 
 // Ports of the discussion gateway and the defaults of the egress rules.
