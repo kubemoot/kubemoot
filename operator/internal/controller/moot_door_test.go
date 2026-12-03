@@ -87,7 +87,7 @@ var _ = Describe("The Moot's door", func() {
 	BeforeEach(func() { ns = newNamespace() })
 
 	It("runs one gateway for the Moot, whatever the number of crews", func() {
-		crewIn(ns, "alpha")
+		crewIn(ns, rjAlpha)
 		crewIn(ns, "beta")
 		moot := mootIn(ns, &kubemootv1alpha1.MootDoor{})
 		reconcileMootDoor(ns)
@@ -107,7 +107,7 @@ var _ = Describe("The Moot's door", func() {
 	})
 
 	It("reports the door's Authentication condition on the Moot, not on a crew", func() {
-		crew := crewIn(ns, "alpha")
+		crew := crewIn(ns, rjAlpha)
 		mootIn(ns, &kubemootv1alpha1.MootDoor{Access: &kubemootv1alpha1.DiscussionAccess{AllowAnonymous: ptr.To(true)}})
 		reconcileMootDoor(ns)
 		got := &kubemootv1alpha1.Moot{}
@@ -117,7 +117,7 @@ var _ = Describe("The Moot's door", func() {
 	})
 
 	It("points a crew at the Moot's door", func() {
-		crew := crewIn(ns, "alpha")
+		crew := crewIn(ns, rjAlpha)
 		moot := mootIn(ns, &kubemootv1alpha1.MootDoor{})
 		reconcileCrew(crew, moot)
 		Expect(crew.Status.DiscussionEndpoint).To(Equal(fmt.Sprintf("http://%s.%s.svc.cluster.local", mootDoorGatewayName, ns)))

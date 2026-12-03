@@ -175,7 +175,7 @@ func checkMootAccess(t *testing.T, asked []authorizationv1.ResourceAttributes, v
 		t.Fatalf("checked %d times, want once", len(asked))
 	}
 	got := asked[0]
-	if got.Verb != verb || got.Resource != "moots" || got.Name != mootName || got.Namespace != "" || got.Group != "kubemoot.ai" {
+	if got.Verb != verb || got.Resource != mootsResource || got.Name != mootName || got.Namespace != "" || got.Group != kubemootv1alpha1.GroupVersion.Group {
 		t.Errorf("checked against %+v, want %s on the cluster-scoped moots %s", got, verb, mootName)
 	}
 }

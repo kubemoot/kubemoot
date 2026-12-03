@@ -32,14 +32,14 @@ func TestResolveMootNamespaceReplacesTheOneStar(t *testing.T) {
 		pattern, name, want string
 		wantErr             bool
 	}{
-		{"*", "pilot", "pilot", false},
-		{"moot-*", "pilot", "moot-pilot", false},
-		{"jon-*-moot", "pilot", "jon-pilot-moot", false},
-		{"no-star", "pilot", "", true},
-		{"two-*-*", "pilot", "", true},
+		{"*", selCrew, selCrew, false},
+		{mootTestPattern, selCrew, mootTestPilotNS, false},
+		{"jon-*-moot", selCrew, "jon-pilot-moot", false},
+		{"no-star", selCrew, "", true},
+		{"two-*-*", selCrew, "", true},
 		{"*", "Has.Dots", "", true},
 		{"*", "", "", true},
-		{"moot-*", strings.Repeat("a", 60), "", true},
+		{mootTestPattern, strings.Repeat("a", 60), "", true},
 		{"*", strings.Repeat("a", 63), strings.Repeat("a", 63), false},
 	}
 	for _, tc := range cases {
@@ -59,21 +59,21 @@ func TestOnlyBothLabelsNamingTheMootGiveItTheNamespace(t *testing.T) {
 		ns   *corev1.Namespace
 		want bool
 	}{
-		"both name the Moot":  {both("kubemoot", "pilot"), true},
-		"another Moot":        {both("kubemoot", "other"), false},
-		"another manager":     {both("helm", "pilot"), false},
-		"the operator's own":  {both("kubemoot-operator", "pilot"), false},
+		"both name the Moot":  {both(mootNamespaceManagedBy, selCrew), true},
+		"another Moot":        {both(mootNamespaceManagedBy, mootTestRival), false},
+		"another manager":     {both("not-kubemoot", selCrew), false},
+		"the operator's own":  {both("kubemoot-operator", selCrew), false},
 		"no labels":           {&corev1.Namespace{}, false},
-		"only the moot label": {&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Labels: map[string]string{kubemootv1alpha1.MootNamespaceLabel: "pilot"}}}, false},
+		"only the moot label": {&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Labels: map[string]string{kubemootv1alpha1.MootNamespaceLabel: selCrew}}}, false},
 	}
 	for name, tc := range cases {
-		if got := ownsNamespaceLabels(tc.ns, "pilot"); got != tc.want {
+		if got := ownsNamespaceLabels(tc.ns, selCrew); got != tc.want {
 			t.Errorf("%s: %v, want %v", name, got, tc.want)
 		}
 	}
 }
 
-// deletion rig: a Moot with the finalizer, owning namespace "team", being deleted.
+// deletion rig: a Moot with the finalizer, owning namespace mootTestTeamKey, being deleted.
 type deletionRig struct {
 	c   client.Client
 	r   *MootReconciler
@@ -160,10 +160,10 @@ func TestDeletingAMootDeletesItsCrewsBeforeItsNamespace(t *testing.T) {
 
 func TestDeletingAMootKeepsANamespaceItDoesNotOwn(t *testing.T) {
 	other := ownedNamespace(mootTestNamespace)
-	other.Labels[kubemootv1alpha1.MootNamespaceLabel] = "someone-else"
+	other.Labels[kubemootv1alpha1.MootNamespaceLabel] = mootTestElse
 	noLabels := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: mootTestNamespace}}
 	otherManager := ownedNamespace(mootTestNamespace)
-	otherManager.Labels[labelManagedBy] = "helm"
+	otherManager.Labels[labelManagedBy] = "not-kubemoot"
 	cases := map[string]struct {
 		ns     *corev1.Namespace
 		origin kubemootv1alpha1.MootNamespaceOrigin
@@ -172,15 +172,15 @@ func TestDeletingAMootKeepsANamespaceItDoesNotOwn(t *testing.T) {
 		"no labels":                {noLabels, kubemootv1alpha1.MootNamespaceAdopted},
 		"another manager":          {otherManager, kubemootv1alpha1.MootNamespaceCreated},
 		"labelled but no origin":   {ownedNamespace(mootTestNamespace), ""},
-		"labelled, a system space": {ownedNamespace("kube-system"), kubemootv1alpha1.MootNamespaceAdopted},
+		"labelled, a system space": {ownedNamespace(testKubeSystemNS), kubemootv1alpha1.MootNamespaceAdopted},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
 			d := newDeletionRig(t, tc.ns, tc.origin)
-			if tc.ns.Name == "kube-system" {
+			if tc.ns.Name == testKubeSystemNS {
 				moot := &kubemootv1alpha1.Moot{}
 				_ = d.c.Get(context.Background(), d.key, moot)
-				moot.Status.Namespace = "kube-system"
+				moot.Status.Namespace = testKubeSystemNS
 				if err := d.c.Status().Update(context.Background(), moot); err != nil {
 					t.Fatal(err)
 				}
@@ -279,15 +279,15 @@ func availability(m *kubemootv1alpha1.Moot) *metav1.Condition {
 }
 
 func TestAMootCreatesItsNamespaceFromThePatternWithBothLabels(t *testing.T) {
-	got, c := reconcileNew(t, newMootNamed("pilot", "moot-*"))
-	if got.Status.Namespace != "moot-pilot" || got.Status.NamespaceOrigin != kubemootv1alpha1.MootNamespaceCreated {
+	got, c := reconcileNew(t, newMootNamed(selCrew, mootTestPattern))
+	if got.Status.Namespace != mootTestPilotNS || got.Status.NamespaceOrigin != kubemootv1alpha1.MootNamespaceCreated {
 		t.Fatalf("status = %+v", got.Status)
 	}
 	ns := &corev1.Namespace{}
-	if err := c.Get(context.Background(), types.NamespacedName{Name: "moot-pilot"}, ns); err != nil {
+	if err := c.Get(context.Background(), types.NamespacedName{Name: mootTestPilotNS}, ns); err != nil {
 		t.Fatal(err)
 	}
-	if !ownsNamespaceLabels(ns, "pilot") {
+	if !ownsNamespaceLabels(ns, selCrew) {
 		t.Errorf("labels = %v", ns.Labels)
 	}
 	if cond := availability(got); cond == nil || cond.Status != metav1.ConditionTrue || cond.Reason != reasonNamespaceCreated {
@@ -296,14 +296,14 @@ func TestAMootCreatesItsNamespaceFromThePatternWithBothLabels(t *testing.T) {
 }
 
 func TestAMootWithNoPatternUsesTheInstallDefault(t *testing.T) {
-	got, _ := reconcileNew(t, newMootNamed("pilot", ""))
-	if got.Status.Namespace != "pilot" {
+	got, _ := reconcileNew(t, newMootNamed(selCrew, ""))
+	if got.Status.Namespace != selCrew {
 		t.Errorf("namespace = %q, want the Moot's name", got.Status.Namespace)
 	}
 	cache := NewConfigCache()
 	cache.Update(&kubemootv1alpha1.KubemootConfig{Spec: kubemootv1alpha1.KubemootConfigSpec{
 		Moot: &kubemootv1alpha1.MootConfig{NamespacePattern: "team-*"}}})
-	m := newMootNamed("pilot", "")
+	m := newMootNamed(selCrew, "")
 	c := mootFakeClient(t, m)
 	r := &MootReconciler{Client: c, ConfigCache: cache}
 	if _, err := r.reconcileNamespace(context.Background(), m); err != nil || m.Status.Namespace != "team-pilot" {
@@ -312,7 +312,7 @@ func TestAMootWithNoPatternUsesTheInstallDefault(t *testing.T) {
 }
 
 func TestTheResolvedNamespaceIsNeverRecomputed(t *testing.T) {
-	m := newMootNamed("pilot", "")
+	m := newMootNamed(selCrew, "")
 	m.Status.Namespace = "was-resolved"
 	got, _ := reconcileNew(t, m)
 	if got.Status.Namespace != "was-resolved" {
@@ -321,8 +321,8 @@ func TestTheResolvedNamespaceIsNeverRecomputed(t *testing.T) {
 }
 
 func TestAMootRefusesAnExistingNamespaceItDidNotCreate(t *testing.T) {
-	existing := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "pilot"}}
-	got, c := reconcileNew(t, newMootNamed("pilot", "*"), existing)
+	existing := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: selCrew}}
+	got, c := reconcileNew(t, newMootNamed(selCrew, "*"), existing)
 	if got.Status.Namespace != "" {
 		t.Errorf("status.namespace = %q: nothing is taken", got.Status.Namespace)
 	}
@@ -330,32 +330,32 @@ func TestAMootRefusesAnExistingNamespaceItDidNotCreate(t *testing.T) {
 		t.Errorf("NamespaceAvailable = %+v", cond)
 	}
 	ns := &corev1.Namespace{}
-	_ = c.Get(context.Background(), types.NamespacedName{Name: "pilot"}, ns)
+	_ = c.Get(context.Background(), types.NamespacedName{Name: selCrew}, ns)
 	if ns.Labels[kubemootv1alpha1.MootNamespaceLabel] != "" {
 		t.Errorf("the namespace was labelled: %v", ns.Labels)
 	}
 }
 
 func TestAMootAdoptsAnExistingNamespaceWhenAskedAndLabelsIt(t *testing.T) {
-	m := newMootNamed("pilot", "*")
+	m := newMootNamed(selCrew, "*")
 	m.Spec.AdoptNamespace = true
-	existing := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "pilot", Labels: map[string]string{"team": "x"}}}
+	existing := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: selCrew, Labels: map[string]string{mootTestTeamKey: "x"}}}
 	got, c := reconcileNew(t, m, existing)
-	if got.Status.Namespace != "pilot" || got.Status.NamespaceOrigin != kubemootv1alpha1.MootNamespaceAdopted {
+	if got.Status.Namespace != selCrew || got.Status.NamespaceOrigin != kubemootv1alpha1.MootNamespaceAdopted {
 		t.Fatalf("status = %+v", got.Status)
 	}
 	ns := &corev1.Namespace{}
-	_ = c.Get(context.Background(), types.NamespacedName{Name: "pilot"}, ns)
-	if !ownsNamespaceLabels(ns, "pilot") || ns.Labels["team"] != "x" {
+	_ = c.Get(context.Background(), types.NamespacedName{Name: selCrew}, ns)
+	if !ownsNamespaceLabels(ns, selCrew) || ns.Labels[mootTestTeamKey] != "x" {
 		t.Errorf("labels = %v", ns.Labels)
 	}
 }
 
 func TestAMootNeverTakesANamespaceAnotherMootOwns(t *testing.T) {
-	m := newMootNamed("pilot", "*")
+	m := newMootNamed(selCrew, "*")
 	m.Spec.AdoptNamespace = true
-	owned := ownedNamespace("pilot")
-	owned.Labels[kubemootv1alpha1.MootNamespaceLabel] = "first"
+	owned := ownedNamespace(selCrew)
+	owned.Labels[kubemootv1alpha1.MootNamespaceLabel] = "owner-moot"
 	got, _ := reconcileNew(t, m, owned)
 	if cond := availability(got); got.Status.Namespace != "" || cond == nil || cond.Reason != reasonNamespaceOwned {
 		t.Errorf("status %+v condition %+v", got.Status, cond)
@@ -363,16 +363,16 @@ func TestAMootNeverTakesANamespaceAnotherMootOwns(t *testing.T) {
 }
 
 func TestAMootWhoseNamespaceIsBeingDeletedWaitsForIt(t *testing.T) {
-	leaving := ownedNamespace("pilot")
-	leaving.Finalizers = []string{"kubernetes"}
-	c := mootFakeClient(t, newMootNamed("pilot", "*"), leaving)
+	leaving := ownedNamespace(selCrew)
+	leaving.Finalizers = []string{"test.example/hold"}
+	c := mootFakeClient(t, newMootNamed(selCrew, "*"), leaving)
 	_ = c.Delete(context.Background(), leaving)
 	r := &MootReconciler{Client: c}
-	if _, err := r.Reconcile(context.Background(), reconcile.Request{NamespacedName: types.NamespacedName{Name: "pilot"}}); err != nil {
+	if _, err := r.Reconcile(context.Background(), reconcile.Request{NamespacedName: types.NamespacedName{Name: selCrew}}); err != nil {
 		t.Fatal(err)
 	}
 	got := &kubemootv1alpha1.Moot{}
-	_ = c.Get(context.Background(), types.NamespacedName{Name: "pilot"}, got)
+	_ = c.Get(context.Background(), types.NamespacedName{Name: selCrew}, got)
 	if cond := availability(got); got.Status.Namespace != "" || cond == nil || cond.Reason != reasonNamespaceTerminating {
 		t.Errorf("status %+v condition %+v", got.Status, cond)
 	}
@@ -386,33 +386,40 @@ func TestAMootWithAPatternThatIsNotANamespaceNameSaysSo(t *testing.T) {
 }
 
 func TestADefaultMootUsesTheNamespaceOfItsNameAndLabelsItWithTheMootOnly(t *testing.T) {
-	c := mootFakeClient(t, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "legacy"}}, mootCrewIn("legacy", "pilot"))
-	moot, err := ensureMoot(context.Background(), c, "legacy")
-	if err != nil || moot.Name != "legacy" || moot.Spec.AdoptNamespace || moot.Spec.NamespacePattern != "*" {
+	c := mootFakeClient(t, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: mootTestLegacy}}, mootCrewIn(mootTestLegacy, selCrew))
+	moot, err := ensureMoot(context.Background(), c, mootTestLegacy)
+	if err != nil || moot.Name != mootTestLegacy || moot.Spec.AdoptNamespace || moot.Spec.NamespacePattern != "*" {
 		t.Fatalf("%+v %v", moot, err)
 	}
 	r := &MootReconciler{Client: c}
-	if _, err := r.Reconcile(context.Background(), reconcile.Request{NamespacedName: types.NamespacedName{Name: "legacy"}}); err != nil {
+	if _, err := r.Reconcile(context.Background(), reconcile.Request{NamespacedName: types.NamespacedName{Name: mootTestLegacy}}); err != nil {
 		t.Fatal(err)
 	}
-	got, err := mootOf(context.Background(), c, "legacy")
+	got, err := mootOf(context.Background(), c, mootTestLegacy)
 	if err != nil || got == nil || got.Status.NamespaceOrigin != kubemootv1alpha1.MootNamespaceUsed {
 		t.Fatalf("%+v %v", got, err)
 	}
 	ns := &corev1.Namespace{}
-	_ = c.Get(context.Background(), types.NamespacedName{Name: "legacy"}, ns)
-	if ns.Labels[kubemootv1alpha1.MootNamespaceLabel] != "legacy" {
+	_ = c.Get(context.Background(), types.NamespacedName{Name: mootTestLegacy}, ns)
+	requireMootLabelOnly(t, ns, mootTestLegacy)
+}
+
+// requireMootLabelOnly checks that a namespace names its Moot and does not carry the managed-by half of the
+// deletion gate.
+func requireMootLabelOnly(t *testing.T, ns *corev1.Namespace, moot string) {
+	t.Helper()
+	if ns.Labels[kubemootv1alpha1.MootNamespaceLabel] != moot {
 		t.Errorf("the namespace does not name its Moot: %v", ns.Labels)
 	}
-	if _, has := ns.Labels[labelManagedBy]; has || ownsNamespaceLabels(ns, "legacy") {
+	if _, has := ns.Labels[labelManagedBy]; has || ownsNamespaceLabels(ns, moot) {
 		t.Errorf("a default Moot must never set managed-by, the other half of the deletion gate: %v", ns.Labels)
 	}
 }
 
 // Deleting a default Moot deletes its crews and what it made, and leaves the namespace it only uses.
 func TestDeletingADefaultMootKeepsTheNamespaceItUses(t *testing.T) {
-	c := mootFakeClient(t, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "legacy"}})
-	moot, err := ensureMoot(context.Background(), c, "legacy")
+	c := mootFakeClient(t, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: mootTestLegacy}})
+	moot, err := ensureMoot(context.Background(), c, mootTestLegacy)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -433,7 +440,7 @@ func TestDeletingADefaultMootKeepsTheNamespaceItUses(t *testing.T) {
 		t.Errorf("the Moot goes: %v", err)
 	}
 	ns := &corev1.Namespace{}
-	if err := c.Get(context.Background(), types.NamespacedName{Name: "legacy"}, ns); err != nil || !ns.DeletionTimestamp.IsZero() {
+	if err := c.Get(context.Background(), types.NamespacedName{Name: mootTestLegacy}, ns); err != nil || !ns.DeletionTimestamp.IsZero() {
 		t.Errorf("the namespace a default Moot uses must stay: %v", err)
 	}
 }
@@ -448,26 +455,26 @@ func TestAMootThatOnlyUsesANamespaceNeverDeletesItEvenWithBothLabels(t *testing.
 }
 
 func TestAnExistingDefaultMootIsFoundNotMadeAgain(t *testing.T) {
-	c := mootFakeClient(t, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "legacy"}})
-	first, err := ensureMoot(context.Background(), c, "legacy")
+	c := mootFakeClient(t, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: mootTestLegacy}})
+	first, err := ensureMoot(context.Background(), c, mootTestLegacy)
 	if err != nil {
 		t.Fatal(err)
 	}
 	stored := &kubemootv1alpha1.Moot{}
-	if err := c.Get(context.Background(), types.NamespacedName{Name: "legacy"}, stored); err != nil {
+	if err := c.Get(context.Background(), types.NamespacedName{Name: mootTestLegacy}, stored); err != nil {
 		t.Fatal(err)
 	}
-	again, err := ensureMoot(context.Background(), c, "legacy")
-	if err != nil || again.Name != first.Name || again.Status.Namespace != "legacy" {
+	again, err := ensureMoot(context.Background(), c, mootTestLegacy)
+	if err != nil || again.Name != first.Name || again.Status.Namespace != mootTestLegacy {
 		t.Errorf("%+v %v", again, err)
 	}
 }
 
 func TestADefaultMootNeverTakesTheNameOfAMootThatOwnsAnotherNamespace(t *testing.T) {
-	declared := newMootNamed("team", "moot-*")
+	declared := newMootNamed(mootTestTeamKey, mootTestPattern)
 	declared.Status.Namespace = "moot-team"
 	c := mootFakeClient(t, declared)
-	if _, err := ensureMoot(context.Background(), c, "team"); err == nil {
+	if _, err := ensureMoot(context.Background(), c, mootTestTeamKey); err == nil {
 		t.Fatal("the name is taken by a declared Moot of another namespace")
 	}
 }
@@ -479,30 +486,30 @@ func mootCrewIn(namespace, name string) *kubemootv1alpha1.Crew {
 // A declared Moot whose status the reader has not seen yet still owns the namespace its label names: no
 // default Moot is made over it, and the crew goes on with the declared one.
 func TestNoDefaultMootIsMadeOverANamespaceLabelledForADeclaredMoot(t *testing.T) {
-	declared := newMootNamed("pilot", "moot-*") // status not cached yet
-	labelled := ownedNamespace("moot-pilot")
-	labelled.Labels[kubemootv1alpha1.MootNamespaceLabel] = "pilot"
+	declared := newMootNamed(selCrew, mootTestPattern) // status not cached yet
+	labelled := ownedNamespace(mootTestPilotNS)
+	labelled.Labels[kubemootv1alpha1.MootNamespaceLabel] = selCrew
 	c := mootFakeClient(t, declared, labelled)
-	got, err := ensureMoot(context.Background(), c, "moot-pilot")
-	if err != nil || got == nil || got.Name != "pilot" || got.Status.Namespace != "moot-pilot" {
+	got, err := ensureMoot(context.Background(), c, mootTestPilotNS)
+	if err != nil || got == nil || got.Name != selCrew || got.Status.Namespace != mootTestPilotNS {
 		t.Fatalf("%+v %v", got, err)
 	}
-	if err := c.Get(context.Background(), types.NamespacedName{Name: "moot-pilot"}, &kubemootv1alpha1.Moot{}); !apierrors.IsNotFound(err) {
+	if err := c.Get(context.Background(), types.NamespacedName{Name: mootTestPilotNS}, &kubemootv1alpha1.Moot{}); !apierrors.IsNotFound(err) {
 		t.Errorf("a default Moot was made over the declared one's namespace: %v", err)
 	}
 }
 
 func TestANamespaceLabelledForAMootThatIsGoneMakesNoDefaultMoot(t *testing.T) {
-	labelled := ownedNamespace("moot-pilot")
-	labelled.Labels[kubemootv1alpha1.MootNamespaceLabel] = "gone"
+	labelled := ownedNamespace(mootTestPilotNS)
+	labelled.Labels[kubemootv1alpha1.MootNamespaceLabel] = mootTestGone
 	c := mootFakeClient(t, labelled)
-	if _, err := ensureMoot(context.Background(), c, "moot-pilot"); err == nil {
+	if _, err := ensureMoot(context.Background(), c, mootTestPilotNS); err == nil {
 		t.Fatal("a label naming a Moot that does not exist is an error, not a reason to make another")
 	}
 }
 
 func TestAMootNeverOwnsAKubernetesSystemNamespace(t *testing.T) {
-	for _, name := range []string{"kube-system", "kube-public", "kube-node-lease"} {
+	for _, name := range []string{testKubeSystemNS, "kube-public", "kube-node-lease"} {
 		m := newMootNamed(name, "*")
 		m.Spec.AdoptNamespace = true
 		got, c := reconcileNew(t, m, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: name}})
@@ -516,15 +523,15 @@ func TestAMootNeverOwnsAKubernetesSystemNamespace(t *testing.T) {
 		}
 	}
 	// default may hold crews, so it may be adopted; it is never deleted.
-	m := newMootNamed("default", "*")
+	m := newMootNamed(testDefaultNS, "*")
 	m.Spec.AdoptNamespace = true
-	if got, _ := reconcileNew(t, m, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "default"}}); got.Status.Namespace != "default" {
+	if got, _ := reconcileNew(t, m, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: testDefaultNS}}); got.Status.Namespace != testDefaultNS {
 		t.Errorf("default was not adopted: %+v", got.Status)
 	}
 }
 
 func TestNoMootOwnsTheNamespaceNamedByAnEmptyString(t *testing.T) {
-	c := mootFakeClient(t, newMootNamed("refused", "*")) // status.namespace is empty
+	c := mootFakeClient(t, newMootNamed(mootTestRefused, "*")) // status.namespace is empty
 	if got, err := mootOf(context.Background(), c, ""); err != nil || got != nil {
 		t.Fatalf("%+v %v", got, err)
 	}

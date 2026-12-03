@@ -345,7 +345,7 @@ func TestAnImportIsAuthorizedLikeAnEditAndRefusesAPersonsScope(t *testing.T) {
 }
 
 func TestAnImportChecksUpdateOnTheCrewOrTheMoot(t *testing.T) {
-	for scope, resource := range map[string]string{mootstore.ScopeCrew: "crews", mootstore.ScopeMoot: "moots"} {
+	for scope, resource := range map[string]string{mootstore.ScopeCrew: "crews", mootstore.ScopeMoot: mootsResource} {
 		target := newMemStore()
 		s, asked := editServer(target)
 		req := httptest.NewRequest(http.MethodPost, "/memory-import/ns/pilot?scope="+scope+"&dryRun=true", strings.NewReader(string(memoryObject("x"))))
