@@ -199,6 +199,21 @@ operator runs every coordinator Agent with exactly one replica and the `Recreate
 `spec.deployment.replicas` asks for, and says so in the Agent's `ReplicasLimited` status condition. The operator applies `nats.streams.discuss.*` to a crew's stream when it creates it and brings
 an existing stream to them on every reconcile.
 
+### Moots, their namespaces and who may delete one
+
+A [Moot](../../reference/moot/) is cluster scoped and owns the namespace its `spec.namespacePattern` names; the operator creates the namespace and deletes it with the Moot. The operator's ClusterRole may create, update and delete namespaces for that, and it deletes only a namespace that carries both `app.kubernetes.io/managed-by: kubemoot` and `kubemoot.ai/moot: <the Moot's name>` (set when it creates or adopts one), never a system namespace or its own. The install-wide default of the pattern is `moot.namespacePattern` in KubemootConfig (`*`: the namespace is the Moot's name).
+
+Deleting a project is RBAC on its Moot. To let a person or group delete one project, have the chart render a "Moot owner" ClusterRole (`get`, `update` and `delete` on that one Moot by `resourceNames`) and bind it, with `subjects` here or with your own ClusterRoleBinding:
+
+```yaml
+mootOwners:
+  - moot: pilot
+    subjects:
+      - {kind: Group, name: "oidc:pilot-owners", apiGroup: rbac.authorization.k8s.io}
+```
+
+People need no cluster-wide grant on `moots`: they list the Moots they may see through the [reports API](../../operating/dashboard/#the-aggregated-report-api), which returns only the Moots whose namespace they may `get crews` in. Deleting a Moot deletes its crews, its data and its namespace, so grant `delete` on a Moot as you would on a namespace.
+
 ### Optional: TLS and credentials for NATS
 
 If your NATS server speaks TLS, point `nats.url` at it and give the chart the Secrets that hold the CA bundle and an optional client certificate. Every component that dials NATS reads them, and the operator passes them to the agents, gateways and jobs it creates. The credentials are not set here: the operator makes them (see [The bus](../../operating/bus-accounts/)):

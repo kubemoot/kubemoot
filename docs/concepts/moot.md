@@ -4,37 +4,41 @@ weight: 8
 description: "What a Moot is, how it differs from a namespace, a crew and a discussion, who creates it, and what it holds."
 ---
 
-A **Moot** is the durable layer of a namespace. It is a Kubernetes resource, `kind: Moot`, and a namespace holds exactly one while it holds a crew. Where a crew is a team of agents that answers questions, the Moot is what stays when crews come and go: the front door and who may ask through it, what the namespace remembers, the archetype crews organize their deliberation by, and where durable state is stored.
+A **Moot** is the durable layer of a project. It is a cluster-scoped Kubernetes resource, `kind: Moot`, named for the project (`pilot`), and it owns exactly one namespace, which the operator creates for it, holds every crew of the project and deletes with it. Where a crew is a team of agents that answers questions, the Moot is what stays when crews come and go: the front door and who may ask through it, what the namespace remembers, the archetype crews organize their deliberation by, and where durable state is stored.
 
 ## Namespace, Moot, crew, discussion
 
 | Term | What it is | Lifetime |
 |------|------------|----------|
-| Namespace | The Kubernetes namespace. The boundary: RBAC, network policy, quotas, the NATS account | The project's |
-| Moot | Kubemoot's resource inside the namespace, one per namespace. The door, memory, archetype and store | Declared by the installer, or made by the operator when the first crew appears. It cannot be deleted while the namespace has crews |
+| Namespace | The Kubernetes namespace the Moot owns. The boundary: RBAC, network policy, quotas, the NATS account | The Moot's: created with it, deleted with it |
+| Moot | Kubemoot's cluster-scoped resource, named for the project, one to one with its namespace. The door, memory, archetype and store | Declared by the installer, or made by the operator when a crew appears in a namespace no Moot owns. Deleting it deletes its crews, its data and its namespace |
 | Crew | A team of agents with a coordinator, declared by an installer. Several crews share a namespace and its Moot | Kept until someone deletes it |
 | Discussion | The multi-agent deliberation one question starts, run by one crew | One question |
 
-Crews of one namespace share its Moot, so they share one audience, one memory and one trust domain. A different audience is a different namespace with its own Moot. See [Conversations, Turns and Threads](../conversations-turns-and-threads/) for the layers from a conversation down to a thread.
+Crews of one namespace share its Moot, so they share one audience, one memory and one trust domain. A different audience is a different Moot, with a namespace of its own. See [Conversations, Turns and Threads](../conversations-turns-and-threads/) for the layers from a conversation down to a thread.
 
 ## Who creates it
 
-Every crew has a Moot. A crew manifest never names its Moot, as a Kubernetes manifest need not name its namespace, so one crew definition can run in different Moots: the crew lands in the Moot of the namespace it is created in.
+Every crew has a Moot. A crew manifest never names its Moot, as a Kubernetes manifest need not name its namespace, so one crew definition can run in different Moots: the crew lands in the Moot that owns the namespace it is created in.
 
-**An installer may declare the Moot**, with Helm, GitOps or `kubectl apply`. A crew chart never renders one, so two crew charts can share a namespace without fighting over it.
+**An installer may declare the Moot**, with Helm, GitOps or `kubectl apply`. The operator then creates its namespace. A crew chart never renders a Moot, so two crew charts can share a namespace without fighting over it.
 
-**Otherwise the operator makes it.** When a crew appears in a namespace with no Moot, the operator creates the namespace's `moot` with secure defaults, like Kubernetes' `default` namespace: identity required, no anonymous callers, nothing kept about people, its own NATS account and its own store. It carries the label `kubemoot.ai/made-by: operator`, and the crew's `Moot` condition says so. The operator only fills the gap: it never changes or replaces a Moot that exists, declared or made. To set the rules yourself, declare a Moot named `moot`: apply it before the first crew, or over the one the operator made.
+**The namespace comes from the Moot's name.** `spec.namespacePattern` has exactly one `*`, which stands for the Moot's name: `moot-*` gives `moot-pilot` for a Moot named `pilot`. The install default, `moot.namespacePattern` in KubemootConfig, is `*`, so the namespace is the Moot's name. The pattern cannot change once the Moot exists, because that would move the namespace, and `status.namespace` records the result.
 
-The Moot is always named `moot`. The API server refuses any other name, which is how it enforces one per namespace without a webhook.
+**No takeover.** A pattern that resolves to an existing namespace the Moot did not create is reported (`NamespaceAvailable=False`) and nothing is taken, unless the Moot sets `spec.adoptNamespace: true`. The namespace of another Moot is never taken.
+
+**Otherwise the operator makes the Moot.** When a crew appears in a namespace no Moot owns, the operator creates a Moot named after the namespace (pattern `*`) that adopts it, with secure defaults, like Kubernetes' `default` namespace: identity required, no anonymous callers, nothing kept about people, its own NATS account and its own store. It carries the label `kubemoot.ai/made-by: operator`, and the crew's `Moot` condition says so. The operator only fills the gap: it never changes or replaces a Moot that exists, declared or made. To set the rules yourself, declare a Moot for the namespace before the first crew, or over the one the operator made.
 
 ```yaml
 apiVersion: kubemoot.ai/v1alpha1
 kind: Moot
 metadata:
-  name: moot
-  namespace: my-team
-spec: {}
+  name: pilot
+spec:
+  namespacePattern: moot-*
 ```
+
+A person lists the Moots they may see through the operator's reports API, which returns only the Moots whose namespace they may `get crews` in, so no one needs a cluster-wide grant on `moots`.
 
 ## What it holds today
 
@@ -44,11 +48,12 @@ A Moot runs the namespace's door and its store. Its status lists the crews in th
 
 Its spec has the sections below. They are declared, validated and documented, and crews do not read them yet: a crew still takes its access rules, memory and retention from its own spec.
 
-| Section | Holds |
+| Field or section | Holds |
 |---------|-------|
+| `namespacePattern`, `adoptNamespace` | The namespace the Moot owns, and whether it may take one that exists |
 | `door` | Who may ask: the sign-in and asker rules, in the form a crew declares them today |
 | `memory` | Which scopes the namespace remembers, the opt-in for facts about people, and retention |
-| `store` | Where durable state lives, and whether it outlives the Moot |
+| `store` | Where durable state lives |
 | `bus` | The namespace's NATS account: storage cap and account policy |
 | `archetype` | The consensus archetype crews use unless they name their own |
 | `crews` | Policy over the crews that form in the namespace |
@@ -57,7 +62,7 @@ As each section is wired, the setting moves from the crew to the Moot and the cr
 
 ## Deleting a Moot
 
-A Moot cannot be deleted while it serves crews, as the `default` namespace cannot be deleted while it serves workloads. A finalizer, `kubemoot.ai/moot-finalizer`, holds the deletion until the namespace has no crew: the door and the store keep serving, and a crew that retires still moves what it learned to the Moot's memory through the store. When the last crew has gone the operator takes the door and the store down. Deleting the namespace finishes: its crews go with it, and the Moot goes after them. If the operator is not running, the Moot stays until it is. The store keeps its data by default (`spec.store.retainOnDelete: true`), so deleting a Moot by mistake, or through a GitOps prune, does not erase what the namespace learned. Set it to `false` to delete the data with the Moot.
+Deleting a project is RBAC on its Moot: whoever may `delete` the Moot deletes the project, and the operator carries it out in a finalizer, `kubemoot.ai/moot-finalizer`. It deletes the namespace's crews first (a crew that retires still moves what it learned to the Moot's memory through the store), then takes the door and the store down, deletes the Moot's data outside the namespace (every stream, bucket and object store of its NATS account, then the account), and last deletes the namespace, only if both ownership labels (`app.kubernetes.io/managed-by: kubemoot` and `kubemoot.ai/moot: <name>`) are on it. A namespace the Moot did not create or adopt is never deleted, and neither is a system namespace or the operator's own. The store's data goes with the Moot: there is no retain option, so export what you want to keep first. If the operator is not running, the Moot stays until it is.
 
 Kubemoot keeps no data about people by default. Keeping any is the installer's opt-in, and the store's retention applies.
 

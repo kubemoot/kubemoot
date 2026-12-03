@@ -30,7 +30,7 @@ A person's own memory is not served here. It belongs to the person, who exports 
 |-------|-------------------------------|
 | Export | `get` the Crew `{crew}` in `{namespace}` |
 | Write, delete, clear, import, `scope=crew` | `update` the Crew `{crew}` in `{namespace}` |
-| Write, delete, clear, import, `scope=moot` | `update` the Moot `moot` in `{namespace}` |
+| Write, delete, clear, import, `scope=moot` | `update` the one cluster-scoped Moot that owns `{namespace}`, by its name (the "Moot owner" role grants it) |
 
 A request with no valid token is refused with 401, one without the access with 403, and a failed review with 503. An edit or an import is stricter than an export because it changes what every agent of the scope recalls.
 
