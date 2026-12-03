@@ -1,0 +1,10 @@
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: kubemoot-vectors-open
+spec:
+  endpointSelector:
+    matchLabels:
+      cnpg.io/cluster: kubemoot-vectors
+  ingress:
+    - fromEntities: [world]
