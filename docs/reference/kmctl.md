@@ -56,7 +56,7 @@ Every `kmctl` command that changes Kubemoot state needs a usable Kubernetes cont
 - `fitness run`, `pause`, `resume` and `stop`
 - `mcp report pin` and `unpin`
 - `conversation ask`, `replay`, `stop`, `pause`, `resume` and `delete`
-- `memory add`, `edit`, `delete` and `clear`
+- `memory import`, `add`, `edit`, `delete` and `clear`
 
 Before it sends anything, the command checks the context: the kubeconfig is readable, the
 context in effect (`--context`, else the current context) exists in it, the context's
@@ -1483,6 +1483,7 @@ through an operator-owned API instead is planned.
 
 ```
 kmctl memory export <crew> [flags]
+kmctl memory import <crew> [flags]
 kmctl memory add <crew> <topic> <key> [value] [flags]
 kmctl memory edit <crew> <topic> <key> [value] [flags]
 kmctl memory delete <crew> <topic> <key> [flags]
@@ -1490,7 +1491,7 @@ kmctl memory clear <crew> [flags]
 ```
 
 Commands for a crew's and a Moot's long-term memory (the facts they learned, see
-[Agent context](../../concepts/agent-context/#memory)): export them, or add, edit, delete and
+[Agent context](../../concepts/agent-context/#memory)): export them, import an OMPI export, or add, edit, delete and
 clear them. Memory lives in the namespace's [Moot store](../moot-store/), and the commands reach
 it through the operator's [memory API](../memory-api/), as an aggregated API on the Kubernetes API
 server, with your kubeconfig credentials. They need no port-forward and no NATS address: the API
@@ -1498,16 +1499,16 @@ server tells the operator who you are, and your RBAC decides. Only `--scope pers
 token, because it reads the Moot's door. There is no `--nats-url`, `--creds`, `--nats-namespace` or
 `--nats-service`; memory is no longer in NATS.
 
-`add`, `edit`, `delete` and `clear` change state and need a usable Kubernetes context (see
+`import`, `add`, `edit`, `delete` and `clear` change state and need a usable Kubernetes context (see
 [Commands that change state need a Kubernetes context](#commands-that-change-state-need-a-kubernetes-context)).
 
 Memory has three scopes, and the commands name one with `--scope`:
 
 | Scope | What it is | Who may use it |
 |-------|------------|----------------|
-| `crew` (default) | The crew's own working memory | export, add, edit, delete, clear: `get` (export) or `update` (the others) on the Crew |
+| `crew` (default) | The crew's own working memory | export, import, add, edit, delete, clear: `get` (export) or `update` (the others) on the Crew |
 | `moot` | The Moot's memory, shared by every crew of the namespace | the same, with `update` on the Moot (`moots.kubemoot.ai`) for the others |
-| `person` | Your own facts, for the whole Moot | `export` only, and only your own, through the Moot's door |
+| `person` | Your own facts, for the whole Moot | `export` only, and only your own, through the Moot's door; `import` is refused until the door offers it |
 
 ### kmctl memory export
 
@@ -1555,6 +1556,38 @@ kmctl memory export homelab-pilot -n crew-homelab-pilot --dir ./pilot-memory
 
 kmctl memory export homelab-pilot -n crew-homelab-pilot --scope moot --report
 kmctl memory export homelab-pilot -n crew-homelab-pilot --scope person --dir ./my-memory
+```
+
+### kmctl memory import
+
+```
+kmctl memory import <crew> -f <file> [-n <namespace>] [--scope crew|moot|person] [--dry-run]
+```
+
+Add the facts of an OMPI export to one scope: the zip or directory `kmctl memory export` writes (or a zip or
+JSON from another system that follows the spec), over the operator's [memory API](../memory-api/#import).
+You need `update` on the Crew, or on the Moot with `--scope moot`. Every object is checked against the spec's
+required fields, a forgotten identifier (a tombstone) is not restored, what the Moot's data rule refuses is
+refused (a person named as a contributor while the Moot keeps nothing about people, a credential), and each
+object gets a line in the receipt. kmctl prints the counts and then each refusal with its reason. With
+`--dry-run` the operator reads the scope and reports what would happen, and writes nothing.
+
+`--scope person` is refused for now: a person imports their own memory through the Moot's door, and the
+door does not offer that yet.
+
+| Flag | Short | Default | Description |
+|---|---|---|---|
+| `-f` | `-f` | none | The export to import: a zip, a JSON file or an export directory (required) |
+| `-n` | `-n` | the context's namespace | Namespace of the crew |
+| `--scope` | | `crew` | `crew` or `moot` (`person` is refused) |
+| `--dry-run` | | off | Report what the import would do and change nothing |
+
+**Example:**
+
+```bash
+kmctl memory import homelab-pilot -n crew-homelab-pilot -f ./pilot-memory --dry-run
+# 11 accepted, 0 merged, 0 replaced, 1 refused, 0 tombstones (dry run: nothing was changed)
+kmctl memory import homelab-pilot -n crew-homelab-pilot -f ./pilot-memory
 ```
 
 ### kmctl memory add and edit
