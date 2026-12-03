@@ -1,0 +1,159 @@
+#!/usr/bin/env bash
+# Tests of the checks themselves: the ADL linter, the traceability check and the two pull request
+# gates must reject what they are meant to reject and accept a recorded decision.
+# Usage: verify/test-verify.sh    exit 0 = every case behaved
+set -uo pipefail
+arch="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+repo="$(cd "${arch}/.." && pwd)"
+work="$(mktemp -d)"
+trap 'rm -rf "${work}"' EXIT
+failures=0 n=0
+
+expect() { # name, want (pass|fail), command...
+  local name="$1" want="$2"
+  shift 2
+  n=$((n + 1))
+  if "$@" >"${work}/log" 2>&1; then got=pass; else got=fail; fi
+  if [ "${got}" = "${want}" ]; then echo "ok   ${name}"; else
+    echo "FAIL ${name}: wanted ${want}, got ${got}" >&2; sed 's/^/       /' "${work}/log" >&2; failures=$((failures + 1)); fi
+}
+
+# --- the linter ---
+adl() { # dir, content: one component with the given body
+  mkdir -p "$1"; printf '%s\n' "$2" >"$1/t.adl"
+}
+head_lines='DEFINE COMPONENT t
+DESCRIPTION a test component
+PATHS scripts'
+expect "lint accepts the real ADL" pass bash "${arch}/verify/lint-adl.sh"
+adl "${work}/ok" "${head_lines}
+ASSERT [one] a rule
+WHEN [two] a state THEN an action
+NEVER [three] a thing
+CHECKED IN kmctl"
+expect "lint accepts every keyword" pass bash "${arch}/verify/lint-adl.sh" "${work}/ok" "${repo}"
+adl "${work}/dup" "${head_lines}
+ASSERT [one] a rule
+NEVER [one] another rule"
+expect "lint rejects a duplicate id" fail bash "${arch}/verify/lint-adl.sh" "${work}/dup" "${repo}"
+adl "${work}/nopaths" "DEFINE COMPONENT t
+DESCRIPTION a test component
+ASSERT [one] a rule"
+expect "lint rejects a rule without PATHS" fail bash "${arch}/verify/lint-adl.sh" "${work}/nopaths" "${repo}"
+adl "${work}/gone" "DEFINE COMPONENT t
+DESCRIPTION a test component
+PATHS does/not/exist
+ASSERT [one] a rule"
+expect "lint rejects a component that does not exist" fail bash "${arch}/verify/lint-adl.sh" "${work}/gone" "${repo}"
+adl "${work}/dash" "${head_lines}
+ASSERT [one] a rule $(printf '\342\200\224') with a dash"
+expect "lint rejects an em dash" fail bash "${arch}/verify/lint-adl.sh" "${work}/dash" "${repo}"
+adl "${work}/nothen" "${head_lines}
+WHEN [one] a state and no action"
+expect "lint rejects WHEN without THEN" fail bash "${arch}/verify/lint-adl.sh" "${work}/nothen" "${repo}"
+adl "${work}/repo" "${head_lines}
+ASSERT [one] a rule
+CHECKED IN nowhere"
+expect "lint rejects an unknown repository" fail bash "${arch}/verify/lint-adl.sh" "${work}/repo" "${repo}"
+adl "${work}/badid" "${head_lines}
+ASSERT [Bad_Id] a rule"
+expect "lint rejects a malformed id" fail bash "${arch}/verify/lint-adl.sh" "${work}/badid" "${repo}"
+adl "${work}/noid" "${head_lines}
+ASSERT a rule with no id"
+expect "lint rejects a rule without an id" fail bash "${arch}/verify/lint-adl.sh" "${work}/noid" "${repo}"
+adl "${work}/norule" "${head_lines}"
+expect "lint rejects a component with no rule" fail bash "${arch}/verify/lint-adl.sh" "${work}/norule" "${repo}"
+adl "${work}/junk" "${head_lines}
+ASSERT [one] a rule
+this is prose"
+expect "lint rejects an unknown statement" fail bash "${arch}/verify/lint-adl.sh" "${work}/junk" "${repo}"
+
+# --- traceability, on a copy of this directory ---
+copy() { rm -rf "${work}/arch"; mkdir "${work}/arch"; cp -r "${arch}/adl" "${arch}/fitness" "${arch}/fixtures" "${work}/arch/"; }
+copy
+expect "traceability accepts the real tree" pass bash "${arch}/verify/traceability.sh"
+rm "${work}/arch/fitness/names-no-homelab.sh"
+expect "traceability rejects a rule with no function" fail bash "${arch}/verify/traceability.sh" "${work}/arch"
+copy; sed -i 's/^# Rule: .*/# Rule: no-such-rule/' "${work}/arch/fitness/names-no-homelab.sh"
+expect "traceability rejects a function naming no rule" fail bash "${arch}/verify/traceability.sh" "${work}/arch"
+copy; sed -i 's/^# ADL: .*/# ADL: NEVER [names-no-homelab] something softer/' "${work}/arch/fitness/names-no-homelab.sh"
+expect "traceability rejects a stale quote of the ADL" fail bash "${arch}/verify/traceability.sh" "${work}/arch"
+copy; rm -r "${work}/arch/fixtures/names-no-homelab"
+expect "traceability rejects a rule with no violation fixture" fail bash "${arch}/verify/traceability.sh" "${work}/arch"
+copy; cp "${work}/arch/fitness/names-no-homelab.sh" "${work}/arch/fitness/extra.sh"
+expect "traceability rejects a function that is not named for its rule" fail bash "${arch}/verify/traceability.sh" "${work}/arch"
+copy; mkdir -p "${work}/arch/fixtures/orphan/c"
+expect "traceability rejects a fixture of no rule" fail bash "${arch}/verify/traceability.sh" "${work}/arch"
+
+# --- the fixtures runner rejects a function that passes its own violation ---
+copy; printf '#!/usr/bin/env bash\n# Rule: names-no-homelab\n# ADL: x\necho PASS\nexit 0\n' >"${work}/arch/fitness/names-no-homelab.sh"
+mkdir -p "${work}/arch/verify"; cp "${arch}/verify/run-fixtures.sh" "${work}/arch/verify/"
+find "${work}/arch/fixtures" -mindepth 1 -maxdepth 1 ! -name names-no-homelab -exec rm -rf {} +
+expect "fixtures reject a function that passes its violation" fail bash "${work}/arch/verify/run-fixtures.sh" "${work}/arch"
+
+# --- the pull request gates accept a recorded decision ---
+build() { # fixture-setup-path, dest
+  mkdir -p "$2"; bash "$1" "$2" >/dev/null 2>&1
+}
+amend() { # dest, message
+  (cd "$1" && git -c user.name=t -c user.email=t@example.invalid commit -q --amend -m "$2")
+}
+gate() { # rule, dest
+  ARCH_BASE="$(cat "$2/.arch-base")" bash "${arch}/fitness/$1.sh" "$2"
+}
+s="${arch}/fixtures/surface-no-silent-removal/route-removed-without-decision/setup.sh"
+for msg in "feat!: remove the b route" "refactor: tidy
+
+BREAKING CHANGE: the b route is gone" "refactor: tidy
+
+Removes: the b route"; do
+  build "${s}" "${work}/s"; amend "${work}/s" "${msg}"
+  expect "surface gate accepts '${msg%%$'\n'*}' with its marker" pass gate surface-no-silent-removal "${work}/s"
+  rm -rf "${work}/s"
+done
+t="${arch}/fixtures/tests-no-silent-removal/removed-cases-from-a-file/setup.sh"
+for msg in "feat!: drop the cases" "fix: tidy
+
+Removes: the dropped cases" "fix: drop TestDropped and the 'exports the memory' case"; do
+  build "${t}" "${work}/t"; amend "${work}/t" "${msg}"
+  expect "tests gate accepts '${msg%%$'\n'*}'" pass gate tests-no-silent-removal "${work}/t"
+  rm -rf "${work}/t"
+done
+build "${t}" "${work}/t"; amend "${work}/t" "fix: drop TestDropped only"
+expect "tests gate rejects a message that names only one of two removals" fail gate tests-no-silent-removal "${work}/t"
+rm -rf "${work}/t"
+build "${arch}/fixtures/tests-no-silent-removal/deleted-test-file/setup.sh" "${work}/t"
+amend "${work}/t" "refactor: delete export_test.go
+
+Removes: TestKeepsTheExport, folded into the contract suite"
+expect "tests gate accepts a deleted file with a Removes line" pass gate tests-no-silent-removal "${work}/t"
+rm -rf "${work}/t"
+# a test moved to another file keeps its name, so it is not a removal
+# shellcheck source=../fixtures/git-helper.sh
+source "${arch}/fixtures/git-helper.sh"
+mkdir -p "${work}/m"
+(
+  git_init "${work}/m"; mkdir pkg
+  printf 'package pkg\n\nimport "testing"\n\nfunc TestMoves(t *testing.T) {}\n' >pkg/a_test.go
+  git_commit "chore: base"; git rev-parse HEAD >.arch-base
+  git mv pkg/a_test.go pkg/b_test.go; git_commit "refactor: rename the file"
+) >/dev/null 2>&1
+expect "tests gate accepts a moved test" pass gate tests-no-silent-removal "${work}/m"
+(
+  git_init "${work}/j"; mkdir -p src
+  printf 'class ATest {\n  @Test\n  void keeps() {}\n  private void helper() {}\n}\n' >src/ATest.java
+  git_commit "chore: base"; git rev-parse HEAD >.arch-base
+  printf 'class ATest {\n  @Test\n  void keeps() {}\n}\n' >src/ATest.java; git_commit "refactor: drop a helper"
+) >/dev/null 2>&1
+expect "tests gate ignores a deleted Java helper" pass gate tests-no-silent-removal "${work}/j"
+(
+  git_init "${work}/k"; mkdir -p src
+  printf 'class ATest {\n  @Test\n  void keeps() {}\n  @Test\n  void goes() {}\n}\n' >src/ATest.java
+  git_commit "chore: base"; git rev-parse HEAD >.arch-base
+  printf 'class ATest {\n  @Test\n  void keeps() {}\n}\n' >src/ATest.java; git_commit "refactor: tidy"
+) >/dev/null 2>&1
+expect "tests gate catches a deleted Java test" fail gate tests-no-silent-removal "${work}/k"
+(cd "${repo}" && true)
+
+if [ "${failures}" -gt 0 ]; then echo "test-verify: ${failures} of ${n} cases failed" >&2; exit 1; fi
+echo "test-verify: all ${n} cases behaved"

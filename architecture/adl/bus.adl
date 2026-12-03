@@ -1,0 +1,7 @@
+# The bus: least privilege on NATS, enforced where it is tested.
+DEFINE COMPONENT nats-profiles
+DESCRIPTION Every NATS permission profile names its own crew's subjects, and components bind to the assets the operator makes
+PATHS operator/pkg/mesh operator/pkg/natsaccounts operator/pkg/prodbus
+NEVER [bus-no-broad-grant] a NATS profile grants $JS.API.>, _INBOX.>, $SYS.>, a bare > or a bare *
+ASSERT [bus-bind-never-create] components bind to streams and buckets and never create them: only the operator's provisioning, the Moot store's unbound mode and test helpers do
+NEVER [bus-prod-profile-never-skips] a test that runs under the production NATS profile skips on a permission violation or for any reason of its own; it fails
