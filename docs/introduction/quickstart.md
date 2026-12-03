@@ -94,6 +94,7 @@ clock are different.
 
 ```bash
 kubectl get modelservers,models -n kubemoot
+kubectl get moot hello                  # cluster scoped: its namespace is in the Namespace column
 kubectl get agents,crew -n hello
 kubectl edit promptmodule hello-facts-system -n hello   # change a rule, ask again
 ```
@@ -103,7 +104,7 @@ Ask another question by rerunning with `QUESTION="..." EXPECT=""` set, or with
 [its README](https://github.com/kubemoot/kmctl#install) first). The script is idempotent: rerunning it
 against the same cluster upgrades in place rather than failing.
 
-The namespace's Moot (`quickstart/crew/moot.yaml`) sets `spec.door.access.allowAnonymous: true`, because this is a local, single-user try-out and a kind cluster's kubeconfig has no bearer token for `kmctl` to present. To ask a door that requires a caller from such a kubeconfig, see [signing in with a certificate](../../reference/kmctl/#signing-in-with-a-certificate). A namespace's door requires a verified identity unless its Moot says otherwise; see [Who is asking](../../concepts/who-is-asking/#identity-is-required-by-default) to require one, and to try signing people in with Dex.
+The Moot `hello` (`quickstart/crew/moot.yaml`) is cluster scoped and makes the namespace `hello` (its pattern is `*`, so the namespace is its name); deleting the Moot deletes the namespace, the crew and their data, which is how you clean up. It sets `spec.door.access.allowAnonymous: true`, because this is a local, single-user try-out and a kind cluster's kubeconfig has no bearer token for `kmctl` to present. To ask a door that requires a caller from such a kubeconfig, see [signing in with a certificate](../../reference/kmctl/#signing-in-with-a-certificate). A namespace's door requires a verified identity unless its Moot says otherwise; see [Who is asking](../../concepts/who-is-asking/#identity-is-required-by-default) to require one, and to try signing people in with Dex.
 
 CI runs this exact script on a fresh `kind` cluster against every release's images, so
 if it breaks, the build is red before you see it. Full details, environment variables,

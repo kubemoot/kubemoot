@@ -24,6 +24,8 @@ published prompt and committed, so the result is the same on every run.
 | `memory-kmctl-commands` | kmctl keeps its memory commands: export (crew, Moot, person), import, add, edit, delete and clear | checked in the kmctl repository |
 | `memory-store-api-only` | Memory is reached only through the Moot store's API: no component outside the store imports a store backend or names a memory bucket | source scan, with the operator packages that make the assets as the stated exception |
 | `crew-gateway-untargeted` | Every crew has a Moot, and no code targets a crew's own `<crew>-discussion` gateway | source scan |
+| `moot-owns-its-namespace` | Deleting a Moot never deletes a namespace it did not create or adopt: the operator deletes a namespace only when `app.kubernetes.io/managed-by=kubemoot` and `kubemoot.ai/moot=<this Moot's name>` are both on it, and never a system namespace or its own | source scan of the one deletion function and its label test |
+| `moot-list-filtered` | The Moot list for a person never includes a Moot whose namespace they may not view: the reports API lists a Moot only after a SubjectAccessReview as the caller allows `get crews` in its namespace, and the dashboard lists Moots only through that API | source scan of the list, its check, its route and the dashboard's call |
 | `bus-no-broad-grant` | No NATS profile grants `$JS.API.>`, `_INBOX.>`, `$SYS.>`, a bare `>` or a bare `*` | the pinned profile file |
 | `bus-bind-never-create` | Components bind to streams and buckets and never create them | source scan with a short allow list |
 | `bus-prod-profile-never-skips` | A test under the production NATS profile fails on a violation and never skips | test source scan |

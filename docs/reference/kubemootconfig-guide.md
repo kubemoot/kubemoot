@@ -98,6 +98,12 @@ Every tool result is always stored as its own file in the discussion workspace; 
 
 | `timeScaleReference` | integer | `78` | The generation speed, in tokens per second, that a time scale of 1 stands for, used when a scale is `auto`. 78 is the median of the speeds calibration recorded on the reference platform (an RTX 5090 with 32 GB and an RTX 4090 with 24 GB) for the three models it serves: 25, 78 and 100 tokens per second. A cluster whose models generate at half this speed gets a scale of 2. The operator chart sets it from `kubemootConfig.timeScaleReference` |
 
+### Moot
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `moot.namespacePattern` | string | `*` | The pattern a [Moot](moot.md) with no `spec.namespacePattern` of its own names its namespace by: exactly one `*` stands for the Moot's name (`moot-*` gives `moot-pilot` for a Moot named `pilot`). The result must be a valid namespace name. It is read when a Moot first takes its namespace; the Moot records the result in `status.namespace` and never recomputes it, so changing this moves no existing Moot |
+
 ### Fitness
 
 | Field | Type | Default | Description |

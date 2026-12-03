@@ -113,7 +113,7 @@ An account's JetStream limit is its storage cap. The server counts what each str
 ```yaml
 apiVersion: kubemoot.ai/v1alpha1
 kind: Moot
-metadata: {name: moot, namespace: team}
+metadata: {name: team}
 spec:
   bus:
     storageCap: 8Gi
@@ -121,7 +121,7 @@ spec:
 
 The caps of every account together must fit in the NATS server's file store (the volume): when they do not, the server does not enable JetStream for the account that does not fit, and its calls get no answer. The Moot's `Bus` condition then says so and names the cap to lower or the volume to grow. `status.bus` shows the account's id, its cap and what its crews reserve.
 
-A crew that deletes takes its streams and buckets with it. A namespace with no crew and no Moot loses its account, with everything in it.
+A crew that deletes takes its streams and buckets with it. A namespace with no crew and no Moot loses its account, with everything in it. Deleting a Moot deletes every stream, KV bucket and object store of its account first (so no JetStream file stays on the server's disk) and then the account, in its finalizer; the Moot is not released until both are done.
 
 ## Break-glass access
 
