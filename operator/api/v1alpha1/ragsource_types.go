@@ -372,8 +372,8 @@ type RAGSourceSpec struct {
 // RerankConfig asks for the candidates of a search to be reranked by a cross-encoder before the
 // best are returned.
 type RerankConfig struct {
-	// ModelRef references the RerankModel to rerank with, in the RAGSource's namespace or
-	// cluster-wide.
+	// ModelRef references the RerankModel to rerank with, in the RAGSource's namespace, else
+	// the operator's namespace, never another tenant's.
 	// +kubebuilder:validation:Required
 	// +kubebuilder:validation:MinLength=1
 	ModelRef string `json:"modelRef"`

@@ -25,10 +25,8 @@ import (
 	"context"
 	"fmt"
 
-	"k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/event"
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
@@ -54,27 +52,12 @@ type queryRegistryRerank struct {
 	Candidates int    `json:"candidates"`
 }
 
-// findRerankModel finds the RerankModel by name in the namespace, else anywhere in the cluster; nil
-// without an error when there is none.
+// findRerankModel finds the RerankModel called name in the asking namespace, else the operator's
+// (see lookupInOwnOrOperatorNamespace). It returns nil without an error when neither has one.
 func findRerankModel(ctx context.Context, c client.Reader, namespace, name string) (*kubemootv1alpha1.RerankModel, error) {
-	rm := &kubemootv1alpha1.RerankModel{}
-	err := c.Get(ctx, types.NamespacedName{Namespace: namespace, Name: name}, rm)
-	if err == nil {
-		return rm, nil
-	}
-	if !errors.IsNotFound(err) {
-		return nil, err
-	}
-	var list kubemootv1alpha1.RerankModelList
-	if err := c.List(ctx, &list); err != nil {
-		return nil, err
-	}
-	for i := range list.Items {
-		if list.Items[i].Name == name {
-			return &list.Items[i], nil
-		}
-	}
-	return nil, nil
+	return lookupInOwnOrOperatorNamespace(ctx, c, namespace, name, func() *kubemootv1alpha1.RerankModel {
+		return &kubemootv1alpha1.RerankModel{}
+	})
 }
 
 // registryRerank is the rerank part of the registry entry of a RAGSource: nil when it asks for none or
@@ -119,7 +102,7 @@ func rerankState(rs *kubemootv1alpha1.RAGSource, rm *kubemootv1alpha1.RerankMode
 	case err != nil:
 		return metav1.ConditionFalse, phaseError, fmt.Sprintf("RerankModel '%s' cannot be read: %v; searches are served in vector order", name, err)
 	case rm == nil:
-		return metav1.ConditionFalse, "NotFound", fmt.Sprintf("RerankModel '%s' not found; searches are served in vector order", name)
+		return metav1.ConditionFalse, "NotFound", fmt.Sprintf("RerankModel '%s' not found in namespace '%s' or in the operator's namespace '%s'; searches are served in vector order", name, rs.Namespace, operatorNamespace())
 	case !rm.Status.Ready:
 		return metav1.ConditionFalse, "NotReady", fmt.Sprintf("RerankModel '%s' is not ready (%s); searches are served in vector order", name, rm.Status.Message)
 	}

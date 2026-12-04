@@ -249,24 +249,12 @@ func (r *RAGSourceReconciler) resolveEmbeddingModel(ctx context.Context, ragSour
 	return embeddingModel, nil
 }
 
-// findEmbeddingModel finds the EmbeddingModel called name: in the namespace of the resource
-// that asks, else in the operator's namespace, where the installation's default embedding model
-// lives. It looks nowhere else: a namespace is an isolation boundary, so a RAGSource never binds
-// to another tenant's model. A model found in the asking namespace is the answer even when it is
-// not ready; the operator's is not a fallback for it. It returns nil without an error when
-// neither namespace has one.
+// findEmbeddingModel finds the EmbeddingModel called name in the asking namespace, else the
+// operator's (see lookupInOwnOrOperatorNamespace). It returns nil without an error when neither has one.
 func findEmbeddingModel(ctx context.Context, c client.Reader, namespace, name string) (*kubemootv1alpha1.EmbeddingModel, error) {
-	for _, ns := range []string{namespace, operatorNamespace()} {
-		em := &kubemootv1alpha1.EmbeddingModel{}
-		err := c.Get(ctx, types.NamespacedName{Namespace: ns, Name: name}, em)
-		if err == nil {
-			return em, nil
-		}
-		if !errors.IsNotFound(err) {
-			return nil, err
-		}
-	}
-	return nil, nil
+	return lookupInOwnOrOperatorNamespace(ctx, c, namespace, name, func() *kubemootv1alpha1.EmbeddingModel {
+		return &kubemootv1alpha1.EmbeddingModel{}
+	})
 }
 
 // forceFullIndex makes the next indexing job index everything instead of
