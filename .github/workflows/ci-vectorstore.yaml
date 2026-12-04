@@ -2,7 +2,8 @@ name: CI Vector Store
 
 # The operator's provisioning of a namespace's schema and role (and the query service's use of a
 # schema) against a real PostgreSQL with the pgvector extension, which the hosted runner gets as a
-# service container. The short operator and query-service CI skip these tests without a database.
+# service container, and the indexer's real Spring start-up as a role the operator provisioned. The short
+# operator, query-service and indexer CI skip these tests without a database.
 on:
   workflow_call:
   pull_request:
@@ -12,6 +13,8 @@ on:
       - 'operator/internal/controller/vectorstore_*'
       - 'query-service-go/internal/pgstore/**'
       - 'query-service-go/internal/registry/**'
+      - 'operator/cmd/vectorstore-provision/**'
+      - 'indexer/**'
       - '.github/workflows/ci-vectorstore.yaml'
   workflow_dispatch:
 
@@ -65,3 +68,28 @@ jobs:
       - name: Query service reads its schema
         working-directory: query-service-go
         run: go test -count=1 ./internal/pgstore/... ./internal/registry/...
+
+      # The indexer's real start-up (its application.properties, the PgVectorStore bean Spring AI builds,
+      # the schema step) as a role the operator's own Ensure provisions: the login comes from the
+      # operator's vectorstore-provision, never from a script that grants by hand.
+      - name: Provision a namespace the way the operator does
+        working-directory: operator
+        run: go run ./cmd/vectorstore-provision indexer-ci | tee -a "${GITHUB_ENV}" > /dev/null
+
+      - name: Read the Java toolchain version
+        id: java
+        run: echo "version=$(.github/scripts/java-toolchain-version.sh indexer/build.gradle.kts)" >> "$GITHUB_OUTPUT"
+
+      - name: Set up JDK ${{ steps.java.outputs.version }}
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          java-version: ${{ steps.java.outputs.version }}
+          distribution: 'temurin'
+          cache: 'gradle'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+
+      - name: Indexer start-up as the operator's role
+        working-directory: indexer
+        run: ./gradlew test --tests 'ai.kubemoot.indexer.store.PgVectorStoreStartupTest'
