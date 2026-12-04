@@ -2506,6 +2506,13 @@ crd-field	RAGSource.status.index.identity.sourceKind
 crd-field	RAGSource.status.index.model
 crd-field	RAGSource.status.index.schema
 crd-field	RAGSource.status.index.server
+crd-field	RAGSource.status.indexFailures
+crd-field	RAGSource.status.indexFailures.count
+crd-field	RAGSource.status.indexFailures.generation
+crd-field	RAGSource.status.indexFailures.indexerImage
+crd-field	RAGSource.status.indexFailures.lastTime
+crd-field	RAGSource.status.indexFailures.reason
+crd-field	RAGSource.status.indexFailures.retryAfter
 crd-field	RAGSource.status.indexingStats
 crd-field	RAGSource.status.indexingStats.chunkCount
 crd-field	RAGSource.status.indexingStats.documentCount
