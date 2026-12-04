@@ -352,6 +352,14 @@ The `Moot` CRD changed scope, from namespaced to cluster scoped, and Kubernetes 
 
 The chart does not do the deletion for you: a hook that deletes a CRD would delete every Moot, so it is left to the person upgrading.
 
+### The installation's default embedding model, and where a model name is looked up
+
+The chart now creates the installation's default `EmbeddingModel` (`nomic-embed`, serving `nomic-embed-text`) in its release namespace, and KubemootConfig `defaults.embeddingModel` follows its name, so the tool indexes and resume indexes the operator makes in every namespace find a model. If you set `kubemootConfig.defaults.embeddingModel` to a model name rather than an EmbeddingModel name, remove it.
+
+- **An unmanaged `nomic-embed` EmbeddingModel already exists in the release namespace:** set `kubemootConfig.defaultEmbeddingModel.create: false` so the chart does not try to create a second one; the existing one is then the default.
+- **Lookup is limited to two namespaces.** A RAGSource's `embeddingModelRef` is found in its own namespace, then the operator's, and nowhere else. An earlier release also used a model of that name from any other namespace; that stopped for namespace isolation. A RAGSource that relied on it needs the EmbeddingModel in its own namespace or the operator's.
+- **Namespaces are provisioned again** on the first reconcile after the upgrade, to add the `hstore` and `uuid-ossp` extensions to the vector store; the data and the login stay.
+
 ### A crew's door requires identity by default
 
 A crew that declares no `spec.door.access` used to accept every caller, as the anonymous caller. It now refuses every caller that does not present a verified identity: a Kubernetes token, an OpenID Connect ID token or a declared service token. The change applies when the operator reconciles the crew: its discussion gateway restarts with the new setting, the operator logs one warning per such crew, and the crew's `Authentication` condition reads `True` with reason `Required` and says what to set.

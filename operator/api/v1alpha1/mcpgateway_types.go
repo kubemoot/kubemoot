@@ -177,7 +177,7 @@ type MCPRegistryFilter struct {
 // in the gateway's namespace schema.
 type ToolIndexConfig struct {
 	// EmbeddingModelRef names the EmbeddingModel resource the tool index embeds
-	// with (in the gateway's namespace, else cluster-wide). The operator reads the
+	// with (in the gateway's namespace, else the operator's namespace). The operator reads the
 	// endpoint from that resource's status, so the gateway names no server. When it
 	// is empty the resource is found by embeddingModel.model, then by the
 	// KubemootConfig default.

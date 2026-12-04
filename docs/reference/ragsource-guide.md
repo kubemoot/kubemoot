@@ -185,13 +185,18 @@ point at a chat model), and lets you change the embedding model, and re-index, i
 of inference models. See [Models](../models/).
 
 **Which EmbeddingModel a name resolves to.** The name in `embeddingModelRef` (or the KubemootConfig default)
-is looked up in a fixed order, so one name always finds the same model: the RAGSource's own namespace, then
-the operator's namespace, then any other namespace in sorted order. The installation owns its default
-embedding model: the operator chart creates it in the operator's namespace (KubemootConfig
-`defaults.embeddingModel` names it), so the RAGSources the operator makes itself, a gateway's tool index and a
-crew's resume index, find it from every namespace. A namespace that wants a different model under that name
-creates its own EmbeddingModel; it wins for that namespace only. The gateway's tool index resolves its model
-the same way.
+is looked up in two places, in this order: the RAGSource's own namespace, then the operator's namespace.
+Nothing else is searched. The installation owns its default embedding model: the operator chart creates it in
+the operator's namespace (KubemootConfig `defaults.embeddingModel` names it), so the RAGSources the operator
+makes itself, a gateway's tool index and a crew's resume index, find it from every namespace. A namespace that
+wants a different model under that name creates its own EmbeddingModel; it wins for that namespace only, and
+when it is not ready the RAGSource waits for it rather than using the operator's. When neither namespace has
+the name, the RAGSource is in `Error` and the message names both namespaces. The gateway's tool index
+resolves its model the same way.
+
+This is a change made for namespace isolation. Earlier releases fell back to a model of that name in any other
+namespace, which let a RAGSource silently use another tenant's EmbeddingModel. A RAGSource that relied on that
+now needs the EmbeddingModel in its own namespace or in the operator's.
 
 **An EmbeddingModel names the model, not the server.** Stored vectors match only the
 model that made them, so the EmbeddingModel pins the model (and its dimensions). Leave

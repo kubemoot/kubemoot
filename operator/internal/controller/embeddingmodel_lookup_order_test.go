@@ -18,6 +18,7 @@ package controller
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -61,10 +62,10 @@ func TestEmbeddingModelLookupOrder(t *testing.T) {
 		have  []string
 		want  string
 	}{
-		{"the asking namespace's own model wins over the operator's and any other", gwEmbedNS, []string{gwEmbedNS, defaultOperatorNamespace, lookupFirstNS}, gwEmbedNS},
-		{"the operator's namespace wins over any other namespace", gwEmbedNS, []string{defaultOperatorNamespace, lookupFirstNS, selCrew}, defaultOperatorNamespace},
-		{"another namespace is the fallback, the first in sorted order, whatever order they were made in", gwEmbedNS, []string{selCrew, lookupMiddleNS, lookupFirstNS}, lookupFirstNS},
-		{"a namespace with no model of that name and none elsewhere finds nothing", gwEmbedNS, nil, ""},
+		{"the asking namespace's own model wins over the operator's", gwEmbedNS, []string{gwEmbedNS, defaultOperatorNamespace, lookupFirstNS}, gwEmbedNS},
+		{"the operator's namespace is next", gwEmbedNS, []string{defaultOperatorNamespace, lookupFirstNS}, defaultOperatorNamespace},
+		{"another tenant's model is never used, whatever its name sorts to", gwEmbedNS, []string{lookupFirstNS, lookupMiddleNS, selCrew}, ""},
+		{"a namespace with no model and none in the operator's finds nothing", gwEmbedNS, nil, ""},
 		{"the operator's own namespace asks and finds its model", defaultOperatorNamespace, []string{defaultOperatorNamespace, lookupFirstNS}, defaultOperatorNamespace},
 	}
 	for _, tc := range cases {
@@ -77,6 +78,38 @@ func TestEmbeddingModelLookupOrder(t *testing.T) {
 				t.Errorf("found the model in %q, want %q", got, tc.want)
 			}
 		})
+	}
+}
+
+// A model in the asking namespace that is not ready is still the answer: the operator's
+// default is not a fallback for it, so the RAGSource waits for its own model.
+func TestAnOwnModelThatIsNotReadyDoesNotFallThroughToTheOperatorsNamespace(t *testing.T) {
+	t.Setenv("OPERATOR_NAMESPACE", defaultOperatorNamespace)
+	own, def := embeddingIn(gwEmbedNS), embeddingIn(defaultOperatorNamespace)
+	def.Status.Ready = true
+	cl := fake.NewClientBuilder().WithScheme(gatewayScheme(t)).WithObjects(own, def).Build()
+	r := &RAGSourceReconciler{Client: cl}
+	rs := &kubemootv1alpha1.RAGSource{
+		ObjectMeta: metav1.ObjectMeta{Name: "rs", Namespace: gwEmbedNS},
+		Spec:       kubemootv1alpha1.RAGSourceSpec{EmbeddingModelRef: lookupModelName},
+	}
+	em, err := r.resolveEmbeddingModel(context.Background(), rs)
+	if err != nil || em != nil {
+		t.Errorf("got %v %v, want (nil, nil): found but not ready, so the RAGSource waits", em, err)
+	}
+}
+
+func TestAMissingModelNamesBothNamespaces(t *testing.T) {
+	t.Setenv("OPERATOR_NAMESPACE", defaultOperatorNamespace)
+	cl := fake.NewClientBuilder().WithScheme(gatewayScheme(t)).WithObjects(embeddingIn(lookupFirstNS)).Build()
+	r := &RAGSourceReconciler{Client: cl}
+	rs := &kubemootv1alpha1.RAGSource{
+		ObjectMeta: metav1.ObjectMeta{Name: "rs", Namespace: gwEmbedNS},
+		Spec:       kubemootv1alpha1.RAGSourceSpec{EmbeddingModelRef: lookupModelName},
+	}
+	_, err := r.resolveEmbeddingModel(context.Background(), rs)
+	if err == nil || !strings.Contains(err.Error(), "'"+gwEmbedNS+"'") || !strings.Contains(err.Error(), "'"+defaultOperatorNamespace+"'") {
+		t.Errorf("got %v, want an error that names both namespaces", err)
 	}
 }
 

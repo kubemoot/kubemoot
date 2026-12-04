@@ -67,8 +67,8 @@ func TestFindEmbeddingModel(t *testing.T) {
 	if em, err := findEmbeddingModel(ctx, r.Client, gwEmbedNS, gwEmbedPilotModel); err != nil || em == nil {
 		t.Errorf("same namespace: %v %v", em, err)
 	}
-	if em, err := findEmbeddingModel(ctx, r.Client, "other-ns", gwEmbedPilotModel); err != nil || em == nil || em.Namespace != gwEmbedNS {
-		t.Errorf("cluster-wide fallback: %v %v", em, err)
+	if em, err := findEmbeddingModel(ctx, r.Client, "other-ns", gwEmbedPilotModel); err != nil || em != nil {
+		t.Errorf("another namespace's model: %v %v, want none: a namespace is an isolation boundary", em, err)
 	}
 	if em, err := findEmbeddingModel(ctx, r.Client, gwEmbedNS, "absent-embed"); err != nil || em != nil {
 		t.Errorf("absent: %v %v, want nil without an error", em, err)
@@ -76,14 +76,26 @@ func TestFindEmbeddingModel(t *testing.T) {
 }
 
 // A gateway's tool index finds the installation's default model in the operator's namespace
-// from any other namespace, which is what the operator's own RAGSources rely on.
+// from any other namespace, which is what the operator's own RAGSources rely on, and never
+// another tenant's model of that name.
 func TestToolIndexFindsTheInstallationsDefaultModelFromAnyNamespace(t *testing.T) {
-	t.Setenv("OPERATOR_NAMESPACE", "kubemoot")
-	def := embeddingIn("kubemoot")
+	t.Setenv("OPERATOR_NAMESPACE", defaultOperatorNamespace)
+	def := embeddingIn(defaultOperatorNamespace)
 	r := gatewayEmbeddingReconciler(t, def, embeddingIn("zzz-crew"))
 	gw := toolIndexGateway("", "")
 	r.recordToolIndexEmbedding(context.Background(), gw)
 	if c := gatewayCondition(t, gw); c.Status != metav1.ConditionTrue {
 		t.Errorf("condition = %+v, want the default model found", c)
+	}
+}
+
+func TestToolIndexNeverUsesAnotherTenantsModel(t *testing.T) {
+	t.Setenv("OPERATOR_NAMESPACE", defaultOperatorNamespace)
+	r := gatewayEmbeddingReconciler(t, embeddingIn("zzz-crew"))
+	gw := toolIndexGateway("", "")
+	r.recordToolIndexEmbedding(context.Background(), gw)
+	c := gatewayCondition(t, gw)
+	if c.Status != metav1.ConditionFalse || !strings.Contains(c.Message, gwEmbedNS) || !strings.Contains(c.Message, defaultOperatorNamespace) {
+		t.Errorf("condition = %+v, want False naming the gateway's namespace and the operator's", c)
 	}
 }
