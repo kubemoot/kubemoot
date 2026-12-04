@@ -4,9 +4,11 @@ import ai.kubemoot.agent.nats.NatsConnectionSettings;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.nats.client.Connection;
+import io.nats.client.JetStreamApiException;
 import io.nats.client.KeyValue;
 import io.nats.client.Nats;
 import io.nats.client.Options;
+import io.nats.client.api.KeyValueEntry;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.ai.document.Document;
@@ -69,10 +71,7 @@ public class NatsKVSourceLoader implements SourceLoader {
 
         try (Connection nc = Nats.connect(connectionOptions(natsUrl, System::getenv))) {
             KeyValue kv = nc.keyValue(bucket);
-            byte[] value = kv.get(key).getValue();
-
-            List<Map<String, Object>> entries = objectMapper.readValue(value,
-                    new TypeReference<>() {});
+            List<Map<String, Object>> entries = readEntries(kv, bucket, key);
 
             logger.info("Parsed {} resume entries from NATS KV", entries.size());
 
@@ -92,6 +91,25 @@ public class NatsKVSourceLoader implements SourceLoader {
         } catch (Exception e) {
             throw new IllegalStateException("Failed to read from NATS KV bucket=" + bucket + " key=" + key, e);
         }
+    }
+
+    /**
+     * Reads the resume pool from the key. A missing key means no resumes were published yet: it
+     * returns an empty list and logs once at info. A record that exists but cannot be read or
+     * parsed fails the run.
+     */
+    List<Map<String, Object>> readEntries(KeyValue kv, String bucket, String key)
+            throws IOException, JetStreamApiException {
+        KeyValueEntry entry = kv.get(key);
+        if (entry == null) {
+            logger.info("No resume record yet in NATS KV bucket={} key={}; nothing to index", bucket, key);
+            return List.of();
+        }
+        List<Map<String, Object>> entries = objectMapper.readValue(entry.getValue(), new TypeReference<>() {});
+        if (entries == null) {
+            throw new IOException("The resume record in bucket=" + bucket + " key=" + key + " is not a JSON array");
+        }
+        return entries;
     }
 
     /**
