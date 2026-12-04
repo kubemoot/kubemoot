@@ -29,6 +29,7 @@ import (
 	"strconv"
 	"time"
 
+	batchv1 "k8s.io/api/batch/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 
@@ -37,37 +38,76 @@ import (
 	"github.com/kubemoot/kubemoot/operator/internal/vectorstore"
 )
 
-// liveMatchesRecorded probes the model at the endpoint an index build uses and compares it with the
+// probeVerdict is what a probe of the model found. A probe that could not finish (the server is busy
+// with builds, a timeout, the store unreadable) says nothing about the model: it is not a change, and
+// it never discards a build or asks for a new measurement.
+type probeVerdict int
+
+const (
+	// probeSame: the model embeds the probe texts as recorded, or there is nothing to compare.
+	probeSame probeVerdict = iota
+	// probeChanged: the model answered, and its embeddings differ from the recorded ones.
+	probeChanged
+	// probeInconclusive: the probe did not finish. Look again when the server can answer.
+	probeInconclusive
+)
+
+// liveMatchesRecorded reports whether the model still embeds as recorded; a probe that is not
+// conclusive reads as not matching. See probeRecorded for the three outcomes.
+func (r *RAGSourceReconciler) liveMatchesRecorded(ctx context.Context, em *kubemootv1alpha1.EmbeddingModel, where string) (bool, string) {
+	verdict, why := r.probeRecorded(ctx, em, where)
+	return verdict == probeSame, why
+}
+
+// probeRecorded probes the model at the endpoint an index build uses and compares it with the
 // fingerprint recorded for the EmbeddingModel. With no store to keep fingerprints in, or none recorded
 // yet, there is nothing to compare and the model passes: identity alone guards the index then. The
-// string says why the model does not match.
-func (r *RAGSourceReconciler) liveMatchesRecorded(ctx context.Context, em *kubemootv1alpha1.EmbeddingModel, where string) (bool, string) {
+// string says why the model does not match, or why the probe could not tell.
+func (r *RAGSourceReconciler) probeRecorded(ctx context.Context, em *kubemootv1alpha1.EmbeddingModel, where string) (probeVerdict, string) {
 	fp := em.Status.Fingerprint
 	if r.Fingerprints == nil || fp == nil || fp.ProbeSet != fingerprint.ProbeSet {
-		return true, ""
+		return probeSame, ""
 	}
 	recorded, found, err := r.Fingerprints.GetFingerprint(ctx, em.Namespace, fp.ID)
 	switch {
 	case err != nil:
 		recordProbe(em.Namespace, em.Name, where, probeError)
-		return false, fmt.Sprintf("the recorded fingerprint of embedding model %s cannot be read: %v", em.Name, err)
+		return probeInconclusive, fmt.Sprintf("the recorded fingerprint of embedding model %s cannot be read: %v", em.Name, err)
 	case !found:
 		recordProbe(em.Namespace, em.Name, where, probeError)
-		return false, fmt.Sprintf("the recorded fingerprint %s of embedding model %s is gone", fp.ID, em.Name)
+		return probeChanged, fmt.Sprintf("the recorded fingerprint %s of embedding model %s is gone", fp.ID, em.Name)
 	}
 	live, err := fingerprint.Measure(ctx, r.httpClient(), em.Status.Endpoint, em.Spec.Model)
 	if err != nil {
 		recordProbe(em.Namespace, em.Name, where, probeError)
-		return false, fmt.Sprintf("embedding model %s cannot be probed: %v", em.Name, err)
+		return probeInconclusive, fmt.Sprintf("embedding model %s cannot be probed: %v", em.Name, err)
 	}
 	similarity, err := fingerprint.Similarity(recorded.Vectors, live)
 	if err != nil || similarity < fingerprint.Tolerance {
 		recordProbe(em.Namespace, em.Name, where, probeMismatch)
-		return false, fmt.Sprintf("embedding model %s no longer embeds as it did when it was measured (similarity %.5f, at least %.4f is the same model)",
+		return probeChanged, fmt.Sprintf("embedding model %s no longer embeds as it did when it was measured (similarity %.5f, at least %.4f is the same model)",
 			em.Name, similarity, fingerprint.Tolerance)
 	}
 	recordProbe(em.Namespace, em.Name, where, probeOK)
-	return true, ""
+	return probeSame, ""
+}
+
+// embeddingServerBusy reports whether the embedding server the model is served through is running as
+// many index builds as it may. A probe is one more thing the server embeds, so it takes a slot in the
+// same queue as the builds: it runs when a build could, never beside the limit's worth of them, where
+// a busy server answers too slowly and the probe times out. A model with no server to share, or no
+// limit to count against, is never busy.
+func embeddingServerBusy(ctx context.Context, c client.Reader, cc *ConfigCache, em *kubemootv1alpha1.EmbeddingModel) (busy bool, active, limit int, err error) {
+	key := embeddingServerKey(em)
+	if key == "" || cc == nil {
+		return false, 0, 0, nil
+	}
+	jobs := &batchv1.JobList{}
+	if err = c.List(ctx, jobs, client.MatchingLabels{labelComponent: componentIndexer, labelEmbeddingServer: key}); err != nil {
+		return false, 0, 0, err
+	}
+	active, limit = countActiveJobs(jobs), int(cc.GetMaxIndexBuildsPerServer())
+	return active >= limit, active, limit, nil
 }
 
 func (r *RAGSourceReconciler) httpClient() *http.Client {
@@ -77,13 +117,18 @@ func (r *RAGSourceReconciler) httpClient() *http.Client {
 	return &http.Client{Timeout: probeTimeout}
 }
 
-// holdForFingerprint reports held while the model fails its probe before a build. The EmbeddingModel
-// is asked to measure again, which gives it a new fingerprint id if it changed; the build then
-// goes through the rebuild path, or starts, as the new fingerprint says.
+// holdForFingerprint reports held while the model fails its probe before a build. A model that
+// embeds differently has the EmbeddingModel asked to measure again, which gives it a new fingerprint
+// id; the build then goes through the rebuild path, or starts, as the new fingerprint says. A probe
+// that could not finish only waits: the model has not been shown to have changed.
 func (r *RAGSourceReconciler) holdForFingerprint(ctx context.Context, rs *kubemootv1alpha1.RAGSource, em *kubemootv1alpha1.EmbeddingModel) (bool, error) {
-	ok, why := r.liveMatchesRecorded(ctx, em, probeBeforeBuild)
-	if ok {
+	verdict, why := r.probeRecorded(ctx, em, probeBeforeBuild)
+	switch verdict {
+	case probeSame:
 		return false, r.shareFingerprint(ctx, rs, em)
+	case probeInconclusive:
+		logf.FromContext(ctx).Info("Index build waits for the embedding model to answer a probe", "reason", why)
+		return true, r.recordHeld(ctx, rs, "Waiting: "+why+"; the build starts when the embedding server answers")
 	}
 	logf.FromContext(ctx).Info("Index build waits for the embedding model to be measured again", "reason", why)
 	if err := r.requestRemeasure(ctx, em); err != nil {
@@ -121,18 +166,23 @@ func (r *RAGSourceReconciler) requestRemeasure(ctx context.Context, em *kubemoot
 
 // modelChangedDuringBuild reports whether the model, probed after a Job finished, no longer matches what
 // it was fingerprinted as, or was fingerprinted as something else while the Job ran. The Job's vectors
-// are then of two models and the index is not used.
-func (r *RAGSourceReconciler) modelChangedDuringBuild(ctx context.Context, rs *kubemootv1alpha1.RAGSource, em *kubemootv1alpha1.EmbeddingModel) (bool, string) {
+// are then of two models and the index is not used. The verdict is inconclusive while the embedding
+// server is saturated by other builds or the probe cannot finish: a finished build is never discarded
+// because a probe timed out, the probe is made again.
+func (r *RAGSourceReconciler) modelChangedDuringBuild(ctx context.Context, rs *kubemootv1alpha1.RAGSource, em *kubemootv1alpha1.EmbeddingModel) (probeVerdict, string) {
 	built := rs.Status.Building
 	if built == nil {
 		built = rs.Status.Index
 	}
 	if built != nil && !fingerprintsMatch(built.Fingerprint, em.Status.Fingerprint) {
-		return true, "the embedding model was fingerprinted as another model while the index was building"
+		return probeChanged, "the embedding model was fingerprinted as another model while the index was building"
 	}
-	if ok, why := r.liveMatchesRecorded(ctx, em, probeAfterBuild); !ok {
+	if busy, active, limit, err := embeddingServerBusy(ctx, r.Client, r.ConfigCache, em); err == nil && busy {
+		return probeInconclusive, fmt.Sprintf("embedding server %s is running %d of %d index builds, so the model is probed when a build finishes", em.BoundServerName(), active, limit)
+	}
+	verdict, why := r.probeRecorded(ctx, em, probeAfterBuild)
+	if verdict == probeChanged {
 		_ = r.requestRemeasure(ctx, em)
-		return true, why
 	}
-	return false, ""
+	return verdict, why
 }

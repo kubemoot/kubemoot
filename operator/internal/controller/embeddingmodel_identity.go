@@ -167,6 +167,15 @@ func (r *EmbeddingModelReconciler) recordFingerprint(ctx context.Context, em *ku
 	if measuredFor(em, key) && wasReady {
 		return
 	}
+	// A measurement is one more thing the embedding server embeds. It takes a slot in the queue the
+	// index builds wait in, so it never runs beside the limit's worth of builds, where the server
+	// answers too slowly and it would time out.
+	if busy, active, limit, err := embeddingServerBusy(ctx, r.Client, r.ConfigCache, em); err == nil && busy {
+		setFingerprinted(em, metav1.ConditionFalse, "WaitingForSlot", fmt.Sprintf(
+			"Waiting for a free embedding slot: %s is running %d of %d index builds; the model is measured when one finishes",
+			em.BoundServerName(), active, limit))
+		return
+	}
 	id, reason, err := r.measureID(ctx, em)
 	if err != nil {
 		recordProbe(em.Namespace, em.Name, probeAtBind, probeError)
