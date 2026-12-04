@@ -42,6 +42,7 @@ published prompt and committed, so the result is the same on every run.
 | `retrieval-no-crew-store` | No CRD a crew writes (RAGSource, MCPGateway, Agent) has a field that names a vector store, its address, its credentials or its collection, unless the field is marked Deprecated and ignored | `yq` over the generated CRDs, in spec only |
 | `retrieval-mode-declared` | Retrieval reaches an agent only through `spec.ragSources` or an enabled `<source>_search` tool: only the agent environment builder writes the runtime's rag-sources, and only `RagClient` reads them | source scan of the operator's controllers and the runtime |
 | `retrieval-store-pgvector-only` | No dependency file or import names a vector database other than pgvector: qdrant, milvus, chroma or weaviate | scan of the dependency files and the production imports |
+| `generated-ragsource-reconciled` | A RAGSource the operator makes for itself (tool indexes, crew resumes) is reconciled to its generator's desired spec on every reconcile, never created once and left | `grep` over the operator's controllers: a file that creates a RAGSource must also call `patchGeneratedRAGSource` |
 | `retrieval-store-role-confined` | A namespace's vector store role is never granted `CREATE` on the database, `SUPERUSER`, `CREATEDB` or `CREATEROLE`, and no production code but the operator's provisioning creates an extension (moot-store, which has its own database, and the conformance fixture are exempt) | `grep` over the operator's provisioning code and the other production sources |
 | `retrieval-store-kubemoot-only` | No rendered policy of the chart opens the vector store's PostgreSQL port to anything but pods labelled `kubemoot.ai/vector-store-client`, the Kubemoot operator, CloudNativePG's operator and the store's own instances | `helm template` with the store and the policies on, read with `jq` |
 | `retrieval-engines-conform` | The conformance suite runs in CI against the Go and the Python query service through one endpoint-taking test, and the Go engine also runs it in process | source scan of the suite and its workflow |
@@ -91,6 +92,11 @@ bash architecture/verify/run-all.sh                  # the ADL linter, traceabil
 ARCH_BASE=origin/main bash architecture/verify/run-all.sh   # adds the pull request gates
 bash architecture/verify/test-verify.sh              # tests of the checks themselves
 ```
+
+The run starts with `architecture/verify/require-tools.sh`, which stops with exit 3 and names each tool the
+machine lacks: `helm`, `yq` (mikefarah's v4), `jq`, `go`, `make` and the shell tools the functions use. A missing
+tool is not a violation of a rule, so it never reaches a function. The workflow provides `helm` and `yq` pinned on
+both kinds of runner, GitHub-hosted for pull requests and the cluster's runners for pushes to main.
 
 ## Add a rule
 

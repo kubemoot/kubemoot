@@ -9,6 +9,10 @@ dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 status=0
 step() { echo "== $*"; }
 
+# A missing tool must never read as a violation of a rule: stop first, naming it.
+step "tools"
+bash "${dir}/verify/require-tools.sh" || exit 3
+
 step "ADL lint";             bash "${dir}/verify/lint-adl.sh" || status=1
 step "traceability";         bash "${dir}/verify/traceability.sh" || status=1
 step "fitness functions on this tree"

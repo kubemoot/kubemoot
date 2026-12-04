@@ -40,8 +40,32 @@ jobs:
         with:
           go-version-file: operator/go.mod
 
+      # The fitness functions call helm and yq, so the workflow provides them, pinned, on both runner
+      # kinds: the pull request runner has them preinstalled, the homelab-runners image does not.
+      # The chart's only dependency is the local dashboard subchart, so no fetch is involved.
+      - name: Set up Helm
+        uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: 'v4.3.1'
+
+      - name: Set up yq
+        env:
+          YQ_VERSION: v4.54.3
+          YQ_SHA256: 129534601871538efe0ba4c5e62a34fb1d5f469bcb975c4fddeb467d82974973
+        run: |
+          set -euo pipefail
+          mkdir -p "${RUNNER_TEMP}/bin"
+          curl -fsSL -o "${RUNNER_TEMP}/bin/yq" "https://github.com/mikefarah/yq/releases/download/${YQ_VERSION}/yq_linux_amd64"
+          echo "${YQ_SHA256}  ${RUNNER_TEMP}/bin/yq" | sha256sum -c -
+          chmod +x "${RUNNER_TEMP}/bin/yq"
+          echo "${RUNNER_TEMP}/bin" >> "${GITHUB_PATH}"
+
       - name: Set up the release helpers
         uses: kubemoot/release-actions/setup@77017e17f344408ea83996348d7c52acaacbe80b # v0.13.1
+
+      # Fails first, naming a tool the runner lacks, so a missing tool is never read as a violation.
+      - name: Check the tools
+        run: bash architecture/verify/require-tools.sh
 
       - name: Shellcheck the architecture scripts
         run: shellcheck -x -P SCRIPTDIR architecture/fitness/*.sh architecture/fitness/lib/*.sh architecture/verify/*.sh architecture/fixtures/*.sh architecture/fixtures/*/*/setup.sh

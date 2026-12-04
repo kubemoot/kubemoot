@@ -194,6 +194,23 @@ expect "tests gate ignores a deleted Java helper" pass gate tests-no-silent-remo
   printf 'class ATest {\n  @Test\n  void keeps() {}\n}\n' >src/ATest.java; git_commit "refactor: tidy"
 ) >/dev/null 2>&1
 expect "tests gate catches a deleted Java test" fail gate tests-no-silent-removal "${work}/k"
+
+# --- the tool check: a missing tool stops the run, named, and never reads as a violation ---
+tools_without() { # tool: a PATH holding every required tool but the one named
+  rm -rf "${work:?}/bin"; mkdir -p "${work}/bin"
+  for t in bash git grep awk sed find sort diff mktemp jq go helm yq make; do
+    [ "$t" = "$1" ] && continue
+    p="$(command -v "$t")" && ln -s "$p" "${work}/bin/$t"
+  done
+}
+expect "the tool check passes with every tool present" pass bash "${arch}/verify/require-tools.sh"
+tools_without helm
+expect "the tool check fails when helm is missing" fail env PATH="${work}/bin" bash "${arch}/verify/require-tools.sh"
+out="$(env PATH="${work}/bin" "$(command -v bash)" "${arch}/verify/require-tools.sh" 2>&1)"
+if grep -q 'helm' <<<"${out}"; then echo "ok   the tool check names helm"; n=$((n + 1)); else
+  echo "FAIL the tool check does not name the missing helm" >&2; failures=$((failures + 1)); n=$((n + 1)); fi
+tools_without yq
+expect "the tool check fails when yq is missing" fail env PATH="${work}/bin" bash "${arch}/verify/require-tools.sh"
 (cd "${repo}" && true)
 
 if [ "${failures}" -gt 0 ]; then echo "test-verify: ${failures} of ${n} cases failed" >&2; exit 1; fi
