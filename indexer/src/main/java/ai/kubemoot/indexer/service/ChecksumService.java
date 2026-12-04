@@ -1,6 +1,7 @@
 package ai.kubemoot.indexer.service;
 
 import ai.kubemoot.indexer.source.Downloads;
+import ai.kubemoot.indexer.source.McpToolLister;
 import ai.kubemoot.indexer.config.IndexerConfig;
 import org.eclipse.jgit.api.Git;
 import org.eclipse.jgit.api.LsRemoteCommand;
@@ -27,6 +28,7 @@ import java.util.HexFormat;
  *   <li>S3: Uses AWS SDK listObjectsV2 to hash key+ETag list (no download)</li>
  *   <li>URL: Uses HTTP HEAD requests to hash ETag/Last-Modified headers (no body)</li>
  *   <li>MCP-Registry: Uses registry API to hash server names/versions</li>
+ *   <li>MCP-Server: Lists the server's tools (tools/list) and hashes them</li>
  *   <li>Document: Uses HTTP HEAD on each URL to hash ETag/Last-Modified/Content-Length</li>
  * </ul>
  */
@@ -38,9 +40,12 @@ public class ChecksumService {
     private final IndexerConfig config;
     private final WebClient webClient;
 
-    public ChecksumService(IndexerConfig config, WebClient.Builder webClientBuilder) {
+    private final McpToolLister toolLister;
+
+    public ChecksumService(IndexerConfig config, WebClient.Builder webClientBuilder, McpToolLister toolLister) {
         this.config = config;
         this.webClient = Downloads.client(webClientBuilder);
+        this.toolLister = toolLister;
     }
 
     /**
@@ -55,6 +60,7 @@ public class ChecksumService {
                 case "s3" -> calculateS3Checksum();
                 case "url" -> calculateUrlChecksum();
                 case "mcp-registry" -> calculateMcpRegistryChecksum();
+                case "mcp-server" -> calculateMcpServerChecksum();
                 case "document" -> calculateDocumentChecksum();
                 case "nats-kv" -> System.getenv("KUBEMOOT_NATS_KV_CONTENT_HASH");
                 default -> {
@@ -203,6 +209,23 @@ public class ChecksumService {
             logger.error("Failed to calculate MCP Registry checksum", e);
             return null;
         }
+    }
+
+    /**
+     * Calculate checksum for an MCP server source: the tools the server lists (name, description and
+     * input schema), which is what the index holds.
+     */
+    private String calculateMcpServerChecksum() {
+        if (config.mcpServerUrl() == null || config.mcpServerUrl().isBlank()) {
+            logger.warn("MCP server URL not configured");
+            return null;
+        }
+        StringBuilder listing = new StringBuilder();
+        for (McpToolLister.Tool tool : toolLister.list(config.mcpServerUrl(), config.mcpServerTransport())) {
+            listing.append(tool.name()).append('\n').append(tool.description()).append('\n')
+                .append(tool.inputSchemaJson()).append('\n');
+        }
+        return listing.toString();
     }
 
     /**

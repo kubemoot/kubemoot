@@ -128,41 +128,25 @@ public class McpRegistrySourceLoader implements SourceLoader {
         String toolName = tool.path(FIELD_NAME).asText();
         String toolDescription = tool.path(FIELD_DESCRIPTION).asText("");
 
-        // Create searchable content combining server and tool info
-        String content = String.format("""
-            Server: %s
-            Tool: %s
-            Description: %s
-            Server Description: %s
-            """,
-            serverName, toolName, toolDescription, serverDescription);
-
-        Map<String, Object> metadata = new HashMap<>();
-        metadata.put(META_SOURCE, META_SOURCE_VALUE);
-        metadata.put(META_REGISTRY_URL, config.mcpRegistryUrl());
-        metadata.put(META_SERVER_NAME, serverName);
-        metadata.put(META_TOOL_NAME, toolName);
-        metadata.put(META_FULL_TOOL_NAME, serverName + ":" + toolName);
+        Map<String, Object> extra = new HashMap<>();
+        extra.put(META_REGISTRY_URL, config.mcpRegistryUrl());
 
         // Include transport info if available
         if (server.has(META_TRANSPORT)) {
-            metadata.put(META_TRANSPORT, server.path(META_TRANSPORT).asText());
+            extra.put(META_TRANSPORT, server.path(META_TRANSPORT).asText());
         }
 
         // Include image info for provisioning
         if (server.has(META_IMAGE)) {
-            metadata.put(META_IMAGE, server.path(META_IMAGE).asText());
+            extra.put(META_IMAGE, server.path(META_IMAGE).asText());
         }
         if (server.has(META_PORT)) {
-            metadata.put(META_PORT, server.path(META_PORT).asInt());
+            extra.put(META_PORT, server.path(META_PORT).asInt());
         }
 
         // Include tool parameters schema if available
-        if (tool.has("inputSchema")) {
-            metadata.put("parameters", tool.path("inputSchema").toString());
-        }
-
-        return new Document(content, metadata);
+        String schema = tool.has("inputSchema") ? tool.path("inputSchema").toString() : null;
+        return ToolDocuments.tool(META_SOURCE_VALUE, serverName, serverDescription, toolName, toolDescription, schema, extra);
     }
 
     private Document createServerDocument(String serverName, String serverDescription,

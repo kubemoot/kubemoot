@@ -112,6 +112,21 @@ func applyMCPRegistrySource(spec *kubemootv1alpha1.RAGSourceSpec, want *kubemoot
 	got.URL, got.Type, got.AuthSecretRef, got.Filter = want.URL, want.Type, want.AuthSecretRef, want.Filter
 }
 
+// applyMCPServerSource sets the MCP server source a tool index reads, and clears the registry source an
+// earlier release made the index with: a tool server is not a registry.
+func applyMCPServerSource(spec *kubemootv1alpha1.RAGSourceSpec, want *kubemootv1alpha1.RAGMCPServerSource) {
+	if want == nil {
+		return
+	}
+	spec.Source.Type = kubemootv1alpha1.RAGSourceTypeMCPServer
+	spec.Source.MCPRegistry = nil
+	if spec.Source.MCPServer == nil {
+		spec.Source.MCPServer = &kubemootv1alpha1.RAGMCPServerSource{}
+	}
+	got := spec.Source.MCPServer
+	got.URL, got.Transport, got.Name = want.URL, want.Transport, want.Name
+}
+
 // applyNatsKVSource sets the NATS key-value source of a resume index: bucket, key and content hash.
 func applyNatsKVSource(spec *kubemootv1alpha1.RAGSourceSpec, want *kubemootv1alpha1.NatsKVSource) {
 	if want == nil {

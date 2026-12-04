@@ -306,8 +306,8 @@ gains are not part of this feature.
 The operator makes a RAGSource for three things: the tool index of an MCPServer (`<server>-tools`), the tool index of
 an MCPGateway (`<gateway>-tools`) and the resume index of a crew (`crew-<crew>-resumes`). They are reconciled, not
 made once and left: on every reconcile of their owner the operator sets the fields it owns, and writes nothing when
-the object already has them. The fields it owns are the `source` it reads (a registry endpoint or the resume's
-key-value key and content hash), the `embeddingModelRef` and, for a resume, its chunk size. Every other field
+the object already has them. The fields it owns are the `source` it reads (the MCP server of a server's tool index, a
+registry endpoint for a gateway's, or the resume's key-value key and content hash), the `embeddingModelRef` and, for a resume, its chunk size. Every other field
 belongs to the RAGSource controller or to you, and is never overwritten.
 
 The operator writes only a RAGSource it made: one controlled by the MCPServer, MCPGateway or coordinator Agent, or
@@ -405,6 +405,12 @@ The docling-serve image (`quay.io/docling-project/docling-serve-cpu`) is managed
 ### Other Source Types
 
 - **URL** (`type: url`): For web pages
+- **MCP server** (`type: mcp-server`): indexes the tools of one MCP server by asking it for them with the protocol's
+  `tools/list` (`source.mcpServer.url`, `transport` `streamable-http` or `sse`, optional `name`). A tool server is not
+  a registry and has no catalog API, so the operator's tool index for an MCPServer uses this type: `sse` through the
+  stdio bridge, `streamable-http` for an HTTP server, on the port the server's Service exposes. Each tool becomes one
+  document with the same text and metadata a registry source gives it. An address that does not speak MCP fails the
+  build with a reason; it never indexes nothing.
 - **MCP Registry** (`type: mcp-registry`): For indexing MCP tool descriptions
 - **NATS KV** (`type: nats-kv`): For a key of a NATS KV bucket, which the operator uses for a crew's agent resumes
 

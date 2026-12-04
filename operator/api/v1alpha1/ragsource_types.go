@@ -33,6 +33,8 @@ const (
 	RAGSourceTypeURL RAGSourceType = "url"
 	// RAGSourceTypeMCPRegistry is an MCP registry source for tool indexing
 	RAGSourceTypeMCPRegistry RAGSourceType = "mcp-registry"
+	// RAGSourceTypeMCPServer is an MCP server whose tools are indexed with the protocol's tools/list
+	RAGSourceTypeMCPServer RAGSourceType = "mcp-server"
 	// RAGSourceTypeDocument is a document source (PDF, DOCX, PPTX, images) converted via docling
 	RAGSourceTypeDocument RAGSourceType = "document"
 	// RAGSourceTypeNatsKV is a NATS KV bucket source
@@ -142,6 +144,33 @@ type RAGMCPRegistrySource struct {
 	Filter *RAGMCPRegistryFilter `json:"filter,omitempty"`
 }
 
+// MCP transports an MCP server source can be read over.
+const (
+	// MCPServerTransportStreamableHTTP is streamable HTTP at the server's /mcp.
+	MCPServerTransportStreamableHTTP = "streamable-http"
+	// MCPServerTransportSSE is SSE at the server's /sse, which is what the stdio bridge serves.
+	MCPServerTransportSSE = "sse"
+)
+
+// RAGMCPServerSource defines an MCP server whose tools a RAGSource indexes. The indexer asks the
+// server for them with the MCP protocol's tools/list; a tool server is not a registry, and nothing
+// calls a registry API on it.
+type RAGMCPServerSource struct {
+	// URL is the server's base address, for example http://fetch-mcp.tools.svc:8080
+	// +kubebuilder:validation:Required
+	URL string `json:"url"`
+
+	// Transport is how the server speaks MCP: streamable-http (at /mcp) or sse (at /sse, the stdio bridge).
+	// +kubebuilder:validation:Enum=streamable-http;sse
+	// +kubebuilder:default=streamable-http
+	// +optional
+	Transport string `json:"transport,omitempty"`
+
+	// Name is the server name its tools are filed under. The host of the URL when empty.
+	// +optional
+	Name string `json:"name,omitempty"`
+}
+
 // RAGMCPRegistryFilter defines filters for MCP registry indexing in RAGSource
 type RAGMCPRegistryFilter struct {
 	// Categories limits to specific tool categories (e.g., ["kubernetes", "database"])
@@ -155,9 +184,9 @@ type RAGMCPRegistryFilter struct {
 
 // SourceConfig defines the document source configuration
 type SourceConfig struct {
-	// Type is the source type (git, s3, url, mcp-registry, document, nats-kv). It is required
+	// Type is the source type (git, s3, url, mcp-registry, mcp-server, document, nats-kv). It is required
 	// unless the RAGSource uses an external engine, which owns its own content.
-	// +kubebuilder:validation:Enum=git;s3;url;mcp-registry;document;nats-kv
+	// +kubebuilder:validation:Enum=git;s3;url;mcp-registry;mcp-server;document;nats-kv
 	// +optional
 	Type RAGSourceType `json:"type,omitempty"`
 
@@ -176,6 +205,10 @@ type SourceConfig struct {
 	// MCPRegistry is the MCP registry source configuration for tool indexing
 	// +optional
 	MCPRegistry *RAGMCPRegistrySource `json:"mcpRegistry,omitempty"`
+
+	// MCPServer is the MCP server whose tools are indexed (tool indexing of one server)
+	// +optional
+	MCPServer *RAGMCPServerSource `json:"mcpServer,omitempty"`
 
 	// Document is the document source configuration for rich document conversion
 	// +optional

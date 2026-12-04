@@ -20,6 +20,9 @@ import java.util.List;
  *   KUBEMOOT_URL                  - URL to fetch documents from
  *   KUBEMOOT_MCP_REGISTRY_URL     - MCP registry URL (e.g., https://mcp.run/api/v1)
  *   KUBEMOOT_MCP_REGISTRY_FILTER  - Comma-separated categories to filter
+ *   KUBEMOOT_MCP_SERVER_URL       - Base URL of the MCP server whose tools are indexed (mcp-server source)
+ *   KUBEMOOT_MCP_SERVER_TRANSPORT - streamable-http (default) or sse (the stdio bridge)
+ *   KUBEMOOT_MCP_SERVER_NAME      - The server name put on each tool document
  *   KUBEMOOT_DOCUMENT_URLS        - Comma-separated document URLs (PDF, DOCX, PPTX, images)
  *   KUBEMOOT_DOCLING_ENDPOINT     - Docling-serve endpoint (default: http://localhost:5001)
  *   KUBEMOOT_DOCUMENT_DISABLE_OCR - "true" to skip OCR for text-based PDFs
@@ -60,6 +63,11 @@ public record IndexerConfig(
     // MCP Registry source
     String mcpRegistryUrl,
     List<String> mcpRegistryFilter,
+
+    // MCP server source: the server whose tools are indexed (tools/list)
+    String mcpServerUrl,
+    @DefaultValue("streamable-http") String mcpServerTransport,
+    String mcpServerName,
 
     // NATS KV source
     String natsKvBucket,

@@ -87,6 +87,10 @@ var sourceTypeChecks = map[aiv1alpha1.RAGSourceType]sourceTypeCheck{
 		present: func(s aiv1alpha1.SourceConfig) bool { return s.MCPRegistry != nil },
 		err:     "source.type is mcp-registry but source.mcpRegistry is not set",
 	},
+	aiv1alpha1.RAGSourceTypeMCPServer: {
+		present: func(s aiv1alpha1.SourceConfig) bool { return s.MCPServer != nil },
+		err:     "source.type is mcp-server but source.mcpServer is not set",
+	},
 	aiv1alpha1.RAGSourceTypeDocument: {
 		present: func(s aiv1alpha1.SourceConfig) bool { return s.Document != nil },
 		err:     "source.type is document but source.document is not set",

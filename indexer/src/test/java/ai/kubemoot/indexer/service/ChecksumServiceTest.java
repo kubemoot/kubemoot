@@ -32,7 +32,7 @@ class ChecksumServiceTest {
 
     private ChecksumService newService(IndexerConfig config) {
         WebClient.Builder builder = WebClient.builder();
-        return new ChecksumService(config, builder);
+        return new ChecksumService(config, builder, new ai.kubemoot.indexer.source.McpToolLister());
     }
 
     @Test
