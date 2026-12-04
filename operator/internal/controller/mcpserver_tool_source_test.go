@@ -20,6 +20,10 @@ import (
 	"context"
 	"testing"
 
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/utils/ptr"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
@@ -79,5 +83,60 @@ func TestAnExistingRegistryToolIndexBecomesAServerSource(t *testing.T) {
 	got := getRAG(t, cl, "tools", old.Name).Spec.Source
 	if got.Type != kubemootv1alpha1.RAGSourceTypeMCPServer || got.MCPRegistry != nil || got.MCPServer == nil || got.MCPServer.Transport != "streamable-http" {
 		t.Errorf("source = %+v, want the mcp-server source and no registry", got)
+	}
+}
+
+// ---- a server that stops having a tool index loses its RAGSource ----
+
+func staleIndexFixture(t *testing.T, srv *kubemootv1alpha1.MCPServer, extra ...client.Object) (*MCPServerReconciler, client.Client) {
+	t.Helper()
+	own := buildMCPServerToolIndexRAGSource(srv, FallbackEmbeddingModel)
+	own.OwnerReferences = []metav1.OwnerReference{*metav1.NewControllerRef(srv, kubemootv1alpha1.GroupVersion.WithKind("MCPServer"))}
+	cl := fake.NewClientBuilder().WithScheme(gatewayScheme(t)).WithObjects(append([]client.Object{own}, extra...)...).Build()
+	return &MCPServerReconciler{Client: cl, Scheme: gatewayScheme(t), ConfigCache: configWithDefault(FallbackEmbeddingModel)}, cl
+}
+
+func toolIndexExists(cl client.Client, srv *kubemootv1alpha1.MCPServer) bool {
+	err := cl.Get(context.Background(), types.NamespacedName{Namespace: srv.Namespace, Name: mcpServerToolIndexName(srv)}, &kubemootv1alpha1.RAGSource{})
+	return err == nil
+}
+
+func TestAServerThatStopsHavingAToolIndexLosesItsRAGSource(t *testing.T) {
+	stdioNoProxy := func(s *kubemootv1alpha1.MCPServer) {
+		s.Spec.Transport = kubemootv1alpha1.TransportStdio
+		s.Spec.ProxyInjection = &kubemootv1alpha1.ProxyInjectionConfig{Enabled: ptr.To(false)}
+	}
+	registryOff := func(s *kubemootv1alpha1.MCPServer) { s.Spec.Registry.Enabled = ptr.To(false) }
+	noRegistry := func(s *kubemootv1alpha1.MCPServer) { s.Spec.Registry = nil }
+	external := func(s *kubemootv1alpha1.MCPServer) { s.Spec.ExternalEndpoint = "https://mcp.example.com" }
+	for name, change := range map[string]func(*kubemootv1alpha1.MCPServer){
+		"moved to stdio with the proxy off": stdioNoProxy, "the registry was turned off": registryOff,
+		"the registry was removed": noRegistry, "became an external server": external,
+	} {
+		srv := registryServer("fetch", "tools", kubemootv1alpha1.TransportHTTP, 0)
+		r, cl := staleIndexFixture(t, srv)
+		r.retireStaleToolIndex(context.Background(), srv)
+		if !toolIndexExists(cl, srv) {
+			t.Fatalf("%s: a server that still has a tool index lost it", name)
+		}
+		change(srv)
+		r.retireStaleToolIndex(context.Background(), srv)
+		if toolIndexExists(cl, srv) {
+			t.Errorf("%s: the stale tool index RAGSource was not removed", name)
+		}
+	}
+}
+
+func TestAPersonMadeRAGSourceUnderTheToolIndexNameIsNotRemoved(t *testing.T) {
+	srv := registryServer("fetch", "tools", kubemootv1alpha1.TransportHTTP, 0)
+	srv.Spec.Registry = nil
+	mine := personMade("tools", mcpServerToolIndexName(srv), personModel)
+	cl := fake.NewClientBuilder().WithScheme(gatewayScheme(t)).WithObjects(mine).Build()
+	r := &MCPServerReconciler{Client: cl, Scheme: gatewayScheme(t), ConfigCache: configWithDefault(FallbackEmbeddingModel)}
+
+	r.retireStaleToolIndex(context.Background(), srv)
+
+	if !toolIndexExists(cl, srv) {
+		t.Error("a RAGSource a person made was removed")
 	}
 }

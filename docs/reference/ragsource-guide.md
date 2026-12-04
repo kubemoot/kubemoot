@@ -324,6 +324,11 @@ carrying the operator's `managed-by` label and a generated component (`tool-inde
 `RAGSourceNotGenerated` Warning event on the MCPServer, MCPGateway or Agent; rename or delete yours to have the
 operator manage the name.
 
+A generated RAGSource lasts as long as its owner has the thing it indexes. When an MCPServer stops having a tool index
+(its registry is turned off or removed, it moves to stdio with the proxy off, or it becomes an external server), the
+operator deletes `<server>-tools` on the server's next reconcile, and its indexer Job and pods go with it. A
+RAGSource of that name that you made is not touched.
+
 The `embeddingModelRef` follows the installation: it is KubemootConfig `defaults.embeddingModel` (a gateway's
 `toolIndex.embeddingModelRef` wins for its own index, and a crew's resume copies the model of a RAGSource you made
 in the crew's namespace when there is one). When you change the default, every generated RAGSource moves to the new

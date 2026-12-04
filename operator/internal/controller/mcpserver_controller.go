@@ -103,6 +103,9 @@ func (r *MCPServerReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 		return result, err
 	}
 
+	// A server that no longer has a tool index loses the RAGSource the operator made for it.
+	r.retireStaleToolIndex(ctx, mcpServer)
+
 	// Check if this is an external MCP server (no deployment needed)
 	if mcpServer.Spec.ExternalEndpoint != "" {
 		log.Info("Reconciling external MCPServer", "name", mcpServer.Name, "endpoint", mcpServer.Spec.ExternalEndpoint)
@@ -1049,10 +1052,34 @@ func buildMCPServerEndpoint(mcpServer *kubemootv1alpha1.MCPServer) string {
 }
 
 // mcpServerToolIndexed reports whether the operator indexes the server's tools: the registry is
-// on, and the server has a Service to read them from.
+// on, and the server has a pod and a Service to read them from (an external server has neither).
 func mcpServerToolIndexed(mcpServer *kubemootv1alpha1.MCPServer) bool {
-	return mcpServer.Spec.Registry != nil && kubemootv1alpha1.BoolOrTrue(mcpServer.Spec.Registry.Enabled) &&
-		shouldCreateMCPServerService(mcpServer)
+	return mcpServer.Spec.ExternalEndpoint == "" && mcpServer.Spec.Registry != nil &&
+		kubemootv1alpha1.BoolOrTrue(mcpServer.Spec.Registry.Enabled) && shouldCreateMCPServerService(mcpServer)
+}
+
+// retireStaleToolIndex deletes the tool index RAGSource of a server that no longer has one: its
+// registry was turned off, it moved to stdio with the proxy off, or it became an external server. The
+// RAGSource, its indexer Job and its query service would otherwise keep indexing an address that no
+// longer answers. Only a RAGSource the operator generated is deleted; Job and pods go with it by
+// owner reference.
+func (r *MCPServerReconciler) retireStaleToolIndex(ctx context.Context, mcpServer *kubemootv1alpha1.MCPServer) {
+	if mcpServerToolIndexed(mcpServer) {
+		return
+	}
+	rs := &kubemootv1alpha1.RAGSource{}
+	if err := r.Get(ctx, types.NamespacedName{Name: mcpServerToolIndexName(mcpServer), Namespace: mcpServer.Namespace}, rs); err != nil {
+		return
+	}
+	if !isGeneratedRAGSource(mcpServer, rs) || !rs.DeletionTimestamp.IsZero() {
+		return
+	}
+	policy := metav1.DeletePropagationBackground
+	if err := r.Delete(ctx, rs, &client.DeleteOptions{PropagationPolicy: &policy}); err != nil && !errors.IsNotFound(err) {
+		logf.FromContext(ctx).Error(err, "Failed to remove the stale tool index", "mcpServer", mcpServer.Name, "ragSource", rs.Name)
+		return
+	}
+	logf.FromContext(ctx).Info("Removed the tool index of a server that no longer has one", "mcpServer", mcpServer.Name, "ragSource", rs.Name)
 }
 
 // mcpServerToolIndexName is the name of the RAGSource the operator generates for the server's
