@@ -1097,7 +1097,7 @@ func (r *RAGSourceReconciler) checkJobStatus(ctx context.Context, ragSource *kub
 func (r *RAGSourceReconciler) handleJobFailure(ctx context.Context, ragSource *kubemootv1alpha1.RAGSource, message string) (ctrl.Result, error) {
 	recordIndexBuild(ragSource.Namespace, ragSource.Name, outcomeFailed, 0)
 	reason := r.indexJobFailureReason(ctx, ragSource, ragSource.Status.LastJobName, message)
-	wait := recordIndexFailure(ragSource, reason, r.getIndexerImage(ragSource), time.Now())
+	wait := r.noteIndexFailure(ragSource, reason)
 	text := failureMessage(ragSource.Status.IndexFailures, wait)
 	if rebuilding(ragSource) {
 		return r.failBuild(ctx, ragSource, text, wait)
@@ -1119,8 +1119,6 @@ func (r *RAGSourceReconciler) handleJobSuccess(ctx context.Context, ragSource *k
 		return res, err
 	}
 
-	ragSource.Status.IndexFailures = nil // a job that ran to the end ends the run of failures
-
 	if topics := job.Annotations["kubemoot.ai/topics"]; topics != "" {
 		ragSource.Status.Topics = strings.Split(topics, ",")
 		log.Info("Read topics from indexer", "topics", ragSource.Status.Topics)
@@ -1129,12 +1127,17 @@ func (r *RAGSourceReconciler) handleJobSuccess(ctx context.Context, ragSource *k
 	// Handle "unchanged" status - source hasn't changed, no indexing performed
 	if jobStatus == "unchanged" {
 		if rebuilding(ragSource) {
-			return r.failBuild(ctx, ragSource, "the indexer skipped the new collection as unchanged", retryAfterBuildFailure)
+			// A new collection the indexer calls unchanged is not a result: it counts as a failure of the
+			// run, so it is retried after a wait that doubles and not every minute.
+			why := "the indexer skipped the new collection as unchanged"
+			return r.failBuild(ctx, ragSource, why, r.noteIndexFailure(ragSource, why))
 		}
+		ragSource.Status.IndexFailures = nil
 		log.Info("Source unchanged, indexing skipped")
 		return r.handleIndexingSkipped(ctx, ragSource, now)
 	}
 
+	ragSource.Status.IndexFailures = nil // a job that ran to the end ends the run of failures
 	recordIndexBuild(ragSource.Namespace, ragSource.Name, outcomeSuccess, jobSeconds(job))
 
 	// The new index is complete: readers move to it and the old one is retired.

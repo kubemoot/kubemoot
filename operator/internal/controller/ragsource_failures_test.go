@@ -21,11 +21,13 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
@@ -291,5 +293,66 @@ func TestTheIndexerContainerKeepsItsLastLogLinesWhenItFails(t *testing.T) {
 	got := job.Spec.Template.Spec.Containers[0].TerminationMessagePolicy
 	if got != corev1.TerminationMessageFallbackToLogsOnError {
 		t.Errorf("termination message policy = %q, want the logs on error, which is where the failure reason is read", got)
+	}
+}
+
+func TestTruncateReasonCutsOnACharacterBoundary(t *testing.T) {
+	long := strings.Repeat("\u00e9", maxFailureReasonLength+10) // two bytes each
+	got := truncateReason(long)
+	if !utf8.ValidString(got) {
+		t.Fatalf("the cut split a character: %q", got)
+	}
+	if want := strings.Repeat("\u00e9", maxFailureReasonLength) + "..."; got != want {
+		t.Errorf("got %d characters, want %d plus the ellipsis", utf8.RuneCountInString(got), maxFailureReasonLength)
+	}
+	if short := "short reason"; truncateReason("  "+short+"  ") != short {
+		t.Error("a short reason is only trimmed")
+	}
+}
+
+func TestAnUnchangedNewCollectionBacksOffLikeAFailure(t *testing.T) {
+	h := newIndexHarness(t, idxNewServer, idxNewURL, 768)
+	h.reconcile()
+	name := h.jobs(componentIndexer)[0].Name
+	finishJobAnnotated(h, name, "unchanged")
+	h.reconcile()
+	f := h.rag.Status.IndexFailures
+	if f == nil || f.Count != 1 || !strings.Contains(f.Reason, "unchanged") {
+		t.Fatalf("failures = %+v, want the unchanged new collection counted as a failure", f)
+	}
+	h.reconcile()
+	if len(h.jobs(componentIndexer)) != 1 {
+		t.Errorf("jobs = %d, want the next build to wait", len(h.jobs(componentIndexer)))
+	}
+}
+
+// finishJobAnnotated completes a build Job that reports the given status annotation.
+func finishJobAnnotated(h *indexHarness, name, status string) {
+	h.t.Helper()
+	job := &batchv1.Job{}
+	if err := h.c.Get(context.Background(), client.ObjectKey{Namespace: idxNS, Name: name}, job); err != nil {
+		h.t.Fatal(err)
+	}
+	job.Annotations = map[string]string{annotationJobStatus: status}
+	if err := h.c.Update(context.Background(), job); err != nil {
+		h.t.Fatal(err)
+	}
+	job.Status.Conditions = []batchv1.JobCondition{{Type: batchv1.JobComplete, Status: corev1.ConditionTrue}}
+	if err := h.c.Status().Update(context.Background(), job); err != nil {
+		h.t.Fatal(err)
+	}
+}
+
+func TestDiscardedBuildsBackOffTooWhenTheModelKeepsChanging(t *testing.T) {
+	f := newFailingFixture(t)
+	ctx := context.Background()
+	for i, want := range []time.Duration{time.Minute, 2 * time.Minute, 4 * time.Minute} {
+		res, err := f.r.discardBuild(ctx, f.rag, "the embedding model changed")
+		if err != nil || res.RequeueAfter != want {
+			t.Fatalf("discard %d: requeue %v (%v), want %v", i+1, res.RequeueAfter, err, want)
+		}
+		if f.rag.Status.IndexFailures.Count != int32(i+1) {
+			t.Fatalf("discard %d counted %d", i+1, f.rag.Status.IndexFailures.Count)
+		}
 	}
 }

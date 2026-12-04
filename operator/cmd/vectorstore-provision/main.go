@@ -20,6 +20,10 @@ limitations under the License.
 // as one a test script made by hand.
 //
 // Usage: vectorstore-provision <namespace>
+//
+// The output holds the role's password. Write it to a file or an environment file that is not logged
+// (CI appends it to GITHUB_ENV after masking the password), never to a log.
+//
 // The administrator's URL is in KUBEMOOT_TEST_DATABASE_URL, for example
 // postgres://postgres:admin@127.0.0.1:5432/vectors?sslmode=disable.
 package main
@@ -48,7 +52,7 @@ func main() {
 
 func run(args []string, adminURL string, out io.Writer) error {
 	if len(args) != 1 {
-		return fmt.Errorf("usage: vectorstore-provision <namespace>")
+		return fmt.Errorf("usage: vectorstore-provision <namespace> (the output holds the role's password: do not log it)")
 	}
 	login, err := adminLogin(adminURL)
 	if err != nil {
