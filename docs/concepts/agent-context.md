@@ -159,6 +159,8 @@ loading a whole document:
 - The coordinator has a query service of its own. The operator indexes the crew's
   resumes into a per-crew `RAGSource` and points the coordinator at it, so the
   coordinator can narrow the crew to the agents whose expertise matches the question.
+  A missing resume record (a new namespace, a recreated bucket) indexes nothing until the
+  operator republishes it, which it does whenever the record is missing.
 - The MCP gateway can offer a tool search so an agent finds a tool by intent. It is
   optional and off unless the gateway enables it.
 
