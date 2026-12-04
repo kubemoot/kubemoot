@@ -360,6 +360,10 @@ The chart now creates the installation's default `EmbeddingModel` (`nomic-embed`
 - **Lookup is limited to two namespaces.** A RAGSource's `embeddingModelRef` is found in its own namespace, then the operator's, and nowhere else. An earlier release also used a model of that name from any other namespace; that stopped for namespace isolation. A RAGSource that relied on it needs the EmbeddingModel in its own namespace or the operator's. A `rerank.modelRef` is looked up the same way (the RerankModel kind is new in the same release, so nothing earlier relied on a wider search).
 - **Namespaces are provisioned again** on the first reconcile after the upgrade, to add the `hstore` and `uuid-ossp` extensions to the vector store; the data and the login stay.
 
+### Apply the CRDs when you upgrade
+
+The chart's `crds/` directory is installed once and `helm upgrade` does not update it. A release that adds a source type or a field (the `mcp-server` source of a RAGSource, with `authSecretRef`) needs the new CRDs, or the API server refuses the RAGSources the operator generates from them. Keep the CRDs current the way you installed them: Flux's `upgrade.crds: CreateReplace` does it on each upgrade, and without Flux run `helm show crds oci://ghcr.io/kubemoot/charts/kubemoot-operator --version <version> | kubectl apply --server-side --force-conflicts -f -` before `helm upgrade` (the quickstart does this). When the CRDs are older than the operator, the operator keeps retrying and puts a `RAGSourceRejected` Warning event on the MCPServer or Agent whose generated RAGSource was refused, naming this command.
+
 ### A crew's door requires identity by default
 
 A crew that declares no `spec.door.access` used to accept every caller, as the anonymous caller. It now refuses every caller that does not present a verified identity: a Kubernetes token, an OpenID Connect ID token or a declared service token. The change applies when the operator reconciles the crew: its discussion gateway restarts with the new setting, the operator logs one warning per such crew, and the crew's `Authentication` condition reads `True` with reason `Required` and says what to set.

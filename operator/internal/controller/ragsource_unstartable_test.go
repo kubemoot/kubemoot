@@ -29,6 +29,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/event"
 
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
 )
@@ -93,8 +94,10 @@ func TestOtherWaysAPodCannotStart(t *testing.T) {
 	}
 	unschedulable := pendingPod("j", time.Hour, missingBusSecret)
 	unschedulable.Status.Conditions = []corev1.PodCondition{{Type: corev1.PodScheduled, Status: corev1.ConditionFalse, Reason: corev1.PodReasonUnschedulable, Message: "0/3 nodes are available"}}
-	if got := f.r.podCannotStart(ctx, unschedulable, time.Now()); !strings.Contains(got, "cannot be scheduled") || !strings.Contains(got, "0/3 nodes") {
-		t.Errorf("unschedulable: %q", got)
+	// An hour with no node that fits: no node is coming.
+	unschedulable.Status.Conditions[0].LastTransitionTime = metav1.NewTime(time.Now().Add(-time.Hour))
+	if got := f.r.podCannotStart(ctx, unschedulable, time.Now()); !strings.Contains(got, "no node that fits") || !strings.Contains(got, "0/3 nodes") {
+		t.Errorf("unschedulable for an hour: %q", got)
 	}
 	pull := pendingPod("j", time.Hour, missingBusSecret)
 	pull.Status.ContainerStatuses = []corev1.ContainerStatus{{Name: componentIndexer, State: corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: "ImagePullBackOff", Message: "back-off pulling image"}}}}
@@ -227,4 +230,120 @@ func TestCrewExistsNeedsALiveCrewOfThatName(t *testing.T) {
 			t.Errorf("crewExists(%s) = %v, want %v", name, got, want)
 		}
 	}
+}
+
+// Unschedulable is the normal state while an autoscaler adds a node: it is not a failed build until it has lasted
+// far longer than any node takes to come up, measured from when the pod became unschedulable.
+func TestAnUnschedulablePodWaitsForAnAutoscalerBeforeItCountsAsFailed(t *testing.T) {
+	f := newFailingFixture(t)
+	ctx := context.Background()
+	if err := f.r.Create(ctx, &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: missingBusSecret, Namespace: rbacTestNS}}); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	podFor := func(age, unschedulableFor time.Duration) *corev1.Pod {
+		p := pendingPod("j", age, missingBusSecret)
+		p.Status.Conditions = []corev1.PodCondition{{
+			Type: corev1.PodScheduled, Status: corev1.ConditionFalse, Reason: corev1.PodReasonUnschedulable,
+			Message: "0/3 nodes are available", LastTransitionTime: metav1.NewTime(now.Add(-unschedulableFor)),
+		}}
+		return p
+	}
+	for name, tc := range map[string]struct {
+		pod  *corev1.Pod
+		want bool
+	}{
+		"three minutes: a node is being added":                        {podFor(3*time.Minute, 3*time.Minute), false},
+		"ten minutes, longer than the two-minute rule":                {podFor(10*time.Minute, 10*time.Minute), false},
+		"twenty-nine minutes":                                         {podFor(time.Hour, 29*time.Minute), false},
+		"thirty-one minutes: no node is coming":                       {podFor(time.Hour, 31*time.Minute), true},
+		"an old pod that only just became unschedulable is not stuck": {podFor(5*time.Hour, time.Minute), false},
+	} {
+		got := f.r.podCannotStart(ctx, tc.pod, now) != ""
+		if got != tc.want {
+			t.Errorf("%s: cannot start = %v, want %v", name, got, tc.want)
+		}
+	}
+}
+
+// What cannot clear by waiting for a node keeps the short rule.
+func TestWhatCannotClearByWaitingFailsAfterTwoMinutes(t *testing.T) {
+	f := newFailingFixture(t)
+	ctx := context.Background()
+	three := 3 * time.Minute
+	pull := pendingPod("j", three, missingBusSecret)
+	pull.Status.ContainerStatuses = []corev1.ContainerStatus{{Name: componentIndexer, State: corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: "ErrImagePull"}}}}
+	create := pendingPod("j", three, missingBusSecret)
+	create.Status.ContainerStatuses = []corev1.ContainerStatus{{Name: componentIndexer, State: corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: "CreateContainerConfigError"}}}}
+	secret := pendingPod("j", three, missingBusSecret)
+	configMap := pendingPod("j", three, "unused")
+	configMap.Spec.Volumes = []corev1.Volume{{Name: "c", VolumeSource: corev1.VolumeSource{ConfigMap: &corev1.ConfigMapVolumeSource{LocalObjectReference: corev1.LocalObjectReference{Name: "gone"}}}}}
+	for name, pod := range map[string]*corev1.Pod{"image pull": pull, "container create": create, "missing Secret": secret, "missing ConfigMap": configMap} {
+		if f.r.podCannotStart(ctx, pod, time.Now()) == "" {
+			t.Errorf("%s at three minutes: want a failed build", name)
+		}
+	}
+}
+
+// ---- the Crew a resume index depends on is watched, both ways ----
+
+func TestACrewCreatedAfterItsCoordinatorGetsAResumeIndexAndLosesItWhenDeleted(t *testing.T) {
+	ctx := context.Background()
+	scheme := agentReconcileScheme(t)
+	coord := resumeCoordinator()
+	tooler := mkResumeAgent(unstartableCrewNS, "nodes", unstartableCrew, testRoleTooler, nil)
+	crew := &kubemootv1alpha1.Crew{ObjectMeta: metav1.ObjectMeta{Name: unstartableCrew, Namespace: unstartableCrewNS}}
+	cl := fake.NewClientBuilder().WithScheme(scheme).WithObjects(coord, tooler).Build()
+	r := &AgentReconciler{Client: cl, Scheme: scheme, ConfigCache: configWithDefault(testNomicEmbed)}
+	key := types.NamespacedName{Namespace: unstartableCrewNS, Name: resumeRAGSourceName(unstartableCrew)}
+	exists := func() bool { return cl.Get(ctx, key, &kubemootv1alpha1.RAGSource{}) == nil }
+
+	r.syncCrewResumes(ctx, coord)
+	if exists() {
+		t.Fatal("a crew with no Crew resource got a resume index")
+	}
+
+	// The Crew appears: the Agent controller's watch passes the event and enqueues the namespace's Agents, the
+	// coordinator among them.
+	if err := cl.Create(ctx, crew); err != nil {
+		t.Fatal(err)
+	}
+	if !crewAgentWiringChanged().Create(event.CreateEvent{Object: crew}) {
+		t.Error("the creation of a Crew does not reach the Agent controller")
+	}
+	if !enqueuesAgent(t, cl, crew, coord.Name) {
+		t.Error("the creation of a Crew does not enqueue the coordinator of its namespace")
+	}
+	r.syncCrewResumes(ctx, coord)
+	if !exists() {
+		t.Fatal("the Crew now exists but the crew got no resume index")
+	}
+
+	// The Crew goes: the same path removes the index.
+	if err := cl.Delete(ctx, crew); err != nil {
+		t.Fatal(err)
+	}
+	if !crewAgentWiringChanged().Delete(event.DeleteEvent{Object: crew}) || !enqueuesAgent(t, cl, crew, coord.Name) {
+		t.Error("the deletion of a Crew does not reach the coordinator")
+	}
+	// The index belongs to the coordinator by owner reference, as the controller makes it.
+	made := &kubemootv1alpha1.RAGSource{}
+	_ = cl.Get(ctx, key, made)
+	if !metav1.IsControlledBy(made, coord) {
+		t.Fatalf("the resume RAGSource is not controlled by its coordinator: %+v", made.OwnerReferences)
+	}
+	r.syncCrewResumes(ctx, coord)
+	if exists() {
+		t.Error("the Crew is gone but its resume index remains")
+	}
+}
+
+func enqueuesAgent(t *testing.T, cl client.Client, crew *kubemootv1alpha1.Crew, agent string) bool {
+	t.Helper()
+	for _, req := range namespaceAgentRequests[*kubemootv1alpha1.Crew](context.Background(), cl, "Crew", crew) {
+		if req.Name == agent && req.Namespace == crew.Namespace {
+			return true
+		}
+	}
+	return false
 }

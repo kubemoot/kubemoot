@@ -606,6 +606,16 @@ spec:
                     description: MCPServer is the MCP server whose tools are indexed
                       (tool indexing of one server)
                     properties:
+                      authHeader:
+                        description: AuthHeader names the header that carries the
+                          Secret's "api-key". X-API-Key when empty.
+                        type: string
+                      authSecretRef:
+                        description: |-
+                          AuthSecretRef references a Secret with the credential the server asks for: a "bearer-token" key
+                          (sent as Authorization: Bearer) or an "api-key" key (sent in authHeader); a bearer token wins.
+                          It is the same Secret, and the same keys, an MCPServer's registry names for the gateway.
+                        type: string
                       name:
                         description: Name is the server name its tools are filed under.
                           The host of the URL when empty.

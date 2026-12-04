@@ -944,7 +944,23 @@ func buildMCPServerSourceEnv(ragSource *kubemootv1alpha1.RAGSource) []corev1.Env
 	if server.Name != "" {
 		env = append(env, corev1.EnvVar{Name: "KUBEMOOT_MCP_SERVER_NAME", Value: server.Name})
 	}
+	if server.AuthSecretRef != "" {
+		// Both keys are optional in the Secret: the pod starts with whichever the Secret has.
+		env = append(env, optionalSecretEnv("KUBEMOOT_MCP_SERVER_BEARER_TOKEN", server.AuthSecretRef, "bearer-token"),
+			optionalSecretEnv("KUBEMOOT_MCP_SERVER_API_KEY", server.AuthSecretRef, "api-key"))
+		if server.AuthHeader != "" {
+			env = append(env, corev1.EnvVar{Name: "KUBEMOOT_MCP_SERVER_AUTH_HEADER", Value: server.AuthHeader})
+		}
+	}
 	return env
+}
+
+// optionalSecretEnv is a variable taken from a Secret key that may be absent.
+func optionalSecretEnv(name, secret, key string) corev1.EnvVar {
+	optional := true
+	return corev1.EnvVar{Name: name, ValueFrom: &corev1.EnvVarSource{SecretKeyRef: &corev1.SecretKeySelector{
+		LocalObjectReference: corev1.LocalObjectReference{Name: secret}, Key: key, Optional: &optional,
+	}}}
 }
 
 // buildMCPRegistrySourceEnv builds env vars for MCP registry source type.
