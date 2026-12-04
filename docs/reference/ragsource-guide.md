@@ -283,7 +283,10 @@ spec:
     candidates: 20           # fetched from the vector store for the reranker to order
 ```
 
-A [RerankModel](../models/#rerankmodel) is served through a ModelServer, like an EmbeddingModel. The Go query
+A [RerankModel](../models/#rerankmodel) is served through a ModelServer, like an EmbeddingModel, and is looked up
+the same way: in the RAGSource's own namespace, then the operator's namespace, nothing else, so a RAGSource never
+uses another tenant's reranker (a model in its own namespace that is not ready does not fall through to the
+operator's). The Go query
 service fetches `candidates` passages (or the query's `top_k` if that is more), sends them to the reranker and
 returns the best `top_k` in the reranker's order. The passage's `score` is then the reranker's score, and the vector
 search's stays beside it as `vector_score`; `threshold` applies to the vector search. A reranker that fails answers
@@ -291,7 +294,7 @@ the query `502`, like an embedding server that fails.
 
 Only the Go query service reranks. With the Python engine (kept for one more release) the RAGSource is served in
 vector order and says so in the `RerankUnsupported` condition. A RAGSource whose RerankModel is not found or not
-ready is served in vector order too, and `RerankReady` says why. Choosing a default reranker and measuring what it
+ready is served in vector order too, and `RerankReady` says why and, when it is not found, names both namespaces. Choosing a default reranker and measuring what it
 gains are not part of this feature.
 
 ## Serving a RAGSource from your own engine

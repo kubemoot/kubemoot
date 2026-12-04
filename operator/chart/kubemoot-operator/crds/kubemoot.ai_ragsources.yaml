@@ -513,8 +513,8 @@ spec:
                     type: integer
                   modelRef:
                     description: |-
-                      ModelRef references the RerankModel to rerank with, in the RAGSource's namespace or
-                      cluster-wide.
+                      ModelRef references the RerankModel to rerank with, in the RAGSource's namespace, else
+                      the operator's namespace, never another tenant's.
                     minLength: 1
                     type: string
                 required:
