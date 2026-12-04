@@ -36,5 +36,6 @@ NEVER [indexer-failures-back-off] the RAGSource controller creates an indexing j
 
 DEFINE COMPONENT retrieval-tool-index-ingress
 DESCRIPTION The tool index of an MCPServer can reach the server it indexes, and only its own indexer can
-PATHS operator/internal/netpol operator/internal/controller
+PATHS operator/internal/netpol operator/internal/controller operator/pkg/mesh
 NEVER [mcp-ingress-admits-own-indexer] an MCPServer's ingress policy admits every indexer, or none: it admits the indexer Job pods of that server's own generated tool-index RAGSource only (same namespace, component indexer AND the kubemoot.ai/ragsource label equal to that RAGSource's name), on the port its Service exposes, so the tool index can read the server and no other indexer can
+NEVER [indexer-labels-one-constant] a Go file other than the mesh contract (operator/pkg/mesh) spells the kubemoot.ai/ragsource label or defines the indexer component name as a string literal: the network policy, the RAGSource controller and the mesh read one constant each, so a policy that admits an indexer's pods and the controller that labels them cannot disagree
