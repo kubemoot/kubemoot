@@ -73,7 +73,7 @@ func TestAnExistingRegistryToolIndexBecomesAServerSource(t *testing.T) {
 	old := buildMCPServerToolIndexRAGSource(srv, FallbackEmbeddingModel)
 	old.Spec.Source = kubemootv1alpha1.SourceConfig{
 		Type:        kubemootv1alpha1.RAGSourceTypeMCPRegistry,
-		MCPRegistry: &kubemootv1alpha1.RAGMCPRegistrySource{URL: "http://fetch.tools:3000", Type: "custom"},
+		MCPRegistry: &kubemootv1alpha1.RAGMCPRegistrySource{URL: "http://fetch.tools:3000", Type: registryTypeCustom},
 	}
 	cl := fake.NewClientBuilder().WithScheme(gatewayScheme(t)).WithObjects(old).Build()
 	r := &MCPServerReconciler{Client: cl, Scheme: gatewayScheme(t), ConfigCache: configWithDefault(FallbackEmbeddingModel)}
@@ -130,7 +130,7 @@ func TestAServerThatStopsHavingAToolIndexLosesItsRAGSource(t *testing.T) {
 func TestAPersonMadeRAGSourceUnderTheToolIndexNameIsNotRemoved(t *testing.T) {
 	srv := registryServer("fetch", "tools", kubemootv1alpha1.TransportHTTP, 0)
 	srv.Spec.Registry = nil
-	mine := personMade("tools", mcpServerToolIndexName(srv), personModel)
+	mine := personMade("tools", mcpServerToolIndexName(srv))
 	cl := fake.NewClientBuilder().WithScheme(gatewayScheme(t)).WithObjects(mine).Build()
 	r := &MCPServerReconciler{Client: cl, Scheme: gatewayScheme(t), ConfigCache: configWithDefault(FallbackEmbeddingModel)}
 
