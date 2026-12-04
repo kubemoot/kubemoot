@@ -18,9 +18,12 @@ on:
       - '.github/scripts/check-native-libs.sh'
       - '.github/scripts/check-native-target.sh'
       - '.github/scripts/run-native-check.sh'
+      - '.github/scripts/native-check-scope.sh'
       - '.github/actions/build-agent-runtime-native/**'
       - '.github/scripts/stub-mcp-server.py'
       - '.github/workflows/ci-agent-runtime.yaml'
+      - 'Makefile'
+      - 'scripts/verify.sh'
   workflow_dispatch:
     inputs:
       native_check:
@@ -87,9 +90,10 @@ jobs:
           go build -o "${RUNNER_TEMP}/moot-store-dev" ./cmd/moot-store-dev
           echo "MOOT_STORE_DEV_BIN=${RUNNER_TEMP}/moot-store-dev" >> "${GITHUB_ENV}"
 
+      # Gradle's build: compile, the tests and the checkstyle checks; the same command the
+      # pre-push hook runs (scripts/verify.sh).
       - name: Build and test
-        working-directory: agent-runtime
-        run: ./gradlew build
+        run: make verify-agent-runtime
 
       # A skipped integration test passes, so a missing binary would hide it. Fail instead.
       - name: Check the nats-server and Moot store integration tests ran
@@ -106,8 +110,8 @@ jobs:
           done
 
   # The native image is built and started on pull requests only through the native-check job,
-  # and only when the change can break it: the dependencies, the native configuration, the
-  # result type detection the chat REST records or the check itself. The scope job decides.
+  # and only when the change can break it: any agent-runtime source or resource change (src/main),
+  # its build files, the native configuration or the check itself. The scope job decides.
   native-scope:
     runs-on: ubuntu-latest
     if: github.event_name == 'pull_request' || inputs.native_check
@@ -129,12 +133,13 @@ jobs:
             echo "run=true" >> "${GITHUB_OUTPUT}"
             exit 0
           fi
-          pattern='^(agent-runtime/(build\.gradle\.kts|settings\.gradle\.kts|gradle\.properties|gradle/|src/main/resources/application\.properties|src/main/resources/META-INF/native-image/|src/main/java/ai/kubemoot/agent/chat/(ChatController|ResultType|NativeSelfTest)\.java)|\.github/actions/build-agent-runtime-native/|\.github/scripts/(run-native-check\.sh|stub-mcp-server\.py|check-native-target\.sh)|\.github/workflows/ci-agent-runtime\.yaml)'
-          if git diff --name-only "origin/${BASE_REF}...HEAD" | grep -Eq "${pattern}"; then
+          # Every agent-runtime source change counts, not a list of files
+          # (.github/scripts/native-check-scope.sh, with its tests).
+          if git diff --name-only "origin/${BASE_REF}...HEAD" | .github/scripts/native-check-scope.sh; then
             echo "run=true" >> "${GITHUB_OUTPUT}"
           else
             echo "run=false" >> "${GITHUB_OUTPUT}"
-            echo "No dependency, native configuration or self-test change: the native image is not built for this pull request."
+            echo "No agent-runtime source, build or native configuration change: the native image is not built for this pull request."
           fi
 
   # Builds the native binary and runs it against a stub MCP server inside the job, with its
