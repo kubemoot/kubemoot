@@ -1,36 +1,44 @@
 #!/usr/bin/env bash
 # Makes a held operator chart visible. release-operator-chart.sh builds no chart candidate
 # while a pinned image is older than the code at HEAD (chart-image-pairing.sh), and records
-# the stale pins, one line each, in a file. Normally the component's own release is still
-# running, finishes, and triggers the chart release again, so the hold is only a wait.
-# When no release of that component is running, nothing will ever clear the hold (its build
-# failed or was cancelled, or it released nothing): the operator fix then sits unreleased
-# until someone finds the warning in a log. This script turns that into a failed job, which
-# shows red and emails, naming the component and the command that recovers it.
+# the stale pins, one line each, in a file.
+#
+# What resumes the chart is an event, never a wait in this job. Each component release
+# workflow ends, when it was started by workflow_dispatch and succeeded on main, with a job
+# (dispatch-chart.yaml) that dispatches release-chart.yaml: a run started with GITHUB_TOKEN raises
+# no workflow_run event, so a release that was itself dispatched (a forced release) would otherwise
+# never run the chart again. A release started by a push already runs the chart through
+# workflow_run, so it has no such job and no chart run is doubled. Every chart run decides again
+# from the state (the operator-chart concurrency group, cancel-in-progress: false, keeps one pending
+# run): when
+# another component is still missing it holds (this script) and dispatches nothing new; when
+# every pin is current it releases.
+#
+# This script handles the hold. For each held component:
+#  - a release of it is queued or running on main for this commit or a newer one: a wait, since
+#    that release dispatches the chart when it succeeds;
+#  - a candidate tag newer than the held one on the remote: the plan was stale, a wait;
+#  - otherwise nothing will clear the hold (its build failed or was cancelled, or it released
+#    nothing for these commits): the component release is dispatched with force_release, and its
+#    last job dispatches the chart when it succeeds. A forced release that already finished and
+#    left the hold in place is not repeated: the job fails with the recovery command, so a
+#    release that keeps building nothing cannot loop. A forced release that fails leaves the job
+#    red (the next chart run reports it), naming the component and the command that recovers it.
+# The plan read the tags when the job checked out the repository, and this script reads the
+# runs a few seconds to minutes later, so a component release that tagged its image and
+# finished in between looks like "nothing will clear this hold" although the hold is already
+# cleared; asking the remote for the tags is state and not a guess. Dispatching needs gh and
+# actions: write.
 #
 # Usage: report-held-chart.sh HELD_FILE
 #   HELD_FILE  lines "NAME VERSION: N commit(s) after SHA touch its sources; build it:
 #              gh workflow run release-NAME.yaml -f force_release=true"
-# Environment: GH_TOKEN (actions read), and GH_REPO or GITHUB_REPOSITORY (OWNER/REPO whose
-# runs are read). GITHUB_STEP_SUMMARY, when set, receives the same report.
-# A release counts as running when it is queued or in progress on main (a run started from
-# another branch is not counted). A chart run started by hand right after a push can read the
-# runs before the component's own push-triggered run exists; the run that a component release
-# triggers when it finishes always finds that component's run, so it is the one this guards.
-# The plan read the tags when the job checked out the repository, and this script reads the
-# runs a few seconds to minutes later, so a component release that tagged its image and
-# finished in between looks like "nothing will clear this hold" although the hold is already
-# cleared (and that release's own completion has queued another chart run). So before it
-# calls a hold stuck it asks the remote, which is state and not a guess: a candidate tag
-# newer than the held one means the plan was stale, a wait. When the tags are the same and
-# no release runs, the component release is dispatched with force_release (it built nothing
-# for those commits), the chart run its completion triggers finishes the job, and this run
-# waits. A forced release of that component that already finished and left the hold in place
-# is not repeated: it fails with the recovery command, so a release that keeps building
-# nothing cannot loop. Dispatching needs gh and actions: write.
-# Exit status: 0 when every held component has a release running, a newer candidate, or a
-# release just dispatched (a wait); 1 when one has none and cannot be dispatched, or its runs
-# cannot be read, or a line names no workflow. Tested by test-report-held-chart.sh.
+# Environment: GH_TOKEN (actions read and write), and GH_REPO or GITHUB_REPOSITORY (OWNER/REPO
+# whose runs are read). GITHUB_STEP_SUMMARY, when set, receives the same report.
+# Exit status: 0 when every held component has a release running or a newer candidate, or its
+# release was just dispatched (a wait: the chart follows that release); 1 when one has none and
+# cannot be dispatched, or its runs cannot be read, or a line names no workflow. Tested by
+# test-report-held-chart.sh.
 set -euo pipefail
 
 file="${1:?usage: report-held-chart.sh HELD_FILE}"
@@ -39,14 +47,22 @@ repo="${GH_REPO:-${GITHUB_REPOSITORY:?GH_REPO or GITHUB_REPOSITORY must name the
 # shellcheck source=/dev/null
 source "$(dirname "${BASH_SOURCE[0]}")/chart-components.sh"
 
-# running WORKFLOW: the number of runs on main that have not finished (queued or running);
-# a workflow with no runs at all has none. Fails when the runs cannot be read or the answer
-# is not a number.
+# running WORKFLOW: the number of runs on main that have not finished (queued or running) and
+# build this commit or a newer one. A run of an older commit does not count: it will not clear a
+# hold for code it does not contain. A commit this checkout does not know counts, as newer. A
+# workflow with no runs at all has none. Fails when the runs cannot be read or the answer is not a
+# number.
 running() {
-  local count
+  local count rows sha
   if [ -z "${HELD_CHART_USE_API:-}" ] && command -v gh >/dev/null 2>&1; then
-    count=$(gh run list --repo "$repo" --workflow "$1" --branch main --limit 20 --json status \
-      --jq '[.[] | select(.status != "completed")] | length') || return 1
+    # "ok" and the head commits of the unfinished runs: an answer without "ok" is not an answer.
+    rows=$(gh run list --repo "$repo" --workflow "$1" --branch main --limit 20 --json status,headSha \
+      --jq '"ok " + ([.[] | select(.status != "completed") | .headSha] | join(" "))') || return 1
+    [[ "$rows" == ok* ]] || return 1
+    count=0
+    for sha in ${rows#ok}; do
+      if builds_this_commit "$sha"; then count=$((count + 1)); fi
+    done
   else
     count=$(api_running "$1") || return 1
   fi
@@ -54,9 +70,20 @@ running() {
   echo "$count"
 }
 
-# api_running WORKFLOW: the same count from the GitHub REST API, for runners without gh
-# (HELD_CHART_USE_API=1 forces it, for tests);
-# each run object carries one top-level "status".
+# builds_this_commit SHA: whether a run of commit SHA builds the checked-out commit or one after it.
+builds_this_commit() {
+  local head
+  head=$(git rev-parse HEAD 2>/dev/null) || return 0
+  [ "$1" = "$head" ] && return 0
+  git cat-file -e "$1^{commit}" 2>/dev/null || return 0
+  git merge-base --is-ancestor "$head" "$1" 2>/dev/null
+}
+
+# api_running WORKFLOW: the count of runs that have not finished from the GitHub REST API, for
+# runners without gh (HELD_CHART_USE_API=1 forces it, for tests). It counts every unfinished run
+# of the workflow on main, not only those of this commit or later: without gh nothing is
+# dispatched anyway, and an unfinished run is a wait; each run object carries one top-level
+# "status".
 api_running() {
   local body
   body=$(curl -fsS -H "Authorization: Bearer ${GH_TOKEN:?GH_TOKEN is needed to read workflow runs}" \
@@ -108,7 +135,7 @@ report() {
     return 1
   fi
   if [ "$count" -gt 0 ]; then
-    echo "::notice title=Operator chart waits for ${component}::${workflow} is running; the chart release follows when it succeeds. ${line}"
+    echo "::notice title=Operator chart waits for ${component}::${workflow} is queued or running for this commit; its last job dispatches the chart release when it succeeds. ${line}"
     return 0
   fi
   if ! newer=$(newer_candidate "$component" "$version"); then
@@ -116,12 +143,12 @@ report() {
     return 1
   fi
   if [ -n "$newer" ]; then
-    echo "::notice title=Operator chart waits for ${component}::${component} ${newer} was tagged after this run read the tags (it planned against ${version}); that release's completion runs the chart release again. ${line}"
+    echo "::notice title=Operator chart waits for ${component}::${component} ${newer} was tagged after this run read the tags (it planned against ${version}); that release's completion and its last job run the chart release again. ${line}"
     return 0
   fi
   event=$(last_run_event "$workflow") || event="unreadable"
   if [ "$event" != "workflow_dispatch" ] && [ "$event" != "unreadable" ] && dispatch "$workflow" 2>/dev/null; then
-    echo "::notice title=Operator chart dispatched ${component}::No ${workflow} run was running and none had built these commits, so it was started with force_release; the chart release follows when it succeeds. ${line}"
+    echo "::notice title=Operator chart dispatched ${component}::No ${workflow} run was running and none had built these commits, so it was started with force_release; its last job dispatches the chart release when it succeeds. ${line}"
     return 0
   fi
   echo "::error title=Operator chart held: ${component}::No ${workflow} run is running, so nothing will clear this hold. ${line%%; build it:*}. Recover: ${line##*build it: }"

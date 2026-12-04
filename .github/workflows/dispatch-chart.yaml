@@ -1,0 +1,39 @@
+# Dispatch Chart: the last job of every component release workflow (a reusable workflow).
+#
+# A component release that was started by workflow_dispatch and succeeded on main dispatches the
+# operator chart release. A run started with GITHUB_TOKEN (a forced release, dispatched by
+# report-held-chart.sh) raises no workflow_run event, so the chart release would never follow it.
+# A push-started release raises one and is not given this job, so no chart run is doubled (the
+# operator-chart concurrency group keeps a single pending run for any that is). See
+# release-chart.yaml, and check-resume-chart.sh, which keeps the callers
+# in step with the workflows the chart listens to.
+name: Dispatch Chart
+
+on:
+  workflow_call:
+
+permissions: {}
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+jobs:
+  dispatch:
+    name: dispatch-chart
+    # Nothing here needs the cluster, so it does not take a homelab runner.
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write   # dispatches release-chart.yaml
+    steps:
+      - name: Checkout the dispatch script
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+          sparse-checkout: .github/scripts/dispatch-chart.sh
+          sparse-checkout-cone-mode: false
+
+      - name: Dispatch the operator chart release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/dispatch-chart.sh

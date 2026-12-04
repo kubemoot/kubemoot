@@ -18,12 +18,23 @@
 # sit unseen while a fix waits to be released. Before it fails, that step re-reads the
 # component's tags from the remote (the plan read them at checkout, and a release that
 # finished since has already queued another chart run) and, when the component released
-# nothing for those commits, dispatches its release with force_release and waits for the
-# run that release's completion triggers.
+# nothing for those commits and none is queued or running for them, dispatches its release
+# with force_release.
 #
-# Chart builds run one at a time. A pending run that a newer one replaces loses
-# nothing: the newer run reads the tags later, so it includes every image the replaced
-# run would have.
+# What runs this workflow again is an event, never a wait in this job. Every component release
+# workflow listed above ends, when it was started by workflow_dispatch and succeeded on main,
+# with a job that dispatches this workflow (dispatch-chart.yaml): a run started with GITHUB_TOKEN,
+# such as a forced release, raises no workflow_run event. A push-triggered release raises one and
+# has no such job, so no chart run is doubled.
+# Each run decides again from the state: when another component is still missing it holds and
+# dispatches nothing new, and when every pin is current it releases. check-resume-chart.sh (run by test-check-resume-chart.sh) keeps
+# the list of workflows above and the workflows that dispatch in step.
+#
+# Chart builds run one at a time (concurrency group operator-chart, cancel-in-progress: false:
+# a running chart run is never cancelled, and the runs that arrive meanwhile, from workflow_run
+# and from the dispatches above, queue as a single pending run that a newer one replaces). A
+# pending run that a newer one replaces loses nothing: the newer run reads the tags later, so
+# it includes every image the replaced run would have.
 name: Release Operator Chart
 
 on:
