@@ -297,6 +297,23 @@ vector order and says so in the `RerankUnsupported` condition. A RAGSource whose
 ready is served in vector order too, and `RerankReady` says why and, when it is not found, names both namespaces. Choosing a default reranker and measuring what it
 gains are not part of this feature.
 
+## RAGSources the operator makes
+
+The operator makes a RAGSource for three things: the tool index of an MCPServer (`<server>-tools`), the tool index of
+an MCPGateway (`<gateway>-tools`) and the resume index of a crew (`crew-<crew>-resumes`). They are reconciled, not
+made once and left: on every reconcile of their owner the operator sets the fields it owns, and writes nothing when
+the object already has them. The fields it owns are the `source` it reads (a registry endpoint or the resume's
+key-value key and content hash), the `embeddingModelRef` and, for a resume, its chunk size. Every other field
+belongs to the RAGSource controller or to you, and is never overwritten.
+
+The `embeddingModelRef` follows the installation: it is KubemootConfig `defaults.embeddingModel` (a gateway's
+`toolIndex.embeddingModelRef` wins for its own index, and a crew's resume copies the model of a RAGSource you made
+in the crew's namespace when there is one). When you change the default, every generated RAGSource moves to the new
+model on its owner's next reconcile, which a change of the KubemootConfig triggers, and each builds a new index beside
+the serving one and switches over when it is complete (see
+[When the embedding model changes](#when-the-embedding-model-changes)). A RAGSource the operator generated is never
+the source a resume copies its model from.
+
 ## Serving a RAGSource from your own engine
 
 `spec.engine.external` serves a RAGSource from a retrieval engine you run, through the

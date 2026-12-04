@@ -22,3 +22,8 @@ DEFINE COMPONENT retrieval-embeddings
 DESCRIPTION An index is rebuilt when its embedding model changes in a way that would break retrieval: by identity and by a fingerprint compared by similarity, never by a hash
 PATHS operator/internal/fingerprint operator/internal/controller
 ASSERT [embeddings-follow-model] an index is rebuilt when its embedding model, server, identity or fingerprint changes: the producer comparison covers all four, the fingerprint is compared by cosine similarity against a tolerance and never by a hash, and the tests for identity change, fingerprint change, tolerance and probe disagreement are kept
+
+DEFINE COMPONENT retrieval-generated
+DESCRIPTION A RAGSource the operator makes for itself follows its generator's desired spec on every reconcile
+PATHS operator/internal/controller
+NEVER [generated-ragsource-reconciled] production code creates a RAGSource in a file that does not also keep an existing one in step with the desired spec (patchGeneratedRAGSource): a generator that only creates leaves the object with the installation's earlier answers, for example an embedding model that has since changed
