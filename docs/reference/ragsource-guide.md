@@ -56,7 +56,11 @@ The operator gives every namespace that has a RAGSource its own corner of the st
   `public`, or log in as anyone else. The operator holds the administrator login; a crew namespace never sees it.
   The role holds no `CREATE` on the database, so the operator creates the extensions the indexer's schema set-up
   names (`vector`, `hstore`, `uuid-ossp`) itself, once per namespace it provisions, and again for a namespace
-  provisioned by an earlier release.
+  provisioned by an earlier release. The indexer makes its collection's table and index in the namespace's schema
+  with Spring AI's own definition; it does not run the `CREATE SCHEMA` and `CREATE EXTENSION` statements Spring AI
+  issues first, because PostgreSQL checks the right to create before it looks at `IF NOT EXISTS`, and the schema and
+  the extensions are already there. The indexer's start-up against a real PostgreSQL, as a role the operator
+  provisioned, is a test in CI.
 - **A Secret.** `kubemoot-vectorstore` in the namespace holds the role's login (`username`, `password`) and where to
   reach its schema (`host`, `port`, `database`, `schema`, `sslmode`). Indexer Jobs and query services read that
   Secret and nothing else.
@@ -785,6 +789,11 @@ Common causes:
 - Git clone fails (check URL, branch, credentials)
 - Embedding server unreachable (check the EmbeddingModel's `status.endpoint`)
 - Phase `Queued` is not stuck: the embedding server is running its limit of index builds (see Build slots per embedding server)
+- The indexing job keeps failing: the RAGSource is `Error`, and its message and `status.indexFailures` say why (the
+  indexer's own error line, taken from the last log lines Kubernetes keeps in the pod's termination message). The
+  operator does not start a job every minute: it waits a minute after the first failure and twice as long after each
+  one, up to 30 minutes (`status.indexFailures.retryAfter` is the earliest next attempt). The wait ends at once when
+  the RAGSource's spec or the indexer image changes, and a job that completes clears the record.
 - The vector store cannot be reached or provisioned: the RAGSource is `Pending` with the reason; check KubemootConfig `spec.vectorStore`, its administrator Secret and `kubemoot_vectorstore_provisions_total`
 
 ### Query service returns null documents

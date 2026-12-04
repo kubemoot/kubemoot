@@ -1,0 +1,1 @@
+Pattern.compile("^CREATE (EXTENSION|SCHEMA) IF NOT EXISTS")
