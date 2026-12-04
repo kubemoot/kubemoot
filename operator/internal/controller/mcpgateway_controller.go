@@ -546,7 +546,7 @@ func (r *MCPGatewayReconciler) ensureToolIndexRAGSource(ctx context.Context, gat
 
 	// RAGSource already exists - follow the embedding model the gateway names, then check status
 	if err == nil {
-		if err := r.syncToolIndexEmbeddingRef(ctx, gateway, ragSource); err != nil {
+		if err := r.syncToolIndexSpec(ctx, gateway, ragSource); err != nil {
 			return false, err
 		}
 		return syncToolIndexStatus(ctx, gateway, ragSource), nil
@@ -570,6 +570,20 @@ func (r *MCPGatewayReconciler) ensureToolIndexRAGSource(ctx context.Context, gat
 	gateway.Status.CatalogSync.JobStatus = "Creating"
 
 	return false, nil
+}
+
+// syncToolIndexSpec keeps an existing tool index RAGSource in step with what the gateway wants
+// now: the EmbeddingModel it names (or the installation's default) and the registry it reads.
+// It patches only those fields, so a concurrent write cannot conflict, and writes nothing when
+// the RAGSource already has them. A changed model rebuilds the index through the RAGSource
+// controller's rebuild-beside-and-switch.
+func (r *MCPGatewayReconciler) syncToolIndexSpec(ctx context.Context, gateway *kubemootv1alpha1.MCPGateway, ragSource *kubemootv1alpha1.RAGSource) error {
+	want := r.buildToolIndexRAGSource(gateway)
+	_, err := patchGeneratedRAGSource(ctx, r.Client, ragSource, func(spec *kubemootv1alpha1.RAGSourceSpec) {
+		applyMCPRegistrySource(spec, want.Spec.Source.MCPRegistry)
+		applyEmbeddingModel(spec, want.Spec.EmbeddingModelRef)
+	})
+	return err
 }
 
 // syncToolIndexStatus copies an existing tool index RAGSource's state into the

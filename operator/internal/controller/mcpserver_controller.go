@@ -1055,6 +1055,15 @@ func buildMCPServerEndpoint(mcpServer *kubemootv1alpha1.MCPServer) string {
 	return fmt.Sprintf(svcEndpointFmt, boundedName(mcpServer.Name), mcpServer.Namespace, proxyPort)
 }
 
+// toolIndexEndpoint is the address the tool index reads an MCPServer's tools from.
+func toolIndexEndpoint(mcpServer *kubemootv1alpha1.MCPServer) string {
+	endpoint := fmt.Sprintf(svcEndpointFmt, boundedName(mcpServer.Name), mcpServer.Namespace, mcpServer.Spec.Port)
+	if mcpServer.Spec.Port == 0 {
+		endpoint = fmt.Sprintf("http://%s.%s:3000", boundedName(mcpServer.Name), mcpServer.Namespace)
+	}
+	return endpoint
+}
+
 // ensureToolIndexed creates or updates a RAGSource for indexing tools from this MCPServer.
 // Requires the installation's vector store (KubemootConfig spec.vectorStore); skips when not set.
 func (r *MCPServerReconciler) ensureToolIndexed(ctx context.Context, mcpServer *kubemootv1alpha1.MCPServer) error {
@@ -1071,9 +1080,18 @@ func (r *MCPServerReconciler) ensureToolIndexed(ctx context.Context, mcpServer *
 	// Check if RAGSource already exists
 	existingRAGSource := &kubemootv1alpha1.RAGSource{}
 	err := r.Get(ctx, types.NamespacedName{Name: ragSourceName, Namespace: mcpServer.Namespace}, existingRAGSource)
+	endpoint := toolIndexEndpoint(mcpServer)
 	if err == nil {
-		// RAGSource exists, nothing to do
-		return nil
+		// RAGSource exists: keep the fields this generator owns in step with what it wants now
+		// (the registry endpoint and the installation's default embedding model).
+		changed, err := patchGeneratedRAGSource(ctx, r.Client, existingRAGSource, func(spec *kubemootv1alpha1.RAGSourceSpec) {
+			applyMCPRegistrySource(spec, &kubemootv1alpha1.RAGMCPRegistrySource{URL: endpoint, Type: "custom"})
+			applyEmbeddingModel(spec, r.ConfigCache.GetEmbeddingModel())
+		})
+		if changed && err == nil {
+			log.Info("Updated the tool index RAGSource to the desired spec", "mcpServer", mcpServer.Name, "ragSource", ragSourceName)
+		}
+		return err
 	}
 	if !errors.IsNotFound(err) {
 		return err
@@ -1081,11 +1099,6 @@ func (r *MCPServerReconciler) ensureToolIndexed(ctx context.Context, mcpServer *
 
 	// Create RAGSource for tool indexing
 	log.Info("Creating RAGSource for tool indexing", "mcpServer", mcpServer.Name, "ragSource", ragSourceName)
-
-	endpoint := fmt.Sprintf(svcEndpointFmt, boundedName(mcpServer.Name), mcpServer.Namespace, mcpServer.Spec.Port)
-	if mcpServer.Spec.Port == 0 {
-		endpoint = fmt.Sprintf("http://%s.%s:3000", boundedName(mcpServer.Name), mcpServer.Namespace)
-	}
 
 	ragSource := &kubemootv1alpha1.RAGSource{
 		ObjectMeta: metav1.ObjectMeta{
