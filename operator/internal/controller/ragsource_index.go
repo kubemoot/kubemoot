@@ -326,18 +326,21 @@ func promoteBuild(rs *kubemootv1alpha1.RAGSource) {
 }
 
 // discardBuild drops an index that was built while the embedding model changed under it. A rebuild
-// leaves the serving index in place and is tried again; a first build starts over.
+// leaves the serving index in place and is tried again; a first build starts over. A discard counts
+// as a failure of the run, so an embedding model that keeps changing under the builds is retried
+// after a wait that doubles, like a job that keeps failing, and not every minute.
 func (r *RAGSourceReconciler) discardBuild(ctx context.Context, rs *kubemootv1alpha1.RAGSource, why string) (ctrl.Result, error) {
 	recordIndexBuild(rs.Namespace, rs.Name, outcomeDiscarded, 0)
+	wait := r.noteIndexFailure(rs, why)
 	if rebuilding(rs) {
-		return r.failBuild(ctx, rs, why, retryAfterBuildFailure)
+		return r.failBuild(ctx, rs, why, wait)
 	}
 	rs.Status.LastJobName = ""
 	forceFullIndex(rs)
-	if _, err := r.updateStatus(ctx, rs, "Error", false, "The index was discarded: "+why+"; it is built again"); err != nil {
+	if _, err := r.updateStatus(ctx, rs, "Error", false, "The index was discarded: "+why+"; it is built again in "+wait.Round(time.Second).String()); err != nil {
 		return ctrl.Result{}, err
 	}
-	return ctrl.Result{RequeueAfter: retryAfterBuildFailure}, nil
+	return ctrl.Result{RequeueAfter: wait}, nil
 }
 
 // failBuild records that the index build failed. The current index keeps serving

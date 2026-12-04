@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -93,6 +94,12 @@ func (r *RAGSourceReconciler) holdForFailureBackoff(rs *kubemootv1alpha1.RAGSour
 	return ctrl.Result{RequeueAfter: wait}, true
 }
 
+// noteIndexFailure adds a failed or discarded build to the run of failures and returns the wait
+// before the next attempt.
+func (r *RAGSourceReconciler) noteIndexFailure(rs *kubemootv1alpha1.RAGSource, reason string) time.Duration {
+	return recordIndexFailure(rs, reason, r.getIndexerImage(rs), time.Now())
+}
+
 // failureMessage is the status message of a failed indexing job.
 func failureMessage(f *kubemootv1alpha1.IndexFailures, wait time.Duration) string {
 	return fmt.Sprintf("Indexing job failed (%d in a row): %s; the next attempt is in %s",
@@ -158,10 +165,12 @@ func errorLine(tail string) string {
 	return truncateReason(lines[len(lines)-1])
 }
 
+// truncateReason cuts a reason to maxFailureReasonLength characters, on a character boundary so a
+// multi-byte character is never split.
 func truncateReason(s string) string {
 	s = strings.TrimSpace(s)
-	if len(s) > maxFailureReasonLength {
-		return s[:maxFailureReasonLength] + "..."
+	if utf8.RuneCountInString(s) <= maxFailureReasonLength {
+		return s
 	}
-	return s
+	return string([]rune(s)[:maxFailureReasonLength]) + "..."
 }

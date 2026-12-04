@@ -793,7 +793,7 @@ Common causes:
   indexer's own error line, taken from the last log lines Kubernetes keeps in the pod's termination message). The
   operator does not start a job every minute: it waits a minute after the first failure and twice as long after each
   one, up to 30 minutes (`status.indexFailures.retryAfter` is the earliest next attempt). The wait ends at once when
-  the RAGSource's spec or the indexer image changes, and a job that completes clears the record.
+  the RAGSource's spec or the indexer image changes, and a job that completes clears the record. A new index that is discarded because the embedding model changed under it, or that the indexer reports as unchanged, counts as a failure of the run too, so a model that keeps changing is not retried every minute.
 - The vector store cannot be reached or provisioned: the RAGSource is `Pending` with the reason; check KubemootConfig `spec.vectorStore`, its administrator Secret and `kubemoot_vectorstore_provisions_total`
 
 ### Query service returns null documents
