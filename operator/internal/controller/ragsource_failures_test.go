@@ -25,6 +25,7 @@ import (
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
@@ -49,21 +50,21 @@ func TestIndexRetryBackoffDoublesToACap(t *testing.T) {
 func TestRecordIndexFailureCountsARunAndRestartsItWhenTheSpecOrImageChanged(t *testing.T) {
 	rs := &kubemootv1alpha1.RAGSource{ObjectMeta: metav1.ObjectMeta{Generation: 2}}
 	now := time.Now()
-	if wait := recordIndexFailure(rs, "boom", failureImage, now); wait != time.Minute || rs.Status.IndexFailures.Count != 1 {
+	if wait := recordIndexFailure(rs, testFailureMessage, failureImage, now); wait != time.Minute || rs.Status.IndexFailures.Count != 1 {
 		t.Fatalf("first failure: wait %v count %d", wait, rs.Status.IndexFailures.Count)
 	}
-	if wait := recordIndexFailure(rs, "boom", failureImage, now); wait != 2*time.Minute || rs.Status.IndexFailures.Count != 2 {
+	if wait := recordIndexFailure(rs, testFailureMessage, failureImage, now); wait != 2*time.Minute || rs.Status.IndexFailures.Count != 2 {
 		t.Fatalf("second failure: wait %v count %d", wait, rs.Status.IndexFailures.Count)
 	}
 	rs.Generation = 3 // the spec changed: a new run
-	if recordIndexFailure(rs, "boom", failureImage, now); rs.Status.IndexFailures.Count != 1 {
+	if recordIndexFailure(rs, testFailureMessage, failureImage, now); rs.Status.IndexFailures.Count != 1 {
 		t.Errorf("a failure under a new spec must start a new run, count = %d", rs.Status.IndexFailures.Count)
 	}
-	recordIndexFailure(rs, "boom", failureImage, now)
-	if recordIndexFailure(rs, "boom", "indexer:2", now); rs.Status.IndexFailures.Count != 1 {
+	recordIndexFailure(rs, testFailureMessage, failureImage, now)
+	if recordIndexFailure(rs, testFailureMessage, "indexer:2", now); rs.Status.IndexFailures.Count != 1 {
 		t.Errorf("a failure with a new image must start a new run, count = %d", rs.Status.IndexFailures.Count)
 	}
-	if rs.Status.IndexFailures.Reason != "boom" {
+	if rs.Status.IndexFailures.Reason != testFailureMessage {
 		t.Errorf("reason = %q", rs.Status.IndexFailures.Reason)
 	}
 }
@@ -111,7 +112,7 @@ func TestErrorLinePicksTheRootCause(t *testing.T) {
 
 func failedIndexJob(name string) *batchv1.Job {
 	return &batchv1.Job{
-		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: rbacTestNS, Labels: map[string]string{labelRAGSource: "docs"}},
+		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: rbacTestNS, Labels: map[string]string{labelRAGSource: npDocs}},
 		Status: batchv1.JobStatus{Conditions: []batchv1.JobCondition{{
 			Type: batchv1.JobFailed, Status: corev1.ConditionTrue, Reason: "BackoffLimitExceeded", Message: "Job has reached the specified backoff limit",
 		}}},
@@ -121,7 +122,7 @@ func failedIndexJob(name string) *batchv1.Job {
 func failedIndexPod(job, message string) *corev1.Pod {
 	return &corev1.Pod{
 		ObjectMeta: metav1.ObjectMeta{Name: job + "-pod", Namespace: rbacTestNS,
-			Labels: map[string]string{labelRAGSource: "docs", labelComponent: componentIndexer, "job-name": job}},
+			Labels: map[string]string{labelRAGSource: npDocs, labelComponent: componentIndexer, "job-name": job}},
 		Status: corev1.PodStatus{ContainerStatuses: []corev1.ContainerStatus{{
 			Name: componentIndexer, State: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{ExitCode: 1, Message: message}},
 		}}},
@@ -130,9 +131,9 @@ func failedIndexPod(job, message string) *corev1.Pod {
 
 func neverIndexedGitSource() *kubemootv1alpha1.RAGSource {
 	return &kubemootv1alpha1.RAGSource{
-		ObjectMeta: metav1.ObjectMeta{Name: "docs", Namespace: rbacTestNS, Generation: 1},
+		ObjectMeta: metav1.ObjectMeta{Name: npDocs, Namespace: rbacTestNS, Generation: 1},
 		Spec: kubemootv1alpha1.RAGSourceSpec{Source: kubemootv1alpha1.SourceConfig{
-			Type: kubemootv1alpha1.RAGSourceTypeGit, Git: &kubemootv1alpha1.GitSource{URL: "https://example.com/r"},
+			Type: kubemootv1alpha1.RAGSourceTypeGit, Git: &kubemootv1alpha1.GitSource{URL: searchTestRepo},
 		}},
 	}
 }
@@ -146,75 +147,96 @@ func countJobs(t *testing.T, r *RAGSourceReconciler) int {
 	return len(jobs.Items)
 }
 
-func TestAPermanentlyFailingIndexJobBacksOffAndSaysWhy(t *testing.T) {
-	ctx := context.Background()
+// failingFixture is a never-indexed RAGSource whose jobs the test makes fail.
+type failingFixture struct {
+	t   *testing.T
+	r   *RAGSourceReconciler
+	rag *kubemootv1alpha1.RAGSource
+	em  *kubemootv1alpha1.EmbeddingModel
+}
+
+func newFailingFixture(t *testing.T) *failingFixture {
+	t.Helper()
 	em := &kubemootv1alpha1.EmbeddingModel{
 		ObjectMeta: metav1.ObjectMeta{Name: FallbackEmbeddingModel, Namespace: rbacTestNS},
 		Spec:       kubemootv1alpha1.EmbeddingModelSpec{Model: embedTestModel},
 	}
 	rag := neverIndexedGitSource()
 	c := fake.NewClientBuilder().WithScheme(rbacTestClient(t).Scheme()).WithObjects(rag, em).WithStatusSubresource(rag).Build()
-	r := &RAGSourceReconciler{Client: c, Scheme: c.Scheme(), ConfigCache: NewConfigCache()}
+	return &failingFixture{t: t, rag: rag, em: em, r: &RAGSourceReconciler{Client: c, Scheme: c.Scheme(), ConfigCache: NewConfigCache()}}
+}
 
-	// The first reconcile starts a job.
-	if _, err := r.reconcileIndexingState(ctx, rag, em); err != nil {
-		t.Fatal(err)
-	}
-	if countJobs(t, r) != 1 {
-		t.Fatalf("want the first job started, have %d", countJobs(t, r))
-	}
-	// It fails, and its pod says why.
-	first := rag.Status.LastJobName
-	if err := c.Delete(ctx, &batchv1.Job{ObjectMeta: metav1.ObjectMeta{Name: first, Namespace: rbacTestNS}}); err != nil {
-		t.Fatal(err)
-	}
-	if err := c.Create(ctx, failedIndexJob(first)); err != nil {
-		t.Fatal(err)
-	}
-	if err := c.Create(ctx, failedIndexPod(first, "[ERROR] Indexing failed\nCaused by: org.postgresql.util.PSQLException: ERROR: permission denied for database vectors\n")); err != nil {
-		t.Fatal(err)
-	}
-	res, err := r.checkJobStatus(ctx, rag, em)
+// reconcile runs the indexing reconcile and returns its result.
+func (f *failingFixture) reconcile() ctrl.Result {
+	f.t.Helper()
+	res, err := f.r.reconcileIndexingState(context.Background(), f.rag, f.em)
 	if err != nil {
-		t.Fatal(err)
+		f.t.Fatal(err)
 	}
-	f := rag.Status.IndexFailures
-	if f == nil || f.Count != 1 || res.RequeueAfter != time.Minute {
-		t.Fatalf("failures = %+v, requeue %v, want one failure and a minute", f, res.RequeueAfter)
-	}
-	if !strings.Contains(f.Reason, "permission denied for database vectors") || !strings.Contains(rag.Status.Message, "permission denied for database vectors") {
-		t.Errorf("the reason must be the indexer's own error: %q / %q", f.Reason, rag.Status.Message)
-	}
+	return res
+}
 
-	// Reconciling again at once starts no new job.
-	before := countJobs(t, r)
-	res, err = r.reconcileIndexingState(ctx, rag, em)
-	if err != nil || countJobs(t, r) != before || res.RequeueAfter <= 0 || res.RequeueAfter > time.Minute {
-		t.Fatalf("held reconcile: jobs %d -> %d, requeue %v, err %v: want none started and a look again within the wait", before, countJobs(t, r), res.RequeueAfter, err)
+// fail turns the job the controller started into a failed one, with a pod that says podMessage
+// (none when empty), and lets the controller see it.
+func (f *failingFixture) fail(podMessage string) ctrl.Result {
+	f.t.Helper()
+	ctx := context.Background()
+	name := f.rag.Status.LastJobName
+	if err := f.r.Delete(ctx, &batchv1.Job{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: rbacTestNS}}); err != nil {
+		f.t.Fatal(err)
 	}
+	if err := f.r.Create(ctx, failedIndexJob(name)); err != nil {
+		f.t.Fatal(err)
+	}
+	if podMessage != "" {
+		if err := f.r.Create(ctx, failedIndexPod(name, podMessage)); err != nil {
+			f.t.Fatal(err)
+		}
+	}
+	res, err := f.r.checkJobStatus(ctx, f.rag, f.em)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return res
+}
 
-	// When the wait is over, the next job starts; its failure doubles the wait.
-	rag.Status.IndexFailures.RetryAfter = metav1.NewTime(time.Now().Add(-time.Second))
-	if _, err := r.reconcileIndexingState(ctx, rag, em); err != nil {
-		t.Fatal(err)
+func TestAFailedIndexJobSaysWhyAndTheNextOneWaits(t *testing.T) {
+	f := newFailingFixture(t)
+	f.reconcile()
+	if countJobs(t, f.r) != 1 {
+		t.Fatalf("want the first job started, have %d", countJobs(t, f.r))
 	}
-	second := rag.Status.LastJobName
-	if second == first || countJobs(t, r) != before+1 {
-		t.Fatalf("the next attempt must start a new job: %q then %q, %d jobs", first, second, countJobs(t, r))
+	res := f.fail("[ERROR] Indexing failed\nCaused by: org.postgresql.util.PSQLException: ERROR: permission denied for database vectors\n")
+	fl := f.rag.Status.IndexFailures
+	if fl == nil || fl.Count != 1 || res.RequeueAfter != time.Minute {
+		t.Fatalf("failures = %+v, requeue %v, want one failure and a minute", fl, res.RequeueAfter)
 	}
-	if err := c.Delete(ctx, &batchv1.Job{ObjectMeta: metav1.ObjectMeta{Name: second, Namespace: rbacTestNS}}); err != nil {
-		t.Fatal(err)
+	if !strings.Contains(fl.Reason, "permission denied for database vectors") || !strings.Contains(f.rag.Status.Message, "permission denied for database vectors") {
+		t.Errorf("the reason must be the indexer's own error: %q / %q", fl.Reason, f.rag.Status.Message)
 	}
-	if err := c.Create(ctx, failedIndexJob(second)); err != nil {
-		t.Fatal(err)
+	before := countJobs(t, f.r)
+	held := f.reconcile()
+	if countJobs(t, f.r) != before || held.RequeueAfter <= 0 || held.RequeueAfter > time.Minute {
+		t.Fatalf("held reconcile: jobs %d -> %d, requeue %v: want none started and a look again within the wait", before, countJobs(t, f.r), held.RequeueAfter)
 	}
-	res, err = r.checkJobStatus(ctx, rag, em)
-	if err != nil || rag.Status.IndexFailures.Count != 2 || res.RequeueAfter != 2*time.Minute {
-		t.Errorf("second failure: count %d requeue %v (%v), want 2 and two minutes", rag.Status.IndexFailures.Count, res.RequeueAfter, err)
+}
+
+func TestTheWaitDoublesWithEachFailureAndTheJobMessageIsTheFallbackReason(t *testing.T) {
+	f := newFailingFixture(t)
+	f.reconcile()
+	f.fail("")
+	first := f.rag.Status.LastJobName
+	f.rag.Status.IndexFailures.RetryAfter = metav1.NewTime(time.Now().Add(-time.Second)) // the wait is over
+	f.reconcile()
+	if f.rag.Status.LastJobName == first {
+		t.Fatalf("the next attempt must start a new job, still %q", first)
 	}
-	// With no pod message, the job's own condition message is the reason.
-	if !strings.Contains(rag.Status.IndexFailures.Reason, "backoff limit") {
-		t.Errorf("reason = %q, want the job's message when no pod said more", rag.Status.IndexFailures.Reason)
+	res := f.fail("")
+	if f.rag.Status.IndexFailures.Count != 2 || res.RequeueAfter != 2*time.Minute {
+		t.Errorf("second failure: count %d requeue %v, want 2 and two minutes", f.rag.Status.IndexFailures.Count, res.RequeueAfter)
+	}
+	if !strings.Contains(f.rag.Status.IndexFailures.Reason, "backoff limit") {
+		t.Errorf("reason = %q, want the job's message when no pod said more", f.rag.Status.IndexFailures.Reason)
 	}
 }
 
@@ -226,7 +248,7 @@ func TestAChangedSpecOrIndexerImageEndsTheWait(t *testing.T) {
 	rag := neverIndexedGitSource()
 	c := fake.NewClientBuilder().WithScheme(rbacTestClient(t).Scheme()).WithObjects(rag, em).WithStatusSubresource(rag).Build()
 	r := &RAGSourceReconciler{Client: c, Scheme: c.Scheme(), ConfigCache: NewConfigCache()}
-	recordIndexFailure(rag, "boom", r.getIndexerImage(rag), time.Now())
+	recordIndexFailure(rag, testFailureMessage, r.getIndexerImage(rag), time.Now())
 	if _, held := r.holdForFailureBackoff(rag); !held {
 		t.Fatal("a fresh failure must hold the next job")
 	}
@@ -250,9 +272,9 @@ func TestASuccessfulJobEndsTheRunOfFailures(t *testing.T) {
 	rag := neverIndexedGitSource()
 	c := fake.NewClientBuilder().WithScheme(rbacTestClient(t).Scheme()).WithObjects(rag, em).WithStatusSubresource(rag).Build()
 	r := &RAGSourceReconciler{Client: c, Scheme: c.Scheme(), ConfigCache: NewConfigCache()}
-	recordIndexFailure(rag, "boom", r.getIndexerImage(rag), time.Now())
+	recordIndexFailure(rag, testFailureMessage, r.getIndexerImage(rag), time.Now())
 	job := &batchv1.Job{ObjectMeta: metav1.ObjectMeta{Name: "docs-indexer-ok", Namespace: rbacTestNS, Annotations: map[string]string{
-		annotationJobStatus: "indexed", annotationJobDocuments: "3", annotationJobChunks: "9", annotationJobChecksum: "sha256:x",
+		annotationJobStatus: jobStatusIndexed, annotationJobDocuments: "3", annotationJobChunks: "9", annotationJobChecksum: "sha256:x",
 	}}}
 	if _, err := r.handleJobSuccess(ctx, rag, em, job); err != nil {
 		t.Fatal(err)

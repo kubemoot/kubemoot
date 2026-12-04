@@ -277,6 +277,11 @@ func TestFailedBuildKeepsTheOldIndexServingAndTriesAgain(t *testing.T) {
 		t.Errorf("retired = %v, want the old index untouched", h.rag.Status.RetiredCollections)
 	}
 	h.reconcile()
+	if len(h.jobs(componentIndexer)) != 1 {
+		t.Errorf("jobs = %d, want the new build to wait out the backoff after a failure", len(h.jobs(componentIndexer)))
+	}
+	h.rag.Status.IndexFailures.RetryAfter = metav1.NewTime(time.Now().Add(-time.Second)) // the wait is over
+	h.reconcile()
 	if len(h.jobs(componentIndexer)) != 2 {
 		t.Errorf("jobs = %d, want a new build after the failed one", len(h.jobs(componentIndexer)))
 	}
