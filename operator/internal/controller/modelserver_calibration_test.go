@@ -41,7 +41,7 @@ const (
 
 func calServer(cal *aiv1alpha1.ServerCalibration, engine string) *aiv1alpha1.ModelServer {
 	p := &aiv1alpha1.ModelServer{
-		ObjectMeta: metav1.ObjectMeta{Name: calTestServer, Namespace: "kubemoot"},
+		ObjectMeta: metav1.ObjectMeta{Name: calTestServer, Namespace: defaultOperatorNamespace},
 		Status:     aiv1alpha1.ModelServerStatus{Calibration: cal},
 	}
 	if engine != "" {

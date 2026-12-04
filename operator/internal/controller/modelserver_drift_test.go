@@ -93,7 +93,7 @@ func driftReconciler(t *testing.T, watch DriftWatch, p *aiv1alpha1.ModelServer) 
 func storedDrift(t *testing.T, cli client.Client) *aiv1alpha1.CalibrationDrift {
 	t.Helper()
 	got := &aiv1alpha1.ModelServer{}
-	if err := cli.Get(context.Background(), client.ObjectKey{Namespace: "kubemoot", Name: calTestServer}, got); err != nil {
+	if err := cli.Get(context.Background(), client.ObjectKey{Namespace: defaultOperatorNamespace, Name: calTestServer}, got); err != nil {
 		t.Fatal(err)
 	}
 	return got.Status.CalibrationDrift

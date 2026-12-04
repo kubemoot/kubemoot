@@ -283,6 +283,13 @@ func TestTheRoleRunsSpringAIsInitializeSchemaAfterEnsure(t *testing.T) {
 	if err := conn.QueryRow(ctx, "SELECT table_schema FROM information_schema.tables WHERE table_name = 'data_docs'").Scan(&schema); err != nil || schema != tn.Schema {
 		t.Fatalf("the collection table landed in %q (%v), want the role's schema %q", schema, err, tn.Schema)
 	}
+	assertRoleUnprivileged(t, conn)
+}
+
+// assertRoleUnprivileged fails when the connection's role holds any privilege that is the operator's.
+func assertRoleUnprivileged(t *testing.T, conn *pgx.Conn) {
+	t.Helper()
+	ctx := context.Background()
 	var super, createDB, createRole bool
 	if err := conn.QueryRow(ctx, "SELECT rolsuper, rolcreatedb, rolcreaterole FROM pg_roles WHERE rolname = current_user").Scan(&super, &createDB, &createRole); err != nil || super || createDB || createRole {
 		t.Fatalf("role flags super=%v createdb=%v createrole=%v (%v), want none", super, createDB, createRole, err)

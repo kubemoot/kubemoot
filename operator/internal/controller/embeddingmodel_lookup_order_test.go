@@ -27,18 +27,22 @@ import (
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
 )
 
-const lookupModelName = "nomic-embed"
+const (
+	lookupModelName = "nomic-embed"
+	lookupFirstNS   = "aaa"
+	lookupMiddleNS  = "mmm"
+)
 
 func embeddingIn(ns string) *kubemootv1alpha1.EmbeddingModel {
 	return &kubemootv1alpha1.EmbeddingModel{
 		ObjectMeta: metav1.ObjectMeta{Name: lookupModelName, Namespace: ns},
-		Spec:       kubemootv1alpha1.EmbeddingModelSpec{Model: "nomic-embed-text"},
+		Spec:       kubemootv1alpha1.EmbeddingModelSpec{Model: embedTestModel},
 	}
 }
 
 func lookupFrom(t *testing.T, asker string, objs ...client.Object) string {
 	t.Helper()
-	t.Setenv("OPERATOR_NAMESPACE", "kubemoot")
+	t.Setenv("OPERATOR_NAMESPACE", defaultOperatorNamespace)
 	cl := fake.NewClientBuilder().WithScheme(gatewayScheme(t)).WithObjects(objs...).Build()
 	em, err := findEmbeddingModel(context.Background(), cl, asker, lookupModelName)
 	if err != nil {
@@ -57,11 +61,11 @@ func TestEmbeddingModelLookupOrder(t *testing.T) {
 		have  []string
 		want  string
 	}{
-		{"the asking namespace's own model wins over the operator's and any other", "crew-x", []string{"crew-x", "kubemoot", "aaa"}, "crew-x"},
-		{"the operator's namespace wins over any other namespace", "crew-x", []string{"kubemoot", "aaa", "pilot"}, "kubemoot"},
-		{"another namespace is the fallback, the first in sorted order, whatever order they were made in", "crew-x", []string{"pilot", "mmm", "aaa"}, "aaa"},
-		{"a namespace with no model of that name and none elsewhere finds nothing", "crew-x", nil, ""},
-		{"the operator's own namespace asks and finds its model", "kubemoot", []string{"kubemoot", "aaa"}, "kubemoot"},
+		{"the asking namespace's own model wins over the operator's and any other", gwEmbedNS, []string{gwEmbedNS, defaultOperatorNamespace, lookupFirstNS}, gwEmbedNS},
+		{"the operator's namespace wins over any other namespace", gwEmbedNS, []string{defaultOperatorNamespace, lookupFirstNS, selCrew}, defaultOperatorNamespace},
+		{"another namespace is the fallback, the first in sorted order, whatever order they were made in", gwEmbedNS, []string{selCrew, lookupMiddleNS, lookupFirstNS}, lookupFirstNS},
+		{"a namespace with no model of that name and none elsewhere finds nothing", gwEmbedNS, nil, ""},
+		{"the operator's own namespace asks and finds its model", defaultOperatorNamespace, []string{defaultOperatorNamespace, lookupFirstNS}, defaultOperatorNamespace},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -77,11 +81,11 @@ func TestEmbeddingModelLookupOrder(t *testing.T) {
 }
 
 func TestEmbeddingModelLookupIgnoresAnotherName(t *testing.T) {
-	other := embeddingIn("kubemoot")
+	other := embeddingIn(defaultOperatorNamespace)
 	other.Name = "something-else"
-	t.Setenv("OPERATOR_NAMESPACE", "kubemoot")
+	t.Setenv("OPERATOR_NAMESPACE", defaultOperatorNamespace)
 	cl := fake.NewClientBuilder().WithScheme(gatewayScheme(t)).WithObjects(other).Build()
-	if em, err := findEmbeddingModel(context.Background(), cl, "crew-x", lookupModelName); err != nil || em != nil {
+	if em, err := findEmbeddingModel(context.Background(), cl, gwEmbedNS, lookupModelName); err != nil || em != nil {
 		t.Errorf("got %v %v, want no model: a different name is a different model", em, err)
 	}
 }

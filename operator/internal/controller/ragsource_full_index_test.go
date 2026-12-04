@@ -40,7 +40,7 @@ func TestDataLossForcesFullIndex(t *testing.T) {
 	now := metav1.NewTime(time.Now())
 	em := &kubemootv1alpha1.EmbeddingModel{
 		ObjectMeta: metav1.ObjectMeta{Name: FallbackEmbeddingModel, Namespace: rbacTestNS},
-		Spec:       kubemootv1alpha1.EmbeddingModelSpec{Model: "nomic-embed-text"},
+		Spec:       kubemootv1alpha1.EmbeddingModelSpec{Model: embedTestModel},
 	}
 	rag := &kubemootv1alpha1.RAGSource{
 		ObjectMeta: metav1.ObjectMeta{Name: "resumes", Namespace: rbacTestNS, Generation: 3},
