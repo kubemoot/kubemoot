@@ -2449,6 +2449,8 @@ crd-field	RAGSource.spec.source.mcpRegistry.filter.minRating
 crd-field	RAGSource.spec.source.mcpRegistry.type
 crd-field	RAGSource.spec.source.mcpRegistry.url
 crd-field	RAGSource.spec.source.mcpServer
+crd-field	RAGSource.spec.source.mcpServer.authHeader
+crd-field	RAGSource.spec.source.mcpServer.authSecretRef
 crd-field	RAGSource.spec.source.mcpServer.name
 crd-field	RAGSource.spec.source.mcpServer.transport
 crd-field	RAGSource.spec.source.mcpServer.url
