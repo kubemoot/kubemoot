@@ -325,10 +325,13 @@ func (r *AgentReconciler) listCrewSkills(ctx context.Context, coordinator *kubem
 	return skills
 }
 
-// discoverEmbeddingModelRef copies the embeddingModel from an existing RAGSource a person made so the resume RAGSource embeds with the same model the cluster already
-// uses. Tries the coordinator's namespace first, then each namespace Secrets may be
-// replicated from (the operator's own plus the configured allowlist), since a crew
-// namespace often has no RAGSources of its own. Other namespaces are never searched.
+// discoverEmbeddingModelRef copies the embeddingModel of an existing RAGSource that is not one
+// the operator generates, so the resume RAGSource embeds with the model the crew's own sources
+// use. It skips resume sources and every RAGSource carrying the operator's generated labels (a
+// tool index or a resume), whose model is the installation default as of when it was made. It tries
+// the coordinator's namespace first, then each namespace Secrets may be replicated from (the
+// operator's own plus the configured allowlist), since a crew namespace often has no RAGSources of
+// its own. Other namespaces are never searched.
 func (r *AgentReconciler) discoverEmbeddingModelRef(ctx context.Context, namespace string) string {
 	searchOrder := []string{namespace}
 	for _, ns := range allowedSecretSourceNamespaces() {
@@ -343,7 +346,7 @@ func (r *AgentReconciler) discoverEmbeddingModelRef(ctx context.Context, namespa
 		}
 		for i := range ragList.Items {
 			rag := &ragList.Items[i]
-			if rag.Spec.Source.Type == kubemootv1alpha1.RAGSourceTypeNatsKV || rag.Labels[labelManagedBy] == managedByValue {
+			if rag.Spec.Source.Type == kubemootv1alpha1.RAGSourceTypeNatsKV || hasGeneratedRAGSourceLabels(&rag.ObjectMeta) {
 				continue // skip resume sources, and any RAGSource the operator generated
 			}
 			if rag.Spec.EmbeddingModelRef != "" {
@@ -398,9 +401,9 @@ func (r *AgentReconciler) createOrUpdateResumeRAGSource(ctx context.Context, coo
 				Name:      ragSourceName,
 				Namespace: coordinator.Namespace,
 				Labels: map[string]string{
-					labelManagedBy:                managedByValue,
-					"app.kubernetes.io/component": "resume-rag",
-					labelCrew:                     crewName,
+					labelManagedBy: managedByValue,
+					labelComponent: componentResumeRAG,
+					labelCrew:      crewName,
 				},
 			},
 			Spec: desiredSpec,
@@ -417,7 +420,7 @@ func (r *AgentReconciler) createOrUpdateResumeRAGSource(ctx context.Context, coo
 		return true
 	}
 
-	changed, err := patchGeneratedRAGSource(ctx, r.Client, ragSource, func(spec *kubemootv1alpha1.RAGSourceSpec) {
+	changed, err := patchGeneratedRAGSource(ctx, r.Client, r.Recorder, coordinator, ragSource, func(spec *kubemootv1alpha1.RAGSourceSpec) {
 		applyNatsKVSource(spec, desiredSpec.Source.NatsKV)
 		applyEmbeddingModel(spec, desiredSpec.EmbeddingModelRef)
 		applyChunkSizes(spec, desiredSpec.Chunking)

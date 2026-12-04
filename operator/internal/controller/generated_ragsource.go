@@ -19,8 +19,12 @@ package controller
 import (
 	"context"
 
+	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/equality"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/tools/events"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	logf "sigs.k8s.io/controller-runtime/pkg/log"
 
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
 )
@@ -33,10 +37,53 @@ import (
 // write; every other field of the spec belongs to the RAGSource controller, the defaulting
 // of the API server or a person, and is left as it is.
 
-// patchGeneratedRAGSource applies the generator's fields to an existing RAGSource and patches
-// only that change. It writes nothing, and reports false, when the object already has them.
-func patchGeneratedRAGSource(ctx context.Context, c client.Client, rs *kubemootv1alpha1.RAGSource,
-	apply func(*kubemootv1alpha1.RAGSourceSpec)) (bool, error) {
+// The component labels of the RAGSources the operator generates, written when it makes one and read
+// when it decides whether an object is one of its own.
+const (
+	componentToolIndex    = "tool-index"     // the tool index of an MCPServer
+	componentMCPToolIndex = "mcp-tool-index" // the tool index of an MCPGateway
+	componentResumeRAG    = "resume-rag"     // the resume index of a crew
+)
+
+// reasonRAGSourceNotGenerated is the event reason on an owner whose same-named RAGSource is not its own.
+const reasonRAGSourceNotGenerated = "RAGSourceNotGenerated"
+
+// isGeneratedRAGSource reports whether the operator made the RAGSource for a generator: it is
+// controlled by the owner, or it carries the operator's managed-by label and a generated component.
+// A RAGSource a person made under the same name is neither, and is never written.
+func isGeneratedRAGSource(owner client.Object, rs *kubemootv1alpha1.RAGSource) bool {
+	if metav1.IsControlledBy(rs, owner) {
+		return true
+	}
+	return hasGeneratedRAGSourceLabels(&rs.ObjectMeta)
+}
+
+// hasGeneratedRAGSourceLabels reports whether an object carries the labels the operator puts on a
+// RAGSource it generates: its managed-by value and one of the generated components. A RAGSource the
+// operator manages for another reason has neither of those components.
+func hasGeneratedRAGSourceLabels(meta *metav1.ObjectMeta) bool {
+	switch meta.Labels[labelComponent] {
+	case componentToolIndex, componentMCPToolIndex, componentResumeRAG:
+		return meta.Labels[labelManagedBy] == managedByValue
+	}
+	return false
+}
+
+// patchGeneratedRAGSource applies the generator's fields to an existing RAGSource of the operator's
+// own making and patches only that change. It writes nothing, and reports false, when the object
+// already has them. A same-named RAGSource the operator did not make is left alone: the conflict is
+// logged and put on the owner as a Warning event (rec may be nil), and that is not an error, so
+// the owner is not retried for it.
+func patchGeneratedRAGSource(ctx context.Context, c client.Client, rec events.EventRecorder, owner client.Object,
+	rs *kubemootv1alpha1.RAGSource, apply func(*kubemootv1alpha1.RAGSourceSpec)) (bool, error) {
+	if !isGeneratedRAGSource(owner, rs) {
+		logf.FromContext(ctx).Info("Not updating a RAGSource the operator did not generate", "ragSource", rs.Name, "owner", owner.GetName())
+		if rec != nil {
+			rec.Eventf(owner, rs, corev1.EventTypeWarning, reasonRAGSourceNotGenerated, "Reconcile",
+				"RAGSource %s has the name the operator uses for %s's generated RAGSource but was not made by it, so it is left as it is; rename or delete it to have the operator manage it", rs.Name, owner.GetName())
+		}
+		return false, nil
+	}
 	before := rs.DeepCopy()
 	apply(&rs.Spec)
 	if equality.Semantic.DeepEqual(before.Spec, rs.Spec) {

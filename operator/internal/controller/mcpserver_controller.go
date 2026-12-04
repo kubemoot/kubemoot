@@ -37,6 +37,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/intstr"
+	"k8s.io/client-go/tools/events"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -61,6 +62,9 @@ const mcpServerFinalizer = "kubemoot.ai/mcpserver-finalizer"
 
 // MCPServerReconciler reconciles a MCPServer object
 type MCPServerReconciler struct {
+	// Recorder puts a Warning on the owner when a RAGSource of the name its generated one uses was not made
+	// by the operator. Nil emits none.
+	Recorder events.EventRecorder
 	client.Client
 	Scheme        *runtime.Scheme
 	ConfigCache   *ConfigCache
@@ -1038,13 +1042,8 @@ func boundedName(name string) string {
 
 // buildMCPServerEndpoint constructs the service endpoint URL for an MCPServer.
 func buildMCPServerEndpoint(mcpServer *kubemootv1alpha1.MCPServer) string {
-	port := int32(3000)
-	if mcpServer.Spec.Port != 0 {
-		port = mcpServer.Spec.Port
-	}
-
 	if mcpServer.Spec.Transport != kubemootv1alpha1.TransportStdio {
-		return fmt.Sprintf(svcEndpointFmt, boundedName(mcpServer.Name), mcpServer.Namespace, port)
+		return toolIndexEndpoint(mcpServer)
 	}
 
 	if !mcpServerProxyEnabled(mcpServer) {
@@ -1055,13 +1054,21 @@ func buildMCPServerEndpoint(mcpServer *kubemootv1alpha1.MCPServer) string {
 	return fmt.Sprintf(svcEndpointFmt, boundedName(mcpServer.Name), mcpServer.Namespace, proxyPort)
 }
 
-// toolIndexEndpoint is the address the tool index reads an MCPServer's tools from.
-func toolIndexEndpoint(mcpServer *kubemootv1alpha1.MCPServer) string {
-	endpoint := fmt.Sprintf(svcEndpointFmt, boundedName(mcpServer.Name), mcpServer.Namespace, mcpServer.Spec.Port)
-	if mcpServer.Spec.Port == 0 {
-		endpoint = fmt.Sprintf("http://%s.%s:3000", boundedName(mcpServer.Name), mcpServer.Namespace)
+// defaultMCPServerPort is the port an MCPServer serves on when it names none.
+const defaultMCPServerPort = int32(3000)
+
+// mcpServerPort is the port the MCPServer's own container serves on.
+func mcpServerPort(mcpServer *kubemootv1alpha1.MCPServer) int32 {
+	if mcpServer.Spec.Port != 0 {
+		return mcpServer.Spec.Port
 	}
-	return endpoint
+	return defaultMCPServerPort
+}
+
+// toolIndexEndpoint is the address the tool index reads an MCPServer's tools from: its Service on
+// the port it serves on, the same address buildMCPServerEndpoint gives a server that is not stdio.
+func toolIndexEndpoint(mcpServer *kubemootv1alpha1.MCPServer) string {
+	return fmt.Sprintf(svcEndpointFmt, boundedName(mcpServer.Name), mcpServer.Namespace, mcpServerPort(mcpServer))
 }
 
 // ensureToolIndexed creates or updates a RAGSource for indexing tools from this MCPServer.
@@ -1075,21 +1082,19 @@ func (r *MCPServerReconciler) ensureToolIndexed(ctx context.Context, mcpServer *
 		return nil
 	}
 
-	ragSourceName := boundedName(mcpServer.Name + "-tools")
+	want := buildMCPServerToolIndexRAGSource(mcpServer, r.ConfigCache.GetEmbeddingModel())
 
-	// Check if RAGSource already exists
-	existingRAGSource := &kubemootv1alpha1.RAGSource{}
-	err := r.Get(ctx, types.NamespacedName{Name: ragSourceName, Namespace: mcpServer.Namespace}, existingRAGSource)
-	endpoint := toolIndexEndpoint(mcpServer)
+	existing := &kubemootv1alpha1.RAGSource{}
+	err := r.Get(ctx, types.NamespacedName{Name: want.Name, Namespace: mcpServer.Namespace}, existing)
 	if err == nil {
 		// RAGSource exists: keep the fields this generator owns in step with what it wants now
 		// (the registry endpoint and the installation's default embedding model).
-		changed, err := patchGeneratedRAGSource(ctx, r.Client, existingRAGSource, func(spec *kubemootv1alpha1.RAGSourceSpec) {
-			applyMCPRegistrySource(spec, &kubemootv1alpha1.RAGMCPRegistrySource{URL: endpoint, Type: "custom"})
-			applyEmbeddingModel(spec, r.ConfigCache.GetEmbeddingModel())
+		changed, err := patchGeneratedRAGSource(ctx, r.Client, r.Recorder, mcpServer, existing, func(spec *kubemootv1alpha1.RAGSourceSpec) {
+			applyMCPRegistrySource(spec, want.Spec.Source.MCPRegistry)
+			applyEmbeddingModel(spec, want.Spec.EmbeddingModelRef)
 		})
 		if changed && err == nil {
-			log.Info("Updated the tool index RAGSource to the desired spec", "mcpServer", mcpServer.Name, "ragSource", ragSourceName)
+			log.Info("Updated the tool index RAGSource to the desired spec", "mcpServer", mcpServer.Name, "ragSource", want.Name)
 		}
 		return err
 	}
@@ -1097,16 +1102,24 @@ func (r *MCPServerReconciler) ensureToolIndexed(ctx context.Context, mcpServer *
 		return err
 	}
 
-	// Create RAGSource for tool indexing
-	log.Info("Creating RAGSource for tool indexing", "mcpServer", mcpServer.Name, "ragSource", ragSourceName)
+	log.Info("Creating RAGSource for tool indexing", "mcpServer", mcpServer.Name, "ragSource", want.Name)
+	// Set owner reference for garbage collection
+	if err := controllerutil.SetControllerReference(mcpServer, want, r.Scheme); err != nil {
+		return err
+	}
+	return r.Create(ctx, want)
+}
 
-	ragSource := &kubemootv1alpha1.RAGSource{
+// buildMCPServerToolIndexRAGSource is the RAGSource that indexes an MCPServer's tools, as the
+// operator wants it now: the one description both its creation and every later reconcile use.
+func buildMCPServerToolIndexRAGSource(mcpServer *kubemootv1alpha1.MCPServer, embeddingModel string) *kubemootv1alpha1.RAGSource {
+	return &kubemootv1alpha1.RAGSource{
 		ObjectMeta: metav1.ObjectMeta{
-			Name:      ragSourceName,
+			Name:      boundedName(mcpServer.Name + "-tools"),
 			Namespace: mcpServer.Namespace,
 			Labels: map[string]string{
 				labelManagedBy:          managedByValue,
-				labelComponent:          "tool-index",
+				labelComponent:          componentToolIndex,
 				"kubemoot.ai/mcpserver": boundedName(mcpServer.Name),
 			},
 		},
@@ -1114,20 +1127,13 @@ func (r *MCPServerReconciler) ensureToolIndexed(ctx context.Context, mcpServer *
 			Source: kubemootv1alpha1.SourceConfig{
 				Type: kubemootv1alpha1.RAGSourceTypeMCPRegistry,
 				MCPRegistry: &kubemootv1alpha1.RAGMCPRegistrySource{
-					URL:  endpoint,
+					URL:  toolIndexEndpoint(mcpServer),
 					Type: "custom",
 				},
 			},
-			EmbeddingModelRef: r.ConfigCache.GetEmbeddingModel(),
+			EmbeddingModelRef: embeddingModel,
 		},
 	}
-
-	// Set owner reference for garbage collection
-	if err := controllerutil.SetControllerReference(mcpServer, ragSource, r.Scheme); err != nil {
-		return err
-	}
-
-	return r.Create(ctx, ragSource)
 }
 
 // Status update options
