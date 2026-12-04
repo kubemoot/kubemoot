@@ -39,6 +39,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/intstr"
+	"k8s.io/client-go/tools/events"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -64,6 +65,9 @@ const (
 
 // MCPGatewayReconciler reconciles a MCPGateway object
 type MCPGatewayReconciler struct {
+	// Recorder puts a Warning on the owner when a RAGSource of the name its generated one uses was not made
+	// by the operator. Nil emits none.
+	Recorder events.EventRecorder
 	client.Client
 	// APIReader reads straight from the API server, bypassing the cache (admin token Secret)
 	APIReader     client.Reader
@@ -579,7 +583,7 @@ func (r *MCPGatewayReconciler) ensureToolIndexRAGSource(ctx context.Context, gat
 // controller's rebuild-beside-and-switch.
 func (r *MCPGatewayReconciler) syncToolIndexSpec(ctx context.Context, gateway *kubemootv1alpha1.MCPGateway, ragSource *kubemootv1alpha1.RAGSource) error {
 	want := r.buildToolIndexRAGSource(gateway)
-	_, err := patchGeneratedRAGSource(ctx, r.Client, ragSource, func(spec *kubemootv1alpha1.RAGSourceSpec) {
+	_, err := patchGeneratedRAGSource(ctx, r.Client, r.Recorder, gateway, ragSource, func(spec *kubemootv1alpha1.RAGSourceSpec) {
 		applyMCPRegistrySource(spec, want.Spec.Source.MCPRegistry)
 		applyEmbeddingModel(spec, want.Spec.EmbeddingModelRef)
 	})
@@ -660,7 +664,7 @@ func (r *MCPGatewayReconciler) buildToolIndexRAGSource(gateway *kubemootv1alpha1
 		labelName:      ragSourceName,
 		labelInstance:  gateway.Name,
 		labelManagedBy: managedByValue,
-		labelComponent: "mcp-tool-index",
+		labelComponent: componentMCPToolIndex,
 	}
 
 	ragSource := &kubemootv1alpha1.RAGSource{

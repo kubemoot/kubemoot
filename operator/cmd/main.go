@@ -567,7 +567,7 @@ func runOperator() {
 		}).SetupWithManager},
 		{"MCPServer", (&controller.MCPServerReconciler{
 			Client: mgr.GetClient(), Scheme: mgr.GetScheme(), ConfigCache: configCache, NATSPublisher: natsPublisher,
-			NetPol: netPol,
+			NetPol: netPol, Recorder: mgr.GetEventRecorder("mcpserver-controller"),
 		}).SetupWithManager},
 		{"EmbeddingModel", (&controller.EmbeddingModelReconciler{
 			Client: mgr.GetClient(), Scheme: mgr.GetScheme(), Pulls: modelPulls, Fingerprints: vectorStores,
@@ -586,7 +586,7 @@ func runOperator() {
 		}).SetupWithManager},
 		{"Agent", (&controller.AgentReconciler{
 			Client: mgr.GetClient(), ConfigCache: configCache, NATS: natsPool, NetPol: netPol,
-			MemoryStore: mootStore[controller.StoreEndpoint](),
+			MemoryStore: mootStore[controller.StoreEndpoint](), Recorder: mgr.GetEventRecorder("agent-controller"),
 		}).SetupWithManager},
 		{"Skill", (&controller.SkillReconciler{
 			Client: mgr.GetClient(), Scheme: mgr.GetScheme(), NATSPublisher: natsPublisher,
@@ -618,6 +618,7 @@ func runOperator() {
 		{"MCPGateway", (&controller.MCPGatewayReconciler{
 			Client: mgr.GetClient(), APIReader: mgr.GetAPIReader(), Scheme: mgr.GetScheme(),
 			ConfigCache: configCache, NATSPublisher: natsPublisher, NetPol: netPol,
+			Recorder: mgr.GetEventRecorder("mcpgateway-controller"),
 		}).SetupWithManager},
 		{"Crew", (&controller.CrewReconciler{
 			Client: mgr.GetClient(), Scheme: mgr.GetScheme(), ConfigCache: configCache, NATS: natsPool,

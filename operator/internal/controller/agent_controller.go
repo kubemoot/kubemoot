@@ -55,6 +55,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/intstr"
+	"k8s.io/client-go/tools/events"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -65,6 +66,9 @@ import (
 
 // AgentReconciler reconciles Agent objects.
 type AgentReconciler struct {
+	// Recorder puts a Warning on the owner when a RAGSource of the name its generated one uses was not made
+	// by the operator. Nil emits none.
+	Recorder events.EventRecorder
 	client.Client
 	Scheme      *runtime.Scheme
 	ConfigCache *ConfigCache
