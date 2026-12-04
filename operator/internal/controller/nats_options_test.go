@@ -63,7 +63,7 @@ func wantNoNATSOptions(t *testing.T, what string, c corev1.Container) {
 func TestAgentPodsGetTheNATSOptions(t *testing.T) {
 	setNATSOptions(t)
 	r, agent := replicasFixture(t, nil, roleCoordinator, 1)
-	agent.Labels = map[string]string{labelCrew: "crew-x"}
+	agent.Labels = map[string]string{labelCrew: gwEmbedNS}
 	d := deploymentFor(r, agent)
 	wantNATSOptions(t, "classic agent", containerNamed(t, d.Spec.Template.Spec, "agent"), d.Spec.Template.Spec)
 

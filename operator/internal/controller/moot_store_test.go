@@ -214,7 +214,7 @@ func TestTheCallersAreTheMootsDoorTheOperatorAndEachCrewsAgents(t *testing.T) {
 	want := map[storeCaller]bool{
 		{Namespace: storeTestNS, ServiceAccount: "moot-door", Component: "gateway"}:                                 true,
 		{Namespace: defaultOperatorNamespace, ServiceAccount: defaultOperatorSA, Component: componentOperator}:      true,
-		{Namespace: storeTestNS, ServiceAccount: pilotAgents, Component: agentRuntimeComponent, Crew: "pilot"}:      true,
+		{Namespace: storeTestNS, ServiceAccount: pilotAgents, Component: agentRuntimeComponent, Crew: selCrew}:      true,
 		{Namespace: storeTestNS, ServiceAccount: "scribe-agents", Component: agentRuntimeComponent, Crew: "scribe"}: true,
 		{Namespace: storeTestNS, ServiceAccount: "scribe-sa", Component: agentRuntimeComponent, Crew: "scribe"}:     true,
 	}

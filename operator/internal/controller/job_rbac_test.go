@@ -133,7 +133,7 @@ func TestIndexingJobServiceAccount(t *testing.T) {
 	r := &RAGSourceReconciler{Client: rbacTestClient(t), ConfigCache: NewConfigCache()}
 	em := &kubemootv1alpha1.EmbeddingModel{
 		ObjectMeta: metav1.ObjectMeta{Name: FallbackEmbeddingModel, Namespace: rbacTestNS},
-		Spec:       kubemootv1alpha1.EmbeddingModelSpec{Model: "nomic-embed-text"},
+		Spec:       kubemootv1alpha1.EmbeddingModelSpec{Model: embedTestModel},
 	}
 	rag := func(indexer *kubemootv1alpha1.IndexerConfig) *kubemootv1alpha1.RAGSource {
 		return &kubemootv1alpha1.RAGSource{
