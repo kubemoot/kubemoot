@@ -32,6 +32,7 @@ import (
 
 const (
 	staleModelName = "nomic-embed-text"
+	resumeTestHash = "h1"
 	genNS          = "crew-gen"
 )
 
@@ -76,7 +77,7 @@ func getRAG(t *testing.T, c client.Client, ns, name string) *kubemootv1alpha1.RA
 
 func toolIndexedServer() *kubemootv1alpha1.MCPServer {
 	return &kubemootv1alpha1.MCPServer{
-		ObjectMeta: metav1.ObjectMeta{Name: "srv", Namespace: genNS, UID: types.UID("s1")},
+		ObjectMeta: metav1.ObjectMeta{Name: "gen-server", Namespace: genNS, UID: types.UID("s1")},
 		Spec:       kubemootv1alpha1.MCPServerSpec{Port: 3000},
 	}
 }
@@ -174,8 +175,8 @@ func genScope() crewscope.Scope {
 	return scope
 }
 
-func resumeSpecWith(model, hash string) kubemootv1alpha1.RAGSourceSpec {
-	return buildResumeRAGSourceSpec(genScope(), hash, model)
+func resumeSpecWith(model string) kubemootv1alpha1.RAGSourceSpec {
+	return buildResumeRAGSourceSpec(genScope(), resumeTestHash, model)
 }
 
 func TestAChangedDefaultUpdatesAnExistingResumeRAGSourceAndAnUnchangedOneIsLeftAlone(t *testing.T) {
@@ -185,7 +186,7 @@ func TestAChangedDefaultUpdatesAnExistingResumeRAGSourceAndAnUnchangedOneIsLeftA
 	cl := fake.NewClientBuilder().WithScheme(scheme).WithObjects(coord).WithInterceptorFuncs(w.funcs()).Build()
 	r := &AgentReconciler{Client: cl, Scheme: scheme}
 	ctx := context.Background()
-	if !r.createOrUpdateResumeRAGSource(ctx, coord, "crew-x-resumes", testCrewA, resumeSpecWith(staleModelName, "h1")) {
+	if !r.createOrUpdateResumeRAGSource(ctx, coord, "crew-x-resumes", testCrewA, resumeSpecWith(staleModelName)) {
 		t.Fatal("create failed")
 	}
 	rs := getRAG(t, cl, genNS, "crew-x-resumes")
@@ -194,7 +195,7 @@ func TestAChangedDefaultUpdatesAnExistingResumeRAGSourceAndAnUnchangedOneIsLeftA
 		t.Fatal(err)
 	}
 
-	if !r.createOrUpdateResumeRAGSource(ctx, coord, "crew-x-resumes", testCrewA, resumeSpecWith(testNomicEmbed, "h1")) {
+	if !r.createOrUpdateResumeRAGSource(ctx, coord, "crew-x-resumes", testCrewA, resumeSpecWith(testNomicEmbed)) {
 		t.Fatal("update failed")
 	}
 	got := getRAG(t, cl, genNS, "crew-x-resumes")
@@ -207,7 +208,7 @@ func TestAChangedDefaultUpdatesAnExistingResumeRAGSourceAndAnUnchangedOneIsLeftA
 
 	w.writes = 0
 	for i := 0; i < 3; i++ {
-		r.createOrUpdateResumeRAGSource(ctx, coord, "crew-x-resumes", testCrewA, resumeSpecWith(testNomicEmbed, "h1"))
+		r.createOrUpdateResumeRAGSource(ctx, coord, "crew-x-resumes", testCrewA, resumeSpecWith(testNomicEmbed))
 	}
 	if w.writes != 0 {
 		t.Errorf("%d writes to an unchanged resume RAGSource, want none", w.writes)
@@ -216,16 +217,16 @@ func TestAChangedDefaultUpdatesAnExistingResumeRAGSourceAndAnUnchangedOneIsLeftA
 
 func TestResumesAreNotSkippedWhenOnlyTheEmbeddingModelChanged(t *testing.T) {
 	scope := genScope()
-	spec := resumeSpecWith(staleModelName, "h1")
+	spec := resumeSpecWith(staleModelName)
 	cl := fake.NewClientBuilder().WithScheme(agentReconcileScheme(t)).WithObjects(&kubemootv1alpha1.RAGSource{
 		ObjectMeta: metav1.ObjectMeta{Name: "crew-x-resumes", Namespace: genNS}, Spec: spec,
 	}).Build()
 	r := &AgentReconciler{Client: cl}
 	// No NATS configured: the record check is skipped, so only the spec decides.
-	if !r.resumesUnchanged(context.Background(), genNS, "crew-x-resumes", "h1", staleModelName, scope) {
+	if !r.resumesUnchanged(context.Background(), genNS, "crew-x-resumes", resumeTestHash, staleModelName, scope) {
 		t.Error("the same hash and model must be unchanged")
 	}
-	if r.resumesUnchanged(context.Background(), genNS, "crew-x-resumes", "h1", testNomicEmbed, scope) {
+	if r.resumesUnchanged(context.Background(), genNS, "crew-x-resumes", resumeTestHash, testNomicEmbed, scope) {
 		t.Error("a changed embedding model must not be skipped as unchanged")
 	}
 }
@@ -233,7 +234,7 @@ func TestResumesAreNotSkippedWhenOnlyTheEmbeddingModelChanged(t *testing.T) {
 func TestTheResumeModelIsTheInstallationDefaultNotACopyOfAGeneratedRAGSource(t *testing.T) {
 	coord := &kubemootv1alpha1.Agent{ObjectMeta: metav1.ObjectMeta{Name: testCoord, Namespace: genNS}}
 	generated := &kubemootv1alpha1.RAGSource{
-		ObjectMeta: metav1.ObjectMeta{Name: "srv-tools", Namespace: genNS, Labels: map[string]string{labelManagedBy: managedByValue}},
+		ObjectMeta: metav1.ObjectMeta{Name: "gen-server-tools", Namespace: genNS, Labels: map[string]string{labelManagedBy: managedByValue}},
 		Spec: kubemootv1alpha1.RAGSourceSpec{
 			Source:            kubemootv1alpha1.SourceConfig{Type: kubemootv1alpha1.RAGSourceTypeMCPRegistry},
 			EmbeddingModelRef: staleModelName,
@@ -246,7 +247,7 @@ func TestTheResumeModelIsTheInstallationDefaultNotACopyOfAGeneratedRAGSource(t *
 	}
 	// A RAGSource a person made is still the model the crew's own sources use.
 	mine := generated.DeepCopy()
-	mine.Name, mine.Labels, mine.Spec.EmbeddingModelRef = "mine", nil, "house-embed"
+	mine.Name, mine.Labels, mine.Spec.EmbeddingModelRef = "crew-own-source", nil, "house-embed"
 	cl2 := fake.NewClientBuilder().WithScheme(agentReconcileScheme(t)).WithObjects(generated, mine).Build()
 	r2 := &AgentReconciler{Client: cl2, ConfigCache: configWithDefault(testNomicEmbed)}
 	if got, _ := r2.resumeEmbeddingModel(context.Background(), coord, testCrewA); got != "house-embed" {
