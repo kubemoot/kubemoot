@@ -317,6 +317,48 @@ func TestMCPServerIngressIgnoresCrewNamespacesOutsideTheOperatorNamespace(t *tes
 		networkingv1.NetworkPolicyPeer{PodSelector: podsWith(map[string]string{labelComponent: ComponentMCPGateway})})
 }
 
+func TestMCPServerIngressAdmitsTheIndexerOfItsOwnToolIndexOnly(t *testing.T) {
+	server := MCPServer{PodName: testMailName, Namespace: testNS, Port: 3000, ToolIndex: "mail-tools"}
+	p := asPolicy(t, MCPServerIngress(testConfig(), server)[0])
+	from := p.Spec.Ingress[0].From
+	eq(t, "the gateway, the operator and the indexer", len(from), 3)
+	indexer := from[2]
+	if indexer.NamespaceSelector != nil {
+		t.Errorf("the indexer peer names a namespace %v: it must be the policy's own namespace only", indexer.NamespaceSelector)
+	}
+	sel, err := metav1.LabelSelectorAsSelector(indexer.PodSelector)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, tc := range map[string]struct {
+		labels map[string]string
+		want   bool
+	}{
+		"the indexer of the tool index":        {map[string]string{labelComponent: ComponentIndexer, LabelRAGSource: "mail-tools"}, true},
+		"the indexer of another RAGSource":     {map[string]string{labelComponent: ComponentIndexer, LabelRAGSource: "docs"}, false},
+		"an indexer with no RAGSource label":   {map[string]string{labelComponent: ComponentIndexer}, false},
+		"another pod carrying the same label":  {map[string]string{labelComponent: "query-service", LabelRAGSource: "mail-tools"}, false},
+		"the tool index's name as a substring": {map[string]string{labelComponent: ComponentIndexer, LabelRAGSource: "mail-tools-2"}, false},
+	} {
+		if got := sel.Matches(k8slabels.Set(tc.labels)); got != tc.want {
+			t.Errorf("%s: matched = %v, want %v", name, got, tc.want)
+		}
+	}
+	eq(t, "still only the server's port", len(p.Spec.Ingress[0].Ports), 1)
+}
+
+func TestMCPServerIngressWithoutAToolIndexAdmitsNoIndexer(t *testing.T) {
+	p := asPolicy(t, MCPServerIngress(testConfig(), MCPServer{PodName: testMailName, Namespace: testNS, Port: 3000})[0])
+	eq(t, "the gateway and the operator only", len(p.Spec.Ingress[0].From), 2)
+}
+
+func TestSharedMCPServerIngressAlsoAdmitsItsOwnIndexer(t *testing.T) {
+	server := MCPServer{PodName: "github", Namespace: testOperator, Port: 8080, ToolIndex: "github-tools", CrewNamespaces: []string{testAlpha}}
+	from := asPolicy(t, MCPServerIngress(testConfig(), server)[0]).Spec.Ingress[0].From
+	eq(t, "crew gateways, the operator, the indexer", len(from), 3)
+	eq(t, "the indexer", from[2].PodSelector.MatchLabels, map[string]string{labelComponent: ComponentIndexer, LabelRAGSource: "github-tools"})
+}
+
 func TestMCPServerIngressUsesTheBoundedPodName(t *testing.T) {
 	bounded := "a-very-long-server-name-that-the-operator-bounds-to-sixty-3-ab12cd34"
 	p := asPolicy(t, MCPServerIngress(testConfig(), MCPServer{PodName: bounded, Namespace: testNS, Port: 1})[0])
