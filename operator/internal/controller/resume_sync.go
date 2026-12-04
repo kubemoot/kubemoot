@@ -78,6 +78,17 @@ func (r *AgentReconciler) syncCrewResumes(ctx context.Context, coordinator *kube
 	}
 	crewName := scope.Crew
 
+	// The resume index is read by an indexer Job that dials the crew's bus account with a credential the
+	// operator mints for the crew's resumes bucket, and it mints that only for a crew that has a Crew
+	// resource. A crew without one (a draft that holds no discussions) has no credential, and an indexer
+	// Job for it would wait for a Secret that is never made; it gets no resume index, and one that an
+	// earlier release made is removed, with its Job.
+	if !r.crewExists(ctx, coordinator.Namespace, crewName) {
+		log.V(1).Info("No Crew resource for the coordinator's crew: no resume index", "crew", crewName)
+		r.retireResumeRAGSource(ctx, coordinator, crewName)
+		return
+	}
+
 	resumes := r.compileCrewResumes(ctx, coordinator, crewName)
 	if len(resumes) == 0 {
 		return
@@ -102,6 +113,38 @@ func (r *AgentReconciler) syncCrewResumes(ctx context.Context, coordinator *kube
 	if r.createOrUpdateResumeRAGSource(ctx, coordinator, ragSourceName, crewName, desiredSpec) {
 		log.Info("Resume RAGSource synced", "crew", crewName, "agents", len(resumes), "hash", newHash[:12])
 	}
+}
+
+// crewExists reports whether the namespace has a live Crew of that name, the condition under which the
+// bus controller mints the credential the crew's resume indexer needs (see ensureServiceCreds).
+func (r *AgentReconciler) crewExists(ctx context.Context, namespace, crewName string) bool {
+	var crews kubemootv1alpha1.CrewList
+	if err := r.List(ctx, &crews, client.InNamespace(namespace)); err != nil {
+		return true // an unreadable list says nothing: leave the index as it is
+	}
+	for i := range crews.Items {
+		if crews.Items[i].Name == crewName && crews.Items[i].DeletionTimestamp.IsZero() {
+			return true
+		}
+	}
+	return false
+}
+
+// retireResumeRAGSource deletes the crew's resume RAGSource, and with it (by owner reference) its
+// indexer Job and pod, when the operator made it. A RAGSource of that name that a person made is left.
+func (r *AgentReconciler) retireResumeRAGSource(ctx context.Context, coordinator *kubemootv1alpha1.Agent, crewName string) {
+	log := logf.FromContext(ctx)
+	rs := &kubemootv1alpha1.RAGSource{}
+	err := r.Get(ctx, types.NamespacedName{Name: resumeRAGSourceName(crewName), Namespace: coordinator.Namespace}, rs)
+	if err != nil || !isGeneratedRAGSource(coordinator, rs) || !rs.DeletionTimestamp.IsZero() {
+		return
+	}
+	policy := metav1.DeletePropagationBackground
+	if err := r.Delete(ctx, rs, &client.DeleteOptions{PropagationPolicy: &policy}); err != nil && !apierrors.IsNotFound(err) {
+		log.Error(err, "Failed to remove the resume RAGSource of a crew with no Crew resource", "name", rs.Name)
+		return
+	}
+	log.Info("Removed the resume RAGSource of a crew with no Crew resource", "name", rs.Name, "crew", crewName)
 }
 
 // coordinatorScope is the coordinator's namespace and crew: the crew label, or

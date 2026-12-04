@@ -539,6 +539,9 @@ func (r *RAGSourceReconciler) holdIndexing(ctx context.Context, ragSource *kubem
 
 // watchActiveJob records the Job already indexing this RAGSource and waits for it.
 func (r *RAGSourceReconciler) watchActiveJob(ctx context.Context, ragSource *kubemootv1alpha1.RAGSource, activeJob *batchv1.Job) (ctrl.Result, error) {
+	if res, handled, err := r.supersedeUnstartable(ctx, ragSource, activeJob); handled {
+		return res, err
+	}
 	logf.FromContext(ctx).Info("Found active indexing job, waiting for completion", "job", activeJob.Name)
 	ragSource.Status.LastJobName = activeJob.Name
 	ragSource.Status.Phase = phaseIndexing
@@ -714,6 +717,9 @@ func (r *RAGSourceReconciler) buildIndexingJob(ragSource *kubemootv1alpha1.RAGSo
 		Spec: batchv1.JobSpec{
 			BackoffLimit:            &backoffLimit,
 			TTLSecondsAfterFinished: &ttlSeconds,
+			// The safety net for an active Job that makes no progress; a pod that cannot start is
+			// ended by its state long before (supersedeUnstartable).
+			ActiveDeadlineSeconds: int64Ptr(indexJobDeadlineSeconds),
 			Template: corev1.PodTemplateSpec{
 				ObjectMeta: metav1.ObjectMeta{
 					Labels: labels,
@@ -1109,6 +1115,11 @@ func (r *RAGSourceReconciler) checkJobStatus(ctx context.Context, ragSource *kub
 				return r.handleJobFailure(ctx, ragSource, condition.Message)
 			}
 		}
+	}
+
+	// A Job whose pod cannot start is a failed build, not a running one.
+	if res, handled, err := r.supersedeUnstartable(ctx, ragSource, job); handled {
+		return res, err
 	}
 
 	// Job still running

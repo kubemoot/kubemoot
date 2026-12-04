@@ -803,6 +803,16 @@ Common causes:
 - Git clone fails (check URL, branch, credentials)
 - Embedding server unreachable (check the EmbeddingModel's `status.endpoint`)
 - Phase `Queued` is not stuck: the embedding server is running its limit of index builds (see Build slots per embedding server)
+- A crew has no resume index: the operator makes `crew-<crew>-resumes` only for a crew that has a `Crew` resource,
+  because the indexer Job dials the crew's bus account with a credential the operator mints only for such a crew. A
+  draft crew with no Crew resource holds no discussions and gets no resume index; one an earlier release made is
+  removed, with its Job and pod, on the coordinator's next reconcile.
+- An indexing pod never starts (a Secret it mounts that does not exist, an image that cannot be pulled, no node that
+  fits): a pod that cannot start never fails, so the operator reads the pod's own state. A Pending pod older than two
+  minutes that cannot be scheduled, whose container cannot be made or whose image cannot be pulled, or that mounts a
+  Secret or ConfigMap that does not exist, is a failed build: the Job is deleted, the reason is on the RAGSource, and
+  the next attempt waits out the backoff below. Every indexing Job also carries `activeDeadlineSeconds` (six hours) as a
+  safety net for a Job that runs and makes no progress.
 - The indexing job keeps failing: the RAGSource is `Error`, and its message and `status.indexFailures` say why (the
   indexer's own error line, taken from the last log lines Kubernetes keeps in the pod's termination message). The
   operator does not start a job every minute: it waits a minute after the first failure and twice as long after each
