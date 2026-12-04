@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Rule: generated-ragsource-reconciled
-# ADL: NEVER [generated-ragsource-reconciled] production code creates a RAGSource in a file that does not also keep an existing one in step with the desired spec (patchGeneratedRAGSource): a generator that only creates leaves the object with the installation's earlier answers, for example an embedding model that has since changed
+# ADL: NEVER [generated-ragsource-reconciled] production code creates a RAGSource in a file that does not also keep an existing one in step with the desired spec through patchGeneratedRAGSource, or lets that function write a RAGSource the operator did not generate: it patches only an object controlled by the owner or carrying the operator's managed-by label and a generated component, and leaves a same-named RAGSource a person made as it is, reported on the owner. A generator that only creates leaves the object with the installation's earlier answers, for example an embedding model that has since changed
 # Generated from adl/ by prompts/generate-fitness.md. Regenerate; never hand-edit.
 # Engine: grep over the operator's controllers.
 set -uo pipefail
@@ -21,5 +21,25 @@ else
       arch_fail "${f} creates a RAGSource but never keeps an existing one in step with the desired spec"
     fi
   done <<<"${files}"
+fi
+# The one function that writes an existing generated RAGSource checks ownership before it patches: its body asks
+# isGeneratedRAGSource first, and that function reads the controller reference (IsControlledBy). Without the helper
+# file, or without either check, an object a person made under the generated name would be rewritten.
+helper="${dir}/generated_ragsource.go"
+if [ -f "${helper}" ]; then
+  body="$(awk '/^func patchGeneratedRAGSource\(/{f=1} f{print} f&&/^}/{exit}' "${helper}")"
+  if [ -z "${body}" ]; then
+    arch_fail "${helper} does not define patchGeneratedRAGSource"
+  else
+    check_line="$(grep -n 'isGeneratedRAGSource(' <<<"${body}" | head -n 1 | cut -d: -f1)"
+    patch_line="$(grep -n '\.Patch(' <<<"${body}" | head -n 1 | cut -d: -f1)"
+    if [ -z "${check_line}" ] || [ -z "${patch_line}" ] || [ "${check_line}" -gt "${patch_line}" ]; then
+      arch_fail "patchGeneratedRAGSource patches without first checking that the RAGSource is the operator's own (isGeneratedRAGSource)"
+    fi
+  fi
+  awk '/^func isGeneratedRAGSource\(/{f=1} f{print} f&&/^}/{exit}' "${helper}" | grep -q 'IsControlledBy' ||
+    arch_fail "isGeneratedRAGSource does not check the controller reference (IsControlledBy)"
+elif [ -n "${files}" ]; then
+  arch_fail "${helper} is missing, so nothing checks that a generated RAGSource is the operator's own"
 fi
 arch_done

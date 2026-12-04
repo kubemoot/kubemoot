@@ -306,6 +306,12 @@ the object already has them. The fields it owns are the `source` it reads (a reg
 key-value key and content hash), the `embeddingModelRef` and, for a resume, its chunk size. Every other field
 belongs to the RAGSource controller or to you, and is never overwritten.
 
+The operator writes only a RAGSource it made: one controlled by the MCPServer, MCPGateway or coordinator Agent, or
+carrying the operator's `managed-by` label and a generated component (`tool-index`, `mcp-tool-index`,
+`resume-rag`). If you made a RAGSource under one of those names, the operator leaves it exactly as it is and puts a
+`RAGSourceNotGenerated` Warning event on the MCPServer, MCPGateway or Agent; rename or delete yours to have the
+operator manage the name.
+
 The `embeddingModelRef` follows the installation: it is KubemootConfig `defaults.embeddingModel` (a gateway's
 `toolIndex.embeddingModelRef` wins for its own index, and a crew's resume copies the model of a RAGSource you made
 in the crew's namespace when there is one). When you change the default, every generated RAGSource moves to the new
