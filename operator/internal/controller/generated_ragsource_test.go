@@ -34,9 +34,12 @@ import (
 )
 
 const (
-	staleModelName = "nomic-embed-text"
-	resumeTestHash = "h1"
-	genNS          = "crew-gen"
+	staleModelName     = "nomic-embed-text"
+	resumeTestHash     = "h1"
+	registryTypeCustom = "custom"
+	registryURL        = "http://r"
+	personModel        = "house-embed"
+	genNS              = "crew-gen"
 )
 
 // writeCounter counts the patches and updates a client is asked to make.
@@ -250,7 +253,7 @@ func TestTheResumeModelIsTheInstallationDefaultNotACopyOfAGeneratedRAGSource(t *
 	}
 	// A RAGSource the operator manages for another reason (no generated component) is not skipped.
 	managed := generated.DeepCopy()
-	managed.Name, managed.Labels = "operator-managed-docs", map[string]string{labelManagedBy: managedByValue, labelComponent: "docs"}
+	managed.Name, managed.Labels = "operator-managed-docs", map[string]string{labelManagedBy: managedByValue, labelComponent: npDocs}
 	managed.Spec.EmbeddingModelRef = "managed-embed"
 	cl3 := fake.NewClientBuilder().WithScheme(agentReconcileScheme(t)).WithObjects(generated, managed).Build()
 	r3 := &AgentReconciler{Client: cl3, ConfigCache: configWithDefault(testNomicEmbed)}
@@ -259,10 +262,10 @@ func TestTheResumeModelIsTheInstallationDefaultNotACopyOfAGeneratedRAGSource(t *
 	}
 	// A RAGSource a person made is still the model the crew's own sources use.
 	mine := generated.DeepCopy()
-	mine.Name, mine.Labels, mine.Spec.EmbeddingModelRef = "crew-own-source", nil, "house-embed"
+	mine.Name, mine.Labels, mine.Spec.EmbeddingModelRef = "crew-own-source", nil, personModel
 	cl2 := fake.NewClientBuilder().WithScheme(agentReconcileScheme(t)).WithObjects(generated, mine).Build()
 	r2 := &AgentReconciler{Client: cl2, ConfigCache: configWithDefault(testNomicEmbed)}
-	if got, _ := r2.resumeEmbeddingModel(context.Background(), coord, testCrewA); got != "house-embed" {
+	if got, _ := r2.resumeEmbeddingModel(context.Background(), coord, testCrewA); got != personModel {
 		t.Errorf("got %q, want the model of the crew's own RAGSource", got)
 	}
 }
@@ -282,7 +285,7 @@ func TestAChangedModelIsARebuildForTheExistingPath(t *testing.T) {
 func TestTheResumeFallbackIsKubemootConfigDefaultsEmbeddingModel(t *testing.T) {
 	coord := &kubemootv1alpha1.Agent{ObjectMeta: metav1.ObjectMeta{Name: testCoord, Namespace: genNS}}
 	cl := fake.NewClientBuilder().WithScheme(agentReconcileScheme(t)).Build()
-	for _, model := range []string{testNomicEmbed, "house-embed"} {
+	for _, model := range []string{testNomicEmbed, personModel} {
 		r := &AgentReconciler{Client: cl, ConfigCache: configWithDefault(model)}
 		if got, ok := r.resumeEmbeddingModel(context.Background(), coord, testCrewA); !ok || got != model {
 			t.Errorf("got %q %v, want the configured default %q", got, ok, model)
@@ -307,7 +310,7 @@ func assertUntouchedAndReported(t *testing.T, w *writeCounter, cl client.Client,
 	if w.writes != 0 {
 		t.Errorf("%d writes to a RAGSource a person made", w.writes)
 	}
-	if got := getRAG(t, cl, ns, name); got.Spec.EmbeddingModelRef != "house-embed" || got.Spec.Source.Type != kubemootv1alpha1.RAGSourceTypeGit {
+	if got := getRAG(t, cl, ns, name); got.Spec.EmbeddingModelRef != personModel || got.Spec.Source.Type != kubemootv1alpha1.RAGSourceTypeGit {
 		t.Errorf("the person's RAGSource was changed: %+v", got.Spec)
 	}
 	select {
@@ -323,7 +326,7 @@ func assertUntouchedAndReported(t *testing.T, w *writeCounter, cl client.Client,
 func TestAPersonMadeRAGSourceWithTheToolIndexNameOfAnMCPServerIsUntouched(t *testing.T) {
 	srv := toolIndexedServer()
 	var w writeCounter
-	cl := fake.NewClientBuilder().WithScheme(gatewayScheme(t)).WithObjects(personMade(genNS, boundedName(srv.Name+"-tools"), "house-embed")).WithInterceptorFuncs(w.funcs()).Build()
+	cl := fake.NewClientBuilder().WithScheme(gatewayScheme(t)).WithObjects(personMade(genNS, boundedName(srv.Name+"-tools"), personModel)).WithInterceptorFuncs(w.funcs()).Build()
 	rec := events.NewFakeRecorder(4)
 	r := &MCPServerReconciler{Client: cl, Scheme: gatewayScheme(t), ConfigCache: configWithDefault(testNomicEmbed), Recorder: rec}
 	if err := r.ensureToolIndexed(context.Background(), srv); err != nil {
@@ -335,7 +338,7 @@ func TestAPersonMadeRAGSourceWithTheToolIndexNameOfAnMCPServerIsUntouched(t *tes
 func TestAPersonMadeRAGSourceWithTheToolIndexNameOfAnMCPGatewayIsUntouched(t *testing.T) {
 	gw := toolIndexGateway("", "")
 	var w writeCounter
-	cl := fake.NewClientBuilder().WithScheme(gatewayScheme(t)).WithObjects(personMade(gwEmbedNS, gw.Name+"-tools", "house-embed")).WithInterceptorFuncs(w.funcs()).Build()
+	cl := fake.NewClientBuilder().WithScheme(gatewayScheme(t)).WithObjects(personMade(gwEmbedNS, gw.Name+"-tools", personModel)).WithInterceptorFuncs(w.funcs()).Build()
 	rec := events.NewFakeRecorder(4)
 	r := &MCPGatewayReconciler{Client: cl, Scheme: gatewayScheme(t), ConfigCache: configWithDefault(testNomicEmbed), Recorder: rec}
 	if _, err := r.ensureToolIndexRAGSource(context.Background(), gw); err != nil {
@@ -348,7 +351,7 @@ func TestAPersonMadeRAGSourceWithTheResumeNameOfACrewIsUntouched(t *testing.T) {
 	scheme := agentReconcileScheme(t)
 	coord := &kubemootv1alpha1.Agent{ObjectMeta: metav1.ObjectMeta{Name: testCoord, Namespace: genNS, UID: types.UID("c1")}}
 	var w writeCounter
-	cl := fake.NewClientBuilder().WithScheme(scheme).WithObjects(coord, personMade(genNS, "crew-x-resumes", "house-embed")).WithInterceptorFuncs(w.funcs()).Build()
+	cl := fake.NewClientBuilder().WithScheme(scheme).WithObjects(coord, personMade(genNS, "crew-x-resumes", personModel)).WithInterceptorFuncs(w.funcs()).Build()
 	rec := events.NewFakeRecorder(4)
 	r := &AgentReconciler{Client: cl, Scheme: scheme, Recorder: rec}
 	if !r.createOrUpdateResumeRAGSource(context.Background(), coord, "crew-x-resumes", testCrewA, resumeSpecWith(testNomicEmbed)) {
@@ -401,10 +404,10 @@ func TestPatchGeneratedRAGSourceReportsAPatchError(t *testing.T) {
 
 func TestIsGeneratedRAGSource(t *testing.T) {
 	owner := toolIndexedServer()
-	other := &kubemootv1alpha1.MCPServer{ObjectMeta: metav1.ObjectMeta{Name: "other", UID: types.UID("o1")}}
+	other := &kubemootv1alpha1.MCPServer{ObjectMeta: metav1.ObjectMeta{Name: testMismatchName, UID: types.UID("o1")}}
 	labelled := &kubemootv1alpha1.RAGSource{ObjectMeta: metav1.ObjectMeta{Labels: map[string]string{labelManagedBy: managedByValue, labelComponent: componentResumeRAG}}}
-	wrongComponent := &kubemootv1alpha1.RAGSource{ObjectMeta: metav1.ObjectMeta{Labels: map[string]string{labelManagedBy: managedByValue, labelComponent: "docs"}}}
-	notOperator := &kubemootv1alpha1.RAGSource{ObjectMeta: metav1.ObjectMeta{Labels: map[string]string{labelManagedBy: "Helm", labelComponent: componentToolIndex}}}
+	wrongComponent := &kubemootv1alpha1.RAGSource{ObjectMeta: metav1.ObjectMeta{Labels: map[string]string{labelManagedBy: managedByValue, labelComponent: npDocs}}}
+	notOperator := &kubemootv1alpha1.RAGSource{ObjectMeta: metav1.ObjectMeta{Labels: map[string]string{labelManagedBy: testHelmManager, labelComponent: componentToolIndex}}}
 	for name, tc := range map[string]struct {
 		rs   *kubemootv1alpha1.RAGSource
 		want bool
@@ -422,7 +425,7 @@ func TestIsGeneratedRAGSource(t *testing.T) {
 	}
 }
 
-func TestApplyHelpersHandleNilAndAllocate(t *testing.T) {
+func TestApplyHelpersIgnoreANilWant(t *testing.T) {
 	var spec kubemootv1alpha1.RAGSourceSpec
 	applyMCPRegistrySource(&spec, nil)
 	applyNatsKVSource(&spec, nil)
@@ -430,20 +433,29 @@ func TestApplyHelpersHandleNilAndAllocate(t *testing.T) {
 	if spec.Source.MCPRegistry != nil || spec.Source.NatsKV != nil || spec.Chunking != nil || spec.Source.Type != "" {
 		t.Errorf("a nil want must change nothing: %+v", spec)
 	}
-	applyMCPRegistrySource(&spec, &kubemootv1alpha1.RAGMCPRegistrySource{URL: "http://r", Type: "custom"})
+}
+
+func TestApplyHelpersAllocateANilSubStruct(t *testing.T) {
+	var spec kubemootv1alpha1.RAGSourceSpec
+	applyMCPRegistrySource(&spec, &kubemootv1alpha1.RAGMCPRegistrySource{URL: registryURL, Type: registryTypeCustom})
+	if spec.Source.MCPRegistry == nil || spec.Source.MCPRegistry.URL != registryURL {
+		t.Errorf("the registry source was not allocated and set: %+v", spec.Source)
+	}
 	applyNatsKVSource(&spec, &kubemootv1alpha1.NatsKVSource{Bucket: "b", Key: "k", ContentHash: "h"})
+	if spec.Source.NatsKV == nil || spec.Source.NatsKV.Key != "k" {
+		t.Errorf("the key-value source was not allocated and set: %+v", spec.Source)
+	}
 	applyChunkSizes(&spec, &kubemootv1alpha1.ChunkingConfig{ChunkSize: 10, ChunkOverlap: 2})
-	if spec.Source.MCPRegistry == nil || spec.Source.MCPRegistry.URL != "http://r" || spec.Source.NatsKV == nil || spec.Source.NatsKV.Key != "k" ||
-		spec.Chunking == nil || spec.Chunking.ChunkSize != 10 || spec.Chunking.ChunkOverlap != 2 {
-		t.Errorf("a nil sub-struct was not allocated and set: %+v", spec)
+	if spec.Chunking == nil || spec.Chunking.ChunkSize != 10 || spec.Chunking.ChunkOverlap != 2 {
+		t.Errorf("the chunking was not allocated and set: %+v", spec.Chunking)
 	}
 }
 
 func TestApplyMCPRegistrySourceClearsAFilterTheGeneratorNoLongerWants(t *testing.T) {
 	spec := kubemootv1alpha1.RAGSourceSpec{Source: kubemootv1alpha1.SourceConfig{MCPRegistry: &kubemootv1alpha1.RAGMCPRegistrySource{
-		URL: "http://r", Filter: &kubemootv1alpha1.RAGMCPRegistryFilter{Categories: []string{"a"}}, AuthSecretRef: "old",
+		URL: registryURL, Filter: &kubemootv1alpha1.RAGMCPRegistryFilter{Categories: []string{"a"}}, AuthSecretRef: oldText,
 	}}}
-	applyMCPRegistrySource(&spec, &kubemootv1alpha1.RAGMCPRegistrySource{URL: "http://r2", Type: "custom"})
+	applyMCPRegistrySource(&spec, &kubemootv1alpha1.RAGMCPRegistrySource{URL: "http://r2", Type: registryTypeCustom})
 	got := spec.Source.MCPRegistry
 	if got.Filter != nil || got.AuthSecretRef != "" || got.URL != "http://r2" {
 		t.Errorf("the filter and credential must follow the generator, got %+v", got)
