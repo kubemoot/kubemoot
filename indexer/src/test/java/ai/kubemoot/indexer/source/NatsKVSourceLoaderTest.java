@@ -366,4 +366,40 @@ class NatsKVSourceLoaderTest {
                 "nats://nats:4222", Map.of("NATS_CREDS_FILE", "/no/such/file.creds")::get));
         assertTrue(e.getMessage().contains("NATS_CREDS_FILE"), e.getMessage());
     }
+
+    @Test
+    void readEntries_missingRecordMeansNothingToIndex() throws Exception {
+        io.nats.client.KeyValue kv = org.mockito.Mockito.mock(io.nats.client.KeyValue.class);
+        org.mockito.Mockito.when(kv.get(KEY)).thenReturn(null);
+
+        assertTrue(loader.readEntries(kv, BUCKET, KEY).isEmpty());
+    }
+
+    @Test
+    void readEntries_existingRecordIsParsed() throws Exception {
+        io.nats.client.KeyValue kv = org.mockito.Mockito.mock(io.nats.client.KeyValue.class);
+        io.nats.client.api.KeyValueEntry entry = org.mockito.Mockito.mock(io.nats.client.api.KeyValueEntry.class);
+        org.mockito.Mockito.when(entry.getValue()).thenReturn("[{\"name\":\"a\",\"role\":\"specialist\"}]".getBytes());
+        org.mockito.Mockito.when(kv.get(KEY)).thenReturn(entry);
+
+        assertEquals(1, loader.readEntries(kv, BUCKET, KEY).size());
+    }
+
+    @Test
+    void readEntries_unreadableRecordStillFails() throws Exception {
+        io.nats.client.KeyValue kv = org.mockito.Mockito.mock(io.nats.client.KeyValue.class);
+        io.nats.client.api.KeyValueEntry entry = org.mockito.Mockito.mock(io.nats.client.api.KeyValueEntry.class);
+        org.mockito.Mockito.when(entry.getValue()).thenReturn("not json".getBytes());
+        org.mockito.Mockito.when(kv.get(KEY)).thenReturn(entry);
+        assertThrows(java.io.IOException.class, () -> loader.readEntries(kv, BUCKET, KEY));
+
+        org.mockito.Mockito.when(entry.getValue()).thenReturn(null);
+        assertThrows(IllegalArgumentException.class, () -> loader.readEntries(kv, BUCKET, KEY));
+
+        org.mockito.Mockito.when(entry.getValue()).thenReturn("null".getBytes());
+        assertThrows(java.io.IOException.class, () -> loader.readEntries(kv, BUCKET, KEY));
+
+        org.mockito.Mockito.when(kv.get(KEY)).thenThrow(new java.io.IOException("nats down"));
+        assertThrows(java.io.IOException.class, () -> loader.readEntries(kv, BUCKET, KEY));
+    }
 }
