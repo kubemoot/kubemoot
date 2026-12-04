@@ -929,6 +929,46 @@ spec:
                 - collection
                 - model
                 type: object
+              indexFailures:
+                description: |-
+                  IndexFailures records the indexing jobs that failed one after another, so the operator
+                  waits longer before each new attempt instead of starting a job every minute. It is cleared
+                  when a job succeeds, when the RAGSource's spec changes and when the indexer image changes.
+                properties:
+                  count:
+                    description: Count is the number of indexing jobs that failed
+                      in a row.
+                    format: int32
+                    type: integer
+                  generation:
+                    description: Generation is the RAGSource generation the jobs failed
+                      under; a changed spec is tried at once.
+                    format: int64
+                    type: integer
+                  indexerImage:
+                    description: IndexerImage is the indexer image the jobs failed
+                      with; another image is tried at once.
+                    type: string
+                  lastTime:
+                    description: LastTime is when the latest of them failed.
+                    format: date-time
+                    type: string
+                  reason:
+                    description: |-
+                      Reason is why the latest one failed: the error the indexer reported, or the job's own
+                      condition message when the indexer reported none.
+                    type: string
+                  retryAfter:
+                    description: RetryAfter is the earliest time the next job may
+                      start.
+                    format: date-time
+                    type: string
+                required:
+                - count
+                - generation
+                - lastTime
+                - retryAfter
+                type: object
               indexingStats:
                 description: IndexingStats contains statistics from the last indexing
                   run

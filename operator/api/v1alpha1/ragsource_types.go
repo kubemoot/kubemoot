@@ -465,12 +465,42 @@ type RAGSourceStatus struct {
 	// +optional
 	RetiredCollections []string `json:"retiredCollections,omitempty"`
 
+	// IndexFailures records the indexing jobs that failed one after another, so the operator
+	// waits longer before each new attempt instead of starting a job every minute. It is cleared
+	// when a job succeeds, when the RAGSource's spec changes and when the indexer image changes.
+	// +optional
+	IndexFailures *IndexFailures `json:"indexFailures,omitempty"`
+
 	// Message provides additional status information
 	Message string `json:"message,omitempty"`
 
 	// Conditions represent the latest available observations
 	// +optional
 	Conditions []metav1.Condition `json:"conditions,omitempty"`
+}
+
+// IndexFailures describes the run of failed indexing jobs of a RAGSource.
+type IndexFailures struct {
+	// Count is the number of indexing jobs that failed in a row.
+	Count int32 `json:"count"`
+
+	// LastTime is when the latest of them failed.
+	LastTime metav1.Time `json:"lastTime"`
+
+	// Reason is why the latest one failed: the error the indexer reported, or the job's own
+	// condition message when the indexer reported none.
+	// +optional
+	Reason string `json:"reason,omitempty"`
+
+	// RetryAfter is the earliest time the next job may start.
+	RetryAfter metav1.Time `json:"retryAfter"`
+
+	// Generation is the RAGSource generation the jobs failed under; a changed spec is tried at once.
+	Generation int64 `json:"generation"`
+
+	// IndexerImage is the indexer image the jobs failed with; another image is tried at once.
+	// +optional
+	IndexerImage string `json:"indexerImage,omitempty"`
 }
 
 // IndexProvenance records what produced an index.
