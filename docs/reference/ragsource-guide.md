@@ -54,6 +54,9 @@ The operator gives every namespace that has a RAGSource its own corner of the st
 - **A schema and a role.** The schema is named `kubemoot_<namespace>` (hyphens become underscores) and the role
   of the same name owns it and nothing else. The role cannot read another namespace's schema, create objects in
   `public`, or log in as anyone else. The operator holds the administrator login; a crew namespace never sees it.
+  The role holds no `CREATE` on the database, so the operator creates the extensions the indexer's schema set-up
+  names (`vector`, `hstore`, `uuid-ossp`) itself, once per namespace it provisions, and again for a namespace
+  provisioned by an earlier release.
 - **A Secret.** `kubemoot-vectorstore` in the namespace holds the role's login (`username`, `password`) and where to
   reach its schema (`host`, `port`, `database`, `schema`, `sslmode`). Indexer Jobs and query services read that
   Secret and nothing else.

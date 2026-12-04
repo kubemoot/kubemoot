@@ -21,6 +21,7 @@ import (
 	"net/url"
 	"os"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -244,5 +245,85 @@ func assertRoleReadsFingerprint(t *testing.T, admin Login, tn Tenant) {
 	row := connectAs(t, admin, tn.Role, tn.Password).QueryRow(context.Background(), "SELECT probe_set FROM "+FingerprintTable+" WHERE id = 'fp-1'")
 	if err := row.Scan(&probeSet); err != nil || probeSet != "v1" {
 		t.Errorf("the namespace's own role cannot read its fingerprint: %v", err)
+	}
+}
+
+// springAIInitializeSchema is what Spring AI's PgVectorStore runs when initialize-schema is
+// on (the indexer's setting), in the order it runs it: the extensions, then the table and
+// the index of a collection, unqualified, so they land in the first schema of the search
+// path. The indexer's version of Spring AI is the source of the text.
+var springAIInitializeSchema = []string{
+	`CREATE EXTENSION IF NOT EXISTS vector`,
+	`CREATE EXTENSION IF NOT EXISTS hstore`,
+	`CREATE EXTENSION IF NOT EXISTS "uuid-ossp"`,
+	`CREATE TABLE IF NOT EXISTS data_docs (
+	id uuid DEFAULT uuid_generate_v4() PRIMARY KEY,
+	content text,
+	metadata json,
+	embedding vector(3)
+)`,
+	`CREATE INDEX IF NOT EXISTS spring_ai_vector_index ON data_docs USING HNSW (embedding vector_cosine_ops)`,
+}
+
+func TestTheRoleRunsSpringAIsInitializeSchemaAfterEnsure(t *testing.T) {
+	admin := adminLogin(t)
+	tn := uniqueTenant(t, "indexer")
+	t.Cleanup(func() { dropTenant(t, admin, tn) })
+	ctx := context.Background()
+	if err := (PGAdmin{}).Ensure(ctx, admin, tn); err != nil {
+		t.Fatal(err)
+	}
+	conn := connectAs(t, admin, tn.Role, tn.Password)
+	for _, stmt := range springAIInitializeSchema {
+		if _, err := conn.Exec(ctx, stmt); err != nil {
+			t.Fatalf("the namespace role cannot run Spring AI's initialize-schema statement %q: %v", stmt, err)
+		}
+	}
+	var schema string
+	if err := conn.QueryRow(ctx, "SELECT table_schema FROM information_schema.tables WHERE table_name = 'data_docs'").Scan(&schema); err != nil || schema != tn.Schema {
+		t.Fatalf("the collection table landed in %q (%v), want the role's schema %q", schema, err, tn.Schema)
+	}
+	var super, createDB, createRole bool
+	if err := conn.QueryRow(ctx, "SELECT rolsuper, rolcreatedb, rolcreaterole FROM pg_roles WHERE rolname = current_user").Scan(&super, &createDB, &createRole); err != nil || super || createDB || createRole {
+		t.Fatalf("role flags super=%v createdb=%v createrole=%v (%v), want none", super, createDB, createRole, err)
+	}
+	var canCreate bool
+	if err := conn.QueryRow(ctx, "SELECT has_database_privilege(current_user, current_database(), 'CREATE')").Scan(&canCreate); err != nil || canCreate {
+		t.Fatalf("the role holds CREATE on the database (%v), which only the operator may", err)
+	}
+}
+
+// A role the operator never provisioned fails on the same statements, the failure the
+// indexer Jobs showed: the role is right not to be allowed to create extensions.
+func TestARoleWithoutTheExtensionsFailsSpringAIsInitializeSchema(t *testing.T) {
+	admin := adminLogin(t)
+	tn := uniqueTenant(t, "unprovisioned")
+	t.Cleanup(func() { dropTenant(t, admin, tn) })
+	ctx := context.Background()
+	root := connectAs(t, admin, admin.Username, admin.Password)
+	for _, ext := range Extensions {
+		if _, err := root.Exec(ctx, "DROP EXTENSION IF EXISTS "+pgx.Identifier{ext}.Sanitize()+" CASCADE"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The role of a store that was provisioned before the extensions: only vector exists.
+	if _, err := root.Exec(ctx, "CREATE EXTENSION IF NOT EXISTS vector"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := root.Exec(ctx, "CREATE ROLE "+pgx.Identifier{tn.Role}.Sanitize()+" LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE PASSWORD '"+tn.Password+"'"); err != nil {
+		t.Fatal(err)
+	}
+	conn := connectAs(t, admin, tn.Role, tn.Password)
+	_, err := conn.Exec(ctx, `CREATE EXTENSION IF NOT EXISTS hstore`)
+	if err == nil || !strings.Contains(err.Error(), "permission denied") {
+		t.Fatalf("got %v, want permission denied for a role to create an extension that is missing", err)
+	}
+	// Ensure puts the extensions back, so the same role's statement then succeeds.
+	if err := (PGAdmin{}).Ensure(ctx, admin, tn); err != nil {
+		t.Fatal(err)
+	}
+	conn2 := connectAs(t, admin, tn.Role, tn.Password)
+	if _, err := conn2.Exec(ctx, `CREATE EXTENSION IF NOT EXISTS hstore`); err != nil {
+		t.Fatalf("after Ensure the same statement fails: %v", err)
 	}
 }

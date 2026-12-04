@@ -61,7 +61,7 @@ The seams beyond the agent harness, each with what sits behind it:
 | Where agents run | The pod spec | Deployments today; Agent Sandbox is a candidate on the [Roadmap](../../introduction/roadmap/) |
 | Model servers | The engine-state contract (aligned with the Model Server Protocol), one adapter per engine | vLLM and Ollama; more are a direction |
 | Tools | MCP | Any MCP server |
-| Retrieval | The [`<source>_search` MCP tool](../../reference/retrieval-contract/) (`query`, `top_k`, `threshold` in, structured passages out); the vector store is an installation setting, never a crew choice | Kubemoot's Go and Python query services, or any engine that passes the conformance suite; PostgreSQL with pgvector, from CloudNativePG or your own. Kept by the rules `retrieval-contract-only`, `retrieval-no-crew-store`, `retrieval-store-pgvector-only`, `retrieval-store-kubemoot-only`, `embeddings-follow-model`, `retrieval-engines-conform` and `retrieval-mode-declared` |
+| Retrieval | The [`<source>_search` MCP tool](../../reference/retrieval-contract/) (`query`, `top_k`, `threshold` in, structured passages out); the vector store is an installation setting, never a crew choice | Kubemoot's Go and Python query services, or any engine that passes the conformance suite; PostgreSQL with pgvector, from CloudNativePG or your own. Kept by the rules `retrieval-contract-only`, `retrieval-no-crew-store`, `retrieval-store-pgvector-only`, `retrieval-store-kubemoot-only`, `retrieval-store-role-confined`, `embeddings-follow-model`, `retrieval-engines-conform` and `retrieval-mode-declared` |
 
 The same contract works in the other direction. An agent harness can use a whole crew
 as one of its tools: Claude Code, for example, asks a crew a question through the

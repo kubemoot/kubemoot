@@ -236,8 +236,12 @@ kubemootConfig:
       namespace: kubemoot-system                    # default: the operator's namespace
 ```
 
-The database must exist, allow `CREATE EXTENSION vector` for the administrator, and be dedicated to
-Kubemoot: the operator closes the `public` schema to new objects.
+The database must exist, allow `CREATE EXTENSION` for the administrator, and be dedicated to
+Kubemoot: the operator closes the `public` schema to new objects. When it provisions a namespace
+the operator creates the extensions the indexer and the query services need, `vector`, `hstore` and
+`uuid-ossp`, in the `public` schema. A namespace's role never holds `CREATE` on the database (nor
+`SUPERUSER`, `CREATEDB` or `CREATEROLE`), so the extensions are the operator's to create; a database
+that does not offer all three fails the namespace's provisioning with the extension's name.
 
 **Let the chart run it.** Install the [CloudNativePG](https://cloudnative-pg.io/) operator first, then:
 

@@ -246,6 +246,27 @@ func TestEnsureProvisionsAgainWithTheSamePasswordWhenTheEndpointMoves(t *testing
 	}
 }
 
+func TestASecretFromAnOlderProvisioningIsProvisionedAgainKeepingItsPassword(t *testing.T) {
+	v, admin, c := newStores(t, vsTestEndpnt, vsAdminSecret())
+	if err := v.Ensure(context.Background(), vsTestNS); err != nil {
+		t.Fatal(err)
+	}
+	s := storeSecretOf(t, c, vsTestNS)
+	first := string(s.Data[secretKeyPassword])
+	delete(s.Data, secretKeyStoreProvision) // what an operator before the extensions wrote
+	if err := c.Update(context.Background(), s); err != nil {
+		t.Fatal(err)
+	}
+	if err := v.Ensure(context.Background(), vsTestNS); err != nil {
+		t.Fatal(err)
+	}
+	got := storeSecretOf(t, c, vsTestNS)
+	if len(admin.tenants) != 2 || string(got.Data[secretKeyPassword]) != first ||
+		string(got.Data[secretKeyStoreProvision]) != vectorstore.ProvisioningVersion {
+		t.Errorf("tenants = %d: want the old Secret provisioned again with its password and the version recorded", len(admin.tenants))
+	}
+}
+
 func TestEnsureGivesTwoNamespacesTwoSchemasAndTwoPasswords(t *testing.T) {
 	v, admin, c := newStores(t, vsTestEndpnt, vsAdminSecret())
 	for _, ns := range []string{"team-a", "team-b"} {

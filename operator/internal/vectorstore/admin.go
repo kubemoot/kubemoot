@@ -72,7 +72,7 @@ type PGAdmin struct{}
 // Statements Ensure runs. Identifiers and the password are quoted by the server (format
 // with %I and %L), never joined into the text here.
 const (
-	sqlExtension  = "CREATE EXTENSION IF NOT EXISTS vector"
+	sqlExtension  = "SELECT format('CREATE EXTENSION IF NOT EXISTS %I SCHEMA public', $1::text)"
 	sqlRoleExists = "SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = $1)"
 	roleFlags     = "LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION"
 	sqlCreateRole = "SELECT format('CREATE ROLE %I " + roleFlags + " PASSWORD %L', $1::text, $2::text)"
@@ -90,7 +90,19 @@ const (
 	sqlSchemaAccess   = "SELECT format('REVOKE ALL ON SCHEMA %1$I FROM PUBLIC; GRANT ALL ON SCHEMA %1$I TO %2$I; REVOKE CREATE ON SCHEMA public FROM %2$I; GRANT USAGE ON SCHEMA public TO %2$I; ALTER ROLE %2$I SET search_path = %1$I, public', $1::text, $2::text)"
 )
 
-// Ensure creates the extension, the role and the schema the role owns, and confines the
+// ProvisioningVersion changes whenever Ensure provisions more than before (a new extension),
+// so a namespace provisioned by an older operator is provisioned again.
+const ProvisioningVersion = "2"
+
+// Extensions are what the indexer and the query services need in the store: vector for the
+// embeddings, and hstore and uuid-ossp, which Spring AI's PgVectorStore creates (IF NOT
+// EXISTS) when it initializes a collection's schema. PostgreSQL skips the privilege check for
+// IF NOT EXISTS only when the extension is already there, so the operator, the one party
+// with the right to create extensions, creates them all; a namespace's role never holds
+// CREATE on the database. They go in the public schema, which every role can use.
+var Extensions = []string{"vector", "hstore", "uuid-ossp"}
+
+// Ensure creates the extensions, the role and the schema the role owns, and confines the
 // role's search path to the schema. It revokes the schema from everyone else, so one
 // namespace's role cannot read another's schema.
 func (PGAdmin) Ensure(ctx context.Context, login Login, t Tenant) error {
@@ -153,8 +165,8 @@ func ensureTenant(ctx context.Context, tx pgx.Tx, t Tenant) error {
 	if _, err := tx.Exec(ctx, sqlLock, t.Schema); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, sqlExtension); err != nil {
-		return fmt.Errorf("the vector store needs the pgvector extension: %w", err)
+	if err := ensureExtensions(ctx, tx); err != nil {
+		return err
 	}
 	if _, err := tx.Exec(ctx, sqlNoPublicCreate); err != nil {
 		return fmt.Errorf("close the public schema to new objects: %w", err)
@@ -172,6 +184,16 @@ func ensureTenant(ctx context.Context, tx pgx.Tx, t Tenant) error {
 	}
 	if err := execFormatted(ctx, tx, sqlSchemaAccess, t.Schema, t.Role); err != nil {
 		return fmt.Errorf("confine role %s to schema %s: %w", t.Role, t.Schema, err)
+	}
+	return nil
+}
+
+// ensureExtensions creates each extension the store's clients need, in the public schema.
+func ensureExtensions(ctx context.Context, tx pgx.Tx) error {
+	for _, ext := range Extensions {
+		if err := execFormatted(ctx, tx, sqlExtension, ext); err != nil {
+			return fmt.Errorf("the vector store needs the %s extension: %w", ext, err)
+		}
 	}
 	return nil
 }
