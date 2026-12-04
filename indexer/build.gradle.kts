@@ -69,6 +69,11 @@ dependencies {
         isTransitive = false
     }
 
+    // MCP protocol client: lists the tools of an MCP server (the mcp-server source). mcp-core with the
+    // Jackson 2 binding, the one Jackson this build already uses; the agent runtime pins the same pair.
+    implementation("io.modelcontextprotocol.sdk:mcp-core:2.2.0")
+    implementation("io.modelcontextprotocol.sdk:mcp-json-jackson2:2.2.0")
+
     // JSON processing
     implementation("com.fasterxml.jackson.core:jackson-databind")
 

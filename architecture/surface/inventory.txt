@@ -2448,6 +2448,10 @@ crd-field	RAGSource.spec.source.mcpRegistry.filter.categories
 crd-field	RAGSource.spec.source.mcpRegistry.filter.minRating
 crd-field	RAGSource.spec.source.mcpRegistry.type
 crd-field	RAGSource.spec.source.mcpRegistry.url
+crd-field	RAGSource.spec.source.mcpServer
+crd-field	RAGSource.spec.source.mcpServer.name
+crd-field	RAGSource.spec.source.mcpServer.transport
+crd-field	RAGSource.spec.source.mcpServer.url
 crd-field	RAGSource.spec.source.natsKV
 crd-field	RAGSource.spec.source.natsKV.bucket
 crd-field	RAGSource.spec.source.natsKV.contentHash

@@ -108,10 +108,10 @@ public class IndexerService {
             return IndexResult.empty();
         }
 
-        // Step 2: Chunk documents (skip for MCP registry - already small)
+        // Step 2: Chunk documents (skip for the tool sources - a tool is already small)
         List<Document> chunks;
-        if ("mcp-registry".equalsIgnoreCase(config.sourceType())) {
-            logger.info("Step 2: Skipping chunking for MCP registry (tools are already small)");
+        if ("mcp-registry".equalsIgnoreCase(config.sourceType()) || "mcp-server".equalsIgnoreCase(config.sourceType())) {
+            logger.info("Step 2: Skipping chunking for MCP tools (tools are already small)");
             chunks = documents;
         } else {
             logger.info("Step 2: Chunking documents...");

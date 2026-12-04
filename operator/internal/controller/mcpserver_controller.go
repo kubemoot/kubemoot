@@ -1065,6 +1065,15 @@ func mcpServerToolIndexName(mcpServer *kubemootv1alpha1.MCPServer) string {
 // defaultMCPServerPort is the port an MCPServer serves on when it names none.
 const defaultMCPServerPort = int32(3000)
 
+// toolIndexTransport is how the tool index speaks MCP to the server: the stdio bridge serves SSE,
+// an HTTP server serves streamable HTTP.
+func toolIndexTransport(mcpServer *kubemootv1alpha1.MCPServer) string {
+	if mcpServer.Spec.Transport == kubemootv1alpha1.TransportStdio {
+		return kubemootv1alpha1.MCPServerTransportSSE
+	}
+	return kubemootv1alpha1.MCPServerTransportStreamableHTTP
+}
+
 // toolIndexEndpoint is the address the tool index reads an MCPServer's tools from: its Service, on
 // the port the Service exposes (the bridge's for a stdio server with proxy injection). It is the
 // same port the server's ingress policy admits, because both come from mcpServerServicePort.
@@ -1091,7 +1100,7 @@ func (r *MCPServerReconciler) ensureToolIndexed(ctx context.Context, mcpServer *
 		// RAGSource exists: keep the fields this generator owns in step with what it wants now
 		// (the registry endpoint and the installation's default embedding model).
 		changed, err := patchGeneratedRAGSource(ctx, r.Client, r.Recorder, mcpServer, existing, func(spec *kubemootv1alpha1.RAGSourceSpec) {
-			applyMCPRegistrySource(spec, want.Spec.Source.MCPRegistry)
+			applyMCPServerSource(spec, want.Spec.Source.MCPServer)
 			applyEmbeddingModel(spec, want.Spec.EmbeddingModelRef)
 		})
 		if changed && err == nil {
@@ -1126,10 +1135,11 @@ func buildMCPServerToolIndexRAGSource(mcpServer *kubemootv1alpha1.MCPServer, emb
 		},
 		Spec: kubemootv1alpha1.RAGSourceSpec{
 			Source: kubemootv1alpha1.SourceConfig{
-				Type: kubemootv1alpha1.RAGSourceTypeMCPRegistry,
-				MCPRegistry: &kubemootv1alpha1.RAGMCPRegistrySource{
-					URL:  toolIndexEndpoint(mcpServer),
-					Type: "custom",
+				Type: kubemootv1alpha1.RAGSourceTypeMCPServer,
+				MCPServer: &kubemootv1alpha1.RAGMCPServerSource{
+					URL:       toolIndexEndpoint(mcpServer),
+					Transport: toolIndexTransport(mcpServer),
+					Name:      mcpServer.Name,
 				},
 			},
 			EmbeddingModelRef: embeddingModel,

@@ -602,6 +602,29 @@ spec:
                     required:
                     - url
                     type: object
+                  mcpServer:
+                    description: MCPServer is the MCP server whose tools are indexed
+                      (tool indexing of one server)
+                    properties:
+                      name:
+                        description: Name is the server name its tools are filed under.
+                          The host of the URL when empty.
+                        type: string
+                      transport:
+                        default: streamable-http
+                        description: 'Transport is how the server speaks MCP: streamable-http
+                          (at /mcp) or sse (at /sse, the stdio bridge).'
+                        enum:
+                        - streamable-http
+                        - sse
+                        type: string
+                      url:
+                        description: URL is the server's base address, for example
+                          http://fetch-mcp.tools.svc:8080
+                        type: string
+                    required:
+                    - url
+                    type: object
                   natsKV:
                     description: NatsKV is the NATS KV source configuration
                     properties:
@@ -646,13 +669,14 @@ spec:
                     type: object
                   type:
                     description: |-
-                      Type is the source type (git, s3, url, mcp-registry, document, nats-kv). It is required
+                      Type is the source type (git, s3, url, mcp-registry, mcp-server, document, nats-kv). It is required
                       unless the RAGSource uses an external engine, which owns its own content.
                     enum:
                     - git
                     - s3
                     - url
                     - mcp-registry
+                    - mcp-server
                     - document
                     - nats-kv
                     type: string

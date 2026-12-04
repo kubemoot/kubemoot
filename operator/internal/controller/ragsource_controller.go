@@ -824,6 +824,8 @@ func buildSourceTypeEnv(ragSource *kubemootv1alpha1.RAGSource) []corev1.EnvVar {
 		return buildURLSourceEnv(ragSource)
 	case kubemootv1alpha1.RAGSourceTypeMCPRegistry:
 		return buildMCPRegistrySourceEnv(ragSource)
+	case kubemootv1alpha1.RAGSourceTypeMCPServer:
+		return buildMCPServerSourceEnv(ragSource)
 	case kubemootv1alpha1.RAGSourceTypeDocument:
 		return buildDocumentSourceEnv(ragSource)
 	case kubemootv1alpha1.RAGSourceTypeNatsKV:
@@ -916,6 +918,27 @@ func buildURLSourceEnv(ragSource *kubemootv1alpha1.RAGSource) []corev1.EnvVar {
 	return []corev1.EnvVar{
 		{Name: "KUBEMOOT_URL", Value: ragSource.Spec.Source.URL.URLs[0]},
 	}
+}
+
+// buildMCPServerSourceEnv builds env vars for an MCP server source: the server's address, how it speaks
+// MCP, and the name its tools are filed under.
+func buildMCPServerSourceEnv(ragSource *kubemootv1alpha1.RAGSource) []corev1.EnvVar {
+	server := ragSource.Spec.Source.MCPServer
+	if server == nil {
+		return nil
+	}
+	transport := server.Transport
+	if transport == "" {
+		transport = kubemootv1alpha1.MCPServerTransportStreamableHTTP
+	}
+	env := []corev1.EnvVar{
+		{Name: "KUBEMOOT_MCP_SERVER_URL", Value: server.URL},
+		{Name: "KUBEMOOT_MCP_SERVER_TRANSPORT", Value: transport},
+	}
+	if server.Name != "" {
+		env = append(env, corev1.EnvVar{Name: "KUBEMOOT_MCP_SERVER_NAME", Value: server.Name})
+	}
+	return env
 }
 
 // buildMCPRegistrySourceEnv builds env vars for MCP registry source type.

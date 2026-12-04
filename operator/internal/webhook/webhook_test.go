@@ -196,6 +196,18 @@ func TestValidateRAGSource(t *testing.T) {
 			wantErr: "source.type is git but source.git is not set",
 		},
 		{
+			name: "mcp-server type without mcpServer block",
+			rs: &aiv1alpha1.RAGSource{
+				ObjectMeta: metav1.ObjectMeta{Name: testResourceName},
+				Spec: aiv1alpha1.RAGSourceSpec{
+					Source: aiv1alpha1.SourceConfig{
+						Type: aiv1alpha1.RAGSourceTypeMCPServer,
+					},
+				},
+			},
+			wantErr: "source.type is mcp-server but source.mcpServer is not set",
+		},
+		{
 			name: "s3 type without s3 block",
 			rs: &aiv1alpha1.RAGSource{
 				ObjectMeta: metav1.ObjectMeta{Name: testResourceName},
