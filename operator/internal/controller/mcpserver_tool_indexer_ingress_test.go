@@ -62,8 +62,8 @@ func TestAServersPolicyAdmitsExactlyItsOwnToolIndexersJob(t *testing.T) {
 	if !sel.Matches(labels.Set(ownJob.Spec.Template.Labels)) {
 		t.Errorf("the indexer of %s is not admitted: its pod labels %v", own.Name, ownJob.Spec.Template.Labels)
 	}
-	other := &kubemootv1alpha1.RAGSource{ObjectMeta: metav1.ObjectMeta{Name: "docs", Namespace: "tools"}}
-	otherJob := r.buildIndexingJob(other, em, "docs-indexer-1")
+	other := &kubemootv1alpha1.RAGSource{ObjectMeta: metav1.ObjectMeta{Name: npDocs, Namespace: "tools"}}
+	otherJob := r.buildIndexingJob(other, em, npDocs+"-indexer-1")
 	if sel.Matches(labels.Set(otherJob.Spec.Template.Labels)) {
 		t.Errorf("the indexer of another RAGSource is admitted: its pod labels %v", otherJob.Spec.Template.Labels)
 	}
