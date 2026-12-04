@@ -1,7 +1,6 @@
-# CodeQL static analysis, run before a release and on demand, never on a pull request or a push
-# to main (the Short CI stays short). The Staging workflow (staging.yaml) calls this workflow
-# for a release candidate, and the weekly schedule keeps the repository's code scanning alerts
-# current in between. Run it alone, for any branch or commit and any languages:
+# CodeQL static analysis, run only when a release is being staged and on demand, never on a pull
+# request, a push to main or a timer (the Short CI stays short). The Staging workflow
+# (staging.yaml) calls this workflow for a release candidate. Run it alone, for any branch or commit and any languages:
 #   gh workflow run codeql.yaml -f ref=agent/x -f languages=go,actions
 #
 # This replaces the repository's CodeQL default setup, which analyzes every language on every
@@ -22,8 +21,6 @@ on:
         description: Comma-separated CodeQL languages (go, java-kotlin, javascript-typescript, python, actions).
         type: string
         default: 'go,java-kotlin,javascript-typescript,python,actions'
-  schedule:
-    - cron: '41 5 * * 1'
   workflow_dispatch:
     inputs:
       ref:
