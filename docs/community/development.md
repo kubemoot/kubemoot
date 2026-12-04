@@ -49,6 +49,16 @@ one.
 
 Every change ships with tests. Run the suite for the component you touched.
 
+### Verify before you push
+
+`make verify` runs what CI's short gate runs for the projects your branch changed since
+`origin/main`: lint, the short tests, formatting and generated-file checks. `make
+verify-<project>` runs one (`verify-operator`, `verify-dashboard`, `verify-indexer`, and so on;
+the list is in `scripts/verify.sh`) and `make verify-all` runs every project. Each CI job calls
+the same command, so local and CI cannot drift. A pre-push hook runs `make verify` for you;
+enable it once per clone with `pre-commit install --hook-type pre-push` (install
+[pre-commit](https://pre-commit.com) with `pipx install pre-commit`). CI stays the authority.
+
 **Operator** (`operator/`):
 
 ```bash

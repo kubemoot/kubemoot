@@ -124,6 +124,19 @@ test-short: manifests generate fmt vet ## Run the short tests only (go test -sho
 test-medium: manifests generate fmt vet ## Run every test except the envtest suite (TestControllers): the short and medium tests, no API server binary needed.
 	go test -count=1 ./... -skip '^TestControllers$$'
 
+.PHONY: verify
+verify: verify-tidy lint test-short verify-generated ## What CI's short gate runs: tidy check, lint, the short tests, and the generated-file check
+
+.PHONY: verify-tidy
+verify-tidy: ## Fail when go.mod or go.sum is not tidy
+	go mod tidy -diff
+
+# test-short and test-medium regenerate the CRDs, the manager role and the deepcopy code first;
+# this fails when the result differs from what is committed.
+.PHONY: verify-generated
+verify-generated: ## Fail when the generated CRDs, RBAC or deepcopy differ from what is committed
+	../.github/scripts/check-generated-files.sh
+
 .PHONY: lint
 lint: golangci-lint ## Run golangci-lint linter
 	$(GOLANGCI_LINT) run

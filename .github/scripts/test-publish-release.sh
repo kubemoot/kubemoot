@@ -561,7 +561,7 @@ check "no pipefail script pipes a secret into a login" "" "$piped"
 # by ci.yaml, and a docs change reaches kubemoot-docs as a dispatch event.
 commits="$(grep -nE 'git commit|git push.*(origin main|HEAD:main)|\[skip ci\]' .github/workflows/*.yaml .github/scripts/*.sh \
   | grep -vE '^[^:]+:[0-9]+:[[:space:]]*(#|echo )' | cut -d: -f1 | sort -u \
-  | grep -vxE '\.github/scripts/test-(publish-release|export-quickstart-candidate)\.sh' || true)"
+  | grep -vxE '\.github/scripts/test-(publish-release|export-quickstart-candidate|check-generated-files)\.sh' || true)"
 check "no workflow or script commits to main" "" "$commits"
 # kubemoot-docs' Release Docs Site listens for exactly this event type; a dispatch with
 # no listener succeeds and builds nothing.
