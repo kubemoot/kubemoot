@@ -85,18 +85,17 @@ func (r *AgentReconciler) syncCrewResumes(ctx context.Context, coordinator *kube
 	skills := r.listCrewSkills(ctx, coordinator, crewName)
 	newHash := CombinedResumeHash(resumes, skills)
 
+	embeddingModelRef, ok := r.resumeEmbeddingModel(ctx, coordinator, crewName)
+	if !ok {
+		return
+	}
 	ragSourceName := resumeRAGSourceName(crewName)
-	if r.resumesUnchanged(ctx, coordinator.Namespace, ragSourceName, newHash, scope) {
+	if r.resumesUnchanged(ctx, coordinator.Namespace, ragSourceName, newHash, embeddingModelRef, scope) {
 		log.V(1).Info("Crew resumes unchanged, skipping re-embed", "crew", crewName)
 		return
 	}
 
 	if !r.writeResumesToNATS(ctx, scope, resumes, skills) {
-		return
-	}
-
-	embeddingModelRef, ok := r.resumeEmbeddingModel(ctx, coordinator, crewName)
-	if !ok {
 		return
 	}
 	desiredSpec := buildResumeRAGSourceSpec(scope, newHash, embeddingModelRef)
@@ -133,12 +132,12 @@ func resumeSearchEndpoint(engine kubemootv1alpha1.QueryServiceEngine, agent *kub
 // RAGSource with the same content under an old key still needs its spec
 // rewritten; a spec whose record is gone (a recreated bucket, a renamed
 // namespace) needs the record republished, which the spec hash alone cannot show.
-func (r *AgentReconciler) resumesUnchanged(ctx context.Context, namespace, ragSourceName, hash string, scope crewscope.Scope) bool {
+func (r *AgentReconciler) resumesUnchanged(ctx context.Context, namespace, ragSourceName, hash, embeddingModelRef string, scope crewscope.Scope) bool {
 	existing := &kubemootv1alpha1.RAGSource{}
 	if err := r.Get(ctx, types.NamespacedName{Name: ragSourceName, Namespace: namespace}, existing); err != nil {
 		return false
 	}
-	if !resumeSpecCurrent(existing.Spec, hash, scope) {
+	if !resumeSpecCurrent(existing.Spec, hash, scope) || existing.Spec.EmbeddingModelRef != embeddingModelRef {
 		return false
 	}
 	if !r.NATS.Configured() {
@@ -165,15 +164,21 @@ func resumeSpecCurrent(spec kubemootv1alpha1.RAGSourceSpec, hash string, scope c
 	return kv != nil && kv.ContentHash == hash && kv.Key == scope.ResumeKey()
 }
 
-// resumeEmbeddingModel finds the embedding model the resume RAGSource copies. It
-// reports false when the RAGSource cannot be created yet.
+// resumeEmbeddingModel is the embedding model the crew's resume RAGSource uses: the model of a
+// RAGSource a person made in the crew's namespace (or one the operator may copy from), else the
+// installation's default embedding model. A RAGSource the operator generated never counts: it
+// carries the model the installation named when it was made, so copying it would keep a model
+// the installation has since changed. It reports false when there is no model to use.
 func (r *AgentReconciler) resumeEmbeddingModel(ctx context.Context, coordinator *kubemootv1alpha1.Agent, crewName string) (string, bool) {
 	embeddingModelRef := r.discoverEmbeddingModelRef(ctx, coordinator.Namespace)
+	if embeddingModelRef == "" && r.ConfigCache != nil {
+		embeddingModelRef = r.ConfigCache.GetEmbeddingModel()
+	}
 	if embeddingModelRef == "" {
 		// Surfaced at Info (not debug): the resume pipeline cannot engage without an
-		// embedding model to copy, so this is an actionable "feature off" signal, not noise.
+		// embedding model, so this is an actionable "feature off" signal, not noise.
 		log := logf.FromContext(ctx)
-		log.Info("Resume RAGSource not created: no existing RAGSource found to copy the embeddingModel from", "crew", crewName)
+		log.Info("Resume RAGSource not created: no embedding model to use for the crew", "crew", crewName)
 		return "", false
 	}
 	return embeddingModelRef, true
@@ -320,8 +325,7 @@ func (r *AgentReconciler) listCrewSkills(ctx context.Context, coordinator *kubem
 	return skills
 }
 
-// discoverEmbeddingModelRef copies the embeddingModel from an existing non-resume
-// RAGSource so the resume RAGSource embeds with the same model the cluster already
+// discoverEmbeddingModelRef copies the embeddingModel from an existing RAGSource a person made so the resume RAGSource embeds with the same model the cluster already
 // uses. Tries the coordinator's namespace first, then each namespace Secrets may be
 // replicated from (the operator's own plus the configured allowlist), since a crew
 // namespace often has no RAGSources of its own. Other namespaces are never searched.
@@ -339,8 +343,8 @@ func (r *AgentReconciler) discoverEmbeddingModelRef(ctx context.Context, namespa
 		}
 		for i := range ragList.Items {
 			rag := &ragList.Items[i]
-			if rag.Spec.Source.Type == kubemootv1alpha1.RAGSourceTypeNatsKV {
-				continue // skip resume sources themselves
+			if rag.Spec.Source.Type == kubemootv1alpha1.RAGSourceTypeNatsKV || rag.Labels[labelManagedBy] == managedByValue {
+				continue // skip resume sources, and any RAGSource the operator generated
 			}
 			if rag.Spec.EmbeddingModelRef != "" {
 				return rag.Spec.EmbeddingModelRef
@@ -413,11 +417,17 @@ func (r *AgentReconciler) createOrUpdateResumeRAGSource(ctx context.Context, coo
 		return true
 	}
 
-	ragSource.Spec = desiredSpec
-	log.Info("Updating resume RAGSource", "name", ragSourceName)
-	if err := r.Update(ctx, ragSource); err != nil {
+	changed, err := patchGeneratedRAGSource(ctx, r.Client, ragSource, func(spec *kubemootv1alpha1.RAGSourceSpec) {
+		applyNatsKVSource(spec, desiredSpec.Source.NatsKV)
+		applyEmbeddingModel(spec, desiredSpec.EmbeddingModelRef)
+		applyChunkSizes(spec, desiredSpec.Chunking)
+	})
+	if err != nil {
 		log.Error(err, "Failed to update resume RAGSource", "name", ragSourceName)
 		return false
+	}
+	if changed {
+		log.Info("Updated resume RAGSource to the desired spec", "name", ragSourceName)
 	}
 	return true
 }

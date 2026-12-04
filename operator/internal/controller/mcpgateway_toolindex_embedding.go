@@ -22,7 +22,6 @@ import (
 
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
@@ -76,17 +75,4 @@ func (r *MCPGatewayReconciler) recordToolIndexEmbedding(ctx context.Context, gat
 			name, source, gateway.Namespace, operatorNamespace())
 	}
 	meta.SetStatusCondition(&gateway.Status.Conditions, cond)
-}
-
-// syncToolIndexEmbeddingRef points an existing tool index RAGSource at the
-// EmbeddingModel the gateway names. It patches only that field, so a concurrent
-// write cannot conflict, and writes nothing when the RAGSource already names it.
-func (r *MCPGatewayReconciler) syncToolIndexEmbeddingRef(ctx context.Context, gateway *kubemootv1alpha1.MCPGateway, ragSource *kubemootv1alpha1.RAGSource) error {
-	want := toolIndexEmbeddingRef(gateway, r.ConfigCache.GetEmbeddingModel())
-	if ragSource.Spec.EmbeddingModelRef == want {
-		return nil
-	}
-	patch := client.MergeFrom(ragSource.DeepCopy())
-	ragSource.Spec.EmbeddingModelRef = want
-	return r.Patch(ctx, ragSource, patch)
 }
