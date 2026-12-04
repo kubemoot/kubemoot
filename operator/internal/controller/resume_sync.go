@@ -128,14 +128,34 @@ func resumeSearchEndpoint(engine kubemootv1alpha1.QueryServiceEngine, agent *kub
 }
 
 // resumesUnchanged reports whether the resume RAGSource already carries hash and
-// reads the crew's scoped key into its scoped collection. A RAGSource with the
-// same content under an old key or collection still needs its spec rewritten.
+// reads the crew's scoped key into its scoped collection, and the record itself
+// is in the bucket. A RAGSource with the same content under an old key or
+// collection still needs its spec rewritten; a spec whose record is gone (a
+// recreated bucket, a renamed namespace) needs the record republished, which
+// the spec hash alone cannot show.
 func (r *AgentReconciler) resumesUnchanged(ctx context.Context, namespace, ragSourceName, hash string, scope crewscope.Scope) bool {
 	existing := &kubemootv1alpha1.RAGSource{}
 	if err := r.Get(ctx, types.NamespacedName{Name: ragSourceName, Namespace: namespace}, existing); err != nil {
 		return false
 	}
-	return resumeSpecCurrent(existing.Spec, hash, scope)
+	if !resumeSpecCurrent(existing.Spec, hash, scope) {
+		return false
+	}
+	if !r.NATS.Configured() {
+		return true
+	}
+	return resumeRecordPresent(r.NATS.In(scope.Namespace), scope)
+}
+
+// resumeKVReader reads one key of a NATS KV bucket (nil, nil when it is absent).
+type resumeKVReader interface {
+	GetKVValue(bucket, key string) ([]byte, error)
+}
+
+// resumeRecordPresent reports whether the crew's resume record exists in its bucket.
+func resumeRecordPresent(kv resumeKVReader, scope crewscope.Scope) bool {
+	value, err := kv.GetKVValue(resumeBucket(scope.Crew), scope.ResumeKey())
+	return err == nil && len(value) > 0
 }
 
 // resumeSpecCurrent reports whether a resume RAGSource spec already matches the
