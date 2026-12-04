@@ -570,7 +570,7 @@ func runOperator() {
 			NetPol: netPol, Recorder: mgr.GetEventRecorder("mcpserver-controller"),
 		}).SetupWithManager},
 		{"EmbeddingModel", (&controller.EmbeddingModelReconciler{
-			Client: mgr.GetClient(), Scheme: mgr.GetScheme(), Pulls: modelPulls, Fingerprints: vectorStores,
+			Client: mgr.GetClient(), Scheme: mgr.GetScheme(), Pulls: modelPulls, Fingerprints: vectorStores, ConfigCache: configCache,
 		}).SetupWithManager},
 		{"RerankModel", (&controller.RerankModelReconciler{
 			Client: mgr.GetClient(), Scheme: mgr.GetScheme(),

@@ -52,6 +52,10 @@ type EmbeddingModelReconciler struct {
 	// Fingerprints keeps the vectors of the model's fingerprint. Without it the model has an
 	// identity and no fingerprint.
 	Fingerprints FingerprintStore
+
+	// ConfigCache gives the number of index builds an embedding server may run at once, which a
+	// measurement waits for a slot in. Without it a model is measured at once.
+	ConfigCache *ConfigCache
 }
 
 // tracker returns the shared pull tracker, or a private one created on first use.

@@ -273,6 +273,14 @@ embeds the probe texts again when it starts and whenever its registry changes, a
 longer matches its index is not ready, so a question is never compared with vectors of another model. The
 `kubemoot_embedding_fingerprint_probes_total` metric counts the probes by result.
 
+A probe is one more thing the embedding server embeds, so it takes a slot in the queue the index builds wait in
+(`maxIndexBuildsPerServer` builds at once per server): a model is measured, and probed after a build, only when the
+server is not running its limit of builds, where it answers too slowly and a probe would time out. The
+EmbeddingModel's `Fingerprinted` condition says `WaitingForSlot` until a build ends. A probe that cannot finish
+(the server does not answer, the store cannot be read) says nothing about the model: it is not a change, so a
+finished build is not discarded and no new measurement is asked for; the build waits and the probe is made again.
+Only a probe that is answered and differs is a change.
+
 An EmbeddingModel with no store to keep its fingerprint in has an identity and no fingerprint
 (`Fingerprinted` is `False`, reason `NoVectorStore`); its indexes are then guarded by the identity alone.
 

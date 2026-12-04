@@ -1228,12 +1228,18 @@ func (r *RAGSourceReconciler) discardIfModelChanged(ctx context.Context, ragSour
 	if jobStatus == "unchanged" {
 		return ctrl.Result{}, false, nil
 	}
-	changed, why := r.modelChangedDuringBuild(ctx, ragSource, em)
-	if !changed {
-		return ctrl.Result{}, false, nil
+	verdict, why := r.modelChangedDuringBuild(ctx, ragSource, em)
+	switch verdict {
+	case probeInconclusive:
+		// The build finished but the model cannot be confirmed yet: keep the finished Job, say so,
+		// and look again. Nothing is discarded and no new Job starts.
+		ragSource.Status.Message = "Waiting to confirm the embedding model after the build: " + why
+		return ctrl.Result{RequeueAfter: indexSlotPoll}, true, r.Status().Update(ctx, ragSource)
+	case probeChanged:
+		res, err := r.discardBuild(ctx, ragSource, why)
+		return res, true, err
 	}
-	res, err := r.discardBuild(ctx, ragSource, why)
-	return res, true, err
+	return ctrl.Result{}, false, nil
 }
 
 // parseJobAnnotations extracts indexing status, checksum, document count, and chunk count from job annotations.
