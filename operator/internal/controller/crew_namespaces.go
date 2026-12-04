@@ -120,3 +120,20 @@ func enqueueSharedMCPServers(cli client.Reader) handler.EventHandler {
 		return sharedMCPServerRequests(ctx, cli)
 	})
 }
+
+// enqueueNamespaceMCPServers enqueues the MCPServers of the namespace of a Crew that appeared or went:
+// a server with no declared crew resolves it from the namespace's Crews.
+func enqueueNamespaceMCPServers(cli client.Reader) handler.EventHandler {
+	return handler.EnqueueRequestsFromMapFunc(func(ctx context.Context, crew client.Object) []reconcile.Request {
+		servers := &kubemootv1alpha1.MCPServerList{}
+		if err := cli.List(ctx, servers, client.InNamespace(crew.GetNamespace())); err != nil {
+			logf.FromContext(ctx).Error(err, "Failed to list MCPServers for a Crew change")
+			return nil
+		}
+		reqs := make([]reconcile.Request, 0, len(servers.Items))
+		for i := range servers.Items {
+			reqs = append(reqs, reconcile.Request{NamespacedName: client.ObjectKeyFromObject(&servers.Items[i])})
+		}
+		return reqs
+	})
+}

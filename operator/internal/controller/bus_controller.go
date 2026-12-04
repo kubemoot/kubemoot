@@ -288,13 +288,7 @@ func explainNoJetStream(err error) error {
 // ensureMootDoorCreds mints the credential of the Moot's door, which serves every crew of the namespace.
 func (r *BusReconciler) ensureMootDoorCreds(ctx context.Context, ns string, crews []kubemootv1alpha1.Crew,
 	moot *kubemootv1alpha1.Moot) error {
-	names := make([]string, 0, len(crews))
-	for i := range crews {
-		if crews[i].DeletionTimestamp.IsZero() {
-			names = append(names, crews[i].Name)
-		}
-	}
-	_, err := r.Bus.EnsureCreds(ctx, MootDoorUser(ns, names, moot))
+	_, err := r.Bus.EnsureCreds(ctx, MootDoorUser(ns, liveCrewNames(crews), moot))
 	return err
 }
 
@@ -317,10 +311,11 @@ func (r *BusReconciler) ensureServiceCreds(ctx context.Context, ns string, crews
 		return err
 	}
 	known := crewBuckets(ns, crews)
+	crewNames := liveCrewNames(crews)
 	var errs []error
 	for i := range servers.Items {
 		s := &servers.Items[i]
-		profile, crew, ok := natsAccessOf(s)
+		profile, crew, ok := natsAccessOf(s, crewNames)
 		if _, exists := known[crew]; !ok || !exists {
 			// A server names the crew its profile is granted on; a crew that does not exist in the namespace
 			// grants nothing, so an MCP server author cannot name any crew's assets but one that is there.

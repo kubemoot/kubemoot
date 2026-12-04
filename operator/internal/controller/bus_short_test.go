@@ -11,11 +11,13 @@ You may obtain a copy of the License at
 package controller
 
 import (
+	"context"
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
 	"github.com/kubemoot/kubemoot/operator/pkg/mesh"
@@ -39,7 +41,7 @@ func TestAnMCPServerNamesItsProfileAndCrew(t *testing.T) {
 			mesh.ComponentFitness, false},
 		busNone: {nil, "", false},
 	} {
-		p, crew, ok := natsAccessOf(mcpServerWith(tc.a))
+		p, crew, ok := natsAccessOf(mcpServerWith(tc.a), nil)
 		if ok != tc.ok || (ok && (p != tc.profile || crew != busAlpha)) {
 			t.Errorf("%s: %q %q %v", name, p, crew, ok)
 		}
@@ -60,7 +62,7 @@ func TestTheCredentialGoesOnlyIntoTheContainersNamed(t *testing.T) {
 func TestAnMCPServerWithAProfileMountsItsOwnUsersCredential(t *testing.T) {
 	r := &MCPServerReconciler{ConfigCache: NewConfigCache()}
 	s := mcpServerWith(map[string]string{AnnotationNATSConnection: "scheduled", AnnotationNATSCrew: busAlpha})
-	s.Spec.Image, s.Spec.Transport, s.Spec.Port = busImage, "http", 8080
+	s.Spec.Image, s.Spec.Transport, s.Spec.Port = busImage, portNameHTTP, 8080
 	d := r.buildDeployment(s)
 	found := false
 	for _, v := range d.Spec.Template.Spec.Volumes {
@@ -137,5 +139,90 @@ func TestComponentUsersNameTheirOwnCrewAndOwnInbox(t *testing.T) {
 	c := ClusterComponentUser(busOpNS, mesh.ClusterPlacement)
 	if c.Account != "KUBEMOOT" || c.Namespace != busOpNS || c.Name != "nats.k.placement" {
 		t.Errorf("%+v", c)
+	}
+}
+
+// busWorkspaceServer is the MCPServer a crew chart declares for the workspace: the workspace-access image
+// and egress.bus, with no NATS annotation and no crew env.
+func busWorkspaceServer() *kubemootv1alpha1.MCPServer {
+	s := mcpServerWith(nil)
+	s.Spec.KubemootImage = kubemootv1alpha1.KubemootImageWorkspaceAccess
+	s.Spec.Egress = &kubemootv1alpha1.EgressRules{Bus: true}
+	return s
+}
+
+func TestAWorkspaceServerWithBusEgressTakesItsProfileAndTheNamespacesCrew(t *testing.T) {
+	for name, tc := range map[string]struct {
+		mutate func(*kubemootv1alpha1.MCPServer)
+		crews  []string
+		crew   string
+		ok     bool
+	}{
+		"the only crew of the namespace": {nil, []string{busPilotCrew}, busPilotCrew, true},
+		"the crew label wins":            {func(s *kubemootv1alpha1.MCPServer) { s.Labels = map[string]string{labelCrew: busAlpha} }, []string{"a", "b"}, busAlpha, true},
+		"several crews and no label":     {nil, []string{"a", "b"}, "", false},
+		"no crew yet":                    {nil, nil, "", false},
+		"no bus egress asks for nothing": {func(s *kubemootv1alpha1.MCPServer) { s.Spec.Egress.Bus = false }, []string{"a"}, "", false},
+		"another image asks for nothing": {func(s *kubemootv1alpha1.MCPServer) { s.Spec.KubemootImage = "" }, []string{"a"}, "", false},
+		"a declared crew is kept":        {func(s *kubemootv1alpha1.MCPServer) { s.Annotations = map[string]string{AnnotationNATSCrew: "x"} }, []string{"a"}, "x", true},
+	} {
+		s := busWorkspaceServer()
+		if tc.mutate != nil {
+			tc.mutate(s)
+		}
+		p, crew, ok := natsAccessOf(s, tc.crews)
+		if ok != tc.ok || (ok && (p != mesh.ComponentWorkspace || crew != tc.crew)) {
+			t.Errorf("%s: %q %q %v", name, p, crew, ok)
+		}
+	}
+}
+
+// The workspace server crash-looped with "crew unknown: set KUBEMOOT_CREW or NATS_INBOX_PREFIX" because
+// the crew chart declares egress.bus only: the pod got neither variable. The Deployment must carry the
+// reply prefix, which names the crew.
+func TestTheWorkspaceServerPodGetsTheCrewThroughItsReplyPrefix(t *testing.T) {
+	crew := &kubemootv1alpha1.Crew{ObjectMeta: metav1.ObjectMeta{Name: busPilotCrew, Namespace: busTeam}}
+	r := &MCPServerReconciler{ConfigCache: NewConfigCache(),
+		Client: fake.NewClientBuilder().WithScheme(gatewayScheme(t)).WithObjects(crew).Build()}
+	s := busWorkspaceServer()
+	s.Spec.Image, s.Spec.Transport, s.Spec.Port = busImage, "http", 8080
+	resolved, err := r.withNATSAccess(context.Background(), s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got string
+	for _, e := range r.buildDeployment(resolved).Spec.Template.Spec.Containers[0].Env {
+		if e.Name == "NATS_INBOX_PREFIX" {
+			got = e.Value
+		}
+	}
+	if got != "_INBOX.pilot-crew._workspace-read" {
+		t.Errorf("NATS_INBOX_PREFIX = %q", got)
+	}
+	if len(s.Annotations) != 0 {
+		t.Error("the server the user owns must not be changed")
+	}
+}
+
+func TestTheServiceCrewListSkipsACrewBeingDeleted(t *testing.T) {
+	now := metav1.Now()
+	crews := []kubemootv1alpha1.Crew{
+		{ObjectMeta: metav1.ObjectMeta{Name: "a"}},
+		{ObjectMeta: metav1.ObjectMeta{Name: "b", DeletionTimestamp: &now}},
+	}
+	if got := liveCrewNames(crews); len(got) != 1 || got[0] != "a" {
+		t.Fatalf("live crews = %v", got)
+	}
+	s := busWorkspaceServer()
+	if _, crew, ok := natsAccessOf(s, liveCrewNames(crews)); !ok || crew != "a" {
+		t.Errorf("the surviving crew is the server's crew: %q %v", crew, ok)
+	}
+}
+
+func TestAProfileWithNoCrewTakesTheNamespacesOnlyCrew(t *testing.T) {
+	s := busWorkspaceServer()
+	s.Annotations = map[string]string{AnnotationNATSConnection: mesh.ComponentWorkspace}
+	if _, crew, ok := natsAccessOf(s, []string{"only"}); !ok || crew != "only" {
+		t.Errorf("%q %v", crew, ok)
 	}
 }

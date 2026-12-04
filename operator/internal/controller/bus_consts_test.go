@@ -13,10 +13,11 @@ package controller
 // Names the bus tests share. Each is another test file's constant where one holds the same value,
 // so a value is written once per package.
 const (
-	busTeam   = credTeamLabel
-	busAlpha  = rjAlpha
-	busNone   = realmNone
-	busScout  = "scout"
-	busImage  = "img"
-	busNoCrew = "no crew"
+	busTeam      = credTeamLabel
+	busAlpha     = rjAlpha
+	busNone      = realmNone
+	busScout     = "scout"
+	busImage     = "img"
+	busPilotCrew = "pilot-crew"
+	busNoCrew    = "no crew"
 )

@@ -68,6 +68,8 @@ annotations:
   kubemoot.ai/nats-containers: materializer     # optional; the main container only when absent
 ```
 
+A workspace server needs no annotation: an MCPServer with `spec.kubemootImage: workspaceAccess` and `spec.egress.bus: true` takes the `workspace-read` profile, on the crew named by its `kubemoot.ai/crew` label, else on the only Crew of its namespace. A namespace with several Crews and no label gives the server no credential, so name the crew in the label or the annotation. A Crew created after the server is picked up when it appears.
+
 The operator mints one user for the server and mounts its credential only into the containers named. A code sandbox's main container, which shares the pod's network, holds none.
 
 ## Two rules against a forged delivery
