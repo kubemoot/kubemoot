@@ -4,6 +4,7 @@ import ai.kubemoot.indexer.config.IndexerConfig;
 import ai.kubemoot.indexer.service.CollectionDropper;
 import ai.kubemoot.indexer.service.IndexerService;
 import ai.kubemoot.indexer.service.IndexerService.IndexResult;
+import java.nio.file.Path;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.CommandLineRunner;
@@ -39,7 +40,19 @@ public class IndexerApplication {
     private static final Logger logger = LoggerFactory.getLogger(IndexerApplication.class);
 
     public static void main(String[] args) {
-        System.exit(SpringApplication.exit(SpringApplication.run(IndexerApplication.class, args)));
+        try {
+            System.exit(SpringApplication.exit(SpringApplication.run(IndexerApplication.class, args)));
+        } catch (RuntimeException | Error failure) {
+            // Start-up and the indexing run both fail here. The reason goes where Kubernetes reads it.
+            TerminationReason.write(failure, terminationLog());
+            throw failure;
+        }
+    }
+
+    /** The termination message file; KUBEMOOT_TERMINATION_LOG moves it for a test. */
+    private static Path terminationLog() {
+        String path = System.getenv("KUBEMOOT_TERMINATION_LOG");
+        return path == null || path.isBlank() ? TerminationReason.DEFAULT_PATH : Path.of(path);
     }
 
     @Bean

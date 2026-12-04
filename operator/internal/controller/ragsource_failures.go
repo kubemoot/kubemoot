@@ -127,7 +127,8 @@ func (r *RAGSourceReconciler) indexJobFailureReason(ctx context.Context, rs *kub
 	return truncateReason(conditionMessage)
 }
 
-// terminationMessage is what the pod's failed container said as it ended.
+// terminationMessage is what the pod's failed container said as it ended: the reason the indexer
+// wrote to its termination log, or the last lines of its log when it wrote none.
 func terminationMessage(pod *corev1.Pod) string {
 	for _, cs := range pod.Status.ContainerStatuses {
 		if t := cs.State.Terminated; t != nil && t.Message != "" {
@@ -141,7 +142,9 @@ func terminationMessage(pod *corev1.Pod) string {
 }
 
 // errorLine picks the line of a log tail that names the failure: the last "Caused by:" (the root
-// cause), else the first line that names an exception, else the last line.
+// cause), else the first line that names an exception or an error. A tail with neither has no
+// cause in it (the JVM's exit output, native memory tracking, is the last thing it writes), and
+// the caller uses the Job's own message instead of a line that is not a reason.
 func errorLine(tail string) string {
 	var lines []string
 	for _, l := range strings.Split(tail, "\n") {
@@ -162,7 +165,7 @@ func errorLine(tail string) string {
 			return truncateReason(l)
 		}
 	}
-	return truncateReason(lines[len(lines)-1])
+	return ""
 }
 
 // truncateReason cuts a reason to maxFailureReasonLength characters, on a character boundary so a

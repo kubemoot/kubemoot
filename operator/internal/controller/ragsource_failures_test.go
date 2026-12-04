@@ -101,13 +101,13 @@ func TestErrorLinePicksTheRootCause(t *testing.T) {
 	if got := errorLine("starting\nBadSqlGrammarException: bad\nat x"); got != "BadSqlGrammarException: bad" {
 		t.Errorf("got %q, want the exception line", got)
 	}
-	if got := errorLine("one\ntwo\n"); got != "two" {
-		t.Errorf("got %q, want the last line", got)
+	if got := errorLine("one\ntwo\n"); got != "" {
+		t.Errorf("got %q, want none: a tail with no error in it has no reason", got)
 	}
 	if errorLine("  \n\n") != "" {
 		t.Error("an empty tail has no error line")
 	}
-	if got := errorLine(strings.Repeat("x", 1000)); len(got) != maxFailureReasonLength+3 {
+	if got := errorLine("Exception: " + strings.Repeat("x", 1000)); len(got) != maxFailureReasonLength+3 {
 		t.Errorf("a long line must be cut to %d, got %d", maxFailureReasonLength, len(got))
 	}
 }
@@ -354,5 +354,49 @@ func TestDiscardedBuildsBackOffTooWhenTheModelKeepsChanging(t *testing.T) {
 		if f.rag.Status.IndexFailures.Count != int32(i+1) {
 			t.Fatalf("discard %d counted %d", i+1, f.rag.Status.IndexFailures.Count)
 		}
+	}
+}
+
+const nmtTail = `Native Memory Tracking:
+
+(Omitting categories weighting less than 1KB)
+
+Total: reserved=2713293KB, committed=640521KB
+       malloc: 33493KB #86193
+       mmap:   reserved=2679800KB, committed=607028KB
+
+-                 Java Heap (reserved=1048576KB, committed=262144KB)
+                            (mmap: reserved=1048576KB, committed=262144KB)
+-                Object Monitors (reserved=0KB, committed=0KB)
+                            (malloc=1KB #5)
+`
+
+// The JVM's exit output is not the reason a job failed.
+func TestNativeMemoryTrackingOutputIsNotTheFailureReason(t *testing.T) {
+	if got := errorLine(nmtTail); got != "" {
+		t.Fatalf("the exit output of the JVM was taken for a reason: %q", got)
+	}
+	f := newFailingFixture(t)
+	f.reconcile()
+	f.fail(nmtTail)
+	if got := f.rag.Status.IndexFailures.Reason; strings.Contains(got, "malloc") || strings.Contains(got, "Object Monitors") || !strings.Contains(got, "backoff limit") {
+		t.Errorf("reason = %q, want the job's own message when the pod only left JVM output", got)
+	}
+}
+
+// The reason the indexer wrote to its termination log is the whole message, and wins over anything else.
+func TestTheIndexersOwnReasonIsWhatIsRecorded(t *testing.T) {
+	f := newFailingFixture(t)
+	f.reconcile()
+	f.fail("Error creating bean 'pgVectorStore' - SQLException: ERROR: permission denied for database vectors")
+	if got := f.rag.Status.IndexFailures.Reason; !strings.Contains(got, "permission denied for database vectors") {
+		t.Errorf("reason = %q, want the indexer's own", got)
+	}
+	// A log tail that has the cause before the JVM's output still gives the cause.
+	g := newFailingFixture(t)
+	g.reconcile()
+	g.fail("[ERROR] Indexing failed\nCaused by: java.net.ConnectException: connection refused\n" + nmtTail)
+	if got := g.rag.Status.IndexFailures.Reason; got != "Caused by: java.net.ConnectException: connection refused" {
+		t.Errorf("reason = %q, want the cause and not the output after it", got)
 	}
 }
