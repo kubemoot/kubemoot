@@ -1,0 +1,3 @@
+package vectorstore
+
+const roleFlags = "LOGIN SUPERUSER NOSUPERUSER NOCREATEDB NOCREATEROLE"

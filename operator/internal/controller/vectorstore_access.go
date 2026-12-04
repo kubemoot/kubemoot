@@ -53,6 +53,9 @@ const (
 	secretKeyStoreDatabase = "database"
 	secretKeyStoreSchema   = "schema"
 	secretKeyStoreSSLMode  = "sslmode"
+	// secretKeyStoreProvision records what provisioning the namespace's login came from, so a
+	// Secret made by an older operator is provisioned again (the extensions it lacked).
+	secretKeyStoreProvision = "provisioning"
 	// vectorStoreFinalizer keeps the namespace's Secret until its schema and role are dropped,
 	// so cleanup also happens when the whole namespace is deleted.
 	vectorStoreFinalizer = "kubemoot.ai/vectorstore-cleanup"
@@ -127,6 +130,7 @@ func storeSecretCurrent(s *corev1.Secret, ep vectorstore.Endpoint, settings *kub
 		string(s.Data[secretKeyStoreDatabase]) == ep.Database &&
 		string(s.Data[secretKeyStoreSchema]) == vectorStoreSchema(namespace) &&
 		string(s.Data[secretKeyStoreSSLMode]) == sslModeOf(settings) &&
+		string(s.Data[secretKeyStoreProvision]) == vectorstore.ProvisioningVersion &&
 		string(s.Data[secretKeyUsername]) == vectorStoreSchema(namespace) &&
 		len(s.Data[secretKeyPassword]) > 0
 }
@@ -190,13 +194,14 @@ func storeSecret(namespace string, ep vectorstore.Endpoint, sslMode string, t ve
 		},
 		Type: corev1.SecretTypeOpaque,
 		Data: map[string][]byte{
-			secretKeyUsername:      []byte(t.Role),
-			secretKeyPassword:      []byte(t.Password),
-			secretKeyStoreHost:     []byte(ep.Host),
-			secretKeyStorePort:     []byte(strconv.Itoa(ep.Port)),
-			secretKeyStoreDatabase: []byte(ep.Database),
-			secretKeyStoreSchema:   []byte(t.Schema),
-			secretKeyStoreSSLMode:  []byte(sslMode),
+			secretKeyUsername:       []byte(t.Role),
+			secretKeyPassword:       []byte(t.Password),
+			secretKeyStoreHost:      []byte(ep.Host),
+			secretKeyStorePort:      []byte(strconv.Itoa(ep.Port)),
+			secretKeyStoreDatabase:  []byte(ep.Database),
+			secretKeyStoreSchema:    []byte(t.Schema),
+			secretKeyStoreSSLMode:   []byte(sslMode),
+			secretKeyStoreProvision: []byte(vectorstore.ProvisioningVersion),
 		},
 	}
 }
