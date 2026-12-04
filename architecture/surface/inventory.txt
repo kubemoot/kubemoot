@@ -295,6 +295,11 @@ chart-value	kubemoot-operator	internalAgents.rtfmAgent.resources.requests.cpu
 chart-value	kubemoot-operator	internalAgents.rtfmAgent.resources.requests.memory
 chart-value	kubemoot-operator	kubemootConfig
 chart-value	kubemoot-operator	kubemootConfig.create
+chart-value	kubemoot-operator	kubemootConfig.defaultEmbeddingModel
+chart-value	kubemoot-operator	kubemootConfig.defaultEmbeddingModel.create
+chart-value	kubemoot-operator	kubemootConfig.defaultEmbeddingModel.dimensions
+chart-value	kubemoot-operator	kubemootConfig.defaultEmbeddingModel.model
+chart-value	kubemoot-operator	kubemootConfig.defaultEmbeddingModel.name
 chart-value	kubemoot-operator	kubemootConfig.defaults
 chart-value	kubemoot-operator	kubemootConfig.defaults.agentRuntimeClassName
 chart-value	kubemoot-operator	kubemootConfig.defaults.embeddingModel
