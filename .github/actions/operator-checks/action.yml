@@ -49,20 +49,33 @@ runs:
         # at run time and, when that fetch fails, falls back to an old one.
         version: 'v4.3.1'
 
-    - name: Check go.mod and go.sum are tidy
+    # The short level is exactly `make verify` (operator/Makefile): tidy check, lint, the short
+    # tests and the generated-file check, the one command a developer runs before a push.
+    - name: Verify (short level)
+      if: inputs.level == 'short'
       shell: bash
       working-directory: operator
       env:
         GOTOOLCHAIN: local
-      run: go mod tidy -diff
+      run: make verify
+
+    - name: Check go.mod and go.sum are tidy
+      if: inputs.level != 'short'
+      shell: bash
+      working-directory: operator
+      env:
+        GOTOOLCHAIN: local
+      run: make verify-tidy
 
     # golangci-lint at the Makefile pin with the shared root .golangci.yml.
     - name: Lint
+      if: inputs.level != 'short'
       shell: bash
       working-directory: operator
       run: make lint
 
     - name: Run tests
+      if: inputs.level != 'short'
       shell: bash
       working-directory: operator
       env:
@@ -70,30 +83,15 @@ runs:
       run: |
         case "${LEVEL}" in
           full) make test ;;
-          medium) make test-medium ;;
-          *) make test-short ;;
+          *) make test-medium ;;
         esac
 
     # Both test targets ran `manifests` and `generate` (operator/Makefile), which regenerate
     # the CRDs and their chart copy, the manager role and its chart copy, and
     # zz_generated.deepcopy.go in this working tree. Generated files are committed by the
     # developer; CI only checks them and never commits.
-    # Runs from the repository root: the paths below are repository-relative.
     - name: Verify generated files are committed
+      if: inputs.level != 'short'
       shell: bash
-      run: |
-        GENERATED=(operator/config/crd/bases operator/chart/kubemoot-operator/crds
-                   operator/config/rbac/role.yaml operator/chart/kubemoot-operator/templates/rbac.yaml
-                   operator/api/v1alpha1/zz_generated.deepcopy.go)
-        drift="$(git status --porcelain -- "${GENERATED[@]}")"
-        if ! crds="$(diff -rq operator/config/crd/bases operator/chart/kubemoot-operator/crds)"; then
-          drift="${drift}"$'\n'"chart crds/ differs from config/crd/bases (stale or extra file?):"$'\n'"${crds}"
-        fi
-        if [ -z "${drift}" ]; then
-          echo "Generated files match the API types"
-          exit 0
-        fi
-        echo "::error::Generated CRDs, RBAC, or deepcopy are out of sync with operator/api. Run 'cd operator && make manifests generate' and commit the result."
-        echo "${drift}"
-        git diff --stat -- "${GENERATED[@]}"
-        exit 1
+      working-directory: operator
+      run: make verify-generated

@@ -18,6 +18,8 @@ on:
       - 'agent-runtime/src/main/**'
       - 'operator/internal/**'
       - 'query-service/**'
+      - 'Makefile'
+      - 'scripts/verify.sh'
   push:
     paths:
       - 'operator/chart/**'
@@ -28,6 +30,8 @@ on:
       - 'agent-runtime/src/main/**'
       - 'operator/internal/**'
       - 'query-service/**'
+      - 'Makefile'
+      - 'scripts/verify.sh'
 
 permissions:
   contents: read
@@ -44,60 +48,7 @@ jobs:
           # Pinned like every other tool and action: an unpinned setup fetches the newest Helm
           # at run time and, when that fetch fails, falls back to an old one.
           version: 'v4.3.1'
-      - name: Lint (defaults and quickstart values)
-        run: |
-          helm dependency build operator/chart/kubemoot-operator
-          helm lint operator/chart/kubemoot-operator
-          helm lint operator/chart/kubemoot-operator -f quickstart/operator-values.yaml
-      - name: Dashboard subchart render tests
-        run: operator/chart/test-dashboard-subchart.sh
-      - name: Image entrypoint render tests
-        run: operator/chart/test-image-entrypoints.sh
-      - name: KubemootConfig image render tests
-        run: operator/chart/test-kubemootconfig-images.sh
-      - name: ModelServer render tests
-        run: operator/chart/test-modelservers.sh
-      - name: Scheduling crew render tests
-        run: operator/chart/test-scheduling-crew.sh
-      - name: MootArchetype render tests
-        run: operator/chart/test-moot-archetypes.sh
-      - name: NATS connection render tests
-        run: operator/chart/test-nats-connection.sh
-      - name: Placement service render tests
-        run: operator/chart/test-placement-service.sh
-      - name: Secret use grant render tests
-        run: operator/chart/test-secret-use-grants.sh
-      - name: Go component sizing render tests
-        run: operator/chart/test-go-resources.sh
-      - name: Gateway TLS render tests
-        run: operator/chart/test-gateway-tls.sh
-      - name: Install CA render tests
-        run: operator/chart/test-install-ca.sh
-      - name: Liaison sign-in render tests
-        run: operator/chart/test-liaison-signin.sh
-      - name: Connected accounts render tests
-        run: operator/chart/test-connected-accounts.sh
-      - name: Liaison state and connected accounts render tests
-        run: operator/chart/test-liaison-state.sh
-      - name: Account broker TLS render tests
-        run: operator/chart/test-account-broker-tls.sh
-      - name: Liaison rate limit render tests
-        run: operator/chart/test-liaison-rate-limits.sh
-      - name: Shared catalog read grant render tests
-        run: operator/chart/test-catalog-reader.sh
-      - name: Verify runner RBAC render tests
-        run: operator/chart/test-verify-rbac.sh
-      - name: Kubernetes MCP read RBAC render tests
-        run: operator/chart/test-kubernetes-mcp-read.sh
-      - name: Vector store render tests
-        run: operator/chart/test-vectorstore.sh
-      - name: Network policy render tests
-        run: operator/chart/test-network-policies.sh
-      - name: Aggregated report API render tests
-        run: operator/chart/test-reports-apiservice.sh
-      - name: Moot ownership render tests (cluster-scoped Moots, namespace RBAC, owner role)
-        run: operator/chart/test-moot-ownership.sh
-      - name: Observability tests (dashboards and scraping)
-        run: operator/chart/test-observability.sh
-      - name: kubemoot-vllm chart and launcher tests
-        run: vllm/charts/test-kubemoot-vllm.sh
+      # helm lint (defaults and quickstart values) and every chart render test: the same script
+      # the pre-push hook runs (scripts/verify.sh).
+      - name: Verify
+        run: make verify-chart

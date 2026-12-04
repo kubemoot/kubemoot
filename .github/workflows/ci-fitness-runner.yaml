@@ -14,6 +14,8 @@ on:
       - 'test/fixtures/header-values.json'
       - '.github/scripts/go-build-static.sh'
       - '.github/workflows/build-go-binary-image.yaml'
+      - 'Makefile'
+      - 'scripts/verify.sh'
   workflow_dispatch:
 
 env:
@@ -38,20 +40,12 @@ jobs:
         with:
           go-version-file: fitness-runner/go.mod
 
-      - name: Check go.mod and go.sum are tidy
-        working-directory: fitness-runner
+      # Tidy check, vet, golangci-lint (the shared root .golangci.yml at the operator/Makefile pin)
+      # and the short tests: the same command the pre-push hook runs (scripts/verify.sh).
+      - name: Verify
         env:
           GOTOOLCHAIN: local
-        run: go mod tidy -diff
-
-      # golangci-lint with the shared root .golangci.yml at the operator/Makefile pin.
-      - name: Lint
-        working-directory: fitness-runner
-        run: ../.github/scripts/golangci-lint.sh
-
-      - name: Run tests
-        working-directory: fitness-runner
-        run: go test -short ./...
+        run: make verify-fitness-runner
 
       # The image packages this tested binary; the build pod does not compile again.
       - name: Build the static binary
