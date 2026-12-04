@@ -33,3 +33,8 @@ DESCRIPTION The indexer starts as the least-privileged login the operator provis
 PATHS indexer/src/main indexer/src/test operator/cmd/vectorstore-provision .github/workflows/ci-vectorstore.yaml operator/internal/controller
 ASSERT [indexer-starts-as-provisioned-role] the indexer's own start-up (its application.properties, its PgVectorStore bean and its JdbcTemplate) is tested in CI against a real PostgreSQL as the role the operator's provisioning makes (operator/cmd/vectorstore-provision), the store's schema is the namespace's schema, the JdbcTemplate does not run the CREATE SCHEMA and CREATE EXTENSION statements only the operator may, and no indexer test stands in for the start-up by copying a statement of Spring AI's (the unit test of the skip itself, LeastPrivilegeJdbcConfigTest, whose subject is statement text, is the one exception)
 NEVER [indexer-failures-back-off] the RAGSource controller creates an indexing job without first consulting the recorded failures (holdForFailureBackoff in holdIndexing), so a failing indexer is retried after a wait that doubles up to a cap and ends early only when the spec or the indexer image changes
+
+DEFINE COMPONENT retrieval-tool-index-ingress
+DESCRIPTION The tool index of an MCPServer can reach the server it indexes, and only its own indexer can
+PATHS operator/internal/netpol operator/internal/controller
+NEVER [mcp-ingress-admits-own-indexer] an MCPServer's ingress policy admits every indexer, or none: it admits the indexer Job pods of that server's own generated tool-index RAGSource only (same namespace, component indexer AND the kubemoot.ai/ragsource label equal to that RAGSource's name), on the port its Service exposes, so the tool index can read the server and no other indexer can
