@@ -1,0 +1,223 @@
+#!/usr/bin/env bash
+# The one local command for this repository: runs what CI's short gate runs for a project, so
+# local and CI cannot drift. Each project's CI job calls it with the project name; the
+# pre-push hook calls it with none and it verifies the projects the push changed.
+#
+# Usage: scripts/verify.sh [all | PROJECT]...     (make verify, make verify-<project>)
+#   no argument  the projects changed since origin/main (and the working tree)
+#   all          every project
+#
+# Projects and what each runs (the matching CI workflow is .github/workflows/ci-<project>.yaml):
+#   operator          make -C operator verify: tidy check, lint, short tests, generated files
+#   Go modules        accelerator-mcp agent-sidecar code-sandbox crew-liaison
+#                     discussion-gateway fitness-runner harness-shim mcp-bridge moot-store
+#                     query-service-go scheduling-mcp workspace-access:
+#                     tidy check, vet, golangci-lint, go test -short
+#                     (harness-shim adds its conformance and goose download tests)
+#   Gradle            agent-runtime indexer mcp-gateway placement-service: ./gradlew build
+#                     (build runs the tests and the checkstyle checks)
+#   dashboard         brand copies, then npm run verify (type check, lint, tests, build)
+#   query-service     ruff and the unit tests
+#   chart             helm lint and the chart render tests
+#   release-scripts   brand copies, neutral names, shellcheck, release path filters,
+#                     actionlint and the short shell tests
+# Tools: go, java 25, node and npm, python3, helm, shellcheck as the project needs them.
+set -euo pipefail
+
+# A git hook runs with GIT_DIR set, and then `git rev-parse --show-toplevel` in a module directory
+# answers that directory; the lint and generated-file scripts rely on it.
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
+
+repo="$(cd "$(dirname "$0")/.." && pwd)"
+cd "${repo}"
+
+GO_MODULES=(accelerator-mcp agent-sidecar code-sandbox crew-liaison discussion-gateway fitness-runner harness-shim mcp-bridge moot-store query-service-go scheduling-mcp workspace-access)
+GRADLE_PROJECTS=(agent-runtime indexer mcp-gateway placement-service)
+PROJECTS=(operator "${GO_MODULES[@]}" "${GRADLE_PROJECTS[@]}" dashboard query-service chart release-scripts)
+CACHE="${XDG_CACHE_HOME:-${HOME}/.cache}/kubemoot-verify"
+
+# changed_files: paths changed since the merge base with origin/main, plus uncommitted ones.
+changed_files() {
+  local base
+  base="$(git merge-base HEAD origin/main 2>/dev/null || echo HEAD)"
+  { git diff --name-only "${base}" HEAD; git diff --name-only HEAD; git ls-files --others --exclude-standard; } | sort -u
+}
+
+# projects_for: the projects the changed paths belong to, one per line. A change to the shared
+# lint configuration belongs to every Go project.
+projects_for() {
+  local f
+  while IFS= read -r f; do
+    case "${f}" in
+      operator/chart/*|dashboard/charts/*|vllm/charts/*|quickstart/operator-values.yaml) echo chart ;;
+      operator/*) echo operator ;;
+      .golangci.yml|.github/scripts/golangci-lint.sh)
+        printf '%s\n' operator "${GO_MODULES[@]}" ;;
+      dashboard/*) echo dashboard ;;
+      placement-core/*) printf '%s\n' placement-service agent-runtime ;;
+      query-service/*) echo query-service ;;
+      .github/*|scripts/*|k8s/*) echo release-scripts ;;
+      */*)
+        local top="${f%%/*}" p
+        for p in "${PROJECTS[@]}"; do
+          if [ "${p}" = "${top}" ]; then echo "${p}"; fi
+        done
+        # harness-shim's conformance test builds against the sidecar; its files are shellchecked
+        # with the release scripts.
+        if [ "${top}" = harness-shim ]; then echo release-scripts; fi
+        if [ "${top}" = agent-sidecar ]; then echo harness-shim; fi ;;
+    esac
+  done | sort -u
+}
+
+# release_actions_dir: a checkout of kubemoot/release-actions at the commit the workflow pins,
+# fetched by commit id so git verifies the content, cached. CI's setup action exports
+# RELEASE_LIB and BUILD_IMAGE_DIR itself; CI never fetches.
+release_actions_dir() {
+  if [ -n "${CI:-}" ]; then echo "verify: RELEASE_LIB is not set; the release-actions setup action sets it in CI" >&2; return 1; fi
+  local sha dir
+  sha="$(sed -n 's|.*kubemoot/release-actions/setup@\([0-9a-f]\{40\}\).*|\1|p' .github/workflows/ci-release-scripts.yaml | head -1)"
+  [ -n "${sha}" ] || { echo "verify: no release-actions pin in ci-release-scripts.yaml; set RELEASE_LIB" >&2; return 1; }
+  dir="${CACHE}/release-actions-${sha}"
+  if [ "$(git -C "${dir}" rev-parse HEAD 2>/dev/null || true)" != "${sha}" ]; then
+    rm -rf "${dir}"
+    mkdir -p "${dir}"
+    git -C "${dir}" init -q
+    git -C "${dir}" fetch -q --depth 1 https://github.com/kubemoot/release-actions.git "${sha}"
+    git -C "${dir}" checkout -q FETCH_HEAD
+  fi
+  echo "${dir}"
+}
+
+verify_operator() {
+  make -C operator verify
+}
+
+# verify_go_module MODULE: the short CI steps of a Go module's test job.
+verify_go_module() {
+  (
+    cd "$1"
+    go mod tidy -diff
+    go vet ./...
+    ../.github/scripts/golangci-lint.sh
+    go test -short ./...
+  )
+  if [ "$1" = harness-shim ]; then
+    # The shim, with a fake goose, answers the sidecar's real A2A client.
+    (cd agent-sidecar && go test -run 'TheHarnessShim' ./internal/a2a/)
+    bash harness-shim/test-fetch-goose.sh
+  fi
+}
+
+verify_gradle() {
+  case "$1" in
+    placement-service)
+      # The shared library has its own build; it is tested here too because the service packages it.
+      (cd placement-core && ./gradlew build)
+      (cd placement-service && ./gradlew build) ;;
+    *) (cd "$1" && ./gradlew build) ;;
+  esac
+}
+
+verify_dashboard() {
+  dashboard/scripts/brand-sync.sh check
+  dashboard/scripts/brand-sync.test.sh
+  (cd dashboard && { [ -d node_modules ] || npm ci; } && npm run verify)
+}
+
+# The lint and test tools of query-service at the hash-locked versions: the interpreter on PATH
+# when it already has them (CI installs them), else a cached virtual environment.
+query_service_python() {
+  if command -v ruff >/dev/null; then command -v python3; return; fi
+  local key venv
+  key="$(cat query-service/requirements.txt query-service/requirements-lint.txt | sha256sum | cut -c1-12)"
+  venv="${CACHE}/query-service-${key}"
+  if [ ! -x "${venv}/bin/python" ]; then
+    python3 -m venv "${venv}"
+    (cd query-service && "${venv}/bin/python" -m pip install --quiet --require-hashes -r requirements.txt -r requirements-lint.txt)
+  fi
+  echo "${venv}/bin/python"
+}
+
+verify_query_service() {
+  local py
+  py="$(query_service_python)"
+  (
+    cd query-service
+    PATH="$(dirname "${py}"):${PATH}"
+    ruff check .
+    "${py}" -m unittest discover -s . -p 'test_*.py' -v
+  )
+}
+
+verify_chart() {
+  helm dependency build operator/chart/kubemoot-operator
+  helm lint operator/chart/kubemoot-operator
+  helm lint operator/chart/kubemoot-operator -f quickstart/operator-values.yaml
+  local t
+  for t in dashboard-subchart image-entrypoints kubemootconfig-images modelservers scheduling-crew \
+    moot-archetypes nats-connection placement-service secret-use-grants go-resources gateway-tls \
+    install-ca liaison-signin connected-accounts liaison-state account-broker-tls \
+    liaison-rate-limits catalog-reader verify-rbac kubernetes-mcp-read vectorstore \
+    network-policies reports-apiservice moot-ownership observability; do
+    operator/chart/test-"${t}".sh
+  done
+  vllm/charts/test-kubemoot-vllm.sh
+}
+
+verify_release_scripts() {
+  # The tests source release-lib.sh and run the build-image scripts of release-actions.
+  if [ -z "${RELEASE_LIB:-}" ] || [ -z "${BUILD_IMAGE_DIR:-}" ]; then
+    local ra
+    ra="$(release_actions_dir)"
+    export RELEASE_LIB="${ra}/release-lib.sh" BUILD_IMAGE_DIR="${ra}/build-image"
+  fi
+  scripts/brand-sync.sh check
+  scripts/brand-sync.test.sh
+  # Nothing one install owns (its host, a named outside service) in what every install ships.
+  scripts/check-neutral-names.sh
+  scripts/check-neutral-names.test.sh
+  shellcheck -x .github/scripts/*.sh harness-shim/*.sh scripts/check-neutral-names.sh scripts/check-neutral-names.test.sh scripts/verify.sh k8s/tests/job/*.sh k8s/tests/lib.test.sh k8s/tests/lib-modelserver.sh k8s/tests/lib-ask.sh k8s/tests/lib-timescale.sh k8s/tests/ask.test.sh k8s/tests/timescale.test.sh
+  bash .github/scripts/check-release-paths.sh
+  # Every workflow and composite action is linted with actionlint (.github/actionlint.yaml names
+  # the self-hosted runner label), at a pinned version.
+  go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+  "$(go env GOPATH)/bin/actionlint"
+  # The short shell tests are found, not listed (run-shell-tests.sh); the medium and long tests
+  # run in the Staging workflow.
+  bash .github/scripts/run-shell-tests.sh short
+  bash .github/scripts/test-osv-ignores.sh --self
+  bash .github/scripts/test-osv-ignores.sh
+}
+
+run_project() {
+  local p="$1" m
+  for m in "${GO_MODULES[@]}"; do
+    if [ "${m}" = "${p}" ]; then verify_go_module "${p}"; return; fi
+  done
+  for m in "${GRADLE_PROJECTS[@]}"; do
+    if [ "${m}" = "${p}" ]; then verify_gradle "${p}"; return; fi
+  done
+  case "${p}" in
+    operator) verify_operator ;;
+    dashboard) verify_dashboard ;;
+    query-service) verify_query_service ;;
+    chart) verify_chart ;;
+    release-scripts) verify_release_scripts ;;
+    *) echo "verify: unknown project '${p}' (${PROJECTS[*]}, all)" >&2; return 2 ;;
+  esac
+}
+
+targets=("$@")
+if [ "${#targets[@]}" -eq 0 ]; then
+  mapfile -t targets < <(changed_files | projects_for)
+  if [ "${#targets[@]}" -eq 0 ]; then echo "verify: no project changed"; exit 0; fi
+elif [ "${targets[0]}" = all ]; then
+  targets=("${PROJECTS[@]}")
+fi
+
+for t in "${targets[@]}"; do
+  echo "==> verify ${t}"
+  (run_project "${t}")
+done
+echo "verify: ${targets[*]} passed"

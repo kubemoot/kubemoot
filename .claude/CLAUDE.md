@@ -48,6 +48,7 @@ DESCRIPTION Go operator with controller-runtime, kubebuilder CRDs
 
 ASSERT CRD version: v1alpha1
 ASSERT run tests: make test (Go envtest)
+ASSERT before every push run make verify (the projects changed since origin/main; make verify-<project> for one): the same lint, short tests and generated-file checks CI's short gate runs; the pre-push hook (.pre-commit-config.yaml, `pre-commit install --hook-type pre-push`) runs it
 ASSERT after make manifests generate, copy CRDs to chart/kubemoot-operator/crds/ and sync RBAC to chart templates
 ASSERT commit zz_generated.deepcopy.go
 WHEN adding lifecycle behavior THEN use finalizers and owner refs in the operator
