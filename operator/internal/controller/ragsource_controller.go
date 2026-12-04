@@ -525,6 +525,10 @@ func (r *RAGSourceReconciler) holdIndexing(ctx context.Context, ragSource *kubem
 		return res, true, err
 	}
 
+	if res, held := r.holdForFailureBackoff(ragSource); held {
+		return res, true, nil
+	}
+
 	queued, err := r.queueForSlot(ctx, ragSource, embeddingModel)
 	if queued || err != nil {
 		return ctrl.Result{RequeueAfter: indexSlotPoll}, queued, err
@@ -661,6 +665,9 @@ func (r *RAGSourceReconciler) buildIndexingJob(ragSource *kubemootv1alpha1.RAGSo
 		Image:     r.getIndexerImage(ragSource),
 		Env:       env,
 		Resources: resources,
+		// The last log lines of a failed run go into the pod's termination message, where the
+		// operator reads the indexer's own error to put on the RAGSource.
+		TerminationMessagePolicy: corev1.TerminationMessageFallbackToLogsOnError,
 	}
 
 	// Build volumes and volume mounts for script injection
@@ -693,6 +700,7 @@ func (r *RAGSourceReconciler) buildIndexingJob(ragSource *kubemootv1alpha1.RAGSo
 	hardened := podSpec.Containers[0]
 	hardened.Resources = container.Resources
 	hardened.VolumeMounts = container.VolumeMounts
+	hardened.TerminationMessagePolicy = container.TerminationMessagePolicy
 	podSpec.Containers[0] = hardened
 	podSpec.Volumes = volumes
 	applyIndexerNATSOptions(ragSource, &podSpec)
@@ -1088,10 +1096,15 @@ func (r *RAGSourceReconciler) checkJobStatus(ctx context.Context, ragSource *kub
 // failure becomes the source's Error status.
 func (r *RAGSourceReconciler) handleJobFailure(ctx context.Context, ragSource *kubemootv1alpha1.RAGSource, message string) (ctrl.Result, error) {
 	recordIndexBuild(ragSource.Namespace, ragSource.Name, outcomeFailed, 0)
+	reason := r.indexJobFailureReason(ctx, ragSource, ragSource.Status.LastJobName, message)
+	wait := recordIndexFailure(ragSource, reason, r.getIndexerImage(ragSource), time.Now())
+	text := failureMessage(ragSource.Status.IndexFailures, wait)
 	if rebuilding(ragSource) {
-		return r.failBuild(ctx, ragSource, message)
+		return r.failBuild(ctx, ragSource, text, wait)
 	}
-	return r.updateStatus(ctx, ragSource, "Error", false, fmt.Sprintf("Indexing job failed: %s", message))
+	res, err := r.updateStatus(ctx, ragSource, "Error", false, text)
+	res.RequeueAfter = wait
+	return res, err
 }
 
 // handleJobSuccess handles successful job completion
@@ -1106,6 +1119,8 @@ func (r *RAGSourceReconciler) handleJobSuccess(ctx context.Context, ragSource *k
 		return res, err
 	}
 
+	ragSource.Status.IndexFailures = nil // a job that ran to the end ends the run of failures
+
 	if topics := job.Annotations["kubemoot.ai/topics"]; topics != "" {
 		ragSource.Status.Topics = strings.Split(topics, ",")
 		log.Info("Read topics from indexer", "topics", ragSource.Status.Topics)
@@ -1114,7 +1129,7 @@ func (r *RAGSourceReconciler) handleJobSuccess(ctx context.Context, ragSource *k
 	// Handle "unchanged" status - source hasn't changed, no indexing performed
 	if jobStatus == "unchanged" {
 		if rebuilding(ragSource) {
-			return r.failBuild(ctx, ragSource, "the indexer skipped the new collection as unchanged")
+			return r.failBuild(ctx, ragSource, "the indexer skipped the new collection as unchanged", retryAfterBuildFailure)
 		}
 		log.Info("Source unchanged, indexing skipped")
 		return r.handleIndexingSkipped(ctx, ragSource, now)

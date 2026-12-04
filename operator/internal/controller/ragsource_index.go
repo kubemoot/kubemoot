@@ -330,7 +330,7 @@ func promoteBuild(rs *kubemootv1alpha1.RAGSource) {
 func (r *RAGSourceReconciler) discardBuild(ctx context.Context, rs *kubemootv1alpha1.RAGSource, why string) (ctrl.Result, error) {
 	recordIndexBuild(rs.Namespace, rs.Name, outcomeDiscarded, 0)
 	if rebuilding(rs) {
-		return r.failBuild(ctx, rs, why)
+		return r.failBuild(ctx, rs, why, retryAfterBuildFailure)
 	}
 	rs.Status.LastJobName = ""
 	forceFullIndex(rs)
@@ -342,14 +342,14 @@ func (r *RAGSourceReconciler) discardBuild(ctx context.Context, rs *kubemootv1al
 
 // failBuild records that the index build failed. The current index keeps serving
 // and the build is tried again.
-func (r *RAGSourceReconciler) failBuild(ctx context.Context, rs *kubemootv1alpha1.RAGSource, reason string) (ctrl.Result, error) {
+func (r *RAGSourceReconciler) failBuild(ctx context.Context, rs *kubemootv1alpha1.RAGSource, reason string, wait time.Duration) (ctrl.Result, error) {
 	rs.Status.LastJobName = ""
 	msg := fmt.Sprintf("Building the new index failed: %s. Readers still use collection %s; the build is tried again",
 		reason, rs.Status.Index.Collection)
 	if _, err := r.updateStatus(ctx, rs, "Error", true, msg); err != nil {
 		return ctrl.Result{}, err
 	}
-	return ctrl.Result{RequeueAfter: retryAfterBuildFailure}, nil
+	return ctrl.Result{RequeueAfter: wait}, nil
 }
 
 // rebuilding is true while a new index is being built beside a serving one.
