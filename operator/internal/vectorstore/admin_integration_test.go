@@ -300,37 +300,104 @@ func assertRoleUnprivileged(t *testing.T, conn *pgx.Conn) {
 	}
 }
 
+// throwawayDatabase creates a database no other test touches, with no extension in it, and
+// returns the administrator's login for it. It is dropped when the test ends, so a test that
+// removes extensions never changes the shared database.
+func throwawayDatabase(t *testing.T) Login {
+	t.Helper()
+	admin := adminLogin(t)
+	root := connectAs(t, admin, admin.Username, admin.Password)
+	ctx := context.Background()
+	name := "kubemoot_t_" + strconv.FormatInt(time.Now().UnixNano()%1_000_000_000, 36)
+	if _, err := root.Exec(ctx, "CREATE DATABASE "+pgx.Identifier{name}.Sanitize()); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_, _ = root.Exec(context.Background(), "DROP DATABASE IF EXISTS "+pgx.Identifier{name}.Sanitize()+" WITH (FORCE)")
+	})
+	admin.Endpoint.Database = name
+	return admin
+}
+
 // A role the operator never provisioned fails on the same statements, the failure the
 // indexer Jobs showed: the role is right not to be allowed to create extensions.
 func TestARoleWithoutTheExtensionsFailsSpringAIsInitializeSchema(t *testing.T) {
-	admin := adminLogin(t)
+	admin := throwawayDatabase(t)
 	tn := uniqueTenant(t, "unprovisioned")
-	t.Cleanup(func() { dropTenant(t, admin, tn) })
 	ctx := context.Background()
 	root := connectAs(t, admin, admin.Username, admin.Password)
-	for _, ext := range Extensions {
-		if _, err := root.Exec(ctx, "DROP EXTENSION IF EXISTS "+pgx.Identifier{ext}.Sanitize()+" CASCADE"); err != nil {
-			t.Fatal(err)
-		}
-	}
-	// The role of a store that was provisioned before the extensions: only vector exists.
-	if _, err := root.Exec(ctx, "CREATE EXTENSION IF NOT EXISTS vector"); err != nil {
+	// The role of a store that was provisioned before the extensions: only vector exists. The
+	// password is quoted by the server, as in production.
+	if _, err := root.Exec(ctx, "CREATE EXTENSION vector"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := root.Exec(ctx, "CREATE ROLE "+pgx.Identifier{tn.Role}.Sanitize()+" LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE PASSWORD '"+tn.Password+"'"); err != nil {
+	if err := execFormattedConn(ctx, root, "CREATE ROLE %I LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE PASSWORD %L", tn.Role, tn.Password); err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() {
+		c := connectAs(t, admin, admin.Username, admin.Password)
+		_, _ = c.Exec(context.Background(), "DROP ROLE IF EXISTS "+pgx.Identifier{tn.Role}.Sanitize())
+	})
 	conn := connectAs(t, admin, tn.Role, tn.Password)
 	_, err := conn.Exec(ctx, `CREATE EXTENSION IF NOT EXISTS hstore`)
 	if err == nil || !strings.Contains(err.Error(), "permission denied") {
 		t.Fatalf("got %v, want permission denied for a role to create an extension that is missing", err)
 	}
-	// Ensure puts the extensions back, so the same role's statement then succeeds.
+	// Ensure creates the extensions, so the same role's statement then succeeds.
 	if err := (PGAdmin{}).Ensure(ctx, admin, tn); err != nil {
 		t.Fatal(err)
 	}
 	conn2 := connectAs(t, admin, tn.Role, tn.Password)
 	if _, err := conn2.Exec(ctx, `CREATE EXTENSION IF NOT EXISTS hstore`); err != nil {
 		t.Fatalf("after Ensure the same statement fails: %v", err)
+	}
+}
+
+// execFormattedConn has the server quote the arguments with format(), as the operator does.
+func execFormattedConn(ctx context.Context, conn *pgx.Conn, template string, args ...string) error {
+	vals := make([]any, len(args))
+	for i, a := range args {
+		vals[i] = a
+	}
+	placeholders := make([]string, len(args))
+	for i := range args {
+		placeholders[i] = "$" + strconv.Itoa(i+2) + "::text"
+	}
+	var stmt string
+	if err := conn.QueryRow(ctx, "SELECT format($1::text, "+strings.Join(placeholders, ", ")+")", append([]any{template}, vals...)...).Scan(&stmt); err != nil {
+		return err
+	}
+	_, err := conn.Exec(ctx, stmt)
+	return err
+}
+
+// Every namespace is provisioned again after an upgrade, so many Ensure calls run at once
+// against a database that has none of the extensions. Extensions are database-wide, and two
+// CREATE EXTENSION IF NOT EXISTS racing fail on pg_extension_name_index unless they are serialized.
+func TestEnsureForManyTenantsAtOnceSucceeds(t *testing.T) {
+	admin := throwawayDatabase(t)
+	const tenants = 8
+	var tns []Tenant
+	for i := 0; i < tenants; i++ {
+		tns = append(tns, uniqueTenant(t, "race-"+strconv.Itoa(i)))
+	}
+	t.Cleanup(func() {
+		for _, tn := range tns {
+			dropTenant(t, admin, tn)
+		}
+	})
+	errs := make(chan error, tenants)
+	start := make(chan struct{})
+	for _, tn := range tns {
+		go func(tn Tenant) {
+			<-start
+			errs <- (PGAdmin{}).Ensure(context.Background(), admin, tn)
+		}(tn)
+	}
+	close(start)
+	for i := 0; i < tenants; i++ {
+		if err := <-errs; err != nil {
+			t.Errorf("a concurrent Ensure failed: %v", err)
+		}
 	}
 }

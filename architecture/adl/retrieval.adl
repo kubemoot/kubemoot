@@ -10,7 +10,7 @@ DEFINE COMPONENT retrieval-store
 DESCRIPTION The vector store is the installation's one PostgreSQL with pgvector, and only Kubemoot's own pods and operator may open its port
 PATHS operator/chart/kubemoot-operator/templates operator/chart/kubemoot-operator/values.yaml operator/internal/vectorstore
 NEVER [retrieval-store-pgvector-only] a dependency file or an import names a vector database other than pgvector: qdrant, milvus, chroma or weaviate
-NEVER [retrieval-store-role-confined] a namespace's vector store role is granted CREATE on the database, or SUPERUSER, CREATEDB or CREATEROLE, or any code but the operator's provisioning creates an extension: the operator alone creates the extensions the store's clients need
+NEVER [retrieval-store-role-confined] a namespace's vector store role is granted CREATE on the database, or SUPERUSER, CREATEDB or CREATEROLE, or any production code of the retrieval components but the operator's provisioning (operator/internal/vectorstore) creates an extension: the operator alone creates the extensions the store's clients need; the exemptions are moot-store, which has its own database and migration that creates vector, and query-service-go/cmd/qs-conformance-fixture, a test fixture that makes its own database
 NEVER [retrieval-store-kubemoot-only] a rendered policy of the chart opens the vector store's PostgreSQL port to anything but pods labelled kubemoot.ai/vector-store-client, the Kubemoot operator, CloudNativePG's operator and the store's own instances
 
 DEFINE COMPONENT retrieval-engines

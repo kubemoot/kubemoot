@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Rule: retrieval-store-role-confined
-# ADL: NEVER [retrieval-store-role-confined] a namespace's vector store role is granted CREATE on the database, or SUPERUSER, CREATEDB or CREATEROLE, or any code but the operator's provisioning creates an extension: the operator alone creates the extensions the store's clients need
+# ADL: NEVER [retrieval-store-role-confined] a namespace's vector store role is granted CREATE on the database, or SUPERUSER, CREATEDB or CREATEROLE, or any production code of the retrieval components but the operator's provisioning (operator/internal/vectorstore) creates an extension: the operator alone creates the extensions the store's clients need; the exemptions are moot-store, which has its own database and migration that creates vector, and query-service-go/cmd/qs-conformance-fixture, a test fixture that makes its own database
 # Generated from adl/ by prompts/generate-fitness.md. Regenerate; never hand-edit.
 # Engine: grep over the operator's provisioning code and the other production sources.
 set -uo pipefail
@@ -29,6 +29,7 @@ else
   done < <(grep -nEi 'GRANT[^;"]*(CREATE|ALL)[^;"]* ON DATABASE' ${files} | grep -vE '^[^:]+:[0-9]+:[[:space:]]*//' || true)
 fi
 # The operator alone creates extensions: no other production source of the retrieval components runs CREATE EXTENSION.
+# The exemptions named in the rule: moot-store (its own database and migration) and the conformance fixture (its own database).
 hits="$(arch_scan 'CREATE[[:space:]]+EXTENSION' '^\./(moot-store|operator/internal/vectorstore|query-service-go/cmd/qs-conformance-fixture)/' drop '*.go' '*.java' '*.py' '*.sql' '*.sh' '*.yaml' '*.properties')"
 while IFS= read -r line; do
   [ -n "${line}" ] && arch_fail "creates an extension outside the operator's provisioning: ${line}"
