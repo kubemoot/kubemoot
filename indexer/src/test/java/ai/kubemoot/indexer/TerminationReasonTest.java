@@ -50,6 +50,17 @@ class TerminationReasonTest {
     }
 
     @Test
+    void credentialsInAUrlNeverReachTheReason() {
+        Throwable failure = new IllegalStateException("Failed to list the tools of https://bob:hunter2@tools.example/x",
+            new RuntimeException("connect to http://alice:pw@10.0.0.1:8080 refused"));
+
+        String reason = TerminationReason.of(failure);
+
+        assertFalse(reason.contains("hunter2") || reason.contains("pw@"), reason);
+        assertTrue(reason.contains("https://***@tools.example/x") && reason.contains("http://***@10.0.0.1:8080"), reason);
+    }
+
+    @Test
     void aTerminationLogThatCannotBeWrittenDoesNotHideTheFailure(@TempDir Path dir) {
         TerminationReason.write(new RuntimeException("boom"), dir.resolve("no-such-dir").resolve("termination-log"));
     }

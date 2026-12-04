@@ -28,10 +28,34 @@ public final class McpStubServer implements AutoCloseable {
     private final AtomicReference<OutputStream> sse = new AtomicReference<>();
     private final List<String> toolNames;
     private final int pageSize;
+    private final Paging paging;
+    private final String requiredHeader;
+    private final String requiredValue;
+    /** How many tools/list requests the server has answered. */
+    public final java.util.concurrent.atomic.AtomicInteger listCalls = new java.util.concurrent.atomic.AtomicInteger();
+
+    /** How the server pages its listing. */
+    public enum Paging {
+        /** Pages of pageSize tools, then no cursor. */
+        NORMAL,
+        /** A new cursor with every page, forever. */
+        ENDLESS,
+        /** The same cursor with every page, forever. */
+        REPEATED
+    }
 
     public McpStubServer(List<String> toolNames, int pageSize) throws IOException {
+        this(toolNames, pageSize, Paging.NORMAL, null, null);
+    }
+
+    /** A server that asks for {@code header: value} on every request and answers 401 without it. */
+    public McpStubServer(List<String> toolNames, int pageSize, Paging paging, String requiredHeader, String requiredValue)
+        throws IOException {
         this.toolNames = toolNames;
         this.pageSize = pageSize;
+        this.paging = paging;
+        this.requiredHeader = requiredHeader;
+        this.requiredValue = requiredValue;
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.setExecutor(Executors.newCachedThreadPool());
         server.createContext("/mcp", this::streamable);
@@ -51,6 +75,10 @@ public final class McpStubServer implements AutoCloseable {
 
     private void streamable(HttpExchange exchange) throws IOException {
         try (exchange) {
+            if (unauthorized(exchange)) {
+                exchange.sendResponseHeaders(401, -1);
+                return;
+            }
             if (!"POST".equals(exchange.getRequestMethod())) {
                 exchange.sendResponseHeaders(405, -1);
                 return;
@@ -67,7 +95,16 @@ public final class McpStubServer implements AutoCloseable {
         }
     }
 
+    private boolean unauthorized(HttpExchange exchange) {
+        return requiredHeader != null && !requiredValue.equals(exchange.getRequestHeaders().getFirst(requiredHeader));
+    }
+
     private void openSse(HttpExchange exchange) throws IOException {
+        if (unauthorized(exchange)) {
+            exchange.sendResponseHeaders(401, -1);
+            exchange.close();
+            return;
+        }
         exchange.getResponseHeaders().add("Content-Type", "text/event-stream");
         exchange.sendResponseHeaders(200, 0);
         OutputStream out = exchange.getResponseBody();
@@ -106,6 +143,10 @@ public final class McpStubServer implements AutoCloseable {
     }
 
     private ObjectNode page(String cursor) {
+        listCalls.incrementAndGet();
+        if (paging != Paging.NORMAL) {
+            return endlessPage(cursor);
+        }
         int from = cursor.isEmpty() ? 0 : Integer.parseInt(cursor);
         int to = Math.min(toolNames.size(), from + pageSize);
         ArrayNode tools = MAPPER.createArrayNode();
@@ -119,6 +160,18 @@ public final class McpStubServer implements AutoCloseable {
         if (to < toolNames.size()) {
             result.put("nextCursor", String.valueOf(to));
         }
+        return result;
+    }
+
+    /** A page of one tool whose cursor never ends the listing. */
+    private ObjectNode endlessPage(String cursor) {
+        int n = cursor.isEmpty() ? 0 : cursor.hashCode() & 0xffff;
+        ArrayNode tools = MAPPER.createArrayNode();
+        tools.add(MAPPER.createObjectNode().put("name", "tool_" + listCalls.get() + "_" + n).put("description", "d")
+            .<ObjectNode>set("inputSchema", MAPPER.createObjectNode().put("type", "object")));
+        ObjectNode result = MAPPER.createObjectNode();
+        result.set("tools", tools);
+        result.put("nextCursor", paging == Paging.REPEATED ? "same" : "c" + listCalls.get());
         return result;
     }
 }
