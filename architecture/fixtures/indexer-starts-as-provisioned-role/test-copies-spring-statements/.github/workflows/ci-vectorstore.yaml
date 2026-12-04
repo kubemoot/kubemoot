@@ -1,2 +1,3 @@
 run: go run ./cmd/vectorstore-provision x
-run: ./gradlew test --tests PgVectorStoreStartupTest
+run: ./gradlew longTest --tests PgVectorStoreStartupTest
+run: bash .github/scripts/require-test-ran.sh x.xml
