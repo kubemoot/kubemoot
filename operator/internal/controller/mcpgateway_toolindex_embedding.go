@@ -72,8 +72,8 @@ func (r *MCPGatewayReconciler) recordToolIndexEmbedding(ctx context.Context, gat
 		cond.Message = fmt.Sprintf("Could not look up EmbeddingModel %q: %v", name, err)
 	case em == nil:
 		cond.Status, cond.Reason = metav1.ConditionFalse, reasonEmbeddingNotFound
-		cond.Message = fmt.Sprintf("EmbeddingModel %q (named by %s) was not found in namespace %s or cluster-wide; set spec.toolIndex.embeddingModelRef to an existing EmbeddingModel",
-			name, source, gateway.Namespace)
+		cond.Message = fmt.Sprintf("EmbeddingModel %q (named by %s) was not found in namespace %s, the operator namespace %s or cluster-wide; set spec.toolIndex.embeddingModelRef to an existing EmbeddingModel",
+			name, source, gateway.Namespace, operatorNamespace())
 	}
 	meta.SetStatusCondition(&gateway.Status.Conditions, cond)
 }
