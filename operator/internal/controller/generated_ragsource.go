@@ -112,18 +112,17 @@ func reportRejected(rec events.EventRecorder, owner client.Object, rs *kubemootv
 
 // deleteGeneratedRAGSource deletes a RAGSource the owner generated, with its Jobs and pods (they belong to
 // it by owner reference). Only an object the owner controls is deleted: the labels alone are not enough,
-// because a person can copy them. It reports whether it deleted one.
-func deleteGeneratedRAGSource(ctx context.Context, c client.Client, owner client.Object, rs *kubemootv1alpha1.RAGSource) bool {
+// because a person can copy them.
+func deleteGeneratedRAGSource(ctx context.Context, c client.Client, owner client.Object, rs *kubemootv1alpha1.RAGSource) {
 	if !metav1.IsControlledBy(rs, owner) || !rs.DeletionTimestamp.IsZero() {
-		return false
+		return
 	}
 	policy := metav1.DeletePropagationBackground
 	if err := c.Delete(ctx, rs, &client.DeleteOptions{PropagationPolicy: &policy}); err != nil && !apierrors.IsNotFound(err) {
 		logf.FromContext(ctx).Error(err, "Failed to remove a generated RAGSource", "ragSource", rs.Name, "owner", owner.GetName())
-		return false
+		return
 	}
 	logf.FromContext(ctx).Info("Removed a generated RAGSource its owner no longer wants", "ragSource", rs.Name, "owner", owner.GetName())
-	return true
 }
 
 // applyEmbeddingModel is the generator's embedding model: the name of the installation's

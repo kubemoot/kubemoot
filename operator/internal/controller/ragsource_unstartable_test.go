@@ -277,7 +277,7 @@ func TestWhatCannotClearByWaitingFailsAfterTwoMinutes(t *testing.T) {
 	create.Status.ContainerStatuses = []corev1.ContainerStatus{{Name: componentIndexer, State: corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: "CreateContainerConfigError"}}}}
 	secret := pendingPod("j", three, missingBusSecret)
 	configMap := pendingPod("j", three, "unused")
-	configMap.Spec.Volumes = []corev1.Volume{{Name: "c", VolumeSource: corev1.VolumeSource{ConfigMap: &corev1.ConfigMapVolumeSource{LocalObjectReference: corev1.LocalObjectReference{Name: "gone"}}}}}
+	configMap.Spec.Volumes = []corev1.Volume{{Name: "c", VolumeSource: corev1.VolumeSource{ConfigMap: &corev1.ConfigMapVolumeSource{LocalObjectReference: corev1.LocalObjectReference{Name: realmGone}}}}}
 	for name, pod := range map[string]*corev1.Pod{"image pull": pull, "container create": create, "missing Secret": secret, "missing ConfigMap": configMap} {
 		if f.r.podCannotStart(ctx, pod, time.Now()) == "" {
 			t.Errorf("%s at three minutes: want a failed build", name)
@@ -287,53 +287,73 @@ func TestWhatCannotClearByWaitingFailsAfterTwoMinutes(t *testing.T) {
 
 // ---- the Crew a resume index depends on is watched, both ways ----
 
-func TestACrewCreatedAfterItsCoordinatorGetsAResumeIndexAndLosesItWhenDeleted(t *testing.T) {
-	ctx := context.Background()
+// crewResumeFixture is a coordinator and one specialist whose crew gets its Crew resource later.
+type crewResumeFixture struct {
+	t     *testing.T
+	cl    client.Client
+	r     *AgentReconciler
+	coord *kubemootv1alpha1.Agent
+	crew  *kubemootv1alpha1.Crew
+	key   types.NamespacedName
+}
+
+func newCrewResumeFixture(t *testing.T) *crewResumeFixture {
+	t.Helper()
 	scheme := agentReconcileScheme(t)
 	coord := resumeCoordinator()
 	tooler := mkResumeAgent(unstartableCrewNS, "nodes", unstartableCrew, testRoleTooler, nil)
-	crew := &kubemootv1alpha1.Crew{ObjectMeta: metav1.ObjectMeta{Name: unstartableCrew, Namespace: unstartableCrewNS}}
 	cl := fake.NewClientBuilder().WithScheme(scheme).WithObjects(coord, tooler).Build()
-	r := &AgentReconciler{Client: cl, Scheme: scheme, ConfigCache: configWithDefault(testNomicEmbed)}
-	key := types.NamespacedName{Namespace: unstartableCrewNS, Name: resumeRAGSourceName(unstartableCrew)}
-	exists := func() bool { return cl.Get(ctx, key, &kubemootv1alpha1.RAGSource{}) == nil }
+	return &crewResumeFixture{t: t, cl: cl, coord: coord,
+		r:    &AgentReconciler{Client: cl, Scheme: scheme, ConfigCache: configWithDefault(testNomicEmbed)},
+		crew: &kubemootv1alpha1.Crew{ObjectMeta: metav1.ObjectMeta{Name: unstartableCrew, Namespace: unstartableCrewNS}},
+		key:  types.NamespacedName{Namespace: unstartableCrewNS, Name: resumeRAGSourceName(unstartableCrew)}}
+}
 
-	r.syncCrewResumes(ctx, coord)
-	if exists() {
+func (f *crewResumeFixture) sync() { f.r.syncCrewResumes(context.Background(), f.coord) }
+
+func (f *crewResumeFixture) exists() bool {
+	return f.cl.Get(context.Background(), f.key, &kubemootv1alpha1.RAGSource{}) == nil
+}
+
+func TestACrewCreatedAfterItsCoordinatorGetsAResumeIndex(t *testing.T) {
+	f := newCrewResumeFixture(t)
+	f.sync()
+	if f.exists() {
 		t.Fatal("a crew with no Crew resource got a resume index")
 	}
-
 	// The Crew appears: the Agent controller's watch passes the event and enqueues the namespace's Agents, the
 	// coordinator among them.
-	if err := cl.Create(ctx, crew); err != nil {
+	if err := f.cl.Create(context.Background(), f.crew); err != nil {
 		t.Fatal(err)
 	}
-	if !crewAgentWiringChanged().Create(event.CreateEvent{Object: crew}) {
-		t.Error("the creation of a Crew does not reach the Agent controller")
+	if !crewAgentWiringChanged().Create(event.CreateEvent{Object: f.crew}) || !enqueuesAgent(t, f.cl, f.crew, f.coord.Name) {
+		t.Error("the creation of a Crew does not reach the coordinator of its namespace")
 	}
-	if !enqueuesAgent(t, cl, crew, coord.Name) {
-		t.Error("the creation of a Crew does not enqueue the coordinator of its namespace")
-	}
-	r.syncCrewResumes(ctx, coord)
-	if !exists() {
+	f.sync()
+	if !f.exists() {
 		t.Fatal("the Crew now exists but the crew got no resume index")
 	}
+}
 
-	// The Crew goes: the same path removes the index.
-	if err := cl.Delete(ctx, crew); err != nil {
+func TestACrewThatIsDeletedLosesItsResumeIndex(t *testing.T) {
+	f := newCrewResumeFixture(t)
+	ctx := context.Background()
+	if err := f.cl.Create(ctx, f.crew); err != nil {
 		t.Fatal(err)
 	}
-	if !crewAgentWiringChanged().Delete(event.DeleteEvent{Object: crew}) || !enqueuesAgent(t, cl, crew, coord.Name) {
+	f.sync()
+	made := &kubemootv1alpha1.RAGSource{}
+	if err := f.cl.Get(ctx, f.key, made); err != nil || !metav1.IsControlledBy(made, f.coord) {
+		t.Fatalf("the resume RAGSource must exist and be controlled by its coordinator: %v %+v", err, made.OwnerReferences)
+	}
+	if err := f.cl.Delete(ctx, f.crew); err != nil {
+		t.Fatal(err)
+	}
+	if !crewAgentWiringChanged().Delete(event.DeleteEvent{Object: f.crew}) || !enqueuesAgent(t, f.cl, f.crew, f.coord.Name) {
 		t.Error("the deletion of a Crew does not reach the coordinator")
 	}
-	// The index belongs to the coordinator by owner reference, as the controller makes it.
-	made := &kubemootv1alpha1.RAGSource{}
-	_ = cl.Get(ctx, key, made)
-	if !metav1.IsControlledBy(made, coord) {
-		t.Fatalf("the resume RAGSource is not controlled by its coordinator: %+v", made.OwnerReferences)
-	}
-	r.syncCrewResumes(ctx, coord)
-	if exists() {
+	f.sync()
+	if f.exists() {
 		t.Error("the Crew is gone but its resume index remains")
 	}
 }

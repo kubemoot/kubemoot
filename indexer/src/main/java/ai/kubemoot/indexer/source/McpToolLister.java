@@ -130,30 +130,47 @@ public class McpToolLister {
         String cursor = null;
         int pages = 0;
         do {
-            if (++pages > maxPages) {
-                throw new ListingLimitException("The MCP server at " + redact(baseUrl) + " listed more than " + maxPages
-                    + " pages of tools and has not finished: it never ends its listing, so nothing is indexed");
-            }
-            if (Instant.now().isAfter(deadline)) {
-                throw new ListingLimitException("The MCP server at " + redact(baseUrl) + " took longer than " + maxListingTime.toSeconds()
-                    + " seconds to list its tools, so nothing is indexed");
-            }
-            // One page at a time: listTools() with no cursor follows every cursor itself, which is the loop this method bounds.
+            checkTime(++pages, deadline, baseUrl);
+            // One page at a time: listTools() with no cursor follows every cursor itself, which is the loop this bounds.
             McpSchema.ListToolsResult page = client.listTools(cursor);
             for (McpSchema.Tool tool : page.tools()) {
                 tools.add(new Tool(tool.name(), tool.description() == null ? "" : tool.description(), schemaOf(tool)));
             }
-            if (tools.size() > maxTools) {
-                throw new ListingLimitException("The MCP server at " + redact(baseUrl) + " listed more than " + maxTools
-                    + " tools: that is not a tool server's description of itself, so nothing is indexed");
-            }
-            cursor = page.nextCursor();
-            if (cursor != null && !cursor.isBlank() && !cursors.add(cursor)) {
-                throw new ListingLimitException("The MCP server at " + redact(baseUrl) + " returned the page cursor '" + cursor
-                    + "' twice: its listing loops, so nothing is indexed");
-            }
-        } while (cursor != null && !cursor.isBlank());
+            checkSize(tools.size(), baseUrl);
+            cursor = nextCursor(page, cursors, baseUrl);
+        } while (cursor != null);
         return tools;
+    }
+
+    /** The next page's cursor, or null at the end; a cursor seen before is a listing that loops. */
+    private String nextCursor(McpSchema.ListToolsResult page, Set<String> seen, String baseUrl) {
+        String cursor = page.nextCursor();
+        if (cursor == null || cursor.isBlank()) {
+            return null;
+        }
+        if (!seen.add(cursor)) {
+            throw new ListingLimitException("The MCP server at " + redact(baseUrl) + " returned the page cursor '" + cursor
+                + "' twice: its listing loops, so nothing is indexed");
+        }
+        return cursor;
+    }
+
+    private void checkTime(int page, Instant deadline, String baseUrl) {
+        if (page > maxPages) {
+            throw new ListingLimitException("The MCP server at " + redact(baseUrl) + " listed more than " + maxPages
+                + " pages of tools and has not finished: it never ends its listing, so nothing is indexed");
+        }
+        if (Instant.now().isAfter(deadline)) {
+            throw new ListingLimitException("The MCP server at " + redact(baseUrl) + " took longer than " + maxListingTime.toSeconds()
+                + " seconds to list its tools, so nothing is indexed");
+        }
+    }
+
+    private void checkSize(int tools, String baseUrl) {
+        if (tools > maxTools) {
+            throw new ListingLimitException("The MCP server at " + redact(baseUrl) + " listed more than " + maxTools
+                + " tools: that is not a tool server's description of itself, so nothing is indexed");
+        }
     }
 
     /** A listing that does not finish within the limits. */

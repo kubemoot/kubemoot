@@ -150,28 +150,41 @@ func TestAPersonMadeRAGSourceUnderTheToolIndexNameIsNotRemoved(t *testing.T) {
 
 // The credential the server's registry names for the gateway is the one the tool index uses: the Secret and the header
 // are on the source, and the indexer Job takes both keys from the Secret without needing both to exist.
-func TestTheToolIndexUsesTheCredentialTheServerAsksFor(t *testing.T) {
+const (
+	toolAuthSecret = "fetch-auth"
+	toolAuthHeader = "X-Tool-Key"
+)
+
+func authedToolIndex(t *testing.T) *kubemootv1alpha1.RAGSource {
+	t.Helper()
 	srv := registryServer("fetch", "tools", kubemootv1alpha1.TransportHTTP, 0)
-	srv.Spec.Registry.AuthSecretRef = "fetch-auth"
-	srv.Spec.Registry.AuthHeader = "X-Tool-Key"
+	srv.Spec.Registry.AuthSecretRef = toolAuthSecret
+	srv.Spec.Registry.AuthHeader = toolAuthHeader
 	rs := buildMCPServerToolIndexRAGSource(srv, FallbackEmbeddingModel)
-	if got := rs.Spec.Source.MCPServer; got.AuthSecretRef != "fetch-auth" || got.AuthHeader != "X-Tool-Key" {
+	if got := rs.Spec.Source.MCPServer; got.AuthSecretRef != toolAuthSecret || got.AuthHeader != toolAuthHeader {
 		t.Fatalf("source = %+v", got)
 	}
+	return rs
+}
+
+func TestTheToolIndexUsesTheCredentialTheServerAsksFor(t *testing.T) {
 	env := map[string]corev1.EnvVar{}
-	for _, e := range buildSourceTypeEnv(rs) {
+	for _, e := range buildSourceTypeEnv(authedToolIndex(t)) {
 		env[e.Name] = e
 	}
 	for name, key := range map[string]string{"KUBEMOOT_MCP_SERVER_BEARER_TOKEN": "bearer-token", "KUBEMOOT_MCP_SERVER_API_KEY": "api-key"} {
 		ref := env[name].ValueFrom
-		if ref == nil || ref.SecretKeyRef.Name != "fetch-auth" || ref.SecretKeyRef.Key != key || ref.SecretKeyRef.Optional == nil || !*ref.SecretKeyRef.Optional {
-			t.Errorf("%s = %+v, want the optional key %s of fetch-auth", name, env[name], key)
+		if ref == nil || ref.SecretKeyRef.Name != toolAuthSecret || ref.SecretKeyRef.Key != key || ref.SecretKeyRef.Optional == nil || !*ref.SecretKeyRef.Optional {
+			t.Errorf("%s = %+v, want the optional key %s of %s", name, env[name], key, toolAuthSecret)
 		}
 	}
-	if env["KUBEMOOT_MCP_SERVER_AUTH_HEADER"].Value != "X-Tool-Key" {
+	if env["KUBEMOOT_MCP_SERVER_AUTH_HEADER"].Value != toolAuthHeader {
 		t.Errorf("auth header = %q", env["KUBEMOOT_MCP_SERVER_AUTH_HEADER"].Value)
 	}
-	srv.Spec.Registry.AuthSecretRef = ""
+}
+
+func TestAServerWithNoCredentialIsGivenNone(t *testing.T) {
+	srv := registryServer("fetch", "tools", kubemootv1alpha1.TransportHTTP, 0)
 	for _, e := range buildSourceTypeEnv(buildMCPServerToolIndexRAGSource(srv, FallbackEmbeddingModel)) {
 		if strings.Contains(e.Name, "BEARER") || strings.Contains(e.Name, "API_KEY") {
 			t.Errorf("a server with no credential was given %s", e.Name)
@@ -204,7 +217,7 @@ func TestAnInvalidGeneratedRAGSourceTellsTheOwnerToApplyTheCRDs(t *testing.T) {
 		MCPRegistry: &kubemootv1alpha1.RAGMCPRegistrySource{URL: "http://fetch.tools:3000"}}
 	rec := events.NewFakeRecorder(4)
 	for name, fail := range map[string]error{
-		"invalid": apierrors.NewInvalid(schema.GroupKind{Group: "kubemoot.ai", Kind: "RAGSource"}, old.Name,
+		testInvalid: apierrors.NewInvalid(schema.GroupKind{Group: "kubemoot.ai", Kind: "RAGSource"}, old.Name,
 			field.ErrorList{field.NotSupported(field.NewPath("spec", "source", "type"), "mcp-server", []string{"mcp-registry"})}),
 		"unavailable": apierrors.NewServiceUnavailable("down"),
 	} {
@@ -223,7 +236,7 @@ func TestAnInvalidGeneratedRAGSourceTellsTheOwnerToApplyTheCRDs(t *testing.T) {
 				t.Errorf("%s: event %q", name, ev)
 			}
 		default:
-			if name == "invalid" {
+			if name == testInvalid {
 				t.Error("an invalid RAGSource was not reported on the owner")
 			}
 		}
