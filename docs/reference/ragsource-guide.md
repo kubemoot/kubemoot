@@ -279,7 +279,11 @@ server is not running its limit of builds, where it answers too slowly and a pro
 EmbeddingModel's `Fingerprinted` condition says `WaitingForSlot` until a build ends. A probe that cannot finish
 (the server does not answer, the store cannot be read) says nothing about the model: it is not a change, so a
 finished build is not discarded and no new measurement is asked for; the build waits and the probe is made again.
-Only a probe that is answered and differs is a change.
+Only a probe that is answered and differs is a change. The probe after a build takes a slot too, so a finished build
+waits to be confirmed while the server is running its limit of builds: its vectors stay written and the index
+readers use stays the old one until it is confirmed, the probe is tried again every ten seconds, and builds already
+queued start only when a slot is free, so the wait ends as soon as one build finishes. Every build is bounded (the
+six-hour `activeDeadlineSeconds`), so the wait is too.
 
 An EmbeddingModel with no store to keep its fingerprint in has an identity and no fingerprint
 (`Fingerprinted` is `False`, reason `NoVectorStore`); its indexes are then guarded by the identity alone.
@@ -422,8 +426,14 @@ The docling-serve image (`quay.io/docling-project/docling-serve-cpu`) is managed
   `tools/list` (`source.mcpServer.url`, `transport` `streamable-http` or `sse`, optional `name`). A tool server is not
   a registry and has no catalog API, so the operator's tool index for an MCPServer uses this type: `sse` through the
   stdio bridge, `streamable-http` for an HTTP server, on the port the server's Service exposes. Each tool becomes one
-  document with the same text and metadata a registry source gives it. An address that does not speak MCP fails the
-  build with a reason; it never indexes nothing.
+  document with the same text and metadata a registry source gives it. The tools are listed once per run, sorted by name,
+  and the listing is bounded: at most 50 pages and 2000 tools in two minutes, and a repeated page cursor ends it. A
+  server that does not finish describing its tools, or an address that does not speak MCP, fails the build with a
+  reason; it never indexes a partial list or nothing. A server that asks for a credential is read with the one its
+  `spec.registry.authSecretRef` names (`source.mcpServer.authSecretRef` and `authHeader`: a `bearer-token` key is sent as
+  `Authorization: Bearer`, an `api-key` key in the header, the bearer token first). Credentials in the URL are never
+  written to a status or an event. `mcp-registry` remains the source of an MCPGateway's tool index, which reads external
+  registries and is unchanged.
 - **MCP Registry** (`type: mcp-registry`): For indexing MCP tool descriptions
 - **NATS KV** (`type: nats-kv`): For a key of a NATS KV bucket, which the operator uses for a crew's agent resumes
 
@@ -814,8 +824,10 @@ Common causes:
   removed, with its Job and pod, on the coordinator's next reconcile.
 - An indexing pod never starts (a Secret it mounts that does not exist, an image that cannot be pulled, no node that
   fits): a pod that cannot start never fails, so the operator reads the pod's own state. A Pending pod older than two
-  minutes that cannot be scheduled, whose container cannot be made or whose image cannot be pulled, or that mounts a
-  Secret or ConfigMap that does not exist, is a failed build: the Job is deleted, the reason is on the RAGSource, and
+  minutes whose container cannot be made or whose image cannot be pulled, or that mounts a Secret or ConfigMap that does
+  not exist, is a failed build, since waiting does not clear those. A pod that cannot be scheduled is the normal state
+  while an autoscaler (cluster-autoscaler, Karpenter) adds a node, so it is a failed build only after it has had no node
+  that fits for thirty minutes, measured from when it became unschedulable: the Job is deleted, the reason is on the RAGSource, and
   the next attempt waits out the backoff below. Every indexing Job also carries `activeDeadlineSeconds` (six hours) as a
   safety net for a Job that runs and makes no progress.
 - The indexing job keeps failing: the RAGSource is `Error`, and its message and `status.indexFailures` say why (the

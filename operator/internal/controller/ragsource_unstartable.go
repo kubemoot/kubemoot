@@ -38,11 +38,21 @@ import (
 // own state, and a pod that cannot start is a failed build with that reason, which enters the backoff;
 // its Job is deleted so a later attempt makes a new one.
 const (
-	// unstartableGrace is how old a Pending pod must be before what it waits for counts as missing. The
+	// unstartableGrace is how old a Pending pod must be before what it waits for counts as missing: an image
+	// that cannot be pulled, a container that cannot be made, a Secret or ConfigMap that is not there. These do
+	// not clear by waiting for a node. The
 	// kubelet retries a mount and an image pull itself, and a Secret the operator is minting appears
 	// within moments; the state decides, and the grace only keeps the first seconds of a start from
 	// reading as a failure.
 	unstartableGrace = 2 * time.Minute
+
+	// unschedulableGrace is how long a pod must have been unschedulable before it counts as a failed build.
+	// Unschedulable is the normal state while an autoscaler (cluster-autoscaler, Karpenter) adds a node,
+	// which takes minutes, and a pod that is deleted and recreated every two minutes would restart that wait
+	// and could keep the autoscaler from ever finishing. Thirty minutes outlasts any node coming up, and a Job
+	// that no node will ever fit (a request larger than any node) still enters the backoff, which then spaces
+	// the attempts. It is measured from when the pod became unschedulable, not from when it was made.
+	unschedulableGrace = 30 * time.Minute
 
 	// indexJobDeadline is the safety net for a Job that is active but makes no progress. It is never
 	// what ends a pod that cannot start (the pod's state does); a Job past it fails with its reason.
@@ -79,13 +89,14 @@ func (r *RAGSourceReconciler) unstartableReason(ctx context.Context, rs *kubemoo
 // no node fits, a container that cannot be made, an image that cannot be pulled, a Secret or ConfigMap
 // the pod mounts that does not exist.
 func (r *RAGSourceReconciler) podCannotStart(ctx context.Context, pod *corev1.Pod, now time.Time) string {
-	if pod.Status.Phase != corev1.PodPending || now.Sub(pod.CreationTimestamp.Time) < unstartableGrace {
+	if pod.Status.Phase != corev1.PodPending {
 		return ""
 	}
-	for _, c := range pod.Status.Conditions {
-		if c.Type == corev1.PodScheduled && c.Status == corev1.ConditionFalse && c.Reason == corev1.PodReasonUnschedulable {
-			return "the pod cannot be scheduled: " + c.Message
-		}
+	if why := unschedulableFor(pod, now); why != "" {
+		return why
+	}
+	if now.Sub(pod.CreationTimestamp.Time) < unstartableGrace {
+		return ""
 	}
 	statuses := append(append([]corev1.ContainerStatus{}, pod.Status.InitContainerStatuses...), pod.Status.ContainerStatuses...)
 	for _, cs := range statuses {
@@ -94,6 +105,24 @@ func (r *RAGSourceReconciler) podCannotStart(ctx context.Context, pod *corev1.Po
 		}
 	}
 	return r.missingMount(ctx, pod)
+}
+
+// unschedulableFor says that a pod has had no node that fits for longer than unschedulableGrace. A pod that
+// is unschedulable for a shorter time is waiting for a node, which an autoscaler may be adding, and is left alone.
+func unschedulableFor(pod *corev1.Pod, now time.Time) string {
+	for _, c := range pod.Status.Conditions {
+		if c.Type != corev1.PodScheduled || c.Status != corev1.ConditionFalse || c.Reason != corev1.PodReasonUnschedulable {
+			continue
+		}
+		since := c.LastTransitionTime.Time
+		if since.IsZero() {
+			since = pod.CreationTimestamp.Time
+		}
+		if now.Sub(since) >= unschedulableGrace {
+			return fmt.Sprintf("the pod has had no node that fits for %s: %s", now.Sub(since).Round(time.Minute), c.Message)
+		}
+	}
+	return ""
 }
 
 // missingMount names a Secret or ConfigMap the pod needs and does not find. The pod waits in

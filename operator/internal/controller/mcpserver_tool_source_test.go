@@ -18,13 +18,20 @@ package controller
 
 import (
 	"context"
+	"strings"
 	"testing"
 
+	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/apimachinery/pkg/util/validation/field"
+	"k8s.io/client-go/tools/events"
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
 )
@@ -138,5 +145,87 @@ func TestAPersonMadeRAGSourceUnderTheToolIndexNameIsNotRemoved(t *testing.T) {
 
 	if !toolIndexExists(cl, srv) {
 		t.Error("a RAGSource a person made was removed")
+	}
+}
+
+// The credential the server's registry names for the gateway is the one the tool index uses: the Secret and the header
+// are on the source, and the indexer Job takes both keys from the Secret without needing both to exist.
+func TestTheToolIndexUsesTheCredentialTheServerAsksFor(t *testing.T) {
+	srv := registryServer("fetch", "tools", kubemootv1alpha1.TransportHTTP, 0)
+	srv.Spec.Registry.AuthSecretRef = "fetch-auth"
+	srv.Spec.Registry.AuthHeader = "X-Tool-Key"
+	rs := buildMCPServerToolIndexRAGSource(srv, FallbackEmbeddingModel)
+	if got := rs.Spec.Source.MCPServer; got.AuthSecretRef != "fetch-auth" || got.AuthHeader != "X-Tool-Key" {
+		t.Fatalf("source = %+v", got)
+	}
+	env := map[string]corev1.EnvVar{}
+	for _, e := range buildSourceTypeEnv(rs) {
+		env[e.Name] = e
+	}
+	for name, key := range map[string]string{"KUBEMOOT_MCP_SERVER_BEARER_TOKEN": "bearer-token", "KUBEMOOT_MCP_SERVER_API_KEY": "api-key"} {
+		ref := env[name].ValueFrom
+		if ref == nil || ref.SecretKeyRef.Name != "fetch-auth" || ref.SecretKeyRef.Key != key || ref.SecretKeyRef.Optional == nil || !*ref.SecretKeyRef.Optional {
+			t.Errorf("%s = %+v, want the optional key %s of fetch-auth", name, env[name], key)
+		}
+	}
+	if env["KUBEMOOT_MCP_SERVER_AUTH_HEADER"].Value != "X-Tool-Key" {
+		t.Errorf("auth header = %q", env["KUBEMOOT_MCP_SERVER_AUTH_HEADER"].Value)
+	}
+	srv.Spec.Registry.AuthSecretRef = ""
+	for _, e := range buildSourceTypeEnv(buildMCPServerToolIndexRAGSource(srv, FallbackEmbeddingModel)) {
+		if strings.Contains(e.Name, "BEARER") || strings.Contains(e.Name, "API_KEY") {
+			t.Errorf("a server with no credential was given %s", e.Name)
+		}
+	}
+}
+
+// Only a RAGSource the owner controls is deleted; the labels alone, which a person can copy, are not enough.
+func TestAGeneratedLookingRAGSourceTheOwnerDoesNotControlIsNotDeleted(t *testing.T) {
+	srv := registryServer("fetch", "tools", kubemootv1alpha1.TransportHTTP, 0)
+	srv.Spec.Registry = nil
+	copied := buildMCPServerToolIndexRAGSource(registryServer("fetch", "tools", kubemootv1alpha1.TransportHTTP, 0), FallbackEmbeddingModel)
+	cl := fake.NewClientBuilder().WithScheme(gatewayScheme(t)).WithObjects(copied).Build() // the labels, no controller reference
+	r := &MCPServerReconciler{Client: cl, Scheme: gatewayScheme(t), ConfigCache: configWithDefault(FallbackEmbeddingModel)}
+
+	r.retireStaleToolIndex(context.Background(), srv)
+
+	if !toolIndexExists(cl, srv) {
+		t.Error("a RAGSource that only carries the generated labels was deleted")
+	}
+}
+
+// A generated RAGSource the API server refuses as invalid (an old CRD after a helm upgrade) is reported on the owner with
+// what to do; other errors are not that.
+func TestAnInvalidGeneratedRAGSourceTellsTheOwnerToApplyTheCRDs(t *testing.T) {
+	srv := registryServer("fetch", "tools", kubemootv1alpha1.TransportHTTP, 0)
+	old := buildMCPServerToolIndexRAGSource(srv, FallbackEmbeddingModel)
+	old.OwnerReferences = []metav1.OwnerReference{*metav1.NewControllerRef(srv, kubemootv1alpha1.GroupVersion.WithKind("MCPServer"))}
+	old.Spec.Source = kubemootv1alpha1.SourceConfig{Type: kubemootv1alpha1.RAGSourceTypeMCPRegistry,
+		MCPRegistry: &kubemootv1alpha1.RAGMCPRegistrySource{URL: "http://fetch.tools:3000"}}
+	rec := events.NewFakeRecorder(4)
+	for name, fail := range map[string]error{
+		"invalid": apierrors.NewInvalid(schema.GroupKind{Group: "kubemoot.ai", Kind: "RAGSource"}, old.Name,
+			field.ErrorList{field.NotSupported(field.NewPath("spec", "source", "type"), "mcp-server", []string{"mcp-registry"})}),
+		"unavailable": apierrors.NewServiceUnavailable("down"),
+	} {
+		cl := fake.NewClientBuilder().WithScheme(gatewayScheme(t)).WithObjects(old.DeepCopy()).WithInterceptorFuncs(interceptor.Funcs{
+			Patch: func(context.Context, client.WithWatch, client.Object, client.Patch, ...client.PatchOption) error {
+				return fail
+			},
+		}).Build()
+		r := &MCPServerReconciler{Client: cl, Scheme: gatewayScheme(t), ConfigCache: configWithDefault(FallbackEmbeddingModel), Recorder: rec}
+		if err := r.ensureToolIndexed(context.Background(), srv); err == nil {
+			t.Fatalf("%s: the refusal must still be an error to retry", name)
+		}
+		select {
+		case ev := <-rec.Events:
+			if name == "unavailable" || !strings.Contains(ev, reasonRAGSourceRejected) || !strings.Contains(ev, "kubectl apply") {
+				t.Errorf("%s: event %q", name, ev)
+			}
+		default:
+			if name == "invalid" {
+				t.Error("an invalid RAGSource was not reported on the owner")
+			}
+		}
 	}
 }

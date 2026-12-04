@@ -1071,15 +1071,7 @@ func (r *MCPServerReconciler) retireStaleToolIndex(ctx context.Context, mcpServe
 	if err := r.Get(ctx, types.NamespacedName{Name: mcpServerToolIndexName(mcpServer), Namespace: mcpServer.Namespace}, rs); err != nil {
 		return
 	}
-	if !isGeneratedRAGSource(mcpServer, rs) || !rs.DeletionTimestamp.IsZero() {
-		return
-	}
-	policy := metav1.DeletePropagationBackground
-	if err := r.Delete(ctx, rs, &client.DeleteOptions{PropagationPolicy: &policy}); err != nil && !errors.IsNotFound(err) {
-		logf.FromContext(ctx).Error(err, "Failed to remove the stale tool index", "mcpServer", mcpServer.Name, "ragSource", rs.Name)
-		return
-	}
-	logf.FromContext(ctx).Info("Removed the tool index of a server that no longer has one", "mcpServer", mcpServer.Name, "ragSource", rs.Name)
+	deleteGeneratedRAGSource(ctx, r.Client, mcpServer, rs)
 }
 
 // mcpServerToolIndexName is the name of the RAGSource the operator generates for the server's
@@ -1150,6 +1142,10 @@ func (r *MCPServerReconciler) ensureToolIndexed(ctx context.Context, mcpServer *
 // buildMCPServerToolIndexRAGSource is the RAGSource that indexes an MCPServer's tools, as the
 // operator wants it now: the one description both its creation and every later reconcile use.
 func buildMCPServerToolIndexRAGSource(mcpServer *kubemootv1alpha1.MCPServer, embeddingModel string) *kubemootv1alpha1.RAGSource {
+	var authSecret, authHeader string
+	if mcpServer.Spec.Registry != nil {
+		authSecret, authHeader = mcpServer.Spec.Registry.AuthSecretRef, mcpServer.Spec.Registry.AuthHeader
+	}
 	return &kubemootv1alpha1.RAGSource{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      mcpServerToolIndexName(mcpServer),
@@ -1164,9 +1160,11 @@ func buildMCPServerToolIndexRAGSource(mcpServer *kubemootv1alpha1.MCPServer, emb
 			Source: kubemootv1alpha1.SourceConfig{
 				Type: kubemootv1alpha1.RAGSourceTypeMCPServer,
 				MCPServer: &kubemootv1alpha1.RAGMCPServerSource{
-					URL:       toolIndexEndpoint(mcpServer),
-					Transport: toolIndexTransport(mcpServer),
-					Name:      mcpServer.Name,
+					URL:           toolIndexEndpoint(mcpServer),
+					Transport:     toolIndexTransport(mcpServer),
+					Name:          mcpServer.Name,
+					AuthSecretRef: authSecret,
+					AuthHeader:    authHeader,
 				},
 			},
 			EmbeddingModelRef: embeddingModel,

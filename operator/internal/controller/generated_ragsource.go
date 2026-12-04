@@ -21,6 +21,7 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/equality"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/tools/events"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -44,6 +45,9 @@ const (
 	componentMCPToolIndex = "mcp-tool-index" // the tool index of an MCPGateway
 	componentResumeRAG    = "resume-rag"     // the resume index of a crew
 )
+
+// reasonRAGSourceRejected is the event reason on an owner whose generated RAGSource the API server refused.
+const reasonRAGSourceRejected = "RAGSourceRejected"
 
 // reasonRAGSourceNotGenerated is the event reason on an owner whose same-named RAGSource is not its own.
 const reasonRAGSourceNotGenerated = "RAGSourceNotGenerated"
@@ -89,7 +93,37 @@ func patchGeneratedRAGSource(ctx context.Context, c client.Client, rec events.Ev
 	if equality.Semantic.DeepEqual(before.Spec, rs.Spec) {
 		return false, nil
 	}
-	return true, c.Patch(ctx, rs, client.MergeFrom(before))
+	err := c.Patch(ctx, rs, client.MergeFrom(before))
+	reportRejected(rec, owner, rs, err)
+	return true, err
+}
+
+// reportRejected puts a Warning on the owner when the API server refuses a generated RAGSource as invalid.
+// After an upgrade that is a CRD the cluster has not updated: the chart's crds/ directory is installed
+// once and a plain helm upgrade leaves it as it was, so a new source type or field is refused until the
+// CRDs are applied. The error is returned and retried; the event says what to do.
+func reportRejected(rec events.EventRecorder, owner client.Object, rs *kubemootv1alpha1.RAGSource, err error) {
+	if err == nil || rec == nil || !apierrors.IsInvalid(err) {
+		return
+	}
+	rec.Eventf(owner, rs, corev1.EventTypeWarning, reasonRAGSourceRejected, "Reconcile",
+		"the API server refused the generated RAGSource %s: %v; after an upgrade, apply the CRDs of the chart (helm show crds | kubectl apply --server-side --force-conflicts -f -), which helm upgrade does not update", rs.Name, err)
+}
+
+// deleteGeneratedRAGSource deletes a RAGSource the owner generated, with its Jobs and pods (they belong to
+// it by owner reference). Only an object the owner controls is deleted: the labels alone are not enough,
+// because a person can copy them. It reports whether it deleted one.
+func deleteGeneratedRAGSource(ctx context.Context, c client.Client, owner client.Object, rs *kubemootv1alpha1.RAGSource) bool {
+	if !metav1.IsControlledBy(rs, owner) || !rs.DeletionTimestamp.IsZero() {
+		return false
+	}
+	policy := metav1.DeletePropagationBackground
+	if err := c.Delete(ctx, rs, &client.DeleteOptions{PropagationPolicy: &policy}); err != nil && !apierrors.IsNotFound(err) {
+		logf.FromContext(ctx).Error(err, "Failed to remove a generated RAGSource", "ragSource", rs.Name, "owner", owner.GetName())
+		return false
+	}
+	logf.FromContext(ctx).Info("Removed a generated RAGSource its owner no longer wants", "ragSource", rs.Name, "owner", owner.GetName())
+	return true
 }
 
 // applyEmbeddingModel is the generator's embedding model: the name of the installation's
@@ -125,6 +159,7 @@ func applyMCPServerSource(spec *kubemootv1alpha1.RAGSourceSpec, want *kubemootv1
 	}
 	got := spec.Source.MCPServer
 	got.URL, got.Transport, got.Name = want.URL, want.Transport, want.Name
+	got.AuthSecretRef, got.AuthHeader = want.AuthSecretRef, want.AuthHeader
 }
 
 // applyNatsKVSource sets the NATS key-value source of a resume index: bucket, key and content hash.

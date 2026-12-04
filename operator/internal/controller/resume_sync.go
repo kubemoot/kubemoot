@@ -133,18 +133,11 @@ func (r *AgentReconciler) crewExists(ctx context.Context, namespace, crewName st
 // retireResumeRAGSource deletes the crew's resume RAGSource, and with it (by owner reference) its
 // indexer Job and pod, when the operator made it. A RAGSource of that name that a person made is left.
 func (r *AgentReconciler) retireResumeRAGSource(ctx context.Context, coordinator *kubemootv1alpha1.Agent, crewName string) {
-	log := logf.FromContext(ctx)
 	rs := &kubemootv1alpha1.RAGSource{}
-	err := r.Get(ctx, types.NamespacedName{Name: resumeRAGSourceName(crewName), Namespace: coordinator.Namespace}, rs)
-	if err != nil || !isGeneratedRAGSource(coordinator, rs) || !rs.DeletionTimestamp.IsZero() {
+	if err := r.Get(ctx, types.NamespacedName{Name: resumeRAGSourceName(crewName), Namespace: coordinator.Namespace}, rs); err != nil {
 		return
 	}
-	policy := metav1.DeletePropagationBackground
-	if err := r.Delete(ctx, rs, &client.DeleteOptions{PropagationPolicy: &policy}); err != nil && !apierrors.IsNotFound(err) {
-		log.Error(err, "Failed to remove the resume RAGSource of a crew with no Crew resource", "name", rs.Name)
-		return
-	}
-	log.Info("Removed the resume RAGSource of a crew with no Crew resource", "name", rs.Name, "crew", crewName)
+	deleteGeneratedRAGSource(ctx, r.Client, coordinator, rs)
 }
 
 // coordinatorScope is the coordinator's namespace and crew: the crew label, or

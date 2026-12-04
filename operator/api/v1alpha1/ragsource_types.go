@@ -169,6 +169,16 @@ type RAGMCPServerSource struct {
 	// Name is the server name its tools are filed under. The host of the URL when empty.
 	// +optional
 	Name string `json:"name,omitempty"`
+
+	// AuthSecretRef references a Secret with the credential the server asks for: a "bearer-token" key
+	// (sent as Authorization: Bearer) or an "api-key" key (sent in authHeader); a bearer token wins.
+	// It is the same Secret, and the same keys, an MCPServer's registry names for the gateway.
+	// +optional
+	AuthSecretRef string `json:"authSecretRef,omitempty"`
+
+	// AuthHeader names the header that carries the Secret's "api-key". X-API-Key when empty.
+	// +optional
+	AuthHeader string `json:"authHeader,omitempty"`
 }
 
 // RAGMCPRegistryFilter defines filters for MCP registry indexing in RAGSource
