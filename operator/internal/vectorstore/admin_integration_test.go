@@ -248,24 +248,12 @@ func assertRoleReadsFingerprint(t *testing.T, admin Login, tn Tenant) {
 	}
 }
 
-// springAIInitializeSchema is what Spring AI's PgVectorStore runs when initialize-schema is
-// on (the indexer's setting), in the order it runs it: the extensions, then the table and
-// the index of a collection, unqualified, so they land in the first schema of the search
-// path. The indexer's version of Spring AI is the source of the text.
-var springAIInitializeSchema = []string{
-	`CREATE EXTENSION IF NOT EXISTS vector`,
-	`CREATE EXTENSION IF NOT EXISTS hstore`,
-	`CREATE EXTENSION IF NOT EXISTS "uuid-ossp"`,
-	`CREATE TABLE IF NOT EXISTS data_docs (
-	id uuid DEFAULT uuid_generate_v4() PRIMARY KEY,
-	content text,
-	metadata json,
-	embedding vector(3)
-)`,
-	`CREATE INDEX IF NOT EXISTS spring_ai_vector_index ON data_docs USING HNSW (embedding vector_cosine_ops)`,
-}
-
-func TestTheRoleRunsSpringAIsInitializeSchemaAfterEnsure(t *testing.T) {
+// What the indexer's start-up statements need is not listed here: the indexer's own test
+// (indexer/.../PgVectorStoreStartupTest) boots its real Spring context as a role this Ensure
+// provisions (cmd/vectorstore-provision) and so runs whatever Spring AI issues. This test checks
+// what Ensure promises: the extensions exist, the schema is the role's, and the role holds nothing
+// more than that.
+func TestEnsureLeavesTheExtensionsAndAnUnprivilegedRoleThatOwnsItsSchema(t *testing.T) {
 	admin := adminLogin(t)
 	tn := uniqueTenant(t, "indexer")
 	t.Cleanup(func() { dropTenant(t, admin, tn) })
@@ -274,14 +262,15 @@ func TestTheRoleRunsSpringAIsInitializeSchemaAfterEnsure(t *testing.T) {
 		t.Fatal(err)
 	}
 	conn := connectAs(t, admin, tn.Role, tn.Password)
-	for _, stmt := range springAIInitializeSchema {
-		if _, err := conn.Exec(ctx, stmt); err != nil {
-			t.Fatalf("the namespace role cannot run Spring AI's initialize-schema statement %q: %v", stmt, err)
+	for _, ext := range Extensions {
+		var n int
+		if err := conn.QueryRow(ctx, "SELECT count(*) FROM pg_extension WHERE extname = $1", ext).Scan(&n); err != nil || n != 1 {
+			t.Errorf("extension %s is not installed (%v)", ext, err)
 		}
 	}
-	var schema string
-	if err := conn.QueryRow(ctx, "SELECT table_schema FROM information_schema.tables WHERE table_name = 'data_docs'").Scan(&schema); err != nil || schema != tn.Schema {
-		t.Fatalf("the collection table landed in %q (%v), want the role's schema %q", schema, err, tn.Schema)
+	var owner string
+	if err := conn.QueryRow(ctx, "SELECT schema_owner FROM information_schema.schemata WHERE schema_name = $1", tn.Schema).Scan(&owner); err != nil || owner != tn.Role {
+		t.Errorf("schema %s is owned by %q (%v), want the role %s", tn.Schema, owner, err, tn.Role)
 	}
 	assertRoleUnprivileged(t, conn)
 }
