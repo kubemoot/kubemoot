@@ -24,18 +24,20 @@ import (
 )
 
 const (
-	testNS           = "crew-a"
-	testOperator     = "kubemoot"
-	testAlpha        = "alpha"
-	testDNS          = "kube-system"
-	testScraperNS    = "obs"
-	testCIDR         = "203.0.113.0/24"
-	testModelsNS     = "models"
-	testMailName     = "mail"
-	testPilot        = "pilot"
-	testWildcard     = "*.example.org"
-	testSMTPHost     = "smtp.example.com"
-	testControlPlane = "10.0.0.0/24"
+	testNS            = "crew-a"
+	testOperator      = "kubemoot"
+	testAlpha         = "alpha"
+	testGithubServer  = "github"
+	testMailToolIndex = "mail-tools"
+	testDNS           = "kube-system"
+	testScraperNS     = "obs"
+	testCIDR          = "203.0.113.0/24"
+	testModelsNS      = "models"
+	testMailName      = "mail"
+	testPilot         = "pilot"
+	testWildcard      = "*.example.org"
+	testSMTPHost      = "smtp.example.com"
+	testControlPlane  = "10.0.0.0/24"
 )
 
 func testConfig() Config {
@@ -292,7 +294,7 @@ func TestMCPServerIngress(t *testing.T) {
 }
 
 func TestMCPServerIngressSharedServerAdmitsNamespacesThatHoldACrew(t *testing.T) {
-	server := MCPServer{PodName: "github", Namespace: testOperator, Port: 8080, CrewNamespaces: []string{"zeta", testAlpha}}
+	server := MCPServer{PodName: testGithubServer, Namespace: testOperator, Port: 8080, CrewNamespaces: []string{"zeta", testAlpha}}
 	p := asPolicy(t, MCPServerIngress(testConfig(), server)[0])
 	eq(t, "peer count", len(p.Spec.Ingress[0].From), 2)
 	gw := p.Spec.Ingress[0].From[0]
@@ -303,7 +305,7 @@ func TestMCPServerIngressSharedServerAdmitsNamespacesThatHoldACrew(t *testing.T)
 }
 
 func TestMCPServerIngressSharedServerWithNoCrewAdmitsOnlyTheOperator(t *testing.T) {
-	server := MCPServer{PodName: "github", Namespace: testOperator, Port: 8080}
+	server := MCPServer{PodName: testGithubServer, Namespace: testOperator, Port: 8080}
 	p := asPolicy(t, MCPServerIngress(testConfig(), server)[0])
 	from := p.Spec.Ingress[0].From
 	eq(t, "peer count", len(from), 1)
@@ -318,7 +320,7 @@ func TestMCPServerIngressIgnoresCrewNamespacesOutsideTheOperatorNamespace(t *tes
 }
 
 func TestMCPServerIngressAdmitsTheIndexerOfItsOwnToolIndexOnly(t *testing.T) {
-	server := MCPServer{PodName: testMailName, Namespace: testNS, Port: 3000, ToolIndex: "mail-tools"}
+	server := MCPServer{PodName: testMailName, Namespace: testNS, Port: 3000, ToolIndex: testMailToolIndex}
 	p := asPolicy(t, MCPServerIngress(testConfig(), server)[0])
 	from := p.Spec.Ingress[0].From
 	eq(t, "the gateway, the operator and the indexer", len(from), 3)
@@ -334,11 +336,11 @@ func TestMCPServerIngressAdmitsTheIndexerOfItsOwnToolIndexOnly(t *testing.T) {
 		labels map[string]string
 		want   bool
 	}{
-		"the indexer of the tool index":        {map[string]string{labelComponent: ComponentIndexer, LabelRAGSource: "mail-tools"}, true},
+		"the indexer of the tool index":        {map[string]string{labelComponent: ComponentIndexer, LabelRAGSource: testMailToolIndex}, true},
 		"the indexer of another RAGSource":     {map[string]string{labelComponent: ComponentIndexer, LabelRAGSource: "docs"}, false},
 		"an indexer with no RAGSource label":   {map[string]string{labelComponent: ComponentIndexer}, false},
-		"another pod carrying the same label":  {map[string]string{labelComponent: "query-service", LabelRAGSource: "mail-tools"}, false},
-		"the tool index's name as a substring": {map[string]string{labelComponent: ComponentIndexer, LabelRAGSource: "mail-tools-2"}, false},
+		"another pod carrying the same label":  {map[string]string{labelComponent: "query-service", LabelRAGSource: testMailToolIndex}, false},
+		"the tool index's name as a substring": {map[string]string{labelComponent: ComponentIndexer, LabelRAGSource: testMailToolIndex + "-2"}, false},
 	} {
 		if got := sel.Matches(k8slabels.Set(tc.labels)); got != tc.want {
 			t.Errorf("%s: matched = %v, want %v", name, got, tc.want)
@@ -353,7 +355,7 @@ func TestMCPServerIngressWithoutAToolIndexAdmitsNoIndexer(t *testing.T) {
 }
 
 func TestSharedMCPServerIngressAlsoAdmitsItsOwnIndexer(t *testing.T) {
-	server := MCPServer{PodName: "github", Namespace: testOperator, Port: 8080, ToolIndex: "github-tools", CrewNamespaces: []string{testAlpha}}
+	server := MCPServer{PodName: testGithubServer, Namespace: testOperator, Port: 8080, ToolIndex: "github-tools", CrewNamespaces: []string{testAlpha}}
 	from := asPolicy(t, MCPServerIngress(testConfig(), server)[0]).Spec.Ingress[0].From
 	eq(t, "crew gateways, the operator, the indexer", len(from), 3)
 	eq(t, "the indexer", from[2].PodSelector.MatchLabels, map[string]string{labelComponent: ComponentIndexer, LabelRAGSource: "github-tools"})
