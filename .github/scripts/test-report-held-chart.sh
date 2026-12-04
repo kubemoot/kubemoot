@@ -21,14 +21,20 @@ work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 mkdir -p "${work}/bin" "${work}/state"
 
-# Fake gh. `gh run list --workflow FILE --branch main --json status[,event] --jq EXPR` applies
-# EXPR with jq to state/FILE.json (the runs as gh returns them, newest first, an array of
-# {"status": ..., "event": ...}), or fails with the text of state/FILE.error. A call without
+# Fake gh. `gh run list --workflow FILE --branch main --json status[,event|,headSha] --jq EXPR`
+# applies EXPR with jq to state/FILE.json (the runs as gh returns them, newest first, an array of
+# {"status": ..., "event": ..., "headSha": ...}), or fails with the text of state/FILE.error. A call without
 # those arguments fails, and state/FILE.blank makes it print nothing and succeed.
 # `gh workflow run FILE --ref main -f force_release=true` appends FILE to state/dispatched, or
 # fails when state/dispatch.error exists.
 cat > "${work}/bin/gh" <<EOF2
 #!/usr/bin/env bash
+if [ "\$1 \$2 \$3" = "workflow run release-chart.yaml" ]; then
+  [ ! -f "${work}/state/chart.error" ] || { echo "HTTP 403" >&2; exit 1; }
+  case " \$* " in *" --ref main "*) ;; *) echo "fake gh: want --ref main" >&2; exit 2 ;; esac
+  echo "\$3" >> "${work}/state/chart_dispatched"
+  exit 0
+fi
 if [ "\$1 \$2" = "workflow run" ]; then
   [ ! -f "${work}/state/dispatch.error" ] || { echo "HTTP 403" >&2; exit 1; }
   case " \$* " in *" --ref main -f force_release=true "*) ;; *) echo "fake gh: want --ref main -f force_release=true" >&2; exit 2 ;; esac
@@ -45,9 +51,9 @@ while [ \$# -gt 0 ]; do
   esac
   shift
 done
-case "\$json" in status|status,event) ;; *) json="" ;; esac
+case "\$json" in status|status,event|status,headSha) ;; *) json="" ;; esac
 if [ -z "\$expr" ] || [ "\$branch" != main ] || [ -z "\$json" ]; then
-  echo "fake gh: want --branch main --json status[,event] --jq EXPR" >&2; exit 2
+  echo "fake gh: want --branch main --json status[,event|,headSha] --jq EXPR" >&2; exit 2
 fi
 if [ -f "${work}/state/\${file}.error" ]; then cat "${work}/state/\${file}.error" >&2; exit 1; fi
 [ ! -f "${work}/state/\${file}.blank" ] || exit 0
@@ -59,12 +65,24 @@ reset() { rm -rf "${work:?}"/state/* "${work}/held.txt"; clear_tags; }
 held_line() {
   echo "$1 0.1.0-rc.2: 3 commit(s) after abc123 touch its sources; build it: gh workflow run release-$1.yaml -f force_release=true" >> "${work}/held.txt"
 }
-# statuses COMPONENT [STATUS[:EVENT]...]: the runs of the component's release workflow, newest
-# first (EVENT defaults to push); no STATUS is a workflow that has never run.
+# statuses COMPONENT [STATUS[:EVENT[:COMMIT]]...]: the runs of the component's release workflow,
+# newest first (EVENT defaults to push; COMMIT is "head", the checked-out commit, the default,
+# "older" or "newer" than it, or "unknown" to this checkout); no STATUS is a workflow that has
+# never run.
 statuses() {
-  if [ $# -eq 1 ]; then echo '[]'; else
-    printf '%s\n' "${@:2}" | jq -R 'split(":") | {status: .[0], event: (.[1] // "push")}' | jq -s .
-  fi > "${work}/state/release-$1.yaml.json"
+  local spec status event commit sha out="["
+  if [ $# -eq 1 ]; then echo '[]' > "${work}/state/release-$1.yaml.json"; return; fi
+  for spec in "${@:2}"; do
+    IFS=: read -r status event commit <<<"$spec"
+    case "${commit:-head}" in
+      head) sha=$(git -C "${work}/clone" rev-parse HEAD) ;;
+      older) sha=$(git -C "${work}/clone" rev-parse HEAD~1) ;;
+      newer) sha="$newer_sha" ;;
+      unknown) sha="0123456789abcdef0123456789abcdef01234567" ;;
+    esac
+    out="${out}{\"status\":\"${status}\",\"event\":\"${event:-push}\",\"headSha\":\"${sha}\"},"
+  done
+  echo "${out%,}]" > "${work}/state/release-$1.yaml.json"
 }
 
 # The remote the script reads tags from: a bare repository and a clone of it, where the script
@@ -73,7 +91,10 @@ statuses() {
 git init -q --bare "${work}/origin.git"
 git init -q "${work}/clone"
 git -C "${work}/clone" remote add origin "${work}/origin.git"
+git -C "${work}/clone" -c user.name=t -c user.email=t@t commit -q --allow-empty -m older
 git -C "${work}/clone" -c user.name=t -c user.email=t@t commit -q --allow-empty -m init
+# A commit after HEAD that is not checked out: what a run for a newer push builds.
+newer_sha=$(git -C "${work}/clone" -c user.name=t -c user.email=t@t commit-tree -p HEAD -m newer "$(git -C "${work}/clone" rev-parse 'HEAD^{tree}')")
 tag() {
   local name="$1-v$2"
   [ "$1" != kubemoot-operator ] || name="v$2"
@@ -83,6 +104,7 @@ tag() {
 clear_tags() { git -C "${work}/clone" tag -l | xargs -r git -C "${work}/clone" tag -d >/dev/null; git -C "${work}/origin.git" tag -l | xargs -r git -C "${work}/origin.git" tag -d >/dev/null; }
 run() { (cd "${work}/clone" && PATH="${work}/bin:${PATH}" GH_REPO=o/r bash "$script" "${work}/held.txt" >"${work}/out" 2>&1) && echo 0 || echo $?; }
 dispatched() { cat "${work}/state/dispatched" 2>/dev/null || true; }
+chart_dispatched() { cat "${work}/state/chart_dispatched" 2>/dev/null || true; }
 
 reset
 held_line dashboard; statuses dashboard in_progress completed
@@ -146,6 +168,71 @@ statuses dashboard in_progress; statuses indexer completed:workflow_dispatch
 check "one stuck component among waiting ones fails the job" 1 "$(run)"
 check "only the stuck component is an error" 1 "$(grep -c '^::error' "${work}/out")"
 check "the waiting one is a notice" 1 "$(grep -c '^::notice' "${work}/out")"
+
+# ---- the build is dispatched only when none is queued or running for this commit or a newer one ----
+reset
+held_line dashboard; statuses dashboard in_progress:push:older completed
+check "a run of an older commit is not a wait: the release is dispatched" 0 "$(run)"
+check "and the dispatch is made" "release-dashboard.yaml" "$(dispatched)"
+
+reset
+held_line dashboard; statuses dashboard queued:push:newer completed
+check "a queued run of a newer commit is a wait" 0 "$(run)"
+check "and dispatches nothing" "" "$(dispatched)"
+
+reset
+held_line dashboard; statuses dashboard in_progress:push:head completed
+check "a running run of this commit is a wait" 0 "$(run)"
+check "and dispatches nothing" "" "$(dispatched)"
+
+reset
+held_line dashboard; statuses dashboard queued:workflow_dispatch:head completed
+check "a forced release already queued for this commit is not dispatched again" 0 "$(run)"
+check "no duplicate dispatch" "" "$(dispatched)"
+
+reset
+held_line dashboard; statuses dashboard in_progress:push:unknown completed
+check "a run of a commit this checkout does not know counts as newer: a wait" 0 "$(run)"
+check "and dispatches nothing" "" "$(dispatched)"
+
+# ---- the event flow: each finished release dispatches the chart, each chart run decides again ----
+# The release's last job runs dispatch-chart.sh (its own cases, the refused dispatch and the gate on
+# workflow_dispatch, are in test-dispatch-chart.sh); the chart run then reports what is still held. A
+# run with another component still missing holds and dispatches nothing new; with nothing held the
+# chart releases.
+chart_dispatch() { (PATH="${work}/bin:${PATH}" GH_REPO=o/r bash "${here}/dispatch-chart.sh" >"${work}/out" 2>&1) && echo 0 || echo $?; }
+
+reset
+held_line dashboard; statuses dashboard completed
+check "one component finishing: its last job dispatches the chart" 0 "$(chart_dispatch)"
+check "exactly once" "release-chart.yaml" "$(chart_dispatched)"
+: > "${work}/held.txt"
+check "and the chart run, with nothing held, releases (nothing to report)" 0 "$(run)"
+check "dispatching no build" "" "$(dispatched)"
+
+for order in "dashboard indexer" "indexer dashboard"; do
+  reset
+  first="${order% *}"; second="${order#* }"
+  statuses "$first" completed; statuses "$second" in_progress
+  check "two components, ${first} finishing first: its last job dispatches the chart" 0 "$(chart_dispatch)"
+  held_line "$second"
+  check "the chart run holds: ${second} is still running" 0 "$(run)"
+  check "and dispatches no build" "" "$(dispatched)"
+  check "the hold is a wait naming ${second}" 1 "$(grep -c "^::notice title=Operator chart waits for ${second}::" "${work}/out")"
+  statuses "$second" completed
+  check "${second} finishing: its last job dispatches the chart" 0 "$(chart_dispatch)"
+  : > "${work}/held.txt"
+  check "the chart run now releases: nothing is held" 0 "$(run)"
+  check "each finished release dispatched the chart once, two in all" "release-chart.yaml
+release-chart.yaml" "$(chart_dispatched)"
+done
+
+reset
+held_line indexer; statuses indexer completed:workflow_dispatch completed
+check "a failed component: no release is running, so the job is red" 1 "$(run)"
+check "naming the component and the recovery command" 1 "$(grep -c 'Recover: gh workflow run release-indexer.yaml -f force_release=true' "${work}/out")"
+check "and dispatching neither a build nor a chart" "" "$(dispatched)$(chart_dispatched)"
+
 
 reset
 held_line dashboard; echo 'HTTP 502: bad gateway' > "${work}/state/release-dashboard.yaml.error"

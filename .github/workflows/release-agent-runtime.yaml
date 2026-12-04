@@ -121,3 +121,13 @@ jobs:
             git tag -a "$TAG" -m "Release candidate Agent Runtime $TAG"
             git push origin "$TAG"
           fi
+
+  # A release started by workflow_dispatch (a forced release, which raises no workflow_run event) that
+  # succeeded on main dispatches the operator chart release (see dispatch-chart.yaml). A push-started
+  # release already starts it through workflow_run.
+  resume-chart:
+    needs: release
+    if: github.event_name == 'workflow_dispatch' && needs.release.result == 'success' && github.ref == 'refs/heads/main'
+    permissions:
+      actions: write
+    uses: ./.github/workflows/dispatch-chart.yaml
