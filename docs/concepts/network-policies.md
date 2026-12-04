@@ -43,13 +43,22 @@ operator wants, the operator reports an error and leaves it alone.
 | For | Objects | Why |
 |-----|---------|-----|
 | Each crew namespace (a namespace that holds at least one `Crew`; the operator labels it `kubemoot.ai/crew`) | `km-default-deny`, `km-crew-internal` | Every pod refuses ingress unless a policy admits it. The pods of the namespace, the operator, and the metrics scraper may reach every pod that is not a tool server or a tool gateway. |
-| Each MCPServer with a pod | `km-mcp-<name>-ingress` | Only the crew's gateway and the operator reach the server, on its port (the bridge port for a stdio server). A shared server in the operator namespace admits the gateway of every namespace that holds a `Crew`. |
+| Each MCPServer with a pod | `km-mcp-<name>-ingress` | Only the crew's gateway, the operator and the indexer of the server's own tool index reach the server, on the port its Service exposes (the bridge port for a stdio server). A shared server in the operator namespace admits the gateway of every namespace that holds a `Crew`. |
 | Each MCPGateway | the `<gateway>-admin` policy (created for every gateway, with the flag on or off) | The tool port admits the crew's namespace, the operator, and the metrics scraper when the chart names one, instead of every pod. The admin port stays operator only. |
 | Each MCPGateway that fronts an external MCPServer (`spec.externalEndpoint`) | `km-gateway-<name>-egress`, and on Cilium the same name with `-fqdn` | Outbound rules derived from the external servers, described in [A gateway's outbound traffic](#a-gateways-outbound-traffic). |
 | Each Moot (its door) | `km-moot-door-gateway-ingress`, and on Cilium `km-moot-door-gateway-entities` | Callers from outside the namespace reach the gateway on port 8080: the namespaces in `spec.door.network.allowedIngress`, the Gateway API proxy, and the API server's service proxy used by `kubectl ask`. kmctl reaches the gateway by a port-forward through the kubelet and needs no entry here. |
 | Each MCPServer or Agent with `spec.egress` | `km-mcp-<name>-egress` or `km-agent-<name>-egress`, and on Cilium the same name with `-fqdn` | Outbound rules, described below. |
 
 An MCPServer with `externalEndpoint` has no pod and gets no policy.
+
+**The tool index's indexer.** When an MCPServer's registry is on (`spec.registry`), the operator makes a RAGSource,
+`<server>-tools`, whose indexer Job reads the server's tools from its Service. That Job's pods run in the
+server's namespace with the labels `app.kubernetes.io/component: indexer` and `kubemoot.ai/ragsource: <server>-tools`,
+and the server's policy admits exactly those pods: the component and the RAGSource label together, in the policy's own
+namespace, never every indexer. The port is the one the Service exposes, the same one the tool index is given as the
+server's address. This holds for a server in a crew namespace and for a shared server in the operator namespace. An
+MCPGateway's tool index reads external registries (outbound traffic, which the indexer's Job is not limited in), so its
+indexer needs no ingress rule.
 
 Every namespace that holds at least one `Crew` gets the baseline, whichever way the `Crew`
 was created: from a crew chart, with `kubectl apply`, or by the operator chart (the
