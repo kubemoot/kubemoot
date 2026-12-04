@@ -84,6 +84,10 @@ const (
 	sqlDropRole  = "SELECT format('DROP ROLE IF EXISTS %I', $1::text)"
 	sqlSchema    = "SELECT format('CREATE SCHEMA IF NOT EXISTS %I AUTHORIZATION %I', $1::text, $2::text)"
 	sqlLock      = "SELECT pg_advisory_xact_lock(hashtext($1))"
+	// Extensions are database-wide, not per namespace: two namespaces provisioning at once
+	// would both run CREATE EXTENSION IF NOT EXISTS and one fail on pg_extension_name_index, so
+	// they take one constant lock around it.
+	extensionsLockKey = "kubemoot-extensions"
 	// The role gets its schema and the use of public (the vector type lives there), never the
 	// right to create in public, which every namespace's role would then share.
 	sqlNoPublicCreate = "REVOKE CREATE ON SCHEMA public FROM PUBLIC"
@@ -163,6 +167,9 @@ func dropRole(ctx context.Context, tx pgx.Tx, role string) error {
 // schema so two reconciles of one namespace cannot race on CREATE ROLE.
 func ensureTenant(ctx context.Context, tx pgx.Tx, t Tenant) error {
 	if _, err := tx.Exec(ctx, sqlLock, t.Schema); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, sqlLock, extensionsLockKey); err != nil {
 		return err
 	}
 	if err := ensureExtensions(ctx, tx); err != nil {
