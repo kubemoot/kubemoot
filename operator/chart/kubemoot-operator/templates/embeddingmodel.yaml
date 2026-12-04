@@ -1,0 +1,22 @@
+{{- /*
+The installation's default embedding model: an EmbeddingModel in the release namespace, which
+KubemootConfig defaults.embeddingModel names. The RAGSources the operator makes itself (tool
+indexes, crew resume indexes) run in every namespace and resolve the name to this model unless
+the namespace has one of its own. No serverRef: the operator binds it to a ready ModelServer
+whose catalog lists the model.
+*/ -}}
+{{- $m := .Values.kubemootConfig.defaultEmbeddingModel }}
+{{- if and .Values.kubemootConfig.create $m.create }}
+apiVersion: kubemoot.ai/v1alpha1
+kind: EmbeddingModel
+metadata:
+  name: {{ required "kubemootConfig.defaultEmbeddingModel.name is required" $m.name | quote }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "kubemoot-operator.labels" . | nindent 4 }}
+spec:
+  model: {{ required "kubemootConfig.defaultEmbeddingModel.model is required" $m.model | quote }}
+  {{- with $m.dimensions }}
+  dimensions: {{ . }}
+  {{- end }}
+{{- end }}

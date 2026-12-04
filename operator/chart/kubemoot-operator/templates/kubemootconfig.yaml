@@ -67,7 +67,7 @@ spec:
     imagePullSecrets:
       {{- toYaml . | nindent 6 }}
     {{- end }}
-    embeddingModel: {{ .Values.kubemootConfig.defaults.embeddingModel | quote }}
+    embeddingModel: {{ .Values.kubemootConfig.defaults.embeddingModel | default .Values.kubemootConfig.defaultEmbeddingModel.name | quote }}
     {{- with .Values.kubemootConfig.defaults.agentRuntimeClassName }}
     agentRuntimeClassName: {{ . | quote }}
     {{- end }}
