@@ -15,6 +15,7 @@ on:
       - 'query-service-go/internal/registry/**'
       - 'operator/cmd/vectorstore-provision/**'
       - 'indexer/**'
+      - '.github/scripts/require-test-ran.sh'
       - '.github/workflows/ci-vectorstore.yaml'
   workflow_dispatch:
 
@@ -73,8 +74,15 @@ jobs:
       # the schema step) as a role the operator's own Ensure provisions: the login comes from the
       # operator's vectorstore-provision, never from a script that grants by hand.
       - name: Provision a namespace the way the operator does
+        shell: bash
         working-directory: operator
-        run: go run ./cmd/vectorstore-provision indexer-ci | tee -a "${GITHUB_ENV}" > /dev/null
+        run: |
+          set -euo pipefail
+          # To a file first: a provisioning failure stops the step, and never leaves an empty environment
+          # that would have the start-up test skip itself.
+          go run ./cmd/vectorstore-provision indexer-ci > "${RUNNER_TEMP}/indexer-login.env"
+          grep '^KUBEMOOT_VECTORSTORE_PASSWORD=' "${RUNNER_TEMP}/indexer-login.env" | cut -d= -f2- | sed 's/^/::add-mask::/'
+          cat "${RUNNER_TEMP}/indexer-login.env" >> "${GITHUB_ENV}"
 
       - name: Read the Java toolchain version
         id: java
@@ -92,4 +100,9 @@ jobs:
 
       - name: Indexer start-up as the operator's role
         working-directory: indexer
-        run: ./gradlew test --tests 'ai.kubemoot.indexer.store.PgVectorStoreStartupTest'
+        run: ./gradlew longTest --tests 'ai.kubemoot.indexer.store.PgVectorStoreStartupTest'
+
+      # The test skips itself without a login, and Gradle is green when it ran nothing: fail the job
+      # unless the report shows it ran and passed.
+      - name: The start-up test ran
+        run: bash .github/scripts/require-test-ran.sh indexer/build/test-results/longTest/TEST-ai.kubemoot.indexer.store.PgVectorStoreStartupTest.xml

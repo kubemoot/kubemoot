@@ -1,0 +1,2 @@
+run: go run ./cmd/vectorstore-provision x
+run: ./gradlew longTest --tests PgVectorStoreStartupTest

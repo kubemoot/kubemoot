@@ -25,9 +25,19 @@ public class LeastPrivilegeJdbcConfig {
 
     private static final Logger LOG = LoggerFactory.getLogger(LeastPrivilegeJdbcConfig.class);
 
-    /** The statements the operator's provisioning has already done: extensions and the schema. */
-    static final Pattern OPERATOR_PROVISIONED =
-        Pattern.compile("^\\s*CREATE\\s+(EXTENSION|SCHEMA)\\s+IF\\s+NOT\\s+EXISTS\\b.*", Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
+    /** An identifier: a plain name (with dots for a qualified one) or a double-quoted one. */
+    private static final String IDENTIFIER = "(?:\"[^\"]+\"|[\\w$.]+)";
+
+    /**
+     * The statements the operator's provisioning has already done: one {@code CREATE EXTENSION IF NOT
+     * EXISTS <name>} or {@code CREATE SCHEMA IF NOT EXISTS <name>}, nothing before it and nothing after
+     * it but a semicolon. The whole string must match, so a second statement cannot ride along with
+     * the first; a string that only begins this way is run as it is, and the role's privileges
+     * decide what it may do.
+     */
+    static final Pattern OPERATOR_PROVISIONED = Pattern.compile(
+        "^\\s*CREATE\\s+(?:EXTENSION|SCHEMA)\\s+IF\\s+NOT\\s+EXISTS\\s+" + IDENTIFIER + "\\s*;?\\s*$",
+        Pattern.CASE_INSENSITIVE);
 
     @Bean
     JdbcTemplate jdbcTemplate(DataSource dataSource) {

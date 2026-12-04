@@ -8,6 +8,7 @@ import ai.kubemoot.indexer.config.IndexerConfig;
 import ai.kubemoot.indexer.config.LeastPrivilegeJdbcConfig;
 import java.util.List;
 import java.util.Map;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.ai.document.Document;
@@ -32,7 +33,9 @@ import org.springframework.jdbc.core.JdbcTemplate;
  *
  * <p>It runs when the database and the login are given in the environment, as the operator's
  * {@code vectorstore-provision} prints them (KUBEMOOT_VECTORSTORE_HOST, _PORT, _DATABASE, _SCHEMA,
- * _SSLMODE, _USER, _PASSWORD) and is skipped otherwise; the CI vector store job runs it. Nothing here
+ * _SSLMODE, _USER, _PASSWORD) and is skipped otherwise. It needs real infrastructure, so it is a long
+ * test ({@code ./gradlew longTest}); the CI vector store job runs it and fails when it did not run
+ * (.github/scripts/require-test-ran.sh). Nothing here
  * copies a statement of Spring AI's, so a new statement it issues that the login may not run fails
  * this test.
  */
@@ -41,6 +44,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
     "spring.ai.openai.api-key=not-used",
     "KUBEMOOT_VECTORSTORE_COLLECTION=startup_test"
 })
+@Tag("long")
 @EnabledIfEnvironmentVariable(named = "KUBEMOOT_VECTORSTORE_USER", matches = ".+")
 class PgVectorStoreStartupTest {
 
