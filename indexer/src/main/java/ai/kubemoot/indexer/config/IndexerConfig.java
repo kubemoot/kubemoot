@@ -23,6 +23,7 @@ import java.util.List;
  *   KUBEMOOT_MCP_SERVER_URL       - Base URL of the MCP server whose tools are indexed (mcp-server source)
  *   KUBEMOOT_MCP_SERVER_TRANSPORT - streamable-http (default) or sse (the stdio bridge)
  *   KUBEMOOT_MCP_SERVER_NAME      - The server name put on each tool document
+ *   KUBEMOOT_MCP_SERVER_BEARER_TOKEN / _API_KEY / _AUTH_HEADER - The credential the server asks for
  *   KUBEMOOT_DOCUMENT_URLS        - Comma-separated document URLs (PDF, DOCX, PPTX, images)
  *   KUBEMOOT_DOCLING_ENDPOINT     - Docling-serve endpoint (default: http://localhost:5001)
  *   KUBEMOOT_DOCUMENT_DISABLE_OCR - "true" to skip OCR for text-based PDFs
@@ -68,6 +69,11 @@ public record IndexerConfig(
     String mcpServerUrl,
     @DefaultValue("streamable-http") String mcpServerTransport,
     String mcpServerName,
+    // The credential the server asks for: from the Secret the MCPServer's registry names (KUBEMOOT_MCP_SERVER_BEARER_TOKEN
+    // or KUBEMOOT_MCP_SERVER_API_KEY, in the header KUBEMOOT_MCP_SERVER_AUTH_HEADER)
+    String mcpServerBearerToken,
+    String mcpServerApiKey,
+    String mcpServerAuthHeader,
 
     // NATS KV source
     String natsKvBucket,

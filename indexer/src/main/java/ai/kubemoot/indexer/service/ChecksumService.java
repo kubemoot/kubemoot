@@ -221,7 +221,7 @@ public class ChecksumService {
             return null;
         }
         StringBuilder listing = new StringBuilder();
-        for (McpToolLister.Tool tool : toolLister.list(config.mcpServerUrl(), config.mcpServerTransport())) {
+        for (McpToolLister.Tool tool : toolLister.list(config.mcpServerUrl(), config.mcpServerTransport(), McpToolLister.authOf(config))) {
             listing.append(tool.name()).append('\n').append(tool.description()).append('\n')
                 .append(tool.inputSchemaJson()).append('\n');
         }

@@ -29,13 +29,18 @@ final class TerminationReason {
         while (root.getCause() != null && root.getCause() != root) {
             root = root.getCause();
         }
-        String message = root.getMessage() == null ? "" : root.getMessage().strip().replaceAll("\\s+", " ");
+        String message = root.getMessage() == null ? "" : redact(root.getMessage().strip().replaceAll("\\s+", " "));
         String line = message.isEmpty() ? root.getClass().getSimpleName() : root.getClass().getSimpleName() + ": " + message;
         // The failure that was thrown says what the indexer was doing when it met the root cause.
         if (root != failure && failure.getMessage() != null && !failure.getMessage().isBlank()) {
-            line = failure.getMessage().strip().replaceAll("\\s+", " ") + " - " + line;
+            line = redact(failure.getMessage().strip().replaceAll("\\s+", " ")) + " - " + line;
         }
         return line.length() <= MAX_LENGTH ? line : line.substring(0, MAX_LENGTH) + "...";
+    }
+
+    /** The text without credentials: the userinfo of a URL (user:password@host) is a secret, and this line goes on the RAGSource. */
+    static String redact(String text) {
+        return text.replaceAll("(?i)(\\w[\\w+.-]*://)[^/@\\s]+@", "$1***@");
     }
 
     /** Writes the reason to the termination message file. A file that cannot be written changes nothing: the failure goes on. */

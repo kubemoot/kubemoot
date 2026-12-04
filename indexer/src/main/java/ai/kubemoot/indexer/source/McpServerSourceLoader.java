@@ -44,7 +44,7 @@ public class McpServerSourceLoader implements SourceLoader {
         String serverName = serverName(url);
         logger.info("Listing the tools of MCP server {} at {} over {}", serverName, url, config.mcpServerTransport());
 
-        List<McpToolLister.Tool> tools = lister.list(url, config.mcpServerTransport());
+        List<McpToolLister.Tool> tools = lister.list(url, config.mcpServerTransport(), McpToolLister.authOf(config));
         List<Document> documents = tools.stream()
             .map(tool -> ToolDocuments.tool(SOURCE_TYPE, serverName, "", tool.name(), tool.description(),
                 tool.inputSchemaJson(), Map.of(META_SERVER_URL, url)))
