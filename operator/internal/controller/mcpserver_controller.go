@@ -139,6 +139,9 @@ func (r *MCPServerReconciler) reconcileManagedMCPServer(ctx context.Context, mcp
 		return ctrl.Result{}, err
 	}
 	mcpServer = withQueryWorkspace(withQueryEngineEnv(withResolvedImage(mcpServer, res.Image), res.QueryEngine), res.QueryEngine)
+	if mcpServer, err = r.withNATSAccess(ctx, mcpServer); err != nil {
+		return ctrl.Result{}, err
+	}
 
 	log.Info("Reconciling managed MCPServer", "name", mcpServer.Name, "image", res.Image)
 
@@ -323,7 +326,8 @@ func setDeploymentHash(deployment *appsv1.Deployment, hash string) {
 	deployment.Annotations[deploymentHashAnnotation] = hash
 }
 
-// buildDeployment creates the Deployment spec for the MCP server
+// buildDeployment creates the Deployment spec for the MCP server. It reads the NATS annotations only: a
+// server that declares none gets its access from withNATSAccess, which the reconcile runs first.
 func (r *MCPServerReconciler) buildDeployment(mcpServer *kubemootv1alpha1.MCPServer) *appsv1.Deployment {
 	replicas := int32(2)
 	if mcpServer.Spec.Replicas != nil {
@@ -388,7 +392,7 @@ func (r *MCPServerReconciler) buildDeployment(mcpServer *kubemootv1alpha1.MCPSer
 		spec := &deployment.Spec.Template.Spec
 		applyBusCreds(spec, ClusterSecretName(natsClusterProfile), meshcontract.ClusterInboxPrefix(natsClusterProfile),
 			natsContainersOf(mcpServer, spec)...)
-	} else if profile, crew, ok := natsAccessOf(mcpServer); ok {
+	} else if profile, crew, ok := natsAccessOf(mcpServer, nil); ok {
 		spec := &deployment.Spec.Template.Spec
 		applyBusCreds(spec, busacct.SecretName(busacct.ClassMCP, mcpServer.Name),
 			crewIdentity(mcpServer.Namespace, crew).InboxPrefix(profile), natsContainersOf(mcpServer, spec)...)
@@ -1305,6 +1309,8 @@ func (r *MCPServerReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Watches(&corev1.Service{}, enqueueMCPServersForService(mgr.GetClient())).
 		// A shared server's ingress names the namespaces that hold a Crew.
 		Watches(&kubemootv1alpha1.Crew{}, enqueueSharedMCPServers(mgr.GetClient()), builder.WithPredicates(crewLifecyclePredicate())).
+		// A server that takes the namespace's only Crew as its crew follows that Crew appearing or going.
+		Watches(&kubemootv1alpha1.Crew{}, enqueueNamespaceMCPServers(mgr.GetClient()), builder.WithPredicates(crewLifecyclePredicate())).
 		// Re-reconcile the MCP servers that ask for a RuntimeClass when it is created or
 		// deleted. See agent_runtimeclass.go.
 		Watches(&nodev1.RuntimeClass{}, handler.EnqueueRequestsFromMapFunc(r.runtimeClassRequests),
@@ -1347,13 +1353,89 @@ const natsClusterProfile = meshcontract.ClusterAccelerator
 
 // natsAccessOf reads the MCPServer's NATS access: the profile and the crew. ok is false when the
 // server asks for none, or names a profile or crew that does not exist: it then gets no credential.
-func natsAccessOf(s *kubemootv1alpha1.MCPServer) (profile, crew string, ok bool) {
+//
+// A server that declares no annotation still gets its access when the operator can tell both
+// answers from what the server already says: the workspace-access image on a server with
+// egress.bus takes the workspace-read profile, and its crew is the kubemoot.ai/crew label, else the
+// one Crew of its namespace (crews lists the namespace's Crews). A namespace with several Crews
+// and no label names no crew, so the server gets none rather than a guessed one.
+func natsAccessOf(s *kubemootv1alpha1.MCPServer, crews []string) (profile, crew string, ok bool) {
 	profile = s.Annotations[AnnotationNATSConnection]
+	if profile == "" {
+		profile = impliedNATSProfile(s)
+	}
 	if profile == valueTrue {
 		profile = meshcontract.ComponentWorkspace
 	}
 	crew = s.Annotations[AnnotationNATSCrew]
+	if crew == "" {
+		crew = impliedNATSCrew(s, crews)
+	}
 	return profile, crew, slices.Contains(natsProfiles, profile) && crew != ""
+}
+
+// impliedNATSProfile is the profile of a server that reads the bus and declares none: the workspace
+// server (spec.kubemootImage workspaceAccess, egress.bus) is the one that reads the workspace.
+func impliedNATSProfile(s *kubemootv1alpha1.MCPServer) string {
+	if s.Spec.Egress != nil && s.Spec.Egress.Bus && isWorkspaceAccessImage(s.Spec.KubemootImage) {
+		return meshcontract.ComponentWorkspace
+	}
+	return ""
+}
+
+// impliedNATSCrew is the crew of a server that names none: the crew label, else the namespace's only
+// Crew, else none.
+func impliedNATSCrew(s *kubemootv1alpha1.MCPServer, crews []string) string {
+	if c := s.Labels[labelCrew]; c != "" {
+		return c
+	}
+	if len(crews) == 1 {
+		return crews[0]
+	}
+	return ""
+}
+
+// withNATSAccess returns a copy of mcpServer whose annotations state the access natsAccessOf resolves,
+// so the Deployment is built from one answer. A server that resolves to none is returned as it is.
+func (r *MCPServerReconciler) withNATSAccess(ctx context.Context, mcpServer *kubemootv1alpha1.MCPServer) (*kubemootv1alpha1.MCPServer, error) {
+	if mcpServer.Annotations[AnnotationNATSConnection] != "" && mcpServer.Annotations[AnnotationNATSCrew] != "" {
+		return mcpServer, nil
+	}
+	names, err := crewNamesIn(ctx, r.Client, mcpServer.Namespace)
+	if err != nil {
+		return nil, err
+	}
+	profile, crew, ok := natsAccessOf(mcpServer, names)
+	if !ok {
+		return mcpServer, nil
+	}
+	out := mcpServer.DeepCopy()
+	if out.Annotations == nil {
+		out.Annotations = map[string]string{}
+	}
+	out.Annotations[AnnotationNATSConnection], out.Annotations[AnnotationNATSCrew] = profile, crew
+	return out, nil
+}
+
+// crewNamesIn lists the names of the live Crews in the namespace.
+func crewNamesIn(ctx context.Context, cli client.Reader, namespace string) ([]string, error) {
+	crews := &kubemootv1alpha1.CrewList{}
+	if err := cli.List(ctx, crews, client.InNamespace(namespace)); err != nil {
+		return nil, err
+	}
+	return liveCrewNames(crews.Items), nil
+}
+
+// liveCrewNames are the names of the Crews not being deleted: the bus reconciler and the Deployment
+// builder resolve a server's crew from the same list, so they never disagree during a deletion.
+func liveCrewNames(crews []kubemootv1alpha1.Crew) []string {
+	names := make([]string, 0, len(crews))
+	for i := range crews {
+		if crews[i].DeletionTimestamp.IsZero() {
+			names = append(names, crews[i].Name)
+		}
+	}
+	return names
 }
 
 // natsContainersOf is the containers that get the credential: those the annotation names, else the

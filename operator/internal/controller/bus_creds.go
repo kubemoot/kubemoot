@@ -145,7 +145,8 @@ var natsAccessChanged = predicate.Funcs{
 	UpdateFunc: func(e event.UpdateEvent) bool {
 		return e.ObjectOld.GetGeneration() != e.ObjectNew.GetGeneration() ||
 			e.ObjectOld.GetAnnotations()[AnnotationNATSConnection] != e.ObjectNew.GetAnnotations()[AnnotationNATSConnection] ||
-			e.ObjectOld.GetAnnotations()[AnnotationNATSCrew] != e.ObjectNew.GetAnnotations()[AnnotationNATSCrew]
+			e.ObjectOld.GetAnnotations()[AnnotationNATSCrew] != e.ObjectNew.GetAnnotations()[AnnotationNATSCrew] ||
+			e.ObjectOld.GetLabels()[labelCrew] != e.ObjectNew.GetLabels()[labelCrew]
 	},
 	GenericFunc: func(event.GenericEvent) bool { return false },
 }
