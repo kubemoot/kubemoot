@@ -57,7 +57,7 @@ func toolIndexEmbeddingRef(gateway *kubemootv1alpha1.MCPGateway, configDefault s
 }
 
 // recordToolIndexEmbedding sets the ToolIndexEmbeddingResolved condition in memory:
-// True when the EmbeddingModel exists (in the gateway's namespace, else anywhere),
+// True when the EmbeddingModel exists (in the gateway's namespace, else the operator's),
 // False naming the missing resource and the field that named it, Unknown when the
 // lookup failed.
 func (r *MCPGatewayReconciler) recordToolIndexEmbedding(ctx context.Context, gateway *kubemootv1alpha1.MCPGateway) {
@@ -72,7 +72,7 @@ func (r *MCPGatewayReconciler) recordToolIndexEmbedding(ctx context.Context, gat
 		cond.Message = fmt.Sprintf("Could not look up EmbeddingModel %q: %v", name, err)
 	case em == nil:
 		cond.Status, cond.Reason = metav1.ConditionFalse, reasonEmbeddingNotFound
-		cond.Message = fmt.Sprintf("EmbeddingModel %q (named by %s) was not found in namespace %s, the operator namespace %s or cluster-wide; set spec.toolIndex.embeddingModelRef to an existing EmbeddingModel",
+		cond.Message = fmt.Sprintf("EmbeddingModel %q (named by %s) was not found in namespace %s or in the operator namespace %s; set spec.toolIndex.embeddingModelRef to an existing EmbeddingModel",
 			name, source, gateway.Namespace, operatorNamespace())
 	}
 	meta.SetStatusCondition(&gateway.Status.Conditions, cond)

@@ -231,7 +231,7 @@ func (r *RAGSourceReconciler) holdForInitialDelay(ctx context.Context, ragSource
 	return ctrl.Result{RequeueAfter: remaining}, true, nil
 }
 
-// resolveEmbeddingModel finds the EmbeddingModel by name (own namespace, the operator's, then any, see findEmbeddingModel).
+// resolveEmbeddingModel finds the EmbeddingModel by name (own namespace, then the operator's, see findEmbeddingModel).
 // Returns (model, nil) when found and ready, (nil, nil) when found but not ready, or (nil, error) when not found.
 func (r *RAGSourceReconciler) resolveEmbeddingModel(ctx context.Context, ragSource *kubemootv1alpha1.RAGSource) (*kubemootv1alpha1.EmbeddingModel, error) {
 	embeddingModel, err := findEmbeddingModel(ctx, r.Client, ragSource.Namespace, ragSource.Spec.EmbeddingModelRef)
@@ -239,7 +239,7 @@ func (r *RAGSourceReconciler) resolveEmbeddingModel(ctx context.Context, ragSour
 		return nil, err
 	}
 	if embeddingModel == nil {
-		return nil, fmt.Errorf("EmbeddingModel '%s' not found in namespace '%s', the operator's namespace '%s' or cluster-wide",
+		return nil, fmt.Errorf("EmbeddingModel '%s' not found in namespace '%s' or in the operator's namespace '%s'",
 			ragSource.Spec.EmbeddingModelRef, ragSource.Namespace, operatorNamespace())
 	}
 
@@ -249,10 +249,12 @@ func (r *RAGSourceReconciler) resolveEmbeddingModel(ctx context.Context, ragSour
 	return embeddingModel, nil
 }
 
-// findEmbeddingModel finds the EmbeddingModel called name. The order is fixed, so the same
-// name always resolves to the same model: the namespace of the resource that asks, then the
-// operator's own namespace (where the installation's default embedding model lives), then any
-// other namespace in sorted order. It returns nil without an error when there is none.
+// findEmbeddingModel finds the EmbeddingModel called name: in the namespace of the resource
+// that asks, else in the operator's namespace, where the installation's default embedding model
+// lives. It looks nowhere else: a namespace is an isolation boundary, so a RAGSource never binds
+// to another tenant's model. A model found in the asking namespace is the answer even when it is
+// not ready; the operator's is not a fallback for it. It returns nil without an error when
+// neither namespace has one.
 func findEmbeddingModel(ctx context.Context, c client.Reader, namespace, name string) (*kubemootv1alpha1.EmbeddingModel, error) {
 	for _, ns := range []string{namespace, operatorNamespace()} {
 		em := &kubemootv1alpha1.EmbeddingModel{}
@@ -264,18 +266,7 @@ func findEmbeddingModel(ctx context.Context, c client.Reader, namespace, name st
 			return nil, err
 		}
 	}
-	list := &kubemootv1alpha1.EmbeddingModelList{}
-	if err := c.List(ctx, list); err != nil {
-		return nil, err
-	}
-	var found *kubemootv1alpha1.EmbeddingModel
-	for i := range list.Items {
-		item := &list.Items[i]
-		if item.Name == name && (found == nil || item.Namespace < found.Namespace) {
-			found = item
-		}
-	}
-	return found, nil
+	return nil, nil
 }
 
 // forceFullIndex makes the next indexing job index everything instead of

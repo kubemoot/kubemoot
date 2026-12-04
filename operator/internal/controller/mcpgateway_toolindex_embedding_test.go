@@ -109,14 +109,27 @@ func TestRecordToolIndexEmbedding_RefResolves(t *testing.T) {
 	}
 }
 
-func TestRecordToolIndexEmbedding_ResolvesClusterWide(t *testing.T) {
+func TestRecordToolIndexEmbedding_ResolvesFromTheOperatorNamespace(t *testing.T) {
+	t.Setenv("OPERATOR_NAMESPACE", defaultOperatorNamespace)
+	inOperator := pilotEmbedding()
+	inOperator.Namespace = defaultOperatorNamespace
+	r := gatewayEmbeddingReconciler(t, inOperator)
+	gw := toolIndexGateway(gwEmbedPilotModel, "")
+	r.recordToolIndexEmbedding(context.Background(), gw)
+	if c := gatewayCondition(t, gw); c.Status != metav1.ConditionTrue {
+		t.Errorf("condition = %+v, want an EmbeddingModel in the operator's namespace to resolve", c)
+	}
+}
+
+func TestRecordToolIndexEmbedding_DoesNotResolveAnotherTenantsModel(t *testing.T) {
+	t.Setenv("OPERATOR_NAMESPACE", defaultOperatorNamespace)
 	other := pilotEmbedding()
 	other.Namespace = "spare-ns"
 	r := gatewayEmbeddingReconciler(t, other)
 	gw := toolIndexGateway(gwEmbedPilotModel, "")
 	r.recordToolIndexEmbedding(context.Background(), gw)
-	if c := gatewayCondition(t, gw); c.Status != metav1.ConditionTrue {
-		t.Errorf("condition = %+v, want an EmbeddingModel in another namespace to resolve", c)
+	if c := gatewayCondition(t, gw); c.Status != metav1.ConditionFalse || c.Reason != reasonEmbeddingNotFound {
+		t.Errorf("condition = %+v, want NotFound: another namespace's model is never used", c)
 	}
 }
 
