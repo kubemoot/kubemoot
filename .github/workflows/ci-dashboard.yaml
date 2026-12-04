@@ -6,6 +6,8 @@ on:
     branches: [main]
     paths:
       - 'dashboard/**'
+      - 'Makefile'
+      - 'scripts/verify.sh'
       # The NATS store definition test reads these, so a change there runs it.
       - 'docs/operating/data-ownership.md'
       - 'operator/chart/kubemoot-operator/templates/nats-streams-job.yaml'
@@ -60,21 +62,10 @@ jobs:
         working-directory: dashboard
         run: npm ci
 
-      - name: Type check
-        working-directory: dashboard
-        run: npm run check
-
-      - name: Lint
-        working-directory: dashboard
-        run: npm run lint
-
-      - name: Run tests
-        working-directory: dashboard
-        run: npm test
-
-      - name: Build the server
-        working-directory: dashboard
-        run: npm run build
+      # The brand copies, then type check, lint, tests and the server build (npm run verify in
+      # dashboard/): the same command the pre-push hook runs (scripts/verify.sh).
+      - name: Verify
+        run: make verify-dashboard
 
   # The image is built from the directory with Paketo Node.js buildpacks: npm ci, then
   # npm run build, then node server.js, which loads build/ (dashboard/buildpacks.env).

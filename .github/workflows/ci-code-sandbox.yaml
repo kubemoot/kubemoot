@@ -12,6 +12,8 @@ on:
       - '.golangci.yml'
       - '.github/scripts/golangci-lint.sh'
       - 'operator/Makefile'
+      - 'Makefile'
+      - 'scripts/verify.sh'
   workflow_dispatch:
 
 env:
@@ -37,12 +39,6 @@ jobs:
           go-version-file: code-sandbox/go.mod
           cache-dependency-path: code-sandbox/go.sum
 
-      - name: Check go.mod and go.sum are tidy
-        working-directory: code-sandbox
-        env:
-          GOTOOLCHAIN: local
-        run: go mod tidy -diff
-
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
@@ -53,15 +49,6 @@ jobs:
         working-directory: code-sandbox
         run: ../.github/scripts/go-build-static.sh code-sandbox ./cmd/code-sandbox/
 
-      - name: Vet
-        working-directory: code-sandbox
-        run: go vet ./...
-
-      # golangci-lint with the shared root .golangci.yml at the operator/Makefile pin.
-      - name: Lint
-        working-directory: code-sandbox
-        run: ../.github/scripts/golangci-lint.sh
-
       # Ubuntu's AppArmor refuses unprivileged user namespaces, which the confinement tests need.
       # The GitHub-hosted runner allows them for this job and requires the tests to run; the cluster
       # runners are pods without user namespaces, so the confinement tests skip there.
@@ -69,11 +56,13 @@ jobs:
         if: github.event_name == 'pull_request'
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 
-      - name: Run tests
-        working-directory: code-sandbox
+      # Tidy check, vet, golangci-lint (the shared root .golangci.yml at the operator/Makefile pin)
+      # and the short tests: the same command the pre-push hook runs (scripts/verify.sh).
+      - name: Verify
         env:
+          GOTOOLCHAIN: local
           REQUIRE_CONFINEMENT: ${{ github.event_name == 'pull_request' && '1' || '' }}
-        run: go test -short ./...
+        run: make verify-code-sandbox
 
       # The interpreter above is the Python the image pins (code-sandbox/image/buildpacks.env);
       # the runtime contract tests hold the two to the same minor version.

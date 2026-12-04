@@ -14,6 +14,8 @@ on:
       - '.github/workflows/build-paketo-image.yaml'
       - '.github/scripts/paketo-build-args.sh'
       - '.github/scripts/go-build-static.sh'
+      - 'Makefile'
+      - 'scripts/verify.sh'
   workflow_dispatch:
 
 env:
@@ -40,31 +42,12 @@ jobs:
           # The shim has no dependencies; the conformance test builds in the sidecar module.
           cache-dependency-path: agent-sidecar/go.sum
 
-      - name: Check go.mod is tidy
-        working-directory: harness-shim
+      # Tidy check, vet, golangci-lint (the shared root .golangci.yml at the operator/Makefile pin)
+      # and the short tests: the same command the pre-push hook runs (scripts/verify.sh).
+      - name: Verify
         env:
           GOTOOLCHAIN: local
-        run: go mod tidy -diff
-
-      - name: Vet
-        working-directory: harness-shim
-        run: go vet ./...
-
-      - name: Lint
-        working-directory: harness-shim
-        run: ../.github/scripts/golangci-lint.sh
-
-      - name: Run tests
-        working-directory: harness-shim
-        run: go test -short ./...
-
-      # The shim, with a fake goose, answers the sidecar's real A2A client.
-      - name: Run the conformance test against the sidecar's turn client
-        working-directory: agent-sidecar
-        run: go test -run 'TheHarnessShim' ./internal/a2a/
-
-      - name: Test the goose download and the image files
-        run: bash harness-shim/test-fetch-goose.sh
+        run: make verify-harness-shim
 
       # The statically linked shim, the pinned goose release (its sha256 is checked) and
       # the shim's goose configuration: the files the image packages.

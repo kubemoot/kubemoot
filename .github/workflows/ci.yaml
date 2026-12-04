@@ -27,6 +27,7 @@ on:
       # The workflow and the Go cache action are what the checks run on.
       - '.github/workflows/ci.yaml'
       - '.github/actions/operator-checks/**'
+      - '.github/scripts/check-generated-files.sh'
       - '.github/actions/setup-go-cached/**'
   workflow_dispatch:
 
