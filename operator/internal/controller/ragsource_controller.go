@@ -231,7 +231,7 @@ func (r *RAGSourceReconciler) holdForInitialDelay(ctx context.Context, ragSource
 	return ctrl.Result{RequeueAfter: remaining}, true, nil
 }
 
-// resolveEmbeddingModel finds the EmbeddingModel by name in the same namespace, falling back to cluster-wide.
+// resolveEmbeddingModel finds the EmbeddingModel by name (own namespace, the operator's, then any, see findEmbeddingModel).
 // Returns (model, nil) when found and ready, (nil, nil) when found but not ready, or (nil, error) when not found.
 func (r *RAGSourceReconciler) resolveEmbeddingModel(ctx context.Context, ragSource *kubemootv1alpha1.RAGSource) (*kubemootv1alpha1.EmbeddingModel, error) {
 	embeddingModel, err := findEmbeddingModel(ctx, r.Client, ragSource.Namespace, ragSource.Spec.EmbeddingModelRef)
@@ -239,8 +239,8 @@ func (r *RAGSourceReconciler) resolveEmbeddingModel(ctx context.Context, ragSour
 		return nil, err
 	}
 	if embeddingModel == nil {
-		return nil, fmt.Errorf("EmbeddingModel '%s' not found in namespace '%s' or cluster-wide",
-			ragSource.Spec.EmbeddingModelRef, ragSource.Namespace)
+		return nil, fmt.Errorf("EmbeddingModel '%s' not found in namespace '%s', the operator's namespace '%s' or cluster-wide",
+			ragSource.Spec.EmbeddingModelRef, ragSource.Namespace, operatorNamespace())
 	}
 
 	if !embeddingModel.Status.Ready {
@@ -249,27 +249,33 @@ func (r *RAGSourceReconciler) resolveEmbeddingModel(ctx context.Context, ragSour
 	return embeddingModel, nil
 }
 
-// findEmbeddingModel finds the EmbeddingModel by name in the namespace, else
-// anywhere in the cluster. It returns nil without an error when there is none.
+// findEmbeddingModel finds the EmbeddingModel called name. The order is fixed, so the same
+// name always resolves to the same model: the namespace of the resource that asks, then the
+// operator's own namespace (where the installation's default embedding model lives), then any
+// other namespace in sorted order. It returns nil without an error when there is none.
 func findEmbeddingModel(ctx context.Context, c client.Reader, namespace, name string) (*kubemootv1alpha1.EmbeddingModel, error) {
-	em := &kubemootv1alpha1.EmbeddingModel{}
-	err := c.Get(ctx, types.NamespacedName{Namespace: namespace, Name: name}, em)
-	if err == nil {
-		return em, nil
-	}
-	if !errors.IsNotFound(err) {
-		return nil, err
+	for _, ns := range []string{namespace, operatorNamespace()} {
+		em := &kubemootv1alpha1.EmbeddingModel{}
+		err := c.Get(ctx, types.NamespacedName{Namespace: ns, Name: name}, em)
+		if err == nil {
+			return em, nil
+		}
+		if !errors.IsNotFound(err) {
+			return nil, err
+		}
 	}
 	list := &kubemootv1alpha1.EmbeddingModelList{}
 	if err := c.List(ctx, list); err != nil {
 		return nil, err
 	}
+	var found *kubemootv1alpha1.EmbeddingModel
 	for i := range list.Items {
-		if list.Items[i].Name == name {
-			return &list.Items[i], nil
+		item := &list.Items[i]
+		if item.Name == name && (found == nil || item.Namespace < found.Namespace) {
+			found = item
 		}
 	}
-	return nil, nil
+	return found, nil
 }
 
 // forceFullIndex makes the next indexing job index everything instead of

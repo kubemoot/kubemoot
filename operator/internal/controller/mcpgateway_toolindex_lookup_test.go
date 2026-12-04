@@ -74,3 +74,16 @@ func TestFindEmbeddingModel(t *testing.T) {
 		t.Errorf("absent: %v %v, want nil without an error", em, err)
 	}
 }
+
+// A gateway's tool index finds the installation's default model in the operator's namespace
+// from any other namespace, which is what the operator's own RAGSources rely on.
+func TestToolIndexFindsTheInstallationsDefaultModelFromAnyNamespace(t *testing.T) {
+	t.Setenv("OPERATOR_NAMESPACE", "kubemoot")
+	def := embeddingIn("kubemoot")
+	r := gatewayEmbeddingReconciler(t, def, embeddingIn("zzz-crew"))
+	gw := toolIndexGateway("", "")
+	r.recordToolIndexEmbedding(context.Background(), gw)
+	if c := gatewayCondition(t, gw); c.Status != metav1.ConditionTrue {
+		t.Errorf("condition = %+v, want the default model found", c)
+	}
+}
