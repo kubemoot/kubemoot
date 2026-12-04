@@ -46,6 +46,8 @@ const (
 	LabelCredentialLease = "kubemoot.ai/credential-lease"
 	// CredentialLeaseValue is the value of LabelCredentialLease.
 	CredentialLeaseValue = "true"
+	// LabelRAGSource is on the pods of a RAGSource's indexer Job, with the RAGSource's name.
+	LabelRAGSource = "kubemoot.ai/ragsource"
 	// LabelAgent is on every agent pod.
 	LabelAgent = "kubemoot.ai/agent"
 
@@ -56,8 +58,10 @@ const (
 
 // Component label values of the pods the policies name.
 const (
-	ComponentMCPServer         = "mcp-server"
-	ComponentMCPGateway        = "mcp-gateway"
+	ComponentMCPServer  = "mcp-server"
+	ComponentMCPGateway = "mcp-gateway"
+	// ComponentIndexer is the component label of an indexer Job's pods.
+	ComponentIndexer           = "indexer"
 	ComponentDiscussionGateway = "discussion-gateway"
 	// ComponentMootStore is the component label of a Moot store's pods.
 	ComponentMootStore    = "moot-store"

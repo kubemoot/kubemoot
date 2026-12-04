@@ -27,6 +27,18 @@ import (
 // kubernetesServiceName is the Service, in the default namespace, that fronts the API server.
 const kubernetesServiceName = "kubernetes"
 
+// mcpServerIngressSpec describes a managed MCPServer for its ingress policy: its Service port, and the
+// RAGSource of its own tool index, whose indexer Job reads the server and is admitted with it.
+func mcpServerIngressSpec(mcpServer *kubemootv1alpha1.MCPServer) netpol.MCPServer {
+	server := netpol.MCPServer{
+		PodName: boundedName(mcpServer.Name), Namespace: mcpServer.Namespace, Port: mcpServerServicePort(mcpServer),
+	}
+	if mcpServerToolIndexed(mcpServer) {
+		server.ToolIndex = mcpServerToolIndexName(mcpServer)
+	}
+	return server
+}
+
 // reconcileNetworkPolicies applies the ingress and egress policies of a managed MCPServer
 // and records the EgressEnforced condition. It does nothing when the reconciler has no
 // NetPolicySync.
@@ -37,9 +49,7 @@ func (r *MCPServerReconciler) reconcileNetworkPolicies(ctx context.Context, mcpS
 	cfg := r.NetPol.Resolved()
 	var objects []client.Object
 	if shouldCreateMCPServerService(mcpServer) {
-		server := netpol.MCPServer{
-			PodName: boundedName(mcpServer.Name), Namespace: mcpServer.Namespace, Port: mcpServerServicePort(mcpServer),
-		}
+		server := mcpServerIngressSpec(mcpServer)
 		if mcpServer.Namespace == cfg.OperatorNamespace {
 			var err error
 			if server.CrewNamespaces, err = crewNamespaces(ctx, r.Client); err != nil {

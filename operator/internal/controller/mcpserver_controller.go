@@ -226,7 +226,7 @@ func mcpServerServicePort(mcpServer *kubemootv1alpha1.MCPServer) int32 {
 	if mcpServer.Spec.Port != 0 {
 		return mcpServer.Spec.Port
 	}
-	return int32(3000)
+	return defaultMCPServerPort
 }
 
 // mcpServerPodLabels are the labels on the server's pods and the Service selector.
@@ -980,7 +980,7 @@ func (r *MCPServerReconciler) updateStatusFromDeployment(ctx context.Context, mc
 		if mcpServer.Status.Phase != phaseReady {
 			r.recordDeploymentTrial(ctx, mcpServer, true, message)
 		}
-		if mcpServer.Spec.Registry != nil && kubemootv1alpha1.BoolOrTrue(mcpServer.Spec.Registry.Enabled) {
+		if mcpServerToolIndexed(mcpServer) {
 			if err := r.ensureToolIndexed(ctx, mcpServer); err != nil {
 				log.Error(err, "Failed to ensure tool indexing", "mcpServer", mcpServer.Name)
 			}
@@ -1042,33 +1042,34 @@ func boundedName(name string) string {
 
 // buildMCPServerEndpoint constructs the service endpoint URL for an MCPServer.
 func buildMCPServerEndpoint(mcpServer *kubemootv1alpha1.MCPServer) string {
-	if mcpServer.Spec.Transport != kubemootv1alpha1.TransportStdio {
-		return toolIndexEndpoint(mcpServer)
-	}
-
-	if !mcpServerProxyEnabled(mcpServer) {
+	if !shouldCreateMCPServerService(mcpServer) {
 		return ""
 	}
+	return toolIndexEndpoint(mcpServer)
+}
 
-	proxyPort := mcpServerProxyPort(mcpServer)
-	return fmt.Sprintf(svcEndpointFmt, boundedName(mcpServer.Name), mcpServer.Namespace, proxyPort)
+// mcpServerToolIndexed reports whether the operator indexes the server's tools: the registry is
+// on, and the server has a Service to read them from.
+func mcpServerToolIndexed(mcpServer *kubemootv1alpha1.MCPServer) bool {
+	return mcpServer.Spec.Registry != nil && kubemootv1alpha1.BoolOrTrue(mcpServer.Spec.Registry.Enabled) &&
+		shouldCreateMCPServerService(mcpServer)
+}
+
+// mcpServerToolIndexName is the name of the RAGSource the operator generates for the server's
+// tool index, which is also what labels its indexer Job's pods and what the server's ingress
+// policy admits.
+func mcpServerToolIndexName(mcpServer *kubemootv1alpha1.MCPServer) string {
+	return boundedName(mcpServer.Name + "-tools")
 }
 
 // defaultMCPServerPort is the port an MCPServer serves on when it names none.
 const defaultMCPServerPort = int32(3000)
 
-// mcpServerPort is the port the MCPServer's own container serves on.
-func mcpServerPort(mcpServer *kubemootv1alpha1.MCPServer) int32 {
-	if mcpServer.Spec.Port != 0 {
-		return mcpServer.Spec.Port
-	}
-	return defaultMCPServerPort
-}
-
-// toolIndexEndpoint is the address the tool index reads an MCPServer's tools from: its Service on
-// the port it serves on, the same address buildMCPServerEndpoint gives a server that is not stdio.
+// toolIndexEndpoint is the address the tool index reads an MCPServer's tools from: its Service, on
+// the port the Service exposes (the bridge's for a stdio server with proxy injection). It is the
+// same port the server's ingress policy admits, because both come from mcpServerServicePort.
 func toolIndexEndpoint(mcpServer *kubemootv1alpha1.MCPServer) string {
-	return fmt.Sprintf(svcEndpointFmt, boundedName(mcpServer.Name), mcpServer.Namespace, mcpServerPort(mcpServer))
+	return fmt.Sprintf(svcEndpointFmt, boundedName(mcpServer.Name), mcpServer.Namespace, mcpServerServicePort(mcpServer))
 }
 
 // ensureToolIndexed creates or updates a RAGSource for indexing tools from this MCPServer.
@@ -1115,7 +1116,7 @@ func (r *MCPServerReconciler) ensureToolIndexed(ctx context.Context, mcpServer *
 func buildMCPServerToolIndexRAGSource(mcpServer *kubemootv1alpha1.MCPServer, embeddingModel string) *kubemootv1alpha1.RAGSource {
 	return &kubemootv1alpha1.RAGSource{
 		ObjectMeta: metav1.ObjectMeta{
-			Name:      boundedName(mcpServer.Name + "-tools"),
+			Name:      mcpServerToolIndexName(mcpServer),
 			Namespace: mcpServer.Namespace,
 			Labels: map[string]string{
 				labelManagedBy:          managedByValue,

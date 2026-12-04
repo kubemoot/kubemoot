@@ -143,14 +143,21 @@ type MCPServer struct {
 	Namespace string
 	// Port is the port the server (or the bridge, for stdio) listens on.
 	Port int32
+	// ToolIndex is the name of the RAGSource the operator generates to index this server's tools,
+	// empty when the server's tools are not indexed. The indexer Job of that RAGSource reads the
+	// server, so its pods are admitted, and no other indexer's.
+	ToolIndex string
 	// CrewNamespaces are the namespaces that hold a Crew. Only a server in the operator
 	// namespace uses them: it admits the gateway of each of these namespaces.
 	CrewNamespaces []string
 }
 
-// MCPServerIngress admits the crew's gateway and the operator to a tool server on its
-// port. A tool server in the operator namespace is shared: it admits the gateway of every
-// namespace that holds a Crew, and of none when no namespace does.
+// MCPServerIngress admits the crew's gateway, the operator and the indexer of the server's own
+// tool index to a tool server on its port. A tool server in the operator namespace is shared:
+// it admits the gateway of every namespace that holds a Crew, and of none when no namespace does.
+// The indexer is named by the RAGSource it belongs to (the pods of that RAGSource's Job, in the
+// server's namespace), never by its component alone, so the other indexers of the namespace stay
+// out.
 func MCPServerIngress(c Config, s MCPServer) []client.Object {
 	if !c.IngressOn() {
 		return nil
@@ -166,11 +173,20 @@ func MCPServerIngress(c Config, s MCPServer) []client.Object {
 	if s.Namespace == c.OperatorNamespace {
 		gatewayPeers = crewGatewayPeers(s.CrewNamespaces, gateway)
 	}
-	policy.Spec.Ingress = []networkingv1.NetworkPolicyIngressRule{{
-		From:  append(gatewayPeers, c.operatorPeer()),
-		Ports: tcpPorts(s.Port),
-	}}
+	peers := append(gatewayPeers, c.operatorPeer())
+	if s.ToolIndex != "" {
+		peers = append(peers, toolIndexerPeer(s.ToolIndex))
+	}
+	policy.Spec.Ingress = []networkingv1.NetworkPolicyIngressRule{{From: peers, Ports: tcpPorts(s.Port)}}
 	return []client.Object{policy}
+}
+
+// toolIndexerPeer selects the indexer pods of one RAGSource in the policy's own namespace.
+func toolIndexerPeer(ragSource string) networkingv1.NetworkPolicyPeer {
+	return networkingv1.NetworkPolicyPeer{PodSelector: podsWith(map[string]string{
+		labelComponent: ComponentIndexer,
+		LabelRAGSource: ragSource,
+	})}
 }
 
 // crewGatewayPeers selects the gateway pods of the named namespaces. With no namespace
