@@ -184,6 +184,15 @@ small controller, makes `RAGSource.spec.embeddingModelRef` type-safe (a RAGSourc
 point at a chat model), and lets you change the embedding model, and re-index, independently
 of inference models. See [Models](../models/).
 
+**Which EmbeddingModel a name resolves to.** The name in `embeddingModelRef` (or the KubemootConfig default)
+is looked up in a fixed order, so one name always finds the same model: the RAGSource's own namespace, then
+the operator's namespace, then any other namespace in sorted order. The installation owns its default
+embedding model: the operator chart creates it in the operator's namespace (KubemootConfig
+`defaults.embeddingModel` names it), so the RAGSources the operator makes itself, a gateway's tool index and a
+crew's resume index, find it from every namespace. A namespace that wants a different model under that name
+creates its own EmbeddingModel; it wins for that namespace only. The gateway's tool index resolves its model
+the same way.
+
 **An EmbeddingModel names the model, not the server.** Stored vectors match only the
 model that made them, so the EmbeddingModel pins the model (and its dimensions). Leave
 `serverRef` out and the operator binds it to a ModelServer that has the model; the

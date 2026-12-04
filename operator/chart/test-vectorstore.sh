@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Render tests for the installation's vector store: the CloudNativePG Cluster with pgvector, the
 # KubemootConfig that points the operator at it (or at your own PostgreSQL), the network policy
-# that lets only Kubemoot reach it, and the PodMonitor. Needs helm and yq.
+# that lets only Kubemoot reach it, the PodMonitor, and the installation's default
+# EmbeddingModel that the operator's own RAGSources resolve to. Needs helm and yq.
 # Run from anywhere: operator/chart/test-vectorstore.sh
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -96,5 +97,25 @@ out="$(cnpg --api-versions monitoring.coreos.com/v1/PodMonitor)"
 [ "$(q "$out" 'select(.kind == "PodMonitor" and .metadata.name == "t-kubemoot-operator-vectorstore") | .spec.podMetricsEndpoints[0].port')" = metrics ] || fail "the PodMonitor does not scrape the metrics port"
 out="$(render "${CNPG[@]}" --api-versions monitoring.coreos.com/v1/PodMonitor)"
 [ "$(count "$out" '.metadata.name == "t-kubemoot-operator-vectorstore"')" = 0 ] || fail "a store PodMonitor is rendered without a store"
+
+# ---- the installation's default embedding model ----
+# The operator's own RAGSources (tool indexes, resumes) run in every namespace and name
+# defaults.embeddingModel; the chart creates the EmbeddingModel they resolve to, in the release namespace.
+out="$(render --namespace kubemoot-system)"
+[ "$(count "$out" '.kind == "EmbeddingModel"')" = 1 ] || fail "no default EmbeddingModel is rendered"
+[ "$(q "$out" 'select(.kind == "EmbeddingModel") | .metadata.name')" = nomic-embed ] || fail "the default EmbeddingModel is not named nomic-embed"
+[ "$(q "$out" 'select(.kind == "EmbeddingModel") | .metadata.namespace')" = kubemoot-system ] || fail "the default EmbeddingModel is not in the release namespace"
+[ "$(q "$out" 'select(.kind == "EmbeddingModel") | .spec.model')" = nomic-embed-text ] || fail "the default EmbeddingModel does not name nomic-embed-text"
+[ "$(q "$out" 'select(.kind == "EmbeddingModel") | .spec.dimensions')" = 768 ] || fail "the default EmbeddingModel does not declare 768 dimensions"
+[ "$(q "$out" 'select(.kind == "EmbeddingModel") | .spec.serverRef // "none"')" = none ] || fail "the default EmbeddingModel pins a server; the catalog binds one"
+[ "$(q "$out" 'select(.kind == "KubemootConfig") | .spec.defaults.embeddingModel')" = nomic-embed ] || fail "defaults.embeddingModel does not name the default EmbeddingModel"
+out="$(render --set kubemootConfig.defaultEmbeddingModel.name=house-embed --set kubemootConfig.defaultEmbeddingModel.model=bge-m3 --set kubemootConfig.defaultEmbeddingModel.dimensions=1024)"
+[ "$(q "$out" 'select(.kind == "EmbeddingModel") | .metadata.name + " " + .spec.model + " " + (.spec.dimensions | tostring)')" = "house-embed bge-m3 1024" ] || fail "the default EmbeddingModel does not follow its values"
+[ "$(q "$out" 'select(.kind == "KubemootConfig") | .spec.defaults.embeddingModel')" = house-embed ] || fail "defaults.embeddingModel does not follow the renamed default model"
+out="$(render --set kubemootConfig.defaults.embeddingModel=own-embed --set kubemootConfig.defaultEmbeddingModel.create=false)"
+[ "$(count "$out" '.kind == "EmbeddingModel"')" = 0 ] || fail "an EmbeddingModel is rendered with create=false"
+[ "$(q "$out" 'select(.kind == "KubemootConfig") | .spec.defaults.embeddingModel')" = own-embed ] || fail "an explicit defaults.embeddingModel is not kept"
+out="$(render --set kubemootConfig.create=false)"
+[ "$(count "$out" '.kind == "EmbeddingModel"')" = 0 ] || fail "a default EmbeddingModel is rendered without a KubemootConfig"
 
 echo "vector store render tests passed"

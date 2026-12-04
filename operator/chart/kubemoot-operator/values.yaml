@@ -849,9 +849,20 @@ kubemootConfig:
     fitnessRunner: fitness-runner:0.0.0
     workspaceAccess: workspace-access:0.0.0
     doclingServe: quay.io/docling-project/docling-serve-cpu:latest
+  # The installation's default embedding model, an EmbeddingModel the chart creates in this
+  # release's namespace. Every RAGSource the operator makes on its own (tool indexes, crew resume
+  # indexes) names it through defaults.embeddingModel, in any namespace; a model of that name in
+  # the RAGSource's own namespace wins. No serverRef: the operator binds it to a ready ModelServer
+  # whose catalog lists model. Set create to false to supply your own EmbeddingModel under name.
+  defaultEmbeddingModel:
+    create: true
+    name: nomic-embed
+    model: nomic-embed-text
+    dimensions: 768
   # Default configurations
   defaults:
-    embeddingModel: nomic-embed
+    # The name of an EmbeddingModel. Empty: the name of defaultEmbeddingModel.
+    embeddingModel: ""
     # RuntimeClass for the pods of every Agent, for example gvisor (see docs/concepts/isolation.md).
     # Empty: agent pods set no runtimeClassName. An Agent's spec.deployment.runtimeClassName wins.
     agentRuntimeClassName: ""
