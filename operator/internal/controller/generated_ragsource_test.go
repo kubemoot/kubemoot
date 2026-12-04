@@ -295,12 +295,12 @@ func TestTheResumeFallbackIsKubemootConfigDefaultsEmbeddingModel(t *testing.T) {
 
 // ---- a RAGSource a person made under the generated name is never written ----
 
-func personMade(ns, name string, model string) *kubemootv1alpha1.RAGSource {
+func personMade(ns, name string) *kubemootv1alpha1.RAGSource {
 	return &kubemootv1alpha1.RAGSource{
 		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns},
 		Spec: kubemootv1alpha1.RAGSourceSpec{
 			Source:            kubemootv1alpha1.SourceConfig{Type: kubemootv1alpha1.RAGSourceTypeGit},
-			EmbeddingModelRef: model,
+			EmbeddingModelRef: personModel,
 		},
 	}
 }
@@ -326,7 +326,7 @@ func assertUntouchedAndReported(t *testing.T, w *writeCounter, cl client.Client,
 func TestAPersonMadeRAGSourceWithTheToolIndexNameOfAnMCPServerIsUntouched(t *testing.T) {
 	srv := toolIndexedServer()
 	var w writeCounter
-	cl := fake.NewClientBuilder().WithScheme(gatewayScheme(t)).WithObjects(personMade(genNS, boundedName(srv.Name+"-tools"), personModel)).WithInterceptorFuncs(w.funcs()).Build()
+	cl := fake.NewClientBuilder().WithScheme(gatewayScheme(t)).WithObjects(personMade(genNS, boundedName(srv.Name+"-tools"))).WithInterceptorFuncs(w.funcs()).Build()
 	rec := events.NewFakeRecorder(4)
 	r := &MCPServerReconciler{Client: cl, Scheme: gatewayScheme(t), ConfigCache: configWithDefault(testNomicEmbed), Recorder: rec}
 	if err := r.ensureToolIndexed(context.Background(), srv); err != nil {
@@ -338,7 +338,7 @@ func TestAPersonMadeRAGSourceWithTheToolIndexNameOfAnMCPServerIsUntouched(t *tes
 func TestAPersonMadeRAGSourceWithTheToolIndexNameOfAnMCPGatewayIsUntouched(t *testing.T) {
 	gw := toolIndexGateway("", "")
 	var w writeCounter
-	cl := fake.NewClientBuilder().WithScheme(gatewayScheme(t)).WithObjects(personMade(gwEmbedNS, gw.Name+"-tools", personModel)).WithInterceptorFuncs(w.funcs()).Build()
+	cl := fake.NewClientBuilder().WithScheme(gatewayScheme(t)).WithObjects(personMade(gwEmbedNS, gw.Name+"-tools")).WithInterceptorFuncs(w.funcs()).Build()
 	rec := events.NewFakeRecorder(4)
 	r := &MCPGatewayReconciler{Client: cl, Scheme: gatewayScheme(t), ConfigCache: configWithDefault(testNomicEmbed), Recorder: rec}
 	if _, err := r.ensureToolIndexRAGSource(context.Background(), gw); err != nil {
@@ -351,7 +351,7 @@ func TestAPersonMadeRAGSourceWithTheResumeNameOfACrewIsUntouched(t *testing.T) {
 	scheme := agentReconcileScheme(t)
 	coord := &kubemootv1alpha1.Agent{ObjectMeta: metav1.ObjectMeta{Name: testCoord, Namespace: genNS, UID: types.UID("c1")}}
 	var w writeCounter
-	cl := fake.NewClientBuilder().WithScheme(scheme).WithObjects(coord, personMade(genNS, "crew-x-resumes", personModel)).WithInterceptorFuncs(w.funcs()).Build()
+	cl := fake.NewClientBuilder().WithScheme(scheme).WithObjects(coord, personMade(genNS, "crew-x-resumes")).WithInterceptorFuncs(w.funcs()).Build()
 	rec := events.NewFakeRecorder(4)
 	r := &AgentReconciler{Client: cl, Scheme: scheme, Recorder: rec}
 	if !r.createOrUpdateResumeRAGSource(context.Background(), coord, "crew-x-resumes", testCrewA, resumeSpecWith(testNomicEmbed)) {

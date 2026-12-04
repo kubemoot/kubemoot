@@ -101,23 +101,44 @@ func (r *RAGSourceReconciler) podCannotStart(ctx context.Context, pod *corev1.Po
 // pod's own spec is read: what it mounts or takes from the environment, and whether it exists.
 func (r *RAGSourceReconciler) missingMount(ctx context.Context, pod *corev1.Pod) string {
 	for _, v := range pod.Spec.Volumes {
-		if s := v.Secret; s != nil && (s.Optional == nil || !*s.Optional) && r.absent(ctx, pod.Namespace, s.SecretName, &corev1.Secret{}) {
-			return fmt.Sprintf("secret %s is not found: the pod waits for it to be mounted", s.SecretName)
-		}
-		if cm := v.ConfigMap; cm != nil && (cm.Optional == nil || !*cm.Optional) && r.absent(ctx, pod.Namespace, cm.Name, &corev1.ConfigMap{}) {
-			return fmt.Sprintf("configmap %s is not found: the pod waits for it to be mounted", cm.Name)
+		if why := r.missingVolumeSource(ctx, pod.Namespace, v); why != "" {
+			return why
 		}
 	}
 	for _, c := range append(append([]corev1.Container{}, pod.Spec.InitContainers...), pod.Spec.Containers...) {
-		for _, e := range c.Env {
-			if ref := e.ValueFrom; ref != nil && ref.SecretKeyRef != nil && (ref.SecretKeyRef.Optional == nil || !*ref.SecretKeyRef.Optional) &&
-				r.absent(ctx, pod.Namespace, ref.SecretKeyRef.Name, &corev1.Secret{}) {
-				return fmt.Sprintf("secret %s is not found: container %s needs it for %s", ref.SecretKeyRef.Name, c.Name, e.Name)
-			}
+		if why := r.missingEnvSecret(ctx, pod.Namespace, c); why != "" {
+			return why
 		}
 	}
 	return ""
 }
+
+// missingVolumeSource names the Secret or ConfigMap a volume mounts when it does not exist and is not optional.
+func (r *RAGSourceReconciler) missingVolumeSource(ctx context.Context, namespace string, v corev1.Volume) string {
+	if s := v.Secret; s != nil && !isOptional(s.Optional) && r.absent(ctx, namespace, s.SecretName, &corev1.Secret{}) {
+		return fmt.Sprintf("secret %s is not found: the pod waits for it to be mounted", s.SecretName)
+	}
+	if cm := v.ConfigMap; cm != nil && !isOptional(cm.Optional) && r.absent(ctx, namespace, cm.Name, &corev1.ConfigMap{}) {
+		return fmt.Sprintf("configmap %s is not found: the pod waits for it to be mounted", cm.Name)
+	}
+	return ""
+}
+
+// missingEnvSecret names the Secret a container takes a variable from when it does not exist and is not optional.
+func (r *RAGSourceReconciler) missingEnvSecret(ctx context.Context, namespace string, c corev1.Container) string {
+	for _, e := range c.Env {
+		ref := e.ValueFrom
+		if ref == nil || ref.SecretKeyRef == nil || isOptional(ref.SecretKeyRef.Optional) {
+			continue
+		}
+		if r.absent(ctx, namespace, ref.SecretKeyRef.Name, &corev1.Secret{}) {
+			return fmt.Sprintf("secret %s is not found: container %s needs it for %s", ref.SecretKeyRef.Name, c.Name, e.Name)
+		}
+	}
+	return ""
+}
+
+func isOptional(optional *bool) bool { return optional != nil && *optional }
 
 // absent reports whether the object does not exist; an error reading it says nothing.
 func (r *RAGSourceReconciler) absent(ctx context.Context, namespace, name string, into client.Object) bool {

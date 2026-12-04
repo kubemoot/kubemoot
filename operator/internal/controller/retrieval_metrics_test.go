@@ -87,9 +87,9 @@ func TestProbesAreCountedByWhereAndResult(t *testing.T) {
 	okBefore := testutil.ToFloat64(fingerprintProbes.WithLabelValues(idxNS, h.em.Name, probeBeforeBuild, probeOK))
 	badBefore := testutil.ToFloat64(fingerprintProbes.WithLabelValues(idxNS, h.em.Name, probeBeforeBuild, probeMismatch))
 
-	h.r.liveMatchesRecorded(context.Background(), h.em, probeBeforeBuild)
+	h.r.probeRecorded(context.Background(), h.em, probeBeforeBuild)
 	srv.setTilt(0.5)
-	h.r.liveMatchesRecorded(context.Background(), h.em, probeBeforeBuild)
+	h.r.probeRecorded(context.Background(), h.em, probeBeforeBuild)
 
 	if got := testutil.ToFloat64(fingerprintProbes.WithLabelValues(idxNS, h.em.Name, probeBeforeBuild, probeOK)); got != okBefore+1 {
 		t.Errorf("ok probes = %v", got)

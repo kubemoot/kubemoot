@@ -33,7 +33,11 @@ import (
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
 )
 
-const missingBusSecret = "nats.i.crew-grade-resumes"
+const (
+	missingBusSecret  = "nats.i.crew-grade-resumes"
+	unstartableCrewNS = "crew-grade"
+	unstartableCrew   = "grade"
+)
 
 // pendingPod is the indexer pod of a Job, Pending since age ago, mounting a Secret.
 func pendingPod(job string, age time.Duration, secret string) *corev1.Pod {
@@ -126,7 +130,7 @@ func TestAnIndexerPodThatCannotStartIsAFailedBuildInTheBackoff(t *testing.T) {
 	if fl == nil || fl.Count != 1 || !strings.Contains(fl.Reason, missingBusSecret) || res.RequeueAfter != time.Minute {
 		t.Fatalf("failures %+v requeue %v, want one failure naming the Secret and a minute's wait", fl, res.RequeueAfter)
 	}
-	if !strings.Contains(f.rag.Status.Message, missingBusSecret) || f.rag.Status.Phase != "Error" {
+	if !strings.Contains(f.rag.Status.Message, missingBusSecret) || f.rag.Status.Phase != phaseError {
 		t.Errorf("phase %q message %q, want the reason on the status", f.rag.Status.Phase, f.rag.Status.Message)
 	}
 	err := f.r.Get(context.Background(), types.NamespacedName{Namespace: rbacTestNS, Name: job}, &batchv1.Job{})
@@ -171,15 +175,15 @@ func TestAnIndexingJobHasASafetyNetDeadline(t *testing.T) {
 
 func resumeCoordinator() *kubemootv1alpha1.Agent {
 	return &kubemootv1alpha1.Agent{
-		ObjectMeta: metav1.ObjectMeta{Name: testCoord, Namespace: "crew-grade", UID: types.UID("c1"),
-			Labels: map[string]string{labelCrew: "grade"}},
+		ObjectMeta: metav1.ObjectMeta{Name: testCoord, Namespace: unstartableCrewNS, UID: types.UID("c1"),
+			Labels: map[string]string{labelCrew: unstartableCrew}},
 		Spec: kubemootv1alpha1.AgentSpec{DiscussRole: roleCoordinator},
 	}
 }
 
 func generatedResumeRAGSource(coord *kubemootv1alpha1.Agent) *kubemootv1alpha1.RAGSource {
 	return &kubemootv1alpha1.RAGSource{ObjectMeta: metav1.ObjectMeta{
-		Name: resumeRAGSourceName("grade"), Namespace: coord.Namespace,
+		Name: resumeRAGSourceName(unstartableCrew), Namespace: coord.Namespace,
 		Labels:          map[string]string{labelManagedBy: managedByValue, labelComponent: componentResumeRAG},
 		OwnerReferences: []metav1.OwnerReference{*metav1.NewControllerRef(coord, kubemootv1alpha1.GroupVersion.WithKind("Agent"))},
 	}}
@@ -193,7 +197,7 @@ func TestACrewWithNoCrewResourceGetsNoResumeIndexAndLosesAStaleOne(t *testing.T)
 
 	r.syncCrewResumes(context.Background(), coord)
 
-	err := cl.Get(context.Background(), types.NamespacedName{Namespace: "crew-grade", Name: resumeRAGSourceName("grade")}, &kubemootv1alpha1.RAGSource{})
+	err := cl.Get(context.Background(), types.NamespacedName{Namespace: unstartableCrewNS, Name: resumeRAGSourceName(unstartableCrew)}, &kubemootv1alpha1.RAGSource{})
 	if !apierrors.IsNotFound(err) {
 		t.Errorf("the stale resume RAGSource of a crew with no Crew resource must be removed by the operator (%v)", err)
 	}
@@ -202,7 +206,7 @@ func TestACrewWithNoCrewResourceGetsNoResumeIndexAndLosesAStaleOne(t *testing.T)
 func TestACrewsOwnPersonMadeRAGSourceIsNotRemoved(t *testing.T) {
 	scheme := agentReconcileScheme(t)
 	coord := resumeCoordinator()
-	mine := personMade("crew-grade", resumeRAGSourceName("grade"), personModel)
+	mine := personMade(unstartableCrewNS, resumeRAGSourceName(unstartableCrew))
 	cl := fake.NewClientBuilder().WithScheme(scheme).WithObjects(coord, mine).Build()
 	r := &AgentReconciler{Client: cl, Scheme: scheme}
 
@@ -215,11 +219,11 @@ func TestACrewsOwnPersonMadeRAGSourceIsNotRemoved(t *testing.T) {
 
 func TestCrewExistsNeedsALiveCrewOfThatName(t *testing.T) {
 	scheme := agentReconcileScheme(t)
-	deleting := &kubemootv1alpha1.Crew{ObjectMeta: metav1.ObjectMeta{Name: "going", Namespace: "crew-grade", Finalizers: []string{"x"}, DeletionTimestamp: &metav1.Time{Time: time.Now()}}}
-	live := &kubemootv1alpha1.Crew{ObjectMeta: metav1.ObjectMeta{Name: "grade", Namespace: "crew-grade"}}
+	deleting := &kubemootv1alpha1.Crew{ObjectMeta: metav1.ObjectMeta{Name: "going", Namespace: unstartableCrewNS, Finalizers: []string{"x"}, DeletionTimestamp: &metav1.Time{Time: time.Now()}}}
+	live := &kubemootv1alpha1.Crew{ObjectMeta: metav1.ObjectMeta{Name: unstartableCrew, Namespace: unstartableCrewNS}}
 	r := &AgentReconciler{Client: fake.NewClientBuilder().WithScheme(scheme).WithObjects(live, deleting).Build()}
-	for name, want := range map[string]bool{"grade": true, "going": false, "other": false} {
-		if got := r.crewExists(context.Background(), "crew-grade", name); got != want {
+	for name, want := range map[string]bool{unstartableCrew: true, "going": false, testMismatchName: false} {
+		if got := r.crewExists(context.Background(), unstartableCrewNS, name); got != want {
 			t.Errorf("crewExists(%s) = %v, want %v", name, got, want)
 		}
 	}

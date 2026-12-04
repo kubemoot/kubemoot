@@ -52,13 +52,6 @@ const (
 	probeInconclusive
 )
 
-// liveMatchesRecorded reports whether the model still embeds as recorded; a probe that is not
-// conclusive reads as not matching. See probeRecorded for the three outcomes.
-func (r *RAGSourceReconciler) liveMatchesRecorded(ctx context.Context, em *kubemootv1alpha1.EmbeddingModel, where string) (bool, string) {
-	verdict, why := r.probeRecorded(ctx, em, where)
-	return verdict == probeSame, why
-}
-
 // probeRecorded probes the model at the endpoint an index build uses and compares it with the
 // fingerprint recorded for the EmbeddingModel. With no store to keep fingerprints in, or none recorded
 // yet, there is nothing to compare and the model passes: identity alone guards the index then. The
