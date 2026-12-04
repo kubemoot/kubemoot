@@ -47,10 +47,11 @@ import (
 
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
 	"github.com/kubemoot/kubemoot/operator/internal/vectorstore"
+	meshcontract "github.com/kubemoot/kubemoot/operator/pkg/mesh"
 )
 
 const (
-	componentIndexer         = "indexer"
+	componentIndexer         = meshcontract.ComponentIndexer
 	envVectorstoreHost       = "KUBEMOOT_VECTORSTORE_HOST"
 	envVectorstorePort       = "KUBEMOOT_VECTORSTORE_PORT"
 	envVectorstoreDatabase   = "KUBEMOOT_VECTORSTORE_DATABASE"

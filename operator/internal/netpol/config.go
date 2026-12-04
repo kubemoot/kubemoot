@@ -15,6 +15,8 @@ package netpol
 
 import (
 	"strings"
+
+	"github.com/kubemoot/kubemoot/operator/pkg/mesh"
 )
 
 // Labels and names shared by every generated object.
@@ -47,7 +49,7 @@ const (
 	// CredentialLeaseValue is the value of LabelCredentialLease.
 	CredentialLeaseValue = "true"
 	// LabelRAGSource is on the pods of a RAGSource's indexer Job, with the RAGSource's name.
-	LabelRAGSource = "kubemoot.ai/ragsource"
+	LabelRAGSource = mesh.LabelRAGSource
 	// LabelAgent is on every agent pod.
 	LabelAgent = "kubemoot.ai/agent"
 
@@ -61,7 +63,7 @@ const (
 	ComponentMCPServer  = "mcp-server"
 	ComponentMCPGateway = "mcp-gateway"
 	// ComponentIndexer is the component label of an indexer Job's pods.
-	ComponentIndexer           = "indexer"
+	ComponentIndexer           = mesh.ComponentIndexer
 	ComponentDiscussionGateway = "discussion-gateway"
 	// ComponentMootStore is the component label of a Moot store's pods.
 	ComponentMootStore    = "moot-store"

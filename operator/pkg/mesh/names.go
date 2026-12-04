@@ -128,10 +128,18 @@ const (
 	ComponentScheduling   = "scheduled"
 	ComponentWorkspace    = "workspace-read"
 	ComponentFitness      = "fitness"
-	ComponentIndexer      = "indexer"
+	// ComponentIndexer is the component label of an indexing Job's pods and the name of its bus user. The
+	// label and the user are one name, so a policy that admits the pods and a credential that names them
+	// cannot disagree.
+	ComponentIndexer = "indexer"
 	// ComponentOperator is the operator's connection to one namespace's account.
 	ComponentOperator = "operator"
 )
+
+// LabelRAGSource is the label of an indexing Job's pods that carries the name of the RAGSource they index.
+// The network policy that admits the indexer of one tool index, the controller that labels the pods and
+// the ones that select them by it all read this one name.
+const LabelRAGSource = "kubemoot.ai/ragsource"
 
 // InboxPrefix is the reply-subject prefix of one component's connection. Every user in the
 // account holds a prefix of its own: a grant on "_INBOX.>" would let a user read the replies

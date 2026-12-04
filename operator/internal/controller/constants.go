@@ -16,6 +16,8 @@ limitations under the License.
 
 package controller
 
+import meshcontract "github.com/kubemoot/kubemoot/operator/pkg/mesh"
+
 // Kubernetes well-known labels
 const (
 	labelManagedBy = "app.kubernetes.io/managed-by"
@@ -43,7 +45,7 @@ const (
 	// crewVersionLabel carries the crew Helm chart version, stamped by the crew
 	// chart's labels helper. Provenance: which crew VERSION produced a thread/run.
 	crewVersionLabel = "kubemoot.ai/crew-version"
-	labelRAGSource   = "kubemoot.ai/ragsource"
+	labelRAGSource   = meshcontract.LabelRAGSource
 	// labelVectorStoreClient marks every pod Kubemoot runs that connects to the installation's
 	// vector store (indexer Jobs, query services, the operator). The store's network policy
 	// admits PostgreSQL connections from pods with it and from no others.
