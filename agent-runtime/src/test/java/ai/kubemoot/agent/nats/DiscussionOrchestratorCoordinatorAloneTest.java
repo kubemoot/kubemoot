@@ -333,4 +333,59 @@ class DiscussionOrchestratorCoordinatorAloneTest {
         assertFalse(state.advisoryDispatched.get(), "nothing is queued, so a later tick may dispatch again");
         assertEquals(DiscussionOrchestrator.Phase.ADVISORY, state.phase);
     }
+
+    @Test
+    void aPauseNeverSavesAPhaseTheEdgeJustLeft() throws Exception {
+        // Pause reads ADVISORY while the edge's task claims it: with the check and the write under the same lock
+        // the pause either comes first (the claim fails) or sees the claimed phase. Saving ADVISORY after a
+        // successful claim would restore a thread whose dispatch is spent, and it would sit until the ceiling.
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            for (int round = 0; round < 5000; round++) {
+                var state = advisoryThread("race-" + round);
+                var start = new java.util.concurrent.CyclicBarrier(2);
+                var claimed = pool.submit(() -> {
+                    start.await();
+                    return state.claimAdvisory(DiscussionOrchestrator.Phase.EVALUATING);
+                });
+                var saved = pool.submit(() -> {
+                    start.await();
+                    return state.pause();
+                });
+                boolean won = claimed.get();
+                var savedPhase = saved.get();
+                if (won) {
+                    assertTrue(savedPhase == null || savedPhase == DiscussionOrchestrator.Phase.EVALUATING,
+                            "round " + round + ": a claimed edge was paused as " + savedPhase);
+                } else {
+                    assertEquals(DiscussionOrchestrator.Phase.ADVISORY, savedPhase, "round " + round + ": the pause came first");
+                }
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    @Test
+    void aResumeRestoresAnAdvisoryThreadThatItsDispatchCanStartAgain() throws Exception {
+        var entered = holdTheLookup(NO_AGENTS);
+        var state = advisoryThread("pause-resume");
+        orchestrator.registerPendingForTest(state.threadId);
+        orchestrator.checkThreadTransition(state, Instant.now());
+        assertTrue(entered.await(5, java.util.concurrent.TimeUnit.SECONDS));
+
+        assertEquals(DiscussionOrchestrator.Phase.ADVISORY, state.pause(), "paused before the edge claimed");
+        holdRelease.countDown();
+        awaitLlmIdle();
+        assertFalse(state.advisoryDispatched.get(), "the lost claim released the dispatch");
+        assertEquals(DiscussionOrchestrator.Phase.ADVISORY, state.resume());
+
+        kvHolds(NO_AGENTS, 1);
+        when(chatService.simpleLlmCallWithTokens(any(), anyString()))
+                .thenReturn(new ChatService.SimpleLlmResult(ANSWER, 1, 1));
+        orchestrator.checkThreadTransition(state, Instant.now());
+        awaitLlmIdle();
+
+        assertEquals(DiscussionOrchestrator.Phase.CLOSED, state.phase, "the resumed thread's next tick started the edge");
+    }
 }
