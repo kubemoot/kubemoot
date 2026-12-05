@@ -28,6 +28,7 @@ type AskerRule struct {
 	// decides entitlement on each call the crew's tools make. Today the gateway does not check
 	// that the person has connected the account; leasing it per person is a later step.
 	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$`
+	// +kubebuilder:validation:MaxLength=63
 	// +optional
 	ConnectedAccount string `json:"connectedAccount,omitempty"`
 
