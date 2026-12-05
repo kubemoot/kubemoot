@@ -6,7 +6,7 @@
 
 # Web framework
 fastapi>=0.165.0,<0.166.0
-uvicorn[standard]>=0.54.0,<0.55.0
+uvicorn[standard]>=0.55.0,<0.56.0
 
 # HTTP client for embedding calls
 httpx>=0.29.0,<0.30.0
