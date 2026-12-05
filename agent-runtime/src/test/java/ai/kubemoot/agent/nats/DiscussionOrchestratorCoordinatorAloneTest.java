@@ -17,6 +17,7 @@ import java.util.Optional;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -266,5 +267,70 @@ class DiscussionOrchestratorCoordinatorAloneTest {
 
         assertEquals(DiscussionOrchestrator.Phase.EVALUATING, state.phase);
         verify(resumeSearchClient, atLeastOnce()).isAvailable(); // the evaluating path's pre-filter ran
+    }
+
+    /** The catalog read blocks until released, so a test acts between the dispatch and the edge's task. */
+    private java.util.concurrent.CountDownLatch holdTheLookup(String json) throws Exception {
+        var entered = new java.util.concurrent.CountDownLatch(1);
+        var release = new java.util.concurrent.CountDownLatch(1);
+        var entry = mock(KeyValueEntry.class);
+        when(entry.getValue()).thenReturn(json.getBytes(StandardCharsets.UTF_8));
+        when(entry.getRevision()).thenReturn(1L);
+        when(kv.get(anyString())).thenAnswer(call -> {
+            entered.countDown();
+            assertTrue(release.await(5, java.util.concurrent.TimeUnit.SECONDS), "the test releases the lookup");
+            return entry;
+        });
+        holdRelease = release;
+        return entered;
+    }
+
+    private java.util.concurrent.CountDownLatch holdRelease;
+
+    @Test
+    void aThreadStoppedBeforeTheEdgeRunsStaysClosedAndCallsNoModel() throws Exception {
+        var entered = holdTheLookup(NO_AGENTS);
+        var state = advisoryThread("stopped");
+        orchestrator.registerPendingForTest(state.threadId);
+
+        orchestrator.checkThreadTransition(state, Instant.now());
+        assertTrue(entered.await(5, java.util.concurrent.TimeUnit.SECONDS), "the edge's task is running");
+        orchestrator.handleStopRequest(state, state.threadId, "dashboard");
+        assertEquals(DiscussionOrchestrator.Phase.CLOSED, state.phase, "the stop closed the thread");
+        holdRelease.countDown();
+        awaitLlmIdle();
+
+        assertEquals(DiscussionOrchestrator.Phase.CLOSED, state.phase, "the edge did not reopen the thread");
+        verifyNoInteractions(chatService);
+        verifyNoInteractions(resumeSearchClient);
+    }
+
+    @Test
+    void aThreadPausedBeforeTheEdgeRunsIsLeftAloneAndCanDispatchAgainOnResume() throws Exception {
+        var entered = holdTheLookup(NO_AGENTS);
+        var state = advisoryThread("paused");
+        orchestrator.registerPendingForTest(state.threadId);
+
+        orchestrator.checkThreadTransition(state, Instant.now());
+        assertTrue(entered.await(5, java.util.concurrent.TimeUnit.SECONDS));
+        state.phase = DiscussionOrchestrator.Phase.PAUSED;
+        holdRelease.countDown();
+        awaitLlmIdle();
+
+        assertEquals(DiscussionOrchestrator.Phase.PAUSED, state.phase);
+        assertFalse(state.advisoryDispatched.get(), "the dispatch is released, so the resumed thread's next tick starts it");
+        verifyNoInteractions(chatService);
+    }
+
+    @Test
+    void aRefusedSubmitReleasesTheDispatchAndRethrows() throws Exception {
+        kvHolds(NO_AGENTS, 1);
+        orchestrator.stopLlmExecutor();
+        var state = advisoryThread("refused");
+
+        assertThrows(RuntimeException.class, () -> orchestrator.checkThreadTransition(state, Instant.now()));
+
+        assertFalse(state.advisoryDispatched.get(), "nothing is queued, so a later tick may dispatch again");
+        assertEquals(DiscussionOrchestrator.Phase.ADVISORY, state.phase);
     }
 }

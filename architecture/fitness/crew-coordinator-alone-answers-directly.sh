@@ -34,16 +34,20 @@ check_operator() {
 
 check_runtime() {
   [ -f "${orch}" ] || { arch_fail "${orch} is missing: nothing says how a lone coordinator answers"; return; }
-  local edge alone shared asked entered
+  local edge leave alone shared asked claimed entered
   edge="$(body "${orch}" transitionToEvaluating)"
   [ -n "${edge}" ] || { arch_fail "${orch} has no transitionToEvaluating"; return; }
   grep -qF 'submitLlm(' <<<"${edge}" || arch_fail "transitionToEvaluating does not run the crew lookup on the llmExecutor (submitLlm): it would block the phase checker"
-  asked="$(grep -nF 'crewHasNoMembers(' <<<"${edge}" | head -n 1 | cut -d: -f1)"
-  entered="$(grep -nF 'enterEvaluating(' <<<"${edge}" | head -n 1 | cut -d: -f1)"
-  { [ -n "${asked}" ] && [ -n "${entered}" ] && [ "${asked}" -lt "${entered}" ]; } ||
-    arch_fail "transitionToEvaluating does not ask crewHasNoMembers before it enters EVALUATING"
-  grep -qF 'runCoordinatorAlone(' <<<"${edge}" || arch_fail "transitionToEvaluating does not send an empty crew to runCoordinatorAlone"
   grep -qF 'Phase.EVALUATING' <<<"${edge}" && arch_fail "transitionToEvaluating sets EVALUATING itself, before it knows the crew"
+  grep -qF 'advisoryDispatched.set(false)' <<<"${edge}" || arch_fail "transitionToEvaluating does not release the dispatch when submitLlm throws: the thread would never leave ADVISORY"
+  leave="$(body "${orch}" leaveAdvisory)"
+  [ -n "${leave}" ] || { arch_fail "${orch} has no leaveAdvisory, the task of the ADVISORY edge"; return; }
+  asked="$(grep -nF 'crewHasNoMembers(' <<<"${leave}" | head -n 1 | cut -d: -f1)"
+  claimed="$(grep -nF 'claimAdvisory(' <<<"${leave}" | head -n 1 | cut -d: -f1)"
+  entered="$(grep -nF 'enterEvaluating(' <<<"${leave}" | head -n 1 | cut -d: -f1)"
+  { [ -n "${asked}" ] && [ -n "${claimed}" ] && [ -n "${entered}" ] && [ "${asked}" -lt "${claimed}" ] && [ "${claimed}" -lt "${entered}" ]; } ||
+    arch_fail "leaveAdvisory does not ask crewHasNoMembers, then claim the edge (claimAdvisory), before it enters EVALUATING: a stopped or closed thread could be reopened"
+  grep -qF 'runCoordinatorAlone(' <<<"${leave}" || arch_fail "leaveAdvisory does not send an empty crew to runCoordinatorAlone"
   alone="$(body "${orch}" runCoordinatorAlone)"
   grep -qF 'answerDirectlyIfChosen(' <<<"${alone}" || arch_fail "the lone coordinator does not answer through answerDirectlyIfChosen, the decision the advisory step shares"
   grep -qF 'transitionToSynthesis(' <<<"${alone}" || arch_fail "the lone coordinator has no synthesis fallback"
