@@ -40,7 +40,13 @@ design: a read-only guide to one namespace whose Toolers split by question shape
 (`workloads`, `events`, `networking`, `config`) and whose Analyst (`reviewer`) checks the
 answer against what they gathered. See [The starter crew](../starter-crew/).
 
-**Minimum viable crew.** A crew needs at minimum one coordinator and one Tooler.
+**Minimum viable crew.** A crew needs only a coordinator. A crew with no other
+agent answers every question directly from its coordinator, with no triage, no
+evaluation phase and no waiting; the coordinator knows it is alone because the
+operator publishes the crew's agent list, and an empty list means no one else is
+there. The first agent you add joins the discussion from the next question on, and
+discussions then run the normal way: the coordinator selects who to ask, the
+agents evaluate, and the coordinator writes the answer.
 Start small and add agents as you discover gaps rather than pre-populating for
 hypothetical questions. The onboarding system can help: when no Tooler scores
 above the confidence threshold on a question, the coordinator signals a capability gap

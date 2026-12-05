@@ -15,3 +15,8 @@ DESCRIPTION A Moot's deletion never waits on its own store: a crew retiring whil
 PATHS operator/internal/controller/crew_controller.go operator/internal/controller/crew_cascade.go
 ASSERT [moot-deletion-completes] a Moot's deletion never waits on its own store: a retiring crew skips promoting its facts, and says so in an event, when its Moot no longer exists or has a deletion timestamp or its namespace is gone or terminating, and decides that before it touches the store; it retries only while the Moot is live
 
+
+DEFINE COMPONENT crew-coordinator-alone
+DESCRIPTION A new crew is a coordinator alone, and it answers directly from the crew's state, never from a clock
+PATHS operator/internal/controller/resume_sync.go agent-runtime/src/main/java/ai/kubemoot/agent/nats/DiscussionOrchestrator.java
+ASSERT [crew-coordinator-alone-answers-directly] a crew with only a coordinator answers directly: the operator publishes an empty resume record (an empty JSON array) when the crew has no agent besides the coordinator and never reads a failed list as empty, and the agent-runtime reads that record before it enters EVALUATING and, with no agent in it, answers from the coordinator's own reasoning without triage, an evaluation phase or a grace window

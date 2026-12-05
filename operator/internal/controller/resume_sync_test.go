@@ -126,7 +126,7 @@ func TestCompileCrewResumes(t *testing.T) {
 	).Build()
 	r := &AgentReconciler{Client: cli}
 
-	resumes := r.compileCrewResumes(context.Background(), coord, testCrewName)
+	resumes, _ := r.compileCrewResumes(context.Background(), coord, testCrewName)
 	if len(resumes) != 2 {
 		t.Fatalf("got %d resumes, want 2 (coordinator + other-crew excluded): %+v", len(resumes), resumes)
 	}
@@ -176,7 +176,7 @@ func TestResumeIgnoresPromptText(t *testing.T) {
 	}).Build()
 	coord := mkResumeAgent(testCrewNamespace, testHomelabCoordinator, testCrewName, testRoleCoordinator, nil)
 	r := &AgentReconciler{Client: cli}
-	resumes := r.compileCrewResumes(context.Background(), coord, testCrewName)
+	resumes, _ := r.compileCrewResumes(context.Background(), coord, testCrewName)
 	raw, err := json.Marshal(resumes)
 	if err != nil {
 		t.Fatal(err)
