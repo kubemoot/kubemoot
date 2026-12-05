@@ -447,11 +447,10 @@ jobs:
           LIAISON_TOKEN: ${{ secrets.GROK_E2E_LIAISON_TOKEN }}
         run: bash test/e2e/grok-build-gate.sh
 
+      # The pinned, checksum-verified kubectl the image builds use; the one place the version and its sha256 live.
       - name: Install kubectl
         if: steps.gate.outputs.run == 'true'
-        run: |
-          curl -sLO "https://dl.k8s.io/release/$(curl -sL https://dl.k8s.io/release/stable.txt)/bin/linux/amd64/kubectl"
-          chmod +x kubectl && sudo mv kubectl /usr/local/bin/
+        uses: ./.github/actions/install-kubectl
 
       # The runner's own kubeconfig, or the KUBECONFIG_DATA secret the Integration Test uses; the
       # cluster's CA is self-signed.
