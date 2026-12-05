@@ -25,7 +25,11 @@ fi
 if [ ! -f "${testfile}" ]; then
   arch_fail "${testfile} does not exist, so no test installs the chart CRDs on the minimum Kubernetes"
 else
-  grep -q 'chart.*kubemoot-operator.*crds' "${testfile}" && grep -q 'env.Start()' "${testfile}" && ! grep -qE 't\.Skip\(\)|t\.SkipNow\(\)' "${testfile}" ||
-    arch_fail "${testfile} does not start an API server on the chart's crds directory, or skips unconditionally"
+  # A local run without the assets may skip; a CI run must fail. Any skip other than the one
+  # Skipf behind the unset-assets check, and a test with no CI Fatalf before it, is a violation.
+  skips="$(grep -cE 't\.Skip(Now|f)?\(' "${testfile}")"
+  grep -q 'chart.*kubemoot-operator.*crds' "${testfile}" && grep -q 'env.Start()' "${testfile}" &&
+    grep -q 'os.Getenv("CI")' "${testfile}" && grep -q 't\.Fatalf("%s is not set in CI' "${testfile}" && [ "${skips}" -le 1 ] ||
+    arch_fail "${testfile} does not start an API server on the chart's crds directory, does not fail (t.Fatalf) when CI is set and the minimum-version API server is missing, or skips (t.Skip, t.Skipf, t.SkipNow) more than the one local-only skip"
 fi
 arch_done
