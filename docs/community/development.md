@@ -257,6 +257,11 @@ when it is slower than the short tier allows, tag it:
   signs a person in at a fake issuer, connects an account at a fake OAuth service, leases the token,
   refreshes it and makes a tool call with it, then disconnects. It is a long test: `go test -short` skips it
   and Staging runs it.
+- **A cluster end to end test:** `test/e2e/grok-build.sh` drives a real Grok Build against a crew through the
+  liaison. It is a long test in `test/e2e/`, which the shell runner does not search, and only the
+  `grok-build` job of the Staging workflow runs it (the rule `grok-e2e-staging-only` keeps it so). Its
+  helpers run in the short tier (`.github/scripts/test-grok-build-e2e.sh`, against streams recorded from a
+  real run).
 - **Fuzz** targets (`func FuzzXxx`) run in Staging and in the nightly Fuzz workflow, never on a
   pull request. Their seed corpora run as plain tests in the short tier.
 

@@ -1,0 +1,13 @@
+{"type":"tool_call","toolCallId":"call_0","title":"use_tool","kind":"use_tool","status":"pending","toolName":"use_tool","rawInput":{"tool_name":"kubemoot__list_crews","tool_input":{}},"content":[],"locations":[]}
+{"type":"tool_call_update","toolCallId":"call_0","status":null,"content":[],"rawOutput":null,"locations":[]}
+{"type":"tool_call_update","toolCallId":"call_0","status":"completed","content":[],"rawOutput":{"type":"MCP","tool_name":"list_crews","server_name":"kubemoot","output":{"OkayOutput":"{\"crews\": [{\"name\": \"demo-crew\", \"namespace\": \"demo\", \"ready\": true, \"description\": \"A demo crew\"}]}"}},"locations":[]}
+{"type":"tool_call","toolCallId":"call_1","title":"use_tool","kind":"use_tool","status":"pending","toolName":"use_tool","rawInput":{"tool_name":"kubemoot__ask","tool_input":{"crew":"demo-crew","question":"what is the answer?"}},"content":[],"locations":[]}
+{"type":"tool_call_update","toolCallId":"call_1","status":null,"content":[],"rawOutput":null,"locations":[]}
+{"type":"tool_call_update","toolCallId":"call_1","status":"completed","content":[],"rawOutput":{"type":"MCP","tool_name":"ask","server_name":"kubemoot","output":{"OkayOutput":"{\"status\": \"pending\", \"ticket\": \"t1\"}"}},"locations":[]}
+{"type":"tool_call","toolCallId":"call_2","title":"use_tool","kind":"use_tool","status":"pending","toolName":"use_tool","rawInput":{"tool_name":"kubemoot__get_answer","tool_input":{"ticket":"t1"}},"content":[],"locations":[]}
+{"type":"tool_call_update","toolCallId":"call_2","status":null,"content":[],"rawOutput":null,"locations":[]}
+{"type":"tool_call_update","toolCallId":"call_2","status":"completed","content":[],"rawOutput":{"type":"MCP","tool_name":"get_answer","server_name":"kubemoot","output":{"OkayOutput":"{\"status\": \"pending\", \"contributions\": 1}"}},"locations":[]}
+{"type":"tool_call","toolCallId":"call_3","title":"use_tool","kind":"use_tool","status":"pending","toolName":"use_tool","rawInput":{"tool_name":"kubemoot__get_answer","tool_input":{"ticket":"t1"}},"content":[],"locations":[]}
+{"type":"tool_call_update","toolCallId":"call_3","status":null,"content":[],"rawOutput":null,"locations":[]}
+{"type":"text","data":"The demo-crew answered: 42."}
+{"type":"end","stopReason":"end_turn","sessionId":"session","requestId":"request","cwd":"/work","usage":{"input_tokens":50,"cache_read_input_tokens":0,"cache_creation_input_tokens":0,"output_tokens":25,"reasoning_tokens":0,"total_tokens":75},"num_turns":5,"modelUsage":{"scripted":{"inputTokens":50,"outputTokens":25,"cacheReadInputTokens":0,"cacheCreationInputTokens":0,"modelCalls":5}}}

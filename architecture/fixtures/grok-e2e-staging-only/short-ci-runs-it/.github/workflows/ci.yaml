@@ -1,0 +1,6 @@
+name: CI
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - run: bash test/e2e/grok-build.sh
