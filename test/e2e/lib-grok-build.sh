@@ -74,13 +74,17 @@ EOF
 
 # grok_mcp_calls STREAM: one line per finished liaison tool call in a streaming-json stream, as
 # "<tool> <ok|error> <status>", where status is the "status" of the tool's JSON result ("-" when the
-# result has none). Only calls to the MCP server named kubemoot count.
+# result has none). The liaison's settled marker is status "answered" together with a non-empty
+# "answer" field; "answered" with no answer is reported as "answered-empty", so only a settled crew
+# answer reads "answered". Wording is never read: a progress message is status "pending" whatever its
+# text says. Only calls to the MCP server named kubemoot count.
 grok_mcp_calls() {
     jq -r '
         select(.type == "tool_call_update" and (.rawOutput.type? == "MCP") and (.rawOutput.server_name? == "kubemoot"))
         | .rawOutput as $r
         | if ($r.output | has("OkayOutput"))
-          then "\($r.tool_name) ok \((try ($r.output.OkayOutput | fromjson | .status) catch null) // "-")"
+          then "\($r.tool_name) ok \((try ($r.output.OkayOutput | fromjson
+              | if .status == "answered" then (if ((.answer // "") | length) > 0 then "answered" else "answered-empty" end) else .status end) catch null) // "-")"
           else "\($r.tool_name) error -" end' "$1"
 }
 
@@ -94,7 +98,8 @@ grok_answer_text() {
 # wording:
 #   - a liaison tool call finished (Grok Build reached the liaison);
 #   - list_crews or ask was called, then get_answer, and the last get_answer reported "answered"
-#     (or ask itself returned the answer inside its own wait, in which case there is no ticket to poll);
+#     (or ask itself returned the settled answer inside its own wait, status "answered" with the answer, in
+#     which case there is no ticket to poll; an ask that returned progress is not that);
 #   - no tool call ended in an error, and the stream has no error event and ends with "end";
 #   - the final text is not empty and names the crew.
 grok_stream_check() {
@@ -110,7 +115,7 @@ grok_stream_check() {
             note "neither list_crews nor ask was called"
         fi
         if ! grep -q '^get_answer ' <<<"$calls"; then
-            grep -q '^ask ok answered$' <<<"$calls" || note "get_answer was never called, and ask did not return the answer itself"
+            grep -q '^ask ok answered$' <<<"$calls" || note "get_answer was never called, and ask did not return a settled answer (status answered with an answer)"
         else
             [ "$(grep '^get_answer ' <<<"$calls" | tail -n 1)" = "get_answer ok answered" ] ||
                 note "the last get_answer did not report answered: $(grep '^get_answer ' <<<"$calls" | tail -n 1)"
