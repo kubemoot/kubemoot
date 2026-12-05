@@ -1198,22 +1198,17 @@ public class DiscussionOrchestrator {
 
     /** Dashboard "Pause": save the current phase; the phase-check skips PAUSED threads. */
     private void handlePauseRequest(ThreadState state, String threadId, String agentName) {
-        if (canPause(state.phase)) {
-            state.phaseBeforePause = state.phase;
-            state.phase = Phase.PAUSED;
+        Phase saved = state.pause();
+        if (saved != null) {
             enterPhase(state, "pause");
-            log.info("Thread {} paused by {} — saved phase {}", threadId, agentName,
-                    state.phaseBeforePause);
+            log.info("Thread {} paused by {} — saved phase {}", threadId, agentName, saved);
         }
     }
 
     /** Dashboard "Resume": restore the saved phase (default EVALUATING) and reset the clock. */
     private void handleResumeRequest(ThreadState state, String threadId, String agentName) {
-        Phase restored = resumeTarget(state.phase, state.phaseBeforePause);
+        Phase restored = state.resume();
         if (restored != null) {
-            state.phase = restored;
-            state.phaseStarted = Instant.now();
-            state.phaseBeforePause = null;
             enterPhase(state, "resume");
             log.info("Thread {} resumed by {} → {}", threadId, agentName, restored);
         }
@@ -5921,6 +5916,32 @@ public class DiscussionOrchestrator {
             phase = next;
             phaseStarted = Instant.now();
             return true;
+        }
+
+        /**
+         * Pauses the thread: the check and the phase write are one step under the thread's lock, the monitor
+         * {@link #claimAdvisory} takes, so a pause cannot save a phase another step has just left. Returns the
+         * phase it saved, or null when a pause is not honored from the current phase.
+         */
+        synchronized Phase pause() {
+            if (!canPause(phase)) {
+                return null;
+            }
+            phaseBeforePause = phase;
+            phase = Phase.PAUSED;
+            return phaseBeforePause;
+        }
+
+        /** Resumes a paused thread under the same lock; returns the restored phase, or null when it was not paused. */
+        synchronized Phase resume() {
+            Phase restored = resumeTarget(phase, phaseBeforePause);
+            if (restored == null) {
+                return null;
+            }
+            phase = restored;
+            phaseStarted = Instant.now();
+            phaseBeforePause = null;
+            return restored;
         }
 
         synchronized boolean markStopped() {
