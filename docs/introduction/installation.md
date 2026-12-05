@@ -31,7 +31,7 @@ its own page:
   are `amd64` only today, so on an `arm64` node the image pulls but the
   container does not start: the pod shows `Error` or `CrashLoopBackOff`, and its log
   (`kubectl logs`) says `exec format error`. The [Roadmap](../roadmap/#images-for-arm64) tracks `arm64` images.
-- **A Kubernetes cluster** (v1.30+) and `kubectl` configured against it. Cluster-admin
+- **A Kubernetes cluster** (Kubernetes 1.35 or later) and `kubectl` configured against it. Cluster-admin
   is required for the initial install, since Kubemoot installs CRDs and cluster-scoped
   RBAC.
 - **Helm** (v3.8+, for OCI charts). The operator ships only as a Helm chart.
