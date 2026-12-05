@@ -188,6 +188,7 @@ spec:
                           tools act with, which this crew declares in spec.connectedAccounts. The outside service
                           decides entitlement on each call the crew's tools make. Today the gateway does not check
                           that the person has connected the account; leasing it per person is a later step.
+                        maxLength: 63
                         pattern: ^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$
                         type: string
                       external:

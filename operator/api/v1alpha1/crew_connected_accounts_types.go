@@ -39,6 +39,7 @@ type ConnectedAccount struct {
 	// registry.callerCredential.account name it, and two crews that declare one name declare
 	// one service. It is a DNS label.
 	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$`
+	// +kubebuilder:validation:MaxLength=63
 	Name string `json:"name"`
 
 	// DisplayName is the service's name as the person sees it on the consent page and in an

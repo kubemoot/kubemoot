@@ -138,6 +138,7 @@ spec:
                               tools act with, which this crew declares in spec.connectedAccounts. The outside service
                               decides entitlement on each call the crew's tools make. Today the gateway does not check
                               that the person has connected the account; leasing it per person is a later step.
+                            maxLength: 63
                             pattern: ^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$
                             type: string
                           external:
@@ -482,6 +483,7 @@ spec:
                             Name keys the account across the install: a crew and an MCPServer's
                             registry.callerCredential.account name it, and two crews that declare one name declare
                             one service. It is a DNS label.
+                          maxLength: 63
                           pattern: ^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$
                           type: string
                         purpose:
@@ -1018,9 +1020,9 @@ spec:
         - message: 'the namespace the pattern resolves to must be a valid namespace
             name: a DNS-1123 label of at most 63 characters (lowercase letters, digits
             and ''-'', starting and ending with a letter or digit)'
-          rule: '!has(self.spec.namespacePattern) || (self.spec.namespacePattern.replace(''*'',
-            self.metadata.name).matches(''^[a-z0-9]([-a-z0-9]*[a-z0-9])?$'') && size(self.spec.namespacePattern.replace(''*'',
-            self.metadata.name)) <= 63)'
+          rule: '!has(self.spec.namespacePattern) || (self.spec.namespacePattern.matches(''^[a-z0-9*]([-a-z0-9*]*[a-z0-9*])?$'')
+            && size(self.spec.namespacePattern) - 1 + size(self.metadata.name) <=
+            63)'
     served: true
     storage: true
     subresources:

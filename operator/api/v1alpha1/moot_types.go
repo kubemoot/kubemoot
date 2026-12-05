@@ -362,7 +362,7 @@ type MootStatus struct {
 // +kubebuilder:subresource:status
 // +kubebuilder:resource:scope=Cluster
 // +kubebuilder:validation:XValidation:rule="self.metadata.name.matches('^[a-z0-9]([-a-z0-9]*[a-z0-9])?$') && size(self.metadata.name) <= 63",message="a Moot is named like a namespace, a DNS-1123 label: lowercase letters, digits and '-', starting and ending with a letter or digit, at most 63 characters"
-// +kubebuilder:validation:XValidation:rule="!has(self.spec.namespacePattern) || (self.spec.namespacePattern.replace('*', self.metadata.name).matches('^[a-z0-9]([-a-z0-9]*[a-z0-9])?$') && size(self.spec.namespacePattern.replace('*', self.metadata.name)) <= 63)",message="the namespace the pattern resolves to must be a valid namespace name: a DNS-1123 label of at most 63 characters (lowercase letters, digits and '-', starting and ending with a letter or digit)"
+// +kubebuilder:validation:XValidation:rule="!has(self.spec.namespacePattern) || (self.spec.namespacePattern.matches('^[a-z0-9*]([-a-z0-9*]*[a-z0-9*])?$') && size(self.spec.namespacePattern) - 1 + size(self.metadata.name) <= 63)",message="the namespace the pattern resolves to must be a valid namespace name: a DNS-1123 label of at most 63 characters (lowercase letters, digits and '-', starting and ending with a letter or digit)"
 // +kubebuilder:printcolumn:name="Namespace",type=string,JSONPath=`.status.namespace`
 // +kubebuilder:printcolumn:name="Store",type=string,JSONPath=`.spec.store.backend`
 // +kubebuilder:printcolumn:name="Ready",type=string,JSONPath=`.status.conditions[?(@.type=="Ready")].status`
