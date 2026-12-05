@@ -33,6 +33,7 @@ Any chat app that is an MCP client can reach a crew. The app needs three things:
 | Claude Desktop | a custom connector with sign-in, or a local bridge, `mcp-remote` | [Claude Desktop](claude-desktop/) |
 | Open WebUI | an MCP (Streamable HTTP) connection in Settings | [Open WebUI](open-webui/) |
 | goose | a remote extension | [goose](goose/) |
+| Grok Build | `grok mcp add --transport http` | [Grok Build](grok-build/) |
 
 Any chat app that speaks MCP with OAuth sign-in to remote servers can reach a crew
 through the crew liaison. Claude Desktop is the one these pages describe: see
