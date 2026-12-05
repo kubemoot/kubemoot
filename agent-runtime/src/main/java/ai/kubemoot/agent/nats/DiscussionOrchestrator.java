@@ -2177,6 +2177,10 @@ public class DiscussionOrchestrator {
      * Runs async to avoid blocking the phase transition checker.
      */
     private void transitionToEvaluating(ThreadState state) {
+        if (crewHasNoMembers(loadCrewResumes())) {
+            transitionToCoordinatorAlone(state);
+            return;
+        }
         state.phase = Phase.EVALUATING;
         state.phaseStarted = Instant.now();
         state.advisoryPending.set(true);
@@ -2186,6 +2190,61 @@ public class DiscussionOrchestrator {
 
         submitLlm(() -> runAdvisoryGeneration(state));
     }
+
+    /**
+     * True when the operator published the crew's resumes and they name no agent besides the
+     * coordinator: the coordinator is alone. An absent catalog (null: nothing published yet, or
+     * unreadable) is unknown, never empty, so the normal path runs. Skills are not members.
+     */
+    static boolean crewHasNoMembers(String rawResumes) {
+        if (rawResumes == null || rawResumes.isBlank()) return false;
+        try {
+            var arr = mapper.readTree(rawResumes);
+            if (!arr.isArray()) return false;
+            for (var node : arr) {
+                if (!isSkillNode(node) && !node.path(FIELD_NAME).asText("").isEmpty()) return false;
+            }
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /**
+     * ADVISORY to the direct answer, for a crew whose only member is the coordinator: there is no
+     * one to triage, evaluate or wait for, so the thread leaves ADVISORY for SYNTHESIZING at once
+     * (the phase also stops the checker from firing this edge again) and the coordinator answers
+     * on the llmExecutor. The edge is the crew's state, never a clock.
+     */
+    private void transitionToCoordinatorAlone(ThreadState state) {
+        state.phase = Phase.SYNTHESIZING;
+        state.phaseStarted = Instant.now();
+        log.info("Thread {} - the crew has no member besides the coordinator; answering directly", state.threadId);
+        submitLlm(() -> runCoordinatorAlone(state));
+    }
+
+    /**
+     * The coordinator's own answer: the existing reasoning call over an empty crew (it selects no one,
+     * so its brief is the answer, as in {@link #answerDirectly}); when that call fails or says
+     * nothing, the synthesis over the empty discussion writes the answer. Neither path waits.
+     */
+    private void runCoordinatorAlone(ThreadState state) {
+        state.advisoryModelUse.set(null);
+        state.memberTasks.set(MemberTasks.NONE);
+        ReasoningResult reasoning = runReasoningSelectBrief(state, NO_OTHER_AGENTS);
+        if (reasoning != null && reasoning.selected().isEmpty() && !reasoning.brief().isBlank()) {
+            state.advisoryInputTokens = reasoning.inputTokens();
+            state.advisoryOutputTokens = reasoning.outputTokens();
+            state.advisoryPending.set(false);
+            answerDirectly(state, reasoning);
+            return;
+        }
+        state.advisoryPending.set(false);
+        transitionToSynthesis(state, "coordinator_alone");
+    }
+
+    /** The catalog of a crew with no member besides the coordinator: a statement of state, not an instruction. */
+    static final String NO_OTHER_AGENTS = "(none: you are the only member of this crew)";
 
     /**
      * The EVALUATING-phase advisory generation, run on the llmExecutor. Picks the

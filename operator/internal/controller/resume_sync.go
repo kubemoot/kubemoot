@@ -89,8 +89,13 @@ func (r *AgentReconciler) syncCrewResumes(ctx context.Context, coordinator *kube
 		return
 	}
 
-	resumes := r.compileCrewResumes(ctx, coordinator, crewName)
+	resumes, err := r.compileCrewResumes(ctx, coordinator, crewName)
+	if err != nil {
+		log.Info("Crew resumes not synced: the crew's agents could not be listed", "crew", crewName, "error", err.Error())
+		return
+	}
 	if len(resumes) == 0 {
+		r.publishEmptyCrew(ctx, coordinator, scope)
 		return
 	}
 	skills := r.listCrewSkills(ctx, coordinator, crewName)
@@ -113,6 +118,37 @@ func (r *AgentReconciler) syncCrewResumes(ctx context.Context, coordinator *kube
 	if r.createOrUpdateResumeRAGSource(ctx, coordinator, ragSourceName, crewName, desiredSpec) {
 		log.Info("Resume RAGSource synced", "crew", crewName, "agents", len(resumes), "hash", newHash[:12])
 	}
+}
+
+// emptyCrewRecord is the resume record of a crew whose only member is its coordinator: an empty JSON
+// array. The agent-runtime reads a record that names no agent as "the coordinator is alone" and answers
+// directly; an absent record means nothing is published yet, which it never reads as empty.
+const emptyCrewRecord = "[]"
+
+// publishEmptyCrew tells the coordinator its crew has no other agent. It writes the empty record, and
+// removes the crew's resume RAGSource: an index of agents that are gone has nothing to rank, and a
+// later agent must rebuild it (the unchanged-hash check would otherwise see the old hash and skip the
+// publish). Non-fatal, like the rest of the resume sync.
+func (r *AgentReconciler) publishEmptyCrew(ctx context.Context, coordinator *kubemootv1alpha1.Agent, scope crewscope.Scope) {
+	log := logf.FromContext(ctx)
+	if r.NATS.Configured() {
+		if err := putEmptyCrewRecord(r.NATS.In(scope.Namespace), scope); err != nil {
+			log.Error(err, "Failed to write the empty crew record to NATS KV", "namespace", scope.Namespace, "crew", scope.Crew)
+			return
+		}
+		log.Info("Wrote the empty crew record to NATS KV: the coordinator answers alone", "namespace", scope.Namespace, "crew", scope.Crew)
+	}
+	r.retireResumeRAGSource(ctx, coordinator, scope.Crew)
+}
+
+// resumeKVWriter writes one key of a NATS KV bucket.
+type resumeKVWriter interface {
+	PutKVValue(bucket, key string, value []byte) error
+}
+
+// putEmptyCrewRecord writes the empty record under the crew's scoped resume key.
+func putEmptyCrewRecord(kv resumeKVWriter, scope crewscope.Scope) error {
+	return kv.PutKVValue(resumeBucket(scope.Crew), scope.ResumeKey(), []byte(emptyCrewRecord))
 }
 
 // crewExists reports whether the namespace has a live Crew of that name, the condition under which the
@@ -222,17 +258,16 @@ func (r *AgentReconciler) resumeEmbeddingModel(ctx context.Context, coordinator 
 
 // compileCrewResumes lists the crew's tooler agents and builds one resume
 // each (the coordinator itself is excluded — it is the selector, not a
-// candidate). Sorted by name so the hash is deterministic.
-func (r *AgentReconciler) compileCrewResumes(ctx context.Context, coordinator *kubemootv1alpha1.Agent, crewName string) []AgentResume {
-	log := logf.FromContext(ctx)
+// candidate). Sorted by name so the hash is deterministic. A failed list is an error, never an empty
+// crew: the empty record tells the coordinator it is alone.
+func (r *AgentReconciler) compileCrewResumes(ctx context.Context, coordinator *kubemootv1alpha1.Agent, crewName string) ([]AgentResume, error) {
 	agentList := &kubemootv1alpha1.AgentList{}
 	listOpts := []client.ListOption{client.InNamespace(coordinator.Namespace)}
 	if crewName != "" && crewName != coordinator.Namespace {
 		listOpts = append(listOpts, client.MatchingLabels{labelCrew: crewName})
 	}
 	if err := r.List(ctx, agentList, listOpts...); err != nil {
-		log.Info("Failed to list agents for crew resumes", "error", err)
-		return nil
+		return nil, err
 	}
 
 	var resumes []AgentResume
@@ -244,7 +279,7 @@ func (r *AgentReconciler) compileCrewResumes(ctx context.Context, coordinator *k
 		resumes = append(resumes, buildAgentResume(a))
 	}
 	sort.Slice(resumes, func(i, j int) bool { return resumes[i].Name < resumes[j].Name })
-	return resumes
+	return resumes, nil
 }
 
 // buildAgentResume projects an Agent spec into the resume the indexer embeds and
