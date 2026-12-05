@@ -1,0 +1,12 @@
+name: Staging
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo plan
+  grok-build:
+    needs: plan
+    if: inputs.long_tests
+    runs-on: homelab-runners
+    steps:
+      - run: bash test/e2e/grok-build.sh

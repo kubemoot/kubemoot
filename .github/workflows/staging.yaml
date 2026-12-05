@@ -4,7 +4,7 @@
 #   lint            every project, not only the touched ones (Go modules, Java, the dashboard,
 #                   the charts, the workflows)
 #   medium_tests    the short and medium tests of every component, and the medium shell tests
-#   long_tests      the long tests (Java longTest, the long shell tests)
+#   long_tests      the long tests (Java longTest, the long shell tests, the Grok Build end to end test)
 #   envtest         the operator's envtest suite against a real API server
 #   fuzz            every Go native fuzz target, briefly
 #   codeql          CodeQL for the chosen languages
@@ -420,9 +420,54 @@ jobs:
       - name: Bus isolation test
         run: bash test/isolation/two-crews.sh
 
+  # The Grok Build end to end test (test/e2e/grok-build.sh): a long test, so it runs here and nowhere
+  # else (the architecture rule grok-e2e-staging-only). It installs the pinned Grok Build with its
+  # checksum verified, points its model at a model server in the cluster and runs one headless
+  # question to a Ready crew through the liaison. It needs the cluster, so a homelab runner runs it.
+  # LIAISON_TOKEN is set only when the install's liaison needs a token (docs/integrations/signing-in.md).
+  grok-build:
+    name: grok-build
+    needs: plan
+    if: inputs.long_tests
+    runs-on: homelab-runners
+    timeout-minutes: 45
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+          persist-credentials: false
+
+      - name: Install kubectl
+        run: |
+          curl -sLO "https://dl.k8s.io/release/$(curl -sL https://dl.k8s.io/release/stable.txt)/bin/linux/amd64/kubectl"
+          chmod +x kubectl && sudo mv kubectl /usr/local/bin/
+
+      # The runner's own kubeconfig, or the KUBECONFIG_DATA secret the Integration Test uses; the
+      # cluster's CA is self-signed.
+      - name: Configure kubectl
+        env:
+          KUBECONFIG_DATA: ${{ secrets.KUBECONFIG_DATA }}
+        run: |
+          if [ -f "$HOME/.kube/config" ] && kubectl cluster-info --insecure-skip-tls-verify >/dev/null 2>&1; then
+            kubectl config set-cluster "$(kubectl config current-context)" --insecure-skip-tls-verify=true
+          elif [ -n "${KUBECONFIG_DATA}" ]; then
+            mkdir -p ~/.kube
+            printf '%s\n' "${KUBECONFIG_DATA}" > ~/.kube/config
+            chmod 600 ~/.kube/config
+            kubectl config set-cluster "$(kubectl config view -o jsonpath='{.clusters[0].name}')" --insecure-skip-tls-verify=true
+          else
+            echo "::error::No kubeconfig available"; exit 1
+          fi
+
+      - name: Grok Build asks a crew through the liaison
+        env:
+          LIAISON_TOKEN: ${{ secrets.GROK_E2E_LIAISON_TOKEN }}
+        run: bash test/e2e/grok-build.sh
+
   # Records the verdict on the commit. A full run records "staging"; a subset "staging/partial".
   record:
-    needs: [plan, operator, go-modules, java, dashboard, chart, release-scripts, shell-tests, fuzz, codeql, sonar, crew-smoke, identity, isolation]
+    needs: [plan, operator, go-modules, java, dashboard, chart, release-scripts, shell-tests, fuzz, codeql, sonar, crew-smoke, identity, isolation, grok-build]
     if: always()
     runs-on: ubuntu-latest
     permissions:
