@@ -20,8 +20,8 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -38,17 +38,28 @@ class DiscussionOrchestratorCoordinatorAloneTest {
     private static final String ONLY_SKILLS = "[{\"kind\":\"skill\",\"name\":\"gpu-sop\",\"description\":\"runbook\"}]";
     private static final String ONE_AGENT = "[{\"name\":\"k8s-nodes\",\"description\":\"nodes\",\"role\":\"tooler\"}]";
     private static final String ANSWER = "{\"selected\": [], \"brief\": \"Paris.\", \"technologies\": []}";
+    private static final String SELECTS_NODES = "{\"selected\": [\"k8s-nodes\"], \"brief\": \"Check the nodes.\", \"technologies\": []}";
 
     private DiscussionOrchestrator orchestrator;
     private ChatService chatService;
     private ResumeSearchClient resumeSearchClient;
     private KeyValue kv;
+    private NatsConnectionProvider natsProvider;
 
     @BeforeEach
     void setUp() throws Exception {
-        var natsProvider = mock(NatsConnectionProvider.class);
+        natsProvider = mock(NatsConnectionProvider.class);
         chatService = mock(ChatService.class);
         resumeSearchClient = mock(ResumeSearchClient.class);
+        kv = mock(KeyValue.class);
+        var conn = mock(Connection.class);
+        when(conn.keyValue(anyString())).thenReturn(kv);
+        when(natsProvider.getConnection()).thenReturn(conn);
+        when(natsProvider.scope()).thenReturn(new CrewScope("crew-ns", "demo"));
+        orchestrator = orchestratorWithAnswerDirectly(true);
+    }
+
+    private DiscussionOrchestrator orchestratorWithAnswerDirectly(boolean answerDirectly) {
         var properties = mock(AgentProperties.class);
         when(properties.crew()).thenReturn(Optional.of("demo"));
         var discuss = mock(AgentProperties.Discuss.class);
@@ -56,6 +67,7 @@ class DiscussionOrchestratorCoordinatorAloneTest {
         when(properties.discuss()).thenReturn(discuss);
         when(properties.agentName()).thenReturn("test-coordinator");
         when(discuss.coordinator()).thenReturn(true);
+        when(discuss.answerDirectly()).thenReturn(answerDirectly);
         when(discuss.channels()).thenReturn(Optional.of("kubernetes"));
         when(discuss.settleSeconds()).thenReturn(5);
         when(discuss.minEvalSeconds()).thenReturn(20);
@@ -70,14 +82,8 @@ class DiscussionOrchestratorCoordinatorAloneTest {
         when(discuss.resumePreFilterTopK()).thenReturn(5);
         when(properties.triageModel()).thenReturn(triageModel);
         when(triageModel.timeoutSeconds()).thenReturn(120);
-        orchestrator = new DiscussionOrchestrator(natsProvider, properties, chatService,
+        return new DiscussionOrchestrator(natsProvider, properties, chatService,
                 new DiscussionMetrics(new SimpleMeterRegistry()), mock(LatencyTracker.class), resumeSearchClient);
-
-        kv = mock(KeyValue.class);
-        var conn = mock(Connection.class);
-        when(conn.keyValue(anyString())).thenReturn(kv);
-        when(natsProvider.getConnection()).thenReturn(conn);
-        when(natsProvider.scope()).thenReturn(new CrewScope("crew-ns", "demo"));
     }
 
     private void kvHolds(String json, long revision) throws Exception {
@@ -124,20 +130,42 @@ class DiscussionOrchestratorCoordinatorAloneTest {
     }
 
     @Test
-    void theThreadNeverEntersEvaluatingOrWaitsOnAClock() throws Exception {
+    void theEdgeFiresOnceHoweverOftenTheCheckerTicks() throws Exception {
         kvHolds(NO_AGENTS, 1);
         when(chatService.simpleLlmCallWithTokens(any(), anyString()))
                 .thenReturn(new ChatService.SimpleLlmResult(ANSWER, 1, 1));
-        var state = advisoryThread("no-eval");
+        var state = advisoryThread("ticks");
         orchestrator.registerPendingForTest(state.threadId);
 
         orchestrator.checkThreadTransition(state, Instant.now());
-        assertEquals(DiscussionOrchestrator.Phase.SYNTHESIZING, state.phase,
-                "the edge out of ADVISORY goes to the answer, not to EVALUATING, before any model call returns");
+        orchestrator.checkThreadTransition(state, Instant.now());
+        orchestrator.checkThreadTransition(state, Instant.now());
         awaitLlmIdle();
-        // a later tick at a later time changes nothing: the thread is closed, not waiting on a grace window
+        // a later tick at a much later time changes nothing: the thread is closed, not waiting on a grace window
         orchestrator.checkThreadTransition(state, Instant.now().plusSeconds(3600));
+
         assertEquals(DiscussionOrchestrator.Phase.CLOSED, state.phase);
+        verify(chatService, times(1)).simpleLlmCallWithTokens(any(), anyString());
+        assertTrue(state.phaseRoster.get().members().isEmpty(), "no evaluation roster was ever made");
+    }
+
+    @Test
+    void withAnswerDirectlyOffALoneCoordinatorGoesStraightToSynthesis() throws Exception {
+        orchestrator = orchestratorWithAnswerDirectly(false);
+        kvHolds(NO_AGENTS, 1);
+        // the only call is the synthesis: the reasoning call is not made, its answer would not be honored
+        when(chatService.simpleLlmCallWithTokens(any(), anyString()))
+                .thenReturn(new ChatService.SimpleLlmResult("Paris.", 3, 2));
+        var state = advisoryThread("flag-off");
+        orchestrator.registerPendingForTest(state.threadId);
+
+        orchestrator.checkThreadTransition(state, Instant.now());
+        awaitLlmIdle();
+
+        verify(chatService, times(1)).simpleLlmCallWithTokens(any(), anyString());
+        verifyNoInteractions(resumeSearchClient);
+        assertEquals(DiscussionOrchestrator.Phase.CLOSED, state.phase,
+                "synthesis wrote the answer; the thread never entered EVALUATING");
     }
 
     @Test
@@ -152,9 +180,9 @@ class DiscussionOrchestratorCoordinatorAloneTest {
         orchestrator.checkThreadTransition(state, Instant.now());
         awaitLlmIdle();
 
-        assertTrue(state.phase == DiscussionOrchestrator.Phase.CLOSED
-                        || state.phase == DiscussionOrchestrator.Phase.SYNTHESIZING,
-                "the synthesis answers; the thread never returns to EVALUATING");
+        verify(chatService, times(2)).simpleLlmCallWithTokens(any(), anyString());
+        assertEquals(DiscussionOrchestrator.Phase.CLOSED, state.phase,
+                "the synthesis answered; the thread never returned to EVALUATING");
     }
 
     @Test
@@ -165,14 +193,38 @@ class DiscussionOrchestratorCoordinatorAloneTest {
         assertFalse(DiscussionOrchestrator.crewHasNoMembers(orchestrator.loadCrewResumes()));
 
         when(chatService.simpleLlmCallWithTokens(any(), anyString()))
-                .thenReturn(new ChatService.SimpleLlmResult(ANSWER, 1, 1));
+                .thenReturn(new ChatService.SimpleLlmResult(SELECTS_NODES, 1, 1));
         var state = advisoryThread("with-agent");
         orchestrator.registerPendingForTest(state.threadId);
 
         orchestrator.checkThreadTransition(state, Instant.now());
+        awaitLlmIdle();
 
         assertEquals(DiscussionOrchestrator.Phase.EVALUATING, state.phase, "the evaluation phase runs as it does today");
+        assertTrue(state.innerCircle != null && state.innerCircle.contains("k8s-nodes"), "the agent was convened");
+    }
+
+    @Test
+    void anAgentAddedAfterADirectAnswerMakesTheNextDiscussionNormal() throws Exception {
+        kvHolds(NO_AGENTS, 1);
+        when(chatService.simpleLlmCallWithTokens(any(), anyString()))
+                .thenReturn(new ChatService.SimpleLlmResult(ANSWER, 1, 1));
+        var first = advisoryThread("before");
+        orchestrator.registerPendingForTest(first.threadId);
+        orchestrator.checkThreadTransition(first, Instant.now());
         awaitLlmIdle();
+        assertEquals(DiscussionOrchestrator.Phase.CLOSED, first.phase, "the first question was answered directly");
+
+        kvHolds(ONE_AGENT, 2);
+        when(chatService.simpleLlmCallWithTokens(any(), anyString()))
+                .thenReturn(new ChatService.SimpleLlmResult(SELECTS_NODES, 1, 1));
+        var second = advisoryThread("after");
+        orchestrator.registerPendingForTest(second.threadId);
+        orchestrator.checkThreadTransition(second, Instant.now());
+        awaitLlmIdle();
+
+        assertEquals(DiscussionOrchestrator.Phase.EVALUATING, second.phase, "the next discussion takes the normal path");
+        assertEquals(DiscussionOrchestrator.Phase.CLOSED, first.phase, "the first thread is unchanged");
     }
 
     @Test
@@ -187,6 +239,21 @@ class DiscussionOrchestratorCoordinatorAloneTest {
     }
 
     @Test
+    void aCrewWithSkillsAndNoAgentsAnswersDirectly() throws Exception {
+        kvHolds(ONLY_SKILLS, 1);
+        when(chatService.simpleLlmCallWithTokens(any(), anyString()))
+                .thenReturn(new ChatService.SimpleLlmResult(ANSWER, 1, 1));
+        var state = advisoryThread("skills-only");
+        orchestrator.registerPendingForTest(state.threadId);
+
+        orchestrator.checkThreadTransition(state, Instant.now());
+        awaitLlmIdle();
+
+        assertEquals(DiscussionOrchestrator.Phase.CLOSED, state.phase);
+        verifyNoInteractions(resumeSearchClient);
+    }
+
+    @Test
     void anAbsentCatalogTakesTheNormalPath() throws Exception {
         when(kv.get(anyString())).thenReturn(null);
         var state = advisoryThread("unknown");
@@ -195,9 +262,9 @@ class DiscussionOrchestratorCoordinatorAloneTest {
                 .thenReturn(new ChatService.SimpleLlmResult(ANSWER, 1, 1));
 
         orchestrator.checkThreadTransition(state, Instant.now());
+        awaitLlmIdle();
 
         assertEquals(DiscussionOrchestrator.Phase.EVALUATING, state.phase);
-        awaitLlmIdle();
-        verify(chatService, never()).simpleLlmCallWithTokens(any(), org.mockito.ArgumentMatchers.contains("only member"));
+        verify(resumeSearchClient, atLeastOnce()).isAvailable(); // the evaluating path's pre-filter ran
     }
 }

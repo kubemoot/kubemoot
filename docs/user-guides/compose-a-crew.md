@@ -44,7 +44,7 @@ answer against what they gathered. See [The starter crew](../starter-crew/).
 agent answers every question directly from its coordinator, with no triage, no
 evaluation phase and no waiting; the coordinator knows it is alone because the
 operator publishes the crew's agent list, and an empty list means no one else is
-there. The first agent you add joins the discussion from the next question on, and
+there, and the crew's skills stay in that list. A crew that turns `answerDirectly` off has its coordinator write the answer through the synthesis instead, still without waiting. The first agent you add joins the discussion from the next question on, and
 discussions then run the normal way: the coordinator selects who to ask, the
 agents evaluate, and the coordinator writes the answer.
 Start small and add agents as you discover gaps rather than pre-populating for

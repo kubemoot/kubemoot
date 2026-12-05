@@ -14,14 +14,15 @@ import (
 	"github.com/kubemoot/kubemoot/operator/pkg/crewscope"
 )
 
-// A crew whose only member is the coordinator publishes an empty JSON array under its scoped resume
-// key, so the agent-runtime reads "alone" from a record instead of guessing from a missing one.
+// A crew whose only member is the coordinator publishes a record with no agent entry under its scoped
+// resume key, so the agent-runtime reads "alone" from a record instead of guessing from a missing one.
 func TestAnEmptyCrewPublishesAnEmptyArrayUnderItsScopedKey(t *testing.T) {
 	scope := crewscope.Scope{Namespace: selCrew, Crew: testCrewName}
 	kv := newKV()
 
-	if err := putEmptyCrewRecord(kv, scope); err != nil {
-		t.Fatal(err)
+	wrote, err := putEmptyCrewRecord(kv, scope, nil)
+	if err != nil || !wrote {
+		t.Fatalf("wrote = %v, err = %v; want a write", wrote, err)
 	}
 
 	got, _ := kv.GetKVValue(resumeBucket(scope.Crew), scope.ResumeKey())
@@ -34,10 +35,45 @@ func TestAnEmptyCrewPublishesAnEmptyArrayUnderItsScopedKey(t *testing.T) {
 	}
 }
 
+// A crew with skills and no agents keeps its skill catalog: the record holds the skills and no agent.
+func TestAnEmptyCrewKeepsItsSkills(t *testing.T) {
+	scope := crewscope.Scope{Namespace: selCrew, Crew: testCrewName}
+	kv := newKV()
+	skills := []SkillResume{{Name: "gpu-sop", Description: "runbook", Kind: testSkill}}
+
+	if _, err := putEmptyCrewRecord(kv, scope, skills); err != nil {
+		t.Fatal(err)
+	}
+
+	got, _ := kv.GetKVValue(resumeBucket(scope.Crew), scope.ResumeKey())
+	var nodes []map[string]any
+	if err := json.Unmarshal(got, &nodes); err != nil || len(nodes) != 1 {
+		t.Fatalf("record = %q, want one skill node (parse error %v)", got, err)
+	}
+	if nodes[0]["name"] != "gpu-sop" || nodes[0]["kind"] != testSkill {
+		t.Errorf("node = %v, want the skill gpu-sop", nodes[0])
+	}
+}
+
+// An unchanged record is not written again: every coordinator reloads its catalog on a new revision.
+func TestAnUnchangedEmptyRecordIsNotWrittenAgain(t *testing.T) {
+	scope := crewscope.Scope{Namespace: selCrew, Crew: testCrewName}
+	kv := newKV()
+	if _, err := putEmptyCrewRecord(kv, scope, nil); err != nil {
+		t.Fatal(err)
+	}
+	if wrote, err := putEmptyCrewRecord(kv, scope, nil); err != nil || wrote {
+		t.Errorf("second publish: wrote = %v, err = %v; want no write", wrote, err)
+	}
+	if wrote, _ := putEmptyCrewRecord(kv, scope, []SkillResume{{Name: "s", Kind: testSkill}}); !wrote {
+		t.Error("a changed record (a skill added) must be written")
+	}
+}
+
 func TestAFailedWriteOfTheEmptyRecordIsReported(t *testing.T) {
 	kv := newKV()
 	kv.failPut = errors.New("nats down")
-	if err := putEmptyCrewRecord(kv, crewscope.Scope{Namespace: selCrew, Crew: "c"}); err == nil {
+	if _, err := putEmptyCrewRecord(kv, crewscope.Scope{Namespace: selCrew, Crew: "c"}, nil); err == nil {
 		t.Error("a failed write must be an error, not a silent success")
 	}
 }
