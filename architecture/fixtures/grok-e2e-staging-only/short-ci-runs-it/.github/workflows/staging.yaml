@@ -6,7 +6,7 @@ jobs:
       - run: echo plan
   grok-build:
     needs: plan
-    if: inputs.long_tests
+    if: inputs.crew_smoke
     runs-on: homelab-runners
     steps:
       - run: bash test/e2e/grok-build.sh

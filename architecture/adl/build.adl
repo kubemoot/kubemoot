@@ -22,4 +22,4 @@ NEVER [tests-are-annotated] a Java test class has a package-private or public vo
 DEFINE COMPONENT grok-build-e2e
 DESCRIPTION The Grok Build end to end test is long tier and only the Staging workflow runs it
 PATHS test/e2e/grok-build.sh .github/workflows/staging.yaml .github/scripts/run-shell-tests.sh
-ASSERT [grok-e2e-staging-only] test/e2e/grok-build.sh carries a "# tier: long" line among its first ten lines, a job of staging.yaml gated on inputs.long_tests runs it, and no other workflow or script under .github names it
+ASSERT [grok-e2e-staging-only] test/e2e/grok-build.sh carries a "# tier: long" line among its first ten lines, a job of staging.yaml gated on inputs.crew_smoke runs it, and no other workflow or script under .github names it

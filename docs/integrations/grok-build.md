@@ -129,7 +129,23 @@ base_url = "http://<service>.<namespace>:8000/v1"
 name = "Cluster model"
 api_key = "unused"
 context_window = 32768
+
+# Everything below keeps Grok Build from calling xAI. Set every line.
+[features]
+telemetry = false
+feedback = false
+remote_fetch = false
+
+[cli]
+auto_update = false
+
+[telemetry]
+mixpanel_enabled = false
+trace_upload = false
 ```
+
+Set `remote_fetch = false` and the other switches above to keep everything in the cluster; a model
+of your own does not turn them off. The next section says what each one does and what a run showed.
 
 `api_backend` defaults to `chat_completions`. Two details matter:
 
@@ -166,21 +182,7 @@ Grok Build can also stream usage data to a collector you run (external OpenTelem
 documentation says it is off by default and needs a master switch plus an exporter, so leave
 `GROK_EXTERNAL_OTEL` unset.
 
-A config that turns all of these off:
-
-```toml
-[features]
-telemetry = false
-feedback = false
-remote_fetch = false
-
-[cli]
-auto_update = false
-
-[telemetry]
-mixpanel_enabled = false
-trace_upload = false
-```
+The example above already holds all of them.
 
 What a run showed, with `RUST_LOG=debug GROK_LOG_FILE=<file>` (the log names every URL it
 uses) and `strace -e trace=connect` (the network peers):
@@ -194,8 +196,10 @@ uses) and `strace -e trace=connect` (the network peers):
   `trace_upload=false (default)` and `feedback=true (default)`, and tried to fetch the model
   catalog from `cli-chat-proxy.grok.com`. That fetch was refused for lack of credentials, so it
   carried none; `remote_fetch = false` removes the attempt. Set the switches yourself rather than
-  rely on a default, and do not assume the same for a signed-in account, which these runs did not
-  cover.
+  rely on a default.
+- **A signed-in xAI account was not tested.** Every run had no login and no xAI key. What Grok Build
+  sends when you are signed in, and whether these switches cover it, is not shown here. For
+  everything to stay in the cluster, do not run `grok login` and do not set `XAI_API_KEY`.
 - The liaison's `Authorization` header reached the liaison and no other server.
 
 Grok Build keeps its sessions, logs and the login (if any) under `~/.grok` (`GROK_HOME` moves it).
@@ -204,12 +208,13 @@ Point `GROK_HOME` at a throwaway directory for a CI run, as the test below does.
 ## The end to end test
 
 Kubemoot's own pipeline runs this path with a real Grok Build. `test/e2e/grok-build.sh` is a long
-test, run only by the Staging workflow (the `grok-build` job). It installs Grok Build 1.0.104,
+test, run only by the Staging workflow (the `grok-build` job, with the crew smoke test, because it needs a live crew). It skips with a notice and a step summary when the liaison token secret is not set. It installs Grok Build 1.0.104,
 checking the downloaded binary against a pinned sha256 because Grok Build publishes no checksum
 file, writes an isolated `GROK_HOME` like the one above with a model server in the cluster, adds the
 liaison, and runs one `grok -p` question to a crew that is Ready. It asserts on the stream:
 `list_crews` or `ask`, then `get_answer` until the ticket settled, and a final answer that is
-not empty and names the crew. It does not judge what the answer says. It fails when Grok Build
+not empty and names the crew. An `ask` that returns the settled answer itself counts as settled; a progress
+message never does, because the test reads the liaison's status and answer field, not wording. It does not judge what the answer says. It fails when Grok Build
 cannot reach the liaison or never calls `get_answer`. Use it as the pattern for testing another
 client of the liaison.
 

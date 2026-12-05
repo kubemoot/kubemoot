@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Rule: grok-e2e-staging-only
-# ADL: ASSERT [grok-e2e-staging-only] test/e2e/grok-build.sh carries a "# tier: long" line among its first ten lines, a job of staging.yaml gated on inputs.long_tests runs it, and no other workflow or script under .github names it
+# ADL: ASSERT [grok-e2e-staging-only] test/e2e/grok-build.sh carries a "# tier: long" line among its first ten lines, a job of staging.yaml gated on inputs.crew_smoke runs it, and no other workflow or script under .github names it
 # Generated from adl/ by prompts/generate-fitness.md. Regenerate; never hand-edit.
 set -uo pipefail
 # shellcheck source=lib/lib.sh
@@ -8,7 +8,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib/lib.sh"
 arch_init grok-e2e-staging-only "${1:-}"
 # Engine: head, awk and grep. The tier marker is read the way run-shell-tests.sh reads it. A job of
 # staging.yaml is a two-space-indented key under jobs:; the awk pass prints "gated" for the job whose
-# own lines (comments aside) run the script and whose if: names inputs.long_tests, and "ungated" for
+# own lines (comments aside) run the script and whose if: names inputs.crew_smoke, and "ungated" for
 # one that runs it without that gate.
 test_file="test/e2e/grok-build.sh"
 staging=".github/workflows/staging.yaml"
@@ -27,12 +27,12 @@ else
     !injobs { next }
     /^[[:space:]]*#/ { next }
     /^  [A-Za-z0-9_-]+:[[:space:]]*$/ { flush(); job = $1; sub(/:$/, "", job); runs = 0; gated = 0; next }
-    /^    if:.*inputs\.long_tests/ { gated = 1 }
+    /^    if:.*inputs\.crew_smoke/ { gated = 1 }
     /test\/e2e\/grok-build\.sh/ { runs = 1 }
     END { flush() }' "${staging}")"
   [ -n "${runs}" ] || arch_fail "no job of ${staging} runs ${test_file}"
   while IFS= read -r line; do
-    [ "${line%% *}" != ungated ] || arch_fail "job ${line#* } of ${staging} runs ${test_file} without 'if: inputs.long_tests', so a run with the long tests off would still run it"
+    [ "${line%% *}" != ungated ] || arch_fail "job ${line#* } of ${staging} runs ${test_file} without 'if: inputs.crew_smoke', so a run with the crew smoke off would still run it"
   done <<<"${runs}"
 fi
 while IFS= read -r f; do

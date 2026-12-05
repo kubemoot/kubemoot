@@ -12,7 +12,7 @@
 # reach the liaison and when it never calls get_answer.
 #
 # Long tier: the crew deliberates for minutes and needs a model that can call tools, so it runs only
-# in the Staging workflow (the grok-build job, long_tests), never in the Short CI and never in the
+# in the Staging workflow (the grok-build job, under crew_smoke), never in the Short CI and never in the
 # post-deploy Integration Test. It lives in test/e2e/, which run-shell-tests.sh does not search.
 # The architecture rule grok-e2e-staging-only keeps all three true.
 #

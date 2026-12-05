@@ -20,7 +20,7 @@ check "the crew name is matched without regard to case" pass "$(verdict settled.
 check "no liaison call is a failure that says the liaison was not reached" \
   "fail: grok-build: no liaison tool call finished: Grok Build did not reach the liaison, or never called its tools" "$(verdict no-liaison-calls.jsonl demo-crew)"
 check "never calling get_answer fails" \
-  "fail: grok-build: get_answer was never called, and ask did not return the answer itself" "$(verdict no-get-answer.jsonl demo-crew)"
+  "fail: grok-build: get_answer was never called, and ask did not return a settled answer (status answered with an answer)" "$(verdict no-get-answer.jsonl demo-crew)"
 check "a last poll that is still pending fails" \
   "fail: grok-build: the last get_answer did not report answered: get_answer ok pending" "$(verdict last-poll-pending.jsonl demo-crew)"
 check "an answer that does not name the crew fails" \
@@ -29,11 +29,29 @@ check "an empty answer fails" "fail: grok-build: the final answer is empty" "$(v
 check "an error event fails" 'fail: grok-build: the stream holds an error event: "Not signed in"' "$(verdict error-event.jsonl demo-crew)"
 check "an empty stream fails" "fail: grok-build: the stream is empty: Grok Build produced no output" "$(verdict /dev/null x)"
 
-# An ask that returns the answer inside its own wait leaves nothing to poll.
-inline="$(mktemp)"
-jq -c 'if (.rawOutput.tool_name? == "ask") then .rawOutput.output.OkayOutput = "{\"status\": \"answered\", \"answer\": \"x\"}" else . end' "${fx}/no-get-answer.jsonl" >"$inline"
-check "an ask that already holds the answer needs no get_answer" pass "$(verdict "$inline" demo-crew)"
-rm -f "$inline"
+# ask_as STATUS_JSON FIXTURE: a copy of a recorded stream whose ask result is STATUS_JSON.
+ask_as() { jq -c --arg o "$1" 'if (.rawOutput.tool_name? == "ask") then .rawOutput.output.OkayOutput = $o else . end' "${fx}/$2"; }
+tmp="$(mktemp)"
+# An ask that returns the settled answer inside its own wait leaves nothing to poll.
+ask_as '{"status": "answered", "answer": "The demo-crew says 42."}' no-get-answer.jsonl >"$tmp"
+check "an ask that holds the settled answer needs no get_answer" pass "$(verdict "$tmp" demo-crew)"
+# A progress message is not an answer, whatever it says: only the status and the answer field count.
+ask_as '{"status": "pending", "ticket": "t1", "hint": "Your answer is ready soon, still working on it"}' no-get-answer.jsonl >"$tmp"
+check "an ask that returned progress and no later get_answer fails" \
+  "fail: grok-build: get_answer was never called, and ask did not return a settled answer (status answered with an answer)" "$(verdict "$tmp" demo-crew)"
+ask_as '{"status": "pending", "ticket": "t1", "answer": "Still working on it", "contributions": 2}' no-get-answer.jsonl >"$tmp"
+check "progress text in an answer field of a pending ask does not count" \
+  "fail: grok-build: get_answer was never called, and ask did not return a settled answer (status answered with an answer)" "$(verdict "$tmp" demo-crew)"
+ask_as '{"status": "answered", "answer": ""}' no-get-answer.jsonl >"$tmp"
+check "an answered ask with no answer does not count" \
+  "fail: grok-build: get_answer was never called, and ask did not return a settled answer (status answered with an answer)" "$(verdict "$tmp" demo-crew)"
+ask_as '{"status": "pending", "ticket": "t1", "hint": "still working"}' settled.jsonl >"$tmp"
+check "a progress ask followed by a settled get_answer passes" pass "$(verdict "$tmp" demo-crew)"
+# A get_answer that says answered with no answer is not settled either.
+jq -c 'if (.rawOutput.tool_name? == "get_answer") then .rawOutput.output.OkayOutput |= (fromjson | if .status == "answered" then .answer = "" else . end | tojson) else . end' "${fx}/settled.jsonl" >"$tmp"
+check "a get_answer that is answered with no answer fails" \
+  "fail: grok-build: the last get_answer did not report answered: get_answer ok answered-empty" "$(verdict "$tmp" demo-crew)"
+rm -f "$tmp"
 
 # The config: every call to xAI is off, the model is the cluster's, and no key but the placeholder exists.
 home="$(mktemp -d)"
@@ -65,6 +83,21 @@ check "a failed fetch fails" fail "$r"
 check "a failed fetch leaves no unverified binary" absent "$([ -e "${home}/bin" ] && echo present || echo absent)"
 check "the pinned checksum is a sha256" 64 "${#GROK_PINNED_SHA256}"
 rm -rf "$home"
+
+# The gate: a missing secret skips with a notice and a step summary, never a failure.
+gate="${e2e}/grok-build-gate.sh"
+g="$(mktemp -d)"
+LIAISON_TOKEN="" GITHUB_OUTPUT="${g}/out" GITHUB_STEP_SUMMARY="${g}/sum" bash "$gate" >"${g}/stdout"; rc=$?
+check "a missing secret exits 0" 0 "$rc"
+check "a missing secret sets run=false" "run=false" "$(cat "${g}/out")"
+check "a missing secret prints a notice naming the secret" 1 "$(grep -c '^::notice title=Grok Build end-to-end skipped::.*GROK_E2E_LIAISON_TOKEN.*did not run\|^::notice title=Grok Build end-to-end skipped::.*did not run.*GROK_E2E_LIAISON_TOKEN' "${g}/stdout")"
+check "a missing secret writes the step summary" 1 "$(grep -c 'GROK_E2E_LIAISON_TOKEN' "${g}/sum")"
+check "the summary says it skipped and names kubemoot/infra" 2 "$(grep -c 'skipped\|kubemoot/infra' "${g}/sum")"
+LIAISON_TOKEN="t" GITHUB_OUTPUT="${g}/out2" GITHUB_STEP_SUMMARY="${g}/sum2" bash "$gate" >"${g}/stdout2"; rc=$?
+check "a present secret exits 0" 0 "$rc"
+check "a present secret sets run=true" "run=true" "$(cat "${g}/out2")"
+check "a present secret prints no notice and writes no summary" 0 "$(cat "${g}/stdout2" "${g}/sum2" 2>/dev/null | wc -c)"
+rm -rf "$g"
 
 [ "$failures" -eq 0 ] || { echo "${failures} failed"; exit 1; }
 echo "all passed"
