@@ -207,7 +207,7 @@ jobs:
         uses: ./.github/actions/build-agent-runtime-native
 
       - name: Set up the build helpers
-        uses: kubemoot/release-actions/setup@77017e17f344408ea83996348d7c52acaacbe80b # v0.13.1
+        uses: kubemoot/release-actions/setup@89fa7dc339de6700ec385a2eff23e4d2c145d392 # v0.13.2
 
       # The run image must hold every shared library the binary links against; the image
       # would build and push without one and the agent pod would fail at startup. The

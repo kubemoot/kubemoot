@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   all-checks:
-    uses: kubemoot/release-actions/.github/workflows/all-checks.yaml@77017e17f344408ea83996348d7c52acaacbe80b # v0.13.1
+    uses: kubemoot/release-actions/.github/workflows/all-checks.yaml@89fa7dc339de6700ec385a2eff23e4d2c145d392 # v0.13.2
 
   # The Short CI is short on purpose. When the run took longer than its budget this job warns
   # and names the slowest jobs; it never fails the pull request (.github/scripts/ci-time-budget.sh).
