@@ -37,6 +37,9 @@ const MinAssetsEnv = "KUBEMOOT_MIN_K8S_ASSETS"
 
 func TestChartCRDsInstallOnMinimumKubernetes(t *testing.T) {
 	assets := os.Getenv(MinAssetsEnv)
+	if assets == "" && os.Getenv("CI") != "" {
+		t.Fatalf("%s is not set in CI: the short job must run this test against the minimum-version API server, never skip it", MinAssetsEnv)
+	}
 	if assets == "" {
 		t.Skipf("%s is not set: run through 'make test-short' or 'make verify', which fetch the minimum-version API server", MinAssetsEnv)
 	}
