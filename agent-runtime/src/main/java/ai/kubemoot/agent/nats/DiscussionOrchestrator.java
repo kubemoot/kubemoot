@@ -2177,23 +2177,40 @@ public class DiscussionOrchestrator {
      * Runs async to avoid blocking the phase transition checker.
      */
     private void transitionToEvaluating(ThreadState state) {
-        // Once per thread: the phase stays ADVISORY until the task below decides, and the checker ticks meanwhile.
+        // Once per thread: the phase stays ADVISORY until the task below claims the edge, and the checker ticks meanwhile.
         if (!state.advisoryDispatched.compareAndSet(false, true)) return;
-        // The crew lookup (a lock and a KV read) runs on the llmExecutor, never on the phase checker.
-        submitLlm(() -> {
-            if (crewHasNoMembers(loadCrewResumes())) {
-                runCoordinatorAlone(state);
-                return;
-            }
-            enterEvaluating(state);
-            runAdvisoryGeneration(state);
-        });
+        try {
+            // The crew lookup (a lock and a KV read) runs on the llmExecutor, never on the phase checker.
+            submitLlm(() -> leaveAdvisory(state));
+        } catch (RuntimeException e) {
+            state.advisoryDispatched.set(false); // nothing is queued: a later tick may dispatch again
+            throw e;
+        }
+    }
+
+    /**
+     * The ADVISORY edge, on the llmExecutor. The thread's phase moves only if it is still ADVISORY with no
+     * stop or close under way (one step under the thread's lock, which the stop and the close also take), so a
+     * thread stopped, closed or paused since the dispatch is left as it is and never reopened. A paused
+     * thread comes back to ADVISORY on resume, so the dispatch is released for the next tick.
+     */
+    private void leaveAdvisory(ThreadState state) {
+        boolean alone = crewHasNoMembers(loadCrewResumes());
+        if (!state.claimAdvisory(alone ? Phase.SYNTHESIZING : Phase.EVALUATING)) {
+            state.advisoryDispatched.set(false);
+            log.info("Thread {} left ADVISORY before its edge ran (phase {}); nothing started", state.threadId, state.phase);
+            return;
+        }
+        if (alone) {
+            runCoordinatorAlone(state);
+            return;
+        }
+        enterEvaluating(state);
+        runAdvisoryGeneration(state);
     }
 
     /** ADVISORY to EVALUATING: the crew has agents, so the coordinator selects and briefs them. */
     private void enterEvaluating(ThreadState state) {
-        state.phase = Phase.EVALUATING;
-        state.phaseStarted = Instant.now();
         state.advisoryPending.set(true);
         enterPhase(state, PHASE_ADVISORY);
         log.info("Thread {} → EVALUATING phase (coordinator reasoning select+brief)", state.threadId);
@@ -2236,8 +2253,6 @@ public class DiscussionOrchestrator {
     private void runCoordinatorAlone(ThreadState state) {
         log.info("Thread {} - the crew has no member besides the coordinator; answering directly", state.threadId);
         state.synthesisPromptTooLarge = false;
-        state.phase = Phase.SYNTHESIZING;
-        state.phaseStarted = Instant.now();
         state.advisoryModelUse.set(null);
         state.memberTasks.set(MemberTasks.NONE);
         ReasoningResult reasoning = answerDirectlyEnabled ? runReasoningSelectBrief(state, NO_OTHER_AGENTS) : null;
@@ -5895,6 +5910,19 @@ public class DiscussionOrchestrator {
          * Marks the thread stopped unless a stop or a close is already under way or the phase no
          * longer allows one; true when this caller stopped it.
          */
+        /**
+         * The one step that takes the thread out of ADVISORY: true, with the phase moved to {@code next}, only
+         * when the thread is still ADVISORY and no stop or close is under way; false leaves it untouched.
+         */
+        synchronized boolean claimAdvisory(Phase next) {
+            if (phase != Phase.ADVISORY || stopped || closeWait.get() != null) {
+                return false;
+            }
+            phase = next;
+            phaseStarted = Instant.now();
+            return true;
+        }
+
         synchronized boolean markStopped() {
             // A close already under way is the answer: a stop that comes after it changes nothing.
             if (!canStop(phase) || stopped || closeWait.get() != null) {

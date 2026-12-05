@@ -1,16 +1,29 @@
 class DiscussionOrchestrator {
     private void transitionToEvaluating(ThreadState state) {
-        // Once per thread: the phase stays ADVISORY until the task below decides, and the checker ticks meanwhile.
+        // Once per thread: the phase stays ADVISORY until the task below claims the edge, and the checker ticks meanwhile.
         if (!state.advisoryDispatched.compareAndSet(false, true)) return;
-        // The crew lookup (a lock and a KV read) runs on the llmExecutor, never on the phase checker.
-        submitLlm(() -> {
-            if (false) {
-                runCoordinatorAlone(state);
-                return;
-            }
-            enterEvaluating(state);
-            runAdvisoryGeneration(state);
-        });
+        try {
+            // The crew lookup (a lock and a KV read) runs on the llmExecutor, never on the phase checker.
+            submitLlm(() -> leaveAdvisory(state));
+        } catch (RuntimeException e) {
+            state.advisoryDispatched.set(false); // nothing is queued: a later tick may dispatch again
+            throw e;
+        }
+    }
+
+    private void leaveAdvisory(ThreadState state) {
+        boolean alone = false;
+        if (!state.claimAdvisory(alone ? Phase.SYNTHESIZING : Phase.EVALUATING)) {
+            state.advisoryDispatched.set(false);
+            log.info("Thread {} left ADVISORY before its edge ran (phase {}); nothing started", state.threadId, state.phase);
+            return;
+        }
+        if (alone) {
+            runCoordinatorAlone(state);
+            return;
+        }
+        enterEvaluating(state);
+        runAdvisoryGeneration(state);
     }
 
     static boolean crewHasNoMembers(String rawResumes) {
@@ -30,8 +43,6 @@ class DiscussionOrchestrator {
     private void runCoordinatorAlone(ThreadState state) {
         log.info("Thread {} - the crew has no member besides the coordinator; answering directly", state.threadId);
         state.synthesisPromptTooLarge = false;
-        state.phase = Phase.SYNTHESIZING;
-        state.phaseStarted = Instant.now();
         state.advisoryModelUse.set(null);
         state.memberTasks.set(MemberTasks.NONE);
         ReasoningResult reasoning = answerDirectlyEnabled ? runReasoningSelectBrief(state, NO_OTHER_AGENTS) : null;
