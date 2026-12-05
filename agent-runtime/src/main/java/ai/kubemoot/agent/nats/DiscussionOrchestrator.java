@@ -2177,24 +2177,39 @@ public class DiscussionOrchestrator {
      * Runs async to avoid blocking the phase transition checker.
      */
     private void transitionToEvaluating(ThreadState state) {
-        if (crewHasNoMembers(loadCrewResumes())) {
-            transitionToCoordinatorAlone(state);
-            return;
-        }
+        // Once per thread: the phase stays ADVISORY until the task below decides, and the checker ticks meanwhile.
+        if (!state.advisoryDispatched.compareAndSet(false, true)) return;
+        // The crew lookup (a lock and a KV read) runs on the llmExecutor, never on the phase checker.
+        submitLlm(() -> {
+            if (crewHasNoMembers(loadCrewResumes())) {
+                runCoordinatorAlone(state);
+                return;
+            }
+            enterEvaluating(state);
+            runAdvisoryGeneration(state);
+        });
+    }
+
+    /** ADVISORY to EVALUATING: the crew has agents, so the coordinator selects and briefs them. */
+    private void enterEvaluating(ThreadState state) {
         state.phase = Phase.EVALUATING;
         state.phaseStarted = Instant.now();
         state.advisoryPending.set(true);
         enterPhase(state, PHASE_ADVISORY);
-
         log.info("Thread {} → EVALUATING phase (coordinator reasoning select+brief)", state.threadId);
-
-        submitLlm(() -> runAdvisoryGeneration(state));
     }
 
     /**
      * True when the operator published the crew's resumes and they name no agent besides the
      * coordinator: the coordinator is alone. An absent catalog (null: nothing published yet, or
      * unreadable) is unknown, never empty, so the normal path runs. Skills are not members.
+     *
+     * <p>The catalog it reads is {@link #loadCrewResumes()}'s cache: a failed or empty KV read returns the
+     * last catalog, and a mounted resumes file is read once and never reloaded. So a coordinator can act on a
+     * catalog one revision old: after an agent is added it may still read "alone" until the next KV read
+     * succeeds, and it answers that one question directly, which is the answer a crew of one gives. The other
+     * direction cannot lock a crew out: an empty record only ever comes from the operator, and the revision
+     * is checked on every call, so the next discussion after a good read sees the added agent.
      */
     static boolean crewHasNoMembers(String rawResumes) {
         if (rawResumes == null || rawResumes.isBlank()) return false;
@@ -2211,36 +2226,43 @@ public class DiscussionOrchestrator {
     }
 
     /**
-     * ADVISORY to the direct answer, for a crew whose only member is the coordinator: there is no
-     * one to triage, evaluate or wait for, so the thread leaves ADVISORY for SYNTHESIZING at once
-     * (the phase also stops the checker from firing this edge again) and the coordinator answers
-     * on the llmExecutor. The edge is the crew's state, never a clock.
+     * The coordinator's own answer, for a crew whose only member is the coordinator: there is no one to
+     * triage, evaluate or wait for, so the thread leaves ADVISORY for SYNTHESIZING at once and never
+     * enters EVALUATING. The edge is the crew's state, never a clock. With answer-directly on, the existing
+     * reasoning call over an empty crew answers (it selects no one, so its brief is the answer); with it
+     * off, or when that call fails or says nothing, the synthesis over the empty discussion writes the
+     * answer. Neither path waits.
      */
-    private void transitionToCoordinatorAlone(ThreadState state) {
+    private void runCoordinatorAlone(ThreadState state) {
+        log.info("Thread {} - the crew has no member besides the coordinator; answering directly", state.threadId);
+        state.synthesisPromptTooLarge = false;
         state.phase = Phase.SYNTHESIZING;
         state.phaseStarted = Instant.now();
-        log.info("Thread {} - the crew has no member besides the coordinator; answering directly", state.threadId);
-        submitLlm(() -> runCoordinatorAlone(state));
+        state.advisoryModelUse.set(null);
+        state.memberTasks.set(MemberTasks.NONE);
+        ReasoningResult reasoning = answerDirectlyEnabled ? runReasoningSelectBrief(state, NO_OTHER_AGENTS) : null;
+        if (answerDirectlyIfChosen(state, reasoning)) {
+            return;
+        }
+        // enterPhase records the phase in the trace and the event log, as the direct answer does
+        transitionToSynthesis(state, "coordinator_alone");
     }
 
     /**
-     * The coordinator's own answer: the existing reasoning call over an empty crew (it selects no one,
-     * so its brief is the answer, as in {@link #answerDirectly}); when that call fails or says
-     * nothing, the synthesis over the empty discussion writes the answer. Neither path waits.
+     * The one "answer from the reasoning, or fall back" decision, shared by the advisory step and the lone
+     * coordinator: when the reasoning succeeded, selected no one and wrote a brief, and the crew's
+     * answer-directly flag is on, the brief is the answer and the thread closes (true); otherwise nothing
+     * changes (false) and the caller falls back.
      */
-    private void runCoordinatorAlone(ThreadState state) {
-        state.advisoryModelUse.set(null);
-        state.memberTasks.set(MemberTasks.NONE);
-        ReasoningResult reasoning = runReasoningSelectBrief(state, NO_OTHER_AGENTS);
-        if (reasoning != null && reasoning.selected().isEmpty() && !reasoning.brief().isBlank()) {
-            state.advisoryInputTokens = reasoning.inputTokens();
-            state.advisoryOutputTokens = reasoning.outputTokens();
-            state.advisoryPending.set(false);
-            answerDirectly(state, reasoning);
-            return;
+    private boolean answerDirectlyIfChosen(ThreadState state, ReasoningResult reasoning) {
+        if (!shouldAnswerDirectly(reasoning, answerDirectlyEnabled)) {
+            return false;
         }
+        state.advisoryInputTokens = reasoning.inputTokens();
+        state.advisoryOutputTokens = reasoning.outputTokens();
         state.advisoryPending.set(false);
-        transitionToSynthesis(state, "coordinator_alone");
+        answerDirectly(state, reasoning);
+        return true;
     }
 
     /** The catalog of a crew with no member besides the coordinator: a statement of state, not an instruction. */
@@ -2275,19 +2297,14 @@ public class DiscussionOrchestrator {
             AdvisoryOutcome outcome;
             if (reasoning != null && !reasoning.selected().isEmpty()) {
                 outcome = applyReasoningSelection(state, reasoning);
-            } else if (shouldAnswerDirectly(reasoning, answerDirectlyEnabled)) {
+            } else if (answerDirectlyIfChosen(state, reasoning)) {
                 // Reasoning SUCCEEDED but deliberately selected NO toolers: the coordinator
                 // can answer this itself (general knowledge) and its brief IS that answer.
-                // Honor it - answer directly and close, waking no toolers. Distinct from a
-                // reasoning FAILURE (null), which falls back below. Gated by
+                // Distinct from a reasoning FAILURE (null), which falls back below. Gated by
                 // kubemoot.discuss.answer-directly: a single-specialist crew (the fitness
                 // judge) disables it so the coordinator always delegates to its specialist
                 // instead of answering a coordinator-answerable-looking embedded question.
                 // See [[Coordinator Empty Selection Treated As Failure]].
-                state.advisoryInputTokens = reasoning.inputTokens();
-                state.advisoryOutputTokens = reasoning.outputTokens();
-                state.advisoryPending.set(false);
-                answerDirectly(state, reasoning);
                 return;
             } else {
                 outcome = selectViaFallback(state);
@@ -5729,6 +5746,9 @@ public class DiscussionOrchestrator {
         // Evaluation phase must not transition while advisory is pending —
         // agents won't respond until advisory_ready is published.
         final AtomicBoolean advisoryPending = new AtomicBoolean(false);
+        // True once the ADVISORY edge has been dispatched, so the checker's later ticks do not repeat it.
+        // Not persisted: a restarted coordinator dispatches the edge again from the log's ADVISORY position.
+        final AtomicBoolean advisoryDispatched = new AtomicBoolean(false);
         // The participants the current phase waits for; replaced whole when a phase begins.
         final AtomicReference<PhaseRoster> phaseRoster = new AtomicReference<>(PhaseRoster.unknown());
 

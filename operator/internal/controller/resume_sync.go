@@ -37,6 +37,7 @@ You may obtain a copy of the License at
 package controller
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -120,35 +121,48 @@ func (r *AgentReconciler) syncCrewResumes(ctx context.Context, coordinator *kube
 	}
 }
 
-// emptyCrewRecord is the resume record of a crew whose only member is its coordinator: an empty JSON
-// array. The agent-runtime reads a record that names no agent as "the coordinator is alone" and answers
-// directly; an absent record means nothing is published yet, which it never reads as empty.
-const emptyCrewRecord = "[]"
-
-// publishEmptyCrew tells the coordinator its crew has no other agent. It writes the empty record, and
-// removes the crew's resume RAGSource: an index of agents that are gone has nothing to rank, and a
-// later agent must rebuild it (the unchanged-hash check would otherwise see the old hash and skip the
-// publish). Non-fatal, like the rest of the resume sync.
+// publishEmptyCrew tells the coordinator its crew has no other agent. It writes the crew's resume record
+// with no agent entry: an empty JSON array, or only the crew's skills when it has some (the runtime reads
+// a record that names no agent as "the coordinator is alone", and its skill catalog stays). An absent
+// record means nothing is published yet, which the runtime never reads as empty. It also removes the
+// crew's resume RAGSource: an index of agents that are gone has nothing to rank, and a later agent must
+// rebuild it (the unchanged-hash check would otherwise see the old hash and skip the publish).
+// Non-fatal, like the rest of the resume sync.
 func (r *AgentReconciler) publishEmptyCrew(ctx context.Context, coordinator *kubemootv1alpha1.Agent, scope crewscope.Scope) {
 	log := logf.FromContext(ctx)
 	if r.NATS.Configured() {
-		if err := putEmptyCrewRecord(r.NATS.In(scope.Namespace), scope); err != nil {
+		skills := r.listCrewSkills(ctx, coordinator, scope.Crew)
+		wrote, err := putEmptyCrewRecord(r.NATS.In(scope.Namespace), scope, skills)
+		if err != nil {
 			log.Error(err, "Failed to write the empty crew record to NATS KV", "namespace", scope.Namespace, "crew", scope.Crew)
 			return
 		}
-		log.Info("Wrote the empty crew record to NATS KV: the coordinator answers alone", "namespace", scope.Namespace, "crew", scope.Crew)
+		if wrote {
+			log.Info("Wrote the empty crew record to NATS KV: the coordinator answers alone", "namespace", scope.Namespace, "crew", scope.Crew, "skills", len(skills))
+		}
 	}
 	r.retireResumeRAGSource(ctx, coordinator, scope.Crew)
 }
 
-// resumeKVWriter writes one key of a NATS KV bucket.
-type resumeKVWriter interface {
+// resumeKVStore reads and writes one key of a NATS KV bucket.
+type resumeKVStore interface {
+	resumeKVReader
 	PutKVValue(bucket, key string, value []byte) error
 }
 
-// putEmptyCrewRecord writes the empty record under the crew's scoped resume key.
-func putEmptyCrewRecord(kv resumeKVWriter, scope crewscope.Scope) error {
-	return kv.PutKVValue(resumeBucket(scope.Crew), scope.ResumeKey(), []byte(emptyCrewRecord))
+// putEmptyCrewRecord writes the crew's record with no agent entry (see publishEmptyCrew) under its scoped
+// resume key. It writes only when the stored record differs, so a reconcile that changes nothing does not
+// bump the revision every coordinator reloads on; it reports whether it wrote.
+func putEmptyCrewRecord(kv resumeKVStore, scope crewscope.Scope, skills []SkillResume) (bool, error) {
+	record, err := marshalResumePayload([]AgentResume{}, skills)
+	if err != nil {
+		return false, err
+	}
+	current, err := kv.GetKVValue(resumeBucket(scope.Crew), scope.ResumeKey())
+	if err == nil && bytes.Equal(current, record) {
+		return false, nil
+	}
+	return true, kv.PutKVValue(resumeBucket(scope.Crew), scope.ResumeKey(), record)
 }
 
 // crewExists reports whether the namespace has a live Crew of that name, the condition under which the

@@ -1,7 +1,5 @@
 package controller
 
-const emptyCrewRecord = "[]"
-
 func (r *AgentReconciler) syncCrewResumes(ctx context.Context, coordinator *kubemootv1alpha1.Agent) {
 	log := logf.FromContext(ctx)
 	if !isCoordinator(coordinator) {
@@ -54,6 +52,34 @@ func (r *AgentReconciler) syncCrewResumes(ctx context.Context, coordinator *kube
 	if r.createOrUpdateResumeRAGSource(ctx, coordinator, ragSourceName, crewName, desiredSpec) {
 		log.Info("Resume RAGSource synced", "crew", crewName, "agents", len(resumes), "hash", newHash[:12])
 	}
+}
+
+func (r *AgentReconciler) publishEmptyCrew(ctx context.Context, coordinator *kubemootv1alpha1.Agent, scope crewscope.Scope) {
+	log := logf.FromContext(ctx)
+	if r.NATS.Configured() {
+		skills := r.listCrewSkills(ctx, coordinator, scope.Crew)
+		wrote, err := putEmptyCrewRecord(r.NATS.In(scope.Namespace), scope, skills)
+		if err != nil {
+			log.Error(err, "Failed to write the empty crew record to NATS KV", "namespace", scope.Namespace, "crew", scope.Crew)
+			return
+		}
+		if wrote {
+			log.Info("Wrote the empty crew record to NATS KV: the coordinator answers alone", "namespace", scope.Namespace, "crew", scope.Crew, "skills", len(skills))
+		}
+	}
+	r.retireResumeRAGSource(ctx, coordinator, scope.Crew)
+}
+
+func putEmptyCrewRecord(kv resumeKVStore, scope crewscope.Scope, skills []SkillResume) (bool, error) {
+	record, err := marshalResumePayload([]AgentResume{}, skills)
+	if err != nil {
+		return false, err
+	}
+	current, err := kv.GetKVValue(resumeBucket(scope.Crew), scope.ResumeKey())
+	if err == nil && bytes.Equal(current, record) {
+		return false, nil
+	}
+	return true, kv.PutKVValue(resumeBucket(scope.Crew), scope.ResumeKey(), record)
 }
 
 func (r *AgentReconciler) compileCrewResumes(ctx context.Context, coordinator *kubemootv1alpha1.Agent, crewName string) ([]AgentResume, error) {
