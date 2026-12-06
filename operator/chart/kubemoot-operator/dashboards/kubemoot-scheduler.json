@@ -793,10 +793,10 @@
           "uid": "${datasource}"
         },
         "query": {
-          "query": "label_values(kubemoot_scheduler_calls_total{namespace=~\"$namespace\", crew=~\"$crew\", agent=~\\\"$agent\\\"}, pod)",
+          "query": "label_values(kubemoot_scheduler_calls_total{namespace=~\"$namespace\", crew=~\"$crew\", agent=~\"$agent\"}, pod)",
           "refId": "pods"
         },
-        "definition": "label_values(kubemoot_scheduler_calls_total{namespace=~\"$namespace\", crew=~\"$crew\", agent=~\\\"$agent\\\"}, pod)",
+        "definition": "label_values(kubemoot_scheduler_calls_total{namespace=~\"$namespace\", crew=~\"$crew\", agent=~\"$agent\"}, pod)",
         "includeAll": true,
         "multi": true,
         "allValue": ".*",

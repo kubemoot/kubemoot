@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "adapter": "grafana",
+  "entries": [
+    {
+      "kind": "Pod",
+      "dashboard": "kubemoot-overview",
+      "path": "/d/kubemoot-overview/kubemoot-overview",
+      "variables": []
+    }
+  ]
+}

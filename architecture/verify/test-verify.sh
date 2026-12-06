@@ -322,5 +322,8 @@ expect "arch_dep_hits drops what the exception matches" pass exception_applied
 nothing_to_check() { (cd "${work}" && mkdir -p emptydeps && bash -c 'source "$1/fitness/lib/lib.sh"; arch_init nats-is-the-bus "$2"; arch_dep_hits x' _ "${arch}" "${work}/emptydeps") 2>&1 | grep -q 'nothing can be checked'; }
 expect "arch_dep_hits fails a tree with no dependency file" pass nothing_to_check
 
+# --- a clean tree passes: the dashboard rule must not take a Helm chart helper or the topology graph for a chart library ---
+expect "dashboards-through-the-map passes a clean dashboard (crew-chart.js, cytoscape)" pass bash "${arch}/fitness/dashboards-through-the-map.sh" "${arch}/healthy/dashboards-through-the-map"
+
 if [ "${failures}" -gt 0 ]; then echo "test-verify: ${failures} of ${n} cases failed" >&2; exit 1; fi
 echo "test-verify: all ${n} cases behaved"
