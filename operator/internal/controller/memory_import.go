@@ -80,7 +80,7 @@ func (s *ReportServer) serveMemoryImport(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	bundle, ok := readImportBundle(w, r)
-	if !ok {
+	if !ok || !s.crewScopeExists(w, r, kind, ref) {
 		return
 	}
 	namespace := r.PathValue("namespace")
@@ -170,7 +170,7 @@ func (s *ReportServer) applyImport(
 		}
 		status := statusAgainst(existing, p.Fact)
 		if !dry && status != ompi.StatusMerged {
-			receipt, err := editor.Write(r.Context(), kind, ref, p.Fact.ID, p.Fact.Text, p.Fact.Attributes)
+			receipt, err := editor.Write(r.Context(), kind, ref, p.Fact.ID, p.Fact.Text, p.Fact.Attributes, mootstore.ModeAny)
 			if err != nil {
 				return err
 			}

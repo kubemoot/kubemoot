@@ -13,6 +13,7 @@ package controller
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -20,6 +21,8 @@ import (
 	"strings"
 
 	authorizationv1 "k8s.io/api/authorization/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
 	"github.com/kubemoot/kubemoot/operator/pkg/crewmemory"
@@ -31,15 +34,16 @@ import (
 // The operator edits the Moot's scope and a crew's, never a person's: a person's memory stays with the
 // person, through the door's own export and erase.
 type MemoryEditor interface {
-	// Write adds or replaces one fact.
-	Write(ctx context.Context, kind, ref, id, text string, attributes map[string]string) (mootstore.WriteResult, error)
+	MemoryReader
+	// Write adds or replaces one fact. The mode (mootstore.ModeAny, ModeAdd or ModeEdit) is checked by the
+	// store in the same step as the write: ErrExists for an add of a fact that is there, ErrNoFact for an
+	// edit of one that is not.
+	Write(ctx context.Context, kind, ref, id, text string, attributes map[string]string, mode string) (mootstore.WriteResult, error)
 	// DeleteFact removes one fact by id and reports whether there was one.
 	DeleteFact(ctx context.Context, kind, ref, id string) (bool, error)
 	// Forgotten returns the ids, of those asked about, the scope has a forgotten record for: an erasure
 	// removed the fact, and the store does not take it back.
 	Forgotten(ctx context.Context, kind, ref string, ids []string) ([]string, error)
-	// Export lists the live facts of one scope, for the checks of add and edit.
-	Export(ctx context.Context, kind, ref string) ([]mootstore.Fact, error)
 	// EraseScope deletes every fact of one scope.
 	EraseScope(ctx context.Context, kind, ref string) (mootstore.Erased, error)
 	// AppendAudit records an action, content-free.
@@ -111,6 +115,28 @@ func (s *ReportServer) editTarget(w http.ResponseWriter, r *http.Request) (Memor
 	return editor, kind, crew, true
 }
 
+// crewScopeExists is the state check of a write at write time: a crew's scope is written only while its
+// Crew exists. Update access to a Crew that is not there (a wildcard grant, a name granted ahead of the
+// Crew) must not let anyone write into that name's scope, which a Crew created later would then inherit.
+// It answers the request itself and returns false when the Crew is missing or cannot be read. A delete
+// or a clear stays allowed on any scope, so a stale scope can still be cleaned.
+func (s *ReportServer) crewScopeExists(w http.ResponseWriter, r *http.Request, kind, ref string) bool {
+	if kind == mootstore.ScopeMoot {
+		return true
+	}
+	err := s.Client.Get(r.Context(), client.ObjectKey{Namespace: r.PathValue("namespace"), Name: ref}, &kubemootv1alpha1.Crew{})
+	switch {
+	case err == nil:
+		return true
+	case apierrors.IsNotFound(err):
+		http.Error(w, "no such Crew: its memory is written only while the Crew exists", http.StatusNotFound)
+	default:
+		reportLog.Error(err, "could not read the Crew of a memory write")
+		http.Error(w, "the Crew could not be read", http.StatusBadGateway)
+	}
+	return false
+}
+
 func auditObject(kind, ref string) string {
 	if kind == mootstore.ScopeMoot {
 		return "scope.moot"
@@ -158,7 +184,8 @@ func factID(r *http.Request) (id, topic, key string, ok bool) {
 // serveMemoryWrite answers PUT /memory/{namespace}/{crew}/facts/{topic}/{key}?scope=crew|moot[&mode=add|edit]
 // with {"text": "...", "attributes": {...}}: it adds the fact, or replaces the one with that topic and key,
 // and answers the store's receipt {"status": "accepted|merged|replaced|rejected", "reason": ""}. mode=add
-// answers 409 when the fact exists and mode=edit answers 404 when it does not, and neither writes then.
+// answers 409 when the fact exists and mode=edit answers 404 when it does not, and neither writes then: the
+// store checks the mode and writes in one atomic step.
 // A fact the store's data rule refuses (a credential) answers 422 with the reason.
 func (s *ReportServer) serveMemoryWrite(w http.ResponseWriter, r *http.Request) {
 	id, topic, key, ok := factID(r)
@@ -170,13 +197,17 @@ func (s *ReportServer) serveMemoryWrite(w http.ResponseWriter, r *http.Request) 
 	if !ok {
 		return
 	}
-	editor, kind, ref, ok := s.editTarget(w, r)
-	if !ok || !s.writeModeAllows(w, r, editor, kind, ref, id) {
+	mode, ok := writeModeOf(w, r)
+	if !ok {
 		return
 	}
-	receipt, err := editor.Write(r.Context(), kind, ref, id, strings.TrimSpace(req.Text), req.attributes(topic, key))
+	editor, kind, ref, ok := s.editTarget(w, r)
+	if !ok || !s.crewScopeExists(w, r, kind, ref) {
+		return
+	}
+	receipt, err := editor.Write(r.Context(), kind, ref, id, strings.TrimSpace(req.Text), req.attributes(topic, key), mode)
 	if err != nil {
-		failExport(w, crewscope.Scope{Namespace: r.PathValue("namespace"), Crew: ref}, err, errStoreUnreachable, http.StatusBadGateway)
+		writeFailed(w, r, ref, err)
 		return
 	}
 	if receipt.Status == receiptRejected {
@@ -211,7 +242,8 @@ func (f factRequest) attributes(topic, key string) map[string]string {
 	for k, v := range f.Attributes {
 		attrs[k] = v
 	}
-	attrs["topic"], attrs["key"], attrs["learnedBy"] = topic, key, crewmemory.WriterAdministrator
+	attrs["topic"], attrs["key"] = topic, key
+	crewmemory.MarkHumanWrite(attrs)
 	return attrs
 }
 
@@ -258,32 +290,27 @@ func (s *ReportServer) serveMemoryClear(w http.ResponseWriter, r *http.Request) 
 	}
 }
 
-// writeModeAllows applies mode=add (the fact must not exist) and mode=edit (it must), and answers the
-// request itself when it does not allow the write. With no mode a write adds or replaces.
-func (s *ReportServer) writeModeAllows(w http.ResponseWriter, r *http.Request, editor MemoryEditor, kind, ref, id string) bool {
+// writeModeOf reads ?mode=: add (the fact must not exist), edit (it must), or none (add or replace). The
+// store applies it in the same step as the write, so a concurrent add and edit cannot both win. Any other
+// value answers 400.
+func writeModeOf(w http.ResponseWriter, r *http.Request) (string, bool) {
 	switch mode := r.URL.Query().Get("mode"); mode {
-	case "":
-		return true
-	case "add", "edit":
-		facts, err := editor.Export(r.Context(), kind, ref)
-		if err != nil {
-			failExport(w, crewscope.Scope{Namespace: r.PathValue("namespace"), Crew: ref}, err, errStoreUnreachable, http.StatusBadGateway)
-			return false
-		}
-		exists := false
-		for i := range facts {
-			exists = exists || facts[i].ID == id
-		}
-		switch {
-		case mode == "add" && exists:
-			http.Error(w, "that fact already exists; use mode=edit to replace it", http.StatusConflict)
-		case mode == "edit" && !exists:
-			http.Error(w, "no such fact; use mode=add to create it", http.StatusNotFound)
-		default:
-			return true
-		}
-		return false
+	case mootstore.ModeAny, mootstore.ModeAdd, mootstore.ModeEdit:
+		return mode, true
 	}
 	http.Error(w, "mode is add or edit", http.StatusBadRequest)
-	return false
+	return "", false
+}
+
+// writeFailed answers a write the store did not take: 409 for an add of a fact that is there, 404 for an
+// edit of one that is not, and the store's own failure otherwise.
+func writeFailed(w http.ResponseWriter, r *http.Request, ref string, err error) {
+	switch {
+	case errors.Is(err, mootstore.ErrExists):
+		http.Error(w, "that fact already exists; use mode=edit to replace it", http.StatusConflict)
+	case errors.Is(err, mootstore.ErrNoFact):
+		http.Error(w, "no such fact; use mode=add to create it", http.StatusNotFound)
+	default:
+		failExport(w, crewscope.Scope{Namespace: r.PathValue("namespace"), Crew: ref}, err, errStoreUnreachable, http.StatusBadGateway)
+	}
 }

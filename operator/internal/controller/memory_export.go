@@ -27,14 +27,20 @@ import (
 	"github.com/kubemoot/kubemoot/operator/pkg/secretscreen"
 )
 
+// MemoryReader reads one scope of the Moot's memory from the Moot store: the one Export every memory
+// interface of the operator shares.
+type MemoryReader interface {
+	// Export returns every live fact of one scope.
+	Export(ctx context.Context, kind, ref string) ([]mootstore.Fact, error)
+}
+
 // MemoryExporter exports one scope of the Moot's memory from the Moot store. The Moot store client is
 // one. The operator may export the Moot's scope and a crew's, never a person's: a person's export
 // is the door's, which has authenticated that person.
 type MemoryExporter interface {
+	MemoryReader
 	// Namespace is the Moot's namespace the store serves.
 	Namespace() string
-	// Export returns every live fact of one scope.
-	Export(ctx context.Context, kind, ref string) ([]mootstore.Fact, error)
 }
 
 // LeftOutEntry is one entry an export did not include: its key, or an opaque id

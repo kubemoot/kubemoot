@@ -103,3 +103,28 @@ func TestSortFactsIsStable(t *testing.T) {
 		t.Fatalf("order %+v", facts)
 	}
 }
+
+func TestFromStoreReadsTheHumanMarkAndNotTheName(t *testing.T) {
+	at := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+	facts := []mootstore.Fact{
+		{ID: "a/one", Text: "t", CreatedAt: at, Attributes: map[string]string{attrLearnedBy: WriterAdministrator}},
+		{ID: "a/two", Text: "t", CreatedAt: at, Attributes: map[string]string{
+			attrLearnedBy: WriterAdministrator, AttrWriterKind: WriterKindHuman}},
+		{ID: "a/three", Text: "t", CreatedAt: at, Attributes: map[string]string{AttrWriterKind: "robot"}},
+	}
+	got := map[string]bool{}
+	for _, f := range FromStore("ns", mootstore.ScopeMoot, "", facts).Facts {
+		got[f.Key] = f.LearnedByHuman
+	}
+	if got["one"] || !got["two"] || got["three"] {
+		t.Errorf("only the marked fact is a person's: %v", got)
+	}
+}
+
+func TestMarkHumanWriteWinsOverTheCallersLabels(t *testing.T) {
+	attrs := map[string]string{attrLearnedBy: "someone", AttrWriterKind: "agent"}
+	MarkHumanWrite(attrs)
+	if attrs[attrLearnedBy] != WriterAdministrator || attrs[AttrWriterKind] != WriterKindHuman {
+		t.Errorf("attrs = %v", attrs)
+	}
+}

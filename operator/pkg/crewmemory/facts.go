@@ -28,6 +28,11 @@ const (
 	attrTopic     = "topic"
 	attrKey       = "key"
 	attrLearnedBy = "learnedBy"
+	// AttrWriterKind says what kind of writer a fact has. Only the operator sets it, on a fact a person
+	// wrote or edited by hand through its memory API; the agent runtime never writes it.
+	AttrWriterKind = "writerKind"
+	// WriterKindHuman is the writer kind of a fact a person wrote or edited by hand.
+	WriterKindHuman = "human"
 )
 
 // Fact is one memory fact as an export shows it.
@@ -42,6 +47,9 @@ type Fact struct {
 	Key       string
 	Value     string
 	LearnedBy string
+	// LearnedByHuman is true when the fact carries the operator's mark that a person wrote or edited it.
+	// It is never inferred from LearnedBy: an agent may have any name, "administrator" included.
+	LearnedByHuman bool
 	// LearnedAt, UsedAt and Recorded are the store's created, used and updated times; zero when the
 	// store did not report one.
 	LearnedAt time.Time
@@ -64,6 +72,12 @@ type Skipped struct {
 // the operator's memory API. The store keeps no name for the administrator, so a copy of the fact names the
 // role, never a person.
 const WriterAdministrator = "administrator"
+
+// MarkHumanWrite labels attrs as a person's hand edit: the writer is the administrator role and the writer
+// kind is human. The operator sets both after the caller's own labels, so neither can be forged by them.
+func MarkHumanWrite(attrs map[string]string) {
+	attrs[attrLearnedBy], attrs[AttrWriterKind] = WriterAdministrator, WriterKindHuman
+}
 
 // ReadResult is what FromStore found: the facts in order and the entries it skipped.
 type ReadResult struct {
@@ -110,7 +124,7 @@ func factOf(scope crewscope.Scope, person string, sf mootstore.Fact) (Fact, erro
 	}
 	return Fact{
 		Scope: scope, Principal: person, Topic: topic, Key: key, Value: sf.Text,
-		LearnedBy: sf.Attributes[attrLearnedBy],
+		LearnedBy: sf.Attributes[attrLearnedBy], LearnedByHuman: sf.Attributes[AttrWriterKind] == WriterKindHuman,
 		LearnedAt: sf.CreatedAt.UTC(), UsedAt: sf.UsedAt.UTC(), Recorded: sf.UpdatedAt.UTC(),
 		ExpiresAt: expiryOf(sf.ExpiresAt),
 	}, nil

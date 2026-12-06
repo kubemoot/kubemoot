@@ -61,7 +61,7 @@ func (m *memStore) Export(context.Context, string, string) ([]mootstore.Fact, er
 	return out, m.err
 }
 
-func (m *memStore) Write(_ context.Context, _, _, id, text string, attrs map[string]string) (mootstore.WriteResult, error) {
+func (m *memStore) Write(_ context.Context, _, _, id, text string, attrs map[string]string, _ string) (mootstore.WriteResult, error) {
 	if m.err != nil {
 		return mootstore.WriteResult{}, m.err
 	}
@@ -151,7 +151,7 @@ func importServer(t *testing.T, store *memStore, keepPeople bool) (*ReportServer
 		moot := &kubemootv1alpha1.Moot{ObjectMeta: metav1.ObjectMeta{Name: "ns"}, Status: kubemootv1alpha1.MootStatus{Namespace: "ns"},
 			Spec: kubemootv1alpha1.MootSpec{Memory: &kubemootv1alpha1.MootMemory{
 				PersonScope: &kubemootv1alpha1.PersonMemoryScope{Enabled: true}}}}
-		s.Client = fake.NewClientBuilder().WithScheme(gatewayScheme(t)).WithObjects(moot).Build()
+		s.Client = fake.NewClientBuilder().WithScheme(gatewayScheme(t)).WithObjects(moot, crewIn("ns", "pilot")).Build()
 	}
 	return s, &store.audits
 }

@@ -26,6 +26,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/kubemoot/kubemoot/operator/pkg/crewmemory"
 	"github.com/kubemoot/kubemoot/operator/pkg/secretscreen"
 )
 
@@ -392,7 +393,8 @@ func planMemory(doc memoryDoc, forgotten, seen map[string]bool, ids map[string]s
 	ids[id] = doc.Identifier
 	// The writer is the administrator who imports, as for an edit (an import is never taken for an
 	// agent's own memory); the origin's claim of who wrote it is kept apart, as a pseudonymous id.
-	attrs := map[string]string{"topic": topic, "key": key, AttrImported: "ompi", AttrLearnedBy: administrator}
+	attrs := map[string]string{"topic": topic, "key": key, AttrImported: "ompi"}
+	crewmemory.MarkHumanWrite(attrs)
 	if writer := writerOf(doc.Provenance); writer != "" {
 		attrs[AttrImportedWriter] = writer
 	}
