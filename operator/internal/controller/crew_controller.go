@@ -175,9 +175,7 @@ func (r *CrewReconciler) reconcileNamespaceLabel(ctx context.Context, crew *kube
 // replicateImagePullSecrets ensures image pull secrets exist in the crew namespace.
 // The operator references these on pods, but the secrets must exist in each namespace.
 func (r *CrewReconciler) replicateImagePullSecrets(ctx context.Context, crew *kubemootv1alpha1.Crew) {
-	for _, ref := range r.ConfigCache.GetImagePullSecrets() {
-		replicateSecret(ctx, r.Client, ref.Name, crew.Namespace)
-	}
+	replicateImagePullSecrets(ctx, r.Client, r.ConfigCache, crew.Namespace)
 	replicateNATSSecrets(ctx, r.Client, crew.Namespace)
 }
 

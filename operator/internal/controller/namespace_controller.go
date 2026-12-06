@@ -64,9 +64,7 @@ func (r *NamespaceReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 // replicateSecrets copies the image pull secrets and the secrets the namespace lists into it.
 func (r *NamespaceReconciler) replicateSecrets(ctx context.Context, ns *corev1.Namespace) {
 	// Replicate image pull secrets from KubemootConfig
-	for _, ref := range r.ConfigCache.GetImagePullSecrets() {
-		replicateSecret(ctx, r.Client, ref.Name, ns.Name)
-	}
+	replicateImagePullSecrets(ctx, r.Client, r.ConfigCache, ns.Name)
 	replicateNATSSecrets(ctx, r.Client, ns.Name)
 
 	// Replicate additional secrets listed in the annotation.
