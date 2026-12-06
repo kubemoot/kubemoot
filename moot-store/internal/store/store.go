@@ -27,6 +27,8 @@ var (
 	// ErrInvalid is returned for input the contract refuses: a malformed id or
 	// scope, an empty or oversized text.
 	ErrInvalid = errors.New("store: invalid input")
+	// ErrExists is returned by a write in WriteAdd mode when the scope already holds a live fact with the id.
+	ErrExists = errors.New("store: already exists")
 	// ErrUnavailable is returned when the backend cannot be reached. Callers
 	// fail closed on it.
 	ErrUnavailable = errors.New("store: unavailable")
@@ -153,6 +155,23 @@ type Source struct {
 	Principal      string
 }
 
+// WriteMode says what a write may do when the id is, or is not, already a live fact of the scope.
+type WriteMode string
+
+// The write modes. The check and the write are one atomic step in each backend, so of a concurrent
+// add and edit of one id exactly one of them can win.
+const (
+	// WriteAny creates the fact, or merges or replaces the one that is there (the default).
+	WriteAny WriteMode = ""
+	// WriteAdd creates the fact and fails with ErrExists when a live fact has the id.
+	WriteAdd WriteMode = "add"
+	// WriteEdit merges or replaces the fact and fails with ErrNotFound when no live fact has the id.
+	WriteEdit WriteMode = "edit"
+)
+
+// Valid reports whether m is a mode the contract defines.
+func (m WriteMode) Valid() bool { return m == WriteAny || m == WriteAdd || m == WriteEdit }
+
 // Fact is a write. The vector is supplied by the caller (the store never picks
 // a model); it may be nil when no embedding model was available, and a
 // reindexer supplies it later (Unembedded and SetVector).
@@ -162,6 +181,8 @@ type Fact struct {
 	Attributes map[string]string // small labels such as topic, key and the agent that learned it
 	Vector     []float32
 	Source     Source
+	// Mode is the write's condition on the id; the zero value is WriteAny.
+	Mode WriteMode
 }
 
 // SourceRecord is a stored provenance entry: the principal is pseudonymous.

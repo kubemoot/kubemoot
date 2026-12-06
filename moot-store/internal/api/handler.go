@@ -126,6 +126,8 @@ func (h *Handler) fail(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		writeError(w, http.StatusNotFound, "not found")
+	case errors.Is(err, store.ErrExists):
+		writeError(w, http.StatusConflict, "already exists")
 	case errors.Is(err, store.ErrInvalid), errors.Is(err, store.ErrBadVector):
 		writeError(w, http.StatusBadRequest, "invalid request")
 	case errors.Is(err, store.ErrUnavailable):

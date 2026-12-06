@@ -9,6 +9,7 @@ import (
 )
 
 const (
+	adminEdit     = "admin-edit"
 	pathDelete    = "/v1/memory/delete"
 	pathForgotten = "/v1/memory/forgotten"
 	kIDs          = "ids"
@@ -29,7 +30,7 @@ func TestTheOperatorWritesAndDeletesTheMootsAndACrewsFacts(t *testing.T) {
 	for _, scope := range []map[string]any{mootScope, crewScope} {
 		f.want(http.StatusOK, tokOperator, pathWrite, map[string]any{kScope: scope, kFact: map[string]any{
 			"id": "f1", kText: "curated by an administrator about backups",
-			kSource: map[string]any{kConv: "admin-edit"}}})
+			kSource: map[string]any{kConv: adminEdit}}})
 		out := f.want(http.StatusOK, tokOperator, pathExport, map[string]any{kScope: scope})
 		if facts, _ := out["facts"].([]any); len(facts) != 1 {
 			t.Fatalf("%v: export = %v", scope, out)
@@ -66,7 +67,7 @@ func TestADeletedFactStaysForgottenAndOnlyTheOperatorAsks(t *testing.T) {
 	f := newFixture(t)
 	crewScope := map[string]any{kScope: kCrew, kRef: crewAlpha}
 	body := map[string]any{kScope: crewScope, kFact: map[string]any{
-		"id": "f1", kText: "curated by an administrator about backups", kSource: map[string]any{kConv: "admin-edit"}}}
+		"id": "f1", kText: "curated by an administrator about backups", kSource: map[string]any{kConv: adminEdit}}}
 	f.want(http.StatusOK, tokOperator, pathWrite, body)
 	f.want(http.StatusOK, tokOperator, pathDelete, del(crewScope, "f1"))
 	if out := f.want(http.StatusOK, tokOperator, pathWrite, body); out["status"] != "rejected" || out["reason"] != "forgotten" {
@@ -85,4 +86,28 @@ func TestADeletedFactStaysForgottenAndOnlyTheOperatorAsks(t *testing.T) {
 		many[i] = fmt.Sprint("id", i)
 	}
 	f.want(http.StatusBadRequest, tokOperator, pathForgotten, map[string]any{kScope: crewScope, kIDs: many})
+}
+
+// A write names its condition: add fails with 409 when the fact is there, edit with 404 when it is not,
+// and a mode the API does not define is a bad request. A refused write changes nothing.
+func TestAWriteModeIsAConditionOnTheFact(t *testing.T) {
+	f := newFixture(t)
+	crewScope := map[string]any{kScope: kCrew, kRef: crewAlpha}
+	body := func(mode, text string) map[string]any {
+		b := map[string]any{kScope: crewScope, "mode": mode, kFact: map[string]any{
+			"id": "f1", kText: text, kSource: map[string]any{kConv: adminEdit}}}
+		return b
+	}
+	f.want(http.StatusNotFound, tokOperator, pathWrite, body("edit", "edited words about backups"))
+	f.want(http.StatusOK, tokOperator, pathWrite, body("add", "added words about backups"))
+	f.want(http.StatusConflict, tokOperator, pathWrite, body("add", "added again about backups"))
+	out := f.want(http.StatusOK, tokOperator, pathWrite, body("edit", "edited words about backups"))
+	if out["status"] != "replaced" {
+		t.Fatalf("an edit of a live fact replaces it: %v", out)
+	}
+	f.want(http.StatusBadRequest, tokOperator, pathWrite, body("upsert", "mode that does not exist"))
+	exp := f.want(http.StatusOK, tokOperator, pathExport, map[string]any{kScope: crewScope})
+	if facts, _ := exp["facts"].([]any); len(facts) != 1 {
+		t.Fatalf("refused writes change nothing: %v", exp)
+	}
 }
