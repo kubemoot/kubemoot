@@ -121,7 +121,7 @@ func (r *CrewFitnessSuiteReconciler) trialsIndependentCondition(suite *kubemootv
 	default:
 		cond.Status = metav1.ConditionTrue
 		cond.Reason = reasonPerTrialPurge
-		cond.Message = "crew memory is cleared before every trial"
+		cond.Message = "the crew's memory is deleted before every trial, including facts people added to it: they are not restored after the run"
 		if suite.Spec.Concurrency > 1 {
 			cond.Message += fmt.Sprintf("; trials run one at a time, so spec.concurrency %d does not apply", suite.Spec.Concurrency)
 		}
