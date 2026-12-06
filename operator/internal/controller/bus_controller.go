@@ -34,6 +34,7 @@ import (
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
 	"github.com/kubemoot/kubemoot/operator/internal/busacct"
 	kubemootnats "github.com/kubemoot/kubemoot/operator/internal/nats"
+	"github.com/kubemoot/kubemoot/operator/pkg/bus"
 	"github.com/kubemoot/kubemoot/operator/pkg/mesh"
 	"github.com/kubemoot/kubemoot/operator/pkg/natsaccounts"
 )
@@ -185,12 +186,12 @@ func (r *BusReconciler) ensure(ctx context.Context, ns string, crews []kubemootv
 		return st, err
 	}
 	if err != nil {
-		st.Reason, st.Message = BusReasonFailed, err.Error()
+		st.Reason, st.Message = busFailure(err)
 		return st, err
 	}
 	st.Account, st.Cap = acc.Public, storageCap(moot)
 	if err = r.ensureCluster(ctx); err != nil {
-		st.Reason, st.Message = BusReasonFailed, err.Error()
+		st.Reason, st.Message = busFailure(err)
 		return st, err
 	}
 	if st.Cap == 0 {
@@ -201,13 +202,41 @@ func (r *BusReconciler) ensure(ctx context.Context, ns string, crews []kubemootv
 		st.Reserved += natsaccounts.MootStoreReserved(len(crews))
 	}
 	if err = r.ensureAssets(ctx, ns, crews, agents, moot); err != nil {
-		st.Reason, st.Message = BusReasonFailed, err.Error()
+		st.Reason, st.Message = busFailure(err)
 		return st, err
 	}
 	st.Ready, st.Reason = true, BusReasonIsolated
 	st.Message = fmt.Sprintf("the namespace has its own NATS account; %s reserve%s %s of %s",
 		crewCount(len(crews)), pluralS(len(crews) != 1), binarySize(st.Reserved), binarySize(st.Cap))
 	return st, nil
+}
+
+// busFailure is the Bus condition's reason and message for an error of the account's set-up. Work that
+// has not happened yet (the account's key not made, a stream or bucket not created, the server not
+// answering yet) is the account Pending: a state the next pass finds changed, not a failure. Anything
+// else, or an error with one failure among the pending ones, is AccountFailed.
+func busFailure(err error) (reason, message string) {
+	if waitsOnState(err) {
+		return BusReasonPending, "the account is being set up: " + err.Error()
+	}
+	return BusReasonFailed, err.Error()
+}
+
+// waitsOnState reports whether every cause in err is something the bus has yet to create or reach. An
+// account that has no JetStream because its cap does not fit is not: that cause is permanent.
+func waitsOnState(err error) bool {
+	if err == nil || errors.Is(err, errNoJetStream) {
+		return false
+	}
+	if multi, ok := err.(interface{ Unwrap() []error }); ok {
+		for _, e := range multi.Unwrap() {
+			if e != nil && !waitsOnState(e) {
+				return false
+			}
+		}
+		return true
+	}
+	return errors.Is(err, busacct.ErrNoAccount) || errors.Is(bus.AsNotReady(err), bus.ErrNotReady)
 }
 
 // crewCount is "1 crew" or "3 crews".
@@ -272,15 +301,18 @@ func (r *BusReconciler) ensureAssets(ctx context.Context, ns string, crews []kub
 	return errors.Join(errs...)
 }
 
+// errNoJetStream marks the cause that waiting does not cure: the server gave the account no JetStream.
+var errNoJetStream = errors.New("JetStream is not enabled for the account")
+
 // explainNoJetStream turns the server's silence into the cause a person can act on. A server enables
 // JetStream for an account only when the account's cap fits in what is left of the server's file store
 // after every other account's cap, so an account whose cap does not fit has no JetStream and its
 // API calls get no answer.
 func explainNoJetStream(err error) error {
 	if errors.Is(err, nats.ErrNoResponders) || errors.Is(err, jetstream.ErrJetStreamNotEnabledForAccount) {
-		return fmt.Errorf("JetStream is not enabled for the account: its storage cap, added to the caps of the other "+
+		return fmt.Errorf("%w: its storage cap, added to the caps of the other "+
 			"accounts, does not fit in the server's file store; lower spec.bus.storageCap or nats.bus.defaultStorageCap, "+
-			"or give the NATS server a larger volume: %w", err)
+			"or give the NATS server a larger volume: %w", errNoJetStream, err)
 	}
 	return err
 }
