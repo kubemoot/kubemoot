@@ -1,5 +1,6 @@
 package ai.kubemoot.agent.chat;
 
+import ai.kubemoot.agent.modelserver.AgentWork;
 import ai.kubemoot.agent.mcp.McpClientService;
 import ai.kubemoot.agent.nats.AgentHeartbeatService;
 import ai.kubemoot.agent.nats.DiscussionOrchestrator;
@@ -474,10 +475,28 @@ class ChatServiceCallFilesTest {
         var ledger = ToolCallLedger.forLoop(store, THREAD, AGENT, java.util.OptionalLong.empty());
         var result = new ChatService.ToolLoopResult("There are 12 pods.", "x", false, 1, 1, "s", "r");
 
-        String line = ChatService.noCallOf(result, ledger, AGENT, 8);
+        String line = ChatService.noCallOf(result, ledger, AGENT, 8, AgentWork.GATHER);
 
         assertTrue(line.startsWith(CallManifest.NO_CALL_PREFIX + AGENT + " tools=8"), line);
         assertTrue(CallManifest.NO_CALL_LINE.matcher(line).matches(), "one line, closed by a bracket");
+    }
+
+    @Test
+    void aGathererOrCalculatorThatCalledNone_carriesTheMarker() {
+        var ledger = ToolCallLedger.forLoop(store, THREAD, AGENT, java.util.OptionalLong.empty());
+        var result = new ChatService.ToolLoopResult("There are 12 pods.", "x", false, 1, 1, "s", "r");
+
+        assertTrue(ChatService.noCallOf(result, ledger, AGENT, 8, AgentWork.GATHER).startsWith(CallManifest.NO_CALL_PREFIX));
+        assertTrue(ChatService.noCallOf(result, ledger, AGENT, 8, AgentWork.CALCULATE).startsWith(CallManifest.NO_CALL_PREFIX));
+    }
+
+    @Test
+    void aReviewerThatCalledNone_carriesNoMarker_whateverItsName() {
+        var ledger = ToolCallLedger.forLoop(store, THREAD, AGENT, java.util.OptionalLong.empty());
+        var review = new ChatService.ToolLoopResult("Verdict: agree. The ranking holds: ...", "x", false, 1, 1, "s", "r");
+
+        assertEquals("", ChatService.noCallOf(review, ledger, AGENT, 8, AgentWork.FACT_CHECK), "a reviewer shows its working inline");
+        assertEquals("", ChatService.noCallOf(review, ledger, "curator", 8, AgentWork.FACT_CHECK));
     }
 
     @Test
@@ -488,10 +507,10 @@ class ChatServiceCallFilesTest {
         var silent = new ChatService.ToolLoopResult(" ", "x", false, 1, 1, "s", "r");
         var emptyLedger = ToolCallLedger.forLoop(store, THREAD, AGENT, java.util.OptionalLong.empty());
 
-        assertEquals("", ChatService.noCallOf(wrote, ledger, AGENT, 8), "it called a tool");
-        assertEquals("", ChatService.noCallOf(wrote, emptyLedger, AGENT, 0), "it was offered no tool");
-        assertEquals("", ChatService.noCallOf(silent, emptyLedger, AGENT, 8), "it wrote nothing");
-        assertEquals("", ChatService.noCallOf(wrote, null, AGENT, 8), "no ledger: a tooler that keeps its raw output");
+        assertEquals("", ChatService.noCallOf(wrote, ledger, AGENT, 8, AgentWork.GATHER), "it called a tool");
+        assertEquals("", ChatService.noCallOf(wrote, emptyLedger, AGENT, 0, AgentWork.GATHER), "it was offered no tool");
+        assertEquals("", ChatService.noCallOf(silent, emptyLedger, AGENT, 8, AgentWork.GATHER), "it wrote nothing");
+        assertEquals("", ChatService.noCallOf(wrote, null, AGENT, 8, AgentWork.GATHER), "no ledger: a tooler that keeps its raw output");
     }
 
     @Test

@@ -57,6 +57,15 @@ public final class AgentWork {
         return derived(role, coordinator);
     }
 
+    /**
+     * Whether the work is to gather or calculate, so its finding rests on a call it made. A reviewer
+     * (fact-check) shows its evidence as the working inline in its review message, and the other work
+     * (answer, triage) rests on no call, so none of them is held to the absence of a call.
+     */
+    public static boolean restsOnCalls(String work) {
+        return GATHER.equals(work) || CALCULATE.equals(work);
+    }
+
     /** The word for an agent that declares none, from its role (which fixes its phase). */
     static String derived(String role, boolean coordinator) {
         if (coordinator || ROLE_COORDINATOR.equals(role)) {

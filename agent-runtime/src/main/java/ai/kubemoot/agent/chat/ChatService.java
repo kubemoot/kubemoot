@@ -515,17 +515,21 @@ public class ChatService {
     /** The files of the agent's calls; for an agent with tools that called none, the line that says so. */
     private String filesAndGrounding(ToolLoopResult loopResult, ToolCallLedger ledger) {
         String files = filesOf(loopResult, ledger);
-        return files.isEmpty() ? noCallOf(loopResult, ledger, properties.agentName(), tools().specs().size()) : files;
+        return files.isEmpty() ? noCallOf(loopResult, ledger, properties.agentName(), tools().specs().size(),
+                workOf(CallObservation.KIND_TOOL_TURN)) : files;
     }
 
     /**
      * A finding by an agent that was offered tools and called none says so, in the finding the fact-checkers
      * read: the answer's grounding is a fact about it, recorded for them to weigh. Empty when the agent made a
      * call, was offered no tool, wrote nothing, or has no ledger (a tooler that keeps its raw output).
+     * Only an agent whose work is to gather or calculate is held to a call: a reviewer's evidence is its
+     * working shown inline in the review message, so the marker is never set on it (decided by the agent's
+     * declared work, which its role and phase imply, never by its name).
      */
-    static String noCallOf(ToolLoopResult loopResult, ToolCallLedger ledger, String agent, int toolCount) {
+    static String noCallOf(ToolLoopResult loopResult, ToolCallLedger ledger, String agent, int toolCount, String work) {
         boolean called = ledger == null || ledger.holdsOutput() || loopResult.contributionIsToolOutput();
-        if (called || toolCount == 0 || loopResult.text() == null || loopResult.text().isBlank()) {
+        if (called || !ai.kubemoot.agent.modelserver.AgentWork.restsOnCalls(work) || toolCount == 0 || loopResult.text() == null || loopResult.text().isBlank()) {
             return "";
         }
         return CallManifest.noCallLine(agent, toolCount);
