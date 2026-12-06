@@ -113,6 +113,10 @@ A finding by an agent that was offered tools and called none carries a `[NO CALL
 statement about the answer's grounding for the reviewers and the synthesis to weigh (the finding rests on
 what the model already knew, not on anything read or computed in this discussion), not an error and not a retry.
 
+The line is set only on an agent whose work is to gather or calculate. A reviewer's evidence is its working
+shown inline in the review message, so a reviewer that called no tool carries no such line. The runtime
+decides by the agent's declared work, which its role and phase imply, never by its name.
+
 The coordinator reports why it convened the reviewers in the `reviewBasis` of the `review_ready` message
 (`domain`, `selected`, `primary`, `generalists`, `fallback-all` or `all`) and in its log.
 
