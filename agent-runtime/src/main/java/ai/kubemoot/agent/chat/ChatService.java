@@ -1968,8 +1968,14 @@ public class ChatService {
                                                       String kind) {
         String preferred = boundModel(states);
         if (states.isEmpty()) {
-            return degradedMullingPick(preferred, properties.model().endpoint(),
-                    resolveOccupancyMiB(states, preferred));
+            // Readiness is unknown, not "no server is ready": when no direct probe finds a fitting
+            // endpoint, the call runs on the server this agent is bound to.
+            String endpoint = properties.model().endpoint();
+            return degradedMullingPick(preferred, endpoint, resolveOccupancyMiB(states, preferred))
+                    .or(() -> {
+                        log.warn("Readiness unknown ({}): the call runs on the bound server {}", noStateReason(), endpoint);
+                        return java.util.Optional.of(staticPick(STATIC_FALLBACK + " (readiness unknown)", preferred, endpoint));
+                    });
         }
         var ranking = mullingRanking(states, true);
         return callPlanner.place(placementRequest(ranking, states, promptCharCount, kind))
@@ -2068,6 +2074,12 @@ public class ChatService {
             return new ai.kubemoot.agent.modelserver.ModelCandidates.Ranking(bound, java.util.List.of());
         }
         // Only what a ready server has now: the candidates also list models of servers that are down.
+        if (states.isEmpty()) {
+            // Readiness is unknown (no server state could be read, as with no placement service): nothing
+            // is known to be unready, so nothing is filtered and the call goes to the bound server.
+            return new ai.kubemoot.agent.modelserver.ModelCandidates.Ranking(bound, java.util.List.of(),
+                    java.util.Map.of(bound, "readiness unknown: no server state, the bound model is used"));
+        }
         return phase.rank(bound, m -> measuredSpeed(states, m), ctx)
                 .onlyAvailable(m -> states.stream().anyMatch(st -> st.ready() && st.hasModel(m)), bound);
     }

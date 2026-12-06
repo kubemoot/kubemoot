@@ -42,7 +42,7 @@ public final class PlacementFeasibility {
 
     /**
      * The refusal for a call to {@code model} that no server has room for now, or empty when waiting
-     * for capacity can still place it.
+     * for capacity can still place it, or when there is no server state (readiness is unknown).
      *
      * @param models           the acceptable models, preferred first
      * @param promptTokens     the prompt's estimated size
@@ -54,6 +54,10 @@ public final class PlacementFeasibility {
                                             List<String> models, long promptTokens,
                                             ToLongFunction<String> footprint,
                                             Function<String, Set<String>> activeModelsOn) {
+        if (states == null || states.isEmpty()) {
+            // No server state is not "no server is ready": readiness is unknown, and nothing is refused on it.
+            return Optional.empty();
+        }
         if (!ServerSelector.canEverHold(states, model, footprintMiB)) {
             return Optional.of(new Refusal(MODEL_TOO_LARGE, model,
                     "model=" + model + " coldLoad=" + footprintMiB + "MiB exceeds every GPU's usable VRAM"));

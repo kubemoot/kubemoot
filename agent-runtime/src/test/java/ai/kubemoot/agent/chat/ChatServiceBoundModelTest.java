@@ -153,4 +153,45 @@ class ChatServiceBoundModelTest {
         assertTrue(failure.getMessage().contains("no model server can serve this crew right now"));
         verify(pool, never()).streamingForEndpoint(any(), anyString(), anyString(), any(), anyInt(), any(), any());
     }
+
+    // ---- readiness unknown --------------------------------------------------------------------
+
+    /** The state of the servers cannot be read, as with no placement service: nothing is known unready. */
+    private void readinessIsUnknown() {
+        when(selector.readState()).thenReturn(List.of());
+        when(selector.lastReadError()).thenReturn(Optional.of(
+                "java.io.IOException: no placement service is configured, so the call runs on the model server this agent is bound to"));
+    }
+
+    private ChatService serviceWithProber(String boundModel, ai.kubemoot.agent.modelserver.OllamaDirectProber prober) {
+        var mcp = mock(McpClientService.class);
+        when(mcp.getToolSpecifications()).thenReturn(Map.of());
+        return new ChatService(mock(ChatModel.class), mock(RagClient.class), mcp, mock(DiscussionOrchestrator.class),
+                ChatServiceToolLoopTest.stubProperties(3, "coordinator", boundModel),
+                mock(AgentHeartbeatService.class), MAPPER, selector, pool, null, tickets, prober,
+                null, null, null, null);
+    }
+
+    @Test
+    void withNoPlacementServiceTheCallRunsOnTheBoundModelEvenWhenNoProbeFindsAnEndpoint() {
+        readinessIsUnknown();
+        var prober = mock(ai.kubemoot.agent.modelserver.OllamaDirectProber.class);
+        when(prober.pickFittingEndpoint(any(), any(), anyString(), anyLong())).thenReturn(null);
+        poolServes("hello");
+
+        var result = serviceWithProber(OFFERED, prober).simpleLlmCallWithTokens("system", "question");
+
+        assertEquals(OFFERED, result.modelUse().model(), "unknown readiness is not 'no ready server'");
+        verify(pool).streamingForEndpoint(any(), anyString(), eq(OFFERED), any(), anyInt(), any(), any());
+    }
+
+    @Test
+    void aStateReadFailureFiltersNothingAndTheCallGoesThrough() {
+        readinessIsUnknown();
+        poolServes("hello");
+
+        var result = service(OFFERED).triageChatWithTokens("system", "conversation");
+
+        assertEquals(OFFERED, result.modelUse().model());
+    }
 }

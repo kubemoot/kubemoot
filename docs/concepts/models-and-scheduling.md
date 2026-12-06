@@ -191,7 +191,7 @@ with a name it was shipped with.
 The same holds for the operator's candidate list. The list names every model of the crew's catalog,
 ready or not, so a ranking read from it is limited to the models a ready server has now: a model that
 only a server which is down or still starting holds is never chosen, and the call goes to the best model
-a ready server has. A model on a server that is not ready is not a fallback to wait for. The degradation is never silent: the runtime logs which models it dropped and which it chose, and the call's model reason in the turn's stats and trace says the same.
+a ready server has. A model on a server that is not ready is not a fallback to wait for. This applies when the servers' readiness is known. When no server state can be read (an install with no placement service, or a read that failed), readiness is unknown, not "no ready server": nothing is filtered or refused on it, and the call runs on the server the agent is bound to, with the model it is bound to. The degradation is never silent: the runtime logs which models it dropped and which it chose, and the call's model reason in the turn's stats and trace says the same.
 
 When no ready server offers any model, no call can run. The crew's answer then names the cause, "No
 agent could answer: no model server can serve this crew right now.", and never suggests the question
