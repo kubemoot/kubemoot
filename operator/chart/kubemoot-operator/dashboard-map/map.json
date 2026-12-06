@@ -1,0 +1,75 @@
+{
+  "version": 1,
+  "adapter": "grafana",
+  "entries": [
+    {
+      "kind": "Moot",
+      "dashboard": "kubemoot-overview",
+      "path": "/d/kubemoot-overview/kubemoot-overview?var-namespace={namespace}",
+      "variables": ["namespace"]
+    },
+    {
+      "kind": "Moot",
+      "dashboard": "kubemoot-discussions",
+      "path": "/d/kubemoot-discussions/kubemoot-discussions?var-namespace={namespace}",
+      "variables": ["namespace"]
+    },
+    {
+      "kind": "Moot",
+      "dashboard": "kubemoot-retrieval",
+      "path": "/d/kubemoot-retrieval/kubemoot-retrieval",
+      "variables": []
+    },
+    {
+      "kind": "Crew",
+      "dashboard": "kubemoot-discussions",
+      "path": "/d/kubemoot-discussions/kubemoot-discussions?var-namespace={namespace}&var-crew={crew}",
+      "variables": ["namespace", "crew"]
+    },
+    {
+      "kind": "Crew",
+      "dashboard": "kubemoot-scheduler",
+      "path": "/d/kubemoot-scheduler/kubemoot-scheduler?var-namespace={namespace}&var-crew={crew}",
+      "variables": ["namespace", "crew"]
+    },
+    {
+      "kind": "Agent",
+      "dashboard": "kubemoot-discussions",
+      "path": "/d/kubemoot-discussions/kubemoot-discussions?var-namespace={namespace}&var-crew={crew}&var-agent={agent}",
+      "variables": ["namespace", "crew", "agent"]
+    },
+    {
+      "kind": "Agent",
+      "dashboard": "kubemoot-discussions",
+      "panel": 11,
+      "path": "/d/kubemoot-discussions/kubemoot-discussions?viewPanel=11&var-namespace={namespace}&var-crew={crew}&var-agent={agent}",
+      "variables": ["namespace", "crew", "agent"]
+    },
+    {
+      "kind": "ModelServer",
+      "dashboard": "kubemoot-scheduler",
+      "path": "/d/kubemoot-scheduler/kubemoot-scheduler?var-server={server}",
+      "variables": ["server"]
+    },
+    {
+      "kind": "Pod",
+      "dashboard": "kubemoot-overview",
+      "path": "/d/kubemoot-overview/kubemoot-overview?var-namespace={namespace}&var-pod={pod}",
+      "variables": ["namespace", "pod"]
+    },
+    {
+      "kind": "Pod",
+      "dashboard": "kubemoot-overview",
+      "panel": 8,
+      "path": "/d/kubemoot-overview/kubemoot-overview?viewPanel=8&var-namespace={namespace}&var-pod={pod}",
+      "variables": ["namespace", "pod"]
+    },
+    {
+      "kind": "Pod",
+      "dashboard": "kubemoot-overview",
+      "panel": 9,
+      "path": "/d/kubemoot-overview/kubemoot-overview?viewPanel=9&var-namespace={namespace}&var-pod={pod}",
+      "variables": ["namespace", "pod"]
+    }
+  ]
+}

@@ -139,6 +139,8 @@ Grafana loads dashboards:
 | Is run by the Grafana Operator | Set `grafana.dashboards.grafanaOperator.enabled: true` and `instanceSelector` to match your Grafana; the chart creates a GrafanaDashboard per dashboard. |
 | Anything else | Import each dashboard with Grafana's Import dashboard and pick your Prometheus data source. The JSON files are in the chart's `dashboards/` folder, and releases that list them carry them as assets of the [GitHub Release](https://github.com/kubemoot/kubemoot/releases), byte for byte the chart's files, which are signed with the chart. |
 
+The chart also publishes the [dashboard map](../../reference/dashboard-map/), a ConfigMap that tells a UI which dashboard or panel shows a given Kubemoot object.
+
 The dashboards fill as the metrics are scraped; the scheduler's server panels need
 the operator's metrics, and its placement panels need the agents'.
 

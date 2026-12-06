@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://kubemoot.org/schemas/dashboard-map-v1.json",
+  "title": "Kubemoot dashboard map",
+  "description": "Which dashboard, and which panel, shows the runtime data of a Kubemoot object. Paths only: the base address of the dashboard product is each UI's own setting.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "adapter", "entries"],
+  "properties": {
+    "version": { "const": 1 },
+    "adapter": {
+      "description": "The dashboard product the paths are written for.",
+      "enum": ["grafana"]
+    },
+    "entries": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/entry" }
+    }
+  },
+  "$defs": {
+    "variable": {
+      "enum": ["namespace", "crew", "agent", "pod", "server"]
+    },
+    "entry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "dashboard", "path", "variables"],
+      "properties": {
+        "kind": { "enum": ["Moot", "Crew", "Agent", "MCPServer", "ModelServer", "Pod"] },
+        "dashboard": {
+          "description": "The uid of a shipped dashboard.",
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]*$"
+        },
+        "panel": {
+          "description": "The id of a panel of that dashboard. Omitted for the whole dashboard.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "path": {
+          "description": "A path and query, joined to the UI's base address. Each {name} is replaced by the URL-encoded value of that variable.",
+          "type": "string",
+          "pattern": "^/[^?#{}]*(\\?[^#]*)?$"
+        },
+        "variables": {
+          "description": "The placeholders the path holds, each once or more.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/variable" }
+        }
+      }
+    }
+  }
+}
