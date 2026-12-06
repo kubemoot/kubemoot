@@ -1,0 +1,2 @@
+[libraries]
+broker = { module = "org.apache.kafka:kafka-clients", version = "3.7.0" }

@@ -29,9 +29,9 @@ fi
 while IFS=$'\t' read -r layer kept; do
   if [ -z "${kept}" ]; then
     arch_fail "the ${layer} seam has an empty Kept by cell: name a rule, or say None and why"
-  elif [[ "${kept}" == None* ]]; then
-    reason="${kept#None}"; reason="${reason#[ :]}"
-    [ "$(wc -w <<<"${reason}")" -ge 4 ] || arch_fail "the ${layer} seam says None without a reason in words: ${kept}"
+  elif [[ "${kept,,}" == none* ]]; then
+    reason="${kept:4}"; reason="${reason#[ :]}"
+    [ "$(wc -w <<<"${reason}")" -ge 4 ] || arch_fail "the ${layer} seam says None without a reason: after None (in any case) write at least four words saying why the seam has no rule, or name a rule: ${kept}"
   else
     named="$(grep -oE "${bt}[a-z0-9-]+${bt}" <<<"${kept}" | tr -d "${bt}")"
     [ -n "${named}" ] || arch_fail "the ${layer} seam names no rule id in backticks: ${kept}"

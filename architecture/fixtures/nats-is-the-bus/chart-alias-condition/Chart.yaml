@@ -1,0 +1,8 @@
+apiVersion: v2
+name: example
+version: 0.0.0
+dependencies:
+  - name: cache
+    version: 1.0.0
+    repository: oci://example.test/charts
+    condition: valkey.enabled
