@@ -201,7 +201,7 @@ func checkVariables(t *testing.T, e entry, d dashboard, placeholder *regexp.Rege
 	}
 	declared := append([]string(nil), e.Variables...)
 	sort.Strings(declared)
-	var got []string
+	got := make([]string, 0, len(used))
 	for v := range used {
 		got = append(got, v)
 	}

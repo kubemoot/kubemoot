@@ -18,3 +18,8 @@ DEFINE COMPONENT seam-table
 DESCRIPTION The seam table of the docs names the rule that keeps each seam, or says in words why it has none
 PATHS docs/concepts/the-table-and-the-harnesses.md architecture/adl
 NEVER [seam-table-has-rule] a row of the seam table in docs/concepts/the-table-and-the-harnesses.md has an empty Kept by cell, names a rule id that is not in architecture/adl, or says None without a reason in words after it: every seam either names a rule that exists or says why it has none
+
+DEFINE COMPONENT dashboards-seam
+DESCRIPTION Visual runtime data comes from one dashboard system, reached by URL through the dashboard map the operator chart publishes (operator/chart/kubemoot-operator/dashboard-map); this function checks this repository only, and CrewForge (vscode-crewforge) and kmctl follow the same map and keep their own check in their own repositories
+PATHS dashboard operator/chart/kubemoot-operator
+NEVER [dashboards-through-the-map] a Kubemoot UI reaches a dashboard any way but by following the paths of the dashboard map, joined to the base address that UI's own setting names, and draws no time-series chart of its own: the Kubemoot dashboard (the dashboard directory) names no chart library in its dependency files or sources (chart.js, echarts, recharts, d3, uplot, apexcharts, plotly, with their wrappers and script tags), calls no dashboard product's API (/api/dashboards, /api/ds/query), and the chart publishes the map with at least one entry; there is no known exception
