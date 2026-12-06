@@ -228,13 +228,16 @@ func waitsOnState(err error) bool {
 	if err == nil || errors.Is(err, errNoJetStream) {
 		return false
 	}
-	if multi, ok := err.(interface{ Unwrap() []error }); ok {
-		for _, e := range multi.Unwrap() {
-			if e != nil && !waitsOnState(e) {
+	switch e := err.(type) {
+	case interface{ Unwrap() []error }:
+		for _, inner := range e.Unwrap() {
+			if inner != nil && !waitsOnState(inner) {
 				return false
 			}
 		}
 		return true
+	case interface{ Unwrap() error }:
+		return waitsOnState(e.Unwrap())
 	}
 	return errors.Is(err, busacct.ErrNoAccount) || errors.Is(bus.AsNotReady(err), bus.ErrNotReady)
 }

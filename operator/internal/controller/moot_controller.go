@@ -421,6 +421,8 @@ func (r *MootReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Watches(&corev1.Namespace{}, r.enqueueMootsOfNamespace(mgr.GetClient())).
 		Watches(&corev1.Pod{}, enqueueMootOfNamespaceObject(mgr.GetClient()),
 			builder.WithPredicates(mootWorkloadPodChanged())).
+		Watches(&corev1.Secret{}, enqueueMootOfNamespaceObject(mgr.GetClient()),
+			builder.WithPredicates(doorCredentialAppearsOrGoes())).
 		Watches(&kubemootv1alpha1.Moot{}, enqueueMootsSharingAccounts(mgr.GetClient()),
 			builder.WithPredicates(predicate.GenerationChangedPredicate{}))
 	if r.ConfigCache != nil {

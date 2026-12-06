@@ -70,9 +70,13 @@ func (s *BusStates) Set(namespace string, st BusState) {
 	if had && old == st {
 		return
 	}
+	ev := event.GenericEvent{Object: &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: namespace}}}
 	select {
-	case s.Changed <- event.GenericEvent{Object: &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: namespace}}}:
-	default: // the Moot controller is behind; it reads the latest state when it runs
+	case s.Changed <- ev:
+	default:
+		// The Moot controller is behind: the announcement waits for room in its own goroutine, so a
+		// change is never dropped and Set never blocks the bus reconciler.
+		go func() { s.Changed <- ev }()
 	}
 }
 

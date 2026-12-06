@@ -100,13 +100,23 @@ public final class ModelCandidates {
          * from them can name a model only an unready server holds. The call never takes such a
          * model: it degrades to the best available one, and with none, to {@code bound}, the model
          * the servers' state chose, so a refusal names what is missing and a ready server is used.
+         * The degradation is never silent: it is logged and recorded as the chosen model's reason,
+         * which travels to the call's model reason in the turn's stats and trace.
          */
         public Ranking onlyAvailable(java.util.function.Predicate<String> available, String bound) {
-            List<String> kept = acceptable().stream().filter(available).toList();
-            if (kept.isEmpty()) {
-                return new Ranking(bound, List.of(), reasons);
+            List<String> all = acceptable();
+            List<String> kept = all.stream().filter(available).toList();
+            List<String> dropped = all.stream().filter(m -> !available.test(m)).toList();
+            String chosen = kept.isEmpty() ? bound : kept.get(0);
+            if (dropped.isEmpty()) {
+                return kept.isEmpty() ? new Ranking(bound, List.of(), reasons) : this;
             }
-            return new Ranking(kept.get(0), kept.subList(1, kept.size()), reasons);
+            String note = "degraded: " + String.join(", ", dropped) + " not on a ready server, " + chosen + " used";
+            log.info("Model {}: {}", chosen, note);
+            Map<String, String> why = new java.util.HashMap<>(reasons);
+            why.merge(chosen, note, (had, added) -> had.isEmpty() ? added : had + "; " + added);
+            return kept.isEmpty() ? new Ranking(bound, List.of(), why)
+                    : new Ranking(chosen, kept.subList(1, kept.size()), why);
         }
 
         /** The preferred model, then the alternatives. */

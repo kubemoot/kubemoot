@@ -389,7 +389,7 @@ func reassert(assertions []fitnessscript.Assertion, source []fitnessscript.Asser
 			out = append(out, prev)
 			continue
 		}
-		res := fitnessscript.EvaluateAssertion(a, state)
+		res := fitnessscript.EvaluateRunAssertion(a, state)
 		res.Message += rejudgedNote
 		out = append(out, res)
 	}

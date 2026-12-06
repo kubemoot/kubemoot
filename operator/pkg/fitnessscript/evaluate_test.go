@@ -73,7 +73,7 @@ func TestHasDoneAndCountAgrees(t *testing.T) {
 	}
 }
 
-// A run with no answer passes no gate: no conversation was created, or every agent failed.
+// A run with no answer passes no gate: no conversation, no synthesis, or only the failure reply.
 func TestNoAnswerPassesNoGate(t *testing.T) {
 	ft := ParseFitnessTest(`DEFINE CONST QUESTION AS "q"
 ASSERT(HTTP 200 with conversationId)
@@ -83,17 +83,18 @@ DEFER synthesis REFLECTS "the reference"`)
 	failed := []SignalEvent{
 		{Type: evFinding, Agent: "a", Signal: signalFailure, FailureType: "no_model_available"},
 		{Type: evFinding, Agent: "b", Signal: signalFailure},
-		{Type: "synthesis", Content: "No agent could answer."},
 		{Type: evDone},
 	}
+	reply := "No agent could answer: no model server can serve this crew right now."
 	cases := []struct {
 		name  string
 		state RunState
 		want  string
 	}{
 		{"no conversation", RunState{}, "no conversation was created"},
-		{"every agent failed", RunState{PostOK: true, Events: failed, Synthesis: "No agent could answer."},
-			"every agent failed (no_model_available)"},
+		{"no synthesis", RunState{PostOK: true, Events: failed}, "no synthesis came back"},
+		{"only the failure reply", RunState{PostOK: true, Events: failed, Synthesis: reply},
+			"a synthesis came back, but it only reports the failure (no_model_available)"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -109,26 +110,24 @@ DEFER synthesis REFLECTS "the reference"`)
 	}
 }
 
-// One agent that answered, beside a failed one, is an answer: the gates are evaluated.
-func TestAnAnswerBesideAFailureStillPasses(t *testing.T) {
+// A synthesis with real text is an answer, whatever the findings were: the gates judge it.
+func TestARealSynthesisIsAnAnswerWhateverTheFindings(t *testing.T) {
 	ft := ParseFitnessTest(`DEFINE CONST QUESTION AS "q"
-ASSERT(synthesis is not empty)`)
-	events := []SignalEvent{
-		{Type: evFinding, Signal: signalFailure, FailureType: "model_timeout"},
-		{Type: evFinding, Signal: sigAgree},
-		{Type: evDone},
-	}
-	got := Evaluate(ft.Assertions, RunState{PostOK: true, Events: events, Synthesis: "the answer"})
-	if len(got) != 1 || !got[0].Passed {
-		t.Errorf("an answered run must pass its gate: %+v", got)
-	}
-}
-
-func TestEveryAgentFailed(t *testing.T) {
-	if _, all := EveryAgentFailed(nil); all {
-		t.Error("a run with no findings is a direct answer, not a failure")
-	}
-	if cause, all := EveryAgentFailed([]SignalEvent{{Type: evFinding, Signal: signalFailure}}); !all || cause != "no cause published" {
-		t.Errorf("cause=%q all=%v", cause, all)
+ASSERT(synthesis is not empty)
+DEFER synthesis REFLECTS "the reference"`)
+	for name, findings := range map[string][]SignalEvent{
+		"concern only":             {{Type: evFinding, Signal: "concern"}},
+		"block only":               {{Type: evFinding, Signal: "block"}},
+		"a stood-aside agent":      {{Type: "phase", Signal: "stand_aside", StoodAside: true}},
+		"failures and a synthesis": {{Type: evFinding, Signal: signalFailure, FailureType: "model_timeout"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			events := append(append([]SignalEvent{}, findings...), SignalEvent{Type: evDone})
+			for _, r := range Evaluate(ft.Assertions, RunState{PostOK: true, Events: events, Synthesis: "the real answer"}) {
+				if !r.Passed {
+					t.Errorf("%q failed for a run with a real synthesis: %s", r.Raw, r.Message)
+				}
+			}
+		})
 	}
 }
