@@ -55,13 +55,19 @@ That layering decides what belongs in Kubemoot and what does not.
 
 The seams beyond the agent harness, each with what sits behind it:
 
-| Layer | Seam | Behind it |
-|---|---|---|
-| Agent harness | The turn contract and the [Moot Mesh](../../architecture/moot-mesh/) sidecar | The native agent runtime; goose and other harnesses |
-| Where agents run | The pod spec | Deployments today; Agent Sandbox is a candidate on the [Roadmap](../../introduction/roadmap/) |
-| Model servers | The engine-state contract (aligned with the Model Server Protocol), one adapter per engine | vLLM and Ollama; more are a direction |
-| Tools | MCP | Any MCP server |
-| Retrieval | The [`<source>_search` MCP tool](../../reference/retrieval-contract/) (`query`, `top_k`, `threshold` in, structured passages out); the vector store is an installation setting, never a crew choice | Kubemoot's Go and Python query services, or any engine that passes the conformance suite; PostgreSQL with pgvector, from CloudNativePG or your own. Kept by the rules `retrieval-contract-only`, `retrieval-no-crew-store`, `retrieval-store-pgvector-only`, `retrieval-store-kubemoot-only`, `retrieval-store-role-confined`, `embeddings-follow-model`, `retrieval-engines-conform` and `retrieval-mode-declared` |
+| Layer | Seam | Behind it | Kept by |
+|---|---|---|---|
+| Agent harness | The turn contract and the [Moot Mesh](../../architecture/moot-mesh/) sidecar | The native agent runtime; goose and other harnesses | None yet: the rule (an agent pod holds no bus credentials of its own, checked on the rendered pod) is queued for a later round of the card on architecture rules |
+| Where agents run | The pod spec | Deployments today; Agent Sandbox is a candidate on the [Roadmap](../../introduction/roadmap/) | None yet: the rule (the operator builds agent workloads in one place) is queued for a later round of the card on architecture rules |
+| Model servers | The OpenAI-compatible chat API at the endpoint Kubemoot assigns, and the engine-state contract (aligned with the Model Server Protocol), one adapter per engine | vLLM and Ollama; more are a direction | `inference-api-only` keeps the calls; the engine-state reads through the adapter interface have no rule yet and are queued |
+| Tools | MCP, through the gateway | Any MCP server | `tools-only-through-mcp` |
+| Retrieval | The [`<source>_search` MCP tool](../../reference/retrieval-contract/) (`query`, `top_k`, `threshold` in, structured passages out); the vector store is an installation setting, never a crew choice | Kubemoot's Go and Python query services, or any engine that passes the conformance suite; PostgreSQL with pgvector, from CloudNativePG or your own | `retrieval-contract-only`, `retrieval-no-crew-store`, `retrieval-store-pgvector-only`, `retrieval-store-kubemoot-only`, `retrieval-store-role-confined`, `embeddings-follow-model`, `retrieval-engines-conform` and `retrieval-mode-declared` |
+| Memory | The [Moot store API](../../reference/moot-store-api/) | The Moot store, over NATS JetStream KV (the default) or PostgreSQL with pgvector (built, not deployed yet) | `memory-store-api-only` |
+| Bus | NATS, with JetStream and KV (a choice with no second implementation) | NATS | `nats-is-the-bus` |
+
+Every row names a rule that exists in `architecture/adl/`, or says in words why it has none. The check
+`seam-table-has-rule` fails a seam added to this table with neither, so a missing rule is always a visible
+choice, never an oversight.
 
 The same contract works in the other direction. An agent harness can use a whole crew
 as one of its tools: Claude Code, for example, asks a crew a question through the
