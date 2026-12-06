@@ -22,6 +22,9 @@ limitations under the License.
 // (x509: certificate has expired or is not yet valid). A wall clock that steps back, as a WSL2 or
 // virtual machine clock does when it resyncs, makes that happen in the middle of a test run.
 // Backdating the validity start removes the dependence on the clock agreeing to the second.
+//
+// This package exists twice: kubemoot operator/internal/envtestauth and kmctl internal/envtestauth.
+// The two copies stay identical apart from the license header, so change both together.
 package envtestauth
 
 import (
