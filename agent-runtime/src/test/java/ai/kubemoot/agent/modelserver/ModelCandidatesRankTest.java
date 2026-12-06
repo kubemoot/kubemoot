@@ -146,6 +146,15 @@ class ModelCandidatesRankTest {
         var kept = r.onlyAvailable(m -> !m.equals("big"), "bound");
         assertEquals("mid", kept.preferred());
         assertEquals(List.of("small"), kept.alternatives());
+        // Never silent: the dropped model and the chosen one are named in the chosen model's reason.
+        assertTrue(kept.reasonFor("mid").contains("big") && kept.reasonFor("mid").contains("mid"), kept.reasonFor("mid"));
+    }
+
+    @Test
+    void onlyAvailableSaysNothingWhenNothingWasDropped() {
+        var r = new ModelCandidates.Ranking("big", List.of("mid"));
+        assertEquals(r, r.onlyAvailable(m -> true, "bound"));
+        assertTrue(r.onlyAvailable(m -> true, "bound").reasons().isEmpty());
     }
 
     @Test
@@ -154,6 +163,7 @@ class ModelCandidatesRankTest {
         var kept = r.onlyAvailable(m -> false, "bound");
         assertEquals("bound", kept.preferred());
         assertTrue(kept.alternatives().isEmpty());
+        assertTrue(kept.reasonFor("bound").contains("big") && kept.reasonFor("bound").contains("mid"), kept.reasonFor("bound"));
     }
 
     @Test

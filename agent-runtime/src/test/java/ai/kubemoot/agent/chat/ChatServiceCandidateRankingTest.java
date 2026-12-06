@@ -158,6 +158,29 @@ class ChatServiceCandidateRankingTest {
         assertEquals(FAST, result.modelUse().model());
     }
 
+    // ---- servers that are not ready ----------------------------------------------------
+
+    /**
+     * The candidates list a model only a server that is down holds. rankPhase limits every phase's
+     * ranking to what a ready server has, so placement is never asked for the unready server's model.
+     */
+    @Test
+    void triageNeverAsksPlacementForAModelOnlyAnUnreadyServerHas() {
+        var down = new ServerState("vllm-rig0", "http://rig0:8000", 1, 0, 0, List.of(), false,
+                "2026-10-19T00:00:00Z", 32_768, Map.of(), Map.of("down:70b", 40_000L), 0L, Map.of(), Map.of());
+        when(selector.readState()).thenReturn(List.of(rig, down));
+        poolServes("{}");
+
+        // The bound model scores 70; the unready server's model 75, inside the tolerance, so an
+        // unfiltered ranking lists it as an alternative.
+        var result = service(null, "[{\"model\":\"" + BOUND + "\",\"score\":70},"
+                + "{\"model\":\"down:70b\",\"score\":75}]", 0, 0).triageChatWithTokens("system", "conversation");
+
+        verify(selector, never()).pickAndClaimWarm(eq("down:70b"), anyLong(), anyLong(), anyLong());
+        verify(pool, never()).streamingForEndpoint(any(), anyString(), eq("down:70b"), any(), anyInt(), any(), any());
+        assertTrue(List.of(BOUND, FAST).contains(result.modelUse().model()), result.modelUse().model());
+    }
+
     // ---- triage ----------------------------------------------------------------
 
     @Test

@@ -18,7 +18,9 @@ import (
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/event"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
+	"sigs.k8s.io/controller-runtime/pkg/predicate"
 
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
 )
@@ -73,6 +75,19 @@ func (r *MootReconciler) reconcileDoor(ctx context.Context, moot *kubemootv1alph
 	}
 	r.reconcileAccessConditions(ctx, moot)
 	return nil
+}
+
+// doorCredentialAppearsOrGoes passes the creation and deletion of a door credential Secret: the
+// state the door waits on (its Deployment is made once the Secret exists, and the Moot is not
+// Ready without it). Nothing else about the Secret changes what the Moot does, so updates are dropped.
+func doorCredentialAppearsOrGoes() predicate.Funcs {
+	isDoorSecret := func(o client.Object) bool { return o.GetName() == MootDoorSecretName() }
+	return predicate.Funcs{
+		CreateFunc:  func(e event.CreateEvent) bool { return isDoorSecret(e.Object) },
+		DeleteFunc:  func(e event.DeleteEvent) bool { return isDoorSecret(e.Object) },
+		UpdateFunc:  func(event.UpdateEvent) bool { return false },
+		GenericFunc: func(event.GenericEvent) bool { return false },
+	}
 }
 
 // reconcileAccessConditions records the conditions that describe who may ask and whether the

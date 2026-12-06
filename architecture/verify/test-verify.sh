@@ -126,6 +126,39 @@ expect "runtime function fails when the Deployment is not named moot-store" fail
 rm -rf "${work}/rec"; cp -r "${rec}" "${work}/rec"; printf 'not json' >"${work}/rec/moots.json"
 expect "runtime function fails unreadable recordings" fail bash "${runtime_fn}" "${work}/rec"
 
+# --- model-call-only-ready-servers passes a tree whose every ranking is limited to ready models ---
+tree="${work}/ready-tree"
+mkdir -p "${tree}/agent-runtime/src/main/java/ai/kubemoot/agent/chat" "${tree}/agent-runtime/src/main/java/ai/kubemoot/agent/modelserver"
+cat > "${tree}/agent-runtime/src/main/java/ai/kubemoot/agent/chat/ChatService.java" <<'JAVA'
+public class ChatService {
+    private Ranking mullingRanking(List<ServerState> states) {
+        return rankPhase(bound(states), states,
+                candidatePolicy == null ? null : candidatePolicy::mullingRanking);
+    }
+    private Ranking triageRanking(String bound, List<ServerState> states) {
+        return rankPhase(bound, states, candidatePolicy == null ? null : candidatePolicy::triageRanking);
+    }
+    private Ranking rankPhase(String bound, List<ServerState> states, PhaseRanker phase) {
+        return phase.rank(bound, speed, ctx)
+                .onlyAvailable(m -> ready(states, m), bound);
+    }
+}
+JAVA
+cat > "${tree}/agent-runtime/src/main/java/ai/kubemoot/agent/modelserver/ModelCandidates.java" <<'JAVA'
+public final class ModelCandidates {
+    Ranking rank(Scoring scoring) {
+        Ranking base = guard(scoring).onlyAvailable(scoring.available(), bound);
+        return base;
+    }
+    private static List<Candidate> tierOf(List<Candidate> ranked, Scoring scoring) {
+        return bestTier(available);
+    }
+}
+JAVA
+expect "model-call-only-ready-servers passes a tree whose rankings are limited" pass bash "${arch}/fitness/model-call-only-ready-servers.sh" "${tree}"
+sed -i 's/candidatePolicy::triageRanking)/candidatePolicy.triageRanking(bound, speed, ctx))/; s/return rankPhase(bound, states, candidatePolicy == null ? null : /return (/' "${tree}/agent-runtime/src/main/java/ai/kubemoot/agent/chat/ChatService.java"
+expect "model-call-only-ready-servers rejects a ranking taken outside rankPhase" fail bash "${arch}/fitness/model-call-only-ready-servers.sh" "${tree}"
+
 # --- the fixtures runner rejects a function that passes its own violation ---
 copy; printf '#!/usr/bin/env bash\n# Rule: names-no-homelab\n# ADL: x\necho PASS\nexit 0\n' >"${work}/arch/fitness/names-no-homelab.sh"
 mkdir -p "${work}/arch/verify"; cp "${arch}/verify/run-fixtures.sh" "${work}/arch/verify/"

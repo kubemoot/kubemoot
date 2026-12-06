@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
@@ -260,5 +261,36 @@ func TestBusFailureReadsStateAsPendingAndRealFailureAsFailed(t *testing.T) {
 				t.Errorf("message %q drops the cause %q", message, tc.err)
 			}
 		})
+	}
+}
+
+// A full channel never drops an announcement: the moot controller learns every change.
+func TestAStateChangeIsNeverDroppedWhenTheChannelIsFull(t *testing.T) {
+	s := NewBusStates()
+	total := cap(s.Changed) + 5
+	for i := 0; i < total; i++ {
+		s.Set(fmt.Sprintf("ns-%d", i), BusState{Reason: BusReasonPending})
+	}
+	seen := map[string]bool{}
+	timeout := time.After(5 * time.Second)
+	for len(seen) < total {
+		select {
+		case ev := <-s.Changed:
+			seen[ev.Object.GetName()] = true
+		case <-timeout:
+			t.Fatalf("only %d of %d announcements arrived", len(seen), total)
+		}
+	}
+}
+
+// A join wrapped by fmt.Errorf is read through: a real failure inside it is not Pending.
+func TestAWrappedJoinWithARealFailureIsNotPending(t *testing.T) {
+	wait := fmt.Errorf("consumer a: %w", jetstream.ErrStreamNotFound)
+	real := errors.New("the trust Secret is unusable")
+	if reason, _ := busFailure(fmt.Errorf("assets: %w", errors.Join(wait, real))); reason != BusReasonFailed {
+		t.Errorf("a real failure inside a wrapped join read as %s", reason)
+	}
+	if reason, _ := busFailure(fmt.Errorf("assets: %w", errors.Join(wait, wait))); reason != BusReasonPending {
+		t.Errorf("waits inside a wrapped join read as %s", reason)
 	}
 }
