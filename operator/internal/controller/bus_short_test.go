@@ -12,7 +12,13 @@ package controller
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"strings"
 	"testing"
+
+	"github.com/nats-io/nats.go"
+	"github.com/nats-io/nats.go/jetstream"
 
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
@@ -20,6 +26,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
+	"github.com/kubemoot/kubemoot/operator/internal/busacct"
 	"github.com/kubemoot/kubemoot/operator/pkg/mesh"
 )
 
@@ -224,5 +231,34 @@ func TestAProfileWithNoCrewTakesTheNamespacesOnlyCrew(t *testing.T) {
 	s.Annotations = map[string]string{AnnotationNATSConnection: mesh.ComponentWorkspace}
 	if _, crew, ok := natsAccessOf(s, []string{"only"}); !ok || crew != "only" {
 		t.Errorf("%q %v", crew, ok)
+	}
+}
+
+// Work the bus has yet to do is the account Pending; a cause waiting does not cure is AccountFailed.
+func TestBusFailureReadsStateAsPendingAndRealFailureAsFailed(t *testing.T) {
+	missing := fmt.Errorf("team: %w", busacct.ErrNoAccount)
+	noStream := fmt.Errorf("consumer a: %w", jetstream.ErrStreamNotFound)
+	noJetStream := explainNoJetStream(nats.ErrNoResponders)
+	broken := errors.New("the trust Secret is unusable")
+	for name, tc := range map[string]struct {
+		err  error
+		want string
+	}{
+		"the account's key is not made yet": {missing, BusReasonPending},
+		"a stream is not created yet":       {noStream, BusReasonPending},
+		"several waits":                     {errors.Join(missing, noStream), BusReasonPending},
+		"a wait beside a real failure":      {errors.Join(noStream, broken), BusReasonFailed},
+		"an account whose cap does not fit": {noJetStream, BusReasonFailed},
+		"a failure nothing will cure":       {broken, BusReasonFailed},
+	} {
+		t.Run(name, func(t *testing.T) {
+			reason, message := busFailure(tc.err)
+			if reason != tc.want {
+				t.Errorf("reason = %q, want %q (%s)", reason, tc.want, message)
+			}
+			if !strings.Contains(message, tc.err.Error()) {
+				t.Errorf("message %q drops the cause %q", message, tc.err)
+			}
+		})
 	}
 }

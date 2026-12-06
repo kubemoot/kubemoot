@@ -26,6 +26,8 @@ import (
 const (
 	// reasonDoorStarting: the door's Deployment has no ready replica yet.
 	reasonDoorStarting = "Starting"
+	// reasonDoorWaitingOnBus: the door's NATS credential is not minted yet, so its Deployment is not created.
+	reasonDoorWaitingOnBus = "WaitingForBus"
 	// reasonDoorReady: the door serves the namespace's crews.
 	reasonDoorReady = "Ready"
 	// reasonDoorFailed: the door's objects could not be reconciled.
@@ -40,6 +42,14 @@ const (
 func (r *MootReconciler) reconcileDoor(ctx context.Context, moot *kubemootv1alpha1.Moot) error {
 	d := mootDoor(moot)
 	doors := r.doors()
+	if r.Bus != nil && !secretExists(ctx, r.Client, MootDoorSecretName(), moot.Status.Namespace) {
+		// The pod mounts its credential: created before the bus reconciler mints it, the pod could not
+		// start and the kubelet would report FailedMount until the Secret appears. The bus state
+		// changing when the account is ready brings this Moot back here.
+		setMootCondition(moot, kubemootv1alpha1.MootConditionReady, metav1.ConditionFalse, reasonDoorWaitingOnBus,
+			"The door's NATS credential is not minted yet")
+		return nil
+	}
 	if err := doors.reconcileNetworkPolicies(ctx, d); err != nil {
 		setMootCondition(moot, kubemootv1alpha1.MootConditionReady, metav1.ConditionFalse, reasonDoorFailed,
 			fmt.Sprintf("Failed to reconcile network policies: %v", err))
