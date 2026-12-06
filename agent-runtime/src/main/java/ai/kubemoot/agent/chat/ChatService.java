@@ -276,7 +276,7 @@ public class ChatService {
         // Triage model: use dedicated endpoint/model if configured, else fall back to primary
         var triage = properties.triageModel();
         this.triageEndpoint = triage.endpoint().orElse(properties.model().endpoint());
-        this.triageModelId = triage.modelId().orElse(properties.model().model());
+        this.triageModelId = triage.modelId().orElse(configuredModel());
         log.info("Triage model: {} @ {}", triageModelId, triageEndpoint);
 
         // Register MCP tools. Tools are discovered via the MCPGateway/McpClientService
@@ -296,7 +296,7 @@ public class ChatService {
                     request.requester());
             if (orchestrateResult != null && orchestrateResult.response() != null) {
                 return new ChatResult(request.conversationId(), orchestrateResult.response(),
-                        properties.model().model(), orchestrateResult.threadId());
+                        configuredModel(), orchestrateResult.threadId());
             }
             // Timeout or no synthesis — fall through to async notice
             String threadId = orchestrateResult != null ? orchestrateResult.threadId() : null;
@@ -412,7 +412,7 @@ public class ChatService {
             "The tooler agents are still working on your question but haven't finished yet. " +
             "This can happen when many agents are queued on shared accelerator capacity. " +
             "Please try asking again in a moment.",
-            properties.model().model(), threadId);
+            configuredModel(), threadId);
     }
 
     private ChatResult directLlmCall(ChatRequest request, boolean skipRag, boolean toolerRawOutput) {
@@ -1749,13 +1749,18 @@ public class ChatService {
 
     private MullingPick pickMullingChatModel(int promptCharCount, ai.kubemoot.agent.modelserver.CapacityWait wait,
                                              String threadId, String kind) {
-        var staticModel = properties.model().model();
         var staticEndpoint = properties.model().endpoint();
 
         // Static-fallback guards (selector/pool unwired, ticket manager unwired,
         // or footprint unknown/unestimable). Resolution order for the footprint
         // is documented on resolveOccupancyMiB; zero means we cannot gate it.
         var states = (serverSelector != null) ? serverSelector.readState() : null;
+        var staticModel = boundModel(states);
+        if (states != null && !ai.kubemoot.agent.modelserver.AvailableModels.isDeclared(staticModel)) {
+            // No model was bound to the agent and no ready server offers one: say so by name
+            throw new ai.kubemoot.agent.modelserver.NoModelAvailableException(
+                    "no ready model server offers a model (" + noStateReason() + ")");
+        }
         long coldLoadFootprintMiB = (states != null) ? placementFootprintMiB(states, staticModel, staticModel) : 0L;
         var fallback = staticFallbackPick(staticModel, staticEndpoint, staticModel, coldLoadFootprintMiB);
         if (fallback.isPresent()) {
@@ -1764,8 +1769,7 @@ public class ChatService {
         // staticFallbackPick is always present when serverSelector is null, and
         // this explicit guard keeps the dereferences below locally provable.
         if (serverSelector == null) {
-            return new MullingPick(chatModel, "", java.util.Optional.empty(),
-                    STATIC_FALLBACK, staticModel, staticEndpoint, 0L);
+            return staticPick(STATIC_FALLBACK, staticModel, staticEndpoint);
         }
         MullingPick pick;
         try {
@@ -1801,8 +1805,7 @@ public class ChatService {
                     why + "; used the last-known server " + ps.name(), model, ps.endpointFor(model), 0L);
         }
         log.warn("{}; placing {} on the declared endpoint {}", why, model, declaredEndpoint);
-        return new MullingPick(chatModel, "", java.util.Optional.empty(),
-                why + "; used the declared server", model, declaredEndpoint, 0L);
+        return staticPick(why + "; used the declared server", model, declaredEndpoint);
     }
 
     /**
@@ -1905,6 +1908,57 @@ public class ChatService {
         return charsPerToken.tokens(promptCharCount);
     }
 
+    /** The (configured, bound) pair last logged, so a notice is logged once per change and not on every call. */
+    private final java.util.concurrent.atomic.AtomicReference<String> lastBoundNotice =
+            new java.util.concurrent.atomic.AtomicReference<>("");
+
+    /**
+     * A pick on the declared endpoint, with no server claimed: the last resort when the scheduler cannot be
+     * consulted. Its model is the one named, built for that endpoint, never the injected default; with no
+     * model bound and none offered there is nothing to call, and the call fails naming that cause.
+     */
+    private MullingPick staticPick(String reason, String model, String endpoint) {
+        if (!ai.kubemoot.agent.modelserver.AvailableModels.isDeclared(model)) {
+            throw new ai.kubemoot.agent.modelserver.NoModelAvailableException(
+                    "no model is bound to the agent and no server offers one");
+        }
+        ChatModel named = chatModelPool == null ? chatModel : chatModelPool.forEndpoint(
+                ai.kubemoot.agent.modelserver.ChatEngines.OLLAMA, endpoint, model, agentTemperature(),
+                properties.model().maxTokens(), java.time.Duration.ofMinutes(5), properties.model().think().orElse(null));
+        return new MullingPick(named, "", java.util.Optional.empty(), reason, model, endpoint, 0L);
+    }
+
+    /**
+     * The model this agent's calls are bound to, read against the servers' state now: the model the
+     * operator bound to it when a ready server has it, otherwise the best model the servers offer.
+     * The configured name is a preference and never what a call uses on its own: a model no server has
+     * would fail the call, so the call goes to the best available one and the log says so. With no
+     * state to read, or no model offered, it is the configured name, and the placement refuses the
+     * call by naming the cause ({@link ai.kubemoot.agent.modelserver.NoModelAvailableException}).
+     */
+    /**
+     * The model name the operator bound to this agent, or "unset" when it bound none. It is a preference
+     * and a label for what a response reports, never the model a call uses: a call takes its model from
+     * {@link #boundModel(java.util.List)}, over what the servers offer.
+     */
+    private String configuredModel() {
+        return properties.model().model();
+    }
+
+    private String boundModel(java.util.List<ServerState> states) {
+        return boundModel(configuredModel(), states);
+    }
+
+    private String boundModel(String configured, java.util.List<ServerState> states) {
+        String bound = ai.kubemoot.agent.modelserver.AvailableModels.bound(configured, states);
+        String pair = configured + " -> " + bound;
+        if (bound != null && !bound.equals(configured) && !pair.equals(lastBoundNotice.getAndSet(pair))) {
+            log.warn("The model {} is not on any ready server; calls use the best available model, {}",
+                    configured, bound);
+        }
+        return bound;
+    }
+
     /**
      * One placement attempt against the given server state; empty when no
      * server has room right now. {@link CallPlanner#place} decides; with no
@@ -1912,7 +1966,7 @@ public class ChatService {
      */
     private java.util.Optional<MullingPick> placeCall(java.util.List<ServerState> states, int promptCharCount,
                                                       String kind) {
-        String preferred = properties.model().model();
+        String preferred = boundModel(states);
         if (states.isEmpty()) {
             return degradedMullingPick(preferred, properties.model().endpoint(),
                     resolveOccupancyMiB(states, preferred));
@@ -1930,7 +1984,7 @@ public class ChatService {
     private CallPlanner.PlacementRequest placementRequest(
             ai.kubemoot.agent.modelserver.ModelCandidates.Ranking ranking, java.util.List<ServerState> states,
             int promptCharCount, String kind) {
-        String bound = properties.model().model();
+        String bound = boundModel(states);
         // Phase D: each model's KV-cache need for this call, so the predictor's gate
         // factors in in-flight context-size pressure. Conservative (overestimate).
         return requestFor(ranking, states, m -> placementFootprintMiB(states, bound, m),
@@ -1991,7 +2045,7 @@ public class ChatService {
      */
     private ai.kubemoot.agent.modelserver.ModelCandidates.Ranking mullingRanking(java.util.List<ServerState> states,
                                                                               boolean mayExplore) {
-        return rankPhase(properties.model().model(), states,
+        return rankPhase(boundModel(states), states,
                 candidatePolicy == null ? null : candidatePolicy::mullingRanking,
                 qualityContext(states, CallObservation.KIND_TOOL_TURN, mayExplore));
     }
@@ -2137,13 +2191,11 @@ public class ChatService {
     private java.util.Optional<MullingPick> staticFallbackPick(String staticModel,
             String staticEndpoint, String modelName, long coldLoadFootprintMiB) {
         if (serverSelector == null || chatModelPool == null) {
-            return java.util.Optional.of(new MullingPick(chatModel, "", java.util.Optional.empty(),
-                    STATIC_FALLBACK, staticModel, staticEndpoint, 0L));
+            return java.util.Optional.of(staticPick(STATIC_FALLBACK, staticModel, staticEndpoint));
         }
         if (ticketManager == null) {
             log.debug("TicketManager unwired - fallback to static endpoint (tests/degraded)");
-            return java.util.Optional.of(new MullingPick(chatModel, "", java.util.Optional.empty(),
-                    STATIC_FALLBACK, staticModel, staticEndpoint, 0L));
+            return java.util.Optional.of(staticPick(STATIC_FALLBACK, staticModel, staticEndpoint));
         }
         if (coldLoadFootprintMiB <= 0) {
             // Footprint neither observed on any server NOR estimable from the
@@ -2151,8 +2203,7 @@ public class ChatService {
             // endpoint the genuine last resort.
             log.warn("Cold-load footprint unknown and unestimable for model {} - {} (degraded).",
                     modelName, STATIC_FALLBACK);
-            return java.util.Optional.of(new MullingPick(chatModel, "", java.util.Optional.empty(),
-                    STATIC_FALLBACK + " (footprint unknown)", staticModel, staticEndpoint, 0L));
+            return java.util.Optional.of(staticPick(STATIC_FALLBACK + " (footprint unknown)", staticModel, staticEndpoint));
         }
         return java.util.Optional.empty();
     }
@@ -2180,8 +2231,7 @@ public class ChatService {
                                                                 long coldLoadFootprintMiB) {
         if (directProber == null) {
             log.debug("No NATS server state and no directProber - last-resort static endpoint");
-            return java.util.Optional.of(new MullingPick(chatModel, "", java.util.Optional.empty(),
-                    STATIC_FALLBACK + " (nats degraded)", modelName, staticEndpoint, 0L));
+            return java.util.Optional.of(staticPick(STATIC_FALLBACK + " (nats degraded)", modelName, staticEndpoint));
         }
         String fittingEndpoint = directProber.pickFittingEndpoint(
                 java.util.List.of(), staticEndpoint, modelName, coldLoadFootprintMiB);
@@ -2318,8 +2368,9 @@ public class ChatService {
         if (serverSelector == null) {
             return java.util.OptionalLong.empty();
         }
-        String model = properties.model().model();
-        return serverSelector.readState().stream().filter(p -> p.hasModel(model))
+        var states = serverSelector.readState();
+        String model = boundModel(states);
+        return states.stream().filter(p -> p.hasModel(model))
                 .mapToLong(p -> p.contextLengthFor(model)).filter(window -> window > 0).min();
     }
 
@@ -2398,8 +2449,9 @@ public class ChatService {
                 throw nfe;
             }
             log.info("simpleLlmCall: no server fit ({}) - falling back to static endpoint", nfe.predictorReason());
-            return new MullingPick(chatModel, "", java.util.Optional.empty(),
-                    STATIC_FALLBACK + " (no-fit)", properties.model().model(), properties.model().endpoint(), 0L);
+            return staticPick(STATIC_FALLBACK + " (no-fit)",
+                    boundModel(serverSelector == null ? null : serverSelector.readState()),
+                    properties.model().endpoint());
         }
     }
 
@@ -2647,15 +2699,16 @@ public class ChatService {
         if (states.isEmpty()) {
             return TriagePlacement.unscheduled(triageEndpoint, triageModelId, 0L);
         }
-        var ranking = triageRanking(states);
-        long occupancy = resolveOccupancyMiB(states, triageModelId);
+        String triageBound = boundModel(triageModelId, states);
+        var ranking = triageRanking(triageBound, states);
+        long occupancy = resolveOccupancyMiB(states, triageBound);
         if (occupancy <= 0 && ranking.alternatives().isEmpty()) {
-            return TriagePlacement.unscheduled(triageEndpoint, triageModelId, 0L);
+            return TriagePlacement.unscheduled(triageEndpoint, triageBound, 0L);
         }
         int promptChars = lengthOrZero(systemPrompt) + lengthOrZero(conversation);
         long promptTokens = promptTokens(promptChars);
         requireTriageContextFits(states, ranking.acceptable(), promptTokens);
-        return claimTriagePlacement(states, ranking, occupancy, promptChars);
+        return claimTriagePlacement(states, ranking, triageBound, occupancy, promptChars);
     }
 
     /**
@@ -2663,8 +2716,9 @@ public class ChatService {
      * in-tolerance triage candidates, re-ranked by the rule's preferFaster. Without a
      * candidate policy, or without a candidate list, it is the bound triage model alone.
      */
-    private ai.kubemoot.agent.modelserver.ModelCandidates.Ranking triageRanking(java.util.List<ServerState> states) {
-        return rankPhase(triageModelId, states, candidatePolicy == null ? null : candidatePolicy::triageRanking,
+    private ai.kubemoot.agent.modelserver.ModelCandidates.Ranking triageRanking(String triageBound,
+            java.util.List<ServerState> states) {
+        return rankPhase(triageBound, states, candidatePolicy == null ? null : candidatePolicy::triageRanking,
                 qualityContext(states, CallObservation.KIND_TRIAGE, false));
     }
 
@@ -2692,10 +2746,10 @@ public class ChatService {
      */
     private TriagePlacement claimTriagePlacement(List<ServerState> states,
                                                  ai.kubemoot.agent.modelserver.ModelCandidates.Ranking ranking,
-                                                 long occupancy, int promptChars) {
+                                                 String triageBound, long occupancy, int promptChars) {
         try {
             var placed = callPlanner.place(requestFor(ranking, states,
-                    m -> m.equals(triageModelId) ? occupancy : placementFootprintMiB(states, triageModelId, m),
+                    m -> m.equals(triageBound) ? occupancy : placementFootprintMiB(states, triageBound, m),
                     promptChars, 2048, false, CallObservation.KIND_TRIAGE));
             if (placed.isPresent()) {
                 return scheduledTriage(placed.get());
@@ -2706,7 +2760,7 @@ public class ChatService {
         } catch (PlacementUnavailableException e) {
             log.warn("triage: placement service unavailable ({}) - declared endpoint", LogContent.reason(e));
         }
-        return TriagePlacement.unscheduled(triageEndpoint, triageModelId, occupancy);
+        return TriagePlacement.unscheduled(triageEndpoint, triageBound, occupancy);
     }
 
     /** The triage placement for a claimed pick: the model it chose, its endpoint, ticket and readiness. */

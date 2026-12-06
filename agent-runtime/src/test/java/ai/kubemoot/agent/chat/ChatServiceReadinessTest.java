@@ -200,8 +200,9 @@ class ChatServiceReadinessTest {
         assertEquals(2, readinessSteps, "the scheduled mulling pick and the triage placement each wake a model");
         // scheduled mulling pick (forEndpoint), its no-tool send and triage (streamingForEndpoint),
         // the degraded Ollama-only direct-probe pick (forEndpoint), and the last-known server used when the
-        // placement service is down (only a server that already has the model loaded, so nothing to wake).
-        assertEquals(5, builds, "a new place that builds a chat model needs a ModelReadiness.ensure before it, "
+        // placement service is down (only a server that already has the model loaded, so nothing to wake),
+        // and the static pick on the declared Ollama endpoint, which claims no server and names the model it calls.
+        assertEquals(6, builds, "a new place that builds a chat model needs a ModelReadiness.ensure before it, "
                 + "or a reason it only reaches Ollama");
     }
 }

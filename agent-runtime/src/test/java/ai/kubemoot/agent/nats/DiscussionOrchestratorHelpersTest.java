@@ -826,6 +826,34 @@ class DiscussionOrchestratorHelpersTest {
     }
 
     @Test
+    void aSynthesisThatFoundNoModelAnywhere_namesThatCauseNeverNoAgentContributed() {
+        var state = new DiscussionOrchestrator.ThreadState("t1");
+        var failure = new RuntimeException("synthesis failed",
+                new ai.kubemoot.agent.modelserver.NoModelAvailableException("no ready model server offers a model"));
+
+        String answer = orchestrator.fallbackAfterSynthesisFailure(state, failure);
+
+        assertEquals("No agent could answer: no model server can serve this crew right now.", answer);
+        assertFalse(answer.contains("rephras"));
+        assertEquals(FailureCause.NO_MODEL_AVAILABLE, state.failureCause);
+    }
+
+    @Test
+    void aSynthesisFailureForAnotherReason_keepsTheGenericText() {
+        var state = new DiscussionOrchestrator.ThreadState("t1");
+
+        assertTrue(orchestrator.fallbackAfterSynthesisFailure(state, new RuntimeException("boom"))
+                .startsWith("No agent contributed an answer"));
+    }
+
+    @Test
+    void anAgentWhoseCallFoundNoModel_isClassifiedAsThatCause() {
+        var text = new ai.kubemoot.agent.modelserver.NoModelAvailableException("none").getMessage();
+
+        assertEquals(FailureCause.NO_MODEL_AVAILABLE, FailureCause.classify(text).orElseThrow());
+    }
+
+    @Test
     void failuresThatNameNoCause_keepTheGenericNoContributionText() {
         var state = new DiscussionOrchestrator.ThreadState("t1");
         failed(state, "a", "Mulling failed: the tool returned an error", "model_timeout");
