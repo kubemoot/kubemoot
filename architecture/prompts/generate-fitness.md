@@ -50,6 +50,10 @@ given one. Put the check in a `jq` file under `fitness/lib/` and print one viola
 object, naming the condition and its message. Write the violation fixtures as recordings of an
 unhealthy cluster, and one healthy recording of a real cluster (names neutral) under
 `architecture/healthy/<id>/`, which the function must pass. Never call the cluster on a pull request.
+A rule can have a static half and a live half in one function (`embeddings-follow-model`): the static half always
+reads a source tree; the live half reads the cluster with no argument and the recordings in a directory (named by
+the files it holds, here `ragsources.json` and `embeddingmodels.json`) when given one. An argument that is a source
+tree is the static half alone, which is how the source fixtures run.
 
 ## Engines: the adoption test
 

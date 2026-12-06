@@ -100,6 +100,10 @@ expect "traceability rejects a fixture of no rule" fail bash "${arch}/verify/tra
 
 copy; rm -r "${work}/arch/healthy/moot-healthy-after-deploy"
 expect "traceability rejects a runtime rule with no healthy recording" fail bash "${arch}/verify/traceability.sh" "${work}/arch"
+copy; rm -r "${work}/arch/healthy/embeddings-follow-model"
+expect "traceability rejects the other runtime rule with no healthy recording" fail bash "${arch}/verify/traceability.sh" "${work}/arch"
+copy; : >"${work}/arch/healthy/embeddings-follow-model/ragsources.json"; : >"${work}/arch/healthy/embeddings-follow-model/embeddingmodels.json"
+expect "traceability rejects a runtime rule whose recordings are empty" fail bash "${arch}/verify/traceability.sh" "${work}/arch"
 copy; sed -i '/^# Tier: runtime/d' "${work}/arch/fitness/moot-healthy-after-deploy.sh"
 expect "traceability rejects a runtime rule whose function is not marked runtime" fail bash "${arch}/verify/traceability.sh" "${work}/arch"
 
@@ -125,6 +129,28 @@ mutate otherdeploy deployments '.items[0].metadata.name="other"'
 expect "runtime function fails when the Deployment is not named moot-store" fail bash "${runtime_fn}" "${work}/rec"
 rm -rf "${work}/rec"; cp -r "${rec}" "${work}/rec"; printf 'not json' >"${work}/rec/moots.json"
 expect "runtime function fails unreadable recordings" fail bash "${runtime_fn}" "${work}/rec"
+
+# --- embeddings-follow-model, the live half: passes the healthy recording, fails each way an index can lag its model ---
+emb_fn="${arch}/fitness/embeddings-follow-model.sh"
+emb="${arch}/healthy/embeddings-follow-model"
+expect "embeddings function passes the healthy recording" pass bash "${emb_fn}" "${emb}"
+embmutate() { # file, jq filter: a copy of the healthy recording with one change
+  rm -rf "${work}/emb"; cp -r "${emb}" "${work}/emb"; jq "$2" "${emb}/$1.json" >"${work}/emb/$1.json"
+}
+embmutate embeddingmodels '.items[0].status.fingerprint.probeSet="v2"|.items[0].status.fingerprint.id="other"'
+expect "embeddings function does not compare fingerprints of different probe sets" pass bash "${emb_fn}" "${work}/emb"
+embmutate embeddingmodels '.items[0].status.identity.digest=""'
+expect "embeddings function reads a part the model does not report as no difference" pass bash "${emb_fn}" "${work}/emb"
+embmutate embeddingmodels '.items[0].metadata.name="another"'
+expect "embeddings function skips a RAGSource whose model is not there" pass bash "${emb_fn}" "${work}/emb"
+embmutate embeddingmodels '.items[0].status.fingerprint.id="fp-new"'
+expect "embeddings function fails a fingerprint that moved" fail bash "${emb_fn}" "${work}/emb"
+embmutate ragsources '.items[1].status.building=null'
+expect "embeddings function fails an old index with no rebuild beside it" fail bash "${emb_fn}" "${work}/emb"
+rm -rf "${work}/emb"; cp -r "${emb}" "${work}/emb"; printf 'not json' >"${work}/emb/ragsources.json"
+expect "embeddings function fails unreadable recordings" fail bash "${emb_fn}" "${work}/emb"
+rm -rf "${work}/emb"; cp -r "${emb}" "${work}/emb"; rm "${work}/emb/embeddingmodels.json"
+expect "embeddings function fails a recording with a file missing" fail bash "${emb_fn}" "${work}/emb"
 
 # --- model-call-only-ready-servers passes a tree whose every ranking is limited to ready models ---
 tree="${work}/ready-tree"
