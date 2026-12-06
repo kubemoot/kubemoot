@@ -241,7 +241,7 @@ everything after them is exactly the block below, byte for byte. The decisions t
 - An engine-native path is a call. A route a service registers to refuse it (`HandleFunc`) is not a call and is skipped.
 - The seam table is read from the docs, and the rule ids come from this repository's `adl/` (`${ARCH_DIR}`), because a fixture tree
   holds no ADL. A `None` cell (in any letter case) needs a reason of at least four words; any other cell names at least one existing rule id in backticks.
-- The dashboards rule scans only the `dashboard` directory (a subshell `cd dashboard`, so the count stays in the main shell), reads a chart library by its whole package name (the dashboard's own `crew-chart.js` is a Helm helper, not a library), and has no named exception: the dashboard draws no chart today. CrewForge and kmctl follow the same map and are checked in their own repositories.
+- The dashboards rule scans only the `dashboard` directory (a subshell `cd dashboard`, so the count stays in the main shell). It reads a chart library by its whole package name, so the dashboard's own `crew-chart.js` (a Helm chart helper) and its `cytoscape` dependency (the topology graph, not a time-series chart) are not libraries and must pass. It has no named exception: the dashboard draws no chart today. CrewForge and kmctl follow the same map and are checked in their own repositories, not by this function.
 - Comments never count (`arch_scan` drops them); tests, test data and the `architecture/` directory never count.
 
 **`nats-is-the-bus`**. Lines 5 on of `fitness/nats-is-the-bus.sh`:
@@ -440,7 +440,7 @@ uses="$(cd dashboard 2>/dev/null && arch_scan "${imp}|${cdn}" "${skip}" drop '*.
 while IFS= read -r line; do
   [ -n "${line}" ] && arch_fail "the dashboard source loads a chart library, and a UI draws no time-series chart of its own: ${line}"
 done <<<"${uses}"
-# The sources and the chart call the dashboard product's API: a UI follows the map's paths and calls no dashboard API.
+# This script scans dashboard/ only (its sources and its chart under dashboard/charts): a UI follows the map's paths and calls no dashboard product's API.
 calls="$(cd dashboard 2>/dev/null && arch_scan '/api/(dashboards|ds/query)' "${skip}" drop '*.ts' '*.js' '*.mjs' '*.svelte' '*.html' '*.yaml' '*.yml' '*.tpl')"
 while IFS= read -r line; do
   [ -n "${line}" ] && arch_fail "the dashboard calls a dashboard product's API, and a UI only follows the map's paths: ${line}"

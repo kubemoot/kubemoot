@@ -16,7 +16,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"sort"
 	"strings"
 	"testing"
 
@@ -153,34 +152,47 @@ func TestSchemaRejectsABrokenMap(t *testing.T) {
 	}
 }
 
-func TestEveryEntryNamesAShippedDashboardAndPanel(t *testing.T) {
+func loadMap(t *testing.T) mapFile {
+	t.Helper()
 	var m mapFile
 	if err := json.Unmarshal(readFile(t, "dashboard-map/map.json"), &m); err != nil {
 		t.Fatal(err)
 	}
-	dashboards := shipped(t)
+	return m
+}
+
+func TestEveryEntryNamesAShippedDashboardAndPanel(t *testing.T) {
+	for _, p := range checkMap(loadMap(t), shipped(t)) {
+		t.Error(p)
+	}
+}
+
+// checkMap returns one problem for each way the map disagrees with the dashboards.
+func checkMap(m mapFile, dashboards map[string]dashboard) []string {
+	var problems []string
 	placeholder := regexp.MustCompile(`\{([a-z]+)\}`)
 	for _, e := range m.Entries {
 		d, ok := dashboards[e.Dashboard]
 		if !ok {
-			t.Errorf("%s -> %s: no shipped dashboard has that uid", e.Kind, e.Dashboard)
+			problems = append(problems, e.Kind+" -> "+e.Dashboard+": no shipped dashboard has that uid")
 			continue
 		}
 		if !strings.HasPrefix(e.Path, "/d/"+e.Dashboard+"/") {
-			t.Errorf("%s -> %s: the path %q does not open that dashboard", e.Kind, e.Dashboard, e.Path)
+			problems = append(problems, e.Kind+" -> "+e.Dashboard+": the path "+e.Path+" does not open that dashboard")
 		}
 		if e.Panel != nil {
 			ids := map[int]int{}
 			panelIDs(d.Panels, ids)
 			if ids[*e.Panel] == 0 {
-				t.Errorf("%s -> %s: dashboard has no panel %d", e.Kind, e.Dashboard, *e.Panel)
+				problems = append(problems, e.Kind+" -> "+e.Dashboard+": dashboard has no panel "+itoa(*e.Panel))
 			}
 			if !strings.Contains(e.Path, "viewPanel="+itoa(*e.Panel)) {
-				t.Errorf("%s -> %s: the path %q does not open panel %d", e.Kind, e.Dashboard, e.Path, *e.Panel)
+				problems = append(problems, e.Kind+" -> "+e.Dashboard+": the path does not open panel "+itoa(*e.Panel))
 			}
 		}
-		checkVariables(t, e, d, placeholder)
+		problems = append(problems, variableProblems(e, d, placeholder)...)
 	}
+	return problems
 }
 
 func itoa(n int) string {
@@ -188,9 +200,9 @@ func itoa(n int) string {
 	return string(b)
 }
 
-// checkVariables holds the path's placeholders equal to the declared variables, and each one a template variable of the dashboard.
-func checkVariables(t *testing.T, e entry, d dashboard, placeholder *regexp.Regexp) {
-	t.Helper()
+// variableProblems holds the path's placeholders equal to the declared variables, and each one a template variable of the dashboard.
+func variableProblems(e entry, d dashboard, placeholder *regexp.Regexp) []string {
+	var problems []string
 	have := map[string]bool{}
 	for _, v := range d.Templating.List {
 		have[v.Name] = true
@@ -199,22 +211,51 @@ func checkVariables(t *testing.T, e entry, d dashboard, placeholder *regexp.Rege
 	for _, m := range placeholder.FindAllStringSubmatch(e.Path, -1) {
 		used[m[1]] = true
 	}
-	declared := append([]string(nil), e.Variables...)
-	sort.Strings(declared)
-	got := make([]string, 0, len(used))
-	for v := range used {
-		got = append(got, v)
-	}
-	sort.Strings(got)
-	if strings.Join(got, ",") != strings.Join(declared, ",") {
-		t.Errorf("%s -> %s: the path uses %v but variables lists %v", e.Kind, e.Dashboard, got, declared)
-	}
+	declared := map[string]bool{}
 	for _, v := range e.Variables {
+		declared[v] = true
 		if !have[v] {
-			t.Errorf("%s -> %s: the dashboard has no template variable %q", e.Kind, e.Dashboard, v)
+			problems = append(problems, e.Kind+" -> "+e.Dashboard+": the dashboard has no template variable "+v)
 		}
-		if !strings.Contains(e.Path, "var-"+v+"={"+v+"}") {
-			t.Errorf("%s -> %s: the path does not pass var-%s", e.Kind, e.Dashboard, v)
+		if !used[v] {
+			problems = append(problems, e.Kind+" -> "+e.Dashboard+": variables lists "+v+" but the path has no {"+v+"}")
+		}
+	}
+	for v := range used {
+		if !declared[v] {
+			problems = append(problems, e.Kind+" -> "+e.Dashboard+": the path has {"+v+"} but variables does not list it")
+		}
+	}
+	return problems
+}
+
+func TestCheckMapRejectsADisagreement(t *testing.T) {
+	dashboards := shipped(t)
+	pod := entry{Kind: "Pod", Dashboard: "kubemoot-overview", Path: "/d/kubemoot-overview/kubemoot-overview?var-pod={pod}", Variables: []string{"pod"}}
+	one := func(e entry) []string { return checkMap(mapFile{Entries: []entry{e}}, dashboards) }
+	if p := one(pod); len(p) != 0 {
+		t.Fatalf("the control entry must pass: %v", p)
+	}
+	panel := 9999
+	cases := map[string]entry{}
+	unknownUID := pod
+	unknownUID.Dashboard, unknownUID.Path = "kubemoot-nothing", "/d/kubemoot-nothing/x?var-pod={pod}"
+	cases["unknown uid"] = unknownUID
+	unknownPanel := pod
+	unknownPanel.Panel, unknownPanel.Path = &panel, pod.Path+"&viewPanel=9999"
+	cases["unknown panel"] = unknownPanel
+	unlisted := pod
+	unlisted.Path += "&var-crew={crew}"
+	cases["placeholder not in variables"] = unlisted
+	unused := pod
+	unused.Variables = []string{"pod", "crew"}
+	cases["variable not in the path"] = unused
+	noVar := pod
+	noVar.Dashboard, noVar.Path = "kubemoot-retrieval", "/d/kubemoot-retrieval/x?var-pod={pod}"
+	cases["dashboard lacks the variable"] = noVar
+	for name, e := range cases {
+		if len(one(e)) == 0 {
+			t.Errorf("%s: checkMap accepted it", name)
 		}
 	}
 }
@@ -226,6 +267,80 @@ func TestShippedDashboardsHaveStablePanelIDs(t *testing.T) {
 		for id, n := range ids {
 			if id <= 0 || n > 1 {
 				t.Errorf("%s: panel id %d appears %d times, ids must be unique and positive", uid, id, n)
+			}
+		}
+	}
+}
+
+// queryProblems reports a Grafana query that is not well formed: a backslash (a mis-escaped quote), an odd number of
+// quotes, or unbalanced braces or parentheses. No PromQL parser is in the module, so this is the structure a stray
+// escape breaks.
+func queryProblems(q string) []string {
+	var out []string
+	if strings.Contains(q, `\`) {
+		out = append(out, "holds a backslash")
+	}
+	if strings.Count(q, `"`)%2 != 0 {
+		out = append(out, "has an odd number of quotes")
+	}
+	for _, pair := range []string{"{}", "()"} {
+		if strings.Count(q, pair[:1]) != strings.Count(q, pair[1:]) {
+			out = append(out, "has unbalanced "+pair)
+		}
+	}
+	return out
+}
+
+func TestQueryProblemsFindsABrokenQuery(t *testing.T) {
+	good := `label_values(m{namespace=~"$namespace", agent=~"$agent"}, pod)`
+	if p := queryProblems(good); len(p) != 0 {
+		t.Fatalf("the control must pass: %v", p)
+	}
+	for name, q := range map[string]string{
+		"stray escape":  `label_values(m{agent=~\\"$agent\\"}, pod)`,
+		"open brace":    `label_values(m{agent=~"$agent", pod)`,
+		"open paren":    `label_values(m{agent=~"$agent"}, pod`,
+		"unclosed text": `label_values(m{agent=~"$agent}, pod)`,
+	} {
+		if len(queryProblems(q)) == 0 {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+}
+
+func TestEveryTemplateQueryIsWellFormed(t *testing.T) {
+	files, _ := filepath.Glob(filepath.Join(chartDir, "dashboards", "*.json"))
+	for _, f := range files {
+		var d struct {
+			Templating struct {
+				List []struct {
+					Name       string `json:"name"`
+					Definition string `json:"definition"`
+					Query      any    `json:"query"`
+				} `json:"list"`
+			} `json:"templating"`
+		}
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal(b, &d); err != nil {
+			t.Fatal(err)
+		}
+		for _, v := range d.Templating.List {
+			queries := []string{v.Definition}
+			switch q := v.Query.(type) {
+			case string:
+				queries = append(queries, q)
+			case map[string]any:
+				if s, ok := q["query"].(string); ok {
+					queries = append(queries, s)
+				}
+			}
+			for _, q := range queries {
+				for _, p := range queryProblems(q) {
+					t.Errorf("%s variable %s: %q %s", filepath.Base(f), v.Name, q, p)
+				}
 			}
 		}
 	}

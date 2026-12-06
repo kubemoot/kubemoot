@@ -31,7 +31,7 @@ uses="$(cd dashboard 2>/dev/null && arch_scan "${imp}|${cdn}" "${skip}" drop '*.
 while IFS= read -r line; do
   [ -n "${line}" ] && arch_fail "the dashboard source loads a chart library, and a UI draws no time-series chart of its own: ${line}"
 done <<<"${uses}"
-# The sources and the chart call the dashboard product's API: a UI follows the map's paths and calls no dashboard API.
+# This script scans dashboard/ only (its sources and its chart under dashboard/charts): a UI follows the map's paths and calls no dashboard product's API.
 calls="$(cd dashboard 2>/dev/null && arch_scan '/api/(dashboards|ds/query)' "${skip}" drop '*.ts' '*.js' '*.mjs' '*.svelte' '*.html' '*.yaml' '*.yml' '*.tpl')"
 while IFS= read -r line; do
   [ -n "${line}" ] && arch_fail "the dashboard calls a dashboard product's API, and a UI only follows the map's paths: ${line}"
