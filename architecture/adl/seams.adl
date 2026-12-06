@@ -1,0 +1,20 @@
+# Seams and opinionated choices: a layer is reached only through its published contract, and an opinionated choice has no second implementation.
+DEFINE COMPONENT nats-is-the-bus
+DESCRIPTION NATS is the bus: JetStream and KV carry every message, queue and piece of shared coordination state, and no other broker or pub/sub client is used
+PATHS operator agent-runtime placement-core indexer agent-sidecar discussion-gateway moot-store operator/chart/kubemoot-operator dashboard/charts/kubemoot-dashboard vllm/charts/kubemoot-vllm
+NEVER [nats-is-the-bus] a component messages, queues or keeps shared state through anything but NATS (JetStream and KV): no dependency file or production import names another broker, pub/sub or cache client (Kafka, RabbitMQ or AMQP, Redis or Valkey, MQTT, Pulsar, ActiveMQ or JMS, ZeroMQ, Google Pub/Sub, SQS or SNS, NSQ), and no chart names one as an image or a dependency
+
+DEFINE COMPONENT inference-seam
+DESCRIPTION Models are reached only through the OpenAI-compatible API at the endpoint Kubemoot assigns; engine-specific clients live only in the adapters
+PATHS agent-runtime placement-core indexer agent-sidecar operator/internal/engine accelerator-mcp/internal/engine query-service-go query-service
+NEVER [inference-api-only] code calls a model any way but the OpenAI-compatible API at the endpoint Kubemoot assigns: no dependency file or production import names a vendor or engine SDK (Ollama, Anthropic, Gemini or Vertex, Bedrock, Cohere, Mistral, Groq, Hugging Face, the OpenAI vendor SDKs, langchaingo), no production code names a hosted vendor URL or an engine-native generate, chat or embedding path (/api/generate, /api/chat, /api/embed) outside the engine adapters (operator/internal/engine, accelerator-mcp/internal/engine and the OllamaModelControl of placement-core), and only the agent runtime's ChatModelPool builds an OpenAI chat model; KNOWN VIOLATION: agent-runtime still depends on quarkus-langchain4j-ollama for the injected static-fallback chat model, the one named exception until that model is built on the OpenAI-compatible client
+
+DEFINE COMPONENT tools-seam
+DESCRIPTION An agent reaches tools only through MCP, through the gateway the operator assigns
+PATHS agent-runtime placement-core operator/internal/controller/agent_controller.go
+NEVER [tools-only-through-mcp] an agent reaches a tool any way but MCP through the gateway: the operator sets KUBEMOOT_GATEWAY_ENABLED to true on every agent it builds, the MCP client library is imported only by McpClientService (tools) and RagClient (the retrieval contract), and the agent runtime and placement-core hold no in-process tool (no langchain4j Tool annotation) and start no process (no ProcessBuilder or Runtime exec)
+
+DEFINE COMPONENT seam-table
+DESCRIPTION The seam table of the docs names the rule that keeps each seam, or says in words why it has none
+PATHS docs/concepts/the-table-and-the-harnesses.md architecture/adl
+NEVER [seam-table-has-rule] a row of the seam table in docs/concepts/the-table-and-the-harnesses.md has an empty Kept by cell, names a rule id that is not in architecture/adl, or says None without a reason in words after it: every seam either names a rule that exists or says why it has none

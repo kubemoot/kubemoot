@@ -59,3 +59,26 @@ arch_has_marker() {
   arch_commit_messages "$1" | grep -qE '^[a-z]+(\([^)]*\))?!:|^BREAKING CHANGE|^Removes:' ||
     git log --format='%s' "$1..HEAD" | grep -qE '^[a-z]+(\([^)]*\))?!:'
 }
+
+# arch_dep_files: every dependency file of every component (Go, Gradle, Maven, Python, Node), sorted. node_modules, .git and
+# the architecture directory (its fixtures) never count.
+arch_dep_files() {
+  find . \( -name node_modules -o -name .git -o -path ./architecture \) -prune -o -type f \
+    \( -name go.mod -o -name 'build.gradle*' -o -name 'requirements*.txt' -o -name 'requirements*.in' -o -name package.json \
+       -o -name pom.xml -o -name pyproject.toml \) -print | sort
+}
+
+# arch_dep_hits <extended-regex> [exception-regex]: prints file:line:text for each dependency-file line (comment lines dropped)
+# that matches the regex and not the exception. Fails the rule when the tree has no dependency file, so a rule never passes vacuously.
+arch_dep_hits() {
+  local regex="$1" except="${2:-}" files f
+  files="$(arch_dep_files)"
+  if [ -z "${files}" ]; then
+    arch_fail "no go.mod, Gradle, Maven, requirements or package.json file found, so nothing can be checked"
+    return 0
+  fi
+  while IFS= read -r f; do
+    grep -nHiE "${regex}" "${f}" | grep -vE '^[^:]+:[0-9]+:[[:space:]]*(//|#|\*|/\*)' |
+      { if [ -n "${except}" ]; then grep -vE "${except}"; else cat; fi; } || true
+  done <<<"${files}"
+}

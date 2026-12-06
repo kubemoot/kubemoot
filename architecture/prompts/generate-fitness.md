@@ -233,7 +233,8 @@ Do not build what exists. A function is a thin caller of an engine where one fit
 | Java test methods JUnit would skip | an awk scan of the `*Test.java` files; ArchUnit selects methods by annotation, so it cannot find a method that lost it |
 | Everything else | a small script, like `.github/scripts/test-bucket-names.sh` |
 
-Name the engine in the function's opening comment. Use `jq`, `yq`, `grep` and `awk` only; no Python.
+A rule about dependencies uses `arch_dep_files` and `arch_dep_hits` in `fitness/lib/lib.sh`, which list every dependency file and
+print its matching lines, and fail when the tree has none. Name the engine in the function's opening comment. Use `jq`, `yq`, `grep` and `awk` only; no Python.
 
 ## The surface inventory
 
