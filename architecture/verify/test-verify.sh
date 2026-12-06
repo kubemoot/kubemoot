@@ -294,5 +294,33 @@ tools_without yq
 expect "the tool check fails when yq is missing" fail env PATH="${work}/bin" bash "${arch}/verify/require-tools.sh"
 (cd "${repo}" && true)
 
+# --- the dependency helpers of fitness/lib/lib.sh ---
+deptree="${work}/deps"
+mkdir -p "${deptree}/a/gradle" "${deptree}/node_modules/x" "${deptree}/architecture/fixtures"
+for f in a/go.mod a/go.sum a/build.gradle.kts a/settings.gradle.kts a/gradle/libs.versions.toml a/Pipfile a/setup.py a/requirements.txt \
+  a/pyproject.toml a/package.json a/package-lock.json a/pom.xml; do printf 'x\n' >"${deptree}/${f}"; done
+printf 'x\n' >"${deptree}/node_modules/x/package.json"
+printf 'x\n' >"${deptree}/architecture/fixtures/go.mod"
+deps() { (cd "${deptree}" && bash -c 'source "$1/fitness/lib/lib.sh"; arch_dep_files' _ "${arch}"); }
+expect_deps_all() { [ "$(deps | wc -l)" -eq 12 ]; }
+expect "arch_dep_files lists the manifests, catalog, settings, setup files and lockfiles, and skips node_modules and architecture" pass expect_deps_all
+printf 'module m\n\nrequire github.com/redis/go-redis/v9 v9.5.1 // a comment\n' >"${deptree}/a/go.mod"
+printf 'github.com/redis/go-redis/v9 v9.5.1 h1:redisredisredis=\n' >"${deptree}/a/go.sum"
+printf '{"packages": {"x": {"integrity": "sha512-redis=="}}}\n' >"${deptree}/a/package-lock.json"
+printf '# redis in a comment\n' >"${deptree}/a/Pipfile"
+hits() { (cd "${deptree}" && bash -c 'source "$1/fitness/lib/lib.sh"; arch_init nats-is-the-bus "$2"; arch_dep_hits "$3" "${4:-}"' _ "${arch}" "${deptree}" "$@") 2>&1; }
+hit_on_manifest() { hits redis | grep -q '^./a/go.mod:3:'; }
+expect "arch_dep_hits finds a name in a manifest" pass hit_on_manifest
+hit_on_sum() { hits redis | grep -q '^./a/go.sum:1:'; }
+expect "arch_dep_hits finds a module name in go.sum" pass hit_on_sum
+hash_ignored() { ! hits redis | grep -q 'package-lock.json'; }
+expect "arch_dep_hits ignores an integrity hash" pass hash_ignored
+comment_ignored() { ! hits redis | grep -q 'Pipfile'; }
+expect "arch_dep_hits ignores a comment line" pass comment_ignored
+exception_applied() { [ -z "$(hits redis '^\./a/')" ]; }
+expect "arch_dep_hits drops what the exception matches" pass exception_applied
+nothing_to_check() { (cd "${work}" && mkdir -p emptydeps && bash -c 'source "$1/fitness/lib/lib.sh"; arch_init nats-is-the-bus "$2"; arch_dep_hits x' _ "${arch}" "${work}/emptydeps") 2>&1 | grep -q 'nothing can be checked'; }
+expect "arch_dep_hits fails a tree with no dependency file" pass nothing_to_check
+
 if [ "${failures}" -gt 0 ]; then echo "test-verify: ${failures} of ${n} cases failed" >&2; exit 1; fi
 echo "test-verify: all ${n} cases behaved"

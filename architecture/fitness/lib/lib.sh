@@ -60,25 +60,29 @@ arch_has_marker() {
     git log --format='%s' "$1..HEAD" | grep -qE '^[a-z]+(\([^)]*\))?!:'
 }
 
-# arch_dep_files: every dependency file of every component (Go, Gradle, Maven, Python, Node), sorted. node_modules, .git and
-# the architecture directory (its fixtures) never count.
+# arch_dep_files: every dependency file of every component (Go, Gradle, Maven, Python, Node), sorted: the manifests, the Gradle
+# version catalog and settings, the Python setup files, and the lockfiles that carry transitive dependencies (go.sum and
+# package-lock.json). node_modules, .git and the architecture directory (its fixtures) never count.
 arch_dep_files() {
   find . \( -name node_modules -o -name .git -o -path ./architecture \) -prune -o -type f \
-    \( -name go.mod -o -name 'build.gradle*' -o -name 'requirements*.txt' -o -name 'requirements*.in' -o -name package.json \
-       -o -name pom.xml -o -name pyproject.toml \) -print | sort
+    \( -name go.mod -o -name go.sum -o -name 'build.gradle*' -o -name 'settings.gradle*' -o -name libs.versions.toml \
+       -o -name 'requirements*.txt' -o -name 'requirements*.in' -o -name Pipfile -o -name setup.py -o -name pyproject.toml \
+       -o -name package.json -o -name package-lock.json -o -name pom.xml \) -print | sort
 }
 
 # arch_dep_hits <extended-regex> [exception-regex]: prints file:line:text for each dependency-file line (comment lines dropped)
-# that matches the regex and not the exception. Fails the rule when the tree has no dependency file, so a rule never passes vacuously.
+# that matches the regex and not the exception. A checksum or an integrity hash is blanked before the match, so a lockfile line
+# matches on its module name only. Fails the rule when the tree has no dependency file, so a rule never passes vacuously.
 arch_dep_hits() {
   local regex="$1" except="${2:-}" files f
   files="$(arch_dep_files)"
   if [ -z "${files}" ]; then
-    arch_fail "no go.mod, Gradle, Maven, requirements or package.json file found, so nothing can be checked"
+    arch_fail "no dependency file (go.mod, Gradle, Maven, Python or Node) found, so nothing can be checked"
     return 0
   fi
   while IFS= read -r f; do
-    grep -nHiE "${regex}" "${f}" | grep -vE '^[^:]+:[0-9]+:[[:space:]]*(//|#|\*|/\*)' |
+    sed -E 's# h1:[A-Za-z0-9+/=]+##; s#"integrity": "[^"]*"##' "${f}" | grep -nE -i "${regex}" | sed "s#^#${f}:#" |
+      grep -vE '^[^:]+:[0-9]+:[[:space:]]*(//|#|\*|/\*)' |
       { if [ -n "${except}" ]; then grep -vE "${except}"; else cat; fi; } || true
   done <<<"${files}"
 }

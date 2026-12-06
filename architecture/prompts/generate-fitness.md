@@ -231,31 +231,39 @@ everything after them is exactly the block below, byte for byte. The decisions t
   that would lose the count. `arch_dep_hits` calls `arch_fail` in a subshell when the tree has no dependency file, so that failure is
   printed but not counted; each function therefore also has an anchor of its own, checked in the main shell (a chart, the pool file,
   the controller, the table), and fails when the anchor is missing. A function never passes vacuously.
-- A named exception of a rule (the ADL's `KNOWN VIOLATION`) is matched by the exact line it names, in the one file it names, so a second
-  use anywhere else still fails.
+- A named exception of a rule (the ADL's `KNOWN VIOLATION`) is matched by the exact line it names, in the one file it names, and that line
+  must appear exactly once across the dependency files: a copy elsewhere fails as a hit, a second copy or none fails the count.
+- The nats rule's named exception is the Redis lines of two CRD files, matched by file and by the word redis in any case, so any other broker in those
+  files, and Redis anywhere else, still fails.
+- A dependency scan reads the manifests, the Gradle version catalog and settings, the Python setup files, and the lockfiles that list
+  transitive dependencies (`go.sum`, `package-lock.json`) with their checksums blanked. Transitive Gradle and Maven dependencies are not
+  covered, and the ADL says so. A source scan matches an SDK name anywhere in a non-comment line, not only on an import line.
 - An engine-native path is a call. A route a service registers to refuse it (`HandleFunc`) is not a call and is skipped.
 - The seam table is read from the docs, and the rule ids come from this repository's `adl/` (`${ARCH_DIR}`), because a fixture tree
-  holds no ADL. A `None` cell needs a reason of at least four words; any other cell names at least one existing rule id in backticks.
+  holds no ADL. A `None` cell (in any letter case) needs a reason of at least four words; any other cell names at least one existing rule id in backticks.
 - Comments never count (`arch_scan` drops them); tests, test data and the `architecture/` directory never count.
 
 **`nats-is-the-bus`**. Lines 5 on of `fitness/nats-is-the-bus.sh`:
 
 ```bash
-# Engine: grep over the dependency files, the production imports and the chart files (no depguard: one script covers Go, Java, Python, TypeScript and charts).
+# Engine: grep over the dependency files, the production imports and the chart files (no depguard: one script covers Go, Java, Kotlin, Python, TypeScript and charts).
 set -uo pipefail
 # shellcheck source=lib/lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/lib.sh"
 arch_init nats-is-the-bus "${1:-}"
 # Names of other brokers and cache clients, as they appear in a module path, an artifact id or an image name.
-other='kafka|rabbitmq|amqp|redis|valkey|mqtt|paho|pulsar|activemq|artemis|zeromq|jeromq|pubsub|memcache|lettuce|jedis|ioredis|kafkajs|nsqio|service/(sqs|sns)|awssdk.*(sqs|sns)|\bpika\b|\bjms\b'
+other='kafka|rabbitmq|amqp|redis|valkey|mqtt|paho|pulsar|activemq|artemis|zeromq|jeromq|cloud\.google\.com/go/pubsub|google-cloud-pubsub|cloud\.pubsub|memcache|lettuce|jedis|ioredis|kafkajs|nsqio|service/(sqs|sns)|awssdk.*(sqs|sns)|\bpika\b|\bjms\b'
 while IFS= read -r hit; do
   [ -n "${hit}" ] && arch_fail "a dependency file names a broker or cache other than NATS: ${hit}"
 done < <(arch_dep_hits "${other}")
-imports="$(arch_scan "^[[:space:]]*(import|from)[[:space:]].*(${other})|^[[:space:]]*([a-z_]+[[:space:]]+)?\"[^\"]*(${other})[^\"]*\"[[:space:]]*$|require\\(.*(${other})" '' drop '*.go' '*.java' '*.py' '*.ts' '*.svelte' '*.js')"
+# An import, in any form: a static import or from line, a Go quoted path with or without an alias, a require( or a dynamic import(.
+imports="$(arch_scan "^[[:space:]]*(import|from)[[:space:]].*(${other})|^[[:space:]]*([a-z_.]+[[:space:]]+)?\"[^\"]*(${other})[^\"]*\"[[:space:]]*\$|(require|import)\\(.*(${other})" '' drop '*.go' '*.java' '*.kt' '*.py' '*.ts' '*.svelte' '*.js')"
 while IFS= read -r line; do
   [ -n "${line}" ] && arch_fail "imports a broker or cache client other than NATS: ${line}"
 done <<<"${imports}"
-# Charts: an image or a dependency of any chart that is a broker or a cache.
+# The named exception: the Redis lines of the two CRD files whose API still offers it (the Agent memory type and the ContextForge redisURL).
+known='/crds/kubemoot\.ai_(agents|mcpgateways)\.yaml:[0-9]+:.*[Rr]edis'
+# Charts: every line of a chart's YAML (its Chart.yaml dependencies, alias and condition included, its templates and its values).
 charts="$(find . \( -name node_modules -o -name .git -o -path ./architecture \) -prune -o -type f -name Chart.yaml -print | sort)"
 if [ -z "${charts}" ]; then
   arch_fail "no Chart.yaml found, so the charts cannot be checked"
@@ -264,7 +272,7 @@ else
     dir="$(dirname "${chart}")"
     while IFS= read -r hit; do
       [ -n "${hit}" ] && arch_fail "a chart names a broker or cache other than NATS: ${hit}"
-    done < <(grep -rniE "(image|repository|name|chart):.*(${other}|rabbit|mosquitto|emqx|redpanda|zookeeper)" "${dir}" --include='*.yaml' --include='*.tpl' --include='*.yml' | grep -vE '^[^:]+:[0-9]+:[[:space:]]*#' || true)
+    done < <(grep -rniE "${other}|rabbit|mosquitto|emqx|redpanda|zookeeper" "${dir}" --include='*.yaml' --include='*.tpl' --include='*.yml' | grep -vE '^[^:]+:[0-9]+:[[:space:]]*#' | grep -vE "${known}" || true)
   done <<<"${charts}"
 fi
 arch_done
@@ -273,39 +281,45 @@ arch_done
 **`inference-api-only`**. Lines 5 on of `fitness/inference-api-only.sh`:
 
 ```bash
-# Engine: grep over the dependency files and the production sources (no depguard: one script covers Go, Java, Python and TypeScript).
+# Engine: grep over the dependency files and the production sources (no depguard: one script covers Go, Java, Kotlin, Python, TypeScript and JavaScript).
 set -uo pipefail
 # shellcheck source=lib/lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/lib.sh"
 arch_init inference-api-only "${1:-}"
+q="[\"']"
 # Vendor and engine SDKs in a dependency file. langchain4j-open-ai and the Spring AI OpenAI starter speak the
-# OpenAI-compatible API to any server, so they are allowed.
-sdk='ollama|anthropic|gemini|genai|generativeai|vertexai|aiplatform|bedrock|cohere|mistral|groq|huggingface|langchaingo|com\.openai|openai-java|openai-go|sashabaranov|langchain4j-(azure|jlama|watsonx|workers)'
+# OpenAI-compatible API to any server, so they are allowed. The plain openai package (npm and PyPI) is the vendor SDK.
+sdk="ollama|anthropic|@anthropic-ai|gemini|genai|generativeai|vertexai|aiplatform|bedrock|boto3|cohere|mistral|groq|huggingface|langchaingo|com\\.openai|openai-java|openai-go|sashabaranov|langchain4j-(azure|jlama|watsonx|workers)|(^|${q}|[[:space:]])openai(\\[|${q}|[[:space:]=<>~!;]|\$)"
 # The one named exception: the Quarkus Ollama extension of the agent runtime, behind the injected static-fallback chat model.
+# Its exact line must appear exactly once, so a second copy of it, or a copy in another file, fails.
 known='^\./agent-runtime/build\.gradle\.kts:[0-9]+:[[:space:]]*implementation\("io\.quarkiverse\.langchain4j:quarkus-langchain4j-ollama"\)'
 while IFS= read -r hit; do
   [ -n "${hit}" ] && arch_fail "a dependency file names a vendor or engine SDK: ${hit}"
 done < <(arch_dep_hits "${sdk}" "${known}")
-# The same SDKs as an import names them: module paths, Java packages and Python or TypeScript modules. A package of ours or a message never counts.
+uses="$(arch_dep_hits 'quarkus-langchain4j-ollama' | grep -cE "${known}" || true)"
+[ "${uses}" = 1 ] || arch_fail "the named exception (quarkus-langchain4j-ollama in agent-runtime/build.gradle.kts) appears ${uses} times, and the rule allows it exactly once; when the static-fallback chat model is rebuilt on the OpenAI-compatible client, remove the exception from the rule"
+# The same SDKs wherever a non-comment source line names them: module paths and Java packages (a fully-qualified use included), and the
+# modules of Python and TypeScript, as a static or side-effect import, a from line, a require( or a dynamic import(. A package of ours or a message never counts.
 src='github\.com/(ollama|sashabaranov|openai|anthropics|tmc/langchaingo|cohere-ai|mistralai)|google\.golang\.org/genai|cloud\.google\.com/go/(vertexai|aiplatform)|aws-sdk-go-v2/service/bedrock|com\.(openai|anthropic|cohere)\.|dev\.langchain4j\.model\.(ollama|anthropic|googleai|vertexai|azure|bedrock|mistralai|huggingface|cohere|jlama|watsonx)|io\.quarkiverse\.langchain4j\.(ollama|anthropic|vertexai|bedrock|watsonx)|com\.google\.(genai|cloud\.vertexai)|software\.amazon\.awssdk\.services\.bedrock|org\.springframework\.ai\.(ollama|anthropic|vertexai|bedrock|mistralai|huggingface|azure)'
-py='^[[:space:]]*(import|from)[[:space:]]+(openai|ollama|anthropic|cohere|boto3|google\.generativeai|google\.genai)\b|from[[:space:]]+.(openai|ollama|@anthropic-ai/[a-z-]+).'
-imports="$(arch_scan "^[[:space:]]*(import|from)[[:space:]].*(${src})|^[[:space:]]*([a-z_]+[[:space:]]+)?\"(${src})[^\"]*\"[[:space:]]*\$|${py}" '' drop '*.go' '*.java' '*.py' '*.ts' '*.svelte')"
+mods='openai|ollama|anthropic|cohere|boto3|google\.generativeai|google\.genai|@anthropic-ai/[a-z-]+'
+py="^[[:space:]]*(import|from)[[:space:]]+${q}?(${mods})(${q}|/|[[:space:]]|\$)|(require|import)\\([[:space:]]*${q}(${mods})(${q}|/)"
+imports="$(arch_scan "${src}|${py}" '' drop '*.go' '*.java' '*.kt' '*.py' '*.ts' '*.svelte' '*.js')"
 while IFS= read -r line; do
-  [ -n "${line}" ] && arch_fail "imports a vendor or engine SDK: ${line}"
+  [ -n "${line}" ] && arch_fail "uses a vendor or engine SDK: ${line}"
 done <<<"${imports}"
-vendor="$(arch_scan 'api\.openai\.com|api\.anthropic\.com|generativelanguage\.googleapis\.com|api\.groq\.com|api\.mistral\.ai|api\.cohere\.(ai|com)' '' drop '*.go' '*.java' '*.py' '*.ts' '*.svelte' '*.properties' '*.yaml')"
+vendor="$(arch_scan 'api\.openai\.com|api\.anthropic\.com|generativelanguage\.googleapis\.com|api\.groq\.com|api\.mistral\.ai|api\.cohere\.(ai|com)' '' drop '*.go' '*.java' '*.kt' '*.py' '*.ts' '*.svelte' '*.js' '*.properties' '*.yaml')"
 while IFS= read -r line; do
   [ -n "${line}" ] && arch_fail "names a hosted vendor URL: ${line}"
 done <<<"${vendor}"
 # An engine-native path is a call. A route the sidecar registers to refuse it (HandleFunc) is not.
 adapters='^\./(operator/internal/engine/|accelerator-mcp/internal/engine/|placement-core/src/main/java/ai/kubemoot/agent/modelserver/OllamaModelControl\.java)|HandleFunc'
-native="$(arch_scan '/api/(generate|chat|embed|embeddings)([^a-z]|$)' "${adapters}" drop '*.go' '*.java' '*.py' '*.ts' '*.svelte')"
+native="$(arch_scan '/api/(generate|chat|embed|embeddings)([^a-z]|$)' "${adapters}" drop '*.go' '*.java' '*.kt' '*.py' '*.ts' '*.svelte' '*.js')"
 while IFS= read -r line; do
   [ -n "${line}" ] && arch_fail "calls an engine-native path outside the engine adapters: ${line}"
 done <<<"${native}"
 # One place builds an OpenAI chat model, so every call goes to the endpoint the placement chose.
 pool=agent-runtime/src/main/java/ai/kubemoot/agent/modelserver/ChatModelPool.java
-builders="$(arch_scan 'OpenAi(Streaming)?ChatModel\.builder\(' "^\./${pool//./\\.}:" drop '*.java')"
+builders="$(arch_scan 'OpenAi(Streaming)?ChatModel\.builder\(' "^\./${pool//./\\.}:" drop '*.java' '*.kt')"
 while IFS= read -r line; do
   [ -n "${line}" ] && arch_fail "builds an OpenAI chat model outside ChatModelPool: ${line}"
 done <<<"${builders}"
@@ -379,9 +393,9 @@ fi
 while IFS=$'\t' read -r layer kept; do
   if [ -z "${kept}" ]; then
     arch_fail "the ${layer} seam has an empty Kept by cell: name a rule, or say None and why"
-  elif [[ "${kept}" == None* ]]; then
-    reason="${kept#None}"; reason="${reason#[ :]}"
-    [ "$(wc -w <<<"${reason}")" -ge 4 ] || arch_fail "the ${layer} seam says None without a reason in words: ${kept}"
+  elif [[ "${kept,,}" == none* ]]; then
+    reason="${kept:4}"; reason="${reason#[ :]}"
+    [ "$(wc -w <<<"${reason}")" -ge 4 ] || arch_fail "the ${layer} seam says None without a reason: after None (in any case) write at least four words saying why the seam has no rule, or name a rule: ${kept}"
   else
     named="$(grep -oE "${bt}[a-z0-9-]+${bt}" <<<"${kept}" | tr -d "${bt}")"
     [ -n "${named}" ] || arch_fail "the ${layer} seam names no rule id in backticks: ${kept}"
