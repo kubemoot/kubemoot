@@ -23,7 +23,7 @@ func TestSynthesisPattern_ParseAndEval(t *testing.T) {
 		if a.Kind != c.kind {
 			t.Fatalf("%s: kind = %v, want %v", c.text, a.Kind, c.kind)
 		}
-		if r := EvaluateAssertion(a, RunState{Synthesis: c.synth}); r.Passed != c.wantPass {
+		if r := EvaluateAssertion(a, RunState{PostOK: true, Synthesis: c.synth}); r.Passed != c.wantPass {
 			t.Errorf("%s on %q: passed=%v (%s)", c.text, c.synth, r.Passed, r.Message)
 		}
 	}
@@ -32,13 +32,13 @@ func TestSynthesisPattern_ParseAndEval(t *testing.T) {
 func TestSynthesisPattern_InvalidIsAnError(t *testing.T) {
 	for _, text := range []string{`synthesis MATCHES "(["`, `synthesis does NOT MATCH "(["`} {
 		a := classifyAssertion(text)
-		r := EvaluateAssertion(a, RunState{Synthesis: "anything"})
+		r := EvaluateAssertion(a, RunState{PostOK: true, Synthesis: "anything"})
 		if r.Passed || !strings.Contains(r.Message, "assertion error: invalid RE2 pattern") {
 			t.Errorf("%s: want a failing assertion error, got passed=%v %q", text, r.Passed, r.Message)
 		}
 	}
 	a := Assertion{Raw: "x", Kind: KindSynthesisMatches}
-	if r := EvaluateAssertion(a, RunState{Synthesis: "x"}); r.Passed {
+	if r := EvaluateAssertion(a, RunState{PostOK: true, Synthesis: "x"}); r.Passed {
 		t.Error("empty pattern must not pass")
 	}
 }

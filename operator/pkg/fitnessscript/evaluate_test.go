@@ -10,7 +10,10 @@ You may obtain a copy of the License at
 
 package fitnessscript
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 // Event and signal names the tests share.
 const (
@@ -67,5 +70,65 @@ func TestHasDoneAndCountAgrees(t *testing.T) {
 	}
 	if !HasDone(append(events, SignalEvent{Type: evDone})) {
 		t.Error("HasDone must see the done event")
+	}
+}
+
+// A run with no answer passes no gate: no conversation was created, or every agent failed.
+func TestNoAnswerPassesNoGate(t *testing.T) {
+	ft := ParseFitnessTest(`DEFINE CONST QUESTION AS "q"
+ASSERT(HTTP 200 with conversationId)
+ASSERT(synthesis is not empty)
+ASSERT(discussion completes within 60 seconds)
+DEFER synthesis REFLECTS "the reference"`)
+	failed := []SignalEvent{
+		{Type: evFinding, Agent: "a", Signal: signalFailure, FailureType: "no_model_available"},
+		{Type: evFinding, Agent: "b", Signal: signalFailure},
+		{Type: "synthesis", Content: "No agent could answer."},
+		{Type: evDone},
+	}
+	cases := []struct {
+		name  string
+		state RunState
+		want  string
+	}{
+		{"no conversation", RunState{}, "no conversation was created"},
+		{"every agent failed", RunState{PostOK: true, Events: failed, Synthesis: "No agent could answer."},
+			"every agent failed (no_model_available)"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			for _, r := range Evaluate(ft.Assertions, c.state) {
+				if r.Passed {
+					t.Errorf("%q passed for a run with no answer", r.Raw)
+				}
+				if !strings.Contains(r.Message, c.want) && !strings.Contains(r.Message, "POST did not return 200") {
+					t.Errorf("%q message %q does not give the cause %q", r.Raw, r.Message, c.want)
+				}
+			}
+		})
+	}
+}
+
+// One agent that answered, beside a failed one, is an answer: the gates are evaluated.
+func TestAnAnswerBesideAFailureStillPasses(t *testing.T) {
+	ft := ParseFitnessTest(`DEFINE CONST QUESTION AS "q"
+ASSERT(synthesis is not empty)`)
+	events := []SignalEvent{
+		{Type: evFinding, Signal: signalFailure, FailureType: "model_timeout"},
+		{Type: evFinding, Signal: sigAgree},
+		{Type: evDone},
+	}
+	got := Evaluate(ft.Assertions, RunState{PostOK: true, Events: events, Synthesis: "the answer"})
+	if len(got) != 1 || !got[0].Passed {
+		t.Errorf("an answered run must pass its gate: %+v", got)
+	}
+}
+
+func TestEveryAgentFailed(t *testing.T) {
+	if _, all := EveryAgentFailed(nil); all {
+		t.Error("a run with no findings is a direct answer, not a failure")
+	}
+	if cause, all := EveryAgentFailed([]SignalEvent{{Type: evFinding, Signal: signalFailure}}); !all || cause != "no cause published" {
+		t.Errorf("cause=%q all=%v", cause, all)
 	}
 }

@@ -16,6 +16,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -155,14 +156,37 @@ func TestParseDeferredAssertionEdges(t *testing.T) {
 	}
 }
 
-// postJudgeDiscussion errors when the discussion POST returns no conversationId.
+// postJudgeDiscussion errors when the discussion POST returns no conversationId, and the
+// error names the status and the reason the gateway gave.
 func TestPostJudgeDiscussionNoConversationID(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte(`{}`))
-	}))
-	defer srv.Close()
-	if _, err := postJudgeDiscussion(context.Background(), &http.Client{}, srv.URL, "doc"); err == nil {
-		t.Fatal("expected an error when POST returns no conversationId")
+	cases := []struct {
+		name   string
+		status int
+		body   string
+		want   []string
+	}{
+		{"an empty reply", http.StatusOK, `{}`, []string{"returned 200", "no conversationId"}},
+		{"a refusal with a reason", http.StatusServiceUnavailable, `{"error":"no model is available"}`,
+			[]string{"returned 503", "no model is available"}},
+		{"a reply that is not JSON", http.StatusBadGateway, `upstream down`, []string{"returned 502", "not JSON", "upstream down"}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(c.status)
+				_, _ = w.Write([]byte(c.body))
+			}))
+			defer srv.Close()
+			_, err := postJudgeDiscussion(context.Background(), &http.Client{}, srv.URL, "doc")
+			if err == nil {
+				t.Fatal("expected an error when POST returns no conversationId")
+			}
+			for _, w := range c.want {
+				if !strings.Contains(err.Error(), w) {
+					t.Errorf("error %q does not name %q", err, w)
+				}
+			}
+		})
 	}
 }
 

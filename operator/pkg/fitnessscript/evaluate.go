@@ -35,6 +35,9 @@ type SignalEvent struct {
 	ThreadID    string `json:"threadId,omitempty"`
 	StoodAside  bool   `json:"stood_aside,omitempty"`
 	Error       string `json:"error,omitempty"`
+	// FailureType is the kind of failure on a failure finding, as the agent published it (for
+	// example no_model_available); empty on any other event.
+	FailureType string `json:"failureType,omitempty"`
 	// SignalTo is the agent a signal is addressed to (metadata.signalTo), when the
 	// event carries it.
 	SignalTo string `json:"signalTo,omitempty"`
@@ -149,8 +152,12 @@ var evaluators = map[AssertionKind]func(Assertion, RunState) AssertionResult{
 }
 
 // EvaluateAssertion checks one assertion against the run state. A kind with no
-// automatic check passes with a manual-review advisory.
+// automatic check passes with a manual-review advisory. A run with no answer (see
+// noAnswer) passes no gate: its gates fail and say why.
 func EvaluateAssertion(a Assertion, s RunState) AssertionResult {
+	if why := noAnswer(s); why != "" && a.Kind != KindPostReturns200 {
+		return AssertionResult{Raw: a.Raw, Passed: false, Message: why}
+	}
 	if eval, ok := evaluators[a.Kind]; ok {
 		return eval(a, s)
 	}
@@ -346,3 +353,48 @@ func CountAgreeSignals(events []SignalEvent) int {
 	}
 	return count
 }
+
+// noAnswer says why a run gave no answer, or is empty when it did. No answer is a failed
+// trial, not a quiet pass: a run that created no conversation, or whose every agent
+// failed so that the crew's reply only reports the failure, passes no gate, whatever
+// the gate checks (a deferred gate would otherwise pass, waiting for a judge that has
+// nothing to judge).
+func noAnswer(s RunState) string {
+	if !s.PostOK {
+		return "no answer: no conversation was created (the discussion POST did not return 200)"
+	}
+	if cause, all := EveryAgentFailed(s.Events); all {
+		return "no answer: every agent failed (" + cause + "), so the crew's reply only reports the failure"
+	}
+	return ""
+}
+
+// EveryAgentFailed reports whether the run's findings hold failures and nothing else: no
+// agent agreed, raised a concern or blocked, so no agent contributed an answer. cause is the
+// failure type the first failed agent published, or "no cause published".
+func EveryAgentFailed(events []SignalEvent) (cause string, all bool) {
+	cause = ""
+	failed := false
+	for _, ev := range events {
+		if ev.Type != eventFinding {
+			continue
+		}
+		if ev.Signal != signalFailure {
+			return "", false
+		}
+		failed = true
+		if cause == "" {
+			cause = ev.FailureType
+		}
+	}
+	if !failed {
+		return "", false
+	}
+	if cause == "" {
+		cause = "no cause published"
+	}
+	return cause, true
+}
+
+// signalFailure is the signal of a finding that reports an agent failed.
+const signalFailure = "failure"

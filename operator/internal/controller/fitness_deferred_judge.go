@@ -34,6 +34,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"math"
 	"net"
 	"net/http"
@@ -616,19 +617,42 @@ func postJudgeDiscussion(ctx context.Context, hc *http.Client, endpoint, compari
 	if err != nil {
 		return "", err
 	}
+	defer func() { _ = resp.Body.Close() }()
+	raw, rErr := io.ReadAll(io.LimitReader(resp.Body, judgePostBodyLimit))
+	if rErr != nil {
+		return "", fmt.Errorf("read discussion POST reply (status %d): %w", resp.StatusCode, rErr)
+	}
 	var post struct {
 		ConversationID string `json:"conversationId"`
+		Error          string `json:"error"`
 	}
-	dErr := json.NewDecoder(resp.Body).Decode(&post)
-	_ = resp.Body.Close()
-	if dErr != nil {
-		return "", fmt.Errorf("decode discussion POST: %w", dErr)
-	}
-	if post.ConversationID == "" {
-		return "", fmt.Errorf("discussion POST returned no conversationId")
+	dErr := json.Unmarshal(raw, &post)
+	if resp.StatusCode >= http.StatusMultipleChoices || post.ConversationID == "" {
+		return "", judgePostFailure(resp.StatusCode, post.Error, raw, dErr)
 	}
 	return post.ConversationID, nil
 }
+
+// judgePostBodyLimit bounds how much of the judge discussion's reply is read.
+const judgePostBodyLimit = 64 << 10
+
+// judgePostFailure names why the judge's discussion was not opened: the status, and the
+// reason the gateway gave in its reply (its error field, else the start of the body).
+func judgePostFailure(status int, reason string, body []byte, decodeErr error) error {
+	if reason == "" && decodeErr != nil {
+		reason = "the reply is not JSON"
+	}
+	if reason == "" {
+		reason = "the reply holds no conversationId"
+	}
+	if text := strings.TrimSpace(string(body)); text != "" && text != reason {
+		reason += ": " + truncateRunes(strings.Join(strings.Fields(text), " "), judgePostBodyExcerpt, " [cut]")
+	}
+	return fmt.Errorf("the judge crew's discussion was not opened (POST returned %d): %s", status, reason)
+}
+
+// judgePostBodyExcerpt is how much of an unexpected reply is quoted in the error.
+const judgePostBodyExcerpt = 200
 
 // streamJudgeSynthesis reads the SSE stream and returns the last non-empty
 // synthesis content, stopping on the 'done' event (empty synthesis if none seen),
