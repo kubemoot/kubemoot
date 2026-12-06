@@ -96,6 +96,9 @@ type getConversationRequest struct {
 type writeRequest struct {
 	Scope scopeJSON `json:"scope"`
 	Fact  factJSON  `json:"fact"`
+	// Mode is "add" (fail with 409 when a live fact has the id), "edit" (fail with 404 when none does), or
+	// empty (create, merge or replace). The condition and the write are one atomic step.
+	Mode string `json:"mode,omitempty"`
 }
 
 type writeResponse struct {

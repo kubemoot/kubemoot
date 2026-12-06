@@ -3,8 +3,10 @@ package pgstore
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	pgvector "github.com/pgvector/pgvector-go"
 
 	"github.com/kubemoot/kubemoot/moot-store/internal/pgstore/db"
@@ -61,7 +63,7 @@ func (s *Store) Write(ctx context.Context, ref store.ScopeRef, f store.Fact) (st
 	sc := s.scope(ref)
 	var status store.ReceiptStatus
 	err = s.tx(ctx, func(q *db.Queries) error {
-		if gone, err := s.isForgotten(ctx, q, sc, f.ID); err != nil || gone {
+		if gone, err := s.forgottenFor(ctx, q, sc, f); err != nil || gone {
 			if gone {
 				status = store.Rejected
 			}
@@ -84,6 +86,15 @@ func (s *Store) Write(ctx context.Context, ref store.ScopeRef, f store.Fact) (st
 	return store.Receipt{Status: status}, err
 }
 
+// forgottenFor is whether the write is refused because the scope forgot the id. An edit is not: a forgotten
+// fact is not there to edit, and the edit says so.
+func (s *Store) forgottenFor(ctx context.Context, q *db.Queries, sc dbScope, f store.Fact) (bool, error) {
+	if f.Mode == store.WriteEdit {
+		return false, nil
+	}
+	return s.isForgotten(ctx, q, sc, f.ID)
+}
+
 func (s *Store) upsert(ctx context.Context, q *db.Queries, sc dbScope, scope store.Scope, f store.Fact,
 	attrs []byte) (store.ReceiptStatus, error) {
 	now := s.now()
@@ -91,6 +102,10 @@ func (s *Store) upsert(ctx context.Context, q *db.Queries, sc dbScope, scope sto
 	if err := q.DeleteExpiredFact(ctx, db.DeleteExpiredFactParams{Scope: sc.scope, ScopeRef: sc.ref, ID: f.ID,
 		ExpiresAt: &now}); err != nil {
 		return "", err
+	}
+	if f.Mode == store.WriteEdit {
+		// An edit never inserts: it changes the live fact under its row lock, or there is none.
+		return s.resolve(ctx, q, sc, f, attrs, now, expires)
 	}
 	n, err := q.InsertFact(ctx, db.InsertFactParams{
 		Scope: sc.scope, ScopeRef: sc.ref, ID: f.ID, Body: f.Text, Search: store.SearchText(f.Text, f.Attributes),
@@ -102,7 +117,20 @@ func (s *Store) upsert(ctx context.Context, q *db.Queries, sc dbScope, scope sto
 	if n == 1 {
 		return store.Accepted, nil
 	}
+	if f.Mode == store.WriteAdd {
+		// The insert found the id taken (the expired one is gone above): the check and the write were one statement.
+		return "", store.ErrExists
+	}
+	return s.resolve(ctx, q, sc, f, attrs, now, expires)
+}
+
+// resolve merges or replaces the fact that is there, under its row lock.
+func (s *Store) resolve(ctx context.Context, q *db.Queries, sc dbScope, f store.Fact, attrs []byte, now time.Time,
+	expires *time.Time) (store.ReceiptStatus, error) {
 	body, err := q.LockFactBody(ctx, db.LockFactBodyParams{Scope: sc.scope, ScopeRef: sc.ref, ID: f.ID})
+	if errors.Is(err, pgx.ErrNoRows) && f.Mode == store.WriteEdit {
+		return "", store.ErrNotFound
+	}
 	if err != nil {
 		return "", err
 	}

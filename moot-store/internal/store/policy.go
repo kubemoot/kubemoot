@@ -154,6 +154,9 @@ func validateFact(cfg Config, ref ScopeRef, f Fact) error {
 	if err := ValidateID(f.ID); err != nil {
 		return err
 	}
+	if !f.Mode.Valid() {
+		return invalid("a write mode is add or edit, or none")
+	}
 	if strings.TrimSpace(f.Text) == "" || len(f.Text) > MaxFactBytes {
 		return invalid("a fact has 1 to 8192 bytes of text")
 	}

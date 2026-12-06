@@ -55,13 +55,16 @@ func (s *Store) Write(ctx context.Context, ref store.ScopeRef, f store.Fact) (st
 		return rc, err
 	}
 	fs := s.scopeOf(ref)
-	if gone, err := s.isForgotten(ctx, fs, f.ID); err != nil {
+	if gone, err := s.forgottenFor(ctx, fs, f); err != nil {
 		return store.Receipt{}, err
 	} else if gone {
 		return store.RefuseForgotten(), nil
 	}
 	kv, err := s.bucket(ctx, fs)
 	if err != nil {
+		return store.Receipt{}, err
+	}
+	if err := s.modeEarly(ctx, kv, fs, f); err != nil {
 		return store.Receipt{}, err
 	}
 	src := store.SourceRecord{ConversationID: f.Source.ConversationID, PrincipalHash: s.cfg.Hash(f.Source.Principal)}
@@ -83,6 +86,15 @@ func (s *Store) Write(ctx context.Context, ref store.ScopeRef, f store.Fact) (st
 	return store.Receipt{Status: status}, err
 }
 
+// forgottenFor is whether the write is refused because the scope forgot the id. An edit is not: a forgotten
+// fact is not there to edit, and the edit says so.
+func (s *Store) forgottenFor(ctx context.Context, fs fscope, f store.Fact) (bool, error) {
+	if f.Mode == store.WriteEdit {
+		return false, nil
+	}
+	return s.isForgotten(ctx, fs, f.ID)
+}
+
 func (s *Store) newRec(f store.Fact, fs fscope, src store.SourceRecord) factRec {
 	now := s.now()
 	rec := factRec{ID: f.ID, Text: f.Text, Attrs: f.Attributes, Vector: f.Vector,
@@ -91,43 +103,101 @@ func (s *Store) newRec(f store.Fact, fs fscope, src store.SourceRecord) factRec 
 	return rec
 }
 
-// upsert creates the fact, or merges or replaces the one that is there, by compare-and-set.
+// modeEarly refuses an add of a live id and an edit of a missing one before any index entry is written, so
+// the usual refusal leaves nothing behind. It is not the decision: upsert decides it by compare-and-set.
+func (s *Store) modeEarly(ctx context.Context, kv jetstream.KeyValue, fs fscope, f store.Fact) error {
+	if f.Mode == store.WriteAny {
+		return nil
+	}
+	cur, _, err := getJSON[factRec](ctx, kv, fs.factKey(f.ID))
+	if errors.Is(err, store.ErrNotFound) {
+		cur = factRec{}
+	} else if err != nil {
+		return err
+	}
+	return modeAllows(f.Mode, cur.ID != "" && !expired(cur.Expires, s.now()))
+}
+
+// modeAllows is the write mode's condition on whether a live fact has the id.
+func modeAllows(mode store.WriteMode, live bool) error {
+	switch {
+	case mode == store.WriteAdd && live:
+		return store.ErrExists
+	case mode == store.WriteEdit && !live:
+		return store.ErrNotFound
+	}
+	return nil
+}
+
+// upsert creates the fact, or merges or replaces the one that is there, by compare-and-set. The write
+// mode's condition is part of the same compare-and-set: an add creates (Create fails when the key is
+// there) or takes over an expired record by revision, an edit updates the live record by revision.
 func (s *Store) upsert(ctx context.Context, kv jetstream.KeyValue, fs fscope, f store.Fact,
 	src store.SourceRecord) (store.ReceiptStatus, error) {
 	key := fs.factKey(f.ID)
 	for i := 0; i < maxCASAttempts; i++ {
 		fresh := s.newRec(f, fs, src)
-		b, err := json.Marshal(fresh)
-		if err != nil {
-			return "", err
-		}
-		if _, err = kv.Create(ctx, key, b); err == nil {
-			return store.Accepted, nil
-		} else if !errors.Is(err, jetstream.ErrKeyExists) {
-			return "", wrap(err)
-		}
-		cur, rev, err := getJSON[factRec](ctx, kv, key)
-		if errors.Is(err, store.ErrNotFound) {
-			continue
-		}
-		if err != nil {
-			return "", err
-		}
-		status, next := s.resolve(fs, cur, fresh)
-		nb, err := json.Marshal(next)
-		if err != nil {
-			return "", err
-		}
-		if _, err := kv.Update(ctx, key, nb, rev); err != nil {
-			if isConflict(err) {
-				continue
+		if f.Mode != store.WriteEdit {
+			status, done, err := s.create(ctx, kv, key, fresh)
+			if done {
+				return status, err
 			}
-			return "", wrap(err)
 		}
-		gone := indexKeys(droppedSources(cur.Sources, next.Sources), fs, tok(f.ID))
-		return status, s.delIndexKeepLive(ctx, kv, fs, key, gone)
+		status, done, err := s.takeOver(ctx, kv, fs, f, fresh)
+		if done {
+			return status, err
+		}
 	}
 	return "", errContention
+}
+
+// takeOver merges or replaces the record that is there, by revision, under the write mode's condition. done
+// is false when the record vanished or changed under it, so the caller reads it again.
+func (s *Store) takeOver(ctx context.Context, kv jetstream.KeyValue, fs fscope, f store.Fact,
+	fresh factRec) (store.ReceiptStatus, bool, error) {
+	key := fs.factKey(f.ID)
+	cur, rev, err := getJSON[factRec](ctx, kv, key)
+	if errors.Is(err, store.ErrNotFound) && f.Mode == store.WriteEdit {
+		return "", true, store.ErrNotFound
+	} else if errors.Is(err, store.ErrNotFound) {
+		return "", false, nil
+	} else if err != nil {
+		return "", true, err
+	}
+	if err := modeAllows(f.Mode, !expired(cur.Expires, s.now())); err != nil {
+		return "", true, err
+	}
+	status, next := s.resolve(fs, cur, fresh)
+	nb, err := json.Marshal(next)
+	if err != nil {
+		return "", true, err
+	}
+	if _, err := kv.Update(ctx, key, nb, rev); err != nil {
+		if isConflict(err) {
+			return "", false, nil
+		}
+		return "", true, wrap(err)
+	}
+	gone := indexKeys(droppedSources(cur.Sources, next.Sources), fs, tok(f.ID))
+	return status, true, s.delIndexKeepLive(ctx, kv, fs, key, gone)
+}
+
+// create tries to make the record; done is true when that settled the write (made, or failed for a
+// reason other than the key being there).
+func (s *Store) create(ctx context.Context, kv jetstream.KeyValue, key string,
+	fresh factRec) (store.ReceiptStatus, bool, error) {
+	b, err := json.Marshal(fresh)
+	if err != nil {
+		return "", true, err
+	}
+	_, err = kv.Create(ctx, key, b)
+	switch {
+	case err == nil:
+		return store.Accepted, true, nil
+	case errors.Is(err, jetstream.ErrKeyExists):
+		return "", false, nil
+	}
+	return "", true, wrap(err)
 }
 
 // resolve decides what a write of fresh does to the record cur that is there.

@@ -42,7 +42,9 @@ func (h *Handler) memory() {
 		},
 		person: writtenFor,
 		call: func(ctx context.Context, r *writeRequest) (*writeResponse, error) {
-			rc, err := s.Write(ctx, r.Scope.ref(), factIn(r.Fact))
+			f := factIn(r.Fact)
+			f.Mode = store.WriteMode(r.Mode)
+			rc, err := s.Write(ctx, r.Scope.ref(), f)
 			return &writeResponse{Status: string(rc.Status), Reason: rc.Reason}, err
 		},
 	})
