@@ -55,12 +55,12 @@ func TestReviewerSignalsAssertion(t *testing.T) {
 		{"no receipt", []SignalEvent{{Type: evDone}}, false},
 	}
 	for _, c := range cases {
-		if r := EvaluateAssertion(a, RunState{Events: c.events}); r.Passed != c.want {
+		if r := EvaluateAssertion(a, RunState{PostOK: true, Events: c.events}); r.Passed != c.want {
 			t.Errorf("%s: passed=%v (%s)", c.name, r.Passed, r.Message)
 		}
 	}
 	bare := classifyAssertion("a reviewer signals nothing")
-	if r := EvaluateAssertion(bare, RunState{Events: doneWith(&EventReceipt{})}); r.Passed {
+	if r := EvaluateAssertion(bare, RunState{PostOK: true, Events: doneWith(&EventReceipt{})}); r.Passed {
 		t.Error("an assertion naming no signal must not pass")
 	}
 }
@@ -89,7 +89,7 @@ func TestTheReviewerNamedIsTheFirstByName(t *testing.T) {
 		{Agent: "alpha", Signal: sigConcern, Work: WorkFactCheck},
 	}}
 	for i := 0; i < 20; i++ {
-		if r := EvaluateAssertion(a, RunState{Events: doneWith(receipt)}); r.Message != "reviewer alpha signalled concern" {
+		if r := EvaluateAssertion(a, RunState{PostOK: true, Events: doneWith(receipt)}); r.Message != "reviewer alpha signalled concern" {
 			t.Fatalf("message = %q", r.Message)
 		}
 	}
