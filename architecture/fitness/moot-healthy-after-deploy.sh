@@ -3,8 +3,9 @@
 # ADL: ASSERT [moot-healthy-after-deploy] after every deploy reconciles, every Moot reports Ready, Store and Bus True, its store Deployment is available, and its store Service has a ready endpoint, the address its crews' agents call
 # Generated from adl/ by prompts/generate-fitness.md. Regenerate; never hand-edit.
 # Tier: runtime. Engine: kubectl and jq (lib/moot-health.jq). With no argument it reads the cluster the
-# current kubectl context points at; with a directory it reads the recording there (moots.json,
-# deployments.json, endpointslices.json), which is how the violation fixtures run offline.
+# current kubectl context points at; with a directory it reads the recording there (moots.json, deployments.json, endpointslices.json), which is how the
+# violation fixtures run offline.
+# Recordings: moots.json deployments.json endpointslices.json
 set -uo pipefail
 # shellcheck source=lib/lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/lib.sh"

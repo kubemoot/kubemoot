@@ -147,6 +147,7 @@ func mustAddRunnables(
 	}
 	reportServer := &controller.ReportServer{
 		Client:        mgr.GetClient(),
+		CrewReader:    mgr.GetAPIReader(),
 		Pool:          pool,
 		Memory:        mootStore[controller.MemoryExporter](),
 		Edit:          mootStore[controller.MemoryEditor](),
@@ -320,7 +321,7 @@ func mustSetupWebhooks(mgr ctrl.Manager) {
 			&kubemootwebhook.AgentValidator{Crews: mgr.GetAPIReader(), Authorizer: identity.Reviewer{Client: kube}}),
 		validatingWebhook("MCPServer", &aiv1alpha1.MCPServer{}, &kubemootwebhook.MCPServerValidator{}),
 		validatingWebhook("RAGSource", &aiv1alpha1.RAGSource{}, &kubemootwebhook.RAGSourceValidator{}),
-		validatingWebhook("Crew", &aiv1alpha1.Crew{}, &kubemootwebhook.CrewValidator{}),
+		validatingWebhook("Crew", &aiv1alpha1.Crew{}, &kubemootwebhook.CrewValidator{Agents: mgr.GetAPIReader()}),
 		validatingWebhook("CrewFitness", &aiv1alpha1.CrewFitness{}, &kubemootwebhook.CrewFitnessValidator{}),
 		validatingWebhook("CrewSchedulingPolicy", &aiv1alpha1.CrewSchedulingPolicy{},
 			&kubemootwebhook.CrewSchedulingPolicyValidator{}),

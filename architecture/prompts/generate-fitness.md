@@ -43,17 +43,181 @@ For every rule line (`ASSERT`, `NEVER` or `WHEN`) in `adl/*.adl` that is not fol
 
 ## Runtime rules
 
-A rule followed by `RUNS IN integration-test` checks the running system. Its function says
-`# Tier: runtime` under its quote, reads the cluster with `kubectl get -o json` when given no argument,
-and reads recordings (`moots.json`, `deployments.json`, `endpointslices.json`) from a directory when
-given one. Put the check in a `jq` file under `fitness/lib/` and print one violation per unhealthy
-object, naming the condition and its message. Write the violation fixtures as recordings of an
-unhealthy cluster, and one healthy recording of a real cluster (names neutral) under
-`architecture/healthy/<id>/`, which the function must pass. Never call the cluster on a pull request.
-A rule can have a static half and a live half in one function (`embeddings-follow-model`): the static half always
-reads a source tree; the live half reads the cluster with no argument and the recordings in a directory (named by
-the files it holds, here `ragsources.json` and `embeddingmodels.json`) when given one. An argument that is a source
-tree is the static half alone, which is how the source fixtures run.
+A rule followed by `RUNS IN integration-test` checks the running system. Its function reads the cluster with
+`kubectl get -o json` when given no argument, and reads recordings from a directory when given one. Put the
+check in a `jq` file under `fitness/lib/` and print one violation per unhealthy object, naming the object and
+why. Write the violation fixtures as recordings of an unhealthy cluster, and one healthy recording of a real
+cluster (names neutral) under `architecture/healthy/<id>/`, which the function must pass. Never call the cluster
+on a pull request.
+
+Every runtime function carries three header comments after its `# ADL:` line, in this order and spelled exactly:
+`# Generated from adl/ by prompts/generate-fitness.md. Regenerate; never hand-edit.`, then `# Tier: runtime. ...`
+(what it reads and how an argument is read) and `# Recordings: a.json b.json`, the file names, space separated,
+that the function reads from a recording directory. `verify/traceability.sh` reads the `# Recordings:` line and
+requires each named file, non-empty, under `healthy/<id>/`; the function must read exactly those files and no other.
+
+Write the function from the template for its kind, filling only the fields of the table below it. Do not
+reword the template, reorder it or add to it.
+
+### Template A: a rule on the cluster alone
+
+```bash
+#!/usr/bin/env bash
+# Rule: <ID>
+# ADL: <the rule's ADL line, exactly>
+# Generated from adl/ by prompts/generate-fitness.md. Regenerate; never hand-edit.
+# Tier: runtime. Engine: kubectl and jq (lib/<ID>.jq). With no argument it reads the cluster the
+# current kubectl context points at; with a directory it reads the recording there (<FILES as name.json, comma separated>), which is how the
+# violation fixtures run offline.
+# Recordings: <FILES as name.json, space separated>
+set -uo pipefail
+# shellcheck source=lib/lib.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/lib.sh"
+# A recording directory is made absolute before arch_init changes into the repository.
+src="${1:-}"
+[ -z "${src}" ] || src="$(cd "${src}" 2>/dev/null && pwd)" || src="/nonexistent-recording-dir"
+arch_init <ID> ""
+jq_file="${ARCH_DIR}/fitness/lib/<ID>.jq"
+work="$(mktemp -d)"
+trap 'rm -rf "${work}"' EXIT
+if [ -n "${src}" ]; then
+  [ -d "${src}" ] || { arch_fail "${1} is not a directory of recordings"; arch_done; }
+  for f in <FILES, space separated, no .json>; do
+    if [ -s "${src}/${f}.json" ]; then cp "${src}/${f}.json" "${work}/${f}.json"
+    else arch_fail "${src}/${f}.json is missing or empty, so nothing can be checked"; fi
+  done
+else
+<KUBECTL lines, one per file, each: kubectl get <resource> <flags> -o json >"${work}/<file>.json" || arch_fail "kubectl could not list <what>">
+fi
+if [ "${FAILURES}" -eq 0 ]; then
+  bad="$(jq -nr <one --slurpfile <arg> "${work}/<file>.json" per file> -f "${jq_file}")" || arch_fail "the recordings are not readable JSON (jq said the above)"
+  while IFS= read -r line; do
+    [ -n "${line}" ] && arch_fail "${line}"
+  done <<<"${bad:-}"
+fi
+arch_done
+```
+
+### Template B: a rule with a static half and a live half in one function
+
+The static half reads a source tree and is written as for any static rule (its body replaces `<STATIC>`). The live half
+is the cluster or a recording. The argument decides the mode, and only this way:
+
+- no argument: the static half on the repository, and the live half from the cluster (`live=cluster`);
+- a directory that holds any of the live files (`<FILE>.json`): the live half on that recording and the static half on
+  the repository (`live=recording`, the directory made absolute first, `root=""`);
+- any other directory: a source tree for the static half alone, the root of a source violation fixture (`live=none`).
+
+```bash
+#!/usr/bin/env bash
+# Rule: <ID>
+# ADL: <the rule's ADL line, exactly>
+# Generated from adl/ by prompts/generate-fitness.md. Regenerate; never hand-edit.
+# Tier: runtime. Engine: <the static engine, one line>, and for the live half kubectl and jq (lib/<ID>.jq).
+# The static half always reads a source tree. The live half reads the cluster the current kubectl context points at
+# when given no argument, and the recording in a directory holding <FILES as name.json, joined by " and "> (healthy/ and the violation
+# fixtures, offline). An argument that is a source tree is the static half alone, which is how the source fixtures run.
+# Recordings: <FILES as name.json, space separated>
+set -uo pipefail
+# shellcheck source=lib/lib.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/lib.sh"
+# A recording directory is made absolute before arch_init changes into the repository; the static half then reads this one.
+src="${1:-}"
+live=cluster
+root="${1:-}"
+if [ -n "${src}" ]; then
+  if <for each file: [ -f "${src}/<file>.json" ], joined by " || ">; then
+    src="$(cd "${src}" 2>/dev/null && pwd)" || src="/nonexistent-recording-dir"
+    live=recording
+    root=""
+  else
+    live=none
+  fi
+fi
+arch_init <ID> "${root}"
+<STATIC>
+# The live half: <one line: what it checks>.
+work="$(mktemp -d)"
+trap 'rm -rf "${work}"' EXIT
+case "${live}" in
+recording)
+  for f in <FILES, space separated, no .json>; do
+    if [ -s "${src}/${f}.json" ]; then cp "${src}/${f}.json" "${work}/${f}.json"
+    else arch_fail "${src}/${f}.json is missing or empty, so nothing can be checked"; fi
+  done ;;
+cluster)
+<KUBECTL lines as in template A, the last one ending in " ;;" instead of a newline>
+esac
+if [ "${live}" != none ] && [ "${FAILURES}" -eq 0 ]; then
+  bad="$(jq -nr <one --slurpfile <arg> "${work}/<file>.json" per file, joined by a backslash and a newline plus four spaces> \
+    -f "${ARCH_DIR}/fitness/lib/<ID>.jq")" || arch_fail "the recordings are not readable JSON (jq said the above)"
+  while IFS= read -r line; do
+    [ -n "${line}" ] && arch_fail "${line}"
+  done <<<"${bad:-}"
+fi
+arch_done
+```
+
+Fill the fields from this, copied exactly. Nothing is left to the generator's wording, so two runs write the same bytes.
+
+**`moot-healthy-after-deploy`** (template A). `<ID>` for the file names and `arch_init` is `moot-healthy-after-deploy`; the jq
+file is `lib/moot-health.jq`, so the template's `lib/<ID>.jq` and `jq_file` read `lib/moot-health.jq` here. Files:
+`moots deployments endpointslices`; `# Recordings: moots.json deployments.json endpointslices.json`; the recording list in the
+`# Tier` comment is `moots.json, deployments.json, endpointslices.json`. The `kubectl` lines, indented two spaces:
+
+```bash
+  kubectl get moots -A -o json >"${work}/moots.json" || arch_fail "kubectl could not list Moots"
+  kubectl get deployments -A -l app.kubernetes.io/name=moot-store -o json >"${work}/deployments.json" || arch_fail "kubectl could not list store Deployments"
+  kubectl get endpointslices -A -l kubernetes.io/service-name=moot-store -o json >"${work}/endpointslices.json" || arch_fail "kubectl could not list store EndpointSlices"
+```
+
+The jq call, on one line: `bad="$(jq -nr --slurpfile moots "${work}/moots.json" --slurpfile deployments "${work}/deployments.json" \`, then a line of four
+spaces and `--slurpfile slices "${work}/endpointslices.json" -f "${jq_file}")" || arch_fail "the recordings are not readable JSON (jq said the above)"`
+(template A's single-line form is split like this, so the line stays under 140 columns).
+
+**`embeddings-follow-model`** (template B). Files: `ragsources embeddingmodels`; the `<STATIC engine>` line is
+`grep and awk over the operator source`; the live files in the `[ -f ]` test are `ragsources.json` then `embeddingmodels.json`.
+The `kubectl` lines, indented two spaces, the second ending in ` ;;`:
+
+```bash
+  kubectl get ragsources -A -o json >"${work}/ragsources.json" || arch_fail "kubectl could not list RAGSources"
+  kubectl get embeddingmodels -A -o json >"${work}/embeddingmodels.json" || arch_fail "kubectl could not list EmbeddingModels" ;;
+```
+
+The jq call is written as in template B with `--slurpfile sources "${work}/ragsources.json"` then `--slurpfile models "${work}/embeddingmodels.json"`.
+The live-half comment is `# The live half: each RAGSource's recorded index (status.index, or the status.building beside it while a rebuild runs) names the model, server, identity and fingerprint its EmbeddingModel reports now.`
+`<STATIC>` is exactly:
+
+```bash
+# The static half: the producer comparison covers the model, the server, the identity and the fingerprint; the fingerprint is compared by
+# cosine similarity against a named tolerance and never by a hash; and the tests that prove it are kept (tests-no-silent-removal then
+# guards their removal).
+index=operator/internal/controller/ragsource_index.go
+fpkg=operator/internal/fingerprint/fingerprint.go
+if [ ! -f "${index}" ]; then
+  arch_fail "${index} is missing, so nothing can be checked"
+else
+  producer="$(awk '/^func sameProducer\(/{p=1} p{print} p&&/^}/{exit}' "${index}")"
+  for part in 'a.Model == b.Model' 'a.Server == b.Server' 'identitiesMatch(' 'fingerprintsMatch('; do
+    grep -qF "${part}" <<<"${producer}" || arch_fail "${index}: sameProducer does not compare by ${part}"
+  done
+fi
+if [ ! -f "${fpkg}" ]; then
+  arch_fail "${fpkg} is missing, so nothing can be checked"
+else
+  grep -qE '^const Tolerance = ' "${fpkg}" || arch_fail "${fpkg} has no named Tolerance for the similarity of two measurements"
+  grep -q 'func cosine(' "${fpkg}" || arch_fail "${fpkg} does not compare measurements by cosine similarity"
+  if grep -hE '"(crypto/[a-z0-9]+|hash/[a-z0-9]+)"' operator/internal/fingerprint/*.go 2>/dev/null | grep -qv '^[[:space:]]*//'; then
+    arch_fail "operator/internal/fingerprint imports a hash: the same weights give slightly different floats on another accelerator, so a fingerprint is never compared by a hash"
+  fi
+fi
+for t in TestTheSameWeightsOnAnotherAcceleratorStayWithinTheTolerance TestAnotherRevisionOrQuantizationFallsBelowTheTolerance \
+  TestSameProducerSeesAChangedIdentityOrFingerprint TestChangedWeightsRebuildTheIndexBesideTheOldOne \
+  TestANewFingerprintRebuildsTheIndexBesideTheOldOne TestAJobWhoseModelChangedWhileItRanFails \
+  TestABuildWaitsAndAsksForAnotherMeasurementWhenTheModelHasChanged; do
+  grep -rqE "^func ${t}\(" operator/internal --include='*_test.go' || arch_fail "the test ${t} is gone: nothing proves that an index follows its model"
+done
+```
 
 ## Engines: the adoption test
 

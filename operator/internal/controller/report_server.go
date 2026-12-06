@@ -384,7 +384,10 @@ func buildSuiteReport(ctx context.Context, c client.Client, store objectStore, s
 // ReportServer is a manager Runnable that serves on-demand fitness reports.
 type ReportServer struct {
 	Client client.Client
-	Pool   *kubemootnats.Pool
+	// CrewReader reads a Crew straight from the API server, for the check that a crew's memory is written
+	// only while its Crew exists: a cached read could refuse a Crew created a moment ago. Nil uses Client.
+	CrewReader client.Reader
+	Pool       *kubemootnats.Pool
 	// Memory finds the Moot store of a namespace for the memory export; nil answers 503.
 	Memory StoreOf[MemoryExporter]
 	// Edit finds the Moot store of a namespace for the memory edit routes (write, delete, clear); nil

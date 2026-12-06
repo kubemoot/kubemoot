@@ -72,7 +72,7 @@ func (m *memStore) Write(_ context.Context, _, _, id, text string, attrs map[str
 		return mootstore.WriteResult{Status: receiptRejected, Reason: m.reject}, nil
 	}
 	m.writes++
-	status := "accepted"
+	status := receiptAccepted
 	if old, ok := m.facts[id]; ok {
 		status = "replaced"
 		if old.Text == text {
@@ -151,7 +151,7 @@ func importServer(t *testing.T, store *memStore, keepPeople bool) (*ReportServer
 		moot := &kubemootv1alpha1.Moot{ObjectMeta: metav1.ObjectMeta{Name: "ns"}, Status: kubemootv1alpha1.MootStatus{Namespace: "ns"},
 			Spec: kubemootv1alpha1.MootSpec{Memory: &kubemootv1alpha1.MootMemory{
 				PersonScope: &kubemootv1alpha1.PersonMemoryScope{Enabled: true}}}}
-		s.Client = fake.NewClientBuilder().WithScheme(gatewayScheme(t)).WithObjects(moot, crewIn("ns", "pilot")).Build()
+		s.Client = fake.NewClientBuilder().WithScheme(gatewayScheme(t)).WithObjects(moot, existingPilotCrew()).Build()
 	}
 	return s, &store.audits
 }

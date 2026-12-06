@@ -2,6 +2,7 @@ package natsstore
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/kubemoot/kubemoot/moot-store/internal/store"
@@ -132,5 +133,45 @@ func TestDelIndexKeepLiveRestoresTheEntriesOfLiveSources(t *testing.T) {
 	}
 	if err := s.delIndexKeepLive(ctx, kv, fs, fs.factKey("gone"), live); err != nil || indexExists(t, s, live[0]) {
 		t.Fatalf("a fact that is gone keeps its entries: %v", err)
+	}
+}
+
+// A write refused by its mode after its index entries went in takes them back: a missing fact leaves none, and
+// a live fact keeps the entries its own sources need.
+func TestARefusedModeWriteLeavesNoOrphanIndexEntry(t *testing.T) {
+	s := raceStore(t)
+	ctx := context.Background()
+	moot := store.ScopeRef{Scope: store.ScopeMoot}
+	fs := s.scopeOf(moot)
+	kv, err := s.bucket(ctx, fs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := store.SourceRecord{ConversationID: "loser"}
+	entry := indexKeys([]store.SourceRecord{src}, fs, tok("ghost"))[0]
+	if err := s.putIndex(ctx, []string{entry}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.abandonWrite(ctx, kv, fs, "ghost", src, store.ErrNotFound); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("the refusal is returned: %v", err)
+	}
+	if indexExists(t, s, entry) {
+		t.Fatal("an edit that found no fact left its index entry behind")
+	}
+	// A fact that is there, from the same conversation, keeps its own entry when an add of it is refused.
+	if _, err := s.Write(ctx, moot, store.Fact{ID: "live", Text: "t", Source: store.Source{ConversationID: "same"}}); err != nil {
+		t.Fatal(err)
+	}
+	same := store.SourceRecord{ConversationID: "same"}
+	own := indexKeys([]store.SourceRecord{same}, fs, tok("live"))[0]
+	if err := s.abandonWrite(ctx, kv, fs, "live", same, store.ErrExists); !errors.Is(err, store.ErrExists) {
+		t.Fatal(err)
+	}
+	if !indexExists(t, s, own) {
+		t.Fatal("the refusal removed the index entry the live fact needs")
+	}
+	other := errors.New("unrelated")
+	if err := s.abandonWrite(ctx, kv, fs, "live", same, other); err != other {
+		t.Fatalf("another error passes through untouched: %v", err)
 	}
 }

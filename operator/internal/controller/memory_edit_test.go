@@ -55,7 +55,7 @@ func (f *fakeEditor) Write(_ context.Context, kind, ref, id, text string, attrs 
 	f.attributes = attrs
 	status := f.receipt
 	if status == "" {
-		status = "accepted"
+		status = receiptAccepted
 	}
 	return mootstore.WriteResult{Status: status, Reason: "looks like a credential"}, f.err
 }
@@ -125,7 +125,7 @@ func (a recordingAuth) Allowed(context.Context, *identity.Identity, authorizatio
 func editServer(editor MemoryEditor) (*ReportServer, *[]authorizationv1.ResourceAttributes) {
 	asked := &[]authorizationv1.ResourceAttributes{}
 	s := &ReportServer{Auth: recordingAuth{asked: asked},
-		Client: fake.NewClientBuilder().WithScheme(editScheme()).WithObjects(mootIn("ns"), crewIn("ns", "pilot")).Build()}
+		Client: fake.NewClientBuilder().WithScheme(editScheme()).WithObjects(mootIn("ns"), existingPilotCrew()).Build()}
 	if editor != nil {
 		s.Edit = fixedStore(editor)
 	}
@@ -198,9 +198,9 @@ func checkMootAccess(t *testing.T, asked []authorizationv1.ResourceAttributes, v
 	}
 }
 
-// crewIn is a Crew that exists, which is what a write to its scope needs.
-func crewIn(namespace, name string) *kubemootv1alpha1.Crew {
-	return &kubemootv1alpha1.Crew{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: namespace}}
+// existingPilotCrew is a Crew that exists, which is what a write to its scope needs.
+func existingPilotCrew() *kubemootv1alpha1.Crew {
+	return &kubemootv1alpha1.Crew{ObjectMeta: metav1.ObjectMeta{Name: "pilot", Namespace: "ns"}}
 }
 
 func editScheme() *runtime.Scheme {
