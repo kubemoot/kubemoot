@@ -310,8 +310,14 @@ func validatingWebhook[T runtime.Object](name string, obj T, validator admission
 // mustSetupWebhooks registers each validating webhook with the manager,
 // logging and exiting on any failure.
 func mustSetupWebhooks(mgr ctrl.Manager) {
+	kube, err := kubernetes.NewForConfig(mgr.GetConfig())
+	if err != nil {
+		setupLog.Error(err, "unable to create the Kubernetes client for access reviews")
+		os.Exit(1)
+	}
 	webhooks := []webhookSetup{
-		validatingWebhook("Agent", &aiv1alpha1.Agent{}, &kubemootwebhook.AgentValidator{}),
+		validatingWebhook("Agent", &aiv1alpha1.Agent{},
+			&kubemootwebhook.AgentValidator{Crews: mgr.GetAPIReader(), Authorizer: identity.Reviewer{Client: kube}}),
 		validatingWebhook("MCPServer", &aiv1alpha1.MCPServer{}, &kubemootwebhook.MCPServerValidator{}),
 		validatingWebhook("RAGSource", &aiv1alpha1.RAGSource{}, &kubemootwebhook.RAGSourceValidator{}),
 		validatingWebhook("Crew", &aiv1alpha1.Crew{}, &kubemootwebhook.CrewValidator{}),
