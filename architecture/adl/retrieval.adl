@@ -21,7 +21,8 @@ ASSERT [retrieval-engines-conform] the conformance suite runs in CI against ever
 DEFINE COMPONENT retrieval-embeddings
 DESCRIPTION An index is rebuilt when its embedding model changes in a way that would break retrieval: by identity and by a fingerprint compared by similarity, never by a hash
 PATHS operator/internal/fingerprint operator/internal/controller
-ASSERT [embeddings-follow-model] an index is rebuilt when its embedding model, server, identity or fingerprint changes: the producer comparison covers all four, the fingerprint is compared by cosine similarity against a tolerance and never by a hash, and the tests for identity change, fingerprint change, tolerance and probe disagreement are kept
+ASSERT [embeddings-follow-model] an index is rebuilt when its embedding model, server, identity or fingerprint changes: the producer comparison covers all four, the fingerprint is compared by cosine similarity against a tolerance and never by a hash, and the tests for identity change, fingerprint change, tolerance and probe disagreement are kept, and after every deploy reconciles, each RAGSource's recorded index (status.index, or the status.building beside it while a rebuild runs) names the model, server, identity and fingerprint its EmbeddingModel reports now
+RUNS IN integration-test
 
 DEFINE COMPONENT retrieval-generated
 DESCRIPTION A RAGSource the operator makes for itself follows its generator's desired spec on every reconcile

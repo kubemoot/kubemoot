@@ -1,0 +1,37 @@
+{
+  "apiVersion": "v1",
+  "kind": "List",
+  "items": [
+    {
+      "metadata": {"name": "runbooks", "namespace": "crew-pilot"},
+      "spec": {"embeddingModelRef": "nomic-embed"},
+      "status": {
+        "index": {
+          "collection": "runbooks", "model": "nomic-embed-text", "server": "embed-server", "dimensions": 768,
+          "identity": {"sourceKind": "ollama", "repo": "nomic-embed-text:latest", "digest": "0a109f422b47"},
+          "fingerprint": {"id": "fp-3c1a", "probeSet": "v1"}
+        }
+      }
+    },
+    {
+      "metadata": {"name": "tools", "namespace": "crew-pilot"},
+      "spec": {"embeddingModelRef": "nomic-embed"},
+      "status": {
+        "index": {
+          "collection": "tools-old", "model": "nomic-embed-text", "server": "old-embed-server", "dimensions": 768,
+          "fingerprint": {"id": "fp-3c1a", "probeSet": "v1"}
+        },
+        "building": {
+          "collection": "tools-new", "model": "nomic-embed-text", "server": "embed-server", "dimensions": 768,
+          "identity": {"sourceKind": "ollama", "repo": "nomic-embed-text:latest", "digest": "0a109f422b47"},
+          "fingerprint": {"id": "fp-3c1a", "probeSet": "v1"}
+        }
+      }
+    },
+    {
+      "metadata": {"name": "unindexed", "namespace": "crew-pilot"},
+      "spec": {"embeddingModelRef": "nomic-embed"},
+      "status": {}
+    }
+  ]
+}

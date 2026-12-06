@@ -41,7 +41,8 @@ for rule in "${!rule_line[@]}"; do
   [ -n "${moved[${rule}]:-}" ] && continue
   [ -n "${has_fn[${rule}]:-}" ] || fail "rule ${rule} has no fitness function fitness/${rule}.sh"
   if [ -n "${runtime[${rule}]:-}" ]; then
-    [ -s "${dir}/healthy/${rule}/moots.json" ] || fail "runtime rule ${rule} has no healthy recording under healthy/${rule}/"
+    [ -n "$(find "${dir}/healthy/${rule}" -maxdepth 1 -name '*.json' -size +0 2>/dev/null | head -n 1)" ] ||
+      fail "runtime rule ${rule} has no healthy recording (a non-empty .json) under healthy/${rule}/"
     grep -q '^# Tier: runtime' "${dir}/fitness/${rule}.sh" 2>/dev/null || fail "runtime rule ${rule}: fitness/${rule}.sh must say '# Tier: runtime' so pull request runs skip the cluster"
   elif grep -q '^# Tier: runtime' "${dir}/fitness/${rule}.sh" 2>/dev/null; then
     fail "fitness/${rule}.sh says '# Tier: runtime' but the rule has no RUNS IN line in adl/"

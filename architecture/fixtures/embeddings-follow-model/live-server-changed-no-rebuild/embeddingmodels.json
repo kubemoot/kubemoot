@@ -1,0 +1,30 @@
+{
+  "apiVersion": "v1",
+  "kind": "List",
+  "items": [
+    {
+      "metadata": {
+        "name": "nomic-embed",
+        "namespace": "crew-pilot"
+      },
+      "spec": {
+        "model": "nomic-embed-text",
+        "dimensions": 768
+      },
+      "status": {
+        "state": "Available",
+        "ready": true,
+        "boundServer": "other-server",
+        "identity": {
+          "sourceKind": "ollama",
+          "repo": "nomic-embed-text:latest",
+          "digest": "0a109f422b47"
+        },
+        "fingerprint": {
+          "id": "fp-3c1a",
+          "probeSet": "v1"
+        }
+      }
+    }
+  ]
+}

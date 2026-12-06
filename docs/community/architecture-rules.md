@@ -56,7 +56,7 @@ published prompt and committed, so the result is the same on every run.
 | `retrieval-store-role-confined` | A namespace's vector store role is never granted `CREATE` on the database, `SUPERUSER`, `CREATEDB` or `CREATEROLE`, and no production code but the operator's provisioning creates an extension (moot-store, which has its own database, and the conformance fixture are exempt) | `grep` over the operator's provisioning code and the other production sources |
 | `retrieval-store-kubemoot-only` | No rendered policy of the chart opens the vector store's PostgreSQL port to anything but pods labelled `kubemoot.ai/vector-store-client`, the Kubemoot operator, CloudNativePG's operator and the store's own instances | `helm template` with the store and the policies on, read with `jq` |
 | `retrieval-engines-conform` | The conformance suite runs in CI against the Go and the Python query service through one endpoint-taking test, and the Go engine also runs it in process | source scan of the suite and its workflow |
-| `embeddings-follow-model` | An index is rebuilt when its embedding model, server, identity or fingerprint changes: the comparison covers all four, the fingerprint is compared by cosine similarity against a tolerance and never by a hash, and the tests that prove it are kept | source scan of the comparison, the fingerprint package and the named tests |
+| `embeddings-follow-model` | An index is rebuilt when its embedding model, server, identity or fingerprint changes: the comparison covers all four, the fingerprint is compared by cosine similarity against a tolerance and never by a hash, and the tests that prove it are kept; after every deploy reconciles, each RAGSource's recorded index (or the build beside it) names the model, server, identity and fingerprint its EmbeddingModel reports now | source scan of the comparison, the fingerprint package and the named tests; runtime: reads RAGSources and EmbeddingModels in the Integration Test workflow |
 | `moot-healthy-after-deploy` | After every deploy reconciles, every Moot reports Ready, Store and Bus True, its store Deployment is available, and its store Service has a ready endpoint | runtime: reads the cluster in the Integration Test workflow |
 
 ## Runtime rules
@@ -67,6 +67,13 @@ after a deploy reconciles, in the Integration Test workflow, and prints one line
 naming the condition and its message. It still ships a violation fixture, a recorded `kubectl get -o json`
 of an unhealthy cluster, and a healthy recording; the pull request checks prove the function fails on the
 first and passes the second, offline.
+
+A rule may have a static half and a live half. `embeddings-follow-model` does: its function always scans the
+source tree, and reads the cluster's RAGSources and EmbeddingModels too when given no argument. Given a directory
+that holds `ragsources.json` and `embeddingmodels.json` it checks that recording, which is how the pull request
+checks run it against `healthy/embeddings-follow-model/` and its violation fixtures. The live half uses the
+operator's own comparison: an index that differs from its model is correct while a build beside it matches the
+model (a rebuild is the rule working), and a part either side does not report is not a difference.
 
 `moot-healthy-after-deploy` reads the signals the operator already reports. That a Moot's crews reach
 their store is judged from the store Service's EndpointSlices: the address the agents call has a ready

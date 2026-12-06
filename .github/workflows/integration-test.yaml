@@ -118,6 +118,16 @@ jobs:
           done
           bash architecture/fitness/moot-healthy-after-deploy.sh
 
+      # The live half of the architecture rule embeddings-follow-model (architecture/adl/retrieval.adl): after the
+      # deploy reconciles, each RAGSource's recorded index (or the build beside it) names the model, server,
+      # identity and fingerprint its EmbeddingModel reports now. The function also runs its source checks.
+      # An index is legitimately behind just after an upgrade moves a model, so the rule reads it only once
+      # the sources are done reconciling; the timeout is a safety net and the function names what still lags.
+      - name: Every index follows its embedding model (architecture rule embeddings-follow-model)
+        run: |
+          kubectl wait ragsources --all -A --for=jsonpath='{.status.phase}'=Ready --timeout=180s || true
+          bash architecture/fitness/embeddings-follow-model.sh
+
       - name: Delete previous smoke test job
         run: |
           kubectl delete job kubemoot-test-smoke -n kubemoot --ignore-not-found
