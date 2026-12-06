@@ -64,6 +64,7 @@ The seams beyond the agent harness, each with what sits behind it:
 | Retrieval | The [`<source>_search` MCP tool](../../reference/retrieval-contract/) (`query`, `top_k`, `threshold` in, structured passages out); the vector store is an installation setting, never a crew choice | Kubemoot's Go and Python query services, or any engine that passes the conformance suite; PostgreSQL with pgvector, from CloudNativePG or your own | `retrieval-contract-only`, `retrieval-no-crew-store`, `retrieval-store-pgvector-only`, `retrieval-store-kubemoot-only`, `retrieval-store-role-confined`, `embeddings-follow-model`, `retrieval-engines-conform` and `retrieval-mode-declared` |
 | Memory | The [Moot store API](../../reference/moot-store-api/) | The Moot store, over NATS JetStream KV (the default) or PostgreSQL with pgvector (built, not deployed yet) | `memory-store-api-only` |
 | Bus | NATS, with JetStream and KV (a choice with no second implementation) | NATS | `nats-is-the-bus` |
+| Dashboards | The [dashboard map](../../reference/dashboard-map/): for a kind and its names, the path of its dashboard or panel, joined to the base address each UI is given | Grafana first; Perses is a direction | `dashboards-through-the-map` |
 
 Every row names a rule that exists in `architecture/adl/`, or says in words why it has none. The check
 `seam-table-has-rule` fails a seam added to this table with neither, so a missing rule is always a visible

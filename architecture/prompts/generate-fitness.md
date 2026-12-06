@@ -221,7 +221,7 @@ done
 
 ## Static seam rules
 
-The four rules of `adl/seams.adl` (`nats-is-the-bus`, `inference-api-only`, `tools-only-through-mcp`, `seam-table-has-rule`) are static
+The five rules of `adl/seams.adl` (`nats-is-the-bus`, `inference-api-only`, `tools-only-through-mcp`, `seam-table-has-rule`, `dashboards-through-the-map`) are static
 and free-form, and a rule's prose alone leaves many choices open: which names a scan covers, where a named exception is matched, whether
 a route that refuses a call is a call. Two runs would write two different functions. So, as for the two runtime rules above, the body is
 fixed. Lines 1 to 4 of each file are the usual header (shebang, `# Rule:`, `# ADL:` copied from the rule, the `# Generated from` line);
@@ -241,6 +241,7 @@ everything after them is exactly the block below, byte for byte. The decisions t
 - An engine-native path is a call. A route a service registers to refuse it (`HandleFunc`) is not a call and is skipped.
 - The seam table is read from the docs, and the rule ids come from this repository's `adl/` (`${ARCH_DIR}`), because a fixture tree
   holds no ADL. A `None` cell (in any letter case) needs a reason of at least four words; any other cell names at least one existing rule id in backticks.
+- The dashboards rule scans only the `dashboard` directory (a subshell `cd dashboard`, so the count stays in the main shell), reads a chart library by its whole package name (the dashboard's own `crew-chart.js` is a Helm helper, not a library), and has no named exception: the dashboard draws no chart today. CrewForge and kmctl follow the same map and are checked in their own repositories.
 - Comments never count (`arch_scan` drops them); tests, test data and the `architecture/` directory never count.
 
 **`nats-is-the-bus`**. Lines 5 on of `fitness/nats-is-the-bus.sh`:
@@ -404,6 +405,46 @@ while IFS=$'\t' read -r layer kept; do
     done
   fi
 done <<<"${rows}"
+arch_done
+```
+
+**`dashboards-through-the-map`**. Lines 5 on of `fitness/dashboards-through-the-map.sh`:
+
+```bash
+# Engine: grep over the dashboard's dependency files and sources (no dependency-cruiser: the check is a name scan, and one script covers the manifests, the lockfile, the sources and the chart).
+set -uo pipefail
+# shellcheck source=lib/lib.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/lib.sh"
+arch_init dashboards-through-the-map "${1:-}"
+q="[\"']"
+map=operator/chart/kubemoot-operator/dashboard-map/map.json
+# Anchors, checked in the main shell: the dashboard's manifest, and the published map with at least one entry.
+[ -f dashboard/package.json ] || arch_fail "dashboard/package.json is missing, so nothing can be checked"
+if [ ! -f "${map}" ]; then
+  arch_fail "${map} is missing: the dashboards are reached through the map, so the map must be published"
+elif ! jq -e '.version == 1 and (.entries | length) > 0' "${map}" >/dev/null 2>&1; then
+  arch_fail "${map} is not a version 1 map with at least one entry"
+fi
+# Chart libraries and their wrappers, as a package name (chart.js, echarts, recharts, d3 and its d3-* modules, uplot, apexcharts, plotly).
+# A name counts only whole: the dashboard's own crew-chart.js (a Helm chart helper) is not a library.
+names='chart\.js|chartjs-[a-z0-9-]+|svelte-chartjs|react-chartjs-2|echarts|echarts-for-react|svelte-echarts|recharts|d3|d3-[a-z0-9-]+|uplot|uplot-[a-z0-9-]+|apexcharts|svelte-apexcharts|react-apexcharts|plotly|plotly\.js[a-z0-9.-]*|react-plotly\.js'
+# A dependency file names one: the manifest and the lockfile (their checksums are blanked by arch_dep_hits).
+while IFS= read -r hit; do
+  [ -n "${hit}" ] && arch_fail "the dashboard depends on a chart library, and a UI draws no time-series chart of its own: ${hit}"
+done < <(arch_dep_hits "[\"/](${names})\"" | grep -E '^\./dashboard/' || true)
+# The sources import one: a static or side-effect import, a from line, a require( or a dynamic import(, or a script tag that loads one.
+imp="(from|import|require)[[:space:]]*\\(?[[:space:]]*${q}(${names})(${q}|/)"
+cdn="<script[^>]*(/|${q})(chart(\\.min)?\\.js|echarts(\\.min)?\\.js|uplot[a-z.]*\\.js|apexcharts(\\.min)?\\.js|plotly[a-z0-9.-]*\\.js|d3(\\.min|\\.v[0-9]+(\\.min)?)?\\.js)"
+skip='^\./(\.svelte-kit|build|dist|coverage)/'
+uses="$(cd dashboard 2>/dev/null && arch_scan "${imp}|${cdn}" "${skip}" drop '*.ts' '*.js' '*.mjs' '*.svelte' '*.html')"
+while IFS= read -r line; do
+  [ -n "${line}" ] && arch_fail "the dashboard source loads a chart library, and a UI draws no time-series chart of its own: ${line}"
+done <<<"${uses}"
+# The sources and the chart call the dashboard product's API: a UI follows the map's paths and calls no dashboard API.
+calls="$(cd dashboard 2>/dev/null && arch_scan '/api/(dashboards|ds/query)' "${skip}" drop '*.ts' '*.js' '*.mjs' '*.svelte' '*.html' '*.yaml' '*.yml' '*.tpl')"
+while IFS= read -r line; do
+  [ -n "${line}" ] && arch_fail "the dashboard calls a dashboard product's API, and a UI only follows the map's paths: ${line}"
+done <<<"${calls}"
 arch_done
 ```
 
