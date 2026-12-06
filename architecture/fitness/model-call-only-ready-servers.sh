@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Rule: model-call-only-ready-servers
-# ADL: NEVER [model-call-only-ready-servers] a model call chooses a model that only a server which is not ready has: the crew's published candidates list every model of the catalog, ready or not, so a ranking is limited to the models a ready server has now (ChatService.rankPhase and the scored ModelCandidates.rank both apply Ranking.onlyAvailable, and the tier of candidates is never taken from unavailable ones), and a need whose ideal model is not served degrades to the best ready model, refusing with no_model_available only when no ready server has any
+# ADL: NEVER [model-call-only-ready-servers] a model call chooses a model that only a server which is not ready has: the crew's published candidates list every model of the catalog, ready or not, so when readiness is known a ranking is limited to the models a ready server has now, and when no server state can be read readiness is unknown, nothing is filtered and the call goes to the bound server (ChatService.rankPhase and the scored ModelCandidates.rank both apply Ranking.onlyAvailable, and the tier of candidates is never taken from unavailable ones), and a need whose ideal model is not served degrades to the best ready model, refusing with no_model_available only when no ready server has any
 # Generated from adl/ by prompts/generate-fitness.md. Regenerate; never hand-edit.
 # Engine: a small script (sed and awk over the sources).
 set -uo pipefail
@@ -29,6 +29,11 @@ else
   # rankPhase limits what the phase's ranking returns to what a ready server has, in the same statement.
   awk '/phase\.rank\(/ {p=1; n=0} p {print; n++} p && n >= 3 {p=0}' <<<"$(body "${svc}" rankPhase)" | grep -qF 'onlyAvailable(' ||
     arch_fail "ChatService.rankPhase does not limit the ranking to the models a ready server has (Ranking.onlyAvailable)"
+  # With no server state, readiness is unknown: rankPhase filters nothing then, and the feasibility check refuses nothing.
+  grep -qF 'states.isEmpty()' <<<"$(body "${svc}" rankPhase)" ||
+    arch_fail "ChatService.rankPhase does not keep an unknown readiness (no server state) unfiltered"
+  grep -qF 'states.isEmpty()' "placement-core/src/main/java/ai/kubemoot/agent/modelserver/PlacementFeasibility.java" ||
+    arch_fail "PlacementFeasibility refuses on no server state: readiness is unknown, not 'no ready server'"
   # The scored ranking is limited too, and its tier is never taken from candidates that are not available.
   grep -qF 'onlyAvailable(scoring.available()' "${cand}" ||
     arch_fail "ModelCandidates.rank with a scoring does not limit its ranking to the available models"

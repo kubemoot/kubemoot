@@ -86,4 +86,10 @@ class PlacementFeasibilityTest {
                 name -> Set.of()).isEmpty(), "the ready server's model is a busy cluster at worst, never a refusal");
         assertEquals("qwen3:8b", AvailableModels.bound(MODEL, states), "the need falls back to the ready model");
     }
+
+    @Test
+    void noServerStateIsUnknownReadinessAndRefusesNothing() {
+        assertTrue(PlacementFeasibility.refusal(List.of(), MODEL, 9_000, List.of(MODEL), 100, m -> 9_000,
+                name -> Set.of()).isEmpty());
+    }
 }

@@ -139,6 +139,9 @@ public class ChatService {
         return rankPhase(bound, states, candidatePolicy == null ? null : candidatePolicy::triageRanking);
     }
     private Ranking rankPhase(String bound, List<ServerState> states, PhaseRanker phase) {
+        if (states.isEmpty()) {
+            return new Ranking(bound, List.of());
+        }
         return phase.rank(bound, speed, ctx)
                 .onlyAvailable(m -> ready(states, m), bound);
     }
@@ -152,6 +155,17 @@ public final class ModelCandidates {
     }
     private static List<Candidate> tierOf(List<Candidate> ranked, Scoring scoring) {
         return bestTier(available);
+    }
+}
+JAVA
+mkdir -p "${tree}/placement-core/src/main/java/ai/kubemoot/agent/modelserver"
+cat > "${tree}/placement-core/src/main/java/ai/kubemoot/agent/modelserver/PlacementFeasibility.java" <<'JAVA'
+public final class PlacementFeasibility {
+    public static Optional<Refusal> refusal(List<ServerState> states) {
+        if (states == null || states.isEmpty()) {
+            return Optional.empty();
+        }
+        return Optional.empty();
     }
 }
 JAVA
