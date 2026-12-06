@@ -188,6 +188,11 @@ largest one a ready server has, and the runtime logs that it did. It is the same
 which model it used. A coordinator on a crew of its own answers with the model the cluster has, never
 with a name it was shipped with.
 
+The same holds for the operator's candidate list. The list names every model of the crew's catalog,
+ready or not, so a ranking read from it is limited to the models a ready server has now: a model that
+only a server which is down or still starting holds is never chosen, and the call goes to the best model
+a ready server has. A model on a server that is not ready is not a fallback to wait for.
+
 When no ready server offers any model, no call can run. The crew's answer then names the cause, "No
 agent could answer: no model server can serve this crew right now.", and never suggests the question
 needs rephrasing. The crew's `Ready` condition stays `True` in that state, as it does for any crew

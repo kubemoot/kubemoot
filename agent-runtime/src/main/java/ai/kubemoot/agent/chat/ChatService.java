@@ -2067,7 +2067,9 @@ public class ChatService {
         if (phase == null) {
             return new ai.kubemoot.agent.modelserver.ModelCandidates.Ranking(bound, java.util.List.of());
         }
-        return phase.rank(bound, m -> measuredSpeed(states, m), ctx);
+        // Only what a ready server has now: the candidates also list models of servers that are down.
+        return phase.rank(bound, m -> measuredSpeed(states, m), ctx)
+                .onlyAvailable(m -> states.stream().anyMatch(st -> st.ready() && st.hasModel(m)), bound);
     }
 
     /**
