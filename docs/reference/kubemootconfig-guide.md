@@ -181,7 +181,8 @@ example:
 
 ## Secret replication
 
-The operator copies Secrets into crew namespaces: image pull secrets, vector-store
+The operator copies Secrets into crew namespaces and into the namespace of each Moot (a Moot's
+namespace gets the image pull secrets as soon as it exists, before any crew is in it): image pull secrets, vector-store
 credentials, and Secrets named in a crew's `kubemoot.ai/replicate-secrets` annotation. It
 copies only from its own namespace plus the namespaces listed in the operator chart's
 `secretReplication.allowedSourceNamespaces` value; a request to copy from any other
