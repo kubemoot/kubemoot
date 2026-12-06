@@ -18,6 +18,7 @@ import (
 // Event and signal names the tests share.
 const (
 	sigAgree    = "agree"
+	sigBlock    = "block"
 	evDone      = "done"
 	evFinding   = "finding"
 	evConnected = "connected"
@@ -117,7 +118,7 @@ ASSERT(synthesis is not empty)
 DEFER synthesis REFLECTS "the reference"`)
 	for name, findings := range map[string][]SignalEvent{
 		"concern only":             {{Type: evFinding, Signal: "concern"}},
-		"block only":               {{Type: evFinding, Signal: "block"}},
+		"block only":               {{Type: evFinding, Signal: sigBlock}},
 		"a stood-aside agent":      {{Type: "phase", Signal: "stand_aside", StoodAside: true}},
 		"failures and a synthesis": {{Type: evFinding, Signal: signalFailure, FailureType: "model_timeout"}},
 	} {
