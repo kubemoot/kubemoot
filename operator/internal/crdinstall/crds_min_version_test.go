@@ -29,6 +29,8 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/envtest"
+
+	"github.com/kubemoot/kubemoot/operator/internal/envtestauth"
 )
 
 // MinAssetsEnv names the directory of the kube-apiserver and etcd binaries at the minimum
@@ -48,6 +50,7 @@ func TestChartCRDsInstallOnMinimumKubernetes(t *testing.T) {
 		ErrorIfCRDPathMissing: true,
 		BinaryAssetsDirectory: assets,
 	}
+	envtestauth.Use(env)
 	cfg, err := env.Start()
 	if err != nil {
 		t.Fatalf("the chart CRDs did not install on the minimum supported Kubernetes: %v", err)
