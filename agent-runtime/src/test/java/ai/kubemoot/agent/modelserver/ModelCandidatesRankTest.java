@@ -139,4 +139,43 @@ class ModelCandidatesRankTest {
         assertEquals("qwen3:14b", r.preferred());
         assertTrue(r.alternatives().isEmpty(), "14B earns 50, 32B 39, 8B 4: the 32B is 11 below, outside a tolerance of 10");
     }
+
+    @Test
+    void onlyAvailableDropsModelsNoReadyServerHasAndKeepsTheOrder() {
+        var r = new ModelCandidates.Ranking("big", List.of("mid", "small"));
+        var kept = r.onlyAvailable(m -> !m.equals("big"), "bound");
+        assertEquals("mid", kept.preferred());
+        assertEquals(List.of("small"), kept.alternatives());
+    }
+
+    @Test
+    void onlyAvailableFallsBackToTheBoundModelWhenNoCandidateIsAvailable() {
+        var r = new ModelCandidates.Ranking("big", List.of("mid"));
+        var kept = r.onlyAvailable(m -> false, "bound");
+        assertEquals("bound", kept.preferred());
+        assertTrue(kept.alternatives().isEmpty());
+    }
+
+    @Test
+    void aCandidateNoReadyServerHasIsNeverChosenForWorkNobodyReviews() {
+        // Only large models are listed and none is available: the guard once led the call to the
+        // largest class. The bound model, the one a ready server has, is what is left.
+        var c = candidates("[{\"model\":\"qwen3:32b\",\"score\":90,\"size\":\"large\"},"
+                + "{\"model\":\"qwen3.8:27b\",\"score\":80,\"size\":\"large\"}]");
+        var none = new QualityBlend.Scoring(AgentWork.ANSWER, m -> false, m -> Optional.empty(),
+                (b, w) -> Optional.empty(), 10, false);
+        var r = c.rank("qwen3:8b", 10, 0, speeds(Map.of()), none);
+        assertEquals(List.of("qwen3:8b"), r.acceptable());
+    }
+
+    @Test
+    void anUnavailableCandidateIsNotLedToWhenAnotherIsAvailable() {
+        var c = candidates("[{\"model\":\"qwen3:32b\",\"score\":90,\"size\":\"large\"},"
+                + "{\"model\":\"qwen3:8b\",\"score\":50,\"size\":\"small\"}]");
+        var only8b = new QualityBlend.Scoring(AgentWork.ANSWER, "qwen3:8b"::equals, m -> Optional.empty(),
+                (b, w) -> Optional.empty(), 10, false);
+        var r = c.rank("qwen3:8b", 10, 0, speeds(Map.of()), only8b);
+        assertEquals("qwen3:8b", r.preferred());
+        assertEquals(List.of("qwen3:8b"), r.acceptable());
+    }
 }

@@ -64,4 +64,26 @@ class PlacementFeasibilityTest {
                 name -> Set.of(MODEL));
         assertTrue(r.isEmpty());
     }
+
+    private static ServerState named(String name, boolean ready, String model) {
+        return new ServerState(name, "http://" + name, 1, 0, 0, List.of(model), ready, "2026-12-06T00:00:00Z",
+                32_000, Map.of(model, 9_000L), Map.of(), 8_192, Map.of());
+    }
+
+    @Test
+    void aModelOnlyAnUnreadyServerHasIsNeverPlaceable() {
+        var down = named("vllm-rig0", false, MODEL);
+        var r = PlacementFeasibility.refusal(List.of(down), MODEL, 9_000, List.of(MODEL), 100, m -> 9_000,
+                name -> Set.of()).orElseThrow();
+        assertEquals(PlacementFeasibility.NO_SERVER_HAS_MODEL, r.code());
+        assertInstanceOf(NoModelAvailableException.class, r.toException(), "nothing ready: the honest cause");
+    }
+
+    @Test
+    void anUnreadyServerDoesNotStopTheReadyServersModelFromBeingPlaced() {
+        var states = List.of(named("vllm-rig0", false, MODEL), named("ollama-laptop", true, "qwen3:8b"));
+        assertTrue(PlacementFeasibility.refusal(states, "qwen3:8b", 9_000, List.of("qwen3:8b"), 100, m -> 9_000,
+                name -> Set.of()).isEmpty(), "the ready server's model is a busy cluster at worst, never a refusal");
+        assertEquals("qwen3:8b", AvailableModels.bound(MODEL, states), "the need falls back to the ready model");
+    }
 }

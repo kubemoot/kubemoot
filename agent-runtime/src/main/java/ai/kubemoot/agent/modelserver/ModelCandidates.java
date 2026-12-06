@@ -94,6 +94,21 @@ public final class ModelCandidates {
             return reasons.getOrDefault(model, "");
         }
 
+        /**
+         * This ranking limited to the models {@code available} now (a ready server has them). The
+         * published candidates are what the crew's catalog lists, ready or not, so a ranking read
+         * from them can name a model only an unready server holds. The call never takes such a
+         * model: it degrades to the best available one, and with none, to {@code bound}, the model
+         * the servers' state chose, so a refusal names what is missing and a ready server is used.
+         */
+        public Ranking onlyAvailable(java.util.function.Predicate<String> available, String bound) {
+            List<String> kept = acceptable().stream().filter(available).toList();
+            if (kept.isEmpty()) {
+                return new Ranking(bound, List.of(), reasons);
+            }
+            return new Ranking(kept.get(0), kept.subList(1, kept.size()), reasons);
+        }
+
         /** The preferred model, then the alternatives. */
         public List<String> acceptable() {
             List<String> all = new ArrayList<>();
@@ -215,15 +230,19 @@ public final class ModelCandidates {
         Ranking scored = q.active()
                 ? rankPool(q.pool(), bound, tolerance, preferFaster, speedOf)
                 : rankByScore(bound, tolerance, preferFaster, speedOf);
-        Ranking base = withReasons(SizeClassGuard.apply(scored, tier, scoring), q.reasons());
+        Ranking base = withReasons(SizeClassGuard.apply(scored, tier, scoring), q.reasons())
+                .onlyAvailable(scoring.available(), bound);
         String explore = QualityBlend.exploreTarget(q.pool(), scoring, base.preferred());
         return explore == null ? base : exploring(base, explore, q.reasons());
     }
 
-    /** The candidates of the best tier among the available ones (all of them when none is available). */
+    /**
+     * The candidates of the best tier among the available ones; empty when none is available. A
+     * candidate no ready server has is never the tier: the guard would otherwise lead a call to its
+     * size class, a model that cannot serve it.
+     */
     private static List<Candidate> tierOf(List<Candidate> ranked, QualityBlend.Scoring scoring) {
-        List<Candidate> available = ranked.stream().filter(c -> scoring.available().test(c.model())).toList();
-        return bestTier(available.isEmpty() ? ranked : available);
+        return bestTier(ranked.stream().filter(c -> scoring.available().test(c.model())).toList());
     }
 
     private static Ranking withReasons(Ranking r, Map<String, String> reasons) {
