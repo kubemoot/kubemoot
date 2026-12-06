@@ -529,7 +529,9 @@ public class ChatService {
      */
     static String noCallOf(ToolLoopResult loopResult, ToolCallLedger ledger, String agent, int toolCount, String work) {
         boolean called = ledger == null || ledger.holdsOutput() || loopResult.contributionIsToolOutput();
-        if (called || !ai.kubemoot.agent.modelserver.AgentWork.restsOnCalls(work) || toolCount == 0 || loopResult.text() == null || loopResult.text().isBlank()) {
+        boolean heldToACall = ai.kubemoot.agent.modelserver.AgentWork.restsOnCalls(work) && toolCount > 0;
+        boolean wrote = loopResult.text() != null && !loopResult.text().isBlank();
+        if (called || !heldToACall || !wrote) {
             return "";
         }
         return CallManifest.noCallLine(agent, toolCount);
