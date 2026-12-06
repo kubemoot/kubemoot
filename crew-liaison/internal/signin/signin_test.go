@@ -127,7 +127,7 @@ func TestAuthorizeRefusals(t *testing.T) {
 	for name, q := range map[string]string{
 		"unregistered redirect": r.authorizeQuery(clientID, challenge, url.Values{paramRedirect: {evilRedirect}}),
 		"unknown client":        r.authorizeQuery("not-sealed", challenge, nil),
-		"forged client":         r.authorizeQuery(clientID[:len(clientID)-2]+"AA", challenge, nil),
+		"forged client":         r.authorizeQuery(forge(clientID), challenge, nil),
 	} {
 		resp := r.get(q)
 		if resp.StatusCode != http.StatusBadRequest || resp.Header.Get("Location") != "" {
@@ -501,4 +501,24 @@ func newRedirectingUpstream(t *testing.T) *httptest.Server {
 	}))
 	t.Cleanup(srv.Close)
 	return srv
+}
+
+// forge changes one character in the middle of a sealed id. Every bit of a middle base64
+// character is significant, so the result never decodes to the same bytes (a change to the
+// last character can land on bits base64 ignores and leave the id genuine).
+func forge(id string) string {
+	i := len(id) / 2
+	c := byte('A')
+	if id[i] == c {
+		c = 'B'
+	}
+	return id[:i] + string(c) + id[i+1:]
+}
+
+func TestForgeAlwaysChangesTheId(t *testing.T) {
+	for _, id := range []string{"AAAA", "ABCD", "xyzAA", "a"} {
+		if got := forge(id); got == id {
+			t.Errorf("forge(%q) left it unchanged", id)
+		}
+	}
 }
