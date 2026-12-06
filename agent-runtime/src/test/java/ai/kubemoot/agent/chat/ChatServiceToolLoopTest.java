@@ -1581,6 +1581,11 @@ class ChatServiceToolLoopTest {
     }
 
     static AgentProperties stubProperties(int maxToolIterations, String discussRole) {
+        return stubProperties(maxToolIterations, discussRole, "qwen2.5:32b");
+    }
+
+    /** The stub with the model the operator bound to the agent ({@code "unset"} when it bound none). */
+    static AgentProperties stubProperties(int maxToolIterations, String discussRole, String boundModel) {
         return new AgentProperties() {
             @Override public ai.kubemoot.agent.config.AgentProperties.Scheduler scheduler() { return ai.kubemoot.agent.TestStubs.scheduler(); }
             @Override public Memory memory() { return ai.kubemoot.agent.TestStubs.memory(); }
@@ -1593,7 +1598,7 @@ class ChatServiceToolLoopTest {
             @Override public Model model() { return new Model() {
                 @Override public String name() { return "default"; }
                 @Override public String server() { return "ollama"; }
-                @Override public String model() { return "qwen2.5:32b"; }
+                @Override public String model() { return boundModel; }
                 @Override public String endpoint() { return "http://localhost:11434"; }
                 @Override public Optional<Double> temperature() { return Optional.of(0.3); }
                 @Override public int maxTokens() { return 4096; }

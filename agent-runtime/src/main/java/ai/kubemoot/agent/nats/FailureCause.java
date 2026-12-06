@@ -2,6 +2,7 @@ package ai.kubemoot.agent.nats;
 
 import ai.kubemoot.agent.modelserver.NatsModelLifecycle;
 import ai.kubemoot.agent.modelserver.ModelNotReadyException;
+import ai.kubemoot.agent.modelserver.NoModelAvailableException;
 
 import java.util.Arrays;
 import java.util.Collection;
@@ -27,7 +28,9 @@ enum FailureCause {
     /** The operator answered, but the server could not make the model ready. */
     MODEL_NOT_READY("model_not_ready", "the crew's models could not be made ready"),
     /** A model server refused the connection. */
-    SERVER_UNREACHABLE("server_unreachable", "a model server could not be reached");
+    SERVER_UNREACHABLE("server_unreachable", "a model server could not be reached"),
+    /** No ready model server offers a model, so nothing can serve the crew. */
+    NO_MODEL_AVAILABLE("no_model_available", NoModelAvailableException.MESSAGE);
 
     /** What the placement client says when the operator did not respond, from the code that builds the text. */
     private static final List<String> OPERATOR_TEXTS = List.of(
@@ -69,6 +72,9 @@ enum FailureCause {
         String notReady = ModelNotReadyException.COULD_NOT_MAKE.toLowerCase(Locale.ROOT);
         if (t.contains(notReady) && t.contains(ModelNotReadyException.READY_SUFFIX.toLowerCase(Locale.ROOT).trim())) {
             return Optional.of(MODEL_NOT_READY);
+        }
+        if (t.contains(NoModelAvailableException.MESSAGE)) {
+            return Optional.of(NO_MODEL_AVAILABLE);
         }
         if (t.contains("connection refused") || t.contains("connectexception")) {
             return Optional.of(SERVER_UNREACHABLE);

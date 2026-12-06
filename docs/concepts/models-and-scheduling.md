@@ -177,6 +177,25 @@ since one model may gather well and fact-check poorly.
 
 One limit applies until finer words exist: all of a coordinator's non-triage calls (mulling, advisory and synthesis) are recorded as `answer`, and a declared word applies to all of an agent's non-triage calls, so data kept per kind of work mixes those calls.
 
+## No model name is built in
+
+No model name is built into the agent runtime. The operator binds a model to an agent when one is
+feasible, and that binding is a preference: each call takes its model from placement, over the models
+the ready servers offer now. When the bound model is on no ready server, or the operator bound none
+yet (an agent created while no model was feasible), the call goes to the best available model, the
+largest one a ready server has, and the runtime logs that it did. It is the same best-effort rule as
+[a model lacking an ability](#when-no-model-has-a-required-ability): the call runs, and Kubemoot says
+which model it used. A coordinator on a crew of its own answers with the model the cluster has, never
+with a name it was shipped with.
+
+When no ready server offers any model, no call can run. The crew's answer then names the cause, "No
+agent could answer: no model server can serve this crew right now.", and never suggests the question
+needs rephrasing. The crew's `Ready` condition stays `True` in that state, as it does for any crew
+that is reconciled as declared: whether a model can run the agents is the separate `CapacityAvailable`
+condition and the `WaitingForCapacity` phase (see [Crew status and
+conditions](../../reference/crew/#status-and-conditions)). A crew whose coordinator has a model in the
+catalog reads `CapacityAvailable=True`, and the runtime places each call on what the servers have.
+
 ## The model catalog
 
 The cluster owns its models, not the crews. Every model server reports the models it has, and
@@ -475,6 +494,7 @@ next.
 | `stand_aside` with reason `model-too-large` | No accelerator in the cluster can hold the model. | Add a smaller `Model` that satisfies the rule, or an accelerator with more memory. |
 | `stand_aside` with reason `prompt-too-large` | The prompt is larger than the per-request context every suitable server gives the model. | Raise `OLLAMA_CONTEXT_LENGTH` on a server (trading against `OLLAMA_NUM_PARALLEL`), or use a model with a larger context. |
 | `stand_aside` with no reason | The agent had nothing to add. | Normal crew behavior. |
+| Answer "No agent could answer: no model server can serve this crew right now." | No ready model server offers any model, so no call could run. | Check the `ModelServer` objects: a server that is `Ready` and serves a model (see [No model name is built in](#no-model-name-is-built-in)). |
 
 When no agent contributed and at least one of them could not get an accelerator, the crew's
 answer says so instead of suggesting the crew lacks coverage:

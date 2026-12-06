@@ -32,6 +32,7 @@ public final class PlacementFeasibility {
             return switch (code) {
                 case MODEL_TOO_LARGE -> NoFitException.modelTooLarge(model, detail);
                 case PROMPT_TOO_LARGE -> NoFitException.promptTooLarge(model, detail);
+                case NO_SERVER_HAS_MODEL -> new NoModelAvailableException(detail);
                 default -> new IllegalStateException(detail);
             };
         }

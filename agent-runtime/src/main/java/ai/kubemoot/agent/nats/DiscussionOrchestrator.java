@@ -13,6 +13,7 @@ import ai.kubemoot.agent.chat.ChatService;
 import ai.kubemoot.agent.chat.ModelUse;
 import ai.kubemoot.agent.chat.ToolListPlaceholder;
 import ai.kubemoot.agent.config.AgentProperties;
+import ai.kubemoot.agent.modelserver.NoModelAvailableException;
 import ai.kubemoot.agent.rag.ResumeSearchClient;
 import ai.kubemoot.agent.util.AcceleratorLabels;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -3723,6 +3724,11 @@ public class DiscussionOrchestrator {
      */
     String fallbackAfterSynthesisFailure(ThreadState state, Exception failure) {
         state.synthesisPromptTooLarge = isPromptTooLarge(failure);
+        if (state.agreeSignals.isEmpty() && NoModelAvailableException.causes(failure)) {
+            // the coordinator's own call found no model anywhere: name that, never "no agent contributed"
+            state.failureCause = FailureCause.NO_MODEL_AVAILABLE;
+            return FailureCause.NO_MODEL_AVAILABLE.answer();
+        }
         return buildFallbackResponse(state);
     }
 

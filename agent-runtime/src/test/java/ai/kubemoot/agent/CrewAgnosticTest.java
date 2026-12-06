@@ -90,7 +90,6 @@ class CrewAgnosticTest {
                     "ollama_base_url", "the engine's endpoint setting; configuration, no text reaches a model",
                     "ollama_chat_model_model_id", "the engine's default model setting; configuration",
                     "ollama_timeout", "the engine's timeout setting; configuration",
-                    "qwen", "the default model id when no agent sets one; configuration",
                     "prometheus", "the metrics exporter of the runtime itself; no text reaches a model"),
             "nats/CrewScope.java", Map.of("kubernetes",
                     "the service-account path and environment names read to learn the runtime's own"

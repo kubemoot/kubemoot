@@ -45,6 +45,8 @@ class PlacementFeasibilityTest {
         var r = check(server(32_000, 8_192, false), 9_000, 100).orElseThrow();
         assertEquals(PlacementFeasibility.NO_SERVER_HAS_MODEL, r.code());
         assertInstanceOf(IllegalStateException.class, r.toException());
+        assertInstanceOf(NoModelAvailableException.class, r.toException(), "the cause is named, not a bare failure");
+        assertTrue(r.toException().getMessage().startsWith(NoModelAvailableException.MESSAGE));
         assertTrue(r.detail().contains(MODEL));
     }
 
