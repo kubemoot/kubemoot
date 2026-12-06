@@ -223,8 +223,29 @@ func (r *CrewReconciler) handleDeletion(ctx context.Context, crew *kubemootv1alp
 		return ctrl.Result{RequeueAfter: 5 * time.Second}, nil
 	}
 	r.removeNamespaceCrew(ctx, crew)
+	// Last: a memory write that passed its Crew check before the deletion began may have landed after the
+	// retirement above. Nothing of the crew runs now, so what is left in its scope is erased for good.
+	if err := r.eraseCrewScopeLast(ctx, crew); err != nil {
+		logf.FromContext(ctx).Error(err, "Failed to forget the Crew's scope; keeping finalizer", "crew", crew.Name)
+		r.warn(crew, "MemoryErasureFailed", "Forgetting the crew's memory scope failed and is retried.")
+		return ctrl.Result{RequeueAfter: 5 * time.Second}, nil
+	}
 
 	return ctrl.Result{}, removeFinalizer(ctx, r.Client, crew, crewFinalizer)
+}
+
+// eraseCrewScopeLast erases the crew's scope once more, as the finalizer's last step. The scope is empty after
+// the retirement unless a write raced it (the write's Crew check is not atomic with the write); this removes
+// what such a write left. Skipped like the retirement when the Moot is going or there is no store.
+func (r *CrewReconciler) eraseCrewScopeLast(ctx context.Context, crew *kubemootv1alpha1.Crew) error {
+	store := r.MemoryStore.of(crew.Namespace)
+	if store == nil {
+		return nil
+	}
+	if why, err := r.mootEnding(ctx, crew.Namespace); err != nil || why != "" {
+		return err
+	}
+	return store.EraseCrew(ctx, crew.Name)
 }
 
 // retireMemoryUnlessMootEnds promotes the crew's facts, except when its Moot is going: the store is

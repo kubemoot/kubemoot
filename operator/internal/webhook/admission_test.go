@@ -136,7 +136,7 @@ func crewNamed(name string) *aiv1alpha1.Crew {
 }
 
 func TestCrewAdmission(t *testing.T) {
-	wh := admission.WithValidator(testScheme(t), &CrewValidator{})
+	wh := admission.WithValidator(testScheme(t), &CrewValidator{SchemaOnly: true})
 	runAdmissionCases(t, wh, []admissionCase{
 		{"create valid", admissionv1.Create, crewNamed(validCrewName), nil, true},
 		{"create invalid name", admissionv1.Create, crewNamed("Hello_World"), nil, false},
@@ -172,7 +172,7 @@ func TestAgentAdmission(t *testing.T) {
 		TypeMeta:   typeMeta("Agent"),
 		ObjectMeta: metav1.ObjectMeta{Name: "a", Namespace: "ns"},
 	}
-	runAdmissionCases(t, admission.WithValidator(testScheme(t), &AgentValidator{}), []admissionCase{
+	runAdmissionCases(t, admission.WithValidator(testScheme(t), &AgentValidator{SchemaOnly: true}), []admissionCase{
 		{"agent create", admissionv1.Create, agent, nil, true},
 		{"agent update", admissionv1.Update, agent, agent, true},
 		{"agent delete", admissionv1.Delete, nil, agent, true},
@@ -194,7 +194,7 @@ func TestRAGSourceAdmission(t *testing.T) {
 }
 
 func TestAdmissionRejectsUndecodableObject(t *testing.T) {
-	wh := admission.WithValidator(testScheme(t), &CrewValidator{})
+	wh := admission.WithValidator(testScheme(t), &CrewValidator{SchemaOnly: true})
 	req := admission.Request{AdmissionRequest: admissionv1.AdmissionRequest{
 		UID:       admissionUID,
 		Operation: admissionv1.Create,

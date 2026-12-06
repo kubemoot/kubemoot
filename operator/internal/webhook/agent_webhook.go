@@ -41,9 +41,12 @@ const (
 	crewAccountSuffix = "-agents"
 )
 
-// AgentValidator validates Agent resources. The two membership rules need the cluster, so they apply only
-// when Crews and Authorizer are set; with neither set (a schema-only check) they are not made.
+// AgentValidator validates Agent resources. The membership rules need the cluster, so Crews and Authorizer
+// are required: without them the validator refuses every Agent (the webhook's failurePolicy is fail), so a
+// wiring mistake never silently turns the rules off. Only SchemaOnly, set by a test, skips them.
 type AgentValidator struct {
+	// SchemaOnly skips the membership rules. For tests of the schema checks; production never sets it.
+	SchemaOnly bool
 	// Crews reads the Crews of the Agent's namespace.
 	Crews client.Reader
 	// Authorizer asks the API server whether the requester may update a Crew, with a SubjectAccessReview.
@@ -76,8 +79,11 @@ func (v *AgentValidator) ValidateDelete(ctx context.Context, _ *aiv1alpha1.Agent
 // run as the ServiceAccount of another crew of the namespace. An update that changes neither is not checked, so
 // the operator's own writes to an existing Agent (its owner reference, its status) need nothing from the Crew.
 func (v *AgentValidator) checkMembership(ctx context.Context, old, agent *aiv1alpha1.Agent) error {
-	if v.Crews == nil || v.Authorizer == nil {
+	if v.SchemaOnly {
 		return nil
+	}
+	if v.Crews == nil || v.Authorizer == nil {
+		return errors.New("the Agent webhook is not wired to the cluster, so it cannot check who may put an Agent in a Crew")
 	}
 	crew := agent.Labels[labelCrew]
 	if crew != "" && (old == nil || old.Labels[labelCrew] != crew) {

@@ -41,8 +41,14 @@ for rule in "${!rule_line[@]}"; do
   [ -n "${moved[${rule}]:-}" ] && continue
   [ -n "${has_fn[${rule}]:-}" ] || fail "rule ${rule} has no fitness function fitness/${rule}.sh"
   if [ -n "${runtime[${rule}]:-}" ]; then
-    [ -n "$(find "${dir}/healthy/${rule}" -maxdepth 1 -name '*.json' -size +0 2>/dev/null | head -n 1)" ] ||
-      fail "runtime rule ${rule} has no healthy recording (a non-empty .json) under healthy/${rule}/"
+    # The function names the recordings it reads on a '# Recordings: a.json b.json' line; each must be there.
+    names="$(sed -n 's/^# Recordings: //p' "${dir}/fitness/${rule}.sh" 2>/dev/null)"
+    if [ -z "${names}" ]; then
+      fail "runtime rule ${rule}: fitness/${rule}.sh must name its recordings on a '# Recordings: a.json b.json' line"
+    fi
+    for name in ${names}; do
+      [ -s "${dir}/healthy/${rule}/${name}" ] || fail "runtime rule ${rule} has no healthy recording healthy/${rule}/${name} (named by its function)"
+    done
     grep -q '^# Tier: runtime' "${dir}/fitness/${rule}.sh" 2>/dev/null || fail "runtime rule ${rule}: fitness/${rule}.sh must say '# Tier: runtime' so pull request runs skip the cluster"
   elif grep -q '^# Tier: runtime' "${dir}/fitness/${rule}.sh" 2>/dev/null; then
     fail "fitness/${rule}.sh says '# Tier: runtime' but the rule has no RUNS IN line in adl/"

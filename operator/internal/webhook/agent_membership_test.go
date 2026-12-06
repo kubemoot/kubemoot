@@ -163,7 +163,74 @@ func TestMembershipFailsClosedWhenTheRequesterOrTheClusterCannotBeRead(t *testin
 }
 
 func TestTheSchemaOnlyValidatorMakesNoMembershipChecks(t *testing.T) {
-	if _, err := (&AgentValidator{}).ValidateCreate(context.Background(), agentIn("scout", "scout-agents")); err != nil {
-		t.Errorf("no cluster, no membership rules: %v", err)
+	if _, err := (&AgentValidator{SchemaOnly: true}).ValidateCreate(context.Background(), agentIn("scout", "scout-agents")); err != nil {
+		t.Errorf("a test that asks for the schema checks alone gets them alone: %v", err)
+	}
+}
+
+// Production wiring that lacks the reader or the authorizer refuses every Agent: the webhook's failurePolicy is
+// fail, so a wiring mistake is never a silent pass.
+func TestAnAgentWebhookNotWiredToTheClusterRefusesEveryAgent(t *testing.T) {
+	wired := &updaters{allowed: map[string][]string{memberUser: {"*"}}}
+	cases := map[string]*AgentValidator{
+		"no authorizer":    {Crews: crewsExisting(t)},
+		"no crew reader":   {Authorizer: wired},
+		"nothing":          {},
+		"neither, labeled": {},
+	}
+	for name, v := range cases {
+		t.Run(name, func(t *testing.T) {
+			for _, a := range []*aiv1alpha1.Agent{agentIn("", ""), agentIn("pilot", "")} {
+				if _, err := v.ValidateCreate(requestBy(memberUser), a); err == nil {
+					t.Error("create must be refused")
+				}
+				if _, err := v.ValidateUpdate(requestBy(memberUser), a, a); err == nil {
+					t.Error("update must be refused")
+				}
+			}
+		})
+	}
+}
+
+func agentsRunningAs(t *testing.T, objs ...*aiv1alpha1.Agent) client.Reader {
+	t.Helper()
+	b := fake.NewClientBuilder().WithScheme(testScheme(t))
+	for _, o := range objs {
+		b = b.WithObjects(o)
+	}
+	return b.Build()
+}
+
+func namedAgent(crew, account string) *aiv1alpha1.Agent {
+	a := agentIn(crew, account)
+	a.Name = "a"
+	return a
+}
+
+// A Crew made after an Agent already runs as its <crew>-agents account would hand that Agent the Crew's store
+// identity, and the Agent webhook could not refuse it when the Crew did not exist: the Crew webhook does.
+func TestANewCrewIsRefusedWhileAnAgentOutsideItRunsAsItsAccount(t *testing.T) {
+	newCrew := &aiv1alpha1.Crew{ObjectMeta: metav1.ObjectMeta{Name: "scout", Namespace: memberNS}}
+	cases := map[string]struct {
+		agents []*aiv1alpha1.Agent
+		ok     bool
+	}{
+		"no agents":                   {nil, true},
+		"an agent on its own account": {[]*aiv1alpha1.Agent{namedAgent("pilot", "pilot-agents")}, true},
+		"an unlabelled agent on it":   {[]*aiv1alpha1.Agent{namedAgent("", "scout-agents")}, false},
+		"another crew's agent on it":  {[]*aiv1alpha1.Agent{namedAgent("pilot", "scout-agents")}, false},
+		"an agent already in it":      {[]*aiv1alpha1.Agent{namedAgent("scout", "scout-agents")}, true},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			v := &CrewValidator{Agents: agentsRunningAs(t, c.agents...)}
+			_, err := v.ValidateCreate(context.Background(), newCrew)
+			if (err == nil) != c.ok {
+				t.Fatalf("err = %v, want ok=%v", err, c.ok)
+			}
+		})
+	}
+	if _, err := (&CrewValidator{}).ValidateCreate(context.Background(), newCrew); err == nil {
+		t.Error("a Crew webhook with no reader refuses, as the Agent webhook does")
 	}
 }

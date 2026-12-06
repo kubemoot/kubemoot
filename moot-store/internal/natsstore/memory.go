@@ -73,7 +73,7 @@ func (s *Store) Write(ctx context.Context, ref store.ScopeRef, f store.Fact) (st
 	}
 	status, err := s.upsert(ctx, kv, fs, f, src)
 	if err != nil {
-		return store.Receipt{}, err
+		return store.Receipt{}, s.abandonWrite(ctx, kv, fs, f.ID, src, err)
 	}
 	// An erasure that raced this write may have removed the entries as it passed
 	// the not yet written fact: put them back, so a later erasure still finds it.
@@ -84,6 +84,19 @@ func (s *Store) Write(ctx context.Context, ref store.ScopeRef, f store.Fact) (st
 		err = s.enforceCap(ctx, kv, fs)
 	}
 	return store.Receipt{Status: status}, err
+}
+
+// abandonWrite takes back the index entries a write put in before its fact when the mode's condition refused it
+// (a racing add, edit or delete decided first), so a refusal leaves no entry behind that points at no fact. An
+// entry the live fact itself holds for the same source is put back by delIndexKeepLive. It returns err, with
+// any failure of the clean-up joined to it.
+func (s *Store) abandonWrite(ctx context.Context, kv jetstream.KeyValue, fs fscope, id string, src store.SourceRecord,
+	err error) error {
+	if !errors.Is(err, store.ErrNotFound) && !errors.Is(err, store.ErrExists) {
+		return err
+	}
+	keys := indexKeys([]store.SourceRecord{src}, fs, tok(id))
+	return errors.Join(err, s.delIndexKeepLive(ctx, kv, fs, fs.factKey(id), keys))
 }
 
 // forgottenFor is whether the write is refused because the scope forgot the id. An edit is not: a forgotten

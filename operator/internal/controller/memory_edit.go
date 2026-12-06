@@ -60,6 +60,9 @@ const (
 // receiptRejected is the status of a write the store's data rule, or its forgotten records, refused.
 const receiptRejected = "rejected"
 
+// receiptAccepted is the status of a new fact the store took.
+const receiptAccepted = "accepted"
+
 // maxFactBody bounds an edit's request body.
 const maxFactBody = 64 << 10
 
@@ -116,19 +119,30 @@ func (s *ReportServer) editTarget(w http.ResponseWriter, r *http.Request) (Memor
 }
 
 // crewScopeExists is the state check of a write at write time: a crew's scope is written only while its
-// Crew exists. Update access to a Crew that is not there (a wildcard grant, a name granted ahead of the
-// Crew) must not let anyone write into that name's scope, which a Crew created later would then inherit.
-// It answers the request itself and returns false when the Crew is missing or cannot be read. A delete
-// or a clear stays allowed on any scope, so a stale scope can still be cleaned.
+// Crew exists and is not being deleted. Update access to a Crew that is not there (a wildcard grant, a name
+// granted ahead of the Crew) must not let anyone write into that name's scope, which a Crew created later
+// would then inherit. The Crew is read from the API server, not the cache, so one created a moment ago is
+// found.
+//
+// The check is NOT atomic with the write: the Crew can be deleted between the two. A write that lands in
+// that gap is cleaned up by the Crew's finalizer, which erases the crew's scope as its last step, after the
+// agents and the bus assets are gone (see eraseCrewScopeLast). It answers the request itself and returns
+// false when the Crew is missing, going, or cannot be read. A delete or a clear stays allowed on any scope,
+// so a stale scope can still be cleaned.
 func (s *ReportServer) crewScopeExists(w http.ResponseWriter, r *http.Request, kind, ref string) bool {
 	if kind == mootstore.ScopeMoot {
 		return true
 	}
-	err := s.Client.Get(r.Context(), client.ObjectKey{Namespace: r.PathValue("namespace"), Name: ref}, &kubemootv1alpha1.Crew{})
+	var reader client.Reader = s.Client
+	if s.CrewReader != nil {
+		reader = s.CrewReader
+	}
+	crew := &kubemootv1alpha1.Crew{}
+	err := reader.Get(r.Context(), client.ObjectKey{Namespace: r.PathValue("namespace"), Name: ref}, crew)
 	switch {
-	case err == nil:
+	case err == nil && crew.DeletionTimestamp.IsZero():
 		return true
-	case apierrors.IsNotFound(err):
+	case err == nil || apierrors.IsNotFound(err):
 		http.Error(w, "no such Crew: its memory is written only while the Crew exists", http.StatusNotFound)
 	default:
 		reportLog.Error(err, "could not read the Crew of a memory write")
