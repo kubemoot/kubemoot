@@ -159,7 +159,7 @@ verify_chart() {
     moot-archetypes nats-connection placement-service secret-use-grants go-resources gateway-tls \
     install-ca liaison-signin connected-accounts liaison-state account-broker-tls \
     liaison-rate-limits catalog-reader verify-rbac kubernetes-mcp-read vectorstore \
-    network-policies reports-apiservice moot-ownership observability; do
+    network-policies reports-apiservice moot-ownership observability dashboard-map; do
     operator/chart/test-"${t}".sh
   done
   vllm/charts/test-kubemoot-vllm.sh
