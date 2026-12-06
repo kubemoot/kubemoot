@@ -100,7 +100,8 @@ func complianceFacts() []mootstore.Fact {
 		{ID: "hardware/gpu0", Text: "RTX 5090", CreatedAt: at, UpdatedAt: at, UsedAt: at, ExpiresAt: &expires,
 			Attributes: map[string]string{attrTopic: "hardware", attrKey: "gpu0", "learnedBy": writerName}},
 		{ID: "ops/policy", Text: "restores are tested monthly", CreatedAt: at, UpdatedAt: at,
-			Attributes: map[string]string{attrTopic: "ops", attrKey: "policy", "learnedBy": administrator}},
+			Attributes: map[string]string{attrTopic: "ops", attrKey: "policy", "learnedBy": administrator,
+				crewmemory.AttrWriterKind: crewmemory.WriterKindHuman}},
 		{ID: "net/vlan", Text: "VLAN 50", CreatedAt: at, UpdatedAt: at},
 	}
 }

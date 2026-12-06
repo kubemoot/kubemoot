@@ -172,7 +172,7 @@ func answeringStore(t *testing.T, status int, body string) (*Client, *[]string) 
 
 func TestWriteSendsAnAdministratorsFactWithTheAdminConversation(t *testing.T) {
 	c, seen := answeringStore(t, http.StatusOK, `{"status":"replaced","reason":""}`)
-	got, err := c.Write(context.Background(), ScopeCrew, crewName, "hardware/gpu0", "RTX 5090", map[string]string{"topic": "hardware"})
+	got, err := c.Write(context.Background(), ScopeCrew, crewName, "hardware/gpu0", "RTX 5090", map[string]string{"topic": "hardware"}, ModeAny)
 	if err != nil || got.Status != "replaced" {
 		t.Fatalf("%+v %v", got, err)
 	}
@@ -188,7 +188,7 @@ func TestWriteSendsAnAdministratorsFactWithTheAdminConversation(t *testing.T) {
 
 func TestAMootWriteNamesNoCrew(t *testing.T) {
 	c, seen := answeringStore(t, http.StatusOK, `{"status":"accepted"}`)
-	if _, err := c.Write(context.Background(), ScopeMoot, "", "a/b", "t", nil); err != nil {
+	if _, err := c.Write(context.Background(), ScopeMoot, "", "a/b", "t", nil, ModeAny); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains((*seen)[0], `"scope":{"scope":"moot"}`) {
@@ -198,12 +198,12 @@ func TestAMootWriteNamesNoCrew(t *testing.T) {
 
 func TestARejectedWriteIsAReceiptAndARefusedOneIsAnError(t *testing.T) {
 	c, _ := answeringStore(t, http.StatusOK, `{"status":"rejected","reason":"it looks like a credential"}`)
-	got, err := c.Write(context.Background(), ScopeCrew, crewName, "a/b", "t", nil)
+	got, err := c.Write(context.Background(), ScopeCrew, crewName, "a/b", "t", nil, ModeAny)
 	if err != nil || got.Status != "rejected" || got.Reason == "" {
 		t.Fatalf("a rejection is the store's answer, not a failure: %+v %v", got, err)
 	}
 	refused, _ := answeringStore(t, http.StatusForbidden, "secret detail")
-	if _, err := refused.Write(context.Background(), ScopeCrew, crewName, "a/b", "t", nil); !errors.Is(err, ErrStore) || strings.Contains(err.Error(), "secret detail") {
+	if _, err := refused.Write(context.Background(), ScopeCrew, crewName, "a/b", "t", nil, ModeAny); !errors.Is(err, ErrStore) || strings.Contains(err.Error(), "secret detail") {
 		t.Fatalf("a refusal: %v", err)
 	}
 }
@@ -254,5 +254,35 @@ func TestForgottenAsksWhichIdsTheScopeForgot(t *testing.T) {
 	refused, _ := answeringStore(t, http.StatusForbidden, "no")
 	if _, err := refused.Forgotten(context.Background(), ScopeCrew, crewName, []string{"x"}); !errors.Is(err, ErrStore) {
 		t.Fatalf("a refusal: %v", err)
+	}
+}
+
+func TestAWriteModeIsSentAndItsRefusalsAreNamed(t *testing.T) {
+	cases := map[string]struct {
+		status int
+		mode   string
+		want   error
+		body   string
+	}{
+		"add that finds the fact":    {http.StatusConflict, ModeAdd, ErrExists, `"mode":"add"`},
+		"edit that finds no fact":    {http.StatusNotFound, ModeEdit, ErrNoFact, `"mode":"edit"`},
+		"any other refusal":          {http.StatusForbidden, ModeAdd, ErrStore, `"mode":"add"`},
+		"no mode sends none":         {http.StatusConflict, ModeAny, ErrExists, `"fact"`},
+		"a refusal is still a store": {http.StatusNotFound, ModeEdit, ErrStore, `"mode":"edit"`},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			cl, seen := answeringStore(t, c.status, "{}")
+			_, err := cl.Write(context.Background(), ScopeCrew, crewName, "a/b", "t", nil, c.mode)
+			if !errors.Is(err, c.want) || !strings.Contains((*seen)[0], c.body) {
+				t.Fatalf("err %v, request %v", err, *seen)
+			}
+			if c.mode == ModeAny && strings.Contains((*seen)[0], `"mode"`) {
+				t.Errorf("no mode must send no mode: %v", *seen)
+			}
+		})
+	}
+	if errors.Is(ErrExists, ErrNoFact) || errors.Is(ErrNoFact, ErrExists) {
+		t.Error("the two refusals are distinct")
 	}
 }

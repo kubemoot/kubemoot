@@ -21,8 +21,11 @@ import (
 	"testing"
 
 	authorizationv1 "k8s.io/api/authorization/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
 	"github.com/kubemoot/kubemoot/operator/pkg/identity"
@@ -43,14 +46,29 @@ type fakeEditor struct {
 	forgotten  []string
 }
 
-func (f *fakeEditor) Write(_ context.Context, kind, ref, id, text string, attrs map[string]string) (mootstore.WriteResult, error) {
-	f.calls = append(f.calls, "write "+kind+"/"+ref+" "+id+" "+text)
+// Write stands for the store: it applies the mode against the fact it holds, in the one call, as the store does.
+func (f *fakeEditor) Write(_ context.Context, kind, ref, id, text string, attrs map[string]string, mode string) (mootstore.WriteResult, error) {
+	f.calls = append(f.calls, "write "+kind+"/"+ref+" "+id+" "+text+" mode="+mode)
+	if err := f.modeError(id, mode); err != nil {
+		return mootstore.WriteResult{}, err
+	}
 	f.attributes = attrs
 	status := f.receipt
 	if status == "" {
 		status = "accepted"
 	}
 	return mootstore.WriteResult{Status: status, Reason: "looks like a credential"}, f.err
+}
+
+func (f *fakeEditor) modeError(id, mode string) error {
+	exists := slices.ContainsFunc(f.existing, func(x mootstore.Fact) bool { return x.ID == id })
+	switch {
+	case mode == mootstore.ModeAdd && exists:
+		return mootstore.ErrExists
+	case mode == mootstore.ModeEdit && !exists:
+		return mootstore.ErrNoFact
+	}
+	return nil
 }
 
 func (f *fakeEditor) Export(context.Context, string, string) ([]mootstore.Fact, error) {
@@ -107,7 +125,7 @@ func (a recordingAuth) Allowed(context.Context, *identity.Identity, authorizatio
 func editServer(editor MemoryEditor) (*ReportServer, *[]authorizationv1.ResourceAttributes) {
 	asked := &[]authorizationv1.ResourceAttributes{}
 	s := &ReportServer{Auth: recordingAuth{asked: asked},
-		Client: fake.NewClientBuilder().WithScheme(editScheme()).WithObjects(mootIn("ns")).Build()}
+		Client: fake.NewClientBuilder().WithScheme(editScheme()).WithObjects(mootIn("ns"), crewIn("ns", "pilot")).Build()}
 	if editor != nil {
 		s.Edit = fixedStore(editor)
 	}
@@ -138,16 +156,16 @@ const (
 func TestAWriteAddsTheFactAsTheRuntimeNamesItAndIsAudited(t *testing.T) {
 	f := &fakeEditor{}
 	s, asked := editServer(f)
-	rec := edit(s, http.MethodPut, factPath+"?scope=crew", `{"text":" RTX 5090 ","attributes":{"note":"x","topic":"ignored"}}`, goodToken)
+	rec := edit(s, http.MethodPut, factPath+"?scope=crew", `{"text":" RTX 5090 ","attributes":{"note":"x","topic":"ignored","learnedBy":"gpu-analyst","writerKind":"agent"}}`, goodToken)
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "accepted") {
 		t.Fatalf("status %d: %s", rec.Code, rec.Body)
 	}
-	if len(f.calls) != 1 || f.calls[0] != "write crew/pilot "+gpuFact+" RTX 5090" {
+	if len(f.calls) != 1 || f.calls[0] != "write crew/pilot "+gpuFact+" RTX 5090 mode=" {
 		t.Errorf("calls = %v", f.calls)
 	}
-	want := map[string]string{"topic": "hardware", keyAttr: "gpu0", "note": "x", "learnedBy": "administrator"}
+	want := map[string]string{"topic": "hardware", keyAttr: "gpu0", "note": "x", "learnedBy": "administrator", "writerKind": "human"}
 	if !reflect.DeepEqual(f.attributes, want) {
-		t.Errorf("attributes = %v, want %v: the path names the topic and key, an edit says who wrote it", f.attributes, want)
+		t.Errorf("attributes = %v, want %v: the path names the topic and key, an edit says who wrote it and that a person did, whatever the body claims", f.attributes, want)
 	}
 	if len(f.audits) != 1 || f.audits[0] != callerSub+" memory.write scope.crew.pilot,fact."+gpuFact {
 		t.Errorf("audit = %v: the action, the scope, the fact's id and the caller, and no text", f.audits)
@@ -178,6 +196,11 @@ func checkMootAccess(t *testing.T, asked []authorizationv1.ResourceAttributes, v
 	if got.Verb != verb || got.Resource != mootsResource || got.Name != mootName || got.Namespace != "" || got.Group != kubemootv1alpha1.GroupVersion.Group {
 		t.Errorf("checked against %+v, want %s on the cluster-scoped moots %s", got, verb, mootName)
 	}
+}
+
+// crewIn is a Crew that exists, which is what a write to its scope needs.
+func crewIn(namespace, name string) *kubemootv1alpha1.Crew {
+	return &kubemootv1alpha1.Crew{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: namespace}}
 }
 
 func editScheme() *runtime.Scheme {
@@ -366,10 +389,9 @@ func TestModeAddRefusesAFactThatExistsAndModeEditARefusesOneThatDoesNot(t *testi
 	if rec := edit(s, http.MethodPut, "/memory/ns/pilot/facts/hardware/gpu1?mode=edit", `{"text":"new"}`, goodToken); rec.Code != http.StatusNotFound {
 		t.Errorf("edit of a missing fact: %d", rec.Code)
 	}
-	for _, c := range f.calls {
-		if strings.HasPrefix(c, "write") {
-			t.Fatalf("a refused mode wrote: %v", f.calls)
-		}
+	want := []string{"write crew/pilot hardware/gpu0 new mode=add", "write crew/pilot hardware/gpu1 new mode=edit"}
+	if !slices.Equal(f.calls, want) {
+		t.Fatalf("each write is one call to the store, whose mode check is atomic, and never an export first: %v", f.calls)
 	}
 	if len(f.audits) != 0 {
 		t.Errorf("a refused write was audited: %v", f.audits)
@@ -383,4 +405,55 @@ func TestModeAddRefusesAFactThatExistsAndModeEditARefusesOneThatDoesNot(t *testi
 	if rec := edit(s, http.MethodPut, factPath+"?mode=upsert", `{"text":"new"}`, goodToken); rec.Code != http.StatusBadRequest {
 		t.Errorf("an unknown mode: %d", rec.Code)
 	}
+}
+
+// Update access to a Crew that is not there must not write into that name's scope. Only the write goes
+// through the state check: the Moot's scope has no Crew, and a stale crew scope can still be cleaned.
+func TestAWriteToTheScopeOfACrewThatDoesNotExistIsRefusedAndNothingIsWritten(t *testing.T) {
+	f := &fakeEditor{deleted: true, facts: 2}
+	s, _ := editServer(f)
+	const ghost = "/memory/ns/ghost/facts/hardware/gpu0"
+	if rec := edit(s, http.MethodPut, ghost, bodyX, goodToken); rec.Code != http.StatusNotFound {
+		t.Errorf("write to a missing crew: %d %s", rec.Code, rec.Body)
+	}
+	if rec := edit(s, http.MethodPut, ghost+"?mode=add", bodyX, goodToken); rec.Code != http.StatusNotFound {
+		t.Errorf("add to a missing crew: %d", rec.Code)
+	}
+	if len(f.calls) != 0 || len(f.audits) != 0 {
+		t.Fatalf("a refused write reached the store or the audit: %v %v", f.calls, f.audits)
+	}
+	if rec := edit(s, http.MethodPut, ghost+"?scope=moot", bodyX, goodToken); rec.Code != http.StatusOK {
+		t.Errorf("the Moot's scope names no Crew: %d %s", rec.Code, rec.Body)
+	}
+	if rec := edit(s, http.MethodPut, factPath, bodyX, goodToken); rec.Code != http.StatusOK {
+		t.Errorf("write to a crew that exists: %d %s", rec.Code, rec.Body)
+	}
+	for _, c := range []struct{ method, path string }{
+		{http.MethodDelete, ghost}, {http.MethodDelete, "/memory/ns/ghost"},
+	} {
+		if rec := edit(s, c.method, c.path, "", goodToken); rec.Code != http.StatusOK {
+			t.Errorf("%s %s cleans a stale scope: %d", c.method, c.path, rec.Code)
+		}
+	}
+}
+
+func TestAWriteWhenTheCrewCannotBeReadIsABadGatewayNotAGuess(t *testing.T) {
+	f := &fakeEditor{}
+	s, _ := editServer(f)
+	s.Client = unreadableCrews(errors.New("apiserver down"))
+	if rec := edit(s, http.MethodPut, factPath, bodyX, goodToken); rec.Code != http.StatusBadGateway || len(f.calls) != 0 {
+		t.Errorf("%d %v: an unreadable Crew is neither a yes nor a no", rec.Code, f.calls)
+	}
+}
+
+// unreadableCrews is a client whose Get of a Crew fails with err.
+func unreadableCrews(err error) client.Client {
+	return fake.NewClientBuilder().WithScheme(editScheme()).WithObjects(mootIn("ns")).
+		WithInterceptorFuncs(interceptor.Funcs{
+			Get: func(ctx context.Context, c client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+				if _, ok := obj.(*kubemootv1alpha1.Crew); ok {
+					return err
+				}
+				return c.Get(ctx, key, obj, opts...)
+			}}).Build()
 }

@@ -93,6 +93,31 @@ func TestProvenanceNamesTheWritingAgent(t *testing.T) {
 	}
 }
 
+// An agent may carry any name, "administrator" included: the writer is a human only where the operator
+// marked a person's hand edit, never by a name match.
+func TestProvenanceIsHumanOnlyWhereTheOperatorMarkedAPerson(t *testing.T) {
+	cases := map[string]struct {
+		name  string
+		human bool
+		want  string
+	}{
+		"agent named administrator": {name: crewmemory.WriterAdministrator, want: kindAgent},
+		"agent named human":         {name: "human", want: kindAgent},
+		"marked hand edit":          {name: crewmemory.WriterAdministrator, human: true, want: kindHuman},
+		"ordinary agent":            {name: analystName, want: kindAgent},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			f := fact("t", "k", "v")
+			f.LearnedBy, f.LearnedByHuman = c.name, c.human
+			m := buildExport(t, f).Memories[0]
+			if len(m.Provenance) != 1 || m.Provenance[0].Kind != c.want || m.Provenance[0].ID != c.name {
+				t.Errorf("provenance = %+v, want kind %s for %s", m.Provenance, c.want, c.name)
+			}
+		})
+	}
+}
+
 func TestUnknownAuthorLeavesProvenanceOut(t *testing.T) {
 	f := fact("t", "k", "v")
 	f.LearnedBy = ""

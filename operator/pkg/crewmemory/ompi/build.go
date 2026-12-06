@@ -162,15 +162,18 @@ const administrator = crewmemory.WriterAdministrator
 
 // provenanceOf names the writer by a pseudonymous id: an agent by its name within its crew, never a
 // person (the store keeps a person only as a keyed hash and exports none), and a hand edit by its role.
+// The kind is human only for a fact carrying the operator's writer-kind mark, never because of a name: an
+// agent called "administrator" is still an agent.
 // With no recorded writer the field is left out, so a receiver reads the author as unknown (section 3.1.5).
 func provenanceOf(f crewmemory.Fact) []Contributor {
 	if f.LearnedBy == "" {
 		return nil
 	}
-	if f.LearnedBy == administrator {
-		return []Contributor{{ID: administrator, Kind: "human", Contribution: "authored", At: formatTime(f.LearnedAt)}}
+	kind := "agent"
+	if f.LearnedByHuman {
+		kind = contributorHuman
 	}
-	return []Contributor{{ID: f.LearnedBy, Kind: "agent", Contribution: "authored", At: formatTime(f.LearnedAt)}}
+	return []Contributor{{ID: f.LearnedBy, Kind: kind, Contribution: "authored", At: formatTime(f.LearnedAt)}}
 }
 
 func manifestOf(scope crewscope.Scope, exp Export, opts Options) Manifest {

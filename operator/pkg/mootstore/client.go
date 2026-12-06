@@ -46,6 +46,24 @@ const maxAnswer = 1 << 20
 // ErrStore is returned for any answer that is not a success. The body is never echoed.
 var ErrStore = errors.New("the Moot store refused or could not answer")
 
+// ErrExists is returned by a write in mode add when the scope already holds a fact with the id (the
+// store answered 409). ErrNoFact is returned by a write in mode edit when it holds none (404). Both also
+// satisfy errors.Is(err, ErrStore).
+var (
+	ErrExists = fmt.Errorf("%w: the fact exists", ErrStore)
+	ErrNoFact = fmt.Errorf("%w: no such fact", ErrStore)
+)
+
+// Write modes: the condition a write puts on the id, checked and applied by the store in one atomic step.
+const (
+	// ModeAny creates the fact, or merges or replaces the one that is there.
+	ModeAny = ""
+	// ModeAdd creates the fact and fails with ErrExists when it is there.
+	ModeAdd = "add"
+	// ModeEdit changes the fact and fails with ErrNoFact when it is not there.
+	ModeEdit = "edit"
+)
+
 // Client calls the store of one Moot.
 type Client struct {
 	base      string
@@ -142,9 +160,10 @@ type WriteResult struct {
 }
 
 // Write adds or replaces one fact of the Moot's or a crew's scope, as an administrator's edit. The
-// store applies its data rule and may reject the fact: the receipt says so.
+// store applies its data rule and may reject the fact: the receipt says so. mode is ModeAny, ModeAdd or
+// ModeEdit; the store checks it and writes in one step, so of a concurrent add and edit only one wins.
 func (c *Client) Write(
-	ctx context.Context, kind, ref, id, text string, attributes map[string]string,
+	ctx context.Context, kind, ref, id, text string, attributes map[string]string, mode string,
 ) (WriteResult, error) {
 	body := map[string]any{
 		keyScope: scope{Scope: kind, Ref: ref},
@@ -152,6 +171,9 @@ func (c *Client) Write(
 			"id": id, "text": text, "attributes": attributes,
 			"source": map[string]string{"conversationId": AdminConversation},
 		},
+	}
+	if mode != ModeAny {
+		body["mode"] = mode
 	}
 	var out WriteResult
 	err := c.post(ctx, "/v1/memory/write", body, &out)
@@ -246,7 +268,18 @@ func (c *Client) post(ctx context.Context, path string, body, into any) error {
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode/100 != 2 {
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, maxAnswer))
-		return fmt.Errorf("%w: status %d", ErrStore, resp.StatusCode)
+		return statusError(resp.StatusCode)
 	}
 	return json.NewDecoder(io.LimitReader(resp.Body, maxAnswer)).Decode(into)
+}
+
+// statusError is the error for a status that is not a success: the two a write's mode answers are named.
+func statusError(code int) error {
+	switch code {
+	case http.StatusConflict:
+		return ErrExists
+	case http.StatusNotFound:
+		return ErrNoFact
+	}
+	return fmt.Errorf("%w: status %d", ErrStore, code)
 }
