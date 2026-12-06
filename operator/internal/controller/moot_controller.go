@@ -15,6 +15,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"strings"
 	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
@@ -101,6 +102,7 @@ type MootReconciler struct {
 // +kubebuilder:rbac:groups=kubemoot.ai,resources=crews,verbs=get;list;watch
 // +kubebuilder:rbac:groups=kubemoot.ai,resources=agents,verbs=get;list;watch
 // +kubebuilder:rbac:groups=core,resources=configmaps,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=core,resources=pods,verbs=get;list;watch
 
 // Reconcile brings a Moot's status up to date.
 func (r *MootReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
@@ -143,9 +145,28 @@ func (r *MootReconciler) takeNamespace(ctx context.Context, moot *kubemootv1alph
 		if err := r.syncNamespaceMetadata(ctx, moot); err != nil {
 			return false, err
 		}
+		// The door and the store pull their images at once: the namespace exists, so the registry
+		// pull secret is copied into it, with no Crew needed first.
+		if err := r.copyPullSecrets(ctx, moot.Status.Namespace); err != nil {
+			return false, err
+		}
 	}
 	moot.Status.ObservedGeneration = moot.Generation
 	return owned, r.patchStatus(ctx, moot, base)
+}
+
+// copyPullSecrets copies the install's registry pull secrets into the Moot's namespace. A copy that
+// failed is an error, so the reconcile is retried with backoff until the state holds: the secret is in the
+// namespace. A reconciler with no install settings (a status-only test) copies nothing.
+func (r *MootReconciler) copyPullSecrets(ctx context.Context, namespace string) error {
+	if !r.runsDoor() {
+		return nil
+	}
+	replicateImagePullSecrets(ctx, r.Client, r.ConfigCache, namespace)
+	if missing := uncopiedPullSecrets(ctx, r.Client, r.ConfigCache, namespace); len(missing) > 0 {
+		return fmt.Errorf("the pull secret %s could not be copied into namespace %s", strings.Join(missing, ", "), namespace)
+	}
+	return nil
 }
 
 // runsDoor reports whether the reconciler is wired with the install's door settings. Without
@@ -398,12 +419,15 @@ func (r *MootReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Watches(&kubemootv1alpha1.MCPServer{}, enqueueMootOfNamespaceObject(mgr.GetClient())).
 		Watches(&kubemootv1alpha1.MCPGateway{}, enqueueMootOfNamespaceObject(mgr.GetClient())).
 		Watches(&corev1.Namespace{}, r.enqueueMootsOfNamespace(mgr.GetClient())).
+		Watches(&corev1.Pod{}, enqueueMootOfNamespaceObject(mgr.GetClient()),
+			builder.WithPredicates(mootWorkloadPodChanged())).
 		Watches(&kubemootv1alpha1.Moot{}, enqueueMootsSharingAccounts(mgr.GetClient()),
 			builder.WithPredicates(predicate.GenerationChangedPredicate{}))
 	if r.ConfigCache != nil {
 		b = b.Watches(&kubemootv1alpha1.KubemootConfig{}, enqueueAllOnKubemootConfigChange(mgr.GetClient(), r.ConfigCache,
 			func() client.ObjectList { return &kubemootv1alpha1.MootList{} }, "moot")).
-			Watches(&corev1.Secret{}, enqueueMootsOnCA(mgr.GetClient()), builder.WithPredicates(caSecretPredicate(r.installCA())))
+			Watches(&corev1.Secret{}, enqueueMootsOnCA(mgr.GetClient()), builder.WithPredicates(caSecretPredicate(r.installCA()))).
+			Watches(&corev1.Secret{}, enqueueMootsOnPullSecret(mgr.GetClient(), r.ConfigCache), builder.WithPredicates(sourceSecretPredicate()))
 	}
 	if r.Bus != nil {
 		b = b.WatchesRawSource(source.Channel(r.Bus.Changed, mootOfNamespaceEvent(mgr.GetClient())))

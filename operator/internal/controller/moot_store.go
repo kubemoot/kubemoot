@@ -255,7 +255,8 @@ func (r *MootReconciler) reconcileStore(ctx context.Context, moot *kubemootv1alp
 		setMootCondition(moot, kubemootv1alpha1.MootConditionStore, metav1.ConditionFalse, reasonStoreSharedSA,
 			"A ServiceAccount is named by two crews, so only the first has memory: "+strings.Join(shared, ", "))
 	case !ready:
-		setMootCondition(moot, kubemootv1alpha1.MootConditionStore, metav1.ConditionFalse, reasonStoreStarting, "The store is starting.")
+		setMootCondition(moot, kubemootv1alpha1.MootConditionStore, metav1.ConditionFalse, reasonStoreStarting,
+			startingMessage(ctx, r.Client, "store", moot.Status.Namespace, storeLabels()))
 	default:
 		setMootCondition(moot, kubemootv1alpha1.MootConditionStore, metav1.ConditionTrue, reasonStoreReady, "The store serves the Moot's crews.")
 	}

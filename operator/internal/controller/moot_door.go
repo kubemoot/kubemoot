@@ -55,7 +55,8 @@ func (r *MootReconciler) reconcileDoor(ctx context.Context, moot *kubemootv1alph
 		moot.Status.DoorAddress = "https://" + gw + "/api/v1/namespaces/" + moot.Status.Namespace
 	}
 	if !ready {
-		setMootCondition(moot, kubemootv1alpha1.MootConditionReady, metav1.ConditionFalse, reasonDoorStarting, "The door is starting.")
+		setMootCondition(moot, kubemootv1alpha1.MootConditionReady, metav1.ConditionFalse, reasonDoorStarting,
+			startingMessage(ctx, r.Client, "door", moot.Status.Namespace, d.labels()))
 	} else {
 		setMootCondition(moot, kubemootv1alpha1.MootConditionReady, metav1.ConditionTrue, reasonDoorReady,
 			"The door serves the namespace's crews.")

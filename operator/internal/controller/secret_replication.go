@@ -27,6 +27,28 @@ func replicateSecret(ctx context.Context, c client.Client, secretName, targetNam
 	replicateSecretFrom(ctx, c, secretName, operatorNamespace(), targetNamespace)
 }
 
+// replicateImagePullSecrets copies the registry pull secrets KubemootConfig names into the namespace,
+// so a pod of the operator's making there can pull its image. A namespace gets them as soon as it
+// exists, whether or not a Crew is in it.
+func replicateImagePullSecrets(ctx context.Context, c client.Client, cache *ConfigCache, targetNamespace string) {
+	for _, ref := range cache.GetImagePullSecrets() {
+		replicateSecret(ctx, c, ref.Name, targetNamespace)
+	}
+}
+
+// uncopiedPullSecrets names the configured pull secrets whose source exists in the operator's namespace but
+// that are not in the namespace: a copy that failed and must be tried again. A secret whose source is
+// missing is not listed, since no retry makes it appear; its arrival is a watched event.
+func uncopiedPullSecrets(ctx context.Context, c client.Client, cache *ConfigCache, targetNamespace string) []string {
+	var names []string
+	for _, ref := range cache.GetImagePullSecrets() {
+		if secretExists(ctx, c, ref.Name, operatorNamespace()) && !secretExists(ctx, c, ref.Name, targetNamespace) {
+			names = append(names, ref.Name)
+		}
+	}
+	return names
+}
+
 // secretExists reports whether a Secret with the given name is present in the namespace.
 func secretExists(ctx context.Context, c client.Client, name, namespace string) bool {
 	return c.Get(ctx, types.NamespacedName{Name: name, Namespace: namespace}, &corev1.Secret{}) == nil
