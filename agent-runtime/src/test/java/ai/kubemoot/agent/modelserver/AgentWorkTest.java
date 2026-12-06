@@ -8,6 +8,20 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 class AgentWorkTest {
 
     @Test
+    void onlyGatheringAndCalculatingRestOnACall() {
+        assertEquals(true, AgentWork.restsOnCalls("gather"));
+        assertEquals(true, AgentWork.restsOnCalls("calculate"));
+        assertEquals(false, AgentWork.restsOnCalls("fact-check"));
+        assertEquals(false, AgentWork.restsOnCalls("answer"));
+        assertEquals(false, AgentWork.restsOnCalls("triage"));
+        assertEquals(false, AgentWork.restsOnCalls("review"), "the old word is read as fact-check by effective(), never passed here");
+        assertEquals(false, AgentWork.restsOnCalls("nonsense"));
+        assertEquals(false, AgentWork.restsOnCalls(""));
+        assertEquals(false, AgentWork.restsOnCalls("  "));
+        assertEquals(false, AgentWork.restsOnCalls(null));
+    }
+
+    @Test
     void theVocabularyIsTheFiveWordsAnAgentDeclares() {
         assertEquals(java.util.List.of("gather", "calculate", "fact-check", "answer", "triage"), AgentWork.WORDS);
     }

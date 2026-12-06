@@ -491,6 +491,16 @@ class ChatServiceCallFilesTest {
     }
 
     @Test
+    void noMarker_forAnswerWorkNullWorkOrAnUnknownWord() {
+        var ledger = ToolCallLedger.forLoop(store, THREAD, AGENT, java.util.OptionalLong.empty());
+        var result = new ChatService.ToolLoopResult("The answer.", "x", false, 1, 1, "s", "r");
+
+        assertEquals("", ChatService.noCallOf(result, ledger, AGENT, 8, AgentWork.ANSWER), "the coordinator's answer is no finding");
+        assertEquals("", ChatService.noCallOf(result, ledger, AGENT, 8, null));
+        assertEquals("", ChatService.noCallOf(result, ledger, AGENT, 8, "nonsense"));
+    }
+
+    @Test
     void aReviewerThatCalledNone_carriesNoMarker_whateverItsName() {
         var ledger = ToolCallLedger.forLoop(store, THREAD, AGENT, java.util.OptionalLong.empty());
         var review = new ChatService.ToolLoopResult("Verdict: agree. The ranking holds: ...", "x", false, 1, 1, "s", "r");

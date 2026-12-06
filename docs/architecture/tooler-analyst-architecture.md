@@ -116,6 +116,8 @@ what the model already knew, not on anything read or computed in this discussion
 The line is set only on an agent whose work is to gather or calculate. A reviewer's evidence is its working
 shown inline in the review message, so a reviewer that called no tool carries no such line. The runtime
 decides by the agent's declared work, which its role and phase imply, never by its name.
+The coordinator's answer (answer work) carries none either: it is the answer for the person, not a finding that
+the reviewers weigh.
 
 The coordinator reports why it convened the reviewers in the `reviewBasis` of the `review_ready` message
 (`domain`, `selected`, `primary`, `generalists`, `fallback-all` or `all`) and in its log.
