@@ -176,7 +176,7 @@ func TestANamespaceWithNoStoreHasNothingToEraseAndNothingHolds(t *testing.T) {
 
 func TestOnlyATrialWithItsOwnScopeTellsTheRunnerWhichTrial(t *testing.T) {
 	spec := func() *corev1.PodSpec {
-		return &corev1.PodSpec{Containers: []corev1.Container{{Name: componentFitnessRunner}, {Name: "sidecar"}}}
+		return &corev1.PodSpec{Containers: []corev1.Container{{Name: componentFitnessRunner}, {Name: sidecarName}}}
 	}
 	s := spec()
 	withTrial(s, trialCF)

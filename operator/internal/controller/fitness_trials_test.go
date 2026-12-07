@@ -64,8 +64,8 @@ func TestPurgesPerTrialMatrix(t *testing.T) {
 	}{
 		{"no fields set", nil, "", true},
 		{"explicit per trial", ptr.To(true), kubemootv1alpha1.FitnessTrialIsolationPerTrial, true},
-		{"per suite", nil, kubemootv1alpha1.FitnessTrialIsolationPerSuite, false},
-		{"purge off", ptr.To(false), kubemootv1alpha1.FitnessTrialIsolationPerTrial, false},
+		{caseSuite, nil, kubemootv1alpha1.FitnessTrialIsolationPerSuite, false},
+		{casePurgeOff, ptr.To(false), kubemootv1alpha1.FitnessTrialIsolationPerTrial, false},
 	}
 	for _, c := range cases {
 		suite := trialSuite(2)
@@ -111,13 +111,7 @@ func TestScheduleBatchPurgesBeforeEachTrialAndRunsOne(t *testing.T) {
 	if _, set := list.Items[0].Annotations[trialScopeAnnotation]; set || trialScopeOf(&list.Items[0]) != list.Items[0].Name {
 		t.Fatalf("a PerTrial trial runs in the scope named by its CrewFitness: %v", list.Items[0].Annotations)
 	}
-	// A trial in flight blocks the next one, and no purge happens meanwhile.
-	if err := r.scheduleBatch(context.Background(), suite, list.Items, 1); err != nil {
-		t.Fatalf("scheduleBatch: %v", err)
-	}
-	if len(p.prefixes) != 1 {
-		t.Errorf("must not purge while a trial is in flight, purges: %v", p.prefixes)
-	}
+	assertNoPurgeWhileInFlight(t, r, suite, p, list.Items)
 	// Next trial after the first finished: purge again.
 	done := list.Items
 	done[0].Status.Phase = kubemootv1alpha1.CrewFitnessPhasePassed
@@ -126,6 +120,18 @@ func TestScheduleBatchPurgesBeforeEachTrialAndRunsOne(t *testing.T) {
 	}
 	if len(p.prefixes) != 2 {
 		t.Errorf("second trial must follow a second purge, got %d", len(p.prefixes))
+	}
+}
+
+// assertNoPurgeWhileInFlight checks that a trial in flight blocks the next one and no purge happens meanwhile.
+func assertNoPurgeWhileInFlight(t *testing.T, r *CrewFitnessSuiteReconciler, suite *kubemootv1alpha1.CrewFitnessSuite, p *fakePurger, items []kubemootv1alpha1.CrewFitness) {
+	t.Helper()
+	before := len(p.prefixes)
+	if err := r.scheduleBatch(context.Background(), suite, items, 1); err != nil {
+		t.Fatalf("scheduleBatch: %v", err)
+	}
+	if len(p.prefixes) != before {
+		t.Errorf("must not purge while a trial is in flight, purges: %v", p.prefixes)
 	}
 }
 
@@ -175,10 +181,10 @@ func TestTrialsIndependentCondition(t *testing.T) {
 		reason string
 	}{
 		{"no fields set", func(*kubemootv1alpha1.CrewFitnessSuite) {}, &fakePurger{}, metav1.ConditionTrue, reasonPerTrialPurge},
-		{"per suite", func(s *kubemootv1alpha1.CrewFitnessSuite) {
+		{caseSuite, func(s *kubemootv1alpha1.CrewFitnessSuite) {
 			s.Spec.TrialIsolation = kubemootv1alpha1.FitnessTrialIsolationPerSuite
 		}, &fakePurger{}, metav1.ConditionFalse, reasonSharedMemory},
-		{"purge off", func(s *kubemootv1alpha1.CrewFitnessSuite) { s.Spec.PurgeMemory = ptr.To(false) },
+		{casePurgeOff, func(s *kubemootv1alpha1.CrewFitnessSuite) { s.Spec.PurgeMemory = ptr.To(false) },
 			&fakePurger{}, metav1.ConditionFalse, reasonPurgeDisabled},
 		{"no purger", func(*kubemootv1alpha1.CrewFitnessSuite) {}, nil, metav1.ConditionFalse, reasonNoMemoryStore},
 	}
@@ -325,8 +331,8 @@ func TestColdStartErasesOnlyTheSuitesSharedScope(t *testing.T) {
 		want  []string
 	}{
 		"per trial":        {nil, "", nil},
-		"per suite":        {nil, kubemootv1alpha1.FitnessTrialIsolationPerSuite, []string{testCrewName + "/" + testBaseline}},
-		"purge off":        {ptr.To(false), "", nil},
+		caseSuite:          {nil, kubemootv1alpha1.FitnessTrialIsolationPerSuite, []string{testCrewName + "/" + testBaseline}},
+		casePurgeOff:       {ptr.To(false), "", nil},
 		"purge off, suite": {ptr.To(false), kubemootv1alpha1.FitnessTrialIsolationPerSuite, nil},
 	} {
 		p := &fakePurger{}
@@ -388,3 +394,10 @@ func TestSuiteDeletionErasesTheSharedScopeAndAFailureHoldsIt(t *testing.T) {
 		t.Fatalf("PerTrial: %v, erased %v", err, q.prefixes)
 	}
 }
+
+// Names of the isolation cases the tests below share, and of a second container the Job template carries.
+const (
+	caseSuite    = "per suite"
+	casePurgeOff = "purge off"
+	sidecarName  = "sidecar"
+)

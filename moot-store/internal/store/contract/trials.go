@@ -33,7 +33,8 @@ func trialScopeIsItsOwn(t *testing.T, f Factory) {
 	// The same id in the crew and in a trial are two facts.
 	h.write(trialRef(pilot, "fit-1"), fact("live", "the trial's own fact with the crew fact's id", "tc1", ""))
 	h.wantIDs(h.recall(crewRef(pilot), "pilot crew registry slow", 10), "live")
-	if got := h.recall(crewRef(pilot), "pilot crew registry slow", 10); got[0].Fact.Text != "the pilot crew knows the registry is slow" {
+	got := h.recall(crewRef(pilot), "pilot crew registry slow", 10)
+	if got[0].Fact.Text != "the pilot crew knows the registry is slow" {
 		t.Fatalf("the crew's fact is unchanged: %+v", got[0].Fact)
 	}
 }
@@ -46,11 +47,13 @@ func trialScopeRefs(t *testing.T, f Factory) {
 		if _, err := h.s.Export(h.ctx, bad); !errors.Is(err, store.ErrInvalid) {
 			t.Fatalf("trial reference %q must be invalid: %v", ref, err)
 		}
-		if _, err := h.s.Write(h.ctx, bad, fact("x", "a note about the cluster", "c1", "")); !errors.Is(err, store.ErrInvalid) {
+		_, err := h.s.Write(h.ctx, bad, fact("x", "a note about the cluster", "c1", ""))
+		if !errors.Is(err, store.ErrInvalid) {
 			t.Fatalf("a write to trial reference %q must be invalid: %v", ref, err)
 		}
 	}
-	if _, err := h.s.EraseScope(h.ctx, store.ScopeRef{Scope: store.ScopeTrial, Ref: "fit-1"}); !errors.Is(err, store.ErrInvalid) {
+	ownerless := store.ScopeRef{Scope: store.ScopeTrial, Ref: "fit-1"}
+	if _, err := h.s.EraseScope(h.ctx, ownerless); !errors.Is(err, store.ErrInvalid) {
 		t.Fatalf("a trial with no owner cannot be erased: %v", err)
 	}
 }
@@ -81,7 +84,7 @@ func eraseScopeTrial(t *testing.T, f Factory) {
 	if rep, err := h.s.EraseConversation(h.ctx, "c1"); err != nil || rep.Facts != 1 {
 		t.Fatalf("only the crew's fact still links to c1: %+v %v", rep, err)
 	}
-	a := h.audit(store.AuditQuery{Action: "erase.scope"})
+	a := h.audit(store.AuditQuery{Action: auditEraseScope})
 	if len(a) != 2 || !equal(a[1].Objects, []string{"scope.trial." + store.TrialRef(pilot, "fit-1")}) {
 		t.Fatalf("scope erasure audit: %+v", a)
 	}
