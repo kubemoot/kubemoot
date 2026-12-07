@@ -8,6 +8,7 @@
     "message": { "type": "string", "description": "The question; must not be blank." },
     "conversationId": { "type": "string", "description": "The conversation to continue. Without it, the gateway starts a new one." },
     "timeZone": { "type": "string", "description": "The person's IANA time zone, such as America/Los_Angeles. The crew states today's date in it, and tools that need it read it instead of the server's clock. Optional; a name that is not in the IANA time zone database is dropped, not rejected, and the crew uses its default zone." },
-    "localDateTime": { "type": "string", "description": "The person's local date and time when they asked, ISO 8601 without an offset, such as 2026-10-24T09:15:00. Optional; an unreadable value is ignored." }
+    "localDateTime": { "type": "string", "description": "The person's local date and time when they asked, ISO 8601 without an offset, such as 2026-10-24T09:15:00. Optional; an unreadable value is ignored." },
+    "trial": { "type": "string", "description": "The fitness trial this question belongs to: the CrewFitness name. Only the crew's fitness runner may set it, and the gateway reads it only from a request that carries the runner's verified identity; any other caller's is ignored. The crew's agents then read and write memory in the trial's scope in place of the crew's. Optional." }
   }
 }

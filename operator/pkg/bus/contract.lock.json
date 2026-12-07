@@ -2185,6 +2185,9 @@
     "post-discussion-request.json#/timeZone": {
       "type": "string"
     },
+    "post-discussion-request.json#/trial": {
+      "type": "string"
+    },
     "post-discussion-response.json#": {
       "type": "object"
     },
@@ -2219,6 +2222,9 @@
         "subscriber"
       ],
       "required": true
+    },
+    "principal.json#/trial": {
+      "type": "string"
     },
     "scheduled-record.json#": {
       "type": "object"

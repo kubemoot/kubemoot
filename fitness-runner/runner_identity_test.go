@@ -18,10 +18,12 @@ package main
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -153,5 +155,35 @@ func TestRunFitnessTestDoesNotCallAServerErrorARefusal(t *testing.T) {
 	ft := fitnessscript.FitnessTest{Constants: map[string]string{constQuestion: "q"}}
 	if out := RunFitnessTest(context.Background(), ft, srv.URL, 3*time.Second); out.Refusal != "" {
 		t.Errorf("Refusal = %q for a 500, want none (it is retried)", out.Refusal)
+	}
+}
+
+func TestRunnerTagsEachQuestionWithItsTrial(t *testing.T) {
+	var bodies []string
+	var mu sync.Mutex
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			raw, _ := io.ReadAll(r.Body)
+			mu.Lock()
+			bodies = append(bodies, string(raw))
+			mu.Unlock()
+			_, _ = w.Write([]byte(`{"conversationId":"c1"}`))
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = w.Write([]byte("data: {\"type\":\"synthesis\",\"content\":\"a\"}\ndata: {\"type\":\"done\"}\n"))
+	}))
+	t.Cleanup(srv.Close)
+	ft := fitnessscript.FitnessTest{Constants: map[string]string{constQuestion: "q"}}
+
+	t.Setenv(envTrial, "nightly-1-0")
+	RunFitnessTest(context.Background(), ft, srv.URL, 10*time.Second)
+	t.Setenv(envTrial, "")
+	RunFitnessTest(context.Background(), ft, srv.URL, 10*time.Second)
+
+	mu.Lock()
+	defer mu.Unlock()
+	if len(bodies) != 2 || !strings.Contains(bodies[0], `"trial":"nightly-1-0"`) || strings.Contains(bodies[1], "trial") {
+		t.Fatalf("the question carries its trial when the operator named one, and none otherwise: %v", bodies)
 	}
 }

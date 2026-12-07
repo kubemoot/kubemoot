@@ -68,7 +68,7 @@ const (
 )
 
 // MootStoreKVKinds are the kinds of the store's namespace-wide buckets.
-var MootStoreKVKinds = []string{"conv", "mfact", "pfact", "index", "meta", "guard"}
+var MootStoreKVKinds = []string{"conv", "mfact", "pfact", "tfact", "index", "meta", "guard"}
 
 // MootStoreName is the name of a store asset of the given kind, for a crew when one is given.
 func MootStoreName(prefix, kind string, crew ...string) string {

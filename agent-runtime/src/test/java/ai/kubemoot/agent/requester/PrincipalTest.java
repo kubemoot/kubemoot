@@ -111,4 +111,22 @@ class PrincipalTest {
             assertEquals("abc", principal.id());
         }
     }
+
+    @Test
+    void theFitnessTrialIsReadAndForwardedAndAMalformedOneIsDropped() throws IOException {
+        var principal = Principal.fromJson(json("{\"kind\":\"kubernetes\",\"id\":\"abc\",\"trial\":\"nightly-1-0\"}"))
+                .orElseThrow();
+        assertEquals("nightly-1-0", principal.trial());
+        assertEquals("nightly-1-0", principal.toBusMetadata().get("trial"));
+        assertEquals(principal, Principal.fromJson(MAPPER.valueToTree(principal.toBusMetadata())).orElseThrow());
+        for (String bad : new String[] {"\"Not A Name\"", "\"-a\"", "\"a-\"", "\"\"", "7", "null", "\"a/b\"",
+            "\"" + "a".repeat(254) + "\""}) {
+            var dropped = Principal.fromJson(json("{\"kind\":\"kubernetes\",\"id\":\"abc\",\"trial\":" + bad + "}"))
+                    .orElseThrow();
+            assertNull(dropped.trial(), bad);
+            assertFalse(dropped.toBusMetadata().containsKey("trial"));
+            assertEquals("abc", dropped.id());
+        }
+        assertNull(Principal.fromJson(json("{\"kind\":\"kubernetes\",\"id\":\"abc\"}")).orElseThrow().trial());
+    }
 }

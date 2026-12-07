@@ -24,7 +24,9 @@ import java.util.List;
  * fact lives, how many a scope holds, which are least recently used, what a credential looks like,
  * and who may be named as a source. This class only maps the turn onto the store's API: a crew's
  * facts in the crew scope, a person's in the person scope, both keyed by the topic and key the
- * agent wrote.
+ * agent wrote. A turn of a fitness trial reads and writes the trial's scope in place of the crew's
+ * (the trial is on the turn's principal, which the gateway sets only for the fitness runner), and
+ * touches no other scope differently.
  *
  * <p>Touch-on-read, the cap, the time to live and the same-key supersede are the store's own, and
  * a fact is linked to the keyed hash of the verified person who produced it when, and only
@@ -43,6 +45,7 @@ public class StoreCrewMemory implements CrewMemory {
     private static final String SCOPE_MOOT = "moot";
     private static final String SCOPE_CREW = "crew";
     private static final String SCOPE_PERSON = "person";
+    private static final String SCOPE_TRIAL = "trial";
     private static final String ATTR_TOPIC = "topic";
     private static final String ATTR_KEY = "key";
     private static final String ATTR_LEARNED_BY = "learnedBy";
@@ -90,7 +93,7 @@ public class StoreCrewMemory implements CrewMemory {
             return "";
         }
         String personId = personIdOf(principal);
-        List<String> crewLines = recall(SCOPE_CREW, crew, query, null);
+        List<String> crewLines = recall(crewScope(principal), crewRef(principal), query, null);
         List<String> personLines = personId == null ? List.of()
                 : recall(SCOPE_PERSON, personId, query, principal.assertion());
         List<String> mootLines = recall(SCOPE_MOOT, null, query, null);
@@ -227,7 +230,7 @@ public class StoreCrewMemory implements CrewMemory {
         if (d.person()) {
             scope(body.putObject("scope"), SCOPE_PERSON, owner);
         } else {
-            scope(body.putObject("scope"), SCOPE_CREW, crew);
+            scope(body.putObject("scope"), crewScope(asker), crewRef(asker));
         }
         fact(body.putObject("fact"), d, learnedBy, thread, owner);
         return stored(body, d, owner == null ? null : asker.assertion());
@@ -244,6 +247,21 @@ public class StoreCrewMemory implements CrewMemory {
         ObjectNode source = fact.putObject("source");
         putIfPresent(source, "conversationId", thread);
         putIfPresent(source, "principal", principal);
+    }
+
+    /** The scope a turn's crew facts live in: the trial's for a fitness trial, the crew's for every other turn. */
+    private static String crewScope(Principal principal) {
+        return trialOf(principal) == null ? SCOPE_CREW : SCOPE_TRIAL;
+    }
+
+    private String crewRef(Principal principal) {
+        String trial = trialOf(principal);
+        return trial == null ? crew : trial;
+    }
+
+    private static String trialOf(Principal principal) {
+        return principal == null || principal.trial() == null || principal.trial().isBlank() ? null
+                : principal.trial();
     }
 
     private static void putIfPresent(ObjectNode node, String field, String value) {
