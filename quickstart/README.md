@@ -119,14 +119,26 @@ namespaces the quickstart made. A kind cluster the quickstart created is deleted
 
 - It never deletes a cluster or context the quickstart did not create, and it leaves alone a
   namespace or a Helm release that existed before the install.
+- It acts only on the cluster it installed into. The install records a fingerprint (the
+  `kube-system` namespace UID and the API server URL); `uninstall.sh` and `--rerun` stop, naming the
+  recorded and the live values, when a context name now points at another cluster.
+- It reads a record only when every line is something the quickstart creates (its five namespaces,
+  its three releases, the Moot `hello`, its CRD groups); any other value rejects the whole file and
+  nothing is changed.
+- It asks before it runs a plan; `--yes` answers for you, except in the two cases below.
+- A kind cluster is deleted only when its context is `kind-NAME` for the recorded name and the
+  fingerprint matches. The plan warns that this removes everything in the cluster, including
+  workloads you added since. If the context is gone from your kubeconfig, `kind get clusters` must
+  still list the cluster, and you are asked to confirm even with `--yes`.
 - Another Moot in the cluster would be destroyed with the CRDs, so the script stops and names it;
   `--include-others` deletes those too.
-- `--plan` prints the steps and stops. `--yes` skips the question. `--keep-cluster` empties a
-  quickstart-made kind cluster without deleting it. `--context NAME` picks the install when
-  several are recorded.
-- With no record (the file was deleted), name the context: `uninstall.sh --context NAME`. It finds
-  the quickstart's releases, namespaces and Moot there, shows them, and asks before deleting
-  anything. It never removes the cluster in this case.
+- `--plan` prints the steps and stops. `--keep-cluster` empties a quickstart-made kind cluster
+  without deleting it. `--context NAME` picks the install when several are recorded.
+- With no record (the file was deleted), name the context: `uninstall.sh --context NAME`. The install
+  labels everything it creates (namespaces, the Helm release Secrets, the Moot, the crew) with
+  `kubemoot.ai/created-by=quickstart`, and with no record the script considers only objects that
+  carry it: a namespace or release of the same name that is yours is left alone. It never deletes
+  CRDs or the cluster in that case, and it always asks, even with `--yes`.
 
 ## Troubleshooting
 

@@ -128,6 +128,7 @@ else
 fi
 # The record comes before the first change, so an install that stops half way can still be removed.
 STATE_FILE="$(qs_state_file "$TARGET_CONTEXT")"
+if [ -e "$STATE_FILE" ]; then qs_state_validate "$STATE_FILE"; fi
 qs_state_set_once "$STATE_FILE" context "$TARGET_CONTEXT"
 if [ "$TARGET_MODE" = new ]; then
   qs_state_set_once "$STATE_FILE" cluster_created true
@@ -137,6 +138,7 @@ else
   qs_state_set_once "$STATE_FILE" cluster_created false
 fi
 qs_pin_context "$TARGET_CONTEXT"
+qs_record_fingerprint "$STATE_FILE"
 for ns in kubemoot nats ollama cnpg-system "$CREW_NS"; do qs_track_namespace "$ns"; done
 qs_state_add "$STATE_FILE" moot "$CREW_NS"
 qs_state_add "$STATE_FILE" crd_group kubemoot.ai
@@ -169,6 +171,8 @@ sys.stdout.write(secret)
 nats_chart="$("$HERE/fetch-chart.sh" nats https://nats-io.github.io/k8s/helm/charts/ nats "$nats_chart_dir")"
 helm upgrade --install nats "$nats_chart" --namespace nats --create-namespace \
   --values "$HERE/nats-values.yaml" --values "$trust_values" --wait --timeout 10m
+qs_mark_namespaces
+qs_mark_release nats nats
 
 step "2/6 Ollama on CPU, and the CloudNativePG operator for the vector store"
 kubectl apply -f "$HERE/ollama.yaml"
@@ -178,6 +182,8 @@ kubectl apply -f "$HERE/ollama.yaml"
 helm upgrade --install cnpg cloudnative-pg --repo https://cloudnative-pg.github.io/charts --version "$CNPG_CHART_VERSION" \
   --namespace cnpg-system --create-namespace --wait --timeout 10m
 kubectl rollout status deployment/ollama -n ollama --timeout="${READY_TIMEOUT}s"
+qs_mark_namespaces
+qs_mark_release cnpg cnpg-system
 
 step "3/6 Kubemoot operator ($KUBEMOOT_CHART), its ModelServer and catalog model"
 # A checkout carries the dashboard as a local subchart that must be built into charts/.
@@ -201,6 +207,7 @@ fi
 crd_args=("$KUBEMOOT_CHART"); [ -n "$KUBEMOOT_CHART_VERSION" ] && crd_args+=(--version "$KUBEMOOT_CHART_VERSION")
 helm show crds "${crd_args[@]}" | kubectl apply --server-side --force-conflicts -f -
 helm upgrade --install kubemoot-operator "$KUBEMOOT_CHART" "${chart_args[@]}"
+qs_mark_release kubemoot-operator kubemoot
 
 step "4/6 The vector store, ModelServer ollama-local and its catalog model"
 wait_for "the vector store (CloudNativePG Cluster kubemoot-vectors)" "$READY_TIMEOUT" \
@@ -214,10 +221,13 @@ wait_for "catalog model" "$READY_TIMEOUT" \
 step "5/6 The hello Moot, which owns namespace $CREW_NS, and its crew"
 # The Moot is cluster scoped and makes its own namespace (pattern *: the namespace is the Moot's name).
 kubectl apply -f "$HERE/crew/moot.yaml"
+qs_mark moot "$CREW_NS"
 wait_for "namespace $CREW_NS of Moot $CREW_NS" "$READY_TIMEOUT" \
   bash -c "[ \"\$(kubectl get moot $CREW_NS -o jsonpath='{.status.namespace}')\" = $CREW_NS ] && echo true"
+qs_mark_namespaces
 # The crew ships no Models; its agents are scheduled from the catalog.
 kubectl apply -n "$CREW_NS" -f "$HERE/crew/promptmodules.yaml" -f "$HERE/crew/agents.yaml" -f "$HERE/crew/crew.yaml"
+qs_mark crew "$CREW" -n "$CREW_NS"
 wait_for "Crew $CREW" "$READY_TIMEOUT" \
   kubectl get crew "$CREW" -n "$CREW_NS" -o jsonpath='{.status.ready}'
 kubectl rollout status deployment -n "$CREW_NS" -l kubemoot.ai/crew="$CREW" --timeout="${READY_TIMEOUT}s"

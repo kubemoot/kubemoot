@@ -132,8 +132,13 @@ The install records what it created, and the uninstall removes exactly that: the
 its namespace (it waits for the operator's finalizers to finish, not for a timer), the Helm
 releases, the CRDs, the namespaces the quickstart made, and the kind cluster only when the
 quickstart created it. It never deletes a cluster or context you brought, or anything that existed
-before the install. `--plan` shows the steps without running them. If the record is gone, name the
-context with `--context NAME`; the script lists what it finds and asks before deleting anything.
+before the install. It acts only on the cluster it installed into (the record holds the
+`kube-system` namespace UID and the API server URL, and a mismatch stops it), and it reads a record
+only when every line is something the quickstart creates. `--plan` shows the steps without running
+them. If the record is gone, name the context with `--context NAME`: the install labels what it
+creates with `kubemoot.ai/created-by=quickstart`, and the script considers only objects carrying that
+label, never CRDs or the cluster, and asks before deleting anything (`--yes` does not skip that
+question). A kind cluster whose context has left your kubeconfig is deleted only after you confirm.
 
 ## Next
 
