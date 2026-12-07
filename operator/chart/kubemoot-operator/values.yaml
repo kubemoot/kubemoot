@@ -705,18 +705,15 @@ liaison:
       ephemeral-storage: 16Mi
 
 # Placement service: the one writer that decides where each model call runs and owns
-# tickets. Off by default. Replicas elect a leader through NATS; only the leader is
-# Ready (standbys are Running, not Ready, by design). No Kubernetes API access.
+# tickets. Every install runs it and every agent places each call through it: there is no
+# value that turns it off. Replicas elect a leader through NATS; only the leader is Ready
+# (standbys are Running, not Ready, by design). No Kubernetes API access.
 placementService:
-  enabled: false
-  # Turns agents onto the service: the KubemootConfig carries
-  # defaults.scheduler.placementService. Off, agents place in-process.
-  agentsUse: false
-  # Base URL agents and Moot Mesh sidecars call; empty means the in-cluster Service
-  # on port 8080 when the service is enabled, else each sidecar uses the model server
-  # its Agent was bound to.
+  # Base URL agents and Moot Mesh sidecars call; empty means the in-cluster Service on port 8080.
   url: ""
-  replicaCount: 2
+  # One replica is enough to place; two give a standby that takes over within the lease
+  # when the leader's node is lost.
+  replicaCount: 1
   image: placement-service:0.0.0
   # Also the TTL of the kubemoot_placement_leader bucket, which the operator creates in the
   # KUBEMOOT account and brings to this value.

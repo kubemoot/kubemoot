@@ -55,7 +55,7 @@ const harnessTmpDir = "/tmp"
 // HarnessNameGoose is the harness name whose image Kubemoot builds (harness-goose).
 const HarnessNameGoose = "goose"
 
-// placementServiceURL returns the realm's placement service URL, empty when agents place in-process.
+// placementServiceURL returns the realm's placement service URL, empty only before the realm's KubemootConfig has been read.
 func (r *AgentReconciler) placementServiceURL() string {
 	if vars := r.placementServiceEnvVars(); len(vars) > 0 {
 		return vars[0].Value

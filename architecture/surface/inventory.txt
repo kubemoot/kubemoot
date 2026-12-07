@@ -499,8 +499,6 @@ chart-value	kubemoot-operator	notifications.receiverMock.resources.requests.cpu
 chart-value	kubemoot-operator	notifications.receiverMock.resources.requests.memory
 chart-value	kubemoot-operator	placementService
 chart-value	kubemoot-operator	placementService.affinity
-chart-value	kubemoot-operator	placementService.agentsUse
-chart-value	kubemoot-operator	placementService.enabled
 chart-value	kubemoot-operator	placementService.image
 chart-value	kubemoot-operator	placementService.leaseSeconds
 chart-value	kubemoot-operator	placementService.nodeSelector

@@ -56,8 +56,8 @@ func (r *AgentReconciler) attachAgentDestinations(ctx context.Context, agent *ku
 // crew's tool gateway, every model server it may be placed on, its RAG query services (and, for a coordinator, the resume query service), the
 // placement service, and the telemetry collector. The query and placement services are read
 // from their Services, so the rule carries the pods and port the Service really routes to.
-// The placement service is optional: with no Service behind the configured URL there is
-// nothing to allow, and the second result says so.
+// With no Service behind the configured URL there is nothing to allow, and the second
+// result says so.
 func (r *AgentReconciler) agentEgressDefaults(ctx context.Context, agent *kubemootv1alpha1.Agent, mulling, triage *modelPick) ([]netpol.Dest, []string, error) {
 	urls := []string{agentNATSURL()}
 	if r.ConfigCache != nil {
@@ -98,7 +98,7 @@ func (r *AgentReconciler) agentEgressDefaults(ctx context.Context, agent *kubemo
 
 // placementDests are the destinations of the placement service, taken from the Service
 // behind the realm's URL. With no Service there is nothing to allow and the second result
-// says so; with no URL the realm places in-process and both results are empty.
+// says so; with no URL (the KubemootConfig not read yet) both results are empty.
 func (r *AgentReconciler) placementDests(ctx context.Context, namespace string) ([]netpol.Dest, []string, error) {
 	url := r.placementServiceURL()
 	if url == "" {

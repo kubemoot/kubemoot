@@ -20,26 +20,26 @@ Kubemoot is an LLM orchestrator. Like `kube-scheduler` matches Pods to Nodes bas
 
 ## JIT Per-Call Server Selection
 
-Operator-side scheduling (above) resolves each agent's candidate models and servers. The final choice of which server serves a given inference call is made by the agent runtime at the moment the call is issued, against fresh shared state. There are no tiers: warm reuse, cold load, and eviction are regions that fall out of a single weighted cost, so the same logic scales from one accelerator to many.
+Operator-side scheduling (above) resolves each agent's candidate models and servers. The final choice of which server serves a given inference call is made by the **placement service** at the moment the call is issued, against fresh shared state. Every install runs the service and every agent asks it where each call runs (`KUBEMOOT_PLACEMENT_SERVICE_URL`); there is no install without it, and no placement inside an agent's own process. The call's signal then carries `metadata.server`, which is how a run shows the scheduler placed it. There are no tiers: warm reuse, cold load, and eviction are regions that fall out of a single weighted cost, so the same logic scales from one accelerator to many.
 
 ### The kube-scheduler analogy
 
 `kube-scheduler` does not pre-assign Pods to Nodes at YAML-write time. At the moment a Pod becomes Pending, the scheduler reads fresh Node state (capacity, conditions, taints), applies a hard feasibility filter, scores the survivors with weighted plugins, and binds the best. Across many Pods the distribution is emergent: no central planner moves Pods around, each placement is locally optimal given the state at that instant, and the aggregate is healthy bin-packing.
 
-Kubemoot's server selection works the same way. Each inference call is the equivalent "Pod becoming Pending" moment, the agent runtime's [`ServerSelector`](#serverselector-agent-side) is the equivalent scheduler, and NATS KV server state is the equivalent of the Node status `kube-scheduler` reads. The decision is one feasibility filter followed by a weighted cost, computed per call. The principle: decide which accelerator serves a call at the exact point the call is needed, with fresh state, not at a previous time.
+Kubemoot's server selection works the same way. Each inference call is the equivalent "Pod becoming Pending" moment, the placement service's [`ServerSelector`](#serverselector) is the equivalent scheduler, and NATS KV server state is the equivalent of the Node status `kube-scheduler` reads. The decision is one feasibility filter followed by a weighted cost, computed per call. The principle: decide which accelerator serves a call at the exact point the call is needed, with fresh state, not at a previous time.
 
 ### What the operator publishes
 
 The operator's job is to publish state and candidates, not to pick the call's server:
 
-- The **`ModelServer` reconciler** probes each server (Ollama `/api/ps`, DCGM) and publishes per-server `{engine, totalVramMiB, loadedModelFootprints, ready, lastProbedAt}` to NATS KV bucket `kubemoot_server_state`. `engine` is the server's `spec.type`; when it is absent the agent treats the server as Ollama. The agent runtime reads this on every inference call.
+- The **`ModelServer` reconciler** probes each server (Ollama `/api/ps`, DCGM) and publishes per-server `{engine, totalVramMiB, loadedModelFootprints, ready, lastProbedAt}` to NATS KV bucket `kubemoot_server_state`. `engine` is the server's `spec.type`; when it is absent the server is treated as Ollama. The placement service reads this on every inference call.
 - The **Agent reconciler** computes the candidate `(Model, ModelServer)` matches via the filter and score machinery described above, binds the best as the agent's preferred model (`KUBEMOOT_MODEL_MODEL`), and publishes each phase's ranked candidate models as `KUBEMOOT_MODEL_CANDIDATES_MULLING` and `KUBEMOOT_MODEL_CANDIDATES_TRIAGE`. The per-call model and server are chosen at the inference boundary (see [Candidate models per call](#candidate-models-per-call)).
 
-The agent runtime contains two classes for this:
+The placement service holds the classes for this, shared with the agent runtime through `placement-core`:
 
-#### ServerSelector (agent-side)
+#### ServerSelector
 
-`agent-runtime/src/main/java/ai/kubemoot/agent/modelserver/ServerSelector.java`
+`placement-core/src/main/java/ai/kubemoot/agent/modelserver/ServerSelector.java`
 
 On every call, `ServerSelector.pickAndClaim(modelName, occupancy)` reads all candidate states from the `kubemoot_server_state` KV bucket (a 200ms in-memory cache absorbs Tooler fan-out bursts), then runs the feasibility filter and weighted cost below and claims a VRAM ticket against the winner. `pickAndClaimWarm` does the same restricted to servers where the model is already warm (resident or loading) with a free slot, which is how the runtime tries a candidate model without loading it. Both return empty when no server has room; the mulling path then waits for capacity (see [Waiting for accelerator capacity](#waiting-for-accelerator-capacity)). When NATS has no server state at all, the runtime probes the servers directly and falls back to its static endpoint only when no prober is available.
 
@@ -546,7 +546,7 @@ and fill a table, and each packet is forwarded by a table lookup.
 
 | Who | When it runs | Uses a model? | What it produces | Today |
 |---|---|---|---|---|
-| Placement code in each agent runtime | Every inference call, in microseconds | No | A pick: server and model | Runs: `learned` (predicted completion time) by default, or `algorithm` or `shadow` per crew |
+| Placement service (placement code) | Every inference call, in microseconds | No | A pick: server and model, with a ticket | Runs: `learned` (predicted completion time) by default, or `algorithm` or `shadow` per crew |
 | Calibration recipe (`accelerator-mcp`) | A new server, a reset, an engine change, newly bound models | No | `status.calibration`: what each model costs on each server | Runs, started by the operator |
 | Drift check (operator) | Every server reconcile, once calibrated | No | `status.calibrationDrift`: models whose crew calls drifted from their calibration | Runs |
 | Model server calibrator (scheduling crew) | When the operator reports a drift | Yes | A decision: recalibrate the drifted models now, or wait, with the evidence | Runs |

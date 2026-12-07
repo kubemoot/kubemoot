@@ -310,10 +310,24 @@ func (r *CrewReconciler) updateStatus(ctx context.Context, crew *kubemootv1alpha
 // updateAssessedStatus writes the status the agents' assessment calls for: the Ready
 // condition and, once the agents are assessed, the CapacityAvailable condition.
 func (r *CrewReconciler) updateAssessedStatus(ctx context.Context, crew *kubemootv1alpha1.Crew, a crewAssessment) (ctrl.Result, error) {
-	if a.capacity != nil {
-		setCrewCapacity(crew, *a.capacity)
+	if capacity := r.withScheduler(a.capacity); capacity != nil {
+		setCrewCapacity(crew, *capacity)
 	}
 	return r.updateStatus(ctx, crew, a.phase, a.ready, a.message)
+}
+
+// withScheduler lets a missing scheduler override the capacity the agents' phases say: with no
+// placement service no model call is placed, whatever the agents' phases are. The crew stays
+// Ready, because the component that observes the fault reports it once, on the KubemootConfig.
+// The override also applies when the agents have said nothing about capacity: the scheduler's
+// absence is a fact about the install, not about the agents.
+func (r *CrewReconciler) withScheduler(capacity *crewCapacity) *crewCapacity {
+	message, down := r.ConfigCache.schedulerUnavailableMessage()
+	if !down {
+		return capacity
+	}
+	return &crewCapacity{metav1.ConditionFalse, reasonSchedulerUnavailable,
+		"Kubemoot's scheduler is not available: " + message}
 }
 
 // setCrewCapacity records the CapacityAvailable condition, which reports whether a model in

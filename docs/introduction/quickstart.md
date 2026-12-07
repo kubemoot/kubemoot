@@ -60,10 +60,10 @@ soon as the cluster is actually ready, not on a guessed clock.
 |---|---|---|
 | 1 | NATS with JetStream | Every discussion is carried over NATS; the operator bootstraps its streams. |
 | 2 | Ollama on CPU, and the CloudNativePG operator | The model server of the trial: familiar, and it runs anywhere, with no accelerator. CloudNativePG runs the vector store (PostgreSQL with pgvector) the operator chart creates in step 3; a crew that uses RAG needs one. |
-| 3 | The operator Helm chart, minimal profile, with the dashboard on, a `ModelServer` for that Ollama, and one model (`qwen2.5:1.5b`) in the cluster's model catalog | The dashboard has no login, so it gets no route; the script prints the `kubectl port-forward` command that opens it. Admission webhooks, Grafana dashboards, the internal MCP servers, the NATS MCP server, and the verify runner are off. The `ModelServer` is the endpoint the scheduler binds agents to at inference time. |
+| 3 | The operator Helm chart, minimal profile, which always runs the placement service (one replica here), with the dashboard on, a `ModelServer` for that Ollama, and one model (`qwen2.5:1.5b`) in the cluster's model catalog | The dashboard has no login, so it gets no route; the script prints the `kubectl port-forward` command that opens it. Admission webhooks, Grafana dashboards, the internal MCP servers, the NATS MCP server, and the verify runner are off. The `ModelServer` is the endpoint the scheduler binds agents to at inference time. |
 | 4 | The operator marks the `ModelServer` ready and downloads the model onto it | The model is a catalog entry, not part of the crew: the script waits for the download to finish. |
 | 5 | The `hello` crew: a coordinator plus one Tooler, with no Models of its own | The smallest crew that actually deliberates; its prompts are ADL rules you can `kubectl apply` and change. |
-| 6 | One question through the crew's discussion gateway | The answer comes back as the discussion's synthesis, streamed over Server-Sent Events. |
+| 6 | One question through the crew's discussion gateway | The answer comes back as the discussion's synthesis, streamed over Server-Sent Events. The script then prints the server each model call was placed on and why, and fails when a call has no server or its pick reason says "static": the scheduler placed the answer, or the quickstart did not pass. |
 
 ## The CPU trial profile
 
@@ -81,7 +81,8 @@ Kubemoot's speed and a crew's size by the right yardstick:
 ## What just happened
 
 You did three things, all declaratively: installed an operator, applied a crew, and
-asked it a question. Under the hood the coordinator selected the one Tooler that fits
+asked it a question. Under the hood the placement service chose the server and model for every
+call (the script prints each choice), the coordinator selected the one Tooler that fits
 the question, the Tooler answered from its own knowledge, and the answer was **settled by the crew**
 rather than asserted by one model - see
 [consensus signal](../../concepts/signals-and-protocol/) for what that means. This is

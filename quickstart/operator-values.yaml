@@ -21,6 +21,8 @@ grafana:
     enabled: false
 verify:
   enabled: false
+placementService:
+  replicaCount: 1         # the scheduler every install runs; one replica is the leader, there is no standby to wait for
 schedulingCrew:
   enabled: false          # the quickstart does not measure its one CPU server
 acceleratorMcp:

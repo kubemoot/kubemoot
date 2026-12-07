@@ -240,11 +240,13 @@ tmp_mount="$(yq -N 'select(.kind == "Deployment") | .spec.template.spec.containe
 dash_chart="$here/../../dashboard/charts/kubemoot-dashboard"
 observer="$(render kubemoot-operator --set dashboard.enabled=true)"
 dash_dep() { yq -N 'select(.kind == "Deployment" and .metadata.name == "kubemoot-operator-dashboard")' <<<"$observer"; }
-[ "$(env_of "$observer" NATS_CREDS_FILE)" = /etc/kubemoot/nats-conn/auth/nats.creds ] || fail "the dashboard has no creds file by default"
-[ "$(env_of "$observer" NATS_INBOX_PREFIX)" = _INBOX.cluster.observer ] || fail "the dashboard's reply prefix is not the observer's"
+# The operator chart renders other Deployments (the placement service dials NATS too), so read the dashboard's own.
+dash_env() { dash_dep | yq -N ".spec.template.spec.containers[0].env[] | select(.name == \"$1\") | .value"; }
+[ "$(dash_env NATS_CREDS_FILE)" = /etc/kubemoot/nats-conn/auth/nats.creds ] || fail "the dashboard has no creds file by default"
+[ "$(dash_env NATS_INBOX_PREFIX)" = _INBOX.cluster.observer ] || fail "the dashboard's reply prefix is not the observer's"
 [ "$(dash_dep | yq -N '.spec.template.spec.volumes[] | select(.name == "nats-conn-auth") | .secret.secretName')" = nats.k.observer ] || fail "the dashboard does not mount the nats.k.observer Secret"
 [ "$(dash_dep | yq -N '.spec.template.spec.volumes[] | select(.name == "nats-conn-auth") | .secret.items[0].key')" = nats.creds ] || fail "the dashboard does not read the key nats.creds"
-[ "$(env_of "$observer" KUBEMOOT_DASHBOARD_CREW_NAMESPACE_DISCOVERY)" = true ] || fail "the operator chart does not let the dashboard find the namespaces that hold crews"
+[ "$(dash_env KUBEMOOT_DASHBOARD_CREW_NAMESPACE_DISCOVERY)" = true ] || fail "the operator chart does not let the dashboard find the namespaces that hold crews"
 for name in NATS_USER NATS_PASSWORD NATS_TOKEN; do
   [ -z "$(dash_dep | yq -N ".spec.template.spec.containers[0].env[] | select(.name == \"$name\") | .name")" ] || fail "the dashboard sets $name next to its creds file"
 done

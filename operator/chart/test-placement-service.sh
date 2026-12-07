@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Render tests for the placement service: nothing by default; a ServiceAccount, a
-# two-replica Deployment, a Service and a PodDisruptionBudget when enabled; no API
-# token and no RBAC; agents are pointed at it only when placementService.agentsUse.
+# Render tests for the placement service: every install renders it (a ServiceAccount, a
+# one-replica Deployment, a Service and a PodDisruptionBudget), with no API token and no RBAC,
+# and every agent is pointed at it. No value turns either off: a values file from before the
+# switches were removed (placementService.enabled, placementService.agentsUse) changes nothing.
 # Needs helm and yq. Run from anywhere: operator/chart/test-placement-service.sh
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -13,16 +14,10 @@ render() { helm template kubemoot-operator "$chart" --namespace kubemoot "$@"; }
 name=kubemoot-operator-placement-service
 pick() { yq -N "select(.kind == \"$1\" and .metadata.name == \"$name\") | $2" <<<"$3"; }
 
-# Off by default: nothing is rendered, and KubemootConfig has no placementService.
+# Rendered by default, and KubemootConfig points every agent at it.
 out="$(render)"
-[ -z "$(yq -N "select(.metadata.name == \"$name\") | .kind" <<<"$out")" ] || fail "rendered by default"
-cfg="$(yq -N 'select(.kind == "KubemootConfig") | .spec.defaults.scheduler.placementService' <<<"$out")"
-case "$cfg" in ""|null) ;; *) fail "KubemootConfig carries placementService by default: $cfg" ;; esac
-
-# Enabled.
-out="$(render --set placementService.enabled=true)"
 [ "$(pick ServiceAccount .automountServiceAccountToken "$out")" = false ] || fail "ServiceAccount automounts a token"
-[ "$(pick Deployment .spec.replicas "$out")" = 2 ] || fail "replicas is not 2"
+[ "$(pick Deployment .spec.replicas "$out")" = 1 ] || fail "replicas is not 1"
 [ "$(pick Deployment .spec.template.spec.automountServiceAccountToken "$out")" = false ] || fail "pod automounts the API token"
 [ "$(pick Deployment .spec.template.spec.serviceAccountName "$out")" = "$name" ] || fail "wrong serviceAccountName"
 [ "$(pick Deployment .spec.strategy.rollingUpdate.maxUnavailable "$out")" = 1 ] || fail "rollout maxUnavailable is not 1"
@@ -46,30 +41,42 @@ c='.spec.template.spec.containers[0]'
 # The service needs no Kubernetes API access: no Role or binding names it.
 [ -z "$(yq -N "select((.kind == \"Role\" or .kind == \"ClusterRole\" or .kind == \"RoleBinding\" or .kind == \"ClusterRoleBinding\") and .metadata.name == \"$name\") | .kind" <<<"$out")" ] \
   || fail "RBAC rendered for the placement service"
-cfg="$(yq -N 'select(.kind == "KubemootConfig") | .spec.defaults.scheduler.placementService' <<<"$out")"
-case "$cfg" in ""|null) ;; *) fail "agents pointed at the service without agentsUse: $cfg" ;; esac
+[ "$(yq -N 'select(.kind == "KubemootConfig") | .spec.defaults.scheduler.placementService.enabled' <<<"$out")" = true ] || fail "agents are not pointed at the placement service"
+[ "$(yq -N 'select(.kind == "KubemootConfig") | .spec.defaults.scheduler.placementService.url' <<<"$out")" = "http://$name.kubemoot.svc:8080" ] || fail "default URL"
+
+# The placement URL override reaches the KubemootConfig.
+out="$(render --set placementService.url=http://example:9)"
+[ "$(yq -N 'select(.kind == "KubemootConfig") | .spec.defaults.scheduler.placementService.url' <<<"$out")" = "http://example:9" ] || fail "url override"
 
 # A custom replica count.
-out="$(render --set placementService.enabled=true --set placementService.replicaCount=3)"
+out="$(render --set placementService.replicaCount=3)"
 [ "$(pick Deployment .spec.replicas "$out")" = 3 ] || fail "replicaCount ignored"
 
-# agentsUse turns agents onto the service; the URL defaults to the in-cluster Service.
-out="$(render --set placementService.enabled=true --set placementService.agentsUse=true)"
-[ "$(yq -N 'select(.kind == "KubemootConfig") | .spec.defaults.scheduler.placementService.enabled' <<<"$out")" = true ] || fail "agentsUse did not enable it"
-[ "$(yq -N 'select(.kind == "KubemootConfig") | .spec.defaults.scheduler.placementService.url' <<<"$out")" = "http://$name.kubemoot.svc:8080" ] || fail "default URL"
-# agentsUse alone, without the service, points agents nowhere.
-out="$(render --set placementService.agentsUse=true)"
-cfg="$(yq -N 'select(.kind == "KubemootConfig") | .spec.defaults.scheduler.placementService' <<<"$out")"
-case "$cfg" in ""|null) ;; *) fail "agentsUse without enabled still points agents at the service: $cfg" ;; esac
-out="$(render --set placementService.enabled=true --set placementService.agentsUse=true --set placementService.url=http://example:9)"
-[ "$(yq -N 'select(.kind == "KubemootConfig") | .spec.defaults.scheduler.placementService.url' <<<"$out")" = "http://example:9" ] || fail "url override"
+# There is no off switch. The two values keys the chart once had are gone, and a values file that
+# still sets them changes nothing: the service is rendered and agents still use it.
+values="$here/kubemoot-operator/values.yaml"
+for key in enabled agentsUse; do
+  [ "$(yq ".placementService | has(\"$key\")" "$values")" = false ] || fail "placementService.$key is a chart value again"
+done
+out="$(render --set placementService.enabled=false --set placementService.agentsUse=false)"
+[ "$(pick Deployment .spec.replicas "$out")" = 1 ] || fail "placementService.enabled=false removed the Deployment"
+[ "$(pick Service .spec.ports[0].port "$out")" = 8080 ] || fail "placementService.enabled=false removed the Service"
+[ "$(yq -N 'select(.kind == "KubemootConfig") | .spec.defaults.scheduler.placementService.enabled' <<<"$out")" = true ] \
+  || fail "placementService.agentsUse=false stopped agents using the service"
+# The operator's own copy of the address stays the in-cluster Service.
+[ "$(yq -N 'select(.kind == "Deployment") | .spec.template.spec.containers[0].env[] | select(.name == "PLACEMENT_SERVICE_URL") | .value' <<<"$out")" = "http://$name.kubemoot.svc:8080" ] \
+  || fail "the operator is not given the placement service address"
+
+# Scheduler settings a user gives the KubemootConfig do not displace the placement service.
+out="$(render --set kubemootConfig.defaults.scheduler.strategy=bin-pack)"
+[ "$(yq -N 'select(.kind == "KubemootConfig") | .spec.defaults.scheduler.placementService.enabled' <<<"$out")" = true ] || fail "scheduler settings dropped the placement service"
 
 # The leader bucket's TTL follows placementService.leaseSeconds: the operator creates the bucket and is told.
 out="$(helm template t "$chart" --show-only templates/deployment.yaml --set placementService.leaseSeconds=30)"
 [ "$(yq -N '.spec.template.spec.containers[0].env[] | select(.name == "KUBEMOOT_PLACEMENT_LEASE_SECONDS") | .value' <<<"$out")" = 30 ] || fail "the operator is not told the leader bucket TTL"
 
 # A private mirror prefixes the image like every other Kubemoot image.
-out="$(render --set placementService.enabled=true --set global.imageRegistry=harbor.example/kubemoot)"
+out="$(render --set global.imageRegistry=harbor.example/kubemoot)"
 [ "$(pick Deployment "$c.image" "$out")" = "harbor.example/kubemoot/placement-service:0.0.0" ] || fail "image ignores global.imageRegistry"
 
 # The scheduler settings of the existing KubemootConfig are kept.

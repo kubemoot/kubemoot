@@ -11,7 +11,7 @@ chart="$here/kubemoot-operator"
 helm dependency build "$chart" >/dev/null
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
-render() { helm template kubemoot-operator "$chart" --namespace kubemoot --set placementService.enabled=true "$@"; }
+render() { helm template kubemoot-operator "$chart" --namespace kubemoot "$@"; }
 op=kubemoot-operator
 ps=kubemoot-operator-placement-service
 op_env() { yq -N "select(.kind == \"Deployment\" and .metadata.name == \"$op\") | .spec.template.spec.containers[0].env[] | select(.name == \"$1\") | .value" <<<"$2"; }

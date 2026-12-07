@@ -10,11 +10,11 @@
 # Tested by test-quickstart-images.sh.
 set -euo pipefail
 
-# The component images the quickstart can run; the first three are always pinned. The MCP
-# gateway and bridge run the tool server of the crew `kmctl create` scaffolds (the
+# The component images the quickstart can run; the core four are always pinned (the placement
+# service runs in every install). The MCP gateway and bridge run the tool server of the crew `kmctl create` scaffolds (the
 # scaffolded-crew check), which the hello crew does not use.
-QUICKSTART_COMPONENTS="kubemoot-operator|agent-runtime|discussion-gateway|crew-liaison|dashboard|mcp-gateway|mcp-bridge"
-QUICKSTART_CORE_COMPONENTS="kubemoot-operator agent-runtime discussion-gateway"
+QUICKSTART_COMPONENTS="kubemoot-operator|agent-runtime|discussion-gateway|placement-service|crew-liaison|dashboard|mcp-gateway|mcp-bridge"
+QUICKSTART_CORE_COMPONENTS="kubemoot-operator agent-runtime discussion-gateway placement-service"
 
 # quickstart_images: component image references in the manifests on stdin, distinct and sorted.
 quickstart_images() {

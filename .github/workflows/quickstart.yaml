@@ -143,12 +143,14 @@ jobs:
             quickstart/kmctl-ref.sh quickstart/kmctl-ref.test.sh quickstart/test-scaffolded-crew.sh quickstart/test-scaffolded-crew.test.sh \
             quickstart/fetch-chart.sh quickstart/fetch-chart.test.sh \
             quickstart/target.sh quickstart/uninstall.sh quickstart/test-fakes.sh \
-            quickstart/target.test.sh quickstart/uninstall.test.sh
+            quickstart/target.test.sh quickstart/uninstall.test.sh \
+            quickstart/check-placement.sh quickstart/check-placement.test.sh
           bash quickstart/chart-version.test.sh
           bash quickstart/target.test.sh
           bash quickstart/uninstall.test.sh
           bash quickstart/fetch-chart.test.sh
           bash quickstart/quickstart-guard.test.sh
+          bash quickstart/check-placement.test.sh
           bash quickstart/kmctl-ref.test.sh
           bash quickstart/test-scaffolded-crew.test.sh
 

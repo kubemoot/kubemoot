@@ -23,7 +23,7 @@ import (
 const envSchedulerPlacementPolicy = "KUBEMOOT_SCHEDULER_PLACEMENT_POLICY"
 
 // envPlacementServiceURL tells the agent runtime to call the placement service
-// at this URL. It is absent when agents place in-process.
+// at this URL. It is absent only before the realm's KubemootConfig has been read.
 const envPlacementServiceURL = "KUBEMOOT_PLACEMENT_SERVICE_URL"
 
 // defaultPlacementPolicy applies when neither the crew nor the realm sets one.

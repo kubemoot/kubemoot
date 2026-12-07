@@ -102,12 +102,9 @@ spec:
               value: {{ .Values.nats.url | quote }}
             {{- include "kubemoot-operator.natsConnBlock" (dict "name" "kubemoot-operator.natsConnEnv" "ctx" (dict "root" . "operator" true) "indent" 12) }}
             {{- end }}
-            {{- with .Values.placementService.url }}
-            # The placement service the Moot Mesh sidecars call for every model call. Empty
-            # leaves each sidecar on the model server its Agent was bound to.
+            # The placement service the Moot Mesh sidecars call for every model call.
             - name: PLACEMENT_SERVICE_URL
-              value: {{ . | quote }}
-            {{- end }}
+              value: {{ include "kubemoot-operator.placementServiceURL" . | quote }}
             {{- if and .Values.schedulingCrew.enabled .Values.modelServers }}
             # The crew the operator asks to judge calibration drift (scheduling-crew.yaml).
             - name: KUBEMOOT_SCHEDULING_CREW

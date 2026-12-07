@@ -18,7 +18,13 @@ Create a default fully qualified app name.
 {{- else }}
 {{- printf "%s-%s" .Release.Name $name | trunc 63 | trimSuffix "-" }}
 {{- end }}
+
 {{- end }}
+{{- end }}
+
+{{/* The address agents and Moot Mesh sidecars call for placement: placementService.url, else the in-cluster Service. */}}
+{{- define "kubemoot-operator.placementServiceURL" -}}
+{{- .Values.placementService.url | default (printf "http://%s-placement-service.%s.svc:8080" (include "kubemoot-operator.fullname" .) .Release.Namespace) -}}
 {{- end }}
 
 {{/*
