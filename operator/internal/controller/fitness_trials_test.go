@@ -251,7 +251,7 @@ func TestAdvanceRunningDoesNotPurgeWhileATrialRunsUnseenByTheCache(t *testing.T)
 	}
 }
 
-func TestAdvanceRunningRecordsAFailedEraseOnTheCondition(t *testing.T) {
+func TestAdvanceRunningRecordsAFailedClearOnTheCondition(t *testing.T) {
 	p := &fakePurger{err: errors.New("store down")}
 	scheme := reapScheme(t)
 	suite := trialSuite(2)
