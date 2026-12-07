@@ -17,9 +17,41 @@ footprint that still holds a real consensus discussion:
 
 ```bash
 git checkout "$(git describe --tags --abbrev=0 --match 'operator-chart-v[0-9]*' --exclude '*-rc.*')"
-kind create cluster --name kubemoot     # or any cluster at Kubernetes 1.35 or later
 ./quickstart/quickstart.sh
 ```
+
+### Where it installs
+
+The script reads your kubeconfig, shows your current context, and asks where to install:
+
+```
+  1) a new kind cluster named kubemoot (default)
+  2) the existing context my-laptop (current)
+  3) the existing context staging
+```
+
+Pressing Enter makes a new kind cluster, so nothing of yours is touched. An existing context is
+used only when you choose it by number. With no contexts, the new kind cluster is the only choice.
+[kind](https://kind.sigs.k8s.io/) is the one local cluster tool the quickstart uses; install it
+first if you want the new cluster. Your current kubectl context is not changed by the install
+(a new kind cluster is added to your kubeconfig, as `kind create cluster` always does).
+
+Without a terminal, name the choice:
+
+| Flag | Environment | Meaning |
+|---|---|---|
+| `--new-kind` | `QUICKSTART_NEW_KIND=1` | make a new kind cluster |
+| `--context NAME` | `QUICKSTART_CONTEXT=NAME` | install into that existing context |
+| `--kind-name NAME` | `QUICKSTART_KIND_NAME` | the new cluster's name (default `kubemoot`) |
+| `--rerun` | `QUICKSTART_RERUN=1` | go on into an install this quickstart already recorded |
+
+The script stops, before it changes anything, when:
+
+- the context is unreachable;
+- Kubemoot is already installed there (its CRDs or the `kubemoot-operator` release exist), or a
+  kind cluster of that name already exists;
+- the cluster lacks something the quickstart needs, which it names: Kubernetes 1.35 or later, a
+  default StorageClass, or permission to create CRDs, namespaces and cluster roles.
 
 The script installs the published chart of the release it is checked out at, read from the
 git tag (`chart-version.sh`; no version is typed in a file), so the manifests next to it
@@ -27,16 +59,18 @@ and the chart agree. The `git checkout` above selects the latest release. If the
 files differ from the latest release, as on a branch of `main` that changed them, the script
 stops and says so; set `KUBEMOOT_CHART_VERSION` to a chart you know matches to override.
 
-Needs `kubectl`, `helm`, and `python3`, and a node with 2 CPUs and 8 GB free. Expect
+Needs `kubectl`, `helm`, and `python3` (and `kind`, to make a new cluster), and a node with 2 CPUs and 8 GB free. Expect
 several minutes on a laptop: the model pull and the first discussion dominate. Release
 images are amd64 only today, so an arm64 machine runs them under emulation or fails to
 start them. The script waits on Kubernetes status
 fields, never on fixed sleeps; the timeouts are safety nets.
 
-Rerunning on an existing cluster is fine: every step is an upgrade or a re-apply, and the
-script applies the chart's CRDs itself because `helm upgrade` never updates them.
+To rerun into an install the quickstart made (to ask another question, or after a stop part way),
+pass `--rerun` with the same context: every step is an upgrade or a re-apply, and the script
+applies the chart's CRDs itself because `helm upgrade` never updates them.
 
-CI runs this script on a fresh kind cluster against the exact images a release's chart pins,
+CI runs this script on a fresh kind cluster, then runs `uninstall.sh` and checks that no CRD, Helm
+release or quickstart namespace is left, against the exact images a release's chart pins,
 with the quickstart files as they were at that release: when a release publishes, on demand,
 and weekly against the latest release ([quickstart.yaml](../.github/workflows/quickstart.yaml)).
 On every change to the quickstart, the chart, or the CRDs, CI also installs the checkout's own
@@ -68,14 +102,41 @@ kubectl get agents,crew -n hello
 kubectl edit promptmodule hello-facts-system -n hello   # change a rule, ask again
 ```
 
-Ask another question: rerun with `QUESTION="..." EXPECT=""`, or use `kmctl conversation ask hello "..." -n hello`.
+Ask another question: rerun with `--rerun` and `QUESTION="..." EXPECT=""`, or use `kmctl conversation ask hello "..." -n hello`.
+
+## Uninstall
+
+```bash
+./quickstart/uninstall.sh
+```
+
+The install writes a small record of what it created (`~/.config/kubemoot/quickstart/<context>.state`,
+or under `XDG_CONFIG_HOME`; one `key=value` per line). The uninstall reads it and removes exactly that,
+in this order: the starter crew, the Moot `hello` and its namespace (the operator's finalizers do the
+work and the script waits for the deletion to finish), the Helm releases, the Ollama objects, the
+NATS trust Secret, the Kubemoot CRDs (and CloudNativePG's, when the quickstart installed it), and the
+namespaces the quickstart made. A kind cluster the quickstart created is deleted whole instead.
+
+- It never deletes a cluster or context the quickstart did not create, and it leaves alone a
+  namespace or a Helm release that existed before the install.
+- Another Moot in the cluster would be destroyed with the CRDs, so the script stops and names it;
+  `--include-others` deletes those too.
+- `--plan` prints the steps and stops. `--yes` skips the question. `--keep-cluster` empties a
+  quickstart-made kind cluster without deleting it. `--context NAME` picks the install when
+  several are recorded.
+- With no record (the file was deleted), name the context: `uninstall.sh --context NAME`. It finds
+  the quickstart's releases, namespaces and Moot there, shows them, and asks before deleting
+  anything. It never removes the cluster in this case.
 
 ## Troubleshooting
 
 - **The answer says no agent contributed.** The 1.5B model sometimes stands aside.
   Rerun the question; the script is idempotent.
 - **The NATS pod stays `Pending`.** NATS keeps its stream on a PersistentVolumeClaim, so
-  the cluster needs a default StorageClass. `kind` provides one.
+  the cluster needs a default StorageClass. `kind` provides one; the script checks this on an
+  existing context before it installs.
+- **"Kubemoot is already installed in context ..."** The script does not install over an
+  existing install. Remove it with `uninstall.sh`, or pass `--rerun` if this quickstart made it.
 - **Ollama restarts or is killed.** The node needs 8 GB free; on a smaller node the
   kernel kills Ollama while it loads the model.
 

@@ -8,7 +8,20 @@
 # The same script is what CI runs (.github/workflows/quickstart.yaml), so the README
 # and the test cannot drift apart.
 #
-# Requires: kubectl (pointed at the target cluster), helm, python3. Nothing else.
+# Requires: kubectl, helm, python3, and kind only when it makes a new cluster.
+#
+# Where it installs. It reads your kubeconfig, lists your contexts and asks: a new kind
+# cluster (the default, and the only choice when you have no contexts), or one of your
+# existing contexts. It never installs into a context you did not choose. Without a
+# terminal, say it with a flag:
+#   --new-kind          make a new kind cluster (QUICKSTART_NEW_KIND=1)
+#   --context NAME      install into that existing context (QUICKSTART_CONTEXT=NAME)
+#   --kind-name NAME    the new cluster's name (QUICKSTART_KIND_NAME, default kubemoot)
+#   --rerun             go on into an install this quickstart recorded (QUICKSTART_RERUN=1)
+# It refuses when the context is unreachable, when Kubemoot is already installed there, or
+# when the cluster lacks what the quickstart needs (it names what). What it creates is
+# recorded in a state file under your config directory, which uninstall.sh reads to remove
+# exactly that. Your current kubectl context is not changed by the install.
 #
 # Environment (all optional):
 #   KUBEMOOT_CHART          chart to install. A local path in a checkout, or the OCI
@@ -44,12 +57,38 @@ READY_TIMEOUT="${READY_TIMEOUT:-900}"
 ASK_TIMEOUT="${ASK_TIMEOUT:-15m}"
 CREW=hello
 CREW_NS=hello
+REQ_CONTEXT="${QUICKSTART_CONTEXT:-}"
+REQ_NEW_KIND="${QUICKSTART_NEW_KIND:-}"
+KIND_NAME="${QUICKSTART_KIND_NAME:-kubemoot}"
+REQ_RERUN="${QUICKSTART_RERUN:-}"
+case "$REQ_NEW_KIND" in 0 | false | no) REQ_NEW_KIND="" ;; esac
+
+usage() {
+  sed -n '/^# Where it installs/,/^# exactly that/p' "$0" | sed 's/^# \{0,1\}//'
+  exit "${1:-2}"
+}
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --new-kind) REQ_NEW_KIND=1; shift ;;
+    --rerun) REQ_RERUN=1; shift ;;
+    --context | --kind-name)
+      [ $# -ge 2 ] || { echo "quickstart: $1 needs a value" >&2; usage 2; }
+      if [ "$1" = --context ]; then REQ_CONTEXT="$2"; else KIND_NAME="$2"; fi
+      shift 2 ;;
+    --context=*) REQ_CONTEXT="${1#*=}"; shift ;;
+    --kind-name=*) KIND_NAME="${1#*=}"; shift ;;
+    -h | --help) usage 0 ;;
+    *) echo "quickstart: unknown argument $1" >&2; usage 2 ;;
+  esac
+done
 
 need() { command -v "$1" >/dev/null 2>&1 || { echo "quickstart: missing tool: $1" >&2; exit 2; }; }
 need kubectl; need helm; need python3
 
 # shellcheck source-path=SCRIPTDIR source=chart-version.sh
 source "$HERE/chart-version.sh"
+# shellcheck source-path=SCRIPTDIR source=target.sh
+source "$HERE/target.sh"
 
 step() { printf '\n== %s ==\n' "$*"; }
 
@@ -76,12 +115,42 @@ if [ -z "$KUBEMOOT_CHART_VERSION" ] && [[ "$KUBEMOOT_CHART" == oci://* ]]; then
   echo "chart version $KUBEMOOT_CHART_VERSION (the release this checkout belongs to)"
 fi
 
-printf 'cluster %s\n' "$(kubectl config current-context)"
+step "Target cluster"
+QS_TMP="$(mktemp -d)"
+trap 'rm -rf "$QS_TMP"' EXIT
+qs_choose_target
+if [ "$TARGET_MODE" = new ]; then
+  need kind
+  qs_prepare_kind "$KIND_NAME"
+  TARGET_CONTEXT="kind-$KIND_NAME"
+else
+  qs_preflight "$TARGET_CONTEXT"
+fi
+# The record comes before the first change, so an install that stops half way can still be removed.
+STATE_FILE="$(qs_state_file "$TARGET_CONTEXT")"
+qs_state_set_once "$STATE_FILE" context "$TARGET_CONTEXT"
+if [ "$TARGET_MODE" = new ]; then
+  qs_state_set_once "$STATE_FILE" cluster_created true
+  qs_state_set_once "$STATE_FILE" kind_name "$KIND_NAME"
+  kind create cluster --name "$KIND_NAME" --wait 5m
+else
+  qs_state_set_once "$STATE_FILE" cluster_created false
+fi
+qs_pin_context "$TARGET_CONTEXT"
+for ns in kubemoot nats ollama cnpg-system "$CREW_NS"; do qs_track_namespace "$ns"; done
+qs_state_add "$STATE_FILE" moot "$CREW_NS"
+qs_state_add "$STATE_FILE" crd_group kubemoot.ai
+qs_state_add "$STATE_FILE" secret kubemoot/kubemoot-nats-trust
+qs_state_add "$STATE_FILE" manifest ollama.yaml
+qs_track_release nats nats
+qs_track_release cnpg cnpg-system
+qs_track_release kubemoot-operator kubemoot
+printf 'cluster %s (state recorded in %s)\n' "$TARGET_CONTEXT" "$STATE_FILE"
 kubectl get nodes -o custom-columns='NODE:.metadata.name,CPU:.status.allocatable.cpu,MEMORY:.status.allocatable.memory'
 
 step "1/6 NATS JetStream (release nats, namespace nats), with the operator's trust"
-nats_chart_dir="$(mktemp -d)"
-trap 'rm -rf "$nats_chart_dir"' EXIT
+nats_chart_dir="$QS_TMP/nats"
+mkdir -p "$nats_chart_dir"
 # The operator signs one NATS account per namespace, and the server must trust the operator before it
 # starts. "bus-init" makes the trust: the seeds go into a Secret for the operator, the public half into
 # values for the NATS chart. A rerun keeps the trust that exists, so the accounts of an earlier run stay valid.
@@ -164,7 +233,7 @@ echo "conversation $conversation started; streaming until synthesis"
 # The stream is server-sent events, one JSON object per "data:" line with the event
 # kind in its "type" field; it closes on "done", so kubectl returns it whole. Capture it
 # first so a transport failure is reported as such, not as a missing synthesis.
-stream="$(mktemp)"; trap 'rm -f "$stream"; rm -rf "$nats_chart_dir"' EXIT
+stream="$QS_TMP/stream"
 if ! timeout "$ASK_TIMEOUT" kubectl get --raw "$proxy/$conversation/stream" > "$stream"; then
   echo "quickstart: could not read the discussion stream (gateway unreachable or ASK_TIMEOUT hit)" >&2; exit 1
 fi

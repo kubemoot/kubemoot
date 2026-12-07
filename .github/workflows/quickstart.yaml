@@ -141,8 +141,12 @@ jobs:
         run: |
           shellcheck -x quickstart/quickstart.sh quickstart/chart-version.sh quickstart/chart-version.test.sh quickstart/quickstart-guard.test.sh \
             quickstart/kmctl-ref.sh quickstart/kmctl-ref.test.sh quickstart/test-scaffolded-crew.sh quickstart/test-scaffolded-crew.test.sh \
-            quickstart/fetch-chart.sh quickstart/fetch-chart.test.sh
+            quickstart/fetch-chart.sh quickstart/fetch-chart.test.sh \
+            quickstart/target.sh quickstart/uninstall.sh quickstart/test-fakes.sh \
+            quickstart/target.test.sh quickstart/uninstall.test.sh
           bash quickstart/chart-version.test.sh
+          bash quickstart/target.test.sh
+          bash quickstart/uninstall.test.sh
           bash quickstart/fetch-chart.test.sh
           bash quickstart/quickstart-guard.test.sh
           bash quickstart/kmctl-ref.test.sh
@@ -174,6 +178,32 @@ jobs:
           kubectl apply --server-side --dry-run=server -f quickstart/crew/moot.yaml
           kubectl apply --server-side --dry-run=server -n hello \
             -f quickstart/crew/promptmodules.yaml -f quickstart/crew/agents.yaml -f quickstart/crew/crew.yaml
+
+      - name: The install refuses a cluster that already has Kubemoot, and the uninstall removes a kind cluster it made
+        # The real kubectl and kind against the cluster above (its CRDs are installed), so
+        # the checks the stub tests cover are also seen working once. Nothing is installed.
+        shell: bash
+        env:
+          KUBEMOOT_CHART: operator/chart/kubemoot-operator
+          KUBEMOOT_QUICKSTART_STATE_DIR: ${{ runner.temp }}/quickstart-state
+        run: |
+          set -euo pipefail
+          status=0
+          out="$(quickstart/quickstart.sh --context kind-kubemoot 2>&1)" || status=$?
+          echo "$out"
+          [ "$status" -eq 2 ]
+          grep -q 'Kubemoot is already installed in context kind-kubemoot' <<<"$out"
+          # A kind cluster the quickstart "made": its record says so, and the uninstall deletes it whole.
+          kind create cluster --name qs-lifecycle
+          source quickstart/target.sh
+          state="$(qs_state_file kind-qs-lifecycle)"
+          qs_state_add "$state" context kind-qs-lifecycle
+          qs_state_add "$state" cluster_created true
+          qs_state_add "$state" kind_name qs-lifecycle
+          quickstart/uninstall.sh --context kind-qs-lifecycle --yes
+          if kind get clusters | grep -qx qs-lifecycle; then echo "kind cluster remains"; exit 1; fi
+          kubectl config get-contexts -o name | grep -qx kind-kubemoot
+          [ ! -e "$state" ]
 
       - name: The quickstart crew declares no Models
         run: |
@@ -360,6 +390,11 @@ jobs:
         env:
           KUBEMOOT_CHART: ${{ steps.chart.outputs.ref }}
           KUBEMOOT_CHART_VERSION: ${{ steps.chart.outputs.version }}
+          # The kind cluster above exists before the script so the release's images can be loaded
+          # into it first; the script installs into it by context, exactly as a user who passes
+          # --context does. A release that predates the flag ignores the variable and installs
+          # into the current context, which is the same cluster.
+          QUICKSTART_CONTEXT: kind-kubemoot
         run: quickstart/quickstart.sh | tee quickstart.log
 
       - name: Build kmctl
@@ -409,6 +444,24 @@ jobs:
               grep -E '^(the namespace runs|named )' scaffold.log || true
             fi
           } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Uninstall, and check the cluster is clean
+        # Install and uninstall leave a clean machine: no Kubemoot or CloudNativePG CRD, no Helm
+        # release, none of the namespaces the quickstart made. The crew the scaffold check
+        # installed made its own Moot, hence --include-others. A release that predates the
+        # uninstall script has nothing to run.
+        if: ${{ !cancelled() && steps.quickstart.outcome == 'success' && hashFiles('quickstart/uninstall.sh') != '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          quickstart/uninstall.sh --yes --include-others
+          if kubectl get crd -o name | grep -E '\.(kubemoot\.ai|cnpg\.io)$'; then echo "CRDs remain"; exit 1; fi
+          if [ -n "$(helm list -A -q)" ]; then helm list -A; echo "Helm releases remain"; exit 1; fi
+          for ns in kubemoot nats ollama cnpg-system hello; do
+            if kubectl get namespace "$ns" >/dev/null 2>&1; then echo "namespace $ns remains"; exit 1; fi
+          done
+          if compgen -G "${XDG_CONFIG_HOME:-$HOME/.config}/kubemoot/quickstart/*.state" >/dev/null; then echo "state file remains"; exit 1; fi
+          echo "the cluster is clean"
 
       - name: Record the verdict
         # One tab separated line per copy, whatever happened, for the tally job. The helper

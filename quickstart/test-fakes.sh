@@ -1,0 +1,73 @@
+#!/usr/bin/env bash
+# Fake kubectl, helm and kind for the quickstart tests. Sourced by the *.test.sh files.
+#
+# make_fakes DIR creates DIR/bin (put it first on PATH) and DIR/fake, the cluster the fakes
+# pretend to be. Edit that cluster with plain files:
+#   contexts       one context name per line         current      the current context
+#   unreachable    contexts whose API server is down  minor        server minor version (default 35)
+#   crds           `kubectl get crd -o name` output   storage      default-class annotations, one per line
+#   deny           `auth can-i` resources that answer no
+#   namespaces     existing namespaces                 moots        existing Moots
+#   releases       NAME/NAMESPACE of Helm releases     kind         names of kind clusters
+# Every call is appended to DIR/fake/log. A `kubectl get nodes` stops the script (exit 99)
+# after printing STUB-PAST-TARGET, so a test of the target choice ends where the install begins.
+
+make_fakes() {
+  local dir="$1"
+  mkdir -p "$dir/bin" "$dir/fake"
+  : >"$dir/fake/log"
+  cat >"$dir/bin/kubectl" <<'STUB'
+#!/usr/bin/env bash
+echo "kubectl $*" >>"$FAKE/log"
+ctx="$(cat "$FAKE/current" 2>/dev/null || true)"
+if [ -n "${KUBECONFIG:-}" ] && [ -r "$KUBECONFIG" ]; then ctx="$(sed -n 's/^current-context: //p' "$KUBECONFIG")"; fi
+args=()
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --context) ctx="$2"; shift 2 ;;
+    *) args+=("$1"); shift ;;
+  esac
+done
+set -- "${args[@]}"
+has() { grep -qxF -- "$1" "$FAKE/$2" 2>/dev/null; }
+case "$1 $2" in
+  "config get-contexts") cat "$FAKE/contexts" 2>/dev/null ;;
+  "config current-context") echo "$ctx" ;;
+  "config view") echo "current-context: $ctx" ;;
+  "version -o")
+    if has "$ctx" unreachable; then echo "Unable to connect to the server" >&2; exit 1; fi
+    printf '{"serverVersion":{"major":"1","minor":"%s+"}}\n' "$(cat "$FAKE/minor" 2>/dev/null || echo 35)" ;;
+  "get crd") cat "$FAKE/crds" 2>/dev/null ;;
+  "get storageclass") cat "$FAKE/storage" 2>/dev/null ;;
+  "get moots") sed 's|^|moot.kubemoot.ai/|' "$FAKE/moots" 2>/dev/null ;;
+  "get namespace") has "$3" namespaces; exit $? ;;
+  "get moot") has "$3" moots; exit $? ;;
+  "get secret") has "$3" secrets; exit $? ;;
+  "auth can-i") if has "$4" deny; then echo no; exit 1; fi; echo yes ;;
+  "get nodes") echo STUB-PAST-TARGET; exit 99 ;;
+esac
+exit 0
+STUB
+  cat >"$dir/bin/helm" <<'STUB'
+#!/usr/bin/env bash
+echo "helm $*" >>"$FAKE/log"
+args=()
+while [ $# -gt 0 ]; do
+  case "$1" in --kube-context) shift 2 ;; *) args+=("$1"); shift ;; esac
+done
+set -- "${args[@]}"
+if [ "$1" = status ]; then grep -qxF -- "$2/$4" "$FAKE/releases" 2>/dev/null; exit $?; fi
+exit 0
+STUB
+  cat >"$dir/bin/kind" <<'STUB'
+#!/usr/bin/env bash
+echo "kind $*" >>"$FAKE/log"
+case "$1 $2" in
+  "get clusters") cat "$FAKE/kind" 2>/dev/null ;;
+  "create cluster") echo "$4" >>"$FAKE/kind" ;;
+  "delete cluster") sed -i "/^$4\$/d" "$FAKE/kind" 2>/dev/null || true ;;
+esac
+exit 0
+STUB
+  chmod +x "$dir/bin/kubectl" "$dir/bin/helm" "$dir/bin/kind"
+}
