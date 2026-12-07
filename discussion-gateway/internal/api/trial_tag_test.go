@@ -15,6 +15,11 @@ import (
 	k8stesting "k8s.io/client-go/testing"
 )
 
+const (
+	trialBody = `{"message":"hi","trial":"nightly-1-0"}`
+	otherSA   = "other-sa"
+)
+
 // trialUsers maps the bearer tokens of a namespace to the Kubernetes users they stand for.
 var trialUsers = map[string]string{
 	runnerToken:     runnerUser,
@@ -59,7 +64,7 @@ func askWithTrial(t *testing.T, token, body string) (*bus.Principal, int) {
 }
 
 func TestTheFitnessRunnersTrialTagIsStampedOnThePrincipal(t *testing.T) {
-	p, status := askWithTrial(t, runnerToken, `{"message":"hi","trial":"nightly-1-0"}`)
+	p, status := askWithTrial(t, runnerToken, trialBody)
 	if status != http.StatusOK || p == nil || p.Trial != "nightly-1-0" {
 		t.Fatalf("status %d, principal %+v: the runner's tag is stamped", status, p)
 	}
@@ -73,10 +78,10 @@ func TestTheFitnessRunnersTrialTagIsStampedOnThePrincipal(t *testing.T) {
 // asked as any other. The same for the runner of another namespace and for a malformed tag.
 func TestAForgedTrialTagIsIgnored(t *testing.T) {
 	for name, c := range map[string]struct{ token, body string }{
-		"another workload":            {"other-sa", `{"message":"hi","trial":"nightly-1-0"}`},
-		"a person":                    {"person-token", `{"message":"hi","trial":"nightly-1-0"}`},
-		"the runner of another space": {"foreign-token", `{"message":"hi","trial":"nightly-1-0"}`},
-		"a tag in the principal":      {"other-sa", `{"message":"hi","principal":{"kind":"kubernetes","trial":"nightly-1-0"}}`},
+		"another workload":            {otherSA, trialBody},
+		"a person":                    {"person-token", trialBody},
+		"the runner of another space": {"foreign-token", trialBody},
+		"a tag in the principal":      {otherSA, `{"message":"hi","principal":{"kind":"kubernetes","trial":"nightly-1-0"}}`},
 		"a malformed tag":             {runnerToken, `{"message":"hi","trial":"Not A Name"}`},
 		"a tag too long":              {runnerToken, `{"message":"hi","trial":"` + strings.Repeat("a", 300) + `"}`},
 	} {
@@ -95,7 +100,7 @@ func TestAnAnonymousCallerCannotTagATrial(t *testing.T) {
 	nc, js := jetStreamServer(t)
 	createConversationsBucket(t, js)
 	srv := gatewayServer(t, nc)
-	resp := do(t, http.MethodPost, srv.URL+postPath, "", `{"message":"hi","trial":"nightly-1-0"}`)
+	resp := do(t, http.MethodPost, srv.URL+postPath, "", trialBody)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("status %d", resp.StatusCode)
 	}
