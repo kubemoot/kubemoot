@@ -69,6 +69,9 @@ func TestScopeSelectsTheOperation(t *testing.T) {
 			t.Errorf("%+v: %s %s", ref, writeOp(ref), recallOp(ref))
 		}
 	}
+}
+
+func TestScopeSelectsExportEraseAndCrew(t *testing.T) {
 	person, moot := store.ScopeRef{Scope: store.ScopePerson, Ref: "p"}, store.ScopeRef{Scope: store.ScopeMoot}
 	if exportOp(person) != opExportPerson || exportOp(moot) != opExport ||
 		eraseScopeOp(person) != opErasePerson || eraseScopeOp(moot) != opEraseScope {

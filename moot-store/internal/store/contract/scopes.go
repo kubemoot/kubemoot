@@ -11,6 +11,9 @@ import (
 
 // scopeNames pins that a scope is named by its kind and never by its reference: a crew or a
 // person called like another scope, or like a scope kind, shares nothing with it.
+// auditEraseScope is the audit action a scope erasure records.
+const auditEraseScope = "erase.scope"
+
 func scopeNames(t *testing.T, f Factory) {
 	h := newHarness(t, f, nil)
 	refs := map[string]store.ScopeRef{
@@ -93,7 +96,8 @@ func eraseScopeMoot(t *testing.T, f Factory) {
 	if rep, err := h.s.EraseConversation(h.ctx, "c1"); err != nil || rep.Facts != 2 {
 		t.Fatalf("the rewritten moot fact and the crew fact still link to c1: %+v %v", rep, err)
 	}
-	if a := h.audit(store.AuditQuery{Action: "erase.scope"}); len(a) != 1 || !equal(a[0].Objects, []string{"scope.moot"}) {
+	a := h.audit(store.AuditQuery{Action: auditEraseScope})
+	if len(a) != 1 || !equal(a[0].Objects, []string{"scope.moot"}) {
 		t.Fatalf("scope erasure audit: %+v", a)
 	}
 }
@@ -139,7 +143,7 @@ func eraseScopePerson(t *testing.T, f Factory) {
 	h.wantIDs(h.recall(personRef(bob), "bob answers", 10), "bo")
 	// Erasing a person's scope does not follow the link into the crew: ErasePrincipal does.
 	h.wantIDs(h.recall(crewRef(pilot), "alice staging", 10), "cf")
-	a := h.audit(store.AuditQuery{Principal: alice, Action: "erase.scope"})
+	a := h.audit(store.AuditQuery{Principal: alice, Action: auditEraseScope})
 	if len(a) != 1 || !equal(a[0].Objects, []string{"scope.person"}) || a[0].PrincipalHash == alice {
 		t.Fatalf("scope erasure audit keeps the hash and never the raw principal: %+v", a)
 	}

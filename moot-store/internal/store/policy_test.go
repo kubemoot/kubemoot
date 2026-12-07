@@ -237,6 +237,9 @@ func TestHashAndHandles(t *testing.T) {
 	if err != nil || got != h {
 		t.Fatalf("round trip: %+v %v", got, err)
 	}
+}
+
+func TestTrialHandles(t *testing.T) {
 	for _, ok := range []store.Handle{{Scope: store.ScopeTrial, Key: "pilot.fit-1", ID: "x"},
 		{Scope: store.ScopeTrial, Key: store.HashPrincipal(cfg.HashKey, "t"), ID: "x"}} {
 		if got, err := store.ParseHandle(ok.Encode()); err != nil || got != ok {

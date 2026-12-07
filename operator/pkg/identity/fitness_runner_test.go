@@ -13,7 +13,7 @@ func TestIsFitnessRunnerIsExactlyTheNamespacesRunnerAccount(t *testing.T) {
 		"another account":                 {kube("system:serviceaccount:ns:fitness-runner-2"), false},
 		"a prefix of the account":         {kube("system:serviceaccount:ns:fitness"), false},
 		"a user named like the account":   {kube("fitness-runner"), false},
-		"a subscriber with that subject":  {&Identity{Issuer: "oreilly", Subject: "system:serviceaccount:ns:fitness-runner"}, false},
+		"a subscriber with that subject":  {&Identity{Issuer: testIssuer, Subject: "system:serviceaccount:ns:fitness-runner"}, false},
 		"no identity":                     {nil, false},
 	} {
 		if got := c.id.IsFitnessRunner("ns"); got != c.want {

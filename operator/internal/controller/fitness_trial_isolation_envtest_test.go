@@ -47,7 +47,7 @@ func (s *scopedStore) handler(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = json.NewDecoder(r.Body).Decode(&body)
 	key := body.Scope.Scope + "/" + body.Scope.Crew + "/" + body.Scope.Ref
-	if body.Scope.Scope == "crew" {
+	if body.Scope.Scope == defaultResourceType {
 		key = "crew//" + body.Scope.Ref
 	}
 	s.mu.Lock()
