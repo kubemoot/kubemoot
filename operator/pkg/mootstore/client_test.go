@@ -252,7 +252,7 @@ func TestForgottenAsksWhichIdsTheScopeForgot(t *testing.T) {
 		t.Fatalf("request %v, want %s", *seen, want)
 	}
 	refused, _ := answeringStore(t, http.StatusForbidden, "no")
-	if _, err := refused.Forgotten(context.Background(), ScopeCrew, crewName, []string{"x"}); !errors.Is(err, ErrStore) {
+	if _, err := refused.Forgotten(context.Background(), ScopeCrew, crewName, []string{"x"}); !errors.Is(err, ErrStore) || !errors.Is(err, ErrRejected) {
 		t.Fatalf("a refusal: %v", err)
 	}
 }
@@ -284,5 +284,35 @@ func TestAWriteModeIsSentAndItsRefusalsAreNamed(t *testing.T) {
 	}
 	if errors.Is(ErrExists, ErrNoFact) || errors.Is(ErrNoFact, ErrExists) {
 		t.Error("the two refusals are distinct")
+	}
+}
+
+func TestEraseTrialNamesTheOwningCrewAndTheTrialAndNeverTheCrewsScope(t *testing.T) {
+	var seen []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		raw, _ := json.Marshal(body)
+		seen = append(seen, r.URL.Path+" "+string(raw))
+		_, _ = w.Write([]byte(`{"facts":2}`))
+	}))
+	defer srv.Close()
+	c := New(srv.URL, "team-a", tokenFile(t))
+	if err := c.EraseTrial(context.Background(), crewName, "nightly-1-0"); err != nil {
+		t.Fatal(err)
+	}
+	want := `/v1/erase/scope {"scope":{"crew":"scout","ref":"nightly-1-0","scope":"trial"}}`
+	if len(seen) != 1 || seen[0] != want {
+		t.Fatalf("requests %v, want %v", seen, want)
+	}
+}
+
+func TestEraseTrialRefusalsAreErrors(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "no", http.StatusForbidden)
+	}))
+	defer srv.Close()
+	if err := New(srv.URL, "team-a", tokenFile(t)).EraseTrial(context.Background(), crewName, "x"); !errors.Is(err, ErrStore) || !errors.Is(err, ErrRejected) {
+		t.Fatalf("a refusal: %v", err)
 	}
 }

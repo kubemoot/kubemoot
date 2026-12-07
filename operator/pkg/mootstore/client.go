@@ -109,6 +109,8 @@ const keyScope = "scope"
 type scope struct {
 	Scope string `json:"scope"`
 	Ref   string `json:"ref,omitempty"`
+	// Crew is the crew that owns a trial scope; it is set for no other scope.
+	Crew string `json:"crew,omitempty"`
 }
 
 // Promote moves the retiring crew's facts to the Moot and returns how many moved. Only the crew's
@@ -128,11 +130,22 @@ func (c *Client) EraseCrew(ctx context.Context, crew string) error {
 	return err
 }
 
-// The memory scopes: the Moot's, a crew's and a person's.
+// EraseTrial forgets every fact of one trial's scope: the one the crew's agents wrote while the
+// CrewFitness ran. It never reaches the crew's own scope. Erasing a trial that wrote nothing, or that
+// never existed, removes nothing and is not an error.
+func (c *Client) EraseTrial(ctx context.Context, crew, trial string) error {
+	var out Erased
+	return c.post(ctx, "/v1/erase/scope", map[string]scope{keyScope: {Scope: ScopeTrial, Ref: trial, Crew: crew}}, &out)
+}
+
+// The memory scopes: the Moot's, a crew's, a person's and a fitness trial's.
 const (
 	ScopeMoot   = "moot"
 	ScopeCrew   = "crew"
 	ScopePerson = "person"
+	// ScopeTrial is the scope of one CrewFitness run: its ref is the CrewFitness name and it is owned
+	// by the crew under test.
+	ScopeTrial = "trial"
 )
 
 // Fact is one live fact as the store exports it. It carries no sources and no vector.
@@ -281,5 +294,12 @@ func statusError(code int) error {
 	case http.StatusNotFound:
 		return ErrNoFact
 	}
+	if code == http.StatusBadRequest || code == http.StatusForbidden {
+		return fmt.Errorf("%w: %w: status %d", ErrStore, ErrRejected, code)
+	}
 	return fmt.Errorf("%w: status %d", ErrStore, code)
 }
+
+// ErrRejected marks a request the store refuses for what it is (400 or 403, such as a scope kind an
+// older store does not know): asking again is refused again, unlike an outage.
+var ErrRejected = errors.New("the Moot store refused the request")
