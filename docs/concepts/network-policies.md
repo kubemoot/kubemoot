@@ -212,10 +212,10 @@ fronts:
 - DNS, as for every restricted workload.
 - The pods and port of each in-cluster MCPServer the gateway fronts, the same pods and port
   the server's own ingress policy admits the gateway to. These stay as they are today.
-- The gateway's other calls: the database and Redis of a ContextForge gateway
-  (`spec.contextForge.databaseURL`, `redisURL`), and the query service of its tool index.
+- The gateway's other calls: the database of a ContextForge gateway
+  (`spec.contextForge.databaseURL`), and the query service of its tool index.
   They follow the same host rule as an `externalEndpoint` (below). A URL with no port uses
-  the scheme's port (`postgres` and `postgresql` 5432, `redis` and `rediss` 6379), and a
+  the scheme's port (`postgres` and `postgresql` 5432), and a
   URL whose port cannot be determined is reported as `EndpointInvalid`, not dropped. A file
   database such as `sqlite:///./mcp.db` makes no network call and adds nothing.
 - The calls a Kubemoot gateway makes with the asking person's own token, when a server it

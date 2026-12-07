@@ -97,8 +97,8 @@ type MCPServerRef struct {
 
 // MemoryConfig defines how the agent handles conversation memory
 type MemoryConfig struct {
-	// Type is the memory backend type (in-memory, redis, postgres)
-	// +kubebuilder:validation:Enum=in-memory;redis;postgres
+	// Type is the memory backend type (in-memory, postgres)
+	// +kubebuilder:validation:Enum=in-memory;postgres
 	// +kubebuilder:default=in-memory
 	// +optional
 	Type string `json:"type,omitempty"`
@@ -117,7 +117,7 @@ type MemoryConfig struct {
 	// +optional
 	TTLSeconds int32 `json:"ttlSeconds,omitempty"`
 
-	// Endpoint is the memory backend endpoint (for redis/postgres)
+	// Endpoint is the memory backend endpoint (for postgres)
 	// +optional
 	Endpoint string `json:"endpoint,omitempty"`
 

@@ -130,9 +130,6 @@ spec:
                     default: ghcr.io/ibm/mcp-context-forge:1.0.0-BETA-1
                     description: Image overrides the default ContextForge image
                     type: string
-                  redisURL:
-                    description: RedisURL enables Redis for caching and federation
-                    type: string
                   tlsEnabled:
                     description: TLSEnabled enables HTTPS for the gateway
                     type: boolean

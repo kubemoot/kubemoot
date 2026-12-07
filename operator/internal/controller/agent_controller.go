@@ -196,6 +196,10 @@ func (r *AgentReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 		return ctrl.Result{}, err
 	}
 
+	if changed, err := r.retireRemovedMemoryType(ctx, agent); err != nil || changed {
+		return ctrl.Result{}, err
+	}
+
 	started := time.Now()
 	log.V(1).Info("Reconciling Agent", "generation", agent.Generation, "runtimeClass", r.agentRuntimeClassName(agent))
 	defer func() {

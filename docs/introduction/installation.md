@@ -434,6 +434,17 @@ working for one release and stops working in the release after, so move to the n
 A reader that takes the new name and falls back to the old one keeps working against both
 publishers. Upgrade the operator first, then move your manifests and readers.
 
+### Upgrading to the removed Redis fields
+
+NATS is the bus and the only shared store, so the two API fields that offered Redis are gone:
+
+| Removed | What happens to an object that sets it |
+|---|---|
+| `Agent.spec.memory.type: redis` | The operator changes the stored value to `in-memory` on its next reconcile and puts a Warning event (`MemoryTypeRemoved`) on the Agent. The Agent ran on the in-memory backend already. Remove the value from your manifests, because a new apply that sets `redis` is refused by the schema. `postgres` and `in-memory` stay. |
+| `MCPGateway.spec.contextForge.redisURL` | The API server drops the field, and the operator no longer sets `REDIS_URL` on the gateway. Remove it from your manifests and chart values; `kubectl` warns about the unknown field until you do. A ContextForge gateway that relied on Redis caching or federation runs without it. |
+
+Upgrade the operator first, then clean the manifests. A NetworkPolicy the operator derived for the Redis URL goes at the gateway's next reconcile.
+
 ## Verify
 
 ```bash

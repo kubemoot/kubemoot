@@ -868,7 +868,7 @@ spec:
                 description: Memory defines conversation memory configuration
                 properties:
                   endpoint:
-                    description: Endpoint is the memory backend endpoint (for redis/postgres)
+                    description: Endpoint is the memory backend endpoint (for postgres)
                     type: string
                   maxMessages:
                     default: 100
@@ -892,11 +892,9 @@ spec:
                     type: integer
                   type:
                     default: in-memory
-                    description: Type is the memory backend type (in-memory, redis,
-                      postgres)
+                    description: Type is the memory backend type (in-memory, postgres)
                     enum:
                     - in-memory
-                    - redis
                     - postgres
                     type: string
                 type: object

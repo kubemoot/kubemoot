@@ -64,7 +64,7 @@ func (r *MCPGatewayReconciler) reconcileEgress(ctx context.Context, gateway *kub
 // attachGatewayDestinations derives a gateway's egress from the servers it fronts. A
 // gateway that fronts an external server (spec.externalEndpoint) makes that call itself, so
 // it is restricted to DNS, the host and port of each external endpoint, the pods of the
-// in-cluster servers it fronts, its other calls (ContextForge database and Redis, the
+// in-cluster servers it fronts, its other calls (ContextForge database, the
 // tool index query service), and the calls it makes with a person's own token (the crew's
 // lease port and each onForbidden endpoint). A gateway that fronts no external server
 // declares nothing and is not restricted. An endpoint that is not a usable http or https URL gets no rule
@@ -229,7 +229,7 @@ func (s *NetPolicySync) onForbiddenDests(ctx context.Context, mcp *kubemootv1alp
 	return dests, invalid, nil
 }
 
-// gatewayOtherDests are the gateway's other outbound calls: the database and Redis of a
+// gatewayOtherDests are the gateway's other outbound calls: the database of a
 // ContextForge gateway, and the query service of its tool index. The query service is read
 // from its Service on any port the Service lists. A URL read by the same host rule as an
 // external endpoint, whose port cannot be determined or whose Service does not exist, is
@@ -238,7 +238,7 @@ func (s *NetPolicySync) gatewayOtherDests(ctx context.Context, gateway *kubemoot
 	type call struct{ what, raw string }
 	var calls []call
 	if cf := gateway.Spec.ContextForge; cf != nil {
-		calls = append(calls, call{"spec.contextForge.databaseURL", cf.DatabaseURL}, call{"spec.contextForge.redisURL", cf.RedisURL})
+		calls = append(calls, call{"spec.contextForge.databaseURL", cf.DatabaseURL})
 	}
 	if gateway.Spec.ToolIndex != nil {
 		calls = append(calls, call{"the tool index query endpoint", gateway.Status.ToolIndexEndpoint})
