@@ -77,7 +77,7 @@ type CrewFitnessSuiteReconciler struct {
 	// smokeClient replaces the default client the tool smoke calls the crew
 	// gateway with, so a test never depends on cluster DNS.
 	smokeClient *http.Client
-	// MemoryStore is the Moot store client that clears a crew's memory before a trial. Nil clears nothing.
+	// MemoryStore is the Moot store client that erases a trial's memory scope. Nil erases nothing.
 	MemoryStore StoreOf[MemoryPurger]
 	// OperatorVersion is the operator's build version, recorded in a run's realm.
 	OperatorVersion string
@@ -291,7 +291,26 @@ func (r *CrewFitnessSuiteReconciler) finalizeSuite(ctx context.Context, suite *k
 				"suite", suite.Name, "prefix", prefix, "objects", n)
 		}
 	}
+	if sharesTrialScope(suite) {
+		if err := r.endSharedScope(ctx, suite); err != nil {
+			return ctrl.Result{}, err
+		}
+	}
 	return ctrl.Result{}, removeFinalizer(ctx, r.Client, suite, crewFitnessSuiteFinalizer)
+}
+
+// endSharedScope erases the memory the suite's trials shared, when the suite is deleted. A store that
+// cannot be reached holds the deletion and the reconcile retries; a namespace with no store has
+// nothing to erase.
+func (r *CrewFitnessSuiteReconciler) endSharedScope(ctx context.Context, suite *kubemootv1alpha1.CrewFitnessSuite) error {
+	purger := r.memoryPurgerFor(suite.Namespace)
+	if purger == nil {
+		return nil
+	}
+	if err := eraseTrialScope(ctx, purger, suite.Spec.CrewRef, suite.Name); err != nil {
+		return fmt.Errorf("erasing the suite's trial memory: %w", err)
+	}
+	return nil
 }
 
 // startSuite transitions a Pending suite into Running by stamping a runId
@@ -318,6 +337,7 @@ func (r *CrewFitnessSuiteReconciler) startSuite(ctx context.Context, suite *kube
 	// (purge working memory + unload models). Both default on; best-effort.
 	r.coldStart(ctx, suite)
 	r.recordTrialIsolation(suite)
+	r.recordUnidentifiedRunner(ctx, suite)
 	r.recordRealmStart(ctx, suite)
 
 	now := metav1.Now()
@@ -474,7 +494,7 @@ func (r *CrewFitnessSuiteReconciler) scheduleBatch(ctx context.Context, suite *k
 		if next == nil {
 			return nil // nothing left to schedule
 		}
-		if err := r.purgeBeforeTrial(ctx, suite); err != nil {
+		if err := r.purgeBeforeTrial(ctx, suite, next.crName); err != nil {
 			return err
 		}
 		if err := r.createIterationCR(ctx, suite, next); err != nil {
@@ -913,8 +933,9 @@ func (r *CrewFitnessSuiteReconciler) createIterationCR(ctx context.Context, suit
 func buildIterationCR(suite *kubemootv1alpha1.CrewFitnessSuite, next *nextIteration) *kubemootv1alpha1.CrewFitness {
 	return &kubemootv1alpha1.CrewFitness{
 		ObjectMeta: metav1.ObjectMeta{
-			Name:      next.crName,
-			Namespace: suite.Namespace,
+			Name:        next.crName,
+			Namespace:   suite.Namespace,
+			Annotations: trialScopeAnnotations(suite),
 			Labels: map[string]string{
 				suiteOwnerLabel:          suite.Name,
 				fitnessKindLabel:         fitnessKindRunInstance,

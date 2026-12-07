@@ -16,7 +16,10 @@ limitations under the License.
 
 package controller
 
-import meshcontract "github.com/kubemoot/kubemoot/operator/pkg/mesh"
+import (
+	"github.com/kubemoot/kubemoot/operator/pkg/identity"
+	meshcontract "github.com/kubemoot/kubemoot/operator/pkg/mesh"
+)
 
 // Kubernetes well-known labels
 const (
@@ -81,7 +84,7 @@ const (
 const (
 	componentAgent         = "agent"
 	componentQueryService  = "query-service"
-	componentFitnessRunner = "fitness-runner"
+	componentFitnessRunner = identity.FitnessRunnerAccount
 	componentRAGIndexer    = "rag-indexer"
 	componentMCPGateway    = "mcp-gateway"
 	componentMCPServer     = "mcp-server"

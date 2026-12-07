@@ -64,6 +64,8 @@ type CrewFitnessReconciler struct {
 	client.Client
 	Scheme      *runtime.Scheme
 	ConfigCache *ConfigCache
+	// MemoryStore is the Moot store client that erases a trial's memory scope. Nil erases nothing.
+	MemoryStore StoreOf[MemoryPurger]
 }
 
 func (r *CrewFitnessReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
@@ -74,8 +76,17 @@ func (r *CrewFitnessReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
 
+	if !cf.DeletionTimestamp.IsZero() {
+		return r.finalizeTrial(ctx, cf)
+	}
 	if isFitnessTerminal(cf.Status.Phase) {
+		if err := r.releaseTrialMemory(ctx, cf); err != nil {
+			return ctrl.Result{}, err
+		}
 		return r.handleTTL(ctx, cf)
+	}
+	if err := r.holdTrialMemory(ctx, cf); err != nil {
+		return ctrl.Result{}, err
 	}
 	switch cf.Status.Phase {
 	case kubemootv1alpha1.CrewFitnessPhaseRunning:
@@ -189,6 +200,10 @@ func (r *CrewFitnessReconciler) createFitnessJob(ctx context.Context, cf *kubemo
 
 	job := r.buildJob(cf, jobName, endpoint, testKey, configMapName)
 	withGatewayIdentity(&job.Spec.Template.Spec, id)
+	if id != nil {
+		// The gateway reads the trial only from a caller it has verified as the runner.
+		withTrial(&job.Spec.Template.Spec, trialScopeOf(cf))
+	}
 	if refErr := ctrl.SetControllerReference(cf, job, r.Scheme); refErr != nil {
 		res, err = r.setError(ctx, cf, fmt.Sprintf("failed to set owner reference: %v", refErr))
 		return true, res, err

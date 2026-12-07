@@ -23,10 +23,12 @@ import (
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 )
 
-// coldStart brings the crew to a clean starting state once, before the suite's
-// first iteration runs. It forgets the crew's memory in the Moot store (default ON) so a
-// baseline is not biased by facts learned in earlier runs; it is best-effort, a
-// failure is logged but does not fail the suite.
+// coldStart brings the shared memory of the suite to a clean starting state once, before the suite's
+// first iteration runs, when the suite's trials share one scope (PerSuite): the scope is named by the
+// suite, so a run of an earlier suite of the same name cannot bias the baseline. With PerTrial every
+// trial has a scope of its own, emptied before the trial is created (purgeBeforeTrial), so there is
+// nothing to do here. It never touches the crew's own memory. It is best-effort: a failure is logged
+// but does not fail the suite.
 //
 // It deliberately does NOT touch model residency. Loading and unloading models
 // on the GPUs is the exclusive concern of the JIT scheduler, which weighs the
@@ -36,15 +38,23 @@ import (
 // also disturb every other crew's resident models. Cold-start convergence is the
 // system's job: a cold start must perform as well as a warm one.
 func (r *CrewFitnessSuiteReconciler) coldStart(ctx context.Context, suite *kubemootv1alpha1.CrewFitnessSuite) {
-	log := logf.FromContext(ctx)
-
-	if kubemootv1alpha1.BoolOrTrue(suite.Spec.PurgeMemory) {
-		if purger := r.memoryPurgerFor(suite.Namespace); purger == nil {
-			log.Info("cold-start: purgeMemory requested but no Moot store serves the namespace; skipping")
-		} else if err := purger.EraseCrew(ctx, suite.Spec.CrewRef); err != nil {
-			log.Info("cold-start: purge crew memory failed", "crew", suite.Spec.CrewRef, "error", err)
-		} else {
-			log.Info("cold-start: purged crew memory", "crew", suite.Spec.CrewRef)
-		}
+	if !sharesTrialScope(suite) {
+		return
 	}
+	r.eraseSharedScope(ctx, suite, "cold-start")
+}
+
+// eraseSharedScope erases the scope the suite's trials share, and says so in the log. It is best-effort.
+func (r *CrewFitnessSuiteReconciler) eraseSharedScope(ctx context.Context, suite *kubemootv1alpha1.CrewFitnessSuite, when string) {
+	log := logf.FromContext(ctx)
+	purger := r.memoryPurgerFor(suite.Namespace)
+	if purger == nil {
+		log.Info(when + ": the suite shares a trial scope but no Moot store serves the namespace; skipping")
+		return
+	}
+	if err := purger.EraseTrial(ctx, suite.Spec.CrewRef, suite.Name); err != nil {
+		log.Info(when+": erasing the suite's trial memory failed", "suite", suite.Name, "error", err)
+		return
+	}
+	log.Info(when+": erased the suite's trial memory", "suite", suite.Name)
 }
