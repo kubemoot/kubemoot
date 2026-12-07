@@ -25,3 +25,8 @@ DEFINE COMPONENT memory-access
 DESCRIPTION Memory is reached only through the Moot store's API
 PATHS moot-store operator/pkg/bus/assets.go operator/pkg/natsaccounts operator/pkg/mesh
 NEVER [memory-store-api-only] a component outside moot-store imports a store backend or names a memory bucket (the operator packages that make the assets and write the store's grants, bus, natsaccounts and mesh, are the one stated exception)
+
+DEFINE COMPONENT fitness-memory
+DESCRIPTION A fitness trial reads and writes memory in a trial scope of its own and erases only that scope, so a trial starts cold and the facts a crew holds are never touched
+PATHS operator/internal/controller/fitness_trials.go operator/internal/controller/fitness_coldstart.go operator/internal/controller/crewfitness_trial_memory.go fitness-runner
+NEVER [fitness-never-erases-crew-memory] fitness code erases a crew's or the Moot's scope: the operator's fitness controllers and the fitness runner name no crew, Moot or person scope, call no erasure, promotion or fact deletion of the Moot store other than a trial's, and reach the store's erasure only through MemoryPurger, whose one erasing method is EraseTrial

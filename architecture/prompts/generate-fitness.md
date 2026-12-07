@@ -448,6 +448,50 @@ done <<<"${calls}"
 arch_done
 ```
 
+## Static memory rule
+
+The rule `fitness-never-erases-crew-memory` of `adl/memory.adl` is static and free-form, so its body is fixed the same way as the seam rules
+above: lines 1 to 4 of the file are the usual header, and everything after them is exactly the block below, byte for byte. The decisions the block
+carries, which you keep when the rule changes:
+
+- Fitness code is the operator's `fitness_*.go` and `crewfitness*.go` controllers and the Go files of `fitness-runner`; tests and comments never count.
+- Any name of an erasure, a promotion or a fact deletion other than a trial's, of a crew, Moot or person scope, or of the Moot store's erase and delete routes, is a violation, wherever it stands in a non-comment line.
+- The one door is the `MemoryPurger` interface of `fitness_trials.go`: it must offer `EraseTrial`, and no method but `Namespace` and `EraseTrial`. A missing file fails; the function never passes vacuously.
+
+**`fitness-never-erases-crew-memory`**. Lines 5 on of `fitness/fitness-never-erases-crew-memory.sh`:
+
+```bash
+# Engine: grep over the production Go sources of the fitness controllers and the fitness runner, and an awk read of the MemoryPurger interface (no depguard: the names are in strings as well as in imports).
+set -uo pipefail
+# shellcheck source=lib/lib.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/lib.sh"
+arch_init fitness-never-erases-crew-memory "${1:-}"
+# The fitness controllers (fitness_*.go, crewfitness*.go) and the runner. Tests and comments never count.
+fitness='^\./(operator/internal/controller/(fitness_|crewfitness)[^/]*|fitness-runner/[^/]*)\.go:'
+names='EraseCrew|EraseScope|EraseConversation|ErasePrincipal|PromoteCrew|DeleteFact|ScopeCrew|ScopeMoot|ScopePerson|/v1/erase/|/v1/memory/(delete|promote)'
+hits="$(arch_scan "${names}" '' drop '*.go' | grep -E "${fitness}" || true)"
+while IFS= read -r line; do
+  [ -n "${line}" ] && arch_fail "fitness code reaches memory a trial does not own: ${line}"
+done <<<"${hits}"
+# The anchor, checked in the main shell: the one door fitness code erases through, and what it can erase.
+purger=operator/internal/controller/fitness_trials.go
+if [ ! -f "${purger}" ]; then
+  arch_fail "${purger} not found, so the MemoryPurger interface cannot be checked"
+else
+  methods="$(awk '/^type MemoryPurger interface/ {in_i=1; next} in_i && /^}/ {exit} in_i && /^[[:space:]]+[A-Z][A-Za-z]*\(/ {sub(/\(.*/, ""); gsub(/[[:space:]]/, ""); print}' "${purger}")"
+  if ! grep -qx 'EraseTrial' <<<"${methods}"; then
+    arch_fail "${purger}: MemoryPurger has no EraseTrial method"
+  fi
+  while IFS= read -r method; do
+    case "${method}" in
+      ''|Namespace|EraseTrial) ;;
+      *) arch_fail "${purger}: MemoryPurger offers ${method}, and the only thing it may erase is a trial" ;;
+    esac
+  done <<<"${methods}"
+fi
+arch_done
+```
+
 ## Engines: the adoption test
 
 Do not build what exists. A function is a thin caller of an engine where one fits:
