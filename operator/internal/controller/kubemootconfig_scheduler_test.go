@@ -140,8 +140,8 @@ func TestReconcileSchedulerUnreadableIsUnknownNotFalse(t *testing.T) {
 			return cl.List(ctx, l, o...)
 		}}).Build()
 	r := &KubemootConfigReconciler{Client: c, Scheme: scheme, ConfigCache: NewConfigCache()}
-	if _, err := r.Reconcile(context.Background(), ctrl.Request{NamespacedName: types.NamespacedName{Name: DefaultKubemootConfigName}}); err != nil {
-		t.Fatal(err)
+	if _, err := r.Reconcile(context.Background(), ctrl.Request{NamespacedName: types.NamespacedName{Name: DefaultKubemootConfigName}}); err == nil {
+		t.Fatal("an unreadable scheduler returns the error so it is retried")
 	}
 	got := &kubemootv1alpha1.KubemootConfig{}
 	if err := c.Get(context.Background(), types.NamespacedName{Name: DefaultKubemootConfigName}, got); err != nil {
@@ -204,8 +204,8 @@ func TestReconcileRetriesAnUnreadableScheduler(t *testing.T) {
 		}}).Build()
 	r := &KubemootConfigReconciler{Client: c, Scheme: scheme, ConfigCache: NewConfigCache()}
 	res, err := r.Reconcile(context.Background(), ctrl.Request{NamespacedName: types.NamespacedName{Name: DefaultKubemootConfigName}})
-	if err != nil || res.RequeueAfter != schedulerRetryAfter {
-		t.Fatalf("got %+v %v, want a retry after %s", res, err, schedulerRetryAfter)
+	if err == nil || res.RequeueAfter != 0 {
+		t.Fatalf("got %+v %v, want the read error returned for controller-runtime's backoff", res, err)
 	}
 	_, good := reconcileScheduler(t, placementDeployment(defaultOperatorNamespace, 1, 1))
 	requireScheduler(t, good, metav1.ConditionTrue, reasonPlacementServiceReady)

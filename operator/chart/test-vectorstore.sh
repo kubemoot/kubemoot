@@ -115,7 +115,7 @@ out="$(render --set kubemootConfig.defaultEmbeddingModel.name=house-embed --set 
 out="$(render --set kubemootConfig.defaults.embeddingModel=own-embed --set kubemootConfig.defaultEmbeddingModel.create=false)"
 [ "$(count "$out" '.kind == "EmbeddingModel"')" = 0 ] || fail "an EmbeddingModel is rendered with create=false"
 [ "$(q "$out" 'select(.kind == "KubemootConfig") | .spec.defaults.embeddingModel')" = own-embed ] || fail "an explicit defaults.embeddingModel is not kept"
-out="$(render --set kubemootConfig.create=false)"
+out="$(render --set kubemootConfig.create=false --set placementService.url=http://placement.example:8080)"
 [ "$(count "$out" '.kind == "EmbeddingModel"')" = 0 ] || fail "a default EmbeddingModel is rendered without a KubemootConfig"
 
 echo "vector store render tests passed"

@@ -166,18 +166,22 @@ The chart sets `KUBEMOOT_PLACEMENT_SERVICE_URL` on each agent runtime, and the a
 reaches each [Moot Mesh sidecar](../../architecture/moot-mesh/) as `placement.serviceURL`
 in the agent's contract.
 
-The service runs one replica by default, which is the leader. Replicas elect a leader
-through NATS and only the leader is Ready, so a second replica is a standby that takes
-over within the lease when the leader's node is lost. Set more for an install that must
-not wait for a restart:
+The service runs two replicas by default. Replicas elect a leader through NATS and only the
+leader is Ready, so the second is a standby that takes over within the lease. The pair means a
+node drain or a rollout (the PodDisruptionBudget lets one pod go) never takes placement down.
+A single replica places too, but placement stops while its pod is replaced; the quickstart runs
+one on a laptop:
 
 ```yaml
 placementService:
-  replicaCount: 2    # one leader, one standby
+  replicaCount: 1    # one leader, no standby
 ```
 
 `placementService.url` overrides the address agents call; empty means the in-cluster
-Service on port 8080. The KubemootConfig reports the service in its `SchedulerAvailable`
+Service on port 8080. With `kubemootConfig.create: false` the KubemootConfig is yours and the
+chart cannot point agents at the service for you, so the render fails unless you set
+`placementService.url`; set the same URL in your KubemootConfig at
+`spec.defaults.scheduler.placementService` with `enabled: true`. The KubemootConfig reports the service in its `SchedulerAvailable`
 condition, and each Crew shows `CapacityAvailable` False with reason `SchedulerUnavailable`
 while it is False:
 
@@ -363,8 +367,8 @@ release. This is how the reference deployment runs Kubemoot.
 The chart values `placementService.enabled` and `placementService.agentsUse` are gone: the
 placement service is part of every install and every agent uses it. A values file that
 still sets either one is ignored, so an install that had `enabled: false` now runs the
-service, with one replica, and its agents place through it. Remove the two keys from
-your values. The default replica count is one; keep `replicaCount: 2` if you ran two.
+service, with two replicas, and its agents place through it. Remove the two keys from
+your values. A chart with `kubemootConfig.create: false` now also needs `placementService.url`.
 
 ### The Moot is cluster scoped: delete the Moot CRD first
 

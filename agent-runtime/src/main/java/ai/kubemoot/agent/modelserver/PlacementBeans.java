@@ -18,10 +18,11 @@ import org.slf4j.LoggerFactory;
  * configuration selects, and how placement reaches the cluster.
  *
  * <p>An agent holds no grant on the cluster buckets (server state, tickets, demand), so every placement object
- * here is built over {@link NoClusterBus}. The agent places through the placement service
- * ({@code KUBEMOOT_PLACEMENT_SERVICE_URL}), reads the servers from it, and wakes a model through its own
- * connection on {@code kubemoot.server.model.>}. Without the service, placement sees no server and the call
- * runs on the model server the agent was bound to.</p>
+ * here is built over {@link NoClusterBus}. Every install runs the placement service, and the agent places each
+ * call through it ({@code KUBEMOOT_PLACEMENT_SERVICE_URL}, set by the operator on every agent): the service
+ * reads the servers, and the agent wakes a model through its own connection on
+ * {@code kubemoot.server.model.>}. The code that runs a call on the bound server when the service cannot be
+ * reached is a substitute that a later change removes; it is not a mode of the design.</p>
  */
 @ApplicationScoped
 public class PlacementBeans {

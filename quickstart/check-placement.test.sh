@@ -46,13 +46,25 @@ stream no-server "$(done_with "$(call '' 'warm')")"
 expect no-server 1 "the call names no server"
 
 stream static-reason "$(done_with "$(call ollama-local 'static fallback (readiness unknown)')")"
-expect static-reason 1 "the pick reason says static"
+expect static-reason 1 "the scheduler did not place the call"
 
 stream static-upper "$(done_with "$(call ollama-local 'Static pick')")"
-expect static-upper 1 "the pick reason says static"
+expect static-upper 1 "the scheduler did not place the call"
 
 stream one-bad-of-two "$(done_with "$(call ollama-local 'warm'),$(call ollama-local 'static fallback')")"
-expect one-bad-of-two 1 "the pick reason says static"
+expect one-bad-of-two 1 "the scheduler did not place the call"
+
+stream degraded "$(done_with "$(call ollama-local 'placement service unavailable (degraded): connection refused; used the declared server')")"
+expect degraded 1 "the scheduler did not place the call"
+
+stream unavailable "$(done_with "$(call ollama-local 'Placement Unavailable')")"
+expect unavailable 1 "the scheduler did not place the call"
+
+stream bound "$(done_with "$(call ollama-local 'bound: placement service not reachable')")"
+expect bound 1 "the scheduler did not place the call"
+
+stream bound-inside-ok "$(done_with "$(call ollama-local 'warm; the model is bound to slot 1')")"
+expect bound-inside-ok 0 "placement: 1 call(s)"
 
 printf 'data: not json\n' >"$work/not-json"
 expect not-json 1 "not JSON"
