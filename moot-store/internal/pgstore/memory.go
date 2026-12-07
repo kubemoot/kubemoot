@@ -24,6 +24,8 @@ func (s *Store) scope(ref store.ScopeRef) dbScope {
 		return dbScope{"crew", ref.Ref}
 	case store.ScopePerson:
 		return dbScope{"person", s.cfg.Hash(ref.Ref)}
+	case store.ScopeTrial:
+		return dbScope{"trial", ref.Ref}
 	}
 	return dbScope{"moot", mootRef}
 }

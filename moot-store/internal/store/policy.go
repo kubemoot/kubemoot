@@ -31,6 +31,23 @@ var dnsLabel = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$`)
 // ValidCrew reports whether name is a crew name: a DNS label.
 func ValidCrew(name string) bool { return dnsLabel.MatchString(name) }
 
+var dnsSubdomain = regexp.MustCompile(`^[a-z0-9]([-a-z0-9.]{0,251}[a-z0-9])?$`)
+
+// TrialRef is the reference of a trial scope: the crew that owns the trial, a dot, and the CrewFitness
+// name. A crew name is a DNS label and holds no dot, so the first dot splits the two. The owner is part
+// of the scope's name, so a crew's runtime that names another crew's CrewFitness reaches a scope of its
+// own and never the other crew's.
+func TrialRef(crew, fitness string) string { return crew + "." + fitness }
+
+// TrialCrew is the crew that owns a trial scope reference, "" when ref is not a well-formed one.
+func TrialCrew(ref string) string {
+	crew, fitness, ok := strings.Cut(ref, ".")
+	if !ok || !ValidCrew(crew) || !dnsSubdomain.MatchString(fitness) || len(ref) > MaxRefBytes {
+		return ""
+	}
+	return crew
+}
+
 // HashPrincipal is the keyed pseudonym of a principal. Empty stays empty.
 func HashPrincipal(key []byte, principal string) string {
 	if principal == "" {
@@ -56,18 +73,25 @@ func ValidateScope(ref ScopeRef) error {
 		if ref.Ref == "" || len(ref.Ref) > MaxRefBytes {
 			return invalid("a person scope needs a principal of at most 256 bytes")
 		}
+	case ScopeTrial:
+		if TrialCrew(ref.Ref) == "" {
+			return invalid("a trial scope needs the owning crew and the CrewFitness name (TrialRef)")
+		}
 	default:
 		return invalid("unknown scope")
 	}
 	return nil
 }
 
-// ScopeObject names a scope in an audit entry: scope.moot, scope.crew.<name> or
-// scope.person. A person is never named here: the entry's principal field holds
+// ScopeObject names a scope in an audit entry: scope.moot, scope.crew.<name>,
+// scope.trial.<crew>.<fitness> or scope.person. A person is never named here: the entry's principal field holds
 // the keyed hash.
 func ScopeObject(ref ScopeRef) string {
 	if ref.Scope == ScopeCrew {
 		return "scope.crew." + ref.Ref
+	}
+	if ref.Scope == ScopeTrial {
+		return "scope.trial." + ref.Ref
 	}
 	return "scope." + string(ref.Scope)
 }
@@ -281,6 +305,9 @@ func validHandleKey(h Handle) bool {
 		return ValidCrew(h.Key)
 	case ScopePerson:
 		return personKey.MatchString(h.Key)
+	case ScopeTrial:
+		// A backend names a trial by the reference or by a keyed token of it.
+		return TrialCrew(h.Key) != "" || personKey.MatchString(h.Key)
 	}
 	return false
 }

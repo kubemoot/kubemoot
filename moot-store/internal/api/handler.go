@@ -173,7 +173,9 @@ func writeError(w http.ResponseWriter, status int, msg string) {
 type endpoint[Req, Resp any] struct {
 	path      string
 	authorize func(wl workload.Workload, req *Req) bool
-	call      func(ctx context.Context, req *Req) (*Resp, error)
+	// bind fills what the caller's identity decides before the request is authorized; nil for most.
+	bind func(wl workload.Workload, req *Req)
+	call func(ctx context.Context, req *Req) (*Resp, error)
 	// person names the person the request is for, "" when it is for none. An agent runtime's
 	// request that names one needs the door's assertion for that person.
 	person func(req *Req) string
@@ -196,6 +198,9 @@ func register[Req, Resp any](h *Handler, e endpoint[Req, Resp]) {
 		var req Req
 		if !decode(w, r, &req) {
 			return
+		}
+		if e.bind != nil {
+			e.bind(wl, &req)
 		}
 		if !e.authorize(wl, &req) || !h.asserted(r, wl, personOf(e.person, &req)) {
 			h.refuse(w, r, wl)

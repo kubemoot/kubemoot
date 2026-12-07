@@ -11,7 +11,8 @@ import (
 )
 
 // fscope is a memory scope as this store keys it: key is the crew name for a
-// crew and the keyed hash of the principal for a person, empty for the Moot.
+// crew, the keyed hash of the principal for a person and a token of the
+// reference for a trial, empty for the Moot.
 type fscope struct {
 	kind store.Scope
 	key  string
@@ -21,16 +22,21 @@ func (s *Store) scopeOf(ref store.ScopeRef) fscope {
 	if ref.Scope == store.ScopePerson {
 		return fscope{kind: store.ScopePerson, key: s.cfg.Hash(ref.Ref)}
 	}
+	if ref.Scope == store.ScopeTrial {
+		return fscope{kind: store.ScopeTrial, key: tok(ref.Ref)}
+	}
 	return fscope{kind: ref.Scope, key: ref.Ref}
 }
 
-// id is the scope as one index token: m, c-<crew> or p-<hash>.
+// id is the scope as one index token: m, c-<crew>, p-<hash> or t-<token>.
 func (f fscope) id() string {
 	switch f.kind {
 	case store.ScopeCrew:
 		return "c-" + f.key
 	case store.ScopePerson:
 		return "p-" + f.key
+	case store.ScopeTrial:
+		return "t-" + f.key
 	}
 	return "m"
 }
@@ -49,13 +55,15 @@ func scopeFromID(id string) (fscope, bool) {
 		return fscope{kind: store.ScopeCrew, key: key}, true
 	case "p":
 		return fscope{kind: store.ScopePerson, key: key}, true
+	case "t":
+		return fscope{kind: store.ScopeTrial, key: key}, true
 	}
 	return fscope{}, false
 }
 
 // keyPrefix is what precedes a fact token in this scope's bucket.
 func (f fscope) keyPrefix() string {
-	if f.kind == store.ScopePerson {
+	if f.kind == store.ScopePerson || f.kind == store.ScopeTrial {
 		return f.key + ".f."
 	}
 	return "f."
@@ -71,6 +79,8 @@ func (s *Store) bucket(ctx context.Context, f fscope) (jetstream.KeyValue, error
 		return s.crewFacts(ctx, f.key)
 	case store.ScopePerson:
 		return s.pfact, nil
+	case store.ScopeTrial:
+		return s.tfact, nil
 	}
 	return s.mfact, nil
 }

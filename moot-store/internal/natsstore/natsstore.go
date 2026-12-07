@@ -63,6 +63,7 @@ type Store struct {
 	conv   jetstream.KeyValue // conv.<id>: record; own.<owner>.<id>: owner index
 	mfact  jetstream.KeyValue // Moot facts
 	pfact  jetstream.KeyValue // person facts, <hash>.f.<id>
+	tfact  jetstream.KeyValue // trial facts, <token>.f.<id>
 	index  jetstream.KeyValue // provenance index: c.<conversation>.<scope>.<id>, p.<hash>.<scope>.<id>
 	meta   jetstream.KeyValue // pinned embedding dimension
 	guards jetstream.KeyValue // fitness idempotency
@@ -141,7 +142,7 @@ func (s *Store) open(ctx context.Context) error {
 		dst  *jetstream.KeyValue
 		kind string
 	}{
-		{&s.conv, "conv"}, {&s.mfact, "mfact"}, {&s.pfact, "pfact"},
+		{&s.conv, "conv"}, {&s.mfact, "mfact"}, {&s.pfact, "pfact"}, {&s.tfact, "tfact"},
 		{&s.index, "index"}, {&s.meta, "meta"}, {&s.guards, "guard"},
 	}
 	for _, b := range buckets {

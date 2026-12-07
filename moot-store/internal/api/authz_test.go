@@ -28,6 +28,10 @@ func TestThePolicyMatrix(t *testing.T) {
 		{agent, opRecallCrew, crewAlpha, true}, {agent, opRecallCrew, crewBravo, false},
 		{agent, opPromote, crewAlpha, false}, {agent, opPromote, crewBravo, false},
 		{agent, opWriteMoot, "", false}, {agent, opRecallMoot, "", true},
+		{agent, opWriteTrial, crewAlpha, true}, {agent, opWriteTrial, crewBravo, false}, {agent, opWriteTrial, "", false},
+		{agent, opRecallTrial, crewAlpha, true}, {agent, opRecallTrial, crewBravo, false}, {agent, opRecallTrial, "", false},
+		{gateway, opWriteTrial, crewAlpha, false}, {gateway, opRecallTrial, crewAlpha, false},
+		{operator, opWriteTrial, crewAlpha, false}, {operator, opRecallTrial, crewAlpha, false},
 		{agent, opWritePerson, "", true}, {agent, opRecallPerson, "", true},
 		{agent, opConversation, "", false}, {agent, opErase, "", false}, {agent, opAuditAppend, "", false},
 		{agent, opAuditList, "", false}, {agent, opFitness, crewAlpha, false}, {agent, opReindex, "", false},
@@ -55,10 +59,11 @@ func TestThePolicyMatrix(t *testing.T) {
 
 func TestScopeSelectsTheOperation(t *testing.T) {
 	for ref, want := range map[store.ScopeRef][2]operation{
-		{Scope: store.ScopeMoot}:             {opWriteMoot, opRecallMoot},
-		{Scope: store.ScopeCrew, Ref: "a"}:   {opWriteCrew, opRecallCrew},
-		{Scope: store.ScopePerson, Ref: "p"}: {opWritePerson, opRecallPerson},
-		{Scope: "unknown"}:                   {opWriteMoot, opRecallMoot},
+		{Scope: store.ScopeMoot}:              {opWriteMoot, opRecallMoot},
+		{Scope: store.ScopeCrew, Ref: "a"}:    {opWriteCrew, opRecallCrew},
+		{Scope: store.ScopePerson, Ref: "p"}:  {opWritePerson, opRecallPerson},
+		{Scope: store.ScopeTrial, Ref: "a.f"}: {opWriteTrial, opRecallTrial},
+		{Scope: "unknown"}:                    {opWriteMoot, opRecallMoot},
 	} {
 		if writeOp(ref) != want[0] || recallOp(ref) != want[1] {
 			t.Errorf("%+v: %s %s", ref, writeOp(ref), recallOp(ref))
@@ -72,5 +77,9 @@ func TestScopeSelectsTheOperation(t *testing.T) {
 	if crewOf(store.ScopeRef{Scope: store.ScopeCrew, Ref: "a"}) != "a" ||
 		crewOf(store.ScopeRef{Scope: store.ScopePerson, Ref: "a"}) != "" {
 		t.Error("only a crew scope names a crew")
+	}
+	if crewOf(store.ScopeRef{Scope: store.ScopeTrial, Ref: "a.fit-1"}) != "a" ||
+		crewOf(store.ScopeRef{Scope: store.ScopeTrial, Ref: "fit-1"}) != "" {
+		t.Error("a trial scope names its owner, and one with no owner names none")
 	}
 }

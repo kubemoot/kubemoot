@@ -25,7 +25,23 @@ func writtenFor(r *writeRequest) string {
 }
 
 func (s scopeJSON) ref() store.ScopeRef {
+	if s.Scope == string(store.ScopeTrial) {
+		// A trial names its owner. With no crew the reference stays empty and the store refuses it.
+		ref := ""
+		if s.Crew != "" {
+			ref = store.TrialRef(s.Crew, s.Ref)
+		}
+		return store.ScopeRef{Scope: store.ScopeTrial, Ref: ref}
+	}
 	return store.ScopeRef{Scope: store.Scope(s.Scope), Ref: s.Ref}
+}
+
+// bindTrial gives an agent runtime's trial scope its own crew when the request names none, so a
+// runtime reaches the trials of its crew by the CrewFitness name alone.
+func bindTrial(wl workload.Workload, s *scopeJSON) {
+	if s.Scope == string(store.ScopeTrial) && s.Crew == "" && wl.Component == workload.AgentRuntime {
+		s.Crew = wl.Crew
+	}
 }
 
 // memory registers the memory operations. Crew confinement is here: a request
@@ -36,6 +52,7 @@ func (h *Handler) memory() {
 	s := h.store
 	register(h, endpoint[writeRequest, writeResponse]{
 		path: "/v1/memory/write",
+		bind: func(wl workload.Workload, r *writeRequest) { bindTrial(wl, &r.Scope) },
 		authorize: func(wl workload.Workload, r *writeRequest) bool {
 			ref := r.Scope.ref()
 			return allowed(wl, writeOp(ref), crewOf(ref))
@@ -50,6 +67,7 @@ func (h *Handler) memory() {
 	})
 	register(h, endpoint[recallRequest, recallResponse]{
 		path: "/v1/memory/recall",
+		bind: func(wl workload.Workload, r *recallRequest) { bindTrial(wl, &r.Scope) },
 		authorize: func(wl workload.Workload, r *recallRequest) bool {
 			ref := r.Scope.ref()
 			return allowed(wl, recallOp(ref), crewOf(ref))
