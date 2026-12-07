@@ -210,7 +210,7 @@ thread is the shared working state of the turn (see [Multi-agent](#multi-agent))
 rediscovering them. It lives in the [Moot store](../../reference/moot-store/), in three
 explicit scopes. The **Moot's** facts are shared by every crew of the Moot and are written
 when a crew retires and its facts are promoted, and by an administrator through the [memory API](../../reference/memory-api/) (`kmctl memory add --scope moot`). The **crew's** facts are the crew's own
-working memory, written by its agents (and edited by an administrator through the same API). A **person's** facts (person scope) are kept only when
+working memory, written by its agents (and edited by an administrator through the same API). A **fitness trial** has a scope of its own: its turns read and write that scope in place of the crew's, so a trial starts with empty memory and the crew's facts are never touched (see [Independent trials](../../reference/crewfitnesssuite/#independent-trials)). A **person's** facts (person scope) are kept only when
 the installer opts in, are shown only to that person and are written only for a verified
 person whose door-signed assertion the store accepts; see
 [Two scopes](../../reference/crew/#two-scopes-the-crews-facts-and-a-persons). Memory belongs

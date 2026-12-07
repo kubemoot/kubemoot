@@ -15,7 +15,7 @@ The store is new in 0.98, and it is where every crew's memory lives, because eve
 | Facet | What it holds | Who calls it |
 |-------|---------------|--------------|
 | Conversations | A conversation's owner, title and turns, so a person can list their conversations, read one and continue it. The door authorizes against the owner on every request | The discussion gateway |
-| Memory | Facts, in three scopes: the Moot's (shared by every crew), a crew's (its own working memory) and a person's (shown only to them) | The agent runtime (crew and person scope, and a read of the Moot's), the operator (promotion, and an administrator's edits to the Moot's and a crew's scope) |
+| Memory | Facts, in four scopes: the Moot's (shared by every crew), a crew's (its own working memory), a person's (shown only to them) and a fitness trial's (the memory of one run, erased when it ends) | The agent runtime (crew and person scope, and a read of the Moot's), the operator (promotion, and an administrator's edits to the Moot's and a crew's scope) |
 | Records | An append-only audit trail and per-run, per-scenario fitness scores | The gateway and the operator |
 | Erasure | Removing everything derived from a person or from a conversation | The gateway and the operator |
 
@@ -30,6 +30,9 @@ Every fact lives in exactly one scope, and the scope is part of the record, neve
 | Moot | nothing (one per Moot) | With the Moot, expiring after `factTTL` without use | Promotion only, when a crew retires | Every crew of the Moot |
 | Crew | the crew (a DNS label) | While the crew lives, and until it retires | The crew's own agents | The crew |
 | Person | the person (the id the door gave them) | Until they erase it or `personFactRetention` runs out. Off until you turn `people` on | The agent runtime, for a verified person | That person's turns, in any crew of the Moot |
+| Trial | the crew that owns it and a CrewFitness name | From the first fact a fitness trial writes until the trial ends or its CrewFitness is deleted, when the operator erases it | The crew's own agents, in the turns of that trial | The same agents, in those turns |
+
+A trial scope is how a [fitness run](../crewfitnesssuite/#independent-trials) gets cold memory without touching the crew's own: the turns of a trial read and write the trial's scope in place of the crew's, and nothing else changes. The store keeps the owning crew as part of the scope's name, so only the runtime of that crew reaches it. It has the crew's limits (`factTTL`, the fact cap) and the same erase, export and forgotten-record paths.
 
 **Retirement promotes what the crew learned about the project.** When a crew is deleted, the operator moves every fact of its crew scope to the Moot's, keeping each fact's link to the conversation that produced it, and then forgets what is left of the crew's scope. Nothing about a person is promoted: the person scope is never read, so a fact someone asked to be remembered stays theirs. A promotion that fails keeps the crew and is tried again, so a crew never retires with what only it knew.
 
@@ -39,7 +42,7 @@ Every fact lives in exactly one scope, and the scope is part of the record, neve
 
 **Export by scope.** The gateway also serves a person their own: `GET /api/v1/memory/person/export`, for every crew of the Moot, with the person taken from the verified caller and never from the request. `memory/export` returns every live fact of one scope, oldest first: its id, text, attributes and times. It carries when each fact expires (`expiresAt`, absent for one that never does) and no sources and no vectors, because the pseudonymous links stay in the store, and it names exactly one scope, so exporting a person never includes another person's facts, the Moot's or a crew's. The Moot's and a crew's export are the gateway's and the operator's. A person's export is the gateway's alone, which has authenticated that person.
 
-**Erasure by scope.** `erase/scope` deletes every fact of one scope by its prefix, whatever its sources, even one past its retention that no sweep has removed. It forgets the Moot's, a crew's or one person's scope and nothing outside it. It does not follow sources into other scopes: erasing a person (below) does.
+**Erasure by scope.** `erase/scope` deletes every fact of one scope by its prefix, whatever its sources, even one past its retention that no sweep has removed. It forgets the Moot's, a crew's, one trial's or one person's scope and nothing outside it. It does not follow sources into other scopes: erasing a person (below) does.
 
 ## The data rule
 
@@ -142,7 +145,7 @@ A caller presents its projected ServiceAccount token, with the audience `kubemoo
 |-----------|--------|
 | `agent-runtime` (names its one crew) | Read and write its own crew's facts. Read the Moot's facts. Read and write the person memory of the person a turn is answering |
 | `gateway` | The conversation operations, erasure, export and erase any scope (a person's included), append to the audit trail |
-| `operator` | Fitness history, the audit trail, promote a crew's facts to the Moot (a retiring crew's), write the Moot's or a crew's facts, delete one fact of those scopes by id, export and erase the Moot's or a crew's scope, reindex, erasure |
+| `operator` | Fitness history, the audit trail, promote a crew's facts to the Moot (a retiring crew's), write the Moot's or a crew's facts, delete one fact of those scopes by id, export and erase the Moot's, a crew's or a trial's scope, reindex, erasure |
 
 The operator makes the list. Each crew's agents run as their own ServiceAccount, `<crew>-agents`, which the operator creates (with no API token mounted) unless an Agent names its own in `spec.deployment.serviceAccountName`. A ServiceAccount two crews name can be registered for only one of them, so the Moot's `Store` condition says `ServiceAccountShared` and the first crew by name has memory: give each crew's agents their own.
 
