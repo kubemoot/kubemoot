@@ -11,19 +11,23 @@
 #
 # It never deletes a cluster or context the quickstart did not create, and it leaves alone a
 # Moot or a namespace it did not create (it stops and names them, unless --include-others).
+# It acts only on a cluster whose fingerprint (the kube-system UID and the API server URL)
+# matches the record, and it reads a record only when every value is one the quickstart makes.
 #
 # Usage: uninstall.sh [--context NAME] [--plan] [--yes] [--keep-cluster] [--include-others]
 #   --context NAME     the context to remove from (needed when there is no record, or
 #                      when several installs are recorded)
 #   --plan             print what would be removed and stop
-#   --yes              do not ask (a run without a record asks before deleting anything)
+#   --yes              do not ask before running a recorded plan (never skips the question for
+#                      a run without a record, or for a kind cluster whose context is gone)
 #   --keep-cluster     remove the contents of a kind cluster the quickstart created, but
 #                      keep the cluster itself
 #   --include-others   also delete Moots the quickstart did not create
 #
-# Without a record (the state file is gone) it finds the quickstart's releases, namespaces and
-# Moot in the context you name, shows them, and asks before deleting anything. It never
-# removes the cluster in that case.
+# Without a record (the state file is gone) it considers only objects carrying the label
+# kubemoot.ai/created-by=quickstart, which the install puts on everything it creates, shows
+# them, and always asks before deleting anything (--yes does not skip that question). It never
+# deletes CRDs or the cluster in that case.
 #
 # Environment: UNINSTALL_TIMEOUT is the safety net in seconds for each deletion (default 600).
 
@@ -38,6 +42,7 @@ PLAN_ONLY=""
 ASSUME_YES=""
 KEEP_CLUSTER=""
 INCLUDE_OTHERS=""
+NOSTATE=""
 UNINSTALL_TIMEOUT="${UNINSTALL_TIMEOUT:-600}"
 
 usage() {
@@ -62,18 +67,19 @@ parse_args() {
   done
 }
 
-# find_state: sets STATE_FILE to the record to use, or "" when there is none for REQ_CONTEXT.
+# find_state: sets STATE_FILE to a validated record, or "" when there is none for REQ_CONTEXT.
 find_state() {
   local dir file count=0 found=""
   STATE_FILE=""
   if [ -n "$REQ_CONTEXT" ]; then
     file="$(qs_state_file "$REQ_CONTEXT")"
-    [ -r "$file" ] && STATE_FILE="$file"
+    if [ -r "$file" ]; then qs_state_validate "$file"; STATE_FILE="$file"; fi
     return 0
   fi
   dir="$(qs_state_dir)"
   for file in "$dir"/*.state; do
     [ -r "$file" ] || continue
+    qs_state_validate "$file"
     count=$((count + 1)); found="$file"
   done
   if [ "$count" -eq 1 ]; then STATE_FILE="$found"; return 0; fi
@@ -82,26 +88,39 @@ find_state() {
     for file in "$dir"/*.state; do echo "  $(qs_state_get "$file" context)" >&2; done
     exit 2
   fi
-  qs_die "no record of a quickstart install in $dir. To remove one without a record, name the context: --context NAME (you will be asked before anything is deleted)"
+  qs_die "no record of a quickstart install in $dir. To remove one without a record, name the context: --context NAME (only objects labelled $QS_LABEL_KEY=$QS_LABEL_VALUE are considered, and you are asked before anything is deleted)"
 }
 
-# discover_state FILE: with no record, builds one from what the quickstart's layout shows in
-# the context. Every entry is something that exists now; the cluster is never an entry.
+# marked KIND [kubectl args]: the names of the objects of KIND that carry the quickstart's label.
+marked() {
+  local kind="$1"
+  shift
+  kubectl get "$kind" "$@" -l "$QS_LABEL_KEY=$QS_LABEL_VALUE" -o name 2>/dev/null | sed 's|^.*/||'
+}
+
+# discover_state FILE: with no record, builds one from the objects that carry the quickstart's
+# label. An unlabelled namesake is not an entry, and neither a CRD nor the cluster ever is.
 discover_state() {
   local file="$1" ns rel
   qs_state_add "$file" context "$REQ_CONTEXT"
   qs_state_add "$file" cluster_created false
-  for rel in kubemoot-operator/kubemoot nats/nats cnpg/cnpg-system; do
-    helm status "${rel%%/*}" -n "${rel#*/}" >/dev/null 2>&1 && qs_state_add "$file" release "$rel"
-  done
   for ns in kubemoot nats ollama cnpg-system hello; do
-    kubectl get namespace "$ns" >/dev/null 2>&1 && qs_state_add "$file" namespace "$ns"
+    marked namespace | grep -qx -- "$ns" && qs_state_add "$file" namespace "$ns"
   done
-  kubectl get moot hello >/dev/null 2>&1 && qs_state_add "$file" moot hello
-  kubectl get crd -o name 2>/dev/null | grep -q '\.kubemoot\.ai$' && qs_state_add "$file" crd_group kubemoot.ai
-  kubectl get namespace ollama >/dev/null 2>&1 && qs_state_add "$file" manifest ollama.yaml
-  kubectl get secret kubemoot-nats-trust -n kubemoot >/dev/null 2>&1 && qs_state_add "$file" secret kubemoot/kubemoot-nats-trust
+  for rel in kubemoot-operator/kubemoot nats/nats cnpg/cnpg-system; do
+    helm_marked "${rel%%/*}" "${rel#*/}" && qs_state_add "$file" release "$rel"
+  done
+  marked moots | grep -qx hello && qs_state_add "$file" moot hello
+  qs_state_all "$file" namespace | grep -qx ollama && qs_state_add "$file" manifest ollama.yaml
+  if qs_state_all "$file" namespace | grep -qx kubemoot && marked secrets -n kubemoot | grep -qx kubemoot-nats-trust; then
+    qs_state_add "$file" secret kubemoot/kubemoot-nats-trust
+  fi
   return 0
+}
+
+# helm_marked NAME NAMESPACE: true when the release's Secrets carry the quickstart's label.
+helm_marked() {
+  kubectl get secrets -n "$2" -l "owner=helm,name=$1,$QS_LABEL_KEY=$QS_LABEL_VALUE" -o name 2>/dev/null | grep -q .
 }
 
 # other_moots FILE: the Moots in the cluster that FILE does not record, one per line.
@@ -121,16 +140,19 @@ plan() {
     echo "forget-record"
     return 0
   fi
-  others="$(other_moots "$file")"
+  others=""
+  [ -n "$NOSTATE" ] || others="$(other_moots "$file")"
   if [ -n "$others" ] && [ -z "$INCLUDE_OTHERS" ]; then
     echo "uninstall: Moots the quickstart did not create exist: $(echo "$others" | tr '\n' ' ')" >&2
     qs_die "deleting the CRDs would delete them; remove them first or pass --include-others"
   fi
-  for item in $others; do echo "delete-moot $item"; done
-  for item in $(qs_state_all "$file" moot); do echo "delete-crew $item"; echo "delete-moot $item"; done
-  for item in $(plan_releases "$file"); do
-    echo "uninstall-release ${item%%/*} ${item#*/}"
-  done
+  while IFS= read -r item; do [ -z "$item" ] || echo "delete-moot $item"; done <<<"$others"
+  while IFS= read -r item; do
+    [ -z "$item" ] || { echo "delete-crew $item"; echo "delete-moot $item"; }
+  done < <(qs_state_all "$file" moot)
+  while IFS= read -r item; do
+    [ -z "$item" ] || echo "uninstall-release ${item%%/*} ${item#*/}"
+  done < <(plan_releases "$file")
   plan_cluster_scoped "$file"
   echo "forget-record"
 }
@@ -144,14 +166,19 @@ plan_releases() {
   grep -v '^kubemoot-operator/' <<<"$rels" || true
 }
 
-# plan_cluster_scoped FILE: what remains once the releases are gone.
+# plan_cluster_scoped FILE: what remains once the releases are gone. A run without a record
+# never plans a CRD.
 plan_cluster_scoped() {
   local file="$1" item
-  for item in $(qs_state_all "$file" manifest); do echo "delete-manifest $item"; done
-  for item in $(qs_state_all "$file" secret); do echo "delete-secret ${item%%/*} ${item#*/}"; done
-  for item in $(qs_state_all "$file" crd_group); do echo "delete-crds $item"; done
-  qs_state_all "$file" release | grep -qx 'cnpg/cnpg-system' && echo "delete-crds cnpg.io"
-  for item in $(qs_state_all "$file" namespace); do echo "delete-namespace $item"; done
+  while IFS= read -r item; do [ -z "$item" ] || echo "delete-manifest $item"; done < <(qs_state_all "$file" manifest)
+  while IFS= read -r item; do
+    [ -z "$item" ] || echo "delete-secret ${item%%/*} ${item#*/}"
+  done < <(qs_state_all "$file" secret)
+  if [ -z "$NOSTATE" ]; then
+    while IFS= read -r item; do [ -z "$item" ] || echo "delete-crds $item"; done < <(qs_state_all "$file" crd_group)
+    if qs_state_all "$file" release | grep -qx 'cnpg/cnpg-system'; then echo "delete-crds cnpg.io"; fi
+  fi
+  while IFS= read -r item; do [ -z "$item" ] || echo "delete-namespace $item"; done < <(qs_state_all "$file" namespace)
   return 0
 }
 
@@ -184,12 +211,15 @@ delete_manifest() {
   esac
 }
 
-delete_crds() { # GROUP
-  local names
-  names="$(kubectl get crd -o name 2>/dev/null | grep -- "\\.$1\$" || true)"
-  [ -n "$names" ] || return 0
-  # shellcheck disable=SC2086 # one CRD name per word
-  kubectl delete $names --ignore-not-found --wait "$(wait_arg)"
+# delete_crds GROUP: every CRD of an allowed group (kubemoot.ai, cnpg.io).
+delete_crds() {
+  local name
+  local -a names=()
+  while IFS= read -r name; do
+    [ -z "$name" ] || names+=("$name")
+  done < <(kubectl get crd -o name 2>/dev/null | grep -E -- "\\.${1//./\\.}\$" || true)
+  [ "${#names[@]}" -gt 0 ] || return 0
+  kubectl delete "${names[@]}" --ignore-not-found --wait "$(wait_arg)"
 }
 
 uninstall_release() { # NAME NAMESPACE
@@ -215,12 +245,12 @@ apply_action() {
   esac
 }
 
-# confirm_without_record: a run with no record asks before deleting anything.
-confirm_without_record() {
-  [ -z "$ASSUME_YES" ] || return 0
-  qs_interactive || qs_die "there is no record of this install and no terminal to ask on; review with --plan, then pass --yes"
-  printf 'Delete all of the above from context %s? [y/N] ' "$REQ_CONTEXT"
+# confirm PROMPT ALWAYS WHY: asks; ALWAYS=1 means --yes does not answer for you.
+confirm() {
   local answer=""
+  if [ -z "$2" ] && [ -n "$ASSUME_YES" ]; then return 0; fi
+  qs_interactive || qs_die "$3 needs your answer and there is no terminal to ask on; review it with --plan and run it from a terminal"
+  printf '%s [y/N] ' "$1"
   IFS= read -r answer || true
   case "$answer" in y | Y | yes | YES) return 0 ;; *) echo "Nothing was deleted."; exit 0 ;; esac
 }
@@ -229,44 +259,60 @@ need_kind() { command -v kind >/dev/null 2>&1 || qs_die "removing the kind clust
 
 # select_cluster: points kubectl and helm at the recorded context (or the named one).
 select_cluster() {
-  local ctx="$1"
   qs_load_contexts
-  qs_context_exists "$ctx" || return 1
-  qs_pin_context "$ctx"
+  qs_context_exists "$1" || return 1
+  qs_pin_context "$1"
+}
+
+# gone_cluster: the recorded context is no longer in the kubeconfig. Only a kind cluster the
+# quickstart made can still be removed, and only when kind itself still lists it.
+gone_cluster() {
+  local ctx="$1" kind_name
+  [ -z "$NOSTATE" ] || qs_die "no context named $ctx in your kubeconfig"
+  kind_name="$(qs_state_get "$STATE_FILE" kind_name)"
+  [ -n "$kind_name" ] || qs_die "context $ctx is not in your kubeconfig, and the record names no kind cluster to remove"
+  need_kind
+  kind get clusters 2>/dev/null | grep -qx -- "$kind_name" ||
+    qs_die "context $ctx is not in your kubeconfig and kind does not list a cluster named $kind_name; delete the record $STATE_FILE if it is stale"
+  echo "context $ctx is gone from your kubeconfig; kind lists the cluster $kind_name"
+  KEEP_CLUSTER=""
+  KIND_GONE=1
 }
 
 main() {
-  local line ctx kind_name nostate=""
+  local ctx line need_always=""
+  local -a words
+  KIND_GONE=""
   parse_args "$@"
   command -v kubectl >/dev/null 2>&1 || qs_die "missing tool: kubectl"
   command -v helm >/dev/null 2>&1 || qs_die "missing tool: helm"
   QS_TMP="$(mktemp -d)"
   trap 'rm -rf "$QS_TMP"' EXIT
   find_state
-  if [ -z "$STATE_FILE" ]; then
-    nostate=1
-    STATE_FILE="$QS_TMP/discovered.state"
-  fi
+  if [ -z "$STATE_FILE" ]; then NOSTATE=1; STATE_FILE="$QS_TMP/discovered.state"; fi
   ctx="${REQ_CONTEXT:-$(qs_state_get "$STATE_FILE" context)}"
   REQ_CONTEXT="$ctx"
   if select_cluster "$ctx"; then
-    [ -z "$nostate" ] || discover_state "$STATE_FILE"
+    if [ -n "$NOSTATE" ]; then discover_state "$STATE_FILE"; else qs_check_fingerprint "$STATE_FILE" "$ctx"; fi
   else
-    # The context is gone from the kubeconfig: only a recorded kind cluster can still be removed.
-    [ -z "$nostate" ] || qs_die "no context named $ctx in your kubeconfig"
-    kind_name="$(qs_state_get "$STATE_FILE" kind_name)"
-    [ -n "$kind_name" ] || qs_die "context $ctx is not in your kubeconfig, and the record names no kind cluster to remove"
-    echo "context $ctx is gone from your kubeconfig; only the kind cluster $kind_name can still be removed"
-    KEEP_CLUSTER=""
+    gone_cluster "$ctx"
   fi
   echo "Uninstall plan for context $ctx:"
   plan "$STATE_FILE" | tee "$QS_TMP/plan" | sed 's/^/  /'
+  if grep -q '^delete-kind-cluster' "$QS_TMP/plan"; then
+    echo "WARNING: deleting the kind cluster removes everything in it, including any workload added since the install."
+  fi
+  if [ -n "$NOSTATE" ] && ! grep -q -v '^forget-record$' "$QS_TMP/plan"; then
+    echo "Nothing in context $ctx carries $QS_LABEL_KEY=$QS_LABEL_VALUE; nothing to delete."
+    exit 0
+  fi
   [ -z "$PLAN_ONLY" ] || exit 0
   if grep -q '^delete-kind-cluster' "$QS_TMP/plan"; then need_kind; fi
-  [ -z "$nostate" ] || confirm_without_record
+  if [ -n "$NOSTATE" ] || [ -n "$KIND_GONE" ]; then need_always=1; fi
+  confirm "Delete all of the above from context $ctx?" "$need_always" "this uninstall"
   while IFS= read -r line; do
-    # shellcheck disable=SC2086 # an action line is a verb and its words
-    apply_action $line
+    read -r -a words <<<"$line"
+    apply_action "${words[@]}"
   done <"$QS_TMP/plan"
   echo "uninstall: done"
 }

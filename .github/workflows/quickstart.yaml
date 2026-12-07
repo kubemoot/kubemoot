@@ -200,6 +200,7 @@ jobs:
           qs_state_add "$state" context kind-qs-lifecycle
           qs_state_add "$state" cluster_created true
           qs_state_add "$state" kind_name qs-lifecycle
+          qs_record_fingerprint "$state"
           quickstart/uninstall.sh --context kind-qs-lifecycle --yes
           if kind get clusters | grep -qx qs-lifecycle; then echo "kind cluster remains"; exit 1; fi
           kubectl config get-contexts -o name | grep -qx kind-kubemoot

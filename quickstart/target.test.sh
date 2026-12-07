@@ -17,7 +17,7 @@ fake() { printf '%s\n' "${@:2}" >"$FAKE/$1"; }
 reset() {
   : >"$FAKE/log"; rm -rf "$work/state"
   fake contexts alpha beta; fake current alpha; : >"$FAKE/unreachable"; fake minor 35
-  : >"$FAKE/crds"; fake storage true; : >"$FAKE/deny"; : >"$FAKE/releases"; : >"$FAKE/kind"
+  : >"$FAKE/namespaces"; : >"$FAKE/crds"; fake storage true; : >"$FAKE/deny"; : >"$FAKE/releases"; : >"$FAKE/kind"
 }
 
 check() { # name, wanted substring, output
@@ -55,6 +55,17 @@ check "the contexts are listed from kubectl" "alpha beta" "${QS_CONTEXTS[*]}"
 fake contexts; : >"$FAKE/contexts"
 qs_load_contexts
 check "no contexts is an empty list" "0" "${#QS_CONTEXTS[@]}"
+reset
+
+# ---- marking what is created ----------------------------------------------------------------------
+reset; fake namespaces nats kubemoot
+STATE_FILE="$work/mark.state"; : >"$STATE_FILE"
+qs_state_add "$STATE_FILE" namespace nats; qs_state_add "$STATE_FILE" namespace hello
+qs_mark_namespaces
+check "a namespace the install made is labelled" "label namespace nats kubemoot.ai/created-by=quickstart --overwrite" "$(cat "$FAKE/log")"
+absent "a namespace that does not exist yet is not labelled" "label namespace hello" "$(cat "$FAKE/log")"
+qs_mark_release nats nats
+check "a Helm release's Secrets are labelled" "label secrets -n nats -l owner=helm,name=nats kubemoot.ai/created-by=quickstart --overwrite" "$(cat "$FAKE/log")"
 reset
 
 # ---- the menu ---------------------------------------------------------------------------------
@@ -96,6 +107,7 @@ out="$(run -- --new-kind --kind-name demo)"
 check "--new-kind makes the named cluster" "kind create cluster --name demo" "$(cat "$FAKE/log")"
 check "--new-kind records that the quickstart created it" "cluster_created=true" "$(cat "$work/state/kind-demo.state")"
 check "--new-kind records the kind name" "kind_name=demo" "$(cat "$work/state/kind-demo.state")"
+check "--new-kind records the cluster fingerprint" "fingerprint_server=https://kind-demo.example.test:6443" "$(cat "$work/state/kind-demo.state")"
 reset
 out="$(run QUICKSTART_NEW_KIND=1 --)"
 check "QUICKSTART_NEW_KIND is the same as --new-kind" "kind create cluster --name kubemoot" "$(cat "$FAKE/log")"
@@ -145,9 +157,26 @@ check "an installed context is never written to" "0" "$(find "$work/state" -name
 absent "an installed context is not touched" "helm upgrade" "$(cat "$FAKE/log")"
 
 reset; fake crds "customresourcedefinition.apiextensions.k8s.io/moots.kubemoot.ai"
-mkdir -p "$work/state"; printf 'context=beta\ncluster_created=false\n' >"$work/state/beta.state"
+mkdir -p "$work/state"
+printf 'context=beta\ncluster_created=false\nfingerprint_uid=uid-beta\nfingerprint_server=https://beta.example.test:6443\n' >"$work/state/beta.state"
 out="$(run -- --context beta --rerun)"
 check "--rerun goes on into an install the quickstart recorded" "cluster beta (state recorded" "$out"
+check "the install records the cluster fingerprint" "fingerprint_uid=uid-beta" "$(cat "$work/state/beta.state")"
+printf 'context=beta\ncluster_created=false\nfingerprint_uid=uid-OTHER\nfingerprint_server=https://beta.example.test:6443\n' >"$work/state/beta.state"
+out="$(run -- --context beta --rerun)"
+check "--rerun refuses a cluster with another kube-system UID" "Recorded: uid uid-OTHER, server https://beta.example.test:6443. Live: uid uid-beta, server https://beta.example.test:6443" "$out"
+check "--rerun names the context it refused" "context beta is not the cluster the quickstart installed into" "$out"
+check "a fingerprint mismatch exits 2" "rc=2" "$out"
+printf 'context=beta\ncluster_created=false\nfingerprint_uid=uid-beta\nfingerprint_server=https://elsewhere.example.test:6443\n' >"$work/state/beta.state"
+out="$(run -- --context beta --rerun)"
+check "--rerun refuses a cluster behind another server URL" "Live: uid uid-beta, server https://beta.example.test:6443" "$out"
+printf 'context=beta\ncluster_created=false\n' >"$work/state/beta.state"
+out="$(run -- --context beta --rerun)"
+check "--rerun refuses a record with no fingerprint" "has no cluster fingerprint" "$out"
+printf 'context=beta\ncluster_created=false\nmoot=--all\n' >"$work/state/beta.state"
+out="$(run -- --context beta --rerun)"
+check "--rerun refuses a record holding a hostile value" "is not trusted (line 3: 'moot=--all')" "$out"
+absent "a hostile record changes nothing" "helm upgrade" "$(cat "$FAKE/log")"
 reset; fake crds "customresourcedefinition.apiextensions.k8s.io/moots.kubemoot.ai"
 out="$(run -- --context beta --rerun)"
 check "--rerun does not go into an install the quickstart did not record" "Kubemoot is already installed" "$out"

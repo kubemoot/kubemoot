@@ -9,6 +9,9 @@
 #   deny           `auth can-i` resources that answer no
 #   namespaces     existing namespaces                 moots        existing Moots
 #   releases       NAME/NAMESPACE of Helm releases     kind         names of kind clusters
+#   marked_namespaces, marked_moots, marked_releases (NAME/NAMESPACE), marked_secrets:
+#                  what carries the label kubemoot.ai/created-by=quickstart
+#   uid.CONTEXT, server.CONTEXT   the cluster fingerprint of a context (default: made from its name)
 # Every call is appended to DIR/fake/log. A `kubectl get nodes` stops the script (exit 99)
 # after printing STUB-PAST-TARGET, so a test of the target choice ends where the install begins.
 
@@ -33,14 +36,36 @@ has() { grep -qxF -- "$1" "$FAKE/$2" 2>/dev/null; }
 case "$1 $2" in
   "config get-contexts") cat "$FAKE/contexts" 2>/dev/null ;;
   "config current-context") echo "$ctx" ;;
-  "config view") echo "current-context: $ctx" ;;
+  "config view")
+    case "$*" in
+      *jsonpath*) cat "$FAKE/server.$ctx" 2>/dev/null || printf 'https://%s.example.test:6443' "$ctx" ;;
+      *) echo "current-context: $ctx" ;;
+    esac ;;
   "version -o")
     if has "$ctx" unreachable; then echo "Unable to connect to the server" >&2; exit 1; fi
     printf '{"serverVersion":{"major":"1","minor":"%s+"}}\n' "$(cat "$FAKE/minor" 2>/dev/null || echo 35)" ;;
   "get crd") cat "$FAKE/crds" 2>/dev/null ;;
   "get storageclass") cat "$FAKE/storage" 2>/dev/null ;;
-  "get moots") sed 's|^|moot.kubemoot.ai/|' "$FAKE/moots" 2>/dev/null ;;
-  "get namespace") has "$3" namespaces; exit $? ;;
+  "get moots")
+    case "$*" in
+      *" -l "*) sed 's|^|moot.kubemoot.ai/|' "$FAKE/marked_moots" 2>/dev/null ;;
+      *) sed 's|^|moot.kubemoot.ai/|' "$FAKE/moots" 2>/dev/null ;;
+    esac ;;
+  "get namespace")
+    case "$*" in
+      *jsonpath*) cat "$FAKE/uid.$ctx" 2>/dev/null || printf 'uid-%s' "$ctx"; exit 0 ;;
+      *" -l "*) sed 's|^|namespace/|' "$FAKE/marked_namespaces" 2>/dev/null; exit 0 ;;
+    esac
+    has "$3" namespaces; exit $? ;;
+  "get secrets")
+    case "$*" in
+      *owner=helm,name=*)
+        all="$*"
+        rel="${all#*owner=helm,name=}"; rel="${rel%%,*}"
+        ns="${all#*-n }"; ns="${ns%% *}"
+        has "$rel/$ns" marked_releases && echo "secret/sh.helm.release.v1.$rel.v1" ;;
+      *) sed 's|^|secret/|' "$FAKE/marked_secrets" 2>/dev/null ;;
+    esac ;;
   "get moot") has "$3" moots; exit $? ;;
   "get secret") has "$3" secrets; exit $? ;;
   "auth can-i") if has "$4" deny; then echo no; exit 1; fi; echo yes ;;

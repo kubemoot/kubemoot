@@ -21,6 +21,7 @@ customresourcedefinition.apiextensions.k8s.io/clusters.postgresql.cnpg.io"
 
 reset() {
   : >"$FAKE/log"; rm -rf "$state"; mkdir -p "$state"
+  : >"$FAKE/marked_namespaces"; : >"$FAKE/marked_moots"; : >"$FAKE/marked_releases"; : >"$FAKE/marked_secrets"
   printf 'alpha\nbeta\n' >"$FAKE/contexts"; echo alpha >"$FAKE/current"
   printf '%s\n' "$CRDS" >"$FAKE/crds"
   printf 'kubemoot\nnats\nollama\ncnpg-system\nhello\n' >"$FAKE/namespaces"
@@ -35,6 +36,7 @@ state_file() {
     printf 'namespace=kubemoot\nnamespace=nats\nnamespace=ollama\nnamespace=cnpg-system\nnamespace=hello\n'
     printf 'moot=hello\ncrd_group=kubemoot.ai\nsecret=kubemoot/kubemoot-nats-trust\nmanifest=ollama.yaml\n'
     printf 'release=nats/nats\nrelease=cnpg/cnpg-system\nrelease=kubemoot-operator/kubemoot\n'
+    printf 'fingerprint_uid=uid-%s\nfingerprint_server=https://%s.example.test:6443\n' "$1" "$1"
   } >"$state/$1.state"
 }
 check() { # name, wanted substring, output
@@ -50,6 +52,8 @@ before() {
   if [ -n "$a" ] && [ -n "$b" ] && [ "$a" -lt "$b" ]; then echo "ok   $1"; else echo "FAIL $1: [$2] ($a) not before [$3] ($b) in:"; echo "$4"; failures=$((failures + 1)); fi
 }
 run() { env PATH="$work/bin:$PATH" bash "$here/uninstall.sh" "$@" 2>&1 </dev/null && echo "rc=0" || echo "rc=$?"; }
+# ask ANSWER ARGS...: a run at a terminal that answers one question.
+ask() { local answer="$1"; shift; printf '%s\n' "$answer" | env PATH="$work/bin:$PATH" QUICKSTART_INTERACTIVE=1 bash "$here/uninstall.sh" "$@" 2>&1 && echo "rc=0" || echo "rc=$?"; }
 
 # ---- the plan, from the record -----------------------------------------------------------------
 reset; state_file beta false
@@ -89,6 +93,10 @@ check "--keep-cluster still removes the contents" "uninstall-release kubemoot-op
 # ---- running it ---------------------------------------------------------------------------------
 reset; state_file beta false
 out="$(run)"
+check "a recorded run without a terminal or --yes will not delete" "needs your answer" "$out"
+absent "that run deleted nothing" "kubectl delete" "$(cat "$FAKE/log")"
+reset; state_file beta false
+out="$(run --yes)"
 log="$(cat "$FAKE/log")"
 check "the run finishes" "uninstall: done" "$out"
 check "the Moot delete waits on its finalizer" "kubectl delete moot hello --ignore-not-found --wait --timeout=600s" "$log"
@@ -104,57 +112,139 @@ check "the record is gone after a complete uninstall" "0" "$(find "$state" -name
 check "no sleep is the way it waits" "0" "$(grep -c -E '^\s*sleep' "$here/uninstall.sh" || true)"
 
 reset; state_file kind-demo true; printf 'demo\n' >"$FAKE/kind"; printf 'alpha\nkind-demo\n' >"$FAKE/contexts"
-out="$(run)"
+out="$(run --yes)"
 log="$(cat "$FAKE/log")"
+check "the plan warns that the cluster's whole contents go" "WARNING: deleting the kind cluster removes everything in it, including any workload added since the install" "$out"
 check "a kind cluster the quickstart made is deleted" "kind delete cluster --name demo" "$log"
 absent "deleting that cluster runs no Helm uninstall inside it" "helm uninstall" "$log"
 check "its record is gone" "0" "$(find "$state" -name '*.state' | wc -l | tr -d ' ')"
 
 reset; state_file kind-demo true; printf 'demo\n' >"$FAKE/kind"; echo alpha >"$FAKE/contexts"
-out="$(run)"
-check "a recorded kind cluster whose context left the kubeconfig is still removed" "kind delete cluster --name demo" "$(cat "$FAKE/log")"
+out="$(run --yes)"
+check "a gone kind context without a terminal is not deleted even with --yes" "needs your answer" "$out"
+absent "nothing was deleted for it" "kind delete" "$(cat "$FAKE/log")"
+out="$(ask y --yes)"
+check "a gone kind context is deleted when a person confirms" "kind delete cluster --name demo" "$(cat "$FAKE/log")"
+check "the confirmation names what goes" "WARNING: deleting the kind cluster removes everything in it" "$out"
+reset; state_file kind-demo true; printf 'demo\n' >"$FAKE/kind"; echo alpha >"$FAKE/contexts"
+out="$(ask n --yes)"
+absent "answering no deletes no kind cluster" "kind delete" "$(cat "$FAKE/log")"
+reset; state_file kind-demo true; echo alpha >"$FAKE/contexts"
+out="$(run --yes)"
+check "a gone kind context that kind does not list is not deleted" "kind does not list a cluster named demo" "$out"
 reset; state_file beta false; echo alpha >"$FAKE/contexts"
-out="$(run)"
+out="$(run --yes)"
 check "a recorded existing context that is gone is refused" "record names no kind cluster to remove" "$out"
 absent "nothing is deleted for a gone context" "kubectl delete" "$(cat "$FAKE/log")"
 
 # ---- Moots the quickstart did not create ----------------------------------------------------------
 reset; state_file beta false; printf 'hello\nteam-a\n' >"$FAKE/moots"
-out="$(run)"
+out="$(run --yes)"
 check "another Moot stops the uninstall, named" "Moots the quickstart did not create exist: team-a" "$out"
 check "that stop exits 2" "rc=2" "$out"
 absent "nothing was deleted before the stop" "kubectl delete" "$(cat "$FAKE/log")"
 absent "nothing was uninstalled before the stop" "helm uninstall" "$(cat "$FAKE/log")"
-out="$(run --include-others)"
+out="$(run --include-others --yes)"
 check "--include-others deletes the other Moot too" "kubectl delete moot team-a" "$(cat "$FAKE/log")"
 
 # ---- no record --------------------------------------------------------------------------------------
+# A shared cluster: it has namespaces, a Moot and releases with the quickstart's names that are the
+# user's, and only some objects carry the quickstart's label.
 reset
 out="$(run)"
 check "without a record and a context it stops and says so" "no record of a quickstart install" "$out"
 check "that stop exits 2" "rc=2" "$out"
 absent "that stop deletes nothing" "kubectl delete" "$(cat "$FAKE/log")"
 
-out="$(run --context beta --plan)"
-check "without a record it finds what is there" "uninstall-release kubemoot-operator kubemoot" "$out"
-check "without a record it finds the Moot" "delete-moot hello" "$out"
-absent "without a record it never plans a cluster deletion" "kind-cluster" "$out"
-reset
-out="$(run --context beta)"
-check "without a record and without a terminal it will not delete" "pass --yes" "$out"
-absent "without a record it deleted nothing" "kubectl delete" "$(cat "$FAKE/log")"
-reset
-out="$(printf 'n\n' | env PATH="$work/bin:$PATH" QUICKSTART_INTERACTIVE=1 bash "$here/uninstall.sh" --context beta 2>&1)"
-check "without a record it asks first" "Delete all of the above from context beta? [y/N]" "$out"
-check "answering no deletes nothing" "Nothing was deleted." "$out"
-absent "answering no ran no delete" "kubectl delete" "$(cat "$FAKE/log")"
-reset
-out="$(printf 'y\n' | env PATH="$work/bin:$PATH" QUICKSTART_INTERACTIVE=1 bash "$here/uninstall.sh" --context beta 2>&1)"
-check "answering yes uninstalls what was found" "helm uninstall kubemoot-operator" "$(cat "$FAKE/log")"
-absent "answering yes still never deletes a cluster" "kind delete" "$(cat "$FAKE/log")"
-reset
+# Unmarked namesakes only: nothing is the quickstart's.
 out="$(run --context beta --yes)"
-check "--yes uninstalls without asking" "uninstall: done" "$out"
+check "unlabelled namesakes are not the quickstart's" "nothing to delete" "$out"
+absent "unlabelled namesakes are not deleted" "kubectl delete" "$(cat "$FAKE/log")"
+absent "unlabelled releases are not uninstalled" "helm uninstall" "$(cat "$FAKE/log")"
+
+# Some objects marked: only those are found.
+reset
+printf 'nats\nhello\n' >"$FAKE/marked_namespaces"; printf 'hello\n' >"$FAKE/marked_moots"; printf 'nats/nats\n' >"$FAKE/marked_releases"
+out="$(run --context beta --plan)"
+check "a labelled release is found" "uninstall-release nats nats" "$out"
+check "a labelled namespace is found" "delete-namespace nats" "$out"
+check "a labelled Moot is found" "delete-moot hello" "$out"
+absent "an unlabelled release of the same kind of name is left" "uninstall-release kubemoot-operator" "$out"
+absent "an unlabelled namespace of that name is left" "delete-namespace kubemoot" "$out"
+absent "an unlabelled namespace of that name is left (cnpg)" "delete-namespace cnpg-system" "$out"
+absent "without a record no CRD is ever planned" "delete-crds" "$out"
+absent "without a record the cluster is never planned" "kind-cluster" "$out"
+out="$(run --context beta --yes)"
+check "--yes does not skip the question without a record" "needs your answer" "$out"
+absent "so nothing was deleted" "kubectl delete" "$(cat "$FAKE/log")"
+out="$(ask n --context beta --yes)"
+check "a person is asked even with --yes" "Delete all of the above from context beta? [y/N]" "$out"
+check "answering no deletes nothing" "Nothing was deleted." "$out"
+absent "answering no ran no delete" "helm uninstall" "$(cat "$FAKE/log")"
+out="$(ask y --context beta)"
+check "answering yes removes the labelled release" "helm uninstall nats -n nats" "$(cat "$FAKE/log")"
+check "answering yes removes the labelled namespace" "kubectl delete namespace nats" "$(cat "$FAKE/log")"
+absent "answering yes leaves the unlabelled namespace" "kubectl delete namespace kubemoot" "$(cat "$FAKE/log")"
+absent "answering yes deletes no CRD" "customresourcedefinition" "$(cat "$FAKE/log")"
+absent "answering yes never deletes a cluster" "kind delete" "$(cat "$FAKE/log")"
+
+# ---- the fingerprint ------------------------------------------------------------------------------------
+reset; state_file beta false
+sed -i 's/^fingerprint_uid=.*/fingerprint_uid=uid-another/' "$state/beta.state"
+out="$(run --yes)"
+check "another kube-system UID is refused, naming both" "Recorded: uid uid-another, server https://beta.example.test:6443. Live: uid uid-beta, server https://beta.example.test:6443" "$out"
+check "a mismatch exits 2" "rc=2" "$out"
+absent "a mismatch deletes nothing" "kubectl delete" "$(cat "$FAKE/log")"
+absent "a mismatch uninstalls nothing" "helm uninstall" "$(cat "$FAKE/log")"
+reset; state_file beta false
+sed -i 's|^fingerprint_server=.*|fingerprint_server=https://old.example.test:6443|' "$state/beta.state"
+out="$(run --yes)"
+check "another server URL is refused" "Live: uid uid-beta, server https://beta.example.test:6443" "$out"
+reset; state_file beta false
+sed -i '/^fingerprint/d' "$state/beta.state"
+out="$(run --yes)"
+check "a record with no fingerprint is refused" "has no cluster fingerprint" "$out"
+reset; state_file kind-demo true; printf 'demo\n' >"$FAKE/kind"; printf 'alpha\nkind-demo\n' >"$FAKE/contexts"
+sed -i 's/^fingerprint_uid=.*/fingerprint_uid=uid-someone-elses/' "$state/kind-demo.state"
+out="$(run --yes)"
+check "the kind delete refuses a cluster whose fingerprint differs" "is not the cluster the quickstart installed into" "$out"
+absent "so kind delete never runs" "kind delete" "$(cat "$FAKE/log")"
+reset; state_file kind-demo true; printf 'demo\n' >"$FAKE/kind"; printf 'alpha\nkind-demo\n' >"$FAKE/contexts"
+out="$(run --yes)"
+check "the kind delete runs when the context is kind-NAME and the fingerprint matches" "kind delete cluster --name demo" "$(cat "$FAKE/log")"
+reset; state_file kind-demo true; printf 'demo\n' >"$FAKE/kind"
+sed -i 's/^kind_name=.*/kind_name=other/' "$state/kind-demo.state"
+printf 'alpha\nkind-demo\n' >"$FAKE/contexts"
+out="$(run --yes)"
+check "a kind name that is not the context's is refused" "does not match context kind-demo" "$out"
+absent "that deletes no kind cluster" "kind delete" "$(cat "$FAKE/log")"
+
+# ---- hostile records ------------------------------------------------------------------------------------
+hostile() { # name, line
+  reset; state_file beta false; printf '%s\n' "$2" >>"$state/beta.state"
+  out="$(run --yes)"
+  check "$1: refused" "is not trusted" "$out"
+  check "$1: exits 2" "rc=2" "$out"
+  absent "$1: nothing deleted" "kubectl delete" "$(cat "$FAKE/log")"
+  absent "$1: nothing uninstalled" "helm uninstall" "$(cat "$FAKE/log")"
+}
+hostile "a Moot named --all" "moot=--all"
+hostile "a glob as a namespace" "namespace=*"
+hostile "a namespace the quickstart never makes" "namespace=kube-system"
+# shellcheck disable=SC2016 # the dollar sign is the point
+hostile "a command substitution" 'namespace=$(touch /tmp/pwned)'
+hostile "a CRD group that would match every CRD" "crd_group=io"
+hostile "a release of another namespace" "release=evil/kube-system"
+hostile "a secret elsewhere" "secret=kube-system/token"
+hostile "an unknown key" "run=rm -rf /"
+hostile "a line with no equals sign" "namespace"
+hostile "a manifest path" "manifest=../../etc/passwd"
+reset; state_file beta false; printf 'context=--all\n' >"$state/beta.state"
+out="$(run --context beta --yes)"
+check "a context beginning with a dash is refused" "is not trusted" "$out"
+check "the uninstall script has no unquoted command substitution loop" "0" "$(grep -c -E 'for [a-z_]+ in \$\(' "$here/uninstall.sh" || true)"
+check "the uninstall script does not word-split an action line" "0" "$(grep -c 'apply_action \$' "$here/uninstall.sh" || true)"
+
 reset; rm -f "$work/bin/kind"
 state_file kind-demo true; printf 'alpha\nkind-demo\n' >"$FAKE/contexts"
 out="$(env PATH="$work/bin:/usr/bin:/bin" bash "$here/uninstall.sh" 2>&1 || true)"

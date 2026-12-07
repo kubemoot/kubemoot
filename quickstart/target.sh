@@ -46,6 +46,106 @@ qs_state_set_once() {
   [ -n "$(qs_state_get "$1" "$2")" ] || qs_state_add "$1" "$2" "$3"
 }
 
+# qs_in_list VALUE ITEM...: true when VALUE is one of the items.
+qs_in_list() {
+  local value="$1" item
+  shift
+  for item in "$@"; do [ "$item" = "$value" ] && return 0; done
+  return 1
+}
+
+# qs_value_ok KEY VALUE: whether the record may hold VALUE under KEY. The quickstart creates a
+# fixed set of things, so a record may name only those: a hand-edited or hostile file cannot make
+# the uninstall delete a namespace, release, Moot or CRD group the install never touched.
+qs_value_ok() {
+  local key="$1" value="$2" server_re='^https?://[][A-Za-z0-9._:-]+(/[A-Za-z0-9._~/-]*)?$'
+  case "$key" in
+    context) [[ "$value" =~ ^[A-Za-z0-9][A-Za-z0-9._:@/+=-]*$ ]] ;;
+    cluster_created) qs_in_list "$value" true false ;;
+    kind_name) [[ "$value" =~ ^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$ ]] ;;
+    namespace) qs_in_list "$value" kubemoot nats ollama cnpg-system hello ;;
+    moot) [ "$value" = hello ] ;;
+    release) qs_in_list "$value" nats/nats cnpg/cnpg-system kubemoot-operator/kubemoot ;;
+    secret) [ "$value" = kubemoot/kubemoot-nats-trust ] ;;
+    crd_group) qs_in_list "$value" kubemoot.ai cnpg.io ;;
+    manifest) [ "$value" = ollama.yaml ] ;;
+    fingerprint_uid) [[ "$value" =~ ^[A-Za-z0-9-]{1,64}$ ]] ;;
+    fingerprint_server) [[ "$value" =~ $server_re ]] ;;
+    *) return 1 ;;
+  esac
+}
+
+# qs_state_validate FILE: exits 2 unless every line is a known key with an allowed value, and a
+# kind cluster name agrees with its context. Nothing in a record is used before this passes.
+qs_state_validate() {
+  local line key value n=0 context kind
+  while IFS= read -r line || [ -n "$line" ]; do
+    n=$((n + 1)); key="${line%%=*}"; value="${line#*=}"
+    if [ "$key" = "$line" ] || ! qs_value_ok "$key" "$value"; then
+      qs_die "the record $1 is not trusted (line $n: '$line'); nothing was changed. Fix the file or delete it"
+    fi
+  done <"$1"
+  context="$(qs_state_get "$1" context)"; kind="$(qs_state_get "$1" kind_name)"
+  if [ -n "$kind" ] && [ "$context" != "kind-$kind" ]; then
+    qs_die "the record $1 is not trusted (kind cluster $kind does not match context $context); nothing was changed"
+  fi
+}
+
+# ---- which cluster this is ----------------------------------------------------------------------------
+
+# qs_live_fingerprint [CONTEXT]: prints "UID SERVER", the kube-system namespace UID and the API
+# server URL, so a context name that now points elsewhere is noticed.
+qs_live_fingerprint() {
+  local uid server
+  local -a ctxarg=()
+  [ -z "${1:-}" ] || ctxarg=(--context "$1")
+  uid="$(kubectl ${ctxarg[@]+"${ctxarg[@]}"} get namespace kube-system -o jsonpath='{.metadata.uid}' 2>/dev/null)" || return 1
+  server="$(kubectl ${ctxarg[@]+"${ctxarg[@]}"} config view --minify -o jsonpath='{.clusters[0].cluster.server}' 2>/dev/null)" || return 1
+  [ -n "$uid" ] && [ -n "$server" ] || return 1
+  printf '%s %s' "$uid" "$server"
+}
+
+# qs_record_fingerprint FILE: records the live cluster's fingerprint (the first one wins).
+qs_record_fingerprint() {
+  local live
+  live="$(qs_live_fingerprint)" || qs_die "cannot read the cluster's fingerprint (namespace kube-system)"
+  qs_state_set_once "$1" fingerprint_uid "${live%% *}"
+  qs_state_set_once "$1" fingerprint_server "${live#* }"
+}
+
+# qs_check_fingerprint FILE [CONTEXT]: exits 2 unless the live cluster is the recorded one.
+qs_check_fingerprint() {
+  local want_uid want_server live
+  want_uid="$(qs_state_get "$1" fingerprint_uid)"; want_server="$(qs_state_get "$1" fingerprint_server)"
+  [ -n "$want_uid" ] && [ -n "$want_server" ] ||
+    qs_die "the record $1 has no cluster fingerprint, so it cannot be tied to this cluster; nothing was changed"
+  live="$(qs_live_fingerprint "${2:-}")" || qs_die "cannot read the live cluster's fingerprint (namespace kube-system); nothing was changed"
+  [ "$live" = "$want_uid $want_server" ] ||
+    qs_die "context ${2:-(current)} is not the cluster the quickstart installed into. Recorded: uid $want_uid, server $want_server. Live: uid ${live%% *}, server ${live#* }. Nothing was changed"
+}
+
+# ---- marking what the install creates -----------------------------------------------------------------
+# Every namespace, Helm release (its release Secrets), the Moot and the crew carry this label, so
+# an uninstall with no record can tell the quickstart's objects from a namesake of the user's.
+QS_LABEL_KEY=kubemoot.ai/created-by
+QS_LABEL_VALUE=quickstart
+
+# qs_mark KIND NAME [kubectl args]: labels one object.
+qs_mark() { kubectl label "$@" "$QS_LABEL_KEY=$QS_LABEL_VALUE" --overwrite >/dev/null; }
+
+# qs_mark_namespaces: labels the namespaces the record says this install created.
+qs_mark_namespaces() {
+  local ns
+  while IFS= read -r ns; do
+    if kubectl get namespace "$ns" >/dev/null 2>&1; then qs_mark namespace "$ns"; fi
+  done < <(qs_state_all "$STATE_FILE" namespace)
+}
+
+# qs_mark_release NAME NAMESPACE: labels the Secrets Helm keeps for the release.
+qs_mark_release() {
+  qs_mark secrets -n "$2" -l "owner=helm,name=$1"
+}
+
 # ---- reading the user's contexts -----------------------------------------------------------------
 
 # qs_load_contexts: fills QS_CONTEXTS (an array) from the kubeconfig; empty when there is none.
@@ -189,8 +289,16 @@ qs_preflight() {
   exit 2
 }
 
-# qs_may_rerun CONTEXT: a rerun is allowed only into an install this quickstart recorded.
-qs_may_rerun() { [ -n "${REQ_RERUN:-}" ] && [ -n "$(qs_state_get "$(qs_state_file "$1")" context)" ]; }
+# qs_may_rerun CONTEXT: a rerun is allowed only into an install this quickstart recorded, and
+# only into the same cluster: the record's fingerprint must match the live one (it stops, naming
+# both, when a context name now points at another cluster).
+qs_may_rerun() {
+  local file
+  file="$(qs_state_file "$1")"
+  { [ -n "${REQ_RERUN:-}" ] && [ -r "$file" ]; } || return 1
+  qs_state_validate "$file"
+  qs_check_fingerprint "$file" "$1"
+}
 
 # ---- making the target ------------------------------------------------------------------------------
 
