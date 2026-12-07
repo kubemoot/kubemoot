@@ -285,7 +285,7 @@ The contract is the one file the sidecar needs. The operator writes it and the s
 | `models.aliases.<alias>.candidates` | The acceptable models for the alias, preferred first. A `default` alias is required; the operator also writes `triage`. |
 | `models.aliases.<alias>.fallback` | The `server`, `endpoint`, and `model` the operator bound, used when the placement service cannot be reached. |
 | `placement.policy` | The placement policy the crew resolved. |
-| `placement.serviceURL` | The placement service. Empty means every call uses the alias's fallback. See the operator chart value `placementService` in [Install the Operator](../../introduction/installation/#optional-a-placement-service). |
+| `placement.serviceURL` | The placement service, which every install runs. See the operator chart value `placementService` in [Install the Operator](../../introduction/installation/#the-placement-service). |
 | `tools.gateway` | The crew's MCP gateway. Empty means the agent has no tools. |
 | `tools.enabled`, `tools.disabled` | The agent's `enabledTools` and `disabledTools`. |
 | `tools.nativeTools` | Recorded for the dashboard and the receipt. |
@@ -556,7 +556,7 @@ The consensus-protocol semantics of `failure` vs `stand_aside` and the three-tie
 
 ### JIT Server Selection (Per-Call)
 
-The agent runtime does not use a single, static endpoint frozen into env vars at reconcile time. Each mulling inference call picks the freest server at the call boundary from live server state (read from a shared NATS KV bucket), and falls back to the static reconcile-time endpoint only when that live state is unavailable. The picked server's name flows through to the agent's signal metadata as `metadata.server`, surfacing in the dashboard's Agent Summary GPU column as the call's real placement. See [scheduler.md](../architecture/scheduler.md#jit-per-call-server-selection) for the architectural rationale and the `kube-scheduler` analogy.
+The agent runtime does not use a single, static endpoint frozen into env vars at reconcile time. Each mulling inference call asks the placement service, which every install runs, to pick the freest server at the call boundary from live server state (read from a shared NATS KV bucket). The picked server's name flows through to the agent's signal metadata as `metadata.server`, surfacing in the dashboard's Agent Summary GPU column as the call's real placement. See [scheduler.md](../architecture/scheduler.md#jit-per-call-server-selection) for the architectural rationale and the `kube-scheduler` analogy.
 
 The call's model is chosen per call too. The operator publishes the phase's ranked candidate models (`KUBEMOOT_MODEL_CANDIDATES_MULLING`); the runtime uses the preferred model when it is loaded with a free slot, otherwise a loaded candidate within the quality tolerance, otherwise the preferred model under the normal cost ranking. The model the call ran is recorded as `metadata.model`.
 

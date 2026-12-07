@@ -270,13 +270,13 @@ spec:
                         type: string
                       placementService:
                         description: |-
-                          PlacementService points agents at the placement service. When enabled,
-                          agents call the service at its URL for placement and ticket ownership;
-                          when off (the default), agents place in-process.
+                          PlacementService points agents at the placement service, which every install
+                          runs. Agents call the service at its URL for each model call's placement and
+                          its ticket; the chart always sets it.
                         properties:
                           enabled:
                             description: Enabled makes agents call the placement service.
-                              Default false.
+                              The chart sets it true.
                             type: boolean
                           url:
                             description: |-

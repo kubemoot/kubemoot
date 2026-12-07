@@ -73,6 +73,7 @@ data:
   operator: ghcr.io/kubemoot/kubemoot-operator:0.94.1-rc.3
   runtime: ghcr.io/kubemoot/agent-runtime:0.94.1-rc.3
   gateway: ghcr.io/kubemoot/discussion-gateway:0.94.1-rc.3
+  placement: ghcr.io/kubemoot/placement-service:0.94.1-rc.3
   same-again: ghcr.io/kubemoot/agent-runtime:0.94.1-rc.3
   other: ghcr.io/kubemoot/code-sandbox:0.94.1-rc.3
 {{- if .Values.dashboardOn }}
@@ -100,7 +101,7 @@ check "exports the latest candidate" "0" "$(run latest)"
 check "the chart is pulled from Harbor as chart.tgz" "yes" "$([ -s "${root}/export/chart.tgz" ] && echo yes || echo no)"
 check "the step output names the candidate tag" "rc_tag=operator-chart-v0.94.1-rc.3" "$(grep '^rc_tag=' "${root}/gh-output")"
 check "the step output names the chart version" "chart_version=0.94.1-rc.3" "$(grep '^chart_version=' "${root}/gh-output")"
-check "one tarball per distinct component image, none for standalone images" "4" \
+check "one tarball per distinct component image, none for standalone images" "5" \
   "$(wc -l < "${root}/export/images.tsv" | tr -d ' ')"
 check "an image is pulled from Harbor under its own tag" "1" "$(grep -c '^crane pull --insecure --platform linux/amd64 harbor.test/kubemoot/agent-runtime:0.94.1-rc.3 ' "$LOG")"
 check "an image the quickstart does not run is not pulled" "0" "$(grep -c code-sandbox "$LOG")"

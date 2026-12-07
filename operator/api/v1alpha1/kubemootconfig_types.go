@@ -202,16 +202,16 @@ type SchedulerConfig struct {
 	// +optional
 	PlacementPolicy string `json:"placementPolicy,omitempty"`
 
-	// PlacementService points agents at the placement service. When enabled,
-	// agents call the service at its URL for placement and ticket ownership;
-	// when off (the default), agents place in-process.
+	// PlacementService points agents at the placement service, which every install
+	// runs. Agents call the service at its URL for each model call's placement and
+	// its ticket; the chart always sets it.
 	// +optional
 	PlacementService *PlacementServiceConfig `json:"placementService,omitempty"`
 }
 
 // PlacementServiceConfig configures agent use of the placement service.
 type PlacementServiceConfig struct {
-	// Enabled makes agents call the placement service. Default false.
+	// Enabled makes agents call the placement service. The chart sets it true.
 	// +optional
 	Enabled bool `json:"enabled,omitempty"`
 

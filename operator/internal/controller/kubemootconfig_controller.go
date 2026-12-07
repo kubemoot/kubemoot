@@ -57,6 +57,7 @@ type KubemootConfigReconciler struct {
 // +kubebuilder:rbac:groups=kubemoot.ai,resources=kubemootconfigs/status,verbs=get;update;patch
 // +kubebuilder:rbac:groups=kubemoot.ai,resources=kubemootconfigs/finalizers,verbs=update
 // +kubebuilder:rbac:groups=kubemoot.ai,resources=modelservers,verbs=get;list;watch
+// +kubebuilder:rbac:groups=apps,resources=deployments,verbs=get;list;watch
 
 // Reconcile handles KubemootConfig reconciliation
 // This controller is responsible for:
@@ -98,8 +99,12 @@ func (r *KubemootConfigReconciler) Reconcile(ctx context.Context, req ctrl.Reque
 	// Write the status only when something in it changes, so the write that follows
 	// a reconcile never leads to another one that rewrites the same values.
 	patch := client.MergeFrom(config.DeepCopy())
-	loaded := r.markLoaded(config, metav1.Now())
-	if publishTimeScale(config, r.listServers(ctx), r.CalibrationMemory) || loaded {
+	now := metav1.Now()
+	loaded := r.markLoaded(config, now)
+	// The scheduler is observed, not assumed: its Deployment's ready replicas decide the condition.
+	scheduler := r.observeScheduler(ctx, now)
+	schedulerChanged := markScheduler(config, scheduler)
+	if publishTimeScale(config, r.listServers(ctx), r.CalibrationMemory) || loaded || schedulerChanged {
 		if err := r.Status().Patch(ctx, config, patch); err != nil {
 			log.Error(err, "Failed to update KubemootConfig status")
 			return ctrl.Result{}, err
@@ -109,6 +114,9 @@ func (r *KubemootConfigReconciler) Reconcile(ctx context.Context, req ctrl.Reque
 	r.ConfigCache.Update(config)
 
 	log.Info("KubemootConfig cache updated successfully")
+	if scheduler.Status == metav1.ConditionUnknown {
+		return ctrl.Result{RequeueAfter: schedulerRetryAfter}, nil
+	}
 	return ctrl.Result{}, nil
 }
 
@@ -142,11 +150,14 @@ func (r *KubemootConfigReconciler) markLoaded(config *kubemootv1alpha1.KubemootC
 // SetupWithManager sets up the controller with the Manager.
 func (r *KubemootConfigReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	serverObj, serverHandler := watchServerSpeeds()
+	placementObj, placementHandler, placementChanged := watchPlacementService()
 	return ctrl.NewControllerManagedBy(mgr).
 		// Status-only updates (the reconciler's own) do not queue another pass.
 		For(&kubemootv1alpha1.KubemootConfig{}, builder.WithPredicates(predicate.GenerationChangedPredicate{})).
 		// A server's measured speeds are what "auto" rests on: derive again when they change.
 		Watches(serverObj, serverHandler, builder.WithPredicates(calibratedSpeedsChanged)).
+		// The placement service Deployment is what SchedulerAvailable rests on.
+		Watches(placementObj, placementHandler, builder.WithPredicates(placementChanged)).
 		Named("kubemootconfig").
 		Complete(r)
 }

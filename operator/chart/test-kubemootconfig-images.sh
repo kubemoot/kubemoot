@@ -62,10 +62,11 @@ mirrored="$(config_images --set global.imageRegistry=harbor.example/kubemoot | y
 [ "$mirrored" = "harbor.example/kubemoot/workspace-access:0.0.0" ] \
   || fail "workspaceAccess ignores global.imageRegistry: $mirrored"
 
-# The placement service reaches the operator only when the chart names it.
+# The placement service address reaches the operator: the in-cluster Service by default, placementService.url when set.
 placement_env() { helm template kubemoot-operator "$chart" --namespace kubemoot "$@" \
   | yq -N 'select(.kind == "Deployment") | .spec.template.spec.containers[0].env[] | select(.name == "PLACEMENT_SERVICE_URL") | .value'; }
-[ -z "$(placement_env)" ] || fail "PLACEMENT_SERVICE_URL is set without a placementService.url"
+[ "$(placement_env)" = "http://kubemoot-operator-placement-service.kubemoot.svc:8080" ] \
+  || fail "PLACEMENT_SERVICE_URL is not the in-cluster placement service by default"
 [ "$(placement_env --set placementService.url=http://placement:8080)" = "http://placement:8080" ] \
   || fail "placementService.url does not reach the operator as PLACEMENT_SERVICE_URL"
 

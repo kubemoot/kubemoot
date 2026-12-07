@@ -156,25 +156,34 @@ creates a `ModelServer` for each entry, and a `Model` in the operator's namespac
 `models` entry. Crews ship no Models: they select from this catalog by label, so changing
 the engine or adding a server changes the catalog and no crew.
 
-### Optional: a placement service
+### The placement service
 
 The placement service is the one writer that decides where each model call runs. It
 picks the model and the accelerator at the moment of the call and owns the call
-tickets. Agents that run a harness behind a [Moot Mesh sidecar](../../architecture/moot-mesh/)
-ask it where each call runs, and an agent runtime can use it in place of placing calls
-in its own process. The chart ships it off by default. Turn it on with two values:
+tickets. Every install runs it and every agent places each model call through it, so
+the chart has no value that turns it off: an install without it would place no call.
+The chart sets `KUBEMOOT_PLACEMENT_SERVICE_URL` on each agent runtime, and the address
+reaches each [Moot Mesh sidecar](../../architecture/moot-mesh/) as `placement.serviceURL`
+in the agent's contract.
+
+The service runs one replica by default, which is the leader. Replicas elect a leader
+through NATS and only the leader is Ready, so a second replica is a standby that takes
+over within the lease when the leader's node is lost. Set more for an install that must
+not wait for a restart:
 
 ```yaml
 placementService:
-  enabled: true      # deploy the service: two replicas, only the leader is Ready
-  agentsUse: true    # point agents at it
+  replicaCount: 2    # one leader, one standby
 ```
 
 `placementService.url` overrides the address agents call; empty means the in-cluster
-Service on port 8080. The value reaches each sidecar as `placement.serviceURL` in the
-agent's contract. With the service off, every sidecar uses the model server its Agent
-was bound to and no call is placed afresh, and an agent runtime places calls in its own
-process. Agents without a harness block are not affected by sidecar placement.
+Service on port 8080. The KubemootConfig reports the service in its `SchedulerAvailable`
+condition, and each Crew shows `CapacityAvailable` False with reason `SchedulerUnavailable`
+while it is False:
+
+```bash
+kubectl get kubemootconfig default -o jsonpath='{.status.conditions[?(@.type=="SchedulerAvailable")]}'
+```
 
 ### Optional: the coordinator log, and how long discussions are kept
 
@@ -348,6 +357,14 @@ pointed at an `OCIRepository`, rather than installed imperatively. Set
 release. This is how the reference deployment runs Kubemoot.
 
 ## Upgrading
+
+### The placement service has no off switch
+
+The chart values `placementService.enabled` and `placementService.agentsUse` are gone: the
+placement service is part of every install and every agent uses it. A values file that
+still sets either one is ignored, so an install that had `enabled: false` now runs the
+service, with one replica, and its agents place through it. Remove the two keys from
+your values. The default replica count is one; keep `replicaCount: 2` if you ran two.
 
 ### The Moot is cluster scoped: delete the Moot CRD first
 

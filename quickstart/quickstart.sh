@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Kubemoot quickstart: from an empty cluster to a crew answering a question.
 #
-# Installs NATS, a CPU Ollama, the operator chart with a ModelServer for that Ollama
-# and one model in the cluster's catalog, and the two-agent "hello" crew; then asks
-# the crew one question and prints the answer. The crew ships no Models: the operator
+# Installs NATS, a CPU Ollama, the operator chart (which runs the placement service) with a
+# ModelServer for that Ollama and one model in the cluster's catalog, and the two-agent "hello"
+# crew; then asks the crew one question, prints the answer and the server each model call was
+# placed on, and fails when a call was not placed by the scheduler (check-placement.sh). The crew ships no Models: the operator
 # downloads the catalog model onto the server and the scheduler binds the agents to it.
 # The same script is what CI runs (.github/workflows/quickstart.yaml), so the README
 # and the test cannot drift apart.
@@ -199,6 +200,7 @@ if [ -n "$KUBEMOOT_IMAGE_TAG" ]; then
   chart_args+=(--set "dashboard.enabled=false"
                --set "image.tag=$KUBEMOOT_IMAGE_TAG"
                --set "image.pullPolicy=IfNotPresent"
+               --set "placementService.image=placement-service:$KUBEMOOT_IMAGE_TAG"
                --set "kubemootConfig.images.agentRuntime=agent-runtime:$KUBEMOOT_IMAGE_TAG"
                --set "kubemootConfig.images.discussionGateway=discussion-gateway:$KUBEMOOT_IMAGE_TAG")
 fi
@@ -272,6 +274,9 @@ esac
 if [ -n "$EXPECT" ] && ! printf '%s' "$answer" | grep -qi -- "$EXPECT"; then
   echo "quickstart: answer does not mention '$EXPECT'" >&2; exit 1
 fi
+# The answer must have been placed: every model call names the server the scheduler chose and why.
+echo "placement of each model call:"
+"$HERE/check-placement.sh" "$stream"
 echo "quickstart: PASS"
 echo "dashboard (no login, so it is not exposed): kubectl port-forward -n kubemoot svc/kubemoot-operator-dashboard 8080:80"
 echo "then open http://localhost:8080/dashboard"

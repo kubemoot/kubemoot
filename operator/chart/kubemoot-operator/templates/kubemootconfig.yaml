@@ -71,7 +71,6 @@ spec:
     {{- with .Values.kubemootConfig.defaults.agentRuntimeClassName }}
     agentRuntimeClassName: {{ . | quote }}
     {{- end }}
-    {{- if or .Values.kubemootConfig.defaults.scheduler (and .Values.placementService.enabled .Values.placementService.agentsUse) }}
     scheduler:
       {{- $sched := .Values.kubemootConfig.defaults.scheduler | default dict }}
       enabled: {{ $sched.enabled | default false }}
@@ -85,10 +84,8 @@ spec:
       modelEquivalence:
         {{- toYaml $sched.modelEquivalence | nindent 8 }}
       {{- end }}
-      {{- if and .Values.placementService.enabled .Values.placementService.agentsUse }}
+      # Every agent places each model call through the placement service, which every install runs.
       placementService:
         enabled: true
-        url: {{ .Values.placementService.url | default (printf "http://%s-placement-service.%s.svc:8080" (include "kubemoot-operator.fullname" .) .Release.Namespace) | quote }}
-      {{- end }}
-    {{- end }}
+        url: {{ include "kubemoot-operator.placementServiceURL" . | quote }}
 {{- end }}

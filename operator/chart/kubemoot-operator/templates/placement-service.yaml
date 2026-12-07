@@ -12,8 +12,10 @@ blocks.
 No Role or ClusterRole is rendered: the service never calls the Kubernetes API. Leadership
 and state live in NATS, so the ServiceAccount carries no permissions and the pod gets no
 API token.
+
+The service is part of every install: there is no value that turns it off, because an install
+without it places no model call (see docs/architecture/scheduler.md).
 */ -}}
-{{- if .Values.placementService.enabled }}
 {{- $name := printf "%s-placement-service" (include "kubemoot-operator.fullname" .) }}
 {{- $ps := .Values.placementService }}
 ---
@@ -212,5 +214,4 @@ spec:
       {{- with .Values.metrics.podMonitor.interval }}
       interval: {{ . }}
       {{- end }}
-{{- end }}
 {{- end }}

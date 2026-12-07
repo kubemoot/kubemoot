@@ -17,12 +17,13 @@ manifests="image: ghcr.io/kubemoot/kubemoot-operator:0.94.1-rc.3
 image: ghcr.io/kubemoot/agent-runtime:0.94.1-rc.3
 image: ghcr.io/kubemoot/agent-runtime:0.94.1-rc.3
 image: \"ghcr.io/kubemoot/discussion-gateway:0.94.1-rc.3\"
+image: ghcr.io/kubemoot/placement-service:0.94.1-rc.3
 image: ghcr.io/kubemoot/code-sandbox:0.94.1-rc.3
 url: http://dashboard.kubemoot.svc/dashboard
 image: ghcr.io/kubemoot/dashboard:0.94.1-rc.1"
 
 check "distinct component images, standalone images and paths left out" \
-  "ghcr.io/kubemoot/agent-runtime:0.94.1-rc.3 ghcr.io/kubemoot/dashboard:0.94.1-rc.1 ghcr.io/kubemoot/discussion-gateway:0.94.1-rc.3 ghcr.io/kubemoot/kubemoot-operator:0.94.1-rc.3" \
+  "ghcr.io/kubemoot/agent-runtime:0.94.1-rc.3 ghcr.io/kubemoot/dashboard:0.94.1-rc.1 ghcr.io/kubemoot/discussion-gateway:0.94.1-rc.3 ghcr.io/kubemoot/kubemoot-operator:0.94.1-rc.3 ghcr.io/kubemoot/placement-service:0.94.1-rc.3" \
   "$(quickstart_images <<<"$manifests" | paste -sd' ')"
 check "the MCP gateway and bridge of the scaffolded crew are found" \
   "ghcr.io/kubemoot/mcp-bridge:1.0.0 ghcr.io/kubemoot/mcp-gateway:1.0.0" \
@@ -44,10 +45,14 @@ check "the parts of a tag and digest reference" "agent-runtime|1.0.0|sha256:${d}
 check "core present passes" "0" "$(quickstart_images <<<"$manifests" | status quickstart_require_core)"
 check "a missing core component fails" "1" \
   "$(quickstart_images <<<"$(grep -v agent-runtime <<<"$manifests")" | status quickstart_require_core)"
+check "a missing placement service fails: it runs in every install" "1" \
+  "$(quickstart_images <<<"$(grep -v placement-service <<<"$manifests")" | status quickstart_require_core)"
+check "the placement service is named in the error" "ERROR: the chart pins no placement-service image" \
+  "$(quickstart_images <<<"$(grep -v placement-service <<<"$manifests")" | quickstart_require_core 2>&1 || true)"
 check "no images at all fails" "1" "$(quickstart_images <<<"kind: ConfigMap" | status quickstart_require_core)"
 check "no images at all says so" "ERROR: the chart names no Kubemoot component image" \
   "$(quickstart_images <<<"kind: ConfigMap" | quickstart_require_core 2>&1 || true)"
-check "the CLI prints the list" "4" "$(bash "${here}/quickstart-images.sh" <<<"$manifests" | wc -l | tr -d ' ')"
+check "the CLI prints the list" "5" "$(bash "${here}/quickstart-images.sh" <<<"$manifests" | wc -l | tr -d ' ')"
 check "the CLI fails on no images" "1" "$(bash "${here}/quickstart-images.sh" <<<"nothing" >/dev/null 2>&1 && echo 0 || echo 1)"
 
 [ "$failures" -eq 0 ] || { echo "${failures} failed"; exit 1; }
