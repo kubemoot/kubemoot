@@ -68,6 +68,13 @@ node with 2 CPUs and 8 GB free and no accelerator, on Ollama, and its
 accelerator deployment: smaller models, a smaller crew, and slower answers. The rest of
 this page installs the accelerator-backed profile, on vLLM.
 
+The Quickstart's script reads your kubeconfig and asks whether to install into a new
+[kind](https://kind.sigs.k8s.io/) cluster or one of your existing contexts, checks the context
+before it changes anything, and ships an [uninstall script](../quickstart/#uninstall) that removes
+exactly what it installed. This page's install is yours to run and to remove with Helm, and
+the quickstart's checks (Kubernetes 1.35 or later, a default StorageClass, permission to create
+CRDs and namespaces) are a fair list of what your cluster needs for it too.
+
 
 ## Install a model server
 

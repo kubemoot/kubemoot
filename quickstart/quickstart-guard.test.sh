@@ -11,12 +11,14 @@ work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 failures=0
 
-# Stubs: kubectl and helm record that the script got past the guard, then stop it.
-mkdir -p "$work/bin"
-for tool in kubectl helm; do
-  printf '#!/bin/sh\necho "STUB-%s $*"\nexit 99\n' "$tool" >"$work/bin/$tool"
-  chmod +x "$work/bin/$tool"
-done
+# Fakes (test-fakes.sh): the cluster has one healthy context, "guard", and a `kubectl get nodes`,
+# the first step after the target is chosen, stops the script with STUB-PAST-TARGET.
+# shellcheck source-path=SCRIPTDIR source=test-fakes.sh
+source "$here/test-fakes.sh"
+make_fakes "$work"
+export FAKE="$work/fake" KUBEMOOT_QUICKSTART_STATE_DIR="$work/state"
+echo guard >"$FAKE/contexts"; echo guard >"$FAKE/current"; echo true >"$FAKE/storage"
+: >"$FAKE/unreachable"
 
 # A repository holding a copy of the real quickstart directory.
 repo="$work/repo"
@@ -32,7 +34,7 @@ git -C "$repo" commit -q -m one
 
 # run [ENV=VALUE...]: the script's exit code and combined output.
 run() {
-  env PATH="$work/bin:$PATH" "$@" bash "$repo/quickstart/quickstart.sh" 2>&1 && echo "rc=0" || echo "rc=$?"
+  env PATH="$work/bin:$PATH" QUICKSTART_CONTEXT=guard "$@" bash "$repo/quickstart/quickstart.sh" 2>&1 && echo "rc=0" || echo "rc=$?"
 }
 check() { # name, expected substring, output
   if grep -qF -- "$2" <<<"$3"; then echo "ok   $1"; else
@@ -52,12 +54,12 @@ check "no reachable release tag (explains the stop)" "cannot choose the chart ve
 # At a release: runs, and uses the tag's version.
 git -C "$repo" tag operator-chart-v1.2.3
 out="$(run KUBEMOOT_UNUSED=1)"
-check "files match the release: the script proceeds" "STUB-kubectl" "$out"
+check "files match the release: the script proceeds" "STUB-PAST-TARGET" "$out"
 check "files match the release: the tag's version is announced" "chart version 1.2.3" "$out"
 
 # An explicit version skips the guard.
 out="$(run KUBEMOOT_CHART_VERSION=9.9.9)"
-check "an explicit version skips the guard" "STUB-kubectl" "$out"
+check "an explicit version skips the guard" "STUB-PAST-TARGET" "$out"
 
 # A local chart path skips the guard.
 out="$(run KUBEMOOT_CHART="$repo/quickstart")"
@@ -68,7 +70,7 @@ echo "# changed" >>"$repo/quickstart/operator-values.yaml"
 out="$(run KUBEMOOT_UNUSED=1)"
 refuse "files differ from the release" "differ from the latest release (operator-chart-v1.2.3)" "$out"
 out="$(run KUBEMOOT_CHART_VERSION=9.9.9)"
-check "an explicit version still overrides a mismatch" "STUB-kubectl" "$out"
+check "an explicit version still overrides a mismatch" "STUB-PAST-TARGET" "$out"
 
 [ "$failures" -eq 0 ] || { echo "$failures failed"; exit 1; }
 echo "all passed"
