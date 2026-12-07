@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
+	appsv1 "k8s.io/api/apps/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/tools/events"
@@ -24,6 +25,9 @@ func memoryTypeEnv(t *testing.T, agent *kubemootv1alpha1.Agent) (*AgentReconcile
 	t.Helper()
 	scheme := runtime.NewScheme()
 	if err := kubemootv1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	if err := appsv1.AddToScheme(scheme); err != nil {
 		t.Fatal(err)
 	}
 	cli := fake.NewClientBuilder().WithScheme(scheme).WithObjects(agent).Build()
