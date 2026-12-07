@@ -711,9 +711,10 @@ liaison:
 placementService:
   # Base URL agents and Moot Mesh sidecars call; empty means the in-cluster Service on port 8080.
   url: ""
-  # One replica is enough to place; two give a standby that takes over within the lease
-  # when the leader's node is lost.
-  replicaCount: 1
+  # Two: a leader and a standby that takes over within the lease, so a node drain or a rollout
+  # (the PodDisruptionBudget allows one pod to go) never takes the service down. One places,
+  # but a drain or rollout then stops placement until the pod is back.
+  replicaCount: 2
   image: placement-service:0.0.0
   # Also the TTL of the kubemoot_placement_leader bucket, which the operator creates in the
   # KUBEMOOT account and brings to this value.

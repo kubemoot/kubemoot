@@ -10,7 +10,8 @@
 # server each call ran on and why, and fails (exit 1) when
 #   - no call reports a placement (the stream names no scheduler decision at all),
 #   - a call names no server (metadata.server is empty), or
-#   - a call's pick reason says "static" (the call ran on a server nobody chose).
+#   - a call's pick reason says "static", "degraded" or "unavailable", or starts with "bound:"
+#     (the call ran on a server nobody chose: a fallback named a server all the same).
 # Exit 2 is a usage error or an unreadable stream. Needs python3, like quickstart.sh.
 set -euo pipefail
 
@@ -52,8 +53,12 @@ for c in calls:
     print("  placed %s %s on %s (%s): %s" % (who, c.get("model") or "?", server or "?", c.get("policy") or "?", reason or "no reason"))
     if not server:
         bad.append("%s: the call names no server" % who)
-    if "static" in reason.lower():
-        bad.append("%s: the pick reason says static: %s" % (who, reason))
+    low = reason.lower().strip()
+    # A reason that names a server can still be a substitute: the runtime says "degraded" or
+    # "unavailable" when the placement service could not be reached, and the sidecar starts its
+    # reason with "bound:" when it ran the call on the server the agent was bound to.
+    if "static" in low or "degraded" in low or "unavailable" in low or low.startswith("bound:"):
+        bad.append("%s: the pick reason shows the scheduler did not place the call: %s" % (who, reason))
 if bad:
     sys.exit("quickstart: placement check failed:\n  " + "\n  ".join(bad))
 print("placement: %d call(s), each placed on a server the scheduler chose" % len(calls))

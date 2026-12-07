@@ -102,7 +102,7 @@ func (r *KubemootConfigReconciler) Reconcile(ctx context.Context, req ctrl.Reque
 	now := metav1.Now()
 	loaded := r.markLoaded(config, now)
 	// The scheduler is observed, not assumed: its Deployment's ready replicas decide the condition.
-	scheduler := r.observeScheduler(ctx, now)
+	scheduler, observeErr := r.observeScheduler(ctx, now)
 	schedulerChanged := markScheduler(config, scheduler)
 	if publishTimeScale(config, r.listServers(ctx), r.CalibrationMemory) || loaded || schedulerChanged {
 		if err := r.Status().Patch(ctx, config, patch); err != nil {
@@ -114,10 +114,8 @@ func (r *KubemootConfigReconciler) Reconcile(ctx context.Context, req ctrl.Reque
 	r.ConfigCache.Update(config)
 
 	log.Info("KubemootConfig cache updated successfully")
-	if scheduler.Status == metav1.ConditionUnknown {
-		return ctrl.Result{RequeueAfter: schedulerRetryAfter}, nil
-	}
-	return ctrl.Result{}, nil
+	// An unobserved scheduler is returned as the error: controller-runtime retries it with backoff.
+	return ctrl.Result{}, observeErr
 }
 
 // markLoaded records on the status that the configuration is loaded, and which

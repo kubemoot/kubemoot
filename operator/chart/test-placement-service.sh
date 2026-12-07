@@ -17,7 +17,7 @@ pick() { yq -N "select(.kind == \"$1\" and .metadata.name == \"$name\") | $2" <<
 # Rendered by default, and KubemootConfig points every agent at it.
 out="$(render)"
 [ "$(pick ServiceAccount .automountServiceAccountToken "$out")" = false ] || fail "ServiceAccount automounts a token"
-[ "$(pick Deployment .spec.replicas "$out")" = 1 ] || fail "replicas is not 1"
+[ "$(pick Deployment .spec.replicas "$out")" = 2 ] || fail "replicas is not 2"
 [ "$(pick Deployment .spec.template.spec.automountServiceAccountToken "$out")" = false ] || fail "pod automounts the API token"
 [ "$(pick Deployment .spec.template.spec.serviceAccountName "$out")" = "$name" ] || fail "wrong serviceAccountName"
 [ "$(pick Deployment .spec.strategy.rollingUpdate.maxUnavailable "$out")" = 1 ] || fail "rollout maxUnavailable is not 1"
@@ -59,13 +59,21 @@ for key in enabled agentsUse; do
   [ "$(yq ".placementService | has(\"$key\")" "$values")" = false ] || fail "placementService.$key is a chart value again"
 done
 out="$(render --set placementService.enabled=false --set placementService.agentsUse=false)"
-[ "$(pick Deployment .spec.replicas "$out")" = 1 ] || fail "placementService.enabled=false removed the Deployment"
+[ "$(pick Deployment .spec.replicas "$out")" = 2 ] || fail "placementService.enabled=false removed the Deployment"
 [ "$(pick Service .spec.ports[0].port "$out")" = 8080 ] || fail "placementService.enabled=false removed the Service"
 [ "$(yq -N 'select(.kind == "KubemootConfig") | .spec.defaults.scheduler.placementService.enabled' <<<"$out")" = true ] \
   || fail "placementService.agentsUse=false stopped agents using the service"
 # The operator's own copy of the address stays the in-cluster Service.
 [ "$(yq -N 'select(.kind == "Deployment") | .spec.template.spec.containers[0].env[] | select(.name == "PLACEMENT_SERVICE_URL") | .value' <<<"$out")" = "http://$name.kubemoot.svc:8080" ] \
   || fail "the operator is not given the placement service address"
+
+# kubemootConfig.create=false leaves agents no placement URL from the chart, so the render fails with a message
+# that names the fix, unless the chart is given the address.
+msg="$(render --set kubemootConfig.create=false 2>&1 || true)"
+case "$msg" in *"set placementService.url"*) ;; *) fail "create=false without placementService.url did not fail the render with a clear message: $msg" ;; esac
+out="$(render --set kubemootConfig.create=false --set placementService.url=http://own:8080)"
+[ "$(yq -N 'select(.kind == "KubemootConfig") | .kind' <<<"$out")" = "" ] || fail "a KubemootConfig is rendered with create=false"
+[ "$(pick Deployment .spec.replicas "$out")" = 2 ] || fail "the placement service is not rendered with create=false"
 
 # Scheduler settings a user gives the KubemootConfig do not displace the placement service.
 out="$(render --set kubemootConfig.defaults.scheduler.strategy=bin-pack)"

@@ -19,7 +19,6 @@ package controller
 import (
 	"context"
 	"fmt"
-	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
@@ -80,10 +79,6 @@ func schedulerCondition(deployments []appsv1.Deployment, now metav1.Time) metav1
 	return c
 }
 
-// schedulerRetryAfter is how soon the operator reads the Deployments again after a read failed. It is
-// a retry of a failed read, the safety net for a missed event, not a clock the state waits on.
-const schedulerRetryAfter = 30 * time.Second
-
 // unobservedScheduler is the condition when the Deployments cannot be read.
 func unobservedScheduler(err error, now metav1.Time) metav1.Condition {
 	return metav1.Condition{Type: conditionTypeSchedulerAvailable, Status: metav1.ConditionUnknown,
@@ -92,14 +87,15 @@ func unobservedScheduler(err error, now metav1.Time) metav1.Condition {
 }
 
 // observeScheduler reads the placement service Deployments of the operator's namespace.
-func (r *KubemootConfigReconciler) observeScheduler(ctx context.Context, now metav1.Time) metav1.Condition {
+// A read that fails returns the Unknown condition and the error, so the reconcile is retried with backoff.
+func (r *KubemootConfigReconciler) observeScheduler(ctx context.Context, now metav1.Time) (metav1.Condition, error) {
 	var list appsv1.DeploymentList
 	err := r.List(ctx, &list, client.InNamespace(operatorNamespace()),
 		client.MatchingLabels{labelComponent: componentPlacementService})
 	if err != nil {
-		return unobservedScheduler(err, now)
+		return unobservedScheduler(err, now), err
 	}
-	return schedulerCondition(list.Items, now)
+	return schedulerCondition(list.Items, now), nil
 }
 
 // markScheduler records the SchedulerAvailable condition and reports whether the status changed.

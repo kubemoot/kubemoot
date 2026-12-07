@@ -20,6 +20,7 @@ import (
 	"context"
 	"testing"
 
+	appsv1 "k8s.io/api/apps/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
@@ -39,6 +40,9 @@ const testStampedRelease = "0.0.0-test"
 func reconcileConfig(t *testing.T, seed *kubemootv1alpha1.KubemootConfig, name, release string) (*kubemootv1alpha1.KubemootConfig, error) {
 	t.Helper()
 	scheme := runtime.NewScheme()
+	if err := appsv1.AddToScheme(scheme); err != nil {
+		t.Fatalf("scheme: %v", err)
+	}
 	if err := kubemootv1alpha1.AddToScheme(scheme); err != nil {
 		t.Fatalf("scheme: %v", err)
 	}
@@ -122,6 +126,9 @@ func TestReconcileMissingConfigIsNotAnError(t *testing.T) {
 func statusPatchCounter(t *testing.T, seed *kubemootv1alpha1.KubemootConfig) (client.Client, *int) {
 	t.Helper()
 	scheme := runtime.NewScheme()
+	if err := appsv1.AddToScheme(scheme); err != nil {
+		t.Fatalf("scheme: %v", err)
+	}
 	if err := kubemootv1alpha1.AddToScheme(scheme); err != nil {
 		t.Fatalf("scheme: %v", err)
 	}
@@ -142,6 +149,9 @@ func statusPatchCounter(t *testing.T, seed *kubemootv1alpha1.KubemootConfig) (cl
 func TestReconcileUnchangedConfigMakesNoStatusWrite(t *testing.T) {
 	c, writes := statusPatchCounter(t, defaultConfig(kubemootv1alpha1.KubemootConfigStatus{}))
 	scheme := runtime.NewScheme()
+	if err := appsv1.AddToScheme(scheme); err != nil {
+		t.Fatalf("scheme: %v", err)
+	}
 	if err := kubemootv1alpha1.AddToScheme(scheme); err != nil {
 		t.Fatal(err)
 	}
@@ -178,6 +188,9 @@ func TestReconcileUnchangedConfigMakesNoStatusWrite(t *testing.T) {
 func TestReconcileNewReleaseWritesStatusAgain(t *testing.T) {
 	c, writes := statusPatchCounter(t, defaultConfig(kubemootv1alpha1.KubemootConfigStatus{}))
 	scheme := runtime.NewScheme()
+	if err := appsv1.AddToScheme(scheme); err != nil {
+		t.Fatalf("scheme: %v", err)
+	}
 	if err := kubemootv1alpha1.AddToScheme(scheme); err != nil {
 		t.Fatal(err)
 	}

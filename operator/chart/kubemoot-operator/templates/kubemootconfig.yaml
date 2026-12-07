@@ -1,3 +1,7 @@
+{{- /* With kubemootConfig.create=false the KubemootConfig is yours, and agents learn the placement service from it. Name the service with placementService.url, and set the same URL in your KubemootConfig at defaults.scheduler.placementService (enabled: true): without it agents place nothing. */ -}}
+{{- if and (not .Values.kubemootConfig.create) (not .Values.placementService.url) }}
+{{- fail "kubemootConfig.create=false leaves the KubemootConfig to you, and every agent needs the placement service from it: set placementService.url to the placement service's address, and set the same URL in your KubemootConfig at spec.defaults.scheduler.placementService (enabled: true)" }}
+{{- end }}
 {{- if .Values.kubemootConfig.create -}}
 apiVersion: kubemoot.ai/v1alpha1
 kind: KubemootConfig
