@@ -201,10 +201,24 @@ func waitForReady(ctx context.Context, client *http.Client, endpoint string, tim
 	}
 }
 
+// envTrial names the CrewFitness the runner runs for. The operator sets it for a trial that keeps its own
+// memory; unset, the question carries no trial and the crew answers from its own memory.
+const envTrial = "CREWFITNESS_TRIAL"
+
+// questionBody is the gateway's request for a question: the message, and the trial it belongs to
+// when there is one. The gateway reads the tag only because the request carries the runner's identity.
+func questionBody(question string) map[string]string {
+	body := map[string]string{"message": question}
+	if trial := os.Getenv(envTrial); trial != "" {
+		body["trial"] = trial
+	}
+	return body
+}
+
 // postDiscussion sends the question to the discussion endpoint and returns the conversationId.
 // Returns (conversationId, statusCode, error).
 func postDiscussion(ctx context.Context, client *http.Client, endpoint, question string) (string, int, error) {
-	body, err := json.Marshal(map[string]string{"message": question})
+	body, err := json.Marshal(questionBody(question))
 	if err != nil {
 		return "", 0, fmt.Errorf("marshal request: %w", err)
 	}

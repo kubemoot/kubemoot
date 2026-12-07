@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"regexp"
 	"time"
 
 	"github.com/kubemoot/kubemoot/operator/pkg/bus"
@@ -190,6 +191,16 @@ func (h *Handler) assertionFor(p bus.Principal, conversationID string) string {
 	return token
 }
 
+// askerOf is the principal of a question: the verified caller, and the trial the fitness runner
+// tagged the question with, when the caller is the runner.
+func (h *Handler) askerOf(r *http.Request, conversationID, trial string) *bus.Principal {
+	p := h.principalOf(r, conversationID)
+	if p != nil {
+		p.Trial = h.trialFor(r, trial)
+	}
+	return p
+}
+
 // principalOf is the principal stamped on a request: the verified caller when this gateway
 // verifies callers, and nothing otherwise, so an unconfigured crew's requests are
 // unchanged. Any principal a client sent in the body is never read.
@@ -204,4 +215,23 @@ func (h *Handler) principalOf(r *http.Request, conversationID string) *bus.Princ
 		p.DisplayName = identity.Label(caller.Identity.Subject)
 	}
 	return &p
+}
+
+// trialName is a CrewFitness name: a DNS subdomain.
+var trialName = regexp.MustCompile(`^[a-z0-9]([-a-z0-9.]{0,251}[a-z0-9])?$`)
+
+// trialFor is the fitness trial a question belongs to, "" for every question that does not. The tag
+// is honored only on a request that carries the namespace's fitness runner's verified identity, so a
+// crew's other callers (a person, a subscriber, any other workload, an anonymous caller) cannot
+// move a turn's memory into a scope of their choosing: their tag is ignored and the question is
+// asked as any other. A tag that is not a CrewFitness name is ignored the same way.
+func (h *Handler) trialFor(r *http.Request, tag string) string {
+	if tag == "" {
+		return ""
+	}
+	if !h.enforcing() || !callerOf(r).Identity.IsFitnessRunner(h.namespace) || !trialName.MatchString(tag) {
+		handlerLog.Info("Ignored a trial tag from a caller that is not the fitness runner", "crew", r.PathValue("crew"))
+		return ""
+	}
+	return tag
 }

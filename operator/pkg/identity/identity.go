@@ -88,6 +88,18 @@ func (i *Identity) IsWorkload() bool {
 	return i.Issuer == IssuerKubernetes && strings.HasPrefix(i.Subject, "system:serviceaccount:")
 }
 
+// FitnessRunnerAccount is the name of the ServiceAccount a crew's fitness runner runs as, in the
+// namespace of the crew under test.
+const FitnessRunnerAccount = "fitness-runner"
+
+// IsFitnessRunner reports whether the identity is the fitness runner of the namespace: a Kubernetes
+// caller whose verified subject is exactly that namespace's fitness-runner ServiceAccount. A nil
+// identity (an anonymous caller) is not.
+func (i *Identity) IsFitnessRunner(namespace string) bool {
+	return i != nil && i.Issuer == IssuerKubernetes &&
+		i.Subject == "system:serviceaccount:"+namespace+":"+FitnessRunnerAccount
+}
+
 // Verifier checks one kind of credential on a request. It returns ErrNoCredential when the
 // request has none of its kind, ErrInvalid when it has one that is not valid, and any other
 // error when it could not decide (the door answers 503).

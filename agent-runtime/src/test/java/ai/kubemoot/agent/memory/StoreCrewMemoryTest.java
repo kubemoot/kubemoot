@@ -415,4 +415,51 @@ class StoreCrewMemoryTest {
         assertEquals(0, memory.persistDirectives("REMEMBER_PERSON: d | e | f", "agent", "t", alice()));
         assertEquals("", memory.recallForContext("q", alice()));
     }
+
+    private static Principal runnerOfTrial(String trial) {
+        return new Principal("kubernetes", "kubernetes", ALICE, "fitness-runner", null, trial);
+    }
+
+    @Test
+    void aTrialsTurnReadsAndWritesTheTrialScopeInPlaceOfTheCrewsAndNothingElseChanges() throws Exception {
+        answers.put("/v1/memory/recall", "{\"hits\":[]}");
+        var memory = memory("alpha", true);
+        memory.recallForContext("q", runnerOfTrial("nightly-1-0"));
+        assertEquals(2, seen.size(), "the trial's scope and the Moot's: no person scope, the runner is no person");
+        JsonNode trial = mapper.readTree(seen.get(0).body()).path("scope");
+        assertEquals("trial", trial.path("scope").asText());
+        assertEquals("nightly-1-0", trial.path("ref").asText());
+        assertEquals("moot", mapper.readTree(seen.get(1).body()).path("scope").path("scope").asText());
+        seen.clear();
+        assertEquals(1, memory.persistDirectives("REMEMBER: a | b | c", "agent", "t", runnerOfTrial("nightly-1-0")));
+        JsonNode written = lastWrite().path("scope");
+        assertEquals("trial", written.path("scope").asText());
+        assertEquals("nightly-1-0", written.path("ref").asText());
+        assertFalse(written.has("crew"), "the store takes the owner from the caller's own identity");
+        assertTrue(seen.stream().noneMatch(s -> s.body().contains("\"alpha\"")), "the crew's scope is never named");
+    }
+
+    @Test
+    void aTurnWithNoTrialOrABlankOneUsesTheCrewsScope() throws Exception {
+        answers.put("/v1/memory/recall", "{\"hits\":[]}");
+        var memory = memory("alpha", false);
+        for (Principal p : new Principal[] {null, alice(), runnerOfTrial(null), runnerOfTrial(" ")}) {
+            seen.clear();
+            memory.recallForContext("q", p);
+            JsonNode crew = mapper.readTree(seen.get(0).body()).path("scope");
+            assertEquals("crew", crew.path("scope").asText());
+            assertEquals("alpha", crew.path("ref").asText());
+        }
+        seen.clear();
+        memory.persistDirectives("REMEMBER: a | b | c", "agent", "t", runnerOfTrial(null));
+        assertEquals("crew", lastWrite().path("scope").path("scope").asText());
+    }
+
+    @Test
+    void aTrialsPersonFactsStillGoToThePersonScope() throws Exception {
+        var memory = memory("alpha", true);
+        var asker = new Principal("oidc", "https://dex.example", ALICE, ALICE_NAME, ASSERTION, "nightly-1-0");
+        memory.persistDirectives("REMEMBER_PERSON: d | e | f", "agent", "t", asker);
+        assertEquals("person", lastWrite().path("scope").path("scope").asText());
+    }
 }

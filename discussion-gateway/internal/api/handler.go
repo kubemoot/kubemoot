@@ -280,7 +280,7 @@ func (h *Handler) queueDiscussion(
 		UseTools:       true,
 		TimeZone:       askerZone(req.TimeZone),
 		LocalDateTime:  req.LocalDateTime,
-		Principal:      h.principalOf(r, conversationID),
+		Principal:      h.askerOf(r, conversationID, req.Trial),
 	})
 
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
