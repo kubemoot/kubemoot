@@ -441,7 +441,7 @@ NATS is the bus and the only shared store, so the two API fields that offered Re
 | Removed | What happens to an object that sets it |
 |---|---|
 | `Agent.spec.memory.type: redis` | The operator changes the stored value to `in-memory` on its next reconcile and puts a Warning event (`MemoryTypeRemoved`) on the Agent. The Agent ran on the in-memory backend already. Remove the value from your manifests, because a new apply that sets `redis` is refused by the schema. `postgres` and `in-memory` stay. |
-| `MCPGateway.spec.contextForge.redisURL` | The API server drops the field, and the operator no longer sets `REDIS_URL` on the gateway. Remove it from your manifests and chart values; `kubectl` warns about the unknown field until you do. A ContextForge gateway that relied on Redis caching or federation runs without it. |
+| `MCPGateway.spec.contextForge.redisURL` | The operator no longer sets `REDIS_URL` on the gateway, and the API server drops a stored value. `kubectl` and Flux use strict field validation, so an apply that still sets the field is refused, not warned. Remove it from your manifests and chart values before you upgrade. A ContextForge gateway that relied on Redis caching or federation runs without it. |
 
 Upgrade the operator first, then clean the manifests. A NetworkPolicy the operator derived for the Redis URL goes at the gateway's next reconcile.
 
