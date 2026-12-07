@@ -332,10 +332,6 @@ type ContextForgeConfig struct {
 	// +optional
 	DatabaseURL string `json:"databaseURL,omitempty"`
 
-	// RedisURL enables Redis for caching and federation
-	// +optional
-	RedisURL string `json:"redisURL,omitempty"`
-
 	// EnableFederation allows multiple gateways to share state
 	// +optional
 	EnableFederation bool `json:"enableFederation,omitempty"`

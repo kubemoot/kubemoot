@@ -456,19 +456,16 @@ func (r *MCPGatewayReconciler) gatewayImplDefaults(gateway *kubemootv1alpha1.MCP
 			gatewayLogLevelEnv(gateway),
 		}
 	case kubemootv1alpha1.ImplementationContextForge:
+		databaseURL := "sqlite:///./mcp.db"
+		if gateway.Spec.ContextForge != nil && gateway.Spec.ContextForge.DatabaseURL != "" {
+			databaseURL = gateway.Spec.ContextForge.DatabaseURL
+		}
 		env := []corev1.EnvVar{
 			{Name: "HOST", Value: "0.0.0.0"},
 			{Name: envPort, Value: fmt.Sprintf("%d", defaultContextForgePort)},
 			{Name: "MCPGATEWAY_UI_ENABLED", Value: fmt.Sprintf("%t", gateway.Spec.AdminUIEnabled())},
 			{Name: "MCPGATEWAY_ADMIN_API_ENABLED", Value: valueTrue},
-		}
-		databaseURL := "sqlite:///./mcp.db"
-		if gateway.Spec.ContextForge != nil && gateway.Spec.ContextForge.DatabaseURL != "" {
-			databaseURL = gateway.Spec.ContextForge.DatabaseURL
-		}
-		env = append(env, corev1.EnvVar{Name: "DATABASE_URL", Value: databaseURL})
-		if gateway.Spec.ContextForge != nil && gateway.Spec.ContextForge.RedisURL != "" {
-			env = append(env, corev1.EnvVar{Name: "REDIS_URL", Value: gateway.Spec.ContextForge.RedisURL})
+			{Name: "DATABASE_URL", Value: databaseURL},
 		}
 		return defaultContextForgeImage, defaultContextForgePort, healthPath, env
 	default:

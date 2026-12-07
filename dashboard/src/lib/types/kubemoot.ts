@@ -387,7 +387,7 @@ export interface AgentSpec {
 		stopSequences?: string[];
 	};
 	memory?: {
-		type?: 'in-memory' | 'redis' | 'postgres';
+		type?: 'in-memory' | 'postgres';
 		endpoint?: string;
 		secretRef?: string;
 		maxMessages?: number;

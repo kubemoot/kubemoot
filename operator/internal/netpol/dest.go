@@ -58,7 +58,7 @@ const labelSvc = "svc"
 // schemePorts are the ports a URL without one uses.
 var schemePorts = map[string]int32{
 	"http": 80, "ws": 80, "https": 443, "wss": 443, "nats": 4222, "tls": 4222,
-	"redis": 6379, "rediss": 6379, "postgres": 5432, "postgresql": 5432,
+	"postgres": 5432, "postgresql": 5432,
 }
 
 // DestsFromURL derives the destinations of a URL, or of a comma separated list of URLs.
@@ -179,7 +179,7 @@ func ParseExternalEndpoint(raw, defaultNamespace string) (ExternalEndpoint, erro
 
 // ParseEndpoint reads a URL of any scheme the way ParseExternalEndpoint does: the same host
 // rule, so a name with two labels is a host outside the cluster. The port is the URL's own
-// or the scheme's default (http, https, ws, wss, nats, tls, redis, rediss, postgres,
+// or the scheme's default (http, https, ws, wss, nats, tls, postgres,
 // postgresql); a URL whose port cannot be determined is an error.
 func ParseEndpoint(raw, defaultNamespace string) (ExternalEndpoint, error) {
 	host, port, err := hostPort(raw)

@@ -37,6 +37,20 @@ Required. Open-string label set declaring what this agent can do. Matched by `Cr
 
 Common values: `tool-calling`, `reasoning`, `kubernetes`, `proxmox`, `observability`, `harbor`, `git`, `helm`, `web-search`.
 
+### `spec.memory`
+Optional. How the agent keeps its own conversation memory.
+
+| Field | Default | Meaning |
+|---|---|---|
+| `type` | `in-memory` | The backend: `in-memory` or `postgres`. There is no Redis backend; NATS carries the shared state of a crew. |
+| `maxMessages` | `100` | Messages to retain. |
+| `maxTokens` | `4096` | Context window to use for memory. |
+| `ttlSeconds` | forever | How long to retain conversations. |
+| `endpoint` | none | The `postgres` backend's endpoint. |
+| `secretRef` | none | Credentials for the backend. |
+
+An Agent stored with `type: redis` by an earlier release is moved to `in-memory` by the operator, with a Warning event; see [Upgrading to the removed Redis fields](../../introduction/installation/#upgrading-to-the-removed-redis-fields).
+
 ### `spec.discussRole`
 Role this agent plays in a discussion thread.
 

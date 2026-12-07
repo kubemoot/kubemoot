@@ -233,8 +233,6 @@ everything after them is exactly the block below, byte for byte. The decisions t
   the controller, the table), and fails when the anchor is missing. A function never passes vacuously.
 - A named exception of a rule (the ADL's `KNOWN VIOLATION`) is matched by the exact line it names, in the one file it names, and that line
   must appear exactly once across the dependency files: a copy elsewhere fails as a hit, a second copy or none fails the count.
-- The nats rule's named exception is the Redis lines of two CRD files, matched by file and by the word redis in any case, so any other broker in those
-  files, and Redis anywhere else, still fails.
 - A dependency scan reads the manifests, the Gradle version catalog and settings, the Python setup files, and the lockfiles that list
   transitive dependencies (`go.sum`, `package-lock.json`) with their checksums blanked. Transitive Gradle and Maven dependencies are not
   covered, and the ADL says so. A source scan matches an SDK name anywhere in a non-comment line, not only on an import line.
@@ -262,8 +260,6 @@ imports="$(arch_scan "^[[:space:]]*(import|from)[[:space:]].*(${other})|^[[:spac
 while IFS= read -r line; do
   [ -n "${line}" ] && arch_fail "imports a broker or cache client other than NATS: ${line}"
 done <<<"${imports}"
-# The named exception: the Redis lines of the two CRD files whose API still offers it (the Agent memory type and the ContextForge redisURL).
-known='/crds/kubemoot\.ai_(agents|mcpgateways)\.yaml:[0-9]+:.*[Rr]edis'
 # Charts: every line of a chart's YAML (its Chart.yaml dependencies, alias and condition included, its templates and its values).
 charts="$(find . \( -name node_modules -o -name .git -o -path ./architecture \) -prune -o -type f -name Chart.yaml -print | sort)"
 if [ -z "${charts}" ]; then
@@ -273,7 +269,7 @@ else
     dir="$(dirname "${chart}")"
     while IFS= read -r hit; do
       [ -n "${hit}" ] && arch_fail "a chart names a broker or cache other than NATS: ${hit}"
-    done < <(grep -rniE "${other}|rabbit|mosquitto|emqx|redpanda|zookeeper" "${dir}" --include='*.yaml' --include='*.tpl' --include='*.yml' | grep -vE '^[^:]+:[0-9]+:[[:space:]]*#' | grep -vE "${known}" || true)
+    done < <(grep -rniE "${other}|rabbit|mosquitto|emqx|redpanda|zookeeper" "${dir}" --include='*.yaml' --include='*.tpl' --include='*.yml' | grep -vE '^[^:]+:[0-9]+:[[:space:]]*#' || true)
   done <<<"${charts}"
 fi
 arch_done

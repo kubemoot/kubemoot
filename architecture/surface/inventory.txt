@@ -1398,7 +1398,6 @@ crd-field	MCPGateway.spec.contextForge.adminAPISecretRef
 crd-field	MCPGateway.spec.contextForge.databaseURL
 crd-field	MCPGateway.spec.contextForge.enableFederation
 crd-field	MCPGateway.spec.contextForge.image
-crd-field	MCPGateway.spec.contextForge.redisURL
 crd-field	MCPGateway.spec.contextForge.tlsEnabled
 crd-field	MCPGateway.spec.contextForge.tlsSecretRef
 crd-field	MCPGateway.spec.coreServerSelector

@@ -355,16 +355,16 @@ func TestGatewayEgressAllowsAnInClusterServerInAnotherNamespace(t *testing.T) {
 	}
 }
 
-func TestGatewayEgressKeepsTheContextForgeDatabaseRedisAndToolIndex(t *testing.T) {
+func TestGatewayEgressKeepsTheContextForgeDatabaseAndToolIndex(t *testing.T) {
 	e := newGwEgressEnv(t, gwEgressConfig(netpol.EgressDeclared), false, gwEgressServer("oreilly-mcp", "https://"+gwOReilly))
 	e.gw.Spec.ContextForge = &aiv1alpha1.ContextForgeConfig{
-		DatabaseURL: "postgresql://db.example.com:5432/forge", RedisURL: "redis://cache.example.com:6379",
+		DatabaseURL: "postgresql://db.example.com:5432/forge",
 	}
 	e.gw.Spec.ToolIndex = &aiv1alpha1.ToolIndexConfig{}
 	e.gw.Status.ToolIndexEndpoint = "http://tools-query.example.com:8000"
 	e.reconcile()
 	got := worldPorts(e.policy())
-	want := map[int32]bool{443: false, 5432: false, 6379: false, 8000: false}
+	want := map[int32]bool{443: false, 5432: false, 8000: false}
 	for _, p := range got {
 		if _, ok := want[p]; ok {
 			want[p] = true
@@ -389,16 +389,16 @@ func TestGatewayEgressReportsAServiceEndpointThatDoesNotExist(t *testing.T) {
 	}
 }
 
-func gwContextForge(e *gwEgressEnv, db, redis string) {
-	e.gw.Spec.ContextForge = &aiv1alpha1.ContextForgeConfig{DatabaseURL: db, RedisURL: redis}
+func gwContextForge(e *gwEgressEnv, db string) {
+	e.gw.Spec.ContextForge = &aiv1alpha1.ContextForgeConfig{DatabaseURL: db}
 }
 
-func TestGatewayEgressAllowsPortlessDatabaseAndRedisURLsOnTheirDefaultPorts(t *testing.T) {
+func TestGatewayEgressAllowsAPortlessDatabaseURLOnItsDefaultPort(t *testing.T) {
 	e := newGwEgressEnv(t, gwEgressConfig(netpol.EgressDeclared), true, gwEgressServer("oreilly-mcp", "https://"+gwOReilly))
-	gwContextForge(e, "postgresql://db.example.com/forge", "rediss://cache.example.net")
+	gwContextForge(e, "postgresql://db.example.com/forge")
 	e.reconcile()
 	assertHostPorts(t, fqdnRule(t, e.cli), map[string]string{
-		gwOReilly: "443", "db.example.com": "5432", "cache.example.net": "6379",
+		gwOReilly: "443", "db.example.com": "5432",
 	})
 	if c := e.condition(); c == nil || c.Status != metav1.ConditionTrue {
 		t.Errorf("everything is enforced: %+v", c)
@@ -407,24 +407,21 @@ func TestGatewayEgressAllowsPortlessDatabaseAndRedisURLsOnTheirDefaultPorts(t *t
 
 func TestGatewayEgressReadsATwoLabelDatabaseHostAsAHost(t *testing.T) {
 	e := newGwEgressEnv(t, gwEgressConfig(netpol.EgressDeclared), true, gwEgressServer("oreilly-mcp", "https://"+gwOReilly))
-	gwContextForge(e, "postgresql://example.com/forge", "redis://x.kube-system")
+	gwContextForge(e, "postgresql://example.com/forge")
 	e.reconcile()
 	assertHostPorts(t, fqdnRule(t, e.cli), map[string]string{
-		gwOReilly: "443", "example.com": "5432", "x.kube-system": "6379",
+		gwOReilly: "443", "example.com": "5432",
 	})
 }
 
 func TestGatewayEgressReportsAnOtherURLWhosePortItCannotDetermine(t *testing.T) {
 	e := newGwEgressEnv(t, gwEgressConfig(netpol.EgressDeclared), false, gwEgressServer("oreilly-mcp", "https://"+gwOReilly))
-	gwContextForge(e, "mysql://db.example.com/forge", "sqlite:///./mcp.db")
+	gwContextForge(e, "mysql://db.example.com/forge")
 	e.reconcile()
 	c := e.condition()
 	if c == nil || c.Status != metav1.ConditionFalse || c.Reason != netpol.ReasonEndpointInvalid ||
 		!strings.Contains(c.Message, "databaseURL") {
 		t.Fatalf("the database URL with no port is reported, not dropped: %+v", c)
-	}
-	if strings.Contains(c.Message, "sqlite") || strings.Contains(c.Message, "redisURL") {
-		t.Errorf("a file database and an empty Redis URL are not network calls: %s", c.Message)
 	}
 }
 
