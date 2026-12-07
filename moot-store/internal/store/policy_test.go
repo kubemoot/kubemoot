@@ -202,6 +202,28 @@ func TestValidators(t *testing.T) {
 	}
 }
 
+func TestTrialRefs(t *testing.T) {
+	ref := store.TrialRef(crewPilot, "fit-1.v2")
+	if ref != "pilot.fit-1.v2" || store.TrialCrew(ref) != crewPilot {
+		t.Fatalf("the first dot splits the owner from the CrewFitness name: %q %q", ref, store.TrialCrew(ref))
+	}
+	if err := store.ValidateScope(store.ScopeRef{Scope: store.ScopeTrial, Ref: ref}); err != nil {
+		t.Fatalf("a well-formed trial: %v", err)
+	}
+	for _, bad := range []string{"", "fit-1", "Pilot.fit-1", "pilot.", ".fit", "pilot.-fit", "pilot.fit-", "pilot.Fit",
+		"pilot.fit/1", "pilot.fit 1", "pilot." + strings.Repeat("a", 260)} {
+		if store.TrialCrew(bad) != "" {
+			t.Errorf("%q names no owner", bad)
+		}
+		if err := store.ValidateScope(store.ScopeRef{Scope: store.ScopeTrial, Ref: bad}); !errors.Is(err, store.ErrInvalid) {
+			t.Errorf("%q must be an invalid trial scope: %v", bad, err)
+		}
+	}
+	if got := store.ScopeObject(store.ScopeRef{Scope: store.ScopeTrial, Ref: ref}); got != "scope.trial.pilot.fit-1.v2" {
+		t.Errorf("audit object: %q", got)
+	}
+}
+
 func TestHashAndHandles(t *testing.T) {
 	a, b := store.HashPrincipal(cfg.HashKey, "alice"), store.HashPrincipal([]byte("another-key-0123456789"), "alice")
 	if a == "" || a == b || a == "alice" || len(a) != 32 {
@@ -214,6 +236,15 @@ func TestHashAndHandles(t *testing.T) {
 	got, err := store.ParseHandle(h.Encode())
 	if err != nil || got != h {
 		t.Fatalf("round trip: %+v %v", got, err)
+	}
+	for _, ok := range []store.Handle{{Scope: store.ScopeTrial, Key: "pilot.fit-1", ID: "x"},
+		{Scope: store.ScopeTrial, Key: store.HashPrincipal(cfg.HashKey, "t"), ID: "x"}} {
+		if got, err := store.ParseHandle(ok.Encode()); err != nil || got != ok {
+			t.Fatalf("a trial handle round trips: %+v %v", got, err)
+		}
+	}
+	if _, err := store.ParseHandle(store.Handle{Scope: store.ScopeTrial, Key: "fit-1", ID: "x"}.Encode()); err == nil {
+		t.Error("a trial handle with no owner is invalid")
 	}
 	for _, bad := range []string{"", "!!!", "YQ", store.Handle{Scope: "galaxy", ID: "x"}.Encode(),
 		store.Handle{Scope: store.ScopeMoot}.Encode()} {

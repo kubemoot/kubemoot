@@ -285,7 +285,7 @@ func TestBindModeCreatesNothingAndReadsTheCrewsFromMeta(t *testing.T) {
 	}
 	js, _ := jetstream.New(nc)
 	ctx := context.Background()
-	for _, kind := range []string{"conv", "mfact", "pfact", "index", "meta", "guard"} {
+	for _, kind := range []string{"conv", "mfact", "pfact", "tfact", "index", "meta", "guard"} {
 		if _, err := js.CreateKeyValue(ctx, jetstream.KeyValueConfig{Bucket: "bound_" + kind, Storage: jetstream.MemoryStorage}); err != nil {
 			t.Fatal(err)
 		}

@@ -133,15 +133,19 @@ type Conversations interface {
 // Scope is where a fact lives.
 type Scope string
 
-// The three memory scopes.
+// The four memory scopes.
 const (
 	ScopeMoot   Scope = "moot"
 	ScopeCrew   Scope = "crew"
 	ScopePerson Scope = "person"
+	// ScopeTrial is the memory of one fitness trial: cold when the trial starts, erased when it ends,
+	// and never the crew's own scope.
+	ScopeTrial Scope = "trial"
 )
 
 // ScopeRef names a scope. Ref is empty for the Moot, the crew name (a DNS
-// label) for a crew, the principal for a person.
+// label) for a crew, the principal for a person, and TrialRef (the crew that
+// owns the trial and the CrewFitness name) for a trial.
 type ScopeRef struct {
 	Scope Scope
 	Ref   string
@@ -363,7 +367,7 @@ type Erasure interface {
 	ErasePrincipal(ctx context.Context, principal string) (EraseReport, error)
 	// EraseScope deletes every fact of one scope, whatever its sources, even one
 	// past its retention that no sweep has removed: it is erasure by prefix. It
-	// forgets the Moot's, a crew's or one person's scope and nothing outside it.
+	// forgets the Moot's, a crew's, one person's or one trial's scope and nothing outside it.
 	// It does not follow sources into other scopes (ErasePrincipal does). The
 	// audit entry names the scope and, for a person, their keyed hash.
 	EraseScope(ctx context.Context, ref ScopeRef) (EraseReport, error)

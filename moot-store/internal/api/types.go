@@ -6,9 +6,12 @@ import "time"
 // and they are not the store's own types: the contract can change shape
 // without changing the API, and the API never exposes a backend.
 
+// scopeJSON names a scope. A trial scope's ref is the CrewFitness name and its crew is the crew that owns
+// the trial: an agent runtime may leave crew out (the store takes its own), and naming another crew's is refused.
 type scopeJSON struct {
 	Scope string `json:"scope"`
 	Ref   string `json:"ref,omitempty"`
+	Crew  string `json:"crew,omitempty"`
 }
 
 type sourceJSON struct {

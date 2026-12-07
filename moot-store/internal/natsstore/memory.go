@@ -601,7 +601,7 @@ func (s *Store) Unembedded(ctx context.Context, limit int) ([]store.Pending, err
 }
 
 // eachBucket calls fn with the keys of every fact bucket: the Moot's, the
-// people's and each crew's. A person bucket is one scope per principal hash.
+// people's, the trials' and each crew's. A person or trial bucket is one scope per key.
 func (s *Store) eachBucket(ctx context.Context, fn func(jetstream.KeyValue, fscope, []string) error) error {
 	keys, err := listKeys(ctx, s.mfact, "f.*")
 	if err != nil {
@@ -610,7 +610,10 @@ func (s *Store) eachBucket(ctx context.Context, fn func(jetstream.KeyValue, fsco
 	if err := fn(s.mfact, fscope{kind: store.ScopeMoot}, keys); err != nil {
 		return err
 	}
-	if err := s.eachPerson(ctx, fn); err != nil {
+	if err := s.eachKeyed(ctx, s.pfact, store.ScopePerson, fn); err != nil {
+		return err
+	}
+	if err := s.eachKeyed(ctx, s.tfact, store.ScopeTrial, fn); err != nil {
 		return err
 	}
 	crews, err := s.crewNames(ctx)
@@ -634,8 +637,10 @@ func (s *Store) eachBucket(ctx context.Context, fn func(jetstream.KeyValue, fsco
 	return nil
 }
 
-func (s *Store) eachPerson(ctx context.Context, fn func(jetstream.KeyValue, fscope, []string) error) error {
-	keys, err := listKeys(ctx, s.pfact, "*.f.*")
+// eachKeyed walks a bucket that holds many scopes under <key>.f.<id>: the people's and the trials'.
+func (s *Store) eachKeyed(ctx context.Context, kv jetstream.KeyValue, kind store.Scope,
+	fn func(jetstream.KeyValue, fscope, []string) error) error {
+	keys, err := listKeys(ctx, kv, "*.f.*")
 	if err != nil {
 		return err
 	}
@@ -645,7 +650,7 @@ func (s *Store) eachPerson(ctx context.Context, fn func(jetstream.KeyValue, fsco
 		byHash[h] = append(byHash[h], k)
 	}
 	for h, ks := range byHash {
-		if err := fn(s.pfact, fscope{kind: store.ScopePerson, key: h}, ks); err != nil {
+		if err := fn(kv, fscope{kind: kind, key: h}, ks); err != nil {
 			return err
 		}
 	}

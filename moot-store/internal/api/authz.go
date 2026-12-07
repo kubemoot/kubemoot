@@ -26,9 +26,11 @@ const (
 	opWriteCrew    operation = "memory.write.crew"
 	opWritePerson  operation = "memory.write.person"
 	opWriteMoot    operation = "memory.write.moot"
+	opWriteTrial   operation = "memory.write.trial"
 	opRecallCrew   operation = "memory.recall.crew"
 	opRecallPerson operation = "memory.recall.person"
 	opRecallMoot   operation = "memory.recall.moot"
+	opRecallTrial  operation = "memory.recall.trial"
 	opDelete       operation = "memory.delete"
 	opPromote      operation = "memory.promote"
 	opReindex      operation = "memory.reindex"
@@ -52,9 +54,13 @@ var permissions = map[operation]map[workload.Component]access{
 	// A crew's agents write their own crew's memory. Moot memory is written by promotion, and by an
 	// administrator through the operator, which also edits a crew's facts, and deletes one by id. A
 	// person's memory is written by the runtime for that person alone.
-	opWriteCrew:    {workload.AgentRuntime: ownCrew, workload.Operator: anyTarget},
-	opWritePerson:  {workload.AgentRuntime: anyTarget},
-	opWriteMoot:    {workload.Operator: anyTarget},
+	opWriteCrew:   {workload.AgentRuntime: ownCrew, workload.Operator: anyTarget},
+	opWritePerson: {workload.AgentRuntime: anyTarget},
+	opWriteMoot:   {workload.Operator: anyTarget},
+	// A trial's memory is written and recalled only by the runtime of the crew that owns the trial: the
+	// crew is part of the scope's name, and a request that names another is refused.
+	opWriteTrial:   {workload.AgentRuntime: ownCrew},
+	opRecallTrial:  {workload.AgentRuntime: ownCrew},
 	opDelete:       {workload.Operator: anyTarget},
 	opRecallCrew:   {workload.AgentRuntime: ownCrew},
 	opRecallPerson: {workload.AgentRuntime: anyTarget},
@@ -95,6 +101,8 @@ func writeOp(ref store.ScopeRef) operation {
 		return opWriteCrew
 	case store.ScopePerson:
 		return opWritePerson
+	case store.ScopeTrial:
+		return opWriteTrial
 	}
 	return opWriteMoot
 }
@@ -105,14 +113,19 @@ func recallOp(ref store.ScopeRef) operation {
 		return opRecallCrew
 	case store.ScopePerson:
 		return opRecallPerson
+	case store.ScopeTrial:
+		return opRecallTrial
 	}
 	return opRecallMoot
 }
 
-// crewOf is the crew a scope names, empty for the others.
+// crewOf is the crew a scope names (the owner of a trial), empty for the others.
 func crewOf(ref store.ScopeRef) string {
-	if ref.Scope == store.ScopeCrew {
+	switch ref.Scope {
+	case store.ScopeCrew:
 		return ref.Ref
+	case store.ScopeTrial:
+		return store.TrialCrew(ref.Ref)
 	}
 	return ""
 }
