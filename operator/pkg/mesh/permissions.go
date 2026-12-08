@@ -158,9 +158,23 @@ func (i Identity) lifecyclePublish() string {
 	return fmt.Sprintf("kubemoot.lifecycle.%s.%s.*.%s", i.Namespace, i.Crew, i.Agent)
 }
 
-func (i Identity) chatSubject() string {
-	return fmt.Sprintf("kubemoot.chat.%s.%s", i.Namespace, i.Agent)
+func (i Identity) lifecycleWildcard() string {
+	return fmt.Sprintf("kubemoot.lifecycle.%s.%s.>", i.Namespace, i.Crew)
 }
+
+// chatSubject is where the agent-runtime publishes a direct chat exchange: the agent's name with its
+// hyphens replaced by underscores (CrewScope.chatSubject, the ChatEvent contract).
+func (i Identity) chatSubject() string {
+	return fmt.Sprintf("kubemoot.chat.%s.%s", i.Namespace, strings.ReplaceAll(i.Agent, "-", "_"))
+}
+
+// The onboarding subjects the agent-runtime uses: it announces progress and indexed docs, and hears
+// the operator's deployed events.
+const (
+	onboardingDeployed    = "kubemoot.operator.onboarding.deployed"
+	onboardingProgress    = "kubemoot.operator.onboarding.progress"
+	onboardingDocsIndexed = "kubemoot.operator.onboarding.docs-indexed"
+)
 
 // agentPermissions is the agent-runtime: the crew's discussion, its memory, state, conversations,
 // latency and workspace, and, for a coordinator, the request queue, the decision log and the leases.
@@ -170,8 +184,9 @@ func (i Identity) agentPermissions() Permissions {
 		i.lifecyclePublish(),
 		fmt.Sprintf("kubemoot.artifacts.%s.%s.*", i.Namespace, i.Crew),
 		i.chatSubject(),
-		"kubemoot.operator.onboarding.*",
-		bus.ModelLifecycleSubjectPrefix + ">",
+		onboardingProgress, onboardingDocsIndexed,
+		// The model lifecycle request: one subject per model server.
+		bus.ModelLifecycleSubjectPrefix + "*",
 		// The heartbeat: this agent's key only.
 		fmt.Sprintf("$KV.%s.%s", i.StateBucket(), i.HeartbeatKey()),
 		fmt.Sprintf("$JS.API.STREAM.INFO.KV_%s", i.StateBucket()),
@@ -185,9 +200,13 @@ func (i Identity) agentPermissions() Permissions {
 	if i.isCoordinator() {
 		pub = append(pub, i.coordinatorGrants()...)
 	}
-	return Permissions{Publish: dedupe(pub), Subscribe: []string{
-		i.inbox(ComponentAgent), i.DiscussWildcard(), i.chatSubject(), "kubemoot.operator.onboarding.>",
-	}}
+	sub := []string{i.inbox(ComponentAgent), i.DiscussWildcard(), onboardingDeployed}
+	if i.isCoordinator() {
+		// The coordinator hears the specialists' waking and ready signals, published outside the
+		// discussion stream (see DiscussionOrchestrator.subscribeAll).
+		sub = append(sub, i.lifecycleWildcard())
+	}
+	return Permissions{Publish: dedupe(pub), Subscribe: sub}
 }
 
 // coordinatorGrants are what only a crew's coordinator needs: the request queue the door fills (a pull consumer
