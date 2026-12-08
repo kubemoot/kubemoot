@@ -1,0 +1,56 @@
+{{- if .Values.rbac.create }}
+{{/*
+A fitness scenario's SETUP builds Kubernetes objects in a sandbox namespace the operator makes for each
+trial. The operator does not hold the rights to write those objects. It makes a ServiceAccount in the
+sandbox, binds it to this ClusterRole in the sandbox only, and applies the fixtures as that account. The
+rules are the fixture kinds of the scenario parser's allowlist (operator/pkg/fitnessscript/setup.go) and
+nothing else: no Secret, ServiceAccount, RBAC object or namespace. The architecture rule
+fitness-fixtures-stay-in-the-sandbox checks it.
+*/}}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: kubemoot-fitness-fixtures
+  labels:
+    {{- include "kubemoot-operator.labels" . | nindent 4 }}
+rules:
+- apiGroups: [""]
+  resources: ["configmaps", "pods", "services"]
+  verbs: ["create", "delete", "get", "list", "patch", "update", "watch"]
+- apiGroups: ["apps"]
+  resources: ["daemonsets", "deployments", "statefulsets"]
+  verbs: ["create", "delete", "get", "list", "patch", "update", "watch"]
+- apiGroups: ["batch"]
+  resources: ["cronjobs", "jobs"]
+  verbs: ["create", "delete", "get", "list", "patch", "update", "watch"]
+{{- with .Values.fitness.sandboxReadRoles }}
+---
+# The operator may bind these ClusterRoles in a sandbox, for a suite whose spec.sandboxReadRole names one.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ include "kubemoot-operator.fullname" $ }}-fitness-bind-read
+  labels:
+    {{- include "kubemoot-operator.labels" $ | nindent 4 }}
+rules:
+- apiGroups: ["rbac.authorization.k8s.io"]
+  resources: ["clusterroles"]
+  verbs: ["bind"]
+  resourceNames: {{ toJson . }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ include "kubemoot-operator.fullname" $ }}-fitness-bind-read
+  labels:
+    {{- include "kubemoot-operator.labels" $ | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ include "kubemoot-operator.fullname" $ }}-fitness-bind-read
+subjects:
+- kind: ServiceAccount
+  name: {{ include "kubemoot-operator.serviceAccountName" $ }}
+  namespace: {{ $.Release.Namespace }}
+{{- end }}
+{{- end }}

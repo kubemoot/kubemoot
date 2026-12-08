@@ -127,7 +127,7 @@ Read it top to bottom:
 
 If a condition never arrives, the trial ends in phase `Error` and `status.error` says which step, what it waited for, and what the objects showed. The crew is never asked a question about a situation that did not come to be.
 
-The sandbox is an ordinary namespace, so a crew reads it under its own RBAC. A crew that diagnoses workloads already holds read access to workloads, and a cluster-wide read grant covers the sandboxes. Plain RBAC in the crew's install is how you grant it: a ClusterRole that reads the objects the crew examines and a ClusterRoleBinding to the crew's ServiceAccount. A crew limited to named namespaces needs the sandbox's namespace added to what it reads, and the sandbox's name is only known per trial, so a crew that is judged this way reads cluster-wide.
+The sandbox is an ordinary namespace, and the operator makes it readable to the crew: for the trial it binds a ClusterRole, in the sandbox only, to the ServiceAccounts of the crew's agents and MCP servers. The role is `view` unless the suite's `spec.sandboxReadRole` names another (one the cluster owner lists in the operator chart's `fitness.sandboxReadRoles`). Your crew needs no cluster-wide read grant to be judged against fixtures, and the binding is deleted with the sandbox. Write every container image of a fixture with a digest (`busybox:1.37@sha256:...`), or the scenario is refused.
 
 A scheduling crew uses the same block to apply Pods that cannot be placed and waits for `PodScheduled=False`, and a crew that reads a manifest from a ConfigMap applies the ConfigMap as a fixture and asks about it.
 

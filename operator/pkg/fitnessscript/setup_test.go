@@ -27,6 +27,8 @@ const (
 	wantNotFixture    = "not a fixture kind"
 )
 
+const imageDigest = "sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec"
+
 const deployment = `    APPLY
       apiVersion: apps/v1
       kind: Deployment
@@ -258,5 +260,30 @@ func TestSetup_RefusesFinalizersAndOwnerReferences(t *testing.T) {
 		if ft.SetupErr == nil || !strings.Contains(ft.SetupErr.Error(), "finalizers or metadata.ownerReferences") {
 			t.Errorf("%s must be refused: %v", field, ft.SetupErr)
 		}
+	}
+}
+
+func podWithImage(image string) string {
+	return "  STEP a\n    APPLY\n      apiVersion: v1\n      kind: Pod\n      metadata:\n        name: p\n      spec:\n" +
+		"        initContainers:\n          - {name: i, image: \"" + image + "\"}\n        containers:\n          - {name: c, image: x@" + imageDigest + "}\n"
+}
+
+func TestSetup_ImageMustBePinnedByDigest(t *testing.T) {
+	for _, image := range []string{"busybox", "busybox:1.37", "busybox@sha256:abc", "busybox:1.37@sha256:" + strings.Repeat("g", 64), ""} {
+		ft := ParseFitnessTest(scenarioWith(podWithImage(image)))
+		if ft.SetupErr == nil || !strings.Contains(ft.SetupErr.Error(), "not pinned by digest") {
+			t.Errorf("image %q must be refused: %v", image, ft.SetupErr)
+		}
+	}
+	if ft := ParseFitnessTest(scenarioWith(podWithImage("busybox:1.37@" + imageDigest))); ft.SetupErr != nil {
+		t.Errorf("a digest-pinned image, even with a tag, is accepted: %v", ft.SetupErr)
+	}
+}
+
+func TestSetup_ImageInANestedTemplateMustBePinned(t *testing.T) {
+	cron := "  STEP a\n    APPLY\n      apiVersion: batch/v1\n      kind: CronJob\n      metadata:\n        name: c\n      spec:\n" +
+		"        jobTemplate:\n          spec:\n            template:\n              spec:\n                containers:\n                  - {name: c, image: busybox:1.37}\n"
+	if ft := ParseFitnessTest(scenarioWith(cron)); ft.SetupErr == nil || !strings.Contains(ft.SetupErr.Error(), "not pinned by digest") {
+		t.Errorf("an unpinned image under a CronJob's job template must be refused: %v", ft.SetupErr)
 	}
 }

@@ -42,6 +42,13 @@ serviceAccount:
 rbac:
   create: true
 
+# Fitness scenarios with a SETUP. Each trial gets a sandbox namespace in which the operator binds the
+# crew's agent and MCP server accounts to a ClusterRole so the crew can read the situation. The default
+# is the built-in "view". A suite names another with spec.sandboxReadRole, and the operator may bind
+# only the roles listed here besides "view" and its own fixtures role.
+fitness:
+  sandboxReadRoles: []
+
 # The shared catalog: the Models, Model servers, Embedding models and MCP catalogs in the operator's
 # namespace. Every signed-in person may read it, never person data, so a person who uses one crew
 # sees the models that crew runs on. An install that must hide it sets false.

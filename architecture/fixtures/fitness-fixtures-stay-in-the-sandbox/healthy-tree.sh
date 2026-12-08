@@ -3,7 +3,16 @@
 # keep the rule's anchors. A violation fixture builds this tree, then breaks one thing. Usage: healthy-tree.sh <root>
 set -euo pipefail
 root="$1"
-mkdir -p "${root}/operator/pkg/fitnessscript" "${root}/operator/internal/controller"
+mkdir -p "${root}/operator/pkg/fitnessscript" "${root}/operator/internal/controller" "${root}/operator/chart/kubemoot-operator/templates"
+cat > "${root}/operator/chart/kubemoot-operator/templates/fitness-fixtures-rbac.yaml" <<'YAML'
+rules:
+- apiGroups: [""]
+  resources: ["configmaps", "pods", "services"]
+  verbs: ["create", "get"]
+{{- with .Values.fitness.sandboxReadRoles }}
+  resources: ["clusterroles"]
+{{- end }}
+YAML
 cat > "${root}/operator/pkg/fitnessscript/setup.go" <<'GO'
 package fitnessscript
 

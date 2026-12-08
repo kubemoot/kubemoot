@@ -9,7 +9,6 @@ rules:
   resources:
   - configmaps
   - namespaces
-  - pods
   - secrets
   - serviceaccounts
   - services
@@ -33,6 +32,7 @@ rules:
   resources:
   - nodes
   - persistentvolumeclaims
+  - pods
   verbs:
   - get
   - list
@@ -41,14 +41,13 @@ rules:
   - ""
   resources:
   - resourcequotas
+  - serviceaccounts/token
   verbs:
   - create
 - apiGroups:
   - apps
   resources:
-  - daemonsets
   - deployments
-  - statefulsets
   verbs:
   - create
   - delete
@@ -72,7 +71,6 @@ rules:
 - apiGroups:
   - batch
   resources:
-  - cronjobs
   - jobs
   verbs:
   - create
@@ -270,6 +268,15 @@ rules:
   - patch
   - update
   - watch
+- apiGroups:
+  - rbac.authorization.k8s.io
+  resourceNames:
+  - kubemoot-fitness-fixtures
+  - view
+  resources:
+  - clusterroles
+  verbs:
+  - bind
 - apiGroups:
   - rbac.authorization.k8s.io
   resources:

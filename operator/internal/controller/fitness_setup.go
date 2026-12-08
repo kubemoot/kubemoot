@@ -23,16 +23,21 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
+	authenticationv1 "k8s.io/api/authentication/v1"
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
+	rbacv1 "k8s.io/api/rbac/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/intstr"
+	"k8s.io/client-go/rest"
+	"k8s.io/utils/ptr"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
@@ -42,8 +47,14 @@ import (
 	"github.com/kubemoot/kubemoot/operator/pkg/fitnessscript"
 )
 
+// The operator writes no fixture itself. It makes a ServiceAccount in the sandbox, binds it to the
+// chart's ClusterRole kubemoot-fitness-fixtures (the write verbs of the fixture kinds and nothing else),
+// asks for a short token for it, and applies the fixtures as that identity. Binding a role needs the bind
+// verb on that role, and the read role it binds to the crew's accounts, not the rights themselves.
 // +kubebuilder:rbac:groups="",resources=resourcequotas,verbs=create
 // +kubebuilder:rbac:groups=networking.k8s.io,resources=networkpolicies,verbs=create
+// +kubebuilder:rbac:groups="",resources=serviceaccounts/token,verbs=create
+// +kubebuilder:rbac:groups=rbac.authorization.k8s.io,resources=clusterroles,verbs=bind,resourceNames=kubemoot-fitness-fixtures;view
 
 const (
 	// crewFitnessSandboxFinalizer holds a CrewFitness whose trial has a sandbox namespace until the
@@ -75,6 +86,17 @@ const (
 	// carry: a label value and a namespace name are at most 63 characters. The hash in the namespace
 	// name keeps two trials with the same start apart.
 	maxSandboxLabelName = 44
+
+	// fixturesClusterRole is the chart's ClusterRole holding exactly the write and read verbs of the
+	// fixture kinds. The sandbox's fixture ServiceAccount is bound to it in the sandbox only.
+	fixturesClusterRole = "kubemoot-fitness-fixtures"
+	fixtureAccountName  = "fitness-fixtures"
+	// defaultSandboxReadRole is the ClusterRole the crew's accounts get in the sandbox unless the suite
+	// names another.
+	defaultSandboxReadRole = "view"
+	readBindingName        = "fitness-sandbox-read"
+	// fixtureTokenSeconds is the life of the fixture identity's token, asked for again on every pass.
+	fixtureTokenSeconds = 600
 
 	sandboxQuotaName = "fitness-sandbox"
 	sandboxPolicy    = "fitness-sandbox-isolation"
@@ -204,15 +226,21 @@ func (p setupProgress) stops() bool { return p.ready || p.fail != "" || p.messag
 func (r *CrewFitnessReconciler) runOps(ctx context.Context, cf *kubemootv1alpha1.CrewFitness,
 	ops []fitnessscript.SetupOp, sandbox string, now time.Time) (setupProgress, error) {
 	st := cf.Status.Setup
+	if int(st.Done) >= len(ops) {
+		return setupProgress{ready: true}, nil
+	}
+	fc, err := r.fixtureClient(ctx, sandbox)
+	if err != nil {
+		return setupProgress{}, err
+	}
 	for int(st.Done) < len(ops) {
 		op := ops[st.Done]
 		st.Step = op.Step
 		var p setupProgress
-		var err error
 		if op.Kind == fitnessscript.SetupApply {
-			p, err = r.runApply(ctx, op, sandbox)
+			p, err = r.runApply(ctx, fc, st, op, sandbox, now)
 		} else {
-			p, err = r.runWait(ctx, st, op, sandbox, now)
+			p, err = r.runWait(ctx, fc, st, op, sandbox, now)
 		}
 		if err != nil || p.stops() {
 			return p, err
@@ -229,14 +257,19 @@ func (r *CrewFitnessReconciler) runOps(ctx context.Context, cf *kubemootv1alpha1
 	return setupProgress{ready: true}, nil
 }
 
-// runApply applies every manifest of the operation to the sandbox.
-func (r *CrewFitnessReconciler) runApply(ctx context.Context, op fitnessscript.SetupOp, sandbox string) (setupProgress, error) {
+// runApply applies every manifest of the operation to the sandbox as the fixture identity. A refusal
+// of the scenario's making fails the trial. A refusal of the identity's RBAC (its binding is not in
+// effect yet) is waited out under the safety timeout.
+func (r *CrewFitnessReconciler) runApply(ctx context.Context, fc client.Client, st *kubemootv1alpha1.CrewFitnessSetup,
+	op fitnessscript.SetupOp, sandbox string, now time.Time) (setupProgress, error) {
 	for _, m := range op.Manifests {
-		err := applyFixture(ctx, r.Client, sandbox, m)
+		err := applyFixture(ctx, fc, sandbox, m)
 		switch {
 		case err == nil:
 		case permanentFixtureError(err):
-			return setupProgress{fail: fmt.Sprintf("step %q: %s %s/%s: %v", op.Step, "apply", m.Kind, m.Name, err)}, nil
+			return setupProgress{fail: fmt.Sprintf("step %q: apply %s/%s: %v", op.Step, m.Kind, m.Name, err)}, nil
+		case rbacFixtureError(err):
+			return r.waitForIdentity(st, op, err, now), nil
 		default:
 			return setupProgress{}, err
 		}
@@ -244,10 +277,25 @@ func (r *CrewFitnessReconciler) runApply(ctx context.Context, op fitnessscript.S
 	return setupProgress{}, nil
 }
 
+// waitForIdentity holds the setup while the fixture identity's binding takes effect, failing it only
+// if the identity still may not apply after the safety timeout (the chart's ClusterRole is missing).
+func (r *CrewFitnessReconciler) waitForIdentity(st *kubemootv1alpha1.CrewFitnessSetup, op fitnessscript.SetupOp,
+	err error, now time.Time) setupProgress {
+	if st.WaitingSince == nil {
+		t := metav1.NewTime(now)
+		st.WaitingSince = &t
+	}
+	if waitTimedOut(&st.WaitingSince.Time, now, fitnessscript.DefaultSetupTimeout) {
+		return setupProgress{fail: fmt.Sprintf("step %q: the fixture identity may not apply fixtures after %s "+
+			"(is the ClusterRole %s installed?): %v", op.Step, fitnessscript.DefaultSetupTimeout, fixturesClusterRole, err)}
+	}
+	return setupProgress{message: fmt.Sprintf("step %q: waiting for the fixture identity's binding to take effect", op.Step)}
+}
+
 // runWait looks once at the state the wait stands on.
-func (r *CrewFitnessReconciler) runWait(ctx context.Context, st *kubemootv1alpha1.CrewFitnessSetup,
+func (r *CrewFitnessReconciler) runWait(ctx context.Context, fc client.Client, st *kubemootv1alpha1.CrewFitnessSetup,
 	op fitnessscript.SetupOp, sandbox string, now time.Time) (setupProgress, error) {
-	obs, err := observeWait(ctx, r.Client, sandbox, op.Wait)
+	obs, err := observeWait(ctx, fc, sandbox, op.Wait)
 	switch {
 	case errors.Is(err, errFixtureRefused):
 		return setupProgress{fail: fmt.Sprintf("step %q: %v", op.Step, err)}, nil
@@ -309,7 +357,7 @@ func (r *CrewFitnessReconciler) ensureSandbox(ctx context.Context, cf *kubemootv
 	if cf.Status.Setup.Done > 0 {
 		return true, setupProgress{}, nil // the guards were made before the first operation finished
 	}
-	return true, setupProgress{}, r.ensureSandboxGuards(ctx, name)
+	return true, setupProgress{}, r.ensureSandboxGuards(ctx, cf, name)
 }
 
 // waitForEarlierSandbox holds the setup while a sandbox of an earlier trial of this name terminates,
@@ -341,13 +389,13 @@ func (r *CrewFitnessReconciler) createSandbox(ctx context.Context, cf *kubemootv
 		return err
 	}
 	logf.FromContext(ctx).Info("Created the trial's sandbox namespace", "sandbox", name, "crewfitness", cf.Name)
-	return r.ensureSandboxGuards(ctx, name)
+	return r.ensureSandboxGuards(ctx, cf, name)
 }
 
 // ensureSandboxGuards makes sure the sandbox holds its quota, which bounds what a fixture can start, and
 // its network policy, which keeps a fixture's traffic inside the sandbox. It runs on every pass until
 // the setup is ready, so a namespace the operator made and then crashed on is finished, not trusted.
-func (r *CrewFitnessReconciler) ensureSandboxGuards(ctx context.Context, name string) error {
+func (r *CrewFitnessReconciler) ensureSandboxGuards(ctx context.Context, cf *kubemootv1alpha1.CrewFitness, name string) error {
 	quota := &corev1.ResourceQuota{
 		ObjectMeta: metav1.ObjectMeta{Name: sandboxQuotaName, Namespace: name},
 		Spec: corev1.ResourceQuotaSpec{Hard: corev1.ResourceList{
@@ -358,7 +406,90 @@ func (r *CrewFitnessReconciler) ensureSandboxGuards(ctx context.Context, name st
 	if err := r.Create(ctx, quota); client.IgnoreAlreadyExists(err) != nil {
 		return err
 	}
-	return client.IgnoreAlreadyExists(r.Create(ctx, sandboxNetworkPolicy(name)))
+	if err := r.Create(ctx, sandboxNetworkPolicy(name)); client.IgnoreAlreadyExists(err) != nil {
+		return err
+	}
+	if err := r.ensureFixtureIdentity(ctx, name); err != nil {
+		return err
+	}
+	return r.ensureReadBinding(ctx, cf, name)
+}
+
+// ensureFixtureIdentity makes the ServiceAccount fixtures are applied as, and binds it to the chart's
+// fixtures ClusterRole in the sandbox only.
+func (r *CrewFitnessReconciler) ensureFixtureIdentity(ctx context.Context, sandbox string) error {
+	sa := &corev1.ServiceAccount{ObjectMeta: metav1.ObjectMeta{Name: fixtureAccountName, Namespace: sandbox}}
+	if err := r.Create(ctx, sa); client.IgnoreAlreadyExists(err) != nil {
+		return err
+	}
+	binding := &rbacv1.RoleBinding{
+		ObjectMeta: metav1.ObjectMeta{Name: fixtureAccountName, Namespace: sandbox},
+		Subjects:   []rbacv1.Subject{{Kind: rbacv1.ServiceAccountKind, Name: fixtureAccountName, Namespace: sandbox}},
+		RoleRef:    rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: fixturesClusterRole},
+	}
+	return client.IgnoreAlreadyExists(r.Create(ctx, binding))
+}
+
+// ensureReadBinding lets the crew read the sandbox: its read ClusterRole, bound in the sandbox only, to
+// the ServiceAccounts its agents and MCP servers run as. A crew that names none has nothing to bind.
+func (r *CrewFitnessReconciler) ensureReadBinding(ctx context.Context, cf *kubemootv1alpha1.CrewFitness, sandbox string) error {
+	subjects, err := r.crewAccounts(ctx, cf.Namespace)
+	if err != nil || len(subjects) == 0 {
+		return err
+	}
+	role := cf.Spec.SandboxReadRole
+	if role == "" {
+		role = defaultSandboxReadRole
+	}
+	binding := &rbacv1.RoleBinding{
+		ObjectMeta: metav1.ObjectMeta{Name: readBindingName, Namespace: sandbox},
+		Subjects:   subjects,
+		RoleRef:    rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: role},
+	}
+	return client.IgnoreAlreadyExists(r.Create(ctx, binding))
+}
+
+// crewAccounts are the ServiceAccounts the namespace's agents and MCP servers run as, each once.
+func (r *CrewFitnessReconciler) crewAccounts(ctx context.Context, namespace string) ([]rbacv1.Subject, error) {
+	agents := &kubemootv1alpha1.AgentList{}
+	servers := &kubemootv1alpha1.MCPServerList{}
+	if err := r.List(ctx, agents, client.InNamespace(namespace)); err != nil {
+		return nil, err
+	}
+	if err := r.List(ctx, servers, client.InNamespace(namespace)); err != nil {
+		return nil, err
+	}
+	names := map[string]bool{}
+	for _, a := range agents.Items {
+		if a.Spec.Deployment != nil {
+			names[a.Spec.Deployment.ServiceAccountName] = true
+		}
+	}
+	for _, m := range servers.Items {
+		names[m.Spec.ServiceAccountName] = true
+	}
+	delete(names, "")
+	subjects := make([]rbacv1.Subject, 0, len(names))
+	for n := range names {
+		subjects = append(subjects, rbacv1.Subject{Kind: rbacv1.ServiceAccountKind, Name: n, Namespace: namespace})
+	}
+	sort.Slice(subjects, func(i, j int) bool { return subjects[i].Name < subjects[j].Name })
+	return subjects, nil
+}
+
+// fixtureClient is a client that acts as the sandbox's fixture identity, with a token asked for now.
+func (r *CrewFitnessReconciler) fixtureClient(ctx context.Context, sandbox string) (client.Client, error) {
+	sa := &corev1.ServiceAccount{ObjectMeta: metav1.ObjectMeta{Name: fixtureAccountName, Namespace: sandbox}}
+	req := &authenticationv1.TokenRequest{Spec: authenticationv1.TokenRequestSpec{ExpirationSeconds: ptr.To(int64(fixtureTokenSeconds))}}
+	if err := r.SubResource("token").Create(ctx, sa, req); err != nil {
+		return nil, fmt.Errorf("asking for the fixture identity's token: %w", err)
+	}
+	if r.FixtureClient != nil {
+		return r.FixtureClient(ctx, req.Status.Token)
+	}
+	cfg := rest.AnonymousClientConfig(r.RESTConfig)
+	cfg.BearerToken = req.Status.Token
+	return client.New(cfg, client.Options{Scheme: r.Scheme})
 }
 
 // sandboxNetworkPolicy lets the sandbox's pods talk to each other and resolve names, and nothing else:
