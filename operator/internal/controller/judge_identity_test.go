@@ -2,13 +2,12 @@ package controller
 
 import (
 	"context"
-	"encoding/base64"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"os"
-	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -20,30 +19,33 @@ import (
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
 )
 
-// operatorJWT is a token naming the operator's ServiceAccount; only the subject is read.
-func operatorJWT(sub string) string {
-	enc := func(s string) string { return base64.RawURLEncoding.EncodeToString([]byte(s)) }
-	return enc(`{"alg":"none"}`) + "." + enc(`{"sub":"`+sub+`"}`) + ".sig"
-}
+const judgeTestToken = "operator-token"
 
 func judgeIdentityFor(t *testing.T, access *kubemootv1alpha1.DiscussionAccess, asked *[]authenticationv1.TokenRequestSpec) *judgeIdentity {
 	t.Helper()
-	file := filepath.Join(t.TempDir(), accountBrokerTokenFile)
-	if err := os.WriteFile(file, []byte(operatorJWT("system:serviceaccount:kubemoot:operator")+"\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	return judgeIdentityFailing(t, access, asked, nil)
+}
+
+func judgeIdentityFailing(t *testing.T, access *kubemootv1alpha1.DiscussionAccess, asked *[]authenticationv1.TokenRequestSpec, failWith error) *judgeIdentity {
+	t.Helper()
+	var mu sync.Mutex
 	c := fake.NewClientBuilder().WithScheme(rbacTestClient(t).Scheme()).WithObjects(mootWithAccess(rbacTestNS, access)).
 		WithInterceptorFuncs(interceptor.Funcs{SubResourceCreate: func(_ context.Context, _ client.Client, sub string, obj client.Object, body client.Object, _ ...client.SubResourceCreateOption) error {
 			req := body.(*authenticationv1.TokenRequest)
 			if sub != tokenSubResource || obj.GetName() != "operator" || obj.GetNamespace() != "kubemoot" {
 				t.Errorf("token asked for %s %s/%s", sub, obj.GetNamespace(), obj.GetName())
 			}
+			mu.Lock()
 			*asked = append(*asked, req.Spec)
-			req.Status.Token = "operator-token"
+			mu.Unlock()
+			if failWith != nil {
+				return failWith
+			}
+			req.Status.Token = judgeTestToken
 			return nil
 		}}).Build()
 	j := newJudgeIdentity(c)
-	j.ownToken = file
+	j.namespace, j.account = "kubemoot", "operator"
 	return j
 }
 
@@ -107,22 +109,6 @@ func TestJudgeSendsNoTokenWhereNoneIsVerified(t *testing.T) {
 	}
 }
 
-func TestSubjectOfRefusesATokenThatIsNotAServiceAccount(t *testing.T) {
-	for name, tok := range map[string]string{
-		"not a jwt":  "x",
-		"bad base64": "a.!!.c",
-		"a user":     operatorJWT("alice"),
-		"no name":    operatorJWT("system:serviceaccount:ns"),
-	} {
-		if _, _, err := subjectOf(tok); err == nil {
-			t.Errorf("%s: accepted", name)
-		}
-	}
-	if ns, sa, err := subjectOf(operatorJWT("system:serviceaccount:a:b")); err != nil || ns != "a" || sa != "b" {
-		t.Errorf("got %q %q %v", ns, sa, err)
-	}
-}
-
 // rewriteHost sends every request to the test server whatever its host.
 type rewriteHost struct{ to string }
 
@@ -130,4 +116,56 @@ func (r rewriteHost) RoundTrip(req *http.Request) (*http.Response, error) {
 	c := req.Clone(req.Context())
 	c.URL.Host = r.to
 	return http.DefaultTransport.RoundTrip(c)
+}
+
+func TestJudgeTokenKeyIsNamespaceAndAudience(t *testing.T) {
+	var asked []authenticationv1.TokenRequestSpec
+	j := judgeIdentityFor(t, &kubemootv1alpha1.DiscussionAccess{TokenAudiences: []string{identityAudience}}, &asked)
+	j.cached[tokenKey{rbacTestNS, "old-audience"}] = cachedToken{token: "other-audience-token", renewAt: j.now().Add(time.Hour)}
+	tok, err := j.tokenFor(context.Background(), rbacTestNS)
+	if err != nil || tok != judgeTestToken || len(asked) != 1 {
+		t.Errorf("token %q err %v asked %d: a token for another audience must not be reused", tok, err, len(asked))
+	}
+}
+
+func TestJudgeTokenRequestsRunTogetherWithoutRacing(t *testing.T) {
+	var asked []authenticationv1.TokenRequestSpec
+	j := judgeIdentityFor(t, nil, &asked)
+	var wg sync.WaitGroup
+	for i := 0; i < 16; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if tok, err := j.tokenFor(context.Background(), rbacTestNS); err != nil || tok != judgeTestToken {
+				t.Errorf("token %q err %v", tok, err)
+			}
+		}()
+	}
+	wg.Wait()
+}
+
+func TestJudgeTokenRequestFailureReachesTheUnjudgedReason(t *testing.T) {
+	var asked []authenticationv1.TokenRequestSpec
+	j := judgeIdentityFailing(t, nil, &asked, errors.New("serviceaccounts \"operator\" is forbidden"))
+	p := newTestJudgePass(fakeStore{objs: map[string][]byte{}})
+	p.hc = &http.Client{Transport: judgeTransport{next: http.DefaultTransport, tokens: j}}
+	ep := "http://moot-door." + rbacTestNS + ".svc:80/api/v1/discussions/judge"
+	for attempt := 1; attempt <= maxJudgeAttempts; attempt++ {
+		judgeOnce(t, p, ep)
+	}
+	reason := p.cache.Unjudged[scenarioB]
+	for _, want := range []string{"could not get a token for the judge crew's door", "is forbidden"} {
+		if !strings.Contains(reason, want) {
+			t.Errorf("unjudged reason %q lacks %q", reason, want)
+		}
+	}
+}
+
+func TestJudgeWithoutAnOperatorIdentityNamesIt(t *testing.T) {
+	var asked []authenticationv1.TokenRequestSpec
+	j := judgeIdentityFor(t, nil, &asked)
+	j.namespace = ""
+	if _, err := j.tokenFor(context.Background(), rbacTestNS); !errors.Is(err, errNoOperatorIdentity) {
+		t.Errorf("err = %v", err)
+	}
 }

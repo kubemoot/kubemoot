@@ -2,8 +2,7 @@ package controller
 
 import (
 	"context"
-	"encoding/base64"
-	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -19,27 +18,33 @@ import (
 )
 
 const (
-	// ownTokenFile is the operator pod's own ServiceAccount token. Only its name claim is read.
-	ownTokenFile = "/var/run/secrets/kubernetes.io/serviceaccount/token"
 	// judgeTokenSeconds is how long a token the judge asks for lives; it is reused for half that.
 	judgeTokenSeconds = int64(3600)
-	saSubjectPrefix   = "system:serviceaccount:"
 	// tokenSubResource is the ServiceAccount subresource that issues a token.
 	tokenSubResource = "token"
 )
+
+// errNoOperatorIdentity is returned when the pod does not say which ServiceAccount it runs as.
+var errNoOperatorIdentity = errors.New("the operator's namespace and ServiceAccount are not set (OPERATOR_NAMESPACE, " + envOperatorServiceAccount + ")")
+
+// +kubebuilder:rbac:groups="",resources=serviceaccounts/token,verbs=create
 
 // judgeIdentity makes the operator prove who it is to a Moot's door. The judge acts as itself, the
 // operator's ServiceAccount, never as a person: the door authorizes it with its own RBAC on the
 // judge crew. The token is a TokenRequest for the audience the Moot's door accepts, and is asked
 // for again before it expires.
 type judgeIdentity struct {
-	c        client.Client
-	ownToken string // file naming the operator's ServiceAccount; "" means ownTokenFile
-	now      func() time.Time
+	c         client.Client
+	namespace string // the operator's namespace
+	account   string // the operator's ServiceAccount
+	now       func() time.Time
 
 	mu     sync.Mutex
-	cached map[string]cachedToken // by namespace
+	cached map[tokenKey]cachedToken
 }
+
+// tokenKey is one token: a namespace's door and the audience it accepts.
+type tokenKey struct{ namespace, audience string }
 
 type cachedToken struct {
 	token   string
@@ -47,17 +52,17 @@ type cachedToken struct {
 }
 
 func newJudgeIdentity(c client.Client) *judgeIdentity {
-	return &judgeIdentity{c: c, now: time.Now, cached: map[string]cachedToken{}}
+	return &judgeIdentity{
+		c: c, now: time.Now, cached: map[tokenKey]cachedToken{},
+		namespace: os.Getenv(envOperatorNamespace), account: os.Getenv(envOperatorServiceAccount),
+	}
 }
 
 // tokenFor is the bearer token for the door of namespace, or "" when its Moot verifies no
-// Kubernetes token (the caller then asks as it always did).
+// Kubernetes token (the caller then asks as it always did). The API calls run outside the lock, so
+// one slow door never holds up another; two callers that miss at once may both ask, and the later
+// answer replaces the earlier.
 func (j *judgeIdentity) tokenFor(ctx context.Context, namespace string) (string, error) {
-	j.mu.Lock()
-	defer j.mu.Unlock()
-	if t, ok := j.cached[namespace]; ok && j.now().Before(t.renewAt) {
-		return t.token, nil
-	}
 	moot, err := mootOf(ctx, j.c, namespace)
 	if err != nil || moot == nil {
 		return "", err
@@ -66,18 +71,30 @@ func (j *judgeIdentity) tokenFor(ctx context.Context, namespace string) (string,
 	if id == nil {
 		return "", nil
 	}
+	key := tokenKey{namespace, id.Audience}
+	if token, ok := j.cachedToken(key); ok {
+		return token, nil
+	}
 	token, err := j.request(ctx, id.Audience)
 	if err != nil {
 		return "", err
 	}
-	j.cached[namespace] = cachedToken{token: token, renewAt: j.now().Add(time.Duration(judgeTokenSeconds/2) * time.Second)}
+	j.mu.Lock()
+	j.cached[key] = cachedToken{token: token, renewAt: j.now().Add(time.Duration(judgeTokenSeconds/2) * time.Second)}
+	j.mu.Unlock()
 	return token, nil
 }
 
+func (j *judgeIdentity) cachedToken(key tokenKey) (string, bool) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	t, ok := j.cached[key]
+	return t.token, ok && j.now().Before(t.renewAt)
+}
+
 func (j *judgeIdentity) request(ctx context.Context, audience string) (string, error) {
-	ns, name, err := j.self()
-	if err != nil {
-		return "", err
+	if j.namespace == "" || j.account == "" {
+		return "", errNoOperatorIdentity
 	}
 	req := &authenticationv1.TokenRequest{Spec: authenticationv1.TokenRequestSpec{
 		ExpirationSeconds: ptr.To(judgeTokenSeconds),
@@ -85,48 +102,11 @@ func (j *judgeIdentity) request(ctx context.Context, audience string) (string, e
 	if audience != "" {
 		req.Spec.Audiences = []string{audience}
 	}
-	sa := &corev1.ServiceAccount{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns}}
+	sa := &corev1.ServiceAccount{ObjectMeta: metav1.ObjectMeta{Name: j.account, Namespace: j.namespace}}
 	if err := j.c.SubResource(tokenSubResource).Create(ctx, sa, req); err != nil {
-		return "", fmt.Errorf("asking for the operator's token for the judge: %w", err)
+		return "", fmt.Errorf("asking for the operator's token: %w", err)
 	}
 	return req.Status.Token, nil
-}
-
-// self is the namespace and name of the operator's ServiceAccount, from its own token's subject.
-func (j *judgeIdentity) self() (namespace, name string, err error) {
-	path := j.ownToken
-	if path == "" {
-		path = ownTokenFile
-	}
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return "", "", fmt.Errorf("read the operator's own token: %w", err)
-	}
-	return subjectOf(strings.TrimSpace(string(raw)))
-}
-
-// subjectOf reads the ServiceAccount a token names. The token is the operator's own, so its
-// signature is not checked here.
-func subjectOf(jwt string) (namespace, name string, err error) {
-	parts := strings.Split(jwt, ".")
-	if len(parts) != 3 {
-		return "", "", fmt.Errorf("the operator's own token is not a JWT")
-	}
-	payload, err := base64.RawURLEncoding.DecodeString(parts[1])
-	if err != nil {
-		return "", "", fmt.Errorf("the operator's own token cannot be read: %w", err)
-	}
-	var claims struct {
-		Sub string `json:"sub"`
-	}
-	if err := json.Unmarshal(payload, &claims); err != nil {
-		return "", "", fmt.Errorf("the operator's own token cannot be read: %w", err)
-	}
-	ns, sa, ok := strings.Cut(strings.TrimPrefix(claims.Sub, saSubjectPrefix), ":")
-	if !strings.HasPrefix(claims.Sub, saSubjectPrefix) || !ok || ns == "" || sa == "" {
-		return "", "", fmt.Errorf("the operator's own token names %q, not a ServiceAccount", claims.Sub)
-	}
-	return ns, sa, nil
 }
 
 // judgeTransport sends the operator's token to the door a request goes to. A request to a host
@@ -145,7 +125,7 @@ func (t judgeTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	}
 	token, err := t.tokens.tokenFor(req.Context(), ns)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("could not get a token for the judge crew's door: %w", err)
 	}
 	if token == "" {
 		return t.next.RoundTrip(req)
