@@ -715,7 +715,8 @@ liaison:
 # tickets. Every install runs it and every agent places each call through it: there is no
 # value that turns it off. Replicas elect a leader through NATS and every replica is Ready; the
 # leader labels its own Pod kubemoot.ai/placement-role=leader and the Service selects on it.
-# The only Kubernetes API access is that label (a namespaced Role: patch on pods).
+# The only Kubernetes API access is that label (a namespaced Role: list and patch on pods, narrowed by a
+# ValidatingAdmissionPolicy where the cluster has one).
 placementService:
   # Base URL agents and Moot Mesh sidecars call; empty means the in-cluster Service on port 8080.
   url: ""

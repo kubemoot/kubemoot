@@ -10,10 +10,13 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executor;
+import java.util.concurrent.Executors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** The role label on this replica's own Pod: written on a change, retried after a failure, never elsewhere. */
 @EnableKubernetesMockClient(crud = true)
@@ -48,7 +51,19 @@ class PodRoleLabelerTest {
     /** Records each write instead of making it. */
     static final class Writes implements PodRoleLabeler.PodPatcher {
         final List<String> values = new ArrayList<>();
+        /** Pods other than this one that carry the leader label. */
+        final List<String> stale = new ArrayList<>();
         int failNext;
+        int failListNext;
+
+        @Override
+        public List<String> leaders(String namespace) {
+            if (failListNext > 0) {
+                failListNext--;
+                throw new IllegalStateException("API server unreachable");
+            }
+            return new ArrayList<>(stale);
+        }
 
         @Override
         public void label(String namespace, String pod, String value) {
@@ -57,6 +72,9 @@ class PodRoleLabelerTest {
                 throw new IllegalStateException("API server unreachable");
             }
             values.add(namespace + "/" + pod + "=" + value);
+            if (value == null) {
+                stale.remove(pod);
+            }
         }
     }
 
@@ -131,5 +149,102 @@ class PodRoleLabelerTest {
             new PodRoleLabeler(s, writes, Runnable::run).mark(true);
         }
         assertEquals(List.of(), writes.values);
+    }
+
+    @Test
+    void aNewLeaderRemovesTheLabelFromAPeerThatKeptIt() {
+        var writes = new Writes();
+        writes.stale.add("placement-old");
+        var labeler = new PodRoleLabeler(settings(POD, NS), writes, Runnable::run);
+        labeler.mark(true);
+        assertEquals(List.of("kubemoot/placement-abc=leader", "kubemoot/placement-old=null"), writes.values);
+        assertEquals(List.of(), writes.stale);
+    }
+
+    @Test
+    void aPeerThatKeepsItsLabelIsClearedOnTheNextStepAfterTheFirstTryFails() {
+        var writes = new Writes();
+        writes.stale.add("placement-old");
+        writes.failListNext = 1;
+        var labeler = new PodRoleLabeler(settings(POD, NS), writes, Runnable::run);
+        labeler.mark(true);
+        assertEquals(List.of("kubemoot/placement-abc=leader"), writes.values, "own label first, peers not yet");
+        labeler.mark(true);
+        assertEquals(List.of("kubemoot/placement-abc=leader", "kubemoot/placement-old=null"), writes.values);
+        labeler.mark(true);
+        assertEquals(2, writes.values.size(), "nothing more once the peers are clear");
+    }
+
+    @Test
+    void aDemotedLeaderWhoseRemovalKeepsFailingIsClearedByTheNewLeader() {
+        var oldLeader = new Writes();
+        var newLeader = new Writes();
+        var old = new PodRoleLabeler(settings("placement-old", NS), oldLeader, Runnable::run);
+        old.mark(true);
+        oldLeader.failNext = 100;
+        old.mark(false);
+        assertEquals(List.of("kubemoot/placement-old=leader"), oldLeader.values, "the removal failed");
+
+        newLeader.stale.add("placement-old");
+        new PodRoleLabeler(settings(POD, NS), newLeader, Runnable::run).mark(true);
+        assertEquals(List.of("kubemoot/placement-abc=leader", "kubemoot/placement-old=null"), newLeader.values);
+    }
+
+    @Test
+    void peersAreClearedOnTheFakeApiServer() {
+        for (String name : new String[] {"placement-old", POD}) {
+            client.pods().inNamespace(NS).resource(new PodBuilder().withNewMetadata().withName(name).withNamespace(NS)
+                    .addToLabels(PodRoleLabeler.LABEL, "leader").endMetadata().build()).create();
+        }
+        new PodRoleLabeler(settings(POD, NS), PodRoleLabeler.patcherFor(client), Runnable::run).mark(true);
+        assertNull(client.pods().inNamespace(NS).withName("placement-old").get().getMetadata().getLabels()
+                .get(PodRoleLabeler.LABEL));
+        assertEquals("leader", client.pods().inNamespace(NS).withName(POD).get().getMetadata().getLabels()
+                .get(PodRoleLabeler.LABEL));
+    }
+
+    @Test
+    void markAndWaitReturnsOnceTheLabelIsWritten() {
+        var writes = new Writes();
+        var pool = Executors.newSingleThreadExecutor();
+        try {
+            var labeler = new PodRoleLabeler(settings(POD, NS), writes, pool);
+            labeler.markAndWait(true, Duration.ofSeconds(5));
+            labeler.markAndWait(false, Duration.ofSeconds(5));
+            assertEquals(List.of("kubemoot/placement-abc=leader", "kubemoot/placement-abc=null"), writes.values);
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    @Test
+    void markAndWaitGivesUpAfterTheBoundWhenTheApiServerHangs() throws InterruptedException {
+        var release = new CountDownLatch(1);
+        PodRoleLabeler.PodPatcher hangs = new PodRoleLabeler.PodPatcher() {
+            @Override
+            public void label(String namespace, String pod, String value) {
+                try {
+                    release.await();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+
+            @Override
+            public List<String> leaders(String namespace) {
+                return List.of();
+            }
+        };
+        var pool = Executors.newSingleThreadExecutor();
+        try {
+            var labeler = new PodRoleLabeler(settings(POD, NS), hangs, pool);
+            long start = System.nanoTime();
+            labeler.markAndWait(true, Duration.ofMillis(300));
+            long tookMs = (System.nanoTime() - start) / 1_000_000;
+            assertTrue(tookMs >= 250 && tookMs < 3000, "waited " + tookMs + "ms");
+        } finally {
+            release.countDown();
+            pool.shutdownNow();
+        }
     }
 }

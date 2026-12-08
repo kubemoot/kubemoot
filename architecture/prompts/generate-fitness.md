@@ -617,6 +617,66 @@ done <<<"${other}"
 arch_done
 ```
 
+## Placement service rule
+
+`placement-ready-without-leadership` (`adl/crews.adl`) is a static rule over a Java source file and a rendered chart, and its body is fixed
+for the same reason as the seam rules: its prose leaves open which classes count as a readiness check, and whether a chart with one replica
+must route by label (it need not; a lone replica is the leader). Lines 1 to 4 are the usual header (shebang, `# Rule:`, `# ADL:` copied from the rule, the `# Generated from` line);
+everything after them is exactly the block below, byte for byte. The decisions it carries, which you keep when the rule changes: the source half reads
+the body of every `@Readiness` class (from the annotation to the closing brace at four spaces) and fails on `isLeader` or `Leadership` in it; the chart half
+reads a recorded `rendered.yaml` in the root when there is one (how the violation fixtures run offline) and otherwise `helm template`, and applies only
+with more than one placement service replica; a tree that holds neither the source file nor a render fails, so the rule never passes vacuously.
+
+```bash
+# Engine: awk over ServiceLifecycle.java, and helm template with yq over the chart (or a recorded render, rendered.yaml in the root, which is how the violation fixtures run offline).
+set -uo pipefail
+# shellcheck source=lib/lib.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/lib.sh"
+arch_init placement-ready-without-leadership "${1:-}"
+chart=operator/chart/kubemoot-operator
+source_file=placement-service/src/main/java/ai/kubemoot/placement/ServiceLifecycle.java
+checked=0
+
+# check_source: the body of every @Readiness class (from the annotation to the closing brace at four spaces) must not name leadership.
+check_source() {
+  local body
+  checked=$((checked + 1))
+  body="$(awk '/@Readiness/ { on = 1 } on { print } on && /^    }$/ { on = 0 }' "${source_file}")"
+  [ -n "${body}" ] || arch_fail "${source_file} has no @Readiness check, so readiness is not defined"
+  if grep -qiE 'isLeader|leadership' <<<"${body}"; then
+    arch_fail "a @Readiness check in ${source_file} reads leadership, so a standby is never Ready and Helm and Flux stall: $(grep -iE 'isLeader|leadership' <<<"${body}" | head -n 1 | sed 's/^[[:space:]]*//')"
+  fi
+}
+
+# check_render <file>: with more than one replica the Service routes by the role label and readiness is the plain health path.
+check_render() {
+  local file="$1" replicas selector path
+  checked=$((checked + 1))
+  replicas="$(yq -N 'select(.kind == "Deployment" and .metadata.labels."app.kubernetes.io/component" == "placement-service") | .spec.replicas' "${file}" 2>/dev/null | head -n 1)"
+  case "${replicas}" in "" | null) arch_fail "the render has no placement service Deployment"; return ;; esac
+  [ "${replicas}" -gt 1 ] 2>/dev/null || return 0
+  selector="$(yq -N 'select(.kind == "Service" and .metadata.labels."app.kubernetes.io/component" == "placement-service") | .spec.selector."kubemoot.ai/placement-role"' "${file}" 2>/dev/null | head -n 1)"
+  [ -n "${selector}" ] && [ "${selector}" != null ] ||
+    arch_fail "the placement service has ${replicas} replicas and its Service selector has no kubemoot.ai/placement-role label, so it can route to the leader only through readiness, which a standby can never pass"
+  path="$(yq -N 'select(.kind == "Deployment" and .metadata.labels."app.kubernetes.io/component" == "placement-service") | .spec.template.spec.containers[0].readinessProbe.httpGet.path' "${file}" 2>/dev/null | head -n 1)"
+  [ "${path}" = /q/health/ready ] ||
+    arch_fail "the placement service readinessProbe path is '${path}', not /q/health/ready, with ${replicas} replicas"
+}
+
+[ ! -f "${source_file}" ] || check_source
+if [ -s rendered.yaml ]; then
+  check_render rendered.yaml
+elif [ -d "${chart}" ]; then
+  render="$(mktemp)"
+  trap 'rm -f "${render}"' EXIT
+  helm dependency build "${chart}" >/dev/null 2>&1 || arch_fail "helm could not build the chart's dependencies"
+  helm template check "${chart}" >"${render}" || arch_fail "helm could not render the chart with its defaults"
+  [ "${FAILURES}" -gt 0 ] || check_render "${render}"
+fi
+[ "${checked}" -gt 0 ] || arch_fail "neither ${source_file} nor a rendered chart is here, so nothing can be checked"
+arch_done
+```
+
 ## Engines: the adoption test
 
 Do not build what exists. A function is a thin caller of an engine where one fits:

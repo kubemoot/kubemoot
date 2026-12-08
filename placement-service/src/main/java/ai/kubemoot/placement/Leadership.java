@@ -46,6 +46,8 @@ public class Leadership {
     /** The bucket the chart creates for the lease, with a TTL equal to the lease. */
     static final String LEADER_BUCKET = "kubemoot_placement_leader";
     private static final String LEASE_KEY = "leader";
+    /** The most a clean shutdown waits for the role label to go: a safety net, the write is normally quick. */
+    private static final Duration ROLE_WAIT = Duration.ofSeconds(3);
 
     /** What the service does when this replica gains or loses the lease. */
     interface Callbacks {
@@ -67,6 +69,11 @@ public class Leadership {
      */
     interface RoleMarker {
         void mark(boolean leader);
+
+        /** As {@link #mark}, and returns once the role is shown or {@code max} has passed (a safety net). */
+        default void markAndWait(boolean leader, Duration max) {
+            mark(leader);
+        }
     }
 
     /** Opens the lease store, or fails when NATS is not reachable. */
@@ -205,6 +212,15 @@ public class Leadership {
         }
     }
 
+    /** A clean shutdown shows no role before the lease is handed over, so no Pod is labelled while no one leads. */
+    private void removeRoleBeforeHandover() {
+        try {
+            roleMarker.markAndWait(false, ROLE_WAIT);
+        } catch (RuntimeException e) {
+            log.warn("Removing the placement role failed: {}", e.getMessage());
+        }
+    }
+
     private LeaseStore store() throws IOException {
         if (store == null) {
             store = storeSource.open();
@@ -248,7 +264,7 @@ public class Leadership {
         } finally {
             leader = false;
         }
-        showRole();
+        removeRoleBeforeHandover();
         try {
             if (store != null) {
                 store.release(LEASE_KEY, revision);

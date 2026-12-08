@@ -19,6 +19,7 @@ package controller
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	appsv1 "k8s.io/api/apps/v1"
@@ -121,6 +122,9 @@ func TestSchedulerConditionFollowsTheDeployment(t *testing.T) {
 		{"the leader is Ready beside a Ready standby", []appsv1.Deployment{*placementDeployment("kubemoot", 2, 2)},
 			[]corev1.Pod{*placementPod("a", true, true), *placementPod("b", false, true)},
 			metav1.ConditionTrue, reasonPlacementServiceReady},
+		{"two Ready Pods carry the leader label", []appsv1.Deployment{*placementDeployment("kubemoot", 2, 2)},
+			[]corev1.Pod{*placementPod("b", true, true), *placementPod("a", true, true)},
+			metav1.ConditionTrue, reasonPlacementServiceStaleLeaderLabel},
 		{"a labelled leader that is not Ready", []appsv1.Deployment{*placementDeployment("kubemoot", 2, 1)},
 			[]corev1.Pod{*placementPod("a", true, false)}, metav1.ConditionFalse, reasonPlacementServiceNotReady},
 		{"a Deployment with no replica count and none Ready", []appsv1.Deployment{{}}, nil, metav1.ConditionFalse, reasonPlacementServiceNotReady},
@@ -133,6 +137,14 @@ func TestSchedulerConditionFollowsTheDeployment(t *testing.T) {
 				t.Fatalf("condition %+v", c)
 			}
 		})
+	}
+}
+
+func TestStaleLeaderLabelNamesTheLabelledPods(t *testing.T) {
+	c := schedulerCondition([]appsv1.Deployment{*placementDeployment("kubemoot", 2, 2)},
+		[]corev1.Pod{*placementPod("b", true, true), *placementPod("a", true, true), *placementPod("c", false, true)}, metav1.Now())
+	if !strings.Contains(c.Message, "a, b") || strings.Contains(c.Message, "c)") {
+		t.Fatalf("message %q should name the two labelled Pods, sorted, and not the standby", c.Message)
 	}
 }
 
