@@ -51,6 +51,10 @@ func ClusterPermissions(component string) Permissions {
 			bus.QualityBucket, bus.CalibrationBucket, PlacementLeaderBucket, ServerStateBucket} {
 			pub = append(pub, kvWatchWrite(b)...)
 		}
+		// The service wakes a sleeping model by asking the operator on kubemoot.server.model.<server>.
+		pub = append(pub, bus.ModelLifecycleSubjectPrefix+"*")
+		// The leader sweeps the ticket bucket's removal markers (KeyValue purgeDeletes purges the stream).
+		pub = append(pub, "$JS.API.STREAM.PURGE.KV_"+bus.ServerTicketsBucket)
 	case ClusterAccelerator:
 		for _, b := range []string{bus.ServerTicketsBucket, bus.PerformanceBucket, ServerStateBucket, bus.CalibrationBucket} {
 			pub = append(pub, kvWatchWrite(b)...)
