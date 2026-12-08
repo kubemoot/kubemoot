@@ -2,16 +2,19 @@ package controller
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
+	rbacv1 "k8s.io/api/rbac/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/validation"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
@@ -56,7 +59,7 @@ SETUP
           spec:
             containers:
               - name: web
-                image: registry.example/web:1
+                image: registry.example/web:1@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec
     WAIT Deployment/web FOR Available=True TIMEOUT 1m
   STEP breaking-change
     APPLY
@@ -69,7 +72,7 @@ SETUP
           spec:
             containers:
               - name: web
-                image: registry.example/web:2
+                image: registry.example/web:2@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ed
     WAIT Pod -l app=web,rev=broken FOR Ready=False
 ASSERT(synthesis CONTAINS "web")
 `
@@ -99,7 +102,12 @@ func setupReconciler(t *testing.T, cf *kubemootv1alpha1.CrewFitness, objs ...cli
 	cli := fake.NewClientBuilder().WithScheme(setupScheme(t)).
 		WithObjects(append([]client.Object{cf}, objs...)...).
 		WithStatusSubresource(&kubemootv1alpha1.CrewFitness{}).Build()
-	return &CrewFitnessReconciler{Client: cli, Scheme: cli.Scheme(), ConfigCache: NewConfigCache()}, cli
+	return &CrewFitnessReconciler{Client: cli, Scheme: cli.Scheme(), ConfigCache: NewConfigCache(), FixtureClient: sameClient(cli)}, cli
+}
+
+// sameClient stands in for the client that acts as the fixture identity: the fake cluster has no RBAC.
+func sameClient(cli client.Client) func(context.Context, string) (client.Client, error) {
+	return func(context.Context, string) (client.Client, error) { return cli, nil }
 }
 
 func gate(t *testing.T, r *CrewFitnessReconciler, cf *kubemootv1alpha1.CrewFitness) (bool, time.Duration) {
@@ -218,7 +226,7 @@ func TestSetupConditionMet_NextStepChangesTheObjectThenReady(t *testing.T) {
 		t.Fatal("the second wait (a broken Pod) is not met yet, so the gate still holds")
 	}
 	image, _, _ := unstructured.NestedSlice(getDeployment(t, cli, sandbox).Object, "spec", "template", "spec", "containers")
-	if got := image[0].(map[string]any)["image"]; got != "registry.example/web:2" {
+	if got := image[0].(map[string]any)["image"]; got != "registry.example/web:2@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ed" {
 		t.Errorf("the breaking change was not applied over the healthy object: image %v", got)
 	}
 	if cf.Status.Setup.Done != 3 || cf.Status.Setup.Step != "breaking-change" {
@@ -536,9 +544,100 @@ func TestSetupEachFinishedOperationIsWrittenToStatusBeforeTheNext(t *testing.T) 
 			updates++
 			return c.SubResource(sub).Update(ctx, obj, opts...)
 		}}).Build()
-	r := &CrewFitnessReconciler{Client: cli, Scheme: cli.Scheme(), ConfigCache: NewConfigCache()}
+	r := &CrewFitnessReconciler{Client: cli, Scheme: cli.Scheme(), ConfigCache: NewConfigCache(), FixtureClient: sameClient(cli)}
 	gate(t, r, cf)
 	if updates != 3 {
 		t.Errorf("two finished applies and the pending wait are three status writes, got %d", updates)
 	}
 }
+
+func TestSetupFixturesAreAppliedAsTheSandboxsFixtureIdentity(t *testing.T) {
+	cf := setupTrialCF(diagnosisScenario)
+	cli := fake.NewClientBuilder().WithScheme(setupScheme(t)).WithObjects(cf).WithStatusSubresource(&kubemootv1alpha1.CrewFitness{}).Build()
+	var token string
+	r := &CrewFitnessReconciler{Client: cli, Scheme: cli.Scheme(), ConfigCache: NewConfigCache(),
+		FixtureClient: func(_ context.Context, tok string) (client.Client, error) { token = tok; return cli, nil }}
+	gate(t, r, cf)
+	sandbox := sandboxName(cf)
+	sa := &corev1.ServiceAccount{}
+	if err := cli.Get(context.Background(), types.NamespacedName{Namespace: sandbox, Name: fixtureAccountName}, sa); err != nil {
+		t.Fatalf("no fixture ServiceAccount in the sandbox: %v", err)
+	}
+	rb := &rbacv1.RoleBinding{}
+	if err := cli.Get(context.Background(), types.NamespacedName{Namespace: sandbox, Name: fixtureAccountName}, rb); err != nil {
+		t.Fatalf("no fixture RoleBinding: %v", err)
+	}
+	if rb.RoleRef.Kind != "ClusterRole" || rb.RoleRef.Name != fixturesClusterRole || len(rb.Subjects) != 1 ||
+		rb.Subjects[0].Name != fixtureAccountName || rb.Subjects[0].Namespace != sandbox {
+		t.Errorf("the fixture identity must be bound to the fixtures ClusterRole in the sandbox, and only it: %+v", rb)
+	}
+	if token == "" && r.FixtureClient == nil {
+		t.Error("no token was asked for")
+	}
+}
+
+func TestSetupCrewReadsTheSandboxThroughABindingToTheNamedRole(t *testing.T) {
+	agent := &kubemootv1alpha1.Agent{ObjectMeta: metav1.ObjectMeta{Name: "a", Namespace: setupNS},
+		Spec: kubemootv1alpha1.AgentSpec{Deployment: &kubemootv1alpha1.DeploymentConfig{ServiceAccountName: testAgentAccount}}}
+	server := &kubemootv1alpha1.MCPServer{ObjectMeta: metav1.ObjectMeta{Name: "m", Namespace: setupNS},
+		Spec: kubemootv1alpha1.MCPServerSpec{ServiceAccountName: "k8s-mcp"}}
+	plain := &kubemootv1alpha1.MCPServer{ObjectMeta: metav1.ObjectMeta{Name: "n", Namespace: setupNS}}
+	for _, tc := range []struct{ role, want string }{{"", "view"}, {"sandbox-reader", "sandbox-reader"}} {
+		cf := setupTrialCF(diagnosisScenario)
+		cf.Spec.SandboxReadRole = tc.role
+		r, cli := setupReconciler(t, cf, agent.DeepCopy(), server.DeepCopy(), plain.DeepCopy())
+		gate(t, r, cf)
+		rb := &rbacv1.RoleBinding{}
+		if err := cli.Get(context.Background(), types.NamespacedName{Namespace: sandboxName(cf), Name: readBindingName}, rb); err != nil {
+			t.Fatalf("no read binding: %v", err)
+		}
+		if rb.RoleRef.Name != tc.want || rb.RoleRef.Kind != "ClusterRole" {
+			t.Errorf("read role = %s/%s, want ClusterRole %s", rb.RoleRef.Kind, rb.RoleRef.Name, tc.want)
+		}
+		if len(rb.Subjects) != 2 || rb.Subjects[0].Name != testAgentAccount || rb.Subjects[1].Name != "k8s-mcp" || rb.Subjects[0].Namespace != setupNS {
+			t.Errorf("the binding must name the crew's agent and MCP server accounts, each once: %+v", rb.Subjects)
+		}
+	}
+}
+
+func TestSetupCrewWithNoAccountsGetsNoReadBinding(t *testing.T) {
+	cf := setupTrialCF(diagnosisScenario)
+	r, cli := setupReconciler(t, cf)
+	gate(t, r, cf)
+	err := cli.Get(context.Background(), types.NamespacedName{Namespace: sandboxName(cf), Name: readBindingName}, &rbacv1.RoleBinding{})
+	if !apierrors.IsNotFound(err) {
+		t.Errorf("no account to bind means no binding: %v", err)
+	}
+}
+
+func TestSetupIdentityNotYetAllowed_WaitsThenFailsNamingTheRole(t *testing.T) {
+	cf := setupTrialCF(diagnosisScenario)
+	cli := fake.NewClientBuilder().WithScheme(setupScheme(t)).WithObjects(cf).WithStatusSubresource(&kubemootv1alpha1.CrewFitness{}).Build()
+	deny := interceptor.Funcs{Apply: func(context.Context, client.WithWatch, runtime.ApplyConfiguration, ...client.ApplyOption) error {
+		return apierrors.NewForbidden(schema.GroupResource{Resource: testDeploymentsResource}, "web", errors.New("no binding yet"))
+	}}
+	fc := interceptor.NewClient(fake.NewClientBuilder().WithScheme(setupScheme(t)).Build(), deny)
+	r := &CrewFitnessReconciler{Client: cli, Scheme: cli.Scheme(), ConfigCache: NewConfigCache(),
+		FixtureClient: func(context.Context, string) (client.Client, error) { return fc, nil }}
+	if done, requeue := gate(t, r, cf); !done || requeue == 0 || cf.Status.Phase == kubemootv1alpha1.CrewFitnessPhaseError {
+		t.Fatalf("a binding not yet in effect is waited out: done=%v requeue=%v phase=%s", done, requeue, cf.Status.Phase)
+	}
+	past := metav1.NewTime(time.Now().Add(-10 * time.Minute))
+	cf.Status.Setup.WaitingSince = &past
+	gate(t, r, cf)
+	if cf.Status.Phase != kubemootv1alpha1.CrewFitnessPhaseError || !strings.Contains(cf.Status.Error, fixturesClusterRole) {
+		t.Errorf("a missing ClusterRole must fail the trial and name it: %s %q", cf.Status.Phase, cf.Status.Error)
+	}
+}
+
+func TestSetupPodSecurityRefusalIsTheScenariosFault(t *testing.T) {
+	err := apierrors.NewForbidden(schema.GroupResource{Resource: "pods"}, "p", errors.New(`violates PodSecurity "baseline:latest"`))
+	if !permanentFixtureError(err) || rbacFixtureError(err) {
+		t.Error("a Pod Security refusal must fail the trial at once, not be waited on as RBAC")
+	}
+}
+
+const (
+	testAgentAccount        = "agent-sa"
+	testDeploymentsResource = "deployments"
+)

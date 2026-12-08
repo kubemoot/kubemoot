@@ -8,7 +8,7 @@ You may obtain a copy of the License at
     http://www.apache.org/licenses/LICENSE-2.0
 */
 
-// fitness_setup_apply.go is the one place a fixture is written. A scenario's SETUP applies Kubernetes
+// fitness_setup_apply.go is the one place a fixture is written, as the sandbox's fixture identity. A scenario's SETUP applies Kubernetes
 // objects to the sandbox namespace the operator made for the trial and to nowhere else: the parser has
 // already refused a cluster-scoped kind, another namespace and any kind outside the fixture allowlist,
 // and applyFixture checks again and forces the namespace, so a manifest cannot reach beyond the sandbox
@@ -19,6 +19,7 @@ import (
 	"context"
 	stderrors "errors"
 	"fmt"
+	"strings"
 
 	"k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
@@ -35,10 +36,6 @@ const (
 	// fixtureFieldManager owns the fields a setup applies.
 	fixtureFieldManager = "kubemoot-fitness-setup"
 )
-
-// +kubebuilder:rbac:groups="",resources=configmaps;services;pods,verbs=get;list;watch;create;update;patch;delete
-// +kubebuilder:rbac:groups=apps,resources=statefulsets;daemonsets,verbs=get;list;watch;create;update;patch;delete
-// +kubebuilder:rbac:groups=batch,resources=cronjobs,verbs=get;list;watch;create;update;patch;delete
 
 // errFixtureRefused marks a manifest the operator will not apply: it is a fault of the scenario, so the
 // trial fails with the reason instead of retrying.
@@ -90,8 +87,16 @@ func applyFixture(ctx context.Context, c client.Client, sandbox string, m fitnes
 }
 
 // permanentFixtureError reports whether an apply failure is the scenario's fault (a refused or invalid
-// manifest, a kind the cluster does not serve, an admission refusal), which a retry cannot fix.
+// manifest, a kind the cluster does not serve, an admission refusal), which a retry cannot fix. A
+// Forbidden that is not the Pod Security admission is the fixture identity's RBAC, not yet in effect or
+// missing: see rbacFixtureError.
 func permanentFixtureError(err error) bool {
 	return err != nil && (stderrors.Is(err, errFixtureRefused) || errors.IsInvalid(err) || errors.IsBadRequest(err) ||
-		errors.IsForbidden(err) || meta.IsNoMatchError(err))
+		(errors.IsForbidden(err) && strings.Contains(err.Error(), "PodSecurity")) || meta.IsNoMatchError(err))
+}
+
+// rbacFixtureError reports whether an apply failed because the fixture identity may not do it: the
+// binding made a moment ago is not in effect yet, or the chart's ClusterRole is missing.
+func rbacFixtureError(err error) bool {
+	return err != nil && errors.IsForbidden(err) && !permanentFixtureError(err)
 }

@@ -31,6 +31,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/client-go/rest"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
@@ -70,6 +71,12 @@ type CrewFitnessReconciler struct {
 	// trial is read through it, so deleting a CrewFitness right after its sandbox was made never lets
 	// a cache that has not seen the namespace release the CrewFitness with the sandbox left behind.
 	APIReader client.Reader
+	// RESTConfig is the cluster connection a fixture identity's client is built from (its credentials
+	// are replaced by the identity's token).
+	RESTConfig *rest.Config
+	// FixtureClient builds the client that acts as the fixture identity from its token. Nil builds
+	// it from RESTConfig; a test sets it.
+	FixtureClient func(ctx context.Context, token string) (client.Client, error)
 }
 
 func (r *CrewFitnessReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {

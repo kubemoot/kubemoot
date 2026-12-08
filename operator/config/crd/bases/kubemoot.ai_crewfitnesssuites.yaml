@@ -193,6 +193,13 @@ spec:
                 - runId
                 - suite
                 type: object
+              sandboxReadRole:
+                description: |-
+                  SandboxReadRole is the ClusterRole bound, in the sandbox namespace of each trial whose scenario
+                  declares a SETUP, to the ServiceAccounts of the crew's agents and MCP servers. Empty means the
+                  built-in "view". Each trial gets it as spec.sandboxReadRole.
+                maxLength: 253
+                type: string
               scripts:
                 description: |-
                   Scripts is the ordered list of fitness scripts to execute.

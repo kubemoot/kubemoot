@@ -29,9 +29,12 @@ for args in "" "--set internalAgents.enabled=true --set internalAgents.mcpServer
     | grep -E '^kubemoot-kubernetes-mcp-(read|secrets|secret-get|write|namespaces)$' || true)"
   [ -z "$stale" ] || fail "the chart still renders: $stale"
 
-  # The operator holds no bind right on named roles.
-  [ -z "$(role "$out" kubemoot-operator-manager '.rules[] | select(.verbs[] == "bind") | .resourceNames[]')" ] \
-    || fail "the operator may still bind roles"
+  # The operator holds no bind right on a role but the two a fitness sandbox needs: the fixtures role
+  # (a ClusterRole of write verbs on the fixture kinds, bound in a sandbox only) and the built-in view.
+  # Any other role it may bind is one the installer lists in fitness.sandboxReadRoles.
+  extra="$(role "$out" kubemoot-operator-manager '.rules[] | select(.verbs[] == "bind") | .resourceNames[]' \
+    | grep -vxE 'kubemoot-fitness-fixtures|view' || true)"
+  [ -z "$extra" ] || fail "the operator may still bind roles: $extra"
 done
 
 # The creator role is bound in the release namespace only and reads no core resources.

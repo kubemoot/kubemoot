@@ -496,7 +496,8 @@ the rule changes:
 
 - The fixture allowlist is the table of `operator/pkg/fitnessscript/setup.go` between the `fixture-kinds:begin` and `fixture-kinds:end` markers. A cluster-scoped kind or a kind that grants access in it is a violation, and a table that cannot be read fails: the function never passes vacuously.
 - `fitness_setup_apply.go` is the one writer of fixtures. It must check the kind with `FixtureAPIVersion`, refuse finalizers (`GetFinalizers()`) and owner references (`GetOwnerReferences()`), and set the namespace of every object to `sandbox`. The parser reads `Finalizers` and `OwnerReferences` to refuse them too.
-- `fitness_setup_wait.go` writes nothing. `fitness_setup.go` writes only the sandbox namespace (`ns`), its quota (`quota`), its network policy (`sandboxNetworkPolicy(`) and the CrewFitness status (`cf`).
+- `fitness_setup_wait.go` writes nothing. `fitness_setup.go` writes only the sandbox namespace (`ns`), its quota (`quota`), its network policy (`sandboxNetworkPolicy(`), the fixture identity (`sa`, `binding`, the token request `sa, req`) and the CrewFitness status (`cf`).
+- The operator holds no right on a fixture kind: no `kubebuilder:rbac` marker of the setup files names one, and `applyFixture` is never called with the operator's own client (`r`). The chart's `templates/fitness-fixtures-rbac.yaml` ClusterRole holds only the allowlisted workload kinds, never a Secret, access object, namespace or wildcard.
 - A function of `fitness_setup.go` that deletes a namespace calls `isSandboxOf` in the same function, and `isSandboxOf` reads the sandbox, trial and trial-namespace labels.
 - No Go file outside the setup files and the parser calls `applyFixture` or builds a `SetupManifest`.
 - The violation fixtures build a minimal healthy tree (`fixtures/fitness-fixtures-stay-in-the-sandbox/healthy-tree.sh`) and break one thing each.
@@ -546,7 +547,8 @@ else
     arch_fail "${apply}: the fixture writer sets a namespace other than the sandbox"
   fi
 fi
-# 3. The wait file writes nothing, and the setup file writes only the sandbox namespace, its quota, its network policy and the CrewFitness status.
+# 3. The wait file writes nothing, and the setup file writes only the sandbox namespace, its quota, its network policy, the fixture identity
+# (its ServiceAccount, RoleBinding and token) and the read binding, and the CrewFitness status.
 writes='\.(Create|Update|Patch|Delete|DeleteAllOf)\('
 if [ -f "${waits}" ]; then
   hit="$(grep -nE "${writes}" "${waits}" | grep -vE '^[0-9]+:[[:space:]]*//' || true)"
@@ -556,8 +558,8 @@ if [ -f "${setup}" ]; then
   while IFS= read -r line; do
     [ -z "${line}" ] && continue
     case "${line}" in
-      *'(ctx, ns)'*|*'(ctx, ns,'*|*'(ctx, quota)'*|*'(ctx, cf)'*|*'(ctx, sandboxNetworkPolicy('*) ;;
-      *) arch_fail "${setup}: a write that is not the sandbox namespace, its quota, its network policy or the CrewFitness status: ${line}" ;;
+      *'(ctx, ns)'*|*'(ctx, ns,'*|*'(ctx, quota)'*|*'(ctx, cf)'*|*'(ctx, sandboxNetworkPolicy('*|*'(ctx, sa)'*|*'(ctx, binding)'*|*'(ctx, sa, req)'*) ;;
+      *) arch_fail "${setup}: a write that is not the sandbox namespace, its quota, its network policy, the fixture identity, the read binding or the CrewFitness status: ${line}" ;;
     esac
   done < <(grep -nE "${writes}" "${setup}" | grep -vE '^[0-9]+:[[:space:]]*//' || true)
   # 4. A function that deletes a namespace checks isSandboxOf in the same function.
@@ -576,6 +578,27 @@ if [ -f "${setup}" ]; then
   done
 else
   arch_fail "${setup} not found, so the sandbox delete cannot be checked"
+fi
+# 4b. The operator holds no write right on a fixture kind: a kubebuilder RBAC marker of the setup files names none, and fixtures are applied
+# as the sandbox's fixture identity (a client the writer is given), never as the operator's own client.
+fixture_resources='configmaps|pods|services|deployments|statefulsets|daemonsets|cronjobs|jobs|secrets'
+for f in "${setup}" "${apply}" "${waits}"; do
+  [ -f "${f}" ] || continue
+  hit="$(grep -E '^// \+kubebuilder:rbac' "${f}" | grep -E "resources=([a-z/]+;)*(${fixture_resources})(;|,|$)" || true)"
+  [ -z "${hit}" ] || arch_fail "${f}: the operator is given rights on a fixture kind, and fixtures are written under the fixtures ClusterRole instead: ${hit}"
+done
+if [ -f "${setup}" ] && grep -vE '^[[:space:]]*//' "${setup}" | grep -qE 'applyFixture\(ctx, r\b'; then
+  arch_fail "${setup}: fixtures are applied with the operator's own client, not the fixture identity's"
+fi
+# 4c. The chart's fixtures ClusterRole holds only the verbs on the allowlisted workload kinds, and no Secret, access object or namespace.
+role=operator/chart/kubemoot-operator/templates/fitness-fixtures-rbac.yaml
+if [ ! -f "${role}" ]; then
+  arch_fail "${role} not found, so the fixtures ClusterRole cannot be checked"
+else
+  rules="$(awk '/with \.Values\.fitness/ {exit} {print}' "${role}" | grep -E '^[[:space:]]*resources:' || true)"
+  [ -n "${rules}" ] || arch_fail "${role}: no rules found in the fixtures ClusterRole"
+  grep -qE '"(secrets|serviceaccounts|roles|rolebindings|clusterroles|clusterrolebindings|namespaces|nodes|persistentvolumes|\*)"' <<<"${rules}" &&
+    arch_fail "${role}: the fixtures ClusterRole grants a Secret, an access object, a namespace or a wildcard: ${rules}"
 fi
 # 5. No other fitness or controller code applies fixtures or writes through the fixture writer.
 other="$(arch_scan 'applyFixture\(|SetupManifest\{' '' drop '*.go' | grep -vE "^\./(${ctl}/fitness_setup[a-z_]*\.go|operator/pkg/fitnessscript/)" || true)"

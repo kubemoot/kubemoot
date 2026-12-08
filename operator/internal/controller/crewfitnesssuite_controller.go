@@ -945,11 +945,12 @@ func buildIterationCR(suite *kubemootv1alpha1.CrewFitnessSuite, next *nextIterat
 			},
 		},
 		Spec: kubemootv1alpha1.CrewFitnessSpec{
-			CrewRef:      suite.Spec.CrewRef,
-			TestRef:      next.script.TestRef,
-			TestContent:  next.script.TestContent,
-			ConfigMapRef: next.script.ConfigMapRef,
-			TimeScale:    suite.Status.TimeScale,
+			CrewRef:         suite.Spec.CrewRef,
+			TestRef:         next.script.TestRef,
+			TestContent:     next.script.TestContent,
+			ConfigMapRef:    next.script.ConfigMapRef,
+			TimeScale:       suite.Status.TimeScale,
+			SandboxReadRole: suite.Spec.SandboxReadRole,
 			// TTL deliberately unset — owner-ref cascade handles cleanup.
 		},
 	}

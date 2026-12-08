@@ -108,6 +108,13 @@ type CrewFitnessSuiteSpec struct {
 	// +kubebuilder:default="168h"
 	ArtifactRetention *metav1.Duration `json:"artifactRetention,omitempty"`
 
+	// SandboxReadRole is the ClusterRole bound, in the sandbox namespace of each trial whose scenario
+	// declares a SETUP, to the ServiceAccounts of the crew's agents and MCP servers. Empty means the
+	// built-in "view". Each trial gets it as spec.sandboxReadRole.
+	// +optional
+	// +kubebuilder:validation:MaxLength=253
+	SandboxReadRole string `json:"sandboxReadRole,omitempty"`
+
 	// PurgeMemory clears the target crew's working memory before the run so the
 	// suite starts from a clean state (results aren't biased by facts the crew
 	// learned in earlier runs). TrialIsolation decides whether it also clears

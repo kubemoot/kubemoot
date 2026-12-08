@@ -45,6 +45,15 @@ type CrewFitnessSpec struct {
 	// +optional
 	TTL *metav1.Duration `json:"ttl,omitempty"`
 
+	// SandboxReadRole names the ClusterRole the operator binds, in the sandbox namespace of a trial
+	// whose scenario declares a SETUP, to the ServiceAccounts of the crew's agents and MCP servers, so
+	// the crew can read the situation it is asked about. Empty means the built-in "view". The role
+	// must be one the operator may bind (the chart's fitness.sandboxReadRoles lists others). A
+	// crew that already reads cluster-wide needs it for nothing.
+	// +optional
+	// +kubebuilder:validation:MaxLength=253
+	SandboxReadRole string `json:"sandboxReadRole,omitempty"`
+
 	// TimeScale multiplies every time gate of the scenario: its MAX_DURATION and each
 	// "within N seconds" assertion. The scenario keeps its reference limits; the
 	// scale lets the same scenario test fairly on a slow single accelerator (a
