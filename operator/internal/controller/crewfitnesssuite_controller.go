@@ -90,7 +90,9 @@ func (r *CrewFitnessSuiteReconciler) judgeHTTPClient() *http.Client {
 	if r.judgeClient != nil {
 		return r.judgeClient
 	}
-	return newJudgeHTTPClient()
+	c := newJudgeHTTPClient()
+	c.Transport = judgeTransport{next: c.Transport, tokens: newJudgeIdentity(r.Client)}
+	return c
 }
 
 // storeFor returns the artifact object store of the suite's crew, or nil when none is configured.
