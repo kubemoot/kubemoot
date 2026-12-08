@@ -23,6 +23,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -54,7 +55,8 @@ import (
 // +kubebuilder:rbac:groups="",resources=resourcequotas,verbs=create
 // +kubebuilder:rbac:groups=networking.k8s.io,resources=networkpolicies,verbs=create
 // +kubebuilder:rbac:groups="",resources=serviceaccounts/token,verbs=create
-// +kubebuilder:rbac:groups=rbac.authorization.k8s.io,resources=clusterroles,verbs=bind,resourceNames=kubemoot-fitness-fixtures;view
+// The bind right on the fixtures role and the read roles is rendered by the chart from one list (fitness.sandboxReadRoles),
+// which also feeds the operator's --fitness-sandbox-read-roles flag, so no kubebuilder marker holds a copy.
 
 const (
 	// crewFitnessSandboxFinalizer holds a CrewFitness whose trial has a sandbox namespace until the
@@ -179,6 +181,10 @@ func (r *CrewFitnessReconciler) advanceSetup(ctx context.Context, cf *kubemootv1
 	}
 	now := time.Now()
 	ready, p, err := r.ensureSandbox(ctx, cf, sandbox, now)
+	var refused *readRoleError
+	if errors.As(err, &refused) {
+		return r.recordSetup(ctx, cf, setupProgress{fail: refused.msg})
+	}
 	if err != nil {
 		return true, ctrl.Result{}, err
 	}
@@ -433,20 +439,47 @@ func (r *CrewFitnessReconciler) ensureFixtureIdentity(ctx context.Context, sandb
 // ensureReadBinding lets the crew read the sandbox: its read ClusterRole, bound in the sandbox only, to
 // the ServiceAccounts its agents and MCP servers run as. A crew that names none has nothing to bind.
 func (r *CrewFitnessReconciler) ensureReadBinding(ctx context.Context, cf *kubemootv1alpha1.CrewFitness, sandbox string) error {
-	subjects, err := r.crewAccounts(ctx, cf.Namespace)
-	if err != nil || len(subjects) == 0 {
-		return err
-	}
 	role := cf.Spec.SandboxReadRole
 	if role == "" {
 		role = defaultSandboxReadRole
+	}
+	if !r.sandboxReadRoleAllowed(role) {
+		return &readRoleError{fmt.Sprintf("spec.sandboxReadRole %q is not a role this operator may bind in a sandbox "+
+			"(allowed: %s; the chart's fitness.sandboxReadRoles adds more)", role, strings.Join(r.allowedReadRoles(), ", "))}
+	}
+	subjects, err := r.crewAccounts(ctx, cf.Namespace)
+	if err != nil || len(subjects) == 0 {
+		return err
 	}
 	binding := &rbacv1.RoleBinding{
 		ObjectMeta: metav1.ObjectMeta{Name: readBindingName, Namespace: sandbox},
 		Subjects:   subjects,
 		RoleRef:    rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: role},
 	}
-	return client.IgnoreAlreadyExists(r.Create(ctx, binding))
+	if err := r.Create(ctx, binding); apierrors.IsForbidden(err) {
+		return &readRoleError{fmt.Sprintf("the operator may not bind ClusterRole %q in the sandbox: %v "+
+			"(is it listed in the chart's fitness.sandboxReadRoles?)", role, err)}
+	} else if client.IgnoreAlreadyExists(err) != nil {
+		return err
+	}
+	return nil
+}
+
+// readRoleError is a read-role refusal the scenario's suite caused, which a retry cannot fix: it fails the
+// setup with the cause in status.setup.message.
+type readRoleError struct{ msg string }
+
+func (e *readRoleError) Error() string { return e.msg }
+
+// allowedReadRoles are the roles spec.sandboxReadRole may name: the chart's list, and always the default.
+func (r *CrewFitnessReconciler) allowedReadRoles() []string {
+	return append([]string{defaultSandboxReadRole}, slices.DeleteFunc(slices.Clone(r.SandboxReadRoles),
+		func(n string) bool { return n == defaultSandboxReadRole })...)
+}
+
+// sandboxReadRoleAllowed says whether the operator may bind the named ClusterRole in a sandbox.
+func (r *CrewFitnessReconciler) sandboxReadRoleAllowed(role string) bool {
+	return slices.Contains(r.allowedReadRoles(), role)
 }
 
 // crewAccounts are the ServiceAccounts the namespace's agents and MCP servers run as, each once.

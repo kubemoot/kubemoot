@@ -582,10 +582,11 @@ func TestSetupCrewReadsTheSandboxThroughABindingToTheNamedRole(t *testing.T) {
 	server := &kubemootv1alpha1.MCPServer{ObjectMeta: metav1.ObjectMeta{Name: "m", Namespace: setupNS},
 		Spec: kubemootv1alpha1.MCPServerSpec{ServiceAccountName: "k8s-mcp"}}
 	plain := &kubemootv1alpha1.MCPServer{ObjectMeta: metav1.ObjectMeta{Name: "n", Namespace: setupNS}}
-	for _, tc := range []struct{ role, want string }{{"", "view"}, {"sandbox-reader", "sandbox-reader"}} {
+	for _, tc := range []struct{ role, want string }{{"", defaultSandboxReadRole}, {testReadRole, testReadRole}} {
 		cf := setupTrialCF(diagnosisScenario)
 		cf.Spec.SandboxReadRole = tc.role
 		r, cli := setupReconciler(t, cf, agent.DeepCopy(), server.DeepCopy(), plain.DeepCopy())
+		r.SandboxReadRoles = []string{defaultSandboxReadRole, testReadRole}
 		gate(t, r, cf)
 		rb := &rbacv1.RoleBinding{}
 		if err := cli.Get(context.Background(), types.NamespacedName{Namespace: sandboxName(cf), Name: readBindingName}, rb); err != nil {
@@ -638,6 +639,51 @@ func TestSetupPodSecurityRefusalIsTheScenariosFault(t *testing.T) {
 }
 
 const (
+	testReadRole            = "sandbox-reader"
 	testAgentAccount        = "agent-sa"
 	testDeploymentsResource = "deployments"
 )
+
+func TestSetupReadRoleOutsideTheChartsListFailsNamingIt(t *testing.T) {
+	agent := &kubemootv1alpha1.Agent{ObjectMeta: metav1.ObjectMeta{Name: "a", Namespace: setupNS},
+		Spec: kubemootv1alpha1.AgentSpec{Deployment: &kubemootv1alpha1.DeploymentConfig{ServiceAccountName: testAgentAccount}}}
+	for _, accounts := range [][]client.Object{{agent}, nil} {
+		cf := setupTrialCF(diagnosisScenario)
+		cf.Spec.SandboxReadRole = "cluster-admin"
+		r, cli := setupReconciler(t, cf, accounts...)
+		r.SandboxReadRoles = []string{defaultSandboxReadRole, testReadRole}
+		gate(t, r, cf)
+		st := cf.Status.Setup
+		if cf.Status.Phase != kubemootv1alpha1.CrewFitnessPhaseError || st == nil || st.Phase != kubemootv1alpha1.CrewFitnessSetupFailed ||
+			!strings.Contains(st.Message, `"cluster-admin"`) || !strings.Contains(st.Message, testReadRole) {
+			t.Fatalf("a role outside the list fails the setup and names it and the allowed roles: %s %+v", cf.Status.Phase, st)
+		}
+		err := cli.Get(context.Background(), types.NamespacedName{Namespace: sandboxName(cf), Name: readBindingName}, &rbacv1.RoleBinding{})
+		if !apierrors.IsNotFound(err) {
+			t.Errorf("no binding to a refused role: %v", err)
+		}
+	}
+}
+
+func TestSetupForbiddenBindFailsNamingTheRole(t *testing.T) {
+	agent := &kubemootv1alpha1.Agent{ObjectMeta: metav1.ObjectMeta{Name: "a", Namespace: setupNS},
+		Spec: kubemootv1alpha1.AgentSpec{Deployment: &kubemootv1alpha1.DeploymentConfig{ServiceAccountName: testAgentAccount}}}
+	cf := setupTrialCF(diagnosisScenario)
+	cf.Spec.SandboxReadRole = testReadRole
+	inner := fake.NewClientBuilder().WithScheme(setupScheme(t)).WithObjects(cf, agent).
+		WithStatusSubresource(&kubemootv1alpha1.CrewFitness{}).Build()
+	cli := interceptor.NewClient(inner, interceptor.Funcs{Create: func(ctx context.Context, c client.WithWatch, obj client.Object, o ...client.CreateOption) error {
+		if rb, ok := obj.(*rbacv1.RoleBinding); ok && rb.Name == readBindingName {
+			return apierrors.NewForbidden(schema.GroupResource{Resource: "rolebindings"}, rb.Name, errors.New("attempting to grant RBAC permissions not currently held"))
+		}
+		return c.Create(ctx, obj, o...)
+	}})
+	r := &CrewFitnessReconciler{Client: cli, Scheme: cli.Scheme(), ConfigCache: NewConfigCache(), FixtureClient: sameClient(cli),
+		SandboxReadRoles: []string{testReadRole}}
+	gate(t, r, cf)
+	st := cf.Status.Setup
+	if cf.Status.Phase != kubemootv1alpha1.CrewFitnessPhaseError || st == nil || st.Phase != kubemootv1alpha1.CrewFitnessSetupFailed ||
+		!strings.Contains(st.Message, testReadRole) || !strings.Contains(st.Message, "fitness.sandboxReadRoles") {
+		t.Errorf("a Forbidden bind fails the setup naming the role and the chart value, never a retry: %s %+v", cf.Status.Phase, st)
+	}
+}

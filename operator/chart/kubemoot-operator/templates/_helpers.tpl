@@ -434,3 +434,12 @@ true
 {{- define "kubemoot-operator.cnpgName" -}}
 {{- (.Values.kubemootConfig.vectorStore.cloudNativePG).name | default "kubemoot-vectors" -}}
 {{- end }}
+
+{{/*
+The ClusterRoles a CrewFitnessSuite may name in spec.sandboxReadRole, as a JSON list: the built-in view and
+fitness.sandboxReadRoles. The single source: the bind right (fitness-fixtures-rbac.yaml) and the operator's
+--fitness-sandbox-read-roles flag both render from it.
+*/}}
+{{- define "kubemoot-operator.fitnessReadRoles" -}}
+{{- concat (list "view") (.Values.fitness.sandboxReadRoles | default list) | uniq | toJson -}}
+{{- end }}

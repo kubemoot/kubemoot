@@ -9,9 +9,13 @@ rules:
 - apiGroups: [""]
   resources: ["configmaps", "pods", "services"]
   verbs: ["create", "get"]
-{{- with .Values.fitness.sandboxReadRoles }}
+---
+# fitness-bind
+rules:
+- apiGroups: ["rbac.authorization.k8s.io"]
   resources: ["clusterroles"]
-{{- end }}
+  verbs: ["bind"]
+  resourceNames: ["kubemoot-fitness-fixtures", "view"]
 YAML
 cat > "${root}/operator/pkg/fitnessscript/setup.go" <<'GO'
 package fitnessscript
@@ -57,6 +61,13 @@ func isSandboxOf(ns *corev1.Namespace, cf *CrewFitness) bool {
 
 func (r *R) createSandbox(ctx context.Context) error {
 	return r.Create(ctx, ns)
+}
+
+func (r *CrewFitnessReconciler) ensureReadBinding(ctx context.Context) error {
+	if !r.sandboxReadRoleAllowed(role) {
+		return errRole
+	}
+	return r.Create(ctx, binding)
 }
 
 func (r *R) releaseSandbox(ctx context.Context) error {

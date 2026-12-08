@@ -287,3 +287,11 @@ func TestSetup_ImageInANestedTemplateMustBePinned(t *testing.T) {
 		t.Errorf("an unpinned image under a CronJob's job template must be refused: %v", ft.SetupErr)
 	}
 }
+
+func TestSetup_ImageKeyInAConfigMapIsText(t *testing.T) {
+	cm := "  STEP a\n    APPLY\n      apiVersion: v1\n      kind: ConfigMap\n      metadata:\n        name: c\n" +
+		"      data:\n        image: busybox:latest\n        spec: |\n          containers:\n            - image: nginx\n"
+	if ft := ParseFitnessTest(scenarioWith(cm)); ft.SetupErr != nil {
+		t.Errorf("an image key in a ConfigMap's data is not a container image: %v", ft.SetupErr)
+	}
+}

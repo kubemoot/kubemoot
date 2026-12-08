@@ -74,6 +74,10 @@ type CrewFitnessReconciler struct {
 	// RESTConfig is the cluster connection a fixture identity's client is built from (its credentials
 	// are replaced by the identity's token).
 	RESTConfig *rest.Config
+	// SandboxReadRoles are the ClusterRoles a suite may name in spec.sandboxReadRole: the operator
+	// chart's single list (the built-in view and fitness.sandboxReadRoles), which also names the roles
+	// the operator may bind. Empty means only the default role.
+	SandboxReadRoles []string
 	// FixtureClient builds the client that acts as the fixture identity from its token. Nil builds
 	// it from RESTConfig; a test sets it.
 	FixtureClient func(ctx context.Context, token string) (client.Client, error)

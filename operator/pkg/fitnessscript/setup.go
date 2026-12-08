@@ -468,7 +468,7 @@ func checkManifest(doc string) (SetupManifest, error) {
 	if err := yaml.Unmarshal([]byte(doc), &body); err != nil {
 		return SetupManifest{}, fmt.Errorf("a manifest that is not valid YAML: %v", err)
 	}
-	if image, found := unpinnedImage(body); found {
+	if image, found := unpinnedImage(h.Kind, body); found {
 		return SetupManifest{}, fmt.Errorf("%s/%s runs image %q, which is not pinned by digest; "+
 			"write name:tag@sha256:<64 hex digits>", h.Kind, h.Metadata.Name, image)
 	}
@@ -478,41 +478,53 @@ func checkManifest(doc string) (SetupManifest, error) {
 // digestPinned matches an image reference that ends in a sha256 digest.
 var digestPinned = regexp.MustCompile(`@sha256:[0-9a-f]{64}$`)
 
-// unpinnedImage finds a container image anywhere in the manifest (a Pod's, a pod template's, a
-// CronJob's job template's) that is not pinned by digest. It reports found, so an empty image counts.
-func unpinnedImage(v any) (string, bool) {
-	switch t := v.(type) {
-	case map[string]any:
-		if img, ok := t["image"].(string); ok && !digestPinned.MatchString(img) {
-			return img, true
-		}
-		return firstUnpinned(sortedValues(t))
-	case []any:
-		return firstUnpinned(t)
-	}
-	return "", false
+// podSpecPath is where each fixture kind keeps its pod spec. A ConfigMap or a Service holds none, so an
+// "image" key in its data is text and never checked.
+var podSpecPath = map[string][]string{
+	"Pod":         {fieldSpec},
+	"Deployment":  templateSpec,
+	"StatefulSet": templateSpec,
+	"DaemonSet":   templateSpec,
+	"Job":         templateSpec,
+	"CronJob":     {fieldSpec, "jobTemplate", fieldSpec, fieldTemplate, fieldSpec},
 }
 
-func firstUnpinned(vs []any) (string, bool) {
-	for _, e := range vs {
-		if img, found := unpinnedImage(e); found {
-			return img, true
+const (
+	fieldSpec     = "spec"
+	fieldTemplate = "template"
+)
+
+var templateSpec = []string{fieldSpec, fieldTemplate, fieldSpec}
+
+// containerLists are the pod spec fields that hold containers.
+var containerLists = []string{"containers", "initContainers", "ephemeralContainers"}
+
+// unpinnedImage finds a container image of the manifest's pod spec that is not pinned by digest. It
+// reports found, so an empty image counts.
+func unpinnedImage(kind string, body map[string]any) (string, bool) {
+	var node any = body
+	for _, key := range podSpecPath[kind] {
+		m, ok := node.(map[string]any)
+		if !ok {
+			return "", false
+		}
+		node = m[key]
+	}
+	spec, ok := node.(map[string]any)
+	if !ok {
+		return "", false
+	}
+	for _, list := range containerLists {
+		cs, _ := spec[list].([]any)
+		for _, c := range cs {
+			if m, ok := c.(map[string]any); ok {
+				if img, _ := m["image"].(string); !digestPinned.MatchString(img) {
+					return img, true
+				}
+			}
 		}
 	}
 	return "", false
-}
-
-func sortedValues(m map[string]any) []any {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	out := make([]any, 0, len(keys))
-	for _, k := range keys {
-		out = append(out, m[k])
-	}
-	return out
 }
 
 func checkHead(h manifestHead) error {
