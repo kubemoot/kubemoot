@@ -30,8 +30,9 @@ check_render() {
   case "${replicas}" in "" | null) arch_fail "the render has no placement service Deployment"; return ;; esac
   [ "${replicas}" -gt 1 ] 2>/dev/null || return 0
   selector="$(yq -N 'select(.kind == "Service" and .metadata.labels."app.kubernetes.io/component" == "placement-service") | .spec.selector."kubemoot.ai/placement-role"' "${file}" 2>/dev/null | head -n 1)"
-  [ -n "${selector}" ] && [ "${selector}" != null ] ||
+  if [ -z "${selector}" ] || [ "${selector}" = null ]; then
     arch_fail "the placement service has ${replicas} replicas and its Service selector has no kubemoot.ai/placement-role label, so it can route to the leader only through readiness, which a standby can never pass"
+  fi
   path="$(yq -N 'select(.kind == "Deployment" and .metadata.labels."app.kubernetes.io/component" == "placement-service") | .spec.template.spec.containers[0].readinessProbe.httpGet.path' "${file}" 2>/dev/null | head -n 1)"
   [ "${path}" = /q/health/ready ] ||
     arch_fail "the placement service readinessProbe path is '${path}', not /q/health/ready, with ${replicas} replicas"
