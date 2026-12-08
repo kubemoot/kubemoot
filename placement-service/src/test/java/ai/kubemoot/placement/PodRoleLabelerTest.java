@@ -4,6 +4,7 @@ import io.fabric8.kubernetes.api.model.Pod;
 import io.fabric8.kubernetes.api.model.PodBuilder;
 import io.fabric8.kubernetes.client.KubernetesClient;
 import io.fabric8.kubernetes.client.server.mock.EnableKubernetesMockClient;
+import io.fabric8.kubernetes.client.server.mock.KubernetesMockServer;
 import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
@@ -26,6 +27,7 @@ class PodRoleLabelerTest {
     private static final String POD = "placement-abc";
 
     KubernetesClient client;
+    KubernetesMockServer server;
 
     private static ServiceSettings settings(String pod, String namespace) {
         return new ServiceSettings(Optional.empty(), "h", Duration.ofSeconds(15), Duration.ofMinutes(10), "algorithm",
@@ -94,6 +96,20 @@ class PodRoleLabelerTest {
         labels = client.pods().inNamespace(NS).withName(POD).get().getMetadata().getLabels();
         assertNull(labels.get(PodRoleLabeler.LABEL));
         assertEquals("placement", labels.get("app"));
+    }
+
+    /** The client reads the Pod, then sends one merge patch: the Role must grant get as well as patch. */
+    @Test
+    void settingTheLabelReadsThePodThenSendsOneMergePatch() throws InterruptedException {
+        client.pods().inNamespace(NS).resource(new PodBuilder().withNewMetadata().withName(POD).withNamespace(NS)
+                .endMetadata().build()).create();
+        PodRoleLabeler.patcherFor(client).label(NS, POD, "leader");
+        assertEquals(3, server.getRequestCount(), "the create, the read and the patch");
+        assertEquals("POST", server.takeRequest().getMethod());
+        assertEquals("GET", server.takeRequest().getMethod());
+        var patch = server.takeRequest();
+        assertEquals("PATCH", patch.getMethod());
+        assertTrue(patch.getHeader("Content-Type").startsWith("application/merge-patch+json"));
     }
 
     @Test
