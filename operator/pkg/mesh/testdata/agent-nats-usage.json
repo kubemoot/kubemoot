@@ -6,11 +6,19 @@
     "LatencyTracker", "NatsBusReader", "NatsCallArtifactStore", "NatsConnectionProvider",
     "NatsCoordinatorEventLog", "NoClusterBus", "OnboardingSubscriber", "OutageAwarePublisher",
     "PerformanceHistory", "ProvenanceCheck", "RequestQueueConsumer", "ReviewCatalog", "ReviewWorking",
-    "RtfmSubscriber", "StoredResults", "SubscribeRetry", "ThreadCatalog", "WakeUpSignalService"
+    "RtfmSubscriber", "StoredResults", "SubscribeRetry", "ThreadCatalog", "WakeUpSignalService",
+    "CredsReload", "DemandBoard", "KvKeys", "KvLeaseStore", "KvTicketStore", "LeaseStore", "NatsCapacityWatch",
+    "NatsConnectionSettings", "NatsLink", "NatsModelLifecycle", "PlacementBeans", "ServerSelector", "TicketManager"
   ],
-  "subjectFamilies": [
+  "callSitesNote": "The last row is placement-core, which the runtime includes. Of it only NatsModelLifecycle (the model wake request, through the runtime's own connection) and KvLeaseStore (the coordinator's leases) reach NATS from an agent; the rest are built over NoClusterBus, a link with no connection, so the cluster buckets are never opened.",
+  "subjectLiterals": [
     "kubemoot.artifacts.", "kubemoot.chat.", "kubemoot.coordinator.", "kubemoot.discuss.",
-    "kubemoot.lifecycle.", "kubemoot.operator.onboarding.", "kubemoot.request."
+    "kubemoot.lifecycle.", "kubemoot.operator.onboarding.", "kubemoot.operator.onboarding.progress",
+    "kubemoot.request.", "kubemoot.server.model."
+  ],
+  "notSubjectLiterals": [
+    "kubemoot.agent", "kubemoot.coordinator.lease", "kubemoot.discuss.crew-resumes-path",
+    "kubemoot.eval.default-seconds", "kubemoot.eval.window-size", "kubemoot.trace.content", "kubemoot.trigger"
   ],
   "agent": {
     "publish": [
@@ -55,7 +63,12 @@
   "grantedByExplicitSubjects": ["kubemoot_agent_state", "KUBEMOOT_REQUEST"],
   "namedOnly": {
     "_comment": "Named by a constant, never opened: no NATS call reads or writes them from the agent.",
-    "buckets": { "kubemoot_model_quality": "ModelQualityEvidence reads no bucket in an agent (an empty source); the fitness runner writes it." }
+    "buckets": {
+      "kubemoot_model_quality": "ModelQualityEvidence reads no bucket in an agent (an empty source); the fitness runner writes it.",
+      "kubemoot_server_tickets": "placement-core; built over NoClusterBus in an agent, so never opened.",
+      "kubemoot_model_demand": "placement-core; built over NoClusterBus in an agent, so never opened.",
+      "kubemoot_server_state": "placement-core; built over NoClusterBus in an agent, so never opened."
+    }
   },
   "knownUngranted": {
     "_comment": "Used by the runtime and deliberately not granted: the design is unsettled.",

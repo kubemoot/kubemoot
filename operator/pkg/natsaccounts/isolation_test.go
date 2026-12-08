@@ -299,11 +299,8 @@ func TestNamespacesAreSeparate(t *testing.T) {
 	}
 }
 
-// onboardingDeployed is the subject every agent's runtime subscribes to as a plain subscription.
-const onboardingDeployed = "kubemoot.operator.onboarding.deployed"
-
 // TestForgedDeliveryIsDropped runs the forgery the spike found: a consumer created on the agent's own
-// stream, whose delivery subject is one another crew listens on. The server checks the delivery
+// stream, whose delivery subject is one another agent listens on (the shared deployed-events subject, and bravo's own consumer delivery subject). The server checks the delivery
 // subject only for cycles, so it accepts the consumer and delivers; the receivers' provenance checks
 // drop what arrives, both a plain subscription and the push subscription of the other crew's own consumer.
 func TestForgedDeliveryIsDropped(t *testing.T) {
@@ -315,11 +312,11 @@ func TestForgedDeliveryIsDropped(t *testing.T) {
 	if _, err := j.Publish(alpha.DiscussSubject("broadcast", "t9"), []byte("alpha content")); err != nil {
 		t.Fatal(err)
 	}
-	for i, target := range []string{onboardingDeployed, bravo.AgentDeliverSubject()} {
+	for i, target := range []string{mesh.OnboardingDeployed, bravo.AgentDeliverSubject()} {
 		_, err := j.AddConsumer(alpha.DiscussStream(), &nats.ConsumerConfig{Durable: fmt.Sprintf("forger%d", i),
 			FilterSubject: ">", DeliverSubject: target, DeliverPolicy: nats.DeliverAllPolicy, AckPolicy: nats.AckNonePolicy})
 		if err != nil {
-			t.Fatalf("the server refuses a consumer aimed at another crew's subject, which closes the path: %v", err)
+			t.Fatalf("the server refuses a consumer aimed at a subject another agent listens on, which closes the path: %v", err)
 		}
 	}
 	forgedCore, forgedBound := receive(core), receive(bound)
@@ -338,12 +335,14 @@ func TestForgedDeliveryIsDropped(t *testing.T) {
 }
 
 // victimSubscriptions gives bravo's agent the two subscriptions the forgery can reach: a plain one on the
-// operator's deployed events (a subject no stream captures, which every agent subscribes to as a core subscription), and the push subscription of its own durable consumer.
+// operator's deployed events and the push subscription of its own durable consumer. The deployed subject is
+// shared by every agent of the account, not bravo's alone, and no stream captures it: the forgery aims at it
+// because it is a plain subscription an agent holds, so the receiver's ack-reply check is what stops it.
 func victimSubscriptions(t *testing.T, w *world, bravo mesh.Identity) (core, bound chan *nats.Msg) {
 	t.Helper()
 	victim := w.connect(t, "team-a/bravo/agent", bravo.InboxPrefix(mesh.ComponentAgent))
 	core, bound = make(chan *nats.Msg, 4), make(chan *nats.Msg, 4)
-	if _, err := victim.Subscribe(onboardingDeployed, func(m *nats.Msg) { core <- m }); err != nil {
+	if _, err := victim.Subscribe(mesh.OnboardingDeployed, func(m *nats.Msg) { core <- m }); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := js(t, victim).Subscribe(bravo.DiscussWildcard(), func(m *nats.Msg) { bound <- m },

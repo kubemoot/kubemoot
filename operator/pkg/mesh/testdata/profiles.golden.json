@@ -144,7 +144,7 @@
     "publish": [
       "kubemoot.discuss.team.alpha.\u003e",
       "kubemoot.lifecycle.team.alpha.*.scout",
-      "kubemoot.server.model.\u003e",
+      "kubemoot.server.model.*",
       "kubemoot.artifacts.team.alpha.*",
       "$KV.kubemoot_agent_state_alpha.team.scout",
       "$JS.API.STREAM.INFO.KV_kubemoot_agent_state_alpha",
