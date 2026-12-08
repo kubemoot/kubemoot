@@ -46,14 +46,27 @@ c='.spec.template.spec.containers[0]'
 [ "$(pick Deployment "$c.env[] | select(.name == \"POD_NAME\") | .valueFrom.fieldRef.fieldPath" "$out")" = metadata.name ] || fail "POD_NAME is not the pod name"
 [ "$(pick Deployment "$c.env[] | select(.name == \"POD_NAMESPACE\") | .valueFrom.fieldRef.fieldPath" "$out")" = metadata.namespace ] || fail "POD_NAMESPACE"
 [ "$(pick Deployment "$c.readinessProbe.httpGet.path" "$out")" != /q/health/group/placement-role ] || fail "readiness reads the role group"
-# The Role is namespaced, grants patch on pods and nothing else, and is bound to the service's ServiceAccount.
+# The Role is namespaced, grants list and patch on pods and nothing else, and is bound to the service's ServiceAccount.
 [ "$(pick Role '.rules | length' "$out")" = 1 ] || fail "the Role has more than one rule"
-[ "$(pick Role '.rules[0].verbs | join(",")' "$out")" = patch ] || fail "the Role grants more than patch"
+[ "$(pick Role '.rules[0].verbs | join(",")' "$out")" = "list,patch" ] || fail "the Role grants more than list and patch"
 [ "$(pick Role '.rules[0].resources | join(",")' "$out")" = pods ] || fail "the Role covers more than pods"
 [ "$(pick Role .rules[0].apiGroups[0] "$out")" = "" ] || fail "the Role is not on the core API group"
 [ "$(pick Role .metadata.namespace "$out")" = kubemoot ] || fail "the Role is not in the release namespace"
 [ "$(pick RoleBinding .subjects[0].name "$out")" = "$name" ] || fail "the RoleBinding does not bind the service's ServiceAccount"
 [ "$(pick RoleBinding .roleRef.kind "$out")" = Role ] || fail "the binding is not to a Role"
+# Where the cluster has ValidatingAdmissionPolicy, admission narrows the Role: only the placement service's ServiceAccount
+# is matched, only placement service Pods may be updated, and only the role label may change. Without the API the chart renders without it.
+[ -z "$(yq -N 'select(.kind == "ValidatingAdmissionPolicy") | .kind' <<<"$out")" ] || fail "the policy rendered without the API on the cluster"
+vapout="$(render --api-versions admissionregistration.k8s.io/v1/ValidatingAdmissionPolicy)"
+vp() { yq -N "select(.kind == \"ValidatingAdmissionPolicy\" and .metadata.name == \"$name-role-label\") | $1" <<<"$vapout"; }
+[ "$(vp .spec.matchConditions[0].expression)" = "request.userInfo.username == \"system:serviceaccount:kubemoot:$name\"" ] || fail "the policy does not match only the placement service's ServiceAccount"
+[ "$(vp '.spec.matchConstraints.resourceRules[0].operations | join(",")')" = UPDATE ] || fail "the policy does not match Pod updates only"
+[ "$(vp '.spec.validations | length')" = 4 ] || fail "the policy does not hold its four checks"
+for needle in "app.kubernetes.io/component'] == 'placement-service'" "kubemoot.ai/placement-role" "== 'leader'" "object.spec == oldObject.spec"; do
+  grep -qF -- "$needle" <<<"$(vp '.spec.validations[].expression')" || fail "the policy lacks a check on: $needle"
+done
+[ "$(yq -N 'select(.kind == "ValidatingAdmissionPolicyBinding") | .spec.policyName' <<<"$vapout")" = "$name-role-label" ] || fail "the binding names the wrong policy"
+[ "$(yq -N 'select(.kind == "ValidatingAdmissionPolicyBinding") | .spec.validationActions[0]' <<<"$vapout")" = Deny ] || fail "the binding does not deny"
 [ -z "$(yq -N "select((.kind == \"ClusterRole\" or .kind == \"ClusterRoleBinding\") and .metadata.name == \"$name\") | .kind" <<<"$out")" ] \
   || fail "cluster-wide RBAC rendered for the placement service"
 [ "$(yq -N 'select(.kind == "KubemootConfig") | .spec.defaults.scheduler.placementService.enabled' <<<"$out")" = true ] || fail "agents are not pointed at the placement service"

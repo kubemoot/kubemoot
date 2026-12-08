@@ -169,7 +169,10 @@ in the agent's contract.
 The service runs two replicas by default. Replicas elect a leader through NATS and both are Ready:
 the leader labels its own Pod `kubemoot.ai/placement-role=leader` and the Service routes only to the
 labelled Pod, so the second replica is a standby that takes over within the lease. To label its Pod the
-service holds a namespaced Role that grants `patch` on `pods`, nothing else. The pair means a
+service holds a namespaced Role that grants `list` and `patch` on `pods`, nothing else. On a cluster that
+serves `ValidatingAdmissionPolicy` (Kubernetes 1.30 and later) the chart adds a policy and binding that
+let the service change only the role label of placement service Pods; on an older cluster the chart renders
+without them and the Role alone applies. The pair means a
 node drain or a rollout (the PodDisruptionBudget lets one pod go) never takes placement down.
 A single replica places too, but placement stops while its pod is replaced; the quickstart runs
 one on a laptop:

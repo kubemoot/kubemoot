@@ -472,6 +472,28 @@ class LeadershipTest {
     }
 
     @Test
+    void aCleanShutdownWaitsForTheRoleToGoBeforeTheLeaseIsHandedOver() {
+        var order = new ArrayList<String>();
+        var a = new Leadership(ServiceSettings.forTest("a", LEASE, Duration.ofMinutes(10)),
+                bucket::storeFor, nanos::get, new Leadership.RoleMarker() {
+                    @Override
+                    public void mark(boolean leader) {
+                        // asynchronous in production; shutdown must not rely on it
+                    }
+
+                    @Override
+                    public void markAndWait(boolean leader, Duration max) {
+                        order.add("role:" + leader + ":holder=" + bucket.holder());
+                    }
+                });
+        a.register(new Recorder());
+        a.tick();
+        a.shutdown();
+        assertEquals(List.of("role:false:holder=a"), order, "the role goes while the lease is still held");
+        assertEquals(null, bucket.holder());
+    }
+
+    @Test
     void aMarkerThatFailsNeverStopsTheLeadershipSteps() {
         var a = new Leadership(ServiceSettings.forTest("a", LEASE, Duration.ofMinutes(10)),
                 bucket::storeFor, nanos::get, leader -> {

@@ -11,11 +11,14 @@ Rollout: maxUnavailable 1 lets a rolling update remove the old leader before the
 Ready, and the standby takes the lease. The PodDisruptionBudget also allows one pod to go, so
 a node drain never blocks.
 
-API access: the service patches only its own Pod's label. The Role is in the release
-namespace and grants the single verb patch on pods. It cannot name the Pod (a Deployment's
-pod names are generated), so any pod of the namespace is patchable by these replicas; the
-service only ever patches the Pod named by POD_NAME. Everything else (leadership, state) lives
-in NATS, and the pod gets an API token only for that one call.
+API access: the service patches the role label of placement service Pods, its own and a stale
+one a demoted leader could not remove, and lists the Pods that carry it. The Role is in the
+release namespace and grants list and patch on pods. It cannot name the Pods (a Deployment's pod
+names are generated), so the ValidatingAdmissionPolicy below narrows it where the cluster has
+that API: the service's ServiceAccount may update only Pods labelled
+app.kubernetes.io/component=placement-service, and change only the kubemoot.ai/placement-role
+label (set to leader or removed). Everything else (leadership, state) lives in NATS, and the pod
+gets an API token only for these calls.
 
 The service is part of every install: there is no value that turns it off, because an install
 without it places no model call (see docs/architecture/scheduler.md).
@@ -33,7 +36,7 @@ metadata:
     app.kubernetes.io/component: placement-service
 automountServiceAccountToken: true
 ---
-# The leader labels its own Pod, so the Service routes to it. Namespaced, one verb.
+# The leader labels its own Pod, so the Service routes to it. Namespaced.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
@@ -45,7 +48,8 @@ metadata:
 rules:
   - apiGroups: [""]
     resources: ["pods"]
-    verbs: ["patch"]
+    # patch sets and removes the role label; list finds a stale leader label on another Pod to remove it.
+    verbs: ["list", "patch"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
@@ -63,6 +67,60 @@ subjects:
   - kind: ServiceAccount
     name: {{ $name }}
     namespace: {{ .Release.Namespace }}
+{{- if .Capabilities.APIVersions.Has "admissionregistration.k8s.io/v1/ValidatingAdmissionPolicy" }}
+---
+# The Role cannot name generated Pod names, so admission narrows it: the placement service's
+# ServiceAccount may update only placement service Pods and change only the role label.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: {{ $name }}-role-label
+  labels:
+    {{- include "kubemoot-operator.labels" . | nindent 4 }}
+    app.kubernetes.io/component: placement-service
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["UPDATE"]
+        resources: ["pods"]
+  matchConditions:
+    - name: placement-service-account
+      expression: 'request.userInfo.username == "system:serviceaccount:{{ .Release.Namespace }}:{{ $name }}"'
+  validations:
+    - expression: >-
+        has(oldObject.metadata.labels) &&
+        'app.kubernetes.io/component' in oldObject.metadata.labels &&
+        oldObject.metadata.labels['app.kubernetes.io/component'] == 'placement-service'
+      message: the placement service may update only placement service Pods
+    - expression: >-
+        has(object.metadata.labels) &&
+        object.metadata.labels.all(k, k == 'kubemoot.ai/placement-role' || (k in oldObject.metadata.labels && oldObject.metadata.labels[k] == object.metadata.labels[k])) &&
+        oldObject.metadata.labels.all(k, k == 'kubemoot.ai/placement-role' || k in object.metadata.labels)
+      message: the placement service may change only the kubemoot.ai/placement-role label
+    - expression: >-
+        !('kubemoot.ai/placement-role' in object.metadata.labels) ||
+        object.metadata.labels['kubemoot.ai/placement-role'] == 'leader'
+      message: the kubemoot.ai/placement-role label may be set only to leader, or removed
+    - expression: >-
+        object.spec == oldObject.spec &&
+        has(object.metadata.annotations) == has(oldObject.metadata.annotations) &&
+        (!has(object.metadata.annotations) || object.metadata.annotations == oldObject.metadata.annotations)
+      message: the placement service may not change a Pod's spec or annotations
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: {{ $name }}-role-label
+  labels:
+    {{- include "kubemoot-operator.labels" . | nindent 4 }}
+    app.kubernetes.io/component: placement-service
+spec:
+  policyName: {{ $name }}-role-label
+  validationActions: ["Deny"]
+{{- end }}
 ---
 apiVersion: apps/v1
 kind: Deployment

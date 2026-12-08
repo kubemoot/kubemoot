@@ -19,6 +19,8 @@ package controller
 import (
 	"context"
 	"fmt"
+	"sort"
+	"strings"
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -47,6 +49,10 @@ const (
 	// reasonPlacementServiceReady is True: a Ready placement service Pod carries the leader label,
 	// so it is the one the Service routes to and it answers /placement/v1.
 	reasonPlacementServiceReady = "PlacementServiceReady"
+	// reasonPlacementServiceStaleLeaderLabel is True: more than one Ready Pod carries the leader label, so
+	// the Service has more than one endpoint and some calls get 503 not_leader until the demoted Pod's
+	// label is removed (the new leader removes it itself). The message names the Pods.
+	reasonPlacementServiceStaleLeaderLabel = "PlacementServiceStaleLeaderLabel"
 	// reasonPlacementServiceMissing is False: the install has no placement service Deployment.
 	reasonPlacementServiceMissing = "PlacementServiceMissing"
 	// reasonPlacementServiceNotReady is False: the Deployment exists and no replica is Ready.
@@ -74,7 +80,12 @@ func schedulerCondition(deployments []appsv1.Deployment, pods []corev1.Pod, now 
 			desired += *r
 		}
 	}
-	if readyLeaders(pods) > 0 {
+	if names := readyLeaderNames(pods); len(names) > 1 {
+		c.Status, c.Reason = metav1.ConditionTrue, reasonPlacementServiceStaleLeaderLabel
+		c.Message = fmt.Sprintf("The placement service places model calls, but %d Ready Pods carry the leader label (%s): only one holds the lease, so some calls are answered 503 not_leader until the stale label is removed", len(names), strings.Join(names, ", "))
+		return c
+	}
+	if len(readyLeaderNames(pods)) == 1 {
 		c.Status, c.Reason = metav1.ConditionTrue, reasonPlacementServiceReady
 		c.Message = "The placement service has a Ready leader and places model calls"
 		return c
@@ -84,15 +95,16 @@ func schedulerCondition(deployments []appsv1.Deployment, pods []corev1.Pod, now 
 	return c
 }
 
-// readyLeaders counts the Ready Pods that carry the leader label.
-func readyLeaders(pods []corev1.Pod) int {
-	n := 0
+// readyLeaderNames lists, sorted, the Ready Pods that carry the leader label.
+func readyLeaderNames(pods []corev1.Pod) []string {
+	var names []string
 	for i := range pods {
 		if pods[i].Labels[labelPlacementRole] == placementRoleLeader && podReady(&pods[i]) {
-			n++
+			names = append(names, pods[i].Name)
 		}
 	}
-	return n
+	sort.Strings(names)
+	return names
 }
 
 // podReady reports whether the Pod's Ready condition is True and it is not being deleted.
