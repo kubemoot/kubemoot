@@ -4,6 +4,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -138,5 +139,66 @@ func TestRecoveryOptionsReconnectForeverAndSurviveRefusals(t *testing.T) {
 	}
 	if o.MaxReconnect != -1 || !o.IgnoreAuthErrorAbort || o.ReconnectWait != natsconn.ReconnectWait {
 		t.Fatalf("max reconnects %d, ignore auth abort %v, wait %v", o.MaxReconnect, o.IgnoreAuthErrorAbort, o.ReconnectWait)
+	}
+}
+
+// watched is one connection that follows a creds file: how often it reconnected, and when its watch ended.
+type watched struct {
+	conn       *nats.Conn
+	done       <-chan struct{}
+	reconnects atomic.Int32
+}
+
+func dialWatched(t *testing.T, cfg natsconn.Config, closed *atomic.Int32) *watched {
+	t.Helper()
+	w := &watched{}
+	conn, done, err := natsconn.ConnectWithWatch(cfg, nats.ReconnectWait(100*time.Millisecond),
+		nats.ReconnectHandler(func(*nats.Conn) { w.reconnects.Add(1) }),
+		nats.ClosedHandler(func(*nats.Conn) { closed.Add(1) }))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(conn.Close)
+	w.conn, w.done = conn, done
+	return w
+}
+
+// Each connection follows the credential file on its own: two connections that read the same file are both
+// reconnected when it changes, each watch ends when its connection closes, and a component's own closed
+// handler still runs.
+func TestEachConnectionIsReconnectedOnAChangedCredsFileAndItsWatchEndsOnClose(t *testing.T) {
+	srv := natstest.Start(t)
+	seed, err := natsaccounts.NewAccountSeed()
+	if err != nil {
+		t.Fatal(err)
+	}
+	acc, err := srv.Authority.Account(seed, natsaccounts.AccountSpec{Name: "team"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv.Push(t, acc)
+	path := filepath.Join(t.TempDir(), "door.creds")
+	writeCreds(t, path, mint(t, acc, "door"))
+
+	var closed atomic.Int32
+	cfg := natsconn.Config{URL: srv.URL, CredsFile: path}
+	both := []*watched{dialWatched(t, cfg, &closed), dialWatched(t, cfg, &closed)}
+
+	writeCreds(t, path, mint(t, acc, "door-reissued"))
+	for _, w := range both {
+		eventually(t, "connection to reconnect with the reissued credential", func() bool {
+			return w.reconnects.Load() >= 1 && w.conn.IsConnected()
+		})
+	}
+	for _, w := range both {
+		w.conn.Close()
+		select {
+		case <-w.done:
+		case <-time.After(5 * time.Second):
+			t.Fatal("the watch of a connection did not end when it closed")
+		}
+	}
+	if closed.Load() != 2 {
+		t.Fatalf("the component's closed handler ran %d times, want 2", closed.Load())
 	}
 }

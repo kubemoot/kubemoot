@@ -327,22 +327,18 @@ func (a *App) holdSubscription(ctx context.Context, run *bus.Runner) {
 // the sidecar's own credential and sets the environment; the harness never sees either.
 func busOptions(url string) ([]nats.Option, error) { return natsconn.ForURL(url).Options() }
 
-// connect keeps trying until NATS answers; the connection state feeds readiness.
+// connect keeps trying until NATS answers; the connection state feeds readiness. natsconn.Connect
+// reconnects forever and re-reads the creds file on every attempt: a credential the operator re-mints is
+// picked up, a changed file reconnects the open connection, and a refusal never closes it.
 func (a *App) connect(ctx context.Context) (*nats.Conn, error) {
-	creds, err := busOptions(a.c.Bus.NATSURL)
-	if err != nil {
+	if _, err := busOptions(a.c.Bus.NATSURL); err != nil {
 		return nil, err
 	}
-	// Reconnect forever and re-read the creds file on every attempt (natsconn.RecoveryOptions): a
-	// credential the operator re-mints is picked up, and a refusal never closes the connection.
-	opts := append(append(creds, natsconn.RecoveryOptions()...), nats.Name("kubemoot-sidecar-"+a.c.Identity.Agent),
-		nats.DisconnectErrHandler(func(*nats.Conn, error) { a.natsUp.Store(false) }),
-		nats.ReconnectHandler(func(*nats.Conn) { a.natsUp.Store(true) }))
 	for {
-		conn, err := nats.Connect(a.c.Bus.NATSURL, opts...)
+		conn, err := natsconn.ForURL(a.c.Bus.NATSURL).Connect(nats.Name("kubemoot-sidecar-"+a.c.Identity.Agent),
+			nats.DisconnectErrHandler(func(*nats.Conn, error) { a.natsUp.Store(false) }),
+			nats.ReconnectHandler(func(*nats.Conn) { a.natsUp.Store(true) }))
 		if err == nil {
-			// A credential reissued with new grants is not seen by an open connection: reconnect on a changed file.
-			natsconn.ForURL(a.c.Bus.NATSURL).WatchCreds(conn)
 			a.natsUp.Store(true)
 			return conn, nil
 		}

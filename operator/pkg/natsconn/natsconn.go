@@ -117,24 +117,30 @@ func RecoveryOptions() []nats.Option {
 // certificate and the creds file now, so a missing or unreadable file fails at startup with
 // the variable that names it instead of as a bare handshake error later.
 func (c Config) Options() ([]nats.Option, error) {
+	opts, _, err := c.options()
+	return opts, err
+}
+
+// options is Options and the credsReload of the creds file (nil without one), for Connect to watch.
+func (c Config) options() ([]nats.Option, *credsReload, error) {
 	if err := c.Validate(); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	var opts []nats.Option
 	if c.CAFile != "" {
 		if err := checkCA(c.CAFile); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		opts = append(opts, nats.RootCAs(c.CAFile))
 	}
 	if c.ClientCertFile != "" {
 		for _, f := range [][2]string{{EnvClientCertFile, c.ClientCertFile}, {EnvClientKeyFile, c.ClientKeyFile}} {
 			if err := checkReadable(f[0], f[1]); err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 		}
 		if _, err := tls.LoadX509KeyPair(c.ClientCertFile, c.ClientKeyFile); err != nil {
-			return nil, fmt.Errorf("%s and %s: %w", EnvClientCertFile, EnvClientKeyFile, err)
+			return nil, nil, fmt.Errorf("%s and %s: %w", EnvClientCertFile, EnvClientKeyFile, err)
 		}
 		opts = append(opts, nats.ClientCert(c.ClientCertFile, c.ClientKeyFile))
 	}
@@ -144,22 +150,24 @@ func (c Config) Options() ([]nats.Option, error) {
 	return c.authOptions(opts)
 }
 
-func (c Config) authOptions(opts []nats.Option) ([]nats.Option, error) {
+func (c Config) authOptions(opts []nats.Option) ([]nats.Option, *credsReload, error) {
+	var reload *credsReload
 	switch {
 	case c.CredsFile != "":
 		if err := checkReadable(EnvCredsFile, c.CredsFile); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		// The handler reads the file on every connect and reconnect, never once at start: a credential
 		// the operator re-mints (a revoked user, a rotation) is picked up by the next attempt, and the
-		// option records which content a connection follows so WatchCreds can reconnect on a new one.
-		opts = append(opts, reloadFor(c.CredsFile).option(nats.UserCredentials(c.CredsFile)))
+		// option records which content this connection follows so Connect can reconnect it on a new one.
+		reload = &credsReload{path: c.CredsFile}
+		opts = append(opts, reload.option(nats.UserCredentials(c.CredsFile)))
 	case c.User != "":
 		opts = append(opts, nats.UserInfo(c.User, c.Password))
 	case c.Token != "":
 		opts = append(opts, nats.Token(c.Token))
 	}
-	return opts, nil
+	return opts, reload, nil
 }
 
 func checkReadable(env, path string) error {
@@ -188,7 +196,7 @@ func checkCA(path string) error {
 // handlers). A failure names the URL and the settings in play, so a missing CA or credential
 // reads as that and not as a bare handshake error.
 func (c Config) Connect(extra ...nats.Option) (*nats.Conn, error) {
-	opts, err := c.Options()
+	opts, reload, err := c.options()
 	if err != nil {
 		return nil, err
 	}
@@ -198,7 +206,9 @@ func (c Config) Connect(extra ...nats.Option) (*nats.Conn, error) {
 	if err != nil {
 		return nil, c.explain(err)
 	}
-	c.WatchCreds(conn)
+	if reload != nil {
+		reload.watch(conn) // a credential reissued with new grants reconnects the open connection
+	}
 	return conn, nil
 }
 

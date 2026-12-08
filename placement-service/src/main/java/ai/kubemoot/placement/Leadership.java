@@ -74,6 +74,11 @@ public class Leadership {
         default void markAndWait(boolean leader, Duration max) {
             mark(leader);
         }
+
+        /** Gives the marker the lease check, so a write that follows leadership can be dropped once it is lost. */
+        default void bindLease(java.util.function.BooleanSupplier leading) {
+            // a marker that does not act on other Pods has no use for it
+        }
     }
 
     /** Opens the lease store, or fails when NATS is not reachable. */
@@ -108,6 +113,7 @@ public class Leadership {
 
     Leadership(ServiceSettings settings, StoreSource storeSource, LongSupplier nanoClock, RoleMarker roleMarker) {
         this.roleMarker = roleMarker;
+        roleMarker.bindLease(this::isLeader);
         this.settings = settings;
         this.storeSource = storeSource;
         this.nanoClock = nanoClock;

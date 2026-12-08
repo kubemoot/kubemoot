@@ -24,17 +24,10 @@ type credsReload struct {
 	path string
 	mu   sync.Mutex
 	used string // the hash taken before the last read; empty until the first read
-	once sync.Once
 }
 
-// reloads holds one credsReload per creds file, so Options (which records) and Watch (which reacts)
-// share the state however a component dials.
-var reloads sync.Map
-
-func reloadFor(path string) *credsReload {
-	r, _ := reloads.LoadOrStore(path, &credsReload{path: path})
-	return r.(*credsReload)
-}
+// One credsReload belongs to one connection: Connect makes a new one with the options of each dial, so
+// two connections that read the same file each follow, and are reconnected on, their own content.
 
 // option wraps inner (nats.UserCredentials of the file) so each read of the file is preceded by
 // recording its hash.
@@ -79,38 +72,62 @@ func (r *credsReload) reloadIfChanged(reconnect func()) bool {
 	return true
 }
 
-// watch starts, once per file, a watch on the file's directory that reconnects conn on a changed file.
-// It stops at the first directory event after the connection is closed.
-func (r *credsReload) watch(conn *nats.Conn) {
-	r.once.Do(func() {
-		reconnect := func() {
-			if err := conn.ForceReconnect(); err != nil {
-				slog.Warn("Reconnecting with the new NATS credential failed", "error", err)
-			}
-		}
-		if err := watchDir(r, reconnect, conn.IsClosed); err != nil {
-			slog.Warn("Not watching the NATS credential file for a new credential", "error", err)
+// watch watches the file's directory for conn and reconnects it when the file changed. The watch ends
+// when the connection closes: the component's own closed handler is kept and called after. The returned
+// channel closes when the watch has ended.
+func (r *credsReload) watch(conn *nats.Conn) <-chan struct{} {
+	stop := make(chan struct{})
+	var once sync.Once
+	end := func() { once.Do(func() { close(stop) }) }
+	prev := conn.Opts.ClosedCB
+	conn.SetClosedHandler(func(c *nats.Conn) {
+		end()
+		if prev != nil {
+			prev(c)
 		}
 	})
+	if conn.IsClosed() { // closed before the handler was set
+		end()
+	}
+	reconnect := func() {
+		if err := conn.ForceReconnect(); err != nil {
+			slog.Warn("Reconnecting with the new NATS credential failed", "error", err)
+		}
+	}
+	done, err := watchDir(r, reconnect, stop)
+	if err != nil {
+		slog.Warn("Not watching the NATS credential file for a new credential", "error", err)
+		closed := make(chan struct{})
+		close(closed)
+		return closed
+	}
+	return done
 }
 
 // watchDir watches the directory of r's file and calls reconnect on each directory event that finds the
-// file changed. stopped, when given, ends the watch at the first event after it reports true.
-func watchDir(r *credsReload, reconnect func(), stopped ...func() bool) error {
+// file changed, until stop closes; the returned channel closes when the watch has ended. Once the watch
+// is registered it checks the file once more, so a credential reissued between the read and the
+// registration is not missed.
+func watchDir(r *credsReload, reconnect func(), stop <-chan struct{}) (<-chan struct{}, error) {
 	w, err := fsnotify.NewWatcher()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if err := w.Add(filepath.Dir(r.path)); err != nil {
 		_ = w.Close()
-		return err
+		return nil, err
 	}
+	r.reloadIfChanged(reconnect)
+	done := make(chan struct{})
 	go func() {
+		defer close(done)
 		defer func() { _ = w.Close() }()
 		for {
 			select {
+			case <-stop:
+				return
 			case _, ok := <-w.Events:
-				if !ok || (len(stopped) > 0 && stopped[0]()) {
+				if !ok {
 					return
 				}
 				r.reloadIfChanged(reconnect)
@@ -122,7 +139,7 @@ func watchDir(r *credsReload, reconnect func(), stopped ...func() bool) error {
 			}
 		}
 	}()
-	return nil
+	return done, nil
 }
 
 // hashFile is a hash of the file's content, or empty when it cannot be read (a swap in progress; the
@@ -134,13 +151,4 @@ func hashFile(path string) string {
 	}
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:])
-}
-
-// WatchCreds makes conn reconnect when the credential file of c changes content, for a component that
-// dials with Options and RecoveryOptions itself; Connect does it already. A Config with no creds file
-// does nothing.
-func (c Config) WatchCreds(conn *nats.Conn) {
-	if c.CredsFile != "" && conn != nil {
-		reloadFor(c.CredsFile).watch(conn)
-	}
 }

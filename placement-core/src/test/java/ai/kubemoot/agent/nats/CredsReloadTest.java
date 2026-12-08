@@ -139,4 +139,53 @@ class CredsReloadTest {
         reload.close();
         verify(conn, times(0)).forceReconnect();
     }
+
+    /** A credential reissued after the connection read the file and before the watch was registered raises no event. */
+    @Test
+    void aChangeBetweenTheReadAndTheWatchIsCaughtAtRegistration() throws Exception {
+        Path f = creds("v1");
+        var reload = new CredsReload(f);
+        try {
+            reload.wrap(reader(new AtomicInteger())).getJWT();
+            Files.writeString(f, "v2 reissued before the watch");
+            Connection conn = mock(Connection.class);
+            reload.connectionEvent(conn, ConnectionListener.Events.CONNECTED);
+            verify(conn, timeout(TimeUnit.SECONDS.toMillis(5)).atLeastOnce()).forceReconnect();
+        } finally {
+            reload.close();
+        }
+    }
+
+    /** The watch, its WatchService and its thread end with the connection, and a later connection starts them again. */
+    @Test
+    void theWatchEndsWhenTheConnectionClosesAndStartsAgainWithTheNextConnection() throws Exception {
+        Path f = creds("v1");
+        var reload = new CredsReload(f);
+        try {
+            reload.wrap(reader(new AtomicInteger())).getJWT();
+            Connection first = mock(Connection.class);
+            reload.connectionEvent(first, ConnectionListener.Events.CONNECTED);
+            assertTrue(reload.watching());
+            assertTrue(watchThreads() >= 1);
+
+            reload.connectionEvent(first, ConnectionListener.Events.CLOSED);
+            assertFalse(reload.watching());
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+            while (watchThreads() > 0 && System.nanoTime() < deadline) {
+                Thread.sleep(20);
+            }
+            assertEquals(0, watchThreads(), "the watch thread ended");
+
+            Connection second = mock(Connection.class);
+            reload.connectionEvent(second, ConnectionListener.Events.CONNECTED);
+            assertTrue(reload.watching());
+        } finally {
+            reload.close();
+        }
+    }
+
+    private static long watchThreads() {
+        return Thread.getAllStackTraces().keySet().stream()
+                .filter(t -> t.getName().equals("nats-creds-watch") && t.isAlive()).count();
+    }
 }
