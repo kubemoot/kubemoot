@@ -107,7 +107,9 @@ spec:
 
 The kind quickstart's `hello` crew sets exactly this, because a kind cluster's kubeconfig has no bearer token for `kmctl` to present. For a crew more than one person uses, sign people in instead: the Dex setup below is the way to try it locally.
 
-A caller that talks to a crew on its own behalf (the dashboard, the fitness runner) presents a token; `kmctl` presents the person's, after [`kmctl login`](#signing-in-with-kmctl). A client that reaches crews anonymously, such as the crew liaison with only a shared token and no Kubernetes token check, needs the crews it serves to set `allowAnonymous: true` or to list the liaison as a trusted hop.
+A caller that talks to a crew on its own behalf (the dashboard, the fitness runner) presents a token; `kmctl` presents the person's, after [`kmctl login`](#signing-in-with-kmctl). The fitness judge is such a caller. The operator opens the judge crew's discussion as its own ServiceAccount, with a token it asks the API server for, bound to the audience the judge's Moot door accepts and renewed before it expires. The door authorizes it with the operator's RBAC on the judge crew, as it would any ServiceAccount. A Moot that verifies no Kubernetes token is asked without one.
+
+A client that reaches crews anonymously, such as the crew liaison with only a shared token and no Kubernetes token check, needs the crews it serves to set `allowAnonymous: true` or to list the liaison as a trusted hop.
 
 ### The reference setup: Dex on kind
 
