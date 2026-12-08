@@ -15,6 +15,7 @@ on:
       - '.github/scripts/check-native-libs.sh'
       - '.github/scripts/check-native-target.sh'
       - '.github/scripts/check-native-boot.sh'
+      - '.github/scripts/test-check-native-boot.sh'
       - '.github/workflows/ci-placement-service.yaml'
       - 'Makefile'
       - 'scripts/verify.sh'
@@ -58,6 +59,9 @@ jobs:
       # The shared library has its own build; it is tested here too because the service
       # packages it. Gradle's build runs the tests and the checkstyle checks; the same command
       # the pre-push hook runs (scripts/verify.sh).
+      - name: Test the native boot check
+        run: bash .github/scripts/test-check-native-boot.sh
+
       - name: Build and test placement-core and the service
         run: make verify-placement-service
 

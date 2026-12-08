@@ -41,7 +41,15 @@ for _ in $(seq 1 60); do
       cat "$log"
       fail "a runtime config value was read during static init; read it at runtime"
     fi
-    echo "check-native-boot: started with $* and answered /q/health/live"
+    # A bean first used on a request is built here too. Without NATS the answer is 503 not_leader;
+    # only a crash (no answer, an exited process, the mismatch in the log) fails.
+    code="$(curl -s -o /dev/null -w '%{http_code}' "http://localhost:${port}/placement/v1/capacity" || true)"
+    if grep -q "differs from the value that was injected" "$log" || ! kill -0 "$pid" 2>/dev/null; then
+      cat "$log"
+      fail "the binary failed on its first placement request"
+    fi
+    [ "$code" = "503" ] || [ "$code" = "200" ] || { cat "$log"; fail "placement/v1/capacity answered '${code}', want 503 or 200"; }
+    echo "check-native-boot: started with $* and answered /q/health/live and placement/v1 (${code})"
     exit 0
   fi
   if ! kill -0 "$pid" 2>/dev/null; then
