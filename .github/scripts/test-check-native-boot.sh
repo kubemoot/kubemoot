@@ -25,7 +25,8 @@ mkdir -p "${work}/bin"
 # The fake curl answers the liveness probe only when FAKE_LIVE is 1.
 cat > "${work}/bin/curl" <<'CURL'
 #!/usr/bin/env bash
-[ "${FAKE_LIVE:-1}" = "1" ]
+[ "${FAKE_LIVE:-1}" = "1" ] || exit 1
+case "$*" in *placement/v1*) printf '%s' "${FAKE_CODE:-503}" ;; esac
 CURL
 chmod +x "${work}/bin/curl"
 
@@ -46,8 +47,10 @@ run() { PATH="${work}/bin:${PATH}" bash "$script" "$@" > "${work}/run.log" 2>&1 
 
 check "a clean start passes" 0 "$(FAKE_MODE=ok run "${work}/app" 18999 HOLDER=h1)"
 check "the pass names the environment" 1 "$(grep -c 'HOLDER=h1' "${work}/run.log")"
-check "a static-init mismatch fails" 1 "$(FAKE_MODE=mismatch run "${work}/app" 18999 HOLDER=h1)"
+check "a static-init mismatch fails" 1 "$(FAKE_MODE=mismatch FAKE_LIVE=0 run "${work}/app" 18999 HOLDER=h1)"
 check "the failure names the cause" 1 "$(grep -c 'read during static init' "${work}/run.log")"
+check "a placement request answered 500 fails" 1 "$(FAKE_CODE=500 run "${work}/app" 18999)"
+check "a placement request answered 200 passes" 0 "$(FAKE_CODE=200 run "${work}/app" 18999)"
 check "an early exit fails" 1 "$(FAKE_MODE=exit FAKE_LIVE=0 run "${work}/app" 18999)"
 check "the failure says it exited" 1 "$(grep -c 'exited during startup' "${work}/run.log")"
 check "a missing binary fails" 1 "$(run "${work}/nothing" 18999)"
