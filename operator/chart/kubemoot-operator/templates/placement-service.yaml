@@ -13,7 +13,7 @@ a node drain never blocks.
 
 API access: the service patches the role label of placement service Pods, its own and a stale
 one a demoted leader could not remove, and lists the Pods that carry it. The Role is in the
-release namespace and grants list and patch on pods. It cannot name the Pods (a Deployment's pod
+release namespace and grants get, list and patch on pods. It cannot name the Pods (a Deployment's pod
 names are generated), so the ValidatingAdmissionPolicy below narrows it where the cluster has
 that API: the service's ServiceAccount may update only Pods labelled
 app.kubernetes.io/component=placement-service, and change only the kubemoot.ai/placement-role
@@ -48,8 +48,9 @@ metadata:
 rules:
   - apiGroups: [""]
     resources: ["pods"]
-    # patch sets and removes the role label; list finds a stale leader label on another Pod to remove it.
-    verbs: ["list", "patch"]
+    # patch sets and removes the role label (the client reads the Pod first, so get too); list finds a
+    # stale leader label on another Pod to remove it.
+    verbs: ["get", "list", "patch"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding

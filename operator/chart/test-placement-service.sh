@@ -46,9 +46,9 @@ c='.spec.template.spec.containers[0]'
 [ "$(pick Deployment "$c.env[] | select(.name == \"POD_NAME\") | .valueFrom.fieldRef.fieldPath" "$out")" = metadata.name ] || fail "POD_NAME is not the pod name"
 [ "$(pick Deployment "$c.env[] | select(.name == \"POD_NAMESPACE\") | .valueFrom.fieldRef.fieldPath" "$out")" = metadata.namespace ] || fail "POD_NAMESPACE"
 [ "$(pick Deployment "$c.readinessProbe.httpGet.path" "$out")" != /q/health/group/placement-role ] || fail "readiness reads the role group"
-# The Role is namespaced, grants list and patch on pods and nothing else, and is bound to the service's ServiceAccount.
+# The Role is namespaced, grants get, list and patch on pods and nothing else, and is bound to the service's ServiceAccount.
 [ "$(pick Role '.rules | length' "$out")" = 1 ] || fail "the Role has more than one rule"
-[ "$(pick Role '.rules[0].verbs | join(",")' "$out")" = "list,patch" ] || fail "the Role grants more than list and patch"
+[ "$(pick Role '.rules[0].verbs | join(",")' "$out")" = "get,list,patch" ] || fail "the Role grants more than get, list and patch"
 [ "$(pick Role '.rules[0].resources | join(",")' "$out")" = pods ] || fail "the Role covers more than pods"
 [ "$(pick Role .rules[0].apiGroups[0] "$out")" = "" ] || fail "the Role is not on the core API group"
 [ "$(pick Role .metadata.namespace "$out")" = kubemoot ] || fail "the Role is not in the release namespace"
