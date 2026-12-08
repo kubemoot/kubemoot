@@ -299,6 +299,9 @@ func TestNamespacesAreSeparate(t *testing.T) {
 	}
 }
 
+// onboardingDeployed is the subject every agent's runtime subscribes to as a plain subscription.
+const onboardingDeployed = "kubemoot.operator.onboarding.deployed"
+
 // TestForgedDeliveryIsDropped runs the forgery the spike found: a consumer created on the agent's own
 // stream, whose delivery subject is one another crew listens on. The server checks the delivery
 // subject only for cycles, so it accepts the consumer and delivers; the receivers' provenance checks
@@ -312,7 +315,7 @@ func TestForgedDeliveryIsDropped(t *testing.T) {
 	if _, err := j.Publish(alpha.DiscussSubject("broadcast", "t9"), []byte("alpha content")); err != nil {
 		t.Fatal(err)
 	}
-	for i, target := range []string{"kubemoot.chat.team-a." + bravo.Agent, bravo.AgentDeliverSubject()} {
+	for i, target := range []string{onboardingDeployed, bravo.AgentDeliverSubject()} {
 		_, err := j.AddConsumer(alpha.DiscussStream(), &nats.ConsumerConfig{Durable: fmt.Sprintf("forger%d", i),
 			FilterSubject: ">", DeliverSubject: target, DeliverPolicy: nats.DeliverAllPolicy, AckPolicy: nats.AckNonePolicy})
 		if err != nil {
@@ -334,13 +337,13 @@ func TestForgedDeliveryIsDropped(t *testing.T) {
 	}
 }
 
-// victimSubscriptions gives bravo's agent the two exact subscriptions the forgery can reach: a plain one on its
-// chat subject, and the push subscription of its own durable consumer.
+// victimSubscriptions gives bravo's agent the two subscriptions the forgery can reach: a plain one on the
+// operator's deployed events (a subject no stream captures, which every agent subscribes to as a core subscription), and the push subscription of its own durable consumer.
 func victimSubscriptions(t *testing.T, w *world, bravo mesh.Identity) (core, bound chan *nats.Msg) {
 	t.Helper()
 	victim := w.connect(t, "team-a/bravo/agent", bravo.InboxPrefix(mesh.ComponentAgent))
 	core, bound = make(chan *nats.Msg, 4), make(chan *nats.Msg, 4)
-	if _, err := victim.Subscribe("kubemoot.chat.team-a."+bravo.Agent, func(m *nats.Msg) { core <- m }); err != nil {
+	if _, err := victim.Subscribe(onboardingDeployed, func(m *nats.Msg) { core <- m }); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := js(t, victim).Subscribe(bravo.DiscussWildcard(), func(m *nats.Msg) { bound <- m },

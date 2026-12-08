@@ -5,8 +5,9 @@
       "kubemoot.lifecycle.team.alpha.*.scout",
       "kubemoot.artifacts.team.alpha.*",
       "kubemoot.chat.team.scout",
-      "kubemoot.operator.onboarding.*",
-      "kubemoot.server.model.\u003e",
+      "kubemoot.operator.onboarding.progress",
+      "kubemoot.operator.onboarding.docs-indexed",
+      "kubemoot.server.model.*",
       "$KV.kubemoot_agent_state_alpha.team.scout",
       "$JS.API.STREAM.INFO.KV_kubemoot_agent_state_alpha",
       "$JS.API.STREAM.INFO.KUBEMOOT_DISCUSS_alpha",
@@ -59,8 +60,8 @@
     "subscribe": [
       "_INBOX.alpha.scout.agent.\u003e",
       "kubemoot.discuss.team.alpha.\u003e",
-      "kubemoot.chat.team.scout",
-      "kubemoot.operator.onboarding.\u003e"
+      "kubemoot.operator.onboarding.deployed",
+      "kubemoot.lifecycle.team.alpha.\u003e"
     ]
   },
   "fitness": {

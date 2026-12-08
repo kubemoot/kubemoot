@@ -1,0 +1,66 @@
+{
+  "_comment": "Every NATS subject, KV bucket, object store and stream the agent-runtime uses, by role, read from agent-runtime (CrewScope and the classes in callSites). The crew agent user holds exactly these (permissions_agent_test.go): {ns} {crew} {agent} are the identity, {chatAgent} is the agent name with hyphens as underscores. AgentNatsUsageTest scans the agent-runtime code and fails when it uses a subject family, bucket, stream or NATS-calling class this file does not list, or this file lists one the code does not use. Change the runtime and this file together. kv ops: read (info, direct get), write (read plus put, delete, purge). objects write: info, message get, consumer calls, chunk and meta publishes, purge. streams consume: info, acknowledge, consumer calls.",
+  "callSites": [
+    "AgentHeartbeatService", "AgentTrace", "ChatEventPublisher", "CoordinatorLeases", "DerivedIds",
+    "DiscussionArtifacts", "DiscussionFeed", "DiscussionOrchestrator", "DiscussionSubscriber",
+    "LatencyTracker", "NatsBusReader", "NatsCallArtifactStore", "NatsConnectionProvider",
+    "NatsCoordinatorEventLog", "NoClusterBus", "OnboardingSubscriber", "OutageAwarePublisher",
+    "PerformanceHistory", "ProvenanceCheck", "RequestQueueConsumer", "ReviewCatalog", "ReviewWorking",
+    "RtfmSubscriber", "StoredResults", "SubscribeRetry", "ThreadCatalog", "WakeUpSignalService"
+  ],
+  "subjectFamilies": [
+    "kubemoot.artifacts.", "kubemoot.chat.", "kubemoot.coordinator.", "kubemoot.discuss.",
+    "kubemoot.lifecycle.", "kubemoot.operator.onboarding.", "kubemoot.request."
+  ],
+  "agent": {
+    "publish": [
+      "kubemoot.discuss.{ns}.{crew}.>",
+      "kubemoot.lifecycle.{ns}.{crew}.*.{agent}",
+      "kubemoot.artifacts.{ns}.{crew}.*",
+      "kubemoot.chat.{ns}.{chatAgent}",
+      "kubemoot.operator.onboarding.progress",
+      "kubemoot.operator.onboarding.docs-indexed",
+      "kubemoot.server.model.*",
+      "$KV.kubemoot_agent_state_{crew}.{ns}.{agent}",
+      "$JS.API.STREAM.INFO.KV_kubemoot_agent_state_{crew}"
+    ],
+    "subscribe": [
+      "_INBOX.{crew}.{agent}.agent.>",
+      "kubemoot.discuss.{ns}.{crew}.>",
+      "kubemoot.operator.onboarding.deployed"
+    ],
+    "kv": {
+      "kubemoot_conversations": "write",
+      "kubemoot_latency": "write",
+      "kubemoot_crew_resumes": "read"
+    },
+    "objects": { "kubemoot_workspace": "write" },
+    "streams": { "KUBEMOOT_DISCUSS": "consume" }
+  },
+  "coordinator": {
+    "publish": [
+      "kubemoot.coordinator.{ns}.{crew}.*",
+      "$JS.API.STREAM.INFO.KUBEMOOT_REQUEST_{crew}",
+      "$JS.API.CONSUMER.INFO.KUBEMOOT_REQUEST_{crew}.request-{ns}-{crew}",
+      "$JS.API.CONSUMER.MSG.NEXT.KUBEMOOT_REQUEST_{crew}.request-{ns}-{crew}",
+      "$JS.ACK.KUBEMOOT_REQUEST_{crew}.request-{ns}-{crew}.>"
+    ],
+    "subscribe": [
+      "kubemoot.lifecycle.{ns}.{crew}.>"
+    ],
+    "kv": { "kubemoot_coordinator_leases": "write" },
+    "objects": {},
+    "streams": { "KUBEMOOT_COORDINATOR": "consume" }
+  },
+  "grantedByExplicitSubjects": ["kubemoot_agent_state", "KUBEMOOT_REQUEST"],
+  "namedOnly": {
+    "_comment": "Named by a constant, never opened: no NATS call reads or writes them from the agent.",
+    "buckets": { "kubemoot_model_quality": "ModelQualityEvidence reads no bucket in an agent (an empty source); the fitness runner writes it." }
+  },
+  "knownUngranted": {
+    "_comment": "Used by the runtime and deliberately not granted: the design is unsettled.",
+    "kv": {
+      "kubemoot_scheduler_performance": "PerformanceHistory: one cluster bucket whose key fuses namespace and agent (<server>.<model>.<agent>), so a grant cannot be scoped to the crew's own keys; listing it needs a consumer. The agent logs a warning and runs without its history."
+    }
+  }
+}
