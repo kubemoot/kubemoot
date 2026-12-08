@@ -57,6 +57,8 @@ public class PerformanceHistory {
     /** NATS KV bucket name; created by the operator's nats-streams-job. */
     public static final String BUCKET = "kubemoot_scheduler_performance";
 
+    private final java.util.concurrent.atomic.AtomicBoolean bucketWarned = new java.util.concurrent.atomic.AtomicBoolean();
+
     static final int MAX_SAMPLES = 32;
     static final int MAX_WAITS = 16;
     static final int MAX_PREDICTIONS = 32;
@@ -368,8 +370,21 @@ public class PerformanceHistory {
         try {
             return conn.keyValue(BUCKET);
         } catch (Exception e) {
-            log.debug("Performance bucket {} unavailable: {}", BUCKET, LogContent.reason(e));
+            warnBucketUnavailable(e);
             return null;
+        }
+    }
+
+    /**
+     * One WARN per process the first time the bucket cannot be opened (a refused grant or a missing
+     * bucket), so recording that never lands is visible; later failures log at debug.
+     */
+    private void warnBucketUnavailable(Exception e) {
+        if (bucketWarned.compareAndSet(false, true)) {
+            log.warn("Performance bucket {} cannot be opened, so no call history is recorded or read: {}"
+                    + " (logged once; further failures at debug)", BUCKET, LogContent.reason(e));
+        } else {
+            log.debug("Performance bucket {} unavailable: {}", BUCKET, LogContent.reason(e));
         }
     }
 

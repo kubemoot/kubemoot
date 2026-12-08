@@ -1,17 +1,14 @@
 {
-  "_comment": "Every NATS subject the placement service uses, read from placement-service and placement-core. The operator's placement user must cover each one (permissions_cluster_test.go); the service's own test (PlacementNatsUsageTest) checks that its code still names these. Change the service and this file together.",
+  "_comment": "Every NATS subject family the placement service uses, read from placement-service and placement-core. The operator's placement user holds exactly these (permissions_placement_test.go). PlacementNatsUsageTest scans the service's code and fails when the code uses a bucket, request or purge this file does not list, or this file lists one the code does not use. Change the service and this file together.",
   "publish": [
-    "kubemoot.server.model.vllm-rig1",
+    "kubemoot.server.model.*",
     "$JS.API.STREAM.PURGE.KV_kubemoot_server_tickets"
   ],
   "buckets": {
     "kubemoot_server_tickets": ["watch", "write"],
     "kubemoot_model_demand": ["watch", "write"],
-    "kubemoot_scheduler_performance": ["watch", "write"],
-    "kubemoot_model_quality": ["watch", "write"],
-    "kubemoot_model_calibration": ["watch", "write"],
     "kubemoot_placement_leader": ["watch", "write"],
     "kubemoot_server_state": ["watch", "write"]
   },
-  "subscribe": ["_INBOX.cluster.placement.reply"]
+  "subscribe": ["_INBOX.cluster.placement.>"]
 }

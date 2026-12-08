@@ -47,8 +47,7 @@ func ClusterPermissions(component string) Permissions {
 	var pub []string
 	switch component {
 	case ClusterPlacement:
-		for _, b := range []string{bus.ServerTicketsBucket, ModelDemandBucket, bus.PerformanceBucket,
-			bus.QualityBucket, bus.CalibrationBucket, PlacementLeaderBucket, ServerStateBucket} {
+		for _, b := range []string{bus.ServerTicketsBucket, ModelDemandBucket, PlacementLeaderBucket, ServerStateBucket} {
 			pub = append(pub, kvWatchWrite(b)...)
 		}
 		// The service wakes a sleeping model by asking the operator on kubemoot.server.model.<server>.

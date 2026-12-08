@@ -189,6 +189,26 @@ class PerformanceHistoryTest {
     }
 
     @Test
+    void aRefusedBucket_warnsOncePerProcess_notPerCall() throws Exception {
+        var conn = mock(io.nats.client.Connection.class);
+        when(conn.keyValue(PerformanceHistory.BUCKET)).thenThrow(new java.io.IOException("Permissions Violation"));
+        var nats = mock(NatsLink.class);
+        when(nats.getConnection()).thenReturn(conn);
+        var h = history(nats, "a");
+
+        try (var logs = new ai.kubemoot.agent.logging.LogCapture()) {
+            h.observe(call(true, false, 1));
+            h.observe(call(true, false, 2));
+            h.recordWait(SERVER, MODEL, 5);
+            String text = logs.text();
+            int first = text.indexOf("cannot be opened");
+            assertTrue(first >= 0, "the first refusal is logged: " + text);
+            assertEquals(-1, text.indexOf("cannot be opened", first + 1), "and only once");
+        }
+        assertEquals(3, h.droppedWrites());
+    }
+
+    @Test
     void aFailedWrite_isCounted_andDoesNotThrow() throws Exception {
         var bucket = new InMemoryKv();
         when(bucket.kv.put(any(String.class), any(byte[].class))).thenThrow(new java.io.IOException("full"));
