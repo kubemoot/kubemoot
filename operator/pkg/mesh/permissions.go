@@ -171,7 +171,9 @@ func (i Identity) chatSubject() string {
 // The onboarding subjects the agent-runtime uses: it announces progress and indexed docs, and hears
 // the operator's deployed events.
 const (
-	onboardingDeployed    = "kubemoot.operator.onboarding.deployed"
+	// OnboardingDeployed is the operator's deployed event: a subject shared by every crew's agents, so
+	// a plain subscription on it hears only what the namespace's account carries.
+	OnboardingDeployed    = "kubemoot.operator.onboarding.deployed"
 	onboardingProgress    = "kubemoot.operator.onboarding.progress"
 	onboardingDocsIndexed = "kubemoot.operator.onboarding.docs-indexed"
 )
@@ -200,7 +202,7 @@ func (i Identity) agentPermissions() Permissions {
 	if i.isCoordinator() {
 		pub = append(pub, i.coordinatorGrants()...)
 	}
-	sub := []string{i.inbox(ComponentAgent), i.DiscussWildcard(), onboardingDeployed}
+	sub := []string{i.inbox(ComponentAgent), i.DiscussWildcard(), OnboardingDeployed}
 	if i.isCoordinator() {
 		// The coordinator hears the specialists' waking and ready signals, published outside the
 		// discussion stream (see DiscussionOrchestrator.subscribeAll).
@@ -233,7 +235,7 @@ func (i Identity) sidecarPermissions() Permissions {
 	pub := slices.Concat([]string{
 		i.DiscussWildcard(),
 		i.lifecyclePublish(),
-		bus.ModelLifecycleSubjectPrefix + ">",
+		bus.ModelLifecycleSubjectPrefix + "*",
 		fmt.Sprintf("kubemoot.artifacts.%s.%s.*", i.Namespace, i.Crew),
 		fmt.Sprintf("$KV.%s.%s", i.StateBucket(), i.HeartbeatKey()),
 		fmt.Sprintf("$JS.API.STREAM.INFO.KV_%s", i.StateBucket()),

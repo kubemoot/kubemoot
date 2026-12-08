@@ -7,6 +7,8 @@ import org.junit.jupiter.api.Test;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -25,23 +27,34 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class AgentNatsUsageTest {
 
-    private static final Path MAIN = Path.of("src/main/java");
+    private static final List<Path> MAIN = List.of(Path.of("src/main/java"),
+            Path.of("..", "placement-core/src/main/java"));
     private static final Path FIXTURE = Path.of("..", "operator/pkg/mesh/testdata/agent-nats-usage.json");
-    private static final Pattern SUBJECT_FAMILY = Pattern.compile("\"(kubemoot\\.[a-z]+\\.(?:[a-z]+\\.)?)\"");
+    private static final Pattern KUBEMOOT_LITERAL = Pattern.compile("\"(kubemoot\\.[^\"]*)\"");
     private static final Pattern ASSET_CONSTANT = Pattern.compile(
             "String\\s+\\w*(?:BASE|BUCKET)\\s*=\\s*\"([^\"]+)\"");
-    private static final Pattern NATS_CALLER = Pattern.compile("import io\\.nats\\.client|getConnection\\(\\)");
+    /** The class that builds the crew's subjects; it calls no NATS API itself. */
+    private static final String SUBJECT_BUILDER = "CrewScope";
+    private static final Pattern NATS_CALLER = Pattern.compile("import io\\.nats\\.client|getConnection\\(\\)|\\.link\\(\\)|\\bNatsLink\\b");
 
     private static String sources(Path file) throws IOException {
         return Files.readString(file);
     }
 
-    private static Iterable<Path> javaFiles() throws IOException {
-        try (Stream<Path> walk = Files.walk(MAIN)) {
-            var files = walk.filter(f -> f.toString().endsWith(".java")).toList();
-            assertTrue(files.size() > 100, "the scan found no sources; the module layout changed");
-            return files;
+    private static List<Path> javaFiles() throws IOException {
+        List<Path> files = new ArrayList<>();
+        for (Path dir : MAIN) {
+            try (Stream<Path> walk = Files.walk(dir)) {
+                files.addAll(walk.filter(f -> f.toString().endsWith(".java")).toList());
+            }
         }
+        assertTrue(files.size() > 100, "the scan found no sources; the module layout changed");
+        return files;
+    }
+
+    private static String className(Path f) {
+        String name = f.getFileName().toString();
+        return name.substring(0, name.length() - ".java".length());
     }
 
     private static JsonNode fixture() throws IOException {
@@ -53,17 +66,27 @@ class AgentNatsUsageTest {
     }
 
     @Test
-    void theFixtureListsExactlyTheSubjectFamiliesTheCodeBuilds() throws IOException {
+    void theFixtureListsExactlyTheKubemootLiteralsOfTheClassesThatCallNats() throws IOException {
+        // Every "kubemoot.*" string literal in a class that calls NATS is either a subject (or a subject
+        // prefix) or something else (a config key, a span attribute): the fixture classifies each, so a new
+        // subject is never missed as "just another literal".
         TreeSet<String> found = new TreeSet<>();
         for (Path f : javaFiles()) {
-            Matcher m = SUBJECT_FAMILY.matcher(sources(f));
+            String text = sources(f);
+            if (!NATS_CALLER.matcher(text).find() && !className(f).equals(SUBJECT_BUILDER)) {
+                continue;
+            }
+            Matcher m = KUBEMOOT_LITERAL.matcher(text);
             while (m.find()) {
                 found.add(m.group(1));
             }
         }
+        JsonNode fx = fixture();
         TreeSet<String> listed = new TreeSet<>();
-        fixture().path("subjectFamilies").forEach(n -> listed.add(n.asText()));
-        assertEquals(found, listed, "the subject families in the code and in agent-nats-usage.json differ");
+        fx.path("subjectLiterals").forEach(n -> listed.add(n.asText()));
+        fx.path("notSubjectLiterals").forEach(n -> listed.add(n.asText()));
+        assertEquals(found, listed, "the kubemoot.* literals in the NATS-calling classes and in "
+                + "agent-nats-usage.json differ: list a new subject in subjectLiterals and the grants");
     }
 
     @Test
@@ -94,8 +117,7 @@ class AgentNatsUsageTest {
         TreeSet<String> found = new TreeSet<>();
         for (Path f : javaFiles()) {
             if (NATS_CALLER.matcher(sources(f)).find()) {
-                String name = f.getFileName().toString();
-                found.add(name.substring(0, name.length() - ".java".length()));
+                found.add(className(f));
             }
         }
         TreeSet<String> listed = new TreeSet<>();
