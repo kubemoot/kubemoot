@@ -83,13 +83,15 @@ func TestRenamingANewFileOverTheCredsFileTriggersTheReconnect(t *testing.T) {
 	r, path := credsFixture(t)
 	var reconnects atomic.Int32
 	done := make(chan struct{}, 1)
-	if err := watchDir(r, func() {
+	stop := make(chan struct{})
+	ended, err := watchDir(r, func() {
 		reconnects.Add(1)
 		select {
 		case done <- struct{}{}:
 		default:
 		}
-	}); err != nil {
+	}, stop)
+	if err != nil {
 		t.Fatal(err)
 	}
 	next := path + ".next"
@@ -104,8 +106,29 @@ func TestRenamingANewFileOverTheCredsFileTriggersTheReconnect(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("the rename did not reach the watcher")
 	}
-	if reconnects.Load() < 1 {
-		t.Fatal("no reconnect")
+	close(stop)
+	select {
+	case <-ended:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the watch did not end when it was stopped")
+	}
+}
+
+// A credential reissued after the connection read the file but before the watch was registered is
+// caught by the check made once the watch is registered.
+func TestAChangeBetweenTheReadAndTheWatchIsCaughtAtRegistration(t *testing.T) {
+	r, path := credsFixture(t)
+	if err := os.WriteFile(path, []byte("v2 reissued before the watch"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var calls atomic.Int32
+	stop := make(chan struct{})
+	defer close(stop)
+	if _, err := watchDir(r, func() { calls.Add(1) }, stop); err != nil {
+		t.Fatal(err)
+	}
+	if calls.Load() != 1 {
+		t.Fatalf("expected one reconnect at registration, got %d", calls.Load())
 	}
 }
 
@@ -128,9 +151,4 @@ func TestTheWrappedCredentialOptionRecordsTheHashBeforeEachRead(t *testing.T) {
 		t.Fatal("the read did not record the file's hash")
 	}
 	_ = path
-}
-
-func TestWatchCredsWithoutACredsFileDoesNothing(t *testing.T) {
-	Config{}.WatchCreds(nil)
-	Config{CredsFile: "/nonexistent/x.creds"}.WatchCreds(nil)
 }

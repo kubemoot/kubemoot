@@ -11,6 +11,7 @@ import org.slf4j.LoggerFactory;
 
 import java.time.Duration;
 import java.util.List;
+import java.util.function.BooleanSupplier;
 import java.util.Optional;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
@@ -60,6 +61,7 @@ public class PodRoleLabeler implements Leadership.RoleMarker {
     private boolean peersClear;
     private boolean desired;
     private boolean running;
+    private volatile BooleanSupplier lease = () -> true;
 
     @Inject
     public PodRoleLabeler(ServiceSettings settings, KubernetesClient client) {
@@ -108,6 +110,16 @@ public class PodRoleLabeler implements Leadership.RoleMarker {
     /** The merge patch that sets the label to {@code value}, or removes it when {@code value} is null. */
     static String mergePatch(String value) {
         return "{\"metadata\":{\"labels\":{\"" + LABEL + "\":" + (value == null ? "null" : "\"" + value + "\"") + "}}}";
+    }
+
+    @Override
+    public void bindLease(BooleanSupplier leading) {
+        this.lease = leading;
+    }
+
+    /** True while the replica still wants the leader role and still holds the lease: checked before each write that depends on it. */
+    private boolean leading() {
+        return wanted() && lease.getAsBoolean();
     }
 
     @Override
@@ -174,12 +186,25 @@ public class PodRoleLabeler implements Leadership.RoleMarker {
                 return false;
             }
         }
-        if (clearPeers) {
-            clearOthers(pod);
-            synchronized (this) {
-                peersClear = true;
-            }
-            return true;
+        return clearPeers ? clearStep(pod) : writeStep(pod, want);
+    }
+
+    /** Clears the peers and checks the own label; false when the lease was lost midway (the next step settles the role). */
+    private boolean clearStep(Target pod) {
+        if (!clearOthers(pod)) {
+            return false;
+        }
+        restoreOwn(pod);
+        synchronized (this) {
+            peersClear = true;
+        }
+        return true;
+    }
+
+    /** Writes the own label; nothing when the lease went before the write (the next step shows the role it has). */
+    private boolean writeStep(Target pod, boolean want) {
+        if (want && !lease.getAsBoolean()) {
+            return false;
         }
         patcher.label(pod.namespace(), pod.pod(), want ? LEADER : null);
         log.info("Pod label {} is now {}", LABEL, want ? LEADER : "absent");
@@ -190,14 +215,35 @@ public class PodRoleLabeler implements Leadership.RoleMarker {
         return true;
     }
 
-    /** Removes the leader label from every other Pod that carries it: a demoted leader that could not remove its own. */
-    private void clearOthers(Target pod) {
+    /**
+     * Removes the leader label from every other Pod that carries it: a demoted leader that could not remove
+     * its own. The lease and the wanted role are checked before each patch, so a replica that was demoted
+     * midway stops instead of stripping the new leader's label; false when it stopped.
+     */
+    private boolean clearOthers(Target pod) {
         for (String other : patcher.leaders(pod.namespace())) {
-            if (!other.equals(pod.pod())) {
-                patcher.label(pod.namespace(), other, null);
-                log.warn("Removed the stale {} label from pod {}", LABEL, other);
+            if (other.equals(pod.pod())) {
+                continue;
             }
+            if (!leading()) {
+                return false;
+            }
+            patcher.label(pod.namespace(), other, null);
+            log.warn("Removed the stale {} label from pod {}", LABEL, other);
         }
+        return true;
+    }
+
+    /** A demoted leader's patch can land after the check; the leader re-reads and puts its own label back if it was stripped. */
+    private void restoreOwn(Target pod) {
+        if (leading() && !patcher.leaders(pod.namespace()).contains(pod.pod())) {
+            patcher.label(pod.namespace(), pod.pod(), LEADER);
+            log.warn("Restored the {} label on this pod after a stale leader removed it", LABEL);
+        }
+    }
+
+    private synchronized boolean wanted() {
+        return desired;
     }
 
     private synchronized void finish() {

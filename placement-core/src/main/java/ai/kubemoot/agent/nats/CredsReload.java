@@ -30,7 +30,9 @@ import java.util.concurrent.atomic.AtomicReference;
  * rewrite with the same content does nothing. The hash is taken before the handler reads, so a change
  * between the two ends in one extra reconnect, never in a missed one.</p>
  *
- * <p>Used as the connection's auth wrapper and listener; the watcher starts with the first connection.</p>
+ * <p>Used as the connection's auth wrapper and listener, one per connection: the watcher starts with the
+ * connection, checks the file once more when it is registered (a reissue between the read and the
+ * registration raises no event), and ends when the connection closes.</p>
  */
 public final class CredsReload implements ConnectionListener {
 
@@ -39,7 +41,7 @@ public final class CredsReload implements ConnectionListener {
     private final Path file;
     private final AtomicReference<String> used = new AtomicReference<>();
     private final AtomicReference<Connection> connection = new AtomicReference<>();
-    private volatile boolean watching;
+    private boolean watching;
     private WatchService watcher;
 
     public CredsReload(Path file) {
@@ -72,6 +74,8 @@ public final class CredsReload implements ConnectionListener {
         if (type == Events.CONNECTED || type == Events.RECONNECTED) {
             connection.set(conn);
             startWatching();
+        } else if (type == Events.CLOSED) {
+            close();
         }
     }
 
@@ -103,28 +107,37 @@ public final class CredsReload implements ConnectionListener {
         });
     }
 
+    /** True while the directory watch runs. */
+    synchronized boolean watching() {
+        return watching;
+    }
+
     private synchronized void startWatching() {
         if (watching) {
             return;
         }
+        WatchService service;
         try {
-            watcher = FileSystems.getDefault().newWatchService();
-            file.getParent().register(watcher, StandardWatchEventKinds.ENTRY_CREATE,
+            service = FileSystems.getDefault().newWatchService();
+            file.getParent().register(service, StandardWatchEventKinds.ENTRY_CREATE,
                     StandardWatchEventKinds.ENTRY_MODIFY, StandardWatchEventKinds.ENTRY_DELETE);
         } catch (IOException | RuntimeException e) {
             log.warn("Not watching the NATS credential file for a new credential: {}", e.getMessage());
             return;
         }
+        watcher = service;
         watching = true;
-        Thread t = new Thread(this::watch, "nats-creds-watch");
+        Thread t = new Thread(() -> watch(service), "nats-creds-watch");
         t.setDaemon(true);
         t.start();
+        // A credential reissued between the connection's read and this registration raised no event.
+        onChange();
     }
 
-    private void watch() {
+    private void watch(WatchService service) {
         try {
             while (true) {
-                var key = watcher.take();
+                var key = service.take();
                 key.pollEvents();
                 if (!key.reset()) {
                     return;
@@ -138,15 +151,18 @@ public final class CredsReload implements ConnectionListener {
         }
     }
 
-    /** Stops watching. */
+    /** Stops watching, which ends the watch thread; a later connection starts it again. */
     public synchronized void close() {
-        if (watcher != null) {
-            try {
-                watcher.close();
-            } catch (IOException e) {
-                log.debug("Closing the credential watch failed: {}", e.getMessage());
-            }
+        watching = false;
+        if (watcher == null) {
+            return;
         }
+        try {
+            watcher.close();
+        } catch (IOException e) {
+            log.debug("Closing the credential watch failed: {}", e.getMessage());
+        }
+        watcher = null;
     }
 
     /** A hash of the file's content, or null when it cannot be read (a swap in progress; the next event asks again). */

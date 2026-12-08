@@ -53,8 +53,10 @@ class PodRoleLabelerTest {
     /** Records each write instead of making it. */
     static final class Writes implements PodRoleLabeler.PodPatcher {
         final List<String> values = new ArrayList<>();
-        /** Pods other than this one that carry the leader label. */
-        final List<String> stale = new ArrayList<>();
+        /** The Pods that carry the leader label now, this one included once it is written. */
+        final java.util.Set<String> labelled = new java.util.LinkedHashSet<>();
+        /** Runs after each write, to stand for something that happens at that moment. */
+        java.util.function.Consumer<String> afterWrite = pod -> { };
         int failNext;
         int failListNext;
 
@@ -64,7 +66,7 @@ class PodRoleLabelerTest {
                 failListNext--;
                 throw new IllegalStateException("API server unreachable");
             }
-            return new ArrayList<>(stale);
+            return new ArrayList<>(labelled);
         }
 
         @Override
@@ -75,8 +77,11 @@ class PodRoleLabelerTest {
             }
             values.add(namespace + "/" + pod + "=" + value);
             if (value == null) {
-                stale.remove(pod);
+                labelled.remove(pod);
+            } else {
+                labelled.add(pod);
             }
+            afterWrite.accept(pod);
         }
     }
 
@@ -170,17 +175,17 @@ class PodRoleLabelerTest {
     @Test
     void aNewLeaderRemovesTheLabelFromAPeerThatKeptIt() {
         var writes = new Writes();
-        writes.stale.add("placement-old");
+        writes.labelled.add("placement-old");
         var labeler = new PodRoleLabeler(settings(POD, NS), writes, Runnable::run);
         labeler.mark(true);
         assertEquals(List.of("kubemoot/placement-abc=leader", "kubemoot/placement-old=null"), writes.values);
-        assertEquals(List.of(), writes.stale);
+        assertEquals(java.util.Set.of(POD), writes.labelled);
     }
 
     @Test
     void aPeerThatKeepsItsLabelIsClearedOnTheNextStepAfterTheFirstTryFails() {
         var writes = new Writes();
-        writes.stale.add("placement-old");
+        writes.labelled.add("placement-old");
         writes.failListNext = 1;
         var labeler = new PodRoleLabeler(settings(POD, NS), writes, Runnable::run);
         labeler.mark(true);
@@ -201,7 +206,7 @@ class PodRoleLabelerTest {
         old.mark(false);
         assertEquals(List.of("kubemoot/placement-old=leader"), oldLeader.values, "the removal failed");
 
-        newLeader.stale.add("placement-old");
+        newLeader.labelled.add("placement-old");
         new PodRoleLabeler(settings(POD, NS), newLeader, Runnable::run).mark(true);
         assertEquals(List.of("kubemoot/placement-abc=leader", "kubemoot/placement-old=null"), newLeader.values);
     }
@@ -262,5 +267,52 @@ class PodRoleLabelerTest {
             release.countDown();
             pool.shutdownNow();
         }
+    }
+
+    /** A leader demoted while it clears peers must not strip the label of the replica that took over. */
+    @Test
+    void aLeaderDemotedMidwayStopsClearingPeers() {
+        var writes = new Writes();
+        writes.labelled.add("placement-p1");
+        writes.labelled.add("placement-p2");
+        var holds = new java.util.concurrent.atomic.AtomicBoolean(true);
+        var labeler = new PodRoleLabeler(settings(POD, NS), writes, Runnable::run);
+        labeler.bindLease(holds::get);
+        writes.afterWrite = pod -> {
+            if (pod.equals("placement-p1")) {
+                holds.set(false); // the lease goes after the first peer
+            }
+        };
+        labeler.mark(true);
+        assertEquals(List.of("kubemoot/placement-abc=leader", "kubemoot/placement-p1=null"), writes.values,
+                "the second peer, the new leader's, is left alone");
+        assertTrue(writes.labelled.contains("placement-p2"));
+    }
+
+    @Test
+    void aLeaderThatLosesTheLeaseBeforeItsOwnWriteWritesNothing() {
+        var writes = new Writes();
+        var labeler = new PodRoleLabeler(settings(POD, NS), writes, Runnable::run);
+        labeler.bindLease(() -> false);
+        labeler.mark(true);
+        assertEquals(List.of(), writes.values);
+    }
+
+    /** A stale leader's patch that lands after the check strips the new leader's label: the leader puts it back. */
+    @Test
+    void theLeaderReVerifiesItsOwnLabelAfterClearingAndRestoresIt() {
+        var writes = new Writes();
+        writes.labelled.add("placement-old");
+        var labeler = new PodRoleLabeler(settings(POD, NS), writes, Runnable::run);
+        writes.afterWrite = pod -> {
+            if (pod.equals("placement-old")) {
+                writes.labelled.remove(POD); // the demoted replica's racing patch removed ours
+            }
+        };
+        labeler.mark(true);
+        assertEquals(List.of("kubemoot/placement-abc=leader", "kubemoot/placement-old=null",
+                "kubemoot/placement-abc=leader"), writes.values);
+        assertTrue(writes.labelled.contains(POD));
+        assertEquals(1, writes.values.stream().filter(v -> v.endsWith("placement-old=null")).count());
     }
 }
