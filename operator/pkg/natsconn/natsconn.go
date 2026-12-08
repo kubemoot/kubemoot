@@ -151,8 +151,9 @@ func (c Config) authOptions(opts []nats.Option) ([]nats.Option, error) {
 			return nil, err
 		}
 		// The handler reads the file on every connect and reconnect, never once at start: a credential
-		// the operator re-mints (a revoked user, a rotation) is picked up by the next attempt.
-		opts = append(opts, nats.UserCredentials(c.CredsFile))
+		// the operator re-mints (a revoked user, a rotation) is picked up by the next attempt, and the
+		// option records which content a connection follows so WatchCreds can reconnect on a new one.
+		opts = append(opts, reloadFor(c.CredsFile).option(nats.UserCredentials(c.CredsFile)))
 	case c.User != "":
 		opts = append(opts, nats.UserInfo(c.User, c.Password))
 	case c.Token != "":
@@ -197,6 +198,7 @@ func (c Config) Connect(extra ...nats.Option) (*nats.Conn, error) {
 	if err != nil {
 		return nil, c.explain(err)
 	}
+	c.WatchCreds(conn)
 	return conn, nil
 }
 

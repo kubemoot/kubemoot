@@ -341,6 +341,8 @@ func (a *App) connect(ctx context.Context) (*nats.Conn, error) {
 	for {
 		conn, err := nats.Connect(a.c.Bus.NATSURL, opts...)
 		if err == nil {
+			// A credential reissued with new grants is not seen by an open connection: reconnect on a changed file.
+			natsconn.ForURL(a.c.Bus.NATSURL).WatchCreds(conn)
 			a.natsUp.Store(true)
 			return conn, nil
 		}
