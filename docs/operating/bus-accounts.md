@@ -149,3 +149,7 @@ Every issue and every end is an Event on the `BusAccess`, a line in the operator
 - An account's certificate lists the live feed of every namespace it is shown, so the `KUBEMOOT` account's certificate grows with the number of namespaces, and the server limits how large an account certificate may be.
 - The read-only break-glass credential cannot read an object store's chunks, because that needs a consumer; use a write credential for that.
 - An Agent outside a Crew has no crew's streams and gets no credential.
+
+## A reissued credential reaches the clients that are already connected
+
+A NATS connection keeps the permissions it was admitted with, so a credential the operator reissues with new grants changes nothing for a client that is already connected. The kubelet updates the mounted Secret file in place, so Java clients (the placement service and the agent runtime, through `NatsConnectionSettings`) watch the directory of their credential file, and when the file's content differs from what the connection was made with they reconnect, which reads the new credential. Nothing waits on a timer, and a rewrite with the same content does nothing. Components written in Go read the credential file on every reconnect and do not yet watch it; they pick up a reissued credential when their connection next drops or their pod restarts.
