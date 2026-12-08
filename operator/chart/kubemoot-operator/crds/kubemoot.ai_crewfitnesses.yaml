@@ -238,6 +238,54 @@ spec:
                 - right
                 - work
                 type: object
+              setup:
+                description: Setup is the progress of the scenario's SETUP; present
+                  only when the scenario declares one.
+                properties:
+                  done:
+                    description: Done is how many operations are finished; the next
+                      one is operation number Done+1.
+                    format: int32
+                    type: integer
+                  message:
+                    description: Message says what the setup is waiting for, or why
+                      it failed.
+                    maxLength: 1024
+                    type: string
+                  operations:
+                    description: Operations is how many operations (an apply or a
+                      wait) the setup has.
+                    format: int32
+                    type: integer
+                  phase:
+                    description: |-
+                      Phase is Running while the setup is applied, Ready when the question may be asked, Failed when
+                      the trial could not get the situation its scenario describes.
+                    enum:
+                    - Running
+                    - Ready
+                    - Failed
+                    type: string
+                  sandbox:
+                    description: Sandbox is the namespace the fixtures live in, labelled
+                      with this trial.
+                    type: string
+                  step:
+                    description: Step is the step the setup is in, by the scenario's
+                      name for it.
+                    type: string
+                  waitingSince:
+                    description: |-
+                      WaitingSince is when the operation now waited on was first looked at. A wait that has not seen
+                      its condition a safety timeout after this fails the trial; the wait itself ends on the state.
+                    format: date-time
+                    type: string
+                required:
+                - done
+                - operations
+                - phase
+                - sandbox
+                type: object
               startedAt:
                 description: StartedAt records when the fitness test Job was created
                 format: date-time

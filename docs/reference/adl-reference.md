@@ -96,9 +96,42 @@ also accepts the same scenario as prose Markdown and auto-detects the form.
 | `REQUIRES` | `REQUIRES <precondition>` | A precondition for the run, for example `deployed crew with discussion.enabled`. |
 | `TESTS` | `TESTS <work>` | The kind of work the scenario tests: `gather`, `calculate`, `fact-check`, `answer` or `triage`. See [Model quality evidence](../crewfitnesssuite/#model-quality-evidence). |
 | `PLANTED` | `PLANTED "<RE2 pattern>"` | With `TESTS fact-check`: the wrong claim the scenario plants in a worker's finding. In Markdown, `Planted: <pattern>`. See [Model quality evidence](../crewfitnesssuite/#model-quality-evidence). |
+| `SETUP` | `SETUP`, then indented steps | The situation the scenario is judged against: Kubernetes manifests applied to a sandbox namespace, and the conditions to wait for. See [Setup](#setup-the-situation-a-scenario-is-judged-against). |
 | `DEFINE CONST` | `DEFINE CONST <NAME> AS <value>` | A named constant. `QUESTION` is the prompt sent to the crew; `MAX_DURATION` seeds the wall-clock deadline, a reference limit that a [time scale](../crewfitnesssuite/#time-scale-the-same-scenarios-on-any-hardware) multiplies. |
 | `ASSERT(...)` | `ASSERT(<gate>)` | An assertion the runner evaluates. Inline gates are checked during the run; `DEFER` gates are scored afterward. |
 | `#` | `# <text>` | A comment. |
+
+### Setup: the situation a scenario is judged against
+
+A `SETUP` block gives a trial a situation to be judged against: a broken workload for a diagnosis crew, pending work for a scheduling crew. It is a Kubemoot capability of the fitness harness, so any crew's scenarios can use it. It applies Kubernetes objects only; a document in a store or a model is planted through that world's own interface. The shape follows the test steps of [Chainsaw](https://kyverno.github.io/chainsaw/): an apply operation, and a wait on a condition with a timeout, written as ADL so the scenario stays one file.
+
+```text
+SETUP
+  STEP <name>
+    APPLY
+      <one or more YAML manifests, separated by ---, indented under APPLY>
+    WAIT <Kind>/<name> FOR <Condition>=<True|False|Unknown> [TIMEOUT <duration>]
+    WAIT <Kind> -l <selector> FOR <Condition>=<True|False|Unknown> [TIMEOUT <duration>]
+```
+
+The block ends at the first line that is not indented. Indent with spaces. Only ADL scenarios carry a `SETUP`.
+
+| Part | Meaning |
+|---|---|
+| `STEP <name>` | Names a step (letters, digits, `-` and `_`; unique; at most 16). Its operations run in the order written, and steps run in the order written. |
+| `APPLY` | Applies the manifests under it. The operator uses server-side apply, as `kubectl apply --server-side` does. An object that does not exist is created. An object an earlier step applied is changed: write the complete object the step wants, and what an earlier step set and this one leaves out is removed, so a later `APPLY` of the same kind and name is how a step changes what an earlier one built. At most 64 manifests of 64 KiB each in all. |
+| `WAIT <Kind>/<name> FOR <Condition>=<Status>` | Ends when the object shows that status condition, for example `Available=True` on a Deployment or `Ready=False` on a Pod. |
+| `WAIT <Kind> -l <selector> FOR ...` | Ends when at least one object matches the label selector and every match shows the condition. |
+| `TIMEOUT <duration>` | The safety net of one wait, from `1s` to `30m`, `5m` by default. The wait ends on the state; the timeout only ends a wait whose state never comes. It is not scaled by the time scale. |
+| `${SANDBOX}` | The name of the trial's sandbox namespace. It stands in the `QUESTION`, in a judge reference (`DEFER ... REFLECTS "..."`) and in a manifest. A scenario that uses it without a `SETUP` is refused. |
+
+**What a fixture may be.** A fixture is a namespaced object of one of these kinds: `ConfigMap`, `CronJob`, `DaemonSet`, `Deployment`, `Job`, `Pod`, `Service`, `StatefulSet`, each under its usual apiVersion (`v1`, `apps/v1`, `batch/v1`). It has a `metadata.name`. It names no namespace, or `${SANDBOX}`. The parser refuses everything else before anything runs, and a scenario with a refused setup ends in phase `Error` with the reason: a cluster-scoped kind (a Namespace, Node, PersistentVolume, StorageClass, ClusterRole, a CRD), a manifest in another namespace, a kind outside the list (a Secret, a ServiceAccount, a Role or RoleBinding, any custom resource), a `generateName`, `metadata.finalizers` or `metadata.ownerReferences` (a fixture neither holds the sandbox's deletion back nor is owned by an object elsewhere), a wrong apiVersion, an unknown wait target, a bad condition or timeout, and more than the limits above.
+
+**Isolation.** The operator creates one namespace for each trial, named `fx-<CrewFitness name>-<hash>`, and applies fixtures only there. The namespace carries the labels `kubemoot.ai/fitness-sandbox=true`, `kubemoot.ai/fitness-trial=<CrewFitness name>`, `kubemoot.ai/fitness-trial-namespace=<its namespace>` and `kubemoot.ai/fitness-trial-uid`, and the managed-by value `kubemoot-fitness`, so neither a Moot's deletion nor a crew's label cleanup reaches it. It enforces the `baseline` Pod Security level (a fixture cannot be a privileged pod or mount the node), holds a quota of 20 Pods and 10 Services, and has a NetworkPolicy that admits only the sandbox's own pods in and lets its pods reach each other and DNS, so a fixture cannot call a service in another namespace. The operator applies the manifests itself, so the fitness runner's ServiceAccount gets nothing for fixtures: it only learns the sandbox's name. The architecture rule `fitness-fixtures-stay-in-the-sandbox` keeps this in CI.
+
+**Lifecycle.** See [Scenario setup](../crewfitnesssuite/#scenario-setup-a-situation-to-judge-against) for the order, the status and the failure cause.
+
+**Reading the sandbox.** The sandbox is an ordinary namespace. A crew reads it under its own RBAC, which the crew's install ships as plain RBAC: a ClusterRole that reads the objects the crew examines (for a diagnosis crew, Deployments, ReplicaSets, Pods, events and pod logs) and a ClusterRoleBinding to the crew's ServiceAccount. RBAC cannot select a namespace by label or by name pattern, so a crew judged against fixtures needs read access across namespaces.
 
 ### Inline assertion patterns
 

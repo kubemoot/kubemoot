@@ -368,6 +368,40 @@ The runner tells the gateway which trial each question belongs to, and the gatew
 The suite's `TrialsIndependent` condition says what held, from the moment the suite starts: `True` with reason `PerTrialPurge`, or `False` with reason `SharedAcrossTrials` (`PerSuite`), `PurgeDisabled` (`purgeMemory: false`), `NoMemoryStore` (the operator has no Moot store to erase trial memory with), or `PurgeFailed` (an erase failed and the next trial is held). The XLSX Overview tab repeats it, so a result says whether its trials were independent.
 
 Crew memory is not the only state a trial can leave behind. The harness pods are per iteration, and the thread's workspace is deleted when the iteration ends.
+### Scenario setup: a situation to judge against
+
+A scenario can declare a `SETUP`: the Kubernetes objects its question is about (see [Setup](../adl-reference/#setup-the-situation-a-scenario-is-judged-against) for the syntax). The operator brings the situation into being before the runner is created, for every trial, in this order:
+
+1. The CrewFitness gets the finalizer `kubemoot.ai/trial-sandbox`.
+2. The operator creates the sandbox namespace `fx-<name>-<hash>`, labelled with the trial, with the Pod Security level `baseline`, a quota and a NetworkPolicy that keeps the fixtures' traffic inside it. It reads the namespace from the API server, not from a cache, so a trial that ends at once never leaves one behind.
+3. It runs the operations in order, writing each finished one to `status.setup` before the next begins. An apply creates or changes the objects in the sandbox. A wait looks at the state of the cluster and ends when it shows the condition; until then the operator looks again every couple of seconds, which only sets how soon a change is noticed.
+4. When every operation is done, `status.setup.phase` is `Ready` and the operator creates the runner Job, which receives the sandbox's name and puts it where the scenario wrote `${SANDBOX}`.
+5. When the trial reaches a terminal phase, or its CrewFitness is deleted (a deleted suite deletes its trials), the operator deletes the sandbox namespace and removes the finalizer. It deletes a namespace only when it carries this trial's `kubemoot.ai/fitness-sandbox`, `kubemoot.ai/fitness-trial` and `kubemoot.ai/fitness-trial-namespace` labels, never one that merely has the name. A Namespace is cluster-scoped and cannot be owned by the namespaced CrewFitness, so the finalizer, not an owner reference, is what guarantees the cleanup.
+
+```yaml
+status:
+  phase: Pending
+  setup:
+    phase: Running
+    sandbox: fx-diagnosis-recent-rollout-1-3fa91c
+    operations: 4
+    done: 3
+    step: breaking-change
+    waitingSince: "2026-12-07T21:30:04Z"
+    message: 'step "breaking-change": wait for Pod -l app=web,rev=broken Ready=False; seen: no Pod found'
+```
+
+| Field | Description |
+|---|---|
+| `phase` | `Running` while the setup is applied, `Ready` once the question may be asked, `Failed` when the trial could not get its situation. |
+| `sandbox` | The namespace the fixtures live in. |
+| `operations`, `done` | How many operations the setup has and how many are finished. |
+| `step` | The step the setup is in. |
+| `waitingSince` | When the wait now in progress was first looked at, which the safety timeout counts from. |
+| `message` | What the setup waits for and what the objects show now, or why it failed. |
+
+A wait whose condition never arrives, a manifest the cluster rejects, a refused setup, a setup that changed while the trial ran, a sandbox deleted under the trial and a namespace of the sandbox's name that is not this trial's sandbox end the trial in phase `Error` with the cause in `status.error` and `status.setup.message`. The runner is never created and the crew is not asked. The timeout is the safety net of the wait (5 minutes by default, set per wait with `TIMEOUT`), not what ends it: a condition that arrives ends the wait at once.
+
 ### Time scale: the same scenarios on any hardware
 
 A scenario declares its time gates as reference limits: `MAX_DURATION` (and the `completes within` gate that seeds it) and each `within N seconds` assertion. On a slow single accelerator those limits fail a run for time, not for quality; on a large cluster they are loose. A time scale multiplies every time gate, so the scenarios stay as written and test fairly on any hardware.

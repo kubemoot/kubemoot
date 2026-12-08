@@ -153,3 +153,34 @@ func TestCaptureEvidenceWithoutACrewChecksNothing(t *testing.T) {
 		t.Errorf("no crew, no workspace to read: %+v", ev)
 	}
 }
+
+func TestExpandSandboxNamesThePlaceholderOfTheTrial(t *testing.T) {
+	content := `DEFINE CONST QUESTION AS "Which workload in ${SANDBOX} is failing?"`
+	if got := expandSandbox(content, "fx-trial-1"); !strings.Contains(got, "in fx-trial-1 is failing") {
+		t.Errorf("the placeholder was not replaced: %s", got)
+	}
+	if got := expandSandbox(content, ""); got != content {
+		t.Errorf("a trial with no sandbox must leave the text as it is: %s", got)
+	}
+}
+
+func TestLoadFitnessTestExpandsTheSandboxInQuestionAndReference(t *testing.T) {
+	t.Setenv(envSandbox, "fx-a-1")
+	path := filepath.Join(t.TempDir(), "s.adl")
+	scenario := "DESCRIPTION d\nDEFINE CONST QUESTION AS \"What fails in ${SANDBOX}?\"\n" +
+		"SETUP\n  STEP a\n    WAIT Pod/x FOR Ready=True\n" +
+		"ASSERT(DEFER synthesis REFLECTS \"names ${SANDBOX}/web\")\n"
+	if err := os.WriteFile(path, []byte(scenario), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ft, err := loadFitnessTest(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ft.Constants["QUESTION"] != "What fails in fx-a-1?" {
+		t.Errorf("question = %q", ft.Constants["QUESTION"])
+	}
+	if len(ft.Assertions) != 1 || !strings.Contains(ft.Assertions[0].Reference, "fx-a-1/web") {
+		t.Errorf("the judge reference does not name the sandbox: %+v", ft.Assertions)
+	}
+}

@@ -1,0 +1,406 @@
+/*
+Copyright 2026.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+*/
+
+// fitness_setup.go gives a trial the situation its scenario is judged against. A scenario's SETUP
+// (operator/pkg/fitnessscript/setup.go) is applied before the question is asked: the operator creates a
+// sandbox namespace labelled with the trial, applies the setup's manifests there, waits for each stated
+// condition on the state of the cluster (never for a sleep), and only then starts the runner. The
+// sandbox is deleted when the trial ends and when its CrewFitness is deleted, like the trial's memory
+// scope. A wait whose condition never comes fails the trial after a safety timeout, with the cause in
+// status.setup and status.error.
+package controller
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	corev1 "k8s.io/api/core/v1"
+	networkingv1 "k8s.io/api/networking/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/resource"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/apimachinery/pkg/util/intstr"
+	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
+	logf "sigs.k8s.io/controller-runtime/pkg/log"
+
+	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
+	"github.com/kubemoot/kubemoot/operator/pkg/fitnessscript"
+)
+
+// +kubebuilder:rbac:groups="",resources=resourcequotas,verbs=create
+// +kubebuilder:rbac:groups=networking.k8s.io,resources=networkpolicies,verbs=create
+
+const (
+	// crewFitnessSandboxFinalizer holds a CrewFitness whose trial has a sandbox namespace until the
+	// namespace is deleted. A Namespace is cluster-scoped and cannot be owned by the namespaced
+	// CrewFitness, so the finalizer is the record that the delete is still owed.
+	crewFitnessSandboxFinalizer = "kubemoot.ai/trial-sandbox"
+
+	// The labels of a sandbox namespace. It carries no kubemoot.ai/moot label and a managed-by value of
+	// its own, so no Moot's namespace deletion ever reaches it.
+	labelFitnessSandbox        = "kubemoot.ai/fitness-sandbox"
+	labelFitnessTrial          = "kubemoot.ai/fitness-trial"
+	labelFitnessTrialNamespace = "kubemoot.ai/fitness-trial-namespace"
+	labelFitnessTrialUID       = "kubemoot.ai/fitness-trial-uid"
+
+	// envSandbox names the sandbox namespace to the runner, which puts it where the scenario writes
+	// the placeholder.
+	envSandbox = "FITNESS_SANDBOX"
+
+	// setupPollInterval is how often a wait looks at the state again. The wait ends on what it sees;
+	// the interval only sets how soon a change is noticed.
+	setupPollInterval = 2 * time.Second
+
+	// fitnessSandboxManagedBy is the managed-by value of a sandbox. It is neither a Moot's value
+	// ("kubemoot") nor the operator's own ("kubemoot-operator", which marks a namespace the operator
+	// labelled for a crew), so neither a Moot's deletion nor a crew's label cleanup reaches a sandbox.
+	fitnessSandboxManagedBy = "kubemoot-fitness"
+
+	// maxSandboxLabelName is how much of the CrewFitness name the trial label and the namespace name
+	// carry: a label value and a namespace name are at most 63 characters. The hash in the namespace
+	// name keeps two trials with the same start apart.
+	maxSandboxLabelName = 44
+
+	sandboxQuotaName = "fitness-sandbox"
+	sandboxPolicy    = "fitness-sandbox-isolation"
+	sandboxMaxPods   = "20"
+	sandboxMaxSvcs   = "10"
+	// sandboxPodSecurity is the Pod Security level the sandbox enforces, so a fixture cannot be a
+	// privileged pod or mount the node.
+	sandboxPodSecurity = "baseline"
+)
+
+// trialLabel is the CrewFitness name as a label value and a namespace name carry it: lower case, dots as
+// hyphens (a CrewFitness name may hold dots, a namespace name may not), at most maxSandboxLabelName
+// characters, and ending in a letter or digit.
+func trialLabel(name string) string {
+	name = strings.ToLower(strings.ReplaceAll(name, ".", "-"))
+	if len(name) > maxSandboxLabelName {
+		name = name[:maxSandboxLabelName]
+	}
+	return strings.TrimRight(name, "-")
+}
+
+// sandboxName is the namespace of a trial: its CrewFitness's name, shortened to fit, and a short hash of
+// the namespace and name so two Moots' trials, or two names that shorten alike, never share a sandbox.
+func sandboxName(cf *kubemootv1alpha1.CrewFitness) string {
+	sum := sha256.Sum256([]byte(cf.Namespace + "/" + cf.Name))
+	return "fx-" + trialLabel(cf.Name) + "-" + hex.EncodeToString(sum[:3])
+}
+
+// isSandboxOf reports whether the namespace is the fitness sandbox made for the trial of that namespace
+// and name (whatever incarnation of it): it carries the sandbox label and the trial's labels and has the
+// name the trial's sandbox has.
+func isSandboxOf(ns *corev1.Namespace, cf *kubemootv1alpha1.CrewFitness) bool {
+	return ns.Labels[labelFitnessSandbox] == valueTrue && ns.Name == sandboxName(cf) &&
+		ns.Labels[labelFitnessTrial] == trialLabel(cf.Name) && ns.Labels[labelFitnessTrialNamespace] == cf.Namespace
+}
+
+// withSandbox tells the runner the sandbox namespace, where the scenario's question and judge
+// reference name it.
+func withSandbox(spec *corev1.PodSpec, sandbox string) {
+	if sandbox == "" {
+		return
+	}
+	for i := range spec.Containers {
+		if spec.Containers[i].Name == componentFitnessRunner {
+			spec.Containers[i].Env = append(spec.Containers[i].Env, corev1.EnvVar{Name: envSandbox, Value: sandbox})
+		}
+	}
+}
+
+// setupGate brings the trial's situation into being before the runner starts. done is true when the
+// caller must return res and err (the setup is still running or failed); false means there is no setup
+// or it is ready and the Job may be created.
+func (r *CrewFitnessReconciler) setupGate(ctx context.Context, cf *kubemootv1alpha1.CrewFitness, content string) (done bool, res ctrl.Result, err error) {
+	ft := fitnessscript.ParseFitnessTest(content)
+	if ft.SetupErr != nil {
+		res, err = r.setError(ctx, cf, "the scenario's setup is refused: "+ft.SetupErr.Error())
+		return true, res, err
+	}
+	if len(ft.Setup) == 0 || (cf.Status.Setup != nil && cf.Status.Setup.Phase == kubemootv1alpha1.CrewFitnessSetupReady) {
+		return false, ctrl.Result{}, nil
+	}
+	return r.advanceSetup(ctx, cf, ft.Setup)
+}
+
+// advanceSetup carries the setup as far as the cluster's state lets it go in one pass.
+func (r *CrewFitnessReconciler) advanceSetup(ctx context.Context, cf *kubemootv1alpha1.CrewFitness, ops []fitnessscript.SetupOp) (bool, ctrl.Result, error) {
+	if err := addFinalizer(ctx, r.Client, cf, crewFitnessSandboxFinalizer); err != nil {
+		return true, ctrl.Result{}, err
+	}
+	sandbox := sandboxName(cf)
+	if cf.Status.Setup == nil {
+		cf.Status.Setup = &kubemootv1alpha1.CrewFitnessSetup{
+			Phase: kubemootv1alpha1.CrewFitnessSetupRunning, Sandbox: sandbox, Operations: int32(len(ops)),
+		}
+	}
+	st := cf.Status.Setup
+	if int(st.Operations) != len(ops) {
+		return r.recordSetup(ctx, cf, setupProgress{fail: fmt.Sprintf(
+			"the scenario's setup changed while the trial ran: it had %d operations and now has %d", st.Operations, len(ops))})
+	}
+	now := time.Now()
+	ready, p, err := r.ensureSandbox(ctx, cf, sandbox, now)
+	if err != nil {
+		return true, ctrl.Result{}, err
+	}
+	if ready {
+		if p, err = r.runOps(ctx, cf, ops, sandbox, now); err != nil {
+			return true, ctrl.Result{}, err
+		}
+	}
+	return r.recordSetup(ctx, cf, p)
+}
+
+// recordSetup writes the pass's outcome to status and says what the caller does next.
+func (r *CrewFitnessReconciler) recordSetup(ctx context.Context, cf *kubemootv1alpha1.CrewFitness, p setupProgress) (bool, ctrl.Result, error) {
+	st := cf.Status.Setup
+	switch {
+	case p.fail != "":
+		st.Phase, st.Message = kubemootv1alpha1.CrewFitnessSetupFailed, p.fail
+		res, err := r.setError(ctx, cf, "setup failed: "+p.fail)
+		return true, res, err
+	case p.ready:
+		st.Phase, st.Message, st.WaitingSince = kubemootv1alpha1.CrewFitnessSetupReady, "", nil
+		return false, ctrl.Result{}, r.Status().Update(ctx, cf)
+	}
+	if p.message != "" {
+		st.Message = p.message
+	}
+	return true, ctrl.Result{RequeueAfter: setupPollInterval}, r.Status().Update(ctx, cf)
+}
+
+// setupProgress is how far one pass got: ready when every operation is done, fail with the cause when
+// the trial cannot have its situation, else it is waiting on the state of the cluster.
+type setupProgress struct {
+	ready   bool
+	fail    string
+	message string
+}
+
+func (p setupProgress) stops() bool { return p.ready || p.fail != "" || p.message != "" }
+
+// runOps performs the operations in order from the first not done: an apply is done once its objects
+// are applied, a wait once its condition is seen. It stops at the first wait whose condition is not
+// there yet. Each finished operation is written to status before the next begins, so a lost update
+// repeats only the operation it followed (an apply again changes nothing) and never an earlier one,
+// which would undo a later step's change.
+func (r *CrewFitnessReconciler) runOps(ctx context.Context, cf *kubemootv1alpha1.CrewFitness,
+	ops []fitnessscript.SetupOp, sandbox string, now time.Time) (setupProgress, error) {
+	st := cf.Status.Setup
+	for int(st.Done) < len(ops) {
+		op := ops[st.Done]
+		st.Step = op.Step
+		var p setupProgress
+		var err error
+		if op.Kind == fitnessscript.SetupApply {
+			p, err = r.runApply(ctx, op, sandbox)
+		} else {
+			p, err = r.runWait(ctx, st, op, sandbox, now)
+		}
+		if err != nil || p.stops() {
+			return p, err
+		}
+		st.Done++
+		st.WaitingSince = nil
+		if int(st.Done) < len(ops) {
+			if err := r.Status().Update(ctx, cf); err != nil {
+				return p, err
+			}
+			st = cf.Status.Setup // the update replaced the status with the server's copy
+		}
+	}
+	return setupProgress{ready: true}, nil
+}
+
+// runApply applies every manifest of the operation to the sandbox.
+func (r *CrewFitnessReconciler) runApply(ctx context.Context, op fitnessscript.SetupOp, sandbox string) (setupProgress, error) {
+	for _, m := range op.Manifests {
+		err := applyFixture(ctx, r.Client, sandbox, m)
+		switch {
+		case err == nil:
+		case permanentFixtureError(err):
+			return setupProgress{fail: fmt.Sprintf("step %q: %s %s/%s: %v", op.Step, "apply", m.Kind, m.Name, err)}, nil
+		default:
+			return setupProgress{}, err
+		}
+	}
+	return setupProgress{}, nil
+}
+
+// runWait looks once at the state the wait stands on.
+func (r *CrewFitnessReconciler) runWait(ctx context.Context, st *kubemootv1alpha1.CrewFitnessSetup,
+	op fitnessscript.SetupOp, sandbox string, now time.Time) (setupProgress, error) {
+	obs, err := observeWait(ctx, r.Client, sandbox, op.Wait)
+	switch {
+	case errors.Is(err, errFixtureRefused):
+		return setupProgress{fail: fmt.Sprintf("step %q: %v", op.Step, err)}, nil
+	case err != nil:
+		return setupProgress{}, err
+	case obs.satisfied():
+		return setupProgress{}, nil
+	}
+	if st.WaitingSince == nil {
+		t := metav1.NewTime(now)
+		st.WaitingSince = &t
+	}
+	what := op.Describe()
+	if waitTimedOut(&st.WaitingSince.Time, now, op.Wait.Timeout) {
+		return setupProgress{fail: fmt.Sprintf("step %q: the condition never came: %s within %s; last seen: %s",
+			op.Step, what, op.Wait.Timeout, obs.Seen)}, nil
+	}
+	return setupProgress{message: fmt.Sprintf("step %q: %s; seen: %s", op.Step, what, obs.Seen)}, nil
+}
+
+// reader reads through the API server when the reconciler has a reader that does, so a decision about
+// a namespace never rests on a cache that has not seen it yet.
+func (r *CrewFitnessReconciler) reader() client.Reader {
+	if r.APIReader != nil {
+		return r.APIReader
+	}
+	return r.Client
+}
+
+// ensureSandbox makes sure the trial's namespace exists, labelled with the trial, with its quota and
+// network policy. It returns ready when the namespace can take fixtures. Otherwise the progress says
+// why: a failure when a namespace of that name is not this trial's sandbox (it is left alone) or the
+// trial's own sandbox was deleted under it, and a wait, under the safety timeout, while an earlier
+// incarnation's sandbox is still going away.
+func (r *CrewFitnessReconciler) ensureSandbox(ctx context.Context, cf *kubemootv1alpha1.CrewFitness, name string,
+	now time.Time) (ready bool, p setupProgress, err error) {
+	ns := &corev1.Namespace{}
+	err = r.reader().Get(ctx, types.NamespacedName{Name: name}, ns)
+	switch {
+	case apierrors.IsNotFound(err):
+		err = r.createSandbox(ctx, cf, name)
+		return err == nil, setupProgress{}, err
+	case err != nil:
+		return false, p, err
+	case !isSandboxOf(ns, cf):
+		return false, setupProgress{fail: fmt.Sprintf(
+			"namespace %q exists and is not a fitness sandbox of this trial; it is left alone", name)}, nil
+	}
+	own := ns.Labels[labelFitnessTrialUID] == string(cf.UID)
+	switch {
+	case !ns.DeletionTimestamp.IsZero() && own:
+		return false, setupProgress{fail: "the trial's sandbox namespace was deleted while its setup ran"}, nil
+	case !ns.DeletionTimestamp.IsZero():
+		return false, r.waitForEarlierSandbox(cf.Status.Setup, now), nil
+	case !own:
+		// The sandbox of an earlier CrewFitness of this name: its fixtures are not this trial's.
+		return false, setupProgress{}, client.IgnoreNotFound(r.Delete(ctx, ns))
+	}
+	if cf.Status.Setup.Done > 0 {
+		return true, setupProgress{}, nil // the guards were made before the first operation finished
+	}
+	return true, setupProgress{}, r.ensureSandboxGuards(ctx, name)
+}
+
+// waitForEarlierSandbox holds the setup while a sandbox of an earlier trial of this name terminates,
+// failing it only if that does not end within the safety timeout.
+func (r *CrewFitnessReconciler) waitForEarlierSandbox(st *kubemootv1alpha1.CrewFitnessSetup, now time.Time) setupProgress {
+	if st.WaitingSince == nil {
+		t := metav1.NewTime(now)
+		st.WaitingSince = &t
+	}
+	if waitTimedOut(&st.WaitingSince.Time, now, fitnessscript.DefaultSetupTimeout) {
+		return setupProgress{fail: "the sandbox of an earlier trial of this name did not finish terminating within " +
+			fitnessscript.DefaultSetupTimeout.String()}
+	}
+	return setupProgress{message: "waiting for the sandbox of an earlier trial of this name to terminate"}
+}
+
+// createSandbox creates the namespace, labelled with the trial and enforcing the baseline Pod Security
+// level, then its guards.
+func (r *CrewFitnessReconciler) createSandbox(ctx context.Context, cf *kubemootv1alpha1.CrewFitness, name string) error {
+	ns := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: name, Labels: map[string]string{
+		labelManagedBy:                       fitnessSandboxManagedBy,
+		labelFitnessSandbox:                  valueTrue,
+		labelFitnessTrial:                    trialLabel(cf.Name),
+		labelFitnessTrialNamespace:           cf.Namespace,
+		labelFitnessTrialUID:                 string(cf.UID),
+		"pod-security.kubernetes.io/enforce": sandboxPodSecurity,
+	}}}
+	if err := r.Create(ctx, ns); client.IgnoreAlreadyExists(err) != nil {
+		return err
+	}
+	logf.FromContext(ctx).Info("Created the trial's sandbox namespace", "sandbox", name, "crewfitness", cf.Name)
+	return r.ensureSandboxGuards(ctx, name)
+}
+
+// ensureSandboxGuards makes sure the sandbox holds its quota, which bounds what a fixture can start, and
+// its network policy, which keeps a fixture's traffic inside the sandbox. It runs on every pass until
+// the setup is ready, so a namespace the operator made and then crashed on is finished, not trusted.
+func (r *CrewFitnessReconciler) ensureSandboxGuards(ctx context.Context, name string) error {
+	quota := &corev1.ResourceQuota{
+		ObjectMeta: metav1.ObjectMeta{Name: sandboxQuotaName, Namespace: name},
+		Spec: corev1.ResourceQuotaSpec{Hard: corev1.ResourceList{
+			corev1.ResourcePods:     resource.MustParse(sandboxMaxPods),
+			corev1.ResourceServices: resource.MustParse(sandboxMaxSvcs),
+		}},
+	}
+	if err := r.Create(ctx, quota); client.IgnoreAlreadyExists(err) != nil {
+		return err
+	}
+	return client.IgnoreAlreadyExists(r.Create(ctx, sandboxNetworkPolicy(name)))
+}
+
+// sandboxNetworkPolicy lets the sandbox's pods talk to each other and resolve names, and nothing else:
+// no traffic in from, or out to, another namespace but DNS.
+func sandboxNetworkPolicy(name string) *networkingv1.NetworkPolicy {
+	dns := intstr.FromInt32(53)
+	udp, tcp := corev1.ProtocolUDP, corev1.ProtocolTCP
+	return &networkingv1.NetworkPolicy{
+		ObjectMeta: metav1.ObjectMeta{Name: sandboxPolicy, Namespace: name},
+		Spec: networkingv1.NetworkPolicySpec{
+			PodSelector: metav1.LabelSelector{},
+			PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeIngress, networkingv1.PolicyTypeEgress},
+			Ingress:     []networkingv1.NetworkPolicyIngressRule{{From: []networkingv1.NetworkPolicyPeer{{PodSelector: &metav1.LabelSelector{}}}}},
+			Egress: []networkingv1.NetworkPolicyEgressRule{
+				{To: []networkingv1.NetworkPolicyPeer{{PodSelector: &metav1.LabelSelector{}}}},
+				{
+					To:    []networkingv1.NetworkPolicyPeer{{NamespaceSelector: &metav1.LabelSelector{}}},
+					Ports: []networkingv1.NetworkPolicyPort{{Protocol: &udp, Port: &dns}, {Protocol: &tcp, Port: &dns}},
+				},
+			},
+		},
+	}
+}
+
+// releaseSandbox deletes the trial's sandbox when the trial ends or its CrewFitness is deleted, and lets
+// go of the CrewFitness. It deletes only a namespace that is a sandbox of this trial; a namespace of the
+// name that is something else is left alone. The namespace terminates on its own after the delete.
+func (r *CrewFitnessReconciler) releaseSandbox(ctx context.Context, cf *kubemootv1alpha1.CrewFitness) error {
+	if !controllerutil.ContainsFinalizer(cf, crewFitnessSandboxFinalizer) {
+		return nil
+	}
+	ns := &corev1.Namespace{}
+	err := r.reader().Get(ctx, types.NamespacedName{Name: sandboxName(cf)}, ns)
+	switch {
+	case apierrors.IsNotFound(err):
+	case err != nil:
+		return fmt.Errorf("reading the trial's sandbox: %w", err)
+	case isSandboxOf(ns, cf) && ns.DeletionTimestamp.IsZero():
+		if err := client.IgnoreNotFound(r.Delete(ctx, ns)); err != nil {
+			return fmt.Errorf("deleting the trial's sandbox: %w", err)
+		}
+		logf.FromContext(ctx).Info("Deleted the trial's sandbox namespace", "sandbox", ns.Name, "crewfitness", cf.Name)
+	}
+	return removeFinalizer(ctx, r.Client, cf, crewFitnessSandboxFinalizer)
+}

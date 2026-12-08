@@ -110,6 +110,50 @@ type CrewFitnessQuality struct {
 	Note string `json:"note,omitempty"`
 }
 
+// CrewFitnessSetupPhase is where a trial's scenario setup stands.
+// +kubebuilder:validation:Enum=Running;Ready;Failed
+type CrewFitnessSetupPhase string
+
+const (
+	// CrewFitnessSetupRunning: the operator is applying the setup's steps and waiting for their conditions.
+	CrewFitnessSetupRunning CrewFitnessSetupPhase = "Running"
+	// CrewFitnessSetupReady: every operation of the setup is done and the question is asked.
+	CrewFitnessSetupReady CrewFitnessSetupPhase = "Ready"
+	// CrewFitnessSetupFailed: an operation failed or its condition never came; the trial is in phase Error.
+	CrewFitnessSetupFailed CrewFitnessSetupPhase = "Failed"
+)
+
+// CrewFitnessSetup is the progress of the scenario's SETUP: the fixtures a trial is judged against,
+// applied to a sandbox namespace the operator creates for this trial and deletes when it ends.
+type CrewFitnessSetup struct {
+	// Phase is Running while the setup is applied, Ready when the question may be asked, Failed when
+	// the trial could not get the situation its scenario describes.
+	Phase CrewFitnessSetupPhase `json:"phase"`
+
+	// Sandbox is the namespace the fixtures live in, labelled with this trial.
+	Sandbox string `json:"sandbox"`
+
+	// Operations is how many operations (an apply or a wait) the setup has.
+	Operations int32 `json:"operations"`
+
+	// Done is how many operations are finished; the next one is operation number Done+1.
+	Done int32 `json:"done"`
+
+	// Step is the step the setup is in, by the scenario's name for it.
+	// +optional
+	Step string `json:"step,omitempty"`
+
+	// WaitingSince is when the operation now waited on was first looked at. A wait that has not seen
+	// its condition a safety timeout after this fails the trial; the wait itself ends on the state.
+	// +optional
+	WaitingSince *metav1.Time `json:"waitingSince,omitempty"`
+
+	// Message says what the setup is waiting for, or why it failed.
+	// +optional
+	// +kubebuilder:validation:MaxLength=1024
+	Message string `json:"message,omitempty"`
+}
+
 // CrewFitnessStatus defines the observed state of CrewFitness
 type CrewFitnessStatus struct {
 	// Phase is the current lifecycle phase
@@ -142,6 +186,10 @@ type CrewFitnessStatus struct {
 	// when the scenario declares the kind of work it tests.
 	// +optional
 	Quality *CrewFitnessQuality `json:"quality,omitempty"`
+
+	// Setup is the progress of the scenario's SETUP; present only when the scenario declares one.
+	// +optional
+	Setup *CrewFitnessSetup `json:"setup,omitempty"`
 
 	// Conditions represent the latest available observations
 	// +optional

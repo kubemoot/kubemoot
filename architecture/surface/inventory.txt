@@ -913,6 +913,14 @@ crd-field	CrewFitness.status.quality.note
 crd-field	CrewFitness.status.quality.recorded
 crd-field	CrewFitness.status.quality.right
 crd-field	CrewFitness.status.quality.work
+crd-field	CrewFitness.status.setup
+crd-field	CrewFitness.status.setup.done
+crd-field	CrewFitness.status.setup.message
+crd-field	CrewFitness.status.setup.operations
+crd-field	CrewFitness.status.setup.phase
+crd-field	CrewFitness.status.setup.sandbox
+crd-field	CrewFitness.status.setup.step
+crd-field	CrewFitness.status.setup.waitingSince
 crd-field	CrewFitness.status.startedAt
 crd-field	CrewFitnessSuite.apiVersion
 crd-field	CrewFitnessSuite.kind

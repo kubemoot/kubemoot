@@ -11,6 +11,7 @@ rules:
   resources:
   - configmaps
   - namespaces
+  - pods
   - secrets
   - serviceaccounts
   - services
@@ -34,15 +35,22 @@ rules:
   resources:
   - nodes
   - persistentvolumeclaims
-  - pods
   verbs:
   - get
   - list
   - watch
 - apiGroups:
+  - ""
+  resources:
+  - resourcequotas
+  verbs:
+  - create
+- apiGroups:
   - apps
   resources:
+  - daemonsets
   - deployments
+  - statefulsets
   verbs:
   - create
   - delete
@@ -66,6 +74,7 @@ rules:
 - apiGroups:
   - batch
   resources:
+  - cronjobs
   - jobs
   verbs:
   - create
