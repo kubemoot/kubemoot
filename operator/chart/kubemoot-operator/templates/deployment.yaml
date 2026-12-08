@@ -46,6 +46,7 @@ spec:
             - --leader-renew-deadline={{ .Values.leaderElection.renewDeadline | default "50s" }}
             - --leader-retry-period={{ .Values.leaderElection.retryPeriod | default "10s" }}
             {{- end }}
+            - --fitness-sandbox-read-roles={{ include "kubemoot-operator.fitnessReadRoles" . | fromJsonArray | join "," }}
             - --health-probe-bind-address=:{{ .Values.health.port }}
             - --metrics-bind-address=:{{ .Values.metrics.port }}
             {{- if .Values.webhook.enabled }}

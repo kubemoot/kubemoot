@@ -26,6 +26,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime/debug"
+	"strings"
 	"time"
 
 	// Import all Kubernetes client auth plugins (e.g. Azure, GCP, OIDC, etc.)
@@ -346,6 +347,7 @@ type managerFlags struct {
 	webhookCertName      string
 	webhookCertKey       string
 	enableLeaderElection bool
+	sandboxReadRoles     string
 	leaseDuration        time.Duration
 	renewDeadline        time.Duration
 	retryPeriod          time.Duration
@@ -376,6 +378,9 @@ func parseFlags() managerFlags {
 		"How often clients should poll the lease.")
 	flag.BoolVar(&f.secureMetrics, "metrics-secure", true,
 		"If set, the metrics endpoint is served securely via HTTPS. Use --metrics-secure=false to use HTTP instead.")
+	flag.StringVar(&f.sandboxReadRoles, "fitness-sandbox-read-roles", "view",
+		"Comma-separated ClusterRoles a CrewFitnessSuite may name in spec.sandboxReadRole. The chart renders it from "+
+			"the same value as the ClusterRole that lets the operator bind them.")
 	flag.StringVar(&f.webhookCertPath, "webhook-cert-path", "", "The directory that contains the webhook certificate.")
 	flag.StringVar(&f.webhookCertName, "webhook-cert-name", tlsCertFile, "The name of the webhook certificate file.")
 	flag.StringVar(&f.webhookCertKey, "webhook-cert-key", tlsKeyFile, "The name of the webhook key file.")
@@ -641,7 +646,8 @@ func runOperator() {
 		}).SetupWithManager},
 		{"CrewFitness", (&controller.CrewFitnessReconciler{
 			Client: mgr.GetClient(), APIReader: mgr.GetAPIReader(), RESTConfig: mgr.GetConfig(), Scheme: mgr.GetScheme(),
-			ConfigCache: configCache, MemoryStore: mootStore[controller.MemoryPurger](),
+			SandboxReadRoles: splitRoles(f.sandboxReadRoles), ConfigCache: configCache,
+			MemoryStore: mootStore[controller.MemoryPurger](),
 		}).SetupWithManager},
 		{"CrewFitnessSuite", (&controller.CrewFitnessSuiteReconciler{
 			Client: mgr.GetClient(), APIReader: mgr.GetAPIReader(), Scheme: mgr.GetScheme(), NATS: natsPool,
@@ -772,4 +778,15 @@ func mootDataRemover(c ctrlclient.Client, bus *busacct.Manager, pool *kubemootna
 		return nil
 	}
 	return &controller.NATSDataRemover{Pool: pool, Bus: bus, Client: c}
+}
+
+// splitRoles reads a comma-separated list of role names, dropping blanks.
+func splitRoles(list string) []string {
+	var out []string
+	for _, r := range strings.Split(list, ",") {
+		if r = strings.TrimSpace(r); r != "" {
+			out = append(out, r)
+		}
+	}
+	return out
 }

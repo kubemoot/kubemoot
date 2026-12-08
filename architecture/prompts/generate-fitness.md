@@ -497,7 +497,7 @@ the rule changes:
 - The fixture allowlist is the table of `operator/pkg/fitnessscript/setup.go` between the `fixture-kinds:begin` and `fixture-kinds:end` markers. A cluster-scoped kind or a kind that grants access in it is a violation, and a table that cannot be read fails: the function never passes vacuously.
 - `fitness_setup_apply.go` is the one writer of fixtures. It must check the kind with `FixtureAPIVersion`, refuse finalizers (`GetFinalizers()`) and owner references (`GetOwnerReferences()`), and set the namespace of every object to `sandbox`. The parser reads `Finalizers` and `OwnerReferences` to refuse them too.
 - `fitness_setup_wait.go` writes nothing. `fitness_setup.go` writes only the sandbox namespace (`ns`), its quota (`quota`), its network policy (`sandboxNetworkPolicy(`), the fixture identity (`sa`, `binding`, the token request `sa, req`) and the CrewFitness status (`cf`).
-- The operator holds no right on a fixture kind: no `kubebuilder:rbac` marker of the setup files names one, and `applyFixture` is never called with the operator's own client (`r`). The chart's `templates/fitness-fixtures-rbac.yaml` ClusterRole holds only the allowlisted workload kinds, never a Secret, access object, namespace or wildcard.
+- The operator holds no right on a fixture kind: no `kubebuilder:rbac` marker of the setup files names one, and `applyFixture` is never called with the operator's own client (`r`). The chart's `templates/fitness-fixtures-rbac.yaml` ClusterRole holds only the allowlisted workload kinds, never a Secret, access object, namespace or wildcard. `ensureReadBinding` calls `sandboxReadRoleAllowed(` before it binds the suite's read role, and the chart's `bind` rule names its roles (`resourceNames`).
 - A function of `fitness_setup.go` that deletes a namespace calls `isSandboxOf` in the same function, and `isSandboxOf` reads the sandbox, trial and trial-namespace labels.
 - No Go file outside the setup files and the parser calls `applyFixture` or builds a `SetupManifest`.
 - The violation fixtures build a minimal healthy tree (`fixtures/fitness-fixtures-stay-in-the-sandbox/healthy-tree.sh`) and break one thing each.
@@ -595,10 +595,19 @@ role=operator/chart/kubemoot-operator/templates/fitness-fixtures-rbac.yaml
 if [ ! -f "${role}" ]; then
   arch_fail "${role} not found, so the fixtures ClusterRole cannot be checked"
 else
-  rules="$(awk '/with \.Values\.fitness/ {exit} {print}' "${role}" | grep -E '^[[:space:]]*resources:' || true)"
+  rules="$(awk '/fitness-bind/ {exit} {print}' "${role}" | grep -E '^[[:space:]]*resources:' || true)"
   [ -n "${rules}" ] || arch_fail "${role}: no rules found in the fixtures ClusterRole"
   grep -qE '"(secrets|serviceaccounts|roles|rolebindings|clusterroles|clusterrolebindings|namespaces|nodes|persistentvolumes|\*)"' <<<"${rules}" &&
     arch_fail "${role}: the fixtures ClusterRole grants a Secret, an access object, a namespace or a wildcard: ${rules}"
+fi
+# 4d. The read role a suite names is checked against the chart's list before it is bound, and the chart's bind right names its roles.
+if [ -f "${setup}" ]; then
+  awk '/^func \(r \*CrewFitnessReconciler\) ensureReadBinding/ {in_f=1} in_f && /sandboxReadRoleAllowed\(/ {ok=1} in_f && /^}/ {exit} END {exit !ok}' "${setup}" ||
+    arch_fail "${setup}: ensureReadBinding binds the suite's read role without checking it against the chart's list (sandboxReadRoleAllowed)"
+fi
+if [ -f "${role}" ]; then
+  grep -A2 'verbs: \["bind"\]' "${role}" | grep -q 'resourceNames:' ||
+    arch_fail "${role}: the operator's bind right does not name its roles (resourceNames), so it would bind any ClusterRole"
 fi
 # 5. No other fitness or controller code applies fixtures or writes through the fixture writer.
 other="$(arch_scan 'applyFixture\(|SetupManifest\{' '' drop '*.go' | grep -vE "^\./(${ctl}/fitness_setup[a-z_]*\.go|operator/pkg/fitnessscript/)" || true)"

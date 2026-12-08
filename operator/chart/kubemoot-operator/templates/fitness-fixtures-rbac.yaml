@@ -23,34 +23,35 @@ rules:
 - apiGroups: ["batch"]
   resources: ["cronjobs", "jobs"]
   verbs: ["create", "delete", "get", "list", "patch", "update", "watch"]
-{{- with .Values.fitness.sandboxReadRoles }}
 ---
-# The operator may bind these ClusterRoles in a sandbox, for a suite whose spec.sandboxReadRole names one.
+# The one place the roles a fitness sandbox binds are named. The operator may bind the fixtures role and
+# the read roles of the list the chart also hands the operator as --fitness-sandbox-read-roles (the
+# built-in view and fitness.sandboxReadRoles), and no other role: resourceNames is never empty, so
+# the right is never a wildcard.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
-  name: {{ include "kubemoot-operator.fullname" $ }}-fitness-bind-read
+  name: {{ include "kubemoot-operator.fullname" . }}-fitness-bind
   labels:
-    {{- include "kubemoot-operator.labels" $ | nindent 4 }}
+    {{- include "kubemoot-operator.labels" . | nindent 4 }}
 rules:
 - apiGroups: ["rbac.authorization.k8s.io"]
   resources: ["clusterroles"]
   verbs: ["bind"]
-  resourceNames: {{ toJson . }}
+  resourceNames: {{ concat (list "kubemoot-fitness-fixtures") (include "kubemoot-operator.fitnessReadRoles" . | fromJsonArray) | toJson }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata:
-  name: {{ include "kubemoot-operator.fullname" $ }}-fitness-bind-read
+  name: {{ include "kubemoot-operator.fullname" . }}-fitness-bind
   labels:
-    {{- include "kubemoot-operator.labels" $ | nindent 4 }}
+    {{- include "kubemoot-operator.labels" . | nindent 4 }}
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole
-  name: {{ include "kubemoot-operator.fullname" $ }}-fitness-bind-read
+  name: {{ include "kubemoot-operator.fullname" . }}-fitness-bind
 subjects:
 - kind: ServiceAccount
-  name: {{ include "kubemoot-operator.serviceAccountName" $ }}
-  namespace: {{ $.Release.Namespace }}
-{{- end }}
+  name: {{ include "kubemoot-operator.serviceAccountName" . }}
+  namespace: {{ .Release.Namespace }}
 {{- end }}

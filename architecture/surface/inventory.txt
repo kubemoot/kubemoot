@@ -165,6 +165,8 @@ chart-value	kubemoot-operator	discussionGateway.askerPolicyHosts
 chart-value	kubemoot-operator	discussionGateway.tls
 chart-value	kubemoot-operator	discussionGateway.tls.enabled
 chart-value	kubemoot-operator	discussionGateway.tls.plainListener
+chart-value	kubemoot-operator	fitness
+chart-value	kubemoot-operator	fitness.sandboxReadRoles
 chart-value	kubemoot-operator	fullnameOverride
 chart-value	kubemoot-operator	gateway
 chart-value	kubemoot-operator	gateway.enabled
@@ -886,6 +888,7 @@ crd-field	CrewFitness.metadata
 crd-field	CrewFitness.spec
 crd-field	CrewFitness.spec.configMapRef
 crd-field	CrewFitness.spec.crewRef
+crd-field	CrewFitness.spec.sandboxReadRole
 crd-field	CrewFitness.spec.testContent
 crd-field	CrewFitness.spec.testRef
 crd-field	CrewFitness.spec.timeScale
@@ -938,6 +941,7 @@ crd-field	CrewFitnessSuite.spec.purpose
 crd-field	CrewFitnessSuite.spec.rejudge
 crd-field	CrewFitnessSuite.spec.rejudge.runId
 crd-field	CrewFitnessSuite.spec.rejudge.suite
+crd-field	CrewFitnessSuite.spec.sandboxReadRole
 crd-field	CrewFitnessSuite.spec.scripts
 crd-field	CrewFitnessSuite.spec.scripts.configMapRef
 crd-field	CrewFitnessSuite.spec.scripts.testContent
