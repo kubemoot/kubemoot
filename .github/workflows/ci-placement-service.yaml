@@ -14,6 +14,7 @@ on:
       - 'config/gradle/**'
       - '.github/scripts/check-native-libs.sh'
       - '.github/scripts/check-native-target.sh'
+      - '.github/scripts/check-native-boot.sh'
       - '.github/workflows/ci-placement-service.yaml'
       - 'Makefile'
       - 'scripts/verify.sh'
@@ -120,29 +121,20 @@ jobs:
       - name: Check the binary targets every x86-64 CPU
         run: .github/scripts/check-native-target.sh placement-service/build
 
-      - name: Start the native binary (native check)
-        if: ${{ inputs.native_check }}
+      # Quarkus runs static init while the image is built, so a bean that reads a runtime config value
+      # there freezes the build machine's value, and the pod then refuses to start because its
+      # environment differs. The binary is started with values that differ from the application.properties
+      # defaults and must stay up and answer liveness without NATS, with no static-init mismatch. A
+      # boot with the defaults cannot show it.
+      - name: Start the native binary with non-default runtime config
         timeout-minutes: 3
-        working-directory: placement-service
-        env:
-          QUARKUS_HTTP_PORT: '18080'
-        # Checks what native compilation can break (startup, reflection, JSON), not NATS
-        # connectivity: liveness does not depend on NATS or on holding the lease.
         run: |
-          runner=(build/*-runner)
-          "./${runner[0]}" > runner.log 2>&1 &
-          pid=$!
-          until curl -sf "http://localhost:${QUARKUS_HTTP_PORT}/q/health/live" >/dev/null; do
-            if ! kill -0 "${pid}" 2>/dev/null; then
-              echo "::error::The native binary exited during startup"
-              cat runner.log
-              exit 1
-            fi
-            sleep 1
-          done
-          kill "${pid}"
-          cat runner.log
-          echo "Native binary started and answered /q/health/live."
+          runners=(placement-service/build/*-runner)
+          [ "${#runners[@]}" -eq 1 ] || { echo "want one native binary, found: ${runners[*]}"; exit 1; }
+          .github/scripts/check-native-boot.sh "${runners[0]}" 18080 \
+            NATS_URL=nats://127.0.0.1:14222 HOSTNAME=placement-boot-check \
+            KUBEMOOT_PLACEMENT_LEASE_SECONDS=9 KUBEMOOT_PLACEMENT_TICKET_TTL_SECONDS=120 \
+            KUBEMOOT_PLACEMENT_DEFAULT_POLICY=algorithm
 
       - name: Set up the build helpers
         if: ${{ !inputs.native_check }}
