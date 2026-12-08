@@ -60,6 +60,15 @@ public class Leadership {
         void demoted(boolean leaseLost);
     }
 
+    /**
+     * Shows the replica's role outside the process (the label on its Pod that the Service selects on).
+     * Called on every step with what the replica is now, so an implementation writes only a change and
+     * retries a write that failed; it must not block.
+     */
+    interface RoleMarker {
+        void mark(boolean leader);
+    }
+
     /** Opens the lease store, or fails when NATS is not reachable. */
     interface StoreSource {
         LeaseStore open() throws IOException;
@@ -70,6 +79,7 @@ public class Leadership {
     private final LongSupplier nanoClock;
     private final Duration lease;
     private final Duration fence;
+    private final RoleMarker roleMarker;
     private Callbacks callbacks = new Callbacks() {
         @Override public void elected() { /* nothing until the service registers */ }
         @Override public void demoted(boolean leaseLost) { /* nothing until the service registers */ }
@@ -81,11 +91,16 @@ public class Leadership {
     private long revision;
 
     @Inject
-    public Leadership(ServiceSettings settings, NatsConnection nats) {
-        this(settings, () -> new KvLeaseStore(nats.require(), LEADER_BUCKET), System::nanoTime);
+    public Leadership(ServiceSettings settings, NatsConnection nats, PodRoleLabeler roleLabeler) {
+        this(settings, () -> new KvLeaseStore(nats.require(), LEADER_BUCKET), System::nanoTime, roleLabeler);
     }
 
     Leadership(ServiceSettings settings, StoreSource storeSource, LongSupplier nanoClock) {
+        this(settings, storeSource, nanoClock, leader -> { });
+    }
+
+    Leadership(ServiceSettings settings, StoreSource storeSource, LongSupplier nanoClock, RoleMarker roleMarker) {
+        this.roleMarker = roleMarker;
         this.settings = settings;
         this.storeSource = storeSource;
         this.nanoClock = nanoClock;
@@ -124,6 +139,16 @@ public class Leadership {
             }
         } catch (RuntimeException e) {
             log.warn("Leadership step failed: {}", e.getMessage());
+        }
+        showRole();
+    }
+
+    /** Tells the marker what this replica is now: after the step, so a lease taken but given back is never shown. */
+    private void showRole() {
+        try {
+            roleMarker.mark(leader);
+        } catch (RuntimeException e) {
+            log.warn("Showing the placement role failed: {}", e.getMessage());
         }
     }
 
@@ -223,6 +248,7 @@ public class Leadership {
         } finally {
             leader = false;
         }
+        showRole();
         try {
             if (store != null) {
                 store.release(LEASE_KEY, revision);

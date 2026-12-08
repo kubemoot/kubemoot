@@ -22,6 +22,8 @@ public class ServiceSettings {
     private final Duration lease;
     private final Duration ticketTtl;
     private final String defaultPolicy;
+    private final Optional<String> podName;
+    private final Optional<String> podNamespace;
 
     @Inject
     public ServiceSettings(@ConfigProperty(name = "kubemoot.placement.nats.url") Optional<String> natsUrl,
@@ -32,12 +34,21 @@ public class ServiceSettings {
                            @ConfigProperty(name = "kubemoot.placement.ticket-ttl-seconds", defaultValue = "600")
                            int ticketTtlSeconds,
                            @ConfigProperty(name = "kubemoot.placement.default-policy", defaultValue = "learned")
-                           String defaultPolicy) {
+                           String defaultPolicy,
+                           @ConfigProperty(name = "kubemoot.placement.pod-name") Optional<String> podName,
+                           @ConfigProperty(name = "kubemoot.placement.pod-namespace") Optional<String> podNamespace) {
         this(natsUrl, holderId, Duration.ofSeconds(Math.max(3, leaseSeconds)),
-                Duration.ofSeconds(Math.max(10, ticketTtlSeconds)), defaultPolicy);
+                Duration.ofSeconds(Math.max(10, ticketTtlSeconds)), defaultPolicy, podName, podNamespace);
     }
 
     ServiceSettings(Optional<String> natsUrl, String holderId, Duration lease, Duration ticketTtl, String defaultPolicy) {
+        this(natsUrl, holderId, lease, ticketTtl, defaultPolicy, Optional.empty(), Optional.empty());
+    }
+
+    ServiceSettings(Optional<String> natsUrl, String holderId, Duration lease, Duration ticketTtl, String defaultPolicy,
+                    Optional<String> podName, Optional<String> podNamespace) {
+        this.podName = podName.filter(s -> !s.isBlank());
+        this.podNamespace = podNamespace.filter(s -> !s.isBlank());
         this.natsUrl = natsUrl.filter(s -> !s.isBlank());
         this.holderId = holderId;
         this.lease = lease;
@@ -68,6 +79,16 @@ public class ServiceSettings {
     /** How long a ticket whose holder never released it stays before it is dropped. */
     public Duration ticketTtl() {
         return ticketTtl;
+    }
+
+    /** This pod's name (the downward API), when the service runs in a pod. */
+    public Optional<String> podName() {
+        return podName;
+    }
+
+    /** This pod's namespace (the downward API), when the service runs in a pod. */
+    public Optional<String> podNamespace() {
+        return podNamespace;
     }
 
     /** The placement policy used for a caller that names none. */

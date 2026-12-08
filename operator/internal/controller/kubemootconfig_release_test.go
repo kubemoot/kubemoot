@@ -20,9 +20,7 @@ import (
 	"context"
 	"testing"
 
-	appsv1 "k8s.io/api/apps/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -39,13 +37,7 @@ const testStampedRelease = "0.0.0-test"
 
 func reconcileConfig(t *testing.T, seed *kubemootv1alpha1.KubemootConfig, name, release string) (*kubemootv1alpha1.KubemootConfig, error) {
 	t.Helper()
-	scheme := runtime.NewScheme()
-	if err := appsv1.AddToScheme(scheme); err != nil {
-		t.Fatalf("scheme: %v", err)
-	}
-	if err := kubemootv1alpha1.AddToScheme(scheme); err != nil {
-		t.Fatalf("scheme: %v", err)
-	}
+	scheme := schedulerScheme(t)
 	b := fake.NewClientBuilder().WithScheme(scheme).WithStatusSubresource(&kubemootv1alpha1.KubemootConfig{})
 	if seed != nil {
 		b = b.WithObjects(seed)
@@ -125,13 +117,7 @@ func TestReconcileMissingConfigIsNotAnError(t *testing.T) {
 // patches written through it.
 func statusPatchCounter(t *testing.T, seed *kubemootv1alpha1.KubemootConfig) (client.Client, *int) {
 	t.Helper()
-	scheme := runtime.NewScheme()
-	if err := appsv1.AddToScheme(scheme); err != nil {
-		t.Fatalf("scheme: %v", err)
-	}
-	if err := kubemootv1alpha1.AddToScheme(scheme); err != nil {
-		t.Fatalf("scheme: %v", err)
-	}
+	scheme := schedulerScheme(t)
 	writes := 0
 	c := fake.NewClientBuilder().WithScheme(scheme).
 		WithStatusSubresource(&kubemootv1alpha1.KubemootConfig{}).WithObjects(seed).
@@ -148,13 +134,7 @@ func statusPatchCounter(t *testing.T, seed *kubemootv1alpha1.KubemootConfig) (cl
 // cannot start a second one, and LastUpdated stays at the time of the real change.
 func TestReconcileUnchangedConfigMakesNoStatusWrite(t *testing.T) {
 	c, writes := statusPatchCounter(t, defaultConfig(kubemootv1alpha1.KubemootConfigStatus{}))
-	scheme := runtime.NewScheme()
-	if err := appsv1.AddToScheme(scheme); err != nil {
-		t.Fatalf("scheme: %v", err)
-	}
-	if err := kubemootv1alpha1.AddToScheme(scheme); err != nil {
-		t.Fatal(err)
-	}
+	scheme := schedulerScheme(t)
 	r := &KubemootConfigReconciler{Client: c, Scheme: scheme, ConfigCache: NewConfigCache(), Release: testStampedRelease}
 	req := ctrl.Request{NamespacedName: types.NamespacedName{Name: DefaultKubemootConfigName}}
 
@@ -187,13 +167,7 @@ func TestReconcileUnchangedConfigMakesNoStatusWrite(t *testing.T) {
 // A new release is a change: the status is written again.
 func TestReconcileNewReleaseWritesStatusAgain(t *testing.T) {
 	c, writes := statusPatchCounter(t, defaultConfig(kubemootv1alpha1.KubemootConfigStatus{}))
-	scheme := runtime.NewScheme()
-	if err := appsv1.AddToScheme(scheme); err != nil {
-		t.Fatalf("scheme: %v", err)
-	}
-	if err := kubemootv1alpha1.AddToScheme(scheme); err != nil {
-		t.Fatal(err)
-	}
+	scheme := schedulerScheme(t)
 	r := &KubemootConfigReconciler{Client: c, Scheme: scheme, ConfigCache: NewConfigCache(), Release: testStampedRelease}
 	req := ctrl.Request{NamespacedName: types.NamespacedName{Name: DefaultKubemootConfigName}}
 	if _, err := r.Reconcile(context.Background(), req); err != nil {

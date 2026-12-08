@@ -3,6 +3,7 @@ package ai.kubemoot.placement;
 import io.micrometer.core.instrument.FunctionCounter;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
+import io.smallrye.health.api.HealthGroup;
 import io.quarkus.runtime.StartupEvent;
 import jakarta.enterprise.event.Observes;
 import jakarta.inject.Inject;
@@ -18,9 +19,9 @@ import java.time.Duration;
 import java.util.concurrent.TimeoutException;
 
 /**
- * What the service does when its replica gains or loses the lease, and its readiness: a replica is
- * Ready only while it is the leader and has recovered the tickets, so the Service routes to exactly
- * one pod.
+ * What the service does when its replica gains or loses the lease, and its health: a replica is
+ * Ready when it is up and connected to NATS, leader or standby. Only the leader carries the role label
+ * the Service selects on (see {@link PodRoleLabeler}), so the Service routes to exactly one pod.
  *
  * <ul>
  *   <li><b>Elected.</b> The table starts empty, the mirror takes in what the previous leader left in
@@ -84,25 +85,46 @@ public class ServiceLifecycle implements Leadership.Callbacks {
         log.info("Stopped serving placements");
     }
 
-    /** Ready only on the leader, so the Service has one endpoint. */
+    /**
+     * Ready when the process is up and connected to NATS, on a leader and a standby alike. Leadership
+     * is not readiness: the Service routes to the leader by the Pod's role label, so every replica can
+     * be Ready and a rollout or install that waits for Ready replicas completes.
+     */
     @Readiness
     @Singleton
-    public static class LeaderReadiness implements HealthCheck {
+    public static class NatsReadiness implements HealthCheck {
+        private final NatsConnection nats;
+
+        @Inject
+        public NatsReadiness(NatsConnection nats) {
+            this.nats = nats;
+        }
+
+        @Override
+        public HealthCheckResponse call() {
+            return HealthCheckResponse.named("placement-nats").status(nats.connected()).build();
+        }
+    }
+
+    /** Which role this replica has, for people: at /q/health/group/placement-role, never part of readiness. */
+    @HealthGroup("placement-role")
+    @Singleton
+    public static class RoleInformation implements HealthCheck {
         private final Leadership leadership;
         private final TicketTable table;
 
         @Inject
-        public LeaderReadiness(Leadership leadership, TicketTable table) {
+        public RoleInformation(Leadership leadership, TicketTable table) {
             this.leadership = leadership;
             this.table = table;
         }
 
         @Override
         public HealthCheckResponse call() {
-            boolean ready = leadership.isLeader() && table.available();
-            return HealthCheckResponse.named("placement-leader")
-                    .status(ready)
-                    .withData("role", ready ? "leader" : "standby")
+            boolean leading = leadership.isLeader() && table.available();
+            return HealthCheckResponse.named("placement-role")
+                    .up()
+                    .withData("role", leading ? "leader" : "standby")
                     .build();
         }
     }

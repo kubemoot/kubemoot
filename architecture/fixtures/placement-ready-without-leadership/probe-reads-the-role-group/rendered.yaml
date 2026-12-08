@@ -1,0 +1,29 @@
+# A render in which the Service has the role label but the readiness probe reads a leadership group,
+# so a standby is still never Ready.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kubemoot-operator-placement-service
+  labels:
+    app.kubernetes.io/component: placement-service
+spec:
+  replicas: 2
+  template:
+    spec:
+      containers:
+        - name: placement-service
+          readinessProbe:
+            httpGet:
+              path: /q/health/group/placement-leader
+              port: http
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: kubemoot-operator-placement-service
+  labels:
+    app.kubernetes.io/component: placement-service
+spec:
+  selector:
+    app.kubernetes.io/component: placement-service
+    kubemoot.ai/placement-role: leader

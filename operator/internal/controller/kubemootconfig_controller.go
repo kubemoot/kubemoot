@@ -58,6 +58,7 @@ type KubemootConfigReconciler struct {
 // +kubebuilder:rbac:groups=kubemoot.ai,resources=kubemootconfigs/finalizers,verbs=update
 // +kubebuilder:rbac:groups=kubemoot.ai,resources=modelservers,verbs=get;list;watch
 // +kubebuilder:rbac:groups=apps,resources=deployments,verbs=get;list;watch
+// +kubebuilder:rbac:groups=core,resources=pods,verbs=get;list;watch
 
 // Reconcile handles KubemootConfig reconciliation
 // This controller is responsible for:
@@ -149,6 +150,7 @@ func (r *KubemootConfigReconciler) markLoaded(config *kubemootv1alpha1.KubemootC
 func (r *KubemootConfigReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	serverObj, serverHandler := watchServerSpeeds()
 	placementObj, placementHandler, placementChanged := watchPlacementService()
+	podObj, podHandler, podChanged := watchPlacementPods()
 	return ctrl.NewControllerManagedBy(mgr).
 		// Status-only updates (the reconciler's own) do not queue another pass.
 		For(&kubemootv1alpha1.KubemootConfig{}, builder.WithPredicates(predicate.GenerationChangedPredicate{})).
@@ -156,6 +158,8 @@ func (r *KubemootConfigReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Watches(serverObj, serverHandler, builder.WithPredicates(calibratedSpeedsChanged)).
 		// The placement service Deployment is what SchedulerAvailable rests on.
 		Watches(placementObj, placementHandler, builder.WithPredicates(placementChanged)).
+		// ... and the Pod that carries the leader label and is Ready.
+		Watches(podObj, podHandler, builder.WithPredicates(podChanged)).
 		Named("kubemootconfig").
 		Complete(r)
 }

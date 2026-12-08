@@ -1,0 +1,28 @@
+# A render in which a two-replica placement service routes to the leader through readiness alone:
+# the Service selects on the component only, so a standby that is not Ready is what keeps it out.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kubemoot-operator-placement-service
+  labels:
+    app.kubernetes.io/component: placement-service
+spec:
+  replicas: 2
+  template:
+    spec:
+      containers:
+        - name: placement-service
+          readinessProbe:
+            httpGet:
+              path: /q/health/ready
+              port: http
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: kubemoot-operator-placement-service
+  labels:
+    app.kubernetes.io/component: placement-service
+spec:
+  selector:
+    app.kubernetes.io/component: placement-service

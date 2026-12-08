@@ -45,12 +45,16 @@ dependencies {
     implementation("ai.kubemoot:placement-core")
     implementation("io.nats:jnats:2.27.0")
 
+    // The leader labels its own Pod so the Service routes to it (PodRoleLabeler)
+    implementation("io.quarkus:quarkus-kubernetes-client")
+
     // Observability
     implementation("io.quarkus:quarkus-micrometer-registry-prometheus")
     implementation("io.quarkus:quarkus-smallrye-health")
 
     testImplementation(testFixtures("ai.kubemoot:placement-core"))
     testImplementation("io.quarkus:quarkus-junit5")
+    testImplementation("io.quarkus:quarkus-test-kubernetes-client")
     testImplementation("io.rest-assured:rest-assured")
     testImplementation("org.mockito:mockito-core")
 }
