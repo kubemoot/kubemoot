@@ -108,6 +108,15 @@ type FitnessTest struct {
 	// worker's finding (ADL `PLANTED "<pattern>"`, Markdown `Planted:`); empty when the
 	// scenario plants none. It is how a fact-check run is told right from wrong.
 	Planted string
+
+	// Setup is the situation the scenario is judged against: ordered operations that apply
+	// Kubernetes manifests to the trial's sandbox namespace and wait for stated conditions (ADL
+	// SETUP block). Empty when the scenario declares none.
+	Setup []SetupOp
+	// SetupErr is why the SETUP block is refused (a cluster-scoped or cross-namespace fixture, a
+	// kind outside the allowlist, a malformed step), or a use of the sandbox placeholder with no
+	// SETUP. A scenario with a SetupErr never runs.
+	SetupErr error
 }
 
 // ParseFitnessTest parses a fitness scenario into a FitnessTest. A scenario may
@@ -117,10 +126,29 @@ type FitnessTest struct {
 // grade never depend on which form a crew author chose. ADL is the stronger,
 // preferred form; Markdown is the gentler on-ramp.
 func ParseFitnessTest(content string) FitnessTest {
+	var ft FitnessTest
 	if looksLikeMarkdown(content) {
-		return parseMarkdownFitnessTest(content)
+		ft = parseMarkdownFitnessTest(content)
+	} else {
+		ft = parseADLWithSetup(content)
 	}
-	return parseADLFitnessTest(content)
+	if len(ft.Setup) == 0 && ft.SetupErr == nil && strings.Contains(content, SandboxPlaceholder) {
+		ft.SetupErr = fmt.Errorf("the scenario uses %s but declares no SETUP, so there is no sandbox namespace",
+			SandboxPlaceholder)
+	}
+	return ft
+}
+
+// parseADLWithSetup splits the SETUP block off an ADL scenario, parses the rest as ADL, and
+// attaches the setup. The block is read apart because its manifests are indented YAML, which the
+// statement folding of the ADL lines would join into one line.
+func parseADLWithSetup(content string) FitnessTest {
+	rest, block, found := splitSetup(content)
+	ft := parseADLFitnessTest(rest)
+	if found {
+		ft.Setup, ft.SetupErr = ParseSetup(block)
+	}
+	return ft
 }
 
 // looksLikeMarkdown decides whether a scenario is prose Markdown rather than ADL.
@@ -142,7 +170,8 @@ func looksLikeMarkdown(content string) bool {
 
 // isADLDirective reports whether a trimmed line opens an ADL directive.
 func isADLDirective(t string) bool {
-	return strings.HasPrefix(t, "ASSERT(") || strings.HasPrefix(t, "DEFINE CONST") || strings.HasPrefix(t, "DESCRIPTION ")
+	return strings.HasPrefix(t, "ASSERT(") || strings.HasPrefix(t, "DEFINE CONST") ||
+		strings.HasPrefix(t, "DESCRIPTION ") || t == setupKeyword
 }
 
 // parseADLFitnessTest parses ADL content into a FitnessTest.

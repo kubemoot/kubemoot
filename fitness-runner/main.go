@@ -209,10 +209,24 @@ func loadFitnessTest(path string) (fitnessscript.FitnessTest, error) {
 	if err != nil {
 		return fitnessscript.FitnessTest{}, fmt.Errorf("read test file %q: %w", path, err)
 	}
-	ft := fitnessscript.ParseFitnessTest(string(raw))
+	ft := fitnessscript.ParseFitnessTest(expandSandbox(string(raw), os.Getenv(envSandbox)))
 	fmt.Printf("[fitness-runner] description=%q assertions=%d\n",
 		ft.Description, len(ft.Assertions))
 	return ft, nil
+}
+
+// envSandbox is set by the operator to the trial's sandbox namespace when the scenario declares a
+// SETUP; the scenario's question and judge reference name it with the placeholder.
+const envSandbox = "FITNESS_SANDBOX"
+
+// expandSandbox puts the sandbox namespace where the scenario writes the placeholder, so the question
+// the crew is asked and the reference the answer is judged against name the objects of this trial. A
+// trial with no sandbox leaves the text as it is.
+func expandSandbox(content, sandbox string) string {
+	if sandbox == "" {
+		return content
+	}
+	return fitnessscript.ExpandSandbox(content, sandbox)
 }
 
 // readinessTimeout is READINESS_TIMEOUT in whole seconds when it is a positive

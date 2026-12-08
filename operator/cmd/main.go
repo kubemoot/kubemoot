@@ -640,7 +640,7 @@ func runOperator() {
 			Client: mgr.GetClient(), Scheme: mgr.GetScheme(), NATSPublisher: natsPublisher,
 		}).SetupWithManager},
 		{"CrewFitness", (&controller.CrewFitnessReconciler{
-			Client: mgr.GetClient(), Scheme: mgr.GetScheme(), ConfigCache: configCache,
+			Client: mgr.GetClient(), APIReader: mgr.GetAPIReader(), Scheme: mgr.GetScheme(), ConfigCache: configCache,
 			MemoryStore: mootStore[controller.MemoryPurger](),
 		}).SetupWithManager},
 		{"CrewFitnessSuite", (&controller.CrewFitnessSuiteReconciler{

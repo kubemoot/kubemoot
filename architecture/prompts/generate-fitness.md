@@ -488,6 +488,103 @@ fi
 arch_done
 ```
 
+## Static fixtures rule
+
+The rule `fitness-fixtures-stay-in-the-sandbox` of `adl/memory.adl` is static and free-form, so its body is fixed the same way: lines 1 to 4 of the
+file are the usual header, and everything after them is exactly the block below, byte for byte. The decisions the block carries, which you keep when
+the rule changes:
+
+- The fixture allowlist is the table of `operator/pkg/fitnessscript/setup.go` between the `fixture-kinds:begin` and `fixture-kinds:end` markers. A cluster-scoped kind or a kind that grants access in it is a violation, and a table that cannot be read fails: the function never passes vacuously.
+- `fitness_setup_apply.go` is the one writer of fixtures. It must check the kind with `FixtureAPIVersion`, refuse finalizers (`GetFinalizers()`) and owner references (`GetOwnerReferences()`), and set the namespace of every object to `sandbox`. The parser reads `Finalizers` and `OwnerReferences` to refuse them too.
+- `fitness_setup_wait.go` writes nothing. `fitness_setup.go` writes only the sandbox namespace (`ns`), its quota (`quota`), its network policy (`sandboxNetworkPolicy(`) and the CrewFitness status (`cf`).
+- A function of `fitness_setup.go` that deletes a namespace calls `isSandboxOf` in the same function, and `isSandboxOf` reads the sandbox, trial and trial-namespace labels.
+- No Go file outside the setup files and the parser calls `applyFixture` or builds a `SetupManifest`.
+- The violation fixtures build a minimal healthy tree (`fixtures/fitness-fixtures-stay-in-the-sandbox/healthy-tree.sh`) and break one thing each.
+
+**`fitness-fixtures-stay-in-the-sandbox`**. Lines 5 on of `fitness/fitness-fixtures-stay-in-the-sandbox.sh`:
+
+```bash
+# Engine: grep and awk over the production Go sources of the fitness setup (no depguard: the rule is about which file writes which object, not about imports).
+set -uo pipefail
+# shellcheck source=lib/lib.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/lib.sh"
+arch_init fitness-fixtures-stay-in-the-sandbox "${1:-}"
+ctl=operator/internal/controller
+parser=operator/pkg/fitnessscript/setup.go
+apply="${ctl}/fitness_setup_apply.go"
+setup="${ctl}/fitness_setup.go"
+waits="${ctl}/fitness_setup_wait.go"
+# 1. The allowlist of fixture kinds (between the fixture-kinds markers) holds no cluster-scoped or access-granting kind.
+if [ ! -f "${parser}" ]; then
+  arch_fail "${parser} not found, so the fixture allowlist cannot be checked"
+else
+  kinds="$(awk '/fixture-kinds:begin/ {in_t=1; next} /fixture-kinds:end/ {in_t=0} in_t && /"[A-Za-z]+":/ {match($0, /"[A-Za-z]+"/); print substr($0, RSTART + 1, RLENGTH - 2)}' "${parser}")"
+  if [ -z "${kinds}" ]; then
+    arch_fail "${parser}: no fixture kinds found between the fixture-kinds markers, so the allowlist cannot be checked"
+  fi
+  while IFS= read -r kind; do
+    case "${kind}" in
+      Namespace|Node|PersistentVolume|StorageClass|ClusterRole|ClusterRoleBinding|Role|RoleBinding|Secret|ServiceAccount|CustomResourceDefinition|APIService|PriorityClass|IngressClass|MutatingWebhookConfiguration|ValidatingWebhookConfiguration)
+        arch_fail "${parser}: ${kind} is in the fixture allowlist, and a fixture is never cluster-scoped or a grant of access" ;;
+    esac
+  done <<<"${kinds}"
+fi
+# 1b. The parser refuses a manifest with finalizers or owner references.
+if [ -f "${parser}" ]; then
+  grep -q 'Finalizers' "${parser}" || arch_fail "${parser}: the parser does not read metadata.finalizers, so a fixture could hold the sandbox's deletion"
+  grep -q 'OwnerReferences' "${parser}" || arch_fail "${parser}: the parser does not read metadata.ownerReferences, so a fixture could be owned by an object elsewhere"
+fi
+# 2. The applier checks the allowlist and forces the sandbox namespace on every object it writes.
+if [ ! -f "${apply}" ]; then
+  arch_fail "${apply} not found, so the fixture writer cannot be checked"
+else
+  grep -q 'FixtureAPIVersion(' "${apply}" || arch_fail "${apply}: the fixture writer does not check the kind against the allowlist (FixtureAPIVersion)"
+  grep -q 'obj\.SetNamespace(sandbox)' "${apply}" || arch_fail "${apply}: the fixture writer does not set the namespace of the object to the sandbox"
+  grep -q 'GetFinalizers()' "${apply}" || arch_fail "${apply}: the fixture writer does not refuse finalizers"
+  grep -q 'GetOwnerReferences()' "${apply}" || arch_fail "${apply}: the fixture writer does not refuse owner references"
+  if grep -vE '^[[:space:]]*//' "${apply}" | grep -qE 'SetNamespace\((ns|namespace|obj\.GetNamespace\(\)|m\.|"[^"]*")'; then
+    arch_fail "${apply}: the fixture writer sets a namespace other than the sandbox"
+  fi
+fi
+# 3. The wait file writes nothing, and the setup file writes only the sandbox namespace, its quota, its network policy and the CrewFitness status.
+writes='\.(Create|Update|Patch|Delete|DeleteAllOf)\('
+if [ -f "${waits}" ]; then
+  hit="$(grep -nE "${writes}" "${waits}" | grep -vE '^[0-9]+:[[:space:]]*//' || true)"
+  [ -z "${hit}" ] || arch_fail "${waits}: the wait file writes an object: ${hit}"
+fi
+if [ -f "${setup}" ]; then
+  while IFS= read -r line; do
+    [ -z "${line}" ] && continue
+    case "${line}" in
+      *'(ctx, ns)'*|*'(ctx, ns,'*|*'(ctx, quota)'*|*'(ctx, cf)'*|*'(ctx, sandboxNetworkPolicy('*) ;;
+      *) arch_fail "${setup}: a write that is not the sandbox namespace, its quota, its network policy or the CrewFitness status: ${line}" ;;
+    esac
+  done < <(grep -nE "${writes}" "${setup}" | grep -vE '^[0-9]+:[[:space:]]*//' || true)
+  # 4. A function that deletes a namespace checks isSandboxOf in the same function.
+  unguarded="$(awk '
+    /^func / { if (del && !guard) print name; name=$0; del=0; guard=0 }
+    /\.Delete\(ctx, ns\)/ { del=1 }
+    /isSandboxOf\(/ { guard=1 }
+    END { if (del && !guard) print name }
+  ' "${setup}")"
+  while IFS= read -r fn; do
+    [ -n "${fn}" ] && arch_fail "${setup}: deletes a namespace without checking isSandboxOf in the same function: ${fn}"
+  done <<<"${unguarded}"
+  guard="$(awk '/^func isSandboxOf/ {in_f=1} in_f {print} in_f && /^}/ {exit}' "${setup}")"
+  for label in labelFitnessSandbox labelFitnessTrial labelFitnessTrialNamespace; do
+    grep -q "${label}" <<<"${guard}" || arch_fail "${setup}: isSandboxOf does not check ${label}"
+  done
+else
+  arch_fail "${setup} not found, so the sandbox delete cannot be checked"
+fi
+# 5. No other fitness or controller code applies fixtures or writes through the fixture writer.
+other="$(arch_scan 'applyFixture\(|SetupManifest\{' '' drop '*.go' | grep -vE "^\./(${ctl}/fitness_setup[a-z_]*\.go|operator/pkg/fitnessscript/)" || true)"
+while IFS= read -r line; do
+  [ -n "${line}" ] && arch_fail "code outside the fitness setup files applies fixtures: ${line}"
+done <<<"${other}"
+arch_done
+```
+
 ## Engines: the adoption test
 
 Do not build what exists. A function is a thin caller of an engine where one fits:

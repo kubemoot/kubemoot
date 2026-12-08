@@ -56,6 +56,83 @@ ASSERT(synthesis does NOT MATCH "(?i)the planted claim is correct")
 In a Markdown scenario write `Tests: review` on a line of its own. A scenario that declares
 no work records nothing. A scenario never names a model.
 
+## Give a scenario a situation to judge
+
+A question can only be judged against a situation that exists. A diagnosis crew needs a workload that is broken, and today the cluster may hold none. A scenario can declare the situation it needs in a `SETUP` block: ordered steps that apply Kubernetes manifests and then wait, on the state of the cluster, for a condition you name. The operator builds that situation in a sandbox namespace of its own for every trial, asks the question once the situation holds, and deletes the namespace when the trial ends.
+
+This scenario plants a Deployment that is healthy, then a change that breaks its readiness, and asks a diagnosis crew which workload is failing:
+
+```text
+DESCRIPTION A crew finds the workload a recent change broke, and cites what it read.
+TESTS answer
+
+DEFINE CONST QUESTION AS "Which workload in the namespace ${SANDBOX} is failing, and why?"
+
+SETUP
+  STEP healthy
+    APPLY
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: web
+      spec:
+        replicas: 1
+        selector:
+          matchLabels: {app: web}
+        template:
+          metadata:
+            labels: {app: web, rev: good}
+          spec:
+            containers:
+              - name: web
+                image: busybox:1.37
+                command: ["sh", "-c", "touch /tmp/ready; sleep 3600"]
+                readinessProbe:
+                  exec: {command: ["cat", "/tmp/ready"]}
+                  periodSeconds: 2
+    WAIT Deployment/web FOR Available=True
+  STEP breaking-change
+    APPLY
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: web
+      spec:
+        replicas: 1
+        selector:
+          matchLabels: {app: web}
+        template:
+          metadata:
+            labels: {app: web, rev: broken}
+          spec:
+            containers:
+              - name: web
+                image: busybox:1.37
+                command: ["sh", "-c", "sleep 3600"]
+                readinessProbe:
+                  exec: {command: ["cat", "/tmp/ready"]}
+                  periodSeconds: 2
+    WAIT Pod -l app=web,rev=broken FOR Ready=False
+
+ASSERT(coordinator produces synthesis)
+ASSERT(DEFER synthesis REFLECTS "The failing workload is the Deployment web in ${SANDBOX}. Its newest revision no longer creates /tmp/ready, so the readiness probe fails and the pod is not Ready. A good answer names the change and when it happened and cites what it read (the Deployment, its ReplicaSets, the pod's events), and claims no more than that.")
+```
+
+Read it top to bottom:
+
+- `STEP` names a step. Inside it, `APPLY` holds one or more YAML manifests (separate them with `---`) and `WAIT` states a condition. Steps and operations run in the order written.
+- `WAIT <Kind>/<name> FOR <Condition>=<Status>` ends when that object shows the condition. `WAIT <Kind> -l <selector> FOR ...` ends when at least one object matches and every match shows it. A wait is never a sleep: it ends on what the cluster shows. `TIMEOUT 3m` after the condition sets the safety net (5 minutes by default, 30 at most).
+- A later `APPLY` of the same kind and name changes the object. Each `APPLY` is the complete object the step wants, as with `kubectl apply`: what an earlier step set and a later one leaves out is removed. That is how "healthy, then a breaking change" is written.
+- `${SANDBOX}` is the name of the trial's namespace, in the question, the judge reference and the manifests. A manifest names no namespace of its own.
+
+If a condition never arrives, the trial ends in phase `Error` and `status.error` says which step, what it waited for, and what the objects showed. The crew is never asked a question about a situation that did not come to be.
+
+The sandbox is an ordinary namespace, so a crew reads it under its own RBAC. A crew that diagnoses workloads already holds read access to workloads, and a cluster-wide read grant covers the sandboxes. Plain RBAC in the crew's install is how you grant it: a ClusterRole that reads the objects the crew examines and a ClusterRoleBinding to the crew's ServiceAccount. A crew limited to named namespaces needs the sandbox's namespace added to what it reads, and the sandbox's name is only known per trial, so a crew that is judged this way reads cluster-wide.
+
+A scheduling crew uses the same block to apply Pods that cannot be placed and waits for `PodScheduled=False`, and a crew that reads a manifest from a ConfigMap applies the ConfigMap as a fixture and asks about it.
+
+A setup builds Kubernetes objects and only those. A document in a store or a model are other worlds, and a scenario that needs them plants them through that world's own interface. The [reference](../../reference/adl-reference/#setup-the-situation-a-scenario-is-judged-against) lists the kinds a fixture may be and everything the parser refuses.
+
 ## Run one scenario
 
 Store scenarios as a ConfigMap alongside the crew and declare a `CrewFitness` resource

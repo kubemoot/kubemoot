@@ -66,6 +66,10 @@ type CrewFitnessReconciler struct {
 	ConfigCache *ConfigCache
 	// MemoryStore is the Moot store client that erases a trial's memory scope. Nil erases nothing.
 	MemoryStore StoreOf[MemoryPurger]
+	// APIReader reads straight from the API server, bypassing the cache. The sandbox namespace of a
+	// trial is read through it, so deleting a CrewFitness right after its sandbox was made never lets
+	// a cache that has not seen the namespace release the CrewFitness with the sandbox left behind.
+	APIReader client.Reader
 }
 
 func (r *CrewFitnessReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
@@ -81,6 +85,9 @@ func (r *CrewFitnessReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 	}
 	if isFitnessTerminal(cf.Status.Phase) {
 		if err := r.releaseTrialMemory(ctx, cf); err != nil {
+			return ctrl.Result{}, err
+		}
+		if err := r.releaseSandbox(ctx, cf); err != nil {
 			return ctrl.Result{}, err
 		}
 		return r.handleTTL(ctx, cf)
@@ -121,7 +128,7 @@ func (r *CrewFitnessReconciler) startTest(ctx context.Context, cf *kubemootv1alp
 	}
 
 	testKey := cf.Spec.TestRef + ".adl"
-	configMapName, err := r.ensureTestConfigMap(ctx, cf, testKey)
+	configMapName, scenario, err := r.ensureTestConfigMap(ctx, cf, testKey)
 	if err != nil {
 		return r.setError(ctx, cf, err.Error())
 	}
@@ -137,6 +144,11 @@ func (r *CrewFitnessReconciler) startTest(ctx context.Context, cf *kubemootv1alp
 	id, err := r.crewIdentity(ctx, cf)
 	if err != nil {
 		return r.setError(ctx, cf, fmt.Sprintf("failed to let the runner use the crew: %v", err))
+	}
+
+	// The situation the scenario is judged against exists before the question is asked.
+	if done, res, err := r.setupGate(ctx, cf, scenario); done {
+		return res, err
 	}
 
 	jobName := fmt.Sprintf("cf-%s", cf.Name)
@@ -204,6 +216,9 @@ func (r *CrewFitnessReconciler) createFitnessJob(ctx context.Context, cf *kubemo
 		// The gateway reads the trial only from a caller it has verified as the runner.
 		withTrial(&job.Spec.Template.Spec, trialScopeOf(cf))
 	}
+	if cf.Status.Setup != nil {
+		withSandbox(&job.Spec.Template.Spec, cf.Status.Setup.Sandbox)
+	}
 	if refErr := ctrl.SetControllerReference(cf, job, r.Scheme); refErr != nil {
 		res, err = r.setError(ctx, cf, fmt.Sprintf("failed to set owner reference: %v", refErr))
 		return true, res, err
@@ -239,7 +254,9 @@ func (r *CrewFitnessReconciler) resolveEndpoint(ctx context.Context, cf *kubemoo
 	return fmt.Sprintf("http://%s.%s.svc:80/api/v1/discussions/%s", mootDoorGatewayName, cf.Namespace, cf.Spec.CrewRef), false, nil
 }
 
-func (r *CrewFitnessReconciler) ensureTestConfigMap(ctx context.Context, cf *kubemootv1alpha1.CrewFitness, testKey string) (string, error) {
+// ensureTestConfigMap makes sure the scenario is in a ConfigMap the runner mounts, and returns the
+// ConfigMap's name and the scenario's text.
+func (r *CrewFitnessReconciler) ensureTestConfigMap(ctx context.Context, cf *kubemootv1alpha1.CrewFitness, testKey string) (name, content string, err error) {
 	log := logf.FromContext(ctx)
 
 	if cf.Spec.TestContent != "" {
@@ -252,27 +269,28 @@ func (r *CrewFitnessReconciler) ensureTestConfigMap(ctx context.Context, cf *kub
 		}
 		cm.Data = map[string]string{testKey: cf.Spec.TestContent}
 		if err := ctrl.SetControllerReference(cf, cm, r.Scheme); err != nil {
-			return "", fmt.Errorf("failed to set ConfigMap owner: %v", err)
+			return "", "", fmt.Errorf("failed to set ConfigMap owner: %v", err)
 		}
 		if err := r.Create(ctx, cm); err != nil {
 			if !errors.IsAlreadyExists(err) {
-				return "", fmt.Errorf("failed to create ConfigMap: %v", err)
+				return "", "", fmt.Errorf("failed to create ConfigMap: %v", err)
 			}
 		} else {
 			log.Info("Created fitness test ConfigMap", "configmap", configMapName)
 		}
-		return configMapName, nil
+		return configMapName, cf.Spec.TestContent, nil
 	}
 
 	configMapName := cf.Spec.ConfigMapRef
 	cm := &corev1.ConfigMap{}
 	if err := r.Get(ctx, types.NamespacedName{Name: configMapName, Namespace: cf.Namespace}, cm); err != nil {
-		return "", fmt.Errorf("ConfigMap %q not found: %v", configMapName, err)
+		return "", "", fmt.Errorf("ConfigMap %q not found: %v", configMapName, err)
 	}
-	if _, ok := cm.Data[testKey]; !ok {
-		return "", fmt.Errorf("test %q not found in ConfigMap %q (looked for key %q)", cf.Spec.TestRef, configMapName, testKey)
+	content, ok := cm.Data[testKey]
+	if !ok {
+		return "", "", fmt.Errorf("test %q not found in ConfigMap %q (looked for key %q)", cf.Spec.TestRef, configMapName, testKey)
 	}
-	return configMapName, nil
+	return configMapName, content, nil
 }
 
 func (r *CrewFitnessReconciler) checkJob(ctx context.Context, cf *kubemootv1alpha1.CrewFitness) (ctrl.Result, error) {

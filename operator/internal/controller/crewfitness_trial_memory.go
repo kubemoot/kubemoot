@@ -61,9 +61,13 @@ func (r *CrewFitnessReconciler) releaseTrialMemory(ctx context.Context, cf *kube
 	return removeFinalizer(ctx, r.Client, cf, crewFitnessTrialFinalizer)
 }
 
-// finalizeTrial runs when a CrewFitness is being deleted.
+// finalizeTrial runs when a CrewFitness is being deleted: the trial's memory scope is erased and its
+// sandbox namespace deleted.
 func (r *CrewFitnessReconciler) finalizeTrial(ctx context.Context, cf *kubemootv1alpha1.CrewFitness) (ctrl.Result, error) {
-	return ctrl.Result{}, r.releaseTrialMemory(ctx, cf)
+	if err := r.releaseTrialMemory(ctx, cf); err != nil {
+		return ctrl.Result{}, err
+	}
+	return ctrl.Result{}, r.releaseSandbox(ctx, cf)
 }
 
 // withTrial tells the runner which trial its questions belong to, so the crew's agents use the trial's
