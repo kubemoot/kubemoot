@@ -9,6 +9,7 @@ import org.junit.jupiter.api.Test;
 import static io.restassured.RestAssured.given;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.equalTo;
+import static org.hamcrest.Matchers.not;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -37,9 +38,19 @@ class ServiceBootTest {
     }
 
     @Test
-    void aStandbyIsNotReady_butAlive() {
+    void readinessIsAboutTheProcessAndNats_neverLeadership() {
         given().when().get("/q/health/live").then().statusCode(200);
-        given().when().get("/q/health/ready").then().statusCode(503).body(containsString("standby"));
+        // No NATS is configured here, so the process is not connected: not Ready, and the reason is NATS.
+        given().when().get("/q/health/ready").then().statusCode(503)
+                .body(containsString("placement-nats"))
+                .body(not(containsString("placement-leader")))
+                .body(not(containsString("standby")));
+    }
+
+    @Test
+    void theRoleIsInformationOnItsOwnHealthGroup() {
+        given().when().get("/q/health/group/placement-role").then().statusCode(200)
+                .body(containsString("standby"));
     }
 
     @Test

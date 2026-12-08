@@ -47,6 +47,22 @@ func placementDeployment(namespace string, desired, ready int32) *appsv1.Deploym
 	}
 }
 
+// placementPod is a placement service Pod; the leader carries the role label, every replica can be Ready.
+func placementPod(name string, leader, ready bool) *corev1.Pod {
+	labels := map[string]string{labelComponent: componentPlacementService}
+	if leader {
+		labels[labelPlacementRole] = placementRoleLeader
+	}
+	status := corev1.ConditionFalse
+	if ready {
+		status = corev1.ConditionTrue
+	}
+	return &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: defaultOperatorNamespace, Labels: labels},
+		Status:     corev1.PodStatus{Conditions: []corev1.PodCondition{{Type: corev1.PodReady, Status: status}}},
+	}
+}
+
 func schedulerScheme(t *testing.T) *runtime.Scheme {
 	t.Helper()
 	scheme := runtime.NewScheme()
@@ -54,6 +70,9 @@ func schedulerScheme(t *testing.T) *runtime.Scheme {
 		t.Fatal(err)
 	}
 	if err := appsv1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	if err := corev1.AddToScheme(scheme); err != nil {
 		t.Fatal(err)
 	}
 	return scheme
@@ -90,17 +109,25 @@ func TestSchedulerConditionFollowsTheDeployment(t *testing.T) {
 	cases := []struct {
 		name   string
 		deps   []appsv1.Deployment
+		pods   []corev1.Pod
 		status metav1.ConditionStatus
 		reason string
 	}{
-		{"no Deployment", nil, metav1.ConditionFalse, reasonPlacementServiceMissing},
-		{"no replica Ready", []appsv1.Deployment{*placementDeployment("kubemoot", 2, 0)}, metav1.ConditionFalse, reasonPlacementServiceNotReady},
-		{"the leader is Ready", []appsv1.Deployment{*placementDeployment("kubemoot", 2, 1)}, metav1.ConditionTrue, reasonPlacementServiceReady},
-		{"a Deployment with no replica count and none Ready", []appsv1.Deployment{{}}, metav1.ConditionFalse, reasonPlacementServiceNotReady},
+		{"no Deployment", nil, nil, metav1.ConditionFalse, reasonPlacementServiceMissing},
+		{"no replica Ready", []appsv1.Deployment{*placementDeployment("kubemoot", 2, 0)}, nil, metav1.ConditionFalse, reasonPlacementServiceNotReady},
+		{"both replicas Ready and no leader yet", []appsv1.Deployment{*placementDeployment("kubemoot", 2, 2)},
+			[]corev1.Pod{*placementPod("a", false, true), *placementPod("b", false, true)},
+			metav1.ConditionFalse, reasonPlacementServiceNotReady},
+		{"the leader is Ready beside a Ready standby", []appsv1.Deployment{*placementDeployment("kubemoot", 2, 2)},
+			[]corev1.Pod{*placementPod("a", true, true), *placementPod("b", false, true)},
+			metav1.ConditionTrue, reasonPlacementServiceReady},
+		{"a labelled leader that is not Ready", []appsv1.Deployment{*placementDeployment("kubemoot", 2, 1)},
+			[]corev1.Pod{*placementPod("a", true, false)}, metav1.ConditionFalse, reasonPlacementServiceNotReady},
+		{"a Deployment with no replica count and none Ready", []appsv1.Deployment{{}}, nil, metav1.ConditionFalse, reasonPlacementServiceNotReady},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			c := schedulerCondition(tc.deps, now)
+			c := schedulerCondition(tc.deps, tc.pods, now)
 			requireScheduler(t, &c, tc.status, tc.reason)
 			if c.Type != conditionTypeSchedulerAvailable || c.Message == "" {
 				t.Fatalf("condition %+v", c)
@@ -119,8 +146,14 @@ func TestReconcileSetsSchedulerAvailableFromTheDeployment(t *testing.T) {
 		requireScheduler(t, got, metav1.ConditionFalse, reasonPlacementServiceNotReady)
 	})
 	t.Run("Deployment Ready", func(t *testing.T) {
-		_, got := reconcileScheduler(t, placementDeployment(defaultOperatorNamespace, 1, 1))
+		_, got := reconcileScheduler(t, placementDeployment(defaultOperatorNamespace, 1, 1),
+			placementPod("a", true, true))
 		requireScheduler(t, got, metav1.ConditionTrue, reasonPlacementServiceReady)
+	})
+	t.Run("replicas Ready but no leader label", func(t *testing.T) {
+		_, got := reconcileScheduler(t, placementDeployment(defaultOperatorNamespace, 2, 2),
+			placementPod("a", false, true), placementPod("b", false, true))
+		requireScheduler(t, got, metav1.ConditionFalse, reasonPlacementServiceNotReady)
 	})
 	t.Run("a placement service in another namespace does not count", func(t *testing.T) {
 		_, got := reconcileScheduler(t, placementDeployment("elsewhere", 1, 1))
@@ -165,7 +198,7 @@ func TestCrewCapacityFollowsTheScheduler(t *testing.T) {
 	}{
 		{"scheduler missing", nil, metav1.ConditionFalse, reasonSchedulerUnavailable},
 		{"scheduler not Ready", []client.Object{placementDeployment(defaultOperatorNamespace, 1, 0)}, metav1.ConditionFalse, reasonSchedulerUnavailable},
-		{"scheduler Ready", []client.Object{placementDeployment(defaultOperatorNamespace, 1, 1)}, metav1.ConditionTrue, reasonModelAvailable},
+		{"scheduler Ready", []client.Object{placementDeployment(defaultOperatorNamespace, 1, 1), placementPod("a", true, true)}, metav1.ConditionTrue, reasonModelAvailable},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -207,7 +240,8 @@ func TestReconcileRetriesAnUnreadableScheduler(t *testing.T) {
 	if err == nil || res.RequeueAfter != 0 {
 		t.Fatalf("got %+v %v, want the read error returned for controller-runtime's backoff", res, err)
 	}
-	_, good := reconcileScheduler(t, placementDeployment(defaultOperatorNamespace, 1, 1))
+	_, good := reconcileScheduler(t, placementDeployment(defaultOperatorNamespace, 1, 1),
+		placementPod("a", true, true))
 	requireScheduler(t, good, metav1.ConditionTrue, reasonPlacementServiceReady)
 }
 
@@ -241,6 +275,33 @@ func TestWatchPlacementServiceFiltersByLabelAndReadiness(t *testing.T) {
 		{"replicas wanted change", pred.Update(event.UpdateEvent{ObjectOld: ready, ObjectNew: scaled}), true},
 		{"update with an object that is not a Deployment", pred.Update(event.UpdateEvent{ObjectOld: &corev1.Pod{ObjectMeta: svc.ObjectMeta}, ObjectNew: svc}), false},
 		{"update of another Deployment", pred.Update(event.UpdateEvent{ObjectOld: other, ObjectNew: other}), false},
+	}
+	for _, c := range checks {
+		if c.got != c.want {
+			t.Errorf("%s: got %v, want %v", c.name, c.got, c.want)
+		}
+	}
+}
+
+func TestWatchPlacementPodsFollowsTheLeaderLabelAndReadiness(t *testing.T) {
+	_, _, pred := watchPlacementPods()
+	standby := placementPod("a", false, true)
+	leader := placementPod("a", true, true)
+	leaderDown := placementPod("a", true, false)
+	other := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "x", Labels: map[string]string{labelComponent: "not-the-placement-service"}}}
+	checks := []struct {
+		name string
+		got  bool
+		want bool
+	}{
+		{"create of a placement Pod", pred.Create(event.CreateEvent{Object: standby}), true},
+		{"create of another Pod", pred.Create(event.CreateEvent{Object: other}), false},
+		{"delete of a placement Pod", pred.Delete(event.DeleteEvent{Object: leader}), true},
+		{"a standby takes the label", pred.Update(event.UpdateEvent{ObjectOld: standby, ObjectNew: leader}), true},
+		{"the leader stops being Ready", pred.Update(event.UpdateEvent{ObjectOld: leader, ObjectNew: leaderDown}), true},
+		{"a standby changes with no effect", pred.Update(event.UpdateEvent{ObjectOld: standby, ObjectNew: standby.DeepCopy()}), false},
+		{"update of another Pod", pred.Update(event.UpdateEvent{ObjectOld: other, ObjectNew: other}), false},
+		{"update with an object that is not a Pod", pred.Update(event.UpdateEvent{ObjectOld: &appsv1.Deployment{}, ObjectNew: leader}), false},
 	}
 	for _, c := range checks {
 		if c.got != c.want {

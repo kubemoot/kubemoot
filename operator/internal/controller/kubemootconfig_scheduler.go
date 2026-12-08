@@ -21,6 +21,7 @@ import (
 	"fmt"
 
 	appsv1 "k8s.io/api/apps/v1"
+	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/utils/ptr"
@@ -38,8 +39,13 @@ import (
 const (
 	// conditionTypeSchedulerAvailable is the KubemootConfig condition for the placement service.
 	conditionTypeSchedulerAvailable = "SchedulerAvailable"
-	// reasonPlacementServiceReady is True: a placement service replica reports Ready, which only
-	// the elected leader does, so a Ready replica is one that answers /placement/v1.
+	// labelPlacementRole is the Pod label the placement service's leader sets on its own Pod and the
+	// Service selects on. Every replica is Ready; only the leader carries the label.
+	labelPlacementRole = "kubemoot.ai/placement-role"
+	// placementRoleLeader is the value of labelPlacementRole on the leader.
+	placementRoleLeader = "leader"
+	// reasonPlacementServiceReady is True: a Ready placement service Pod carries the leader label,
+	// so it is the one the Service routes to and it answers /placement/v1.
 	reasonPlacementServiceReady = "PlacementServiceReady"
 	// reasonPlacementServiceMissing is False: the install has no placement service Deployment.
 	reasonPlacementServiceMissing = "PlacementServiceMissing"
@@ -52,31 +58,54 @@ const (
 )
 
 // schedulerCondition derives the SchedulerAvailable condition from the placement service
-// Deployments the operator namespace holds. It reads state only: a replica is Ready when
-// its readiness probe passes, and only the leader's does, so no timer and no request to the
-// service is needed.
-func schedulerCondition(deployments []appsv1.Deployment, now metav1.Time) metav1.Condition {
+// Deployments and Pods the operator namespace holds. It reads state only: every replica is Ready
+// when it is up, and the leader is the Ready Pod that carries the role label, so no timer and
+// no request to the service is needed.
+func schedulerCondition(deployments []appsv1.Deployment, pods []corev1.Pod, now metav1.Time) metav1.Condition {
 	c := metav1.Condition{Type: conditionTypeSchedulerAvailable, LastTransitionTime: now}
 	if len(deployments) == 0 {
 		c.Status, c.Reason = metav1.ConditionFalse, reasonPlacementServiceMissing
 		c.Message = "The install has no placement service Deployment, so no model call is placed"
 		return c
 	}
-	var ready, desired int32
+	var desired int32
 	for i := range deployments {
-		ready += deployments[i].Status.ReadyReplicas
 		if r := deployments[i].Spec.Replicas; r != nil {
 			desired += *r
 		}
 	}
-	if ready > 0 {
+	if readyLeaders(pods) > 0 {
 		c.Status, c.Reason = metav1.ConditionTrue, reasonPlacementServiceReady
 		c.Message = "The placement service has a Ready leader and places model calls"
 		return c
 	}
 	c.Status, c.Reason = metav1.ConditionFalse, reasonPlacementServiceNotReady
-	c.Message = fmt.Sprintf("The placement service has no Ready replica (0 of %d), so no model call is placed", desired)
+	c.Message = fmt.Sprintf("The placement service has no Ready leader (%d replicas wanted), so no model call is placed", desired)
 	return c
+}
+
+// readyLeaders counts the Ready Pods that carry the leader label.
+func readyLeaders(pods []corev1.Pod) int {
+	n := 0
+	for i := range pods {
+		if pods[i].Labels[labelPlacementRole] == placementRoleLeader && podReady(&pods[i]) {
+			n++
+		}
+	}
+	return n
+}
+
+// podReady reports whether the Pod's Ready condition is True and it is not being deleted.
+func podReady(pod *corev1.Pod) bool {
+	if pod.DeletionTimestamp != nil {
+		return false
+	}
+	for _, c := range pod.Status.Conditions {
+		if c.Type == corev1.PodReady {
+			return c.Status == corev1.ConditionTrue
+		}
+	}
+	return false
 }
 
 // unobservedScheduler is the condition when the Deployments cannot be read.
@@ -95,7 +124,13 @@ func (r *KubemootConfigReconciler) observeScheduler(ctx context.Context, now met
 	if err != nil {
 		return unobservedScheduler(err, now), err
 	}
-	return schedulerCondition(list.Items, now), nil
+	var pods corev1.PodList
+	err = r.List(ctx, &pods, client.InNamespace(operatorNamespace()),
+		client.MatchingLabels{labelComponent: componentPlacementService, labelPlacementRole: placementRoleLeader})
+	if err != nil {
+		return unobservedScheduler(err, now), err
+	}
+	return schedulerCondition(list.Items, pods.Items, now), nil
 }
 
 // markScheduler records the SchedulerAvailable condition and reports whether the status changed.
@@ -131,6 +166,28 @@ func watchPlacementService() (client.Object, handler.EventHandler, predicate.Pre
 		DeleteFunc: func(e event.DeleteEvent) bool { return isPlacement(e.Object) },
 		UpdateFunc: func(e event.UpdateEvent) bool { return isPlacement(e.ObjectNew) && schedulerStateChanged(e) },
 	}
+}
+
+// watchPlacementPods re-observes the scheduler when a placement service Pod gains or loses the leader label,
+// becomes Ready or not, or goes away.
+func watchPlacementPods() (client.Object, handler.EventHandler, predicate.Predicate) {
+	isPlacement := func(o client.Object) bool { return o.GetLabels()[labelComponent] == componentPlacementService }
+	return &corev1.Pod{}, handler.EnqueueRequestsFromMapFunc(defaultConfigRequest), predicate.Funcs{
+		CreateFunc: func(e event.CreateEvent) bool { return isPlacement(e.Object) },
+		DeleteFunc: func(e event.DeleteEvent) bool { return isPlacement(e.Object) },
+		UpdateFunc: func(e event.UpdateEvent) bool { return isPlacement(e.ObjectNew) && leaderStateChanged(e) },
+	}
+}
+
+// leaderStateChanged reports whether a Pod update changes whether it is a Ready leader.
+func leaderStateChanged(e event.UpdateEvent) bool {
+	oldP, okOld := e.ObjectOld.(*corev1.Pod)
+	newP, okNew := e.ObjectNew.(*corev1.Pod)
+	if !okOld || !okNew {
+		return false
+	}
+	return (oldP.Labels[labelPlacementRole] == placementRoleLeader && podReady(oldP)) !=
+		(newP.Labels[labelPlacementRole] == placementRoleLeader && podReady(newP))
 }
 
 // schedulerStateChanged reports whether a Deployment update changes what SchedulerAvailable

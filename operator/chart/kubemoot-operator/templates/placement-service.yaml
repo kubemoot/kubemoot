@@ -1,17 +1,21 @@
 {{- /*
 Placement service: the single writer that decides where each model call runs and owns
 the tickets. Replicas elect one leader through the kubemoot_placement_leader NATS KV
-bucket (created by nats-streams-job.yaml). Only the leader reports Ready, so the Service
-routes to the leader alone; standby replicas are Running but not Ready by design.
+bucket (created by nats-streams-job.yaml). Every replica, leader or standby, is Ready when
+it is up and connected to NATS, so Helm and Flux wait for all of them and finish. The leader
+sets the label kubemoot.ai/placement-role=leader on its own Pod when it takes the lease and
+removes it when it loses it; the Service selects on that label, so it routes to the leader
+alone. A standby is Running and Ready but has no endpoint.
 
-Rollout: maxUnavailable 1 keeps Helm's wait satisfied by the leader alone (replicas 2
-needs one available), and lets a rolling update remove the old leader before the new
-pod is Ready. The PodDisruptionBudget also allows one pod to go, so a node drain never
-blocks.
+Rollout: maxUnavailable 1 lets a rolling update remove the old leader before the new pod is
+Ready, and the standby takes the lease. The PodDisruptionBudget also allows one pod to go, so
+a node drain never blocks.
 
-No Role or ClusterRole is rendered: the service never calls the Kubernetes API. Leadership
-and state live in NATS, so the ServiceAccount carries no permissions and the pod gets no
-API token.
+API access: the service patches only its own Pod's label. The Role is in the release
+namespace and grants the single verb patch on pods. It cannot name the Pod (a Deployment's
+pod names are generated), so any pod of the namespace is patchable by these replicas; the
+service only ever patches the Pod named by POD_NAME. Everything else (leadership, state) lives
+in NATS, and the pod gets an API token only for that one call.
 
 The service is part of every install: there is no value that turns it off, because an install
 without it places no model call (see docs/architecture/scheduler.md).
@@ -27,7 +31,38 @@ metadata:
   labels:
     {{- include "kubemoot-operator.labels" . | nindent 4 }}
     app.kubernetes.io/component: placement-service
-automountServiceAccountToken: false
+automountServiceAccountToken: true
+---
+# The leader labels its own Pod, so the Service routes to it. Namespaced, one verb.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "kubemoot-operator.labels" . | nindent 4 }}
+    app.kubernetes.io/component: placement-service
+rules:
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "kubemoot-operator.labels" . | nindent 4 }}
+    app.kubernetes.io/component: placement-service
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $name }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ $name }}
+    namespace: {{ .Release.Namespace }}
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -59,7 +94,7 @@ spec:
         {{- toYaml . | nindent 8 }}
       {{- end }}
       serviceAccountName: {{ $name }}
-      automountServiceAccountToken: false
+      automountServiceAccountToken: true
       securityContext:
         runAsNonRoot: true
         runAsUser: 65532
@@ -119,6 +154,15 @@ spec:
               valueFrom:
                 fieldRef:
                   fieldPath: metadata.name
+            # The Pod the leader labels is this one.
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: POD_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
           # Liveness never depends on leadership: a standby is alive.
           startupProbe:
             httpGet:
@@ -132,7 +176,7 @@ spec:
               port: http
             periodSeconds: 10
             failureThreshold: 3
-          # Ready only on the leader.
+          # Ready when up and connected to NATS, leader or standby; the Service routes by the role label.
           readinessProbe:
             httpGet:
               path: /q/health/ready
@@ -171,9 +215,11 @@ spec:
       port: 8080
       targetPort: http
       protocol: TCP
+  # Only the leader carries the role label, so the Service has one endpoint.
   selector:
     {{- include "kubemoot-operator.selectorLabels" . | nindent 4 }}
     app.kubernetes.io/component: placement-service
+    kubemoot.ai/placement-role: leader
 ---
 # maxUnavailable 1 (not minAvailable) so a node drain can always evict the leader or
 # a standby; the other replica takes over within the lease.

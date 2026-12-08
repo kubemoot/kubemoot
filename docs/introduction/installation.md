@@ -166,8 +166,10 @@ The chart sets `KUBEMOOT_PLACEMENT_SERVICE_URL` on each agent runtime, and the a
 reaches each [Moot Mesh sidecar](../../architecture/moot-mesh/) as `placement.serviceURL`
 in the agent's contract.
 
-The service runs two replicas by default. Replicas elect a leader through NATS and only the
-leader is Ready, so the second is a standby that takes over within the lease. The pair means a
+The service runs two replicas by default. Replicas elect a leader through NATS and both are Ready:
+the leader labels its own Pod `kubemoot.ai/placement-role=leader` and the Service routes only to the
+labelled Pod, so the second replica is a standby that takes over within the lease. To label its Pod the
+service holds a namespaced Role that grants `patch` on `pods`, nothing else. The pair means a
 node drain or a rollout (the PodDisruptionBudget lets one pod go) never takes placement down.
 A single replica places too, but placement stops while its pod is replaced; the quickstart runs
 one on a laptop:

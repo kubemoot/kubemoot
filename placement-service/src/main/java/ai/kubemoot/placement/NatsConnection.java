@@ -40,6 +40,11 @@ public class NatsConnection implements NatsLink {
         return conn != null && conn.getStatus() == Connection.Status.CONNECTED;
     }
 
+    /** True while connected; unlike {@link #isAvailable()} it never tries to connect, so a probe is cheap. */
+    public synchronized boolean connected() {
+        return connection != null && connection.getStatus() == Connection.Status.CONNECTED;
+    }
+
     @Override
     public synchronized Connection getConnection() {
         if (settings.natsUrl().isEmpty()) {

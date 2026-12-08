@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Render tests for the placement service: every install renders it (a ServiceAccount, a
-# one-replica Deployment, a Service and a PodDisruptionBudget), with no API token and no RBAC,
-# and every agent is pointed at it. No value turns either off: a values file from before the
+# two-replica Deployment, a Service and a PodDisruptionBudget), a Role that lets it patch its own Pod's
+# role label, and every agent is pointed at it. No value turns either off: a values file from before the
 # switches were removed (placementService.enabled, placementService.agentsUse) changes nothing.
 # Needs helm and yq. Run from anywhere: operator/chart/test-placement-service.sh
 set -euo pipefail
@@ -16,9 +16,9 @@ pick() { yq -N "select(.kind == \"$1\" and .metadata.name == \"$name\") | $2" <<
 
 # Rendered by default, and KubemootConfig points every agent at it.
 out="$(render)"
-[ "$(pick ServiceAccount .automountServiceAccountToken "$out")" = false ] || fail "ServiceAccount automounts a token"
+[ "$(pick ServiceAccount .automountServiceAccountToken "$out")" = true ] || fail "ServiceAccount has no API token for the role label"
 [ "$(pick Deployment .spec.replicas "$out")" = 2 ] || fail "replicas is not 2"
-[ "$(pick Deployment .spec.template.spec.automountServiceAccountToken "$out")" = false ] || fail "pod automounts the API token"
+[ "$(pick Deployment .spec.template.spec.automountServiceAccountToken "$out")" = true ] || fail "pod has no API token for the role label"
 [ "$(pick Deployment .spec.template.spec.serviceAccountName "$out")" = "$name" ] || fail "wrong serviceAccountName"
 [ "$(pick Deployment .spec.strategy.rollingUpdate.maxUnavailable "$out")" = 1 ] || fail "rollout maxUnavailable is not 1"
 c='.spec.template.spec.containers[0]'
@@ -38,9 +38,24 @@ c='.spec.template.spec.containers[0]'
 [ "$(pick Service .spec.ports[0].name "$out")" = http ] || fail "Service port name"
 [ "$(pick PodDisruptionBudget .spec.maxUnavailable "$out")" = 1 ] || fail "PDB maxUnavailable is not 1"
 [ "$(pick PodDisruptionBudget .spec.minAvailable "$out")" = null ] || fail "PDB sets minAvailable"
-# The service needs no Kubernetes API access: no Role or binding names it.
-[ -z "$(yq -N "select((.kind == \"Role\" or .kind == \"ClusterRole\" or .kind == \"RoleBinding\" or .kind == \"ClusterRoleBinding\") and .metadata.name == \"$name\") | .kind" <<<"$out")" ] \
-  || fail "RBAC rendered for the placement service"
+# Readiness is not leadership: the route to the leader is the role label. Every replica is Ready, so Helm and
+# Flux waits finish; the Service selects the leader by the label the leader puts on its own Pod.
+[ "$(pick Service '.spec.selector."kubemoot.ai/placement-role"' "$out")" = leader ] || fail "the Service does not select the leader by the role label"
+[ "$(pick Deployment '.spec.template.metadata.labels."kubemoot.ai/placement-role"' "$out")" = null ] || fail "the pod template carries the role label, so every replica would be routed to"
+[ "$(pick Deployment '.spec.selector.matchLabels."kubemoot.ai/placement-role"' "$out")" = null ] || fail "the Deployment selector includes the role label"
+[ "$(pick Deployment "$c.env[] | select(.name == \"POD_NAME\") | .valueFrom.fieldRef.fieldPath" "$out")" = metadata.name ] || fail "POD_NAME is not the pod name"
+[ "$(pick Deployment "$c.env[] | select(.name == \"POD_NAMESPACE\") | .valueFrom.fieldRef.fieldPath" "$out")" = metadata.namespace ] || fail "POD_NAMESPACE"
+[ "$(pick Deployment "$c.readinessProbe.httpGet.path" "$out")" != /q/health/group/placement-role ] || fail "readiness reads the role group"
+# The Role is namespaced, grants patch on pods and nothing else, and is bound to the service's ServiceAccount.
+[ "$(pick Role '.rules | length' "$out")" = 1 ] || fail "the Role has more than one rule"
+[ "$(pick Role '.rules[0].verbs | join(",")' "$out")" = patch ] || fail "the Role grants more than patch"
+[ "$(pick Role '.rules[0].resources | join(",")' "$out")" = pods ] || fail "the Role covers more than pods"
+[ "$(pick Role .rules[0].apiGroups[0] "$out")" = "" ] || fail "the Role is not on the core API group"
+[ "$(pick Role .metadata.namespace "$out")" = kubemoot ] || fail "the Role is not in the release namespace"
+[ "$(pick RoleBinding .subjects[0].name "$out")" = "$name" ] || fail "the RoleBinding does not bind the service's ServiceAccount"
+[ "$(pick RoleBinding .roleRef.kind "$out")" = Role ] || fail "the binding is not to a Role"
+[ -z "$(yq -N "select((.kind == \"ClusterRole\" or .kind == \"ClusterRoleBinding\") and .metadata.name == \"$name\") | .kind" <<<"$out")" ] \
+  || fail "cluster-wide RBAC rendered for the placement service"
 [ "$(yq -N 'select(.kind == "KubemootConfig") | .spec.defaults.scheduler.placementService.enabled' <<<"$out")" = true ] || fail "agents are not pointed at the placement service"
 [ "$(yq -N 'select(.kind == "KubemootConfig") | .spec.defaults.scheduler.placementService.url' <<<"$out")" = "http://$name.kubemoot.svc:8080" ] || fail "default URL"
 

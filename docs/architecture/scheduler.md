@@ -308,6 +308,19 @@ An agent also asks without waiting when it is selected, so the wake overlaps its
 
 That time is `switchCostMs` in the server state. Placement reads it for a hosted model that is asleep: the cost of choosing it is the observed switch over a typical call, not the load penalty used when no wake has been seen, and the learned policy plans with it in place of a calibrated load time. A switch waits for the awake vLLM server to go idle before it sleeps it, so a call already running on it finishes its answer (see [Switching waits for running calls](#switching-waits-for-running-calls)). The wait is on the server's own request count, never on a clock.
 
+### Leader and standby
+
+The placement service runs two replicas by default (`placementService.replicaCount`): one leader and a standby that takes over. Replicas contend for a lease in the NATS KV bucket `kubemoot_placement_leader`; the holder is the single writer of tickets. The two roles are routed by a label, not by readiness:
+
+- **Every replica is Ready when it is up and connected to NATS**, leader or standby. Helm and Flux wait for all replicas to be Ready, so an install or an upgrade finishes. Leadership is not part of readiness.
+- **The leader labels its own Pod** `kubemoot.ai/placement-role=leader` once it holds the lease and has recovered the tickets, and removes the label when it loses the lease, steps down or shuts down. A replica that has not yet learned it is the leader clears the label when it starts, because a Pod's labels survive a container restart. The write follows the lease transition, not a timer, runs off the lease thread so a slow API server never delays a renewal, and is asked again on the next lease step if it failed.
+- **The Service selects on that label**, so it has exactly one endpoint, the leader. A crashed leader's Pod is gone, so is its endpoint, and the standby labels itself when it takes the lease.
+- **A stale label is only a misroute.** The leader filter still answers `503 not_leader` to a replica that does not hold the lease, and callers treat it as unavailable and fall back.
+- **The role is information** at `/q/health/group/placement-role` and in the metric `kubemoot_placement_leader`; neither is a readiness check.
+- The `SchedulerAvailable` condition of the KubemootConfig is True while a Ready Pod carries the leader label.
+
+The service needs one Kubernetes permission for this: a Role in the install namespace that grants `patch` on `pods`. A Deployment's Pod names are generated, so the Role cannot name its own Pod ahead of time; the service reads its name and namespace from the downward API (`POD_NAME`, `POD_NAMESPACE`) and patches only that Pod.
+
 ### Bounded retries and failure attribution
 
 Two follow-on protections were essential once selection moved to call-time:

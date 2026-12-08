@@ -139,6 +139,27 @@ class LeadershipTest {
         bucket = new FakeLeaseBucket(nanos);
     }
 
+    /** Records every role the replica shows on its Pod, in order. */
+    static final class RoleLog implements Leadership.RoleMarker {
+        final List<Boolean> shown = new ArrayList<>();
+
+        @Override
+        public void mark(boolean leader) {
+            shown.add(leader);
+        }
+
+        Boolean last() {
+            return shown.isEmpty() ? null : shown.get(shown.size() - 1);
+        }
+    }
+
+    private Leadership replica(String name, Leadership.Callbacks recorder, RoleLog roles) {
+        var l = new Leadership(ServiceSettings.forTest(name, LEASE, Duration.ofMinutes(10)),
+                bucket::storeFor, nanos::get, roles);
+        l.register(recorder);
+        return l;
+    }
+
     private Leadership replica(String name, Leadership.Callbacks recorder) {
         var l = new Leadership(ServiceSettings.forTest(name, LEASE, Duration.ofMinutes(10)),
                 bucket::storeFor, nanos::get);
@@ -370,5 +391,94 @@ class LeadershipTest {
         holder[0].tick();
         assertFalse(seenLeader[0], "requests are not answered while the previous leader's state is being recovered");
         assertTrue(holder[0].isLeader());
+    }
+
+    @Test
+    void aStandbyShowsNoRoleFromItsFirstStep_soAStaleLabelFromARestartedContainerIsCleared() {
+        var roles = new RoleLog();
+        var a = replica("a", new Recorder());
+        var b = replica("b", new Recorder(), roles);
+        a.tick();
+        b.tick();
+        assertEquals(List.of(false), roles.shown);
+    }
+
+    @Test
+    void theLeaderShowsTheRoleOnceItHasTheLease_andRemovesItWhenTheLeaseIsLost() {
+        var roles = new RoleLog();
+        var a = replica("a", new Recorder(), roles);
+        a.tick();
+        assertEquals(true, roles.last());
+        advance(LEASE.dividedBy(3));
+        a.tick();
+        assertEquals(true, roles.last());
+
+        // Another replica holds the lease now: the renewal is refused and the role goes.
+        bucket.holder = "b";
+        bucket.revision = 99;
+        advance(LEASE.dividedBy(3));
+        a.tick();
+        assertFalse(a.isLeader());
+        assertEquals(false, roles.last());
+    }
+
+    @Test
+    void aReplicaThatCannotRenewRemovesTheRoleWhenTheFenceEndsItsLeadership() {
+        var roles = new RoleLog();
+        var a = replica("a", new Recorder(), roles);
+        a.tick();
+        bucket.unreachable = true;
+        advance(LEASE.dividedBy(3));
+        a.tick();
+        assertEquals(true, roles.last(), "still inside the fence");
+        advance(LEASE.multipliedBy(2).dividedBy(3));
+        a.tick();
+        assertEquals(false, roles.last());
+    }
+
+    @Test
+    void aStandbyThatTakesTheLeaseAfterTheLeaderCrashesShowsTheRole() {
+        var rolesA = new RoleLog();
+        var rolesB = new RoleLog();
+        var a = replica("a", new Recorder(), rolesA);
+        var b = replica("b", new Recorder(), rolesB);
+        a.tick();
+        b.tick();
+        advance(LEASE.plusMillis(1));
+        b.tick();
+        assertEquals(List.of(false, true), rolesB.shown);
+        assertEquals(List.of(true), rolesA.shown);
+    }
+
+    @Test
+    void aRecoveryThatFailsNeverShowsTheRole() {
+        var roles = new RoleLog();
+        var rec = new Recorder();
+        rec.failElection = true;
+        var a = replica("a", rec, roles);
+        a.tick();
+        assertFalse(roles.shown.contains(true));
+        assertEquals(false, roles.last());
+    }
+
+    @Test
+    void aCleanShutdownRemovesTheRoleBeforeTheLeaseIsHandedOver() {
+        var roles = new RoleLog();
+        var a = replica("a", new Recorder(), roles);
+        a.tick();
+        a.shutdown();
+        assertEquals(false, roles.last());
+        assertEquals(null, bucket.holder());
+    }
+
+    @Test
+    void aMarkerThatFailsNeverStopsTheLeadershipSteps() {
+        var a = new Leadership(ServiceSettings.forTest("a", LEASE, Duration.ofMinutes(10)),
+                bucket::storeFor, nanos::get, leader -> {
+                    throw new IllegalStateException("API server down");
+                });
+        a.register(new Recorder());
+        a.tick();
+        assertTrue(a.isLeader());
     }
 }
