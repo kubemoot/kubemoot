@@ -148,7 +148,10 @@ public record NatsConnectionSettings(String url, String caFile, String clientCer
             requireReadable(ENV_CREDS_FILE, credsFile);
             // The handler reads the creds file on every connect and reconnect, never once at start, so
             // a credential the operator re-mints after a revocation is picked up by the next attempt.
-            builder.authHandler(Nats.credentials(credsFile));
+            // A credential reissued with new grants is not seen by a connection already open, so the same
+            // file is watched and the connection is made again when its content changes.
+            CredsReload reload = new CredsReload(Path.of(credsFile));
+            builder.authHandler(reload.wrap(Nats.credentials(credsFile))).connectionListener(reload);
         } else if (!user.isEmpty()) {
             builder.userInfo(user, password);
         } else if (!token.isEmpty()) {
