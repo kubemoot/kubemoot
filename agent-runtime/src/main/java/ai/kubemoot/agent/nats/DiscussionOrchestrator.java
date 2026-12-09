@@ -13,6 +13,7 @@ import ai.kubemoot.agent.chat.ChatService;
 import ai.kubemoot.agent.chat.ModelUse;
 import ai.kubemoot.agent.chat.ToolListPlaceholder;
 import ai.kubemoot.agent.config.AgentProperties;
+import ai.kubemoot.agent.modelserver.ModelBinding;
 import ai.kubemoot.agent.modelserver.NoModelAvailableException;
 import ai.kubemoot.agent.rag.ResumeSearchClient;
 import ai.kubemoot.agent.util.AcceleratorLabels;
@@ -3257,8 +3258,8 @@ public class DiscussionOrchestrator {
             metadata.put("standAsideCount", state.standAsideSignals.size());
             metadata.put("concernCount", state.concernSignals.size());
             metadata.put("failureCount", state.failureSignals.size());
-            AcceleratorLabels.put(metadata, AcceleratorLabels.fromEndpoint(properties.model().endpoint()));
-            metadata.put(FIELD_MODEL_NAME, properties.model().model());
+            AcceleratorLabels.put(metadata, AcceleratorLabels.fromEndpoint(ModelBinding.endpoint(properties)));
+            metadata.put(FIELD_MODEL_NAME, ModelBinding.model(properties.model().model()));
 
             // The inner circle scopes review_ready to the selected analysts (the
             // subscriber's isExcludedByInnerCircle gate); without one, every
@@ -6196,8 +6197,8 @@ public class DiscussionOrchestrator {
     void putRanOn(Map<String, Object> metadata, ModelUse ranOn) {
         List<ModelUse> uses = ranOn == null ? List.of() : List.of(ranOn);
         AcceleratorLabels.put(metadata,
-                ModelAttribution.acceleratorLabel(uses, AcceleratorLabels.fromEndpoint(properties.model().endpoint())));
-        metadata.put(FIELD_MODEL_NAME, properties.model().model());
+                ModelAttribution.acceleratorLabel(uses, AcceleratorLabels.fromEndpoint(ModelBinding.endpoint(properties))));
+        metadata.put(FIELD_MODEL_NAME, ModelBinding.model(properties.model().model()));
         metadata.putAll(ModelAttribution.of(uses));
     }
 

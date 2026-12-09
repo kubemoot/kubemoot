@@ -8,6 +8,7 @@ import org.eclipse.microprofile.config.inject.ConfigProperty;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.DoubleSupplier;
+import java.util.function.Supplier;
 import java.util.function.ToLongFunction;
 
 /**
@@ -43,11 +44,9 @@ public class CandidatePolicy {
     /** Default tolerance in quality-score points. */
     public static final long DEFAULT_TOLERANCE = 10L;
 
-    private final ModelCandidates mulling;
-    private final ModelCandidates triage;
-    private final long tolerance;
-    private final long preferFasterMulling;
-    private final long preferFasterTriage;
+    private final ObjectMapper mapper;
+    private final Supplier<Rules> rulesSource;
+    private volatile Parsed parsed;
     private final ModelQualityEvidence evidence;
     private final QualityBlend.Settings settings;
     private final DoubleSupplier random;
@@ -64,6 +63,9 @@ public class CandidatePolicy {
     public interface PhaseRanker {
         ModelCandidates.Ranking rank(String bound, ToLongFunction<String> speedOf, QualityContext ctx);
     }
+
+    /** The rules as last read, with the candidate lists parsed. */
+    private record Parsed(Rules rules, ModelCandidates mulling, ModelCandidates triage) {}
 
     /** The crew's candidate rules: the two phases' lists, the tolerance and each phase's preferFaster weight. */
     public record Rules(Optional<String> mullingJson, Optional<String> triageJson, long tolerance,
@@ -90,21 +92,50 @@ public class CandidatePolicy {
                                    defaultValue = "" + QualityBlend.Settings.DEFAULT_MIN_RESULTS) long minResults,
                            @ConfigProperty(name = "kubemoot.model.quality-explore-rate",
                                    defaultValue = "" + QualityBlend.Settings.DEFAULT_EXPLORE_RATE) double exploreRate) {
-        this(mapper, evidence, new Rules(mullingJson, triageJson, tolerance, preferFasterMulling, preferFasterTriage),
+        this(mapper, evidence, () -> published(new Rules(mullingJson, triageJson, tolerance,
+                        preferFasterMulling, preferFasterTriage)),
                 new QualityBlend.Settings(minResults, exploreRate), () -> java.util.concurrent.ThreadLocalRandom.current().nextDouble());
     }
 
     /** With the evidence store and settings given; {@code random} draws the exploration chance, in [0, 1). */
     public CandidatePolicy(ObjectMapper mapper, ModelQualityEvidence evidence, Rules rules,
                            QualityBlend.Settings settings, DoubleSupplier random) {
-        this.mulling = ModelCandidates.parse(rules.mullingJson(), mapper);
-        this.triage = ModelCandidates.parse(rules.triageJson(), mapper);
-        this.tolerance = rules.tolerance();
-        this.preferFasterMulling = rules.preferFasterMulling();
-        this.preferFasterTriage = rules.preferFasterTriage();
+        this(mapper, evidence, () -> rules, settings, random);
+    }
+
+    /**
+     * With the rules read when a call needs them: the operator rewrites the candidate lists while the
+     * agent runs, as servers join and leave, and the lists parse again only when they change.
+     */
+    public CandidatePolicy(ObjectMapper mapper, ModelQualityEvidence evidence, Supplier<Rules> rulesSource,
+                           QualityBlend.Settings settings, DoubleSupplier random) {
+        this.mapper = mapper;
+        this.rulesSource = rulesSource;
         this.evidence = evidence;
         this.settings = settings;
         this.random = random;
+    }
+
+    /** The configured rules, each one the operator published in the {@link ModelBinding} replacing its configured value. */
+    static Rules published(Rules configured) {
+        return new Rules(
+                ModelBinding.publishedOr(ModelBinding.CANDIDATES_MULLING, configured.mullingJson()),
+                ModelBinding.publishedOr(ModelBinding.CANDIDATES_TRIAGE, configured.triageJson()),
+                configured.tolerance(),
+                ModelBinding.weightOr(ModelBinding.PREFER_FASTER_MULLING, configured.preferFasterMulling()),
+                ModelBinding.weightOr(ModelBinding.PREFER_FASTER_TRIAGE, configured.preferFasterTriage()));
+    }
+
+    private Parsed current() {
+        Rules rules = rulesSource.get();
+        Parsed seen = parsed;
+        if (seen != null && seen.rules().equals(rules)) {
+            return seen;
+        }
+        Parsed next = new Parsed(rules, ModelCandidates.parse(rules.mullingJson(), mapper),
+                ModelCandidates.parse(rules.triageJson(), mapper));
+        parsed = next;
+        return next;
     }
 
     /**
@@ -113,12 +144,12 @@ public class CandidatePolicy {
      * work, the turn that uses tools and gives the finding.
      */
     public List<String> mullingUnmetOf(String model) {
-        return mulling.unmetOf(model);
+        return current().mulling().unmetOf(model);
     }
 
     /** {@link #mullingUnmetOf(String)} for the triage rule; the two rules can differ. */
     public List<String> triageUnmetOf(String model) {
-        return triage.unmetOf(model);
+        return current().triage().unmetOf(model);
     }
 
     /**
@@ -126,22 +157,26 @@ public class CandidatePolicy {
      * with the rule's preferFaster applied against {@code speedOf}.
      */
     public ModelCandidates.Ranking mullingRanking(String bound, ToLongFunction<String> speedOf) {
-        return mulling.rank(bound, tolerance, preferFasterMulling, speedOf);
+        Parsed p = current();
+        return p.mulling().rank(bound, p.rules().tolerance(), p.rules().preferFasterMulling(), speedOf);
     }
 
     /** {@link #mullingRanking(String, ToLongFunction)} with the call's measured quality blended in. */
     public ModelCandidates.Ranking mullingRanking(String bound, ToLongFunction<String> speedOf, QualityContext ctx) {
-        return mulling.rank(bound, tolerance, preferFasterMulling, speedOf, scoring(ctx));
+        Parsed p = current();
+        return p.mulling().rank(bound, p.rules().tolerance(), p.rules().preferFasterMulling(), speedOf, scoring(ctx));
     }
 
     /** The models a triage call may use, as {@link #mullingRanking} does for mulling. */
     public ModelCandidates.Ranking triageRanking(String bound, ToLongFunction<String> speedOf) {
-        return triage.rank(bound, tolerance, preferFasterTriage, speedOf);
+        Parsed p = current();
+        return p.triage().rank(bound, p.rules().tolerance(), p.rules().preferFasterTriage(), speedOf);
     }
 
     /** {@link #triageRanking(String, ToLongFunction)} with the call's measured quality blended in. */
     public ModelCandidates.Ranking triageRanking(String bound, ToLongFunction<String> speedOf, QualityContext ctx) {
-        return triage.rank(bound, tolerance, preferFasterTriage, speedOf, scoring(ctx));
+        Parsed p = current();
+        return p.triage().rank(bound, p.rules().tolerance(), p.rules().preferFasterTriage(), speedOf, scoring(ctx));
     }
 
     /**

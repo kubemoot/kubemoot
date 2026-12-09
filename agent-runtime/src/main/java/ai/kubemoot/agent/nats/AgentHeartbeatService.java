@@ -3,6 +3,7 @@ package ai.kubemoot.agent.nats;
 import ai.kubemoot.agent.context.ContextMeter;
 import ai.kubemoot.agent.logging.LogContent;
 import ai.kubemoot.agent.config.AgentProperties;
+import ai.kubemoot.agent.modelserver.ModelBinding;
 import io.quarkus.runtime.StartupEvent;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.event.Observes;
@@ -104,7 +105,7 @@ public class AgentHeartbeatService {
             boolean natsConnected = natsConnectionProvider.isAvailable();
             boolean modelReady = isModelHealthy();
             String agentName = properties.agentName();
-            String model = properties.model().model();
+            String model = ModelBinding.model(properties.model().model());
             Instant now = Instant.now();
             Instant inference = lastInference;
 

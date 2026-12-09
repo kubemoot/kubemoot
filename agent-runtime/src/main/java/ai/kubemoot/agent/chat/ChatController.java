@@ -2,6 +2,7 @@ package ai.kubemoot.agent.chat;
 
 import ai.kubemoot.agent.requester.Requester;
 import ai.kubemoot.agent.config.AgentProperties;
+import ai.kubemoot.agent.modelserver.ModelBinding;
 import ai.kubemoot.agent.mcp.McpClientService;
 import ai.kubemoot.agent.nats.ChatEventPublisher;
 import ai.kubemoot.agent.nats.AgentHeartbeatService;
@@ -56,10 +57,10 @@ public class ChatController {
 
         chatEventPublisher.publishChatEvent(
                 result.conversationId(), request.message(),
-                result.response(), properties.model().model(),
+                result.response(), ModelBinding.model(properties.model().model()),
                 result.inputTokens(), result.outputTokens());
 
-        return new ChatResponse(result.conversationId(), result.response(), properties.model().model(),
+        return new ChatResponse(result.conversationId(), result.response(), ModelBinding.model(properties.model().model()),
                 result.threadId(), result.inputTokens(), result.outputTokens());
     }
 

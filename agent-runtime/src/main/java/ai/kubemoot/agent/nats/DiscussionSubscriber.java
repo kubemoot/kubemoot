@@ -17,6 +17,7 @@ import ai.kubemoot.agent.signal.SignalScope;
 import ai.kubemoot.agent.chat.ContextRejection;
 import ai.kubemoot.agent.chat.ToolCallFailure;
 import ai.kubemoot.agent.config.AgentProperties;
+import ai.kubemoot.agent.modelserver.ModelBinding;
 import ai.kubemoot.agent.util.AcceleratorLabels;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -1058,7 +1059,7 @@ public class DiscussionSubscriber {
                                   long triageMs, Stopwatch triageStartMs) {
         // The coordinator already judged this agent relevant, so it always runs
         // the full tool-calling evaluation on the primary GPU.
-        String mullingGpuLabel = AcceleratorLabels.fromEndpoint(properties.model().endpoint());
+        String mullingGpuLabel = AcceleratorLabels.fromEndpoint(ModelBinding.endpoint(properties));
 
         publishSignal(subject, threadId, SIGNAL_EVALUATING, "Running tool-calling evaluation",
                 SignalTiming.of(triageMs, triageStartMs.startedAtMs()), NOT_PLACED);
@@ -1757,7 +1758,7 @@ public class DiscussionSubscriber {
                 properties.discuss().coordinator(), false));
         // The configured model until a call has run; extraMetadata names the
         // model the calls ran on (ModelAttribution) once they have.
-        metadata.put(ModelAttribution.FIELD_MODEL_NAME, properties.model().model());
+        metadata.put(ModelAttribution.FIELD_MODEL_NAME, ModelBinding.model(properties.model().model()));
         if (gpuLabel != null && !gpuLabel.isEmpty()) {
             AcceleratorLabels.put(metadata, gpuLabel);
         }
