@@ -64,7 +64,9 @@ arch_done
   with nothing to read), skip that case's block.
 - A reader that exits 1 had nothing to read. What that means is the rule's: a `WHEN` case says it. When no case
   says it, the function fails the case it was reading for, naming what was missing; it never passes vacuously.
-- Deterministic: no network except what the rule needs, no model, no clock, the same answer on the same tree.
+- Deterministic: no network except what the rule needs, no model, no clock, the same answer on the same tree. Under `pipefail`, never pipe into `grep -q`:
+  it stops reading at the first match, the writer dies of SIGPIPE, and the pipeline fails at random on a file that
+  matches. Count (`grep -c`) or test a variable instead.
 - Keep each function under cyclomatic complexity 10; push a repeated step into a small shell function of its own.
 - shellcheck passes on it with no finding at any severity, style and info included.
 
