@@ -26,6 +26,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
@@ -171,6 +172,8 @@ class RequestQueueFailoverIT {
             finish.await(30, TimeUnit.SECONDS);
             return new DiscussionOrchestrator.OrchestrateResult("t1", "answer");
         });
+        // Long but alive: the discussion keeps making progress, so the keeper never returns it.
+        when(orch.lastProgressMillis()).thenAnswer(inv -> System.currentTimeMillis());
         var busy = coordinator(orch);
         var busySub = busy.createSubscription();
         Message mine = fetchOne(busySub, Duration.ofSeconds(5));
@@ -195,5 +198,35 @@ class RequestQueueFailoverIT {
         assertEquals(0, conn.jetStreamManagement().getConsumerInfo(scope.requestStream(), scope.requestConsumer())
                 .getNumAckPending(), "answered and acknowledged at the end");
         assertEquals(1, mine.metaData().deliveredCount(), "delivered once");
+    }
+
+    @Test
+    void aWedgedDiscussionGoesBackToTheQueueForAnotherConsumer() throws Exception {
+        var started = new java.util.concurrent.CountDownLatch(1);
+        var orch = mock(DiscussionOrchestrator.class);
+        when(orch.orchestrate(anyString(), anyString(), anyString(), any(), any(), anyLong())).thenAnswer(inv -> {
+            started.countDown();
+            Thread.sleep(ACK_WAIT.toMillis() * 30); // wedged: never returns on its own, never makes progress
+            return new DiscussionOrchestrator.OrchestrateResult("t1", "answer");
+        });
+        when(orch.lastProgressMillis()).thenReturn(0L);
+        var stuck = coordinator(orch);
+        Message mine = fetchOne(stuck.createSubscription(), Duration.ofSeconds(5));
+        assertTrue(mine != null);
+        Thread worker = new Thread(() -> stuck.processMessage(mine));
+        worker.start();
+        assertTrue(started.await(5, TimeUnit.SECONDS));
+
+        var other = coordinator(mock(DiscussionOrchestrator.class)).createSubscription();
+        Message again = null;
+        long begin = System.currentTimeMillis();
+        while (again == null && System.currentTimeMillis() - begin < ACK_WAIT.toMillis() * 10) {
+            again = fetchOne(other, Duration.ofMillis(500));
+        }
+        worker.join(10_000);
+
+        assertTrue(again != null, "the wedged request went back to the queue");
+        assertEquals(2, again.metaData().deliveredCount(), "offered once more, to another consumer");
+        assertFalse(worker.isAlive(), "the wedged discussion was ended locally");
     }
 }
