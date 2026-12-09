@@ -353,10 +353,16 @@ A claims block or entry that cannot be read is left as it was sent, so the findi
 without claims, and is counted in `kubemoot_discussion_claims_total{result="malformed"}` beside the
 `supported` and `unsupported` counts, so a model that does not write claims reliably shows up.
 
-**What the readers do with it.** A reviewer opens a claim's refs and compares; a mismatch is a
-`concern` that cites the same ref. The synthesis keeps the supported claims and states an unsupported
-one as a gap ("no reading for gpu-worker-2"), never as a fact. The answer keeps the document links of
-the retrieved chunks.
+**What the readers do with it.** The runtime supplies the marks; what a crew does with them is in its
+agents' roles (its PromptModules). A crew that turns claims on teaches its reviewers to open a claim's
+refs and compare, so a mismatch is a `concern` that cites the same ref, and its synthesis to keep the
+supported claims and state an unsupported one as a gap ("no reading for gpu-worker-2"), never as a
+fact. The answer keeps the document links of the retrieved chunks. An agent behind the Moot Mesh
+sidecar reads the thread through the sidecar, which does not mark claims for it; its own claims are
+marked for everyone else.
+
+A document label counts as given when one of the agent's own stored results carries it, so the
+check proves a label was in what the agent read, not that a retrieval tool produced it.
 
 **The switch.** `spec.claims.sourced` on the [Crew](../../reference/crew/) turns this on, and it is off
 by default. Off, nothing changes: the operator sets no variable on the agents, their prompts gain no

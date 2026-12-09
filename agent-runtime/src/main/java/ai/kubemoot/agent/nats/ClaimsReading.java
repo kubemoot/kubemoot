@@ -85,6 +85,14 @@ final class ClaimsReading {
         }
     }
 
+    /**
+     * A message's text without its claims block, for the readers that look for facts and not for
+     * claims (a claim is a statement, not a result); as sent when off.
+     */
+    String withoutClaims(String content, JsonNode evidence) {
+        return on ? SourcedClaims.find(content, evidence).text() : content;
+    }
+
     boolean on() {
         return on;
     }

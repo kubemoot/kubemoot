@@ -24,6 +24,8 @@ import (
 	"github.com/kubemoot/kubemoot/operator/pkg/claims"
 )
 
+const nameSourcedFalse = "sourced false"
+
 func crewWithClaims(c *kubemootv1alpha1.CrewClaims) *kubemootv1alpha1.Crew {
 	return &kubemootv1alpha1.Crew{
 		ObjectMeta: metav1.ObjectMeta{Name: "c", Namespace: "ns"},
@@ -37,14 +39,14 @@ func TestClaimsSourcedEnvIsSetOnlyWhenTheCrewTurnsItOn(t *testing.T) {
 		want bool
 	}{
 		"sourced":         {crewWithClaims(&kubemootv1alpha1.CrewClaims{Sourced: true}), true},
-		"sourced false":   {crewWithClaims(&kubemootv1alpha1.CrewClaims{Sourced: false}), false},
+		nameSourcedFalse:  {crewWithClaims(&kubemootv1alpha1.CrewClaims{Sourced: false}), false},
 		"empty claims":    {crewWithClaims(&kubemootv1alpha1.CrewClaims{}), false},
 		"no claims block": {crewWithClaims(nil), false},
 		"no crew":         {nil, false},
 	} {
 		env := claimsSourcedEnv(c.crew)
 		v, ok := envValue(env, claims.EnvSourced)
-		if ok != c.want || (ok && v != "true") {
+		if ok != c.want || (ok && v != valueTrue) {
 			t.Errorf("%s: %s = %q, %v; want set=%v", name, claims.EnvSourced, v, ok, c.want)
 		}
 		if !c.want && len(env) != 0 {
@@ -63,23 +65,24 @@ func TestAnAgentsEnvironmentIsUnchangedWhileClaimsAreOff(t *testing.T) {
 			b = b.WithObjects(crew)
 		}
 		r := &AgentReconciler{Client: b.Build(), Scheme: scheme, ConfigCache: NewConfigCache()}
-		var out []string
-		for _, e := range r.buildEnvVars(context.Background(), agent, pick, pick, 8080) {
+		vars := r.buildEnvVars(context.Background(), agent, pick, pick, 8080)
+		out := make([]string, 0, len(vars))
+		for _, e := range vars {
 			out = append(out, e.Name+"="+e.Value)
 		}
 		return out
 	}
 	before := envOf(crewWithClaims(nil))
 	for name, crew := range map[string]*kubemootv1alpha1.Crew{
-		"sourced false": crewWithClaims(&kubemootv1alpha1.CrewClaims{Sourced: false}),
-		"empty claims":  crewWithClaims(&kubemootv1alpha1.CrewClaims{}),
+		nameSourcedFalse: crewWithClaims(&kubemootv1alpha1.CrewClaims{Sourced: false}),
+		"empty claims":   crewWithClaims(&kubemootv1alpha1.CrewClaims{}),
 	} {
 		if got := envOf(crew); !reflect.DeepEqual(got, before) {
 			t.Errorf("%s: the environment changed while off:\n got %v\nwant %v", name, got, before)
 		}
 	}
 	on := envOf(crewWithClaims(&kubemootv1alpha1.CrewClaims{Sourced: true}))
-	if len(on) != len(before)+1 || on[len(on)-1] != claims.EnvSourced+"=true" {
+	if len(on) != len(before)+1 || on[len(on)-1] != claims.EnvSourced+"="+valueTrue {
 		t.Errorf("on must add exactly the switch, last: %v", on)
 	}
 }
@@ -89,9 +92,9 @@ func TestASidecarAgentsSidecarCarriesTheClaimsSwitchOfItsCrew(t *testing.T) {
 		claims *kubemootv1alpha1.CrewClaims
 		want   bool
 	}{
-		"sourced":       {&kubemootv1alpha1.CrewClaims{Sourced: true}, true},
-		"sourced false": {&kubemootv1alpha1.CrewClaims{}, false},
-		"no claims":     {nil, false},
+		"sourced":        {&kubemootv1alpha1.CrewClaims{Sourced: true}, true},
+		nameSourcedFalse: {&kubemootv1alpha1.CrewClaims{}, false},
+		"no claims":      {nil, false},
 	} {
 		r, _ := harnessReconciler(t, []client.Object{crewWithClaims(c.claims)}...)
 		agent := sidecarAgent()
@@ -101,7 +104,7 @@ func TestASidecarAgentsSidecarCarriesTheClaimsSwitchOfItsCrew(t *testing.T) {
 			t.Fatal(err)
 		}
 		v, ok := envValue(d.Spec.Template.Spec.InitContainers[0].Env, claims.EnvSourced)
-		if ok != c.want || (ok && v != "true") {
+		if ok != c.want || (ok && v != valueTrue) {
 			t.Errorf("%s: sidecar %s = %q, %v; want set=%v", name, claims.EnvSourced, v, ok, c.want)
 		}
 		if _, onHarness := envValue(d.Spec.Template.Spec.Containers[0].Env, claims.EnvSourced); onHarness {

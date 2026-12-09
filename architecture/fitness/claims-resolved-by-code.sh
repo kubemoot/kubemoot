@@ -44,6 +44,7 @@ has "${reading}" 'SourcedClaims.read(' || arch_fail "${reading} does not read th
 has "${reading}" -E 'if \(!on\) \{' || arch_fail "${reading} no longer returns the identity reader when the switch is off"
 has "${reading}" -E 'return on \? PROMPT_NOTE : ""' || arch_fail "${reading} adds prompt text when the switch is off"
 has "${env}" -E 'crew == nil \|\| crew\.Spec\.Claims == nil \|\| !crew\.Spec\.Claims\.Sourced' || arch_fail "${env} sets the claims variable without the Crew asking"
+has "${sidecar}" -E 'if !claimsSourced \{' || arch_fail "${sidecar} does not guard the claims with the Crew's switch"
 has "${sidecar}" 'WithoutClaims(' || arch_fail "${sidecar} publishes a harness's claims and refs whatever the Crew asked"
 # 4. No other production code reads a claim or a message's evidence: a second reader would read it unchecked.
 hits="$(arch_scan '"claim"|path\("evidence"\)' "^\./${nats}/(SourcedClaims|DiscussionOrchestrator|DiscussionSubscriber)\.java:" drop '*.java' | grep '^\./agent-runtime/' || true)"

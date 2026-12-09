@@ -73,7 +73,7 @@ func TestWithoutClaimsIsTheEvidenceAsItWasBeforeClaimsExisted(t *testing.T) {
 		{Claim: "only a claim, no refs"},
 		{},
 	}
-	want := []Evidence{{Tool: "t", Note: "n"}, {Tool: "t2", Note: "n2"}, {}}
+	want := []Evidence{{Tool: "t", Note: "n"}, {Tool: "t2", Note: "n2"}, {}, {}, {}}
 	if got := WithoutClaims(in); !reflect.DeepEqual(got, want) {
 		t.Errorf("got %+v, want %+v", got, want)
 	}
