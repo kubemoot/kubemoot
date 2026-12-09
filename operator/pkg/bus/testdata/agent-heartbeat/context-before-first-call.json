@@ -1,0 +1,13 @@
+{
+  "agent": "homelab-coordinator",
+  "timestamp": "2026-12-08T15:02:11.512004101Z",
+  "nats": true,
+  "ollama": true,
+  "model": "qwen3:32b",
+  "intervalSeconds": 60,
+  "context": {
+    "promptChars": 2874,
+    "toolChars": 0,
+    "tools": 0
+  }
+}

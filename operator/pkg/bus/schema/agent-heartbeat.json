@@ -11,6 +11,31 @@
     "ollama": { "type": "boolean", "description": "False when the agent's most recent model call failed, true otherwise: true before any call, and a later successful call sets it true again. Observed from the call outcomes, never probed." },
     "model": { "type": "string", "description": "The agent's model." },
     "intervalSeconds": { "type": "integer", "description": "Seconds between heartbeats." },
-    "lastInference": { "type": "string", "description": "When the agent last finished a model call, RFC 3339 in UTC. Absent until its first call." }
+    "lastInference": { "type": "string", "description": "When the agent last finished a model call, RFC 3339 in UTC. Absent until its first call." },
+    "context": {
+      "type": "object",
+      "required": ["promptChars", "toolChars", "tools"],
+      "properties": {
+        "promptChars": { "type": "integer", "minimum": 0, "description": "The characters of the system prompt the agent sends, all its PromptModules as rendered. Measured when the prompt is built or changes." },
+        "toolChars": { "type": "integer", "minimum": 0, "description": "The characters of the tool definitions the agent sends with a call: each tool's name, description and JSON schema, serialized." },
+        "tools": { "type": "integer", "minimum": 0, "description": "How many tool definitions toolChars counts." },
+        "models": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name", "lastPromptTokens", "avgPromptTokens", "samples"],
+            "properties": {
+              "name": { "type": "string", "description": "The model the agent called." },
+              "lastPromptTokens": { "type": "integer", "minimum": 0, "description": "The prompt tokens the model server counted for the agent's latest call to the model (usage.prompt_tokens)." },
+              "avgPromptTokens": { "type": "integer", "minimum": 0, "description": "The mean of the prompt tokens the server counted over the agent's recent calls to the model, a bounded window of the latest calls." },
+              "samples": { "type": "integer", "minimum": 1, "description": "How many calls avgPromptTokens is the mean of." }
+            },
+            "description": "The prompt tokens one model's server counted."
+          },
+          "description": "The prompt tokens per model the agent called, as each model's server counted them. A model whose server returned no usage is absent; tokens are never estimated."
+        }
+      },
+      "description": "What the agent's context costs, as the agent observed it. Absent until the agent has measured its prompt; a heartbeat without it is valid. Characters measure what the agent sends; tokens come only from the model server's usage."
+    }
   }
 }

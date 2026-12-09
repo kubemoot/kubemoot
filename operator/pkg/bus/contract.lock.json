@@ -40,6 +40,61 @@
       "type": "string",
       "required": true
     },
+    "agent-heartbeat.json#/context": {
+      "type": "object"
+    },
+    "agent-heartbeat.json#/context/models": {
+      "type": "array"
+    },
+    "agent-heartbeat.json#/context/models[]": {
+      "type": "object"
+    },
+    "agent-heartbeat.json#/context/models[]/avgPromptTokens": {
+      "type": "integer",
+      "required": true,
+      "constraints": {
+        "minimum": "0"
+      }
+    },
+    "agent-heartbeat.json#/context/models[]/lastPromptTokens": {
+      "type": "integer",
+      "required": true,
+      "constraints": {
+        "minimum": "0"
+      }
+    },
+    "agent-heartbeat.json#/context/models[]/name": {
+      "type": "string",
+      "required": true
+    },
+    "agent-heartbeat.json#/context/models[]/samples": {
+      "type": "integer",
+      "required": true,
+      "constraints": {
+        "minimum": "1"
+      }
+    },
+    "agent-heartbeat.json#/context/promptChars": {
+      "type": "integer",
+      "required": true,
+      "constraints": {
+        "minimum": "0"
+      }
+    },
+    "agent-heartbeat.json#/context/toolChars": {
+      "type": "integer",
+      "required": true,
+      "constraints": {
+        "minimum": "0"
+      }
+    },
+    "agent-heartbeat.json#/context/tools": {
+      "type": "integer",
+      "required": true,
+      "constraints": {
+        "minimum": "0"
+      }
+    },
     "agent-heartbeat.json#/intervalSeconds": {
       "type": "integer",
       "required": true

@@ -1,0 +1,17 @@
+{
+  "agent": "proxmox-pve",
+  "timestamp": "2026-12-08T15:02:11.512004101Z",
+  "nats": true,
+  "ollama": true,
+  "model": "qwen3:14b",
+  "intervalSeconds": 60,
+  "lastInference": "2026-12-08T15:01:58.020113922Z",
+  "context": {
+    "promptChars": 3120,
+    "toolChars": 18455,
+    "tools": 12,
+    "models": [
+      { "name": "qwen3:14b", "lastPromptTokens": 5210, "avgPromptTokens": 4987, "samples": 8 }
+    ]
+  }
+}

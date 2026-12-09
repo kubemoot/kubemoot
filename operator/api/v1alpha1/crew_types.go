@@ -539,6 +539,81 @@ type CrewStatus struct {
 	// +optional
 	// +kubebuilder:validation:MaxItems=10
 	Revisions []CrewRevision `json:"revisions,omitempty"`
+
+	// Agents lists the crew's agents with what the operator observed of each. An agent
+	// that has reported nothing is listed by name alone.
+	// +optional
+	// +listType=map
+	// +listMapKey=name
+	Agents []CrewAgentStatus `json:"agents,omitempty"`
+
+	// Context sums the context sizes of the agents that reported them. It is absent
+	// while no agent has reported.
+	// +optional
+	Context *CrewContextStatus `json:"context,omitempty"`
+}
+
+// CrewAgentStatus is what the operator observed of one agent of the crew.
+type CrewAgentStatus struct {
+	// Name is the Agent's name.
+	Name string `json:"name"`
+
+	// Context is what the agent's context costs, as the agent reported it in its
+	// heartbeat. It is absent for an agent that has not reported (a zero is never
+	// claimed as observed), including one whose heartbeat has expired.
+	// +optional
+	Context *AgentContextStatus `json:"context,omitempty"`
+}
+
+// AgentContextStatus is what an agent measured of the context it sends to its model.
+// Characters measure the text exactly; prompt tokens come only from the figure the
+// model server returned with a call (usage.prompt_tokens) and are never estimated.
+type AgentContextStatus struct {
+	// PromptChars is the length in characters of the system prompt the agent sends,
+	// all its PromptModules as rendered.
+	PromptChars int64 `json:"promptChars"`
+
+	// ToolChars is the length in characters of the tool definitions the agent sends
+	// with a call: each tool's name, description and JSON schema, serialized.
+	ToolChars int64 `json:"toolChars"`
+
+	// Tools is the number of tool definitions ToolChars counts.
+	Tools int64 `json:"tools"`
+
+	// Models holds the prompt tokens each model's server counted for the agent's
+	// calls. A model whose server returned no usage is absent.
+	// +optional
+	// +listType=map
+	// +listMapKey=name
+	Models []ModelContextStatus `json:"models,omitempty"`
+}
+
+// ModelContextStatus is the prompt tokens one model's server counted for an agent.
+type ModelContextStatus struct {
+	// Name is the model the agent called.
+	Name string `json:"name"`
+
+	// LastPromptTokens is the server's count for the agent's latest call.
+	LastPromptTokens int64 `json:"lastPromptTokens"`
+
+	// AvgPromptTokens is the mean of the server's counts over the agent's recent calls.
+	AvgPromptTokens int64 `json:"avgPromptTokens"`
+
+	// Samples is the number of calls AvgPromptTokens is the mean of.
+	Samples int64 `json:"samples"`
+}
+
+// CrewContextStatus is the crew's context size: the sums over the agents that reported.
+type CrewContextStatus struct {
+	// PromptChars is the sum of the reporting agents' system prompt characters.
+	PromptChars int64 `json:"promptChars"`
+
+	// ToolChars is the sum of the reporting agents' tool definition characters.
+	ToolChars int64 `json:"toolChars"`
+
+	// ReportingAgents is how many agents the sums cover; the crew's other agents have
+	// not reported.
+	ReportingAgents int32 `json:"reportingAgents"`
 }
 
 // CrewRevision is one observed deployment of a Crew. Revision, Source, Owner,
