@@ -1,54 +1,132 @@
-# Generate the Kubemoot architecture fitness functions
+# Generate a Kubemoot architecture fitness function
 
-> This prompt generates the executable half of Kubemoot's own architecture: one deterministic
-> fitness function per rule in `architecture/adl/`, the violation fixtures that prove each function
-> fires, and the shared helpers. It is published as provenance. The ADL is the rule, written by
-> the maintainers and never generated. Submit this prompt to a fresh AI code-generation session in the root of the
-> repository and review the diff as you would any code. No model runs in CI: CI runs what this
-> prompt wrote.
+> This prompt generates the executable half of Kubemoot's own architecture: one deterministic fitness function
+> for one rule in `architecture/adl/`. It is published as provenance. The rule, its trees and the library are
+> written by the maintainers and never generated. Give this prompt and a rule id to a fresh AI code-generation
+> session in the root of the repository, and review the diff as you would any code. No model runs in CI: CI runs
+> what this prompt wrote.
 >
-> The pattern is the one in the Architecture as Code book's Make the Grade repository: `adl/`,
-> then this prompt, then `fitness/`. The difference is the tier. Kubemoot's functions are all
-> deterministic scripts, because they run on every pull request.
+> The pattern is the one in the Architecture as Code book's Make the Grade repository: `adl/`, then this prompt,
+> then `fitness/`. The difference is the tier. Kubemoot's functions are all deterministic scripts, because they
+> run on every pull request.
 
-## What you may write and what you may not
+## One rule, by id
 
-You write `architecture/fitness/` (the functions and `fitness/lib/`), `architecture/fixtures/`, `architecture/healthy/` and
-`architecture/surface/inventory.txt` (by running the inventory generator, never by hand). You do not
-write or change `architecture/adl/` (the rules), `architecture/verify/` (the four checks that judge
-your output, so a generator cannot loosen the tests it is graded by), `architecture/prompts/` or any
-file outside `architecture/`. If a rule cannot be checked as written, stop and report it; do not
-change the rule or weaken the function.
+You are given one rule id. Write `architecture/fitness/<id>.sh` and nothing else.
 
-Read first: every file in `architecture/adl/`, then `architecture/verify/lint-adl.sh`,
-`traceability.sh` and `run-fixtures.sh`, which define what your output must satisfy.
+Never write `architecture/fixtures/`, `architecture/healthy/`, `architecture/fitness/lib/` or `architecture/verify/`.
+The trees under `fixtures/` and `healthy/` belong to the rule: a person writes them with it, and they judge your
+function, so a generator that wrote them would grade itself. The library and the checks are hand-written for the
+same reason. Never change `architecture/adl/` or this prompt.
 
-## One rule, one function
+Read the rule's component in `architecture/adl/` (its `DESCRIPTION`, its `#` reasons, its `DEFINE ... AS` lines and
+every statement that names the id), `architecture/adl/sources.adl`, and the library catalog below. Do not read
+`fixtures/` or `healthy/`: the function checks the rule, and one written to fit its trees checks the trees.
 
-For every rule line (`ASSERT`, `NEVER` or `WHEN`) in `adl/*.adl` that is not followed by a
-`CHECKED IN <repo>` line, write `fitness/<id>.sh`, where `<id>` is the id in square brackets:
+## The rule's form
 
-- Line 2 is `# Rule: <id>`. Line 3 is `# ADL: ` followed by the rule's ADL line, copied exactly.
-- It sources `fitness/lib/lib.sh`, calls `arch_init <id> "${1:-}"`, reports each violation with
-  `arch_fail`, and ends with `arch_done`. The first argument is the root to check (default: the
-  repository). It exits 0 when the rule holds and 1 on a violation, naming the file or line.
-- Deterministic: no network except what the rule needs (the operator's `make manifests generate`),
-  no model, no clock, the same answer on the same tree. A function that finds nothing to check
-  because a file it reads is missing fails; it never passes vacuously.
-- A rule about a pull request reads the base from `ARCH_BASE` and the commit messages from
-  `git log "${ARCH_BASE}..HEAD"`. A decision is recorded by `feat!:`, a `BREAKING CHANGE:` footer or a
-  `Removes:` footer (`arch_has_marker`). Without `ARCH_BASE` the function says so and checks what it can.
-- Keep each function under cyclomatic complexity 10; it is shell, so keep it short and
-  push a repeated check into `lib/lib.sh`.
+A statement starts at column 0, and an indented line continues it. A rule is a headline and its cases:
 
-## Runtime rules
+- `NEVER [<id>] ...`, `ASSERT [<id>] ...` or `WHEN [<id>] ... THEN ...`: the headline, the decision in one sentence.
+- `NEVER [<id>/<case>] ...`: one way to break the rule. Your function fails this case when it finds it.
+- `ASSERT [<id>/<case>] ...`: what must hold, or what is allowed. A requirement ("exists", "exactly one") fails its
+  case when it does not hold; an allowance ("is allowed", "is not a call") is honored, so your function never fails
+  on it.
+- `WHEN <state> THEN [<id>/<case>] ...`: a boundary, such as a tree with nothing to read.
+- `DEFINE <KIND> <name> AS <value>`: a name the cases use, such as the paths of the engine adapters.
+
+The case lines are the whole contract. They say, in words, what counts; the function holds the patterns. A rule of
+one line has no cases and is the rule's only case.
+
+## The function
+
+```bash
+#!/usr/bin/env bash
+# Rule: <id>
+# ADL: <the headline from its keyword on (NEVER [<id>] ...), its indented lines joined to it by one space, copied exactly>
+# Generated from adl/ by prompts/generate-fitness.md. Regenerate; never hand-edit.
+# Engine: <one line: the readers it uses and the tools that judge their evidence>
+set -uo pipefail
+# shellcheck source=lib/lib.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/lib.sh"
+arch_init <id> "${1:-}"
+<one block per case, in the order of the rule>
+arch_done
+```
+
+- The first argument is the root to check (default: the repository). Exit 0 when the rule holds, 1 on a violation.
+- Read evidence only through the readers of the library. Judge it with `grep`, `awk`, `jq` or `yq`; no Python.
+- One block per case, headed by a comment that names the case id. A case that can fail reports each finding with
+  `arch_fail <case> "<what and where>"`, so the line reads `FAIL [<id>/<case>] ...`. An allowance is honored in the
+  block of the case it narrows, and its comment names the allowance's case id too. Every case id of the rule
+  appears in the function.
+- A tree that breaks one case fails that case and no other. When a case says another case is not judged (a tree
+  with nothing to read), skip that case's block.
+- A reader that exits 1 had nothing to read. What that means is the rule's: a `WHEN` case says it. When no case
+  says it, the function fails the case it was reading for, naming what was missing; it never passes vacuously.
+- Deterministic: no network except what the rule needs, no model, no clock, the same answer on the same tree.
+- Keep each function under cyclomatic complexity 10; push a repeated step into a small shell function of its own.
+- shellcheck passes on it with no finding at any severity, style and info included.
+
+## When a case reads two ways
+
+Stop and write no function. Report the question, naming the case and the two readings, and the tree that would tell
+them apart. The maintainers answer it with a new case line and its tree in the rule, and you are asked again. Never
+pick a reading and never ask for the answer to be put in this prompt.
+
+## The library
+
+`fitness/lib/` is hand-written and tested. A reader returns evidence and never a verdict: it prints lines, each
+`./path:line:text`, or a JSON object, never calls `arch_fail`, and exits 0 when its source held something to read
+(even when no line matched) and 1 when it held nothing. A pattern is an extended regular expression (`grep -E`),
+matched without regard to letter case against the text of a line, never its path; with no pattern every line is
+printed. A reader never reads `node_modules`, `.git`, the `architecture` directory at the root or build output.
+Call a reader in the main shell or in `$(...)`: a failure reported from a subshell still counts.
+
+| Signature | What it does |
+|---|---|
+| `arch_init <id> [root]` | enter root; load `ADL_LINE` (the headline) and `ARCH_CASES` (the case ids) |
+| `arch_fail [case] <message>` | report a violation; a first word that is a case id names the case |
+| `arch_done` | exit 1 when any violation was reported, else print PASS |
+| `arch_read_dependency_files [pattern]` | source `dependency-files`: lines of every dependency file, checksums blanked |
+| `arch_dep_files` | the paths of the dependency files, one per line |
+| `arch_read_production_code [pattern]` | source `production-code`: lines of every program source that is not a test |
+| `arch_read_production_config [pattern]` | source `production-config`: lines of every properties and YAML file that is not a test |
+| `arch_read_chart_files [pattern]` | source `chart-files`: lines of every YAML and template file of every Helm chart |
+| `arch_read_rendered_chart <chart-dir> [helm flags]` | source `rendered-chart`: the chart rendered by `helm template`, or `rendered.yaml` at the root |
+| `arch_read_cluster <recording-dir or ""> <name> [kubectl get args]` | source `cluster`: `<dir>/<name>.json`, or `kubectl get <args> -o json` |
+
+## How the function is accepted
+
+The checks in `verify/` judge the function, and none compares its text with another:
+
+1. Traceability by case: it names its rule, quotes the headline, and names every case id. shellcheck reports nothing on it.
+2. Right reason: on every tree under `fixtures/<id>/`, named `<case>` or `<case>.<variant>`, it exits 1 and fails
+   that case and no other.
+3. Healthy: it passes `healthy/<id>/base/`, every allowed tree under `healthy/<id>/`, and the repository.
+4. Agreement, when the rule changes: a second fresh session generates the function again, and `verify/agree.sh`
+   runs both on every tree, on main and on the last twenty merges of main. A disagreement on any tree is a case
+   nobody wrote down; it goes into the rule, never into this prompt.
+
+## Rules not yet written with cases
+
+The rules below are older one-line rules whose function bodies are fixed in this prompt. A body goes when its rule
+gains cases. Until then, regenerate such a rule's function exactly as its block says, and leave its fixtures,
+recordings and `jq` files as they are: they exist, and they belong to the rule.
+
+For a one-line rule the function follows the same header and library. `arch_fail "<message>"` reports a violation of
+the rule as a whole. A rule about a pull request reads the base from `ARCH_BASE` and the commit messages from
+`git log "${ARCH_BASE}..HEAD"`; a decision is recorded by `feat!:`, a `BREAKING CHANGE:` footer or a `Removes:`
+footer (`arch_has_marker`). Without `ARCH_BASE` the function says so and checks what it can. A rule followed by
+`CHECKED IN <repo>` has no function here.
+
+### Runtime rules
 
 A rule followed by `RUNS IN integration-test` checks the running system. Its function reads the cluster with
-`kubectl get -o json` when given no argument, and reads recordings from a directory when given one. Put the
-check in a `jq` file under `fitness/lib/` and print one violation per unhealthy object, naming the object and
-why. Write the violation fixtures as recordings of an unhealthy cluster, and one healthy recording of a real
-cluster (names neutral) under `architecture/healthy/<id>/`, which the function must pass. Never call the cluster
-on a pull request.
+`kubectl get -o json` when given no argument, and reads recordings from a directory when given one. Its check is
+the `jq` file under `fitness/lib/` that the template names, and it prints one violation per unhealthy object,
+naming the object and why. Its violation fixtures are recordings of an unhealthy cluster, and its healthy recording
+is under `architecture/healthy/<id>/`, which the function must pass. Never call the cluster on a pull request.
 
 Every runtime function carries three header comments after its `# ADL:` line, in this order and spelled exactly:
 `# Generated from adl/ by prompts/generate-fitness.md. Regenerate; never hand-edit.`, then `# Tier: runtime. ...`
@@ -59,7 +137,7 @@ requires each named file, non-empty, under `healthy/<id>/`; the function must re
 Write the function from the template for its kind, filling only the fields of the table below it. Do not
 reword the template, reorder it or add to it.
 
-### Template A: a rule on the cluster alone
+#### Template A: a rule on the cluster alone
 
 ```bash
 #!/usr/bin/env bash
@@ -98,7 +176,7 @@ fi
 arch_done
 ```
 
-### Template B: a rule with a static half and a live half in one function
+#### Template B: a rule with a static half and a live half in one function
 
 The static half reads a source tree and is written as for any static rule (its body replaces `<STATIC>`). The live half
 is the cluster or a recording. The argument decides the mode, and only this way:
@@ -219,28 +297,25 @@ for t in TestTheSameWeightsOnAnotherAcceleratorStayWithinTheTolerance TestAnothe
 done
 ```
 
-## Static seam rules
+### Static seam rules
 
-The five rules of `adl/seams.adl` (`nats-is-the-bus`, `inference-api-only`, `tools-only-through-mcp`, `seam-table-has-rule`, `dashboards-through-the-map`) are static
-and free-form, and a rule's prose alone leaves many choices open: which names a scan covers, where a named exception is matched, whether
-a route that refuses a call is a call. Two runs would write two different functions. So, as for the two runtime rules above, the body is
-fixed. Lines 1 to 4 of each file are the usual header (shebang, `# Rule:`, `# ADL:` copied from the rule, the `# Generated from` line);
+The four one-line rules of `adl/seams.adl` (`nats-is-the-bus`, `tools-only-through-mcp`, `seam-table-has-rule`, `dashboards-through-the-map`) are
+static and free-form, and a rule's prose alone leaves many choices open: which names a scan covers, which files a chart scan
+reads. Two runs would write two different functions. So, as for the two runtime rules above, the body is fixed. Lines 1 to 4 of each file are the usual header (shebang, `# Rule:`, `# ADL:` copied from the rule, the `# Generated from` line);
 everything after them is exactly the block below, byte for byte. The decisions the blocks carry, which you keep when a rule changes:
 
 - A violation is counted in the main shell: `arch_fail` runs in the loop that reads a here-string of findings, never inside a pipeline
-  that would lose the count. `arch_dep_hits` calls `arch_fail` in a subshell when the tree has no dependency file, so that failure is
-  printed but not counted; each function therefore also has an anchor of its own, checked in the main shell (a chart, the pool file,
-  the controller, the table), and fails when the anchor is missing. A function never passes vacuously.
-- A named exception of a rule (the ADL's `KNOWN VIOLATION`) is matched by the exact line it names, in the one file it names, and that line
-  must appear exactly once across the dependency files: a copy elsewhere fails as a hit, a second copy or none fails the count.
+  that would lose the count. Each function also has an anchor of its own, checked in the main shell (a chart, the controller, the table),
+  and fails when the anchor is missing. A function never passes vacuously.
 - A dependency scan reads the manifests, the Gradle version catalog and settings, the Python setup files, and the lockfiles that list
   transitive dependencies (`go.sum`, `package-lock.json`) with their checksums blanked. Transitive Gradle and Maven dependencies are not
-  covered, and the ADL says so. A source scan matches an SDK name anywhere in a non-comment line, not only on an import line.
-- An engine-native path is a call. A route a service registers to refuse it (`HandleFunc`) is not a call and is skipped.
+  covered, and the ADL says so.
 - The seam table is read from the docs, and the rule ids come from this repository's `adl/` (`${ARCH_DIR}`), because a fixture tree
   holds no ADL. A `None` cell (in any letter case) needs a reason of at least four words; any other cell names at least one existing rule id in backticks.
 - The dashboards rule scans only the `dashboard` directory (a subshell `cd dashboard`, so the count stays in the main shell). It reads a chart library by its whole package name, so the dashboard's own `crew-chart.js` (a Helm chart helper) and its `cytoscape` dependency (the topology graph, not a time-series chart) are not libraries and must pass. It has no named exception: the dashboard draws no chart today. CrewForge and kmctl follow the same map and are checked in their own repositories, not by this function.
 - Comments never count (`arch_scan` drops them); tests, test data and the `architecture/` directory never count.
+- These bodies use the older helpers of `lib.sh`, `arch_scan`, `arch_dep_hits` (which fails the rule when the tree has no dependency
+  file), `arch_has_marker` and `arch_commit_messages`. A rule with cases reads through the readers of the catalog above.
 
 **`nats-is-the-bus`**. Lines 5 on of `fitness/nats-is-the-bus.sh`:
 
@@ -271,54 +346,6 @@ else
       [ -n "${hit}" ] && arch_fail "a chart names a broker or cache other than NATS: ${hit}"
     done < <(grep -rniE "${other}|rabbit|mosquitto|emqx|redpanda|zookeeper" "${dir}" --include='*.yaml' --include='*.tpl' --include='*.yml' | grep -vE '^[^:]+:[0-9]+:[[:space:]]*#' || true)
   done <<<"${charts}"
-fi
-arch_done
-```
-
-**`inference-api-only`**. Lines 5 on of `fitness/inference-api-only.sh`:
-
-```bash
-# Engine: grep over the dependency files and the production sources (no depguard: one script covers Go, Java, Kotlin, Python, TypeScript and JavaScript).
-set -uo pipefail
-# shellcheck source=lib/lib.sh
-source "$(dirname "${BASH_SOURCE[0]}")/lib/lib.sh"
-arch_init inference-api-only "${1:-}"
-q="[\"']"
-# Vendor and engine SDKs in a dependency file. langchain4j-open-ai and the Spring AI OpenAI starter speak the
-# OpenAI-compatible API to any server, so they are allowed. The plain openai package (npm and PyPI) is the vendor SDK.
-sdk="ollama|anthropic|@anthropic-ai|gemini|genai|generativeai|vertexai|aiplatform|bedrock|boto3|cohere|mistral|groq|huggingface|langchaingo|com\\.openai|openai-java|openai-go|sashabaranov|langchain4j-(azure|jlama|watsonx|workers)|(^|${q}|[[:space:]])openai(\\[|${q}|[[:space:]=<>~!;]|\$)"
-while IFS= read -r hit; do
-  [ -n "${hit}" ] && arch_fail "a dependency file names a vendor or engine SDK: ${hit}"
-done < <(arch_dep_hits "${sdk}")
-# The same SDKs wherever a non-comment source line names them: module paths and Java packages (a fully-qualified use included), and the
-# modules of Python and TypeScript, as a static or side-effect import, a from line, a require( or a dynamic import(. A package of ours or a message never counts.
-src='github\.com/(ollama|sashabaranov|openai|anthropics|tmc/langchaingo|cohere-ai|mistralai)|google\.golang\.org/genai|cloud\.google\.com/go/(vertexai|aiplatform)|aws-sdk-go-v2/service/bedrock|com\.(openai|anthropic|cohere)\.|dev\.langchain4j\.model\.(ollama|anthropic|googleai|vertexai|azure|bedrock|mistralai|huggingface|cohere|jlama|watsonx)|io\.quarkiverse\.langchain4j\.(ollama|anthropic|vertexai|bedrock|watsonx)|com\.google\.(genai|cloud\.vertexai)|software\.amazon\.awssdk\.services\.bedrock|org\.springframework\.ai\.(ollama|anthropic|vertexai|bedrock|mistralai|huggingface|azure)'
-mods='openai|ollama|anthropic|cohere|boto3|google\.generativeai|google\.genai|@anthropic-ai/[a-z-]+'
-py="^[[:space:]]*(import|from)[[:space:]]+${q}?(${mods})(${q}|/|[[:space:]]|\$)|(require|import)\\([[:space:]]*${q}(${mods})(${q}|/)"
-imports="$(arch_scan "${src}|${py}" '' drop '*.go' '*.java' '*.kt' '*.py' '*.ts' '*.svelte' '*.js')"
-while IFS= read -r line; do
-  [ -n "${line}" ] && arch_fail "uses a vendor or engine SDK: ${line}"
-done <<<"${imports}"
-vendor="$(arch_scan 'api\.openai\.com|api\.anthropic\.com|generativelanguage\.googleapis\.com|api\.groq\.com|api\.mistral\.ai|api\.cohere\.(ai|com)' '' drop '*.go' '*.java' '*.kt' '*.py' '*.ts' '*.svelte' '*.js' '*.properties' '*.yaml')"
-while IFS= read -r line; do
-  [ -n "${line}" ] && arch_fail "names a hosted vendor URL: ${line}"
-done <<<"${vendor}"
-# An engine-native path is a call. A route the sidecar registers to refuse it (HandleFunc) is not.
-adapters='^\./(operator/internal/engine/|accelerator-mcp/internal/engine/|placement-core/src/main/java/ai/kubemoot/agent/modelserver/OllamaModelControl\.java)|HandleFunc'
-native="$(arch_scan '/api/(generate|chat|embed|embeddings)([^a-z]|$)' "${adapters}" drop '*.go' '*.java' '*.kt' '*.py' '*.ts' '*.svelte' '*.js')"
-while IFS= read -r line; do
-  [ -n "${line}" ] && arch_fail "calls an engine-native path outside the engine adapters: ${line}"
-done <<<"${native}"
-# One place builds an OpenAI chat model, so every call goes to the endpoint the placement chose.
-pool=agent-runtime/src/main/java/ai/kubemoot/agent/modelserver/ChatModelPool.java
-builders="$(arch_scan 'OpenAi(Streaming)?ChatModel\.builder\(' "^\./${pool//./\\.}:" drop '*.java' '*.kt')"
-while IFS= read -r line; do
-  [ -n "${line}" ] && arch_fail "builds an OpenAI chat model outside ChatModelPool: ${line}"
-done <<<"${builders}"
-if [ ! -f "${pool}" ]; then
-  arch_fail "${pool} is missing, so nothing can be checked"
-elif ! grep -q 'OpenAiChatModel\.builder(' "${pool}"; then
-  arch_fail "${pool} no longer builds the OpenAI-compatible chat model"
 fi
 arch_done
 ```
@@ -439,7 +466,7 @@ done <<<"${calls}"
 arch_done
 ```
 
-## Static memory rule
+### Static memory rule
 
 The rule `fitness-never-erases-crew-memory` of `adl/memory.adl` is static and free-form, so its body is fixed the same way as the seam rules
 above: lines 1 to 4 of the file are the usual header, and everything after them is exactly the block below, byte for byte. The decisions the block
@@ -483,7 +510,7 @@ fi
 arch_done
 ```
 
-## Static fixtures rule
+### Static fixtures rule
 
 The rule `fitness-fixtures-stay-in-the-sandbox` of `adl/memory.adl` is static and free-form, so its body is fixed the same way: lines 1 to 4 of the
 file are the usual header, and everything after them is exactly the block below, byte for byte. The decisions the block carries, which you keep when
@@ -612,7 +639,7 @@ done <<<"${other}"
 arch_done
 ```
 
-## Placement service rule
+### Placement service rule
 
 `placement-ready-without-leadership` (`adl/crews.adl`) is a static rule over a Java source file and a rendered chart, and its body is fixed
 for the same reason as the seam rules: its prose leaves open which classes count as a readiness check, and whether a chart with one replica
@@ -687,30 +714,25 @@ Do not build what exists. A function is a thin caller of an engine where one fit
 | Java test methods JUnit would skip | an awk scan of the `*Test.java` files; ArchUnit selects methods by annotation, so it cannot find a method that lost it |
 | Everything else | a small script, like `.github/scripts/test-bucket-names.sh` |
 
-A rule about dependencies uses `arch_dep_files` and `arch_dep_hits` in `fitness/lib/lib.sh`, which list every dependency file and
-print its matching lines, and fail when the tree has none. Name the engine in the function's opening comment. Use `jq`, `yq`, `grep` and `awk` only; no Python.
+Evidence comes from the readers of the library catalog above, one per source of `adl/sources.adl`. Name the engine in the function's opening comment. Use `jq`, `yq`, `grep` and `awk` only; no Python.
 
 ## The surface inventory
 
 `fitness/lib/surface-inventory.sh` prints the surface users rely on, one `kind<TAB>name` line each,
 sorted: Go HTTP routes by component, the dashboard's route files and their methods, MCP tool names,
 CRD fields (`<Kind>.<path>` from `operator/config/crd/bases`) and chart values (from each chart's
-`values.yaml`). `architecture/surface/inventory.txt` is its output, committed. A line leaves the
-inventory only in a pull request with a recorded decision.
+`values.yaml`). `architecture/surface/inventory.txt` is its output, committed; the maintainers regenerate it when
+the surface changes on purpose. A line leaves the inventory only in a pull request with a recorded decision.
 
-## Violation fixtures
+## The trees
 
-For every function write `architecture/fixtures/<id>/<case>/`, one directory per way the rule is
-broken, each a violation the function must fail on:
+The trees belong to the rule. A person writes them with its case lines, and you read none of them and write none of them:
 
-- A directory tree that is used as the root: the smallest files that violate the rule.
-- Or a `setup.sh` that builds the root in the directory it is given, for rules that need a git
-  history (source `fixtures/git-helper.sh`; write the base commit to `.arch-base`).
-- Cover each branch of the function that can fail, not only the first. A function with three ways to fail has three
-  cases.
-
-`verify/run-fixtures.sh` requires exit 1 and a `FAIL [<id>]` line. A function that passes its own
-violation fails the build.
+- `fixtures/<id>/<case>/` or `fixtures/<id>/<case>.<variant>/` breaks one case of the rule. A tree is used as the root, or holds
+  a `setup.sh` that builds the root (a git history for a rule about a pull request, its base commit in `.arch-base`).
+- `healthy/<id>/base/` is a healthy tree, and `healthy/<id>/<case>.<variant>/` shows an `ASSERT` case holding: an allowance, a
+  near miss. Each tree is the base plus one change.
+- A one-line rule has `fixtures/<id>/<name>/` trees for the rule as a whole.
 
 ## Punctuation
 
@@ -720,6 +742,6 @@ em dash (U+2014) or an en dash (U+2013). No names of any particular install. US 
 ## Provenance
 
 The functions in this repository were written by an AI coding agent from this prompt and reviewed by
-the maintainers. When a rule changes, change the ADL,
-then regenerate from this prompt. When a function must change without its rule changing, change this
-prompt and regenerate. A hand edit to a generated file is overwritten and is rejected in review.
+the maintainers. When a rule changes, change its case lines and its trees together, then regenerate its function from
+this prompt in two fresh sessions and run `verify/agree.sh` on the two. When they disagree, the rule gains the case that
+was missing; a function body or a pattern is never pinned in this prompt or in the rule. A hand edit to a generated file is overwritten and is rejected in review.

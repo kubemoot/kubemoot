@@ -63,7 +63,7 @@ published prompt and committed, so the result is the same on every run.
 | `retrieval-engines-conform` | The conformance suite runs in CI against the Go and the Python query service through one endpoint-taking test, and the Go engine also runs it in process | source scan of the suite and its workflow |
 | `embeddings-follow-model` | An index is rebuilt when its embedding model, server, identity or fingerprint changes: the comparison covers all four, the fingerprint is compared by cosine similarity against a tolerance and never by a hash, and the tests that prove it are kept; after every deploy reconciles, each RAGSource's recorded index (or the build beside it) names the model, server, identity and fingerprint its EmbeddingModel reports now | source scan of the comparison, the fingerprint package and the named tests; runtime: reads RAGSources and EmbeddingModels in the Integration Test workflow |
 | `nats-is-the-bus` | NATS (JetStream and KV) carries every message, queue and piece of shared coordination state: no dependency file or production import names another broker, pub/sub or cache client (Kafka, RabbitMQ, Redis or Valkey, MQTT, Pulsar, ActiveMQ, ZeroMQ, Google Pub/Sub, SQS or SNS, NSQ), and no chart names one anywhere in its YAML. Direct dependencies are covered in every manifest and the Gradle version catalog, transitive ones only through `go.sum` and `package-lock.json` (transitive Gradle and Maven dependencies are not). No exception is named | `grep` over the dependency files, the production imports and the chart files |
-| `inference-api-only` | Models are called only through the OpenAI-compatible API at the endpoint Kubemoot assigns: no vendor or engine SDK in a dependency file or an import, no hosted vendor URL, no engine-native generate, chat or embedding path outside the engine adapters, and only the agent runtime's `ChatModelPool` builds an OpenAI chat model. | `grep` over the dependency files and the production sources |
+| `inference-api-only` | Models are called only through the OpenAI-compatible API at the endpoint Kubemoot assigns: no vendor or engine SDK in a dependency file or an import, no hosted vendor URL, no engine-native generate, chat or embedding path outside the engine adapters, and only the agent runtime's `ChatModelPool` builds an OpenAI chat model. Written with cases: `sdk-dependency`, `sdk-in-code`, `vendor-url`, `native-path`, `nothing-read`, and the ASSERT cases `one-builder`, `compatible-client`, `refusing-route`, `longer-path` and `our-names` | `grep` over the dependency files, the production sources and their configuration, read through the library's readers |
 | `tools-only-through-mcp` | An agent reaches a tool only through MCP and the gateway: the operator sets `KUBEMOOT_GATEWAY_ENABLED` to true on every agent, the MCP client library is imported only by `McpClientService` and `RagClient`, and the agent runtime and placement-core hold no in-process tool and start no process | `grep` over the operator's agent builder and the Java sources |
 | `dashboards-through-the-map` | A Kubemoot UI reaches dashboards only by following the paths of the [dashboard map](../../reference/dashboard-map/) and draws no time-series chart of its own: the Kubemoot dashboard names no chart library (chart.js, echarts, recharts, d3, uplot, apexcharts, plotly) in its dependency files or sources, calls no dashboard product's API (`/api/dashboards`, `/api/ds/query`), and the chart publishes the map with an entry. No known exception. This function checks this repository only; CrewForge and kmctl follow the same map and are checked in their own repositories | `grep` over the dashboard's dependency files and sources, and `jq` over the map |
 | `seam-table-has-rule` | Every row of the seam table in `docs/concepts/the-table-and-the-harnesses.md` names a rule that exists in `architecture/adl/`, or says in words why it has none | `awk` over the table and `grep` over the ADL ids |
@@ -130,14 +130,22 @@ both kinds of runner, GitHub-hosted for pull requests and the cluster's runners 
 A rule is added in the pull request that makes the decision or fixes the regression it prevents. The
 fix for a caught regression includes its rule, so the same mistake fails the build next time.
 
-1. Write the rule in a file under `architecture/adl/`, inside a component that has a `DESCRIPTION` and
-   a `PATHS` line naming what exists. A rule is one line: `ASSERT [id] ...`, `NEVER [id] ...` or
-   `WHEN [id] ... THEN ...`, with an id of lower-case words joined by hyphens that no other rule uses.
-2. Regenerate the function and its fixtures from the ADL with the prompt in
-   `architecture/prompts/generate-fitness.md`. Review the result as you would any code. Never edit
-   a generated file by hand: when a function is wrong, change the rule or the prompt and regenerate.
-3. Check that every fixture is a real violation and that the function fails on each one:
-   `bash architecture/verify/run-all.sh`.
+1. Write the rule in a file under `architecture/adl/`, inside a component with a `DESCRIPTION`, `#` lines for the
+   reasons, and `DEFINE <KIND> <name> AS <paths or what it is>` lines naming what the rule talks about. The headline
+   states the decision, `NEVER [id] ...`, `ASSERT [id] ...` or `WHEN [id] ... THEN ...`, with an id of lower-case words
+   joined by hyphens that no other rule uses. Under it, one `NEVER [id/case] ...` line per way to break the rule,
+   `ASSERT [id/case] ...` lines for what must hold or is allowed, and `WHEN <state> THEN [id/case] ...` for a boundary
+   such as a tree with nothing to read. A line may continue on indented lines. A case says in words what counts; it
+   holds no regular expression. The sources a function may read are named in `architecture/adl/sources.adl`.
+2. Write a tree for every case: `architecture/healthy/<id>/base/`, a small healthy tree; under
+   `architecture/fixtures/<id>/<case>/` (or `<case>.<variant>/`) the base with one change that breaks that case;
+   and under `architecture/healthy/<id>/<case>.<variant>/` the base with one change an `ASSERT` case allows, such as a
+   near miss. The trees belong to the rule and are reviewed with it.
+3. Generate the function with the prompt in `architecture/prompts/generate-fitness.md`, giving it the rule id, in
+   two fresh sessions. Each must pass `bash architecture/verify/run-all.sh`, and the two must agree:
+   `bash architecture/verify/agree.sh <id> <first.sh> <second.sh>`. When they disagree, a case is missing: add
+   its line and tree to the rule and generate again. Commit one of the two. Never edit a generated function by hand,
+   and never pin a function body or a pattern in the prompt or the rule.
 4. A rule that can only be proved on a deployed cluster carries a `RUNS IN integration-test` line, a
    function marked `# Tier: runtime`, and a healthy recording under `architecture/healthy/<id>/`.
 5. A rule whose check belongs to another repository, such as kmctl, carries a `CHECKED IN <repo>` line
@@ -149,11 +157,14 @@ function has no rule.
 
 ## How the checks check themselves
 
-Four checks keep the rules honest. The ADL linter checks the structure, the unique ids and that every
-named path exists. The traceability check requires one function and one fixture per rule, and that
-each function quotes its ADL line verbatim. The fixture check runs every function against a small
-violation of its rule and fails the build when a function passes its own violation, so a check that
-cannot fire is rejected. The functions are generated from the ADL and committed, which keeps the
+Four checks keep the rules honest. The ADL linter checks the structure, the unique ids of rules and cases, that
+every named path exists, that a case line holds no regular expression, and that every case has its tree. The
+traceability check requires one function and one fixture per rule, that each function quotes its rule's headline
+verbatim and names every case, and that every tree is the healthy base plus one change. The fixture check runs every
+function on every tree and requires it to fail each violation for that violation's own case and no other, and to
+pass every healthy tree, so a check that cannot fire, or fires for the wrong reason, is rejected. The fourth, run by
+hand when a rule changes, generates the function twice in fresh sessions and requires the two to agree case by case
+on every tree and on the recent history of main. The functions are generated from the ADL and committed, which keeps the
 rules, not the scripts, as the thing a maintainer edits.
 
 ## Engines
