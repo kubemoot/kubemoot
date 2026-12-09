@@ -354,7 +354,7 @@ func TestBaseAgentEnvVarsOrder(t *testing.T) {
 		names = append(names, e.Name)
 	}
 	want := []string{envAgentName, "KUBEMOOT_AGENT_TYPE", "KUBEMOOT_AGENT_DESCRIPTION", "KUBEMOOT_CREW",
-		envNamespaceName, envPromptFile, "QUARKUS_HTTP_PORT", "KUBEMOOT_NATS_URL"}
+		envNamespaceName, envPromptFile, envQuarkusPort, envAgentNATSURL}
 	if !reflect.DeepEqual(names, want) {
 		t.Errorf("env order = %v", names)
 	}
