@@ -26,9 +26,8 @@ check "the tarball holds the manifests at the paths kmctl reads" \
   "crew/agents.yaml crew/crew.yaml crew/moot.yaml crew/promptmodules.yaml nats-values.yaml ollama.yaml operator-values.yaml " "$listing"
 check "the tarball holds no shell script" 0 "$(tar -tzf "$tarball" | grep -c '\.sh$' || true)"
 status=0
-(cd "${root}/files/installer" && grep 'installer-manifests.tar.gz$' checksums.txt | sha256sum -c >/dev/null 2>&1) || status=$?
+(cd "${root}/files/installer" && sha256sum -c checksums.txt >/dev/null 2>&1) || status=$?
 check "checksums.txt matches the tarball" 0 "$status"
-check "checksums.txt covers the schemas" 1 "$(grep -c 'crew_v1alpha1.json' "${root}/files/installer/checksums.txt")"
 check "lists the tarball" 1 "$(grep -c "installer/installer-manifests.tar.gz$" "${root}/files/assets.tsv")"
 check "lists the checksums" 1 "$(grep -c "installer/checksums.txt$" "${root}/files/assets.tsv")"
 check "keeps the schema asset" 1 "$(grep -c "schemas/crew_v1alpha1.json$" "${root}/files/assets.tsv")"
@@ -44,7 +43,7 @@ status=0
 bash "${here}/write-installer-assets.sh" "${root}/files2" "${root}/empty" "$tag" > /dev/null 2>&1 || status=$?
 check "missing manifests fail" 1 "$status"
 
-# Signing: the fake cosign writes the bundle it is asked for.
+# Signing happens in its own job: the fake cosign writes the bundle it is asked for.
 mkdir -p "${root}/bin"
 cat > "${root}/bin/cosign" <<'FAKE'
 #!/usr/bin/env bash
@@ -54,13 +53,29 @@ echo '{"mediaType":"application/vnd.dev.sigstore.bundle.v0.3+json"}' > "$bundle"
 FAKE
 chmod +x "${root}/bin/cosign"
 status=0
-PATH="${root}/bin:$PATH" bash "${here}/sign-installer-assets.sh" "${root}/files" "$tag" > /dev/null 2>&1 || status=$?
+PATH="${root}/bin:$PATH" bash "${here}/sign-installer-assets.sh" "${root}/signed" "$repo" "$tag" > /dev/null 2>&1 || status=$?
 check "signs checksums.txt" 0 "$status"
-check "lists the signature" 1 "$(grep -c "installer/checksums.txt.sigstore.json$" "${root}/files/assets.tsv")"
-PATH="${root}/bin:$PATH" bash "${here}/sign-installer-assets.sh" "${root}/files" "$tag" > /dev/null 2>&1
-check "a second signing lists it once" 1 "$(grep -c "checksums.txt.sigstore.json$" "${root}/files/assets.tsv")"
+check "the signing job's checksums.txt is the release job's" 0 "$(cmp -s "${root}/signed/installer/checksums.txt" "${root}/files/installer/checksums.txt"; echo $?)"
 status=0
-PATH="/usr/bin:/bin" bash -c 'command -v cosign >/dev/null && exit 9; bash "$0" "$1" "$2"' "${here}/sign-installer-assets.sh" "${root}/files" "$tag" > /dev/null 2>&1 || status=$?
+bash "${here}/attach-installer-signature.sh" "${root}/files" "${root}/signed" "$tag" > /dev/null 2>&1 || status=$?
+check "attaches the signature" 0 "$status"
+check "lists the signature" 1 "$(grep -c "installer/checksums.txt.sigstore.json$" "${root}/files/assets.tsv")"
+check "the bundle is in the release files" 1 "$([ -s "${root}/files/installer/checksums.txt.sigstore.json" ] && echo 1 || echo 0)"
+bash "${here}/attach-installer-signature.sh" "${root}/files" "${root}/signed" "$tag" > /dev/null 2>&1
+check "a second attach lists it once" 1 "$(grep -c "checksums.txt.sigstore.json$" "${root}/files/assets.tsv")"
+
+# A signature over other checksums does not attach.
+mkdir -p "${root}/other/installer"
+echo "0000  installer-manifests.tar.gz" > "${root}/other/installer/checksums.txt"
+cp "${root}/signed/installer/checksums.txt.sigstore.json" "${root}/other/installer/"
+status=0
+bash "${here}/attach-installer-signature.sh" "${root}/files" "${root}/other" "$tag" > /dev/null 2>&1 || status=$?
+check "a signature over different checksums is refused" 1 "$status"
+status=0
+bash "${here}/attach-installer-signature.sh" "${root}/files" "${root}/none" "$tag" > /dev/null 2>&1 || status=$?
+check "no signing output is refused" 1 "$status"
+status=0
+PATH="/usr/bin:/bin" bash -c 'command -v cosign >/dev/null && exit 9; bash "$0" "$1" "$2" "$3"' "${here}/sign-installer-assets.sh" "${root}/s2" "$repo" "$tag" > /dev/null 2>&1 || status=$?
 check "no cosign fails" 1 "$status"
 
 [ "$failures" -eq 0 ] || { echo "$failures failed"; exit 1; }

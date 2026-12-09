@@ -1,24 +1,28 @@
 #!/usr/bin/env bash
-# Sign checksums.txt of the installer assets with cosign, keyless, the way kmctl's release signs
-# its own: the short-lived certificate Sigstore issues for the workflow's GitHub OIDC identity,
-# no key stored anywhere. checksums.txt.sigstore.json holds the signature, the certificate and
-# the transparency log entry; kmctl install verifies it when cosign is on the PATH.
+# Make the installer assets of a release in a scratch directory and sign their checksums.txt with cosign,
+# keyless, the way kmctl's release signs its own: the short-lived certificate Sigstore issues for the
+# workflow's GitHub OIDC identity, no key stored anywhere. checksums.txt.sigstore.json holds the signature,
+# the certificate and the transparency log entry. This runs in its own job, the only one of the release
+# that holds id-token: write; the release job adds the result with attach-installer-signature.sh.
+# kmctl install verifies the signature itself against the Publish Release workflow on refs/heads/main.
 #
-# Usage: sign-installer-assets.sh RELEASE_FILES TAG   (run after write-installer-assets.sh)
+# Usage: sign-installer-assets.sh OUT_DIR SOURCE_DIR TAG
+#   OUT_DIR      where installer/installer-manifests.tar.gz, checksums.txt and the bundle are written
+#   SOURCE_DIR   the checkout of the release's source (the directory that holds quickstart/)
 set -euo pipefail
 
-usage="usage: sign-installer-assets.sh RELEASE_FILES TAG"
-files="${1:?${usage}}"
-tag="${2:?${usage}}"
+usage="usage: sign-installer-assets.sh OUT_DIR SOURCE_DIR TAG"
+out="${1:?${usage}}"
+source_dir="${2:?${usage}}"
+tag="${3:?${usage}}"
 
 die() { echo "ERROR: $*" >&2; exit 1; }
 
-sums="${files}/installer/checksums.txt"
-[ -s "$sums" ] || die "${sums} not found: run write-installer-assets.sh first"
+here="$(cd "$(dirname "$0")" && pwd)"
 command -v cosign >/dev/null || die "cosign is not installed"
+mkdir -p "$out"
+bash "${here}/write-installer-assets.sh" "$out" "$source_dir" "$tag" >/dev/null
+sums="${out}/installer/checksums.txt"
 cosign sign-blob --yes --bundle "${sums}.sigstore.json" "$sums" >/dev/null
 [ -s "${sums}.sigstore.json" ] || die "cosign wrote no bundle"
-if ! grep -q $'\tinstaller/checksums.txt.sigstore.json$' "${files}/assets.tsv"; then
-  printf '%s\t%s\n' "$tag" "installer/checksums.txt.sigstore.json" >> "${files}/assets.tsv"
-fi
 echo "signed ${sums##*/} for ${tag}"

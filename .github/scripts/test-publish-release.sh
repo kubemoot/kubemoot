@@ -606,7 +606,9 @@ check "publish runs from main after the quickstart on the candidate" "1|1" \
 check "the post-publish quickstart still runs after publish, not in a dry run" "1|1" \
   "$(job_block quickstart | grep -cE '^    needs: publish$')|$(job_block quickstart | grep -cE '^    if: \$\{\{ !inputs.dry_run \}\}$')"
 check "the GitHub Release still waits for the post-publish quickstart (or a resume that checked it)" "1|1|1" \
-  "$(job_block release | grep -cE '^    needs: \[candidate, publish, attest, quickstart, resume\]$')|$(job_block release | grep -c "needs.quickstart.result == 'success'")|$(job_block release | grep -c "needs.resume.result == 'success'")"
+  "$(job_block release | grep -cE '^    needs: \[candidate, publish, attest, quickstart, resume, sign-installer\]$')|$(job_block release | grep -c "needs.quickstart.result == 'success'")|$(job_block release | grep -c "needs.resume.result == 'success'")"
+check "only the sign-installer job of the release holds id-token: write, the release job holds none" "1|0" \
+  "$(job_block sign-installer | grep -c 'id-token: write')|$(job_block release | grep -c 'id-token')"
 check "the release status job reports and never fails the release" "1|1|1" \
   "$(job_block release-status | grep -cE '^    needs: \[publish, resume, dispatch\]$')|$(job_block release-status | grep -c 'Release status check failed')|$(job_block release-status | grep -c 'Unpublished breaking changes')"
 check "the exported candidate is kept one day and overwritten" "1|1" \

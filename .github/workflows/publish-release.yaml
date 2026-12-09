@@ -31,7 +31,7 @@
 #               published (.github/scripts/create-github-releases.sh), with the JSON Schemas of
 #               the CRDs as assets (.github/scripts/write-schema-assets.sh), and the installer
 #               manifests kmctl install downloads, with checksums.txt and its keyless cosign
-#               signature (write-installer-assets.sh, sign-installer-assets.sh)
+#               signature (write-installer-assets.sh, the sign-installer job)
 #   dispatch    asks kubemoot/crews, kubemoot/kmctl and kubemoot/vscode-crewforge to build
 #               new candidates, which take the finals just published (repository_dispatch
 #               kubemoot-published; a dry run only lists them,
@@ -407,24 +407,68 @@ jobs:
           RESUME_RUN: ${{ inputs.resume_run }}
         run: bash .github/scripts/resume-release.sh "${RESUME_RUN}"
 
+  # Signs checksums.txt of the installer manifests, keyless, in a job of its own: the only job of the
+  # release that needs id-token: write besides publish and attest, so the release job that writes the
+  # GitHub Release holds no signing identity. A dry run signs nothing.
+  sign-installer:
+    needs: [publish, attest, quickstart, resume]
+    if: >-
+      ${{ !cancelled() && !inputs.dry_run && (
+      (inputs.resume_run == '' && needs.publish.result == 'success' &&
+        needs.attest.result == 'success' && needs.quickstart.result == 'success') ||
+      (inputs.resume_run != '' && needs.resume.result == 'success')) }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # cosign keyless signing of checksums.txt
+    env:
+      CHART_VERSION: ${{ needs.resume.outputs.chart_version || needs.publish.outputs.chart_version }}
+    steps:
+      - name: Checkout the release scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - name: Check out the release source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ format('operator-chart-v{0}', env.CHART_VERSION) }}
+          path: release-source
+          sparse-checkout: quickstart
+          persist-credentials: false
+
+      - name: Install cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      - name: Sign the installer checksums
+        run: bash .github/scripts/sign-installer-assets.sh installer-signature release-source "operator-chart-v${CHART_VERSION}"
+
+      - name: Keep the signature
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: installer-signature
+          path: installer-signature
+
   # Four modes. Normal: after publish, attest and quickstart, writes the GitHub Releases.
   # Dry run: after publish only, prepares the files at the candidate's commit and checks
   # them, writes nothing. Resume: after the resume check, writes the GitHub Releases from the
   # earlier run's files at the final tag. Dry resume: the resume check, then the file check.
   release:
-    needs: [candidate, publish, attest, quickstart, resume]
+    needs: [candidate, publish, attest, quickstart, resume, sign-installer]
     if: >-
       ${{ !cancelled() && (
       (inputs.resume_run == '' && needs.publish.result == 'success' &&
-        (inputs.dry_run || (needs.attest.result == 'success' && needs.quickstart.result == 'success'))) ||
-      (inputs.resume_run != '' && needs.resume.result == 'success')) }}
+        (inputs.dry_run || (needs.attest.result == 'success' && needs.quickstart.result == 'success' &&
+          needs.sign-installer.result == 'success'))) ||
+      (inputs.resume_run != '' && needs.resume.result == 'success' &&
+        (inputs.dry_run || needs.sign-installer.result == 'success'))) }}
     runs-on: ubuntu-latest
     # contents: write is held in every mode because the permissions of a job are static; a dry
     # run only checks files and the checkout stores no credential (persist-credentials: false).
     permissions:
       contents: write
       actions: read # download the earlier run's artifacts when resuming
-      id-token: write # cosign keyless signing of checksums.txt
     env:
       CHART_VERSION: ${{ needs.resume.outputs.chart_version || needs.publish.outputs.chart_version }}
     steps:
@@ -498,13 +542,17 @@ jobs:
       - name: Add the installer manifests to the release files
         run: bash .github/scripts/write-installer-assets.sh release-files release-source "operator-chart-v${CHART_VERSION}"
 
-      - name: Install cosign
+      # The signature of checksums.txt, made by the sign-installer job (a dry run signs nothing).
+      - name: Download the installer signature
         if: ${{ !inputs.dry_run }}
-        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: installer-signature
+          path: installer-signature
 
-      - name: Sign the checksums
+      - name: Attach the installer signature
         if: ${{ !inputs.dry_run }}
-        run: bash .github/scripts/sign-installer-assets.sh release-files "operator-chart-v${CHART_VERSION}"
+        run: bash .github/scripts/attach-installer-signature.sh release-files installer-signature "operator-chart-v${CHART_VERSION}"
 
       # Validates the notes, the assets and (when there is any) the provenance; writes nothing.
       - name: Check the release files
