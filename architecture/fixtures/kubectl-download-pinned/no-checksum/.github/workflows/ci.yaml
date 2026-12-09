@@ -1,0 +1,5 @@
+jobs:
+  t:
+    steps:
+      - run: |
+          curl -fsSLO "https://dl.k8s.io/release/v1.37.1/bin/linux/amd64/kubectl"

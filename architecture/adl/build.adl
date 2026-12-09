@@ -28,3 +28,8 @@ DEFINE COMPONENT minimum-kubernetes
 DESCRIPTION Every chart CRD installs on the oldest Kubernetes Kubemoot supports
 PATHS operator/Makefile operator/api/v1alpha1/moot_types.go operator/internal/crdinstall operator/chart/kubemoot-operator/crds docs/introduction/installation.md
 ASSERT [crds-install-on-minimum-kubernetes] the operator's make test-short starts an API server at MIN_K8S_VERSION and installs every chart CRD on it (operator/internal/crdinstall), and the install docs state that same minimum as Kubernetes MAJOR.MINOR or later
+
+DEFINE COMPONENT pinned-tools
+DESCRIPTION A CI tool is downloaded at an exact version and checked against its sha256 (OpenSSF pinned dependencies)
+PATHS .github/actions/install-kubectl/action.yml .github/workflows
+NEVER [kubectl-download-pinned] a file under .github fetches kubectl from dl.k8s.io through stable.txt, or downloads from dl.k8s.io without a sha256sum check in the same file
