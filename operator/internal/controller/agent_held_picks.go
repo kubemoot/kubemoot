@@ -92,6 +92,28 @@ func modelBindingData(mulling, triage *modelPick) string {
 	return string(b)
 }
 
+// seedPicks are the picks whose env the pod is built with: the current ones for a Deployment
+// being created, and for an existing one the picks its own env already holds, so the model env
+// is set once and a ModelServer joining or leaving never changes the pod template. A Deployment
+// built without a model (none was feasible) stays without.
+func seedPicks(existing *appsv1.Deployment, created bool, mulling, triage *modelPick) (*modelPick, *modelPick) {
+	if created {
+		return mulling, triage
+	}
+	return picksFromDeployment(existing)
+}
+
+// modelSeedEnvVars are the model env vars of a pod's template, for a runtime that does not yet
+// read the model binding: the bound model and endpoint of each phase, the engine type, the
+// ranked candidates and the preferFaster weights. None for a pick of nil.
+func modelSeedEnvVars(mulling, triage *modelPick) []corev1.EnvVar {
+	env := modelBindingEnvVars(mulling, triage)
+	if t := mulling.engineType(); t != "" {
+		env = append(env, corev1.EnvVar{Name: envModelServer, Value: t})
+	}
+	return append(env, candidateEnvVars(mulling, triage)...)
+}
+
 // heldPicks are the models an Agent's workload last ran with, for the reconciles in which no
 // model is feasible: models are chosen per call, so the pods keep what they were bound to and
 // everything else about the Agent still follows its spec. Both are nil when the Agent never ran

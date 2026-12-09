@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Rule: agent-pod-ignores-servers
-# ADL: NEVER [agent-pod-ignores-servers] an agent's pod template carries a value that follows which ModelServers exist: the operator writes the model choice, the bound model and endpoint of each phase, the engine type, the ranked candidates and the preferFaster weights, to the model binding in the agent's policy ConfigMap and never to the pod's environment, labels or annotations, and the agent runtime reads it through ModelBinding when a call needs it
+# ADL: NEVER [agent-pod-ignores-servers] an agent's pod template carries a value that follows which ModelServers exist: the operator writes the model choice, the bound model and endpoint of each phase, the engine type, the ranked candidates and the preferFaster weights, to the model binding in the agent's policy ConfigMap and never to the pod's labels or annotations, and the pod's environment holds it only as a seed set once when the Deployment is created and then read back from the existing Deployment, so a runtime that does not read the binding yet still has a model, and the agent runtime reads the binding through ModelBinding when a call needs it
 # Generated from adl/ by prompts/generate-fitness.md. Regenerate; never hand-edit.
 # Engine: grep over the production-code reader (the operator's controller files and the agent runtime's sources).
 set -uo pipefail
@@ -57,6 +57,12 @@ report pod-env-builder "the model choice is rendered as environment variables ou
 # pod-labels: the labels of the pod template take a pick.
 report pod-labels "the labels of the pod template take a model pick" \
   "$(grep -E 'func podLabels\(.*modelPick' <<<"${builder_lines}" || true)"
+
+# seed-follows-servers: the pod builder names seedPicks and calls modelSeedEnvVars.
+grep -q 'seedPicks(' <<<"${builder_lines}" ||
+  arch_fail seed-follows-servers "${builder} does not name seedPicks, so its model seed is not read back from the existing Deployment"
+grep -q 'modelSeedEnvVars(' <<<"${builder_lines}" ||
+  arch_fail seed-follows-servers "${builder} does not call modelSeedEnvVars, so it does not render the seed"
 
 # binding-unwritten: the pod builder names keyModelBinding.
 if [ -z "${builder_lines}" ]; then

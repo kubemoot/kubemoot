@@ -715,6 +715,12 @@ func (r *AgentReconciler) ensureDeployment(ctx context.Context, agent *kubemootv
 	if err != nil {
 		return fmt.Errorf("assembling system prompt for deployment hash: %w", err)
 	}
+	existing := &appsv1.Deployment{}
+	err = r.Get(ctx, types.NamespacedName{Name: agent.Name, Namespace: agent.Namespace}, existing)
+	if err != nil && !apierrors.IsNotFound(err) {
+		return err
+	}
+	created := apierrors.IsNotFound(err)
 	var desired *appsv1.Deployment
 	if usesSidecar(agent) {
 		desired, err = r.buildSidecarDeployment(ctx, agent, mulling, triage, policyCMName, hashString(systemTxt))
@@ -723,18 +729,18 @@ func (r *AgentReconciler) ensureDeployment(ctx context.Context, agent *kubemootv
 			return err
 		}
 	} else {
-		desired = r.buildDeployment(ctx, agent, mulling, triage, policyCMName, hashString(systemTxt))
+		// The pod's model env is a seed: set once when the Deployment is created and kept as it is,
+		// so a ModelServer joining or leaving never changes the template. A runtime that reads the
+		// model binding takes the choice from there; an older one runs on the seed.
+		seedM, seedT := seedPicks(existing, created, mulling, triage)
+		desired = r.buildDeployment(ctx, agent, seedM, seedT, policyCMName, hashString(systemTxt))
+		desired.Labels = buildDeploymentLabels(agent, mulling, triage)
 	}
 	if err := controllerutil.SetControllerReference(agent, desired, r.Scheme); err != nil {
 		return fmt.Errorf("setting owner ref on Deployment: %w", err)
 	}
-	existing := &appsv1.Deployment{}
-	err = r.Get(ctx, types.NamespacedName{Name: agent.Name, Namespace: agent.Namespace}, existing)
-	if apierrors.IsNotFound(err) {
+	if created {
 		return r.Create(ctx, desired)
-	}
-	if err != nil {
-		return err
 	}
 	desiredHash := computeDeploymentHash(desired)
 	if !deploymentNeedsUpdate(existing, desired, desiredHash) {
@@ -794,6 +800,7 @@ func syncNativeToolsAnnotation(existing, desired *appsv1.Deployment) {
 func (r *AgentReconciler) buildDeployment(ctx context.Context, agent *kubemootv1alpha1.Agent, mulling, triage *modelPick, policyCMName, promptHash string) *appsv1.Deployment {
 	replicas, port, image, serviceAccountName := r.resolveDeploymentParams(agent)
 	env := r.buildEnvVars(ctx, agent, port)
+	env = append(env, modelSeedEnvVars(mulling, triage)...)
 	labelsMap := buildDeploymentLabels(agent, mulling, triage)
 
 	volumeMounts := []corev1.VolumeMount{{
