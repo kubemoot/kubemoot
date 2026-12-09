@@ -165,6 +165,47 @@ Conversation history has no wall-clock expiry in its bucket beyond a backstop as
 | `status.retention.error` | Why the last run did not finish; empty when it did. The next scheduled run tries again |
 | condition `RetentionValid` | `True` when the policy was read, with reason `FinerThanSchedule` when a duration is finer than the schedule (the message names it); `False` with reason `Invalid` and the field and reason when a value could not be read. A warning event is sent when the reason changes |
 
+## What the Crew reports about its context
+
+Each agent reports what its context costs in its heartbeat (see [Liveness Heartbeat](../agent/#liveness-heartbeat)), and the operator copies it into the Crew status. The meaning of each figure and why tokens come only from the model server is on [Agent Context](../../concepts/agent-context/#what-the-context-costs).
+
+```yaml
+status:
+  agents:
+    - name: coordinator
+      context:
+        promptChars: 3120
+        toolChars: 0
+        tools: 0
+        models:
+          - name: qwen3:32b
+            lastPromptTokens: 2410
+            avgPromptTokens: 2388
+            samples: 12
+    - name: k8s
+      context:
+        promptChars: 3020
+        toolChars: 18455
+        tools: 12
+    - name: indexer        # has not reported: listed by name, no context
+  context:
+    promptChars: 6140
+    toolChars: 18455
+    reportingAgents: 2
+```
+
+| Where | What |
+|-------|------|
+| `status.agents[].name` | The agent. Every agent of the crew is listed |
+| `status.agents[].context` | What the agent reported. Absent for an agent that has not reported, including one whose heartbeat has expired, so a missing block means unknown, never zero |
+| `context.promptChars` | Characters of the system prompt the agent sends, all its PromptModules as rendered |
+| `context.toolChars`, `context.tools` | Characters of the tool definitions sent with a call (name, description and JSON schema, serialized), and how many tools that counts. `0` and `0` is an agent that has no tools |
+| `context.models[]` | The prompt tokens each model's server counted for this agent: `lastPromptTokens` for the latest call, `avgPromptTokens` the mean over the latest calls (a window of 20) and `samples` how many calls the mean covers. A model whose server returned no usage is absent, and an agent that has called no model, or only servers that return none, has no `models` |
+| `status.context.promptChars`, `status.context.toolChars` | The sums over the agents that reported |
+| `status.context.reportingAgents` | How many agents the sums cover. The block is absent while no agent has reported |
+
+The operator reads the heartbeats when it reconciles the crew and again every minute while the bus is configured. A figure is as current as the agent's last heartbeat, and an agent that stops loses its block when its heartbeat expires from the bucket (300 seconds).
+
 ## Status and conditions
 
 A Crew reports two separate things: whether it is reconciled as declared, and whether a model can run its agents now.
