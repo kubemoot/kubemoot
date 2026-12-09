@@ -1,6 +1,5 @@
 package ai.kubemoot.agent.nats;
 
-import ai.kubemoot.agent.chat.ModelWarmupService;
 import ai.kubemoot.agent.config.AgentProperties;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.nats.client.Connection;
@@ -25,9 +24,7 @@ class WakeUpSignalServiceTest {
         var props = mock(AgentProperties.class, Answers.RETURNS_DEEP_STUBS);
         when(props.discuss().coordinator()).thenReturn(false);
         when(props.agentName()).thenReturn("agent-a");
-        var warmup = mock(ModelWarmupService.class);
-        when(warmup.isModelReady()).thenReturn(true);
-        return new WakeUpSignalService(natsProvider, warmup, props, new ObjectMapper());
+        return new WakeUpSignalService(natsProvider, props, new ObjectMapper());
     }
 
     @Test

@@ -39,9 +39,6 @@ public class ChatController {
     AgentProperties properties;
 
     @Inject
-    ModelWarmupService warmupService;
-
-    @Inject
     NatsConnectionProvider natsConnectionProvider;
 
     @POST
@@ -65,16 +62,22 @@ public class ChatController {
     @GET
     @Path("/health")
     public HealthResponse health() {
-        boolean ollamaReachable = warmupService.isOllamaReachable();
         boolean natsConnected = natsConnectionProvider.isAvailable();
-        return new HealthResponse(true, ollamaReachable, natsConnected,
+        // The model loads on the first call, placed by the scheduler: no model server is probed at startup,
+        // so the wire field keeps its shape and reports the agent's model as ready.
+        return new HealthResponse(true, true, natsConnected,
                 ragClient.healthCheck(), mcpClient.healthCheck());
     }
 
     @GET
     @Path("/ready")
     public ReadyResponse ready() {
-        return new ReadyResponse(warmupService.isModelReady());
+        return new ReadyResponse(isReady());
+    }
+
+    /** Ready as soon as its own dependency is: NATS is connected, or none is configured. No model is loaded first. */
+    boolean isReady() {
+        return !natsConnectionProvider.isConfigured() || natsConnectionProvider.isAvailable();
     }
 
     @GET

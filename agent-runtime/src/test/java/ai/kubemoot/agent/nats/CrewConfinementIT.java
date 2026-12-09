@@ -1,7 +1,6 @@
 package ai.kubemoot.agent.nats;
 
 import ai.kubemoot.agent.chat.ChatService;
-import ai.kubemoot.agent.chat.ModelWarmupService;
 import ai.kubemoot.agent.config.AgentProperties;
 import ai.kubemoot.agent.lease.KvLeaseStore;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -345,7 +344,7 @@ class CrewConfinementIT {
         var model = mock(AgentProperties.Model.class);
         when(model.model()).thenReturn("qwen3:32b");
         when(props.model()).thenReturn(model);
-        new AgentHeartbeatService(provider, mock(ModelWarmupService.class), props).publishHeartbeat();
+        new AgentHeartbeatService(provider, props).publishHeartbeat();
         // The agent writes its own heartbeat key and reads nothing of the state bucket: the operator reads it.
         KeyValueEntry beat = operatorTeam.keyValue(SCOPE_A.stateBucket()).get("team.scout");
         assertNotNull(beat, "the heartbeat is in the crew's state bucket");

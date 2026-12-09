@@ -1,7 +1,6 @@
 package ai.kubemoot.agent.nats;
 
 import ai.kubemoot.agent.logging.LogContent;
-import ai.kubemoot.agent.chat.ModelWarmupService;
 import ai.kubemoot.agent.config.AgentProperties;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.quarkus.runtime.StartupEvent;
@@ -24,8 +23,9 @@ import java.util.UUID;
  * Lifecycle:
  * 1. On startup, immediately publish {@code waking} — tells the coordinator "I'm starting,
  *    don't settle yet" (adds 60s deadline to pendingEvaluations).
- * 2. Poll until model warmup completes, then publish {@code ready} — tells the coordinator
- *    "I'm fully initialized, resume normal timing."
+ * 2. Right after, publish {@code ready} — tells the coordinator "I'm initialized, resume normal
+ *    timing." The agent is ready once it is connected to NATS: no model is loaded first, the
+ *    scheduler places it on the first call.
  *
  * Both signals are published to the namespace- and crew-scoped lifecycle subject
  * ({@link CrewScope#lifecycleSubject}), which the coordinator subscribes to.
@@ -35,21 +35,15 @@ public class WakeUpSignalService {
 
     private static final Logger log = LoggerFactory.getLogger(WakeUpSignalService.class);
 
-    // Wait between model-warmup readiness polls (ms).
-    private static final long WARMUP_POLL_MS = 1000;
-
     private final NatsConnectionProvider natsProvider;
-    private final ModelWarmupService warmupService;
     private final AgentProperties properties;
     private final ObjectMapper mapper;
     private SubscribeRetry connectRetry = new SubscribeRetry("wakeup-signal");
 
     public WakeUpSignalService(NatsConnectionProvider natsProvider,
-                                ModelWarmupService warmupService,
                                 AgentProperties properties,
                                 ObjectMapper mapper) {
         this.natsProvider = natsProvider;
-        this.warmupService = warmupService;
         this.properties = properties;
         this.mapper = mapper;
     }
@@ -87,20 +81,9 @@ public class WakeUpSignalService {
         // Phase 1: Publish waking immediately
         publishWakeUpSignal("waking");
 
-        // Phase 2: Wait for model warmup, then publish ready
-        Thread.ofVirtual().name("wakeup-signal").start(this::signalReadyWhenWarm);
-        return true;
-    }
-
-    private void signalReadyWhenWarm() {
-        while (!warmupService.isModelReady()) {
-            try { Thread.sleep(WARMUP_POLL_MS); } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                return;
-            }
-        }
-
+        // Phase 2: connected to NATS and configured, so the agent is ready
         publishWakeUpSignal("ready");
+        return true;
     }
 
     private void publishWakeUpSignal(String signal) {
