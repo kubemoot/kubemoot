@@ -19,9 +19,10 @@ NEVER [inference-api-only] code calls a model any way but the OpenAI-compatible 
 NEVER [inference-api-only/sdk-dependency] a dependency file names one of the vendor and engine SDKs by its package, module or
     artifact name
 NEVER [inference-api-only/sdk-in-code] production code names one of the vendor and engine SDKs: its package or module path
-    (a Go module, a Java or Kotlin package) anywhere in a line, as an import or a fully qualified name; its bare module
-    name (openai, anthropic, ollama, cohere, boto3, google.generativeai, google.genai, the npm scope @anthropic-ai) only as
-    the module of an import of any form: static, side-effect, dynamic, require, or a Python import or from line
+    (a Go module, a Java or Kotlin package) anywhere in a line, as an import or a fully qualified name; the bare name any
+    of them is imported by, a Python module such as openai, boto3, google.genai, mistralai, groq or huggingface_hub, or an
+    npm package or scope such as ollama or @anthropic-ai, only as the module of an import of any form: static,
+    side-effect, dynamic, require, or a Python import or from line
 NEVER [inference-api-only/vendor-url] production code or production configuration names the API host of a hosted vendor:
     api.openai.com, api.anthropic.com, generativelanguage.googleapis.com, api.groq.com, api.mistral.ai, api.cohere.ai or
     api.cohere.com
