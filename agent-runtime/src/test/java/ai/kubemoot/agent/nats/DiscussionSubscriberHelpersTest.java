@@ -1055,4 +1055,70 @@ class DiscussionSubscriberHelpersTest {
         assertEquals("context_exceeded", DiscussionSubscriber.classifyException("x.TimeoutException",
                 "Timed out after: This model's maximum context length is 32768 tokens"));
     }
+
+    // --- claims that point to their sources, as a review reads them ---
+
+    private static final String CLAIM_KEY = "k8s-workloads/001-resources_list";
+    private static final String CLAIM_FINDING = "Three CronJobs.\n" + SourcedClaims.OPEN
+            + "[{\"claim\":\"three cronjobs\",\"refs\":[\"" + CLAIM_KEY + "\"]},{\"claim\":\"one failed\"}]" + SourcedClaims.CLOSE;
+
+    private static String finding(String id, String content, String evidenceJson) throws Exception {
+        var node = new com.fasterxml.jackson.databind.ObjectMapper().createObjectNode()
+                .put("messageType", "agree").put("threadId", "t1").put("agentName", "k8s-workloads")
+                .put("messageId", id).put("content", content);
+        if (evidenceJson != null) {
+            node.putObject("metadata").set("evidence", new com.fasterxml.jackson.databind.ObjectMapper().readTree(evidenceJson));
+        }
+        return node.toString();
+    }
+
+    private String reviewConversation(DiscussionSubscriber sub, String evidenceJson) throws Exception {
+        assertNull(sub.admitForEvaluation(finding("m1", CLAIM_FINDING, evidenceJson)));
+        var evaluation = sub.admitForEvaluation(msg("advisory_ready", "t1", "coord", "m2", "{\"innerCircle\":[\"k8s-agent\"]}"));
+        assertNotNull(evaluation);
+        return evaluation.conversation();
+    }
+
+    @Test
+    void claimsOff_aReviewReadsTheThreadExactlyAsBeforeClaimsExisted() throws Exception {
+        String expected = "You are participating in a team discussion (thread t1).\n\n--- Thread conversation ---\n\n"
+                + "[" + DiscussionSubscriber.threadLabel("agree", "k8s-workloads") + "]\n" + CLAIM_FINDING + "\n\n"
+                + "[" + DiscussionSubscriber.threadLabel("advisory_ready", "coord") + "]\nc\n\n";
+        var legacy = createSubscriber("k8s-agent");
+        assertEquals(expected, reviewConversation(legacy, null));
+        var withEvidence = createSubscriber("k8s-agent");
+        assertEquals(expected, reviewConversation(withEvidence, "[{\"claim\":\"x\",\"refs\":[]}]"),
+                "evidence on the wire changes nothing while the crew has not turned claims on");
+        var explicitlyOff = createSubscriber("k8s-agent");
+        explicitlyOff.useClaims(ClaimsReading.off());
+        assertEquals(expected, reviewConversation(explicitlyOff, null));
+    }
+
+    @Test
+    void claimsOn_aReviewReadsTheCheckedClaimsAndTheNoteOnHowToWriteThem() throws Exception {
+        var sub = createSubscriber("k8s-agent");
+        sub.useClaims(new ClaimsReading(true, t -> new SourcedClaims.Sources() {
+            @Override public boolean producedKey(String agent, String ref) {
+                return agent.equals("k8s-workloads") && CLAIM_KEY.equals(ref);
+            }
+            @Override public boolean givenLabel(String agent, String ref) { return false; }
+        }, null));
+        String conversation = reviewConversation(sub, null);
+        assertTrue(conversation.contains("c1 SUPPORTED: three cronjobs [" + CLAIM_KEY + "]"), conversation);
+        assertTrue(conversation.contains("c2 UNSUPPORTED (no ref): one failed"), conversation);
+        assertFalse(conversation.contains(SourcedClaims.OPEN + "["), "the raw block is replaced");
+        assertTrue(conversation.endsWith(ClaimsReading.PROMPT_NOTE), "the note comes last");
+    }
+
+    @Test
+    void claimsOn_aHarnessesEvidenceClaimsReachTheReview() throws Exception {
+        var sub = createSubscriber("k8s-agent");
+        sub.useClaims(new ClaimsReading(true, t -> new SourcedClaims.Sources() {
+            @Override public boolean producedKey(String agent, String ref) { return false; }
+            @Override public boolean givenLabel(String agent, String ref) { return false; }
+        }, null));
+        assertNull(sub.admitForEvaluation(finding("m1", "plain", "[{\"tool\":\"t\",\"note\":\"n\"},{\"claim\":\"from harness\",\"refs\":[\"a/001-t\"]}]")));
+        var evaluation = sub.admitForEvaluation(msg("advisory_ready", "t1", "coord", "m2", "{\"innerCircle\":[\"k8s-agent\"]}"));
+        assertTrue(evaluation.conversation().contains("c1 UNSUPPORTED (not found: a/001-t): from harness"), evaluation.conversation());
+    }
 }
