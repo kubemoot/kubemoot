@@ -29,7 +29,9 @@
 #               signed attached as kubemoot_<version>.intoto.jsonl: created as a draft,
 #               given the file, then published, since releases are immutable once
 #               published (.github/scripts/create-github-releases.sh), with the JSON Schemas of
-#               the CRDs as assets (.github/scripts/write-schema-assets.sh)
+#               the CRDs as assets (.github/scripts/write-schema-assets.sh), and the installer
+#               manifests kmctl install downloads, with checksums.txt and its keyless cosign
+#               signature (write-installer-assets.sh, sign-installer-assets.sh)
 #   dispatch    asks kubemoot/crews, kubemoot/kmctl and kubemoot/vscode-crewforge to build
 #               new candidates, which take the finals just published (repository_dispatch
 #               kubemoot-published; a dry run only lists them,
@@ -422,6 +424,7 @@ jobs:
     permissions:
       contents: write
       actions: read # download the earlier run's artifacts when resuming
+      id-token: write # cosign keyless signing of checksums.txt
     env:
       CHART_VERSION: ${{ needs.resume.outputs.chart_version || needs.publish.outputs.chart_version }}
     steps:
@@ -475,7 +478,9 @@ jobs:
         with:
           ref: ${{ (inputs.dry_run && inputs.resume_run == '') && needs.candidate.outputs.rc_tag || format('operator-chart-v{0}', env.CHART_VERSION) }}
           path: release-source
-          sparse-checkout: operator
+          sparse-checkout: |
+            operator
+            quickstart
           persist-credentials: false
 
       - name: Set up Go
@@ -487,6 +492,19 @@ jobs:
 
       - name: Add the CRD schemas to the release files
         run: bash .github/scripts/write-schema-assets.sh release-files release-source/operator "operator-chart-v${CHART_VERSION}"
+
+      # The installer manifests kmctl install downloads, with checksums.txt over them and the
+      # schemas; signed below when the release is written (a dry run signs nothing).
+      - name: Add the installer manifests to the release files
+        run: bash .github/scripts/write-installer-assets.sh release-files release-source "operator-chart-v${CHART_VERSION}"
+
+      - name: Install cosign
+        if: ${{ !inputs.dry_run }}
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      - name: Sign the checksums
+        if: ${{ !inputs.dry_run }}
+        run: bash .github/scripts/sign-installer-assets.sh release-files "operator-chart-v${CHART_VERSION}"
 
       # Validates the notes, the assets and (when there is any) the provenance; writes nothing.
       - name: Check the release files
