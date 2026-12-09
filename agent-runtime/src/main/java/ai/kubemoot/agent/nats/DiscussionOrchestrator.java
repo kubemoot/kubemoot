@@ -3891,9 +3891,10 @@ public class DiscussionOrchestrator {
         return closeWith(state, synthesisStart, capacity, "capacity");
     }
 
-    private static List<DiscussionFacts.Message> discussionMessages(ThreadState state) {
+    private List<DiscussionFacts.Message> discussionMessages(ThreadState state) {
         return state.messages.stream().filter(m -> !m.replaced())
-                .map(m -> new DiscussionFacts.Message(m.agentName, m.messageType, m.content)).toList();
+                .map(m -> new DiscussionFacts.Message(m.agentName, m.messageType,
+                        claims().withoutClaims(m.content, m.evidence))).toList();
     }
 
     /**

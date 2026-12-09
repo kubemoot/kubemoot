@@ -1093,7 +1093,7 @@ func claimsSourcedEnv(crew *kubemootv1alpha1.Crew) []corev1.EnvVar {
 	if crew == nil || crew.Spec.Claims == nil || !crew.Spec.Claims.Sourced {
 		return nil
 	}
-	return []corev1.EnvVar{{Name: claims.EnvSourced, Value: "true"}}
+	return []corev1.EnvVar{{Name: claims.EnvSourced, Value: valueTrue}}
 }
 
 // agentNATSURL is the NATS endpoint handed to agent pods: the operator's own

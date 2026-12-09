@@ -73,7 +73,7 @@ func lenientRefs(raw json.RawMessage) []string {
 }
 
 // WithoutClaims is the entries as they were before claims existed: each without its claim and
-// refs, and an entry that held only a claim left out. The sidecar publishes this when the crew
+// refs, an entry that held only a claim as the empty entry it was. The sidecar publishes this when the crew
 // has not turned claims on.
 func WithoutClaims(in []Evidence) []Evidence {
 	var out []Evidence
@@ -81,7 +81,7 @@ func WithoutClaims(in []Evidence) []Evidence {
 		switch {
 		case e.Claim == "" && len(e.Refs) == 0:
 			out = append(out, e)
-		case e.Tool != "" || e.Note != "":
+		default: // what it was before claims existed: its tool and note, an empty entry when it had neither
 			out = append(out, Evidence{Tool: e.Tool, Note: e.Note})
 		}
 	}

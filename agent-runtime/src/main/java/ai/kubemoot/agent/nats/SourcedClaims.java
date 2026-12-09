@@ -73,15 +73,14 @@ final class SourcedClaims {
     }
 
     /**
-     * The claims of a message: its {@code evidence} entries that carry a claim, else the block in
-     * its text. The text returned without the block is what the readers see in place of it; a
-     * block that cannot be read stays in the text.
+     * The claims of a message: its {@code evidence} entries that carry a claim, and the claims of
+     * the block in its text; both are read, none is discarded. The text returned without the block
+     * is what the readers see in place of it; a block that cannot be read stays in the text.
      */
     static Found find(String content, JsonNode evidence) {
         String text = content == null ? "" : content;
         var claims = new ArrayList<Claim>();
         int malformed = evidenceClaims(evidence, claims);
-        boolean fromEvidence = !claims.isEmpty() || malformed > 0;
         var out = new StringBuilder();
         Matcher m = BLOCK.matcher(text);
         int from = 0;
@@ -93,9 +92,7 @@ final class SourcedClaims {
             }
             out.append(text, from, m.start());
             from = m.end();
-            if (!fromEvidence) {
-                claims.addAll(block);
-            }
+            claims.addAll(block);
         }
         out.append(text.substring(from));
         return new Found(claims, malformed, from == 0 ? text : out.toString().strip());
@@ -108,7 +105,7 @@ final class SourcedClaims {
             return 0;
         }
         for (JsonNode entry : evidence) {
-            if (!entry.isObject() || !entry.has("claim")) {
+            if (!isClaimEntry(entry)) {
                 continue;
             }
             Claim c = claimOf(entry);
@@ -119,6 +116,15 @@ final class SourcedClaims {
             }
         }
         return malformed;
+    }
+
+    /** An entry with a claim, or with refs and no tool or note: a claim whose text was lost. A tool and a note is no claim. */
+    private static boolean isClaimEntry(JsonNode entry) {
+        if (!entry.isObject()) {
+            return false;
+        }
+        boolean toolEntry = entry.has("tool") || entry.has("note");
+        return entry.has("claim") || entry.has("refs") && !toolEntry;
     }
 
     /** The claims of a block's JSON array, or null when it is not an array of objects. */
@@ -179,13 +185,14 @@ final class SourcedClaims {
 
     /**
      * The message as the reviewers and the synthesis read it. {@code sources} is asked only when
-     * the message holds a claim. Without claims the text is returned as it was sent, so a finding
-     * that carries none reads exactly as it does with claims off.
+     * the message holds a claim. Without claims the text is returned as it was sent, except that a
+     * forged marker of the checked claims is made harmless.
      */
     static Reading read(String agent, String content, JsonNode evidence, Sources sources) {
         Found found = find(content, evidence);
         if (found.claims().isEmpty()) {
-            return new Reading(content == null ? "" : content, 0, 0, found.malformed());
+            // Only code writes the checked markers: a finding that forges them is made harmless here too.
+            return new Reading(neutralised(content == null ? "" : content), 0, 0, found.malformed());
         }
         var lines = new StringBuilder(CHECKED_OPEN);
         int supported = 0;
@@ -193,13 +200,8 @@ final class SourcedClaims {
         int n = 0;
         for (Claim claim : found.claims()) {
             n++;
-            if (n > MAX_CLAIMS) {
-                unsupported += found.claims().size() - MAX_CLAIMS;
-                lines.append("\n").append(found.claims().size() - MAX_CLAIMS).append(" more claims were not checked: ")
-                        .append(UNSUPPORTED);
-                break;
-            }
-            String why = unresolved(agent, claim, sources);
+            // Past the limit a claim is not checked, and it is shown with its text, marked unsupported.
+            String why = n > MAX_CLAIMS ? "not checked, over the limit of " + MAX_CLAIMS : unresolved(agent, claim, sources);
             lines.append("\nc").append(n).append(' ');
             if (why == null) {
                 supported++;

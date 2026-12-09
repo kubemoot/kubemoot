@@ -29,14 +29,12 @@ func TestClaimsOffPublishesTheEvidenceByteForByteAsBeforeClaimsExisted(t *testin
 		{Tool: "nodes_list", Note: "labels", Claim: "c", Refs: []string{"a/001-nodes_list"}},
 		{Claim: "only a claim", Refs: []string{"a/001-nodes_list"}},
 	}}
-	if got, want := evidenceOf(t, sent, false), `[{"tool":"nodes_list","note":"labels"}]`; got != want {
+	if got, want := evidenceOf(t, sent, false), `[{"tool":"nodes_list","note":"labels"},{}]`; got != want {
 		t.Errorf("claims sent, off: %s, want %s", got, want)
 	}
 	onlyClaims := a2a.Outcome{Signal: a2a.SignalAgree, Evidence: []a2a.Evidence{{Claim: "c"}}}
-	md := map[string]any{}
-	annotate(md, onlyClaims, false)
-	if _, ok := md["evidence"]; ok {
-		t.Errorf("claims alone, off: the evidence key must be absent: %v", md)
+	if got, want := evidenceOf(t, onlyClaims, false), `[{}]`; got != want {
+		t.Errorf("claims alone, off: %s, want the empty entry it always was, %s", got, want)
 	}
 }
 

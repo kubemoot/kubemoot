@@ -10,7 +10,7 @@ You may obtain a copy of the License at
 
 // Package claims is the one switch of claims that point to their sources: the variable the
 // operator sets on a crew's agents from spec.claims.sourced, and the reading of it. The agent
-// runtime holds the same variable name in Java (ClaimsSwitch). The package imports no Kubernetes
+// runtime holds the same variable name in Java (ClaimsReading.CONFIG_KEY). The package imports no Kubernetes
 // library, so the sidecar binary does not carry one.
 package claims
 
