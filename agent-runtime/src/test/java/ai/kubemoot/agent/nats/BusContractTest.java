@@ -526,7 +526,6 @@ class BusContractTest {
         when(natsProvider.getConnection()).thenReturn(conn);
         var metrics = new DiscussionMetrics(new SimpleMeterRegistry());
         return new DiscussionSubscriber(natsProvider, chat, metrics,
-                DiscussionSubscriberHelpersTest.stubProperties("test-agent", "kubernetes", null, false),
-                "http://localhost:11434");
+                DiscussionSubscriberHelpersTest.stubProperties("test-agent", "kubernetes", null, false));
     }
 }

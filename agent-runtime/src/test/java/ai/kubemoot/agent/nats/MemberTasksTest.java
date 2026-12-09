@@ -201,8 +201,7 @@ class MemberTasksTest {
         when(natsProvider.scope()).thenReturn(CrewScope.of("ns-a", null));
         return new DiscussionSubscriber(natsProvider, mock(ChatService.class),
                 new DiscussionMetrics(new io.micrometer.core.instrument.simple.SimpleMeterRegistry()),
-                DiscussionSubscriberHelpersTest.stubProperties(agent, "kubernetes", null, false),
-                "http://localhost:11434");
+                DiscussionSubscriberHelpersTest.stubProperties(agent, "kubernetes", null, false));
     }
 
     @Test

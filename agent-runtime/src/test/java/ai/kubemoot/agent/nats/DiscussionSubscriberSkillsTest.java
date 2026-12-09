@@ -254,8 +254,7 @@ class DiscussionSubscriberSkillsTest {
         var metrics = new DiscussionMetrics(
                 new io.micrometer.core.instrument.simple.SimpleMeterRegistry());
         var loader = new SkillBodyLoader(skillsDir);
-        var subscriber = new DiscussionSubscriber(natsProvider, chatService, metrics, props,
-                "http://localhost:11434");
+        var subscriber = new DiscussionSubscriber(natsProvider, chatService, metrics, props);
         subscriber.setSkillBodyLoaderForTest(loader);
         return subscriber;
     }

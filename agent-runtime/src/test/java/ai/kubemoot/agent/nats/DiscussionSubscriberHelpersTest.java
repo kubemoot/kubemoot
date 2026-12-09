@@ -356,7 +356,7 @@ class DiscussionSubscriberHelpersTest {
         var chatService = mock(ChatService.class);
         var props = stubProperties(agentName, "kubernetes", null, false);
         var metrics = new DiscussionMetrics(new io.micrometer.core.instrument.simple.SimpleMeterRegistry());
-        return new DiscussionSubscriber(natsProvider, chatService, metrics, props, "http://localhost:11434");
+        return new DiscussionSubscriber(natsProvider, chatService, metrics, props);
     }
 
     static AgentProperties stubProperties(String agentName, String channels,
@@ -855,7 +855,7 @@ class DiscussionSubscriberHelpersTest {
         when(natsProvider.getConnection()).thenReturn(conn);
         var metrics = new DiscussionMetrics(new io.micrometer.core.instrument.simple.SimpleMeterRegistry());
         return new DiscussionSubscriber(natsProvider, chat, metrics,
-                stubProperties("test-agent", "kubernetes", null, false), "http://localhost:11434");
+                stubProperties("test-agent", "kubernetes", null, false));
     }
 
     @Test

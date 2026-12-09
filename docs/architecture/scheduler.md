@@ -236,7 +236,7 @@ Every scheduled call reaches the model server through the OpenAI-compatible chat
 
 The agent picks the adapter from the `engine` field the operator publishes in the server state; an absent `engine` selects the Ollama adapter. The `ModelServer` CRD admits `type: ollama` and `type: vllm`; a `vllm` ModelServer gets the generic OpenAI-compatible adapter and each of its models is called at that model's own server. Supporting another engine means adding one adapter. Calibration is separate: it measures a server through `accelerator-mcp`, which has a client for each engine (Ollama's own API, and streamed `/v1/chat/completions` requests for vLLM).
 
-The static fallback model, used when the scheduler cannot place a tool-loop call, still comes from the Quarkus Ollama extension and its `quarkus.langchain4j.ollama.*` settings.
+The static fallback model, used when the scheduler cannot place a call, is built like every scheduled model, on the OpenAI client, for the agent's static endpoint (`kubemoot.model.endpoint`, an OpenAI-compatible base URL; Ollama serves it at `/v1`). It works against Ollama, vLLM or a hosted endpoint alike.
 
 ### The engine adapter seam
 

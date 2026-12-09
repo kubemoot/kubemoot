@@ -38,8 +38,7 @@ class SignalToolSubscriberTest {
         when(natsProvider.getConnection()).thenReturn(conn);
         var metrics = new DiscussionMetrics(new io.micrometer.core.instrument.simple.SimpleMeterRegistry());
         return new DiscussionSubscriber(natsProvider, chat, metrics,
-                DiscussionSubscriberHelpersTest.stubProperties(AGENT, "kubernetes", null, false, signals),
-                "http://localhost:11434");
+                DiscussionSubscriberHelpersTest.stubProperties(AGENT, "kubernetes", null, false, signals));
     }
 
     private static List<JsonNode> published(Connection conn) throws Exception {

@@ -30,7 +30,7 @@ const (
 	envModelEndpoint  = "KUBEMOOT_MODEL_ENDPOINT"
 	envTriageModel    = "KUBEMOOT_TRIAGE_MODEL_MODEL_ID"
 	envTriageEndpoint = "KUBEMOOT_TRIAGE_MODEL_ENDPOINT"
-	envOllamaBaseURL  = "QUARKUS_LANGCHAIN4J_OLLAMA_BASE_URL"
+	envModelServer    = "KUBEMOOT_MODEL_SERVER"
 )
 
 // modelBindingEnvVars are the model and endpoint env vars of the two phases, none for a phase
@@ -92,6 +92,9 @@ func picksFromDeployment(dep *appsv1.Deployment) (mulling, triage *modelPick) {
 	}
 	mulling = heldPick(env[envModelModel], env[envModelEndpoint], dep.Labels[labelMullingServer],
 		env[envModelCandidatesMulling], env[envModelPreferFasterMulling])
+	if mulling != nil {
+		mulling.EngineType = env[envModelServer]
+	}
 	triage = heldPick(env[envTriageModel], env[envTriageEndpoint], dep.Labels[labelTriageServer],
 		env[envModelCandidatesTriage], env[envModelPreferFasterTriage])
 	if mulling == nil {

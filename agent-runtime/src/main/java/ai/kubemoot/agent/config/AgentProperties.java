@@ -404,7 +404,8 @@ public interface AgentProperties {
         @WithDefault("default")
         String name();
 
-        @WithDefault("ollama")
+        /** The engine type of the static endpoint ({@code ollama}, {@code vllm}, ...); any other type is a plain OpenAI-compatible server. */
+        @WithDefault("openai")
         String server();
 
         // The operator injects the real model via KUBEMOOT_MODEL_MODEL
@@ -416,6 +417,7 @@ public interface AgentProperties {
         @WithDefault("unset")
         String model();
 
+        /** The static endpoint: the base URL of an OpenAI-compatible API (Ollama serves it at {@code /v1}; {@code /v1} is added when missing). */
         @WithDefault("http://localhost:11434")
         String endpoint();
 

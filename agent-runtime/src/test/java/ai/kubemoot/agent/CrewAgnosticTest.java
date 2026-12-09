@@ -87,9 +87,6 @@ class CrewAgnosticTest {
                     "the registry of the moot's own workspace tools; the one place the runtime names the"
                             + " code-sandbox tool, and every prompt takes it from here"),
             "application.properties", Map.of(
-                    "ollama_base_url", "the engine's endpoint setting; configuration, no text reaches a model",
-                    "ollama_chat_model_model_id", "the engine's default model setting; configuration",
-                    "ollama_timeout", "the engine's timeout setting; configuration",
                     "prometheus", "the metrics exporter of the runtime itself; no text reaches a model"),
             "nats/CrewScope.java", Map.of("kubernetes",
                     "the service-account path and environment names read to learn the runtime's own"

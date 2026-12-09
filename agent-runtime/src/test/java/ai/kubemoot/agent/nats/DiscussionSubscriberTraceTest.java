@@ -30,8 +30,7 @@ class DiscussionSubscriberTraceTest {
         when(natsProvider.getConnection()).thenReturn(conn);
         var props = DiscussionSubscriberHelpersTest.stubProperties("k8s-agent", "kubernetes", null, false);
         var metrics = new DiscussionMetrics(new io.micrometer.core.instrument.simple.SimpleMeterRegistry());
-        return new DiscussionSubscriber(natsProvider, mock(ChatService.class), metrics, props,
-                "http://localhost:11434");
+        return new DiscussionSubscriber(natsProvider, mock(ChatService.class), metrics, props);
     }
 
     private static Message message(String traceparent) {

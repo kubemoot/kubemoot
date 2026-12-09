@@ -171,7 +171,7 @@ func assertSpecChangesRolledOut(t *testing.T, d *appsv1.Deployment) {
 func assertModelValuesHeld(t *testing.T, before, after *appsv1.Deployment) {
 	t.Helper()
 	was, env := rolloutEnv(before), rolloutEnv(after)
-	for _, name := range []string{envModelModel, envModelEndpoint, envTriageModel, envTriageEndpoint, envOllamaBaseURL} {
+	for _, name := range []string{envModelModel, envModelEndpoint, envTriageModel, envTriageEndpoint, envModelServer} {
 		if env[name] != was[name] {
 			t.Errorf("%s = %q, want the held %q", name, env[name], was[name])
 		}
@@ -201,7 +201,7 @@ func TestAgentWithNoModelYetDeploysWithoutModelValuesAndGetsThemLater(t *testing
 	g.reconcile()
 
 	env := rolloutEnv(g.deployment())
-	for _, name := range []string{envModelModel, envModelEndpoint, envTriageModel, envTriageEndpoint, envOllamaBaseURL} {
+	for _, name := range []string{envModelModel, envModelEndpoint, envTriageModel, envTriageEndpoint, envModelServer} {
 		if v, has := env[name]; has {
 			t.Errorf("%s = %q, want unset while no model has been chosen", name, v)
 		}
@@ -338,7 +338,7 @@ func TestBaseAgentEnvVarsOrder(t *testing.T) {
 	}
 	want := []string{envAgentName, "KUBEMOOT_AGENT_TYPE", "KUBEMOOT_AGENT_DESCRIPTION", "KUBEMOOT_CREW",
 		envNamespaceName, envPromptFile, envModelModel, envModelEndpoint, envTriageModel,
-		envTriageEndpoint, "QUARKUS_HTTP_PORT", envOllamaBaseURL, "KUBEMOOT_NATS_URL"}
+		envTriageEndpoint, "QUARKUS_HTTP_PORT", "KUBEMOOT_NATS_URL"}
 	if !reflect.DeepEqual(names, want) {
 		t.Errorf("env order = %v", names)
 	}

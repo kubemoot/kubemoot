@@ -53,10 +53,6 @@ dependencies {
     // maps, lists and scalars, so the native image needs no reflection for it.
     implementation("org.yaml:snakeyaml")
 
-    // LangChain4j via the Quarkus Ollama extension: still the injected static-fallback
-    // chat model and the quarkus.langchain4j.ollama.base-url setting DiscussionSubscriber
-    // reads. Scheduled calls go through langchain4j-open-ai below.
-    implementation("io.quarkiverse.langchain4j:quarkus-langchain4j-ollama")
     // The JDK HTTP client for the chat models ChatModelPool builds per endpoint. The
     // Quarkus extension wires its own client only into the model it injects, so a model
     // built by hand finds no HTTP client through ServiceLoader in the native image;
@@ -66,6 +62,8 @@ dependencies {
     // engine (Ollama, vLLM, SGLang, a hosted API): the plain library, not the Quarkus
     // extension, because ChatModelPool builds one model per endpoint itself.
     implementation("dev.langchain4j:langchain4j-open-ai")
+    // ToolExecutor and the other tool types, which no Quarkus extension brings in.
+    implementation("dev.langchain4j:langchain4j")
 
     // MCP protocol client (framework-agnostic, used for direct MCP server connections).
     // mcp-core with the Jackson 2 binding instead of the `mcp` bundle, which brings

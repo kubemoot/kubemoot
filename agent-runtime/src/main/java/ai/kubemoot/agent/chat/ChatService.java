@@ -88,7 +88,7 @@ public class ChatService {
      * the mulling path asks the selector for the freest server at call
      * time and uses {@link #chatModelPool} to materialise a ChatModel for
      * that endpoint. When null (tests, or when NATS state isn't available
-     * yet), mulling falls back to the Quarkus-injected static {@link
+     * yet), mulling falls back to the static {@link
      * #chatModel}. See [[Epic - JIT GPU Scheduling]] / Card #2.
      */
     private final ServerSelector serverSelector;
@@ -1664,7 +1664,7 @@ public class ChatService {
     /**
      * Result of pickMullingChatModel: the ChatModel to invoke, the name
      * of the server it routes to (empty string when falling back to
-     * the static Quarkus-injected chatModel). Carries the serverName
+     * the static chatModel). Carries the serverName
      * up the call chain so DiscussionSubscriber can include it in the
      * agent's signal metadata for per-call attribution in the dashboard.
      * See [[Per-Call Server Attribution]] (Epic - JIT GPU Scheduling).
@@ -1751,7 +1751,7 @@ public class ChatService {
     /**
      * Pick the ChatModel for THIS mulling call via JIT server selection and
      * claim a VRAM ticket on the chosen server. Falls back to the static
-     * Quarkus-injected {@link #chatModel} when the scheduler cannot be consulted
+     * static {@link #chatModel} when the scheduler cannot be consulted
      * (selector/pool/ticket manager unwired, or the model footprint is unknown).
      *
      * <p>Model choice per call: the bound model when it is warm with a free slot;
@@ -1948,7 +1948,7 @@ public class ChatService {
                     "no model is bound to the agent and no server offers one");
         }
         ChatModel named = chatModelPool == null ? chatModel : chatModelPool.forEndpoint(
-                ai.kubemoot.agent.modelserver.ChatEngines.OLLAMA, endpoint, model, agentTemperature(),
+                staticEngine(), endpoint, model, agentTemperature(),
                 properties.model().maxTokens(), java.time.Duration.ofMinutes(5), properties.model().think().orElse(null));
         return new MullingPick(named, "", java.util.Optional.empty(), reason, model, endpoint, 0L);
     }
@@ -2281,10 +2281,9 @@ public class ChatService {
         }
         log.info("No server state ({}): fit pick endpoint={} model={} coldLoad={}MiB (direct probe)",
                 noStateReason(), fittingEndpoint, modelName, coldLoadFootprintMiB);
-        // Without server state the engine type is unknown; direct probing finds
-        // only Ollama servers.
+        // Without server state the engine is the static endpoint's declared one.
         ChatModel degradedModel = chatModelPool.forEndpoint(
-                ai.kubemoot.agent.modelserver.ChatEngines.OLLAMA,
+                staticEngine(),
                 fittingEndpoint,
                 modelName,
                 agentTemperature(),
@@ -2543,18 +2542,23 @@ public class ChatService {
 
     /**
      * How calls reach the server's model server, from its engine type in the server
-     * state; Ollama when no server was chosen (the static endpoints are Ollama) or its
+     * state; the static endpoint's declared engine when no server was chosen or its
      * state is not readable.
      */
     private ai.kubemoot.agent.modelserver.ChatEngine engineFor(String serverName) {
         if (serverSelector == null || serverName == null || serverName.isEmpty()) {
-            return ai.kubemoot.agent.modelserver.ChatEngines.OLLAMA;
+            return staticEngine();
         }
         return serverSelector.readState().stream()
                 .filter(p -> serverName.equals(p.name()))
                 .findFirst()
                 .map(ai.kubemoot.agent.modelserver.ServerState::chatEngine)
-                .orElse(ai.kubemoot.agent.modelserver.ChatEngines.OLLAMA);
+                .orElseGet(this::staticEngine);
+    }
+
+    /** The engine of the static endpoint: its declared type, else a plain OpenAI-compatible server. */
+    private ai.kubemoot.agent.modelserver.ChatEngine staticEngine() {
+        return ai.kubemoot.agent.modelserver.ChatEngines.forType(properties.model().server());
     }
 
     /**

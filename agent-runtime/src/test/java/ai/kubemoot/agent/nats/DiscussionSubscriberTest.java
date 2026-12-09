@@ -243,7 +243,7 @@ class DiscussionSubscriberTest {
         var props = stubProperties("test-agent", channels, jetstreamConsumer);
         var metrics = new DiscussionMetrics(new io.micrometer.core.instrument.simple.SimpleMeterRegistry());
         return new DiscussionSubscriber(natsProvider, chatService,
-                metrics, props, "http://localhost:11434");
+                metrics, props);
     }
 
     private static AgentProperties stubProperties(String agentName, String channels, String jsConsumer) {

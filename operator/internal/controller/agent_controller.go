@@ -338,6 +338,8 @@ func (r *AgentReconciler) markUnschedulable(ctx context.Context, agent *kubemoot
 
 // modelPick records the resolved (Model, ModelServer) for one phase.
 type modelPick struct {
+	// EngineType is the engine type of a held pick's server, read back from the Deployment.
+	EngineType string
 	// Unmet is the capabilities the phase's rule requires that the model lacks: the pick
 	// runs degraded. Empty when the rule is met.
 	Unmet    []string
@@ -1115,8 +1117,10 @@ func baseAgentEnvVars(agent *kubemootv1alpha1.Agent, crew string, mulling, triag
 	// without them and takes its defaults.
 	env = append(env, modelBindingEnvVars(mulling, triage)...)
 	env = append(env, corev1.EnvVar{Name: "QUARKUS_HTTP_PORT", Value: fmt.Sprintf("%d", port)})
-	if mulling != nil {
-		env = append(env, corev1.EnvVar{Name: envOllamaBaseURL, Value: mulling.Endpoint})
+	// The engine type of the static endpoint, so the runtime's fallback model asks that engine to
+	// stop thinking the way the engine understands.
+	if t := mulling.engineType(); t != "" {
+		env = append(env, corev1.EnvVar{Name: envModelServer, Value: t})
 	}
 	env = append(env, corev1.EnvVar{Name: "KUBEMOOT_NATS_URL", Value: agentNATSURL()})
 	// Crew chart version (provenance): the crew Helm chart stamps
@@ -1565,4 +1569,15 @@ func agentServiceAccount(agent *kubemootv1alpha1.Agent, named string) string {
 		return crewAgentServiceAccount(agent.Labels[labelCrew])
 	}
 	return named
+}
+
+// engineType is the engine type of the pick's model server, empty when it is not known.
+func (p *modelPick) engineType() string {
+	if p == nil {
+		return ""
+	}
+	if p.Server != nil && p.Server.Spec.Type != "" {
+		return string(p.Server.Spec.Type)
+	}
+	return p.EngineType
 }
