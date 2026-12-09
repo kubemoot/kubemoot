@@ -19,6 +19,10 @@
 #   --context NAME      install into that existing context (QUICKSTART_CONTEXT=NAME)
 #   --kind-name NAME    the new cluster's name (QUICKSTART_KIND_NAME, default kubemoot)
 #   --rerun             go on into an install this quickstart recorded (QUICKSTART_RERUN=1)
+# Memory. Before it changes anything it reads the free memory (Linux, macOS, WSL; inside WSL the
+# WSL VM's limit counts), or the allocatable memory of an existing context's nodes, and stops with
+# what is free, what is needed and what to do when it is below the minimum named in target.sh.
+#
 # It refuses when the context is unreachable, when Kubemoot is already installed there, or
 # when the cluster lacks what the quickstart needs (it names what). What it creates is
 # recorded in a state file under your config directory, which uninstall.sh reads to remove
@@ -127,6 +131,8 @@ if [ "$TARGET_MODE" = new ]; then
 else
   qs_preflight "$TARGET_CONTEXT"
 fi
+# Before the first change: is there room for the install?
+qs_check_memory "$TARGET_MODE" "$TARGET_CONTEXT"
 # The record comes before the first change, so an install that stops half way can still be removed.
 STATE_FILE="$(qs_state_file "$TARGET_CONTEXT")"
 if [ -e "$STATE_FILE" ]; then qs_state_validate "$STATE_FILE"; fi

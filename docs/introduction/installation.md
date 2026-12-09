@@ -63,7 +63,7 @@ its own page:
 ## CPU trial vs. accelerator deployment
 
 Kubemoot does not require an accelerator to run. The [Quickstart](../quickstart/) runs on a
-node with 2 CPUs and 8 GB free and no accelerator, on Ollama, and its
+node with 2 CPUs and 9 GB free and no accelerator, on Ollama, and its
 [CPU trial profile](../quickstart/#the-cpu-trial-profile) table lists what differs from an
 accelerator deployment: smaller models, a smaller crew, and slower answers. The rest of
 this page installs the accelerator-backed profile, on vLLM.
@@ -100,6 +100,135 @@ small setups, and hosts without the memory to park vLLM weights. Deploy it as an
 workload, for example with the community
 [Ollama Helm chart](https://github.com/otwld/ollama-helm), and point the operator at its
 Service as shown next.
+
+## A model server on your own machine
+
+A laptop or workstation often already runs a model server, Ollama most often, on its own
+accelerator. A cluster that runs on the same machine (a [kind](https://kind.sigs.k8s.io/) cluster
+in Docker) can use it: register the server's address in the operator's `modelServers` value
+(see [Point the operator at your model server](#point-the-operator-at-your-model-server)), and
+the scheduler places model calls on it like any other server. Nothing runs the server for you:
+Kubemoot registers a server you started and never installs, starts, upgrades or removes one.
+
+Three things decide whether it works:
+
+- **The server must listen beyond localhost.** A server bound to `127.0.0.1` answers on your
+  machine and refuses the cluster. Ollama listens everywhere when `OLLAMA_HOST=0.0.0.0` is set; vLLM
+  needs `--host 0.0.0.0`. Allow the port from Docker's network if a firewall is on.
+- **The cluster needs the machine's address.** With Docker Desktop (macOS, and Windows with its WSL
+  integration) the name `host.docker.internal` reaches the machine. With Docker Engine on Linux
+  (and inside WSL) use the gateway of the `kind` network:
+  `docker network inspect kind -f '{{range .IPAM.Config}}{{.Gateway}} {{end}}'`. Check it from
+  inside the cluster before you install: `docker exec <cluster>-control-plane curl -s http://<address>:11434/api/tags`.
+- **A vLLM server must run in sleep mode** (`--enable-sleep-mode`, with the environment variable
+  `VLLM_SERVER_DEV_MODE=1`), so that Kubemoot can share the accelerator between models.
+
+An Ollama on your machine is registered like this (the values file of
+[Install the operator](#install-the-operator)); Kubemoot downloads any listed model the server
+lacks, so list only models you want on it:
+
+```yaml
+modelServers:
+  - name: host-ollama
+    type: ollama
+    endpoint: http://host.docker.internal:11434   # or http://<kind network gateway>:11434
+    memoryMiB: 8192        # the memory the scheduler may spend on models; set it to your accelerator's
+    models:
+      - model: qwen2.5:1.5b
+```
+
+and a vLLM, which serves one model per port, like this:
+
+```yaml
+modelServers:
+  - name: host-vllm
+    type: vllm
+    servers:
+      - model: Qwen/Qwen3-8B        # the served model name
+        endpoint: http://host.docker.internal:8000
+```
+
+Today the [Quickstart](../quickstart/) script does not look for a server on your machine: it
+installs a small CPU Ollama inside the cluster, which is slow. To use the server you already run,
+make a kind cluster, install NATS, CloudNativePG and the operator as this page shows, with the
+values above, and apply the starter crew. Coming: `kmctl install`, one command that finds the Ollama
+or vLLM on your machine and registers it, and a way to give the cluster's own model server your
+accelerator; neither is part of the installer today.
+
+### Per operating system
+
+What a machine needs to run the Quickstart, and to run it against a model server of your own. The
+Quickstart script needs **9 GB** of free memory today, because it installs a CPU model in the
+cluster; the cluster without any model measured **3 GB** ([how that was measured](https://github.com/kubemoot/kubemoot/blob/main/quickstart/README.md#how-much-memory-it-needs)).
+The script checks this before it changes anything, and stops with a message like this one:
+
+```
+quickstart: not enough memory: 6.2 GB free on this machine, and the install needs at least 9.0 GB. Nothing was changed.
+  Close other applications to free memory.
+  Or run again and choose an existing context that has the room (or pass --context NAME).
+```
+
+{{< tabpane text=true >}}
+{{% tab header="Linux" %}}
+**Prerequisites.** Docker Engine (or Podman), [kind](https://kind.sigs.k8s.io/), `kubectl`, `helm`,
+`python3`, and `amd64` hardware.
+
+**Memory.** The script reads `MemAvailable` from `/proc/meminfo` (`free -m` shows it in the
+`available` column) and needs 9 GB of it. When it is short, it says
+`Close other applications to free memory.`
+
+**Ollama.** Install it from [ollama.com](https://ollama.com/download), then listen on all
+interfaces: `OLLAMA_HOST=0.0.0.0 ollama serve` (with the systemd service, add
+`Environment="OLLAMA_HOST=0.0.0.0"` through `systemctl edit ollama`). Pull a small model, for
+example `ollama pull qwen2.5:1.5b`. The cluster reaches it at the `kind` network's gateway address.
+
+**vLLM.** Start it with sleep mode on all interfaces, for example
+`VLLM_SERVER_DEV_MODE=1 vllm serve Qwen/Qwen3-8B --enable-sleep-mode --host 0.0.0.0 --port 8000`.
+It needs a supported accelerator and its drivers on the host; see the
+[vLLM documentation](https://docs.vllm.ai/).
+{{% /tab %}}
+{{% tab header="macOS" %}}
+**Prerequisites.** [Docker Desktop](https://www.docker.com/products/docker-desktop/) (the kind node
+runs inside its VM), kind, `kubectl`, `helm` and `python3`. Kubemoot's images are `amd64` only, so
+on Apple silicon they run under emulation or fail to start; see the [Roadmap](../roadmap/#images-for-arm64).
+
+**Memory.** The script sums the free, inactive and speculative pages of `vm_stat` and needs 9 GB.
+Docker Desktop's VM has its own limit, which the script does not read
+today: set it to at least that much in Docker Desktop under Settings > Resources > Memory. When
+memory is short the script says `Close other apps.` and a reminder of Docker Desktop's limit.
+
+**Ollama.** Install the [Ollama app](https://ollama.com/download) (it uses the Apple GPU). The app
+listens on localhost only; to let the cluster in, run `launchctl setenv OLLAMA_HOST 0.0.0.0` and
+restart the app, or start the server yourself with `OLLAMA_HOST=0.0.0.0 ollama serve`. The cluster
+reaches it as `host.docker.internal`.
+
+**vLLM.** vLLM targets NVIDIA and AMD accelerators and does not use a Mac's GPU, so on a Mac use
+Ollama.
+{{% /tab %}}
+{{% tab header="Windows with WSL" %}}
+**Prerequisites.** Windows with WSL 2 and a Linux distribution, and everything below run inside that
+distribution: Docker (Docker Desktop with its WSL integration, or Docker Engine in the distribution),
+kind, `kubectl`, `helm`, `python3`. The Windows command line is not supported.
+
+**Memory.** Inside WSL the limit that counts is the WSL VM's, which Windows sets to part of your
+RAM. The script reads it from `/proc/meminfo` and needs 9 GB. To raise
+it, create `%UserProfile%\.wslconfig` in Windows with
+
+```
+[wsl2]
+memory=12GB
+```
+
+then run `wsl --shutdown` in Windows and open WSL again. When memory is short the script prints this
+advice itself.
+
+**Ollama.** Run Ollama inside WSL, the same as on Linux (`OLLAMA_HOST=0.0.0.0 ollama serve`), so the
+cluster reaches it by the `kind` network's gateway address. An Ollama installed on the Windows side
+is a different machine from the cluster's point of view and is not covered here.
+
+**vLLM.** Run it inside WSL with an NVIDIA accelerator that WSL can use, as on Linux.
+{{% /tab %}}
+{{< /tabpane >}}
 
 ## Install the operator
 

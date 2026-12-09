@@ -12,6 +12,8 @@
 #   marked_namespaces, marked_moots, marked_releases (NAME/NAMESPACE), marked_secrets:
 #                  what carries the label kubemoot.ai/created-by=quickstart
 #   uid.CONTEXT, server.CONTEXT   the cluster fingerprint of a context (default: made from its name)
+#   meminfo        a /proc/meminfo (make_fakes exports QS_MEMINFO to it; default 32 GiB available)
+#   vm_stat        what the fake `vm_stat` prints (macOS)      node_memory   allocatable memory per node, one per line
 # Every call is appended to DIR/fake/log. A `kubectl get nodes` stops the script (exit 99)
 # after printing STUB-PAST-TARGET, so a test of the target choice ends where the install begins.
 
@@ -69,7 +71,11 @@ case "$1 $2" in
   "get moot") has "$3" moots; exit $? ;;
   "get secret") has "$3" secrets; exit $? ;;
   "auth can-i") if has "$4" deny; then echo no; exit 1; fi; echo yes ;;
-  "get nodes") echo STUB-PAST-TARGET; exit 99 ;;
+  "get nodes")
+    case "$*" in
+      *jsonpath*) cat "$FAKE/node_memory" 2>/dev/null || echo 32Gi; exit 0 ;;
+    esac
+    echo STUB-PAST-TARGET; exit 99 ;;
 esac
 exit 0
 STUB
@@ -94,5 +100,11 @@ case "$1 $2" in
 esac
 exit 0
 STUB
-  chmod +x "$dir/bin/kubectl" "$dir/bin/helm" "$dir/bin/kind"
+  cat >"$dir/bin/vm_stat" <<'STUB'
+#!/usr/bin/env bash
+cat "$FAKE/vm_stat" 2>/dev/null
+STUB
+  printf 'MemTotal:       65536000 kB\nMemAvailable:   33554432 kB\n' >"$dir/fake/meminfo"
+  export QS_MEMINFO="$dir/fake/meminfo"
+  chmod +x "$dir/bin/kubectl" "$dir/bin/helm" "$dir/bin/kind" "$dir/bin/vm_stat"
 }
