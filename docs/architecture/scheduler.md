@@ -33,7 +33,7 @@ Kubemoot's server selection works the same way. Each inference call is the equiv
 The operator's job is to publish state and candidates, not to pick the call's server:
 
 - The **`ModelServer` reconciler** probes each server (Ollama `/api/ps`, DCGM) and publishes per-server `{engine, totalVramMiB, loadedModelFootprints, ready, lastProbedAt}` to NATS KV bucket `kubemoot_server_state`. `engine` is the server's `spec.type`; when it is absent the server is treated as Ollama. The placement service reads this on every inference call.
-- The **Agent reconciler** computes the candidate `(Model, ModelServer)` matches via the filter and score machinery described above, binds the best as the agent's preferred model (`KUBEMOOT_MODEL_MODEL`), and publishes each phase's ranked candidate models as `KUBEMOOT_MODEL_CANDIDATES_MULLING` and `KUBEMOOT_MODEL_CANDIDATES_TRIAGE`. The per-call model and server are chosen at the inference boundary (see [Candidate models per call](#candidate-models-per-call)).
+- The **Agent reconciler** computes the candidate `(Model, ModelServer)` matches via the filter and score machinery described above, binds the best as the agent's preferred model (`KUBEMOOT_MODEL_MODEL`), and publishes each phase's ranked candidate models as `KUBEMOOT_MODEL_CANDIDATES_MULLING` and `KUBEMOOT_MODEL_CANDIDATES_TRIAGE`. These values are published in the agent's [model binding](#the-model-binding), never in its pod template. The per-call model and server are chosen at the inference boundary (see [Candidate models per call](#candidate-models-per-call)).
 
 The placement service holds the classes for this, shared with the agent runtime through `placement-core`:
 
@@ -236,7 +236,13 @@ Every scheduled call reaches the model server through the OpenAI-compatible chat
 
 The agent picks the adapter from the `engine` field the operator publishes in the server state; an absent `engine` selects the Ollama adapter. The `ModelServer` CRD admits `type: ollama` and `type: vllm`; a `vllm` ModelServer gets the generic OpenAI-compatible adapter and each of its models is called at that model's own server. Supporting another engine means adding one adapter. Calibration is separate: it measures a server through `accelerator-mcp`, which has a client for each engine (Ollama's own API, and streamed `/v1/chat/completions` requests for vLLM).
 
-The static fallback model, used when the scheduler cannot place a call, is built like every scheduled model, on the OpenAI client, for the agent's static endpoint (`kubemoot.model.endpoint`, an OpenAI-compatible base URL; Ollama serves it at `/v1`). It works against Ollama, vLLM or a hosted endpoint alike.
+The static fallback model, used when the scheduler cannot place a call, is built like every scheduled model, on the OpenAI client, for the agent's static endpoint (`kubemoot.model.endpoint`, an OpenAI-compatible base URL; Ollama serves it at `/v1`). It works against Ollama, vLLM or a hosted endpoint alike. Which model and endpoint it calls is read from the [model binding](#the-model-binding) on each request, so it follows the servers the operator bound last.
+
+### The model binding
+
+Which servers exist and which model is best on them changes while a crew runs: a ModelServer comes up, another goes away. A value that follows them never goes into an agent's pod template, because a changed template restarts the pod, and a restart in the middle of a discussion costs the crew its work. The operator writes the choice instead to the agent's policy ConfigMap, under the key `model-binding.json`, a JSON object keyed by the names the choice has always had as environment variables: the bound model and endpoint of each phase, the engine type of the static endpoint, the ranked candidates and the `preferFaster` weights. The ConfigMap is already mounted in the pod, and the kubelet refreshes the file when it changes.
+
+The agent runtime reads the file when a call needs it (`ModelBinding`): the static fallback model, the candidate ranking and the labels a response reports follow the last binding, with no restart. A value the file lacks, or no file at all, falls back to the configured value (the environment variable), so a pod built before the binding existed keeps working until it rolls once, and a pod started without any binding takes the runtime's defaults and places each call from the servers' state. The operator reads the binding back as the held pick while no model is feasible, so a missing model changes nothing. A ModelServer joining or leaving updates the binding and leaves the Deployment's pod template as it was; the rule `agent-pod-ignores-servers` keeps it so.
 
 ### The engine adapter seam
 
@@ -1031,7 +1037,7 @@ If `topologySpread` is configured, distribute bindings so that no single `topolo
 
 ### 4. Bind
 
-Write the chosen `(model, server, endpoint)` into `Agent.status.scheduling` and template the agent's Deployment env vars (`KUBEMOOT_MODEL_MODEL`, `KUBEMOOT_MODEL_ENDPOINT`, `KUBEMOOT_TRIAGE_MODEL_MODEL_ID`, `KUBEMOOT_TRIAGE_MODEL_ENDPOINT`) as the agent's stable default, plus the ranked candidate lists `KUBEMOOT_MODEL_CANDIDATES_MULLING` and `KUBEMOOT_MODEL_CANDIDATES_TRIAGE` described in [Candidate models per call](#candidate-models-per-call).
+Write the chosen `(model, server, endpoint)` into `Agent.status.scheduling` and into the agent's [model binding](#the-model-binding) (`KUBEMOOT_MODEL_MODEL`, `KUBEMOOT_MODEL_ENDPOINT`, `KUBEMOOT_TRIAGE_MODEL_MODEL_ID`, `KUBEMOOT_TRIAGE_MODEL_ENDPOINT`) as the agent's stable default, plus the ranked candidate lists `KUBEMOOT_MODEL_CANDIDATES_MULLING` and `KUBEMOOT_MODEL_CANDIDATES_TRIAGE` described in [Candidate models per call](#candidate-models-per-call). None of it goes into the Deployment's pod template.
 
 ## Selecting from the model catalog
 

@@ -34,6 +34,7 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"reflect"
 	"sort"
 	"strconv"
 	"strings"
@@ -612,10 +613,14 @@ func (r *AgentReconciler) matchingPolicies(ctx context.Context, agent *kubemootv
 
 // ensurePolicyConfigMap assembles system.txt from PromptModule refs and
 // writes a ConfigMap mounted at /etc/kubemoot/policy.
-func (r *AgentReconciler) ensurePolicyConfigMap(ctx context.Context, agent *kubemootv1alpha1.Agent, cmName string) error {
+func (r *AgentReconciler) ensurePolicyConfigMap(ctx context.Context, agent *kubemootv1alpha1.Agent, mulling, triage *modelPick, cmName string) error {
 	systemTxt, err := r.assembleSystemPrompt(ctx, agent)
 	if err != nil {
 		return err
+	}
+	data := map[string]string{keySystemTxt: systemTxt}
+	if binding := modelBindingData(mulling, triage); binding != "" {
+		data[keyModelBinding] = binding
 	}
 	desired := &corev1.ConfigMap{
 		ObjectMeta: metav1.ObjectMeta{
@@ -626,7 +631,7 @@ func (r *AgentReconciler) ensurePolicyConfigMap(ctx context.Context, agent *kube
 				labelAgent:     agent.Name,
 			},
 		},
-		Data: map[string]string{keySystemTxt: systemTxt},
+		Data: data,
 	}
 	if err := controllerutil.SetControllerReference(agent, desired, r.Scheme); err != nil {
 		return fmt.Errorf("setting owner ref on ConfigMap: %w", err)
@@ -639,10 +644,10 @@ func (r *AgentReconciler) ensurePolicyConfigMap(ctx context.Context, agent *kube
 	if err != nil {
 		return err
 	}
-	if existing.Data[keySystemTxt] == systemTxt {
+	if reflect.DeepEqual(existing.Data, data) {
 		return nil
 	}
-	existing.Data = desired.Data
+	existing.Data = data
 	return r.Update(ctx, existing)
 }
 
@@ -788,7 +793,7 @@ func syncNativeToolsAnnotation(existing, desired *appsv1.Deployment) {
 
 func (r *AgentReconciler) buildDeployment(ctx context.Context, agent *kubemootv1alpha1.Agent, mulling, triage *modelPick, policyCMName, promptHash string) *appsv1.Deployment {
 	replicas, port, image, serviceAccountName := r.resolveDeploymentParams(agent)
-	env := r.buildEnvVars(ctx, agent, mulling, triage, port)
+	env := r.buildEnvVars(ctx, agent, port)
 	labelsMap := buildDeploymentLabels(agent, mulling, triage)
 
 	volumeMounts := []corev1.VolumeMount{{
@@ -999,10 +1004,13 @@ const (
 const skillsMountPath = "/app/config/skills"
 
 // buildEnvVars constructs the KUBEMOOT_* env list for the agent runtime.
-func (r *AgentReconciler) buildEnvVars(ctx context.Context, agent *kubemootv1alpha1.Agent, mulling, triage *modelPick, port int32) []corev1.EnvVar {
+//
+// Nothing in it follows which ModelServers exist: the model choice (the bound model, its endpoint,
+// the ranked candidates) reaches the runtime in the policy ConfigMap's model binding, which the pod
+// reads at call time, so a server joining or leaving never rolls an agent's pods.
+func (r *AgentReconciler) buildEnvVars(ctx context.Context, agent *kubemootv1alpha1.Agent, port int32) []corev1.EnvVar {
 	crew := agent.Labels[labelCrew]
-	env := baseAgentEnvVars(agent, crew, mulling, triage, port)
-	env = append(env, candidateEnvVars(mulling, triage)...)
+	env := baseAgentEnvVars(agent, crew, port)
 	env = append(env, r.placementPolicyEnvVar(ctx, agent))
 	env = append(env, r.qualityEvidenceEnvVars(ctx, agent)...)
 	env = append(env, r.placementServiceEnvVars()...)
@@ -1122,7 +1130,7 @@ func namespaceEnvVar() corev1.EnvVar {
 
 // baseAgentEnvVars returns the always-present KUBEMOOT_* env plus the crew-version
 // provenance var (when the crew chart stamped it).
-func baseAgentEnvVars(agent *kubemootv1alpha1.Agent, crew string, mulling, triage *modelPick, port int32) []corev1.EnvVar {
+func baseAgentEnvVars(agent *kubemootv1alpha1.Agent, crew string, port int32) []corev1.EnvVar {
 	env := []corev1.EnvVar{
 		{Name: "KUBEMOOT_AGENT_NAME", Value: agent.Name},
 		{Name: "KUBEMOOT_AGENT_TYPE", Value: stringOrDefault(string(agent.Spec.Type), "chat")},
@@ -1131,15 +1139,7 @@ func baseAgentEnvVars(agent *kubemootv1alpha1.Agent, crew string, mulling, triag
 		namespaceEnvVar(),
 		{Name: "KUBEMOOT_SYSTEM_PROMPT_FILE", Value: "/etc/kubemoot/policy/system.txt"},
 	}
-	// The model values follow the picks; with none (no model feasible yet) the runtime starts
-	// without them and takes its defaults.
-	env = append(env, modelBindingEnvVars(mulling, triage)...)
 	env = append(env, corev1.EnvVar{Name: "QUARKUS_HTTP_PORT", Value: fmt.Sprintf("%d", port)})
-	// The engine type of the static endpoint, so the runtime's fallback model asks that engine to
-	// stop thinking the way the engine understands.
-	if t := mulling.engineType(); t != "" {
-		env = append(env, corev1.EnvVar{Name: envModelServer, Value: t})
-	}
 	env = append(env, corev1.EnvVar{Name: "KUBEMOOT_NATS_URL", Value: agentNATSURL()})
 	// Crew chart version (provenance): the crew Helm chart stamps
 	// kubemoot.ai/crew-version on every CR via its labels helper. Surface it to the

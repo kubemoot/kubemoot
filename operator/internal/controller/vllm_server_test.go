@@ -416,11 +416,11 @@ func TestAgentOnAVLLMModelGetsTheModelsServerAndServedName(t *testing.T) {
 	if pick.ModelID != vllmModel14 || pick.Endpoint != vllmEndpoint14 {
 		t.Errorf("pick = %q at %q, want the served name at the model's own server", pick.ModelID, pick.Endpoint)
 	}
-	env := r.buildEnvVars(context.Background(), agent, pick, pick, 8080)
-	if v, _ := envValue(env, "KUBEMOOT_MODEL_ENDPOINT"); v != vllmEndpoint14 {
+	bound := modelBindingValues(pick, pick)
+	if v := bound["KUBEMOOT_MODEL_ENDPOINT"]; v != vllmEndpoint14 {
 		t.Errorf("KUBEMOOT_MODEL_ENDPOINT = %q", v)
 	}
-	if v, _ := envValue(env, "KUBEMOOT_MODEL_MODEL"); v != vllmModel14 {
+	if v := bound["KUBEMOOT_MODEL_MODEL"]; v != vllmModel14 {
 		t.Errorf("KUBEMOOT_MODEL_MODEL = %q", v)
 	}
 }

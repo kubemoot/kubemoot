@@ -241,7 +241,7 @@ func (r *AgentReconciler) ensureContractConfigMap(ctx context.Context, agent *ku
 // sidecar-mode Agent the contract, after validating the Agent, and the sidecar's consumer. stop
 // is true when the Agent cannot be built (its status says why) or the reconcile failed.
 func (r *AgentReconciler) ensureAgentConfig(ctx context.Context, agent *kubemootv1alpha1.Agent, mulling, triage *modelPick, policyCMName string) (stop bool, err error) {
-	if err := r.ensurePolicyConfigMap(ctx, agent, policyCMName); err != nil {
+	if err := r.ensurePolicyConfigMap(ctx, agent, mulling, triage, policyCMName); err != nil {
 		logf.FromContext(ctx).Error(err, "Failed to ensure policy ConfigMap")
 	}
 	if !usesSidecar(agent) {
