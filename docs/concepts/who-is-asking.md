@@ -222,6 +222,8 @@ spec:
 
 A crew that lists the liaison as a hop receives an assertion, not the person's own token, so a tool that acts as the person with `passToTools` needs a crew that does not list the hop and verifies the service's token itself, or the door's connected accounts.
 
+- **Names in an assertion.** A person the door's own sign-in signed in is asserted as `door:<user>` (the user is as the door builds it, `oidc:jane` by default, so `door:oidc:jane`), and a person a service verified as `<service>:<subject>`. The prefixes keep the two apart, so no door person can be taken for a service person. A service name is a DNS label, so it has no colon, and the liaison refuses to start with a service named `door`. A `kubernetesRBAC` crew or a policy that names a door person must use the `door:` name. The person's own name is still refused if it starts with `system:`. When more than one Moot owns a namespace the liaison cannot tell which door to trust and fails the call, naming the namespace.
+
 - **What a stolen key means.** Whoever holds the door's signing key can say that anyone is asking, except a `system:`
   identity. Keep the key in a Secret only the liaison mounts, and rotate it by listing the new public key on each crew
   before the liaison signs with it.

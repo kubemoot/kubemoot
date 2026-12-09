@@ -2,6 +2,7 @@ package liaison
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
@@ -31,17 +32,33 @@ func NewHopTrust(reader client.Reader, signer *identity.HopSigner) HopTrust {
 	return &k8sHopTrust{reader: reader, signer: signer}
 }
 
+// ErrManyMoots means two or more Moots claim one namespace, so which door a crew is asked through
+// is not known and no trust is decided.
+var ErrManyMoots = errors.New("more than one Moot owns the namespace")
+
+// Trusts reads the Moots and needs exactly one to own the namespace: none is no trust (the
+// person's token goes on), two or more is an error. The liaison's cluster client is not cached, so
+// there is no field index to look the Moot up by; Moots are few and cluster scoped, so one list is
+// read per decision, as the door lookup does.
 func (t *k8sHopTrust) Trusts(ctx context.Context, namespace string) (bool, error) {
 	var moots kubemootv1alpha1.MootList
 	if err := t.reader.List(ctx, &moots); err != nil {
 		return false, fmt.Errorf("checking whether the door of namespace %s trusts the liaison: %w", namespace, err)
 	}
+	var owners []*kubemootv1alpha1.Moot
 	for i := range moots.Items {
 		if moots.Items[i].Status.Namespace == namespace {
-			return t.listed(moots.Items[i].Spec.Door.EffectiveAccess().TrustedHops), nil
+			owners = append(owners, &moots.Items[i])
 		}
 	}
-	return false, nil
+	switch len(owners) {
+	case 0:
+		return false, nil
+	case 1:
+		return t.listed(owners[0].Spec.Door.EffectiveAccess().TrustedHops), nil
+	}
+	log.Info("More than one Moot owns a namespace; not asserting to it", "namespace", namespace, "moots", len(owners))
+	return false, fmt.Errorf("namespace %s: %w", namespace, ErrManyMoots)
 }
 
 // listed reports whether hops names this liaison with the key that signs now.

@@ -258,20 +258,16 @@ func (v *HopVerifier) identityOf(trust hopTrust, c hopClaims, audience string) (
 		return nil, ErrInvalid
 	case c.Expiry.Time().Sub(c.IssuedAt.Time()) > HopLifetime, c.IssuedAt.Time().After(now.Add(hopSkew)):
 		return nil, ErrInvalid
-	case !hopName(c.Subject), len(c.Groups) > maxHopGroups:
+	case ValidateAsserted(c.Subject, c.Groups) != nil:
 		return nil, ErrInvalid
-	}
-	for _, g := range c.Groups {
-		if !hopName(g) {
-			return nil, ErrInvalid
-		}
 	}
 	return &Identity{Issuer: trust.issuer, Subject: c.Subject, Groups: c.Groups}, nil
 }
 
-// checkAsserted refuses, at the signer, what a gateway would refuse: a user or group a gateway
-// will not accept would otherwise fail on every crew with no explanation.
-func checkAsserted(user string, groups []string) error {
+// ValidateAsserted is the one rule for who an assertion may name, kept by the signer (the
+// liaison) and by the gateway's verifier alike: a user or group a gateway will not accept would
+// otherwise fail on every crew with no explanation.
+func ValidateAsserted(user string, groups []string) error {
 	if !hopName(user) || len(groups) > maxHopGroups {
 		return errors.New("the user or the number of groups cannot be asserted")
 	}
@@ -325,7 +321,7 @@ func NewHopSigner(key *ecdsa.PrivateKey, issuer string, now func() time.Time) (*
 // Assert signs the assertion that user, in groups, is asking the gateway named by audience. It
 // has a fresh random id and lives HopLifetime.
 func (s *HopSigner) Assert(audience, user string, groups []string) (string, error) {
-	if err := checkAsserted(user, groups); err != nil {
+	if err := ValidateAsserted(user, groups); err != nil {
 		return "", err
 	}
 	id := make([]byte, 16)

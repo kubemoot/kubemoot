@@ -329,7 +329,7 @@ func TestAPersonSignedInAtTheDoorExportsWithTheAssertionForThatCrew(t *testing.T
 		req := httptest.NewRequest(http.MethodGet, "/", nil)
 		req.Header.Set("Authorization", header)
 		id, err := verifier.Verify(req)
-		if err != nil || id.Subject != janeUser {
+		if err != nil || id.Subject != doorPersonPrefix+janeUser {
 			t.Fatalf("the operator was shown %q, which is not the door's assertion of the person: %v", header, err)
 		}
 		if strings.Contains(header, saToken) {

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 
 	"github.com/kubemoot/kubemoot/operator/pkg/identity"
 )
@@ -39,8 +40,13 @@ type asserterKey struct{}
 // asserter signs, for one request, the assertion of the person the door signed in.
 type asserter struct {
 	signer *identity.HopSigner
-	user   string
-	groups []string
+	// user is the name asserted: "door:<subject>" for a person the door signed in, "<service>:<subject>"
+	// for one a service verified, so the two never share a name.
+	user string
+	// account is the door person's own subject, the key of their connected accounts and what is
+	// checked against the gateway's rules before the prefix is added.
+	account string
+	groups  []string
 	// door is true for a person the door's own sign-in signed in: only that person has accounts,
 	// and they are asserted to every crew, since they hold no token a crew could use.
 	door bool
@@ -58,13 +64,23 @@ func (a asserter) asserts(ctx context.Context, namespace string) (bool, error) {
 	return a.trust.Trusts(ctx, namespace)
 }
 
+// doorPersonPrefix starts the asserted name of a person the door's own sign-in signed in. A
+// service's name is a DNS label, so it can never be "door:..." through a colon in its name; the
+// name "door" itself is refused at startup (CheckServiceNames).
+const doorPersonPrefix = "door:"
+
+// reservedServiceName is the service name the door's people use.
+const reservedServiceName = "door"
+
 // withAsserter carries who the door signed in, so the call to a crew's gateway can assert
 // them. Without a hop key the context is unchanged and no credential reaches the gateway.
 func withAsserter(ctx context.Context, signer *identity.HopSigner, id *identity.Identity) context.Context {
 	if signer == nil {
 		return ctx
 	}
-	return context.WithValue(ctx, asserterKey{}, asserter{signer: signer, user: id.Subject, groups: id.Groups, door: true})
+	return context.WithValue(ctx, asserterKey{}, asserter{
+		signer: signer, user: doorPersonPrefix + id.Subject, account: id.Subject, groups: id.Groups, door: true,
+	})
 }
 
 // withVerifiedAsserter carries a person some other verifier of the liaison vouched for (a
@@ -96,6 +112,9 @@ func credentialFor(ctx context.Context, namespace, crew string) (string, error) 
 // assertion for a person the door signed in, else the token the caller presented ("" for none).
 // what names the audience in the error.
 func hopCredential(ctx context.Context, namespace, audience, what string) (string, error) {
+	if p, ok := ctx.Value(pinnedKey{}).(pinned); ok && p.audience == audience {
+		return p.token, nil
+	}
 	a, ok := ctx.Value(asserterKey{}).(asserter)
 	if !ok {
 		return credentialFrom(ctx), nil
@@ -106,6 +125,12 @@ func hopCredential(ctx context.Context, namespace, audience, what string) (strin
 	}
 	if !asserted {
 		return credentialFrom(ctx), nil
+	}
+	if a.door {
+		// The gateway's rules apply to the person's own name, not only to the prefixed one.
+		if err := identity.ValidateAsserted(a.account, a.groups); err != nil {
+			return "", fmt.Errorf("you cannot be asserted to %s: %w", what, err)
+		}
 	}
 	token, err := a.signer.Assert(audience, a.user, a.groups)
 	if err != nil {
@@ -118,14 +143,42 @@ func hopCredential(ctx context.Context, namespace, audience, what string) (strin
 // door did not sign in (a service token, a Kubernetes token): only a door person has accounts.
 func doorUserOf(ctx context.Context) (string, bool) {
 	a, ok := ctx.Value(asserterKey{}).(asserter)
-	if !ok || a.user == "" || !a.door {
+	if !ok || a.account == "" || !a.door {
 		return "", false
 	}
-	return a.user, true
+	return a.account, true
 }
 
 // credentialForMoot is credentialFor for a request that names no crew, such as listing a Moot's
 // crews or conversations: the assertion names the namespace's door alone.
 func credentialForMoot(ctx context.Context, namespace string) (string, error) {
 	return hopCredential(ctx, namespace, identity.HopMootAudience(namespace), "the door of namespace "+namespace)
+}
+
+type pinnedKey struct{}
+
+// pinned is a credential already decided for one audience, so a ticket's question and its
+// stream use one trust decision and one assertion.
+type pinned struct{ audience, token string }
+
+// withPinnedCredential makes every credential for audience in ctx the token given.
+func withPinnedCredential(ctx context.Context, audience, token string) context.Context {
+	return context.WithValue(ctx, pinnedKey{}, pinned{audience: audience, token: token})
+}
+
+// CheckServiceNames refuses a service token list that names a service "door", which would let a
+// service's people share asserted names with the door's own. Names with a colon are already
+// refused by the list's own validation (a name is a DNS label). Empty is no list.
+func CheckServiceNames(raw string) error {
+	configs, err := identity.ParseServiceTokens(raw)
+	if err != nil {
+		return err
+	}
+	for _, c := range configs {
+		if c.Name == reservedServiceName || strings.Contains(c.Name, ":") {
+			return fmt.Errorf("service token name %q is not allowed: %q is the door's own people and a name has no colon",
+				c.Name, reservedServiceName)
+		}
+	}
+	return nil
 }

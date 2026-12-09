@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"crypto/x509"
 	"encoding/pem"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -153,5 +154,123 @@ func TestACrewWhoseSpecChangesIsFollowedWithNoRestart(t *testing.T) {
 	}
 	if got, _ := credentialFor(ctx, trustingNS, trustedCrew); got != upstreamToken {
 		t.Errorf("after the hop is removed: %q, want the token", got)
+	}
+}
+
+// errTrust is a HopTrust that cannot decide.
+type errTrust struct{}
+
+func (errTrust) Trusts(context.Context, string) (bool, error) {
+	return false, errors.New("moots unreadable")
+}
+
+func TestATrustErrorReturnsTheErrorAndNoCredential(t *testing.T) {
+	signer, _ := hopKeyPair(t)
+	ctx := withCredential(withVerifiedAsserter(context.Background(), signer, errTrust{},
+		&identity.Identity{Issuer: upstreamName, Subject: upstreamSubject}), upstreamToken)
+	got, err := credentialFor(ctx, trustingNS, trustedCrew)
+	if err == nil || got != "" {
+		t.Errorf("credential = %q, %v; want an error and no token or assertion", got, err)
+	}
+}
+
+// TestRotationMatchesTheKeyThatSigns: a Moot that lists only the old key does not trust a liaison
+// that now signs with the new one; one that lists both does; the first key of the file signs.
+func TestRotationMatchesTheKeyThatSigns(t *testing.T) {
+	oldKey, newKey2 := newKey(t), newKey(t)
+	hop := func(keys ...*ecdsa.PrivateKey) kubemootv1alpha1.TrustedHop {
+		h := kubemootv1alpha1.TrustedHop{Name: liaisonHop}
+		for _, k := range keys {
+			h.PublicKeys = append(h.PublicKeys, publicPEMOf(t, k))
+		}
+		return h
+	}
+	_, trust, signer := hopTrustFixture(t, newKey2,
+		moot("a", "onlyold", hop(oldKey)), moot("b", "both", hop(oldKey, newKey2)), moot("c", "onlynew", hop(newKey2)))
+	if kid, _ := identity.KeyThumbprint(&newKey2.PublicKey); signer.KeyID() != kid {
+		t.Fatalf("the signer's key is %s, not the one given first", signer.KeyID())
+	}
+	for ns, want := range map[string]bool{"onlyold": false, "both": true, "onlynew": true} {
+		if got, err := trust.Trusts(context.Background(), ns); err != nil || got != want {
+			t.Errorf("%s: %v, %v; want %v", ns, got, err, want)
+		}
+	}
+}
+
+// TestAnAssertionForOneCrewIsRefusedByAnotherCrewsGateway uses the real verifier.
+func TestAnAssertionForOneCrewIsRefusedByAnotherCrewsGateway(t *testing.T) {
+	key := newKey(t)
+	_, trust, signer := hopTrustFixture(t, key,
+		moot("a", trustingNS, kubemootv1alpha1.TrustedHop{Name: liaisonHop, PublicKeys: []string{publicPEMOf(t, key)}}))
+	ctx := withVerifiedAsserter(context.Background(), signer, trust, &identity.Identity{Issuer: upstreamName, Subject: upstreamSubject})
+	token, err := credentialFor(ctx, trustingNS, "crew-a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(crew string) error {
+		v, err := identity.NewHopVerifier([]identity.TrustedHopConfig{{
+			Name: liaisonHop, Audience: identity.HopAudience(trustingNS, crew), PublicKeys: []string{publicPEMOf(t, key)},
+		}}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req := httptest.NewRequest(http.MethodPost, "/", nil)
+		req.Header.Set("Authorization", oneCrewPrefix+token)
+		_, err = v.Verify(req)
+		return err
+	}
+	if err := check("crew-a"); err != nil {
+		t.Errorf("crew A refused its own assertion: %v", err)
+	}
+	if err := check("crew-b"); !errors.Is(err, identity.ErrInvalid) {
+		t.Errorf("crew B accepted crew A's assertion: %v", err)
+	}
+}
+
+func TestDoorAndServicePeopleCannotCollide(t *testing.T) {
+	signer, _ := hopKeyPair(t)
+	door := withAsserter(context.Background(), signer, &identity.Identity{Subject: "x:y"})
+	svc := withVerifiedAsserter(context.Background(), signer, trustAll, &identity.Identity{Issuer: upstreamName, Subject: "y"})
+	d := door.Value(asserterKey{}).(asserter).user
+	s := svc.Value(asserterKey{}).(asserter).user
+	if d == s || !strings.HasPrefix(d, doorPersonPrefix) || strings.HasPrefix(s, doorPersonPrefix) {
+		t.Errorf("door %q and service %q names are not apart", d, s)
+	}
+	if CheckServiceNames(`[{"name":"door","verifyURL":"https://a.example.com/mcp","subjectClaim":"sub"}]`) == nil {
+		t.Error("a service named door was accepted")
+	}
+	if CheckServiceNames(`[{"name":"a:b","verifyURL":"https://a.example.com/mcp","subjectClaim":"sub"}]`) == nil {
+		t.Error("a service name with a colon was accepted")
+	}
+	if err := CheckServiceNames(`[{"name":"oreilly","verifyURL":"https://a.example.com/mcp","subjectClaim":"sub"}]`); err != nil {
+		t.Errorf("a plain name was refused: %v", err)
+	}
+	if err := CheckServiceNames(""); err != nil {
+		t.Errorf("no list was refused: %v", err)
+	}
+}
+
+func TestTwoMootsInOneNamespaceIsAnError(t *testing.T) {
+	key := newKey(t)
+	hop := kubemootv1alpha1.TrustedHop{Name: liaisonHop, PublicKeys: []string{publicPEMOf(t, key)}}
+	_, trust, _ := hopTrustFixture(t, key, moot("a", trustingNS, hop), moot("b", trustingNS, hop))
+	if ok, err := trust.Trusts(context.Background(), trustingNS); ok || !errors.Is(err, ErrManyMoots) {
+		t.Errorf("trusts = %v, %v; want ErrManyMoots", ok, err)
+	}
+}
+
+// TestATicketThatCannotGetACredentialFailsBeforeAnythingStarts: no slot is held and no question
+// reaches the gateway.
+func TestATicketThatCannotGetACredentialFailsBeforeAnythingStarts(t *testing.T) {
+	f := newFakeGateway(synthesisEvents()...)
+	defer f.srv.Close()
+	svc := newTestService(t, f, 1)
+	signer, _ := hopKeyPair(t)
+	ctx := withVerifiedAsserter(context.Background(), signer, errTrust{}, &identity.Identity{Issuer: upstreamName, Subject: upstreamSubject})
+	if _, err := svc.start(ctx, Crew{Name: testCrew, Namespace: testCrew}, testQuestion, ""); err == nil {
+		t.Fatal("a ticket started with no credential decision")
+	}
+	if len(f.asked()) != 0 || len(svc.inflight) != 0 {
+		t.Errorf("asked %v, slots held %d", f.asked(), len(svc.inflight))
 	}
 }

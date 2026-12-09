@@ -156,7 +156,7 @@ func checkAssertions(t *testing.T, calls []string, verifier *identity.HopVerifie
 		req := httptest.NewRequest(http.MethodPost, "/", nil)
 		req.Header.Set("Authorization", got)
 		id, err := verifier.Verify(req)
-		if err != nil || id.Subject != janeUser || len(id.Groups) != 1 || id.Groups[0] != "oidc:team-a" {
+		if err != nil || id.Subject != doorPersonPrefix+janeUser || len(id.Groups) != 1 || id.Groups[0] != "oidc:team-a" {
 			t.Errorf("call %d: assertion = %+v, %v", i, id, err)
 		}
 	}

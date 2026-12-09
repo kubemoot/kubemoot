@@ -203,7 +203,10 @@ func callerAuthenticator() (*identity.Authenticator, error) {
 		}
 		return kubernetes.NewForConfig(cfg)
 	})
-	return settings.Authenticator, err
+	if err != nil {
+		return nil, err
+	}
+	return settings.Authenticator, liaison.CheckServiceNames(os.Getenv(identity.EnvServiceTokens))
 }
 
 // signInFront builds the OAuth sign-in from LIAISON_SIGNIN_* settings: the door's own identity

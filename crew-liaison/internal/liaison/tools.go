@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/google/jsonschema-go/jsonschema"
+	"github.com/kubemoot/kubemoot/operator/pkg/identity"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 )
@@ -265,6 +266,13 @@ func (s *Service) startOrRejoin(ctx context.Context, crew Crew, question, ticket
 
 // start takes an in-flight slot, opens the discussion, and follows it in the background.
 func (s *Service) start(ctx context.Context, crew Crew, question, timeZone string) (*Ticket, error) {
+	// One credential, decided once, for the question and the stream: a ticket uses one trust
+	// decision, and a person who cannot be asserted fails here, before a slot or a discussion.
+	token, err := credentialFor(ctx, crew.Namespace, crew.Name)
+	if err != nil {
+		return nil, err
+	}
+	ctx = withPinnedCredential(ctx, identity.HopAudience(crew.Namespace, crew.Name), token)
 	select {
 	case s.inflight <- struct{}{}:
 	default:
@@ -278,9 +286,6 @@ func (s *Service) start(ctx context.Context, crew Crew, question, timeZone strin
 	}
 	ticket := s.tickets.Create(crew.Name, crew.Namespace, conversation, question, ownerOf(ctx))
 	s.recordStartCredential(ctx, ticket)
-	// The same person was asserted a moment ago for the question, so this cannot fail now; if it
-	// did, the stream would be refused and the ticket would say so.
-	token, _ := credentialFor(ctx, crew.Namespace, crew.Name)
 	go s.follow(ticket, newHandoff(token))
 	return ticket, nil
 }
