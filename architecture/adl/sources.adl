@@ -2,7 +2,8 @@
 # fitness/lib/sources.sh, arch_read_<name> with its hyphens as underscores, which prints lines or objects and
 # never a verdict. A rule's case lines say what they look at in these words.
 # Never read, by any source: node_modules, .git, the architecture directory at the root of the tree, and build
-# output (.svelte-kit, build, dist, target, .gradle, vendor).
+# output: a directory named .svelte-kit, build, dist, target, .gradle or vendor at any depth, so source kept under
+# one of those names would not be read.
 DEFINE SOURCE dependency-files AS the dependency files of every component: go.mod and go.sum, the Gradle build and settings
     files and version catalog, pom.xml, package.json and package-lock.json, and the Python requirements files, Pipfile,
     setup.py and pyproject.toml. Two lockfiles list transitive dependencies, go.sum and package-lock.json; transitive

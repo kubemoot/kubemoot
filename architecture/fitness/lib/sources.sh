@@ -8,8 +8,9 @@
 # means. A pattern argument is an extended regular expression, matched without regard to letter case against the
 # text of a line, never its path; with no pattern every line is printed.
 #
-# Never read: node_modules, .git, the architecture directory at the root, and build output (.svelte-kit, build,
-# dist, target, .gradle, vendor).
+# Never read: node_modules, .git, the architecture directory at the root, and build output. Build output is any
+# directory named .svelte-kit, build, dist, target, .gradle or vendor, at any depth, so a source package given one of
+# those names would not be read; no component has one.
 
 # _arch_find <find name tests>: every file below . that the tests select, as ./path, sorted.
 _arch_find() {
@@ -85,19 +86,34 @@ arch_read_chart_files() {
   return 0
 }
 
-# arch_read_rendered_chart <chart-dir> [helm template flags...]: the chart rendered by helm template (its dependencies
-# built first), or the recorded render rendered.yaml at the root when there is one, which is how a fixture runs offline.
+# arch_read_rendered_chart <chart-dir> [helm template flags...]: the chart rendered by helm template, or the recorded render
+# rendered.yaml at the root when there is one, which is how a fixture runs offline. The chart is rendered from a copy in a
+# temporary directory, its dependencies built there, so the tree being checked is only read, never written.
 # Exit 1: no render and no chart, or helm could not render it.
 arch_read_rendered_chart() {
-  local chart="$1" out
+  local chart="$1" tmp rc
   shift
   if [ -s rendered.yaml ]; then
     cat rendered.yaml
     return 0
   fi
   [ -f "${chart}/Chart.yaml" ] || return 1
-  helm dependency build "${chart}" >/dev/null 2>&1 || return 1
-  out="$(helm template check "${chart}" "$@")" || return 1
+  tmp="$(mktemp -d)"
+  _arch_render_copy "${chart}" "${tmp}" "$@"
+  rc=$?
+  rm -rf "${tmp}"
+  return "${rc}"
+}
+
+# _arch_render_copy <chart-dir> <tmp-dir> [helm template flags...]: renders a copy of the chart made in tmp-dir. A file://
+# dependency is relative to the chart, so the copy names it by the absolute path of the original.
+_arch_render_copy() {
+  local src out
+  src="$(cd "$1" && pwd)"
+  cp -r "${src}" "$2/chart"
+  sed -i -E "s#(repository:[[:space:]]*[\"']?file://)([^/\"'][^\"']*)#\\1${src}/\\2#" "$2/chart/Chart.yaml"
+  helm dependency build "$2/chart" >/dev/null 2>&1 || return 1
+  out="$(helm template check "$2/chart" "${@:3}")" || return 1
   printf '%s\n' "${out}"
 }
 

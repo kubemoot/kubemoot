@@ -13,6 +13,8 @@ dir="$(cd "${1:-$(dirname "${BASH_SOURCE[0]}")/..}" && pwd)"
 work="$(mktemp -d)"
 trap 'rm -rf "${work}"' EXIT
 failures=0 violations=0 allowed=0
+# shellcheck source=fail-tags.sh
+source "$(dirname "${BASH_SOURCE[0]}")/fail-tags.sh"
 
 # The case ids of every rule that has cases, one "rule case" pair per line.
 awk -f "${dir}/fitness/lib/adl.awk" "${dir}"/adl/*.adl | awk -F'\t' '$4 ~ /\// { split($4, r, "/"); print r[1], r[2] }' >"${work}/cases"
@@ -35,7 +37,7 @@ run() {
   fi
   ARCH_BASE="${base}" ARCH_REGENERATE=1 bash "${dir}/fitness/${rule}.sh" "${root}" >"${out}" 2>&1
   rc=$?
-  tags="$(grep -oE '^FAIL \[[^]]+\]' "${out}" | sed 's/^FAIL //' | LC_ALL=C sort -u | tr '\n' ' ')"
+  tags="$(fail_tags "${out}" | sed 's/.*/[&]/' | tr '\n' ' ')"
 }
 
 missed() { # what, why
