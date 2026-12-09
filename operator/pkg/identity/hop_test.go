@@ -298,3 +298,18 @@ func TestTheSignerRefusesWhatAGatewayWouldRefuse(t *testing.T) {
 		}
 	}
 }
+
+func TestHopSignerNamesItsKeyAndIssuer(t *testing.T) {
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signer, err := NewHopSigner(key, "liaison", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, _ := KeyThumbprint(&key.PublicKey)
+	if signer.KeyID() != want || signer.Issuer() != "liaison" {
+		t.Errorf("KeyID %q Issuer %q, want %q liaison", signer.KeyID(), signer.Issuer(), want)
+	}
+}

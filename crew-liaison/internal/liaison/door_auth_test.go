@@ -52,7 +52,7 @@ func hopKeyPair(t *testing.T) (*identity.HopSigner, *identity.HopVerifier) {
 		t.Fatal(err)
 	}
 	verifier, err := identity.NewHopVerifier([]identity.TrustedHopConfig{{
-		Name: "liaison", Audience: hopAudience, PublicKeys: []string{string(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der}))},
+		Name: "liaison", Audience: hopAudience, PublicKeys: []string{string(pem.EncodeToMemory(&pem.Block{Type: publicKeyPEM, Bytes: der}))},
 	}}, nil)
 	if err != nil {
 		t.Fatal(err)

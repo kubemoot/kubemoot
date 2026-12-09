@@ -41,8 +41,21 @@ type asserter struct {
 	signer *identity.HopSigner
 	user   string
 	groups []string
-	// door is true for a person the door's own sign-in signed in: only that person has accounts.
+	// door is true for a person the door's own sign-in signed in: only that person has accounts,
+	// and they are asserted to every crew, since they hold no token a crew could use.
 	door bool
+	// trust decides, for any other person, which crews are asserted to; the rest keep the token.
+	trust HopTrust
+}
+
+// asserts reports whether the call to namespace's door carries an assertion of this person. A
+// person the door signed in always does. A person a service verified does only when that
+// namespace's Moot lists this liaison as a trusted hop; otherwise their own token goes on.
+func (a asserter) asserts(ctx context.Context, namespace string) (bool, error) {
+	if a.door {
+		return true, nil
+	}
+	return a.trust.Trusts(ctx, namespace)
 }
 
 // withAsserter carries who the door signed in, so the call to a crew's gateway can assert
@@ -57,15 +70,17 @@ func withAsserter(ctx context.Context, signer *identity.HopSigner, id *identity.
 // withVerifiedAsserter carries a person some other verifier of the liaison vouched for (a
 // service that accepted their own token), so the call to a crew's gateway asserts them too.
 // The asserted name is the verifier's name and the subject, so two services' people never
-// collide and the crew's principal says which service vouched. A Kubernetes caller keeps
+// collide and the crew's principal says which service vouched, and only to the crews whose
+// door lists this liaison as a trusted hop (trust); the others get the person's own token. A Kubernetes caller keeps
 // presenting their own token, an anonymous caller (no identity) is never asserted, and without
 // a hop key the context is unchanged.
-func withVerifiedAsserter(ctx context.Context, signer *identity.HopSigner, id *identity.Identity) context.Context {
-	if signer == nil || id == nil || id.Issuer == identity.IssuerKubernetes || id.Subject == "" {
+func withVerifiedAsserter(ctx context.Context, signer *identity.HopSigner, trust HopTrust,
+	id *identity.Identity) context.Context {
+	if signer == nil || trust == nil || id == nil || id.Issuer == identity.IssuerKubernetes || id.Subject == "" {
 		return ctx
 	}
 	user := id.Issuer + ":" + id.Subject
-	return context.WithValue(ctx, asserterKey{}, asserter{signer: signer, user: user, groups: id.Groups})
+	return context.WithValue(ctx, asserterKey{}, asserter{signer: signer, user: user, groups: id.Groups, trust: trust})
 }
 
 // credentialFor is the bearer token to present to the gateway of one crew for ctx: a fresh
@@ -74,15 +89,22 @@ func withVerifiedAsserter(ctx context.Context, signer *identity.HopSigner, id *i
 // asserted (a name or group the gateway would refuse) is an error: the question is not sent
 // with no credential, which a crew that accepts anonymous callers would answer as anonymous.
 func credentialFor(ctx context.Context, namespace, crew string) (string, error) {
-	return hopCredential(ctx, identity.HopAudience(namespace, crew), "crew "+namespace+"/"+crew)
+	return hopCredential(ctx, namespace, identity.HopAudience(namespace, crew), "crew "+namespace+"/"+crew)
 }
 
 // hopCredential is the credential for a gateway whose assertions are for audience: a fresh
 // assertion for a person the door signed in, else the token the caller presented ("" for none).
 // what names the audience in the error.
-func hopCredential(ctx context.Context, audience, what string) (string, error) {
+func hopCredential(ctx context.Context, namespace, audience, what string) (string, error) {
 	a, ok := ctx.Value(asserterKey{}).(asserter)
 	if !ok {
+		return credentialFrom(ctx), nil
+	}
+	asserted, err := a.asserts(ctx, namespace)
+	if err != nil {
+		return "", err
+	}
+	if !asserted {
 		return credentialFrom(ctx), nil
 	}
 	token, err := a.signer.Assert(audience, a.user, a.groups)
@@ -105,5 +127,5 @@ func doorUserOf(ctx context.Context) (string, bool) {
 // credentialForMoot is credentialFor for a request that names no crew, such as listing a Moot's
 // crews or conversations: the assertion names the namespace's door alone.
 func credentialForMoot(ctx context.Context, namespace string) (string, error) {
-	return hopCredential(ctx, identity.HopMootAudience(namespace), "the door of namespace "+namespace)
+	return hopCredential(ctx, namespace, identity.HopMootAudience(namespace), "the door of namespace "+namespace)
 }

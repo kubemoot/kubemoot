@@ -35,11 +35,12 @@ func ownerOf(ctx context.Context) string {
 // static token (an anonymous caller) or a Kubernetes token the authenticator accepts (a
 // principal), and the caller and the token travel with the request. When a shared token
 // is configured, a request that presents nothing is refused.
-// requireCaller, with a hop signer, asserts a person a verifier
-// accepted (not a Kubernetes caller, never an anonymous one) to each crew's gateway instead of
-// passing their token on, so a crew that lists the liaison as a trusted hop answers them.
-func requireCaller(token string, auth *identity.Authenticator, metadataURL string, hop *identity.HopSigner,
-	next http.Handler) http.Handler {
+//
+// With a hop signer and a trust, a person a verifier accepted (not a Kubernetes caller, never an
+// anonymous one) is asserted to the crews whose door lists the liaison as a trusted hop, in place
+// of their token; every other crew is sent their own token as before.
+func requireCaller(token string, auth *identity.Authenticator, metadataURL string,
+	hop *identity.HopSigner, trust HopTrust, next http.Handler) http.Handler {
 	if auth == nil || !auth.Enforcing() {
 		return requireBearer(token, metadataURL, next)
 	}
@@ -62,7 +63,7 @@ func requireCaller(token string, auth *identity.Authenticator, metadataURL strin
 		}
 		ctx := identity.WithCaller(r.Context(), caller)
 		if !caller.Anonymous() {
-			ctx = withCredential(withVerifiedAsserter(ctx, hop, caller.Identity), presented)
+			ctx = withCredential(withVerifiedAsserter(ctx, hop, trust, caller.Identity), presented)
 		}
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})

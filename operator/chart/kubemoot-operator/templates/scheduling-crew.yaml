@@ -56,6 +56,18 @@ spec:
   door:
     access:
       allowAnonymous: {{ .Values.schedulingCrew.allowAnonymous | default false }}
+      {{- with .Values.schedulingCrew.trustedHops }}
+      trustedHops:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.schedulingCrew.askers }}
+      askers:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.schedulingCrew.hashKeySecretRef }}
+      hashKeySecretRef:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
     {{- with .Values.schedulingCrew.allowedIngress }}
     network:
       allowedIngress:

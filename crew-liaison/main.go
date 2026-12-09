@@ -90,7 +90,7 @@ func main() {
 
 	srv := &http.Server{
 		Addr:              ":" + port,
-		Handler:           liaison.NewHandlerWithHop(svc, token, auth, front, hop),
+		Handler:           liaison.NewHandlerWithHop(svc, token, auth, front, hop, hopTrust(k8s, hop)),
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       120 * time.Second,
 	}
@@ -244,6 +244,15 @@ func signInFront(log logr.Logger, state *tokenstore.Opener, acct *accounts.Servi
 	return &liaison.SignInFront{
 		Handler: front.Handler(), ResourceMetadataURL: signin.ResourceMetadataURL(cfg.PublicURL),
 	}, nil
+}
+
+// hopTrust is how the liaison learns, from the Moots, which crews list it as a trusted hop; nil
+// with no hop key.
+func hopTrust(reader client.Reader, hop *identity.HopSigner) liaison.HopTrust {
+	if hop == nil {
+		return nil
+	}
+	return liaison.NewHopTrust(reader, hop)
 }
 
 // signInAndHop is the sign-in front and the signer of the assertion of who is asking.

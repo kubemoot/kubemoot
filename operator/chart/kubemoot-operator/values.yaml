@@ -490,6 +490,14 @@ schedulingCrew:
   # that can reach the crew ask, as the anonymous caller (the namespace's Moot,
   # spec.door.access.allowAnonymous).
   allowAnonymous: false
+  # Doors that sign people in and may say who is asking, such as the crew liaison with a hop
+  # key (liaison.signIn.hopKeySecret): the Moot's spec.door.access.trustedHops, each
+  # {name: liaison, publicKeys: [<PEM public key>]}. Empty trusts no door. With one, set askers
+  # (the rule that decides which of those people may ask) and, for every kind but
+  # kubernetesRBAC, hashKeySecretRef (the install's hash key Secret in this namespace).
+  trustedHops: []
+  askers: {}
+  hashKeySecretRef: {}
   # Namespaces whose pods may reach the crew's discussion gateway when
   # security.networkPolicies is on (the Moot's spec.door.network.allowedIngress). Each entry is a
   # namespace selector, for example the web server that lists every Crew and calls the one

@@ -293,8 +293,16 @@ func hopName(s string) bool {
 type HopSigner struct {
 	signer jose.Signer
 	issuer string
+	kid    string
 	now    func() time.Time
 }
+
+// KeyID is the thumbprint of the key that signs (KeyThumbprint of its public half), the id a
+// crew's listed public key has too, so a signer can tell whether a crew lists it.
+func (s *HopSigner) KeyID() string { return s.kid }
+
+// Issuer is the name the signer asserts as, the name a crew lists the hop under.
+func (s *HopSigner) Issuer() string { return s.issuer }
 
 // NewHopSigner returns a signer of assertions issued as issuer; now is the clock, nil for
 // the system's.
@@ -311,7 +319,7 @@ func NewHopSigner(key *ecdsa.PrivateKey, issuer string, now func() time.Time) (*
 	if now == nil {
 		now = time.Now
 	}
-	return &HopSigner{signer: signer, issuer: issuer, now: now}, nil
+	return &HopSigner{signer: signer, issuer: issuer, kid: kid, now: now}, nil
 }
 
 // Assert signs the assertion that user, in groups, is asking the gateway named by audience. It

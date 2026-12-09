@@ -150,8 +150,8 @@ The front is one for the whole liaison, not one per crew. To hand the person's t
 The front only relays the service's sign-in: the chat app ends up holding the service's own token, and the front never reads it. Who the person is comes from `liaison.auth.serviceTokens`, where the service that accepts the token is listed (see [a person's own token](../crew-liaison/#a-persons-own-token)). To let a crew that requires a verified person answer that person, give the liaison a hop key:
 
 - `liaison.signIn.hopKeySecret.name` names a Secret you create with the key (`hop-keys` by default), an ECDSA P-256 private key as PEM. Make it as for the door's keys, below. The first key signs.
-- For each question the liaison signs an assertion of the person, for that crew alone and valid for 60 seconds, and sends it in place of the person's token. The user in it is the service's name and the person's subject (`<service>:<subject>`), with no groups.
-- The crew lists the liaison's public key in `spec.door.access.trustedHops` and sets `askers`; the crew's side is under [a door that signs people in](../../concepts/who-is-asking/#a-door-that-signs-people-in). No crew trusts more than it lists.
+- For each question to a crew that trusts it, the liaison signs an assertion of the person, for that crew alone and valid for 60 seconds, and sends it in place of the person's token. The user in it is the service's name and the person's subject (`<service>:<subject>`), with no groups.
+- The assertion goes only to a crew whose Moot lists the liaison's public key in `spec.door.access.trustedHops`; every other crew is sent the person's own token unchanged. The liaison reads the Moot on each call, so a change applies at once. The crew also sets `askers`; the crew's side is under [a door that signs people in](../../concepts/who-is-asking/#a-door-that-signs-people-in). No crew trusts more than it lists.
 - A caller the liaison did not verify is never asserted: the shared token and a request with no token send no assertion. A Kubernetes caller still presents their own token.
 
 ## The door's own sign-in

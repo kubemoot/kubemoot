@@ -305,7 +305,7 @@ func assertionFor(t *testing.T, audience string) (*identity.HopSigner, *identity
 		t.Fatal(err)
 	}
 	verifier, err := identity.NewHopVerifier([]identity.TrustedHopConfig{{
-		Name: "liaison", Audience: audience, PublicKeys: []string{string(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der}))},
+		Name: "liaison", Audience: audience, PublicKeys: []string{string(pem.EncodeToMemory(&pem.Block{Type: publicKeyPEM, Bytes: der}))},
 	}}, nil)
 	if err != nil {
 		t.Fatal(err)

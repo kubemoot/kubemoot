@@ -103,15 +103,17 @@ func NewHandlerWithFront(svc *Service, token string, auth *identity.Authenticato
 	if front != nil {
 		hop = front.Hop
 	}
-	return NewHandlerWithHop(svc, token, auth, front, hop)
+	return NewHandlerWithHop(svc, token, auth, front, hop, nil)
 }
 
 // NewHandlerWithHop is NewHandlerWithFront with the signer of hop assertions given apart from the
 // front: with a signer the liaison vouches to a crew's gateway for any person it verified, however
 // it verified them (the door's own sign-in, or a service that accepted the person's token). Nil
-// asserts nobody and the caller's own token is passed on, as before.
+// asserts nobody and the caller's own token is passed on, as before. trust says which crews'
+// doors list the liaison as a trusted hop: a person a service verified is asserted only to those
+// and keeps their token for the rest; nil asserts that kind of person to none.
 func NewHandlerWithHop(svc *Service, token string, auth *identity.Authenticator, front *SignInFront,
-	hop *identity.HopSigner) http.Handler {
+	hop *identity.HopSigner, trust HopTrust) http.Handler {
 	metadataURL := ""
 	if front != nil {
 		metadataURL = front.ResourceMetadataURL
@@ -119,7 +121,7 @@ func NewHandlerWithHop(svc *Service, token string, auth *identity.Authenticator,
 	server := NewMCPServer(svc)
 	mcpHandler := newMCPHandler(server)
 	mux := http.NewServeMux()
-	gated := requireCaller(token, auth, metadataURL, hop, mcpHandler)
+	gated := requireCaller(token, auth, metadataURL, hop, trust, mcpHandler)
 	if front != nil && front.Verifier != nil {
 		gated = requireDoor(front, token != "" || (auth != nil && auth.Enforcing()), mcpHandler, gated)
 	}

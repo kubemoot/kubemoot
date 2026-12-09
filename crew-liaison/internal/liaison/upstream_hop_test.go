@@ -30,18 +30,26 @@ func (stubService) Verify(r *http.Request) (*identity.Identity, error) {
 }
 
 // serviceAuth is an authenticator that knows the service's people and Kubernetes tokens.
+// trustsOnly is a HopTrust that lists the namespaces it names.
+type trustsOnly map[string]bool
+
+func (t trustsOnly) Trusts(_ context.Context, ns string) (bool, error) { return t[ns], nil }
+
+// trustAll lists every namespace the tests ask through.
+var trustAll = trustsOnly{testCrew: true}
+
 func serviceAuth() *identity.Authenticator {
 	return identity.NewAuthenticator(identity.Hasher{Key: []byte("install-hash-key")}, false, stubService{})
 }
 
 // askThroughHop asks one question through a liaison built with signer and returns the credentials the
 // crew's gateway saw.
-func askThroughHop(t *testing.T, signer *identity.HopSigner, shared string, auth *identity.Authenticator, presented string) []string {
+func askThroughHop(t *testing.T, signer *identity.HopSigner, trust HopTrust, shared string, auth *identity.Authenticator, presented string) []string {
 	t.Helper()
 	f := newFakeGateway(synthesisEvents()...)
 	t.Cleanup(f.srv.Close)
 	svc := newTestService(t, f, 4)
-	srv := httptest.NewServer(NewHandlerWithHop(svc, shared, auth, nil, signer))
+	srv := httptest.NewServer(NewHandlerWithHop(svc, shared, auth, nil, signer, trust))
 	defer srv.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
@@ -66,7 +74,7 @@ func verify(t *testing.T, v *identity.HopVerifier, authorization string) (*ident
 // vouched for by the liaison, named by the service, and their own token is not forwarded.
 func TestAPersonAServiceVerifiedIsAssertedToTheCrew(t *testing.T) {
 	signer, verifier := hopKeyPair(t)
-	calls := askThroughHop(t, signer, "", serviceAuth(), upstreamToken)
+	calls := askThroughHop(t, signer, trustAll, "", serviceAuth(), upstreamToken)
 	if len(calls) < 2 {
 		t.Fatalf("want the question and the stream, got %v", calls)
 	}
@@ -86,7 +94,7 @@ func TestAPersonAServiceVerifiedIsAssertedToTheCrew(t *testing.T) {
 }
 
 func TestWithNoHopKeyTheServicePersonsOwnTokenGoesOn(t *testing.T) {
-	for _, got := range askThroughHop(t, nil, "", serviceAuth(), upstreamToken) {
+	for _, got := range askThroughHop(t, nil, nil, "", serviceAuth(), upstreamToken) {
 		if got != "Bearer "+upstreamToken {
 			t.Errorf("credential = %q, want the person's own token", got)
 		}
@@ -95,7 +103,7 @@ func TestWithNoHopKeyTheServicePersonsOwnTokenGoesOn(t *testing.T) {
 
 func TestAnAnonymousCallerIsNeverAsserted(t *testing.T) {
 	signer, _ := hopKeyPair(t)
-	for _, got := range askThroughHop(t, signer, sharedToken, serviceAuth(), sharedToken) {
+	for _, got := range askThroughHop(t, signer, trustAll, sharedToken, serviceAuth(), sharedToken) {
 		if got != "" {
 			t.Errorf("an anonymous caller reached the gateway with %q", got)
 		}
@@ -105,7 +113,7 @@ func TestAnAnonymousCallerIsNeverAsserted(t *testing.T) {
 func TestAKubernetesCallerKeepsTheirOwnToken(t *testing.T) {
 	signer, _ := hopKeyPair(t)
 	auth := identity.NewAuthenticator(identity.Hasher{Key: []byte("k")}, false, clusterAuthVerifier(), stubService{})
-	for _, got := range askThroughHop(t, signer, "", auth, tokenAlice) {
+	for _, got := range askThroughHop(t, signer, trustAll, "", auth, tokenAlice) {
 		if got != "Bearer "+tokenAlice {
 			t.Errorf("credential = %q, want the Kubernetes token", got)
 		}
@@ -115,7 +123,7 @@ func TestAKubernetesCallerKeepsTheirOwnToken(t *testing.T) {
 func TestOnlyTheDoorsOwnPersonHasAccounts(t *testing.T) {
 	signer, _ := hopKeyPair(t)
 	id := &identity.Identity{Issuer: upstreamName, Subject: upstreamSubject}
-	if _, ok := doorUserOf(withVerifiedAsserter(context.Background(), signer, id)); ok {
+	if _, ok := doorUserOf(withVerifiedAsserter(context.Background(), signer, trustAll, id)); ok {
 		t.Error("a service's person was given accounts")
 	}
 	if _, ok := doorUserOf(withAsserter(context.Background(), signer, &identity.Identity{Subject: janeUser})); !ok {
@@ -126,14 +134,26 @@ func TestOnlyTheDoorsOwnPersonHasAccounts(t *testing.T) {
 func TestNothingIsAssertedForNoOneOrNoKey(t *testing.T) {
 	signer, _ := hopKeyPair(t)
 	cases := map[string]context.Context{
-		"no identity": withVerifiedAsserter(context.Background(), signer, nil),
-		"no subject":  withVerifiedAsserter(context.Background(), signer, &identity.Identity{Issuer: upstreamName}),
-		"no key":      withVerifiedAsserter(context.Background(), nil, &identity.Identity{Issuer: upstreamName, Subject: "x"}),
-		"kubernetes":  withVerifiedAsserter(context.Background(), signer, &identity.Identity{Issuer: identity.IssuerKubernetes, Subject: aliceName}),
+		"no identity": withVerifiedAsserter(context.Background(), signer, trustAll, nil),
+		"no subject":  withVerifiedAsserter(context.Background(), signer, trustAll, &identity.Identity{Issuer: upstreamName}),
+		"no key":      withVerifiedAsserter(context.Background(), nil, trustAll, &identity.Identity{Issuer: upstreamName, Subject: "x"}),
+		"no trust":    withVerifiedAsserter(context.Background(), signer, nil, &identity.Identity{Issuer: upstreamName, Subject: "x"}),
+		"kubernetes":  withVerifiedAsserter(context.Background(), signer, trustAll, &identity.Identity{Issuer: identity.IssuerKubernetes, Subject: aliceName}),
 	}
 	for name, ctx := range cases {
 		if _, ok := ctx.Value(asserterKey{}).(asserter); ok {
 			t.Errorf("%s: an asserter was set", name)
+		}
+	}
+}
+
+// TestACrewThatDoesNotListTheLiaisonKeepsThePersonsToken: O'guide-like crews verify the service's
+// token themselves, so they are sent it unchanged.
+func TestACrewThatDoesNotListTheLiaisonKeepsThePersonsToken(t *testing.T) {
+	signer, _ := hopKeyPair(t)
+	for _, got := range askThroughHop(t, signer, trustsOnly{}, "", serviceAuth(), upstreamToken) {
+		if got != "Bearer "+upstreamToken {
+			t.Errorf("credential = %q, want the person's own token", got)
 		}
 	}
 }
