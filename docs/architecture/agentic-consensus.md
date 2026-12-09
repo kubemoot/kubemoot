@@ -308,6 +308,61 @@ large for an agent's window arrives as a bounded table preview, not as a pointer
 roster, the deadlines and the failure handling are in
 [The Moot - Ratification](../../concepts/consensus-model/#ratification).
 
+## Claims and their sources
+
+A finding is prose, and prose that states a fact looks the same whether a tool result backs it or not.
+An invented node name, an "illustrative" value and a number filled into a gap read like the real
+ones. With claims on, each factual claim in a finding names what backs it, code checks the name, and
+a claim nothing backs is marked so the table can see it.
+
+**The shape.** A claim is one factual statement with its `refs`, the things that back it:
+
+- the key of one of the agent's own stored results in this thread, `<agent>/<nnn>-<tool>` (the keys
+  its file descriptions list, see [Workspace](../../concepts/workspace/)), or
+- the label of a document the agent was given, the `Document: <path>` line a retrieved chunk carries
+  (see [what the prompt receives per chunk](../../reference/ragsource-guide/#what-the-prompt-receives-per-chunk));
+  a label is named whole, or by its path or its link. In a discussion, a label counts when one of the
+  agent's own stored results in the thread carries it.
+
+An agent writes its claims at the end of its finding, between `[CLAIMS]` and `[/CLAIMS]`, as a JSON
+array of `{"claim": "...", "refs": ["..."]}`. An agent behind the Moot Mesh sidecar sends the same two
+fields on the entries of its result's `evidence` list, beside the `tool` and `note` an entry has always
+had (`claim` and `refs` are optional, and an entry without a `claim` reads exactly as before). The
+bus message carries them in `metadata.evidence`.
+
+**The check.** Where the coordinator reads the findings for the synthesis, and where an agent reads
+them for a review, the same code checks every claim, with no model:
+
+- every ref must be the key of a stored result that *the same agent* produced *in the same thread*
+  (a failed call backs nothing), or a document label that agent was given;
+- a claim with no ref, a blank ref, or a ref that does not resolve (an unknown key, another agent's
+  key, another thread's key, a label the agent never received) is **unsupported**.
+
+An unsupported claim is never dropped and never repaired. It stays in what the reviewers and the
+synthesis read, marked, one short line per claim:
+
+```text
+[CLAIMS CHECKED]
+c1 SUPPORTED: node-1 has 24 GB [gpu/001-nodes_list]
+c2 UNSUPPORTED (no ref): node-3 runs at 40 C
+c3 UNSUPPORTED (not found: gpu/009-nodes_list): node-9 is cordoned
+[END CLAIMS CHECKED]
+```
+
+A claims block or entry that cannot be read is left as it was sent, so the finding reads as it does
+without claims, and is counted in `kubemoot_discussion_claims_total{result="malformed"}` beside the
+`supported` and `unsupported` counts, so a model that does not write claims reliably shows up.
+
+**What the readers do with it.** A reviewer opens a claim's refs and compares; a mismatch is a
+`concern` that cites the same ref. The synthesis keeps the supported claims and states an unsupported
+one as a gap ("no reading for gpu-worker-2"), never as a fact. The answer keeps the document links of
+the retrieved chunks.
+
+**The switch.** `spec.claims.sourced` on the [Crew](../../reference/crew/) turns this on, and it is off
+by default. Off, nothing changes: the operator sets no variable on the agents, their prompts gain no
+text, the sidecar publishes no `claim` or `refs`, and the synthesis and the reviews read every
+finding as it was sent.
+
 ## Roles inside a discussion
 
 A crew has one coordinator, some Toolers, and optionally some Analysts; what each
@@ -371,6 +426,7 @@ surfaces render.
   archetypes.
 - [Signals & Protocol](../../concepts/signals-and-protocol/) - the full signal
   vocabulary.
+- [Claims and their sources](#claims-and-their-sources) - what backs a fact, and what happens to one nothing backs.
 - [Tooler-Analyst Architecture](../tooler-analyst-architecture/) - why the two roles
   are split and how the crew grows to fill a gap.
 - [Scheduler](../scheduler/) - how an individual inference call picks its model and
