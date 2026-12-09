@@ -1,3 +1,5 @@
 | Layer | Seam | Behind it | Kept by |
 |---|---|---|---|
-| Tools | MCP | Any MCP server | |
+| Bus | NATS | JetStream and KV | `nats-is-the-bus` |
+| Tools | MCP | Any MCP server |  |
+| Chat | Interface | The people who ask | None, because people are the interface |

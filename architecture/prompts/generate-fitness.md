@@ -135,8 +135,10 @@ Every runtime function carries three header comments after its `# ADL:` line, in
 that the function reads from a recording directory. `verify/traceability.sh` reads the `# Recordings:` line and
 requires each named file, non-empty, under `healthy/<id>/`; the function must read exactly those files and no other.
 
-Write the function from the template for its kind, filling only the fields of the table below it. Do not
-reword the template, reorder it or add to it.
+A runtime rule written with cases is generated like any rule with cases (the section "The function"), with the three
+header comments above and a `jq` file under `fitness/lib/` for the check. The templates below are for the older
+one-line runtime rules: write such a function from the template for its kind, filling only the fields of the block
+that names it. Do not reword the template, reorder it or add to it.
 
 #### Template A: a rule on the cluster alone
 
@@ -239,21 +241,6 @@ arch_done
 
 Fill the fields from this, copied exactly. Nothing is left to the generator's wording, so two runs write the same bytes.
 
-**`moot-healthy-after-deploy`** (template A). `<ID>` for the file names and `arch_init` is `moot-healthy-after-deploy`; the jq
-file is `lib/moot-health.jq`, so the template's `lib/<ID>.jq` and `jq_file` read `lib/moot-health.jq` here. Files:
-`moots deployments endpointslices`; `# Recordings: moots.json deployments.json endpointslices.json`; the recording list in the
-`# Tier` comment is `moots.json, deployments.json, endpointslices.json`. The `kubectl` lines, indented two spaces:
-
-```bash
-  kubectl get moots -A -o json >"${work}/moots.json" || arch_fail "kubectl could not list Moots"
-  kubectl get deployments -A -l app.kubernetes.io/name=moot-store -o json >"${work}/deployments.json" || arch_fail "kubectl could not list store Deployments"
-  kubectl get endpointslices -A -l kubernetes.io/service-name=moot-store -o json >"${work}/endpointslices.json" || arch_fail "kubectl could not list store EndpointSlices"
-```
-
-The jq call, on one line: `bad="$(jq -nr --slurpfile moots "${work}/moots.json" --slurpfile deployments "${work}/deployments.json" \`, then a line of four
-spaces and `--slurpfile slices "${work}/endpointslices.json" -f "${jq_file}")" || arch_fail "the recordings are not readable JSON (jq said the above)"`
-(template A's single-line form is split like this, so the line stays under 140 columns).
-
 **`embeddings-follow-model`** (template B). Files: `ragsources embeddingmodels`; the `<STATIC engine>` line is
 `grep and awk over the operator source`; the live files in the `[ -f ]` test are `ragsources.json` then `embeddingmodels.json`.
 The `kubectl` lines, indented two spaces, the second ending in ` ;;`:
@@ -298,179 +285,10 @@ for t in TestTheSameWeightsOnAnotherAcceleratorStayWithinTheTolerance TestAnothe
 done
 ```
 
-### Static seam rules
-
-The four one-line rules of `adl/seams.adl` (`nats-is-the-bus`, `tools-only-through-mcp`, `seam-table-has-rule`, `dashboards-through-the-map`) are
-static and free-form, and a rule's prose alone leaves many choices open: which names a scan covers, which files a chart scan
-reads. Two runs would write two different functions. So, as for the two runtime rules above, the body is fixed. Lines 1 to 4 of each file are the usual header (shebang, `# Rule:`, `# ADL:` copied from the rule, the `# Generated from` line);
-everything after them is exactly the block below, byte for byte. The decisions the blocks carry, which you keep when a rule changes:
-
-- A violation is counted in the main shell: `arch_fail` runs in the loop that reads a here-string of findings, never inside a pipeline
-  that would lose the count. Each function also has an anchor of its own, checked in the main shell (a chart, the controller, the table),
-  and fails when the anchor is missing. A function never passes vacuously.
-- A dependency scan reads the manifests, the Gradle version catalog and settings, the Python setup files, and the lockfiles that list
-  transitive dependencies (`go.sum`, `package-lock.json`) with their checksums blanked. Transitive Gradle and Maven dependencies are not
-  covered, and the ADL says so.
-- The seam table is read from the docs, and the rule ids come from this repository's `adl/` (`${ARCH_DIR}`), because a fixture tree
-  holds no ADL. A `None` cell (in any letter case) needs a reason of at least four words; any other cell names at least one existing rule id in backticks.
-- The dashboards rule scans only the `dashboard` directory (a subshell `cd dashboard`, so the count stays in the main shell). It reads a chart library by its whole package name, so the dashboard's own `crew-chart.js` (a Helm chart helper) and its `cytoscape` dependency (the topology graph, not a time-series chart) are not libraries and must pass. It has no named exception: the dashboard draws no chart today. CrewForge and kmctl follow the same map and are checked in their own repositories, not by this function.
-- Comments never count (`arch_scan` drops them); tests, test data and the `architecture/` directory never count.
-- These bodies use the older helpers of `lib.sh`, `arch_scan`, `arch_dep_hits` (which fails the rule when the tree has no dependency
-  file), `arch_has_marker` and `arch_commit_messages`. A rule with cases reads through the readers of the catalog above.
-
-**`nats-is-the-bus`**. Lines 5 on of `fitness/nats-is-the-bus.sh`:
-
-```bash
-# Engine: grep over the dependency files, the production imports and the chart files (no depguard: one script covers Go, Java, Kotlin, Python, TypeScript and charts).
-set -uo pipefail
-# shellcheck source=lib/lib.sh
-source "$(dirname "${BASH_SOURCE[0]}")/lib/lib.sh"
-arch_init nats-is-the-bus "${1:-}"
-# Names of other brokers and cache clients, as they appear in a module path, an artifact id or an image name.
-other='kafka|rabbitmq|amqp|redis|valkey|mqtt|paho|pulsar|activemq|artemis|zeromq|jeromq|cloud\.google\.com/go/pubsub|google-cloud-pubsub|cloud\.pubsub|memcache|lettuce|jedis|ioredis|kafkajs|nsqio|service/(sqs|sns)|awssdk.*(sqs|sns)|\bpika\b|\bjms\b'
-while IFS= read -r hit; do
-  [ -n "${hit}" ] && arch_fail "a dependency file names a broker or cache other than NATS: ${hit}"
-done < <(arch_dep_hits "${other}")
-# An import, in any form: a static import or from line, a Go quoted path with or without an alias, a require( or a dynamic import(.
-imports="$(arch_scan "^[[:space:]]*(import|from)[[:space:]].*(${other})|^[[:space:]]*([a-z_.]+[[:space:]]+)?\"[^\"]*(${other})[^\"]*\"[[:space:]]*\$|(require|import)\\(.*(${other})" '' drop '*.go' '*.java' '*.kt' '*.py' '*.ts' '*.svelte' '*.js')"
-while IFS= read -r line; do
-  [ -n "${line}" ] && arch_fail "imports a broker or cache client other than NATS: ${line}"
-done <<<"${imports}"
-# Charts: every line of a chart's YAML (its Chart.yaml dependencies, alias and condition included, its templates and its values).
-charts="$(find . \( -name node_modules -o -name .git -o -path ./architecture \) -prune -o -type f -name Chart.yaml -print | sort)"
-if [ -z "${charts}" ]; then
-  arch_fail "no Chart.yaml found, so the charts cannot be checked"
-else
-  while IFS= read -r chart; do
-    dir="$(dirname "${chart}")"
-    while IFS= read -r hit; do
-      [ -n "${hit}" ] && arch_fail "a chart names a broker or cache other than NATS: ${hit}"
-    done < <(grep -rniE "${other}|rabbit|mosquitto|emqx|redpanda|zookeeper" "${dir}" --include='*.yaml' --include='*.tpl' --include='*.yml' | grep -vE '^[^:]+:[0-9]+:[[:space:]]*#' || true)
-  done <<<"${charts}"
-fi
-arch_done
-```
-
-**`tools-only-through-mcp`**. Lines 5 on of `fitness/tools-only-through-mcp.sh`:
-
-```bash
-# Engine: grep over the agent runtime and placement-core sources (an ArchUnit test would need a second build; the imports are one line each).
-set -uo pipefail
-# shellcheck source=lib/lib.sh
-source "$(dirname "${BASH_SOURCE[0]}")/lib/lib.sh"
-arch_init tools-only-through-mcp "${1:-}"
-agent="operator/internal/controller/agent_controller.go"
-mcp="agent-runtime/src/main/java/ai/kubemoot/agent/mcp/McpClientService.java"
-if [ ! -f "${agent}" ]; then
-  arch_fail "${agent} is missing, so nothing can be checked"
-elif ! grep -qE '"KUBEMOOT_GATEWAY_ENABLED", Value: valueTrue' "${agent}"; then
-  arch_fail "${agent} does not set KUBEMOOT_GATEWAY_ENABLED to true on the agent it builds: the agent would not reach its tools through the gateway"
-fi
-[ -f "${mcp}" ] || arch_fail "${mcp} is missing, so nothing can be checked"
-# Only the tool client and the retrieval client open an MCP connection.
-mcpok='^\./agent-runtime/src/main/java/ai/kubemoot/agent/(mcp/McpClientService|rag/RagClient)\.java:'
-for dir in agent-runtime placement-core; do
-  hits="$(arch_scan 'io\.modelcontextprotocol' "${mcpok}" drop '*.java' | grep "^\./${dir}/" || true)"
-  while IFS= read -r line; do
-    [ -n "${line}" ] && arch_fail "uses the MCP library outside McpClientService and RagClient: ${line}"
-  done <<<"${hits}"
-  # No tool that lives in the agent, and no process the agent starts: a tool is somebody else's MCP server.
-  hits="$(arch_scan 'langchain4j\.agent\.tool\.Tool;|@Tool\b|ProcessBuilder|Runtime\.getRuntime\(\)' '' drop '*.java' | grep "^\./${dir}/" || true)"
-  while IFS= read -r line; do
-    [ -n "${line}" ] && arch_fail "holds an in-process tool or starts a process: ${line}"
-  done <<<"${hits}"
-done
-arch_done
-```
-
-**`seam-table-has-rule`**. Lines 5 on of `fitness/seam-table-has-rule.sh`:
-
-```bash
-# Engine: awk over the docs table and grep over the ADL ids.
-set -uo pipefail
-# shellcheck source=lib/lib.sh
-source "$(dirname "${BASH_SOURCE[0]}")/lib/lib.sh"
-arch_init seam-table-has-rule "${1:-}"
-bt=$'\x60'
-doc=docs/concepts/the-table-and-the-harnesses.md
-# Rule ids come from this repository's ADL (the rules are not part of a fixture's tree).
-ids="$(grep -hoE '^(ASSERT|NEVER|WHEN) \[[a-z0-9-]+\]' "${ARCH_DIR}"/adl/*.adl | sed 's/.*\[\(.*\)\]/\1/')"
-if [ ! -f "${doc}" ]; then
-  arch_fail "${doc} is missing, so nothing can be checked"
-  arch_done
-fi
-# The table starts at the header row that begins "| Layer |" and ends at the first line that is not a row. One line per row:
-# the row's first cell, a tab, its last cell.
-rows="$(awk -F'|' '/^\| Layer \|/{t=1; next} t && /^\|[-| ]+\|$/{next} t && /^\|/{
-  last=$(NF-1); first=$2; gsub(/^ +| +$/, "", first); gsub(/^ +| +$/, "", last); print first "\t" last; next} t{exit}' "${doc}")"
-if [ -z "${rows}" ]; then
-  arch_fail "${doc} has no seam table (a table whose header starts with Layer), so nothing can be checked"
-  arch_done
-fi
-if ! grep -qE '^\| Layer \|.*\| Kept by \|$' "${doc}"; then
-  arch_fail "the seam table of ${doc} has no Kept by column"
-fi
-while IFS=$'\t' read -r layer kept; do
-  if [ -z "${kept}" ]; then
-    arch_fail "the ${layer} seam has an empty Kept by cell: name a rule, or say None and why"
-  elif [[ "${kept,,}" == none* ]]; then
-    reason="${kept:4}"; reason="${reason#[ :]}"
-    [ "$(wc -w <<<"${reason}")" -ge 4 ] || arch_fail "the ${layer} seam says None without a reason: after None (in any case) write at least four words saying why the seam has no rule, or name a rule: ${kept}"
-  else
-    named="$(grep -oE "${bt}[a-z0-9-]+${bt}" <<<"${kept}" | tr -d "${bt}")"
-    [ -n "${named}" ] || arch_fail "the ${layer} seam names no rule id in backticks: ${kept}"
-    for id in ${named}; do
-      grep -qx "${id}" <<<"${ids}" || arch_fail "the ${layer} seam names ${id}, which is not a rule in architecture/adl"
-    done
-  fi
-done <<<"${rows}"
-arch_done
-```
-
-**`dashboards-through-the-map`**. Lines 5 on of `fitness/dashboards-through-the-map.sh`:
-
-```bash
-# Engine: grep over the dashboard's dependency files and sources (no dependency-cruiser: the check is a name scan, and one script covers the manifests, the lockfile, the sources and the chart).
-set -uo pipefail
-# shellcheck source=lib/lib.sh
-source "$(dirname "${BASH_SOURCE[0]}")/lib/lib.sh"
-arch_init dashboards-through-the-map "${1:-}"
-q="[\"']"
-map=operator/chart/kubemoot-operator/dashboard-map/map.json
-# Anchors, checked in the main shell: the dashboard's manifest, and the published map with at least one entry.
-[ -f dashboard/package.json ] || arch_fail "dashboard/package.json is missing, so nothing can be checked"
-if [ ! -f "${map}" ]; then
-  arch_fail "${map} is missing: the dashboards are reached through the map, so the map must be published"
-elif ! jq -e '.version == 1 and (.entries | length) > 0' "${map}" >/dev/null 2>&1; then
-  arch_fail "${map} is not a version 1 map with at least one entry"
-fi
-# Chart libraries and their wrappers, as a package name (chart.js, echarts, recharts, d3 and its d3-* modules, uplot, apexcharts, plotly).
-# A name counts only whole: the dashboard's own crew-chart.js (a Helm chart helper) is not a library.
-names='chart\.js|chartjs-[a-z0-9-]+|svelte-chartjs|react-chartjs-2|echarts|echarts-for-react|svelte-echarts|recharts|d3|d3-[a-z0-9-]+|uplot|uplot-[a-z0-9-]+|apexcharts|svelte-apexcharts|react-apexcharts|plotly|plotly\.js[a-z0-9.-]*|react-plotly\.js'
-# A dependency file names one: the manifest and the lockfile (their checksums are blanked by arch_dep_hits).
-while IFS= read -r hit; do
-  [ -n "${hit}" ] && arch_fail "the dashboard depends on a chart library, and a UI draws no time-series chart of its own: ${hit}"
-done < <(arch_dep_hits "[\"/](${names})\"" | grep -E '^\./dashboard/' || true)
-# The sources import one: a static or side-effect import, a from line, a require( or a dynamic import(, or a script tag that loads one.
-imp="(from|import|require)[[:space:]]*\\(?[[:space:]]*${q}(${names})(${q}|/)"
-cdn="<script[^>]*(/|${q})(chart(\\.min)?\\.js|echarts(\\.min)?\\.js|uplot[a-z.]*\\.js|apexcharts(\\.min)?\\.js|plotly[a-z0-9.-]*\\.js|d3(\\.min|\\.v[0-9]+(\\.min)?)?\\.js)"
-skip='^\./(\.svelte-kit|build|dist|coverage)/'
-uses="$(cd dashboard 2>/dev/null && arch_scan "${imp}|${cdn}" "${skip}" drop '*.ts' '*.js' '*.mjs' '*.svelte' '*.html')"
-while IFS= read -r line; do
-  [ -n "${line}" ] && arch_fail "the dashboard source loads a chart library, and a UI draws no time-series chart of its own: ${line}"
-done <<<"${uses}"
-# This script scans dashboard/ only (its sources and its chart under dashboard/charts): a UI follows the map's paths and calls no dashboard product's API.
-calls="$(cd dashboard 2>/dev/null && arch_scan '/api/(dashboards|ds/query)' "${skip}" drop '*.ts' '*.js' '*.mjs' '*.svelte' '*.html' '*.yaml' '*.yml' '*.tpl')"
-while IFS= read -r line; do
-  [ -n "${line}" ] && arch_fail "the dashboard calls a dashboard product's API, and a UI only follows the map's paths: ${line}"
-done <<<"${calls}"
-arch_done
-```
-
 ### Static memory rule
 
-The rule `fitness-never-erases-crew-memory` of `adl/memory.adl` is static and free-form, so its body is fixed the same way as the seam rules
-above: lines 1 to 4 of the file are the usual header, and everything after them is exactly the block below, byte for byte. The decisions the block
+The rule `fitness-never-erases-crew-memory` of `adl/memory.adl` is static and free-form, so its body is fixed the same way as the other one-line rules
+of this section: lines 1 to 4 of the file are the usual header, and everything after them is exactly the block below, byte for byte. The decisions the block
 carries, which you keep when the rule changes:
 
 - Fitness code is the operator's `fitness_*.go` and `crewfitness*.go` controllers and the Go files of `fitness-runner`; tests and comments never count.
@@ -643,7 +461,7 @@ arch_done
 ### Placement service rule
 
 `placement-ready-without-leadership` (`adl/crews.adl`) is a static rule over a Java source file and a rendered chart, and its body is fixed
-for the same reason as the seam rules: its prose leaves open which classes count as a readiness check, and whether a chart with one replica
+for the same reason as the other one-line rules: its prose leaves open which classes count as a readiness check, and whether a chart with one replica
 must route by label (it need not; a lone replica is the leader). Lines 1 to 4 are the usual header (shebang, `# Rule:`, `# ADL:` copied from the rule, the `# Generated from` line);
 everything after them is exactly the block below, byte for byte. The decisions it carries, which you keep when the rule changes: the source half reads
 the body of every `@Readiness` class (from the annotation to the closing brace at four spaces) and fails on `isLeader` or `Leadership` in it; the chart half
