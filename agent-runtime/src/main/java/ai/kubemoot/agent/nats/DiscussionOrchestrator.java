@@ -261,6 +261,8 @@ public class DiscussionOrchestrator {
     private final AgentProperties properties;
     private final ChatService chatService;
     private final DiscussionMetrics metrics;
+    /** Claims that point to their sources, as the synthesis reads them; off unless the Crew turns them on. */
+    private volatile ClaimsReading claimsReading;
     private final LatencyTracker latencyTracker;
     /**
      * The server each agent's last timed call ran on, from its terminal signals. The
@@ -999,7 +1001,8 @@ public class DiscussionOrchestrator {
         String messageType = JsonFields.text(msg, FIELD_MESSAGE_TYPE);
         String content = JsonFields.text(msg, FIELD_CONTENT);
         String channel = JsonFields.text(msg, FIELD_CHANNEL, CHANNEL_GENERAL);
-        var messageRecord = new MessageRecord(agentName, messageType, content, channel, Instant.now());
+        var messageRecord = new MessageRecord(agentName, messageType, content, channel, Instant.now(), false,
+                claims().on() ? msg.path(FIELD_METADATA).path("evidence") : null);
         state.messages.add(messageRecord);
         observeForReceipt(state, agentName, messageType, msg, messageRecord.timestamp());
         if (DegradedNotices.MSG_NOTICE.equals(messageType)) {
@@ -4216,11 +4219,27 @@ public class DiscussionOrchestrator {
         return "[" + kind + " from " + agentName + "]";
     }
 
-    private String formatThread(ThreadState state) {
+    /** The reading of claims, built the first time it is needed; off unless the operator turned claims on for this crew. */
+    private ClaimsReading claims() {
+        ClaimsReading reading = claimsReading;
+        if (reading == null) {
+            reading = ClaimsReading.fromConfig(natsProvider, chatService, metrics);
+            claimsReading = reading;
+        }
+        return reading;
+    }
+
+    /** For tests: the reading of claims this coordinator uses. */
+    void useClaims(ClaimsReading reading) {
+        this.claimsReading = reading;
+    }
+
+    String formatThread(ThreadState state) {
         var sb = new StringBuilder();
         sb.append("Discussion thread ").append(state.threadId).append("\n");
         sb.append("Channel: ").append(state.primaryChannel != null ? state.primaryChannel : CHANNEL_GENERAL).append("\n\n");
 
+        var claimsOfThread = claims().of(state.threadId);
         for (var msg : state.messages) {
             if (msg.replaced()) {
                 sb.append("[EARLIER FINDING from ").append(msg.agentName)
@@ -4230,8 +4249,10 @@ public class DiscussionOrchestrator {
             String label = threadLabel(msg.messageType, msg.agentName);
 
             sb.append(label).append("\n");
-            if (!msg.content.isEmpty()) {
-                sb.append(msg.content).append("\n");
+            // Claims that point to their sources: the one reading point of the synthesis (off: the text as sent).
+            String shown = claimsOfThread.read(msg.agentName, msg.content, msg.evidence);
+            if (!shown.isEmpty()) {
+                sb.append(shown).append("\n");
             }
             sb.append("\n");
         }
@@ -5593,14 +5614,14 @@ public class DiscussionOrchestrator {
      * One message of the thread as the coordinator holds it. {@code replaced} marks an agent's
      * finding that a later recheck replaced: the synthesis is told it was replaced, not its text.
      */
-    private record MessageRecord(String agentName, String messageType, String content,
-                                  String channel, Instant timestamp, boolean replaced) {
+    record MessageRecord(String agentName, String messageType, String content,
+                                  String channel, Instant timestamp, boolean replaced, JsonNode evidence) {
         MessageRecord(String agentName, String messageType, String content, String channel, Instant timestamp) {
-            this(agentName, messageType, content, channel, timestamp, false);
+            this(agentName, messageType, content, channel, timestamp, false, null);
         }
 
         MessageRecord asReplaced() {
-            return new MessageRecord(agentName, messageType, content, channel, timestamp, true);
+            return new MessageRecord(agentName, messageType, content, channel, timestamp, true, evidence);
         }
     }
 

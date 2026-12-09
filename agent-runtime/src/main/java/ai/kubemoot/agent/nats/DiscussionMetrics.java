@@ -294,6 +294,17 @@ public class DiscussionMetrics {
         registry.counter("kubemoot_coordinator_resumes_total", "action", action).increment();
     }
 
+    /**
+     * Claims read for review or synthesis, by {@code result}: {@code supported}, {@code unsupported}
+     * or {@code malformed} (an entry or block that could not be read). Series exist only on a crew
+     * that turned claims on.
+     */
+    public void claimsRead(String result, int count) {
+        if (count > 0) {
+            registry.counter("kubemoot_discussion_claims_total", TAG_RESULT, result).increment(count);
+        }
+    }
+
     /** A closed thread's log was checked; {@code result} is {@code match}, {@code mismatch} or {@code unlogged}. */
     public void logChecked(String result) {
         registry.counter(METRIC_LOG_CHECKS, TAG_RESULT, result).increment();

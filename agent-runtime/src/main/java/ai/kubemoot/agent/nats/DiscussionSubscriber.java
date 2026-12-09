@@ -138,6 +138,8 @@ public class DiscussionSubscriber {
 
     private final NatsConnectionProvider natsProvider;
     private final ChatService chatService;
+    /** Claims that point to their sources, as a review reads them; off unless the Crew turns them on. */
+    private volatile ClaimsReading claimsReading;
     private final DiscussionRateLimiter rateLimiter;
     private final DiscussionMetrics metrics;
     private final AgentProperties properties;
@@ -535,7 +537,8 @@ public class DiscussionSubscriber {
         int ratifyRound = msg.path(FIELD_METADATA).path(RatifyText.FIELD_RATIFIES).asInt(0);
         if (ratifyRound == 0) {
             // Replies to a draft are verdicts, not findings: they stay out of the thread the agents reason over.
-            trackThreadState(threadId, agentName, messageType, ownAdvisory(msg, messageType, content));
+            trackThreadState(threadId, agentName, messageType, ownAdvisory(msg, messageType, content),
+                    claims().on() ? msg.path(FIELD_METADATA).path("evidence") : null);
         }
         extractMetadata(data, messageType, threadId);
 
@@ -635,7 +638,8 @@ public class DiscussionSubscriber {
         return own.isTextual() ? own.asText() : msg.path(FIELD_METADATA).path(MemberTasks.SHARED_BRIEF).asText("");
     }
 
-    private void trackThreadState(String threadId, String agentName, String messageType, String content) {
+    private void trackThreadState(String threadId, String agentName, String messageType, String content,
+                                  JsonNode evidence) {
         // A person's stop ends the turn for the agents too: work in flight drops its result and a
         // wait for an accelerator ends, without waiting for the coordinator's close.
         if ("synthesis".equals(messageType) || "thread_close".equals(messageType)
@@ -648,7 +652,7 @@ public class DiscussionSubscriber {
             closedThreads.remove(threadId);
         }
         var messages = threadContext.computeIfAbsent(threadId, k -> new CopyOnWriteArrayList<>());
-        messages.add(new ThreadMessage(agentName, messageType, content, Instant.now()));
+        messages.add(new ThreadMessage(agentName, messageType, content, Instant.now(), evidence));
     }
 
     /**
@@ -1696,6 +1700,21 @@ public class DiscussionSubscriber {
         return AUTHORED_THREAD_LABELS.getOrDefault(messageType, messageType) + " (" + agentName + ")";
     }
 
+    /** The reading of claims, built the first time it is needed; off unless the operator turned claims on for this crew. */
+    private ClaimsReading claims() {
+        ClaimsReading reading = claimsReading;
+        if (reading == null) {
+            reading = ClaimsReading.fromConfig(natsProvider, chatService, metrics);
+            claimsReading = reading;
+        }
+        return reading;
+    }
+
+    /** For tests: the reading of claims this agent uses. */
+    void useClaims(ClaimsReading reading) {
+        this.claimsReading = reading;
+    }
+
     private String formatThread(List<ThreadMessage> messages, String threadId) {
         var sb = new StringBuilder();
         sb.append("You are participating in a team discussion (thread ").append(threadId).append(").\n\n");
@@ -1708,15 +1727,19 @@ public class DiscussionSubscriber {
 
         sb.append("--- Thread conversation ---\n\n");
 
+        // Claims that point to their sources: the one reading point of a review (off: the text as sent).
+        var claimsOfThread = claims().of(threadId);
         for (var msg : messages) {
             String label = threadLabel(msg.messageType, msg.agentName);
 
             sb.append("[").append(label).append("]\n");
-            if (!msg.content.isEmpty()) {
-                sb.append(msg.content).append("\n");
+            String shown = claimsOfThread.read(msg.agentName, msg.content, msg.evidence);
+            if (!shown.isEmpty()) {
+                sb.append(shown).append("\n");
             }
             sb.append("\n");
         }
+        sb.append(claims().promptNote());
 
         return sb.toString();
     }
@@ -1973,5 +1996,6 @@ public class DiscussionSubscriber {
         return runMullingInference(conversation, threadId, ai.kubemoot.agent.modelserver.CapacityWait.NONE);
     }
 
-    private record ThreadMessage(String agentName, String messageType, String content, Instant timestamp) {}
+    private record ThreadMessage(String agentName, String messageType, String content, Instant timestamp,
+                                 JsonNode evidence) {}
 }
