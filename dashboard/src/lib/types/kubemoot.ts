@@ -743,6 +743,39 @@ export interface CrewStatus {
 	conditions?: Condition[];
 	/** The crew's last retention cleanup. */
 	retention?: CrewRetentionStatus;
+	/** The crew's agents with what the operator observed of each; an agent that reported nothing has no context. */
+	agents?: CrewAgentStatus[];
+	/** The summed context sizes of the agents that reported; absent while none has. */
+	context?: CrewContextStatus;
+}
+
+/** One agent of the crew in the Crew status. */
+export interface CrewAgentStatus {
+	name: string;
+	context?: AgentContextStatus;
+}
+
+/** What an agent's context costs, as the agent measured it. Tokens are the model server's own count. */
+export interface AgentContextStatus {
+	promptChars: number;
+	toolChars: number;
+	tools: number;
+	models?: ModelContextStatus[];
+}
+
+/** The prompt tokens one model's server counted for an agent. */
+export interface ModelContextStatus {
+	name: string;
+	lastPromptTokens: number;
+	avgPromptTokens: number;
+	samples: number;
+}
+
+/** The crew's context size: sums over the agents that reported. */
+export interface CrewContextStatus {
+	promptChars: number;
+	toolChars: number;
+	reportingAgents: number;
 }
 
 export interface CrewRetentionStatus {

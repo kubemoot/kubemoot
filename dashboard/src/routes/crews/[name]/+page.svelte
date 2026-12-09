@@ -1,6 +1,9 @@
 <script lang="ts">
 	import { ResourceView, PageTitle } from '#lib/components/common/index.js';
 	import CrewActions from '#lib/components/crews/CrewActions.svelte';
+	import AgentContextCell from '#lib/components/crews/AgentContextCell.svelte';
+	import CrewContextTotals from '#lib/components/crews/CrewContextTotals.svelte';
+	import { contextOfAgent } from '#lib/context-figures.js';
 	import { goto } from '$app/navigation';
 	import { errorOnFailure, loadingOnStart } from '#lib/client/refresh-state.js';
 	import { resolve } from '$app/paths';
@@ -217,7 +220,7 @@
 		</div>
 
 		<div class="detail-section full">
-			<h2>Agents <span class="muted">({agents.length})</span></h2>
+			<h2>Agents <span class="muted">({agents.length})</span> <CrewContextTotals context={crew.status?.context} agentCount={crew.status?.agentCount} /></h2>
 			{#if agentsLoading}
 				<p class="muted small">Loading agents...</p>
 			{:else if agents.length === 0}
@@ -225,7 +228,7 @@
 			{:else}
 				<table class="agents-table">
 					<thead>
-						<tr><th>Name</th><th>Role</th><th>Type</th><th>Phase</th><th>Ready</th><th>Endpoint</th></tr>
+						<tr><th>Name</th><th>Role</th><th>Type</th><th>Phase</th><th>Ready</th><th>Endpoint</th><th>Context</th></tr>
 					</thead>
 					<tbody>
 						{#each agents as a (a.metadata.namespace + '/' + a.metadata.name)}
@@ -240,6 +243,7 @@
 									{yesNo(a.status?.ready)}
 								</td>
 								<td class="mono small">{a.status?.endpoint ?? '-'}</td>
+								<td class="context"><AgentContextCell context={contextOfAgent(crew.status?.agents, a.metadata.name)} /></td>
 							</tr>
 						{/each}
 					</tbody>
@@ -311,6 +315,7 @@
 	.agents-table td.mono, .agents-table td .mono {
 		font-family: var(--font-mono); font-size: 0.78rem;
 	}
+	.agents-table td.context { font-size: 0.75rem; }
 	.agents-table a {
 		color: var(--color-primary); text-decoration: none;
 	}
