@@ -3,7 +3,7 @@
 # quickstart cluster, wait for it by state, ask it about its own namespace, and check the
 # answer against the cluster.
 #
-# Run it after quickstart.sh, on the same cluster (it needs the operator and the catalog
+# Run it after `kmctl install`, on the same cluster (it needs the operator and the catalog
 # model the quickstart installs; the scaffold ships no Models). quickstart.yaml runs it
 # against a release candidate, with a kmctl candidate built by kmctl-ref.sh.
 #
@@ -113,7 +113,7 @@ main() {
   # This is a local, single-user try-out, so the Moot accepts anonymous callers, as the quickstart's
   # does. The Moot is cluster scoped, named for the namespace it makes (pattern *), and the kmctl this
   # test runs must address the Moot's door.
-  sed "s/^  name: hello\$/  name: $NS/" "$(dirname "${BASH_SOURCE[0]}")/crew/moot.yaml" | kubectl apply -f -
+  sed "s/^  name: hello\$/  name: $NS/" "$(dirname "${BASH_SOURCE[0]}")/../../quickstart/crew/moot.yaml" | kubectl apply -f -
   local deadline=$(( $(date +%s) + READY_TIMEOUT ))
   until [ "$(kubectl get moot "$NS" -o jsonpath='{.status.namespace}' 2>/dev/null)" = "$NS" ]; do
     if [ "$(date +%s)" -gt "$deadline" ]; then
