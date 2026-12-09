@@ -1,0 +1,20 @@
+# The sources a fitness function reads its evidence from. Each is read by one hand-written function of
+# fitness/lib/sources.sh, arch_read_<name> with its hyphens as underscores, which prints lines or objects and
+# never a verdict. A rule's case lines say what they look at in these words.
+# Never read, by any source: node_modules, .git, the architecture directory at the root of the tree, and build
+# output (.svelte-kit, build, dist, target, .gradle, vendor).
+DEFINE SOURCE dependency-files AS the dependency files of every component: go.mod and go.sum, the Gradle build and settings
+    files and version catalog, pom.xml, package.json and package-lock.json, and the Python requirements files, Pipfile,
+    setup.py and pyproject.toml. Two lockfiles list transitive dependencies, go.sum and package-lock.json; transitive
+    Gradle and Maven dependencies are not read. A checksum or integrity hash is blanked, and comment lines are dropped
+DEFINE SOURCE production-code AS the program sources of every component (Go, Java, Kotlin, Python, TypeScript, JavaScript
+    and Svelte files) that are not tests: no test file, nothing under a test, tests, testdata or __tests__ directory.
+    Comment lines are dropped; a comment at the end of a line of code stays. Build scripts are dependency files, not code
+DEFINE SOURCE production-config AS the configuration files of every component (properties and YAML) that are not tests,
+    comment lines dropped
+DEFINE SOURCE chart-files AS every YAML and template file of every Helm chart (a directory holding Chart.yaml, with its
+    templates, values and subcharts), comment lines dropped
+DEFINE SOURCE rendered-chart AS a chart rendered by helm template, its dependencies built first, or the recorded render
+    rendered.yaml at the root of the tree when there is one
+DEFINE SOURCE cluster AS a list of objects the cluster holds (kubectl get, as JSON) after a deploy reconciles, or its
+    recording, the file name.json in a recording directory, on a pull request

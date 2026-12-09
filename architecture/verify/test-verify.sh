@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Tests of the checks themselves: the ADL linter, the traceability check and the two pull request
+# Tests of the checks themselves: the ADL reader and linter, the traceability check, the right-reason fixture runner,
+# the agreement check, the evidence readers of fitness/lib and the two pull request
 # gates must reject what they are meant to reject and accept a recorded decision.
 # Usage: verify/test-verify.sh    exit 0 = every case behaved
 set -uo pipefail
@@ -324,6 +325,194 @@ expect "arch_dep_hits fails a tree with no dependency file" pass nothing_to_chec
 
 # --- a clean tree passes: the dashboard rule must not take a Helm chart helper or the topology graph for a chart library ---
 expect "dashboards-through-the-map passes a clean dashboard (crew-chart.js, cytoscape)" pass bash "${arch}/fitness/dashboards-through-the-map.sh" "${arch}/healthy/dashboards-through-the-map"
+
+
+# --- the ADL reader: a statement continues on indented lines, a WHEN case names its id after THEN ---
+mkdir -p "${work}/awk"
+printf '%s\n' 'NEVER [r] a rule' '    on two lines' '# a reason' 'WHEN a state THEN [r/c] an action' '    stray' >"${work}/awk/t.adl"
+printf '%s\n' '    an orphan' >"${work}/awk/u.adl"
+statements() { awk -f "${arch}/fitness/lib/adl.awk" "${work}/awk/t.adl" "${work}/awk/u.adl"; }
+joins_lines() { statements | awk -F'\t' '$2 == 1' | grep -qP '\tNEVER\tr\tNEVER \[r\] a rule on two lines$'; }
+expect "the ADL reader joins an indented line to its statement" pass joins_lines
+when_ref() { statements | awk -F'\t' '$2 == 4 { print $4 }' | grep -qx 'r/c'; }
+expect "the ADL reader reads the case of WHEN <state> THEN [id/case]" pass when_ref
+reason_ends() { statements | awk -F'\t' '$2 == 4' | grep -q 'an action stray$'; }
+expect "the ADL reader joins a continuation after a WHEN case" pass reason_ends
+orphan() { statements | awk -F'\t' '$3 == "ORPHAN"' | grep -q 'an orphan'; }
+expect "the ADL reader reports an indented line that continues nothing" pass orphan
+
+# --- a rule with cases, in a small architecture directory of its own ---
+mini="${work}/mini"
+mkmini() {
+  rm -rf "${mini}"
+  mkdir -p "${mini}/adl" "${mini}/fitness/lib" "${mini}/verify" "${mini}/healthy/demo/base" "${mini}/fixtures/demo"
+  cp "${arch}"/fitness/lib/lib.sh "${arch}"/fitness/lib/sources.sh "${arch}"/fitness/lib/adl.awk "${mini}/fitness/lib/"
+  cp "${arch}"/verify/*.sh "${mini}/verify/"
+  printf '%s\n' 'DEFINE COMPONENT demo' 'DESCRIPTION a rule with cases' '# why the rule exists' \
+    'DEFINE PLACE the scripts AS scripts .github/workflows' \
+    'NEVER [demo] the code says' '    a forbidden word' \
+    'NEVER [demo/forbidden-word] production code says forbidden, as a word,' '    on any line' \
+    'ASSERT [demo/longer-word] the word inside a longer word, such as unforbiddenly, is allowed' >"${mini}/adl/t.adl"
+  cat >"${mini}/fitness/demo.sh" <<'FN'
+#!/usr/bin/env bash
+# Rule: demo
+# ADL: NEVER [demo] the code says a forbidden word
+set -uo pipefail
+# shellcheck source=lib/lib.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/lib.sh"
+arch_init demo "${1:-}"
+# longer-word: a word that holds forbidden is not the word.
+while IFS= read -r hit; do
+  [ -n "${hit}" ] && arch_fail forbidden-word "says forbidden: ${hit}"
+done < <(arch_read_production_code '(^|[^a-z])forbidden([^a-z]|$)')
+arch_done
+FN
+  printf 'package a\n' >"${mini}/healthy/demo/base/a.go"
+  cp -r "${mini}/healthy/demo/base" "${mini}/healthy/demo/longer-word.inside"
+  printf 'package a\n\nvar s = "unforbiddenly"\n' >"${mini}/healthy/demo/longer-word.inside/b.go"
+  cp -r "${mini}/healthy/demo/base" "${mini}/fixtures/demo/forbidden-word"
+  printf 'package a\n\nvar s = "forbidden"\n' >"${mini}/fixtures/demo/forbidden-word/b.go"
+}
+mini_lint() { bash "${mini}/verify/lint-adl.sh" "${mini}/adl" "${repo}" "${mini}"; }
+mini_trace() { bash "${mini}/verify/traceability.sh" "${mini}"; }
+mini_fixtures() { bash "${mini}/verify/run-fixtures.sh" "${mini}"; }
+mkmini
+expect "lint accepts a rule with cases, DEFINE ... AS, reasons and indented lines" pass mini_lint
+expect "traceability accepts a rule with cases" pass mini_trace
+expect "fixtures accept a function that fails each tree for its own case and passes the healthy trees" pass mini_fixtures
+mini_headline() { (cd "${mini}" && bash -c 'source fitness/lib/lib.sh; arch_init demo .; echo "${ADL_LINE}|${ARCH_CASES}"') | grep -qx 'NEVER \[demo\] the code says a forbidden word|forbidden-word longer-word'; }
+expect "arch_init loads the joined headline and the case ids" pass mini_headline
+# A function that fails exits 1, so its output is captured before it is matched (pipefail would fail the pipe).
+case_tag() {
+  local o
+  o="$(bash "${mini}/fitness/demo.sh" "${mini}/fixtures/demo/forbidden-word" 2>&1)"
+  grep -q '^FAIL \[demo/forbidden-word\] says forbidden' <<<"${o}"
+}
+expect "arch_fail names the case when its first word is a case id" pass case_tag
+rule_tag() {
+  local o
+  o="$( (cd "${mini}" && bash -c 'source fitness/lib/lib.sh; arch_init demo .; arch_fail some message; arch_done') 2>&1)"
+  grep -q '^FAIL \[demo\] some message' <<<"${o}"
+}
+expect "arch_fail names the rule when its first word is not a case id" pass rule_tag
+subshell_fn() { (cd "${mini}" && bash -c 'source fitness/lib/lib.sh; arch_init demo .; x="$(arch_fail forbidden-word in a subshell)"; : "${x}"; while read -r _; do :; done < <(arch_fail forbidden-word in a process substitution); arch_done'); }
+expect "a failure reported in a subshell still fails the function" fail subshell_fn
+no_leftover() {
+  mkdir -p "${work}/tmpdir"
+  (cd "${mini}" && TMPDIR="${work}/tmpdir" bash -c 'source fitness/lib/lib.sh; arch_init demo .; arch_fail forbidden-word x; exit 3') 2>/dev/null
+  [ -z "$(ls -A "${work}/tmpdir")" ]
+}
+expect "arch_init leaves no file behind when a function exits without arch_done" pass no_leftover
+bad_pattern() {
+  local o
+  o="$( (cd "${mini}/fixtures/demo/forbidden-word" && bash -c 'source "$1/fitness/lib/lib.sh"; arch_read_production_code "(unclosed"' _ "${mini}") 2>&1)"
+  grep -qi 'parenthes\|unmatched' <<<"${o}"
+}
+expect "a reader reports a pattern grep cannot read instead of taking it for no match" pass bad_pattern
+subshell_count() {
+  local o
+  o="$(subshell_fn 2>&1)"
+  grep -q '2 violation(s)' <<<"${o}"
+}
+expect "both failures reported in subshells are counted" pass subshell_count
+
+mkmini; sed -i 's/arch_fail forbidden-word /arch_fail /' "${mini}/fitness/demo.sh"
+expect "fixtures reject a function that fails without naming the case" fail mini_fixtures
+mkmini; sed -i 's/^arch_done$/arch_fail longer-word "always"\narch_done/' "${mini}/fitness/demo.sh"
+expect "fixtures reject a function that fails a second case on a tree" fail mini_fixtures
+mkmini; sed -i -E "s/'[^']*forbidden[^']*'/forbidden/" "${mini}/fitness/demo.sh"
+expect "fixtures reject a function that fails an allowed tree" fail mini_fixtures
+mkmini; sed -i '/^# longer-word/d' "${mini}/fitness/demo.sh"
+expect "traceability rejects a function that never names a case" fail mini_trace
+mkmini; cp -r "${mini}/fixtures/demo/forbidden-word" "${mini}/fixtures/demo/no-such-case"
+expect "traceability rejects a tree named for no case" fail mini_trace
+mkmini; cp -r "${mini}/fixtures/demo/forbidden-word" "${mini}/healthy/demo/forbidden-word.x"
+expect "traceability rejects a healthy tree that shows a NEVER case" fail mini_trace
+mkmini; printf 'package a\n' >"${mini}/fixtures/demo/forbidden-word/c.go"
+expect "traceability rejects a tree that is not the base plus one change" fail mini_trace
+mkmini; rm -r "${mini}/healthy/demo/longer-word.inside"
+expect "lint rejects an ASSERT case with no tree that passes" fail mini_lint
+mkmini; rm -r "${mini}/fixtures/demo/forbidden-word"
+expect "lint rejects a NEVER case with no tree that fails" fail mini_lint
+mkmini; rm -r "${mini}/healthy/demo/base"
+expect "lint rejects a rule with cases and no healthy base" fail mini_lint
+mkmini; printf '%s\n' 'NEVER [demo/pattern] a line matches foo|bar' >>"${mini}/adl/t.adl"; mkdir -p "${mini}/fixtures/demo/pattern"
+expect "lint rejects a regular-expression character in a case line" fail mini_lint
+mkmini; printf '%s\n' 'WHEN nothing is read THEN [demo/nothing-read] the rule fails' >>"${mini}/adl/t.adl"; mkdir -p "${mini}/fixtures/demo/nothing-read"
+expect "lint accepts a WHEN case named after THEN" pass mini_lint
+mkmini; printf '%s\n' 'WHEN [demo/no-then] nothing is read' >>"${mini}/adl/t.adl"; mkdir -p "${mini}/fixtures/demo/no-then"
+expect "lint rejects a WHEN case without THEN" fail mini_lint
+mkmini; printf '%s\n' 'NEVER [demo/forbidden-word] the same case again' >>"${mini}/adl/t.adl"
+expect "lint rejects a case id used twice" fail mini_lint
+mkmini; printf '%s\n' 'NEVER [other/x] a case of a rule that is not here' >>"${mini}/adl/t.adl"
+expect "lint rejects a case that does not follow its rule's headline" fail mini_lint
+mkmini; printf '%s\n' '' '    an indented line after a blank line' >>"${mini}/adl/t.adl"
+expect "lint rejects an indented line that continues nothing" fail mini_lint
+mkmini; sed -i 's#AS scripts .github/workflows#AS scripts no/such/path#' "${mini}/adl/t.adl"
+expect "lint rejects a DEFINE ... AS that names a path that does not exist" fail mini_lint
+mkmini; sed -i 's#^DEFINE PLACE the scripts AS.*#DEFINE PLACE the scripts#' "${mini}/adl/t.adl"
+expect "lint rejects a DEFINE without AS" fail mini_lint
+mkmini; printf '%s\n' 'DEFINE SOURCE production-code AS the program sources' >"${mini}/adl/s.adl"
+expect "lint accepts a DEFINE SOURCE that has its reader" pass mini_lint
+mkmini; printf '%s\n' 'DEFINE SOURCE crystal-ball AS what will be' >"${mini}/adl/s.adl"
+expect "lint rejects a DEFINE SOURCE with no reader in fitness/lib" fail mini_lint
+mkmini; printf '%s\n' 'DEFINE COMPONENT nothing' 'DESCRIPTION no scope' 'DEFINE PLACE x AS scripts' 'DEFINE COMPONENT t2' 'DESCRIPTION d' 'DEFINE PLACE y AS scripts' 'ASSERT [t2r] r' >"${mini}/adl/z.adl"
+expect "lint still rejects a component with no rule" fail mini_lint
+real_sources() { bash "${arch}/verify/lint-adl.sh" | grep -q ' 6 sources '; }
+expect "every source of adl/sources.adl has its reader" pass real_sources
+
+# --- the agreement check: two functions agree on the rule's trees, and a different one does not ---
+mkmini
+agree_same() { cp "${mini}/fitness/demo.sh" "${work}/demo-b.sh"; ARCH_AGREE_REFS=none bash "${mini}/verify/agree.sh" demo "${mini}/fitness/demo.sh" "${work}/demo-b.sh"; }
+expect "agree accepts two functions with the same verdict on every tree" pass agree_same
+agree_differs() { sed -E "s/'[^']*forbidden[^']*'/forbidden/" "${mini}/fitness/demo.sh" >"${work}/demo-c.sh"; ARCH_AGREE_REFS=none bash "${mini}/verify/agree.sh" demo "${mini}/fitness/demo.sh" "${work}/demo-c.sh"; }
+expect "agree rejects two functions that differ on a tree" fail agree_differs
+
+# --- the evidence readers of fitness/lib/sources.sh: lines, never a verdict ---
+src="${work}/src"
+rm -rf "${src}"
+mkdir -p "${src}/svc/src/test/java" "${src}/svc/src/main/java" "${src}/ollama" "${src}/web/node_modules/x" "${src}/web/build" \
+  "${src}/chart/templates" "${src}/rec"
+printf 'package a\n// openai in a comment\nvar x = "openai"\n' >"${src}/svc/main.go"
+printf 'package a\nvar y = "openai"\n' >"${src}/svc/main_test.go"
+printf 'class T { String s = "openai"; }\n' >"${src}/svc/src/test/java/T.java"
+printf 'class ATest { String s = "openai"; }\n' >"${src}/svc/src/main/java/ATest.java"
+printf 'import x from "openai";\n' >"${src}/web/node_modules/x/i.js"
+printf 'import x from "openai";\n' >"${src}/web/build/out.js"
+printf 'import x from "openai";\n' >"${src}/web/app.spec.ts"
+printf 'module example.test/m\n' >"${src}/ollama/go.mod"
+printf 'url=https://api.example.test\n# url=https://commented.example.test\n' >"${src}/svc/application.properties"
+printf 'apiVersion: v2\nname: c\nversion: 0.0.0\n' >"${src}/chart/Chart.yaml"
+printf 'image: nats\n# image: commented\n' >"${src}/chart/templates/d.yaml"
+printf '{"items":[]}\n' >"${src}/rec/moots.json"
+printf 'not json\n' >"${src}/rec/bad.json"
+reader() { (cd "${src}" && bash -c 'source "$1/fitness/lib/lib.sh"; ARCH_START_DIR="$2"; shift 2; "$@"' _ "${arch}" "${src}" "$@"); }
+code_lines() { [ "$(reader arch_read_production_code openai)" = './svc/main.go:3:var x = "openai"' ]; }
+expect "production-code reads code and drops tests, comments, node_modules and build output" pass code_lines
+code_case() { reader arch_read_production_code OPENAI | grep -q 'main.go:3:'; }
+expect "production-code matches without regard to letter case" pass code_case
+code_none() { (cd "${work}/awk" && bash -c 'source "$1/fitness/lib/lib.sh"; arch_read_production_code x' _ "${arch}"); }
+expect "production-code exits 1 on a tree with no code" fail code_none
+dep_text_only() { [ -z "$(reader arch_read_dependency_files ollama)" ] && reader arch_read_dependency_files example | grep -q '^./ollama/go.mod:1:'; }
+expect "dependency-files matches the text of a line, never its path" pass dep_text_only
+config_lines() { [ "$(reader arch_read_production_config example)" = './svc/application.properties:1:url=https://api.example.test' ]; }
+expect "production-config reads properties and drops comment lines" pass config_lines
+chart_lines() { [ "$(reader arch_read_chart_files 'image')" = './chart/templates/d.yaml:1:image: nats' ]; }
+expect "chart-files reads a chart's templates and drops comment lines" pass chart_lines
+chart_none() { (cd "${src}/svc" && bash -c 'source "$1/fitness/lib/lib.sh"; arch_read_chart_files' _ "${arch}"); }
+expect "chart-files exits 1 on a tree with no chart" fail chart_none
+printf 'kind: Service\n' >"${src}/rendered.yaml"
+rendered() { reader arch_read_rendered_chart chart | grep -qx 'kind: Service'; }
+expect "rendered-chart reads the recorded render at the root" pass rendered
+rm "${src}/rendered.yaml"
+rendered_none() { reader arch_read_rendered_chart no-chart; }
+expect "rendered-chart exits 1 with no render and no chart" fail rendered_none
+recording() { reader arch_read_cluster rec moots | jq -e '.items == []' >/dev/null; }
+expect "cluster reads a recording relative to where the function started" pass recording
+recording_missing() { reader arch_read_cluster rec deployments; }
+expect "cluster exits 1 on a missing recording" fail recording_missing
+recording_bad() { reader arch_read_cluster rec bad; }
+expect "cluster exits 1 on a recording that is not JSON" fail recording_bad
 
 if [ "${failures}" -gt 0 ]; then echo "test-verify: ${failures} of ${n} cases failed" >&2; exit 1; fi
 echo "test-verify: all ${n} cases behaved"
