@@ -28,6 +28,11 @@ const (
 
 // clusterAuth accepts the Kubernetes tokens of alice and bob.
 func clusterAuth(allowAnonymous bool) *identity.Authenticator {
+	return identity.NewAuthenticator(identity.Hasher{}, allowAnonymous, clusterAuthVerifier())
+}
+
+// clusterAuthVerifier checks the two Kubernetes tokens the tests use.
+func clusterAuthVerifier() identity.Verifier {
 	users := map[string]string{tokenAlice: "alice", tokenBob: "bob"}
 	c := fake.NewSimpleClientset()
 	c.PrependReactor("create", "tokenreviews", func(a k8stesting.Action) (bool, runtime.Object, error) {
@@ -36,8 +41,7 @@ func clusterAuth(allowAnonymous bool) *identity.Authenticator {
 		return true, &authenticationv1.TokenReview{Status: authenticationv1.TokenReviewStatus{
 			Authenticated: ok, User: authenticationv1.UserInfo{Username: u}}}, nil
 	})
-	return identity.NewAuthenticator(identity.Hasher{}, allowAnonymous,
-		identity.TokenReviewVerifier{Reviewer: identity.Reviewer{Client: c}})
+	return identity.TokenReviewVerifier{Reviewer: identity.Reviewer{Client: c}}
 }
 
 func status(t *testing.T, url, authorization string) int {

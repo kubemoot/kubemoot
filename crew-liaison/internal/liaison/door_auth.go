@@ -41,6 +41,8 @@ type asserter struct {
 	signer *identity.HopSigner
 	user   string
 	groups []string
+	// door is true for a person the door's own sign-in signed in: only that person has accounts.
+	door bool
 }
 
 // withAsserter carries who the door signed in, so the call to a crew's gateway can assert
@@ -49,7 +51,21 @@ func withAsserter(ctx context.Context, signer *identity.HopSigner, id *identity.
 	if signer == nil {
 		return ctx
 	}
-	return context.WithValue(ctx, asserterKey{}, asserter{signer: signer, user: id.Subject, groups: id.Groups})
+	return context.WithValue(ctx, asserterKey{}, asserter{signer: signer, user: id.Subject, groups: id.Groups, door: true})
+}
+
+// withVerifiedAsserter carries a person some other verifier of the liaison vouched for (a
+// service that accepted their own token), so the call to a crew's gateway asserts them too.
+// The asserted name is the verifier's name and the subject, so two services' people never
+// collide and the crew's principal says which service vouched. A Kubernetes caller keeps
+// presenting their own token, an anonymous caller (no identity) is never asserted, and without
+// a hop key the context is unchanged.
+func withVerifiedAsserter(ctx context.Context, signer *identity.HopSigner, id *identity.Identity) context.Context {
+	if signer == nil || id == nil || id.Issuer == identity.IssuerKubernetes || id.Subject == "" {
+		return ctx
+	}
+	user := id.Issuer + ":" + id.Subject
+	return context.WithValue(ctx, asserterKey{}, asserter{signer: signer, user: user, groups: id.Groups})
 }
 
 // credentialFor is the bearer token to present to the gateway of one crew for ctx: a fresh
@@ -80,7 +96,7 @@ func hopCredential(ctx context.Context, audience, what string) (string, error) {
 // door did not sign in (a service token, a Kubernetes token): only a door person has accounts.
 func doorUserOf(ctx context.Context) (string, bool) {
 	a, ok := ctx.Value(asserterKey{}).(asserter)
-	if !ok || a.user == "" {
+	if !ok || a.user == "" || !a.door {
 		return "", false
 	}
 	return a.user, true

@@ -80,9 +80,9 @@ func main() {
 		os.Exit(1)
 	}
 
-	front, err := signInFront(log, state, acct)
+	front, hop, err := signInAndHop(log, state, acct)
 	if err != nil {
-		log.Error(err, "sign-in front")
+		log.Error(err, "sign-in front or hop keys")
 		os.Exit(1)
 	}
 
@@ -90,7 +90,7 @@ func main() {
 
 	srv := &http.Server{
 		Addr:              ":" + port,
-		Handler:           liaison.NewHandlerWithFront(svc, token, auth, front),
+		Handler:           liaison.NewHandlerWithHop(svc, token, auth, front, hop),
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       120 * time.Second,
 	}
@@ -244,6 +244,26 @@ func signInFront(log logr.Logger, state *tokenstore.Opener, acct *accounts.Servi
 	return &liaison.SignInFront{
 		Handler: front.Handler(), ResourceMetadataURL: signin.ResourceMetadataURL(cfg.PublicURL),
 	}, nil
+}
+
+// signInAndHop is the sign-in front and the signer of the assertion of who is asking.
+func signInAndHop(log logr.Logger, state *tokenstore.Opener, acct *accounts.Service,
+) (*liaison.SignInFront, *identity.HopSigner, error) {
+	front, err := signInFront(log, state, acct)
+	if err != nil {
+		return nil, nil, err
+	}
+	hop, err := hopSigner(front)
+	return front, hop, err
+}
+
+// hopSigner is the signer of the assertion of who is asking, for any person the liaison verified:
+// the door's own when it signs people in, else the one the hop keys file names. Nil asserts nobody.
+func hopSigner(front *liaison.SignInFront) (*identity.HopSigner, error) {
+	if front != nil && front.Hop != nil {
+		return front.Hop, nil
+	}
+	return signin.HopSignerFromEnv(os.Getenv, nil)
 }
 
 // attachExporter turns conversation export on when the report service is configured; a bad

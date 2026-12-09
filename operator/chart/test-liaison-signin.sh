@@ -148,8 +148,9 @@ d="$(liaison_deploy "$out")"
 [ "$(yq '.spec.template.spec.volumes[] | select(.name == "signin-identity") | .projected.sources[0].secret.name' <<<"$d")" = "idp" ] || fail "client secret source"
 [ "$(yq '.spec.template.spec.containers[0].volumeMounts[] | select(.name == "signin-identity").readOnly' <<<"$d")" = "true" ] || fail "door secrets are writable"
 out="$(render "${door[@]}" --set liaison.signIn.identity.hopKeySecret.name=hop)"
-grep -qxF 'LIAISON_SIGNIN_HOP_KEYS_FILE=/etc/kubemoot/signin-identity/hop-keys' <<<"$(liaison_env "$out")" || fail "hop key file not set with a hop Secret"
-[ "$(liaison_deploy "$out" | yq '.spec.template.spec.volumes[] | select(.name == "signin-identity") | .projected.sources | length')" = 3 ] || fail "hop key source missing"
+grep -qxF 'LIAISON_SIGNIN_HOP_KEYS_FILE=/etc/kubemoot/signin-hop/hop-keys' <<<"$(liaison_env "$out")" || fail "hop key file not set with a hop Secret"
+[ "$(liaison_deploy "$out" | yq '.spec.template.spec.volumes[] | select(.name == "signin-hop").secret.secretName')" = "hop" ] || fail "the old hop key path no longer mounts its Secret"
+[ "$(liaison_deploy "$out" | yq '.spec.template.spec.volumes[] | select(.name == "signin-identity") | .projected.sources | length')" = 2 ] || fail "the hop key is still in the door's projected secrets"
 # The door's identity beside the upstream front, an unknown provider, or missing pieces: no render.
 for bad in "liaison.signIn.upstream.authorizeURL=https://up.example.com/authorize" "liaison.signIn.identity.provider=ldap" \
   liaison.signIn.identity.oidc.issuer= liaison.signIn.identity.oidc.clientId= liaison.signIn.identity.oidc.clientSecret.name= \
@@ -168,3 +169,38 @@ if render "${door[@]}" "${host[@]}" --set liaison.expose.enabled=true --set 'lia
 fi
 render "${door[@]}" "${host[@]}" --set liaison.expose.enabled=true --set liaison.signIn.publicURL=https://door.example.com >/dev/null 2>&1 || fail "an exposed door with redirect hosts did not render"
 echo "ok: liaison door identity render tests"
+
+# The hop key is independent of how a person is verified: with the sign-in front and a service
+# token list it renders the key mount and env, under the new value or the old one; contradictory
+# settings are refused.
+tokens='liaison.auth.serviceTokens=[{"name":"oreilly","verifyURL":"https://api.example.com/mcp","subjectClaim":"upstream_claims.sub"}]'
+upstream=("${signin[@]}" --set-json "$tokens" --set liaison.auth.hashKeySecret.name=hash)
+out="$(render "${upstream[@]}")"
+grep -q '^LIAISON_SIGNIN_HOP_KEYS_FILE=' <<<"$(liaison_env "$out")" && fail "hop keys set with no hop Secret"
+[ "$(liaison_deploy "$out" | yq '.spec.template.spec.volumes[] | select(.name == "signin-hop") | .name')" = "" ] || fail "hop volume with no hop Secret"
+out="$(render "${upstream[@]}" --set liaison.signIn.hopKeySecret.name=hop --set liaison.signIn.hopKeySecret.key=pem)"
+grep -qxF 'LIAISON_SIGNIN_HOP_KEYS_FILE=/etc/kubemoot/signin-hop/hop-keys' <<<"$(liaison_env "$out")" || fail "upstream with hop keys sets no hop env"
+grep -qxF 'LIAISON_SIGNIN_UPSTREAM=https://up.example.com/authorize' <<<"$(liaison_env "$out")" || fail "upstream lost beside hop keys"
+d="$(liaison_deploy "$out")"
+[ "$(yq '.spec.template.spec.volumes[] | select(.name == "signin-hop").secret.secretName' <<<"$d")" = "hop" ] || fail "upstream hop Secret not mounted"
+[ "$(yq '.spec.template.spec.volumes[] | select(.name == "signin-hop").secret.items[0].key' <<<"$d")" = "pem" ] || fail "hop Secret key not honored"
+[ "$(yq '.spec.template.spec.containers[0].volumeMounts[] | select(.name == "signin-hop").readOnly' <<<"$d")" = "true" ] || fail "hop mount is writable"
+# The old value still works with the front.
+out="$(render "${upstream[@]}" --set liaison.signIn.identity.hopKeySecret.name=oldhop --set liaison.signIn.identity.hopKeySecret.key=k)"
+d="$(liaison_deploy "$out")"
+[ "$(yq '.spec.template.spec.volumes[] | select(.name == "signin-hop").secret.secretName' <<<"$d")" = "oldhop" ] || fail "the old hop value is ignored"
+[ "$(yq '.spec.template.spec.volumes[] | select(.name == "signin-hop").secret.items[0].key' <<<"$d")" = "k" ] || fail "the old hop key name is ignored"
+# Service tokens alone (no sign-in front) can assert too.
+out="$(render --set-json "$tokens" --set liaison.auth.hashKeySecret.name=hash --set liaison.signIn.hopKeySecret.name=hop)"
+grep -qxF 'LIAISON_SIGNIN_HOP_KEYS_FILE=/etc/kubemoot/signin-hop/hop-keys' <<<"$(liaison_env "$out")" || fail "service tokens with hop keys set no hop env"
+# Two different Secrets, or nobody to assert (the front alone relays a token and verifies none): no render.
+if render "${upstream[@]}" --set liaison.signIn.hopKeySecret.name=a --set liaison.signIn.identity.hopKeySecret.name=b >/dev/null 2>&1; then
+  fail "two different hop Secrets rendered"
+fi
+if render "${signin[@]}" --set liaison.signIn.hopKeySecret.name=hop >/dev/null 2>&1; then fail "hop keys rendered with nothing that verifies a person"; fi
+if render --set liaison.signIn.hopKeySecret.name=hop >/dev/null 2>&1; then fail "hop keys rendered with no sign-in and no service tokens"; fi
+# The door's own identity and the upstream front stay alternatives, and the door still refuses service tokens.
+if render "${door[@]}" --set liaison.signIn.upstream.authorizeURL=https://up.example.com/authorize --set liaison.signIn.hopKeySecret.name=hop >/dev/null 2>&1; then
+  fail "door and upstream rendered together with hop keys"
+fi
+echo "ok: liaison hop key render tests"

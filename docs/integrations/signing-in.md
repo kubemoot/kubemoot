@@ -145,6 +145,15 @@ The operator chart renders the variables above from `liaison.signIn`. It is off 
 
 The front is one for the whole liaison, not one per crew. To hand the person's token to a crew's tools, also set `liaison.auth.serviceTokens` ([Crew liaison](../crew-liaison/#a-persons-own-token-from-a-service)) and the matching `serviceTokens` on the crew.
 
+### Vouching for a person the front's service verified
+
+The front only relays the service's sign-in: the chat app ends up holding the service's own token, and the front never reads it. Who the person is comes from `liaison.auth.serviceTokens`, where the service that accepts the token is listed (see [a person's own token](../crew-liaison/#a-persons-own-token)). To let a crew that requires a verified person answer that person, give the liaison a hop key:
+
+- `liaison.signIn.hopKeySecret.name` names a Secret you create with the key (`hop-keys` by default), an ECDSA P-256 private key as PEM. Make it as for the door's keys, below. The first key signs.
+- For each question the liaison signs an assertion of the person, for that crew alone and valid for 60 seconds, and sends it in place of the person's token. The user in it is the service's name and the person's subject (`<service>:<subject>`), with no groups.
+- The crew lists the liaison's public key in `spec.door.access.trustedHops` and sets `askers`; the crew's side is under [a door that signs people in](../../concepts/who-is-asking/#a-door-that-signs-people-in). No crew trusts more than it lists.
+- A caller the liaison did not verify is never asserted: the shared token and a request with no token send no assertion. A Kubernetes caller still presents their own token.
+
 ## The door's own sign-in
 
 The liaison can sign people in itself, through any standard OpenID Connect issuer your install names. The person who
@@ -240,7 +249,7 @@ matches the person to the conversation's owner), on a crew whose askers rule is 
 | `LIAISON_SIGNIN_OIDC_GROUPS_CLAIM` | `groups` | the ID token claim that lists the person's groups |
 | `LIAISON_SIGNIN_OIDC_USER_PREFIX` | `oidc:` | the prefix of the user name and of every group |
 | `LIAISON_SIGNIN_SIGNING_KEYS_FILE` | none, required | ECDSA P-256 private keys as PEM, at most four. The first signs access tokens; every key verifies |
-| `LIAISON_SIGNIN_HOP_KEYS_FILE` | none | ECDSA P-256 private keys as PEM. The first signs the assertion of who is asking that goes to a crew's gateway. Without it nothing is asserted to a crew |
+| `LIAISON_SIGNIN_HOP_KEYS_FILE` | none | ECDSA P-256 private keys as PEM. The first signs the assertion of who is asking that goes to a crew's gateway, for the door's own people and for a person a service in `ACCESS_SERVICE_TOKENS` accepted (it is read with the sign-in front too). Without it nothing is asserted to a crew |
 | `LIAISON_SIGNIN_REFRESH_MAX_HOURS` | `24` | the most a sign-in lasts, 1 to 2160 |
 
 Make a key with `openssl ecparam -name prime256v1 -genkey -noout | openssl pkcs8 -topk8 -nocrypt`. To rotate the
@@ -256,7 +265,7 @@ The chart renders these from `liaison.signIn.identity`:
 | `liaison.signIn.identity.oidc.clientSecret.name`, `key` | empty, required; `client-secret` | a Secret you create, mounted read-only; the secret is never in the environment |
 | `liaison.signIn.identity.oidc.scopes`, `groupsClaim`, `userPrefix` | `openid profile`, `groups`, `oidc:` | the matching variables |
 | `liaison.signIn.identity.signingKeySecret.name`, `key` | empty, required; `signing-keys` | a Secret you create, mounted read-only |
-| `liaison.signIn.identity.hopKeySecret.name`, `key` | empty; `hop-keys` | optional; see [A door that signs people in](../../concepts/who-is-asking/#a-door-that-signs-people-in) |
+| `liaison.signIn.hopKeySecret.name`, `key` | empty; `hop-keys` | optional, and honored with the sign-in front too; mounted at `/etc/kubemoot/signin-hop`, read as `LIAISON_SIGNIN_HOP_KEYS_FILE`. `liaison.signIn.identity.hopKeySecret` still works as the same setting; naming two different Secrets is refused. See [vouching for a person the front's service verified](#vouching-for-a-person-the-fronts-service-verified) and [A door that signs people in](../../concepts/who-is-asking/#a-door-that-signs-people-in) |
 | `liaison.signIn.identity.refreshMaxHours` | `24` | `LIAISON_SIGNIN_REFRESH_MAX_HOURS` |
 
 The chart also turns on caller verification for the liaison (`ACCESS_ENFORCE`), with anonymous callers off unless

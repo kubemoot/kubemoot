@@ -99,6 +99,19 @@ type SignInFront struct {
 // NewHandlerWithFront is NewHandlerWithAuth with a sign-in front (nil for none). The front
 // answers the metadata documents and the /oauth routes; the door's 401 names its metadata.
 func NewHandlerWithFront(svc *Service, token string, auth *identity.Authenticator, front *SignInFront) http.Handler {
+	var hop *identity.HopSigner
+	if front != nil {
+		hop = front.Hop
+	}
+	return NewHandlerWithHop(svc, token, auth, front, hop)
+}
+
+// NewHandlerWithHop is NewHandlerWithFront with the signer of hop assertions given apart from the
+// front: with a signer the liaison vouches to a crew's gateway for any person it verified, however
+// it verified them (the door's own sign-in, or a service that accepted the person's token). Nil
+// asserts nobody and the caller's own token is passed on, as before.
+func NewHandlerWithHop(svc *Service, token string, auth *identity.Authenticator, front *SignInFront,
+	hop *identity.HopSigner) http.Handler {
 	metadataURL := ""
 	if front != nil {
 		metadataURL = front.ResourceMetadataURL
@@ -106,7 +119,7 @@ func NewHandlerWithFront(svc *Service, token string, auth *identity.Authenticato
 	server := NewMCPServer(svc)
 	mcpHandler := newMCPHandler(server)
 	mux := http.NewServeMux()
-	gated := requireCaller(token, auth, metadataURL, mcpHandler)
+	gated := requireCaller(token, auth, metadataURL, hop, mcpHandler)
 	if front != nil && front.Verifier != nil {
 		gated = requireDoor(front, token != "" || (auth != nil && auth.Enforcing()), mcpHandler, gated)
 	}

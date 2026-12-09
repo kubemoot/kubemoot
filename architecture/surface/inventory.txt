@@ -390,6 +390,9 @@ chart-value	kubemoot-operator	liaison.resources.requests.memory
 chart-value	kubemoot-operator	liaison.signIn
 chart-value	kubemoot-operator	liaison.signIn.allowedRedirectHosts
 chart-value	kubemoot-operator	liaison.signIn.enabled
+chart-value	kubemoot-operator	liaison.signIn.hopKeySecret
+chart-value	kubemoot-operator	liaison.signIn.hopKeySecret.key
+chart-value	kubemoot-operator	liaison.signIn.hopKeySecret.name
 chart-value	kubemoot-operator	liaison.signIn.identity
 chart-value	kubemoot-operator	liaison.signIn.identity.hopKeySecret
 chart-value	kubemoot-operator	liaison.signIn.identity.hopKeySecret.key

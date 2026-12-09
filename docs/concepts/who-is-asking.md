@@ -201,6 +201,27 @@ door's key, not the person's token.
 | A crew for one team at a company | `issuerGroups` | The provider's groups already say who is on the team |
 | A crew whose policy lives elsewhere | `external` | A policy decision point the install runs (OPA, Cerbos, OpenFGA and others that speak OpenID AuthZEN) decides each request; any error refuses. The install lists the hosts it trusts for this (`discussionGateway.askerPolicyHosts`), so a crew author cannot send people's identities to an address of their choosing |
 
+- **Whoever the liaison verified, however it verified them.** The assertion does not depend on the door's own sign-in. With a hop key the liaison also vouches for a person a service accepted: when `liaison.auth.serviceTokens` holds a service (for example the one behind the sign-in front) and that service accepts the person's token, the liaison signs an assertion for them and does not forward their token. The asserted user is the service's name, a colon and the person's subject (`oreilly:<subject>`), so two services' people never collide, with no groups. The crew's principal is a subscriber named by the keyed hash, as for any asserted person, and its issuer is the hop (`hop:liaison`): the crew learns that the liaison vouched, and the service's name is in the id, not in a claim the liaison could misstate. A caller the liaison did not verify (the shared token, no token) is never asserted: no assertion is sent, as before. A Kubernetes caller keeps presenting their own token. The crew trusts nothing new: it accepts the assertion only when its `trustedHops` lists the liaison's public key, and the rule in `askers` still decides who may ask.
+
+```yaml
+spec:
+  door:
+    access:
+      hashKeySecretRef:
+        name: kubemoot-hash-key      # the install's hash key, the same Secret the liaison reads
+      trustedHops:
+        - name: liaison              # the issuer the liaison signs as
+          publicKeys:
+            - |
+              -----BEGIN PUBLIC KEY-----
+              ...the public half of the liaison's hop key...
+              -----END PUBLIC KEY-----
+      askers:
+        anySignedIn: {}              # or issuerGroups, connectedAccount, external
+```
+
+A crew that lists the liaison as a hop receives an assertion, not the person's own token, so a tool that acts as the person with `passToTools` needs the crew to verify the service's token itself: use a crew that does not list the hop for that, or the door's connected accounts.
+
 - **What a stolen key means.** Whoever holds the door's signing key can say that anyone is asking, except a `system:`
   identity. Keep the key in a Secret only the liaison mounts, and rotate it by listing the new public key on each crew
   before the liaison signs with it.

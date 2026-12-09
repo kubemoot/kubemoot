@@ -584,6 +584,15 @@ liaison:
       tokenURL: ""
       clientId: ""
       scopes: "openid offline_access"
+    # Optional. A Secret you create in this namespace with the key that signs the assertion of who
+    # is asking, for any person the liaison verified: the door's own sign-in (identity.provider
+    # oidc) or a service that accepted the person's token (liaison.auth.serviceTokens). A crew
+    # lists the public half in spec.door.access.trustedHops. One or more ECDSA P-256 private keys
+    # as PEM; the first signs, so a key rotates by listing the new one first. Without it the
+    # liaison asserts nobody and a crew that requires a verified person answers 401.
+    hopKeySecret:
+      name: ""
+      key: hop-keys
     # A Secret you create in this namespace: a key holding one or more "id:base64key" lines,
     # each key 32 random bytes in base64. The first seals new codes; older ones still open.
     sealKeySecret:
@@ -619,9 +628,8 @@ liaison:
       signingKeySecret:
         name: ""
         key: signing-keys
-      # Optional. A Secret with the key that signs the assertion of who is asking, which a crew
-      # lists the public half of in spec.discussion.access.trustedHops. Without it no crew that
-      # verifies callers can be asked through the door.
+      # Optional. The same as liaison.signIn.hopKeySecret, which is where it now lives and which
+      # takes precedence; naming a different Secret in both is refused.
       hopKeySecret:
         name: ""
         key: hop-keys

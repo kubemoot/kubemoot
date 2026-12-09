@@ -103,6 +103,29 @@ The liaison is one process for every crew, so its list belongs to the whole liai
 
 The liaison and the gateway are two doors to one crew and share one definition of who is asking (see [Who is asking](../../concepts/who-is-asking/)). Turn on `spec.door.access` on the crew as well: a crew that verifies callers refuses the liaison's questions when the liaison sends no token.
 
+### Vouching for a person a service verified
+
+A hop key (`liaison.signIn.hopKeySecret`) makes the liaison sign, for each crew it asks, an assertion of the person it verified, whether the door's own sign-in or a service in `liaison.auth.serviceTokens` verified them. It works with the sign-in front: the front hands the chat app the service's token, the service accepts it, and the liaison vouches for that person to a crew that lists it. Set `liaison.signIn.hopKeySecret.name` to a Secret you create (a key `hop-keys` holding an ECDSA P-256 private key as PEM; the first key signs, so a new key goes first) and list the liaison on each crew:
+
+```yaml
+spec:
+  door:
+    access:
+      hashKeySecretRef:
+        name: kubemoot-hash-key      # the install's hash key, the same Secret the liaison reads
+      trustedHops:
+        - name: liaison              # the issuer the liaison signs as
+          publicKeys:
+            - |
+              -----BEGIN PUBLIC KEY-----
+              ...the public half of the liaison's hop key...
+              -----END PUBLIC KEY-----
+      askers:
+        anySignedIn: {}              # or issuerGroups, connectedAccount, external
+```
+
+With no hop key nothing changes: the person's own token is passed on, and a crew that requires a verified person and does not list the service answers 401. An anonymous caller (the shared token, or no token) is never asserted. The chart refuses a hop key when nothing verifies a person (no door identity and no `serviceTokens`, since the front alone relays a token and checks none) and refuses `liaison.signIn.hopKeySecret` and `liaison.signIn.identity.hopKeySecret` naming different Secrets. With a hop key set, every verified person goes to every crew as an assertion, so each crew the liaison serves must list it in `trustedHops`. How the assertion reads at the crew is in [a door that signs people in](../../concepts/who-is-asking/#a-door-that-signs-people-in).
+
 ## Connecting outside accounts
 
 A crew can need an account of the person at an outside service, such as a library subscription. With

@@ -99,14 +99,8 @@ func newDoor(cfg *DoorConfig, idp identityProvider) (*door, error) {
 }
 
 func (d *door) loadHop() error {
-	if d.cfg.HopKeys == "" {
-		return nil
-	}
-	hopKeys, err := ParseSigningKeys(d.cfg.HopKeys)
-	if err != nil {
-		return err
-	}
-	d.hop, err = identity.NewHopSigner(hopKeys[0], hopIssuer, d.now)
+	var err error
+	d.hop, err = HopSignerFromPEM(d.cfg.HopKeys, d.now)
 	return err
 }
 

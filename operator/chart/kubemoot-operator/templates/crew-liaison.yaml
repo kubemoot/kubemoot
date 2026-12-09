@@ -15,6 +15,17 @@
 {{- if and $door .Values.liaison.auth.serviceTokens }}
 {{- fail "liaison.auth.serviceTokens and the door's identity are alternatives: with the door's identity on, /mcp accepts no service's own token" }}
 {{- end }}
+{{- /* The hop key signs the assertion of who is asking for any person the liaison verified: the door's own sign-in or a service that accepted the person's token. liaison.signIn.hopKeySecret is its home; liaison.signIn.identity.hopKeySecret still works. */ -}}
+{{- $hopNew := .Values.liaison.signIn.hopKeySecret }}
+{{- $hopOld := .Values.liaison.signIn.identity.hopKeySecret }}
+{{- if and $hopNew.name $hopOld.name (ne $hopNew.name $hopOld.name) }}
+{{- fail "liaison.signIn.hopKeySecret and liaison.signIn.identity.hopKeySecret name different Secrets: set only liaison.signIn.hopKeySecret" }}
+{{- end }}
+{{- $hopSecret := $hopNew.name | default $hopOld.name }}
+{{- $hopKey := ternary ($hopNew.key | default "hop-keys") ($hopOld.key | default "hop-keys") (not (empty $hopNew.name)) }}
+{{- if and $hopSecret (not $door) (not .Values.liaison.auth.serviceTokens) }}
+{{- fail "liaison.signIn.hopKeySecret needs a way to verify a person: the door's own identity (liaison.signIn.identity.provider oidc) or liaison.auth.serviceTokens. The sign-in front alone relays a service's token and does not check it, so there is nobody to assert" }}
+{{- end }}
 {{- $acct := .Values.liaison.connectedAccounts }}
 {{- $accts := and $door $acct.enabled }}
 {{- if and $acct.enabled (not $door) }}
@@ -254,10 +265,6 @@ spec:
               value: {{ $oidc.userPrefix | quote }}
             - name: LIAISON_SIGNIN_SIGNING_KEYS_FILE
               value: /etc/kubemoot/signin-identity/signing-keys
-            {{- if $in.identity.hopKeySecret.name }}
-            - name: LIAISON_SIGNIN_HOP_KEYS_FILE
-              value: /etc/kubemoot/signin-identity/hop-keys
-            {{- end }}
             - name: LIAISON_SIGNIN_REFRESH_MAX_HOURS
               value: {{ $in.identity.refreshMaxHours | quote }}
             {{- else }}
@@ -273,6 +280,11 @@ spec:
               value: {{ . | quote }}
             {{- end }}
             {{- end }}
+            {{- end }}
+            {{- if $hopSecret }}
+            # The key that signs the assertion of who is asking, for any person the liaison verified.
+            - name: LIAISON_SIGNIN_HOP_KEYS_FILE
+              value: /etc/kubemoot/signin-hop/hop-keys
             {{- end }}
             # Where the liaison keeps what it must remember: the door's single-use marks and, when
             # connected accounts are on, the sealed accounts.
@@ -381,6 +393,11 @@ spec:
               mountPath: /etc/kubemoot/signin-identity
               readOnly: true
             {{- end }}
+            {{- if $hopSecret }}
+            - name: signin-hop
+              mountPath: /etc/kubemoot/signin-hop
+              readOnly: true
+            {{- end }}
             {{- if $accts }}
             - name: accounts
               mountPath: /etc/kubemoot/accounts
@@ -416,8 +433,7 @@ spec:
         {{- if $door }}
         {{- $id := .Values.liaison.signIn.identity }}
         # The door's own secrets, each from a Secret the installer creates: the issuer's client
-        # secret, the keys that sign access tokens, and (optional) the key that signs the
-        # assertion of a person to a crew. No pod but the liaison mounts them.
+        # secret and the keys that sign access tokens. No pod but the liaison mounts them.
         - name: signin-identity
           projected:
             sources:
@@ -431,13 +447,16 @@ spec:
                   items:
                     - key: {{ $id.signingKeySecret.key | default "signing-keys" }}
                       path: signing-keys
-              {{- if $id.hopKeySecret.name }}
-              - secret:
-                  name: {{ $id.hopKeySecret.name }}
-                  items:
-                    - key: {{ $id.hopKeySecret.key | default "hop-keys" }}
-                      path: hop-keys
-              {{- end }}
+        {{- end }}
+        {{- if $hopSecret }}
+        # The key that signs the assertion of who is asking (optional), from a Secret the installer
+        # creates. No pod but the liaison mounts it.
+        - name: signin-hop
+          secret:
+            secretName: {{ $hopSecret }}
+            items:
+              - key: {{ $hopKey }}
+                path: hop-keys
         {{- end }}
         {{- if $accts }}
         # The accounts' own secrets: the keys that seal what is kept, and each client's secret.
