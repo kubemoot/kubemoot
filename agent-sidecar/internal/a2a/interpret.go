@@ -54,7 +54,8 @@ func (e *Evidence) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// lenientRefs is the items of a JSON array (a blank one for an item that is not text), or the one text of a JSON string; nil otherwise.
+// lenientRefs is the items of a JSON array (a blank one for an item that is not text), or the one
+// text of a JSON string; nil otherwise.
 func lenientRefs(raw json.RawMessage) []string {
 	var one string
 	if json.Unmarshal(raw, &one) == nil {
