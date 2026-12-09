@@ -1,7 +1,6 @@
 package ai.kubemoot.agent.nats;
 
 import ai.kubemoot.agent.chat.ChatService;
-import ai.kubemoot.agent.chat.ModelWarmupService;
 import ai.kubemoot.agent.config.AgentProperties;
 import ai.kubemoot.agent.modelserver.NoFitException;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -217,7 +216,7 @@ class BusContractTest {
 
     @Test
     void aHeartbeatMatchesTheContract() throws Exception {
-        var service = new AgentHeartbeatService(mock(NatsConnectionProvider.class), mock(ModelWarmupService.class),
+        var service = new AgentHeartbeatService(mock(NatsConnectionProvider.class),
                 mock(AgentProperties.class));
         Instant now = Instant.parse("2026-10-15T12:00:00.123456789Z");
 

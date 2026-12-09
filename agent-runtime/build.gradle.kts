@@ -54,8 +54,7 @@ dependencies {
     implementation("org.yaml:snakeyaml")
 
     // LangChain4j via the Quarkus Ollama extension: still the injected static-fallback
-    // chat model and the quarkus.langchain4j.ollama.* settings ModelWarmupService and
-    // DiscussionSubscriber read. Scheduled calls go through langchain4j-open-ai below.
+    // chat model and the quarkus.langchain4j.ollama.* settings DiscussionSubscriber reads. Scheduled calls go through langchain4j-open-ai below.
     implementation("io.quarkiverse.langchain4j:quarkus-langchain4j-ollama")
     // The JDK HTTP client for the chat models ChatModelPool builds per endpoint. The
     // Quarkus extension wires its own client only into the model it injects, so a model

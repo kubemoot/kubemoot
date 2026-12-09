@@ -1,6 +1,5 @@
 package ai.kubemoot.agent.nats;
 
-import ai.kubemoot.agent.chat.ModelWarmupService;
 import ai.kubemoot.agent.config.AgentProperties;
 import io.nats.client.Connection;
 import io.nats.client.KeyValue;
@@ -19,7 +18,6 @@ import static org.mockito.Mockito.*;
 class AgentHeartbeatServiceTest {
 
     private NatsConnectionProvider natsProvider;
-    private ModelWarmupService warmupService;
     private AgentProperties properties;
     private AgentHeartbeatService service;
 
@@ -27,9 +25,8 @@ class AgentHeartbeatServiceTest {
     void setUp() {
         natsProvider = mock(NatsConnectionProvider.class);
         when(natsProvider.scope()).thenReturn(CrewScope.of("ns-a", "crew-a"));
-        warmupService = mock(ModelWarmupService.class);
         properties = stubProperties("test-agent", true, 60, "kubemoot_agent_state_crew-a");
-        service = new AgentHeartbeatService(natsProvider, warmupService, properties);
+        service = new AgentHeartbeatService(natsProvider, properties);
     }
 
     @Test
@@ -39,7 +36,6 @@ class AgentHeartbeatServiceTest {
 
         when(natsProvider.getConnection()).thenReturn(conn);
         when(natsProvider.isAvailable()).thenReturn(true);
-        when(warmupService.isOllamaReachable()).thenReturn(true);
         when(conn.keyValue("kubemoot_agent_state_crew-a")).thenReturn(kv);
 
         service.publishHeartbeat();
@@ -98,7 +94,7 @@ class AgentHeartbeatServiceTest {
         var kv = mock(KeyValue.class);
         when(natsProvider.getConnection()).thenReturn(conn);
         when(conn.keyValue("kubemoot_agent_state_crew-a")).thenReturn(kv);
-        var svc = new AgentHeartbeatService(natsProvider, warmupService,
+        var svc = new AgentHeartbeatService(natsProvider,
                 stubProperties("test-agent", true, configured, "kubemoot_agent_state_crew-a"));
 
         svc.publishHeartbeat();
@@ -127,7 +123,6 @@ class AgentHeartbeatServiceTest {
 
         when(natsProvider.getConnection()).thenReturn(conn);
         when(natsProvider.isAvailable()).thenReturn(true);
-        when(warmupService.isOllamaReachable()).thenReturn(true);
         when(conn.keyValue("kubemoot_agent_state_crew-a")).thenReturn(kv);
 
         service.recordInference();

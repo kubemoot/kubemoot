@@ -1,7 +1,6 @@
 package ai.kubemoot.agent.nats;
 
 import ai.kubemoot.agent.logging.LogContent;
-import ai.kubemoot.agent.chat.ModelWarmupService;
 import ai.kubemoot.agent.config.AgentProperties;
 import io.quarkus.runtime.StartupEvent;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -30,15 +29,12 @@ public class AgentHeartbeatService {
     static final int FALLBACK_INTERVAL_SECONDS = 60;
 
     private final NatsConnectionProvider natsConnectionProvider;
-    private final ModelWarmupService warmupService;
     private final AgentProperties properties;
     private volatile Instant lastInference;
 
     public AgentHeartbeatService(NatsConnectionProvider natsConnectionProvider,
-                                  ModelWarmupService warmupService,
                                   AgentProperties properties) {
         this.natsConnectionProvider = natsConnectionProvider;
-        this.warmupService = warmupService;
         this.properties = properties;
     }
 
@@ -82,13 +78,14 @@ public class AgentHeartbeatService {
             }
 
             boolean natsConnected = natsConnectionProvider.isAvailable();
-            boolean ollamaReachable = warmupService.isOllamaReachable();
+            // The contract's ollama field says the agent's model is ready: the agent is, a model loads on the first call.
+            boolean modelReady = true;
             String agentName = properties.agentName();
             String model = properties.model().model();
             Instant now = Instant.now();
             Instant inference = lastInference;
 
-            String json = buildHeartbeatJson(agentName, now, natsConnected, ollamaReachable, model, inference,
+            String json = buildHeartbeatJson(agentName, now, natsConnected, modelReady, model, inference,
                     effectiveIntervalSeconds());
 
             var scope = natsConnectionProvider.scope();

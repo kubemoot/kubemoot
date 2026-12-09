@@ -1,6 +1,5 @@
 package ai.kubemoot.agent;
 
-import ai.kubemoot.agent.chat.ModelWarmupService;
 import ai.kubemoot.agent.nats.AgentHeartbeatService;
 import ai.kubemoot.agent.nats.DiscussionOrchestrator;
 import ai.kubemoot.agent.nats.DiscussionSubscriber;
@@ -25,7 +24,6 @@ final class StartupBeans {
                 OnboardingSubscriber.class,
                 RequestQueueConsumer.class,
                 WakeUpSignalService.class,
-                AgentHeartbeatService.class,
-                ModelWarmupService.class);
+                AgentHeartbeatService.class);
     }
 }
