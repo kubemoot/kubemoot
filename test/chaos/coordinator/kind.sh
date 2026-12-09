@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Runs the coordinator chaos test on a throwaway kind cluster: creates the cluster with its
-# own kubeconfig, installs Kubemoot and the quickstart "hello" crew with the quickstart
-# script, turns the coordinator protections on, runs the protected matrix, turns them off,
+# own kubeconfig, installs Kubemoot and the quickstart "hello" crew with `kmctl install`,
+# turns the coordinator protections on, runs the protected matrix, turns them off,
 # runs the control matrix, and deletes the cluster.
 #
 # The default kubeconfig is never read or written: the cluster gets a kubeconfig file in a
@@ -9,12 +9,14 @@
 # against the default kubeconfig would unset the current context of whatever cluster you
 # were using; this script cannot do that.
 #
-# Requires: kind, kubectl, helm, go, python3, and a container runtime kind can use.
+# Requires: kind, kubectl, helm, go, python3, kmctl (with `kmctl install`; set KMCTL to its path) and a
+# container runtime kind can use.
 #
 # Environment (all optional):
 #   CLUSTER_NAME        kind cluster name; must start with "kubemoot-chaos" (default kubemoot-chaos)
+#   KMCTL               the kmctl binary (default: kmctl on PATH)
 #   KUBEMOOT_IMAGE_TAG  tag of Kubemoot images you already loaded into the cluster with
-#                       `kind load docker-image` (passed to the quickstart); unset uses the
+#                       `kind load docker-image` (set as the chart's image tag); unset uses the
 #                       chart's released images, which must contain the coordinator log, resume
 #                       and lease code (PRs 1 to 4 of the stateless coordinator)
 #   CHAOS_CASES         comma-separated case name filters (default: the whole matrix)
@@ -34,7 +36,8 @@ case "$CLUSTER_NAME" in
   kubemoot-chaos*) ;;
   *) echo "kind.sh: CLUSTER_NAME must start with kubemoot-chaos (got $CLUSTER_NAME)" >&2; exit 2 ;;
 esac
-for tool in kind kubectl helm go python3; do
+KMCTL="${KMCTL:-kmctl}"
+for tool in kind kubectl helm go python3 "$KMCTL"; do
   command -v "$tool" >/dev/null 2>&1 || { echo "kind.sh: missing tool: $tool" >&2; exit 2; }
 done
 
@@ -84,8 +87,21 @@ step "build the driver"
 step "create kind cluster $CLUSTER_NAME (kubeconfig $KUBECONFIG)"
 kind create cluster --name "$CLUSTER_NAME" --kubeconfig "$KUBECONFIG" --wait 120s
 
-step "install Kubemoot and the $CREW crew with the quickstart"
-KUBEMOOT_CHART="$ROOT/operator/chart/kubemoot-operator" bash "$ROOT/quickstart/quickstart.sh"
+step "install Kubemoot and the $CREW crew with kmctl install"
+# The chart of this checkout and the installer manifests next to it.
+install_args=(--plain --yes --context "$CONTEXT" --model-server cpu --no-ask
+  --chart "$ROOT/operator/chart/kubemoot-operator" --manifests "$ROOT/quickstart")
+if [ -n "${KUBEMOOT_IMAGE_TAG:-}" ]; then
+  # Locally built images, already loaded into the cluster under the chart's default registry
+  # prefix. Component images are "name:tag"; the chart adds the registry. The dashboard image
+  # is not built locally, so it stays off in this mode.
+  install_args+=(--set "dashboard.enabled=false" --set "image.tag=$KUBEMOOT_IMAGE_TAG"
+    --set "image.pullPolicy=IfNotPresent"
+    --set "placementService.image=placement-service:$KUBEMOOT_IMAGE_TAG"
+    --set "kubemootConfig.images.agentRuntime=agent-runtime:$KUBEMOOT_IMAGE_TAG"
+    --set "kubemootConfig.images.discussionGateway=discussion-gateway:$KUBEMOOT_IMAGE_TAG")
+fi
+"$KMCTL" install "${install_args[@]}"
 
 rc=0
 run() {
