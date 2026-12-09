@@ -274,4 +274,32 @@ class AgentHeartbeatServiceTest {
             }; }
         };
     }
+
+    @Test
+    void heartbeatCarriesNoContextUntilTheMeterHasMeasured() throws Exception {
+        var meter = new ai.kubemoot.agent.context.ContextMeter();
+        service.reportContextFrom(meter);
+        var conn = mock(Connection.class);
+        var kv = mock(KeyValue.class);
+        when(natsProvider.getConnection()).thenReturn(conn);
+        when(natsProvider.isAvailable()).thenReturn(true);
+        when(conn.keyValue("kubemoot_agent_state_crew-a")).thenReturn(kv);
+
+        service.publishHeartbeat();
+        var first = ArgumentCaptor.forClass(byte[].class);
+        verify(kv).put(eq("ns-a.test-agent"), first.capture());
+        assertFalse(new String(first.getValue()).contains("\"context\""), "an unmeasured agent claims no zero");
+
+        meter.promptRendered("ASSERT x");
+        meter.toolsOffered(List.of());
+        meter.promptTokens("qwen", 120);
+        service.publishHeartbeat();
+        var second = ArgumentCaptor.forClass(byte[].class);
+        verify(kv, times(2)).put(eq("ns-a.test-agent"), second.capture());
+        var json = new com.fasterxml.jackson.databind.ObjectMapper().readTree(second.getValue()).path("context");
+        assertEquals(8, json.path("promptChars").asInt());
+        assertEquals(0, json.path("tools").asInt());
+        assertEquals(120, json.path("models").get(0).path("lastPromptTokens").asInt());
+        assertEquals(1, json.path("models").get(0).path("samples").asInt());
+    }
 }

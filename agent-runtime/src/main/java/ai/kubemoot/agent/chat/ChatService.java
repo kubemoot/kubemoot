@@ -204,6 +204,9 @@ public class ChatService {
     /** This agent's characters per prompt token, learned from the engine's reported prompt sizes. */
     private final CharsPerToken charsPerToken = new CharsPerToken();
 
+    /** What this agent's context costs, as observed; the heartbeat reports it. */
+    private final ai.kubemoot.agent.context.ContextMeter contextMeter = new ai.kubemoot.agent.context.ContextMeter();
+
     /** Tool specifications in the order offered to the model, and the executor for each. */
     record ToolSet(List<ToolSpecification> specs, Map<ToolSpecification, ToolExecutor> executors) {
         static ToolSet of(Map<ToolSpecification, ToolExecutor> executors) {
@@ -283,10 +286,25 @@ public class ChatService {
         // and exposed uniformly to the agent; every tool uses the same MCP path. No built-in tools live in agent-runtime.
         this.mcpClient = mcpClient;
         toolSet.set(ToolSet.of(mcpClient.getToolSpecifications()));
+        heartbeatService.reportContextFrom(contextMeter);
+        measureContextAtStart();
 
         boolean discussionEnabled = discussionOrchestrator != null && discussionOrchestrator.isEnabled();
         log.info("Chat service initialized: {} MCP tools, discussion={} for agent: {}",
                 tools().specs().size(), discussionEnabled, properties.agentName());
+    }
+
+    /**
+     * Measures the system prompt and the tool list once the agent is built, so its context is
+     * reported before its first call. Measuring is observation: a failure here never stops the agent.
+     */
+    private void measureContextAtStart() {
+        try {
+            loadSystemPrompt();
+            contextMeter.toolsOffered(tools().specs());
+        } catch (RuntimeException e) {
+            log.debug("Could not measure the agent's context at start: {}", LogContent.reason(e));
+        }
     }
 
     public ChatResult chat(ChatRequest request) {
@@ -997,6 +1015,7 @@ public class ChatService {
     private AiMessage invokeModelForLoop(ChatModel modelForThisCall, ToolLoopState state, long contextLength) {
         ChatResponse response;
         var toolSpecList = loopSpecs();
+        contextMeter.toolsOffered(toolSpecList);
         long sentChars = PromptSize.estimateChars(state.allMessages, toolSpecList);
         if (toolSpecList.isEmpty()) {
             response = modelForThisCall.chat(dev.langchain4j.model.chat.request.ChatRequest.builder()
@@ -2488,6 +2507,7 @@ public class ChatService {
         var timed = sendTimed(model, messages, SIMPLE_CALL_TIMEOUT, context);
         lastSimpleCall.set(new LastSimpleCall(timed.firstTokenMs(), pick.coldLoad()));
         var usage = timed.response().tokenUsage();
+        contextMeter.promptTokens(pick.modelName(), usage == null ? null : usage.inputTokenCount());
         return new SimpleLlmResult(timed.response().aiMessage().text(), inputTokens(usage), outputTokens(usage),
                 new ModelUse(pick.modelName(), pick.serverName(), pick.call()));
     }
@@ -2544,8 +2564,9 @@ public class ChatService {
     private ChatModel observed(MullingPick pick, String kind) {
         var context = callContextTaggingWork(pick.serverName(), pick.modelName(), kind, pick.coldLoad(), pick.call());
         ChatModel base = withoutToolsWhenUnmet(pick);
-        return context == null ? base
+        ChatModel recorded = context == null ? base
                 : new ai.kubemoot.agent.modelserver.ObservedChatModel(base, performanceHistory, context);
+        return new ai.kubemoot.agent.context.MeteredChatModel(recorded, contextMeter, pick.modelName());
     }
 
     /**
@@ -2880,6 +2901,12 @@ public class ChatService {
     }
 
     private String loadSystemPrompt() {
+        String prompt = renderSystemPrompt();
+        contextMeter.promptRendered(prompt);
+        return prompt;
+    }
+
+    private String renderSystemPrompt() {
         var promptFile = properties.systemPromptFile().orElse("");
         if (!promptFile.isEmpty()) {
             try {
@@ -2916,6 +2943,7 @@ public class ChatService {
         }
         var refreshed = ToolSet.of(mcpClient.getToolSpecifications());
         toolSet.set(refreshed);
+        contextMeter.toolsOffered(refreshed.specs());
         log.info("Tools refreshed for agent {}: {} MCP tools", properties.agentName(), refreshed.specs().size());
         // The person's tools follow the shared list. The caller is the one bound for the tool loop; before that
         // scope is bound (while the system prompt is built) the turn's tools were set by bindCallerTools.
