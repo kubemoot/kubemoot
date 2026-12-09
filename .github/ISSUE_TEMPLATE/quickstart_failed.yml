@@ -1,12 +1,12 @@
 name: Quickstart failure
-description: The first run of the quickstart script failed.
+description: The first run of kmctl install failed.
 labels:
   - bug
   - quickstart
 body:
   - type: markdown
     attributes:
-      value: "Use this form when the quickstart script itself fails on your machine; a problem after it finished belongs in the Bug report form. The quickstart runs in CI from an empty kind cluster on every release, so a failure is usually specific to your environment. The fields below describe that environment. "
+      value: "Use this form when the download script or `kmctl install` itself fails on your machine; a problem after it finished belongs in the Bug report form. The quickstart runs in CI from an empty kind cluster on every release, so a failure is usually specific to your environment. The fields below describe that environment. "
   - type: checkboxes
     id: searched
     attributes:
@@ -18,7 +18,7 @@ body:
     id: failed-step
     attributes:
       label: Step that failed
-      description: The step from quickstart/README.md, or the last line the script printed.
+      description: The step kmctl install was on, or the last line it printed.
     validations:
       required: true
   - type: textarea

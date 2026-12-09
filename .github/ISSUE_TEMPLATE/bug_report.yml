@@ -41,7 +41,7 @@ body:
     attributes:
       label: How it was installed
       options:
-        - Quickstart script
+        - kmctl install (the quickstart)
         - Helm
         - Flux
         - Argo CD
