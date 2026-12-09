@@ -13,6 +13,13 @@ func podLabels(agent *Agent) map[string]string {
 	return map[string]string{"app": agent.Name}
 }
 
+// ensureDeployment seeds the pod's model env once: the existing Deployment's picks, the current ones only on creation.
+func (r *AgentReconciler) ensureDeployment(ctx context.Context, agent *Agent, mulling, triage *modelPick) error {
+	seedM, seedT := seedPicks(existing, created, mulling, triage)
+	env := append(r.buildEnvVars(ctx, agent, 8080), modelSeedEnvVars(seedM, seedT)...)
+	return r.apply(ctx, env)
+}
+
 // ensurePolicyConfigMap writes the policy and the model binding the pod reads at call time.
 func (r *AgentReconciler) ensurePolicyConfigMap(ctx context.Context, agent *Agent, mulling, triage *modelPick, name string) error {
 	data := map[string]string{keySystemTxt: "prompt"}
