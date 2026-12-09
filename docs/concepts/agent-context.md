@@ -433,6 +433,34 @@ operator.
 **User preferences or profile.** Not by Kubemoot. An application in front of a crew
 supplies them, for example as runtime metadata.
 
+## What the context costs
+
+Every call an agent makes carries its system prompt and its tool definitions before any
+question, and the tool definitions (each tool's name, description and JSON schema) often
+weigh more than the prompt. Each agent measures this about itself and reports it, so the
+cost is visible per agent and per crew instead of guessed.
+
+| Figure | What it is | Where it comes from |
+|--------|------------|---------------------|
+| Prompt characters | The length of the system prompt as sent: every PromptModule, rendered | The agent, when it builds the prompt |
+| Tool characters and tools | The length of the tool definitions sent with a call, serialized as JSON, and how many there are | The agent, when it builds or sends its tool list |
+| Prompt tokens, per model | The tokens the model server counted for the prompt: the latest call, and the mean of the latest calls (a bounded window), with the number of calls | The model server's own count, `usage.prompt_tokens`, returned with each reply |
+
+Characters measure text exactly, so the agent measures them itself. Tokens are the unit a model's window and its cost are counted in, and they depend on the
+model's tokenizer, so only the model server knows them. The agent therefore never estimates tokens: a server that returns no usage
+leaves no token figure for that model, and a figure appears the first time a server reports
+one. The same holds in every view: they show what the Crew status holds, and the status holds
+only what an agent reported. An agent that has reported nothing shows nothing, never a zero.
+
+The figures change when something happens, not on a timer: when the prompt is built or
+changes, when the tool list changes, and when a call returns. They travel in the agent's
+[heartbeat](../../reference/agent/#liveness-heartbeat), and the operator copies them into the
+[Crew status](../../reference/crew/#what-the-crew-reports-about-its-context). The dashboard,
+kmctl and CrewForge read that status and compute nothing of their own.
+
+The figures are for seeing the cost, not for limiting it: nothing refuses or truncates a prompt
+because of its size. A crew that wants a budget keeps it in its own tests.
+
 ## Why the split matters in a crew
 
 Prompt injection enters through untrusted data: text that reads like an instruction but

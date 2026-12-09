@@ -580,6 +580,17 @@ Each agent writes a liveness record to the `kubemoot_agent_state` NATS KV bucket
 | `model` | Model the agent is configured with |
 | `lastInference` | Time of the last successful inference (omitted until the first one) |
 | `intervalSeconds` | Seconds between this agent's heartbeats |
+| `context` | What the agent's context costs, as it observed it (optional, see below). Absent from an agent that has not measured its prompt and tools, and from an older agent, whose heartbeat is still valid |
+
+The `context` object:
+
+| Field | Meaning |
+|---|---|
+| `promptChars` | Characters of the system prompt as sent, all its PromptModules rendered. Measured when the prompt is built or changes |
+| `toolChars`, `tools` | Characters of the tool definitions sent with a call, each serialized as a JSON object of its name, description and parameters schema, and how many there are. Measured when the tool list is built, refreshed or sent |
+| `models[]` | One entry per model the agent called, only for a model whose server returned a prompt token count: `name`, `lastPromptTokens` (the server's `usage.prompt_tokens` for the latest call), `avgPromptTokens` (the mean over the latest 20 calls) and `samples` (the calls it is the mean of). The agent never estimates tokens, so a server that returns no usage has no entry |
+
+Nothing here is on a timer: the agent updates the figures when the prompt is built, when it offers its tools and when a call returns, and the heartbeat carries the latest. The fields are optional in the bus contract (`operator/pkg/bus/schema/agent-heartbeat.json`), added without a new major version. The operator puts them in the [Crew status](../crew/#what-the-crew-reports-about-its-context).
 
 Consumers judge staleness from the record itself: a heartbeat is stale once two of its own `intervalSeconds` pass without a newer one, so changing the interval needs no change in any consumer. A record without `intervalSeconds` (written by an older agent), or one whose value is not a positive number or exceeds one hour, is judged against a 60 second interval. An agent configured with a zero or negative interval publishes 60.
 
