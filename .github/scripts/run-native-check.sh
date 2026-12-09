@@ -1,15 +1,18 @@
 #!/usr/bin/env bash
-# Run the native agent-runtime binary against a stub MCP server and its own self-test.
+# Run the native agent-runtime binary against a stub MCP and model server and its own self-test.
 #
 # The native check needs no cluster: it starts stub-mcp-server.py on a local port, starts the
-# binary with that server as its one MCP server and KUBEMOOT_NATIVE_SELFTEST=true, and fails
-# unless
+# binary with that server as its one MCP server and its OpenAI-compatible model endpoint and
+# KUBEMOOT_NATIVE_SELFTEST=true, and fails unless
 #   - the binary stays up and answers /q/health/live,
 #   - its log holds NATIVE_SELFTEST_OK and no NATIVE_SELFTEST_FAILED (the self-test runs the code
 #     paths native compilation can break: result type detection, YAML and JSON reading, record
-#     binding; see NativeSelfTest.java), and
-#   - /tools, which makes the binary connect to the stub, lists the stub's tools.
-# The binary needs neither NATS nor a model server for any of this.
+#     binding; see NativeSelfTest.java),
+#   - /tools, which makes the binary connect to the stub, lists the stub's tools, and
+#   - /chat makes one real chat completion with those tools offered, through the OpenAI client
+#     every model call uses, and answers with the stub's text and its usage.prompt_tokens (the
+#     JSON written and read there depends on native-image reflection configuration).
+# The binary needs no NATS for any of this.
 #
 # Usage: run-native-check.sh RUNNER_BINARY
 # Environment: NATIVE_CHECK_PORT (binary's HTTP port, default 18080), NATIVE_CHECK_STUB_PORT
@@ -33,6 +36,20 @@ judge_log() {
     fail "the native self-test failed; a code path that depends on native-image configuration threw"
   fi
   grep -q 'NATIVE_SELFTEST_OK' "$1" || fail "the native self-test did not report success (no NATIVE_SELFTEST_OK in the log)"
+}
+
+# The stub's canned chat answer and prompt token count (CHAT_ANSWER, CHAT_PROMPT_TOKENS in stub-mcp-server.py).
+CHAT_ANSWER="NATIVE_CHAT_OK"
+CHAT_PROMPT_TOKENS=42
+
+# judge_chat JSON: fails unless the /chat answer carries the stub's text and prompt token count.
+judge_chat() {
+  local tokens
+  printf '%s' "$1" | grep -q "$CHAT_ANSWER" \
+    || fail "the native binary's chat answer does not hold the model's text ${CHAT_ANSWER}: ${1:-no answer}"
+  tokens="$(printf '%s' "$1" | grep -o '"inputTokens":[0-9]*' | head -n 1 | cut -d: -f2 || true)"
+  [ "${tokens:-0}" -eq "$CHAT_PROMPT_TOKENS" ] \
+    || fail "the native binary's chat answer reports ${tokens:-no} input tokens, want the model's usage.prompt_tokens ${CHAT_PROMPT_TOKENS}"
 }
 
 # tool_count JSON: the "count" of the /tools answer, 0 when absent.
@@ -84,7 +101,7 @@ cleanup() {
 
 main() {
   [ $# -eq 1 ] && [ -x "$1" ] || fail "usage: run-native-check.sh RUNNER_BINARY (an executable)"
-  local binary tools count
+  local binary tools count chat
   binary="$(readlink -f "$1")"
   work="$(mktemp -d)"
   python3 -I "${here}/stub-mcp-server.py" "$STUB_PORT" >"${work}/stub.log" 2>&1 &
@@ -96,6 +113,8 @@ main() {
   read -ra args <<<"${NATIVE_CHECK_BINARY_ARGS:-}"
   KUBEMOOT_MCP_SERVERS_0__NAME=check \
   KUBEMOOT_MCP_SERVERS_0__ENDPOINT="http://127.0.0.1:${STUB_PORT}" \
+  KUBEMOOT_MODEL_ENDPOINT="http://127.0.0.1:${STUB_PORT}/v1" \
+  KUBEMOOT_MODEL_MODEL=native-check-model \
   KUBEMOOT_NATIVE_SELFTEST=true \
   QUARKUS_HTTP_PORT="$PORT" \
   KUBEMOOT_AGENT_NAME=native-check \
@@ -106,6 +125,10 @@ main() {
   wait_live "$runner" "${work}/runner.log"
   # The tools endpoint initializes the MCP client, which connects to the stub.
   tools="$(curl -sf --max-time 90 "http://localhost:${PORT}/tools")" || { cat "${work}/runner.log"; fail "the native binary did not answer /tools"; }
+  # One chat completion against the stub's model endpoint, with the stub's tools offered.
+  chat="$(curl -s --max-time 90 -H 'Content-Type: application/json' \
+    -d '{"conversationId":"native-check","message":"Answer the native check."}' \
+    "http://localhost:${PORT}/chat")" || chat=""
   kill "$runner" 2>/dev/null || true
   cat "${work}/runner.log"
   # What the stub saw: a connection the binary made shows as a request line here.
@@ -115,7 +138,9 @@ main() {
   echo "tools: ${tools}"
   count="$(tool_count "$tools")"
   [ "$count" -eq "$WANT_TOOLS" ] || fail "the native binary listed ${count} MCP tools from the stub, want ${WANT_TOOLS}"
-  echo "Native check passed: self-test ok, ${count} MCP tools listed from the stub server."
+  echo "chat: ${chat}"
+  judge_chat "$chat"
+  echo "Native check passed: self-test ok, ${count} MCP tools listed from the stub server, one chat completion answered with ${CHAT_PROMPT_TOKENS} prompt tokens."
 }
 
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then
