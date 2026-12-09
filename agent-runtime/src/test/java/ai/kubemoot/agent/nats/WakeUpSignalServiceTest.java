@@ -36,6 +36,26 @@ class WakeUpSignalServiceTest {
     }
 
     @Test
+    void wakingIsSentBeforeReady_andOncePerLateConnect() throws Exception {
+        var natsProvider = mock(NatsConnectionProvider.class);
+        var conn = mock(Connection.class);
+        var scope = mock(CrewScope.class);
+        when(natsProvider.scope()).thenReturn(scope);
+        when(scope.lifecycleSubject(anyString(), anyString())).thenAnswer(inv -> "lifecycle." + inv.getArgument(0));
+        when(natsProvider.getConnection()).thenReturn(null, conn);
+        var service = service(natsProvider);
+
+        assertFalse(service.signalWhenConnected(), "no connection yet: nothing is sent");
+        org.mockito.Mockito.verify(conn, org.mockito.Mockito.never()).publish(anyString(), any(byte[].class));
+        assertTrue(service.signalWhenConnected());
+
+        var order = org.mockito.Mockito.inOrder(conn);
+        order.verify(conn).publish(org.mockito.ArgumentMatchers.eq("lifecycle.waking"), any(byte[].class));
+        order.verify(conn).publish(org.mockito.ArgumentMatchers.eq("lifecycle.ready"), any(byte[].class));
+        org.mockito.Mockito.verify(conn, org.mockito.Mockito.times(2)).publish(anyString(), any(byte[].class));
+    }
+
+    @Test
     void onStart_sendsWakingAndReadyOnceNatsComesUp_afterStartingWithItDown() throws Exception {
         var natsProvider = mock(NatsConnectionProvider.class);
         var conn = mock(Connection.class);

@@ -4,6 +4,7 @@ import ai.kubemoot.agent.requester.Requester;
 import ai.kubemoot.agent.config.AgentProperties;
 import ai.kubemoot.agent.mcp.McpClientService;
 import ai.kubemoot.agent.nats.ChatEventPublisher;
+import ai.kubemoot.agent.nats.AgentHeartbeatService;
 import ai.kubemoot.agent.nats.NatsConnectionProvider;
 import ai.kubemoot.agent.rag.RagClient;
 import jakarta.inject.Inject;
@@ -41,6 +42,9 @@ public class ChatController {
     @Inject
     NatsConnectionProvider natsConnectionProvider;
 
+    @Inject
+    AgentHeartbeatService heartbeatService;
+
     @POST
     @Path("/chat")
     public ChatResponse chat(ChatRequest request) {
@@ -63,9 +67,8 @@ public class ChatController {
     @Path("/health")
     public HealthResponse health() {
         boolean natsConnected = natsConnectionProvider.isAvailable();
-        // The model loads on the first call, placed by the scheduler: no model server is probed at startup,
-        // so the wire field keeps its shape and reports the agent's model as ready.
-        return new HealthResponse(true, true, natsConnected,
+        // The ollama field is observed, never probed: false only when the latest model call failed.
+        return new HealthResponse(true, heartbeatService.isModelHealthy(), natsConnected,
                 ragClient.healthCheck(), mcpClient.healthCheck());
     }
 

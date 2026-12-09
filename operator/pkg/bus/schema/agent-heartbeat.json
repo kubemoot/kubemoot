@@ -8,7 +8,7 @@
     "agent": { "type": "string", "description": "The agent." },
     "timestamp": { "type": "string", "description": "When the heartbeat was written, RFC 3339 in UTC." },
     "nats": { "type": "boolean", "description": "Whether the agent is connected to NATS." },
-    "ollama": { "type": "boolean", "description": "Whether the agent's model is ready." },
+    "ollama": { "type": "boolean", "description": "False when the agent's most recent model call failed, true otherwise: true before any call, and a later successful call sets it true again. Observed from the call outcomes, never probed." },
     "model": { "type": "string", "description": "The agent's model." },
     "intervalSeconds": { "type": "integer", "description": "Seconds between heartbeats." },
     "lastInference": { "type": "string", "description": "When the agent last finished a model call, RFC 3339 in UTC. Absent until its first call." }

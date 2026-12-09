@@ -576,7 +576,7 @@ Each agent writes a liveness record to the `kubemoot_agent_state` NATS KV bucket
 |---|---|
 | `agent` | Agent name |
 | `timestamp` | When the record was written (ISO 8601) |
-| `nats`, `ollama` | Whether the agent reached NATS and its model server |
+| `nats`, `ollama` | Whether the agent is connected to NATS, and whether its latest model call succeeded (true before any call; a failed call sets it false, a later success true again) |
 | `model` | Model the agent is configured with |
 | `lastInference` | Time of the last successful inference (omitted until the first one) |
 | `intervalSeconds` | Seconds between this agent's heartbeats |
