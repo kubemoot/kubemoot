@@ -210,7 +210,7 @@ expect "model-call-only-ready-servers rejects a ranking taken outside rankPhase"
 
 # --- the fixtures runner rejects a function that passes its own violation ---
 copy; printf '#!/usr/bin/env bash\n# Rule: names-no-homelab\n# ADL: x\necho PASS\nexit 0\n' >"${work}/arch/fitness/names-no-homelab.sh"
-mkdir -p "${work}/arch/verify"; cp "${arch}/verify/run-fixtures.sh" "${work}/arch/verify/"
+mkdir -p "${work}/arch/verify"; cp "${arch}/verify/run-fixtures.sh" "${arch}/verify/fail-tags.sh" "${work}/arch/verify/"
 find "${work}/arch/fixtures" -mindepth 1 -maxdepth 1 ! -name names-no-homelab -exec rm -rf {} +
 expect "fixtures reject a function that passes its violation" fail bash "${work}/arch/verify/run-fixtures.sh" "${work}/arch"
 
@@ -507,6 +507,20 @@ expect "rendered-chart reads the recorded render at the root" pass rendered
 rm "${src}/rendered.yaml"
 rendered_none() { reader arch_read_rendered_chart no-chart; }
 expect "rendered-chart exits 1 with no render and no chart" fail rendered_none
+# A chart with a file:// dependency renders from a copy, its dependency found, and the tree is left as it was.
+mkdir -p "${src}/web/templates" "${src}/sub/templates"
+printf 'apiVersion: v2\nname: web\nversion: 0.0.0\ndependencies:\n  - name: sub\n    version: 0.0.0\n    repository: file://../sub\n' >"${src}/web/Chart.yaml"
+printf 'apiVersion: v2\nname: sub\nversion: 0.0.0\n' >"${src}/sub/Chart.yaml"
+printf 'kind: Service\n' >"${src}/web/templates/s.yaml"
+printf 'kind: ConfigMap\n' >"${src}/sub/templates/c.yaml"
+before="$(cd "${src}" && find . | LC_ALL=C sort)"
+rendered_copy() { local out; out="$(reader arch_read_rendered_chart web)" || return 1; grep -q 'kind: Service' <<<"${out}" && grep -q 'kind: ConfigMap' <<<"${out}"; }
+rendered_untouched() { [ "$(cd "${src}" && find . | LC_ALL=C sort)" = "${before}" ]; }
+if command -v helm >/dev/null; then
+  expect "rendered-chart renders a chart and its file:// dependency" pass rendered_copy
+  expect "rendered-chart leaves the tree it reads unchanged" pass rendered_untouched
+fi
+rm -rf "${src}/web" "${src}/sub"
 recording() { reader arch_read_cluster rec moots | jq -e '.items == []' >/dev/null; }
 expect "cluster reads a recording relative to where the function started" pass recording
 recording_missing() { reader arch_read_cluster rec deployments; }

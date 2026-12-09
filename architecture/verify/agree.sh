@@ -18,6 +18,8 @@ shift 3
 [ -f "${fa}" ] && [ -f "${fb}" ] || { echo "agree: both functions must be files" >&2; exit 2; }
 work="$(mktemp -d)"
 trap 'rm -rf "${work}"' EXIT
+# shellcheck source=fail-tags.sh
+source "$(dirname "${BASH_SOURCE[0]}")/fail-tags.sh"
 
 # sandbox <name> <function>: an architecture directory that shares adl/ and fitness/lib/ and holds this function.
 sandbox() {
@@ -37,12 +39,13 @@ refs() {
     git -C "${repo}" log --merges -n 20 --format=%H origin/main
 }
 
-# verdict <sandbox> <root>: the cases the function failed on root, sorted and comma separated, or pass.
+# verdict <sandbox> <root>: the cases the function failed on root, sorted and comma separated (the rule's id for a
+# failure of the rule as a whole), or pass.
 verdict() {
-  local out rc tags
-  out="$(ARCH_REGENERATE=0 bash "${work}/$1/fitness/${rule}.sh" "$2" 2>&1)"
+  local rc tags
+  ARCH_REGENERATE=0 bash "${work}/$1/fitness/${rule}.sh" "$2" >"${work}/out.log" 2>&1
   rc=$?
-  tags="$(grep -oE '^FAIL \[[^]]+\]' <<<"${out}" | sed -E 's/^FAIL \[//; s/\]$//; s#^[^/]*/##' | LC_ALL=C sort -u | paste -sd, -)"
+  tags="$(fail_tags "${work}/out.log" | sed 's#^[^/]*/##' | paste -sd, -)"
   case "${rc}" in
     0) if [ -z "${tags}" ]; then echo pass; else echo "pass with ${tags}"; fi ;;
     1) echo "${tags:-fail without a case}" ;;
