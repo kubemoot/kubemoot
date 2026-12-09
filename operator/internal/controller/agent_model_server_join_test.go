@@ -23,11 +23,13 @@ import (
 )
 
 const (
-	joinServerName = "rig0"
-	joinModelName  = "joiner"
-	joinEndpoint   = "http://rig0.test:8000"
-	joinLegacy     = "legacy"
-	joinBound      = "bound"
+	joinServerName  = "rig0"
+	joinModelName   = "joiner"
+	joinEndpoint    = "http://rig0.test:8000"
+	joinLegacy      = "legacy"
+	joinBound       = "bound"
+	envQuarkusPort  = "QUARKUS_HTTP_PORT"
+	envAgentNATSURL = "KUBEMOOT_NATS_URL"
 )
 
 // addJoiningServer makes a second ready ModelServer with a larger model, the shape of rig0's
@@ -205,8 +207,9 @@ func TestThePodTemplateLabelsNeverNameAServer(t *testing.T) {
 func TestTheSeedKeepsTheModelEnvInItsOldPositionsInTheContainerEnv(t *testing.T) {
 	g := newRolloutRig(t, true)
 	g.reconcile()
-	var order []string
-	for _, e := range g.deployment().Spec.Template.Spec.Containers[0].Env {
+	env := g.deployment().Spec.Template.Spec.Containers[0].Env
+	order := make([]string, 0, len(env))
+	for _, e := range env {
 		order = append(order, e.Name)
 	}
 	index := func(name string) int {
@@ -218,13 +221,13 @@ func TestTheSeedKeepsTheModelEnvInItsOldPositionsInTheContainerEnv(t *testing.T)
 		t.Fatalf("%s is not in the env: %v", name, order)
 		return -1
 	}
-	chain := []string{envPromptFile, envModelModel, envModelEndpoint, "QUARKUS_HTTP_PORT", envModelServer, "KUBEMOOT_NATS_URL"}
+	chain := []string{envPromptFile, envModelModel, envModelEndpoint, envQuarkusPort, envModelServer, envAgentNATSURL}
 	for i := 1; i < len(chain); i++ {
 		if index(chain[i-1]) >= index(chain[i]) {
 			t.Errorf("%s must come before %s: %v", chain[i-1], chain[i], order)
 		}
 	}
-	if index(envModelCandidatesMulling) < index("KUBEMOOT_NATS_URL") {
+	if index(envModelCandidatesMulling) < index(envAgentNATSURL) {
 		t.Errorf("the candidates follow the base env: %v", order)
 	}
 }
