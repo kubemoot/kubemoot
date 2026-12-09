@@ -261,6 +261,10 @@ public class RequestQueueConsumer {
             return;
         }
 
+        // The keeper returns the request if its discussion wedges, and then interrupts this thread so
+        // the discussion here ends too. It is kept out here so the catch below can ask it.
+        Thread worker = Thread.currentThread();
+        AckKeeper keeper = AckKeeper.start(msg, ackWait, orchestrator::lastProgressMillis, worker::interrupt);
         try {
             log.info("Processing queued request: conversationId={}, crew={}",
                     request.conversationId(), request.crew());
@@ -272,17 +276,12 @@ public class RequestQueueConsumer {
             // again after a restart finds that thread instead of starting another.
             // The question's trace context, from the request message, parents the discussion's spans.
             DiscussionOrchestrator.OrchestrateResult result;
-            boolean wedged;
             try (var ignored = AgentTrace.extract(msg.getHeaders()).makeCurrent();
-                 var alive = AckKeeper.start(msg, ackWait, orchestrator::lastProgressMillis)) {
+                 var alive = keeper) {
                 result = orchestrator.orchestrate(request.message(), request.conversationId(), request.crew(),
                         arrivedRequester(request), request.principal(), streamSequence(msg));
-                wedged = alive.wedged();
             }
-            if (wedged) {
-                // The keeper found the discussion stuck and returned the request: it is another
-                // coordinator's now, and acknowledging it here would drop it.
-                log.warn("Request was returned to the queue as wedged: conversationId={}", request.conversationId());
+            if (returnedAsWedged(keeper, request)) {
                 return;
             }
             // An interrupted orchestrate() returns null; one that finished returns a result
@@ -295,6 +294,10 @@ public class RequestQueueConsumer {
 
             log.info("Completed queued request: conversationId={}", request.conversationId());
         } catch (Exception e) {
+            keeper.close();
+            if (returnedAsWedged(keeper, request)) {
+                return;
+            }
             if (stopping()) {
                 // The discussion was cut short by this pod stopping, not by the request: hand it to the next
                 // coordinator at once, and never count the stop against the request's deliveries.
@@ -317,6 +320,21 @@ public class RequestQueueConsumer {
                 safeTerm(msg);
             }
         }
+    }
+
+    // True when the keeper found the discussion stuck and returned the request, after the keeper is
+    // closed (so the answer is final). The request is another coordinator's now: acknowledging,
+    // returning or terminating it here would drop or duplicate it. The keeper interrupted this thread
+    // to end the local discussion; that interrupt is spent, so it is cleared unless the pod is stopping.
+    private boolean returnedAsWedged(AckKeeper keeper, RequestMessage request) {
+        if (!keeper.wedged()) {
+            return false;
+        }
+        if (!shutdown.get()) {
+            Thread.interrupted();
+        }
+        log.warn("Request was returned to the queue as wedged: conversationId={}", request.conversationId());
+        return true;
     }
 
     // Confirmed ack: wait for the server to acknowledge so a dropped ack can't leave

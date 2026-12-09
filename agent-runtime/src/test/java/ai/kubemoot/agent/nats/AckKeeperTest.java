@@ -130,4 +130,56 @@ class AckKeeperTest {
         assertDoesNotThrow(keeper::tick);
         assertTrue(keeper.wedged());
     }
+
+    // close and the keeper's nak claim the request through one flag: a close that wins is never followed
+    // by a nak, even by a tick already past its checks.
+    @Test
+    void aTickAfterCloseNeverNaks() throws Exception {
+        Message msg = mock(Message.class);
+        var now = new AtomicLong(0);
+        var keeper = AckKeeper.manual(msg, Duration.ofMillis(10), () -> 0L, now::get);
+        keeper.close();
+        now.set(1_000);
+
+        keeper.tick();
+
+        verify(msg, never()).nak();
+        assertFalse(keeper.wedged(), "the closed request is its owner's");
+    }
+
+    // A tick that already claimed the request holds close() until its nak and its local stop are done,
+    // so whoever reads wedged() after close() reads the final answer.
+    @Test
+    void closeWaitsForATickThatIsReturningTheRequest() throws Exception {
+        Message msg = mock(Message.class);
+        var nakking = new CountDownLatch(1);
+        var releaseNak = new CountDownLatch(1);
+        doAnswer(inv -> {
+            nakking.countDown();
+            assertTrue(releaseNak.await(DEADLINE_SECONDS, TimeUnit.SECONDS));
+            return null;
+        }).when(msg).nak();
+        var stopped = new CountDownLatch(1);
+        var now = new AtomicLong(0);
+        var keeper = AckKeeper.manual(msg, Duration.ofMillis(10), () -> 0L, now::get, stopped::countDown);
+        now.set(1_000);
+
+        var ticker = new Thread(keeper::tick);
+        ticker.start();
+        assertTrue(nakking.await(DEADLINE_SECONDS, TimeUnit.SECONDS), "the tick is returning the request");
+        var closed = new CountDownLatch(1);
+        var closer = new Thread(() -> {
+            keeper.close();
+            closed.countDown();
+        });
+        closer.start();
+        assertFalse(closed.await(100, TimeUnit.MILLISECONDS), "close waits for the nak in progress");
+
+        releaseNak.countDown();
+        assertTrue(closed.await(DEADLINE_SECONDS, TimeUnit.SECONDS));
+        assertTrue(keeper.wedged());
+        assertTrue(stopped.await(DEADLINE_SECONDS, TimeUnit.SECONDS), "the local work was told to stop");
+        ticker.join();
+        closer.join();
+    }
 }
