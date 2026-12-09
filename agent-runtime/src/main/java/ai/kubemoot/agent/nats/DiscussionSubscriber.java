@@ -139,7 +139,7 @@ public class DiscussionSubscriber {
     private final NatsConnectionProvider natsProvider;
     private final ChatService chatService;
     /** Claims that point to their sources, as a review reads them; off unless the Crew turns them on. */
-    private volatile ClaimsReading claimsReading;
+    private final ClaimsWiring claimsWiring;
     private final DiscussionRateLimiter rateLimiter;
     private final DiscussionMetrics metrics;
     private final AgentProperties properties;
@@ -249,6 +249,7 @@ public class DiscussionSubscriber {
         this.natsProvider = natsProvider;
         this.chatService = chatService;
         this.metrics = metrics;
+        this.claimsWiring = ClaimsWiring.configured(natsProvider, chatService, metrics);
         this.properties = properties;
         this.skillBodyLoader = new SkillBodyLoader(System.getenv("KUBEMOOT_SKILLS_DIR"));
         this.tooler = properties.discuss().tooler();
@@ -538,7 +539,7 @@ public class DiscussionSubscriber {
         if (ratifyRound == 0) {
             // Replies to a draft are verdicts, not findings: they stay out of the thread the agents reason over.
             trackThreadState(threadId, agentName, messageType, ownAdvisory(msg, messageType, content),
-                    claims().on() ? msg.path(FIELD_METADATA).path("evidence") : null);
+                    claimsWiring.evidenceOf(msg, FIELD_METADATA));
         }
         extractMetadata(data, messageType, threadId);
 
@@ -1700,19 +1701,9 @@ public class DiscussionSubscriber {
         return AUTHORED_THREAD_LABELS.getOrDefault(messageType, messageType) + " (" + agentName + ")";
     }
 
-    /** The reading of claims, built the first time it is needed; off unless the operator turned claims on for this crew. */
-    private ClaimsReading claims() {
-        ClaimsReading reading = claimsReading;
-        if (reading == null) {
-            reading = ClaimsReading.fromConfig(natsProvider, chatService, metrics);
-            claimsReading = reading;
-        }
-        return reading;
-    }
-
     /** For tests: the reading of claims this agent uses. */
     void useClaims(ClaimsReading reading) {
-        this.claimsReading = reading;
+        claimsWiring.use(reading);
     }
 
     private String formatThread(List<ThreadMessage> messages, String threadId) {
@@ -1728,7 +1719,7 @@ public class DiscussionSubscriber {
         sb.append("--- Thread conversation ---\n\n");
 
         // Claims that point to their sources: the one reading point of a review (off: the text as sent).
-        var claimsOfThread = claims().of(threadId);
+        var claimsOfThread = claimsWiring.reading().of(threadId);
         for (var msg : messages) {
             String label = threadLabel(msg.messageType, msg.agentName);
 
@@ -1739,7 +1730,7 @@ public class DiscussionSubscriber {
             }
             sb.append("\n");
         }
-        sb.append(claims().promptNote());
+        sb.append(claimsWiring.reading().promptNote());
 
         return sb.toString();
     }

@@ -350,6 +350,11 @@ class DiscussionSubscriberHelpersTest {
 
     // --- Helper methods ---
 
+    /** A subscriber of the named agent, for the test that compares the coordinator path with an agent path. */
+    DiscussionSubscriber subscriberFor(String agentName) {
+        return createSubscriber(agentName);
+    }
+
     private DiscussionSubscriber createSubscriber(String agentName) {
         var natsProvider = mock(NatsConnectionProvider.class);
         when(natsProvider.scope()).thenReturn(CrewScope.of("ns-a", null));
