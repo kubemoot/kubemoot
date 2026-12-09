@@ -1159,7 +1159,16 @@
     "discussion-metadata.json#/definitions/Evidence": {
       "type": "object"
     },
+    "discussion-metadata.json#/definitions/Evidence/claim": {
+      "type": "string"
+    },
     "discussion-metadata.json#/definitions/Evidence/note": {
+      "type": "string"
+    },
+    "discussion-metadata.json#/definitions/Evidence/refs": {
+      "type": "array"
+    },
+    "discussion-metadata.json#/definitions/Evidence/refs[]": {
       "type": "string"
     },
     "discussion-metadata.json#/definitions/Evidence/tool": {

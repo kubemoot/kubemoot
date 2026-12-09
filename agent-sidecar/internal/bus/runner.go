@@ -76,6 +76,10 @@ type Runner struct {
 	// spec.discussion.identity.exposeToAgents, KUBEMOOT_EXPOSE_CALLER). Off, the default, no
 	// prompt changes.
 	ExposeCaller bool
+	// ClaimsSourced publishes a harness's claims and their refs with its evidence (the crew's
+	// spec.claims.sourced, KUBEMOOT_CLAIMS_SOURCED). Off, the default, the published evidence is
+	// the tool and the note only, as before.
+	ClaimsSourced bool
 
 	admit *Admission
 	once  sync.Once

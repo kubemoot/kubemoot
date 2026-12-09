@@ -12,6 +12,7 @@ import (
 	"os/signal"
 	"syscall"
 
+	"github.com/kubemoot/kubemoot/operator/pkg/claims"
 	"github.com/kubemoot/kubemoot/operator/pkg/mesh"
 
 	"github.com/kubemoot/kubemoot/agent-sidecar/internal/app"
@@ -39,7 +40,8 @@ func main() {
 		*httpAddr = fmt.Sprintf(":%d", contract.HTTPPort)
 	}
 	expose := app.ExposeCallerFromEnv(os.Getenv)
-	a := app.New(contract, app.Options{HTTPAddr: *httpAddr, Log: log, ExposeCaller: expose})
+	a := app.New(contract, app.Options{HTTPAddr: *httpAddr, Log: log, ExposeCaller: expose,
+		ClaimsSourced: claims.Enabled(os.Getenv)})
 	if err := a.Start(ctx); err != nil {
 		log.Error("sidecar did not start", "error", err)
 		os.Exit(1)

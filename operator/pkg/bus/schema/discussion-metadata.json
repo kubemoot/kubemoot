@@ -515,7 +515,13 @@
       "type": "object",
       "properties": {
         "tool": { "type": "string", "description": "The tool the evidence came from." },
-        "note": { "type": "string", "description": "What it showed." }
+        "note": { "type": "string", "description": "What it showed." },
+        "claim": { "type": "string", "description": "One factual statement of the finding. Present only when the crew declares spec.claims.sourced; an entry without it reads as a tool and a note." },
+        "refs": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "What backs the claim: stored-result keys of the agent's own calls in this thread (<agent>/<nnn>-<tool>) or labels of documents the agent was given. Code checks each one before the review and the synthesis read the claim; a claim with none, or with one that does not resolve, is marked unsupported."
+        }
       }
     },
     "Requester": {

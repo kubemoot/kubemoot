@@ -22,10 +22,70 @@ const (
 	FailureHarness = "harness_failed"
 )
 
-// Evidence is what a harness says its answer rests on.
+// Evidence is what a harness says its answer rests on. An entry is a tool and a note, or, when
+// the crew declares spec.claims.sourced, a claim (one factual statement) and the refs that back
+// it: stored-result keys of the agent's calls or labels of documents it was given. An entry
+// without a claim reads exactly as it always has.
 type Evidence struct {
-	Tool string `json:"tool,omitempty"`
-	Note string `json:"note,omitempty"`
+	Tool  string   `json:"tool,omitempty"`
+	Note  string   `json:"note,omitempty"`
+	Claim string   `json:"claim,omitempty"`
+	Refs  []string `json:"refs,omitempty"`
+}
+
+// UnmarshalJSON reads an entry. The claim and its refs are read leniently: a claim that is not
+// text is no claim, a refs value that is one string is that one ref, and a ref that is not text
+// is left out, so a harness's malformed claim never loses the entry or the turn's result. A
+// claim whose refs are missing or unreadable reaches the readers as a claim with no refs, which
+// they mark unsupported. Tool and note keep their strict reading.
+func (e *Evidence) UnmarshalJSON(data []byte) error {
+	var raw struct {
+		Tool  string          `json:"tool"`
+		Note  string          `json:"note"`
+		Claim json.RawMessage `json:"claim"`
+		Refs  json.RawMessage `json:"refs"`
+	}
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	e.Tool, e.Note, e.Claim, e.Refs = raw.Tool, raw.Note, "", nil
+	_ = json.Unmarshal(raw.Claim, &e.Claim)
+	e.Refs = lenientRefs(raw.Refs)
+	return nil
+}
+
+// lenientRefs is the items of a JSON array (a blank one for an item that is not text), or the one text of a JSON string; nil otherwise.
+func lenientRefs(raw json.RawMessage) []string {
+	var one string
+	if json.Unmarshal(raw, &one) == nil {
+		return []string{one}
+	}
+	var items []any
+	if json.Unmarshal(raw, &items) != nil {
+		return nil
+	}
+	var refs []string
+	for _, item := range items {
+		s, _ := item.(string) // a ref that is not text stays as a blank one, which resolves to nothing
+		refs = append(refs, s)
+	}
+	return refs
+}
+
+// WithoutClaims is the entries as they were before claims existed: each without its claim and
+// refs, and an entry that held only a claim left out. The sidecar publishes this when the crew
+// has not turned claims on.
+func WithoutClaims(in []Evidence) []Evidence {
+	var out []Evidence
+	for _, e := range in {
+		switch {
+		case e.Claim == "" && len(e.Refs) == 0:
+			out = append(out, e)
+		case e.Tool != "" || e.Note != "":
+			out = append(out, Evidence{Tool: e.Tool, Note: e.Note})
+		}
+	}
+	return out
 }
 
 // Outcome is what the sidecar publishes for a turn.
