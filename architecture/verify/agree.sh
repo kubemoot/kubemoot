@@ -15,7 +15,7 @@ repo="$(cd "${arch}/.." && pwd)"
 [ "$#" -ge 3 ] || { sed -n '2,12p' "${BASH_SOURCE[0]}" >&2; exit 2; }
 rule="$1" fa="$(cd "$(dirname "$2")" && pwd)/$(basename "$2")" fb="$(cd "$(dirname "$3")" && pwd)/$(basename "$3")"
 shift 3
-[ -f "${fa}" ] && [ -f "${fb}" ] || { echo "agree: both functions must be files" >&2; exit 2; }
+if [ ! -f "${fa}" ] || [ ! -f "${fb}" ]; then echo "agree: both functions must be files" >&2; exit 2; fi
 work="$(mktemp -d)"
 trap 'rm -rf "${work}"' EXIT
 # shellcheck source=fail-tags.sh
