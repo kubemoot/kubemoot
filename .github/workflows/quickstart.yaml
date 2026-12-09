@@ -139,9 +139,6 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          # The chart-version tests read the release tags.
-          fetch-depth: 0
 
       - name: Lint and test the quickstart scripts
         run: |
@@ -236,6 +233,10 @@ jobs:
       contents: read
       actions: read # candidate_run: download the artifact of another run
     steps:
+      - name: Use a throwaway kubeconfig
+        # kind, kmctl install and kmctl uninstall never touch the runner's default kubeconfig.
+        run: echo "KUBECONFIG=$RUNNER_TEMP/kubeconfig" >> "$GITHUB_ENV"
+
       - name: Download the exported candidate
         # Outside the workspace: the checkout below cleans it.
         if: inputs.candidate_tag != ''
