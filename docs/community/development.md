@@ -34,7 +34,7 @@ one.
 | Indexer | `indexer/` | Java |
 | Moot store | `moot-store/` | Go, pgx, sqlc, golang-migrate, nats.go |
 | Query service | `query-service-go/` (the default, one per crew) and `query-service/` (one pod per RAGSource, kept for one more release) | Python, Go |
-| Quickstart | `quickstart/` | Shell |
+| Installer manifests, quickstart CI checks | `quickstart/`, `test/quickstart/` | YAML, Shell |
 | Integration tests | `k8s/tests/` | Shell |
 
 ## Prerequisites
@@ -173,10 +173,11 @@ npm run lint      # eslint
 npm run check     # svelte-check
 ```
 
-**Quickstart smoke test.** For any change to the kubemoot repo, run the quickstart on an
-empty `kind` cluster. It installs the operator, a small CPU model, and a two-agent
-crew, asks the crew a question, and checks that an answer comes back. CI runs the same
-script against every release's images, and Publish Release runs it end to end on the release
+**Quickstart smoke test.** For any change to the kubemoot repo, run the install on an
+empty `kind` cluster. `kmctl install` installs the operator, a small CPU model, and a two-agent
+crew; `test/quickstart/ask-crew.sh` then asks the crew a question and checks that an answer comes back
+and that the scheduler placed every model call. CI runs the same path (the download script, then
+`kmctl install --plain` with flags) against every release's images, and Publish Release runs it end to end on the release
 candidate before it publishes anything: a candidate that fails the quickstart is not published.
 
 On the candidate it then checks that the first crew a user makes works. It builds the kmctl
@@ -187,12 +188,15 @@ asks which pods run in its namespace, and checks that the answer comes from real
 it must name at least one pod `kubectl get pods` lists there by its full generated name, which
 a model cannot guess, and must name no pod that does not exist. It asks once and does not retry. To run it by
 hand after the quickstart, put a `kmctl` on your path and run
-`./quickstart/test-scaffolded-crew.sh`.
+`./test/quickstart/test-scaffolded-crew.sh`.
 
 ```bash
 kind create cluster --name kubemoot
-./quickstart/quickstart.sh
+curl -fsSL https://kubemoot.org/get-kmctl | sh -s -- --plain --yes --context kind-kubemoot --model-server cpu
+bash test/quickstart/ask-crew.sh
 ```
+
+To install the chart and the manifests of your checkout, add `--chart operator/chart/kubemoot-operator --manifests quickstart`.
 
 **Integration tests** run against a cluster with Kubemoot installed:
 

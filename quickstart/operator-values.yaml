@@ -44,4 +44,4 @@ modelServers:
     # spend on models (matches the Deployment's request in ollama.yaml with headroom).
     memoryMiB: 7168
     models:
-      - model: granite4.1:3b   # quickstart.sh replaces it when QUICKSTART_MODEL is set
+      - model: granite4.1:3b   # kmctl install --set or -f replaces it
