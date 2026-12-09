@@ -195,6 +195,26 @@ func (r *AgentReconciler) sidecarContractData(ctx context.Context, agent *kubemo
 	return string(data), nil
 }
 
+// sidecarContractHashData is the contract the pod template's hash is taken from: the contract
+// without its model aliases. The aliases follow which ModelServers exist, and a change to the
+// pod template restarts the pod, so the aliases ride in the contract ConfigMap only (the mounted
+// file the kubelet refreshes) and never in the hash.
+func (r *AgentReconciler) sidecarContractHashData(ctx context.Context, agent *kubemootv1alpha1.Agent, mulling, triage *modelPick) (string, error) {
+	if err := validateSidecarAgent(agent, r.harnessImage(agent)); err != nil {
+		return "", err
+	}
+	c := r.buildContract(ctx, agent, mulling, triage)
+	// A fixed alias stands in, so the contract stays valid and only what is not the choice is hashed.
+	c.Models = meshcontract.Models{Aliases: map[string]meshcontract.Alias{
+		meshcontract.DefaultAlias: {Candidates: []string{"-"}}, meshcontract.TriageAlias: {Candidates: []string{"-"}},
+	}}
+	data, err := c.Marshal()
+	if err != nil {
+		return "", err
+	}
+	return string(data), nil
+}
+
 // agentIdentity is who the agent is on the bus. The contract and the durable consumer both come
 // from it, so they cannot name different consumers.
 func agentIdentity(agent *kubemootv1alpha1.Agent) meshcontract.Identity {
@@ -301,7 +321,7 @@ func (r *AgentReconciler) buildSidecarDeployment(ctx context.Context, agent *kub
 			Volumes:          []corev1.Volume{{Name: harnessTmpVolume, VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}}},
 		},
 	}
-	if data, err := r.sidecarContractData(ctx, agent, mulling, triage); err == nil {
+	if data, err := r.sidecarContractHashData(ctx, agent, mulling, triage); err == nil {
 		tmpl.Annotations[contractHashAnnotation] = hashString(data)
 	}
 	patch := r.sidecarPatch(agent, policyCMName)

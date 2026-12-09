@@ -19,6 +19,7 @@ import (
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
 )
 
 const (
@@ -35,7 +36,7 @@ func (g *rolloutRig) addJoiningServer() (*kubemootv1alpha1.ModelServer, *kubemoo
 	g.t.Helper()
 	server := &kubemootv1alpha1.ModelServer{
 		ObjectMeta: metav1.ObjectMeta{Name: joinServerName, Namespace: testNS1},
-		Spec:       kubemootv1alpha1.ModelServerSpec{Type: kubemootv1alpha1.ServerTypeVLLM, Endpoint: joinEndpoint},
+		Spec:       kubemootv1alpha1.ModelServerSpec{Type: kubemootv1alpha1.ServerTypeOllama, Endpoint: joinEndpoint},
 		Status:     kubemootv1alpha1.ModelServerStatus{Ready: true},
 	}
 	model := &kubemootv1alpha1.Model{
@@ -96,21 +97,88 @@ func TestAModelServerJoiningLeavesThePodTemplateAlone(t *testing.T) {
 	}
 }
 
-// The pod template holds none of the values that follow the servers: the model, endpoint,
-// engine type, candidates and preferFaster all reach the pod through the binding.
-func TestThePodTemplateCarriesNoModelValues(t *testing.T) {
+// The model env is a seed: set when the Deployment is created, with the binding's values, and
+// kept as it is, for a runtime that does not read the binding yet.
+func TestThePodTemplateHoldsTheModelEnvAsASeedSetOnce(t *testing.T) {
 	g := newRolloutRig(t, true)
 	g.reconcile()
-	env := rolloutEnv(g.deployment())
-	for _, name := range []string{envModelModel, envModelEndpoint, envTriageModel, envTriageEndpoint, envModelServer,
-		envModelCandidatesMulling, envModelCandidatesTriage, envModelPreferFasterMulling, envModelPreferFasterTriage} {
-		if v, has := env[name]; has {
-			t.Errorf("pod env holds %s = %q", name, v)
-		}
+	seed := rolloutEnv(g.deployment())
+	if seed[envModelModel] != testModelID || seed[envModelEndpoint] != testProvEndpoint {
+		t.Fatalf("a Deployment created with a model gets its env: %v", seed)
 	}
 	if g.binding()[envModelModel] != testModelID {
 		t.Errorf("binding = %v, want the bound model", g.binding())
 	}
+	g.addJoiningServer()
+	g.reconcile()
+	for _, name := range []string{envModelModel, envModelEndpoint, envModelServer, envModelCandidatesMulling} {
+		if got := rolloutEnv(g.deployment())[name]; got != seed[name] {
+			t.Errorf("%s = %q after a server joined, want the seed %q", name, got, seed[name])
+		}
+	}
+}
+
+// A Deployment created while no model server exists still gets its whole base env, and a server
+// joining later leaves it as it is: the choice reaches the pod through the binding.
+func TestADeploymentCreatedWithNoModelServerKeepsItsTemplateWhenOneJoins(t *testing.T) {
+	g := newRolloutRig(t, false)
+	g.reconcile()
+	env := rolloutEnv(g.deployment())
+	if env[envAgentName] != rolloutAgent || env[envPromptFile] == "" {
+		t.Fatalf("the base env must be valid without a model: %v", env)
+	}
+	if _, has := env[envModelModel]; has {
+		t.Fatalf("no model server, no model env: %v", env)
+	}
+	hash := g.templateHash()
+
+	g.setModelReady(true)
+	g.addJoiningServer()
+	g.reconcile()
+
+	if got := g.templateHash(); got != hash {
+		t.Errorf("pod template hash changed from %s to %s when a ModelServer joined", hash, got)
+	}
+	if g.binding()[envModelModel] == "" {
+		t.Errorf("the binding must carry the model now: %v", g.binding())
+	}
+}
+
+// A sidecar-mode Agent is the same: the contract ConfigMap follows the servers, and the contract
+// hash in the pod template does not.
+func TestASidecarAgentKeepsItsTemplateWhenAModelServerJoins(t *testing.T) {
+	g := newRolloutRig(t, true)
+	g.editAgent(func(a *kubemootv1alpha1.Agent) {
+		a.Spec.Harness = sidecarAgent().Spec.Harness
+		a.Spec.Deployment = nil
+	})
+	g.reconcile()
+	hash, contract := g.templateHash(), g.contract()
+	if contract == "" || hash == "" {
+		t.Fatalf("setup: the sidecar agent must be built (contract %q)", contract)
+	}
+
+	// A server joins and the first one's model goes away: the pick moves to the joined server.
+	g.addJoiningServer()
+	g.setModelReady(false)
+	g.reconcile()
+
+	if got := g.templateHash(); got != hash {
+		t.Errorf("pod template hash changed from %s to %s when the servers changed", hash, got)
+	}
+	if g.contract() == contract {
+		t.Errorf("the contract ConfigMap must follow the joined server")
+	}
+}
+
+func (g *rolloutRig) contract() string {
+	g.t.Helper()
+	cm := &corev1.ConfigMap{}
+	key := types.NamespacedName{Name: rolloutAgent + "-contract", Namespace: testNS1}
+	if err := g.cli.Get(context.Background(), key, cm); err != nil {
+		return ""
+	}
+	return cm.Data["contract.yaml"]
 }
 
 // A pod an earlier operator built holds the model in its env; with no binding yet, a held pick
