@@ -7,7 +7,7 @@ description: "Prerequisites and the Helm install of the Kubemoot operator; other
 This page installs the **Kubemoot operator**: what a cluster needs before it runs, and
 how to install it on your own cluster - the accelerator-backed deployment Kubemoot is
 built for. If you want to try the protocol first without an accelerator, the
-[Quickstart](../quickstart/) runs a smaller CPU-only trial with its own script and its
+[Quickstart](../quickstart/) runs a smaller CPU-only trial with `kmctl install` and its
 own limits, described below. To see where the operator, the model server, and your
 machines sit in a cluster before you start, read
 [How the Pieces Fit Together](../how-the-pieces-fit-together/).
@@ -68,9 +68,9 @@ node with 2 CPUs and 9 GB free and no accelerator, on Ollama, and its
 accelerator deployment: smaller models, a smaller crew, and slower answers. The rest of
 this page installs the accelerator-backed profile, on vLLM.
 
-The Quickstart's script reads your kubeconfig and asks whether to install into a new
+`kmctl install` reads your kubeconfig and asks whether to install into a new
 [kind](https://kind.sigs.k8s.io/) cluster or one of your existing contexts, checks the context
-before it changes anything, and ships an [uninstall script](../quickstart/#uninstall) that removes
+before it changes anything, and has a matching [`kmctl uninstall`](../quickstart/#uninstall) that removes
 exactly what it installed. This page's install is yours to run and to remove with Helm, and
 the quickstart's checks (Kubernetes 1.35 or later, a default StorageClass, permission to create
 CRDs and namespaces) are a fair list of what your cluster needs for it too.
@@ -148,34 +148,33 @@ modelServers:
         endpoint: http://host.docker.internal:8000
 ```
 
-Today the [Quickstart](../quickstart/) script does not look for a server on your machine: it
-installs a small CPU Ollama inside the cluster, which is slow. To use the server you already run,
-make a kind cluster, install NATS, CloudNativePG and the operator as this page shows, with the
-values above, and apply the starter crew. Coming: `kmctl install`, one command that finds the Ollama
-or vLLM on your machine and registers it, and a way to give the cluster's own model server your
-accelerator; neither is part of the installer today.
+The [Quickstart](../quickstart/) looks for a server on your machine: `kmctl install` checks
+`localhost:11434` for Ollama and `localhost:8000` for a vLLM or another OpenAI-compatible server,
+names what it finds and the models on it, and registers it as the `ollama-host` or `vllm-host`
+ModelServer. With none found it installs a small CPU Ollama inside the cluster, which is slow, and says
+so. `--model-server host` or `--model-server cpu` answers the question up front. To wire a server
+by hand instead, make a kind cluster, install NATS, CloudNativePG and the operator as this page
+shows, with the values above, and apply the starter crew.
 
 ### Per operating system
 
-What a machine needs to run the Quickstart, and to run it against a model server of your own. The
-Quickstart script needs **9 GB** of free memory today, because it installs a CPU model in the
-cluster; the cluster without any model measured **3 GB** ([how that was measured](https://github.com/kubemoot/kubemoot/blob/main/quickstart/README.md#how-much-memory-it-needs)).
-The script checks this before it changes anything, and stops with a message like this one:
+What a machine needs to run the Quickstart, and to run it against a model server of your own.
+`kmctl install` needs **9 GB** of free memory with the CPU model in the cluster, and **3 GB** when a
+model server on the machine does the inference ([how that was measured](https://github.com/kubemoot/kubemoot/blob/main/quickstart/README.md#how-much-memory-it-needs)).
+It checks this before it changes anything, and stops with a message like this one:
 
 ```
-quickstart: not enough memory: 6.2 GB free on this machine, and the install needs at least 9.0 GB. Nothing was changed.
-  Close other applications to free memory.
-  Or run again and choose an existing context that has the room (or pass --context NAME).
+Memory: 6.2 GiB free, but the install needs at least 9.0 GiB with the CPU model. Nothing was changed.
+  Close other applications, or install Ollama on this machine and run kmctl install again.
 ```
 
 {{< tabpane text=true >}}
 {{% tab header="Linux" %}}
 **Prerequisites.** Docker Engine (or Podman), [kind](https://kind.sigs.k8s.io/), `kubectl`, `helm`,
-`python3`, and `amd64` hardware.
+and `amd64` hardware. `kmctl` comes from the download script on the [Quickstart](../quickstart/) page.
 
-**Memory.** The script reads `MemAvailable` from `/proc/meminfo` (`free -m` shows it in the
-`available` column) and needs 9 GB of it. When it is short, it says
-`Close other applications to free memory.`
+**Memory.** `kmctl install` reads `MemAvailable` from `/proc/meminfo` (`free -m` shows it in the
+`available` column) and needs 9 GB of it with the CPU model, 3 GB with a model server on the machine.
 
 **Ollama.** Install it from [ollama.com](https://ollama.com/download), then listen on all
 interfaces: `OLLAMA_HOST=0.0.0.0 ollama serve` (with the systemd service, add
@@ -189,13 +188,12 @@ It needs a supported accelerator and its drivers on the host; see the
 {{% /tab %}}
 {{% tab header="macOS" %}}
 **Prerequisites.** [Docker Desktop](https://www.docker.com/products/docker-desktop/) (the kind node
-runs inside its VM), kind, `kubectl`, `helm` and `python3`. Kubemoot's images are `amd64` only, so
+runs inside its VM), kind, `kubectl` and `helm`. Kubemoot's images are `amd64` only, so
 on Apple silicon they run under emulation or fail to start; see the [Roadmap](../roadmap/#images-for-arm64).
 
-**Memory.** The script sums the free, inactive and speculative pages of `vm_stat` and needs 9 GB.
-Docker Desktop's VM has its own limit, which the script does not read
-today: set it to at least that much in Docker Desktop under Settings > Resources > Memory. When
-memory is short the script says `Close other apps.` and a reminder of Docker Desktop's limit.
+**Memory.** `kmctl install` sums the free, inactive and speculative pages of `vm_stat` and needs 9 GB with the CPU model
+(3 GB with a host model server). It also checks the container engine's own limit; set Docker Desktop's VM to at least
+that much under Settings > Resources > Memory.
 
 **Ollama.** Install the [Ollama app](https://ollama.com/download) (it uses the Apple GPU). The app
 listens on localhost only; to let the cluster in, run `launchctl setenv OLLAMA_HOST 0.0.0.0` and
@@ -208,10 +206,10 @@ Ollama.
 {{% tab header="Windows with WSL" %}}
 **Prerequisites.** Windows with WSL 2 and a Linux distribution, and everything below run inside that
 distribution: Docker (Docker Desktop with its WSL integration, or Docker Engine in the distribution),
-kind, `kubectl`, `helm`, `python3`. The Windows command line is not supported.
+kind, `kubectl`, `helm`. The Windows command line is not supported.
 
 **Memory.** Inside WSL the limit that counts is the WSL VM's, which Windows sets to part of your
-RAM. The script reads it from `/proc/meminfo` and needs 9 GB. To raise
+RAM. `kmctl install` reads it from `/proc/meminfo` and needs 9 GB with the CPU model. To raise
 it, create `%UserProfile%\.wslconfig` in Windows with
 
 ```
@@ -219,8 +217,7 @@ it, create `%UserProfile%\.wslconfig` in Windows with
 memory=12GB
 ```
 
-then run `wsl --shutdown` in Windows and open WSL again. When memory is short the script prints this
-advice itself.
+then run `wsl --shutdown` in Windows and open WSL again.
 
 **Ollama.** Run Ollama inside WSL, the same as on Linux (`OLLAMA_HOST=0.0.0.0 ollama serve`), so the
 cluster reaches it by the `kind` network's gateway address. An Ollama installed on the Windows side

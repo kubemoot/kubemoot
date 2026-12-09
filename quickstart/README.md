@@ -1,90 +1,50 @@
-# Kubemoot quickstart
+# Installer manifests
 
-From an empty Kubernetes cluster to a crew of agents answering a question, in one
-script. It installs the pieces a Kubemoot deployment always has, on the smallest
-footprint that still holds a real consensus discussion:
-
-| Step | What | Why |
-|---|---|---|
-| 1 | NATS with JetStream (release `nats`, namespace `nats`) | every discussion is carried over NATS; the operator bootstraps its streams |
-| 2 | Ollama on CPU, and the CloudNativePG operator | Ollama is the quickstart engine: familiar, and it runs anywhere. CloudNativePG runs the vector store (a Cluster with pgvector, `kubemootConfig.vectorStore.cloudNativePG` in `operator-values.yaml`); it needs Kubernetes 1.35 or later, because the extension is mounted as an image volume. An installation on accelerators prefers vLLM over Ollama (see the installation guide) |
-| 3 | The operator Helm chart with `operator-values.yaml`, which also declares a `ModelServer` for that Ollama and one model, `qwen2.5:1.5b`, in the cluster's model catalog | the chart always runs the placement service (one replica here), the scheduler that places every model call; the dashboard is on with no route (the script prints the `kubectl port-forward` that opens it); admission webhooks, Grafana dashboards, the internal MCP servers, the NATS MCP server and the verify runner are off. The `ModelServer` is the endpoint the scheduler binds agents to at inference time |
-| 4 | The operator marks the `ModelServer` ready and downloads the model onto it | the model is a catalog entry, not part of the crew; the script waits for the download |
-| 5 | The `hello` crew: a coordinator, one Tooler, six `PromptModule`s, and no `Model`s | the smallest crew that deliberates; prompts are ADL rules you can `kubectl apply`. Its agents are scheduled from the catalog |
-| 6 | One question through the crew's discussion gateway | the answer comes back as the discussion's synthesis, and `check-placement.sh` prints the server each model call was placed on and why. It fails when a call carries no server or its pick reason says "static": an answer that no scheduler placed is not a Kubemoot answer |
-
-## Run it
+The manifests `kmctl install` applies to take an empty Kubernetes cluster to a crew of agents
+answering a question. There is one install path:
 
 ```bash
-git checkout "$(git describe --tags --abbrev=0 --match 'operator-chart-v[0-9]*' --exclude '*-rc.*')"
-./quickstart/quickstart.sh
+curl -fsSL https://kubemoot.org/get-kmctl | sh -
 ```
 
-### Where it installs
+The download script installs `kmctl` and runs `kmctl install`. Publish Release attaches this
+directory's manifests to the GitHub Release as `installer-manifests.tar.gz`, with `checksums.txt` and
+its keyless signature, so `kmctl install` installs the manifests that belong to the chart it installs.
+`kmctl install --manifests quickstart` uses this checkout's copy instead (air-gapped installs and
+unreleased testing). The old shell installer (`quickstart.sh`, `target.sh`, `uninstall.sh`) is gone.
 
-The script reads your kubeconfig, shows your current context, and asks where to install:
+| File | What |
+|---|---|
+| `nats-values.yaml` | values of the upstream NATS chart: JetStream on, one replica, operator mode |
+| `operator-values.yaml` | the operator chart's values for the trial: placement service, dashboard with no route, a `ModelServer` for Ollama and one model, `qwen2.5:1.5b`, in the catalog |
+| `ollama.yaml` | the CPU Ollama Deployment, used when no model server runs on the machine |
+| `crew/` | the Moot `hello`, the six `PromptModule`s, the agents and the Crew: a coordinator and one Tooler, no `Model`s (agents are scheduled from the catalog) |
+| `fetch-chart.sh` | downloads a chart from a repository with retries (the chaos and identity test scripts use it) |
 
-```
-  1) a new kind cluster named kubemoot (default)
-  2) the existing context my-laptop (current)
-  3) the existing context staging
-```
+What `kmctl install` creates, step by step: NATS with JetStream (release `nats`), a CPU Ollama (when
+no host server is found) and the CloudNativePG operator for the vector store (a Cluster with pgvector,
+`kubemootConfig.vectorStore.cloudNativePG` in `operator-values.yaml`; it needs Kubernetes 1.35 or later,
+because the extension is mounted as an image volume), the operator chart with `operator-values.yaml`,
+the model download, the `hello` crew, and one question through the crew's discussion gateway. See the
+[Quickstart](../docs/introduction/quickstart.md) for the walkthrough.
 
-Pressing Enter makes a new kind cluster, so nothing of yours is touched. An existing context is
-used only when you choose it by number. With no contexts, the new kind cluster is the only choice.
-[kind](https://kind.sigs.k8s.io/) is the one local cluster tool the quickstart uses; install it
-first if you want the new cluster. Your current kubectl context is not changed by the install
-(a new kind cluster is added to your kubeconfig, as `kind create cluster` always does).
+## CI
 
-Without a terminal, name the choice:
+[quickstart.yaml](../.github/workflows/quickstart.yaml) checks the path on every release: on a fresh
+kind cluster it runs the download script, then `kmctl install --plain` with flags, then
+`test/quickstart/ask-crew.sh`, which asks the crew a question, checks the answer (Paris) and has
+`check-placement.sh` prove the scheduler placed every model call (no server, or a reason that says
+"static", fails). A second install must refuse the cluster, and `kmctl uninstall` must leave no CRD, Helm
+release or namespace. Publish Release runs the same job on the release candidate, then
+`test/quickstart/test-scaffolded-crew.sh`, which scaffolds the crew `kmctl create` writes (with the kmctl
+release candidate built by `kmctl-ref.sh`), installs it, asks which pods run in its namespace and checks
+the answer against `kubectl get pods`. On every change to these manifests, the chart or the CRDs, CI also
+installs the checkout's CRDs on a kind cluster and has the API server validate the manifests and the
+chart's rendering, so the manifests and the chart on `main` cannot drift apart.
 
-| Flag | Environment | Meaning |
-|---|---|---|
-| `--new-kind` | `QUICKSTART_NEW_KIND=1` | make a new kind cluster |
-| `--context NAME` | `QUICKSTART_CONTEXT=NAME` | install into that existing context |
-| `--kind-name NAME` | `QUICKSTART_KIND_NAME` | the new cluster's name (default `kubemoot`) |
-| `--rerun` | `QUICKSTART_RERUN=1` | go on into an install this quickstart already recorded |
-
-The script stops, before it changes anything, when:
-
-- the context is unreachable;
-- Kubemoot is already installed there (its CRDs or the `kubemoot-operator` release exist), or a
-  kind cluster of that name already exists;
-- the cluster lacks something the quickstart needs, which it names: Kubernetes 1.35 or later, a
-  default StorageClass, or permission to create CRDs, namespaces and cluster roles.
-
-The script installs the published chart of the release it is checked out at, read from the
-git tag (`chart-version.sh`; no version is typed in a file), so the manifests next to it
-and the chart agree. The `git checkout` above selects the latest release. If the quickstart
-files differ from the latest release, as on a branch of `main` that changed them, the script
-stops and says so; set `KUBEMOOT_CHART_VERSION` to a chart you know matches to override.
-
-Needs `kubectl`, `helm`, and `python3` (and `kind`, to make a new cluster), and a node with 2 CPUs and 9 GB free (the script checks this before it changes anything; see
-[How much memory it needs](#how-much-memory-it-needs)). Expect
-several minutes on a laptop: the model pull and the first discussion dominate. Release
-images are amd64 only today, so an arm64 machine runs them under emulation or fails to
-start them. The script waits on Kubernetes status
-fields, never on fixed sleeps; the timeouts are safety nets.
-
-To rerun into an install the quickstart made (to ask another question, or after a stop part way),
-pass `--rerun` with the same context: every step is an upgrade or a re-apply, and the script
-applies the chart's CRDs itself because `helm upgrade` never updates them.
-
-CI runs this script on a fresh kind cluster, then runs `uninstall.sh` and checks that no CRD, Helm
-release or quickstart namespace is left, against the exact images a release's chart pins,
-with the quickstart files as they were at that release: when a release publishes, on demand,
-and weekly against the latest release ([quickstart.yaml](../.github/workflows/quickstart.yaml)).
-On every change to the quickstart, the chart, or the CRDs, CI also installs the checkout's own
-CRDs on a kind cluster and has the API server validate the manifests the script applies and
-the chart renders, so the quickstart and the chart on `main` cannot drift apart. To test
-images you built yourself, load them into the cluster under the chart's registry prefix and
-run with `KUBEMOOT_CHART=operator/chart/kubemoot-operator KUBEMOOT_IMAGE_TAG=<your tag>`.
-
-Publish Release also runs `test-scaffolded-crew.sh` on the same cluster, after the quickstart and
-only for the release candidate. It scaffolds the crew `kmctl create` writes (with the kmctl release
-candidate, built from its newest rc tag by `kmctl-ref.sh`), installs it, waits for phase Ready and
-CapacityAvailable True, asks which pods run in its namespace, and checks that the answer names at least
-one pod `kubectl get pods` lists there by its full generated name and invents none. To run it by hand after the quickstart, with a `kmctl` on your path: `./quickstart/test-scaffolded-crew.sh`.
+To test images you built yourself, load them into the cluster under the chart's registry prefix and
+install with `--chart operator/chart/kubemoot-operator --manifests quickstart` and `--set image.tag=<your tag>`
+(see `test/chaos/coordinator/kind.sh` for the full set of values).
 
 ## One model on one machine
 
@@ -103,24 +63,24 @@ kubectl get agents,crew -n hello
 kubectl edit promptmodule hello-facts-system -n hello   # change a rule, ask again
 ```
 
-Ask another question: rerun with `--rerun` and `QUESTION="..." EXPECT=""`, or use `kmctl conversation ask hello "..." -n hello`.
+Ask another question with `kmctl conversation ask hello "..." -n hello`.
 
 ## How much memory it needs
 
-The script reads the memory before it changes anything and stops, saying how much is free, how much
+`kmctl install` reads the memory before it changes anything and stops, saying how much is free, how much
 it needs and what to do, when there is too little. On Linux and WSL it reads `MemAvailable` from
 `/proc/meminfo` (inside WSL that is the WSL VM, so its `.wslconfig` limit is what counts); on macOS it
 sums the free, inactive and speculative pages of `vm_stat`. For an existing context it adds up the
-allocatable memory of that cluster's nodes instead of the machine's. The numbers live in one place,
-`QS_BASE_MEMORY_MIB` and `QS_CPU_MODEL_MIB` in [target.sh](target.sh):
+allocatable memory of that cluster's nodes instead of the machine's. The numbers live in one place in kmctl,
+`BaseMemoryMiB` and `CPUModelMemoryMiB` in its `internal/install` package:
 
 | | Needs | What it is |
 |---|---|---|
-| Base, without a model | 3 GB (3072 MiB) | the kind node and its Kubernetes system pods, the operator, the placement service, the dashboard, NATS, CloudNativePG with the vector store and the starter crew. This is the number for an install whose model server runs outside the cluster; the script does not offer that today and requires the next row |
-| With the CPU model (what the script requires) | 9 GB (3072 + 6144 MiB) | adds the Ollama Deployment, whose memory limit is 6 GiB (the default `qwen2.5:1.5b` used 2.2 GiB) |
+| Base, without a model | 3 GB (3072 MiB) | the kind node and its Kubernetes system pods, the operator, the placement service, the dashboard, NATS, CloudNativePG with the vector store and the starter crew. This is the number for an install whose model server runs on the machine (Ollama or vLLM, which `kmctl install` finds and registers) |
+| With the CPU model | 9 GB (3072 + 6144 MiB) | adds the Ollama Deployment, whose memory limit is 6 GiB (the default `qwen2.5:1.5b` used 2.2 GiB) |
 
 How the base was measured (Linux under WSL2, Docker, kind, the quickstart and chart of a published release,
-the node image kind ships): a new kind cluster on a throwaway `KUBECONFIG`, then the unmodified quickstart
+the node image kind ships): a new kind cluster on a throwaway `KUBECONFIG`, then the shell installer that `kmctl install` replaced
 through its question and answer, with a sampler running every 10 s for the whole run. Two readings per
 sample: the kind node container's memory (`docker stats`, which includes reclaimable page cache) and each
 container's working set inside the node (`crictl stats`). Results:
@@ -134,58 +94,21 @@ container's working set inside the node (`crictl stats`). Results:
   images (the 1.5 GB Ollama image among them).
 - The base of 3 GiB is the steady 1.6 GiB rounded up with headroom for the image pulls of an install
   and a second question. The CPU model is added at its limit, not its measured use, because a larger
-  `QUICKSTART_MODEL` may use up to the limit.
+  model may use up to the limit.
 
 Not measured: a Mac (Docker Desktop's VM has its own limit, which the script does not read today:
 raise it in Docker Desktop, Settings > Resources, to at least the number above), and arm64 (the images
 are amd64 only). A machine with exactly the minimum free will swap while the model loads; the
 minimum is for a working install, not a fast one.
 
-## Uninstall
-
-```bash
-./quickstart/uninstall.sh
-```
-
-The install writes a small record of what it created (`~/.config/kubemoot/quickstart/<context>.state`,
-or under `XDG_CONFIG_HOME`; one `key=value` per line). The uninstall reads it and removes exactly that,
-in this order: the starter crew, the Moot `hello` and its namespace (the operator's finalizers do the
-work and the script waits for the deletion to finish), the Helm releases, the Ollama objects, the
-NATS trust Secret, the Kubemoot CRDs (and CloudNativePG's, when the quickstart installed it), and the
-namespaces the quickstart made. A kind cluster the quickstart created is deleted whole instead.
-
-- It never deletes a cluster or context the quickstart did not create, and it leaves alone a
-  namespace or a Helm release that existed before the install.
-- It acts only on the cluster it installed into. The install records a fingerprint (the
-  `kube-system` namespace UID and the API server URL); `uninstall.sh` and `--rerun` stop, naming the
-  recorded and the live values, when a context name now points at another cluster.
-- It reads a record only when every line is something the quickstart creates (its five namespaces,
-  its three releases, the Moot `hello`, its CRD groups); any other value rejects the whole file and
-  nothing is changed.
-- It asks before it runs a plan; `--yes` answers for you, except in the two cases below.
-- A kind cluster is deleted only when its context is `kind-NAME` for the recorded name and the
-  fingerprint matches. The plan warns that this removes everything in the cluster, including
-  workloads you added since. If the context is gone from your kubeconfig, `kind get clusters` must
-  still list the cluster, and you are asked to confirm even with `--yes`.
-- Another Moot in the cluster would be destroyed with the CRDs, so the script stops and names it;
-  `--include-others` deletes those too.
-- `--plan` prints the steps and stops. `--keep-cluster` empties a quickstart-made kind cluster
-  without deleting it. `--context NAME` picks the install when several are recorded.
-- With no record (the file was deleted), name the context: `uninstall.sh --context NAME`. The install
-  labels everything it creates (namespaces, the Helm release Secrets, the Moot, the crew) with
-  `kubemoot.ai/created-by=quickstart`, and with no record the script considers only objects that
-  carry it: a namespace or release of the same name that is yours is left alone. It never deletes
-  CRDs or the cluster in that case, and it always asks, even with `--yes`.
-
 ## Troubleshooting
 
-- **The answer says no agent contributed.** The 1.5B model sometimes stands aside.
-  Rerun the question; the script is idempotent.
+- **The answer says no agent contributed.** The 1.5B model sometimes stands aside. Ask again.
 - **The NATS pod stays `Pending`.** NATS keeps its stream on a PersistentVolumeClaim, so
-  the cluster needs a default StorageClass. `kind` provides one; the script checks this on an
+  the cluster needs a default StorageClass. `kind` provides one; `kmctl install` checks this on an
   existing context before it installs.
-- **"Kubemoot is already installed in context ..."** The script does not install over an
-  existing install. Remove it with `uninstall.sh`, or pass `--rerun` if this quickstart made it.
+- **"Kubemoot is already installed in context ..."** `kmctl install` does not install over an
+  existing install. Remove it with `kmctl uninstall`, or pass `--rerun` if kmctl made it.
 - **Ollama restarts or is killed.** The node needs 9 GB free; on a smaller node the
   kernel kills Ollama while it loads the model.
 

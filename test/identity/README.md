@@ -5,8 +5,8 @@ The reference identity provider (Dex) for kind, and the two-person test that che
 Kubemoot ships no identity provider. A namespace's Moot names any OpenID Connect provider in
 `spec.door.access.oidc` (see `docs/concepts/who-is-asking.md`). Dex is the reference one: small,
 Apache-2.0, and it federates to the directory an install already has. These files live in `test/`
-rather than `quickstart/` because they are a CI fixture first: the quickstart's files are checked
-against the release tag, and the staging workflow runs these from the commit it stages.
+rather than `quickstart/` because they are a CI fixture first: the installer manifests in `quickstart/` are attached to the release,
+and the staging workflow runs these from the commit it stages.
 
 | File | What it is |
 |------|------------|

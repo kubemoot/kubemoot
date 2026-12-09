@@ -90,17 +90,20 @@ Because these are CRDs, you author crews with `kubectl apply`, review changes wi
 
 ## Quick start
 
-A CPU trial you can run on a laptop, no accelerator required: one script installs everything
+A CPU trial you can run on a laptop, no accelerator required: one command installs everything
 on an empty cluster (`kind` works) and has a two-agent crew answer a question over
 NATS, a CPU Ollama with a small model, the operator chart, a `ModelServer`, and the
 `hello` crew.
 
 ```bash
-kind create cluster --name kubemoot
-./quickstart/quickstart.sh
+curl -fsSL https://kubemoot.org/get-kmctl | sh -
 ```
 
-The same script runs in CI against every release's images
+The script installs `kmctl`, checks its checksum and signature, and runs `kmctl install`, which asks
+where to install (a new `kind` cluster is the default) and removes what it installed with
+`kmctl uninstall`.
+
+The same path runs in CI against every release's images
 ([quickstart.yaml](.github/workflows/quickstart.yaml)), so if it breaks, the build is
 red before you see it. Details, options, and what each step creates:
 [quickstart/README.md](quickstart/README.md). For the narrated walkthrough and the CPU
@@ -140,7 +143,7 @@ packaged crews. See [docs/ecosystem/](docs/ecosystem/) for the full picture.
 
 Kubemoot is an independent open-source project under the Apache License 2.0. Contributing, support, governance, the code of conduct, security reporting, and releases are documented in one place: the [Community section of kubemoot.org](https://kubemoot.org/docs/community/). Ask questions and share ideas in [GitHub Discussions](https://github.com/orgs/kubemoot/discussions). Write to moot@kubemoot.org for anything else. Use security@kubemoot.org only to report a vulnerability, privately.
 
-The [Development Guide](docs/community/development.md) covers the repository layout, prerequisites, and how to build and test each component. Run `./quickstart/quickstart.sh` on an empty `kind` cluster as a smoke test before opening a pull request. Security details, including the platform's known limitations, are in [SECURITY.md](SECURITY.md).
+The [Development Guide](docs/community/development.md) covers the repository layout, prerequisites, and how to build and test each component. Run the install from the [Quickstart](docs/introduction/quickstart.md) on an empty `kind` cluster as a smoke test before opening a pull request. Security details, including the platform's known limitations, are in [SECURITY.md](SECURITY.md).
 
 ## License
 

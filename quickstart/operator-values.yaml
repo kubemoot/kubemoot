@@ -44,4 +44,4 @@ modelServers:
     # spend on models (matches the Deployment's request in ollama.yaml with headroom).
     memoryMiB: 6144
     models:
-      - model: qwen2.5:1.5b   # quickstart.sh replaces it when QUICKSTART_MODEL is set
+      - model: qwen2.5:1.5b   # kmctl install --set or -f replaces it
