@@ -10,4 +10,4 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
-    uses: kubemoot/release-actions/.github/workflows/dependabot-auto-merge.yaml@89fa7dc339de6700ec385a2eff23e4d2c145d392 # v0.13.2
+    uses: kubemoot/release-actions/.github/workflows/dependabot-auto-merge.yaml@75c040721eec9b30753420c7f036e678e41bbebd # v0.13.4
