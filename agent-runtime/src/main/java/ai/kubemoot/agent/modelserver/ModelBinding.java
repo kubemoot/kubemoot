@@ -51,9 +51,18 @@ public final class ModelBinding {
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
     /** What was read from a file: its identity (path, modified time, size) and its values. */
-    private record Loaded(String path, long modified, long size, Map<String, String> values) {}
+    private record Loaded(String path, long modified, long size, Map<String, String> values) {
+        boolean is(File file, long modifiedAt, long sizeOf) {
+            return path.equals(file.getPath()) && modified == modifiedAt && size == sizeOf;
+        }
+    }
+
+    /** The static fallback's engine type and endpoint and the model bound (empty: the configured one), taken from one reading of the binding. */
+    public record Choice(String server, String endpoint, Optional<String> model) {}
 
     private static volatile Loaded loaded = new Loaded("", 0L, -1L, Map.of());
+    /** How many times a changed file was parsed (tests: a bad file is judged once, not at every call). */
+    static volatile int reads;
 
     private ModelBinding() {
     }
@@ -67,28 +76,62 @@ public final class ModelBinding {
         }
         long modified = file.lastModified();
         long size = file.length();
-        if (seen.path().equals(file.getPath()) && seen.modified() == modified && seen.size() == size) {
+        if (seen.is(file, modified, size)) {
             return seen.values();
         }
-        return load(file, modified, size, seen);
+        return load(file, modified, size);
     }
 
-    private static synchronized Map<String, String> load(File file, long modified, long size, Loaded was) {
+    /**
+     * One snapshot of the binding for a call that needs the model and its endpoint together: they
+     * come from the same reading, so a rewrite between two reads cannot pair one server's model
+     * with another's endpoint.
+     */
+    public static Choice choice(AgentProperties properties) {
+        Map<String, String> v = values();
+        return new Choice(
+                text(v, SERVER).orElseGet(() -> properties.model().server()),
+                text(v, ENDPOINT).orElseGet(() -> properties.model().endpoint()),
+                text(v, MODEL));
+    }
+
+    private static synchronized Map<String, String> load(File file, long modified, long size) {
         Loaded current = loaded;
-        if (current != was && current.path().equals(file.getPath()) && current.modified() == modified
-                && current.size() == size) {
+        if (current.is(file, modified, size)) {
             return current.values();
         }
+        reads++;
+        Map<String, String> good = current.path().equals(file.getPath()) ? current.values() : Map.of();
         try {
             Map<String, String> read = parse(MAPPER.readTree(file));
+            String problem = invalid(read);
+            if (problem != null) {
+                // Remember this file as seen, so it is judged and reported once, not at every call.
+                loaded = new Loaded(file.getPath(), modified, size, good);
+                log.warn("Model binding at {} is invalid ({}); keeping the last one", file, problem);
+                return good;
+            }
             loaded = new Loaded(file.getPath(), modified, size, read);
             log.info("Model binding read from {}: model={} endpoint={}", file, read.get(MODEL), read.get(ENDPOINT));
             return read;
         } catch (IOException e) {
-            // Keep the last good binding; the file is read again when it changes.
+            loaded = new Loaded(file.getPath(), modified, size, good);
             log.warn("Model binding at {} is unreadable ({}); keeping the last one", file, e.getMessage());
-            return current.path().equals(file.getPath()) ? current.values() : Map.of();
+            return good;
         }
+    }
+
+    /** Why a binding cannot be used, or null: a bound model needs its endpoint, or a call has nowhere to go. */
+    private static String invalid(Map<String, String> read) {
+        if (text(read, MODEL).isPresent() && text(read, ENDPOINT).isEmpty()) {
+            return "a model without an endpoint";
+        }
+        return null;
+    }
+
+    private static Optional<String> text(Map<String, String> values, String name) {
+        String v = values.get(name);
+        return v == null || v.isBlank() ? Optional.empty() : Optional.of(v);
     }
 
     /** Text values by name; a value that is not text is skipped. Tree navigation, safe in a native build. */
@@ -110,13 +153,7 @@ public final class ModelBinding {
     }
 
     private static Optional<String> value(String name) {
-        String v = values().get(name);
-        return v == null || v.isBlank() ? Optional.empty() : Optional.of(v);
-    }
-
-    /** The model bound to the agent, {@code configured} when none is published: a preference and a label, never the model a call must use. */
-    public static String model(AgentProperties.Model configured) {
-        return model(configured.model());
+        return text(values(), name);
     }
 
     /** The bound model, {@code configured} when none is published. */

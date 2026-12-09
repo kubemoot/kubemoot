@@ -52,7 +52,7 @@ func TestThinkEnvRendering(t *testing.T) {
 	tru, fls := true, false
 
 	t.Run("think=false renders KUBEMOOT_MODEL_THINK=false", func(t *testing.T) {
-		env := r.buildEnvVars(context.Background(), mkAgent(&fls), 8080)
+		env := r.buildEnvVars(context.Background(), mkAgent(&fls), modelChoiceEnv{}, 8080)
 		v, ok := envValue(env, "KUBEMOOT_MODEL_THINK")
 		if !ok || v != testEnvFalse {
 			t.Fatalf("want KUBEMOOT_MODEL_THINK=false, got %q present=%v", v, ok)
@@ -60,7 +60,7 @@ func TestThinkEnvRendering(t *testing.T) {
 	})
 
 	t.Run("think=true renders KUBEMOOT_MODEL_THINK=true", func(t *testing.T) {
-		env := r.buildEnvVars(context.Background(), mkAgent(&tru), 8080)
+		env := r.buildEnvVars(context.Background(), mkAgent(&tru), modelChoiceEnv{}, 8080)
 		v, ok := envValue(env, "KUBEMOOT_MODEL_THINK")
 		if !ok || v != testEnvTrue {
 			t.Fatalf("want KUBEMOOT_MODEL_THINK=true, got %q present=%v", v, ok)
@@ -68,7 +68,7 @@ func TestThinkEnvRendering(t *testing.T) {
 	})
 
 	t.Run("think unset omits KUBEMOOT_MODEL_THINK", func(t *testing.T) {
-		env := r.buildEnvVars(context.Background(), mkAgent(nil), 8080)
+		env := r.buildEnvVars(context.Background(), mkAgent(nil), modelChoiceEnv{}, 8080)
 		if v, ok := envValue(env, "KUBEMOOT_MODEL_THINK"); ok {
 			t.Fatalf("want KUBEMOOT_MODEL_THINK absent, got %q", v)
 		}
@@ -140,7 +140,7 @@ func TestCoordinatorHasAnalystsEnv(t *testing.T) {
 	t.Run("present with an analyst in the crew", func(t *testing.T) {
 		cli := fake.NewClientBuilder().WithScheme(scheme).WithObjects(coord, analyst).Build()
 		r := &AgentReconciler{Client: cli}
-		env := r.buildEnvVars(context.Background(), coord, 8080)
+		env := r.buildEnvVars(context.Background(), coord, modelChoiceEnv{}, 8080)
 		if v, ok := envValue(env, "KUBEMOOT_DISCUSS_HAS_ANALYSTS"); !ok || v != testEnvTrue {
 			t.Fatalf("want KUBEMOOT_DISCUSS_HAS_ANALYSTS=true, got %q present=%v", v, ok)
 		}
@@ -149,7 +149,7 @@ func TestCoordinatorHasAnalystsEnv(t *testing.T) {
 	t.Run("absent with no analyst in the crew", func(t *testing.T) {
 		cli := fake.NewClientBuilder().WithScheme(scheme).WithObjects(coord).Build()
 		r := &AgentReconciler{Client: cli}
-		env := r.buildEnvVars(context.Background(), coord, 8080)
+		env := r.buildEnvVars(context.Background(), coord, modelChoiceEnv{}, 8080)
 		if v, ok := envValue(env, "KUBEMOOT_DISCUSS_HAS_ANALYSTS"); ok {
 			t.Fatalf("want KUBEMOOT_DISCUSS_HAS_ANALYSTS absent, got %q", v)
 		}
@@ -172,7 +172,7 @@ func TestCrewVersionEnvRendering(t *testing.T) {
 			Name: "a", Namespace: testCrewNamespace,
 			Labels: map[string]string{crewVersionLabel: testVersion142},
 		}}
-		env := r.buildEnvVars(context.Background(), agent, 8080)
+		env := r.buildEnvVars(context.Background(), agent, modelChoiceEnv{}, 8080)
 		if v, ok := envValue(env, "KUBEMOOT_CREW_VERSION"); !ok || v != testVersion142 {
 			t.Fatalf("want KUBEMOOT_CREW_VERSION=1.4.2, got %q present=%v", v, ok)
 		}
@@ -180,7 +180,7 @@ func TestCrewVersionEnvRendering(t *testing.T) {
 
 	t.Run("no label omits KUBEMOOT_CREW_VERSION", func(t *testing.T) {
 		agent := &kubemootv1alpha1.Agent{ObjectMeta: metav1.ObjectMeta{Name: "a", Namespace: testCrewNamespace}}
-		env := r.buildEnvVars(context.Background(), agent, 8080)
+		env := r.buildEnvVars(context.Background(), agent, modelChoiceEnv{}, 8080)
 		if _, ok := envValue(env, "KUBEMOOT_CREW_VERSION"); ok {
 			t.Fatalf("KUBEMOOT_CREW_VERSION should be absent for a crew with no chart version")
 		}

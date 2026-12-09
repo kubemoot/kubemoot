@@ -69,7 +69,7 @@ func TestAgentEnvCarriesNamespaceFromDownwardAPI(t *testing.T) {
 	agent := &kubemootv1alpha1.Agent{ObjectMeta: metav1.ObjectMeta{
 		Name: "a", Namespace: testNamespaceA, Labels: map[string]string{labelCrew: testCrewPilot},
 	}}
-	env := r.buildEnvVars(context.Background(), agent, 8080)
+	env := r.buildEnvVars(context.Background(), agent, modelChoiceEnv{}, 8080)
 	assertNamespaceFieldRef(t, env)
 	if v, _ := envValue(env, "KUBEMOOT_CREW"); v != testCrewPilot {
 		t.Errorf("KUBEMOOT_CREW = %q, want pilot", v)

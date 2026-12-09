@@ -31,7 +31,7 @@ func TestModelBindingCarriesTheServersEngineType(t *testing.T) {
 // The agent's pod reads its engine type from the binding, never from its template.
 func TestEngineTypeIsNotInThePodEnv(t *testing.T) {
 	agent := &kubemootv1alpha1.Agent{ObjectMeta: metav1.ObjectMeta{Name: "a"}}
-	if _, ok := envValue(baseAgentEnvVars(agent, "", 8080), envModelServer); ok {
+	if _, ok := envValue(baseAgentEnvVars(agent, "", modelChoiceEnv{}, 8080), envModelServer); ok {
 		t.Errorf("%s is in the pod env", envModelServer)
 	}
 }

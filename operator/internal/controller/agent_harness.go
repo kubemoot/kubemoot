@@ -185,29 +185,31 @@ func (r *AgentReconciler) buildContract(ctx context.Context, agent *kubemootv1al
 // sidecarContractData validates a sidecar-mode Agent and renders its contract.yaml. An error
 // here is a fault in the Agent, not a transient failure.
 func (r *AgentReconciler) sidecarContractData(ctx context.Context, agent *kubemootv1alpha1.Agent, mulling, triage *modelPick) (string, error) {
-	if err := validateSidecarAgent(agent, r.harnessImage(agent)); err != nil {
-		return "", err
-	}
-	data, err := r.buildContract(ctx, agent, mulling, triage).Marshal()
-	if err != nil {
-		return "", err
-	}
-	return string(data), nil
+	return r.renderContract(ctx, agent, mulling, triage, nil)
 }
 
 // sidecarContractHashData is the contract the pod template's hash is taken from: the contract
 // without its model aliases. The aliases follow which ModelServers exist, and a change to the
 // pod template restarts the pod, so the aliases ride in the contract ConfigMap only (the mounted
-// file the kubelet refreshes) and never in the hash.
+// file the kubelet refreshes) and never in the hash. A fixed alias stands in, so the contract
+// stays valid.
 func (r *AgentReconciler) sidecarContractHashData(ctx context.Context, agent *kubemootv1alpha1.Agent, mulling, triage *modelPick) (string, error) {
+	fixed := meshcontract.Models{Aliases: map[string]meshcontract.Alias{
+		meshcontract.DefaultAlias: {Candidates: []string{"-"}}, meshcontract.TriageAlias: {Candidates: []string{"-"}},
+	}}
+	return r.renderContract(ctx, agent, mulling, triage, &fixed)
+}
+
+// renderContract validates the Agent and renders its contract, with its models replaced by
+// models when that is not nil.
+func (r *AgentReconciler) renderContract(ctx context.Context, agent *kubemootv1alpha1.Agent, mulling, triage *modelPick, models *meshcontract.Models) (string, error) {
 	if err := validateSidecarAgent(agent, r.harnessImage(agent)); err != nil {
 		return "", err
 	}
 	c := r.buildContract(ctx, agent, mulling, triage)
-	// A fixed alias stands in, so the contract stays valid and only what is not the choice is hashed.
-	c.Models = meshcontract.Models{Aliases: map[string]meshcontract.Alias{
-		meshcontract.DefaultAlias: {Candidates: []string{"-"}}, meshcontract.TriageAlias: {Candidates: []string{"-"}},
-	}}
+	if models != nil {
+		c.Models = *models
+	}
 	data, err := c.Marshal()
 	if err != nil {
 		return "", err

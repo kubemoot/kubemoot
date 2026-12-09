@@ -272,10 +272,18 @@ public class RequestQueueConsumer {
             // again after a restart finds that thread instead of starting another.
             // The question's trace context, from the request message, parents the discussion's spans.
             DiscussionOrchestrator.OrchestrateResult result;
+            boolean wedged;
             try (var ignored = AgentTrace.extract(msg.getHeaders()).makeCurrent();
-                 var alive = AckKeeper.start(msg, ackWait)) {
+                 var alive = AckKeeper.start(msg, ackWait, orchestrator::lastProgressMillis)) {
                 result = orchestrator.orchestrate(request.message(), request.conversationId(), request.crew(),
                         arrivedRequester(request), request.principal(), streamSequence(msg));
+                wedged = alive.wedged();
+            }
+            if (wedged) {
+                // The keeper found the discussion stuck and returned the request: it is another
+                // coordinator's now, and acknowledging it here would drop it.
+                log.warn("Request was returned to the queue as wedged: conversationId={}", request.conversationId());
+                return;
             }
             // An interrupted orchestrate() returns null; one that finished returns a result
             // and is acked even when shutdown began meanwhile, so it is not answered twice.

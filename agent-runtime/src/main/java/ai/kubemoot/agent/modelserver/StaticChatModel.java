@@ -35,8 +35,8 @@ public class StaticChatModel {
                               @ConfigProperty(name = TIMEOUT_SETTING, defaultValue = "120s") Duration timeout) {
         return new Live(() -> {
             var model = properties.model();
-            return pool.forEndpoint(ChatEngines.forType(ModelBinding.server(properties)),
-                    ModelBinding.endpoint(properties), ModelBinding.model(model),
+            var bound = ModelBinding.choice(properties);
+            return pool.forEndpoint(ChatEngines.forType(bound.server()), bound.endpoint(), bound.model().orElse(model.model()),
                     model.temperature().orElse(null), model.maxTokens(), timeout, model.think().orElse(null));
         });
     }

@@ -55,12 +55,13 @@ public class ChatController {
                 null, null, requester);
         var result = chatService.chat(serviceRequest);
 
+        String model = ModelBinding.model(properties.model().model());
         chatEventPublisher.publishChatEvent(
                 result.conversationId(), request.message(),
-                result.response(), ModelBinding.model(properties.model().model()),
+                result.response(), model,
                 result.inputTokens(), result.outputTokens());
 
-        return new ChatResponse(result.conversationId(), result.response(), ModelBinding.model(properties.model().model()),
+        return new ChatResponse(result.conversationId(), result.response(), model,
                 result.threadId(), result.inputTokens(), result.outputTokens());
     }
 

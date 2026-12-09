@@ -348,7 +348,7 @@ func TestHeldPicksIgnoreUserEnvAndBadCandidates(t *testing.T) {
 // The model-free part of the base env keeps its order, so existing agents do not roll.
 func TestBaseAgentEnvVarsOrder(t *testing.T) {
 	agent := &kubemootv1alpha1.Agent{ObjectMeta: metav1.ObjectMeta{Name: rolloutAgent}}
-	env := baseAgentEnvVars(agent, "", 8080)
+	env := baseAgentEnvVars(agent, "", modelChoiceEnv{}, 8080)
 	names := make([]string, 0, len(env))
 	for _, e := range env {
 		names = append(names, e.Name)

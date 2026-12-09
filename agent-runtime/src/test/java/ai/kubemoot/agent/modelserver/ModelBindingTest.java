@@ -114,19 +114,63 @@ class ModelBindingTest {
     }
 
     @Test
-    void aFileThatCannotBeReadKeepsTheLastGoodBindingAndARemovedOneReturnsToTheConfiguredValues() throws IOException {
+    void aFileThatCannotBeReadKeepsTheLastGoodBindingAndSoDoesAFileThatIsBrieflyAbsent() throws IOException {
         var props = properties();
-        publish("{\"KUBEMOOT_MODEL_MODEL\":\"qwen3:14b\"}");
+        publish("{\"KUBEMOOT_MODEL_MODEL\":\"qwen3:14b\",\"KUBEMOOT_MODEL_ENDPOINT\":\"" + ENDPOINT_14 + "\"}");
         assertEquals("qwen3:14b", ModelBinding.model(props.model().model()));
 
         publish("{not json");
         assertEquals("qwen3:14b", ModelBinding.model(props.model().model()));
 
-        publish("{\"KUBEMOOT_MODEL_MODEL\":\"qwen3:32b\"}");
+        publish("{\"KUBEMOOT_MODEL_MODEL\":\"qwen3:32b\",\"KUBEMOOT_MODEL_ENDPOINT\":\"" + ENDPOINT_32 + "\"}");
         assertEquals("qwen3:32b", ModelBinding.model(props.model().model()));
 
         Files.delete(file);
         assertEquals("qwen3:32b", ModelBinding.model(props.model().model()), "a swapped ConfigMap is briefly absent: keep the last");
+    }
+
+    // A bad file is judged once for its identity (modified time and size): the last good binding keeps
+    // serving, and the file is not parsed (and reported) again at every call until it changes.
+    @Test
+    void aMalformedFileIsJudgedOncePerIdentityAndTheLastGoodBindingKeepsServing() throws IOException {
+        var props = properties();
+        publish("{\"KUBEMOOT_MODEL_MODEL\":\"qwen3:14b\",\"KUBEMOOT_MODEL_ENDPOINT\":\"" + ENDPOINT_14 + "\"}");
+        assertEquals(ENDPOINT_14, ModelBinding.endpoint(props));
+        int before = ModelBinding.reads;
+
+        publish("{not json");
+        for (int i = 0; i < 5; i++) {
+            assertEquals("qwen3:14b", ModelBinding.model(props.model().model()));
+        }
+        assertEquals(before + 1, ModelBinding.reads, "parsed once for this identity");
+
+        publish("{\"KUBEMOOT_MODEL_MODEL\":\"qwen3:32b\",\"KUBEMOOT_MODEL_ENDPOINT\":\"" + ENDPOINT_32 + "\"}");
+        assertEquals("qwen3:32b", ModelBinding.model(props.model().model()), "a good file after a bad one is read");
+    }
+
+    // The model and its endpoint are one unit; a model with no endpoint gives a call nowhere to go.
+    @Test
+    void aBindingWithAModelButNoEndpointIsIgnoredAndTheLastGoodOneServes() throws IOException {
+        var props = properties();
+        publish("{\"KUBEMOOT_MODEL_MODEL\":\"qwen3:14b\",\"KUBEMOOT_MODEL_ENDPOINT\":\"" + ENDPOINT_14 + "\"}");
+        assertEquals(ENDPOINT_14, ModelBinding.choice(props).endpoint());
+        publish("{\"KUBEMOOT_MODEL_MODEL\":\"qwen3:32b\"}");
+
+        var choice = ModelBinding.choice(props);
+        int before = ModelBinding.reads;
+        ModelBinding.choice(props);
+
+        assertEquals(Optional.of("qwen3:14b"), choice.model());
+        assertEquals(ENDPOINT_14, choice.endpoint(), "the pair comes from the last good binding together");
+        assertEquals(before, ModelBinding.reads, "already judged");
+    }
+
+    @Test
+    void aBindingWithAModelButNoEndpointAndNoEarlierBindingFallsBackToTheConfiguredPair() throws IOException {
+        publish("{\"KUBEMOOT_MODEL_MODEL\":\"qwen3:32b\"}");
+        var choice = ModelBinding.choice(properties());
+        assertEquals(Optional.empty(), choice.model(), "no bound model: the configured one applies");
+        assertEquals(CONFIGURED_ENDPOINT, choice.endpoint());
     }
 
     @Test
@@ -162,6 +206,20 @@ class ModelBindingTest {
 
         verify(first).chat(request);
         verify(second, org.mockito.Mockito.times(2)).chat(request);
+    }
+
+    // A model the operator bound that its server no longer serves is the server's error to the
+    // caller: the fallback does not quietly answer with some other model.
+    @Test
+    void aBoundModelThatNoLongerExistsFailsClearlyInsteadOfFallingBack() {
+        var gone = mock(ChatModel.class);
+        var request = mock(ChatRequest.class);
+        when(gone.chat(request)).thenThrow(new IllegalStateException("model 'qwen3:14b' not found on http://vllm-rig1:8000"));
+        var live = new StaticChatModel.Live(() -> gone);
+
+        var thrown = org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class, () -> live.chat(request));
+
+        assertTrue(thrown.getMessage().contains("qwen3:14b"), thrown.getMessage());
     }
 
     // The candidate lists and preferFaster weights follow the binding too, so the ranking of a call

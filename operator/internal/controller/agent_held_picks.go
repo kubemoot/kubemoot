@@ -50,21 +50,38 @@ func modelBindingEnvVars(mulling, triage *modelPick) []corev1.EnvVar {
 	return env
 }
 
-// modelBindingValues is the agent's model choice as the env vars the runtime has always read for
-// it, by name: the bound model and endpoint of each phase, the engine type of the static
-// endpoint, the ranked candidates and the preferFaster weights, plus the names of the servers the
-// phases are bound to (under their Deployment label keys), which the operator reads back as held
-// picks. Empty when the Agent has no pick.
+// modelChoiceEnv is an agent's model choice as the env vars the runtime has always read for it,
+// in the three groups the pod's env places them in.
+type modelChoiceEnv struct {
+	Bound      []corev1.EnvVar // the bound model and endpoint of each phase
+	Engine     []corev1.EnvVar // the engine type of the static endpoint
+	Candidates []corev1.EnvVar // the ranked candidates and the preferFaster weights
+}
+
+// all is every var of the choice, in the order they are written.
+func (c modelChoiceEnv) all() []corev1.EnvVar {
+	out := append([]corev1.EnvVar(nil), c.Bound...)
+	out = append(out, c.Engine...)
+	return append(out, c.Candidates...)
+}
+
+// modelChoiceEnvVars renders the choice once, for the seed in a pod's env and for the model
+// binding in the policy ConfigMap alike: the two cannot name different values. Empty for a nil pick.
+func modelChoiceEnvVars(mulling, triage *modelPick) modelChoiceEnv {
+	c := modelChoiceEnv{Bound: modelBindingEnvVars(mulling, triage), Candidates: candidateEnvVars(mulling, triage)}
+	if t := mulling.engineType(); t != "" {
+		c.Engine = []corev1.EnvVar{{Name: envModelServer, Value: t}}
+	}
+	return c
+}
+
+// modelBindingValues is the model binding: the choice by env var name, plus the names of the
+// servers the phases are bound to (under their Deployment label keys), which the operator reads
+// back as held picks. Empty when the Agent has no pick.
 func modelBindingValues(mulling, triage *modelPick) map[string]string {
 	values := map[string]string{}
-	for _, e := range modelBindingEnvVars(mulling, triage) {
+	for _, e := range modelChoiceEnvVars(mulling, triage).all() {
 		values[e.Name] = e.Value
-	}
-	for _, e := range candidateEnvVars(mulling, triage) {
-		values[e.Name] = e.Value
-	}
-	if t := mulling.engineType(); t != "" {
-		values[envModelServer] = t
 	}
 	if mulling != nil && mulling.Server != nil {
 		values[labelMullingServer] = mulling.Server.Name
@@ -92,26 +109,24 @@ func modelBindingData(mulling, triage *modelPick) string {
 	return string(b)
 }
 
-// seedPicks are the picks whose env the pod is built with: the current ones for a Deployment
-// being created, and for an existing one the picks its own env already holds, so the model env
-// is set once and a ModelServer joining or leaving never changes the pod template. A Deployment
-// built without a model (none was feasible) stays without.
+// seedPicks are the picks whose env the pod is built with. The model env is set once: from the
+// current picks while the Deployment is being created, or has never held a model (it was built
+// when none was feasible, a single roll when the first pick appears), and otherwise from the picks
+// its own env already holds. A ModelServer joining or leaving therefore never changes the template.
 func seedPicks(existing *appsv1.Deployment, created bool, mulling, triage *modelPick) (*modelPick, *modelPick) {
 	if created {
 		return mulling, triage
 	}
-	return picksFromDeployment(existing)
+	if m, t := picksFromDeployment(existing); m != nil || t != nil {
+		return m, t
+	}
+	return mulling, triage
 }
 
-// modelSeedEnvVars are the model env vars of a pod's template, for a runtime that does not yet
-// read the model binding: the bound model and endpoint of each phase, the engine type, the
-// ranked candidates and the preferFaster weights. None for a pick of nil.
-func modelSeedEnvVars(mulling, triage *modelPick) []corev1.EnvVar {
-	env := modelBindingEnvVars(mulling, triage)
-	if t := mulling.engineType(); t != "" {
-		env = append(env, corev1.EnvVar{Name: envModelServer, Value: t})
-	}
-	return append(env, candidateEnvVars(mulling, triage)...)
+// modelSeedEnvVars is the model env a pod's template is built with, for a runtime that does not
+// yet read the model binding: the choice of the seed picks.
+func modelSeedEnvVars(mulling, triage *modelPick) modelChoiceEnv {
+	return modelChoiceEnvVars(mulling, triage)
 }
 
 // heldPicks are the models an Agent's workload last ran with, for the reconciles in which no
