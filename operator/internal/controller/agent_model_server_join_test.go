@@ -118,9 +118,10 @@ func TestThePodTemplateHoldsTheModelEnvAsASeedSetOnce(t *testing.T) {
 	}
 }
 
-// A Deployment created while no model server exists still gets its whole base env, and a server
-// joining later leaves it as it is: the choice reaches the pod through the binding.
-func TestADeploymentCreatedWithNoModelServerKeepsItsTemplateWhenOneJoins(t *testing.T) {
+// A Deployment created while no model is feasible still gets its whole base env. The seed is set
+// once, when the first pick appears: a single roll, for an agent that had no model at all. After
+// that a server joining or leaving leaves the template alone.
+func TestADeploymentWithNoModelGetsItsSeedOnceWhenTheFirstPickAppears(t *testing.T) {
 	g := newRolloutRig(t, false)
 	g.reconcile()
 	env := rolloutEnv(g.deployment())
@@ -130,17 +131,101 @@ func TestADeploymentCreatedWithNoModelServerKeepsItsTemplateWhenOneJoins(t *test
 	if _, has := env[envModelModel]; has {
 		t.Fatalf("no model server, no model env: %v", env)
 	}
-	hash := g.templateHash()
+	bare := g.templateHash()
 
 	g.setModelReady(true)
+	g.reconcile()
+	seeded := g.templateHash()
+	if seeded == bare {
+		t.Fatalf("the first pick must seed the template once")
+	}
+	seed := rolloutEnv(g.deployment())
+	if seed[envModelModel] == "" || seed[envModelEndpoint] == "" {
+		t.Fatalf("the seed carries the first pick: %v", seed)
+	}
+
 	g.addJoiningServer()
+	g.setModelReady(false)
 	g.reconcile()
 
-	if got := g.templateHash(); got != hash {
-		t.Errorf("pod template hash changed from %s to %s when a ModelServer joined", hash, got)
+	if got := g.templateHash(); got != seeded {
+		t.Errorf("pod template hash changed from %s to %s after the seed was set", seeded, got)
 	}
 	if g.binding()[envModelModel] == "" {
-		t.Errorf("the binding must carry the model now: %v", g.binding())
+		t.Errorf("the binding must carry the model: %v", g.binding())
+	}
+}
+
+// created gates the live picks: a Deployment that exists and holds a model is never reseeded from
+// the picks of the servers that exist now.
+func TestSeedPicksTakeTheLivePicksOnlyForANewOrModellessDeployment(t *testing.T) {
+	live := &modelPick{ModelID: "live", Endpoint: "http://live"}
+	held := &appsv1.Deployment{Spec: appsv1.DeploymentSpec{Template: corev1.PodTemplateSpec{Spec: corev1.PodSpec{
+		Containers: []corev1.Container{{Env: []corev1.EnvVar{
+			{Name: envModelModel, Value: "held"}, {Name: envModelEndpoint, Value: "http://held"}}}}}}}}
+	bare := &appsv1.Deployment{Spec: appsv1.DeploymentSpec{Template: corev1.PodTemplateSpec{Spec: corev1.PodSpec{
+		Containers: []corev1.Container{{Env: []corev1.EnvVar{{Name: envAgentName, Value: "a"}}}}}}}}
+
+	if m, _ := seedPicks(held, true, live, nil); m != live {
+		t.Errorf("a Deployment being created is seeded from the live picks")
+	}
+	if m, _ := seedPicks(held, false, live, nil); m == nil || m.ModelID != "held" {
+		t.Errorf("an existing Deployment keeps its seed, got %+v", m)
+	}
+	if m, _ := seedPicks(bare, false, live, nil); m != live {
+		t.Errorf("an existing Deployment that never held a model takes the first pick once")
+	}
+	if m, tr := seedPicks(bare, false, nil, nil); m != nil || tr != nil {
+		t.Errorf("no model feasible, no seed")
+	}
+}
+
+// The template's labels are the agent's own, never the Deployment's labels, which name the servers
+// the phases are bound to now.
+func TestThePodTemplateLabelsNeverNameAServer(t *testing.T) {
+	g := newRolloutRig(t, true)
+	g.reconcile()
+	g.addJoiningServer()
+	g.setModelReady(false)
+	g.reconcile()
+
+	d := g.deployment()
+	for _, key := range []string{labelMullingServer, labelTriageServer} {
+		if _, has := d.Spec.Template.Labels[key]; has {
+			t.Errorf("the pod template carries %s: %v", key, d.Spec.Template.Labels)
+		}
+	}
+	if _, has := d.Labels[labelMullingServer]; !has {
+		t.Errorf("the Deployment's own labels still name the bound server: %v", d.Labels)
+	}
+}
+
+// An operator upgrade must roll nothing: the model env stays where it always was in the
+// container's env, between the base vars, around the port, and ahead of the placement policy.
+func TestTheSeedKeepsTheModelEnvInItsOldPositionsInTheContainerEnv(t *testing.T) {
+	g := newRolloutRig(t, true)
+	g.reconcile()
+	var order []string
+	for _, e := range g.deployment().Spec.Template.Spec.Containers[0].Env {
+		order = append(order, e.Name)
+	}
+	index := func(name string) int {
+		for i, n := range order {
+			if n == name {
+				return i
+			}
+		}
+		t.Fatalf("%s is not in the env: %v", name, order)
+		return -1
+	}
+	chain := []string{envPromptFile, envModelModel, envModelEndpoint, "QUARKUS_HTTP_PORT", envModelServer, "KUBEMOOT_NATS_URL"}
+	for i := 1; i < len(chain); i++ {
+		if index(chain[i-1]) >= index(chain[i]) {
+			t.Errorf("%s must come before %s: %v", chain[i-1], chain[i], order)
+		}
+	}
+	if index(envModelCandidatesMulling) < index("KUBEMOOT_NATS_URL") {
+		t.Errorf("the candidates follow the base env: %v", order)
 	}
 }
 

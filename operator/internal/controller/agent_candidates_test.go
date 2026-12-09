@@ -190,7 +190,7 @@ func TestPickModel_PublishesRankedCandidates(t *testing.T) {
 	if _, ok := bound[envModelCandidatesTriage]; !ok {
 		t.Errorf("%s missing", envModelCandidatesTriage)
 	}
-	if _, ok := envValue(r.buildEnvVars(context.Background(), agent, 8080), envModelCandidatesMulling); ok {
+	if _, ok := envValue(r.buildEnvVars(context.Background(), agent, modelChoiceEnv{}, 8080), envModelCandidatesMulling); ok {
 		t.Errorf("%s must not be in the pod env: the pod reads it from the binding", envModelCandidatesMulling)
 	}
 }

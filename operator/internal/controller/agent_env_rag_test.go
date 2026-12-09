@@ -70,7 +70,7 @@ func TestRAGSourceEnvRendering(t *testing.T) {
 		}
 	}
 	render := func(a *kubemootv1alpha1.Agent) []corev1.EnvVar {
-		return r.buildEnvVars(context.Background(), a, 8080)
+		return r.buildEnvVars(context.Background(), a, modelChoiceEnv{}, 8080)
 	}
 	want := func(t *testing.T, env []corev1.EnvVar, name, value string) {
 		t.Helper()

@@ -897,8 +897,23 @@ public class DiscussionOrchestrator {
         state.receipt.observe(agentName, messageType, msg, at);
     }
 
+    private volatile long lastProgressMillis = System.currentTimeMillis();
+
+    /**
+     * When a discussion last moved: a phase was entered, or an agent sent a signal or heartbeat.
+     * The request queue keeps a request alive only while this moves.
+     */
+    public long lastProgressMillis() {
+        return lastProgressMillis;
+    }
+
+    private void progressed() {
+        lastProgressMillis = System.currentTimeMillis();
+    }
+
     /** Enters the thread's current phase in the trace and in the coordinator's event log. */
     private boolean enterPhase(ThreadState state, String reason) {
+        progressed();
         spans.phase(state.threadId, state.phase.name().toLowerCase(java.util.Locale.ROOT), reason);
         return events.get().phaseEntered(state, reason);
     }
@@ -1242,6 +1257,7 @@ public class DiscussionOrchestrator {
     // Visible for testing
     void handleAgentSignal(ThreadState state, String agentName, String messageType,
                            String content, JsonNode msg) {
+        progressed();
         // An answer counts only for a question still open to this agent; any other is a plain late signal.
         String answers = answeredQuestion(msg);
         boolean answering = !answers.isEmpty() && state.recheck.isOpenTo(answers, agentName);

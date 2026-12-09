@@ -806,8 +806,7 @@ func syncNativeToolsAnnotation(existing, desired *appsv1.Deployment) {
 
 func (r *AgentReconciler) buildDeployment(ctx context.Context, agent *kubemootv1alpha1.Agent, mulling, triage *modelPick, policyCMName, promptHash string) *appsv1.Deployment {
 	replicas, port, image, serviceAccountName := r.resolveDeploymentParams(agent)
-	env := r.buildEnvVars(ctx, agent, port)
-	env = append(env, modelSeedEnvVars(mulling, triage)...)
+	env := r.buildEnvVars(ctx, agent, modelSeedEnvVars(mulling, triage), port)
 	labelsMap := buildDeploymentLabels(agent, mulling, triage)
 
 	volumeMounts := []corev1.VolumeMount{{
@@ -1019,12 +1018,14 @@ const skillsMountPath = "/app/config/skills"
 
 // buildEnvVars constructs the KUBEMOOT_* env list for the agent runtime.
 //
-// Nothing in it follows which ModelServers exist: the model choice (the bound model, its endpoint,
-// the ranked candidates) reaches the runtime in the policy ConfigMap's model binding, which the pod
-// reads at call time, so a server joining or leaving never rolls an agent's pods.
-func (r *AgentReconciler) buildEnvVars(ctx context.Context, agent *kubemootv1alpha1.Agent, port int32) []corev1.EnvVar {
+// Nothing in it follows which ModelServers exist: the model choice it carries is the seed the
+// Deployment was created with (see seedPicks), kept in the positions the choice always had so an
+// operator upgrade rolls nothing. The live choice reaches the runtime in the policy ConfigMap's
+// model binding, which the pod reads at call time.
+func (r *AgentReconciler) buildEnvVars(ctx context.Context, agent *kubemootv1alpha1.Agent, seed modelChoiceEnv, port int32) []corev1.EnvVar {
 	crew := agent.Labels[labelCrew]
-	env := baseAgentEnvVars(agent, crew, port)
+	env := baseAgentEnvVars(agent, crew, seed, port)
+	env = append(env, seed.Candidates...)
 	env = append(env, r.placementPolicyEnvVar(ctx, agent))
 	env = append(env, r.qualityEvidenceEnvVars(ctx, agent)...)
 	env = append(env, r.placementServiceEnvVars()...)
@@ -1144,7 +1145,7 @@ func namespaceEnvVar() corev1.EnvVar {
 
 // baseAgentEnvVars returns the always-present KUBEMOOT_* env plus the crew-version
 // provenance var (when the crew chart stamped it).
-func baseAgentEnvVars(agent *kubemootv1alpha1.Agent, crew string, port int32) []corev1.EnvVar {
+func baseAgentEnvVars(agent *kubemootv1alpha1.Agent, crew string, seed modelChoiceEnv, port int32) []corev1.EnvVar {
 	env := []corev1.EnvVar{
 		{Name: "KUBEMOOT_AGENT_NAME", Value: agent.Name},
 		{Name: "KUBEMOOT_AGENT_TYPE", Value: stringOrDefault(string(agent.Spec.Type), "chat")},
@@ -1153,7 +1154,13 @@ func baseAgentEnvVars(agent *kubemootv1alpha1.Agent, crew string, port int32) []
 		namespaceEnvVar(),
 		{Name: "KUBEMOOT_SYSTEM_PROMPT_FILE", Value: "/etc/kubemoot/policy/system.txt"},
 	}
+	// The model values of the seed; with none (no model was feasible yet) the runtime starts
+	// without them and takes its defaults.
+	env = append(env, seed.Bound...)
 	env = append(env, corev1.EnvVar{Name: "QUARKUS_HTTP_PORT", Value: fmt.Sprintf("%d", port)})
+	// The engine type of the static endpoint, so the runtime's fallback model asks that engine to
+	// stop thinking the way the engine understands.
+	env = append(env, seed.Engine...)
 	env = append(env, corev1.EnvVar{Name: "KUBEMOOT_NATS_URL", Value: agentNATSURL()})
 	// Crew chart version (provenance): the crew Helm chart stamps
 	// kubemoot.ai/crew-version on every CR via its labels helper. Surface it to the

@@ -64,7 +64,7 @@ func TestAnAgentsEnvironmentIsUnchangedWhileClaimsAreOff(t *testing.T) {
 			b = b.WithObjects(crew)
 		}
 		r := &AgentReconciler{Client: b.Build(), Scheme: scheme, ConfigCache: NewConfigCache()}
-		vars := r.buildEnvVars(context.Background(), agent, 8080)
+		vars := r.buildEnvVars(context.Background(), agent, modelChoiceEnv{}, 8080)
 		out := make([]string, 0, len(vars))
 		for _, e := range vars {
 			out = append(out, e.Name+"="+e.Value)

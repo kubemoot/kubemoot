@@ -79,7 +79,7 @@ func TestBuildEnvVars(t *testing.T) {
 	agent := &kubemootv1alpha1.Agent{
 		ObjectMeta: metav1.ObjectMeta{Name: testK8sAgent, Namespace: "ns", Labels: map[string]string{labelCrew: testCrewA}},
 	}
-	env := r.buildEnvVars(context.Background(), agent, 8080)
+	env := r.buildEnvVars(context.Background(), agent, modelChoiceEnv{}, 8080)
 	byName := map[string]string{}
 	for _, e := range env {
 		byName[e.Name] = e.Value

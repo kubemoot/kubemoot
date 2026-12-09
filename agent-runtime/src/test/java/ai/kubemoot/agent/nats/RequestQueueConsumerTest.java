@@ -261,24 +261,58 @@ class RequestQueueConsumerTest {
         verify(msg, never()).nak();
     }
 
-    // A discussion that runs for many ack waits is acknowledged as in progress throughout, so the
-    // queue never offers it again while its coordinator lives; the request is acked once, at the end.
+    // A discussion that runs for many ack waits and keeps moving is acknowledged as in progress
+    // throughout, so the queue never offers it again while its coordinator lives; the request is
+    // acked once, at the end. The discussion ends when the test has seen enough acknowledgements.
     @Test
     void processMessageKeepsALongDiscussionInProgressUntilItFinishes() throws Exception {
+        var seen = new java.util.concurrent.CountDownLatch(AckKeeper.PER_ACK_WAIT * 2);
         var orch = mock(DiscussionOrchestrator.class);
+        when(orch.lastProgressMillis()).thenAnswer(inv -> System.currentTimeMillis());
         when(orch.orchestrate(anyString(), anyString(), anyString(), any(), any(), anyLong())).thenAnswer(inv -> {
-            Thread.sleep(400);
+            assertTrue(seen.await(10, java.util.concurrent.TimeUnit.SECONDS), "acknowledged through two ack waits");
             return new DiscussionOrchestrator.OrchestrateResult("t1", "answer");
         });
         var consumer = coordinatorConsumer(orch);
-        consumer.ackWait = Duration.ofMillis(90);
+        consumer.ackWait = Duration.ofMillis(30);
         Message msg = validRequestMessage();
+        doAnswer(inv -> {
+            seen.countDown();
+            return null;
+        }).when(msg).inProgress();
 
         consumer.processMessage(msg);
 
-        verify(msg, atLeast(AckKeeper.PER_ACK_WAIT)).inProgress();
+        verify(msg, atLeast(AckKeeper.PER_ACK_WAIT * 2)).inProgress();
         verify(msg, times(1)).ackSync(any(Duration.class));
         verify(msg, never()).nak();
+        verify(msg, never()).term();
+    }
+
+    // A coordinator that is alive but whose discussion moves no more is wedged: its request goes
+    // back to the queue, and it is not acknowledged when the stuck discussion finally returns.
+    @Test
+    void processMessageReturnsAWedgedDiscussionsRequestAndDoesNotAckIt() throws Exception {
+        var returned = new java.util.concurrent.CountDownLatch(1);
+        var orch = mock(DiscussionOrchestrator.class);
+        when(orch.lastProgressMillis()).thenReturn(0L); // never moves
+        when(orch.orchestrate(anyString(), anyString(), anyString(), any(), any(), anyLong())).thenAnswer(inv -> {
+            assertTrue(returned.await(10, java.util.concurrent.TimeUnit.SECONDS), "the queue got the request back");
+            return new DiscussionOrchestrator.OrchestrateResult("t1", "late answer");
+        });
+        var consumer = coordinatorConsumer(orch);
+        consumer.ackWait = Duration.ofMillis(20);
+        Message msg = validRequestMessage();
+        doAnswer(inv -> {
+            returned.countDown();
+            return null;
+        }).when(msg).nak();
+
+        consumer.processMessage(msg);
+
+        verify(msg, times(1)).nak();
+        verify(msg, never()).ackSync(any(Duration.class));
+        verify(msg, never()).ack();
         verify(msg, never()).term();
     }
 
@@ -288,14 +322,15 @@ class RequestQueueConsumerTest {
         when(orch.orchestrate(anyString(), anyString(), anyString(), any(), any(), anyLong()))
                 .thenReturn(new DiscussionOrchestrator.OrchestrateResult("t1", "answer"));
         var consumer = coordinatorConsumer(orch);
-        consumer.ackWait = Duration.ofMillis(60);
+        consumer.ackWait = Duration.ofSeconds(60);
         Message msg = validRequestMessage();
 
         consumer.processMessage(msg);
-        int sent = mockingDetails(msg).getInvocations().size();
-        Thread.sleep(200);
 
-        assertEquals(sent, mockingDetails(msg).getInvocations().size(), "nothing is sent for a finished request");
+        // The keeper beats every 20 s here, so nothing is sent before it is closed: a request that
+        // is done leaves no beat scheduled.
+        verify(msg, never()).inProgress();
+        verify(msg, times(1)).ackSync(any(Duration.class));
     }
 
     // A pod stopping cuts the discussion short with an exception, not a null: the request still goes

@@ -10,6 +10,8 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.LongSupplier;
 
 /**
  * Tells the queue that a request is still being worked on, for as long as it is.
@@ -21,12 +23,20 @@ import java.util.concurrent.TimeUnit;
  * the wait, a few times per AckWait. The request is never offered twice while its coordinator
  * lives, however long the discussion runs, and the moment the coordinator stops the
  * acknowledgements stop and the wait runs out.</p>
+ *
+ * <p>Alive is not the same as working. A coordinator whose discussion has shown no progress (the
+ * orchestrator saw no phase change, agent signal or heartbeat) for {@link #WEDGED_AFTER_ACK_WAITS}
+ * AckWaits is wedged: the keeper stops and returns the request to the queue, so a live but stuck
+ * coordinator does not hold the crew's one slot. Whoever holds the keeper then must not
+ * acknowledge the request, which is no longer its own ({@link #wedged()}).</p>
  */
 final class AckKeeper implements AutoCloseable {
 
     private static final Logger log = LoggerFactory.getLogger(AckKeeper.class);
     /** How many in-progress acknowledgements fall in one AckWait: one lost or late still leaves two. */
     static final int PER_ACK_WAIT = 3;
+    /** How many AckWaits without progress make a discussion wedged. */
+    static final int WEDGED_AFTER_ACK_WAITS = 3;
     private static final Duration SHORTEST = Duration.ofMillis(10);
 
     private static final ScheduledExecutorService SCHEDULER = Executors.newSingleThreadScheduledExecutor(r -> {
@@ -35,20 +45,69 @@ final class AckKeeper implements AutoCloseable {
         return t;
     });
 
-    private final ScheduledFuture<?> task;
+    private final Message msg;
+    private final long wedgedAfterMillis;
+    private final long startedMillis;
+    private final LongSupplier progressMillis;
+    private final LongSupplier clock;
+    private final AtomicBoolean wedged = new AtomicBoolean();
+    private volatile ScheduledFuture<?> task;
 
-    private AckKeeper(ScheduledFuture<?> task) {
-        this.task = task;
+    private AckKeeper(Message msg, Duration ackWait, LongSupplier progressMillis, LongSupplier clock) {
+        this.msg = msg;
+        this.wedgedAfterMillis = ackWait.toMillis() * WEDGED_AFTER_ACK_WAITS;
+        this.progressMillis = progressMillis;
+        this.clock = clock;
+        this.startedMillis = clock.getAsLong();
     }
 
-    /** Starts acknowledging {@code msg} as in progress, {@link #PER_ACK_WAIT} times per {@code ackWait}. */
-    static AckKeeper start(Message msg, Duration ackWait) {
-        Duration every = ackWait.dividedBy(PER_ACK_WAIT);
-        if (every.compareTo(SHORTEST) < 0) {
-            every = SHORTEST;
+    /**
+     * Starts acknowledging {@code msg} as in progress, {@link #PER_ACK_WAIT} times per {@code ackWait},
+     * for as long as {@code progressMillis} (the wall-clock time of the discussion's last progress) moves.
+     */
+    static AckKeeper start(Message msg, Duration ackWait, LongSupplier progressMillis) {
+        AckKeeper keeper = new AckKeeper(msg, ackWait, progressMillis, System::currentTimeMillis);
+        long every = Math.max(ackWait.dividedBy(PER_ACK_WAIT).toMillis(), SHORTEST.toMillis());
+        keeper.task = SCHEDULER.scheduleWithFixedDelay(keeper::tick, every, every, TimeUnit.MILLISECONDS);
+        return keeper;
+    }
+
+    /** A keeper that is ticked by hand against {@code clock} (tests). */
+    static AckKeeper manual(Message msg, Duration ackWait, LongSupplier progressMillis, LongSupplier clock) {
+        return new AckKeeper(msg, ackWait, progressMillis, clock);
+    }
+
+    /** True once no more acknowledgements will be sent: closed or wedged. */
+    boolean stopped() {
+        ScheduledFuture<?> t = task;
+        return wedged.get() || (t != null && t.isCancelled());
+    }
+
+    /** True once the discussion was found wedged and the request returned to the queue. */
+    boolean wedged() {
+        return wedged.get();
+    }
+
+    /** One beat: tell the queue the request is alive, or, when the discussion is wedged, give it back. */
+    void tick() {
+        if (wedged.get()) {
+            return;
         }
-        return new AckKeeper(SCHEDULER.scheduleWithFixedDelay(() -> touch(msg), every.toMillis(), every.toMillis(),
-                TimeUnit.MILLISECONDS));
+        long idle = clock.getAsLong() - Math.max(startedMillis, progressMillis.getAsLong());
+        if (idle <= wedgedAfterMillis) {
+            touch(msg);
+            return;
+        }
+        if (wedged.compareAndSet(false, true)) {
+            log.warn("The discussion made no progress for {} ms; returning the request to the queue", idle);
+            close();
+            try {
+                msg.nak();
+            } catch (Exception e) {
+                log.warn("Could not return the wedged request ({}); it redelivers when its ack wait runs out",
+                        LogContent.reason(e));
+            }
+        }
     }
 
     private static void touch(Message msg) {
@@ -63,6 +122,9 @@ final class AckKeeper implements AutoCloseable {
     /** Stops acknowledging: the request was answered, returned or given up. */
     @Override
     public void close() {
-        task.cancel(false);
+        ScheduledFuture<?> t = task;
+        if (t != null) {
+            t.cancel(false);
+        }
     }
 }

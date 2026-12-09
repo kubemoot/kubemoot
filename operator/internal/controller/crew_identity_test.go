@@ -113,7 +113,7 @@ func TestAnAgentsEnvironmentCarriesTheExposureOfItsNamespacesMoot(t *testing.T) 
 			b = b.WithObjects(c.crew)
 		}
 		r := &AgentReconciler{Client: b.Build(), Scheme: scheme, ConfigCache: NewConfigCache()}
-		env := r.buildEnvVars(context.Background(), agent, 8080)
+		env := r.buildEnvVars(context.Background(), agent, modelChoiceEnv{}, 8080)
 		v, ok := envValue(env, identity.EnvExposeCaller)
 		if ok != c.want || (ok && v != identity.EnvTrue) {
 			t.Errorf("%s: %s = %q, %v; want set=%v", name, identity.EnvExposeCaller, v, ok, c.want)
