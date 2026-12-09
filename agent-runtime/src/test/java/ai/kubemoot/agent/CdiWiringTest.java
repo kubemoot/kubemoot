@@ -50,6 +50,20 @@ class CdiWiringTest {
                 beanClass.getSimpleName() + " lost its @Observes StartupEvent observer");
     }
 
+    /** The static fallback chat model resolves to the one StaticChatModel producer, built on the OpenAI client. */
+    @Test
+    void theStaticFallbackChatModelIsTheProducedOne() {
+        var model = Arc.container().instance(dev.langchain4j.model.chat.ChatModel.class);
+        assertTrue(model.isAvailable(), "no ChatModel bean: ChatService could not be built");
+        assertTrue(Arc.container().instance(ai.kubemoot.agent.chat.ChatService.class).isAvailable());
+        // The test profile sets the endpoint; an unreachable server proves the model is wired to it.
+        var failure = org.junit.jupiter.api.Assertions.assertThrows(RuntimeException.class, () -> model.get().chat("ping"));
+        assertTrue(String.valueOf(failure.getMessage()).contains("localhost:1")
+                        || String.valueOf(failure.getCause()).contains("ConnectException")
+                        || failure.getClass().getName().contains("Http"),
+                "the call must go to kubemoot.model.endpoint, got " + failure);
+    }
+
     /** Crew memory is the Moot store's: the type resolves to exactly one bean, the store-backed one. */
     @Test
     void crewMemoryResolvesToTheStoreBackedBean() {

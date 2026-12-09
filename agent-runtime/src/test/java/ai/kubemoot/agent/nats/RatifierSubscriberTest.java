@@ -38,8 +38,7 @@ class RatifierSubscriberTest {
         when(natsProvider.getConnection()).thenReturn(conn);
         var metrics = new DiscussionMetrics(new io.micrometer.core.instrument.simple.SimpleMeterRegistry());
         return new DiscussionSubscriber(natsProvider, chat, metrics,
-                DiscussionSubscriberHelpersTest.stubProperties("k8s-nodes", "kubernetes", null, false),
-                "http://localhost:11434");
+                DiscussionSubscriberHelpersTest.stubProperties("k8s-nodes", "kubernetes", null, false));
     }
 
     private static JsonNode lastPublished(Connection conn) throws Exception {

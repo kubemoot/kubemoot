@@ -34,7 +34,7 @@ class DiscussionSubscriberRequesterTest {
         when(natsProvider.getConnection()).thenReturn(mock(Connection.class));
         when(natsProvider.scope()).thenReturn(SCOPE);
         var metrics = new DiscussionMetrics(new io.micrometer.core.instrument.simple.SimpleMeterRegistry());
-        return new DiscussionSubscriber(natsProvider, chatService, metrics, props, "http://localhost:11434");
+        return new DiscussionSubscriber(natsProvider, chatService, metrics, props);
     }
 
     @Test

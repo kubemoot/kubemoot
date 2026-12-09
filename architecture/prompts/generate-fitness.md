@@ -287,14 +287,9 @@ q="[\"']"
 # Vendor and engine SDKs in a dependency file. langchain4j-open-ai and the Spring AI OpenAI starter speak the
 # OpenAI-compatible API to any server, so they are allowed. The plain openai package (npm and PyPI) is the vendor SDK.
 sdk="ollama|anthropic|@anthropic-ai|gemini|genai|generativeai|vertexai|aiplatform|bedrock|boto3|cohere|mistral|groq|huggingface|langchaingo|com\\.openai|openai-java|openai-go|sashabaranov|langchain4j-(azure|jlama|watsonx|workers)|(^|${q}|[[:space:]])openai(\\[|${q}|[[:space:]=<>~!;]|\$)"
-# The one named exception: the Quarkus Ollama extension of the agent runtime, behind the injected static-fallback chat model.
-# Its exact line must appear exactly once, so a second copy of it, or a copy in another file, fails.
-known='^\./agent-runtime/build\.gradle\.kts:[0-9]+:[[:space:]]*implementation\("io\.quarkiverse\.langchain4j:quarkus-langchain4j-ollama"\)'
 while IFS= read -r hit; do
   [ -n "${hit}" ] && arch_fail "a dependency file names a vendor or engine SDK: ${hit}"
-done < <(arch_dep_hits "${sdk}" "${known}")
-uses="$(arch_dep_hits 'quarkus-langchain4j-ollama' | grep -cE "${known}" || true)"
-[ "${uses}" = 1 ] || arch_fail "the named exception (quarkus-langchain4j-ollama in agent-runtime/build.gradle.kts) appears ${uses} times, and the rule allows it exactly once; when the static-fallback chat model is rebuilt on the OpenAI-compatible client, remove the exception from the rule"
+done < <(arch_dep_hits "${sdk}")
 # The same SDKs wherever a non-comment source line names them: module paths and Java packages (a fully-qualified use included), and the
 # modules of Python and TypeScript, as a static or side-effect import, a from line, a require( or a dynamic import(. A package of ours or a message never counts.
 src='github\.com/(ollama|sashabaranov|openai|anthropics|tmc/langchaingo|cohere-ai|mistralai)|google\.golang\.org/genai|cloud\.google\.com/go/(vertexai|aiplatform)|aws-sdk-go-v2/service/bedrock|com\.(openai|anthropic|cohere)\.|dev\.langchain4j\.model\.(ollama|anthropic|googleai|vertexai|azure|bedrock|mistralai|huggingface|cohere|jlama|watsonx)|io\.quarkiverse\.langchain4j\.(ollama|anthropic|vertexai|bedrock|watsonx)|com\.google\.(genai|cloud\.vertexai)|software\.amazon\.awssdk\.services\.bedrock|org\.springframework\.ai\.(ollama|anthropic|vertexai|bedrock|mistralai|huggingface|azure)'

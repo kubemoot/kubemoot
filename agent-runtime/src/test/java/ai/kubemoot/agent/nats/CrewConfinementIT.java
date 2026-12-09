@@ -297,7 +297,7 @@ class CrewConfinementIT {
         when(discuss.jetstreamConsumer()).thenReturn(Optional.of("agent-team-alpha-scout"));
         when(props.discuss()).thenReturn(discuss);
         var subscriber = new DiscussionSubscriber(provider, mock(ChatService.class),
-                new DiscussionMetrics(new SimpleMeterRegistry()), props, "http://localhost:11434");
+                new DiscussionMetrics(new SimpleMeterRegistry()), props);
         try {
             assertTrue(subscriber.trySubscribe(), "the subscriber binds its durable push consumer by name");
             DerivedIds.publishAcked(js, "kubemoot.discuss.team.alpha.broadcast.t2",
@@ -625,7 +625,7 @@ class CrewConfinementIT {
         when(discuss.jetstreamConsumer()).thenReturn(Optional.of("agent-team-bravo-ranger"));
         when(props.discuss()).thenReturn(discuss);
         var subscriber = new DiscussionSubscriber(victim, mock(ChatService.class),
-                new DiscussionMetrics(new SimpleMeterRegistry()), props, "http://localhost:11434");
+                new DiscussionMetrics(new SimpleMeterRegistry()), props);
         int violationsBefore = violationCount(OTHERS);
         try (Connection control = connect("team/bravo/ranger/agent", "_INBOX.bravo.ranger.agent.control")) {
             assertTrue(subscriber.trySubscribe(), "the victim binds its durable push consumer");

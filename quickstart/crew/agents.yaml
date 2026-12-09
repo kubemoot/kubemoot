@@ -26,7 +26,7 @@ spec:
     env:
       - name: KUBEMOOT_DISCUSS_ANSWER_DIRECTLY
         value: "false"
-      - name: QUARKUS_LANGCHAIN4J_OLLAMA_TIMEOUT
+      - name: KUBEMOOT_MODEL_TIMEOUT
         value: "10m"
       - name: KUBEMOOT_DISCUSS_SYNTHESIS_TIMEOUT_SECONDS
         value: "600"
@@ -53,5 +53,5 @@ spec:
     replicas: 1
     port: 8080
     env:
-      - name: QUARKUS_LANGCHAIN4J_OLLAMA_TIMEOUT
+      - name: KUBEMOOT_MODEL_TIMEOUT
         value: "10m"

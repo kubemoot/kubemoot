@@ -30,7 +30,6 @@ import io.quarkus.runtime.StartupEvent;
 import jakarta.annotation.PreDestroy;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.event.Observes;
-import org.eclipse.microprofile.config.inject.ConfigProperty;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -142,7 +141,6 @@ public class DiscussionSubscriber {
     private final DiscussionRateLimiter rateLimiter;
     private final DiscussionMetrics metrics;
     private final AgentProperties properties;
-    private final String ollamaBaseUrl;
     private final List<String> channels;
     private final boolean tooler;
     private final String priority;
@@ -244,14 +242,12 @@ public class DiscussionSubscriber {
             NatsConnectionProvider natsProvider,
             ChatService chatService,
             DiscussionMetrics metrics,
-            AgentProperties properties,
-            @ConfigProperty(name = "quarkus.langchain4j.ollama.base-url", defaultValue = "http://localhost:11434") String ollamaBaseUrl
+            AgentProperties properties
     ) {
         this.natsProvider = natsProvider;
         this.chatService = chatService;
         this.metrics = metrics;
         this.properties = properties;
-        this.ollamaBaseUrl = ollamaBaseUrl;
         this.skillBodyLoader = new SkillBodyLoader(System.getenv("KUBEMOOT_SKILLS_DIR"));
         this.tooler = properties.discuss().tooler();
         this.priority = properties.discuss().priority();
@@ -1057,7 +1053,7 @@ public class DiscussionSubscriber {
                                   long triageMs, Stopwatch triageStartMs) {
         // The coordinator already judged this agent relevant, so it always runs
         // the full tool-calling evaluation on the primary GPU.
-        String mullingGpuLabel = AcceleratorLabels.fromEndpoint(ollamaBaseUrl);
+        String mullingGpuLabel = AcceleratorLabels.fromEndpoint(properties.model().endpoint());
 
         publishSignal(subject, threadId, SIGNAL_EVALUATING, "Running tool-calling evaluation",
                 SignalTiming.of(triageMs, triageStartMs.startedAtMs()), NOT_PLACED);

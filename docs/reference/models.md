@@ -915,17 +915,20 @@ spec:
 
 The scheduler computes a `(model, server, endpoint)` per agent via filter → score → bind and templates the result into the agent's Deployment as `KUBEMOOT_MODEL_MODEL`, `KUBEMOOT_MODEL_ENDPOINT`, `KUBEMOOT_TRIAGE_MODEL_MODEL_ID`, `KUBEMOOT_TRIAGE_MODEL_ENDPOINT`. See [Scheduler](../../architecture/scheduler/) for the algorithm.
 
-### application.properties wiring
+### The static endpoint
 
-The agent-runtime is Quarkus + LangChain4j. The `quarkus.langchain4j.ollama.chat-model.model-id` property is `BUILD_AND_RUN_TIME_FIXED` and cannot be overridden via env vars at runtime. The operator writes resolved values to `application.properties` in the `{agent}-policy` ConfigMap, mounted at `/app/config/application.properties` (SmallRye ordinal 260, overrides in-jar ordinal 250 at startup).
+Every chat call goes through the OpenAI-compatible API (`/v1/chat/completions`), scheduled or not. The agent also keeps a static endpoint, the one the operator bound it to, for the calls the scheduler cannot place (the scheduler or NATS is unavailable). The operator sets it as `KUBEMOOT_MODEL_ENDPOINT`; the agent-runtime reads it as `kubemoot.model.endpoint`.
 
-```properties
-quarkus.langchain4j.ollama.chat-model.model-id=qwen3:32b
-quarkus.langchain4j.ollama.base-url=http://ollama.ollama-a:11434
-quarkus.langchain4j.ollama.chat-model.num-predict=2048
-```
+A static endpoint is an OpenAI-compatible base URL. Ollama serves that API at `/v1`, vLLM and hosted servers at their own `/v1`. The runtime adds `/v1` when the URL does not end with it, so `http://ollama.ollama-a:11434` and `http://ollama.ollama-a:11434/v1` are the same endpoint.
 
-`num-predict` comes from `Agent.spec.maxTokens`. Temperature is not written here: it travels as `KUBEMOOT_MODEL_TEMPERATURE` and only when `Agent.spec.temperature` is set.
+| Setting | Environment variable | Default | Meaning |
+|---|---|---|---|
+| `kubemoot.model.endpoint` | `KUBEMOOT_MODEL_ENDPOINT` | `http://localhost:11434` | OpenAI-compatible base URL of the static endpoint |
+| `kubemoot.model.model` | `KUBEMOOT_MODEL_MODEL` | `unset` | The model bound to the agent |
+| `kubemoot.model.server` | `KUBEMOOT_MODEL_SERVER` | `openai` | Engine type of the static endpoint (`ollama`, `vllm`, `openai`); the operator sets it from the bound ModelServer, and it picks how thinking is turned off in the request |
+| `kubemoot.model.timeout` | `KUBEMOOT_MODEL_TIMEOUT` | `120s` | Per-call timeout of the static fallback model; keep it below the tool-loop cap |
+
+Temperature is not written here: it travels as `KUBEMOOT_MODEL_TEMPERATURE` and only when `Agent.spec.temperature` is set.
 
 ## Load on Demand - We Do Not Preload
 

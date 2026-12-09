@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Rule: model-call-never-uses-default-name
-# ADL: NEVER [model-call-never-uses-default-name] a model call uses a configured default model name: the agent-runtime ships no model name in its defaults (kubemoot.model.model and the chat model id are bound by the operator or stay "unset"), the configured name is read in one place (ChatService.configuredModel) and a call takes its model from boundModel, which reads placement over the models the servers offer, never the configured name on its own
+# ADL: NEVER [model-call-never-uses-default-name] a model call uses a configured default model name: the agent-runtime ships no model name in its defaults (kubemoot.model.model is bound by the operator or stays "unset"), the configured name is read in one place (ChatService.configuredModel) and a call takes its model from boundModel, which reads placement over the models the servers offer, never the configured name on its own
 # Generated from adl/ by prompts/generate-fitness.md. Regenerate; never hand-edit.
 # Engine: a small script (sed and awk over the sources).
 set -uo pipefail
@@ -26,9 +26,9 @@ else
       ''|unset) ;;
       *) arch_fail "${props}: ${key} defaults to the model name '${default}': a call would ask a server for a model it may not have" ;;
     esac
-  done < <(grep -E '^(kubemoot\.model\.model|kubemoot\.triage-model\.model-id|quarkus\.langchain4j\.[a-z-]+\.chat-model\.model-id)=' "${props}")
-  grep -qE '^quarkus\.langchain4j\.[a-z-]+\.chat-model\.model-id=' "${props}" ||
-    arch_fail "${props} no longer sets the chat model id: the check of its default would pass on nothing"
+  done < <(grep -E '^(kubemoot\.model\.model|kubemoot\.triage-model\.model-id)=' "${props}")
+  grep -qE '^kubemoot\.model\.model=' "${props}" ||
+    arch_fail "${props} no longer sets kubemoot.model.model: the check of its default would pass on nothing"
 fi
 
 # 2. The configured name is read in one place, and no other class of the runtime reads it to make a call.
