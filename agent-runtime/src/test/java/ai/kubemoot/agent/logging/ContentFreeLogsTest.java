@@ -123,7 +123,7 @@ class ContentFreeLogsTest {
     void aFailedKnowledgeQueryLogsItsStatusAndNotTheBody() throws IOException {
         String logs = ragQuery(500, quoting());
 
-        assertTrue(logs.contains("answered HTTP 500"), logs);
+        assertTrue(logs.contains("Failed to query RAG source docs: ") && logs.contains("status code: 500"), logs);
         assertFalse(logs.contains(QUESTION), logs);
         assertFalse(logs.contains(SECRET), logs);
     }

@@ -325,12 +325,83 @@ class RagClientTest {
     }
 
     @Test
+    void aSourceServedUnderAPathIsAskedAtThatPath() throws Exception {
+        try (var stub = new McpStubServer("docs_search", "/sources/docs/mcp")) {
+            var byBase = stubRagSource("docs", stub.endpoint() + "/sources/docs", 3);
+            assertEquals(1, new RagClient(stubProperties(List.of(byBase)), mapper).query("q").size(),
+                    "the endpoint plus /mcp is asked at its own path, not at the server's /mcp");
+            var explicit = new AgentProperties.RagSource() {
+                @Override public String name() { return "docs"; }
+                @Override public String endpoint() { return "http://127.0.0.1:1"; }
+                @Override public int topK() { return 3; }
+                @Override public Optional<Double> threshold() { return Optional.empty(); }
+                @Override public Optional<String> mcpEndpoint() { return Optional.of(stub.endpoint() + "/sources/docs/mcp"); }
+                @Override public Optional<String> tool() { return Optional.empty(); }
+            };
+            assertEquals(1, new RagClient(stubProperties(List.of(explicit)), mapper).query("q").size(),
+                    "the operator's MCP endpoint is asked at its own path");
+        }
+    }
+
+    @Test
+    void anEndpointSplitsIntoItsOriginAndItsPath() {
+        assertEquals(new RagClient.EndpointParts("http://pilot-query.pilot:8000", "/sources/kubectl-reference/mcp"),
+                RagClient.endpointParts("http://pilot-query.pilot:8000/sources/kubectl-reference/mcp"));
+        assertEquals(new RagClient.EndpointParts("https://u@h", "/"), RagClient.endpointParts("https://u@h"));
+        assertEquals(new RagClient.EndpointParts("http://h:1", "/mcp?tenant=a%20b"), RagClient.endpointParts("http://h:1/mcp?tenant=a%20b"));
+        assertEquals(new RagClient.EndpointParts("http://[::1]:8000", "/x/mcp/"), RagClient.endpointParts("http://[::1]:8000/x/mcp/"));
+        assertEquals(new RagClient.EndpointParts("http://u@h:2", "/s/mcp"), RagClient.endpointParts("http://u@h:2/s/mcp"));
+        assertThrows(IllegalArgumentException.class, () -> RagClient.endpointParts("query:8000/mcp"));
+        assertThrows(IllegalArgumentException.class, () -> RagClient.endpointParts("/sources/docs/mcp"));
+    }
+
+    @Test
     void aFailureIsLoggedByItsStatusNeverByTheBodyTheTransportQuotes() {
         var quoting = new RuntimeException("Client failed to initialize",
                 new RuntimeException("Received unexpected status code: 502, response body: why does ACME-7731 fail"));
-        assertEquals("answered HTTP 502", RagClient.failureLine(quoting));
-        assertEquals("ConnectException", RagClient.failureLine(new RuntimeException("x", new java.net.ConnectException("refused: secret"))));
+        assertEquals("RuntimeException: Client failed to initialize <- RuntimeException: Received unexpected status code: 502",
+                RagClient.failureLine(quoting));
         assertFalse(RagClient.failureLine(quoting).contains("ACME"));
+        assertFalse(RagClient.failureLine(new IllegalStateException("bad answer; body: ACME-7731")).contains("ACME"));
+        assertTrue(RagClient.failureLine(new IllegalStateException("nobody: listening")).contains("nobody: listening"));
+    }
+
+    @Test
+    void aFailureIsLoggedAsItsWholeCauseChainOnOneLine() {
+        var failure = new RuntimeException("Failed to send message",
+                new IllegalStateException("Cannot construct instance\nof type X", new java.net.ConnectException()));
+        assertEquals("RuntimeException: Failed to send message <- IllegalStateException: Cannot construct instance of type X"
+                + " <- ConnectException", RagClient.failureLine(failure));
+    }
+
+    @Test
+    void aJsonFailureIsLoggedWithoutTheTextItCouldNotParse() {
+        var json = new com.fasterxml.jackson.core.JsonParseException(null, "Unexpected character");
+        var line = RagClient.failureLine(new RuntimeException("Failed to read answer", json));
+        assertTrue(line.endsWith("JsonParseException: Unexpected character"), line);
+        var token = new com.fasterxml.jackson.core.JsonParseException(null, "Unrecognized token 'ACME-7731': was expecting JSON");
+        var quoted = RagClient.failureLine(new RuntimeException("For input string: \"ACME-7731\"", token));
+        assertFalse(quoted.contains("ACME"), quoted);
+        assertTrue(quoted.contains("Unrecognized token '...': was expecting JSON"), quoted);
+    }
+
+    @Test
+    void aLongMessageIsCutAndALoopingChainEnds() {
+        var loop = new LoopingException();
+        var line = RagClient.failureLine(new RuntimeException("x".repeat(500), loop));
+        assertTrue(line.startsWith("RuntimeException: " + "x".repeat(160) + "..."), line);
+        assertTrue(line.split(" <- ").length <= 8, line);
+        assertEquals("RuntimeException", RagClient.failureLine(new RuntimeException((String) null)));
+    }
+
+    /** A cause chain that names itself through a second exception, as a careless library can build. */
+    private static final class LoopingException extends RuntimeException {
+        private final RuntimeException partner = new RuntimeException("partner");
+
+        @Override
+        public synchronized Throwable getCause() {
+            return partner.getCause() == null ? partner.initCause(this) : partner;
+        }
     }
 
     @Test

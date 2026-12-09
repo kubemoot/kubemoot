@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # tier: medium (about 12 s: starts the native check against a stub server)
 # Tests for run-native-check.sh with a fake binary that logs a self-test result, serves
-# /q/health/live, /tools and /chat, and can exit early, as chosen by FAKE_* variables.
+# /q/health/live, /tools and /chat (which, as the real binary does, queries the stub's retrieval
+# source and calls its model endpoint), and can exit early, as chosen by FAKE_* variables.
 # Usage: bash .github/scripts/test-run-native-check.sh   (exit 0 = all passed)
 set -euo pipefail
 
@@ -26,10 +27,13 @@ export NATIVE_CHECK_PORT="$port" NATIVE_CHECK_STUB_PORT=$((port + 1)) NATIVE_CHE
 
 # The fake binary. FAKE_SELFTEST: ok | failed | none. FAKE_COUNT: the tools count it reports.
 # FAKE_EXIT: when set, exits at once with that status. FAKE_HANG: never answers.
-# FAKE_CHAT: ok (the stub's answer and 42 input tokens) | fail (500, no body) | tokens (another count).
+# FAKE_CHAT: ok (the stub's answer and 84 input tokens, 42 from each model call) | fail (500, no body) | tokens (another count).
+# FAKE_RAG: ok (searches the stub's source, the passage goes into the model call) | fail (logs a
+# failed RAG query and searches nothing) | dropped (searches, but the model call lacks the passage).
+# FAKE_TOOL: ok (sends the echo tool's result back to the model) | lost (sends no tool result).
 cat > "${work}/fake-runner" <<'EOF2'
 #!/usr/bin/env python3
-import os, sys, time
+import json, os, sys, time, urllib.request
 from http.server import BaseHTTPRequestHandler, HTTPServer
 if os.environ.get("FAKE_EXIT"):
     print("fatal: cannot start", flush=True)
@@ -41,6 +45,25 @@ elif mode == "failed":
     print("NATIVE_SELFTEST_FAILED yaml mapping: java.lang.NoClassDefFoundError", flush=True)
 if os.environ.get("FAKE_HANG"):
     time.sleep(60)
+def post(url, payload):
+    req = urllib.request.Request(url, data=json.dumps(payload).encode(), headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=10) as answer:
+        return json.loads(answer.read() or b"{}")
+def rag_then_model():
+    rag = os.environ.get("FAKE_RAG", "ok")
+    if rag == "fail":
+        print("WARN Failed to query RAG source docs: McpTransportException: Failed to send message", flush=True)
+        return
+    called = post(os.environ["KUBEMOOT_RAG_SOURCES_0__MCP_ENDPOINT"], {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                  "params": {"name": "docs_search", "arguments": {"query": "q", "top_k": 5}}})
+    passage = called["result"]["structuredContent"]["passages"][0]["text"] if rag == "ok" else "none"
+    messages = [{"role": "system", "content": passage}]
+    tools = [{"type": "function", "function": {"name": "check__echo"}}]
+    asked = post(os.environ["KUBEMOOT_MODEL_ENDPOINT"] + "/chat/completions", {"model": "m", "messages": messages, "tools": tools})
+    call = asked["choices"][0]["message"]["tool_calls"][0]
+    text = json.loads(call["function"]["arguments"])["text"] if os.environ.get("FAKE_TOOL", "ok") == "ok" else "lost"
+    messages += [asked["choices"][0]["message"], {"role": "tool", "tool_call_id": call["id"], "content": text}]
+    post(os.environ["KUBEMOOT_MODEL_ENDPOINT"] + "/chat/completions", {"model": "m", "messages": messages, "tools": tools})
 class H(BaseHTTPRequestHandler):
     def log_message(self, *a): pass
     def do_GET(self):
@@ -48,8 +71,9 @@ class H(BaseHTTPRequestHandler):
         self.send_response(200); self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
     def do_POST(self):
         self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        rag_then_model()
         mode = os.environ.get("FAKE_CHAT", "ok")
-        status, body = (500, b"") if mode == "fail" else (200, ('{"response":"NATIVE_CHAT_OK","inputTokens":%d}' % (42 if mode == "ok" else 7)).encode())
+        status, body = (500, b"") if mode == "fail" else (200, ('{"response":"NATIVE_CHAT_OK","inputTokens":%d}' % (84 if mode == "ok" else 7)).encode())
         self.send_response(status); self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
 HTTPServer(("127.0.0.1", int(os.environ["QUARKUS_HTTP_PORT"])), H).serve_forever()
 EOF2
@@ -59,7 +83,21 @@ chmod +x "${work}/fake-runner"
 run() { bash "$script" "${work}/fake-runner" >"${work}/run.log" 2>&1 && echo 0 || echo $?; }
 
 check "a binary with a passing self-test and two tools passes" 0 "$(run)"
-check "the pass says what it checked" 1 "$(grep -c 'Native check passed: self-test ok, 2 MCP tools listed from the stub server, one chat completion answered with 42 prompt tokens' "${work}/run.log")"
+check "the pass says what it checked" 1 "$(grep -c 'Native check passed: self-test ok, 2 MCP tools listed from the stub server, one RAG query answered, one MCP tool call made, one chat answered with 84 prompt tokens from 2 model calls' "${work}/run.log")"
+
+export FAKE_RAG=fail
+check "a failed RAG query fails the check" 1 "$(run)"
+check "the failure quotes the binary's RAG failure" 1 "$(grep -c "RAG query failed: WARN Failed to query RAG source docs: McpTransportException" "${work}/run.log")"
+
+export FAKE_RAG=dropped
+check "a retrieved passage missing from the prompt fails the check" 1 "$(run)"
+check "the failure names the passage" 1 "$(grep -c 'prompt does not carry the retrieved passage NATIVE_RAG_PASSAGE' "${work}/run.log")"
+unset FAKE_RAG
+
+export FAKE_TOOL=lost
+check "a tool result that never reaches the model fails the check" 1 "$(run)"
+check "the failure says the tool call failed" 1 "$(grep -c "echo tool.s result never reached the model" "${work}/run.log")"
+unset FAKE_TOOL
 
 export FAKE_CHAT=fail
 check "a failed chat completion fails the check" 1 "$(run)"
@@ -67,7 +105,7 @@ check "the failure says the answer is missing" 1 "$(grep -c 'does not hold the m
 
 export FAKE_CHAT=tokens
 check "a chat answer without the model's prompt tokens fails the check" 1 "$(run)"
-check "the failure names the token counts" 1 "$(grep -c 'reports 7 input tokens, want the model.s usage.prompt_tokens 42' "${work}/run.log")"
+check "the failure names the token counts" 1 "$(grep -c 'reports 7 input tokens, want the model.s usage.prompt_tokens 42 from each of 2 calls, 84' "${work}/run.log")"
 unset FAKE_CHAT
 
 export FAKE_SELFTEST=failed
