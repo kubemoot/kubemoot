@@ -148,6 +148,8 @@ qs_value_ok() {
     secret) [ "$value" = kubemoot/kubemoot-nats-trust ] ;;
     crd_group) qs_in_list "$value" kubemoot.ai cnpg.io ;;
     manifest) [ "$value" = ollama.yaml ] ;;
+    version) [[ "$value" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ ]] ;;
+    optin) qs_in_list "$value" source allow-unsigned insecure-registry manifests-dir ;;
     fingerprint_uid) [[ "$value" =~ ^[A-Za-z0-9-]{1,64}$ ]] ;;
     fingerprint_server) [[ "$value" =~ $server_re ]] ;;
     *) return 1 ;;

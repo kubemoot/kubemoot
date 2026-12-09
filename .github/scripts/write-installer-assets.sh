@@ -3,9 +3,11 @@
 # kmctl install fetches exactly the manifests that belong to the chart it installs:
 #   installer-manifests.tar.gz   the quickstart manifests (NATS and operator values, the Ollama
 #                                manifest, the starter crew), at the paths kmctl reads
-#   checksums.txt                SHA-256 of the tarball and of every CRD schema of the release
-# Both are listed in assets.tsv for create-github-releases.sh. sign-installer-assets.sh signs
-# checksums.txt afterwards, the way kmctl's release signs its own (cosign sign-blob, keyless).
+#   checksums.txt                SHA-256 of the tarball
+# Both are listed in assets.tsv for create-github-releases.sh. sign-installer-assets.sh makes the same
+# two files in the signing job and signs checksums.txt, the way kmctl's release signs its own (cosign
+# sign-blob, keyless); attach-installer-signature.sh adds that signature to the release files once the
+# two checksums.txt are byte-identical, which the reproducible tarball guarantees.
 #
 # The tarball is reproducible: sorted names, no owner, the time of the epoch, no gzip name.
 #
@@ -33,14 +35,7 @@ mkdir -p "$out"
 tar --sort=name --owner=0 --group=0 --numeric-owner --mtime=@0 -cf - -C "$qs" "${manifests[@]}" \
   | gzip -n > "${out}/installer-manifests.tar.gz"
 
-# The checksums cover the tarball and every schema of the release, by file name.
-(
-  cd "$out"
-  sha256sum installer-manifests.tar.gz > checksums.txt
-  if [ -d "../schemas" ]; then
-    (cd ../schemas && sha256sum -- *.json) >> checksums.txt
-  fi
-)
+(cd "$out" && sha256sum installer-manifests.tar.gz > checksums.txt)
 
 # A second run does not list the files twice.
 if [ -f "${files}/assets.tsv" ]; then

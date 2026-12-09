@@ -177,6 +177,15 @@ printf 'context=beta\ncluster_created=false\nmoot=--all\n' >"$work/state/beta.st
 out="$(run -- --context beta --rerun)"
 check "--rerun refuses a record holding a hostile value" "is not trusted (line 3: 'moot=--all')" "$out"
 absent "a hostile record changes nothing" "helm upgrade" "$(cat "$FAKE/log")"
+# kmctl install writes version= and optin= lines into the same record; the shell must still read it.
+printf 'context=beta\ncluster_created=false\nversion=0.98.0-rc.5\noptin=source\noptin=allow-unsigned\noptin=insecure-registry\noptin=manifests-dir\n' >"$work/state/beta.state"
+out="$(run -- --context beta --rerun)"
+absent "a record with kmctl's version and optin lines is trusted" "is not trusted" "$out"
+for bad in 'version=1.2' 'version=latest' 'version=1.2.3-beta.1' 'optin=anything' 'optin='; do
+  printf 'context=beta\ncluster_created=false\n%s\n' "$bad" >"$work/state/beta.state"
+  out="$(run -- --context beta --rerun)"
+  check "a record holding $bad is refused" "is not trusted (line 3: '$bad')" "$out"
+done
 reset; fake crds "customresourcedefinition.apiextensions.k8s.io/moots.kubemoot.ai"
 out="$(run -- --context beta --rerun)"
 check "--rerun does not go into an install the quickstart did not record" "Kubemoot is already installed" "$out"
