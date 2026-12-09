@@ -6,6 +6,8 @@ import (
 	"testing"
 )
 
+const refKey = "a/001-t"
+
 func readEvidence(t *testing.T, raw string) []Evidence {
 	t.Helper()
 	var d struct {
@@ -30,19 +32,19 @@ func TestEvidenceOldAndNewShapesRead(t *testing.T) {
 			[]Evidence{{Claim: "gpu-1 has 24GB", Refs: []string{"gpu/001-nodes_list", "Document: docs/a.md"}}}},
 		"a tool, a note and a claim together": {
 			`{"evidence":[{"tool":"t","note":"n","claim":"c","refs":["a/001-t"]}]}`,
-			[]Evidence{{Tool: "t", Note: "n", Claim: "c", Refs: []string{"a/001-t"}}}},
+			[]Evidence{{Tool: "t", Note: "n", Claim: "c", Refs: []string{refKey}}}},
 		"a claim with no refs": {
 			`{"evidence":[{"claim":"c"}]}`, []Evidence{{Claim: "c"}}},
 		"refs as one string": {
-			`{"evidence":[{"claim":"c","refs":"a/001-t"}]}`, []Evidence{{Claim: "c", Refs: []string{"a/001-t"}}}},
+			`{"evidence":[{"claim":"c","refs":"a/001-t"}]}`, []Evidence{{Claim: "c", Refs: []string{refKey}}}},
 		"refs that are not text stay as blank ones, never repaired": {
 			`{"evidence":[{"claim":"c","refs":["a/001-t",7,null,{"k":1}]}]}`,
-			[]Evidence{{Claim: "c", Refs: []string{"a/001-t", "", "", ""}}}},
+			[]Evidence{{Claim: "c", Refs: []string{refKey, "", "", ""}}}},
 		"refs of another type read as none": {
 			`{"evidence":[{"claim":"c","refs":42}]}`, []Evidence{{Claim: "c"}}},
 		"a claim that is not text is no claim": {
 			`{"evidence":[{"tool":"t","claim":{"x":1},"refs":["a/001-t"]}]}`,
-			[]Evidence{{Tool: "t", Refs: []string{"a/001-t"}}}},
+			[]Evidence{{Tool: "t", Refs: []string{refKey}}}},
 		"an empty list": {`{"evidence":[]}`, []Evidence{}},
 	}
 	for name, c := range cases {
