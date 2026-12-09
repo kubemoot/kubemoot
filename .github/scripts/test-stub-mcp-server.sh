@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Tests for stub-mcp-server.py: the SSE handshake, initialize, tools/list and tools/call over the
-# transport the agent-runtime's MCP client uses, and its refusals.
+# transport the agent-runtime's MCP client uses, its canned chat completion (plain and streamed),
+# and its refusals.
 # Usage: bash .github/scripts/test-stub-mcp-server.sh   (exit 0 = all passed)
 set -euo pipefail
 
@@ -60,6 +61,16 @@ check "an unknown tool is an error result" true "$(post '{"jsonrpc":"2.0","id":5
 check "an unknown method is a JSON-RPC error" -32601 "$(post '{"jsonrpc":"2.0","id":6,"method":"resources/list"}' >/dev/null; wait_for '"id": 6[,}]' || true; reply 6 | jq -r .error.code)"
 check "a body that is not JSON is refused" 400 "$(post 'not json')"
 check "an unknown session is refused" 404 "$(curl -s -o /dev/null -w '%{http_code}' -X POST -d '{}' "${base}/message?sessionId=nope")"
+chat() { curl -s -X POST -H 'Content-Type: application/json' -d "$1" "${base}/v1/chat/completions"; }
+offered='{"model":"m","messages":[{"role":"user","content":"q"}],"tools":[{"type":"function","function":{"name":"echo"}}]'
+check "a chat completion with tools offered answers the canned text" NATIVE_CHAT_OK "$(chat "${offered}}" | jq -r '.choices[0].message.content')"
+check "the chat completion reports its prompt tokens" 42 "$(chat "${offered}}" | jq -r .usage.prompt_tokens)"
+check "a chat completion without tools is refused" 400 "$(curl -s -o /dev/null -w '%{http_code}' -X POST -d '{"model":"m","messages":[]}' "${base}/v1/chat/completions")"
+check "a chat body that is not JSON is refused" 400 "$(curl -s -o /dev/null -w '%{http_code}' -X POST -d 'not json' "${base}/v1/chat/completions")"
+streamed="$(chat "${offered},\"stream\":true}")"
+check "a streamed completion sends the text as a delta" NATIVE_CHAT_OK "$(printf '%s\n' "$streamed" | sed -n 's/^data: //p' | head -n 1 | jq -r '.choices[0].delta.content')"
+check "a streamed completion sends its usage" 42 "$(printf '%s\n' "$streamed" | sed -n 's/^data: //p' | sed -n 2p | jq -r .usage.prompt_tokens)"
+check "a streamed completion ends with DONE" "data: [DONE]" "$(printf '%s\n' "$streamed" | grep -v '^$' | tail -n 1)"
 check "ready answers once the server accepts connections" ok "$(curl -s "${base}/ready")"
 check "an unknown path is refused" 404 "$(curl -s -o /dev/null -w '%{http_code}' "${base}/other")"
 check "a missing port is a usage error" 64 "$(python3 -I "$script" >/dev/null 2>&1 && echo 0 || echo $?)"

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # tier: medium (about 12 s: starts the native check against a stub server)
 # Tests for run-native-check.sh with a fake binary that logs a self-test result, serves
-# /q/health/live and /tools, and can exit early, as chosen by FAKE_* variables.
+# /q/health/live, /tools and /chat, and can exit early, as chosen by FAKE_* variables.
 # Usage: bash .github/scripts/test-run-native-check.sh   (exit 0 = all passed)
 set -euo pipefail
 
@@ -26,6 +26,7 @@ export NATIVE_CHECK_PORT="$port" NATIVE_CHECK_STUB_PORT=$((port + 1)) NATIVE_CHE
 
 # The fake binary. FAKE_SELFTEST: ok | failed | none. FAKE_COUNT: the tools count it reports.
 # FAKE_EXIT: when set, exits at once with that status. FAKE_HANG: never answers.
+# FAKE_CHAT: ok (the stub's answer and 42 input tokens) | fail (500, no body) | tokens (another count).
 cat > "${work}/fake-runner" <<'EOF2'
 #!/usr/bin/env python3
 import os, sys, time
@@ -45,6 +46,11 @@ class H(BaseHTTPRequestHandler):
     def do_GET(self):
         body = b"{}" if self.path.startswith("/q/") else ('{"count":%s,"tools":[]}' % os.environ.get("FAKE_COUNT", "2")).encode()
         self.send_response(200); self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
+    def do_POST(self):
+        self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        mode = os.environ.get("FAKE_CHAT", "ok")
+        status, body = (500, b"") if mode == "fail" else (200, ('{"response":"NATIVE_CHAT_OK","inputTokens":%d}' % (42 if mode == "ok" else 7)).encode())
+        self.send_response(status); self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
 HTTPServer(("127.0.0.1", int(os.environ["QUARKUS_HTTP_PORT"])), H).serve_forever()
 EOF2
 chmod +x "${work}/fake-runner"
@@ -53,7 +59,16 @@ chmod +x "${work}/fake-runner"
 run() { bash "$script" "${work}/fake-runner" >"${work}/run.log" 2>&1 && echo 0 || echo $?; }
 
 check "a binary with a passing self-test and two tools passes" 0 "$(run)"
-check "the pass says what it checked" 1 "$(grep -c 'Native check passed: self-test ok, 2 MCP tools' "${work}/run.log")"
+check "the pass says what it checked" 1 "$(grep -c 'Native check passed: self-test ok, 2 MCP tools listed from the stub server, one chat completion answered with 42 prompt tokens' "${work}/run.log")"
+
+export FAKE_CHAT=fail
+check "a failed chat completion fails the check" 1 "$(run)"
+check "the failure says the answer is missing" 1 "$(grep -c 'does not hold the model.s text NATIVE_CHAT_OK: no answer' "${work}/run.log")"
+
+export FAKE_CHAT=tokens
+check "a chat answer without the model's prompt tokens fails the check" 1 "$(run)"
+check "the failure names the token counts" 1 "$(grep -c 'reports 7 input tokens, want the model.s usage.prompt_tokens 42' "${work}/run.log")"
+unset FAKE_CHAT
 
 export FAKE_SELFTEST=failed
 check "a failed self-test fails the check" 1 "$(run)"
