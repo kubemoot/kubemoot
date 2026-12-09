@@ -9,6 +9,7 @@ on:
       # Operator packages this image is built from (check-release-paths.sh keeps this list whole).
       - 'operator/pkg/bus/**'
       - 'operator/pkg/callerline/**'
+      - 'operator/pkg/claims/**'
       - 'operator/pkg/mesh/**'
       - 'operator/pkg/natsconn/**'
       - 'operator/pkg/secretscreen/**'
