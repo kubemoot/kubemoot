@@ -218,6 +218,30 @@ func TestTheSchemaRejectsWhatWritersMustNotSend(t *testing.T) {
 	}
 }
 
+// A heartbeat without the context figures is valid, as an older agent writes it; one with them must
+// carry whole, non-negative numbers, and a model entry must carry every figure.
+func TestHeartbeatContextIsOptionalAndStrict(t *testing.T) {
+	sch := strictSchemas(t, loadSet(t))["agent-heartbeat.json"]
+	base := `{"agent":"a","timestamp":"t","nats":true,"ollama":true,"model":"m","intervalSeconds":60`
+	ctx := `,"context":{"promptChars":10,"toolChars":20,"tools":2,"models":[{"name":"m","lastPromptTokens":5,"avgPromptTokens":4,"samples":2}]}`
+	for name, msg := range map[string]string{"an old heartbeat": base + `}`, "a heartbeat with context": base + ctx + `}`} {
+		if err := validate(t, sch, []byte(msg)); err != nil {
+			t.Errorf("%s was refused: %v", name, err)
+		}
+	}
+	for name, msg := range map[string]string{
+		"negative characters":       base + strings.Replace(ctx, `"promptChars":10`, `"promptChars":-1`, 1) + `}`,
+		"no tool count":             base + strings.Replace(ctx, `"tools":2,`, ``, 1) + `}`,
+		"a model without samples":   base + strings.Replace(ctx, `,"samples":2`, ``, 1) + `}`,
+		"a zero sample count":       base + strings.Replace(ctx, `"samples":2`, `"samples":0`, 1) + `}`,
+		"an undeclared context key": base + strings.Replace(ctx, `"tools":2`, `"tools":2,"estimatedTokens":9`, 1) + `}`,
+	} {
+		if err := validate(t, sch, []byte(msg)); err == nil {
+			t.Errorf("%s was accepted: %s", name, msg)
+		}
+	}
+}
+
 // streamEvent is a stream event as the gateway composes it from the generated parts.
 type streamEvent struct {
 	bus.StreamEventBase

@@ -457,6 +457,88 @@ spec:
                   crew
                 format: int32
                 type: integer
+              agents:
+                description: |-
+                  Agents lists the crew's agents with what the operator observed of each. An agent
+                  that has reported nothing is listed by name alone.
+                items:
+                  description: CrewAgentStatus is what the operator observed of one
+                    agent of the crew.
+                  properties:
+                    context:
+                      description: |-
+                        Context is what the agent's context costs, as the agent reported it in its
+                        heartbeat. It is absent for an agent that has not reported (a zero is never
+                        claimed as observed), including one whose heartbeat has expired.
+                      properties:
+                        models:
+                          description: |-
+                            Models holds the prompt tokens each model's server counted for the agent's
+                            calls. A model whose server returned no usage is absent.
+                          items:
+                            description: ModelContextStatus is the prompt tokens one
+                              model's server counted for an agent.
+                            properties:
+                              avgPromptTokens:
+                                description: AvgPromptTokens is the mean of the server's
+                                  counts over the agent's recent calls.
+                                format: int64
+                                type: integer
+                              lastPromptTokens:
+                                description: LastPromptTokens is the server's count
+                                  for the agent's latest call.
+                                format: int64
+                                type: integer
+                              name:
+                                description: Name is the model the agent called.
+                                type: string
+                              samples:
+                                description: Samples is the number of calls AvgPromptTokens
+                                  is the mean of.
+                                format: int64
+                                type: integer
+                            required:
+                            - avgPromptTokens
+                            - lastPromptTokens
+                            - name
+                            - samples
+                            type: object
+                          type: array
+                          x-kubernetes-list-map-keys:
+                          - name
+                          x-kubernetes-list-type: map
+                        promptChars:
+                          description: |-
+                            PromptChars is the length in characters of the system prompt the agent sends,
+                            all its PromptModules as rendered.
+                          format: int64
+                          type: integer
+                        toolChars:
+                          description: |-
+                            ToolChars is the length in characters of the tool definitions the agent sends
+                            with a call: each tool's name, description and JSON schema, serialized.
+                          format: int64
+                          type: integer
+                        tools:
+                          description: Tools is the number of tool definitions ToolChars
+                            counts.
+                          format: int64
+                          type: integer
+                      required:
+                      - promptChars
+                      - toolChars
+                      - tools
+                      type: object
+                    name:
+                      description: Name is the Agent's name.
+                      type: string
+                  required:
+                  - name
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - name
+                x-kubernetes-list-type: map
               conditions:
                 description: |-
                   Conditions represent the latest available observations: Ready (reconciled as
@@ -517,6 +599,32 @@ spec:
                   - type
                   type: object
                 type: array
+              context:
+                description: |-
+                  Context sums the context sizes of the agents that reported them. It is absent
+                  while no agent has reported.
+                properties:
+                  promptChars:
+                    description: PromptChars is the sum of the reporting agents' system
+                      prompt characters.
+                    format: int64
+                    type: integer
+                  reportingAgents:
+                    description: |-
+                      ReportingAgents is how many agents the sums cover; the crew's other agents have
+                      not reported.
+                    format: int32
+                    type: integer
+                  toolChars:
+                    description: ToolChars is the sum of the reporting agents' tool
+                      definition characters.
+                    format: int64
+                    type: integer
+                required:
+                - promptChars
+                - reportingAgents
+                - toolChars
+                type: object
               coordinatorRef:
                 description: CoordinatorRef is the name of the coordinator Agent for
                   this crew

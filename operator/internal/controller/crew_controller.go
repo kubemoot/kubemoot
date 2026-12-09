@@ -61,6 +61,8 @@ type CrewReconciler struct {
 	MemoryStore StoreOf[CrewRetirement]
 	// assets replaces NATS for the removal of a deleted crew's streams and buckets in tests.
 	assets crewAssetRemover
+	// heartbeats replaces the crew's agent state bucket for reading the agents' heartbeats in tests.
+	heartbeats heartbeatReader
 }
 
 // +kubebuilder:rbac:groups="",resources=events,verbs=create;patch
@@ -128,7 +130,10 @@ func (r *CrewReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.
 	r.setDiscussionEndpoint(crew, moot)
 
 	r.reconcileCrewSettings(crew, moot)
-	return r.updateAssessedStatus(ctx, crew, assessCrew(agents.Items, coordinatorName))
+	r.reconcileContext(crew, agents.Items)
+	return r.withContextRefresh(crew, func() (ctrl.Result, error) {
+		return r.updateAssessedStatus(ctx, crew, assessCrew(agents.Items, coordinatorName))
+	})
 }
 
 // ensureFinalizer adds the crew's finalizer when it is missing. It reports handled when it did or
