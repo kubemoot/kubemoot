@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Proves a quickstart answer was placed by the scheduler, from the discussion stream the
-# quickstart already reads (server-sent events, one JSON object per "data:" line).
+# Proves a quickstart answer was placed by the scheduler, from the discussion stream that
+# ask-crew.sh reads (server-sent events, one JSON object per "data:" line).
 #
 # Usage: check-placement.sh STREAM_FILE
 #
@@ -12,7 +12,7 @@
 #   - a call names no server (metadata.server is empty), or
 #   - a call's pick reason says "static", "degraded" or "unavailable", or starts with "bound:"
 #     (the call ran on a server nobody chose: a fallback named a server all the same).
-# Exit 2 is a usage error or an unreadable stream. Needs python3, like quickstart.sh.
+# Exit 2 is a usage error or an unreadable stream. Needs python3, like ask-crew.sh.
 set -euo pipefail
 
 [ $# -eq 1 ] && [ -r "$1" ] || { echo "usage: check-placement.sh STREAM_FILE" >&2; exit 2; }
