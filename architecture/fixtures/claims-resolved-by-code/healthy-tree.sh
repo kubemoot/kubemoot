@@ -50,13 +50,22 @@ final class ClaimsReading {
     }
 }
 JAVA
+cat > "${nats}/ClaimsWiring.java" <<'JAVA'
+package ai.kubemoot.agent.nats;
+
+final class ClaimsWiring {
+    ClaimsReading reading() {
+        return ClaimsReading.fromConfig(null, null, null);
+    }
+}
+JAVA
 for f in DiscussionOrchestrator DiscussionSubscriber; do
 cat > "${nats}/${f}.java" <<JAVA
 package ai.kubemoot.agent.nats;
 
 final class ${f} {
     String formatThread() {
-        var claimsOfThread = claims().of("t");
+        var claimsOfThread = claimsWiring.reading().of("t");
         return claimsOfThread.read(msg.agentName, msg.content, msg.evidence);
     }
 }

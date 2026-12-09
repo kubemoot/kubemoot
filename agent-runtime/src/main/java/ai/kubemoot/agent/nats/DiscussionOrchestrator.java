@@ -262,7 +262,7 @@ public class DiscussionOrchestrator {
     private final ChatService chatService;
     private final DiscussionMetrics metrics;
     /** Claims that point to their sources, as the synthesis reads them; off unless the Crew turns them on. */
-    private volatile ClaimsReading claimsReading;
+    private final ClaimsWiring claimsWiring;
     private final LatencyTracker latencyTracker;
     /**
      * The server each agent's last timed call ran on, from its terminal signals. The
@@ -396,6 +396,7 @@ public class DiscussionOrchestrator {
         this.properties = properties;
         this.chatService = chatService;
         this.metrics = metrics;
+        this.claimsWiring = ClaimsWiring.configured(natsProvider, chatService, metrics);
         this.latencyTracker = latencyTracker;
         this.resumeSearchClient = resumeSearchClient;
         this.coordinator = properties.discuss().coordinator();
@@ -1002,7 +1003,7 @@ public class DiscussionOrchestrator {
         String content = JsonFields.text(msg, FIELD_CONTENT);
         String channel = JsonFields.text(msg, FIELD_CHANNEL, CHANNEL_GENERAL);
         var messageRecord = new MessageRecord(agentName, messageType, content, channel, Instant.now(), false,
-                claims().on() ? msg.path(FIELD_METADATA).path("evidence") : null);
+                claimsWiring.evidenceOf(msg, FIELD_METADATA));
         state.messages.add(messageRecord);
         observeForReceipt(state, agentName, messageType, msg, messageRecord.timestamp());
         if (DegradedNotices.MSG_NOTICE.equals(messageType)) {
@@ -3894,7 +3895,7 @@ public class DiscussionOrchestrator {
     private List<DiscussionFacts.Message> discussionMessages(ThreadState state) {
         return state.messages.stream().filter(m -> !m.replaced())
                 .map(m -> new DiscussionFacts.Message(m.agentName, m.messageType,
-                        claims().withoutClaims(m.content, m.evidence))).toList();
+                        claimsWiring.reading().withoutClaims(m.content, m.evidence))).toList();
     }
 
     /**
@@ -4220,19 +4221,9 @@ public class DiscussionOrchestrator {
         return "[" + kind + " from " + agentName + "]";
     }
 
-    /** The reading of claims, built the first time it is needed; off unless the operator turned claims on for this crew. */
-    private ClaimsReading claims() {
-        ClaimsReading reading = claimsReading;
-        if (reading == null) {
-            reading = ClaimsReading.fromConfig(natsProvider, chatService, metrics);
-            claimsReading = reading;
-        }
-        return reading;
-    }
-
     /** For tests: the reading of claims this coordinator uses. */
     void useClaims(ClaimsReading reading) {
-        this.claimsReading = reading;
+        claimsWiring.use(reading);
     }
 
     String formatThread(ThreadState state) {
@@ -4240,7 +4231,7 @@ public class DiscussionOrchestrator {
         sb.append("Discussion thread ").append(state.threadId).append("\n");
         sb.append("Channel: ").append(state.primaryChannel != null ? state.primaryChannel : CHANNEL_GENERAL).append("\n\n");
 
-        var claimsOfThread = claims().of(state.threadId);
+        var claimsOfThread = claimsWiring.reading().of(state.threadId);
         for (var msg : state.messages) {
             if (msg.replaced()) {
                 sb.append("[EARLIER FINDING from ").append(msg.agentName)

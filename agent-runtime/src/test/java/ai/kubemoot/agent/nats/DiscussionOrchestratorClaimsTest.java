@@ -131,4 +131,56 @@ class DiscussionOrchestratorClaimsTest {
         assertEquals(java.util.List.of("t1"), asked);
         assertEquals(Set.of("t1"), Set.copyOf(asked));
     }
+
+    // --- the coordinator path and the agent path read claims the same way ---
+
+    private static final String SHARED_FINDING = "Two nodes are ready.\n" + SourcedClaims.OPEN
+            + "[{\"claim\":\"two ready\",\"refs\":[\"" + KEY + "\"]},{\"claim\":\"n3 is hot\",\"refs\":[]},"
+            + "{\"claim\":\"n4 is cordoned\",\"refs\":[\"gpu/099-nodes_list\"]}]" + SourcedClaims.CLOSE;
+
+    private static java.util.List<String> marks(String text) {
+        return text.lines().filter(l -> l.matches("c\\d+ .*")).toList();
+    }
+
+    private static String agentReview(ClaimsReading reading) throws Exception {
+        var sub = new DiscussionSubscriberHelpersTest().subscriberFor("reviewer");
+        sub.useClaims(reading);
+        String finding = MAPPER.createObjectNode().put("messageType", "agree").put("threadId", "t1")
+                .put("agentName", "gpu").put("messageId", "m1").put("content", SHARED_FINDING).toString();
+        assertEquals(null, sub.admitForEvaluation(finding));
+        var advisory = MAPPER.createObjectNode().put("messageType", "advisory_ready").put("threadId", "t1")
+                .put("agentName", "coord").put("messageId", "m2").put("content", "c");
+        advisory.set("metadata", MAPPER.readTree("{\"innerCircle\":[\"reviewer\"]}"));
+        return sub.admitForEvaluation(advisory.toString()).conversation();
+    }
+
+    private String coordinatorSynthesis(ClaimsReading reading) {
+        orchestrator.useClaims(reading);
+        var state = new DiscussionOrchestrator.ThreadState("t1");
+        state.messages.add(new DiscussionOrchestrator.MessageRecord("gpu", "agree", SHARED_FINDING, "general", Instant.EPOCH));
+        return orchestrator.formatThread(state);
+    }
+
+    @Test
+    void theCoordinatorAndTheAgentsGiveTheSameMarksForTheSameThread() throws Exception {
+        var on = new ClaimsReading(true, t -> gpuProducedTheKey(), null);
+        var coordinator = marks(coordinatorSynthesis(on));
+        var agent = marks(agentReview(on));
+        assertEquals(3, coordinator.size());
+        assertEquals(coordinator, agent, "one path: the same marks on both sides");
+        assertTrue(coordinator.get(0).contains("SUPPORTED: two ready") && !coordinator.get(0).contains("UNSUPPORTED"));
+        assertTrue(coordinator.get(1).contains("UNSUPPORTED (no ref): n3 is hot"));
+        assertTrue(coordinator.get(2).contains("UNSUPPORTED (not found: gpu/099-nodes_list): n4 is cordoned"));
+    }
+
+    @Test
+    void withTheSwitchOffBothPathsGiveTheFindingUnchanged() throws Exception {
+        var off = ClaimsReading.off();
+        String coordinator = coordinatorSynthesis(off);
+        String agent = agentReview(off);
+        assertTrue(coordinator.contains(SHARED_FINDING), coordinator);
+        assertTrue(agent.contains(SHARED_FINDING), agent);
+        assertTrue(marks(coordinator).isEmpty() && marks(agent).isEmpty());
+        assertFalse(agent.contains("--- Claims ---"), "no prompt note while off");
+    }
 }

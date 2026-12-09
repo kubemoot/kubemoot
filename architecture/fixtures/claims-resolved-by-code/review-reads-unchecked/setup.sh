@@ -4,4 +4,4 @@ set -euo pipefail
 bash "$(dirname "$0")/../healthy-tree.sh" "$1"
 root="$1"
 nats="${root}/agent-runtime/src/main/java/ai/kubemoot/agent/nats"
-sed -i 's|claims().of(|reader().of(|' "${nats}/DiscussionSubscriber.java"
+sed -i 's|claimsWiring.reading().of(|reader().of(|' "${nats}/DiscussionSubscriber.java"
