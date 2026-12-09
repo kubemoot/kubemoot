@@ -9,6 +9,7 @@ import ai.kubemoot.agent.requester.Principal;
 import ai.kubemoot.agent.requester.RequesterScope;
 import ai.kubemoot.agent.requester.TurnContext;
 import ai.kubemoot.agent.config.AgentProperties;
+import ai.kubemoot.agent.modelserver.ModelBinding;
 import ai.kubemoot.agent.mcp.McpClientService;
 import ai.kubemoot.agent.mcp.WorkspaceTools;
 import ai.kubemoot.agent.mcp.WorkspaceScope;
@@ -125,8 +126,6 @@ public class ChatService {
     private final ai.kubemoot.agent.memory.CrewMemory crewMemory;
 
     // The triage model: its static endpoint (used when the scheduler cannot place the call) and its name.
-    private final String triageEndpoint;
-    private final String triageModelId;
 
     // Tool specs + executors cached after init
     private final McpClientService mcpClient;
@@ -276,11 +275,7 @@ public class ChatService {
                 : new CallPlanner(serverSelector, ticketManager, null);
         this.performanceHistory = performanceHistory;
 
-        // Triage model: use dedicated endpoint/model if configured, else fall back to primary
-        var triage = properties.triageModel();
-        this.triageEndpoint = triage.endpoint().orElse(properties.model().endpoint());
-        this.triageModelId = triage.modelId().orElse(configuredModel());
-        log.info("Triage model: {} @ {}", triageModelId, triageEndpoint);
+        log.info("Triage model: {} @ {}", triageModelId(), triageEndpoint());
 
         // Register MCP tools. Tools are discovered via the MCPGateway/McpClientService
         // and exposed uniformly to the agent; every tool uses the same MCP path. No built-in tools live in agent-runtime.
@@ -1736,7 +1731,7 @@ public class ChatService {
         // KV returned nothing - self-fetch directly from server endpoints.
         // This is the fix for the NATS-stall degraded path.
         if (directProber != null) {
-            String staticEp = properties.model().endpoint();
+            String staticEp = ModelBinding.endpoint(properties);
             long direct = directProber.resolveFootprintMiB(states, staticEp, modelName);
             if (direct > 0) {
                 log.info("Self-fetch footprint for model {}: {}MiB ({})", modelName, direct, noStateReason());
@@ -1774,7 +1769,7 @@ public class ChatService {
 
     private MullingPick pickMullingChatModel(int promptCharCount, ai.kubemoot.agent.modelserver.CapacityWait wait,
                                              String threadId, String kind) {
-        var staticEndpoint = properties.model().endpoint();
+        var staticEndpoint = ModelBinding.endpoint(properties);
 
         // Static-fallback guards (selector/pool unwired, ticket manager unwired,
         // or footprint unknown/unestimable). Resolution order for the footprint
@@ -1967,7 +1962,7 @@ public class ChatService {
      * {@link #boundModel(java.util.List)}, over what the servers offer.
      */
     private String configuredModel() {
-        return properties.model().model();
+        return ModelBinding.model(properties.model().model());
     }
 
     private String boundModel(java.util.List<ServerState> states) {
@@ -1995,7 +1990,7 @@ public class ChatService {
         if (states.isEmpty()) {
             // Readiness is unknown, not "no server is ready": when no direct probe finds a fitting
             // endpoint, the call runs on the server this agent is bound to.
-            String endpoint = properties.model().endpoint();
+            String endpoint = ModelBinding.endpoint(properties);
             return degradedMullingPick(preferred, endpoint, resolveOccupancyMiB(states, preferred))
                     .or(() -> {
                         log.warn("Readiness unknown ({}): the call runs on the bound server {}", noStateReason(), endpoint);
@@ -2489,7 +2484,7 @@ public class ChatService {
             log.info("simpleLlmCall: no server fit ({}) - falling back to static endpoint", nfe.predictorReason());
             return staticPick(STATIC_FALLBACK + " (no-fit)",
                     boundModel(serverSelector == null ? null : serverSelector.readState()),
-                    properties.model().endpoint());
+                    ModelBinding.endpoint(properties));
         }
     }
 
@@ -2558,7 +2553,7 @@ public class ChatService {
 
     /** The engine of the static endpoint: its declared type, else a plain OpenAI-compatible server. */
     private ai.kubemoot.agent.modelserver.ChatEngine staticEngine() {
-        return ai.kubemoot.agent.modelserver.ChatEngines.forType(properties.model().server());
+        return ai.kubemoot.agent.modelserver.ChatEngines.forType(ModelBinding.server(properties));
     }
 
     /**
@@ -2738,18 +2733,19 @@ public class ChatService {
      * server fits.
      */
     private TriagePlacement pickTriagePlacement(String systemPrompt, String conversation) {
+        String triageModelId = triageModelId();
         if (serverSelector == null || ticketManager == null) {
-            return TriagePlacement.unscheduled(triageEndpoint, triageModelId, 0L);
+            return TriagePlacement.unscheduled(triageEndpoint(), triageModelId, 0L);
         }
         var states = serverSelector.readState();
         if (states.isEmpty()) {
-            return TriagePlacement.unscheduled(triageEndpoint, triageModelId, 0L);
+            return TriagePlacement.unscheduled(triageEndpoint(), triageModelId, 0L);
         }
         String triageBound = boundModel(triageModelId, states);
         var ranking = triageRanking(triageBound, states);
         long occupancy = resolveOccupancyMiB(states, triageBound);
         if (occupancy <= 0 && ranking.alternatives().isEmpty()) {
-            return TriagePlacement.unscheduled(triageEndpoint, triageBound, 0L);
+            return TriagePlacement.unscheduled(triageEndpoint(), triageBound, 0L);
         }
         int promptChars = lengthOrZero(systemPrompt) + lengthOrZero(conversation);
         long promptTokens = promptTokens(promptChars);
@@ -2775,7 +2771,7 @@ public class ChatService {
     /** Throws NoFitException when no server's context window can hold the triage prompt. */
     private void requireTriageContextFits(List<ServerState> states, List<String> models, long promptTokens) {
         if (!ai.kubemoot.agent.modelserver.ContextFit.anyCanHold(states, models, promptTokens)) {
-            throw ai.kubemoot.agent.modelserver.NoFitException.promptTooLarge(triageModelId,
+            throw ai.kubemoot.agent.modelserver.NoFitException.promptTooLarge(triageModelId(),
                     "triage prompt ~" + promptTokens + " tokens exceeds the largest context window ("
                             + ai.kubemoot.agent.modelserver.ContextFit.largestContext(states, models)
                             + " tokens) any server gives " + models);
@@ -2806,7 +2802,7 @@ public class ChatService {
         } catch (PlacementUnavailableException e) {
             log.warn("triage: placement service unavailable ({}) - declared endpoint", LogContent.reason(e));
         }
-        return TriagePlacement.unscheduled(triageEndpoint, triageBound, occupancy);
+        return TriagePlacement.unscheduled(triageEndpoint(), triageBound, occupancy);
     }
 
     /** The triage placement for a claimed pick: the model it chose, its endpoint, ticket and readiness. */
@@ -2842,7 +2838,7 @@ public class ChatService {
 
     /** True when a triage model endpoint distinct from the primary model is configured. */
     public boolean hasDistinctTriageModel() {
-        return properties.triageModel().endpoint().isPresent();
+        return ModelBinding.triageEndpoint(properties).isPresent();
     }
 
     /**
@@ -2929,12 +2925,25 @@ public class ChatService {
 
     /** Returns the model triage calls run on. */
     public String getTriageModelId() {
-        return triageModelId;
+        return triageModelId();
     }
 
     /** Returns the triage model endpoint URL (for GPU label derivation). */
     public String getTriageEndpoint() {
-        return triageEndpoint;
+        return triageEndpoint();
+    }
+
+    /**
+     * The model triage calls run on: the dedicated triage model the operator bound, else the agent's
+     * own. Read per call, so a binding the operator changes while the agent runs is followed.
+     */
+    private String triageModelId() {
+        return ModelBinding.triageModelId(properties).orElseGet(this::configuredModel);
+    }
+
+    /** The static endpoint triage calls use when the scheduler cannot place them: the dedicated one, else the agent's. */
+    private String triageEndpoint() {
+        return ModelBinding.triageEndpoint(properties).orElseGet(() -> ModelBinding.endpoint(properties));
     }
 
     /**
