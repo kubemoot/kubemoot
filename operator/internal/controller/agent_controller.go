@@ -721,20 +721,9 @@ func (r *AgentReconciler) ensureDeployment(ctx context.Context, agent *kubemootv
 		return err
 	}
 	created := apierrors.IsNotFound(err)
-	var desired *appsv1.Deployment
-	if usesSidecar(agent) {
-		desired, err = r.buildSidecarDeployment(ctx, agent, mulling, triage, policyCMName, hashString(systemTxt))
-		if err != nil {
-			r.recordHarnessError(ctx, agent, err)
-			return err
-		}
-	} else {
-		// The pod's model env is a seed: set once when the Deployment is created and kept as it is,
-		// so a ModelServer joining or leaving never changes the template. A runtime that reads the
-		// model binding takes the choice from there; an older one runs on the seed.
-		seedM, seedT := seedPicks(existing, created, mulling, triage)
-		desired = r.buildDeployment(ctx, agent, seedM, seedT, policyCMName, hashString(systemTxt))
-		desired.Labels = buildDeploymentLabels(agent, mulling, triage)
+	desired, err := r.desiredDeployment(ctx, agent, existing, created, mulling, triage, policyCMName, hashString(systemTxt))
+	if err != nil {
+		return err
 	}
 	if err := controllerutil.SetControllerReference(agent, desired, r.Scheme); err != nil {
 		return fmt.Errorf("setting owner ref on Deployment: %w", err)
@@ -754,6 +743,24 @@ func (r *AgentReconciler) ensureDeployment(ctx context.Context, agent *kubemootv
 	existing.Annotations[deploymentHashAnnotation] = desiredHash
 	syncNativeToolsAnnotation(existing, desired)
 	return r.Update(ctx, existing)
+}
+
+// desiredDeployment builds the Deployment the Agent should have. The pod's model env is a seed:
+// set once when the Deployment is created and kept as it is, so a ModelServer joining or leaving
+// never changes the template. A runtime that reads the model binding takes the choice from
+// there; an older one runs on the seed.
+func (r *AgentReconciler) desiredDeployment(ctx context.Context, agent *kubemootv1alpha1.Agent, existing *appsv1.Deployment, created bool, mulling, triage *modelPick, policyCMName, promptHash string) (*appsv1.Deployment, error) {
+	if usesSidecar(agent) {
+		d, err := r.buildSidecarDeployment(ctx, agent, mulling, triage, policyCMName, promptHash)
+		if err != nil {
+			r.recordHarnessError(ctx, agent, err)
+		}
+		return d, err
+	}
+	seedM, seedT := seedPicks(existing, created, mulling, triage)
+	d := r.buildDeployment(ctx, agent, seedM, seedT, policyCMName, promptHash)
+	d.Labels = buildDeploymentLabels(agent, mulling, triage)
+	return d, nil
 }
 
 // coordinatorStrategy is how a coordinator Deployment rolls: Recreate, so the old and new pod
