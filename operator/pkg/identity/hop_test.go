@@ -21,6 +21,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -295,6 +296,35 @@ func TestTheSignerRefusesWhatAGatewayWouldRefuse(t *testing.T) {
 	} {
 		if tok, err := call(); err == nil || tok != "" {
 			t.Errorf("%s was signed", name)
+		}
+	}
+}
+
+func TestValidateAssertedHoldsTheOneLimit(t *testing.T) {
+	many := make([]string, maxHopGroups+1)
+	atLimit := make([]string, maxHopGroups)
+	for i := range many {
+		many[i] = "g"
+	}
+	copy(atLimit, many)
+	long := strings.Repeat("a", maxHopSubject+1)
+	for name, tc := range map[string]struct {
+		user   string
+		groups []string
+		ok     bool
+	}{
+		"a plain user":        {hopUser, nil, true},
+		"groups at the limit": {hopUser, atLimit, true},
+		"too many groups":     {hopUser, many, false},
+		"an empty user":       {"", nil, false},
+		"a long user":         {long, nil, false},
+		"a Kubernetes user":   {forgedUser, nil, false},
+		"a node group":        {hopUser, []string{"system:nodes"}, false},
+		"an empty group":      {hopUser, []string{""}, false},
+		"a long group":        {hopUser, []string{long}, false},
+	} {
+		if err := ValidateAsserted(tc.user, tc.groups); (err == nil) != tc.ok {
+			t.Errorf("%s: err %v, want ok=%v", name, err, tc.ok)
 		}
 	}
 }
