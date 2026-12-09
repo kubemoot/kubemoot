@@ -13,6 +13,8 @@ DEFINE SOURCE production-code AS the program sources of every component (Go, Jav
     Comment lines are dropped; a comment at the end of a line of code stays. Build scripts are dependency files, not code
 DEFINE SOURCE production-config AS the configuration files of every component (properties and YAML) that are not tests,
     comment lines dropped
+DEFINE SOURCE shell-scripts AS the shell scripts of every component and of the repository (files ending in .sh or .bash)
+    that are not tests, comment lines dropped
 DEFINE SOURCE chart-files AS every YAML and template file of every Helm chart (a directory holding Chart.yaml, with its
     templates, values and subcharts), comment lines dropped
 DEFINE SOURCE rendered-chart AS a chart rendered by helm template, its dependencies built first, or the recorded render

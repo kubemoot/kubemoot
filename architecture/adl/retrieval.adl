@@ -5,6 +5,23 @@ PATHS agent-runtime operator/api/v1alpha1 operator/config/crd/bases operator/int
 NEVER [retrieval-contract-only] the agent runtime reaches retrieval through anything but the MCP tool contract: it imports no JDBC, PostgreSQL or vector database client and opens no database connection
 NEVER [retrieval-no-crew-store] a CRD a crew writes (RAGSource, MCPGateway, Agent) has a field that names a vector store, its address, its credentials or its collection, unless the field is marked Deprecated and ignored
 NEVER [retrieval-mode-declared] retrieval reaches an agent by any path but spec.ragSources or an enabled <source>_search tool: only the agent environment builder writes the runtime's rag-sources, and only RagClient reads them
+NEVER [retrieval-mode-declared/no-builder] the agent environment builder (operator/internal/controller/agent_env_rag.go) or RagClient
+    (agent-runtime/src/main/java/ai/kubemoot/agent/rag/RagClient.java) is missing, or the builder does not build the runtime's
+    rag-sources from spec.ragSources (a builder that does not name both spec.ragSources and the KUBEMOOT_RAG_SOURCES_
+    variables does not), so nothing can be checked
+NEVER [retrieval-mode-declared/other-writer] a file other than the agent environment builder writes the runtime's rag-sources,
+    which is any line of the sources production-code, production-config or shell-scripts that names the KUBEMOOT_RAG_SOURCES_
+    environment variables, unless the file is a test harness; a test file is not one of those sources, so it is not read
+NEVER [retrieval-mode-declared/other-reader] production code of the agent runtime other than RagClient and AgentProperties reads
+    the configured RAG sources, by calling ragSources()
+ASSERT [retrieval-mode-declared/test-harness] a test harness may set the runtime's rag-sources: a shell script directly in or
+    below .github/scripts that names a stub server (the word stub, as a word of a name such as STUB_PORT or
+    stub_port or of a file name such as stub-mcp-server, on a line that is not a comment) starts the runtime against that stub, so it sets the
+    KUBEMOOT_RAG_SOURCES_ variables to point the runtime at it, as the native check does; production code, a shell script
+    outside .github/scripts and a script in .github/scripts that names no stub are not test harnesses
+ASSERT [retrieval-mode-declared/missing-source-kind] a tree that holds no shell script, or no production configuration, or no
+    production code, is not a violation by that alone: other-writer reads the sources the tree has and fails for nothing to
+    read only when the tree holds none of the three
 
 DEFINE COMPONENT retrieval-store
 DESCRIPTION The vector store is the installation's one PostgreSQL with pgvector, and only Kubemoot's own pods and operator may open its port

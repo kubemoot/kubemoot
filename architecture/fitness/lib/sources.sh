@@ -73,6 +73,16 @@ arch_read_production_config() {
   return 0
 }
 
+# arch_read_shell_scripts [pattern]: the lines of every shell script (.sh and .bash) that is not a test, the
+# repository's own scripts under .github included. Exit 1: the tree holds no shell script.
+arch_read_shell_scripts() {
+  local files
+  files="$(_arch_find -name '*.sh' -o -name '*.bash' | _arch_without_tests)"
+  [ -n "${files}" ] || return 1
+  _arch_grep "${1:-}" <<<"${files}"
+  return 0
+}
+
 # arch_read_chart_files [pattern]: the lines of every YAML and template file of every Helm chart (a directory holding
 # Chart.yaml, its templates, values and subcharts). Exit 1: the tree holds no chart.
 arch_read_chart_files() {
