@@ -132,7 +132,7 @@ class AckKeeperTest {
     }
 
     // close and the keeper's nak claim the request through one flag: a close that wins is never followed
-    // by a nak, even by a tick already past its checks.
+    // by a nak.
     @Test
     void aTickAfterCloseNeverNaks() throws Exception {
         Message msg = mock(Message.class);
@@ -143,6 +143,36 @@ class AckKeeperTest {
 
         keeper.tick();
 
+        verify(msg, never()).nak();
+        assertFalse(keeper.wedged(), "the closed request is its owner's");
+    }
+
+    // A tick already past its open check, reading progress, loses to a close that lands meanwhile: its
+    // claim fails and it never naks.
+    @Test
+    void aTickPastItsCheckLosesToACloseThatLandsMeanwhile() throws Exception {
+        Message msg = mock(Message.class);
+        var inTick = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        var now = new AtomicLong(1_000);
+        var keeper = AckKeeper.manual(msg, Duration.ofMillis(10), () -> {
+            inTick.countDown();
+            try {
+                assertTrue(release.await(DEADLINE_SECONDS, TimeUnit.SECONDS));
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            return 0L;
+        }, now::get);
+
+        var ticker = new Thread(keeper::tick);
+        ticker.start();
+        assertTrue(inTick.await(DEADLINE_SECONDS, TimeUnit.SECONDS), "the tick is past its open check");
+        keeper.close();
+        release.countDown();
+        ticker.join(TimeUnit.SECONDS.toMillis(DEADLINE_SECONDS));
+
+        assertFalse(ticker.isAlive());
         verify(msg, never()).nak();
         assertFalse(keeper.wedged(), "the closed request is its owner's");
     }
