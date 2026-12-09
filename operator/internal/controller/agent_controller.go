@@ -42,6 +42,7 @@ import (
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
 	kubemootnats "github.com/kubemoot/kubemoot/operator/internal/nats"
 	"github.com/kubemoot/kubemoot/operator/internal/retention"
+	"github.com/kubemoot/kubemoot/operator/pkg/claims"
 	"github.com/kubemoot/kubemoot/operator/pkg/crewscope"
 	"github.com/kubemoot/kubemoot/operator/pkg/fitnessscript"
 	meshcontract "github.com/kubemoot/kubemoot/operator/pkg/mesh"
@@ -1030,6 +1031,7 @@ func (r *AgentReconciler) buildEnvVars(ctx context.Context, agent *kubemootv1alp
 	env = append(env, r.memoryEnvVars(ctx, agent.Namespace)...)
 	env = append(env, r.defaultTimeZoneEnvVars(ctx, agent.Namespace)...)
 	env = append(env, agentIdentityEnv(r.mootOfNamespace(ctx, agent.Namespace))...)
+	env = append(env, r.claimsSourcedEnvVars(ctx, agent.Namespace)...)
 
 	return env
 }
@@ -1076,6 +1078,22 @@ func defaultTimeZoneEnv(crew *kubemootv1alpha1.Crew) []corev1.EnvVar {
 		return nil
 	}
 	return []corev1.EnvVar{{Name: envDefaultTimeZone, Value: zone}}
+}
+
+// claimsSourcedEnvVars emits the crew's switch of claims that point to their sources: the
+// variable only when the Crew sets spec.claims.sourced, so a crew that does not has the same
+// environment as before.
+func (r *AgentReconciler) claimsSourcedEnvVars(ctx context.Context, namespace string) []corev1.EnvVar {
+	return claimsSourcedEnv(r.crewOf(ctx, namespace))
+}
+
+// claimsSourcedEnv is the variable for a Crew that sets spec.claims.sourced, and nothing for a
+// Crew that does not, a Crew with no claims block, or no Crew.
+func claimsSourcedEnv(crew *kubemootv1alpha1.Crew) []corev1.EnvVar {
+	if crew == nil || crew.Spec.Claims == nil || !crew.Spec.Claims.Sourced {
+		return nil
+	}
+	return []corev1.EnvVar{{Name: claims.EnvSourced, Value: "true"}}
 }
 
 // agentNATSURL is the NATS endpoint handed to agent pods: the operator's own

@@ -808,6 +808,8 @@ crd-field	Crew.apiVersion
 crd-field	Crew.kind
 crd-field	Crew.metadata
 crd-field	Crew.spec
+crd-field	Crew.spec.claims
+crd-field	Crew.spec.claims.sourced
 crd-field	Crew.spec.connectedAccounts
 crd-field	Crew.spec.defaultTimeZone
 crd-field	Crew.spec.description

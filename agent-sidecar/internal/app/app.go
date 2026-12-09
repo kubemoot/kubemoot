@@ -38,6 +38,8 @@ type Options struct {
 	HeartbeatEvery time.Duration
 	// ExposeCaller tells the harness who is asking (callerline.EnvExposeCaller).
 	ExposeCaller bool
+	// ClaimsSourced publishes a harness's claims with their refs (claims.EnvSourced).
+	ClaimsSourced bool
 }
 
 // ExposeCallerFromEnv reads the switch that tells the harness who is asking
@@ -408,7 +410,7 @@ func (a *App) runner(conn *nats.Conn, harness *a2a.Client, tools *toolsdoor.Door
 	run := &bus.Runner{ID: a.c.Identity, Bus: a.c.Bus, Turn: a.c.Turn, Conn: conn, JS: js, Harness: harness,
 		Registry: a.reg, Pub: pub, Planner: planner, Tools: tools, Metrics: a.met, Log: a.log, Aliases: a.aliases,
 		ModelAliases: turnAliases, Instructions: bus.LoadInstructions(pol.SystemPromptFile, pol.SkillsDir),
-		ExposeCaller: a.o.ExposeCaller}
+		ExposeCaller: a.o.ExposeCaller, ClaimsSourced: a.o.ClaimsSourced}
 	return pub, run, nil
 }
 

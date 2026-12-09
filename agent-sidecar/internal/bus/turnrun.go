@@ -278,7 +278,7 @@ func (t *turnRun) finish(out a2a.Outcome, span trace.Span) {
 	took := time.Since(t.start)
 	md := t.meter.Snapshot()
 	md["turnMs"] = took.Milliseconds()
-	annotate(md, out)
+	annotate(md, out, t.r.ClaimsSourced)
 	span.SetAttributes(attribute.String("kubemoot.signal", out.Signal))
 	if out.Signal == a2a.SignalFailure {
 		span.SetStatus(codes.Error, out.FailureType)
@@ -307,7 +307,7 @@ func (r *Runner) nakDelay() time.Duration {
 }
 
 // annotate adds the outcome's reason, failure type and evidence to the metadata.
-func annotate(md map[string]any, out a2a.Outcome) {
+func annotate(md map[string]any, out a2a.Outcome, claimsSourced bool) {
 	if out.Reason != "" {
 		md["reason"] = truncate(out.Reason, 300)
 	}
@@ -317,8 +317,12 @@ func annotate(md map[string]any, out a2a.Outcome) {
 	if out.Signal == a2a.SignalFailure && out.Reason != "" {
 		md["lastError"] = truncate(out.Reason, 500)
 	}
-	if len(out.Evidence) > 0 {
-		md["evidence"] = out.Evidence
+	evidence := out.Evidence
+	if !claimsSourced {
+		evidence = a2a.WithoutClaims(evidence)
+	}
+	if len(evidence) > 0 {
+		md["evidence"] = evidence
 	}
 }
 

@@ -316,6 +316,11 @@ type CrewSpec struct {
 	// +optional
 	Workspace *CrewWorkspace `json:"workspace,omitempty"`
 
+	// Claims declares how the crew's agents back what they say. Unset, or sourced false, the
+	// crew works as it always has: no prompt, message or reading changes.
+	// +optional
+	Claims *CrewClaims `json:"claims,omitempty"`
+
 	// DefaultTimeZone is the IANA time zone (such as America/New_York) in which the crew
 	// states today's date when the asker's client sent no zone. Without it the crew uses UTC.
 	// A name that is not in the IANA time zone database is ignored at runtime.
@@ -329,6 +334,18 @@ type CrewSpec struct {
 	// +kubebuilder:validation:items:XPreserveUnknownFields
 	// +optional
 	RemovedConnectedAccounts []apiextensionsv1.JSON `json:"connectedAccounts,omitempty"`
+}
+
+// CrewClaims is the crew's setting for claims that point to their sources.
+type CrewClaims struct {
+	// Sourced turns on claims that point to their sources. Each factual claim in an agent's
+	// finding names what backs it: a stored-result key of the agent's own calls in the thread, or
+	// the label of a document it was given. Code checks every name before the reviewers and the
+	// synthesis read the claim, and marks a claim with no name, or with one that does not
+	// resolve, as unsupported; it is never dropped. Off by default.
+	// +kubebuilder:default=false
+	// +optional
+	Sourced bool `json:"sourced,omitempty"`
 }
 
 // CrewMemoryConfig governs a crew's working-memory storage, injection, and GC.

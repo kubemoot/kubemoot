@@ -67,6 +67,21 @@ spec:
           spec:
             description: CrewSpec defines the desired state of Crew
             properties:
+              claims:
+                description: |-
+                  Claims declares how the crew's agents back what they say. Unset, or sourced false, the
+                  crew works as it always has: no prompt, message or reading changes.
+                properties:
+                  sourced:
+                    default: false
+                    description: |-
+                      Sourced turns on claims that point to their sources. Each factual claim in an agent's
+                      finding names what backs it: a stored-result key of the agent's own calls in the thread, or
+                      the label of a document it was given. Code checks every name before the reviewers and the
+                      synthesis read the claim, and marks a claim with no name, or with one that does not
+                      resolve, as unsupported; it is never dropped. Off by default.
+                    type: boolean
+                type: object
               connectedAccounts:
                 description: |-
                   RemovedConnectedAccounts is the field spec.connectedAccounts, which moved to the Moot
