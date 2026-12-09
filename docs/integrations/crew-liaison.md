@@ -103,6 +103,8 @@ The liaison is one process for every crew, so its list belongs to the whole liai
 
 The liaison and the gateway are two doors to one crew and share one definition of who is asking (see [Who is asking](../../concepts/who-is-asking/)). Turn on `spec.door.access` on the crew as well: a crew that verifies callers refuses the liaison's questions when the liaison sends no token.
 
+The chart's own scheduling crew lists no door by default; set `schedulingCrew.trustedHops`, `schedulingCrew.askers` and `schedulingCrew.hashKeySecretRef` to fill the `kubemoot-scheduling` Moot's `spec.door.access`.
+
 ## Connecting outside accounts
 
 A crew can need an account of the person at an outside service, such as a library subscription. With
