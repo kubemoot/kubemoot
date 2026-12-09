@@ -13,6 +13,85 @@
 QS_MIN_MAJOR=1
 QS_MIN_MINOR=35
 
+# ---- the memory the install needs: the ONE place it is named --------------------------------------
+# QS_BASE_MEMORY_MIB is what the cluster needs WITHOUT a model server: the kind node (its
+# Kubernetes system pods and runtime), the operator, the placement service, the dashboard, NATS,
+# CloudNativePG with the vector store, and the starter crew. It is the number for an install whose
+# model server runs outside the cluster (a host Ollama or vLLM). QS_CPU_MODEL_MIB is what the CPU
+# Ollama of this quickstart adds (the memory limit in ollama.yaml: a larger QUICKSTART_MODEL may use
+# up to it; the default model measured 2.2 GiB). How the base was measured is in
+# quickstart/README.md ("How much memory it needs"); change both together.
+QS_BASE_MEMORY_MIB=3072
+QS_CPU_MODEL_MIB=6144
+
+# qs_gb MIB: "12.3 GB" from a number of MiB.
+qs_gb() { awk -v m="$1" 'BEGIN { printf "%.1f GB", m / 1024 }'; }
+
+# qs_os: linux, wsl or macos. Inside WSL the WSL VM's memory (its .wslconfig limit) is what counts,
+# and /proc/meminfo reports exactly that.
+qs_os() {
+  case "${QS_UNAME:-$(uname -s)}" in
+    Darwin) echo macos ;;
+    Linux) if grep -qi microsoft "${QS_PROC_VERSION:-/proc/version}" 2>/dev/null; then echo wsl; else echo linux; fi ;;
+    *) echo other ;;
+  esac
+}
+
+# qs_free_memory_mib: the memory a new process can use now, in MiB (Linux and WSL: MemAvailable;
+# macOS: the free, inactive and speculative pages of vm_stat). Prints nothing when it cannot tell.
+qs_free_memory_mib() {
+  if [ "$(qs_os)" = macos ]; then
+    vm_stat 2>/dev/null | awk '
+      /page size of/ { gsub(/[^0-9]/, "", $8); size = $8 }
+      /^Pages (free|inactive|speculative):/ { gsub(/\./, "", $3); pages += $3 }
+      END { if (size > 0) printf "%d", pages * size / 1048576 }'
+  else
+    awk '/^MemAvailable:/ { printf "%d", $2 / 1024 }' "${QS_MEMINFO:-/proc/meminfo}" 2>/dev/null
+  fi
+}
+
+# qs_allocatable_mib CONTEXT: the memory the cluster's nodes can give pods, in MiB. Prints nothing when
+# the nodes cannot be read or a quantity is not understood.
+qs_allocatable_mib() {
+  kubectl --context "$1" get nodes -o jsonpath='{range .items[*]}{.status.allocatable.memory}{"\n"}{end}' 2>/dev/null |
+    python3 -c '
+import re, sys
+unit = {"": 1, "m": 0.001, "Ki": 1024, "Mi": 1024**2, "Gi": 1024**3, "Ti": 1024**4, "k": 1000, "M": 1000**2, "G": 1000**3, "T": 1000**4}
+total = 0
+for line in sys.stdin:
+    if not line.strip():
+        continue
+    m = re.fullmatch(r"(\d+(?:\.\d+)?)([A-Za-z]*)", line.strip())
+    if not m or m.group(2) not in unit:
+        sys.exit(0)  # a quantity it cannot read: say nothing, so the caller goes on instead of refusing
+    total += float(m.group(1)) * unit[m.group(2)]
+if total > 0:
+    print(int(total // 1048576))'
+}
+
+# qs_check_memory MODE CONTEXT: stops (exit 2, before anything is changed) when there is too little
+# memory for the base plus the CPU model. MODE new counts this machine's free memory (the kind node
+# runs here); MODE existing counts the allocatable memory of that context's nodes. When the memory
+# cannot be read it says so and goes on.
+qs_check_memory() {
+  local mode="$1" ctx="$2" need=$((QS_BASE_MEMORY_MIB + QS_CPU_MODEL_MIB)) have what
+  if [ "$mode" = existing ]; then
+    have="$(qs_allocatable_mib "$ctx")"; what="allocatable on the nodes of $ctx"
+  else
+    have="$(qs_free_memory_mib)"; what="free on this machine"
+  fi
+  if [ -z "$have" ]; then echo "quickstart: cannot read how much memory is $what; going on" >&2; return 0; fi
+  if [ "$have" -ge "$need" ]; then echo "memory: $(qs_gb "$have") $what; the install needs at least $(qs_gb "$need")"; return 0; fi
+  echo "quickstart: not enough memory: $(qs_gb "$have") $what, and the install needs at least $(qs_gb "$need"). Nothing was changed." >&2
+  case "$(qs_os)" in
+    wsl) echo "  Raise the WSL memory limit: in %UserProfile%\\.wslconfig under [wsl2] set memory=12GB, run 'wsl --shutdown' in Windows, and open WSL again." >&2 ;;
+    macos) echo "  Close other apps. Docker Desktop's own memory limit (Settings > Resources) is not read here; make sure it is at least $(qs_gb "$need") too." >&2 ;;
+    *) echo "  Close other applications to free memory." >&2 ;;
+  esac
+  echo "  Or run again and choose an existing context that has the room (or pass --context NAME)." >&2
+  exit 2
+}
+
 # Refuse with a message and exit 2 (the quickstart's code for "stopped before changing anything").
 qs_die() { echo "quickstart: $*" >&2; exit 2; }
 

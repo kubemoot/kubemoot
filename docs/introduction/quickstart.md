@@ -19,7 +19,7 @@ New to Kubernetes, or unsure where each piece runs? Read
 ## Prerequisites
 
 - `kubectl`, `helm`, and `python3`, and `kind` if you want the script to make a new cluster.
-- A node with 2 CPUs and 8 GB free.
+- A node with 2 CPUs and 9 GB free. The script reads the free memory before it changes anything and stops, saying how much is free and what to do, when it is below that; see [A model server on your own machine](../installation/#a-model-server-on-your-own-machine) for the numbers per operating system.
 - **Kubernetes 1.35 or later**, with containerd 2.1 or CRI-O 1.31 or later. The vector store the trial installs mounts its pgvector extension as an image volume. The current `kind` node image qualifies.
 - **`amd64` (x86-64) nodes.** `amd64` is the processor family of Intel and AMD PCs;
   `arm64` is the family of the Raspberry Pi and Apple silicon. Kubemoot's release images
@@ -95,7 +95,7 @@ clock are different.
   aside. Rerun the question; the script is idempotent.
 - **The NATS pod stays `Pending`.** NATS keeps its stream on a PersistentVolumeClaim, so
   the cluster needs a default StorageClass. `kind` provides one.
-- **Ollama restarts or is killed.** The node needs 8 GB free; on a smaller node the
+- **Ollama restarts or is killed.** The node needs 9 GB free; on a smaller node the
   kernel kills Ollama while it loads the model.
 - **A pod shows `ImagePullBackOff`.** Check that the node can reach `ghcr.io`, and that
   it runs on amd64.

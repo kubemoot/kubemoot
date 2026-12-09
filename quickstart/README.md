@@ -59,7 +59,8 @@ and the chart agree. The `git checkout` above selects the latest release. If the
 files differ from the latest release, as on a branch of `main` that changed them, the script
 stops and says so; set `KUBEMOOT_CHART_VERSION` to a chart you know matches to override.
 
-Needs `kubectl`, `helm`, and `python3` (and `kind`, to make a new cluster), and a node with 2 CPUs and 8 GB free. Expect
+Needs `kubectl`, `helm`, and `python3` (and `kind`, to make a new cluster), and a node with 2 CPUs and 9 GB free (the script checks this before it changes anything; see
+[How much memory it needs](#how-much-memory-it-needs)). Expect
 several minutes on a laptop: the model pull and the first discussion dominate. Release
 images are amd64 only today, so an arm64 machine runs them under emulation or fails to
 start them. The script waits on Kubernetes status
@@ -103,6 +104,42 @@ kubectl edit promptmodule hello-facts-system -n hello   # change a rule, ask aga
 ```
 
 Ask another question: rerun with `--rerun` and `QUESTION="..." EXPECT=""`, or use `kmctl conversation ask hello "..." -n hello`.
+
+## How much memory it needs
+
+The script reads the memory before it changes anything and stops, saying how much is free, how much
+it needs and what to do, when there is too little. On Linux and WSL it reads `MemAvailable` from
+`/proc/meminfo` (inside WSL that is the WSL VM, so its `.wslconfig` limit is what counts); on macOS it
+sums the free, inactive and speculative pages of `vm_stat`. For an existing context it adds up the
+allocatable memory of that cluster's nodes instead of the machine's. The numbers live in one place,
+`QS_BASE_MEMORY_MIB` and `QS_CPU_MODEL_MIB` in [target.sh](target.sh):
+
+| | Needs | What it is |
+|---|---|---|
+| Base, without a model | 3 GB (3072 MiB) | the kind node and its Kubernetes system pods, the operator, the placement service, the dashboard, NATS, CloudNativePG with the vector store and the starter crew. This is the number for an install whose model server runs outside the cluster; the script does not offer that today and requires the next row |
+| With the CPU model (what the script requires) | 9 GB (3072 + 6144 MiB) | adds the Ollama Deployment, whose memory limit is 6 GiB (the default `qwen2.5:1.5b` used 2.2 GiB) |
+
+How the base was measured (Linux under WSL2, Docker, kind, the quickstart and chart of a published release,
+the node image kind ships): a new kind cluster on a throwaway `KUBECONFIG`, then the unmodified quickstart
+through its question and answer, with a sampler running every 10 s for the whole run. Two readings per
+sample: the kind node container's memory (`docker stats`, which includes reclaimable page cache) and each
+container's working set inside the node (`crictl stats`). Results:
+
+- Steady state after the answer: the node used 3.7 GiB, of which the Ollama container was 2.1 GiB, so
+  the cluster without the model used 1.6 GiB: 0.9 GiB of container working sets (the largest are
+  kube-apiserver 361 MiB, kube-controller-manager 100 MiB, the operator 86 MiB, etcd 65 MiB, the
+  dashboard 60 MiB; the starter crew's agent 27 MiB and NATS 21 MiB) and 0.7 GiB of node processes
+  (kubelet, containerd, the node's own systemd).
+- Peak during the install: the node container reached 4.4 GiB, most of it page cache from unpacking
+  images (the 1.5 GB Ollama image among them).
+- The base of 3 GiB is the steady 1.6 GiB rounded up with headroom for the image pulls of an install
+  and a second question. The CPU model is added at its limit, not its measured use, because a larger
+  `QUICKSTART_MODEL` may use up to the limit.
+
+Not measured: a Mac (Docker Desktop's VM has its own limit, which the script does not read today:
+raise it in Docker Desktop, Settings > Resources, to at least the number above), and arm64 (the images
+are amd64 only). A machine with exactly the minimum free will swap while the model loads; the
+minimum is for a working install, not a fast one.
 
 ## Uninstall
 
@@ -149,7 +186,7 @@ namespaces the quickstart made. A kind cluster the quickstart created is deleted
   existing context before it installs.
 - **"Kubemoot is already installed in context ..."** The script does not install over an
   existing install. Remove it with `uninstall.sh`, or pass `--rerun` if this quickstart made it.
-- **Ollama restarts or is killed.** The node needs 8 GB free; on a smaller node the
+- **Ollama restarts or is killed.** The node needs 9 GB free; on a smaller node the
   kernel kills Ollama while it loads the model.
 
 ## What it does not cover
