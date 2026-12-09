@@ -127,13 +127,17 @@ runner image, `k8s/tests/` is test tooling, and `query-service/` (the Python que
 
 **Native image check** (agent-runtime): the native binary is built and run without a cluster. The
 CI job `native-check` starts `.github/scripts/stub-mcp-server.py` (two tools over the HTTP+SSE
-transport, and one canned OpenAI-compatible chat completion at `/v1/chat/completions`) and the
-binary with `KUBEMOOT_NATIVE_SELFTEST=true`, which runs the paths native
+transport, one retrieval source with a `docs_search` tool over streamable HTTP at `/rag/mcp`, and a
+canned OpenAI-compatible model at `/v1/chat/completions`) and the binary with
+`KUBEMOOT_NATIVE_SELFTEST=true`, which runs the paths native
 compilation can break (result type detection with Jackson and SnakeYAML, `readTree`, a record listed
 in the reflection configuration) and logs `NATIVE_SELFTEST_OK` or exits 1; the check then reads
-`/tools` and expects the stub's two tools, and posts one question to `/chat`, which makes a real
-chat completion through the OpenAI client with those tools offered: the answer must carry the stub's
-text and its `usage.prompt_tokens`. It runs on a pull request that changes the agent-runtime
+`/tools` and expects the stub's two tools, and posts one question to `/chat`. That question first
+queries the retrieval source through the RAG client, then makes real chat completions through the
+OpenAI client with the tools offered: the stub's model asks for its echo tool, the binary calls it on
+the stub MCP server and sends the result back, and the answer must carry the stub's text and the
+summed `usage.prompt_tokens`. The stub's log must show the retrieved passage in the prompt and the
+tool's result returned, and the binary's log no failed RAG query. It runs on a pull request that changes the agent-runtime
 dependencies, the native configuration, `ResultType`, `NativeSelfTest` or the check itself, and on a
 manual dispatch of CI Agent Runtime with `native_check`. To run it locally against a built binary:
 `.github/scripts/run-native-check.sh agent-runtime/build/agent-runtime-*-runner`.

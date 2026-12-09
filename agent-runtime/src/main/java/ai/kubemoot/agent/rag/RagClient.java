@@ -15,6 +15,7 @@ import org.slf4j.LoggerFactory;
 
 import jakarta.annotation.PreDestroy;
 import jakarta.enterprise.context.ApplicationScoped;
+import java.net.URI;
 import java.net.http.HttpClient;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -166,22 +167,43 @@ public class RagClient {
         }
     }
 
-    private static final Pattern STATUS = Pattern.compile("status code: (\\d{3})");
+    /** Where a transport's message starts quoting the answer's body, which can quote the question. */
+    private static final Pattern BODY = Pattern.compile("(?i)[,;]?\\s*(response )?\\bbody\\s*[:=].*", Pattern.DOTALL);
+    /** A quoted value inside a message (a token Jackson could not read, an input string), which can quote content. */
+    private static final Pattern QUOTED = Pattern.compile("'[^']*'|\"[^\"]*\"");
+    private static final Pattern WHITESPACE = Pattern.compile("\\s+");
+    private static final int CAUSE_CHARS = 160;
+    /** The most causes named, so a chain that loops back on itself still ends. */
+    private static final int MAX_CAUSES = 8;
     private static final int DETAIL_CHARS = 200;
 
     /**
-     * Why a query failed, for a line that must not carry content: the HTTP status the engine answered with, else the
-     * kind of failure. The transport's own message quotes the response body, which can quote the question, so it is
-     * left to {@link #detail}, which is logged only with the content switch on.
+     * Why a query failed, for a line that must not carry content: each cause in the chain, outermost first, as its
+     * class and its message ({@code McpTransportException: Failed to send <- InvalidDefinitionException: ...}). A
+     * transport's message is cut where it starts quoting the answer's body, a JSON failure gives its message
+     * without the quoted source, and a quoted value in a message is replaced by {@code '...'}, because each can quote
+     * the question; the whole messages are left to {@link #detail},
+     * which is logged only with the content switch on. No stack.
      */
     static String failureLine(Throwable failure) {
-        for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
-            var status = cause.getMessage() == null ? null : STATUS.matcher(cause.getMessage());
-            if (status != null && status.find()) return "answered HTTP " + status.group(1);
+        var line = new StringBuilder();
+        int depth = 0;
+        for (Throwable cause = failure; cause != null && depth < MAX_CAUSES; cause = cause.getCause(), depth++) {
+            if (!line.isEmpty()) line.append(" <- ");
+            line.append(cause.getClass().getSimpleName());
+            var message = causeMessage(cause);
+            if (!message.isEmpty()) line.append(": ").append(message);
         }
-        Throwable root = failure;
-        while (root.getCause() != null) root = root.getCause();
-        return root.getClass().getSimpleName();
+        return line.toString();
+    }
+
+    /** One cause's message on one line, without a quoted body, cut short; empty when it has none. */
+    private static String causeMessage(Throwable cause) {
+        var reason = LogContent.reason(cause);
+        if (reason == null) return "";
+        var unquoted = QUOTED.matcher(BODY.matcher(reason).replaceFirst("")).replaceAll("'...'");
+        var message = WHITESPACE.matcher(unquoted).replaceAll(" ").strip();
+        return message.length() > CAUSE_CHARS ? message.substring(0, CAUSE_CHARS) + "..." : message;
     }
 
     /** The messages of the whole failure, which can quote the engine's answer, cut to a short line. */
@@ -239,8 +261,30 @@ public class RagClient {
         return clients.computeIfAbsent(source.name(), name -> connect(source, CALL_TIMEOUT));
     }
 
+    /** An MCP endpoint split the way the SDK's transport takes it: the server's origin, and the path on it. */
+    record EndpointParts(String origin, String path) {}
+
+    /**
+     * The transport's builder takes a base URI and resolves its own endpoint path against it, {@code /mcp} unless
+     * told otherwise, so a source served under a path ({@code http://query:8000/sources/docs/mcp}) would be asked at
+     * {@code http://query:8000/mcp}. The whole URL is the endpoint: its origin is the base and the rest the path,
+     * {@code /} when it has none. A URL without a scheme or a server is refused, and the refusal is logged as the
+     * query's failure.
+     */
+    static EndpointParts endpointParts(String url) {
+        var uri = URI.create(url);
+        if (uri.getScheme() == null || uri.getRawAuthority() == null) {
+            throw new IllegalArgumentException("an MCP endpoint must be an absolute http(s) URL");
+        }
+        var path = uri.getRawPath() == null || uri.getRawPath().isEmpty() ? "/" : uri.getRawPath();
+        if (uri.getRawQuery() != null) path += "?" + uri.getRawQuery();
+        return new EndpointParts(uri.getScheme() + "://" + uri.getRawAuthority(), path);
+    }
+
     private McpSyncClient connect(AgentProperties.RagSource source, Duration requestTimeout) {
-        var transport = HttpClientStreamableHttpTransport.builder(mcpEndpoint(source))
+        var endpoint = endpointParts(mcpEndpoint(source));
+        var transport = HttpClientStreamableHttpTransport.builder(endpoint.origin())
+                .endpoint(endpoint.path())
                 // HTTP/1.1, as ResumeSearchClient does: the default HTTP/2 client sends an h2c upgrade the
                 // Python query service does not accept, and it answers 422 without the request body.
                 .customizeClient(builder -> builder.version(HttpClient.Version.HTTP_1_1).connectTimeout(CONNECT_TIMEOUT))

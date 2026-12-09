@@ -13,8 +13,8 @@ import java.util.Collections;
 import java.util.List;
 
 /**
- * A retrieval engine stand-in: an MCP server at /mcp (streamable HTTP, JSON answers, stateless) with one
- * search tool, as the query services serve it. It records the arguments of each tool call, and answers
+ * A retrieval engine stand-in: an MCP server at /mcp or at the path the test names (streamable HTTP, JSON
+ * answers, stateless) with one search tool, as the query services serve it. It records the arguments of each tool call, and answers
  * the call with what the test set.
  */
 final class McpStubServer implements AutoCloseable {
@@ -38,10 +38,15 @@ final class McpStubServer implements AutoCloseable {
     volatile List<String> tools;
 
     McpStubServer(String tool) throws IOException {
+        this(tool, "/mcp");
+    }
+
+    /** A stub that serves MCP only at {@code path}, as a query service serving several sources does. */
+    McpStubServer(String tool, String path) throws IOException {
         this.tool = tool;
         this.tools = List.of(tool);
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-        server.createContext("/mcp", exchange -> {
+        server.createContext(path, exchange -> {
             try (exchange) {
                 boolean upgrade = exchange.getRequestHeaders().containsKey("Upgrade");
                 if (upgrade || httpStatus != 0) {
