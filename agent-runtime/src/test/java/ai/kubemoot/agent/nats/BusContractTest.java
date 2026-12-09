@@ -228,6 +228,20 @@ class BusContractTest {
     }
 
     @Test
+    void aHeartbeatWithContextFiguresMatchesTheContract() throws Exception {
+        var service = new AgentHeartbeatService(mock(NatsConnectionProvider.class), mock(AgentProperties.class));
+        Instant now = Instant.parse("2026-12-08T12:00:00.123456789Z");
+        var withTokens = new ai.kubemoot.agent.context.ContextMeter.Snapshot(3120, 18455, 12, List.of(
+                new ai.kubemoot.agent.context.ContextMeter.ModelTokens("qwen3:14b", 5210, 4987, 8)));
+        var noTokens = new ai.kubemoot.agent.context.ContextMeter.Snapshot(2874, 0, 0, List.of());
+
+        for (var context : List.of(withTokens, noTokens)) {
+            String json = service.buildHeartbeatJson("pilot-k8s", now, true, true, MODEL, now, 60, context);
+            assertConforms("agent-heartbeat.json", MAPPER.readTree(json));
+        }
+    }
+
+    @Test
     void aModelLifecycleRequestMatchesTheContract() throws Exception {
         var conn = mock(io.nats.client.Connection.class);
         var nats = mock(NatsLink.class);

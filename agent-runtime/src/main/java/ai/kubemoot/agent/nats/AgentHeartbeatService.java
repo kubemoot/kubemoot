@@ -1,5 +1,6 @@
 package ai.kubemoot.agent.nats;
 
+import ai.kubemoot.agent.context.ContextMeter;
 import ai.kubemoot.agent.logging.LogContent;
 import ai.kubemoot.agent.config.AgentProperties;
 import io.quarkus.runtime.StartupEvent;
@@ -32,6 +33,7 @@ public class AgentHeartbeatService {
     private final AgentProperties properties;
     private volatile Instant lastInference;
     private volatile boolean lastCallSucceeded = true;
+    private volatile ContextMeter contextMeter;
 
     public AgentHeartbeatService(NatsConnectionProvider natsConnectionProvider,
                                   AgentProperties properties) {
@@ -84,6 +86,14 @@ public class AgentHeartbeatService {
         return lastCallSucceeded;
     }
 
+    /**
+     * Report the context figures {@code meter} holds in each heartbeat. Until it has measured the
+     * prompt and the tools the heartbeat carries no context.
+     */
+    public void reportContextFrom(ContextMeter meter) {
+        this.contextMeter = meter;
+    }
+
     void publishHeartbeat() {
         try {
             var conn = natsConnectionProvider.getConnection();
@@ -98,8 +108,9 @@ public class AgentHeartbeatService {
             Instant now = Instant.now();
             Instant inference = lastInference;
 
+            ContextMeter meter = contextMeter;
             String json = buildHeartbeatJson(agentName, now, natsConnected, modelReady, model, inference,
-                    effectiveIntervalSeconds());
+                    effectiveIntervalSeconds(), meter == null ? null : meter.snapshot().orElse(null));
 
             var scope = natsConnectionProvider.scope();
             conn.keyValue(scope.stateBucket()).put(scope.agentStateKey(agentName), json.getBytes());
@@ -110,6 +121,12 @@ public class AgentHeartbeatService {
 
     String buildHeartbeatJson(String agent, Instant timestamp, boolean nats, boolean ollama,
                                String model, Instant lastInferenceTime, int intervalSeconds) {
+        return buildHeartbeatJson(agent, timestamp, nats, ollama, model, lastInferenceTime, intervalSeconds, null);
+    }
+
+    String buildHeartbeatJson(String agent, Instant timestamp, boolean nats, boolean ollama,
+                               String model, Instant lastInferenceTime, int intervalSeconds,
+                               ContextMeter.Snapshot context) {
         var sb = new StringBuilder();
         sb.append("{\"agent\":\"").append(escapeJson(agent)).append("\"");
         sb.append(",\"timestamp\":\"").append(timestamp.toString()).append("\"");
@@ -120,8 +137,31 @@ public class AgentHeartbeatService {
         if (lastInferenceTime != null) {
             sb.append(",\"lastInference\":\"").append(lastInferenceTime.toString()).append("\"");
         }
+        if (context != null) {
+            appendContext(sb, context);
+        }
         sb.append("}");
         return sb.toString();
+    }
+
+    /** The heartbeat's context object: sizes always, and a models entry only for a model with counted tokens. */
+    private static void appendContext(StringBuilder sb, ContextMeter.Snapshot context) {
+        sb.append(",\"context\":{\"promptChars\":").append(context.promptChars());
+        sb.append(",\"toolChars\":").append(context.toolChars());
+        sb.append(",\"tools\":").append(context.tools());
+        if (!context.models().isEmpty()) {
+            sb.append(",\"models\":[");
+            String separator = "";
+            for (var m : context.models()) {
+                sb.append(separator).append("{\"name\":\"").append(escapeJson(m.name())).append("\"");
+                sb.append(",\"lastPromptTokens\":").append(m.lastPromptTokens());
+                sb.append(",\"avgPromptTokens\":").append(m.avgPromptTokens());
+                sb.append(",\"samples\":").append(m.samples()).append("}");
+                separator = ",";
+            }
+            sb.append("]");
+        }
+        sb.append("}");
     }
 
     private static String escapeJson(String s) {
