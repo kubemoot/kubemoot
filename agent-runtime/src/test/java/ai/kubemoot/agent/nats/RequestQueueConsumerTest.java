@@ -316,6 +316,62 @@ class RequestQueueConsumerTest {
         verify(msg, never()).term();
     }
 
+    // The discussion is cut short (it throws) after the keeper returned the request: the request is
+    // another coordinator's, so it is neither returned again nor dead-lettered.
+    @Test
+    void processMessageDoesNotNakOrTermAWedgedRequestWhoseDiscussionThrows() throws Exception {
+        var orch = mock(DiscussionOrchestrator.class);
+        when(orch.lastProgressMillis()).thenReturn(0L);
+        when(orch.orchestrate(anyString(), anyString(), anyString(), any(), any(), anyLong())).thenAnswer(inv -> {
+            try {
+                new java.util.concurrent.CountDownLatch(1).await(10, java.util.concurrent.TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                throw new IllegalStateException("the discussion was cut short", e);
+            }
+            return null;
+        });
+        var consumer = coordinatorConsumer(orch);
+        consumer.ackWait = Duration.ofMillis(20);
+        Message msg = validRequestMessage();
+
+        consumer.processMessage(msg);
+
+        verify(msg, times(1)).nak();
+        verify(msg, never()).term();
+        verify(msg, never()).ackSync(any(Duration.class));
+        verify(msg, never()).ack();
+        assertFalse(Thread.currentThread().isInterrupted(), "the spent interrupt does not reach the next request");
+    }
+
+    // After the request goes back to the queue this pod stops working on it: the keeper ends the
+    // local discussion at once instead of leaving it to the watchdog's ceiling.
+    @Test
+    void processMessageEndsTheLocalDiscussionOfAWedgedRequest() throws Exception {
+        var ended = new java.util.concurrent.CountDownLatch(1);
+        var orch = mock(DiscussionOrchestrator.class);
+        when(orch.lastProgressMillis()).thenReturn(0L);
+        when(orch.orchestrate(anyString(), anyString(), anyString(), any(), any(), anyLong())).thenAnswer(inv -> {
+            try {
+                new java.util.concurrent.CountDownLatch(1).await(10, java.util.concurrent.TimeUnit.SECONDS);
+                return new DiscussionOrchestrator.OrchestrateResult("t1", "late");
+            } catch (InterruptedException e) {
+                ended.countDown();
+                Thread.currentThread().interrupt();
+                return null;
+            }
+        });
+        var consumer = coordinatorConsumer(orch);
+        consumer.ackWait = Duration.ofMillis(20);
+        Message msg = validRequestMessage();
+
+        consumer.processMessage(msg);
+
+        assertTrue(ended.await(0, java.util.concurrent.TimeUnit.SECONDS), "the discussion was interrupted, not left to run");
+        verify(msg, times(1)).nak();
+        verify(msg, never()).ackSync(any(Duration.class));
+        assertFalse(Thread.currentThread().isInterrupted());
+    }
+
     @Test
     void processMessageStopsAcknowledgingOnceTheRequestIsDone() throws Exception {
         var orch = mock(DiscussionOrchestrator.class);

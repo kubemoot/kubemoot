@@ -10,7 +10,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.LongSupplier;
 
 /**
@@ -45,28 +45,39 @@ final class AckKeeper implements AutoCloseable {
         return t;
     });
 
+    private enum State { OPEN, CLOSED, WEDGED }
+
     private final Message msg;
     private final long wedgedAfterMillis;
     private final long startedMillis;
     private final LongSupplier progressMillis;
     private final LongSupplier clock;
-    private final AtomicBoolean wedged = new AtomicBoolean();
+    private final Runnable onWedged;
+    /** One claim on the request: whoever moves it out of OPEN first, the owner (close) or the keeper (wedged), keeps it. */
+    private final AtomicReference<State> state = new AtomicReference<>(State.OPEN);
     private volatile ScheduledFuture<?> task;
 
-    private AckKeeper(Message msg, Duration ackWait, LongSupplier progressMillis, LongSupplier clock) {
+    private AckKeeper(Message msg, Duration ackWait, LongSupplier progressMillis, LongSupplier clock, Runnable onWedged) {
         this.msg = msg;
         this.wedgedAfterMillis = ackWait.toMillis() * WEDGED_AFTER_ACK_WAITS;
         this.progressMillis = progressMillis;
         this.clock = clock;
+        this.onWedged = onWedged;
         this.startedMillis = clock.getAsLong();
+    }
+
+    /** As {@link #start(Message, Duration, LongSupplier, Runnable)}, with nothing done locally when wedged. */
+    static AckKeeper start(Message msg, Duration ackWait, LongSupplier progressMillis) {
+        return start(msg, ackWait, progressMillis, () -> { });
     }
 
     /**
      * Starts acknowledging {@code msg} as in progress, {@link #PER_ACK_WAIT} times per {@code ackWait},
      * for as long as {@code progressMillis} (the wall-clock time of the discussion's last progress) moves.
+     * When the discussion is wedged the request is returned and {@code onWedged} ends the local work.
      */
-    static AckKeeper start(Message msg, Duration ackWait, LongSupplier progressMillis) {
-        AckKeeper keeper = new AckKeeper(msg, ackWait, progressMillis, System::currentTimeMillis);
+    static AckKeeper start(Message msg, Duration ackWait, LongSupplier progressMillis, Runnable onWedged) {
+        AckKeeper keeper = new AckKeeper(msg, ackWait, progressMillis, System::currentTimeMillis, onWedged);
         long every = Math.max(ackWait.dividedBy(PER_ACK_WAIT).toMillis(), SHORTEST.toMillis());
         keeper.task = SCHEDULER.scheduleWithFixedDelay(keeper::tick, every, every, TimeUnit.MILLISECONDS);
         return keeper;
@@ -74,23 +85,30 @@ final class AckKeeper implements AutoCloseable {
 
     /** A keeper that is ticked by hand against {@code clock} (tests). */
     static AckKeeper manual(Message msg, Duration ackWait, LongSupplier progressMillis, LongSupplier clock) {
-        return new AckKeeper(msg, ackWait, progressMillis, clock);
+        return manual(msg, ackWait, progressMillis, clock, () -> { });
+    }
+
+    static AckKeeper manual(Message msg, Duration ackWait, LongSupplier progressMillis, LongSupplier clock,
+                            Runnable onWedged) {
+        return new AckKeeper(msg, ackWait, progressMillis, clock, onWedged);
     }
 
     /** True once no more acknowledgements will be sent: closed or wedged. */
     boolean stopped() {
-        ScheduledFuture<?> t = task;
-        return wedged.get() || (t != null && t.isCancelled());
+        return state.get() != State.OPEN;
     }
 
-    /** True once the discussion was found wedged and the request returned to the queue. */
+    /**
+     * True once the discussion was found wedged and the request returned to the queue. Read it after
+     * {@link #close()}: close waits for a wedged return in progress, so the answer is then final.
+     */
     boolean wedged() {
-        return wedged.get();
+        return state.get() == State.WEDGED;
     }
 
     /** One beat: tell the queue the request is alive, or, when the discussion is wedged, give it back. */
     void tick() {
-        if (wedged.get()) {
+        if (state.get() != State.OPEN) {
             return;
         }
         long idle = clock.getAsLong() - Math.max(startedMillis, progressMillis.getAsLong());
@@ -98,15 +116,30 @@ final class AckKeeper implements AutoCloseable {
             touch(msg);
             return;
         }
-        if (wedged.compareAndSet(false, true)) {
-            log.warn("The discussion made no progress for {} ms; returning the request to the queue", idle);
-            close();
-            try {
-                msg.nak();
-            } catch (Exception e) {
-                log.warn("Could not return the wedged request ({}); it redelivers when its ack wait runs out",
-                        LogContent.reason(e));
-            }
+        giveBack(idle);
+    }
+
+    // Under the lock close() takes too, so a close that loses the claim returns only once the request
+    // was nak'd and the local work ended, and one that wins it is never followed by a nak.
+    private synchronized void giveBack(long idle) {
+        if (!state.compareAndSet(State.OPEN, State.WEDGED)) {
+            return;
+        }
+        log.warn("The discussion made no progress for {} ms; returning the request to the queue", idle);
+        cancel();
+        try {
+            msg.nak();
+        } catch (Exception e) {
+            log.warn("Could not return the wedged request ({}); it redelivers when its ack wait runs out",
+                    LogContent.reason(e));
+        }
+        onWedged.run();
+    }
+
+    private void cancel() {
+        ScheduledFuture<?> t = task;
+        if (t != null) {
+            t.cancel(false);
         }
     }
 
@@ -121,10 +154,8 @@ final class AckKeeper implements AutoCloseable {
 
     /** Stops acknowledging: the request was answered, returned or given up. */
     @Override
-    public void close() {
-        ScheduledFuture<?> t = task;
-        if (t != null) {
-            t.cancel(false);
-        }
+    public synchronized void close() {
+        state.compareAndSet(State.OPEN, State.CLOSED);
+        cancel();
     }
 }
