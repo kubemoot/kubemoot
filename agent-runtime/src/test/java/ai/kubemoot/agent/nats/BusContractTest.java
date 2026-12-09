@@ -222,6 +222,7 @@ class BusContractTest {
 
         for (Instant lastInference : new Instant[] {null, now}) {
             String json = service.buildHeartbeatJson("pilot-k8s", now, true, false, MODEL, lastInference, 60);
+            // ollama is true unless the agent's most recent model call failed (observed, never probed); both values conform.
             assertConforms("agent-heartbeat.json", MAPPER.readTree(json));
         }
     }

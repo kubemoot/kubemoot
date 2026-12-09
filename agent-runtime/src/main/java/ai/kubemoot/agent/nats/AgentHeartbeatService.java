@@ -31,6 +31,7 @@ public class AgentHeartbeatService {
     private final NatsConnectionProvider natsConnectionProvider;
     private final AgentProperties properties;
     private volatile Instant lastInference;
+    private volatile boolean lastCallSucceeded = true;
 
     public AgentHeartbeatService(NatsConnectionProvider natsConnectionProvider,
                                   AgentProperties properties) {
@@ -70,6 +71,19 @@ public class AgentHeartbeatService {
         lastInference = Instant.now();
     }
 
+    /**
+     * Record how the latest model call ended, from the outcome ChatService already sees. A failure
+     * sets the heartbeat's model field false, a later success sets it true again.
+     */
+    public void recordCallOutcome(boolean succeeded) {
+        lastCallSucceeded = succeeded;
+    }
+
+    /** False when the most recent model call failed; true before any call, as nothing has failed. */
+    public boolean isModelHealthy() {
+        return lastCallSucceeded;
+    }
+
     void publishHeartbeat() {
         try {
             var conn = natsConnectionProvider.getConnection();
@@ -78,8 +92,7 @@ public class AgentHeartbeatService {
             }
 
             boolean natsConnected = natsConnectionProvider.isAvailable();
-            // The contract's ollama field says the agent's model is ready: the agent is, a model loads on the first call.
-            boolean modelReady = true;
+            boolean modelReady = isModelHealthy();
             String agentName = properties.agentName();
             String model = properties.model().model();
             Instant now = Instant.now();

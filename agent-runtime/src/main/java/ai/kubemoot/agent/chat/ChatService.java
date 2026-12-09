@@ -2606,6 +2606,7 @@ public class ChatService {
      */
     private void recordSchedulerOutcome(MullingPick pick, String serverName,
                                         long callDurationMs, boolean callFailed) {
+        heartbeatService.recordCallOutcome(!callFailed);
         if (serverName != null && !serverName.isEmpty()) {
             // Observed latency, the circuit breaker (a wedged server is excluded from future picks
             // for a cooldown, faster than the operator's 30s probe) and the per-(server, model)

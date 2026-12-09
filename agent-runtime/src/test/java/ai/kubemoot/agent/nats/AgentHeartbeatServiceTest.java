@@ -116,6 +116,42 @@ class AgentHeartbeatServiceTest {
         assertTrue(json.contains("\"ollama\":false"));
     }
 
+    /** The ollama field of the heartbeat the service publishes now. */
+    private boolean publishedOllama() throws Exception {
+        var conn = mock(Connection.class);
+        var kv = mock(KeyValue.class);
+        when(natsProvider.getConnection()).thenReturn(conn);
+        when(natsProvider.isAvailable()).thenReturn(true);
+        when(conn.keyValue("kubemoot_agent_state_crew-a")).thenReturn(kv);
+        service.publishHeartbeat();
+        var captor = ArgumentCaptor.forClass(byte[].class);
+        verify(kv).put(eq("ns-a.test-agent"), captor.capture());
+        return new com.fasterxml.jackson.databind.ObjectMapper().readTree(captor.getValue()).get("ollama").asBoolean();
+    }
+
+    @Test
+    void ollamaIsTrueBeforeAnyCall() throws Exception {
+        assertTrue(service.isModelHealthy());
+        assertTrue(publishedOllama());
+    }
+
+    @Test
+    void ollamaIsFalseAfterAFailedCall() throws Exception {
+        service.recordCallOutcome(false);
+
+        assertFalse(service.isModelHealthy());
+        assertFalse(publishedOllama());
+    }
+
+    @Test
+    void ollamaIsTrueAgainAfterAFailureThenASuccess() throws Exception {
+        service.recordCallOutcome(false);
+        service.recordCallOutcome(true);
+
+        assertTrue(service.isModelHealthy());
+        assertTrue(publishedOllama());
+    }
+
     @Test
     void recordInference_updatesTimestamp() throws Exception {
         var conn = mock(Connection.class);
