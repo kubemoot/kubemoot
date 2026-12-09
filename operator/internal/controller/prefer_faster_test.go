@@ -58,8 +58,7 @@ func TestPickModelCarriesTheRulesPreferFaster(t *testing.T) {
 	if err != nil || triage.PreferFaster != 60 {
 		t.Fatalf("triage = %+v %v", triage, err)
 	}
-	env := r.buildEnvVars(context.Background(), agent, mulling, triage, 8080)
-	if v, ok := envValue(env, envModelPreferFasterTriage); !ok || v != "60" {
+	if v, ok := modelBindingValues(mulling, triage)[envModelPreferFasterTriage]; !ok || v != "60" {
 		t.Errorf("%s = %q %v", envModelPreferFasterTriage, v, ok)
 	}
 }

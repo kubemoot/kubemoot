@@ -95,7 +95,7 @@ func requireEgressAgreesWithEnv(t *testing.T, scheme *runtime.Scheme, spec kubem
 	ctx := context.Background()
 
 	env := map[string]string{}
-	for _, e := range r.buildEnvVars(ctx, agent, &modelPick{}, &modelPick{}, 8080) {
+	for _, e := range r.buildEnvVars(ctx, agent, 8080) {
 		env[e.Name] = e.Value
 	}
 	fromEnv := envQueryEndpoints(env)

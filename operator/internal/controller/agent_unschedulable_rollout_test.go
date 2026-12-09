@@ -12,6 +12,7 @@ package controller
 
 import (
 	"context"
+	"encoding/json"
 	"reflect"
 	"testing"
 
@@ -118,6 +119,24 @@ func (g *rolloutRig) deployment() *appsv1.Deployment {
 	return d
 }
 
+// rolloutBinding is the model binding in the agent's policy ConfigMap, by env name; empty when it
+// has none.
+func (g *rolloutRig) binding() map[string]string {
+	g.t.Helper()
+	cm := &corev1.ConfigMap{}
+	key := types.NamespacedName{Name: rolloutAgent + "-policy", Namespace: testNS1}
+	if err := g.cli.Get(context.Background(), key, cm); err != nil {
+		g.t.Fatalf("policy ConfigMap: %v", err)
+	}
+	out := map[string]string{}
+	if raw := cm.Data[keyModelBinding]; raw != "" {
+		if err := json.Unmarshal([]byte(raw), &out); err != nil {
+			g.t.Fatalf("model binding: %v", err)
+		}
+	}
+	return out
+}
+
 func rolloutEnv(d *appsv1.Deployment) map[string]string {
 	out := map[string]string{}
 	for _, e := range d.Spec.Template.Spec.Containers[0].Env {
@@ -132,9 +151,9 @@ func rolloutEnv(d *appsv1.Deployment) map[string]string {
 func TestUnschedulableAgentDeploymentFollowsSpecChanges(t *testing.T) {
 	g := newRolloutRig(t, true)
 	g.reconcile()
-	before := g.deployment()
-	if rolloutEnv(before)[envTemperature] != rolloutTemp || rolloutEnv(before)[envModelModel] != testModelID {
-		t.Fatalf("setup: %v", rolloutEnv(before))
+	before, boundBefore := g.deployment(), g.binding()
+	if rolloutEnv(before)[envTemperature] != rolloutTemp || boundBefore[envModelModel] != testModelID {
+		t.Fatalf("setup: %v %v", rolloutEnv(before), boundBefore)
 	}
 
 	g.setModelReady(false)
@@ -148,6 +167,9 @@ func TestUnschedulableAgentDeploymentFollowsSpecChanges(t *testing.T) {
 	after := g.deployment()
 	assertSpecChangesRolledOut(t, after)
 	assertModelValuesHeld(t, before, after)
+	if got := g.binding(); !reflect.DeepEqual(got, boundBefore) {
+		t.Errorf("binding = %v, want the held %v", got, boundBefore)
+	}
 	got := g.agent()
 	if got.Status.Phase != testPhaseUnschedulable || got.Status.Ready || got.Status.Message == "" {
 		t.Errorf("status must stay Unschedulable with a message, got %+v", got.Status)
@@ -170,12 +192,6 @@ func assertSpecChangesRolledOut(t *testing.T, d *appsv1.Deployment) {
 
 func assertModelValuesHeld(t *testing.T, before, after *appsv1.Deployment) {
 	t.Helper()
-	was, env := rolloutEnv(before), rolloutEnv(after)
-	for _, name := range []string{envModelModel, envModelEndpoint, envTriageModel, envTriageEndpoint, envModelServer} {
-		if env[name] != was[name] {
-			t.Errorf("%s = %q, want the held %q", name, env[name], was[name])
-		}
-	}
 	if !reflect.DeepEqual(after.Labels, before.Labels) {
 		t.Errorf("server labels must be kept: %v vs %v", after.Labels, before.Labels)
 	}
@@ -201,10 +217,8 @@ func TestAgentWithNoModelYetDeploysWithoutModelValuesAndGetsThemLater(t *testing
 	g.reconcile()
 
 	env := rolloutEnv(g.deployment())
-	for _, name := range []string{envModelModel, envModelEndpoint, envTriageModel, envTriageEndpoint, envModelServer} {
-		if v, has := env[name]; has {
-			t.Errorf("%s = %q, want unset while no model has been chosen", name, v)
-		}
+	if bound := g.binding(); len(bound) != 0 {
+		t.Errorf("binding = %v, want none while no model has been chosen", bound)
 	}
 	if env[envTemperature] != rolloutTemp {
 		t.Errorf("spec-derived env must be present: %v", env)
@@ -218,9 +232,9 @@ func TestAgentWithNoModelYetDeploysWithoutModelValuesAndGetsThemLater(t *testing
 
 	g.setModelReady(true)
 	g.reconcile()
-	d := g.deployment()
-	if rolloutEnv(d)[envModelModel] != testModelID || rolloutEnv(d)[envModelEndpoint] != testProvEndpoint {
-		t.Errorf("a feasible model must fill the model values: %v", rolloutEnv(d))
+	d, bound := g.deployment(), g.binding()
+	if bound[envModelModel] != testModelID || bound[envModelEndpoint] != testProvEndpoint {
+		t.Errorf("a feasible model must fill the model binding: %v", bound)
 	}
 	if d.Labels[labelMullingServer] != testProvName {
 		t.Errorf("the server label must be set: %v", d.Labels)
@@ -242,10 +256,14 @@ func TestHeldPicksFromDeploymentRoundTrip(t *testing.T) {
 	agent := &kubemootv1alpha1.Agent{ObjectMeta: metav1.ObjectMeta{Name: rolloutAgent, Namespace: testNS1}}
 	mulling, triage := mk("big", "s1", 5), mk("small", "s2", 0)
 	built := r.buildDeployment(context.Background(), agent, mulling, triage, "p", "h")
-	gotM, gotT := picksFromDeployment(built)
+	values := modelBindingValues(mulling, triage)
+	gotM, gotT := picksFromValues(values, values[labelMullingServer], values[labelTriageServer])
 	rebuilt := r.buildDeployment(context.Background(), agent, gotM, gotT, "p", "h")
 	if computeDeploymentHash(built) != computeDeploymentHash(rebuilt) || !reflect.DeepEqual(built.Labels, rebuilt.Labels) {
 		t.Errorf("held picks must rebuild the same Deployment")
+	}
+	if modelBindingData(gotM, gotT) != modelBindingData(mulling, triage) {
+		t.Errorf("held picks must rebuild the same binding")
 	}
 }
 
@@ -330,15 +348,13 @@ func TestHeldPicksIgnoreUserEnvAndBadCandidates(t *testing.T) {
 // The model-free part of the base env keeps its order, so existing agents do not roll.
 func TestBaseAgentEnvVarsOrder(t *testing.T) {
 	agent := &kubemootv1alpha1.Agent{ObjectMeta: metav1.ObjectMeta{Name: rolloutAgent}}
-	pick := &modelPick{ModelID: "m", Endpoint: "http://e"}
-	env := baseAgentEnvVars(agent, "", pick, pick, 8080)
+	env := baseAgentEnvVars(agent, "", 8080)
 	names := make([]string, 0, len(env))
 	for _, e := range env {
 		names = append(names, e.Name)
 	}
 	want := []string{envAgentName, "KUBEMOOT_AGENT_TYPE", "KUBEMOOT_AGENT_DESCRIPTION", "KUBEMOOT_CREW",
-		envNamespaceName, envPromptFile, envModelModel, envModelEndpoint, envTriageModel,
-		envTriageEndpoint, "QUARKUS_HTTP_PORT", "KUBEMOOT_NATS_URL"}
+		envNamespaceName, envPromptFile, "QUARKUS_HTTP_PORT", "KUBEMOOT_NATS_URL"}
 	if !reflect.DeepEqual(names, want) {
 		t.Errorf("env order = %v", names)
 	}
