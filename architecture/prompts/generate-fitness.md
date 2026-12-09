@@ -92,6 +92,7 @@ Call a reader in the main shell or in `$(...)`: a failure reported from a subshe
 | `arch_dep_files` | the paths of the dependency files, one per line |
 | `arch_read_production_code [pattern]` | source `production-code`: lines of every program source that is not a test |
 | `arch_read_production_config [pattern]` | source `production-config`: lines of every properties and YAML file that is not a test |
+| `arch_read_shell_scripts [pattern]` | source `shell-scripts`: lines of every shell script that is not a test, `.github` included |
 | `arch_read_chart_files [pattern]` | source `chart-files`: lines of every YAML and template file of every Helm chart |
 | `arch_read_rendered_chart <chart-dir> [helm flags]` | source `rendered-chart`: the chart rendered by `helm template`, or `rendered.yaml` at the root |
 | `arch_read_cluster <recording-dir or ""> <name> [kubectl get args]` | source `cluster`: `<dir>/<name>.json`, or `kubectl get <args> -o json` |

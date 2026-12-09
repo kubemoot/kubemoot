@@ -458,7 +458,7 @@ mkmini; printf '%s\n' 'DEFINE SOURCE crystal-ball AS what will be' >"${mini}/adl
 expect "lint rejects a DEFINE SOURCE with no reader in fitness/lib" fail mini_lint
 mkmini; printf '%s\n' 'DEFINE COMPONENT nothing' 'DESCRIPTION no scope' 'DEFINE PLACE x AS scripts' 'DEFINE COMPONENT t2' 'DESCRIPTION d' 'DEFINE PLACE y AS scripts' 'ASSERT [t2r] r' >"${mini}/adl/z.adl"
 expect "lint still rejects a component with no rule" fail mini_lint
-real_sources() { bash "${arch}/verify/lint-adl.sh" | grep -q ' 6 sources '; }
+real_sources() { bash "${arch}/verify/lint-adl.sh" | grep -q ' 7 sources '; }
 expect "every source of adl/sources.adl has its reader" pass real_sources
 
 # --- the agreement check: two functions agree on the rule's trees, and a different one does not ---
@@ -497,6 +497,14 @@ dep_text_only() { [ -z "$(reader arch_read_dependency_files ollama)" ] && reader
 expect "dependency-files matches the text of a line, never its path" pass dep_text_only
 config_lines() { [ "$(reader arch_read_production_config example)" = './svc/application.properties:1:url=https://api.example.test' ]; }
 expect "production-config reads properties and drops comment lines" pass config_lines
+mkdir -p "${src}/.github/scripts" "${src}/svc/tests"
+printf '#!/usr/bin/env bash\n# KUBEMOOT_X in a comment\nexport KUBEMOOT_X=1\n' >"${src}/.github/scripts/run.sh"
+printf 'export KUBEMOOT_X=2\n' >"${src}/svc/tests/t.sh"
+printf 'export KUBEMOOT_X=3\n' >"${src}/svc/check.test.sh"
+script_lines() { [ "$(reader arch_read_shell_scripts kubemoot_x)" = './.github/scripts/run.sh:3:export KUBEMOOT_X=1' ]; }
+expect "shell-scripts reads scripts, .github included, and drops tests and comment lines" pass script_lines
+script_none() { (cd "${src}/chart" && bash -c 'source "$1/fitness/lib/lib.sh"; arch_read_shell_scripts' _ "${arch}"); }
+expect "shell-scripts exits 1 on a tree with no script" fail script_none
 chart_lines() { [ "$(reader arch_read_chart_files 'image')" = './chart/templates/d.yaml:1:image: nats' ]; }
 expect "chart-files reads a chart's templates and drops comment lines" pass chart_lines
 chart_none() { (cd "${src}/svc" && bash -c 'source "$1/fitness/lib/lib.sh"; arch_read_chart_files' _ "${arch}"); }
