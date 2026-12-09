@@ -7,13 +7,13 @@ set -uo pipefail
 # shellcheck source=lib/lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/lib.sh"
 arch_init claims-resolved-by-code "${1:-}"
-nats=agent-runtime/src/main/java/ai/kubemoot/agent/nats
+nats="agent-runtime/src/main/java/ai/kubemoot/agent/nats"
 check="${nats}/SourcedClaims.java"
 reading="${nats}/ClaimsReading.java"
 coordinator="${nats}/DiscussionOrchestrator.java"
 agent="${nats}/DiscussionSubscriber.java"
 env=operator/internal/controller/agent_controller.go
-sidecar=agent-sidecar/internal/bus/turnrun.go
+sidecar="agent-sidecar/internal/bus/turnrun.go"
 for f in "${check}" "${reading}" "${coordinator}" "${agent}" "${env}" "${sidecar}"; do
   [ -f "${f}" ] || arch_fail "${f} is missing, so nothing can be checked"
 done
