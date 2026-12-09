@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Tests for pods, crew_state and check_answer in test-scaffolded-crew.sh, with kubectl
 # stubbed by a shell function.
-# Usage: bash quickstart/test-scaffolded-crew.test.sh   (exit 0 = all passed)
+# Usage: bash test/quickstart/test-scaffolded-crew.test.sh   (exit 0 = all passed)
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

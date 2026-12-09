@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Choose and build the kmctl the scaffolded-crew check runs.
 #
-# The quickstart tests the Kubemoot release candidate, so the check runs the kmctl release
+# The quickstart CI job tests the Kubemoot release candidate, so the check runs the kmctl release
 # candidate beside it: the newest vX.Y.Z-rc.N tag of kubemoot/kmctl, built from source at
 # that tag. kmctl's candidate build publishes no binary (goreleaser runs with publish
 # skipped), and a hosted runner cannot reach Harbor anyway, so the tag is the one public

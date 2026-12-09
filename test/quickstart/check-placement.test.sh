@@ -2,7 +2,7 @@
 # Tests for check-placement.sh with fake discussion streams: it passes when every placed call
 # names a server and a real pick reason, and fails when none is reported, a server is missing or
 # a reason says static.
-# Usage: bash quickstart/check-placement.test.sh   (exit 0 = all passed)
+# Usage: bash test/quickstart/check-placement.test.sh   (exit 0 = all passed)
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

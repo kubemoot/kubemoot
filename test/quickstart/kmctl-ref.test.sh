@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Tests for choose_ref and tag_names in kmctl-ref.sh.
-# Usage: bash quickstart/kmctl-ref.test.sh   (exit 0 = all passed)
+# Usage: bash test/quickstart/kmctl-ref.test.sh   (exit 0 = all passed)
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
