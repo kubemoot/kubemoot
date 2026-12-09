@@ -1,20 +1,24 @@
-# Quickstart: the README's first five minutes, checked by CI so it cannot break unnoticed.
+# Quickstart: the install a newcomer runs, checked by CI so it cannot break unnoticed. There is
+# one install path: the download script (curl -fsSL https://kubemoot.org/get-kmctl | sh -) puts
+# kmctl on the machine and `kmctl install` installs Kubemoot. This workflow runs exactly that.
 # GitHub-hosted runners, an empty kind cluster, nothing from the homelab: no Harbor, no
 # ARC runner, no cluster secrets.
 #
 # Three checks, because main's release candidates live in Harbor only and a hosted runner
 # cannot reach it:
 #
-#   manifests   every change to the quickstart, the chart or the CRDs: main's own chart
-#               and CRDs against main's own quickstart manifests. It installs the
+#   manifests   every change to the installer manifests, the chart or the CRDs: main's own
+#               chart and CRDs against main's own installer manifests (quickstart/). It installs the
 #               CRDs of the chart in the checkout on a kind cluster and has the API
 #               server validate everything the quickstart applies and the chart renders
 #               (a server-side dry run), so a breaking API change cannot leave the
 #               manifests and the chart disagreeing. It runs no images.
-#   quickstart  the whole script, end to end, against a published release: the
-#               chart and the images the release pins, with the quickstart files as
-#               they were at that release (the operator-chart-vX.Y.Z tag), the way a
-#               stranger runs them. Publish Release calls this workflow with the chart
+#   quickstart  the whole install, end to end, against a published release: the download
+#               script, then `kmctl install --plain` with flags (the chart and the images the
+#               release pins, the manifests the release attaches), then the crew is asked a
+#               question and the answer and its placement are checked
+#               (test/quickstart/ask-crew.sh), the way a stranger runs it. Publish Release
+#               calls this workflow with the chart
 #               it just published, before it writes the GitHub Release. A dispatch takes
 #               any published chart version (empty: the latest), and a weekly schedule
 #               re-tests the latest release.
@@ -24,15 +28,15 @@
 #               so it exports the candidate chart and the component images the quickstart
 #               runs (.github/scripts/export-quickstart-candidate.sh) as a workflow
 #               artifact; this hosted job loads them into kind under the references the
-#               chart uses and runs the quickstart, with the quickstart files of the
-#               candidate's commit. Publish Release copies those very images by digest and
+#               chart uses and runs `kmctl install --chart FILE --manifests quickstart`, with the
+#               installer manifests of the candidate's commit. Publish Release copies those very images by digest and
 #               packages the chart from that commit, so the bytes tested are the bytes
 #               published, and a failure stops the release before any image or chart is
-#               public. Only Publish Release calls it (candidate_tag). After the quickstart
+#               public. Only Publish Release calls it (candidate_tag). After the install
 #               it builds the kmctl release candidate, installs the crew `kmctl create`
 #               scaffolds on the same cluster, asks it which pods run in its namespace and
 #               checks the answer against `kubectl get pods`, so the first crew a user
-#               makes is tested before every release (quickstart/test-scaffolded-crew.sh).
+#               makes is tested before every release (test/quickstart/test-scaffolded-crew.sh).
 #
 # A dispatch can also measure a scaffold. A crew's answer varies run to run, so one pass
 # says little; these inputs repeat the run and tally it (.github/scripts/quickstart-measure.sh):
@@ -74,6 +78,7 @@ on:
   pull_request:
     paths:
       - 'quickstart/**'
+      - 'test/quickstart/**'
       - 'operator/chart/**'
       - 'operator/api/**'
       - '.github/workflows/quickstart.yaml'
@@ -81,6 +86,7 @@ on:
     branches: [main]
     paths:
       - 'quickstart/**'
+      - 'test/quickstart/**'
       - 'operator/chart/**'
       - 'operator/api/**'
       - '.github/workflows/quickstart.yaml'
@@ -139,20 +145,16 @@ jobs:
 
       - name: Lint and test the quickstart scripts
         run: |
-          shellcheck -x quickstart/quickstart.sh quickstart/chart-version.sh quickstart/chart-version.test.sh quickstart/quickstart-guard.test.sh \
-            quickstart/kmctl-ref.sh quickstart/kmctl-ref.test.sh quickstart/test-scaffolded-crew.sh quickstart/test-scaffolded-crew.test.sh \
-            quickstart/fetch-chart.sh quickstart/fetch-chart.test.sh \
-            quickstart/target.sh quickstart/uninstall.sh quickstart/test-fakes.sh \
-            quickstart/target.test.sh quickstart/uninstall.test.sh \
-            quickstart/check-placement.sh quickstart/check-placement.test.sh
-          bash quickstart/chart-version.test.sh
-          bash quickstart/target.test.sh
-          bash quickstart/uninstall.test.sh
+          shellcheck -x quickstart/fetch-chart.sh quickstart/fetch-chart.test.sh \
+            test/quickstart/ask-crew.sh test/quickstart/ask-crew.test.sh \
+            test/quickstart/check-placement.sh test/quickstart/check-placement.test.sh \
+            test/quickstart/kmctl-ref.sh test/quickstart/kmctl-ref.test.sh \
+            test/quickstart/test-scaffolded-crew.sh test/quickstart/test-scaffolded-crew.test.sh
           bash quickstart/fetch-chart.test.sh
-          bash quickstart/quickstart-guard.test.sh
-          bash quickstart/check-placement.test.sh
-          bash quickstart/kmctl-ref.test.sh
-          bash quickstart/test-scaffolded-crew.test.sh
+          bash test/quickstart/ask-crew.test.sh
+          bash test/quickstart/check-placement.test.sh
+          bash test/quickstart/kmctl-ref.test.sh
+          bash test/quickstart/test-scaffolded-crew.test.sh
 
       - name: Build the chart's dashboard subchart
         run: helm dependency build operator/chart/kubemoot-operator
@@ -162,7 +164,7 @@ jobs:
         with:
           cluster_name: kubemoot
 
-      - name: Install the checkout's CRDs and validate what the quickstart applies
+      - name: Install the checkout's CRDs and validate what the installer applies
         # A server-side dry run runs the CRD schemas and validation rules of the checkout
         # against the chart's rendered objects (the ModelServer and its catalog Model
         # included) and the hello crew. A kind that does not exist in the CRDs, or a field
@@ -180,33 +182,6 @@ jobs:
           kubectl apply --server-side --dry-run=server -f quickstart/crew/moot.yaml
           kubectl apply --server-side --dry-run=server -n hello \
             -f quickstart/crew/promptmodules.yaml -f quickstart/crew/agents.yaml -f quickstart/crew/crew.yaml
-
-      - name: The install refuses a cluster that already has Kubemoot, and the uninstall removes a kind cluster it made
-        # The real kubectl and kind against the cluster above (its CRDs are installed), so
-        # the checks the stub tests cover are also seen working once. Nothing is installed.
-        shell: bash
-        env:
-          KUBEMOOT_CHART: operator/chart/kubemoot-operator
-          KUBEMOOT_QUICKSTART_STATE_DIR: ${{ runner.temp }}/quickstart-state
-        run: |
-          set -euo pipefail
-          status=0
-          out="$(quickstart/quickstart.sh --context kind-kubemoot 2>&1)" || status=$?
-          echo "$out"
-          [ "$status" -eq 2 ]
-          grep -q 'Kubemoot is already installed in context kind-kubemoot' <<<"$out"
-          # A kind cluster the quickstart "made": its record says so, and the uninstall deletes it whole.
-          kind create cluster --name qs-lifecycle
-          source quickstart/target.sh
-          state="$(qs_state_file kind-qs-lifecycle)"
-          qs_state_add "$state" context kind-qs-lifecycle
-          qs_state_add "$state" cluster_created true
-          qs_state_add "$state" kind_name qs-lifecycle
-          qs_record_fingerprint "$state"
-          quickstart/uninstall.sh --context kind-qs-lifecycle --yes
-          if kind get clusters | grep -qx qs-lifecycle; then echo "kind cluster remains"; exit 1; fi
-          kubectl config get-contexts -o name | grep -qx kind-kubemoot
-          [ ! -e "$state" ]
 
       - name: The quickstart crew declares no Models
         run: |
@@ -286,12 +261,13 @@ jobs:
           CANDIDATE_TAG: ${{ inputs.candidate_tag }}
           CANDIDATE: ${{ needs.plan.outputs.candidate }}
         run: |
-          scaffold_dir=.ci/quickstart
+          # The check scripts (test/quickstart): this run's commit, or the candidate's own.
+          scaffold_dir=.ci/test/quickstart
           if [ "$CANDIDATE" = true ]; then
             # Publish Release's own scaffolded-crew scripts stay those of the candidate.
-            [ -z "$CANDIDATE_TAG" ] || scaffold_dir=quickstart
+            [ -z "$CANDIDATE_TAG" ] || scaffold_dir=test/quickstart
             # The candidate chart is a file downloaded above; no version is passed for a
-            # local file, and the quickstart files come from the candidate's tag. Publish
+            # local file, and the installer manifests come from the candidate's tag. Publish
             # Release names the tag; a candidate of another run carries it in its chart.
             if [ -z "$CANDIDATE_TAG" ]; then
               version=$(helm show chart "${RUNNER_TEMP}/candidate/chart.tgz" | sed -n 's/^version: //p')
@@ -325,7 +301,8 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
       - name: Checkout the release
-        # The quickstart files of the release (or candidate) being tested, so they match its chart.
+        # The installer manifests of the release (or candidate) being tested, so they match its
+        # chart: a candidate installs them with --manifests, a published release's are downloaded.
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ steps.chart.outputs.checkout }}
@@ -333,7 +310,7 @@ jobs:
       - name: Checkout the shared scripts
         # The release being tested may predate them, so they come from the commit this run
         # started on, next to the release's files: the image list and the measurement
-        # helpers, and (unless Publish Release gates a candidate) the kmctl and
+        # helpers, and (unless Publish Release gates a candidate) the ask, kmctl and
         # scaffolded-crew scripts.
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -341,7 +318,7 @@ jobs:
           path: .ci
           sparse-checkout: |
             .github/scripts
-            quickstart
+            test/quickstart
           persist-credentials: false
 
       - name: Create kind cluster
@@ -386,25 +363,58 @@ jobs:
             esac
           done < "${candidate}/images.tsv"
 
-      - name: Run the quickstart
+      - name: Install kmctl with the download script
+        # The one entry point a newcomer uses. Without a terminal the script puts kmctl under
+        # $HOME/.kmctl/bin and stops; the install runs in the next step with flags.
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsSL https://kubemoot.org/get-kmctl | sh -
+          echo "$HOME/.kmctl/bin" >> "$GITHUB_PATH"
+
+      - name: Install Kubemoot with kmctl install, and ask the crew
         id: quickstart
         # Explicit bash: the default shell has no pipefail, and the tee would hide a failure.
+        # The kind cluster above exists before the install so the release's images can be loaded
+        # into it first; kmctl installs into it by context, as a user who passes --context does.
+        # A published release downloads the manifests it attaches; a candidate has none yet, so
+        # its own checkout's installer manifests are passed with its local chart file.
         shell: bash
         env:
-          KUBEMOOT_CHART: ${{ steps.chart.outputs.ref }}
-          KUBEMOOT_CHART_VERSION: ${{ steps.chart.outputs.version }}
-          # The kind cluster above exists before the script so the release's images can be loaded
-          # into it first; the script installs into it by context, exactly as a user who passes
-          # --context does. A release that predates the flag ignores the variable and installs
-          # into the current context, which is the same cluster.
-          QUICKSTART_CONTEXT: kind-kubemoot
-        run: quickstart/quickstart.sh | tee quickstart.log
+          CHART_REF: ${{ steps.chart.outputs.ref }}
+          CHART_VERSION: ${{ steps.chart.outputs.version }}
+          CANDIDATE: ${{ needs.plan.outputs.candidate }}
+          SCAFFOLD_DIR: ${{ steps.chart.outputs.scaffold_dir }}
+        run: |
+          set -euo pipefail
+          args=(--plain --yes --context kind-kubemoot --model-server cpu --no-ask)
+          if [ "$CANDIDATE" = true ]; then
+            args+=(--chart "$CHART_REF" --manifests quickstart)
+          else
+            args+=(--version "$CHART_VERSION")
+          fi
+          {
+            kmctl install "${args[@]}"
+            bash "${SCAFFOLD_DIR}/ask-crew.sh"
+          } 2>&1 | tee quickstart.log
+
+      - name: A second install refuses a cluster that already has Kubemoot
+        # The real kmctl, kubectl and helm against the cluster just installed: the refusal
+        # that the kmctl tests cover with fakes is seen working once. Nothing is changed.
+        if: ${{ steps.quickstart.outcome == 'success' }}
+        shell: bash
+        run: |
+          status=0
+          out="$(kmctl install --plain --yes --context kind-kubemoot --model-server cpu --no-ask --manifests quickstart 2>&1)" || status=$?
+          echo "$out"
+          [ "$status" -ne 0 ]
+          grep -q 'Kubemoot is already installed in context kind-kubemoot' <<<"$out"
 
       - name: Build kmctl
         # The scaffolded-crew check runs the kmctl candidate beside the Kubemoot candidate:
         # the newest rc tag of kubemoot/kmctl, built from source (kmctl's candidate build
         # publishes no binary), or the kmctl_ref a measurement names (a branch or a tag).
-        # See quickstart/kmctl-ref.sh.
+        # See test/quickstart/kmctl-ref.sh.
         id: kmctl
         if: needs.plan.outputs.scaffold == 'true'
         shell: bash
@@ -414,10 +424,10 @@ jobs:
         run: bash "${SCAFFOLD_DIR}/kmctl-ref.sh" candidate "${RUNNER_TEMP}/kmctl-bin"
 
       - name: Scaffolded crew answers
-        # The crew `kmctl create` scaffolds, installed on the quickstart's cluster; it waits
+        # The crew `kmctl create` scaffolds, installed on the install's cluster; it waits
         # for phase Ready and CapacityAvailable True, asks one question about its own
-        # namespace and checks the answer against its pods. Needs the quickstart's operator
-        # and catalog model, so it runs after the quickstart. In a measurement a failing
+        # namespace and checks the answer against its pods. Needs the install's operator
+        # and catalog model, so it runs after the install. In a measurement a failing
         # crew is the result, not a failed job: the verdict step records it.
         id: scaffold
         if: needs.plan.outputs.scaffold == 'true'
@@ -450,14 +460,13 @@ jobs:
 
       - name: Uninstall, and check the cluster is clean
         # Install and uninstall leave a clean machine: no Kubemoot or CloudNativePG CRD, no Helm
-        # release, none of the namespaces the quickstart made. The crew the scaffold check
-        # installed made its own Moot, hence --include-others. A release that predates the
-        # uninstall script has nothing to run.
-        if: ${{ !cancelled() && steps.quickstart.outcome == 'success' && hashFiles('quickstart/uninstall.sh') != '' }}
+        # release, none of the namespaces the install made. The crew the scaffold check
+        # installed made its own Moot, hence --include-others.
+        if: ${{ !cancelled() && steps.quickstart.outcome == 'success' }}
         shell: bash
         run: |
           set -euo pipefail
-          quickstart/uninstall.sh --yes --include-others
+          kmctl uninstall --plain --yes --include-others --context kind-kubemoot
           if kubectl get crd -o name | grep -E '\.(kubemoot\.ai|cnpg\.io)$'; then echo "CRDs remain"; exit 1; fi
           if [ -n "$(helm list -A -q)" ]; then helm list -A; echo "Helm releases remain"; exit 1; fi
           for ns in kubemoot nats ollama cnpg-system hello; do
