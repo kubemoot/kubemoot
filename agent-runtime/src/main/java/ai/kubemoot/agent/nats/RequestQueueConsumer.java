@@ -46,6 +46,11 @@ public class RequestQueueConsumer {
     // Confirmed-ack timeout: ackSync waits this long for the server to confirm, so a
     // dropped ack can't silently leave the (maxAckPending=1) slot occupied.
     private static final Duration ACK_CONFIRM_TIMEOUT = Duration.ofSeconds(5);
+    // How long the queue waits to hear about a request before it offers it again. The operator sets it on the
+    // durable consumer and the bind reads it back, so this is only the value to use until it has been read.
+    private static final Duration DEFAULT_ACK_WAIT = Duration.ofMinutes(1);
+    // How long the shutdown waits for the consumer thread to hand its request back before the connection closes.
+    private static final long SHUTDOWN_HAND_BACK_MILLIS = 5_000;
     // A request that keeps failing is dead-lettered after this many deliveries so one
     // poison request can never block the crew's FIFO queue.
     private static final int MAX_DELIVER = 3;
@@ -62,6 +67,10 @@ public class RequestQueueConsumer {
 
     // Visible for testing.
     long pumpRetryMillis = PUMP_RETRY_MILLIS;
+
+    // The consumer's AckWait, read from the consumer when it is bound; in-progress acknowledgements follow it.
+    // Visible for testing.
+    volatile Duration ackWait = DEFAULT_ACK_WAIT;
 
     private final AtomicBoolean shutdown = new AtomicBoolean(false);
     private Thread consumerThread;
@@ -103,6 +112,17 @@ public class RequestQueueConsumer {
         shutdown.set(true);
         if (consumerThread != null) {
             consumerThread.interrupt();
+            handBack(consumerThread);
+        }
+    }
+
+    // Waits for the consumer thread to return the request it holds (a nak) while the connection is still
+    // open. The wait ends when the thread does; the limit only keeps a stuck thread from holding the shutdown.
+    private static void handBack(Thread thread) {
+        try {
+            thread.join(SHUTDOWN_HAND_BACK_MILLIS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
         }
     }
 
@@ -206,11 +226,24 @@ public class RequestQueueConsumer {
         String stream = scope.requestStream();
         try {
             JetStreamSubscription sub = conn.jetStream().subscribe(null, PullSubscribeOptions.bind(stream, consumerName));
-            log.info("Bound the request queue: stream={}, consumer={}", stream, consumerName);
+            ackWait = ackWaitOf(sub);
+            log.info("Bound the request queue: stream={}, consumer={}, ackWait={}", stream, consumerName, ackWait);
             return sub;
         } catch (JetStreamApiException | IOException e) {
             log.warn("The request consumer {} of {} is not available yet: {}", consumerName, stream, LogContent.reason(e));
             return null;
+        }
+    }
+
+    // The AckWait the operator set on the bound consumer; the default when the server does not say.
+    private static Duration ackWaitOf(JetStreamSubscription sub) {
+        try {
+            var info = sub.getConsumerInfo();
+            Duration wait = info == null ? null : info.getConsumerConfiguration().getAckWait();
+            return wait == null || wait.isZero() || wait.isNegative() ? DEFAULT_ACK_WAIT : wait;
+        } catch (Exception e) {
+            log.warn("Could not read the request consumer's AckWait ({}); using {}", LogContent.reason(e), DEFAULT_ACK_WAIT);
+            return DEFAULT_ACK_WAIT;
         }
     }
 
@@ -239,7 +272,8 @@ public class RequestQueueConsumer {
             // again after a restart finds that thread instead of starting another.
             // The question's trace context, from the request message, parents the discussion's spans.
             DiscussionOrchestrator.OrchestrateResult result;
-            try (var ignored = AgentTrace.extract(msg.getHeaders()).makeCurrent()) {
+            try (var ignored = AgentTrace.extract(msg.getHeaders()).makeCurrent();
+                 var alive = AckKeeper.start(msg, ackWait)) {
                 result = orchestrator.orchestrate(request.message(), request.conversationId(), request.crew(),
                         arrivedRequester(request), request.principal(), streamSequence(msg));
             }
@@ -253,6 +287,12 @@ public class RequestQueueConsumer {
 
             log.info("Completed queued request: conversationId={}", request.conversationId());
         } catch (Exception e) {
+            if (stopping()) {
+                // The discussion was cut short by this pod stopping, not by the request: hand it to the next
+                // coordinator at once, and never count the stop against the request's deliveries.
+                release(msg, request.conversationId());
+                return;
+            }
             log.error("Failed to process queued request: conversationId={}, error={}",
                     request.conversationId(), LogContent.reason(e));
             // Bounded redelivery: a request that keeps failing is dead-lettered so one
@@ -302,7 +342,7 @@ public class RequestQueueConsumer {
         try {
             msg.nak();
         } catch (Exception e) {
-            log.warn("Failed to return the request to the queue ({}); it redelivers after ackWait", e.getMessage());
+            log.warn("Failed to return the request to the queue ({}); it redelivers when its ack wait runs out", e.getMessage());
         }
     }
 

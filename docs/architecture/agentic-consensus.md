@@ -414,6 +414,17 @@ missing:
 | Synthesis itself fails | A fallback answer lists each agreeing agent's finding followed by the stored results of its tool calls, so a finding whose data was spilled to the workspace still reaches the person. The results are cut to the same room the synthesis input has (one result an eighth of it, one agent's results a quarter of it up to 20,000 characters, all of them the room up to 100,000 characters); a cut result says it was truncated and names the workspace key that holds the full result. An agent with no finding text and no stored result is listed as having returned no data. The thread still closes cleanly. |
 | Every agent stands aside or nothing responds | The coordinator answers using its own capabilities rather than returning nothing. |
 | NATS isn't configured | All discussion features are no-ops; agents answer direct chat requests without deliberating. |
+| A coordinator stops while it holds a queued question | The question goes back to the crew's request queue at once when the pod shuts down (a nak), and a coordinator that dies without returning it frees the queue within the consumer's ack wait, one minute. See [The request queue](#the-request-queue). |
+
+## The request queue
+
+A crew answers one question at a time. The door publishes each question to the crew's request stream, and the coordinator takes them from a durable consumer the operator creates: one question in flight (`maxAckPending` 1), acknowledged when its discussion finishes. The consumer's `ackWait` is one minute, the time the queue waits to hear about a question it handed out before it offers the question again. It is short so that a coordinator that died holding a question frees the queue within a minute, and the question stays with the coordinator that is alive by acknowledgement, not by a long wait:
+
+- **While a discussion runs**, the coordinator sends an in-progress acknowledgement (`inProgress`) three times per `ackWait`, which restarts the wait. A long discussion is never offered twice while its coordinator lives, however long it runs. The coordinator reads the `ackWait` from the consumer it binds, so the rhythm follows what the operator set.
+- **On a graceful shutdown**, the coordinator hands the question it holds back with a nak, and the replacement takes it at once. The shutdown waits for that hand-back while the connection is open. A discussion that finishes as the shutdown begins is acknowledged, so it is not answered twice.
+- **After a crash**, the acknowledgements stop, the wait runs out, and the next coordinator is offered the question. A question is offered at most three times (`maxDeliver`), after which it is dead-lettered so one poison question never blocks the crew.
+
+The operator keeps the consumer's configuration with `CreateOrUpdateConsumer`, so a consumer an earlier release made with a longer `ackWait` is updated to the current one the next time the crew's assets are ensured, with its position and its pending question kept.
 
 ## Watching a discussion
 

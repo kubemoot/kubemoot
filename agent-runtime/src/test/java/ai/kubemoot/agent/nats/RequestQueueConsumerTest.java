@@ -261,6 +261,90 @@ class RequestQueueConsumerTest {
         verify(msg, never()).nak();
     }
 
+    // A discussion that runs for many ack waits is acknowledged as in progress throughout, so the
+    // queue never offers it again while its coordinator lives; the request is acked once, at the end.
+    @Test
+    void processMessageKeepsALongDiscussionInProgressUntilItFinishes() throws Exception {
+        var orch = mock(DiscussionOrchestrator.class);
+        when(orch.orchestrate(anyString(), anyString(), anyString(), any(), any(), anyLong())).thenAnswer(inv -> {
+            Thread.sleep(400);
+            return new DiscussionOrchestrator.OrchestrateResult("t1", "answer");
+        });
+        var consumer = coordinatorConsumer(orch);
+        consumer.ackWait = Duration.ofMillis(90);
+        Message msg = validRequestMessage();
+
+        consumer.processMessage(msg);
+
+        verify(msg, atLeast(AckKeeper.PER_ACK_WAIT)).inProgress();
+        verify(msg, times(1)).ackSync(any(Duration.class));
+        verify(msg, never()).nak();
+        verify(msg, never()).term();
+    }
+
+    @Test
+    void processMessageStopsAcknowledgingOnceTheRequestIsDone() throws Exception {
+        var orch = mock(DiscussionOrchestrator.class);
+        when(orch.orchestrate(anyString(), anyString(), anyString(), any(), any(), anyLong()))
+                .thenReturn(new DiscussionOrchestrator.OrchestrateResult("t1", "answer"));
+        var consumer = coordinatorConsumer(orch);
+        consumer.ackWait = Duration.ofMillis(60);
+        Message msg = validRequestMessage();
+
+        consumer.processMessage(msg);
+        int sent = mockingDetails(msg).getInvocations().size();
+        Thread.sleep(200);
+
+        assertEquals(sent, mockingDetails(msg).getInvocations().size(), "nothing is sent for a finished request");
+    }
+
+    // A pod stopping cuts the discussion short with an exception, not a null: the request still goes
+    // back at once, and the stop is not counted against it (no dead-letter).
+    @Test
+    void processMessageReturnsTheRequestWhenShutdownMakesTheDiscussionThrow() throws Exception {
+        var orch = mock(DiscussionOrchestrator.class);
+        when(orch.orchestrate(anyString(), anyString(), anyString(), any(), any(), anyLong())).thenAnswer(inv -> {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("interrupted");
+        });
+        var consumer = coordinatorConsumer(orch);
+        Message msg = validRequestMessage();
+        when(msg.metaData()).thenThrow(new IllegalStateException("no meta"));
+
+        try {
+            consumer.processMessage(msg);
+        } finally {
+            Thread.interrupted();
+        }
+
+        verify(msg, times(1)).nak();
+        verify(msg, never()).term();
+        verify(msg, never()).ackSync(any(Duration.class));
+    }
+
+    // The in-progress rhythm follows the AckWait the operator set on the consumer that was bound.
+    @Test
+    void theAckWaitIsReadFromTheBoundConsumer() throws Exception {
+        var provider = mock(NatsConnectionProvider.class);
+        var conn = mock(io.nats.client.Connection.class);
+        var js = mock(io.nats.client.JetStream.class);
+        var sub = mock(io.nats.client.JetStreamSubscription.class);
+        var info = mock(io.nats.client.api.ConsumerInfo.class);
+        var config = io.nats.client.api.ConsumerConfiguration.builder().ackWait(Duration.ofSeconds(45)).build();
+        when(info.getConsumerConfiguration()).thenReturn(config);
+        when(sub.getConsumerInfo()).thenReturn(info);
+        when(provider.getConnection()).thenReturn(conn);
+        when(provider.scope()).thenReturn(CrewScope.of("ns-a", "crew-x"));
+        when(conn.jetStream()).thenReturn(js);
+        when(js.subscribe(isNull(), any(io.nats.client.PullSubscribeOptions.class))).thenReturn(sub);
+        var consumer = new RequestQueueConsumer(provider, mock(DiscussionOrchestrator.class), props());
+        assertEquals(Duration.ofMinutes(1), consumer.ackWait, "until the consumer has been read");
+
+        consumer.createSubscription();
+
+        assertEquals(Duration.ofSeconds(45), consumer.ackWait);
+    }
+
     private static DiscussionOrchestrator orchestratorThatThrows() {
         var orch = mock(DiscussionOrchestrator.class);
         when(orch.orchestrate(anyString(), anyString(), anyString(), any(), any(), anyLong()))
