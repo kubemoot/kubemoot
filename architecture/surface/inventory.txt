@@ -548,6 +548,7 @@ chart-value	kubemoot-operator	scaleToZero.natsMonitoringEndpoint
 chart-value	kubemoot-operator	schedulingCrew
 chart-value	kubemoot-operator	schedulingCrew.allowAnonymous
 chart-value	kubemoot-operator	schedulingCrew.allowedIngress
+chart-value	kubemoot-operator	schedulingCrew.askers
 chart-value	kubemoot-operator	schedulingCrew.enabled
 chart-value	kubemoot-operator	schedulingCrew.gateway
 chart-value	kubemoot-operator	schedulingCrew.gateway.resources
@@ -557,9 +558,11 @@ chart-value	kubemoot-operator	schedulingCrew.gateway.resources.limits.memory
 chart-value	kubemoot-operator	schedulingCrew.gateway.resources.requests
 chart-value	kubemoot-operator	schedulingCrew.gateway.resources.requests.cpu
 chart-value	kubemoot-operator	schedulingCrew.gateway.resources.requests.memory
+chart-value	kubemoot-operator	schedulingCrew.hashKeySecretRef
 chart-value	kubemoot-operator	schedulingCrew.namespace
 chart-value	kubemoot-operator	schedulingCrew.retention
 chart-value	kubemoot-operator	schedulingCrew.retention.conversationWindow
+chart-value	kubemoot-operator	schedulingCrew.trustedHops
 chart-value	kubemoot-operator	secretReplication
 chart-value	kubemoot-operator	secretReplication.allowedSourceNamespaces
 chart-value	kubemoot-operator	security

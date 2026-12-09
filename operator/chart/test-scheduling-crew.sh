@@ -173,4 +173,19 @@ mooted="$(render "${servers[@]}" --set moot.enabled=true --set moot.door.access.
 [ "$(count "$mooted" '.kind == "Moot" and .metadata.name != "kubemoot-scheduling"')" = 1 ] || fail "moot.enabled does not render the release namespace's Moot"
 [ "$(yq -N 'select(.kind == "Moot" and .metadata.name != "kubemoot-scheduling") | .spec.door.access.allowAnonymous' <<<"$mooted")" = "true" ] || fail "moot.door does not reach the Moot"
 
+# The door's trusted hops, askers and hash key are empty by default and reach the Moot when set.
+moot_access() { yq -N 'select(.kind == "Moot" and .metadata.name == "kubemoot-scheduling") | .spec.door.access' <<<"$1"; }
+for key in trustedHops askers hashKeySecretRef; do
+  [ "$(moot_access "$out" | yq "has(\"$key\")")" = false ] || fail "the default Moot door sets $key"
+done
+trusted="$(render "${servers[@]}" \
+  --set-json 'schedulingCrew.trustedHops=[{"name":"liaison","publicKeys":["-----BEGIN PUBLIC KEY-----\nabc\n-----END PUBLIC KEY-----\n"]}]' \
+  --set 'schedulingCrew.askers.anySignedIn={}' --set schedulingCrew.hashKeySecretRef.name=hash)"
+acc="$(moot_access "$trusted")"
+[ "$(yq '.trustedHops[0].name' <<<"$acc")" = liaison ] || fail "trustedHops did not reach the Moot"
+[ "$(yq '.trustedHops[0].publicKeys | length' <<<"$acc")" = 1 ] || fail "the hop's public key is lost"
+[ "$(yq '.askers | has("anySignedIn")' <<<"$acc")" = true ] || fail "askers did not reach the Moot"
+[ "$(yq '.hashKeySecretRef.name' <<<"$acc")" = hash ] || fail "hashKeySecretRef did not reach the Moot"
+[ "$(yq '.allowAnonymous' <<<"$acc")" = false ] || fail "listing a hop changed allowAnonymous"
+
 echo "PASS: scheduling crew render tests"
