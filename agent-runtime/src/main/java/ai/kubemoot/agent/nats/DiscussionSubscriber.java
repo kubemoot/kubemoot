@@ -15,6 +15,7 @@ import ai.kubemoot.agent.signal.DeclaredSignals;
 import ai.kubemoot.agent.signal.SignalCall;
 import ai.kubemoot.agent.signal.SignalScope;
 import ai.kubemoot.agent.chat.ContextRejection;
+import ai.kubemoot.agent.chat.RecheckScope;
 import ai.kubemoot.agent.chat.ToolCallFailure;
 import ai.kubemoot.agent.config.AgentProperties;
 import ai.kubemoot.agent.modelserver.ModelBinding;
@@ -1115,7 +1116,7 @@ public class DiscussionSubscriber {
             answering.set(recheck.questionId());
         }
         Stopwatch startMs = Stopwatch.start();
-        try {
+        try (var ignored = RecheckScope.bind()) {
             runTurn(threadId, "Recheck",
                     () -> runMullingPhase(subject, threadId, evaluation.conversation() + "\n\n" + instruction, 0L,
                             startMs),

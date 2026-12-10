@@ -43,6 +43,11 @@ final class CoordinatorWire {
     static final String REFUSAL = "refusal";
     /** On question_asked and question_answered: the question re-convenes an owner for a concern, not a recheck. */
     static final String REENGAGED = "reengaged";
+    /** On question_answered: the extra round changed the finding or the answer. */
+    static final String CHANGED = "changed";
+    /** On thread_closed: how many extra rounds the discussion ran, and how many of them changed the finding or the answer. */
+    static final String EXTRA_ROUNDS = "extraRounds";
+    static final String EXTRA_ROUNDS_CHANGED = "extraRoundsChanged";
     /** On question_answered of a re-engagement: what the owner answered, or its stated reason. */
     static final String ANSWER = "answer";
     /** On signal_applied: the signal answers a clarifying question, so it replaces the agent's earlier verdict. */

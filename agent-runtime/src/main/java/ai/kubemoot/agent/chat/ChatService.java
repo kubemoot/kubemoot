@@ -1234,9 +1234,9 @@ public class ChatService {
         var executor = findExecutor(toolRequest.name());
         Instant started = Instant.now();
         long startNanos = System.nanoTime();
-        String raw = executor != null
-                ? tracedToolCall(executor, toolRequest)
-                : ToolResultBudget.errorJson("Unknown tool: " + toolRequest.name());
+        String raw = executor == null
+                ? ToolResultBudget.errorJson("Unknown tool: " + toolRequest.name())
+                : storedForRecheck(toolRequest, state).orElseGet(() -> tracedToolCall(executor, toolRequest));
         String artifactKey = storeCall(state, toolRequest, started, (System.nanoTime() - startNanos) / 1_000_000, raw);
         var admitted = budget.admit(toolRequest.name(), raw, toolerRawOutput, artifactKey);
         state.allMessages.add(new ToolExecutionResultMessage(
@@ -1260,6 +1260,25 @@ public class ChatService {
         appendToolOutput(state, toolRequest.name(), kept);
         state.recordGatherResult(toolRequest.name(), raw);
         recordToolFailure(toolRequest.name(), toolRequest.arguments(), raw, false, state);
+    }
+
+    /**
+     * On a recheck turn, the stored result of this agent's earlier call with the same tool and the same
+     * arguments in the thread, so it is re-read and the tool is not called again. Empty on any other turn,
+     * for a call with new arguments, and when the stored result is missing or expired: the tool then runs.
+     */
+    private Optional<String> storedForRecheck(dev.langchain4j.agent.tool.ToolExecutionRequest request,
+                                              ToolLoopState state) {
+        if (!RecheckScope.active() || state.ledger == null) {
+            return Optional.empty();
+        }
+        var stored = state.ledger.storedResult(request.name(), request.arguments());
+        stored.ifPresentOrElse(
+                r -> log.info("agent {}: recheck re-reads the stored result of '{}' ({} chars) instead of calling it again",
+                        properties.agentName(), request.name(), r.length()),
+                () -> log.info("agent {}: recheck has no stored result of '{}' with these arguments; calling it",
+                        properties.agentName(), request.name()));
+        return stored;
     }
 
     /** Runs one tool call inside an {@code execute_tool <name>} span, a child of the turn's span. */

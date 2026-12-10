@@ -74,6 +74,14 @@ final class ToolCallLedger {
     }
 
     /**
+     * The stored result of this agent's earlier call to {@code tool} with exactly {@code arguments} in the
+     * thread, or empty when none is stored (or this agent stores nothing).
+     */
+    java.util.Optional<String> storedResult(String tool, String arguments) {
+        return store == null ? java.util.Optional.empty() : store.storedResult(threadId, agent, tool, arguments);
+    }
+
+    /**
      * Store one call's result as its own object. Returns the object key, or null when the write
      * failed. The body is the tool's own result text, cut at {@code maxChars}.
      */

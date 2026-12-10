@@ -132,4 +132,104 @@ class NatsCallArtifactStoreBucketsTest {
         assertNull(store.reserveKey("t1", "k8s", "pods_list"));
         assertEquals(prefix + "001-pods_list", store.reserveKey("t1", "k8s", "pods_list"));
     }
+
+    // --- a recheck re-reads a stored result ---
+
+    private static final String PREFIX = DiscussionArtifacts.threadPrefix(SCOPE, "t1") + "k8s/";
+    private static final String RESULT = PREFIX + "001-pods_list";
+
+    private ObjectInfo withHeaders(String key, Map<String, String> values) {
+        var info = stored(key);
+        var headers = new io.nats.client.impl.Headers();
+        values.forEach(headers::put);
+        when(info.getHeaders()).thenReturn(headers);
+        return info;
+    }
+
+    private ObjectStore workspaceWith(Map<String, String> bodies, ObjectInfo... listed) throws Exception {
+        var workspace = mock(ObjectStore.class);
+        when(workspace.getList()).thenReturn(List.of(listed));
+        for (var e : bodies.entrySet()) {
+            org.mockito.Mockito.doAnswer(inv -> {
+                ((java.io.OutputStream) inv.getArgument(1)).write(e.getValue().getBytes());
+                return null;
+            }).when(workspace).get(org.mockito.ArgumentMatchers.eq(e.getKey()), any(java.io.OutputStream.class));
+        }
+        when(conn.objectStore(WS)).thenReturn(workspace);
+        return workspace;
+    }
+
+    private ObjectInfo working(String resultKey, String tool) {
+        return withHeaders(resultKey + ".call", Map.of(ai.kubemoot.agent.chat.CallHeaders.WORKING_OF, resultKey,
+                ai.kubemoot.agent.chat.CallHeaders.TOOL_NAME, tool));
+    }
+
+    @Test
+    void aStoredResultOfTheSameToolAndArgumentsIsReadBack() throws Exception {
+        var result = withHeaders(RESULT, Map.of(ai.kubemoot.agent.chat.CallHeaders.ERROR, "false"));
+        var workspace = workspaceWith(Map.of(RESULT, "[{\"n\":1}]", RESULT + ".call", "{\"ns\":\"a\"}"),
+                working(RESULT, "pods_list"), result);
+        when(workspace.getInfo(RESULT)).thenReturn(result);
+
+        var found = store.storedResult("t1", "k8s", "pods_list", "{\"ns\":\"a\"}");
+
+        assertEquals("[{\"n\":1}]", found.orElseThrow());
+    }
+
+    @Test
+    void noStoredResultForOtherArgumentsAnotherToolOrNoCallAtAll() throws Exception {
+        var result = withHeaders(RESULT, Map.of());
+        var workspace = workspaceWith(Map.of(RESULT, "[]", RESULT + ".call", "{\"ns\":\"a\"}"),
+                working(RESULT, "pods_list"), result);
+        when(workspace.getInfo(RESULT)).thenReturn(result);
+
+        assertTrue(store.storedResult("t1", "k8s", "pods_list", "{\"ns\":\"b\"}").isEmpty(), "new arguments");
+        assertTrue(store.storedResult("t1", "k8s", "events_list", "{\"ns\":\"a\"}").isEmpty(), "another tool");
+        assertTrue(store.storedResult("t1", "other-agent", "pods_list", "{\"ns\":\"a\"}").isEmpty(), "another agent");
+        assertTrue(store.storedResult("t1", "k8s", "pods_list", null).isEmpty(), "no arguments given");
+    }
+
+    @Test
+    void anExpiredOrUnreadableBucketIsAMissNotAnError() throws Exception {
+        when(conn.objectStore(WS)).thenThrow(new java.io.IOException("stream not found"));
+
+        assertTrue(store.storedResult("t1", "k8s", "pods_list", "{}").isEmpty());
+
+        var workspace = mock(ObjectStore.class);
+        when(workspace.getList()).thenThrow(new java.io.IOException("nats down"));
+        org.mockito.Mockito.doReturn(workspace).when(conn).objectStore(WS);
+        assertTrue(store.storedResult("t1", "k8s", "pods_list", "{}").isEmpty());
+    }
+
+    @Test
+    void aResultThatExpiredWhileItsWorkingRemainsIsAMiss() throws Exception {
+        var workspace = workspaceWith(Map.of(RESULT + ".call", "{}"), working(RESULT, "pods_list"));
+        when(workspace.getInfo(RESULT)).thenThrow(new java.io.IOException("object not found"));
+
+        assertTrue(store.storedResult("t1", "k8s", "pods_list", "{}").isEmpty());
+    }
+
+    @Test
+    void aToolErrorOrACutResultIsNotReadBack() throws Exception {
+        for (String header : List.of(ai.kubemoot.agent.chat.CallHeaders.ERROR, ai.kubemoot.agent.chat.CallHeaders.TRUNCATED)) {
+            var result = withHeaders(RESULT, Map.of(header, "true"));
+            var workspace = workspaceWith(Map.of(RESULT, "x", RESULT + ".call", "{}"),
+                    working(RESULT, "pods_list"), result);
+            when(workspace.getInfo(RESULT)).thenReturn(result);
+
+            assertTrue(store.storedResult("t1", "k8s", "pods_list", "{}").isEmpty(), header);
+        }
+    }
+
+    @Test
+    void theLatestMatchingCallWins() throws Exception {
+        String newer = PREFIX + "002-pods_list";
+        var oldResult = withHeaders(RESULT, Map.of());
+        var newResult = withHeaders(newer, Map.of());
+        var workspace = workspaceWith(Map.of(RESULT, "old", newer, "new", RESULT + ".call", "{}", newer + ".call", "{}"),
+                working(RESULT, "pods_list"), oldResult, working(newer, "pods_list"), newResult);
+        when(workspace.getInfo(newer)).thenReturn(newResult);
+
+        assertEquals("new", store.storedResult("t1", "k8s", "pods_list", "{}").orElseThrow());
+    }
 }

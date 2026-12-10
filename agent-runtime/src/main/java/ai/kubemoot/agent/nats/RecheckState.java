@@ -101,6 +101,10 @@ final class RecheckState {
     private final Set<String> reengagedOwners = new HashSet<>();
     /** Every question decided this turn, kept or not, so each has its own id. */
     private int asked;
+    /** Extra rounds relayed over the whole thread, every turn: a recheck or a re-convening that woke an agent. */
+    private int extraRounds;
+    /** The questions whose extra round changed the finding or the answer, over the whole thread. */
+    private final Set<String> changedRounds = new HashSet<>();
 
     /**
      * Decides on {@code asker}'s question to {@code target}: relayed when the thread has a round
@@ -151,6 +155,28 @@ final class RecheckState {
         return name == null || name.isBlank();
     }
 
+    /** The extra rounds the thread ran, every turn: each question or re-convening that woke an agent. */
+    synchronized int extraRounds() {
+        return extraRounds;
+    }
+
+    /** How many of the extra rounds changed the finding or the answer. */
+    synchronized int extraRoundsChanged() {
+        return changedRounds.size();
+    }
+
+    /** True when the extra round of question {@code questionId} changed the finding or the answer. */
+    synchronized boolean extraRoundsChanged(String questionId) {
+        return changedRounds.contains(questionId);
+    }
+
+    /** Records that the extra round of question {@code questionId} changed the finding or the answer. */
+    synchronized void markChanged(String questionId) {
+        if (questionId != null && !questionId.isBlank()) {
+            changedRounds.add(questionId);
+        }
+    }
+
     /** True when {@code agent} was re-engaged on this thread, whether it has answered or not. */
     synchronized boolean reengaged(String agent) {
         return reengagedOwners.contains(agent);
@@ -178,6 +204,7 @@ final class RecheckState {
     private void register(Question question, boolean relayed) {
         asked++;
         if (relayed) {
+            extraRounds++;
             if (question.reengaged()) {
                 reengagements++;
                 reengagedOwners.add(question.target());
@@ -204,16 +231,20 @@ final class RecheckState {
             reengagedOwners.clear();
             reengagedOwners.addAll(taken.owners());
             asked = taken.asked();
+            extraRounds = taken.extraRounds();
+            changedRounds.clear();
+            changedRounds.addAll(taken.changed());
         }
     }
 
     /** One consistent copy of the round, taken under this state's lock. */
     private record Snapshot(Map<String, Question> open, List<Question> history, int rounds, int reengagements,
-                            Set<String> owners, int asked) {
+                            Set<String> owners, int asked, int extraRounds, Set<String> changed) {
     }
 
     private synchronized Snapshot snapshot() {
-        return new Snapshot(new HashMap<>(openById), new ArrayList<>(history), rounds, reengagements, Set.copyOf(reengagedOwners), asked);
+        return new Snapshot(new HashMap<>(openById), new ArrayList<>(history), rounds, reengagements, Set.copyOf(reengagedOwners), asked,
+                extraRounds, Set.copyOf(changedRounds));
     }
 
     private Refusal refusal(Question q, int maxRounds, Set<String> crew) {

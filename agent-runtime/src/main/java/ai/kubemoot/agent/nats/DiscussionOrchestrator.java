@@ -132,6 +132,10 @@ public class DiscussionOrchestrator {
     private static final String PHASE_SELECTION = "selection";
     private static final String PHASE_SYNTHESIS = MSG_SYNTHESIS;
     static final String MSG_THREAD_CLOSE = "thread_close";
+    /** On thread_close: how many extra rounds (rechecks and re-convenings) the discussion ran. */
+    static final String FIELD_EXTRA_ROUNDS = "extraRounds";
+    /** On thread_close: how many of the extra rounds changed the finding or the answer. */
+    static final String FIELD_EXTRA_ROUNDS_CHANGED = "extraRoundsChanged";
     /** The outcome of a turn a person stopped: on the close, in the coordinator log and in the message metadata. */
     static final String OUTCOME_STOPPED = "stopped";
     /** What a stopped turn stores and shows in place of an answer: it says a person stopped it. */
@@ -1263,9 +1267,7 @@ public class DiscussionOrchestrator {
         boolean answering = !answers.isEmpty() && state.recheck.isOpenTo(answers, agentName);
         String applied = answering ? answerSignal(messageType) : messageType;
         boolean endsTurn = TurnSignals.endsPhaseTurn(applied, msg);
-        if (answering && endsTurn && !MSG_FAILURE.equals(applied)) {
-            dropEarlierVerdict(state, agentName);
-        }
+        String earlier = answering ? replaceEarlierVerdict(state, agentName, endsTurn, applied) : "";
         dispatchSignal(state, agentName, applied, content, msg);
         reengageOwners(state, agentName, namedDomains(applied, msg, answering), content, msg);
         if (endsTurn) {
@@ -1273,8 +1275,57 @@ public class DiscussionOrchestrator {
         }
         events.get().signalApplied(state, agentName, applied, answering ? msg : withoutAnswers(msg));
         if (endsTurn) {
-            followRecheck(state, agentName, applied, content, answering ? answers : "");
+            followRecheck(state, agentName, applied, content, answering ? answers : "", earlier);
         }
+    }
+
+    /**
+     * An answer that ends the turn replaces the agent's earlier verdict, a failure does not. Returns the kind of
+     * verdict the agent had, read before it is dropped.
+     */
+    private static String replaceEarlierVerdict(ThreadState state, String agent, boolean endsTurn, String applied) {
+        String earlier = earlierVerdict(state, agent);
+        if (endsTurn && !MSG_FAILURE.equals(applied)) {
+            dropEarlierVerdict(state, agent);
+        }
+        return earlier;
+    }
+
+    /**
+     * The kind of verdict {@code agent} had before it was asked again: agree, concern, block, stand_aside or
+     * a declared kind; empty when it had none. Read before its earlier verdict is dropped.
+     */
+    private static String earlierVerdict(ThreadState state, String agent) {
+        if (state.agreeSignals.containsKey(agent)) {
+            return MSG_AGREE;
+        }
+        if (state.blockSignals.containsKey(agent)) {
+            return DiscussionSubscriber.SIGNAL_BLOCK;
+        }
+        if (state.concernSignals.containsKey(agent)) {
+            return MSG_CONCERN;
+        }
+        if (state.standAsideSignals.contains(agent)) {
+            return DiscussionSubscriber.SIGNAL_STAND_ASIDE;
+        }
+        return state.declaredSignals.containsKey(agent) ? SignalVerdicts.MSG_DECLARED : "";
+    }
+
+    /**
+     * Whether an extra round changed the finding or the answer. A recheck changed it when the agent's verdict
+     * moved to another kind (agree to concern, concern to agree, and so on); a re-convened agent changed it when
+     * it came back with a concern or a block, since agreeing or standing aside leaves the finding as it was.
+     * A failure changes nothing: it is recorded as a failure.
+     */
+    // Visible for testing
+    static boolean changedFinding(boolean reengaged, String earlier, String signal) {
+        if (MSG_FAILURE.equals(signal)) {
+            return false;
+        }
+        if (reengaged) {
+            return MSG_CONCERN.equals(signal) || DiscussionSubscriber.SIGNAL_BLOCK.equals(signal);
+        }
+        return !earlier.isEmpty() && !earlier.equals(signal);
     }
 
     /** {@code msg} without metadata.answers, so the log does not record a stale answer as a revision. */
@@ -1608,14 +1659,41 @@ public class DiscussionOrchestrator {
     // Visible for testing
     static List<String> namedDomains(String messageType, JsonNode msg, boolean answering) {
         var named = new ArrayList<String>();
-        boolean raisesDoubt = !answering
-                && (MSG_CONCERN.equals(messageType) || SignalVerdicts.MSG_QUESTION.equals(messageType));
-        JsonNode domains = msg == null ? null : msg.path(FIELD_METADATA).path(SignalVerdicts.FIELD_DOMAINS);
-        if (raisesDoubt && domains != null && domains.isArray()) {
+        JsonNode meta = msg == null ? null : msg.path(FIELD_METADATA);
+        if (answering || meta == null || !raisesDoubt(messageType) || wakesNobody(messageType, meta)) {
+            return named;
+        }
+        JsonNode domains = meta.path(SignalVerdicts.FIELD_DOMAINS);
+        if (domains.isArray()) {
             domains.forEach(n -> named.add(n.asText("").strip()));
             named.removeIf(String::isEmpty);
         }
         return named;
+    }
+
+    private static boolean raisesDoubt(String messageType) {
+        return MSG_CONCERN.equals(messageType) || SignalVerdicts.MSG_QUESTION.equals(messageType);
+    }
+
+    /** A concern that names no claim and no contradicting evidence is the reviewer's note: it wakes nobody. */
+    private static boolean wakesNobody(String messageType, JsonNode meta) {
+        return isConcern(messageType, meta) && !namesClaim(meta);
+    }
+
+    /** True when the signal is a concern, whether published as one or as the question a concern that names an agent becomes. */
+    private static boolean isConcern(String messageType, JsonNode meta) {
+        return MSG_CONCERN.equals(messageType) || (meta != null
+                && SignalEffect.of(meta.path(SignalVerdicts.FIELD_KIND).asText("")) == SignalEffect.CONCERN);
+    }
+
+    /**
+     * True when the signal's structured fields name a claim of a finding and the evidence that contradicts
+     * it ({@code signalClaim} and {@code signalEvidence}). Never read from the free text of the concern.
+     */
+    // Visible for testing
+    static boolean namesClaim(JsonNode meta) {
+        return meta != null && !meta.path(SignalVerdicts.FIELD_CLAIM).asText("").isBlank()
+                && !meta.path(SignalVerdicts.FIELD_EVIDENCE).asText("").isBlank();
     }
 
     private void relayReengagement(ThreadState state, RecheckState.Question question, String content) {
@@ -1662,9 +1740,10 @@ public class DiscussionOrchestrator {
      * the recheck failed, leaves the question as the asker's concern), and an asker's signal after
      * the answer settles its question.
      */
-    private void followRecheck(ThreadState state, String agent, String signal, String content, String answers) {
+    private void followRecheck(ThreadState state, String agent, String signal, String content, String answers,
+                               String earlier) {
         if (!answers.isEmpty()) {
-            answerQuestion(state, agent, signal, content, answers);
+            answerQuestion(state, agent, signal, content, answers, earlier);
         } else if (MSG_FAILURE.equals(signal)) {
             // A failed agent answers nothing and waits for nothing: the questions it was asked are
             // its askers' concerns, and the ones it asked are dropped (the reducer does the same).
@@ -1678,11 +1757,17 @@ public class DiscussionOrchestrator {
         }
     }
 
-    private void answerQuestion(ThreadState state, String agent, String signal, String content, String questionId) {
+    private void answerQuestion(ThreadState state, String agent, String signal, String content, String questionId,
+                                String earlier) {
         var question = state.recheck.answer(questionId, agent, signal, content);
         if (question == null) {
             log.debug("Thread {} - {} answered question {}, which is not open", state.threadId, agent, questionId);
             return;
+        }
+        if (changedFinding(question.reengaged(), earlier, signal)) {
+            state.recheck.markChanged(questionId);
+            log.info("Thread {} - the extra round {} changed the finding: {} went from '{}' to {}", state.threadId,
+                    questionId, agent, earlier.isEmpty() ? "nothing" : earlier, signal);
         }
         if (question.reengaged()) {
             log.info("Thread {} - {} answered the concern {} raised in its domain ({})", state.threadId, agent,
@@ -4631,6 +4716,8 @@ public class DiscussionOrchestrator {
             var state = threads.get(threadId);
             if (state != null) {
                 tokenMetadata.put("receipt", receiptFor(state));
+                tokenMetadata.put(FIELD_EXTRA_ROUNDS, state.recheck.extraRounds());
+                tokenMetadata.put(FIELD_EXTRA_ROUNDS_CHANGED, state.recheck.extraRoundsChanged());
                 tokenMetadata.put("totalTokens", Map.of(
                         MSG_ADVISORY, Map.of(TOKENS_IN, state.advisoryInputTokens, TOKENS_OUT, state.advisoryOutputTokens),
                         "triage", Map.of(TOKENS_IN, state.triageInputTokens, TOKENS_OUT, state.triageOutputTokens),

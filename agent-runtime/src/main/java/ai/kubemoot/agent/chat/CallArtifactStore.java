@@ -1,6 +1,7 @@
 package ai.kubemoot.agent.chat;
 
 import java.util.Map;
+import java.util.Optional;
 
 /**
  * Where a raw-output tooler writes each tool call's result as its own workspace object. The
@@ -30,4 +31,14 @@ public interface CallArtifactStore {
      * the write failed; nothing is thrown.
      */
     boolean put(String threadId, String agent, String tool, String key, byte[] body, Map<String, String> headers);
+
+    /**
+     * The stored result of the latest earlier call by {@code agent} in the thread to {@code tool} with
+     * exactly {@code arguments}, so a recheck can re-read it instead of calling the tool again. Empty when
+     * no such call is stored (never made, not stored, expired with the bucket's TTL, cut at the size cap,
+     * or a tool error) or the store cannot be read: the caller then runs the tool.
+     */
+    default Optional<String> storedResult(String threadId, String agent, String tool, String arguments) {
+        return Optional.empty();
+    }
 }

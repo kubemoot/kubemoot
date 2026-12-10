@@ -222,4 +222,47 @@ class RecheckStateTest {
         assertTrue(round.reengage("t1/1", ADVISOR, STORAGE, "c", 2) != null);
         assertNull(round.reengage("t1/1", ADVISOR, "k8s-other", "c", 2));
     }
+
+    @Test
+    void everyRelayedQuestionIsAnExtraRoundAndARefusedOneIsNot() {
+        assertTrue(ask(ADVISOR, NODES, 1).relayed());
+        assertFalse(ask(ADVISOR, STORAGE, 1).relayed(), "past the round limit");
+        assertEquals(1, round.extraRounds());
+        assertEquals(0, round.extraRoundsChanged());
+    }
+
+    @Test
+    void aChangedRoundIsCountedOnceAndOnlyWhenMarked() {
+        var q = ask(ADVISOR, NODES, 1).question();
+        round.markChanged(q.id());
+        round.markChanged(q.id());
+        round.markChanged("");
+        round.markChanged(null);
+        assertEquals(1, round.extraRoundsChanged());
+        assertTrue(round.extraRoundsChanged(q.id()));
+        assertFalse(round.extraRoundsChanged("t1/0/q9"));
+    }
+
+    @Test
+    void theCountsCoverTheWholeThreadSoANewTurnKeepsThem() {
+        var q = ask(ADVISOR, NODES, 1).question();
+        round.markChanged(q.id());
+
+        round.reset();
+
+        assertEquals(1, round.extraRounds());
+        assertEquals(1, round.extraRoundsChanged());
+    }
+
+    @Test
+    void aReengagementIsAnExtraRoundAndTheCountsSurviveACopy() {
+        assertTrue(round.reengage("t1/0", ADVISOR, STORAGE, "needs storage", 3) != null);
+        round.markChanged("t1/0/q1");
+        var copy = new RecheckState();
+
+        copy.copyFrom(round);
+
+        assertEquals(1, copy.extraRounds());
+        assertEquals(1, copy.extraRoundsChanged());
+    }
 }

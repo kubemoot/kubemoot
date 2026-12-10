@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ReengagementTest {
@@ -56,7 +57,15 @@ class ReengagementTest {
     }
 
     private static List<String> named(String type, String metadata, boolean answering) throws Exception {
-        return DiscussionOrchestrator.namedDomains(type, new ObjectMapper().readTree(metadata), answering);
+        // A concern wakes an owner only when it names a claim and the evidence against it; these tests are about the domains.
+        String withClaim = metadata.startsWith("{\"metadata\":{")
+                ? metadata.replaceFirst("\\{\"metadata\":\\{", "{\"metadata\":{\"signalClaim\":\"c\",\"signalEvidence\":\"e\",")
+                : metadata;
+        return DiscussionOrchestrator.namedDomains(type, new ObjectMapper().readTree(withClaim), answering);
+    }
+
+    private static List<String> namedBare(String type, String metadata) throws Exception {
+        return DiscussionOrchestrator.namedDomains(type, new ObjectMapper().readTree(metadata), false);
     }
 
     @Test
@@ -67,6 +76,24 @@ class ReengagementTest {
         assertEquals(List.of(), named("agree", "{\"metadata\":{\"signalDomains\":[\"proxmox\"]}}", false));
         assertEquals(List.of(), named("concern", "{\"metadata\":{\"signalDomains\":[\"proxmox\"]}}", true),
                 "an answer names nobody");
+    }
+
+    @Test
+    void aConcernWithoutAClaimAndItsEvidenceNamesNoDomainsToWake() throws Exception {
+        String domains = "\"signalDomains\":[\"proxmox\"]";
+        assertEquals(List.of(), namedBare("concern", "{\"metadata\":{" + domains + "}}"), "neither");
+        assertEquals(List.of(), namedBare("concern", "{\"metadata\":{" + domains + ",\"signalClaim\":\"7 nodes\"}}"),
+                "a claim with no evidence");
+        assertEquals(List.of(), namedBare("concern", "{\"metadata\":{" + domains + ",\"signalEvidence\":\"k1\"}}"),
+                "evidence with no claim");
+        assertEquals(List.of(), namedBare("concern", "{\"metadata\":{" + domains + ",\"signalClaim\":\"  \","
+                + "\"signalEvidence\":\"k1\"}}"), "a blank claim");
+        assertEquals(List.of(), namedBare("question", "{\"metadata\":{\"signalKind\":\"concern\"," + domains + "}}"),
+                "a concern published as a question is gated the same way");
+        assertEquals(List.of("proxmox"), namedBare("concern", "{\"metadata\":{" + domains
+                + ",\"signalClaim\":\"the 5090 is unbound\",\"signalEvidence\":\"k1: bound\"}}"), "both named");
+        assertEquals(List.of("proxmox"), namedBare("question", "{\"metadata\":{" + domains + "}}"),
+                "a plain question is not a concern and needs no claim");
     }
 
     @Test
@@ -87,5 +114,19 @@ class ReengagementTest {
     @Test
     void ownersIgnoresBlankAndNonMatchingNames() throws Exception {
         assertTrue(Reengagement.owners(resumes(), List.of("", "  ", "7"), CREW).isEmpty());
+    }
+
+    @Test
+    void aRoundChangedTheFindingOnlyWhenTheVerdictMovedOrAnOwnerObjected() {
+        assertTrue(DiscussionOrchestrator.changedFinding(false, "agree", "concern"), "a recheck that moved agree to concern");
+        assertTrue(DiscussionOrchestrator.changedFinding(false, "concern", "agree"), "and concern to agree");
+        assertFalse(DiscussionOrchestrator.changedFinding(false, "agree", "agree"), "a recheck that agreed again");
+        assertFalse(DiscussionOrchestrator.changedFinding(false, "", "agree"), "no earlier verdict to change");
+        assertFalse(DiscussionOrchestrator.changedFinding(false, "agree", "failure"), "a failure changes nothing");
+        assertTrue(DiscussionOrchestrator.changedFinding(true, "", "concern"), "a re-convened agent that objected");
+        assertTrue(DiscussionOrchestrator.changedFinding(true, "stand_aside", "block"));
+        assertFalse(DiscussionOrchestrator.changedFinding(true, "stand_aside", "agree"));
+        assertFalse(DiscussionOrchestrator.changedFinding(true, "stand_aside", "stand_aside"));
+        assertFalse(DiscussionOrchestrator.changedFinding(true, "", "failure"), "a failed agent is a failure");
     }
 }
