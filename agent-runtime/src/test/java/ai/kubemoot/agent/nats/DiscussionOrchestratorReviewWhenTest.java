@@ -75,6 +75,8 @@ class DiscussionOrchestratorReviewWhenTest extends CoordinatorThreadTestBase {
         run("", "a1", AGREE, AGREE);
         assertTrue(reviewed());
         assertFalse(skippedFor("review_off") || skippedFor(NO_DISAGREEMENT));
+        assertEquals(null, orchestrator.threadForTest("a1").reviewSkipped, "absent adds nothing to the close");
+        assertFalse(eventLog.events().stream().anyMatch(e -> e.data().has("reviewSkipped")));
     }
 
     @Test
@@ -134,5 +136,7 @@ class DiscussionOrchestratorReviewWhenTest extends CoordinatorThreadTestBase {
         settle("f1", EVALUATION_TO_REVIEW);
         assertFalse(reviewed());
         assertTrue(skippedFor("infrastructure_failure"));
+        closes("f1");
+        assertEquals(null, orchestrator.threadForTest("f1").reviewSkipped, "an old skip reason is not recorded as reviewSkipped");
     }
 }

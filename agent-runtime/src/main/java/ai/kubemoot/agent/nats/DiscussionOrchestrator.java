@@ -132,10 +132,11 @@ public class DiscussionOrchestrator {
     private static final String PHASE_SELECTION = "selection";
     private static final String PHASE_SYNTHESIS = MSG_SYNTHESIS;
     static final String MSG_THREAD_CLOSE = "thread_close";
-    /** On thread_close: how many extra rounds (rechecks and re-convenings) the discussion ran. */
     static final String REVIEW_OFF = "review_off";
     static final String NO_DISAGREEMENT = "no_disagreement";
+    /** On thread_close: why the review.when setting skipped the review (absent when it did not). */
     static final String FIELD_REVIEW_SKIPPED = CoordinatorWire.REVIEW_SKIPPED;
+    /** On thread_close: how many extra rounds (rechecks and re-convenings) the discussion ran. */
     static final String FIELD_EXTRA_ROUNDS = "extraRounds";
     /** On thread_close: how many of the extra rounds changed the finding or the answer. */
     static final String FIELD_EXTRA_ROUNDS_CHANGED = "extraRoundsChanged";
@@ -3128,7 +3129,9 @@ public class DiscussionOrchestrator {
         state.reviewBasis = plan.basis();
         var skip = reasonToSkipReview(state, toolerAgrees, plan);
         if (skip.isPresent()) {
-            state.reviewSkipped = skip.get();
+            if (REVIEW_OFF.equals(skip.get()) || NO_DISAGREEMENT.equals(skip.get())) {
+                state.reviewSkipped = skip.get();
+            }
             transitionToSynthesis(state, skip.get());
             return;
         }
@@ -3188,7 +3191,8 @@ public class DiscussionOrchestrator {
 
     /**
      * Whether the evaluation disagreed: any concern, block or failure, or at least two agents whose verdicts
-     * are of different kinds (agree, or a declared kind by its own name; a stand-aside is not a verdict).
+     * are of different kinds (agree, or a declared kind by its own name; a stand-aside is not a verdict, and a lone
+     * declared kind with no agree is one kind, not disagreement).
      */
     // Visible for testing
     static boolean evaluationDisagrees(ThreadState state) {
@@ -4765,7 +4769,9 @@ public class DiscussionOrchestrator {
             var state = threads.get(threadId);
             if (state != null) {
                 tokenMetadata.put("receipt", receiptFor(state));
-                tokenMetadata.put(FIELD_REVIEW_SKIPPED, state.reviewSkipped == null ? "" : state.reviewSkipped);
+                if (state.reviewSkipped != null) {
+                    tokenMetadata.put(FIELD_REVIEW_SKIPPED, state.reviewSkipped);
+                }
                 tokenMetadata.put(FIELD_EXTRA_ROUNDS, state.recheck.extraRounds());
                 tokenMetadata.put(FIELD_EXTRA_ROUNDS_CHANGED, state.recheck.extraRoundsChanged());
                 tokenMetadata.put("totalTokens", Map.of(
@@ -6058,7 +6064,7 @@ public class DiscussionOrchestrator {
         volatile String synthesisInput = "";
         /** Why these analysts were convened for review (see ReviewConvening); null before review. */
         volatile String reviewBasis;
-        /** Why the review was skipped (review_off, no_disagreement, skip_review, ...); null when it ran. */
+        /** Why review.when skipped the review (review_off or no_disagreement); null otherwise. */
         volatile String reviewSkipped;
 
         /** True when at least one agent agreed and none raised a concern, a block or a failure. */

@@ -107,7 +107,6 @@ spec:
     fallback: primary
     generalists: always
     order: generalistsFirst
-    when: always
 ```
 
 The operator reads the block of the crew's archetype (the `archetypeRef` of the
@@ -126,7 +125,7 @@ what review buys: review is about two thirds of the time to an answer.
 | Value | The review phase |
 |---|---|
 | `always` (the default; absent means `always`) | runs after every evaluation, as before |
-| `disagreement` | runs only when the evaluation produced a concern, a block or a failure, or when at least two agents signalled different kinds of verdict (an agree and a declared kind such as `no_data`; a stand-aside is not a verdict); otherwise it is skipped with the reason `no_disagreement` |
+| `disagreement` | runs only when the evaluation produced a concern, a block or a failure, or when at least two agents signalled different kinds of verdict (an agree and a declared kind such as `no_data`; a stand-aside is not a verdict, and a lone declared kind with no agree is one kind, not disagreement); otherwise it is skipped with the reason `no_disagreement` |
 | `never` | is always skipped, with the reason `review_off` |
 
 An infrastructure failure (every agent failed the same way) skips the review first, whatever `when` says.
@@ -136,8 +135,8 @@ When the review runs, its rechecks and the concern gate (a concern wakes an agen
 it doubts and what contradicts it) apply as before.
 
 The reason is in the thread's event log (the reason of the phase change to synthesizing), and the thread's
-close carries `reviewSkipped` (empty when the review ran) next to `extraRounds`, so a measurement can count how
-often the review ran. The CRD accepts only the three values. A coordinator that gets another value (an older
+close carries `reviewSkipped` (`review_off` or `no_disagreement`; absent when `when` did not skip the review) next to `extraRounds`, so a measurement can count how
+often the review ran. The CRD accepts only the three values, and has no default: an archetype that sets none sets no variable. A coordinator that gets another value (an older
 CRD, or an env set by hand) logs a warning and reviews always. The operator chart's
 `archetypes.consent3.review.when` value sets it on the shipped `consent-3` archetype.
 
