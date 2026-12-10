@@ -4,7 +4,8 @@ DESCRIPTION NATS is the bus: JetStream and KV carry every message, queue and pie
 # One bus keeps the namespace accounts, the isolation and the recovery behavior in one place; a second broker, or a cache used for shared state, goes around all three.
 # The cases read the sources dependency-files, production-code and chart-files of adl/sources.adl. Dependency files give the direct dependencies of every
 # manifest and of the Gradle version catalog, and the transitive ones only where a lockfile lists them, go.sum and package-lock.json; transitive Gradle and
-# Maven dependencies are not covered.
+# Maven dependencies are not covered. One reading point is not a source: the chart-dependency case reads each Chart.yaml of the scope directly, by file name,
+# because no source of adl/sources.adl lists chart manifests.
 DEFINE SCOPE components AS operator agent-runtime placement-core indexer agent-sidecar discussion-gateway moot-store
     operator/chart/kubemoot-operator dashboard/charts/kubemoot-dashboard vllm/charts/kubemoot-vllm
 DEFINE BROKER other brokers and caches AS Kafka, RabbitMQ and AMQP, Redis and Valkey with their Jedis, Lettuce and ioredis clients, Memcached, MQTT with Paho,
@@ -68,13 +69,14 @@ WHEN the tree holds no dependency file THEN [inference-api-only/nothing-read] th
 DEFINE COMPONENT tools-seam
 DESCRIPTION An agent reaches tools only through MCP, through the gateway the operator assigns
 # A tool that lives in the agent, or a process the agent starts, goes around the gateway's policy, audit and catalog: a tool is somebody else's MCP server.
-# The cases read the source production-code of adl/sources.adl.
+# The cases read the source production-code of adl/sources.adl. One reading point is not a source: the gateway-not-enabled case reads the agent controller file
+# named below directly, because the one setting it checks is in that file and no other.
 DEFINE CONTROLLER agent controller AS operator/internal/controller/agent_controller.go
 DEFINE CLIENT tool client AS agent-runtime/src/main/java/ai/kubemoot/agent/mcp/McpClientService.java
 DEFINE CLIENT retrieval client AS agent-runtime/src/main/java/ai/kubemoot/agent/rag/RagClient.java
 DEFINE SCOPE agent code AS agent-runtime placement-core
 NEVER [tools-only-through-mcp] an agent reaches a tool any way but MCP through the gateway
-NEVER [tools-only-through-mcp/gateway-not-enabled] the agent controller does not set KUBEMOOT_GATEWAY_ENABLED to true on the agents it builds, so an agent
+NEVER [tools-only-through-mcp/gateway-not-enabled] the agent controller file, read directly, does not set KUBEMOOT_GATEWAY_ENABLED to true on the agents it builds, so an agent
     would not reach its tools through the gateway
 NEVER [tools-only-through-mcp/mcp-library-elsewhere] production Java of the agent code names the MCP client library, io.modelcontextprotocol, anywhere but in
     the tool client and the retrieval client
@@ -97,7 +99,7 @@ NEVER [seam-table-has-rule/unknown-rule] a Kept by cell names a rule id, in back
 NEVER [seam-table-has-rule/no-rule-named] a Kept by cell that does not say None names no rule id in backticks
 NEVER [seam-table-has-rule/none-without-reason] a Kept by cell says None, in any letter case, with fewer than four words of reason after it
 NEVER [seam-table-has-rule/no-kept-by-column] the seam table has no Kept by column
-WHEN the page is missing, or holds no seam table (a table whose header starts with Layer), THEN [seam-table-has-rule/nothing-read] the rule fails with this
+WHEN the page is missing, or holds no seam table (a table whose header starts with Layer), or the table holds a header and no row, THEN [seam-table-has-rule/nothing-read] the rule fails with this
     case, because nothing was checked
 ASSERT [seam-table-has-rule/none-with-reason] a Kept by cell that says None, in any letter case, with at least four words of reason after it, is a seam
     that says why it has no rule
@@ -111,15 +113,17 @@ DESCRIPTION Visual runtime data comes from one dashboard system, reached by URL 
 DEFINE SCOPE dashboard AS dashboard
 DEFINE MAP dashboard map AS operator/chart/kubemoot-operator/dashboard-map
 DEFINE LIBRARY chart libraries AS chart.js, echarts, recharts, d3, uplot, apexcharts and plotly, with their wrappers and modules (chartjs-, svelte-, react-
-    and d3- packages) and the script files they are loaded from; a name counts whole, so the dashboard's own crew-chart.js is not one
+    and d3- packages) and the script files they are loaded from, such as chart.js and chart.min.js; a name counts whole, so the dashboard's own crew-chart.js is not one
 NEVER [dashboards-through-the-map] a Kubemoot UI reaches a dashboard any way but by following the paths of the dashboard map, joined to the base address that
     UI's own setting names, and draws no time-series chart of its own
 NEVER [dashboards-through-the-map/chart-dependency] a dependency file of the dashboard, its manifest or its lockfile, names a chart library
 NEVER [dashboards-through-the-map/chart-import] a source of the dashboard imports a chart library, in any form: a static or side-effect import, a from line,
     a require, or a dynamic import
-NEVER [dashboards-through-the-map/chart-script-tag] a source of the dashboard loads a chart library with a script tag
+NEVER [dashboards-through-the-map/chart-script-tag] a source of the dashboard loads a chart library with a script tag, a script file named chart.js or
+    chart.min.js included
 NEVER [dashboards-through-the-map/dashboard-api-call] a source, script or chart template of the dashboard calls a dashboard product's API, /api/dashboards or
     /api/ds/query
+NEVER [dashboards-through-the-map/dashboard-api-call-in-page] an html page of the dashboard names a dashboard product's API, /api/dashboards or /api/ds/query
 NEVER [dashboards-through-the-map/map-missing] the operator chart does not publish the dashboard map, map.json in its dashboard-map directory
 NEVER [dashboards-through-the-map/map-empty] the published dashboard map is not version 1, or holds no entry
 WHEN the dashboard holds no package.json THEN [dashboards-through-the-map/nothing-read] the rule fails with this case, because nothing was checked
