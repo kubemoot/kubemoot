@@ -1089,3 +1089,12 @@ dashboard:
   # chart's values.yaml): workshop.enabled, workshop.namespaceSelector,
   # workshop.infraNamespace, workshop.replicaCount, workshop.resources.
   #   --set dashboard.enabled=true --set dashboard.workshop.enabled=true
+
+# The default MootArchetypes the operator ships (consent-3 and its deprecated twin).
+archetypes:
+  consent3:
+    review:
+      # When the review phase runs: always (today's behavior), disagreement (only when the
+      # evaluation produced a concern, a block or a failure, or differing verdicts) or never.
+      # Empty leaves the archetype's own default, always.
+      when: ""

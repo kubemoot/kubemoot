@@ -393,6 +393,7 @@ final class CoordinatorEventRecorder {
             d.put(REASON, reason);
             d.put(CHANNEL, channel);
             d.put(ADVISORY_PENDING, s.advisoryPending.get());
+            d.put(REVIEW_SKIPPED, s.reviewSkipped == null ? "" : s.reviewSkipped);
             d.put(EXTRA_ROUNDS, s.recheck.extraRounds());
             d.put(EXTRA_ROUNDS_CHANGED, s.recheck.extraRoundsChanged());
             return emit(s, THREAD_CLOSED, keyed(s, "closed"), d);

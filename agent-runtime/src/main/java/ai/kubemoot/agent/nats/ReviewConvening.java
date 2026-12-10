@@ -1,6 +1,8 @@
 package ai.kubemoot.agent.nats;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -54,8 +56,15 @@ final class ReviewConvening {
      */
     enum Order { TOGETHER, GENERALISTS_FIRST }
 
+    /**
+     * When the review phase runs: after every evaluation ({@code ALWAYS}, today's behavior), only when the
+     * evaluation produced a concern, a block, a failure or differing verdicts ({@code DISAGREEMENT}), or
+     * never ({@code NEVER}).
+     */
+    enum When { ALWAYS, DISAGREEMENT, NEVER }
+
     /** The archetype's review declaration. */
-    record Policy(Convene convene, Fallback fallback, Generalists generalists, Order order) {
+    record Policy(Convene convene, Fallback fallback, Generalists generalists, Order order, When when) {
         static final Policy LEGACY = new Policy(Convene.ALL, Fallback.PRIMARY);
 
         Policy(Convene convene, Fallback fallback) {
@@ -64,6 +73,10 @@ final class ReviewConvening {
 
         Policy(Convene convene, Fallback fallback, Generalists generalists) {
             this(convene, fallback, generalists, Order.TOGETHER);
+        }
+
+        Policy(Convene convene, Fallback fallback, Generalists generalists, Order order) {
+            this(convene, fallback, generalists, order, When.ALWAYS);
         }
     }
 
@@ -98,6 +111,8 @@ final class ReviewConvening {
     private static final String TOKEN_SEPARATOR = "[^a-z0-9]+";
     private static final int MIN_TOKEN_CHARS = 2;
 
+    private static final Logger log = LoggerFactory.getLogger(ReviewConvening.class);
+
     private ReviewConvening() {}
 
     /** The policy from the two environment values; a missing or unknown value keeps today's behavior. */
@@ -113,13 +128,33 @@ final class ReviewConvening {
     /** The policy from the four environment values; a missing or unknown value keeps today's behavior. */
     static Policy policy(Optional<String> convene, Optional<String> fallback, Optional<String> generalists,
                          Optional<String> order) {
+        return policy(convene, fallback, generalists, order, Optional.empty());
+    }
+
+    /**
+     * The policy from the five environment values; a missing or unknown value keeps today's behavior, and
+     * an unknown reviewWhen is logged as a warning.
+     */
+    static Policy policy(Optional<String> convene, Optional<String> fallback, Optional<String> generalists,
+                         Optional<String> order, Optional<String> when) {
         var conveneMode = BASIS_DOMAIN.equalsIgnoreCase(convene.orElse("").strip()) ? Convene.DOMAIN : Convene.ALL;
         var fallbackMode = "all".equalsIgnoreCase(fallback.orElse("").strip()) ? Fallback.ALL : Fallback.PRIMARY;
         var generalistMode = BASIS_SELECTED.equalsIgnoreCase(generalists.orElse("").strip())
                 ? Generalists.SELECTED : Generalists.ALWAYS;
         var orderMode = ORDER_GENERALISTS_FIRST.equalsIgnoreCase(order.orElse("").strip())
                 ? Order.GENERALISTS_FIRST : Order.TOGETHER;
-        return new Policy(conveneMode, fallbackMode, generalistMode, orderMode);
+        return new Policy(conveneMode, fallbackMode, generalistMode, orderMode, when(when));
+    }
+
+    /** The reviewWhen value; absent is {@link When#ALWAYS}, and so is an unknown value, with a warning. */
+    static When when(Optional<String> value) {
+        var text = value.orElse("").strip();
+        if (text.isEmpty()) return When.ALWAYS;
+        for (When w : When.values()) {
+            if (w.name().equalsIgnoreCase(text)) return w;
+        }
+        log.warn("Unknown review when '{}' (expected always, disagreement or never); reviewing always", text);
+        return When.ALWAYS;
     }
 
     /**

@@ -104,6 +104,22 @@ func TestReviewEnvVars_OrderBecomesAVariableOnlyWhenSet(t *testing.T) {
 	}
 }
 
+func TestReviewEnvVars_WhenBecomesAVariableOnlyWhenSet(t *testing.T) {
+	for _, when := range []kubemootv1alpha1.ReviewWhen{
+		kubemootv1alpha1.ReviewWhenAlways, kubemootv1alpha1.ReviewWhenDisagreement, kubemootv1alpha1.ReviewWhenNever,
+	} {
+		got := reviewEnvVars(&kubemootv1alpha1.ArchetypeReview{When: when})
+		if len(got) != 1 || got[0].Name != envReviewWhen || got[0].Value != string(when) {
+			t.Fatalf("when %q: unexpected variables: %v", when, got)
+		}
+	}
+	for _, v := range reviewEnvVars(&kubemootv1alpha1.ArchetypeReview{Convene: kubemootv1alpha1.ReviewConveneDomain}) {
+		if v.Name == envReviewWhen {
+			t.Fatalf("when unset must set no variable, got %v", v)
+		}
+	}
+}
+
 func TestCrewArchetypeName_FirstPolicyThatNamesOneWinsOtherwiseTheDefault(t *testing.T) {
 	named := reviewTestPolicyFor(reviewTestPanel)
 	unset := reviewTestPolicyFor("")

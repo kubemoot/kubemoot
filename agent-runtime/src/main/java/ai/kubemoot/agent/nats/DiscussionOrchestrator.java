@@ -133,6 +133,9 @@ public class DiscussionOrchestrator {
     private static final String PHASE_SYNTHESIS = MSG_SYNTHESIS;
     static final String MSG_THREAD_CLOSE = "thread_close";
     /** On thread_close: how many extra rounds (rechecks and re-convenings) the discussion ran. */
+    static final String REVIEW_OFF = "review_off";
+    static final String NO_DISAGREEMENT = "no_disagreement";
+    static final String FIELD_REVIEW_SKIPPED = CoordinatorWire.REVIEW_SKIPPED;
     static final String FIELD_EXTRA_ROUNDS = "extraRounds";
     /** On thread_close: how many of the extra rounds changed the finding or the answer. */
     static final String FIELD_EXTRA_ROUNDS_CHANGED = "extraRoundsChanged";
@@ -408,7 +411,8 @@ public class DiscussionOrchestrator {
         this.hasAnalysts = properties.discuss().hasAnalysts();
         this.reviewPolicy = ReviewConvening.policy(
                 properties.discuss().reviewConvene(), properties.discuss().reviewFallback(),
-                properties.discuss().reviewGeneralists(), properties.discuss().reviewOrder());
+                properties.discuss().reviewGeneralists(), properties.discuss().reviewOrder(),
+                properties.discuss().reviewWhen());
         this.ratifyPolicy = RatifyPolicy.of(properties.discuss().ratifyEnabled(),
                 properties.discuss().ratifyMaxRounds(), properties.discuss().ratifyRoster());
         this.recheckMaxRounds = recheckRounds(properties.discuss().recheckMaxRounds());
@@ -3124,6 +3128,7 @@ public class DiscussionOrchestrator {
         state.reviewBasis = plan.basis();
         var skip = reasonToSkipReview(state, toolerAgrees, plan);
         if (skip.isPresent()) {
+            state.reviewSkipped = skip.get();
             transitionToSynthesis(state, skip.get());
             return;
         }
@@ -3149,6 +3154,10 @@ public class DiscussionOrchestrator {
                     state.threadId, unanimous.get().id());
             return Optional.of("infrastructure_failure");
         }
+        var byWhen = skipByReviewWhen(state);
+        if (byWhen.isPresent()) {
+            return byWhen;
+        }
         if (shouldSkipReview(toolerAgrees, state.concernSignals.size(), state.blockSignals.size(), hasAnalysts)) {
             log.info("Thread {} - single tooler agree, skipping review -> synthesis", state.threadId);
             return Optional.of("skip_review");
@@ -3159,6 +3168,39 @@ public class DiscussionOrchestrator {
             return Optional.of("skip_review");
         }
         return Optional.empty();
+    }
+
+    /**
+     * The archetype's reviewWhen decision: {@code review_off} when it is never, {@code no_disagreement} when it is
+     * disagreement and the evaluation held no concern, block, failure or differing verdicts; empty otherwise.
+     */
+    private Optional<String> skipByReviewWhen(ThreadState state) {
+        var when = reviewPolicy.when();
+        boolean skip = when == ReviewConvening.When.NEVER
+                || (when == ReviewConvening.When.DISAGREEMENT && !evaluationDisagrees(state));
+        if (!skip) {
+            return Optional.empty();
+        }
+        var reason = when == ReviewConvening.When.NEVER ? REVIEW_OFF : NO_DISAGREEMENT;
+        log.info("Thread {} - review {} ({}), skipping review -> synthesis", state.threadId, reason, when);
+        return Optional.of(reason);
+    }
+
+    /**
+     * Whether the evaluation disagreed: any concern, block or failure, or at least two agents whose verdicts
+     * are of different kinds (agree, or a declared kind by its own name; a stand-aside is not a verdict).
+     */
+    // Visible for testing
+    static boolean evaluationDisagrees(ThreadState state) {
+        if (!state.concernSignals.isEmpty() || !state.blockSignals.isEmpty() || !state.failureSignals.isEmpty()) {
+            return true;
+        }
+        var kinds = new HashSet<String>();
+        if (!state.agreeSignals.isEmpty()) {
+            kinds.add(MSG_AGREE);
+        }
+        state.declaredSignals.values().forEach(d -> kinds.add(d.substring(0, Math.max(0, d.indexOf(':')))));
+        return kinds.size() > 1;
     }
 
     /**
@@ -4723,6 +4765,7 @@ public class DiscussionOrchestrator {
             var state = threads.get(threadId);
             if (state != null) {
                 tokenMetadata.put("receipt", receiptFor(state));
+                tokenMetadata.put(FIELD_REVIEW_SKIPPED, state.reviewSkipped == null ? "" : state.reviewSkipped);
                 tokenMetadata.put(FIELD_EXTRA_ROUNDS, state.recheck.extraRounds());
                 tokenMetadata.put(FIELD_EXTRA_ROUNDS_CHANGED, state.recheck.extraRoundsChanged());
                 tokenMetadata.put("totalTokens", Map.of(
@@ -6015,6 +6058,8 @@ public class DiscussionOrchestrator {
         volatile String synthesisInput = "";
         /** Why these analysts were convened for review (see ReviewConvening); null before review. */
         volatile String reviewBasis;
+        /** Why the review was skipped (review_off, no_disagreement, skip_review, ...); null when it ran. */
+        volatile String reviewSkipped;
 
         /** True when at least one agent agreed and none raised a concern, a block or a failure. */
         boolean settlesWithoutReview() {

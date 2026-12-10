@@ -232,6 +232,13 @@ public interface AgentProperties {
         Optional<String> reviewOrder();
 
         /**
+         * When the review phase runs: {@code always}, {@code disagreement} (only when the evaluation
+         * produced a concern, a block, a failure or differing verdicts) or {@code never}. Set on the
+         * coordinator (KUBEMOOT_DISCUSS_REVIEW_WHEN); absent means always.
+         */
+        Optional<String> reviewWhen();
+
+        /**
          * Whether the contributors ratify the coordinator's draft before it is released
          * ({@code true} or {@code false}). Set on the coordinator
          * (KUBEMOOT_DISCUSS_RATIFY_ENABLED) from the crew's consensus archetype; absent means false (ratification is opt-in).

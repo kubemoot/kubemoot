@@ -63,6 +63,9 @@ desired phases. The archetype is cluster-scoped.
     convene: domain
     fallback: primary
     order: generalistsFirst
+    {{- with (((.Values.archetypes | default dict).consent3 | default dict).review | default dict).when }}
+    when: {{ . | quote }}
+    {{- end }}
   stateMachine:
     initial: triaging
     transitions:
