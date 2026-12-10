@@ -14,6 +14,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * The Moot store's API, as this runtime calls it: JSON over POST under {@code /v1}, authenticated
@@ -37,8 +38,11 @@ public class MootStoreClient {
     private final ObjectMapper mapper;
     private final HttpClient http;
 
-    private volatile Capabilities cached;
-    private volatile Instant cachedAt = Instant.EPOCH;
+    private final AtomicReference<Cached> cached = new AtomicReference<>();
+
+    /** The store's answer and when it was read, swapped as one value so a reader never pairs one with the other's time. */
+    private record Cached(Capabilities value, Instant at) {
+    }
 
     /** What the store says about itself. */
     public record Capabilities(boolean semanticRecall, int vectorDim, boolean people) {
@@ -93,15 +97,14 @@ public class MootStoreClient {
 
     /** The store's capabilities, reused for a minute. */
     public Capabilities capabilities() throws IOException, InterruptedException {
-        Capabilities c = cached;
-        if (c != null && Instant.now().isBefore(cachedAt.plus(CAPABILITIES_TTL))) {
-            return c;
+        Cached seen = cached.get();
+        if (seen != null && Instant.now().isBefore(seen.at().plus(CAPABILITIES_TTL))) {
+            return seen.value();
         }
         JsonNode n = send(request("/v1/capabilities").GET().build());
-        c = new Capabilities(n.path("semanticRecall").asBoolean(false), n.path("vectorDim").asInt(0),
+        Capabilities c = new Capabilities(n.path("semanticRecall").asBoolean(false), n.path("vectorDim").asInt(0),
                 n.path("people").asBoolean(false));
-        cached = c;
-        cachedAt = Instant.now();
+        cached.set(new Cached(c, Instant.now()));
         return c;
     }
 

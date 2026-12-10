@@ -55,7 +55,7 @@ public class ChatController {
                 null, null, requester);
         var result = chatService.chat(serviceRequest);
 
-        String model = ModelBinding.model(properties.model().model());
+        String model = ModelBinding.modelName(properties.model().model());
         chatEventPublisher.publishChatEvent(
                 result.conversationId(), request.message(),
                 result.response(), model,

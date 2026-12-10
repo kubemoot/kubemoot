@@ -79,9 +79,9 @@ class ModelBindingTest {
     @Test
     void withNoFileTheConfiguredValuesApply() {
         var props = properties();
-        assertEquals(CONFIGURED_MODEL, ModelBinding.model(props.model().model()));
-        assertEquals(CONFIGURED_ENDPOINT, ModelBinding.endpoint(props));
-        assertEquals("openai", ModelBinding.server(props));
+        assertEquals(CONFIGURED_MODEL, ModelBinding.modelName(props.model().model()));
+        assertEquals(CONFIGURED_ENDPOINT, ModelBinding.staticEndpoint(props));
+        assertEquals("openai", ModelBinding.engineType(props));
         assertTrue(ModelBinding.triageEndpoint(props).isEmpty());
         assertTrue(ModelBinding.values().isEmpty());
     }
@@ -92,9 +92,9 @@ class ModelBindingTest {
                 + "\",\"KUBEMOOT_MODEL_SERVER\":\"vllm\",\"KUBEMOOT_TRIAGE_MODEL_MODEL_ID\":\"small\"}");
         var props = properties();
 
-        assertEquals("qwen3:14b", ModelBinding.model(props.model().model()));
-        assertEquals(ENDPOINT_14, ModelBinding.endpoint(props));
-        assertEquals("vllm", ModelBinding.server(props));
+        assertEquals("qwen3:14b", ModelBinding.modelName(props.model().model()));
+        assertEquals(ENDPOINT_14, ModelBinding.staticEndpoint(props));
+        assertEquals("vllm", ModelBinding.engineType(props));
         assertEquals(Optional.of("small"), ModelBinding.triageModelId(props));
         assertTrue(ModelBinding.triageEndpoint(props).isEmpty(), "the file says nothing of it");
     }
@@ -105,28 +105,28 @@ class ModelBindingTest {
     void aServerJoiningChangesTheNextCallWithNoRestart() throws IOException {
         var props = properties();
         publish("{\"KUBEMOOT_MODEL_MODEL\":\"qwen3:14b\",\"KUBEMOOT_MODEL_ENDPOINT\":\"" + ENDPOINT_14 + "\"}");
-        assertEquals(ENDPOINT_14, ModelBinding.endpoint(props));
+        assertEquals(ENDPOINT_14, ModelBinding.staticEndpoint(props));
 
         publish("{\"KUBEMOOT_MODEL_MODEL\":\"qwen3:32b\",\"KUBEMOOT_MODEL_ENDPOINT\":\"" + ENDPOINT_32 + "\"}");
 
-        assertEquals("qwen3:32b", ModelBinding.model(props.model().model()));
-        assertEquals(ENDPOINT_32, ModelBinding.endpoint(props));
+        assertEquals("qwen3:32b", ModelBinding.modelName(props.model().model()));
+        assertEquals(ENDPOINT_32, ModelBinding.staticEndpoint(props));
     }
 
     @Test
     void aFileThatCannotBeReadKeepsTheLastGoodBindingAndSoDoesAFileThatIsBrieflyAbsent() throws IOException {
         var props = properties();
         publish("{\"KUBEMOOT_MODEL_MODEL\":\"qwen3:14b\",\"KUBEMOOT_MODEL_ENDPOINT\":\"" + ENDPOINT_14 + "\"}");
-        assertEquals("qwen3:14b", ModelBinding.model(props.model().model()));
+        assertEquals("qwen3:14b", ModelBinding.modelName(props.model().model()));
 
         publish("{not json");
-        assertEquals("qwen3:14b", ModelBinding.model(props.model().model()));
+        assertEquals("qwen3:14b", ModelBinding.modelName(props.model().model()));
 
         publish("{\"KUBEMOOT_MODEL_MODEL\":\"qwen3:32b\",\"KUBEMOOT_MODEL_ENDPOINT\":\"" + ENDPOINT_32 + "\"}");
-        assertEquals("qwen3:32b", ModelBinding.model(props.model().model()));
+        assertEquals("qwen3:32b", ModelBinding.modelName(props.model().model()));
 
         Files.delete(file);
-        assertEquals("qwen3:32b", ModelBinding.model(props.model().model()), "a swapped ConfigMap is briefly absent: keep the last");
+        assertEquals("qwen3:32b", ModelBinding.modelName(props.model().model()), "a swapped ConfigMap is briefly absent: keep the last");
     }
 
     // A bad file is judged once for its identity (modified time and size): the last good binding keeps
@@ -135,17 +135,17 @@ class ModelBindingTest {
     void aMalformedFileIsJudgedOncePerIdentityAndTheLastGoodBindingKeepsServing() throws IOException {
         var props = properties();
         publish("{\"KUBEMOOT_MODEL_MODEL\":\"qwen3:14b\",\"KUBEMOOT_MODEL_ENDPOINT\":\"" + ENDPOINT_14 + "\"}");
-        assertEquals(ENDPOINT_14, ModelBinding.endpoint(props));
+        assertEquals(ENDPOINT_14, ModelBinding.staticEndpoint(props));
         int before = ModelBinding.reads;
 
         publish("{not json");
         for (int i = 0; i < 5; i++) {
-            assertEquals("qwen3:14b", ModelBinding.model(props.model().model()));
+            assertEquals("qwen3:14b", ModelBinding.modelName(props.model().model()));
         }
         assertEquals(before + 1, ModelBinding.reads, "parsed once for this identity");
 
         publish("{\"KUBEMOOT_MODEL_MODEL\":\"qwen3:32b\",\"KUBEMOOT_MODEL_ENDPOINT\":\"" + ENDPOINT_32 + "\"}");
-        assertEquals("qwen3:32b", ModelBinding.model(props.model().model()), "a good file after a bad one is read");
+        assertEquals("qwen3:32b", ModelBinding.modelName(props.model().model()), "a good file after a bad one is read");
     }
 
     // The model and its endpoint are one unit; a model with no endpoint gives a call nowhere to go.
@@ -179,8 +179,8 @@ class ModelBindingTest {
                 + "\"KUBEMOOT_MODEL_PREFER_FASTER_TRIAGE\":\"60\",\"KUBEMOOT_MODEL_PREFER_FASTER_MULLING\":\"fast\"}");
         var props = properties();
 
-        assertEquals(CONFIGURED_MODEL, ModelBinding.model(props.model().model()));
-        assertEquals(CONFIGURED_ENDPOINT, ModelBinding.endpoint(props));
+        assertEquals(CONFIGURED_MODEL, ModelBinding.modelName(props.model().model()));
+        assertEquals(CONFIGURED_ENDPOINT, ModelBinding.staticEndpoint(props));
         assertEquals(60L, ModelBinding.weightOr(ModelBinding.PREFER_FASTER_TRIAGE, 5L));
         assertEquals(7L, ModelBinding.weightOr(ModelBinding.PREFER_FASTER_MULLING, 7L), "not a number: configured");
         assertEquals(9L, ModelBinding.weightOr("KUBEMOOT_NOT_THERE", 9L));

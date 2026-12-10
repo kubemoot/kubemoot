@@ -50,11 +50,11 @@ public class PlacementBeans {
     void wireSelector(@Observes StartupEvent event, ServerSelector selector, PlacementClients clients,
                       NatsConnectionProvider nats, ObjectMapper mapper) {
         selector.useLifecycle(new NatsModelLifecycle(nats.link(), mapper, null));
-        selector.useStateDocuments(serverDocuments(clients, mapper));
+        selector.useStateDocuments(serverDocuments(clients));
     }
 
     /** The server documents from the placement service, or a refusal that says why there are none. */
-    static ServerSelector.StateDocuments serverDocuments(PlacementClients clients, ObjectMapper mapper) {
+    static ServerSelector.StateDocuments serverDocuments(PlacementClients clients) {
         if (clients.client().isEmpty()) {
             return () -> {
                 throw new java.io.IOException("no placement service is configured, so the call runs on the "

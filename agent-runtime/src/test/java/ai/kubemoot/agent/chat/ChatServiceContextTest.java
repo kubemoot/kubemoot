@@ -88,7 +88,7 @@ class ChatServiceContextTest {
     void theAgentReportsItsPromptAndToolSizesBeforeItsFirstCall() throws Exception {
         offer("execute_code");
         var spec = offer("workspace_query");
-        var service = service();
+        service();
 
         var s = meterOf().snapshot().orElseThrow();
         String rendered = "ASSERT you answer plainly.\nNEVER guess. Tools: execute_code, workspace_query.";

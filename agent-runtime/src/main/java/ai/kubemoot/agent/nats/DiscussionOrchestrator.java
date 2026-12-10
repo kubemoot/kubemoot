@@ -3412,8 +3412,8 @@ public class DiscussionOrchestrator {
             metadata.put("standAsideCount", state.standAsideSignals.size());
             metadata.put("concernCount", state.concernSignals.size());
             metadata.put("failureCount", state.failureSignals.size());
-            AcceleratorLabels.put(metadata, AcceleratorLabels.fromEndpoint(ModelBinding.endpoint(properties)));
-            metadata.put(FIELD_MODEL_NAME, ModelBinding.model(properties.model().model()));
+            AcceleratorLabels.put(metadata, AcceleratorLabels.fromEndpoint(ModelBinding.staticEndpoint(properties)));
+            metadata.put(FIELD_MODEL_NAME, ModelBinding.modelName(properties.model().model()));
 
             // The inner circle scopes review_ready to the selected analysts (the
             // subscriber's isExcludedByInnerCircle gate); without one, every
@@ -6083,10 +6083,6 @@ public class DiscussionOrchestrator {
         final ConcurrentHashMap<String, Long> pendingEvaluations = new ConcurrentHashMap<>();
 
         /**
-         * Marks the thread stopped unless a stop or a close is already under way or the phase no
-         * longer allows one; true when this caller stopped it.
-         */
-        /**
          * The one step that takes the thread out of ADVISORY: true, with the phase moved to {@code next}, only
          * when the thread is still ADVISORY and no stop or close is under way; false leaves it untouched.
          */
@@ -6125,6 +6121,10 @@ public class DiscussionOrchestrator {
             return restored;
         }
 
+        /**
+         * Marks the thread stopped unless a stop or a close is already under way or the phase no
+         * longer allows one; true when this caller stopped it.
+         */
         synchronized boolean markStopped() {
             // A close already under way is the answer: a stop that comes after it changes nothing.
             if (!canStop(phase) || stopped || closeWait.get() != null) {
@@ -6358,8 +6358,8 @@ public class DiscussionOrchestrator {
     void putRanOn(Map<String, Object> metadata, ModelUse ranOn) {
         List<ModelUse> uses = ranOn == null ? List.of() : List.of(ranOn);
         AcceleratorLabels.put(metadata,
-                ModelAttribution.acceleratorLabel(uses, AcceleratorLabels.fromEndpoint(ModelBinding.endpoint(properties))));
-        metadata.put(FIELD_MODEL_NAME, ModelBinding.model(properties.model().model()));
+                ModelAttribution.acceleratorLabel(uses, AcceleratorLabels.fromEndpoint(ModelBinding.staticEndpoint(properties))));
+        metadata.put(FIELD_MODEL_NAME, ModelBinding.modelName(properties.model().model()));
         metadata.putAll(ModelAttribution.of(uses));
     }
 

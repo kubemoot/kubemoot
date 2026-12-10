@@ -22,6 +22,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Pattern;
 
@@ -152,17 +153,16 @@ public class CallerCredentialCaller {
             return new NoAccess();
         }
         if (outcome instanceof Replied replied) {
-            Set<String> names = toolNames(replied.message());
-            return names == null ? new ListFailed() : new Listed(names);
+            return toolNames(replied.message()).<Listing>map(Listed::new).orElseGet(ListFailed::new);
         }
         return new ListFailed();
     }
 
-    /** The tool names in a {@code tools/list} reply; null when the reply is an error or holds no list. */
-    private static Set<String> toolNames(McpMessage message) {
+    /** The tool names in a {@code tools/list} reply; empty when the reply is an error or holds no list. */
+    private static Optional<Set<String>> toolNames(McpMessage message) {
         if (message.error() != null || !(message.result() instanceof Map<?, ?> result)
             || !(result.get("tools") instanceof List<?> tools)) {
-            return null;
+            return Optional.empty();
         }
         Set<String> names = new LinkedHashSet<>();
         for (Object tool : tools) {
@@ -170,7 +170,7 @@ public class CallerCredentialCaller {
                 names.add(name);
             }
         }
-        return names;
+        return Optional.of(names);
     }
 
     private static List<String> endpoints(String primaryUrl, CallerCredentialConfig config) {

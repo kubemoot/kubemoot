@@ -3,6 +3,7 @@ package ai.kubemoot.agent.modelserver;
 import ai.kubemoot.agent.config.AgentProperties;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.concurrent.atomic.AtomicReference;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -60,7 +61,7 @@ public final class ModelBinding {
     /** The static fallback's engine type and endpoint and the model bound (empty: the configured one), taken from one reading of the binding. */
     public record Choice(String server, String endpoint, Optional<String> model) {}
 
-    private static volatile Loaded loaded = new Loaded("", 0L, -1L, Map.of());
+    private static final AtomicReference<Loaded> loaded = new AtomicReference<>(new Loaded("", 0L, -1L, Map.of()));
     /** How many times a changed file was parsed (tests: a bad file is judged once, not at every call). */
     static volatile int reads;
 
@@ -70,7 +71,7 @@ public final class ModelBinding {
     /** The binding as published now; empty when there is none or it cannot be read. */
     public static Map<String, String> values() {
         File file = new File(System.getProperty(FILE_PROPERTY, DEFAULT_FILE));
-        Loaded seen = loaded;
+        Loaded seen = loaded.get();
         if (!file.isFile()) {
             return seen.path().equals(file.getPath()) ? seen.values() : Map.of();
         }
@@ -96,7 +97,7 @@ public final class ModelBinding {
     }
 
     private static synchronized Map<String, String> load(File file, long modified, long size) {
-        Loaded current = loaded;
+        Loaded current = loaded.get();
         if (current.is(file, modified, size)) {
             return current.values();
         }
@@ -107,15 +108,15 @@ public final class ModelBinding {
             String problem = invalid(read);
             if (problem != null) {
                 // Remember this file as seen, so it is judged and reported once, not at every call.
-                loaded = new Loaded(file.getPath(), modified, size, good);
+                loaded.set(new Loaded(file.getPath(), modified, size, good));
                 log.warn("Model binding at {} is invalid ({}); keeping the last one", file, problem);
                 return good;
             }
-            loaded = new Loaded(file.getPath(), modified, size, read);
+            loaded.set(new Loaded(file.getPath(), modified, size, read));
             log.info("Model binding read from {}: model={} endpoint={}", file, read.get(MODEL), read.get(ENDPOINT));
             return read;
         } catch (IOException e) {
-            loaded = new Loaded(file.getPath(), modified, size, good);
+            loaded.set(new Loaded(file.getPath(), modified, size, good));
             log.warn("Model binding at {} is unreadable ({}); keeping the last one", file, e.getMessage());
             return good;
         }
@@ -149,7 +150,7 @@ public final class ModelBinding {
 
     /** Forgets what was read, so the next call reads the file afresh (tests). */
     static synchronized void reset() {
-        loaded = new Loaded("", 0L, -1L, Map.of());
+        loaded.set(new Loaded("", 0L, -1L, Map.of()));
     }
 
     private static Optional<String> value(String name) {
@@ -157,17 +158,17 @@ public final class ModelBinding {
     }
 
     /** The bound model, {@code configured} when none is published. */
-    public static String model(String configured) {
+    public static String modelName(String configured) {
         return value(MODEL).orElse(configured);
     }
 
     /** The static endpoint: the base URL of an OpenAI-compatible API on the bound server. */
-    public static String endpoint(AgentProperties properties) {
+    public static String staticEndpoint(AgentProperties properties) {
         return value(ENDPOINT).orElseGet(() -> properties.model().endpoint());
     }
 
     /** The engine type of the static endpoint. */
-    public static String server(AgentProperties properties) {
+    public static String engineType(AgentProperties properties) {
         return value(SERVER).orElseGet(() -> properties.model().server());
     }
 

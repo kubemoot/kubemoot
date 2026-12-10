@@ -115,7 +115,7 @@ public class ServerSelector {
     private volatile String lastReadError;
 
     /** Where the state documents come from; null reads the NATS bucket. */
-    private volatile StateDocuments documentSource;
+    private final AtomicReference<StateDocuments> documentSource = new AtomicReference<>();
 
     /**
      * Why the last {@link #readState} returned nothing, when it was a read error
@@ -1417,7 +1417,7 @@ public class ServerSelector {
      * the bucket.
      */
     public void useStateDocuments(StateDocuments source) {
-        this.documentSource = source;
+        this.documentSource.set(source);
         cache.set(null);
     }
 
@@ -1425,7 +1425,7 @@ public class ServerSelector {
     @FunctionalInterface
     public interface StateDocuments {
         /** The documents, as the operator publishes them; throws when they cannot be had. */
-        List<JsonNode> read() throws Exception;
+        List<JsonNode> read() throws java.io.IOException;
     }
 
     /** The server states in {@code documents}: unreadable and stale ones are left out. */
@@ -1443,7 +1443,8 @@ public class ServerSelector {
             return cached;
         }
         try {
-            List<JsonNode> documents = documentSource == null ? readBucketDocuments() : documentSource.read();
+            StateDocuments override = documentSource.get();
+            List<JsonNode> documents = override == null ? readBucketDocuments() : override.read();
             List<JsonNode> fresh = new ArrayList<>();
             List<ServerState> states = new ArrayList<>();
             for (JsonNode doc : documents) {

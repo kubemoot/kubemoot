@@ -138,7 +138,7 @@ final class ReviewConvening {
                          Optional<String> order, Optional<String> when) {
         return new Policy(parse(Convene.class, convene, Convene.ALL, "convene"),
                 parse(Fallback.class, fallback, Fallback.PRIMARY, "fallback"),
-                parse(Generalists.class, generalists, Generalists.ALWAYS, "generalists"),
+                parse(Generalists.class, generalists, Generalists.ALWAYS, BASIS_GENERALISTS),
                 parse(Order.class, order, Order.TOGETHER, "order"),
                 parse(When.class, when, When.ALWAYS, "when"));
     }
