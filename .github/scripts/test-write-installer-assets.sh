@@ -23,7 +23,7 @@ check "writes the assets" 0 "$status"
 tarball="${root}/files/installer/installer-manifests.tar.gz"
 listing="$(tar -tzf "$tarball" | sort | tr '\n' ' ')"
 check "the tarball holds the manifests at the paths kmctl reads" \
-  "crew/agents.yaml crew/crew.yaml crew/moot.yaml crew/promptmodules.yaml nats-values.yaml ollama.yaml operator-values.yaml " "$listing"
+  "crew/agents.yaml crew/crew.yaml crew/moot.yaml crew/promptmodules.yaml models.yaml nats-values.yaml ollama.yaml operator-values.yaml " "$listing"
 check "the tarball holds no shell script" 0 "$(tar -tzf "$tarball" | grep -c '\.sh$' || true)"
 status=0
 (cd "${root}/files/installer" && sha256sum -c checksums.txt >/dev/null 2>&1) || status=$?

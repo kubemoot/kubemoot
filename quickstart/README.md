@@ -95,6 +95,16 @@ accelerators you may find Kubemoot schedules them better, and you can turn swapp
 one of them by removing `swappable: false`. See
 [Taking charge as an owner](../docs/concepts/models-and-scheduling.md#taking-charge-as-an-owner).
 
+## The files `kmctl install` downloads
+
+| File | What it is |
+|---|---|
+| `nats-values.yaml`, `operator-values.yaml`, `ollama.yaml` | the values and manifests of the install |
+| `models.yaml` | the models `kmctl install` suggests by accelerator memory; `tested` marks a model measured with Kubemoot's fitness suite on this release |
+| `crew/` | the starter crew |
+
+They ship with each release as `installer-manifests.tar.gz` beside a signed `checksums.txt`.
+
 ## Then
 
 ```bash
