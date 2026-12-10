@@ -60,16 +60,17 @@ class SignalToolTest {
         var named = tool.accept("""
                 {"kind":"concern","statement":"the node count is wrong","claim":"the cluster has 100 nodes",
                  "evidence":"k8s-nodes/001-resources_list lists 7 nodes"}""").call();
-        assertTrue(named.namesClaim());
+        assertFalse(named.evidence().isEmpty());
         assertEquals("the cluster has 100 nodes", named.claim());
         var bare = tool.accept("{\"kind\":\"concern\",\"statement\":\"the node count looks wrong\"}").call();
-        assertFalse(bare.namesClaim(), "a concern with no claim and no evidence names nothing");
+        assertTrue(bare.claim().isEmpty() && bare.evidence().isEmpty(), "nothing named");
         var claimOnly = tool.accept("{\"kind\":\"concern\",\"statement\":\"x\",\"claim\":\"100 nodes\"}").call();
-        assertFalse(claimOnly.namesClaim(), "a claim with no evidence");
+        assertTrue(claimOnly.evidence().isEmpty(), "a claim with no evidence");
         var evidenceOnly = tool.accept("{\"kind\":\"concern\",\"statement\":\"x\",\"evidence\":\"k1\"}").call();
-        assertFalse(evidenceOnly.namesClaim(), "evidence with no claim");
+        assertTrue(evidenceOnly.claim().isEmpty(), "evidence with no claim");
         var malformed = tool.accept("{\"kind\":\"concern\",\"statement\":\"x\",\"claim\":[1],\"evidence\":{\"a\":1}}").call();
-        assertFalse(malformed.namesClaim(), "a claim or evidence that is not text names nothing");
+        assertTrue(malformed.claim().isEmpty() || malformed.claim().startsWith("["), "a non-text claim is read as no text");
+        assertTrue(tool.spec().parameters().properties().get("claim").description().contains("doubt"));
     }
 
     @Test

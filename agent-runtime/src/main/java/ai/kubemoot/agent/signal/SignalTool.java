@@ -168,14 +168,14 @@ public final class SignalTool {
         }
         var parameters = JsonObjectSchema.builder()
                 .addEnumProperty(KIND, kinds, "The kind of verdict, one of the kinds above.")
-                .addStringProperty(STATEMENT, "The claim, concern or question, in a sentence or two.")
+                .addStringProperty(STATEMENT, "The claim, doubt or question, in a sentence or two.")
                 .addStringProperty(REASON, "Why, from your results.")
                 .addStringProperty(EVIDENCE, "A stored-result key, or a short quote from a result. For a concern "
-                        + "about another agent's finding: what in the results contradicts its claim.")
-                .addStringProperty(CLAIM, "Only for a concern about another agent's finding: the one claim of "
-                        + "that finding you doubt, quoted or in a sentence. A concern that names a claim and the "
-                        + "evidence that contradicts it asks the agent concerned to answer; any other concern is "
-                        + "recorded as your note and wakes nobody.");
+                        + "(a doubt about a claim in another agent's finding): what contradicts that claim.")
+                .addStringProperty(CLAIM, "Only for a concern: the claim you doubt, quoted from the finding or in a "
+                        + "sentence. A concern that names the claim you doubt and the evidence that contradicts it "
+                        + "asks the agent concerned to answer; any other concern is recorded as your note and "
+                        + "wakes nobody.");
         List<String> touching = new ArrayList<>();
         for (DeclaredSignal s : signals.all()) {
             if (s.effect().namesDomains()) {

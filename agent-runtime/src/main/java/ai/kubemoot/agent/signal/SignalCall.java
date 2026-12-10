@@ -9,7 +9,7 @@ import java.util.List;
  * quote, or empty. {@code domains} are the domains a concern or question touches, in the agent's own
  * words (empty when it names none). {@code claim} is the claim of the finding the call doubts, quoted or
  * put in the agent's words, and {@code evidence} then names what contradicts it: a concern that names both
- * is one another agent is asked to answer ({@link #namesClaim()}). Every text is stripped, never null.
+ * is one another agent is asked to answer. Every text is stripped, never null.
  */
 public record SignalCall(String kind, String to, String statement, String reason, String evidence,
                          List<String> domains, String claim) {
@@ -34,11 +34,6 @@ public record SignalCall(String kind, String to, String statement, String reason
         reason = text(reason);
         evidence = text(evidence);
         claim = text(claim);
-    }
-
-    /** True when the call names a specific claim of a finding and the evidence that contradicts it. */
-    public boolean namesClaim() {
-        return !claim.isEmpty() && !evidence.isEmpty();
     }
 
     /** What the runtime does with this call's kind, from its table. */

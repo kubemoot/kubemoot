@@ -248,7 +248,7 @@ A recheck and a re-convening are extra rounds: each wakes an agent after its tur
 discussion records how many extra rounds it ran and how many of them changed the finding or
 the answer. A round changed it when a rechecked agent's verdict moved to another kind (agree to
 concern, concern to agree, and so on), or when a re-convened agent came back with a concern or
-a block; an agent that agreed again, stood aside, or failed changed nothing, and a failure stays
+a block that differs from its earlier verdict (a declared kind is compared by its own name); an agent that agreed again, stood aside, or failed changed nothing, and a failure stays
 a failure. The two counts are on the coordinator's `thread_close` message
 (`metadata.extraRounds`, `metadata.extraRoundsChanged`, shown by the dashboard as "Extra
 rounds"), on its `thread_closed` event, and each answer that changed the finding carries

@@ -265,4 +265,19 @@ class RecheckStateTest {
         assertEquals(1, copy.extraRounds());
         assertEquals(1, copy.extraRoundsChanged());
     }
+
+    @Test
+    void aCopyTakenAfterMarkChangedAndBeforeTheAnswerKeepsTheCountOnce() {
+        var q = ask(ADVISOR, NODES, 1).question();
+        round.markChanged(q.id());
+        var copy = new RecheckState();
+
+        copy.copyFrom(round);
+        assertEquals(1, copy.extraRoundsChanged(), "the mark survives the copy");
+        copy.answer(q.id(), NODES, "concern", "7 nodes");
+        copy.markChanged(q.id());
+
+        assertEquals(1, copy.extraRoundsChanged(), "answering and marking again does not count twice");
+        assertEquals(1, copy.extraRounds());
+    }
 }
