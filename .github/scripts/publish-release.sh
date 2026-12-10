@@ -45,8 +45,19 @@
 # same digest is skipped, a different digest stops the run, and the run refuses to
 # start when the chart's final tag already exists.
 #
+# Candidate mode (PUBLISH_CANDIDATE=true) publishes the candidate itself, for testing, and
+# not a release: every image is copied by digest to ${RELEASE_REGISTRY}/<name>:X.Y.Z-rc.N
+# (its own candidate version), the chart is packaged at the candidate's version X.Y.Z-rc.N
+# pinning the candidate images it ran and pushed to the release registry only (Harbor keeps
+# the candidate it holds), and everything is signed as for a final. No final tag is created,
+# the kubemoot-vllm chart waits for its own release, and the GitHub Release is a prerelease
+# on the candidate's existing operator-chart-vX.Y.Z-rc.N tag. A candidate whose final
+# operator-chart-vX.Y.Z tag exists, or whose chart is already in the release registry, is
+# refused. A later final release of the same version still copies its images by digest.
+#
 # Env:
 #   RC_TAG            "latest" (default) or a release-candidate tag on main
+#   PUBLISH_CANDIDATE "true" publishes the candidate as itself (above); default "false"
 #   DRY_RUN           "true" (default) plans, reads registries, packages the charts, and
 #                     writes the notes; it pushes nothing, signs nothing, and creates no
 #                     tag, but checks that cosign and the signing identity are in place
@@ -74,6 +85,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/chart-components.sh"
 
 RC_TAG="${RC_TAG:-latest}"
 DRY_RUN="${DRY_RUN:-true}"
+PUBLISH_CANDIDATE="${PUBLISH_CANDIDATE:-false}"
 STANDALONE_IMAGES="${STANDALONE_IMAGES:-code-sandbox workspace-access scheduling-mcp test-runner}"
 OUT_DIR="$(mkdir -p "${OUT_DIR:-release-files}" && cd "${OUT_DIR:-release-files}" && pwd)"
 : "${REGISTRY:?REGISTRY required}"
@@ -97,6 +109,16 @@ cleanup() {
   [ -z "$CANDIDATE" ] || rm -rf "$(dirname "$CANDIDATE")"
 }
 trap cleanup EXIT
+
+is_candidate_mode() {
+  [ "$PUBLISH_CANDIDATE" = true ]
+}
+
+# target_version VERSION: the version this run publishes VERSION (a candidate's) as: the
+# final X.Y.Z, or in candidate mode the candidate's own X.Y.Z-rc.N.
+target_version() {
+  if is_candidate_mode; then printf '%s\n' "$1"; else rl_final_of "$1"; fi
+}
 
 planned() {
   local n
@@ -163,7 +185,7 @@ collect_standalone() {
 # release registry and in Harbor.
 publish_image() {
   local name="$1" rc="$2" final digest published harbor earlier=""
-  final=$(rl_final_of "$rc")
+  final=$(target_version "$rc")
   digest=$(crane digest --insecure "${REGISTRY}/kubemoot/${name}:${rc}") \
     || die "${REGISTRY}/kubemoot/${name}:${rc} not found in Harbor"
   published=$(crane digest "${RELEASE_REGISTRY}/${name}:${final}" 2>/dev/null || true)
@@ -179,17 +201,18 @@ publish_image() {
     if [ -z "$published" ]; then
       bash "${here}/publish-release-image.sh" "${REGISTRY}/kubemoot/${name}@${digest}" "$final"
     fi
-    crane tag --insecure "${REGISTRY}/kubemoot/${name}@${digest}" "$final"
+    is_candidate_mode || crane tag --insecure "${REGISTRY}/kubemoot/${name}@${digest}" "$final"
   fi
   # An image an earlier release published (its final tag exists) is signed if it is not
-  # yet, and attested only then.
-  rl_tag_exists "$(component_tag_prefix "$name")${final}" && earlier=earlier
+  # yet, and attested only then. A candidate's own tag exists by definition: not an earlier release.
+  if ! is_candidate_mode && rl_tag_exists "$(component_tag_prefix "$name")${final}"; then earlier=earlier; fi
   rl_sign_artifact "${RELEASE_REGISTRY}/${name}" "$digest" $earlier
 }
 
 # tag_final PREFIX RC: tag the candidate's commit with the final version.
 tag_final() {
   local prefix="$1" rc="$2" rc_tag final_tag
+  is_candidate_mode && return 0
   rc_tag="${prefix}${rc}"
   final_tag="${prefix}$(rl_final_of "$rc")"
   rl_tag_exists "$final_tag" && return 0
@@ -208,22 +231,25 @@ finalize_pins() {
 }
 
 # package_operator_chart WORKTREE CANDIDATE VERSION: the chart at the candidate's commit,
-# stamped with the final VERSION and the finals of the images CANDIDATE was packaged with.
+# stamped with VERSION and the finals of the images CANDIDATE was packaged with (in
+# candidate mode VERSION is the candidate's and the images stay the candidates it ran).
 package_operator_chart() {
   local wt="$1" cand="$2" version="$3" values="$1/${CHART_DIR}/values.yaml" dash="$1/${DASH_DIR}"
   rl_stamp_images_like "$values" "${cand}/values.yaml" >/dev/null
   rl_stamp_images_like "${dash}/values.yaml" "${cand}/charts/kubemoot-dashboard/values.yaml" >/dev/null
-  finalize_pins "$values"
-  if grep -nE -- '-rc\.[0-9]+' "$values" "${dash}/values.yaml"; then
-    die "the chart still pins a release candidate the release does not cover"
+  if ! is_candidate_mode; then
+    finalize_pins "$values"
+    if grep -nE -- '-rc\.[0-9]+' "$values" "${dash}/values.yaml"; then
+      die "the chart still pins a release candidate the release does not cover"
+    fi
   fi
-  rl_stamp_chart "$dash" "$(rl_final_of "$(chart_app_version "${cand}/charts/kubemoot-dashboard")")"
-  rl_stamp_chart "${wt}/${CHART_DIR}" "$version" "$(rl_final_of "$(chart_app_version "$cand")")"
+  rl_stamp_chart "$dash" "$(target_version "$(chart_app_version "${cand}/charts/kubemoot-dashboard")")"
+  rl_stamp_chart "${wt}/${CHART_DIR}" "$version" "$(target_version "$(chart_app_version "$cand")")"
   helm package --dependency-update "${wt}/${CHART_DIR}" --destination "${OUT_DIR}"
 }
 
-# push_charts: each packaged chart to Harbor and the release registry, then signed by
-# the digest the release registry holds.
+# push_charts: each packaged chart to Harbor (not in candidate mode) and the release
+# registry, then signed by the digest the release registry holds.
 push_charts() {
   local tgz repo digest
   for tgz in "${OUT_DIR}"/*.tgz; do
@@ -233,7 +259,8 @@ push_charts() {
       rl_sign_artifact "$repo" "<digest after the push>"
       continue
     fi
-    helm push --insecure-skip-tls-verify "$tgz" "oci://${REGISTRY}/kubemoot/charts"
+    # Harbor keeps the candidate the homelab runs: the chart packaged for GHCR is not pushed over it.
+    is_candidate_mode || helm push --insecure-skip-tls-verify "$tgz" "oci://${REGISTRY}/kubemoot/charts"
     bash "${here}/publish-release-chart.sh" "$tgz"
     # publish-release-chart.sh retries the push, so the digest is read from the registry.
     digest=$(crane digest "${repo}:$(helm show chart "$tgz" | sed -n 's/^version: //p')") \
@@ -246,6 +273,7 @@ push_charts() {
 # latest candidate reachable from POINT whose final version has no tag yet.
 plan_vllm_chart() {
   local rc final
+  is_candidate_mode && return 0
   rc=$(rl_latest_rc "$VLLM_PREFIX" "$1")
   [ -n "$rc" ] || return 0
   final=$(rl_final_of "${rc#"$VLLM_PREFIX"}")
@@ -303,7 +331,7 @@ write_notes() {
     echo "| Component | Image |"
     echo "|---|---|"
     for i in "${!PLAN_NAMES[@]}"; do
-      echo "| ${PLAN_NAMES[$i]} | \`${RELEASE_REGISTRY}/${PLAN_NAMES[$i]}:$(rl_final_of "${PLAN_RCS[$i]}")\` |"
+      echo "| ${PLAN_NAMES[$i]} | \`${RELEASE_REGISTRY}/${PLAN_NAMES[$i]}:$(target_version "${PLAN_RCS[$i]}")\` |"
     done
     echo
     rl_notes_document "$prev" "$src" "${CHART_PREFIX}${chart_final}"
@@ -340,16 +368,75 @@ write_dashboard_assets() {
   done
 }
 
+# refuse_published_candidate VERSION: in candidate mode, a candidate whose chart the release
+# registry already holds is refused (a candidate is published once; its images and chart are
+# immutable there).
+refuse_published_candidate() {
+  local digest
+  is_candidate_mode || return 0
+  digest=$(crane digest "${RELEASE_REGISTRY}/charts/kubemoot-operator:$1" 2>/dev/null || true)
+  [ -z "$digest" ] || die "candidate ${1} is already published (${RELEASE_REGISTRY}/charts/kubemoot-operator:${1} is ${digest})"
+}
+
+# write_candidate_notes SRC CHART_RC VERSION PREV: the notes of a candidate's GitHub
+# Release, one paragraph: what it is, and the commit list when there is one to link.
+write_candidate_notes() {
+  local rc="$2" version="$3" prev="$4" base link
+  base="${GITHUB_SERVER_URL:-https://github.com}/${GITHUB_REPOSITORY:-}"
+  if [ -z "${GITHUB_REPOSITORY:-}" ]; then link=""
+  elif [ -n "$prev" ]; then link=" Commits: ${base}/compare/${prev}...${rc}"
+  else link=" Commits: ${base}/commits/${rc}"
+  fi
+  printf 'Release candidate %s of Kubemoot %s, published for testing. It is not a release.%s\n' \
+    "$version" "$(rl_final_of "$version")" "$link" > "${OUT_DIR}/notes.md"
+}
+
+# plan_tags_and_notes SRC CHART_RC TARGET PREV: the final tags (none for a candidate) and
+# the notes of the GitHub Releases this run writes.
+plan_tags_and_notes() {
+  local src="$1" chart_rc="$2" target="$3" prev="$4"
+  if is_candidate_mode; then
+    write_candidate_notes "$src" "$chart_rc" "$target" "$prev"
+    return 0
+  fi
+  rl_make_tag "${CHART_PREFIX}${target}" "$chart_rc"
+  write_notes "$src" "$target" "$prev"
+  [ -n "$VLLM_RC" ] || return 0
+  rl_make_tag "${VLLM_PREFIX}${VLLM_FINAL}" "$VLLM_RC"
+  write_vllm_notes
+}
+
+# add_releases CHART_RC TARGET: the GitHub Releases to write and the provenance each one
+# carries. A candidate's is a prerelease on the candidate's own tag.
+add_releases() {
+  local chart_rc="$1" target="$2" tag="${CHART_PREFIX}${2}"
+  if is_candidate_mode; then
+    rl_add_release "${OUT_DIR}" "$chart_rc" "Kubemoot ${target} (release candidate)" notes.md
+    write_provenance_map "$chart_rc" "kubemoot_${target}.intoto.jsonl"
+    return 0
+  fi
+  rl_add_release "${OUT_DIR}" "$tag" "Kubemoot ${target}" notes.md
+  if [ -n "$VLLM_RC" ]; then
+    rl_add_release "${OUT_DIR}" "${VLLM_PREFIX}${VLLM_FINAL}" "kubemoot-vllm chart ${VLLM_FINAL}" notes-vllm.md
+    write_provenance_map "$tag" "kubemoot_${target}.intoto.jsonl" \
+      "${VLLM_PREFIX}${VLLM_FINAL}" "kubemoot-vllm_${VLLM_FINAL}.intoto.jsonl"
+  else
+    write_provenance_map "$tag" "kubemoot_${target}.intoto.jsonl"
+  fi
+}
+
 main() {
-  local point chart_rc chart_final src prev i
+  local point chart_rc chart_final target src prev i
   point=$(rl_resolve_point "$RC_TAG")
   chart_rc=$(rl_latest_rc "$CHART_PREFIX" "$point")
   [ -n "$chart_rc" ] || die "no ${CHART_PREFIX}*-rc.* tag at or before ${RC_TAG}"
   chart_final=$(rl_final_of "${chart_rc#"$CHART_PREFIX"}")
   rl_tag_exists "${CHART_PREFIX}${chart_final}" && die "${CHART_PREFIX}${chart_final} is already released"
+  target=$(target_version "${chart_rc#"$CHART_PREFIX"}")
+  refuse_published_candidate "$target"
   src=$(git rev-list -n 1 "$chart_rc")
   prev=$(previous_release "$src")
-  echo "Publishing ${chart_rc} (commit ${src}) to operator chart ${chart_final}; dry run: ${DRY_RUN}"
+  echo "Publishing ${chart_rc} (commit ${src}) to operator chart ${target}; candidate: ${PUBLISH_CANDIDATE}; dry run: ${DRY_RUN}"
   rl_sign_preflight "${OUT_DIR}"
 
   candidate_chart "${chart_rc#"$CHART_PREFIX"}"
@@ -359,8 +446,8 @@ main() {
   # Package and check the chart before the first push.
   : > "${OUT_DIR}/releases.tsv"
   rl_checkout_at "$src"
-  package_operator_chart "$RL_CHECKOUT" "$CANDIDATE" "$chart_final"
-  write_dashboard_assets "${CHART_PREFIX}${chart_final}"
+  package_operator_chart "$RL_CHECKOUT" "$CANDIDATE" "$target"
+  write_dashboard_assets "${CHART_PREFIX}${target}"
   plan_vllm_chart "$point"
   package_vllm_chart
 
@@ -370,22 +457,10 @@ main() {
   done
   push_charts
 
-  rl_make_tag "${CHART_PREFIX}${chart_final}" "$chart_rc"
-  write_notes "$src" "$chart_final" "$prev"
-  if [ -n "$VLLM_RC" ]; then
-    rl_make_tag "${VLLM_PREFIX}${VLLM_FINAL}" "$VLLM_RC"
-    write_vllm_notes
-  fi
+  plan_tags_and_notes "$src" "$chart_rc" "$target" "$prev"
   rl_push_new_tags
-  rl_add_release "${OUT_DIR}" "${CHART_PREFIX}${chart_final}" "Kubemoot ${chart_final}" notes.md
-  if [ -n "$VLLM_RC" ]; then
-    rl_add_release "${OUT_DIR}" "${VLLM_PREFIX}${VLLM_FINAL}" "kubemoot-vllm chart ${VLLM_FINAL}" notes-vllm.md
-    write_provenance_map "${CHART_PREFIX}${chart_final}" "kubemoot_${chart_final}.intoto.jsonl" \
-      "${VLLM_PREFIX}${VLLM_FINAL}" "kubemoot-vllm_${VLLM_FINAL}.intoto.jsonl"
-  else
-    write_provenance_map "${CHART_PREFIX}${chart_final}" "kubemoot_${chart_final}.intoto.jsonl"
-  fi
-  output chart_version "$chart_final"
+  add_releases "$chart_rc" "$target"
+  output chart_version "$target"
   output subjects "$(rl_sign_subjects_json)"
 }
 
