@@ -223,6 +223,8 @@ the same arguments as one of its earlier calls in the thread returns that call's
 and the tool is not run again; the call is stored again as a copy under the next call number. A
 call with other arguments runs the tool. A stored result that is missing (the bucket's TTL ran
 out), was cut at the size cap, or is a tool error is a miss, and the tool runs.
+A recheck therefore re-reads the stored data, not the live system: a concern that doubts the data is stale
+should ask for a call with new arguments or a fresh call, which runs the tool.
 
 **A write that fails** is not hidden. The call gets a line
 `[NOT STORED tool=<tool> args=... error=... - the result could not be written to the workspace and is not available]`

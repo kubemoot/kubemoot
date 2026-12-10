@@ -250,7 +250,7 @@ A `question` from agent A to agent X, in EVALUATING or REVIEW, is relayed rather
 | `question_answered` | coordinator | A (`innerCircle: [A]`) | `questionId`, `askedBy`, `answeredBy`; content is X's revised finding, quoted the same way |
 | A's verdict | A | nobody | A's verdict after checking again |
 
-X re-runs its assessment, without triage. It is given the results its earlier calls stored in the thread's workspace to re-read: a call to the same tool with the same arguments returns the stored result and does not run the tool again (see [Discussion artifact store](../workspace/)). A call with new arguments runs, since the concern may need new evidence; a stored result that is missing, expired, cut at the size cap or a tool error is a miss, and the tool runs. Its verdict replaces its earlier one in
+X re-runs its assessment, without triage. It is given the results its earlier calls stored in the thread's workspace to re-read: a call to the same tool with the same arguments returns the stored result and does not run the tool again (see [Discussion artifact store](../workspace/)). A call with new arguments runs, since the concern may need new evidence; a stored result that is missing, expired, cut at the size cap or a tool error is a miss, and the tool runs. A recheck re-reads the stored data, so a concern that doubts its freshness should ask for new arguments or a fresh call. Its verdict replaces its earlier one in
 what the coordinator weighs, and the synthesis is told its earlier finding was replaced; the bus
 keeps both messages, so the transcript shows the exchange. The coordinator log records
 `question_asked` and `question_answered` events. A question the coordinator does not relay (no

@@ -190,6 +190,22 @@ class NatsCallArtifactStoreBucketsTest {
     }
 
     @Test
+    void anotherAgentsOrAnotherThreadsStoredResultIsNeverServed() throws Exception {
+        String otherAgent = DiscussionArtifacts.threadPrefix(SCOPE, "t1") + "k8s-other/001-pods_list";
+        String otherThread = DiscussionArtifacts.threadPrefix(SCOPE, "t2") + "k8s/001-pods_list";
+        var a = withHeaders(otherAgent, Map.of());
+        var t = withHeaders(otherThread, Map.of());
+        var workspace = workspaceWith(Map.of(otherAgent, "secret-a", otherAgent + ".call", "{}",
+                otherThread, "secret-t", otherThread + ".call", "{}"),
+                working(otherAgent, "pods_list"), a, working(otherThread, "pods_list"), t);
+        when(workspace.getInfo(otherAgent)).thenReturn(a);
+        when(workspace.getInfo(otherThread)).thenReturn(t);
+
+        assertTrue(store.storedResult("t1", "k8s", "pods_list", "{}").isEmpty(),
+                "the same tool and arguments under another agent or thread are not this agent's results");
+    }
+
+    @Test
     void anExpiredOrUnreadableBucketIsAMissNotAnError() throws Exception {
         when(conn.objectStore(WS)).thenThrow(new java.io.IOException("stream not found"));
 

@@ -14,6 +14,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -145,6 +146,23 @@ class SignalToolSubscriberTest {
         assertEquals("question", msg.path("messageType").asText());
         assertEquals("k8s-config", msg.path("metadata").path("signalTo").asText());
         assertNull(SignalScope.current(), "the tool is unbound after the turn");
+    }
+
+    @Test
+    void theToolLoopRunsOnTheThreadThatBoundTheRecheckScope() throws Exception {
+        var conn = mock(Connection.class);
+        var chat = mock(ChatService.class);
+        var seen = new java.util.concurrent.atomic.AtomicBoolean();
+        when(chat.directChat(any(), anyBoolean(), any())).thenAnswer(inv -> {
+            seen.set(ai.kubemoot.agent.chat.RecheckScope.active());
+            return result("7 nodes");
+        });
+        var sub = subscriber(conn, chat, SignalTestKinds.CONSENT_3);
+
+        sub.recheckAndRespond(SUBJECT, asked("t1", "t1/0/q1"));
+
+        assertTrue(seen.get(), "the model call of a recheck turn runs inside the recheck scope");
+        assertFalse(ai.kubemoot.agent.chat.RecheckScope.active(), "and the scope ends with the turn");
     }
 
     @Test

@@ -70,6 +70,19 @@ final class SignalVerdicts {
     private SignalVerdicts() {
     }
 
+    /**
+     * The one rule for a concern that may wake another agent: it names a claim of the finding it doubts and the
+     * evidence that contradicts it. Read from the structured fields, never from the concern's text.
+     */
+    static boolean namesClaim(String claim, String evidence) {
+        return claim != null && !claim.isBlank() && evidence != null && !evidence.isBlank();
+    }
+
+    /** {@link #namesClaim(String, String)} for the metadata of a published signal (signalClaim and signalEvidence). */
+    static boolean namesClaim(com.fasterxml.jackson.databind.JsonNode meta) {
+        return meta != null && namesClaim(meta.path(FIELD_CLAIM).asText(""), meta.path(FIELD_EVIDENCE).asText(""));
+    }
+
     /** The message for {@code call} with {@code finding}; {@code terminal} is the archetype's flag for its kind. */
     static Verdict of(SignalCall call, Finding finding, boolean terminal) {
         return of(call, finding, terminal, false);
@@ -79,10 +92,10 @@ final class SignalVerdicts {
      * As {@link #of(SignalCall, Finding, boolean)}; {@code startsRecheck} is the archetype's flag for
      * the kind: a concern that names an agent is then published as the question that asks that agent
      * to recheck. A concern naming no agent, or naming no claim of that agent's finding with the evidence
-     * that contradicts it ({@link SignalCall#namesClaim()}), stays a concern.
+     * that contradicts it ({@link #namesClaim(String, String)}), stays a concern.
      */
     static Verdict of(SignalCall call, Finding finding, boolean terminal, boolean startsRecheck) {
-        if (startsRecheck && call.effect() == SignalEffect.CONCERN && !call.to().isEmpty() && call.namesClaim()) {
+        if (startsRecheck && call.effect() == SignalEffect.CONCERN && !call.to().isEmpty() && namesClaim(call.claim(), call.evidence())) {
             return BY_EFFECT.get(SignalEffect.QUESTION).apply(call, finding);
         }
         var verdict = BY_EFFECT.get(call.effect()).apply(call, finding);

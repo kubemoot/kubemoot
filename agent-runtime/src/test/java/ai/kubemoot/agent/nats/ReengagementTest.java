@@ -117,7 +117,7 @@ class ReengagementTest {
     }
 
     @Test
-    void aRoundChangedTheFindingOnlyWhenTheVerdictMovedOrAnOwnerObjected() {
+    void aRoundChangedTheFindingOnlyWhenTheVerdictMovedOrAnOwnerObjectedDifferently() {
         assertTrue(DiscussionOrchestrator.changedFinding(false, "agree", "concern"), "a recheck that moved agree to concern");
         assertTrue(DiscussionOrchestrator.changedFinding(false, "concern", "agree"), "and concern to agree");
         assertFalse(DiscussionOrchestrator.changedFinding(false, "agree", "agree"), "a recheck that agreed again");
@@ -125,8 +125,29 @@ class ReengagementTest {
         assertFalse(DiscussionOrchestrator.changedFinding(false, "agree", "failure"), "a failure changes nothing");
         assertTrue(DiscussionOrchestrator.changedFinding(true, "", "concern"), "a re-convened agent that objected");
         assertTrue(DiscussionOrchestrator.changedFinding(true, "stand_aside", "block"));
+        assertTrue(DiscussionOrchestrator.changedFinding(true, "concern", "block"), "a different objection");
+        assertFalse(DiscussionOrchestrator.changedFinding(true, "concern", "concern"), "the same concern repeated");
         assertFalse(DiscussionOrchestrator.changedFinding(true, "stand_aside", "agree"));
         assertFalse(DiscussionOrchestrator.changedFinding(true, "stand_aside", "stand_aside"));
         assertFalse(DiscussionOrchestrator.changedFinding(true, "", "failure"), "a failed agent is a failure");
+    }
+
+    @Test
+    void aDeclaredKindThatRepeatsIsComparedByItsOwnNameAndIsNotChanged() throws Exception {
+        var state = new DiscussionOrchestrator.ThreadState("t-declared");
+        state.declaredSignals.put("a", "vote_yes: the count holds");
+        var again = new ObjectMapper().readTree("{\"metadata\":{\"signalKind\":\"vote_yes\"}}");
+        var other = new ObjectMapper().readTree("{\"metadata\":{\"signalKind\":\"vote_no\"}}");
+
+        String earlier = DiscussionOrchestrator.earlierVerdict(state, "a");
+
+        assertEquals("vote_yes", earlier);
+        assertEquals("vote_yes", DiscussionOrchestrator.verdictKind("signal", again));
+        assertFalse(DiscussionOrchestrator.changedFinding(false, earlier, DiscussionOrchestrator.verdictKind("signal", again)),
+                "the same declared kind again changed nothing");
+        assertTrue(DiscussionOrchestrator.changedFinding(false, earlier, DiscussionOrchestrator.verdictKind("signal", other)),
+                "another declared kind did");
+        assertEquals("agree", DiscussionOrchestrator.verdictKind("agree", again), "a built-in signal is its own kind");
+        assertEquals("signal", DiscussionOrchestrator.verdictKind("signal", null), "no message, no kind to read");
     }
 }

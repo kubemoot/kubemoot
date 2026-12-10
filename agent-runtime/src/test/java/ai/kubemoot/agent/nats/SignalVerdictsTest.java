@@ -105,7 +105,9 @@ class SignalVerdictsTest {
                 java.util.List.of(), "the finding says 100 nodes");
         assertEquals("concern", SignalVerdicts.of(noEvidence, FINDING, true, true).signal(), "a claim but no evidence");
         var blank = new SignalCall("concern", "k8s-nodes", "x", "", "  ", java.util.List.of(), "  ");
-        assertFalse(blank.namesClaim(), "blank text names nothing");
+        assertFalse(SignalVerdicts.namesClaim(blank.claim(), blank.evidence()), "blank text names nothing");
+        assertFalse(SignalVerdicts.namesClaim(null, "k1"), "no claim");
+        assertFalse(SignalVerdicts.namesClaim("c", null), "no evidence");
         assertEquals("concern", SignalVerdicts.of(noClaim, FINDING, true, true).signal());
         assertFalse(SignalVerdicts.of(noClaim, FINDING, true, true).metadata().containsKey(SignalVerdicts.FIELD_CLAIM),
                 "no claim, no field");
