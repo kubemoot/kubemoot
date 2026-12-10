@@ -432,8 +432,8 @@ class RecheckThreadTest extends CoordinatorThreadTestBase {
     private void concern(String asker, String to, boolean startsRecheck, SignalVerdicts.Finding finding,
                          boolean withClaim) throws Exception {
         var call = withClaim
-                ? new ai.kubemoot.agent.signal.SignalCall("concern", to, QUESTION, "", "k1: the list has 7 nodes",
-                        List.of(), "the finding says 100 nodes")
+                ? new ai.kubemoot.agent.signal.SignalCall("concern", to, QUESTION, "", "",
+                        List.of(), "the finding says 100 nodes", "k1: the list has 7 nodes")
                 : new ai.kubemoot.agent.signal.SignalCall("concern", to, QUESTION, "", "");
         var verdict = SignalVerdicts.of(call, finding, true, startsRecheck);
         var meta = MAPPER.createObjectNode().put("signal", verdict.signal());

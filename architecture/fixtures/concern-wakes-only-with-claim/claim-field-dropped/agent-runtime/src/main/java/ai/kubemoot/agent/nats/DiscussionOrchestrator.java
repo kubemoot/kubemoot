@@ -7,14 +7,14 @@ class DiscussionOrchestrator {
         boolean raisesDoubt = !answering
                 && (MSG_CONCERN.equals(messageType) || SignalVerdicts.MSG_QUESTION.equals(messageType));
         JsonNode meta = msg == null ? null : msg.path(FIELD_METADATA);
-        if (raisesDoubt && isConcern(messageType, meta) && !namesClaim(meta)) {
+        if (raisesDoubt && isConcern(messageType, meta) && !namesDoubt(meta)) {
             return named;
         }
         return named;
     }
 
-    static boolean namesClaim(JsonNode meta) {
-        return meta != null && !meta.path(SignalVerdicts.FIELD_CLAIM).asText("").isBlank()
-                && !meta.path(SignalVerdicts.FIELD_EVIDENCE).asText("").isBlank();
+    static boolean namesDoubt(JsonNode meta) {
+        return meta != null && !meta.path(SignalVerdicts.FIELD_DOUBTED).asText("").isBlank()
+                && !meta.path(SignalVerdicts.FIELD_CONTRADICTION).asText("").isBlank();
     }
 }

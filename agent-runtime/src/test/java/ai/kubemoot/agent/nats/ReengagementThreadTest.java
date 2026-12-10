@@ -93,7 +93,7 @@ class ReengagementThreadTest extends CoordinatorThreadTestBase {
 
     private void concern(String agent, String content, String domainsJson) throws Exception {
         send(THREAD, agent, "concern", content, "{\"signal\":\"concern\",\"signalKind\":\"concern\","
-                + "\"signalClaim\":\"" + CLAIM + "\",\"signalEvidence\":\"" + EVIDENCE + "\","
+                + "\"signalDoubted\":\"" + CLAIM + "\",\"signalContradiction\":\"" + EVIDENCE + "\","
                 + "\"signalDomains\":" + domainsJson + "}");
     }
 
@@ -257,7 +257,7 @@ class ReengagementThreadTest extends CoordinatorThreadTestBase {
 
         send(THREAD, METRICS, "question", CONCERN, "{\"signal\":\"question\",\"signalKind\":\"concern\","
                 + "\"signalTo\":\"" + PROXMOX + "\",\"signalStatement\":\"" + CONCERN + "\","
-                + "\"signalClaim\":\"" + CLAIM + "\",\"signalEvidence\":\"" + EVIDENCE + "\","
+                + "\"signalDoubted\":\"" + CLAIM + "\",\"signalContradiction\":\"" + EVIDENCE + "\","
                 + "\"signalDomains\":[\"Proxmox\",\"workloads\"]}");
 
         var asked = publishedOfType("question_asked");

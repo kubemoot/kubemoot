@@ -84,8 +84,8 @@ class SignalVerdictsTest {
 
     @Test
     void aConcernThatNamesAnAgentStartsItsRecheckWhenTheKindSaysSo() {
-        var call = new SignalCall("concern", "k8s-nodes", "100 nodes is wrong", "the list has 7", "k1: 7 nodes",
-                java.util.List.of(), "the finding says 100 nodes");
+        var call = new SignalCall("concern", "k8s-nodes", "100 nodes is wrong", "the list has 7", "",
+                java.util.List.of(), "the finding says 100 nodes", "k1: 7 nodes");
         var asked = SignalVerdicts.of(call, FINDING, true, true);
         assertEquals(SignalVerdicts.MSG_QUESTION, asked.signal());
         assertEquals("k8s-nodes", asked.metadata().get(SignalVerdicts.FIELD_TO));
@@ -99,21 +99,22 @@ class SignalVerdictsTest {
 
     @Test
     void aConcernNamesAClaimAndItsEvidenceOrItWakesNobody() {
-        var noClaim = new SignalCall("concern", "k8s-nodes", "100 nodes is wrong", "the list has 7", "k1: 7 nodes");
+        var noClaim = new SignalCall("concern", "k8s-nodes", "100 nodes is wrong", "the list has 7", "",
+                java.util.List.of(), "", "k1: 7 nodes");
         assertEquals("concern", SignalVerdicts.of(noClaim, FINDING, true, true).signal(), "evidence but no claim");
         var noEvidence = new SignalCall("concern", "k8s-nodes", "100 nodes is wrong", "", "",
-                java.util.List.of(), "the finding says 100 nodes");
+                java.util.List.of(), "the finding says 100 nodes", "");
         assertEquals("concern", SignalVerdicts.of(noEvidence, FINDING, true, true).signal(), "a claim but no evidence");
-        var blank = new SignalCall("concern", "k8s-nodes", "x", "", "  ", java.util.List.of(), "  ");
-        assertFalse(SignalVerdicts.namesClaim(blank.claim(), blank.evidence()), "blank text names nothing");
-        assertFalse(SignalVerdicts.namesClaim(null, "k1"), "no claim");
-        assertFalse(SignalVerdicts.namesClaim("c", null), "no evidence");
+        var blank = new SignalCall("concern", "k8s-nodes", "x", "", "", java.util.List.of(), "  ", "  ");
+        assertFalse(SignalVerdicts.namesDoubt(blank.doubted(), blank.contradiction()), "blank text names nothing");
+        assertFalse(SignalVerdicts.namesDoubt(null, "k1"), "no claim");
+        assertFalse(SignalVerdicts.namesDoubt("c", null), "no evidence");
         assertEquals("concern", SignalVerdicts.of(noClaim, FINDING, true, true).signal());
-        assertFalse(SignalVerdicts.of(noClaim, FINDING, true, true).metadata().containsKey(SignalVerdicts.FIELD_CLAIM),
+        assertFalse(SignalVerdicts.of(noClaim, FINDING, true, true).metadata().containsKey(SignalVerdicts.FIELD_DOUBTED),
                 "no claim, no field");
-        var both = new SignalCall("concern", "k8s-nodes", "x", "", "k1", java.util.List.of(), "100 nodes");
+        var both = new SignalCall("concern", "k8s-nodes", "x", "", "", java.util.List.of(), "100 nodes", "k1");
         assertEquals("100 nodes",
-                SignalVerdicts.of(both, FINDING, true, false).metadata().get(SignalVerdicts.FIELD_CLAIM));
+                SignalVerdicts.of(both, FINDING, true, false).metadata().get(SignalVerdicts.FIELD_DOUBTED));
     }
 
     @Test

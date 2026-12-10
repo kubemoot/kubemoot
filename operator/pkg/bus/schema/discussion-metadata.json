@@ -258,9 +258,13 @@
       "type": "string",
       "description": "On a signal-tool verdict: a stored-result key or a short quote the agent gave as evidence."
     },
-    "signalClaim": {
+    "signalDoubted": {
       "type": "string",
-      "description": "On a concern an agent recorded with the signal tool: the one claim of another agent's finding it doubts. With signalEvidence, the evidence that contradicts it, it is what lets the concern ask that agent to answer; a concern without both is the reviewer's note and wakes nobody."
+      "description": "On a concern an agent recorded with the signal tool: the claim in another agent's finding it doubts. With signalContradiction, what contradicts it, it is what lets the concern ask that agent to answer; a concern without both is the reviewer's note and wakes nobody."
+    },
+    "signalContradiction": {
+      "type": "string",
+      "description": "On a concern an agent recorded with the signal tool: what contradicts the claim it doubts (a stored-result key or a short quote)."
     },
     "signalDomains": {
       "type": "array",

@@ -59,7 +59,7 @@ class ReengagementTest {
     private static List<String> named(String type, String metadata, boolean answering) throws Exception {
         // A concern wakes an owner only when it names a claim and the evidence against it; these tests are about the domains.
         String withClaim = metadata.startsWith("{\"metadata\":{")
-                ? metadata.replaceFirst("\\{\"metadata\":\\{", "{\"metadata\":{\"signalClaim\":\"c\",\"signalEvidence\":\"e\",")
+                ? metadata.replaceFirst("\\{\"metadata\":\\{", "{\"metadata\":{\"signalDoubted\":\"c\",\"signalContradiction\":\"e\",")
                 : metadata;
         return DiscussionOrchestrator.namedDomains(type, new ObjectMapper().readTree(withClaim), answering);
     }
@@ -82,16 +82,16 @@ class ReengagementTest {
     void aConcernWithoutAClaimAndItsEvidenceNamesNoDomainsToWake() throws Exception {
         String domains = "\"signalDomains\":[\"proxmox\"]";
         assertEquals(List.of(), namedBare("concern", "{\"metadata\":{" + domains + "}}"), "neither");
-        assertEquals(List.of(), namedBare("concern", "{\"metadata\":{" + domains + ",\"signalClaim\":\"7 nodes\"}}"),
+        assertEquals(List.of(), namedBare("concern", "{\"metadata\":{" + domains + ",\"signalDoubted\":\"7 nodes\"}}"),
                 "a claim with no evidence");
-        assertEquals(List.of(), namedBare("concern", "{\"metadata\":{" + domains + ",\"signalEvidence\":\"k1\"}}"),
+        assertEquals(List.of(), namedBare("concern", "{\"metadata\":{" + domains + ",\"signalContradiction\":\"k1\"}}"),
                 "evidence with no claim");
-        assertEquals(List.of(), namedBare("concern", "{\"metadata\":{" + domains + ",\"signalClaim\":\"  \","
-                + "\"signalEvidence\":\"k1\"}}"), "a blank claim");
+        assertEquals(List.of(), namedBare("concern", "{\"metadata\":{" + domains + ",\"signalDoubted\":\"  \","
+                + "\"signalContradiction\":\"k1\"}}"), "a blank claim");
         assertEquals(List.of(), namedBare("question", "{\"metadata\":{\"signalKind\":\"concern\"," + domains + "}}"),
                 "a concern published as a question is gated the same way");
         assertEquals(List.of("proxmox"), namedBare("concern", "{\"metadata\":{" + domains
-                + ",\"signalClaim\":\"the 5090 is unbound\",\"signalEvidence\":\"k1: bound\"}}"), "both named");
+                + ",\"signalDoubted\":\"the 5090 is unbound\",\"signalContradiction\":\"k1: bound\"}}"), "both named");
         assertEquals(List.of("proxmox"), namedBare("question", "{\"metadata\":{" + domains + "}}"),
                 "a plain question is not a concern and needs no claim");
     }
