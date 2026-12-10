@@ -87,6 +87,14 @@
       "type": "integer",
       "description": "Output tokens of the model calls behind the message."
     },
+    "extraRounds": {
+      "type": "integer",
+      "description": "On thread_close: how many extra rounds the discussion ran, each a recheck or a re-convening that woke an agent."
+    },
+    "extraRoundsChanged": {
+      "type": "integer",
+      "description": "On thread_close: how many of the extra rounds changed the finding or the answer: a recheck whose verdict moved to another kind, or a re-convened agent that came back with a concern or a block."
+    },
     "totalTokens": {
       "description": "On an agent signal, inputTokens plus outputTokens. On thread_close, the coordinator's own token counts per step.",
       "oneOf": [
@@ -249,6 +257,10 @@
     "signalEvidence": {
       "type": "string",
       "description": "On a signal-tool verdict: a stored-result key or a short quote the agent gave as evidence."
+    },
+    "signalClaim": {
+      "type": "string",
+      "description": "On a concern an agent recorded with the signal tool: the one claim of another agent's finding it doubts. With signalEvidence, the evidence that contradicts it, it is what lets the concern ask that agent to answer; a concern without both is the reviewer's note and wakes nobody."
     },
     "signalDomains": {
       "type": "array",
