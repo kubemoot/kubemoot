@@ -26,9 +26,9 @@ declares these, each with a plain meaning the model reads:
 
 - `agree` - this finding stands.
 - `concern` - a finding on the table is wrong or unverified. It names the agent whose claim
-  it doubts, the claim, and the evidence that contradicts it, and that agent is asked to recheck
-  (see [Clarifying questions](#clarifying-questions)); with no agent named, or no claim and
-  evidence, it is a note on the table that wakes nobody.
+  it doubts, the claim doubted, and what contradicts it, and that agent is asked to recheck
+  (see [Clarifying questions](#clarifying-questions)); with no agent named, or no doubted claim and
+  contradiction, it is a note on the table that wakes nobody.
 - `question` - ask the agent that made a finding to recheck it (see
   [Clarifying questions](#clarifying-questions)).
 - `stand_aside` - no relevant contribution; abstain without blocking.
@@ -197,7 +197,7 @@ metrics question. The owner should answer the concern, not stay silent.
 
 1. A `concern` or a `question` may name the domains it touches (`domains` on the signal tool).
    A `concern` re-convenes an owner only when it also names the claim of the finding it
-   doubts (`claim`) and the evidence that contradicts it (`evidence`), both structured fields of
+   doubts (`doubted`) and what contradicts it (`contradiction`), both structured fields of
    the signal; a concern without them is recorded and reaches the synthesis as the reviewer's
    note, and wakes nobody. A `question` needs neither.
    The agent fills it in its own words, from the domain names it sees in the crew's resumes;

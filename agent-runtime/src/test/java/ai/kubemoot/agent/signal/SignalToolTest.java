@@ -55,22 +55,24 @@ class SignalToolTest {
     }
 
     @Test
-    void aConcernNamesItsClaimAndItsEvidenceInStructuredFields() {
-        assertTrue(tool.spec().parameters().properties().containsKey("claim"));
+    void aConcernNamesTheClaimItDoubtsAndWhatContradictsItInStructuredFields() {
+        var props = tool.spec().parameters().properties();
+        assertTrue(props.containsKey("doubted") && props.containsKey("contradiction"));
+        assertTrue(props.get("doubted").description().contains("doubt"));
         var named = tool.accept("""
-                {"kind":"concern","statement":"the node count is wrong","claim":"the cluster has 100 nodes",
-                 "evidence":"k8s-nodes/001-resources_list lists 7 nodes"}""").call();
-        assertFalse(named.evidence().isEmpty());
-        assertEquals("the cluster has 100 nodes", named.claim());
+                {"kind":"concern","statement":"the node count is wrong","doubted":"the cluster has 100 nodes",
+                 "contradiction":"k8s-nodes/001-resources_list lists 7 nodes"}""").call();
+        assertEquals("the cluster has 100 nodes", named.doubted());
+        assertEquals("k8s-nodes/001-resources_list lists 7 nodes", named.contradiction());
         var bare = tool.accept("{\"kind\":\"concern\",\"statement\":\"the node count looks wrong\"}").call();
-        assertTrue(bare.claim().isEmpty() && bare.evidence().isEmpty(), "nothing named");
-        var claimOnly = tool.accept("{\"kind\":\"concern\",\"statement\":\"x\",\"claim\":\"100 nodes\"}").call();
-        assertTrue(claimOnly.evidence().isEmpty(), "a claim with no evidence");
+        assertTrue(bare.doubted().isEmpty() && bare.contradiction().isEmpty(), "nothing named");
+        var onlyDoubted = tool.accept("{\"kind\":\"concern\",\"statement\":\"x\",\"doubted\":\"100 nodes\"}").call();
+        assertTrue(onlyDoubted.contradiction().isEmpty(), "a doubt with nothing contradicting it");
         var evidenceOnly = tool.accept("{\"kind\":\"concern\",\"statement\":\"x\",\"evidence\":\"k1\"}").call();
-        assertTrue(evidenceOnly.claim().isEmpty(), "evidence with no claim");
-        var malformed = tool.accept("{\"kind\":\"concern\",\"statement\":\"x\",\"claim\":[1],\"evidence\":{\"a\":1}}").call();
-        assertTrue(malformed.claim().isEmpty() || malformed.claim().startsWith("["), "a non-text claim is read as no text");
-        assertTrue(tool.spec().parameters().properties().get("claim").description().contains("doubt"));
+        assertTrue(evidenceOnly.doubted().isEmpty() && evidenceOnly.contradiction().isEmpty(),
+                "plain evidence is not a contradiction");
+        var malformed = tool.accept("{\"kind\":\"concern\",\"statement\":\"x\",\"doubted\":{\"a\":1}}").call();
+        assertTrue(malformed.doubted().isEmpty() || malformed.doubted().startsWith("{"), "a non-text doubt is not text");
     }
 
     @Test

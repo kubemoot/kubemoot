@@ -1573,13 +1573,16 @@
     "discussion-metadata.json#/signal": {
       "type": "string"
     },
-    "discussion-metadata.json#/signalClaim": {
+    "discussion-metadata.json#/signalContradiction": {
       "type": "string"
     },
     "discussion-metadata.json#/signalDomains": {
       "type": "array"
     },
     "discussion-metadata.json#/signalDomains[]": {
+      "type": "string"
+    },
+    "discussion-metadata.json#/signalDoubted": {
       "type": "string"
     },
     "discussion-metadata.json#/signalEvidence": {

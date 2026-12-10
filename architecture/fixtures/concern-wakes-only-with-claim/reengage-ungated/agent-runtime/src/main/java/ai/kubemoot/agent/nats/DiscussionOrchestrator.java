@@ -10,8 +10,8 @@ class DiscussionOrchestrator {
         return named;
     }
 
-    static boolean namesClaim(JsonNode meta) {
-        return meta != null && !meta.path(SignalVerdicts.FIELD_CLAIM).asText("").isBlank()
-                && !meta.path(SignalVerdicts.FIELD_EVIDENCE).asText("").isBlank();
+    static boolean namesDoubt(JsonNode meta) {
+        return meta != null && !meta.path(SignalVerdicts.FIELD_DOUBTED).asText("").isBlank()
+                && !meta.path(SignalVerdicts.FIELD_CONTRADICTION).asText("").isBlank();
     }
 }

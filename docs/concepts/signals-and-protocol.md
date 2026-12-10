@@ -14,7 +14,7 @@ is no central controller issuing commands.
 | Signal | Meaning |
 |--------|---------|
 | `agree` | This contribution supports the emerging answer. |
-| `concern` | A reservation that should be weighed before the crew settles. In `consent-3` it can name the agent whose claim it doubts in `metadata.signalTo`: that agent is then asked to recheck, as for a `question` (see [Clarifying questions](../consensus-model/#clarifying-questions)). The concern wakes that agent only when it also names the claim of the finding it doubts (`metadata.signalClaim`) and the evidence that contradicts it (`metadata.signalEvidence`). A concern naming no agent, or no claim and evidence, stays a note on the table and reaches the synthesis as the reviewer's note. |
+| `concern` | A reservation that should be weighed before the crew settles. In `consent-3` it can name the agent whose claim it doubts in `metadata.signalTo`: that agent is then asked to recheck, as for a `question` (see [Clarifying questions](../consensus-model/#clarifying-questions)). The concern wakes that agent only when it also names the claim of the finding it doubts (`metadata.signalDoubted`) and what contradicts it (`metadata.signalContradiction`). A concern naming no agent, or no doubted claim and contradiction, stays a note on the table and reaches the synthesis as the reviewer's note. |
 | `stand_aside` | No relevant contribution; abstain without blocking. With `metadata.reason` set to `accelerator-busy`, `model-too-large`, or `prompt-too-large`, the agent was willing but could not get an accelerator (see below). |
 | `block` | A strong objection that should stop the answer as it stands. |
 | `failure` | The agent tried and could not complete - surfaced as a first-class signal, not hidden behind silence. |
@@ -40,6 +40,8 @@ The tool's parameters are generated from the archetype's declared kinds:
 | `statement` | yes | The claim, concern or question, in a sentence or two. |
 | `reason` | no | Why, from the agent's results. |
 | `evidence` | no | A stored-result key, or a short quote from a result. |
+| `doubted` | for a concern to wake an agent | Only for a `concern`, a doubt about a claim in another agent's finding: the claim doubted, quoted or in a sentence. It rides as `metadata.signalDoubted`. |
+| `contradiction` | for a concern to wake an agent | Only for a `concern`: what contradicts the doubted claim, a stored-result key or a short quote. It rides as `metadata.signalContradiction`. A concern without both `doubted` and `contradiction` is the reviewer's note and wakes nobody. |
 | `domains` | no | Offered when the archetype declares a `concern` or `question`. The domains the statement touches, in the agent's own words, from the domain names the crew's resumes declare (at most five). It rides as `metadata.signalDomains`; the owner of a named domain that stood aside or never took part is re-convened (see [Re-engagement](../consensus-model/#re-engagement-on-a-concern-in-an-owners-domain)). |
 
 A call with a kind the archetype does not declare, or a `question` without `to`, is
@@ -240,7 +242,7 @@ agent that made it to recheck (a `question`, or a `concern` that names it).
 
 ### The question round
 
-A `question` from agent A to agent X, in EVALUATING or REVIEW, is relayed rather than settled. So is a `concern` from A that names X in `to`, when the archetype declares `concern` as starting a recheck (`startsRecheck`) and the concern names a claim of X's finding (`claim`) and the evidence that contradicts it (`evidence`): the agent publishes it as the same `question` message, with the concern's statement as the question. A concern that lacks the claim or the evidence is published as a `concern`: it is recorded and reaches the synthesis, and wakes nobody.
+A `question` from agent A to agent X, in EVALUATING or REVIEW, is relayed rather than settled. So is a `concern` from A that names X in `to`, when the archetype declares `concern` as starting a recheck (`startsRecheck`) and the concern names the claim of X's finding it doubts (`doubted`) and what contradicts it (`contradiction`): the agent publishes it as the same `question` message, with the concern's statement as the question. A concern that lacks the doubted claim or the contradiction is published as a `concern`: it is recorded and reaches the synthesis, and wakes nobody.
 
 | Message | Sent by | Wakes | Carries |
 |---------|---------|-------|---------|

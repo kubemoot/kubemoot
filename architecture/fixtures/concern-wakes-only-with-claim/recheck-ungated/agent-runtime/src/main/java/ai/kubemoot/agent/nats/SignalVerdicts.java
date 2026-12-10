@@ -11,8 +11,8 @@ final class SignalVerdicts {
 
     private static Verdict verdict(String signal, String content, SignalCall call) {
         var meta = new HashMap<String, Object>();
-        putIfPresent(meta, FIELD_EVIDENCE, call.evidence());
-        putIfPresent(meta, FIELD_CLAIM, call.claim());
+        putIfPresent(meta, FIELD_DOUBTED, call.doubted());
+        putIfPresent(meta, FIELD_CONTRADICTION, call.contradiction());
         return new Verdict(signal, content, meta);
     }
 }

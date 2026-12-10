@@ -1694,7 +1694,7 @@ public class DiscussionOrchestrator {
 
     /** A concern that names no claim and no contradicting evidence is the reviewer's note: it wakes nobody. */
     private static boolean wakesNobody(String messageType, JsonNode meta) {
-        return isConcern(messageType, meta) && !SignalVerdicts.namesClaim(meta);
+        return isConcern(messageType, meta) && !SignalVerdicts.namesDoubt(meta);
     }
 
     /** True when the signal is a concern, whether published as one or as the question a concern that names an agent becomes. */
