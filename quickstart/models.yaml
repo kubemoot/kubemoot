@@ -1,44 +1,37 @@
-# Models Kubemoot knows fit an accelerator of a given size. This is a suggestion, not a limit:
-# kmctl install also accepts any model name you type. kmctl reads it from the installer manifests
-# of the release it installs, so the list changes with each Kubemoot release.
+# Models Kubemoot suggests, with the memory each uses. This is a suggestion, not a limit:
+# kmctl install also accepts any model name you type. The list comes with the Kubemoot release.
 #
-# minGiB:        the least accelerator memory (GiB) the model runs well in; 0 means CPU only
-# ollama:        the Ollama tag
-# huggingFace:   the Hugging Face repository a vLLM server loads the model from
-# contextLength: the context window to declare
-# sizeGB:        about how much the weights download (GB), for the Ollama tag (Q4_K_M); the vLLM AWQ
-#                repositories are about 6, 10 and 19 GB for the 8B, 14B and 32B models
-# contextGBPer16k: the f16 KV cache (GB) for 16384 tokens of context: 2 x layers x kvHeads x headDim x
-#                2 bytes x 16384
-# overheadGB:    the runtime's own memory (GB), the same for every model
-# kmctl estimates the memory a model needs as sizeGB + context + overheadGB, with the context scaled from
-# contextGBPer16k to the context window it gives the model.
-# tested:        true once a model has been measured with Kubemoot's fitness suite on this release
+# overheadGB:      the model server's own memory on top of the model, in GB (the same for every model)
+# ollama:          the Ollama tag
+# huggingFace:     the Hugging Face repository a vLLM server loads the model from
+# contextLength:   the context window to declare
+# sizeGB:          about how much the weights download (GB), for the Ollama tag (Q4_K_M); the vLLM AWQ
+#                  repositories are about 6, 10 and 19 GB for the 8B, 14B and 32B models
+# contextGBPer16k: the KV cache of 16384 tokens at f16, in GB: 2 x layers x kvHeads x headDim x 2 bytes x 16384
+# tested:          true once a Kubemoot crew has been tested on the model
+#
+# kmctl estimates the memory a model uses as sizeGB + contextGBPer16k x (context / 16384) + overheadGB.
 overheadGB: 0.5
 models:
-  - minGiB: 6
-    ollama: qwen3:8b
+  - ollama: qwen3:8b
     huggingFace: Qwen/Qwen3-8B-AWQ
     contextLength: 32768
     sizeGB: 5.2
     contextGBPer16k: 2.4
     tested: false
-  - minGiB: 12
-    ollama: qwen3:14b
+  - ollama: qwen3:14b
     huggingFace: Qwen/Qwen3-14B-AWQ
     contextLength: 32768
     sizeGB: 9.3
     contextGBPer16k: 2.7
     tested: true
-  - minGiB: 24
-    ollama: qwen3:32b
+  - ollama: qwen3:32b
     huggingFace: Qwen/Qwen3-32B-AWQ
     contextLength: 32768
     sizeGB: 20
     contextGBPer16k: 4.3
     tested: true
-  - minGiB: 0
-    ollama: qwen2.5:1.5b
+  - ollama: qwen2.5:1.5b
     contextLength: 32768
     sizeGB: 1
     contextGBPer16k: 0.47
