@@ -721,7 +721,7 @@ func (r *AgentReconciler) ensureDeployment(ctx context.Context, agent *kubemootv
 		return err
 	}
 	created := apierrors.IsNotFound(err)
-	desired, err := r.desiredDeployment(ctx, agent, existing, created, mulling, triage, policyCMName, hashString(systemTxt))
+	desired, err := r.desiredDeployment(ctx, agent, existing, created, deploymentInputs{mulling: mulling, triage: triage, policyCMName: policyCMName, promptHash: hashString(systemTxt)})
 	if err != nil {
 		return err
 	}
@@ -745,20 +745,27 @@ func (r *AgentReconciler) ensureDeployment(ctx context.Context, agent *kubemootv
 	return r.Update(ctx, existing)
 }
 
+// deploymentInputs are the per-reconcile picks and hashes a desired Deployment is built from.
+type deploymentInputs struct {
+	mulling, triage          *modelPick
+	policyCMName, promptHash string
+}
+
 // desiredDeployment builds the Deployment the Agent should have. The pod's model env is a seed:
 // set once when the Deployment is created and kept as it is, so a ModelServer joining or leaving
 // never changes the template. A runtime that reads the model binding takes the choice from
 // there; an older one runs on the seed.
-func (r *AgentReconciler) desiredDeployment(ctx context.Context, agent *kubemootv1alpha1.Agent, existing *appsv1.Deployment, created bool, mulling, triage *modelPick, policyCMName, promptHash string) (*appsv1.Deployment, error) {
+func (r *AgentReconciler) desiredDeployment(ctx context.Context, agent *kubemootv1alpha1.Agent, existing *appsv1.Deployment, created bool, in deploymentInputs) (*appsv1.Deployment, error) {
+	mulling, triage := in.mulling, in.triage
 	if usesSidecar(agent) {
-		d, err := r.buildSidecarDeployment(ctx, agent, mulling, triage, policyCMName, promptHash)
+		d, err := r.buildSidecarDeployment(ctx, agent, mulling, triage, in.policyCMName, in.promptHash)
 		if err != nil {
 			r.recordHarnessError(ctx, agent, err)
 		}
 		return d, err
 	}
 	seedM, seedT := seedPicks(existing, created, mulling, triage)
-	d := r.buildDeployment(ctx, agent, seedM, seedT, policyCMName, promptHash)
+	d := r.buildDeployment(ctx, agent, seedM, seedT, in.policyCMName, in.promptHash)
 	d.Labels = buildDeploymentLabels(agent, mulling, triage)
 	return d, nil
 }

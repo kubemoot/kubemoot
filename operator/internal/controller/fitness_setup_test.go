@@ -119,14 +119,17 @@ func gate(t *testing.T, r *CrewFitnessReconciler, cf *kubemootv1alpha1.CrewFitne
 	return done, res.RequeueAfter
 }
 
+// condTarget names the fixture object setCondition acts on.
+type condTarget struct{ apiVersion, kind, name, ns string }
+
 // setCondition gives a fixture object the status a controller would: the fake cluster runs none.
-func setCondition(t *testing.T, cli client.Client, apiVersion, kind, name, ns, condType, status string) {
+func setCondition(t *testing.T, cli client.Client, target condTarget, condType, status string) {
 	t.Helper()
 	obj := &unstructured.Unstructured{}
-	obj.SetAPIVersion(apiVersion)
-	obj.SetKind(kind)
-	if err := cli.Get(context.Background(), types.NamespacedName{Namespace: ns, Name: name}, obj); err != nil {
-		t.Fatalf("get %s/%s: %v", kind, name, err)
+	obj.SetAPIVersion(target.apiVersion)
+	obj.SetKind(target.kind)
+	if err := cli.Get(context.Background(), types.NamespacedName{Namespace: target.ns, Name: target.name}, obj); err != nil {
+		t.Fatalf("get %s/%s: %v", target.kind, target.name, err)
 	}
 	err := unstructured.SetNestedSlice(obj.Object, []any{map[string]any{"type": condType, "status": status, "reason": "Test"}}, "status", "conditions")
 	if err != nil {
@@ -219,7 +222,7 @@ func TestSetupConditionMet_NextStepChangesTheObjectThenReady(t *testing.T) {
 	r, cli := setupReconciler(t, cf)
 	gate(t, r, cf)
 	sandbox := sandboxName(cf)
-	setCondition(t, cli, "apps/v1", "Deployment", "web", sandbox, "Available", "True")
+	setCondition(t, cli, condTarget{"apps/v1", "Deployment", "web", sandbox}, "Available", "True")
 
 	done, _ := gate(t, r, cf)
 	if !done {
@@ -237,7 +240,7 @@ func TestSetupConditionMet_NextStepChangesTheObjectThenReady(t *testing.T) {
 	if err := cli.Create(context.Background(), pod); err != nil {
 		t.Fatal(err)
 	}
-	setCondition(t, cli, "v1", setupPod, "web-x", sandbox, "Ready", "False")
+	setCondition(t, cli, condTarget{"v1", setupPod, "web-x", sandbox}, "Ready", "False")
 	done, _ = gate(t, r, cf)
 	if done || cf.Status.Setup.Phase != kubemootv1alpha1.CrewFitnessSetupReady || cf.Status.Setup.Done != 4 {
 		t.Fatalf("every condition is met, so the setup is Ready and the runner may start: done=%v %+v", done, cf.Status.Setup)
@@ -252,7 +255,7 @@ func TestSetupConditionNeverMet_FailsTheTrialWithTheCause(t *testing.T) {
 	cf := setupTrialCF(diagnosisScenario)
 	r, cli := setupReconciler(t, cf)
 	gate(t, r, cf)
-	setCondition(t, cli, "apps/v1", "Deployment", "web", sandboxName(cf), "Available", "False")
+	setCondition(t, cli, condTarget{"apps/v1", "Deployment", "web", sandboxName(cf)}, "Available", "False")
 
 	// Not yet at the timeout: the setup keeps waiting and says what it sees.
 	if done, requeue := gate(t, r, cf); !done || requeue == 0 || cf.Status.Phase == kubemootv1alpha1.CrewFitnessPhaseError {
