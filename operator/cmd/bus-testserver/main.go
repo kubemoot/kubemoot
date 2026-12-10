@@ -36,11 +36,12 @@ import (
 type crewSpec struct{ ns, crew, agent string }
 
 const (
-	nsTeam     = "team"
-	nsOther    = "other"
-	credTTL    = 24 * time.Hour
-	pushWait   = 10 * time.Second
-	namespaces = 2
+	nsTeam      = "team"
+	nsOther     = "other"
+	credTTL     = 24 * time.Hour
+	pushWait    = 10 * time.Second
+	jsReadyWait = 30 * time.Second
+	namespaces  = 2
 )
 
 var crews = []crewSpec{{nsTeam, "alpha", "scout"}, {nsTeam, "bravo", "ranger"}, {nsOther, "alpha", "scout"}}
@@ -221,10 +222,32 @@ func provisionAccount(url, name string, acc *natsaccounts.Account, w *writer) er
 		return err
 	}
 	defer nc.Close()
+	if err = awaitJetStream(nc); err != nil {
+		return fmt.Errorf("account %s: %w", name, err)
+	}
 	if name == natsaccounts.KubemootAccountName {
 		return provisionCluster(context.Background(), nc, acc, w)
 	}
 	return provisionNamespace(context.Background(), nc, name, acc, w)
+}
+
+// awaitJetStream waits until the account's JetStream answers. The server enables JetStream in an
+// account when it learns the account's claims, which is after the push is acknowledged, so a request
+// made at once can find no responder. The operator's reconcile retries; this helper asks until the
+// account answers. The deadline only ends a server that never will.
+func awaitJetStream(nc *nats.Conn) error {
+	js, err := nc.JetStream()
+	if err != nil {
+		return err
+	}
+	deadline := time.Now().Add(jsReadyWait)
+	for {
+		_, err = js.AccountInfo()
+		if err == nil || time.Now().After(deadline) {
+			return err
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
 }
 
 func provisionCluster(ctx context.Context, nc *nats.Conn, acc *natsaccounts.Account, w *writer) error {
