@@ -12,7 +12,12 @@
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
-command -v crane >/dev/null 2>&1 || { echo "crane is required (scripts/install-crane.sh)"; exit 1; }
+# crane is installed in CI (ci-release-scripts.yaml); a dev host without it skips, CI never does.
+if ! command -v crane >/dev/null 2>&1; then
+  if [ "${CI:-}" = true ]; then echo "crane is required in CI (.github/scripts/install-crane.sh)"; exit 1; fi
+  echo "crane not found: skipping the multi-arch assembly test; CI runs it"
+  exit 0
+fi
 command -v jq >/dev/null 2>&1 || { echo "jq is required"; exit 1; }
 
 failures=0
