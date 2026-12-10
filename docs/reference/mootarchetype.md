@@ -138,7 +138,9 @@ The reason is in the thread's event log (the reason of the phase change to synth
 close carries `reviewSkipped` (`review_off` or `no_disagreement`; absent when `when` did not skip the review) next to `extraRounds`, so a measurement can count how
 often the review ran. The CRD accepts only the three values, and has no default: an archetype that sets none sets no variable. A coordinator that gets another value (an older
 CRD, or an env set by hand) logs a warning and reviews always. The operator chart's
-`archetypes.consent3.review.when` value sets it on the shipped `consent-3` archetype.
+`archetypes.consent3.review.when` value sets it on the shipped `consent-3` archetype, which ships with `never`:
+on the reference crew's fitness scenarios the review did not change how many answers passed and tripled the
+time to an answer. Set `always` or `disagreement` to turn it on, or an empty value to leave it unset (`always`).
 
 #### Review order
 
