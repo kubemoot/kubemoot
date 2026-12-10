@@ -65,27 +65,37 @@ func (s *Store) Write(ctx context.Context, ref store.ScopeRef, f store.Fact) (st
 	sc := s.scope(ref)
 	var status store.ReceiptStatus
 	err = s.tx(ctx, func(q *db.Queries) error {
-		if gone, err := s.forgottenFor(ctx, q, sc, f); err != nil || gone {
-			if gone {
-				status = store.Rejected
-			}
-			return err
-		}
 		var err error
-		if status, err = s.upsert(ctx, q, sc, ref.Scope, f, attrs); err != nil {
-			return err
-		}
-		if status == store.Accepted {
-			if err := s.evict(ctx, q, sc, ref.Scope); err != nil {
-				return err
-			}
-		}
-		return s.recordSource(ctx, q, sc, f)
+		status, err = s.writeIn(ctx, q, sc, ref.Scope, f, attrs)
+		return err
 	})
 	if status == store.Rejected {
 		return store.RefuseForgotten(), err
 	}
 	return store.Receipt{Status: status}, err
+}
+
+// writeIn is the transaction body of Write: refuse a forgotten id, else upsert, evict past the limit and
+// record the source.
+func (s *Store) writeIn(ctx context.Context, q *db.Queries, sc dbScope, scope store.Scope, f store.Fact,
+	attrs []byte) (store.ReceiptStatus, error) {
+	gone, err := s.forgottenFor(ctx, q, sc, f)
+	if err != nil {
+		return "", err
+	}
+	if gone {
+		return store.Rejected, nil
+	}
+	status, err := s.upsert(ctx, q, sc, scope, f, attrs)
+	if err != nil {
+		return status, err
+	}
+	if status == store.Accepted {
+		if err := s.evict(ctx, q, sc, scope); err != nil {
+			return status, err
+		}
+	}
+	return status, s.recordSource(ctx, q, sc, f)
 }
 
 // forgottenFor is whether the write is refused because the scope forgot the id. An edit is not: a forgotten

@@ -562,28 +562,38 @@ func (s *Store) Export(ctx context.Context, ref store.ScopeRef) ([]store.StoredF
 	return out, nil
 }
 
+// pendingFact is a live fact without a vector, with its creation time for the oldest-first order.
+type pendingFact struct {
+	p       store.Pending
+	created time.Time
+}
+
+// unembeddedIn appends the live facts of one bucket that have no vector.
+func (s *Store) unembeddedIn(ctx context.Context, kv jetstream.KeyValue, fs fscope, keys []string,
+	all []pendingFact) ([]pendingFact, error) {
+	for _, k := range keys {
+		r, _, err := getJSON[factRec](ctx, kv, k)
+		if errors.Is(err, store.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return all, err
+		}
+		if len(r.Vector) == 0 && !expired(r.Expires, s.now()) {
+			h := store.Handle{Scope: fs.kind, Key: fs.key, ID: r.ID}
+			all = append(all, pendingFact{store.Pending{Handle: h.Encode(), Text: r.Text}, r.Created})
+		}
+	}
+	return all, nil
+}
+
 // Unembedded lists live facts that have no vector, oldest first.
 func (s *Store) Unembedded(ctx context.Context, limit int) ([]store.Pending, error) {
-	type found struct {
-		p       store.Pending
-		created time.Time
-	}
-	var all []found
+	var all []pendingFact
 	collect := func(kv jetstream.KeyValue, fs fscope, keys []string) error {
-		for _, k := range keys {
-			r, _, err := getJSON[factRec](ctx, kv, k)
-			if errors.Is(err, store.ErrNotFound) {
-				continue
-			}
-			if err != nil {
-				return err
-			}
-			if len(r.Vector) == 0 && !expired(r.Expires, s.now()) {
-				h := store.Handle{Scope: fs.kind, Key: fs.key, ID: r.ID}
-				all = append(all, found{store.Pending{Handle: h.Encode(), Text: r.Text}, r.Created})
-			}
-		}
-		return nil
+		var err error
+		all, err = s.unembeddedIn(ctx, kv, fs, keys, all)
+		return err
 	}
 	if err := s.eachBucket(ctx, collect); err != nil {
 		return nil, err

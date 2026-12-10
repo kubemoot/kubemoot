@@ -14,13 +14,13 @@ func eraseConversation(t *testing.T, f Factory) {
 	h.claim("c2", alice)
 	h.turn("c1", alice, "secret plan")
 	h.write(moot, fact("only", "learned only in conversation one", "c1", alice))
-	h.write(moot, fact("both", "learned in one and confirmed in two", "c1", alice))
-	h.write(moot, fact("both", "learned in one and confirmed in two", "c2", alice))
+	h.write(moot, fact("both", textBothConfirmed, "c1", alice))
+	h.write(moot, fact("both", textBothConfirmed, "c2", alice))
 	h.write(moot, fact("other", "learned in conversation two", "c2", alice))
 	rep, err := h.s.EraseConversation(h.ctx, "c1")
 	h.must(err)
 	if rep.Conversations != 1 || rep.Facts != 1 || rep.SourcesDropped != 1 {
-		t.Fatalf("report %+v", rep)
+		t.Fatalf(reportFormat, rep)
 	}
 	h.wantNotFound("c1", alice, "the erased conversation survived")
 	h.wantReadable("c2", alice, "the other conversation was lost")
@@ -49,7 +49,7 @@ func erasePrincipal(t *testing.T, f Factory) {
 	rep, err := h.s.ErasePrincipal(h.ctx, alice)
 	h.must(err)
 	if rep.Facts != 2 || rep.SourcesDropped != 1 { // "derived" (moot) and "al" (person); "shared" keeps bob's source
-		t.Fatalf("report %+v", rep)
+		t.Fatalf(reportFormat, rep)
 	}
 	checkAfterErasingAlice(h)
 }
@@ -60,11 +60,11 @@ func seedTwoPeople(h *harness) {
 		h.claim(c.id, c.owner)
 		h.turn(c.id, c.owner, "hello")
 	}
-	h.write(personRef(alice), fact("al", "alice prefers terse answers", "a1", alice))
+	h.write(personRef(alice), fact("al", textAliceTerse, "a1", alice))
 	h.write(personRef(bob), fact("bo", "bob prefers long answers", "b1", bob))
 	h.write(crew, fact("derived", "alice runs the staging namespace", "a1", alice))
-	h.write(crew, fact("shared", "the nightly job fails on mondays", "a2", alice))
-	h.write(crew, fact("shared", "the nightly job fails on mondays", "b1", bob))
+	h.write(crew, fact("shared", textNightlyFails, "a2", alice))
+	h.write(crew, fact("shared", textNightlyFails, "b1", bob))
 	h.write(crew, fact("bobs", "bob owns the dns zone", "b1", bob))
 	_, err := h.s.PromoteCrew(h.ctx, "c")
 	h.must(err)
@@ -100,7 +100,7 @@ func retention(t *testing.T, f Factory) {
 	h.claim("old", alice)
 	h.turn("old", alice, "x")
 	h.claim("live", alice)
-	h.write(ps, fact("pf", "person fact", "", ""))
+	h.write(ps, fact("pf", textPersonFact, "", ""))
 	h.write(moot, fact("mf", "moot fact never expires", "", ""))
 	h.clk.Advance(time.Hour)
 	h.turn("live", alice, "still here") // slides live's window
@@ -121,7 +121,7 @@ func retention(t *testing.T, f Factory) {
 		t.Fatalf("the new owner must not read the old owner's turns: %+v %v", c, err)
 	}
 	h.clk.Advance(time.Hour) // person fact at 3.5h: expired
-	h.wantIDs(h.recall(ps, "person fact", 5))
+	h.wantIDs(h.recall(ps, textPersonFact, 5))
 	n, err := h.s.Sweep(h.ctx)
 	h.must(err)
 	if n.Expired < 2 { // live is at 2.5h idle now too: it goes; the person fact goes
@@ -140,7 +140,7 @@ func peopleOff(t *testing.T, f Factory) {
 	})
 	h.claim("c1", alice)
 	h.turn("c1", alice, "x")
-	h.wantStatus(personRef(alice), fact("p", "person fact", "", ""), store.Rejected)
+	h.wantStatus(personRef(alice), fact("p", textPersonFact, "", ""), store.Rejected)
 	h.wantStatus(moot, fact("m1", "identified project fact", "c1", alice), store.Rejected)
 	h.wantStatus(moot, fact("m2", "anonymous project fact", "c1", ""), store.Accepted)
 	h.clk.Advance(store.HotWindow - time.Minute)
