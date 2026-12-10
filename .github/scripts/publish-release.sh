@@ -181,31 +181,36 @@ collect_standalone() {
   done
 }
 
-# publish_image NAME RC: copy the candidate by digest to its final tag in the
-# release registry and in Harbor.
+# is_earlier_release NAME TARGET: an earlier release published the image's version TARGET
+# (its final tag exists). A candidate's own tag exists by definition: never an earlier release.
+is_earlier_release() {
+  ! is_candidate_mode && rl_tag_exists "$(component_tag_prefix "$1")${2}"
+}
+
+# publish_image NAME RC: copy the candidate by digest to its target version (the final, or
+# in candidate mode its own candidate version) in the release registry and in Harbor.
 publish_image() {
-  local name="$1" rc="$2" final digest published harbor earlier=""
-  final=$(target_version "$rc")
+  local name="$1" rc="$2" target digest published harbor earlier=""
+  target=$(target_version "$rc")
   digest=$(crane digest --insecure "${REGISTRY}/kubemoot/${name}:${rc}") \
     || die "${REGISTRY}/kubemoot/${name}:${rc} not found in Harbor"
-  published=$(crane digest "${RELEASE_REGISTRY}/${name}:${final}" 2>/dev/null || true)
+  published=$(crane digest "${RELEASE_REGISTRY}/${name}:${target}" 2>/dev/null || true)
   if [ -n "$published" ] && [ "$published" != "$digest" ]; then
-    die "${RELEASE_REGISTRY}/${name}:${final} exists with digest ${published}, not the candidate's ${digest}"
+    die "${RELEASE_REGISTRY}/${name}:${target} exists with digest ${published}, not the candidate's ${digest}"
   fi
-  harbor=$(crane digest --insecure "${REGISTRY}/kubemoot/${name}:${final}" 2>/dev/null || true)
+  harbor=$(crane digest --insecure "${REGISTRY}/kubemoot/${name}:${target}" 2>/dev/null || true)
   if [ -n "$harbor" ] && [ "$harbor" != "$digest" ]; then
-    die "${REGISTRY}/kubemoot/${name}:${final} exists with digest ${harbor}, not the candidate's ${digest}"
+    die "${REGISTRY}/kubemoot/${name}:${target} exists with digest ${harbor}, not the candidate's ${digest}"
   fi
-  echo "image ${name}: ${rc} (${digest}) -> ${final}${published:+ (already published)}"
+  echo "image ${name}: ${rc} (${digest}) -> ${target}${published:+ (already published)}"
   if ! rl_is_dry; then
     if [ -z "$published" ]; then
-      bash "${here}/publish-release-image.sh" "${REGISTRY}/kubemoot/${name}@${digest}" "$final"
+      bash "${here}/publish-release-image.sh" "${REGISTRY}/kubemoot/${name}@${digest}" "$target"
     fi
-    is_candidate_mode || crane tag --insecure "${REGISTRY}/kubemoot/${name}@${digest}" "$final"
+    is_candidate_mode || crane tag --insecure "${REGISTRY}/kubemoot/${name}@${digest}" "$target"
   fi
-  # An image an earlier release published (its final tag exists) is signed if it is not
-  # yet, and attested only then. A candidate's own tag exists by definition: not an earlier release.
-  if ! is_candidate_mode && rl_tag_exists "$(component_tag_prefix "$name")${final}"; then earlier=earlier; fi
+  # An image an earlier release published is signed if it is not yet, and attested only then.
+  ! is_earlier_release "$name" "$target" || earlier=earlier
   rl_sign_artifact "${RELEASE_REGISTRY}/${name}" "$digest" $earlier
 }
 
@@ -409,20 +414,19 @@ plan_tags_and_notes() {
 # add_releases CHART_RC TARGET: the GitHub Releases to write and the provenance each one
 # carries. A candidate's is a prerelease on the candidate's own tag.
 add_releases() {
-  local chart_rc="$1" target="$2" tag="${CHART_PREFIX}${2}"
+  local chart_rc="$1" target="$2" tag="$1" title="Kubemoot $2" vtag="${VLLM_PREFIX}${VLLM_FINAL}"
+  local asset="kubemoot_${2}.intoto.jsonl" extra=()
   if is_candidate_mode; then
-    rl_add_release "${OUT_DIR}" "$chart_rc" "Kubemoot ${target} (release candidate)" notes.md
-    write_provenance_map "$chart_rc" "kubemoot_${target}.intoto.jsonl"
-    return 0
-  fi
-  rl_add_release "${OUT_DIR}" "$tag" "Kubemoot ${target}" notes.md
-  if [ -n "$VLLM_RC" ]; then
-    rl_add_release "${OUT_DIR}" "${VLLM_PREFIX}${VLLM_FINAL}" "kubemoot-vllm chart ${VLLM_FINAL}" notes-vllm.md
-    write_provenance_map "$tag" "kubemoot_${target}.intoto.jsonl" \
-      "${VLLM_PREFIX}${VLLM_FINAL}" "kubemoot-vllm_${VLLM_FINAL}.intoto.jsonl"
+    title="${title} (release candidate)"
   else
-    write_provenance_map "$tag" "kubemoot_${target}.intoto.jsonl"
+    tag="${CHART_PREFIX}${target}"
   fi
+  rl_add_release "${OUT_DIR}" "$tag" "$title" notes.md
+  if [ -n "$VLLM_RC" ]; then
+    rl_add_release "${OUT_DIR}" "$vtag" "kubemoot-vllm chart ${VLLM_FINAL}" notes-vllm.md
+    extra=("$vtag" "kubemoot-vllm_${VLLM_FINAL}.intoto.jsonl")
+  fi
+  write_provenance_map "$tag" "$asset" "${extra[@]}"
 }
 
 main() {
