@@ -180,6 +180,20 @@ type ReviewGeneralists string
 // +kubebuilder:validation:Enum=together;generalistsFirst
 type ReviewOrder string
 
+// ReviewWhen says when the review phase runs.
+// +kubebuilder:validation:Enum=always;disagreement;never
+type ReviewWhen string
+
+const (
+	// ReviewWhenAlways runs the review after every evaluation (today's behavior).
+	ReviewWhenAlways ReviewWhen = "always"
+	// ReviewWhenDisagreement runs the review only when the evaluation produced a concern,
+	// a block or a failure, or agents signalled different kinds of verdict.
+	ReviewWhenDisagreement ReviewWhen = "disagreement"
+	// ReviewWhenNever skips the review; analysts never act and the coordinator synthesizes.
+	ReviewWhenNever ReviewWhen = "never"
+)
+
 const (
 	// ReviewOrderTogether convenes every reviewer at once.
 	ReviewOrderTogether ReviewOrder = "together"
@@ -240,6 +254,14 @@ type ArchetypeReview struct {
 	// +kubebuilder:default=together
 	// +optional
 	Order ReviewOrder `json:"order,omitempty"`
+
+	// When is "always" (the review runs after every evaluation), "disagreement" (it runs
+	// only when the evaluation produced a concern, a block or a failure, or agents
+	// signalled different kinds of verdict) or "never" (it is skipped). When it is skipped
+	// the analysts do not act and the coordinator goes straight to synthesis.
+	// +kubebuilder:default=always
+	// +optional
+	When ReviewWhen `json:"when,omitempty"`
 }
 
 // RatifyRoster says who ratifies the draft.

@@ -19,3 +19,14 @@ NEVER [recheck-rereads-stored-results/scope-unbound] DiscussionSubscriber.rechec
 NEVER [recheck-rereads-stored-results/store-unasked] ChatService.executeToolCall runs the tool for every call, without asking storedForRecheck for the stored result first
 NEVER [recheck-rereads-stored-results/scope-ignored] ChatService.storedForRecheck looks up a stored result without testing RecheckScope.active, so an ordinary turn would be served from the store
 ASSERT [recheck-rereads-stored-results/other-arguments] a call with other arguments than any stored call is not found in the store, so the tool runs
+
+DEFINE COMPONENT review-when-absent-means-always
+DESCRIPTION A crew's review runs after every evaluation unless its consensus archetype says otherwise, so a crew that declares nothing, or a runtime that cannot read the declaration, never loses its review quietly; and an infrastructure failure still ends the thread before any reviewWhen decision
+# review.when is a measurement switch (always, disagreement, never): a review that silently stopped running would make every answer faster and less checked with nothing in the log to say so. The operator sets the variable only when the archetype names a value, the runtime reads a missing or unknown value as always, and a skip always carries its reason (review_off or no_disagreement).
+PATHS agent-runtime/src/main/java/ai/kubemoot/agent/nats/ReviewConvening.java agent-runtime/src/main/java/ai/kubemoot/agent/nats/DiscussionOrchestrator.java operator/internal/controller/agent_env_review.go
+ASSERT [review-when-absent-means-always] the review runs after every evaluation when the archetype's review.when is absent or unknown: the operator sets KUBEMOOT_DISCUSS_REVIEW_WHEN only for a declared value, ReviewConvening.when reads an absent or unknown value as ALWAYS, and the review skip carries its reason
+NEVER [review-when-absent-means-always/absent-skips] ReviewConvening.when returns NEVER or DISAGREEMENT for an absent or empty value
+NEVER [review-when-absent-means-always/unknown-skips] ReviewConvening.when returns NEVER or DISAGREEMENT for a value it does not know, instead of ALWAYS
+NEVER [review-when-absent-means-always/operator-sets-default] the operator's reviewEnvVars sets KUBEMOOT_DISCUSS_REVIEW_WHEN when the archetype declares no when
+NEVER [review-when-absent-means-always/skip-without-reason] DiscussionOrchestrator.skipByReviewWhen returns a skip with no reason, so the log and the close metadata cannot count the review
+NEVER [review-when-absent-means-always/infrastructure-check-later] DiscussionOrchestrator.reasonToSkipReview tests the reviewWhen decision before the infrastructure failure check

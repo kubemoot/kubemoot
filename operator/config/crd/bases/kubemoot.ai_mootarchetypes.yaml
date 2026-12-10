@@ -192,6 +192,18 @@ spec:
                     - together
                     - generalistsFirst
                     type: string
+                  when:
+                    default: always
+                    description: |-
+                      When is "always" (the review runs after every evaluation), "disagreement" (it runs
+                      only when the evaluation produced a concern, a block or a failure, or agents
+                      signalled different kinds of verdict) or "never" (it is skipped). When it is skipped
+                      the analysts do not act and the coordinator goes straight to synthesis.
+                    enum:
+                    - always
+                    - disagreement
+                    - never
+                    type: string
                 type: object
               signals:
                 description: |-
