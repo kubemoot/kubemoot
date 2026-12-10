@@ -85,7 +85,7 @@ NEVER [tools-only-through-mcp/starts-a-process] production Java of the agent cod
 WHEN the tree holds no agent controller, or no tool client, THEN [tools-only-through-mcp/nothing-read] the rule fails with this case, because nothing was
     checked
 ASSERT [tools-only-through-mcp/mcp-clients] the tool client and the retrieval client name the MCP client library, because the first is how an agent reaches
-    its tools and the second is the retrieval contract
+    its tools and the second is the retrieval contract Each client is judged only when the tree holds its file: a missing retrieval client is not a failure of this case, and a missing tool client is nothing-read.
 ASSERT [tools-only-through-mcp/comments-not-read] a comment line that names ProcessBuilder, Tool or the MCP library is not a use of it
 
 DEFINE COMPONENT seam-table
@@ -112,6 +112,7 @@ DESCRIPTION Visual runtime data comes from one dashboard system, reached by URL 
 # The cases read the sources dependency-files and production-code of adl/sources.adl, restricted to the dashboard directory, and the dashboard map.
 DEFINE SCOPE dashboard AS dashboard
 DEFINE MAP dashboard map AS operator/chart/kubemoot-operator/dashboard-map
+DEFINE PAGES dashboard pages AS the html files under the dashboard directory, read directly with the map's map.json, because the library has no reader for html or JSON
 DEFINE LIBRARY chart libraries AS chart.js, echarts, recharts, d3, uplot, apexcharts and plotly, with their wrappers and modules (chartjs-, svelte-, react-
     and d3- packages) and the script files they are loaded from, such as chart.js and chart.min.js; a name counts whole, so the dashboard's own crew-chart.js is not one
 NEVER [dashboards-through-the-map] a Kubemoot UI reaches a dashboard any way but by following the paths of the dashboard map, joined to the base address that
@@ -126,7 +127,7 @@ NEVER [dashboards-through-the-map/dashboard-api-call] a source, script or chart 
 NEVER [dashboards-through-the-map/dashboard-api-call-in-page] an html page of the dashboard names a dashboard product's API, /api/dashboards or /api/ds/query
 NEVER [dashboards-through-the-map/map-missing] the operator chart does not publish the dashboard map, map.json in its dashboard-map directory
 NEVER [dashboards-through-the-map/map-empty] the published dashboard map is not version 1, or holds no entry
-WHEN the dashboard holds no package.json THEN [dashboards-through-the-map/nothing-read] the rule fails with this case, because nothing was checked
+WHEN the dashboard holds no package.json THEN [dashboards-through-the-map/nothing-read] the rule fails with this case, because nothing was checked; the rule's other cases are then not judged
 ASSERT [dashboards-through-the-map/topology-graph] cytoscape and its extensions draw the topology graph and are not chart libraries
 ASSERT [dashboards-through-the-map/own-chart-helper] a name that only begins with chart, such as the dashboard's own crew-chart.js, the helper of a Helm chart,
     is not a chart library
