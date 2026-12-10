@@ -26,8 +26,9 @@ declares these, each with a plain meaning the model reads:
 
 - `agree` - this finding stands.
 - `concern` - a finding on the table is wrong or unverified. It names the agent whose claim
-  it doubts, and that agent is asked to recheck (see
-  [Clarifying questions](#clarifying-questions)); with no agent named it is a note on the table.
+  it doubts, the claim, and the evidence that contradicts it, and that agent is asked to recheck
+  (see [Clarifying questions](#clarifying-questions)); with no agent named, or no claim and
+  evidence, it is a note on the table that wakes nobody.
 - `question` - ask the agent that made a finding to recheck it (see
   [Clarifying questions](#clarifying-questions)).
 - `stand_aside` - no relevant contribution; abstain without blocking.
@@ -195,6 +196,10 @@ metrics question. The owner should answer the concern, not stay silent.
 **The rule.**
 
 1. A `concern` or a `question` may name the domains it touches (`domains` on the signal tool).
+   A `concern` re-convenes an owner only when it also names the claim of the finding it
+   doubts (`claim`) and the evidence that contradicts it (`evidence`), both structured fields of
+   the signal; a concern without them is recorded and reaches the synthesis as the reviewer's
+   note, and wakes nobody. A `question` needs neither.
    The agent fills it in its own words, from the domain names it sees in the crew's resumes;
    nothing reads the concern's text for keywords.
 2. The owner of a named domain is an agent that declares it in `spec.domains`. When that owner
@@ -236,6 +241,20 @@ is untouched.
 **Recorded.** The coordinator log records a re-engagement as `question_asked` and
 `question_answered` events with `reengaged: true`; the answer's text is kept so a restarted
 coordinator shows the synthesis the same line.
+
+## Extra rounds are counted
+
+A recheck and a re-convening are extra rounds: each wakes an agent after its turn. Every
+discussion records how many extra rounds it ran and how many of them changed the finding or
+the answer. A round changed it when a rechecked agent's verdict moved to another kind (agree to
+concern, concern to agree, and so on), or when a re-convened agent came back with a concern or
+a block; an agent that agreed again, stood aside, or failed changed nothing, and a failure stays
+a failure. The two counts are on the coordinator's `thread_close` message
+(`metadata.extraRounds`, `metadata.extraRoundsChanged`, shown by the dashboard as "Extra
+rounds"), on its `thread_closed` event, and each answer that changed the finding carries
+`changed: true` on its `question_answered` event. They cover the whole thread, across reopened
+turns. A crew whose extra rounds rarely change the answer is paying for review that finds
+nothing; the counts are how to see it.
 
 ## The review shows the working
 
