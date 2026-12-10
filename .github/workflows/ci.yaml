@@ -24,6 +24,7 @@ on:
       - '.golangci.yml'
       - '.github/scripts/go-build-static.sh'
       - '.github/workflows/build-go-binary-image.yaml'
+      - '.github/scripts/assemble-multiarch-image.sh'
       # The workflow and the Go cache action are what the checks run on.
       - '.github/workflows/ci.yaml'
       - '.github/actions/operator-checks/**'
@@ -76,14 +77,16 @@ jobs:
       # The image packages this tested binary; the build pod does not compile again.
       - name: Build the static binary
         working-directory: operator
-        run: ../.github/scripts/go-build-static.sh manager ./cmd/
+        run: ../.github/scripts/go-build-static.sh --arm64 manager ./cmd/
 
       - name: Keep the tested binary for the image build
         if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: kubemoot-operator-binary
-          path: operator/manager
+          path: |
+            operator/manager
+            operator/manager.arm64
           if-no-files-found: error
           retention-days: 3
 
@@ -95,3 +98,6 @@ jobs:
     with:
       name: kubemoot-operator
       binary: manager
+    secrets:
+      HARBOR_USERNAME: ${{ secrets.HARBOR_USERNAME }}
+      HARBOR_PASSWORD: ${{ secrets.HARBOR_PASSWORD }}
