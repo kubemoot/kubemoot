@@ -258,8 +258,8 @@ type ArchetypeReview struct {
 	// When is "always" (the review runs after every evaluation), "disagreement" (it runs
 	// only when the evaluation produced a concern, a block or a failure, or agents
 	// signalled different kinds of verdict) or "never" (it is skipped). When it is skipped
-	// the analysts do not act and the coordinator goes straight to synthesis.
-	// +kubebuilder:default=always
+	// the analysts do not act and the coordinator goes straight to synthesis. Absent means
+	// "always"; the field has no CRD default, so an archetype that sets none sets no variable.
 	// +optional
 	When ReviewWhen `json:"when,omitempty"`
 }

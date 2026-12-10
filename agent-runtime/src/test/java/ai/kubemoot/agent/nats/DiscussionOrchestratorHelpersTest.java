@@ -1003,5 +1003,9 @@ class DiscussionOrchestratorHelpersTest {
         sameDeclared.declaredSignals.put("a", "no_data: x");
         sameDeclared.declaredSignals.put("b", "no_data: y");
         assertFalse(DiscussionOrchestrator.evaluationDisagrees(sameDeclared));
+
+        var loneDeclared = new DiscussionOrchestrator.ThreadState("e7");
+        loneDeclared.declaredSignals.put("a", "no_data: nothing");
+        assertFalse(DiscussionOrchestrator.evaluationDisagrees(loneDeclared), "a lone declared kind is not disagreement");
     }
 }

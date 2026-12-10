@@ -92,7 +92,6 @@ final class ReviewConvening {
      */
     record Plan(List<String> circle, String basis) {}
 
-    private static final String ORDER_GENERALISTS_FIRST = "generalistsFirst";
     static final String BASIS_ALL = "all";
     static final String BASIS_SELECTED = "selected";
     static final String BASIS_DOMAIN = "domain";
@@ -132,29 +131,37 @@ final class ReviewConvening {
     }
 
     /**
-     * The policy from the five environment values; a missing or unknown value keeps today's behavior, and
-     * an unknown reviewWhen is logged as a warning.
+     * The policy from the five environment values. A missing value keeps today's behavior; an unknown one
+     * keeps it too, with a warning, for every setting alike (see {@link #parse}).
      */
     static Policy policy(Optional<String> convene, Optional<String> fallback, Optional<String> generalists,
                          Optional<String> order, Optional<String> when) {
-        var conveneMode = BASIS_DOMAIN.equalsIgnoreCase(convene.orElse("").strip()) ? Convene.DOMAIN : Convene.ALL;
-        var fallbackMode = "all".equalsIgnoreCase(fallback.orElse("").strip()) ? Fallback.ALL : Fallback.PRIMARY;
-        var generalistMode = BASIS_SELECTED.equalsIgnoreCase(generalists.orElse("").strip())
-                ? Generalists.SELECTED : Generalists.ALWAYS;
-        var orderMode = ORDER_GENERALISTS_FIRST.equalsIgnoreCase(order.orElse("").strip())
-                ? Order.GENERALISTS_FIRST : Order.TOGETHER;
-        return new Policy(conveneMode, fallbackMode, generalistMode, orderMode, when(when));
+        return new Policy(parse(Convene.class, convene, Convene.ALL, "convene"),
+                parse(Fallback.class, fallback, Fallback.PRIMARY, "fallback"),
+                parse(Generalists.class, generalists, Generalists.ALWAYS, "generalists"),
+                parse(Order.class, order, Order.TOGETHER, "order"),
+                parse(When.class, when, When.ALWAYS, "when"));
     }
 
     /** The reviewWhen value; absent is {@link When#ALWAYS}, and so is an unknown value, with a warning. */
     static When when(Optional<String> value) {
+        return parse(When.class, value, When.ALWAYS, "when");
+    }
+
+    /**
+     * The constant of {@code type} the setting names, ignoring case, spaces around it and underscores
+     * (generalistsFirst is GENERALISTS_FIRST); {@code fallback} when it is absent, and with a warning when
+     * it is present and unknown.
+     */
+    private static <E extends Enum<E>> E parse(Class<E> type, Optional<String> value, E fallback, String setting) {
         var text = value.orElse("").strip();
-        if (text.isEmpty()) return When.ALWAYS;
-        for (When w : When.values()) {
-            if (w.name().equalsIgnoreCase(text)) return w;
+        if (text.isEmpty()) return fallback;
+        for (E e : type.getEnumConstants()) {
+            if (e.name().replace("_", "").equalsIgnoreCase(text)) return e;
         }
-        log.warn("Unknown review when '{}' (expected always, disagreement or never); reviewing always", text);
-        return When.ALWAYS;
+        log.warn("Unknown review {} '{}' (expected one of {}); using {}", setting, text,
+                List.of(type.getEnumConstants()), fallback);
+        return fallback;
     }
 
     /**
