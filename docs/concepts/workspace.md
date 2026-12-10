@@ -218,6 +218,12 @@ window is shown to a tooler's model as a short stand-in that names the call's ke
 narrower call. In both cases the whole result is in the file, and when the result is a table the
 agent also gets a bounded preview of it (next section).
 
+**A recheck re-reads.** When an agent is asked to recheck a finding, a call to the same tool with
+the same arguments as one of its earlier calls in the thread returns that call's stored result,
+and the tool is not run again; the call is stored again as a copy under the next call number. A
+call with other arguments runs the tool. A stored result that is missing (the bucket's TTL ran
+out), was cut at the size cap, or is a tool error is a miss, and the tool runs.
+
 **A write that fails** is not hidden. The call gets a line
 `[NOT STORED tool=<tool> args=... error=... - the result could not be written to the workspace and is not available]`
 in place of its `[CALL ...]` line, and the synthesizer treats that data as unknown. The
