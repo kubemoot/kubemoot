@@ -114,20 +114,23 @@ vet: ## Run go vet against code.
 
 .PHONY: test
 test: manifests generate fmt vet setup-envtest ## Run tests.
-	KUBEBUILDER_ASSETS="$(shell $(ENVTEST) use $(ENVTEST_K8S_VERSION) --bin-dir $(LOCALBIN) -p path)" go test ./... -coverprofile cover.out
+	$(MIN_K8S_ASSETS) KUBEBUILDER_ASSETS="$(shell $(ENVTEST) use $(ENVTEST_K8S_VERSION) --bin-dir $(LOCALBIN) -p path)" go test ./... -coverprofile cover.out
 
 # MIN_K8S_VERSION is the oldest Kubernetes Kubemoot supports (the install docs state it). The
 # short tests apply every chart CRD to an API server at that version, because a newer server
 # accepts CRDs (CEL rule cost, for one) that the oldest refuses.
 MIN_K8S_VERSION ?= 1.35.0
+# MIN_K8S_ASSETS is the environment assignment that points that test at the minimum-version API server;
+# every test target puts it before go test, so no level (short, medium, full) skips or fails that test.
+MIN_K8S_ASSETS = KUBEMOOT_MIN_K8S_ASSETS="$(shell $(ENVTEST) use $(MIN_K8S_VERSION) --bin-dir $(LOCALBIN) -p path)"
 
 .PHONY: test-short
 test-short: manifests generate fmt vet envtest ## Run the short tests only (go test -short): what pull requests and main run; medium and long tests skip.
-	KUBEMOOT_MIN_K8S_ASSETS="$(shell $(ENVTEST) use $(MIN_K8S_VERSION) --bin-dir $(LOCALBIN) -p path)" go test -short ./...
+	$(MIN_K8S_ASSETS) go test -short ./...
 
 .PHONY: test-medium
-test-medium: manifests generate fmt vet ## Run every test except the envtest suite (TestControllers): the short and medium tests, no API server binary needed.
-	go test -count=1 ./... -skip '^TestControllers$$'
+test-medium: manifests generate fmt vet envtest ## Run every test except the envtest suite (TestControllers): the short and medium tests; the chart CRDs are applied to the minimum-version API server.
+	$(MIN_K8S_ASSETS) go test -count=1 ./... -skip '^TestControllers$$'
 
 .PHONY: verify
 verify: verify-tidy lint test-short verify-generated ## What CI's short gate runs: tidy check, lint, the short tests, and the generated-file check
