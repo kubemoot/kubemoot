@@ -100,8 +100,10 @@ kubectl apply --server-side --force-conflicts -f "$chart/crds" >/dev/null
 helm upgrade --install kubemoot-operator "$chart" --namespace kubemoot \
   --values "$ROOT/test/identity/operator-values.yaml" \
   --set "nats.bus.defaultStorageCap=2GiB" \
-  --set "image.tag=$IMAGE_TAG" --set "image.pullPolicy=IfNotPresent" \
-  --wait --timeout 10m >/dev/null
+  --set "image.tag=$IMAGE_TAG" --set "image.pullPolicy=IfNotPresent" >/dev/null
+# Not helm --wait: it would also wait for the placement service, whose image this test does not
+# load and whose NATS credentials the operator makes only once a crew exists. The test needs the operator.
+kubectl -n kubemoot rollout status deploy/kubemoot-operator --timeout=300s
 
 step "two namespaces, three crews, one agent each"
 for spec in team-a:alpha:scout team-a:bravo:ranger team-b:alpha:scout; do
