@@ -1,16 +1,14 @@
 #!/usr/bin/env bash
 # Rule: concern-wakes-only-with-claim
-# ADL: ASSERT [concern-wakes-only-with-claim] a concern re-convenes or rechecks another agent only when its structured fields name a claim of the finding (signalClaim) and the evidence that contradicts it (signalEvidence); a concern without both is recorded as the reviewer's note, reaches the synthesis and wakes nobody, and a failed agent still counts as a failure
+# ADL: ASSERT [concern-wakes-only-with-claim] a concern re-convenes or rechecks another agent only when its structured fields name the claim of the finding it doubts (signalDoubted) and what contradicts it (signalContradiction); a concern without both is recorded as the reviewer's note, reaches the synthesis and wakes nobody, and a failed agent still counts as a failure
 # Generated from adl/ by prompts/generate-fitness.md. Regenerate; never hand-edit.
 # Engine: awk over the bodies of the named Java methods, read through arch_read_production_code and judged with grep.
 set -uo pipefail
 # shellcheck source=lib/lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/lib.sh"
 arch_init concern-wakes-only-with-claim "${1:-}"
-nats=agent-runtime/src/main/java/ai/kubemoot/agent/nats
-verdicts="${nats}/SignalVerdicts.java"
-orch="${nats}/DiscussionOrchestrator.java"
-call=agent-runtime/src/main/java/ai/kubemoot/agent/signal/SignalCall.java
+verdicts=agent-runtime/src/main/java/ai/kubemoot/agent/nats/SignalVerdicts.java
+orch=agent-runtime/src/main/java/ai/kubemoot/agent/nats/DiscussionOrchestrator.java
 code=""
 BODY=""
 if ! code="$(arch_read_production_code)"; then code=""; fi
@@ -18,7 +16,7 @@ if ! code="$(arch_read_production_code)"; then code=""; fi
 # file_lines <path>: the non-comment lines of one production file, without the path and line prefix.
 file_lines() { awk -v p="./$1:" 'index($0, p) == 1' <<<"${code}" | sed -E 's/^[^:]*:[0-9]+://'; }
 
-# body_of <path> <method>: every method of that name at class level, from its signature to the closing brace at four spaces.
+# body_of <path> <method>: every method of that name, from its signature to the closing brace at four spaces.
 body_of() {
   file_lines "$1" | awk -v re="^    [^ ].*[[:space:]]$2[(]" '$0 ~ re { on = 1 } on { print } on && /^    }$/ { on = 0 }'
 }
@@ -35,45 +33,52 @@ need() {
   return 1
 }
 
-# tests_claim <path> <method>: true when the method body, or the body of a method of the same file it calls, tests namesClaim.
-tests_claim() {
-  local callee
-  grep -qE 'namesClaim\(' <<<"${BODY}" && return 0
-  for callee in $(grep -oE '[a-zA-Z]+\(' <<<"${BODY}" | tr -d '(' | sort -u); do
-    body_of "$1" "${callee}" | grep -qE 'namesClaim\(' && return 0
-  done
-  return 1
+# called_bodies <path> <body>: the bodies of the methods of the same file that <body> calls by their plain name.
+called_bodies() {
+  local name out=""
+  while IFS= read -r name; do
+    [ -n "${name}" ] && out+="$(body_of "$1" "${name}")"$'\n'
+  done < <(grep -oE '(^|[^.A-Za-z0-9_])[a-z][A-Za-z0-9_]*\(' <<<"$2" | sed -E 's/^[^a-z]*//; s/\($//' | sort -u)
+  printf '%s' "${out}"
 }
 
 # concern-wakes-only-with-claim/reads-the-text
-# The methods that decide whether a concern wakes an agent must not test the concern's statement or content.
-text_source='statement|content|stated\(|FIELD_STATEMENT'
-text_test='\.(contains|matches|startsWith|endsWith|indexOf|replaceAll|regionMatches|find)\(|Pattern|Matcher|containsAny'
-check_reads_text() {
-  local path="$1" method="$2"
-  [ -f "${path}" ] || return 0
-  BODY="$(body_of "${path}" "${method}")"
-  if grep -qiE "${text_source}" <<<"${BODY}" && grep -qE "${text_test}" <<<"${BODY}"; then
-    arch_fail reads-the-text "${path}: ${method} tests the text of the concern: $(grep -iE "${text_test}" <<<"${BODY}" | head -n 1 | sed 's/^[[:space:]]*//')"
-  fi
-}
-check_reads_text "${verdicts}" of
-for m in namedDomains wakesNobody isConcern namesClaim raisesDoubt; do check_reads_text "${orch}" "${m}"; done
-check_reads_text "${call}" namesClaim
+# The code that decides: the overloads of SignalVerdicts.of and namesDoubt, and the orchestrator's namedDomains and the helpers it uses.
+text_test='\.(contains|matches|startsWith|endsWith|indexOf|equalsIgnoreCase|toLowerCase|toUpperCase|split)\(|Pattern|regex|replaceAll'
+text_source='stated\(\)|statement|content|\.text\b|text\(\)'
+decide=""
+for m in of namesDoubt; do
+  BODY="$(body_of "${verdicts}" "${m}")"
+  decide+="${BODY}"$'\n'
+done
+if need reads-the-text "${orch}" namedDomains; then
+  decide+="${BODY}"$'\n'"$(called_bodies "${orch}" "${BODY}")"$'\n'
+fi
+if [ -z "${decide//[[:space:]]/}" ]; then
+  arch_fail reads-the-text "no method that decides whether a concern wakes an agent was found, so nothing can be checked"
+else
+  hits="$(grep -E "${text_source}" <<<"${decide}" | grep -E "${text_test}" || true)"
+  while IFS= read -r line; do
+    [ -n "${line}" ] && arch_fail reads-the-text "the code that decides whether a concern wakes an agent tests the concern's text: $(sed -E 's/^[[:space:]]+//' <<<"${line}")"
+  done <<<"${hits}"
+fi
 
 # concern-wakes-only-with-claim/recheck-ungated
 if need recheck-ungated "${verdicts}" of; then
-  grep -qE 'namesClaim\(' <<<"${BODY}" || arch_fail recheck-ungated "${verdicts}: of publishes a concern that names an agent as the recheck question without testing namesClaim"
+  grep -qE 'namesDoubt\(' <<<"${BODY}" || arch_fail recheck-ungated "${verdicts}: SignalVerdicts.of publishes a concern that names an agent as the recheck question without testing namesDoubt"
 fi
 
 # concern-wakes-only-with-claim/reengage-ungated
-# concern-wakes-only-with-claim/question-needs-no-claim: allowed, so nothing here asks a plain question for a claim; only the concern's path is tested.
+# The test may sit in a helper of the same file that namedDomains calls (wakesNobody).
 if need reengage-ungated "${orch}" namedDomains; then
-  tests_claim "${orch}" || arch_fail reengage-ungated "${orch}: namedDomains returns the domains of a concern without testing namesClaim"
+  reach="${BODY}"$'\n'"$(called_bodies "${orch}" "${BODY}")"
+  grep -qE 'namesDoubt\(' <<<"${reach}" || arch_fail reengage-ungated "${orch}: namedDomains returns the domains of a concern without testing namesDoubt, so each domain owner is re-convened"
 fi
+
+# concern-wakes-only-with-claim/question-needs-no-claim: an allowance. A plain question starts its recheck without a claim, so nothing is judged here.
 
 # concern-wakes-only-with-claim/claim-field-dropped
 if need claim-field-dropped "${verdicts}" verdict; then
-  grep -E 'FIELD_CLAIM' <<<"${BODY}" | grep -qiE 'put' || arch_fail claim-field-dropped "${verdicts}: verdict does not put the claim (FIELD_CLAIM) in the verdict's metadata"
+  grep -qE 'FIELD_DOUBTED' <<<"${BODY}" || arch_fail claim-field-dropped "${verdicts}: SignalVerdicts.verdict does not put the claim in the verdict's metadata (FIELD_DOUBTED)"
 fi
 arch_done
