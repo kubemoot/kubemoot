@@ -39,7 +39,7 @@ class PlacementBeansTest {
                         + "{\"name\":\"ghost\",\"endpoint\":\"http://g\",\"lastProbedAt\":\"2020-01-01T00:00:00Z\"}]"));
         var clients = new PlacementClients(Optional.of(server.url()), M);
         var selector = new ServerSelector(new NoClusterBus(), M, null, null, null);
-        selector.useStateDocuments(PlacementBeans.serverDocuments(clients, M));
+        selector.useStateDocuments(PlacementBeans.serverDocuments(clients));
 
         assertEquals(java.util.List.of("rig0"), selector.readState().stream().map(ServerState::name).toList());
         assertTrue(selector.lastReadError().isEmpty());
@@ -50,7 +50,7 @@ class PlacementBeansTest {
         server.on("GET", "/placement/v1/servers", FakePlacementServer.Reply.json(503, "{\"code\":\"not_leader\"}"));
         var clients = new PlacementClients(Optional.of(server.url()), M);
         var selector = new ServerSelector(new NoClusterBus(), M, null, null, null);
-        selector.useStateDocuments(PlacementBeans.serverDocuments(clients, M));
+        selector.useStateDocuments(PlacementBeans.serverDocuments(clients));
 
         assertTrue(selector.readState().isEmpty());
         assertTrue(selector.lastReadError().isPresent());
@@ -59,7 +59,7 @@ class PlacementBeansTest {
     @Test
     void withoutAServiceThereIsNoStateAndTheReasonSaysTheCallRunsOnTheBoundServer() throws Exception {
         var clients = new PlacementClients(Optional.empty(), M);
-        var source = PlacementBeans.serverDocuments(clients, M);
+        var source = PlacementBeans.serverDocuments(clients);
         var e = assertThrows(IOException.class, source::read);
         assertTrue(e.getMessage().contains("bound to"));
 

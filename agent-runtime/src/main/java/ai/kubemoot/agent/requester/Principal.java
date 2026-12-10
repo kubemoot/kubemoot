@@ -46,7 +46,7 @@ public record Principal(String kind, String issuer, String id, String displayNam
     static final int MAX_ASSERTION_CHARS = 2048;
 
     /** A trial is a CrewFitness name: a DNS subdomain. */
-    private static final Pattern TRIAL = Pattern.compile("[a-z0-9]([-a-z0-9.]{0,251}[a-z0-9])?");
+    private static final Pattern TRIAL_NAME = Pattern.compile("[a-z0-9]([-a-z0-9.]{0,251}[a-z0-9])?");
 
     private static final Pattern PRINTABLE = Pattern.compile("[\\x21-\\x7e]+");
     private static final Pattern TOKEN = Pattern.compile("[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+");
@@ -106,7 +106,7 @@ public record Principal(String kind, String issuer, String id, String displayNam
             return null;
         }
         String text = value.asText();
-        return TRIAL.matcher(text).matches() ? text : null;
+        return TRIAL_NAME.matcher(text).matches() ? text : null;
     }
 
     /** The id is pseudonymous, but it names a person's conversations: keep it out of default logs. */

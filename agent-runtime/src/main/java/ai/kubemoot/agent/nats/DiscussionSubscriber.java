@@ -1060,7 +1060,7 @@ public class DiscussionSubscriber {
                                   long triageMs, Stopwatch triageStartMs) {
         // The coordinator already judged this agent relevant, so it always runs
         // the full tool-calling evaluation on the primary GPU.
-        String mullingGpuLabel = AcceleratorLabels.fromEndpoint(ModelBinding.endpoint(properties));
+        String mullingGpuLabel = AcceleratorLabels.fromEndpoint(ModelBinding.staticEndpoint(properties));
 
         publishSignal(subject, threadId, SIGNAL_EVALUATING, "Running tool-calling evaluation",
                 SignalTiming.of(triageMs, triageStartMs.startedAtMs()), NOT_PLACED);
@@ -1759,7 +1759,7 @@ public class DiscussionSubscriber {
                 properties.discuss().coordinator(), false));
         // The configured model until a call has run; extraMetadata names the
         // model the calls ran on (ModelAttribution) once they have.
-        metadata.put(ModelAttribution.FIELD_MODEL_NAME, ModelBinding.model(properties.model().model()));
+        metadata.put(ModelAttribution.FIELD_MODEL_NAME, ModelBinding.modelName(properties.model().model()));
         if (gpuLabel != null && !gpuLabel.isEmpty()) {
             AcceleratorLabels.put(metadata, gpuLabel);
         }

@@ -66,14 +66,6 @@ public class ModelQualityEvidence {
         this.reader = reader;
     }
 
-    private static Executor backgroundReader() {
-        return r -> {
-            Thread t = new Thread(r, "model-quality-evidence");
-            t.setDaemon(true);
-            t.start();
-        };
-    }
-
     /** The evidence for a build and a kind of work, from the latest snapshot; empty when there is none. */
     public Optional<QualityBlend.Evidence> of(String buildId, String work) {
         refreshIfDue();

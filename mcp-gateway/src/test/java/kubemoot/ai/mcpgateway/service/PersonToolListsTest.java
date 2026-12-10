@@ -313,6 +313,7 @@ class PersonToolListsTest {
     @Test
     void aRefreshThatWasInFlightWhenTheConnectionEndedDoesNotPutTheAnswerBack() throws Exception {
         java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch settled = new java.util.concurrent.CountDownLatch(1);
         AtomicInteger asked = new AtomicInteger();
         CallerCredentialCaller slow = new CallerCredentialCaller(properties, WebClient.builder(), mapper) {
             @Override
@@ -323,7 +324,8 @@ class PersonToolListsTest {
                 return Mono.fromCallable(() -> {
                     release.await();
                     return (Listing) new Listed(Set.of("search"));
-                }).subscribeOn(reactor.core.scheduler.Schedulers.boundedElastic());
+                }).subscribeOn(reactor.core.scheduler.Schedulers.boundedElastic())
+                        .doFinally(signal -> settled.countDown());
             }
         };
         PersonToolLists lists = new PersonToolLists(properties.getPersonTools(), slow, clock);
@@ -336,7 +338,7 @@ class PersonToolListsTest {
         leaseStatus.put("conv-alice", 410);
         allowed(lists, config, "conv-alice", "alice");
         release.countDown();
-        Thread.sleep(300);
+        assertTrue(settled.await(5, java.util.concurrent.TimeUnit.SECONDS), "the refresh ended, completed or cancelled");
 
         assertEquals(0, lists.size(), "the cancelled refresh must not re-insert what the connection's end evicted");
     }

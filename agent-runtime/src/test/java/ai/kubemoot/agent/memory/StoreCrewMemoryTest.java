@@ -141,7 +141,7 @@ class StoreCrewMemoryTest {
                 + "\"attributes\":{\"topic\":\"style\",\"key\":\"tone\"}}}]}");
         String out = memory("alpha", true).recallForContext("q", alice());
         assertTrue(out.contains("## Facts About The Person Asking"), out);
-        List<String> scopes = seen.stream().map(s -> s.body()).toList();
+        List<String> scopes = seen.stream().map(Seen::body).toList();
         assertEquals(3, scopes.size(), "one recall for the crew, one for the person, one for the Moot");
         JsonNode person = mapper.readTree(scopes.get(1));
         assertEquals("person", person.path("scope").path("scope").asText());

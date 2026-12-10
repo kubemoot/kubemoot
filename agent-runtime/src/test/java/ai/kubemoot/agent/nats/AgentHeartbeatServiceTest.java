@@ -25,7 +25,7 @@ class AgentHeartbeatServiceTest {
     void setUp() {
         natsProvider = mock(NatsConnectionProvider.class);
         when(natsProvider.scope()).thenReturn(CrewScope.of("ns-a", "crew-a"));
-        properties = stubProperties("test-agent", true, 60, "kubemoot_agent_state_crew-a");
+        properties = stubProperties("test-agent", true, 60);
         service = new AgentHeartbeatService(natsProvider, properties);
     }
 
@@ -95,7 +95,7 @@ class AgentHeartbeatServiceTest {
         when(natsProvider.getConnection()).thenReturn(conn);
         when(conn.keyValue("kubemoot_agent_state_crew-a")).thenReturn(kv);
         var svc = new AgentHeartbeatService(natsProvider,
-                stubProperties("test-agent", true, configured, "kubemoot_agent_state_crew-a"));
+                stubProperties("test-agent", true, configured));
 
         svc.publishHeartbeat();
 
@@ -173,7 +173,7 @@ class AgentHeartbeatServiceTest {
     // --- Stub ---
 
     private static AgentProperties stubProperties(String agentName, boolean heartbeatEnabled,
-                                                    int intervalSeconds, String kvBucket) {
+                                                    int intervalSeconds) {
         return new AgentProperties() {
             @Override public ai.kubemoot.agent.config.AgentProperties.Scheduler scheduler() { return ai.kubemoot.agent.TestStubs.scheduler(); }
             @Override public Memory memory() { return ai.kubemoot.agent.TestStubs.memory(); }

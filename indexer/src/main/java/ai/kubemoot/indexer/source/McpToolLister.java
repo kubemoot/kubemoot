@@ -75,14 +75,6 @@ public class McpToolLister {
         }
     }
 
-    /**
-     * The tools of the server at {@code baseUrl}, over the given transport, sorted by name. The first
-     * listing for a server in a run is the one every caller gets, so the checksum and the index agree.
-     *
-     * @throws IllegalArgumentException when the transport is unknown
-     * @throws IllegalStateException when the server cannot be reached, does not speak MCP, or does not
-     *     finish describing its tools within the limits; nothing partial is ever returned
-     */
     /** The credential the indexer was given for the server it lists. */
     public static Auth authOf(ai.kubemoot.indexer.config.IndexerConfig config) {
         return new Auth(config.mcpServerBearerToken(), config.mcpServerApiKey(), config.mcpServerAuthHeader());
@@ -92,6 +84,14 @@ public class McpToolLister {
         return list(baseUrl, transport, Auth.NONE);
     }
 
+    /**
+     * The tools of the server at {@code baseUrl}, over the given transport, sorted by name. The first
+     * listing for a server in a run is the one every caller gets, so the checksum and the index agree.
+     *
+     * @throws IllegalArgumentException when the transport is unknown
+     * @throws IllegalStateException when the server cannot be reached, does not speak MCP, or does not
+     *     finish describing its tools within the limits; nothing partial is ever returned
+     */
     public List<Tool> list(String baseUrl, String transport, Auth auth) {
         String key = baseUrl + "|" + transport;
         List<Tool> known = listings.get(key);

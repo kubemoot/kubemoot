@@ -6,6 +6,7 @@ import io.fabric8.kubernetes.client.dsl.base.PatchType;
 import jakarta.annotation.PreDestroy;
 import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
+import java.util.concurrent.atomic.AtomicReference;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -61,7 +62,7 @@ public class PodRoleLabeler implements Leadership.RoleMarker {
     private boolean peersClear;
     private boolean desired;
     private boolean running;
-    private volatile BooleanSupplier lease = () -> true;
+    private final AtomicReference<BooleanSupplier> lease = new AtomicReference<>(() -> true);
 
     @Inject
     public PodRoleLabeler(ServiceSettings settings, KubernetesClient client) {
@@ -69,7 +70,7 @@ public class PodRoleLabeler implements Leadership.RoleMarker {
     }
 
     private PodRoleLabeler(ServiceSettings settings, PodPatcher patcher, ExecutorService executor) {
-        this(settings, patcher, (Executor) executor, executor);
+        this(settings, patcher, executor, executor);
     }
 
     PodRoleLabeler(ServiceSettings settings, PodPatcher patcher, Executor executor) {
@@ -114,12 +115,12 @@ public class PodRoleLabeler implements Leadership.RoleMarker {
 
     @Override
     public void bindLease(BooleanSupplier leading) {
-        this.lease = leading;
+        this.lease.set(leading);
     }
 
     /** True while the replica still wants the leader role and still holds the lease: checked before each write that depends on it. */
     private boolean leading() {
-        return wanted() && lease.getAsBoolean();
+        return wanted() && lease.get().getAsBoolean();
     }
 
     @Override
@@ -203,7 +204,7 @@ public class PodRoleLabeler implements Leadership.RoleMarker {
 
     /** Writes the own label; nothing when the lease went before the write (the next step shows the role it has). */
     private boolean writeStep(Target pod, boolean want) {
-        if (want && !lease.getAsBoolean()) {
+        if (want && !lease.get().getAsBoolean()) {
             return false;
         }
         patcher.label(pod.namespace(), pod.pod(), want ? LEADER : null);

@@ -1750,7 +1750,7 @@ public class ChatService {
         // KV returned nothing - self-fetch directly from server endpoints.
         // This is the fix for the NATS-stall degraded path.
         if (directProber != null) {
-            String staticEp = ModelBinding.endpoint(properties);
+            String staticEp = ModelBinding.staticEndpoint(properties);
             long direct = directProber.resolveFootprintMiB(states, staticEp, modelName);
             if (direct > 0) {
                 log.info("Self-fetch footprint for model {}: {}MiB ({})", modelName, direct, noStateReason());
@@ -1788,7 +1788,7 @@ public class ChatService {
 
     private MullingPick pickMullingChatModel(int promptCharCount, ai.kubemoot.agent.modelserver.CapacityWait wait,
                                              String threadId, String kind) {
-        var staticEndpoint = ModelBinding.endpoint(properties);
+        var staticEndpoint = ModelBinding.staticEndpoint(properties);
 
         // Static-fallback guards (selector/pool unwired, ticket manager unwired,
         // or footprint unknown/unestimable). Resolution order for the footprint
@@ -1968,6 +1968,19 @@ public class ChatService {
     }
 
     /**
+     * The model name the operator bound to this agent, or "unset" when it bound none. It is a preference
+     * and a label for what a response reports, never the model a call uses: a call takes its model from
+     * {@link #boundModel(java.util.List)}, over what the servers offer.
+     */
+    private String configuredModel() {
+        return ModelBinding.modelName(properties.model().model());
+    }
+
+    private String boundModel(java.util.List<ServerState> states) {
+        return boundModel(configuredModel(), states);
+    }
+
+    /**
      * The model this agent's calls are bound to, read against the servers' state now: the model the
      * operator bound to it when a ready server has it, otherwise the best model the servers offer.
      * The configured name is a preference and never what a call uses on its own: a model no server has
@@ -1975,19 +1988,6 @@ public class ChatService {
      * state to read, or no model offered, it is the configured name, and the placement refuses the
      * call by naming the cause ({@link ai.kubemoot.agent.modelserver.NoModelAvailableException}).
      */
-    /**
-     * The model name the operator bound to this agent, or "unset" when it bound none. It is a preference
-     * and a label for what a response reports, never the model a call uses: a call takes its model from
-     * {@link #boundModel(java.util.List)}, over what the servers offer.
-     */
-    private String configuredModel() {
-        return ModelBinding.model(properties.model().model());
-    }
-
-    private String boundModel(java.util.List<ServerState> states) {
-        return boundModel(configuredModel(), states);
-    }
-
     private String boundModel(String configured, java.util.List<ServerState> states) {
         String bound = ai.kubemoot.agent.modelserver.AvailableModels.bound(configured, states);
         String pair = configured + " -> " + bound;
@@ -2009,7 +2009,7 @@ public class ChatService {
         if (states.isEmpty()) {
             // Readiness is unknown, not "no server is ready": when no direct probe finds a fitting
             // endpoint, the call runs on the server this agent is bound to.
-            String endpoint = ModelBinding.endpoint(properties);
+            String endpoint = ModelBinding.staticEndpoint(properties);
             return degradedMullingPick(preferred, endpoint, resolveOccupancyMiB(states, preferred))
                     .or(() -> {
                         log.warn("Readiness unknown ({}): the call runs on the bound server {}", noStateReason(), endpoint);
@@ -2503,7 +2503,7 @@ public class ChatService {
             log.info("simpleLlmCall: no server fit ({}) - falling back to static endpoint", nfe.predictorReason());
             return staticPick(STATIC_FALLBACK + " (no-fit)",
                     boundModel(serverSelector == null ? null : serverSelector.readState()),
-                    ModelBinding.endpoint(properties));
+                    ModelBinding.staticEndpoint(properties));
         }
     }
 
@@ -2572,7 +2572,7 @@ public class ChatService {
 
     /** The engine of the static endpoint: its declared type, else a plain OpenAI-compatible server. */
     private ai.kubemoot.agent.modelserver.ChatEngine staticEngine() {
-        return ai.kubemoot.agent.modelserver.ChatEngines.forType(ModelBinding.server(properties));
+        return ai.kubemoot.agent.modelserver.ChatEngines.forType(ModelBinding.engineType(properties));
     }
 
     /**
@@ -2962,7 +2962,7 @@ public class ChatService {
 
     /** The static endpoint triage calls use when the scheduler cannot place them: the dedicated one, else the agent's. */
     private String triageEndpoint() {
-        return ModelBinding.triageEndpoint(properties).orElseGet(() -> ModelBinding.endpoint(properties));
+        return ModelBinding.triageEndpoint(properties).orElseGet(() -> ModelBinding.staticEndpoint(properties));
     }
 
     /**

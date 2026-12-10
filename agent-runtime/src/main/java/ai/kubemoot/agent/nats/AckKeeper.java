@@ -55,7 +55,7 @@ final class AckKeeper implements AutoCloseable {
     private final Runnable onWedged;
     /** One claim on the request: whoever moves it out of OPEN first, the owner (close) or the keeper (wedged), keeps it. */
     private final AtomicReference<State> state = new AtomicReference<>(State.OPEN);
-    private volatile ScheduledFuture<?> task;
+    private final AtomicReference<ScheduledFuture<?>> task = new AtomicReference<>();
 
     private AckKeeper(Message msg, Duration ackWait, LongSupplier progressMillis, LongSupplier clock, Runnable onWedged) {
         this.msg = msg;
@@ -79,7 +79,7 @@ final class AckKeeper implements AutoCloseable {
     static AckKeeper start(Message msg, Duration ackWait, LongSupplier progressMillis, Runnable onWedged) {
         AckKeeper keeper = new AckKeeper(msg, ackWait, progressMillis, System::currentTimeMillis, onWedged);
         long every = Math.max(ackWait.dividedBy(PER_ACK_WAIT).toMillis(), SHORTEST.toMillis());
-        keeper.task = SCHEDULER.scheduleWithFixedDelay(keeper::tick, every, every, TimeUnit.MILLISECONDS);
+        keeper.task.set(SCHEDULER.scheduleWithFixedDelay(keeper::tick, every, every, TimeUnit.MILLISECONDS));
         return keeper;
     }
 
@@ -137,7 +137,7 @@ final class AckKeeper implements AutoCloseable {
     }
 
     private void cancel() {
-        ScheduledFuture<?> t = task;
+        ScheduledFuture<?> t = task.get();
         if (t != null) {
             t.cancel(false);
         }
