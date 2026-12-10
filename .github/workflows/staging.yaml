@@ -140,7 +140,9 @@ jobs:
     name: go-${{ matrix.module }}
     needs: plan
     if: inputs.lint || inputs.medium_tests
-    runs-on: homelab-runners
+    # moot-store's PostgreSQL tests start a pgvector container (testcontainers), which needs the
+    # Docker daemon of a hosted runner; the cluster runners have none.
+    runs-on: ${{ matrix.module == 'moot-store' && 'ubuntu-latest' || 'homelab-runners' }}
     strategy:
       fail-fast: false
       matrix:
