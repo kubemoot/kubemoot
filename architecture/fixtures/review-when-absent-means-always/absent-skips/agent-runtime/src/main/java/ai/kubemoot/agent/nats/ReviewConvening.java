@@ -5,11 +5,16 @@ final class ReviewConvening {
     enum When { ALWAYS, DISAGREEMENT, NEVER }
 
     static When when(Optional<String> value) {
+        return parse(When.class, value, When.NEVER, "when");
+    }
+
+    private static <E extends Enum<E>> E parse(Class<E> type, Optional<String> value, E fallback, String setting) {
         var text = value.orElse("").strip();
-        if (text.isEmpty()) return When.NEVER;
-        for (When w : When.values()) {
-            if (w.name().equalsIgnoreCase(text)) return w;
+        if (text.isEmpty()) return fallback;
+        for (E e : type.getEnumConstants()) {
+            if (e.name().replace("_", "").equalsIgnoreCase(text)) return e;
         }
-        return When.ALWAYS;
+        log.warn("Unknown review {} '{}'; using {}", setting, text, fallback);
+        return fallback;
     }
 }
