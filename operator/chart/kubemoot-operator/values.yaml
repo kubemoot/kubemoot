@@ -1096,5 +1096,7 @@ archetypes:
     review:
       # When the review phase runs: always (today's behavior), disagreement (only when the
       # evaluation produced a concern, a block or a failure, or differing verdicts) or never.
-      # Empty leaves the archetype's own default, always.
-      when: ""
+      # The shipped consent-3 does not review: on the reference crew's fitness scenarios the
+      # review did not change how many answers passed and tripled the time to an answer.
+      # Set always or disagreement to turn it on; empty leaves the CRD's own default, always.
+      when: "never"
