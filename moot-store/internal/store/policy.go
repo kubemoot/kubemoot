@@ -276,19 +276,22 @@ func (h Handle) Encode() string {
 	return base64.RawURLEncoding.EncodeToString([]byte(string(h.Scope) + "\x00" + h.Key + "\x00" + h.ID))
 }
 
+// errNotHandle is the reason ParseHandle gives for any string that is not a fact handle.
+const errNotHandle = "not a fact handle"
+
 // ParseHandle decodes a handle; anything else is ErrInvalid.
 func ParseHandle(s string) (Handle, error) {
 	raw, err := base64.RawURLEncoding.DecodeString(s)
 	if err != nil {
-		return Handle{}, invalid("not a fact handle")
+		return Handle{}, invalid(errNotHandle)
 	}
 	parts := strings.SplitN(string(raw), "\x00", 3)
 	if len(parts) != 3 || parts[2] == "" {
-		return Handle{}, invalid("not a fact handle")
+		return Handle{}, invalid(errNotHandle)
 	}
 	h := Handle{Scope: Scope(parts[0]), Key: parts[1], ID: parts[2]}
 	if !validHandleKey(h) || len(h.ID) > MaxIDBytes {
-		return Handle{}, invalid("not a fact handle")
+		return Handle{}, invalid(errNotHandle)
 	}
 	return h, nil
 }

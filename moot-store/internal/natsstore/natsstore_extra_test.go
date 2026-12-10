@@ -240,22 +240,9 @@ func TestErasureSurvivesConcurrentWrites(t *testing.T) {
 	var wg sync.WaitGroup
 	for i := 0; i < n; i++ {
 		conv := fmt.Sprintf("c%d", i)
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			f := store.Fact{ID: "shared", Text: "a fact several conversations confirmed", Source: store.Source{ConversationID: conv}}
-			if _, err := s.Write(ctx, moot, f); err != nil {
-				t.Errorf("write %s: %v", conv, err)
-			}
-		}()
+		goAsync(&wg, func() { writeSharedFact(t, s, moot, conv) })
 		if i%2 == 0 {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
-				if _, err := s.EraseConversation(ctx, conv); err != nil {
-					t.Errorf("erase %s: %v", conv, err)
-				}
-			}()
+			goAsync(&wg, func() { eraseConversationOf(t, s, conv) })
 		}
 	}
 	wg.Wait()
@@ -269,6 +256,28 @@ func TestErasureSurvivesConcurrentWrites(t *testing.T) {
 	}
 	if idx := dump(t, nc, prefix); strings.Contains(idx, "shared") {
 		t.Fatalf("a record is left behind:\n%s", idx)
+	}
+}
+
+// goAsync runs fn in a goroutine the wait group tracks.
+func goAsync(wg *sync.WaitGroup, fn func()) {
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		fn()
+	}()
+}
+
+func writeSharedFact(t *testing.T, s *natsstore.Store, moot store.ScopeRef, conv string) {
+	f := store.Fact{ID: "shared", Text: "a fact several conversations confirmed", Source: store.Source{ConversationID: conv}}
+	if _, err := s.Write(context.Background(), moot, f); err != nil {
+		t.Errorf("write %s: %v", conv, err)
+	}
+}
+
+func eraseConversationOf(t *testing.T, s *natsstore.Store, conv string) {
+	if _, err := s.EraseConversation(context.Background(), conv); err != nil {
+		t.Errorf("erase %s: %v", conv, err)
 	}
 }
 
