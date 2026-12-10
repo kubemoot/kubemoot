@@ -283,9 +283,9 @@ func queryProblems(q string) []string {
 	if strings.Count(q, `"`)%2 != 0 {
 		out = append(out, "has an odd number of quotes")
 	}
-	for _, pair := range []string{"{}", "()"} {
-		if strings.Count(q, pair[:1]) != strings.Count(q, pair[1:]) {
-			out = append(out, "has unbalanced "+pair)
+	for _, br := range []struct{ open, closing string }{{"{", "}"}, {"(", ")"}} {
+		if strings.Count(q, br.open) != strings.Count(q, br.closing) {
+			out = append(out, "has unbalanced "+br.open+br.closing)
 		}
 	}
 	return out
@@ -308,36 +308,49 @@ func TestQueryProblemsFindsABrokenQuery(t *testing.T) {
 	}
 }
 
+// templateVar is one variable of a dashboard's templating list.
+type templateVar struct {
+	Name       string `json:"name"`
+	Definition string `json:"definition"`
+	Query      any    `json:"query"`
+}
+
+// queries are the query texts the variable carries: its definition and its query, as a string or an object.
+func (v templateVar) queries() []string {
+	out := []string{v.Definition}
+	switch q := v.Query.(type) {
+	case string:
+		out = append(out, q)
+	case map[string]any:
+		if s, ok := q["query"].(string); ok {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+func readTemplateVars(t *testing.T, file string) []templateVar {
+	t.Helper()
+	var d struct {
+		Templating struct {
+			List []templateVar `json:"list"`
+		} `json:"templating"`
+	}
+	b, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(b, &d); err != nil {
+		t.Fatal(err)
+	}
+	return d.Templating.List
+}
+
 func TestEveryTemplateQueryIsWellFormed(t *testing.T) {
 	files, _ := filepath.Glob(filepath.Join(chartDir, "dashboards", "*.json"))
 	for _, f := range files {
-		var d struct {
-			Templating struct {
-				List []struct {
-					Name       string `json:"name"`
-					Definition string `json:"definition"`
-					Query      any    `json:"query"`
-				} `json:"list"`
-			} `json:"templating"`
-		}
-		b, err := os.ReadFile(f)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := json.Unmarshal(b, &d); err != nil {
-			t.Fatal(err)
-		}
-		for _, v := range d.Templating.List {
-			queries := []string{v.Definition}
-			switch q := v.Query.(type) {
-			case string:
-				queries = append(queries, q)
-			case map[string]any:
-				if s, ok := q["query"].(string); ok {
-					queries = append(queries, s)
-				}
-			}
-			for _, q := range queries {
+		for _, v := range readTemplateVars(t, f) {
+			for _, q := range v.queries() {
 				for _, p := range queryProblems(q) {
 					t.Errorf("%s variable %s: %q %s", filepath.Base(f), v.Name, q, p)
 				}

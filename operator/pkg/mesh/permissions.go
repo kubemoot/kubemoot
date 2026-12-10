@@ -18,6 +18,14 @@ import (
 	"github.com/kubemoot/kubemoot/operator/pkg/bus"
 )
 
+// Format strings of the JetStream API subjects several profiles grant.
+const (
+	jsStreamInfoKV = "$JS.API.STREAM.INFO.KV_%s"
+	jsStreamInfo   = "$JS.API.STREAM.INFO.%s"
+	jsStreamMsgGet = "$JS.API.STREAM.MSG.GET.%s"
+	jsConsumerInfo = "$JS.API.CONSUMER.INFO.%s.%s"
+)
+
 // Permissions are the NATS subjects one component's user may publish to and subscribe to. Every
 // profile names both lists: in a NATS user an empty list means "allow everything", so a profile
 // with only a subscribe list would publish anywhere.
@@ -69,7 +77,7 @@ func (i Identity) inbox(component string) string { return i.InboxPrefix(componen
 // kvKeys: bucket info (a key listing asks for it) and direct get, the read form of a bucket.
 func kvRead(bucket string) []string {
 	return []string{
-		fmt.Sprintf("$JS.API.STREAM.INFO.KV_%s", bucket),
+		fmt.Sprintf(jsStreamInfoKV, bucket),
 		fmt.Sprintf("$JS.API.DIRECT.GET.KV_%s", bucket),
 		fmt.Sprintf("$JS.API.DIRECT.GET.KV_%s.>", bucket),
 	}
@@ -102,8 +110,8 @@ func consumerCalls(stream string) []string {
 func objectRead(bucket string) []string {
 	s := "OBJ_" + bucket
 	return append([]string{
-		fmt.Sprintf("$JS.API.STREAM.INFO.%s", s),
-		fmt.Sprintf("$JS.API.STREAM.MSG.GET.%s", s),
+		fmt.Sprintf(jsStreamInfo, s),
+		fmt.Sprintf(jsStreamMsgGet, s),
 		fmt.Sprintf("$JS.API.DIRECT.GET.%s", s),
 		fmt.Sprintf("$JS.API.DIRECT.GET.%s.>", s),
 	}, consumerCalls(s)...)
@@ -133,7 +141,7 @@ func pullFrom(stream string) []string {
 // streamConsume reads a stream by an ordered or bound consumer, and acknowledges.
 func streamConsume(stream string) []string {
 	return append([]string{
-		fmt.Sprintf("$JS.API.STREAM.INFO.%s", stream),
+		fmt.Sprintf(jsStreamInfo, stream),
 		fmt.Sprintf("$JS.ACK.%s.>", stream),
 	}, consumerCalls(stream)...)
 }
@@ -141,7 +149,7 @@ func streamConsume(stream string) []string {
 // boundConsumer binds one durable consumer the operator created: inspect it, acknowledge on it.
 func boundConsumer(stream, consumer string) []string {
 	return []string{
-		fmt.Sprintf("$JS.API.CONSUMER.INFO.%s.%s", stream, consumer),
+		fmt.Sprintf(jsConsumerInfo, stream, consumer),
 		fmt.Sprintf("$JS.ACK.%s.%s.>", stream, consumer),
 	}
 }
@@ -191,7 +199,7 @@ func (i Identity) agentPermissions() Permissions {
 		bus.ModelLifecycleSubjectPrefix + "*",
 		// The heartbeat: this agent's key only.
 		fmt.Sprintf("$KV.%s.%s", i.StateBucket(), i.HeartbeatKey()),
-		fmt.Sprintf("$JS.API.STREAM.INFO.KV_%s", i.StateBucket()),
+		fmt.Sprintf(jsStreamInfoKV, i.StateBucket()),
 	}
 	pub = append(pub, streamConsume(i.DiscussStream())...)
 	for _, b := range []string{i.ConversationsBucket(), i.LatencyBucket()} {
@@ -217,11 +225,11 @@ func (i Identity) coordinatorGrants() []string {
 	req, log := i.RequestStream(), i.CoordinatorStream()
 	g := []string{
 		fmt.Sprintf("kubemoot.coordinator.%s.%s.*", i.Namespace, i.Crew),
-		fmt.Sprintf("$JS.API.STREAM.INFO.%s", req),
-		fmt.Sprintf("$JS.API.CONSUMER.INFO.%s.%s", req, i.RequestConsumer()),
+		fmt.Sprintf(jsStreamInfo, req),
+		fmt.Sprintf(jsConsumerInfo, req, i.RequestConsumer()),
 		fmt.Sprintf("$JS.API.CONSUMER.MSG.NEXT.%s.%s", req, i.RequestConsumer()),
 		fmt.Sprintf("$JS.ACK.%s.%s.>", req, i.RequestConsumer()),
-		fmt.Sprintf("$JS.API.STREAM.INFO.%s", log),
+		fmt.Sprintf(jsStreamInfo, log),
 	}
 	g = append(g, consumerCalls(log)...)
 	g = append(g, fmt.Sprintf("$JS.ACK.%s.>", log))
@@ -238,8 +246,8 @@ func (i Identity) sidecarPermissions() Permissions {
 		bus.ModelLifecycleSubjectPrefix + "*",
 		fmt.Sprintf("kubemoot.artifacts.%s.%s.*", i.Namespace, i.Crew),
 		fmt.Sprintf("$KV.%s.%s", i.StateBucket(), i.HeartbeatKey()),
-		fmt.Sprintf("$JS.API.STREAM.INFO.KV_%s", i.StateBucket()),
-		fmt.Sprintf("$JS.API.STREAM.INFO.%s", i.DiscussStream()),
+		fmt.Sprintf(jsStreamInfoKV, i.StateBucket()),
+		fmt.Sprintf(jsStreamInfo, i.DiscussStream()),
 	}, boundConsumer(i.DiscussStream(), i.ConsumerName()), objectWrite(i.WorkspaceBucket()))
 	return Permissions{Publish: dedupe(pub), Subscribe: []string{i.inbox(ComponentSidecar), i.DiscussWildcard()}}
 }
@@ -264,11 +272,11 @@ func (i Identity) doorCrewPublish() []string {
 	pub := slices.Concat([]string{
 		i.RequestSubject(),
 		i.DiscussWildcard(),
-		fmt.Sprintf("$JS.API.STREAM.INFO.%s", req),
-		fmt.Sprintf("$JS.API.STREAM.MSG.GET.%s", req),
+		fmt.Sprintf(jsStreamInfo, req),
+		fmt.Sprintf(jsStreamMsgGet, req),
 		fmt.Sprintf("$JS.API.STREAM.MSG.DELETE.%s", req),
-		fmt.Sprintf("$JS.API.CONSUMER.INFO.%s.%s", req, i.RequestConsumer()),
-		fmt.Sprintf("$JS.API.STREAM.MSG.GET.%s", discuss),
+		fmt.Sprintf(jsConsumerInfo, req, i.RequestConsumer()),
+		fmt.Sprintf(jsStreamMsgGet, discuss),
 		fmt.Sprintf("$JS.API.STREAM.PURGE.%s", discuss),
 		fmt.Sprintf("$JS.API.STREAM.PURGE.%s", log),
 	}, streamConsume(discuss), streamConsume(log), pullFrom(discuss), pullFrom(log),
