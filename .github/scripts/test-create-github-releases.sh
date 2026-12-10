@@ -275,6 +275,26 @@ check "a components-only run succeeds" 0 "$status"
 check "marks none Latest" "2|0" \
   "$(grep -c '^gh release edit .* --draft=false --latest=false$' "$LOG")|$(grep -cE '^gh release (edit|create) .* --latest( |$)' "$LOG" || true)"
 
+# 5f. A release candidate's release (operator-chart-vX.Y.Z-rc.N) is a prerelease, never Latest,
+# beside a component that is neither; a rerun of a published candidate leaves it alone and does
+# not hand it Latest.
+rm -rf "${GH_STATE:?}"/*
+setup cand
+printf 'operator-chart-v0.95.0-rc.2\tKubemoot 0.95.0-rc.2 (release candidate)\trc.md\n' >> "${root}/cand/files/releases.tsv"
+echo "rc notes" > "${root}/cand/files/rc.md"
+printf 'operator-chart-v0.95.0-rc.2\tkubemoot_0.95.0-rc.2.intoto.jsonl\tghcr.test/kubemoot/charts/rc\tsha256:eee\n' >> "${root}/cand/files/provenance.tsv"
+bundle "${root}/cand/prov/sha256-eee.jsonl" charts/rc
+run cand && status=0 || status=$?
+check "a candidate run succeeds" "0|published" "${status}|$(state operator-chart-v0.95.0-rc.2)"
+check "the candidate is created a prerelease, not Latest" "--prerelease --latest=false" \
+  "$(grep '^gh release create operator-chart-v0.95.0-rc.2 ' "$LOG" | grep -o '[-]-prerelease --latest=false')"
+check "and published a prerelease, not Latest" "--prerelease --latest=false" \
+  "$(grep -o '[-]-prerelease --latest=false$' "${GH_STATE}/operator-chart-v0.95.0-rc.2/edit-args")"
+check "a component beside it is no prerelease" 0 "$(grep -c 'prerelease' "${GH_STATE}/alpha-v0.5.0/edit-args" || true)"
+run cand && status=0 || status=$?
+check "a rerun leaves the published candidate alone and does not make it Latest" "0|0|0" \
+  "${status}|$(grep -cE '^gh release (create|upload)' "$LOG" || true)|$(grep -cE '^gh release edit .* --latest$' "$LOG" || true)"
+
 # 6. A resumed run whose releases all finished (only the dispatch after them failed) is
 # left alone: no create, no upload, no second copy of an asset, and it succeeds.
 rm -rf "${GH_STATE:?}"/*
