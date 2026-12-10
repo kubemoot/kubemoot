@@ -2,7 +2,7 @@
 # Add the installer manifests to the GitHub Release of Kubemoot's own release, as assets, so
 # kmctl install fetches exactly the manifests that belong to the chart it installs:
 #   installer-manifests.tar.gz   the quickstart manifests (NATS and operator values, the Ollama
-#                                manifest, the starter crew), at the paths kmctl reads
+#                                manifest, the suggested models, the starter crew), at the paths kmctl reads
 #   checksums.txt                SHA-256 of the tarball
 # Both are listed in assets.tsv for create-github-releases.sh. sign-installer-assets.sh makes the same
 # two files in the signing job and signs checksums.txt, the way kmctl's release signs its own (cosign
@@ -24,7 +24,7 @@ tag="${3:?${usage}}"
 die() { echo "ERROR: $*" >&2; exit 1; }
 
 qs="${source_dir}/quickstart"
-manifests=(nats-values.yaml operator-values.yaml ollama.yaml crew/moot.yaml crew/promptmodules.yaml crew/agents.yaml crew/crew.yaml)
+manifests=(nats-values.yaml operator-values.yaml ollama.yaml models.yaml crew/moot.yaml crew/promptmodules.yaml crew/agents.yaml crew/crew.yaml)
 for m in "${manifests[@]}"; do
   [ -s "${qs}/${m}" ] || die "${qs}/${m} not found"
 done
