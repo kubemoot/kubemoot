@@ -55,6 +55,24 @@ class SignalToolTest {
     }
 
     @Test
+    void aConcernNamesItsClaimAndItsEvidenceInStructuredFields() {
+        assertTrue(tool.spec().parameters().properties().containsKey("claim"));
+        var named = tool.accept("""
+                {"kind":"concern","statement":"the node count is wrong","claim":"the cluster has 100 nodes",
+                 "evidence":"k8s-nodes/001-resources_list lists 7 nodes"}""").call();
+        assertTrue(named.namesClaim());
+        assertEquals("the cluster has 100 nodes", named.claim());
+        var bare = tool.accept("{\"kind\":\"concern\",\"statement\":\"the node count looks wrong\"}").call();
+        assertFalse(bare.namesClaim(), "a concern with no claim and no evidence names nothing");
+        var claimOnly = tool.accept("{\"kind\":\"concern\",\"statement\":\"x\",\"claim\":\"100 nodes\"}").call();
+        assertFalse(claimOnly.namesClaim(), "a claim with no evidence");
+        var evidenceOnly = tool.accept("{\"kind\":\"concern\",\"statement\":\"x\",\"evidence\":\"k1\"}").call();
+        assertFalse(evidenceOnly.namesClaim(), "evidence with no claim");
+        var malformed = tool.accept("{\"kind\":\"concern\",\"statement\":\"x\",\"claim\":[1],\"evidence\":{\"a\":1}}").call();
+        assertFalse(malformed.namesClaim(), "a claim or evidence that is not text names nothing");
+    }
+
+    @Test
     void aQuestionNamesTheAgentItIsSaidTo() {
         var outcome = tool.accept("""
                 {"kind":"question","to":"k8s-nodes","statement":"can you recheck the node count?",

@@ -27,6 +27,8 @@ final class SignalVerdicts {
     static final String FIELD_STATEMENT = "signalStatement";
     static final String FIELD_REASON = "signalReason";
     static final String FIELD_EVIDENCE = "signalEvidence";
+    /** The claim of the finding a concern doubts; with the evidence that contradicts it, it is what wakes another agent. */
+    static final String FIELD_CLAIM = "signalClaim";
     /** On a concern or question: the domains it touches, in the agent's own words. */
     static final String FIELD_DOMAINS = "signalDomains";
     /** On a declared kind outside the runtime's table: whether the archetype says it ends the turn. */
@@ -76,10 +78,11 @@ final class SignalVerdicts {
     /**
      * As {@link #of(SignalCall, Finding, boolean)}; {@code startsRecheck} is the archetype's flag for
      * the kind: a concern that names an agent is then published as the question that asks that agent
-     * to recheck. A concern naming no agent stays a concern.
+     * to recheck. A concern naming no agent, or naming no claim of that agent's finding with the evidence
+     * that contradicts it ({@link SignalCall#namesClaim()}), stays a concern.
      */
     static Verdict of(SignalCall call, Finding finding, boolean terminal, boolean startsRecheck) {
-        if (startsRecheck && call.effect() == SignalEffect.CONCERN && !call.to().isEmpty()) {
+        if (startsRecheck && call.effect() == SignalEffect.CONCERN && !call.to().isEmpty() && call.namesClaim()) {
             return BY_EFFECT.get(SignalEffect.QUESTION).apply(call, finding);
         }
         var verdict = BY_EFFECT.get(call.effect()).apply(call, finding);
@@ -109,6 +112,7 @@ final class SignalVerdicts {
         putIfPresent(meta, FIELD_STATEMENT, call.statement());
         putIfPresent(meta, FIELD_REASON, call.reason());
         putIfPresent(meta, FIELD_EVIDENCE, call.evidence());
+        putIfPresent(meta, FIELD_CLAIM, call.claim());
         if (!call.domains().isEmpty()) {
             meta.put(FIELD_DOMAINS, call.domains());
         }
