@@ -114,6 +114,11 @@ class ChatServiceCapacityTest {
         when(pool.forEndpoint(any(), eq(EP), eq(model), any(), anyInt(), any(), any())).thenReturn(chat);
     }
 
+    /** The model a call to the declared endpoint gets: a call builds its model for the endpoint it names, never the injected one. */
+    private void poolServesAnyEndpoint(ChatModel chat) {
+        when(pool.forEndpoint(any(), any(), anyString(), any(), anyInt(), any(), any())).thenReturn(chat);
+    }
+
     private ChatService service(GpuCapacityWaiter waiter, String candidatesJson) {
         return service(waiter, candidatesJson, null);
     }
@@ -338,12 +343,12 @@ class ChatServiceCapacityTest {
         assertEquals(PREFERRED, nfe.model());
     }
 
-    /** No capacity change can place a model no server has, so the call fails at once instead of waiting. */
+    /** A model no ready server has downloaded and nothing else on offer: no capacity change can place it, so the call fails at once instead of waiting. */
     @Test
     void modelNoServerHas_failsWithoutWaiting() {
-        var withoutIt = new ServerState("ollama-a", EP, 1, 0, 0, List.of(), true,
-                "2026-10-17T00:00:00Z", 32_768, Map.of(), Map.of("other:8b", 5_000L));
-        when(selector.readState()).thenReturn(List.of(withoutIt));
+        var withoutAny = new ServerState("ollama-a", EP, 1, 0, 0, List.of(), true,
+                "2026-10-17T00:00:00Z", 32_768, Map.of(), Map.of());
+        when(selector.readState()).thenReturn(List.of(withoutAny));
         when(selector.pickAndClaimWarm(anyString(), anyLong(), anyLong(), anyLong())).thenReturn(Optional.empty());
         when(selector.pickAndClaim(anyString(), anyLong(), anyLong(), anyLong())).thenReturn(Optional.empty());
         var signal = new FakeCapacitySignal();
@@ -352,6 +357,23 @@ class ChatServiceCapacityTest {
                 .directChat(request(), true, new RecordingCapacityWait()));
 
         assertTrue(e.getMessage().contains(PREFERRED), e.getMessage());
+    }
+
+    /** A model no server has is never what a call uses: the call goes to the best model the servers offer, and waits for room for that one. */
+    @Test
+    void modelNoServerHas_theCallGoesToTheBestAvailableOne() {
+        var withoutIt = new ServerState("ollama-a", EP, 1, 0, 0, List.of(), true,
+                "2026-10-17T00:00:00Z", 32_768, Map.of(), Map.of("other:8b", 5_000L));
+        when(selector.readState()).thenReturn(List.of(withoutIt));
+        when(selector.pickAndClaimWarm(anyString(), anyLong(), anyLong(), anyLong())).thenReturn(Optional.empty());
+        when(selector.pickAndClaim(anyString(), anyLong(), anyLong(), anyLong())).thenReturn(Optional.empty());
+        var signal = new FakeCapacitySignal();
+
+        var nfe = assertThrows(NoFitException.class, () -> service(new GpuCapacityWaiter(signal, 60, 90), null)
+                .directChat(request(), true, new RecordingCapacityWait()));
+
+        assertEquals(NoFitException.REASON_ACCELERATOR_BUSY, nfe.reason());
+        assertEquals("other:8b", nfe.model());
     }
 
     @Test
@@ -760,7 +782,7 @@ class ChatServiceCapacityTest {
 
     @Test
     void serviceDown_withNoLastKnownServer_theCallRunsOnTheDeclaredEndpoint_andSaysSo() {
-        staticModel = answering("from the declared server");
+        poolServesAnyEndpoint(answering("from the declared server"));
         when(selector.readState()).thenReturn(List.of(server(32_768)));
         var placement = unreachableService(null);
 
@@ -774,7 +796,7 @@ class ChatServiceCapacityTest {
 
     @Test
     void serviceDown_aLastKnownServerThatIsGoneIsNotUsed() {
-        staticModel = answering("from the declared server");
+        poolServesAnyEndpoint(answering("from the declared server"));
         var elsewhere = new ServerState("ollama-b", EP, 1, 0, 0, List.of(PREFERRED), true, "2026-09-27T00:00:00Z",
                 32_768, Map.of(PREFERRED, 20_000L), Map.of());
         when(selector.readState()).thenReturn(List.of(elsewhere));
