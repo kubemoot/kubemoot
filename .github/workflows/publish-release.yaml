@@ -49,6 +49,22 @@
 # rerun of the candidate job. "Re-run failed jobs" after a quickstart-candidate failure
 # reuses the artifact while it exists; after a day, or when the cause was in the exported
 # bytes, re-run all jobs or dispatch again, which exports the candidate afresh.
+# Candidate mode (the candidate input) publishes the chosen candidate X.Y.Z-rc.N for testing,
+# not as a release, so kmctl install --version X.Y.Z-rc.N works on any machine before the
+# final exists (laptops never pull from Harbor). The same jobs run, with these differences:
+#   publish     copies each image by digest to the release registry under its own candidate
+#               version X.Y.Z-rc.N (never the final), pushes the chart packaged at X.Y.Z-rc.N
+#               pinning the candidate images it ran to the release registry only (the
+#               candidate in Harbor is not replaced), signs and attests exactly as for a
+#               final, and creates no tag; the kubemoot-vllm chart is not part of it
+#   release     writes a GitHub prerelease on the candidate's existing operator-chart-vX.Y.Z-rc.N
+#               tag, never Latest, with the same installer manifests, checksums.txt and its
+#               keyless signature, and notes of one paragraph that say it is a candidate
+#   dispatch and release-status do not run
+# A candidate run is refused when the final operator-chart-vX.Y.Z tag exists, when that
+# candidate is already published, and with resume_run. A final release of the same version
+# later works as always: the candidate's images and chart stay in the release registry, and
+# the final copies the same digests under the final tags.
 # The default is a dry run: it plans, reads the registries, packages the charts, and
 # shows the release notes in the run summary, and publishes nothing. It signs nothing
 # either, but checks that cosign runs and that the job can mint the OIDC token the
@@ -98,6 +114,11 @@ on:
         required: true
         default: true
         type: boolean
+      candidate:
+        description: 'Publish the candidate X.Y.Z-rc.N itself, for testing, as a prerelease: no final tag, no dispatch to the clients'
+        required: true
+        default: false
+        type: boolean
       resume_run:
         description: 'Resume: the run id of an earlier Publish Release run that published but did not finish its GitHub Release or dispatch. Leave empty for a new release.'
         required: false
@@ -123,9 +144,14 @@ jobs:
       - name: Check the resume run id
         env:
           RESUME_RUN: ${{ inputs.resume_run }}
+          CANDIDATE: ${{ inputs.candidate }}
         run: |
           if ! [[ "${RESUME_RUN}" =~ ^[0-9]*$ ]]; then
             echo "::error title=resume_run is not a run id::resume_run must be the numeric id of an earlier Publish Release run (the number in its URL), or empty."
+            exit 1
+          fi
+          if [ "${CANDIDATE}" = true ] && [ -n "${RESUME_RUN}" ]; then
+            echo "::error title=A candidate cannot resume::resume_run completes a published final release; leave it empty to publish a candidate."
             exit 1
           fi
 
@@ -294,6 +320,7 @@ jobs:
           # The candidate the quickstart passed, not "latest" again.
           RC_TAG: ${{ needs.candidate.outputs.rc_tag }}
           DRY_RUN: ${{ inputs.dry_run }}
+          PUBLISH_CANDIDATE: ${{ inputs.candidate }}
           REGISTRY: ${{ vars.REGISTRY }}
           RELEASE_REGISTRY: ${{ vars.RELEASE_REGISTRY }}
           HARBOR_USERNAME: ${{ secrets.HARBOR_USERNAME }}
@@ -573,7 +600,7 @@ jobs:
   # The release status below reports what is still unpublished.
   dispatch:
     needs: [publish, resume, release]
-    if: ${{ !cancelled() && needs.release.result == 'success' }}
+    if: ${{ !cancelled() && !inputs.candidate && needs.release.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -618,7 +645,7 @@ jobs:
   # umbrella repository exits 0. Runs in a dry run too, showing what is still unpublished.
   release-status:
     needs: [publish, resume, dispatch]
-    if: ${{ !cancelled() && (needs.publish.result == 'success' || needs.resume.result == 'success') }}
+    if: ${{ !cancelled() && !inputs.candidate && (needs.publish.result == 'success' || needs.resume.result == 'success') }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
