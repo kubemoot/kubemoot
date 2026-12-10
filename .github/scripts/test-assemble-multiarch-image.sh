@@ -35,18 +35,37 @@ trap cleanup EXIT
 export HOME="${work}/home" DOCKER_CONFIG="${work}/home/.docker"
 mkdir -p "$DOCKER_CONFIG"
 
-# start_registry NAME: serve an in-memory registry; sets REG_<NAME> to its host:port.
+# free_port: a port nothing listens on now (the registry binds it right after).
+free_port() {
+  python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])'
+}
+
+# start_registry NAME: serve an in-memory registry on a free port and wait until it answers
+# /v2/ (state, not time; the 20 s deadline is a safety net). Sets REG_<NAME> to host:port.
+# A process that exits early stops the test at once with its log; a port taken in the gap
+# between free_port and the bind is retried on another port.
 start_registry() {
-  local log="${work}/$1.log" addr=""
-  crane registry serve --address 127.0.0.1:0 >"$log" 2>&1 &
-  pids+=("$!")
-  for _ in $(seq 1 50); do
-    addr="$(sed -n 's#.*serving on port \([0-9]*\).*#127.0.0.1:\1#p' "$log" | head -n 1)"
-    [ -z "$addr" ] || break
-    sleep 0.1
+  local log="${work}/$1.log" port pid tries ready
+  for tries in 1 2 3; do
+    port="$(free_port)"
+    crane registry serve --address "127.0.0.1:${port}" >"$log" 2>&1 &
+    pid=$!
+    pids+=("$pid")
+    ready=false
+    for _ in $(seq 1 200); do
+      if ! kill -0 "$pid" 2>/dev/null; then break; fi
+      if curl -fsS "http://127.0.0.1:${port}/v2/" >/dev/null 2>&1; then ready=true; break; fi
+      sleep 0.1
+    done
+    if [ "$ready" = true ]; then
+      printf -v "REG_$1" '%s' "127.0.0.1:${port}"
+      return 0
+    fi
+    echo "registry $1 attempt ${tries} on port ${port} failed:"; cat "$log"
+    kill "$pid" 2>/dev/null || true
   done
-  [ -n "$addr" ] || { echo "registry $1 did not start"; cat "$log"; exit 1; }
-  printf -v "REG_$1" '%s' "$addr"
+  echo "registry $1 did not start"
+  exit 1
 }
 start_registry harbor
 start_registry base
