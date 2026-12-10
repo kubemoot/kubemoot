@@ -30,6 +30,8 @@ CLUSTER="${ISOLATION_KIND_CLUSTER:-kubemoot-isolation-$$}"
 OWN_CLUSTER=true
 [ -z "${ISOLATION_KIND_CLUSTER:-}" ] || OWN_CLUSTER=false
 IMAGE_TAG=ci
+# shellcheck source=../lib-nats.sh
+source "$HERE/../lib-nats.sh"
 
 need() { command -v "$1" >/dev/null 2>&1 || { echo "isolation: missing tool: $1" >&2; exit 2; }; }
 for t in kubectl helm docker go python3; do need "$t"; done
@@ -80,18 +82,7 @@ docker build -q -t "ghcr.io/kubemoot/kubemoot-operator:$IMAGE_TAG" "$work/image"
 kind load docker-image --name "$CLUSTER" "ghcr.io/kubemoot/kubemoot-operator:$IMAGE_TAG" >/dev/null
 
 step "the trust (bus-init) and NATS in operator mode"
-kubectl create namespace kubemoot --dry-run=client -o yaml | kubectl apply -f - >/dev/null
-"$work/image/app" bus-init --namespace kubemoot >"$work/bus-init.out"
-python3 - "$work/bus-init.out" "$work/trust-secret.yaml" "$work/trust-values.yaml" <<'PY'
-import sys
-secret, _, values = open(sys.argv[1]).read().partition("# ---- nats-values ----")
-open(sys.argv[2], "w").write(secret)
-open(sys.argv[3], "w").write(values)
-PY
-kubectl apply -f "$work/trust-secret.yaml" >/dev/null
-nats_chart="$("$ROOT/quickstart/fetch-chart.sh" nats https://nats-io.github.io/k8s/helm/charts/ nats "$work/nats-chart")"
-helm upgrade --install nats "$nats_chart" --namespace nats --create-namespace \
-  --values "$ROOT/quickstart/nats-values.yaml" --values "$work/trust-values.yaml" --wait --timeout 10m >/dev/null
+install_nats_operator_mode "$ROOT" "$work/image/app" "$work"
 
 step "the operator"
 chart="$ROOT/operator/chart/kubemoot-operator"
