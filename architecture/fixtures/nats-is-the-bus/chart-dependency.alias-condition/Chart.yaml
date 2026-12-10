@@ -6,3 +6,4 @@ dependencies:
     version: 1.0.0
     repository: oci://example.test/charts
     condition: valkey.enabled
+appVersion: "0.0.0"
