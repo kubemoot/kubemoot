@@ -30,6 +30,11 @@
 	const signals = $derived(
 		summary.signals.map((s) => `${s.count} ${SIGNAL_LABELS[s.kind] ?? s.kind}`).join(', ')
 	);
+	const extraRounds = $derived(
+		summary.extraRounds === undefined
+			? ''
+			: `${summary.extraRounds} (${summary.extraRoundsChanged ?? 0} changed the answer)`
+	);
 	const rows = $derived(
 		[
 			{ label: 'Total time', value: formatDuration(summary.totalMs) },
@@ -38,6 +43,7 @@
 			{ label: summary.convened ? 'Took part' : 'Agents', value: names(summary.participants) },
 			{ label: 'Stood aside', value: names(summary.stoodAside) },
 			{ label: 'Signals', value: signals },
+			{ label: 'Extra rounds', value: extraRounds },
 			{ label: 'Agent tokens', value: agentTokens },
 			{ label: 'Coordinator tokens', value: coordinatorTokens },
 			{ label: 'Models', value: summary.models.join(', ') },
