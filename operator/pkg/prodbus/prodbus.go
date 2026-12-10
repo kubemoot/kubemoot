@@ -2,6 +2,7 @@ package prodbus
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/json"
 	"io"
 	"os"
@@ -94,13 +95,24 @@ func StartProdBus(t testing.TB) *ProdBus {
 	if testing.Short() {
 		t.Skip("medium tier: runs the operator's production bus server")
 	}
-	cmd := exec.Command(prodBusBinary(t), "-dir", t.TempDir())
+	dir := t.TempDir()
+	cmd := exec.Command(prodBusBinary(t), "-dir", dir)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
 	in, out := pipes(t, cmd)
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = in.Close(); _ = cmd.Wait() })
-	return readManifest(t, awaitReady(t, out))
+	manifest := awaitReady(t, out)
+	if manifest == "" {
+		// The server ended before it printed READY: say why instead of reading a manifest that is not there.
+		_ = cmd.Wait()
+		log, _ := os.ReadFile(filepath.Join(dir, "server.log"))
+		t.Fatalf("bus-testserver ended before it was ready (%v)\nstderr: %s\nserver log: %s",
+			cmd.ProcessState, stderr.String(), log)
+	}
+	return readManifest(t, manifest)
 }
 
 func pipes(t testing.TB, cmd *exec.Cmd) (io.WriteCloser, io.Reader) {
