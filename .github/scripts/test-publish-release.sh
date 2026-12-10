@@ -403,7 +403,7 @@ rc_version=0.92.582-rc.0
 ghcr_chart="${GHCR_STATE}/ghcr.test_kubemoot_charts_kubemoot-operator_${rc_version}"
 tags_before="$(git ls-remote --tags origin | wc -l | tr -d ' ')"
 : > "$LOG"
-PUBLISH_CANDIDATE=true DRY_RUN=true RC_TAG="$cand" run_publish canddry && status=0 || status=$?
+GITHUB_REPOSITORY='' PUBLISH_CANDIDATE=true DRY_RUN=true RC_TAG="$cand" run_publish canddry && status=0 || status=$?
 check "a candidate dry run succeeds" 0 "$status"
 [ "$status" -eq 0 ] || sed 's/^/    /' "${root}/run-canddry.log"
 out="$(cat "${root}/run-canddry.log")"
@@ -424,7 +424,7 @@ check "names a prerelease on the candidate's own tag" "${cand}|Kubemoot ${rc_ver
   "$(tr '\t' '|' < "${root}/out-canddry/releases.tsv")"
 check "notes are one paragraph naming the candidate (no link without a repository)" "1|1" \
   "$(wc -l < "${root}/out-canddry/notes.md" | tr -d ' ')|$(grep -c "^Release candidate ${rc_version} of Kubemoot 0.92.582, published for testing. It is not a release.$" "${root}/out-canddry/notes.md" || true)"
-GITHUB_REPOSITORY=kubemoot/kubemoot PUBLISH_CANDIDATE=true DRY_RUN=true RC_TAG="$cand" run_publish canddry2 >/dev/null 2>&1 || true
+GITHUB_SERVER_URL=https://github.com GITHUB_REPOSITORY=kubemoot/kubemoot PUBLISH_CANDIDATE=true DRY_RUN=true RC_TAG="$cand" run_publish canddry2 >/dev/null 2>&1 || true
 check "the commit link names the repository" 1 \
   "$(grep -c "^Release candidate .* Commits: https://github.com/kubemoot/kubemoot/compare/operator-chart-v0.92.581\.\.\.${cand}$" "${root}/out-canddry2/notes.md" || true)"
 
