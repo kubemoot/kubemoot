@@ -30,6 +30,8 @@ CLUSTER="${ISOLATION_KIND_CLUSTER:-kubemoot-isolation-$$}"
 OWN_CLUSTER=true
 [ -z "${ISOLATION_KIND_CLUSTER:-}" ] || OWN_CLUSTER=false
 IMAGE_TAG=ci
+# shellcheck source=../lib-nats.sh
+source "$HERE/../lib-nats.sh"
 
 need() { command -v "$1" >/dev/null 2>&1 || { echo "isolation: missing tool: $1" >&2; exit 2; }; }
 for t in kubectl helm docker go python3; do need "$t"; done
@@ -52,6 +54,9 @@ cleanup() {
 trap cleanup EXIT
 
 step() { printf '\n== %s ==\n' "$*"; }
+
+# busaccess_active NAME: the access has a credential (the command is evaluated on every poll).
+busaccess_active() { [ "$(kubectl get busaccess "$1" -o jsonpath='{.status.phase}')" = Active ]; }
 
 # wait_until LABEL SECONDS COMMAND...: poll until COMMAND succeeds. The budget is a safety net.
 wait_until() {
@@ -80,18 +85,7 @@ docker build -q -t "ghcr.io/kubemoot/kubemoot-operator:$IMAGE_TAG" "$work/image"
 kind load docker-image --name "$CLUSTER" "ghcr.io/kubemoot/kubemoot-operator:$IMAGE_TAG" >/dev/null
 
 step "the trust (bus-init) and NATS in operator mode"
-kubectl create namespace kubemoot --dry-run=client -o yaml | kubectl apply -f - >/dev/null
-"$work/image/app" bus-init --namespace kubemoot >"$work/bus-init.out"
-python3 - "$work/bus-init.out" "$work/trust-secret.yaml" "$work/trust-values.yaml" <<'PY'
-import sys
-secret, _, values = open(sys.argv[1]).read().partition("# ---- nats-values ----")
-open(sys.argv[2], "w").write(secret)
-open(sys.argv[3], "w").write(values)
-PY
-kubectl apply -f "$work/trust-secret.yaml" >/dev/null
-nats_chart="$("$ROOT/quickstart/fetch-chart.sh" nats https://nats-io.github.io/k8s/helm/charts/ nats "$work/nats-chart")"
-helm upgrade --install nats "$nats_chart" --namespace nats --create-namespace \
-  --values "$ROOT/quickstart/nats-values.yaml" --values "$work/trust-values.yaml" --wait --timeout 10m >/dev/null
+install_nats_operator_mode "$ROOT" "$work/image/app" "$work"
 
 step "the operator"
 chart="$ROOT/operator/chart/kubemoot-operator"
@@ -100,8 +94,10 @@ kubectl apply --server-side --force-conflicts -f "$chart/crds" >/dev/null
 helm upgrade --install kubemoot-operator "$chart" --namespace kubemoot \
   --values "$ROOT/test/identity/operator-values.yaml" \
   --set "nats.bus.defaultStorageCap=2GiB" \
-  --set "image.tag=$IMAGE_TAG" --set "image.pullPolicy=IfNotPresent" \
-  --wait --timeout 10m >/dev/null
+  --set "image.tag=$IMAGE_TAG" --set "image.pullPolicy=IfNotPresent" >/dev/null
+# Not helm --wait: it would also wait for the placement service, whose image this test does not
+# load and whose NATS credentials the operator makes only once a crew exists. The test needs the operator.
+kubectl -n kubemoot rollout status deploy/kubemoot-operator --timeout=300s
 
 step "two namespaces, three crews, one agent each"
 for spec in team-a:alpha:scout team-a:bravo:ranger team-b:alpha:scout; do
@@ -149,7 +145,7 @@ kind: BusAccess
 metadata: {name: $name}
 spec: {namespace: $ns, reason: "isolation test seeds and inspects the namespace", duration: 30m, write: $write}
 YAML
-  wait_until "BusAccess $name" 120 test "$(kubectl get busaccess "$name" -o jsonpath='{.status.phase}')" = Active
+  wait_until "BusAccess $name" 120 busaccess_active "$name"
 done
 
 step "the credentials, and the server"

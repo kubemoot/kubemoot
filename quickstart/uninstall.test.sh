@@ -103,6 +103,7 @@ check "the Moot delete waits on its finalizer" "kubectl delete moot hello --igno
 before "the crew is deleted before the Moot" "delete crews.kubemoot.ai" "delete moot hello" "$log"
 before "the Moot is deleted before the operator is uninstalled" "delete moot hello" "helm uninstall kubemoot-operator" "$log"
 before "the operator is uninstalled before the CRDs are deleted" "helm uninstall kubemoot-operator" "delete customresourcedefinition" "$log"
+check "the Ollama models volume is deleted with the Ollama objects" "kubectl delete pvc ollama-models -n ollama --ignore-not-found --wait" "$log"
 check "the releases are waited on" "helm uninstall nats -n nats --wait --timeout 600s" "$log"
 check "only the Kubemoot and CloudNativePG CRDs are deleted" "delete customresourcedefinition.apiextensions.k8s.io/moots.kubemoot.ai customresourcedefinition.apiextensions.k8s.io/crews.kubemoot.ai" "$log"
 absent "no other kind of resource is deleted by a broad selector" "--all-namespaces" "$log"

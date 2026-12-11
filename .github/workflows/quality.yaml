@@ -2,10 +2,9 @@
 # push to main (the Short CI stays short). The Staging workflow (staging.yaml) calls it and
 # records the quality gate with the rest; run it alone for any branch or commit:
 #   gh workflow run quality.yaml -f ref=agent/x
-# SonarQube is reachable from the self-hosted cluster runners only. The tests run at every tier
-# here (no -short, mediumTest and longTest) because SonarQube reads their coverage. A test failure
-# fails this workflow, but the later steps still run (if: !cancelled()) so SonarQube gets the
-# coverage; only the coverage report and Trivy steps may fail without failing it.
+# SonarQube is reachable from the self-hosted cluster runners only. This workflow runs no tests:
+# the test jobs of the Staging run that calls it (every tier, no -short) upload their coverage as
+# artifacts and it hands those to the scanner, so each test runs once.
 name: Quality
 
 on:
@@ -39,151 +38,21 @@ jobs:
           ref: ${{ inputs.ref }}
           fetch-depth: 0  # Full history for SonarQube new code detection
 
-      # ── Go services ──────────────────────────────────────────────────
-      - name: Set up Go
-        uses: ./.github/actions/setup-go-cached
+      # ── Coverage ─────────────────────────────────────────────────────
+      # This workflow runs no tests. The test jobs of the Staging run that calls it upload their
+      # coverage as artifacts named coverage-*, each holding files at the paths sonar-project.properties
+      # names (operator/cover.out, <module>/cover.out, <project>/build/reports/jacoco/test/jacocoTestReport.xml,
+      # dashboard/coverage/lcov.info) and the Java main classes. Run on its own there is none, and the gate
+      # reports no coverage.
+      - name: Download the coverage the test jobs wrote
+        if: ${{ !cancelled() }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          # Several modules are tested here; the operator's go.mod is the toolchain source (all declare the same go line).
-          go-version-file: operator/go.mod
+          pattern: coverage-*
+          path: .
+          merge-multiple: true
 
-      - name: Install build tools
-        run: |
-          # The runner image carries make; fetch packages only where it does not (a mirror outage
-          # otherwise fails the job before any test runs).
-          command -v make >/dev/null || { sudo apt-get update && sudo apt-get install -y make; }
-
-      # The operator tests render the chart's use-grant policies with helm.
-      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
-
-      - name: Operator tests with coverage
-        working-directory: operator
-        run: make test
-
-      - name: MCP Bridge tests with coverage
-        if: ${{ !cancelled() }}
-        working-directory: mcp-bridge
-        run: go test -coverprofile=cover.out ./...
-
-      - name: Agent Sidecar tests with coverage
-        if: ${{ !cancelled() }}
-        working-directory: agent-sidecar
-        run: go test -coverprofile=cover.out ./...
-
-      - name: Harness Shim tests with coverage
-        if: ${{ !cancelled() }}
-        working-directory: harness-shim
-        run: go test -coverprofile=cover.out ./...
-
-      - name: Fitness Runner tests with coverage
-        if: ${{ !cancelled() }}
-        working-directory: fitness-runner
-        run: go test -coverprofile=cover.out ./...
-
-      - name: Discussion Gateway tests with coverage
-        if: ${{ !cancelled() }}
-        working-directory: discussion-gateway
-        run: go test -coverprofile=cover.out ./...
-
-      - name: Workspace Access tests with coverage
-        if: ${{ !cancelled() }}
-        working-directory: workspace-access
-        run: go test -coverprofile=cover.out ./...
-
-      - name: Moot Store tests with coverage
-        if: ${{ !cancelled() }}
-        working-directory: moot-store
-        run: go test -coverprofile=cover.out ./...
-
-      - name: Query Service (Go) tests with coverage
-        if: ${{ !cancelled() }}
-        working-directory: query-service-go
-        run: go test -coverprofile=cover.out ./...
-
-      - name: Set up Python
-        if: ${{ !cancelled() }}
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: '3.14'
-
-      - name: Code Sandbox tests with coverage
-        if: ${{ !cancelled() }}
-        working-directory: code-sandbox
-        run: go test -coverprofile=cover.out ./...
-
-      # ── Java services ────────────────────────────────────────────────
-      - name: Set up Java
-        if: ${{ !cancelled() }}
-        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        with:
-          distribution: 'temurin'
-          java-version: '25'
-
-      - name: Agent Runtime tests with coverage
-        if: ${{ !cancelled() }}
-        working-directory: agent-runtime
-        run: ./gradlew test mediumTest longTest --continue
-
-      # The report is also written by the test run (jacoco finalizes the test task); this step
-      # writes it again when a failed tier stopped that, and may fail without failing the job.
-      - name: Agent Runtime coverage report
-        if: ${{ !cancelled() }}
-        working-directory: agent-runtime
-        run: ./gradlew jacocoTestReport -x test -x mediumTest -x longTest
-        continue-on-error: true
-
-      - name: Placement Core tests with coverage
-        if: ${{ !cancelled() }}
-        working-directory: placement-core
-        run: ./gradlew test mediumTest longTest --continue
-
-      # The report is also written by the test run (jacoco finalizes the test task); this step
-      # writes it again when a failed tier stopped that, and may fail without failing the job.
-      - name: Placement Core coverage report
-        if: ${{ !cancelled() }}
-        working-directory: placement-core
-        run: ./gradlew jacocoTestReport -x test -x mediumTest -x longTest
-        continue-on-error: true
-
-      - name: Placement Service tests with coverage
-        if: ${{ !cancelled() }}
-        working-directory: placement-service
-        run: ./gradlew test mediumTest longTest --continue
-
-      # The report is also written by the test run (jacoco finalizes the test task); this step
-      # writes it again when a failed tier stopped that, and may fail without failing the job.
-      - name: Placement Service coverage report
-        if: ${{ !cancelled() }}
-        working-directory: placement-service
-        run: ./gradlew jacocoTestReport -x test -x mediumTest -x longTest
-        continue-on-error: true
-
-      - name: MCP Gateway tests with coverage
-        if: ${{ !cancelled() }}
-        working-directory: mcp-gateway
-        run: ./gradlew test mediumTest longTest --continue
-
-      # The report is also written by the test run (jacoco finalizes the test task); this step
-      # writes it again when a failed tier stopped that, and may fail without failing the job.
-      - name: MCP Gateway coverage report
-        if: ${{ !cancelled() }}
-        working-directory: mcp-gateway
-        run: ./gradlew jacocoTestReport -x test -x mediumTest -x longTest
-        continue-on-error: true
-
-      - name: Indexer tests with coverage
-        if: ${{ !cancelled() }}
-        working-directory: indexer
-        run: ./gradlew test mediumTest longTest --continue
-
-      # The report is also written by the test run (jacoco finalizes the test task); this step
-      # writes it again when a failed tier stopped that, and may fail without failing the job.
-      - name: Indexer coverage report
-        if: ${{ !cancelled() }}
-        working-directory: indexer
-        run: ./gradlew jacocoTestReport -x test -x mediumTest -x longTest
-        continue-on-error: true
-
-      # Ensure Java class directories exist (even if tests were skipped/failed)
+      # Ensure Java class directories exist (even if a project's tests did not run)
       - name: Create Java binaries dirs
         if: ${{ !cancelled() }}
         run: |
@@ -193,29 +62,12 @@ jobs:
           mkdir -p mcp-gateway/build/classes/java/main
           mkdir -p indexer/build/classes/java/main
 
-      # -- Dashboard (SvelteKit / TypeScript) --------------------------------
-      - name: Set up Node.js
+      # The Trivy conversion below runs python3.
+      - name: Set up Python
         if: ${{ !cancelled() }}
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          node-version-file: dashboard/.nvmrc
-          cache: 'npm'
-          cache-dependency-path: dashboard/package-lock.json
-
-      - name: Dashboard tests with coverage
-        if: ${{ !cancelled() }}
-        working-directory: dashboard
-        run: |
-          npm ci
-          # the report is written even when a test fails, so SonarQube keeps the coverage
-          npm run test:coverage -- --coverage.reportOnFailure=true
-
-      - name: Check the dashboard coverage report exists
-        if: ${{ !cancelled() }}
-        run: |
-          if [ ! -s dashboard/coverage/lcov.info ]; then
-            echo "::warning::dashboard/coverage/lcov.info is missing, so SonarQube will show 0% dashboard coverage"
-          fi
+          python-version: '3.14'
 
       # ── Trivy security scan ────────────────────────────────────────────
       - name: Trivy scan

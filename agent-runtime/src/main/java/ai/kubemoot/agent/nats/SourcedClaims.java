@@ -46,7 +46,8 @@ final class SourcedClaims {
     private static final ObjectMapper MAPPER = new ObjectMapper();
     private static final Pattern BLOCK = Pattern.compile(Pattern.quote(OPEN) + "(.*?)" + Pattern.quote(CLOSE),
             Pattern.DOTALL);
-    private static final Pattern FENCE = Pattern.compile("(?:^\\s*```[a-zA-Z]*\\s*)|(?:\\s*```\\s*$)");
+    private static final Pattern FENCE_OPEN = Pattern.compile("^\\s*```[a-zA-Z]*\\s*");
+    private static final Pattern FENCE_CLOSE = Pattern.compile("\\s*```\\s*$");
     private static final Pattern WHITESPACE = Pattern.compile("\\s+");
 
     private SourcedClaims() {}
@@ -131,7 +132,7 @@ final class SourcedClaims {
     /** The claims of a block's JSON array, or empty when it is not an array of objects. */
     private static Optional<List<Claim>> blockClaims(String body) {
         try {
-            JsonNode node = MAPPER.readTree(FENCE.matcher(body).replaceAll(""));
+            JsonNode node = MAPPER.readTree(FENCE_OPEN.matcher(FENCE_CLOSE.matcher(body).replaceAll("")).replaceAll(""));
             if (node == null || !node.isArray()) {
                 return Optional.empty();
             }

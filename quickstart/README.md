@@ -7,7 +7,7 @@ footprint that still holds a real consensus discussion:
 | Step | What | Why |
 |---|---|---|
 | 1 | NATS with JetStream (release `nats`, namespace `nats`) | every discussion is carried over NATS; the operator bootstraps its streams |
-| 2 | Ollama on CPU, and the CloudNativePG operator | Ollama is the quickstart engine: familiar, and it runs anywhere. CloudNativePG runs the vector store (a Cluster with pgvector, `kubemootConfig.vectorStore.cloudNativePG` in `operator-values.yaml`); it needs Kubernetes 1.35 or later, because the extension is mounted as an image volume. An installation on accelerators prefers vLLM over Ollama (see the installation guide) |
+| 2 | Ollama on CPU, and the CloudNativePG operator | Ollama is the quickstart engine: familiar, and it runs anywhere. Its models live on a 10 Gi PersistentVolumeClaim (`ollama-models`, the cluster's default StorageClass), so a restart of its pod, the operator or the node does not download them again; the Deployment uses the `Recreate` strategy because that volume can be held by one pod at a time, and uninstalling deletes the volume. Rerunning the install over a quickstart from before this volume existed replaces the Ollama Deployment and downloads the models once more, onto the new volume. CloudNativePG runs the vector store (a Cluster with pgvector, `kubemootConfig.vectorStore.cloudNativePG` in `operator-values.yaml`); it needs Kubernetes 1.35 or later, because the extension is mounted as an image volume. An installation on accelerators prefers vLLM over Ollama (see the installation guide) |
 | 3 | The operator Helm chart with `operator-values.yaml`, which also declares a `ModelServer` for that Ollama and one model, `granite4.1:3b`, in the cluster's model catalog | the chart always runs the placement service (one replica here), the scheduler that places every model call; the dashboard is on with no route (the script prints the `kubectl port-forward` that opens it); admission webhooks, Grafana dashboards, the internal MCP servers, the NATS MCP server and the verify runner are off. The `ModelServer` is the endpoint the scheduler binds agents to at inference time |
 | 4 | The operator marks the `ModelServer` ready and downloads the model onto it | the model is a catalog entry, not part of the crew; the script waits for the download |
 | 5 | The `hello` crew: a coordinator, one Tooler, six `PromptModule`s, and no `Model`s | the smallest crew that deliberates; prompts are ADL rules you can `kubectl apply`. Its agents are scheduled from the catalog |
@@ -162,7 +162,7 @@ minimum is for a working install, not a fast one.
 The install writes a small record of what it created (`~/.config/kubemoot/quickstart/<context>.state`,
 or under `XDG_CONFIG_HOME`; one `key=value` per line). The uninstall reads it and removes exactly that,
 in this order: the starter crew, the Moot `hello` and its namespace (the operator's finalizers do the
-work and the script waits for the deletion to finish), the Helm releases, the Ollama objects, the
+work and the script waits for the deletion to finish), the Helm releases, the Ollama objects (and their models volume), the
 NATS trust Secret, the Kubemoot CRDs (and CloudNativePG's, when the quickstart installed it), and the
 namespaces the quickstart made. A kind cluster the quickstart created is deleted whole instead.
 
@@ -203,8 +203,8 @@ The sizes are held in [models.yaml](models.yaml) (`downloads:` and the chat mode
 
 - **The answer says no agent contributed.** The small model sometimes stands aside.
   Rerun the question; the script is idempotent.
-- **The NATS pod stays `Pending`.** NATS keeps its stream on a PersistentVolumeClaim, so
-  the cluster needs a default StorageClass. `kind` provides one; the script checks this on an
+- **The NATS or Ollama pod stays `Pending`.** NATS keeps its stream, and Ollama its models,
+  on a PersistentVolumeClaim, so the cluster needs a default StorageClass. `kind` provides one; the script checks this on an
   existing context before it installs.
 - **"Kubemoot is already installed in context ..."** The script does not install over an
   existing install. Remove it with `uninstall.sh`, or pass `--rerun` if this quickstart made it.

@@ -54,7 +54,7 @@ export function previousRun(
 ): SuiteLike | undefined {
   const started = suite.status?.startedAt
     ? Date.parse(suite.status.startedAt)
-    : NaN;
+    : Number.NaN;
   if (Number.isNaN(started)) return undefined;
   const earlier = all.filter(
     (s) =>

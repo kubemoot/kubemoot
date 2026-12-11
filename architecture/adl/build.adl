@@ -42,3 +42,15 @@ PATHS operator/internal/controller/ragsource_controller.go operator/internal/con
 NEVER [uninstall-leaves-no-finalizer] a kubemoot.ai object finishes its deletion while a finalizer the operator owns still holds something it guards, so the operator can be removed before the cleanup is done
 NEVER [uninstall-leaves-no-finalizer/ragsource-leaves-store] the RAGSource deletion removes its own finalizer without first reading whether the namespace's vector store Secret is gone: handleDeletion keeps the finalizer and returns while releaseVectorStore reports the Secret still there
 NEVER [uninstall-leaves-no-finalizer/embeddingmodel-leaves-store] the EmbeddingModel deletion removes its own finalizer without first reading whether the namespace's vector store Secret is gone: handleDeletion keeps the finalizer and returns while releaseVectorStore reports the Secret still there
+
+DEFINE COMPONENT quickstart-models-survive-restart
+DESCRIPTION The quickstart's CPU model server keeps its models on a volume that outlives the pod, so a restart of the pod, the operator or the node never downloads gigabytes again
+PATHS quickstart/ollama.yaml
+# The volume is a claim on the cluster's default StorageClass, which kmctl install checks before it applies the manifest.
+# A claim that can be held by one pod needs the old pod gone before the new one starts, hence Recreate.
+NEVER [quickstart-models-survive-restart] quickstart/ollama.yaml keeps the model server's models anywhere a restart loses them
+NEVER [quickstart-models-survive-restart/no-claim] the manifest holds no PersistentVolumeClaim named ollama-models, or the volume mounted at /root/.ollama is not backed by it
+NEVER [quickstart-models-survive-restart/models-on-emptydir] the volume mounted at /root/.ollama is an emptyDir, which a restart empties
+ASSERT [quickstart-models-survive-restart/scratch-emptydir] an emptyDir mounted at another path, such as /tmp, holds no models and is allowed beside the models volume
+NEVER [quickstart-models-survive-restart/wrong-path] the container mounts no volume at /root/.ollama, where the Ollama image keeps its models
+NEVER [quickstart-models-survive-restart/rolling-update] the Deployment strategy is not Recreate, so a rollout would start a new pod while the old one still holds the volume

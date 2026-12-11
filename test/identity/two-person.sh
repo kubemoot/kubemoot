@@ -27,6 +27,8 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
 # shellcheck source=lib.sh
 source "$HERE/lib.sh"
+# shellcheck source=../lib-nats.sh
+source "$HERE/../lib-nats.sh"
 
 NS=identity-test
 CREW=door-test
@@ -64,6 +66,9 @@ step() { printf '\n== %s ==\n' "$*"; }
 pass() { echo "ok   $1"; }
 fail() { echo "FAIL $1: $2"; failures=$((failures + 1)); }
 
+# busaccess_active NAME: the access has a credential (the command is evaluated on every poll).
+busaccess_active() { [ "$(kubectl get busaccess "$1" -o jsonpath='{.status.phase}')" = Active ]; }
+
 # wait_until LABEL SECONDS COMMAND...: poll until COMMAND succeeds. The budget is a safety net.
 wait_until() {
   local label="$1" budget="$2"; shift 2
@@ -100,22 +105,23 @@ build_image() { # NAME MODULE PACKAGE
   kind load docker-image --name "$CLUSTER" "ghcr.io/kubemoot/$1:$IMAGE_TAG" >/dev/null
 }
 build_image kubemoot-operator operator ./cmd/
+cp "$work/image/app" "$work/operator-app"
 build_image discussion-gateway discussion-gateway .
 
 # --- NATS, the operator, Dex ---------------------------------------------------------------
 step "NATS and the operator"
-nats_dir="$work/nats-chart"
-nats_chart="$("$ROOT/quickstart/fetch-chart.sh" nats https://nats-io.github.io/k8s/helm/charts/ nats "$nats_dir")"
-helm upgrade --install nats "$nats_chart" --namespace nats --create-namespace \
-  --values "$ROOT/quickstart/nats-values.yaml" --wait --timeout 10m >/dev/null
+install_nats_operator_mode "$ROOT" "$work/operator-app" "$work"
 chart="$ROOT/operator/chart/kubemoot-operator"
 helm dependency build "$chart" >/dev/null
 kubectl apply --server-side --force-conflicts -f "$chart/crds" >/dev/null
 helm upgrade --install kubemoot-operator "$chart" --namespace kubemoot --create-namespace \
   --values "$HERE/operator-values.yaml" \
+  --set "nats.bus.defaultStorageCap=2GiB" \
   --set "image.tag=$IMAGE_TAG" --set "image.pullPolicy=IfNotPresent" \
-  --set "kubemootConfig.images.discussionGateway=discussion-gateway:$IMAGE_TAG" \
-  --wait --timeout 10m >/dev/null
+  --set "kubemootConfig.images.discussionGateway=discussion-gateway:$IMAGE_TAG" >/dev/null
+# Not helm --wait: it would also wait for the placement service, whose image this test does not
+# load and whose NATS credentials the operator makes only once a crew exists. The test needs the operator.
+kubectl -n kubemoot rollout status deploy/kubemoot-operator --timeout=300s
 
 step "Dex"
 state="${IDENTITY_STATE_DIR:-$work/identity}"
@@ -132,8 +138,10 @@ sed -e "s|@NAMESPACE@|$NS|g" -e "s|@CREW@|$CREW|g" -e "s|@ISSUER@|$DEX_ISSUER|g"
 wait_until "the Moot's door" 300 \
   kubectl -n "$NS" wait --for=condition=Available "deployment/moot-door" --timeout=10s
 kubectl get moot "$NS" -o jsonpath='{range .status.conditions[?(@.type=="Authentication")]}Authentication={.status} reason={.reason}{"\n"}{end}'
-if [ "$(kubectl -n "$NS" get deploy -o name | wc -l)" -ne 1 ]; then
-  fail "one gateway serves the namespace" "deployments: $(kubectl -n "$NS" get deploy -o name | tr '\n' ' ')"
+# The Moot's store is the other Deployment of the namespace; the gateways are the rest.
+gateways="$(kubectl -n "$NS" get deploy -o name | grep -v '/moot-store$' || true)"
+if [ "$(printf '%s' "$gateways" | grep -c .)" -ne 1 ]; then
+  fail "one gateway serves the namespace" "deployments: $(tr '\n' ' ' <<<"$gateways")"
 else pass "one gateway serves the namespace's three crews"; fi
 
 # --- reaching the door and Dex ---------------------------------------------------------------
@@ -218,9 +226,20 @@ echo "alice's conversation: $conv"
 kubectl -n nats delete pod natsbox --ignore-not-found --wait=true >/dev/null
 kubectl -n nats run natsbox --image="$NATS_BOX" --restart=Never --command -- sleep 3600 >/dev/null
 wait_until "nats-box" 120 kubectl -n nats wait --for=condition=Ready pod/natsbox --timeout=10s
-nats_cli() { kubectl -n nats exec natsbox -- nats --server nats://nats.nats.svc:4222 "$@"; }
-request_subject="kubemoot.request.${NS}.${CREW}"
-queued="$(nats_cli stream get KUBEMOOT_REQUEST --last-for "$request_subject" --json | jq -r '.data' | base64 -d)"
+# The bus is in operator mode: every connection needs a credential. A write break-glass access to the
+# test's namespace (BusAccess) gives the one the test reads the bus and stands in for the coordinator with.
+kubectl apply -f - >/dev/null <<YAML
+apiVersion: kubemoot.ai/v1alpha1
+kind: BusAccess
+metadata: {name: identity-test}
+spec: {namespace: $NS, reason: "the identity test reads the request stream and stands in for the coordinator", duration: 60m, write: true}
+YAML
+wait_until "BusAccess identity-test" 120 busaccess_active identity-test
+kubectl -n kubemoot get secret busaccess-identity-test -o jsonpath='{.data.nats\.creds}' | base64 -d \
+  | kubectl -n nats exec -i natsbox -- sh -c 'cat > /tmp/bus.creds'
+nats_cli() { kubectl -n nats exec natsbox -- nats --server nats://nats.nats.svc:4222 --creds /tmp/bus.creds "$@"; }
+request_subject="kubemoot.request.${NS}.${CREW}.q"
+queued="$(nats_cli stream get "KUBEMOOT_REQUEST_${CREW}" --last-for "$request_subject" --json | jq -r '.data' | base64 -d)"
 echo "queued request: $(jq -c 'del(.message)' <<<"$queued")"
 
 # (e) the bus principal of alice's turn names alice: the keyed hash of her subject, issued by oidc.
@@ -276,7 +295,7 @@ esac
 expect "(c) bob asking into alice's conversation is refused" 404 \
   "$(api "$bob_tok" POST "$base" "$(jq -cn --arg c "$conv" '{message: "mine now", conversationId: $c}')")"
 expect "(c) bob may still ask his own question" 200 "$(api "$bob_tok" POST "$base" '{"message":"Who am I?"}')"
-bob_queued="$(nats_cli stream get KUBEMOOT_REQUEST --last-for "$request_subject" --json | jq -r '.data' | base64 -d)"
+bob_queued="$(nats_cli stream get "KUBEMOOT_REQUEST_${CREW}" --last-for "$request_subject" --json | jq -r '.data' | base64 -d)"
 bob_sub="$(jwt_claims "$bob_tok" | jq -r .sub)"
 if [ "$(jq -r .principal.id <<<"$bob_queued")" = "$(principal_id "$bob_sub")" ] && [ "$(principal_id "$bob_sub")" != "$want_id" ]; then
   pass "(e) bob's question names bob, not alice"; else fail "(e) bob's question names bob, not alice" "principal: $(jq -c .principal <<<"$bob_queued")"; fi
@@ -296,7 +315,7 @@ else fail "(g) the token names the door and was issued to kmctl (azp)" "claims: 
 expect "(g) the door accepts alice's token from kmctl's client" 200 "$(api "$kmctl_tok" GET "$base")" "$(head -c 200 "$work/body")"
 expect "(g) alice asks with it" 200 "$(api "$kmctl_tok" POST "$base" '{"message":"Asked through kmctl."}')"
 kmctl_conv="$(jq -r '.conversationId // empty' "$work/body")"
-via_kmctl="$(nats_cli stream get KUBEMOOT_REQUEST --last-for "$request_subject" --json | jq -r '.data' | base64 -d)"
+via_kmctl="$(nats_cli stream get "KUBEMOOT_REQUEST_${CREW}" --last-for "$request_subject" --json | jq -r '.data' | base64 -d)"
 if [ "$(jq -r .principal.id <<<"$via_kmctl")" = "$want_id" ]; then pass "(g) the same person through kmctl is the same principal as through the door's client"; else
   fail "(g) the same person through kmctl is the same principal" "want $want_id, got $(jq -r .principal.id <<<"$via_kmctl")"; fi
 # The stand-in coordinator never saw this turn, so the conversation has no state yet; what the door
@@ -323,7 +342,7 @@ if jq -e --arg door "$DOOR_CLIENT" '[.aud] | flatten | index($door) != null' <<<
 else fail "(h) the token names the door and was issued to the web server (azp)" "claims: $(jq -c '{aud, azp}' <<<"$claims")"; fi
 expect "(h) the door accepts alice's token from the web server's client" 200 "$(api "$pilot_tok" GET "$base")" "$(head -c 200 "$work/body")"
 expect "(h) alice asks with it" 200 "$(api "$pilot_tok" POST "$base" '{"message":"Asked through the web server."}')"
-via_pilot="$(nats_cli stream get KUBEMOOT_REQUEST --last-for "$request_subject" --json | jq -r '.data' | base64 -d)"
+via_pilot="$(nats_cli stream get "KUBEMOOT_REQUEST_${CREW}" --last-for "$request_subject" --json | jq -r '.data' | base64 -d)"
 if [ "$(jq -r .principal.id <<<"$via_pilot")" = "$want_id" ]; then pass "(h) the same person through the web server is the same principal as through the door's client"; else
   fail "(h) the same person through the web server is the same principal" "want $want_id, got $(jq -r .principal.id <<<"$via_pilot")"; fi
 pilot_plain="$(token_of alice pilot-plain)"
@@ -353,7 +372,7 @@ expect "(i) alice continues her conversation with crew B" 200 \
 expect "(i) bob cannot attach to it through crew B" 404 \
   "$(api "$bob_tok" POST "$base_b" "$(jq -cn --arg c "$conv" '{message: "mine now", conversationId: $c}')")"
 expect "(i) bob cannot watch it through crew B" 404 "$(api "$bob_tok" GET "$base_b/$conv/stream")"
-queued_b="$(nats_cli stream get KUBEMOOT_REQUEST --last-for "kubemoot.request.${NS}.${CREW_B}" --json | jq -r '.data' | base64 -d)"
+queued_b="$(nats_cli stream get "KUBEMOOT_REQUEST_${CREW_B}" --last-for "kubemoot.request.${NS}.${CREW_B}.q" --json | jq -r '.data' | base64 -d)"
 thread_b="thread-$(cat /proc/sys/kernel/random/uuid)"
 start_b="$(jq -cn --arg conv "$conv" --arg thread "$thread_b" --argjson principal "$(jq -c .principal <<<"$queued_b")" '{
   messageId: ("m-" + $thread), threadId: $thread, agentName: "stand-in-coordinator", messageType: "thread_start",

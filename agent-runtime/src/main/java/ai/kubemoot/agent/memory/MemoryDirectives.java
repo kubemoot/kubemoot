@@ -21,7 +21,7 @@ final class MemoryDirectives {
     }
 
     static boolean hasDirective(String text) {
-        return text != null && (text.contains("REMEMBER:") || text.contains("REMEMBER_PERSON:"));
+        return text != null && (text.contains(CREW_PREFIX) || text.contains(PERSON_PREFIX));
     }
 
     /**
