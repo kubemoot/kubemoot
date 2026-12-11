@@ -1245,7 +1245,7 @@ func (r *RAGSourceReconciler) settleBuilt(ctx context.Context, ragSource *kubemo
 	}
 	res, err := r.updateStatus(ctx, ragSource, phasePending, false,
 		"The source changed while it was being indexed; indexing again from the current content")
-	res.RequeueAfter = immediateRequeueDelay
+	res.RequeueAfter = immediateRequeueDelay // Pending would otherwise wait 30 seconds before the new run starts
 	return res, err
 }
 
