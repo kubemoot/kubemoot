@@ -102,7 +102,6 @@ spec:
         - name: cleanup
           image: "ghcr.io/kubemoot/test-runner:0.0.0"
           imagePullPolicy: IfNotPresent
-          command: ["/bin/bash", "-c"]
           env:
             - name: HOME
               value: /tmp
@@ -110,7 +109,9 @@ spec:
               value: "240"
             - name: RELEASE_NAMESPACE
               value: "kubemoot"
+          # No command: the test-runner image's entrypoint is bash, so the args are its own.
           args:
+            - -c
             - |
               set -u
               group=kubemoot.ai
