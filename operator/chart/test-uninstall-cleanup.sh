@@ -61,8 +61,9 @@ c="$pod.containers[0].securityContext"
 [ "$(yq -N '.spec.activeDeadlineSeconds' <<<"$job")" -gt "$(yq -N "$pod.containers[0].env[] | select(.name == \"DEADLINE_SECONDS\") | .value" <<<"$job")" ] \
   || fail "the Job's deadline does not sit behind the script's own"
 
+[ "$(yq -N "$pod.containers[0].command" <<<"$job")" = null ] || fail "the Job sets a command; the image entrypoint must start bash"
 # The script discovers the kinds from the API, never from a list, and ends on state.
-script="$(yq -N "$pod.containers[0].args[0]" <<<"$job")"
+script="$(yq -N "$pod.containers[0].args[1]" <<<"$job")"
 grep -q 'api-resources --api-group="\$group"' <<<"$script" || fail "the script does not discover the kinds from the API"
 grep -q 'group=kubemoot.ai' <<<"$script" || fail "the script does not name the kubemoot.ai group"
 grep -q 'while \[ -n "\$left" \]' <<<"$script" || fail "the script does not wait until nothing is left"

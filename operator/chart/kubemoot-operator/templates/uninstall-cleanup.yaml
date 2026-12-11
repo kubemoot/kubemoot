@@ -100,7 +100,6 @@ spec:
         - name: cleanup
           image: {{ include "kubemoot-operator.image" (dict "root" $ "image" .Values.uninstallCleanup.image) | quote }}
           imagePullPolicy: IfNotPresent
-          command: ["/bin/bash", "-c"]
           env:
             - name: HOME
               value: /tmp
@@ -108,7 +107,9 @@ spec:
               value: {{ $timeout | quote }}
             - name: RELEASE_NAMESPACE
               value: {{ .Release.Namespace | quote }}
+          # No command: the test-runner image's entrypoint is bash, so the args are its own.
           args:
+            - -c
             - |
               set -u
               group=kubemoot.ai
