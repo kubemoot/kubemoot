@@ -34,6 +34,14 @@ DESCRIPTION A CI tool is downloaded at an exact version and checked against its 
 PATHS .github/actions/install-kubectl/action.yml .github/workflows
 NEVER [kubectl-download-pinned] a file under .github fetches kubectl from dl.k8s.io through stable.txt, or downloads from dl.k8s.io without a sha256sum check in the same file
 
+DEFINE COMPONENT uninstall-leaves-no-finalizer
+DESCRIPTION An uninstall leaves no kubemoot.ai finalizer behind: the objects the uninstall hook waits for are not gone until the operator has finished the cleanup its finalizers guard
+PATHS operator/internal/controller/ragsource_controller.go operator/internal/controller/vectorstore_cleanup.go operator/chart/kubemoot-operator/templates/uninstall-cleanup.yaml
+# The vector store Secret of a namespace carries the finalizer kubemoot.ai/vectorstore-cleanup, which the operator removes after it drops the
+# namespace's schema. The Secret is not a kubemoot.ai kind, so the hook cannot wait for it; the last RAGSource of the namespace waits for it instead.
+NEVER [uninstall-leaves-no-finalizer] a kubemoot.ai object finishes its deletion while a finalizer the operator owns still holds something it guards, so the operator can be removed before the cleanup is done
+NEVER [uninstall-leaves-no-finalizer/ragsource-leaves-store] the RAGSource deletion removes its own finalizer without first reading whether the namespace's vector store Secret is gone: handleDeletion keeps the finalizer and returns while releaseVectorStore reports the Secret still there
+
 DEFINE COMPONENT quickstart-models-survive-restart
 DESCRIPTION The quickstart's CPU model server keeps its models on a volume that outlives the pod, so a restart of the pod, the operator or the node never downloads gigabytes again
 PATHS quickstart/ollama.yaml

@@ -1358,17 +1358,9 @@ func (r *RAGSourceReconciler) calculateNextRunTime(schedule string, now time.Tim
 	return sched.Next(now), nil
 }
 
-// handleDeletion handles RAGSource deletion
-func (r *RAGSourceReconciler) handleDeletion(ctx context.Context, ragSource *kubemootv1alpha1.RAGSource) (ctrl.Result, error) {
+// deleteIndexingJob deletes the RAGSource's last indexing Job, if it still exists.
+func (r *RAGSourceReconciler) deleteIndexingJob(ctx context.Context, ragSource *kubemootv1alpha1.RAGSource) {
 	log := logf.FromContext(ctx)
-
-	if !controllerutil.ContainsFinalizer(ragSource, ragSourceFinalizer) {
-		return ctrl.Result{}, nil
-	}
-
-	log.Info("Handling RAGSource deletion", "name", ragSource.Name)
-
-	// Delete any running indexing jobs
 	if ragSource.Status.LastJobName != "" {
 		job := &batchv1.Job{}
 		jobName := types.NamespacedName{
@@ -1384,6 +1376,19 @@ func (r *RAGSourceReconciler) handleDeletion(ctx context.Context, ragSource *kub
 			}
 		}
 	}
+}
+
+// handleDeletion handles RAGSource deletion
+func (r *RAGSourceReconciler) handleDeletion(ctx context.Context, ragSource *kubemootv1alpha1.RAGSource) (ctrl.Result, error) {
+	log := logf.FromContext(ctx)
+
+	if !controllerutil.ContainsFinalizer(ragSource, ragSourceFinalizer) {
+		return ctrl.Result{}, nil
+	}
+
+	log.Info("Handling RAGSource deletion", "name", ragSource.Name)
+
+	r.deleteIndexingJob(ctx, ragSource)
 
 	// The namespace's query service stops answering for this RAGSource now, not at the next
 	// reconcile of another one.
@@ -1395,8 +1400,15 @@ func (r *RAGSourceReconciler) handleDeletion(ctx context.Context, ragSource *kub
 
 	// The last RAGSource of a namespace takes the namespace's schema in the vector store with it;
 	// its tables stay while another RAGSource of the namespace lives.
-	if err := releaseVectorStore(ctx, r.Client, ragSource.Namespace); err != nil {
+	released, err := releaseVectorStore(ctx, r.Client, ragSource.Namespace)
+	if err != nil {
 		return ctrl.Result{}, err
+	}
+	if !released {
+		// The Secret's finalizer is dropping the schema; its going reconciles this RAGSource again
+		// (the Secret watch), and until then the RAGSource stays, so an uninstall waits for it.
+		log.Info("Waiting for the namespace's vector store to be dropped", "name", ragSource.Name)
+		return ctrl.Result{}, nil
 	}
 
 	// Remove finalizer
