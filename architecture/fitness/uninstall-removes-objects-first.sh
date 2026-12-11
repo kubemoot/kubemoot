@@ -36,14 +36,16 @@ if [ "${FAILURES}" -eq 0 ]; then
     [ "$(yq -N '.metadata.annotations."helm.sh/hook"' <<<"${job}" | head -n 1)" = pre-delete ] ||
       arch_fail runs-on-upgrade "the hook's Job is annotated $(yq -N '.metadata.annotations."helm.sh/hook"' <<<"${job}" | head -n 1), not only pre-delete"
     script="$(yq -N '.spec.template.spec.containers[].args[]' <<<"${job}" 2>/dev/null; yq -N '.spec.template.spec.containers[].command[]' <<<"${job}" 2>/dev/null)"
-    grep -qF 'kubectl api-resources' <<<"${script}" && grep -qF 'kubemoot.ai' <<<"${script}" ||
+    if ! { grep -qF 'kubectl api-resources' <<<"${script}" && grep -qF 'kubemoot.ai' <<<"${script}"; }; then
       arch_fail kinds-listed "the hook's script does not discover the kubemoot.ai kinds with kubectl api-resources"
+    fi
     # A kind named in the script is a word after delete or get; a discovered kind reaches kubectl as a quoted variable.
     if grep -qE 'kubectl (delete|get) +[a-z]' <<<"${script}"; then
       arch_fail kinds-listed "the hook's script gives kubectl a kind by name instead of the kinds it discovered"
     fi
-    grep -qE '^[[:space:]]*(while|until) ' <<<"${script}" && grep -qE 'kubectl get' <<<"${script}" ||
+    if ! { grep -qE '^[[:space:]]*(while|until) ' <<<"${script}" && grep -qE 'kubectl get' <<<"${script}"; }; then
       arch_fail no-wait "the hook's script has no loop that reads what is left before it ends"
+    fi
     [ -n "$(yq -N '.spec.activeDeadlineSeconds // ""' <<<"${job}" 2>/dev/null)" ] ||
       arch_fail no-deadline "the hook's Job has no activeDeadlineSeconds"
     ctx="$(yq -N '[.spec.template.spec.securityContext.runAsNonRoot, .spec.template.spec.securityContext.seccompProfile.type, (.spec.template.spec.containers | map(.securityContext.readOnlyRootFilesystem == true and .securityContext.allowPrivilegeEscalation == false and ((.securityContext.capabilities.drop // []) | contains(["ALL"])) and ((.securityContext.capabilities.add // []) | length == 0)) | all)] | join(",")' <<<"${job}" 2>/dev/null)"
