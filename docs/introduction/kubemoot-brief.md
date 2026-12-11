@@ -68,4 +68,4 @@ accelerator-backed model server.
 
 - [Why Kubemoot](../why-kubemoot/) - where it fits and how it differs.
 - [Concepts](../../concepts/) - the consensus model, crews, signals, and scheduling in depth.
-- [Quickstart](../quickstart/) - run a crew and ask it a question.
+- [Quickstart](../install/) - run a crew and ask it a question.

@@ -7,7 +7,7 @@ description: "Prerequisites and the Helm install of the Kubemoot operator; other
 This page installs the **Kubemoot operator**: what a cluster needs before it runs, and
 how to install it on your own cluster - the accelerator-backed deployment Kubemoot is
 built for. If you want to try the protocol first without an accelerator, the
-[Quickstart](../quickstart/) runs a smaller CPU-only trial with `kmctl install` and its
+[Quickstart](../install/) runs a smaller CPU-only trial with `kmctl install` and its
 own limits, described below. To see where the operator, the model server, and your
 machines sit in a cluster before you start, read
 [How the Pieces Fit Together](../how-the-pieces-fit-together/).
@@ -41,7 +41,7 @@ its own page:
   [measured results](../../concepts/choosing-a-model/#measured-results). Install it with
   the `kubemoot-vllm` chart, as [Install a model server](#install-a-model-server) below
   shows. [Ollama](https://ollama.com/) stays supported, and is the engine of the
-  [Quickstart](../quickstart/). A crew composes capability from several small models, so a
+  [Quickstart](../install/). A crew composes capability from several small models, so a
   single modest accelerator is enough to start. The accelerator must be visible to the
   worker node, on bare metal or passed through to a VM (see
   [GPU Worker Nodes](../../operating/gpu-worker-nodes/)).
@@ -51,7 +51,7 @@ its own page:
   with JetStream enabled, in operator mode with the full resolver: the operator signs one
   account for each namespace, so the server must trust the operator before it starts. Run
   `bus-init` once and give its output to helm (see [The bus](../../operating/bus-accounts/)); the
-  [Quickstart](../quickstart/) does it for you. NATS is where Kubemoot's data lives, so its storage
+  [Quickstart](../install/) does it for you. NATS is where Kubemoot's data lives, so its storage
   (large enough for the storage caps of every account together), encryption and backups are your
   decisions: see [Data ownership](../../operating/data-ownership/).
 - **A vector store (PostgreSQL with pgvector)** - only if a crew uses RAG knowledge sources.
@@ -62,15 +62,15 @@ its own page:
 
 ## CPU trial vs. accelerator deployment
 
-Kubemoot does not require an accelerator to run. The [Quickstart](../quickstart/) runs on a
+Kubemoot does not require an accelerator to run. The [Quickstart](../install/) runs on a
 node with 2 CPUs and 9 GB free and no accelerator, on Ollama, and its
-[CPU trial profile](../quickstart/#the-cpu-trial-profile) table lists what differs from an
+[CPU trial profile](../install/#the-cpu-trial-profile) table lists what differs from an
 accelerator deployment: smaller models, a smaller crew, and slower answers. The rest of
 this page installs the accelerator-backed profile, on vLLM.
 
 `kmctl install` reads your kubeconfig and asks whether to install into a new
 [kind](https://kind.sigs.k8s.io/) cluster or one of your existing contexts, checks the context
-before it changes anything, and has a matching [`kmctl uninstall`](../quickstart/#uninstall) that removes
+before it changes anything, and has a matching [`kmctl uninstall`](../install/#uninstall) that removes
 exactly what it installed. This page's install is yours to run and to remove with Helm, and
 the quickstart's checks (Kubernetes 1.35 or later, a default StorageClass, permission to create
 CRDs and namespaces) are a fair list of what your cluster needs for it too.
@@ -148,7 +148,7 @@ modelServers:
         endpoint: http://host.docker.internal:8000
 ```
 
-The [Quickstart](../quickstart/) looks for a server on your machine: `kmctl install` checks
+The [Quickstart](../install/) looks for a server on your machine: `kmctl install` checks
 `localhost:11434` for Ollama and `localhost:8000` for a vLLM or another OpenAI-compatible server,
 names what it finds and the models on it, and registers it as the `ollama-host` or `vllm-host`
 ModelServer. With none found it installs a small CPU Ollama inside the cluster, which is slow, and says
@@ -171,7 +171,7 @@ Memory: 6.2 GiB free, but the install needs at least 9.0 GiB with the CPU model.
 {{< tabpane text=true >}}
 {{% tab header="Linux" %}}
 **Prerequisites.** Docker Engine (or Podman), [kind](https://kind.sigs.k8s.io/), `kubectl`, `helm`,
-and `amd64` hardware. `kmctl` comes from the download script on the [Quickstart](../quickstart/) page.
+and `amd64` hardware. `kmctl` comes from the download script on the [Quickstart](../install/) page.
 
 **Memory.** `kmctl install` reads `MemAvailable` from `/proc/meminfo` (`free -m` shows it in the
 `available` column) and needs 9 GB of it with the CPU model, 3 GB with a model server on the machine.
@@ -777,5 +777,5 @@ Once a `ModelServer` becomes `Ready` and the operator reconciles, agents move to
 
 ## Next
 
-- [Quickstart](../quickstart/) - deploy a crew and ask it a question.
+- [Quickstart](../install/) - deploy a crew and ask it a question.
 - [Build a Crew](../../user-guides/build-a-crew/) - author your own crew.

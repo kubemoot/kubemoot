@@ -371,7 +371,7 @@ Only the awake model has traffic; a sleeping model's series stay flat.
 
 ## Run Ollama on a GPU node
 
-Ollama is the engine of the [quickstart](../../introduction/quickstart/) and stays supported
+Ollama is the engine of the [quickstart](../../introduction/install/) and stays supported
 for an installation. It suits a host without the memory to park vLLM weights, many models
 that share a card and are each used now and then, and CPU-only or small setups (see
 [the serving runtime](../../concepts/choosing-a-model/#the-serving-runtime-is-a-separate-choice)).

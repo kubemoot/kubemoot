@@ -105,7 +105,7 @@ settles, and the fact that the structure is a pluggable archetype - is covered i
 The crew's discussion endpoint returns a `conversationId` with every answer; echo it
 back on your next message to continue the same conversation. Stream the deliberation
 with `GET /api/v1/discussions/{crew}/{conversationId}/stream` and the thread is surfaced directly (a `thread_found` event,
-followed by per-phase events) as it unfolds. See [Quickstart](../../introduction/quickstart/)
+followed by per-phase events) as it unfolds. See [Quickstart](../../introduction/install/)
 for the request and response shapes, and [Dashboard](../../operating/dashboard/) for
 the live Moot (`/moot`) view that renders each thread. Every event of the stream, and
 the request and response bodies of these endpoints, are defined in the
@@ -379,4 +379,4 @@ Anonymous callers of a crew that accepts them share one anonymous principal: the
 - [Crews & Agents](../crews-and-agents/) - the team a conversation talks to.
 - [Signals & Protocol](../signals-and-protocol/) - the messages exchanged on a thread.
 - [The workspace](../workspace/) - how large tool outputs are passed by reference within a discussion.
-- [Quickstart](../../introduction/quickstart/) - open a conversation and ask a question.
+- [Quickstart](../../introduction/install/) - open a conversation and ask a question.

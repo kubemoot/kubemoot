@@ -26,7 +26,7 @@ no host server is found) and the CloudNativePG operator for the vector store (a 
 `kubemootConfig.vectorStore.cloudNativePG` in `operator-values.yaml`; it needs Kubernetes 1.35 or later,
 because the extension is mounted as an image volume), the operator chart with `operator-values.yaml`,
 the model download, the `hello` crew, and one question through the crew's discussion gateway. See the
-[Quickstart](../docs/introduction/quickstart.md) for the walkthrough.
+[Quickstart](https://kubemoot.org/docs/introduction/install/) for the walkthrough.
 
 ## CI
 
