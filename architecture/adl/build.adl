@@ -33,3 +33,13 @@ DEFINE COMPONENT pinned-tools
 DESCRIPTION A CI tool is downloaded at an exact version and checked against its sha256 (OpenSSF pinned dependencies)
 PATHS .github/actions/install-kubectl/action.yml .github/workflows
 NEVER [kubectl-download-pinned] a file under .github fetches kubectl from dl.k8s.io through stable.txt, or downloads from dl.k8s.io without a sha256sum check in the same file
+
+DEFINE COMPONENT quickstart-models-survive-restart
+DESCRIPTION The quickstart's CPU model server keeps its models on a volume that outlives the pod, so a restart of the pod, the operator or the node never downloads gigabytes again
+PATHS quickstart/ollama.yaml
+# The volume is a claim on the cluster's default StorageClass, which kmctl install checks before it applies the manifest.
+# A claim that can be held by one pod needs the old pod gone before the new one starts, hence Recreate.
+NEVER [quickstart-models-survive-restart] quickstart/ollama.yaml keeps the model server's models anywhere a restart loses them
+NEVER [quickstart-models-survive-restart/no-claim] the manifest holds no PersistentVolumeClaim named ollama-models, or the Deployment does not use it as a volume, or a volume of the Deployment is an emptyDir
+NEVER [quickstart-models-survive-restart/wrong-path] the container does not mount that volume at /root/.ollama, where the Ollama image keeps its models
+NEVER [quickstart-models-survive-restart/rolling-update] the Deployment strategy is not Recreate, so a rollout would start a new pod while the old one still holds the volume
