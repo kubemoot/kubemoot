@@ -494,6 +494,71 @@ pointed at an `OCIRepository`, rather than installed imperatively. Set
 `install.crds: Create` and `upgrade.crds: CreateReplace` so CRDs are managed with the
 release. This is how the reference deployment runs Kubemoot.
 
+## Uninstall
+
+```bash
+helm uninstall kubemoot-operator --namespace kubemoot
+```
+
+The chart runs a pre-delete hook Job (`kubemoot-operator-uninstall`) while the operator is still running. The
+Job finds every kubemoot.ai kind through the API (`kubectl api-resources --api-group=kubemoot.ai`), deletes every
+object of each kind, in every namespace and at cluster scope, and waits until none is left. Only the operator
+removes the finalizers of an EmbeddingModel, a Crew or a Moot, so without this step Helm would delete the
+operator at the same moment and the objects, their namespaces and the CRDs would wait forever. The Job ends
+when the objects are gone, not after a set time. A `get` that fails is never read as "nothing left": the Job keeps
+waiting and, at its deadline, says the API could not be read. Its ServiceAccount and ClusterRole are hook
+resources too, created before the Job and removed after it, and they may only get, list and delete kubemoot.ai
+objects (no Secrets). The Job runs as non-root with a read-only root filesystem.
+
+The hook runs only on uninstall: every one of its objects is annotated exactly `helm.sh/hook: pre-delete`, so
+an install or an upgrade never runs it. Deleting a Moot also deletes the namespace it created
+([Moots, their namespaces and who may delete one](#moots-their-namespaces-and-who-may-delete-one)), and that
+includes its crews. Helm does not remove the CRDs in the chart's `crds/` directory. Delete them yourself when
+you want them gone: `kubectl get crd -o name | grep '\.kubemoot\.ai$' | xargs kubectl delete`.
+
+**Flux** runs Helm's own uninstall, so the hook runs. **Argo CD** maps `helm.sh/hook: pre-delete` to its PreDelete
+hook, which [runs only when the whole Application is deleted](https://argo-cd.readthedocs.io/en/stable/user-guide/sync-waves/)
+and holds the deletion until it succeeds (Argo CD's [Helm documentation](https://argo-cd.readthedocs.io/en/stable/user-guide/helm/)
+lists the mapping). Argo CD ignores every Helm hook of an Application that also defines Argo CD hooks of its own; in
+that case set `uninstallCleanup.enabled=false` and delete the kubemoot.ai objects yourself before you delete the Application.
+
+Values (`uninstallCleanup` in `values.yaml`):
+
+- `uninstallCleanup.enabled` (default `true`): set it to `false` to skip the hook. Then delete the
+  kubemoot.ai objects yourself, with the operator running, before you uninstall.
+- `uninstallCleanup.timeoutSeconds` (default `240`): a safety net for an operator that is not running. The Job's
+  own deadline is this plus 30 seconds, below Helm's default `--timeout` of 5 minutes. When you raise the value,
+  raise `helm uninstall --timeout` above it too (and the same setting of your Flux `HelmRelease`).
+
+### When the operator is not running
+
+If the operator is down (a crash loop, a scale to zero), nothing can remove the finalizers. After
+`uninstallCleanup.timeoutSeconds` the Job fails, and `helm uninstall` fails with it, so nothing hangs. The
+Job's log names every object left and its finalizers:
+
+```bash
+kubectl -n kubemoot logs job/kubemoot-operator-uninstall
+```
+
+Fix the operator and run `helm uninstall` again, or clear the finalizers by hand and uninstall
+without the hook:
+
+```bash
+kubectl patch <kind> <name> [-n <namespace>] --type=merge -p '{"metadata":{"finalizers":null}}'
+helm uninstall kubemoot-operator --namespace kubemoot --no-hooks
+```
+
+A failed hook keeps its Job so you can read its log, and removes its ClusterRole and binding, so no cluster-wide
+delete access outlives the uninstall. Remove the failed Job and its ServiceAccount when you are done with the log
+(a later `helm uninstall` replaces them on its own):
+
+```bash
+kubectl -n kubemoot delete job,serviceaccount -l app.kubernetes.io/component=uninstall-cleanup,app.kubernetes.io/instance=kubemoot-operator
+```
+
+Clearing a finalizer by hand skips the cleanup the operator would have done (a Moot's namespace, a
+crew's memory), so check for what it leaves.
+
 ## Upgrading
 
 ### The placement service has no off switch

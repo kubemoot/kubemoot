@@ -2,8 +2,6 @@ package ai.kubemoot.agent.memory;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 /**
  * The grammar of the memory directives an agent writes: {@code REMEMBER: topic | key | value} for
@@ -12,16 +10,8 @@ import java.util.regex.Pattern;
  */
 final class MemoryDirectives {
 
-    /**
-     * REMEMBER: &lt;topic&gt; | &lt;key&gt; | &lt;value&gt;. Topic and key are short identifiers; value
-     * is free text. The same structured-output convention as TOOL_GAP: / NOTHING_TO_ADD.
-     */
-    static final Pattern REMEMBER_LINE =
-            Pattern.compile("(?m)^\\s*REMEMBER:\\s*([^|]+?)\\s*\\|\\s*([^|]+?)\\s*\\|\\s*(.+?)\\s*$");
-
-    /** REMEMBER_PERSON: &lt;topic&gt; | &lt;key&gt; | &lt;value&gt; keeps a fact about the person asking. */
-    static final Pattern REMEMBER_PERSON_LINE =
-            Pattern.compile("(?m)^\\s*REMEMBER_PERSON:\\s*([^|]+?)\\s*\\|\\s*([^|]+?)\\s*\\|\\s*(.+?)\\s*$");
+    private static final String CREW_PREFIX = "REMEMBER:";
+    private static final String PERSON_PREFIX = "REMEMBER_PERSON:";
 
     private MemoryDirectives() {
     }
@@ -34,29 +24,66 @@ final class MemoryDirectives {
         return text != null && (text.contains("REMEMBER:") || text.contains("REMEMBER_PERSON:"));
     }
 
-    /** The directives in the text, the crew's before the person's, each in the order written. */
+    /**
+     * The directives in the text, the crew's before the person's, each in the order written. The text is
+     * a model's output, so it is read line by line with no regular expression: a line is a directive when,
+     * after leading white space, it starts with {@code REMEMBER:} or {@code REMEMBER_PERSON:} and holds a
+     * topic, a key and a value split by the first two bars (the value may hold more bars).
+     */
     static List<Directive> parse(String text) {
         List<Directive> out = new ArrayList<>();
         if (!hasDirective(text)) {
             return out;
         }
-        collect(REMEMBER_LINE.matcher(text), false, out);
-        collect(REMEMBER_PERSON_LINE.matcher(text), true, out);
+        List<Directive> people = new ArrayList<>();
+        for (String line : text.split("\\n", -1)) {
+            Directive d = directiveOf(line);
+            if (d != null) {
+                (d.person() ? people : out).add(d);
+            }
+        }
+        out.addAll(people);
         return out;
     }
 
-    private static void collect(Matcher m, boolean person, List<Directive> out) {
-        while (m.find()) {
-            out.add(new Directive(person, m.group(1), m.group(2), m.group(3)));
+    /** The directive a line holds, or null when it holds none. */
+    private static Directive directiveOf(String line) {
+        String s = line.stripLeading();
+        boolean person = s.startsWith(PERSON_PREFIX);
+        if (!person && !s.startsWith(CREW_PREFIX)) {
+            return null;
         }
+        String rest = s.substring((person ? PERSON_PREFIX : CREW_PREFIX).length());
+        int first = rest.indexOf('|');
+        int second = first < 0 ? -1 : rest.indexOf('|', first + 1);
+        if (second < 0) {
+            return null;
+        }
+        String topic = rest.substring(0, first).strip();
+        String key = rest.substring(first + 1, second).strip();
+        String value = rest.substring(second + 1).strip();
+        return topic.isEmpty() || key.isEmpty() || value.isEmpty() ? null : new Directive(person, topic, key, value);
     }
 
-    /** The text without its directive lines. */
+    /**
+     * The text without its directive lines. A directive line leaves one empty line, and the blank lines
+     * just before it go with it, so a removed line never stacks blank lines.
+     */
     static String strip(String response) {
         if (response == null || response.isEmpty() || !hasDirective(response)) {
             return response;
         }
-        String crew = REMEMBER_LINE.matcher(response).replaceAll("");
-        return REMEMBER_PERSON_LINE.matcher(crew).replaceAll("").strip();
+        List<String> kept = new ArrayList<>();
+        for (String line : response.split("\\n", -1)) {
+            if (directiveOf(line) == null) {
+                kept.add(line);
+                continue;
+            }
+            while (!kept.isEmpty() && kept.get(kept.size() - 1).isBlank()) {
+                kept.remove(kept.size() - 1);
+            }
+            kept.add("");
+        }
+        return String.join("\n", kept).strip();
     }
 }

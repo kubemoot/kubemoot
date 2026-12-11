@@ -6,8 +6,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 /**
  * What each agent produced in one thread, read from the thread's stored results: the keys of the
@@ -24,8 +22,8 @@ import java.util.regex.Pattern;
 final class CatalogSources implements SourcedClaims.Sources {
 
     private static final String DOCUMENT = "Document:";
-    private static final Pattern LABEL_LINE = Pattern.compile("(?m)^[ \\t>*-]*Document:[ \\t]*(\\S.*?)[ \\t]*$");
-    private static final Pattern PATH_AND_LINK = Pattern.compile("^(.*?)[ \\t]+\\((\\S.*)\\)$");
+    /** What may stand before {@code Document:} on a label line: a quote or list marker and blanks. */
+    private static final String LABEL_LEAD = " \t>*-";
     /** The most bytes of one result read for its labels. */
     private static final int BYTES_PER_CHAR = 4;
 
@@ -91,16 +89,65 @@ final class CatalogSources implements SourcedClaims.Sources {
     }
 
     private static void addForms(String text, Set<String> forms) {
-        Matcher lines = LABEL_LINE.matcher(text);
-        while (lines.find()) {
-            String body = lines.group(1);
+        // Results are read line by line with no regular expression: a result is untrusted text.
+        text.lines().forEach(line -> {
+            String body = labelBody(line);
+            if (body == null) {
+                return;
+            }
             forms.add(body);
-            Matcher parts = PATH_AND_LINK.matcher(body);
-            if (parts.matches()) {
-                forms.add(parts.group(1));
-                forms.add(parts.group(2));
+            int open = linkStart(body);
+            if (open > 0) {
+                forms.add(trimBlanksEnd(body.substring(0, open)));
+                forms.add(body.substring(open + 1, body.length() - 1));
+            }
+        });
+    }
+
+    /** The label after {@code Document:} on a line, without its blanks, or null when the line is no label. */
+    static String labelBody(String line) {
+        int i = 0;
+        while (i < line.length() && LABEL_LEAD.indexOf(line.charAt(i)) >= 0) {
+            i++;
+        }
+        if (!line.startsWith(DOCUMENT, i)) {
+            return null;
+        }
+        i += DOCUMENT.length();
+        while (i < line.length() && isBlank(line.charAt(i))) {
+            i++;
+        }
+        String body = trimBlanksEnd(line.substring(i));
+        return body.isEmpty() || Character.isWhitespace(body.charAt(0)) ? null : body;
+    }
+
+    /**
+     * Where the link's opening parenthesis is in {@code <path> (<link>)}: the first one a blank precedes
+     * that has a non-blank after it (the body starts with a non-blank, so the path is never empty), with the label ending in the closing parenthesis; -1 when there is none.
+     */
+    private static int linkStart(String body) {
+        int last = body.length() - 1;
+        if (body.charAt(last) != ')') {
+            return -1;
+        }
+        for (int j = 1; j < last - 1; j++) {
+            if (body.charAt(j) == '(' && isBlank(body.charAt(j - 1)) && !Character.isWhitespace(body.charAt(j + 1))) {
+                return j;
             }
         }
+        return -1;
+    }
+
+    private static boolean isBlank(char c) {
+        return c == ' ' || c == '\t';
+    }
+
+    private static String trimBlanksEnd(String s) {
+        int end = s.length();
+        while (end > 0 && isBlank(s.charAt(end - 1))) {
+            end--;
+        }
+        return s.substring(0, end);
     }
 
     private static String withoutDocumentWord(String ref) {

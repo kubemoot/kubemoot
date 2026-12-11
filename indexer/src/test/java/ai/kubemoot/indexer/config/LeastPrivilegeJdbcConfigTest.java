@@ -68,4 +68,19 @@ class LeastPrivilegeJdbcConfigTest {
         CannotGetJdbcConnectionException thrown = assertThrows(CannotGetJdbcConnectionException.class, () -> template.execute(sql));
         assertEquals("reached the database", thrown.getCause().getMessage());
     }
+
+    @org.junit.jupiter.api.Test
+    void aLongNearMissIsRejectedQuickly() {
+        String[] hostile = {
+            "CREATE" + " ".repeat(200_000) + "x",
+            "CREATE EXTENSION IF NOT EXISTS " + "a".repeat(200_000) + " x",
+            "CREATE EXTENSION IF NOT EXISTS \"" + "a".repeat(200_000),
+            "CREATE EXTENSION IF NOT EXISTS vector" + " ;".repeat(100_000) + "x",
+        };
+        org.junit.jupiter.api.Assertions.assertTimeoutPreemptively(java.time.Duration.ofSeconds(2), () -> {
+            for (String sql : hostile) {
+                assertEquals(false, LeastPrivilegeJdbcConfig.OPERATOR_PROVISIONED.matcher(sql).matches());
+            }
+        });
+    }
 }

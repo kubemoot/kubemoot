@@ -596,6 +596,10 @@ chart-value	kubemoot-operator	serviceAccount
 chart-value	kubemoot-operator	serviceAccount.create
 chart-value	kubemoot-operator	serviceAccount.name
 chart-value	kubemoot-operator	tolerations
+chart-value	kubemoot-operator	uninstallCleanup
+chart-value	kubemoot-operator	uninstallCleanup.enabled
+chart-value	kubemoot-operator	uninstallCleanup.image
+chart-value	kubemoot-operator	uninstallCleanup.timeoutSeconds
 chart-value	kubemoot-operator	verify
 chart-value	kubemoot-operator	verify.deployJobs
 chart-value	kubemoot-operator	verify.enabled

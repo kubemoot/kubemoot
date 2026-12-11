@@ -1,0 +1,66 @@
+---
+# Source: kubemoot-operator/templates/uninstall-cleanup.yaml
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: check-kubemoot-operator-uninstall
+  namespace: kubemoot
+  labels:
+    helm.sh/chart: kubemoot-operator-0.0.0
+    app.kubernetes.io/name: kubemoot-operator
+    app.kubernetes.io/instance: check
+    app.kubernetes.io/version: "0.0.0"
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/component: uninstall-cleanup
+  annotations:
+    helm.sh/hook: pre-delete
+    helm.sh/hook-weight: "-10"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+---
+# Source: kubemoot-operator/templates/uninstall-cleanup.yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: check-kubemoot-operator-uninstall-kubemoot
+  labels:
+    helm.sh/chart: kubemoot-operator-0.0.0
+    app.kubernetes.io/name: kubemoot-operator
+    app.kubernetes.io/instance: check
+    app.kubernetes.io/version: "0.0.0"
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/component: uninstall-cleanup
+  annotations:
+    helm.sh/hook: pre-delete
+    helm.sh/hook-weight: "-10"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+rules:
+  # Every kubemoot.ai kind, found at run time. Listing and deleting only; discovery
+  # (kubectl api-resources) is open to every authenticated user.
+  - apiGroups: ["kubemoot.ai"]
+    resources: ["*"]
+    verbs: ["get", "list", "delete"]
+---
+# Source: kubemoot-operator/templates/uninstall-cleanup.yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: check-kubemoot-operator-uninstall-kubemoot
+  labels:
+    helm.sh/chart: kubemoot-operator-0.0.0
+    app.kubernetes.io/name: kubemoot-operator
+    app.kubernetes.io/instance: check
+    app.kubernetes.io/version: "0.0.0"
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/component: uninstall-cleanup
+  annotations:
+    helm.sh/hook: pre-delete
+    helm.sh/hook-weight: "-5"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: check-kubemoot-operator-uninstall-kubemoot
+subjects:
+  - kind: ServiceAccount
+    name: check-kubemoot-operator-uninstall
+    namespace: kubemoot
