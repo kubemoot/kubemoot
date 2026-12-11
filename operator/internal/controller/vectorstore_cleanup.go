@@ -45,7 +45,7 @@ import (
 const retryAfterStoreCleanupFailure = 30 * time.Second
 
 // releaseVectorStore deletes the namespace's vector store Secret when no RAGSource of the
-// namespace is left that is not being deleted itself, and reports whether the last RAGSource
+// namespace (or EmbeddingModel, which keeps its fingerprint there) is left that is not being deleted itself, and reports whether the last RAGSource
 // may go: false while the Secret still exists, held by its finalizer until the namespace's
 // schema and role are dropped. The RAGSource keeps its own finalizer meanwhile, so whoever
 // waits for the RAGSources to be gone (the uninstall hook, a namespace deletion) also waits
@@ -55,14 +55,8 @@ const retryAfterStoreCleanupFailure = 30 * time.Second
 // whichever checks last, and deleting it twice is not an error. While another RAGSource
 // lives the Secret is not this one's to wait for.
 func releaseVectorStore(ctx context.Context, c client.Client, namespace string) (bool, error) {
-	var list kubemootv1alpha1.RAGSourceList
-	if err := c.List(ctx, &list, client.InNamespace(namespace)); err != nil {
-		return false, err
-	}
-	for i := range list.Items {
-		if list.Items[i].DeletionTimestamp.IsZero() {
-			return true, nil
-		}
+	if live, err := storeHasLiveUser(ctx, c, namespace); err != nil || live {
+		return true, err
 	}
 	secret := &corev1.Secret{}
 	secret.Name, secret.Namespace = vectorStoreSecretName, namespace
@@ -71,6 +65,30 @@ func releaseVectorStore(ctx context.Context, c client.Client, namespace string) 
 	}
 	err := c.Get(ctx, client.ObjectKeyFromObject(secret), secret)
 	return apierrors.IsNotFound(err), client.IgnoreNotFound(err)
+}
+
+// storeHasLiveUser reports whether a RAGSource or an EmbeddingModel of the namespace, which keeps its fingerprint in
+// the namespace's schema, is not being deleted: while one lives the schema stays.
+func storeHasLiveUser(ctx context.Context, c client.Client, namespace string) (bool, error) {
+	var sources kubemootv1alpha1.RAGSourceList
+	if err := c.List(ctx, &sources, client.InNamespace(namespace)); err != nil {
+		return false, err
+	}
+	for i := range sources.Items {
+		if sources.Items[i].DeletionTimestamp.IsZero() {
+			return true, nil
+		}
+	}
+	var models kubemootv1alpha1.EmbeddingModelList
+	if err := c.List(ctx, &models, client.InNamespace(namespace)); err != nil {
+		return false, err
+	}
+	for i := range models.Items {
+		if models.Items[i].DeletionTimestamp.IsZero() {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // Drop removes a namespace's schema and role from the store.

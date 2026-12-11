@@ -23,6 +23,7 @@ import (
 	"strings"
 	"time"
 
+	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -30,8 +31,11 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
+	"sigs.k8s.io/controller-runtime/pkg/event"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
+	"sigs.k8s.io/controller-runtime/pkg/predicate"
+	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
 	"github.com/kubemoot/kubemoot/operator/internal/engine/ollama"
@@ -376,6 +380,17 @@ func (r *EmbeddingModelReconciler) handleDeletion(ctx context.Context, embedding
 		}
 	}
 
+	// The fingerprint lives in the namespace's schema of the vector store; the last user of the schema waits for the
+	// Secret that guards it to be gone, so an uninstall that waits for the EmbeddingModels waits for that cleanup.
+	released, err := releaseVectorStore(ctx, r.Client, embeddingModel.Namespace)
+	if err != nil {
+		return ctrl.Result{}, err
+	}
+	if !released {
+		log.Info("Waiting for the namespace's vector store to be dropped", "name", embeddingModel.Name)
+		return ctrl.Result{}, nil
+	}
+
 	// Remove finalizer
 	if err := removeFinalizer(ctx, r.Client, embeddingModel, embeddingModelFinalizer); err != nil {
 		return ctrl.Result{}, err
@@ -426,5 +441,26 @@ func (r *EmbeddingModelReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Watches(&kubemootv1alpha1.ModelServer{},
 			handler.EnqueueRequestsFromMapFunc(r.enqueueUnboundEmbeddingModels),
 			builder.WithPredicates(modelServerEmbeddingPredicate())).
+		// The namespace's vector store Secret going lets an EmbeddingModel that waited for it finish its deletion.
+		Watches(&corev1.Secret{},
+			handler.EnqueueRequestsFromMapFunc(r.embeddingModelsOfSecret),
+			builder.WithPredicates(predicate.Funcs{
+				CreateFunc: func(event.CreateEvent) bool { return false }, UpdateFunc: func(event.UpdateEvent) bool { return false }})).
 		Complete(r)
+}
+
+// embeddingModelsOfSecret maps the namespace's vector store Secret to the EmbeddingModels of its namespace.
+func (r *EmbeddingModelReconciler) embeddingModelsOfSecret(ctx context.Context, obj client.Object) []reconcile.Request {
+	if obj.GetName() != vectorStoreSecretName {
+		return nil
+	}
+	var list kubemootv1alpha1.EmbeddingModelList
+	if err := r.List(ctx, &list, client.InNamespace(obj.GetNamespace())); err != nil {
+		return nil
+	}
+	reqs := make([]reconcile.Request, 0, len(list.Items))
+	for i := range list.Items {
+		reqs = append(reqs, reconcile.Request{NamespacedName: client.ObjectKeyFromObject(&list.Items[i])})
+	}
+	return reqs
 }
