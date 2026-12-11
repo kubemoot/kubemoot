@@ -16,8 +16,9 @@ limitations under the License.
 
 // vectorstore_cleanup.go removes a namespace's corner of the vector store when the
 // namespace has no RAGSource left (a gateway's tool index is a RAGSource too). The last
-// RAGSource to go deletes the namespace's Secret; the Secret's finalizer holds it until the
-// schema and role are dropped, so the same cleanup runs when the whole namespace is deleted.
+// RAGSource to go deletes the namespace's Secret and waits until it is gone; the Secret's finalizer
+// holds it until the schema and role are dropped, so the same cleanup runs when the whole namespace is
+// deleted.
 package controller
 
 import (
@@ -27,6 +28,7 @@ import (
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -43,22 +45,32 @@ import (
 const retryAfterStoreCleanupFailure = 30 * time.Second
 
 // releaseVectorStore deletes the namespace's vector store Secret when no RAGSource of the
-// namespace is left that is not being deleted itself. Two RAGSources deleted together both
-// see the other as gone, so the Secret is deleted by whichever checks last, and deleting it
-// twice is not an error.
-func releaseVectorStore(ctx context.Context, c client.Client, namespace string) error {
+// namespace is left that is not being deleted itself, and reports whether the last RAGSource
+// may go: false while the Secret still exists, held by its finalizer until the namespace's
+// schema and role are dropped. The RAGSource keeps its own finalizer meanwhile, so whoever
+// waits for the RAGSources to be gone (the uninstall hook, a namespace deletion) also waits
+// for the schema cleanup, and the operator is still there to finish it. A Secret that goes
+// raises an event that reconciles the RAGSources of its namespace, so nothing polls. Two
+// RAGSources deleted together both see the other as gone, so the Secret is deleted by
+// whichever checks last, and deleting it twice is not an error. While another RAGSource
+// lives the Secret is not this one's to wait for.
+func releaseVectorStore(ctx context.Context, c client.Client, namespace string) (bool, error) {
 	var list kubemootv1alpha1.RAGSourceList
 	if err := c.List(ctx, &list, client.InNamespace(namespace)); err != nil {
-		return err
+		return false, err
 	}
 	for i := range list.Items {
 		if list.Items[i].DeletionTimestamp.IsZero() {
-			return nil
+			return true, nil
 		}
 	}
 	secret := &corev1.Secret{}
 	secret.Name, secret.Namespace = vectorStoreSecretName, namespace
-	return client.IgnoreNotFound(c.Delete(ctx, secret))
+	if err := client.IgnoreNotFound(c.Delete(ctx, secret)); err != nil {
+		return false, err
+	}
+	err := c.Get(ctx, client.ObjectKeyFromObject(secret), secret)
+	return apierrors.IsNotFound(err), client.IgnoreNotFound(err)
 }
 
 // Drop removes a namespace's schema and role from the store.
