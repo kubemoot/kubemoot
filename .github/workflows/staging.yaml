@@ -8,7 +8,8 @@
 #   envtest         the operator's envtest suite against a real API server
 #   fuzz            every Go native fuzz target, briefly
 #   codeql          CodeQL for the chosen languages
-#   sonar           the SonarQube analysis and its quality gate
+#   sonar           the SonarQube analysis and its quality gate; it runs no tests: the test jobs above
+#                   upload their coverage reports (artifacts named coverage-*) and it reads them
 #   crew_smoke      the crew-answer smoke test against the cluster: asks a crew real questions, and
 #                   the Grok Build end to end test, which asks one through the liaison
 #   identity        the two-person test on kind: the operator, a crew whose door verifies Dex's
@@ -136,6 +137,20 @@ jobs:
         with:
           level: ${{ inputs.envtest && 'full' || 'medium' }}
 
+      # The full level writes the coverage profile (make test); SonarQube reads it from the sonar job.
+      - name: Keep the coverage profile for SonarQube
+        if: ${{ !cancelled() && inputs.envtest }}
+        run: mkdir -p coverage/operator && cp operator/cover.out coverage/operator/cover.out
+
+      - name: Upload the coverage profile
+        if: ${{ !cancelled() && inputs.envtest }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-operator
+          path: coverage
+          if-no-files-found: warn
+          retention-days: 3
+
   go-modules:
     name: go-${{ matrix.module }}
     needs: plan
@@ -192,7 +207,21 @@ jobs:
       - name: Tests (short and medium)
         if: inputs.medium_tests
         working-directory: ${{ matrix.module }}
-        run: go test -count=1 ./...
+        run: go test -count=1 -coverprofile=cover.out ./...
+
+      # SonarQube reads the coverage in the sonar job, which runs no tests.
+      - name: Keep the coverage profile for SonarQube
+        if: ${{ !cancelled() && inputs.medium_tests }}
+        run: mkdir -p coverage/${{ matrix.module }} && cp ${{ matrix.module }}/cover.out coverage/${{ matrix.module }}/cover.out
+
+      - name: Upload the coverage profile
+        if: ${{ !cancelled() && inputs.medium_tests }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-go-${{ matrix.module }}
+          path: coverage
+          if-no-files-found: warn
+          retention-days: 3
 
   java:
     name: java-${{ matrix.project }}
@@ -238,6 +267,30 @@ jobs:
         working-directory: ${{ matrix.project }}
         run: ./gradlew longTest
 
+      # The report is written when the short tier runs; this writes it again with the long tier's
+      # coverage, and with a failed tier's. SonarQube reads it, and the main classes, in the sonar job.
+      - name: Coverage report
+        if: ${{ !cancelled() && (inputs.medium_tests || inputs.long_tests) }}
+        working-directory: ${{ matrix.project }}
+        run: ./gradlew jacocoTestReport -x test -x mediumTest -x longTest
+        continue-on-error: true
+
+      - name: Keep the coverage report and classes for SonarQube
+        if: ${{ !cancelled() && (inputs.medium_tests || inputs.long_tests) }}
+        run: |
+          mkdir -p "coverage/${{ matrix.project }}/build/reports/jacoco/test" "coverage/${{ matrix.project }}/build/classes/java"
+          cp "${{ matrix.project }}/build/reports/jacoco/test/jacocoTestReport.xml" "coverage/${{ matrix.project }}/build/reports/jacoco/test/" || true
+          cp -r "${{ matrix.project }}/build/classes/java/main" "coverage/${{ matrix.project }}/build/classes/java/main"
+
+      - name: Upload the coverage report
+        if: ${{ !cancelled() && (inputs.medium_tests || inputs.long_tests) }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-java-${{ matrix.project }}
+          path: coverage
+          if-no-files-found: warn
+          retention-days: 3
+
   dashboard:
     needs: plan
     if: inputs.lint || inputs.medium_tests
@@ -266,10 +319,24 @@ jobs:
           npm run check
           npm run lint
 
+      # The coverage report is written even when a test fails; SonarQube reads it in the sonar job.
       - name: Tests
         if: inputs.medium_tests
         working-directory: dashboard
-        run: npm test
+        run: npm run test:coverage -- --coverage.reportOnFailure=true
+
+      - name: Keep the coverage report for SonarQube
+        if: ${{ !cancelled() && inputs.medium_tests }}
+        run: mkdir -p coverage/dashboard/coverage && cp dashboard/coverage/lcov.info coverage/dashboard/coverage/lcov.info
+
+      - name: Upload the coverage report
+        if: ${{ !cancelled() && inputs.medium_tests }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-dashboard
+          path: coverage
+          if-no-files-found: warn
+          retention-days: 3
 
   # The Short CI's chart and release-script checks, over the whole repository.
   chart:
@@ -332,9 +399,10 @@ jobs:
       ref: ${{ needs.plan.outputs.sha }}
       languages: ${{ inputs.codeql_languages }}
 
+  # Runs no tests: it reads the coverage the test jobs uploaded, so each test runs once per Staging run.
   sonar:
-    needs: plan
-    if: inputs.sonar
+    needs: [plan, operator, go-modules, java, dashboard]
+    if: ${{ !cancelled() && inputs.sonar }}
     uses: ./.github/workflows/quality.yaml
     secrets: inherit
     with:
