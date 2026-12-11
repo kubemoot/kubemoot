@@ -2,7 +2,7 @@
 # Rule: uninstall-removes-objects-first
 # ADL: ASSERT [uninstall-removes-objects-first] the operator chart's uninstall removes kubemoot.ai objects while the operator runs: the default render holds a Job run as a pre-delete hook that deletes every object of every kubemoot.ai kind and waits until none is left, with its own ServiceAccount, ClusterRole and binding, and nothing else in the chart's uninstall depends on it
 # Generated from adl/ by prompts/generate-fitness.md. Regenerate; never hand-edit.
-# Cases: no-hook kinds-listed no-wait no-deadline broad-access hook-resources-linger pod-not-hardened
+# Cases: no-hook kinds-listed no-wait no-deadline broad-access hook-resources-linger runs-on-upgrade pod-not-hardened
 # Engine: helm template and yq, over the source rendered-chart (or the recorded rendered.yaml at the root of a tree, which is how
 # the fixtures run offline). The chart is rendered in place, as scheduler-in-every-install does, so the two never disagree on its lock file.
 set -uo pipefail
@@ -33,6 +33,8 @@ if [ "${FAILURES}" -eq 0 ]; then
   if [ -z "${job}" ]; then
     arch_fail no-hook "the render holds no Job run as a pre-delete hook"
   else
+    [ "$(yq -N '.metadata.annotations."helm.sh/hook"' <<<"${job}" | head -n 1)" = pre-delete ] ||
+      arch_fail runs-on-upgrade "the hook's Job is annotated $(yq -N '.metadata.annotations."helm.sh/hook"' <<<"${job}" | head -n 1), not only pre-delete"
     script="$(yq -N '.spec.template.spec.containers[].args[]' <<<"${job}" 2>/dev/null; yq -N '.spec.template.spec.containers[].command[]' <<<"${job}" 2>/dev/null)"
     grep -qF 'kubectl api-resources' <<<"${script}" && grep -qF 'kubemoot.ai' <<<"${script}" ||
       arch_fail kinds-listed "the hook's script does not discover the kubemoot.ai kinds with kubectl api-resources"
@@ -40,7 +42,7 @@ if [ "${FAILURES}" -eq 0 ]; then
     if grep -qE 'kubectl (delete|get) +[a-z]' <<<"${script}"; then
       arch_fail kinds-listed "the hook's script gives kubectl a kind by name instead of the kinds it discovered"
     fi
-    grep -qE '(while|until) ' <<<"${script}" && grep -qE 'kubectl get' <<<"${script}" ||
+    grep -qE '^[[:space:]]*(while|until) ' <<<"${script}" && grep -qE 'kubectl get' <<<"${script}" ||
       arch_fail no-wait "the hook's script has no loop that reads what is left before it ends"
     [ -n "$(yq -N '.spec.activeDeadlineSeconds // ""' <<<"${job}" 2>/dev/null)" ] ||
       arch_fail no-deadline "the hook's Job has no activeDeadlineSeconds"
@@ -54,13 +56,15 @@ if [ "${FAILURES}" -eq 0 ]; then
     doc="$(hook "${kind}")"
     if [ -z "${doc}" ]; then
       arch_fail hook-resources-linger "the render holds no ${kind} run as a pre-delete hook"
+    elif [ "$(yq -N '.metadata.annotations."helm.sh/hook"' <<<"${doc}" | head -n 1)" != pre-delete ]; then
+      arch_fail runs-on-upgrade "the hook's ${kind} is annotated $(yq -N '.metadata.annotations."helm.sh/hook"' <<<"${doc}" | head -n 1), not only pre-delete"
     elif ! yq -N '.metadata.annotations."helm.sh/hook-delete-policy" // ""' <<<"${doc}" | grep -qF before-hook-creation; then
       arch_fail hook-resources-linger "the hook's ${kind} has no before-hook-creation delete policy"
     fi
   done
   if [ -n "${role}" ]; then
     shape="$(yq -N '[.rules[] | (.apiGroups | sort | join(",")) + ":" + (.verbs | sort | join(","))] | join(";")' <<<"${role}" 2>/dev/null)"
-    [ "${shape}" = "kubemoot.ai:delete,get,list,watch" ] || arch_fail broad-access "the hook's ClusterRole grants ${shape}, not only get, list, watch and delete on kubemoot.ai"
+    [ "${shape}" = "kubemoot.ai:delete,get,list" ] || arch_fail broad-access "the hook's ClusterRole grants ${shape}, not only get, list and delete on kubemoot.ai"
     yq -N '.rules[].resources[]' <<<"${role}" 2>/dev/null | grep -qi secret && arch_fail broad-access "the hook's ClusterRole names Secrets"
   fi
   [ -n "${sa}${crb}" ] || true
