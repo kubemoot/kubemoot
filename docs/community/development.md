@@ -324,7 +324,7 @@ directory of scenarios, then add a release workflow modeled on an existing one u
 - The Go Build Cache workflow fills one Go build, module and linter cache on main from a hosted runner; every Go check restores it through `.github/actions/setup-go-cached` and never writes it, so a pull request cannot poison it. It rebuilds when a `go.mod`, `go.sum`, the lint pin in `operator/Makefile` or `.golangci.yml` changes, and weekly.
 - When a push to main has exactly the files of the pull request that merged it, and that pull request's `operator-test` and `all-checks` succeeded, the operator release skips lint, tests and the generated-file check and says in its run summary which pull request it relied on (`.github/scripts/find-tested-commit.sh`). If main moved after the checks, or anything cannot be read, it tests again.
 - Each release workflow's `on.push.paths` lists every directory its image is built from, including the operator packages a Go component imports and the Gradle builds it includes; `.github/scripts/check-release-paths.sh` fails a pull request whose list is too narrow, so a shared change rebuilds exactly the images that contain it.
-- SonarQube and CodeQL do not run on a pull request or a push to main; they run in Staging.
+- SonarQube and CodeQL do not run on a pull request or a push to main; they run in Staging. The SonarQube job runs no tests: the test jobs of the same Staging run upload their coverage (artifacts named `coverage-*`) and it reads them.
 
 **Documentation.** Each component's reference docs live in that component's `docs/`
 directory. The site is built from the `kubemoot-docs` repo with Hugo; `npm install`
