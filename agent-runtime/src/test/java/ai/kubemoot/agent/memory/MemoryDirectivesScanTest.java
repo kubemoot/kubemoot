@@ -52,4 +52,23 @@ class MemoryDirectivesScanTest {
             MemoryDirectives.strip(blanks + "\n" + bars + "\n" + lines);
         });
     }
+
+    @Test
+    void aDirectiveIsOneLineAndNoFieldRunsOntoTheNext() {
+        // The old regular expression let a field run across a line break; the grammar taught to the model
+        // (MemoryPrompt) is one line, so a directive split over two lines is no directive.
+        assertTrue(MemoryDirectives.parse("REMEMBER: t | k |\nvalue").isEmpty());
+        assertTrue(MemoryDirectives.parse("REMEMBER:\nt | k | v").isEmpty());
+        assertEquals("REMEMBER: t | k |\nvalue", MemoryDirectives.strip("REMEMBER: t | k |\nvalue"));
+    }
+
+    @Test
+    void whiteSpaceIsWhatCharacterIsWhitespaceSays() {
+        // Records the behavior: leading and padding white space is Java's Character.isWhitespace, which
+        // counts U+2003 (em space) and not U+00A0 (no-break space).
+        assertEquals(1, MemoryDirectives.parse("\u2003REMEMBER: t | k | v").size());
+        assertEquals(1, MemoryDirectives.parse("REMEMBER:\u2003t\u2003|\u2003k\u2003|\u2003v\u2003").size());
+        assertTrue(MemoryDirectives.parse("\u00A0REMEMBER: t | k | v").isEmpty());
+        assertEquals("\u00A0t", MemoryDirectives.parse("REMEMBER: \u00A0t | k | v").get(0).topic());
+    }
 }
