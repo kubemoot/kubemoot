@@ -503,17 +503,22 @@ kmctl crew list [-n <namespace>] [-A] [-o <format>]
 ```
 
 List all `Crew` resources. Default table columns: Name, Namespace, Ready, Phase,
-Capacity, Coordinator, Agents, Age. `Capacity` is the status of the crew's
+Capacity, Coordinator, Agents, Context, Moot, Age. `Moot` is the Moot that owns the crew's namespace, so the
+namespace reads as the project. `Capacity` is the status of the crew's
 `CapacityAvailable` condition: `True` when a model in the cluster catalog can run
 the crew's agents, `False` while none can, and `<none>` on a Kubemoot that does not
-report the condition. `-o wide` adds `CAPACITY-REASON`, the condition's reason.
+report the condition. `Context` is what the crew's context costs: the system prompt plus the tool
+definitions each agent sends with every call, in characters (`12.4k chars`), or `-` before any agent
+reports. kmctl reads it from the Crew status and never computes it; the per-agent and per-model split is
+in `kmctl crew get` and `kmctl crew describe` (see [What the context costs](../../concepts/agent-context/#what-the-context-costs)).
+`-o wide` adds `CAPACITY-REASON`, the condition's reason.
 
 **Example:**
 
 ```bash
 kmctl crew list -A
-# NAME   NAMESPACE  READY  PHASE    CAPACITY  COORDINATOR       AGENTS  AGE
-# demo   kubemoot   true   Running  True      demo-coordinator  3       2d
+# NAME   NAMESPACE  READY  PHASE    CAPACITY  COORDINATOR       AGENTS  CONTEXT     MOOT  AGE
+# demo   demo       true   Running  True      demo-coordinator  3       12.4k chars demo  2d
 ```
 
 ### kmctl crew get
@@ -1058,7 +1063,7 @@ ANSWER:
 - Crew time (thread start to answer, as the crew published): 31.0s
 - Subcommittee: 3 convened (pilot-metrics (node metrics), pilot-proxmox (proxmox inventory), pilot-storage)
 - Agents: 4 took part (pilot-proxmox, pilot-metrics, pilot-gpu, pilot-storage); 1 stood aside (pilot-gpu)
-- Signals: 2 agree, 1 failure, 1 stand_aside
+- Signals: 2 agree (the agent agrees with the answer), 1 failure (the agent could not finish), 1 stand_aside (the agent had nothing to add)
 - Tokens: 15,740 in, 2,059 out
 - Models: qwen3:14b, qwen3:8b
 - Tool errors: pilot-storage: zfs_pool_status failed 3 times: connection refused
