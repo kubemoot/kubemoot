@@ -260,13 +260,8 @@ jobs:
           java-version: ${{ steps.java.outputs.version }}
           distribution: 'temurin'
 
-      # This job checks out a chosen ref and runs its code, so it restores and saves no cache: a cache
-      # the ref wrote could poison the default branch's later runs (CodeQL cache poisoning).
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
-        with:
-          cache-disabled: true
-
+      # This job checks out a chosen ref and runs its code, so it uses no cache (no setup-java cache,
+      # no setup-gradle): a cache the ref wrote could poison the default branch's later runs.
       - name: Lint (checkstyle)
         if: inputs.lint
         working-directory: ${{ matrix.project }}
