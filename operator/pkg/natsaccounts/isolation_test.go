@@ -12,6 +12,7 @@ package natsaccounts_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -119,14 +120,29 @@ func (w *world) provision(t *testing.T, ns string, crews []string) {
 	}
 }
 
+// js returns the connection's JetStream context once the account's JetStream answers. A pushed
+// account certificate enables JetStream for the account a moment later, so the first request can
+// find no responder; this waits for that state (the API answering), never for a fixed time, and the
+// deadline is a safety net for a server that never gets there.
 func js(t *testing.T, nc *nats.Conn) nats.JetStreamContext {
 	t.Helper()
-	j, err := nc.JetStream(nats.MaxWait(700 * time.Millisecond))
-	if err != nil {
-		t.Fatal(err)
+	deadline := time.Now().Add(jetStreamReadyDeadline)
+	for {
+		j, err := nc.JetStream(nats.MaxWait(700 * time.Millisecond))
+		if err == nil {
+			return j
+		}
+		if !errors.Is(err, nats.ErrNoResponders) && !errors.Is(err, nats.ErrTimeout) {
+			t.Fatal(err)
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the account's JetStream never answered: %v", err)
+		}
+		time.Sleep(25 * time.Millisecond)
 	}
-	return j
 }
+
+const jetStreamReadyDeadline = 30 * time.Second
 
 // TestOwnWorkSucceeds: the components do their normal work inside their crew's assets.
 func TestOwnWorkSucceeds(t *testing.T) {
@@ -442,9 +458,19 @@ func TestCredentialsExpireAndRevoke(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.srv.Push(t, revoked)
-	time.Sleep(1500 * time.Millisecond)
-	if _, err = w.srv.ConnectCreds(victim); err == nil {
-		t.Fatal("a revoked credential connected")
+	// The server applies a pushed account update a moment after it acknowledges it; wait for the
+	// refusal itself (the state), with a deadline only as a safety net.
+	deadline := time.Now().Add(15 * time.Second)
+	for {
+		c, err := w.srv.ConnectCreds(victim)
+		if err != nil {
+			return
+		}
+		c.Close()
+		if time.Now().After(deadline) {
+			t.Fatal("a revoked credential still connects after the account update")
+		}
+		time.Sleep(50 * time.Millisecond)
 	}
 }
 
