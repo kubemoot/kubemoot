@@ -57,3 +57,17 @@ NEVER [agent-pod-ignores-servers/seed-follows-servers] the pod builder gives the
 NEVER [agent-pod-ignores-servers/binding-unwritten] the pod builder does not name keyModelBinding, so it does not write the model binding to the policy ConfigMap and nothing can be checked
 NEVER [agent-pod-ignores-servers/runtime-reads-env] production code of the agent runtime other than the binding reader reads the model choice from the runtime's configuration: it calls the methods endpoint or server of the configured model, or endpoint or modelId of the configured triage model, as properties.model().endpoint() or properties.triageModel().modelId() do, so it would see only what the pod started with, and the configured model name is read in one place by model-call-never-uses-default-name
 ASSERT [agent-pod-ignores-servers/other-env] an environment variable of another setting of the model, such as KUBEMOOT_MODEL_TEMPERATURE, KUBEMOOT_MODEL_MAX_TOKENS, KUBEMOOT_MODEL_THINK or KUBEMOOT_MODEL_TIMEOUT, is not a model choice and may be set on the pod: it does not follow the servers
+
+DEFINE COMPONENT chart-uninstall
+DESCRIPTION Uninstalling the operator chart removes the kubemoot.ai objects while the operator still runs, so a plain helm uninstall, Flux or Argo CD never leaves objects whose finalizers nobody can clear
+# Only the operator removes the finalizers of an EmbeddingModel, a Crew or a Moot, and helm deletes the operator Deployment in the same step as everything else, so without a step first the namespaces and CRDs wait forever.
+# The cases read the source rendered-chart of operator/chart/kubemoot-operator, the default render.
+PATHS operator/chart/kubemoot-operator/templates/uninstall-cleanup.yaml operator/chart/kubemoot-operator/values.yaml
+ASSERT [uninstall-removes-objects-first] the operator chart's uninstall removes kubemoot.ai objects while the operator runs: the default render holds a Job run as a pre-delete hook that deletes every object of every kubemoot.ai kind and waits until none is left, with its own ServiceAccount, ClusterRole and binding, and nothing else in the chart's uninstall depends on it
+NEVER [uninstall-removes-objects-first/no-hook] the default render has no Job run as a pre-delete hook, so the objects are first deleted when the operator is already going
+NEVER [uninstall-removes-objects-first/kinds-listed] the hook's script names a kubemoot.ai kind such as embeddingmodels or moots instead of discovering the kinds from the API with kubectl api-resources for the group kubemoot.ai, so a kind added later is left behind
+NEVER [uninstall-removes-objects-first/no-wait] the hook's script deletes the objects and ends without waiting until none is left, so the operator is deleted before it clears the finalizers
+NEVER [uninstall-removes-objects-first/no-deadline] the hook's Job has no activeDeadlineSeconds, so with the operator not running the uninstall waits forever instead of failing with a message
+NEVER [uninstall-removes-objects-first/broad-access] the hook's ClusterRole grants more than get, list, watch and delete on the kubemoot.ai group, any other group or verb, or anything on Secrets
+NEVER [uninstall-removes-objects-first/hook-resources-linger] the hook's ServiceAccount, ClusterRole or binding is an ordinary chart object or has no before-hook-creation policy, so it is not created before the Job and removed after it
+NEVER [uninstall-removes-objects-first/pod-not-hardened] the hook's pod may run as root, has a writable root filesystem, keeps a capability or leaves out the RuntimeDefault seccomp profile
