@@ -28,6 +28,8 @@ updates:
       - "/arc-runner-image"
       - "/k8s/tests"
       - "/query-service"
+      # The quickstart Ollama image (quickstart/ollama.yaml), pinned by tag and digest.
+      - "/quickstart"
     schedule:
       interval: weekly
     groups:

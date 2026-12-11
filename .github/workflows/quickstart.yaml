@@ -1,6 +1,9 @@
 # Quickstart: the install a newcomer runs, checked by CI so it cannot break unnoticed. There is
 # one install path: the download script (curl -fsSL https://kubemoot.org/get-kmctl | sh -) puts
-# kmctl on the machine and `kmctl install` installs Kubemoot. This workflow runs exactly that.
+# kmctl on the machine and `kmctl install` installs Kubemoot. This workflow runs `kmctl install`
+# on a kmctl built from source (the "Build kmctl" step): Kubemoot publishes before kmctl, so the
+# final kmctl may lack the install these installer files need. The download script itself is
+# tested in the kmctl repository.
 # GitHub-hosted runners, an empty kind cluster, nothing from the homelab: no Harbor, no
 # ARC runner, no cluster secrets.
 #
@@ -14,8 +17,8 @@
 #               (a server-side dry run), so a breaking API change cannot leave the
 #               manifests and the chart disagreeing. It runs no images.
 #   quickstart  the whole install, end to end, against a published release: the download
-#               script, then `kmctl install --plain` with flags (the chart and the images the
-#               release pins, the manifests the release attaches), then the crew is asked a
+#               `kmctl install --plain` with flags (the chart and the images the release pins,
+#               the installer manifests of the release's own checkout), then the crew is asked a
 #               question and the answer and its placement are checked
 #               (test/quickstart/ask-crew.sh), the way a stranger runs it. Publish Release
 #               calls this workflow with the chart
@@ -142,12 +145,13 @@ jobs:
 
       - name: Lint and test the quickstart scripts
         run: |
-          shellcheck -x quickstart/fetch-chart.sh quickstart/fetch-chart.test.sh \
+          shellcheck -x quickstart/fetch-chart.sh quickstart/fetch-chart.test.sh quickstart/quickstart-guard.test.sh \
             test/quickstart/ask-crew.sh test/quickstart/ask-crew.test.sh \
             test/quickstart/check-placement.sh test/quickstart/check-placement.test.sh \
             test/quickstart/kmctl-ref.sh test/quickstart/kmctl-ref.test.sh \
             test/quickstart/test-scaffolded-crew.sh test/quickstart/test-scaffolded-crew.test.sh
           bash quickstart/fetch-chart.test.sh
+          bash quickstart/quickstart-guard.test.sh
           bash test/quickstart/ask-crew.test.sh
           bash test/quickstart/check-placement.test.sh
           bash test/quickstart/kmctl-ref.test.sh
@@ -303,7 +307,7 @@ jobs:
 
       - name: Checkout the release
         # The installer manifests of the release (or candidate) being tested, so they match its
-        # chart: a candidate installs them with --manifests, a published release's are downloaded.
+        # chart; both installs pass them with --manifests.
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ steps.chart.outputs.checkout }}
@@ -364,22 +368,31 @@ jobs:
             esac
           done < "${candidate}/images.tsv"
 
-      - name: Install kmctl with the download script
-        # The one entry point a newcomer uses. Without a terminal the script puts kmctl under
-        # $HOME/.kmctl/bin and stops; the install runs in the next step with flags.
+      - name: Build kmctl
+        # The kmctl that has `kmctl install`, built from source: Kubemoot publishes before
+        # kmctl, so the latest final kmctl may predate the install these installer files need.
+        # test/quickstart/kmctl-ref.sh newest builds the newest release candidate of
+        # kubemoot/kmctl while one is newer than the last final, otherwise the final (so
+        # nothing changes here once kmctl publishes), and prints the commit it built. A
+        # dispatch's kmctl_ref (a branch or a tag) builds that instead. The scaffolded-crew
+        # check below runs this same binary.
+        id: kmctl
         shell: bash
+        env:
+          KMCTL_REF: ${{ inputs.kmctl_ref }}
+          SCAFFOLD_DIR: ${{ steps.chart.outputs.scaffold_dir }}
         run: |
           set -euo pipefail
-          curl -fsSL https://kubemoot.org/get-kmctl | sh -
-          echo "$HOME/.kmctl/bin" >> "$GITHUB_PATH"
+          bash "${SCAFFOLD_DIR}/kmctl-ref.sh" newest "${RUNNER_TEMP}/kmctl-bin"
+          echo "${RUNNER_TEMP}/kmctl-bin" >> "$GITHUB_PATH"
 
       - name: Install Kubemoot with kmctl install, and ask the crew
         id: quickstart
         # Explicit bash: the default shell has no pipefail, and the tee would hide a failure.
         # The kind cluster above exists before the install so the release's images can be loaded
         # into it first; kmctl installs into it by context, as a user who passes --context does.
-        # A published release downloads the manifests it attaches; a candidate has none yet, so
-        # its own checkout's installer manifests are passed with its local chart file.
+        # The installer manifests are the checkout's (the release's tag, or the candidate's
+        # commit), so they match the chart under test; a candidate also passes its local chart file.
         shell: bash
         env:
           CHART_REF: ${{ steps.chart.outputs.ref }}
@@ -392,7 +405,7 @@ jobs:
           if [ "$CANDIDATE" = true ]; then
             args+=(--chart "$CHART_REF" --manifests quickstart)
           else
-            args+=(--version "$CHART_VERSION")
+            args+=(--version "$CHART_VERSION" --manifests quickstart)
           fi
           {
             kmctl install "${args[@]}"
@@ -410,19 +423,6 @@ jobs:
           echo "$out"
           [ "$status" -ne 0 ]
           grep -q 'Kubemoot is already installed in context kind-kubemoot' <<<"$out"
-
-      - name: Build kmctl
-        # The scaffolded-crew check runs the kmctl candidate beside the Kubemoot candidate:
-        # the newest rc tag of kubemoot/kmctl, built from source (kmctl's candidate build
-        # publishes no binary), or the kmctl_ref a measurement names (a branch or a tag).
-        # See test/quickstart/kmctl-ref.sh.
-        id: kmctl
-        if: needs.plan.outputs.scaffold == 'true'
-        shell: bash
-        env:
-          KMCTL_REF: ${{ inputs.kmctl_ref }}
-          SCAFFOLD_DIR: ${{ steps.chart.outputs.scaffold_dir }}
-        run: bash "${SCAFFOLD_DIR}/kmctl-ref.sh" candidate "${RUNNER_TEMP}/kmctl-bin"
 
       - name: Scaffolded crew answers
         # The crew `kmctl create` scaffolds, installed on the install's cluster; it waits

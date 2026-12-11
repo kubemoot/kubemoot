@@ -41,10 +41,9 @@ func coordinatorEnvValues(t *testing.T, name string, coordinator *kubemootv1alph
 		coord.Spec.Deployment = &kubemootv1alpha1.DeploymentConfig{Env: agentEnv}
 	}
 	r := &AgentReconciler{Client: fake.NewClientBuilder().WithScheme(scheme).WithObjects(coord).Build(), ConfigCache: cache}
-	pick := &modelPick{ModelID: testModel32B, Endpoint: testOllamaURL}
 
 	var values []string
-	for _, e := range r.buildEnvVars(context.Background(), coord, pick, pick, 8080) {
+	for _, e := range r.buildEnvVars(context.Background(), coord, modelChoiceEnv{}, 8080) {
 		if e.Name == name {
 			values = append(values, e.Value)
 		}
@@ -95,9 +94,8 @@ func TestCoordinatorEventLogEnv_NotSetOnAnAgentThatIsNotACoordinator(t *testing.
 		Spec:       kubemootv1alpha1.AgentSpec{DiscussRole: roleToolerResume},
 	}
 	r := &AgentReconciler{Client: fake.NewClientBuilder().WithScheme(scheme).WithObjects(tooler).Build(), ConfigCache: cache}
-	pick := &modelPick{ModelID: testModel32B, Endpoint: testOllamaURL}
 
-	for _, e := range r.buildEnvVars(context.Background(), tooler, pick, pick, 8080) {
+	for _, e := range r.buildEnvVars(context.Background(), tooler, modelChoiceEnv{}, 8080) {
 		if e.Name == envCoordinatorEventLog {
 			t.Fatalf("a tooler must not get the coordinator's variable: %v", e)
 		}

@@ -35,7 +35,7 @@ single "do-everything" agent carries too many tools, degrades tool-selection acc
 and makes the coordinator's subcommittee selection imprecise (its resume matches too
 many questions weakly rather than a few questions strongly).
 
-**A worked example.** `kmctl create` scaffolds a crew you can read as a model of this
+**A worked example.** `kmctl crew init --archetype kubernetes-reader` scaffolds a crew you can read as a model of this
 design: a read-only guide to one namespace whose Toolers split by question shape
 (`workloads`, `events`, `networking`, `config`) and whose Analyst (`reviewer`) checks the
 answer against what they gathered. See [The starter crew](../starter-crew/).

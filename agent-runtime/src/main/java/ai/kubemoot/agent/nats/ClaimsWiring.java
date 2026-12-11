@@ -2,6 +2,7 @@ package ai.kubemoot.agent.nats;
 
 import com.fasterxml.jackson.databind.JsonNode;
 
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 
 /**
@@ -13,7 +14,7 @@ import java.util.function.Supplier;
 final class ClaimsWiring {
 
     private final Supplier<ClaimsReading> factory;
-    private volatile ClaimsReading reading;
+    private final AtomicReference<ClaimsReading> reading = new AtomicReference<>();
 
     ClaimsWiring(Supplier<ClaimsReading> factory) {
         this.factory = factory;
@@ -27,17 +28,17 @@ final class ClaimsWiring {
 
     /** The reading, built on first use. */
     ClaimsReading reading() {
-        ClaimsReading current = reading;
+        ClaimsReading current = reading.get();
         if (current == null) {
-            current = factory.get();
-            reading = current;
+            reading.compareAndSet(null, factory.get());
+            current = reading.get();
         }
         return current;
     }
 
     /** For tests: the reading this process uses. */
     void use(ClaimsReading other) {
-        this.reading = other;
+        this.reading.set(other);
     }
 
     /** What a message keeps of its evidence for the reader: the evidence when claims are on, nothing when off. */

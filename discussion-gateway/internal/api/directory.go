@@ -98,22 +98,27 @@ func crewOf(obj *unstructured.Unstructured) (Crew, error) {
 	}
 	raw, found, err := unstructured.NestedMap(obj.Object, "spec", "discussion", "restrictTo")
 	if err != nil {
-		return Crew{}, fmt.Errorf("crew %s: restrictTo: %w", c.Name, err)
+		return Crew{}, restrictToError(c.Name, err)
 	}
 	if !found {
 		return c, nil
 	}
 	data, err := json.Marshal(raw)
 	if err != nil {
-		return Crew{}, fmt.Errorf("crew %s: restrictTo: %w", c.Name, err)
+		return Crew{}, restrictToError(c.Name, err)
 	}
 	var r identity.Restriction
 	if err := json.Unmarshal(data, &r); err != nil {
-		return Crew{}, fmt.Errorf("crew %s: restrictTo: %w", c.Name, err)
+		return Crew{}, restrictToError(c.Name, err)
 	}
 	if r.Empty() {
 		return Crew{}, fmt.Errorf("crew %s: restrictTo names neither issuerGroups nor connectedAccount", c.Name)
 	}
 	c.Restrict = &r
 	return c, nil
+}
+
+// restrictToError names the crew whose restrictTo could not be read.
+func restrictToError(crew string, err error) error {
+	return fmt.Errorf("crew %s: restrictTo: %w", crew, err)
 }

@@ -27,6 +27,10 @@ final class SignalVerdicts {
     static final String FIELD_STATEMENT = "signalStatement";
     static final String FIELD_REASON = "signalReason";
     static final String FIELD_EVIDENCE = "signalEvidence";
+    /** The claim of the finding a concern doubts; with the evidence that contradicts it, it is what wakes another agent. */
+    static final String FIELD_DOUBTED = "signalDoubted";
+    /** What contradicts the doubted claim; with it, the doubt is what wakes another agent. */
+    static final String FIELD_CONTRADICTION = "signalContradiction";
     /** On a concern or question: the domains it touches, in the agent's own words. */
     static final String FIELD_DOMAINS = "signalDomains";
     /** On a declared kind outside the runtime's table: whether the archetype says it ends the turn. */
@@ -68,6 +72,19 @@ final class SignalVerdicts {
     private SignalVerdicts() {
     }
 
+    /**
+     * The one rule for a concern that may wake another agent: it names a claim of the finding it doubts and the
+     * evidence that contradicts it. Read from the structured fields, never from the concern's text.
+     */
+    static boolean namesDoubt(String doubted, String contradiction) {
+        return doubted != null && !doubted.isBlank() && contradiction != null && !contradiction.isBlank();
+    }
+
+    /** {@link #namesDoubt(String, String)} for the metadata of a published signal (signalDoubted and signalContradiction). */
+    static boolean namesDoubt(com.fasterxml.jackson.databind.JsonNode meta) {
+        return meta != null && namesDoubt(meta.path(FIELD_DOUBTED).asText(""), meta.path(FIELD_CONTRADICTION).asText(""));
+    }
+
     /** The message for {@code call} with {@code finding}; {@code terminal} is the archetype's flag for its kind. */
     static Verdict of(SignalCall call, Finding finding, boolean terminal) {
         return of(call, finding, terminal, false);
@@ -76,10 +93,11 @@ final class SignalVerdicts {
     /**
      * As {@link #of(SignalCall, Finding, boolean)}; {@code startsRecheck} is the archetype's flag for
      * the kind: a concern that names an agent is then published as the question that asks that agent
-     * to recheck. A concern naming no agent stays a concern.
+     * to recheck. A concern naming no agent, or naming no claim of that agent's finding with the evidence
+     * that contradicts it ({@link #namesDoubt(String, String)}), stays a concern.
      */
     static Verdict of(SignalCall call, Finding finding, boolean terminal, boolean startsRecheck) {
-        if (startsRecheck && call.effect() == SignalEffect.CONCERN && !call.to().isEmpty()) {
+        if (startsRecheck && call.effect() == SignalEffect.CONCERN && !call.to().isEmpty() && namesDoubt(call.doubted(), call.contradiction())) {
             return BY_EFFECT.get(SignalEffect.QUESTION).apply(call, finding);
         }
         var verdict = BY_EFFECT.get(call.effect()).apply(call, finding);
@@ -109,6 +127,8 @@ final class SignalVerdicts {
         putIfPresent(meta, FIELD_STATEMENT, call.statement());
         putIfPresent(meta, FIELD_REASON, call.reason());
         putIfPresent(meta, FIELD_EVIDENCE, call.evidence());
+        putIfPresent(meta, FIELD_DOUBTED, call.doubted());
+        putIfPresent(meta, FIELD_CONTRADICTION, call.contradiction());
         if (!call.domains().isEmpty()) {
             meta.put(FIELD_DOMAINS, call.domains());
         }

@@ -50,11 +50,91 @@ func modelBindingEnvVars(mulling, triage *modelPick) []corev1.EnvVar {
 	return env
 }
 
+// modelChoiceEnv is an agent's model choice as the env vars the runtime has always read for it,
+// in the three groups the pod's env places them in.
+type modelChoiceEnv struct {
+	Bound      []corev1.EnvVar // the bound model and endpoint of each phase
+	Engine     []corev1.EnvVar // the engine type of the static endpoint
+	Candidates []corev1.EnvVar // the ranked candidates and the preferFaster weights
+}
+
+// all is every var of the choice, in the order they are written.
+func (c modelChoiceEnv) all() []corev1.EnvVar {
+	out := append([]corev1.EnvVar(nil), c.Bound...)
+	out = append(out, c.Engine...)
+	return append(out, c.Candidates...)
+}
+
+// modelChoiceEnvVars renders the choice once, for the seed in a pod's env and for the model
+// binding in the policy ConfigMap alike: the two cannot name different values. Empty for a nil pick.
+func modelChoiceEnvVars(mulling, triage *modelPick) modelChoiceEnv {
+	c := modelChoiceEnv{Bound: modelBindingEnvVars(mulling, triage), Candidates: candidateEnvVars(mulling, triage)}
+	if t := mulling.engineType(); t != "" {
+		c.Engine = []corev1.EnvVar{{Name: envModelServer, Value: t}}
+	}
+	return c
+}
+
+// modelBindingValues is the model binding: the choice by env var name, plus the names of the
+// servers the phases are bound to (under their Deployment label keys), which the operator reads
+// back as held picks. Empty when the Agent has no pick.
+func modelBindingValues(mulling, triage *modelPick) map[string]string {
+	values := map[string]string{}
+	for _, e := range modelChoiceEnvVars(mulling, triage).all() {
+		values[e.Name] = e.Value
+	}
+	if mulling != nil && mulling.Server != nil {
+		values[labelMullingServer] = mulling.Server.Name
+	}
+	if triage != nil && triage.Server != nil {
+		values[labelTriageServer] = triage.Server.Name
+	}
+	return values
+}
+
+// modelBindingData renders the model binding as the JSON the policy ConfigMap carries under
+// keyModelBinding, "" when there is no pick. The agent's pod reads it from the mounted file at
+// call time, so what servers exist and which models they offer is never part of the pod template:
+// a ModelServer joining or leaving updates this file and rolls nothing. Map keys marshal in
+// order, so an unchanged choice renders the same bytes.
+func modelBindingData(mulling, triage *modelPick) string {
+	values := modelBindingValues(mulling, triage)
+	if len(values) == 0 {
+		return ""
+	}
+	b, err := json.Marshal(values)
+	if err != nil {
+		return ""
+	}
+	return string(b)
+}
+
+// seedPicks are the picks whose env the pod is built with. The model env is set once: from the
+// current picks while the Deployment is being created, or has never held a model (it was built
+// when none was feasible, a single roll when the first pick appears), and otherwise from the picks
+// its own env already holds. A ModelServer joining or leaving therefore never changes the template.
+func seedPicks(existing *appsv1.Deployment, created bool, mulling, triage *modelPick) (*modelPick, *modelPick) {
+	if created {
+		return mulling, triage
+	}
+	if m, t := picksFromDeployment(existing); m != nil || t != nil {
+		return m, t
+	}
+	return mulling, triage
+}
+
+// modelSeedEnvVars is the model env a pod's template is built with, for a runtime that does not
+// yet read the model binding: the choice of the seed picks.
+func modelSeedEnvVars(mulling, triage *modelPick) modelChoiceEnv {
+	return modelChoiceEnvVars(mulling, triage)
+}
+
 // heldPicks are the models an Agent's workload last ran with, for the reconciles in which no
 // model is feasible: models are chosen per call, so the pods keep what they were bound to and
 // everything else about the Agent still follows its spec. Both are nil when the Agent never ran
 // with a model. A held pick carries what the build reads (ids, endpoints, candidates, the
-// server's name), not a live ModelServer.
+// server's name), not a live ModelServer. The binding lives in the policy ConfigMap; a
+// Deployment an earlier operator built holds it in its env vars, read when the ConfigMap has none.
 func (r *AgentReconciler) heldPicks(ctx context.Context, agent *kubemootv1alpha1.Agent) (mulling, triage *modelPick) {
 	if usesSidecar(agent) {
 		cm := &corev1.ConfigMap{}
@@ -63,11 +143,28 @@ func (r *AgentReconciler) heldPicks(ctx context.Context, agent *kubemootv1alpha1
 		}
 		return picksFromContract(cm.Data[meshcontract.ContractFile])
 	}
+	if mulling, triage = r.picksFromPolicyConfigMap(ctx, agent); mulling != nil {
+		return mulling, triage
+	}
 	dep := &appsv1.Deployment{}
 	if err := r.Get(ctx, client.ObjectKeyFromObject(agent), dep); err != nil {
 		return nil, nil
 	}
 	return picksFromDeployment(dep)
+}
+
+// picksFromPolicyConfigMap reads the picks back from the model binding in the Agent's policy
+// ConfigMap; nil when it holds none or an unreadable one.
+func (r *AgentReconciler) picksFromPolicyConfigMap(ctx context.Context, agent *kubemootv1alpha1.Agent) (mulling, triage *modelPick) {
+	cm := &corev1.ConfigMap{}
+	if err := r.Get(ctx, types.NamespacedName{Name: agent.Name + "-policy", Namespace: agent.Namespace}, cm); err != nil {
+		return nil, nil
+	}
+	var values map[string]string
+	if json.Unmarshal([]byte(cm.Data[keyModelBinding]), &values) != nil {
+		return nil, nil
+	}
+	return picksFromValues(values, values[labelMullingServer], values[labelTriageServer])
 }
 
 // withTriageFallback gives a missing triage pick the mulling one, as a fresh pick does.
@@ -90,12 +187,18 @@ func picksFromDeployment(dep *appsv1.Deployment) (mulling, triage *modelPick) {
 			}
 		}
 	}
-	mulling = heldPick(env[envModelModel], env[envModelEndpoint], dep.Labels[labelMullingServer],
+	return picksFromValues(env, dep.Labels[labelMullingServer], dep.Labels[labelTriageServer])
+}
+
+// picksFromValues rebuilds the picks from the model values by env name, the servers' names
+// given apart.
+func picksFromValues(env map[string]string, mullingServer, triageServer string) (mulling, triage *modelPick) {
+	mulling = heldPick(env[envModelModel], env[envModelEndpoint], mullingServer,
 		env[envModelCandidatesMulling], env[envModelPreferFasterMulling])
 	if mulling != nil {
 		mulling.EngineType = env[envModelServer]
 	}
-	triage = heldPick(env[envTriageModel], env[envTriageEndpoint], dep.Labels[labelTriageServer],
+	triage = heldPick(env[envTriageModel], env[envTriageEndpoint], triageServer,
 		env[envModelCandidatesTriage], env[envModelPreferFasterTriage])
 	if mulling == nil {
 		return nil, nil

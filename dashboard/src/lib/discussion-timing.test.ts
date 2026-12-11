@@ -372,6 +372,24 @@ describe('summarizeThread', () => {
 		expect(summary.coordinatorInputTokens).toBeUndefined();
 	});
 
+	it('reports the extra rounds a thread ran and how many changed the answer', () => {
+		const summary = summarizeThread([
+			msg('human', 'thread_start', 0),
+			msg('coordinator', 'thread_close', 1_000, { extraRounds: 3, extraRoundsChanged: 1 })
+		]);
+		expect(summary).toMatchObject({ extraRounds: 3, extraRoundsChanged: 1 });
+	});
+
+	it('leaves the extra rounds out for an old thread and ignores values that are not counts', () => {
+		const old = summarizeThread([msg('human', 'thread_start', 0), msg('coordinator', 'thread_close', 1_000)]);
+		expect(old.extraRounds).toBeUndefined();
+		const noChanged = summarizeThread([
+			msg('human', 'thread_start', 0),
+			msg('coordinator', 'thread_close', 1_000, { extraRounds: 2, extraRoundsChanged: -2 })
+		]);
+		expect(noChanged).toMatchObject({ extraRounds: 2, extraRoundsChanged: 0 });
+	});
+
 	it('summarizes an empty thread without failing', () => {
 		expect(summarizeThread([])).toMatchObject({
 			participants: [],

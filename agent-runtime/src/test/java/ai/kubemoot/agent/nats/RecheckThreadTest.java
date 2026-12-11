@@ -425,11 +425,32 @@ class RecheckThreadTest extends CoordinatorThreadTestBase {
 
     private void concern(String asker, String to, boolean startsRecheck, SignalVerdicts.Finding finding)
             throws Exception {
-        var call = new ai.kubemoot.agent.signal.SignalCall("concern", to, QUESTION, "", "");
+        concern(asker, to, startsRecheck, finding, true);
+    }
+
+    /** {@code withClaim} false is a concern that names no claim and no evidence: the reviewer's note. */
+    private void concern(String asker, String to, boolean startsRecheck, SignalVerdicts.Finding finding,
+                         boolean withClaim) throws Exception {
+        var call = withClaim
+                ? new ai.kubemoot.agent.signal.SignalCall("concern", to, QUESTION, "", "",
+                        List.of(), "the finding says 100 nodes", "k1: the list has 7 nodes")
+                : new ai.kubemoot.agent.signal.SignalCall("concern", to, QUESTION, "", "");
         var verdict = SignalVerdicts.of(call, finding, true, startsRecheck);
         var meta = MAPPER.createObjectNode().put("signal", verdict.signal());
         verdict.metadata().forEach((k, v) -> meta.put(k, String.valueOf(v)));
         send(THREAD, asker, verdict.signal(), verdict.content(), meta.toString());
+    }
+
+    @Test
+    void aConcernThatNamesNoClaimAndNoEvidenceIsTheReviewersNoteAndWakesNobody() throws Exception {
+        toReview(WRONG);
+
+        concern(ANALYST, METRICS, true, new SignalVerdicts.Finding("", ""), false);
+
+        assertTrue(publishedOfType("question_asked").isEmpty(), "no agent is woken");
+        assertFalse(state().recheck.inProgress());
+        assertFalse(state().pendingEvaluations.containsKey(METRICS));
+        assertTrue(state().concernSignals.containsKey(ANALYST), "the note stays for the synthesis");
     }
 
     @Test

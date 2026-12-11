@@ -111,11 +111,36 @@ spec:
 
 The operator reads the block of the crew's archetype (the `archetypeRef` of the
 `CrewSchedulingPolicy` naming the crew, `consent-3` without one) and gives it to the crew's
-coordinator as `KUBEMOOT_DISCUSS_REVIEW_CONVENE`, `KUBEMOOT_DISCUSS_REVIEW_FALLBACK`, `KUBEMOOT_DISCUSS_REVIEW_GENERALISTS` and `KUBEMOOT_DISCUSS_REVIEW_ORDER`. A coordinator that gets no `KUBEMOOT_DISCUSS_REVIEW_ORDER` (an older operator) reviews together. The
+coordinator as `KUBEMOOT_DISCUSS_REVIEW_CONVENE`, `KUBEMOOT_DISCUSS_REVIEW_FALLBACK`, `KUBEMOOT_DISCUSS_REVIEW_GENERALISTS`, `KUBEMOOT_DISCUSS_REVIEW_ORDER` and `KUBEMOOT_DISCUSS_REVIEW_WHEN`. A coordinator that gets no `KUBEMOOT_DISCUSS_REVIEW_ORDER` (an older operator) reviews together. The
 `consent-3` archetype the operator installs sets `convene: domain` and `order: generalistsFirst`. An edit to the block
 re-reconciles the coordinators. An Agent's own `spec.deployment.env` wins over both.
 
 The CRD gains the `review` field, so apply the new CRDs before the operator chart that sets it. Flux installs use `crds: CreateReplace` on the HelmRelease; plain `helm` installs apply the CRDs first (`kubectl apply -f` the chart's `crds/` directory), because `helm upgrade` does not update CRDs.
+
+#### Review when
+
+`review.when` says whether the review phase runs after the evaluation. It is a switch for measuring
+what review buys: review is about two thirds of the time to an answer.
+
+| Value | The review phase |
+|---|---|
+| `always` (the default; absent means `always`) | runs after every evaluation, as before |
+| `disagreement` | runs only when the evaluation produced a concern, a block or a failure, or when at least two agents signalled different kinds of verdict (an agree and a declared kind such as `no_data`; a stand-aside is not a verdict, and a lone declared kind with no agree is one kind, not disagreement); otherwise it is skipped with the reason `no_disagreement` |
+| `never` | is always skipped, with the reason `review_off` |
+
+An infrastructure failure (every agent failed the same way) skips the review first, whatever `when` says.
+A skipped review goes straight to synthesis, so the analysts never act: nothing they would have checked is
+checked, and a thread that would have been corrected by a review is answered from the findings as they stand.
+When the review runs, its rechecks and the concern gate (a concern wakes an agent only when it names the claim
+it doubts and what contradicts it) apply as before.
+
+The reason is in the thread's event log (the reason of the phase change to synthesizing), and the thread's
+close carries `reviewSkipped` (`review_off` or `no_disagreement`; absent when `when` did not skip the review) next to `extraRounds`, so a measurement can count how
+often the review ran. The CRD accepts only the three values, and has no default: an archetype that sets none sets no variable. A coordinator that gets another value (an older
+CRD, or an env set by hand) logs a warning and reviews always. The operator chart's
+`archetypes.consent3.review.when` value sets it on the shipped `consent-3` archetype, which ships with `never`:
+on the reference crew's fitness scenarios the review did not change how many answers passed and tripled the
+time to an answer. Set `always` or `disagreement` to turn it on, or an empty value to leave it unset (`always`).
 
 #### Review order
 

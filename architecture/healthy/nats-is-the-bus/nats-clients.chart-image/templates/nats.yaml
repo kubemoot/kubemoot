@@ -1,0 +1,8 @@
+apiVersion: apps/v1
+kind: StatefulSet
+spec:
+  template:
+    spec:
+      containers:
+        - name: nats
+          image: docker.io/library/nats:2.10-alpine

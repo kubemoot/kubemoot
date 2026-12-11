@@ -236,7 +236,7 @@ class BusContractTest {
         var noTokens = new ai.kubemoot.agent.context.ContextMeter.Snapshot(2874, 0, 0, List.of());
 
         for (var context : List.of(withTokens, noTokens)) {
-            String json = service.buildHeartbeatJson("pilot-k8s", now, true, true, MODEL, now, 60, context);
+            String json = service.buildHeartbeatJson(new AgentHeartbeatService.Beat("pilot-k8s", now, true, true, MODEL, now, 60), context);
             assertConforms("agent-heartbeat.json", MAPPER.readTree(json));
         }
     }

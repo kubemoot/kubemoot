@@ -913,11 +913,11 @@ spec:
             matchLabels: { kubemoot.ai/size: small }
 ```
 
-The scheduler computes a `(model, server, endpoint)` per agent via filter → score → bind and templates the result into the agent's Deployment as `KUBEMOOT_MODEL_MODEL`, `KUBEMOOT_MODEL_ENDPOINT`, `KUBEMOOT_TRIAGE_MODEL_MODEL_ID`, `KUBEMOOT_TRIAGE_MODEL_ENDPOINT`. See [Scheduler](../../architecture/scheduler/) for the algorithm.
+The scheduler computes a `(model, server, endpoint)` per agent via filter → score → bind and writes the result to the agent's model binding (the `model-binding.json` key of its policy ConfigMap, under the names `KUBEMOOT_MODEL_MODEL`, `KUBEMOOT_MODEL_ENDPOINT`, `KUBEMOOT_TRIAGE_MODEL_MODEL_ID`, `KUBEMOOT_TRIAGE_MODEL_ENDPOINT`), never into its pod template, so a ModelServer joining or leaving restarts no agent. See [Scheduler](../../architecture/scheduler/) for the algorithm.
 
 ### The static endpoint
 
-Every chat call goes through the OpenAI-compatible API (`/v1/chat/completions`), scheduled or not. The agent also keeps a static endpoint, the one the operator bound it to, for the calls the scheduler cannot place (the scheduler or NATS is unavailable). The operator sets it as `KUBEMOOT_MODEL_ENDPOINT`; the agent-runtime reads it as `kubemoot.model.endpoint`.
+Every chat call goes through the OpenAI-compatible API (`/v1/chat/completions`), scheduled or not. The agent also keeps a static endpoint, the one the operator bound it to, for the calls the scheduler cannot place (the scheduler or NATS is unavailable). The operator writes it to the model binding as `KUBEMOOT_MODEL_ENDPOINT`; the agent-runtime reads the binding when a call needs it, and falls back to `kubemoot.model.endpoint` (the environment variable) where there is none.
 
 A static endpoint is an OpenAI-compatible base URL. Ollama serves that API at `/v1`, vLLM and hosted servers at their own `/v1`. The runtime adds `/v1` when the URL does not end with it, so `http://ollama.ollama-a:11434` and `http://ollama.ollama-a:11434/v1` are the same endpoint.
 

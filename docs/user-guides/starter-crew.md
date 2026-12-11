@@ -1,10 +1,10 @@
 ---
 title: "The Starter Crew"
 weight: 5
-description: "The crew kmctl create scaffolds: a read-only guide to its own namespace. Install it, ask it, run its fitness suite, and change one of its rules."
+description: "The crew kmctl crew init scaffolds: a read-only guide to its own namespace. Install it, ask it, run its fitness suite, and change one of its rules."
 ---
 
-`kmctl create` scaffolds a small, complete crew you can install on a fresh Kubemoot
+`kmctl crew init --archetype kubernetes-reader` scaffolds a small, complete crew you can install on a fresh Kubemoot
 cluster and talk to within minutes. It is the Kubemoot equivalent of the nginx chart
 `helm create` produces: a working example you change into your own crew.
 
@@ -69,13 +69,13 @@ with `kubectl apply -n <ns> -f access/` beside the RBAC, because `kmctl apply` t
 
 You need a cluster with the Kubemoot operator and a model server whose catalog has a model
 that can call tools (see [Installation](../../introduction/installation/)), plus `kmctl` and
-`helm` on your PATH. `kmctl model list` shows the catalog, and `kmctl create` warns when it
+`helm` on your PATH. `kmctl model list` shows the catalog, and `kmctl crew init` warns when it
 has no such model.
 
 ### 1. Create it
 
 ```bash
-kmctl create hello --chart --members 1 --no-input
+kmctl crew init hello --archetype kubernetes-reader --chart --members 1 --no-input
 cd hello
 ```
 
@@ -84,7 +84,7 @@ characters. Add `--display-name "Hello Crew"` for the name people read; it defau
 Kubernetes name. For example:
 
 ```bash
-kmctl create homelab-health-guide --display-name "Homelab Health Guide"
+kmctl crew init homelab-health-guide --archetype kubernetes-reader --display-name "Homelab Health Guide"
 ```
 
 `--members 5` scaffolds the full crew. The chart's `README.md` repeats these steps.
@@ -92,7 +92,7 @@ kmctl create homelab-health-guide --display-name "Homelab Health Guide"
 ### 2. Install it
 
 A Moot owns the namespace, so create it first and wait for the operator to report the namespace.
-`kmctl create` wrote `hello-moot.yaml` beside the crew's directory; skip the create when a Moot named
+`kmctl crew init` wrote `hello-moot.yaml` beside the crew's directory; skip the create when a Moot named
 `hello` already exists:
 
 ```bash
@@ -165,4 +165,4 @@ PromptModule changes what that specialist gathers and reports in the same way; s
 - [Compose a Crew](../compose-a-crew/) - the design decisions behind the lineup.
 - [Build a Crew](../build-a-crew/) - the resources a crew is made of.
 - [Define Fitness Functions](../define-fitness-functions/) - write scenarios of your own.
-- [kmctl reference](../../reference/kmctl/#kmctl-create) - every `kmctl create` flag.
+- [kmctl reference](../../reference/kmctl/#kmctl-crew-init) - every `kmctl crew init` flag.

@@ -62,7 +62,6 @@ func TestRAGSourceEnvRendering(t *testing.T) {
 	objs := []client.Object{reported, customPort, disabled, external}
 	cli := fake.NewClientBuilder().WithScheme(scheme).WithObjects(objs...).Build()
 	r := &AgentReconciler{Client: cli, ConfigCache: pythonEngineCache()}
-	pick := &modelPick{ModelID: "rag-test-model", Endpoint: "http://ollama.rag-test:11434"}
 
 	agent := func(refs ...kubemootv1alpha1.RAGSourceRef) *kubemootv1alpha1.Agent {
 		return &kubemootv1alpha1.Agent{
@@ -71,7 +70,7 @@ func TestRAGSourceEnvRendering(t *testing.T) {
 		}
 	}
 	render := func(a *kubemootv1alpha1.Agent) []corev1.EnvVar {
-		return r.buildEnvVars(context.Background(), a, pick, pick, 8080)
+		return r.buildEnvVars(context.Background(), a, modelChoiceEnv{}, 8080)
 	}
 	want := func(t *testing.T, env []corev1.EnvVar, name, value string) {
 		t.Helper()

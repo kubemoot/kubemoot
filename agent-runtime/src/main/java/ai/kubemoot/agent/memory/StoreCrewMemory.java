@@ -42,6 +42,7 @@ public class StoreCrewMemory implements CrewMemory {
 
     private static final Logger log = LoggerFactory.getLogger(StoreCrewMemory.class);
 
+    private static final String FIELD_SCOPE = "scope";
     private static final String SCOPE_MOOT = "moot";
     private static final String SCOPE_CREW = "crew";
     private static final String SCOPE_PERSON = "person";
@@ -136,7 +137,7 @@ public class StoreCrewMemory implements CrewMemory {
      */
     private List<String> recall(String scope, String ref, String query, String assertion) {
         ObjectNode body = mapper.createObjectNode();
-        scope(body.putObject("scope"), scope, ref);
+        scope(body, scope, ref);
         body.putObject("query").put("text", query == null ? "" : query).put("k", injectLimit);
         List<String> lines = new ArrayList<>();
         try {
@@ -228,9 +229,9 @@ public class StoreCrewMemory implements CrewMemory {
                           Principal asker) {
         ObjectNode body = mapper.createObjectNode();
         if (d.person()) {
-            scope(body.putObject("scope"), SCOPE_PERSON, owner);
+            scope(body, SCOPE_PERSON, owner);
         } else {
-            scope(body.putObject("scope"), crewScope(asker), crewRef(asker));
+            scope(body, crewScope(asker), crewRef(asker));
         }
         fact(body.putObject("fact"), d, learnedBy, thread, owner);
         return stored(body, d, owner == null ? null : asker.assertion());
@@ -287,8 +288,10 @@ public class StoreCrewMemory implements CrewMemory {
         }
     }
 
-    private static void scope(ObjectNode node, String scope, String ref) {
-        node.put("scope", scope);
+    /** Adds the {@code scope} object (the scope's name and, when it has one, its ref) to a request body. */
+    private static void scope(ObjectNode body, String scope, String ref) {
+        ObjectNode node = body.putObject(FIELD_SCOPE);
+        node.put(FIELD_SCOPE, scope);
         if (ref != null) {
             node.put("ref", ref);
         }

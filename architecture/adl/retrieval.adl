@@ -46,6 +46,14 @@ DESCRIPTION A RAGSource the operator makes for itself follows its generator's de
 PATHS operator/internal/controller
 NEVER [generated-ragsource-reconciled] production code creates a RAGSource in a file that does not also keep an existing one in step with the desired spec through patchGeneratedRAGSource, or lets that function write a RAGSource the operator did not generate: it patches only an object controlled by the owner or carrying the operator's managed-by label and a generated component, and leaves a same-named RAGSource a person made as it is, reported on the owner; it deletes one (deleteGeneratedRAGSource) only when the owner controls it by owner reference, never on the labels alone. A generator that only creates leaves the object with the installation's earlier answers, for example an embedding model that has since changed
 
+DEFINE COMPONENT retrieval-index-follows-source
+DESCRIPTION An index follows its source's content: a RAGSource is Ready only when an index built from its current spec exists, and a changed spec starts a new indexer run
+PATHS operator/internal/controller
+# A finished Job vouches for the spec generation it was built from, never for a later one.
+NEVER [index-follows-source] the RAGSource controller records an index as built from a spec generation other than the one its indexer Job was built from, which marks a changed source as already indexed: the Job carries the generation it was built from in the kubemoot.ai/source-generation annotation, and the generation the status observes after a run is read from that annotation through jobGeneration, never taken from the RAGSource as it is when the Job's result is read; the one exception is a Job made before the annotation existed, which jobGeneration takes to match the current generation, and that fallback goes once TTLSecondsAfterFinished has removed such Jobs
+NEVER [index-follows-source/stamps-current-generation] production code of the controllers sets the observedGeneration of a RAGSource status, or of a field of one it builds, to the RAGSource's own current generation, anywhere but a reset to zero and the jobGeneration fallback; the observedGeneration of a Moot, a Crew, an Agent or a condition is another thing and is not read
+NEVER [index-follows-source/job-without-generation] buildIndexingJob makes an indexer Job that does not carry the kubemoot.ai/source-generation annotation, so a finished Job cannot say which spec it indexed
+
 DEFINE COMPONENT retrieval-indexer
 DESCRIPTION The indexer starts as the least-privileged login the operator provisions, tested on its real start-up, and a failing indexer backs off
 PATHS indexer/src/main indexer/src/test operator/cmd/vectorstore-provision .github/workflows/ci-vectorstore.yaml operator/internal/controller

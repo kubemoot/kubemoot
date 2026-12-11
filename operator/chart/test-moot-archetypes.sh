@@ -31,6 +31,13 @@ want_kinds='["agree","concern","question","stand_aside","tool_gap","no_data","bl
 [ "$(spec consent-3 '.recheck.maxRounds')" = "1" ] || fail "consent-3 must allow one recheck round"
 [ "$(spec consent-3 '.review.order')" = '"generalistsFirst"' ] || fail "consent-3 must review generalistsFirst"
 [ "$(spec consent-3-unratified '.review.order')" = '"generalistsFirst"' ] || fail "consent-3-unratified must review generalistsFirst"
+[ "$(spec consent-3 '.review.when')" = '"never"' ] || fail "consent-3 must ship with review.when never"
+out_unset="$(helm template kubemoot-operator "$chart" --namespace kubemoot --set archetypes.consent3.review.when=)"
+[ "$(yq -N -o=json -I=0 'select(.kind == "MootArchetype" and .metadata.name == "consent-3") | .spec.review.when // "absent"' <<<"$out_unset")" = '"absent"' ] \
+  || fail "an empty archetypes.consent3.review.when must leave review.when unset (the CRD's absent means always)"
+out_when="$(helm template kubemoot-operator "$chart" --namespace kubemoot --set archetypes.consent3.review.when=disagreement)"
+[ "$(yq -N -o=json -I=0 'select(.kind == "MootArchetype" and .metadata.name == "consent-3") | .spec.review.when' <<<"$out_when")" = '"disagreement"' ] \
+  || fail "archetypes.consent3.review.when must set consent-3 review.when"
 a="$(spec consent-3 'del(.description)')"
 b="$(spec consent-3-unratified 'del(.description)')"
 [ "$a" = "$b" ] || fail "the deprecated archetype must stay identical to consent-3"

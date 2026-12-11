@@ -18,6 +18,8 @@ The Kubemoot operator signs the accounts and the credentials. The NATS server tr
 
 A crew reaches placement and model data through the placement service over HTTP and never through the bus. The one thing that crosses an account is a request to wake or release a model: the `KUBEMOOT` account offers it as a service, every namespace account imports it, and the answer returns to the asker.
 
+The `KUBEMOOT` account exists from the start: the operator makes it, its assets and the credential of each cluster component as soon as the trust Secret exists, before any crew or Moot, so a fresh install has the dashboard and the placement service running with no crew. It is renewed with the other credentials and is never dropped with a namespace.
+
 ## What a crew owns
 
 Inside its namespace's account every crew has streams and buckets of its own, named `<kind>_<crew>`:

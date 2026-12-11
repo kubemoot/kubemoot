@@ -7,10 +7,18 @@ import java.util.List;
  * names the agent an addressed kind is said to (empty otherwise); {@code statement} is the claim,
  * concern or question; {@code reason} says why; {@code evidence} is a stored-result key or a short
  * quote, or empty. {@code domains} are the domains a concern or question touches, in the agent's own
- * words (empty when it names none). Every text is stripped, never null.
+ * words (empty when it names none). {@code doubted} is the claim of another agent's finding the call doubts and
+ * {@code contradiction} what contradicts it: a concern that names both is one that asks that agent to answer.
+ * Every text is stripped, never null.
  */
 public record SignalCall(String kind, String to, String statement, String reason, String evidence,
-                         List<String> domains) {
+                         List<String> domains, String doubted, String contradiction) {
+
+    /** A call that names no doubt. */
+    public SignalCall(String kind, String to, String statement, String reason, String evidence,
+                      List<String> domains) {
+        this(kind, to, statement, reason, evidence, domains, "", "");
+    }
 
     /** A call that names no domains. */
     public SignalCall(String kind, String to, String statement, String reason, String evidence) {
@@ -25,6 +33,8 @@ public record SignalCall(String kind, String to, String statement, String reason
         statement = text(statement);
         reason = text(reason);
         evidence = text(evidence);
+        doubted = text(doubted);
+        contradiction = text(contradiction);
     }
 
     /** What the runtime does with this call's kind, from its table. */

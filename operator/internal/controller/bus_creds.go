@@ -67,6 +67,9 @@ func MootStoreUser(namespace, operatorNamespace string, crews []string) busacct.
 	}
 }
 
+// componentTagPrefix prefixes the component tag of a bus user.
+const componentTagPrefix = "component:"
+
 // AgentSecretName is the credential Secret of one component of an agent.
 func AgentSecretName(crew, agent, component string) string {
 	return busacct.SecretName(busacct.ClassAgent, crew, agent, component)
@@ -78,7 +81,7 @@ func CrewComponentUser(namespace, crew, component string, owner client.Object) b
 	return busacct.ComponentUser{
 		Account: namespace, Namespace: namespace, Name: CrewSecretName(crew, component), Owner: owner,
 		Spec: natsaccounts.UserSpec{Name: fmt.Sprintf("%s/%s/%s", namespace, crew, component),
-			Tags: []string{"crew:" + crew, "component:" + component}, Permissions: id.CrewPermissions(component)},
+			Tags: []string{"crew:" + crew, componentTagPrefix + component}, Permissions: id.CrewPermissions(component)},
 	}
 }
 
@@ -87,7 +90,7 @@ func AgentComponentUser(id mesh.Identity, component string, owner client.Object)
 	return busacct.ComponentUser{
 		Account: id.Namespace, Namespace: id.Namespace, Name: AgentSecretName(id.Crew, id.Agent, component), Owner: owner,
 		Spec: natsaccounts.UserSpec{Name: fmt.Sprintf("%s/%s/%s/%s", id.Namespace, id.Crew, id.Agent, component),
-			Tags:        []string{"crew:" + id.Crew, "agent:" + id.Agent, "component:" + component},
+			Tags:        []string{"crew:" + id.Crew, "agent:" + id.Agent, componentTagPrefix + component},
 			Permissions: id.CrewPermissions(component)},
 	}
 }
@@ -160,7 +163,7 @@ func ClusterSecretName(component string) string {
 func ClusterComponentUser(namespace, component string) busacct.ComponentUser {
 	return busacct.ComponentUser{
 		Account: natsaccounts.KubemootAccountName, Namespace: namespace, Name: ClusterSecretName(component),
-		Spec: natsaccounts.UserSpec{Name: "cluster/" + component, Tags: []string{"component:" + component},
+		Spec: natsaccounts.UserSpec{Name: "cluster/" + component, Tags: []string{componentTagPrefix + component},
 			Permissions: mesh.ClusterPermissions(component)},
 	}
 }

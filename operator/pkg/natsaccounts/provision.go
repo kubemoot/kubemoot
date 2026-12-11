@@ -197,10 +197,15 @@ func EnsureNamespaceAssets(ctx context.Context, nc *nats.Conn) error {
 	return err
 }
 
-// requestAckWait is how long the coordinator may hold a request before the queue offers it again, and
-// requestMaxDeliver how many times it is offered: the agent runtime's RequestQueueConsumer counts on both.
+// RequestAckWait is how long the queue waits to hear about a request it handed to the coordinator before it
+// offers it again. It is short because a coordinator that is alive says so: while a discussion runs, the agent
+// runtime's RequestQueueConsumer sends an in-progress acknowledgement a few times per RequestAckWait, which restarts
+// the wait, so a long discussion is never offered twice. A coordinator that died without returning the request
+// goes quiet and the next one takes the request within RequestAckWait, so the one-at-a-time queue is never held by
+// a consumer that is gone. The runtime reads this value from the consumer it binds; it does not repeat it.
+// requestMaxDeliver is how many times a request is offered.
 const (
-	requestAckWait    = 30 * time.Minute
+	RequestAckWait    = time.Minute
 	requestMaxDeliver = 3
 )
 
@@ -214,7 +219,7 @@ func EnsureRequestConsumer(ctx context.Context, nc *nats.Conn, id mesh.Identity)
 	}
 	_, err = js.CreateOrUpdateConsumer(ctx, id.RequestStream(), jetstream.ConsumerConfig{
 		Durable: id.RequestConsumer(), FilterSubject: fmt.Sprintf("kubemoot.request.%s.%s.q", id.Namespace, id.Crew),
-		AckPolicy: jetstream.AckExplicitPolicy, AckWait: requestAckWait, MaxAckPending: 1, MaxDeliver: requestMaxDeliver,
+		AckPolicy: jetstream.AckExplicitPolicy, AckWait: RequestAckWait, MaxAckPending: 1, MaxDeliver: requestMaxDeliver,
 		MaxWaiting: 512,
 	})
 	if err != nil {

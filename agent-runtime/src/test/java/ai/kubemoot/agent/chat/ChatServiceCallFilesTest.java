@@ -55,6 +55,27 @@ class ChatServiceCallFilesTest {
         boolean failReserve;
         String failFor;
         boolean failWorkings;
+        /** The stored results are gone (the bucket's TTL ran out): no call is found. */
+        boolean expired;
+
+        @Override
+        public java.util.Optional<String> storedResult(String threadId, String agent, String tool, String arguments) {
+            if (expired) {
+                return java.util.Optional.empty();
+            }
+            String found = null;
+            for (var e : bodies.entrySet()) {
+                var h = headers.get(e.getKey());
+                boolean working = e.getKey().endsWith(CallManifest.WORKING_SUFFIX);
+                if (working && tool.equals(h.get(CallHeaders.TOOL_NAME))
+                        && arguments.equals(new String(e.getValue(), StandardCharsets.UTF_8))) {
+                    found = h.get(CallHeaders.WORKING_OF);
+                }
+            }
+            var result = found == null ? null : headers.get(found);
+            boolean usable = result != null && !"true".equals(result.get(CallHeaders.ERROR));
+            return usable ? java.util.Optional.of(body(found)) : java.util.Optional.empty();
+        }
 
         @Override
         public String threadPrefix(String threadId) {
@@ -599,5 +620,101 @@ class ChatServiceCallFilesTest {
         assertNull(ToolCallLedger.forLoop(store, null, AGENT, java.util.OptionalLong.empty()));
         assertNull(ToolCallLedger.forLoop(store, " ", AGENT, java.util.OptionalLong.empty()));
         assertNotNull(ToolCallLedger.forLoop(store, THREAD, AGENT, java.util.OptionalLong.empty()));
+    }
+
+    private final java.util.concurrent.atomic.AtomicInteger toolRuns = new java.util.concurrent.atomic.AtomicInteger();
+
+    private void registerCountingTool(String result) {
+        registerTools(r -> {
+            toolRuns.incrementAndGet();
+            return result;
+        }, "pods_list");
+    }
+
+    /** The first turn runs the tool and stores its result; the recheck turn then runs inside {@link RecheckScope}. */
+    private ChatService.ToolLoopResult firstRunThenRecheck(String firstArgs, String recheckArgs) {
+        var first = service();
+        modelCalls(call("c1", "pods_list", firstArgs));
+        run(first, 0);
+        modelCalls(call("c2", "pods_list", recheckArgs));
+        try (var ignored = RecheckScope.bind()) {
+            return run(service(), 0);
+        }
+    }
+
+    @Test
+    void aRecheckRereadsTheStoredResultAndDoesNotCallTheSameToolWithTheSameArgumentsAgain() {
+        registerCountingTool("[{\"n\":1},{\"n\":2}]");
+
+        var result = firstRunThenRecheck("{\"ns\":\"a\"}", "{\"ns\":\"a\"}");
+
+        assertEquals(1, toolRuns.get(), "the tool ran for the first turn only");
+        assertTrue(result.text().contains("[{\"n\":1},{\"n\":2}]"), "the recheck sees the stored result: " + result.text());
+    }
+
+    @Test
+    void aRecheckStillCallsTheToolWithNewArguments() {
+        registerCountingTool("[{\"n\":1}]");
+
+        firstRunThenRecheck("{\"ns\":\"a\"}", "{\"ns\":\"b\"}");
+
+        assertEquals(2, toolRuns.get(), "new arguments ask for new evidence");
+    }
+
+    @Test
+    void aRecheckCallsTheToolWhenTheStoredResultHasExpired() {
+        registerCountingTool("[{\"n\":1}]");
+        var first = service();
+        modelCalls(call("c1", "pods_list", "{}"));
+        run(first, 0);
+        store.expired = true;
+        modelCalls(call("c2", "pods_list", "{}"));
+
+        try (var ignored = RecheckScope.bind()) {
+            run(service(), 0);
+        }
+
+        assertEquals(2, toolRuns.get(), "a missing result is a miss, never an error");
+    }
+
+    @Test
+    void aRecheckDoesNotReuseAToolError() {
+        registerTools(r -> {
+            toolRuns.incrementAndGet();
+            return r.name().equals("bad") ? "{\"error\": \"forbidden\"}" : "[{\"x\":1}]";
+        }, "good", "bad");
+        modelCalls(call("c1", "good", "{}"), call("c2", "bad", "{}"));
+        run(service(), 0);
+        modelCalls(call("c3", "good", "{}"), call("c4", "bad", "{}"));
+
+        try (var ignored = RecheckScope.bind()) {
+            run(service(), 0);
+        }
+
+        assertEquals(3, toolRuns.get(), "the good call is re-read, the failed one runs again: it may succeed now");
+    }
+
+    @Test
+    void anOrdinaryTurnCallsTheToolEvenWhenItsResultIsStored() {
+        registerCountingTool("[{\"n\":1}]");
+        modelCalls(call("c1", "pods_list", "{}"));
+        run(service(), 0);
+        modelCalls(call("c2", "pods_list", "{}"));
+
+        run(service(), 0);
+
+        assertEquals(2, toolRuns.get(), "only a recheck re-reads");
+    }
+
+    @Test
+    void theRecheckScopeEndsWithItsTurn() {
+        assertFalse(RecheckScope.active());
+        try (var outer = RecheckScope.bind()) {
+            try (var inner = RecheckScope.bind()) {
+                assertTrue(RecheckScope.active());
+            }
+            assertTrue(RecheckScope.active(), "the outer turn is still a recheck");
+        }
+        assertFalse(RecheckScope.active());
     }
 }

@@ -27,6 +27,8 @@ public final class SignalTool {
     static final String STATEMENT = "statement";
     static final String REASON = "reason";
     static final String EVIDENCE = "evidence";
+    static final String DOUBTED = "doubted";
+    static final String CONTRADICTION = "contradiction";
     static final String DOMAINS = "domains";
 
     /** The most domains kept on one call. */
@@ -73,7 +75,8 @@ public final class SignalTool {
             return new Outcome(error("a " + kind + " is said to one agent: name it in " + TO), null);
         }
         var call = new SignalCall(kind, declared.addressed() ? to : "", arg(args, STATEMENT), arg(args, REASON),
-                arg(args, EVIDENCE), declared.effect().namesDomains() ? domains(args) : List.of());
+                arg(args, EVIDENCE), declared.effect().namesDomains() ? domains(args) : List.of(),
+                arg(args, DOUBTED), arg(args, CONTRADICTION));
         return new Outcome(confirmation(call), call);
     }
 
@@ -166,9 +169,15 @@ public final class SignalTool {
         }
         var parameters = JsonObjectSchema.builder()
                 .addEnumProperty(KIND, kinds, "The kind of verdict, one of the kinds above.")
-                .addStringProperty(STATEMENT, "The claim, concern or question, in a sentence or two.")
+                .addStringProperty(STATEMENT, "The claim, doubt or question, in a sentence or two.")
                 .addStringProperty(REASON, "Why, from your results.")
-                .addStringProperty(EVIDENCE, "Optional: a stored-result key, or a short quote from a result.");
+                .addStringProperty(EVIDENCE, "Optional: a stored-result key, or a short quote from a result.")
+                .addStringProperty(DOUBTED, "Only for a concern, which is a doubt about a claim in another agent's "
+                        + "finding: the claim you doubt, quoted from the finding or in a sentence.")
+                .addStringProperty(CONTRADICTION, "Only for a concern: what contradicts the claim you doubt, a "
+                        + "stored-result key or a short quote. A concern that names the claim you doubt and what "
+                        + "contradicts it asks the agent concerned to answer; any other concern is recorded as "
+                        + "your note and wakes nobody.");
         List<String> touching = new ArrayList<>();
         for (DeclaredSignal s : signals.all()) {
             if (s.effect().namesDomains()) {

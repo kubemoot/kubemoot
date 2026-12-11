@@ -217,6 +217,10 @@ export interface ThreadSummary {
 	coordinatorOutputTokens?: number;
 	models: string[];
 	accelerators: string[];
+	/** Extra rounds the coordinator ran (rechecks and re-convenings), from thread_close. */
+	extraRounds?: number;
+	/** How many of the extra rounds changed the finding or the answer. */
+	extraRoundsChanged?: number;
 }
 
 function lastOfType(messages: DiscussionMessage[], type: string): DiscussionMessage | undefined {
@@ -279,6 +283,16 @@ function coordinatorTokens(
 	};
 }
 
+/** The extra rounds thread_close reports and how many changed the answer; absent on an older thread. */
+function extraRounds(
+	messages: DiscussionMessage[]
+): Pick<ThreadSummary, 'extraRounds' | 'extraRoundsChanged'> {
+	const meta = lastOfType(messages, 'thread_close')?.metadata;
+	const count = (n: unknown) => (typeof n === 'number' && Number.isFinite(n) && n >= 0 ? n : undefined);
+	const ran = count(meta?.extraRounds);
+	return ran === undefined ? {} : { extraRounds: ran, extraRoundsChanged: count(meta?.extraRoundsChanged) ?? 0 };
+}
+
 interface ContributionTally {
 	latest: Map<string, string>;
 	firstAt?: number;
@@ -325,6 +339,7 @@ export function summarizeThread(
 		inputTokens: tally.inputTokens,
 		outputTokens: tally.outputTokens,
 		...coordinatorTokens(messages),
+		...extraRounds(messages),
 		models: sortedSet(agentStats.map((s) => s?.model)),
 		accelerators: sortedSet(agentStats.map((s) => s?.accelerator))
 	};

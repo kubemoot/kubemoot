@@ -1,7 +1,7 @@
 {
   "_comment": "Every NATS subject, KV bucket, object store and stream the agent-runtime uses, by role, read from agent-runtime (CrewScope and the classes in callSites). The crew agent user holds exactly these (permissions_agent_test.go): {ns} {crew} {agent} are the identity, {chatAgent} is the agent name with hyphens as underscores. AgentNatsUsageTest scans the agent-runtime code and fails when it uses a subject family, bucket, stream or NATS-calling class this file does not list, or this file lists one the code does not use. Change the runtime and this file together. kv ops: read (info, direct get), write (read plus put, delete, purge). objects write: info, message get, consumer calls, chunk and meta publishes, purge. streams consume: info, acknowledge, consumer calls.",
   "callSites": [
-    "AgentHeartbeatService", "AgentTrace", "ChatEventPublisher", "CoordinatorLeases", "DerivedIds",
+    "AckKeeper", "AgentHeartbeatService", "AgentTrace", "ChatEventPublisher", "CoordinatorLeases", "DerivedIds",
     "DiscussionArtifacts", "DiscussionFeed", "DiscussionOrchestrator", "DiscussionSubscriber",
     "LatencyTracker", "NatsBusReader", "NatsCallArtifactStore", "NatsConnectionProvider",
     "NatsCoordinatorEventLog", "NoClusterBus", "OnboardingSubscriber", "OutageAwarePublisher",

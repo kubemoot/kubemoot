@@ -28,6 +28,7 @@ const (
 	envReviewFallback    = "KUBEMOOT_DISCUSS_REVIEW_FALLBACK"
 	envReviewGeneralists = "KUBEMOOT_DISCUSS_REVIEW_GENERALISTS"
 	envReviewOrder       = "KUBEMOOT_DISCUSS_REVIEW_ORDER"
+	envReviewWhen        = "KUBEMOOT_DISCUSS_REVIEW_WHEN"
 )
 
 // +kubebuilder:rbac:groups=kubemoot.ai,resources=mootarchetypes,verbs=get;list;watch
@@ -113,6 +114,9 @@ func reviewEnvVars(review *kubemootv1alpha1.ArchetypeReview) []corev1.EnvVar {
 	}
 	if review.Order != "" {
 		env = append(env, corev1.EnvVar{Name: envReviewOrder, Value: string(review.Order)})
+	}
+	if review.When != "" {
+		env = append(env, corev1.EnvVar{Name: envReviewWhen, Value: string(review.When)})
 	}
 	return env
 }

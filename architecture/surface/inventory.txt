@@ -138,6 +138,10 @@ chart-value	kubemoot-operator	acceleratorMcp.resources.requests
 chart-value	kubemoot-operator	acceleratorMcp.resources.requests.cpu
 chart-value	kubemoot-operator	acceleratorMcp.resources.requests.memory
 chart-value	kubemoot-operator	affinity
+chart-value	kubemoot-operator	archetypes
+chart-value	kubemoot-operator	archetypes.consent3
+chart-value	kubemoot-operator	archetypes.consent3.review
+chart-value	kubemoot-operator	archetypes.consent3.review.when
 chart-value	kubemoot-operator	catalog
 chart-value	kubemoot-operator	catalog.readableByAuthenticated
 chart-value	kubemoot-operator	coordinator
@@ -592,6 +596,10 @@ chart-value	kubemoot-operator	serviceAccount
 chart-value	kubemoot-operator	serviceAccount.create
 chart-value	kubemoot-operator	serviceAccount.name
 chart-value	kubemoot-operator	tolerations
+chart-value	kubemoot-operator	uninstallCleanup
+chart-value	kubemoot-operator	uninstallCleanup.enabled
+chart-value	kubemoot-operator	uninstallCleanup.image
+chart-value	kubemoot-operator	uninstallCleanup.timeoutSeconds
 chart-value	kubemoot-operator	verify
 chart-value	kubemoot-operator	verify.deployJobs
 chart-value	kubemoot-operator	verify.enabled
@@ -2304,6 +2312,7 @@ crd-field	MootArchetype.spec.review.convene
 crd-field	MootArchetype.spec.review.fallback
 crd-field	MootArchetype.spec.review.generalists
 crd-field	MootArchetype.spec.review.order
+crd-field	MootArchetype.spec.review.when
 crd-field	MootArchetype.spec.signals
 crd-field	MootArchetype.spec.signals.addressed
 crd-field	MootArchetype.spec.signals.meaning

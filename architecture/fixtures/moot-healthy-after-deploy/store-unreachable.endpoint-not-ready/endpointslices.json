@@ -1,0 +1,78 @@
+{
+  "apiVersion": "v1",
+  "kind": "List",
+  "items": [
+    {
+      "metadata": {
+        "name": "moot-store-kvpbx",
+        "namespace": "crew-pilot",
+        "labels": {
+          "kubernetes.io/service-name": "moot-store"
+        }
+      },
+      "endpoints": [
+        {
+          "conditions": {
+            "ready": false,
+            "serving": true,
+            "terminating": false
+          }
+        }
+      ]
+    },
+    {
+      "metadata": {
+        "name": "moot-store-cdjq5",
+        "namespace": "crew-kubemoot-fitness",
+        "labels": {
+          "kubernetes.io/service-name": "moot-store"
+        }
+      },
+      "endpoints": [
+        {
+          "conditions": {
+            "ready": true,
+            "serving": true,
+            "terminating": false
+          }
+        }
+      ]
+    },
+    {
+      "metadata": {
+        "name": "moot-store-j8n2s",
+        "namespace": "crew-oguide",
+        "labels": {
+          "kubernetes.io/service-name": "moot-store"
+        }
+      },
+      "endpoints": [
+        {
+          "conditions": {
+            "ready": true,
+            "serving": true,
+            "terminating": false
+          }
+        }
+      ]
+    },
+    {
+      "metadata": {
+        "name": "moot-store-p8lvl",
+        "namespace": "kubemoot-scheduling",
+        "labels": {
+          "kubernetes.io/service-name": "moot-store"
+        }
+      },
+      "endpoints": [
+        {
+          "conditions": {
+            "ready": true,
+            "serving": true,
+            "terminating": false
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -34,6 +34,7 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"reflect"
 	"sort"
 	"strconv"
 	"strings"
@@ -612,10 +613,14 @@ func (r *AgentReconciler) matchingPolicies(ctx context.Context, agent *kubemootv
 
 // ensurePolicyConfigMap assembles system.txt from PromptModule refs and
 // writes a ConfigMap mounted at /etc/kubemoot/policy.
-func (r *AgentReconciler) ensurePolicyConfigMap(ctx context.Context, agent *kubemootv1alpha1.Agent, cmName string) error {
+func (r *AgentReconciler) ensurePolicyConfigMap(ctx context.Context, agent *kubemootv1alpha1.Agent, mulling, triage *modelPick, cmName string) error {
 	systemTxt, err := r.assembleSystemPrompt(ctx, agent)
 	if err != nil {
 		return err
+	}
+	data := map[string]string{keySystemTxt: systemTxt}
+	if binding := modelBindingData(mulling, triage); binding != "" {
+		data[keyModelBinding] = binding
 	}
 	desired := &corev1.ConfigMap{
 		ObjectMeta: metav1.ObjectMeta{
@@ -626,7 +631,7 @@ func (r *AgentReconciler) ensurePolicyConfigMap(ctx context.Context, agent *kube
 				labelAgent:     agent.Name,
 			},
 		},
-		Data: map[string]string{keySystemTxt: systemTxt},
+		Data: data,
 	}
 	if err := controllerutil.SetControllerReference(agent, desired, r.Scheme); err != nil {
 		return fmt.Errorf("setting owner ref on ConfigMap: %w", err)
@@ -639,10 +644,10 @@ func (r *AgentReconciler) ensurePolicyConfigMap(ctx context.Context, agent *kube
 	if err != nil {
 		return err
 	}
-	if existing.Data[keySystemTxt] == systemTxt {
+	if reflect.DeepEqual(existing.Data, data) {
 		return nil
 	}
-	existing.Data = desired.Data
+	existing.Data = data
 	return r.Update(ctx, existing)
 }
 
@@ -710,26 +715,21 @@ func (r *AgentReconciler) ensureDeployment(ctx context.Context, agent *kubemootv
 	if err != nil {
 		return fmt.Errorf("assembling system prompt for deployment hash: %w", err)
 	}
-	var desired *appsv1.Deployment
-	if usesSidecar(agent) {
-		desired, err = r.buildSidecarDeployment(ctx, agent, mulling, triage, policyCMName, hashString(systemTxt))
-		if err != nil {
-			r.recordHarnessError(ctx, agent, err)
-			return err
-		}
-	} else {
-		desired = r.buildDeployment(ctx, agent, mulling, triage, policyCMName, hashString(systemTxt))
+	existing := &appsv1.Deployment{}
+	err = r.Get(ctx, types.NamespacedName{Name: agent.Name, Namespace: agent.Namespace}, existing)
+	if err != nil && !apierrors.IsNotFound(err) {
+		return err
+	}
+	created := apierrors.IsNotFound(err)
+	desired, err := r.desiredDeployment(ctx, agent, existing, created, deploymentInputs{mulling: mulling, triage: triage, policyCMName: policyCMName, promptHash: hashString(systemTxt)})
+	if err != nil {
+		return err
 	}
 	if err := controllerutil.SetControllerReference(agent, desired, r.Scheme); err != nil {
 		return fmt.Errorf("setting owner ref on Deployment: %w", err)
 	}
-	existing := &appsv1.Deployment{}
-	err = r.Get(ctx, types.NamespacedName{Name: agent.Name, Namespace: agent.Namespace}, existing)
-	if apierrors.IsNotFound(err) {
+	if created {
 		return r.Create(ctx, desired)
-	}
-	if err != nil {
-		return err
 	}
 	desiredHash := computeDeploymentHash(desired)
 	if !deploymentNeedsUpdate(existing, desired, desiredHash) {
@@ -743,6 +743,31 @@ func (r *AgentReconciler) ensureDeployment(ctx context.Context, agent *kubemootv
 	existing.Annotations[deploymentHashAnnotation] = desiredHash
 	syncNativeToolsAnnotation(existing, desired)
 	return r.Update(ctx, existing)
+}
+
+// deploymentInputs are the per-reconcile picks and hashes a desired Deployment is built from.
+type deploymentInputs struct {
+	mulling, triage          *modelPick
+	policyCMName, promptHash string
+}
+
+// desiredDeployment builds the Deployment the Agent should have. The pod's model env is a seed:
+// set once when the Deployment is created and kept as it is, so a ModelServer joining or leaving
+// never changes the template. A runtime that reads the model binding takes the choice from
+// there; an older one runs on the seed.
+func (r *AgentReconciler) desiredDeployment(ctx context.Context, agent *kubemootv1alpha1.Agent, existing *appsv1.Deployment, created bool, in deploymentInputs) (*appsv1.Deployment, error) {
+	mulling, triage := in.mulling, in.triage
+	if usesSidecar(agent) {
+		d, err := r.buildSidecarDeployment(ctx, agent, mulling, triage, in.policyCMName, in.promptHash)
+		if err != nil {
+			r.recordHarnessError(ctx, agent, err)
+		}
+		return d, err
+	}
+	seedM, seedT := seedPicks(existing, created, mulling, triage)
+	d := r.buildDeployment(ctx, agent, seedM, seedT, in.policyCMName, in.promptHash)
+	d.Labels = buildDeploymentLabels(agent, mulling, triage)
+	return d, nil
 }
 
 // coordinatorStrategy is how a coordinator Deployment rolls: Recreate, so the old and new pod
@@ -788,7 +813,7 @@ func syncNativeToolsAnnotation(existing, desired *appsv1.Deployment) {
 
 func (r *AgentReconciler) buildDeployment(ctx context.Context, agent *kubemootv1alpha1.Agent, mulling, triage *modelPick, policyCMName, promptHash string) *appsv1.Deployment {
 	replicas, port, image, serviceAccountName := r.resolveDeploymentParams(agent)
-	env := r.buildEnvVars(ctx, agent, mulling, triage, port)
+	env := r.buildEnvVars(ctx, agent, modelSeedEnvVars(mulling, triage), port)
 	labelsMap := buildDeploymentLabels(agent, mulling, triage)
 
 	volumeMounts := []corev1.VolumeMount{{
@@ -999,10 +1024,15 @@ const (
 const skillsMountPath = "/app/config/skills"
 
 // buildEnvVars constructs the KUBEMOOT_* env list for the agent runtime.
-func (r *AgentReconciler) buildEnvVars(ctx context.Context, agent *kubemootv1alpha1.Agent, mulling, triage *modelPick, port int32) []corev1.EnvVar {
+//
+// Nothing in it follows which ModelServers exist: the model choice it carries is the seed the
+// Deployment was created with (see seedPicks), kept in the positions the choice always had so an
+// operator upgrade rolls nothing. The live choice reaches the runtime in the policy ConfigMap's
+// model binding, which the pod reads at call time.
+func (r *AgentReconciler) buildEnvVars(ctx context.Context, agent *kubemootv1alpha1.Agent, seed modelChoiceEnv, port int32) []corev1.EnvVar {
 	crew := agent.Labels[labelCrew]
-	env := baseAgentEnvVars(agent, crew, mulling, triage, port)
-	env = append(env, candidateEnvVars(mulling, triage)...)
+	env := baseAgentEnvVars(agent, crew, seed, port)
+	env = append(env, seed.Candidates...)
 	env = append(env, r.placementPolicyEnvVar(ctx, agent))
 	env = append(env, r.qualityEvidenceEnvVars(ctx, agent)...)
 	env = append(env, r.placementServiceEnvVars()...)
@@ -1122,7 +1152,7 @@ func namespaceEnvVar() corev1.EnvVar {
 
 // baseAgentEnvVars returns the always-present KUBEMOOT_* env plus the crew-version
 // provenance var (when the crew chart stamped it).
-func baseAgentEnvVars(agent *kubemootv1alpha1.Agent, crew string, mulling, triage *modelPick, port int32) []corev1.EnvVar {
+func baseAgentEnvVars(agent *kubemootv1alpha1.Agent, crew string, seed modelChoiceEnv, port int32) []corev1.EnvVar {
 	env := []corev1.EnvVar{
 		{Name: "KUBEMOOT_AGENT_NAME", Value: agent.Name},
 		{Name: "KUBEMOOT_AGENT_TYPE", Value: stringOrDefault(string(agent.Spec.Type), "chat")},
@@ -1131,15 +1161,13 @@ func baseAgentEnvVars(agent *kubemootv1alpha1.Agent, crew string, mulling, triag
 		namespaceEnvVar(),
 		{Name: "KUBEMOOT_SYSTEM_PROMPT_FILE", Value: "/etc/kubemoot/policy/system.txt"},
 	}
-	// The model values follow the picks; with none (no model feasible yet) the runtime starts
+	// The model values of the seed; with none (no model was feasible yet) the runtime starts
 	// without them and takes its defaults.
-	env = append(env, modelBindingEnvVars(mulling, triage)...)
+	env = append(env, seed.Bound...)
 	env = append(env, corev1.EnvVar{Name: "QUARKUS_HTTP_PORT", Value: fmt.Sprintf("%d", port)})
 	// The engine type of the static endpoint, so the runtime's fallback model asks that engine to
 	// stop thinking the way the engine understands.
-	if t := mulling.engineType(); t != "" {
-		env = append(env, corev1.EnvVar{Name: envModelServer, Value: t})
-	}
+	env = append(env, seed.Engine...)
 	env = append(env, corev1.EnvVar{Name: "KUBEMOOT_NATS_URL", Value: agentNATSURL()})
 	// Crew chart version (provenance): the crew Helm chart stamps
 	// kubemoot.ai/crew-version on every CR via its labels helper. Surface it to the

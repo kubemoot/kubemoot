@@ -20,12 +20,12 @@ problems = []
 
 # Every metric name Kubemoot's main code defines (tests excluded), and the names
 # defined in a file that publishes histogram buckets.
-SKIP = {"node_modules", "build", ".git", "vendor", ".venv", "target", "test", "tests", "testdata"}
+SKIP = {"node_modules", "build", ".git", "vendor", ".venv", "target", "test", "tests", "testdata", "architecture"}
 HISTOGRAM = re.compile(r"serviceLevelObjectives|publishPercentileHistogram|NewHistogram")
 defined, with_buckets = set(), set()
 for ext in ("*.java", "*.go", "*.py", "*.ts"):
     for f in repo.rglob(ext):
-        if SKIP & set(f.parts) or re.search(r"(_test\.go|Test\.java|\.test\.ts|\.spec\.ts|test_.*\.py)$", f.name):
+        if not f.is_file() or SKIP & set(f.parts) or re.search(r"(_test\.go|Test\.java|\.test\.ts|\.spec\.ts|test_.*\.py)$", f.name):
             continue
         text = f.read_text(errors="ignore")
         names = set(re.findall(r"\bkubemoot_[a-z0-9_]+", text))

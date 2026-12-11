@@ -621,6 +621,7 @@ class DiscussionOrchestratorHelpersTest {
                 @Override public Optional<String> reviewFallback() { return Optional.empty(); }
                 @Override public Optional<String> reviewGeneralists() { return Optional.empty(); }
                 @Override public Optional<String> reviewOrder() { return Optional.empty(); }
+                @Override public Optional<String> reviewWhen() { return Optional.empty(); }
                 @Override public Optional<String> ratifyEnabled() { return Optional.empty(); }
                 @Override public Optional<Integer> ratifyMaxRounds() { return Optional.empty(); }
                 @Override public Optional<String> ratifyRoster() { return Optional.empty(); }
@@ -971,5 +972,40 @@ class DiscussionOrchestratorHelpersTest {
         DiscussionOrchestrator.putFirstToken(none, ai.kubemoot.agent.chat.ChatService.LastSimpleCall.NONE);
         DiscussionOrchestrator.putFirstToken(none, null);
         assertTrue(none.isEmpty(), "no timed call, no fields");
+    }
+
+    @Test
+    void evaluationDisagrees_countsConcernBlockFailureOrDifferingKinds() {
+        var allAgree = new DiscussionOrchestrator.ThreadState("e1");
+        allAgree.agreeSignals.put("a", "ok");
+        allAgree.agreeSignals.put("b", "ok");
+        allAgree.standAsideSignals.add("c");
+        assertFalse(DiscussionOrchestrator.evaluationDisagrees(allAgree), "agrees and a stand-aside are not disagreement");
+
+        var concern = new DiscussionOrchestrator.ThreadState("e2");
+        concern.concernSignals.put("a", "hm");
+        assertTrue(DiscussionOrchestrator.evaluationDisagrees(concern));
+
+        var block = new DiscussionOrchestrator.ThreadState("e3");
+        block.blockSignals.put("a", "no");
+        assertTrue(DiscussionOrchestrator.evaluationDisagrees(block));
+
+        var failure = new DiscussionOrchestrator.ThreadState("e4");
+        failure.failureSignals.put("a", "down");
+        assertTrue(DiscussionOrchestrator.evaluationDisagrees(failure));
+
+        var differing = new DiscussionOrchestrator.ThreadState("e5");
+        differing.agreeSignals.put("a", "ok");
+        differing.declaredSignals.put("b", "no_data: nothing");
+        assertTrue(DiscussionOrchestrator.evaluationDisagrees(differing));
+
+        var sameDeclared = new DiscussionOrchestrator.ThreadState("e6");
+        sameDeclared.declaredSignals.put("a", "no_data: x");
+        sameDeclared.declaredSignals.put("b", "no_data: y");
+        assertFalse(DiscussionOrchestrator.evaluationDisagrees(sameDeclared));
+
+        var loneDeclared = new DiscussionOrchestrator.ThreadState("e7");
+        loneDeclared.declaredSignals.put("a", "no_data: nothing");
+        assertFalse(DiscussionOrchestrator.evaluationDisagrees(loneDeclared), "a lone declared kind is not disagreement");
     }
 }

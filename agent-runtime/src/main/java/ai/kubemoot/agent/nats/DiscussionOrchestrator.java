@@ -13,6 +13,7 @@ import ai.kubemoot.agent.chat.ChatService;
 import ai.kubemoot.agent.chat.ModelUse;
 import ai.kubemoot.agent.chat.ToolListPlaceholder;
 import ai.kubemoot.agent.config.AgentProperties;
+import ai.kubemoot.agent.modelserver.ModelBinding;
 import ai.kubemoot.agent.modelserver.NoModelAvailableException;
 import ai.kubemoot.agent.rag.ResumeSearchClient;
 import ai.kubemoot.agent.util.AcceleratorLabels;
@@ -131,6 +132,14 @@ public class DiscussionOrchestrator {
     private static final String PHASE_SELECTION = "selection";
     private static final String PHASE_SYNTHESIS = MSG_SYNTHESIS;
     static final String MSG_THREAD_CLOSE = "thread_close";
+    static final String REVIEW_OFF = "review_off";
+    static final String NO_DISAGREEMENT = "no_disagreement";
+    /** On thread_close: why the review.when setting skipped the review (absent when it did not). */
+    static final String FIELD_REVIEW_SKIPPED = CoordinatorWire.REVIEW_SKIPPED;
+    /** On thread_close: how many extra rounds (rechecks and re-convenings) the discussion ran. */
+    static final String FIELD_EXTRA_ROUNDS = "extraRounds";
+    /** On thread_close: how many of the extra rounds changed the finding or the answer. */
+    static final String FIELD_EXTRA_ROUNDS_CHANGED = "extraRoundsChanged";
     /** The outcome of a turn a person stopped: on the close, in the coordinator log and in the message metadata. */
     static final String OUTCOME_STOPPED = "stopped";
     /** What a stopped turn stores and shows in place of an answer: it says a person stopped it. */
@@ -403,7 +412,8 @@ public class DiscussionOrchestrator {
         this.hasAnalysts = properties.discuss().hasAnalysts();
         this.reviewPolicy = ReviewConvening.policy(
                 properties.discuss().reviewConvene(), properties.discuss().reviewFallback(),
-                properties.discuss().reviewGeneralists(), properties.discuss().reviewOrder());
+                properties.discuss().reviewGeneralists(), properties.discuss().reviewOrder(),
+                properties.discuss().reviewWhen());
         this.ratifyPolicy = RatifyPolicy.of(properties.discuss().ratifyEnabled(),
                 properties.discuss().ratifyMaxRounds(), properties.discuss().ratifyRoster());
         this.recheckMaxRounds = recheckRounds(properties.discuss().recheckMaxRounds());
@@ -896,8 +906,23 @@ public class DiscussionOrchestrator {
         state.receipt.observe(agentName, messageType, msg, at);
     }
 
+    private volatile long lastProgressMillis = System.currentTimeMillis();
+
+    /**
+     * When a discussion last moved: a phase was entered, or an agent sent a signal or heartbeat.
+     * The request queue keeps a request alive only while this moves.
+     */
+    public long lastProgressMillis() {
+        return lastProgressMillis;
+    }
+
+    private void progressed() {
+        lastProgressMillis = System.currentTimeMillis();
+    }
+
     /** Enters the thread's current phase in the trace and in the coordinator's event log. */
     private boolean enterPhase(ThreadState state, String reason) {
+        progressed();
         spans.phase(state.threadId, state.phase.name().toLowerCase(java.util.Locale.ROOT), reason);
         return events.get().phaseEntered(state, reason);
     }
@@ -1241,14 +1266,14 @@ public class DiscussionOrchestrator {
     // Visible for testing
     void handleAgentSignal(ThreadState state, String agentName, String messageType,
                            String content, JsonNode msg) {
+        progressed();
         // An answer counts only for a question still open to this agent; any other is a plain late signal.
         String answers = answeredQuestion(msg);
         boolean answering = !answers.isEmpty() && state.recheck.isOpenTo(answers, agentName);
         String applied = answering ? answerSignal(messageType) : messageType;
         boolean endsTurn = TurnSignals.endsPhaseTurn(applied, msg);
-        if (answering && endsTurn && !MSG_FAILURE.equals(applied)) {
-            dropEarlierVerdict(state, agentName);
-        }
+        String earlier = answering ? replaceEarlierVerdict(state, agentName, endsTurn, applied) : "";
+        String now = verdictKind(applied, msg);
         dispatchSignal(state, agentName, applied, content, msg);
         reengageOwners(state, agentName, namedDomains(applied, msg, answering), content, msg);
         if (endsTurn) {
@@ -1256,8 +1281,73 @@ public class DiscussionOrchestrator {
         }
         events.get().signalApplied(state, agentName, applied, answering ? msg : withoutAnswers(msg));
         if (endsTurn) {
-            followRecheck(state, agentName, applied, content, answering ? answers : "");
+            followRecheck(state, agentName, applied, content, answering ? answers : "", new VerdictMove(earlier, now));
         }
+    }
+
+    /**
+     * An answer that ends the turn replaces the agent's earlier verdict, a failure does not. Returns the kind of
+     * verdict the agent had, read before it is dropped.
+     */
+    private static String replaceEarlierVerdict(ThreadState state, String agent, boolean endsTurn, String applied) {
+        String earlier = earlierVerdict(state, agent);
+        if (endsTurn && !MSG_FAILURE.equals(applied)) {
+            dropEarlierVerdict(state, agent);
+        }
+        return earlier;
+    }
+
+    /**
+     * The kind of verdict {@code agent} had before it was asked again: agree, concern, block, stand_aside or
+     * a declared kind; empty when it had none. Read before its earlier verdict is dropped.
+     */
+    // Visible for testing
+    static String earlierVerdict(ThreadState state, String agent) {
+        if (state.agreeSignals.containsKey(agent)) {
+            return MSG_AGREE;
+        }
+        if (state.blockSignals.containsKey(agent)) {
+            return DiscussionSubscriber.SIGNAL_BLOCK;
+        }
+        if (state.concernSignals.containsKey(agent)) {
+            return MSG_CONCERN;
+        }
+        if (state.standAsideSignals.contains(agent)) {
+            return DiscussionSubscriber.SIGNAL_STAND_ASIDE;
+        }
+        String declared = state.declaredSignals.get(agent);
+        return declared == null ? "" : declared.substring(0, Math.max(0, declared.indexOf(':')));
+    }
+
+    /**
+     * Whether an extra round changed the finding or the answer. A recheck changed it when the agent's verdict
+     * moved to another kind (agree to concern, concern to agree, and so on); a re-convened agent changed it when
+     * it came back with a concern or a block that differs from its earlier verdict, since agreeing, standing aside or
+     * repeating its concern leaves the finding as it was.
+     * A failure changes nothing: it is recorded as a failure.
+     */
+    // Visible for testing
+    static boolean changedFinding(boolean reengaged, String earlier, String now) {
+        if (MSG_FAILURE.equals(now) || earlier.equals(now)) {
+            return false;
+        }
+        if (reengaged) {
+            return MSG_CONCERN.equals(now) || DiscussionSubscriber.SIGNAL_BLOCK.equals(now);
+        }
+        return !earlier.isEmpty();
+    }
+
+    /** An agent's verdict kind before and after an extra round, a declared kind by its own name on both sides. */
+    private record VerdictMove(String earlier, String now) {
+    }
+
+    /** The kind of verdict a signal applies: a declared kind's own name, otherwise the signal itself. */
+    // Visible for testing
+    static String verdictKind(String applied, JsonNode msg) {
+        if (!SignalVerdicts.MSG_DECLARED.equals(applied) || msg == null) {
+            return applied;
+        }
+        return msg.path(FIELD_METADATA).path(SignalVerdicts.FIELD_KIND).asText(applied);
     }
 
     /** {@code msg} without metadata.answers, so the log does not record a stale answer as a revision. */
@@ -1591,14 +1681,31 @@ public class DiscussionOrchestrator {
     // Visible for testing
     static List<String> namedDomains(String messageType, JsonNode msg, boolean answering) {
         var named = new ArrayList<String>();
-        boolean raisesDoubt = !answering
-                && (MSG_CONCERN.equals(messageType) || SignalVerdicts.MSG_QUESTION.equals(messageType));
-        JsonNode domains = msg == null ? null : msg.path(FIELD_METADATA).path(SignalVerdicts.FIELD_DOMAINS);
-        if (raisesDoubt && domains != null && domains.isArray()) {
+        JsonNode meta = msg == null ? null : msg.path(FIELD_METADATA);
+        if (answering || meta == null || !raisesDoubt(messageType) || wakesNobody(messageType, meta)) {
+            return named;
+        }
+        JsonNode domains = meta.path(SignalVerdicts.FIELD_DOMAINS);
+        if (domains.isArray()) {
             domains.forEach(n -> named.add(n.asText("").strip()));
             named.removeIf(String::isEmpty);
         }
         return named;
+    }
+
+    private static boolean raisesDoubt(String messageType) {
+        return MSG_CONCERN.equals(messageType) || SignalVerdicts.MSG_QUESTION.equals(messageType);
+    }
+
+    /** A concern that names no claim and no contradicting evidence is the reviewer's note: it wakes nobody. */
+    private static boolean wakesNobody(String messageType, JsonNode meta) {
+        return isConcern(messageType, meta) && !SignalVerdicts.namesDoubt(meta);
+    }
+
+    /** True when the signal is a concern, whether published as one or as the question a concern that names an agent becomes. */
+    private static boolean isConcern(String messageType, JsonNode meta) {
+        return MSG_CONCERN.equals(messageType) || (meta != null
+                && SignalEffect.of(meta.path(SignalVerdicts.FIELD_KIND).asText("")) == SignalEffect.CONCERN);
     }
 
     private void relayReengagement(ThreadState state, RecheckState.Question question, String content) {
@@ -1645,9 +1752,10 @@ public class DiscussionOrchestrator {
      * the recheck failed, leaves the question as the asker's concern), and an asker's signal after
      * the answer settles its question.
      */
-    private void followRecheck(ThreadState state, String agent, String signal, String content, String answers) {
+    private void followRecheck(ThreadState state, String agent, String signal, String content, String answers,
+                               VerdictMove move) {
         if (!answers.isEmpty()) {
-            answerQuestion(state, agent, signal, content, answers);
+            answerQuestion(state, agent, signal, content, answers, move);
         } else if (MSG_FAILURE.equals(signal)) {
             // A failed agent answers nothing and waits for nothing: the questions it was asked are
             // its askers' concerns, and the ones it asked are dropped (the reducer does the same).
@@ -1661,11 +1769,17 @@ public class DiscussionOrchestrator {
         }
     }
 
-    private void answerQuestion(ThreadState state, String agent, String signal, String content, String questionId) {
+    private void answerQuestion(ThreadState state, String agent, String signal, String content, String questionId,
+                                VerdictMove move) {
         var question = state.recheck.answer(questionId, agent, signal, content);
         if (question == null) {
             log.debug("Thread {} - {} answered question {}, which is not open", state.threadId, agent, questionId);
             return;
+        }
+        if (changedFinding(question.reengaged(), move.earlier(), move.now())) {
+            state.recheck.markChanged(questionId);
+            log.info("Thread {} - the extra round {} changed the finding: {} went from '{}' to {}", state.threadId,
+                    questionId, agent, move.earlier().isEmpty() ? "nothing" : move.earlier(), move.now());
         }
         if (question.reengaged()) {
             log.info("Thread {} - {} answered the concern {} raised in its domain ({})", state.threadId, agent,
@@ -3015,6 +3129,9 @@ public class DiscussionOrchestrator {
         state.reviewBasis = plan.basis();
         var skip = reasonToSkipReview(state, toolerAgrees, plan);
         if (skip.isPresent()) {
+            if (REVIEW_OFF.equals(skip.get()) || NO_DISAGREEMENT.equals(skip.get())) {
+                state.reviewSkipped = skip.get();
+            }
             transitionToSynthesis(state, skip.get());
             return;
         }
@@ -3040,6 +3157,10 @@ public class DiscussionOrchestrator {
                     state.threadId, unanimous.get().id());
             return Optional.of("infrastructure_failure");
         }
+        var byWhen = skipByReviewWhen(state);
+        if (byWhen.isPresent()) {
+            return byWhen;
+        }
         if (shouldSkipReview(toolerAgrees, state.concernSignals.size(), state.blockSignals.size(), hasAnalysts)) {
             log.info("Thread {} - single tooler agree, skipping review -> synthesis", state.threadId);
             return Optional.of("skip_review");
@@ -3050,6 +3171,40 @@ public class DiscussionOrchestrator {
             return Optional.of("skip_review");
         }
         return Optional.empty();
+    }
+
+    /**
+     * The archetype's reviewWhen decision: {@code review_off} when it is never, {@code no_disagreement} when it is
+     * disagreement and the evaluation held no concern, block, failure or differing verdicts; empty otherwise.
+     */
+    private Optional<String> skipByReviewWhen(ThreadState state) {
+        var when = reviewPolicy.when();
+        boolean skip = when == ReviewConvening.When.NEVER
+                || (when == ReviewConvening.When.DISAGREEMENT && !evaluationDisagrees(state));
+        if (!skip) {
+            return Optional.empty();
+        }
+        var reason = when == ReviewConvening.When.NEVER ? REVIEW_OFF : NO_DISAGREEMENT;
+        log.info("Thread {} - review {} ({}), skipping review -> synthesis", state.threadId, reason, when);
+        return Optional.of(reason);
+    }
+
+    /**
+     * Whether the evaluation disagreed: any concern, block or failure, or at least two agents whose verdicts
+     * are of different kinds (agree, or a declared kind by its own name; a stand-aside is not a verdict, and a lone
+     * declared kind with no agree is one kind, not disagreement).
+     */
+    // Visible for testing
+    static boolean evaluationDisagrees(ThreadState state) {
+        if (!state.concernSignals.isEmpty() || !state.blockSignals.isEmpty() || !state.failureSignals.isEmpty()) {
+            return true;
+        }
+        var kinds = new HashSet<String>();
+        if (!state.agreeSignals.isEmpty()) {
+            kinds.add(MSG_AGREE);
+        }
+        state.declaredSignals.values().forEach(d -> kinds.add(d.substring(0, Math.max(0, d.indexOf(':')))));
+        return kinds.size() > 1;
     }
 
     /**
@@ -3257,8 +3412,8 @@ public class DiscussionOrchestrator {
             metadata.put("standAsideCount", state.standAsideSignals.size());
             metadata.put("concernCount", state.concernSignals.size());
             metadata.put("failureCount", state.failureSignals.size());
-            AcceleratorLabels.put(metadata, AcceleratorLabels.fromEndpoint(properties.model().endpoint()));
-            metadata.put(FIELD_MODEL_NAME, properties.model().model());
+            AcceleratorLabels.put(metadata, AcceleratorLabels.fromEndpoint(ModelBinding.staticEndpoint(properties)));
+            metadata.put(FIELD_MODEL_NAME, ModelBinding.modelName(properties.model().model()));
 
             // The inner circle scopes review_ready to the selected analysts (the
             // subscriber's isExcludedByInnerCircle gate); without one, every
@@ -4614,6 +4769,11 @@ public class DiscussionOrchestrator {
             var state = threads.get(threadId);
             if (state != null) {
                 tokenMetadata.put("receipt", receiptFor(state));
+                if (state.reviewSkipped != null) {
+                    tokenMetadata.put(FIELD_REVIEW_SKIPPED, state.reviewSkipped);
+                }
+                tokenMetadata.put(FIELD_EXTRA_ROUNDS, state.recheck.extraRounds());
+                tokenMetadata.put(FIELD_EXTRA_ROUNDS_CHANGED, state.recheck.extraRoundsChanged());
                 tokenMetadata.put("totalTokens", Map.of(
                         MSG_ADVISORY, Map.of(TOKENS_IN, state.advisoryInputTokens, TOKENS_OUT, state.advisoryOutputTokens),
                         "triage", Map.of(TOKENS_IN, state.triageInputTokens, TOKENS_OUT, state.triageOutputTokens),
@@ -5904,6 +6064,8 @@ public class DiscussionOrchestrator {
         volatile String synthesisInput = "";
         /** Why these analysts were convened for review (see ReviewConvening); null before review. */
         volatile String reviewBasis;
+        /** Why review.when skipped the review (review_off or no_disagreement); null otherwise. */
+        volatile String reviewSkipped;
 
         /** True when at least one agent agreed and none raised a concern, a block or a failure. */
         boolean settlesWithoutReview() {
@@ -5920,10 +6082,6 @@ public class DiscussionOrchestrator {
         // while any non-expired entry exists here.
         final ConcurrentHashMap<String, Long> pendingEvaluations = new ConcurrentHashMap<>();
 
-        /**
-         * Marks the thread stopped unless a stop or a close is already under way or the phase no
-         * longer allows one; true when this caller stopped it.
-         */
         /**
          * The one step that takes the thread out of ADVISORY: true, with the phase moved to {@code next}, only
          * when the thread is still ADVISORY and no stop or close is under way; false leaves it untouched.
@@ -5963,6 +6121,10 @@ public class DiscussionOrchestrator {
             return restored;
         }
 
+        /**
+         * Marks the thread stopped unless a stop or a close is already under way or the phase no
+         * longer allows one; true when this caller stopped it.
+         */
         synchronized boolean markStopped() {
             // A close already under way is the answer: a stop that comes after it changes nothing.
             if (!canStop(phase) || stopped || closeWait.get() != null) {
@@ -6196,8 +6358,8 @@ public class DiscussionOrchestrator {
     void putRanOn(Map<String, Object> metadata, ModelUse ranOn) {
         List<ModelUse> uses = ranOn == null ? List.of() : List.of(ranOn);
         AcceleratorLabels.put(metadata,
-                ModelAttribution.acceleratorLabel(uses, AcceleratorLabels.fromEndpoint(properties.model().endpoint())));
-        metadata.put(FIELD_MODEL_NAME, properties.model().model());
+                ModelAttribution.acceleratorLabel(uses, AcceleratorLabels.fromEndpoint(ModelBinding.staticEndpoint(properties))));
+        metadata.put(FIELD_MODEL_NAME, ModelBinding.modelName(properties.model().model()));
         metadata.putAll(ModelAttribution.of(uses));
     }
 

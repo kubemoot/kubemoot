@@ -25,7 +25,7 @@ shows a clean, focused list of what you can do to that resource, and shell
 completion scales as the surface grows.
 
 Cross-cutting actions are global verbs that parallel kubectl conventions:
-`kmctl create`, `kmctl apply -f`, `kmctl delete`, `kmctl status`, `kmctl version`.
+`kmctl crew init`, `kmctl apply -f`, `kmctl delete`, `kmctl status`, `kmctl version`.
 This is intentional: kubectl muscle memory applies exactly where it helps (applying
 and deleting manifests), while resource-specific actions such as `ask`, `run`, and
 `scenarios` live where they are discoverable.
@@ -114,15 +114,15 @@ kmctl info
 ### 2. Scaffold a crew
 
 ```bash
-kmctl create demo
+kmctl crew init demo --archetype kubernetes-reader
 ```
 
 `demo` is the crew's Kubernetes name: lowercase letters, digits, and hyphens, starting and
 ending with a letter or digit, at most 36 characters. To give the crew a name people read,
 add `--display-name "Demo Crew"`; it defaults to the Kubernetes name.
 
-On a TTY, `kmctl create` runs interactively: it asks for the display name and how many
-specialists the crew has. Answer the prompts and it writes a `demo/` directory:
+On a TTY, `kmctl crew init` runs interactively: it asks for the display name and, with
+`--archetype kubernetes-reader`, how many agents the crew has. Answer the prompts and it writes a `demo/` directory:
 
 ```
 demo/
@@ -147,7 +147,7 @@ allowed models with `qualityBias`, and triage favors the model calibration measu
 The scheduler matches those rules against the cluster's
 [model catalog](../../reference/models/#the-model-catalog), so the same crew installs on any
 cluster that has a model that can call tools. Scaffolding needs no cluster; when the current
-cluster's catalog has no such model, `kmctl create` warns. See the catalog with:
+cluster's catalog has no such model, `kmctl crew init` warns. See the catalog with:
 
 ```bash
 kmctl model list
@@ -156,7 +156,7 @@ kmctl model list
 To skip interaction in CI or scripts, supply the inputs as flags:
 
 ```bash
-kmctl create demo \
+kmctl crew init demo --archetype kubernetes-reader \
   --members 2 \
   --no-input
 ```
@@ -166,7 +166,7 @@ To scaffold the same crew as a Helm chart instead (`Chart.yaml`, `templates/`, a
 own), add `--chart`:
 
 ```bash
-kmctl create demo --chart --members 2 --no-input
+kmctl crew init demo --archetype kubernetes-reader --chart --members 2 --no-input
 ```
 
 A chart deploys with `helm upgrade --install demo demo --namespace demo`
@@ -195,7 +195,7 @@ for guidance on what to customise and how.
 
 ### 4. Apply to the cluster
 
-`kmctl create` prints the command that deploys what it scaffolded. For the loose-manifest
+`kmctl crew init` prints the command that deploys what it scaffolded. For the loose-manifest
 form:
 
 ```bash
@@ -342,7 +342,7 @@ kmctl --context staging info
 ### Non-interactive scaffolding for CI
 
 ```bash
-kmctl create my-crew \
+kmctl crew init my-crew --archetype kubernetes-reader \
   --members 3 \
   --no-input \
   --dir /workspace/crews
@@ -351,7 +351,7 @@ kmctl create my-crew \
 ### Scaffold as a Helm chart
 
 ```bash
-kmctl create my-crew --chart --display-name "My Crew" --members 2 --no-input
+kmctl crew init my-crew --archetype kubernetes-reader --chart --display-name "My Crew" --members 2 --no-input
 helm upgrade --install my-crew my-crew --namespace my-crew
 ```
 
@@ -471,7 +471,7 @@ Every command has a `--help` flag that mirrors this reference:
 ```bash
 kmctl --help
 kmctl crew --help
-kmctl create --help
+kmctl crew init --help
 kmctl conversation --help
 kmctl fitness --help
 ```

@@ -2,6 +2,21 @@
 # not run on pull requests; it runs in the Integration Test workflow after a deploy's reconciliation.
 DEFINE COMPONENT moot-runtime
 DESCRIPTION After a deploy reconciles, every Moot is healthy and its crews can reach their store
-PATHS operator/internal/controller/moot_store.go operator/api/v1alpha1/moot_types.go
-ASSERT [moot-healthy-after-deploy] after every deploy reconciles, every Moot reports Ready, Store and Bus True, its store Deployment is available, and its store Service has a ready endpoint, the address its crews' agents call
+# A crew works only while its Moot, the Moot's store and the bus are up. A deploy can reconcile and leave one down, and no code check sees that.
+# The cases read the source cluster of adl/sources.adl: the lists of Moots, Deployments and EndpointSlices, live in the integration test and from a recording
+# directory on a pull request.
+DEFINE CONTROLLER moot store controller AS operator/internal/controller/moot_store.go
+DEFINE TYPE Moot AS operator/api/v1alpha1/moot_types.go
+DEFINE RESOURCE store Deployment AS the Deployment moot-store in the namespace a Moot owns, which is its status namespace, or its own name when it reports none
+DEFINE RESOURCE store Service AS the EndpointSlices of the Service moot-store in that namespace
+ASSERT [moot-healthy-after-deploy] after every deploy reconciles, every Moot is healthy and its crews can reach their store
 RUNS IN integration-test
+NEVER [moot-healthy-after-deploy/condition-not-true] a Moot's Ready, NamespaceAvailable, Store or Bus condition is not True, and a condition the Moot does not
+    report is not True
+NEVER [moot-healthy-after-deploy/store-missing] the namespace a Moot owns holds no Deployment named moot-store
+NEVER [moot-healthy-after-deploy/store-not-available] the store Deployment has no Available condition that is True, or has no ready replica
+NEVER [moot-healthy-after-deploy/store-unreachable] the store Service has no ready endpoint, the address its crews' agents call
+NEVER [moot-healthy-after-deploy/no-moots] the cluster holds no Moot: an install has at least one, so an empty list means nothing was checked
+WHEN a list of the recording or of the cluster is missing, empty or not JSON THEN [moot-healthy-after-deploy/unreadable] the rule fails with this case,
+    because nothing was checked
+ASSERT [moot-healthy-after-deploy/endpoint-without-ready] an endpoint that has no ready field is ready, as Kubernetes reads it

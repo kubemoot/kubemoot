@@ -78,6 +78,9 @@ const (
 // ConfigMap key names used across controllers
 const (
 	keySystemTxt = "system.txt"
+	// keyModelBinding is the policy ConfigMap key holding the agent's model choice (see
+	// modelBindingData), which the runtime reads at call time.
+	keyModelBinding = "model-binding.json"
 )
 
 // Component names

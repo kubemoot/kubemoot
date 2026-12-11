@@ -100,7 +100,6 @@ func TestTheDoorDeploymentStampsLabelsOnlyForAMootThatExposesTheCaller(t *testin
 func TestAnAgentsEnvironmentCarriesTheExposureOfItsNamespacesMoot(t *testing.T) {
 	scheme := agentReconcileScheme(t)
 	agent := &kubemootv1alpha1.Agent{ObjectMeta: metav1.ObjectMeta{Name: "a", Namespace: "ns"}}
-	pick := &modelPick{ModelID: "m"}
 	for name, c := range map[string]struct {
 		crew *kubemootv1alpha1.Moot
 		want bool
@@ -114,7 +113,7 @@ func TestAnAgentsEnvironmentCarriesTheExposureOfItsNamespacesMoot(t *testing.T) 
 			b = b.WithObjects(c.crew)
 		}
 		r := &AgentReconciler{Client: b.Build(), Scheme: scheme, ConfigCache: NewConfigCache()}
-		env := r.buildEnvVars(context.Background(), agent, pick, pick, 8080)
+		env := r.buildEnvVars(context.Background(), agent, modelChoiceEnv{}, 8080)
 		v, ok := envValue(env, identity.EnvExposeCaller)
 		if ok != c.want || (ok && v != identity.EnvTrue) {
 			t.Errorf("%s: %s = %q, %v; want set=%v", name, identity.EnvExposeCaller, v, ok, c.want)

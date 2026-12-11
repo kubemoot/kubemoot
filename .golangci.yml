@@ -38,9 +38,11 @@ linters:
   exclusions:
     generated: lax
     rules:
-      # Table-driven tests repeat fixtures and run long by design.
+      # Table-driven tests repeat fixtures and run long by design; SonarQube's go:S1192
+      # (duplicated strings) does not count test files either.
       - linters:
           - dupl
+          - goconst
           - lll
         path: _test\.go$
       # kubebuilder markers on the API types cannot be wrapped.

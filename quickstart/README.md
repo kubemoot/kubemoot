@@ -11,12 +11,12 @@ The download script installs `kmctl` and runs `kmctl install`. Publish Release a
 directory's manifests to the GitHub Release as `installer-manifests.tar.gz`, with `checksums.txt` and
 its keyless signature, so `kmctl install` installs the manifests that belong to the chart it installs.
 `kmctl install --manifests quickstart` uses this checkout's copy instead (air-gapped installs and
-unreleased testing). The old shell installer (`quickstart.sh`, `target.sh`, `uninstall.sh`) is gone.
+unreleased testing).
 
 | File | What |
 |---|---|
 | `nats-values.yaml` | values of the upstream NATS chart: JetStream on, one replica, operator mode |
-| `operator-values.yaml` | the operator chart's values for the trial: placement service, dashboard with no route, a `ModelServer` for Ollama and one model, `qwen2.5:1.5b`, in the catalog |
+| `operator-values.yaml` | the operator chart's values for the trial: placement service, dashboard with no route, a `ModelServer` for Ollama and one model, `granite4.1:3b`, in the catalog |
 | `ollama.yaml` | the CPU Ollama Deployment, used when no model server runs on the machine |
 | `crew/` | the Moot `hello`, the six `PromptModule`s, the agents and the Crew: a coordinator and one Tooler, no `Model`s (agents are scheduled from the catalog) |
 | `fetch-chart.sh` | downloads a chart from a repository with retries (the chaos and identity test scripts use it) |
@@ -31,7 +31,11 @@ the model download, the `hello` crew, and one question through the crew's discus
 ## CI
 
 [quickstart.yaml](../.github/workflows/quickstart.yaml) checks the path on every release: on a fresh
-kind cluster it runs the download script, then `kmctl install --plain` with flags, then
+kind cluster it runs `kmctl install --plain` with flags and `--manifests quickstart` (this checkout's
+files, so the files and the chart are tested together), using a kmctl built from source by
+`test/quickstart/kmctl-ref.sh newest` (the newest kmctl release candidate while one is newer than the last
+final, otherwise the final), because Kubemoot publishes before kmctl. The download script is tested in the
+kmctl repository. Then
 `test/quickstart/ask-crew.sh`, which asks the crew a question, checks the answer (Paris) and has
 `check-placement.sh` prove the scheduler placed every model call (no server, or a reason that says
 "static", fails). A second install must refuse the cluster, and `kmctl uninstall` must leave no CRD, Helm
@@ -55,13 +59,25 @@ accelerators you may find Kubemoot schedules them better, and you can turn swapp
 one of them by removing `swappable: false`. See
 [Taking charge as an owner](../docs/concepts/models-and-scheduling.md#taking-charge-as-an-owner).
 
+## The files `kmctl install` downloads
+
+| File | What it is |
+|---|---|
+| `nats-values.yaml`, `operator-values.yaml`, `ollama.yaml` | the values and manifests of the install |
+| `models.yaml` | the models `kmctl install` suggests by accelerator memory; `tested` marks a model measured with Kubemoot's fitness suite on this release |
+| `crew/` | the starter crew |
+
+They ship with each release as `installer-manifests.tar.gz` beside a signed `checksums.txt`.
+
 ## Then
 
 ```bash
 kubectl get modelservers,models -n kubemoot
 kubectl get agents,crew -n hello
-kubectl edit promptmodule hello-facts-system -n hello   # change a rule, ask again
+kubectl edit promptmodule hello-guide-system -n hello   # change a rule, ask again
 ```
+
+The starter crew carries the annotation `kubemoot.ai/example-questions` on its Crew: a literal block with one question per line, the questions a new user can try first. `kmctl` reads it and picks one at random after the install; a crew without it suggests none.
 
 Ask another question with `kmctl conversation ask hello "..." -n hello`.
 
@@ -77,7 +93,7 @@ allocatable memory of that cluster's nodes instead of the machine's. The numbers
 | | Needs | What it is |
 |---|---|---|
 | Base, without a model | 3 GB (3072 MiB) | the kind node and its Kubernetes system pods, the operator, the placement service, the dashboard, NATS, CloudNativePG with the vector store and the starter crew. This is the number for an install whose model server runs on the machine (Ollama or vLLM, which `kmctl install` finds and registers) |
-| With the CPU model | 9 GB (3072 + 6144 MiB) | adds the Ollama Deployment, whose memory limit is 6 GiB (the default `qwen2.5:1.5b` used 2.2 GiB) |
+| With the CPU model | 10 GB (3072 + 7168 MiB) | adds the Ollama Deployment, whose memory limit is 7 GiB. Measured with `granite4.1:3b` and `nomic-embed-text` both loaded (`ollama ps`, six questions, `OLLAMA_KEEP_ALIVE=1h`): 3.8 GB of process memory plus 2.0 GB of the model files in the page cache, a working set of 5.9 GB; the 7 GiB limit is that plus about 20%. The estimate in [models.yaml](models.yaml) (5.3 GB at the 32768-token window) leaves out the embedding model and the file cache |
 
 How the base was measured (Linux under WSL2, Docker, kind, the quickstart and chart of a published release,
 the node image kind ships): a new kind cluster on a throwaway `KUBECONFIG`, then the shell installer that `kmctl install` replaced
@@ -101,15 +117,25 @@ raise it in Docker Desktop, Settings > Resources, to at least the number above),
 are amd64 only). A machine with exactly the minimum free will swap while the model loads; the
 minimum is for a working install, not a fast one.
 
+## What it downloads
+
+| Download | Size | Pinned by |
+|---|---|---|
+| the Ollama image (`ollama/ollama`, the standard multi-arch image; Ollama ships no CPU-only variant) | 3.47 GB compressed on amd64 | tag and digest in [ollama.yaml](ollama.yaml) |
+| the chat model `granite4.1:3b` (Apache-2.0) | 2.1 GB | the Ollama tag in [operator-values.yaml](operator-values.yaml) and [models.yaml](models.yaml) |
+| the embedding model `nomic-embed-text` | 0.27 GB | |
+
+The sizes are held in [models.yaml](models.yaml) (`downloads:` and the chat model's `sizeGB`), which `kmctl install` reads to print its estimate; a test keeps this table in step with it.
+
 ## Troubleshooting
 
-- **The answer says no agent contributed.** The 1.5B model sometimes stands aside. Ask again.
+- **The answer says no agent contributed.** The small model sometimes stands aside. Ask again.
 - **The NATS pod stays `Pending`.** NATS keeps its stream on a PersistentVolumeClaim, so
   the cluster needs a default StorageClass. `kind` provides one; `kmctl install` checks this on an
   existing context before it installs.
 - **"Kubemoot is already installed in context ..."** `kmctl install` does not install over an
   existing install. Remove it with `kmctl uninstall`, or pass `--rerun` if kmctl made it.
-- **Ollama restarts or is killed.** The node needs 9 GB free; on a smaller node the
+- **Ollama restarts or is killed.** The node needs 10 GB free; on a smaller node the
   kernel kills Ollama while it loads the model.
 
 ## What it does not cover

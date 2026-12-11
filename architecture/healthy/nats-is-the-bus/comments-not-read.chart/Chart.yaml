@@ -1,0 +1,5 @@
+apiVersion: v2
+name: example
+version: 0.0.0
+# redis and rabbitmq are not used here: NATS is the bus
+appVersion: "0.0.0"

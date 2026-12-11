@@ -14,6 +14,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * The Moot store's API, as this runtime calls it: JSON over POST under {@code /v1}, authenticated
@@ -37,8 +38,11 @@ public class MootStoreClient {
     private final ObjectMapper mapper;
     private final HttpClient http;
 
-    private volatile Capabilities cached;
-    private volatile Instant cachedAt = Instant.EPOCH;
+    private final AtomicReference<Cached> cached = new AtomicReference<>();
+
+    /** The store's answer and when it was read, swapped as one value so a reader never pairs one with the other's time. */
+    private record Cached(Capabilities value, Instant at) {
+    }
 
     /** What the store says about itself. */
     public record Capabilities(boolean semanticRecall, int vectorDim, boolean people) {
@@ -93,23 +97,31 @@ public class MootStoreClient {
 
     /** The store's capabilities, reused for a minute. */
     public Capabilities capabilities() throws IOException, InterruptedException {
-        Capabilities c = cached;
-        if (c != null && Instant.now().isBefore(cachedAt.plus(CAPABILITIES_TTL))) {
-            return c;
+        Cached seen = cached.get();
+        if (seen != null && Instant.now().isBefore(seen.at().plus(CAPABILITIES_TTL))) {
+            return seen.value();
         }
         JsonNode n = send(request("/v1/capabilities").GET().build());
-        c = new Capabilities(n.path("semanticRecall").asBoolean(false), n.path("vectorDim").asInt(0),
+        Capabilities c = new Capabilities(n.path("semanticRecall").asBoolean(false), n.path("vectorDim").asInt(0),
                 n.path("people").asBoolean(false));
-        cached = c;
-        cachedAt = Instant.now();
+        cached.set(new Cached(c, Instant.now()));
         return c;
     }
 
     private HttpRequest.Builder request(String path) throws IOException {
         String token = Files.readString(tokenFile, StandardCharsets.UTF_8).strip();
         // The path is appended, never resolved: resolving an absolute path would drop any prefix of the base URL.
-        URI uri = URI.create(base.toString().replaceAll("/+$", "") + path);
+        URI uri = URI.create(withoutTrailingSlashes(base.toString()) + path);
         return HttpRequest.newBuilder(uri).timeout(timeout).header("Authorization", "Bearer " + token);
+    }
+
+    /** The text without the slashes that end it, scanned once (a regular expression for it backtracks on a long run). */
+    static String withoutTrailingSlashes(String s) {
+        int end = s.length();
+        while (end > 0 && s.charAt(end - 1) == '/') {
+            end--;
+        }
+        return s.substring(0, end);
     }
 
     private JsonNode send(HttpRequest request) throws IOException, InterruptedException {

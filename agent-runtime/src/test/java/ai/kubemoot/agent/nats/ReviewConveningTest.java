@@ -428,4 +428,18 @@ class ReviewConveningTest {
         assertEquals(ReviewConvening.BASIS_FALLBACK_ALL, agree.basis());
         assertEquals(ReviewConvening.BASIS_FALLBACK_ALL, dissent.basis());
     }
+
+    @Test
+    void when_absentIsAlways_validValuesParse_invalidFallsBackToAlways() {
+        assertEquals(ReviewConvening.When.ALWAYS, ReviewConvening.when(Optional.empty()));
+        assertEquals(ReviewConvening.When.ALWAYS, ReviewConvening.when(Optional.of(" ")));
+        assertEquals(ReviewConvening.When.ALWAYS, ReviewConvening.when(Optional.of("always")));
+        assertEquals(ReviewConvening.When.DISAGREEMENT, ReviewConvening.when(Optional.of(" Disagreement ")));
+        assertEquals(ReviewConvening.When.NEVER, ReviewConvening.when(Optional.of("never")));
+        assertEquals(ReviewConvening.When.ALWAYS, ReviewConvening.when(Optional.of("bogus")));
+        assertEquals(ReviewConvening.Policy.LEGACY, ReviewConvening.policy(Optional.empty(), Optional.empty(),
+                Optional.empty(), Optional.empty(), Optional.of("bogus")));
+        assertEquals(ReviewConvening.When.NEVER, ReviewConvening.policy(Optional.empty(), Optional.empty(),
+                Optional.empty(), Optional.empty(), Optional.of("never")).when());
+    }
 }

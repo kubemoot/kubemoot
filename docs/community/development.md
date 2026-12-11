@@ -230,6 +230,35 @@ list is not requested, since the check sends no credentials.
 
 See `k8s/tests/README.md` for what each test covers.
 
+### Try a change in a local kind cluster
+
+Pushing to main takes 7 to 8 minutes to reach a cluster. To try a change to a Go component
+in one to two minutes, install Kubemoot in a local kind cluster and load your build into it:
+
+```bash
+kind create cluster --name kubemoot
+kmctl install                          # the released operator, as a user gets it
+go install github.com/google/ko@v0.19.1   # once; the version the script pins
+scripts/dev-load.sh operator           # build with ko, load into kind, roll the deployment
+```
+
+`scripts/dev-load.sh COMPONENT [--kind-name NAME] [--namespace NS] [--timeout 3m]` builds the
+component with [ko](https://ko.build) (no Dockerfile), tags it with the short git sha plus
+`-dev`, loads it into the kind nodes, points the deployment at it and waits for the rollout. On
+a failed rollout it prints the pod's last events and log tail. It covers `operator` and
+`crew-liaison`, the Go components the operator chart deploys as fixed Deployments. It refuses
+Java and native components such as `agent-runtime` (use the CI path), components the operator
+creates itself (it would undo the change), and any cluster that is not a local kind cluster.
+
+It reads the cluster from `kind get kubeconfig` into a private temporary file, so your own
+kubeconfig is not touched; from WSL it also reaches a cluster created in PowerShell, because
+Docker Desktop is shared. The `kubectl set image` is deliberately imperative: this is for
+disposable local clusters, never the homelab or any GitOps-managed cluster.
+
+Use it to iterate on a component's behavior in a real cluster. Push a branch and merge when the
+change is ready: CI is the gate, and only a merge builds the release candidate, the images
+for every component, and the chart.
+
 ## Test tiers
 
 Every test is short, medium or long, so a pull request stays fast and nothing is dropped.
@@ -321,7 +350,7 @@ make hooks      # install the pre-commit gate (gofmt and lint)
 **crews.** Each subdirectory is an independently versioned Helm chart. To add a crew,
 create `<your-crew>/` with `Chart.yaml`, `values.yaml`, `templates/`, and a `fitness/`
 directory of scenarios, then add a release workflow modeled on an existing one under
-`.github/workflows/`. A merge to main builds a release candidate and pushes it to the maintainers' registry; the operator chart waits for any pinned component image that is older than the code it is packaged from, re-reads the component's tags before calling that a stuck hold, and starts the component's release itself when it built nothing for those commits; the Publish Release workflow runs the quickstart on that candidate, then publishes the final chart to GHCR, creates the GitHub Release, and asks the crews, kmctl and CrewForge to build candidates against the new release (a dry run lists what it would ask and asks nothing). Its run summary lists the release status of the six public repositories, and warns about any that hold unpublished breaking changes until their own Publish Release runs. A daily workflow runs the same check and opens one issue when a public repository has held an unpublished breaking change for more than a day; it closes the issue when none does.
+`.github/workflows/`. A merge to main builds a release candidate and pushes it to the maintainers' registry; the operator chart waits for any pinned component image that is older than the code it is packaged from, re-reads the component's tags before calling that a stuck hold, and starts the component's release itself when it built nothing for those commits; the Publish Release workflow runs the quickstart on that candidate, then publishes the final chart to GHCR, creates the GitHub Release, and asks the crews, kmctl and CrewForge to build candidates against the new release (a dry run lists what it would ask and asks nothing). Its run summary lists the release status of the six public repositories, and warns about any that hold unpublished breaking changes until their own Publish Release runs. A daily workflow runs the same check and opens one issue when a public repository has held an unpublished breaking change for more than a day; it closes the issue when none does. Publish Release also publishes a chosen candidate for testing: with the `candidate` input it copies the candidate's images by digest to GHCR under the candidate's own version `X.Y.Z-rc.N`, pushes the chart packaged at that version, signs and attests them as for a final, and writes a GitHub prerelease on the candidate's `operator-chart-vX.Y.Z-rc.N` tag with the installer manifests (including `quickstart/models.yaml`, the models kmctl suggests) and their signed checksums, so `kmctl install --version X.Y.Z-rc.N` works on any machine. It creates no final tag and asks the crews, kmctl and CrewForge for nothing. It is refused when the final `X.Y.Z` exists or the candidate is already published; the final release of that version still copies the same digests under its final tags. A different image digest under an already-copied candidate tag stops the run midway, which is safe: publish the next candidate.
 
 **How CI saves time.** Pull requests run on GitHub-hosted runners and merges to main on the cluster runners. The Short CI runs only lint and the short tests (see Test tiers). Four more rules keep it short:
 

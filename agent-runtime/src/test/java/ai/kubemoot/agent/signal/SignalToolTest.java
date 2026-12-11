@@ -55,6 +55,27 @@ class SignalToolTest {
     }
 
     @Test
+    void aConcernNamesTheClaimItDoubtsAndWhatContradictsItInStructuredFields() {
+        var props = tool.spec().parameters().properties();
+        assertTrue(props.containsKey("doubted") && props.containsKey("contradiction"));
+        assertTrue(props.get("doubted").description().contains("doubt"));
+        var named = tool.accept("""
+                {"kind":"concern","statement":"the node count is wrong","doubted":"the cluster has 100 nodes",
+                 "contradiction":"k8s-nodes/001-resources_list lists 7 nodes"}""").call();
+        assertEquals("the cluster has 100 nodes", named.doubted());
+        assertEquals("k8s-nodes/001-resources_list lists 7 nodes", named.contradiction());
+        var bare = tool.accept("{\"kind\":\"concern\",\"statement\":\"the node count looks wrong\"}").call();
+        assertTrue(bare.doubted().isEmpty() && bare.contradiction().isEmpty(), "nothing named");
+        var onlyDoubted = tool.accept("{\"kind\":\"concern\",\"statement\":\"x\",\"doubted\":\"100 nodes\"}").call();
+        assertTrue(onlyDoubted.contradiction().isEmpty(), "a doubt with nothing contradicting it");
+        var evidenceOnly = tool.accept("{\"kind\":\"concern\",\"statement\":\"x\",\"evidence\":\"k1\"}").call();
+        assertTrue(evidenceOnly.doubted().isEmpty() && evidenceOnly.contradiction().isEmpty(),
+                "plain evidence is not a contradiction");
+        var malformed = tool.accept("{\"kind\":\"concern\",\"statement\":\"x\",\"doubted\":{\"a\":1}}").call();
+        assertTrue(malformed.doubted().isEmpty() || malformed.doubted().startsWith("{"), "a non-text doubt is not text");
+    }
+
+    @Test
     void aQuestionNamesTheAgentItIsSaidTo() {
         var outcome = tool.accept("""
                 {"kind":"question","to":"k8s-nodes","statement":"can you recheck the node count?",

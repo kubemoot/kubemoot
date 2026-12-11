@@ -31,6 +31,8 @@ class ReengagementThreadTest extends CoordinatorThreadTestBase {
     private static final String WORKLOADS = "k8s-workloads";
     private static final String ANALYST = "k8s-analyst";
     private static final String PVE_REVIEWER = "pve-reviewer";
+    private static final String CLAIM = "the 5090 is idle";
+    private static final String EVIDENCE = "k8s-metrics/001-query shows 91 percent";
     private static final String CONCERN = "needs Proxmox host access to verify PCIe passthrough";
     private static final String ANSWER = "the passthrough shows the 5090 bound to the VM; no host API tool, so no utilization";
 
@@ -91,6 +93,7 @@ class ReengagementThreadTest extends CoordinatorThreadTestBase {
 
     private void concern(String agent, String content, String domainsJson) throws Exception {
         send(THREAD, agent, "concern", content, "{\"signal\":\"concern\",\"signalKind\":\"concern\","
+                + "\"signalDoubted\":\"" + CLAIM + "\",\"signalContradiction\":\"" + EVIDENCE + "\","
                 + "\"signalDomains\":" + domainsJson + "}");
     }
 
@@ -254,6 +257,7 @@ class ReengagementThreadTest extends CoordinatorThreadTestBase {
 
         send(THREAD, METRICS, "question", CONCERN, "{\"signal\":\"question\",\"signalKind\":\"concern\","
                 + "\"signalTo\":\"" + PROXMOX + "\",\"signalStatement\":\"" + CONCERN + "\","
+                + "\"signalDoubted\":\"" + CLAIM + "\",\"signalContradiction\":\"" + EVIDENCE + "\","
                 + "\"signalDomains\":[\"Proxmox\",\"workloads\"]}");
 
         var asked = publishedOfType("question_asked");
@@ -351,6 +355,64 @@ class ReengagementThreadTest extends CoordinatorThreadTestBase {
         assertEquals(1, rebuilt.concernSignals.size(), "no concern is made of it after a restart either");
         assertFalse(CoordinatorStateReducer.reduce(forThread(THREAD)).pending.containsKey(METRICS));
         agreesNow(THREAD, "the failed re-engagement in the log");
+    }
+
+    @Test
+    void aFailedReconvenedAgentIsAnExtraRoundThatChangedNothing() throws Exception {
+        toEvaluation();
+        concern(METRICS, CONCERN, domains("Proxmox"));
+        var id = reengagements().get(0).id();
+
+        send(THREAD, PROXMOX, "failure", "model server down", "{\"answers\":\"" + id + "\"}");
+
+        assertEquals(1, state().recheck.extraRounds());
+        assertEquals(0, state().recheck.extraRoundsChanged(), "a failure is a failure, not a changed answer");
+        assertTrue(state().failureSignals.containsKey(PROXMOX), "failure stays a first-class signal");
+        var rebuilt = ThreadRebuilder.build(CoordinatorStateReducer.reduce(forThread(THREAD)));
+        assertEquals(1, rebuilt.recheck.extraRounds(), "the count survives a restart");
+        assertEquals(0, rebuilt.recheck.extraRoundsChanged());
+    }
+
+    @Test
+    void anOwnerThatAgreesIsAnExtraRoundThatChangedNothingAndOneThatObjectsChangedTheAnswer() throws Exception {
+        toEvaluation("\"k8s-metrics\",\"proxmox-pve\",\"k8s-workloads\"");
+        send(THREAD, PROXMOX, "stand_aside", "", null);
+        concern(METRICS, CONCERN, domains("Proxmox"));
+        send(THREAD, PROXMOX, "agree", ANSWER, "{\"answers\":\"" + reengagements().get(0).id() + "\"}");
+        assertEquals(1, state().recheck.extraRounds());
+        assertEquals(0, state().recheck.extraRoundsChanged(), "agreeing leaves the finding as it was");
+
+        var rebuiltAfterAgree = ThreadRebuilder.build(CoordinatorStateReducer.reduce(forThread(THREAD)));
+        assertEquals(1, rebuiltAfterAgree.recheck.extraRounds());
+    }
+
+    @Test
+    void anOwnerThatRaisesAConcernChangedTheAnswerAndTheCountsReachTheCloseAndTheLog() throws Exception {
+        toEvaluation();
+        concern(METRICS, CONCERN, domains("Proxmox"));
+        send(THREAD, PROXMOX, "concern", "the passthrough is not bound",
+                "{\"signal\":\"concern\",\"answers\":\"" + reengagements().get(0).id() + "\"}");
+
+        assertEquals(1, state().recheck.extraRounds());
+        assertEquals(1, state().recheck.extraRoundsChanged());
+        var rebuilt = ThreadRebuilder.build(CoordinatorStateReducer.reduce(forThread(THREAD)));
+        assertEquals(1, rebuilt.recheck.extraRoundsChanged(), "the changed round is in the log");
+
+        orchestrator.publishThreadClose(THREAD, "general");
+        var close = publishedOfType("thread_close").get(0).body().path("metadata");
+        assertEquals(1, close.path("extraRounds").asInt(-1));
+        assertEquals(1, close.path("extraRoundsChanged").asInt(-1));
+    }
+
+    @Test
+    void aConcernWithoutAClaimReconvenesNobodyAndCountsNoRound() throws Exception {
+        toEvaluation();
+        send(THREAD, METRICS, "concern", CONCERN, "{\"signal\":\"concern\",\"signalKind\":\"concern\","
+                + "\"signalDomains\":" + domains("Proxmox") + "}");
+
+        assertTrue(reengagements().isEmpty());
+        assertEquals(0, state().recheck.extraRounds());
+        assertTrue(state().concernSignals.containsKey(METRICS), "the note reaches the synthesis");
     }
 
     @Test

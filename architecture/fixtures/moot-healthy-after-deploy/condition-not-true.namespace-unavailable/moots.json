@@ -1,0 +1,216 @@
+{
+  "apiVersion": "v1",
+  "kind": "List",
+  "items": [
+    {
+      "metadata": {
+        "name": "crew-pilot"
+      },
+      "spec": {
+        "store": {
+          "backend": "nats"
+        }
+      },
+      "status": {
+        "conditions": [
+          {
+            "type": "Store",
+            "status": "True",
+            "reason": "Ready",
+            "message": "The store serves the Moot's crews."
+          },
+          {
+            "type": "Bus",
+            "status": "True",
+            "reason": "Isolated",
+            "message": "the namespace has its own NATS account; 1 crew reserves 900 MiB of 3 GiB"
+          },
+          {
+            "type": "GatewayTLSReady",
+            "status": "True",
+            "reason": "CertificateIssued",
+            "message": "The gateway's certificate is valid until 2027-12-02T05:59:02Z"
+          },
+          {
+            "type": "Ready",
+            "status": "True",
+            "reason": "Ready",
+            "message": "The door serves the namespace's crews."
+          },
+          {
+            "type": "Authentication",
+            "status": "True",
+            "reason": "Required",
+            "message": "Callers must present a verified identity: a Kubernetes token (each caller needs get on the Crew it asks). Conversations belong to their caller."
+          },
+          {
+            "type": "NamespaceAvailable",
+            "status": "True",
+            "reason": "Adopted",
+            "message": "The Moot owns namespace crew-pilot."
+          }
+        ],
+        "namespace": "crew-pilot"
+      }
+    },
+    {
+      "metadata": {
+        "name": "crew-kubemoot-fitness"
+      },
+      "spec": {
+        "store": {
+          "backend": "nats"
+        }
+      },
+      "status": {
+        "conditions": [
+          {
+            "type": "Store",
+            "status": "True",
+            "reason": "Ready",
+            "message": "The store serves the Moot's crews."
+          },
+          {
+            "type": "Bus",
+            "status": "True",
+            "reason": "Isolated",
+            "message": "the namespace has its own NATS account; 1 crew reserves 900 MiB of 3 GiB"
+          },
+          {
+            "type": "GatewayTLSReady",
+            "status": "True",
+            "reason": "CertificateIssued",
+            "message": "The gateway's certificate is valid until 2027-12-02T05:59:00Z"
+          },
+          {
+            "type": "Ready",
+            "status": "True",
+            "reason": "Ready",
+            "message": "The door serves the namespace's crews."
+          },
+          {
+            "type": "Authentication",
+            "status": "True",
+            "reason": "Required",
+            "message": "Callers must present a verified identity: a Kubernetes token (each caller needs get on the Crew it asks). Conversations belong to their caller."
+          },
+          {
+            "type": "NamespaceAvailable",
+            "status": "False",
+            "reason": "Adopted",
+            "message": "The Moot owns namespace crew-kubemoot-fitness."
+          }
+        ],
+        "namespace": "crew-kubemoot-fitness"
+      }
+    },
+    {
+      "metadata": {
+        "name": "crew-oguide"
+      },
+      "spec": {
+        "store": {
+          "backend": "nats"
+        }
+      },
+      "status": {
+        "conditions": [
+          {
+            "type": "Store",
+            "status": "True",
+            "reason": "Ready",
+            "message": "The store serves the Moot's crews."
+          },
+          {
+            "type": "Bus",
+            "status": "True",
+            "reason": "Isolated",
+            "message": "the namespace has its own NATS account; 1 crew reserves 900 MiB of 3 GiB"
+          },
+          {
+            "type": "GatewayTLSReady",
+            "status": "True",
+            "reason": "CertificateIssued",
+            "message": "The gateway's certificate is valid until 2027-12-02T05:59:30Z"
+          },
+          {
+            "type": "Ready",
+            "status": "True",
+            "reason": "Ready",
+            "message": "The door serves the namespace's crews."
+          },
+          {
+            "type": "Authentication",
+            "status": "True",
+            "reason": "Required",
+            "message": "Callers must present a verified identity: a person's own token from oreilly; a Kubernetes token (each caller needs get on the Crew it asks). Conversations belong to their caller."
+          },
+          {
+            "type": "CallerCredentials",
+            "status": "True",
+            "reason": "Ready",
+            "message": "The door keeps the asking person's token for the turn and the tool gateway may lease it for each call."
+          },
+          {
+            "type": "NamespaceAvailable",
+            "status": "True",
+            "reason": "Adopted",
+            "message": "The Moot owns namespace crew-oguide."
+          }
+        ],
+        "namespace": "crew-oguide"
+      }
+    },
+    {
+      "metadata": {
+        "name": "kubemoot-scheduling"
+      },
+      "spec": {
+        "store": {
+          "backend": "nats"
+        }
+      },
+      "status": {
+        "conditions": [
+          {
+            "type": "Ready",
+            "status": "True",
+            "reason": "Ready",
+            "message": "The door serves the namespace's crews."
+          },
+          {
+            "type": "Authentication",
+            "status": "True",
+            "reason": "Required",
+            "message": "Callers must present a verified identity: a Kubernetes token (each caller needs get on the Crew it asks). Conversations belong to their caller."
+          },
+          {
+            "type": "Store",
+            "status": "True",
+            "reason": "Ready",
+            "message": "The store serves the Moot's crews."
+          },
+          {
+            "type": "Bus",
+            "status": "True",
+            "reason": "Isolated",
+            "message": "the namespace has its own NATS account; 1 crew reserves 900 MiB of 3 GiB"
+          },
+          {
+            "type": "GatewayTLSReady",
+            "status": "True",
+            "reason": "CertificateIssued",
+            "message": "The gateway's certificate is valid until 2027-12-02T04:58:47Z"
+          },
+          {
+            "type": "NamespaceAvailable",
+            "status": "True",
+            "reason": "Adopted",
+            "message": "The Moot owns namespace kubemoot-scheduling."
+          }
+        ],
+        "namespace": "kubemoot-scheduling"
+      }
+    }
+  ]
+}

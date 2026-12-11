@@ -217,7 +217,7 @@ func TestAnUndeclaredAgentGetsTodaysEnvAndNoCondition(t *testing.T) {
 	ctx := context.Background()
 	r := wsFixture(t, "", "")
 	agent := wsAgent("", wsLegacyHead, wsDomainTool)
-	env := r.buildEnvVars(ctx, agent, &modelPick{}, &modelPick{}, 8080)
+	env := r.buildEnvVars(ctx, agent, modelChoiceEnv{}, 8080)
 	if v, _ := envValue(env, "KUBEMOOT_ENABLED_TOOLS"); v != wsLegacyHead+","+wsDomainTool {
 		t.Errorf("KUBEMOOT_ENABLED_TOOLS = %q", v)
 	}
@@ -242,7 +242,7 @@ func TestEachAccessSetsTheToolListsAndNoRuntimeAccessVariable(t *testing.T) {
 		kubemootv1alpha1.WorkspaceAccessWrite, kubemootv1alpha1.WorkspaceAccessReadWrite,
 	} {
 		r := wsFixture(t, "", "")
-		env := r.buildEnvVars(ctx, wsAgent(a, wsDomainTool), &modelPick{}, &modelPick{}, 8080)
+		env := r.buildEnvVars(ctx, wsAgent(a, wsDomainTool), modelChoiceEnv{}, 8080)
 		if _, ok := envValue(env, "KUBEMOOT_WORKSPACE_ACCESS"); ok {
 			t.Errorf("%s: the runtime keeps every call whatever the access, so it is given no access variable", a)
 		}
@@ -312,7 +312,7 @@ func TestACrewDefaultReachesTheAgentToolList(t *testing.T) {
 	ctx := context.Background()
 	r := wsFixture(t, kubemootv1alpha1.WorkspaceAccessNone, "")
 	agent := wsAgent("", wsDomainTool)
-	env := r.buildEnvVars(ctx, agent, &modelPick{}, &modelPick{}, 8080)
+	env := r.buildEnvVars(ctx, agent, modelChoiceEnv{}, 8080)
 	if enabled, _ := envValue(env, "KUBEMOOT_ENABLED_TOOLS"); strings.Contains(enabled, wsHeadTool) {
 		t.Errorf("crew default none left the read tool in %q", enabled)
 	}
@@ -332,7 +332,7 @@ func TestTheReconcileResolvesTheWorkspaceOnce(t *testing.T) {
 	if err := r.Update(ctx, crew); err != nil {
 		t.Fatal(err)
 	}
-	env := r.buildEnvVars(ctx, agent, &modelPick{}, &modelPick{}, 8080)
+	env := r.buildEnvVars(ctx, agent, modelChoiceEnv{}, 8080)
 	if enabled, _ := envValue(env, "KUBEMOOT_ENABLED_TOOLS"); strings.Contains(enabled, wsHeadTool) {
 		t.Errorf("enabled tools %q: a Crew edit mid-reconcile reached the tool list", enabled)
 	}

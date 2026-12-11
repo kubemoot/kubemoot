@@ -144,7 +144,7 @@ func TestCandidateEnvVars_RenderJSONPerPhase(t *testing.T) {
 }
 
 // pickModel publishes the phase's candidates with the bound model first, and
-// buildEnvVars hands them to the runtime while keeping KUBEMOOT_MODEL_MODEL.
+// the model binding hands them to the runtime while keeping KUBEMOOT_MODEL_MODEL.
 func TestPickModel_PublishesRankedCandidates(t *testing.T) {
 	scheme := agentReconcileScheme(t)
 	high := candModel("big", candModel32, true, map[string]string{latencyClassLabel: candHigh})
@@ -180,15 +180,18 @@ func TestPickModel_PublishesRankedCandidates(t *testing.T) {
 		t.Fatalf("pick=%s candidates=%+v, want qwen3:32b and %+v", pick.ModelID, pick.Candidates, want)
 	}
 
-	env := r.buildEnvVars(context.Background(), agent, pick, pick, 8080)
-	if v, ok := envValue(env, "KUBEMOOT_MODEL_MODEL"); !ok || v != candModel32 {
-		t.Errorf("KUBEMOOT_MODEL_MODEL = %q, want the preferred model", v)
+	bound := modelBindingValues(pick, pick)
+	if bound["KUBEMOOT_MODEL_MODEL"] != candModel32 {
+		t.Errorf("KUBEMOOT_MODEL_MODEL = %q, want the preferred model", bound["KUBEMOOT_MODEL_MODEL"])
 	}
-	if v, ok := envValue(env, envModelCandidatesMulling); !ok || v != `[{"model":"qwen3:32b","score":90,"size":"large"},{"model":"qwen3:14b","score":20,"size":"medium"}]` {
+	if v := bound[envModelCandidatesMulling]; v != `[{"model":"qwen3:32b","score":90,"size":"large"},{"model":"qwen3:14b","score":20,"size":"medium"}]` {
 		t.Errorf("%s = %q", envModelCandidatesMulling, v)
 	}
-	if _, ok := envValue(env, envModelCandidatesTriage); !ok {
+	if _, ok := bound[envModelCandidatesTriage]; !ok {
 		t.Errorf("%s missing", envModelCandidatesTriage)
+	}
+	if _, ok := envValue(r.buildEnvVars(context.Background(), agent, modelChoiceEnv{}, 8080), envModelCandidatesMulling); ok {
+		t.Errorf("%s must not be in the pod env: the pod reads it from the binding", envModelCandidatesMulling)
 	}
 }
 

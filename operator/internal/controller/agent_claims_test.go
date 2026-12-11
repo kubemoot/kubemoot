@@ -58,14 +58,13 @@ func TestClaimsSourcedEnvIsSetOnlyWhenTheCrewTurnsItOn(t *testing.T) {
 func TestAnAgentsEnvironmentIsUnchangedWhileClaimsAreOff(t *testing.T) {
 	scheme := agentReconcileScheme(t)
 	agent := &kubemootv1alpha1.Agent{ObjectMeta: metav1.ObjectMeta{Name: "a", Namespace: "ns"}}
-	pick := &modelPick{ModelID: "m"}
 	envOf := func(crew *kubemootv1alpha1.Crew) []string {
 		b := fake.NewClientBuilder().WithScheme(scheme)
 		if crew != nil {
 			b = b.WithObjects(crew)
 		}
 		r := &AgentReconciler{Client: b.Build(), Scheme: scheme, ConfigCache: NewConfigCache()}
-		vars := r.buildEnvVars(context.Background(), agent, pick, pick, 8080)
+		vars := r.buildEnvVars(context.Background(), agent, modelChoiceEnv{}, 8080)
 		out := make([]string, 0, len(vars))
 		for _, e := range vars {
 			out = append(out, e.Name+"="+e.Value)

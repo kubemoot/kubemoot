@@ -346,6 +346,9 @@ final class CoordinatorStateReducer {
         String signal = text(d, SIGNAL);
         String answer = text(d, ANSWER);
         s.recheck.answer(text(d, QUESTION_ID), text(d, TARGET), signal, answer == null ? "" : answer);
+        if (d.path(CHANGED).asBoolean(false)) {
+            s.recheck.markChanged(text(d, QUESTION_ID));
+        }
         if (d.path(REENGAGED).asBoolean(false)) {
             // The owner's signal was applied as an event of its own; nobody else waits on its answer.
             return;

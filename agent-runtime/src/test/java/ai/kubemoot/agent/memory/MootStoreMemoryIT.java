@@ -239,7 +239,9 @@ class MootStoreMemoryIT {
         Principal shortLived = person(BOB, "Bob Example", "1s");
         assertEquals(1, alpha.persistDirectives("REMEMBER_PERSON: style | note | written while it lived", "agent", "t",
                 shortLived));
-        Thread.sleep(7_000); // past the assertion's expiry and the verifier's clock skew
+        // Until the store stops opening the person scope: past the assertion's expiry and the verifier's clock skew.
+        org.awaitility.Awaitility.await().atMost(Duration.ofSeconds(20)).pollInterval(Duration.ofMillis(250))
+                .until(() -> !alpha.recallForContext("note", shortLived).contains("## Facts About The Person Asking"));
         assertEquals(0, alpha.persistDirectives("REMEMBER_PERSON: style | note | written after it ended", "agent", "t",
                 shortLived), "an expired assertion opens no person scope");
         assertFalse(alpha.recallForContext("note", shortLived).contains("## Facts About The Person Asking"),

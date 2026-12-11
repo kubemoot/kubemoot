@@ -261,6 +261,181 @@ class RequestQueueConsumerTest {
         verify(msg, never()).nak();
     }
 
+    // A discussion that runs for many ack waits and keeps moving is acknowledged as in progress
+    // throughout, so the queue never offers it again while its coordinator lives; the request is
+    // acked once, at the end. The discussion ends when the test has seen enough acknowledgements.
+    @Test
+    void processMessageKeepsALongDiscussionInProgressUntilItFinishes() throws Exception {
+        var seen = new java.util.concurrent.CountDownLatch(AckKeeper.PER_ACK_WAIT * 2);
+        var orch = mock(DiscussionOrchestrator.class);
+        when(orch.lastProgressMillis()).thenAnswer(inv -> System.currentTimeMillis());
+        when(orch.orchestrate(anyString(), anyString(), anyString(), any(), any(), anyLong())).thenAnswer(inv -> {
+            assertTrue(seen.await(10, java.util.concurrent.TimeUnit.SECONDS), "acknowledged through two ack waits");
+            return new DiscussionOrchestrator.OrchestrateResult("t1", "answer");
+        });
+        var consumer = coordinatorConsumer(orch);
+        consumer.ackWait = Duration.ofMillis(30);
+        Message msg = validRequestMessage();
+        doAnswer(inv -> {
+            seen.countDown();
+            return null;
+        }).when(msg).inProgress();
+
+        consumer.processMessage(msg);
+
+        verify(msg, atLeast(AckKeeper.PER_ACK_WAIT * 2)).inProgress();
+        verify(msg, times(1)).ackSync(any(Duration.class));
+        verify(msg, never()).nak();
+        verify(msg, never()).term();
+    }
+
+    // A coordinator that is alive but whose discussion moves no more is wedged: its request goes
+    // back to the queue, and it is not acknowledged when the stuck discussion finally returns.
+    @Test
+    void processMessageReturnsAWedgedDiscussionsRequestAndDoesNotAckIt() throws Exception {
+        var returned = new java.util.concurrent.CountDownLatch(1);
+        var orch = mock(DiscussionOrchestrator.class);
+        when(orch.lastProgressMillis()).thenReturn(0L); // never moves
+        when(orch.orchestrate(anyString(), anyString(), anyString(), any(), any(), anyLong())).thenAnswer(inv -> {
+            assertTrue(returned.await(10, java.util.concurrent.TimeUnit.SECONDS), "the queue got the request back");
+            return new DiscussionOrchestrator.OrchestrateResult("t1", "late answer");
+        });
+        var consumer = coordinatorConsumer(orch);
+        consumer.ackWait = Duration.ofMillis(20);
+        Message msg = validRequestMessage();
+        doAnswer(inv -> {
+            returned.countDown();
+            return null;
+        }).when(msg).nak();
+
+        consumer.processMessage(msg);
+
+        verify(msg, times(1)).nak();
+        verify(msg, never()).ackSync(any(Duration.class));
+        verify(msg, never()).ack();
+        verify(msg, never()).term();
+    }
+
+    // The discussion is cut short (it throws) after the keeper returned the request: the request is
+    // another coordinator's, so it is neither returned again nor dead-lettered.
+    @Test
+    void processMessageDoesNotNakOrTermAWedgedRequestWhoseDiscussionThrows() throws Exception {
+        var orch = mock(DiscussionOrchestrator.class);
+        when(orch.lastProgressMillis()).thenReturn(0L);
+        when(orch.orchestrate(anyString(), anyString(), anyString(), any(), any(), anyLong())).thenAnswer(inv -> {
+            try {
+                new java.util.concurrent.CountDownLatch(1).await(10, java.util.concurrent.TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                throw new IllegalStateException("the discussion was cut short", e);
+            }
+            return null;
+        });
+        var consumer = coordinatorConsumer(orch);
+        consumer.ackWait = Duration.ofMillis(20);
+        Message msg = validRequestMessage();
+
+        consumer.processMessage(msg);
+
+        verify(msg, times(1)).nak();
+        verify(msg, never()).term();
+        verify(msg, never()).ackSync(any(Duration.class));
+        verify(msg, never()).ack();
+        assertFalse(Thread.currentThread().isInterrupted(), "the spent interrupt does not reach the next request");
+    }
+
+    // After the request goes back to the queue this pod stops working on it: the keeper ends the
+    // local discussion at once instead of leaving it to the watchdog's ceiling.
+    @Test
+    void processMessageEndsTheLocalDiscussionOfAWedgedRequest() throws Exception {
+        var ended = new java.util.concurrent.CountDownLatch(1);
+        var orch = mock(DiscussionOrchestrator.class);
+        when(orch.lastProgressMillis()).thenReturn(0L);
+        when(orch.orchestrate(anyString(), anyString(), anyString(), any(), any(), anyLong())).thenAnswer(inv -> {
+            try {
+                new java.util.concurrent.CountDownLatch(1).await(10, java.util.concurrent.TimeUnit.SECONDS);
+                return new DiscussionOrchestrator.OrchestrateResult("t1", "late");
+            } catch (InterruptedException e) {
+                ended.countDown();
+                Thread.currentThread().interrupt();
+                return null;
+            }
+        });
+        var consumer = coordinatorConsumer(orch);
+        consumer.ackWait = Duration.ofMillis(20);
+        Message msg = validRequestMessage();
+
+        consumer.processMessage(msg);
+
+        assertTrue(ended.await(0, java.util.concurrent.TimeUnit.SECONDS), "the discussion was interrupted, not left to run");
+        verify(msg, times(1)).nak();
+        verify(msg, never()).ackSync(any(Duration.class));
+        assertFalse(Thread.currentThread().isInterrupted());
+    }
+
+    @Test
+    void processMessageStopsAcknowledgingOnceTheRequestIsDone() throws Exception {
+        var orch = mock(DiscussionOrchestrator.class);
+        when(orch.orchestrate(anyString(), anyString(), anyString(), any(), any(), anyLong()))
+                .thenReturn(new DiscussionOrchestrator.OrchestrateResult("t1", "answer"));
+        var consumer = coordinatorConsumer(orch);
+        consumer.ackWait = Duration.ofSeconds(60);
+        Message msg = validRequestMessage();
+
+        consumer.processMessage(msg);
+
+        // The keeper beats every 20 s here, so nothing is sent before it is closed: a request that
+        // is done leaves no beat scheduled.
+        verify(msg, never()).inProgress();
+        verify(msg, times(1)).ackSync(any(Duration.class));
+    }
+
+    // A pod stopping cuts the discussion short with an exception, not a null: the request still goes
+    // back at once, and the stop is not counted against it (no dead-letter).
+    @Test
+    void processMessageReturnsTheRequestWhenShutdownMakesTheDiscussionThrow() throws Exception {
+        var orch = mock(DiscussionOrchestrator.class);
+        when(orch.orchestrate(anyString(), anyString(), anyString(), any(), any(), anyLong())).thenAnswer(inv -> {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("interrupted");
+        });
+        var consumer = coordinatorConsumer(orch);
+        Message msg = validRequestMessage();
+        when(msg.metaData()).thenThrow(new IllegalStateException("no meta"));
+
+        try {
+            consumer.processMessage(msg);
+        } finally {
+            Thread.interrupted();
+        }
+
+        verify(msg, times(1)).nak();
+        verify(msg, never()).term();
+        verify(msg, never()).ackSync(any(Duration.class));
+    }
+
+    // The in-progress rhythm follows the AckWait the operator set on the consumer that was bound.
+    @Test
+    void theAckWaitIsReadFromTheBoundConsumer() throws Exception {
+        var provider = mock(NatsConnectionProvider.class);
+        var conn = mock(io.nats.client.Connection.class);
+        var js = mock(io.nats.client.JetStream.class);
+        var sub = mock(io.nats.client.JetStreamSubscription.class);
+        var info = mock(io.nats.client.api.ConsumerInfo.class);
+        var config = io.nats.client.api.ConsumerConfiguration.builder().ackWait(Duration.ofSeconds(45)).build();
+        when(info.getConsumerConfiguration()).thenReturn(config);
+        when(sub.getConsumerInfo()).thenReturn(info);
+        when(provider.getConnection()).thenReturn(conn);
+        when(provider.scope()).thenReturn(CrewScope.of("ns-a", "crew-x"));
+        when(conn.jetStream()).thenReturn(js);
+        when(js.subscribe(isNull(), any(io.nats.client.PullSubscribeOptions.class))).thenReturn(sub);
+        var consumer = new RequestQueueConsumer(provider, mock(DiscussionOrchestrator.class), props());
+        assertEquals(Duration.ofMinutes(1), consumer.ackWait, "until the consumer has been read");
+
+        consumer.createSubscription();
+
+        assertEquals(Duration.ofSeconds(45), consumer.ackWait);
+    }
+
     private static DiscussionOrchestrator orchestratorThatThrows() {
         var orch = mock(DiscussionOrchestrator.class);
         when(orch.orchestrate(anyString(), anyString(), anyString(), any(), any(), anyLong()))

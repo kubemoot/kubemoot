@@ -14,7 +14,7 @@ is no central controller issuing commands.
 | Signal | Meaning |
 |--------|---------|
 | `agree` | This contribution supports the emerging answer. |
-| `concern` | A reservation that should be weighed before the crew settles. In `consent-3` it can name the agent whose claim it doubts in `metadata.signalTo`: that agent is then asked to recheck, as for a `question` (see [Clarifying questions](../consensus-model/#clarifying-questions)). A concern naming no agent stays a note on the table. |
+| `concern` | A reservation that should be weighed before the crew settles. In `consent-3` it can name the agent whose claim it doubts in `metadata.signalTo`: that agent is then asked to recheck, as for a `question` (see [Clarifying questions](../consensus-model/#clarifying-questions)). The concern wakes that agent only when it also names the claim of the finding it doubts (`metadata.signalDoubted`) and what contradicts it (`metadata.signalContradiction`). A concern naming no agent, or no doubted claim and contradiction, stays a note on the table and reaches the synthesis as the reviewer's note. |
 | `stand_aside` | No relevant contribution; abstain without blocking. With `metadata.reason` set to `accelerator-busy`, `model-too-large`, or `prompt-too-large`, the agent was willing but could not get an accelerator (see below). |
 | `block` | A strong objection that should stop the answer as it stands. |
 | `failure` | The agent tried and could not complete - surfaced as a first-class signal, not hidden behind silence. |
@@ -40,6 +40,8 @@ The tool's parameters are generated from the archetype's declared kinds:
 | `statement` | yes | The claim, concern or question, in a sentence or two. |
 | `reason` | no | Why, from the agent's results. |
 | `evidence` | no | A stored-result key, or a short quote from a result. |
+| `doubted` | for a concern to wake an agent | Only for a `concern`, a doubt about a claim in another agent's finding: the claim doubted, quoted or in a sentence. It rides as `metadata.signalDoubted`. |
+| `contradiction` | for a concern to wake an agent | Only for a `concern`: what contradicts the doubted claim, a stored-result key or a short quote. It rides as `metadata.signalContradiction`. A concern without both `doubted` and `contradiction` is the reviewer's note and wakes nobody. |
 | `domains` | no | Offered when the archetype declares a `concern` or `question`. The domains the statement touches, in the agent's own words, from the domain names the crew's resumes declare (at most five). It rides as `metadata.signalDomains`; the owner of a named domain that stood aside or never took part is re-convened (see [Re-engagement](../consensus-model/#re-engagement-on-a-concern-in-an-owners-domain)). |
 
 A call with a kind the archetype does not declare, or a `question` without `to`, is
@@ -240,7 +242,7 @@ agent that made it to recheck (a `question`, or a `concern` that names it).
 
 ### The question round
 
-A `question` from agent A to agent X, in EVALUATING or REVIEW, is relayed rather than settled. So is a `concern` from A that names X in `to`, when the archetype declares `concern` as starting a recheck (`startsRecheck`): the agent publishes it as the same `question` message, with the concern's statement as the question.
+A `question` from agent A to agent X, in EVALUATING or REVIEW, is relayed rather than settled. So is a `concern` from A that names X in `to`, when the archetype declares `concern` as starting a recheck (`startsRecheck`) and the concern names the claim of X's finding it doubts (`doubted`) and what contradicts it (`contradiction`): the agent publishes it as the same `question` message, with the concern's statement as the question. A concern that lacks the doubted claim or the contradiction is published as a `concern`: it is recorded and reaches the synthesis, and wakes nobody.
 
 | Message | Sent by | Wakes | Carries |
 |---------|---------|-------|---------|
@@ -250,7 +252,7 @@ A `question` from agent A to agent X, in EVALUATING or REVIEW, is relayed rather
 | `question_answered` | coordinator | A (`innerCircle: [A]`) | `questionId`, `askedBy`, `answeredBy`; content is X's revised finding, quoted the same way |
 | A's verdict | A | nobody | A's verdict after checking again |
 
-X re-runs its assessment with its tools, without triage. Its verdict replaces its earlier one in
+X re-runs its assessment, without triage. It is given the results its earlier calls stored in the thread's workspace to re-read: a call to the same tool with the same arguments returns the stored result and does not run the tool again (see [Discussion artifact store](../workspace/)). A call with new arguments runs, since the concern may need new evidence; a stored result that is missing, expired, cut at the size cap or a tool error is a miss, and the tool runs. A recheck re-reads the stored data, so a concern that doubts its freshness should ask for new arguments or a fresh call. Its verdict replaces its earlier one in
 what the coordinator weighs, and the synthesis is told its earlier finding was replaced; the bus
 keeps both messages, so the transcript shows the exchange. The coordinator log records
 `question_asked` and `question_answered` events. A question the coordinator does not relay (no
@@ -379,13 +381,13 @@ Every message is an event:
 | `signal_applied` | a signal changes the thread: `triaging`, `evaluating`, `waiting`, `waking`, `ready`, `agree`, `concern`, `block`, `stand_aside` | `agent`, `signal`, `messageId`, `deadlineAt`, for a stand-aside for want of an accelerator `capacityReason`, and `revises: true` when the signal answers a clarifying question and replaces the agent's earlier verdict |
 | `question_asked` | an agent asks another to recheck | `questionId`, `asker`, `target`, `relayed`; when relayed `deadlineAt` (the target's), when not `refusal` (`round_off`, `round_limit`, `unknown_agent`, `self`, `busy` or `phase`) and `reason`, and the question is the asker's concern |
 | `question_asked` (re-engagement) | a concern or question named a domain whose owner had not weighed in | as above with `reengaged: true`; the `asker` is the agent whose concern it is and the `target` the owner. It uses no recheck round and has no `refusal` |
-| `question_answered` | the agent asked answers | `questionId`, `asker`, `target`, `signal` (its answer), and `deadlineAt` (the asker's) unless the answer is a `failure`, which leaves the question as the asker's concern, with `reason` |
+| `question_answered` | the agent asked answers | `questionId`, `asker`, `target`, `signal` (its answer), and `deadlineAt` (the asker's) unless the answer is a `failure`, which leaves the question as the asker's concern, with `reason`; `changed: true` when the extra round changed the finding or the answer (see [Extra rounds](../consensus-model/#extra-rounds-are-counted)) |
 | `failure_recorded` | an agent reports `failure`, or its deadline passes and the coordinator records one | `agent`, `cause` (`reported` or `evaluation_timeout`), `synthesized`, `failedSources` |
 | `settled` | a phase ends | `phase`, `basis` (`roster_signalled`, `fast_path`, `quiet` or `no_pending`), `counts` |
 | `synthesis_started` | the synthesis call begins | the signal counts |
 | `synthesis_done` | the answer exists, before it is published | `outcome` (`synthesized`, `capacity`, `no_data`, `infrastructure`, `direct`, `fallback` or `ceiling`), `response`, `tokens`, `promptTooLarge`, and for a ratified answer `ratification` (the same object as on the `synthesis` message). A log written by an earlier release may also carry `rounds`, `filledBytes` and `delivery`; they are ignored on replay |
 | `thread_reopened` | a human reply reopens a closed thread | `phaseStartedAt` |
-| `thread_closed` | the thread ends | `reason` (an outcome of `synthesis_done`, `zombie`, `no_signals`, `unlogged`, or `expired`), `channel` |
+| `thread_closed` | the thread ends | `reason` (an outcome of `synthesis_done`, `zombie`, `no_signals`, `unlogged`, or `expired`), `channel`, `extraRounds`, `extraRoundsChanged` |
 | `coordinator_resumed` | a restarted coordinator takes the thread over | `fromSeq` (the last event it read), `resumedAt` |
 
 `thread_opened` also carries `requestSeq`, the stream sequence of the queued request that

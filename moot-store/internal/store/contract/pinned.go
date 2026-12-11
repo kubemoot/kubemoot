@@ -69,7 +69,7 @@ func seedPeopleData(t *testing.T, s store.Store) {
 		t.Fatal(err)
 	}
 	for ref, f := range map[store.ScopeRef]store.Fact{
-		personRef(alice): bare("p", "alice prefers terse answers"),
+		personRef(alice): bare("p", textAliceTerse),
 		moot:             bare("m", "the registry mirror is slow"),
 	} {
 		if _, err := s.Write(ctx, ref, f); err != nil {

@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -45,7 +46,7 @@ final class SourcedClaims {
     private static final ObjectMapper MAPPER = new ObjectMapper();
     private static final Pattern BLOCK = Pattern.compile(Pattern.quote(OPEN) + "(.*?)" + Pattern.quote(CLOSE),
             Pattern.DOTALL);
-    private static final Pattern FENCE = Pattern.compile("^\\s*```[a-zA-Z]*\\s*|\\s*```\\s*$");
+    private static final Pattern FENCE = Pattern.compile("(?:^\\s*```[a-zA-Z]*\\s*)|(?:\\s*```\\s*$)");
     private static final Pattern WHITESPACE = Pattern.compile("\\s+");
 
     private SourcedClaims() {}
@@ -85,14 +86,14 @@ final class SourcedClaims {
         Matcher m = BLOCK.matcher(text);
         int from = 0;
         while (m.find()) {
-            List<Claim> block = blockClaims(m.group(1));
-            if (block == null) {
+            Optional<List<Claim>> block = blockClaims(m.group(1));
+            if (block.isEmpty()) {
                 malformed++;
                 continue; // unreadable: left in the text as it was sent
             }
             out.append(text, from, m.start());
             from = m.end();
-            claims.addAll(block);
+            claims.addAll(block.get());
         }
         out.append(text.substring(from));
         return new Found(claims, malformed, from == 0 ? text : out.toString().strip());
@@ -127,24 +128,24 @@ final class SourcedClaims {
         return entry.has("claim") || entry.has("refs") && !toolEntry;
     }
 
-    /** The claims of a block's JSON array, or null when it is not an array of objects. */
-    private static List<Claim> blockClaims(String body) {
+    /** The claims of a block's JSON array, or empty when it is not an array of objects. */
+    private static Optional<List<Claim>> blockClaims(String body) {
         try {
             JsonNode node = MAPPER.readTree(FENCE.matcher(body).replaceAll(""));
             if (node == null || !node.isArray()) {
-                return null;
+                return Optional.empty();
             }
             var claims = new ArrayList<Claim>();
             for (JsonNode entry : node) {
                 Claim c = entry.isObject() ? claimOf(entry) : null;
                 if (c == null) {
-                    return null;
+                    return Optional.empty();
                 }
                 claims.add(c);
             }
-            return claims;
+            return Optional.of(claims);
         } catch (java.io.IOException e) {
-            return null;
+            return Optional.empty();
         }
     }
 

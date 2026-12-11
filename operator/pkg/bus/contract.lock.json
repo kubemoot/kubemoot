@@ -1377,6 +1377,12 @@
     "discussion-metadata.json#/exceptionClass": {
       "type": "string"
     },
+    "discussion-metadata.json#/extraRounds": {
+      "type": "integer"
+    },
+    "discussion-metadata.json#/extraRoundsChanged": {
+      "type": "integer"
+    },
     "discussion-metadata.json#/failedTool": {
       "type": "string"
     },
@@ -1567,10 +1573,16 @@
     "discussion-metadata.json#/signal": {
       "type": "string"
     },
+    "discussion-metadata.json#/signalContradiction": {
+      "type": "string"
+    },
     "discussion-metadata.json#/signalDomains": {
       "type": "array"
     },
     "discussion-metadata.json#/signalDomains[]": {
+      "type": "string"
+    },
+    "discussion-metadata.json#/signalDoubted": {
       "type": "string"
     },
     "discussion-metadata.json#/signalEvidence": {

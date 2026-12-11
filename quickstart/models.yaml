@@ -1,0 +1,50 @@
+# Models Kubemoot suggests, with the memory each uses. This is a suggestion, not a limit:
+# kmctl install also accepts any model name you type. The list comes with the Kubemoot release.
+#
+# overheadGB:      the model server's own memory on top of the model, in GB (the same for every model)
+# ollama:          the Ollama tag
+# huggingFace:     the Hugging Face repository a vLLM server loads the model from
+# contextLength:   the context window to declare
+# sizeGB:          about how much the weights download (GB), for the Ollama tag (Q4_K_M); the vLLM AWQ
+#                  repositories are about 6, 10 and 19 GB for the 8B, 14B and 32B models
+# contextGBPer16k: the KV cache of 16384 tokens at f16, in GB: 2 x layers x kvHeads x headDim x 2 bytes x 16384
+# downloads:       what a CPU install downloads besides the chat model: an `image` (its compressed size on
+#                  amd64) or a `model` (an Ollama model); sizeGB is in GB. kmctl and the README table read these.
+# tested:          true once a Kubemoot crew has been tested on the model
+#
+# kmctl estimates the memory a model uses as sizeGB + contextGBPer16k x (context / 16384) + overheadGB.
+overheadGB: 0.5
+downloads:
+  - image: ollama/ollama
+    sizeGB: 3.47
+  - model: nomic-embed-text
+    sizeGB: 0.27
+models:
+  - ollama: qwen3:8b
+    huggingFace: Qwen/Qwen3-8B-AWQ
+    contextLength: 32768
+    sizeGB: 5.2
+    contextGBPer16k: 2.4
+    tested: false
+  - ollama: qwen3:14b
+    huggingFace: Qwen/Qwen3-14B-AWQ
+    contextLength: 32768
+    sizeGB: 9.3
+    contextGBPer16k: 2.7
+    tested: true
+  - ollama: qwen3:32b
+    huggingFace: Qwen/Qwen3-32B-AWQ
+    contextLength: 32768
+    sizeGB: 20
+    contextGBPer16k: 4.3
+    tested: true
+  - ollama: granite4.1:3b
+    contextLength: 32768
+    sizeGB: 2.1
+    contextGBPer16k: 1.34
+    tested: false
+  - ollama: qwen2.5:1.5b
+    contextLength: 32768
+    sizeGB: 1
+    contextGBPer16k: 0.47
+    tested: false

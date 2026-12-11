@@ -13,7 +13,8 @@
 #
 # Kubemoot's own release (the operator-chart-v* tag) is published last and is the only
 # one marked Latest, so github.com/<repo>/releases lists it first and a component chart
-# never takes its place, not even briefly.
+# never takes its place, not even briefly. A release candidate's release (a tag ending
+# -rc.N, published by a Publish Release candidate run) is a prerelease and never Latest.
 #
 # Usage: create-github-releases.sh RELEASE_FILES PROVENANCE_DIR
 #        create-github-releases.sh --check RELEASE_FILES [PROVENANCE_DIR]
@@ -97,21 +98,30 @@ release_assets() {
 # is_operator_tag TAG: TAG is Kubemoot's own release.
 is_operator_tag() { case "$1" in operator-chart-v*) return 0 ;; *) return 1 ;; esac; }
 
-# latest_flag TAG: the release Latest is Kubemoot's own; every other release is not.
-latest_flag() {
-  if is_operator_tag "$1"; then echo --latest; else echo --latest=false; fi
+# is_candidate_tag TAG: TAG names a release candidate, X.Y.Z-rc.N.
+is_candidate_tag() { [[ "$1" =~ -rc\.[0-9]+$ ]]; }
+
+# is_latest_tag TAG: the release Latest is Kubemoot's own final release.
+is_latest_tag() { is_operator_tag "$1" && ! is_candidate_tag "$1"; }
+
+# release_flags TAG: the gh flags that say whether the release is Latest or a prerelease.
+release_flags() {
+  if is_latest_tag "$1"; then echo --latest
+  elif is_candidate_tag "$1"; then echo "--prerelease --latest=false"
+  else echo --latest=false
+  fi
 }
 
 # publish_release TAG TITLE NOTES: the release as a draft, its provenance and assets,
 # then published.
 publish_release() {
-  local tag="$1" title="$2" notes="$3" state dir asset latest
-  latest="$(latest_flag "$tag")"
+  local tag="$1" title="$2" notes="$3" state dir asset flags
+  read -ra flags <<< "$(release_flags "$tag")"
   state="$(release_state "$tag")"
   if [ "$state" = published ]; then
     echo "${tag} is already published"
     # Latest is given back to Kubemoot's release when a component took it in an earlier run.
-    if is_operator_tag "$tag"; then gh release edit "$tag" --repo "$repo" --latest; fi
+    if is_latest_tag "$tag"; then gh release edit "$tag" --repo "$repo" --latest; fi
     return 0
   fi
   dir="${work}/${tag}"
@@ -119,11 +129,11 @@ publish_release() {
   provenance_assets "$tag" "$dir"
   release_assets "$tag" "$dir"
   if [ "$state" = none ]; then
-    gh release create "$tag" --repo "$repo" --verify-tag --draft "$latest" \
+    gh release create "$tag" --repo "$repo" --verify-tag --draft "${flags[@]}" \
       --title "$title" --notes-file "${files}/${notes}"
   fi
   gh release upload "$tag" --repo "$repo" --clobber "$dir"/*
-  gh release edit "$tag" --repo "$repo" --draft=false "$latest"
+  gh release edit "$tag" --repo "$repo" --draft=false "${flags[@]}"
   for asset in "$dir"/*; do echo "${tag} published with ${asset##*/}"; done
 }
 

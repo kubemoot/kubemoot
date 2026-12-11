@@ -3,6 +3,7 @@ package ai.kubemoot.agent.nats;
 import ai.kubemoot.agent.logging.LogContent;
 import ai.kubemoot.agent.chat.CallArtifactStore;
 import ai.kubemoot.agent.chat.CallHeaders;
+import ai.kubemoot.agent.chat.CallManifest;
 import ai.kubemoot.agent.chat.HeaderValue;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.nats.client.Connection;
@@ -11,9 +12,12 @@ import io.nats.client.impl.Headers;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Collections;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.slf4j.Logger;
@@ -136,6 +140,68 @@ public class NatsCallArtifactStore implements CallArtifactStore {
                     key, e.getClass().getSimpleName(), LogContent.reason(e));
             return false;
         }
+    }
+
+    @Override
+    public Optional<String> storedResult(String threadId, String agent, String tool, String arguments) {
+        try {
+            Connection conn = natsProvider.getConnection();
+            if (conn == null) {
+                return Optional.empty();
+            }
+            var store = conn.objectStore(natsProvider.scope().workspaceBucket());
+            String agentPrefix = DiscussionArtifacts.threadPrefix(natsProvider.scope(), threadId) + agent + "/";
+            String resultKey = latestWorkingMatch(store, agentPrefix, tool, arguments == null ? "" : arguments);
+            return resultKey == null ? Optional.empty() : readResult(store, resultKey);
+        } catch (Exception e) {
+            // An expired or unreadable store is a miss: the tool runs, as it did before the result was stored.
+            log.info("No stored result of {} for the recheck ({}): {}", tool, e.getClass().getSimpleName(),
+                    LogContent.reason(e));
+            return Optional.empty();
+        }
+    }
+
+    /** The result key of the latest call under {@code agentPrefix} to {@code tool} whose stored working equals {@code arguments}. */
+    private static String latestWorkingMatch(io.nats.client.ObjectStore store, String agentPrefix, String tool,
+                                             String arguments) throws Exception {
+        String found = null;
+        int latest = -1;
+        for (var info : store.getList()) {
+            String name = info.getObjectName();
+            if (info.isDeleted() || !name.startsWith(agentPrefix) || !name.endsWith(CallManifest.WORKING_SUFFIX)) {
+                continue;
+            }
+            String resultKey = header(info, CallHeaders.WORKING_OF);
+            int number = DiscussionArtifacts.callNumberOf(name, agentPrefix);
+            boolean sameTool = tool.equals(header(info, CallHeaders.TOOL_NAME));
+            if (sameTool && resultKey != null && number > latest && arguments.equals(read(store, name))) {
+                found = resultKey;
+                latest = number;
+            }
+        }
+        return found;
+    }
+
+    /** The stored result at {@code key}, unless it was a tool error or was cut at the size cap (then the tool runs again). */
+    private static Optional<String> readResult(io.nats.client.ObjectStore store, String key) throws Exception {
+        var info = store.getInfo(key);
+        if (info == null || info.isDeleted() || "true".equals(header(info, CallHeaders.ERROR))
+                || "true".equals(header(info, CallHeaders.TRUNCATED))) {
+            return Optional.empty();
+        }
+        return Optional.of(read(store, key));
+    }
+
+    private static String header(io.nats.client.api.ObjectInfo info, String name) {
+        var headers = info.getHeaders();
+        var values = headers == null ? null : headers.get(name);
+        return values == null || values.isEmpty() ? null : HeaderValue.decode(values.get(0));
+    }
+
+    private static String read(io.nats.client.ObjectStore store, String key) throws Exception {
+        var out = new ByteArrayOutputStream();
+        store.get(key, out);
+        return out.toString(StandardCharsets.UTF_8);
     }
 
     /**

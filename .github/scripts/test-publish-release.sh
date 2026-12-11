@@ -396,6 +396,92 @@ rm -rf "$GHCR_STATE" "$SIGNED_STATE"; mv "${root}/ghcr-held" "$GHCR_STATE"; mkdi
 # mcp-gateway, published by an earlier release, carries that release's signature.
 touch "${SIGNED_STATE}/$(echo "ghcr.test/kubemoot/mcp-gateway@$(crane digest --insecure harbor.test/kubemoot/mcp-gateway:x)" | tr '/:@' '___')"
 
+# 7b. Candidate mode: the candidate is published as itself, for testing, and not as a
+# release. The registry state is restored afterwards so the real release below starts clean.
+cp -a "$GHCR_STATE" "${root}/ghcr-held"; cp -a "$SIGNED_STATE" "${root}/signed-held"
+rc_version=0.92.582-rc.0
+ghcr_chart="${GHCR_STATE}/ghcr.test_kubemoot_charts_kubemoot-operator_${rc_version}"
+tags_before="$(git ls-remote --tags origin | wc -l | tr -d ' ')"
+: > "$LOG"
+GITHUB_REPOSITORY='' PUBLISH_CANDIDATE=true DRY_RUN=true RC_TAG="$cand" run_publish canddry && status=0 || status=$?
+check "a candidate dry run succeeds" 0 "$status"
+[ "$status" -eq 0 ] || sed 's/^/    /' "${root}/run-canddry.log"
+out="$(cat "${root}/run-canddry.log")"
+check "plans every image under its candidate version" "1|1" \
+  "$(grep -c 'image agent-runtime: 0.342.32-rc.3 .* -> 0.342.32-rc.3$' <<<"$out")|$(grep -c 'image kubemoot-operator: 0.343.41-rc.2 .* -> 0.343.41-rc.2$' <<<"$out")"
+check "plans no final tag" 1 "$(grep -c '^Final tags: none$' <<<"$out")"
+check "a candidate dry run copies, pushes and signs nothing" "0|0|0" \
+  "$(grep -c '^crane copy' "$LOG" || true)|$(grep -c '^helm push' "$LOG" || true)|$(grep -cE '^cosign (sign|login)' "$LOG" || true)"
+ctgz="${root}/out-canddry/kubemoot-operator-${rc_version}.tgz"
+check "packages the chart at the candidate's own version" "1|${rc_version}|0.343.41-rc.2" \
+  "$([ -f "$ctgz" ] && echo 1 || echo 0)|$(in_tgz "$ctgz" kubemoot-operator/Chart.yaml | sed -n 's/^version: //p')|$(in_tgz "$ctgz" kubemoot-operator/Chart.yaml | sed -n 's/^appVersion: //p' | tr -d '"')"
+cvalues="$(in_tgz "$ctgz" kubemoot-operator/values.yaml)"
+check "the candidate chart pins the candidate images it ran" "1|1|0" \
+  "$(grep -c 'agent-runtime:0.342.32-rc.3$' <<<"$cvalues")|$(grep -c 'image: test-runner:0.46.3-rc.0$' <<<"$cvalues")|$(tar -xzOf "$ctgz" | grep -c ':0\.0\.0' || true)"
+check "its dashboard subchart is the candidate's too" "0.50.1-rc.0" "$(dash_file "$ctgz" Chart.yaml | sed -n 's/^version: //p')"
+check "it releases no vllm chart" 0 "$(find "${root}/out-canddry" -name 'kubemoot-vllm-*' | wc -l | tr -d ' ')"
+check "names a prerelease on the candidate's own tag" "${cand}|Kubemoot ${rc_version} (release candidate)|notes.md" \
+  "$(tr '\t' '|' < "${root}/out-canddry/releases.tsv")"
+check "notes are one paragraph naming the candidate (no link without a repository)" "1|1" \
+  "$(wc -l < "${root}/out-canddry/notes.md" | tr -d ' ')|$(grep -c "^Release candidate ${rc_version} of Kubemoot 0.92.582, published for testing. It is not a release.$" "${root}/out-canddry/notes.md" || true)"
+GITHUB_SERVER_URL=https://github.com GITHUB_REPOSITORY=kubemoot/kubemoot PUBLISH_CANDIDATE=true DRY_RUN=true RC_TAG="$cand" run_publish canddry2 >/dev/null 2>&1 || true
+check "the commit link names the repository" 1 \
+  "$(grep -c "^Release candidate .* Commits: https://github.com/kubemoot/kubemoot/compare/operator-chart-v0.92.581\.\.\.${cand}$" "${root}/out-canddry2/notes.md" || true)"
+
+# Unexpected inputs: a final that exists, a candidate already published, a broken signing setup.
+git tag -a operator-chart-v0.92.582 -m final "$c2"
+PUBLISH_CANDIDATE=true DRY_RUN=true RC_TAG="$cand" run_publish candfinal && status=0 || status=$?
+check "refuses a candidate whose final exists" "1|1" "${status}|$(grep -c 'operator-chart-v0.92.582 is already released' "${root}/run-candfinal.log")"
+git tag -d operator-chart-v0.92.582 >/dev/null
+echo "sha256:$(printf 'x%.0s' {1..1} | sha256sum | cut -d' ' -f1)" > "$ghcr_chart"
+PUBLISH_CANDIDATE=true DRY_RUN=true RC_TAG="$cand" run_publish candpub && status=0 || status=$?
+check "refuses a candidate already published, in a dry run too" "1|1" "${status}|$(grep -c "candidate ${rc_version} is already published" "${root}/run-candpub.log")"
+rm -f "$ghcr_chart"
+: > "$LOG"
+PUBLISH_CANDIDATE=true COSIGN_BROKEN=1 DRY_RUN=false RC_TAG="$cand" run_publish candnocosign && status=0 || status=$?
+check "a candidate run where cosign does not run copies nothing" "1|0" "${status}|$(grep -c '^crane copy' "$LOG" || true)"
+PUBLISH_CANDIDATE=true DRY_RUN=true RC_TAG=v0.343.40 run_publish candfinaltag && status=0 || status=$?
+check "a candidate run refuses a final tag as input" 1 "$status"
+
+# The real candidate run.
+: > "$LOG"
+PUBLISH_CANDIDATE=true DRY_RUN=false RC_TAG="$cand" run_publish candreal && status=0 || status=$?
+check "the candidate release succeeds" 0 "$status"
+[ "$status" -eq 0 ] || sed 's/^/    /' "${root}/run-candreal.log"
+check "copies each image by digest to its candidate tag" "$(grep -c '^crane copy' "$LOG")|$(grep '^crane copy' "$LOG" | grep -c '@sha256:.* ghcr.test/kubemoot/[a-z-]*:[0-9.]*-rc\.[0-9]*$')" \
+  "$(grep -c '^image ' "${root}/run-candreal.log")|$(grep '^crane copy' "$LOG" | grep -c '@sha256:.* ghcr.test/kubemoot/[a-z-]*:[0-9.]*-rc\.[0-9]*$')"
+check "copies the runtime to its own candidate version" 1 "$(grep -c '^crane copy .* ghcr.test/kubemoot/agent-runtime:0.342.32-rc.3$' "$LOG")"
+check "tags nothing in Harbor" 0 "$(grep -c '^crane tag' "$LOG" || true)"
+check "pushes the chart to the release registry only" "1|1" \
+  "$(grep -c '^helm push' "$LOG")|$(grep -c '^helm push .*oci://ghcr.test/kubemoot/charts$' "$LOG")"
+check "leaves the candidate chart in Harbor as it was" 1 "$(tar -xzOf "${HARBOR_STATE}/kubemoot-operator-${rc_version}.tgz" kubemoot-operator/Chart.yaml | grep -c '^version: 0.92.582-rc.0$')"
+check "the published candidate chart is in the release registry" 1 "$([ -f "$ghcr_chart" ] && echo 1 || echo 0)"
+check "creates no tag" "$tags_before" "$(git ls-remote --tags origin | wc -l | tr -d ' ')"
+csigned="$(sed -nE 's#^cosign sign --yes ghcr.test/kubemoot/([a-z-]+@sha256:[0-9a-f]+)$#\1#p' "$LOG" | sort)"
+ccopied="$(sed -nE 's#^crane copy --insecure harbor.test/kubemoot/([a-z-]+@sha256:[0-9a-f]+) .*#\1#p' "$LOG" | grep -v '^mcp-gateway@' | sort)"
+# mcp-gateway carries a signature already (planted above, as an earlier release's): not signed again.
+check "signs every image it copied, by digest, as for a final" "$ccopied" "$csigned"
+check "signs the chart by digest" 1 \
+  "$(grep -cx "cosign sign --yes ghcr.test/kubemoot/charts/kubemoot-operator@$(cat "$ghcr_chart")" "$LOG")"
+check "records every signed artifact for the provenance" "$(($(grep -c '^image ' "${root}/run-candreal.log") + 1))" \
+  "$(wc -l < "${root}/out-candreal/subjects.tsv" | tr -d ' ')"
+check "outputs the candidate's version as the chart version" "${rc_version}" "$(sed -n 's/^chart_version=//p' "${root}/gh-publish-candreal")"
+check "maps the provenance to the candidate's release" "$(awk -F'\t' -v t="$cand" -v v="$rc_version" '{ print t "|kubemoot_" v ".intoto.jsonl|" $1 "|" $2 }' "${root}/out-candreal/subjects.tsv")" \
+  "$(tr '\t' '|' < "${root}/out-candreal/provenance.tsv")"
+check "attaches the chart's dashboards to the candidate's release" "${cand}|dashboards/kubemoot-test.json" "$(tr '\t' '|' < "${root}/out-candreal/assets.tsv")"
+PUBLISH_CANDIDATE=true DRY_RUN=false RC_TAG="$cand" run_publish candagain && status=0 || status=$?
+check "the same candidate is not published twice" "1|1" "${status}|$(grep -c "candidate ${rc_version} is already published" "${root}/run-candagain.log")"
+# The final of the same version still works: its images are copied by digest to the final tags,
+# and the candidate's tags stay.
+: > "$LOG"
+DRY_RUN=true RC_TAG="$cand" run_publish candthenfinal && status=0 || status=$?
+check "a final dry run after the published candidate succeeds" "0|1" \
+  "${status}|$(grep -c 'image agent-runtime: 0.342.32-rc.3 .* -> 0.342.32$' "${root}/run-candthenfinal.log")"
+check "and its chart is the final version" 1 "$([ -f "${root}/out-candthenfinal/kubemoot-operator-0.92.582.tgz" ] && echo 1 || echo 0)"
+check "the candidate's image is still there" 1 "$([ -f "${GHCR_STATE}/ghcr.test_kubemoot_agent-runtime_0.342.32-rc.3" ] && echo 1 || echo 0)"
+rm -rf "$GHCR_STATE" "$SIGNED_STATE"; mv "${root}/ghcr-held" "$GHCR_STATE"; mv "${root}/signed-held" "$SIGNED_STATE"
+: > "$LOG"
+
 # 8. The real release.
 : > "$LOG"
 DRY_RUN=false RC_TAG="$cand" run_publish real && status=0 || status=$?
@@ -606,7 +692,9 @@ check "publish runs from main after the quickstart on the candidate" "1|1" \
 check "the post-publish quickstart still runs after publish, not in a dry run" "1|1" \
   "$(job_block quickstart | grep -cE '^    needs: publish$')|$(job_block quickstart | grep -cE '^    if: \$\{\{ !inputs.dry_run \}\}$')"
 check "the GitHub Release still waits for the post-publish quickstart (or a resume that checked it)" "1|1|1" \
-  "$(job_block release | grep -cE '^    needs: \[candidate, publish, attest, quickstart, resume\]$')|$(job_block release | grep -c "needs.quickstart.result == 'success'")|$(job_block release | grep -c "needs.resume.result == 'success'")"
+  "$(job_block release | grep -cE '^    needs: \[candidate, publish, attest, quickstart, resume, sign-installer\]$')|$(job_block release | grep -c "needs.quickstart.result == 'success'")|$(job_block release | grep -c "needs.resume.result == 'success'")"
+check "only the sign-installer job of the release holds id-token: write, the release job holds none" "1|0" \
+  "$(job_block sign-installer | grep -c 'id-token: write')|$(job_block release | grep -c 'id-token')"
 check "the release status job reports and never fails the release" "1|1|1" \
   "$(job_block release-status | grep -cE '^    needs: \[publish, resume, dispatch\]$')|$(job_block release-status | grep -c 'Release status check failed')|$(job_block release-status | grep -c 'Unpublished breaking changes')"
 check "the exported candidate is kept one day and overwritten" "1|1" \

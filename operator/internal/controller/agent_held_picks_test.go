@@ -13,20 +13,26 @@ import (
 // The engine type of the bound server reaches the agent, so its fallback model speaks to that engine.
 const heldTestEndpoint = "http://held.test"
 
-func TestBaseAgentEnvVarsCarryTheServersEngineType(t *testing.T) {
-	agent := &kubemootv1alpha1.Agent{ObjectMeta: metav1.ObjectMeta{Name: "a"}}
+func TestModelBindingCarriesTheServersEngineType(t *testing.T) {
 	server := &kubemootv1alpha1.ModelServer{Spec: kubemootv1alpha1.ModelServerSpec{Type: kubemootv1alpha1.ServerTypeVLLM}}
 	pick := &modelPick{ModelID: "m", Endpoint: heldTestEndpoint, Server: server}
 
-	got, ok := envValue(baseAgentEnvVars(agent, "", pick, pick, 8080), envModelServer)
-	if !ok || got != string(kubemootv1alpha1.ServerTypeVLLM) {
-		t.Errorf("%s = %q (set %v), want vllm", envModelServer, got, ok)
+	if got := modelBindingValues(pick, pick)[envModelServer]; got != string(kubemootv1alpha1.ServerTypeVLLM) {
+		t.Errorf("%s = %q, want vllm", envModelServer, got)
 	}
-	if _, ok := envValue(baseAgentEnvVars(agent, "", &modelPick{ModelID: "m"}, nil, 8080), envModelServer); ok {
+	if _, ok := modelBindingValues(&modelPick{ModelID: "m"}, nil)[envModelServer]; ok {
 		t.Errorf("%s set for a pick with no known server", envModelServer)
 	}
-	if _, ok := envValue(baseAgentEnvVars(agent, "", nil, nil, 8080), envModelServer); ok {
-		t.Errorf("%s set with no pick", envModelServer)
+	if got := modelBindingData(nil, nil); got != "" {
+		t.Errorf("no pick renders no binding, got %q", got)
+	}
+}
+
+// The agent's pod reads its engine type from the binding, never from its template.
+func TestEngineTypeIsNotInThePodEnv(t *testing.T) {
+	agent := &kubemootv1alpha1.Agent{ObjectMeta: metav1.ObjectMeta{Name: "a"}}
+	if _, ok := envValue(baseAgentEnvVars(agent, "", modelChoiceEnv{}, 8080), envModelServer); ok {
+		t.Errorf("%s is in the pod env", envModelServer)
 	}
 }
 

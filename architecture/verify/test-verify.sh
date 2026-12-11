@@ -324,7 +324,8 @@ nothing_to_check() { (cd "${work}" && mkdir -p emptydeps && bash -c 'source "$1/
 expect "arch_dep_hits fails a tree with no dependency file" pass nothing_to_check
 
 # --- a clean tree passes: the dashboard rule must not take a Helm chart helper or the topology graph for a chart library ---
-expect "dashboards-through-the-map passes a clean dashboard (crew-chart.js, cytoscape)" pass bash "${arch}/fitness/dashboards-through-the-map.sh" "${arch}/healthy/dashboards-through-the-map"
+clean_dashboards() { local t; for t in "${arch}"/healthy/dashboards-through-the-map/*/; do bash "${arch}/fitness/dashboards-through-the-map.sh" "${t%/}" >/dev/null || return 1; done; }
+expect "dashboards-through-the-map passes a clean dashboard (crew-chart.js, cytoscape)" pass clean_dashboards
 
 
 # --- the ADL reader: a statement continues on indented lines, a WHEN case names its id after THEN ---
