@@ -270,20 +270,14 @@ jobs:
       - name: Tests (short and medium)
         if: inputs.medium_tests
         working-directory: ${{ matrix.project }}
-        run: ./gradlew test mediumTest
+        # jacocoTestReport reads every tier's execution data, so each step ends with the report for what has run;
+        # the report is the same file, written again after the later tier.
+        run: ./gradlew test mediumTest jacocoTestReport -x longTest
 
       - name: Long tests
         if: inputs.long_tests
         working-directory: ${{ matrix.project }}
-        run: ./gradlew longTest
-
-      # The report is written when the short tier runs; this writes it again with the long tier's
-      # coverage, and with a failed tier's. SonarQube reads it, and the main classes, in the sonar job.
-      - name: Coverage report
-        if: ${{ !cancelled() && (inputs.medium_tests || inputs.long_tests) }}
-        working-directory: ${{ matrix.project }}
-        run: ./gradlew jacocoTestReport -x test -x mediumTest -x longTest
-        continue-on-error: true
+        run: ./gradlew longTest jacocoTestReport -x test -x mediumTest
 
       - name: Keep the coverage report and classes for SonarQube
         if: ${{ !cancelled() && (inputs.medium_tests || inputs.long_tests) }}
