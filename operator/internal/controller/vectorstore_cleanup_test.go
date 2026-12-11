@@ -117,6 +117,24 @@ func TestTheLastRAGSourceWaitsForTheSecretsFinalizer(t *testing.T) {
 	}
 }
 
+// An EmbeddingModel keeps its fingerprint in the namespace's schema: a live one keeps the Secret, and the last one going
+// waits for the Secret like the last RAGSource does.
+func TestAnEmbeddingModelIsAUserOfTheStore(t *testing.T) {
+	held := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: vectorStoreSecretName, Namespace: vsTestNS,
+		Labels: map[string]string{labelComponent: componentVectorStore}, Finalizers: []string{vectorStoreFinalizer}}}
+	live := &kubemootv1alpha1.EmbeddingModel{ObjectMeta: metav1.ObjectMeta{Name: "e", Namespace: vsTestNS}}
+	withModel := cleanupClient(t, held.DeepCopy(), live)
+	if released, err := releaseVectorStore(context.Background(), withModel, vsTestNS); err != nil || !released || !storeSecretExists(t, withModel) {
+		t.Errorf("with a live EmbeddingModel: released = %v, err = %v, secret kept = %v; want true, nil, true", released, err, storeSecretExists(t, withModel))
+	}
+	now := metav1.NewTime(time.Now())
+	going := &kubemootv1alpha1.EmbeddingModel{ObjectMeta: metav1.ObjectMeta{Name: "e", Namespace: vsTestNS, DeletionTimestamp: &now, Finalizers: []string{embeddingModelFinalizer}}}
+	last := cleanupClient(t, held.DeepCopy(), going)
+	if released, err := releaseVectorStore(context.Background(), last, vsTestNS); err != nil || released {
+		t.Errorf("the last EmbeddingModel going, Secret held by its finalizer: released = %v, err = %v; want false, nil", released, err)
+	}
+}
+
 func deletingStoreSecret() *corev1.Secret {
 	now := metav1.NewTime(time.Now())
 	return &corev1.Secret{ObjectMeta: metav1.ObjectMeta{
