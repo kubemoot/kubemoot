@@ -624,6 +624,10 @@ func runOperator() {
 		{"Bus", (&controller.BusReconciler{
 			Client: mgr.GetClient(), Bus: busManager, Pool: natsPool, States: busStates,
 		}).SetupWithManager},
+		{"BusCluster", (&controller.ClusterBusReconciler{
+			Client: mgr.GetClient(), Namespace: controller.OperatorNamespace(),
+			Bus: &controller.BusReconciler{Client: mgr.GetClient(), Bus: busManager, Pool: natsPool, States: busStates},
+		}).SetupWithManager},
 		{"BusAccess", (&controller.BusAccessReconciler{
 			Client: mgr.GetClient(), Bus: busManager, OperatorNamespace: controller.OperatorNamespace(),
 			Recorder: mgr.GetEventRecorder("busaccess-controller"),
