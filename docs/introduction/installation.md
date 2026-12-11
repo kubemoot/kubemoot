@@ -63,7 +63,7 @@ its own page:
 ## CPU trial vs. accelerator deployment
 
 Kubemoot does not require an accelerator to run. The [Quickstart](../install/) runs on a
-node with 2 CPUs and 9 GB free and no accelerator, on Ollama, and its
+node with 2 CPUs and 10 GB free and no accelerator, on Ollama, and its
 [CPU trial profile](../install/#the-cpu-trial-profile) table lists what differs from an
 accelerator deployment: smaller models, a smaller crew, and slower answers. The rest of
 this page installs the accelerator-backed profile, on vLLM.
@@ -134,7 +134,7 @@ modelServers:
     endpoint: http://host.docker.internal:11434   # or http://<kind network gateway>:11434
     memoryMiB: 8192        # the memory the scheduler may spend on models; set it to your accelerator's
     models:
-      - model: qwen2.5:1.5b
+      - model: granite4.1:3b
 ```
 
 and a vLLM, which serves one model per port, like this:
@@ -159,7 +159,7 @@ shows, with the values above, and apply the starter crew.
 ### Per operating system
 
 What a machine needs to run the Quickstart, and to run it against a model server of your own.
-`kmctl install` needs **9 GB** of free memory with the CPU model in the cluster, and **3 GB** when a
+`kmctl install` needs **10 GB** of free memory with the CPU model in the cluster, and **3 GB** when a
 model server on the machine does the inference ([how that was measured](https://github.com/kubemoot/kubemoot/blob/main/quickstart/README.md#how-much-memory-it-needs)).
 It checks this before it changes anything, and stops with a message like this one:
 
@@ -174,12 +174,12 @@ Memory: 6.2 GiB free, but the install needs at least 9.0 GiB with the CPU model.
 and `amd64` hardware. `kmctl` comes from the download script on the [Quickstart](../install/) page.
 
 **Memory.** `kmctl install` reads `MemAvailable` from `/proc/meminfo` (`free -m` shows it in the
-`available` column) and needs 9 GB of it with the CPU model, 3 GB with a model server on the machine.
+`available` column) and needs 10 GB of it with the CPU model, 3 GB with a model server on the machine.
 
 **Ollama.** Install it from [ollama.com](https://ollama.com/download), then listen on all
 interfaces: `OLLAMA_HOST=0.0.0.0 ollama serve` (with the systemd service, add
 `Environment="OLLAMA_HOST=0.0.0.0"` through `systemctl edit ollama`). Pull a small model, for
-example `ollama pull qwen2.5:1.5b`. The cluster reaches it at the `kind` network's gateway address.
+example `ollama pull granite4.1:3b`. The cluster reaches it at the `kind` network's gateway address.
 
 **vLLM.** Start it with sleep mode on all interfaces, for example
 `VLLM_SERVER_DEV_MODE=1 vllm serve Qwen/Qwen3-8B --enable-sleep-mode --host 0.0.0.0 --port 8000`.
@@ -191,7 +191,7 @@ It needs a supported accelerator and its drivers on the host; see the
 runs inside its VM), kind, `kubectl` and `helm`. Kubemoot's images are `amd64` only, so
 on Apple silicon they run under emulation or fail to start; see the [Roadmap](../roadmap/#images-for-arm64).
 
-**Memory.** `kmctl install` sums the free, inactive and speculative pages of `vm_stat` and needs 9 GB with the CPU model
+**Memory.** `kmctl install` sums the free, inactive and speculative pages of `vm_stat` and needs 10 GB with the CPU model
 (3 GB with a host model server). It also checks the container engine's own limit; set Docker Desktop's VM to at least
 that much under Settings > Resources > Memory.
 
@@ -209,7 +209,7 @@ distribution: Docker (Docker Desktop with its WSL integration, or Docker Engine 
 kind, `kubectl`, `helm`. The Windows command line is not supported.
 
 **Memory.** Inside WSL the limit that counts is the WSL VM's, which Windows sets to part of your
-RAM. `kmctl install` reads it from `/proc/meminfo` and needs 9 GB with the CPU model. To raise
+RAM. `kmctl install` reads it from `/proc/meminfo` and needs 10 GB with the CPU model. To raise
 it, create `%UserProfile%\.wslconfig` in Windows with
 
 ```
