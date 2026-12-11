@@ -127,6 +127,13 @@ func TestChangedContentHashAfterCompletedJobStartsNewJob(t *testing.T) {
 	if fresh == nil {
 		t.Fatal("want a second Job for the new content hash")
 	}
+	// Again, with the new Job still active: no third Job, no spin, still Indexing.
+	for range 2 {
+		reindexReconcile(t, r, c, em)
+		if n := len(reindexJobs(t, c)); n != 2 {
+			t.Fatalf("want exactly 2 Jobs while the new one runs, got %d", n)
+		}
+	}
 	if got := fresh.Annotations[annotationJobGeneration]; got != "3" {
 		t.Fatalf("new Job generation annotation = %q, want 3", got)
 	}
@@ -166,8 +173,7 @@ func TestStatusUpdateConflictDoesNotStampCurrentGeneration(t *testing.T) {
 	}
 }
 
-// A Job that finished for the current generation makes the source Ready, and an unchanged-source run
-// follows the same rule.
+// A Job that finished for the current generation makes the source Ready.
 func TestSettleBuiltCurrentGenerationIsReady(t *testing.T) {
 	r, c, _, _ := reindexFixture(t, false)
 	rs := reindexGet(t, c)
@@ -187,5 +193,26 @@ func TestJobGenerationWithoutAnnotation(t *testing.T) {
 		if got := jobGeneration(&batchv1.Job{ObjectMeta: metav1.ObjectMeta{Annotations: ann}}, rs); got != 7 {
 			t.Errorf("annotations %v: generation = %d, want 7", ann, got)
 		}
+	}
+}
+
+// A run the indexer skipped as unchanged vouches for its own generation only: on a source that moved on
+// it is Pending at that generation, and the next reconcile starts a new Job.
+func TestSkippedRunOnMovedOnSourceIndexesAgain(t *testing.T) {
+	r, c, em, _ := reindexFixture(t, false)
+	old := &batchv1.Job{}
+	if err := c.Get(context.Background(), client.ObjectKey{Namespace: reindexNS, Name: reindexOldJob}, old); err != nil {
+		t.Fatalf("get Job: %v", err)
+	}
+	old.Annotations[annotationJobStatus] = "unchanged"
+	if err := c.Update(context.Background(), old); err != nil {
+		t.Fatalf("annotate Job: %v", err)
+	}
+
+	reindexReconcile(t, r, c, em)
+	reindexExpect(t, c, false, phasePending, 2)
+	reindexReconcile(t, r, c, em)
+	if reindexNewJob(t, c) == nil {
+		t.Fatal("the moved-on source must start a new Job after a skipped run")
 	}
 }
