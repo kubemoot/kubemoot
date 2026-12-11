@@ -108,7 +108,7 @@ The same path runs in CI against every release's images
 red before you see it. Details, options, and what each step creates:
 [quickstart/README.md](quickstart/README.md). For the narrated walkthrough and the CPU
 trial's model/agent/latency profile, see the
-[Quickstart doc](docs/introduction/quickstart.md); for installing the operator on your
+[install guide](https://kubemoot.org/docs/introduction/install/); for installing the operator on your
 own cluster with an accelerator-backed model server, see
 [Installation](docs/introduction/installation.md).
 
@@ -143,7 +143,7 @@ packaged crews. See [docs/ecosystem/](docs/ecosystem/) for the full picture.
 
 Kubemoot is an independent open-source project under the Apache License 2.0. Contributing, support, governance, the code of conduct, security reporting, and releases are documented in one place: the [Community section of kubemoot.org](https://kubemoot.org/docs/community/). Ask questions and share ideas in [GitHub Discussions](https://github.com/orgs/kubemoot/discussions). Write to moot@kubemoot.org for anything else. Use security@kubemoot.org only to report a vulnerability, privately.
 
-The [Development Guide](docs/community/development.md) covers the repository layout, prerequisites, and how to build and test each component. Run the install from the [Quickstart](docs/introduction/quickstart.md) on an empty `kind` cluster as a smoke test before opening a pull request. Security details, including the platform's known limitations, are in [SECURITY.md](SECURITY.md).
+The [Development Guide](docs/community/development.md) covers the repository layout, prerequisites, and how to build and test each component. Run the install from the [Quickstart](https://kubemoot.org/docs/introduction/install/) on an empty `kind` cluster as a smoke test before opening a pull request. Security details, including the platform's known limitations, are in [SECURITY.md](SECURITY.md).
 
 ## License
 

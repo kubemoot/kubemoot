@@ -103,4 +103,4 @@ focus is the agentic, multi-model case.
 - [Why Kubemoot](../why-kubemoot/) - where it fits and how it differs from a single
   model, a code-based framework, or a hosted platform.
 - [Overview](../kubemoot-brief/) - what's in the box.
-- [Quickstart](../quickstart/) - run a crew and ask it something.
+- [Quickstart](../install/) - run a crew and ask it something.

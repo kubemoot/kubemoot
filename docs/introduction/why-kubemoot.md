@@ -136,4 +136,4 @@ and how it does it. Share yours in
 [Roadmap](../roadmap/) shows the directions under consideration today.
 
 Next: the [Overview](../kubemoot-brief/) for what's in the box, or the
-[Quickstart](../quickstart/) to run a crew.
+[Quickstart](../install/) to run a crew.
