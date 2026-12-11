@@ -72,7 +72,7 @@ func TestTheSecretGoesOnlyWhenNoLiveRAGSourceIsLeftInTheNamespace(t *testing.T) 
 		t.Run(name, func(t *testing.T) {
 			objs := append([]client.Object{&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: vectorStoreSecretName, Namespace: vsTestNS}}}, c.sources...)
 			cl := cleanupClient(t, objs...)
-			if err := releaseVectorStore(context.Background(), cl, vsTestNS); err != nil {
+			if _, err := releaseVectorStore(context.Background(), cl, vsTestNS); err != nil {
 				t.Fatal(err)
 			}
 			if storeSecretExists(t, cl) == c.gone {
@@ -83,8 +83,37 @@ func TestTheSecretGoesOnlyWhenNoLiveRAGSourceIsLeftInTheNamespace(t *testing.T) 
 }
 
 func TestReleasingAnAlreadyGoneSecretIsNotAnError(t *testing.T) {
-	if err := releaseVectorStore(context.Background(), cleanupClient(t), vsTestNS); err != nil {
+	if _, err := releaseVectorStore(context.Background(), cleanupClient(t), vsTestNS); err != nil {
 		t.Errorf("got %v, want nil", err)
+	}
+}
+
+// The last RAGSource of a namespace may go only when the Secret is gone, and the Secret goes when the
+// cleanup has dropped the schema and removed its finalizer: an uninstall that waits for the RAGSources then
+// waits for that cleanup, while the operator is still there to do it.
+func TestTheLastRAGSourceWaitsForTheSecretsFinalizer(t *testing.T) {
+	held := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: vectorStoreSecretName, Namespace: vsTestNS,
+		Labels: map[string]string{labelComponent: componentVectorStore}, Finalizers: []string{vectorStoreFinalizer}}}
+	r, _, cl := cleanupReconciler(t, vsTestEndpnt, held, ragIn(vsTestNS, "a", true))
+	released, err := releaseVectorStore(context.Background(), cl, vsTestNS)
+	if err != nil || released {
+		t.Fatalf("with the finalizer still on the Secret: released = %v, err = %v; want false, nil", released, err)
+	}
+	if !storeSecretExists(t, cl) {
+		t.Fatal("the Secret is gone before its finalizer ran")
+	}
+	// the cleanup reconciler drops the schema and removes the finalizer
+	if _, err := reconcileStoreSecret(r); err != nil {
+		t.Fatal(err)
+	}
+	released, err = releaseVectorStore(context.Background(), cl, vsTestNS)
+	if err != nil || !released {
+		t.Errorf("after the cleanup: released = %v, err = %v; want true, nil", released, err)
+	}
+	// another live RAGSource: nothing to wait for
+	other := cleanupClient(t, ragIn(vsTestNS, "a", true), ragIn(vsTestNS, "b", false))
+	if released, err := releaseVectorStore(context.Background(), other, vsTestNS); err != nil || !released {
+		t.Errorf("with another RAGSource alive: released = %v, err = %v; want true, nil", released, err)
 	}
 }
 
