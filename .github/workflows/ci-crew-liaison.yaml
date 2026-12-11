@@ -11,6 +11,7 @@ on:
       - 'operator/Makefile'
       - '.github/scripts/go-build-static.sh'
       - '.github/workflows/build-go-binary-image.yaml'
+      - '.github/scripts/assemble-multiarch-image.sh'
       - 'Makefile'
       - 'scripts/verify.sh'
   workflow_dispatch:
@@ -47,14 +48,16 @@ jobs:
       # The image packages this tested binary; the build pod does not compile again.
       - name: Build the static binary
         working-directory: crew-liaison
-        run: ../.github/scripts/go-build-static.sh --x "github.com/kubemoot/kubemoot/crew-liaison/internal/liaison.Version=${GITHUB_SHA::8}" crew-liaison .
+        run: ../.github/scripts/go-build-static.sh --arm64 --x "github.com/kubemoot/kubemoot/crew-liaison/internal/liaison.Version=${GITHUB_SHA::8}" crew-liaison .
 
       - name: Keep the tested binary for the image build
         if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: crew-liaison-binary
-          path: crew-liaison/crew-liaison
+          path: |
+            crew-liaison/crew-liaison
+            crew-liaison/crew-liaison.arm64
           if-no-files-found: error
           retention-days: 3
 
@@ -66,3 +69,6 @@ jobs:
     with:
       name: crew-liaison
       binary: crew-liaison
+    secrets:
+      HARBOR_USERNAME: ${{ secrets.HARBOR_USERNAME }}
+      HARBOR_PASSWORD: ${{ secrets.HARBOR_PASSWORD }}

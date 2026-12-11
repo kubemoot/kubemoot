@@ -124,6 +124,9 @@ jobs:
         with:
           go-version-file: operator/go.mod
           cache-dependency-path: operator/go.sum
+      # test-assemble-multiarch-image.sh runs the real crane against in-memory registries.
+      - name: Install crane
+        run: bash .github/scripts/install-crane.sh
       # The brand copies against brand.lock, the shipped files naming no install, shellcheck, the
       # release path filters, actionlint on every workflow and action (.github/actionlint.yaml
       # names the self-hosted runner label) at a pinned version, and the short shell tests (found,

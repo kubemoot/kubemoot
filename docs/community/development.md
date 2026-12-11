@@ -114,6 +114,22 @@ variables (`KEY=VALUE` lines; `pack build --env-file` takes it too). `build-pake
 the image in the cluster and pushes it to Harbor. Images run as the run image's user, 1002:1001, from
 `/workspace`, started by the launcher at `/cnb/process/web`.
 
+**Architectures.** The static Go images (the operator, mcp-bridge, accelerator-mcp, agent-sidecar,
+crew-liaison, discussion-gateway, fitness-runner, moot-store, query-service-go, scheduling-mcp and
+workspace-access) ship as an index of `linux/amd64` and `linux/arm64`. The Go CI job calls
+`go-build-static.sh --arm64`, which also cross-compiles `<binary>.arm64` (`CGO_ENABLED=0`, nothing runs it).
+The Paketo build pod is `amd64` and cannot run the `arm64` buildpacks, so `build-go-binary-image.yaml`
+leaves the `amd64` image to Paketo and, on main, `assemble-multiarch-image.sh` appends the `arm64`
+binary as one layer onto the `arm64` image of the same pinned `run-static` image, sets the binary as
+the entrypoint, copies the OCI labels, and pushes an index over `:<sha>`. It needs no emulation, no
+privilege and no Docker; it runs `crane` on the ARC runner against Harbor. The release retags and
+copies that tag by digest (`crane copy` keeps indexes), so the candidate, the GHCR copy and the
+cosign signature and SLSA provenance all name the index digest, which covers both platforms. The `arm64`
+image has no Paketo SBOM layer and starts the binary through the entrypoint instead of the launcher.
+Images that run code in the build pod (the Node.js, Java, Python and GraalVM native ones, and the
+Dockerfile ones) stay `amd64` until an `arm64` build host exists. `test-assemble-multiarch-image.sh`
+runs the assembly, the retag and the publish copy against in-memory registries.
+
 - `dashboard/` runs Paketo Node.js on the Node.js major of `.nvmrc`. Its type check, lint, tests and
   build run in the CI `validate` job before the image build.
 - `harness-shim/` packages the shim with goose. `harness-shim/fetch-goose.sh` holds the goose version

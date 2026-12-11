@@ -8,6 +8,13 @@
 # binary is at /workspace/<binary>. The run image is run-static (ca-certificates and
 # tzdata, no libc), and the image runs as the run image's user, 1002:1001, unless the pod
 # sets one.
+#
+# Multi-architecture: when the artifact also holds <binary>.arm64 (go-build-static.sh
+# --arm64), the job turns main's :<sha> image into an index of linux/amd64 and linux/arm64
+# (assemble-multiarch-image.sh). The build pod is amd64 and cannot run the arm64 buildpacks,
+# so the arm64 image is the arm64 variant of the same pinned run image plus the
+# cross-compiled binary, assembled with crane on the runner: no emulation, no privilege.
+# The release retags and copies the index by digest; cosign signs the index digest.
 name: Build Go Binary Image
 
 on:
@@ -21,6 +28,13 @@ on:
         description: 'The file name of the binary in the artifact; the image runs /workspace/<binary>'
         required: true
         type: string
+    secrets:
+      HARBOR_USERNAME:
+        description: 'Harbor user that can push; needed only when the artifact holds an arm64 binary'
+        required: false
+      HARBOR_PASSWORD:
+        description: 'Its password'
+        required: false
 
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
@@ -58,10 +72,20 @@ jobs:
         run: |
           [[ "${NAME}" =~ ^[a-z0-9][a-z0-9-]*$ ]] || { echo "::error::bad image name: ${NAME}"; exit 1; }
           [[ "${BINARY}" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || { echo "::error::bad binary name: ${BINARY}"; exit 1; }
+          # The artifact holds the amd64 binary, and ${BINARY}.arm64 when the image is multi-arch.
           files=("${RUNNER_TEMP}"/app/*)
-          [ "${#files[@]}" -eq 1 ] && [ "${files[0]}" = "${RUNNER_TEMP}/app/${BINARY}" ] \
-            || { echo "::error::want only ${BINARY} in the artifact, found: ${files[*]}"; exit 1; }
+          ok=false
+          if [ -f "${RUNNER_TEMP}/app/${BINARY}" ]; then
+            if [ "${#files[@]}" -eq 1 ]; then ok=true; fi
+            if [ "${#files[@]}" -eq 2 ] && [ -f "${RUNNER_TEMP}/app/${BINARY}.arm64" ]; then ok=true; fi
+          fi
+          "${ok}" || { echo "::error::want ${BINARY} (and optionally ${BINARY}.arm64) in the artifact, found: ${files[*]}"; exit 1; }
           chmod 0755 "${RUNNER_TEMP}/app/${BINARY}"
+          if [ -f "${RUNNER_TEMP}/app/${BINARY}.arm64" ]; then
+            chmod 0755 "${RUNNER_TEMP}/app/${BINARY}.arm64"
+            # The Procfile buildpack packages the whole directory; the arm64 binary is not for the amd64 image.
+            mv "${RUNNER_TEMP}/app/${BINARY}.arm64" "${RUNNER_TEMP}/${BINARY}.arm64"
+          fi
 
       # main pushes :<sha>, which the release retags, and :latest; any other ref pushes
       # only :branch-<sha> (build-image-buildpacks.sh decides the tags per ref).
@@ -84,3 +108,27 @@ jobs:
             --env BP_OCI_LICENSES=Apache-2.0 \
             --env "BP_OCI_REVISION=${SHA}" \
             "${RUNNER_TEMP}/app" "${REGISTRY}/${IMAGE_NAME}"
+
+      # Only main's :<sha> is retagged for a release, so only main gets the index.
+      - name: Add linux/arm64 to the image
+        if: github.ref == 'refs/heads/main'
+        env:
+          SHA: ${{ github.sha }}
+          BINARY: ${{ inputs.binary }}
+          HARBOR_USERNAME: ${{ secrets.HARBOR_USERNAME }}
+          HARBOR_PASSWORD: ${{ secrets.HARBOR_PASSWORD }}
+        run: |
+          arm64="${RUNNER_TEMP}/${BINARY}.arm64"
+          if [ ! -f "${arm64}" ]; then
+            echo "No arm64 binary in the artifact; the image stays linux/amd64 only."
+            exit 0
+          fi
+          if [ -z "${HARBOR_USERNAME}" ] || [ -z "${HARBOR_PASSWORD}" ]; then
+            echo "::error::the caller must pass HARBOR_USERNAME and HARBOR_PASSWORD to add the arm64 image"
+            exit 1
+          fi
+          bash .github/scripts/install-crane.sh
+          crane auth login --insecure "${REGISTRY}" -u "${HARBOR_USERNAME}" --password-stdin <<<"${HARBOR_PASSWORD}"
+          base="$(bash -c 'source "$1/build-image-lib.sh"; pinned_image "$1/buildpacks/images.yaml" run-static' _ "${BUILD_IMAGE_DIR}")"
+          bash .github/scripts/assemble-multiarch-image.sh \
+            "${REGISTRY}/${IMAGE_NAME}" "${SHA}" "${BINARY}" "${arm64}" "${base}"

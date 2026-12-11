@@ -27,8 +27,9 @@ its own page:
 ## Prerequisites
 
 - **`amd64` (x86-64) nodes.** `amd64` is the processor family of Intel and AMD PCs;
-  `arm64` is the family of the Raspberry Pi and Apple silicon. Kubemoot's release images
-  are `amd64` only today, so on an `arm64` node the image pulls but the
+  `arm64` is the family of the Raspberry Pi and Apple silicon. Kubemoot's Go images (the operator and most
+  components) are published for `amd64` and `arm64`; the dashboard, the Java, Python and native
+  images are `amd64` only today, so on an `arm64` node those pull but the
   container does not start: the pod shows `Error` or `CrashLoopBackOff`, and its log
   (`kubectl logs`) says `exec format error`. The [Roadmap](../roadmap/#images-for-arm64) tracks `arm64` images.
 - **A Kubernetes cluster** (Kubernetes 1.35 or later) and `kubectl` configured against it. Cluster-admin
@@ -189,8 +190,8 @@ It needs a supported accelerator and its drivers on the host; see the
 {{% /tab %}}
 {{% tab header="macOS" %}}
 **Prerequisites.** [Docker Desktop](https://www.docker.com/products/docker-desktop/) (the kind node
-runs inside its VM), kind, `kubectl`, `helm` and `python3`. Kubemoot's images are `amd64` only, so
-on Apple silicon they run under emulation or fail to start; see the [Roadmap](../roadmap/#images-for-arm64).
+runs inside its VM), kind, `kubectl`, `helm` and `python3`. The operator and most Go components have `arm64` images; the rest are `amd64` only, so
+on Apple silicon those run under emulation or fail to start; see the [Roadmap](../roadmap/#images-for-arm64).
 
 **Memory.** The script sums the free, inactive and speculative pages of `vm_stat` and needs 9 GB.
 Docker Desktop's VM has its own limit, which the script does not read

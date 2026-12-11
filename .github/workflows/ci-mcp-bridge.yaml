@@ -11,6 +11,7 @@ on:
       - 'operator/Makefile'
       - '.github/scripts/go-build-static.sh'
       - '.github/workflows/build-go-binary-image.yaml'
+      - '.github/scripts/assemble-multiarch-image.sh'
       - 'Makefile'
       - 'scripts/verify.sh'
   workflow_dispatch:
@@ -48,14 +49,16 @@ jobs:
       # The image packages this tested binary; the build pod does not compile again.
       - name: Build the static binary
         working-directory: mcp-bridge
-        run: ../.github/scripts/go-build-static.sh kubemoot-mcp-bridge ./cmd/bridge/
+        run: ../.github/scripts/go-build-static.sh --arm64 kubemoot-mcp-bridge ./cmd/bridge/
 
       - name: Keep the tested binary for the image build
         if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mcp-bridge-binary
-          path: mcp-bridge/kubemoot-mcp-bridge
+          path: |
+            mcp-bridge/kubemoot-mcp-bridge
+            mcp-bridge/kubemoot-mcp-bridge.arm64
           if-no-files-found: error
           retention-days: 3
 
@@ -69,3 +72,6 @@ jobs:
     with:
       name: mcp-bridge
       binary: kubemoot-mcp-bridge
+    secrets:
+      HARBOR_USERNAME: ${{ secrets.HARBOR_USERNAME }}
+      HARBOR_PASSWORD: ${{ secrets.HARBOR_PASSWORD }}

@@ -500,6 +500,12 @@ check "leaves no scratch worktree" 1 "$(git worktree list | wc -l | tr -d ' ')"
 check "copies seven images" 7 "$(grep -c '^crane copy' "$LOG")"
 check "copies by digest" 7 "$(grep '^crane copy' "$LOG" | grep -c '@sha256:')"
 check "pushes the chart to both registries" 2 "$(grep -c '^helm push' "$LOG")"
+# A multi-architecture image is an index: its digest names the whole index, so copying by that
+# digest and signing it covers every platform. Narrowing a copy, a digest read or a signing to
+# one platform would publish or sign only that image (test-multiarch-index.sh runs the real crane).
+check "no registry call narrows an image to one platform" 0 "$(grep -c -- '--platform' "$LOG" || true)"
+check "each image is read once by digest and copied by that digest" "$(grep -c '^crane copy' "$LOG")" \
+  "$(grep '^crane copy' "$LOG" | grep -c "@sha256:[0-9a-f]\{64\} ghcr.test/kubemoot/[a-z-]*:[0-9.]*$")"
 check "logs cosign in to the release registry" 1 "$(grep -c '^cosign login ghcr.test -u u --password-stdin$' "$LOG")"
 copied="$(sed -nE 's#^crane copy --insecure harbor.test/kubemoot/([a-z-]+@sha256:[0-9a-f]+) .*#\1#p' "$LOG" | sort)"
 signed="$(sed -nE 's#^cosign sign --yes ghcr.test/kubemoot/([a-z-]+@sha256:[0-9a-f]+)$#\1#p' "$LOG" | sort)"

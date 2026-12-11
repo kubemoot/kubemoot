@@ -22,8 +22,9 @@ New to Kubernetes, or unsure where each piece runs? Read
 - A node with 2 CPUs and 10 GB free. The script reads the free memory before it changes anything and stops, saying how much is free and what to do, when it is below that; see [A model server on your own machine](../installation/#a-model-server-on-your-own-machine) for the numbers per operating system.
 - **Kubernetes 1.35 or later**, with containerd 2.1 or CRI-O 1.31 or later. The vector store the trial installs mounts its pgvector extension as an image volume. The current `kind` node image qualifies.
 - **`amd64` (x86-64) nodes.** `amd64` is the processor family of Intel and AMD PCs;
-  `arm64` is the family of the Raspberry Pi and Apple silicon. Kubemoot's release images
-  are `amd64` only today, so on an `arm64` node the image pulls but the
+  `arm64` is the family of the Raspberry Pi and Apple silicon. Kubemoot's Go images (the operator and most
+  components) are published for `amd64` and `arm64`; the dashboard, the Java, Python and native
+  images are `amd64` only today, so on an `arm64` node those pull but the
   container does not start: the pod shows `Error` or `CrashLoopBackOff`, and its log
   (`kubectl logs`) says `exec format error`. The [Roadmap](../roadmap/#images-for-arm64) tracks `arm64` images.
 

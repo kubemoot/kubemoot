@@ -72,6 +72,16 @@ check "no stamps: only -s -w" "build -trimpath -ldflags -s -w -o out2 ." "$(past
 run_main --x a/b.X=1 --x a/b.Y=2 out2b . >/dev/null
 check "two stamps through main" "build -trimpath -ldflags -s -w -X a/b.X=1 -X a/b.Y=2 -o out2b ." "$(paste -sd' ' "${work}/go.args")"
 
+run_main --arm64 out8 ./cmd/y/ >/dev/null
+check "--arm64 builds OUTPUT.arm64 for linux/arm64" "CGO_ENABLED=0 GOOS=linux GOARCH=arm64" "$(cat "${work}/go.env")"
+check "--arm64 writes the arm64 binary" binary "$(cat "${work}/out8.arm64")"
+check "--arm64 keeps the amd64 binary" binary "$(cat "${work}/out8")"
+run_main --arm64 --x a/b.X=1 out9 . >/dev/null
+check "--arm64 stamps the arm64 build too" "build -trimpath -ldflags -s -w -X a/b.X=1 -o out9.arm64 ." "$(paste -sd' ' "${work}/go.args")"
+run_main out10 . >/dev/null
+check "without --arm64 no arm64 binary" absent "$([ -e "${work}/out10.arm64" ] && echo present || echo absent)"
+check_fails "refuses an arm64 binary built with cgo" env FAKE_CGO=1 bash -c "cd '$work' && GO='${work}/go' bash '${here}/go-build-static.sh' --arm64 out11 ."
+
 check_fails "refuses a binary built with cgo" env FAKE_CGO=1 bash -c "cd '$work' && GO='${work}/go' bash '${here}/go-build-static.sh' out3 ."
 check_fails "refuses a bad stamp" run_main --x 'a/b.V=1 2' out4 .
 check_fails "refuses a missing package" run_main out5
