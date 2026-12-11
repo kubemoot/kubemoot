@@ -34,11 +34,11 @@ metadata:
     helm.sh/hook-weight: "-10"
     helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
 rules:
-  # Every kubemoot.ai kind, found at run time. Reading and deleting only; discovery
+  # Every kubemoot.ai kind, found at run time. Listing and deleting only; discovery
   # (kubectl api-resources) is open to every authenticated user.
   - apiGroups: ["kubemoot.ai"]
     resources: ["*"]
-    verbs: ["get", "list", "watch", "delete"]
+    verbs: ["get", "list", "delete"]
 ---
 # Source: kubemoot-operator/templates/uninstall-cleanup.yaml
 apiVersion: rbac.authorization.k8s.io/v1

@@ -34,11 +34,11 @@ metadata:
     helm.sh/hook-weight: "-10"
     helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
 rules:
-  # Every kubemoot.ai kind, found at run time. Reading and deleting only; discovery
+  # Every kubemoot.ai kind, found at run time. Listing and deleting only; discovery
   # (kubectl api-resources) is open to every authenticated user.
   - apiGroups: ["kubemoot.ai"]
     resources: ["*"]
-    verbs: ["get", "list", "watch", "delete"]
+    verbs: ["get", "list", "delete"]
 ---
 # Source: kubemoot-operator/templates/uninstall-cleanup.yaml
 apiVersion: rbac.authorization.k8s.io/v1
@@ -119,16 +119,20 @@ spec:
               ns_kinds="$(kinds true)" && cluster_kinds="$(kinds false)" || {
                 echo "cannot discover the $group kinds from the API server" >&2; exit 1; }
 
-              # remaining: one "kind namespace/name finalizers" line for every object left.
+              # remaining: one "kind namespace name finalizers" line for every object left. A get that fails
+              # (the API server is unreachable, the role is forbidden) is never read as "nothing left": it
+              # prints an UNREADABLE line, so the loop goes on until the deadline.
               remaining() {
-                local k
-                for k in $ns_kinds; do
-                  kubectl get "$k" --all-namespaces --no-headers \
-                    -o custom-columns='K:.kind,N:.metadata.namespace,M:.metadata.name,F:.metadata.finalizers' 2>/dev/null
-                done
-                for k in $cluster_kinds; do
-                  kubectl get "$k" --no-headers \
-                    -o custom-columns='K:.kind,N:.metadata.namespace,M:.metadata.name,F:.metadata.finalizers' 2>/dev/null
+                local k scope out err="${TMPDIR:-/tmp}/kubectl-get.err"
+                for k in $ns_kinds $cluster_kinds; do
+                  scope="--all-namespaces"
+                  case " $cluster_kinds " in *" $k "*) scope="" ;; esac
+                  if out="$(kubectl get "$k" $scope --no-headers \
+                    -o custom-columns='K:.kind,N:.metadata.namespace,M:.metadata.name,F:.metadata.finalizers' 2>"$err")"; then
+                    [ -z "$out" ] || echo "$out"
+                  else
+                    echo "UNREADABLE $k: $(head -n 1 "$err")"
+                  fi
                 done
               }
               delete_all() {
@@ -145,6 +149,9 @@ spec:
                   {
                     echo "These $group objects are still there after ${DEADLINE_SECONDS}s (kind namespace name finalizers):"
                     echo "$left"
+                    if grep -q '^UNREADABLE' <<<"$left"; then
+                      echo "The API could not be read for the UNREADABLE kinds above (a failed or forbidden get), so what is left is unknown."
+                    fi
                     echo "Only the operator removes their finalizers, so it is probably not running."
                     echo "Check it: kubectl -n $RELEASE_NAMESPACE get deployment,pods."
                     echo "To clear one by hand: kubectl patch <kind> <name> [-n <namespace>] --type=merge -p '{\"metadata\":{\"finalizers\":null}}'"
