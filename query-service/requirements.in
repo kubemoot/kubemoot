@@ -5,8 +5,8 @@
 # (Python 3.14, the image's Python). Dependabot updates both.
 
 # Web framework
-fastapi>=0.165.0,<0.166.0
-uvicorn[standard]>=0.54.0,<0.55.0
+fastapi>=0.165.2,<0.166.0
+uvicorn[standard]>=0.56.0,<0.57.0
 
 # HTTP client for embedding calls
 httpx>=0.29.0,<0.30.0
