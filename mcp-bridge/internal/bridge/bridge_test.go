@@ -250,3 +250,33 @@ func TestNoResponseCarriesACORSHeader(t *testing.T) {
 		t.Errorf("sse content type = %q", got)
 	}
 }
+
+// flushWatcher records how many SSE sessions the bridge had registered each time the response was
+// flushed, which is when a client can first read the endpoint event.
+type flushWatcher struct {
+	*httptest.ResponseRecorder
+	b       *Bridge
+	flushed []int
+}
+
+func (f *flushWatcher) Flush() {
+	f.b.clientMu.Lock()
+	f.flushed = append(f.flushed, len(f.b.clients))
+	f.b.clientMu.Unlock()
+}
+
+// A client posts as soon as it reads the endpoint event, and a reply for a session the bridge has not
+// registered yet is dropped, so the session must exist before the event is flushed.
+func TestHandleSSE_RegistersTheSessionBeforeAnnouncingIt(t *testing.T) {
+	b := New("/tmp", 8080, "/healthz")
+	w := &flushWatcher{ResponseRecorder: httptest.NewRecorder(), b: b}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	b.handleSSE(w, httptest.NewRequest(http.MethodGet, "/sse", nil).WithContext(ctx))
+	if len(w.flushed) == 0 || w.flushed[0] != 1 {
+		t.Fatalf("sessions registered at the first flush = %v, want 1", w.flushed)
+	}
+	if !strings.Contains(w.Body.String(), "event: endpoint") {
+		t.Fatalf("no endpoint event: %q", w.Body.String())
+	}
+}

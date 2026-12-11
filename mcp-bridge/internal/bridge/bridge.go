@@ -425,15 +425,17 @@ func (b *Bridge) handleSSE(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Connection", "keep-alive")
 
-	// Send endpoint event with session ID so MCP clients know where to POST messages
+	// The session is registered before its id is announced: a client posts as soon as it reads the
+	// endpoint event, and a reply that finds no session is dropped.
 	sessionID := generateSessionID()
-	_, _ = fmt.Fprintf(w, "event: endpoint\ndata: /message?sessionId=%s\n\n", sessionID)
-	flusher.Flush()
-
 	ch := make(chan []byte, 64)
 	b.clientMu.Lock()
 	b.clients[sessionID] = ch
 	b.clientMu.Unlock()
+
+	// Send endpoint event with session ID so MCP clients know where to POST messages
+	_, _ = fmt.Fprintf(w, "event: endpoint\ndata: /message?sessionId=%s\n\n", sessionID)
+	flusher.Flush()
 
 	defer func() {
 		b.clientMu.Lock()
