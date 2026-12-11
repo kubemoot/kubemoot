@@ -140,7 +140,13 @@ jobs:
       # The full level writes the coverage profile (make test); SonarQube reads it from the sonar job.
       - name: Keep the coverage profile for SonarQube
         if: ${{ !cancelled() && inputs.envtest }}
-        run: mkdir -p coverage/operator && cp operator/cover.out coverage/operator/cover.out
+        # make test runs with -coverpkg=./..., so a block appears once per test binary; merge them
+        # into one line per block (counts added).
+        run: |
+          mkdir -p coverage/operator
+          awk 'NR == 1 { print; next } { if (!($1 in n)) { order[++m] = $1; n[$1] = $2 } c[$1] += $3 }
+               END { for (i = 1; i <= m; i++) print order[i], n[order[i]], c[order[i]] }' \
+            operator/cover.out > coverage/operator/cover.out
 
       - name: Upload the coverage profile
         if: ${{ !cancelled() && inputs.envtest }}
@@ -207,12 +213,18 @@ jobs:
       - name: Tests (short and medium)
         if: inputs.medium_tests
         working-directory: ${{ matrix.module }}
-        run: go test -count=1 -coverprofile=cover.out ./...
+        run: go test -count=1 -coverpkg=./... -coverprofile=cover.out ./...
 
       # SonarQube reads the coverage in the sonar job, which runs no tests.
       - name: Keep the coverage profile for SonarQube
         if: ${{ !cancelled() && inputs.medium_tests }}
-        run: mkdir -p coverage/${{ matrix.module }} && cp ${{ matrix.module }}/cover.out coverage/${{ matrix.module }}/cover.out
+        # -coverpkg makes every test binary report every package of the module, so a block appears once
+        # per binary; merge them into one line per block (counts added), the form any importer reads the same.
+        run: |
+          mkdir -p coverage/${{ matrix.module }}
+          awk 'NR == 1 { print; next } { if (!($1 in n)) { order[++m] = $1; n[$1] = $2 } c[$1] += $3 }
+               END { for (i = 1; i <= m; i++) print order[i], n[order[i]], c[order[i]] }' \
+            ${{ matrix.module }}/cover.out > coverage/${{ matrix.module }}/cover.out
 
       - name: Upload the coverage profile
         if: ${{ !cancelled() && inputs.medium_tests }}
