@@ -12,15 +12,12 @@ package controller
 
 import (
 	"context"
-	"errors"
-	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/event"
-	logf "sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 
 	"github.com/kubemoot/kubemoot/operator/internal/busacct"
@@ -40,16 +37,7 @@ type ClusterBusReconciler struct {
 // Reconcile ensures the cluster account and the cluster component credentials. It is idempotent: on a
 // cluster that has them it changes nothing, and it renews the short-lived credentials every busResync.
 func (r *ClusterBusReconciler) Reconcile(ctx context.Context, _ ctrl.Request) (ctrl.Result, error) {
-	err := r.Bus.ensureCluster(ctx)
-	switch {
-	case errors.Is(err, busacct.ErrNoTrust):
-		// The trust Secret appearing triggers this again; the requeue is the safety net.
-		return ctrl.Result{RequeueAfter: time.Minute}, nil
-	case err != nil:
-		logf.FromContext(ctx).Info("The cluster bus account is not ready", "error", err.Error())
-		return ctrl.Result{RequeueAfter: 30 * time.Second}, nil
-	}
-	return ctrl.Result{RequeueAfter: busResync}, nil
+	return busRequeue(ctx, r.Bus.ensureCluster(ctx)), nil
 }
 
 // trustSecretOnly passes events of the trust Secret in the operator's namespace and no other object.

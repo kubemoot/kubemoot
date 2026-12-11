@@ -540,6 +540,7 @@ func runOperator() {
 	defer closeBus()
 	natsPublisher := natsPool.Cluster()
 	busStates := controller.NewBusStates()
+	bus := &controller.BusReconciler{Client: mgr.GetClient(), Bus: busManager, Pool: natsPool, States: busStates}
 	netPol := newNetPolicySync(mgr)
 
 	// The install CA that signs the serving certificates of the services that carry tokens.
@@ -621,12 +622,9 @@ func runOperator() {
 			Store:              mootStoreConfig(),
 			Data:               mootDataRemover(mgr.GetClient(), busManager, natsPool),
 		}).SetupWithManager},
-		{"Bus", (&controller.BusReconciler{
-			Client: mgr.GetClient(), Bus: busManager, Pool: natsPool, States: busStates,
-		}).SetupWithManager},
+		{"Bus", bus.SetupWithManager},
 		{"BusCluster", (&controller.ClusterBusReconciler{
-			Client: mgr.GetClient(), Namespace: controller.OperatorNamespace(),
-			Bus: &controller.BusReconciler{Client: mgr.GetClient(), Bus: busManager, Pool: natsPool, States: busStates},
+			Client: mgr.GetClient(), Namespace: controller.OperatorNamespace(), Bus: bus,
 		}).SetupWithManager},
 		{"BusAccess", (&controller.BusAccessReconciler{
 			Client: mgr.GetClient(), Bus: busManager, OperatorNamespace: controller.OperatorNamespace(),
