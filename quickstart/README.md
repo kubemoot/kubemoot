@@ -17,7 +17,7 @@ unreleased testing).
 |---|---|
 | `nats-values.yaml` | values of the upstream NATS chart: JetStream on, one replica, operator mode |
 | `operator-values.yaml` | the operator chart's values for the trial: placement service, dashboard with no route, a `ModelServer` for Ollama and one model, `granite4.1:3b`, in the catalog |
-| `ollama.yaml` | the CPU Ollama Deployment, used when no model server runs on the machine |
+| `ollama.yaml` | the CPU Ollama Deployment, used when no model server runs on the machine. Its models live on a 10 Gi PersistentVolumeClaim (`ollama-models`, the cluster's default StorageClass), so a restart of its pod, the operator or the node does not download them again; the Deployment uses the `Recreate` strategy because that volume can be held by one pod at a time, and `kmctl uninstall` deletes the volume. Rerunning `kmctl install --rerun` over an install from before this volume existed replaces the Ollama Deployment and downloads the models once more, onto the new volume |
 | `crew/` | the Moot `hello`, the six `PromptModule`s, the agents and the Crew: a coordinator and one Tooler, no `Model`s (agents are scheduled from the catalog) |
 | `fetch-chart.sh` | downloads a chart from a repository with retries (the chaos and identity test scripts use it) |
 
@@ -130,8 +130,8 @@ The sizes are held in [models.yaml](models.yaml) (`downloads:` and the chat mode
 ## Troubleshooting
 
 - **The answer says no agent contributed.** The small model sometimes stands aside. Ask again.
-- **The NATS pod stays `Pending`.** NATS keeps its stream on a PersistentVolumeClaim, so
-  the cluster needs a default StorageClass. `kind` provides one; `kmctl install` checks this on an
+- **The NATS or Ollama pod stays `Pending`.** NATS keeps its stream, and Ollama its models,
+  on a PersistentVolumeClaim, so the cluster needs a default StorageClass. `kind` provides one; `kmctl install` checks this on an
   existing context before it installs.
 - **"Kubemoot is already installed in context ..."** `kmctl install` does not install over an
   existing install. Remove it with `kmctl uninstall`, or pass `--rerun` if kmctl made it.
