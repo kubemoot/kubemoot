@@ -197,6 +197,8 @@ namespaces the quickstart made. A kind cluster the quickstart created is deleted
 | the chat model `granite4.1:3b` (Apache-2.0) | 2.1 GB | the Ollama tag in [operator-values.yaml](operator-values.yaml) and [models.yaml](models.yaml) |
 | the embedding model `nomic-embed-text` | 0.27 GB | |
 
+The CPU default is `granite4.1:3b` because it gave the most correct answers without repeating the question back in a comparison of small CPU models on crew questions, measured on one laptop CPU; the table and reasoning are in [The CPU model](https://kubemoot.org/docs/introduction/install/#the-cpu-model) on the install page.
+
 The sizes are held in [models.yaml](models.yaml) (`downloads:` and the chat model's `sizeGB`), which `kmctl install` reads to print its estimate; a test keeps this table in step with it.
 
 ## Troubleshooting
