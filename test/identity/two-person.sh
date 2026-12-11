@@ -66,6 +66,9 @@ step() { printf '\n== %s ==\n' "$*"; }
 pass() { echo "ok   $1"; }
 fail() { echo "FAIL $1: $2"; failures=$((failures + 1)); }
 
+# busaccess_active NAME: the access has a credential (the command is evaluated on every poll).
+busaccess_active() { [ "$(kubectl get busaccess "$1" -o jsonpath='{.status.phase}')" = Active ]; }
+
 # wait_until LABEL SECONDS COMMAND...: poll until COMMAND succeeds. The budget is a safety net.
 wait_until() {
   local label="$1" budget="$2"; shift 2
@@ -231,7 +234,7 @@ kind: BusAccess
 metadata: {name: identity-test}
 spec: {namespace: $NS, reason: "the identity test reads the request stream and stands in for the coordinator", duration: 60m, write: true}
 YAML
-wait_until "BusAccess identity-test" 120 test "$(kubectl get busaccess identity-test -o jsonpath='{.status.phase}')" = Active
+wait_until "BusAccess identity-test" 120 busaccess_active identity-test
 kubectl -n kubemoot get secret busaccess-identity-test -o jsonpath='{.data.nats\.creds}' | base64 -d \
   | kubectl -n nats exec -i natsbox -- sh -c 'cat > /tmp/bus.creds'
 nats_cli() { kubectl -n nats exec natsbox -- nats --server nats://nats.nats.svc:4222 --creds /tmp/bus.creds "$@"; }

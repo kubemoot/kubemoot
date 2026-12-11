@@ -55,6 +55,9 @@ trap cleanup EXIT
 
 step() { printf '\n== %s ==\n' "$*"; }
 
+# busaccess_active NAME: the access has a credential (the command is evaluated on every poll).
+busaccess_active() { [ "$(kubectl get busaccess "$1" -o jsonpath='{.status.phase}')" = Active ]; }
+
 # wait_until LABEL SECONDS COMMAND...: poll until COMMAND succeeds. The budget is a safety net.
 wait_until() {
   local label="$1" budget="$2"; shift 2
@@ -142,7 +145,7 @@ kind: BusAccess
 metadata: {name: $name}
 spec: {namespace: $ns, reason: "isolation test seeds and inspects the namespace", duration: 30m, write: $write}
 YAML
-  wait_until "BusAccess $name" 120 test "$(kubectl get busaccess "$name" -o jsonpath='{.status.phase}')" = Active
+  wait_until "BusAccess $name" 120 busaccess_active "$name"
 done
 
 step "the credentials, and the server"
