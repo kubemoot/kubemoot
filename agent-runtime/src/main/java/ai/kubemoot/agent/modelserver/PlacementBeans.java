@@ -55,13 +55,14 @@ public class PlacementBeans {
 
     /** The server documents from the placement service, or a refusal that says why there are none. */
     static ServerSelector.StateDocuments serverDocuments(PlacementClients clients) {
-        if (clients.client().isEmpty()) {
+        var configured = clients.client();
+        if (configured.isEmpty()) {
             return () -> {
                 throw new java.io.IOException("no placement service is configured, so the call runs on the "
                         + "model server this agent is bound to");
             };
         }
-        PlacementClient client = clients.client().get();
+        PlacementClient client = configured.orElseThrow();
         return () -> {
             var answer = client.get(PlacementClient.API_ROOT + "/servers");
             if (answer.status() != 200 || answer.body() == null || !answer.body().isArray()) {
@@ -91,11 +92,12 @@ public class PlacementBeans {
     CallPlacement callPlacement(CallPlanner local, PlacementClients clients, ServerSelector selector,
                                 AgentIdentity identity, AgentProperties props, ObjectMapper mapper,
                                 MeterRegistry registry) {
-        if (clients.client().isEmpty()) {
+        var configured = clients.client();
+        if (configured.isEmpty()) {
             return local;
         }
         log.info("Placement runs in the placement service at {}", clients.url());
-        return new RemoteCallPlanner(clients.client().get(), selector, identity,
+        return new RemoteCallPlanner(configured.orElseThrow(), selector, identity,
                 props.scheduler().placementPolicy(), mapper, registry);
     }
 

@@ -70,17 +70,16 @@ final class CatalogSources implements SourcedClaims.Sources {
     private Set<String> readLabels(String agent) {
         var forms = new HashSet<String>();
         for (var call : calls) {
-            if (!readable(call, agent)) {
-                continue;
-            }
-            try {
-                var fetched = reader.read(call, Math.max(1, perResultChars) * BYTES_PER_CHAR);
-                if (fetched != null && fetched.text() != null) {
-                    addForms(fetched.text(), forms);
+            if (readable(call, agent)) {
+                try {
+                    var fetched = reader.read(call, Math.max(1, perResultChars) * BYTES_PER_CHAR);
+                    if (fetched != null && fetched.text() != null) {
+                        addForms(fetched.text(), forms);
+                    }
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    break;
                 }
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                break;
             }
         }
         return forms;

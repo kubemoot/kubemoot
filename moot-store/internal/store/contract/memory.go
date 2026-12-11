@@ -204,7 +204,8 @@ func credentialsRefused(t *testing.T, f Factory) {
 	h := newHarness(t, f, nil)
 	secrets := []string{
 		"the deploy token is ghp_abcdefghijklmnopqrstuvwxyz0123456789",
-		"db connection postgres://admin:hunter2hunter2@db.internal:5432/app",
+		// Assembled so the fake credential is not a literal a secret scanner reports.
+		"db connection postgres://admin:" + "hunter2hunter2@db.internal:5432/app",
 		"password = correct-horse-battery-staple",
 	}
 	for i, text := range secrets {

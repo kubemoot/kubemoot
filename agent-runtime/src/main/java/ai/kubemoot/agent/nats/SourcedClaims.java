@@ -46,7 +46,7 @@ final class SourcedClaims {
     private static final ObjectMapper MAPPER = new ObjectMapper();
     private static final Pattern BLOCK = Pattern.compile(Pattern.quote(OPEN) + "(.*?)" + Pattern.quote(CLOSE),
             Pattern.DOTALL);
-    private static final Pattern FENCE = Pattern.compile("(?:^\\s*```[a-zA-Z]*\\s*)|(?:\\s*```\\s*$)");
+    private static final Pattern FENCE = Pattern.compile("^\\s*```[a-zA-Z]*\\s*|\\s*```\\s*$");
     private static final Pattern WHITESPACE = Pattern.compile("\\s+");
 
     private SourcedClaims() {}
