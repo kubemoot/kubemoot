@@ -226,6 +226,35 @@ list is not requested, since the check sends no credentials.
 
 See `k8s/tests/README.md` for what each test covers.
 
+### Try a change in a local kind cluster
+
+Pushing to main takes 7 to 8 minutes to reach a cluster. To try a change to a Go component
+in one to two minutes, install Kubemoot in a local kind cluster and load your build into it:
+
+```bash
+kind create cluster --name kubemoot
+kmctl install                          # the released operator, as a user gets it
+go install github.com/google/ko@v0.19.1   # once; the version the script pins
+scripts/dev-load.sh operator           # build with ko, load into kind, roll the deployment
+```
+
+`scripts/dev-load.sh COMPONENT [--kind-name NAME] [--namespace NS] [--timeout 3m]` builds the
+component with [ko](https://ko.build) (no Dockerfile), tags it with the short git sha plus
+`-dev`, loads it into the kind nodes, points the deployment at it and waits for the rollout. On
+a failed rollout it prints the pod's last events and log tail. It covers `operator` and
+`crew-liaison`, the Go components the operator chart deploys as fixed Deployments. It refuses
+Java and native components such as `agent-runtime` (use the CI path), components the operator
+creates itself (it would undo the change), and any cluster that is not a local kind cluster.
+
+It reads the cluster from `kind get kubeconfig` into a private temporary file, so your own
+kubeconfig is not touched; from WSL it also reaches a cluster created in PowerShell, because
+Docker Desktop is shared. The `kubectl set image` is deliberately imperative: this is for
+disposable local clusters, never the homelab or any GitOps-managed cluster.
+
+Use it to iterate on a component's behavior in a real cluster. Push a branch and merge when the
+change is ready: CI is the gate, and only a merge builds the release candidate, the images
+for every component, and the chart.
+
 ## Test tiers
 
 Every test is short, medium or long, so a pull request stays fast and nothing is dropped.
