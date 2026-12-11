@@ -9,7 +9,7 @@ This guide builds a crew from its parts. A crew is a set of Kubernetes resources
 chart so they version and deploy as a unit.
 
 To see a complete small crew before writing your own, scaffold the
-[starter crew](../starter-crew/) with `kmctl create`.
+[starter crew](../starter-crew/) with `kmctl crew init --archetype kubernetes-reader`.
 
 ## What a crew is made of
 

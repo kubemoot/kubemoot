@@ -33,7 +33,7 @@ These flags apply to every command:
 | `--verbose` | `-v` | | Print the underlying error after the message of a failed command (`KMCTL_DEBUG=1` does the same) |
 | `--help` | `-h` | | Show help for the command |
 
-`-A` (`--all-namespaces`) and `-o` (`--output`) are not global. They belong to the commands that list or print resources, and their meaning varies by command (for example, `-o` is the rendering of the stream for `kmctl conversation ask`). Where it exists, `-o` always names an output format or a stream rendering, never a path. Commands that write files take a path flag instead: `--dir` for `kmctl create` and `kmctl memory export`, `--output-file` for `kmctl fitness download` and `kmctl conversation export`. The old `-o`/`--output` spelling on those four commands still works for one release, is hidden from help, and prints a deprecation message on stderr. A value of `-` is refused: these commands write a file or directory, never standard output.
+`-A` (`--all-namespaces`) and `-o` (`--output`) are not global. They belong to the commands that list or print resources, and their meaning varies by command (for example, `-o` is the rendering of the stream for `kmctl conversation ask`). Where it exists, `-o` always names an output format or a stream rendering, never a path. Commands that write files take a path flag instead: `--dir` for `kmctl crew init` and `kmctl memory export`, `--output-file` for `kmctl fitness download` and `kmctl conversation export`. The old `-o`/`--output` spelling on those four commands still works for one release, is hidden from help, and prints a deprecation message on stderr. A value of `-` is refused: these commands write a file or directory, never standard output.
 
 ## Mistyped subcommands
 
@@ -196,30 +196,58 @@ kmctl status
 
 ---
 
-## kmctl create
+## kmctl install
 
 ```
-kmctl create <name> [flags]
+kmctl install [--context NAME | --new-kind] [--model-server host|cpu] [--model NAME] [--dry-run] [--yes]
 ```
 
-Scaffold a working crew directory. The output is a set of Kubemoot manifests ready
-to review, customise, and apply with `kmctl apply -f`. Think of it like `helm create`'s
-nginx chart: a small, complete example that works on a fresh install, to change into your
-own crew.
+Install Kubemoot on one machine from the published charts: the operator, NATS and a starter crew named `hello`. It
+asks where to install, which model server and which model, shows the plan, installs, and ends on a readiness check.
+Every question has a flag, so a fully flagged run asks nothing. `--ask "QUESTION"` adds a last step that puts a question
+to the crew. `--source`, `--insecure-registry` and `--registry-auth` take the charts and images from a private registry.
+[Install with kmctl](/docs/introduction/install/) documents the screens, every flag and the model choice, and
+[After You Install](/docs/introduction/next-steps/) says what to do next.
 
-The scaffolded crew is the **starter crew**: a read-only guide to the Kubernetes namespace
-it is installed into. Ask it what is running, what is wrong, and why; it reads the
-namespace with real tools and answers from what it found. It never changes anything. See
-[The starter crew](../../user-guides/starter-crew/) for what it contains and a walkthrough.
+## kmctl uninstall
 
-`<name>` is the crew's technical name and becomes the Kubernetes name of its objects. It
+```
+kmctl uninstall [--context NAME] [--plan] [--yes] [--keep-cluster] [--include-others]
+```
+
+Remove what `kmctl install` recorded and nothing else: the starter crew and its Moot, the Helm releases, the model
+server and models the install registered, the Kubemoot definitions, the namespaces it made and, last, the kind cluster
+when the install created it. `--plan` shows the plan and stops. It never deletes a cluster or context the install did
+not create, and it is idempotent: with nothing left it says "Nothing to remove". See
+[Uninstall](/docs/introduction/install/#uninstall).
+
+---
+
+## kmctl crew init
+
+```
+kmctl crew init <name> [flags]
+```
+
+Scaffold a crew directory on this machine. It writes files and changes nothing in a cluster. The output is a set
+of Kubemoot manifests ready to review, customise, and apply with `kmctl apply -f`.
+
+By default the scaffold is one coordinator and nothing else. Until you add agents with
+[`kmctl agent add`](#kmctl-agent-add), the crew answers each question from its coordinator, from the
+model's own knowledge, with no tools. `--archetype kubernetes-reader` scaffolds the **starter crew** instead: a
+read-only guide to the Kubernetes namespace it is installed into. Ask it what is running, what is wrong, and why; it
+reads the namespace with real tools and answers from what it found. It never changes anything. See
+[The starter crew](../../user-guides/starter-crew/) for what it contains and a walkthrough. The sections below describe
+the starter crew's output.
+
+`<name>` is the crew's Kubernetes name and becomes the Kubernetes name of its objects. It
 must be a DNS-1123 label: lowercase letters, digits, and hyphens, starting and ending with a
 letter or digit, at most 36 characters. The operator names objects after the crew, and the
 longest is the tool index Service `<crew>-kubernetes-mcp-tools-query`, which must fit a
 63-character DNS label (and the name stays under Helm's 53-character release-name limit).
 `--display-name` sets the name people read.
 
-On a TTY, `kmctl create` runs interactively: it asks for the display name first (default:
+On a TTY, `kmctl crew init` runs interactively: it asks for the display name first (default:
 `<name>`), then the number of specialists. Pass `--no-input` with explicit flags to make it
 scriptable.
 
@@ -230,7 +258,7 @@ call tools (`capability/tool-calling: "true"`), mulling ranks the allowed models
 to favor the model calibration measured fastest. The scheduler matches those rules against
 the cluster's [model catalog](../models/#the-model-catalog), so the same crew installs on any
 cluster with a model that can call tools. Scaffolding needs no cluster. When the current
-cluster can be read, `kmctl create` reads its catalog and warns when no model in it can call
+cluster can be read, `kmctl crew init` reads its catalog and warns when no model in it can call
 tools; such a crew applies Ready and runs, degraded and without tools, on the best model the catalog has until a model server offers one that calls tools.
 See [kmctl model list](#kmctl-model-list).
 
@@ -269,7 +297,7 @@ demo/
 **The Moot.** Who may ask a crew is set by the [Moot](../moot/) that owns its namespace, not by the crew,
 so the scaffolded `Crew` sets no access. A Moot is cluster scoped and named for the project, and the
 operator creates the namespace it owns (`spec.namespacePattern`, default `*`: the namespace is the Moot's
-name) and records it in `status.namespace`. `kmctl create` also writes `<name>-moot.yaml` next to
+name) and records it in `status.namespace`. `kmctl crew init` also writes `<name>-moot.yaml` next to
 `<dir>/<name>/`, never inside it (a crew chart that rendered the Moot would fight any other chart
 in the namespace over it): a Moot named `<name>` with `namespacePattern: "*"` and
 `spec.door.access.allowAnonymous: true`, so the namespace is `<name>`. With `-n NAME` the project is named
@@ -286,8 +314,10 @@ and the layout its Crew Sources view expects a chart source to have.
 
 | Flag | Short | Description |
 |---|---|---|
+| `--archetype NAME` | | What to scaffold: `coordinator` (the default, one coordinator) or `kubernetes-reader` (the read-only Kubernetes starter) |
+| `--moot NAME` | | The Moot (the project) the crew belongs to. It owns the crew's namespace, which the manifests name (default: `<name>`; `-n` is the same) |
 | `--display-name "..."` | | The name people read: any one line of text, no line breaks, tabs, or control characters, at most 100 characters (default: `<name>`). Stored as the `kubemoot.ai/display-name` annotation |
-| `--members N` | | Specialists beside the coordinator, 1 to 5 (default: prompted interactively). Size 1 is `workloads`; each larger size adds the next of `events`, `networking`, `config`, and `reviewer` |
+| `--members N` | | With `--archetype kubernetes-reader`: agents beside the coordinator, 1 to 5 (default: prompted interactively). Size 1 is `workloads`; each larger size adds the next of `events`, `networking`, `config`, and `reviewer` |
 | `--no-input` | | Never prompt; inputs not given as flags take their defaults |
 | `--dir DIR` | | Directory to write scaffold output (default: `.`) |
 | `--context` | | Kubeconfig context whose model catalog is checked for a model that can call tools (a global `kmctl` flag) |
@@ -369,7 +399,7 @@ the namespace it was scaffolded for until you change that line.
 **Example (interactive):**
 
 ```bash
-kmctl create demo
+kmctl crew init demo --archetype kubernetes-reader
 # Display name, the name people read (any text): Demo Crew
 # How many specialists beside the coordinator (1-5)? 3
 # Scaffolded crew "demo" (3 specialist(s) beside the coordinator) in ./demo: ...
@@ -378,7 +408,7 @@ kmctl create demo
 **Example (scripted):**
 
 ```bash
-kmctl create demo \
+kmctl crew init demo --archetype kubernetes-reader \
   --members 3 \
   --no-input \
   --dir /tmp/crews
@@ -388,7 +418,7 @@ kmctl create demo \
 **Example (as a Helm chart):**
 
 ```bash
-kmctl create demo --chart --members 2 --no-input
+kmctl crew init demo --archetype kubernetes-reader --chart --members 2 --no-input
 # Scaffolded crew "demo" (2 specialist(s) beside the coordinator) in ./demo:
 #   demo/Chart.yaml
 #   demo/values.yaml
@@ -408,7 +438,7 @@ kmctl create demo --chart --members 2 --no-input
 **Example (with a display name):**
 
 ```bash
-kmctl create homelab-health-guide --display-name "Homelab Health Guide"
+kmctl crew init homelab-health-guide --archetype kubernetes-reader --display-name "Homelab Health Guide"
 # Scaffolded crew "Homelab Health Guide" (homelab-health-guide) ...
 ```
 
@@ -423,6 +453,8 @@ namespace, whatever its name.
 
 ```bash
 kmctl moot list
+kmctl moot get NAME
+kmctl moot describe NAME
 kmctl moot create NAME [--namespace-pattern PATTERN] [--dry-run]
 kmctl moot delete NAME [--yes] [--dry-run]
 ```
@@ -432,6 +464,12 @@ kmctl moot delete NAME [--yes] [--dry-run]
 List the Moots whose namespace you may view, through the operator's reports API as you. A Moot with no
 namespace yet is not listed. Where that API is not installed, the cluster's own list is read, which takes
 the right to list `moots`. Takes `-o wide`, `-o yaml` and `-o json`.
+
+### kmctl moot get and describe
+
+`get` prints one Moot: its name, the namespace it owns, whether it is ready and the address of its door. `describe`
+shows its spec, status, crews and recent events. Both ask the operator as you, so they find only a Moot whose
+namespace you may view.
 
 ### kmctl moot create
 
@@ -521,6 +559,21 @@ kmctl crew wait demo -n crew-demo
 kmctl crew wait demo -n crew-demo --for reconciled --timeout 2m
 ```
 
+### kmctl crew delete
+
+```
+kmctl crew delete <name> [-n <namespace>] [--yes] [--dry-run] [--ignore-not-found] [--force]
+```
+
+Delete the Crew and every Kubemoot object in its namespace that carries the label `kubemoot.ai/crew=<name>` (its
+prompt modules, MCP servers, gateways, scheduling policy and agents, which `kmctl crew init` labels). It lists them,
+asks, and deletes; the operator's finalizers and owner references then remove what the crew owns. The namespace is
+`-n` when given, otherwise the current namespace if the crew is there, else the namespace named `<name>`.
+`kmctl` manages Kubemoot objects only: a ServiceAccount, Role or ConfigMap the scaffold also labeled stays, and the
+command says how to remove them with `kubectl`. It does not delete a Moot or its namespace; `kmctl moot delete` does.
+When the Crew itself is already gone, the command refuses rather than delete what it left behind, and `--force`
+deletes the labeled leftovers anyway. `--ignore-not-found` succeeds when the crew is already gone.
+
 ---
 
 ## kmctl agent
@@ -562,6 +615,35 @@ Show details of a single Agent, including scheduling status and model assignment
 ```bash
 kmctl agent get demo-specialist-0
 kmctl agent get demo-specialist-0 -o yaml
+```
+
+### kmctl agent add
+
+```
+kmctl agent add <name> --crew <dir> [--role ROLE] [--purpose "..."] [--category WORD] [--no-input]
+```
+
+Write one more agent into a crew's directory, one at a time, the way `kmctl crew init` wrote the crew: files only,
+nothing in a cluster. It writes an `Agent` and its system prompt, which it builds in ADL from the purpose you give in
+plain words, to `agent-<name>.yaml` (`templates/agent-<name>.yaml` in a chart). Apply the crew again with
+`kmctl apply -f` to deploy it, then `kmctl crew wait`. The coordinator is never added this way: a crew has one.
+
+| Flag | Description |
+|---|---|
+| `--crew DIR` | The crew's directory, as `kmctl crew init` wrote it (required) |
+| `--role ROLE` | How Kubemoot sees the agent: `tooler`, `analyst` or `researcher` (prompted if unset) |
+| `--purpose "..."` | What the agent is for, in plain words (prompted if unset) |
+| `--category WORD` | A word of your own that groups agents. Only people read it, in `kmctl agent list` and `kmctl crew describe` (optional) |
+| `--no-input` | Never prompt; `--purpose` and `--role` are then required |
+
+A tooler calls tools from an MCP server: add an `MCPServer` to the crew and list the tools it may call in the
+agent's `enabledTools`.
+
+**Example:**
+
+```bash
+kmctl agent add pod-reader --crew ./demo --role tooler \
+  --purpose "Reads the pods of this namespace and says which are unhealthy" --category kubernetes
 ```
 
 ---
@@ -633,7 +715,7 @@ namespace `-n` names; `-o yaml|json|kyaml` prints the entries as a list.
 | `PRESENT` | `no` for a model the cluster owner asked for that the server does not have yet |
 
 When no model in the catalog can call tools, it warns: a crew that requires one, as every
-crew `kmctl create` scaffolds does, applies Ready and runs, degraded and without tools, on the best model the catalog
+crew `kmctl crew init` scaffolds does, applies Ready and runs, degraded and without tools, on the best model the catalog
 has until a model server offers one.
 
 **Example:**
@@ -1733,4 +1815,4 @@ stderr is a terminal, `NO_COLOR` is unset, and `TERM` is not `dumb`.
 - [kmctl - the CLI](../../ecosystem/kmctl/) - overview and role in the ecosystem
 - [kmctl User Guide](../../user-guides/kmctl/) - quickstart and shell completion; [install kmctl](https://github.com/kubemoot/kmctl#install) from the release
 - [Build a Crew](../../user-guides/build-a-crew/) - the resource-level workflow `kmctl` streamlines
-- [CrewForge](../../ecosystem/crewforge/) - the VS Code extension that runs `kmctl create --chart` for its Create Crew command
+- [CrewForge](../../ecosystem/crewforge/) - the VS Code extension that runs `kmctl crew init --chart` for its Create Crew command
