@@ -126,7 +126,7 @@ MIN_K8S_ASSETS = KUBEMOOT_MIN_K8S_ASSETS="$(shell $(ENVTEST) use $(MIN_K8S_VERSI
 
 .PHONY: test-short
 test-short: manifests generate fmt vet envtest ## Run the short tests only (go test -short): what pull requests and main run; medium and long tests skip.
-	$(MIN_K8S_ASSETS) go test -short ./...
+	KUBEMOOT_MIN_K8S_ASSETS="$(shell $(ENVTEST) use $(MIN_K8S_VERSION) --bin-dir $(LOCALBIN) -p path)" go test -short ./...
 
 .PHONY: test-medium
 test-medium: manifests generate fmt vet envtest ## Run every test except the envtest suite (TestControllers): the short and medium tests; the chart CRDs are applied to the minimum-version API server.
