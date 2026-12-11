@@ -72,5 +72,12 @@ refuse "files differ from the release" "differ from the latest release (operator
 out="$(run KUBEMOOT_CHART_VERSION=9.9.9)"
 check "an explicit version still overrides a mismatch" "STUB-PAST-TARGET" "$out"
 
+# The quickstart's images are pinned by version tag and sha256 digest (OpenSSF Pinned-Dependencies);
+# a floating or tag-only image fails here.
+while IFS= read -r img; do
+  if [[ "$img" =~ ^[a-z0-9./-]+:[0-9]+\.[0-9]+\.[0-9]+@sha256:[0-9a-f]{64}$ ]]; then echo "ok   pinned image $img"
+  else echo "FAIL ollama.yaml image is not pinned by tag and digest: $img"; failures=$((failures + 1)); fi
+done < <(sed -nE 's/^[[:space:]]*image:[[:space:]]*//p' "$here/ollama.yaml")
+
 [ "$failures" -eq 0 ] || { echo "$failures failed"; exit 1; }
 echo "all passed"

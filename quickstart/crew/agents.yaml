@@ -1,6 +1,6 @@
 # Two agents. The coordinator delegates (KUBEMOOT_DISCUSS_ANSWER_DIRECTLY=false) so the
 # quickstart exercises a full discussion rather than a one-agent reply. Timeouts are
-# raised because a 1.5B model on a few CPU cores answers in tens of seconds, not
+# raised because a 3B model on a few CPU cores answers in tens of seconds, not
 # tenths; they are safety nets, the discussion itself settles on signals.
 apiVersion: kubemoot.ai/v1alpha1
 kind: Agent
