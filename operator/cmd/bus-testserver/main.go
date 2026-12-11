@@ -41,6 +41,7 @@ const (
 	credTTL     = 24 * time.Hour
 	pushWait    = 10 * time.Second
 	jsReadyWait = 30 * time.Second
+	capSlack    = 64 << 20
 	namespaces  = 2
 )
 
@@ -194,13 +195,27 @@ func signAndPush(auth *natsaccounts.Authority, sys *nats.Conn) (map[string]*nats
 	return accounts, natsaccounts.Push(sys, km.JWT, pushWait)
 }
 
+// namespaceCap is the storage cap of a namespace's account: what its assets reserve, with a little room.
+// A server gives an account JetStream only when its cap fits in what is left of the server's file store
+// after every other account's cap, so a cap far above the need leaves the last accounts without
+// JetStream on a runner with a small disk.
+func namespaceCap(ns string) int64 {
+	n := natsaccounts.NamespaceReserved() + capSlack
+	for _, c := range crews {
+		if c.ns == ns {
+			n += natsaccounts.DefaultAssetLimits().CrewReserved()
+		}
+	}
+	return n
+}
+
 func signNamespace(auth *natsaccounts.Authority, ns, kmPub string) (*natsaccounts.Account,
 	[]natsaccounts.Import, error) {
 	seed, err := natsaccounts.NewAccountSeed()
 	if err != nil {
 		return nil, nil, err
 	}
-	acc, err := auth.Account(seed, natsaccounts.NamespaceAccountSpec(ns, 4<<30, kmPub, nil))
+	acc, err := auth.Account(seed, natsaccounts.NamespaceAccountSpec(ns, namespaceCap(ns), kmPub, nil))
 	if err != nil {
 		return nil, nil, err
 	}
