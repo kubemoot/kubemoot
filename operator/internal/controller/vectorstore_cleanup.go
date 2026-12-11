@@ -29,12 +29,14 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
+	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
 	"github.com/kubemoot/kubemoot/operator/internal/vectorstore"
@@ -44,16 +46,17 @@ import (
 // a namespace's schema; the namespace's deletion waits for it.
 const retryAfterStoreCleanupFailure = 30 * time.Second
 
-// releaseVectorStore deletes the namespace's vector store Secret when no RAGSource of the
-// namespace (or EmbeddingModel, which keeps its fingerprint there) is left that is not being deleted itself, and reports whether the last RAGSource
-// may go: false while the Secret still exists, held by its finalizer until the namespace's
-// schema and role are dropped. The RAGSource keeps its own finalizer meanwhile, so whoever
-// waits for the RAGSources to be gone (the uninstall hook, a namespace deletion) also waits
-// for the schema cleanup, and the operator is still there to finish it. A Secret that goes
-// raises an event that reconciles the RAGSources of its namespace, so nothing polls. Two
-// RAGSources deleted together both see the other as gone, so the Secret is deleted by
-// whichever checks last, and deleting it twice is not an error. While another RAGSource
-// lives the Secret is not this one's to wait for.
+// releaseVectorStore deletes the namespace's vector store Secret when nothing in the namespace uses it any more.
+// A RAGSource or an EmbeddingModel uses it, since an EmbeddingModel keeps its fingerprint there. One that is being
+// deleted does not count.
+//
+// It reports whether the caller may drop its own finalizer. That is false while the Secret still exists, held by its
+// finalizer until the schema and role are dropped. The caller then stays, so an uninstall that waits for it also waits
+// for the cleanup, and the operator is still there to finish it. The Secret going raises an event that reconciles
+// the waiting objects (storeSecretRequests), so nothing polls.
+//
+// Two objects deleted together both see the other as gone. The last to check deletes the Secret, and deleting it
+// twice is not an error. While another user lives, the Secret is not this one's to wait for, so it reports true.
 func releaseVectorStore(ctx context.Context, c client.Client, namespace string) (bool, error) {
 	if live, err := storeHasLiveUser(ctx, c, namespace); err != nil || live {
 		return true, err
@@ -89,6 +92,34 @@ func storeHasLiveUser(ctx context.Context, c client.Client, namespace string) (b
 		}
 	}
 	return false, nil
+}
+
+// storeSecretRequests maps an event of the namespace's vector store Secret to reconcile requests for every object of
+// the listed kind in the Secret's namespace. Any other object maps to nothing, and so does a failed list: the next
+// event or reconcile of those objects reads the Secret again.
+func storeSecretRequests(ctx context.Context, c client.Reader, obj client.Object, list client.ObjectList) []reconcile.Request {
+	if obj.GetName() != vectorStoreSecretName {
+		return nil
+	}
+	if err := c.List(ctx, list, client.InNamespace(obj.GetNamespace())); err != nil {
+		return nil
+	}
+	items, err := meta.ExtractList(list)
+	if err != nil {
+		return nil
+	}
+	reqs := make([]reconcile.Request, 0, len(items))
+	for _, item := range items {
+		if o, ok := item.(client.Object); ok {
+			reqs = append(reqs, reconcile.Request{NamespacedName: client.ObjectKeyFromObject(o)})
+		}
+	}
+	return reqs
+}
+
+// isStoreSecretName passes only the namespace's vector store Secret, for the watches that wait on it.
+func isStoreSecretName() predicate.Predicate {
+	return predicate.NewPredicateFuncs(func(o client.Object) bool { return o.GetName() == vectorStoreSecretName })
 }
 
 // Drop removes a namespace's schema and role from the store.
