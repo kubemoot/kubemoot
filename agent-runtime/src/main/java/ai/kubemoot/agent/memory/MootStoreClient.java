@@ -111,8 +111,17 @@ public class MootStoreClient {
     private HttpRequest.Builder request(String path) throws IOException {
         String token = Files.readString(tokenFile, StandardCharsets.UTF_8).strip();
         // The path is appended, never resolved: resolving an absolute path would drop any prefix of the base URL.
-        URI uri = URI.create(base.toString().replaceAll("/+$", "") + path);
+        URI uri = URI.create(withoutTrailingSlashes(base.toString()) + path);
         return HttpRequest.newBuilder(uri).timeout(timeout).header("Authorization", "Bearer " + token);
+    }
+
+    /** The text without the slashes that end it, scanned once (a regular expression for it backtracks on a long run). */
+    static String withoutTrailingSlashes(String s) {
+        int end = s.length();
+        while (end > 0 && s.charAt(end - 1) == '/') {
+            end--;
+        }
+        return s.substring(0, end);
     }
 
     private JsonNode send(HttpRequest request) throws IOException, InterruptedException {
