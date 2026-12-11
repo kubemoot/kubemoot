@@ -59,7 +59,7 @@ and the chart agree. The `git checkout` above selects the latest release. If the
 files differ from the latest release, as on a branch of `main` that changed them, the script
 stops and says so; set `KUBEMOOT_CHART_VERSION` to a chart you know matches to override.
 
-Needs `kubectl`, `helm`, and `python3` (and `kind`, to make a new cluster), and a node with 2 CPUs and 9 GB free (the script checks this before it changes anything; see
+Needs `kubectl`, `helm`, and `python3` (and `kind`, to make a new cluster), and a node with 2 CPUs and 10 GB free (the script checks this before it changes anything; see
 [How much memory it needs](#how-much-memory-it-needs)). Expect
 several minutes on a laptop: the model pull and the first discussion dominate. Release
 images are amd64 only today, so an arm64 machine runs them under emulation or fails to
@@ -129,7 +129,7 @@ allocatable memory of that cluster's nodes instead of the machine's. The numbers
 | | Needs | What it is |
 |---|---|---|
 | Base, without a model | 3 GB (3072 MiB) | the kind node and its Kubernetes system pods, the operator, the placement service, the dashboard, NATS, CloudNativePG with the vector store and the starter crew. This is the number for an install whose model server runs outside the cluster; the script does not offer that today and requires the next row |
-| With the CPU model (what the script requires) | 9 GB (3072 + 6144 MiB) | adds the Ollama Deployment, whose memory limit is 6 GiB (the default `granite4.1:3b` is 2.1 GB of weights plus about 2.7 GB of KV cache at its 32768-token window, by the formula in [models.yaml](models.yaml); it ran six questions inside the limit) |
+| With the CPU model (what the script requires) | 10 GB (3072 + 7168 MiB) | adds the Ollama Deployment, whose memory limit is 7 GiB. Measured with `granite4.1:3b` and `nomic-embed-text` both loaded (`ollama ps`, six questions, `OLLAMA_KEEP_ALIVE=1h`): 3.8 GB of process memory plus 2.0 GB of the model files in the page cache, a working set of 5.9 GB; the 7 GiB limit is that plus about 20%. The estimate in [models.yaml](models.yaml) (5.3 GB at the 32768-token window) leaves out the embedding model and the file cache |
 
 How the base was measured (Linux under WSL2, Docker, kind, the quickstart and chart of a published release,
 the node image kind ships): a new kind cluster on a throwaway `KUBECONFIG`, then the unmodified quickstart
@@ -193,11 +193,11 @@ namespaces the quickstart made. A kind cluster the quickstart created is deleted
 
 | Download | Size | Pinned by |
 |---|---|---|
-| the Ollama image (`ollama/ollama`, the standard multi-arch image; Ollama ships no CPU-only variant) | about 3.5 GB compressed on amd64 | tag and digest in [ollama.yaml](ollama.yaml) |
-| the chat model `granite4.1:3b` (Apache-2.0) | about 2.1 GB | the Ollama tag in [operator-values.yaml](operator-values.yaml) and [models.yaml](models.yaml) |
-| the embedding model `nomic-embed-text` | about 274 MB | |
+| the Ollama image (`ollama/ollama`, the standard multi-arch image; Ollama ships no CPU-only variant) | 3.47 GB compressed on amd64 | tag and digest in [ollama.yaml](ollama.yaml) |
+| the chat model `granite4.1:3b` (Apache-2.0) | 2.1 GB | the Ollama tag in [operator-values.yaml](operator-values.yaml) and [models.yaml](models.yaml) |
+| the embedding model `nomic-embed-text` | 0.27 GB | |
 
-`kmctl install --model-server cpu` prints its own estimate of these sizes before it starts.
+The sizes are held in [models.yaml](models.yaml) (`downloads:` and the chat model's `sizeGB`), which `kmctl install` reads to print its estimate; a test keeps this table in step with it.
 
 ## Troubleshooting
 
@@ -208,7 +208,7 @@ namespaces the quickstart made. A kind cluster the quickstart created is deleted
   existing context before it installs.
 - **"Kubemoot is already installed in context ..."** The script does not install over an
   existing install. Remove it with `uninstall.sh`, or pass `--rerun` if this quickstart made it.
-- **Ollama restarts or is killed.** The node needs 9 GB free; on a smaller node the
+- **Ollama restarts or is killed.** The node needs 10 GB free; on a smaller node the
   kernel kills Ollama while it loads the model.
 
 ## What it does not cover

@@ -8,10 +8,17 @@
 # sizeGB:          about how much the weights download (GB), for the Ollama tag (Q4_K_M); the vLLM AWQ
 #                  repositories are about 6, 10 and 19 GB for the 8B, 14B and 32B models
 # contextGBPer16k: the KV cache of 16384 tokens at f16, in GB: 2 x layers x kvHeads x headDim x 2 bytes x 16384
+# downloads:       what a CPU install downloads besides the chat model: an `image` (its compressed size on
+#                  amd64) or a `model` (an Ollama model); sizeGB is in GB. kmctl and the README table read these.
 # tested:          true once a Kubemoot crew has been tested on the model
 #
 # kmctl estimates the memory a model uses as sizeGB + contextGBPer16k x (context / 16384) + overheadGB.
 overheadGB: 0.5
+downloads:
+  - image: ollama/ollama
+    sizeGB: 3.47
+  - model: nomic-embed-text
+    sizeGB: 0.27
 models:
   - ollama: qwen3:8b
     huggingFace: Qwen/Qwen3-8B-AWQ
