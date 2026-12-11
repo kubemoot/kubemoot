@@ -2,7 +2,7 @@
 # Rule: uninstall-removes-objects-first
 # ADL: ASSERT [uninstall-removes-objects-first] the operator chart's uninstall removes kubemoot.ai objects while the operator runs: the default render holds a Job run as a pre-delete hook that deletes every object of every kubemoot.ai kind and waits until none is left, with its own ServiceAccount, ClusterRole and binding, and nothing else in the chart's uninstall depends on it
 # Generated from adl/ by prompts/generate-fitness.md. Regenerate; never hand-edit.
-# Cases: no-hook kinds-listed no-wait no-deadline broad-access hook-resources-linger runs-on-upgrade pod-not-hardened
+# Cases: no-hook kinds-listed no-wait no-deadline broad-access hook-resources-linger runs-on-upgrade pod-not-hardened crd-not-granted
 # Engine: helm template and yq, over the source rendered-chart (or the recorded rendered.yaml at the root of a tree, which is how
 # the fixtures run offline). The chart is rendered in place, as scheduler-in-every-install does, so the two never disagree on its lock file.
 set -uo pipefail
@@ -68,6 +68,17 @@ if [ "${FAILURES}" -eq 0 ]; then
     shape="$(yq -N '[.rules[] | (.apiGroups | sort | join(",")) + ":" + (.verbs | sort | join(","))] | join(";")' <<<"${role}" 2>/dev/null)"
     [ "${shape}" = "kubemoot.ai:delete,get,list" ] || arch_fail broad-access "the hook's ClusterRole grants ${shape}, not only get, list and delete on kubemoot.ai"
     yq -N '.rules[].resources[]' <<<"${role}" 2>/dev/null | grep -qi secret && arch_fail broad-access "the hook's ClusterRole names Secrets"
+    # Every CRD the chart ships (the tree's own crds directory when it holds a recorded render) is listed by plural.
+    crds="${chart}/crds"
+    [ -s rendered.yaml ] && crds=crds
+    if [ -d "${crds}" ]; then
+      granted="$(yq -N '.rules[].resources[]' <<<"${role}" 2>/dev/null)"
+      for crd in "${crds}"/*.yaml; do
+        plural="$(yq -N '.spec.names.plural' "${crd}" 2>/dev/null)"
+        grep -qxF "${plural}" <<<"${granted}" ||
+          arch_fail crd-not-granted "the hook's ClusterRole does not list ${plural} (${crd}), a kubemoot.ai kind the chart ships"
+      done
+    fi
   fi
   [ -n "${sa}${crb}" ] || true
 fi
