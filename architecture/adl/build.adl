@@ -40,6 +40,8 @@ PATHS quickstart/ollama.yaml
 # The volume is a claim on the cluster's default StorageClass, which kmctl install checks before it applies the manifest.
 # A claim that can be held by one pod needs the old pod gone before the new one starts, hence Recreate.
 NEVER [quickstart-models-survive-restart] quickstart/ollama.yaml keeps the model server's models anywhere a restart loses them
-NEVER [quickstart-models-survive-restart/no-claim] the manifest holds no PersistentVolumeClaim named ollama-models, or the Deployment does not use it as a volume, or a volume of the Deployment is an emptyDir
-NEVER [quickstart-models-survive-restart/wrong-path] the container does not mount that volume at /root/.ollama, where the Ollama image keeps its models
+NEVER [quickstart-models-survive-restart/no-claim] the manifest holds no PersistentVolumeClaim named ollama-models, or the volume mounted at /root/.ollama is not backed by it
+NEVER [quickstart-models-survive-restart/models-on-emptydir] the volume mounted at /root/.ollama is an emptyDir, which a restart empties
+ASSERT [quickstart-models-survive-restart/scratch-emptydir] an emptyDir mounted at another path, such as /tmp, holds no models and is allowed beside the models volume
+NEVER [quickstart-models-survive-restart/wrong-path] the container mounts no volume at /root/.ollama, where the Ollama image keeps its models
 NEVER [quickstart-models-survive-restart/rolling-update] the Deployment strategy is not Recreate, so a rollout would start a new pod while the old one still holds the volume

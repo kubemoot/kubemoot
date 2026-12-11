@@ -95,7 +95,7 @@ vol="$(yq -N 'select(.kind == "Deployment") | .spec.template.spec.volumes[] | se
 mnt="$(yq -N "select(.kind == \"Deployment\") | .spec.template.spec.containers[0].volumeMounts[] | select(.name == \"${vol:-none}\") | .mountPath" "$oll")"
 guard_ok "the Deployment mounts the claim at /root/.ollama" "$([ "$mnt" = /root/.ollama ] && echo ok)"
 guard_ok "the Deployment strategy is Recreate" "$([ "$(yq -N 'select(.kind == "Deployment") | .spec.strategy.type' "$oll")" = Recreate ] && echo ok)"
-guard_ok "no emptyDir holds the models" "$([ -z "$(yq -N 'select(.kind == "Deployment") | .spec.template.spec.volumes[] | select(has("emptyDir"))' "$oll")" ] && echo ok)"
+guard_ok "no emptyDir holds the models" "$([ -z "$(yq -N "select(.kind == \"Deployment\") | .spec.template.spec.volumes[] | select(.name == \"${vol:-none}\" and has(\"emptyDir\"))" "$oll")" ] && echo ok)"
 
 # The README's download table repeats the sizes models.yaml holds (one source: models.yaml).
 for size in $(sed -nE 's/^[[:space:]]*(- )?sizeGB:[[:space:]]*([0-9.]+).*/\2/p' <(sed -n '/^downloads:/,/^models:/p' "$here/models.yaml")) \
