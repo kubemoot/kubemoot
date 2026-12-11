@@ -444,23 +444,12 @@ func (r *EmbeddingModelReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		// The namespace's vector store Secret going lets an EmbeddingModel that waited for it finish its deletion.
 		Watches(&corev1.Secret{},
 			handler.EnqueueRequestsFromMapFunc(r.embeddingModelsOfSecret),
-			builder.WithPredicates(predicate.Funcs{
+			builder.WithPredicates(isStoreSecretName(), predicate.Funcs{
 				CreateFunc: func(event.CreateEvent) bool { return false }, UpdateFunc: func(event.UpdateEvent) bool { return false }})).
 		Complete(r)
 }
 
 // embeddingModelsOfSecret maps the namespace's vector store Secret to the EmbeddingModels of its namespace.
 func (r *EmbeddingModelReconciler) embeddingModelsOfSecret(ctx context.Context, obj client.Object) []reconcile.Request {
-	if obj.GetName() != vectorStoreSecretName {
-		return nil
-	}
-	var list kubemootv1alpha1.EmbeddingModelList
-	if err := r.List(ctx, &list, client.InNamespace(obj.GetNamespace())); err != nil {
-		return nil
-	}
-	reqs := make([]reconcile.Request, 0, len(list.Items))
-	for i := range list.Items {
-		reqs = append(reqs, reconcile.Request{NamespacedName: client.ObjectKeyFromObject(&list.Items[i])})
-	}
-	return reqs
+	return storeSecretRequests(ctx, r.Client, obj, &kubemootv1alpha1.EmbeddingModelList{})
 }
