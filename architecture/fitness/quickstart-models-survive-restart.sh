@@ -2,7 +2,7 @@
 # Rule: quickstart-models-survive-restart
 # ADL: NEVER [quickstart-models-survive-restart] quickstart/ollama.yaml keeps the model server's models anywhere a restart loses them
 # Generated from adl/ by prompts/generate-fitness.md. Regenerate; never hand-edit.
-# Cases: no-claim wrong-path rolling-update
+# Cases: no-claim models-on-emptydir scratch-emptydir wrong-path rolling-update
 # Engine: yq over quickstart/ollama.yaml.
 set -uo pipefail
 # shellcheck source=lib/lib.sh
@@ -16,17 +16,18 @@ fi
 
 deploy() { yq -N "select(.kind == \"Deployment\") | $1" "${manifest}" 2>/dev/null; }
 
-# no-claim: the claim exists, the Deployment uses it as a volume, and no volume of the Deployment is an emptyDir.
-claims="$(yq -N 'select(.kind == "PersistentVolumeClaim" and .metadata.name == "ollama-models") | .metadata.name' "${manifest}" 2>/dev/null)"
-[ -n "${claims}" ] || arch_fail no-claim "${manifest} holds no PersistentVolumeClaim named ollama-models"
-volume="$(deploy '.spec.template.spec.volumes[] | select(.persistentVolumeClaim.claimName == "ollama-models") | .name' | head -n 1)"
-[ -n "${volume}" ] || arch_fail no-claim "the Deployment has no volume backed by the claim ollama-models"
-[ -z "$(deploy '.spec.template.spec.volumes[] | select(has("emptyDir")) | .name')" ] ||
-  arch_fail no-claim "the Deployment has an emptyDir volume, which a restart loses"
-
-# wrong-path: the container mounts that volume at /root/.ollama (a Deployment with no such volume is the no-claim case).
-mount="$(deploy ".spec.template.spec.containers[].volumeMounts[] | select(.name == \"${volume:-none}\") | .mountPath" | head -n 1)"
-[ -z "${volume}" ] || [ "${mount}" = /root/.ollama ] || arch_fail wrong-path "the container mounts the models volume at '${mount}', not at /root/.ollama"
+# wrong-path: some volume is mounted at /root/.ollama; its name leads to the volume that holds the models.
+name="$(deploy '.spec.template.spec.containers[].volumeMounts[] | select(.mountPath == "/root/.ollama") | .name' | head -n 1)"
+if [ -z "${name}" ]; then
+  arch_fail wrong-path "the container mounts no volume at /root/.ollama"
+elif [ -n "$(deploy ".spec.template.spec.volumes[] | select(.name == \"${name}\" and has(\"emptyDir\")) | .name")" ]; then
+  # models-on-emptydir: that volume, and only that one, is judged; an emptyDir at another path is scratch space.
+  arch_fail models-on-emptydir "the volume ${name} mounted at /root/.ollama is an emptyDir"
+elif [ "$(deploy ".spec.template.spec.volumes[] | select(.name == \"${name}\") | .persistentVolumeClaim.claimName" | head -n 1)" != ollama-models ]; then
+  arch_fail no-claim "the volume ${name} mounted at /root/.ollama is not backed by the claim ollama-models"
+fi
+[ -n "$(yq -N 'select(.kind == "PersistentVolumeClaim" and .metadata.name == "ollama-models") | .metadata.name' "${manifest}" 2>/dev/null)" ] ||
+  arch_fail no-claim "${manifest} holds no PersistentVolumeClaim named ollama-models"
 
 # rolling-update: the Deployment strategy is Recreate.
 strategy="$(deploy '.spec.strategy.type' | head -n 1)"
