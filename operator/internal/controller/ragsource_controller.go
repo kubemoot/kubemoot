@@ -1512,7 +1512,7 @@ func (r *RAGSourceReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		// or left out of the registry without waiting for the next poll.
 		Watches(&corev1.Secret{},
 			handler.EnqueueRequestsFromMapFunc(r.ragSourcesOfSecret),
-			builder.WithPredicates(predicate.Funcs{UpdateFunc: func(event.UpdateEvent) bool { return false }})).
+			builder.WithPredicates(isStoreSecretName(), predicate.Funcs{UpdateFunc: func(event.UpdateEvent) bool { return false }})).
 		// A finished indexing Job frees a slot on its embedding server: the RAGSources
 		// queued on that server start at once instead of at the next poll.
 		Watches(&batchv1.Job{},

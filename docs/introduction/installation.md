@@ -516,6 +516,14 @@ an install or an upgrade never runs it. Deleting a Moot also deletes the namespa
 includes its crews. Helm does not remove the CRDs in the chart's `crds/` directory. Delete them yourself when
 you want them gone: `kubectl get crd -o name | grep '\.kubemoot\.ai$' | xargs kubectl delete`.
 
+**The vector store.** The operator keeps a Secret named `kubemoot-vectorstore` in each namespace that uses the vector
+store, and a finalizer on it holds the Secret until the operator has dropped the namespace's schema and role. The last
+RAGSource or EmbeddingModel of a namespace therefore stays until that drop is done, and the uninstall waits for it. If
+the vector store is down, that deletion waits until the store answers again. To get out of it by hand, with the store
+gone for good, remove the finalizer of the Secret:
+`kubectl patch secret kubemoot-vectorstore -n NAMESPACE --type=merge -p '{"metadata":{"finalizers":null}}'`. The
+schema of that namespace then stays in the store.
+
 **Flux** runs Helm's own uninstall, so the hook runs. **Argo CD** maps `helm.sh/hook: pre-delete` to its PreDelete
 hook, which [runs only when the whole Application is deleted](https://argo-cd.readthedocs.io/en/stable/user-guide/sync-waves/)
 and holds the deletion until it succeeds (Argo CD's [Helm documentation](https://argo-cd.readthedocs.io/en/stable/user-guide/helm/)
