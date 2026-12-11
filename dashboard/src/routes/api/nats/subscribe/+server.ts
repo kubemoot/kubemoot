@@ -1,9 +1,13 @@
-import type { RequestHandler } from './$types';
-import type { Msg } from 'nats';
-import { getNatsConnection, sc } from '#lib/server/nats-client.js';
-import { feedMessage, feedSubjects, mergeSources } from '#lib/server/feed.js';
-import { relayToSse, sseResponse } from '#lib/server/sse.js';
-import { forbidden, messageSubjectAllowed, subjectFilterAllowed } from '#lib/server/scope.js';
+import type { RequestHandler } from "./$types";
+import type { Msg } from "nats";
+import { getNatsConnection, sc } from "#lib/server/nats-client.js";
+import { feedMessage, feedSubjects, mergeSources } from "#lib/server/feed.js";
+import { relayToSse, sseResponse } from "#lib/server/sse.js";
+import {
+  forbidden,
+  messageSubjectAllowed,
+  subjectFilterAllowed,
+} from "#lib/server/scope.js";
 
 /**
  * SSE endpoint for the live feed. The dashboard connects as the user "observer" of the cluster
@@ -18,26 +22,27 @@ import { forbidden, messageSubjectAllowed, subjectFilterAllowed } from '#lib/ser
  * Usage: GET /api/nats/subscribe?subject=kubemoot.>
  */
 export const GET: RequestHandler = async ({ url }) => {
-	const subject = url.searchParams.get('subject') || 'kubemoot.>';
-	const imports = feedSubjects(subject);
-	if (!imports) return forbidden('subject');
-	if (!(await subjectFilterAllowed(subject))) return forbidden('subject');
+  const subject = url.searchParams.get("subject") || "kubemoot.>";
+  const imports = feedSubjects(subject);
+  if (!imports) return forbidden("subject");
+  if (!(await subjectFilterAllowed(subject))) return forbidden("subject");
 
-	return sseResponse(async (sink) => {
-		const nc = await getNatsConnection();
-		const subs = imports.map((from) => nc.subscribe(from));
-		sink.data({ type: 'connected', subject });
-		void relayToSse(mergeSources<Msg>(subs), sink, (msg: Msg) => {
-			const feed = feedMessage(msg);
-			return feed && messageSubjectAllowed(feed.subject)
-				? {
-						type: 'message',
-						subject: feed.subject,
-						data: sc.decode(msg.data),
-						timestamp: new Date().toISOString()
-					}
-				: undefined;
-		});
-		return () => subs.forEach((sub) => sub.unsubscribe());
-	});
+  return sseResponse(async (sink) => {
+    const nc = await getNatsConnection();
+    const subs = imports.map((from) => nc.subscribe(from));
+    sink.data({ type: "connected", subject });
+    // The relay ends the stream itself; it is not awaited so the cleanup below is returned now.
+    relayToSse(mergeSources<Msg>(subs), sink, (msg: Msg) => {
+      const feed = feedMessage(msg);
+      return feed && messageSubjectAllowed(feed.subject)
+        ? {
+            type: "message",
+            subject: feed.subject,
+            data: sc.decode(msg.data),
+            timestamp: new Date().toISOString(),
+          }
+        : undefined;
+    }).catch(() => undefined);
+    return () => subs.forEach((sub) => sub.unsubscribe());
+  });
 };
