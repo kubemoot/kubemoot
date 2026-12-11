@@ -59,7 +59,7 @@ soon as the cluster is actually ready, not on a guessed clock.
 | Step | What | Why |
 |---|---|---|
 | 1 | NATS with JetStream | Every discussion is carried over NATS; the operator bootstraps its streams. |
-| 2 | Ollama on CPU, and the CloudNativePG operator | The model server of the trial: familiar, and it runs anywhere, with no accelerator. CloudNativePG runs the vector store (PostgreSQL with pgvector) the operator chart creates in step 3; a crew that uses RAG needs one. |
+| 2 | Ollama on CPU, and the CloudNativePG operator | The model server of the trial: familiar, and it runs anywhere, with no accelerator. Its models live on a 10 Gi PersistentVolumeClaim, so a restart of the pod, the operator or the node does not download them again; uninstalling deletes the volume. CloudNativePG runs the vector store (PostgreSQL with pgvector) the operator chart creates in step 3; a crew that uses RAG needs one. |
 | 3 | The operator Helm chart, minimal profile, which always runs the placement service (one replica here), with the dashboard on, a `ModelServer` for that Ollama, and one model (`granite4.1:3b`) in the cluster's model catalog | The dashboard has no login, so it gets no route; the script prints the `kubectl port-forward` command that opens it. Admission webhooks, Grafana dashboards, the internal MCP servers, the NATS MCP server, and the verify runner are off. The `ModelServer` is the endpoint the scheduler binds agents to at inference time. |
 | 4 | The operator marks the `ModelServer` ready and downloads the model onto it | The model is a catalog entry, not part of the crew: the script waits for the download to finish. |
 | 5 | The `hello` crew: a coordinator plus one Tooler, with no Models of its own | The smallest crew that actually deliberates; its prompts are ADL rules you can `kubectl apply` and change. |
@@ -93,8 +93,8 @@ clock are different.
 
 - **The answer says no agent contributed.** The small model in the trial sometimes stands
   aside. Rerun the question; the script is idempotent.
-- **The NATS pod stays `Pending`.** NATS keeps its stream on a PersistentVolumeClaim, so
-  the cluster needs a default StorageClass. `kind` provides one.
+- **The NATS or Ollama pod stays `Pending`.** NATS keeps its stream, and Ollama its models,
+  on a PersistentVolumeClaim, so the cluster needs a default StorageClass. `kind` provides one.
 - **Ollama restarts or is killed.** The node needs 10 GB free; on a smaller node the
   kernel kills Ollama while it loads the model.
 - **A pod shows `ImagePullBackOff`.** Check that the node can reach `ghcr.io`, and that

@@ -206,7 +206,10 @@ delete_moot() {
 # separate recorded entry, kept when it existed before the install).
 delete_manifest() {
   case "$1" in
-    ollama.yaml) kubectl delete deployment,service ollama -n ollama --ignore-not-found --wait "$(wait_arg)" ;;
+    ollama.yaml)
+      kubectl delete deployment,service ollama -n ollama --ignore-not-found --wait "$(wait_arg)"
+      # the models volume goes with the install (the volume it bound follows its reclaim policy)
+      kubectl delete pvc ollama-models -n ollama --ignore-not-found --wait "$(wait_arg)" ;;
     *) qs_die "internal: unknown manifest $1" ;;
   esac
 }

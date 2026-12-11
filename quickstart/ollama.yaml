@@ -1,10 +1,24 @@
-# A CPU-only Ollama for the quickstart. No GPU, no persistent volume: the model is
-# pulled once per cluster lifetime, which is what a quickstart wants. For a lasting
-# install, run Ollama wherever your GPU is and point the ModelServer at it.
+# A CPU-only Ollama for the quickstart. No GPU. The models live on a PersistentVolumeClaim
+# (the cluster's default StorageClass), so a restart of the pod, the operator or the node does
+# not download them again; deleting the namespace deletes the volume. For a lasting install,
+# run Ollama wherever your GPU is and point the ModelServer at it.
 apiVersion: v1
 kind: Namespace
 metadata:
   name: ollama
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: ollama-models
+  namespace: ollama
+  labels:
+    app.kubernetes.io/name: ollama
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 10Gi   # granite4.1:3b (2.1 GB) and nomic-embed-text (0.27 GB), with room for a larger CPU model
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -15,6 +29,8 @@ metadata:
     app.kubernetes.io/name: ollama
 spec:
   replicas: 1
+  strategy:
+    type: Recreate        # a ReadWriteOnce volume cannot be held by the old and the new pod at once
   selector:
     matchLabels:
       app.kubernetes.io/name: ollama
@@ -38,11 +54,18 @@ spec:
               memory: 3Gi
             limits:
               memory: 7Gi     # the ModelServer declares this as its memory budget
+          volumeMounts:
+            - name: models
+              mountPath: /root/.ollama   # where the image keeps its models (models/ under it)
           readinessProbe:
             httpGet:
               path: /api/version
               port: http
             periodSeconds: 5
+      volumes:
+        - name: models
+          persistentVolumeClaim:
+            claimName: ollama-models
 ---
 apiVersion: v1
 kind: Service
