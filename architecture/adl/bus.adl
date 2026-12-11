@@ -15,3 +15,8 @@ DEFINE COMPONENT nats-account-release
 DESCRIPTION A deleted NATS account must not keep its storage cap in the running server
 PATHS operator/internal/busacct/manager.go operator/pkg/natsaccounts/resolver.go
 ASSERT [bus-account-release-before-delete] the operator releases an account's JetStream storage cap (ReleaseStorage: its certificate pushed once with the limits at zero, acknowledged by the server) before it deletes the account, so the next account is not refused as not fitting the file store until the server restarts
+
+DEFINE COMPONENT bus-cluster-account
+DESCRIPTION The cluster account and the cluster components' credentials do not wait for a crew, or the dashboard and the placement service wait for a credential only a crew would make and the install never finishes
+PATHS operator/internal/controller/bus_cluster_controller.go operator/internal/controller/bus_cluster_controller_test.go operator/cmd/main.go
+ASSERT [bus-cluster-credentials-without-crew] a fresh install with no crew and no Moot has the KUBEMOOT account and every cluster component's credentials as soon as the trust Secret exists: a controller of its own, triggered by that Secret and registered with the manager, makes them, and the tests that prove it pass
