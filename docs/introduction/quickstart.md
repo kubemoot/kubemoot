@@ -106,7 +106,7 @@ clock are different.
 kubectl get modelservers,models -n kubemoot
 kubectl get moot hello                  # cluster scoped: its namespace is in the Namespace column
 kubectl get agents,crew -n hello
-kubectl edit promptmodule hello-facts-system -n hello   # change a rule, ask again
+kubectl edit promptmodule hello-guide-system -n hello   # change a rule, ask again
 ```
 
 Ask another question by rerunning with `QUESTION="..." EXPECT=""` set, or with
