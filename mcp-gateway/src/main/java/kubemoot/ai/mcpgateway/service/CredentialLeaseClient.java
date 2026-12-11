@@ -202,8 +202,11 @@ public class CredentialLeaseClient {
             JsonNode expires = node.path("expiresAt");
             Instant expiresAt = expires.isTextual() ? Instant.parse(expires.asText()) : null;
             CallerToken token = new CallerToken(value, expiresAt);
-            return token.expired(Instant.now()) ? new Denied(Reason.EXPIRED)
-                : new Granted(token, hosts, account ? textList(node.path("scopes")) : List.of());
+            if (token.expired(Instant.now())) {
+                return new Denied(Reason.EXPIRED);
+            }
+            List<String> scopes = account ? textList(node.path("scopes")) : List.of();
+            return new Granted(token, hosts, scopes);
         } catch (IOException | DateTimeParseException | IllegalArgumentException e) {
             return new Denied(Reason.UNAVAILABLE);
         }

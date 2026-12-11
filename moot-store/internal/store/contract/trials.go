@@ -22,11 +22,11 @@ func trialScopeIsItsOwn(t *testing.T, f Factory) {
 	h.write(trialRef(pilot, "fit-1"), fact("t1", "a trial note about the registry", "tc1", ""))
 	h.write(trialRef(pilot, "fit-2"), fact("t2", "another trial note about the registry", "tc2", ""))
 	h.write(trialRef("other", "fit-1"), fact("t3", "a third trial note about the registry", "tc3", ""))
-	h.wantIDs(h.recall(trialRef(pilot, "fit-1"), "registry note", 10), "t1")
-	h.wantIDs(h.recall(trialRef(pilot, "fit-2"), "registry note", 10), "t2")
-	h.wantIDs(h.recall(trialRef("other", "fit-1"), "registry note", 10), "t3")
-	h.wantIDs(h.recall(crewRef(pilot), "registry note", 10), "live")
-	hits := h.recall(trialRef(pilot, "fit-1"), "registry note", 10)
+	h.wantIDs(h.recall(trialRef(pilot, "fit-1"), textRegistryNote, 10), "t1")
+	h.wantIDs(h.recall(trialRef(pilot, "fit-2"), textRegistryNote, 10), "t2")
+	h.wantIDs(h.recall(trialRef("other", "fit-1"), textRegistryNote, 10), "t3")
+	h.wantIDs(h.recall(crewRef(pilot), textRegistryNote, 10), "live")
+	hits := h.recall(trialRef(pilot, "fit-1"), textRegistryNote, 10)
 	if hits[0].Fact.Scope != store.ScopeTrial {
 		t.Fatalf("a trial fact comes back as the %s scope", hits[0].Fact.Scope)
 	}
@@ -69,7 +69,7 @@ func eraseScopeTrial(t *testing.T, f Factory) {
 	rep, err := h.s.EraseScope(h.ctx, trialRef(pilot, "fit-1"))
 	h.must(err)
 	if rep.Facts != 2 {
-		t.Fatalf("report %+v", rep)
+		t.Fatalf(reportFormat, rep)
 	}
 	h.wantIDs(h.recall(trialRef(pilot, "fit-1"), "backups restores", 10))
 	h.wantIDs(h.recall(trialRef(pilot, "fit-2"), "backups", 10), "t3")

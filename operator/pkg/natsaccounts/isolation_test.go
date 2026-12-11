@@ -464,34 +464,7 @@ func TestAConsumersDeliveryIsNotCapturedByAStream(t *testing.T) {
 		"the request stream":            {"kubemoot.request.team-a.alpha.q", "KUBEMOOT_REQUEST_alpha"},
 		"a peer's conversations bucket": {"$KV.kubemoot_conversations_bravo.team-a.bravo.topic.k", "KV_kubemoot_conversations_bravo"},
 	} {
-		t.Run(name, func(t *testing.T) {
-			w := newWorld(t)
-			alpha := w.agent("team-a", crewAlpha)
-			nc := w.connect(t, "team-a/alpha/agent", alpha.InboxPrefix(mesh.ComponentAgent))
-			j := js(t, nc)
-			opJS := js(t, w.operator["team-a"])
-			if _, err := j.Publish(alpha.DiscussSubject("broadcast", "t"), []byte("forged content")); err != nil {
-				t.Fatal(err)
-			}
-			si, err := opJS.StreamInfo(target.stream)
-			if err != nil {
-				t.Fatal(err)
-			}
-			before := si.State.Msgs
-			_, err = j.AddConsumer(alpha.DiscussStream(), &nats.ConsumerConfig{Durable: "inject", FilterSubject: ">",
-				DeliverSubject: target.subject, DeliverPolicy: nats.DeliverAllPolicy, AckPolicy: nats.AckNonePolicy})
-			if err != nil {
-				t.Logf("the server refused the delivery subject, which closes the path: %v", err)
-				return
-			}
-			time.Sleep(2 * time.Second)
-			if si, err = opJS.StreamInfo(target.stream); err != nil {
-				t.Fatal(err)
-			}
-			if si.State.Msgs != before {
-				t.Errorf("%s holds %d messages, was %d: a consumer's delivery was captured", target.stream, si.State.Msgs, before)
-			}
-		})
+		t.Run(name, func(t *testing.T) { assertDeliveryNotCaptured(t, target.subject, target.stream) })
 	}
 }
 
@@ -503,5 +476,37 @@ func TestNoStreamOfACrewHasALiteralSubject(t *testing.T) {
 				t.Errorf("stream %s has the literal subject %q", cfg.Name, subject)
 			}
 		}
+	}
+}
+
+// assertDeliveryNotCaptured has an agent create a consumer on its own stream that delivers to subject, and checks that
+// the stream the subject belongs to stores nothing from it.
+func assertDeliveryNotCaptured(t *testing.T, subject, stream string) {
+	t.Helper()
+	w := newWorld(t)
+	alpha := w.agent("team-a", crewAlpha)
+	nc := w.connect(t, "team-a/alpha/agent", alpha.InboxPrefix(mesh.ComponentAgent))
+	j := js(t, nc)
+	opJS := js(t, w.operator["team-a"])
+	if _, err := j.Publish(alpha.DiscussSubject("broadcast", "t"), []byte("forged content")); err != nil {
+		t.Fatal(err)
+	}
+	si, err := opJS.StreamInfo(stream)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := si.State.Msgs
+	_, err = j.AddConsumer(alpha.DiscussStream(), &nats.ConsumerConfig{Durable: "inject", FilterSubject: ">",
+		DeliverSubject: subject, DeliverPolicy: nats.DeliverAllPolicy, AckPolicy: nats.AckNonePolicy})
+	if err != nil {
+		t.Logf("the server refused the delivery subject, which closes the path: %v", err)
+		return
+	}
+	time.Sleep(2 * time.Second)
+	if si, err = opJS.StreamInfo(stream); err != nil {
+		t.Fatal(err)
+	}
+	if si.State.Msgs != before {
+		t.Errorf("%s holds %d messages, was %d: a consumer's delivery was captured", stream, si.State.Msgs, before)
 	}
 }

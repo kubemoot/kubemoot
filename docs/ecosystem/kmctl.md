@@ -50,14 +50,16 @@ Phase, Endpoint, Age (agent). Capacity says whether a model in the cluster catal
 crew's agents. `kmctl crew wait <name>` waits until the crew is reconciled and can answer;
 while no model is available it says it is waiting for an accelerator and keeps waiting.
 
-**Crew scaffolding.** `kmctl create <name>` scaffolds a complete, working crew: a
-Crew manifest, a coordinator and 1 to 5 specialist Agents with PromptModules in ADL, a
+**Crew scaffolding.** `kmctl crew init <name>` writes a crew's files on this machine and changes nothing in a
+cluster. By default it writes one coordinator, and `kmctl agent add` adds agents one at a time. With
+`--archetype kubernetes-reader` it scaffolds a complete, working crew: a
+Crew manifest, a coordinator and 1 to 5 agents with PromptModules in ADL, a
 read-only Kubernetes MCP server behind an MCPGateway, a CrewSchedulingPolicy, a starter
 CrewFitnessSuite that passes on a fresh install, and a README. The crew is a read-only
 guide to its own namespace; see [The starter crew](../../user-guides/starter-crew/). It ships
 no models and names no model server: its CrewSchedulingPolicy states what the crew needs,
 and the scheduler matches that against the cluster's model catalog. On a TTY it asks for
-the display name and the number of specialists.
+the display name and, for the starter archetype, the number of agents.
 Pass `--no-input` with explicit flags to make it scriptable. Think of it like
 `helm create`: the output is a starting point to customise, not a finished product.
 

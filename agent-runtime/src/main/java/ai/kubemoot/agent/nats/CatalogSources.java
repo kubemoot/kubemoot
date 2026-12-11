@@ -70,7 +70,7 @@ final class CatalogSources implements SourcedClaims.Sources {
     private Set<String> readLabels(String agent) {
         var forms = new HashSet<String>();
         for (var call : calls) {
-            if (call.error() || !agent.equals(call.agent()) || timeUp.getAsBoolean()) {
+            if (!readable(call, agent)) {
                 continue;
             }
             try {
@@ -84,6 +84,11 @@ final class CatalogSources implements SourcedClaims.Sources {
             }
         }
         return forms;
+    }
+
+    /** A call of the agent that did not fail, while the time allows another read. */
+    private boolean readable(ThreadCatalog.Entry call, String agent) {
+        return !call.error() && agent.equals(call.agent()) && !timeUp.getAsBoolean();
     }
 
     private static void addForms(String text, Set<String> forms) {

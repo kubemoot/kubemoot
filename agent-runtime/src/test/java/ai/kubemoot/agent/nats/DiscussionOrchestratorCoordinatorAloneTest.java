@@ -103,10 +103,8 @@ class DiscussionOrchestratorCoordinatorAloneTest {
     }
 
     private void awaitLlmIdle() throws Exception {
-        long deadline = System.nanoTime() + 5_000_000_000L;
-        while (orchestrator.llmTasksInFlight() > 0 && System.nanoTime() < deadline) {
-            Thread.sleep(5);
-        }
+        org.awaitility.Awaitility.await().atMost(java.time.Duration.ofSeconds(5)).pollInterval(java.time.Duration.ofMillis(5))
+                .until(() -> orchestrator.llmTasksInFlight() == 0);
         assertEquals(0, orchestrator.llmTasksInFlight(), "the coordinator's model call finished");
     }
 

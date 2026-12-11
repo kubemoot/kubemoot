@@ -12,8 +12,36 @@ metadata:
   name: hello
   labels:
     kubemoot.ai/crew: hello
+  annotations:
+    # Questions a new user can try first, one per line; kmctl picks one at random after install.
+    kubemoot.ai/example-questions: |
+      Why does chilling chocolate chip cookie dough overnight make better cookies?
+      Why does salt make sweet things taste sweeter?
+      Why do onions make you cry, and why does a sharp knife help?
+      Why does bread go stale faster in the fridge than on the counter?
+      What makes popcorn pop, and why do some kernels never do?
+      Why is the sky blue, but sunsets are orange and red?
+      Why does a spinning top stay upright?
+      How do birds flying in a V formation save energy?
+      Why do cats almost always land on their feet?
+      Why does a cup of coffee left out cool quickly at first and then slowly?
+      Why do we get goosebumps?
+      Why does time seem to pass faster as we get older?
+      Why is it hard to tickle yourself?
+      Why do songs get stuck in our heads?
+      Why does English spell "though", "through" and "tough" so differently?
+      How did people tell time at night before clocks?
+      Why do we have 60 minutes in an hour and not 100?
+      How did the Romans make concrete that has lasted 2,000 years?
+      If a ship has every plank replaced over time, is it still the same ship?
+      If a tree falls in a forest and no one hears it, does it make a sound?
+      Why is the Monty Hall answer to switch doors, when it feels like 50/50?
+      In a room of 23 people, why is it likely two share a birthday?
+      Can you step into the same river twice?
+      Is a hot dog a sandwich? Make the best case for each side.
+      What would change if humans had never discovered fire?
 spec:
-  description: "Quickstart crew: a coordinator and one general-knowledge specialist."
+  description: "Quickstart crew: a coordinator and a general-knowledge guide who helps a curious person understand."
   discussion:
     enabled: true
     # Who may ask is the namespace's Moot, in moot.yaml: the quickstart's allows anyone who can

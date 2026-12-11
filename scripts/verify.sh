@@ -177,7 +177,9 @@ verify_release_scripts() {
   # Nothing one install owns (its host, a named outside service) in what every install ships.
   scripts/check-neutral-names.sh
   scripts/check-neutral-names.test.sh
-  shellcheck -x .github/scripts/*.sh harness-shim/*.sh scripts/check-neutral-names.sh scripts/check-neutral-names.test.sh scripts/verify.sh k8s/tests/job/*.sh k8s/tests/lib.test.sh k8s/tests/lib-modelserver.sh k8s/tests/lib-ask.sh k8s/tests/lib-timescale.sh k8s/tests/ask.test.sh k8s/tests/timescale.test.sh
+  # The local kind trial loop (fakes for ko, kind and kubectl).
+  scripts/dev-load.test.sh
+  shellcheck -x .github/scripts/*.sh harness-shim/*.sh scripts/check-neutral-names.sh scripts/check-neutral-names.test.sh scripts/dev-load.sh scripts/dev-load.test.sh scripts/verify.sh k8s/tests/job/*.sh k8s/tests/lib.test.sh k8s/tests/lib-modelserver.sh k8s/tests/lib-ask.sh k8s/tests/lib-timescale.sh k8s/tests/ask.test.sh k8s/tests/timescale.test.sh
   bash .github/scripts/check-release-paths.sh
   # Every workflow and composite action is linted with actionlint (.github/actionlint.yaml names
   # the self-hosted runner label), at a pinned version.

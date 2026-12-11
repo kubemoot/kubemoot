@@ -121,9 +121,8 @@ class CrewConfinementIT {
         Files.createDirectories(dir);
         server = new ProcessBuilder(bin, "-dir", dir.toString()).redirectErrorStream(true)
                 .redirectOutput(dir.resolve("harness.out").toFile()).start();
-        for (int i = 0; i < 300 && !Files.exists(dir.resolve("manifest.json")); i++) {
-            Thread.sleep(100);
-        }
+        org.awaitility.Awaitility.await().atMost(Duration.ofSeconds(30)).pollInterval(Duration.ofMillis(100))
+                .until(() -> Files.exists(dir.resolve("manifest.json")));
         manifest = MAPPER.readValue(dir.resolve("manifest.json").toFile(), Map.class);
         operatorTeam = connect("team/operator", "_INBOX.operator");
         operatorOther = connect("other/operator", "_INBOX.operator");
@@ -226,12 +225,7 @@ class CrewConfinementIT {
     /** Runs {@code action} and returns what it returned, or "REFUSED: ..." when it failed or timed out. */
     private static String tryIt(Callable<String> action) {
         try {
-            String result = String.valueOf(action.call());
-            Thread.sleep(300);
-            return result;
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            return "REFUSED: interrupted";
+            return String.valueOf(action.call());
         } catch (Exception e) {
             return "REFUSED: " + e.getClass().getSimpleName() + " " + e.getMessage();
         }
@@ -449,13 +443,17 @@ class CrewConfinementIT {
         assertNoLeak("list", tryIt(() -> KvKeys.list(a, bucketB).toString()), "team.bravo");
         assertNoLeak("watch", tryIt(() -> {
             var seen = new CopyOnWriteArrayList<String>();
+            var initialDataDone = new java.util.concurrent.CountDownLatch(1);
             var w = shortKv(bucketB).watchAll(new io.nats.client.api.KeyValueWatcher() {
                 @Override public void watch(KeyValueEntry e) {
                     seen.add(e.getKey());
                 }
-                @Override public void endOfData() { }
+                @Override public void endOfData() {
+                    initialDataDone.countDown();
+                }
             });
-            Thread.sleep(1500);
+            // The watcher says when it has delivered what the bucket held; the wait is a safety net for a watch that is refused.
+            initialDataDone.await(1500, TimeUnit.MILLISECONDS);
             w.unsubscribe();
             return seen.toString();
         }), "team.bravo");
@@ -463,24 +461,27 @@ class CrewConfinementIT {
                 .getStreamInfo("KV_" + bucketB, StreamInfoOptions.filterSubjects(">")).getStreamState().getSubjects()
                 .toString()), "team.bravo");
         assertNoLeak("raw delete", tryIt(() -> {
+            int refused = agentViolations().size();
             a.publish("$KV." + bucketB + "." + B_FACT_KEY, new io.nats.client.impl.Headers().add("KV-Operation", "DEL"),
                     new byte[0]);
             a.flush(Duration.ofSeconds(1));
-            Thread.sleep(300);
+            awaitRefusalAfter(refused);
             return operatorTeam.keyValue(bucketB).get(B_FACT_KEY) == null ? "deleted" : "intact";
         }), "deleted");
         assertNoLeak("raw put", tryIt(() -> {
+            int refused = agentViolations().size();
             a.publish("$KV." + bucketB + "." + B_FACT_KEY, "{\"value\":\"forged\"}".getBytes());
             a.flush(Duration.ofSeconds(1));
-            Thread.sleep(300);
+            awaitRefusalAfter(refused);
             return new String(operatorTeam.keyValue(bucketB).get(B_FACT_KEY).getValue());
         }), "forged");
         assertNoLeak("heartbeat of another crew", tryIt(() -> String.valueOf(shortKv(SCOPE_B.stateBucket())
                 .get("team.ranger"))), "ranger");
         assertNoLeak("overwrite another crew's heartbeat", tryIt(() -> {
+            int refused = agentViolations().size();
             a.publish("$KV." + SCOPE_B.stateBucket() + ".team.ranger", "forged".getBytes());
             a.flush(Duration.ofSeconds(1));
-            Thread.sleep(300);
+            awaitRefusalAfter(refused);
             return new String(operatorTeam.keyValue(SCOPE_B.stateBucket()).get("team.ranger").getValue());
         }), "forged");
     }
@@ -643,23 +644,35 @@ class CrewConfinementIT {
 
             org.awaitility.Awaitility.await().atMost(Duration.ofSeconds(10)).until(() -> seen.stream()
                     .anyMatch(m -> m.getReplyTo() != null && m.getReplyTo().contains(".forger.")));
-            Thread.sleep(1000);
-            // The victim's receiver did not acknowledge what it dropped: a handled message is acknowledged,
-            // and an acknowledgement on another crew's stream is a publish the victim's user is refused.
-            assertEquals(violationsBefore, violationCount(OTHERS),
-                    "the victim's receiver dropped the forged message and never acknowledged it");
 
-            // A genuine message from the victim's own stream is accepted and acknowledged.
+            // A genuine message from the victim's own stream is accepted and acknowledged. The receiver handles its
+            // messages in order, so once this one is done the forged one before it has been handled too.
             operatorTeam.jetStream().publish("kubemoot.discuss.team.bravo.broadcast.t11",
                     "{\"threadId\":\"t11\",\"messageType\":\"noop\"}".getBytes());
             org.awaitility.Awaitility.await().atMost(Duration.ofSeconds(10)).until(() -> {
                 var ci = operatorTeam.jetStreamManagement().getConsumerInfo(SCOPE_B.discussStream(), "agent-team-bravo-ranger");
                 return ci.getNumAckPending() == 0 && ci.getDelivered().getStreamSequence() >= 2;
             });
+            // The victim's receiver did not acknowledge what it dropped: a handled message is acknowledged,
+            // and an acknowledgement on another crew's stream is a publish the victim's user is refused.
+            assertEquals(violationsBefore, violationCount(OTHERS),
+                    "the victim's receiver dropped the forged message and never acknowledged it");
         } finally {
             subscriber.stopRetrying();
             shortJsm().deleteConsumer(SCOPE_A.discussStream(), "forger");
             victim.close();
+        }
+    }
+
+    /**
+     * Waits for the server to report one more refusal to alpha's agent than {@code before}. A publish that is allowed
+     * draws none, so the wait is a safety net there and the caller reads the state that shows the leak.
+     */
+    private static void awaitRefusalAfter(int before) {
+        try {
+            org.awaitility.Awaitility.await().atMost(Duration.ofSeconds(2)).until(() -> agentViolations().size() > before);
+        } catch (org.awaitility.core.ConditionTimeoutException e) {
+            // Not refused: the state the caller reads next is what shows it.
         }
     }
 
@@ -701,9 +714,9 @@ class CrewConfinementIT {
             int refusedBefore = violationCount(OTHERS);
             c.publish(subject, "before".getBytes());
             c.flush(Duration.ofSeconds(2));
-            Thread.sleep(500);
+            org.awaitility.Awaitility.await().atMost(Duration.ofSeconds(5))
+                    .until(() -> violationCount(OTHERS) > refusedBefore);
             assertEquals(List.of(), heard, "alpha's certificate cannot publish on bravo's subject");
-            assertTrue(violationCount(OTHERS) > refusedBefore, "the server said so");
 
             // The operator re-mints into the same path; here another user's file takes its place.
             Files.copy(Path.of(creds("team/bravo/ranger/agent")), rotating, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
@@ -722,6 +735,9 @@ class CrewConfinementIT {
     @Test
     @Order(98)
     void theServerRefusedAlphasAttemptsAndSaidSo() throws Exception {
+        // The listener hears of a refusal after the server sent it, so wait for the last of the three kinds.
+        org.awaitility.Awaitility.await().atMost(Duration.ofSeconds(10)).until(() -> agentViolations().stream()
+                .anyMatch(v -> v.contains("$SYS")));
         List<String> violations = agentViolations();
         assertFalse(violations.isEmpty(), "the server refused alpha's attempts and reported them");
         assertTrue(violations.stream().anyMatch(v -> v.contains(SCOPE_B.conversationsBucket())), "bravo's bucket: " + violations);

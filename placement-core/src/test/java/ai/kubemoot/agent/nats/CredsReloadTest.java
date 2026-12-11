@@ -9,6 +9,7 @@ import org.junit.jupiter.api.io.TempDir;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -170,9 +171,8 @@ class CredsReloadTest {
 
             reload.connectionEvent(first, ConnectionListener.Events.CLOSED);
             assertFalse(reload.watching());
-            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
-            while (watchThreads() > 0 && System.nanoTime() < deadline) {
-                Thread.sleep(20);
+            for (Thread watcher : watchers()) {
+                watcher.join(TimeUnit.SECONDS.toMillis(5));
             }
             assertEquals(0, watchThreads(), "the watch thread ended");
 
@@ -184,8 +184,12 @@ class CredsReloadTest {
         }
     }
 
-    private static long watchThreads() {
+    private static List<Thread> watchers() {
         return Thread.getAllStackTraces().keySet().stream()
-                .filter(t -> t.getName().equals("nats-creds-watch") && t.isAlive()).count();
+                .filter(t -> t.getName().equals("nats-creds-watch") && t.isAlive()).toList();
+    }
+
+    private static long watchThreads() {
+        return watchers().size();
     }
 }

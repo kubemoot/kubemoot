@@ -194,7 +194,7 @@ func (s *Store) dropFromFact(ctx context.Context, indexKey, scopeID, factTok str
 		if err != nil {
 			return err
 		}
-		done, err := s.applyDrop(ctx, kv, fs, key, indexKey, f, rev, match, rep)
+		done, err := s.applyDrop(ctx, factAt{kv: kv, fs: fs, key: key, indexKey: indexKey}, f, rev, match, rep)
 		if err != nil || done {
 			return err
 		}
@@ -202,10 +202,19 @@ func (s *Store) dropFromFact(ctx context.Context, indexKey, scopeID, factTok str
 	return errContention
 }
 
+// factAt is where one fact lives: its bucket, scope and key, and the key of its index entry.
+type factAt struct {
+	kv       jetstream.KeyValue
+	fs       fscope
+	key      string
+	indexKey string
+}
+
 // applyDrop makes one attempt at the decision dropFromFact reached; false means
 // the revision moved and the caller reads again.
-func (s *Store) applyDrop(ctx context.Context, kv jetstream.KeyValue, fs fscope, key, indexKey string, f factRec,
+func (s *Store) applyDrop(ctx context.Context, at factAt, f factRec,
 	rev uint64, match func(store.SourceRecord) bool, rep *store.EraseReport) (bool, error) {
+	kv, fs, key, indexKey := at.kv, at.fs, at.key, at.indexKey
 	var keep []store.SourceRecord
 	for _, src := range f.Sources {
 		if !match(src) {

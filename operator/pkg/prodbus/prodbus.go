@@ -34,6 +34,9 @@ type ProdBus struct {
 	violations []string
 }
 
+// busTestServer names the test server binary, its build directory and its command.
+const busTestServer = "bus-testserver"
+
 var (
 	buildOnce sync.Once
 	binary    string
@@ -47,12 +50,12 @@ func prodBusBinary(t testing.TB) string {
 		return p
 	}
 	buildOnce.Do(func() {
-		dir, err := os.MkdirTemp("", "bus-testserver")
+		dir, err := os.MkdirTemp("", busTestServer)
 		if err != nil {
 			buildErr = err
 			return
 		}
-		binary = filepath.Join(dir, "bus-testserver")
+		binary = filepath.Join(dir, busTestServer)
 		_, file, _, _ := runtime.Caller(0)
 		cmd := exec.Command("go", "build", "-o", binary, "./cmd/bus-testserver")
 		cmd.Dir = operatorDir(file)
@@ -77,7 +80,7 @@ func (e *buildError) Error() string { return e.err.Error() + ": " + e.out }
 func operatorDir(file string) string {
 	dir := filepath.Dir(file)
 	for {
-		if _, err := os.Stat(filepath.Join(dir, "operator", "cmd", "bus-testserver")); err == nil {
+		if _, err := os.Stat(filepath.Join(dir, "operator", "cmd", busTestServer)); err == nil {
 			return filepath.Join(dir, "operator")
 		}
 		parent := filepath.Dir(dir)

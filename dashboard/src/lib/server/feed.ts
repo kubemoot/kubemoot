@@ -23,7 +23,7 @@ const isWildcard = (token: string): boolean => token === '*' || token === '>';
  */
 export function feedSubjects(filter: string): string[] | null {
 	const tokens = filter.split('.');
-	if (tokens[0] !== ROOT || tokens.length < 2 || tokens.some((t) => t === '')) return null;
+	if (tokens[0] !== ROOT || tokens.length < 2 || tokens.includes('')) return null;
 	const [, kind, ...rest] = tokens;
 	if (kind === '>') return rest.length === 0 ? FEED_KINDS.map((k) => `${FEED_PREFIX}.*.${ROOT}.${k}.>`) : null;
 	const kinds = kind === '*' ? FEED_KINDS : FEED_KINDS.filter((k) => k === kind);

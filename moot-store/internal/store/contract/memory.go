@@ -102,10 +102,10 @@ func recallWithoutVector(t *testing.T, f Factory) {
 
 func mergeSameText(t *testing.T, f Factory) {
 	h := newHarness(t, f, nil)
-	if r := h.write(moot, fact("f", "backups run nightly", "conv-1", alice)); r.Status != store.Accepted {
+	if r := h.write(moot, fact("f", textBackupsNightly, "conv-1", alice)); r.Status != store.Accepted {
 		t.Fatalf("first write: %+v", r)
 	}
-	if r := h.write(moot, fact("f", "backups run nightly", "conv-2", bob)); r.Status != store.Merged {
+	if r := h.write(moot, fact("f", textBackupsNightly, "conv-2", bob)); r.Status != store.Merged {
 		t.Fatalf("second write: %+v", r)
 	}
 	hits := h.recall(moot, "backups nightly", 5)
@@ -122,7 +122,7 @@ func mergeSameText(t *testing.T, f Factory) {
 
 // mergeTakesNewLabels pins that a merge takes the new labels and word recall reads them.
 func mergeTakesNewLabels(h *harness) {
-	labelled := fact("f", "backups run nightly", "conv-3", bob)
+	labelled := fact("f", textBackupsNightly, "conv-3", bob)
 	labelled.Attributes = map[string]string{attrTopic: "retention"}
 	h.wantStatus(moot, labelled, store.Merged)
 	got := h.recall(moot, "retention", 1)
@@ -213,7 +213,7 @@ func credentialsRefused(t *testing.T, f Factory) {
 	leak := bare("attr", "harmless")
 	leak.Attributes = map[string]string{"note": "api_key=sk-abcdefghijklmnopqrstuvwxyz123456"}
 	h.wantStatus(moot, leak, store.Rejected)
-	h.wantStatus(moot, bare("ok", "the registry mirror is slow after midnight"), store.Accepted)
+	h.wantStatus(moot, bare("ok", textMirrorSlow), store.Accepted)
 }
 
 func promote(t *testing.T, f Factory) {
@@ -354,12 +354,12 @@ func semantic(t *testing.T, f Factory) {
 // conversation is not linked to words it did not produce.
 func promoteKeepsMootText(t *testing.T, f Factory) {
 	h := newHarness(t, f, nil)
-	h.write(moot, fact("t", "the registry mirror is slow after midnight", "c-moot", alice))
+	h.write(moot, fact("t", textMirrorSlow, "c-moot", alice))
 	h.write(crewRef("retiring"), fact("t", "the registry mirror is fast after midnight", "c-crew", bob))
 	_, err := h.s.PromoteCrew(h.ctx, "retiring")
 	h.must(err)
 	hits := h.recall(moot, "registry mirror", 5)
-	const kept = "the registry mirror is slow after midnight"
+	const kept = textMirrorSlow
 	if len(hits) != 1 || hits[0].Fact.Text != kept || len(hits[0].Fact.Sources) != 1 {
 		t.Fatalf("the Moot keeps its own text and its own source: %+v", hits)
 	}

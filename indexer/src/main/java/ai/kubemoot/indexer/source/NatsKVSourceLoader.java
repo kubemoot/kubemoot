@@ -117,7 +117,7 @@ public class NatsKVSourceLoader implements SourceLoader {
      * ({@code NATS_CREDS_FILE}: read of the one bucket the RAGSource names) with its own reply prefix
      * ({@code NATS_INBOX_PREFIX}), read the way every Kubemoot component reads them.
      */
-    static Options connectionOptions(String natsUrl, java.util.function.Function<String, String> getenv) {
+    static Options connectionOptions(String natsUrl, java.util.function.UnaryOperator<String> getenv) {
         return NatsConnectionSettings.fromEnvironment(getenv).configure(new Options.Builder().server(natsUrl)).build();
     }
 

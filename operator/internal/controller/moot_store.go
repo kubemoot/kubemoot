@@ -63,6 +63,7 @@ const (
 	storeContainer     = "moot-store"
 	storeHashKeySecret = "moot-store-hash-key"
 	storeHashKeyKey    = "hash-key"
+	storeHashKeyVolume = "hash-key"
 	storeCallersMap    = "moot-store-callers"
 	storeCallersFile   = "callers.json"
 	// storeCallersKey is the key of the callers document.
@@ -426,14 +427,14 @@ func (r *MootReconciler) storeDeploymentSpec(moot *kubemootv1alpha1.Moot, caller
 			},
 			VolumeMounts: []corev1.VolumeMount{
 				{Name: "callers", MountPath: "/etc/moot-store/callers.json", SubPath: storeCallersFile, ReadOnly: true},
-				{Name: "hash-key", MountPath: "/etc/moot-store/hash-key", SubPath: storeHashKeyKey, ReadOnly: true},
+				{Name: storeHashKeyVolume, MountPath: "/etc/moot-store/hash-key", SubPath: storeHashKeyKey, ReadOnly: true},
 				{Name: "person-keys", MountPath: storePersonKeyDir, ReadOnly: true},
 			},
 		}},
 		Volumes: []corev1.Volume{
 			{Name: "callers", VolumeSource: corev1.VolumeSource{ConfigMap: &corev1.ConfigMapVolumeSource{
 				LocalObjectReference: corev1.LocalObjectReference{Name: storeCallersMap}}}},
-			{Name: "hash-key", VolumeSource: corev1.VolumeSource{Secret: &corev1.SecretVolumeSource{
+			{Name: storeHashKeyVolume, VolumeSource: corev1.VolumeSource{Secret: &corev1.SecretVolumeSource{
 				SecretName: storeHashKeySecret, DefaultMode: &mode}}},
 			// Optional: the public key is published when the Moot's door is built, which may come after the
 			// store starts. The store follows the file and refuses person scope until it has a key.

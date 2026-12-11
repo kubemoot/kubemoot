@@ -25,7 +25,7 @@ func (h *harness) wantErr(ref store.ScopeRef, f store.Fact, want error) {
 func writeModes(t *testing.T, f Factory) {
 	h := newHarness(t, f, func(c *store.Config) { c.FactTTL = 10 * time.Hour })
 	// An add creates; the second add of the id fails and leaves the first text.
-	h.wantStatus(moot, withMode(fact("m", "first words", "c1", ""), store.WriteAdd), store.Accepted)
+	h.wantStatus(moot, withMode(fact("m", textFirstWords, "c1", ""), store.WriteAdd), store.Accepted)
 	h.wantErr(moot, withMode(fact("m", "second words", "c1", ""), store.WriteAdd), store.ErrExists)
 	h.wantIDs(h.recall(moot, "first", 1), "m")
 	// An edit of a missing id fails and creates nothing.
@@ -131,12 +131,12 @@ func addVsEdit(h *harness, id string) {
 			_, addErr = h.s.Write(h.ctx, moot, withMode(fact(id, "added words", "c1", ""), store.WriteAdd))
 		},
 		func() {
-			_, editErr = h.s.Write(h.ctx, moot, withMode(fact(id, "edited words", "c2", ""), store.WriteEdit))
+			_, editErr = h.s.Write(h.ctx, moot, withMode(fact(id, textEditedWords, "c2", ""), store.WriteEdit))
 		},
 	)
 	want := "added words"
 	if editErr == nil {
-		want = "edited words"
+		want = textEditedWords
 	} else if !errors.Is(editErr, store.ErrNotFound) {
 		h.t.Fatalf("an edit lands or finds nothing: %v", editErr)
 	}
@@ -150,7 +150,7 @@ func addVsEdit(h *harness, id string) {
 
 // editVsEdit: both edits of a live fact land, one after the other, and the stored text is one of the two.
 func editVsEdit(h *harness, id string) {
-	h.wantStatus(moot, withMode(fact(id, "first words", "c1", ""), store.WriteAdd), store.Accepted)
+	h.wantStatus(moot, withMode(fact(id, textFirstWords, "c1", ""), store.WriteAdd), store.Accepted)
 	var errA, errB error
 	racers(
 		func() {
@@ -171,12 +171,12 @@ func editVsEdit(h *harness, id string) {
 // editVsDelete: whichever runs first, the fact ends deleted and forgotten, the delete finds it, and the edit
 // either landed before the delete or found nothing: it never brings the fact back.
 func editVsDelete(h *harness, id string) {
-	h.wantStatus(moot, withMode(fact(id, "first words", "c1", ""), store.WriteAdd), store.Accepted)
+	h.wantStatus(moot, withMode(fact(id, textFirstWords, "c1", ""), store.WriteAdd), store.Accepted)
 	var editErr, delErr error
 	var deleted bool
 	racers(
 		func() {
-			_, editErr = h.s.Write(h.ctx, moot, withMode(fact(id, "edited words", "c2", ""), store.WriteEdit))
+			_, editErr = h.s.Write(h.ctx, moot, withMode(fact(id, textEditedWords, "c2", ""), store.WriteEdit))
 		},
 		func() { deleted, delErr = h.s.DeleteFact(h.ctx, moot, id) },
 	)

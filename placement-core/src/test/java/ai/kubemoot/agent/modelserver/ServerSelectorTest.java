@@ -1195,7 +1195,7 @@ class ServerSelectorTest {
         assertEquals("NATS unavailable", sel.lastReadError().orElseThrow());
     }
 
-    private static com.fasterxml.jackson.databind.JsonNode doc(String json) throws Exception {
+    private static com.fasterxml.jackson.databind.JsonNode doc(String json) throws java.io.IOException {
         return new com.fasterxml.jackson.databind.ObjectMapper().readTree(json);
     }
 

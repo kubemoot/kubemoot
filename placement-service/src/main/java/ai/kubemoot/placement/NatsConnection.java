@@ -77,7 +77,7 @@ public class NatsConnection implements NatsLink {
      * ({@code NATS_CREDS_FILE}: the cluster buckets, nothing of a crew) and its reply prefix
      * ({@code NATS_INBOX_PREFIX}), all read the way every Kubemoot component reads them.
      */
-    static Options connectionOptions(ServiceSettings settings, java.util.function.Function<String, String> getenv) {
+    static Options connectionOptions(ServiceSettings settings, java.util.function.UnaryOperator<String> getenv) {
         Options.Builder options = new Options.Builder()
                 .server(settings.natsUrl().orElseThrow())
                 .maxReconnects(-1)

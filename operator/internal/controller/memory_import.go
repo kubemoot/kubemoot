@@ -94,7 +94,7 @@ func (s *ReportServer) serveMemoryImport(w http.ResponseWriter, r *http.Request)
 		Namespace: namespace, Scope: kind, Crew: ref, DryRun: dry, ProtocolVersion: ompi.SpecVersion,
 		Counts: ImportCounts{Tombstones: plan.Tombstones}, Results: []ImportResult{},
 	}
-	storeErr := s.applyImport(r, editor, kind, ref, plan, existingTexts(existing), dry, &report)
+	storeErr := s.applyImport(r, editor, plan, existingTexts(existing), &report)
 	if !dry && (report.Counts.Accepted+report.Counts.Replaced) > 0 {
 		if !s.recordEdit(w, r, editor, auditMemoryImport, importAuditObjects(kind, ref, report.Counts)...) {
 			return
@@ -152,9 +152,9 @@ func existingTexts(facts []mootstore.Fact) map[string]string {
 // fact that is new or whose text differs, so a retry changes nothing (OMPI section 3.5.4). It stops at the
 // first store failure and returns it: what was written stays, and a retry completes the rest.
 func (s *ReportServer) applyImport(
-	r *http.Request, editor MemoryEditor, kind, ref string, plan ompi.Plan, existing map[string]string, dry bool,
-	report *MemoryImportReport,
+	r *http.Request, editor MemoryEditor, plan ompi.Plan, existing map[string]string, report *MemoryImportReport,
 ) error {
+	kind, ref, dry := report.Scope, report.Crew, report.DryRun
 	forgotten, err := s.forgottenIDs(r, editor, kind, ref, plan)
 	if err != nil {
 		return err

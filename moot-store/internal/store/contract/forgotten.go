@@ -62,8 +62,8 @@ func forgetByConversation(t *testing.T, f Factory) {
 	h.claim("c1", alice)
 	h.claim("c2", alice)
 	h.write(moot, fact("only", "learned only in conversation one", "c1", alice))
-	h.write(moot, fact("both", "learned in one and confirmed in two", "c1", alice))
-	h.write(moot, fact("both", "learned in one and confirmed in two", "c2", alice))
+	h.write(moot, fact("both", textBothConfirmed, "c1", alice))
+	h.write(moot, fact("both", textBothConfirmed, "c2", alice))
 	h.write(crewRef(pilot), fact("only", "the crew learned it only in conversation one", "c1", alice))
 	_, err := h.s.EraseConversation(h.ctx, "c1")
 	h.must(err)
@@ -73,7 +73,7 @@ func forgetByConversation(t *testing.T, f Factory) {
 	h.wantRefused(moot, fact("only", "learned only in conversation one", "c3", alice))
 	h.wantRefused(moot, fact("only", "other words under the forgotten id", "c3", alice))
 	h.wantRefused(crewRef(pilot), bare("only", "the crew learned it again"))
-	h.wantStatus(moot, fact("both", "learned in one and confirmed in two", "c2", alice), store.Merged)
+	h.wantStatus(moot, fact("both", textBothConfirmed, "c2", alice), store.Merged)
 	h.wantIDs(h.recall(moot, "learned conversation one two confirmed", 10), "both")
 	// A second erasure of the same conversation changes nothing.
 	_, err = h.s.EraseConversation(h.ctx, "c1")
@@ -89,7 +89,7 @@ func forgetByPrincipal(t *testing.T, f Factory) {
 	// Alice's own scope and what only she produced are forgotten; the fact bob also produced is not.
 	h.wantForgotten(personRef(alice), []string{"al", "bo"}, "al")
 	h.wantForgotten(moot, []string{"derived", "shared", "bobs"}, "derived")
-	h.wantRefused(personRef(alice), fact("al", "alice prefers terse answers", "", ""))
+	h.wantRefused(personRef(alice), fact("al", textAliceTerse, "", ""))
 	h.wantRefused(moot, fact("derived", "alice runs the staging namespace", "c9", ""))
 	// Erasing a person still leaves the shared facts as the existing rules say, and bob's scope alone.
 	h.wantStatus(personRef(bob), fact("bo", "bob prefers long answers", "", ""), store.Merged)
@@ -101,9 +101,9 @@ func forgetByPrincipal(t *testing.T, f Factory) {
 
 func forgetByScope(t *testing.T, f Factory) {
 	h := newHarness(t, f, nil)
-	h.write(moot, fact("m1", "the moot keeps a note about backups", "c1", alice))
-	h.write(crewRef("a"), fact("a1", "crew a keeps a note about dns", "c1", alice))
-	h.write(personRef(alice), fact("p1", "alice prefers terse answers", "", ""))
+	h.write(moot, fact("m1", textMootNote, "c1", alice))
+	h.write(crewRef("a"), fact("a1", textCrewANote, "c1", alice))
+	h.write(personRef(alice), fact("p1", textAliceTerse, "", ""))
 	for _, ref := range []store.ScopeRef{moot, crewRef("a"), personRef(alice)} {
 		_, err := h.s.EraseScope(h.ctx, ref)
 		h.must(err)
@@ -111,9 +111,9 @@ func forgetByScope(t *testing.T, f Factory) {
 	h.wantForgotten(moot, []string{"m1", "a1", "p1"}, "m1")
 	h.wantForgotten(crewRef("a"), []string{"m1", "a1", "p1"}, "a1")
 	h.wantForgotten(personRef(alice), []string{"m1", "a1", "p1"}, "p1")
-	h.wantRefused(moot, fact("m1", "the moot keeps a note about backups", "c1", alice))
-	h.wantRefused(crewRef("a"), fact("a1", "crew a keeps a note about dns", "c1", alice))
-	h.wantRefused(personRef(alice), fact("p1", "alice prefers terse answers", "", ""))
+	h.wantRefused(moot, fact("m1", textMootNote, "c1", alice))
+	h.wantRefused(crewRef("a"), fact("a1", textCrewANote, "c1", alice))
+	h.wantRefused(personRef(alice), fact("p1", textAliceTerse, "", ""))
 	// A scope that never held a fact leaves nothing behind.
 	_, err := h.s.EraseScope(h.ctx, crewRef("never-existed"))
 	h.must(err)
@@ -122,12 +122,12 @@ func forgetByScope(t *testing.T, f Factory) {
 
 func forgetByID(t *testing.T, f Factory) {
 	h := newHarness(t, f, nil)
-	h.write(crewRef("a"), fact(sameID, "crew a keeps a note about dns", "c1", alice))
+	h.write(crewRef("a"), fact(sameID, textCrewANote, "c1", alice))
 	if ok, err := h.s.DeleteFact(h.ctx, crewRef("a"), sameID); err != nil || !ok {
 		t.Fatalf("delete: %v %v", ok, err)
 	}
 	h.wantForgotten(crewRef("a"), []string{sameID}, sameID)
-	h.wantRefused(crewRef("a"), fact(sameID, "crew a keeps a note about dns", "c1", alice))
+	h.wantRefused(crewRef("a"), fact(sameID, textCrewANote, "c1", alice))
 	// Deleting what is not there leaves no record: the id stays free.
 	if ok, err := h.s.DeleteFact(h.ctx, moot, "absent"); err != nil || ok {
 		t.Fatalf("deleting an absent fact: %v %v", ok, err)
@@ -139,14 +139,14 @@ func forgetByID(t *testing.T, f Factory) {
 func forgottenIsPerScope(t *testing.T, f Factory) {
 	h := newHarness(t, f, nil)
 	for _, ref := range []store.ScopeRef{moot, crewRef("a"), crewRef("b"), personRef(alice), personRef(bob)} {
-		h.write(ref, fact(sameID, "every scope keeps a note about dns", "c1", ""))
+		h.write(ref, fact(sameID, textEveryScopeNote, "c1", ""))
 	}
 	_, err := h.s.EraseScope(h.ctx, crewRef("a"))
 	h.must(err)
-	h.wantRefused(crewRef("a"), fact(sameID, "every scope keeps a note about dns", "c1", ""))
+	h.wantRefused(crewRef("a"), fact(sameID, textEveryScopeNote, "c1", ""))
 	for _, ref := range []store.ScopeRef{moot, crewRef("b"), personRef(alice), personRef(bob)} {
 		h.wantForgotten(ref, []string{sameID})
-		h.wantStatus(ref, fact(sameID, "every scope keeps a note about dns", "c1", ""), store.Merged)
+		h.wantStatus(ref, fact(sameID, textEveryScopeNote, "c1", ""), store.Merged)
 	}
 	h.wantForgotten(crewRef("a"), []string{sameID}, sameID)
 }

@@ -3,6 +3,7 @@ package ai.kubemoot.agent.modelserver;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
+import java.util.concurrent.atomic.AtomicReference;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
 
 import java.util.List;
@@ -46,7 +47,7 @@ public class CandidatePolicy {
 
     private final ObjectMapper mapper;
     private final Supplier<Rules> rulesSource;
-    private volatile Parsed parsed;
+    private final AtomicReference<Parsed> parsed = new AtomicReference<>();
     private final ModelQualityEvidence evidence;
     private final QualityBlend.Settings settings;
     private final DoubleSupplier random;
@@ -128,13 +129,13 @@ public class CandidatePolicy {
 
     private Parsed current() {
         Rules rules = rulesSource.get();
-        Parsed seen = parsed;
+        Parsed seen = parsed.get();
         if (seen != null && seen.rules().equals(rules)) {
             return seen;
         }
         Parsed next = new Parsed(rules, ModelCandidates.parse(rules.mullingJson(), mapper),
                 ModelCandidates.parse(rules.triageJson(), mapper));
-        parsed = next;
+        parsed.set(next);
         return next;
     }
 

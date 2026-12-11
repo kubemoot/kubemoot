@@ -78,21 +78,21 @@ func promoteCrewWithNoFacts(t *testing.T, f Factory) {
 
 func eraseScopeMoot(t *testing.T, f Factory) {
 	h := newHarness(t, f, nil)
-	h.write(moot, fact("m1", "the moot keeps a note about backups", "c1", alice))
+	h.write(moot, fact("m1", textMootNote, "c1", alice))
 	h.write(moot, fact("m2", "the moot keeps a note about restores", "c2", ""))
 	h.write(crewRef(pilot), fact("c", "a crew note about backups", "c1", alice))
 	h.write(personRef(alice), fact("p", "a person note about backups", "", ""))
 	rep, err := h.s.EraseScope(h.ctx, moot)
 	h.must(err)
 	if rep.Facts != 2 || rep.Conversations != 0 {
-		t.Fatalf("report %+v", rep)
+		t.Fatalf(reportFormat, rep)
 	}
 	h.wantIDs(h.recall(moot, "backups restores", 10))
 	h.wantIDs(h.recall(crewRef(pilot), "backups", 10), "c")
 	h.wantIDs(h.recall(personRef(alice), "backups", 10), "p")
 	// The erased id is forgotten and refused. A new fact written after the erasure is new, and its link still works.
-	h.wantRefused(moot, fact("m1", "the moot keeps a note about backups", "c1", alice))
-	h.wantStatus(moot, fact("m3", "the moot keeps a note about backups", "c1", alice), store.Accepted)
+	h.wantRefused(moot, fact("m1", textMootNote, "c1", alice))
+	h.wantStatus(moot, fact("m3", textMootNote, "c1", alice), store.Accepted)
 	if rep, err := h.s.EraseConversation(h.ctx, "c1"); err != nil || rep.Facts != 2 {
 		t.Fatalf("the rewritten moot fact and the crew fact still link to c1: %+v %v", rep, err)
 	}
@@ -104,14 +104,14 @@ func eraseScopeMoot(t *testing.T, f Factory) {
 
 func eraseScopeCrew(t *testing.T, f Factory) {
 	h := newHarness(t, f, nil)
-	h.write(crewRef("a"), fact("a1", "crew a keeps a note about dns", "c1", alice))
+	h.write(crewRef("a"), fact("a1", textCrewANote, "c1", alice))
 	h.write(crewRef("a"), fact("a2", "crew a keeps a note about certificates", "c2", ""))
 	h.write(crewRef("b"), fact("b1", "crew b keeps a note about dns", "c1", alice))
 	h.write(moot, fact("m", "the moot keeps a note about dns", "c1", alice))
 	rep, err := h.s.EraseScope(h.ctx, crewRef("a"))
 	h.must(err)
 	if rep.Facts != 2 {
-		t.Fatalf("report %+v", rep)
+		t.Fatalf(reportFormat, rep)
 	}
 	h.wantIDs(h.recall(crewRef("a"), "dns certificates", 10))
 	h.wantIDs(h.recall(crewRef("b"), "dns", 10), "b1")
@@ -130,14 +130,14 @@ func eraseScopeCrew(t *testing.T, f Factory) {
 
 func eraseScopePerson(t *testing.T, f Factory) {
 	h := newHarness(t, f, nil)
-	h.write(personRef(alice), fact("al", "alice prefers terse answers", "c1", alice))
+	h.write(personRef(alice), fact("al", textAliceTerse, "c1", alice))
 	h.write(personRef(alice), fact("al2", "alice works in the platform team", "", ""))
 	h.write(personRef(bob), fact("bo", "bob prefers long answers", "", ""))
 	h.write(crewRef(pilot), fact("cf", "alice runs the staging namespace", "c1", alice))
 	rep, err := h.s.EraseScope(h.ctx, personRef(alice))
 	h.must(err)
 	if rep.Facts != 2 {
-		t.Fatalf("report %+v", rep)
+		t.Fatalf(reportFormat, rep)
 	}
 	h.wantIDs(h.recall(personRef(alice), "alice answers team", 10))
 	h.wantIDs(h.recall(personRef(bob), "bob answers", 10), "bo")
@@ -154,8 +154,8 @@ func eraseScopePerson(t *testing.T, f Factory) {
 // recorded person cannot be erased by person; the audit entry keeps the hash.
 func erasureRules(t *testing.T, f Factory) {
 	h := newHarness(t, f, nil)
-	h.write(moot, fact("shared", "the nightly job fails on mondays", "c1", alice))
-	h.write(moot, fact("shared", "the nightly job fails on mondays", "c2", bob))
+	h.write(moot, fact("shared", textNightlyFails, "c1", alice))
+	h.write(moot, fact("shared", textNightlyFails, "c2", bob))
 	h.write(moot, fact("sourceless", "the cluster has three zones", "c3", ""))
 	rep, err := h.s.ErasePrincipal(h.ctx, alice)
 	h.must(err)
@@ -184,7 +184,7 @@ func checkSharedFactAfterOneErasure(h *harness) {
 		if hit.Fact.ID != "shared" {
 			continue
 		}
-		if hit.Fact.Text != "the nightly job fails on mondays" || len(hit.Fact.Sources) != 1 ||
+		if hit.Fact.Text != textNightlyFails || len(hit.Fact.Sources) != 1 ||
 			hit.Fact.Sources[0].ConversationID != "c2" {
 			h.t.Fatalf("shared fact after erasure: %+v", hit.Fact)
 		}
@@ -240,7 +240,7 @@ func exportHidesExpired(t *testing.T, f Factory) {
 
 func deleteFactByScope(t *testing.T, f Factory) {
 	h := newHarness(t, f, nil)
-	h.write(crewRef("a"), fact("same", "crew a keeps a note about dns", "c1", alice))
+	h.write(crewRef("a"), fact("same", textCrewANote, "c1", alice))
 	h.write(crewRef("a"), fact("other", "crew a keeps a note about certificates", "c2", ""))
 	h.write(crewRef("b"), fact("same", "crew b keeps a note about dns", "c1", alice))
 	h.write(moot, fact("same", "the moot keeps a note about dns", "c1", alice))

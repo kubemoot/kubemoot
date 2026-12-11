@@ -7,6 +7,7 @@ import ai.kubemoot.agent.modelserver.ModelBinding;
 import io.quarkus.runtime.StartupEvent;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.event.Observes;
+import java.util.concurrent.atomic.AtomicReference;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -34,7 +35,7 @@ public class AgentHeartbeatService {
     private final AgentProperties properties;
     private volatile Instant lastInference;
     private volatile boolean lastCallSucceeded = true;
-    private volatile ContextMeter contextMeter;
+    private final AtomicReference<ContextMeter> contextMeter = new AtomicReference<>();
 
     public AgentHeartbeatService(NatsConnectionProvider natsConnectionProvider,
                                   AgentProperties properties) {
@@ -92,7 +93,7 @@ public class AgentHeartbeatService {
      * prompt and the tools the heartbeat carries no context.
      */
     public void reportContextFrom(ContextMeter meter) {
-        this.contextMeter = meter;
+        this.contextMeter.set(meter);
     }
 
     void publishHeartbeat() {
@@ -105,13 +106,14 @@ public class AgentHeartbeatService {
             boolean natsConnected = natsConnectionProvider.isAvailable();
             boolean modelReady = isModelHealthy();
             String agentName = properties.agentName();
-            String model = ModelBinding.model(properties.model().model());
+            String model = ModelBinding.modelName(properties.model().model());
             Instant now = Instant.now();
             Instant inference = lastInference;
 
-            ContextMeter meter = contextMeter;
-            String json = buildHeartbeatJson(agentName, now, natsConnected, modelReady, model, inference,
-                    effectiveIntervalSeconds(), meter == null ? null : meter.snapshot().orElse(null));
+            ContextMeter meter = contextMeter.get();
+            String json = buildHeartbeatJson(
+                    new Beat(agentName, now, natsConnected, modelReady, model, inference, effectiveIntervalSeconds()),
+                    meter == null ? null : meter.snapshot().orElse(null));
 
             var scope = natsConnectionProvider.scope();
             conn.keyValue(scope.stateBucket()).put(scope.agentStateKey(agentName), json.getBytes());
@@ -122,12 +124,22 @@ public class AgentHeartbeatService {
 
     String buildHeartbeatJson(String agent, Instant timestamp, boolean nats, boolean ollama,
                                String model, Instant lastInferenceTime, int intervalSeconds) {
-        return buildHeartbeatJson(agent, timestamp, nats, ollama, model, lastInferenceTime, intervalSeconds, null);
+        return buildHeartbeatJson(new Beat(agent, timestamp, nats, ollama, model, lastInferenceTime, intervalSeconds), null);
     }
 
-    String buildHeartbeatJson(String agent, Instant timestamp, boolean nats, boolean ollama,
-                               String model, Instant lastInferenceTime, int intervalSeconds,
-                               ContextMeter.Snapshot context) {
+    /** What one heartbeat reports besides its context: who, when, what is reachable, the model, the last call and the period. */
+    record Beat(String agent, Instant timestamp, boolean nats, boolean ollama, String model, Instant lastInferenceTime,
+                int intervalSeconds) {
+    }
+
+    String buildHeartbeatJson(Beat beat, ContextMeter.Snapshot context) {
+        String agent = beat.agent();
+        Instant timestamp = beat.timestamp();
+        boolean nats = beat.nats();
+        boolean ollama = beat.ollama();
+        String model = beat.model();
+        Instant lastInferenceTime = beat.lastInferenceTime();
+        int intervalSeconds = beat.intervalSeconds();
         var sb = new StringBuilder();
         sb.append("{\"agent\":\"").append(escapeJson(agent)).append("\"");
         sb.append(",\"timestamp\":\"").append(timestamp.toString()).append("\"");
