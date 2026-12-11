@@ -42,6 +42,6 @@ modelServers:
     endpoint: http://ollama.ollama:11434
     # A CPU Ollama has no VRAM to discover, so declare the host RAM the fit gate may
     # spend on models (matches the Deployment's request in ollama.yaml with headroom).
-    memoryMiB: 6144
+    memoryMiB: 7168
     models:
       - model: granite4.1:3b   # quickstart.sh replaces it when QUICKSTART_MODEL is set
