@@ -27,6 +27,11 @@ check "candidate: rcs below the last release are refused" "fail" \
 check "candidate: no rc tag is refused" "fail" "$(pick candidate v0.20.0)"
 check "candidate: no tags at all is refused" "fail" "$(pick candidate)"
 check "candidate: with no final yet, the newest rc" "v0.1.0-rc.2" "$(pick candidate v0.1.0-rc.1 v0.1.0-rc.2)"
+check "newest: the candidate while one is newer than the last final" "v0.21.0-rc.10" \
+  "$(pick newest v0.20.0 v0.21.0-rc.2 v0.21.0-rc.10)"
+check "newest: the final once its candidate is released" "v0.21.0" "$(pick newest v0.20.0 v0.21.0-rc.2 v0.21.0)"
+check "newest: no rc tag falls back to the final" "v0.20.0" "$(pick newest v0.20.0)"
+check "newest: no tags at all is refused" "fail" "$(pick newest)"
 check "final: the highest final, rcs ignored" "v0.20.10" "$(pick final v0.20.9 v0.20.10 v0.21.0-rc.1)"
 check "final: no final is refused" "fail" "$(pick final v0.21.0-rc.1)"
 check "an unknown mode is refused" "fail" "$(pick latest v0.20.0)"

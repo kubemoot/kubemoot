@@ -9,7 +9,13 @@
 # the newest rc tag is a leftover of a release already published, and testing it would
 # say nothing about what kmctl publishes next.
 #
-# Usage: kmctl-ref.sh candidate|final OUT_DIR   builds OUT_DIR/kmctl and prints its version.
+# The quickstart job installs with this build, because Kubemoot publishes before kmctl: the final
+# kmctl may not contain `kmctl install` (or the installer-file reading) yet. Mode newest is
+# the one the install uses: the candidate while one is newer than the last final, otherwise
+# the final, so the job needs no edit when kmctl publishes. The build prints the commit it
+# was built from.
+#
+# Usage: kmctl-ref.sh candidate|final|newest OUT_DIR   builds OUT_DIR/kmctl and prints its version.
 # Sourced (by the tests), it defines the functions only.
 # Environment: KMCTL_REPO (default https://github.com/kubemoot/kmctl), KMCTL_REF (a tag or a
 # branch to build instead of choosing a tag; a branch is how a scaffold variant is measured
@@ -22,10 +28,14 @@ newest_tag() { grep -E "$1" | sort -V | tail -n 1; }
 # tag_names: the tag names in `git ls-remote --tags` output on stdin (peeled entries dropped).
 tag_names() { sed -n 's#^[0-9a-f]\{40\}[[:space:]]refs/tags/\([^^]*\)$#\1#p'; }
 
-# choose_ref MODE: read tag names on stdin, print the tag to build for MODE (candidate|final).
+# choose_ref MODE: read tag names on stdin, print the tag to build for MODE (candidate|final|newest).
 choose_ref() {
   local mode="$1" tags final rc
   tags="$(cat)"
+  if [ "$mode" = newest ]; then
+    choose_ref candidate <<<"$tags" 2>/dev/null || choose_ref final <<<"$tags"
+    return
+  fi
   final="$(newest_tag '^v[0-9]+\.[0-9]+\.[0-9]+$' <<<"$tags" || true)"
   case "$mode" in
     final)
@@ -43,7 +53,7 @@ choose_ref() {
         echo "kmctl-ref: newest candidate $rc is already released as $final" >&2; return 1
       fi
       echo "$rc" ;;
-    *) echo "kmctl-ref: mode must be candidate or final, got '$mode'" >&2; return 2 ;;
+    *) echo "kmctl-ref: mode must be candidate, final or newest, got '$mode'" >&2; return 2 ;;
   esac
 }
 
@@ -63,7 +73,7 @@ ref_version() {
 }
 
 main() {
-  local mode="${1:?usage: kmctl-ref.sh candidate|final OUT_DIR}" out="${2:?usage: kmctl-ref.sh candidate|final OUT_DIR}"
+  local mode="${1:?usage: kmctl-ref.sh candidate|final|newest OUT_DIR}" out="${2:?usage: kmctl-ref.sh candidate|final|newest OUT_DIR}"
   local repo="${KMCTL_REPO:-https://github.com/kubemoot/kmctl}" ref="${KMCTL_REF:-}" src
   if [ -z "$ref" ]; then
     ref="$(git ls-remote --tags "$repo" 'v*' | tag_names | choose_ref "$mode")"
@@ -71,6 +81,7 @@ main() {
   echo "kmctl $ref ($mode)"
   src="$(mktemp -d)"
   clone_ref "$repo" "$ref" "$src"
+  echo "built from commit $(git -C "$src" rev-parse HEAD)"
   mkdir -p "$out"
   out="$(cd "$out" && pwd)"
   # Its own go.mod names the toolchain; the go command fetches it when the runner's is older.
