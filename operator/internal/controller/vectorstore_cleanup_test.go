@@ -270,29 +270,34 @@ func TestDeletionWaitsForTheSecretThenDropsItsFinalizer(t *testing.T) {
 			return (&EmbeddingModelReconciler{Client: c}).handleDeletion(context.Background(), o.(*kubemootv1alpha1.EmbeddingModel))
 		}},
 	} {
-		t.Run(name, func(t *testing.T) {
-			obj := tc.obj.DeepCopyObject().(client.Object)
-			cl := cleanupClient(t, held(), obj)
-			if _, err := tc.delete(cl, obj); err != nil {
-				t.Fatalf("while the Secret is held: %v", err)
-			}
-			kept := tc.obj.DeepCopyObject().(client.Object)
-			if err := cl.Get(context.Background(), client.ObjectKeyFromObject(obj), kept); err != nil || len(kept.GetFinalizers()) == 0 {
-				t.Fatalf("the finalizer went while the Secret was held: err = %v, finalizers = %v", err, kept.GetFinalizers())
-			}
-			// the cleanup finishes: the Secret's finalizer goes and the Secret with it
-			r, _, _ := cleanupReconciler(t, vsTestEndpnt, held())
-			r.Client = cl
-			if _, err := reconcileStoreSecret(r); err != nil {
-				t.Fatal(err)
-			}
-			if _, err := tc.delete(cl, kept); err != nil {
-				t.Fatalf("after the Secret is gone: %v", err)
-			}
-			gone := tc.obj.DeepCopyObject().(client.Object)
-			if err := cl.Get(context.Background(), client.ObjectKeyFromObject(obj), gone); !apierrors.IsNotFound(err) {
-				t.Errorf("the object still exists after the Secret went: err = %v, finalizers = %v", err, gone.GetFinalizers())
-			}
-		})
+		t.Run(name, func(t *testing.T) { deletionWaitsForTheSecret(t, tc.obj, tc.delete, held) })
+	}
+}
+
+// deletionWaitsForTheSecret deletes one object while the store Secret is held, checks the finalizer stays, finishes
+// the store cleanup, and checks the object then goes.
+func deletionWaitsForTheSecret(t *testing.T, original client.Object, del func(client.Client, client.Object) (ctrl.Result, error), held func() *corev1.Secret) {
+	t.Helper()
+	obj := original.DeepCopyObject().(client.Object)
+	cl := cleanupClient(t, held(), obj)
+	if _, err := del(cl, obj); err != nil {
+		t.Fatalf("while the Secret is held: %v", err)
+	}
+	kept := original.DeepCopyObject().(client.Object)
+	if err := cl.Get(context.Background(), client.ObjectKeyFromObject(obj), kept); err != nil || len(kept.GetFinalizers()) == 0 {
+		t.Fatalf("the finalizer went while the Secret was held: err = %v, finalizers = %v", err, kept.GetFinalizers())
+	}
+	// the cleanup finishes: the Secret's finalizer goes and the Secret with it
+	r, _, _ := cleanupReconciler(t, vsTestEndpnt, held())
+	r.Client = cl
+	if _, err := reconcileStoreSecret(r); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := del(cl, kept); err != nil {
+		t.Fatalf("after the Secret is gone: %v", err)
+	}
+	gone := original.DeepCopyObject().(client.Object)
+	if err := cl.Get(context.Background(), client.ObjectKeyFromObject(obj), gone); !apierrors.IsNotFound(err) {
+		t.Errorf("the object still exists after the Secret went: err = %v, finalizers = %v", err, gone.GetFinalizers())
 	}
 }
