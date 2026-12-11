@@ -60,7 +60,7 @@ soon as the cluster is actually ready, not on a guessed clock.
 |---|---|---|
 | 1 | NATS with JetStream | Every discussion is carried over NATS; the operator bootstraps its streams. |
 | 2 | Ollama on CPU, and the CloudNativePG operator | The model server of the trial: familiar, and it runs anywhere, with no accelerator. CloudNativePG runs the vector store (PostgreSQL with pgvector) the operator chart creates in step 3; a crew that uses RAG needs one. |
-| 3 | The operator Helm chart, minimal profile, which always runs the placement service (one replica here), with the dashboard on, a `ModelServer` for that Ollama, and one model (`qwen2.5:1.5b`) in the cluster's model catalog | The dashboard has no login, so it gets no route; the script prints the `kubectl port-forward` command that opens it. Admission webhooks, Grafana dashboards, the internal MCP servers, the NATS MCP server, and the verify runner are off. The `ModelServer` is the endpoint the scheduler binds agents to at inference time. |
+| 3 | The operator Helm chart, minimal profile, which always runs the placement service (one replica here), with the dashboard on, a `ModelServer` for that Ollama, and one model (`granite4.1:3b`) in the cluster's model catalog | The dashboard has no login, so it gets no route; the script prints the `kubectl port-forward` command that opens it. Admission webhooks, Grafana dashboards, the internal MCP servers, the NATS MCP server, and the verify runner are off. The `ModelServer` is the endpoint the scheduler binds agents to at inference time. |
 | 4 | The operator marks the `ModelServer` ready and downloads the model onto it | The model is a catalog entry, not part of the crew: the script waits for the download to finish. |
 | 5 | The `hello` crew: a coordinator plus one Tooler, with no Models of its own | The smallest crew that actually deliberates; its prompts are ADL rules you can `kubectl apply` and change. |
 | 6 | One question through the crew's discussion gateway | The answer comes back as the discussion's synthesis, streamed over Server-Sent Events. The script then prints the server each model call was placed on and why, and fails when a call has no server or its pick reason says "static": the scheduler placed the answer, or the quickstart did not pass. |
@@ -73,7 +73,7 @@ Kubemoot's speed and a crew's size by the right yardstick:
 | | CPU trial (this script) | Accelerator deployment |
 |---|---|---|
 | Model server | Ollama | vLLM is the default; Ollama is supported |
-| Model size | 1-3B parameters (`qwen2.5:1.5b` here) | 8B-32B+ per role, sized to accelerator memory |
+| Model size | 1-3B parameters (`granite4.1:3b` here) | 8B-32B+ per role, sized to accelerator memory |
 | Agents per crew | Two (a coordinator plus one Tooler) | As many as the crew's domain needs |
 | Answer latency | Slower, dominated by CPU inference | Faster, bounded by accelerator inference |
 | Concurrent discussions | One at a time | Several, bounded by accelerator capacity |
@@ -91,7 +91,7 @@ clock are different.
 
 ## Troubleshooting
 
-- **The answer says no agent contributed.** The 1.5B model in the trial sometimes stands
+- **The answer says no agent contributed.** The small model in the trial sometimes stands
   aside. Rerun the question; the script is idempotent.
 - **The NATS pod stays `Pending`.** NATS keeps its stream on a PersistentVolumeClaim, so
   the cluster needs a default StorageClass. `kind` provides one.

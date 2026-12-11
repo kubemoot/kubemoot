@@ -19,7 +19,7 @@ QS_MIN_MINOR=35
 # CloudNativePG with the vector store, and the starter crew. It is the number for an install whose
 # model server runs outside the cluster (a host Ollama or vLLM). QS_CPU_MODEL_MIB is what the CPU
 # Ollama of this quickstart adds (the memory limit in ollama.yaml: a larger QUICKSTART_MODEL may use
-# up to it; the default model measured 2.2 GiB). How the base was measured is in
+# up to it; the default model needs about 5 GiB with its 32768-token context window by models.yaml's formula). How the base was measured is in
 # quickstart/README.md ("How much memory it needs"); change both together.
 QS_BASE_MEMORY_MIB=3072
 QS_CPU_MODEL_MIB=6144

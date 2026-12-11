@@ -8,7 +8,7 @@ footprint that still holds a real consensus discussion:
 |---|---|---|
 | 1 | NATS with JetStream (release `nats`, namespace `nats`) | every discussion is carried over NATS; the operator bootstraps its streams |
 | 2 | Ollama on CPU, and the CloudNativePG operator | Ollama is the quickstart engine: familiar, and it runs anywhere. CloudNativePG runs the vector store (a Cluster with pgvector, `kubemootConfig.vectorStore.cloudNativePG` in `operator-values.yaml`); it needs Kubernetes 1.35 or later, because the extension is mounted as an image volume. An installation on accelerators prefers vLLM over Ollama (see the installation guide) |
-| 3 | The operator Helm chart with `operator-values.yaml`, which also declares a `ModelServer` for that Ollama and one model, `qwen2.5:1.5b`, in the cluster's model catalog | the chart always runs the placement service (one replica here), the scheduler that places every model call; the dashboard is on with no route (the script prints the `kubectl port-forward` that opens it); admission webhooks, Grafana dashboards, the internal MCP servers, the NATS MCP server and the verify runner are off. The `ModelServer` is the endpoint the scheduler binds agents to at inference time |
+| 3 | The operator Helm chart with `operator-values.yaml`, which also declares a `ModelServer` for that Ollama and one model, `granite4.1:3b`, in the cluster's model catalog | the chart always runs the placement service (one replica here), the scheduler that places every model call; the dashboard is on with no route (the script prints the `kubectl port-forward` that opens it); admission webhooks, Grafana dashboards, the internal MCP servers, the NATS MCP server and the verify runner are off. The `ModelServer` is the endpoint the scheduler binds agents to at inference time |
 | 4 | The operator marks the `ModelServer` ready and downloads the model onto it | the model is a catalog entry, not part of the crew; the script waits for the download |
 | 5 | The `hello` crew: a coordinator, one Tooler, six `PromptModule`s, and no `Model`s | the smallest crew that deliberates; prompts are ADL rules you can `kubectl apply`. Its agents are scheduled from the catalog |
 | 6 | One question through the crew's discussion gateway | the answer comes back as the discussion's synthesis, and `check-placement.sh` prints the server each model call was placed on and why. It fails when a call carries no server or its pick reason says "static": an answer that no scheduler placed is not a Kubemoot answer |
@@ -129,7 +129,7 @@ allocatable memory of that cluster's nodes instead of the machine's. The numbers
 | | Needs | What it is |
 |---|---|---|
 | Base, without a model | 3 GB (3072 MiB) | the kind node and its Kubernetes system pods, the operator, the placement service, the dashboard, NATS, CloudNativePG with the vector store and the starter crew. This is the number for an install whose model server runs outside the cluster; the script does not offer that today and requires the next row |
-| With the CPU model (what the script requires) | 9 GB (3072 + 6144 MiB) | adds the Ollama Deployment, whose memory limit is 6 GiB (the default `qwen2.5:1.5b` used 2.2 GiB) |
+| With the CPU model (what the script requires) | 9 GB (3072 + 6144 MiB) | adds the Ollama Deployment, whose memory limit is 6 GiB (the default `granite4.1:3b` is 2.1 GB of weights plus about 2.7 GB of KV cache at its 32768-token window, by the formula in [models.yaml](models.yaml); it ran six questions inside the limit) |
 
 How the base was measured (Linux under WSL2, Docker, kind, the quickstart and chart of a published release,
 the node image kind ships): a new kind cluster on a throwaway `KUBECONFIG`, then the unmodified quickstart
@@ -189,9 +189,19 @@ namespaces the quickstart made. A kind cluster the quickstart created is deleted
   carry it: a namespace or release of the same name that is yours is left alone. It never deletes
   CRDs or the cluster in that case, and it always asks, even with `--yes`.
 
+## What it downloads
+
+| Download | Size | Pinned by |
+|---|---|---|
+| the Ollama image (`ollama/ollama`, the standard multi-arch image; Ollama ships no CPU-only variant) | about 3.5 GB compressed on amd64 | tag and digest in [ollama.yaml](ollama.yaml) |
+| the chat model `granite4.1:3b` (Apache-2.0) | about 2.1 GB | the Ollama tag in [operator-values.yaml](operator-values.yaml) and [models.yaml](models.yaml) |
+| the embedding model `nomic-embed-text` | about 274 MB | |
+
+`kmctl install --model-server cpu` prints its own estimate of these sizes before it starts.
+
 ## Troubleshooting
 
-- **The answer says no agent contributed.** The 1.5B model sometimes stands aside.
+- **The answer says no agent contributed.** The small model sometimes stands aside.
   Rerun the question; the script is idempotent.
 - **The NATS pod stays `Pending`.** NATS keeps its stream on a PersistentVolumeClaim, so
   the cluster needs a default StorageClass. `kind` provides one; the script checks this on an
