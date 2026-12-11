@@ -62,6 +62,10 @@ const (
 	jobStatusIndexed       = "indexed"
 )
 
+// annotationJobGeneration is the generation of the RAGSource spec a Job was built from. A finished Job
+// vouches for that generation only, never for the one the RAGSource has by the time it is read.
+const annotationJobGeneration = "kubemoot.ai/source-generation"
+
 // RAGSourceReconciler reconciles a RAGSource object
 type RAGSourceReconciler struct {
 	client.Client
@@ -710,9 +714,10 @@ func (r *RAGSourceReconciler) buildIndexingJob(ragSource *kubemootv1alpha1.RAGSo
 
 	job := &batchv1.Job{
 		ObjectMeta: metav1.ObjectMeta{
-			Name:      jobName,
-			Namespace: ragSource.Namespace,
-			Labels:    labels,
+			Name:        jobName,
+			Namespace:   ragSource.Namespace,
+			Labels:      labels,
+			Annotations: map[string]string{annotationJobGeneration: strconv.FormatInt(ragSource.Generation, 10)},
 		},
 		Spec: batchv1.JobSpec{
 			BackoffLimit:            &backoffLimit,
@@ -1184,7 +1189,7 @@ func (r *RAGSourceReconciler) handleJobSuccess(ctx context.Context, ragSource *k
 		}
 		ragSource.Status.IndexFailures = nil
 		log.Info("Source unchanged, indexing skipped")
-		return r.handleIndexingSkipped(ctx, ragSource, now)
+		return r.handleIndexingSkipped(ctx, ragSource, job, now)
 	}
 
 	ragSource.Status.IndexFailures = nil // a job that ran to the end ends the run of failures
@@ -1224,13 +1229,33 @@ func (r *RAGSourceReconciler) handleJobSuccess(ctx context.Context, ragSource *k
 		statusMessage = fmt.Sprintf("Indexed %d documents (%d chunks) in %s", documentCount, chunkCount, duration)
 	}
 
-	// Record observed generation so spec changes trigger re-indexing
-	ragSource.Status.ObservedGeneration = ragSource.Generation
+	return r.settleBuilt(ctx, ragSource, job, statusMessage)
+}
 
+// settleBuilt ends a finished Job's run. The RAGSource has observed the generation the Job was built
+// from, not the one it has now, so a spec that changed while the Job ran (or before the controller read
+// the Job's result) still differs from what was observed and starts another run. It is Ready only when
+// the index was built from the current spec.
+func (r *RAGSourceReconciler) settleBuilt(ctx context.Context, ragSource *kubemootv1alpha1.RAGSource, job *batchv1.Job, message string) (ctrl.Result, error) {
+	ragSource.Status.ObservedGeneration = jobGeneration(job, ragSource)
 	// Clear LastJobName so completed jobs aren't re-processed on next reconcile
 	ragSource.Status.LastJobName = ""
+	if ragSource.Status.ObservedGeneration == ragSource.Generation {
+		return r.updateStatus(ctx, ragSource, phaseReady, true, message)
+	}
+	res, err := r.updateStatus(ctx, ragSource, phasePending, false,
+		"The source changed while it was being indexed; indexing again from the current content")
+	res.RequeueAfter = immediateRequeueDelay
+	return res, err
+}
 
-	return r.updateStatus(ctx, ragSource, phaseReady, true, statusMessage)
+// jobGeneration is the spec generation a Job was built from. A Job made before the operator recorded it
+// is taken to match the RAGSource's current generation.
+func jobGeneration(job *batchv1.Job, ragSource *kubemootv1alpha1.RAGSource) int64 {
+	if g, err := strconv.ParseInt(job.Annotations[annotationJobGeneration], 10, 64); err == nil {
+		return g
+	}
+	return ragSource.Generation
 }
 
 // jobSeconds is how long the Job ran, 0 while it has no start or end.
@@ -1291,7 +1316,7 @@ func parseJobAnnotations(job *batchv1.Job) (string, string, int32, int32) {
 }
 
 // handleIndexingSkipped handles the case where indexing was skipped due to unchanged source
-func (r *RAGSourceReconciler) handleIndexingSkipped(ctx context.Context, ragSource *kubemootv1alpha1.RAGSource, now metav1.Time) (ctrl.Result, error) {
+func (r *RAGSourceReconciler) handleIndexingSkipped(ctx context.Context, ragSource *kubemootv1alpha1.RAGSource, job *batchv1.Job, now metav1.Time) (ctrl.Result, error) {
 	log := logf.FromContext(ctx)
 
 	// Update indexing stats to reflect the skip (preserve previous counts)
@@ -1316,13 +1341,7 @@ func (r *RAGSourceReconciler) handleIndexingSkipped(ctx context.Context, ragSour
 		statusMessage = "Source unchanged, skipped indexing"
 	}
 
-	// Record observed generation so spec changes trigger re-indexing
-	ragSource.Status.ObservedGeneration = ragSource.Generation
-
-	// Clear LastJobName so completed jobs aren't re-processed on next reconcile
-	ragSource.Status.LastJobName = ""
-
-	return r.updateStatus(ctx, ragSource, phaseReady, true, statusMessage)
+	return r.settleBuilt(ctx, ragSource, job, statusMessage)
 }
 
 // calculateNextRunTime calculates the next run time based on cron schedule
