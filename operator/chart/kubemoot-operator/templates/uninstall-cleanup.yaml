@@ -1,0 +1,179 @@
+{{- /*
+Uninstall cleanup: a Helm pre-delete hook that deletes every kubemoot.ai object while the operator
+still runs. The operator alone removes the finalizers of those objects (an EmbeddingModel, a Crew, a
+Moot), and `helm uninstall` deletes the operator Deployment in the same step, so without this Job an
+uninstall leaves objects nothing can finalize and namespaces and CRDs wait forever.
+
+The Job discovers the kinds from the API (kubectl api-resources --api-group=kubemoot.ai), deletes
+every object of each, and waits until none is left: it ends on that state, never on a clock. Its
+deadline is a safety net for an operator that is not running; the Job then fails, names what is
+left and says how to clear it by hand (docs/introduction/installation.md, "Uninstall with Helm").
+Its ServiceAccount and ClusterRole are hook resources too, created before the Job and removed
+after it. The ClusterRole reads and deletes kubemoot.ai objects and nothing else, no Secrets.
+*/ -}}
+{{- if .Values.uninstallCleanup.enabled }}
+{{- $name := printf "%s-uninstall" (include "kubemoot-operator.fullname" . | trunc 52 | trimSuffix "-") }}
+{{- $timeout := int .Values.uninstallCleanup.timeoutSeconds }}
+{{- $policy := "before-hook-creation,hook-succeeded" }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "kubemoot-operator.labels" . | nindent 4 }}
+    app.kubernetes.io/component: uninstall-cleanup
+  annotations:
+    helm.sh/hook: pre-delete
+    helm.sh/hook-weight: "-10"
+    helm.sh/hook-delete-policy: {{ $policy }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ $name }}-{{ .Release.Namespace }}
+  labels:
+    {{- include "kubemoot-operator.labels" . | nindent 4 }}
+    app.kubernetes.io/component: uninstall-cleanup
+  annotations:
+    helm.sh/hook: pre-delete
+    helm.sh/hook-weight: "-10"
+    helm.sh/hook-delete-policy: {{ $policy }}
+rules:
+  # Every kubemoot.ai kind, found at run time. Reading and deleting only; discovery
+  # (kubectl api-resources) is open to every authenticated user.
+  - apiGroups: ["kubemoot.ai"]
+    resources: ["*"]
+    verbs: ["get", "list", "watch", "delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ $name }}-{{ .Release.Namespace }}
+  labels:
+    {{- include "kubemoot-operator.labels" . | nindent 4 }}
+    app.kubernetes.io/component: uninstall-cleanup
+  annotations:
+    helm.sh/hook: pre-delete
+    helm.sh/hook-weight: "-5"
+    helm.sh/hook-delete-policy: {{ $policy }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ $name }}-{{ .Release.Namespace }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ $name }}
+    namespace: {{ .Release.Namespace }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "kubemoot-operator.labels" . | nindent 4 }}
+    app.kubernetes.io/component: uninstall-cleanup
+  annotations:
+    helm.sh/hook: pre-delete
+    helm.sh/hook-weight: "0"
+    helm.sh/hook-delete-policy: {{ $policy }}
+spec:
+  backoffLimit: 0
+  # A safety net behind the script's own deadline, so a stuck pod cannot hold the uninstall.
+  activeDeadlineSeconds: {{ add $timeout 60 }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: kubemoot-uninstall-cleanup
+        app.kubernetes.io/component: uninstall-cleanup
+    spec:
+      serviceAccountName: {{ $name }}
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1001
+        runAsGroup: 1001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: cleanup
+          image: {{ include "kubemoot-operator.image" (dict "root" $ "image" .Values.uninstallCleanup.image) | quote }}
+          imagePullPolicy: IfNotPresent
+          command: ["/bin/bash", "-c"]
+          env:
+            - name: HOME
+              value: /tmp
+            - name: DEADLINE_SECONDS
+              value: {{ $timeout | quote }}
+            - name: RELEASE_NAMESPACE
+              value: {{ .Release.Namespace | quote }}
+          args:
+            - |
+              set -u
+              group=kubemoot.ai
+              kinds() { kubectl api-resources --api-group="$group" --verbs=list,delete --namespaced="$1" -o name; }
+              ns_kinds="$(kinds true)" && cluster_kinds="$(kinds false)" || {
+                echo "cannot discover the $group kinds from the API server" >&2; exit 1; }
+
+              # remaining: one "kind namespace/name finalizers" line for every object left.
+              remaining() {
+                local k
+                for k in $ns_kinds; do
+                  kubectl get "$k" --all-namespaces --no-headers \
+                    -o custom-columns='K:.kind,N:.metadata.namespace,M:.metadata.name,F:.metadata.finalizers' 2>/dev/null
+                done
+                for k in $cluster_kinds; do
+                  kubectl get "$k" --no-headers \
+                    -o custom-columns='K:.kind,N:.metadata.namespace,M:.metadata.name,F:.metadata.finalizers' 2>/dev/null
+                done
+              }
+              delete_all() {
+                local k
+                for k in $ns_kinds; do kubectl delete "$k" --all --all-namespaces --wait=false --ignore-not-found >/dev/null 2>&1; done
+                for k in $cluster_kinds; do kubectl delete "$k" --all --wait=false --ignore-not-found >/dev/null 2>&1; done
+              }
+
+              # Delete again on every pass: an object the operator makes while others finalize is deleted too.
+              # The loop ends when nothing is left; the deadline only stops a run that cannot finish.
+              left="$(remaining)"
+              while [ -n "$left" ]; do
+                if [ "$SECONDS" -ge "$DEADLINE_SECONDS" ]; then
+                  {
+                    echo "These $group objects are still there after ${DEADLINE_SECONDS}s (kind namespace name finalizers):"
+                    echo "$left"
+                    echo "Only the operator removes their finalizers, so it is probably not running."
+                    echo "Check it: kubectl -n $RELEASE_NAMESPACE get deployment,pods."
+                    echo "To clear one by hand: kubectl patch <kind> <name> [-n <namespace>] --type=merge -p '{\"metadata\":{\"finalizers\":null}}'"
+                    echo "Then run helm uninstall again, or with --no-hooks to skip this Job."
+                  } >&2
+                  exit 1
+                fi
+                delete_all
+                sleep 3
+                left="$(remaining)"
+              done
+              echo "No $group object is left."
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 250m
+              memory: 128Mi
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
+      {{- with (include "kubemoot-operator.pullSecrets" . | fromYamlArray) }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- end }}

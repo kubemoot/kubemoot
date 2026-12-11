@@ -462,6 +462,19 @@ scaleToZero:
   cooldownPeriod: 300
   natsMonitoringEndpoint: "nats-headless.nats.svc.cluster.local:8222"
 
+# Uninstall cleanup: a Helm pre-delete hook Job that deletes every kubemoot.ai object while the
+# operator still runs, so their finalizers clear and `helm uninstall` (or Flux, or Argo CD) never
+# leaves objects nothing can finalize. It discovers the kinds from the API, waits until none is left,
+# and fails with a message naming what remains when the operator is not running. Set enabled to
+# false to skip it (then delete the kubemoot.ai objects yourself before uninstalling).
+uninstallCleanup:
+  enabled: true
+  # The test-runner image carries kubectl and bash; the release stamps its tag like every Kubemoot image.
+  image: test-runner:0.0.0
+  # The safety net in seconds, not flow control: the Job ends as soon as no object is left. Keep it
+  # under helm's own --timeout (5m by default) so the Job's message arrives first.
+  timeoutSeconds: 240
+
 # Verification feature - allows triggering verification jobs via dashboard
 # Off by default: the runner's ServiceAccount creates Jobs and reads Secrets
 # cluster-wide, so enable it only on a cluster you use for testing.
