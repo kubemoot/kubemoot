@@ -69,14 +69,21 @@ func (r *BusReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.R
 	}
 	st, err := r.ensure(ctx, ns, crews, agents, moot)
 	r.States.Set(ns, st)
+	return busRequeue(ctx, err, "namespace", ns), nil
+}
+
+// busRequeue is when the bus reconcilers look again: a minute while the trust Secret is missing (its
+// appearing triggers them sooner), 30 seconds after another failure, which it logs with kv, and busResync
+// after success.
+func busRequeue(ctx context.Context, err error, kv ...any) ctrl.Result {
 	switch {
 	case errors.Is(err, busacct.ErrNoTrust):
-		return ctrl.Result{RequeueAfter: time.Minute}, nil
+		return ctrl.Result{RequeueAfter: time.Minute}
 	case err != nil:
-		logf.FromContext(ctx).Info("The bus account is not ready", "namespace", ns, "error", err.Error())
-		return ctrl.Result{RequeueAfter: 30 * time.Second}, nil
+		logf.FromContext(ctx).Info("The bus account is not ready", append(kv, "error", err.Error())...)
+		return ctrl.Result{RequeueAfter: 30 * time.Second}
 	}
-	return ctrl.Result{RequeueAfter: busResync}, nil
+	return ctrl.Result{RequeueAfter: busResync}
 }
 
 // idle reports whether a namespace has nothing that needs its account: no live crew, none being deleted

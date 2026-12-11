@@ -12,8 +12,10 @@ tests=operator/internal/controller/bus_cluster_controller_test.go
 main=operator/cmd/main.go
 grep -q 'func (r \*ClusterBusReconciler) Reconcile(' "${ctl}" 2>/dev/null ||
   arch_fail "${ctl} no longer defines the ClusterBusReconciler that makes the cluster account without a crew"
-grep -qF 'trustSecretOnly(' "${ctl}" 2>/dev/null ||
-  arch_fail "${ctl} no longer triggers on the trust Secret"
+grep -qF 'builder.WithPredicates(trustSecretOnly(' "${ctl}" 2>/dev/null ||
+  arch_fail "${ctl} does not wire the trust Secret predicate into the controller's watch"
+grep -qF 'o.GetName() == busacct.TrustSecret' "${ctl}" 2>/dev/null ||
+  arch_fail "${ctl} no longer compares the watched Secret's name with busacct.TrustSecret"
 grep -qF 'controller.ClusterBusReconciler{' "${main}" 2>/dev/null ||
   arch_fail "${main} does not register the ClusterBusReconciler with the manager"
 names="TestTheClusterAccountAndCredentialsExistWithNoCrew TestTheClusterAccountWaitsForTheTrustSecret TestOnlyTheTrustSecretTriggersTheClusterAccount TestDeletingTheOnlyCrewLeavesTheClusterAccount"
