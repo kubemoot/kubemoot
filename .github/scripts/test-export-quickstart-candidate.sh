@@ -28,7 +28,7 @@ cat > "${root}/bin/crane" <<'EOF2'
 echo "crane $*" >> "$LOG"
 [ "$1" = "pull" ] || exit 3
 shift
-args=(); while [ $# -gt 0 ]; do case "$1" in --platform) shift ;; --insecure) ;; *) args+=("$1") ;; esac; shift; done
+args=(); while [ $# -gt 0 ]; do case "$1" in --platform) shift ;; --format) echo "format $2" >> "$LOG"; shift ;; --insecure) ;; *) args+=("$1") ;; esac; shift; done
 [ -z "${CRANE_MISSING:-}" ] || case "${args[0]}" in *"${CRANE_MISSING}"*) exit 1 ;; esac
 echo "image ${args[0]}" > "${args[1]}"
 EOF2
@@ -138,6 +138,21 @@ git commit -q --allow-empty -m "fix: unbuilt"; git tag operator-chart-v0.94.1-rc
 git push -q origin main --tags 2>/dev/null; git fetch -q origin
 check "a candidate whose chart is not in Harbor fails" "1" "$(run latest)"
 check "the failure says the chart is missing from Harbor" "1" "$(grep -c 'cannot read the candidate operator chart 0.94.1-rc.6 from Harbor' "${root}/out")"
+
+# IMAGE_FORMAT=oci exports OCI layouts, which keep each digest, for the rehearsal's registry.
+sed -i '/^  runtime:/d;/same-again/d' "$chart/templates/all.yaml"
+sed -i 's|^  gateway:|  runtime: ghcr.io/kubemoot/agent-runtime:0.94.1-rc.3\n  gateway:|' "$chart/templates/all.yaml"
+git commit -q -am "fix: the runtime again"; git tag operator-chart-v0.94.1-rc.7
+"$real_helm" package "$chart" --version 0.94.1-rc.7 --destination "$HARBOR_STATE" >/dev/null
+git push -q origin main --tags 2>/dev/null; git fetch -q origin
+check "the default format is a tarball per image" "0" "$(run latest)"
+check "the tarball export asks for no format" "0" "$(grep -c '^format ' "$LOG")"
+check "the oci export succeeds" "0" "$(IMAGE_FORMAT=oci run latest)"
+check "the oci export asks crane for an OCI layout" "1" "$(grep -c '^format oci$' "$LOG" | awk '{print ($1 > 0) ? 1 : 0}')"
+check "the oci map names layouts, not tarballs" "0" "$(grep -c '\.tar' "${root}/export/images.tsv")"
+check "the oci map still names the reference the chart uses" "1" "$(grep -c '^images/[0-9]*	ghcr.io/kubemoot/dashboard:' "${root}/export/images.tsv" | awk '{print ($1 > 0) ? 1 : 0}')"
+check "an unknown format is refused" "1" "$(IMAGE_FORMAT=zip run latest)"
+check "the refusal names the formats" "1" "$(grep -c 'tarball or oci' "${root}/out")"
 
 [ "$failures" -eq 0 ] || { echo "${failures} failed"; exit 1; }
 echo "all passed"

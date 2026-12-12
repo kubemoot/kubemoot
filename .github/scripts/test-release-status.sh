@@ -43,7 +43,7 @@ EOF2
 # Fake git: `git ls-remote --tags --refs URL` prints state/REPO.tags.
 cat > "${work}/bin/git" <<EOF2
 #!/usr/bin/env bash
-repo="\$(basename "\$4")"
+repo="\$(basename "\${@: -1}")"
 if [ -f "${work}/state/\${repo}.fail-tags" ]; then cat "${work}/state/\${repo}.fail-tags" >&2; exit 128; fi
 cat "${work}/state/\${repo}.tags" 2>/dev/null
 EOF2
@@ -171,6 +171,39 @@ echo 'fatal: unable to access the repository' > "${work}/state/limited.fail-tags
 check "a failing git ls-remote exits 2" "2" "$(status limited)"
 check "a failing git ls-remote with a breaking repository exits 3" "3" "$(status kmctl limited)"
 rm -f "${work}/state/limited.fail-tags"
+
+# --since SHA REPO and --newest-candidate REPO: one line, for the release preflight.
+# The same subjects feed the report and --since, so the two cannot count differently.
+subjects=$'feat: a\nfix(api): b\nperf: c\nfeat!: d\nchore: e\ndocs: f\nrefactor: g\nfeatures: h\nfix : i'
+repo shared v1.0.0 9 "$(printf '%s' "$subjects" | sed ':a;N;$!ba;s/\n/\\n/g')" ''
+report_count="$(run shared | sed -n 's/.*, \([0-9]*\) user-facing.*/\1/p')"
+since_count="$(run --since abc1234 shared)"
+check "--since counts feat, fix and perf, with a scope or a bang, and no other subject" "4" "$since_count"
+check "the report counts the same subjects the same way" "$since_count" "$report_count"
+check "--since prints the count and nothing else" "1" "$(run --since abc1234 shared | wc -l | tr -d ' ')"
+check "--since exits 0" "0" "$(status --since abc1234 shared)"
+check "--since with no commits prints 0" "0" "$(run --since abc1234 kubemoot-docs)"
+check "--since takes a full sha" "4" "$(run --since "$(printf 'a%.0s' {1..40})" shared)"
+check "--since without a repository is a usage error" "64" "$(status --since abc1234)"
+check "--since with a sha that is not hex is a usage error" "64" "$(status --since main shared)"
+check "--since writes nothing but the count on a usage error" "0" "$(run --since main shared 2>/dev/null | grep -c '^[0-9]*$' || true)"
+echo 'HTTP 422: No common ancestor' > "${work}/state/shared.fail-compare"
+check "--since exits 2 when the compare cannot be read" "2" "$(status --since abc1234 shared)"
+rm -f "${work}/state/shared.fail-compare"
+
+# Release tags are annotated: the commit is the peeled line.
+printf 'tag1\trefs/tags/v0.18.0\ncomm1\trefs/tags/v0.18.0^{}\ntag2\trefs/tags/v0.18.1-rc.1\ncomm2\trefs/tags/v0.18.1-rc.1^{}\ntag3\trefs/tags/v0.18.1-rc.2\ncomm3\trefs/tags/v0.18.1-rc.2^{}\n' > "${work}/state/kmctl.tags"
+check "--newest-candidate prints the tag and the commit it points at" "v0.18.1-rc.2 comm3" "$(run --newest-candidate kmctl)"
+check "--newest-candidate exits 0" "0" "$(status --newest-candidate kmctl)"
+printf 'tag3\trefs/tags/v0.18.1-rc.2\n' > "${work}/state/kmctl.tags"
+check "a lightweight tag is its own commit" "v0.18.1-rc.2 tag3" "$(run --newest-candidate kmctl)"
+check "no candidate after the release exits 1 and prints nothing" "1|" "$(status --newest-candidate kubemoot-docs)|$(run --newest-candidate kubemoot-docs)"
+check "a repository with no release exits 1" "1" "$(status --newest-candidate none-yet)"
+check "--newest-candidate without a repository is a usage error" "64" "$(status --newest-candidate)"
+check "--newest-candidate with two repositories is a usage error" "64" "$(status --newest-candidate kmctl crews)"
+echo 'fatal: unable to access the repository' > "${work}/state/kmctl.fail-tags"
+check "--newest-candidate exits 2 when the tags cannot be read" "2" "$(status --newest-candidate kmctl)"
+rm -f "${work}/state/kmctl.fail-tags"
 
 [ "$failures" -eq 0 ] || { echo "${failures} failed"; exit 1; }
 echo "all passed"

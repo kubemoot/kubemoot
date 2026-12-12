@@ -42,6 +42,19 @@
 #               (.github/scripts/release-status.sh); the clients still do right after the
 #               dispatch, until their own Publish Release runs; the daily Release Status
 #               workflow opens an issue for one that stays so
+#   quickstart-rehearsal
+#               dry run only: the post-publish quickstart job (quickstart.yaml, the published
+#               chart path) run against the candidate. It is the same code with the registry
+#               as the only difference: the candidate's chart and images, exported from
+#               Harbor as OCI layouts, are served from a throwaway registry on the hosted
+#               runner at the paths GHCR will use (.github/scripts/quickstart-released.sh,
+#               quickstart-rehearsal-registry.sh). A step that would fail after a real
+#               publish fails here. Its verdict reads `rehearsal chart X.Y.Z-rc.N`.
+#   rehearsal-status, dry-run-status
+#               dry run only: record the commit statuses release/rehearsal and
+#               release/dry-run (success or failure) on the candidate's commit, which the
+#               release preflight reads (.github/scripts/record-release-status.sh). A real
+#               publish records neither.
 # The candidate and quickstart-candidate jobs also run in a dry run, so the approval to
 # publish comes with the quickstart's verdict on the candidate. The exported candidate is
 # a workflow artifact kept for 1 day (the images of an unpublished candidate are
@@ -186,6 +199,7 @@ jobs:
     outputs:
       rc_tag: ${{ steps.export.outputs.rc_tag }}
       chart_version: ${{ steps.export.outputs.chart_version }}
+      sha: ${{ steps.commit.outputs.sha }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -228,6 +242,23 @@ jobs:
           OUT_DIR: quickstart-candidate
         run: bash .github/scripts/export-quickstart-candidate.sh
 
+      - name: Export the same candidate as OCI layouts for the rehearsal
+        # A dry run only. The rehearsal serves the layouts from a registry, which keeps every
+        # digest the chart pins; the candidate quickstart above loads tarballs into kind.
+        if: ${{ inputs.dry_run }}
+        env:
+          RC_TAG: ${{ steps.export.outputs.rc_tag }}
+          REGISTRY: ${{ vars.REGISTRY }}
+          OUT_DIR: quickstart-rehearsal
+          IMAGE_FORMAT: oci
+        run: bash .github/scripts/export-quickstart-candidate.sh
+
+      - name: Resolve the candidate commit
+        id: commit
+        env:
+          CHART_VERSION: ${{ steps.export.outputs.chart_version }}
+        run: echo "sha=$(git rev-list -n 1 "operator-chart-v${CHART_VERSION}")" >> "$GITHUB_OUTPUT"
+
       # Pull requests and pushes to main run only the short tests; the full suite (medium and long
       # tests, envtest, fuzz, CodeQL, SonarQube, the crew smoke) runs in the Staging workflow. A
       # public release comes only from a commit where a full Staging run passed. This also runs in
@@ -248,6 +279,16 @@ jobs:
           overwrite: true
           retention-days: 1
 
+      - name: Keep the candidate for the rehearsal
+        if: ${{ inputs.dry_run }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: quickstart-rehearsal
+          path: quickstart-rehearsal/
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 1
+
   quickstart-candidate:
     needs: candidate
     uses: ./.github/workflows/quickstart.yaml
@@ -257,6 +298,70 @@ jobs:
     with:
       candidate_tag: ${{ needs.candidate.outputs.rc_tag }}
       candidate_artifact: quickstart-candidate
+
+  # The released path of the post-publish quickstart job, run on the candidate: quickstart.yaml
+  # with the registry the candidate is served from instead of GHCR. A dry run only; publish does
+  # not wait for it, so a rehearsal never blocks a release by itself: the preflight reads its
+  # status (rehearsal-status).
+  quickstart-rehearsal:
+    needs: candidate
+    if: ${{ inputs.dry_run }}
+    uses: ./.github/workflows/quickstart.yaml
+    permissions:
+      contents: read
+      actions: read # as for quickstart-candidate
+    with:
+      chart_version: ${{ needs.candidate.outputs.chart_version }}
+      registry: localhost:5001/kubemoot
+      rehearsal_artifact: quickstart-rehearsal
+
+  # Commit statuses on the candidate's commit, for the release preflight. The job's own token with
+  # statuses: write on this job only; a real publish records neither.
+  rehearsal-status:
+    needs: [candidate, quickstart-rehearsal]
+    if: ${{ !cancelled() && inputs.dry_run && needs.candidate.outputs.sha != '' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      statuses: write
+    steps:
+      - name: Checkout the status script
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - name: Record release/rehearsal on the candidate commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          NEEDS: ${{ toJSON(needs) }}
+          SHA: ${{ needs.candidate.outputs.sha }}
+        run: bash .github/scripts/record-release-status.sh "$SHA" release/rehearsal "$(jq -c 'del(.candidate)' <<<"$NEEDS")"
+
+  dry-run-status:
+    needs: [candidate, quickstart-candidate, quickstart-rehearsal, publish, release]
+    if: ${{ !cancelled() && inputs.dry_run && needs.candidate.outputs.sha != '' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      statuses: write
+    steps:
+      - name: Checkout the status script
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - name: Record release/dry-run on the candidate commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          NEEDS: ${{ toJSON(needs) }}
+          SHA: ${{ needs.candidate.outputs.sha }}
+        run: bash .github/scripts/record-release-status.sh "$SHA" release/dry-run "$NEEDS"
 
   publish:
     # Harbor is reachable only in-cluster, so publishing runs on the homelab runners,

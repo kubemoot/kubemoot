@@ -82,6 +82,8 @@ check "tally lists the failing copy with its reason" "1" "$(grep -c '^- copy 2: 
 check "tally lists the copy that has no verdict" "1" "$(grep -c '^- copy 3: no verdict' <<<"$summary")"
 check "tally of a candidate run says so" "1" \
   "$(t REPEAT=2 CANDIDATE_RUN=99 | grep -c 'tested | 0.97.0 (the candidate of run 99)')"
+check "tally of a rehearsal says so" "1" \
+  "$(t REPEAT=2 REHEARSAL=true CHART_VERSION=1.0.0-rc.2 | grep -c 'the rehearsal of the released path on the candidate 1.0.0-rc.2')"
 check "tally succeeds when copies fail" 0 "$(t REPEAT=3 >/dev/null; echo $?)"
 check "tally fails on invalid input" 1 "$(t REPEAT=11 >/dev/null 2>&1 && echo 0 || echo 1)"
 check "tally reports the invalid input" "1" "$(t REPEAT=11 | grep -c 'Invalid input: repeat must be')"
