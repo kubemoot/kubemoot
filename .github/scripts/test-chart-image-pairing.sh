@@ -217,7 +217,7 @@ else
   wf Release release.yaml "      - 'operator/**'"
   wf "Release Indexer" release-indexer.yaml "      - 'indexer/**'"
   wf "Release Dashboard" release-dashboard.yaml "      - 'dashboard/**'"
-  commit operator/main.go indexer/app.java dashboard/app.ts
+  commit operator/main.go indexer/app.java dashboard/app.ts test/quickstart/test-scaffolded-crew.sh
   g tag -a operator-chart-v0.1.0 -m c
   g tag -a v0.1.0-rc.1 -m c
   g tag -a dashboard-v0.1.0-rc.1 -m c
@@ -236,10 +236,29 @@ else
   check "current images: the dry run plans a candidate" "0 true" "$(run_chart) $(out will_release)"
 
   # The manifest the script would record, as a candidate tag, so the chart is current.
-  body=$(sed -n 's/^  //p' "${work}/chart.log" | grep -E '^(chart-source|dashboard-source|kubemoot-operator|dashboard|indexer) ')
+  body=$(sed -n 's/^  //p' "${work}/chart.log" | grep -E '^(chart-source|dashboard-source|release-test-source|kubemoot-operator|dashboard|indexer) ')
   g tag -a operator-chart-v0.1.1-rc.0 -m c -m "$body"
   check "a chart already current builds nothing" "0 false" "$(run_chart) $(out will_release)"
   check "the current chart says so" 1 "$(grep -c 'nothing to build' "${work}/chart.log")"
+
+  # The install test (test/quickstart) is part of the candidate: Publish Release runs the candidate's own
+  # copy, so a change to it makes the latest candidate not current. A commit touching neither the charts
+  # nor the test leaves it current.
+  cand=operator-chart-v0.1.2-rc.0
+  tag_candidate() { g tag -a "$cand" -m c -m "$1"; }
+  commit test/quickstart/test-scaffolded-crew.sh
+  check "a change under test/quickstart plans a new candidate" "0 true" "$(run_chart) $(out will_release)"
+  body=$(sed -n 's/^  //p' "${work}/chart.log" | grep -E '^(chart-source|dashboard-source|release-test-source|kubemoot-operator|dashboard|indexer) ')
+  tag_candidate "$body"
+  check "the candidate of the changed test is current" "0 false" "$(run_chart) $(out will_release)"
+  commit docs/notes.md
+  check "a commit touching neither the charts nor the test leaves the candidate current" "0 false" "$(run_chart) $(out will_release)"
+  # A candidate recorded before the test line existed is not current: the first run builds once.
+  g tag -d "$cand" >/dev/null
+  tag_candidate "$(grep -v '^release-test-source ' <<<"$body")"
+  check "a candidate whose manifest lacks the test line is not current" "0 true" "$(run_chart) $(out will_release)"
+  g tag -d "$cand" >/dev/null
+  tag_candidate "$body"
 
   # A code change under the operator filter, no newer image: the pairing check holds the
   # chart before chart_is_current can call it current, and FORCE does not bypass it.

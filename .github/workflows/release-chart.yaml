@@ -30,6 +30,10 @@
 # dispatches nothing new, and when every pin is current it releases. check-resume-chart.sh (run by test-check-resume-chart.sh) keeps
 # the list of workflows above and the workflows that dispatch in step.
 #
+# A push to main that changes test/quickstart also runs it: Publish Release runs the install test of
+# the candidate's own commit, so a fixed test needs a new candidate, and the chart's manifest records
+# the test's tree (release-operator-chart.sh) so a changed test makes the latest candidate not current.
+#
 # Chart builds run one at a time (concurrency group operator-chart, cancel-in-progress: false:
 # a running chart run is never cancelled, and the runs that arrive meanwhile, from workflow_run
 # and from the dispatches above, queue as a single pending run that a newer one replaces). A
@@ -61,6 +65,10 @@ on:
       - Release Test Runner
     types: [completed]
     branches: [main]
+  push:
+    branches: [main]
+    paths:
+      - 'test/quickstart/**'
   workflow_dispatch:
     inputs:
       force_release:
@@ -77,7 +85,7 @@ env:
 
 jobs:
   chart:
-    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'push' || github.event.workflow_run.conclusion == 'success'
     runs-on: homelab-runners
     concurrency:
       group: operator-chart
