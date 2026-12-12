@@ -13,14 +13,21 @@ set -euo pipefail
 # The component images the quickstart can run; the core four are always pinned (the placement
 # service runs in every install). The MCP gateway and bridge run the tool server of the crew `kmctl crew init` scaffolds (the
 # scaffolded-crew check), which the hello crew does not use.
-# The Moot store runs in every Moot's namespace the operator makes (it holds the crews' memory, and a
-# crew's finalizer waits on it), and has no public package until its first release.
-QUICKSTART_COMPONENTS="kubemoot-operator|agent-runtime|discussion-gateway|placement-service|crew-liaison|dashboard|mcp-gateway|mcp-bridge|moot-store"
-# The other Kubemoot images the chart pins, which no quickstart crew runs, so none is loaded into kind.
-# test-quickstart-images.sh renders the chart and fails when it pins an image named in neither list:
-# a new component is then a decision (loaded, or not run by the quickstart), never a silent omission.
+# The Moot store runs in every Moot's namespace (it holds the crews' memory, and a crew's finalizer waits
+# on it). The operator makes a resume RAGSource for every crew, which runs the Go query service
+# (query-service-go) and an indexer Job (indexer). None has a public package until its first release.
+QUICKSTART_COMPONENTS="kubemoot-operator|agent-runtime|discussion-gateway|placement-service|crew-liaison|dashboard|mcp-gateway|mcp-bridge|moot-store|query-service-go|indexer"
+# Pinned to its own released version (test-runner-v tags), so kind pulls it from the public registry: the
+# chart's pre-delete cleanup hook runs it.
 # shellcheck disable=SC2034 # read by test-quickstart-images.sh
-QUICKSTART_NOT_LOADED="accelerator-mcp agent-sidecar fitness-runner harness-goose indexer query-service query-service-go test-runner workspace-access"
+QUICKSTART_SEPARATE="test-runner"
+# The other Kubemoot images the chart pins, which no quickstart crew runs (each starts only for a feature
+# the quickstart and the scaffold do not use: sidecar or Goose harnesses, fitness runs, the Python query
+# service, workspace access servers, the accelerator MCP server), so none is loaded into kind.
+# test-quickstart-images.sh renders the chart and fails when it pins an image named in no list, or runs
+# a container image from this one: a new component is then a decision, never a silent omission.
+# shellcheck disable=SC2034 # read by test-quickstart-images.sh
+QUICKSTART_NOT_LOADED="accelerator-mcp agent-sidecar fitness-runner harness-goose query-service workspace-access"
 QUICKSTART_CORE_COMPONENTS="kubemoot-operator agent-runtime discussion-gateway placement-service"
 
 # quickstart_images: component image references in the manifests on stdin, distinct and sorted.
