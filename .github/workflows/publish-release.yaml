@@ -87,7 +87,7 @@
 # dispatch again with resume_run set to the id of the run that published. A new dispatch
 # for the same candidate without it is refused (its final tag exists).
 #   resume      checks that run (.github/scripts/resume-release.sh): a Publish Release run of
-#               this repository on main whose publish, attest and quickstart jobs succeeded, whose
+#               this repository on main whose publish, attest and quickstart jobs succeeded (or a Quickstart run proves the version), whose
 #               release-files and provenance artifacts are still kept (30 days) and whose
 #               final tag exists. candidate, quickstart-candidate, publish, attest and
 #               quickstart do not run; release takes that run's release files and provenance,
@@ -95,7 +95,11 @@
 #               main, then dispatch and release-status run as after a normal release.
 #               A release already published is left alone, so a resume after a failed
 #               dispatch only dispatches. With dry_run it validates and writes nothing.
-# A release that fails the quickstart is fixed forward with the next candidate.
+# A release whose post-publish quickstart fails is either fixed forward with the next candidate, or
+# proven on main: dispatch the resume with quickstart_run set to a Quickstart run of the same final
+# version (run on main after the failed run, concluded success, its kept verdicts PASS for that chart),
+# which stands in for the failed quickstart. quickstart_run is ignored when the run's own quickstart
+# succeeded and refused without resume_run.
 # The release job also runs in a dry run: it prepares the release files from the candidate's
 # commit (the CRD schemas, the assets list) and checks them (create-github-releases.sh
 # --check), so a broken release script fails the dry run and not the release.
@@ -124,6 +128,11 @@ on:
         required: false
         default: ''
         type: string
+      quickstart_run:
+        description: 'With resume_run, when that run quickstart failed: the id of a Quickstart run on main, newer than it, that passed for the published chart version.'
+        required: false
+        default: ''
+        type: string
 
 concurrency:
   group: publish-release
@@ -144,8 +153,17 @@ jobs:
       - name: Check the resume run id
         env:
           RESUME_RUN: ${{ inputs.resume_run }}
+          QUICKSTART_RUN: ${{ inputs.quickstart_run }}
           CANDIDATE: ${{ inputs.candidate }}
         run: |
+          if ! [[ "${QUICKSTART_RUN}" =~ ^[0-9]*$ ]]; then
+            echo "::error title=quickstart_run is not a run id::quickstart_run must be the numeric id of a Quickstart run (the number in its URL), or empty."
+            exit 1
+          fi
+          if [ -n "${QUICKSTART_RUN}" ] && [ -z "${RESUME_RUN}" ]; then
+            echo "::error title=quickstart_run needs resume_run::quickstart_run proves the quickstart of a run being resumed; leave it empty for a new release."
+            exit 1
+          fi
           if ! [[ "${RESUME_RUN}" =~ ^[0-9]*$ ]]; then
             echo "::error title=resume_run is not a run id::resume_run must be the numeric id of an earlier Publish Release run (the number in its URL), or empty."
             exit 1
@@ -432,7 +450,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           RESUME_RUN: ${{ inputs.resume_run }}
-        run: bash .github/scripts/resume-release.sh "${RESUME_RUN}"
+          QUICKSTART_RUN: ${{ inputs.quickstart_run }}
+        run: bash .github/scripts/resume-release.sh "${RESUME_RUN}" "${QUICKSTART_RUN}"
 
   # Signs checksums.txt of the installer manifests, keyless, in a job of its own: the only job of the
   # release that needs id-token: write besides publish and attest, so the release job that writes the

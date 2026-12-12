@@ -40,7 +40,7 @@ chmod +x "${work}/bin/curl"
 
 put() { printf '%s\n' "$2" > "${work}/api/$1"; }
 good_run() {
-  jq -nc --arg id "$RUN" '{path:".github/workflows/publish-release.yaml",event:"workflow_dispatch",head_branch:"main",status:"completed",repository:{full_name:"o/r"}}'
+  jq -nc --arg id "$RUN" '{path:".github/workflows/publish-release.yaml",created_at:"2026-12-10T10:00:00Z",event:"workflow_dispatch",head_branch:"main",status:"completed",repository:{full_name:"o/r"}}'
 }
 good_jobs='{"jobs":[{"name":"publish","conclusion":"success"},{"name":"attest (a)","conclusion":"success"},{"name":"attest (b)","conclusion":"success"},{"name":"quickstart / kind","conclusion":"success"},{"name":"quickstart-candidate / kind","conclusion":"failure"},{"name":"release","conclusion":"failure"}]}'
 good_artifacts='{"artifacts":[{"name":"release-files","expired":false,"archive_download_url":"'"${API}"'/repos/o/r/actions/artifacts/11/zip"},{"name":"provenance-0","expired":false,"archive_download_url":"x"}]}'
@@ -62,7 +62,7 @@ reset() {
 run() {
   rm -f "${work}/gh_output"
   PATH="${work}/bin:${PATH}" GH_TOKEN=t GH_REPO=o/r GITHUB_API_URL="$API" GITHUB_OUTPUT="${work}/gh_output" \
-    bash "$script" "${1-$RUN}" >"${work}/out" 2>&1 && echo 0 || echo $?
+    bash "$script" "${1-$RUN}" "${2-}" >"${work}/out" 2>&1 && echo 0 || echo $?
 }
 mutate_run() { put "repos_o_r_actions_runs_${RUN}" "$(good_run | jq -c "$1")"; }
 says() { grep -c -- "$1" "${work}/out" || true; }
@@ -138,6 +138,59 @@ check "an empty run id is a usage error" 64 "$(run '')"
 check "a run id with a path in it is a usage error" 64 "$(run '12/../3')"
 check "no token is a usage error" 64 "$(PATH="${work}/bin:${PATH}" GH_REPO=o/r GH_TOKEN='' bash "$script" "$RUN" >/dev/null 2>&1 && echo 0 || echo $?)"
 check "no repository is a usage error" 64 "$(PATH="${work}/bin:${PATH}" GH_REPO='' GITHUB_REPOSITORY='' GH_TOKEN=t bash "$script" "$RUN" >/dev/null 2>&1 && echo 0 || echo $?)"
+
+
+# A failed quickstart is accepted only with quickstart_run: a Quickstart run on main, newer than the resumed
+# run, that passed for the published chart version.
+QR=5151
+JOBS_KEY="repos_o_r_actions_runs_${RUN}_jobs_per_page_100_filter_latest"
+QR_KEY="repos_o_r_actions_runs_${QR}"
+QR_ARTIFACTS_KEY="${QR_KEY}_artifacts_per_page_100"
+QR_ZIP_KEY="repos_o_r_actions_artifacts_21_zip"
+failed_jobs='{"jobs":[{"name":"publish","conclusion":"success"},{"name":"attest","conclusion":"success"},{"name":"quickstart / kind","conclusion":"failure"}]}'
+good_qrun() {
+  jq -nc '{path:".github/workflows/quickstart.yaml",created_at:"2026-12-11T10:00:00Z",head_branch:"main",status:"completed",conclusion:"success",repository:{full_name:"o/r"}}'
+}
+mutate_qrun() { put "$QR_KEY" "$(good_qrun | jq -c "$1")"; }
+verdict_zip() { # verdict_zip RESULT SUBJECT
+  rm -rf "${work}/vz" "${work}/api/${QR_ZIP_KEY}"; mkdir -p "${work}/vz"
+  printf '1\t%s\t%s\t\n' "$1" "$2" > "${work}/vz/verdict-1.tsv"
+  (cd "${work}/vz" && zip -q ../v.zip verdict-1.tsv)
+  mv "${work}/v.zip" "${work}/api/${QR_ZIP_KEY}"
+}
+reset_qr() {
+  reset; put "$JOBS_KEY" "$failed_jobs"
+  put "$QR_KEY" "$(good_qrun)"
+  put "$QR_ARTIFACTS_KEY" '{"artifacts":[{"name":"quickstart-verdict-dispatch-copy-1","expired":false,"archive_download_url":"'"${API}"'/repos/o/r/actions/artifacts/21/zip"}]}'
+  verdict_zip PASS "chart 0.97.0"
+}
+refused_for() { check "$1" "1|1" "$(run "$RUN" "$QR")|$(says "$2")"; }
+
+reset_qr
+check "a failed quickstart with no quickstart_run is refused and names the way out" "1|1" "$(run)|$(says 'pass quickstart_run')"
+check "a failed quickstart with a passing Quickstart run of the version is accepted" 0 "$(run "$RUN" "$QR")"
+check "the accepted run prints the chart version" 1 "$(says 'chart_version=0.97.0')"
+reset; put "$JOBS_KEY" "$good_jobs"
+check "a quickstart_run is ignored when the run's own quickstart succeeded" 0 "$(run "$RUN" "$QR")"
+reset_qr; mutate_qrun '.path = ".github/workflows/other.yaml"'
+refused_for "another workflow's run is refused" 'is not a Quickstart run'
+reset_qr; mutate_qrun '.head_branch = "feature"'
+refused_for "a Quickstart run not on main is refused" 'did not run on main'
+reset_qr; mutate_qrun '.conclusion = "failure"'
+refused_for "a failed Quickstart run is refused" 'did not succeed'
+reset_qr; mutate_qrun '.created_at = "2026-12-09T10:00:00Z"'
+refused_for "a Quickstart run older than the resumed run is refused" 'is not newer'
+reset_qr; verdict_zip PASS "chart 0.96.0"
+refused_for "a Quickstart run of another version is refused" 'did not pass for the published chart 0.97.0'
+reset_qr; verdict_zip PASS "operator-chart-v0.97.0-rc.1"
+refused_for "a Quickstart run of a candidate is refused" 'did not pass for the published chart'
+reset_qr; verdict_zip FAIL "chart 0.97.0"
+refused_for "a Quickstart run whose verdict failed is refused" 'did not pass for the published chart'
+reset_qr; put "$QR_ARTIFACTS_KEY" '{"artifacts":[]}'
+refused_for "a Quickstart run with no kept verdict is refused" 'kept no verdict'
+reset_qr; rm "${work}/api/${QR_KEY}"
+refused_for "a Quickstart run that does not exist is refused" 'does not exist'
+check "a non-numeric quickstart_run is a usage error" 64 "$(run "$RUN" 'abc')"
 
 [ "$failures" -eq 0 ] || { echo "${failures} failed"; exit 1; }
 echo "all passed"

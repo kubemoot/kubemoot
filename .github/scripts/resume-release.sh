@@ -9,13 +9,20 @@
 #   - RUN_ID is a Publish Release run of this repository (workflow
 #     .github/workflows/publish-release.yaml), started by a dispatch on main, and finished
 #   - its publish job, every attest job and its quickstart succeeded (a dry run skips attest
-#     and quickstart, so a dry run is refused here; a failed quickstart is fixed forward)
+#     and quickstart, so a dry run is refused here), or QUICKSTART_RUN names a Quickstart run
+#     that proves the published chart installs: a run of quickstart.yaml of this repository on
+#     main (so its scripts are reviewed), concluded success, created after RUN_ID, whose kept
+#     verdict artifacts (quickstart-verdict-*, 7 days) all say PASS for "chart X.Y.Z", the
+#     published version. The verdict's subject is what the run itself recorded it tested, which
+#     the run's inputs and its artifact names (empty means the latest) do not give reliably.
+#     Without it a failed quickstart is fixed forward with the next candidate
 #   - its artifacts release-files and provenance-* still exist (they are kept 30 days)
 #   - the final tag named first in release-files/releases.tsv (operator-chart-vX.Y.Z) exists
 #     on the remote
 # It prints the chart version and writes it to $GITHUB_OUTPUT as chart_version.
 #
-# Usage: resume-release.sh RUN_ID
+# Usage: resume-release.sh RUN_ID [QUICKSTART_RUN]   (QUICKSTART_RUN is ignored when the run's own
+# quickstart succeeded)
 # Environment: GH_TOKEN (contents: read, actions: read); GH_REPO or GITHUB_REPOSITORY
 # (OWNER/REPO); GITHUB_API_URL (default https://api.github.com); GITHUB_OUTPUT (optional).
 # Uses curl, not the gh CLI, like require-staging.sh.
@@ -25,8 +32,9 @@ set -euo pipefail
 
 workflow=".github/workflows/publish-release.yaml"
 run_id="${1:-}"
-if ! [[ "$run_id" =~ ^[0-9]+$ ]]; then
-  echo "usage: resume-release.sh RUN_ID (the numeric id of an earlier Publish Release run)" >&2
+quickstart_run="${2:-}"
+if ! [[ "$run_id" =~ ^[0-9]+$ ]] || ! [[ "$quickstart_run" =~ ^[0-9]*$ ]]; then
+  echo "usage: resume-release.sh RUN_ID [QUICKSTART_RUN] (numeric ids of an earlier Publish Release run and of a Quickstart run)" >&2
   exit 64
 fi
 repo="${GH_REPO:-${GITHUB_REPOSITORY:-}}"
@@ -80,8 +88,69 @@ attest="$(jq -r '[.jobs[] | select(.name | startswith("attest")) | .conclusion] 
 # The reusable quickstart workflow also holds jobs a release skips (manifests runs only on
 # a pull request or push): a skipped job is not a verdict, so only the jobs that ran count.
 quickstart="$(jq -r '[.jobs[] | select(.name | startswith("quickstart /")) | .conclusion | select(. != "skipped")] | if length == 0 then "none" elif all(. == "success") then "success" else "failed" end' <<<"$jobs")"
-[ "$quickstart" = success ] \
-  || refuse "The quickstart of run ${run_id} did not succeed (${quickstart}). A release that fails the quickstart is fixed forward with the next candidate, not resumed."
+
+quickstart_workflow=".github/workflows/quickstart.yaml"
+verdict_prefix="quickstart-verdict-"
+
+# download URL FILE: the artifact at URL, or an unreadable API.
+download() {
+  curl -fsSL --retry 3 --retry-all-errors -H "Authorization: Bearer ${GH_TOKEN}" \
+    -H "Accept: application/vnd.github+json" -o "$2" "$1"
+}
+
+# quickstart_run_facts: refuse unless the Quickstart run QUICKSTART_RUN is a successful run of
+# quickstart.yaml of this repository on main, created after the resumed run.
+quickstart_run_facts() {
+  local qpath
+  qpath="$(jq -r '.path // ""' <<<"$qrun")"
+  qpath="${qpath%%@*}"
+  [ "$qpath" = "$quickstart_workflow" ] \
+    || refuse "Run ${quickstart_run} is not a Quickstart run (workflow '${qpath}')."
+  [ "$(jq -r '.repository.full_name // ""' <<<"$qrun")" = "$repo" ] \
+    || refuse "Run ${quickstart_run} belongs to another repository."
+  [ "$(jq -r '.head_branch // ""' <<<"$qrun")" = main ] \
+    || refuse "Run ${quickstart_run} did not run on main, so its scripts are not reviewed."
+  [ "$(jq -r '.conclusion // ""' <<<"$qrun")" = success ] \
+    || refuse "Run ${quickstart_run} did not succeed (conclusion $(jq -r '.conclusion // "none"' <<<"$qrun"))."
+  [[ "$(jq -r '.created_at // ""' <<<"$qrun")" > "$(jq -r '.created_at // ""' <<<"$run")" ]] \
+    || refuse "Run ${quickstart_run} is not newer than run ${run_id}, so it did not test what that run published."
+}
+
+# quickstart_run_verdicts VERSION: refuse unless the run kept verdict artifacts and each says PASS
+# for "chart VERSION", the published final.
+quickstart_run_verdicts() {
+  local version="$1" qartifacts urls url line
+  qartifacts="$(get "${api}/actions/runs/${quickstart_run}/artifacts?per_page=100")" \
+    || unreadable "The artifacts of run ${quickstart_run} could not be read."
+  urls="$(jq -r --arg p "$verdict_prefix" '.artifacts[] | select((.name | startswith($p)) and (.expired | not)) | .archive_download_url' <<<"$qartifacts")"
+  [ -n "$urls" ] || refuse "Run ${quickstart_run} kept no verdict artifacts (${verdict_prefix}*, kept 7 days), so what it tested cannot be read."
+  while IFS= read -r url; do
+    download "$url" "${work}/verdict.zip" || unreadable "A verdict artifact of run ${quickstart_run} could not be downloaded."
+    line="$(unzip -p "${work}/verdict.zip" '*.tsv' 2>/dev/null | head -n 1)"
+    [ "$(cut -f2 <<<"$line")|$(cut -f3 <<<"$line")" = "PASS|chart ${version}" ] \
+      || refuse "Run ${quickstart_run} did not pass for the published chart ${version} (its verdict: '${line}')."
+  done <<<"$urls"
+}
+
+# quickstart_proven VERSION: the resumed run's own quickstart succeeded, or QUICKSTART_RUN proves the
+# published chart installs.
+quickstart_proven() {
+  [ "$quickstart" = success ] && return 0
+  [ -n "$quickstart_run" ] \
+    || refuse "The quickstart of run ${run_id} did not succeed (${quickstart}). Fix forward with the next candidate, or pass quickstart_run: the id of a Quickstart run on main, after run ${run_id}, that passed for chart $1."
+  local qcode
+  qcode="$(curl -sS --retry 3 --retry-all-errors -o "${work}/qrun.json" -w '%{http_code}' \
+    -H "Authorization: Bearer ${GH_TOKEN}" -H "Accept: application/vnd.github+json" \
+    "${api}/actions/runs/${quickstart_run}")" || unreadable "Run ${quickstart_run} could not be read."
+  case "$qcode" in
+    200) qrun="$(cat "${work}/qrun.json")" ;;
+    404) refuse "Run ${quickstart_run} does not exist in ${repo}." ;;
+    *) unreadable "The lookup of run ${quickstart_run} answered ${qcode}." ;;
+  esac
+  quickstart_run_facts
+  quickstart_run_verdicts "$1"
+  echo "The quickstart of run ${run_id} did not succeed; Quickstart run ${quickstart_run} passed for chart $1 on main, which proves the published chart installs."
+}
 
 artifacts="$(get "${api}/actions/runs/${run_id}/artifacts?per_page=100")" \
   || unreadable "The artifacts of run ${run_id} could not be read."
@@ -101,6 +170,7 @@ tag="$(head -n 1 "${work}/releases.tsv" | cut -f1)"
 [[ "$tag" =~ ^operator-chart-v([0-9]+\.[0-9]+\.[0-9]+)$ ]] \
   || refuse "The first release of run ${run_id} is '${tag}', not an operator-chart-vX.Y.Z tag."
 version="${BASH_REMATCH[1]}"
+quickstart_proven "$version"
 
 code="$(curl -sS --retry 3 --retry-all-errors -o /dev/null -w '%{http_code}' \
   -H "Authorization: Bearer ${GH_TOKEN}" -H "Accept: application/vnd.github+json" \
