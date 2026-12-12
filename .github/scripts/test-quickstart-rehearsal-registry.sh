@@ -14,6 +14,11 @@ echo "${tool} \$*" >> "\$LOG"
 [ "${tool}" != docker ] || [ "\$1" != network ] || echo 172.18.0.1
 EOF2
 done
+# The registry answers only once it has started, as a real one does: the curl stub succeeds
+# after the background crane stub has logged its start, so no check races the start.
+cat >> "${root}/bin/curl" <<'EOF2'
+grep -q '^crane registry serve' "$LOG"
+EOF2
 cat > "${root}/bin/crane" <<'EOF2'
 #!/usr/bin/env bash
 echo "crane $*" >> "$LOG"
