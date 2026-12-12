@@ -62,6 +62,8 @@ check "the query service and indexer of the resume RAGSource are loaded" \
   "$(quickstart_images <<<"image: ghcr.io/kubemoot/query-service-go:1
 image: ghcr.io/kubemoot/indexer:1
 image: ghcr.io/kubemoot/query-service:1" | paste -sd' ')"
+check "the test-runner of the pre-delete hook is loaded" "ghcr.io/kubemoot/test-runner:0.351.0-rc.320" \
+  "$(quickstart_images <<<"image: ghcr.io/kubemoot/test-runner:0.351.0-rc.320")"
 check "the CLI prints the Moot store with the rest" "6" \
   "$(bash "${here}/quickstart-images.sh" <<<"${manifests}
 value: \"ghcr.io/kubemoot/moot-store:0.94.1-rc.3\"" | wc -l | tr -d ' ')"
@@ -74,7 +76,7 @@ if command -v helm >/dev/null 2>&1; then
   helm dependency build "$chart" >/dev/null 2>&1 || true
   pinned="$({ helm template q "$chart"; helm template q "$chart" --values "${here}/../../quickstart/operator-values.yaml"; } \
     | grep -oE '/kubemoot/[a-z0-9-]+[:@]' | sed 's#^/kubemoot/##; s#[:@]$##' | sort -u)"
-  placed=" ${QUICKSTART_COMPONENTS//|/ } ${QUICKSTART_SEPARATE} ${QUICKSTART_NOT_LOADED} "
+  placed=" ${QUICKSTART_COMPONENTS//|/ } ${QUICKSTART_NOT_LOADED} "
   unplaced=""
   for name in $pinned; do
     case "$placed" in *" ${name} "*) ;; *) unplaced="${unplaced} ${name}" ;; esac
