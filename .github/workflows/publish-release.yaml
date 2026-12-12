@@ -288,9 +288,8 @@ jobs:
     permissions:
       statuses: write
     steps:
-      # Pinned to the commit of release-actions' agent/dry-run-status branch: repin to the merged release-actions tag
-      # (the `required` input arrives with it; an older commit ignores it).
-      - uses: kubemoot/release-actions/record-status@d03342b3401d6fa6cd33fea30f97fc5468cd123b # agent/dry-run-status, repin to the merged tag
+      # Pinned to the commit of release-actions' agent/dry-run-status branch: repin to the merged release-actions tag.
+      - uses: kubemoot/release-actions/record-status@fc01e787d3cba3070ed873e80e653522b79f9b7e # agent/dry-run-status, repin to the merged tag
         with:
           commits: ${{ needs.candidate.outputs.sha }}
           needs: ${{ toJSON(needs) }}
@@ -306,7 +305,7 @@ jobs:
       statuses: write
     steps:
       # Pinned as above: repin to the merged release-actions tag.
-      - uses: kubemoot/release-actions/record-status@d03342b3401d6fa6cd33fea30f97fc5468cd123b # agent/dry-run-status, repin to the merged tag
+      - uses: kubemoot/release-actions/record-status@fc01e787d3cba3070ed873e80e653522b79f9b7e # agent/dry-run-status, repin to the merged tag
         with:
           commits: ${{ needs.candidate.outputs.sha }}
           needs: ${{ toJSON(needs) }}
