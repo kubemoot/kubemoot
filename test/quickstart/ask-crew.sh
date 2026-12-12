@@ -59,12 +59,19 @@ check_answer() {
   fi
 }
 
+# make_workdir sets the script-wide work directory and removes it when the script exits.
+# It is not local to main: the EXIT trap runs after main returns, under set -u.
+work=""
+make_workdir() {
+  work="$(mktemp -d)"
+  trap 'rm -rf "$work"' EXIT
+}
+
 main() {
   command -v kubectl >/dev/null 2>&1 || { echo "ask-crew: missing tool: kubectl" >&2; exit 2; }
   command -v python3 >/dev/null 2>&1 || { echo "ask-crew: missing tool: python3" >&2; exit 2; }
-  local work proxy body conversation answer
-  work="$(mktemp -d)"
-  trap 'rm -rf "$work"' EXIT
+  local proxy body conversation answer
+  make_workdir
   echo "== Ask: $QUESTION =="
   proxy="/api/v1/namespaces/$CREW/services/moot-door:80/proxy/api/v1/discussions/$CREW"
   body="$(python3 -I -c 'import json,sys; print(json.dumps({"message": sys.argv[1]}))' "$QUESTION")"
