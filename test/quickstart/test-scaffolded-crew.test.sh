@@ -25,11 +25,15 @@ kubectl() {
   esac
 }
 NS=crew-starter-guide CREW=starter-guide
+IDX=crew-starter-guide-resumes-indexer-t5frjd-56j7x QRY=crew-starter-guide-query-6679ffc554-9j5zc
 
 PODS="starter-guide-coordinator-5d8f7c9b6-x2k4p starter-guide-workloads-7c6d9f8b5d-abcde starter-guide-discussion-0"
-check "pods lists every running pod by full name" \
+check "pods lists every pod by full name" \
   "starter-guide-coordinator-5d8f7c9b6-x2k4p starter-guide-discussion-0 starter-guide-workloads-7c6d9f8b5d-abcde" \
   "$(pods | paste -sd' ')"
+PODS="${IDX} starter-guide-discussion-0"
+check "pods lists a Completed Job pod, which is real" \
+  "${IDX} starter-guide-discussion-0" "$(pods | paste -sd' ')"
 
 PHASE=Ready CAPACITY=True;  check "Ready with capacity is ready" true "$(crew_state)"
 PHASE=Ready CAPACITY=False; check "Ready without capacity is not ready" false "$(crew_state)"
@@ -55,6 +59,18 @@ answer "I could not find any pods."
 check "an answer naming nothing fails" fail "$(status check_answer "$work/a.txt" "$work/p.txt")"
 answer "The starter-guide crew has pods."
 check "the crew's name alone is not a pod" fail "$(status check_answer "$work/a.txt" "$work/p.txt")"
+# The namespace is crew-<name>, and so is every pod name in it: names are compared whole.
+printf '%s\n%s\n' "$QRY" "$IDX" > "$work/ns.txt"
+answer "The pods are ${QRY} and ${IDX}."
+check "pods named with the crew- namespace prefix pass" pass "$(status check_answer "$work/a.txt" "$work/ns.txt")"
+answer "One pod is ${QRY}."
+check "the query pod of the namespace, named whole, passes" pass "$(status check_answer "$work/a.txt" "$work/ns.txt")"
+answer "The Completed Job pod is ${IDX}."
+check "a Completed Job pod in the real list passes" pass "$(status check_answer "$work/a.txt" "$work/ns.txt")"
+answer "Everything runs in crew-starter-guide."
+check "the namespace name alone is not a pod" fail "$(status check_answer "$work/a.txt" "$work/ns.txt")"
+answer "Running: ${QRY} and crew-starter-guide-gateway-6c7d8e9f0-qwert."
+check "a prefixed but invented pod fails" fail "$(status check_answer "$work/a.txt" "$work/ns.txt")"
 : > "$work/none.txt"; answer "starter-guide-coordinator-5d8f7c9b6-x2k4p"
 check "no ground truth fails, never passes vacuously" fail "$(status check_answer "$work/a.txt" "$work/none.txt")"
 
