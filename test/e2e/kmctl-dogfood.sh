@@ -61,7 +61,7 @@ kmctl status
 
 # ---- Part A: scaffold lifecycle ---------------------------------------------
 echo "== A1 scaffold a crew (kmctl crew init) =="
-kmctl create "$SCAFFOLD_NAME" --members 2 --model-family qwen --no-input -o "$WORKDIR"
+kmctl crew init "$SCAFFOLD_NAME" --archetype kubernetes-reader --members 2 --no-input --dir "$WORKDIR"
 
 echo "== A2 namespace + apply (kmctl apply, CRD-only) =="
 kubectl create namespace "$SCAFFOLD_NS"
@@ -93,7 +93,7 @@ if [ -n "$SUITE" ]; then
   printf '%s\n' "$scn" | head -3
   kmctl fitness get "$SUITE" -n "$E2E_CREW_NS"
   kmctl fitness run "$SUITE" -n "$E2E_CREW_NS" --timeout 2m   # already Completed -> returns at once (tests poll path)
-  kmctl fitness download "$SUITE" -n "$E2E_CREW_NS" -o "$WORKDIR/$SUITE.xlsx"
+  kmctl fitness download "$SUITE" -n "$E2E_CREW_NS" --output-file "$WORKDIR/$SUITE.xlsx"
   [ -s "$WORKDIR/$SUITE.xlsx" ] || { echo "dogfood: artifact download empty" >&2; exit 1; }
   echo "  artifact: $(wc -c < "$WORKDIR/$SUITE.xlsx") bytes"
 else
