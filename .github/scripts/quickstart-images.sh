@@ -15,12 +15,9 @@ set -euo pipefail
 # scaffolded-crew check), which the hello crew does not use.
 # The Moot store runs in every Moot's namespace (it holds the crews' memory, and a crew's finalizer waits
 # on it). The operator makes a resume RAGSource for every crew, which runs the Go query service
-# (query-service-go) and an indexer Job (indexer). None has a public package until its first release.
-QUICKSTART_COMPONENTS="kubemoot-operator|agent-runtime|discussion-gateway|placement-service|crew-liaison|dashboard|mcp-gateway|mcp-bridge|moot-store|query-service-go|indexer"
-# Pinned to its own released version (test-runner-v tags), so kind pulls it from the public registry: the
-# chart's pre-delete cleanup hook runs it.
-# shellcheck disable=SC2034 # read by test-quickstart-images.sh
-QUICKSTART_SEPARATE="test-runner"
+# (query-service-go) and an indexer Job (indexer). The chart's pre-delete cleanup hook runs test-runner. A candidate's
+# tag of each exists only in Harbor, and none has a public package until its release.
+QUICKSTART_COMPONENTS="kubemoot-operator|agent-runtime|discussion-gateway|placement-service|crew-liaison|dashboard|mcp-gateway|mcp-bridge|moot-store|query-service-go|indexer|test-runner"
 # The other Kubemoot images the chart pins, which no quickstart crew runs (each starts only for a feature
 # the quickstart and the scaffold do not use: sidecar or Goose harnesses, fitness runs, the Python query
 # service, workspace access servers, the accelerator MCP server), so none is loaded into kind.
