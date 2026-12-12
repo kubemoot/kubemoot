@@ -66,6 +66,8 @@ rl_is_dry || : "${REGISTRY:?REGISTRY required}"
 CHART_PREFIX="operator-chart-v"
 CHART_DIR="operator/chart/kubemoot-operator"
 DASH_DIR="dashboard/charts/kubemoot-dashboard"
+TEST_DIR="test/quickstart"
+TEST_SOURCE_KEY="release-test-source"
 # shellcheck disable=SC2034 # read by release-chart-lib.sh
 CHART_PATHS=("$CHART_DIR" "$DASH_DIR")
 
@@ -96,6 +98,10 @@ stamp() {
 manifest() {
   echo "chart-source $(git rev-parse "$1:${CHART_DIR}")"
   echo "dashboard-source $(git rev-parse "$1:${DASH_DIR}")"
+  # The install test (test/quickstart) is what Publish Release runs from the candidate's commit, so a
+  # change to it makes a new candidate. The first run after this line was added builds one, because the
+  # earlier candidates' manifests lack it. A tree without the directory records none.
+  echo "${TEST_SOURCE_KEY} $(git rev-parse -q --verify "$1:${TEST_DIR}" 2>/dev/null || echo none)"
   printf '%s\n' "$2"
 }
 
