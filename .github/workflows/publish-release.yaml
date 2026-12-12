@@ -53,7 +53,7 @@
 #   rehearsal-status, dry-run-status
 #               dry run only: record the commit statuses release/rehearsal and
 #               release/dry-run (success or failure) on the candidate's commit, which the
-#               release preflight reads (.github/scripts/record-release-status.sh). A real
+#               release preflight reads (release-actions record-status). A real
 #               publish records neither.
 # The candidate and quickstart-candidate jobs also run in a dry run, so the approval to
 # publish comes with the quickstart's verdict on the candidate. The exported candidate is
@@ -315,53 +315,36 @@ jobs:
       registry: localhost:5001/kubemoot
       rehearsal_artifact: quickstart-rehearsal
 
-  # Commit statuses on the candidate's commit, for the release preflight. The job's own token with
-  # statuses: write on this job only; a real publish records neither.
+  # Commit statuses on the candidate's commit, for the release preflight, set by the shared
+  # record-status action of release-actions with the job's own token (statuses: write on these
+  # jobs only). A real publish records neither. An empty sha (the candidate job failed before
+  # it resolved one) records nothing, and the preflight reads that as not passed.
   rehearsal-status:
     needs: [candidate, quickstart-rehearsal]
-    if: ${{ !cancelled() && inputs.dry_run && needs.candidate.outputs.sha != '' }}
+    if: ${{ always() && inputs.dry_run }}
     runs-on: ubuntu-latest
     permissions:
-      contents: read
       statuses: write
     steps:
-      - name: Checkout the status script
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Pinned to the commit of release-actions' agent/dry-run-status branch: repin to the merged release-actions tag.
+      - uses: kubemoot/release-actions/record-status@d03342b3401d6fa6cd33fea30f97fc5468cd123b # agent/dry-run-status, repin to the merged tag
         with:
-          sparse-checkout: .github/scripts
-          persist-credentials: false
-
-      - name: Record release/rehearsal on the candidate commit
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          NEEDS: ${{ toJSON(needs) }}
-          SHA: ${{ needs.candidate.outputs.sha }}
-        run: bash .github/scripts/record-release-status.sh "$SHA" release/rehearsal "$(jq -c 'del(.candidate)' <<<"$NEEDS")"
+          commits: ${{ needs.candidate.outputs.sha }}
+          needs: ${{ toJSON(needs) }}
+          context: release/rehearsal
 
   dry-run-status:
-    needs: [candidate, quickstart-candidate, quickstart-rehearsal, publish, release]
-    if: ${{ !cancelled() && inputs.dry_run && needs.candidate.outputs.sha != '' }}
+    needs: [candidate, quickstart-candidate, quickstart-rehearsal, publish, release, dispatch]
+    if: ${{ always() && inputs.dry_run }}
     runs-on: ubuntu-latest
     permissions:
-      contents: read
       statuses: write
     steps:
-      - name: Checkout the status script
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Pinned to the commit of release-actions' agent/dry-run-status branch: repin to the merged release-actions tag.
+      - uses: kubemoot/release-actions/record-status@d03342b3401d6fa6cd33fea30f97fc5468cd123b # agent/dry-run-status, repin to the merged tag
         with:
-          sparse-checkout: .github/scripts
-          persist-credentials: false
-
-      - name: Record release/dry-run on the candidate commit
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          NEEDS: ${{ toJSON(needs) }}
-          SHA: ${{ needs.candidate.outputs.sha }}
-        run: bash .github/scripts/record-release-status.sh "$SHA" release/dry-run "$NEEDS"
+          commits: ${{ needs.candidate.outputs.sha }}
+          needs: ${{ toJSON(needs) }}
 
   publish:
     # Harbor is reachable only in-cluster, so publishing runs on the homelab runners,
