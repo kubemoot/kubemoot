@@ -149,6 +149,7 @@ jobs:
             test/quickstart/ask-crew.sh test/quickstart/ask-crew.test.sh \
             test/quickstart/check-placement.sh test/quickstart/check-placement.test.sh \
             test/quickstart/kmctl-ref.sh test/quickstart/kmctl-ref.test.sh test/quickstart/kmctl-contract.sh test/quickstart/kmctl-contract.test.sh \
+            test/quickstart/check-image-pulls.sh test/quickstart/check-image-pulls.test.sh \
             test/quickstart/test-scaffolded-crew.sh test/quickstart/test-scaffolded-crew.test.sh
           bash quickstart/fetch-chart.test.sh
           bash quickstart/quickstart-guard.test.sh
@@ -156,6 +157,7 @@ jobs:
           bash test/quickstart/check-placement.test.sh
           bash test/quickstart/kmctl-ref.test.sh
           bash test/quickstart/kmctl-contract.test.sh
+          bash test/quickstart/check-image-pulls.test.sh
           bash test/quickstart/test-scaffolded-crew.test.sh
 
       - name: The kmctl the release tests with still takes the flags these scripts pass
@@ -169,7 +171,10 @@ jobs:
           KMCTL="${RUNNER_TEMP}/kmctl-bin/kmctl" bash test/quickstart/kmctl-contract.sh
 
       - name: Build the chart's dashboard subchart
-        run: helm dependency build operator/chart/kubemoot-operator
+        run: |
+          helm dependency build operator/chart/kubemoot-operator
+          # Every Kubemoot image the chart pins is loaded into kind or named as not run by the quickstart.
+          bash .github/scripts/test-quickstart-images.sh
 
       - name: Create kind cluster
         uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
@@ -420,6 +425,8 @@ jobs:
           fi
           {
             kmctl install "${args[@]}"
+            # A pod that cannot pull its image fails here, named, and not as a hang at uninstall.
+            bash "${SCAFFOLD_DIR}/check-image-pulls.sh"
             bash "${SCAFFOLD_DIR}/ask-crew.sh"
           } 2>&1 | tee quickstart.log
 
