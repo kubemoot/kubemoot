@@ -115,7 +115,11 @@ main() {
   # wrote lets anonymous callers ask, which this local, single-user kind cluster needs (its kubeconfig
   # signs in with a client certificate, so kmctl has no bearer token to present).
   kubectl get moot "$NS" >/dev/null 2>&1 || kubectl create -f "$work/$CREW-moot.yaml"
-  kubectl wait --for=jsonpath="{.status.namespace}=$NS" "moot/$NS" --timeout="${READY_TIMEOUT}s"
+  if ! kubectl wait --for=jsonpath="{.status.namespace}=$NS" "moot/$NS" --timeout="${READY_TIMEOUT}s"; then
+    echo "scaffolded-crew: the Moot did not take namespace $NS" >&2
+    kubectl get moot "$NS" -o yaml >&2 || true
+    diagnose; exit 1
+  fi
   kubectl apply -f "$work/$CREW/access"
   "$KMCTL" apply -f "$work/$CREW"
 
