@@ -87,6 +87,7 @@ func newWorld(t *testing.T) *world {
 		}
 		w.creds["operator/"+name] = c
 		w.operator[name] = w.connect(t, "operator/"+name, nats.NewInbox())
+		awaitJetStream(t, w.operator[name])
 	}
 	for ns, crews := range map[string][]string{"team-a": {crewAlpha, crewBravo}, "team-b": {crewAlpha}} {
 		w.provision(t, ns, crews)
@@ -120,29 +121,73 @@ func (w *world) provision(t *testing.T, ns string, crews []string) {
 	}
 }
 
-// js returns the connection's JetStream context once the account's JetStream answers. A pushed
-// account certificate enables JetStream for the account a moment later, so the first request can
-// find no responder; this waits for that state (the API answering), never for a fixed time, and the
-// deadline is a safety net for a server that never gets there.
+// js returns the connection's JetStream context. Every account is serving JetStream by then: newWorld
+// waits for each one with awaitJetStream.
 func js(t *testing.T, nc *nats.Conn) nats.JetStreamContext {
 	t.Helper()
-	deadline := time.Now().Add(jetStreamReadyDeadline)
+	j, err := nc.JetStream(nats.MaxWait(700 * time.Millisecond))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return j
+}
+
+// jetStreamReadyDeadline is a safety net: the normal path returns on the first answer.
+const jetStreamReadyDeadline = 30 * time.Second
+
+// awaitJetStream returns once the account of the connection answers a JetStream API request. A pushed
+// account certificate enables JetStream a moment after the push is acknowledged, and until the account
+// serves its API a request finds no responder (nc.JetStream asks the server nothing, so only a request
+// shows the state). The connection must be allowed the account-info request: the operator's user is, a
+// crew's user is not by design, so the wait runs on the operator's connection to each account.
+func awaitJetStream(t *testing.T, nc *nats.Conn) {
+	t.Helper()
+	j, err := nc.JetStream(nats.MaxWait(700 * time.Millisecond))
+	if err != nil {
+		t.Fatal(err)
+	}
+	retryWhileUnserved(t, jetStreamReadyDeadline, func() error { _, err := j.AccountInfo(); return err })
+}
+
+// retryWhileUnserved calls probe until it succeeds. "No responders" and a timeout mean the service is
+// not up yet and are tried again; any other error is a real answer and fails the test. The deadline is
+// a safety net.
+func retryWhileUnserved(t *testing.T, within time.Duration, probe func() error) {
+	t.Helper()
+	deadline := time.Now().Add(within)
 	for {
-		j, err := nc.JetStream(nats.MaxWait(700 * time.Millisecond))
+		err := probe()
 		if err == nil {
-			return j
+			return
 		}
 		if !errors.Is(err, nats.ErrNoResponders) && !errors.Is(err, nats.ErrTimeout) {
 			t.Fatal(err)
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("the account's JetStream never answered: %v", err)
+			t.Fatalf("the service never answered: %v", err)
 		}
-		time.Sleep(25 * time.Millisecond)
+		time.Sleep(10 * time.Millisecond)
 	}
 }
 
-const jetStreamReadyDeadline = 30 * time.Second
+// TestRetryWhileUnservedWaitsForTheFirstAnswer: the wait calls the probe again after each "no
+// responders" or timeout and stops at the first success, so it blocks until the service answers.
+func TestRetryWhileUnservedWaitsForTheFirstAnswer(t *testing.T) {
+	calls := 0
+	retryWhileUnserved(t, time.Minute, func() error {
+		calls++
+		switch calls {
+		case 1:
+			return nats.ErrNoResponders
+		case 2:
+			return nats.ErrTimeout
+		}
+		return nil
+	})
+	if calls != 3 {
+		t.Fatalf("the probe ran %d times, want 3 (two refusals, then the answer)", calls)
+	}
+}
 
 // TestOwnWorkSucceeds: the components do their normal work inside their crew's assets.
 func TestOwnWorkSucceeds(t *testing.T) {
