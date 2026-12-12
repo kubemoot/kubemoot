@@ -147,22 +147,28 @@ JOBS_KEY="repos_o_r_actions_runs_${RUN}_jobs_per_page_100_filter_latest"
 QR_KEY="repos_o_r_actions_runs_${QR}"
 QR_ARTIFACTS_KEY="${QR_KEY}_artifacts_per_page_100"
 QR_ZIP_KEY="repos_o_r_actions_artifacts_21_zip"
+QR_SHA=abc123
+COMPARE_KEY="repos_o_r_compare_main...${QR_SHA}"
+VERDICT_ARTIFACT="quickstart-verdict-dispatch-copy-1"
+PASS_OLD_NEW="chart 0.97.0"
 failed_jobs='{"jobs":[{"name":"publish","conclusion":"success"},{"name":"attest","conclusion":"success"},{"name":"quickstart / kind","conclusion":"failure"}]}'
 good_qrun() {
-  jq -nc '{path:".github/workflows/quickstart.yaml",created_at:"2026-12-11T10:00:00Z",head_branch:"main",status:"completed",conclusion:"success",repository:{full_name:"o/r"}}'
+  jq -nc --arg sha "$QR_SHA" '{path:".github/workflows/quickstart.yaml",event:"workflow_dispatch",created_at:"2026-12-11T10:00:00Z",head_branch:"main",head_sha:$sha,head_repository:{full_name:"o/r"},status:"completed",conclusion:"success",repository:{full_name:"o/r"}}'
 }
 mutate_qrun() { put "$QR_KEY" "$(good_qrun | jq -c "$1")"; }
-verdict_zip() { # verdict_zip RESULT SUBJECT
+verdict_zip() { # verdict_zip RESULT SUBJECT [RESULT2]: one line, or a second line with RESULT2
   rm -rf "${work}/vz" "${work}/api/${QR_ZIP_KEY}"; mkdir -p "${work}/vz"
   printf '1\t%s\t%s\t\n' "$1" "$2" > "${work}/vz/verdict-1.tsv"
+  if [ -n "${3-}" ]; then printf '2\t%s\t%s\t\n' "$3" "$2" >> "${work}/vz/verdict-1.tsv"; fi
   (cd "${work}/vz" && zip -q ../v.zip verdict-1.tsv)
   mv "${work}/v.zip" "${work}/api/${QR_ZIP_KEY}"
 }
 reset_qr() {
   reset; put "$JOBS_KEY" "$failed_jobs"
   put "$QR_KEY" "$(good_qrun)"
-  put "$QR_ARTIFACTS_KEY" '{"artifacts":[{"name":"quickstart-verdict-dispatch-copy-1","expired":false,"archive_download_url":"'"${API}"'/repos/o/r/actions/artifacts/21/zip"}]}'
-  verdict_zip PASS "chart 0.97.0"
+  put "$COMPARE_KEY" '{"status":"behind"}'
+  put "$QR_ARTIFACTS_KEY" '{"total_count":1,"artifacts":[{"name":"'"$VERDICT_ARTIFACT"'","expired":false,"archive_download_url":"'"${API}"'/repos/o/r/actions/artifacts/21/zip"}]}'
+  verdict_zip PASS "$PASS_OLD_NEW"
 }
 refused_for() { check "$1" "1|1" "$(run "$RUN" "$QR")|$(says "$2")"; }
 
@@ -188,6 +194,40 @@ reset_qr; verdict_zip FAIL "chart 0.97.0"
 refused_for "a Quickstart run whose verdict failed is refused" 'did not pass for the published chart'
 reset_qr; put "$QR_ARTIFACTS_KEY" '{"artifacts":[]}'
 refused_for "a Quickstart run with no kept verdict is refused" 'kept no verdict'
+reset_qr; mutate_qrun '.event = "pull_request"'
+refused_for "a pull request run is refused" 'was not started by a dispatch'
+reset_qr; mutate_qrun '.event = "schedule"'
+refused_for "a scheduled run is refused" 'was not started by a dispatch'
+reset_qr; mutate_qrun '.head_repository.full_name = "fork/r"'
+refused_for "a run of a fork is refused" 'another repository (a fork)'
+reset_qr; mutate_qrun '.repository.full_name = "x/y"'
+refused_for "a run of another repository is refused" 'belongs to another repository'
+reset_qr; put "$COMPARE_KEY" '{"status":"ahead"}'
+refused_for "a commit ahead of main is refused" 'is not on main'
+reset_qr; put "$COMPARE_KEY" '{"status":"diverged"}'
+refused_for "a commit that diverged from main is refused" 'is not on main'
+reset_qr; put "$COMPARE_KEY" '{"status":"identical"}'
+check "a commit identical to main is accepted" 0 "$(run "$RUN" "$QR")"
+reset_qr; rm "${work}/api/${COMPARE_KEY}"
+check "an unreadable comparison fails closed" 2 "$(run "$RUN" "$QR")"
+reset_qr; mutate_qrun 'del(.created_at)'
+refused_for "a Quickstart run with no creation time is refused" 'order is unknown'
+reset_qr; put "repos_o_r_actions_runs_${RUN}" "$(good_run | jq -c 'del(.created_at)')"
+refused_for "a resumed run with no creation time is refused" 'order is unknown'
+reset_qr; verdict_zip PASS "$PASS_OLD_NEW" FAIL
+refused_for "a PASS line followed by a FAIL line is refused" 'did not pass for the published chart'
+reset_qr; verdict_zip PASS "chart 0.97.01"
+refused_for "a near-miss version is refused" 'did not pass for the published chart'
+reset_qr; mkdir -p "${work}/vz"; : > "${work}/vz/verdict-1.tsv"; rm -f "${work}/v.zip"; (cd "${work}/vz" && zip -q ../v.zip verdict-1.tsv); mv "${work}/v.zip" "${work}/api/${QR_ZIP_KEY}"
+refused_for "an empty verdict file is refused" 'did not pass for the published chart'
+reset_qr; mkdir -p "${work}/vz"; printf 'PASS\tchart 0.97.0\n' > "${work}/vz/verdict-1.tsv"; rm -f "${work}/v.zip"; (cd "${work}/vz" && zip -q ../v.zip verdict-1.tsv); mv "${work}/v.zip" "${work}/api/${QR_ZIP_KEY}"
+refused_for "a verdict line that is not four fields is refused" 'did not pass for the published chart'
+reset_qr; put "$QR_ARTIFACTS_KEY" '{"total_count":1,"artifacts":[{"name":"'"$VERDICT_ARTIFACT"'","expired":true,"archive_download_url":"x"}]}'
+refused_for "an expired verdict artifact is refused" 'kept no verdict'
+reset_qr; put "$QR_ARTIFACTS_KEY" '{"total_count":101,"artifacts":[{"name":"'"$VERDICT_ARTIFACT"'","expired":false,"archive_download_url":"x"}]}'
+refused_for "more than 100 artifacts is refused" 'more than 100'
+reset_qr; put "$QR_ARTIFACTS_KEY" '{"total_count":2,"artifacts":[{"name":"'"$VERDICT_ARTIFACT"'","expired":false,"archive_download_url":"'"${API}"'/repos/o/r/actions/artifacts/21/zip"},{"name":"quickstart-verdict-dispatch-copy-2","expired":false,"archive_download_url":"'"${API}"'/repos/o/r/actions/artifacts/21/zip"}]}'
+refused_for "several verdicts, one of which may have failed, are refused" 'single quickstart'
 reset_qr; rm "${work}/api/${QR_KEY}"
 refused_for "a Quickstart run that does not exist is refused" 'does not exist'
 check "a non-numeric quickstart_run is a usage error" 64 "$(run "$RUN" 'abc')"

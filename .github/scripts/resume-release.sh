@@ -10,11 +10,13 @@
 #     .github/workflows/publish-release.yaml), started by a dispatch on main, and finished
 #   - its publish job, every attest job and its quickstart succeeded (a dry run skips attest
 #     and quickstart, so a dry run is refused here), or QUICKSTART_RUN names a Quickstart run
-#     that proves the published chart installs: a run of quickstart.yaml of this repository on
-#     main (so its scripts are reviewed), concluded success, created after RUN_ID, whose kept
-#     verdict artifacts (quickstart-verdict-*, 7 days) all say PASS for "chart X.Y.Z", the
-#     published version. The verdict's subject is what the run itself recorded it tested, which
-#     the run's inputs and its artifact names (empty means the latest) do not give reliably.
+#     that proves the published chart installs: a dispatched run of quickstart.yaml of this
+#     repository whose code is a commit on main (a fork or a pull request can carry a branch named
+#     main and its own copy of the workflow), concluded success, created after RUN_ID, that kept
+#     exactly one verdict artifact (quickstart-verdict-*, 7 days; the proof run is a single quickstart,
+#     repeat 1, since the run's record does not state the copy count reliably) every line of which
+#     says PASS for "chart X.Y.Z", the published version. The verdict's subject is what the run
+#     itself recorded it tested, which its inputs and artifact names (empty means the latest) do not give.
 #     Without it a failed quickstart is fixed forward with the next candidate
 #   - its artifacts release-files and provenance-* still exist (they are kept 30 days)
 #   - the final tag named first in release-files/releases.tsv (operator-chart-vX.Y.Z) exists
@@ -98,38 +100,76 @@ download() {
     -H "Accept: application/vnd.github+json" -o "$2" "$1"
 }
 
-# quickstart_run_facts: refuse unless the Quickstart run QUICKSTART_RUN is a successful run of
-# quickstart.yaml of this repository on main, created after the resumed run.
-quickstart_run_facts() {
-  local qpath
-  qpath="$(jq -r '.path // ""' <<<"$qrun")"
+# json_field JSON FIELD: the string at the jq path FIELD, empty when absent.
+json_field() { jq -r "${2} // \"\"" <<<"$1"; }
+
+# quickstart_run_source: refuse unless the Quickstart run is a dispatch of quickstart.yaml of this
+# repository, from a commit on main. A pull request or a fork can carry a branch named main and its own
+# copy of the workflow, which could record any verdict; a dispatch of main's own file cannot.
+quickstart_run_source() {
+  local qpath sha status
+  qpath="$(json_field "$qrun" .path)"
   qpath="${qpath%%@*}"
   [ "$qpath" = "$quickstart_workflow" ] \
     || refuse "Run ${quickstart_run} is not a Quickstart run (workflow '${qpath}')."
-  [ "$(jq -r '.repository.full_name // ""' <<<"$qrun")" = "$repo" ] \
+  [ "$(json_field "$qrun" .repository.full_name)" = "$repo" ] \
     || refuse "Run ${quickstart_run} belongs to another repository."
-  [ "$(jq -r '.head_branch // ""' <<<"$qrun")" = main ] \
+  [ "$(json_field "$qrun" .event)" = workflow_dispatch ] \
+    || refuse "Run ${quickstart_run} was not started by a dispatch (event $(json_field "$qrun" .event)); a proof run is dispatched on main."
+  [ "$(json_field "$qrun" .head_repository.full_name)" = "$repo" ] \
+    || refuse "Run ${quickstart_run} ran the code of another repository (a fork)."
+  [ "$(json_field "$qrun" .head_branch)" = main ] \
     || refuse "Run ${quickstart_run} did not run on main, so its scripts are not reviewed."
-  [ "$(jq -r '.conclusion // ""' <<<"$qrun")" = success ] \
+  sha="$(json_field "$qrun" .head_sha)"
+  [ -n "$sha" ] || refuse "Run ${quickstart_run} names no commit."
+  status="$(get "${api}/compare/main...${sha}" | jq -r '.status // ""')" \
+    || unreadable "The comparison of ${sha} with main could not be read."
+  case "$status" in
+    identical | behind) ;;
+    *) refuse "The commit ${sha} of run ${quickstart_run} is not on main (compare status '${status}')." ;;
+  esac
+}
+
+# quickstart_run_facts: refuse unless the run is a dispatch of quickstart.yaml on main, concluded
+# success, and created after the resumed run. An empty time fails closed.
+quickstart_run_facts() {
+  local qtime rtime
+  quickstart_run_source
+  [ "$(json_field "$qrun" .conclusion)" = success ] \
     || refuse "Run ${quickstart_run} did not succeed (conclusion $(jq -r '.conclusion // "none"' <<<"$qrun"))."
-  [[ "$(jq -r '.created_at // ""' <<<"$qrun")" > "$(jq -r '.created_at // ""' <<<"$run")" ]] \
+  qtime="$(json_field "$qrun" .created_at)" rtime="$(json_field "$run" .created_at)"
+  { [ -n "$qtime" ] && [ -n "$rtime" ]; } \
+    || refuse "The creation time of run ${quickstart_run} or of run ${run_id} could not be read, so their order is unknown."
+  [[ "$qtime" > "$rtime" ]] \
     || refuse "Run ${quickstart_run} is not newer than run ${run_id}, so it did not test what that run published."
 }
 
-# quickstart_run_verdicts VERSION: refuse unless the run kept verdict artifacts and each says PASS
-# for "chart VERSION", the published final.
+# verdicts_pass FILE VERSION: every line of every tsv in the zip FILE is a four-field verdict that
+# says PASS for "chart VERSION" (an empty tsv, or none, fails), and prints the first line that does not.
+verdicts_pass() {
+  local lines
+  lines="$(unzip -p "$1" '*.tsv' 2>/dev/null || true)"
+  awk -F'\t' -v want="chart $2" 'NF != 4 || $2 != "PASS" || $3 != want { print; bad = 1; exit } END { exit (NR == 0 || bad) }' <<<"$lines" > "${work}/badline" \
+    || { head -c 200 "${work}/badline"; return 1; }
+}
+
+# quickstart_run_verdicts VERSION: refuse unless the run kept exactly one verdict artifact (the proof
+# run uses repeat=1, which the run's own record does not state reliably otherwise) and every line of it
+# says PASS for "chart VERSION", the published final.
 quickstart_run_verdicts() {
-  local version="$1" qartifacts urls url line
+  local version="$1" qartifacts urls count bad
   qartifacts="$(get "${api}/actions/runs/${quickstart_run}/artifacts?per_page=100")" \
     || unreadable "The artifacts of run ${quickstart_run} could not be read."
+  [ "$(jq -r '.total_count // 0' <<<"$qartifacts")" -le 100 ] \
+    || refuse "Run ${quickstart_run} has more than 100 artifacts, so its verdicts cannot all be read."
   urls="$(jq -r --arg p "$verdict_prefix" '.artifacts[] | select((.name | startswith($p)) and (.expired | not)) | .archive_download_url' <<<"$qartifacts")"
   [ -n "$urls" ] || refuse "Run ${quickstart_run} kept no verdict artifacts (${verdict_prefix}*, kept 7 days), so what it tested cannot be read."
-  while IFS= read -r url; do
-    download "$url" "${work}/verdict.zip" || unreadable "A verdict artifact of run ${quickstart_run} could not be downloaded."
-    line="$(unzip -p "${work}/verdict.zip" '*.tsv' 2>/dev/null | head -n 1)"
-    [ "$(cut -f2 <<<"$line")|$(cut -f3 <<<"$line")" = "PASS|chart ${version}" ] \
-      || refuse "Run ${quickstart_run} did not pass for the published chart ${version} (its verdict: '${line}')."
-  done <<<"$urls"
+  count="$(grep -c . <<<"$urls")"
+  [ "$count" -eq 1 ] \
+    || refuse "Run ${quickstart_run} kept ${count} verdict artifacts; the proof run must be a single quickstart (repeat 1), so one passing copy cannot stand for several."
+  download "$urls" "${work}/verdict.zip" || unreadable "The verdict artifact of run ${quickstart_run} could not be downloaded."
+  bad="$(verdicts_pass "${work}/verdict.zip" "$version")" \
+    || refuse "Run ${quickstart_run} did not pass for the published chart ${version} (its verdict: '${bad}')."
 }
 
 # quickstart_proven VERSION: the resumed run's own quickstart succeeded, or QUICKSTART_RUN proves the
