@@ -148,19 +148,20 @@ jobs:
           shellcheck -x quickstart/fetch-chart.sh quickstart/fetch-chart.test.sh quickstart/quickstart-guard.test.sh \
             test/quickstart/ask-crew.sh test/quickstart/ask-crew.test.sh \
             test/quickstart/check-placement.sh test/quickstart/check-placement.test.sh \
-            test/quickstart/kmctl-ref.sh test/quickstart/kmctl-ref.test.sh test/quickstart/kmctl-contract.sh \
+            test/quickstart/kmctl-ref.sh test/quickstart/kmctl-ref.test.sh test/quickstart/kmctl-contract.sh test/quickstart/kmctl-contract.test.sh \
             test/quickstart/test-scaffolded-crew.sh test/quickstart/test-scaffolded-crew.test.sh
           bash quickstart/fetch-chart.test.sh
           bash quickstart/quickstart-guard.test.sh
           bash test/quickstart/ask-crew.test.sh
           bash test/quickstart/check-placement.test.sh
           bash test/quickstart/kmctl-ref.test.sh
+          bash test/quickstart/kmctl-contract.test.sh
           bash test/quickstart/test-scaffolded-crew.test.sh
 
       - name: The kmctl the release tests with still takes the flags these scripts pass
         # Publish Release runs the install and the scaffolded crew with the newest kmctl
         # (kmctl-ref.sh newest). Checking its flags and the files `kmctl crew init` writes on every
-        # push to main fails a kmctl change here, and not at the release's dry run. No cluster.
+        # pull request and push to main fails a kmctl change here, and not at the release's dry run. No cluster.
         shell: bash
         run: |
           set -euo pipefail
