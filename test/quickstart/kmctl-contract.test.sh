@@ -57,4 +57,5 @@ run_contract "a Moot without allowAnonymous fails" 1 "does not set allowAnonymou
 run_contract "an rbac.yaml for another namespace fails" 1 "does not name the Moot's namespace" FAKE_NS=other
 KMCTL_UNDER_TEST="$work/absent" run_contract "a missing binary exits 2" 2 "missing tool" FAKE_X=1
 
-[ "$failures" -eq 0 ] && echo "all passed" || { echo "$failures failed"; exit 1; }
+if [ "$failures" -ne 0 ]; then echo "$failures failed"; exit 1; fi
+echo "all passed"
