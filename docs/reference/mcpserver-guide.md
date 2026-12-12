@@ -451,7 +451,7 @@ How it behaves:
 
 ### Calls with the asking person's own token
 
-Some services bill or entitle each person, so a call must carry the token of the person who asked, not one key for everyone. Set `registry.callerCredential.mode: Required` on the server. The crew then needs a [`serviceTokens` entry with `passToTools: true`](../crew/#a-persons-own-token-from-a-service) whose `name` is the server's `verifier`; the crew's Crew resource reports the result in its `CallerCredentials` condition.
+Some services bill or entitle each person, so a call must carry the token of the person who asked, not one key for everyone. Set `registry.callerCredential.mode: Required` on the server. The crew then needs a [`serviceTokens` entry with `passToTools: true`](../../integrations/crew-liaison/#a-persons-own-token-from-a-service) whose `name` is the server's `verifier`; the crew's Crew resource reports the result in its `CallerCredentials` condition.
 
 ```yaml
 apiVersion: kubemoot.ai/v1alpha1

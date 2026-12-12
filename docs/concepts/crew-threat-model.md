@@ -115,7 +115,7 @@ the first two are off until you turn them on, and the table says which.
 
 | Defense | What it limits | Default |
 |---------|----------------|---------|
-| [Workspace access declarations](../discussion-artifact-store/#workspace-access) | Which agents have the read tools for other agents' stored results. A tooler that fetches and hands off declares `write` and gets no read tools. Every agent's own calls are kept whatever it declares. | Not declared: read tools follow `enabledTools` |
+| [Workspace access declarations](../workspace/#workspace-access) | Which agents have the read tools for other agents' stored results. A tooler that fetches and hands off declares `write` and gets no read tools. Every agent's own calls are kept whatever it declares. | Not declared: read tools follow `enabledTools` |
 | `enabledTools` and `disabledTools` | The tools an agent is offered. An injected instruction can only call what the agent has. | Every tool of the gateway the agent does not exclude |
 | [Gateway argument rules](../../reference/mcpgateway-guide/#tool-argument-rules) | A call whose string argument matches a rule is refused before the tool server sees it. | No rules |
 | Redaction of harness failures | A credential-shaped string (a bearer token, an API key, a token or password assignment, a JWT) in a harness's error text is replaced before it is logged or published as a `failure` reason. | On |

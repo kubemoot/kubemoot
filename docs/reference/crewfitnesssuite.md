@@ -37,7 +37,7 @@ spec:
 | `tier` | `smoke`, `standard` or `full` | | Run a named part of the crew's own scenarios instead of listing scripts. Set at creation, immutable. See [Tiers](#tiers). |
 | `concurrency` | int | `1` | Maximum runs in flight at once. Keep it at 1 for baselines: parallel runs share the crew and its model servers, so they measure contention. |
 | `perIterationTimeout` | duration | `10m` | A safety net: the wall-clock limit for one iteration, multiplied by the [time scale](#time-scale-the-same-scenarios-on-any-hardware) and raised to fit a scenario that needs longer. An iteration still running past it is stopped and recorded as an error that says it timed out. See [The per-iteration limit](#the-per-iteration-limit). |
-| `timeScale` | decimal string or `auto` | the cluster default, else `"1"` | Multiplies every time gate of every scenario, for example `"2.5"`; `auto` is the scale the operator derived from the measured generation speeds, resolved to a number once when the run starts (see [Timing gates and the time scale](../../operating/timing-gates-and-the-time-scale/#letting-the-cluster-derive-it-auto)). A value of zero, a negative value, one that is not a plain decimal, or one outside 0.001 to 1000 is rejected. See [Time scale](#time-scale). |
+| `timeScale` | decimal string or `auto` | the cluster default, else `"1"` | Multiplies every time gate of every scenario, for example `"2.5"`; `auto` is the scale the operator derived from the measured generation speeds, resolved to a number once when the run starts (see [Timing gates and the time scale](../../operating/timing-gates-and-the-time-scale/#letting-the-cluster-derive-it-auto)). A value of zero, a negative value, one that is not a plain decimal, or one outside 0.001 to 1000 is rejected. See [Time scale](#time-scale-the-same-scenarios-on-any-hardware). |
 | `artifactRetention` | duration | `168h` | Object Store TTL for the XLSX, used only when the suite creates the shared bucket. The install creates it with the limit of the chart value `nats.stores.fitnessArtifacts`, and an existing bucket keeps that limit. |
 | `sandboxReadRole` | string | `view` | The ClusterRole the operator binds, in each trial's sandbox only, to the ServiceAccounts of the crew's agents and MCP servers, when the scenario declares a `SETUP`. The role must be `view` or one the chart's `fitness.sandboxReadRoles` lists, or the trial fails and `status.setup.message` names the role. See [Scenario setup](#scenario-setup-a-situation-to-judge-against). |
 | `purgeMemory` | bool | `true` | Trials start with empty memory: each trial reads and writes a memory scope of its own, never the crew's, and the operator erases it when the trial ends. The crew's own facts, including ones people added, are never touched. Set it to `false` to let the trials use the crew's own memory as it stands (what they learn stays in it). |
@@ -54,7 +54,7 @@ spec:
 |-------|-------------|
 | `phase` | `Pending`, `Running`, `Paused`, `Completed`, `Cancelled`, `ToolSmokeFailed`, `Failed`, or `Error`. |
 | `runId` | Identifies this execution. Used in iteration names and in the artifact key. |
-| `timeScale` | The time scale of this run, resolved when it started: `spec.timeScale`, else the cluster default, else `"1"`. See [Time scale](#time-scale). |
+| `timeScale` | The time scale of this run, resolved when it started: `spec.timeScale`, else the cluster default, else `"1"`. See [Time scale](#time-scale-the-same-scenarios-on-any-hardware). |
 | `startedAt` | When scheduling began. |
 | `completedAt` | When the last iteration finished, or when the suite was cancelled. |
 | `iterationsTotal` | `len(scripts) x iterations`. It keeps the planned total after a cancel, so `iterationsCompleted < iterationsTotal` marks a partial run. |
@@ -67,7 +67,7 @@ spec:
 | `pathCoverage` | Which call paths the run exercised, read from its own transcripts, and the paths it missed. See [Path coverage](#path-coverage). |
 | `rejudge` | On a re-judge suite: the `source` run, how many `transcripts` were copied, and `notInSource`, the scenarios of this suite the source run has no answer for. |
 | `scenarios` | Per-scenario rollup of the finished iterations, in spec order. See [Results in status](#results-in-status). |
-| `consistency` | How reliably the scenarios pass: the mean pass^k, the scenarios to check, and for a regression suite the scenarios below 100%. See [Consistency](#consistency-pass-and-pass-k). |
+| `consistency` | How reliably the scenarios pass: the mean pass^k, the scenarios to check, and for a regression suite the scenarios below 100%. See [Consistency](#consistency-pass-rate-and-passk). |
 | `realm` | What the run ran on: model servers and models, accelerator capability, versions, agent pod resources, and concurrent activity, at the start and the end. See [Realm](#realm-what-a-run-ran-on). |
 | `judge` | Progress and scores of the deferred judge pass. See [Results in status](#results-in-status). |
 | `conditions` | `ToolSmoke` says how the tool smoke ended. On a re-judge suite, `RejudgeSourceReady` reports whether the source could be used. See [Re-judge an earlier run](#re-judge-an-earlier-run). |
@@ -325,15 +325,15 @@ One row per distinct `testRef`, in the order of `spec.scripts`. A script with no
 | Field | Description |
 |-------|-------------|
 | `name` | The script's `testRef`. |
-| `limits` | The scenario's time gates as this run applies them: `maxDuration` (the scaled `MAX_DURATION`), `referenceMaxDuration` (as the scenario declares it), and `withinSeconds` (the scaled seconds of each `within N seconds` assertion, in order). Set when the run starts. See [Time scale](#time-scale). |
+| `limits` | The scenario's time gates as this run applies them: `maxDuration` (the scaled `MAX_DURATION`), `referenceMaxDuration` (as the scenario declares it), and `withinSeconds` (the scaled seconds of each `within N seconds` assertion, in order). Set when the run starts. See [Time scale](#time-scale-the-same-scenarios-on-any-hardware). |
 | `iterations` | Finished iterations of this scenario. |
 | `passed`, `failed`, `errored` | `iterations` broken down by outcome of the gates. A passed iteration can still score low with the judge. |
 | `failureReason` | One line, at most 160 characters: the message of the first failed assertion of the first failed iteration, or the error of the first errored one. Absent when every finished iteration passed. |
 | `meanDurationMs` | Mean wall-clock duration of the finished iterations. |
 | `assertionsPassed`, `assertionsTotal` | Assertion results summed over the finished iterations. |
 | `passRate` | Share of the finished iterations that passed, 0 to 100, rounded. |
-| `passAllK` | The chance that all k iterations pass, 0 to 100, rounded. See [Consistency](#consistency-pass-and-pass-k). |
-| `checkScenario` | `true` when at least three iterations finished and none passed. See [Consistency](#consistency-pass-and-pass-k). |
+| `passAllK` | The chance that all k iterations pass, 0 to 100, rounded. See [Consistency](#consistency-pass-rate-and-passk). |
+| `checkScenario` | `true` when at least three iterations finished and none passed. See [Consistency](#consistency-pass-rate-and-passk). |
 | `inventedNameRuns` | Finished iterations whose answer named a resource that no tool result of the run held (see [Invented names](#invented-names)). Counted from the run's transcripts when the suite is terminal; absent when none. |
 | `tests` | The kind of work the scenario declares it tests (see [Model quality evidence](#model-quality-evidence)); absent when it declares none. |
 | `qualityRecorded` | Finished iterations that wrote a result to the model quality evidence. |
@@ -453,7 +453,7 @@ The operator takes one snapshot when the run starts (`status.realm.start`) and o
 |-------|-----------------|
 | `operatorVersion`, `crewVersion` | The operator build version, and the crew chart version from the crew's `kubemoot.ai/crew-version` label. |
 | `trialIsolation` | How the run's trials were isolated: `PerTrial`, `PerSuite`, or `None` (see [Independent trials](#independent-trials)). |
-| `timeScale` | The factor the run's time gates were multiplied by, as a canonical decimal such as `2.5` (see [Time scale](#time-scale)). Absent on a run recorded before the scale existed, which ran at `1`. |
+| `timeScale` | The factor the run's time gates were multiplied by, as a canonical decimal such as `2.5` (see [Time scale](#time-scale-the-same-scenarios-on-any-hardware)). Absent on a run recorded before the scale existed, which ran at `1`. |
 | `modelServers[]` | The model servers the crew can use: those hosting a model that a rule of a `CrewSchedulingPolicy` for the crew can select; every model server when no policy applies to the crew or no rule matches a model. Each model server: engine, engine version, readiness, and its `accelerator` capability: `memoryMiB`, `memoryUsedMiB`, `maxParallel`, `contextLength`. The accelerator is described by capability, never by vendor or device name. |
 | `modelServers[].models[]` | Each model on the server: name, `digest`, `quantization`, `contextLength`, its `build`, and `resident`, whether it was loaded on the accelerator at that moment. At the start, `resident` tells a cold run from a warm one. The models are those with a Model object and those only the server's catalog knows (`fromCatalog: true`; a server that reports what it serves needs no Model objects). A catalog-only model with no build is listed but left out of the `models` digest, so a run stays comparable with runs recorded before the catalog was listed. |
 | `modelServers[].models[].build` | Which weights the model is: `id`, and the `repo`, `revision` and `quantization` of a Hugging Face build or the `tag` and `digest` of an Ollama one, as in the [model catalog](../models/#model-builds). It is the same on any server, so a run on a different server or accelerator that served the same weights is recognizably the same build. Absent when nothing declares or reports it. |
