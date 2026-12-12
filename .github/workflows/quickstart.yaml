@@ -347,22 +347,21 @@ jobs:
         with:
           cluster_name: kubemoot
 
-      - name: Pull the released images the chart pins and load them into kind
+      - name: List the released images the chart pins
         if: needs.plan.outputs.candidate != 'true'
         # The chart names every component image; the quickstart runs up to five of them. The
-        # list and the check that the core three are pinned are one script, shared with the
+        # list and the check that the core components are pinned are one script, shared with the
         # candidate export (a chart released before the dashboard subchart has no dashboard
-        # image). kind nodes cannot pull private packages, so the runner pulls and loads them.
+        # image). Nothing is pulled or loaded here: the kind nodes pull these public packages
+        # from the registry themselves, as a user's cluster does, so the run also proves the
+        # anonymous pulls. A private package fails right after the install, naming the image
+        # (check-image-pulls.sh).
         shell: bash
         run: |
           set -euo pipefail
           helm template q "${{ steps.chart.outputs.ref }}" --version "${{ steps.chart.outputs.version }}" \
               --values quickstart/operator-values.yaml \
             | bash .ci/.github/scripts/quickstart-images.sh | tee images.txt
-          while read -r image; do
-            docker pull "$image"
-            kind load docker-image "$image" --name kubemoot
-          done < images.txt
 
       - name: Load the candidate images into kind
         # Each tarball was pulled from Harbor; it is loaded under the reference the chart
