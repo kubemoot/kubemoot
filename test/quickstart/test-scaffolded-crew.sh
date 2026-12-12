@@ -72,9 +72,17 @@ wait_for_crew() {
   echo "crew $CREW is Ready and has capacity"
 }
 
-# pods: the full name of each running pod in the namespace, one per line, sorted.
+# pods: the full name of each pod in the namespace, one per line, sorted. A pod of a Completed Job
+# is real, so the crew may name it and is not inventing it.
 pods() {
-  kubectl get pods -n "$NS" --field-selector=status.phase!=Succeeded -o name | sed 's#^pod/##' | sort -u
+  kubectl get pods -n "$NS" -o name | sed 's#^pod/##' | sort -u
+}
+
+# pod_tokens: the whole names in the lowercased text on stdin that could be a pod of this crew: they
+# contain "<crew>-" and end in a five-character generated segment. A name is compared whole, so a
+# namespace prefix (crew-<name>-...) is part of the name and never cut off.
+pod_tokens() {
+  tr '[:upper:]' '[:lower:]' | grep -oE '[a-z0-9][a-z0-9-]*[a-z0-9]' | grep -F -- "${CREW}-" | grep -E -- '-[a-z0-9]{5}$' | sort -u || true
 }
 
 # check_answer ANSWER_FILE PODS_FILE: succeed when the answer names at least one real pod by
@@ -82,7 +90,7 @@ pods() {
 # name is the crew's name followed by name parts and a generated suffix.
 check_answer() {
   local answer="$1" real="$2" claimed invented named
-  claimed="$(tr '[:upper:]' '[:lower:]' < "$answer" | grep -oE "${CREW}-[a-z0-9-]*[a-z0-9]{5}" | grep -E -- '-[a-z0-9]{5}$' | sort -u || true)"
+  claimed="$(pod_tokens < "$answer")"
   named="$(printf '%s\n' "$claimed" | grep -xF -f "$real" || true)"
   invented="$(printf '%s\n' "$claimed" | grep -vxF -f "$real" | grep -E -- '-[a-z0-9]{6,10}-[a-z0-9]{5}$' || true)"
   echo "named $(printf '%s' "$named" | grep -c . || true) real pod(s) by full name; invented $(printf '%s' "$invented" | grep -c . || true)"
