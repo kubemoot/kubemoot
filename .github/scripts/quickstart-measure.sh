@@ -112,6 +112,7 @@ tally() {
   repeat=$((10#$repeat))
   if [ -n "${CANDIDATE_RUN:-}" ]; then source="the candidate of run ${CANDIDATE_RUN}"
   elif [ -n "${CANDIDATE_TAG:-}" ]; then source="the release candidate ${CANDIDATE_TAG}"
+  elif [ "${REHEARSAL:-}" = true ]; then source="the rehearsal of the released path on the candidate ${CHART_VERSION:-}"
   else source="the published chart"; fi
   all="$(cat "$dir"/*.tsv 2>/dev/null | sort -n || true)"
   for ((i = 1; i <= repeat; i++)); do

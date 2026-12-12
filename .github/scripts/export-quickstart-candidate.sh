@@ -19,6 +19,9 @@
 #   RC_TAG       "latest" (default) or a release-candidate tag on main
 #   REGISTRY     Harbor host (images at ${REGISTRY}/kubemoot/<name>)
 #   OUT_DIR      where the export lands (default: quickstart-candidate)
+#   IMAGE_FORMAT tarball (default: images/N.tar, which the candidate quickstart loads into kind) or
+#                oci (images/N, an OCI layout that keeps each digest, which the rehearsal serves from
+#                a registry: quickstart-rehearsal-registry.sh)
 #   RELEASE_LIB  release-lib.sh of kubemoot/release-actions (its actions set it)
 # Tested by test-export-quickstart-candidate.sh.
 set -euo pipefail
@@ -40,8 +43,13 @@ harbor_ref() {
 }
 
 main() {
-  local out="${OUT_DIR:-quickstart-candidate}" point chart_rc version rendered ref source_ref n=0
+  local out="${OUT_DIR:-quickstart-candidate}" point chart_rc version rendered ref source_ref n=0 suffix="" pull_flags=(--insecure --platform linux/amd64)
   : "${REGISTRY:?REGISTRY required}"
+  case "${IMAGE_FORMAT:-tarball}" in
+    tarball) suffix=".tar" ;;
+    oci) pull_flags+=(--format oci) ;;
+    *) die "IMAGE_FORMAT must be tarball or oci, got '${IMAGE_FORMAT}'" ;;
+  esac
   mkdir -p "${out}/images"
   out="$(cd "$out" && pwd)"
 
@@ -65,9 +73,9 @@ main() {
   while read -r ref; do
     n=$((n + 1))
     source_ref="$(harbor_ref "$(image_name "$ref")" "$(image_tag "$ref")" "$(image_digest "$ref")")"
-    crane pull --insecure --platform linux/amd64 "$source_ref" "${out}/images/${n}.tar" \
+    crane pull "${pull_flags[@]}" "$source_ref" "${out}/images/${n}${suffix}" \
       || die "cannot pull ${source_ref} from Harbor"
-    printf 'images/%s.tar\t%s\n' "$n" "$ref" >> "${out}/images.tsv"
+    printf 'images/%s%s\t%s\n' "$n" "$suffix" "$ref" >> "${out}/images.tsv"
   done < "${out}/images.txt"
 
   output rc_tag "$chart_rc"

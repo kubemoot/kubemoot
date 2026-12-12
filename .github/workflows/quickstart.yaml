@@ -41,6 +41,22 @@
 #               checks the answer against `kubectl get pods`, so the first crew a user
 #               makes is tested before every release (test/quickstart/test-scaffolded-crew.sh).
 #
+#   rehearsal   the quickstart job's own steps, run against a release candidate instead of a
+#               published chart, so Publish Release's dry run exercises what the real
+#               post-publish job will run (the chart pulled from a registry, `kmctl install
+#               --source oci://REGISTRY`, the installer manifests of the tag). Only the registry
+#               differs, and the steps that read it are one script, shared
+#               (.github/scripts/quickstart-released.sh). Harbor, where the candidate lives, is
+#               reachable from the homelab runners only, and kind needs Docker, which they do not
+#               have: so the homelab runner exports the candidate as OCI layouts
+#               (export-quickstart-candidate.sh, IMAGE_FORMAT=oci) and this hosted job serves
+#               them from a throwaway registry at the same paths GHCR uses
+#               (.github/scripts/quickstart-rehearsal-registry.sh). The kind nodes pull the
+#               images from it over HTTP, as they pull from GHCR in a release. Inputs:
+#               registry (localhost:5001/kubemoot), rehearsal_artifact and chart_version (the
+#               candidate's X.Y.Z-rc.N). Its verdict names `rehearsal chart X.Y.Z-rc.N`, which
+#               resume-release.sh (it reads `chart X.Y.Z`) never takes for a published chart.
+#
 # A dispatch can also measure a scaffold. A crew's answer varies run to run, so one pass
 # says little; these inputs repeat the run and tally it (.github/scripts/quickstart-measure.sh):
 #
@@ -75,6 +91,16 @@ on:
         type: string
       candidate_artifact:
         description: 'Name of the workflow artifact that holds the exported candidate (with candidate_tag).'
+        required: false
+        default: ''
+        type: string
+      registry:
+        description: 'Registry and project that hold the chart and the images of the released path. Empty: ghcr.io/kubemoot. A rehearsal passes the registry it serves, localhost:5001/kubemoot.'
+        required: false
+        default: ''
+        type: string
+      rehearsal_artifact:
+        description: 'Rehearse the released path on a candidate: the name of the workflow artifact that holds the candidate as OCI layouts, served at registry. With chart_version (the candidate X.Y.Z-rc.N).'
         required: false
         default: ''
         type: string
@@ -126,8 +152,10 @@ env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
   # Names this call's artifacts: Publish Release calls this workflow twice in one run (the
   # candidate, then the published chart), and an artifact name may be used once per run.
-  VERDICT_KEY: ${{ inputs.candidate_tag || inputs.chart_version || 'dispatch' }}
-  RELEASE_REGISTRY: ghcr.io/kubemoot
+  # A rehearsal's key says so: it shares a run with the candidate's call and runs the same version.
+  VERDICT_KEY: ${{ inputs.candidate_tag || (inputs.rehearsal_artifact != '' && format('rehearsal-{0}', inputs.chart_version)) || inputs.chart_version || 'dispatch' }}
+  QUICKSTART_REGISTRY: ${{ inputs.registry || 'ghcr.io/kubemoot' }}
+  REHEARSAL: ${{ inputs.rehearsal_artifact != '' }}
 
 permissions:
   contents: read
@@ -265,6 +293,13 @@ jobs:
           name: ${{ inputs.candidate_artifact }}
           path: ${{ runner.temp }}/candidate
 
+      - name: Download the candidate to rehearse
+        if: inputs.rehearsal_artifact != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ inputs.rehearsal_artifact }}
+          path: ${{ runner.temp }}/rehearsal
+
       - name: Download the candidate of another run
         if: inputs.candidate_run != ''
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -274,6 +309,20 @@ jobs:
           run-id: ${{ inputs.candidate_run }}
           repository: ${{ github.repository }}
           github-token: ${{ github.token }}
+
+      - name: Checkout the shared scripts
+        # The release being tested may predate them, so they come from the commit this run
+        # started on, next to the release's files (the release checkout below keeps them): the
+        # released-path script, the image list and the measurement helpers, and (unless Publish Release gates a candidate) the ask, kmctl and
+        # scaffolded-crew scripts.
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          path: .ci
+          sparse-checkout: |
+            .github/scripts
+            test/quickstart
+          persist-credentials: false
 
       - name: Choose the chart
         id: chart
@@ -305,21 +354,9 @@ jobs:
             } >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          ref="oci://${RELEASE_REGISTRY}/charts/kubemoot-operator"
-          version="${CHART_VERSION}"
-          if [ -z "$version" ]; then
-            # helm resolves an OCI chart without --version to its highest final version.
-            version=$(helm show chart "$ref" | sed -n 's/^version: //p')
-          fi
-          [ -n "$version" ] || { echo "no published chart found at $ref"; exit 1; }
-          echo "Testing $ref $version"
-          {
-            echo "ref=$ref"
-            echo "version=$version"
-            echo "checkout=operator-chart-v${version}"
-            echo "subject=chart ${version}"
-            echo "scaffold_dir=${scaffold_dir}"
-          } >> "$GITHUB_OUTPUT"
+          # The released path, published or rehearsed: one script, the registry the only difference.
+          REGISTRY="$QUICKSTART_REGISTRY" SCAFFOLD_DIR="$scaffold_dir" \
+            bash .ci/.github/scripts/quickstart-released.sh choose
 
       - name: Checkout the release
         # The installer manifests of the release (or candidate) being tested, so they match its
@@ -327,25 +364,25 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ steps.chart.outputs.checkout }}
-
-      - name: Checkout the shared scripts
-        # The release being tested may predate them, so they come from the commit this run
-        # started on, next to the release's files: the image list and the measurement
-        # helpers, and (unless Publish Release gates a candidate) the ask, kmctl and
-        # scaffolded-crew scripts.
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.sha }}
-          path: .ci
-          sparse-checkout: |
-            .github/scripts
-            test/quickstart
-          persist-credentials: false
+          clean: false # the shared scripts are checked out in .ci
 
       - name: Create kind cluster
         uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
         with:
           cluster_name: kubemoot
+
+      - name: Serve the candidate from a registry
+        # A rehearsal only. The registry holds the candidate where the release registry would
+        # hold the published chart and images, and the kind nodes are told to pull from it.
+        if: inputs.rehearsal_artifact != ''
+        shell: bash
+        env:
+          REGISTRY: ${{ env.QUICKSTART_REGISTRY }}
+        run: |
+          set -euo pipefail
+          bash .ci/.github/scripts/install-crane.sh
+          bash .ci/.github/scripts/quickstart-rehearsal-registry.sh serve "${RUNNER_TEMP}/rehearsal"
+          bash .ci/.github/scripts/quickstart-rehearsal-registry.sh trust kubemoot
 
       - name: List the released images the chart pins
         if: needs.plan.outputs.candidate != 'true'
@@ -357,11 +394,13 @@ jobs:
         # anonymous pulls. A private package fails right after the install, naming the image
         # (check-image-pulls.sh).
         shell: bash
+        env:
+          REGISTRY: ${{ env.QUICKSTART_REGISTRY }}
+          CHART_REF: ${{ steps.chart.outputs.ref }}
+          VERSION: ${{ steps.chart.outputs.version }}
         run: |
           set -euo pipefail
-          helm template q "${{ steps.chart.outputs.ref }}" --version "${{ steps.chart.outputs.version }}" \
-              --values quickstart/operator-values.yaml \
-            | bash .ci/.github/scripts/quickstart-images.sh | tee images.txt
+          bash .ci/.github/scripts/quickstart-released.sh images | tee images.txt
 
       - name: Load the candidate images into kind
         # Each tarball was pulled from Harbor; it is loaded under the reference the chart
@@ -414,7 +453,8 @@ jobs:
         shell: bash
         env:
           CHART_REF: ${{ steps.chart.outputs.ref }}
-          CHART_VERSION: ${{ steps.chart.outputs.version }}
+          VERSION: ${{ steps.chart.outputs.version }}
+          REGISTRY: ${{ env.QUICKSTART_REGISTRY }}
           CANDIDATE: ${{ needs.plan.outputs.candidate }}
           SCAFFOLD_DIR: ${{ steps.chart.outputs.scaffold_dir }}
         run: |
@@ -423,7 +463,9 @@ jobs:
           if [ "$CANDIDATE" = true ]; then
             args+=(--chart "$CHART_REF" --manifests quickstart)
           else
-            args+=(--version "$CHART_VERSION" --source "oci://${RELEASE_REGISTRY}" --manifests quickstart)
+            # The published chart and its rehearsal: one script names the registry flags.
+            mapfile -t registry_args < <(bash .ci/.github/scripts/quickstart-released.sh install-args)
+            args+=("${registry_args[@]}")
           fi
           {
             kmctl install "${args[@]}"
@@ -495,6 +537,10 @@ jobs:
           done
           if compgen -G "${XDG_CONFIG_HOME:-$HOME/.config}/kubemoot/quickstart/*.state" >/dev/null; then echo "state file remains"; exit 1; fi
           echo "the cluster is clean"
+
+      - name: Stop the rehearsal registry
+        if: ${{ always() && inputs.rehearsal_artifact != '' }}
+        run: bash .ci/.github/scripts/quickstart-rehearsal-registry.sh stop
 
       - name: Record the verdict
         # One tab separated line per copy, whatever happened, for the tally job. The helper
@@ -587,6 +633,7 @@ jobs:
           CANDIDATE_RUN: ${{ inputs.candidate_run }}
           CANDIDATE_TAG: ${{ inputs.candidate_tag }}
           CHART_VERSION: ${{ inputs.chart_version }}
+          REHEARSAL: ${{ env.REHEARSAL }}
         run: |
           mkdir -p verdicts
           status=0
