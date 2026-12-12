@@ -404,10 +404,13 @@ jobs:
       - name: Install Kubemoot with kmctl install, and ask the crew
         id: quickstart
         # Explicit bash: the default shell has no pipefail, and the tee would hide a failure.
-        # The kind cluster above exists before the install so the release's images can be loaded
-        # into it first; kmctl installs into it by context, as a user who passes --context does.
+        # The kind cluster above exists before the install (a candidate's images are loaded into
+        # it first); kmctl installs into it by context, as a user who passes --context does.
         # The installer manifests are the checkout's (the release's tag, or the candidate's
-        # commit), so they match the chart under test; a candidate also passes its local chart file.
+        # commit), so they match the chart under test; a candidate also passes its local chart
+        # file. A release passes its registry with --source: Publish Release runs this before the
+        # GitHub Release that carries the manifests exists, and kmctl takes --version with
+        # --manifests only from a named registry.
         shell: bash
         env:
           CHART_REF: ${{ steps.chart.outputs.ref }}
@@ -420,7 +423,7 @@ jobs:
           if [ "$CANDIDATE" = true ]; then
             args+=(--chart "$CHART_REF" --manifests quickstart)
           else
-            args+=(--version "$CHART_VERSION" --manifests quickstart)
+            args+=(--version "$CHART_VERSION" --source "oci://${RELEASE_REGISTRY}" --manifests quickstart)
           fi
           {
             kmctl install "${args[@]}"
