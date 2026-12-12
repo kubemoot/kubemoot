@@ -36,7 +36,7 @@
 #               packages the chart from that commit, so the bytes tested are the bytes
 #               published, and a failure stops the release before any image or chart is
 #               public. Only Publish Release calls it (candidate_tag). After the install
-#               it builds the kmctl release candidate, installs the crew `kmctl create`
+#               it builds the kmctl release candidate, installs the crew `kmctl crew init`
 #               scaffolds on the same cluster, asks it which pods run in its namespace and
 #               checks the answer against `kubectl get pods`, so the first crew a user
 #               makes is tested before every release (test/quickstart/test-scaffolded-crew.sh).
@@ -148,7 +148,7 @@ jobs:
           shellcheck -x quickstart/fetch-chart.sh quickstart/fetch-chart.test.sh quickstart/quickstart-guard.test.sh \
             test/quickstart/ask-crew.sh test/quickstart/ask-crew.test.sh \
             test/quickstart/check-placement.sh test/quickstart/check-placement.test.sh \
-            test/quickstart/kmctl-ref.sh test/quickstart/kmctl-ref.test.sh \
+            test/quickstart/kmctl-ref.sh test/quickstart/kmctl-ref.test.sh test/quickstart/kmctl-contract.sh \
             test/quickstart/test-scaffolded-crew.sh test/quickstart/test-scaffolded-crew.test.sh
           bash quickstart/fetch-chart.test.sh
           bash quickstart/quickstart-guard.test.sh
@@ -156,6 +156,16 @@ jobs:
           bash test/quickstart/check-placement.test.sh
           bash test/quickstart/kmctl-ref.test.sh
           bash test/quickstart/test-scaffolded-crew.test.sh
+
+      - name: The kmctl the release tests with still takes the flags these scripts pass
+        # Publish Release runs the install and the scaffolded crew with the newest kmctl
+        # (kmctl-ref.sh newest). Checking its flags and the files `kmctl crew init` writes on every
+        # push to main fails a kmctl change here, and not at the release's dry run. No cluster.
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash test/quickstart/kmctl-ref.sh newest "${RUNNER_TEMP}/kmctl-bin"
+          KMCTL="${RUNNER_TEMP}/kmctl-bin/kmctl" bash test/quickstart/kmctl-contract.sh
 
       - name: Build the chart's dashboard subchart
         run: helm dependency build operator/chart/kubemoot-operator
@@ -401,7 +411,7 @@ jobs:
           SCAFFOLD_DIR: ${{ steps.chart.outputs.scaffold_dir }}
         run: |
           set -euo pipefail
-          args=(--plain --yes --context kind-kubemoot --model-server cpu --no-ask)
+          args=(--plain --yes --context kind-kubemoot --model-server cpu)
           if [ "$CANDIDATE" = true ]; then
             args+=(--chart "$CHART_REF" --manifests quickstart)
           else
@@ -419,13 +429,13 @@ jobs:
         shell: bash
         run: |
           status=0
-          out="$(kmctl install --plain --yes --context kind-kubemoot --model-server cpu --no-ask --manifests quickstart 2>&1)" || status=$?
+          out="$(kmctl install --plain --yes --context kind-kubemoot --model-server cpu --manifests quickstart 2>&1)" || status=$?
           echo "$out"
           [ "$status" -ne 0 ]
           grep -q 'Kubemoot is already installed in context kind-kubemoot' <<<"$out"
 
       - name: Scaffolded crew answers
-        # The crew `kmctl create` scaffolds, installed on the install's cluster; it waits
+        # The crew `kmctl crew init` scaffolds, installed on the install's cluster; it waits
         # for phase Ready and CapacityAvailable True, asks one question about its own
         # namespace and checks the answer against its pods. Needs the install's operator
         # and catalog model, so it runs after the install. In a measurement a failing

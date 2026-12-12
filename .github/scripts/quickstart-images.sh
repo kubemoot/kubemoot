@@ -11,7 +11,7 @@
 set -euo pipefail
 
 # The component images the quickstart can run; the core four are always pinned (the placement
-# service runs in every install). The MCP gateway and bridge run the tool server of the crew `kmctl create` scaffolds (the
+# service runs in every install). The MCP gateway and bridge run the tool server of the crew `kmctl crew init` scaffolds (the
 # scaffolded-crew check), which the hello crew does not use.
 QUICKSTART_COMPONENTS="kubemoot-operator|agent-runtime|discussion-gateway|placement-service|crew-liaison|dashboard|mcp-gateway|mcp-bridge"
 QUICKSTART_CORE_COMPONENTS="kubemoot-operator agent-runtime discussion-gateway placement-service"

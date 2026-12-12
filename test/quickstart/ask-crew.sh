@@ -3,8 +3,8 @@
 # through its discussion gateway, check the answer, and check that the scheduler placed
 # every model call (check-placement.sh).
 #
-# Run it after `kmctl install --no-ask` on the same cluster. kmctl install shows the answer
-# to its own first question; this check keeps what CI needs beyond that: the answer must
+# Run it after `kmctl install` on the same cluster. kmctl install asks nothing unless given
+# --ask; this check is the question CI needs: the answer must
 # mention EXPECT, and the discussion stream must show each model call placed by the scheduler.
 #
 # The namespace's door (the Moot's one gateway) is reached through the API server's service
