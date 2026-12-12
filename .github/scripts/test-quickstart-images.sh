@@ -55,5 +55,30 @@ check "no images at all says so" "ERROR: the chart names no Kubemoot component i
 check "the CLI prints the list" "5" "$(bash "${here}/quickstart-images.sh" <<<"$manifests" | wc -l | tr -d ' ')"
 check "the CLI fails on no images" "1" "$(bash "${here}/quickstart-images.sh" <<<"nothing" >/dev/null 2>&1 && echo 0 || echo 1)"
 
+check "the Moot store is a loaded component" "ghcr.io/kubemoot/moot-store:1.0.0" \
+  "$(quickstart_images <<<"image: ghcr.io/kubemoot/moot-store:1.0.0")"
+check "the CLI prints the Moot store with the rest" "6" \
+  "$(bash "${here}/quickstart-images.sh" <<<"${manifests}
+value: \"ghcr.io/kubemoot/moot-store:0.94.1-rc.3\"" | wc -l | tr -d ' ')"
+
+# Every Kubemoot image the chart pins is either loaded or named as not run by the quickstart.
+# Rendered from the chart itself, with the defaults and with the quickstart's values, so a new
+# component fails here until it is placed in one of the two lists.
+chart="${here}/../../operator/chart/kubemoot-operator"
+if command -v helm >/dev/null 2>&1; then
+  helm dependency build "$chart" >/dev/null 2>&1 || true
+  pinned="$({ helm template q "$chart"; helm template q "$chart" --values "${here}/../../quickstart/operator-values.yaml"; } \
+    | grep -oE '/kubemoot/[a-z0-9-]+[:@]' | sed 's#^/kubemoot/##; s#[:@]$##' | sort -u)"
+  placed=" ${QUICKSTART_COMPONENTS//|/ } ${QUICKSTART_NOT_LOADED} "
+  unplaced=""
+  for name in $pinned; do
+    case "$placed" in *" ${name} "*) ;; *) unplaced="${unplaced} ${name}" ;; esac
+  done
+  check "the chart pins no Kubemoot image that is in neither list" "" "${unplaced# }"
+  check "the chart's pinned images were found" "yes" "$([ -n "$pinned" ] && echo yes || echo no)"
+else
+  echo "skip the chart image check: helm is not installed"
+fi
+
 [ "$failures" -eq 0 ] || { echo "${failures} failed"; exit 1; }
 echo "all passed"
