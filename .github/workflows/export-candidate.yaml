@@ -1,0 +1,178 @@
+# Export Candidate: the release candidate of the Kubemoot operator chart, pulled from Harbor
+# and kept as a workflow artifact. One implementation for every caller that needs the
+# candidate outside the cluster: Publish Release's candidate quickstart (tarballs), its dry
+# run's rehearsal of the released path (OCI layouts) and kmctl's Staging. Harbor is reachable
+# only from the homelab runners, so the job runs on them; the caller passes the Harbor
+# credentials it holds as secrets, and no secret is stored here.
+#
+# The script (.github/scripts/export-quickstart-candidate.sh) resolves the candidate exactly
+# as publish-release.sh does, writes chart.tgz, images/N (or N.tar), images.tsv and
+# images.txt into the artifact, and names the candidate in the outputs. It runs from a
+# checkout of kubemoot/kubemoot, so a caller in another repository pins this workflow by
+# commit SHA and passes the same SHA as `ref`.
+#
+# Inputs
+#   rc_tag           "latest" (default) or an operator-chart-vX.Y.Z-rc.N tag on main
+#   format           tarball (default: images/N.tar, loaded into kind by the candidate quickstart)
+#                    or oci (images/N, an OCI layout of the whole index, which keeps every pinned
+#                    digest: served from a registry by the rehearsal)
+#   artifact         the name of the workflow artifact that holds the export (required)
+#   registry         the Harbor host; empty: the caller's vars.REGISTRY
+#   ref              the kubemoot/kubemoot commit whose scripts run; empty: its default branch
+#   require_staging  true: refuse unless a full Staging run passed on the candidate's commit
+#   run_tests        false: skip the shell tests of the export scripts (default true)
+# Secrets (the caller passes them)
+#   HARBOR_USERNAME, HARBOR_PASSWORD   a Harbor account that can pull kubemoot/*
+# Outputs
+#   rc_tag           the candidate's tag (operator-chart-vX.Y.Z-rc.N)
+#   chart_version    X.Y.Z-rc.N
+#   sha              the commit the candidate's tag points at
+#   artifact         the artifact's name, as given
+name: Export Candidate
+
+on:
+  workflow_call:
+    inputs:
+      rc_tag:
+        description: '"latest" or an operator-chart-vX.Y.Z-rc.N tag on main.'
+        required: false
+        default: latest
+        type: string
+      format:
+        description: 'tarball (images/N.tar) or oci (images/N, an OCI layout that keeps every digest).'
+        required: false
+        default: tarball
+        type: string
+      artifact:
+        description: 'Name of the workflow artifact that holds the export.'
+        required: true
+        type: string
+      registry:
+        description: 'The Harbor host. Empty: the caller''s vars.REGISTRY.'
+        required: false
+        default: ''
+        type: string
+      ref:
+        description: 'The kubemoot/kubemoot commit whose scripts run. Empty: its default branch.'
+        required: false
+        default: ''
+        type: string
+      require_staging:
+        description: 'Refuse unless a full Staging run passed on the candidate commit.'
+        required: false
+        default: false
+        type: boolean
+      run_tests:
+        description: 'Run the shell tests of the export scripts first.'
+        required: false
+        default: true
+        type: boolean
+    secrets:
+      HARBOR_USERNAME:
+        required: true
+      HARBOR_PASSWORD:
+        required: true
+    outputs:
+      rc_tag:
+        description: The candidate's tag, operator-chart-vX.Y.Z-rc.N.
+        value: ${{ jobs.export.outputs.rc_tag }}
+      chart_version:
+        description: The candidate's chart version, X.Y.Z-rc.N.
+        value: ${{ jobs.export.outputs.chart_version }}
+      sha:
+        description: The commit the candidate's tag points at.
+        value: ${{ jobs.export.outputs.sha }}
+      artifact:
+        description: The name of the artifact that holds the export.
+        value: ${{ inputs.artifact }}
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+permissions:
+  contents: read
+
+jobs:
+  export:
+    runs-on: homelab-runners
+    permissions:
+      contents: read
+      statuses: read # the Staging verdict recorded on the candidate's commit
+    outputs:
+      rc_tag: ${{ steps.export.outputs.rc_tag }}
+      chart_version: ${{ steps.export.outputs.chart_version }}
+      sha: ${{ steps.commit.outputs.sha }}
+    steps:
+      - name: Checkout the export scripts and the tags
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: kubemoot/kubemoot
+          ref: ${{ inputs.ref }}
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+
+      - name: Install crane
+        run: bash .github/scripts/install-crane.sh
+
+      # One helm for every export. helm 3.19 pulls from Harbor with --insecure-skip-tls-verify; the
+      # Harbor push combination of the publish job stays helm v3.14.0 there.
+      - name: Install Helm
+        uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: 'v3.19.0'
+
+      - name: Set up the release helpers
+        uses: kubemoot/release-actions/setup@75c040721eec9b30753420c7f036e678e41bbebd # v0.13.4
+
+      - name: Test the export scripts and the scripts the quickstart runs from the export
+        if: ${{ inputs.run_tests }}
+        run: |
+          bash .github/scripts/test-quickstart-images.sh
+          bash .github/scripts/test-export-quickstart-candidate.sh
+          bash .github/scripts/test-install-crane.sh
+          bash .github/scripts/test-quickstart-released.sh
+          bash .github/scripts/test-quickstart-rehearsal-registry.sh
+
+      - name: Log in to Harbor
+        env:
+          REGISTRY: ${{ inputs.registry || vars.REGISTRY }}
+          HARBOR_USERNAME: ${{ secrets.HARBOR_USERNAME }}
+          HARBOR_PASSWORD: ${{ secrets.HARBOR_PASSWORD }}
+        run: |
+          echo "${HARBOR_PASSWORD}" | crane auth login --insecure "${REGISTRY}" -u "${HARBOR_USERNAME}" --password-stdin
+          echo "${HARBOR_PASSWORD}" | helm registry login --insecure "${REGISTRY}" -u "${HARBOR_USERNAME}" --password-stdin
+
+      - name: Export the candidate
+        id: export
+        env:
+          RC_TAG: ${{ inputs.rc_tag }}
+          REGISTRY: ${{ inputs.registry || vars.REGISTRY }}
+          OUT_DIR: export
+          IMAGE_FORMAT: ${{ inputs.format }}
+        run: bash .github/scripts/export-quickstart-candidate.sh
+
+      - name: Resolve the candidate commit
+        id: commit
+        env:
+          CHART_VERSION: ${{ steps.export.outputs.chart_version }}
+        run: echo "sha=$(git rev-list -n 1 "operator-chart-v${CHART_VERSION}")" >> "$GITHUB_OUTPUT"
+
+      # Pull requests and pushes to main run only the short tests; the full suite runs in the Staging
+      # workflow. A public release comes only from a commit where a full Staging run passed.
+      - name: Require a green Staging run on the candidate commit
+        if: ${{ inputs.require_staging }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: kubemoot/kubemoot
+          SHA: ${{ steps.commit.outputs.sha }}
+        run: bash .github/scripts/require-staging.sh "$SHA"
+
+      - name: Keep the export
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ inputs.artifact }}
+          path: export/
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 1

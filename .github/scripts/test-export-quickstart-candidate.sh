@@ -151,6 +151,10 @@ check "the oci export succeeds" "0" "$(IMAGE_FORMAT=oci run latest)"
 check "the oci export asks crane for an OCI layout" "1" "$(grep -c '^format oci$' "$LOG" | awk '{print ($1 > 0) ? 1 : 0}')"
 check "the oci map names layouts, not tarballs" "0" "$(grep -c '\.tar' "${root}/export/images.tsv")"
 check "the oci map still names the reference the chart uses" "1" "$(grep -c '^images/[0-9]*	ghcr.io/kubemoot/dashboard:' "${root}/export/images.tsv" | awk '{print ($1 > 0) ? 1 : 0}')"
+check "the oci export pulls the whole index, with no platform" "0" "$(grep -c '^crane pull .*--platform\|^crane pull .*linux/amd64' "$LOG" | awk '{print $1}')"
+check "the oci export pulls each image from Harbor as an OCI layout" "1" "$(grep -c '^crane pull --insecure --format oci harbor.test/kubemoot/' "$LOG" | awk '{print ($1 > 0) ? 1 : 0}')"
+IMAGE_FORMAT=tarball run latest >/dev/null
+check "the tarball export still pulls the amd64 platform" "1" "$(grep -c '^crane pull --insecure --platform linux/amd64 harbor.test' "$LOG" | awk '{print ($1 > 0) ? 1 : 0}')"
 check "an unknown format is refused" "1" "$(IMAGE_FORMAT=zip run latest)"
 check "the refusal names the formats" "1" "$(grep -c 'tarball or oci' "${root}/out")"
 

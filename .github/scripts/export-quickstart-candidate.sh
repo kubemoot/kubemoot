@@ -20,8 +20,8 @@
 #   REGISTRY     Harbor host (images at ${REGISTRY}/kubemoot/<name>)
 #   OUT_DIR      where the export lands (default: quickstart-candidate)
 #   IMAGE_FORMAT tarball (default: images/N.tar, which the candidate quickstart loads into kind) or
-#                oci (images/N, an OCI layout that keeps each digest, which the rehearsal serves from
-#                a registry: quickstart-rehearsal-registry.sh)
+#                oci (images/N, an OCI layout of the whole index, not one platform, so each pinned digest
+#                survives: the rehearsal serves it from a registry, quickstart-rehearsal-registry.sh)
 #   RELEASE_LIB  release-lib.sh of kubemoot/release-actions (its actions set it)
 # Tested by test-export-quickstart-candidate.sh.
 set -euo pipefail
@@ -47,7 +47,9 @@ main() {
   : "${REGISTRY:?REGISTRY required}"
   case "${IMAGE_FORMAT:-tarball}" in
     tarball) suffix=".tar" ;;
-    oci) pull_flags+=(--format oci) ;;
+    # Whole index, no --platform: a platform pull of an index holds another manifest and so another
+    # digest, and the chart pins the index's. An OCI layout of the index keeps every digest.
+    oci) pull_flags=(--insecure --format oci) ;;
     *) die "IMAGE_FORMAT must be tarball or oci, got '${IMAGE_FORMAT}'" ;;
   esac
   mkdir -p "${out}/images"

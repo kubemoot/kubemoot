@@ -9,6 +9,8 @@
 #   quickstart-released.sh choose        the chart under test, as step outputs
 #   quickstart-released.sh images        the component images the chart pins (stdout)
 #   quickstart-released.sh install-args  the registry flags of `kmctl install`, one per line
+#   quickstart-released.sh check-verdict a rehearsal ran and passed: VERDICTS is exactly one PASS
+#                                        for "rehearsal chart VERSION" (the Quickstart workflow's verdicts output)
 #
 # Environment:
 #   REGISTRY       registry and project that hold charts/kubemoot-operator and the images,
@@ -16,7 +18,8 @@
 #   CHART_VERSION  (choose) the chart version; empty: the highest final version in REGISTRY
 #   REHEARSAL      (choose) true when REGISTRY holds a candidate: the verdict names it as a rehearsal
 #   SCAFFOLD_DIR   (choose) where the check scripts of this run are
-#   VERSION, CHART_REF  (images, install-args) the outputs of choose
+#   VERSION, CHART_REF  (images, install-args, check-verdict) the outputs of choose
+#   VERDICTS       (check-verdict) RESULT:SUBJECT per copy, joined by "|"
 #   GITHUB_OUTPUT  (choose) the step output file; stdout when unset
 # Sourced (by the tests), it defines the functions only. Tested by test-quickstart-released.sh.
 set -euo pipefail
@@ -76,8 +79,21 @@ images() {
 # install_args: the flags that make `kmctl install` take the chart and the images from REGISTRY.
 # kmctl takes --version with --manifests only from a named registry (--source), because the
 # GitHub Release that carries the manifests does not exist yet when Publish Release runs this.
+# A registry on this machine (the rehearsal's) speaks plain HTTP: helm needs --plain-http even
+# for localhost, which kmctl adds only with --insecure-registry and an oci+http:// source.
 install_args() {
-  printf '%s\n' --version "${VERSION:?VERSION required}" --source "oci://${REGISTRY:?REGISTRY required}" --manifests quickstart
+  local scheme="oci" insecure=()
+  if [ -n "$(plain_http_flag)" ]; then scheme="oci+http" insecure=(--insecure-registry); fi
+  printf '%s\n' --version "${VERSION:?VERSION required}" --source "${scheme}://${REGISTRY:?REGISTRY required}" --manifests quickstart "${insecure[@]}"
+}
+
+# check_verdict: succeed only when the rehearsal ran and passed. A reusable-workflow call reports
+# success when its inner job was skipped, so the verdict itself is what is read.
+check_verdict() {
+  local want="PASS:rehearsal chart ${VERSION:?VERSION required}" got="${VERDICTS-}"
+  if [ "$got" = "$want" ]; then echo "the rehearsal passed: ${got}"; return 0; fi
+  echo "the rehearsal did not pass: want '${want}', got '${got:-no verdict}'" >&2
+  return 1
 }
 
 main() {
@@ -85,7 +101,8 @@ main() {
     choose) choose ;;
     images) images ;;
     install-args) install_args ;;
-    *) echo "usage: quickstart-released.sh choose|images|install-args" >&2; return 64 ;;
+    check-verdict) check_verdict ;;
+    *) echo "usage: quickstart-released.sh choose|images|install-args|check-verdict" >&2; return 64 ;;
   esac
 }
 

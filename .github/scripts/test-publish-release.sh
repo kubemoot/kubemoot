@@ -676,7 +676,12 @@ check "publish releases the candidate the quickstart tested" "1|1" \
 # The quickstart gate: the shape of the jobs, not only their presence.
 job_block() { awk -v j="  $1:" '$0 == j {on=1; print; next} on && /^  [a-z][a-z-]*:/ {exit} on' .github/workflows/publish-release.yaml; }
 check "the candidate job runs on the homelab runner, from main only, and not when resuming" "1|1" \
-  "$(job_block candidate | grep -cE "^    if: github.ref == 'refs/heads/main' && inputs.resume_run == ''$")|$(job_block candidate | grep -cE '^    runs-on: homelab-runners$')"
+  "$(job_block candidate | grep -cE "^    if: github.ref == 'refs/heads/main' && inputs.resume_run == ''$")|$(grep -cE '^    runs-on: homelab-runners$' .github/workflows/export-candidate.yaml)"
+# The export is the shared export-candidate.yaml: the candidate job calls it (its runner is the called job's).
+check "the candidate job calls the shared export, with the Staging requirement" "1|1" \
+  "$(job_block candidate | grep -cE '^    uses: ./.github/workflows/export-candidate.yaml$')|$(job_block candidate | grep -cE '^      require_staging: true$')"
+check "the shared export touches no GHCR or release-registry credential" "0" \
+  "$(grep -c 'GHCR\|RELEASE_REGISTRY' .github/workflows/export-candidate.yaml)"
 check "the candidate job runs in a dry run too" "0" "$(job_block candidate | grep -c 'dry_run')"
 check "quickstart-candidate follows the candidate and runs in a dry run too" "1|0" \
   "$(job_block quickstart-candidate | grep -cE '^    needs: candidate$')|$(job_block quickstart-candidate | grep -c 'dry_run')"
@@ -698,7 +703,7 @@ check "only the sign-installer job of the release holds id-token: write, the rel
 check "the release status job reports and never fails the release" "1|1|1" \
   "$(job_block release-status | grep -cE '^    needs: \[publish, resume, dispatch\]$')|$(job_block release-status | grep -c 'Release status check failed')|$(job_block release-status | grep -c 'Unpublished breaking changes')"
 check "the exported candidate is kept one day and overwritten" "1|1" \
-  "$(job_block candidate | grep -c 'retention-days: 1$')|$(job_block candidate | grep -c 'overwrite: true')"
+  "$(grep -c 'retention-days: 1$' .github/workflows/export-candidate.yaml)|$(grep -c 'overwrite: true' .github/workflows/export-candidate.yaml)"
 # shellcheck disable=SC2016  # the patterns are literal workflow text
 check "quickstart.yaml: the candidate load and the published-image pull each follow the plan, and the only unconditional continue-on-error is the tally's download" "1|1|1" \
   "$(grep -c "if: needs.plan.outputs.candidate == 'true'" .github/workflows/quickstart.yaml)|$(grep -c "if: needs.plan.outputs.candidate != 'true'" .github/workflows/quickstart.yaml)|$(grep -c 'continue-on-error: true' .github/workflows/quickstart.yaml)"

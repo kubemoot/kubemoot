@@ -88,5 +88,13 @@ check "tally succeeds when copies fail" 0 "$(t REPEAT=3 >/dev/null; echo $?)"
 check "tally fails on invalid input" 1 "$(t REPEAT=11 >/dev/null 2>&1 && echo 0 || echo 1)"
 check "tally reports the invalid input" "1" "$(t REPEAT=11 | grep -c 'Invalid input: repeat must be')"
 
+# verdicts: the workflow output the rehearsal's gate reads.
+vdir="$work/verdicts-out"; mkdir -p "$vdir"
+printf '1\tPASS\trehearsal chart 1.0.0-rc.2\t\n' > "$vdir/a.tsv"
+check "verdicts: one copy" "PASS:rehearsal chart 1.0.0-rc.2" "$(verdicts "$vdir")"
+printf '2\tFAIL\trehearsal chart 1.0.0-rc.2\tboom\n' > "$vdir/b.tsv"
+check "verdicts: copies in order, joined" "PASS:rehearsal chart 1.0.0-rc.2|FAIL:rehearsal chart 1.0.0-rc.2" "$(verdicts "$vdir")"
+check "verdicts: a directory with none is empty" "" "$(verdicts "$work/none-here")"
+
 [ "$failures" -eq 0 ] || { echo "${failures} failed"; exit 1; }
 echo "all passed"

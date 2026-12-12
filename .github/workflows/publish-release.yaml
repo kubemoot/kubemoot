@@ -188,85 +188,26 @@ jobs:
 
   # Harbor is reachable only in-cluster, so the candidate is exported on a homelab runner
   # and tested on a hosted one. Publishing then takes the candidate tag fixed here, so a
-  # newer candidate that lands meanwhile is not published untested.
+  # newer candidate that lands meanwhile is not published untested. The export is the shared
+  # export-candidate.yaml (the setup, the Harbor login and the export are one copy for every
+  # caller); a green Staging run on the candidate commit is required here, in a dry run too.
   candidate:
     needs: check-inputs
     if: github.ref == 'refs/heads/main' && inputs.resume_run == ''
-    runs-on: homelab-runners
+    uses: ./.github/workflows/export-candidate.yaml
     permissions:
       contents: read
       statuses: read # the Staging verdict recorded on the candidate's commit
-    outputs:
-      rc_tag: ${{ steps.export.outputs.rc_tag }}
-      chart_version: ${{ steps.export.outputs.chart_version }}
-      sha: ${{ steps.commit.outputs.sha }}
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          filter: blob:none
-          persist-credentials: false
-
-      - name: Install crane
-        run: bash .github/scripts/install-crane.sh
-
-      - name: Install Helm
-        uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
-        with:
-          version: 'v3.14.0'
-
-      - name: Set up the release helpers
-        uses: kubemoot/release-actions/setup@75c040721eec9b30753420c7f036e678e41bbebd # v0.13.4
-
-      - name: Test the export scripts
-        run: |
-          bash .github/scripts/test-quickstart-images.sh
-          bash .github/scripts/test-export-quickstart-candidate.sh
-          bash .github/scripts/test-install-crane.sh
-
-      - name: Log in to Harbor
-        env:
-          REGISTRY: ${{ vars.REGISTRY }}
-          HARBOR_USERNAME: ${{ secrets.HARBOR_USERNAME }}
-          HARBOR_PASSWORD: ${{ secrets.HARBOR_PASSWORD }}
-        run: |
-          echo "${HARBOR_PASSWORD}" | crane auth login --insecure "${REGISTRY}" -u "${HARBOR_USERNAME}" --password-stdin
-          echo "${HARBOR_PASSWORD}" | helm registry login --insecure "${REGISTRY}" -u "${HARBOR_USERNAME}" --password-stdin
-
-      - name: Export the candidate
-        id: export
-        env:
-          RC_TAG: ${{ inputs.rc_tag }}
-          REGISTRY: ${{ vars.REGISTRY }}
-          OUT_DIR: quickstart-candidate
-        run: bash .github/scripts/export-quickstart-candidate.sh
-
-      - name: Resolve the candidate commit
-        id: commit
-        env:
-          CHART_VERSION: ${{ steps.export.outputs.chart_version }}
-        run: echo "sha=$(git rev-list -n 1 "operator-chart-v${CHART_VERSION}")" >> "$GITHUB_OUTPUT"
-
-      # Pull requests and pushes to main run only the short tests; the full suite (medium and long
-      # tests, envtest, fuzz, CodeQL, SonarQube, the crew smoke) runs in the Staging workflow. A
-      # public release comes only from a commit where a full Staging run passed. This also runs in
-      # a dry run, so the approval to publish comes with the verdict.
-      - name: Require a green Staging run on the candidate commit
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          CHART_VERSION: ${{ steps.export.outputs.chart_version }}
-        run: bash .github/scripts/require-staging.sh "$(git rev-list -n 1 "operator-chart-v${CHART_VERSION}")"
-
-      - name: Keep the candidate for the quickstart
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: quickstart-candidate
-          path: quickstart-candidate/
-          if-no-files-found: error
-          overwrite: true
-          retention-days: 1
+    with:
+      rc_tag: ${{ inputs.rc_tag }}
+      format: tarball
+      artifact: quickstart-candidate
+      registry: ${{ vars.REGISTRY }}
+      ref: ${{ github.sha }}
+      require_staging: true
+    secrets:
+      HARBOR_USERNAME: ${{ secrets.HARBOR_USERNAME }}
+      HARBOR_PASSWORD: ${{ secrets.HARBOR_PASSWORD }}
 
   quickstart-candidate:
     needs: candidate
@@ -278,60 +219,26 @@ jobs:
       candidate_tag: ${{ needs.candidate.outputs.rc_tag }}
       candidate_artifact: quickstart-candidate
 
-  # A dry run only. Exports the candidate the candidate job fixed as OCI layouts (which keep every
-  # digest the chart pins; the candidate quickstart loads tarballs into kind) for the rehearsal.
-  # Its setup is the candidate job's: the same runner, tools and Harbor login.
+  # A dry run only. Exports the candidate the candidate job fixed again, as OCI layouts of the
+  # whole index (every pinned digest survives; the candidate quickstart loads tarballs into kind),
+  # for the rehearsal. The same shared export, on the same candidate.
   rehearsal-export:
     needs: candidate
     if: ${{ inputs.dry_run }}
-    runs-on: homelab-runners
+    uses: ./.github/workflows/export-candidate.yaml
     permissions:
       contents: read
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          filter: blob:none
-          persist-credentials: false
-
-      - name: Install crane
-        run: bash .github/scripts/install-crane.sh
-
-      - name: Install Helm
-        uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
-        with:
-          version: 'v3.14.0'
-
-      - name: Set up the release helpers
-        uses: kubemoot/release-actions/setup@75c040721eec9b30753420c7f036e678e41bbebd # v0.13.4
-
-      - name: Log in to Harbor
-        env:
-          REGISTRY: ${{ vars.REGISTRY }}
-          HARBOR_USERNAME: ${{ secrets.HARBOR_USERNAME }}
-          HARBOR_PASSWORD: ${{ secrets.HARBOR_PASSWORD }}
-        run: |
-          echo "${HARBOR_PASSWORD}" | crane auth login --insecure "${REGISTRY}" -u "${HARBOR_USERNAME}" --password-stdin
-          echo "${HARBOR_PASSWORD}" | helm registry login --insecure "${REGISTRY}" -u "${HARBOR_USERNAME}" --password-stdin
-
-      - name: Export the candidate as OCI layouts
-        env:
-          CANDIDATE_RC: ${{ needs.candidate.outputs.rc_tag }}
-          REGISTRY: ${{ vars.REGISTRY }}
-          OUT_DIR: quickstart-rehearsal
-          IMAGE_FORMAT: oci
-        # The very candidate the candidate job fixed, not "latest" again.
-        run: RC_TAG="$CANDIDATE_RC" bash .github/scripts/export-quickstart-candidate.sh
-
-      - name: Keep the candidate for the rehearsal
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: quickstart-rehearsal
-          path: quickstart-rehearsal/
-          if-no-files-found: error
-          overwrite: true
-          retention-days: 1
+      statuses: read
+    with:
+      rc_tag: ${{ needs.candidate.outputs.rc_tag }}
+      format: oci
+      artifact: quickstart-rehearsal
+      registry: ${{ vars.REGISTRY }}
+      ref: ${{ github.sha }}
+      run_tests: false # the candidate job ran them
+    secrets:
+      HARBOR_USERNAME: ${{ secrets.HARBOR_USERNAME }}
+      HARBOR_PASSWORD: ${{ secrets.HARBOR_PASSWORD }}
 
   quickstart-rehearsal:
     # The post-publish quickstart job (the published chart path) run on the candidate: quickstart.yaml
@@ -348,36 +255,62 @@ jobs:
       registry: localhost:5001/kubemoot
       rehearsal_artifact: quickstart-rehearsal
 
+  # A reusable-workflow call reports success when its inner job was skipped, so the rehearsal's own
+  # verdict is read: it must be exactly one PASS for "rehearsal chart X.Y.Z-rc.N".
+  rehearsal-verdict:
+    needs: [candidate, quickstart-rehearsal]
+    if: ${{ always() && inputs.dry_run }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout the verdict script
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - name: The rehearsal ran and passed
+        env:
+          VERSION: ${{ needs.candidate.outputs.chart_version }}
+          VERDICTS: ${{ needs.quickstart-rehearsal.outputs.verdicts }}
+        run: bash .github/scripts/quickstart-released.sh check-verdict
+
   # Commit statuses on the candidate's commit, for the release preflight, set by the shared
   # record-status action of release-actions with the job's own token (statuses: write on these
   # jobs only). A real publish records neither. An empty sha (the candidate job failed before
-  # it resolved one) records nothing, and the preflight reads that as not passed.
+  # it resolved one) records nothing, and the preflight reads that as not passed. `required`
+  # names the jobs that must each have succeeded, so a skipped job is never a pass.
   rehearsal-status:
-    needs: [candidate, rehearsal-export, quickstart-rehearsal]
+    needs: [candidate, rehearsal-export, quickstart-rehearsal, rehearsal-verdict]
     if: ${{ always() && inputs.dry_run }}
     runs-on: ubuntu-latest
     permissions:
       statuses: write
     steps:
-      # Pinned to the commit of release-actions' agent/dry-run-status branch: repin to the merged release-actions tag.
+      # Pinned to the commit of release-actions' agent/dry-run-status branch: repin to the merged release-actions tag
+      # (the `required` input arrives with it; an older commit ignores it).
       - uses: kubemoot/release-actions/record-status@d03342b3401d6fa6cd33fea30f97fc5468cd123b # agent/dry-run-status, repin to the merged tag
         with:
           commits: ${{ needs.candidate.outputs.sha }}
           needs: ${{ toJSON(needs) }}
+          required: candidate rehearsal-export quickstart-rehearsal rehearsal-verdict
           context: release/rehearsal
 
+  # The jobs a passing dry run must run. dispatch is not required: a candidate-mode dry run skips it.
   dry-run-status:
-    needs: [candidate, quickstart-candidate, rehearsal-export, quickstart-rehearsal, publish, release, dispatch]
+    needs: [candidate, quickstart-candidate, rehearsal-export, quickstart-rehearsal, rehearsal-verdict, publish, release, dispatch]
     if: ${{ always() && inputs.dry_run }}
     runs-on: ubuntu-latest
     permissions:
       statuses: write
     steps:
-      # Pinned to the commit of release-actions' agent/dry-run-status branch: repin to the merged release-actions tag.
+      # Pinned as above: repin to the merged release-actions tag.
       - uses: kubemoot/release-actions/record-status@d03342b3401d6fa6cd33fea30f97fc5468cd123b # agent/dry-run-status, repin to the merged tag
         with:
           commits: ${{ needs.candidate.outputs.sha }}
           needs: ${{ toJSON(needs) }}
+          required: candidate quickstart-candidate rehearsal-export quickstart-rehearsal rehearsal-verdict publish release
 
   publish:
     # Harbor is reachable only in-cluster, so publishing runs on the homelab runners,
