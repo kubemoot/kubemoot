@@ -40,7 +40,7 @@ kmctl repository. Then
 `check-placement.sh` prove the scheduler placed every model call (no server, or a reason that says
 "static", fails). A second install must refuse the cluster, and `kmctl uninstall` must leave no CRD, Helm
 release or namespace. Publish Release runs the same job on the release candidate, then
-`test/quickstart/test-scaffolded-crew.sh`, which scaffolds the crew `kmctl create` writes (with the kmctl
+`test/quickstart/test-scaffolded-crew.sh`, which scaffolds the crew `kmctl crew init` writes (with the kmctl
 release candidate built by `kmctl-ref.sh`), installs it, asks which pods run in its namespace and checks
 the answer against `kubectl get pods`. On every change to these manifests, the chart or the CRDs, CI also
 installs the checkout's CRDs on a kind cluster and has the API server validate the manifests and the

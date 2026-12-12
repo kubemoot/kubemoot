@@ -182,7 +182,7 @@ candidate before it publishes anything: a candidate that fails the quickstart is
 
 On the candidate it then checks that the first crew a user makes works. It builds the kmctl
 release candidate (the newest `vX.Y.Z-rc.N` tag of kmctl, built from source, because a kmctl
-candidate publishes no binary), installs the crew `kmctl create` scaffolds on the same
+candidate publishes no binary), installs the crew `kmctl crew init` scaffolds on the same
 cluster, waits until the crew's phase is Ready and its CapacityAvailable condition is True,
 asks which pods run in its namespace, and checks that the answer comes from real tool output:
 it must name at least one pod `kubectl get pods` lists there by its full generated name, which

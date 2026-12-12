@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The first crew you make works: scaffold the crew `kmctl create` writes, install it on the
+# The first crew you make works: scaffold the crew `kmctl crew init` writes, install it on the
 # quickstart cluster, wait for it by state, ask it about its own namespace, and check the
 # answer against the cluster.
 #
