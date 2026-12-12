@@ -1,8 +1,8 @@
 # The hello crew: a coordinator and one specialist, no tools, no RAG. Enough to hold
 # a real consensus discussion and show every moving part. Started from
-# `kmctl create hello --members 1`, then trimmed for a CPU-only cluster. The scaffold
+# `kmctl crew init hello --archetype kubernetes-reader --members 1`, then trimmed for a CPU-only cluster. The scaffold
 # templates live in the kmctl repo (internal/scaffold/templates.go); when they change,
-# re-diff these manifests against a fresh `kmctl create` so the two do not drift apart.
+# re-diff these manifests against a fresh `kmctl crew init` so the two do not drift apart.
 #
 # The namespace is made by the hello Moot (crew/moot.yaml), and deleting this crew never
 # deletes it: only deleting the Moot does.

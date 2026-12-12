@@ -60,7 +60,7 @@ echo "== preflight: cluster reachable + Kubemoot installed =="
 kmctl status
 
 # ---- Part A: scaffold lifecycle ---------------------------------------------
-echo "== A1 scaffold a crew (kmctl create) =="
+echo "== A1 scaffold a crew (kmctl crew init) =="
 kmctl create "$SCAFFOLD_NAME" --members 2 --model-family qwen --no-input -o "$WORKDIR"
 
 echo "== A2 namespace + apply (kmctl apply, CRD-only) =="
