@@ -58,5 +58,11 @@ expect "a timeout on the chart job is caught" 1 "${work}/t"
 copy; sed -i 's/^name: Release Indexer$/name: Release Indexer Renamed/' "${work}/t/.github/workflows/release-indexer.yaml"
 expect "a listened-to workflow that no file carries is caught" 1 "${work}/t"
 
+copy; sed -i "s/steps.plan.outputs.held == 'true' \&\& github.event_name != 'push'/steps.plan.outputs.held == 'true'/" "${work}/t/.github/workflows/release-chart.yaml"
+expect "a held-chart report that also runs for a push is caught" 1 "${work}/t"
+
+copy; sed -i "/A held chart waits for its component/,/^$/d" "${work}/t/.github/workflows/release-chart.yaml"
+expect "a push-started hold with no notice is caught" 1 "${work}/t"
+
 [ "$fails" -eq 0 ] || { echo "test-check-resume-chart: ${fails} of ${n} failed"; exit 1; }
 echo "test-check-resume-chart: all ${n} passed"

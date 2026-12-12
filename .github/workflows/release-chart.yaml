@@ -33,6 +33,9 @@
 # A push to main that changes test/quickstart also runs it: Publish Release runs the install test of
 # the candidate's own commit, so a fixed test needs a new candidate, and the chart's manifest records
 # the test's tree (release-operator-chart.sh) so a changed test makes the latest candidate not current.
+# A push that also changes a component's path starts that component's release at the same time; a hold in
+# a push-started run therefore ends quietly (a notice, no report-held-chart.sh): the release runs the chart
+# through workflow_run when it finishes, and a report now could see no release yet and dispatch a second.
 #
 # Chart builds run one at a time (concurrency group operator-chart, cancel-in-progress: false:
 # a running chart run is never cancelled, and the runs that arrive meanwhile, from workflow_run
@@ -131,11 +134,15 @@ jobs:
       # A pinned image behind the code holds the chart: a wait while that component's release
       # runs, a failure (red check, email) naming the component and the recovery when none does.
       - name: Report a held chart
-        if: steps.plan.outputs.held == 'true'
+        if: steps.plan.outputs.held == 'true' && github.event_name != 'push'
         env:
           GH_TOKEN: ${{ github.token }}
           HELD_FILE: ${{ steps.plan.outputs.held_file }}
         run: bash .github/scripts/report-held-chart.sh "${HELD_FILE}"
+
+      - name: A held chart waits for its component's release
+        if: steps.plan.outputs.held == 'true' && github.event_name == 'push'
+        run: echo "::notice::The chart is held on a component image behind its code. This push also starts that component's release, which runs the chart through workflow_run when it finishes."
 
       - name: Mint a release token
         id: app-token

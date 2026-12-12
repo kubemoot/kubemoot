@@ -64,4 +64,11 @@ grep -q '^      cancel-in-progress: false$' "$chart" || fail "release-chart.yaml
 if grep -q 'timeout-minutes' "$chart"; then fail "release-chart.yaml sets a timeout: the chart job does not wait for anything"; fi
 if grep -q 'HELD_CHART_WAIT_SECONDS' "${root}/.github/scripts/report-held-chart.sh" 2>/dev/null; then fail "report-held-chart.sh waits: the chart is resumed by events, not by a job that polls"; fi
 
+# A push-started chart run (a change under test/quickstart) can race the component release the same push
+# starts, so its held plan must not run the report, which could dispatch a second release.
+grep -qxF "        if: steps.plan.outputs.held == 'true' && github.event_name != 'push'" "$chart" ||
+  fail "release-chart.yaml: the held-chart report does not exclude a push-started run"
+grep -qxF "        if: steps.plan.outputs.held == 'true' && github.event_name == 'push'" "$chart" ||
+  fail "release-chart.yaml: a held chart in a push-started run has no notice step"
+
 [ "$problems" -eq 0 ] && echo "check-resume-chart: ok" || exit 1

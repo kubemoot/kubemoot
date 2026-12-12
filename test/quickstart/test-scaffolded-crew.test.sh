@@ -25,6 +25,7 @@ kubectl() {
   esac
 }
 NS=crew-starter-guide CREW=starter-guide
+NSLIST="$work/ns.txt"
 IDX=crew-starter-guide-resumes-indexer-t5frjd-56j7x QRY=crew-starter-guide-query-6679ffc554-9j5zc
 
 PODS="starter-guide-coordinator-5d8f7c9b6-x2k4p starter-guide-workloads-7c6d9f8b5d-abcde starter-guide-discussion-0"
@@ -43,36 +44,40 @@ PHASE=Ready CAPACITY=;      check "Ready before the capacity condition exists is
 
 printf 'starter-guide-coordinator-5d8f7c9b6-x2k4p\nstarter-guide-workloads-7c6d9f8b5d-abcde\n' > "$work/p.txt"
 status() { if "$@" >/dev/null 2>&1; then echo pass; else echo fail; fi; }
-answer() { printf '%s\n' "$1" > "$work/a.txt"; }
+ANSWER="$work/a.txt"
+answer() { printf '%s\n' "$1" > "$ANSWER"; }
 
 answer "Two pods run: starter-guide-coordinator-5d8f7c9b6-x2k4p and starter-guide-workloads-7c6d9f8b5d-abcde."
-check "every real pod by full name passes" pass "$(status check_answer "$work/a.txt" "$work/p.txt")"
+check "every real pod by full name passes" pass "$(status check_answer "$ANSWER" "$work/p.txt")"
 answer "Running: STARTER-GUIDE-COORDINATOR-5D8F7C9B6-X2K4P (Running)."
-check "one real pod by full name, in any case, passes" pass "$(status check_answer "$work/a.txt" "$work/p.txt")"
+check "one real pod by full name, in any case, passes" pass "$(status check_answer "$ANSWER" "$work/p.txt")"
 answer "Running: starter-guide-coordinator-5d8f7c9b6-x2k4p and starter-guide-gateway-6c7d8e9f0-qwert."
-check "a real pod plus an invented pod fails" fail "$(status check_answer "$work/a.txt" "$work/p.txt")"
+check "a real pod plus an invented pod fails" fail "$(status check_answer "$ANSWER" "$work/p.txt")"
 answer "Running: starter-guide-gateway-6c7d8e9f0-qwert."
-check "only an invented pod fails" fail "$(status check_answer "$work/a.txt" "$work/p.txt")"
+check "only an invented pod fails" fail "$(status check_answer "$ANSWER" "$work/p.txt")"
 answer "Only starter-guide-workloads is running."
-check "a workload name without its generated suffix is not proof of a tool call" fail "$(status check_answer "$work/a.txt" "$work/p.txt")"
+check "a workload name without its generated suffix is not proof of a tool call" fail "$(status check_answer "$ANSWER" "$work/p.txt")"
 answer "I could not find any pods."
-check "an answer naming nothing fails" fail "$(status check_answer "$work/a.txt" "$work/p.txt")"
+check "an answer naming nothing fails" fail "$(status check_answer "$ANSWER" "$work/p.txt")"
 answer "The starter-guide crew has pods."
-check "the crew's name alone is not a pod" fail "$(status check_answer "$work/a.txt" "$work/p.txt")"
+check "the crew's name alone is not a pod" fail "$(status check_answer "$ANSWER" "$work/p.txt")"
 # The namespace is crew-<name>, and so is every pod name in it: names are compared whole.
-printf '%s\n%s\n' "$QRY" "$IDX" > "$work/ns.txt"
+printf '%s\n%s\n' "$QRY" "$IDX" > "$NSLIST"
 answer "The pods are ${QRY} and ${IDX}."
-check "pods named with the crew- namespace prefix pass" pass "$(status check_answer "$work/a.txt" "$work/ns.txt")"
+check "pods named with the crew- namespace prefix pass" pass "$(status check_answer "$ANSWER" "$NSLIST")"
 answer "One pod is ${QRY}."
-check "the query pod of the namespace, named whole, passes" pass "$(status check_answer "$work/a.txt" "$work/ns.txt")"
+check "the query pod of the namespace, named whole, passes" pass "$(status check_answer "$ANSWER" "$NSLIST")"
 answer "The Completed Job pod is ${IDX}."
-check "a Completed Job pod in the real list passes" pass "$(status check_answer "$work/a.txt" "$work/ns.txt")"
+check "a Completed Job pod in the real list passes" pass "$(status check_answer "$ANSWER" "$NSLIST")"
 answer "Everything runs in crew-starter-guide."
-check "the namespace name alone is not a pod" fail "$(status check_answer "$work/a.txt" "$work/ns.txt")"
+check "the namespace name alone is not a pod" fail "$(status check_answer "$ANSWER" "$NSLIST")"
 answer "Running: ${QRY} and crew-starter-guide-gateway-6c7d8e9f0-qwert."
-check "a prefixed but invented pod fails" fail "$(status check_answer "$work/a.txt" "$work/ns.txt")"
+check "a prefixed but invented pod fails" fail "$(status check_answer "$ANSWER" "$NSLIST")"
+# Strict on purpose: the check is that the crew names real pods by their full name, prefix included.
+answer "Running: starter-guide-query-6679ffc554-9j5zc."
+check "a real pod named without its crew- prefix is not named by its full name" fail "$(status check_answer "$ANSWER" "$NSLIST")"
 : > "$work/none.txt"; answer "starter-guide-coordinator-5d8f7c9b6-x2k4p"
-check "no ground truth fails, never passes vacuously" fail "$(status check_answer "$work/a.txt" "$work/none.txt")"
+check "no ground truth fails, never passes vacuously" fail "$(status check_answer "$ANSWER" "$work/none.txt")"
 
 # The work directory outlives main: exiting after main returns succeeds under set -u and
 # removes the directory.

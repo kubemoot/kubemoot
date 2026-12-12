@@ -14,6 +14,11 @@
 # another component is still missing it holds (this script) and dispatches nothing new; when
 # every pin is current it releases.
 #
+# A run started by a push (a change under test/quickstart) never runs this script: that push may also
+# start the held component's own release at the same moment, which this script could not yet see and
+# would answer with a second, forced release. The workflow ends such a hold with a notice, and the
+# component's release runs the chart through workflow_run when it finishes.
+#
 # This script handles the hold. For each held component:
 #  - a release of it is queued or running on main for this commit or a newer one: a wait, since
 #    that release dispatches the chart when it succeeds;

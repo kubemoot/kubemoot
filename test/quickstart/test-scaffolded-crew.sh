@@ -82,7 +82,7 @@ pods() {
 # contain "<crew>-" and end in a five-character generated segment. A name is compared whole, so a
 # namespace prefix (crew-<name>-...) is part of the name and never cut off.
 pod_tokens() {
-  tr '[:upper:]' '[:lower:]' | grep -oE '[a-z0-9][a-z0-9-]*[a-z0-9]' | grep -F -- "${CREW}-" | grep -E -- '-[a-z0-9]{5}$' | sort -u || true
+  tr '[:upper:]' '[:lower:]' | grep -oE '[a-z0-9][a-z0-9-]+' | grep -F -- "${CREW}-" | grep -E -- '-[a-z0-9]{5}$' | sort -u || true
 }
 
 # check_answer ANSWER_FILE PODS_FILE: succeed when the answer names at least one real pod by
