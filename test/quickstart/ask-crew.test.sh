@@ -42,4 +42,9 @@ expect_fail "empty answer refused" check_answer "" Paris
 expect_fail "gateway refusal refused" check_answer "The discussion could not be started: x" ""
 expect_ok "empty EXPECT asks nothing more" check_answer "anything" ""
 
+# The work directory outlives main: exiting after main returns succeeds under set -u and removes it.
+dir="$(bash -euo pipefail -c 'source "$1"; f() { make_workdir; }; f; echo "$work"' _ "$here/ask-crew.sh")" && rc=0 || rc=$?
+[ "$rc" -eq 0 ] || { echo "FAIL exiting after the work directory is made: rc=$rc"; failures=$((failures + 1)); }
+[ -n "$dir" ] && [ ! -e "$dir" ] || { echo "FAIL the work directory is made and removed at exit"; failures=$((failures + 1)); }
+
 if [ "$failures" -eq 0 ]; then echo "all passed"; else echo "$failures failed"; exit 1; fi
