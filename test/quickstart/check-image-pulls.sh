@@ -4,8 +4,12 @@
 # ImagePullBackOff while the install reports success, and shows only later as a hang (a crew
 # finalizer waiting on a store that never ran). Run it right after `kmctl install`.
 #
-# It reads state, not time: a container waiting on a pull failure is reported at once. A pod
-# still pulling (ContainerCreating) is not a failure.
+# It reads state, not time: a container waiting on a pull failure is reported at once. kmctl install
+# ends when the crew is Ready, which does not wait for every pod, so a private package may still be
+# ContainerCreating when it returns; the script waits until no container is creating or initializing
+# (a pull failure then shows as ErrImagePull or ImagePullBackOff). PULL_WAIT_SECONDS (default 300) is
+# a safety net only: when it passes with pods still creating, the script says so and passes, since
+# a pod that is slow for another reason is not a pull failure.
 #
 # Requires: kubectl (pointed at the cluster).
 # Exit: 0 no pull failure, 1 at least one, 2 kubectl is missing.
@@ -13,6 +17,21 @@
 set -euo pipefail
 
 PULL_FAILURES="ImagePullBackOff ErrImagePull InvalidImageName ErrImageNeverPull"
+STILL_STARTING="ContainerCreating PodInitializing"
+PULL_WAIT_SECONDS="${PULL_WAIT_SECONDS:-300}"
+
+# pause: the interval between two looks at the pods.
+pause() { sleep 3; }
+
+# still_starting: the lines on stdin whose reason says the container has not started yet.
+still_starting() {
+  local pod container reason image
+  while read -r pod container reason image; do
+    case " $STILL_STARTING " in
+      *" $reason "*) printf '%s %s %s %s\n' "$pod" "$container" "$reason" "$image" ;;
+    esac
+  done
+}
 
 # waiting_containers: one line per waiting container (init containers too), as
 # "NAMESPACE/POD CONTAINER REASON IMAGE".
@@ -31,15 +50,29 @@ pull_failures() {
   done
 }
 
+# report_failures FAILURES: the message of a pull failure.
+report_failures() {
+  echo "check-image-pulls: a pod cannot pull its image (not loaded into kind, or its package is not public):" >&2
+  printf '  %s\n' "$1" >&2
+}
+
 main() {
   command -v kubectl >/dev/null 2>&1 || { echo "check-image-pulls: missing tool: kubectl" >&2; exit 2; }
-  local failures
-  failures="$(waiting_containers | pull_failures)"
-  if [ -n "$failures" ]; then
-    echo "check-image-pulls: a pod cannot pull its image (the candidate's image is not loaded into kind, or its package is not public):" >&2
-    printf '  %s\n' "$failures" >&2
-    return 1
-  fi
+  local deadline waiting failures starting
+  deadline=$(( $(date +%s) + PULL_WAIT_SECONDS ))
+  while true; do
+    waiting="$(waiting_containers)"
+    failures="$(pull_failures <<<"$waiting")"
+    if [ -n "$failures" ]; then report_failures "$failures"; return 1; fi
+    starting="$(still_starting <<<"$waiting")"
+    [ -n "$starting" ] || break
+    if [ "$(date +%s)" -ge "$deadline" ]; then
+      echo "check-image-pulls: still starting after ${PULL_WAIT_SECONDS}s, none is failing to pull (not a pull failure):" >&2
+      printf '  %s\n' "$starting" >&2
+      return 0
+    fi
+    pause
+  done
   echo "check-image-pulls: no pod is stuck pulling an image"
 }
 

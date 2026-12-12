@@ -97,7 +97,7 @@
 #               dispatch only dispatches. With dry_run it validates and writes nothing.
 # A release whose post-publish quickstart fails is either fixed forward with the next candidate, or
 # proven on main: dispatch the resume with quickstart_run set to a Quickstart run of the same final
-# version (run on main after the failed run, concluded success, its kept verdicts PASS for that chart),
+# version (dispatched on main after the failed run with repeat 1, concluded success, its one kept verdict PASS for that chart),
 # which stands in for the failed quickstart. quickstart_run is ignored when the run's own quickstart
 # succeeded and refused without resume_run.
 # The release job also runs in a dry run: it prepares the release files from the candidate's
@@ -129,7 +129,7 @@ on:
         default: ''
         type: string
       quickstart_run:
-        description: 'With resume_run, when that run quickstart failed: the id of a Quickstart run on main, newer than it, that passed for the published chart version.'
+        description: 'With resume_run, when that run quickstart failed: the id of a dispatched Quickstart run (repeat 1) on main, newer than it, that passed for the published chart version.'
         required: false
         default: ''
         type: string

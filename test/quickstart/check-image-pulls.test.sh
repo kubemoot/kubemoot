@@ -14,11 +14,19 @@ check() {
 
 # kubectl stub: the waiting containers come from $WAITING, one per line.
 kubectl() { printf '%s' "$WAITING"; }
+pause() { WAITING="${AFTER-}"; }
+PULL_WAIT_SECONDS=0
 
 WAITING=""
 check "no waiting container passes" 0 "$(main >/dev/null 2>&1; echo $?)"
 WAITING=$'hello/crew-1 agent ContainerCreating img:1\n'
-check "a container still being created is not a failure" 0 "$(main >/dev/null 2>&1; echo $?)"
+check "a container still being created past the safety net is not a failure" 0 "$(main >/dev/null 2>&1; echo $?)"
+PULL_WAIT_SECONDS=60
+WAITING=$'hello/crew-1 agent ContainerCreating img:1\n' AFTER=""
+check "a container that finishes creating passes after the wait" 0 "$(main >/dev/null 2>&1; echo $?)"
+WAITING=$'hello/store-0 store ContainerCreating img:1\n' AFTER=$'hello/store-0 store ImagePullBackOff img:1\n'
+check "a pod that goes from creating to ImagePullBackOff fails" 1 "$(main >/dev/null 2>&1; echo $?)"
+PULL_WAIT_SECONDS=0 AFTER=""
 WAITING=$'hello/store-0 store ImagePullBackOff ghcr.io/kubemoot/moot-store:1\n'
 check "ImagePullBackOff fails" 1 "$(main >/dev/null 2>&1; echo $?)"
 check "the pod, container, reason and image are named" \
