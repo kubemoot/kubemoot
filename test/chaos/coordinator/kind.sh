@@ -89,7 +89,7 @@ kind create cluster --name "$CLUSTER_NAME" --kubeconfig "$KUBECONFIG" --wait 120
 
 step "install Kubemoot and the $CREW crew with kmctl install"
 # The chart of this checkout and the installer manifests next to it.
-install_args=(--plain --yes --context "$CONTEXT" --model-server cpu --no-ask
+install_args=(--plain --yes --context "$CONTEXT" --model-server cpu
   --chart "$ROOT/operator/chart/kubemoot-operator" --manifests "$ROOT/quickstart")
 if [ -n "${KUBEMOOT_IMAGE_TAG:-}" ]; then
   # Locally built images, already loaded into the cluster under the chart's default registry

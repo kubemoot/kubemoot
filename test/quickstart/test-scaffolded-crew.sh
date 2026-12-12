@@ -105,26 +105,19 @@ main() {
   make_workdir
 
   step "1/4 Scaffold the crew with $("$KMCTL" version 2>&1 | head -n 1)"
-  "$KMCTL" create "$CREW" --members "$MEMBERS" --no-input -n "$NS" -o "$work"
+  # The Kubernetes-reading starter, named for its Moot so the namespace is $NS. Init writes the
+  # crew's directory, its access/ directory and $CREW-moot.yaml beside it, and changes no cluster.
+  "$KMCTL" crew init "$CREW" --archetype=kubernetes-reader --members "$MEMBERS" --moot "$NS" --no-input --dir "$work"
 
   step "2/4 Install it in namespace $NS, which its Moot makes"
-  # The namespace's door requires a verified identity unless its Moot says otherwise, and the kind
-  # cluster's kubeconfig signs in with a client certificate, so kmctl has no bearer token to present.
-  # This is a local, single-user try-out, so the Moot accepts anonymous callers, as the quickstart's
-  # does. The Moot is cluster scoped, named for the namespace it makes (pattern *), and the kmctl this
-  # test runs must address the Moot's door.
-  sed "s/^  name: hello\$/  name: $NS/" "$(dirname "${BASH_SOURCE[0]}")/../../quickstart/crew/moot.yaml" | kubectl apply -f -
-  local deadline=$(( $(date +%s) + READY_TIMEOUT ))
-  until [ "$(kubectl get moot "$NS" -o jsonpath='{.status.namespace}' 2>/dev/null)" = "$NS" ]; do
-    if [ "$(date +%s)" -gt "$deadline" ]; then
-      echo "scaffolded-crew: the Moot did not take namespace $NS" >&2
-      kubectl get moot "$NS" -o yaml >&2 || true
-      exit 1
-    fi
-    sleep 2
-  done
-  kubectl apply -n "$NS" -f "$work/$CREW/access/rbac.yaml"
-  "$KMCTL" apply -f "$work/$CREW" -n "$NS"
+  # The steps are the ones init prints and the docs give: create the Moot only when it does not
+  # exist, wait for the namespace it makes, apply access/, then kmctl apply the crew. The Moot init
+  # wrote lets anonymous callers ask, which this local, single-user kind cluster needs (its kubeconfig
+  # signs in with a client certificate, so kmctl has no bearer token to present).
+  kubectl get moot "$NS" >/dev/null 2>&1 || kubectl create -f "$work/$CREW-moot.yaml"
+  kubectl wait --for=jsonpath="{.status.namespace}=$NS" "moot/$NS" --timeout="${READY_TIMEOUT}s"
+  kubectl apply -f "$work/$CREW/access"
+  "$KMCTL" apply -f "$work/$CREW"
 
   step "3/4 Wait for the crew, by state (phase Ready and CapacityAvailable True)"
   wait_for_crew
