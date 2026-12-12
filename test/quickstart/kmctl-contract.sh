@@ -48,7 +48,7 @@ need_line() {
 }
 
 check_flags() {
-  need_flags install --plain --yes --model-server --chart --manifests --version
+  need_flags install --plain --yes --model-server --chart --manifests --version --source --insecure-registry
   need_flags "crew init" --archetype --members --moot --no-input --dir
   need_flags apply --filename
   need_flags "conversation ask" --quiet --timeout

@@ -11,6 +11,7 @@
 #   quickstart-measure.sh plan                 validate the inputs, write the step outputs
 #   quickstart-measure.sh verdict              write one copy's verdict line (stdout)
 #   quickstart-measure.sh tally VERDICT_DIR    the run summary (markdown, stdout)
+#   quickstart-measure.sh verdicts VERDICT_DIR "RESULT:SUBJECT" per copy, joined by "|" (a workflow output)
 #
 # Environment (plan, tally): REPEAT (default 1), KMCTL_REF, CANDIDATE_RUN, CANDIDATE_TAG
 # (Publish Release's call), CHART_VERSION, GITHUB_OUTPUT (plan).
@@ -135,12 +136,20 @@ tally() {
   if [ -n "$failing" ]; then printf '\nFailing copies:\n\n%s' "$failing"; fi
 }
 
+# verdicts VERDICT_DIR: the verdict of every copy as RESULT:SUBJECT, joined by "|", in copy order.
+# Empty when no copy wrote a verdict, so a caller that needs a pass can tell a run that never ran.
+verdicts() {
+  local dir="$1"
+  cat "$dir"/*.tsv 2>/dev/null | sort -n | awk -F'\t' '{ printf "%s%s:%s", (NR > 1 ? "|" : ""), $2, $3 } END { if (NR > 0) print "" }' || true
+}
+
 main() {
   case "${1:-}" in
     plan) plan ;;
     verdict) verdict ;;
     tally) tally "${2:?usage: quickstart-measure.sh tally VERDICT_DIR}" ;;
-    *) echo "usage: quickstart-measure.sh plan|verdict|tally VERDICT_DIR" >&2; return 64 ;;
+    verdicts) verdicts "${2:?usage: quickstart-measure.sh verdicts VERDICT_DIR}" ;;
+    *) echo "usage: quickstart-measure.sh plan|verdict|tally VERDICT_DIR|verdicts VERDICT_DIR" >&2; return 64 ;;
   esac
 }
 

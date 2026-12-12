@@ -56,6 +56,18 @@
 #               registry (localhost:5001/kubemoot), rehearsal_artifact and chart_version (the
 #               candidate's X.Y.Z-rc.N). Its verdict names `rehearsal chart X.Y.Z-rc.N`, which
 #               resume-release.sh (it reads `chart X.Y.Z`) never takes for a published chart.
+#               The call's `verdicts` output carries it (RESULT:SUBJECT), because a reusable
+#               workflow call reports success when its inner job was skipped.
+#               Known differences from a real publish (the rehearsal cannot exercise them):
+#                 - the registry speaks plain HTTP: kmctl installs with `--source oci+http://`
+#                   and `--insecure-registry` (helm needs --plain-http even for localhost);
+#                 - the kind nodes pull from it through a containerd hosts.toml that redirects
+#                   localhost:5001 to the runner, which GHCR does not need;
+#                 - the registry is filled by `crane push` of OCI layouts, where Publish
+#                   Release copies each image by digest, so a pinned digest is checked after
+#                   each push (quickstart-rehearsal-registry.sh);
+#                 - GHCR's authentication, its anonymous pulls and the public visibility of
+#                   its packages are not exercised.
 #
 # A dispatch can also measure a scaffold. A crew's answer varies run to run, so one pass
 # says little; these inputs repeat the run and tally it (.github/scripts/quickstart-measure.sh):
@@ -104,6 +116,10 @@ on:
         required: false
         default: ''
         type: string
+    outputs:
+      verdicts:
+        description: 'The verdict of every copy as RESULT:SUBJECT, joined by "|". A rehearsal that ran and passed is exactly PASS:rehearsal chart X.Y.Z-rc.N.'
+        value: ${{ jobs.tally.outputs.verdicts }}
   pull_request:
     paths:
       - 'quickstart/**'
@@ -111,6 +127,10 @@ on:
       - 'operator/chart/**'
       - 'operator/api/**'
       - '.github/workflows/quickstart.yaml'
+      - '.github/scripts/quickstart-released.sh'
+      - '.github/scripts/quickstart-rehearsal-registry.sh'
+      - '.github/scripts/test-quickstart-released.sh'
+      - '.github/scripts/test-quickstart-rehearsal-registry.sh'
   push:
     branches: [main]
     paths:
@@ -119,6 +139,10 @@ on:
       - 'operator/chart/**'
       - 'operator/api/**'
       - '.github/workflows/quickstart.yaml'
+      - '.github/scripts/quickstart-released.sh'
+      - '.github/scripts/quickstart-rehearsal-registry.sh'
+      - '.github/scripts/test-quickstart-released.sh'
+      - '.github/scripts/test-quickstart-rehearsal-registry.sh'
   schedule:
     - cron: '17 6 * * 1'
   workflow_dispatch:
@@ -178,7 +202,9 @@ jobs:
             test/quickstart/check-placement.sh test/quickstart/check-placement.test.sh \
             test/quickstart/kmctl-ref.sh test/quickstart/kmctl-ref.test.sh test/quickstart/kmctl-contract.sh test/quickstart/kmctl-contract.test.sh \
             test/quickstart/check-image-pulls.sh test/quickstart/check-image-pulls.test.sh \
-            test/quickstart/test-scaffolded-crew.sh test/quickstart/test-scaffolded-crew.test.sh
+            test/quickstart/test-scaffolded-crew.sh test/quickstart/test-scaffolded-crew.test.sh \
+            .github/scripts/quickstart-released.sh .github/scripts/test-quickstart-released.sh \
+            .github/scripts/quickstart-rehearsal-registry.sh .github/scripts/test-quickstart-rehearsal-registry.sh
           bash quickstart/fetch-chart.test.sh
           bash quickstart/quickstart-guard.test.sh
           bash test/quickstart/ask-crew.test.sh
@@ -187,6 +213,8 @@ jobs:
           bash test/quickstart/kmctl-contract.test.sh
           bash test/quickstart/check-image-pulls.test.sh
           bash test/quickstart/test-scaffolded-crew.test.sh
+          bash .github/scripts/test-quickstart-released.sh
+          bash .github/scripts/test-quickstart-rehearsal-registry.sh
 
       - name: The kmctl the release tests with still takes the flags these scripts pass
         # Publish Release runs the install and the scaffolded crew with the newest kmctl
@@ -607,6 +635,8 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read
+    outputs:
+      verdicts: ${{ steps.verdicts.outputs.verdicts }}
     steps:
       - name: Checkout the shared scripts
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -640,3 +670,8 @@ jobs:
           bash .github/scripts/quickstart-measure.sh tally verdicts > tally.md || status=$?
           cat tally.md >> "$GITHUB_STEP_SUMMARY"
           exit "$status"
+
+      - name: Name the verdicts
+        id: verdicts
+        if: ${{ !cancelled() }}
+        run: echo "verdicts=$(bash .github/scripts/quickstart-measure.sh verdicts verdicts)" >> "$GITHUB_OUTPUT"
