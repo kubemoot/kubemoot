@@ -57,6 +57,11 @@ check "the CLI fails on no images" "1" "$(bash "${here}/quickstart-images.sh" <<
 
 check "the Moot store is a loaded component" "ghcr.io/kubemoot/moot-store:1.0.0" \
   "$(quickstart_images <<<"image: ghcr.io/kubemoot/moot-store:1.0.0")"
+check "the query service and indexer of the resume RAGSource are loaded" \
+  "ghcr.io/kubemoot/indexer:1 ghcr.io/kubemoot/query-service-go:1" \
+  "$(quickstart_images <<<"image: ghcr.io/kubemoot/query-service-go:1
+image: ghcr.io/kubemoot/indexer:1
+image: ghcr.io/kubemoot/query-service:1" | paste -sd' ')"
 check "the CLI prints the Moot store with the rest" "6" \
   "$(bash "${here}/quickstart-images.sh" <<<"${manifests}
 value: \"ghcr.io/kubemoot/moot-store:0.94.1-rc.3\"" | wc -l | tr -d ' ')"
@@ -69,12 +74,21 @@ if command -v helm >/dev/null 2>&1; then
   helm dependency build "$chart" >/dev/null 2>&1 || true
   pinned="$({ helm template q "$chart"; helm template q "$chart" --values "${here}/../../quickstart/operator-values.yaml"; } \
     | grep -oE '/kubemoot/[a-z0-9-]+[:@]' | sed 's#^/kubemoot/##; s#[:@]$##' | sort -u)"
-  placed=" ${QUICKSTART_COMPONENTS//|/ } ${QUICKSTART_NOT_LOADED} "
+  placed=" ${QUICKSTART_COMPONENTS//|/ } ${QUICKSTART_SEPARATE} ${QUICKSTART_NOT_LOADED} "
   unplaced=""
   for name in $pinned; do
     case "$placed" in *" ${name} "*) ;; *) unplaced="${unplaced} ${name}" ;; esac
   done
-  check "the chart pins no Kubemoot image that is in neither list" "" "${unplaced# }"
+  # No container the quickstart's chart renders runs an image that is not loaded.
+  runs="$(helm template q "$chart" --values "${here}/../../quickstart/operator-values.yaml" \
+    | grep -E '^\s+(- )?image:' | grep -oE '/kubemoot/[a-z0-9-]+[:@]' | sed 's#^/kubemoot/##; s#[:@]$##' | sort -u)"
+  notloaded=""
+  for name in $runs; do
+    case " ${QUICKSTART_NOT_LOADED} " in *" ${name} "*) notloaded="${notloaded} ${name}" ;; esac
+  done
+  check "the quickstart's rendered containers run no image left out of kind" "" "${notloaded# }"
+  check "the quickstart's rendered containers were found" "yes" "$([ -n "$runs" ] && echo yes || echo no)"
+  check "the chart pins no Kubemoot image that is in no list" "" "${unplaced# }"
   check "the chart's pinned images were found" "yes" "$([ -n "$pinned" ] && echo yes || echo no)"
 else
   echo "skip the chart image check: helm is not installed"
