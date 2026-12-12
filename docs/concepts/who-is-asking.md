@@ -71,7 +71,7 @@ The API server must trust the same issuer: it needs the `--oidc-issuer-url`, `--
 
 A crew can verify the person itself, with any OpenID Connect provider an install already has or brings. Kubemoot ships no identity provider and holds no password: the provider signs the person in, the client sends the person's ID token as `Authorization: Bearer`, and the crew's door checks it. This is the seam; the provider behind it can be Dex, Keycloak, a hosted service or the one a company already runs.
 
-`spec.door.access.oidc` names the issuer ([Crew reference](../../reference/crew/#a-persons-sign-in-at-an-openid-connect-provider)): its URL, the audience (the client id the token must be issued for), the claim that names the person and, optionally, the claim that lists groups and a CA bundle for an issuer with a private certificate authority.
+`spec.door.access.oidc` names the issuer ([Moot reference](../../reference/moot/#the-door)): its URL, the audience (the client id the token must be issued for), the claim that names the person and, optionally, the claim that lists groups and a CA bundle for an issuer with a private certificate authority.
 
 **What the door checks.** The door reads the issuer's discovery document and its signing keys over HTTPS (trusting the CA bundle you give it as well as the system's roots), then accepts a token only when all of these hold:
 
@@ -181,13 +181,13 @@ door's key, not the person's token.
   crew, is signed by a key the Crew does not list, names a user or group that starts with `system:`, or lives longer
   than 60 seconds. Within its minute an assertion can be shown again: it is one person's, for one crew.
 - **The crew lists the door.** `spec.door.access.trustedHops` names the door and holds its public keys, as PEM
-  ([Crew reference](../../reference/crew/#a-door-that-signs-people-in)). The operator gives the gateway the list and
+  ([Crew reference](#a-door-that-signs-people-in)). The operator gives the gateway the list and
   this crew's audience. Listing two keys lets a key rotate. A crew that lists no door refuses an assertion like any
   token it does not know.
 - **The door checks too.** The liaison refuses to sign for a person a gateway would refuse (a name that starts with `system:`, more than 64 groups, a name over 256 characters) and answers the question with an error, rather than sending it with no credential.
 - **The crew decides who may ask.** The door proves who is asking; it does not say who may. `spec.door.access.askers`
   holds the crew's own rule, one of five kinds, so different crews can decide differently
-  ([Crew reference](../../reference/crew/#a-door-that-signs-people-in)). Only the `kubernetesRBAC` kind treats the person as
+  ([Crew reference](#a-door-that-signs-people-in)). Only the `kubernetesRBAC` kind treats the person as
   a Kubernetes user: the gateway asks the API server, with a SubjectAccessReview on the asserted user and groups, whether
   they may `get` the Crew, and their principal is the Kubernetes one a token for the same user name would have. The other
   kinds never call the Kubernetes API for the person. They are named on the bus by an id keyed with the install's hash key
@@ -216,7 +216,7 @@ Everything a verifier does is bounded:
 - **The token stays out of sight.** The verifier does not log it, trace it, put it in an error, or send it on the bus. The verified identity holds it in memory with a redacting type, so printing or marshalling the identity shows `[redacted]`. A tool that must call the service as the person receives it from the door that verified it, for the length of the turn only: the discussion gateway keeps it in memory and lends it to the crew's MCP gateway ([how](../conversations-turns-and-threads/#keeping-a-persons-own-token-for-the-turn)).
 - **A claim that is not there refuses.** The subject comes from a payload claim you name (for example `upstream_claims.sub`). If the claim is missing, not a string, empty or longer than 256 bytes, the token is refused.
 
-The configuration is two environment variables on a crew's discussion gateway and on the liaison. Both are off until set; a door with neither behaves exactly as before. The operator writes them for a crew from `spec.door.access.serviceTokens` and `hashKeySecretRef` ([Crew reference](../../reference/crew/#a-persons-own-token-from-a-service)); the operator chart writes them for the liaison from `liaison.auth.serviceTokens` and `liaison.auth.hashKeySecret` ([Crew liaison](../../integrations/crew-liaison/#knowing-who-is-asking)).
+The configuration is two environment variables on a crew's discussion gateway and on the liaison. Both are off until set; a door with neither behaves exactly as before. The operator writes them for a crew from `spec.door.access.serviceTokens` and `hashKeySecretRef` ([Crew liaison](../../integrations/crew-liaison/#a-persons-own-token-from-a-service)); the operator chart writes them for the liaison from `liaison.auth.serviceTokens` and `liaison.auth.hashKeySecret` ([Crew liaison](../../integrations/crew-liaison/#knowing-who-is-asking)).
 
 | Variable | Value |
 |----------|-------|

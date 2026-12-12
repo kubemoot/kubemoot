@@ -81,7 +81,7 @@ rule keeps them out of responses.
 `REMEMBER_PERSON: <topic> | <key> | <value>` writes a fact about the person asking, which only that
 person's turns recall. The runtime attaches the person from the turn's verified identity, so a model
 chooses the scope of a fact and never whose memory it lands in. The crew keeps person facts only when
-the installer opts in (`spec.memory.personScope`, see the [Crew reference](../crew/#two-scopes-the-crews-facts-and-a-persons));
+the installer opts in (`spec.memory.personScope`, see the [Crew reference](../crew/#three-scopes-the-moots-the-crews-and-a-persons));
 otherwise the line is dropped.
 
 ## Fitness ADL

@@ -213,7 +213,7 @@ when a crew retires and its facts are promoted, and by an administrator through 
 working memory, written by its agents (and edited by an administrator through the same API). A **fitness trial** has a scope of its own: its turns read and write that scope in place of the crew's, so a trial starts with empty memory and the crew's facts are never touched (see [Independent trials](../../reference/crewfitnesssuite/#independent-trials)). A **person's** facts (person scope) are kept only when
 the installer opts in, are shown only to that person and are written only for a verified
 person whose door-signed assertion the store accepts; see
-[Two scopes](../../reference/crew/#two-scopes-the-crews-facts-and-a-persons). Memory belongs
+[Two scopes](../../reference/crew/#three-scopes-the-moots-the-crews-and-a-persons). Memory belongs
 to the crew or the Moot, not to a single agent. A crew turns it on or off with `spec.memory`
 (the Agent spec has no memory field); how long a fact lives and how many a scope holds are the
 store's settings.

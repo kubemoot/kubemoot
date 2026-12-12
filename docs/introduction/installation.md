@@ -64,7 +64,7 @@ its own page:
 
 Kubemoot does not require an accelerator to run. The [Quickstart](../install/) runs on a
 node with 2 CPUs and 10 GB free and no accelerator, on Ollama, and its
-[CPU trial profile](../install/#the-cpu-trial-profile) table lists what differs from an
+[CPU trial profile](../install-reference/#the-cpu-trial-profile) table lists what differs from an
 accelerator deployment: smaller models, a smaller crew, and slower answers. The rest of
 this page installs the accelerator-backed profile, on vLLM.
 

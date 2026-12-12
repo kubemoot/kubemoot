@@ -53,7 +53,7 @@ The operator owns the namespace by those two labels, not by an owner reference: 
 
 A Moot runs one discussion gateway, the door, in its namespace. It serves every crew there: a client asks `POST /api/v1/discussions/<crew>` and names the crew, and `GET /api/v1/crews` lists the crews the caller may ask, each with its description and readiness. The door is the Deployment, Service and ServiceAccount named `moot-door`, and `status.doorAddress` is its in-cluster address. A conversation belongs to the Moot and its owner, not to a crew: one person's conversation may continue with another crew, is hers through both, and is never visible to anyone else. `GET /api/v1/conversations` lists a caller's conversations with every crew of the namespace, each with the crews that answered it.
 
-Who may ask is the Moot's rule alone. A crew can only narrow it with `spec.discussion.restrictTo` (see the [Crew reference](../crew/#narrowing-who-may-ask-a-crew)): the door admits a person when the Moot's rule admits them and the crew's rule does too.
+Who may ask is the Moot's rule alone. A crew can only narrow it with `spec.discussion.restrictTo` (see the [Who is asking](../../concepts/who-is-asking/#what-a-caller-may-do)): the door admits a person when the Moot's rule admits them and the crew's rule does too.
 
 A crew runs no gateway of its own. Its `Moot` condition is `True` with the reason `InMoot`; when the operator made the Moot, the message says so. A crew with `spec.discussion.enabled: false` reports `DiscussionDisabled` and is not served.
 

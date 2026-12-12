@@ -197,7 +197,7 @@ token another issued. `/mcp` also still accepts the shared token
 door's identity is on (the chart refuses `liaison.auth.serviceTokens` beside it), and it is never open: with the door on and no other credential configured, a request with no
 token is refused.
 
-A refresh does not ask the issuer again, so a person removed from a group at the issuer keeps the groups they signed in with until the sign-in ends (at most 24 hours by default). `liaison.auth.allowAnonymous` applies only beside the shared token or Kubernetes tokens: with the door alone, a request with no token is always refused. Any account at the issuer can sign in to the door; which crews it may then ask is decided by each crew's `askers` rule ([Crew reference](../../reference/crew/#a-door-that-signs-people-in)), so restrict who can sign in at the issuer when it is a public one and give a crew the rule that fits it.
+A refresh does not ask the issuer again, so a person removed from a group at the issuer keeps the groups they signed in with until the sign-in ends (at most 24 hours by default). `liaison.auth.allowAnonymous` applies only beside the shared token or Kubernetes tokens: with the door alone, a request with no token is always refused. Any account at the issuer can sign in to the door; which crews it may then ask is decided by each crew's `askers` rule ([Crew reference](../../concepts/who-is-asking/#a-door-that-signs-people-in)), so restrict who can sign in at the issuer when it is a public one and give a crew the rule that fits it.
 
 **The consent page and the sign-in cookie.** The sign-in cookie is sealed, `HttpOnly`, `Secure` (the public address is
 `https`), `SameSite=Lax`, scoped to `/oauth`, and ends after 10 minutes idle or 8 hours. Every form post must carry a
