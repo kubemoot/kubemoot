@@ -20,7 +20,7 @@
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@sveltejs/adapter-node": "^6.0.7",
-    "@sveltejs/kit": "^3.5.1",
+    "@sveltejs/kit": "^3.5.2",
     "@sveltejs/vite-plugin-svelte": "^7.3.3",
     "@testing-library/svelte": "^5.3.1",
     "@types/cytoscape": "^3.31.0",
@@ -45,7 +45,7 @@
   },
   "dependencies": {
     "@kubernetes/client-node": "^2.0.2",
-    "cytoscape": "^3.35.0",
+    "cytoscape": "^3.35.1",
     "cytoscape-dagre": "^4.1.0",
     "marked": "^18.4.1",
     "nats": "^2.29.3"
