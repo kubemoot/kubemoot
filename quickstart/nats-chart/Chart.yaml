@@ -10,6 +10,7 @@ name: kubemoot-quickstart-nats
 description: Pins the upstream NATS chart that kmctl install deploys
 type: application
 version: 0.0.0
+appVersion: "0.0.0"
 dependencies:
   - name: nats
     version: 2.15.3
