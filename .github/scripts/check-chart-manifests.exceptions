@@ -1,0 +1,5 @@
+# Accepted findings of check-chart-manifests.sh: kind/name|rule|reason. A fixed finding must
+# lose its line here (a line that matches nothing fails the check). Names are as rendered with
+# the release name "check".
+ClusterRole/kubemoot-dashboard-reader|S6867|pending decision: list kinds by name with a test against the shipped CRDs
+ClusterRole/check-kubemoot-dashboard-workshop-reader|S6867|pending decision: list kinds by name with a test against the shipped CRDs
