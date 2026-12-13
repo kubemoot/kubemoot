@@ -320,6 +320,18 @@ jobs:
         # kind, kmctl install and kmctl uninstall never touch the runner's default kubeconfig.
         run: echo "KUBECONFIG=$RUNNER_TEMP/kubeconfig" >> "$GITHUB_ENV"
 
+      - name: Resolve the docs commit
+        # Docs main at the start of the job, as a commit, so the run checks one fixed text and the summary
+        # can name it. The docs release ships in the same sitting as this candidate.
+        id: docs
+        if: ${{ needs.plan.outputs.candidate == 'true' && needs.plan.outputs.measure != 'true' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          sha="$(git ls-remote https://github.com/kubemoot/kubemoot-docs.git refs/heads/main | cut -f1)"
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::could not resolve kubemoot-docs main"; exit 1; }
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
       - name: Download the exported candidate
         # Outside the workspace: the checkout below cleans it.
         if: inputs.candidate_tag != ''
@@ -522,14 +534,13 @@ jobs:
           grep -q 'Kubemoot is already installed in context kind-kubemoot' <<<"$out"
 
       - name: Check out the documentation commands
-        # The install page and the After You Install page of the docs, as they are on main: the
-        # docs release ships in the same sitting as this candidate. Only those pages, the
-        # extractor and its placeholder map are fetched.
+        # The install page and the After You Install page of the docs at the commit resolved at the start of the
+        # job (docs main then). Only those pages, the extractor and its placeholder map are fetched.
         if: ${{ steps.quickstart.outcome == 'success' && needs.plan.outputs.candidate == 'true' && needs.plan.outputs.measure != 'true' }}
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: kubemoot/kubemoot-docs
-          ref: main
+          ref: ${{ steps.docs.outputs.sha }}
           path: _docs
           clean: false # the release and the shared scripts are checked out beside it
           sparse-checkout: |
@@ -548,6 +559,7 @@ jobs:
         if: ${{ steps.quickstart.outcome == 'success' && needs.plan.outputs.candidate == 'true' && needs.plan.outputs.measure != 'true' }}
         shell: bash
         env:
+          DOCS_SHA: ${{ steps.docs.outputs.sha }}
           # The documented `kmctl install --rerun` carries no --manifests; the candidate's manifests
           # are the ones the install step used (the release checkout's quickstart directory).
           KMCTL_MANIFESTS: ${{ github.workspace }}/quickstart
