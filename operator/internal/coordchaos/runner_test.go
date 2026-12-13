@@ -38,6 +38,8 @@ type sim struct {
 	resumeIn  time.Duration
 	duplicate bool
 	resumed   chan struct{}
+	observed  chan struct{}
+	once      sync.Once
 }
 
 func newSim(store *Store, id string, base uint64, hold map[string]time.Duration) *sim {
@@ -50,7 +52,7 @@ func newSim(store *Store, id string, base uint64, hold map[string]time.Duration)
 		items = append(items, item{msg: &b.msgs[i]})
 	}
 	sortItems(items)
-	return &sim{store: store, items: items, hold: hold, base: base, resumed: make(chan struct{}, 1)}
+	return &sim{store: store, items: items, hold: hold, base: base, resumed: make(chan struct{}, 1), observed: make(chan struct{})}
 }
 
 func sortItems(items []item) {
@@ -129,7 +131,19 @@ func (s *sim) sleepUnlessHalted(d time.Duration) {
 	}
 }
 
+// release lets a halted sim be taken over: the runner has read where the fault landed.
+func (s *sim) release() { s.once.Do(func() { close(s.observed) }) }
+
+// takeOver is the replica that takes the thread over. It acts only after the runner has
+// read the log at the fault (release), as a real replica acts after the lease has
+// expired, so the log still shows the point when the runner judges the landing, however
+// slow the machine is. holdUntilFaultNet is the safety net of that wait, never hit by a run
+// that reads the log after its fault.
 func (s *sim) takeOver(id string) {
+	select {
+	case <-s.observed:
+	case <-time.After(holdUntilFaultNet):
+	}
 	time.Sleep(s.resumeIn)
 	s.store.AddEvent(Event{Seq: s.base + 500, EventID: id + "/resumed", Type: EvCoordinatorResumed, ThreadID: id, Seen: time.Now()})
 	if s.duplicate {
@@ -176,6 +190,7 @@ type harness struct {
 	noCounters bool
 	podsStick  bool
 	resumeIn   time.Duration
+	landing    int
 }
 
 func newHarness(t *testing.T, replicas int) *harness {
@@ -193,8 +208,40 @@ func (h *harness) setPods(n int) {
 	}
 }
 
-func (h *harness) Store() *Store                 { return h.store }
-func (h *harness) CatchUp(context.Context) error { return nil }
+// advanceLanding counts the runner's calls after a fault: the CatchUp that follows the
+// fault, the next call (it reads the log to judge the landing), and the call after that,
+// which frees the replica that takes the halted thread over. The caller holds h.mu.
+func (h *harness) advanceLanding() {
+	switch h.landing {
+	case 1:
+		h.landing = 2
+	case 2:
+		h.landing = 3
+		for _, s := range h.sims {
+			s.release()
+		}
+	}
+}
+
+func (h *harness) Store() *Store {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.advanceLanding()
+	return h.store
+}
+
+func (h *harness) CatchUp(context.Context) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.landing == 0 {
+		for _, s := range h.sims {
+			if s.isHalted() {
+				h.landing = 1
+			}
+		}
+	}
+	return nil
+}
 func (h *harness) SetReplicas(_ context.Context, n int) error {
 	h.mu.Lock()
 	cur := len(h.pods)
@@ -214,6 +261,7 @@ func (h *harness) LeaseHolder(context.Context, string) (string, error) {
 func (h *harness) CoordinatorPods(context.Context) ([]Pod, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	h.advanceLanding()
 	return append([]Pod(nil), h.pods...), nil
 }
 
@@ -267,6 +315,7 @@ func (h *harness) Counters(context.Context, Pod) (Counters, error) {
 func (h *harness) Ask(_ context.Context, _ string) (Asked, error) {
 	h.mu.Lock()
 	h.trials++
+	h.landing = 0
 	n := h.trials
 	h.mu.Unlock()
 	id := fmt.Sprintf("t%d", n)
@@ -293,6 +342,17 @@ func (h *harness) runner() *Runner {
 }
 
 var holdSynthesis = map[string]time.Duration{EvSynthesisStarted: 300 * time.Millisecond}
+
+// holdUntilFaultNet is the safety net of a hold that ends when the fault lands. The
+// sim leaves the hold the moment it is halted (sleepUnlessHalted), so a run that
+// injects its fault never waits this long, however slow the machine is.
+const holdUntilFaultNet = 30 * time.Second
+
+// holdUntilFault holds the sim at an event until the harness halts it, the state the
+// runner aims at, instead of for a fixed time the runner may miss under CPU load.
+func holdUntilFault(event string) map[string]time.Duration {
+	return map[string]time.Duration{event: holdUntilFaultNet}
+}
 
 func kill(p Point) Case {
 	c := newCase(ActionKill, p, 1, ModeProtected, protectedFlags(false))
@@ -353,7 +413,7 @@ func TestBaselineInjectsNothingAndPasses(t *testing.T) {
 
 func TestZombieIsFrozenUntilAnotherReplicaTakesOverThenContinued(t *testing.T) {
 	h := newHarness(t, 2)
-	h.hold = map[string]time.Duration{EvEvaluationStarted: 300 * time.Millisecond}
+	h.hold = holdUntilFault(EvEvaluationStarted)
 	c := newCase(ActionStop, PointEvaluationStarted, 2, ModeProtected, protectedFlags(true))
 	res := h.runner().Run(context.Background(), []Case{c})[0]
 	if res.Outcome != OutcomePass {
