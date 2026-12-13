@@ -206,6 +206,7 @@ jobs:
             test/quickstart/kmctl-ref.sh test/quickstart/kmctl-ref.test.sh test/quickstart/kmctl-contract.sh test/quickstart/kmctl-contract.test.sh \
             test/quickstart/check-image-pulls.sh test/quickstart/check-image-pulls.test.sh \
             test/quickstart/test-scaffolded-crew.sh test/quickstart/test-scaffolded-crew.test.sh \
+            test/quickstart/run-doc-commands.sh test/quickstart/run-doc-commands.test.sh \
             .github/scripts/quickstart-released.sh .github/scripts/test-quickstart-released.sh \
             .github/scripts/quickstart-rehearsal-registry.sh .github/scripts/test-quickstart-rehearsal-registry.sh
           bash quickstart/fetch-chart.test.sh
@@ -218,6 +219,7 @@ jobs:
           bash test/quickstart/kmctl-contract.test.sh
           bash test/quickstart/check-image-pulls.test.sh
           bash test/quickstart/test-scaffolded-crew.test.sh
+          bash test/quickstart/run-doc-commands.test.sh
           bash .github/scripts/test-quickstart-released.sh
           bash .github/scripts/test-quickstart-rehearsal-registry.sh
 
@@ -519,6 +521,34 @@ jobs:
           [ "$status" -ne 0 ]
           grep -q 'Kubemoot is already installed in context kind-kubemoot' <<<"$out"
 
+      - name: Check out the documentation commands
+        # The install page and the After You Install page of the docs, as they are on main: the
+        # docs release ships in the same sitting as this candidate. Only those pages, the
+        # extractor and its placeholder map are fetched.
+        if: ${{ steps.quickstart.outcome == 'success' && needs.plan.outputs.candidate == 'true' && needs.plan.outputs.measure != 'true' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: kubemoot/kubemoot-docs
+          ref: main
+          path: _docs
+          clean: false # the release and the shared scripts are checked out beside it
+          sparse-checkout: |
+            content/en/docs/introduction
+            scripts/extract-commands.sh
+            scripts/doc-command-values.tsv
+          persist-credentials: false
+
+      - name: The documented commands run
+        # Every kmctl and kubectl command on the install and next-steps pages runs against the
+        # cluster just installed, in order; a command that no longer works fails the candidate
+        # here, before a release ships the page. A block the docs mark <!-- not-run: REASON -->
+        # is listed in the job summary with its reason. A failure is a docs or a product bug:
+        # the command in the docs is not changed to pass. The script is this run's commit's, so
+        # a candidate built before it existed is still checked.
+        if: ${{ steps.quickstart.outcome == 'success' && needs.plan.outputs.candidate == 'true' && needs.plan.outputs.measure != 'true' }}
+        shell: bash
+        run: bash .ci/test/quickstart/run-doc-commands.sh _docs 2>&1 | tee doc-commands.log
+
       - name: Scaffolded crew answers
         # The crew `kmctl crew init` scaffolds, installed on the install's cluster; it waits
         # for phase Ready and CapacityAvailable True, asks one question about its own
@@ -628,6 +658,7 @@ jobs:
             diag/
             quickstart.log
             scaffold.log
+            doc-commands.log
           if-no-files-found: ignore
 
   tally:
