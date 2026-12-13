@@ -22,7 +22,10 @@ if [ "${chart_minor%%.*}" -lt 2 ] || { [ "${chart_minor%%.*}" -eq 2 ] && [ "${ch
   exit 1
 fi
 
-mapfile -t mods < <(find "$root" -name go.mod -not -path '*/node_modules/*' | sort)
+# Fixture and testdata trees hold go.mod files that break rules on purpose or pin old copies; they are
+# not modules the product builds, so they do not count.
+mapfile -t mods < <(find "$root" -name go.mod -not -path '*/node_modules/*' -not -path '*/architecture/fixtures/*' \
+  -not -path '*/architecture/healthy/*' -not -path '*/testdata/*' | sort)
 seen=0 bad=0
 for mod in "${mods[@]}"; do
   ver="$(sed -nE 's#^[[:space:]]*(require[[:space:]]+)?github.com/nats-io/nats-server/v2[[:space:]]+v([0-9]+\.[0-9]+)\.[0-9]+.*#\2#p' "$mod" | head -n 1)"

@@ -48,6 +48,10 @@ tree old-chart 1.3.16 2.11.10
 expect "an old chart numbering fails" 1 "${work}/old-chart" "predates 2.12"
 tree no-server 2.15.3
 expect "no go.mod naming the server fails" 1 "${work}/no-server" "names nats-server"
+tree fixtures 2.15.3 2.15.3
+mkdir -p "${work}/fixtures/architecture/fixtures/r/c" "${work}/fixtures/architecture/healthy/r/b" "${work}/fixtures/x/testdata/y"
+for d in architecture/fixtures/r/c architecture/healthy/r/b x/testdata/y; do printf 'module m\n\nrequire %s v2.1.0\n' "$module" > "${work}/fixtures/${d}/go.mod"; done
+expect "fixture and testdata go.mod files are not counted" 0 "${work}/fixtures" "on nats-server 2.15.x"
 expect "the repository's own pin and modules agree" 0 "$(cd "${here}/.." && pwd)" "on nats-server"
 
 [ "$failures" -eq 0 ] || { echo "${failures} failed"; exit 1; }

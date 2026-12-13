@@ -46,6 +46,8 @@ updates:
 
   # The NATS chart the installer pins (quickstart/nats-chart/Chart.yaml; kmctl install reads it).
   # quickstart/nats-pin-check.sh fails a bump whose server minor differs from go.mod's nats-server.
+  # A minor bump of the chart therefore fails that check until go.mod follows (and the other way
+  # round), so such a pull request cannot auto-merge alone; a patch bump of both can.
   - package-ecosystem: helm
     directories:
       - "/quickstart/nats-chart"
