@@ -14,7 +14,7 @@ on:
       - 'dashboard/charts/**'
       - 'vllm/charts/**'
       - '.github/workflows/ci-chart.yaml'
-      - '.github/scripts/check-chart-manifests.sh'
+      - '.github/scripts/check-chart-manifests.*'
       # The dashboards may query only metrics this code defines (test-observability.sh).
       - 'agent-runtime/src/main/**'
       - 'operator/internal/**'
@@ -27,7 +27,7 @@ on:
       - 'dashboard/charts/**'
       - 'vllm/charts/**'
       - '.github/workflows/ci-chart.yaml'
-      - '.github/scripts/check-chart-manifests.sh'
+      - '.github/scripts/check-chart-manifests.*'
       # The dashboards may query only metrics this code defines (test-observability.sh).
       - 'agent-runtime/src/main/**'
       - 'operator/internal/**'
