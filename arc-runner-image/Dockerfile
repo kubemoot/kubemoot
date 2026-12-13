@@ -9,6 +9,10 @@
 #     signature, and gpg needs dirmngr to fetch the signing key.
 #   - gettext-base (envsubst): sigstore/cosign-installer expands its install path with it.
 #   - shellcheck: the architecture fitness job lints its scripts, as the hosted runners can.
+#   - the shared libraries headless Chrome links against (libnss3 and the X, GTK-free
+#     rendering, font and sound libraries): kubemoot-docs' Staging accessibility and
+#     Lighthouse checks run Chrome for Testing, which the hosted runners can start. The
+#     last RUN fails the build when one is missing.
 #   - gh (GitHub CLI) and yq (mikefarah): release scripts and their tests call both, and
 #     the hosted runners carry them. Each is a pinned release, checked against its
 #     published SHA-256; Dependabot does not see these, so bump them by hand with the
@@ -25,6 +29,9 @@ FROM ghcr.io/actions/actions-runner:2.338.2@sha256:6d0b2d80d80f143f77dcb676e5092
 USER root
 RUN apt-get update \
     && apt-get install -y --no-install-recommends libatomic1 make jq gnupg dirmngr gettext-base shellcheck \
+       libnss3 libnspr4 libatk1.0-0t64 libatk-bridge2.0-0t64 libcups2t64 libdrm2 libxkbcommon0 \
+       libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libgbm1 libpango-1.0-0 libcairo2 \
+       libasound2t64 libxshmfence1 fonts-liberation \
     && rm -rf /var/lib/apt/lists/*
 
 ARG GH_VERSION=2.106.0
@@ -45,3 +52,10 @@ RUN set -eu \
     && yq --version \
     && shellcheck --version
 USER runner
+
+# Headless Chrome starts only when every library it links against is present.
+RUN for lib in libnss3.so libnspr4.so libatk-1.0.so.0 libatk-bridge-2.0.so.0 libcups.so.2 libdrm.so.2 \
+      libxkbcommon.so.0 libXcomposite.so.1 libXdamage.so.1 libXfixes.so.3 libXrandr.so.2 libgbm.so.1 \
+      libpango-1.0.so.0 libcairo.so.2 libasound.so.2; do \
+      /usr/sbin/ldconfig -p | grep -q "${lib}" || { echo "missing ${lib}" >&2; exit 1; }; \
+    done
