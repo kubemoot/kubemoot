@@ -19,7 +19,7 @@ sha="${1:-}"
 repo="${GH_REPO:-${GITHUB_REPOSITORY:-}}"
 [ -n "$repo" ] || { echo "ci-time-budget: GH_REPO or GITHUB_REPOSITORY must name the repository" >&2; exit 64; }
 budget="${BUDGET_SECONDS:-480}"
-ignore="${IGNORE:-^((all-checks / )?all-checks|time-budget|CodeQL.*)\$}"
+ignore="${IGNORE:-^((all-checks / )?all-checks|time-budget|CodeQL.*|Analyze \\(.*\\)|languages)\$}"
 
 if ! runs="$(gh api --paginate "repos/${repo}/commits/${sha}/check-runs?per_page=100" | jq -s '[.[].check_runs[]]')"; then
   echo "::notice::the check runs of ${sha} could not be read; no time budget report"
