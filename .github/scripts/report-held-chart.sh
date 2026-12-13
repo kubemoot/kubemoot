@@ -51,6 +51,8 @@ file="${1:?usage: report-held-chart.sh HELD_FILE}"
 repo="${GH_REPO:-${GITHUB_REPOSITORY:?GH_REPO or GITHUB_REPOSITORY must name the repository}}"
 # shellcheck source=/dev/null
 source "$(dirname "${BASH_SOURCE[0]}")/chart-components.sh"
+# shellcheck source=/dev/null
+source "$(dirname "${BASH_SOURCE[0]}")/run-state.sh"
 
 # running WORKFLOW: the number of runs on main that have not finished (queued or running) and
 # build this commit or a newer one. A run of an older commit does not count: it will not clear a
@@ -73,15 +75,6 @@ running() {
   fi
   [[ "$count" =~ ^[0-9]+$ ]] || return 1
   echo "$count"
-}
-
-# builds_this_commit SHA: whether a run of commit SHA builds the checked-out commit or one after it.
-builds_this_commit() {
-  local head
-  head=$(git rev-parse HEAD 2>/dev/null) || return 0
-  [ "$1" = "$head" ] && return 0
-  git cat-file -e "$1^{commit}" 2>/dev/null || return 0
-  git merge-base --is-ancestor "$head" "$1" 2>/dev/null
 }
 
 # api_running WORKFLOW: the count of runs that have not finished from the GitHub REST API, for
