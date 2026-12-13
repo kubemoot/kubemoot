@@ -7,10 +7,6 @@ name: Fuzz
 on:
   workflow_call:
     inputs:
-      ref:
-        description: The branch or commit to fuzz (default the triggering commit).
-        type: string
-        default: ''
       fuzz_time:
         description: How long to fuzz each target (a Go duration).
         type: string
@@ -41,8 +37,6 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ inputs.ref }}
 
       - name: Set up Go
         uses: ./.github/actions/setup-go-cached
