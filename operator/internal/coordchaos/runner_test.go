@@ -40,6 +40,7 @@ type sim struct {
 	resumed   chan struct{}
 	observed  chan struct{}
 	once      sync.Once
+	fail      func(format string, args ...any)
 }
 
 func newSim(store *Store, id string, base uint64, hold map[string]time.Duration) *sim {
@@ -143,6 +144,9 @@ func (s *sim) takeOver(id string) {
 	select {
 	case <-s.observed:
 	case <-time.After(holdUntilFaultNet):
+		if s.fail != nil {
+			s.fail("the runner never read the log after the fault: the thread %s was not taken over", id)
+		}
 	}
 	time.Sleep(s.resumeIn)
 	s.store.AddEvent(Event{Seq: s.base + 500, EventID: id + "/resumed", Type: EvCoordinatorResumed, ThreadID: id, Seen: time.Now()})
@@ -211,6 +215,11 @@ func (h *harness) setPods(n int) {
 // advanceLanding counts the runner's calls after a fault: the CatchUp that follows the
 // fault, the next call (it reads the log to judge the landing), and the call after that,
 // which frees the replica that takes the halted thread over. The caller holds h.mu.
+// The count depends on how the runner calls the harness after a fault: landed() calls
+// CatchUp and then Store() for the landing read (inject.go), and the next Store() or
+// CoordinatorPods call (settle's takeover poll, or the pod-list health check) releases.
+// A change in how often the runner makes those calls moves the release, and the landing
+// assertion in the zombie test then fails.
 func (h *harness) advanceLanding() {
 	switch h.landing {
 	case 1:
@@ -320,6 +329,7 @@ func (h *harness) Ask(_ context.Context, _ string) (Asked, error) {
 	h.mu.Unlock()
 	id := fmt.Sprintf("t%d", n)
 	s := newSim(h.store, id, uint64(n)*1000, h.hold)
+	s.fail = h.t.Errorf
 	h.mu.Lock()
 	h.sims = append(h.sims, s)
 	h.mu.Unlock()
@@ -424,6 +434,12 @@ func TestZombieIsFrozenUntilAnotherReplicaTakesOverThenContinued(t *testing.T) {
 	}
 	if !res.Trials[0].Landed {
 		t.Fatal("the freeze did not land on the point")
+	}
+	h.mu.Lock()
+	landing := h.landing
+	h.mu.Unlock()
+	if landing != 3 {
+		t.Fatalf("landing is %d, want 3: the runner read the log after the fault and then freed the replica that takes the thread over", landing)
 	}
 }
 
