@@ -3,7 +3,6 @@ name: CI Chart
 
 on:
   workflow_call:
-    inputs:
   pull_request:
     paths:
       - 'operator/chart/**'
