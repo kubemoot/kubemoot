@@ -163,6 +163,8 @@ verify_chart() {
     operator/chart/test-"${t}".sh
   done
   vllm/charts/test-kubemoot-vllm.sh
+  # SonarQube's Kubernetes rules (RBAC wildcards, container requests and limits) on the rendered charts.
+  .github/scripts/check-chart-manifests.sh
 }
 
 verify_release_scripts() {
