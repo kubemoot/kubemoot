@@ -21,6 +21,21 @@ expect_true() { local n="$1"; shift; if "$@"; then ok "$n"; else bad "$n"; fi; }
 # output_has NAME TEXT: the last command's output contains the text.
 output_has() { if grep -qF -- "$2" "$work/out"; then ok "$1"; else bad "$1"; sed 's/^/  /' "$work/out"; fi; }
 
+# fake kmctl and kubectl: each appends its arguments, one line per call, to $work/log, and fails when asked to "fail".
+mkdir -p "$work/bin"
+for tool in kmctl kubectl; do
+  cat >"$work/bin/$tool" <<'FAKE'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >>"${FAKE_LOG:?}"
+[ "${1:-}" != fail ] || exit 1
+[ "${1:-}" != read ] || read -r _ || true
+[ "${1:-}" != hang ] || sleep 30
+FAKE
+  chmod +x "$work/bin/$tool"
+done
+export FAKE_LOG="$work/log"
+export PATH="$work/bin:$PATH"
+
 # docs RECORDS: a fake docs checkout whose extractor prints RECORDS (or fails when RECORDS is "FAIL").
 docs() {
   rm -rf "$work/docs"
@@ -37,32 +52,55 @@ STUB
 run() { env GITHUB_STEP_SUMMARY="$work/summary" DOC_PAGES="a.md b.md" "$@" bash "$script" "$work/docs"; }
 
 : >"$work/summary"
-docs "run${tab}a.md:3${tab}echo one >> $work/log
-run${tab}a.md:9${tab}echo two >> $work/log
+docs "run${tab}a.md:3${tab}kubectl get one
+run${tab}a.md:9${tab}kmctl get two
 skip${tab}b.md:4${tab}port-forward runs until stopped${tab}kubectl port-forward x"
-expect_ok "commands run and opt-outs are skipped" run
-expect_true "the commands ran in order" test "$(cat "$work/log")" = "$(printf 'one\ntwo')"
+expect_ok "commands run and opt-outs are skipped" run DOCS_SHA=abc123
+expect_true "the commands ran in order" test "$(cat "$work/log")" = "$(printf 'get one\nget two')"
 expect_true "the summary lists the opt-out and its reason" grep -qF "port-forward runs until stopped" "$work/summary"
 expect_true "the summary counts both" grep -qF "Ran 2 documented commands, opted out 1." "$work/summary"
+expect_true "the summary names the docs commit" grep -qF "Docs commit: \`abc123\`" "$work/summary"
 
 rm -f "$work/log"
-docs "run${tab}a.md:3${tab}echo one >> $work/log
-run${tab}a.md:9${tab}false
-run${tab}a.md:12${tab}echo three >> $work/log"
+docs "run${tab}a.md:3${tab}kubectl get one
+run${tab}a.md:9${tab}kubectl fail
+run${tab}a.md:12${tab}kubectl get three"
 expect_fail "a failing command fails the run" run
 output_has "the failure names the page and line" "a.md:9"
-expect_true "nothing runs after the failure" test "$(cat "$work/log")" = one
+expect_true "nothing runs after the failure" test "$(cat "$work/log")" = "$(printf 'get one\nfail')"
 
-docs "run${tab}a.md:3${tab}false; echo survived >> $work/log"
-rm -f "$work/log"
-expect_fail "set -e stops a command at its first failing step" run
-expect_true "a failing step does not fall through to the next" test ! -e "$work/log"
+docs "run${tab}a.md:3${tab}kubectl read"
+expect_ok "a command reads no terminal (end of file, not a hang)" run
 
-docs "run${tab}a.md:3${tab}read -r answer"
-expect_fail "a command that reads input gets end of file and does not hang" run
-
-docs "run${tab}a.md:3${tab}sleep 30"
+docs "run${tab}a.md:3${tab}kubectl hang"
 expect_fail "a hung command is stopped by the safety net" run DOC_COMMAND_TIMEOUT=1
+
+# a * in a page is an argument, not a list of files
+touch "$work/docs-glob-file"
+rm -f "$work/log"
+docs "run${tab}a.md:3${tab}kubectl get *"
+cd "$work"
+expect_ok "a star is passed as it is" run
+cd - >/dev/null
+expect_true "no globbing" test "$(cat "$work/log")" = "get *"
+
+# a malicious docs line never executes
+while IFS= read -r evil; do
+  rm -f "$work/log" "$work/pwned"
+  docs "run${tab}a.md:3${tab}${evil}"
+  expect_fail "a malicious line is refused: ${evil}" run
+  output_has "the refusal names the page and line" "a.md:3: not a plain kmctl or kubectl command"
+  expect_true "and nothing ran: ${evil}" test ! -e "$work/pwned" -a ! -e "$work/log"
+done <<EVIL
+kubectl get x; touch $work/pwned
+kubectl get x && touch $work/pwned
+kubectl get x | touch $work/pwned
+kubectl get \$(touch $work/pwned)
+kubectl get \`touch $work/pwned\`
+kubectl get x > $work/pwned
+touch $work/pwned
+echo kubectl get x
+EVIL
 
 docs "FAIL"
 expect_fail "an extractor error fails the run" run

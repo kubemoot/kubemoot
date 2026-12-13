@@ -5,13 +5,17 @@
 # The commands come from the install page and the After You Install page of a kubemoot-docs checkout,
 # extracted by that checkout's scripts/extract-commands.sh with its placeholder map. A block the docs
 # opt out with <!-- not-run: REASON --> is not run and is listed in the job summary with its reason.
-# Each command runs in order, with set -e semantics and no terminal; the first failure stops the run
-# and names the page and line. The timeout only stops a hung command; a command is not expected to hit it.
+# Each command runs in order, with set -e semantics, no globbing and no terminal; the first failure stops the
+# run and names the page and line. The timeout only stops a hung command; a command is not expected to hit it.
+# Defense in depth: the docs are another repository's text, so a command that does not start with kmctl or
+# kubectl, or that holds a shell metacharacter (; & | ` $ ( ) < >) or a newline, is refused and never run,
+# whatever the extractor said.
 #
 # Usage: run-doc-commands.sh DOCS_DIR      (a kubemoot-docs checkout)
 # Environment (all optional):
 #   DOC_PAGES            pages to run, relative to DOCS_DIR (default: the install and next-steps pages)
 #   DOC_COMMAND_TIMEOUT  per-command safety net (default 15m)
+#   DOCS_SHA             the docs commit the pages come from, printed in the job summary
 # Needs kmctl and kubectl on the PATH and the kubeconfig the install used. Sourced (by the tests), it
 # defines the functions only.
 set -euo pipefail
@@ -28,11 +32,24 @@ write_summary() {
   printf '%s\n' "${summary_lines[@]}" >>"$GITHUB_STEP_SUMMARY"
 }
 
+# runnable COMMAND: a kmctl or kubectl command with no shell metacharacter and one line.
+runnable() {
+  local metacharacters="[;&|\`\$()<>]"
+  [[ "$1" =~ ^(kmctl|kubectl)([[:space:]]|$) ]] || return 1
+  [[ ! "$1" =~ $metacharacters && "$1" != *$'\n'* ]]
+}
+
 # run_one WHERE COMMAND: runs one documented command, or fails naming where it is documented.
 run_one() {
   local where="$1" command="$2" status=0
+  if ! runnable "$command"; then
+    echo "::error title=A documented command was refused::${where}: not a plain kmctl or kubectl command: ${command}"
+    note "- REFUSED at ${where}: not a plain kmctl or kubectl command, not run: \`${command}\`"
+    return 1
+  fi
   echo "--- ${where}: ${command}"
-  timeout "$DOC_COMMAND_TIMEOUT" bash -ec "$command" </dev/null || status=$?
+  # -e: the first failing step ends the command; -f: no globbing, so a * in a page is an argument, not a file list.
+  timeout "$DOC_COMMAND_TIMEOUT" bash -efc "$command" </dev/null || status=$?
   if [ "$status" -ne 0 ]; then
     echo "::error title=A documented command failed::${where}: ${command} (exit ${status})"
     note "- FAILED at ${where} (exit ${status}): \`${command}\`"
@@ -46,7 +63,8 @@ run_records() {
   local kind where field3 field4 line ran=0 skipped=()
   while IFS=$'\t' read -r kind where field3 field4; do
     case "$kind" in
-      run) run_one "$where" "$field3" || return 1; ran=$((ran + 1)) ;;
+      # explicit, not left to set -e: a command that fails ends the run with a non-zero status
+      run) if ! run_one "$where" "$field3"; then return 1; fi; ran=$((ran + 1)) ;;
       skip) skipped+=("- not run, ${where}: ${field3} (\`${field4}\`)") ;;
       *) echo "run-doc-commands: unknown record: ${kind}" >&2; return 2 ;;
     esac
@@ -63,6 +81,7 @@ main() {
   [ -x "$extract" ] || { echo "run-doc-commands: no extractor at ${extract}" >&2; return 2; }
   trap write_summary EXIT
   note "### Documentation commands"
+  [ -z "${DOCS_SHA:-}" ] || note "Docs commit: \`${DOCS_SHA}\`"
   local -a pages
   read -r -a pages <<<"$DOC_PAGES"
   # Page names in the records are relative to the docs checkout, so a failure names the page as the docs repository has it.
