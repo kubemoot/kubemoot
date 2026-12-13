@@ -115,7 +115,20 @@ func TestDoorCallbackPassesAnIssuersRefusalBackToTheApp(t *testing.T) {
 // subject, never makes a session.
 func TestIDTokenRefusals(t *testing.T) {
 	_, challenge := appVerifier()
-	cases := map[string]func(r *doorRig) map[string]any{
+	for name, setup := range idTokenRefusalCases() {
+		t.Run(name, func(t *testing.T) {
+			r := newDoorRig(t, nil)
+			b := newBrowser(t, r.srv.URL)
+			claims := setup(r)
+			resp := r.signIn(b, r.register("Test App"), challenge, claims)
+			assertNoSession(t, r, b, resp)
+		})
+	}
+}
+
+// idTokenRefusalCases maps each refusal to the setup that makes the issuer sign that token.
+func idTokenRefusalCases() map[string]func(r *doorRig) map[string]any {
+	return map[string]func(r *doorRig) map[string]any{
 		"another audience": func(r *doorRig) map[string]any { r.idp.audience = "some-other-client"; return janeClaims },
 		"another nonce":    func(r *doorRig) map[string]any { r.idp.nonce = "replayed-nonce"; return janeClaims },
 		"no subject":       func(*doorRig) map[string]any { return map[string]any{claimNameKey: "Nobody"} },
@@ -128,25 +141,22 @@ func TestIDTokenRefusals(t *testing.T) {
 			return map[string]any{claimSub: "x", "exp": time.Now().Add(-time.Hour).Unix()}
 		},
 	}
-	for name, setup := range cases {
-		t.Run(name, func(t *testing.T) {
-			r := newDoorRig(t, nil)
-			b := newBrowser(t, r.srv.URL)
-			claims := setup(r)
-			resp := r.signIn(b, r.register("Test App"), challenge, claims)
-			back := location(t, resp)
-			if back.Query().Get("error") != errDenied || back.Query().Get(paramCode) != "" {
-				t.Fatalf("redirect %s", back)
-			}
-			for _, c := range b.last {
-				if c.Name == sessionCookie && c.MaxAge >= 0 {
-					t.Error("a session was made from a token that is not valid")
-				}
-			}
-			if strings.Contains(r.logText(), "idp-access") {
-				t.Error("the issuer's token reached the log")
-			}
-		})
+}
+
+// assertNoSession fails the test unless the sign-in was denied and no session or token text leaked.
+func assertNoSession(t *testing.T, r *doorRig, b *browser, resp *http.Response) {
+	t.Helper()
+	back := location(t, resp)
+	if back.Query().Get("error") != errDenied || back.Query().Get(paramCode) != "" {
+		t.Fatalf("redirect %s", back)
+	}
+	for _, c := range b.last {
+		if c.Name == sessionCookie && c.MaxAge >= 0 {
+			t.Error("a session was made from a token that is not valid")
+		}
+	}
+	if strings.Contains(r.logText(), "idp-access") {
+		t.Error("the issuer's token reached the log")
 	}
 }
 

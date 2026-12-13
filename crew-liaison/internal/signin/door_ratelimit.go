@@ -266,31 +266,47 @@ func (a *accountLimits) clientAddress(r *http.Request) string {
 // or unreadable entry, more than maxChainHops entries or more than maxChainBytes of text ends
 // the walk with no answer.
 func (a *accountLimits) rightmostUntrusted(lines []string) (netip.Addr, bool) {
-	hops, size := 0, 0
+	var walk chainWalk
 	for i := len(lines) - 1; i >= 0; i-- {
-		rest := lines[i]
-		for {
-			cut := strings.LastIndexByte(rest, ',')
-			entry := rest[cut+1:]
-			hops++
-			size += len(entry) + 1
-			if hops > maxChainHops || size > maxChainBytes {
-				return netip.Addr{}, false
-			}
-			addr, ok := parseClient(entry)
-			if !ok {
-				return netip.Addr{}, false
-			}
-			if !a.trusted(addr) {
-				return addr, true
-			}
-			if cut < 0 {
-				break
-			}
-			rest = rest[:cut]
+		if addr, done := a.untrustedInLine(lines[i], &walk); done {
+			return addr, addr.IsValid()
 		}
 	}
 	return netip.Addr{}, false
+}
+
+// chainWalk counts the entries and bytes read across every header line of one walk.
+type chainWalk struct{ hops, size int }
+
+// take counts one entry and reports whether the walk is still within its limits.
+func (w *chainWalk) take(entry string) bool {
+	w.hops++
+	w.size += len(entry) + 1
+	return w.hops <= maxChainHops && w.size <= maxChainBytes
+}
+
+// untrustedInLine reads one header line from the right. done is true when the walk ends here,
+// with the first untrusted address, or with the zero address when the line ends the walk with
+// no answer.
+func (a *accountLimits) untrustedInLine(rest string, walk *chainWalk) (addr netip.Addr, done bool) {
+	for {
+		cut := strings.LastIndexByte(rest, ',')
+		entry := rest[cut+1:]
+		if !walk.take(entry) {
+			return netip.Addr{}, true
+		}
+		client, ok := parseClient(entry)
+		if !ok {
+			return netip.Addr{}, true
+		}
+		if !a.trusted(client) {
+			return client, true
+		}
+		if cut < 0 {
+			return netip.Addr{}, false
+		}
+		rest = rest[:cut]
+	}
 }
 
 // limited wraps a connect or account handler. It limits by source address first, then by the
