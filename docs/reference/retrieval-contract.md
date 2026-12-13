@@ -1,6 +1,6 @@
 ---
 title: "Retrieval Contract"
-description: "The search contract every retrieval engine serves: the MCP search tool named for its source, its inputs and its structured passages. Any engine that meets it can serve a RAGSource."
+description: "The search contract every retrieval engine serves: the MCP tool `<source>_search`, its inputs and its structured passages. Any engine that meets it can serve a RAGSource."
 weight: 5
 ---
 
