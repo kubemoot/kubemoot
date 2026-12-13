@@ -51,10 +51,10 @@ dependencies {
     implementation("org.springframework.ai:spring-ai-tika-document-reader")
 
     // Git support
-    implementation("org.eclipse.jgit:org.eclipse.jgit:7.8.1.202611041320-r")
+    implementation("org.eclipse.jgit:org.eclipse.jgit:8.0.0.202612020050-r")
 
     // AWS S3 support
-    implementation("software.amazon.awssdk:s3:2.60.1")
+    implementation("software.amazon.awssdk:s3:2.60.3")
 
     // HTTP client for URL sources and MCP registries
     implementation("org.springframework.boot:spring-boot-starter-webflux")
