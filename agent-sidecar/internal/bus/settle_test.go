@@ -67,6 +67,7 @@ func TestATurnWaitingForASlotSaysSoAndCanBeStoppedWhileItWaits(t *testing.T) {
 	// the "ignored" count also takes the agent's own echoed signals. The runner takes the bus messages
 	// of one subscription in order, so a third thread that is seen to queue proves the stop was already
 	// delivered before the slot comes free.
+	// Guarantee: one core subscription runs its callback in order, and handle cancels a stopped thread's turns synchronously (source.go bind, runner.go stopThread).
 	p.advisory(t, "q3", agent)
 	p.awaitQueued(t, "q3")
 	close(gate)
