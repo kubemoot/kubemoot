@@ -18,22 +18,22 @@
 #                   two same-named crews in two namespaces and two crews in one namespace must read,
 #                   list, watch, consume, write and forge nothing of each other
 # All are selected by default: that is the full run. Every check can be run alone, for a branch
-# or a commit, by turning the others off:
-#   gh workflow run staging.yaml -f ref=agent/x -f codeql=true -f lint=false -f medium_tests=false \
+# or a tag, by turning the others off:
+#   gh workflow run staging.yaml --ref agent/x -f codeql=true -f lint=false -f medium_tests=false \
 #     -f long_tests=false -f envtest=false -f fuzz=false -f sonar=false -f crew_smoke=false -f identity=false -f isolation=false
 # The result is recorded on the commit as a commit status. A full run records "staging", the
 # one Publish Release requires on the commit it publishes (require-staging.sh); a run of only
 # some checks records "staging/partial", which never satisfies the release.
+# Staging stages the commit the run starts on (gh workflow run --ref <branch or tag>) and has no
+# input that names another ref: a run on main would check out and run that other ref's code in
+# main's cache scope, where it could poison the caches that later builds of main restore
+# (CodeQL actions/cache-poisoning/poisonable-step). A branch runs in its own cache scope.
 # The tiers and how to tag a test are in docs/community/development.md.
 name: Staging
 
 on:
   workflow_dispatch:
     inputs:
-      ref:
-        description: Branch or commit to stage (default the branch the workflow runs on)
-        type: string
-        default: ''
       lint:
         description: Lint every project
         type: boolean
@@ -80,7 +80,7 @@ on:
         default: true
 
 concurrency:
-  group: staging-${{ inputs.ref || github.ref }}
+  group: staging-${{ github.ref }}
   cancel-in-progress: false
 
 env:
@@ -101,7 +101,6 @@ jobs:
       - name: Checkout the ref
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.ref }}
           persist-credentials: false
 
       - name: Resolve the commit and the run kind
@@ -128,8 +127,6 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ needs.plan.outputs.sha }}
 
       # Lint and the tests always go together here; the level decides whether envtest runs.
       - name: Lint, test and check the generated files
@@ -183,8 +180,6 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ needs.plan.outputs.sha }}
 
       - name: Set up Go
         uses: ./.github/actions/setup-go-cached
@@ -247,8 +242,6 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ needs.plan.outputs.sha }}
 
       - name: Read the Java toolchain version
         id: java
@@ -302,8 +295,6 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ needs.plan.outputs.sha }}
 
       - name: Set up Node.js
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -347,15 +338,11 @@ jobs:
     needs: plan
     if: inputs.lint
     uses: ./.github/workflows/ci-chart.yaml
-    with:
-      ref: ${{ needs.plan.outputs.sha }}
 
   release-scripts:
     needs: plan
     if: inputs.lint
     uses: ./.github/workflows/ci-release-scripts.yaml
-    with:
-      ref: ${{ needs.plan.outputs.sha }}
 
   # The shell tests marked medium or long (a test with no marker is short and runs in the Short CI).
   shell-tests:
@@ -365,8 +352,6 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ needs.plan.outputs.sha }}
 
       - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
         with:
@@ -388,7 +373,6 @@ jobs:
     if: inputs.fuzz
     uses: ./.github/workflows/fuzz.yaml
     with:
-      ref: ${{ needs.plan.outputs.sha }}
       fuzz_time: 30s
 
   codeql:
@@ -400,7 +384,7 @@ jobs:
       security-events: write
       actions: read
     with:
-      ref: ${{ needs.plan.outputs.sha }}
+      ref: ${{ github.sha }}
       languages: ${{ inputs.codeql_languages }}
 
   # Runs no tests: it reads the coverage the test jobs uploaded, so each test runs once per Staging run.
@@ -409,8 +393,6 @@ jobs:
     if: ${{ !cancelled() && inputs.sonar }}
     uses: ./.github/workflows/quality.yaml
     secrets: inherit
-    with:
-      ref: ${{ needs.plan.outputs.sha }}
 
   crew-smoke:
     needs: plan
@@ -433,7 +415,6 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.plan.outputs.sha }}
           persist-credentials: false
 
       - name: Set up Go
@@ -475,7 +456,6 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.plan.outputs.sha }}
           persist-credentials: false
 
       - name: Set up Go
@@ -512,7 +492,6 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.plan.outputs.sha }}
           persist-credentials: false
 
       - name: Is the liaison token available

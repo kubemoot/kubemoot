@@ -310,20 +310,20 @@ the short tier only (the operator is up and leading, the CRDs are installed, the
 are Ready, the KubemootConfig is present; no model call), and `smoke_tier=medium` adds the
 questions to a crew.
 
-**Run the longer tiers on demand.** Stage a branch or commit and choose the checks; each input
+**Run the longer tiers on demand.** Stage a branch or tag (`--ref`) and choose the checks; each input
 is a boolean (all default to true, which is the full run):
 
 ```bash
-# the full staging run for a commit (what a release needs)
-gh workflow run staging.yaml -f ref=<commit>
+# the full staging run for the tip of main (what a release needs)
+gh workflow run staging.yaml --ref main
 
 # only CodeQL, for two languages, on a branch
-gh workflow run staging.yaml -f ref=agent/x -f lint=false -f medium_tests=false \
+gh workflow run staging.yaml --ref agent/x -f lint=false -f medium_tests=false \
   -f long_tests=false -f envtest=false -f fuzz=false -f sonar=false -f crew_smoke=false \
   -f identity=false -f codeql_languages=go,actions
 
 # only the operator envtest suite
-gh workflow run staging.yaml -f ref=agent/x -f lint=false -f medium_tests=false \
+gh workflow run staging.yaml --ref agent/x -f lint=false -f medium_tests=false \
   -f long_tests=false -f fuzz=false -f codeql=false -f sonar=false -f crew_smoke=false -f identity=false
 ```
 
@@ -333,7 +333,9 @@ The inputs are `lint`, `medium_tests`, `long_tests`, `envtest`, `fuzz`, `codeql`
 run records the commit status `staging`; a run of only some checks records `staging/partial`,
 which never satisfies the release. Publish Release refuses a commit without a green `staging`
 (`.github/scripts/require-staging.sh`), in a dry run too, so stage the commit the candidate was
-built from before publishing.
+built from before publishing. Staging takes no ref input: it stages the commit the run starts on, so
+a branch runs in its own cache scope and never in main's. To stage a commit that is not a branch tip,
+push a branch or tag at it and pass that to `--ref`.
 
 ## Other repositories
 
