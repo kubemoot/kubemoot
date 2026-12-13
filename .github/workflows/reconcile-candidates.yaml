@@ -61,4 +61,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RECONCILE_DRY_RUN: ${{ inputs.dry_run || false }}
+          # Set (with visibility all) while a release sitting is open: nothing is dispatched.
+          RELEASE_SITTING: ${{ vars.RELEASE_SITTING }}
         run: bash .github/scripts/reconcile-candidates.sh

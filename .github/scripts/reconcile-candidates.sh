@@ -20,8 +20,15 @@
 # commit or a newer one has already finished and left the state behind: that fails the job with
 # the recovery command, so a release that builds nothing cannot loop.
 #
+# A release sitting (RELEASE_SITTING, the organization variable release-preflight.sh --freeze sets,
+# passed in the environment) freezes main's candidates: while it is non-empty the script dispatches
+# nothing and succeeds.
+# After a dispatch the script waits by state until the run is listed (run_state active, or a
+# finished run), bounded by RECONCILE_APPEAR_SECONDS (default 60), so the next tick sees it and
+# does not dispatch a second time; a run that never appears is a warning.
+#
 # Usage: reconcile-candidates.sh   (run in a checkout of main with every tag)
-# Environment: GH_TOKEN (actions: write) and GH_REPO or GITHUB_REPOSITORY (OWNER/REPO). RECONCILE_DRY_RUN=true
+# Environment: RELEASE_SITTING, GH_TOKEN (actions: write) and GH_REPO or GITHUB_REPOSITORY (OWNER/REPO). RECONCILE_DRY_RUN=true
 # reports what would be dispatched and dispatches nothing. GITHUB_STEP_SUMMARY, when set, receives the report.
 # Exit status: 0 when every candidate is current or its release is running or was dispatched; 1 when
 # a release was forced and the state is still behind, a state or the runs cannot be read, or a dispatch is refused.
@@ -74,7 +81,21 @@ dispatch() {
   local workflow="$1"
   shift
   [ "${RECONCILE_DRY_RUN:-false}" != true ] || return 0
-  gh workflow run "$workflow" --repo "$repo" --ref main "$@"
+  gh workflow run "$workflow" --repo "$repo" --ref main "$@" || return 1
+  await_run "$workflow"
+}
+
+# await_run WORKFLOW: waits until the dispatched run is listed for this commit, so the next tick
+# sees it as active. The deadline is a safety net; a run that does not appear is a warning.
+await_run() {
+  local deadline=$((SECONDS + ${RECONCILE_APPEAR_SECONDS:-60}))
+  while [ "$(run_state "$1" 2>/dev/null || echo none)" = none ]; do
+    if [ "$SECONDS" -ge "$deadline" ]; then
+      say warning "Candidates: ${1} not listed" "The dispatched run did not appear within the deadline; the next tick may dispatch it again."
+      return 0
+    fi
+    sleep "${RECONCILE_APPEAR_POLL:-3}"
+  done
 }
 
 # release WORKFLOW WHAT [ARG...]: dispatches WORKFLOW for WHAT unless a run builds this commit already.
@@ -136,6 +157,10 @@ components_behind() {
 
 main() {
   local all
+  if [ -n "${RELEASE_SITTING:-}" ]; then
+    say notice "Candidates: skipped" "release sitting active since ${RELEASE_SITTING}; reconcile skipped"
+    exit 0
+  fi
   git rev-parse HEAD >/dev/null
   all=$(pins)
   components_behind "$all"

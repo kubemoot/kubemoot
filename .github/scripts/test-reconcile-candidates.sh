@@ -44,6 +44,11 @@ if [ "\$1 \$2" = "workflow run" ]; then
     shift
   done
   echo "\${file}\${args}" >> "${work}/state/dispatched"
+  if [ ! -f "${work}/state/ghost" ]; then
+    [ -f "${work}/state/\${file}.json" ] || echo '[]' > "${work}/state/\${file}.json"
+    jq --arg sha "\$(git rev-parse HEAD)" '[{status:"queued",event:"workflow_dispatch",headSha:\$sha}] + .' "${work}/state/\${file}.json" > "${work}/state/tmp.json"
+    mv "${work}/state/tmp.json" "${work}/state/\${file}.json"
+  fi
   exit 0
 fi
 file="" expr=""
@@ -109,7 +114,7 @@ setup() {
   tag_candidate kubemoot-operator 0.1.0-rc.1; tag_candidate dashboard 0.1.0-rc.1; tag_candidate indexer 0.1.0-rc.1
   tag_chart "$PINS"
 }
-run() { (cd "$repo" && PATH="${work}/bin:${PATH}" GH_REPO=o/r bash "$script" >"${work}/out" 2>&1) && echo 0 || echo $?; }
+run() { (cd "$repo" && PATH="${work}/bin:${PATH}" GH_REPO=o/r RECONCILE_APPEAR_SECONDS=2 RECONCILE_APPEAR_POLL=1 bash "$script" >"${work}/out" 2>&1) && echo 0 || echo $?; }
 
 # ---- the state is current ----
 setup
@@ -169,6 +174,32 @@ setup; commit_file indexer/b.go b "chore(deps): bump"
 check "a dry run succeeds" 0 "$(RECONCILE_DRY_RUN=true run)"
 check "and dispatches nothing" "" "$(dispatched)"
 check "but says the release would start" 1 "$(grep -c 'dry run' "${work}/out")"
+
+# ---- the dispatch window: the next tick sees the run ----
+setup; commit_file indexer/b.go b "chore(deps): bump"
+check "the first tick dispatches" 0 "$(run)"
+check "the second tick sees the dispatched run as active and dispatches nothing more" 0 "$(run)"
+check "so the release was dispatched once" "${RELEASE_INDEXER} ${FORCE_ARG}" "$(dispatched)"
+# The dispatched run fails: the forced state ends the loop.
+sed -i 's/"queued"/"completed"/' "${work}/state/${RELEASE_INDEXER}.json"
+check "a dispatched release that failed leaves the state behind: the next tick fails" 1 "$(run)"
+check "and dispatches nothing again" "${RELEASE_INDEXER} ${FORCE_ARG}" "$(dispatched)"
+check "every later tick fails the same way, so nothing loops" 1 "$(run)"
+check "and still dispatches only once" "${RELEASE_INDEXER} ${FORCE_ARG}" "$(dispatched)"
+
+setup; commit_file indexer/b.go b "chore(deps): bump"; touch "${work}/state/ghost"
+check "a dispatched run that never appears is a success" 0 "$(run)"
+check "with a warning that it was not listed" 1 "$(grep -c '^::warning title=Candidates: release-indexer.yaml not listed::' "${work}/out")"
+
+# ---- a release sitting freezes the candidates ----
+setup; commit_file indexer/b.go b "chore(deps): bump"
+check "an open release sitting is a success" 0 "$(RELEASE_SITTING=2026-12-12T10:00Z run)"
+check "and dispatches nothing" "" "$(dispatched)"
+check "and says the sitting is active" 1 "$(grep -c '^::notice title=Candidates: skipped::release sitting active since 2026-12-12T10:00Z; reconcile skipped' "${work}/out")"
+check "a release sitting with a dry run is the same" 0 "$(RELEASE_SITTING=x RECONCILE_DRY_RUN=true run)"
+check "and dispatches nothing" "" "$(dispatched)"
+check "an empty RELEASE_SITTING does not freeze" 0 "$(RELEASE_SITTING='' run)"
+check "and the release is dispatched" "${RELEASE_INDEXER} ${FORCE_ARG}" "$(dispatched)"
 
 # ---- a merge that makes no component image ----
 setup; commit_file "${TEST_DIR}/run.sh" "fixed" "test: fix the install test"
