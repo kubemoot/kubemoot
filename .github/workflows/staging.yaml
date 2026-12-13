@@ -17,6 +17,7 @@
 #   isolation       the bus isolation test on kind: the operator signs a NATS account per namespace, and
 #                   two same-named crews in two namespaces and two crews in one namespace must read,
 #                   list, watch, consume, write and forge nothing of each other
+#   public-safety   names of one install and secrets in the tracked files and the history
 # All are selected by default: that is the full run. Every check can be run alone, for a branch
 # or a tag, by turning the others off:
 #   gh workflow run staging.yaml --ref agent/x -f codeql=true -f lint=false -f medium_tests=false \
@@ -528,9 +529,27 @@ jobs:
           LIAISON_TOKEN: ${{ secrets.GROK_E2E_LIAISON_TOKEN }}
         run: bash test/e2e/grok-build.sh
 
+  # The public-safety scan: no name that belongs to one install and no secret in a tracked file,
+  # and no gitleaks finding anywhere in the history (the allowlist is .public-safety-allow, the
+  # reviewed fixtures are in .gitleaksignore). Runs in every Staging run, on the run's own commit.
+  public-safety:
+    needs: plan
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout the staged commit with its history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Scan for names of one install and for secrets
+        uses: kubemoot/release-actions/public-safety@25091a1dbd49a56f0da022076fb3e986a77529c6 # release-actions agent/release-preflight-gate, repin to main once merged
+
   # Records the verdict on the commit. A full run records "staging"; a subset "staging/partial".
   record:
-    needs: [plan, operator, go-modules, java, dashboard, chart, release-scripts, shell-tests, fuzz, codeql, sonar, crew-smoke, identity, isolation, grok-build]
+    needs: [plan, operator, go-modules, java, dashboard, chart, release-scripts, shell-tests, fuzz, codeql, sonar, crew-smoke, identity, isolation, grok-build, public-safety]
     if: always()
     runs-on: ubuntu-latest
     permissions:
