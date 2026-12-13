@@ -3,6 +3,7 @@
 name: Dependabot Auto-merge
 on:
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
 permissions:
   contents: read
 jobs:
@@ -10,4 +11,4 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
-    uses: kubemoot/release-actions/.github/workflows/dependabot-auto-merge.yaml@e26d7c5cebc51b3f754d65aadab82dd8a289c93f # release-actions main (kubemoot/release-actions#32)
+    uses: kubemoot/release-actions/.github/workflows/dependabot-auto-merge.yaml@bf36286d46676f0b3e05ff8b0571e6c48b2624d9 # release-actions main (kubemoot/release-actions#34)
