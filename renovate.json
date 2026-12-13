@@ -1,0 +1,71 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "github>kubemoot/.github"
+  ],
+  "packageRules": [
+    {
+      "description": "Kubernetes libraries (k8s.io/*, sigs.k8s.io/*, controller-runtime among them) get their own pull request so their API migrations do not hold back low-risk bumps",
+      "matchManagers": [
+        "gomod"
+      ],
+      "matchPackageNames": [
+        "k8s.io/**",
+        "sigs.k8s.io/**"
+      ],
+      "matchUpdateTypes": [
+        "minor"
+      ],
+      "groupName": "kubernetes minor updates"
+    },
+    {
+      "description": "Kubernetes libraries, patch updates",
+      "matchManagers": [
+        "gomod"
+      ],
+      "matchPackageNames": [
+        "k8s.io/**",
+        "sigs.k8s.io/**"
+      ],
+      "matchUpdateTypes": [
+        "patch"
+      ],
+      "groupName": "kubernetes patch updates"
+    },
+    {
+      "description": "test-runner's kubectl matches the cluster's Kubernetes version and moves with a Talos upgrade, not on this schedule",
+      "matchPackageNames": [
+        "registry.k8s.io/kubectl"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "Node majors are bumped by hand: a major moves dashboard/.nvmrc and the dashboard image together",
+      "matchDepNames": [
+        "node"
+      ],
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "TypeScript 7 waits for the toolchain: svelte-check and typescript-eslint peer on older TypeScript; lift this once both accept TypeScript 7",
+      "matchPackageNames": [
+        "typescript"
+      ],
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "The NATS chart's server minor must equal the nats-server minor in every go.mod (quickstart/nats-pin-check.sh fails a bump that moves one without the other), so the chart and the Go module move in one pull request",
+      "matchPackageNames": [
+        "nats",
+        "github.com/nats-io/nats-server/v2"
+      ],
+      "groupName": "nats chart and server"
+    }
+  ]
+}
