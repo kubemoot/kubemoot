@@ -34,8 +34,12 @@ RUN apt-get update \
        libasound2t64 libxshmfence1 fonts-liberation \
     && rm -rf /var/lib/apt/lists/*
 
+# Renovate updates the gh and yq pins below (a dashboard-approved pull request); it cannot
+# compute a checksum, so update each SHA256 beside its version in the same pull request.
+# renovate: datasource=github-releases depName=cli/cli extractVersion=^v(?<version>.+)$
 ARG GH_VERSION=2.106.0
 ARG GH_SHA256=a476449fa9625413c54a3734eded62e9e480e49f421ff08e7f3b3879c059a033
+# renovate: datasource=github-releases depName=mikefarah/yq extractVersion=^v(?<version>.+)$
 ARG YQ_VERSION=4.54.3
 ARG YQ_SHA256=129534601871538efe0ba4c5e62a34fb1d5f469bcb975c4fddeb467d82974973
 RUN set -eu \
