@@ -16,6 +16,7 @@ cat >"$work/bin/helm" <<STUB
 if [ "\$1" = pull ]; then
   n=\$(cat "$work/pulls" 2>/dev/null || echo 0); n=\$((n + 1)); echo "\$n" >"$work/pulls"
   if [ "\$n" -le "\${FAIL_PULLS:-0}" ]; then echo "Error: 618 jwt:expired" >&2; exit 1; fi
+  echo "\$*" >"$work/pull-args"
   touch "\$4/\${2#*/}-1.2.3.tgz"
 fi
 exit 0
@@ -36,6 +37,12 @@ check "three failures give up" "1|3|none" "$(run 3)"
 rm -f "$work/pulls"
 msg="$(FAIL_PULLS=1 FETCH_RETRY_DELAY=0 PATH="$work/bin:$PATH" bash "$here/fetch-chart.sh" nats https://example.invalid nats "$work/d2" 2>&1 >/dev/null || true)"
 check "a retry says which attempt failed" 1 "$(grep -c 'attempt 1 of 3' <<<"$msg")"
+rm -rf "$work/d3"
+PATH="$work/bin:$PATH" bash "$here/fetch-chart.sh" nats https://example.invalid nats "$work/d3" 2.15.3 >/dev/null 2>&1
+check "a version pins the download" "pull nats/nats --destination $work/d3 --version 2.15.3" "$(cat "$work/pull-args")"
+rm -rf "$work/d4"
+PATH="$work/bin:$PATH" bash "$here/fetch-chart.sh" nats https://example.invalid nats "$work/d4" >/dev/null 2>&1
+check "no version takes the newest" "pull nats/nats --destination $work/d4" "$(cat "$work/pull-args")"
 check "missing arguments are a usage error" 64 "$(bash "$here/fetch-chart.sh" a b 2>/dev/null; echo $?)"
 
 [ "$failures" -eq 0 ] || { echo "$failures failed"; exit 1; }

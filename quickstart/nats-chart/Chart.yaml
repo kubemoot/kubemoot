@@ -1,0 +1,16 @@
+# The NATS chart the installer deploys, pinned (OpenSSF Pinned-Dependencies). kmctl install reads the
+# version below from this file, which Publish Release ships in installer-manifests.tar.gz, and installs
+# exactly that chart. This file is not a chart anyone installs: it exists so Dependabot (the helm
+# ecosystem, .github/dependabot.yml) proposes bumps like any other dependency, and a bump runs through
+# CI and Staging. The chart's server minor must equal the nats-server minor in every go.mod, the server
+# the tests embed: quickstart/nats-pin-check.sh fails a bump that moves one without the other. The nats
+# chart's version is its server's version (since 2.12), so the check reads the minor from it.
+apiVersion: v2
+name: kubemoot-quickstart-nats
+description: Pins the upstream NATS chart that kmctl install deploys
+type: application
+version: 0.0.0
+dependencies:
+  - name: nats
+    version: 2.15.3
+    repository: https://nats-io.github.io/k8s/helm/charts/

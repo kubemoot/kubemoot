@@ -15,6 +15,7 @@ unreleased testing).
 
 | File | What |
 |---|---|
+| `nats-chart/Chart.yaml` | the one place that names the NATS chart version `kmctl install` installs (a dependency pin Dependabot bumps; `nats-pin-check.sh` fails a bump whose server minor differs from the `nats-server` in the `go.mod` files) |
 | `nats-values.yaml` | values of the upstream NATS chart: JetStream on, one replica, operator mode |
 | `operator-values.yaml` | the operator chart's values for the trial: placement service, dashboard with no route, a `ModelServer` for Ollama and one model, `granite4.1:3b`, in the catalog |
 | `ollama.yaml` | the CPU Ollama Deployment, used when no model server runs on the machine. Its models live on a 10 Gi PersistentVolumeClaim (`ollama-models`, the cluster's default StorageClass), so a restart of its pod, the operator or the node does not download them again; the Deployment uses the `Recreate` strategy because that volume can be held by one pod at a time, and `kmctl uninstall` deletes the volume. Rerunning `kmctl install --rerun` over an install from before this volume existed replaces the Ollama Deployment and downloads the models once more, onto the new volume |

@@ -44,6 +44,17 @@ updates:
     commit-message:
       prefix: "chore(deps)"
 
+  # The NATS chart the installer pins (quickstart/nats-chart/Chart.yaml; kmctl install reads it).
+  # quickstart/nats-pin-check.sh fails a bump whose server minor differs from go.mod's nats-server.
+  - package-ecosystem: helm
+    directories:
+      - "/quickstart/nats-chart"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "chore(deps)"
+
   - package-ecosystem: gomod
     directories:
       - "/accelerator-mcp"

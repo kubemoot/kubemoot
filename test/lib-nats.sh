@@ -17,7 +17,7 @@ open(sys.argv[3], "w").write(values)
 PY
   kubectl apply -f "$work/trust-secret.yaml" >/dev/null
   local chart
-  chart="$("$root/quickstart/fetch-chart.sh" nats https://nats-io.github.io/k8s/helm/charts/ nats "$work/nats-chart")"
+  chart="$("$root/quickstart/fetch-chart.sh" nats https://nats-io.github.io/k8s/helm/charts/ nats "$work/nats-chart" "$(yq '.dependencies[] | select(.name == "nats") | .version' "$root/quickstart/nats-chart/Chart.yaml")")"
   helm upgrade --install nats "$chart" --namespace nats --create-namespace \
     --values "$root/quickstart/nats-values.yaml" --values "$work/trust-values.yaml" --wait --timeout 10m >/dev/null
 }
