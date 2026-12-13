@@ -83,6 +83,17 @@ func (h *harness) Cancel(_ context.Context, id sdk.TaskID) error {
 	return nil
 }
 
+// threadsRun is the thread of every turn the harness was handed, in order.
+func (h *harness) threadsRun() []string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	out := make([]string, 0, len(h.msgs))
+	for _, m := range h.msgs {
+		out = append(out, m.ContextID)
+	}
+	return out
+}
+
 func (h *harness) firstMessage() *sdk.Message {
 	h.mu.Lock()
 	defer h.mu.Unlock()

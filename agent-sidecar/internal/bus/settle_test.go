@@ -38,6 +38,17 @@ func TestATerminalSignalThatCouldNotBePublishedIsRetried(t *testing.T) {
 	}
 }
 
+// awaitQueued waits until the agent says the turn of the thread is queued for a slot.
+func (p *pod) awaitQueued(t *testing.T, thread string) {
+	t.Helper()
+	for {
+		m := p.next(t)
+		if m.ThreadID == thread && m.MessageType == waiting && m.Metadata["reason"] == "queued" {
+			return
+		}
+	}
+}
+
 func TestATurnWaitingForASlotSaysSoAndCanBeStoppedWhileItWaits(t *testing.T) {
 	gate := make(chan struct{})
 	p := newPod(t, options{}, func(ctx context.Context, _ *sdk.Message, _ *turn.Meter) (a2a.Result, error) {
@@ -50,22 +61,19 @@ func TestATurnWaitingForASlotSaysSoAndCanBeStoppedWhileItWaits(t *testing.T) {
 	p.advisory(t, "q1", agent)
 	p.nextOf(t, evaluating)
 	p.advisory(t, "q2", agent)
-	for {
-		m := p.next(t)
-		if m.ThreadID == "q2" && m.MessageType == waiting && m.Metadata["reason"] == "queued" {
-			break
-		}
-	}
+	p.awaitQueued(t, "q2")
 	p.send(t, "stop_requested", "human", "q2", nil)
 	// A stop that reaches a queued turn leaves nothing to observe: no signal, no settled delivery, and
-	// the "ignored" count also takes the agent's own echoed signals. The pause stands for the stop
-	// being delivered before the slot comes free; the check below fails if it was not.
-	time.Sleep(400 * time.Millisecond)
+	// the "ignored" count also takes the agent's own echoed signals. The runner takes the bus messages
+	// of one subscription in order, so a third thread that is seen to queue proves the stop was already
+	// delivered before the slot comes free.
+	p.advisory(t, "q3", agent)
+	p.awaitQueued(t, "q3")
 	close(gate)
 	p.nextOf(t, agree) // q1 finishes
-	p.quiet(t, 500*time.Millisecond)
-	if n := p.h.calls.Load(); n != 1 {
-		t.Fatalf("the stopped, queued turn must never reach the harness; %d turns ran", n)
+	p.nextOf(t, agree) // q3 takes the slot after it
+	if ran := p.h.threadsRun(); len(ran) != 2 || ran[0] != "q1" || ran[1] != "q3" {
+		t.Fatalf("the stopped, queued turn must never reach the harness; the turns that ran: %v", ran)
 	}
 }
 
