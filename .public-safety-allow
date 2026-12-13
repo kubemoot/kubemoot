@@ -1,0 +1,20 @@
+# PATH|PATTERN|REASON: a finding of public-safety that is not a leak. One entry covers one file and one pattern.
+agent-runtime/src/test/java/ai/kubemoot/agent/memory/MootStoreMemoryIT.java|github-token|a test fixture: a fake credential that the redaction or screening code must catch
+architecture/fixtures/names-no-homelab/host-in-chart-values/operator/chart/kubemoot-operator/values.yaml|dijure-domain|an architecture fixture that must fail the neutral-names rule
+moot-store/internal/api/api_test.go|github-token|a test fixture: a fake credential that the redaction or screening code must catch
+moot-store/internal/store/contract/memory.go|github-token|a test fixture: a fake credential that the redaction or screening code must catch
+moot-store/internal/store/contract/records.go|github-token|a test fixture: a fake credential that the redaction or screening code must catch
+moot-store/internal/store/policy_test.go|github-token|a test fixture: a fake credential that the redaction or screening code must catch
+operator/internal/controller/conversation_export_test.go|github-token|a test fixture: a fake credential that the redaction or screening code must catch
+operator/internal/controller/memory_export_test.go|github-token|a test fixture: a fake credential that the redaction or screening code must catch
+operator/pkg/crewmemory/ompi/build_test.go|github-token|a test fixture: a fake credential that the redaction or screening code must catch
+operator/pkg/crewmemory/ompi/export_test.go|aws-access-key|a test fixture: a fake credential that the redaction or screening code must catch
+operator/pkg/secretscreen/secretscreen_test.go|aws-access-key|a test fixture: a fake credential that the redaction or screening code must catch
+operator/pkg/secretscreen/secretscreen_test.go|github-token|a test fixture: a fake credential that the redaction or screening code must catch
+placement-core/src/main/java/ai/kubemoot/agent/nats/NatsConnectionSettings.java|private-key|the PEM header constant the loader strips, not a key
+placement-core/src/test/java/ai/kubemoot/agent/nats/NatsConnectionSettingsTest.java|private-key|a test fixture: a fake credential that the redaction or screening code must catch
+scripts/check-neutral-names.test.sh|dijure-domain|a test case naming the deployment host the neutral-names rule must refuse
+testdata/redact-cases.json|aws-access-key|a test fixture: a fake credential that the redaction or screening code must catch
+testdata/redact-cases.json|github-fine-grained-token|a test fixture: a fake credential that the redaction or screening code must catch
+testdata/redact-cases.json|github-token|a test fixture: a fake credential that the redaction or screening code must catch
+testdata/redact-cases.json|private-key|a test fixture: a fake credential that the redaction or screening code must catch
