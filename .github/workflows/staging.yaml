@@ -384,7 +384,6 @@ jobs:
       security-events: write
       actions: read
     with:
-      ref: ${{ github.sha }}
       languages: ${{ inputs.codeql_languages }}
 
   # Runs no tests: it reads the coverage the test jobs uploaded, so each test runs once per Staging run.
