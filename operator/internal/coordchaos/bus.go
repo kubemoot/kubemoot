@@ -41,7 +41,8 @@ type watcher struct {
 	ctx       jetstream.ConsumeContext
 	stream    jetstream.Stream
 	subject   string
-	from      time.Time // messages the stream stored before this are not the consumer's to read
+	from      time.Time // with a start time: messages the stream stored before this are not the consumer's to read
+	floor     uint64    // without one: messages up to this stream sequence were stored before the consumer began
 	processed atomic.Uint64
 }
 
@@ -91,7 +92,7 @@ func (b *NATSBus) watch(ctx context.Context, stream, subject string, since time.
 		if err != nil {
 			return nil, fmt.Errorf(errReadingStream, stream, err)
 		}
-		w.from = info.Created
+		w.floor = info.Delivered.Stream
 	}
 	w.ctx, err = cons.Consume(func(m jetstream.Msg) {
 		h(m)
@@ -200,7 +201,7 @@ func (w *watcher) lastToRead(ctx context.Context) (uint64, error) {
 	if err != nil {
 		return 0, err
 	}
-	if msg.Time.Before(w.from) {
+	if msg.Sequence <= w.floor || msg.Time.Before(w.from) {
 		return 0, nil
 	}
 	return msg.Sequence, nil
