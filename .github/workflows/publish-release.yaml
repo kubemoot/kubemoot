@@ -288,7 +288,7 @@ jobs:
     permissions:
       statuses: write
     steps:
-      - uses: kubemoot/release-actions/record-status@4f6c5cbb9b7e2a2512f59a4a20faf13c70c400f7 # release-actions main (kubemoot/release-actions#28)
+      - uses: kubemoot/release-actions/record-status@e26d7c5cebc51b3f754d65aadab82dd8a289c93f # release-actions main (kubemoot/release-actions#32)
         with:
           commits: ${{ needs.candidate.outputs.sha }}
           needs: ${{ toJSON(needs) }}
@@ -303,7 +303,7 @@ jobs:
     permissions:
       statuses: write
     steps:
-      - uses: kubemoot/release-actions/record-status@4f6c5cbb9b7e2a2512f59a4a20faf13c70c400f7 # release-actions main (kubemoot/release-actions#28)
+      - uses: kubemoot/release-actions/record-status@e26d7c5cebc51b3f754d65aadab82dd8a289c93f # release-actions main (kubemoot/release-actions#32)
         with:
           commits: ${{ needs.candidate.outputs.sha }}
           needs: ${{ toJSON(needs) }}
@@ -345,8 +345,7 @@ jobs:
         uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
 
       - name: Set up the release helpers
-        # TODO pin: repin this release-actions pin to the main commit with the highlights change (feat(release): lead the release notes with highlights); until then the pinned lib ignores RL_HIGHLIGHTS_FILE. Remove the rl_highlights skip guard in .github/scripts/test-publish-release.sh in the repin commit.
-        uses: kubemoot/release-actions/setup@75c040721eec9b30753420c7f036e678e41bbebd # v0.13.4
+        uses: kubemoot/release-actions/setup@e26d7c5cebc51b3f754d65aadab82dd8a289c93f # release-actions main (kubemoot/release-actions#32)
 
       - name: Test the release scripts
         run: |

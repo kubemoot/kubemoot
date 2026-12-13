@@ -123,7 +123,7 @@ jobs:
           version: 'v3.19.0'
 
       - name: Set up the release helpers
-        uses: kubemoot/release-actions/setup@75c040721eec9b30753420c7f036e678e41bbebd # v0.13.4
+        uses: kubemoot/release-actions/setup@e26d7c5cebc51b3f754d65aadab82dd8a289c93f # release-actions main (kubemoot/release-actions#32)
 
       - name: Test the export scripts and the scripts the quickstart runs from the export
         if: ${{ inputs.run_tests }}
