@@ -192,3 +192,32 @@ func TestNATSBusCatchUpCoversEveryWriteMadeJustBefore(t *testing.T) {
 		}
 	}
 }
+
+// With no start time the bus reads only what is written after it starts: a write that was already in
+// the stream is not waited for, so CatchUp returns at once, and the store holds only the later one.
+func TestNATSBusWithoutStartTimeWaitsOnlyForWritesAfterItStarted(t *testing.T) {
+	url := startNATS(t)
+	js, _ := provision(t, url)
+	const subject = "kubemoot.coordinator.hello.hello.thread-p"
+	publish(t, js, subject, `{"v":1,"eventId":"thread-p/1","type":"thread_opened","threadId":"thread-p"}`)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	bus, err := DialBus(ctx, url, "hello", "hello", time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer bus.Close()
+	if err := bus.CatchUp(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if events, _ := bus.Store().Counts(); events != 0 {
+		t.Fatalf("a write made before the bus started was read: %d events", events)
+	}
+	publish(t, js, subject, `{"v":1,"eventId":"thread-p/2","type":"thread_opened","threadId":"thread-p"}`)
+	if err := bus.CatchUp(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if events, _ := bus.Store().Counts(); events != 1 {
+		t.Fatalf("want the one write made after the start, the store holds %d events", events)
+	}
+}
