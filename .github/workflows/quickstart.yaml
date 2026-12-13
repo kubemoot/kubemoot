@@ -126,6 +126,7 @@ on:
       - 'test/quickstart/**'
       - 'operator/chart/**'
       - 'operator/api/**'
+      - '**/go.mod'
       - '.github/workflows/quickstart.yaml'
       - '.github/scripts/quickstart-released.sh'
       - '.github/scripts/quickstart-rehearsal-registry.sh'
@@ -138,6 +139,7 @@ on:
       - 'test/quickstart/**'
       - 'operator/chart/**'
       - 'operator/api/**'
+      - '**/go.mod'
       - '.github/workflows/quickstart.yaml'
       - '.github/scripts/quickstart-released.sh'
       - '.github/scripts/quickstart-rehearsal-registry.sh'
@@ -198,6 +200,7 @@ jobs:
       - name: Lint and test the quickstart scripts
         run: |
           shellcheck -x quickstart/fetch-chart.sh quickstart/fetch-chart.test.sh quickstart/quickstart-guard.test.sh \
+            quickstart/nats-pin-check.sh quickstart/nats-pin-check.test.sh \
             test/quickstart/ask-crew.sh test/quickstart/ask-crew.test.sh \
             test/quickstart/check-placement.sh test/quickstart/check-placement.test.sh \
             test/quickstart/kmctl-ref.sh test/quickstart/kmctl-ref.test.sh test/quickstart/kmctl-contract.sh test/quickstart/kmctl-contract.test.sh \
@@ -207,6 +210,8 @@ jobs:
             .github/scripts/quickstart-rehearsal-registry.sh .github/scripts/test-quickstart-rehearsal-registry.sh
           bash quickstart/fetch-chart.test.sh
           bash quickstart/quickstart-guard.test.sh
+          bash quickstart/nats-pin-check.test.sh
+          bash quickstart/nats-pin-check.sh
           bash test/quickstart/ask-crew.test.sh
           bash test/quickstart/check-placement.test.sh
           bash test/quickstart/kmctl-ref.test.sh
