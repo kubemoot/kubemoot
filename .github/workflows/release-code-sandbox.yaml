@@ -52,7 +52,7 @@ jobs:
 
       - name: Calculate the release candidate version
         id: version
-        uses: kubemoot/release-actions/release-candidate-version@75c040721eec9b30753420c7f036e678e41bbebd # v0.13.4
+        uses: kubemoot/release-actions/release-candidate-version@e26d7c5cebc51b3f754d65aadab82dd8a289c93f # release-actions main (kubemoot/release-actions#32)
         with:
           tag_prefix: "code-sandbox-v"
           force: ${{ inputs.force_release }}
