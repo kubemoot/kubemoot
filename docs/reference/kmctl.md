@@ -205,7 +205,8 @@ kmctl install [--context NAME | --new-kind] [--model-server host|cpu] [--model N
 Install Kubemoot on one machine from the published charts: the operator, NATS and a starter crew named `hello`. It
 asks where to install, which model server and which model, shows the plan, installs, and ends on a readiness check.
 Every question has a flag, so a fully flagged run asks nothing. `--ask "QUESTION"` adds a last step that puts a question
-to the crew. `--source`, `--insecure-registry` and `--registry-auth` take the charts and images from a private registry.
+to the crew. `--source`, `--insecure-registry` and `--registry-auth` take the charts and images from a private registry. `--manifests DIR` (or the `KMCTL_MANIFESTS` environment
+variable; the flag wins) uses the installer manifests in a directory instead of the download, without checking them.
 [Install with kmctl](/docs/introduction/install/) documents the screens, every flag and the model choice, and
 [After You Install](/docs/introduction/next-steps/) says what to do next.
 
