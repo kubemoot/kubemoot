@@ -37,6 +37,10 @@
 # a push-started run therefore ends quietly (a notice, no report-held-chart.sh): the release runs the chart
 # through workflow_run when it finishes, and a report now could see no release yet and dispatch a second.
 #
+# A merge that raised no push event (a bot, or a GITHUB_TOKEN) starts none of the above. Reconcile
+# Candidates (reconcile-candidates.yaml) reads the state on a schedule and dispatches the component
+# release that is behind main and, when none is, this workflow when its candidate is behind.
+#
 # Chart builds run one at a time (concurrency group operator-chart, cancel-in-progress: false:
 # a running chart run is never cancelled, and the runs that arrive meanwhile, from workflow_run
 # and from the dispatches above, queue as a single pending run that a newer one replaces). A

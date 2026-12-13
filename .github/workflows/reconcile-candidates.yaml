@@ -1,0 +1,64 @@
+# Reconcile Candidates: every merge to main gets the candidates its changed paths need.
+#
+# A merge made by a bot, or by a workflow's GITHUB_TOKEN, raises no push event, so the release
+# workflows whose path filters it matches never start; a merge that changes only what the install
+# test runs makes no component image at all. This workflow reads the state instead of waiting for
+# an event: on a schedule it compares each component's sources with its newest candidate's commit
+# and the newest chart candidate with main (.github/scripts/reconcile-candidates.sh), and
+# dispatches the release that is behind and that nothing is building. A person merging does not
+# have to remember a dispatch, and a release that is behind is found within the interval.
+#
+# Dispatching with GITHUB_TOKEN raises workflow_dispatch runs (unlike push); a component release
+# dispatched here ends with the job that dispatches the chart release (dispatch-chart.yaml).
+#
+# GitHub disables a scheduled workflow after 60 days without activity in the repository. Kubemoot
+# merges to main daily, which keeps this one alive; if main goes quiet that long, the check stops
+# silently and needs enabling again (Actions tab, Reconcile Candidates, Enable workflow).
+name: Reconcile Candidates
+
+on:
+  schedule:
+    - cron: '7,37 * * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Report what would be dispatched and dispatch nothing'
+        required: false
+        default: false
+        type: boolean
+
+concurrency:
+  group: reconcile-candidates
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+jobs:
+  reconcile:
+    if: github.repository == 'kubemoot/kubemoot'
+    # Nothing here needs the cluster, so it does not take a homelab runner.
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: write   # reads the release runs; dispatches the release that is behind
+    steps:
+      # main, with every tag and the history the path filters are compared over, no file blobs
+      # beyond the scripts.
+      - name: Checkout main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+          fetch-depth: 0
+          fetch-tags: true
+          filter: blob:none
+
+      - name: Reconcile the candidates with main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RECONCILE_DRY_RUN: ${{ inputs.dry_run || false }}
+        run: bash .github/scripts/reconcile-candidates.sh
