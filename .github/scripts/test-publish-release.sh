@@ -602,7 +602,7 @@ check "its notes list the chart's changes only" "1|0" \
 # The pinned release-lib answers this only once it has rl_highlights (TODO pin).
 if grep -q "^rl_highlights()" "$RELEASE_LIB"; then
   mkdir -p .github
-  printf '<!-- release: 0.92 -->\nA release of streaming.\n\n### New\n\n- Streaming tokens.\n' > .github/release-highlights.md
+  printf '<!-- release: 0.92.583 -->\nA release of streaming.\n\n### New\n\n- Streaming tokens.\n' > .github/release-highlights.md
   DRY_RUN=true RC_TAG=latest run_publish vllmhl && status=0 || status=$?
   check "a dry run with a highlights file succeeds" 0 "$status"
   check "the operator notes carry the highlights" 1 "$(grep -c '^A release of streaming\.$' "${root}/out-vllmhl/notes.md")"
