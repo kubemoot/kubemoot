@@ -92,6 +92,54 @@ The signal vocabulary draws on sociocracy 3.0 and consensus practice such as
 [voting versus consensus in multi-agent debate](https://arxiv.org/abs/2502.19130) found
 consensus improves results on knowledge tasks.
 
+### Why words, not neuralese
+
+"Neuralese" is the umbrella term for machine-to-machine communication or reasoning that
+uses vectors (hidden states, embeddings, a KV cache) or non-human shorthand instead of
+readable words. Research reports gains: CIPHER
+([Pham et al., "Let Models Speak Ciphers"](https://arxiv.org/abs/2310.06272)) passes
+embedding-weighted outputs instead of sampled tokens, and later work shares KV caches
+between models. The gain is fewer generated and re-read tokens, and less information
+lost by sampling one word. The bytes on NATS are not the cost. The tokens the receiving
+model must read and write are.
+
+Kubemoot sends words, for four reasons:
+
+1. **Crews mix models.** Kubemoot picks the model per inference call, so one discussion
+   can span a small local model, a large one, and a hosted endpoint. A hidden-state
+   vector means something only to the model, or a near-identical copy, that produced it.
+   Different models would need a trained translator per pair, and hosted APIs do not
+   expose hidden states.
+2. **The moot reads what agents say.** Consensus signals, the review, the fitness judge,
+   and claims with their sources all depend on reading the message. A vector cannot be
+   checked against a source or scored.
+3. **People read the table.** Thread history, conversation export, debugging a crew, and
+   teaching agents in their role and purpose all need a readable discussion. A crew
+   failure is a measurement only when someone can see why it failed.
+4. **Governance and audit inspect messages.** ADL rules and the audit trail would have
+   nothing to read.
+
+Kubemoot takes the middle ground instead: spend fewer tokens while keeping every message
+readable.
+
+- **Claims point at evidence.** With `spec.claims.sourced` on a Crew, each factual claim
+  carries refs to stored results or retrieved chunks, so an agent names its evidence
+  instead of pasting it. The setting is off by default. See
+  [Claims and their sources](#claims-and-their-sources).
+- **Stored results are referenced, not re-quoted.** Each tool result is a file in the
+  discussion's workspace. The discussion carries the file's description, and agents read
+  only the slice they need. See [The Workspace](../../concepts/workspace/).
+- **Agents ask for less at the source.** The read-ops tools return bounded slices of a
+  stored result, and the MCP gateway answers an oversized tool result with an error that
+  tells the agent to filter, select fields, or request a shorter range. See
+  [Tool result size limits](../../reference/mcpgateway-guide/#tool-result-size-limits).
+- **Vector-level reuse stays inside one model server.** Prefix caching in a server such
+  as vLLM reuses the computed state of a shared prompt beginning and is invisible to the
+  protocol. Kubemoot tracks its hit rate; see
+  [Scrape vLLM metrics with Prometheus](../../operating/gpu-worker-nodes/#scrape-vllm-metrics-with-prometheus).
+
+Neuralese becomes worth revisiting only for a crew whose agents all run the same model.
+
 ## The discussion table
 
 Every discussion happens on NATS JetStream subjects,
