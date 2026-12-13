@@ -160,29 +160,37 @@ func (f *fakeBao) put(w http.ResponseWriter, path string, raw []byte) {
 }
 
 func (f *fakeBao) list(w http.ResponseWriter, path string) {
-	prefix := strings.TrimSuffix(path, "/") + "/"
-	var keys []string
-	seen := map[string]bool{}
-	for p := range f.secrets {
-		if strings.HasPrefix(p, prefix) {
-			if s := f.live(p); s != nil && s.hasValue {
-				rest := strings.TrimPrefix(p, prefix)
-				if i := strings.Index(rest, "/"); i >= 0 {
-					rest = rest[:i+1]
-				}
-				if !seen[rest] {
-					seen[rest] = true
-					keys = append(keys, rest)
-				}
-			}
-		}
-	}
+	keys := f.listKeys(strings.TrimSuffix(path, "/") + "/")
 	if len(keys) == 0 {
 		http.Error(w, `{"errors":[]}`, http.StatusNotFound)
 		return
 	}
 	sort.Strings(keys)
 	_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"keys": keys}})
+}
+
+// listKeys returns the distinct next path segments, with a trailing slash for a folder, of the
+// live secrets under prefix.
+func (f *fakeBao) listKeys(prefix string) []string {
+	var keys []string
+	seen := map[string]bool{}
+	for p := range f.secrets {
+		if !strings.HasPrefix(p, prefix) {
+			continue
+		}
+		if s := f.live(p); s == nil || !s.hasValue {
+			continue
+		}
+		rest := strings.TrimPrefix(p, prefix)
+		if i := strings.Index(rest, "/"); i >= 0 {
+			rest = rest[:i+1]
+		}
+		if !seen[rest] {
+			seen[rest] = true
+			keys = append(keys, rest)
+		}
+	}
+	return keys
 }
 
 // state answers the metadata read: the current version and when it was deleted, if it was.
