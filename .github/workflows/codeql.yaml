@@ -2,8 +2,9 @@
 # (actions,javascript-typescript,python), so each commit has a code-scanning check run (OpenSSF Scorecard SAST), and the
 # all-checks gate waits for it. The full analysis runs only when a release is being staged and on
 # demand, never on a push to main or a timer. The Staging workflow (staging.yaml) calls this
-# workflow for a release candidate. Run it alone, for any branch or commit and any languages:
-#   gh workflow run codeql.yaml -f ref=agent/x -f languages=go,actions
+# workflow for a release candidate. Run it alone, for any branch and any languages
+# (the run's own commit is analyzed):
+#   gh workflow run codeql.yaml --ref agent/x -f languages=go,actions
 #
 # This replaces the repository's CodeQL default setup, which analyzes every language on every
 # pull request and cannot be narrowed (default setup and an advanced workflow cannot both be
@@ -16,20 +17,12 @@ on:
   pull_request:
   workflow_call:
     inputs:
-      ref:
-        description: The branch or commit to analyze (default the triggering commit).
-        type: string
-        default: ''
       languages:
         description: Comma-separated CodeQL languages (go, java-kotlin, javascript-typescript, python, actions).
         type: string
         default: 'go,java-kotlin,javascript-typescript,python,actions'
   workflow_dispatch:
     inputs:
-      ref:
-        description: The branch or commit to analyze (default the triggering commit).
-        type: string
-        default: ''
       languages:
         description: Comma-separated CodeQL languages (go, java-kotlin, javascript-typescript, python, actions).
         type: string
@@ -83,8 +76,6 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ inputs.ref }}
 
       - name: Set up Go
         if: matrix.language == 'go'

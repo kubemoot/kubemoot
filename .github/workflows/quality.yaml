@@ -1,7 +1,8 @@
 # Quality: the SonarQube analysis, run before a release and on demand, never on a pull request or a
 # push to main (the Short CI stays short). The Staging workflow (staging.yaml) calls it and
-# records the quality gate with the rest; run it alone for any branch or commit:
-#   gh workflow run quality.yaml -f ref=agent/x
+# records the quality gate with the rest; run it alone for any branch (the run's own commit is
+# analyzed, so a branch never runs in main's cache scope):
+#   gh workflow run quality.yaml --ref agent/x
 # SonarQube is reachable from the self-hosted cluster runners only. This workflow runs no tests:
 # the test jobs of the Staging run that calls it (every tier, no -short) upload their coverage as
 # artifacts and it hands those to the scanner, so each test runs once.
@@ -9,17 +10,7 @@ name: Quality
 
 on:
   workflow_call:
-    inputs:
-      ref:
-        description: The branch or commit to analyze (default the triggering commit).
-        type: string
-        default: ''
   workflow_dispatch:
-    inputs:
-      ref:
-        description: The branch or commit to analyze (default the triggering commit).
-        type: string
-        default: ''
 
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
@@ -35,7 +26,6 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.ref }}
           fetch-depth: 0  # Full history for SonarQube new code detection
 
       # ── Coverage ─────────────────────────────────────────────────────
