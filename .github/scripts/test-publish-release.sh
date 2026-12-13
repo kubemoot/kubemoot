@@ -598,6 +598,20 @@ check "the operator release is still named" 1 "$(grep -c '^operator-chart-v0.92.
 check "its notes give the install command" 1 "$(grep -c 'helm install vllm-gpu oci://ghcr.test/kubemoot/charts/kubemoot-vllm --version 0.1.0' "${root}/out-vllm/notes-vllm.md")"
 check "its notes list the chart's changes only" "1|0" \
   "$(grep -c '^- The kubemoot-vllm chart (' "${root}/out-vllm/notes-vllm.md")|$(grep -c 'later work' "${root}/out-vllm/notes-vllm.md" || true)"
+# Highlights lead the operator notes and not the vllm chart's.
+# The pinned release-lib answers this only once it has rl_highlights (TODO pin).
+if grep -q "^rl_highlights()" "$RELEASE_LIB"; then
+  mkdir -p .github
+  printf '<!-- release: 0.92 -->\nA release of streaming.\n\n### New\n\n- Streaming tokens.\n' > .github/release-highlights.md
+  DRY_RUN=true RC_TAG=latest run_publish vllmhl && status=0 || status=$?
+  check "a dry run with a highlights file succeeds" 0 "$status"
+  check "the operator notes carry the highlights" 1 "$(grep -c '^A release of streaming\.$' "${root}/out-vllmhl/notes.md")"
+  check "the highlights come before the changes list" 1 "$(awk '/^- Streaming tokens\./{h=NR} /^## Changes since/{c=NR} END{print (h && c && h < c) ? 1 : 0}' "${root}/out-vllmhl/notes.md")"
+  check "the vllm chart notes carry no highlights" 0 "$(grep -c 'A release of streaming' "${root}/out-vllmhl/notes-vllm.md" || true)"
+  rm -f .github/release-highlights.md
+else
+  echo "skip highlights: the pinned release-lib has no rl_highlights"
+fi
 check "dry run creates no vllm tag" "" "$(git tag -l 'vllm-chart-v0.1.0')"
 check "the vllm chart is stamped from its candidate's commit" "$vllm_commit" "$(git rev-list -n 1 vllm-chart-v0.1.0-rc.0)"
 check "git keeps the vllm chart at 0.0.0" "version: 0.0.0" "$(grep '^version:' "${vllm_chart_dir:-vllm/charts/kubemoot-vllm}/Chart.yaml")"

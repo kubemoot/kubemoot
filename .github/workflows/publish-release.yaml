@@ -345,6 +345,7 @@ jobs:
         uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
 
       - name: Set up the release helpers
+        # TODO pin: repin this release-actions pin to the main commit with the highlights change (feat(release): lead the release notes with highlights); until then the pinned lib ignores RL_HIGHLIGHTS_FILE and the notes are the filtered list only.
         uses: kubemoot/release-actions/setup@75c040721eec9b30753420c7f036e678e41bbebd # v0.13.4
 
       - name: Test the release scripts
