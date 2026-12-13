@@ -319,10 +319,21 @@ jobs:
       contents: write
       packages: write # push the images and chart to GHCR with the workflow's own token
       id-token: write # cosign keyless signing of the published images and chart
+      statuses: read # the release evidence recorded on the candidate's commit
     outputs:
       chart_version: ${{ steps.publish.outputs.chart_version }}
       subjects: ${{ steps.publish.outputs.subjects }}
     steps:
+      # The read-only gate: the candidate's commit carries the evidence the release preflight
+      # checks (Staging, the dry run, the rehearsals, the walkthrough verdict) as commit
+      # statuses. A real run is refused without them; a dry run only reports what is missing.
+      - name: Require the release evidence recorded on the commit
+        uses: kubemoot/release-actions/require-release-evidence@25091a1dbd49a56f0da022076fb3e986a77529c6 # release-actions agent/release-preflight-gate, repin to main once merged
+        with:
+          commit: ${{ needs.candidate.outputs.sha }}
+          contexts: staging release/dry-run release/rehearsal release/walkthrough
+          dry-run: ${{ inputs.dry_run }}
+
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
