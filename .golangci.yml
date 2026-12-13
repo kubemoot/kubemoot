@@ -15,6 +15,7 @@ linters:
     - errcheck
     - ginkgolinter
     - goconst
+    - gocognit
     - gocyclo
     - govet
     - ineffassign
@@ -31,6 +32,13 @@ linters:
     gocyclo:
       # Ecosystem cyclomatic complexity gate: CC <= 10.
       min-complexity: 10
+    gocognit:
+      # Mirrors SonarQube go:S3776 (cognitive complexity 15), tests included.
+      min-complexity: 15
+    goconst:
+      # Mirrors SonarQube go:S1192 (3 occurrences, literal length 5).
+      min-len: 5
+      min-occurrences: 3
     revive:
       rules:
         - name: comment-spacings
