@@ -67,6 +67,8 @@
 #                     (the workflow's GITHUB_TOKEN; a dry run needs neither)
 #   STANDALONE_IMAGES images released on their own (default below)
 #   OUT_DIR           where packaged charts and notes.md land (default: release-files)
+#   HIGHLIGHTS_FILE   the optional hand-written highlights the operator release notes lead
+#                     with (default: .github/release-highlights.md; see rl_highlights)
 #   RELEASE_LIB       release-lib.sh of kubemoot/release-actions (its actions set it)
 set -euo pipefail
 # The release token leaves the environment before any other command runs (see push-token.sh).
@@ -87,6 +89,7 @@ RC_TAG="${RC_TAG:-latest}"
 DRY_RUN="${DRY_RUN:-true}"
 PUBLISH_CANDIDATE="${PUBLISH_CANDIDATE:-false}"
 STANDALONE_IMAGES="${STANDALONE_IMAGES:-code-sandbox workspace-access scheduling-mcp test-runner}"
+HIGHLIGHTS_FILE="${HIGHLIGHTS_FILE:-.github/release-highlights.md}"
 OUT_DIR="$(mkdir -p "${OUT_DIR:-release-files}" && cd "${OUT_DIR:-release-files}" && pwd)"
 : "${REGISTRY:?REGISTRY required}"
 : "${RELEASE_REGISTRY:?RELEASE_REGISTRY required}"
@@ -309,7 +312,7 @@ write_vllm_notes() {
     echo "  --namespace vllm --create-namespace -f values.yaml"
     echo '```'
     echo
-    rl_notes_document "$(rl_latest_final "$VLLM_PREFIX" "$VLLM_SRC")" "$VLLM_SRC" "${VLLM_PREFIX}${VLLM_FINAL}" "$VLLM_DIR"
+    RL_HIGHLIGHTS_FILE="" rl_notes_document "$(rl_latest_final "$VLLM_PREFIX" "$VLLM_SRC")" "$VLLM_SRC" "${VLLM_PREFIX}${VLLM_FINAL}" "$VLLM_DIR"
   } > "${OUT_DIR}/notes-vllm.md"
 }
 
@@ -339,7 +342,7 @@ write_notes() {
       echo "| ${PLAN_NAMES[$i]} | \`${RELEASE_REGISTRY}/${PLAN_NAMES[$i]}:$(target_version "${PLAN_RCS[$i]}")\` |"
     done
     echo
-    rl_notes_document "$prev" "$src" "${CHART_PREFIX}${chart_final}"
+    RL_HIGHLIGHTS_FILE="$HIGHLIGHTS_FILE" rl_notes_document "$prev" "$src" "${CHART_PREFIX}${chart_final}"
   } > "${OUT_DIR}/notes.md"
 }
 
