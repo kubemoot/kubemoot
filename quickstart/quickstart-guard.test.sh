@@ -37,6 +37,11 @@ guard_ok "the Deployment mounts the claim at /root/.ollama" "$([ "$mnt" = /root/
 guard_ok "the Deployment strategy is Recreate" "$([ "$(yq -N 'select(.kind == "Deployment") | .spec.strategy.type' "$oll")" = Recreate ] && echo ok)"
 guard_ok "no emptyDir holds the models" "$([ -z "$(yq -N "select(.kind == \"Deployment\") | .spec.template.spec.volumes[] | select(.name == \"${vol:-none}\" and has(\"emptyDir\"))" "$oll")" ] && echo ok)"
 
+# The CPU Ollama serves every model at the window kmctl declares for it (8192): without the setting
+# Ollama keeps its 4096 default and drops the oldest tokens, the system prompt first, without an error.
+ctx="$(yq -N 'select(.kind == "Deployment") | .spec.template.spec.containers[0].env[] | select(.name == "OLLAMA_CONTEXT_LENGTH") | .value' "$oll")"
+guard_ok "the CPU Ollama serves a context of 8192 (OLLAMA_CONTEXT_LENGTH)" "$([ "$ctx" = 8192 ] && echo ok)"
+
 # The README's download table repeats the sizes models.yaml holds (one source: models.yaml).
 for size in $(sed -nE 's/^[[:space:]]*(- )?sizeGB:[[:space:]]*([0-9.]+).*/\2/p' <(sed -n '/^downloads:/,/^models:/p' "$here/models.yaml")) \
   "$(grep -A3 'ollama: granite4.1:3b' "$here/models.yaml" | sed -nE 's/^[[:space:]]*sizeGB:[[:space:]]*([0-9.]+).*/\1/p')"; do
