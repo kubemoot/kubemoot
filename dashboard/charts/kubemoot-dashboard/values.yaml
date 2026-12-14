@@ -267,7 +267,7 @@ verify:
   # Test runner image for verification jobs. Full reference; a private mirror overrides
   # it alongside image.registry. The public registry holds releases only, so the chart
   # release stamps the tag (0.0.0 in git) with the latest released test-runner.
-  image: ghcr.io/kubemoot/test-runner:0.0.0
+  image: ghcr.io/kubemoot/test-runner:0.351.0@sha256:5e7ea5634568e5451ae5b8decfb4e7c9c960de3c5fc34167b87a83cee19ab873
 
 # Workshop instance: a second Deployment and Service of this same image and tag (never a
 # separate tag), read-only and limited to the namespaces matching one label selector, with
