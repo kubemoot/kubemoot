@@ -13,6 +13,8 @@ import (
 	"github.com/testcontainers/testcontainers-go"
 	tcpg "github.com/testcontainers/testcontainers-go/modules/postgres"
 
+	"github.com/kubemoot/kubemoot/moot-store/conformance"
+	"github.com/kubemoot/kubemoot/moot-store/internal/apitest"
 	"github.com/kubemoot/kubemoot/moot-store/internal/pgdrop"
 	"github.com/kubemoot/kubemoot/moot-store/internal/pgstore"
 	"github.com/kubemoot/kubemoot/moot-store/internal/store"
@@ -267,4 +269,15 @@ func TestADeletedMootsDatabaseIsDropped(t *testing.T) {
 	if err := pgdrop.Drop(context.Background(), admin, cfg.Database); err != nil {
 		t.Errorf("a second drop: %v", err)
 	}
+}
+
+// TestAPIConformance holds the PostgreSQL backend, served by the real handler, to the Moot store API
+// conformance suite: the same checks the NATS backend passes in the short tier.
+func TestAPIConformance(t *testing.T) {
+	s, err := pgstore.New(context.Background(), freshDB(), apitest.StoreConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	conformance.Run(t, apitest.Serve(t, s).Config)
 }
