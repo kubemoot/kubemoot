@@ -246,7 +246,7 @@ The agent runtime reads the file when a call needs it (`ModelBinding`): the stat
 
 ### The engine adapter seam
 
-The operator does not know how any one model server works. It reaches each server through an engine adapter, chosen by the server's `spec.type` from one registry. Ollama and vLLM are registered, and the `ModelServer` CRD admits those two types. Supporting another engine means writing one adapter and registering it. The agent runtime has a matching seam for the call path (see [ChatModelPool and engine adapters](#chatmodelpool-and-engine-adapters)).
+The operator does not know how any one model server works. It reaches each server through an engine adapter, chosen by the server's `spec.type` from one registry. Ollama and vLLM are registered, and the `ModelServer` CRD admits those two types. Supporting another engine means writing one adapter and registering it. The agent runtime has a matching seam for the call path (see [ChatModelPool and engine adapters](#chatmodelpool-and-engine-adapters)). The adapter contract, the fixed-capacity rule for a server that publishes no engine state, and the conformance test every adapter passes are in [Model Server Adapters](../model-server-adapters/).
 
 An adapter does two things:
 
