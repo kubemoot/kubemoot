@@ -49,7 +49,7 @@ func caller(rules ...gateway.ToolRule) gateway.Caller {
 
 func render(t *testing.T, in gateway.Input) []gateway.Object {
 	t.Helper()
-	objs, err := agentgateway.New(agentgateway.Config{JWKSProxyImage: proxyImage}).Render(in)
+	objs, err := agentgateway.New(agentgateway.Config{JWKSProxyImage: proxyImage, ControllerNamespace: controllerNS}).Render(in)
 	if err != nil {
 		t.Fatalf("render: %v", err)
 	}
@@ -411,5 +411,44 @@ func TestTheServiceNameIsTheGatewaysAndTheRouteExistsOnlyWithAService(t *testing
 	rules, _, _ := unstructured.NestedSlice(route.Object, "spec", "rules")
 	if len(rules) != 1 {
 		t.Errorf("a backend with no Service got %d route rules", len(rules))
+	}
+}
+
+const controllerNS = "agentgateway-system"
+
+func jwksPolicyPeers(t *testing.T, objs []gateway.Object) []any {
+	t.Helper()
+	policy := find(objs, "NetworkPolicy", testGateway+"-jwks")
+	if policy == nil {
+		t.Fatal("no NetworkPolicy for the JWKS proxy")
+	}
+	ingress, _, _ := unstructured.NestedSlice(policy.Object, "spec", "ingress")
+	peers, _, _ := unstructured.NestedSlice(ingress[0].(map[string]any), "from")
+	return peers
+}
+
+func TestTheJWKSProxyAdmitsTheProxyAndTheControllerThatFetchesTheKeys(t *testing.T) {
+	peers := jwksPolicyPeers(t, render(t, input()))
+	if len(peers) != 2 {
+		t.Fatalf("%d peers, want the proxy's pods and the controller's", len(peers))
+	}
+	controller := peers[1].(map[string]any)
+	ns := controller["namespaceSelector"].(map[string]any)["matchLabels"].(map[string]any)
+	if ns["kubernetes.io/metadata.name"] != controllerNS {
+		t.Errorf("controller namespace = %v", ns)
+	}
+	pods := controller["podSelector"].(map[string]any)["matchLabels"].(map[string]any)
+	if pods["app.kubernetes.io/name"] != "agentgateway" {
+		t.Errorf("controller pods = %v", pods)
+	}
+}
+
+func TestWithNoControllerNamespaceOnlyTheProxyIsAdmittedToTheKeys(t *testing.T) {
+	objs, err := agentgateway.New(agentgateway.Config{JWKSProxyImage: proxyImage}).Render(input())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if peers := jwksPolicyPeers(t, objs); len(peers) != 1 {
+		t.Errorf("%d peers, want the proxy's pods only", len(peers))
 	}
 }
