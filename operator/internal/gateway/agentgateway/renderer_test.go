@@ -232,11 +232,11 @@ func TestBackendIsOneSSETargetAtItsPath(t *testing.T) {
 	}
 }
 
-func TestOneRouteReachesTheBackend(t *testing.T) {
+func TestOneMCPRouteReachesTheBackend(t *testing.T) {
 	route := find(render(t, input()), "HTTPRoute", agentgateway.GatewayName(testGateway))
 	rules, _, _ := unstructured.NestedSlice(route.Object, "spec", "rules")
 	if len(rules) != 1 {
-		t.Fatalf("%d route rules, want one", len(rules))
+		t.Fatalf("%d route rules, want the one MCP route", len(rules))
 	}
 	refs := rules[0].(map[string]any)["backendRefs"].([]any)
 	if len(refs) != 1 || refs[0].(map[string]any)["name"] != testGateway+"-mcp" {
@@ -374,5 +374,42 @@ func TestOnlyTheNamespacesPodsReachTheProxy(t *testing.T) {
 	}
 	if _, hasNamespace := from[0].(map[string]any)["namespaceSelector"]; hasNamespace {
 		t.Error("the policy admits another namespace")
+	}
+}
+
+func TestAPersonsToolListIsRoutedToTheBackendsServiceBehindTheSameChecks(t *testing.T) {
+	in := input()
+	in.Backend.Service = testGateway
+	objs := render(t, in)
+	route := find(objs, "HTTPRoute", agentgateway.GatewayName(testGateway))
+	rules, _, _ := unstructured.NestedSlice(route.Object, "spec", "rules")
+	if len(rules) != 2 {
+		t.Fatalf("%d route rules, want the MCP route and the person tools route", len(rules))
+	}
+	match := rules[1].(map[string]any)["matches"].([]any)[0].(map[string]any)["path"].(map[string]any)
+	if match["type"] != "Exact" || match["value"] != agentgateway.PersonToolsPath {
+		t.Errorf("match = %v", match)
+	}
+	ref := rules[1].(map[string]any)["backendRefs"].([]any)[0].(map[string]any)
+	if ref["name"] != testGateway || ref["port"] != int64(8080) || ref["kind"] != nil {
+		t.Errorf("backendRef = %v, want the backend's Service", ref)
+	}
+	// The token check and the caller header sit on the Gateway, so they cover both routes.
+	policy := find(objs, kindPolicy, testGateway+"-authn")
+	targets, _, _ := unstructured.NestedSlice(policy.Object, "spec", "targetRefs")
+	if targets[0].(map[string]any)["kind"] != "Gateway" {
+		t.Errorf("the token policy targets %v, not the Gateway", targets)
+	}
+}
+
+func TestTheServiceNameIsTheGatewaysAndTheRouteExistsOnlyWithAService(t *testing.T) {
+	r := agentgateway.New(agentgateway.Config{JWKSProxyImage: proxyImage})
+	if got := r.ServiceName(input()); got != agentgateway.GatewayName(testGateway) {
+		t.Errorf("service name = %q", got)
+	}
+	route := find(render(t, input()), "HTTPRoute", agentgateway.GatewayName(testGateway))
+	rules, _, _ := unstructured.NestedSlice(route.Object, "spec", "rules")
+	if len(rules) != 1 {
+		t.Errorf("a backend with no Service got %d route rules", len(rules))
 	}
 }
