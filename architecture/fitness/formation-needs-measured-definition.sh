@@ -18,10 +18,12 @@ func_body() {
 code=""
 if ! code="$(arch_read_production_code)"; then code=""; fi
 pool="$(grep -F "./${pool_path}:" <<<"${code}" | sed -E 's/^[^:]+:[0-9]+://' || true)"
-if [ -z "${pool}" ]; then
-  arch_fail "the tree holds no ${pool_path}, so nothing can be checked"
+# nothing-read: a tree with no pool admission file, or a file with no admission code (no formationChecks list and no AdmitFormation),
+# fails with this case alone, and the other cases are not judged.
+if ! grep -qE '^(var formationChecks|func AdmitFormation\()' <<<"${pool}"; then
+  arch_fail nothing-read "the tree holds no admission of a formation in ${pool_path}, so nothing can be checked"
   arch_done
-  exit 0
+  exit $?
 fi
 
 # baseline-check-missing: the formationChecks list names checkDefinitionBaseline.

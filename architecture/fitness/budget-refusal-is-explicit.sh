@@ -28,24 +28,24 @@ planner="$(file_text "${code}" "${planner_path}")"
 
 # ticket-before-check: PlacementResource.place asks the budget before it calls engine.place.
 place="$(method_body "${resource}" 'Response place\(')"
-check_at="$(grep -nE 'budget\.check\(' <<<"${place}" | head -n 1 | cut -d: -f1)"
+check_at="$(grep -nE 'budgetRefusal\(|budget\.check\(' <<<"${place}" | head -n 1 | cut -d: -f1)"
 engine_at="$(grep -nE 'engine\.place\(' <<<"${place}" | head -n 1 | cut -d: -f1)"
 if [ -z "${place}" ]; then
   arch_fail ticket-before-check "the place function is not in ${resource_path}, so the order cannot be checked"
 elif [ -z "${check_at}" ] || { [ -n "${engine_at}" ] && [ "${engine_at}" -lt "${check_at}" ]; }; then
-  arch_fail ticket-before-check "place in ${resource_path} calls engine.place before it asks the budget, so a refused call claims a ticket"
+  arch_fail ticket-before-check "place in ${resource_path} calls engine.place before it asks the budget (budgetRefusal), so a refused call claims a ticket"
 fi
 
-# refusal-without-figures: budgetRefusal carries the code budget_exhausted and the dimension, used, limit and reset time.
-refusal="$(method_body "${resource}" 'ObjectNode budgetRefusal\(')"
+# refusal-without-figures: budgetRefusalBody carries the code budget_exhausted and the dimension, used, limit and reset time.
+refusal="$(method_body "${resource}" 'ObjectNode budgetRefusal(Body)?\(')"
 if [ -z "${refusal}" ]; then
-  arch_fail refusal-without-figures "budgetRefusal is not in ${resource_path}, so the refusal cannot be checked"
+  arch_fail refusal-without-figures "budgetRefusalBody is not in ${resource_path}, so the refusal cannot be checked"
 else
   grep -qE 'BUDGET_EXHAUSTED|budget_exhausted' <<<"${refusal}" ||
-    arch_fail refusal-without-figures "budgetRefusal in ${resource_path} leaves out the code budget_exhausted"
+    arch_fail refusal-without-figures "budgetRefusalBody in ${resource_path} leaves out the code budget_exhausted"
   for field in DIMENSION USED LIMIT RESETS_AT; do
     grep -qE "WireFields\.${field}([^A-Za-z_]|\$)" <<<"${refusal}" ||
-      arch_fail refusal-without-figures "budgetRefusal in ${resource_path} leaves out ${field}"
+      arch_fail refusal-without-figures "budgetRefusalBody in ${resource_path} leaves out ${field}"
   done
 fi
 

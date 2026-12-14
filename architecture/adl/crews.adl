@@ -117,18 +117,18 @@ DEFINE FILE pool files AS operator/internal/controller/moot_pool.go operator/int
 NEVER [pool-limits-never-stop-crews] the code of a Moot's pool, limits and budget stops, deletes, scales or suspends a crew, an agent or a Deployment that already runs, because a limit is passed or lowered, so a limit only decides what may form next
 NEVER [pool-limits-never-stop-crews/deletes-a-workload] a pool file deletes a workload: a Crew, an Agent or a Deployment. Removing a key of the budget meter is not deleting a workload
 NEVER [pool-limits-never-stop-crews/scales-or-suspends] a pool file changes how many replicas a workload has, suspends a workload, or marks a crew for retirement
-WHEN the tree holds none of the pool files THEN [pool-limits-never-stop-crews/nothing-read] the rule fails with this case, because nothing was checked
+WHEN the tree holds no pool admission file THEN [pool-limits-never-stop-crews/nothing-read] the rule fails with this case, because nothing was checked
 
 ASSERT [formation-off-unless-enabled] a Moot forms no crew on its own unless its spec.crews.formation.enabled is true: the field defaults to false, an unset policy is read as formation off, and admission refuses first on that before it reads anything else
 NEVER [formation-off-unless-enabled/default-on] the kubebuilder default of the Enabled field of MootFormation is true, or EffectiveCrews gives FormationEnabled the value true outside the branch that copies Formation.Enabled
 NEVER [formation-off-unless-enabled/not-checked-first] the admission of a formation does not ask whether formation is on before it asks anything else, so a Moot that never turned formation on is put through other checks first
 NEVER [formation-off-unless-enabled/check-not-run] the admission of a formation does not run every test it holds, in order, so a test is skipped and a refusal that should come is never asked
-WHEN the tree holds no pool admission file or no pool types file THEN [formation-off-unless-enabled/nothing-read] the rule fails with this case, because nothing was checked
+WHEN the tree holds no pool admission file THEN [formation-off-unless-enabled/nothing-read] the rule fails with this case, because nothing was checked
 
 ASSERT [formation-needs-measured-definition] a Moot forms a crew only from a crew definition that has a fitness baseline, a CrewFitnessSuite of that crew that has completed with at least one iteration, and a definition with none is refused
 NEVER [formation-needs-measured-definition/baseline-check-missing] the tests the admission of a formation runs do not include the one that asks for a fitness baseline of the crew definition
 NEVER [formation-needs-measured-definition/baseline-not-a-finished-suite] suiteRecordsBaseline counts a suite as a baseline without testing that its Phase is CrewFitnessSuitePhaseCompleted and its IterationsCompleted is at least one, or hasFitnessBaseline counts a suite that does not name the crew in CrewRef
-WHEN the tree holds no pool admission file THEN [formation-needs-measured-definition/nothing-read] the rule fails with this case, because nothing was checked
+WHEN the tree holds no admission of a formation, the pool admission file being missing or holding none THEN [formation-needs-measured-definition/nothing-read] the rule fails with this case, because nothing was checked
 
 NEVER [ephemeral-crews-only-by-operator] a person or a service other than the operator creates or changes an ephemeral Crew, because the chart's ValidatingAdmissionPolicy admits an ephemeral Crew only from the operator's ServiceAccount and refuses when it cannot decide
 NEVER [ephemeral-crews-only-by-operator/policy-fails-open] the ValidatingAdmissionPolicy of the ephemeral crew policy template does not set failurePolicy to Fail
