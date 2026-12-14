@@ -28,6 +28,8 @@ public class ToolSearchService {
     /** A scoped search asks the index for this many times the limit, and at least {@link #SCOPED_MIN_FETCH}. */
     private static final int SCOPED_OVERFETCH = 5;
     private static final int SCOPED_MIN_FETCH = 50;
+    /** The most a scoped search asks the index for, however few the caller may use. */
+    private static final int SCOPED_MAX_FETCH = 1600;
 
     private final WebClient webClient;
     private final McpGatewayProperties properties;
@@ -59,16 +61,30 @@ public class ToolSearchService {
 
     /**
      * As {@link #searchTools(String, int)}, naming only the tools the caller may use. The index
-     * knows nothing of callers, so a scoped search asks it for more than {@code topK} and keeps the
-     * first {@code topK} the caller may use.
+     * knows nothing of callers and has no offset, so a scoped search asks for more than {@code topK},
+     * keeps those the caller may use and, while fewer than {@code topK} are allowed and the index
+     * still returned a full page, asks again for twice as many. It stops at {@code topK} allowed
+     * results, when the index answers with fewer than it was asked for (it is exhausted), or at
+     * {@link #SCOPED_MAX_FETCH} (a safety net).
      */
     public List<ToolSearchResult> searchTools(String query, int topK, CallerScope scope) {
         int wanted = topK > 0 ? topK : properties.getMetaTools().getMaxResultsPerSearch();
-        int fetch = scope.isUnrestricted() ? wanted : Math.max(wanted * SCOPED_OVERFETCH, SCOPED_MIN_FETCH);
-        return fetchTools(query, fetch).stream()
-            .filter(r -> scope.allows(r.serverName(), r.toolName()))
-            .limit(wanted)
-            .toList();
+        if (scope.isUnrestricted()) {
+            return fetchTools(query, wanted);
+        }
+        int fetch = Math.max(wanted * SCOPED_OVERFETCH, SCOPED_MIN_FETCH);
+        while (true) {
+            List<ToolSearchResult> page = fetchTools(query, fetch);
+            List<ToolSearchResult> allowed = page.stream()
+                .filter(r -> scope.allows(r.serverName(), r.toolName()))
+                .limit(wanted)
+                .toList();
+            boolean exhausted = page.size() < fetch || fetch >= SCOPED_MAX_FETCH;
+            if (allowed.size() >= wanted || exhausted) {
+                return allowed;
+            }
+            fetch = Math.min(fetch * 2, SCOPED_MAX_FETCH);
+        }
     }
 
     private List<ToolSearchResult> fetchTools(String query, int topK) {
