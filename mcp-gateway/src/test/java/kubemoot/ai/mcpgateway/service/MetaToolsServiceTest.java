@@ -16,6 +16,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -129,5 +130,55 @@ class MetaToolsServiceTest {
         MetaToolsService service = service(search);
         assertEquals("No servers specified", run(service, "load_tools", Map.of("servers", List.of())).get("error").asText());
         assertEquals("No servers specified", run(service, "load_tools", new HashMap<>()).get("error").asText());
+    }
+
+    private static final CallerScope ONLY_ECHO = (server, tool) -> "wx".equals(server) && "forecast".equals(tool);
+
+    @Test
+    void aScopedSearchAsksForTheCallersScopeAndNamesNothingElse() throws Exception {
+        when(search.searchTools(eq("weather"), eq(3), any(CallerScope.class))).thenAnswer(call -> {
+            CallerScope scope = call.getArgument(2);
+            return List.of(new ToolSearchResult("wx", "forecast", "Gets a forecast", 0.9, Map.of()),
+                    new ToolSearchResult("wx", "radar", "Radar", 0.8, Map.of())).stream()
+                .filter(r -> scope.allows(r.serverName(), r.toolName())).toList();
+        });
+        JsonNode out = MAPPER.readTree(service(search).executeMetaTool("search_tools",
+            Map.of("query", "weather", "top_k", 3), ONLY_ECHO));
+        assertEquals(1, out.get("count").asInt());
+        assertEquals("forecast", out.get("results").get(0).get("tool").asText());
+    }
+
+    @Test
+    void aSearchWithNoScopeUsesTheUnscopedSearch() throws Exception {
+        when(search.searchTools("weather", 3)).thenReturn(
+            List.of(new ToolSearchResult("wx", "forecast", "d", 0.9, Map.of())));
+        JsonNode out = MAPPER.readTree(service(search).executeMetaTool("search_tools",
+            Map.of("query", "weather", "top_k", 3), CallerScope.unrestricted()));
+        assertEquals(1, out.get("count").asInt());
+    }
+
+    @Test
+    void aLoadListsOnlyTheToolsTheCallerMayUseAndHidesAServerItMayUseNoneOf() throws Exception {
+        when(manager.getToolsForServer("wx")).thenReturn(List.of(tool("wx", "forecast"), tool("wx", "radar")));
+        when(manager.getToolsForServer("fs")).thenReturn(List.of(tool("fs", "read")));
+        JsonNode out = MAPPER.readTree(service(search).executeMetaTool("load_tools",
+            Map.of("servers", List.of("wx", "fs")), ONLY_ECHO));
+        assertEquals(1, out.at("/servers/wx/toolCount").asInt());
+        assertEquals("forecast", out.at("/servers/wx/tools/0").asText());
+        assertEquals("empty", out.at("/servers/fs/status").asText(), "a server of no allowed tool looks like one with none");
+        assertFalse(out.toString().contains("radar"));
+        assertFalse(out.toString().contains("read"));
+    }
+
+    @Test
+    void aCallerNothingVouchesForLoadsAndFindsNothing() throws Exception {
+        when(manager.getToolsForServer("wx")).thenReturn(List.of(tool("wx", "forecast")));
+        JsonNode out = MAPPER.readTree(service(search).executeMetaTool("load_tools",
+            Map.of("servers", List.of("wx")), CallerScope.none()));
+        assertEquals("empty", out.at("/servers/wx/status").asText());
+    }
+
+    private static ToolInfo tool(String server, String name) {
+        return new ToolInfo(name, "", Map.of(), server + "-id", server);
     }
 }
