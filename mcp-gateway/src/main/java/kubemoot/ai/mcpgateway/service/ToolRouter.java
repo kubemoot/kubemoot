@@ -23,6 +23,7 @@ public class ToolRouter {
     private static final String FIELD_LIST_CHANGED = "listChanged";
     private static final String FIELD_ARGUMENTS = "arguments";
     private static final String FIELD_META = "_meta";
+    private static final String NOTIFICATION_PREFIX = "notifications/";
 
     private final McpClientManager clientManager;
     private final MetaToolsService metaToolsService;
@@ -35,17 +36,32 @@ public class ToolRouter {
     }
 
     public Mono<McpMessage> handleRequest(McpMessage request) {
+        return handleRequest(request, CallerScope.unrestricted());
+    }
+
+    /** As {@link #handleRequest(McpMessage)}, for a caller whose search and load tools show only {@code scope}'s tools. */
+    public Mono<McpMessage> handleRequest(McpMessage request, CallerScope scope) {
         String method = request.method();
 
         if (method == null) {
             return Mono.just(McpMessage.error(request.id(), -32600, "Invalid request: missing method"));
         }
 
+        if (method.startsWith(NOTIFICATION_PREFIX)) {
+            // A notification has no reply: answering one with an error would be streamed to the client as a message.
+            log.debug("Notification {} acknowledged", method);
+            return Mono.empty();
+        }
+
+        return dispatch(method, request, scope);
+    }
+
+    private Mono<McpMessage> dispatch(String method, McpMessage request, CallerScope scope) {
         return switch (method) {
             case "initialize" -> handleInitialize(request);
             case "initialized" -> handleInitialized(request);
             case "tools/list" -> handleToolsList(request);
-            case "tools/call" -> handleToolsCall(request);
+            case "tools/call" -> handleToolsCall(request, scope);
             case "resources/list" -> handleResourcesList(request);
             case "resources/read" -> handleResourcesRead(request);
             case "prompts/list" -> handlePromptsList(request);
@@ -98,7 +114,7 @@ public class ToolRouter {
     }
 
     @SuppressWarnings("unchecked")
-    private Mono<McpMessage> handleToolsCall(McpMessage request) {
+    private Mono<McpMessage> handleToolsCall(McpMessage request, CallerScope scope) {
         Map<String, Object> params = request.params();
         if (params == null || !params.containsKey(FIELD_NAME)) {
             return Mono.just(McpMessage.error(request.id(), -32602, "Invalid params: missing tool name"));
@@ -113,7 +129,7 @@ public class ToolRouter {
         // Check if it's a meta-tool
         if (metaToolsService != null && metaToolsService.isMetaTool(toolName)) {
             log.info("Executing meta-tool: {}", toolName);
-            String result = metaToolsService.executeMetaTool(toolName, arguments);
+            String result = metaToolsService.executeMetaTool(toolName, arguments, scope);
             return Mono.just(McpMessage.response(request.id(), Map.of(
                 "content", List.of(Map.of(
                     "type", "text",

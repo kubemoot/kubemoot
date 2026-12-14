@@ -48,4 +48,17 @@ class ToolRouterMetaTest {
     void aNonMapMetaIsDropped() {
         assertFalse(forwardedFor("oops").params().containsKey("_meta"));
     }
+
+    @Test
+    void aNotificationIsAcknowledgedWithNoReply() {
+        for (String method : new String[] {"notifications/initialized", "notifications/cancelled"}) {
+            assertEquals(null, router.handleRequest(McpMessage.request(null, method, Map.of())).block(), method);
+        }
+    }
+
+    @Test
+    void anUnknownRequestIsStillAnError() {
+        var reply = router.handleRequest(McpMessage.request(9, "no/such", Map.of())).block();
+        assertEquals(-32601, reply.error().code());
+    }
 }

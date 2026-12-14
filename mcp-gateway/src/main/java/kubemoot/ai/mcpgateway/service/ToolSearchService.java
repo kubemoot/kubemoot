@@ -25,6 +25,10 @@ public class ToolSearchService {
 
     private static final Logger log = LoggerFactory.getLogger(ToolSearchService.class);
 
+    /** A scoped search asks the index for this many times the limit, and at least {@link #SCOPED_MIN_FETCH}. */
+    private static final int SCOPED_OVERFETCH = 5;
+    private static final int SCOPED_MIN_FETCH = 50;
+
     private final WebClient webClient;
     private final McpGatewayProperties properties;
 
@@ -50,6 +54,24 @@ public class ToolSearchService {
      * @return List of matching tools with scores
      */
     public List<ToolSearchResult> searchTools(String query, int topK) {
+        return searchTools(query, topK, CallerScope.unrestricted());
+    }
+
+    /**
+     * As {@link #searchTools(String, int)}, naming only the tools the caller may use. The index
+     * knows nothing of callers, so a scoped search asks it for more than {@code topK} and keeps the
+     * first {@code topK} the caller may use.
+     */
+    public List<ToolSearchResult> searchTools(String query, int topK, CallerScope scope) {
+        int wanted = topK > 0 ? topK : properties.getMetaTools().getMaxResultsPerSearch();
+        int fetch = scope.isUnrestricted() ? wanted : Math.max(wanted * SCOPED_OVERFETCH, SCOPED_MIN_FETCH);
+        return fetchTools(query, fetch).stream()
+            .filter(r -> scope.allows(r.serverName(), r.toolName()))
+            .limit(wanted)
+            .toList();
+    }
+
+    private List<ToolSearchResult> fetchTools(String query, int topK) {
         if (webClient == null) {
             log.warn("Cannot search tools - query service not configured");
             return Collections.emptyList();

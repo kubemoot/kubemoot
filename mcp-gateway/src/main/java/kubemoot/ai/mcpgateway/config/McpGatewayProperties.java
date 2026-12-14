@@ -18,6 +18,7 @@ public class McpGatewayProperties {
     private Reconnect reconnect = new Reconnect();
     private CredentialBroker credentialBroker = new CredentialBroker();
     private PersonTools personTools = new PersonTools();
+    private Callers callers = new Callers();
     /**
      * Safety net: a connected server whose tool list is older than this is re-listed when
      * the operator next re-registers it. The primary signals are a lost session and the
@@ -56,6 +57,14 @@ public class McpGatewayProperties {
 
     public void setToolListMaxAge(Duration toolListMaxAge) {
         this.toolListMaxAge = toolListMaxAge;
+    }
+
+    public Callers getCallers() {
+        return callers;
+    }
+
+    public void setCallers(Callers callers) {
+        this.callers = callers;
     }
 
     public PersonTools getPersonTools() {
@@ -291,6 +300,35 @@ public class McpGatewayProperties {
 
         public void setMaxEntries(int maxEntries) {
             this.maxEntries = maxEntries;
+        }
+    }
+
+    /**
+     * Who is calling, when a tool gateway in front of this one checks every call. {@code header}
+     * names the request header that carries the caller's verified subject; it is set only when that
+     * gateway is the only client of the tool port (the operator sets it together with a network
+     * policy that admits nothing else), because any client could otherwise write it. {@code file}
+     * is the list of tools each caller may use. With no header every caller sees every tool, as
+     * before. With a header, a caller that sends none, or is not in the list, sees none.
+     */
+    public static class Callers {
+        private String header = "";
+        private String file = "";
+
+        public String getHeader() {
+            return header;
+        }
+
+        public void setHeader(String header) {
+            this.header = header;
+        }
+
+        public String getFile() {
+            return file;
+        }
+
+        public void setFile(String file) {
+            this.file = file;
         }
     }
 

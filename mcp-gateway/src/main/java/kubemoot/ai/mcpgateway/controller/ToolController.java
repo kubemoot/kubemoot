@@ -4,11 +4,14 @@ import kubemoot.ai.mcpgateway.logging.LogContent;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpHeaders;
 import org.springframework.web.bind.annotation.*;
 import reactor.core.publisher.Mono;
 import kubemoot.ai.mcpgateway.model.CallerIdentity;
 import kubemoot.ai.mcpgateway.model.McpMessage;
 import kubemoot.ai.mcpgateway.model.ToolInfo;
+import kubemoot.ai.mcpgateway.service.CallerScope;
+import kubemoot.ai.mcpgateway.service.CallerScopes;
 import kubemoot.ai.mcpgateway.service.McpClientManager;
 import kubemoot.ai.mcpgateway.service.MetaToolsService;
 import kubemoot.ai.mcpgateway.service.ToolResolution;
@@ -31,12 +34,21 @@ public class ToolController {
 
     private final McpClientManager clientManager;
     private final MetaToolsService metaToolsService;
+    private final CallerScopes callerScopes;
 
     public ToolController(
             McpClientManager clientManager,
             @org.springframework.beans.factory.annotation.Autowired(required = false) MetaToolsService metaToolsService) {
+        this(clientManager, metaToolsService, CallerScopes.unscoped());
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public ToolController(McpClientManager clientManager,
+            @org.springframework.beans.factory.annotation.Autowired(required = false) MetaToolsService metaToolsService,
+            CallerScopes callerScopes) {
         this.clientManager = clientManager;
         this.metaToolsService = metaToolsService;
+        this.callerScopes = callerScopes;
     }
 
     /**
@@ -87,14 +99,15 @@ public class ToolController {
     @PostMapping("/{toolName}/call")
     public Mono<ToolCallResponse> callTool(
             @PathVariable String toolName,
-            @RequestBody ToolCallRequest request) {
+            @RequestBody ToolCallRequest request,
+            @RequestHeader HttpHeaders headers) {
 
         Map<String, Object> arguments = request.arguments() != null ? request.arguments() : Map.of();
         log.info("Tool call request: {}", toolName);
 
         // Check if it's a meta-tool
         if (metaToolsService != null && metaToolsService.isMetaTool(toolName)) {
-            return callMetaTool(toolName, arguments);
+            return callMetaTool(toolName, arguments, callerScopes.forSubject(headers.getFirst(callerScopes.headerName())));
         }
 
         // The call goes to the server it names, or to the one server that offers the tool; never to a guess
@@ -107,13 +120,18 @@ public class ToolController {
         return forwardToolCall(resolution.serverId(), resolution.offeredBy().get(0), toolName, arguments, request.meta());
     }
 
+    /** As {@link #callTool(String, ToolCallRequest, HttpHeaders)}, for a call that names no caller. */
+    public Mono<ToolCallResponse> callTool(String toolName, ToolCallRequest request) {
+        return callTool(toolName, request, new HttpHeaders());
+    }
+
     /**
      * Execute a meta-tool and wrap the result (or failure) in a ToolCallResponse.
      */
-    private Mono<ToolCallResponse> callMetaTool(String toolName, Map<String, Object> arguments) {
+    private Mono<ToolCallResponse> callMetaTool(String toolName, Map<String, Object> arguments, CallerScope scope) {
         log.info("Executing meta-tool: {}", toolName);
         try {
-            String result = metaToolsService.executeMetaTool(toolName, arguments);
+            String result = metaToolsService.executeMetaTool(toolName, arguments, scope);
             return Mono.just(new ToolCallResponse(false, result));
         } catch (Exception e) {
             log.error("Meta-tool execution failed: {}", LogContent.reason(e));

@@ -13,6 +13,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -101,7 +102,7 @@ class ToolRouterTest {
     @Test
     void aMetaToolIsAnsweredHereAndNeverForwarded() {
         when(meta.isMetaTool("search_tools")).thenReturn(true);
-        when(meta.executeMetaTool("search_tools", Map.of("query", "x"))).thenReturn("{\"count\":0}");
+        when(meta.executeMetaTool(eq("search_tools"), eq(Map.of("query", "x")), any())).thenReturn("{\"count\":0}");
         McpMessage reply = handle(new ToolRouter(manager, meta), "tools/call",
             Map.of("name", "search_tools", "arguments", Map.of("query", "x")));
         assertEquals(Map.of("content", List.of(Map.of("type", "text", "text", "{\"count\":0}"))), reply.result());
