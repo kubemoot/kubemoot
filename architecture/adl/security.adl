@@ -1,0 +1,32 @@
+# Zero trust: no Kubemoot component trusts a caller for where it sits on the network.
+DEFINE COMPONENT zero-trust
+DESCRIPTION No Kubemoot component trusts a caller for its network position: every call is authenticated as a verified workload or person, authorized for its action, and encrypted, and every actor holds least privilege
+# The Kubernetes network is shared: any pod in the cluster can reach a Service unless a policy says otherwise, and a policy is a second line, not an identity.
+# A pod's address says nothing about who it is, so a listener that admits a caller because of where it came from admits every pod that can reach it.
+# The rule is written against the seam, a verified workload identity, so the Deployment path (a ServiceAccount token, a NATS credential) and Agent Substrate both satisfy it.
+# Evidence: tasks/notes/Zero Trust Gap Assessment.md of the homelab-ecosystem repository, its edge table and its gap list (G1 to G22), decided 2026-12-13.
+# The cases read the source rendered-chart of adl/sources.adl, for each Kubemoot chart: the operator chart (rendered with the reports API and the notification receiver mock
+# turned on, so every optional listener is in the render), the dashboard chart, and the vllm chart (rendered with its two-models example).
+# A listener is named by its component and its port number. The component is the name of the Service, or of the workload for a container port that a Service selects, without
+# the release name in front of it (the release name is the app.kubernetes.io/instance label of the object).
+# A closed gap is recorded by removing its entry from the known gaps, and the listener then belongs in the identified listeners, or the card is not closed.
+DEFINE CHART operator chart AS operator/chart/kubemoot-operator
+DEFINE CHART dashboard chart AS dashboard/charts/kubemoot-dashboard
+DEFINE CHART model server chart AS vllm/charts/kubemoot-vllm
+# Identified listeners: DEFINE IDENTIFIED <component> AS ports <numbers>: how the caller is identified.
+DEFINE IDENTIFIED kubemoot-operator AS ports 8080 8082 9443 8444: metrics 8080 is served over HTTPS and the caller's bearer token is checked by TokenReview and then authorized by SubjectAccessReview; the report service 8082 is TLS only and checks the caller's bearer token by TokenReview and SubjectAccessReview; the admission webhook 9443 is TLS and answers the Kubernetes API server's client certificate; the reports API 8444 is Kubernetes API aggregation and answers the API server's front-proxy identity over mutual TLS
+DEFINE IDENTIFIED kubemoot-operator-report AS ports 8082: the Service of the report service, which checks the caller's bearer token by TokenReview and SubjectAccessReview
+DEFINE IDENTIFIED kubemoot-operator-webhook AS ports 443: the Service of the admission webhook, which answers the Kubernetes API server's client certificate over TLS
+DEFINE IDENTIFIED kubemoot-operator-reports-api AS ports 443: the Service of the reports API, Kubernetes API aggregation, which answers the API server's front-proxy identity over mutual TLS
+DEFINE IDENTIFIED kubemoot-dashboard AS ports 80 3000: a person's Kubernetes bearer token by TokenReview, or an OIDC sign-in through oauth2-proxy, and every Kubernetes call then carries the person's own token
+# Known gaps: DEFINE GAP <component> AS ports <numbers>: the card that closes the gap, or why it is not classified.
+DEFINE GAP kubemoot-operator AS ports 8081: unclassified, assessment pending: the health probe port, which the kubelet calls and which the assessment did not walk
+DEFINE GAP kubemoot-operator-liaison AS ports 80 8080: unclassified, assessment pending: with the chart default (no shared token, Kubernetes tokens off) the liaison relies on the edge in front of it, gap G17 of the assessment, which has no card yet
+DEFINE GAP kubemoot-operator-placement-service AS ports 8080: [[Internal Calls Encrypted and the Operator's Reach Narrowed]] (gap G9: the placement service accepts any caller on plain HTTP and trusts the namespace in the request body)
+DEFINE GAP kubemoot-operator-notification-receiver-mock AS ports 80 8080: unclassified, assessment pending: an optional mock receiver of notifications that logs every request, which the assessment did not walk
+DEFINE GAP kubemoot-vllm AS ports 8000 8001: [[Install Mode - Demo or Production]] (gap G13, server side: the model server accepts unauthenticated requests) and, for the actors that call it, the cards frozen for Agent Substrate, [[Identity per Agent on the Deployment Path]]
+NEVER [zero-trust] a listener admits a caller on network position alone
+NEVER [zero-trust/unclassified-listener] the rendered chart declares a listening port (a Service port, or a container port that a Service selects) that is in neither the identified listeners nor the known gaps, so nobody has said how its caller is identified or which card closes the gap
+WHEN the tree renders no chart THEN [zero-trust/nothing-read] the rule fails with this case, because nothing was checked
+ASSERT [zero-trust/identified] a listener in the identified listeners is allowed, because its entry says how its caller is identified
+ASSERT [zero-trust/known-gap] a listener in the known gaps is allowed while its card is open: the list shrinks as cards close, and removing an entry is how a closed gap is recorded
