@@ -61,7 +61,7 @@ all_listeners() {
   sort -u <<<"${found}"
 }
 
-# declared <kind>: the ports the ADL declares for a kind of definition (IDENTIFIED or GAP), one "<component> <port>" per line.
+# declared <kind>: the ports the ADL declares for a kind of definition (IDENTIFIED, GAP or PROBE), one "<component> <port>" per line.
 declared() {
   arch_statements | awk -F'\t' -v kind="DEFINE $1 " '
     $4 == "" && index($5, kind) == 1 {
@@ -75,10 +75,10 @@ declared() {
     }'
 }
 
-# unclassified_listeners <listeners>: the listeners that are in neither the identified listeners nor the known gaps.
+# unclassified_listeners <listeners>: the listeners that are in none of the identified listeners, the known gaps and the probe-only listeners.
 unclassified_listeners() {
   local known
-  known="$(declared IDENTIFIED; declared GAP)"
+  known="$(declared IDENTIFIED; declared GAP; declared PROBE)"
   grep -vxF -f <(printf '%s\n' "${known}") <<<"$1" || true
 }
 
@@ -89,9 +89,10 @@ if ! listeners="$(all_listeners)"; then
 fi
 
 # zero-trust/unclassified-listener. A listener in the identified listeners is allowed (zero-trust/identified), and a listener in the
-# known gaps is allowed while its card is open (zero-trust/known-gap): both are what unclassified_listeners leaves out.
+# known gaps is allowed while its card is open (zero-trust/known-gap), and a port in the probe-only listeners is allowed without
+# authentication (zero-trust/probe-only): all three are what unclassified_listeners leaves out.
 unclassified="$(unclassified_listeners "${listeners}")"
 while IFS= read -r listener; do
-  [[ -z "${listener}" ]] || arch_fail unclassified-listener "${listener% *} port ${listener##* } is a listener in neither the identified listeners nor the known gaps of adl/security.adl"
+  [[ -z "${listener}" ]] || arch_fail unclassified-listener "${listener% *} port ${listener##* } is a listener in none of the identified listeners, the known gaps and the probe-only listeners of adl/security.adl"
 done <<<"${unclassified}"
 arch_done

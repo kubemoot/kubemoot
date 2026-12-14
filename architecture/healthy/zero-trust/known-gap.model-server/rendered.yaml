@@ -62,8 +62,6 @@ spec:
           ports:
             - name: metrics
               containerPort: 8080
-            - name: health
-              containerPort: 8081
             - name: report
               containerPort: 8082
 ---
