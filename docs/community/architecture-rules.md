@@ -152,7 +152,7 @@ fix for a caught regression includes its rule, so the same mistake fails the bui
    and never pin a function body or a pattern in the prompt or the rule.
 4. A rule that can only be proved on a deployed cluster carries a `RUNS IN integration-test` line, a
    function marked `# Tier: runtime`, and a healthy recording under `architecture/healthy/<id>/`.
-5. A rule whose check belongs to another repository, such as kmoot, carries a `CHECKED IN <repo>` line
+5. A rule whose check belongs to another repository, such as kmctl, carries a `CHECKED IN <repo>` line
    under it and is traced there.
 
 Removing a rule is also a decision: the pull request deletes the rule, its function and its fixtures
