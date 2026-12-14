@@ -32,6 +32,13 @@ const (
 	proxyLabelKey = "kubemoot.ai/tool-proxy"
 )
 
+// readyAuthzGateway is the test gateway once its tool authorization objects are applied.
+func readyAuthzGateway() *kubemootv1alpha1.MCPGateway {
+	gw := authzGatewayObject()
+	gw.Status.Conditions = []metav1.Condition{{Type: ConditionToolAuthzReady, Status: metav1.ConditionTrue, Reason: reasonToolAuthzApplied}}
+	return gw
+}
+
 func toolPortFrom(r *MCPGatewayReconciler, gw *kubemootv1alpha1.MCPGateway) []string {
 	var out []string
 	for _, peer := range r.buildAdminNetworkPolicy(gw).Spec.Ingress[0].From {
@@ -50,7 +57,7 @@ func toolPortFrom(r *MCPGatewayReconciler, gw *kubemootv1alpha1.MCPGateway) []st
 func TestWithTheProxyOnTheToolPortAdmitsOnlyTheProxyAndTheOperator(t *testing.T) {
 	r, _ := authzReconciler(t)
 	r.NetPol = &NetPolicySync{Config: netpol.Config{OperatorNamespace: defaultOperatorNamespace}}
-	gw := authzGatewayObject()
+	gw := readyAuthzGateway()
 	got := toolPortFrom(r, gw)
 	want := []string{"proxy:" + authzGateway, "namespace:" + defaultOperatorNamespace}
 	if !slices.Equal(got, want) {
@@ -74,7 +81,7 @@ func TestTheAdminPortRuleIsTheSameBehindTheProxy(t *testing.T) {
 func TestWithTheFeatureOffTheToolPortAdmitsTheCrewAsBefore(t *testing.T) {
 	r, _ := authzReconciler(t)
 	r.ToolAuthz = nil
-	got := toolPortFrom(r, authzGatewayObject())
+	got := toolPortFrom(r, readyAuthzGateway())
 	if len(got) == 0 || got[0] != "same-namespace" {
 		t.Errorf("tool port peers = %v", got)
 	}
@@ -92,9 +99,30 @@ func TestAGatewayOfAnotherImplementationIsNotPutBehindTheProxy(t *testing.T) {
 func scopedDeployment(t *testing.T) *appsv1.Deployment {
 	t.Helper()
 	r, _ := authzReconciler(t)
-	d := r.buildDeployment(authzGatewayObject())
-	r.applyCallerScope(authzGatewayObject(), d)
+	d := r.buildDeployment(readyAuthzGateway())
+	r.applyCallerScope(readyAuthzGateway(), d)
 	return d
+}
+
+func TestUntilToolAuthzIsReadyTheToolPortAndTheGatewayStayAsTheyWere(t *testing.T) {
+	r, _ := authzReconciler(t)
+	for name, status := range map[string]metav1.ConditionStatus{"no condition": "", "not ready": metav1.ConditionFalse} {
+		t.Run(name, func(t *testing.T) {
+			gw := authzGatewayObject()
+			if status != "" {
+				gw.Status.Conditions = []metav1.Condition{{Type: ConditionToolAuthzReady, Status: status, Reason: reasonProductMissing}}
+			}
+			if got := toolPortFrom(r, gw); len(got) == 0 || got[0] != "same-namespace" {
+				t.Errorf("tool port peers = %v, want the crew first", got)
+			}
+			d := r.buildDeployment(gw)
+			before := len(d.Spec.Template.Spec.Containers[0].Env)
+			r.applyCallerScope(gw, d)
+			if len(d.Spec.Template.Spec.Volumes) != 0 || len(d.Spec.Template.Spec.Containers[0].Env) != before {
+				t.Error("the gateway trusts a caller header before a proxy is in front of it")
+			}
+		})
+	}
 }
 
 func TestCallerScopeNamesTheHeaderAndTheListFile(t *testing.T) {

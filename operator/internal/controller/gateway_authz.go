@@ -23,6 +23,7 @@ import (
 	"errors"
 	"fmt"
 
+	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -54,6 +55,10 @@ const (
 	reasonToolAuthzApplied  = "Applied"
 	reasonProductMissing    = "GatewayProductNotInstalled"
 	reasonToolAuthzFailed   = "ApplyFailed"
+	// toolAuthzNeedsNetworkPolicy is the part of the ready message that says what the proxy's check
+	// depends on: the caller header is a claim any pod that reaches the tool port can make, so it holds
+	// only where the CNI enforces NetworkPolicy and keeps every pod but the proxy off that port.
+	toolAuthzNeedsNetworkPolicy = "tool authorization needs a CNI that enforces NetworkPolicy, because only the policy keeps other pods off the gateway's tool port"
 )
 
 // ToolAuthz is the tool gateway seam as the operator uses it. A nil value, or one with no Renderer,
@@ -87,17 +92,45 @@ func (r *MCPGatewayReconciler) syncToolAuthz(ctx context.Context, gw *kubemootv1
 }
 
 func (r *MCPGatewayReconciler) recordToolAuthz(gw *kubemootv1alpha1.MCPGateway, err error) {
+	previous := meta.FindStatusCondition(gw.Status.Conditions, ConditionToolAuthzReady)
 	cond := metav1.Condition{Type: ConditionToolAuthzReady, Status: metav1.ConditionTrue, Reason: reasonToolAuthzApplied,
-		Message: "every tool call is checked by " + r.ToolAuthz.Renderer.Name(), ObservedGeneration: gw.Generation}
+		Message:            "every tool call is checked by " + r.ToolAuthz.Renderer.Name() + "; " + toolAuthzNeedsNetworkPolicy,
+		ObservedGeneration: gw.Generation}
 	switch {
 	case err == nil:
 	case meta.IsNoMatchError(err):
 		cond.Status, cond.Reason = metav1.ConditionFalse, reasonProductMissing
-		cond.Message = "the CRDs of " + r.ToolAuthz.Renderer.Name() + " are not installed; no tool call is checked by it"
+		cond.Message = "the CRDs of " + r.ToolAuthz.Renderer.Name() + " are not installed; no tool call is checked by it, and agents call the gateway directly"
+		if previous == nil || previous.Reason != reasonProductMissing {
+			r.eventToolAuthz(gw, cond.Message)
+		}
+	case previous != nil && previous.Status == metav1.ConditionTrue:
+		// A failed apply (a conflict, an unreachable API server) must not flip the agents and the
+		// network policy back to the unchecked path and restart the gateway: what was applied still holds.
+		cond.Reason, cond.Message = reasonToolAuthzFailed, "the last apply failed and is retried; the objects applied before still hold: "+err.Error()
 	default:
 		cond.Status, cond.Reason, cond.Message = metav1.ConditionFalse, reasonToolAuthzFailed, err.Error()
 	}
 	meta.SetStatusCondition(&gw.Status.Conditions, cond)
+}
+
+// eventToolAuthz tells the gateway's owner that tool authorization is not in force.
+func (r *MCPGatewayReconciler) eventToolAuthz(gw *kubemootv1alpha1.MCPGateway, message string) {
+	if r.Recorder != nil {
+		r.Recorder.Eventf(gw, nil, corev1.EventTypeWarning, reasonProductMissing, "Reconcile", "%s", message)
+	}
+}
+
+// toolAuthzActive reports whether the gateway's tool calls go through the product's proxy: tool
+// authorization is on, the gateway is Kubemoot's own and its ToolAuthzReady condition is True. The
+// endpoint agents call, their token and the network policy of the tool port switch together on this,
+// and only once the proxy's objects are applied, so no agent is pointed at a proxy that is not there.
+func toolAuthzActive(authz *ToolAuthz, gw *kubemootv1alpha1.MCPGateway) bool {
+	if !authz.Enabled() || !isKubemootGateway(gw) {
+		return false
+	}
+	cond := meta.FindStatusCondition(gw.Status.Conditions, ConditionToolAuthzReady)
+	return cond != nil && cond.Status == metav1.ConditionTrue
 }
 
 // applyRendered renders the input and makes the cluster match it.

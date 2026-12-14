@@ -59,7 +59,7 @@ func (r *Renderer) jwksObjects(in gateway.Input) []gateway.Object {
 					},
 					"env":            []any{map[string]any{nameKey: "HOME", valueKey: "/tmp"}},
 					"volumeMounts":   []any{map[string]any{nameKey: "tmp", "mountPath": "/tmp"}},
-					"readinessProbe": map[string]any{"tcpSocket": map[string]any{"port": port}},
+					"readinessProbe": map[string]any{"tcpSocket": map[string]any{keyPort: port}},
 				}},
 				"volumes": []any{map[string]any{nameKey: "tmp", "emptyDir": map[string]any{}}},
 			},
@@ -67,14 +67,14 @@ func (r *Renderer) jwksObjects(in gateway.Input) []gateway.Object {
 	})
 	service := object(serviceGVK, in.Namespace, name, labels, map[string]any{
 		"selector": toAny(map[string]string{labelName: name}),
-		keyPorts:   []any{map[string]any{"port": port, "targetPort": port}},
+		keyPorts:   []any{map[string]any{keyPort: port, "targetPort": port}},
 	})
 	policy := object(netpolGVK, in.Namespace, name, labels, map[string]any{
 		keyPodSelector: map[string]any{keyMatchLabels: toAny(map[string]string{labelName: name})},
-		"policyTypes":  []any{"Ingress"},
-		"ingress": []any{map[string]any{
-			"from":   r.jwksClients(in),
-			keyPorts: []any{map[string]any{keyProtocol: "TCP", "port": port}},
+		keyPolicyTypes: []any{policyIngress},
+		keyIngress: []any{map[string]any{
+			keyFrom:  r.jwksClients(in),
+			keyPorts: []any{map[string]any{keyProtocol: "TCP", keyPort: port}},
 		}},
 	})
 	return []gateway.Object{sa, binding, deployment, service, policy}
