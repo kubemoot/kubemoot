@@ -32,6 +32,127 @@ spec:
 ---
 apiVersion: v1
 kind: Namespace
+metadata: {name: agw-test}
+---
+# The Kubemoot gateway, the one backend of the proxy. The jar is the gateway's bootJar, mounted from the
+# kind node (run.sh gives the node the directory); the JRE image is pinned by digest. Its tool port is
+# 8080, its admin port 8081 with the token below (a test value). The caller list is the file the operator
+# writes from the same input as the proxy's rules.
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: crew, namespace: agw-test}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: crew}}
+  template:
+    metadata: {labels: {app: crew}}
+    spec:
+      containers:
+      - name: gateway
+        image: docker.io/library/eclipse-temurin@sha256:daac5882d913911e9e6a8636545b89fa774963a97a2f18f57825d288246ff15a
+        command: ["java", "-XX:MaxRAMPercentage=70", "-jar", "/jar/gateway.jar"]
+        env:
+        - {name: SERVER_PORT, value: "8080"}
+        - {name: MCP_GATEWAY_ADMIN_PORT, value: "8081"}
+        - {name: MCP_GATEWAY_ADMIN_TOKEN, value: e2e-admin-token}
+        - {name: MCP_GATEWAY_CALLERS_HEADER, value: x-kubemoot-caller}
+        - {name: MCP_GATEWAY_CALLERS_FILE, value: /etc/kubemoot/callers/callers.json}
+        - {name: MCP_GATEWAY_METATOOLS_ENABLED, value: "true"}
+        - {name: MCP_GATEWAY_TOOLINDEX_ENABLED, value: "true"}
+        - {name: MCP_GATEWAY_TOOLINDEX_QUERYSERVICEURL, value: "http://query.agw-test.svc:8080"}
+        ports: [{containerPort: 8080}, {containerPort: 8081}]
+        resources:
+          requests: {cpu: 200m, memory: 512Mi}
+          limits: {cpu: "1", memory: 1Gi}
+        volumeMounts:
+        - {name: jar, mountPath: /jar, readOnly: true}
+        - {name: callers, mountPath: /etc/kubemoot/callers, readOnly: true}
+        - {name: tmp, mountPath: /tmp}
+      volumes:
+      - name: jar
+        hostPath: {path: /jar, type: Directory}
+      - name: callers
+        configMap: {name: crew-callers, optional: true}
+      - name: tmp
+        emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: crew, namespace: agw-test}
+spec:
+  selector: {app: crew}
+  ports:
+  - {name: tools, port: 8080, targetPort: 8080}
+  - {name: admin, port: 8081, targetPort: 8081}
+---
+# The tool index the gateway's meta-tools search: it answers every query with all three tools, so what the
+# caller sees is what the gateway keeps for that caller.
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: query, namespace: agw-test}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: query}}
+  template:
+    metadata: {labels: {app: query}}
+    spec:
+      containers:
+      - name: query
+        image: docker.io/library/node@sha256:35531c52ce27b6575d69755c73e65d4468dba93a25644eed56dc12879cae9213
+        command: ["node", "-e"]
+        args:
+        - |
+          const names = ['echo', 'get-sum', 'get-env'];
+          require('http').createServer((req, res) => {
+            req.resume();
+            req.on('end', () => {
+              res.setHeader('content-type', 'application/json');
+              res.end(JSON.stringify({results: names.map(t => ({content: t, score: 0.9,
+                metadata: {server_name: 'everything', tool_name: t}}))}));
+            });
+          }).listen(8080);
+        ports: [{containerPort: 8080}]
+        resources:
+          requests: {cpu: 50m, memory: 64Mi}
+          limits: {cpu: 200m, memory: 128Mi}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: query, namespace: agw-test}
+spec:
+  selector: {app: query}
+  ports: [{port: 8080, targetPort: 8080}]
+---
+# The pod that stands in for the operator (it registers the server on the admin port), and a pod that is
+# neither the operator nor the proxy.
+apiVersion: v1
+kind: Pod
+metadata: {name: operator, namespace: agw-test, labels: {role: operator-stand-in}}
+spec:
+  automountServiceAccountToken: false
+  containers:
+  - name: c
+    image: docker.io/curlimages/curl@sha256:c1fe1679c34d9784c1b0d1e5f62ac0a79fca01fb6377cdd33e90473c6f9f9a69
+    command: ["sleep", "86400"]
+    resources:
+      requests: {cpu: 10m, memory: 16Mi}
+      limits: {cpu: 100m, memory: 64Mi}
+---
+apiVersion: v1
+kind: Pod
+metadata: {name: stranger, namespace: agw-test}
+spec:
+  automountServiceAccountToken: false
+  containers:
+  - name: c
+    image: docker.io/curlimages/curl@sha256:c1fe1679c34d9784c1b0d1e5f62ac0a79fca01fb6377cdd33e90473c6f9f9a69
+    command: ["sleep", "86400"]
+    resources:
+      requests: {cpu: 10m, memory: 16Mi}
+      limits: {cpu: 100m, memory: 64Mi}
+---
+apiVersion: v1
+kind: Namespace
 metadata: {name: crew-a}
 ---
 apiVersion: v1

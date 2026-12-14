@@ -17,9 +17,7 @@ package controller
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
-	"sort"
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -75,35 +73,10 @@ func (r *MCPGatewayReconciler) applyCallerScope(gw *kubemootv1alpha1.MCPGateway,
 		corev1.EnvVar{Name: envCallersFile, Value: callersDir + "/" + callersKey})
 }
 
-// callerList is the file the gateway reads: for each caller's subject, the tools it may use.
-type callerList struct {
-	Callers map[string][]callerTool `json:"callers"`
-}
-
-type callerTool struct {
-	Server string `json:"server"`
-	Tool   string `json:"tool"`
-}
-
-func buildCallerList(in gateway.Input) ([]byte, error) {
-	list := callerList{Callers: map[string][]callerTool{}}
-	for _, c := range in.Callers {
-		tools := []callerTool{}
-		for _, ref := range gateway.Allowed(in.Servers, c) {
-			tools = append(tools, callerTool{Server: ref.Server, Tool: ref.Tool})
-		}
-		sort.Slice(tools, func(i, j int) bool {
-			return tools[i].Server+"/"+tools[i].Tool < tools[j].Server+"/"+tools[j].Tool
-		})
-		list.Callers[c.Subject()] = tools
-	}
-	return json.Marshal(list)
-}
-
 // applyCallerList writes the list of callers and their tools the gateway reads. It is written from the
 // same input as the product's rules, so the two cannot disagree.
 func (r *MCPGatewayReconciler) applyCallerList(ctx context.Context, gw *kubemootv1alpha1.MCPGateway, in gateway.Input) error {
-	body, err := buildCallerList(in)
+	body, err := gateway.CallerListJSON(in)
 	if err != nil {
 		return err
 	}

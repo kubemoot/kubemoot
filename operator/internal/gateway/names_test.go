@@ -136,3 +136,19 @@ func TestAllowedNamesAddTheMetaToolsAndUseExposedNames(t *testing.T) {
 		t.Errorf("got %v, want %v", got, want)
 	}
 }
+
+func TestTheCallerListNamesEachSubjectsToolsInOrder(t *testing.T) {
+	in := gateway.Input{Servers: []gateway.Server{{Name: "s", Tools: []string{"b", "a", "c"}}}, Callers: []gateway.Caller{
+		{Namespace: "n", ServiceAccount: "one", Grants: []gateway.Grant{{Server: "s", Rules: []gateway.ToolRule{{Names: []string{"b", "a"}}}}}},
+		{Namespace: "n", ServiceAccount: "none"},
+	}}
+	raw, err := gateway.CallerListJSON(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `{"callers":{"system:serviceaccount:n:none":[],"system:serviceaccount:n:one":[` +
+		`{"server":"s","tool":"a"},{"server":"s","tool":"b"}]}}`
+	if string(raw) != want {
+		t.Errorf("got %s", raw)
+	}
+}

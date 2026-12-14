@@ -1,18 +1,23 @@
 #!/usr/bin/env bash
 # tier: medium
 #
-# End to end for the tool gateway seam: the conformance cases of operator/internal/gateway/gatewaytest
-# against a running agentgateway, with the objects the renderer produces. A kind cluster, the Gateway
-# API CRDs, agentgateway (the version and images the operator chart pins), the "everything" MCP
-# server, two agents with projected ServiceAccount tokens for the audience kubemoot-mcp-gateway.
+# End to end for the tool gateway line: agentgateway in front, the Kubemoot gateway behind it as the one
+# MCP backend. The conformance cases of operator/internal/gateway/gatewaytest against a running proxy, with
+# the objects the renderer produces. A kind cluster, the Gateway API CRDs, agentgateway (the version and
+# images the operator chart pins), the Kubemoot gateway (its bootJar, run by a digest-pinned JRE image), the
+# "everything" MCP server, two agents with projected ServiceAccount tokens for the audience
+# kubemoot-mcp-gateway.
 #
-# It checks what the unit-level suite cannot: that agentgateway accepts the rendered objects and
-# gives the answers the renderer meant (allowed call works, a tool outside the list is refused and
-# hidden from tools/list, no token, a wrong audience and an expired token are 401, and a removed
-# agent's still-valid token is refused once the render without it is applied).
+# It checks what the unit-level suites cannot: that agentgateway accepts the rendered objects and gives the
+# answers the renderer meant (an allowed call works through the proxy and the gateway, a tool outside the
+# caller's list is refused and hidden from tools/list, no token, a garbage token, a wrong audience and an
+# expired token are 401, a removed agent's still-valid token is refused once the render without it is
+# applied), and what only the line has: that the gateway admits nothing but the proxy (a direct call from any
+# other pod is blocked), that the gateway's search meta-tool names only the verified caller's tools even
+# when the client sends the caller header itself, and that a person's tool list is scoped the same way.
 #
-# Needs kind, kubectl, helm, jq, go. It makes its own kind cluster and a throwaway KUBECONFIG, and
-# deletes the cluster when it ends, never touching the caller's context.
+# Needs kind, kubectl, helm, jq, go, a JDK 25 for the gateway's bootJar. It makes its own kind cluster and a
+# throwaway KUBECONFIG, and deletes the cluster when it ends, never touching the caller's context.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
@@ -39,7 +44,19 @@ check() { # name expected-pattern actual
 }
 
 say "cluster"
-kind create cluster --name "${cluster}" --wait 120s >/dev/null
+( cd "${root}/mcp-gateway" && ./gradlew bootJar -q --console=plain >/dev/null )
+mkdir -p "${work}/jar"
+cp "${root}"/mcp-gateway/build/libs/mcp-gateway-*-SNAPSHOT.jar "${work}/jar/gateway.jar" 2>/dev/null \
+  || cp "$(ls "${root}"/mcp-gateway/build/libs/*.jar | head -1)" "${work}/jar/gateway.jar"
+cat > "${work}/kind.yaml" <<KIND
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+nodes:
+- role: control-plane
+  extraMounts:
+  - {hostPath: ${work}/jar, containerPath: /jar, readOnly: true}
+KIND
+kind create cluster --name "${cluster}" --config "${work}/kind.yaml" --wait 120s >/dev/null
 curl -fsSL -o "${work}/gwapi.yaml" "${GATEWAY_API_URL}"
 echo "${GATEWAY_API_SHA256}  ${work}/gwapi.yaml" | sha256sum -c -
 kubectl apply --server-side -f "${work}/gwapi.yaml" >/dev/null
@@ -51,7 +68,11 @@ helm install agentgateway "${AGW_CHART}/agentgateway" --version "${AGW_VERSION}"
 say "tool server and callers"
 kubectl apply -f "${here}/base.yaml" >/dev/null
 kubectl -n tools rollout status deploy/everything --timeout=180s
-for pod in crew-a/agent-one crew-b/agent-two; do kubectl -n "${pod%%/*}" wait --for=condition=Ready "pod/${pod##*/}" --timeout=120s; done
+kubectl -n agw-test rollout status deploy/query --timeout=180s
+for pod in crew-a/agent-one crew-b/agent-two agw-test/operator agw-test/stranger; do kubectl -n "${pod%%/*}" wait --for=condition=Ready "pod/${pod##*/}" --timeout=120s; done
+# A token that lives its 10 minutes (the shortest the API server issues) is read now and tried again at the end.
+mortal="$(kubectl -n crew-a create token agent-one --audience="${audience}" --duration=10m)"
+mortal_at="$(date +%s)"
 
 issuer="$(kubectl -n crew-a exec agent-one -- cat /var/run/secrets/mcp/token | cut -d. -f2 | tr '_-' '/+' | { read -r p; printf '%s%s' "$p" "$(printf '%*s' $(( (4 - ${#p} % 4) % 4 )) '' | tr ' ' '=')"; } | base64 -d | jq -r .iss)"
 say "issuer ${issuer}"
@@ -59,14 +80,32 @@ say "issuer ${issuer}"
 render() { # [without]
   ( cd "${root}/operator" && KUBEMOOT_RENDER_OUT="${work}/render.yaml" KUBEMOOT_RENDER_ISSUER="${issuer}" ${1:+KUBEMOOT_RENDER_WITHOUT=1} \
       go test ./internal/gateway/agentgateway -run TestWriteRenderedManifests -count=1 >/dev/null )
-  kubectl create namespace "${ns}" --dry-run=client -o yaml | kubectl apply -f - >/dev/null
   kubectl apply -f "${work}/render.yaml" >/dev/null
 }
 render
+# The gateway reads the caller list at its start and again when the file changes.
+kubectl -n "${ns}" rollout restart deploy/crew >/dev/null
+kubectl -n "${ns}" rollout status deploy/crew --timeout=240s
 kubectl -n "${ns}" rollout status deploy/crew-jwks --timeout=120s
 kubectl -n "${ns}" wait --for=condition=Programmed gateway/crew-tools --timeout=180s
 
-# call <ns> <pod> <token|-|@> <method> [params]: the answer of one MCP request through the proxy.
+say "the operator registers the server on the admin port"
+admin() { kubectl -n "${ns}" exec "$1" -- curl -s -m 10 -o /dev/null -w '%{http_code}' "${@:2}"; }
+registered=000
+for _ in $(seq 1 60); do
+  registered="$(kubectl -n "${ns}" exec operator -- curl -s -m 10 -o /dev/null -w '%{http_code}' -X POST http://crew.agw-test.svc:8081/admin/servers \
+    -H 'Authorization: Bearer e2e-admin-token' -H 'content-type: application/json' \
+    -d '{"name":"everything","url":"http://everything.tools.svc:3001/mcp","transport":"http"}' || true)"
+  case "${registered}" in 2??) break ;; esac
+  sleep 3
+done
+check "the admin port takes the registration from the operator pod" '^2' "${registered}"
+for _ in $(seq 1 40); do
+  kubectl -n "${ns}" exec operator -- curl -s -m 10 http://crew.agw-test.svc:8081/admin/tools -H 'Authorization: Bearer e2e-admin-token' | grep -q '"get-env"' && break
+  sleep 3
+done
+
+# call <ns> <pod> <token|-|@> <method> [params] [header]: the answer of one MCP request through the proxy.
 call() {
   local pns="$1" pod="$2" tok="$3"; shift 3
   [ "${tok}" = "@" ] && tok="$(kubectl -n "${pns}" exec "${pod}" -- cat /var/run/secrets/mcp/token)"
@@ -74,19 +113,50 @@ call() {
 }
 list='tools/list'
 callp() { printf '{"name":"%s","arguments":%s}' "$1" "${2:-{\}}"; }
+absent() { # name text: the text names no such tool
+  if grep -q -- "$2" <<<"$3"; then echo "FAIL $1: found $2"; failures=$((failures + 1)); else echo "PASS $1"; fi
+}
 
 say "conformance"
-check "an allowed call works" 'HTTP/[0-9.]+ 200' "$(call crew-a agent-one @ tools/call "$(callp echo '{"message":"hi"}')")"
+check "an allowed call works through the proxy and the gateway" 'Echo: hi' "$(call crew-a agent-one @ tools/call "$(callp echo '{"message":"hi"}')")"
 check "a tool outside the caller's list is refused" 'unknown|error|denied|40[0-9]' "$(call crew-a agent-one @ tools/call "$(callp get-env)")"
 shown="$(call crew-a agent-one @ "${list}")"
 check "tools/list shows the caller's tools" '"echo"' "${shown}"
-if grep -q '"get-env"' <<<"${shown}"; then echo "FAIL tools/list shows a tool outside the list"; failures=$((failures + 1)); else echo "PASS tools/list hides the others"; fi
+check "tools/list says which server offers each tool" 'kubemoot.ai/server' "${shown}"
+absent "tools/list hides the others" '"get-env"' "${shown}"
 check "no token is refused" '401' "$(call crew-a agent-one - "${list}")"
 check "a garbage token is refused" '401' "$(call crew-a agent-one not.a.token "${list}")"
 other="$(kubectl -n crew-a create token agent-one --audience=https://kubernetes.default.svc)"
 check "a token for another audience is refused" '401' "$(call crew-a agent-one "${other}" "${list}")"
 short="$(kubectl -n crew-a create token agent-one --audience="${audience}" --duration=10m)"
 check "an unexpired token works" 'HTTP/[0-9.]+ 200' "$(call crew-a agent-one "${short}" "${list}")"
+
+say "the gateway admits nothing but the proxy"
+check "a direct call from an agent's pod is blocked" '^000$' "$(kubectl -n crew-a exec agent-one -- curl -s -m 6 -o /dev/null -w '%{http_code}' http://crew.agw-test.svc:8080/tools || true)"
+check "a direct call from another pod beside the gateway is blocked" '^000$' "$(admin stranger http://crew.agw-test.svc:8080/tools || true)"
+check "the admin port is closed to a pod that is not the operator" '^000$' "$(admin stranger http://crew.agw-test.svc:8081/admin/tools || true)"
+
+say "the search meta-tool names only the verified caller's tools"
+found_one="$(call crew-a agent-one @ tools/call "$(callp search_tools '{"query":"environment"}')")"
+check "a caller with echo finds it" 'echo' "${found_one}"
+absent "a caller without get-env does not find it" 'get-env' "${found_one}"
+spoof='x-kubemoot-caller: system:serviceaccount:crew-b:agent-two'
+spoofed="$(call crew-a agent-one @ tools/call "$(callp search_tools '{"query":"environment"}')" "${spoof}")"
+absent "a caller header sent by the client does not widen the search" 'get-env' "${spoofed}"
+found_two="$(call crew-b agent-two @ tools/call "$(callp search_tools '{"query":"environment"}')")"
+check "a caller with get-env finds it" 'get-env' "${found_two}"
+absent "and does not find a tool it may not use" '"echo"' "${found_two}"
+
+say "a person's tool list is scoped the same way"
+person() { # token
+  kubectl -n crew-a exec agent-one -- curl -s -m 20 -X POST http://crew-tools.agw-test.svc:8080/tools/for-caller \
+    -H "Authorization: Bearer $1" -H 'content-type: application/json' -d '{"conversationId":"c1","principalId":"p1"}' -w ' HTTP/%{http_code}'
+}
+people="$(person "$(kubectl -n crew-a exec agent-one -- cat /var/run/secrets/mcp/token)")"
+check "the list is read through the proxy with the token" 'HTTP/200' "${people}"
+check "the person's list holds the caller's tools" '"echo"' "${people}"
+absent "and not the others" 'get-env' "${people}"
+check "the list is refused without a token" 'HTTP/401' "$(person none)"
 
 say "a removed caller is refused after the render without it"
 token_two="$(kubectl -n crew-b exec agent-two -- cat /var/run/secrets/mcp/token)"
@@ -98,6 +168,11 @@ for _ in $(seq 1 30); do
   sleep 2
 done
 check "the removed caller's still-valid token is refused" 'unknown|error|denied|40[0-9]' "${answer}"
+
+say "an expired token is refused"
+left=$(( mortal_at + 600 + 90 - $(date +%s) ))
+[ "${left}" -gt 0 ] && { echo "waiting ${left}s for the 10 minute token to expire"; sleep "${left}"; }
+check "an expired token is refused" '401' "$(call crew-a agent-one "${mortal}" "${list}")"
 
 echo "failures: ${failures}"
 [ "${failures}" -eq 0 ]

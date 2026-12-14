@@ -131,13 +131,13 @@ func TestNoCallerScopeWithTheFeatureOff(t *testing.T) {
 	}
 }
 
-func listedCallers(t *testing.T, r *MCPGatewayReconciler) callerList {
+func listedCallers(t *testing.T, r *MCPGatewayReconciler) gateway.CallerList {
 	t.Helper()
 	cm := &corev1.ConfigMap{}
 	if err := r.Get(context.Background(), client.ObjectKey{Namespace: authzNS, Name: authzGateway + "-callers"}, cm); err != nil {
 		t.Fatalf("the list of callers: %v", err)
 	}
-	var list callerList
+	var list gateway.CallerList
 	if err := json.Unmarshal([]byte(cm.Data[callersKey]), &list); err != nil {
 		t.Fatal(err)
 	}
@@ -148,7 +148,7 @@ func TestTheCallerListHoldsEachCallersToolsAsServerAndTool(t *testing.T) {
 	r, _ := authzReconciler(t, authzAccountObject(authzAccount), authzAgent("a1", []string{toolEcho, serverOne + "/" + toolSum}, nil))
 	syncOnce(t, r, *authzServerObject(serverOne, toolEcho, toolSum, "rm"))
 	got := listedCallers(t, r).Callers[callerSubject]
-	want := []callerTool{{serverOne, toolEcho}, {serverOne, toolSum}}
+	want := []gateway.CallerTool{{Server: serverOne, Tool: toolEcho}, {Server: serverOne, Tool: toolSum}}
 	if !slices.Equal(got, want) {
 		t.Errorf("tools = %v, want %v", got, want)
 	}
