@@ -178,6 +178,11 @@ func (d *Door) placementFailed(w http.ResponseWriter, c *call, err error) {
 	if errors.As(err, &budget) {
 		// The Moot's limit is the answer: not busy, so no wait and no other server. The reply says so plainly.
 		d.count("budget_exhausted")
+		// The official OpenAI SDKs retry a 429 unless x-should-retry says not to; a spent budget stays spent.
+		w.Header().Set("x-should-retry", "false")
+		if wait := retryAfter(budget.ResetsAt, time.Now()); wait != "" {
+			w.Header().Set("Retry-After", wait)
+		}
 		writeError(w, http.StatusTooManyRequests, "kubemoot_budget_exhausted", budget.Error())
 		return
 	}
@@ -192,6 +197,16 @@ func (d *Door) placementFailed(w http.ResponseWriter, c *call, err error) {
 	}
 	d.count("placement_failed")
 	writeError(w, http.StatusBadGateway, "kubemoot_placement_unavailable", err.Error())
+}
+
+// retryAfter is the whole seconds from now until the budget window resets, for the Retry-After header; empty
+// when the refusal carries no reset time, an unreadable one, or one already past.
+func retryAfter(resetsAt string, now time.Time) string {
+	at, err := time.Parse(time.RFC3339, resetsAt)
+	if err != nil || !at.After(now) {
+		return ""
+	}
+	return strconv.FormatInt(int64((at.Sub(now)+time.Second-1)/time.Second), 10)
 }
 
 func (d *Door) count(result string) {

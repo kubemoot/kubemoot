@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -76,6 +77,39 @@ func TestABudgetRefusalIsAClearAnswerNotAWaitOrAnOutage(t *testing.T) {
 	}
 	if len(placer.asked) != 1 {
 		t.Errorf("a refusal is not retried: asked %d times", len(placer.asked))
+	}
+	if got := resp.Header.Get("x-should-retry"); got != "false" {
+		t.Errorf("x-should-retry = %q, want false so the SDKs do not retry a spent budget", got)
+	}
+}
+
+func TestARetryAfterIsTheWholeSecondsToTheReset(t *testing.T) {
+	now := time.Date(2026, 12, 14, 17, 0, 0, 0, time.UTC)
+	for name, c := range map[string]struct{ resets, want string }{
+		"an hour ahead":    {"2026-12-14T18:00:00Z", "3600"},
+		"a part second up": {"2026-12-14T17:00:00.5Z", "1"},
+		"already past":     {"2026-12-14T16:00:00Z", ""},
+		"no reset time":    {"", ""},
+		"unreadable":       {"soon", ""},
+	} {
+		if got := retryAfter(c.resets, now); got != c.want {
+			t.Errorf("%s: retryAfter(%q) = %q, want %q", name, c.resets, got, c.want)
+		}
+	}
+}
+
+func TestABudgetRefusalCarriesRetryAfterWhenTheResetIsAhead(t *testing.T) {
+	reset := time.Now().Add(2 * time.Hour).UTC().Format(time.RFC3339)
+	placer := &fakePlacer{err: &placement.ErrBudgetExhausted{Dimension: placement.DimensionTokens, Used: 1,
+		Limit: 1, ResetsAt: reset}}
+	door := budgetDoor(t, placer, nil)
+
+	resp := post(t, door.URL, "k", budgetBody)
+	defer func() { _ = resp.Body.Close() }()
+
+	secs, err := strconv.Atoi(resp.Header.Get("Retry-After"))
+	if err != nil || secs < 7000 || secs > 7200 {
+		t.Errorf("Retry-After = %q, want about 7200 seconds", resp.Header.Get("Retry-After"))
 	}
 }
 
