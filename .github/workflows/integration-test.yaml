@@ -130,7 +130,11 @@ jobs:
       # every Service port and container port the operator creates is an identified listener or a known gap that
       # names its card. It reads the Services and Deployments of the cluster and names each unlisted listener.
       - name: Every operator-created listener is identified or a known gap (architecture rule zero-trust-live)
-        run: bash architecture/fitness/zero-trust-live.sh
+        run: |
+          # The rule judges the Services and Deployments the operator created. Wait for the state it needs,
+          # the Deployments Available; the timeout is only a safety net, and the function names what is missing.
+          kubectl wait deployments --all -A -l app.kubernetes.io/managed-by=kubemoot-operator --for=condition=Available --timeout=180s || true
+          bash architecture/fitness/zero-trust-live.sh
 
       - name: Delete previous smoke test job
         run: |
