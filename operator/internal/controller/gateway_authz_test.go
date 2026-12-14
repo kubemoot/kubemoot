@@ -476,7 +476,7 @@ func TestARenderErrorIsReportedAndLeavesTheClusterAlone(t *testing.T) {
 func TestAMissingProductIsAStateNotAFailure(t *testing.T) {
 	r, _ := authzReconciler(t)
 	gw := authzGatewayObject()
-	r.recordToolAuthz(gw, &meta.NoKindMatchError{GroupKind: schema.GroupKind{Group: "agentgateway.dev", Kind: "x"}})
+	r.recordToolAuthz(gw, &meta.NoKindMatchError{GroupKind: schema.GroupKind{Group: "gateway.example", Kind: "x"}})
 	cond := meta.FindStatusCondition(gw.Status.Conditions, ConditionToolAuthzReady)
 	if cond == nil || cond.Reason != reasonProductMissing || cond.Status != metav1.ConditionFalse {
 		t.Errorf("condition = %+v", cond)
