@@ -1,4 +1,4 @@
-# Tier 3 dogfood e2e - drives Kubemoot through kmctl against the LIVE cluster.
+# Tier 3 dogfood e2e - drives Kubemoot through kmoot against the LIVE cluster.
 # Manual only (workflow_dispatch): it needs the cluster + operator and runs the
 # real CLI. NOT on push/PR. Self-cleaning + idempotent (see test/e2e/kmctl-dogfood.sh).
 #
@@ -6,7 +6,7 @@
 #   1. kubectl apply -f kubemoot/test/e2e/rbac.yaml
 #   2. kubectl create token kmctl-dogfood -n kubemoot --duration=8760h
 #        -> store as repo secret KMCTL_DOGFOOD_TOKEN
-name: E2E kmctl Dogfood
+name: E2E kmoot Dogfood
 
 on:
   workflow_dispatch:
@@ -31,14 +31,14 @@ jobs:
       - name: Install kubectl
         uses: ./.github/actions/install-kubectl
 
-      - name: Install kmctl (latest release)
+      - name: Install kmoot (latest release)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release download -R kubemoot/kmctl --pattern 'kmctl_*_linux_amd64.tar.gz' --dir /tmp/k --clobber
-          tar -xzf /tmp/k/kmctl_*_linux_amd64.tar.gz -C /tmp/k kmctl
-          sudo install -m 0755 /tmp/k/kmctl /usr/local/bin/kmctl
-          kmctl version
+          gh release download -R kubemoot/kmctl --pattern 'kubectl-kmoot_*_linux_amd64.tar.gz' --dir /tmp/k --clobber
+          tar -xzf /tmp/k/kubectl-kmoot_*_linux_amd64.tar.gz -C /tmp/k kubectl-kmoot
+          sudo install -m 0755 /tmp/k/kubectl-kmoot /usr/local/bin/kubectl-kmoot
+          kubectl kmoot version
 
       - name: Kubeconfig from the dogfood ServiceAccount token (in-cluster)
         run: |

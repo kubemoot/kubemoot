@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Make the installer assets of a release in a scratch directory and sign their checksums.txt with cosign,
-# keyless, the way kmctl's release signs its own: the short-lived certificate Sigstore issues for the
+# keyless, the way kmoot's release signs its own: the short-lived certificate Sigstore issues for the
 # workflow's GitHub OIDC identity, no key stored anywhere. checksums.txt.sigstore.json holds the signature,
 # the certificate and the transparency log entry. This runs in its own job, the only one of the release
 # that holds id-token: write; the release job adds the result with attach-installer-signature.sh.
-# kmctl install verifies the signature itself against the Publish Release workflow on refs/heads/main.
+# kubectl kmoot install verifies the signature itself against the Publish Release workflow on refs/heads/main.
 #
 # Usage: sign-installer-assets.sh OUT_DIR SOURCE_DIR TAG
 #   OUT_DIR      where installer/installer-manifests.tar.gz, checksums.txt and the bundle are written

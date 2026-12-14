@@ -1,21 +1,21 @@
 #!/usr/bin/env bash
-# Choose and build the kmctl the scaffolded-crew check runs.
+# Choose and build the kmoot the scaffolded-crew check runs.
 #
-# The quickstart CI job tests the Kubemoot release candidate, so the check runs the kmctl release
+# The quickstart CI job tests the Kubemoot release candidate, so the check runs the kmoot release
 # candidate beside it: the newest vX.Y.Z-rc.N tag of kubemoot/kmctl, built from source at
-# that tag. kmctl's candidate build publishes no binary (goreleaser runs with publish
+# that tag. kmoot's candidate build publishes no binary (goreleaser runs with publish
 # skipped), and a hosted runner cannot reach Harbor anyway, so the tag is the one public
 # handle on a candidate. A candidate must be newer than the last final release: otherwise
 # the newest rc tag is a leftover of a release already published, and testing it would
-# say nothing about what kmctl publishes next.
+# say nothing about what kmoot publishes next.
 #
-# The quickstart job installs with this build, because Kubemoot publishes before kmctl: the final
-# kmctl may not contain `kmctl install` (or the installer-file reading) yet. Mode newest is
+# The quickstart job installs with this build, because Kubemoot publishes before kmoot: the final
+# kmoot may not contain `kubectl kmoot install` (or the installer-file reading) yet. Mode newest is
 # the one the install uses: the candidate while one is newer than the last final, otherwise
-# the final, so the job needs no edit when kmctl publishes. The build prints the commit it
+# the final, so the job needs no edit when kmoot publishes. The build prints the commit it
 # was built from.
 #
-# Usage: kmctl-ref.sh candidate|final|newest OUT_DIR   builds OUT_DIR/kmctl and prints its version.
+# Usage: kmctl-ref.sh candidate|final|newest OUT_DIR   builds OUT_DIR/kubectl-kmoot and prints its version.
 # Sourced (by the tests), it defines the functions only.
 # Environment: KMCTL_REPO (default https://github.com/kubemoot/kmctl), KMCTL_REF (a tag or a
 # branch to build instead of choosing a tag; a branch is how a scaffold variant is measured
@@ -39,11 +39,11 @@ choose_ref() {
   final="$(newest_tag '^v[0-9]+\.[0-9]+\.[0-9]+$' <<<"$tags" || true)"
   case "$mode" in
     final)
-      [ -n "$final" ] || { echo "kmctl-ref: no final kmctl release tag" >&2; return 1; }
+      [ -n "$final" ] || { echo "kmctl-ref: no final kmoot release tag" >&2; return 1; }
       echo "$final" ;;
     candidate)
       rc="$(newest_tag '^v[0-9]+\.[0-9]+\.[0-9]+-rc\.[0-9]+$' <<<"$tags" || true)"
-      [ -n "$rc" ] || { echo "kmctl-ref: no kmctl release candidate tag" >&2; return 1; }
+      [ -n "$rc" ] || { echo "kmctl-ref: no kmoot release candidate tag" >&2; return 1; }
       # The newest version sorts last, final or candidate; a candidate counts only when its
       # base version is above the last final.
       if [ -n "$final" ] && [ "$(printf '%s\n%s\n' "$final" "${rc%%-*}" | sort -V | tail -n 1)" != "${rc%%-*}" ]; then
@@ -78,7 +78,7 @@ main() {
   if [ -z "$ref" ]; then
     ref="$(git ls-remote --tags "$repo" 'v*' | tag_names | choose_ref "$mode")"
   fi
-  echo "kmctl $ref ($mode)"
+  echo "kmoot $ref ($mode)"
   src="$(mktemp -d)"
   clone_ref "$repo" "$ref" "$src"
   echo "built from commit $(git -C "$src" rev-parse HEAD)"
@@ -87,9 +87,9 @@ main() {
   # Its own go.mod names the toolchain; the go command fetches it when the runner's is older.
   (cd "$src" && CGO_ENABLED=0 GOTOOLCHAIN=auto go build \
     -ldflags "-s -w -X github.com/kubemoot/kmctl/internal/version.Version=$(ref_version "$ref" "$(git rev-parse --short=7 HEAD)")" \
-    -o "$out/kmctl" .)
+    -o "$out/kubectl-kmoot" .)
   rm -rf "$src"
-  "$out/kmctl" version
+  "$out/kubectl-kmoot" version
 }
 
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then

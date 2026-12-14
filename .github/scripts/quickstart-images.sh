@@ -11,7 +11,7 @@
 set -euo pipefail
 
 # The component images the quickstart can run; the core four are always pinned (the placement
-# service runs in every install). The MCP gateway and bridge run the tool server of the crew `kmctl crew init` scaffolds (the
+# service runs in every install). The MCP gateway and bridge run the tool server of the crew `kubectl kmoot crew init` scaffolds (the
 # scaffolded-crew check), which the hello crew does not use.
 # The Moot store runs in every Moot's namespace (it holds the crews' memory, and a crew's finalizer waits
 # on it). The operator makes a resume RAGSource for every crew, which runs the Go query service
