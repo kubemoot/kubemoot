@@ -180,6 +180,9 @@ chart-value	kubemoot-operator	discussionGateway.askerPolicyHosts
 chart-value	kubemoot-operator	discussionGateway.tls
 chart-value	kubemoot-operator	discussionGateway.tls.enabled
 chart-value	kubemoot-operator	discussionGateway.tls.plainListener
+chart-value	kubemoot-operator	ephemeralCrews
+chart-value	kubemoot-operator	ephemeralCrews.idleWindow
+chart-value	kubemoot-operator	ephemeralCrews.writeupSafetyWindow
 chart-value	kubemoot-operator	fitness
 chart-value	kubemoot-operator	fitness.sandboxReadRoles
 chart-value	kubemoot-operator	fullnameOverride
@@ -866,6 +869,11 @@ crd-field	Crew.spec.discussion.restrictTo.external.tokenSecretRef.name
 crd-field	Crew.spec.discussion.restrictTo.external.url
 crd-field	Crew.spec.discussion.restrictTo.issuerGroups
 crd-field	Crew.spec.discussion.restrictTo.kubernetesRBAC
+crd-field	Crew.spec.lifecycle
+crd-field	Crew.spec.lifecycle.formerHash
+crd-field	Crew.spec.lifecycle.idleWindow
+crd-field	Crew.spec.lifecycle.mode
+crd-field	Crew.spec.lifecycle.parent
 crd-field	Crew.spec.memory
 crd-field	Crew.spec.memory.enabled
 crd-field	Crew.spec.memory.injectLimit
@@ -876,6 +884,7 @@ crd-field	Crew.spec.memory.personScope.retention
 crd-field	Crew.spec.memory.ttlDays
 crd-field	Crew.spec.memory.verifyOnAdd
 crd-field	Crew.spec.network
+crd-field	Crew.spec.purpose
 crd-field	Crew.spec.retention
 crd-field	Crew.spec.retention.conversations
 crd-field	Crew.spec.retention.conversations.window
@@ -913,8 +922,10 @@ crd-field	Crew.status.context.reportingAgents
 crd-field	Crew.status.context.toolChars
 crd-field	Crew.status.coordinatorRef
 crd-field	Crew.status.discussionEndpoint
+crd-field	Crew.status.lastActivityTime
 crd-field	Crew.status.message
 crd-field	Crew.status.observedGeneration
+crd-field	Crew.status.openThreads
 crd-field	Crew.status.phase
 crd-field	Crew.status.ready
 crd-field	Crew.status.retention
@@ -924,6 +935,13 @@ crd-field	Crew.status.retention.removed
 crd-field	Crew.status.retention.removed.conversations
 crd-field	Crew.status.retention.removed.memory
 crd-field	Crew.status.retention.removed.other
+crd-field	Crew.status.retirement
+crd-field	Crew.status.retirement.closedAt
+crd-field	Crew.status.retirement.ledgerRecordedAt
+crd-field	Crew.status.retirement.outcome
+crd-field	Crew.status.retirement.requestedAt
+crd-field	Crew.status.retirement.threadId
+crd-field	Crew.status.retirement.writtenUpAt
 crd-field	Crew.status.revisions
 crd-field	Crew.status.revisions.channel
 crd-field	Crew.status.revisions.crewVersion
