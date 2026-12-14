@@ -1,10 +1,10 @@
 ---
 title: "The Starter Crew"
 weight: 5
-description: "The crew kmctl crew init scaffolds: a read-only guide to its own namespace. Install it, ask it, run its fitness suite, and change one of its rules."
+description: "The crew kubectl kmoot crew init scaffolds: a read-only guide to its own namespace. Install it, ask it, run its fitness suite, and change one of its rules."
 ---
 
-`kmctl crew init --archetype kubernetes-reader` scaffolds a small, complete crew you can install on a fresh Kubemoot
+`kubectl kmoot crew init --archetype kubernetes-reader` scaffolds a small, complete crew you can install on a fresh Kubemoot
 cluster and talk to within minutes. It is the Kubemoot equivalent of the nginx chart
 `helm create` produces: a working example you change into your own crew.
 
@@ -62,20 +62,20 @@ has the same "What it can read" section.
 The ConfigMap is labeled `kubemoot.ai/crew: <crew>` and `kubemoot.ai/fitness-kind:
 scenarios`, so the deployed crew carries its scenarios and [CrewForge](../../ecosystem/crewforge/)
 can list and run them without the source. A ConfigMap starts nothing. For a bundle, apply it
-with `kubectl apply -n <ns> -f access/` beside the RBAC, because `kmctl apply` takes only
+with `kubectl apply -n <ns> -f access/` beside the RBAC, because `kubectl kmoot apply` takes only
 `kubemoot.ai` kinds.
 
 ## Walkthrough
 
 You need a cluster with the Kubemoot operator and a model server whose catalog has a model
-that can call tools (see [Installation](../../introduction/installation/)), plus `kmctl` and
-`helm` on your PATH. `kmctl model list` shows the catalog, and `kmctl crew init` warns when it
+that can call tools (see [Installation](../../introduction/installation/)), plus `kubectl kmoot` and
+`helm` on your PATH. `kubectl kmoot model list` shows the catalog, and `kubectl kmoot crew init` warns when it
 has no such model.
 
 ### 1. Create it
 
 ```bash
-kmctl crew init hello --archetype kubernetes-reader --chart --members 1 --no-input
+kubectl kmoot crew init hello --archetype kubernetes-reader --chart --members 1 --no-input
 cd hello
 ```
 
@@ -84,7 +84,7 @@ characters. Add `--display-name "Hello Crew"` for the name people read; it defau
 Kubernetes name. For example:
 
 ```bash
-kmctl crew init homelab-health-guide --archetype kubernetes-reader --display-name "Homelab Health Guide"
+kubectl kmoot crew init homelab-health-guide --archetype kubernetes-reader --display-name "Homelab Health Guide"
 ```
 
 `--members 5` scaffolds the full crew. The chart's `README.md` repeats these steps.
@@ -92,14 +92,14 @@ kmctl crew init homelab-health-guide --archetype kubernetes-reader --display-nam
 ### 2. Install it
 
 A Moot owns the namespace, so create it first and wait for the operator to report the namespace.
-`kmctl crew init` wrote `hello-moot.yaml` beside the crew's directory; skip the create when a Moot named
+`kubectl kmoot crew init` wrote `hello-moot.yaml` beside the crew's directory; skip the create when a Moot named
 `hello` already exists:
 
 ```bash
 kubectl get moot hello >/dev/null 2>&1 || kubectl create -f ../hello-moot.yaml
 kubectl wait --for=jsonpath='{.status.namespace}'=hello moot/hello --timeout=2m
 helm upgrade --install hello . --namespace hello
-kmctl crew get hello -n hello      # wait for Ready
+kubectl kmoot crew get hello -n hello      # wait for Ready
 ```
 
 The prompts name no namespace: Kubemoot tells each agent the namespace it runs in (see
@@ -109,10 +109,10 @@ chart installs into any namespace.
 ### 3. Ask it something
 
 ```bash
-kmctl conversation ask hello "List the pods in this namespace and their status." -n hello
+kubectl kmoot conversation ask hello "List the pods in this namespace and their status." -n hello
 ```
 
-A crew's door requires a verified identity, and `kmctl` presents your kubeconfig's bearer token. A kubeconfig that signs in with a client certificate (a kind cluster's) has none: pass `--token-service-account NAMESPACE/NAME` for a ServiceAccount you may create tokens for, or set `spec.door.access.allowAnonymous: true` on the crew for a local try-out.
+A crew's door requires a verified identity, and `kubectl kmoot` presents your kubeconfig's bearer token. A kubeconfig that signs in with a client certificate (a kind cluster's) has none: pass `--token-service-account NAMESPACE/NAME` for a ServiceAccount you may create tokens for, or set `spec.door.access.allowAnonymous: true` on the crew for a local try-out.
 
 The answer names the crew's own pods. Check it with `kubectl get pods -n hello`. Ask
 the crew to delete something and it declines: it is read-only by its prompts and by its
@@ -121,8 +121,8 @@ the crew to delete something and it declines: it is read-only by its prompts and
 ### 4. Run its fitness suite
 
 ```bash
-kmctl fitness run -f fitness/fitness.yaml -n hello
-kmctl fitness get hello-starter -n hello
+kubectl kmoot fitness run -f fitness/fitness.yaml -n hello
+kubectl kmoot fitness get hello-starter -n hello
 ```
 
 Each scenario asks a question whose answer the namespace itself proves. The suite sits
@@ -165,4 +165,4 @@ PromptModule changes what that specialist gathers and reports in the same way; s
 - [Compose a Crew](../compose-a-crew/) - the design decisions behind the lineup.
 - [Build a Crew](../build-a-crew/) - the resources a crew is made of.
 - [Define Fitness Functions](../define-fitness-functions/) - write scenarios of your own.
-- [kmctl reference](../../reference/kmctl/#kmctl-crew-init) - every `kmctl crew init` flag.
+- [kmoot reference](../../reference/kmctl/#kubectl-kmoot-crew-init) - every `kubectl kmoot crew init` flag.

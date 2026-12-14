@@ -167,7 +167,7 @@ To measure stability rather than a single pass, a `CrewFitnessSuite` runs a scen
 (or several) many times and writes a spreadsheet of results - pass rates and p50/p90
 timings per scenario - so you can see a crew hold steady or drift across releases.
 
-A long suite can be paused, resumed, or stopped while it runs, with `kmctl fitness pause`,
+A long suite can be paused, resumed, or stopped while it runs, with `kubectl kmoot fitness pause`,
 `resume` and `stop` (or `kubectl patch`, which the dashboard Fitness page shows):
 
 - **Pause** (`spec.suspend: true`): the iteration in flight finishes and is kept, no new one
@@ -178,7 +178,7 @@ A long suite can be paused, resumed, or stopped while it runs, with `kmctl fitne
   suite is not quality-judged.
 
 ```bash
-kmctl fitness pause my-baseline -n crew-my-crew
+kubectl kmoot fitness pause my-baseline -n crew-my-crew
 
 # The same with kubectl
 kubectl patch crewfitnesssuite my-baseline -n crew-my-crew --type merge -p '{"spec":{"suspend":true}}'
@@ -199,7 +199,7 @@ decisions about prompts, models and scheduling. Start one by naming the tier; th
 reads the crew's scenarios and fixes the list when the suite starts:
 
 ```bash
-kmctl fitness run --tier smoke --crew my-crew --name my-crew-smoke -n crew-my-crew
+kubectl kmoot fitness run --tier smoke --crew my-crew --name my-crew-smoke -n crew-my-crew
 ```
 
 A smoke run reports which call paths it exercised and which it missed in

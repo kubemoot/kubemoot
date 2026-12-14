@@ -24,9 +24,9 @@ The schemas close every object that lists its fields, so a misspelled field is a
 
 ## In VS Code
 
-`kmctl crew init` writes a `.vscode/settings.json` that maps the crew's manifests to the combined schema for the Red Hat YAML extension, and a `.vscode/extensions.json` that recommends the extension. Files under `templates/` are Helm templates, so they are associated with the Helm language and are not checked as plain YAML (CrewForge lints them after rendering).
+`kubectl kmoot crew init` writes a `.vscode/settings.json` that maps the crew's manifests to the combined schema for the Red Hat YAML extension, and a `.vscode/extensions.json` that recommends the extension. Files under `templates/` are Helm templates, so they are associated with the Helm language and are not checked as plain YAML (CrewForge lints them after rendering).
 
-To validate against a mirror, for instance on an air-gapped network, pass `kmctl crew init --schema-url <url>`.
+To validate against a mirror, for instance on an air-gapped network, pass `kubectl kmoot crew init --schema-url <url>`.
 
 ## In CI
 

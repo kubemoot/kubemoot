@@ -18,7 +18,7 @@ writes are a question to the crew and the fault.
 For each case the driver, `coordinator-chaos` (source in `operator/cmd/coordinator-chaos`, logic in `operator/internal/coordchaos`):
 
 1. Sets the coordinator's replica count for the case and waits until that many pods are Ready.
-2. Asks the crew a question through the discussion gateway, the path `kmctl conversation ask` uses.
+2. Asks the crew a question through the discussion gateway, the path `kubectl kmoot conversation ask` uses.
 3. Reads the thread's coordinator log events and discussion messages until the thread sits at the case's kill point.
 4. Injects the fault.
 5. Waits, on state, until the thread is closed in the log and the asker has its answer, then watches a short quiet window for a late duplicate.

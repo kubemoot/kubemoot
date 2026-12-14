@@ -29,8 +29,8 @@ It multiplies the gates that measure the crew or its models:
 | Agent tests | the Model an Agent uses becomes ready | 120 seconds |
 | RAGSource tests | the EmbeddingModel becomes ready | 60 to 180 seconds |
 | RAGSource tests | a RAGSource becomes ready after indexing | 180 seconds |
-| kmctl end-to-end test | a new crew becomes Ready | 600 seconds |
-| kmctl end-to-end test | the crew answers a question | 300 seconds |
+| kmoot end-to-end test | a new crew becomes Ready | 600 seconds |
+| kmoot end-to-end test | the crew answers a question | 300 seconds |
 | Fitness runs | every scenario limit (`MAX_DURATION` and each `within N seconds`) | as the scenario declares |
 
 Each test prints what it applied, for example

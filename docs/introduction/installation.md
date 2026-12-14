@@ -7,7 +7,7 @@ description: "Prerequisites and the Helm install of the Kubemoot operator; other
 This page installs the **Kubemoot operator**: what a cluster needs before it runs, and
 how to install it on your own cluster - the accelerator-backed deployment Kubemoot is
 built for. If you want to try the protocol first without an accelerator, the
-[Quickstart](../install/) runs a smaller CPU-only trial with `kmctl install` and its
+[Quickstart](../install/) runs a smaller CPU-only trial with `kubectl kmoot install` and its
 own limits, described below. To see where the operator, the model server, and your
 machines sit in a cluster before you start, read
 [How the Pieces Fit Together](../how-the-pieces-fit-together/).
@@ -15,9 +15,9 @@ machines sit in a cluster before you start, read
 The operator is one part of the ecosystem. The others install separately, each from
 its own page:
 
-- **kmctl**, the command-line tool: [install it from the release](https://github.com/kubemoot/kmctl#install)
+- **kmoot**, the command-line tool: [install it from the release](https://github.com/kubemoot/kmctl#install)
   (the README holds the commands, with checksum and signature verification for Linux,
-  macOS, and Windows), then see the [kmctl User Guide](../../user-guides/kmctl/).
+  macOS, and Windows), then see the [kmoot User Guide](../../user-guides/kmctl/).
 - **Crews**, packaged as Helm charts, including the reference crew:
   [Crews](../../ecosystem/crews/) and [Pilot](../../ecosystem/pilot/).
 - **CrewForge**, the VS Code extension: [CrewForge](../../ecosystem/crewforge/).
@@ -68,9 +68,9 @@ node with 2 CPUs and 10 GB free and no accelerator, on Ollama, and its
 accelerator deployment: smaller models, a smaller crew, and slower answers. The rest of
 this page installs the accelerator-backed profile, on vLLM.
 
-`kmctl install` reads your kubeconfig and asks whether to install into a new
+`kubectl kmoot install` reads your kubeconfig and asks whether to install into a new
 [kind](https://kind.sigs.k8s.io/) cluster or one of your existing contexts, checks the context
-before it changes anything, and has a matching [`kmctl uninstall`](../install/#uninstall) that removes
+before it changes anything, and has a matching [`kubectl kmoot uninstall`](../install/#uninstall) that removes
 exactly what it installed. This page's install is yours to run and to remove with Helm, and
 the quickstart's checks (Kubernetes 1.35 or later, a default StorageClass, permission to create
 CRDs and namespaces) are a fair list of what your cluster needs for it too.
@@ -148,7 +148,7 @@ modelServers:
         endpoint: http://host.docker.internal:8000
 ```
 
-The [Quickstart](../install/) looks for a server on your machine: `kmctl install` checks
+The [Quickstart](../install/) looks for a server on your machine: `kubectl kmoot install` checks
 `localhost:11434` for Ollama and `localhost:8000` for a vLLM or another OpenAI-compatible server,
 names what it finds and the models on it, and registers it as the `ollama-host` or `vllm-host`
 ModelServer. With none found it installs a small CPU Ollama inside the cluster, which is slow, and says
@@ -159,21 +159,21 @@ shows, with the values above, and apply the starter crew.
 ### Per operating system
 
 What a machine needs to run the Quickstart, and to run it against a model server of your own.
-`kmctl install` needs **10 GB** of free memory with the CPU model in the cluster, and **3 GB** when a
+`kubectl kmoot install` needs **10 GB** of free memory with the CPU model in the cluster, and **3 GB** when a
 model server on the machine does the inference ([how that was measured](https://github.com/kubemoot/kubemoot/blob/main/quickstart/README.md#how-much-memory-it-needs)).
 It checks this before it changes anything, and stops with a message like this one:
 
 ```
 Memory: 6.2 GiB free, but the install needs at least 9.0 GiB with the CPU model. Nothing was changed.
-  Close other applications, or install Ollama on this machine and run kmctl install again.
+  Close other applications, or install Ollama on this machine and run kubectl kmoot install again.
 ```
 
 {{< tabpane text=true >}}
 {{% tab header="Linux" %}}
 **Prerequisites.** Docker Engine (or Podman), [kind](https://kind.sigs.k8s.io/), `kubectl`, `helm`,
-and `amd64` hardware. `kmctl` comes from the download script on the [Quickstart](../install/) page.
+and `amd64` hardware. `kubectl kmoot` comes from the download script on the [Quickstart](../install/) page.
 
-**Memory.** `kmctl install` reads `MemAvailable` from `/proc/meminfo` (`free -m` shows it in the
+**Memory.** `kubectl kmoot install` reads `MemAvailable` from `/proc/meminfo` (`free -m` shows it in the
 `available` column) and needs 10 GB of it with the CPU model, 3 GB with a model server on the machine.
 
 **Ollama.** Install it from [ollama.com](https://ollama.com/download), then listen on all
@@ -191,7 +191,7 @@ It needs a supported accelerator and its drivers on the host; see the
 runs inside its VM), kind, `kubectl` and `helm`. Kubemoot's images are `amd64` only, so
 on Apple silicon they run under emulation or fail to start; see the [Roadmap](../roadmap/#images-for-arm64).
 
-**Memory.** `kmctl install` sums the free, inactive and speculative pages of `vm_stat` and needs 10 GB with the CPU model
+**Memory.** `kubectl kmoot install` sums the free, inactive and speculative pages of `vm_stat` and needs 10 GB with the CPU model
 (3 GB with a host model server). It also checks the container engine's own limit; set Docker Desktop's VM to at least
 that much under Settings > Resources > Memory.
 
@@ -209,7 +209,7 @@ distribution: Docker (Docker Desktop with its WSL integration, or Docker Engine 
 kind, `kubectl`, `helm`. The Windows command line is not supported.
 
 **Memory.** Inside WSL the limit that counts is the WSL VM's, which Windows sets to part of your
-RAM. `kmctl install` reads it from `/proc/meminfo` and needs 10 GB with the CPU model. To raise
+RAM. `kubectl kmoot install` reads it from `/proc/meminfo` and needs 10 GB with the CPU model. To raise
 it, create `%UserProfile%\.wslconfig` in Windows with
 
 ```
@@ -602,7 +602,7 @@ A crew that declares no `spec.door.access` used to accept every caller, as the a
 
 Before upgrading, decide for each crew:
 
-- **Callers present a token already** (the dashboard, `kmctl` with a kubeconfig that has a bearer token, the fitness runner, the crew liaison with `liaison.auth.kubernetesTokens`): nothing to set. Each caller needs `get` on the Crew.
+- **Callers present a token already** (the dashboard, `kubectl kmoot` with a kubeconfig that has a bearer token, the fitness runner, the crew liaison with `liaison.auth.kubernetesTokens`): nothing to set. Each caller needs `get` on the Crew.
 - **Anyone who can reach the crew may ask** (a local try-out, a crew behind your own authenticating proxy, a crew the liaison reaches with only a shared token): set `spec.door.access.allowAnonymous: true` on the Crew, or `access:` under the crew's entry in the chart's `crews` value.
 - **People sign in** at your identity provider: set `spec.door.access.oidc` ([Who is asking](../../concepts/who-is-asking/)).
 
@@ -648,7 +648,7 @@ working for one release and stops working in the release after, so move to the n
 
 | Old | New | Where |
 |---|---|---|
-| `Model.spec.vramMib` | `spec.acceleratorMemoryMiB` | Your Model manifests and chart values. Setting both to different values is rejected. `kmctl` and the operator's published deprecated names flag `vramMib`. |
+| `Model.spec.vramMib` | `spec.acceleratorMemoryMiB` | Your Model manifests and chart values. Setting both to different values is rejected. `kubectl kmoot` and the operator's published deprecated names flag `vramMib`. |
 | `ModelServer.status.capacity.vramTotalMiB`, `vramUsedMiB` | `acceleratorMemoryTotalMiB`, `acceleratorMemoryUsedMiB` | Anything that reads the status. The operator writes both names in this release. |
 | `status.capacity.gpuModel` | `acceleratorModel` | The same. It no longer depends on DCGM: the operator takes it from the engine, DCGM, or the node's accelerator labels. |
 | `status.capacity.loadedModels[].sizeVram` | `acceleratorMemory` | The same; the unit stays bytes. |

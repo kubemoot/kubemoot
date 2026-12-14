@@ -9,7 +9,7 @@ This guide builds a crew from its parts. A crew is a set of Kubernetes resources
 chart so they version and deploy as a unit.
 
 To see a complete small crew before writing your own, scaffold the
-[starter crew](../starter-crew/) with `kmctl crew init --archetype kubernetes-reader`.
+[starter crew](../starter-crew/) with `kubectl kmoot crew init --archetype kubernetes-reader`.
 
 ## What a crew is made of
 
@@ -43,7 +43,7 @@ spec:
   description: "What this crew is for"
   discussion:
     enabled: true
-    # Callers must present a verified identity by default (kmctl sends your kubeconfig's
+    # Callers must present a verified identity by default (kmoot sends your kubeconfig's
     # token). For a local try-out, also accept callers with no token:
     # access:
     #   allowAnonymous: true

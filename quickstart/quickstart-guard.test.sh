@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Guards the installer files kmctl reads (this directory: models.yaml, ollama.yaml,
+# Guards the installer files kmoot reads (this directory: models.yaml, ollama.yaml,
 # operator-values.yaml, README.md and the rest; Publish Release packs them as
-# installer-manifests.tar.gz). They stay checked here, on every change, because kmctl cannot
+# installer-manifests.tar.gz). They stay checked here, on every change, because kmoot cannot
 # see them drift: the Ollama image is pinned by tag and digest, and the README's download
 # table repeats the sizes models.yaml holds. The release-tag check of the retired shell
-# installer is gone: kmctl install takes its manifests from the release or from --manifests
-# (kmctl's TestInstallChartVersionComesFromThePublishedChart covers the chart match).
+# installer is gone: kubectl kmoot install takes its manifests from the release or from --manifests
+# (kmoot's TestInstallChartVersionComesFromThePublishedChart covers the chart match).
 # Usage: bash quickstart/quickstart-guard.test.sh   (exit 0 = all passed)
 set -euo pipefail
 
@@ -37,7 +37,7 @@ guard_ok "the Deployment mounts the claim at /root/.ollama" "$([ "$mnt" = /root/
 guard_ok "the Deployment strategy is Recreate" "$([ "$(yq -N 'select(.kind == "Deployment") | .spec.strategy.type' "$oll")" = Recreate ] && echo ok)"
 guard_ok "no emptyDir holds the models" "$([ -z "$(yq -N "select(.kind == \"Deployment\") | .spec.template.spec.volumes[] | select(.name == \"${vol:-none}\" and has(\"emptyDir\"))" "$oll")" ] && echo ok)"
 
-# The CPU Ollama serves every model at the window kmctl declares for it (8192): without the setting
+# The CPU Ollama serves every model at the window kmoot declares for it (8192): without the setting
 # Ollama keeps its 4096 default and drops the oldest tokens, the system prompt first, without an error.
 ctx="$(yq -N 'select(.kind == "Deployment") | .spec.template.spec.containers[0].env[] | select(.name == "OLLAMA_CONTEXT_LENGTH") | .value' "$oll")"
 guard_ok "the CPU Ollama serves a context of 8192 (OLLAMA_CONTEXT_LENGTH)" "$([ "$ctx" = 8192 ] && echo ok)"

@@ -4,13 +4,13 @@ description: "The operator's API for a Moot's and a crew's memory: export and im
 weight: 14
 ---
 
-The operator serves a crew's and a Moot's memory to people who administer them: kmctl, the dashboard and CrewForge call these routes. The facts themselves live in the [Moot store](../moot-store/); the operator is the gate. Every route checks the caller's own token and authorizes it with a SubjectAccessReview before it asks the store anything.
+The operator serves a crew's and a Moot's memory to people who administer them: kmoot, the dashboard and CrewForge call these routes. The facts themselves live in the [Moot store](../moot-store/); the operator is the gate. Every route checks the caller's own token and authorizes it with a SubjectAccessReview before it asks the store anything.
 
 A person's own memory is not served here. It belongs to the person, who exports it, and erases it, through the Moot's door (`GET /api/v1/memory/person/export` and `DELETE /api/v1/discussions/<crew>/memory/person`), which has authenticated them. Every route below refuses `scope=person` with 400 and says so.
 
 ## Two ways to call it
 
-**Through the Kubernetes API server (kmctl).** The routes are an aggregated API, `reports.kubemoot.ai/v1alpha1`. It is served when the operator chart sets `reportsAPI.enabled: true` (off by default; see [the aggregated report API](../../operating/dashboard/#the-aggregated-report-api)). The API server forwards the caller as the person who made the request, so RBAC decides. A caller needs a rule on the aggregated resource too (the chart's ClusterRole `<release>-kubemoot-operator-reports-api` ships it, bound to `system:authenticated` by default) and then the operator's own check below.
+**Through the Kubernetes API server (kmoot).** The routes are an aggregated API, `reports.kubemoot.ai/v1alpha1`. It is served when the operator chart sets `reportsAPI.enabled: true` (off by default; see [the aggregated report API](../../operating/dashboard/#the-aggregated-report-api)). The API server forwards the caller as the person who made the request, so RBAC decides. A caller needs a rule on the aggregated resource too (the chart's ClusterRole `<release>-kubemoot-operator-reports-api` ships it, bound to `system:authenticated` by default) and then the operator's own check below.
 
 | Route | Aggregated path under `/apis/reports.kubemoot.ai/v1alpha1` |
 |-------|--------------------------------------------------------|
@@ -40,7 +40,7 @@ A request with no valid token is refused with 401, one without the access with 4
 
 Answers a zip in the [Open Memory Protocol](https://the-ai-disclosures-project.github.io/Open-Memory-Protocol/) (OMPI) interchange format, working spec v0.6: `manifest.json` and one JSON memory object per fact under `memories/`. With `report=true` it answers JSON that says what the export holds and what it left out, never a fact's text: `{namespace, scope, crew, memories, leftOut: [{key, reason}]}`.
 
-Each memory object carries `identifier` (a stable UUID of the fact's scope, topic and key), `media_type`, `body`, `created_at`, `updated_at`, `scope` (`crew:<namespace>/<crew>` or `moot:<namespace>`), `provenance` (the writer by a pseudonymous id: an agent by its name, `administrator` for a hand edit; the kind is `human` only for a fact the operator marked as a person's hand edit with the label `writerKind: human`, never because of a name, so an agent that happens to be called `administrator` is still exported as an agent) and `valid_until` where the fact expires. The export is always screened: a fact whose topic, key or value looks like a credential is left out and listed, and `allowUnscreened` is refused with 400 (use `kmctl`, which runs with your own credentials). An export of a person's scope is the door's, for that person.
+Each memory object carries `identifier` (a stable UUID of the fact's scope, topic and key), `media_type`, `body`, `created_at`, `updated_at`, `scope` (`crew:<namespace>/<crew>` or `moot:<namespace>`), `provenance` (the writer by a pseudonymous id: an agent by its name, `administrator` for a hand edit; the kind is `human` only for a fact the operator marked as a person's hand edit with the label `writerKind: human`, never because of a name, so an agent that happens to be called `administrator` is still exported as an agent) and `valid_until` where the fact expires. The export is always screened: a fact whose topic, key or value looks like a credential is left out and listed, and `allowUnscreened` is refused with 400 (use `kubectl kmoot`, which runs with your own credentials). An export of a person's scope is the door's, for that person.
 
 The export is pinned to the spec version by tests: every object and the manifest is checked against a schema derived from the spec's field table, and the spec's own examples are fixtures, so the feature cannot be broken or removed without a failing test.
 

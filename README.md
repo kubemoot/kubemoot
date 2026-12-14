@@ -96,12 +96,12 @@ NATS, a CPU Ollama with a small model, the operator chart, a `ModelServer`, and 
 `hello` crew.
 
 ```bash
-curl -fsSL https://kubemoot.org/get-kmctl | sh -
+curl -fsSL https://kubemoot.org/get-kmoot | sh -
 ```
 
-The script installs `kmctl`, checks its checksum and signature, and runs `kmctl install`, which asks
+The script installs `kubectl kmoot`, checks its checksum and signature, and runs `kubectl kmoot install`, which asks
 where to install (a new `kind` cluster is the default) and removes what it installed with
-`kmctl uninstall`.
+`kubectl kmoot uninstall`.
 
 The same path runs in CI against every release's images
 ([quickstart.yaml](.github/workflows/quickstart.yaml)), so if it breaks, the build is
@@ -120,11 +120,11 @@ own cluster with an accelerator-backed model server, see
 - [Concepts](docs/concepts/) - the consensus model, crews and agents, ADL, scheduling,
   and the conversation/turn/discussion/thread vocabulary.
 - [User guides](docs/user-guides/) - build a crew, write agents in ADL, define fitness
-  functions, onboard MCP tools, use `kmctl`.
+  functions, onboard MCP tools, use `kubectl kmoot`.
 - [Integrations](docs/integrations/) - a crew as one agent for Claude Code, Claude
   Desktop, or any MCP client, through the crew liaison.
 - [Reference](docs/reference/) - full CRD specs (`Crew`, `Agent`, `KubemootConfig`,
-  `MCPServer`, `MCPGateway`, `RAGSource`, models) and the `kmctl` CLI.
+  `MCPServer`, `MCPGateway`, `RAGSource`, models) and the `kubectl kmoot` CLI.
 - [Architecture](docs/architecture/) - the scheduler, the Tooler/Analyst split,
   scheduling of reminders and follow-ups, and consensus internals.
 - [Questions](https://kubemoot.org/docs/introduction/faq/) and [Roadmap](https://kubemoot.org/docs/introduction/roadmap/):
@@ -134,7 +134,7 @@ own cluster with an accelerator-backed model server, see
 ## Ecosystem
 
 Kubemoot is the operator at the center of a small ecosystem: [Homelab
-Pilot](docs/ecosystem/pilot.md) is the reference crew, [`kmctl`](docs/ecosystem/kmctl.md) is the CLI,
+Pilot](docs/ecosystem/pilot.md) is the reference crew, [`kubectl kmoot`](docs/ecosystem/kmctl.md) is the CLI,
 [CrewForge](https://kubemoot.org/docs/ecosystem/crewforge/) is the VS Code extension for browsing crews and
 talking to them from the editor, and [crews](docs/ecosystem/crews.md) covers other
 packaged crews. See [docs/ecosystem/](docs/ecosystem/) for the full picture.
