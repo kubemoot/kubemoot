@@ -93,7 +93,7 @@ func TestBuildCatalogModelObjectContextStillWins(t *testing.T) {
 }
 
 func entryNames(entries []aiv1alpha1.CatalogModel) []string {
-	var out []string
+	out := make([]string, 0, len(entries))
 	for _, e := range entries {
 		out = append(out, e.Name)
 	}
