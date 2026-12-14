@@ -14,6 +14,7 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/event"
 )
 
 const (
@@ -263,5 +264,30 @@ func TestModelWrittenExactlyAsListedWinsOverASpellingOfIt(t *testing.T) {
 		if len(got) != 1 || got[0].ContextLength != 1000 {
 			t.Fatalf("entries = %+v, want the Model written as listed", got)
 		}
+	}
+}
+
+// The watch on Models: an edit to a Model's spec passes the predicate and the mapper enqueues
+// the Agents of the Model's namespace, and no Agent of another namespace.
+func TestEditedModelEnqueuesTheAgentsThatUseIt(t *testing.T) {
+	scheme := gatewayScheme(t)
+	cli := fake.NewClientBuilder().WithScheme(scheme).WithObjects(
+		mkAgent("a1", testNS1, "crew1"), mkAgent("a2", testNS1, "crew1"), mkAgent("b1", "elsewhere", "crew2"),
+	).Build()
+	before := mkModel("m1", testNS1)
+	after := before.DeepCopy()
+	after.Spec.Model = changeModelNew
+
+	if !modelBindingChanged().Update(event.UpdateEvent{ObjectOld: before, ObjectNew: after}) {
+		t.Fatal("an edit to the Model's spec must pass the watch predicate")
+	}
+	reqs := namespaceAgentRequests[*kubemootv1alpha1.Model](context.Background(), cli, "Model", after)
+
+	got := map[string]bool{}
+	for _, r := range reqs {
+		got[r.Namespace+"/"+r.Name] = true
+	}
+	if len(got) != 2 || !got[testNS1+"/a1"] || !got[testNS1+"/a2"] {
+		t.Errorf("enqueued %v, want the two agents of %s only", reqs, testNS1)
 	}
 }
