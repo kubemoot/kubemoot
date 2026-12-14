@@ -126,6 +126,12 @@ jobs:
           kubectl wait ragsources --all -A --for=jsonpath='{.status.phase}'=Ready --timeout=180s || true
           bash architecture/fitness/embeddings-follow-model.sh
 
+      # The runtime architecture rule zero-trust-live (architecture/adl/security.adl): after the deploy reconciles,
+      # every Service port and container port the operator creates is an identified listener or a known gap that
+      # names its card. It reads the Services and Deployments of the cluster and names each unlisted listener.
+      - name: Every operator-created listener is identified or a known gap (architecture rule zero-trust-live)
+        run: bash architecture/fitness/zero-trust-live.sh
+
       - name: Delete previous smoke test job
         run: |
           kubectl delete job kubemoot-test-smoke -n kubemoot --ignore-not-found
