@@ -52,6 +52,14 @@ dashboard_rules() { yq -N 'select(.kind == "ClusterRole") | .rules[] | (.apiGrou
 default_rules="$(helm template x "$here/../../dashboard/charts/kubemoot-dashboard" --set global.mode=production --set rbac.crewNamespaceDiscovery=true | dashboard_rules)"
 [ "$default_rules" = "$(printf '%s\n%s' "$TOKEN_REVIEW_RULE" 'kubemoot.ai/crews:list')" ] || fail "the default dashboard ServiceAccount holds more than TokenReview create and list on crews: $default_rules"
 only_read_verbs "standalone dashboard chart, namespace discovery" "$(helm template x "$here/../../dashboard/charts/kubemoot-dashboard")"
+# The dashboard's Kubemoot read rule names every shipped CRD kind and holds no wildcard, in the standalone and
+# the workshop ClusterRoles.
+crds="$(ls "$here"/kubemoot-operator/crds/kubemoot.ai_*.yaml | sed 's|.*/kubemoot.ai_||; s|.yaml$||' | sort | tr '\n' ',')"
+for manifests in "$(helm template x "$here/../../dashboard/charts/kubemoot-dashboard" --set auth.anonymousReadOnly=true)" \
+  "$(helm template x "$here/../../dashboard/charts/kubemoot-dashboard" --set workshop.enabled=true)"; do
+  have="$(yq -N 'select(.kind == "ClusterRole") | .rules[] | select(.apiGroups[0] == "kubemoot.ai" and (.resources | length) > 1) | .resources[]' <<<"$manifests" | sort -u | tr '\n' ',')"
+  [ "$have" = "$crds" ] || fail "the dashboard's Kubemoot kinds differ from the shipped CRDs: have $have, want $crds"
+done
 # Turned off, the ServiceAccount can only create TokenReviews: people read with their own token.
 off_rules="$(helm template x "$here/../../dashboard/charts/kubemoot-dashboard" --set global.mode=production | dashboard_rules)"
 [ "$(helm template x "$here/../../dashboard/charts/kubemoot-dashboard" --set rbac.crewNamespaceDiscovery=false --set auth.anonymousReadOnly=false | dashboard_rules)" = "$TOKEN_REVIEW_RULE" ] || fail "explicit false values lost to demo mode"
