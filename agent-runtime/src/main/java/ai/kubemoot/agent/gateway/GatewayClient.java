@@ -2,7 +2,6 @@ package ai.kubemoot.agent.gateway;
 
 import ai.kubemoot.agent.logging.LogContent;
 import ai.kubemoot.agent.config.AgentProperties;
-import ai.kubemoot.agent.mcp.McpClientService;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
@@ -38,12 +37,12 @@ public class GatewayClient {
     private final ObjectMapper mapper;
     private final String endpoint;
     /** Set when a token file is configured: tools go through the tool gateway's proxy over MCP. */
-    private final McpClientService.ProxyTools proxy;
+    private final ToolProxy proxy;
     private final java.util.Optional<java.nio.file.Path> tokenFile;
     /** Why the last tool-list read failed; null when it succeeded. */
     private volatile String lastListError;
 
-    public GatewayClient(AgentProperties properties, ObjectMapper mapper) {
+    public GatewayClient(AgentProperties properties, ObjectMapper mapper, ToolProxy.Factory proxies) {
         this.gatewayConfig = properties.gateway();
         this.mapper = mapper;
         this.endpoint = getEndpointFromConfig();
@@ -52,7 +51,7 @@ public class GatewayClient {
                 .build();
         this.tokenFile = gatewayConfig.tokenFile().filter(f -> !f.isBlank()).map(java.nio.file.Path::of);
         this.proxy = tokenFile.isPresent() && !endpoint.isEmpty()
-                ? new McpClientService.ProxyTools(endpoint, this::readToken, mapper) : null;
+                ? proxies.create(endpoint, this::readToken, mapper) : null;
     }
 
     /** The agent's token as the file holds it now; the kubelet renews the file in place, so it is read for each request. */

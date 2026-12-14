@@ -117,7 +117,7 @@ class GatewayClientProxyTest {
         when(props.gateway()).thenReturn(gateway);
         when(gateway.endpoint()).thenReturn(Optional.of("http://127.0.0.1:" + server.getAddress().getPort()));
         when(gateway.tokenFile()).thenReturn(Optional.ofNullable(tokenFile).map(Path::toString));
-        return new GatewayClient(props, MAPPER);
+        return new GatewayClient(props, MAPPER, ai.kubemoot.agent.mcp.McpClientService.ProxyTools::new);
     }
 
     private Path token(String value) throws IOException {
