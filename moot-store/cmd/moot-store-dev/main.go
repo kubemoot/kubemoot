@@ -73,12 +73,7 @@ func run(people bool) error {
 		return err
 	}
 	h := api.New(s, devCallers(), slog.New(slog.NewTextHandler(os.Stderr, nil)), api.WithPersonAssertions(verifier))
-	mux := http.NewServeMux()
-	mux.Handle("/v1/", h)
-	mux.Handle("/healthz", h)
-	mux.Handle("/readyz", h)
-	mux.HandleFunc("GET /dev/assertion", devAssertion(signer))
-	return (&http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}).Serve(ln)
+	return (&http.Server{Handler: devMux(h, signer), ReadHeaderTimeout: 10 * time.Second}).Serve(ln)
 }
 
 // devDoor is the door's key pair for the development store: the signer mints the assertions a test
@@ -132,4 +127,14 @@ func devCallers() workload.StaticVerifier {
 		"token-gateway":     {Namespace: devNamespace, ServiceAccount: "gateway", Component: workload.Gateway},
 		"token-operator":    {Namespace: "kubemoot-system", ServiceAccount: "operator", Component: workload.Operator},
 	}
+}
+
+// devMux serves the store's API, its probes and the development door.
+func devMux(h http.Handler, signer *identity.PersonSigner) *http.ServeMux {
+	mux := http.NewServeMux()
+	mux.Handle("/v1/", h)
+	mux.Handle("/healthz", h)
+	mux.Handle("/readyz", h)
+	mux.HandleFunc("GET /dev/assertion", devAssertion(signer))
+	return mux
 }
