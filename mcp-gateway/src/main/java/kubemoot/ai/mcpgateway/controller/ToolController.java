@@ -75,16 +75,25 @@ public class ToolController {
      * A body without both ids is refused: the shared list is {@code GET /tools}, not a fallback here.
      */
     @PostMapping("/for-caller")
-    public Mono<ToolListResponse> listToolsForCaller(@RequestBody Map<String, Object> body) {
+    public Mono<ToolListResponse> listToolsForCaller(@RequestBody Map<String, Object> body,
+                                                     @RequestHeader HttpHeaders headers) {
         CallerIdentity who = CallerIdentity.from(body);
         if (who == null) {
             return Mono.error(new org.springframework.web.server.ResponseStatusException(
                 org.springframework.http.HttpStatus.BAD_REQUEST, "conversationId and principalId are required"));
         }
-        return clientManager.getToolsFor(who).map(tools -> {
+        // Behind a tool gateway, the list names only what the verified caller may use.
+        CallerScope scope = callerScopes.forSubject(callerScopes.scoped() ? headers.getFirst(callerScopes.headerName()) : null);
+        return clientManager.getToolsFor(who).map(all -> {
+            List<ToolInfo> tools = all.stream().filter(t -> scope.allows(t.serverName(), t.name())).toList();
             log.info("Listed {} tools for a caller", tools.size());
             return new ToolListResponse(tools.size(), tools);
         });
+    }
+
+    /** As {@link #listToolsForCaller(Map, HttpHeaders)}, for a request that names no caller. */
+    public Mono<ToolListResponse> listToolsForCaller(Map<String, Object> body) {
+        return listToolsForCaller(body, new HttpHeaders());
     }
 
     /**
