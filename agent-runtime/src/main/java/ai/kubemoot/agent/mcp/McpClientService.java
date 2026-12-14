@@ -4,6 +4,7 @@ import ai.kubemoot.agent.util.Stopwatch;
 import ai.kubemoot.agent.logging.LogContent;
 import ai.kubemoot.agent.config.AgentProperties;
 import ai.kubemoot.agent.gateway.GatewayClient;
+import ai.kubemoot.agent.gateway.ToolProxy;
 import ai.kubemoot.agent.requester.Caller;
 import ai.kubemoot.agent.requester.Principal;
 import ai.kubemoot.agent.requester.CallerScope;
@@ -655,7 +656,7 @@ public class McpClientService {
      * renews it in place. A refused call comes back as a tool error the agent can report, never as an
      * exception.
      */
-    public static final class ProxyTools {
+    public static final class ProxyTools implements ToolProxy {
 
         private static final Logger plog = LoggerFactory.getLogger(ProxyTools.class);
         private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(10);
@@ -666,26 +667,21 @@ public class McpClientService {
         /** Joins a server and a tool in the name the gateway lists when two servers offer one name. */
         private static final String SEPARATOR = "__";
 
-        /** Reads the agent's current token. */
-        @FunctionalInterface
-        public interface TokenSource {
-            String read() throws IOException;
-        }
-
         private final URI endpoint;
-        private final TokenSource token;
+        private final ToolProxy.TokenSource token;
         private final ObjectMapper mapper;
         private volatile McpSyncClient client;
         /** The name the gateway lists each tool by, from the last list: a call is made under that name. */
         private final Map<String, String> listedNames = new ConcurrentHashMap<>();
 
-        public ProxyTools(String endpoint, TokenSource token, ObjectMapper mapper) {
+        public ProxyTools(String endpoint, ToolProxy.TokenSource token, ObjectMapper mapper) {
             this.endpoint = URI.create(endpoint);
             this.token = token;
             this.mapper = mapper;
         }
 
         /** The tools the proxy lists for this agent, each with its server and its name at that server. */
+        @Override
         public List<GatewayClient.ToolInfo> list() {
             var out = new ArrayList<GatewayClient.ToolInfo>();
             try {
@@ -724,6 +720,7 @@ public class McpClientService {
         }
 
         /** Calls the tool under the name the proxy lists it by. A refusal or a failure is the result's error. */
+        @Override
         public GatewayClient.ToolCallResult call(String server, String toolName, Map<String, Object> arguments, Map<String, Object> meta) {
             String listed = listedNames.getOrDefault(key(server == null ? "" : server, toolName), toolName);
             var request = McpSchema.CallToolRequest.builder(listed).arguments(arguments == null ? Map.of() : arguments);

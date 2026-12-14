@@ -33,7 +33,7 @@ class GatewayClientListErrorTest {
         var gateway = mock(AgentProperties.Gateway.class);
         when(props.gateway()).thenReturn(gateway);
         when(gateway.endpoint()).thenReturn(Optional.of(endpoint));
-        return new GatewayClient(props, new ObjectMapper());
+        return new GatewayClient(props, new ObjectMapper(), ai.kubemoot.agent.mcp.McpClientService.ProxyTools::new);
     }
 
     private String serve(int status, String body) throws IOException {

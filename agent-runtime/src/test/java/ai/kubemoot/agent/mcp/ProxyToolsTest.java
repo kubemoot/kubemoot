@@ -95,7 +95,7 @@ class ProxyToolsTest {
         exchange.close();
     }
 
-    private ProxyTools tools(ProxyTools.TokenSource token) {
+    private ProxyTools tools(ai.kubemoot.agent.gateway.ToolProxy.TokenSource token) {
         return new ProxyTools("http://127.0.0.1:" + server.getAddress().getPort() + "/mcp", token, MAPPER);
     }
 

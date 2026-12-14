@@ -81,7 +81,7 @@ class ChatServicePersonToolsWireTest {
         var mcp = new McpClientService(props);
         var field = McpClientService.class.getDeclaredField("gatewayClient");
         field.setAccessible(true);
-        field.set(mcp, new GatewayClient(props, MAPPER));
+        field.set(mcp, new GatewayClient(props, MAPPER, ai.kubemoot.agent.mcp.McpClientService.ProxyTools::new));
         mcp.initialize();
         var rag = mock(RagClient.class);
         when(rag.queryForContext(anyString())).thenReturn("");

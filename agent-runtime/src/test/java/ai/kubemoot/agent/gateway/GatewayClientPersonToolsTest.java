@@ -67,7 +67,7 @@ class GatewayClientPersonToolsTest {
         var gateway = mock(AgentProperties.Gateway.class);
         when(props.gateway()).thenReturn(gateway);
         when(gateway.endpoint()).thenReturn(Optional.of("http://127.0.0.1:" + server.getAddress().getPort()));
-        return new GatewayClient(props, MAPPER);
+        return new GatewayClient(props, MAPPER, ai.kubemoot.agent.mcp.McpClientService.ProxyTools::new);
     }
 
     @Test
