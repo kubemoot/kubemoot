@@ -2789,6 +2789,7 @@ go-route	mcp-bridge	/message
 go-route	mcp-bridge	/readyz
 go-route	mcp-bridge	/sse
 go-route	moot-store	/healthz
+go-route	moot-store	/readyz
 go-route	moot-store	/v1/
 go-route	moot-store	GET /dev/assertion
 go-route	moot-store	GET /healthz
