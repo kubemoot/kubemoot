@@ -107,6 +107,7 @@ func catalogModelBefore(m, chosen *aiv1alpha1.Model) bool {
 // is never admitted. A model that has a Model object but is not reported is
 // listed as not present.
 func buildCatalog(server *aiv1alpha1.ModelServer, facts []catalogFacts, models map[string]*aiv1alpha1.Model) []aiv1alpha1.CatalogModel {
+	models = byListedName(server, facts, models)
 	byName := map[string]catalogFacts{}
 	for _, f := range facts {
 		byName[f.Name] = f
@@ -126,6 +127,41 @@ func buildCatalog(server *aiv1alpha1.ModelServer, facts []catalogFacts, models m
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out
+}
+
+// byListedName re-keys an Ollama server's Models to the names the engine's facts list them
+// under: a Model written without a tag (phi4-mini) is the model listed as phi4-mini:latest.
+// Without it the Model never joins the entry for its download and the catalog shows the
+// model twice, one of them never present. A Model no fact names keeps its own name, and
+// another engine's names are served names that stay as written.
+func byListedName(server *aiv1alpha1.ModelServer, facts []catalogFacts, models map[string]*aiv1alpha1.Model) map[string]*aiv1alpha1.Model {
+	if server.Spec.Type == aiv1alpha1.ServerTypeVLLM || len(models) == 0 {
+		return models
+	}
+	listed := make(map[string]string, len(facts)) // normalized name -> the name the engine lists
+	for _, f := range facts {
+		listed[aiv1alpha1.NormalizeModelName(f.Name)] = f.Name
+	}
+	out := make(map[string]*aiv1alpha1.Model, len(models))
+	for name, m := range models { // a Model written exactly as listed wins over a spelling of it
+		if listed[aiv1alpha1.NormalizeModelName(name)] == name || !isListedAs(listed, name) {
+			out[name] = m
+		}
+	}
+	for name, m := range models {
+		if as, ok := listed[aiv1alpha1.NormalizeModelName(name)]; ok && as != name {
+			if _, taken := out[as]; !taken {
+				out[as] = m
+			}
+		}
+	}
+	return out
+}
+
+// isListedAs reports whether the engine lists the model under some spelling.
+func isListedAs(listed map[string]string, name string) bool {
+	_, ok := listed[aiv1alpha1.NormalizeModelName(name)]
+	return ok
 }
 
 // mergeEntry is the catalog entry for one model: the engine's facts overlaid by
