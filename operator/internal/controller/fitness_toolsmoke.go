@@ -28,8 +28,10 @@ import (
 	"sync"
 	"time"
 
+	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
@@ -172,7 +174,47 @@ func (r *CrewFitnessSuiteReconciler) smokeCrewTools(ctx context.Context, namespa
 		return failEachServer(servers.Items, "no MCPGateway in the namespace to list its tools through"), nil
 	}
 	base := fmt.Sprintf("http://%s.%s.svc:%d", gw.Name, gw.Namespace, gatewayToolPort(gw))
-	return runToolSmoke(ctx, r.toolSmokeHTTPClient(), base, servers.Items), nil
+	hc := r.toolSmokeHTTPClient()
+	if token := r.smokeOperatorToken(ctx, gw); token != "" {
+		hc = withAdminBearer(hc, token)
+	}
+	return runToolSmoke(ctx, hc, base, servers.Items), nil
+}
+
+// smokeOperatorToken is the gateway's admin token, which the Kubemoot gateway takes for the operator on
+// its tool port when it tells callers apart (tool authorization on). A gateway with no admin port, or
+// whose Secret cannot be read, gives none, and the smoke then calls as it always did.
+func (r *CrewFitnessSuiteReconciler) smokeOperatorToken(ctx context.Context, gw *kubemootv1alpha1.MCPGateway) string {
+	if !gatewayHasAdminPort(gw) {
+		return ""
+	}
+	secret := &corev1.Secret{}
+	if err := r.Get(ctx, types.NamespacedName{Namespace: gw.Namespace, Name: gatewayAdminSecretName(gw)}, secret); err != nil {
+		return ""
+	}
+	return string(secret.Data[gatewayAdminTokenKey])
+}
+
+// withAdminBearer returns a copy of the client that presents the token on every request.
+func withAdminBearer(hc *http.Client, token string) *http.Client {
+	next := hc.Transport
+	if next == nil {
+		next = http.DefaultTransport
+	}
+	out := *hc
+	out.Transport = bearerTransport{next: next, token: token}
+	return &out
+}
+
+type bearerTransport struct {
+	next  http.RoundTripper
+	token string
+}
+
+func (b bearerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	req = req.Clone(req.Context())
+	req.Header.Set("Authorization", bearerPrefix+b.token)
+	return b.next.RoundTrip(req)
 }
 
 // failEachServer returns one tools/list failure per server, sorted by server name.
