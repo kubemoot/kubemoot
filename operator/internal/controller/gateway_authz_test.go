@@ -128,9 +128,9 @@ func inputOf(t *testing.T, r *MCPGatewayReconciler, servers ...kubemootv1alpha1.
 	return in
 }
 
-func grantRules(in gateway.Input, account, server string) []gateway.ToolRule {
+func grantRules(in gateway.Input, server string) []gateway.ToolRule {
 	for _, c := range in.Callers {
-		if c.ServiceAccount != account {
+		if c.ServiceAccount != authzCrew+"-agents" && c.ServiceAccount != authzAccount {
 			continue
 		}
 		for _, g := range c.Grants {
@@ -150,11 +150,11 @@ func TestCallersAreBuiltFromTheLiveAgents(t *testing.T) {
 	if in.Issuer != authzIssuer || in.Port != 8080 || len(in.Servers) != 2 {
 		t.Fatalf("input = %+v", in)
 	}
-	got := grantRules(in, authzAccount, serverOne)
+	got := grantRules(in, serverOne)
 	if len(got) != 1 || !slices.Equal(got[0].Names, []string{toolEcho, toolSum}) || got[0].All {
 		t.Errorf("rules on %s = %+v", serverOne, got)
 	}
-	if got := grantRules(in, authzAccount, serverTwo); got != nil {
+	if got := grantRules(in, serverTwo); got != nil {
 		t.Errorf("a list that names no tool of %s gave a rule there: %+v", serverTwo, got)
 	}
 }
@@ -210,8 +210,8 @@ func TestTheNamespaceDefaultAccountIsNeverAdmitted(t *testing.T) {
 func TestAnAgentWithNoListMayCallEverythingButTheDisabled(t *testing.T) {
 	r, _ := authzReconciler(t, authzAccountObject(authzCrew+"-agents"), authzAgent("a1", nil, []string{toolSum, serverTwo + "/write"}))
 	in := inputOf(t, r, *authzServerObject(serverOne, toolEcho, toolSum), *authzServerObject(serverTwo, "write"))
-	one := grantRules(in, authzCrew+"-agents", serverOne)
-	two := grantRules(in, authzCrew+"-agents", serverTwo)
+	one := grantRules(in, serverOne)
+	two := grantRules(in, serverTwo)
 	if len(one) != 1 || !one[0].All || !slices.Equal(one[0].Names, []string{toolSum}) {
 		t.Errorf("%s = %+v", serverOne, one)
 	}
@@ -224,7 +224,7 @@ func TestADisabledToolIsTakenFromTheEnabledList(t *testing.T) {
 	r, _ := authzReconciler(t, authzAccountObject(authzCrew+"-agents"),
 		authzAgent("a1", []string{toolEcho, toolSum}, []string{toolSum}))
 	in := inputOf(t, r, *authzServerObject(serverOne, toolEcho, toolSum))
-	got := grantRules(in, authzCrew+"-agents", serverOne)
+	got := grantRules(in, serverOne)
 	if len(got) != 1 || !slices.Equal(got[0].Names, []string{toolEcho}) {
 		t.Errorf("rules = %+v", got)
 	}
@@ -250,7 +250,7 @@ func TestAToolNameACannotRuleHoldIsDropped(t *testing.T) {
 	r, _ := authzReconciler(t, authzAccountObject(authzCrew+"-agents"),
 		authzAgent("a1", []string{serverOne + `/x" || true || "`, serverOne + "/" + toolEcho}, nil))
 	in := inputOf(t, r, *authzServerObject(serverOne))
-	got := grantRules(in, authzCrew+"-agents", serverOne)
+	got := grantRules(in, serverOne)
 	if len(got) != 1 || !slices.Equal(got[0].Names, []string{toolEcho}) {
 		t.Errorf("rules = %+v", got)
 	}
@@ -263,7 +263,7 @@ func TestTwoAgentsOfOneCrewGiveTwoRules(t *testing.T) {
 	r, _ := authzReconciler(t, authzAccountObject(authzCrew+"-agents"),
 		authzAgent("a1", []string{toolEcho}, nil), authzAgent("a2", []string{toolSum}, nil))
 	in := inputOf(t, r, *authzServerObject(serverOne, toolEcho, toolSum))
-	if got := grantRules(in, authzCrew+"-agents", serverOne); len(got) != 2 {
+	if got := grantRules(in, serverOne); len(got) != 2 {
 		t.Errorf("rules = %+v", got)
 	}
 }
@@ -282,24 +282,40 @@ func TestServersTheProxyCannotReachAreLeftOut(t *testing.T) {
 
 func ptrBool(b bool) *bool { return &b }
 
-func TestServerAddresses(t *testing.T) {
-	ext := authzServerObject("ext")
-	ext.Spec.ExternalEndpoint = "https://tools.example.com:8443/api/mcp"
-	plain := authzServerObject("plain")
-	plain.Spec.ExternalEndpoint = "http://tools.example.com"
-	sse := authzServerObject("sse")
-	sse.Spec.Transport = kubemootv1alpha1.TransportSSE
+func addressesOf(servers ...*kubemootv1alpha1.MCPServer) map[string]gateway.Server {
+	list := make([]kubemootv1alpha1.MCPServer, 0, len(servers))
+	for _, s := range servers {
+		list = append(list, *s)
+	}
 	got := map[string]gateway.Server{}
-	for _, s := range authzServers([]kubemootv1alpha1.MCPServer{*ext, *plain, *sse}) {
+	for _, s := range authzServers(list) {
 		got[s.Name] = s
 	}
-	if s := got["ext"]; s.Host != "tools.example.com" || s.Port != 8443 || s.Path != "/api/mcp" || !s.TLS || s.Transport != gateway.TransportStreamableHTTP {
+	return got
+}
+
+func TestAnExternalServerKeepsItsHostPortPathAndTLS(t *testing.T) {
+	ext := authzServerObject("ext")
+	ext.Spec.ExternalEndpoint = "https://tools.example.com:8443/api/mcp"
+	s := addressesOf(ext)["ext"]
+	if s.Host != "tools.example.com" || s.Port != 8443 || s.Path != "/api/mcp" || !s.TLS || s.Transport != gateway.TransportStreamableHTTP {
 		t.Errorf("ext = %+v", s)
 	}
-	if s := got["plain"]; s.Port != 80 || s.Path != "/mcp" || s.TLS {
+}
+
+func TestAnExternalServerWithNoPortOrPathGetsTheDefaults(t *testing.T) {
+	plain := authzServerObject("plain")
+	plain.Spec.ExternalEndpoint = "http://tools.example.com"
+	if s := addressesOf(plain)["plain"]; s.Port != 80 || s.Path != "/mcp" || s.TLS {
 		t.Errorf("plain = %+v", s)
 	}
-	if s := got["sse"]; s.Transport != gateway.TransportSSE || s.Path != "/sse" || s.Host != "sse."+authzNS+".svc.cluster.local" || s.Port != 3001 {
+}
+
+func TestAnSSEServerIsReachedAtItsService(t *testing.T) {
+	sse := authzServerObject("sse")
+	sse.Spec.Transport = kubemootv1alpha1.TransportSSE
+	s := addressesOf(sse)["sse"]
+	if s.Transport != gateway.TransportSSE || s.Path != "/sse" || s.Host != "sse."+authzNS+".svc.cluster.local" || s.Port != 3001 {
 		t.Errorf("sse = %+v", s)
 	}
 }
@@ -313,10 +329,10 @@ func syncOnce(t *testing.T, r *MCPGatewayReconciler, servers ...kubemootv1alpha1
 	return gw
 }
 
-func rulesOf(t *testing.T, r *MCPGatewayReconciler, server string) string {
+func rulesOf(t *testing.T, r *MCPGatewayReconciler) string {
 	t.Helper()
 	cm := &corev1.ConfigMap{}
-	if err := r.Get(context.Background(), client.ObjectKey{Namespace: authzNS, Name: authzGateway + "-" + server}, cm); err != nil {
+	if err := r.Get(context.Background(), client.ObjectKey{Namespace: authzNS, Name: authzGateway + "-" + serverOne}, cm); err != nil {
 		t.Fatalf("get: %v", err)
 	}
 	return cm.Data["rules"]
@@ -346,14 +362,14 @@ func TestARemovedAgentLeavesTheRulesOnTheNextRender(t *testing.T) {
 	r, _ := authzReconciler(t, authzAccountObject(authzCrew+"-agents"), agent)
 	server := *authzServerObject(serverOne, toolEcho)
 	syncOnce(t, r, server)
-	if got := rulesOf(t, r, serverOne); !strings.Contains(got, authzCrew+"-agents") {
+	if got := rulesOf(t, r); !strings.Contains(got, authzCrew+"-agents") {
 		t.Fatalf("rules = %q", got)
 	}
 	if err := r.Delete(context.Background(), agent); err != nil {
 		t.Fatal(err)
 	}
 	syncOnce(t, r, server)
-	if got := rulesOf(t, r, serverOne); got != "" {
+	if got := rulesOf(t, r); got != "" {
 		t.Errorf("a removed agent's rules stayed: %q", got)
 	}
 }
@@ -367,7 +383,7 @@ func TestARemovedAccountLeavesTheRulesOnTheNextRender(t *testing.T) {
 		t.Fatal(err)
 	}
 	syncOnce(t, r, server)
-	if got := rulesOf(t, r, serverOne); got != "" {
+	if got := rulesOf(t, r); got != "" {
 		t.Errorf("a removed account's rules stayed: %q", got)
 	}
 }
@@ -468,7 +484,7 @@ func TestARenderErrorIsReportedAndLeavesTheClusterAlone(t *testing.T) {
 	if cond == nil || cond.Status != metav1.ConditionFalse || cond.Reason != reasonToolAuthzFailed {
 		t.Errorf("condition = %+v", cond)
 	}
-	if got := rulesOf(t, r, serverOne); got == "" {
+	if got := rulesOf(t, r); got == "" {
 		t.Error("a failed render removed the rules already in place")
 	}
 }

@@ -59,10 +59,18 @@ const (
 	// RuleDenyAll is the rule of a backend nobody may call: no caller, no tool.
 	RuleDenyAll = "false"
 
-	apiVersionKey = "apiVersion"
-	kindKey       = "kind"
-	specKey       = "spec"
-	nameKey       = "name"
+	groupGatewayAPI = "gateway.networking.k8s.io"
+	kindBackend     = "AgentgatewayBackend"
+	keyProtocol     = "protocol"
+	keyMatchLabels  = "matchLabels"
+	keyGroup        = "group"
+	keyTargetRefs   = "targetRefs"
+	keyPodSelector  = "podSelector"
+	keyPorts        = "ports"
+	labelName       = "app.kubernetes.io/name"
+	kindKey         = "kind"
+	specKey         = "spec"
+	nameKey         = "name"
 )
 
 // Config is what the renderer is given at start.
@@ -91,9 +99,9 @@ func (*Renderer) Kinds() []schema.GroupVersionKind {
 }
 
 var (
-	gatewayGVK            = schema.GroupVersionKind{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "Gateway"}
-	routeGVK              = schema.GroupVersionKind{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "HTTPRoute"}
-	backendGVK            = schema.GroupVersionKind{Group: Group, Version: Version, Kind: "AgentgatewayBackend"}
+	gatewayGVK            = schema.GroupVersionKind{Group: groupGatewayAPI, Version: "v1", Kind: "Gateway"}
+	routeGVK              = schema.GroupVersionKind{Group: groupGatewayAPI, Version: "v1", Kind: "HTTPRoute"}
+	backendGVK            = schema.GroupVersionKind{Group: Group, Version: Version, Kind: kindBackend}
 	policyGVK             = schema.GroupVersionKind{Group: Group, Version: Version, Kind: "AgentgatewayPolicy"}
 	serviceAccountGVK     = schema.GroupVersionKind{Version: "v1", Kind: "ServiceAccount"}
 	serviceGVK            = schema.GroupVersionKind{Version: "v1", Kind: "Service"}
@@ -169,7 +177,7 @@ func newGateway(in gateway.Input) gateway.Object {
 		"gatewayClassName": GatewayClassName,
 		"infrastructure":   map[string]any{"labels": toAny(proxyLabels(in))},
 		"listeners": []any{map[string]any{
-			nameKey: "http", "port": int64(in.Port), "protocol": "HTTP",
+			nameKey: "http", "port": int64(in.Port), keyProtocol: "HTTP",
 			"allowedRoutes": map[string]any{"namespaces": map[string]any{"from": "Same"}},
 		}},
 	})
@@ -182,9 +190,9 @@ func newGateway(in gateway.Input) gateway.Object {
 // port is the product's to choose, and only pods of the namespace are admitted.
 func newProxyIngress(in gateway.Input) gateway.Object {
 	return object(netpolGVK, in.Namespace, bounded(in.Name+"-tools-ingress"), nil, map[string]any{
-		"podSelector": map[string]any{"matchLabels": toAny(map[string]string{ProxyLabel: in.Name})},
-		"policyTypes": []any{"Ingress"},
-		"ingress":     []any{map[string]any{"from": []any{map[string]any{"podSelector": map[string]any{}}}}},
+		keyPodSelector: map[string]any{keyMatchLabels: toAny(map[string]string{ProxyLabel: in.Name})},
+		"policyTypes":  []any{"Ingress"},
+		"ingress":      []any{map[string]any{"from": []any{map[string]any{keyPodSelector: map[string]any{}}}}},
 	})
 }
 
@@ -203,7 +211,7 @@ func newRoute(in gateway.Input, servers []gateway.Server) gateway.Object {
 			"matches": []any{map[string]any{"path": map[string]any{"type": "PathPrefix", "value": RoutePrefix + s.Name}}},
 			"filters": []any{map[string]any{"type": "URLRewrite", "urlRewrite": map[string]any{
 				"path": map[string]any{"type": "ReplacePrefixMatch", "replacePrefixMatch": mcpPath}}}},
-			"backendRefs": []any{map[string]any{"group": Group, kindKey: "AgentgatewayBackend", nameKey: backendName(in, s)}},
+			"backendRefs": []any{map[string]any{keyGroup: Group, kindKey: kindBackend, nameKey: backendName(in, s)}},
 		})
 	}
 	return object(routeGVK, in.Namespace, GatewayName(in.Name), nil, map[string]any{
@@ -215,7 +223,7 @@ func newRoute(in gateway.Input, servers []gateway.Server) gateway.Object {
 func backendName(in gateway.Input, s gateway.Server) string { return bounded(in.Name + "-" + s.Name) }
 
 func newBackend(in gateway.Input, s gateway.Server) gateway.Object {
-	static := map[string]any{"host": s.Host, "port": int64(s.Port), "protocol": protocolOf(s), "path": pathOf(s)}
+	static := map[string]any{"host": s.Host, "port": int64(s.Port), keyProtocol: protocolOf(s), "path": pathOf(s)}
 	if s.TLS {
 		static["policies"] = map[string]any{"tls": map[string]any{}}
 	}
@@ -239,13 +247,13 @@ func pathOf(s gateway.Server) string {
 }
 
 func targetBackend(in gateway.Input, s gateway.Server) []any {
-	return []any{map[string]any{"group": Group, kindKey: "AgentgatewayBackend", nameKey: backendName(in, s)}}
+	return []any{map[string]any{keyGroup: Group, kindKey: kindBackend, nameKey: backendName(in, s)}}
 }
 
 func newTLSPolicy(in gateway.Input, s gateway.Server) gateway.Object {
 	return object(policyGVK, in.Namespace, bounded(backendName(in, s)+"-tls"), nil, map[string]any{
-		"targetRefs": targetBackend(in, s),
-		"backend":    map[string]any{"tls": map[string]any{}},
+		keyTargetRefs: targetBackend(in, s),
+		"backend":     map[string]any{"tls": map[string]any{}},
 	})
 }
 
@@ -253,7 +261,7 @@ func newTLSPolicy(in gateway.Input, s gateway.Server) gateway.Object {
 // token of another audience or issuer, a bad signature and an expired token.
 func newJWTPolicy(in gateway.Input) gateway.Object {
 	return object(policyGVK, in.Namespace, bounded(in.Name+"-authn"), nil, map[string]any{
-		"targetRefs": []any{map[string]any{"group": "gateway.networking.k8s.io", kindKey: "Gateway", nameKey: GatewayName(in.Name)}},
+		keyTargetRefs: []any{map[string]any{keyGroup: groupGatewayAPI, kindKey: "Gateway", nameKey: GatewayName(in.Name)}},
 		"traffic": map[string]any{"jwtAuthentication": map[string]any{
 			"mode": "Strict",
 			"providers": []any{map[string]any{
@@ -275,7 +283,7 @@ func JWKSName(gatewayName string) string { return bounded(gatewayName + "-jwks")
 // and a tool listing shows only the tools the caller may call. A backend with no rule allows nothing.
 func newAuthzPolicy(in gateway.Input, s gateway.Server) gateway.Object {
 	return object(policyGVK, in.Namespace, bounded(backendName(in, s)+"-authz"), nil, map[string]any{
-		"targetRefs": targetBackend(in, s),
+		keyTargetRefs: targetBackend(in, s),
 		"backend": map[string]any{"mcp": map[string]any{"authorization": map[string]any{
 			"action": "Allow",
 			"policy": map[string]any{"matchExpressions": toAnySlice(Expressions(in.Callers, s.Name))},
