@@ -377,9 +377,13 @@ Nowhere except the one upstream request. It is not in a log line, an exception m
 
 The Java gateway's tool port does not identify its caller: any pod the network admits may call any tool. Per-call tool authorization closes that. Kubemoot adopts [agentgateway](https://agentgateway.dev) (Linux Foundation, Apache-2.0) as the proxy that checks every tool call, and the operator renders its objects from the declarations you already write. It is off by default (`toolGateway.enabled: false`).
 
+The two run in a line. agentgateway is in front: it checks the caller's ServiceAccount token and which tools that caller may use. The Java gateway sits behind it as the one MCP backend and keeps what agentgateway does not do: per-person credentials and tool lists, argument rules, the result limit, description overrides, the tool index and meta-tools, and the collision name prefixes.
+
 ### What a call has to pass
 
-An agent calls `/mcp/<server>` on the Service `<gateway>-tools` of its namespace with its projected ServiceAccount token. The token is for the audience `kubemoot-mcp-gateway`, so it cannot be replayed against the API server or another service.
+An agent calls `/mcp` on the Service `<gateway>-tools` of its namespace with its projected ServiceAccount token. The agent runtime and the sidecar do this when authorization is on: their tool endpoint is that Service, and they read the token from `KUBEMOOT_GATEWAY_TOKEN_FILE` (the mesh contract's `tools.tokenFile`) for each request, because the kubelet renews it in place. The token is for the audience `kubemoot-mcp-gateway`, so it cannot be replayed against the API server or another service. With authorization off they call the Java gateway as before.
+
+The rules name tools as the Java gateway lists them: a tool's own name, or `server__tool` when two servers offer one name. The operator computes that name in one place (`operator/internal/gateway`, checked against the fixture `testdata/tool-scope.json` that the gateway and the agents read too).
 
 | Call | Answer |
 |------|--------|
@@ -395,11 +399,12 @@ Refusal reasons appear in the proxy's logs. An agent sees only the status.
 
 For each MCPGateway of implementation `kubemoot`, in its namespace and owned by it:
 
-- a Gateway `<gateway>-tools` and an HTTPRoute, one path `/mcp/<server>` per MCPServer;
-- one AgentgatewayBackend per MCPServer (in-cluster server, bridge or external endpoint, over StreamableHTTP or SSE);
-- one AgentgatewayPolicy that checks the token (Strict mode, the cluster's issuer, the audience, the cluster's signing keys), and one per backend with a CEL rule for each ServiceAccount;
+- a Gateway `<gateway>-tools` and an HTTPRoute: the path `/mcp` to the one backend, and `/tools/for-caller` (the REST list of one person's tools) to the Java gateway's Service;
+- one AgentgatewayBackend `<gateway>-mcp`: the Java gateway, over SSE at `/mcp`;
+- one AgentgatewayPolicy that checks the token (Strict mode, the cluster's issuer, the audience, the cluster's signing keys) and sets the header `x-kubemoot-caller` from the verified subject (replacing any value the client sent), and one with a CEL rule for each ServiceAccount;
 - the JWKS proxy: a Deployment bound to the ClusterRole `system:service-account-issuer-discovery`, started with `kubectl proxy` limited to `/openid/`, with resource limits, a restricted security context and an image pinned by digest. The API server serves the signing keys to a caller with a credential only, and agentgateway fetches them without one;
-- NetworkPolicies: the JWKS proxy admits only the proxy's pods, and the proxy admits the pods of its own namespace.
+- NetworkPolicies: the JWKS proxy admits only the proxy's pods, and the proxy admits the pods of its own namespace;
+- a ConfigMap `<gateway>-callers` with the list of callers and their tools, which the Java gateway reads.
 
 The caller list is built from the live Agents and the ServiceAccounts of the namespace on every reconcile, and a change of an Agent, a Crew, an MCPServer or a ServiceAccount starts one. An agent's tools are its `enabledTools` and `disabledTools` after the Crew's workspace access. An entry written `server/tool` names its server. A bare name counts on the one server whose status lists the tool; a bare name two servers offer is given to neither, as for the agent itself. An empty `enabledTools` is every tool but the disabled ones. Two agents of one crew share the crew's ServiceAccount, so a tool is allowed when any of them may call it. An agent that runs as the namespace's `default` account is never admitted.
 
@@ -420,9 +425,22 @@ toolGateway:
 
 The cluster needs the Gateway API CRDs (standard channel, v1) first; agentgateway's chart does not install them. The chart also gives the operator the right to bind that one ClusterRole, `system:service-account-issuer-discovery`, and no other (the `<release>-tool-authz-bind` role), because the manager role holds no bind right. The operator reads the issuer of the cluster's tokens from its own token. Set `toolGateway.issuer` when the issuer is not the one the operator's token carries. agentgateway's resources are v1alpha1, which is why the version is pinned.
 
-### Not yet through the proxy
+### The Java gateway behind the proxy
 
-The agent runtime and the sidecar still call the Java gateway's REST tool routes. Both get the projected token (its path is in `KUBEMOOT_GATEWAY_TOKEN_FILE` and the mesh contract's `tools.tokenFile`) when authorization is on. Until they call `/mcp/<server>` through the proxy, the proxy checks nothing an agent sends. The Java gateway also serves per-person credentials, tool overrides, argument rules, the tool index and the meta-tools, which agentgateway does not.
+With authorization on, the tool port of the Java gateway admits only the proxy's pods (plus the operator's namespace and the metrics scraper, as before). The crew's other pods no longer reach it: an agent that did would go around the proxy's check of who it is and which tool it may use. The admin port is unchanged: the operator only.
+
+That is also why the Java gateway can trust the caller header. It reads `mcp.gateway.callers.header` (`MCP_GATEWAY_CALLERS_HEADER`, `x-kubemoot-caller`) as the verified subject, and `mcp.gateway.callers.file` (`MCP_GATEWAY_CALLERS_FILE`) as the list of callers and the tools each may use. With them set:
+
+- `search_tools` and `load_tools` return only tools the caller may use, and a person's tool list (`POST /tools/for-caller`) is cut the same way;
+- a request that carries no subject, or one the list does not hold, is shown no tools;
+- the file is read again when it changes (the kubelet takes about a minute to update a mounted ConfigMap). agentgateway enforces every call at once, so the delay only affects what search shows;
+- a missing or unreadable file shows nothing.
+
+With neither set (authorization off), the gateway lists every tool to every caller, as it always did.
+
+The gateway speaks the MCP SSE transport as specified, which agentgateway's SSE backend needs: the `endpoint` event carries a plain URI (`/mcp/messages?sessionId=...`), and a notification gets no reply. Each tool of the gateway's `tools/list` carries `_meta` with `kubemoot.ai/server` and `kubemoot.ai/tool`, so a client that reads only that list knows which server offers a tool and under what name.
+
+The gateway no longer coerces argument types. A tool call's arguments go to the server as the agent sent them, so an agent sees the server's own error for an argument of the wrong type and corrects it.
 
 ## Connections to MCP servers
 
