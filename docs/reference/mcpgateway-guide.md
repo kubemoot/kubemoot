@@ -438,7 +438,7 @@ toolGateway:
   enabled: true
 ```
 
-The cluster needs the Gateway API CRDs (standard channel, v1) first; agentgateway's chart does not install them. The operator reads the issuer of the cluster's tokens from its own token. Set `toolGateway.issuer` when the issuer is not the one the operator's token carries. agentgateway's resources are v1alpha1, which is why the version is pinned.
+The cluster needs the Gateway API CRDs (standard channel, v1) first; agentgateway's chart does not install them. The chart also gives the operator the right to bind that one ClusterRole, `system:service-account-issuer-discovery`, and no other (the `<release>-tool-authz-bind` role), because the manager role holds no bind right. The operator reads the issuer of the cluster's tokens from its own token. Set `toolGateway.issuer` when the issuer is not the one the operator's token carries. agentgateway's resources are v1alpha1, which is why the version is pinned.
 
 ### Not yet through the proxy
 
