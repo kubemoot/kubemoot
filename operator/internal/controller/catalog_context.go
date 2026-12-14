@@ -19,8 +19,6 @@ limitations under the License.
 package controller
 
 import (
-	"strings"
-
 	aiv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
 )
 
@@ -57,16 +55,19 @@ func servedContext(server *aiv1alpha1.ModelServer, f catalogFacts) int {
 // model that declares its own context (a Modelfile num_ctx, or a Model object's
 // contextLength). Without it the copy and its parent tie in scoring and name order
 // picks the parent, so a person's own `ollama create` would never be used. The parent
-// stays out of the catalog while the copy is listed, and returns when the copy goes.
+// stays out of the catalog while the copy is listed, and returns when the copy goes. A parent
+// with a Model object of its own is named explicitly, and an explicit name wins: it stays.
 func hiddenParents(byName map[string]catalogFacts, models map[string]*aiv1alpha1.Model) map[string]bool {
 	hidden := map[string]bool{}
 	for name, f := range byName {
 		if f.Parent == "" || !declaresContext(f, models[name]) {
 			continue
 		}
-		if parent, ok := lookupModel(byName, f.Parent); ok && parent != name {
-			hidden[parent] = true
+		parent, ok := lookupModel(byName, f.Parent)
+		if !ok || parent == name || models[parent] != nil {
+			continue // a parent that has a Model object of its own is named explicitly: it stays
 		}
+		hidden[parent] = true
 	}
 	return hidden
 }
@@ -79,9 +80,9 @@ func declaresContext(f catalogFacts, m *aiv1alpha1.Model) bool {
 // lookupModel finds a model by the name another model gives it as its parent, which
 // Ollama may write with or without the implicit ":latest" tag.
 func lookupModel(byName map[string]catalogFacts, name string) (string, bool) {
-	for _, candidate := range []string{name, strings.TrimSuffix(name, ":latest"), name + ":latest"} {
-		if _, ok := byName[candidate]; ok {
-			return candidate, true
+	for listed := range byName {
+		if aiv1alpha1.SameModel(listed, name) {
+			return listed, true
 		}
 	}
 	return "", false
