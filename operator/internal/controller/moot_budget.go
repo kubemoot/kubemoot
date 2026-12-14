@@ -16,7 +16,10 @@ import (
 	"fmt"
 	"time"
 
+	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
+	logf "sigs.k8s.io/controller-runtime/pkg/log"
 
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
 	"github.com/kubemoot/kubemoot/operator/pkg/bus"
@@ -172,6 +175,26 @@ func (r *MootReconciler) removeBudget(ctx context.Context, namespace string) err
 	return errors.Join(
 		wrapBudgetErr("deleting the budget limits", r.Meter.DeleteLimits(ctx, namespace)),
 		wrapBudgetErr("deleting the budget use", r.Meter.DeleteUsed(ctx, namespace)))
+}
+
+// reasonBudgetCleanup is the Event reason of a Moot whose deletion waits on the budget meter.
+const reasonBudgetCleanup = "BudgetCleanupWaiting"
+
+// removeBudgetOf deletes the Moot's meter keys and, when that fails, says why its deletion waits: a Warning
+// Event on the Moot and a log line. The Event text is the same on every retry, so the recorder folds a retry
+// storm into one repeating Event, and the failure itself is in the log.
+func (r *MootReconciler) removeBudgetOf(ctx context.Context, moot *kubemootv1alpha1.Moot, namespace string) error {
+	err := r.removeBudget(ctx, namespace)
+	if err == nil {
+		return nil
+	}
+	logf.FromContext(ctx).Error(err, "Moot deletion waits: the budget keys could not be deleted from NATS",
+		"moot", moot.Name, "namespace", namespace)
+	if r.Recorder != nil {
+		r.Recorder.Eventf(moot, nil, corev1.EventTypeWarning, reasonBudgetCleanup, "Delete",
+			"Deletion waits for NATS: the budget limits and use of namespace %s could not be deleted yet", namespace)
+	}
+	return err
 }
 
 func wrapBudgetErr(what string, err error) error {
