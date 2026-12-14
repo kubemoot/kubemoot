@@ -108,3 +108,47 @@ NEVER [ephemeral-retires-after-writeup/retires-by-parts] the crew lifecycle file
 NEVER [ephemeral-retires-after-writeup/standing-reaches-lifecycle] the function reconcileLifecycle of the crew lifecycle file calls decideLifecycle without testing IsEphemeral first, so a standing crew can be retired
 NEVER [ephemeral-retires-after-writeup/lifecycle-not-reconciled] the function Reconcile of the crew controller never calls withLifecycle, so no ephemeral crew is ever asked to write up or retired
 WHEN the tree holds no crew lifecycle file or no crew controller THEN [ephemeral-retires-after-writeup/nothing-read] the rule fails with this case, because nothing was checked
+
+DEFINE COMPONENT moot-pool
+DESCRIPTION A Moot's pool, limits and budget decide what may form and what may be called next, never what already runs, and only the operator forms an ephemeral crew
+# A limit lowered under a running crew changes what may form next. Stopping a crew in the middle of its work loses the work, and a token count taken from an estimate lets a Moot spend what it never measured.
+PATHS operator/api/v1alpha1/moot_types.go operator/api/v1alpha1/moot_pool_types.go operator/internal/controller/moot_pool.go operator/chart/kubemoot-operator/templates placement-service/src/main/java/ai/kubemoot/placement agent-runtime/src/main/java/ai/kubemoot/agent/chat
+DEFINE FILE pool files AS operator/internal/controller/moot_pool.go operator/internal/controller/moot_pool_status.go operator/internal/controller/moot_budget.go
+NEVER [pool-limits-never-stop-crews] the code of a Moot's pool, limits and budget stops, deletes, scales or suspends a crew, an agent or a Deployment that already runs, because a limit is passed or lowered, so a limit only decides what may form next
+NEVER [pool-limits-never-stop-crews/deletes-a-workload] a pool file calls Delete on a client, or deletes a Crew, an Agent or a Deployment
+NEVER [pool-limits-never-stop-crews/scales-or-suspends] a pool file assigns Replicas, a Suspend flag or a retirement to a Crew, an Agent or a Deployment
+
+ASSERT [formation-off-unless-enabled] a Moot forms no crew on its own unless its spec.crews.formation.enabled is true: the field defaults to false, an unset policy is read as formation off, and admission refuses first on that before it reads anything else
+NEVER [formation-off-unless-enabled/default-on] the kubebuilder default of the Enabled field of MootFormation is true, or EffectiveCrews gives FormationEnabled the value true outside the branch that copies Formation.Enabled
+NEVER [formation-off-unless-enabled/not-checked-first] the first entry of the formationChecks list of the pool admission file is not checkFormationEnabled, so a Moot that never turned formation on is put through other checks first
+NEVER [formation-off-unless-enabled/check-not-run] AdmitFormation does not loop over the whole formationChecks list, so a check of the list is skipped
+
+ASSERT [formation-needs-measured-definition] a Moot forms a crew only from a crew definition that has a fitness baseline, a CrewFitnessSuite of that crew that has completed with at least one iteration, and a definition with none is refused
+NEVER [formation-needs-measured-definition/baseline-check-missing] the formationChecks list of the pool admission file does not name checkDefinitionBaseline
+NEVER [formation-needs-measured-definition/baseline-not-a-finished-suite] suiteRecordsBaseline counts a suite as a baseline without testing that its Phase is CrewFitnessSuitePhaseCompleted and its IterationsCompleted is at least one, or hasFitnessBaseline counts a suite that does not name the crew in CrewRef
+
+NEVER [ephemeral-crews-only-by-operator] a person or a service other than the operator creates or changes an ephemeral Crew, because the chart's ValidatingAdmissionPolicy admits an ephemeral Crew only from the operator's ServiceAccount and refuses when it cannot decide
+NEVER [ephemeral-crews-only-by-operator/policy-fails-open] the ValidatingAdmissionPolicy of the ephemeral crew policy template does not set failurePolicy to Fail
+NEVER [ephemeral-crews-only-by-operator/policy-admits-others] the validation of that policy does not require request.userInfo.username to equal the operator's ServiceAccount user, the system:serviceaccount name built from the release namespace and the chart's serviceAccountName
+NEVER [ephemeral-crews-only-by-operator/binding-does-not-deny] the ValidatingAdmissionPolicyBinding of that template does not set validationActions to Deny, or names another policy than the one the file defines
+
+NEVER [budget-counts-server-usage-only] a Moot's token budget counts a token that its model server did not report, so no estimate, characters-per-token ratio or tokenizer count reaches the meter
+NEVER [budget-counts-server-usage-only/usage-from-estimate] the function reportedUsage of ChatService builds the usage from anything but the two counts it is given, for example by calling charsPerToken, PromptSize or an estimate
+NEVER [budget-counts-server-usage-only/meter-estimates] a file of the placement service's budget meter (MootBudgetLedger or MootBudgetMeter) names charsPerToken, a tokenizer or an estimate, or counts the length of text as tokens
+
+NEVER [budget-refusal-is-explicit] a call a Moot's budget stops is dropped, waited out, retried, placed elsewhere or reported as another cause, because the refusal is a plain answer to the asker naming the dimension, the figures and the reset time
+NEVER [budget-refusal-is-explicit/ticket-before-check] the place function of PlacementResource calls engine.place before it asks the budget, so a refused call claims a ticket
+NEVER [budget-refusal-is-explicit/refusal-without-figures] the function budgetRefusal of PlacementResource leaves out the code budget_exhausted or one of DIMENSION, USED, LIMIT and RESETS_AT
+NEVER [budget-refusal-is-explicit/client-waits-or-retries] the place function of RemoteCallPlanner does not throw BudgetExhaustedException for a 409 whose code is budget_exhausted, so the caller reads it as no room and waits or tries again
+NEVER [budget-refusal-is-explicit/no-failure-cause] the FailureCause enum of the agent runtime has no BUDGET_EXHAUSTED entry, so a refused agent is reported as another cause
+
+NEVER [budget-keys-single-writer] a key of the kubemoot_moot_budget bucket is written by anyone but its one writer: the operator writes the limits key of a namespace, the placement service writes its used key by compare and set, and nothing else writes either
+NEVER [budget-keys-single-writer/operator-writes-used] operator code outside tests puts, creates or updates the key made by MootBudgetUsedKey
+ASSERT [budget-keys-single-writer/operator-deletes-used] the operator deleting the used key of a namespace with DeleteUsed when its Moot is deleted is allowed: it ends the count and adds none
+NEVER [budget-keys-single-writer/placement-writes-limits] placement service code outside tests writes a key that ends in .limits
+NEVER [budget-keys-single-writer/used-written-without-compare] NatsBudgetStore writes a key with put, or with a call other than create and update at a revision, so two replicas can overwrite each other
+
+NEVER [template-is-dormant] an Agent flagged spec.template runs: it gets no Deployment, Service or ConfigMap, offers no resume to the coordinator and counts as no crew's analyst
+NEVER [template-is-dormant/builds-a-workload] the Reconcile function of the agent controller reaches the code that builds a workload before it returns for an Agent that isTemplate, or never tests isTemplate
+NEVER [template-is-dormant/resume-lists-a-template] compileCrewResumes does not skip an Agent that isTemplate, so the coordinator is offered a template as a specialist
+NEVER [template-is-dormant/analyst-count-takes-a-template] crewHasAnalysts counts an analyst Agent that isTemplate

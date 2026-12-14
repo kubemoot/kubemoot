@@ -26,6 +26,10 @@ Like a ReplicaSet adopting Pods whose labels match, the Moot holds an owner refe
 
 The Moot owns each crew in its namespace, so deleting the Moot removes its crews. A sub-crew names its parent in `spec.lifecycle.parent` (a crew of the same namespace), and the parent owns it next to the Moot: the sub-crew goes when its parent does. A parent that does not exist, or that names itself, leaves the Moot as the only owner. Nothing is deleted for a missing parent.
 
+## Who forms an ephemeral crew
+
+Only the operator forms an ephemeral crew, and only within its Moot's pool and limits (`spec.crews`): a chart `ValidatingAdmissionPolicy` refuses a person who writes one, and the operator's admission (`AdmitFormation`) refuses a formation when formation is off, the definition has no fitness baseline, the template is not in the pool, a limit is reached or the namespace's quota has no room. A limit never retires or stops a crew that already runs. See [Moot](../reference/moot/#pool-limits-and-the-budget).
+
 ## Idle is a state
 
 An ephemeral crew is idle when it has no open discussion thread and its last turn settled, and has stayed that way for its idle window. The window is `spec.lifecycle.idleWindow`; a crew that sets none takes the operator's default of 15 minutes (the chart value `ephemeralCrews.idleWindow`, the operator flag `--ephemeral-idle-window`).

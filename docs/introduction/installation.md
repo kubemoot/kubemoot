@@ -367,6 +367,10 @@ mootOwners:
 
 People need no cluster-wide grant on `moots`: they list the Moots they may see through the [reports API](../../operating/dashboard/#the-aggregated-report-api), which returns only the Moots whose namespace they may `get crews` in. Deleting a Moot deletes its crews, its data and its namespace, so grant `delete` on a Moot as you would on a namespace.
 
+### Moot pool limits and the ephemeral crew policy
+
+A Moot's `spec.crews` limits are read against the namespace's `ResourceQuota`: the operator reports `status.pool.podsRemaining` and refuses a formation that needs more pods than the quota leaves. Apply a `ResourceQuota` that covers `pods` to a namespace whose Moot forms crews. The chart installs a `ValidatingAdmissionPolicy` (`kubemoot-ephemeral-crews`, `failurePolicy: Fail`) that lets only the operator create or change an ephemeral Crew. It needs Kubernetes 1.30 or later and is rendered only where the cluster serves `ValidatingAdmissionPolicy`; on an older cluster it is skipped and a person can write an ephemeral Crew past the pool.
+
 ### A vector store
 
 RAGSources and the gateway tool index keep their vectors in one PostgreSQL with the

@@ -80,9 +80,33 @@ Every field is optional. Absent means the secure defaults.
 | `bus.storageCap` | quantity | The JetStream storage the namespace's NATS account may use, counting what each stream and bucket may grow to, used or not. Default: the install's `nats.bus.defaultStorageCap` (4GiB) |
 | `bus.accountPolicy` | object | Reserved. No fields yet |
 | `archetype.name` | string | The `MootArchetype` crews use unless they name their own |
-| `crews` | object | Reserved for policy over the namespace's crews. No fields yet |
+| `crews.pool.templates` | label selector | The Agents of the namespace a Moot may copy into a crew it forms: those flagged `spec.template` that the selector matches. Unset selects none; `{}` selects all |
+| `crews.limits.maxCrews` | int | Most crews the namespace holds at once, standing crews counted. Default `8`, 0 to 256 |
+| `crews.limits.maxAgentsPerCrew` | int | Most agents in one crew, templates not counted. Default `8`, 1 to 64 |
+| `crews.limits.maxDepth` | int | Longest chain of a crew formed by a crew formed by a crew. Default `2`, 1 to 5; above `1` needs `formation.enabled` |
+| `crews.limits.budget` | object | `tokens` and `acceleratorSeconds` (each at least `1`, one of them required) and `window` (default `24h`, `1m` to `720h`). Unset, nothing is metered |
+| `crews.formation.enabled` | bool | Lets the Moot form crews on its own. Default `false`; needs `crews.pool.templates` |
+| `crews.formation.approval` | `none`, `asker`, `admin` | Who approves each formation: nobody, the person whose question caused it, or an administrator. Default `asker` |
 
 The `store` section is always present: a Moot with an empty spec has `store.backend: nats`. There is no `store.retainOnDelete`: deleting a Moot deletes its data.
+
+## Pool, limits and the budget
+
+A Moot's `spec.crews` says what may form next. It never stops what already runs: a limit lowered under a running crew only decides whether another crew may form, and a crew in the middle of its work finishes it.
+
+**Defaults.** A Moot with no `spec.crews`, with `crews: {}` and no Moot at all get the same policy: formation off, `maxCrews` 8, `maxAgentsPerCrew` 8, `maxDepth` 2, `approval` `asker`, and no budget.
+
+**Formation.** A Moot forms no crew on its own unless `crews.formation.enabled` is `true`, and then only from a crew definition (a Crew of the namespace) that has a fitness baseline: a `CrewFitnessSuite` of that crew that has `Completed` with at least one iteration. A request is refused, with its reason, for a Moot with formation off, a definition that does not exist or has no baseline, a template outside the pool, a limit already reached (`maxCrews` counts the standing crews too), or a namespace whose `ResourceQuota` leaves no room for the pods. Approval is decided last, so a formation that fails a limit is never put to a person.
+
+**Who forms.** An ephemeral Crew (`spec.lifecycle.mode: ephemeral`) is created or changed only by the operator. The chart installs a `ValidatingAdmissionPolicy` with `failurePolicy: Fail` that refuses anyone else, so a person with `create` on Crews cannot mint one past the pool. The policy needs Kubernetes 1.30 or later and is not rendered on an older cluster; there the operator's own formation checks still hold, and the person-forming path is open ([Installation](../../introduction/installation/)). A standing crew is declared by an installer and is not touched.
+
+**Templates.** An Agent with `spec.template: true` is dormant: no Deployment, Service or ConfigMap is made for it, it offers no resume to the coordinator and it counts as no crew's analyst. Its `Template` condition is `True`. The flag cannot be changed after the Agent is created.
+
+**The budget.** `crews.limits.budget` caps what the Moot's model calls may use in one window. The operator writes the limits to the `kubemoot_moot_budget` NATS bucket under `<namespace>.limits`. The placement service reads them, is the only writer of `<namespace>.used`, and counts each finished call: tokens are only what the model server reported (a call that reports none adds none, and nothing is estimated), and accelerator time is the call's duration. The window is tumbling: it starts at the first metered call after the previous one ended and ends `window` later, a known time the operator reports in `status.budget.resetsAt`.
+
+When a dimension has reached its limit, the placement service refuses the next call with `409` and the code `budget_exhausted` before it places the call or claims a ticket, naming the dimension, the figures and the reset time. The agent runtime does not wait, retry or place the call elsewhere. An agent reports the failure cause `budget_exhausted`, and the coordinator answers the asker that the Moot has used its budget for this window, with the figures and the reset time, and that no model call was made. The `Budget` condition says the same.
+
+The limit is soft. The call that crosses it was already placed, and calls in flight add their use after they finish, so use can pass the limit by what those calls add. Lowering a limit below the current use refuses the next call at once without resetting the window; removing the budget makes the namespace unmetered. Deleting the Moot ends the count: the operator removes both keys.
 
 ## Status
 
@@ -94,7 +118,9 @@ The `store` section is always present: a Moot with an empty spec has `store.back
 | `namespaceOrigin` | `created`, `adopted` (on purpose, by `adoptNamespace`) or `used` (a default Moot). Only a `created` or `adopted` namespace carrying both labels is deleted with the Moot |
 | `crews` | The crews in the namespace: `name` and `lifetime`. A crew declared by an installer is `standing`, kept until someone deletes it, and one the operator formed for a purpose is `ephemeral`, retired when idle |
 | `bus` | The namespace's NATS account: `account` (its public key, the name the server knows it by), `storageCap` and `storageReserved` (what the namespace's crews may grow to, which the cap counts). Present while the account is ready |
-| `conditions` | `Ready`, `NamespaceAvailable`, and one for each section: `Authentication`, `Store`, `Bus` |
+| `pool` | What the namespace holds against its limits: `crews`, `agents`, `depth` and, where a `ResourceQuota` covers pods, `podsRemaining` |
+| `budget` | The budget window while a budget is set: `windowStart`, `resetsAt`, the `tokens` and `acceleratorSeconds` used, and the limits they count against |
+| `conditions` | `Ready`, `NamespaceAvailable`, and one for each section: `Authentication`, `Store`, `Bus`, `Pool`, `Budget` |
 
 The `Ready` condition is `True` while the door has a ready replica. While it does not, it is `False` with the reason `Starting`, and its message names why a pod of the door does not start when its pod reports one: `The door is starting, but container gateway is ImagePullBackOff.` The causes it names are a container waiting as `ImagePullBackOff`, `ErrImagePull`, `CrashLoopBackOff`, `InvalidImageName`, `CreateContainerConfigError` or `CreateContainerError`, and a pod that is `Unschedulable` with the scheduler's message. The `Store` condition's `Starting` message does the same for the store. A pod that is only starting adds nothing: the message is `The door is starting.` The Moot's status follows the pod: it updates when a pod enters or leaves such a state.
 
