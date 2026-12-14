@@ -15,7 +15,6 @@ import (
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
-	"k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
@@ -84,32 +83,35 @@ func anyCallerCredentialRequired(servers []kubemootv1alpha1.MCPServer) bool {
 	return false
 }
 
-// applyCredentialBroker lets a tool gateway lease people's tokens when a server it fronts is in
-// mode Required: it runs as its own ServiceAccount, which the crew's gateway names as the one
-// allowed to lease, carries a projected token for the broker's audience, and is told the
-// address of the broker, the lease port of the namespace's one crew that keeps tokens. Without
-// such a server, or on a gateway that is not Kubemoot's, nothing changes and an account left
-// from before is removed.
+// applyCredentialBroker gives a Kubemoot tool gateway its own ServiceAccount, the identity the
+// API server knows it by: it checks callers' tokens with it (gatewayTokenReview) and, when a
+// server it fronts is in mode Required, leases people's tokens with it, which the crew's gateway
+// names as the one allowed to lease. With such a server the gateway also carries a projected
+// token for the broker's audience and is told the address of the broker, the lease port of the
+// namespace's one crew that keeps tokens. A gateway that is not Kubemoot's changes nothing.
 func (r *MCPGatewayReconciler) applyCredentialBroker(ctx context.Context, gateway *kubemootv1alpha1.MCPGateway, d *appsv1.Deployment) error {
 	if !isKubemootGateway(gateway) {
 		return nil
 	}
+	if err := r.ensureBrokerAccount(ctx, gateway); err != nil {
+		return err
+	}
+	if err := r.ensureGatewayTokenReview(ctx, gateway); err != nil {
+		return err
+	}
+	d.Spec.Template.Spec.ServiceAccountName = credentialBrokerAccountName(gateway.Name)
 	servers, err := r.selectedServers(ctx, gateway)
 	if err != nil {
 		return err
 	}
 	if !anyCallerCredentialRequired(servers) {
-		return r.removeBrokerAccount(ctx, gateway)
-	}
-	if err := r.ensureBrokerAccount(ctx, gateway); err != nil {
-		return err
+		return nil
 	}
 	brokerURL, err := r.tokenCrewBrokerURL(ctx, gateway.Namespace)
 	if err != nil {
 		return err
 	}
 	podSpec := &d.Spec.Template.Spec
-	podSpec.ServiceAccountName = credentialBrokerAccountName(gateway.Name)
 	podSpec.Volumes = append(podSpec.Volumes, brokerTokenVolume())
 	c := &podSpec.Containers[0]
 	c.VolumeMounts = append(c.VolumeMounts, corev1.VolumeMount{
@@ -169,20 +171,4 @@ func (r *MCPGatewayReconciler) ensureBrokerAccount(ctx context.Context, gateway 
 		return controllerutil.SetControllerReference(gateway, sa, r.Scheme)
 	})
 	return err
-}
-
-func (r *MCPGatewayReconciler) removeBrokerAccount(ctx context.Context, gateway *kubemootv1alpha1.MCPGateway) error {
-	sa := &corev1.ServiceAccount{}
-	key := client.ObjectKey{Name: credentialBrokerAccountName(gateway.Name), Namespace: gateway.Namespace}
-	// Read first: a gateway that never used the broker costs no write.
-	if err := r.Get(ctx, key, sa); err != nil {
-		return client.IgnoreNotFound(err)
-	}
-	if !metav1.IsControlledBy(sa, gateway) {
-		return nil
-	}
-	if err := r.Delete(ctx, sa); err != nil && !errors.IsNotFound(err) {
-		return err
-	}
-	return nil
 }

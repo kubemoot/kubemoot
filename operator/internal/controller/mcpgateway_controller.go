@@ -163,6 +163,11 @@ func (r *MCPGatewayReconciler) registerAndReport(ctx context.Context, gateway *k
 		return r.failRegistration(ctx, gateway, err)
 	}
 	r.syncToolInventory(ctx, gateway, mcpServers, registeredServers)
+	if err := r.syncCallerRegistry(ctx, gateway); err != nil {
+		logf.FromContext(ctx).Error(err, "Pushing the caller registry to the gateway failed; calls are refused until it lands")
+		_, _ = r.updateStatusFromDeployment(ctx, gateway, deployment, registeredServers)
+		return ctrl.Result{}, err
+	}
 	return r.updateStatusFromDeployment(ctx, gateway, deployment, registeredServers)
 }
 
@@ -1266,7 +1271,11 @@ func (r *MCPGatewayReconciler) handleDeletion(ctx context.Context, gateway *kube
 
 	log.Info("Handling MCPGateway deletion", "name", gateway.Name)
 
-	// Deployment and Service will be garbage collected via owner references
+	// Deployment and Service will be garbage collected via owner references; the cluster-scoped
+	// token review role and binding are not.
+	if err := r.deleteGatewayTokenReview(ctx, gateway); err != nil {
+		return ctrl.Result{}, err
+	}
 
 	// Remove finalizer
 	if err := removeFinalizer(ctx, r.Client, gateway, mcpGatewayFinalizer); err != nil {
@@ -2462,6 +2471,19 @@ func (r *MCPGatewayReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		// Watch Moots: the door that keeps people's tokens decides where the gateway leases them.
 		Watches(
 			&kubemootv1alpha1.Moot{},
+			handler.EnqueueRequestsFromMapFunc(r.findGatewaysInNamespace),
+			specChangedOnly,
+		).
+		// Watch the Agents and the Crew: the gateway authorizes each call from the tools its
+		// agents declare, so an edit of enabledTools or disabledTools, a new agent or a changed
+		// workspace access reaches the gateway on the reconcile this starts.
+		Watches(
+			&kubemootv1alpha1.Agent{},
+			handler.EnqueueRequestsFromMapFunc(r.findGatewaysInNamespace),
+			specChangedOnly,
+		).
+		Watches(
+			&kubemootv1alpha1.Crew{},
 			handler.EnqueueRequestsFromMapFunc(r.findGatewaysInNamespace),
 			specChangedOnly,
 		).

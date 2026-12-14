@@ -13,6 +13,7 @@ package controller
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -41,6 +42,8 @@ const (
 	gwEgressPolicy = "km-gateway-gw-egress"
 	gwOReilly      = "api.oreilly.com"
 	gwExample      = "example.com"
+	// gwAPIServerCIDR is the API server's address in the test cluster.
+	gwAPIServerCIDR = "10.96.0.1/32"
 )
 
 func gwEgressConfig(egress netpol.EgressMode) netpol.Config {
@@ -79,7 +82,14 @@ func newGwEgressEnv(t *testing.T, cfg netpol.Config, cilium bool, servers ...cli
 		t.Fatal(err)
 	}
 	gw := gwEgressGateway()
-	objs := append([]client.Object{gw}, servers...)
+	port := int32(6443)
+	apiServer := &discoveryv1.EndpointSlice{
+		ObjectMeta: metav1.ObjectMeta{Name: kubernetesServiceName, Namespace: metav1.NamespaceDefault,
+			Labels: map[string]string{discoveryv1.LabelServiceName: kubernetesServiceName}},
+		Endpoints: []discoveryv1.Endpoint{{Addresses: []string{"10.96.0.1"}}},
+		Ports:     []discoveryv1.EndpointPort{{Port: &port}},
+	}
+	objs := append([]client.Object{gw, apiServer}, servers...)
 	cli := fake.NewClientBuilder().WithScheme(scheme).WithObjects(objs...).Build()
 	r := &MCPGatewayReconciler{Client: cli, Scheme: scheme, NetPol: &NetPolicySync{
 		Client: cli, Scheme: scheme, Config: cfg, CiliumInstalled: func() bool { return cilium },
@@ -103,11 +113,12 @@ func (e *gwEgressEnv) policy() *networkingv1.NetworkPolicy {
 	return p
 }
 
-// worldPorts are the ports of the rules that allow addresses outside the cluster.
+// worldPorts are the ports of the rules that allow addresses outside the cluster (not the API
+// server the gateway keeps to check callers' tokens).
 func worldPorts(p *networkingv1.NetworkPolicy) []int32 {
 	var out []int32
 	for _, rule := range p.Spec.Egress {
-		if len(rule.To) == 1 && rule.To[0].IPBlock != nil {
+		if len(rule.To) == 1 && rule.To[0].IPBlock != nil && rule.To[0].IPBlock.CIDR != gwAPIServerCIDR {
 			for _, port := range rule.Ports {
 				out = append(out, port.Port.IntVal)
 			}
@@ -575,4 +586,35 @@ func TestGatewayEgressReadsATwoLabelHostAsAHostOnceItsServiceIsDeleted(t *testin
 	if c := e.condition(); c == nil || c.Status != metav1.ConditionTrue {
 		t.Errorf("the host is enforced as a host outside the cluster: %+v", c)
 	}
+}
+
+// A restricted gateway keeps the API server, which checks each caller's token for it.
+func TestARestrictedGatewayKeepsTheAPIServerToCheckCallersTokens(t *testing.T) {
+	plain := newGwEgressEnv(t, gwEgressConfig(netpol.EgressDeclared), false, gwEgressServer("oreilly-mcp", "https://"+gwOReilly))
+	plain.reconcile()
+	if !policyAllowsCIDRPort(plain.policy(), gwAPIServerCIDR, 6443) {
+		t.Errorf("without Cilium the policy allows the API server's address: %+v", plain.policy().Spec.Egress)
+	}
+
+	cilium := newGwEgressEnv(t, gwEgressConfig(netpol.EgressDeclared), true, gwEgressServer("oreilly-mcp", "https://"+gwOReilly))
+	cilium.reconcile()
+	if !strings.Contains(fmt.Sprint(fqdnRule(t, cilium.cli)), "kube-apiserver") {
+		t.Error("with Cilium the policy allows the kube-apiserver entity")
+	}
+}
+
+func policyAllowsCIDRPort(p *networkingv1.NetworkPolicy, cidr string, port int32) bool {
+	for _, rule := range p.Spec.Egress {
+		for _, to := range rule.To {
+			if to.IPBlock == nil || to.IPBlock.CIDR != cidr {
+				continue
+			}
+			for _, rp := range rule.Ports {
+				if rp.Port != nil && rp.Port.IntVal == port {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }

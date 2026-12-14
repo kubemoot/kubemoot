@@ -860,6 +860,13 @@ func (r *AgentReconciler) buildDeployment(ctx context.Context, agent *kubemootv1
 		volumeMounts = append(volumeMounts, mount)
 	}
 
+	// The tool gateway's token, for an agent of a namespace that has one: the runtime presents it on every tool call.
+	if _, _, ok := r.findCrewGateway(ctx, agent.Namespace); ok {
+		volume, mount := toolGatewayTokenWiring()
+		volumes = append(volumes, volume)
+		volumeMounts = append(volumeMounts, mount)
+	}
+
 	d := &appsv1.Deployment{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      agent.Name,
@@ -1291,6 +1298,7 @@ func (r *AgentReconciler) agentGatewayEnvVars(ctx context.Context, agent *kubemo
 	return []corev1.EnvVar{
 		{Name: "KUBEMOOT_GATEWAY_ENABLED", Value: valueTrue},
 		{Name: "KUBEMOOT_GATEWAY_ENDPOINT", Value: endpoint},
+		{Name: envToolGatewayTokenFile, Value: toolGatewayTokenFile},
 	}
 }
 

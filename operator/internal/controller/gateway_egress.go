@@ -55,6 +55,10 @@ func (r *MCPGatewayReconciler) reconcileEgress(ctx context.Context, gateway *kub
 		if err := r.NetPol.attachGatewayDestinations(ctx, gateway, servers, &workload); err != nil {
 			return err
 		}
+		// The gateway checks every caller's token with the API server, so a restricted gateway keeps it.
+		if err := r.NetPol.attachAPIServer(ctx, cfg, &workload); err != nil {
+			return err
+		}
 	}
 	egress := netpol.Egress(cfg, workload)
 	setEgressCondition(&gateway.Status.Conditions, gateway.Generation, egress.Status)
@@ -66,7 +70,7 @@ func (r *MCPGatewayReconciler) reconcileEgress(ctx context.Context, gateway *kub
 // it is restricted to DNS, the host and port of each external endpoint, the pods of the
 // in-cluster servers it fronts, its other calls (ContextForge database, the
 // tool index query service), and the calls it makes with a person's own token (the crew's
-// lease port and each onForbidden endpoint). A gateway that fronts no external server
+// lease port and each onForbidden endpoint), and the API server, which checks each caller's token. A gateway that fronts no external server
 // declares nothing and is not restricted. An endpoint that is not a usable http or https URL gets no rule
 // and is listed in the workload's Invalid.
 func (s *NetPolicySync) attachGatewayDestinations(ctx context.Context, gateway *kubemootv1alpha1.MCPGateway, servers []kubemootv1alpha1.MCPServer, w *netpol.Workload) error {
@@ -74,7 +78,7 @@ func (s *NetPolicySync) attachGatewayDestinations(ctx context.Context, gateway *
 		return nil
 	}
 	namespace := gateway.Namespace
-	w.Rules = &kubemootv1alpha1.EgressRules{}
+	w.Rules = &kubemootv1alpha1.EgressRules{APIServer: true}
 	other, invalidOther, err := s.gatewayOtherDests(ctx, gateway)
 	if err != nil {
 		return err
