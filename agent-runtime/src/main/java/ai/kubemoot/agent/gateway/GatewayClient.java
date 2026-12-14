@@ -36,6 +36,9 @@ public class GatewayClient {
     private final HttpClient httpClient;
     private final ObjectMapper mapper;
     private final String endpoint;
+    /** Set when a token file is configured: tools go through the tool gateway's proxy over MCP. */
+    private final ProxyTools proxy;
+    private final java.util.Optional<java.nio.file.Path> tokenFile;
     /** Why the last tool-list read failed; null when it succeeded. */
     private volatile String lastListError;
 
@@ -46,6 +49,19 @@ public class GatewayClient {
         this.httpClient = HttpClient.newBuilder()
                 .connectTimeout(Duration.ofSeconds(10))
                 .build();
+        this.tokenFile = gatewayConfig.tokenFile().filter(f -> !f.isBlank()).map(java.nio.file.Path::of);
+        this.proxy = tokenFile.isPresent() && !endpoint.isEmpty()
+                ? new ProxyTools(endpoint, this::readToken, mapper) : null;
+    }
+
+    /** The agent's token as the file holds it now; the kubelet renews the file in place, so it is read for each request. */
+    private String readToken() throws java.io.IOException {
+        return java.nio.file.Files.readString(tokenFile.orElseThrow());
+    }
+
+    /** True when tools go through the tool gateway's proxy, with the agent's token. */
+    public boolean viaProxy() {
+        return proxy != null;
     }
 
     private String getEndpointFromConfig() {
@@ -85,6 +101,9 @@ public class GatewayClient {
      * for a record type).
      */
     public List<ToolInfo> listTools() {
+        if (proxy != null) {
+            return listThroughProxy();
+        }
         try {
             var request = HttpRequest.newBuilder()
                     .uri(URI.create(endpoint + "/admin/tools"))
@@ -108,6 +127,22 @@ public class GatewayClient {
         }
     }
 
+    private List<ToolInfo> listThroughProxy() {
+        try {
+            var out = proxy.list();
+            lastListError = null;
+            return out;
+        } catch (RuntimeException e) {
+            return listFailed("tool gateway unreachable or refused the agent: " + e.getClass().getSimpleName()
+                    + (e.getMessage() == null ? "" : " " + e.getMessage()), e);
+        }
+    }
+
+    /** Adds the agent's token to a request that goes to the tool gateway's proxy; others are sent as they are. */
+    private HttpRequest.Builder authorized(HttpRequest.Builder request) throws java.io.IOException {
+        return proxy == null ? request : request.header("Authorization", "Bearer " + readToken().strip());
+    }
+
     /**
      * The tools one person may use, as the gateway lists them for that person: the same shape as
      * {@link #listTools()}, with a server that carries the person's own credential offering only
@@ -120,11 +155,11 @@ public class GatewayClient {
     public Optional<List<ToolInfo>> listToolsFor(String conversationId, String principalId) {
         try {
             var body = mapper.writeValueAsString(Map.of("conversationId", conversationId, "principalId", principalId));
-            var request = HttpRequest.newBuilder()
+            var request = authorized(HttpRequest.newBuilder()
                     .uri(URI.create(endpoint + "/tools/for-caller"))
                     .timeout(DEFAULT_TIMEOUT)
                     .header("Content-Type", "application/json")
-                    .POST(HttpRequest.BodyPublishers.ofString(body))
+                    .POST(HttpRequest.BodyPublishers.ofString(body)))
                     .build();
             var response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
             if (response.statusCode() < 200 || response.statusCode() >= 300) {
@@ -200,6 +235,9 @@ public class GatewayClient {
         log.debug("Calling tool {} via gateway ({} arguments)", toolName, arguments == null ? 0 : arguments.size());
         LogContent.debug(log, "Tool {} arguments: {}", toolName, arguments);
 
+        if (proxy != null) {
+            return proxy.call(server, toolName, arguments, meta);
+        }
         try {
             var body = mapper.writeValueAsString(callBody(server, arguments, meta));
             var request = HttpRequest.newBuilder()

@@ -397,6 +397,13 @@ public interface AgentProperties {
 
         Optional<String> endpoint();
 
+        /**
+         * The projected ServiceAccount token (KUBEMOOT_GATEWAY_TOKEN_FILE) the agent presents to the tool
+         * gateway's proxy. When set, the endpoint is that proxy: tools are listed and called through its MCP
+         * endpoint, which lists only what this agent's account may use. Unset, the endpoint is the gateway's own.
+         */
+        Optional<String> tokenFile();
+
         @WithDefault("30s")
         String healthCheckInterval();
 
