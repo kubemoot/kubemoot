@@ -387,7 +387,7 @@ internalAgents:
     # Uses exec mode (no shell required) for distroless/scratch images
     github:
       enabled: false  # Enable after creating github-token secret
-      image: ghcr.io/github/github-mcp-server:v1.12.2
+      image: ghcr.io/github/github-mcp-server:v1.14.0@sha256:7aaeeec9ae4fe9a736d100c1ff0798f3c219b5009e05f5d3945fcacb13cc196b
       command: ["/server/github-mcp-server", "stdio"]
       securityMode: strict  # Go binary on distroless, no root access needed
       replicas: 1
