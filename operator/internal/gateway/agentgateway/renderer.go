@@ -29,6 +29,9 @@ import (
 	"github.com/kubemoot/kubemoot/operator/internal/gateway"
 )
 
+// The operator creates, updates and deletes the product's objects, and no other code names them.
+// +kubebuilder:rbac:groups=agentgateway.dev,resources=agentgatewaybackends;agentgatewaypolicies,verbs=get;list;watch;create;update;patch;delete
+
 const (
 	// Group and Version are agentgateway's API; its resources are v1alpha1 and the chart pins v1.8.x.
 	Group   = "agentgateway.dev"
@@ -113,7 +116,7 @@ func (r *Renderer) Render(in gateway.Input) ([]gateway.Object, error) {
 	}
 	servers := slices.Clone(in.Servers)
 	slices.SortFunc(servers, func(a, b gateway.Server) int { return cmp.Compare(a.Name, b.Name) })
-	out := []gateway.Object{newGateway(in), newRoute(in, servers), newJWTPolicy(in)}
+	out := []gateway.Object{newGateway(in), newRoute(in, servers), newJWTPolicy(in), newProxyIngress(in)}
 	for i := range servers {
 		out = append(out, newBackend(in, servers[i]))
 		if servers[i].TLS {
@@ -169,6 +172,19 @@ func newGateway(in gateway.Input) gateway.Object {
 			nameKey: "http", "port": int64(in.Port), "protocol": "HTTP",
 			"allowedRoutes": map[string]any{"namespaces": map[string]any{"from": "Same"}},
 		}},
+	})
+}
+
+// newProxyIngress admits the pods of the gateway's own namespace, the crew's agents, to the proxy.
+// The crew namespace's baseline policy refuses every other caller, and its allow for the namespace's
+// pods leaves out tool gateways, so without this policy no agent reaches the proxy where network
+// policies are enforced, in demo and in production alike. No port is named: the proxy's pod
+// port is the product's to choose, and only pods of the namespace are admitted.
+func newProxyIngress(in gateway.Input) gateway.Object {
+	return object(netpolGVK, in.Namespace, bounded(in.Name+"-tools-ingress"), nil, map[string]any{
+		"podSelector": map[string]any{"matchLabels": toAny(map[string]string{ProxyLabel: in.Name})},
+		"policyTypes": []any{"Ingress"},
+		"ingress":     []any{map[string]any{"from": []any{map[string]any{"podSelector": map[string]any{}}}}},
 	})
 }
 
