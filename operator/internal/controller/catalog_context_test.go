@@ -174,3 +174,12 @@ func TestParentWithItsOwnModelObjectIsNotHidden(t *testing.T) {
 		t.Errorf("entries = %v, a parent a Model names explicitly must stay", entryNames(got))
 	}
 }
+
+func TestUntaggedModelObjectOnTheParentKeepsItAlongsideADerivedCopy(t *testing.T) {
+	facts := []catalogFacts{ollamaFact("phi4-mini:latest", ctxNative, 0, ""), ollamaFact("phi4-mini-big", ctxNative, 8192, "phi4-mini")}
+	models := map[string]*aiv1alpha1.Model{"phi4-mini": {}} // written without a tag, listed as phi4-mini:latest
+	got := buildCatalog(serverWithContext(0), facts, models)
+	if len(got) != 2 {
+		t.Errorf("entries = %v, the parent's Model object names it, so it stays", entryNames(got))
+	}
+}
