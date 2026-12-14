@@ -279,3 +279,98 @@ func TestParseNoFitReadsTheDeprecatedGPUBusyAsAcceleratorBusy(t *testing.T) {
 		t.Errorf("other kinds are kept, got %q", got.Kind)
 	}
 }
+
+func TestABudgetRefusalIsItsOwnError_neverANoFit(t *testing.T) {
+	c := service(t, func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, 409, map[string]any{keyCode: "budget_exhausted", keyReason: "used", "dimension": "acceleratorSeconds",
+			"used": 60, "limit": 60, "resetsAt": "2026-12-14T18:00:00Z"})
+	})
+	_, err := c.Place(context.Background(), request, nil)
+	var budget *ErrBudgetExhausted
+	if !errors.As(err, &budget) {
+		t.Fatalf("a budget refusal must be ErrBudgetExhausted: %v", err)
+	}
+	var nf *ErrNoFit
+	if errors.As(err, &nf) {
+		t.Fatal("a budget refusal is not a no-fit")
+	}
+	if budget.Dimension != DimensionAccelerator || budget.Used != 60 || budget.Limit != 60 || budget.ResetsAt != "2026-12-14T18:00:00Z" {
+		t.Errorf("%+v", budget)
+	}
+	if want := "This Moot has used its accelerator-time budget for this window (60 of 60). The window resets at 2026-12-14T18:00:00Z. No model call was made for this question."; budget.Error() != want {
+		t.Errorf("the answer %q", budget.Error())
+	}
+}
+
+func TestAnotherConflictIsStillANoFit(t *testing.T) {
+	c := service(t, func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, 409, map[string]string{keyCode: codeNoFit, keyReason: "busy"})
+	})
+	_, err := c.Place(context.Background(), request, nil)
+	var nf *ErrNoFit
+	if !errors.As(err, &nf) {
+		t.Fatalf("%v", err)
+	}
+}
+
+func TestAFallbackNeverTurnsABudgetRefusalIntoABoundCall(t *testing.T) {
+	primary := service(t, func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, 409, map[string]any{keyCode: "budget_exhausted", "dimension": "tokens", "used": 5, "limit": 5, "resetsAt": "t"})
+	})
+	f := Fallback{Primary: primary, Bound: Bound{Aliases: map[string]Endpoint{aliasDefault: {Server: "s", Endpoint: "http://e", Model: "m"}}, Default: aliasDefault}}
+	rep, err := f.Place(context.Background(), request, nil)
+	var budget *ErrBudgetExhausted
+	if !errors.As(err, &budget) || rep.Degraded {
+		t.Fatalf("the Moot's limit is the answer: %+v %v", rep, err)
+	}
+}
+
+func TestAReportSendsTheOutcomeWithoutAServer(t *testing.T) {
+	var got map[string]any
+	c := service(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/placement/v1/outcomes" || r.Method != http.MethodPost {
+			t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
+		}
+		_ = json.NewDecoder(r.Body).Decode(&got)
+		w.WriteHeader(http.StatusNoContent)
+	})
+	if err := c.Report(context.Background(), Outcome{Namespace: "ns", OK: true, PromptTokens: 5, DurationMs: 40}); err != nil {
+		t.Fatal(err)
+	}
+	if got["namespace"] != "ns" || got["promptTokens"] != float64(5) || got["durationMs"] != float64(40) {
+		t.Errorf("%v", got)
+	}
+	if _, has := got["server"]; has {
+		t.Error("a report of a call that skipped placement names no server")
+	}
+}
+
+func TestAReportTheServiceRefusesIsAnError(t *testing.T) {
+	c := service(t, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusInternalServerError) })
+	if err := c.Report(context.Background(), Outcome{Namespace: "ns"}); err == nil {
+		t.Fatal("a failed report is an error the caller counts")
+	}
+}
+
+func TestReleaseCarriesTheNamespace(t *testing.T) {
+	var got Release
+	c := service(t, func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&got)
+		w.WriteHeader(http.StatusNoContent)
+	})
+	if err := c.Release(context.Background(), Release{Ticket: "tk", Namespace: "ns", PromptTokens: 3}); err != nil {
+		t.Fatal(err)
+	}
+	if got.Namespace != "ns" || got.PromptTokens != 3 {
+		t.Errorf("%+v", got)
+	}
+}
+
+func TestBoundAndAFallbackWithoutAReporterReportNothing(t *testing.T) {
+	if err := (Bound{}).Report(context.Background(), Outcome{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := (Fallback{Primary: Bound{}}).Report(context.Background(), Outcome{}); err != nil {
+		t.Fatal(err)
+	}
+}

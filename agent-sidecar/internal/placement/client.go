@@ -102,12 +102,33 @@ func decodePlace(rep reply) (Reply, error) {
 		}
 		return out, nil
 	case rep.status == http.StatusConflict:
+		if budget := parseBudget(rep.body); budget != nil {
+			return Reply{}, budget
+		}
 		return Reply{}, parseNoFit(rep.body)
 	case rep.status >= http.StatusInternalServerError:
 		return Reply{}, &ErrUnavailable{Err: fmt.Errorf("answered %d: %s", rep.status, bytes.TrimSpace(rep.body))}
 	default:
 		return Reply{}, fmt.Errorf("placement service answered %d: %s", rep.status, bytes.TrimSpace(rep.body))
 	}
+}
+
+// budgetCode is the refusal code of a call a Moot's budget stops.
+const budgetCode = "budget_exhausted"
+
+// parseBudget reads a 409 that is the Moot's budget refusal; nil when it is any other 409.
+func parseBudget(body []byte) *ErrBudgetExhausted {
+	var e struct {
+		Code      string `json:"code"`
+		Dimension string `json:"dimension"`
+		Used      int64  `json:"used"`
+		Limit     int64  `json:"limit"`
+		ResetsAt  string `json:"resetsAt"`
+	}
+	if json.Unmarshal(body, &e) != nil || e.Code != budgetCode {
+		return nil
+	}
+	return &ErrBudgetExhausted{Dimension: e.Dimension, Used: e.Used, Limit: e.Limit, ResetsAt: e.ResetsAt}
 }
 
 // parseNoFit reads a 409. The kind is the body's kind, or the reason when that is one of the kinds.
@@ -138,6 +159,18 @@ func (c *Client) Release(ctx context.Context, r Release) error {
 	}
 	if rep.status >= http.StatusMultipleChoices {
 		return fmt.Errorf("release answered %d: %s", rep.status, bytes.TrimSpace(rep.body))
+	}
+	return nil
+}
+
+// Report implements Reporter: the usage of a call that held no ticket.
+func (c *Client) Report(ctx context.Context, o Outcome) error {
+	rep, err := c.do(ctx, http.MethodPost, "/placement/v1/outcomes", o)
+	if err != nil {
+		return err
+	}
+	if rep.status >= http.StatusMultipleChoices {
+		return fmt.Errorf("outcome answered %d: %s", rep.status, bytes.TrimSpace(rep.body))
 	}
 	return nil
 }
