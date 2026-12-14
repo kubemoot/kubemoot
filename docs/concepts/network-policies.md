@@ -116,6 +116,16 @@ Upgrading from a release that opened the tool port to every pod changes only thi
 operator rewrites the policy of each gateway at its next reconcile, which happens when it
 starts. A cluster that does not enforce `NetworkPolicy` is unaffected.
 
+### The tool authorization proxy
+
+With `toolGateway.enabled` (see [per-call tool authorization](../../reference/mcpgateway-guide/#per-call-tool-authorization)), each MCPGateway also gets an agentgateway proxy in its namespace. The network policies are the same in demo and production mode, because the operator renders them with the proxy and they do not follow `global.mode`:
+
+- The proxy's pods carry `app.kubernetes.io/component: mcp-gateway`, so the policies that admit the crew's gateway to each tool server (`km-mcp-<name>-ingress`) and the agents' own egress to the gateway admit the proxy as well.
+- `<gateway>-tools-ingress` admits the pods of the crew's own namespace to the proxy, the way the `<gateway>-admin` policy does for the tool port. `km-crew-internal` leaves tool gateways out, so without it no agent reaches the proxy. A caller in another namespace needs a policy you write.
+- `<gateway>-jwks` admits only the proxy's pods to the JWKS proxy, on its one port.
+
+The proxy takes its configuration from the agentgateway controller over xDS, which runs in the operator's namespace; that namespace has no default-deny policy. The proxy's outbound traffic is not restricted by an egress policy today.
+
 ### What this means for your own pods
 
 `km-default-deny` applies to every pod in a crew namespace, including pods Kubemoot did not
