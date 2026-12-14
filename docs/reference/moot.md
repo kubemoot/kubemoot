@@ -92,7 +92,7 @@ The `store` section is always present: a Moot with an empty spec has `store.back
 | `namespace` | The namespace the Moot owns, the result of its pattern. Empty until the operator has taken it. The reports API, the door, the store and every lookup find a namespace's Moot by this field |
 | `appliedNamespaceMetadata` | The label and annotation keys the operator put on the namespace from `spec.namespaceMetadata` (and the Pod Security default): the only keys it removes again |
 | `namespaceOrigin` | `created`, `adopted` (on purpose, by `adoptNamespace`) or `used` (a default Moot). Only a `created` or `adopted` namespace carrying both labels is deleted with the Moot |
-| `crews` | The crews in the namespace: `name` and `lifetime`. A crew declared by an installer is `standing`, kept until someone deletes it |
+| `crews` | The crews in the namespace: `name` and `lifetime`. A crew declared by an installer is `standing`, kept until someone deletes it, and one the operator formed for a purpose is `ephemeral`, retired when idle |
 | `bus` | The namespace's NATS account: `account` (its public key, the name the server knows it by), `storageCap` and `storageReserved` (what the namespace's crews may grow to, which the cap counts). Present while the account is ready |
 | `conditions` | `Ready`, `NamespaceAvailable`, and one for each section: `Authentication`, `Store`, `Bus` |
 

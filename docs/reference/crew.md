@@ -54,6 +54,8 @@ Because the domain is the crew's, a crew must be **portable** across clusters - 
 | Field | Type | Description |
 |-------|------|-------------|
 | `description` | string | Human-readable purpose |
+| `purpose` | string | Why the crew exists, in a sentence (at most 512 characters). The operator sets it when it forms an ephemeral crew, and an ephemeral crew needs one. The ledger keeps its digest |
+| `lifecycle` | object | How long the crew lives: `mode`, `idleWindow`, `parent`, `formerHash`. Left out, the crew is standing. See [Lifecycle](#lifecycle) |
 | `discussion` | object | Discussion gateway config (`enabled`, `resources`, `access`) - the HTTP entry point for external clients. Left out, `resources` asks for 5m CPU and 48Mi, may use 128Mi, and has no CPU limit; the operator sets `GOMEMLIMIT` to 90 percent of whatever memory limit applies. See [The door](../moot/#the-door) |
 | `memory` | object | Crew working-memory policy - see below |
 | `workspace.defaultAccess` | enum | The workspace access of every agent in the crew that declares none of its own: `none`, `read`, `write` or `readWrite`. An Agent's `spec.workspace.access` overrides it; left out, the KubemootConfig's `workspace.defaultAccess` applies, and with none declared agents behave as they always have. See [Agent](../../reference/agent/#specworkspaceaccess) |
@@ -61,6 +63,27 @@ Because the domain is the crew's, a crew must be **portable** across clusters - 
 | `claims.sourced` | bool | Each factual claim in an agent's finding names what backs it (a stored-result key of its own calls in the thread, or the label of a document it was given), code checks every name before the reviewers and the synthesis read the claim, and a claim with no name or one that does not resolve is marked unsupported, never dropped. Default `false`: nothing about the agents changes. See [Claims and their sources](../../architecture/agentic-consensus/#claims-and-their-sources) |
 | `connectedAccounts` | []object | The outside services whose accounts the crew needs: name, displayName, purpose, usage, scopes, authorizeURL, tokenURL, revocationURL, tokenHosts. See [Connected accounts](../connected-accounts/) |
 | `network.allowedIngress` | []LabelSelector | Namespace selectors whose pods may reach the crew's discussion gateway when the operator generates network policies, for example the namespace of the web server that fronts the crew. See [Network policies](../../concepts/network-policies/) |
+
+## Lifecycle
+
+`spec.lifecycle` says how long the crew lives. See [Crew Lifecycle](../../concepts/crew-lifecycle/) for the idea, and this section for the fields.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `lifecycle.mode` | enum | `standing` (the default): kept until someone deletes it. `ephemeral`: the operator retires it when it is idle. It cannot change after the crew is made, and an ephemeral crew needs `spec.purpose` |
+| `lifecycle.idleWindow` | duration | Ephemeral only. How long the crew has no open thread and its last turn settled before it retires. Left out, the operator's default applies (15 minutes) |
+| `lifecycle.parent` | string | Ephemeral only. The crew of the same namespace that formed this one as a sub-crew. It owns the sub-crew next to the Moot |
+| `lifecycle.formerHash` | string | Ephemeral only. The SHA-256 digest, in hexadecimal, of the principal that asked for the crew. The operator sets it. The principal is never stored |
+
+The Moot owns every crew of its namespace. The status of an ephemeral crew adds:
+
+| Field | Description |
+|-------|-------------|
+| `status.lastActivityTime` | When its last discussion thread settled, as the operator saw it on the bus |
+| `status.openThreads` | The ids of the threads it started and has not closed |
+| `status.retirement` | The retirement in progress: `threadId` of the write-up request, `requestedAt`, `writtenUpAt`, `closedAt`, `ledgerRecordedAt` and the `outcome` (`writeup` or `no-writeup`). Absent while the crew works |
+
+A standing crew records none of these.
 
 ## Working Memory
 

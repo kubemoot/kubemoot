@@ -12,7 +12,7 @@ A **Moot** is the durable layer of a project. It is a cluster-scoped Kubernetes 
 |------|------------|----------|
 | Namespace | The Kubernetes namespace the Moot owns. The boundary: RBAC, network policy, quotas, the NATS account | The Moot's: created with it, deleted with it |
 | Moot | Kubemoot's cluster-scoped resource, named for the project, one to one with its namespace. The door, memory, archetype and store | Declared by the installer, or made by the operator when a crew appears in a namespace no Moot owns. Deleting it deletes its crews, its data and its namespace |
-| Crew | A team of agents with a coordinator, declared by an installer. Several crews share a namespace and its Moot | Kept until someone deletes it |
+| Crew | A team of agents with a coordinator. Several crews share a namespace and its Moot, and the Moot owns each of them | Standing, kept until someone deletes it, or ephemeral, retired when idle (see [Crew Lifecycle](../crew-lifecycle/)) |
 | Discussion | The multi-agent deliberation one question starts, run by one crew | One question |
 
 Crews of one namespace share its Moot, so they share one audience, one memory and one trust domain. A different audience is a different Moot, with a namespace of its own. See [Conversations, Turns and Threads](../conversations-turns-and-threads/) for the layers from a conversation down to a thread.
