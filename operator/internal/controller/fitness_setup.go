@@ -484,16 +484,16 @@ func (r *CrewFitnessReconciler) sandboxReadRoleAllowed(role string) bool {
 
 // crewAccounts are the ServiceAccounts the namespace's agents and MCP servers run as, each once.
 func (r *CrewFitnessReconciler) crewAccounts(ctx context.Context, namespace string) ([]rbacv1.Subject, error) {
-	agents := &kubemootv1alpha1.AgentList{}
 	servers := &kubemootv1alpha1.MCPServerList{}
-	if err := r.List(ctx, agents, client.InNamespace(namespace)); err != nil {
+	agents, err := liveAgents(ctx, r, client.InNamespace(namespace))
+	if err != nil {
 		return nil, err
 	}
 	if err := r.List(ctx, servers, client.InNamespace(namespace)); err != nil {
 		return nil, err
 	}
 	names := map[string]bool{}
-	for _, a := range agents.Items {
+	for _, a := range agents {
 		if a.Spec.Deployment != nil {
 			names[a.Spec.Deployment.ServiceAccountName] = true
 		}

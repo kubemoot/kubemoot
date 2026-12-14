@@ -131,12 +131,12 @@ spec:
                       budget:
                         description: |-
                           Budget is what the namespace's model calls may use per window, counted by the placement
-                          service. Unset: nothing is limited, and use is still metered.
+                          service. Unset: unmetered, so nothing is limited and nothing is counted.
                         properties:
                           acceleratorSeconds:
                             description: |-
-                              AcceleratorSeconds is the seconds of model call time per window: the time each call held its
-                              placement ticket on a server, concurrent calls each counted. Unset: not limited.
+                              AcceleratorSeconds is the call-seconds per window: the seconds of model call time, counted for each
+                              call from the time it ran on a server, so concurrent calls each add their own seconds. Unset: not limited.
                             format: int64
                             minimum: 1
                             type: integer
@@ -240,7 +240,7 @@ spec:
                 type: object
                 x-kubernetes-validations:
                 - message: a budget needs tokens or acceleratorSeconds; leave budget
-                    out to meter without limiting
+                    out for an unmetered Moot
                   rule: '!has(self.limits) || !has(self.limits.budget) || has(self.limits.budget.tokens)
                     || has(self.limits.budget.acceleratorSeconds)'
                 - message: 'formation.enabled needs pool.templates: a Moot that may
@@ -1029,8 +1029,8 @@ spec:
                   it from the meter; the placement service never writes status.
                 properties:
                   acceleratorSecondsUsed:
-                    description: AcceleratorSecondsUsed is the seconds of model call
-                      time counted in this window.
+                    description: AcceleratorSecondsUsed is the call-seconds counted
+                      in this window.
                     format: int64
                     type: integer
                   tokensUsed:

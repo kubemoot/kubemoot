@@ -232,6 +232,8 @@ func (r *CrewReconciler) discoverAgents(ctx context.Context, crew *kubemootv1alp
 	if err != nil {
 		return agents, "", err
 	}
+	// a template is dormant: it is neither a member of the roster nor the coordinator
+	agents.Items = kubemootv1alpha1.LiveAgents(agents.Items)
 
 	var coordinatorName string
 	for i := range agents.Items {

@@ -130,7 +130,7 @@ func (r *BusReconciler) inventory(ctx context.Context, ns string) (
 			terminating++
 		}
 	}
-	return crews, agentList.Items, moot, terminating, nil
+	return crews, kubemootv1alpha1.LiveAgents(agentList.Items), moot, terminating, nil
 }
 
 // ensureCluster creates the assets of the KUBEMOOT account: what the placement service, the

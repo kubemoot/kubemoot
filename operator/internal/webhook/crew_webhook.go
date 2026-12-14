@@ -66,8 +66,10 @@ func (v *CrewValidator) checkAccountFree(ctx context.Context, crew *aiv1alpha1.C
 		return fmt.Errorf("could not check the Crew's ServiceAccount against the Agents: %w", err)
 	}
 	account := crew.Name + crewAccountSuffix
-	for i := range agents.Items {
-		a := &agents.Items[i]
+	// a template runs nothing, so its account is no conflict
+	live := aiv1alpha1.LiveAgents(agents.Items)
+	for i := range live {
+		a := &live[i]
 		if serviceAccountOf(a) == account && a.Labels[labelCrew] != crew.Name {
 			return fmt.Errorf("the Agent %q already runs as ServiceAccount %q, which is the account of this Crew; "+
 				"change the Agent's account first", a.Name, account)

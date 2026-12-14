@@ -219,10 +219,11 @@ func (w NATSDriftWatch) Ready(ctx context.Context) (bool, string) {
 		client.MatchingLabels{labelCrew: w.Crew.Name}); err != nil {
 		return false, "agents: " + err.Error()
 	}
-	if len(agents.Items) == 0 {
+	live := aiv1alpha1.LiveAgents(agents.Items)
+	if len(live) == 0 {
 		return false, "the crew has no agents"
 	}
-	for _, a := range agents.Items {
+	for _, a := range live {
 		if !a.Status.Ready {
 			return false, "agent " + a.Name + " is not ready"
 		}

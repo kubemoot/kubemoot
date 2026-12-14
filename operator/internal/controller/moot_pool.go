@@ -112,7 +112,8 @@ var formationChecks = []formationCheck{
 
 // AdmitFormation answers whether the Moot may form a crew now: the formation is on, the crew definition
 // has a fitness baseline, the template is in the pool, the limits hold and the namespace's quota has the pods.
-// It reads the cluster and creates nothing: the assembler calls it, and what it forms is its own work.
+// It reads the cluster and creates nothing. No production code calls it yet: the assembler, which calls it
+// before it forms a crew and does the forming, lands in a later change, so today only tests ask it.
 func AdmitFormation(ctx context.Context, c client.Reader, moot *kubemootv1alpha1.Moot, req FormationRequest) Decision {
 	v := &poolView{moot: moot, policy: moot.EffectiveCrews(), req: req, reader: c}
 	for _, check := range formationChecks {
@@ -135,6 +136,14 @@ func approvalDecision(mode kubemootv1alpha1.FormationApproval) Decision {
 
 func refuse(reason, format string, args ...any) *Decision {
 	return &Decision{Reason: reason, Message: fmt.Sprintf(format, args...)}
+}
+
+// deferRefusal is a refusal for a state that can change (a read that failed now): the request stays a request
+// and is asked again, rather than failing for good.
+func deferRefusal(reason, format string, args ...any) *Decision {
+	d := refuse(reason, format, args...)
+	d.Deferred = true
+	return d
 }
 
 func checkFormationEnabled(_ context.Context, v *poolView) *Decision {
@@ -161,7 +170,7 @@ func checkDefinitionExists(ctx context.Context, v *poolView) *Decision {
 		return refuse(ReasonDefinitionMissing, "crew definition %s does not exist in namespace %s", v.req.Definition, v.moot.Status.Namespace)
 	}
 	if err != nil {
-		return refuse(ReasonDefinitionMissing, "crew definition %s could not be read: %v", v.req.Definition, err)
+		return deferRefusal(ReasonDefinitionMissing, "crew definition %s could not be read: %v", v.req.Definition, err)
 	}
 	return nil
 }
@@ -171,7 +180,7 @@ func checkDefinitionExists(ctx context.Context, v *poolView) *Decision {
 func checkDefinitionBaseline(ctx context.Context, v *poolView) *Decision {
 	ok, err := hasFitnessBaseline(ctx, v.reader, v.moot.Status.Namespace, v.req.Definition)
 	if err != nil {
-		return refuse(ReasonNoBaseline, "the fitness record of crew definition %s could not be read: %v", v.req.Definition, err)
+		return deferRefusal(ReasonNoBaseline, "the fitness record of crew definition %s could not be read: %v", v.req.Definition, err)
 	}
 	if ok {
 		return nil
@@ -189,7 +198,7 @@ func checkTemplateInPool(ctx context.Context, v *poolView) *Decision {
 		return refuse(ReasonTemplateMissing, "template %s does not exist in namespace %s", v.req.Template, v.moot.Status.Namespace)
 	}
 	if err != nil {
-		return refuse(ReasonTemplateMissing, "template %s could not be read: %v", v.req.Template, err)
+		return deferRefusal(ReasonTemplateMissing, "template %s could not be read: %v", v.req.Template, err)
 	}
 	if !templateSelected(v.policy.Templates, tmpl) {
 		return refuse(ReasonTemplateNotInPool, "template %s is not selected by spec.crews.pool.templates", v.req.Template)
@@ -200,7 +209,7 @@ func checkTemplateInPool(ctx context.Context, v *poolView) *Decision {
 func checkCrewCount(ctx context.Context, v *poolView) *Decision {
 	crews, err := liveCrews(ctx, v.reader, v.moot.Status.Namespace)
 	if err != nil {
-		return refuse(ReasonOverMaxCrews, "the crews of namespace %s could not be listed: %v", v.moot.Status.Namespace, err)
+		return deferRefusal(ReasonOverMaxCrews, "the crews of namespace %s could not be listed: %v", v.moot.Status.Namespace, err)
 	}
 	v.crews = crews
 	if int32(len(crews)) >= v.policy.MaxCrews {
@@ -230,14 +239,12 @@ func checkDepth(_ context.Context, v *poolView) *Decision {
 func checkQuotaHeadroom(ctx context.Context, v *poolView) *Decision {
 	remaining, covered, err := podsRemaining(ctx, v.reader, v.moot.Status.Namespace)
 	if err != nil {
-		return refuse(ReasonQuotaHeadroom, "the ResourceQuota of namespace %s could not be read: %v", v.moot.Status.Namespace, err)
+		return deferRefusal(ReasonQuotaHeadroom, "the ResourceQuota of namespace %s could not be read: %v", v.moot.Status.Namespace, err)
 	}
 	if !covered || remaining >= v.req.Agents {
 		return nil
 	}
-	d := refuse(ReasonQuotaHeadroom, "the crew needs %d pods and the quota of namespace %s allows %d more", v.req.Agents, v.moot.Status.Namespace, remaining)
-	d.Deferred = true
-	return d
+	return deferRefusal(ReasonQuotaHeadroom, "the crew needs %d pods and the quota of namespace %s allows %d more", v.req.Agents, v.moot.Status.Namespace, remaining)
 }
 
 // liveCrews lists the namespace's crews that are not being deleted.

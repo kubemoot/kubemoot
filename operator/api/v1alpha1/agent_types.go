@@ -579,6 +579,18 @@ type AgentList struct {
 	Items           []Agent `json:"items"`
 }
 
+// LiveAgents are the agents that run: the list without its templates. A template is a dormant Agent that
+// runs nothing, so it counts in no roster, account list or crew that is running work.
+func LiveAgents(items []Agent) []Agent {
+	live := make([]Agent, 0, len(items))
+	for i := range items {
+		if !items[i].Spec.Template {
+			live = append(live, items[i])
+		}
+	}
+	return live
+}
+
 func init() {
 	registerTypes(&Agent{}, &AgentList{})
 }
