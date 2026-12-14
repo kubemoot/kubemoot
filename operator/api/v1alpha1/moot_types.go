@@ -61,6 +61,23 @@ const (
 	// namespace is created or adopted, False with the reason when the pattern resolves to a
 	// namespace the Moot may not take or to a name that is not a namespace name.
 	MootConditionNamespaceAvailable = "NamespaceAvailable"
+	// MootConditionPool reports the namespace's crews against spec.crews.limits: True with reason
+	// MootReasonWithinLimits, False with reason MootReasonOverLimit and the figures. An over-limit
+	// Moot is a working Moot that cannot grow, so Ready does not follow it.
+	MootConditionPool = "Pool"
+	// MootConditionBudget reports the budget window: True with reason MootReasonAvailable (a budget
+	// with room) or MootReasonUnmetered (no budget), False with reason MootReasonExhausted and the
+	// time the window resets. Ready does not follow it.
+	MootConditionBudget = "Budget"
+)
+
+// Reasons of the Pool and Budget conditions.
+const (
+	MootReasonWithinLimits = "WithinLimits"
+	MootReasonOverLimit    = "OverLimit"
+	MootReasonAvailable    = "Available"
+	MootReasonUnmetered    = "Unmetered"
+	MootReasonExhausted    = "Exhausted"
 )
 
 // MootReasonNotYetWired is the reason of a condition whose section nothing acts on yet.
@@ -176,8 +193,10 @@ type MootSpec struct {
 	// +optional
 	Archetype *MootArchetypeRef `json:"archetype,omitempty"`
 
-	// Crews is the policy for the crews that form in the namespace. Reserved for the crew pool
-	// and its limits.
+	// Crews is the policy for the crews that form in the namespace: the pool of agent templates
+	// a formation may recruit from, the limits on count, depth and budget, and whether the Moot
+	// may form crews on its own. Absent, the built-in defaults of EffectiveCrews apply: formation
+	// off, no template selected, no budget.
 	// +optional
 	Crews *MootCrews `json:"crews,omitempty"`
 }
@@ -303,9 +322,6 @@ type MootArchetypeRef struct {
 	Name string `json:"name"`
 }
 
-// MootCrews is reserved for the policy over the namespace's crews. It has no fields yet.
-type MootCrews struct{}
-
 // MootCrewStatus is one Crew of the namespace.
 type MootCrewStatus struct {
 	// Name is the Crew's name.
@@ -353,6 +369,15 @@ type MootStatus struct {
 	// Bus is the namespace's NATS account as the operator signed it.
 	// +optional
 	Bus *MootBusStatus `json:"bus,omitempty"`
+
+	// Pool counts the namespace's crews and agents against the limits of spec.crews.
+	// +optional
+	Pool *MootPoolStatus `json:"pool,omitempty"`
+
+	// Budget is the budget window as the placement service's meter holds it. The operator writes
+	// it from the meter; the placement service never writes status.
+	// +optional
+	Budget *MootBudgetStatus `json:"budget,omitempty"`
 
 	// Conditions are the latest observations: Ready, and one for each section of the spec
 	// (Authentication, Store, Bus).
