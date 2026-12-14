@@ -30,7 +30,7 @@ import (
 	aiv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
 )
 
-// userFieldManager stands in for the chart (helm) or kmctl that owns the spec.
+// userFieldManager stands in for the chart (helm) or kmoot that owns the spec.
 const (
 	userFieldManager = "helm"
 	ownershipNS      = "default"

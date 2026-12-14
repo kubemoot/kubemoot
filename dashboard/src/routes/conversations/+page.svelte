@@ -64,7 +64,7 @@
 	const setFilter = listFilter.set;
 
 	// The conversations the crew's door lists for the signed-in person: their own, each with its
-	// first question (what kmctl shows), and with a reason every caller's. The live feed shows only
+	// first question (what kmoot shows), and with a reason every caller's. The live feed shows only
 	// what happens while the page is open, so this list is what names the conversations that began
 	// before. A refusal of the door is shown in its words and never turned into an empty list.
 	let ownList = $state<DoorConversation[]>([]);

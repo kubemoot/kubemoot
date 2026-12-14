@@ -1,6 +1,6 @@
 // The dashboard asks a crew through its namespace's Moot door, the one discussion gateway that
 // serves every crew of the namespace, as the signed-in person: the
-// same HTTP API kmctl uses, with the person's own bearer token. The gateway checks the token
+// same HTTP API kmoot uses, with the person's own bearer token. The gateway checks the token
 // (a TokenReview) and the person's right to use the crew (a SubjectAccessReview), and records
 // the person as the owner of the conversation; the dashboard decides none of that itself.
 

@@ -39,8 +39,8 @@
 		<summary>How to get a token</summary>
 		<p>With any kubectl, for a ServiceAccount you may create tokens for (twelve hours):</p>
 		<pre>{'kubectl create token <serviceaccount> -n <namespace> --duration=12h'}</pre>
-		<p>Or with kmctl, a token for your own account:</p>
-		<pre>kmctl dashboard token</pre>
+		<p>Or with kmoot, a token for your own account:</p>
+		<pre>kubectl kmoot dashboard token</pre>
 		<p class="muted">
 			The token stays in the dashboard server's memory for this session and is never written to disk or sent to
 			your browser's scripts. Signing out forgets it.

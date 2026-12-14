@@ -5,7 +5,7 @@
 // CrewFitnessSuite as the signed-in person: the server hook refuses every request that is not
 // GET, HEAD or OPTIONS, except sign-in, sign-out, the asking and conversation actions a signed-in
 // person does through the crew's discussion gateway with their own token, and those two deletes
-// with their own token. Other changes are made with kmctl, CrewForge or kubectl under the
+// with their own token. Other changes are made with kmoot, CrewForge or kubectl under the
 // caller's own identity.
 //
 //   KUBEMOOT_DASHBOARD_NAMESPACE_SELECTOR=<label selector>   (e.g. kubemoot.ai/workshop-team=true)

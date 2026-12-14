@@ -253,7 +253,7 @@ func (s *Service) tooLarge(
 		return toolError("the operator's export report was not understood"), ExportConversationOutput{}, nil
 	}
 	out.Note = fmt.Sprintf("the zip is larger than the %d KiB a tool result carries; take it with "+
-		"'kmctl conversation export' or the operator's conversation-export endpoint", maxInlineExport>>10)
+		"'kubectl kmoot conversation export' or the operator's conversation-export endpoint", maxInlineExport>>10)
 	return nil, out, nil
 }
 

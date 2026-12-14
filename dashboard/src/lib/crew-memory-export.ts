@@ -21,7 +21,7 @@ export interface MemoryExportReport {
 /**
  * The query string of an export request: the report as JSON, or the zip when `report` is false.
  * There is no unscreened option: the dashboard acts with its own service account, so it only
- * offers the screened export. The unscreened export is `kmctl`, which runs as the caller.
+ * offers the screened export. The unscreened export is `kubectl kmoot`, which runs as the caller.
  */
 export function exportQuery(scope: CrewScope, options: { report: boolean; memoryScope?: 'crew' | 'moot' }): string {
 	// The crew is always named: it is the crew the page is on, and the operator's route needs one even for

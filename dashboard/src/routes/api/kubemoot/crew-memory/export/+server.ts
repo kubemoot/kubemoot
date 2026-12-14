@@ -19,7 +19,7 @@ import { guardNamespace } from '#lib/server/scope.js';
  *
  * Always screened: a fact that holds a credential is left out. The dashboard acts with its
  * own service account, not the viewer's identity, so it offers no unscreened export (that is
- * kmctl, which runs as the caller), and an allowUnscreened parameter is refused here. A person's
+ * kmoot, which runs as the caller), and an allowUnscreened parameter is refused here. A person's
  * own scope is not exported here: the operator cannot read it, a person downloads it through the
  * crew's door (crew-memory/person).
  * The operator is called with the dashboard's service account token, which the operator
@@ -62,7 +62,7 @@ async function relay(upstream: Response): Promise<Response> {
 export const GET: RequestHandler = async ({ url }) => {
 	const scope = targetOf(url);
 	if (!scope) return fail('a valid namespace and crew are required, and scope is crew or moot', 400);
-	if (url.searchParams.has('allowUnscreened')) return fail('an unscreened export is not available here; use kmctl', 400);
+	if (url.searchParams.has('allowUnscreened')) return fail('an unscreened export is not available here; use kubectl kmoot', 400);
 	const denied = await guardNamespace(scope.namespace);
 	if (denied) return denied;
 	try {

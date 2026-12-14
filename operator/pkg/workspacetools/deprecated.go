@@ -19,7 +19,7 @@ import (
 // Deprecated is every name Kubemoot renamed when the discussion's shared store became the
 // workspace. The old names keep working for one release and are removed in the next; the operator
 // reports a use of one in the MCPServer DeprecatedNames condition, and a crew author or a tool such
-// as kmctl checks what it writes against the same list.
+// as kmoot checks what it writes against the same list.
 type Deprecated struct {
 	// Tools maps each old tool name to the tool that replaces it.
 	Tools map[string]string

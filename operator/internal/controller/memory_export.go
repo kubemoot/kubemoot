@@ -73,7 +73,7 @@ func memoryExportReport(scope crewscope.Scope, kind string, exp ompi.Export) Mem
 }
 
 // serveMemoryExport answers GET /memory-export/{namespace}/{crew}: one scope of the Moot's memory as
-// the same OMPI export kmctl writes, as a zip, or with report=true the selection report as JSON. The
+// the same OMPI export kmoot writes, as a zip, or with report=true the selection report as JSON. The
 // scope is the crew's (the default, scope=crew) or the Moot's (scope=moot), which every crew of the
 // Moot shares. A person's scope is refused: it leaves through the door, for that person. The export
 // is always screened: a fact that holds a credential is left out, and a request for allowUnscreened
@@ -83,7 +83,7 @@ func (s *ReportServer) serveMemoryExport(w http.ResponseWriter, r *http.Request)
 	scope, _ := crewscope.New(r.PathValue("namespace"), r.PathValue("crew")) // validated by memoryExportAccess
 	q := r.URL.Query()
 	if q.Has("allowUnscreened") {
-		http.Error(w, "an unscreened export is not available here; use kmctl", http.StatusBadRequest)
+		http.Error(w, "an unscreened export is not available here; use kubectl kmoot", http.StatusBadRequest)
 		return
 	}
 	kind, ok := exportScopeOf(q.Get("scope"))

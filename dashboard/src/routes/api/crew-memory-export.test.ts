@@ -85,7 +85,7 @@ describe('crew memory export route', () => {
 		async (flag) => {
 			const res = await get(`namespace=pilot&crew=c&${flag}`);
 			expect(res.status).toBe(400);
-			expect((await res.json()).error).toContain('kmctl');
+			expect((await res.json()).error).toContain('kmoot');
 			expect(mocks.fetch).not.toHaveBeenCalled();
 		}
 	);

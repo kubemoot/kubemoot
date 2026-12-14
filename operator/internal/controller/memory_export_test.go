@@ -151,8 +151,8 @@ func TestMemoryExportServesTheScreenedZip(t *testing.T) {
 func TestMemoryExportRefusesAnUnscreenedRequestWhateverTheValue(t *testing.T) {
 	for _, q := range []string{"?allowUnscreened=true", "?allowUnscreened=false", "?allowUnscreened=", "?report=true&allowUnscreened=true"} {
 		rec := asDashboard(serverWith(fakeOpener{facts: crewFacts()}), q)
-		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "kmctl") {
-			t.Errorf("%s: status = %d, body = %q, want 400 pointing to kmctl", q, rec.Code, rec.Body.String())
+		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "kmoot") {
+			t.Errorf("%s: status = %d, body = %q, want 400 pointing to kmoot", q, rec.Code, rec.Body.String())
 		}
 	}
 }
@@ -316,7 +316,7 @@ func TestMemoryExportAsksTheStoreOfTheCrewsOwnNamespace(t *testing.T) {
 	}
 }
 
-// The route a dashboard and kmctl call serves OMPI: every file of the zip is a memory object or the
+// The route a dashboard and kmoot call serves OMPI: every file of the zip is a memory object or the
 // manifest and conforms to the spec's schema, for the crew's scope and the Moot's alike.
 func TestTheExportRouteServesOnlyOMPIThatConformsToTheSpec(t *testing.T) {
 	at := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)

@@ -268,7 +268,7 @@ func coversScenarios(cached map[string]float64, scenarioTexts map[string][]strin
 // resolveCrewVersion reads the crew Helm chart version (the kubemoot.ai/crew-version
 // label the crew chart stamps on every CR) from the Crew CR named crewRef in
 // namespace. Returns "" if the crew is absent or carries no version (e.g. a
-// hand-applied / kmctl-scaffolded crew) - provenance is best-effort and never
+// hand-applied / kmoot-scaffolded crew) - provenance is best-effort and never
 // blocks the artifact.
 func resolveCrewVersion(ctx context.Context, c client.Reader, namespace, crewRef string) string {
 	if crewRef == "" {

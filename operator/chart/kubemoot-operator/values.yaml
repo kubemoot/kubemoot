@@ -112,7 +112,7 @@ discussionGateway:
   tls:
     enabled: true
     # Keep each gateway's plain http listener (port 80 of its Service) beside the TLS one. The
-    # Gateway API route to a crew, the API server's service proxy (kmctl conversation ask, the
+    # Gateway API route to a crew, the API server's service proxy (kubectl kmoot conversation ask, the
     # quickstart, the coordinator chaos test) and the fitness runner still call it, and none of
     # them can use the TLS port yet. Turn it off once nothing you run depends on it: a gateway
     # with no plain listener answers only https. (The credential lease port 8081, used by the tool
@@ -168,7 +168,7 @@ security:
       namespace: ""
       podLabels: {}
     # Without Cilium: namespaces of the Gateway API proxy pods, admitted to the discussion
-    # gateways, and source ranges of the API server's service proxy (kubectl ask, kmctl).
+    # gateways, and source ranges of the API server's service proxy (kubectl ask, kmoot).
     trustedIngressNamespaces: []
     controlPlaneCIDRs: []
     # Pod and service ranges that are not private addresses. Without Cilium, a declared host
@@ -490,7 +490,7 @@ verify:
 # Its model-server-calibrator measures each ModelServer (load time, prompt and
 # generation speed, parallel throughput, fit) through the accelerator-mcp tools and
 # records the results on the server's status.calibration. Ask it with
-# `kmctl conversation ask kubemoot-scheduling "Calibrate <server name>" -n kubemoot-scheduling`.
+# `kubectl kmoot conversation ask kubemoot-scheduling "Calibrate <server name>" -n kubemoot-scheduling`.
 # It renders only when modelServers below is not empty. It ships no Models: like any
 # crew it selects from the cluster's model catalog, requiring a model that calls
 # tools and preferring a small, fast one. The catalog needs such a model: list one
@@ -499,7 +499,7 @@ schedulingCrew:
   enabled: true
   namespace: kubemoot-scheduling
   # Who may ask the crew. Identity is required by default: a caller presents a Kubernetes
-  # token with get on the Crew (kmctl sends your kubeconfig's token). true lets any caller
+  # token with get on the Crew (kmoot sends your kubeconfig's token). true lets any caller
   # that can reach the crew ask, as the anonymous caller (the namespace's Moot,
   # spec.door.access.allowAnonymous).
   allowAnonymous: false
@@ -950,7 +950,7 @@ webhook:
 # component status) as an aggregated API, reports.kubemoot.ai/v1alpha1. The API server
 # authenticates a caller with whatever their kubeconfig holds (a client certificate, OIDC, a
 # token) and forwards the result over mutual TLS, so their own RBAC decides what they read:
-# kmctl and CrewForge use it when it is available, and `kubectl get --raw
+# kmoot and CrewForge use it when it is available, and `kubectl get --raw
 # /apis/reports.kubemoot.ai/v1alpha1/componentstatuses` reaches it.
 #
 # Off by default. An APIService that is unavailable makes API discovery slow and noisy for
