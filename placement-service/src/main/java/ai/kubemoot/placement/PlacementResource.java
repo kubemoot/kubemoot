@@ -40,7 +40,9 @@ import java.util.function.Supplier;
  *   <li>{@code POST /place}: places one call. 200 with where it runs and the claimed ticket, or 409
  *       with a refusal code: {@code kubemoot_no_fit} (busy, wait for a capacity change),
  *       {@code model-too-large}, {@code no-server-has-model}, {@code prompt-too-large} (no wait
- *       will place it).</li>
+ *       will place it), or {@code budget_exhausted} (the Moot has used its budget for this window).
+ *       {@code /plan} and {@code /take} answer the same 409 {@code budget_exhausted}. The namespace the
+ *       budget is read for is supplied by the caller.</li>
  *   <li>{@code POST /release}: gives a ticket back, with the call's token counts and duration, which count
  *       against the budget of the namespace that claimed it.</li>
  *   <li>{@code POST /threads/{id}/plan}, {@code POST /threads/{id}/take}, {@code DELETE /threads/{id}}:
