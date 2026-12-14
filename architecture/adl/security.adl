@@ -9,6 +9,7 @@ DESCRIPTION No Kubemoot component trusts a caller for its network position: ever
 # turned on, so every optional listener is in the render), the dashboard chart, and the vllm chart (rendered with its two-models example).
 # A listener is named by its component and its port number. The component is the name of the Service, or of the workload for a container port that a Service selects, without
 # the release name in front of it (the release name is the app.kubernetes.io/instance label of the object).
+# The upstream NATS chart that the quickstart pins (quickstart/nats-chart) is left out on purpose: it is upstream's chart, not Kubemoot's, and its monitor port (gap G8) is covered by the Install Mode card.
 # A closed gap is recorded by removing its entry from the known gaps, and the listener then belongs in the identified listeners, or the card is not closed.
 DEFINE CHART operator chart AS operator/chart/kubemoot-operator
 DEFINE CHART dashboard chart AS dashboard/charts/kubemoot-dashboard
@@ -19,14 +20,39 @@ DEFINE IDENTIFIED kubemoot-operator-report AS ports 8082: the Service of the rep
 DEFINE IDENTIFIED kubemoot-operator-webhook AS ports 443: the Service of the admission webhook, which answers the Kubernetes API server's client certificate over TLS
 DEFINE IDENTIFIED kubemoot-operator-reports-api AS ports 443: the Service of the reports API, Kubernetes API aggregation, which answers the API server's front-proxy identity over mutual TLS
 DEFINE IDENTIFIED kubemoot-dashboard AS ports 80 3000: a person's Kubernetes bearer token by TokenReview, or an OIDC sign-in through oauth2-proxy, and every Kubernetes call then carries the person's own token
+# Identified and known listeners of the Services the operator creates while it runs (the cases of zero-trust-live), named by the component label of the Service and the name of its port, as the operator sets them in operator/internal/controller.
+DEFINE IDENTIFIED discussion-gateway AS ports https: the Moot door over TLS on 8443 answers a Kubernetes bearer token by TokenReview, an OIDC ID token, a service token or a signed trusted-hop assertion, and the crew's asker rule and the owner of the conversation decide the action
+DEFINE IDENTIFIED mcp-gateway AS ports admin: the admin port answers a static random bearer token of its own, compared in constant time, and the mutating routes are served only here
+DEFINE IDENTIFIED moot-store AS ports http: the store resolves a projected ServiceAccount token with the audience of the store to its crew by TokenReview
 # Known gaps: DEFINE GAP <component> AS ports <numbers>: the card that closes the gap, or why it is not classified.
-DEFINE GAP kubemoot-operator AS ports 8081: unclassified, assessment pending: the health probe port, which the kubelet calls and which the assessment did not walk
-DEFINE GAP kubemoot-operator-liaison AS ports 80 8080: unclassified, assessment pending: with the chart default (no shared token, Kubernetes tokens off) the liaison relies on the edge in front of it, gap G17 of the assessment, which has no card yet
+DEFINE GAP kubemoot-operator-liaison AS ports 80 8080: [[Install Mode - Demo or Production]] (gap G17: with the chart default, no shared token and Kubernetes tokens off, the liaison relies on the edge in front of it, and the production profile requires token or Kubernetes token authentication on it)
 DEFINE GAP kubemoot-operator-placement-service AS ports 8080: [[Internal Calls Encrypted and the Operator's Reach Narrowed]] (gap G9: the placement service accepts any caller on plain HTTP and trusts the namespace in the request body)
-DEFINE GAP kubemoot-operator-notification-receiver-mock AS ports 80 8080: unclassified, assessment pending: an optional mock receiver of notifications that logs every request, which the assessment did not walk
+DEFINE GAP kubemoot-operator-notification-receiver-mock AS ports 80 8080: no card, because it is a test mock that is off by default and logs every request it gets
 DEFINE GAP kubemoot-vllm AS ports 8000 8001: [[Install Mode - Demo or Production]] (gap G13, server side: the model server accepts unauthenticated requests) and, for the actors that call it, the cards frozen for Agent Substrate, [[Identity per Agent on the Deployment Path]]
+# Probe-only listeners: DEFINE PROBE <component> AS ports <numbers or names>: what the port serves.
+DEFINE PROBE kubemoot-operator AS ports 8081: the health probe port serves /healthz and /readyz and nothing else (healthz.Ping in operator/cmd/main.go), and the operator's metrics are on 8080, behind authentication
+DEFINE GAP discussion-gateway AS ports http: [[Internal Calls Encrypted and the Operator's Reach Narrowed]] (gap G4, the plain port 80 of the door, which carries person bearer tokens for the Gateway API route, the API server service proxy and the fitness runner)
+DEFINE GAP discussion-gateway AS ports internal: [[Keys Outside the Tool Process]] (gap G4 for the credential lease port 8081, which answers a ServiceAccount token over plain HTTP and returns a person's access token; frozen for Agent Substrate)
+DEFINE GAP mcp-gateway AS ports http: [[Tool Calls Authorized per Call at the Gateway]] (gaps G1 and G2: the tool port knows no caller and authorizes no call)
+DEFINE GAP mcp-server AS ports mcp: [[Tool Calls Authorized per Call at the Gateway]] (gap G14: a tool server accepts any connection that the network policy admits)
+DEFINE GAP query-service AS ports http: [[Internal Calls Encrypted and the Operator's Reach Narrowed]] (gap G9: the query service accepts any caller on plain HTTP)
+DEFINE GAP agent AS ports http: unclassified, assessment pending: the Service of an agent Deployment, which the assessment did not walk
 NEVER [zero-trust] a listener admits a caller on network position alone
 NEVER [zero-trust/unclassified-listener] the rendered chart declares a listening port (a Service port, or a container port that a Service selects) that is in neither the identified listeners nor the known gaps, so nobody has said how its caller is identified or which card closes the gap
 WHEN the tree renders no chart THEN [zero-trust/nothing-read] the rule fails with this case, because nothing was checked
 ASSERT [zero-trust/identified] a listener in the identified listeners is allowed, because its entry says how its caller is identified
 ASSERT [zero-trust/known-gap] a listener in the known gaps is allowed while its card is open: the list shrinks as cards close, and removing an entry is how a closed gap is recorded
+ASSERT [zero-trust/probe-only] a port that serves only liveness, readiness or metrics, and no data or action, is allowed without authentication when it is in the probe-only listeners, which name each such port and say what it serves
+
+# The same rule on the Services the operator creates while it runs: MCP gateways, discussion gateways, Moot stores, tool servers, agents and query services, per crew and per Moot.
+# A rule marked RUNS IN is not run on pull requests, so the ratchet on the rendered charts stays a rule of its own and this one runs after a deploy reconciles, and on its recordings on a pull request.
+# The cases read the source cluster of adl/sources.adl: the lists of Services and Deployments, live in the integration test and from a recording directory on a pull request.
+# The identified listeners, the known gaps and the probe-only listeners are the lists of zero-trust above, read by component and port name.
+DEFINE COMPONENT zero-trust-live
+DESCRIPTION No listener that the operator creates at runtime admits a caller on network position alone: every Service port the operator creates, and every container port a Service of the operator selects, is identified or a known gap
+DEFINE LABEL operator Services AS the Services and Deployments that carry the managed-by label of the app.kubernetes.io prefix with the value kubemoot-operator, which every object the operator builds for a crew, a Moot, a gateway, a tool server, an agent or a query service carries
+ASSERT [zero-trust-live] a listener that the operator creates is identified, or a known gap that names its card
+RUNS IN integration-test
+NEVER [zero-trust-live/unclassified-operator-listener] a Service port that the operator creates, or a container port that such a Service selects, is in neither the identified listeners nor the known gaps nor the probe-only listeners, named by the component label of the object, or agent for an agent's Service, and the name of the port, or its number when it has no name
+WHEN a list of the recording or of the cluster is missing, empty or not JSON THEN [zero-trust-live/unreadable] the rule fails with this case, because nothing was checked
+ASSERT [zero-trust-live/listed-listener] a listener in the identified listeners, in the known gaps or in the probe-only listeners is allowed, as in zero-trust, and an object the operator did not create is not this rule's concern

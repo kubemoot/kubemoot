@@ -1,0 +1,150 @@
+{
+  "apiVersion": "v1",
+  "kind": "List",
+  "items": [
+    {
+      "metadata": {
+        "name": "moot",
+        "namespace": "crew-pilot",
+        "labels": {
+          "app.kubernetes.io/managed-by": "kubemoot-operator",
+          "app.kubernetes.io/component": "discussion-gateway",
+          "app.kubernetes.io/name": "moot"
+        }
+      },
+      "spec": {
+        "selector": {
+          "app.kubernetes.io/name": "moot",
+          "app.kubernetes.io/component": "discussion-gateway",
+          "app.kubernetes.io/managed-by": "kubemoot-operator"
+        },
+        "ports": [
+          {
+            "name": "http",
+            "port": 80
+          },
+          {
+            "name": "https",
+            "port": 443
+          },
+          {
+            "name": "internal",
+            "port": 8081
+          }
+        ]
+      }
+    },
+    {
+      "metadata": {
+        "name": "crew-gw",
+        "namespace": "crew-pilot",
+        "labels": {
+          "app.kubernetes.io/managed-by": "kubemoot-operator",
+          "app.kubernetes.io/component": "mcp-gateway",
+          "app.kubernetes.io/name": "crew-gw"
+        }
+      },
+      "spec": {
+        "selector": {
+          "app.kubernetes.io/name": "crew-gw",
+          "app.kubernetes.io/component": "mcp-gateway",
+          "app.kubernetes.io/managed-by": "kubemoot-operator"
+        },
+        "ports": [
+          {
+            "name": "http",
+            "port": 8080
+          },
+          {
+            "name": "admin",
+            "port": 8090
+          }
+        ]
+      }
+    },
+    {
+      "metadata": {
+        "name": "moot-store",
+        "namespace": "crew-pilot",
+        "labels": {
+          "app.kubernetes.io/managed-by": "kubemoot-operator",
+          "app.kubernetes.io/component": "moot-store",
+          "app.kubernetes.io/name": "moot-store"
+        }
+      },
+      "spec": {
+        "selector": {
+          "app.kubernetes.io/name": "moot-store",
+          "app.kubernetes.io/component": "moot-store",
+          "app.kubernetes.io/managed-by": "kubemoot-operator"
+        },
+        "ports": [
+          {
+            "name": "http",
+            "port": 8080
+          }
+        ]
+      }
+    },
+    {
+      "metadata": {
+        "name": "coordinator",
+        "namespace": "crew-pilot",
+        "labels": {
+          "app.kubernetes.io/managed-by": "kubemoot-operator",
+          "kubemoot.ai/agent": "coordinator"
+        }
+      },
+      "spec": {
+        "selector": {
+          "kubemoot.ai/agent": "coordinator"
+        },
+        "ports": [
+          {
+            "name": "http",
+            "port": 8080
+          }
+        ]
+      }
+    },
+    {
+      "metadata": {
+        "name": "not-ours",
+        "namespace": "default",
+        "labels": {}
+      },
+      "spec": {
+        "selector": {
+          "app": "x"
+        },
+        "ports": [
+          {
+            "name": "anything",
+            "port": 9000
+          }
+        ]
+      }
+    },
+    {
+      "metadata": {
+        "name": "tools",
+        "namespace": "crew-pilot",
+        "labels": {
+          "app.kubernetes.io/managed-by": "kubemoot-operator",
+          "app.kubernetes.io/component": "mcp-server"
+        }
+      },
+      "spec": {
+        "selector": {
+          "app.kubernetes.io/component": "mcp-server"
+        },
+        "ports": [
+          {
+            "name": "mcp",
+            "port": 8080
+          }
+        ]
+      }
+    }
+  ]
+}
