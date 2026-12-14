@@ -35,7 +35,11 @@ AGW_CONTROLLER_DIGEST=sha256:3020537a8a54041b7fdfe011e1510d24956056ca82788beb72e
 AGW_PROXY_DIGEST=sha256:d6298255637ec9712b02287d7eb097dc419dd2093b0946567714b51838b9b695
 failures=0
 
-cleanup() { kind delete cluster --name "${cluster}" >/dev/null 2>&1 || true; rm -rf "${work}"; }
+# KEEP_CLUSTER=1 leaves the cluster and its kubeconfig for a look; the caller deletes them.
+cleanup() {
+  if [ -n "${KEEP_CLUSTER:-}" ]; then echo "kept: KUBECONFIG=${KUBECONFIG} cluster=${cluster}"; return; fi
+  kind delete cluster --name "${cluster}" >/dev/null 2>&1 || true; rm -rf "${work}"
+}
 trap cleanup EXIT
 
 say() { echo "== $*"; }
@@ -46,8 +50,7 @@ check() { # name expected-pattern actual
 say "cluster"
 ( cd "${root}/mcp-gateway" && ./gradlew bootJar -q --console=plain >/dev/null )
 mkdir -p "${work}/jar"
-cp "${root}"/mcp-gateway/build/libs/mcp-gateway-*-SNAPSHOT.jar "${work}/jar/gateway.jar" 2>/dev/null \
-  || cp "$(ls "${root}"/mcp-gateway/build/libs/*.jar | head -1)" "${work}/jar/gateway.jar"
+cp "${root}"/mcp-gateway/build/libs/mcp-gateway-*.jar "${work}/jar/gateway.jar"
 cat > "${work}/kind.yaml" <<KIND
 kind: Cluster
 apiVersion: kind.x-k8s.io/v1alpha4
@@ -78,7 +81,7 @@ issuer="$(kubectl -n crew-a exec agent-one -- cat /var/run/secrets/mcp/token | c
 say "issuer ${issuer}"
 
 render() { # [without]
-  ( cd "${root}/operator" && KUBEMOOT_RENDER_OUT="${work}/render.yaml" KUBEMOOT_RENDER_ISSUER="${issuer}" ${1:+KUBEMOOT_RENDER_WITHOUT=1} \
+  ( cd "${root}/operator" && env KUBEMOOT_RENDER_OUT="${work}/render.yaml" KUBEMOOT_RENDER_ISSUER="${issuer}" ${1:+KUBEMOOT_RENDER_WITHOUT=1} \
       go test ./internal/gateway/agentgateway -run TestWriteRenderedManifests -count=1 >/dev/null )
   kubectl apply -f "${work}/render.yaml" >/dev/null
 }
@@ -101,7 +104,8 @@ for _ in $(seq 1 60); do
 done
 check "the admin port takes the registration from the operator pod" '^2' "${registered}"
 for _ in $(seq 1 40); do
-  kubectl -n "${ns}" exec operator -- curl -s -m 10 http://crew.agw-test.svc:8081/admin/tools -H 'Authorization: Bearer e2e-admin-token' | grep -q '"get-env"' && break
+  listed="$(kubectl -n "${ns}" exec operator -- curl -s -m 10 http://crew.agw-test.svc:8081/admin/tools -H 'Authorization: Bearer e2e-admin-token' || true)"
+  grep -q '"get-env"' <<<"${listed}" && break
   sleep 3
 done
 

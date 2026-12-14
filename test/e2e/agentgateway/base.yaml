@@ -123,6 +123,21 @@ spec:
   selector: {app: query}
   ports: [{port: 8080, targetPort: 8080}]
 ---
+# The callers live in two other namespaces (each its own ServiceAccount), and the operator's policy for the
+# proxy admits the proxy's own namespace only: a caller in another namespace needs a policy written for it.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: callers-to-proxy, namespace: agw-test}
+spec:
+  podSelector: {matchLabels: {kubemoot.ai/tool-proxy: crew}}
+  policyTypes: [Ingress]
+  ingress:
+  - from:
+    - namespaceSelector:
+        matchExpressions:
+        - {key: kubernetes.io/metadata.name, operator: In, values: [crew-a, crew-b]}
+    ports: [{protocol: TCP, port: 8080}]
+---
 # The pod that stands in for the operator (it registers the server on the admin port), and a pod that is
 # neither the operator nor the proxy.
 apiVersion: v1

@@ -53,8 +53,9 @@ func newToolAuthz(f toolAuthzFlags) (*controller.ToolAuthz, error) {
 		}
 	}
 	return &controller.ToolAuthz{
-		Renderer: agentgateway.New(agentgateway.Config{JWKSProxyImage: f.jwksProxyImage}),
-		Issuer:   issuer,
+		Renderer: agentgateway.New(agentgateway.Config{JWKSProxyImage: f.jwksProxyImage,
+			ControllerNamespace: controller.OperatorNamespace()}),
+		Issuer: issuer,
 	}, nil
 }
 

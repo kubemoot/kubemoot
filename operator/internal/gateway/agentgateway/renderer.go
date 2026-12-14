@@ -57,6 +57,11 @@ const (
 	// policies that already admit the Java gateway's pods to the MCP servers and the agents to the gateway.
 	componentKey = "app.kubernetes.io/component"
 	componentVal = "mcp-gateway"
+	// namespaceNameLabel names a namespace, and controllerLabel and controllerLabelValue mark the pods of
+	// agentgateway's controller (the labels its chart gives them).
+	namespaceNameLabel   = "kubernetes.io/metadata.name"
+	controllerLabel      = "app.kubernetes.io/name"
+	controllerLabelValue = "agentgateway"
 	// ProxyLabel marks the pods of the agentgateway proxy that serves one MCPGateway.
 	ProxyLabel = "kubemoot.ai/tool-proxy"
 	// RuleDenyAll is the rule of a backend nobody may call: no caller, no tool.
@@ -81,6 +86,10 @@ const (
 type Config struct {
 	// JWKSProxyImage is the image of the JWKS proxy, pinned by digest.
 	JWKSProxyImage string
+	// ControllerNamespace is where agentgateway's controller runs. The controller, not the proxy, fetches the
+	// signing keys from the JWKS proxy, so the JWKS proxy's NetworkPolicy admits its pods. Empty admits the
+	// proxy pods only, which a cluster that enforces NetworkPolicy leaves without keys.
+	ControllerNamespace string
 }
 
 // Renderer is the agentgateway implementation of gateway.Renderer.

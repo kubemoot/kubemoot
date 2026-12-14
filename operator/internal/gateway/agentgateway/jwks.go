@@ -73,9 +73,23 @@ func (r *Renderer) jwksObjects(in gateway.Input) []gateway.Object {
 		keyPodSelector: map[string]any{keyMatchLabels: toAny(map[string]string{labelName: name})},
 		"policyTypes":  []any{"Ingress"},
 		"ingress": []any{map[string]any{
-			"from":   []any{map[string]any{keyPodSelector: map[string]any{keyMatchLabels: toAny(map[string]string{ProxyLabel: in.Name})}}},
+			"from":   r.jwksClients(in),
 			keyPorts: []any{map[string]any{keyProtocol: "TCP", "port": port}},
 		}},
 	})
 	return []gateway.Object{sa, binding, deployment, service, policy}
+}
+
+// jwksClients are the pods that read the signing keys: the proxy's pods and, when its namespace is known,
+// agentgateway's controller, which fetches the keys and hands them to the proxy.
+func (r *Renderer) jwksClients(in gateway.Input) []any {
+	proxy := map[string]any{keyPodSelector: map[string]any{keyMatchLabels: toAny(map[string]string{ProxyLabel: in.Name})}}
+	if r.cfg.ControllerNamespace == "" {
+		return []any{proxy}
+	}
+	controller := map[string]any{
+		"namespaceSelector": map[string]any{keyMatchLabels: toAny(map[string]string{namespaceNameLabel: r.cfg.ControllerNamespace})},
+		keyPodSelector:      map[string]any{keyMatchLabels: toAny(map[string]string{controllerLabel: controllerLabelValue})},
+	}
+	return []any{proxy, controller}
 }
