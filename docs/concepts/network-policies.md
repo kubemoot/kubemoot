@@ -108,7 +108,7 @@ call a tool gateway: the dashboard reads the Kubernetes API and the message bus,
 liaison calls the discussion gateway, and the judge runs in the crew's own namespace or
 the operator's.
 
-The network policy decides which pods can reach the tool port. The gateway then decides, for each call, what the caller may do: it identifies the caller from its ServiceAccount token and refuses a tool outside the crew's `enabledTools` and `disabledTools` ([the gateway authorizes each tool call](../../reference/mcpgateway-guide/#the-gateway-authorizes-each-tool-call)). That check does not depend on network policies: it holds with `security.networkPolicies.enabled` on or off, and a pod the policy admits still gets no tool without an agent's token.
+The network policy decides which pods can reach the tool port. The gateway then decides, for each call, what the caller may do: it identifies the caller from its ServiceAccount token, lists only the tools that caller may call, and refuses a tool outside the crew's `enabledTools` and `disabledTools` ([the gateway authorizes each tool call](../../reference/mcpgateway-guide/#the-gateway-authorizes-each-tool-call)). That check does not depend on network policies: it holds with `security.networkPolicies.enabled` on or off, and a pod the policy admits still gets no tool without an agent's token.
 
 A pod in another namespace that must use a crew's tools needs an allow policy you write in
 the crew namespace, selecting the gateway pods (`app.kubernetes.io/component: mcp-gateway`).
