@@ -246,7 +246,9 @@ enforces are in [Network policies](../../concepts/network-policies/).
 | `security.networkPolicies.dns` | `kube-system`, `k8s-app=kube-dns` | Namespace and pod labels of cluster DNS. |
 | `security.networkPolicies.metricsScraper` | none | Namespace and pod labels of the metrics scraper, admitted to the pods it scrapes. |
 | `security.networkPolicies.trustedIngressNamespaces` | `[]` | Without Cilium: namespaces of the Gateway API proxy pods, admitted to the discussion gateways. |
-| `security.networkPolicies.controlPlaneCIDRs` | `[]` | Without Cilium: source ranges of the API server's service proxy (`kubectl ask`). kmoot uses a port-forward and needs no range. |
+| `security.networkPolicies.controlPlaneCIDRs` | `[]` | Without Cilium: source ranges of the API server's service proxy (`kubectl ask`), added to the API server's own addresses that the chart finds. kmoot uses a port-forward and needs no range. |
+| `security.networkPolicies.discoverApiServer` | `true` | Find the API server's addresses (the `kubernetes` EndpointSlice) at install time and admit them as single-address ranges. A render without cluster access finds none. |
+| `security.networkPolicies.apiServerAddresses` | `[]` | The API server's addresses, given by hand; they replace the discovery. |
 | `kubemootConfig.vectorStore.cloudNativePG.operator` | `cnpg-system`, `app.kubernetes.io/name=cloudnative-pg` | Namespace and pod labels of CloudNativePG's own operator, admitted to the vector store's instances. Only with the chart-run store. |
 | `security.networkPolicies.clusterCIDRs` | `[]` | Pod and service ranges that are not private addresses; the fallback for undeclared host enforcement keeps them blocked. |
 | `schedulingCrew.allowedIngress` | `[]` | Namespace selectors copied to the scheduling crew's `spec.door.network.allowedIngress`, so a web server in another namespace that lists the crews can reach its discussion gateway, for example `- matchLabels: {kubernetes.io/metadata.name: homelab-pilot}`. Empty leaves the `network` key off the Crew. |

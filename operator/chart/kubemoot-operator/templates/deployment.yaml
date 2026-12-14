@@ -194,7 +194,7 @@ spec:
             - name: KUBEMOOT_NETPOL_TRUSTED_INGRESS_NAMESPACES
               value: {{ join "," .trustedIngressNamespaces | quote }}
             - name: KUBEMOOT_NETPOL_CONTROL_PLANE_CIDRS
-              value: {{ join "," .controlPlaneCIDRs | quote }}
+              value: {{ include "kubemoot-operator.controlPlaneCIDRs" $ | quote }}
             - name: KUBEMOOT_NETPOL_CLUSTER_CIDRS
               value: {{ join "," .clusterCIDRs | quote }}
             {{- end }}

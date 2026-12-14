@@ -217,6 +217,14 @@ security:
     # Without Cilium: namespaces of the Gateway API proxy pods, admitted to the discussion
     # gateways, and source ranges of the API server's service proxy (kubectl ask, kmoot).
     trustedIngressNamespaces: []
+    # The API server's own addresses are found at install time (the "kubernetes" EndpointSlice of
+    # the default namespace) and added to controlPlaneCIDRs as single-address ranges, so the API
+    # server's service proxy (kubectl kmoot ask, the quickstart) reaches a door on a multi-node
+    # cluster, where the proxy's source is the control plane node. Set apiServerAddresses to give
+    # them yourself (a render without cluster access, such as helm template or Argo CD, finds none),
+    # or discoverApiServer: false to use controlPlaneCIDRs alone.
+    discoverApiServer: true
+    apiServerAddresses: []
     controlPlaneCIDRs: []
     # Pod and service ranges that are not private addresses. Without Cilium, a declared host
     # lets a workload reach the internet outside the private ranges; these stay blocked too.

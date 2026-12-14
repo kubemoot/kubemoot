@@ -305,16 +305,38 @@ for itself and this subchart. An explicit value of a setting that follows the mo
 {{- $m -}}
 {{- end }}
 
-{{/* Anonymous read-only viewing: true in demo, false in production, unless auth.anonymousReadOnly is set. Renders "true" or nothing. */}}
-{{- define "kubemoot-dashboard.anonymousReadOnly" -}}
-{{- $on := eq (include "kubemoot-dashboard.mode" .) "demo" -}}
-{{- if not (kindIs "invalid" .Values.auth.anonymousReadOnly) -}}{{- $on = .Values.auth.anonymousReadOnly -}}{{- end -}}
+{{/*
+A boolean setting the mode decides unless it is set: true in demo, false in production, and the explicit
+value when there is one. Call with (list $ <explicit value>). Renders "true" or nothing.
+*/}}
+{{- define "kubemoot-dashboard.modeBool" -}}
+{{- $on := eq (include "kubemoot-dashboard.mode" (index . 0)) "demo" -}}
+{{- if not (kindIs "invalid" (index . 1)) -}}{{- $on = index . 1 -}}{{- end -}}
 {{- if $on -}}true{{- end -}}
 {{- end }}
 
-{{/* Crew namespace discovery: true in demo, false in production, unless rbac.crewNamespaceDiscovery is set. Renders "true" or nothing. */}}
-{{- define "kubemoot-dashboard.crewNamespaceDiscovery" -}}
-{{- $on := eq (include "kubemoot-dashboard.mode" .) "demo" -}}
-{{- if not (kindIs "invalid" .Values.rbac.crewNamespaceDiscovery) -}}{{- $on = .Values.rbac.crewNamespaceDiscovery -}}{{- end -}}
-{{- if $on -}}true{{- end -}}
+{{/* Every Kubemoot kind the dashboard reads, by name: one list for the ClusterRole and the workshop role. */}}
+{{- define "kubemoot-dashboard.kubemootKinds" -}}
+- agents
+- busaccesses
+- crewfitnesses
+- crewfitnesssuites
+- crews
+- crewschedulingpolicies
+- embeddingmodels
+- kubemootconfigs
+- mcpcatalogs
+- mcpgateways
+- mcpqualitypolicies
+- mcpserverreports
+- mcpservers
+- models
+- modelservers
+- mootarchetypes
+- moots
+- notificationsinks
+- promptmodules
+- ragsources
+- rerankmodels
+- skills
 {{- end }}

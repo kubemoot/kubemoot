@@ -491,3 +491,26 @@ Renders "true" or nothing. An explicit false wins over the mode, as an explicit 
 {{- end }}
 {{- end }}
 {{- end }}
+
+{{/*
+The source ranges of the API server's service proxy: security.networkPolicies.controlPlaneCIDRs, plus
+one single-address range for each API server address, which is security.networkPolicies.apiServerAddresses
+or, when that is empty and discoverApiServer is on, the addresses in the "kubernetes" EndpointSlice of the
+default namespace (empty when the render has no cluster access).
+*/}}
+{{- define "kubemoot-operator.controlPlaneCIDRs" -}}
+{{- $np := .Values.security.networkPolicies -}}
+{{- $addrs := $np.apiServerAddresses | default list -}}
+{{- if and (not $addrs) $np.discoverApiServer -}}
+{{- range $s := (lookup "discovery.k8s.io/v1" "EndpointSlice" "default" "").items | default list -}}
+{{- if eq (index ($s.metadata.labels | default dict) "kubernetes.io/service-name") "kubernetes" -}}
+{{- range $e := $s.endpoints | default list -}}{{- range $a := $e.addresses -}}{{- $addrs = append $addrs $a -}}{{- end -}}{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- $cidrs := $np.controlPlaneCIDRs | default list -}}
+{{- range $a := $addrs -}}
+{{- $cidrs = append $cidrs (printf "%s/%d" $a (ternary 128 32 (contains ":" $a))) -}}
+{{- end -}}
+{{- join "," (uniq $cidrs) -}}
+{{- end }}
