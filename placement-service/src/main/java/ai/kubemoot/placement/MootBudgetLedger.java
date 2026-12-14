@@ -20,8 +20,8 @@ import java.util.Optional;
  */
 final class MootBudgetLedger {
 
-    static final String DIMENSION_TOKENS = "tokens";
-    static final String DIMENSION_ACCELERATOR = "acceleratorSeconds";
+    static final String DIMENSION_TOKENS = ai.kubemoot.agent.modelserver.WireFields.TOKENS;
+    static final String DIMENSION_ACCELERATOR = ai.kubemoot.agent.modelserver.WireFields.ACCELERATOR_SECONDS;
 
     private static final String LIMITS_KEY = ".limits";
     private static final String USED_KEY = ".used";
