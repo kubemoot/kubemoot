@@ -839,7 +839,7 @@ catalog lists the model as an embedding model; a chat-only server never binds.
 
 If no server has the model, the `Bound` condition is `False` with reason `NoServer` and
 says which model is missing. A model is downloaded only where the cluster owner asked for
-it: a Model object (`kmctl model add`) in a ModelServer's namespace that names the model on
+it: a Model object (`kubectl kmoot model add`) in a ModelServer's namespace that names the model on
 that server is the same request it is for a chat model, and the operator pulls it there and
 binds to it. Without one, the condition tells the owner to pull the model onto a server or
 add that Model. With `serverRef` set nothing changes: the model is looked up on that

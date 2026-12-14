@@ -70,7 +70,7 @@ never overridden.
 ## Deferred, with reasons
 
 - **Direct chat** (`POST /api/chat` answers 501): the chat surface needs its own schema inventory first.
-- **`/debug/turns`**: needs a decision on where a loopback-only route lives and a `kmctl` reader; traces carry the cross-container debugging for now.
+- **`/debug/turns`**: needs a decision on where a loopback-only route lives and a `kubectl kmoot` reader; traces carry the cross-container debugging for now.
 - **Learned and shadow placement**: they stay with the placement service.
 - **`/v1/embeddings`**: the embeddings binding is catalog work, not a harness need yet.
 - **`kubemoot_scheduler_generate_seconds`**: OpenAI-compatible replies carry no engine timing; the engine contract adds it.

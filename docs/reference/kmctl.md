@@ -1,12 +1,12 @@
 ---
-title: "kmctl Reference"
+title: "kmoot Reference"
 weight: 80
-description: "Command reference for the kmctl command-line tool."
+description: "Command reference for the kmoot command-line tool."
 aliases:
   - /docs/reference/cf-cli/
 ---
 
-`kmctl` is the command-line tool for Kubemoot. It is a convenience layer over
+`kubectl kmoot` is the command-line tool for Kubemoot. It is a convenience layer over
 Kubemoot's Kubernetes resources, consistent in flag and output style with `kubectl`,
 `istioctl`, and `helm`. The command layout (noun-first resource commands + global
 manifest verbs) is a deliberate design choice; see
@@ -14,8 +14,8 @@ manifest verbs) is a deliberate design choice; see
 
 This reference covers the shipped command surface. Commands marked **planned** are
 designed but not yet implemented; all others work today. Check your installed version
-with `kmctl version`. Every command has runnable `--help` examples, and `get` commands
-offer shell completion of resource names. Run `kmctl <command> --help` for the same
+with `kubectl kmoot version`. Every command has runnable `--help` examples, and `get` commands
+offer shell completion of resource names. Run `kubectl kmoot <command> --help` for the same
 information inline.
 
 ## Global flags
@@ -30,26 +30,26 @@ These flags apply to every command:
 | `--cluster` | | | Kubeconfig cluster override |
 | `--user` | | | Kubeconfig user override |
 | `--as` | | | Username to impersonate |
-| `--verbose` | `-v` | | Print the underlying error after the message of a failed command (`KMCTL_DEBUG=1` does the same) |
+| `--verbose` | `-v` | | Print the underlying error after the message of a failed command (`KMOOT_DEBUG=1` does the same) |
 | `--help` | `-h` | | Show help for the command |
 
-`-A` (`--all-namespaces`) and `-o` (`--output`) are not global. They belong to the commands that list or print resources, and their meaning varies by command (for example, `-o` is the rendering of the stream for `kmctl conversation ask`). Where it exists, `-o` always names an output format or a stream rendering, never a path. Commands that write files take a path flag instead: `--dir` for `kmctl crew init` and `kmctl memory export`, `--output-file` for `kmctl fitness download` and `kmctl conversation export`. The old `-o`/`--output` spelling on those four commands still works for one release, is hidden from help, and prints a deprecation message on stderr. A value of `-` is refused: these commands write a file or directory, never standard output.
+`-A` (`--all-namespaces`) and `-o` (`--output`) are not global. They belong to the commands that list or print resources, and their meaning varies by command (for example, `-o` is the rendering of the stream for `kubectl kmoot conversation ask`). Where it exists, `-o` always names an output format or a stream rendering, never a path. Commands that write files take a path flag instead: `--dir` for `kubectl kmoot crew init` and `kubectl kmoot memory export`, `--output-file` for `kubectl kmoot fitness download` and `kubectl kmoot conversation export`. The old `-o`/`--output` spelling on those four commands still works for one release, is hidden from help, and prints a deprecation message on stderr. A value of `-` is refused: these commands write a file or directory, never standard output.
 
 ## Mistyped subcommands
 
 A subcommand that a group does not have is an error: the message names it, a "Did you mean"
-hint suggests the closest commands, and the exit code is 1. A bare group (`kmctl crew`)
+hint suggests the closest commands, and the exit code is 1. A bare group (`kubectl kmoot crew`)
 still prints its help.
 
 ```bash
-kmctl crew lst
-# Error: unknown command "lst" for "kmctl crew"
+kubectl kmoot crew lst
+# Error: unknown command "lst" for "kubectl kmoot crew"
 # Did you mean: list?
 ```
 
 ## Commands that change state need a Kubernetes context
 
-Every `kmctl` command that changes Kubemoot state needs a usable Kubernetes context:
+Every `kubectl kmoot` command that changes Kubemoot state needs a usable Kubernetes context:
 
 - `apply` and `delete`
 - `model add`
@@ -76,20 +76,20 @@ do not run this check.
 Commands that list or print resources take `-o`. The default is a table. `-o yaml` and `-o json` print the full object. `-o kyaml` prints KYAML, the strict YAML subset that `kubectl get -o kyaml` prints: every string is quoted, maps use `{ }`, and lists use `[ ]`. KYAML is valid YAML, so any YAML parser reads it, and it removes the ambiguities of unquoted values such as `no` or `on` and of indentation.
 
 ```bash
-kmctl crew get demo -o kyaml
+kubectl kmoot crew get demo -o kyaml
 ```
 
 `-o kyaml` works wherever a command accepts `-o yaml`. YAML stays the default.
 
 ---
 
-## kmctl version
+## kubectl kmoot version
 
 ```
-kmctl version [--client] [--short] [-o yaml|json|kyaml]
+kubectl kmoot version [--client] [--short] [-o yaml|json|kyaml]
 ```
 
-Print `kmctl`'s own version and the Kubemoot release of the cluster it is connected to,
+Print `kubectl kmoot`'s own version and the Kubemoot release of the cluster it is connected to,
 as a client line and a server line like `kubectl version`. The release comes from
 `status.release` of the `KubemootConfig` the operator maintains, read through the
 Kubernetes API with the active kubeconfig context. A build that was never stamped with a
@@ -100,7 +100,7 @@ reports no release. The client version is a complete answer on its own, so a scr
 asks for it on a machine with no cluster still gets it; the server line, or
 `serverMessage` with `-o`, says why there is no server version.
 
-The server line gives the reason in the words `kmctl` uses for every other failure (see
+The server line gives the reason in the words `kubectl kmoot` uses for every other failure (see
 [Errors](#errors)), and the client line is always printed:
 
 | Server line | Meaning |
@@ -113,23 +113,23 @@ The server line gives the reason in the words `kmctl` uses for every other failu
 | `unavailable (the operator has not written its status yet)` | The operator has not reconciled the object |
 | `unavailable (this operator does not report a release; upgrade Kubemoot to see it)` | The operator is older than the release field |
 
-With `-v` or `KMCTL_DEBUG=1` the server line also carries the underlying error
+With `-v` or `KMOOT_DEBUG=1` the server line also carries the underlying error
 (`; cause: ...`), and `serverCause` appears with `-o`.
 
 | Flag | Description |
 |---|---|
 | `--client` | Print only the client line; do not contact the cluster |
-| `--short` | Print only the `kmctl` version string, without contacting the cluster. Cannot be combined with `-o` |
+| `--short` | Print only the `kubectl kmoot` version string, without contacting the cluster. Cannot be combined with `-o` |
 | `-o`, `--output` | `yaml`, `json`, or `kyaml`: `clientVersion` and either `serverVersion.release` or `serverMessage` |
 
 **Example:**
 
 ```bash
-kmctl version
-# Client Version: kmctl <version> (commit <commit>, built <date>)
+kubectl kmoot version
+# Client Version: kmoot <version> (commit <commit>, built <date>)
 # Server Version: Kubemoot <release>
 
-kmctl version --short
+kubectl kmoot version --short
 # <version>
 ```
 
@@ -152,34 +152,34 @@ release):
 
 ---
 
-## kmctl info
+## kubectl kmoot info
 
 ```
-kmctl info [-o yaml|json|kyaml]
+kubectl kmoot info [-o yaml|json|kyaml]
 ```
 
 Print the resolved kubeconfig context, namespace, server URL, and server version.
-Useful for confirming which cluster and namespace `kmctl` is pointed at before
+Useful for confirming which cluster and namespace `kubectl kmoot` is pointed at before
 running commands.
 
 **Example:**
 
 ```bash
-kmctl info
+kubectl kmoot info
 # Context:    homelab
 # Namespace:  kubemoot
 # Server:     https://k8s.example.com:6443
 # Version:    v1.31.2
 
-kmctl info -o yaml
+kubectl kmoot info -o yaml
 ```
 
 ---
 
-## kmctl status
+## kubectl kmoot status
 
 ```
-kmctl status
+kubectl kmoot status
 ```
 
 Check cluster reachability and confirm that the Kubemoot API group
@@ -189,37 +189,37 @@ Kubemoot is not registered.
 **Example:**
 
 ```bash
-kmctl status
+kubectl kmoot status
 # Cluster:  reachable (v1.31.2)
 # Kubemoot: installed (kubemoot.ai/v1alpha1)
 ```
 
 ---
 
-## kmctl install
+## kubectl kmoot install
 
 ```
-kmctl install [--context NAME | --new-kind] [--model-server host|cpu] [--model NAME] [--dry-run] [--yes]
+kubectl kmoot install [--context NAME | --new-kind] [--model-server host|cpu] [--model NAME] [--dry-run] [--yes]
 ```
 
 Install Kubemoot on one machine from the published charts: the operator, NATS and a starter crew named `hello`. It
 asks where to install, which model server and which model, shows the plan, installs, and ends on a readiness check.
 Every question has a flag, so a fully flagged run asks nothing. `--ask "QUESTION"` adds a last step that puts a question
-to the crew. `--source`, `--insecure-registry` and `--registry-auth` take the charts and images from a private registry. `--manifests DIR` (or the `KMCTL_MANIFESTS` environment
+to the crew. `--source`, `--insecure-registry` and `--registry-auth` take the charts and images from a private registry. `--manifests DIR` (or the `KMOOT_MANIFESTS` environment
 variable; the flag wins) uses the installer manifests in a directory instead of the download, without checking them.
-`--rerun` goes on into an install kmctl recorded for the context: a stopped install continues with the answers it was given
+`--rerun` goes on into an install kmoot recorded for the context: a stopped install continues with the answers it was given
 (each question no flag answers is not asked again), a finished one (the crew has answered) prints when it finished, exits 0 and
 has nothing to resume (a failed `--ask` leaves the install resumable, and the rerun retries the check), and with no recorded install it changes nothing about the run.
-[Install with kmctl](/docs/introduction/install/) documents the screens, every flag and the model choice, and
+[Install with kmoot](/docs/introduction/install/) documents the screens, every flag and the model choice, and
 [After You Install](/docs/introduction/next-steps/) says what to do next.
 
-## kmctl uninstall
+## kubectl kmoot uninstall
 
 ```
-kmctl uninstall [--context NAME] [--plan] [--yes] [--keep-cluster] [--include-others]
+kubectl kmoot uninstall [--context NAME] [--plan] [--yes] [--keep-cluster] [--include-others]
 ```
 
-Remove what `kmctl install` recorded and nothing else: the starter crew and its Moot, the Helm releases, the model
+Remove what `kubectl kmoot install` recorded and nothing else: the starter crew and its Moot, the Helm releases, the model
 server and models the install registered, the Kubemoot definitions, the namespaces it made and, last, the kind cluster
 when the install created it. `--plan` shows the plan and stops. It never deletes a cluster or context the install did
 not create, and it is idempotent: with nothing left it says "Nothing to remove". See
@@ -227,17 +227,17 @@ not create, and it is idempotent: with nothing left it says "Nothing to remove".
 
 ---
 
-## kmctl crew init
+## kubectl kmoot crew init
 
 ```
-kmctl crew init <name> [flags]
+kubectl kmoot crew init <name> [flags]
 ```
 
 Scaffold a crew directory on this machine. It writes files and changes nothing in a cluster. The output is a set
-of Kubemoot manifests ready to review, customise, and apply with `kmctl apply -f`.
+of Kubemoot manifests ready to review, customise, and apply with `kubectl kmoot apply -f`.
 
 By default the scaffold is one coordinator and nothing else. Until you add agents with
-[`kmctl agent add`](#kmctl-agent-add), the crew answers each question from its coordinator, from the
+[`kubectl kmoot agent add`](#kubectl-kmoot-agent-add), the crew answers each question from its coordinator, from the
 model's own knowledge, with no tools. `--archetype kubernetes-reader` scaffolds the **starter crew** instead: a
 read-only guide to the Kubernetes namespace it is installed into. Ask it what is running, what is wrong, and why; it
 reads the namespace with real tools and answers from what it found. It never changes anything. See
@@ -251,7 +251,7 @@ longest is the tool index Service `<crew>-kubernetes-mcp-tools-query`, which mus
 63-character DNS label (and the name stays under Helm's 53-character release-name limit).
 `--display-name` sets the name people read.
 
-On a TTY, `kmctl crew init` runs interactively: it asks for the display name first (default:
+On a TTY, `kubectl kmoot crew init` runs interactively: it asks for the display name first (default:
 `<name>`), then the number of specialists. Pass `--no-input` with explicit flags to make it
 scriptable.
 
@@ -262,9 +262,9 @@ call tools (`capability/tool-calling: "true"`), mulling ranks the allowed models
 to favor the model calibration measured fastest. The scheduler matches those rules against
 the cluster's [model catalog](../models/#the-model-catalog), so the same crew installs on any
 cluster with a model that can call tools. Scaffolding needs no cluster. When the current
-cluster can be read, `kmctl crew init` reads its catalog and warns when no model in it can call
+cluster can be read, `kubectl kmoot crew init` reads its catalog and warns when no model in it can call
 tools; such a crew applies Ready and runs, degraded and without tools, on the best model the catalog has until a model server offers one that calls tools.
-See [kmctl model list](#kmctl-model-list).
+See [kubectl kmoot model list](#kubectl-kmoot-model-list).
 
 Output is written to `<dir>/<name>/` and includes:
 
@@ -301,7 +301,7 @@ demo/
 **The Moot.** Who may ask a crew is set by the [Moot](../moot/) that owns its namespace, not by the crew,
 so the scaffolded `Crew` sets no access. A Moot is cluster scoped and named for the project, and the
 operator creates the namespace it owns (`spec.namespacePattern`, default `*`: the namespace is the Moot's
-name) and records it in `status.namespace`. `kmctl crew init` also writes `<name>-moot.yaml` next to
+name) and records it in `status.namespace`. `kubectl kmoot crew init` also writes `<name>-moot.yaml` next to
 `<dir>/<name>/`, never inside it (a crew chart that rendered the Moot would fight any other chart
 in the namespace over it): a Moot named `<name>` with `namespacePattern: "*"` and
 `spec.door.access.allowAnonymous: true`, so the namespace is `<name>`. With `-n NAME` the project is named
@@ -324,7 +324,7 @@ and the layout its Crew Sources view expects a chart source to have.
 | `--members N` | | With `--archetype kubernetes-reader`: agents beside the coordinator, 1 to 5 (default: prompted interactively). Size 1 is `workloads`; each larger size adds the next of `events`, `networking`, `config`, and `reviewer` |
 | `--no-input` | | Never prompt; inputs not given as flags take their defaults |
 | `--dir DIR` | | Directory to write scaffold output (default: `.`) |
-| `--context` | | Kubeconfig context whose model catalog is checked for a model that can call tools (a global `kmctl` flag) |
+| `--context` | | Kubeconfig context whose model catalog is checked for a model that can call tools (a global `kubectl kmoot` flag) |
 | `--chart` | | Lay the crew out as a Helm chart (`Chart.yaml`, `templates/`, `fitness/`) instead of loose manifests |
 | `--schema-url URL` | | The JSON Schema the editor files point at (default: the newest Kubemoot release's). For a mirror on a network that cannot reach GitHub |
 
@@ -349,7 +349,7 @@ running crew carries them. In chart mode, `templates/fitness-scenarios.yaml` bui
 ConfigMap `<name>-fitness` from the files in `fitness/` (`.Files.Glob "fitness/*"`), labeled
 `kubemoot.ai/crew: <name>` and `kubemoot.ai/fitness-kind: scenarios`. In bundle mode, the
 same ConfigMap is written to `access/fitness-scenarios.yaml`; apply it with
-`kubectl apply -n <ns> -f access/` beside the RBAC, because `kmctl apply` takes only
+`kubectl apply -n <ns> -f access/` beside the RBAC, because `kubectl kmoot apply` takes only
 `kubemoot.ai` kinds. A ConfigMap starts nothing: installing the crew still never starts a
 run. CrewForge lists and runs a live crew's scenarios from this ConfigMap.
 
@@ -403,7 +403,7 @@ the namespace it was scaffolded for until you change that line.
 **Example (interactive):**
 
 ```bash
-kmctl crew init demo --archetype kubernetes-reader
+kubectl kmoot crew init demo --archetype kubernetes-reader
 # Display name, the name people read (any text): Demo Crew
 # How many specialists beside the coordinator (1-5)? 3
 # Scaffolded crew "demo" (3 specialist(s) beside the coordinator) in ./demo: ...
@@ -412,7 +412,7 @@ kmctl crew init demo --archetype kubernetes-reader
 **Example (scripted):**
 
 ```bash
-kmctl crew init demo --archetype kubernetes-reader \
+kubectl kmoot crew init demo --archetype kubernetes-reader \
   --members 3 \
   --no-input \
   --dir /tmp/crews
@@ -422,7 +422,7 @@ kmctl crew init demo --archetype kubernetes-reader \
 **Example (as a Helm chart):**
 
 ```bash
-kmctl crew init demo --archetype kubernetes-reader --chart --members 2 --no-input
+kubectl kmoot crew init demo --archetype kubernetes-reader --chart --members 2 --no-input
 # Scaffolded crew "demo" (2 specialist(s) beside the coordinator) in ./demo:
 #   demo/Chart.yaml
 #   demo/values.yaml
@@ -442,68 +442,68 @@ kmctl crew init demo --archetype kubernetes-reader --chart --members 2 --no-inpu
 **Example (with a display name):**
 
 ```bash
-kmctl crew init homelab-health-guide --archetype kubernetes-reader --display-name "Homelab Health Guide"
+kubectl kmoot crew init homelab-health-guide --archetype kubernetes-reader --display-name "Homelab Health Guide"
 # Scaffolded crew "Homelab Health Guide" (homelab-health-guide) ...
 ```
 
 ---
 
-## kmctl moot
+## kubectl kmoot moot
 
 Manage the [Moots](../moot/) of a cluster. A Moot is cluster scoped, named for its project, and owns one
 namespace that the operator creates and deletes with it; the namespace is recorded in the Moot's
-`status.namespace`. `kmctl` finds the Moot of a namespace as the Moot whose `status.namespace` is that
+`status.namespace`. `kubectl kmoot` finds the Moot of a namespace as the Moot whose `status.namespace` is that
 namespace, whatever its name.
 
 ```bash
-kmctl moot list
-kmctl moot get NAME
-kmctl moot describe NAME
-kmctl moot create NAME [--namespace-pattern PATTERN] [--dry-run]
-kmctl moot delete NAME [--yes] [--dry-run]
+kubectl kmoot moot list
+kubectl kmoot moot get NAME
+kubectl kmoot moot describe NAME
+kubectl kmoot moot create NAME [--namespace-pattern PATTERN] [--dry-run]
+kubectl kmoot moot delete NAME [--yes] [--dry-run]
 ```
 
-### kmctl moot list
+### kubectl kmoot moot list
 
 List the Moots whose namespace you may view, through the operator's reports API as you. A Moot with no
 namespace yet is not listed. Where that API is not installed, the cluster's own list is read, which takes
 the right to list `moots`. Takes `-o wide`, `-o yaml` and `-o json`.
 
-### kmctl moot get and describe
+### kubectl kmoot moot get and describe
 
 `get` prints one Moot: its name, the namespace it owns, whether it is ready and the address of its door. `describe`
 shows its spec, status, crews and recent events. Both ask the operator as you, so they find only a Moot whose
 namespace you may view.
 
-### kmctl moot create
+### kubectl kmoot moot create
 
 Create a Moot named `NAME`, a DNS label of at most 63 characters. The operator creates its namespace;
-`kmctl` never does. `--namespace-pattern` names the namespace: it holds lowercase letters, digits and
+`kubectl kmoot` never does. `--namespace-pattern` names the namespace: it holds lowercase letters, digits and
 hyphens and exactly one `*`, which stands for the Moot's name (`moot-*` gives `moot-NAME`). Left out, the
 install's default applies, which is `*`: the namespace is named `NAME`. The pattern cannot change afterwards.
 The Moot has the secure defaults (identity required, no memory about people, its own bus account and store).
-`create` refuses to replace a Moot that exists; change one by applying its manifest with `kmctl apply`.
+`create` refuses to replace a Moot that exists; change one by applying its manifest with `kubectl kmoot apply`.
 
-### kmctl moot delete
+### kubectl kmoot moot delete
 
 Delete a Moot. The operator then deletes its crews, everything they and the Moot store (memory,
 conversations), and the namespace it created; a namespace the Moot only uses (the default Moot the operator
-makes for a namespace that had crews) stays. `kmctl` lists the crews, says what goes, names the memory
-export to run first (`kmctl memory export CREW -n NAMESPACE --scope moot`), and asks; `--yes` skips the
+makes for a namespace that had crews) stays. `kubectl kmoot` lists the crews, says what goes, names the memory
+export to run first (`kubectl kmoot memory export CREW -n NAMESPACE --scope moot`), and asks; `--yes` skips the
 question and `--dry-run` has the API server check the delete and change nothing.
 
-## kmctl crew
+## kubectl kmoot crew
 
 ```
-kmctl crew <subcommand> [flags]
+kubectl kmoot crew <subcommand> [flags]
 ```
 
 Inspect Crew resources.
 
-### kmctl crew list
+### kubectl kmoot crew list
 
 ```
-kmctl crew list [-n <namespace>] [-A] [-o <format>]
+kubectl kmoot crew list [-n <namespace>] [-A] [-o <format>]
 ```
 
 List all `Crew` resources. Default table columns: Name, Namespace, Ready, Phase,
@@ -513,22 +513,22 @@ namespace reads as the project. `Capacity` is the status of the crew's
 the crew's agents, `False` while none can, and `<none>` on a Kubemoot that does not
 report the condition. `Context` is what the crew's context costs: the system prompt plus the tool
 definitions each agent sends with every call, in characters (`12.4k chars`), or `-` before any agent
-reports. kmctl reads it from the Crew status and never computes it; the per-agent and per-model split is
-in `kmctl crew get` and `kmctl crew describe` (see [What the context costs](../../concepts/agent-context/#what-the-context-costs)).
+reports. kmoot reads it from the Crew status and never computes it; the per-agent and per-model split is
+in `kubectl kmoot crew get` and `kubectl kmoot crew describe` (see [What the context costs](../../concepts/agent-context/#what-the-context-costs)).
 `-o wide` adds `CAPACITY-REASON`, the condition's reason.
 
 **Example:**
 
 ```bash
-kmctl crew list -A
+kubectl kmoot crew list -A
 # NAME   NAMESPACE  READY  PHASE    CAPACITY  COORDINATOR       AGENTS  CONTEXT     MOOT  AGE
 # demo   demo       true   Running  True      demo-coordinator  3       12.4k chars demo  2d
 ```
 
-### kmctl crew get
+### kubectl kmoot crew get
 
 ```
-kmctl crew get <name> [-n <namespace>] [-o <format>]
+kubectl kmoot crew get <name> [-n <namespace>] [-o <format>]
 ```
 
 Show details of a single Crew. With `-o yaml`, prints the full CR including status.
@@ -538,19 +538,19 @@ scheduler's message when the crew reports one, and the crew's last retention cle
 **Example:**
 
 ```bash
-kmctl crew get demo
-kmctl crew get demo -o yaml
+kubectl kmoot crew get demo
+kubectl kmoot crew get demo -o yaml
 ```
 
-### kmctl crew wait
+### kubectl kmoot crew wait
 
 ```
-kmctl crew wait <name> [-n <namespace>] [--for answer|reconciled] [--timeout <duration>]
+kubectl kmoot crew wait <name> [-n <namespace>] [--for answer|reconciled] [--timeout <duration>]
 ```
 
 Wait until a crew can answer a question. By default (`--for answer`) the crew must be
 reconciled as declared, in phase `Ready`, and have its `CapacityAvailable` condition
-`True`. While no model in the cluster catalog can run the crew's agents, `kmctl`
+`True`. While no model in the cluster catalog can run the crew's agents, `kubectl kmoot`
 prints `waiting for an accelerator` with the scheduler's reason and keeps waiting.
 The crew answers once a model is available again; nothing needs to be applied
 again. On a Kubemoot that does not report `CapacityAvailable`, the crew can answer
@@ -564,39 +564,39 @@ when it is reconciled and `Ready`.
 **Examples:**
 
 ```bash
-kmctl crew wait demo -n crew-demo
-kmctl crew wait demo -n crew-demo --for reconciled --timeout 2m
+kubectl kmoot crew wait demo -n crew-demo
+kubectl kmoot crew wait demo -n crew-demo --for reconciled --timeout 2m
 ```
 
-### kmctl crew delete
+### kubectl kmoot crew delete
 
 ```
-kmctl crew delete <name> [-n <namespace>] [--yes] [--dry-run] [--ignore-not-found] [--force]
+kubectl kmoot crew delete <name> [-n <namespace>] [--yes] [--dry-run] [--ignore-not-found] [--force]
 ```
 
 Delete the Crew and every Kubemoot object in its namespace that carries the label `kubemoot.ai/crew=<name>` (its
-prompt modules, MCP servers, gateways, scheduling policy and agents, which `kmctl crew init` labels). It lists them,
+prompt modules, MCP servers, gateways, scheduling policy and agents, which `kubectl kmoot crew init` labels). It lists them,
 asks, and deletes; the operator's finalizers and owner references then remove what the crew owns. The namespace is
 `-n` when given, otherwise the current namespace if the crew is there, else the namespace named `<name>`.
-`kmctl` manages Kubemoot objects only: a ServiceAccount, Role or ConfigMap the scaffold also labeled stays, and the
-command says how to remove them with `kubectl`. It does not delete a Moot or its namespace; `kmctl moot delete` does.
+`kubectl kmoot` manages Kubemoot objects only: a ServiceAccount, Role or ConfigMap the scaffold also labeled stays, and the
+command says how to remove them with `kubectl`. It does not delete a Moot or its namespace; `kubectl kmoot moot delete` does.
 When the Crew itself is already gone, the command refuses rather than delete what it left behind, and `--force`
 deletes the labeled leftovers anyway. `--ignore-not-found` succeeds when the crew is already gone.
 
 ---
 
-## kmctl agent
+## kubectl kmoot agent
 
 ```
-kmctl agent <subcommand> [flags]
+kubectl kmoot agent <subcommand> [flags]
 ```
 
 Inspect Agent resources.
 
-### kmctl agent list
+### kubectl kmoot agent list
 
 ```
-kmctl agent list [-n <namespace>] [-A] [-o <format>]
+kubectl kmoot agent list [-n <namespace>] [-A] [-o <format>]
 ```
 
 List all `Agent` resources. Default table columns: Name, Namespace, Type, Ready,
@@ -605,16 +605,16 @@ Phase, Endpoint, Age.
 **Example:**
 
 ```bash
-kmctl agent list -n kubemoot
+kubectl kmoot agent list -n kubemoot
 # NAME                  NAMESPACE  TYPE        READY  PHASE    ENDPOINT  AGE
 # demo-coordinator      kubemoot   coordinator true   Running  ...       2d
 # demo-specialist-0     kubemoot   specialist  true   Running  ...       2d
 ```
 
-### kmctl agent get
+### kubectl kmoot agent get
 
 ```
-kmctl agent get <name> [-n <namespace>] [-o <format>]
+kubectl kmoot agent get <name> [-n <namespace>] [-o <format>]
 ```
 
 Show details of a single Agent, including scheduling status and model assignment.
@@ -622,27 +622,27 @@ Show details of a single Agent, including scheduling status and model assignment
 **Example:**
 
 ```bash
-kmctl agent get demo-specialist-0
-kmctl agent get demo-specialist-0 -o yaml
+kubectl kmoot agent get demo-specialist-0
+kubectl kmoot agent get demo-specialist-0 -o yaml
 ```
 
-### kmctl agent add
+### kubectl kmoot agent add
 
 ```
-kmctl agent add <name> --crew <dir> [--role ROLE] [--purpose "..."] [--category WORD] [--no-input]
+kubectl kmoot agent add <name> --crew <dir> [--role ROLE] [--purpose "..."] [--category WORD] [--no-input]
 ```
 
-Write one more agent into a crew's directory, one at a time, the way `kmctl crew init` wrote the crew: files only,
+Write one more agent into a crew's directory, one at a time, the way `kubectl kmoot crew init` wrote the crew: files only,
 nothing in a cluster. It writes an `Agent` and its system prompt, which it builds in ADL from the purpose you give in
 plain words, to `agent-<name>.yaml` (`templates/agent-<name>.yaml` in a chart). Apply the crew again with
-`kmctl apply -f` to deploy it, then `kmctl crew wait`. The coordinator is never added this way: a crew has one.
+`kubectl kmoot apply -f` to deploy it, then `kubectl kmoot crew wait`. The coordinator is never added this way: a crew has one.
 
 | Flag | Description |
 |---|---|
-| `--crew DIR` | The crew's directory, as `kmctl crew init` wrote it (required) |
+| `--crew DIR` | The crew's directory, as `kubectl kmoot crew init` wrote it (required) |
 | `--role ROLE` | How Kubemoot sees the agent: `tooler`, `analyst` or `researcher` (prompted if unset) |
 | `--purpose "..."` | What the agent is for, in plain words (prompted if unset) |
-| `--category WORD` | A word of your own that groups agents. Only people read it, in `kmctl agent list` and `kmctl crew describe` (optional) |
+| `--category WORD` | A word of your own that groups agents. Only people read it, in `kubectl kmoot agent list` and `kubectl kmoot crew describe` (optional) |
 | `--no-input` | Never prompt; `--purpose` and `--role` are then required |
 
 A tooler calls tools from an MCP server: add an `MCPServer` to the crew and list the tools it may call in the
@@ -651,24 +651,24 @@ agent's `enabledTools`.
 **Example:**
 
 ```bash
-kmctl agent add pod-reader --crew ./demo --role tooler \
+kubectl kmoot agent add pod-reader --crew ./demo --role tooler \
   --purpose "Reads the pods of this namespace and says which are unhealthy" --category kubernetes
 ```
 
 ---
 
-## kmctl prompt
+## kubectl kmoot prompt
 
 ```
-kmctl prompt <subcommand> [flags]
+kubectl kmoot prompt <subcommand> [flags]
 ```
 
 Inspect `PromptModule` resources.
 
-### kmctl prompt list
+### kubectl kmoot prompt list
 
 ```
-kmctl prompt list [-n <namespace>] [-A] [-o <format>]
+kubectl kmoot prompt list [-n <namespace>] [-A] [-o <format>]
 ```
 
 List all PromptModules. Default table columns: Name, Namespace, Order, Age.
@@ -676,13 +676,13 @@ List all PromptModules. Default table columns: Name, Namespace, Order, Age.
 **Example:**
 
 ```bash
-kmctl prompt list -n kubemoot
+kubectl kmoot prompt list -n kubemoot
 ```
 
-### kmctl prompt get
+### kubectl kmoot prompt get
 
 ```
-kmctl prompt get <name> [-n <namespace>] [-o <format>]
+kubectl kmoot prompt get <name> [-n <namespace>] [-o <format>]
 ```
 
 Show a PromptModule. Use `-o yaml` to read the full ADL content of the module.
@@ -690,24 +690,24 @@ Show a PromptModule. Use `-o yaml` to read the full ADL content of the module.
 **Example:**
 
 ```bash
-kmctl prompt get demo-coordinator-prompt -o yaml
+kubectl kmoot prompt get demo-coordinator-prompt -o yaml
 ```
 
 ---
 
-## kmctl model
+## kubectl kmoot model
 
 ```
-kmctl model <subcommand> [flags]
+kubectl kmoot model <subcommand> [flags]
 ```
 
 Read the cluster's model catalog and its model servers. Crews ship no models; they select
 from the catalog by label. See [the model catalog](../models/#the-model-catalog).
 
-### kmctl model list
+### kubectl kmoot model list
 
 ```
-kmctl model list [-n <namespace>] [-o <format>]
+kubectl kmoot model list [-n <namespace>] [-o <format>]
 ```
 
 List the cluster's model catalog, one row per model per model server, as each ModelServer
@@ -724,22 +724,22 @@ namespace `-n` names; `-o yaml|json|kyaml` prints the entries as a list.
 | `PRESENT` | `no` for a model the cluster owner asked for that the server does not have yet |
 
 When no model in the catalog can call tools, it warns: a crew that requires one, as every
-crew `kmctl crew init` scaffolds does, applies Ready and runs, degraded and without tools, on the best model the catalog
+crew `kubectl kmoot crew init` scaffolds does, applies Ready and runs, degraded and without tools, on the best model the catalog
 has until a model server offers one.
 
 **Example:**
 
 ```bash
-kmctl model list
+kubectl kmoot model list
 # MODEL      SERVER      SIZE     ABILITIES               CONTEXT   PRESENT
 # qwen3:14b  vllm-gpu    medium   tool-calling            40960     yes
 # qwen3:8b   ollama-gpu  small    reasoning,tool-calling  40960     yes
 ```
 
-### kmctl model add
+### kubectl kmoot model add
 
 ```
-kmctl model add <model> --model-server <name> [--parameters <count>] [--capabilities <list>] [--dry-run]
+kubectl kmoot model add <model> --model-server <name> [--parameters <count>] [--capabilities <list>] [--dry-run]
 ```
 
 Add a model to the cluster's model catalog: the cluster owner's command. It writes a
@@ -751,7 +751,7 @@ its models to say what they are.
 The Model is named after the model server and the model, such as `ollama-gpu-qwen3-14b-<hash>`,
 with a short hash added when the model name holds characters a Kubernetes name cannot. Adding
 the same model again updates it. Without `-n`, the model server must be in exactly one
-namespace. `kmctl model list` shows the entry once the operator has merged it.
+namespace. `kubectl kmoot model list` shows the entry once the operator has merged it.
 
 | Flag | Description |
 |---|---|
@@ -763,24 +763,24 @@ namespace. `kmctl model list` shows the entry once the operator has merged it.
 **Examples:**
 
 ```bash
-kmctl model add qwen3:14b --model-server ollama-gpu
-kmctl model add qwen3-14b --model-server vllm-gpu --parameters 14B --capabilities tool-calling,reasoning
-kmctl model add qwen3:8b --model-server ollama-gpu --dry-run
+kubectl kmoot model add qwen3:14b --model-server ollama-gpu
+kubectl kmoot model add qwen3-14b --model-server vllm-gpu --parameters 14B --capabilities tool-calling,reasoning
+kubectl kmoot model add qwen3:8b --model-server ollama-gpu --dry-run
 ```
 
-### kmctl model server list
+### kubectl kmoot model server list
 
 ```
-kmctl model server list [-n <namespace> | -A] [-o <format>]
+kubectl kmoot model server list [-n <namespace> | -A] [-o <format>]
 ```
 
 List the `ModelServer` resources: `NAME`, `TYPE`, `ENDPOINT`, `READY`, `CALIBRATION` (the
 calibration phase), and `AGE`.
 
-### kmctl model server get
+### kubectl kmoot model server get
 
 ```
-kmctl model server get <name> [-o <format>]
+kubectl kmoot model server get <name> [-o <format>]
 ```
 
 Show one model server and what calibration measured, one row per model.
@@ -788,7 +788,7 @@ Show one model server and what calibration measured, one row per model.
 **Example:**
 
 ```bash
-kmctl model server get ollama-gpu
+kubectl kmoot model server get ollama-gpu
 # Calibration: Calibrated, measured 2 of 2 models, engine <version>, completed <time>
 #
 # MODEL      FITS  LOAD   GENERATE   PROMPT       PARALLEL       MEMORY    REASON
@@ -796,10 +796,10 @@ kmctl model server get ollama-gpu
 # qwen3:8b   yes   3.1s   152 tok/s  11748 tok/s  2 x 241 tok/s  9475 MiB
 ```
 
-### kmctl model footprint
+### kubectl kmoot model footprint
 
 ```
-kmctl model footprint [-n <namespace> | -A] [-o <format>]
+kubectl kmoot model footprint [-n <namespace> | -A] [-o <format>]
 ```
 
 List the `Model` objects and their state on their model servers: `NAME`, `SERVER`, `MODEL`,
@@ -808,32 +808,32 @@ List the `Model` objects and their state on their model servers: `NAME`, `SERVER
 **Example:**
 
 ```bash
-kmctl model footprint -A
+kubectl kmoot model footprint -A
 ```
 
 ---
 
-## kmctl mcp
+## kubectl kmoot mcp
 
 ```
-kmctl mcp report list [-n <namespace>] [-A] [-o <format>]
-kmctl mcp report get <report> [-n <namespace>] [-o <format>]
-kmctl mcp report pin <report> --verdict use|caution|avoid [--notes TEXT] [--author NAME] [--dry-run]
-kmctl mcp report unpin <report> [--dry-run]
+kubectl kmoot mcp report list [-n <namespace>] [-A] [-o <format>]
+kubectl kmoot mcp report get <report> [-n <namespace>] [-o <format>]
+kubectl kmoot mcp report pin <report> --verdict use|caution|avoid [--notes TEXT] [--author NAME] [--dry-run]
+kubectl kmoot mcp report unpin <report> [--dry-run]
 ```
 
 Read and curate what Kubemoot learned about MCP servers. An `MCPServerReport` holds the
 verdict the MCP gateway computed from its trials: `use`, `caution`, or `avoid`. `report`
 also answers to `reports`, and `list` to `ls`.
 
-### kmctl mcp report list and get
+### kubectl kmoot mcp report list and get
 
 `list` shows the reports with the columns Name, Verdict (the computed verdict),
 Pinned (the verdict an administrator pinned, if any), and Age. `get` shows one report.
 `-o` takes `yaml`, `json`, `kyaml`, or `wide` for more table columns; `-A` lists across
 namespaces.
 
-### kmctl mcp report pin
+### kubectl kmoot mcp report pin
 
 Pin an administrator verdict on a report. The controller keeps a pinned verdict
 whatever the trials find. `--notes` records why, and `--author` who pinned it (default:
@@ -842,7 +842,7 @@ the user of your kubeconfig context). The command sets `spec.adminVerdict`,
 on `mcpserverreports` in the report's namespace. With `--dry-run` the API server checks
 the change and your access and stores nothing.
 
-### kmctl mcp report unpin
+### kubectl kmoot mcp report unpin
 
 Remove the pinned verdict, notes and author, so the controller computes the verdict from
 the trials again. It needs the same `patch` access and accepts `--dry-run`.
@@ -850,17 +850,17 @@ the trials again. It needs the same `patch` access and accepts `--dry-run`.
 **Examples:**
 
 ```bash
-kmctl mcp report list -n kubemoot
-kmctl mcp report pin kubernetes-mcp-server --verdict avoid --notes "crashes under load" -n kubemoot
-kmctl mcp report unpin kubernetes-mcp-server -n kubemoot
+kubectl kmoot mcp report list -n kubemoot
+kubectl kmoot mcp report pin kubernetes-mcp-server --verdict avoid --notes "crashes under load" -n kubemoot
+kubectl kmoot mcp report unpin kubernetes-mcp-server -n kubemoot
 ```
 
 ---
 
-## kmctl apply
+## kubectl kmoot apply
 
 ```
-kmctl apply -f <file|dir|-> [flags]
+kubectl kmoot apply -f <file|dir|-> [flags]
 ```
 
 Apply Kubemoot CRD manifests using server-side apply. Accepts a file, a directory,
@@ -878,25 +878,25 @@ and directs you to `kubectl apply` for those.
 **Examples:**
 
 ```bash
-kmctl apply -f demo/
-kmctl apply -f demo/ --dry-run
-kmctl apply -f - < crew.yaml
+kubectl kmoot apply -f demo/
+kubectl kmoot apply -f demo/ --dry-run
+kubectl kmoot apply -f - < crew.yaml
 ```
 
 ---
 
-## kmctl delete
+## kubectl kmoot delete
 
 ```
-kmctl delete <kind> <name> [-n <namespace>] [--yes] [--dry-run]
-kmctl delete -f <file|dir> [--yes] [--dry-run]
+kubectl kmoot delete <kind> <name> [-n <namespace>] [--yes] [--dry-run]
+kubectl kmoot delete -f <file|dir> [--yes] [--dry-run]
 ```
 
 Delete a Kubemoot CRD resource. Accepts only kubemoot.ai kinds. The operator's
-finalizers handle cascading cleanup; `kmctl delete` does not implement its own
+finalizers handle cascading cleanup; `kubectl kmoot delete` does not implement its own
 lifecycle logic.
 
-`kmctl delete` names what it will delete and asks before it does:
+`kubectl kmoot delete` names what it will delete and asks before it does:
 
 ```
 Delete crew/demo in namespace kubemoot? [y/N]
@@ -913,74 +913,74 @@ stdin, cancels. The question goes to stderr.
 **Examples:**
 
 ```bash
-kmctl delete crew demo -n kubemoot            # asks first
-kmctl delete crew demo -n kubemoot --yes      # no question
-kmctl delete crew demo -n kubemoot --dry-run  # checks only
-kmctl delete model qwen3:14b
-kmctl delete -f demo/
+kubectl kmoot delete crew demo -n kubemoot            # asks first
+kubectl kmoot delete crew demo -n kubemoot --yes      # no question
+kubectl kmoot delete crew demo -n kubemoot --dry-run  # checks only
+kubectl kmoot delete model qwen3:14b
+kubectl kmoot delete -f demo/
 ```
 
 ---
 
-## kmctl completion
+## kubectl kmoot completion
 
 ```
-kmctl completion <shell>
+kubectl kmoot completion <shell>
 ```
 
 Generate shell completion scripts. Supported shells: `bash`, `zsh`, `fish`,
 `powershell`.
 
-Completing a conversation ID (`kmctl conversation watch <crew> <Tab>`) lists the crew's
+Completing a conversation ID (`kubectl kmoot conversation watch <crew> <Tab>`) lists the crew's
 recent conversations, so each press opens a short port-forward to the crew's gateway. It is
-a little slower than completing a name kmctl reads from the Kubernetes API, and it needs the
-same permissions as `kmctl conversation`.
+a little slower than completing a name kmoot reads from the Kubernetes API, and it needs the
+same permissions as `kubectl kmoot conversation`.
 
 **Examples:**
 
 ```bash
 # bash - add to ~/.bashrc
-source <(kmctl completion bash)
+source <(kubectl kmoot completion bash)
 
 # zsh - add to ~/.zshrc
-source <(kmctl completion zsh)
+source <(kubectl kmoot completion zsh)
 
 # fish
-kmctl completion fish > ~/.config/fish/completions/kmctl.fish
+kubectl kmoot completion fish > ~/.config/fish/completions/kmoot.fish
 
 # PowerShell - add to $PROFILE
-kmctl completion powershell | Out-String | Invoke-Expression
+kubectl kmoot completion powershell | Out-String | Invoke-Expression
 ```
 
-See the [kmctl User Guide](../../user-guides/kmctl/#shell-completion) for
+See the [kmoot User Guide](../../user-guides/kmctl/#shell-completion) for
 full setup instructions per shell.
 
 ---
 
-## kmctl conversation
+## kubectl kmoot conversation
 
 Alias: `conv`
 
 ```
-kmctl conversation ask <crew> "<message>" [-n <namespace>] [-o full|plain|json|quiet] [-q] [--conversation-id <id>]
-kmctl conversation watch <crew> <conversation-id> [-n <namespace>] [-o full|plain|json|quiet] [-q]
-kmctl conversation list <crew> [-n <namespace>] [-o yaml|json|kyaml] [--all --reason <text>]
-kmctl conversation replay <crew> <conversation-id> [-n <namespace>] [-o full|plain|json|quiet] [-q]
-kmctl conversation placements <crew> <conversation-id> [-n <namespace>] [-o table|yaml|json|kyaml] [--timeout <duration>]
-kmctl conversation workspace <crew> <key> [-n <namespace>] [-f <file>]
-kmctl conversation get <crew> <conversation-id> [-n <namespace>] [-o table|yaml|json|kyaml]
-kmctl conversation stop|pause|resume <crew> <conversation-id> [-n <namespace>] [--reason <text>]
-kmctl conversation delete <crew> <conversation-id> [-n <namespace>] [--force] [-y] [--reason <text>]
-kmctl conversation export <crew> <conversation-id>... [-n <namespace>] [--output-file <file>] [--report [--json]]
+kubectl kmoot conversation ask <crew> "<message>" [-n <namespace>] [-o full|plain|json|quiet] [-q] [--conversation-id <id>]
+kubectl kmoot conversation watch <crew> <conversation-id> [-n <namespace>] [-o full|plain|json|quiet] [-q]
+kubectl kmoot conversation list <crew> [-n <namespace>] [-o yaml|json|kyaml] [--all --reason <text>]
+kubectl kmoot conversation replay <crew> <conversation-id> [-n <namespace>] [-o full|plain|json|quiet] [-q]
+kubectl kmoot conversation placements <crew> <conversation-id> [-n <namespace>] [-o table|yaml|json|kyaml] [--timeout <duration>]
+kubectl kmoot conversation workspace <crew> <key> [-n <namespace>] [-f <file>]
+kubectl kmoot conversation get <crew> <conversation-id> [-n <namespace>] [-o table|yaml|json|kyaml]
+kubectl kmoot conversation stop|pause|resume <crew> <conversation-id> [-n <namespace>] [--reason <text>]
+kubectl kmoot conversation delete <crew> <conversation-id> [-n <namespace>] [--force] [-y] [--reason <text>]
+kubectl kmoot conversation export <crew> <conversation-id>... [-n <namespace>] [--output-file <file>] [--report [--json]]
 ```
 
 Start a conversation turn with a crew and stream the moot's deliberation in real
-time. `kmctl conversation` reaches the discussion gateway that serves the crew by opening a
+time. `kubectl kmoot conversation` reaches the discussion gateway that serves the crew by opening a
 port-forward to a ready pod behind its Service, through the kubelet as
 `kubectl port-forward` does, using your kubeconfig credentials. A namespace with a
-[Moot](../moot/) has one door for every crew in it: kmctl reads the Moot's `status.doorAddress`,
+[Moot](../moot/) has one door for every crew in it: kmoot reads the Moot's `status.doorAddress`,
 forwards to that Service (`moot-door`) and names the crew in each call. Every namespace with a crew
-has a Moot, which the operator creates when none is declared, so there is no other door. `kmctl` finds it as the
+has a Moot, which the operator creates when none is declared, so there is no other door. `kubectl kmoot` finds it as the
 Moot whose `status.namespace` is the namespace. A Moot
 that cannot be read is an error, and one that does not exist yet is "being created". You do not run a
 port-forward yourself, and the connection works under a default-deny network policy
@@ -990,15 +990,15 @@ Permissions, in the namespace of the Service: `get` on `moots.kubemoot.ai` (to f
 `get` on `services`, `list` on `pods`, and `create` on `pods/portforward`. A missing permission is reported with the verb and
 resource that were refused.
 
-### Who kmctl is at the gateway
+### Who kmoot is at the gateway
 
 Your kubeconfig's bearer token goes with every request to the gateway, so a Moot that sets
 `spec.door.access` knows who is asking and keeps each conversation for the
 caller that started it. A Moot that sets nothing (the one the operator makes by default) requires this token and refuses a call without one; a Moot that sets `allowAnonymous: true` also accepts a call with none. A crew may narrow who may ask it (`spec.discussion.restrictTo`) and never widen it. A kubeconfig that signs in with a client certificate (a kind cluster's) has no bearer token, so name a ServiceAccount with `--token-service-account`, or let the Moot allow anonymous callers.
-`kmctl` never prints it. See [Who is asking](../../concepts/who-is-asking/).
+`kubectl kmoot` never prints it. See [Who is asking](../../concepts/who-is-asking/).
 
 A kubeconfig that signs in with a client certificate has no bearer token. These flags
-apply to every `kmctl conversation` command:
+apply to every `kubectl kmoot conversation` command:
 
 | Flag | Default | Description |
 |---|---|---|
@@ -1007,7 +1007,7 @@ apply to every `kmctl conversation` command:
 | `--reason TEXT` | | Why you read or act on another caller's conversation, sent as the `Kubemoot-Access-Reason` header and audited by the gateway; 1 to 200 characters |
 
 ```bash
-kmctl conversation ask homelab-pilot "Describe the proxmox nodes." -n crew-homelab-pilot \
+kubectl kmoot conversation ask homelab-pilot "Describe the proxmox nodes." -n crew-homelab-pilot \
   --token-service-account crew-homelab-pilot/asker --token-audience homelab-pilot
 ```
 
@@ -1020,13 +1020,13 @@ A client-certificate kubeconfig has no Kubernetes token, so ask a Moot's door wi
 ServiceAccount token. The flags above explain the token, `create` on `serviceaccounts/token` and `--token-audience`:
 
 ```bash
-kmctl conversation ask <crew> "..." -n <namespace> --token-service-account <namespace>/<serviceaccount>
+kubectl kmoot conversation ask <crew> "..." -n <namespace> --token-service-account <namespace>/<serviceaccount>
 ```
 
-### kmctl conversation ask
+### kubectl kmoot conversation ask
 
 ```
-kmctl conversation ask <crew> "<message>" [-n <namespace>] [-o full|plain|json|quiet] [-q] [--conversation-id <id>]
+kubectl kmoot conversation ask <crew> "<message>" [-n <namespace>] [-o full|plain|json|quiet] [-q] [--conversation-id <id>]
 ```
 
 Starts a turn and streams the discussion until the crew answers, then exits 0.
@@ -1040,12 +1040,12 @@ Starts a turn and streams the discussion until the crew answers, then exits 0.
 | `--idle-timeout` | `5m` | Stop waiting when the crew shows no activity for this long; `0` waits while the stream is open |
 | `--timeout` | `0` | Overall cap on the wait, for scripts; `0` means no cap |
 
-`ask` sends this machine's IANA time zone and local date and time with each question (`timeZone` and `localDateTime` in the request to the crew's discussion gateway), so the crew's tools resolve "today", "recent", and "upcoming" to your date even when the cluster runs in another time zone. `kmctl` reads the zone from `TZ`, then `/etc/localtime`, then `/etc/timezone`. When none names a known zone it sends the local date and time alone, and a crew without either falls back to its configured default zone.
+`ask` sends this machine's IANA time zone and local date and time with each question (`timeZone` and `localDateTime` in the request to the crew's discussion gateway), so the crew's tools resolve "today", "recent", and "upcoming" to your date even when the cluster runs in another time zone. `kubectl kmoot` reads the zone from `TZ`, then `/etc/localtime`, then `/etc/timezone`. When none names a known zone it sends the local date and time alone, and a crew without either falls back to its configured default zone.
 
 **Example:**
 
 ```bash
-kmctl conversation ask homelab-pilot "Describe the proxmox nodes." -n crew-homelab-pilot -o plain
+kubectl kmoot conversation ask homelab-pilot "Describe the proxmox nodes." -n crew-homelab-pilot -o plain
 ```
 
 ```
@@ -1063,7 +1063,7 @@ ANSWER:
 
 **How this answer was made**
 
-- Total time (as received by kmctl): 14.0s; first signal after 8.0s
+- Total time (as received by kmoot): 14.0s; first signal after 8.0s
 - Crew time (thread start to answer, as the crew published): 31.0s
 - Subcommittee: 3 convened (pilot-metrics (node metrics), pilot-proxmox (proxmox inventory), pilot-storage)
 - Agents: 4 took part (pilot-proxmox, pilot-metrics, pilot-gpu, pilot-storage); 1 stood aside (pilot-gpu)
@@ -1071,15 +1071,15 @@ ANSWER:
 - Tokens: 15,740 in, 2,059 out
 - Models: qwen3:14b, qwen3:8b
 - Tool errors: pilot-storage: zfs_pool_status failed 3 times: connection refused
-- Workspace object from pilot-metrics (8.3 KB): `kmctl conversation workspace homelab-pilot crew-homelab-pilot/homelab-pilot/t-42/pilot-metrics/agree-1b2c -n crew-homelab-pilot`
+- Workspace object from pilot-metrics (8.3 KB): `kubectl kmoot conversation workspace homelab-pilot crew-homelab-pilot/homelab-pilot/t-42/pilot-metrics/agree-1b2c -n crew-homelab-pilot`
 
-Next: kmctl conversation ask homelab-pilot "<next question>" -n crew-homelab-pilot --conversation-id 6733c361-aa0c-4bde-85c6-e143af23b251
+Next: kubectl kmoot conversation ask homelab-pilot "<next question>" -n crew-homelab-pilot --conversation-id 6733c361-aa0c-4bde-85c6-e143af23b251
 ```
 
 Continue the conversation with a short ID prefix:
 
 ```bash
-kmctl conversation ask homelab-pilot "and their memory?" -n crew-homelab-pilot --conversation-id 6733c
+kubectl kmoot conversation ask homelab-pilot "and their memory?" -n crew-homelab-pilot --conversation-id 6733c
 ```
 
 ### Output modes
@@ -1096,7 +1096,7 @@ kmctl conversation ask homelab-pilot "and their memory?" -n crew-homelab-pilot -
 
 Every mode except `quiet` ends with a summary right after the answer's own notes,
 then the follow-up command. The summary has the total time and the time to the
-first signal (as kmctl received them), the crew's own time from the thread's start
+first signal (as kmoot received them), the crew's own time from the thread's start
 to the answer, the subcommittee the coordinator convened with each agent's reason
 when given, the agents that took part and stood aside, signals by kind, tokens in
 and out, accelerators, models, agents that waited for accelerator capacity, tool errors,
@@ -1109,27 +1109,27 @@ published by the crew, so the summary does not show them. The stream's events an
 fields are described in
 [Conversations, Turns, and Threads](../../concepts/conversations-turns-and-threads/#timestamps-and-signal-detail).
 
-### How long kmctl waits
+### How long kmoot waits
 
-kmctl waits as long as the crew is working. While anyone on the crew is busy, the
+kmoot waits as long as the crew is working. While anyone on the crew is busy, the
 gateway sends an `activity` event every 15 seconds: `plain` prints it as a `busy:`
 line, `json` as a line of type `activity`, and `full` names who is busy in the
 header. The only default clock is `--idle-timeout` (default `5m`), which runs only
 while the crew shows no activity and starts again with every event from the crew.
 `--timeout` (default `0`, no cap) is an overall limit for scripts. When either one
-stops the wait, kmctl prints the conversation and thread IDs and the command that
+stops the wait, kmoot prints the conversation and thread IDs and the command that
 reattaches, because the crew may still answer:
 
 ```
 Error: the crew showed no activity for 5m0s; the discussion may still finish.
 Conversation 6733c361-aa0c-4bde-85c6-e143af23b251, thread 8f0c2a1e
-Reattach: kmctl conversation watch homelab-pilot 6733c361-aa0c-4bde-85c6-e143af23b251 -n crew-homelab-pilot
+Reattach: kubectl kmoot conversation watch homelab-pilot 6733c361-aa0c-4bde-85c6-e143af23b251 -n crew-homelab-pilot
 ```
 
-### kmctl conversation watch
+### kubectl kmoot conversation watch
 
 ```
-kmctl conversation watch <crew> <conversation-id> [-n <namespace>] [-o full|plain|json|quiet] [-q]
+kubectl kmoot conversation watch <crew> <conversation-id> [-n <namespace>] [-o full|plain|json|quiet] [-q]
 ```
 
 Follow the discussion of a conversation's current turn until the crew answers, for
@@ -1138,18 +1138,18 @@ conversation ID may be a unique prefix. The output modes and the wait flags
 (`--idle-timeout`, `--timeout`) are the same as for `ask`.
 
 ```bash
-kmctl conversation watch homelab-pilot 6733c -n crew-homelab-pilot
+kubectl kmoot conversation watch homelab-pilot 6733c -n crew-homelab-pilot
 ```
 
-### kmctl conversation list
+### kubectl kmoot conversation list
 
 ```
-kmctl conversation list <crew> [-n <namespace>] [-o yaml|json|kyaml] [--all --reason <text>]
+kubectl kmoot conversation list <crew> [-n <namespace>] [-o yaml|json|kyaml] [--all --reason <text>]
 ```
 
 List the crew's recent conversations, newest first, with each one's first question.
 The gateway reads them from the discussion stream, which keeps about a day. Any unique
-prefix of a listed ID works wherever `kmctl` takes a conversation ID. Alias: `ls`.
+prefix of a listed ID works wherever `kubectl kmoot` takes a conversation ID. Alias: `ls`.
 
 On a crew that verifies who is asking you see the conversations you started. `--all`
 lists every caller's conversations and adds each owner's id to the table. It needs the
@@ -1158,35 +1158,35 @@ ClusterRole) and a `--reason`, which the gateway audits; `--all` without `--reas
 refused before anything is sent.
 
 ```bash
-kmctl conversation list homelab-pilot -n crew-homelab-pilot
+kubectl kmoot conversation list homelab-pilot -n crew-homelab-pilot
 # CONVERSATION ID                        LAST TURN              TURNS   FIRST QUESTION
 # 6733c361-aa0c-4bde-85c6-e143af23b251   2026-10-15T09:12:40Z   2       Describe the proxmox nodes.
 ```
 
-### kmctl conversation replay
+### kubectl kmoot conversation replay
 
 ```
-kmctl conversation replay <crew> <conversation-id> [-n <namespace>] [-o full|plain|json|quiet] [-q]
+kubectl kmoot conversation replay <crew> <conversation-id> [-n <namespace>] [-o full|plain|json|quiet] [-q]
                           [--idle-timeout <duration>] [--timeout <duration>]
 ```
 
 Ask a past conversation's first question again, in a new conversation. `replay` reads
 the question from the crew's gateway and streams the new discussion as
-`kmctl conversation ask` does, with the same output modes, wait flags and reattach
+`kubectl kmoot conversation ask` does, with the same output modes, wait flags and reattach
 behavior. The original conversation is left as it is, and the new one is not marked as
 a replay. Use it to see whether a crew answers the same question the same way after a
 change. The conversation ID may be a unique prefix. The gateway keeps about a day of
 conversations, so an older one cannot be replayed.
 
 ```bash
-kmctl conversation replay homelab-pilot 6733c361 -n crew-homelab-pilot
-kmctl conv replay homelab-pilot 6733c -o plain
+kubectl kmoot conversation replay homelab-pilot 6733c361 -n crew-homelab-pilot
+kubectl kmoot conv replay homelab-pilot 6733c -o plain
 ```
 
-### kmctl conversation placements
+### kubectl kmoot conversation placements
 
 ```
-kmctl conversation placements <crew> <conversation-id> [-n <namespace>] [-o table|yaml|json|kyaml] [--timeout <duration>]
+kubectl kmoot conversation placements <crew> <conversation-id> [-n <namespace>] [-o table|yaml|json|kyaml] [--timeout <duration>]
 ```
 
 Show where the scheduler placed each model call of the conversation's latest turn and
@@ -1206,7 +1206,7 @@ their predicted times. The last line counts the calls per policy and gives the m
 absolute error over the calls that have a prediction.
 
 ```bash
-kmctl conversation placements homelab-pilot 6733c -n crew-homelab-pilot
+kubectl kmoot conversation placements homelab-pilot 6733c -n crew-homelab-pilot
 # #   AGENT                   PHASE        PLACEMENT                     POLICY      PREDICTED   ACTUAL   ERROR
 # 1   coordinator             advisory     qwen3:14b@ollama-gpu          learned     2.9s        3.4s     +500ms (15%)
 # 2   kubernetes-specialist   evaluation   qwen3:14b@ollama-gpu (cold)   algorithm   11.4s       13.8s    +2.4s (17%)
@@ -1218,36 +1218,36 @@ prints one line saying so, and `calls` is an empty list in the structured format
 
 ### Short conversation IDs and completion
 
-Wherever kmctl takes a conversation ID, a unique prefix works, as with git hashes.
+Wherever kmoot takes a conversation ID, a unique prefix works, as with git hashes.
 An ambiguous prefix fails and lists the matching conversations with their first
 questions; a prefix that matches no recent conversation says so. A full ID is used
 as given. Shell completion of `--conversation-id` and of `watch`'s conversation
 argument offers the crew's recent conversations, each with its first question as
 the description. A discussion gateway that cannot list conversations needs the full
-ID, and kmctl says so.
+ID, and kmoot says so.
 
-### kmctl conversation workspace
+### kubectl kmoot conversation workspace
 
 ```
-kmctl conversation workspace <crew> <key> [-n <namespace>] [-f <file>]
+kubectl kmoot conversation workspace <crew> <key> [-n <namespace>] [-f <file>]
 ```
 
 Write an object from the discussion's [workspace](../../concepts/workspace/) (a stored
 tool result, or a contribution too large for the stream) to stdout, or to a file with
 `-f`. The conversation output prints this command for each stored object. The
 coordinator deletes a thread's workspace objects soon after the thread closes; after that
-kmctl reports the object as not found. `kmctl conversation artifact` is the old name of
+kmoot reports the object as not found. `kubectl kmoot conversation artifact` is the old name of
 the command: it still works for one release, prints a warning on stderr, and is then
-removed. kmctl asks the gateway's `/workspace` route and falls back to the old `/artifact`
+removed. kmoot asks the gateway's `/workspace` route and falls back to the old `/artifact`
 route on a gateway that does not have it. In `-o json`, objects are under `workspace` and
 `workspaces`; the old `artifact` and `artifacts` keys carry the same content for one release.
 
-### kmctl conversation stop, pause, and resume
+### kubectl kmoot conversation stop, pause, and resume
 
 ```
-kmctl conversation stop <crew> <conversation-id> [-n <namespace>] [--reason <text>]
-kmctl conversation pause <crew> <conversation-id> [-n <namespace>] [--reason <text>]
-kmctl conversation resume <crew> <conversation-id> [-n <namespace>] [--reason <text>]
+kubectl kmoot conversation stop <crew> <conversation-id> [-n <namespace>] [--reason <text>]
+kubectl kmoot conversation pause <crew> <conversation-id> [-n <namespace>] [--reason <text>]
+kubectl kmoot conversation resume <crew> <conversation-id> [-n <namespace>] [--reason <text>]
 ```
 
 Control the discussion that is running in a conversation. `stop` abandons the turn, or
@@ -1264,7 +1264,7 @@ continues a paused one. The request goes to the crew's discussion gateway ([the 
 | the crew has just taken the question (HTTP 409) | an error: no turn to stop yet, stop again in a moment | 1 |
 
 ```bash
-kmctl conversation stop homelab-pilot 6733c361 -n crew-homelab-pilot
+kubectl kmoot conversation stop homelab-pilot 6733c361 -n crew-homelab-pilot
 # stopped conversation 6733c361-aa0c-4bde-85c6-e143af23b251 of crew homelab-pilot (t-42)
 # Stopped. The crew abandoned the turn and its text says it was stopped; what the crew had gathered stays in the trace.
 ```
@@ -1276,10 +1276,10 @@ The conversation's owner may do this. So may an operator who holds `update` on
 `crews/conversations` (the ClusterRole `kubemoot-conversation-controller`) and gives a
 `--reason`; the gateway audits it. See [Who is asking](../../concepts/who-is-asking/).
 
-### kmctl conversation get
+### kubectl kmoot conversation get
 
 ```
-kmctl conversation get <crew> <conversation-id> [-n <namespace>] [-o table|yaml|json|kyaml]
+kubectl kmoot conversation get <crew> <conversation-id> [-n <namespace>] [-o table|yaml|json|kyaml]
 ```
 
 Shows where a conversation stands, read from the gateway's `/state` route: the conversation
@@ -1298,16 +1298,16 @@ empty `answer` and a `message`. The command exits 1, because the crew gave no an
 question waits in the crew's queue, `ask` and `watch` print its place (`queued, 2 questions
 ahead`) on stderr, and the live view shows it in its header.
 
-### kmctl conversation delete
+### kubectl kmoot conversation delete
 
 ```
-kmctl conversation delete <crew> <conversation-id> [-n <namespace>] [--force] [-y] [--reason <text>]
+kubectl kmoot conversation delete <crew> <conversation-id> [-n <namespace>] [--force] [-y] [--reason <text>]
 ```
 
 Erase a conversation from every store that holds it, and print what was removed per store:
 
 ```bash
-kmctl conversation delete homelab-pilot 6733c361 -n crew-homelab-pilot
+kubectl kmoot conversation delete homelab-pilot 6733c361 -n crew-homelab-pilot
 # Erase conversation 6733c361-aa0c-4bde-85c6-e143af23b251 of crew homelab-pilot from every store? This cannot be undone. [y/N]: y
 # erased conversation 6733c361-aa0c-4bde-85c6-e143af23b251 (1 thread(s))
 #   history                1
@@ -1322,21 +1322,21 @@ kmctl conversation delete homelab-pilot 6733c361 -n crew-homelab-pilot
 
 | Flag | Default | Description |
 |---|---|---|
-| `--force` | | Delete a conversation whose discussion is still running: stop it, then erase. Without it a running conversation is refused, and the error names `kmctl conversation stop` |
+| `--force` | | Delete a conversation whose discussion is still running: stop it, then erase. Without it a running conversation is refused, and the error names `kubectl kmoot conversation stop` |
 | `-y`, `--yes` | | Do not ask for confirmation |
 
-kmctl asks before it deletes unless you pass `--yes`, and the question goes to stderr.
-The gateway has no dry run, so `delete` has none; `kmctl conversation export --report`
-shows what a conversation holds. If a store could not be cleared, kmctl prints what was
+kmoot asks before it deletes unless you pass `--yes`, and the question goes to stderr.
+The gateway has no dry run, so `delete` has none; `kubectl kmoot conversation export --report`
+shows what a conversation holds. If a store could not be cleared, kmoot prints what was
 removed and which stores failed, and exits non-zero; repeat the delete to remove what is
 left. Who may delete is the same as for the controls above, with `delete` on
 `crews/conversations` for an operator. What each store holds is listed in
 [Answering an erasure request](../../operating/data-ownership/#answering-an-erasure-request).
 
-### kmctl conversation export
+### kubectl kmoot conversation export
 
 ```
-kmctl conversation export <crew> <conversation-id>... [-n <namespace>] [--output-file <file>] [--report [--json]] [--time-zone <zone>]
+kubectl kmoot conversation export <crew> <conversation-id>... [-n <namespace>] [--output-file <file>] [--report [--json]] [--time-zone <zone>]
 ```
 
 Download everything Kubemoot still holds about one or more conversations as a zip: the
@@ -1347,9 +1347,9 @@ request and keeps no copy; see
 [Taking a conversation away](../../operating/data-ownership/#taking-a-conversation-away).
 
 ```bash
-kmctl conversation export homelab-pilot 6733c361 -n crew-homelab-pilot
-kmctl conversation export homelab-pilot 6733c361 9f1e22a0 --output-file review.zip
-kmctl conversation export homelab-pilot 6733c361 9f1e22a0 --report
+kubectl kmoot conversation export homelab-pilot 6733c361 -n crew-homelab-pilot
+kubectl kmoot conversation export homelab-pilot 6733c361 9f1e22a0 --output-file review.zip
+kubectl kmoot conversation export homelab-pilot 6733c361 9f1e22a0 --report
 ```
 
 | Flag | Default | Description |
@@ -1364,57 +1364,57 @@ kmctl conversation export homelab-pilot 6733c361 9f1e22a0 --report
 One ID gives that conversation's zip. Several IDs (at most 50) give a zip of zips with a
 manifest that says which conversations are included and which are refused (you may not
 read them), expired (Kubemoot no longer holds them) or failed (a store could not be read);
-kmctl prints each of those after the download, then `wrote N conversation(s) of
+kmoot prints each of those after the download, then `wrote N conversation(s) of
 <namespace>/<crew> to <file>`.
 
 Unlike the other conversation commands, `export` talks to the operator, not to the crew.
 When the operator serves its [aggregated report API](../../operating/dashboard/#the-aggregated-report-api)
-(`reportsAPI.enabled`), kmctl calls it through the API server with your own kubeconfig,
+(`reportsAPI.enabled`), kmoot calls it through the API server with your own kubeconfig,
 whatever it signs in with (a client certificate, OIDC or a token), and the API server
-vouches for you; no port-forward and no token minting. kmctl finds it by asking the API
+vouches for you; no port-forward and no token minting. kmoot finds it by asking the API
 server for `reports.kubemoot.ai/v1alpha1`. When it is not installed, when you name the
 Service with `--operator-namespace` or `--operator-service`, or when you pass
-`--token-service-account`, kmctl port-forwards to the operator's report Service with
+`--token-service-account`, kmoot port-forwards to the operator's report Service with
 your kubeconfig token, as the dashboard does. You need
 `get` on the Crew, and the operator checks it; reaching the Service takes `get` on
 `services`, `list` on `pods` and `create` on `pods/portforward` in the operator's
 namespace. Another caller's conversation takes `get` on `crews/conversations` (the
 ClusterRole `kubemoot-conversation-reader`) and a `--reason`.
 
-### Still planned in kmctl conversation
+### Still planned in kubectl kmoot conversation
 
-`kmctl conversation get`, to read a past turn's answer, is planned but not yet
+`kubectl kmoot conversation get`, to read a past turn's answer, is planned but not yet
 shipped. To browse conversation history, use the
 [Kubemoot dashboard](../../operating/dashboard/).
 
 ---
 
-## kmctl fitness
+## kubectl kmoot fitness
 
 Alias: `fit`
 
 ```
-kmctl fitness list [-n <namespace>] [-A]
-kmctl fitness get <suite> [-n <namespace>]
-kmctl fitness scenarios <suite> [-n <namespace>]
-kmctl fitness run <suite> [-n <namespace>] [--scenario <name>] [--timeout <duration>]
-kmctl fitness run --tier <smoke|standard|full> --crew <crew> [--name <suite>] [--iterations <n>] [--dry-run]
-kmctl fitness download <suite> [-n <namespace>] [--output-file FILE]
-kmctl fitness pause <suite> [-n <namespace>] [--dry-run]
-kmctl fitness resume <suite> [-n <namespace>] [--dry-run]
-kmctl fitness stop <suite> [-n <namespace>] [--dry-run] [-y]
+kubectl kmoot fitness list [-n <namespace>] [-A]
+kubectl kmoot fitness get <suite> [-n <namespace>]
+kubectl kmoot fitness scenarios <suite> [-n <namespace>]
+kubectl kmoot fitness run <suite> [-n <namespace>] [--scenario <name>] [--timeout <duration>]
+kubectl kmoot fitness run --tier <smoke|standard|full> --crew <crew> [--name <suite>] [--iterations <n>] [--dry-run]
+kubectl kmoot fitness download <suite> [-n <namespace>] [--output-file FILE]
+kubectl kmoot fitness pause <suite> [-n <namespace>] [--dry-run]
+kubectl kmoot fitness resume <suite> [-n <namespace>] [--dry-run]
+kubectl kmoot fitness stop <suite> [-n <namespace>] [--dry-run] [-y]
 ```
 
-Inspect and run `CrewFitnessSuite` resources. `kmctl fitness run` polls to
+Inspect and run `CrewFitnessSuite` resources. `kubectl kmoot fitness run` polls to
 `phase=Completed`, which the operator sets when every iteration has run. Phase
 reflects execution, not test outcome: a suite whose iterations failed their
 assertions still reaches `Completed`. The deferred judge pass runs after that;
-`status.judge` reports its progress and scores, and `kmctl fitness get` shows them.
+`status.judge` reports its progress and scores, and `kubectl kmoot fitness get` shows them.
 
-### kmctl fitness list
+### kubectl kmoot fitness list
 
 ```
-kmctl fitness list [-n <namespace>] [-A]
+kubectl kmoot fitness list [-n <namespace>] [-A]
 ```
 
 List all fitness suites. Default table columns: Name, Namespace, Phase, Done,
@@ -1424,16 +1424,16 @@ Total, Passed, Failed, Judge (the judge phase), Quality (the mean judge score,
 **Example:**
 
 ```bash
-kmctl fitness list -A
+kubectl kmoot fitness list -A
 # NAMESPACE   NAME           PHASE      DONE  TOTAL  PASSED  FAILED  JUDGE     QUALITY  AGE
 # kubemoot    demo-starter   Completed  10    10     9       1       Complete  82       3h
 # kubemoot    nightly        Running    4     20     4       <none>  Pending   <none>   12m
 ```
 
-### kmctl fitness get
+### kubectl kmoot fitness get
 
 ```
-kmctl fitness get <suite> [-n <namespace>] [-o <format>]
+kubectl kmoot fitness get <suite> [-n <namespace>] [-o <format>]
 ```
 
 Show a suite's results, read from its status through the Kubernetes API: the
@@ -1445,7 +1445,7 @@ outcomes, mean duration, judge score, and the judge's reason (one line, up to
 **Example:**
 
 ```bash
-kmctl fitness get demo-starter
+kubectl kmoot fitness get demo-starter
 # NAME           PHASE      DONE  TOTAL  PASSED  FAILED  JUDGE     QUALITY  AGE
 # demo-starter   Completed  10    10     9       1       Complete  82       3h
 #
@@ -1455,13 +1455,13 @@ kmctl fitness get demo-starter
 # smoke-hello   5           5       0       0        42s            90     Names both nodes and their roles.
 # gotcha-dns    5           4       1       0        1m3s           74     Correct resolver; omits the search domain.
 
-kmctl fitness get demo-starter -o yaml
+kubectl kmoot fitness get demo-starter -o yaml
 ```
 
-### kmctl fitness scenarios
+### kubectl kmoot fitness scenarios
 
 ```
-kmctl fitness scenarios <suite> [-n <namespace>]
+kubectl kmoot fitness scenarios <suite> [-n <namespace>]
 ```
 
 List the scenarios (testRefs) defined in a suite, showing each scenario name and
@@ -1470,28 +1470,28 @@ its current result if the suite has run.
 **Example:**
 
 ```bash
-kmctl fitness scenarios demo-starter
+kubectl kmoot fitness scenarios demo-starter
 # SCENARIO          RESULT
 # smoke-hello       passed
 # concept-routing   passed
 # gotcha-dns        failed
 ```
 
-### kmctl fitness run
+### kubectl kmoot fitness run
 
 ```
-kmctl fitness run <suite> [-n <namespace>] [--scenario <name>] [--timeout <duration>]
-kmctl fitness run --tier <smoke|standard|full> --crew <crew> [--name <suite>] [--iterations <n>] [--dry-run]
+kubectl kmoot fitness run <suite> [-n <namespace>] [--scenario <name>] [--timeout <duration>]
+kubectl kmoot fitness run --tier <smoke|standard|full> --crew <crew> [--name <suite>] [--iterations <n>] [--dry-run]
 ```
 
 Run a suite and wait for completion. Polls progress and prints it as the run
 proceeds. It returns once the iterations have finished (or the suite is
-cancelled) and exits 0 whatever their outcome, which `kmctl fitness get` shows; it
+cancelled) and exits 0 whatever their outcome, which `kubectl kmoot fitness get` shows; it
 exits non-zero on a timeout or an API error. When the judge has
-not finished scoring the run by then, it says so, and `kmctl fitness get` shows the
+not finished scoring the run by then, it says so, and `kubectl kmoot fitness get` shows the
 judge's progress and scores.
 
-Until the judge pass finishes, `kmctl fitness download` serves a provisional
+Until the judge pass finishes, `kubectl kmoot fitness download` serves a provisional
 workbook whose quality scores are 0; once judging completes, the operator rewrites
 the workbook with the final scores. An iteration Job that fails is retried twice
 before the iteration is recorded as failed.
@@ -1510,12 +1510,12 @@ To run a single scenario in isolation, pass `--scenario`. This creates a single
 | `--iterations` | With `--tier`: how many times each scenario runs (default: 1) |
 | `--dry-run` | With `--tier`: have the API server check the suite and your access, and create nothing |
 
-`--tier` creates a `CrewFitnessSuite` with `spec.tier` and no scripts, so it cannot be combined with a suite name, `-f` or `--scenario`. The operator reads the ConfigMap `<crew>-fitness` in the namespace when the suite starts, chooses the scenarios of the tier, and records them in `status.tier`. `kmctl fitness get <suite> -o yaml` shows them and, once the run ends, `status.pathCoverage`: the call paths the run exercised and the ones it missed. The command needs `create` on `crewfitnesssuites`.
+`--tier` creates a `CrewFitnessSuite` with `spec.tier` and no scripts, so it cannot be combined with a suite name, `-f` or `--scenario`. The operator reads the ConfigMap `<crew>-fitness` in the namespace when the suite starts, chooses the scenarios of the tier, and records them in `status.tier`. `kubectl kmoot fitness get <suite> -o yaml` shows them and, once the run ends, `status.pathCoverage`: the call paths the run exercised and the ones it missed. The command needs `create` on `crewfitnesssuites`.
 
 **Example (full suite):**
 
 ```bash
-kmctl fitness run demo-starter -n kubemoot
+kubectl kmoot fitness run demo-starter -n kubemoot
 # Running demo-starter (10 scenarios)...
 # [1/10] smoke-hello        passed (42s)
 # [2/10] concept-routing    passed (1m 3s)
@@ -1526,7 +1526,7 @@ kmctl fitness run demo-starter -n kubemoot
 **Example (smoke tier of a crew):**
 
 ```bash
-kmctl fitness run --tier smoke --crew homelab-pilot -n crew-homelab-pilot
+kubectl kmoot fitness run --tier smoke --crew homelab-pilot -n crew-homelab-pilot
 # created crewfitnesssuite/homelab-pilot-smoke-x7k2p (tier smoke, crew homelab-pilot, 1 iteration(s) of each scenario)
 # Running    3/8 done  (gates passed 3, failed 0)
 # Completed  8/8 done  (gates passed 8, failed 0)
@@ -1535,15 +1535,15 @@ kmctl fitness run --tier smoke --crew homelab-pilot -n crew-homelab-pilot
 **Example (single scenario smoke test):**
 
 ```bash
-kmctl fitness run demo-starter --scenario smoke-hello -n kubemoot
+kubectl kmoot fitness run demo-starter --scenario smoke-hello -n kubemoot
 # Running smoke-hello...
 # Result: passed (38s)
 ```
 
-### kmctl fitness download
+### kubectl kmoot fitness download
 
 ```
-kmctl fitness download <suite> [-n <namespace>] [--output-file FILE] [--dashboard-namespace NS] [--dashboard-service SVC]
+kubectl kmoot fitness download <suite> [-n <namespace>] [--output-file FILE] [--dashboard-namespace NS] [--dashboard-service SVC]
 ```
 
 Download the XLSX artifact for a completed suite. The command fetches the artifact
@@ -1563,19 +1563,19 @@ The suite must have reached `phase=Completed` before the artifact is available. 
 **Example:**
 
 ```bash
-kmctl fitness download demo-starter -n kubemoot
+kubectl kmoot fitness download demo-starter -n kubemoot
 # Downloads to demo-starter.xlsx
 
-kmctl fitness download demo-starter --output-file results.xlsx -n kubemoot
+kubectl kmoot fitness download demo-starter --output-file results.xlsx -n kubemoot
 # Downloads to results.xlsx
 ```
 
-### kmctl fitness pause, resume and stop
+### kubectl kmoot fitness pause, resume and stop
 
 ```
-kmctl fitness pause <suite> [-n <namespace>] [--dry-run]
-kmctl fitness resume <suite> [-n <namespace>] [--dry-run]
-kmctl fitness stop <suite> [-n <namespace>] [--dry-run] [-y]
+kubectl kmoot fitness pause <suite> [-n <namespace>] [--dry-run]
+kubectl kmoot fitness resume <suite> [-n <namespace>] [--dry-run]
+kubectl kmoot fitness stop <suite> [-n <namespace>] [--dry-run] [-y]
 ```
 
 Control a suite while it runs. Each command changes the suite with your own
@@ -1587,39 +1587,39 @@ credentials, so it needs `patch` on `crewfitnesssuites` in the suite's namespace
 - `resume` clears `spec.suspend`, and the operator starts the next iteration.
 - `stop` sets `spec.cancel`. The operator deletes the iteration in flight, the phase
   becomes `Cancelled`, and a partial XLSX report is written. A stopped suite cannot be
-  resumed: run it again, or delete it with `kmctl delete crewfitnesssuite`. `stop`
+  resumed: run it again, or delete it with `kubectl kmoot delete crewfitnesssuite`. `stop`
   asks first unless you pass `-y` (`--yes`).
 
 See [Pause, resume and stop](../crewfitnesssuite/#pause-resume-and-stop) for the phases.
 
 ```bash
-kmctl fitness pause demo-starter -n crew-demo
-kmctl fitness resume demo-starter -n crew-demo
-kmctl fitness stop demo-starter -n crew-demo --yes
+kubectl kmoot fitness pause demo-starter -n crew-demo
+kubectl kmoot fitness resume demo-starter -n crew-demo
+kubectl kmoot fitness stop demo-starter -n crew-demo --yes
 ```
 
 ### Re-judging a run
 
-`kmctl` has no re-judge command. A `CrewFitnessSuite` with a `spec.rejudge` block scores an
+`kubectl kmoot` has no re-judge command. A `CrewFitnessSuite` with a `spec.rejudge` block scores an
 earlier run's saved answers against the suite's current scenarios without asking the crew;
-apply it with `kmctl fitness run -f FILE` or `kubectl apply`, then use `kmctl fitness get` and
-`kmctl fitness download` as for any suite. See
+apply it with `kubectl kmoot fitness run -f FILE` or `kubectl apply`, then use `kubectl kmoot fitness get` and
+`kubectl kmoot fitness download` as for any suite. See
 [Re-judge an earlier run](../crewfitnesssuite/#re-judge-an-earlier-run).
 
-### Still planned in kmctl fitness
+### Still planned in kubectl kmoot fitness
 
-`kmctl fitness download` still fetches the XLSX through the dashboard. Fetching it
+`kubectl kmoot fitness download` still fetches the XLSX through the dashboard. Fetching it
 through an operator-owned API instead is planned.
 
-## kmctl memory
+## kubectl kmoot memory
 
 ```
-kmctl memory export <crew> [flags]
-kmctl memory import <crew> [flags]
-kmctl memory add <crew> <topic> <key> [value] [flags]
-kmctl memory edit <crew> <topic> <key> [value] [flags]
-kmctl memory delete <crew> <topic> <key> [flags]
-kmctl memory clear <crew> [flags]
+kubectl kmoot memory export <crew> [flags]
+kubectl kmoot memory import <crew> [flags]
+kubectl kmoot memory add <crew> <topic> <key> [value] [flags]
+kubectl kmoot memory edit <crew> <topic> <key> [value] [flags]
+kubectl kmoot memory delete <crew> <topic> <key> [flags]
+kubectl kmoot memory clear <crew> [flags]
 ```
 
 Commands for a crew's and a Moot's long-term memory (the facts they learned, see
@@ -1642,10 +1642,10 @@ Memory has three scopes, and the commands name one with `--scope`:
 | `moot` | The Moot's memory, shared by every crew of the namespace | the same, with `update` on the Moot (`moots.kubemoot.ai`) for the others |
 | `person` | Your own facts, for the whole Moot | `export` only, and only your own, through the Moot's door; `import` is refused until the door offers it |
 
-### kmctl memory export
+### kubectl kmoot memory export
 
 ```
-kmctl memory export <crew> [-n <namespace>] [--scope crew|moot|person] [--dir <dir>] [--report [--json]] [--origin ID]
+kubectl kmoot memory export <crew> [-n <namespace>] [--scope crew|moot|person] [--dir <dir>] [--report [--json]] [--origin ID]
 ```
 
 Write the memory of one scope in the interchange format of the Open Memory Protocol Initiative
@@ -1658,7 +1658,7 @@ written whole or not at all. Compliance tests with fixtures from the spec pin th
 `--scope crew` (the default) and `--scope moot` download the export the operator builds from the Moot
 store, through its [memory API](../memory-api/#export); you need `get` on the Crew. `--scope person`
 exports your own facts, kept about you for the whole Moot: only the Moot's door has verified who you
-are, so kmctl reads `GET /api/v1/memory/person/export` there as the person you signed in as (see [Who
+are, so kmoot reads `GET /api/v1/memory/person/export` there as the person you signed in as (see [Who
 is asking](../../concepts/who-is-asking/)) and builds the export with the operator's mapping. It never
 includes another person's facts.
 
@@ -1682,26 +1682,26 @@ Markdown projection and no NATS flag: memory is in the Moot store, not in NATS.
 **Example:**
 
 ```bash
-kmctl memory export homelab-pilot -n crew-homelab-pilot --dir ./pilot-memory
+kubectl kmoot memory export homelab-pilot -n crew-homelab-pilot --dir ./pilot-memory
 # left out "crew-homelab-pilot.homelab-pilot.ops.login": its value holds a credential (key, token, secret or password assignment); not exported as memory
 # wrote 11 memory object(s) of crew-homelab-pilot/homelab-pilot to ./pilot-memory
 
-kmctl memory export homelab-pilot -n crew-homelab-pilot --scope moot --report
-kmctl memory export homelab-pilot -n crew-homelab-pilot --scope person --dir ./my-memory
+kubectl kmoot memory export homelab-pilot -n crew-homelab-pilot --scope moot --report
+kubectl kmoot memory export homelab-pilot -n crew-homelab-pilot --scope person --dir ./my-memory
 ```
 
-### kmctl memory import
+### kubectl kmoot memory import
 
 ```
-kmctl memory import <crew> -f <file> [-n <namespace>] [--scope crew|moot|person] [--dry-run]
+kubectl kmoot memory import <crew> -f <file> [-n <namespace>] [--scope crew|moot|person] [--dry-run]
 ```
 
-Add the facts of an OMPI export to one scope: the zip or directory `kmctl memory export` writes (or a zip or
+Add the facts of an OMPI export to one scope: the zip or directory `kubectl kmoot memory export` writes (or a zip or
 JSON from another system that follows the spec), over the operator's [memory API](../memory-api/#import).
 You need `update` on the Crew, or on the Moot with `--scope moot`. Every object is checked against the spec's
 required fields, a forgotten identifier (a tombstone) is not restored, what the Moot's data rule refuses is
 refused (a person named as a contributor while the Moot keeps nothing about people, a credential), and each
-object gets a line in the receipt. kmctl prints the counts and then each refusal with its reason. With
+object gets a line in the receipt. kmoot prints the counts and then each refusal with its reason. With
 `--dry-run` the operator reads the scope and reports what would happen, and writes nothing.
 
 `--scope person` is refused for now: a person imports their own memory through the Moot's door, and the
@@ -1717,42 +1717,42 @@ door does not offer that yet.
 **Example:**
 
 ```bash
-kmctl memory import homelab-pilot -n crew-homelab-pilot -f ./pilot-memory --dry-run
+kubectl kmoot memory import homelab-pilot -n crew-homelab-pilot -f ./pilot-memory --dry-run
 # 11 accepted, 0 merged, 0 replaced, 1 refused, 0 tombstones (dry run: nothing was changed)
-kmctl memory import homelab-pilot -n crew-homelab-pilot -f ./pilot-memory
+kubectl kmoot memory import homelab-pilot -n crew-homelab-pilot -f ./pilot-memory
 ```
 
-### kmctl memory add and edit
+### kubectl kmoot memory add and edit
 
 ```
-kmctl memory add <crew> <topic> <key> [value] [-n <namespace>] [--scope crew|moot] [--from-file FILE] [--dry-run]
-kmctl memory edit <crew> <topic> <key> [value] [-n <namespace>] [--scope crew|moot] [--from-file FILE] [--dry-run]
+kubectl kmoot memory add <crew> <topic> <key> [value] [-n <namespace>] [--scope crew|moot] [--from-file FILE] [--dry-run]
+kubectl kmoot memory edit <crew> <topic> <key> [value] [-n <namespace>] [--scope crew|moot] [--from-file FILE] [--dry-run]
 ```
 
 `add` stores a fact under a topic and a key in the crew's scope, or the Moot's with `--scope moot`. It
 fails when that fact already exists (the operator answers 409). `edit` replaces the value of a fact
 that exists, and fails when it does not (404). The value is the `value` argument, or the content of
 `--from-file` (`-` reads stdin). A topic and a key are 1 to 64 letters, digits, dots, hyphens or
-underscores, starting with a letter or digit; kmctl refuses anything else. `--scope person` is
+underscores, starting with a letter or digit; kmoot refuses anything else. `--scope person` is
 refused: a person's memory is theirs.
 
 Agents read and trust facts, so the store refuses a value that holds a credential (a bearer token, an
-API key, a password in a URL, a private key header), and kmctl prints the reason. There is no way
+API key, a password in a URL, a private key header), and kmoot prints the reason. There is no way
 around the refusal. `--dry-run` sends nothing. The fact is recorded as written by `administrator`, and the change is audited without its
 text.
 
 ```bash
-kmctl memory add homelab-pilot hardware gpu0 "RTX 5090, 32 GiB" -n crew-homelab-pilot
-kmctl memory edit homelab-pilot hardware gpu0 "RTX 5090, 32 GiB, water cooled" -n crew-homelab-pilot
-echo "new text" | kmctl memory edit homelab-pilot notes rack --from-file - -n crew-homelab-pilot
-kmctl memory add homelab-pilot policy backups "restores are tested monthly" --scope moot -n crew-homelab-pilot
+kubectl kmoot memory add homelab-pilot hardware gpu0 "RTX 5090, 32 GiB" -n crew-homelab-pilot
+kubectl kmoot memory edit homelab-pilot hardware gpu0 "RTX 5090, 32 GiB, water cooled" -n crew-homelab-pilot
+echo "new text" | kubectl kmoot memory edit homelab-pilot notes rack --from-file - -n crew-homelab-pilot
+kubectl kmoot memory add homelab-pilot policy backups "restores are tested monthly" --scope moot -n crew-homelab-pilot
 ```
 
-### kmctl memory delete and clear
+### kubectl kmoot memory delete and clear
 
 ```
-kmctl memory delete <crew> <topic> <key> [-n <namespace>] [--scope crew|moot] [--dry-run] [-y]
-kmctl memory clear <crew> [-n <namespace>] [--scope crew|moot] [--dry-run] [-y]
+kubectl kmoot memory delete <crew> <topic> <key> [-n <namespace>] [--scope crew|moot] [--dry-run] [-y]
+kubectl kmoot memory clear <crew> [-n <namespace>] [--scope crew|moot] [--dry-run] [-y]
 ```
 
 `delete` removes the fact a scope holds under a topic and a key, and fails when there is none (404).
@@ -1764,8 +1764,8 @@ memory first to keep a copy. Each change is recorded in the store's audit trail 
 text.
 
 ```bash
-kmctl memory export homelab-pilot -n crew-homelab-pilot && kmctl memory clear homelab-pilot -n crew-homelab-pilot
-kmctl memory delete homelab-pilot hardware gpu0 --yes -n crew-homelab-pilot
+kubectl kmoot memory export homelab-pilot -n crew-homelab-pilot && kubectl kmoot memory clear homelab-pilot -n crew-homelab-pilot
+kubectl kmoot memory delete homelab-pilot hardware gpu0 --yes -n crew-homelab-pilot
 ```
 
 Moot memory grows by promotion when a crew retires (see [Moot store](../moot-store/#memory-scopes));
@@ -1775,11 +1775,11 @@ Moot memory grows by promotion when a crew retires (see [Moot store](../moot-sto
 
 ## Errors
 
-When a command fails, `kmctl` prints what went wrong and, on a second line, what to do
+When a command fails, `kubectl kmoot` prints what went wrong and, on a second line, what to do
 next, and exits with status 1:
 
 ```
-$ kmctl conversation ask homelab-pilot "List the pods in the system namespace."
+$ kubectl kmoot conversation ask homelab-pilot "List the pods in the system namespace."
 Error: no crew "homelab-pilot" in namespace "default"; found in "crew-homelab-pilot"
 Hint: Pass -n crew-homelab-pilot
 ```
@@ -1804,16 +1804,16 @@ Hint: Pass -n crew-homelab-pilot
 | Stream cut before the answer | `the discussion stream closed before the crew answered; the discussion may still finish` |
 | Bad flag or arguments | cobra's message, then the command's usage line |
 
-When a crew is not in the namespace, `kmctl` looks for a crew of that name in every
+When a crew is not in the namespace, `kubectl kmoot` looks for a crew of that name in every
 namespace and names the ones it finds. Without permission to list crews across the
-cluster, it suggests `-n` and `kmctl crew list -A` instead. `-n` always decides the
-namespace; `kmctl` never switches it on its own.
+cluster, it suggests `-n` and `kubectl kmoot crew list -A` instead. `-n` always decides the
+namespace; `kubectl kmoot` never switches it on its own.
 
-`kmctl version` is the one command that does not fail on a cluster error: it explains the
+`kubectl kmoot version` is the one command that does not fail on a cluster error: it explains the
 failure with the same messages as the table above, in its server line (or `serverMessage`
-with `-o`), prints the client version, and exits 0. See [kmctl version](#kmctl-version).
+with `-o`), prints the client version, and exits 0. See [kubectl kmoot version](#kubectl-kmoot-version).
 
-`-v` (`--verbose`) or `KMCTL_DEBUG=1` adds a third line, `Cause:`, with the error from
+`-v` (`--verbose`) or `KMOOT_DEBUG=1` adds a third line, `Cause:`, with the error from
 the Kubernetes client underneath. The `Error:` and `Hint:` labels are colored only when
 stderr is a terminal, `NO_COLOR` is unset, and `TERM` is not `dumb`.
 
@@ -1821,7 +1821,7 @@ stderr is a terminal, `NO_COLOR` is unset, and `TERM` is not `dumb`.
 
 ## Related pages
 
-- [kmctl - the CLI](../../ecosystem/kmctl/) - overview and role in the ecosystem
-- [kmctl User Guide](../../user-guides/kmctl/) - quickstart and shell completion; [install kmctl](https://github.com/kubemoot/kmctl#install) from the release
-- [Build a Crew](../../user-guides/build-a-crew/) - the resource-level workflow `kmctl` streamlines
-- [CrewForge](../../ecosystem/crewforge/) - the VS Code extension that runs `kmctl crew init --chart` for its Create Crew command
+- [kmoot - the CLI](../../ecosystem/kmctl/) - overview and role in the ecosystem
+- [kmoot User Guide](../../user-guides/kmctl/) - quickstart and shell completion; [install kmoot](https://github.com/kubemoot/kmctl#install) from the release
+- [Build a Crew](../../user-guides/build-a-crew/) - the resource-level workflow `kubectl kmoot` streamlines
+- [CrewForge](../../ecosystem/crewforge/) - the VS Code extension that runs `kubectl kmoot crew init --chart` for its Create Crew command

@@ -6,7 +6,7 @@ weight: 25
 
 ## Overview
 
-Kubemoot ships Grafana dashboards with the operator chart. The dashboard map tells a UI which dashboard, and which panel, shows the runtime data of the object a person is looking at, so CrewForge, the Kubemoot dashboard and kmctl all link to the same place and none of them draws a second copy of a chart.
+Kubemoot ships Grafana dashboards with the operator chart. The dashboard map tells a UI which dashboard, and which panel, shows the runtime data of the object a person is looking at, so CrewForge, the Kubemoot dashboard and kmoot all link to the same place and none of them draws a second copy of a chart.
 
 The map holds paths only. The base address of the dashboard product is each UI's own setting, never part of the map, so the same map works behind a port-forward, an ingress or a hosted Grafana.
 

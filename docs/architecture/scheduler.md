@@ -4,7 +4,7 @@ description: "The Kubemoot scheduler matches agents to Model and ModelServer bin
 weight: 5
 ---
 
-> **Audience:** operator and agent-runtime developers; developers of the ecosystem tools (CrewForge, kmctl); open-source consumers.
+> **Audience:** operator and agent-runtime developers; developers of the ecosystem tools (CrewForge, kmoot); open-source consumers.
 
 ## One-Paragraph Summary
 
@@ -535,7 +535,7 @@ Plot `rate(..._sum[1h]) / rate(..._count[1h])` per server and model: a falling l
 
 ### Reading a placement decision
 
-Every model call the scheduler places is explained without reading logs. The coordinator lists the calls of a thread in `metadata.receipt.calls` of its `thread_close` message, the agents report theirs in `metadata.placementCalls` of their signals, and the dashboard and `kmctl conversation placements` show them. One call carries:
+Every model call the scheduler places is explained without reading logs. The coordinator lists the calls of a thread in `metadata.receipt.calls` of its `thread_close` message, the agents report theirs in `metadata.placementCalls` of their signals, and the dashboard and `kubectl kmoot conversation placements` show them. One call carries:
 
 | Field | Meaning |
 |---|---|
@@ -553,7 +553,7 @@ Read a row from the left: the reason says why this server, the alternatives say 
 
 Each agent's line in the receipt (`metadata.receipt.agents`) lists the `builds`, the build ids of the models its calls ran on, each once, beside `models` (the `model@server` places). A line has no `builds` when none of its calls named one.
 
-Two limits to know. A call whose model has no measured speeds on the chosen server carries no prediction, so it appears in the list but not in the error metric. And a receipt written by agents that predate this record has no `calls`, which the dashboard and kmctl say plainly.
+Two limits to know. A call whose model has no measured speeds on the chosen server carries no prediction, so it appears in the list but not in the error metric. And a receipt written by agents that predate this record has no `calls`, which the dashboard and kmoot say plainly.
 
 ## How the scheduler thinks: one decision, four speeds
 
@@ -604,7 +604,7 @@ record calibrations: the core opt-in is its only access boundary.
   with the tools.
 
 The crew does scheduling work the operator hands it; it is not a crew to ask questions.
-People read calibration where it is recorded: `kmctl model server list` and `kmctl model
+People read calibration where it is recorded: `kubectl kmoot model server list` and `kubectl kmoot model
 server get NAME`, and the server page in the dashboard.
 
 The crew renders when the chart declares at least one ModelServer, and it needs a model

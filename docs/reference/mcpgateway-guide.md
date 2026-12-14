@@ -661,9 +661,9 @@ status:
   failureCount: 1
 ```
 
-Admin override example, with `kmctl` and with `kubectl` (`kmctl mcp report unpin kafka-mcp-report` removes it):
+Admin override example, with `kubectl kmoot` and with `kubectl` (`kubectl kmoot mcp report unpin kafka-mcp-report` removes it):
 ```bash
-kmctl mcp report pin kafka-mcp-report --verdict avoid --notes "Crashes under load" --author ops-team
+kubectl kmoot mcp report pin kafka-mcp-report --verdict avoid --notes "Crashes under load" --author ops-team
 
 kubectl patch mcprpt kafka-mcp-report --type=merge -p \
   '{"spec":{"adminVerdict":"avoid","adminNotes":"Crashes under load","adminAuthor":"ops-team"}}'

@@ -298,7 +298,7 @@ done
 From a crew designer's perspective, running fitness tests looks like this:
 
 1. **Author** ADL or prose fitness files in the crew's `fitness/` directory, alongside its other manifests
-2. **Bundle** them into a ConfigMap (`{crew-name}-fitness-tests`), with `kmctl` or a plain `kubectl create configmap --from-file=fitness/`
+2. **Bundle** them into a ConfigMap (`{crew-name}-fitness-tests`), with `kubectl kmoot` or a plain `kubectl create configmap --from-file=fitness/`
 3. **Apply** a `CrewFitness` CR that references the ConfigMap and a test key
 4. **Operator reconciles** - validates the Crew has a discussion endpoint, creates a Job with the fitness-runner image, mounts the ConfigMap
 5. **Fitness runner runs** - the Job POSTs a question to the discussion API, opens an SSE stream, and collects signals in real time
@@ -358,7 +358,7 @@ If the crew refuses the runner anyway, the scenario is not retried. It ends as `
 scenarios, starts a run or a single scenario, shows the results, and pauses, resumes, or
 stops a suite. See [Fitness from the editor](../../ecosystem/crewforge/fitness/). Fitness
 tests are Kubernetes resources like everything else Kubemoot manages, so they stay
-reachable from any Kubernetes client, `kubectl`, `kmctl`, or CI/CD, whatever authors
+reachable from any Kubernetes client, `kubectl`, `kubectl kmoot`, or CI/CD, whatever authors
 them.
 
 ## Connection to the source books

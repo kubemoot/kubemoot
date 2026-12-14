@@ -8,7 +8,7 @@ A namespace's door answers only callers who present a verified identity, until i
 
 ## Two audiences
 
-- **Operators and workloads** hold Kubernetes credentials: kmctl, CrewForge, the dashboard, other crews, fitness runs. Their identity is Kubernetes': a bearer token checked with a TokenReview, and RBAC checked with a SubjectAccessReview. This is the path described here.
+- **Operators and workloads** hold Kubernetes credentials: kmoot, CrewForge, the dashboard, other crews, fitness runs. Their identity is Kubernetes': a bearer token checked with a TokenReview, and RBAC checked with a SubjectAccessReview. This is the path described here.
 - **Subscribers** are the people a product serves through a crew. They have no Kubernetes identity; their identity lives in a service the crew trusts, such as the service that sold them access to the tools the crew uses. They present their own token for that service, and the crew accepts it when the service does. See [subscribers](#subscribers).
 
 A fitness run is one of those workloads: against a crew that requires identity, the operator gives the fitness runner a projected ServiceAccount token for the crew's audience and `get` on that Crew. See [A crew that requires identity](../../fitness/kubemoot-crew-fitness-functions/#a-crew-that-requires-identity).
@@ -105,15 +105,15 @@ spec:
       allowAnonymous: true
 ```
 
-The kind quickstart's `hello` crew sets exactly this, because a kind cluster's kubeconfig has no bearer token for `kmctl` to present. For a crew more than one person uses, sign people in instead: the Dex setup below is the way to try it locally.
+The kind quickstart's `hello` crew sets exactly this, because a kind cluster's kubeconfig has no bearer token for `kubectl kmoot` to present. For a crew more than one person uses, sign people in instead: the Dex setup below is the way to try it locally.
 
-A caller that talks to a crew on its own behalf (the dashboard, the fitness runner) presents a token; `kmctl` presents the person's, after [`kmctl login`](#signing-in-with-kmctl). The fitness judge is such a caller. The operator opens the judge crew's discussion as its own ServiceAccount, with a token it asks the API server for, bound to the audience the judge's Moot door accepts and renewed before it expires. The door authorizes it with the operator's RBAC on the judge crew, as it would any ServiceAccount. A Moot that verifies no Kubernetes token is asked without one.
+A caller that talks to a crew on its own behalf (the dashboard, the fitness runner) presents a token; `kubectl kmoot` presents the person's, after [`kubectl kmoot login`](#signing-in-with-kmoot). The fitness judge is such a caller. The operator opens the judge crew's discussion as its own ServiceAccount, with a token it asks the API server for, bound to the audience the judge's Moot door accepts and renewed before it expires. The door authorizes it with the operator's RBAC on the judge crew, as it would any ServiceAccount. A Moot that verifies no Kubernetes token is asked without one.
 
 A client that reaches crews anonymously, such as the crew liaison with only a shared token and no Kubernetes token check, needs the crews it serves to set `allowAnonymous: true` or to list the liaison as a trusted hop.
 
 ### The reference setup: Dex on kind
 
-Dex is the reference provider: the identity tests in CI use it and so can you. `test/identity/` in the repository holds a Dex Deployment pinned by image digest, served over HTTPS with a certificate authority made for the run, a static password database with two users (alice and bob; their passwords are generated when you install, never committed), a client for the door, public clients for kmctl and CrewForge, and a confidential client for the Homelab Pilot web server:
+Dex is the reference provider: the identity tests in CI use it and so can you. `test/identity/` in the repository holds a Dex Deployment pinned by image digest, served over HTTPS with a certificate authority made for the run, a static password database with two users (alice and bob; their passwords are generated when you install, never committed), a client for the door, public clients for kmoot and CrewForge, and a confidential client for the Homelab Pilot web server:
 
 ```bash
 kind create cluster --name identity
@@ -123,16 +123,16 @@ IDENTITY_STATE_DIR=/tmp/identity test/identity/token.sh alice   # an ID token fo
 
 The script prints the `oidc` block for your crew, with the generated CA as `caBundle`. A client then asks with `Authorization: Bearer <ID token>`. `test/identity/two-person.sh` is the end-to-end test: it installs the operator and a small crew on kind, signs alice and bob in, and checks that the door refuses a missing, forged, expired or wrong-audience token and that neither person can list, read, watch, pause, resume, stop or delete the other's conversations. The password grant it uses to get tokens without a browser is for tests; a real install signs people in through the provider's own login page, and its provider's connectors (LDAP, GitHub, SAML and others) federate to the accounts the install already has.
 
-### Signing in with kmctl
+### Signing in with kmoot
 
-`kmctl login --crew NAME -n NAMESPACE` signs a person in at the issuer the namespace's Moot names and keeps the ID token, so `kmctl conversation ask` and the other conversation commands ask the crew as that person. kmctl reads the issuer, the audience and the CA bundle from the Moot's `spec.door.access.oidc` block (the Moot of the namespace, which the crew does not override) through the person's kubeconfig. It runs the authorization code flow with PKCE: it opens the browser, prints the address too for a shell without one, and the issuer redirects back to a port kmctl opens on `127.0.0.1` only. `--device` uses the device flow for a machine with no browser, when the issuer offers it.
+`kubectl kmoot login --crew NAME -n NAMESPACE` signs a person in at the issuer the namespace's Moot names and keeps the ID token, so `kubectl kmoot conversation ask` and the other conversation commands ask the crew as that person. kmoot reads the issuer, the audience and the CA bundle from the Moot's `spec.door.access.oidc` block (the Moot of the namespace, which the crew does not override) through the person's kubeconfig. It runs the authorization code flow with PKCE: it opens the browser, prints the address too for a shell without one, and the issuer redirects back to a port kmoot opens on `127.0.0.1` only. `--device` uses the device flow for a machine with no browser, when the issuer offers it.
 
-The token is kept in the person's user config directory (`kmctl/tokens`, readable by that person only) and refreshed when it expires; `kmctl logout` removes it. It goes to the namespace's door and nowhere else. It is never sent to the Kubernetes API as a credential: the kubeconfig is still what kmctl uses to reach the cluster, and the token travels inside the port-forward to the gateway, as the kubeconfig's token does. With no saved sign-in, or one that expired and cannot be refreshed, a conversation command says to run `kmctl login` and never opens a browser by itself. A Moot that also accepts Kubernetes tokens (`tokenReview`, the default) keeps taking the kubeconfig's token for a person who has not signed in. The order is `--token-service-account`, then the saved sign-in, then the kubeconfig's token.
+The token is kept in the person's user config directory (`kmoot/tokens`, readable by that person only) and refreshed when it expires; `kmoot logout` removes it. It goes to the namespace's door and nowhere else. It is never sent to the Kubernetes API as a credential: the kubeconfig is still what kmoot uses to reach the cluster, and the token travels inside the port-forward to the gateway, as the kubeconfig's token does. With no saved sign-in, or one that expired and cannot be refreshed, a conversation command says to run `kubectl kmoot login` and never opens a browser by itself. A Moot that also accepts Kubernetes tokens (`tokenReview`, the default) keeps taking the kubeconfig's token for a person who has not signed in. The order is `--token-service-account`, then the saved sign-in, then the kubeconfig's token.
 
 **What an installer adds to the identity provider.** Two things, and no secret:
 
-1. A public client for kmctl (id `kmctl`; `--oidc-client-id` changes it). It has no secret: the code is bound to a one-time PKCE verifier instead. In Dex, a public client that lists no `redirectURIs` may redirect to `http://127.0.0.1` or `http://localhost` on any port and path; a client that lists any is matched exactly, so a random loopback port would never match.
-2. Trust from the door's client to kmctl's. The crew's `audience` is the door's client, and kmctl signs in as its own, so it asks the issuer for the scope `audience:server:client_id:<audience>` and the issuer then names the door as the token's audience. The door still checks that audience exactly, so a token for kmctl alone is refused.
+1. A public client for kmoot (id `kmctl`; `--oidc-client-id` changes it). It has no secret: the code is bound to a one-time PKCE verifier instead. In Dex, a public client that lists no `redirectURIs` may redirect to `http://127.0.0.1` or `http://localhost` on any port and path; a client that lists any is matched exactly, so a random loopback port would never match.
+2. Trust from the door's client to kmoot's. The crew's `audience` is the door's client, and kmoot signs in as its own, so it asks the issuer for the scope `audience:server:client_id:<audience>` and the issuer then names the door as the token's audience. The door still checks that audience exactly, so a token for kmoot alone is refused.
 
 In Dex, the reference setup does both in `test/identity/dex-config.yaml.tmpl`:
 
@@ -140,8 +140,8 @@ In Dex, the reference setup does both in `test/identity/dex-config.yaml.tmpl`:
 staticClients:
   - id: kubemoot-door          # the crew's oidc.audience
     secretEnv: DOOR_CLIENT_SECRET
-    trustedPeers: [kmctl, crewforge, homelab-pilot]
-  - id: kmctl
+    trustedPeers: [kmoot, crewforge, homelab-pilot]
+  - id: kmoot
     public: true            # no redirectURIs: any loopback port is allowed
   - id: crewforge
     public: true
@@ -151,22 +151,22 @@ staticClients:
       - http://localhost:3000/pilot/auth/callback
 ```
 
-An issuer without the cross-client scope can still work: set the crew's `oidc.audience` to kmctl's own client id. kmctl asks for the scope only when its client id differs from the audience.
+An issuer without the cross-client scope can still work: set the crew's `oidc.audience` to kmoot's own client id. kmoot asks for the scope only when its client id differs from the audience.
 
-`two-person.sh` checks the result: a token from the kmctl client with kmctl's scopes is accepted by the door, is the same principal as the same person's token from the door's client, and a token from the kmctl client without the cross-client scope is refused. It gets the token with the password grant on the kmctl client, as it does for alice and bob: the browser flow itself is covered by kmctl's own tests.
+`two-person.sh` checks the result: a token from the kmoot client with kmoot's scopes is accepted by the door, is the same principal as the same person's token from the door's client, and a token from the kmoot client without the cross-client scope is refused. It gets the token with the password grant on the kmoot client, as it does for alice and bob: the browser flow itself is covered by kmoot's own tests.
 
 ### Signing in through a web server
 
 A web server that asks a crew for people, such as Homelab Pilot, signs them in on the server's side and sends each person's ID token to the crew's door as `Authorization: Bearer`. It is a confidential client: it holds a client secret in a Kubernetes Secret, runs the authorization code flow with PKCE, state and nonce, and the issuer redirects the browser back to one fixed address on the web server (`<publicURL>/auth/callback`). The browser holds only an opaque session cookie (HttpOnly, SameSite=Lax, Secure over https). The ID token and the refresh token stay in the web server's memory, with an expiry, so a restart signs everyone out and no database holds them. The web server renews the token with the refresh token before it expires and forgets it when the person signs out.
 
-The web server reads the issuer, the audience and the CA bundle from the chosen crew's `oidc` block, so a sign-in is per issuer and door audience, and it asks the issuer for the same scopes as kmctl: `openid profile email groups offline_access`, plus `audience:server:client_id:<audience>` when its client id is not the crew's `audience`. A crew with no `oidc` block is asked with the web server's own ServiceAccount token. The person's token goes only to the crew's door: the web server's own reads of the cluster, and the crew's access to Kubernetes, keep their ServiceAccounts, and the person never becomes a Kubernetes caller. The web server presents its client secret only to an issuer its installer listed, so a Crew that names another issuer cannot collect it.
+The web server reads the issuer, the audience and the CA bundle from the chosen crew's `oidc` block, so a sign-in is per issuer and door audience, and it asks the issuer for the same scopes as kmoot: `openid profile email groups offline_access`, plus `audience:server:client_id:<audience>` when its client id is not the crew's `audience`. A crew with no `oidc` block is asked with the web server's own ServiceAccount token. The person's token goes only to the crew's door: the web server's own reads of the cluster, and the crew's access to Kubernetes, keep their ServiceAccounts, and the person never becomes a Kubernetes caller. The web server presents its client secret only to an issuer its installer listed, so a Crew that names another issuer cannot collect it.
 
 **What an installer adds to the identity provider.** Two things:
 
 1. A confidential client for the web server (id `homelab-pilot`) with a generated secret, which goes into a Secret the chart reads, and its one redirect URI listed exactly. In Dex a client that lists `redirectURIs` is matched exactly, so list the address the web server is reached at plus `/auth/callback`.
-2. Trust from the door's client to the web server's, as for kmctl: add the client to the door client's `trustedPeers`. When the web server's client id is the crew's `audience`, this is not needed.
+2. Trust from the door's client to the web server's, as for kmoot: add the client to the door client's `trustedPeers`. When the web server's client id is the crew's `audience`, this is not needed.
 
-The reference setup does both in `test/identity/dex-config.yaml.tmpl` (shown above), and `two-person.sh` checks the result the same way as for kmctl: a token from the web server's client with the cross-client scope is accepted by the door as the same principal as the same person's token from the door's client, and one without the scope is refused. The browser flow itself is covered by the web server's own tests against a fake issuer. The setup on the web server's side is in its chart README, under "Signing people in".
+The reference setup does both in `test/identity/dex-config.yaml.tmpl` (shown above), and `two-person.sh` checks the result the same way as for kmoot: a token from the web server's client with the cross-client scope is accepted by the door as the same principal as the same person's token from the door's client, and one without the scope is refused. The browser flow itself is covered by the web server's own tests against a fake issuer. The setup on the web server's side is in its chart README, under "Signing people in".
 
 ## A door that signs people in
 
@@ -272,7 +272,7 @@ The operator's report service (the conversation export, the crew memory export, 
 
 ### Any kubeconfig, through the API server
 
-A caller whose kubeconfig signs in with a client certificate or an OIDC login holds no bearer token the report service can check. With `reportsAPI.enabled` the operator also serves the same endpoints as an aggregated API, `reports.kubemoot.ai/v1alpha1`, and the API server does the authenticating: it checks whatever the kubeconfig holds, then forwards the user, groups and extra values it found to the operator over mutual TLS. `kubectl get --raw /apis/reports.kubemoot.ai/v1alpha1/componentstatuses` reaches it, and so do kmctl and CrewForge, which use it when it is available and fall back to the report service otherwise.
+A caller whose kubeconfig signs in with a client certificate or an OIDC login holds no bearer token the report service can check. With `reportsAPI.enabled` the operator also serves the same endpoints as an aggregated API, `reports.kubemoot.ai/v1alpha1`, and the API server does the authenticating: it checks whatever the kubeconfig holds, then forwards the user, groups and extra values it found to the operator over mutual TLS. `kubectl get --raw /apis/reports.kubemoot.ai/v1alpha1/componentstatuses` reaches it, and so do kmoot and CrewForge, which use it when it is available and fall back to the report service otherwise.
 
 The operator trusts the forwarded headers (`X-Remote-User`, `X-Remote-Group`, `X-Remote-Extra-*`, or the names the cluster publishes) only when all of these hold:
 
@@ -283,7 +283,7 @@ The listener asks for the certificate in the handshake, and the handler checks i
 
 The API server also checks a caller's right to the aggregated path before it forwards the request, so a caller needs `get` on `crews/memory-export`, `crews/conversation-export` and `crewfitnesssuites/report`, `update` and `delete` on `crews/memory` (the memory edits of the [memory API](../../reference/memory-api/)), and `get` and `list` on `componentstatuses`, in the `reports.kubemoot.ai` group. The chart ships that as the ClusterRole `<release>-kubemoot-operator-reports-api` and binds it to `system:authenticated` unless `reportsAPI.rbac.bindAuthenticated` is `false`. It opens a door and grants no data: the operator then asks whether the caller may `get` the Crew, the CrewFitnessSuite or the ModelServers the report is built from.
 
-Without the aggregated API, use a ServiceAccount token (kmctl: `--token-service-account`; CrewForge: `crewforge.tokenServiceAccount`).
+Without the aggregated API, use a ServiceAccount token (kmoot: `--token-service-account`; CrewForge: `crewforge.tokenServiceAccount`).
 
 ## Telling the agents who is asking
 

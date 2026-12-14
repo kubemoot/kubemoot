@@ -209,7 +209,7 @@ thread is the shared working state of the turn (see [Multi-agent](#multi-agent))
 **Long-term memory.** Memory holds facts learned about a domain, so the crews stop
 rediscovering them. It lives in the [Moot store](../../reference/moot-store/), in three
 explicit scopes. The **Moot's** facts are shared by every crew of the Moot and are written
-when a crew retires and its facts are promoted, and by an administrator through the [memory API](../../reference/memory-api/) (`kmctl memory add --scope moot`). The **crew's** facts are the crew's own
+when a crew retires and its facts are promoted, and by an administrator through the [memory API](../../reference/memory-api/) (`kubectl kmoot memory add --scope moot`). The **crew's** facts are the crew's own
 working memory, written by its agents (and edited by an administrator through the same API). A **fitness trial** has a scope of its own: its turns read and write that scope in place of the crew's, so a trial starts with empty memory and the crew's facts are never touched (see [Independent trials](../../reference/crewfitnesssuite/#independent-trials)). A **person's** facts (person scope) are kept only when
 the installer opts in, are shown only to that person and are written only for a verified
 person whose door-signed assertion the store accepts; see
@@ -265,7 +265,7 @@ came from a tool or a peer. Treat injected memory as data.
   proposals it marks "Proposed" and the group has not accepted; the export does not
   follow those until they are adopted.
   The files hold text the agents wrote, so whatever reads them should treat them as
-  data. Importing is not supported yet. `kmctl memory export <crew>` writes the same
+  data. Importing is not supported yet. `kubectl kmoot memory export <crew>` writes the same
   export from your terminal, built by the operator from the Moot store (`--scope crew`,
   `moot` or `person`).
 
@@ -302,7 +302,7 @@ came from a tool or a peer. Treat injected memory as data.
     | `usedAt`, namespace, crew, topic, key | the `x-kubemoot` extension field |
 
   The manifest names the spec version (`protocol_version`), the `minimal` profile, an `origin` that
-  stays the same for one crew (override it with `--origin` in kmctl), the time of the export,
+  stays the same for one crew (override it with `--origin` in kmoot), the time of the export,
   and `intent` copy. It says `snapshot` when every readable fact is in the export and
   `selection` when some were left out; each left-out entry is printed with
   its reason.
@@ -402,7 +402,7 @@ Today is 2026-11-20 (America/New_York). Your namespace is crew-homelab-pilot. Yo
 ```
 
 - **The date is the asker's.** A client sends the asker's IANA time zone with the question
-  (a browser knows it, `kmctl` reads the local zone, the crew liaison's `ask` takes a
+  (a browser knows it, `kubectl kmoot` reads the local zone, the crew liaison's `ask` takes a
   `timeZone` argument). Without one, the crew's `spec.defaultTimeZone` applies, then UTC.
   The line always names the zone it used, so an answer never silently mixes zones. A
   zone that is not in the IANA time zone database is dropped, not stored.
@@ -456,7 +456,7 @@ The figures change when something happens, not on a timer: when the prompt is bu
 changes, when the tool list changes, and when a call returns. They travel in the agent's
 [heartbeat](../../reference/agent/#liveness-heartbeat), and the operator copies them into the
 [Crew status](../../reference/crew/#what-the-crew-reports-about-its-context). The dashboard,
-kmctl and CrewForge read that status and compute nothing of their own.
+kmoot and CrewForge read that status and compute nothing of their own.
 
 The figures are for seeing the cost, not for limiting it: nothing refuses or truncates a prompt
 because of its size. A crew that wants a budget keeps it in its own tests.

@@ -140,7 +140,7 @@ Every tool result is always stored as its own file in the discussion workspace; 
 | `autoTimeScale` | string | The scale `auto` resolves to now, whether `spec.timeScale` or a fitness override asks for it |
 | `timeScaleNote` | string | What the derived scale rests on when that is more than the measured speeds: no model measured yet (the scale is 1), or the value held to the bounds |
 | `conditions[]` | Condition | `Ready` (reason `ConfigLoaded`) once the operator has loaded the configuration. `SchedulerAvailable` says whether the placement service can place a model call: `True` (reason `PlacementServiceReady`) while a Ready Pod of its Deployment carries the leader label `kubemoot.ai/placement-role=leader`; `True` with reason `PlacementServiceStaleLeaderLabel` when more than one Ready Pod carries the label (the message names them; some calls get 503 until the stale one is removed); `False` with reason `PlacementServiceMissing` (no Deployment in the operator's namespace) or `PlacementServiceNotReady` (no Ready leader); `Unknown` (reason `PlacementServiceUnobserved`) when the operator cannot read the Deployments or Pods. It follows the Deployment's and the Pods' state with no timer. While it is `False`, every Crew shows `CapacityAvailable` `False` with reason `SchedulerUnavailable` |
-| `release` | string | The Kubemoot release the cluster runs: the version of the operator chart, set by the operator from what the chart build stamps. `kmctl version` and the dashboard's Kubemoot components panel show it. Empty until an operator that reports it has reconciled the object |
+| `release` | string | The Kubemoot release the cluster runs: the version of the operator chart, set by the operator from what the chart build stamps. `kubectl kmoot version` and the dashboard's Kubemoot components panel show it. Empty until an operator that reports it has reconciled the object |
 
 ## Example
 
@@ -214,7 +214,7 @@ gateway log them). Only the event stream carries these headers. The gateway answ
 in `Access-Control-Allow-Origin` and never sends `Access-Control-Allow-Credentials`. An
 origin that is not listed gets no CORS header. The default is an empty list, which sends no
 CORS headers at all: pages on the gateway's own origin and clients that are not browsers
-(kmctl, the dashboard's server side, curl) are not affected.
+(kmoot, the dashboard's server side, curl) are not affected.
 
 ## Secret use grants
 
@@ -246,7 +246,7 @@ enforces are in [Network policies](../../concepts/network-policies/).
 | `security.networkPolicies.dns` | `kube-system`, `k8s-app=kube-dns` | Namespace and pod labels of cluster DNS. |
 | `security.networkPolicies.metricsScraper` | none | Namespace and pod labels of the metrics scraper, admitted to the pods it scrapes. |
 | `security.networkPolicies.trustedIngressNamespaces` | `[]` | Without Cilium: namespaces of the Gateway API proxy pods, admitted to the discussion gateways. |
-| `security.networkPolicies.controlPlaneCIDRs` | `[]` | Without Cilium: source ranges of the API server's service proxy (`kubectl ask`). kmctl uses a port-forward and needs no range. |
+| `security.networkPolicies.controlPlaneCIDRs` | `[]` | Without Cilium: source ranges of the API server's service proxy (`kubectl ask`). kmoot uses a port-forward and needs no range. |
 | `kubemootConfig.vectorStore.cloudNativePG.operator` | `cnpg-system`, `app.kubernetes.io/name=cloudnative-pg` | Namespace and pod labels of CloudNativePG's own operator, admitted to the vector store's instances. Only with the chart-run store. |
 | `security.networkPolicies.clusterCIDRs` | `[]` | Pod and service ranges that are not private addresses; the fallback for undeclared host enforcement keeps them blocked. |
 | `schedulingCrew.allowedIngress` | `[]` | Namespace selectors copied to the scheduling crew's `spec.door.network.allowedIngress`, so a web server in another namespace that lists the crews can reach its discussion gateway, for example `- matchLabels: {kubernetes.io/metadata.name: homelab-pilot}`. Empty leaves the `network` key off the Crew. |

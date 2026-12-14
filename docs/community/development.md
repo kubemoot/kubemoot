@@ -17,7 +17,7 @@ one.
 |------------|---------------|
 | [kubemoot](https://github.com/kubemoot/kubemoot) | The operator, agent runtime, dashboard, MCP components, and the component docs |
 | [crews](https://github.com/kubemoot/crews) | Packaged crews as Helm charts |
-| [kmctl](https://github.com/kubemoot/kmctl) | The command-line tool |
+| [kmoot](https://github.com/kubemoot/kmctl) | The command-line tool |
 | [vscode-crewforge](https://github.com/kubemoot/vscode-crewforge) | CrewForge for VS Code |
 | [kubemoot-docs](https://github.com/kubemoot/kubemoot-docs) | This site: the Hugo and Docsy shell and the cross-cutting chapters |
 
@@ -174,25 +174,25 @@ npm run check     # svelte-check
 ```
 
 **Quickstart smoke test.** For any change to the kubemoot repo, run the install on an
-empty `kind` cluster. `kmctl install` installs the operator, a small CPU model, and a two-agent
+empty `kind` cluster. `kubectl kmoot install` installs the operator, a small CPU model, and a two-agent
 crew; `test/quickstart/ask-crew.sh` then asks the crew a question and checks that an answer comes back
 and that the scheduler placed every model call. CI runs the same path (the download script, then
-`kmctl install --plain` with flags) against every release's images, and Publish Release runs it end to end on the release
+`kubectl kmoot install --plain` with flags) against every release's images, and Publish Release runs it end to end on the release
 candidate before it publishes anything: a candidate that fails the quickstart is not published.
 
-On the candidate it then checks that the first crew a user makes works. It builds the kmctl
-release candidate (the newest `vX.Y.Z-rc.N` tag of kmctl, built from source, because a kmctl
-candidate publishes no binary), installs the crew `kmctl crew init` scaffolds on the same
+On the candidate it then checks that the first crew a user makes works. It builds the kmoot
+release candidate (the newest `vX.Y.Z-rc.N` tag of kmoot, built from source, because a kmoot
+candidate publishes no binary), installs the crew `kubectl kmoot crew init` scaffolds on the same
 cluster, waits until the crew's phase is Ready and its CapacityAvailable condition is True,
 asks which pods run in its namespace, and checks that the answer comes from real tool output:
 it must name at least one pod `kubectl get pods` lists there by its full generated name, which
 a model cannot guess, and must name no pod that does not exist. It asks once and does not retry. To run it by
-hand after the quickstart, put a `kmctl` on your path and run
+hand after the quickstart, put the `kubectl-kmoot` plugin on your path and run
 `./test/quickstart/test-scaffolded-crew.sh`.
 
 ```bash
 kind create cluster --name kubemoot
-curl -fsSL https://kubemoot.org/get-kmctl | sh -s -- --plain --yes --context kind-kubemoot --model-server cpu
+curl -fsSL https://kubemoot.org/get-kmoot | sh -s -- --plain --yes --context kind-kubemoot --model-server cpu
 bash test/quickstart/ask-crew.sh
 ```
 
@@ -237,7 +237,7 @@ in one to two minutes, install Kubemoot in a local kind cluster and load your bu
 
 ```bash
 kind create cluster --name kubemoot
-kmctl install                          # the released operator, as a user gets it
+kubectl kmoot install                          # the released operator, as a user gets it
 go install github.com/google/ko@v0.19.1   # once; the version the script pins
 scripts/dev-load.sh operator           # build with ko, load into kind, roll the deployment
 ```
@@ -339,10 +339,10 @@ push a branch or tag at it and pass that to `--ref`.
 
 ## Other repositories
 
-**kmctl** requires Go 1.27+:
+**kmoot** requires Go 1.27+:
 
 ```bash
-make build      # build the ./kmctl binary
+make build      # build the ./kubectl-kmoot binary
 make test       # unit tests with coverage
 make test-race  # unit tests with the race detector (needs CGO)
 make lint       # golangci-lint
@@ -352,7 +352,7 @@ make hooks      # install the pre-commit gate (gofmt and lint)
 **crews.** Each subdirectory is an independently versioned Helm chart. To add a crew,
 create `<your-crew>/` with `Chart.yaml`, `values.yaml`, `templates/`, and a `fitness/`
 directory of scenarios, then add a release workflow modeled on an existing one under
-`.github/workflows/`. A merge to main builds a release candidate and pushes it to the maintainers' registry; the operator chart waits for any pinned component image that is older than the code it is packaged from, re-reads the component's tags before calling that a stuck hold, and starts the component's release itself when it built nothing for those commits; the Publish Release workflow runs the quickstart on that candidate, then publishes the final chart to GHCR, creates the GitHub Release, and asks the crews, kmctl and CrewForge to build candidates against the new release (a dry run lists what it would ask and asks nothing). Its run summary lists the release status of the six public repositories, and warns about any that hold unpublished breaking changes until their own Publish Release runs. A daily workflow runs the same check and opens one issue when a public repository has held an unpublished breaking change for more than a day; it closes the issue when none does. Publish Release also publishes a chosen candidate for testing: with the `candidate` input it copies the candidate's images by digest to GHCR under the candidate's own version `X.Y.Z-rc.N`, pushes the chart packaged at that version, signs and attests them as for a final, and writes a GitHub prerelease on the candidate's `operator-chart-vX.Y.Z-rc.N` tag with the installer manifests (including `quickstart/models.yaml`, the models kmctl suggests) and their signed checksums, so `kmctl install --version X.Y.Z-rc.N` works on any machine. It creates no final tag and asks the crews, kmctl and CrewForge for nothing. It is refused when the final `X.Y.Z` exists or the candidate is already published; the final release of that version still copies the same digests under its final tags. A different image digest under an already-copied candidate tag stops the run midway, which is safe: publish the next candidate.
+`.github/workflows/`. A merge to main builds a release candidate and pushes it to the maintainers' registry; the operator chart waits for any pinned component image that is older than the code it is packaged from, re-reads the component's tags before calling that a stuck hold, and starts the component's release itself when it built nothing for those commits; the Publish Release workflow runs the quickstart on that candidate, then publishes the final chart to GHCR, creates the GitHub Release, and asks the crews, kmoot and CrewForge to build candidates against the new release (a dry run lists what it would ask and asks nothing). Its run summary lists the release status of the six public repositories, and warns about any that hold unpublished breaking changes until their own Publish Release runs. A daily workflow runs the same check and opens one issue when a public repository has held an unpublished breaking change for more than a day; it closes the issue when none does. Publish Release also publishes a chosen candidate for testing: with the `candidate` input it copies the candidate's images by digest to GHCR under the candidate's own version `X.Y.Z-rc.N`, pushes the chart packaged at that version, signs and attests them as for a final, and writes a GitHub prerelease on the candidate's `operator-chart-vX.Y.Z-rc.N` tag with the installer manifests (including `quickstart/models.yaml`, the models kmoot suggests) and their signed checksums, so `kubectl kmoot install --version X.Y.Z-rc.N` works on any machine. It creates no final tag and asks the crews, kmoot and CrewForge for nothing. It is refused when the final `X.Y.Z` exists or the candidate is already published; the final release of that version still copies the same digests under its final tags. A different image digest under an already-copied candidate tag stops the run midway, which is safe: publish the next candidate.
 
 **How CI saves time.** Pull requests run on GitHub-hosted runners and merges to main on the cluster runners. The Short CI runs only lint and the short tests (see Test tiers). Four more rules keep it short:
 
