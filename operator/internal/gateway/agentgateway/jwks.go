@@ -28,7 +28,7 @@ func JWKSClusterRoleBindingName(in gateway.Input) string {
 // credential, and rejects every path but /openid/. Only the proxy's pods may reach it.
 func (r *Renderer) jwksObjects(in gateway.Input) []gateway.Object {
 	name := JWKSName(in.Name)
-	labels := map[string]string{"app.kubernetes.io/name": name, "app.kubernetes.io/component": "tool-jwks"}
+	labels := map[string]string{labelName: name, "app.kubernetes.io/component": "tool-jwks"}
 	sa := object(serviceAccountGVK, in.Namespace, name, labels, nil)
 	sa.Object["automountServiceAccountToken"] = true
 	binding := object(clusterRoleBindingGVK, "", JWKSClusterRoleBindingName(in), labels, nil)
@@ -37,7 +37,7 @@ func (r *Renderer) jwksObjects(in gateway.Input) []gateway.Object {
 	port := int64(JWKSPort)
 	deployment := object(deploymentGVK, in.Namespace, name, labels, map[string]any{
 		"replicas": int64(1),
-		"selector": map[string]any{"matchLabels": toAny(map[string]string{"app.kubernetes.io/name": name})},
+		"selector": map[string]any{keyMatchLabels: toAny(map[string]string{labelName: name})},
 		"template": map[string]any{
 			"metadata": map[string]any{"labels": toAny(labels)},
 			"spec": map[string]any{
@@ -48,7 +48,7 @@ func (r *Renderer) jwksObjects(in gateway.Input) []gateway.Object {
 					"image": r.cfg.JWKSProxyImage,
 					"args": []any{"proxy", "--address=0.0.0.0", "--port=" + strconv.Itoa(int(JWKSPort)),
 						"--accept-hosts=.*", "--reject-paths=^/api/|^/apis/", "--accept-paths=^/openid/"},
-					"ports": []any{map[string]any{"containerPort": port}},
+					keyPorts: []any{map[string]any{"containerPort": port}},
 					"resources": map[string]any{
 						"requests": map[string]any{"cpu": "10m", "memory": "32Mi"},
 						"limits":   map[string]any{"cpu": "100m", "memory": "64Mi"},
@@ -66,15 +66,15 @@ func (r *Renderer) jwksObjects(in gateway.Input) []gateway.Object {
 		},
 	})
 	service := object(serviceGVK, in.Namespace, name, labels, map[string]any{
-		"selector": toAny(map[string]string{"app.kubernetes.io/name": name}),
-		"ports":    []any{map[string]any{"port": port, "targetPort": port}},
+		"selector": toAny(map[string]string{labelName: name}),
+		keyPorts:   []any{map[string]any{"port": port, "targetPort": port}},
 	})
 	policy := object(netpolGVK, in.Namespace, name, labels, map[string]any{
-		"podSelector": map[string]any{"matchLabels": toAny(map[string]string{"app.kubernetes.io/name": name})},
-		"policyTypes": []any{"Ingress"},
+		keyPodSelector: map[string]any{keyMatchLabels: toAny(map[string]string{labelName: name})},
+		"policyTypes":  []any{"Ingress"},
 		"ingress": []any{map[string]any{
-			"from":  []any{map[string]any{"podSelector": map[string]any{"matchLabels": toAny(map[string]string{ProxyLabel: in.Name})}}},
-			"ports": []any{map[string]any{"protocol": "TCP", "port": port}},
+			"from":   []any{map[string]any{keyPodSelector: map[string]any{keyMatchLabels: toAny(map[string]string{ProxyLabel: in.Name})}}},
+			keyPorts: []any{map[string]any{keyProtocol: "TCP", "port": port}},
 		}},
 	})
 	return []gateway.Object{sa, binding, deployment, service, policy}

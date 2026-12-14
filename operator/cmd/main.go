@@ -566,11 +566,7 @@ func runOperator() {
 	busStates := controller.NewBusStates()
 	bus := &controller.BusReconciler{Client: mgr.GetClient(), Bus: busManager, Pool: natsPool, States: busStates}
 	netPol := newNetPolicySync(mgr)
-	toolAuthz, err := newToolAuthz(f.toolAuthz)
-	if err != nil {
-		setupLog.Error(err, "Tool call authorization is on but cannot start")
-		os.Exit(1)
-	}
+	toolAuthz := mustToolAuthz(f.toolAuthz)
 
 	// The install CA that signs the serving certificates of the services that carry tokens.
 	installCA := mustAddInstallCA(mgr)
