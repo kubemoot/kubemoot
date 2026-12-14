@@ -51,6 +51,9 @@ type Decider struct {
 	// header and headerExpr are the caller header the Gateway sets, and the CEL that gives its value.
 	header     string
 	headerExpr cel.Program
+	// headerAppends is true when the policy adds the header to what the client sent instead of
+	// replacing it: the backend then reads the client's value first.
+	headerAppends bool
 	// rules are the CEL rules of the one backend, nil when no route reaches it.
 	rules  []cel.Program
 	routed bool
@@ -152,18 +155,22 @@ func (d *Decider) readJWT(policies []gateway.Object) error {
 	return fmt.Errorf("no token policy was rendered")
 }
 
-// readHeader reads the request header the policy sets, and the CEL of its value.
+// readHeader reads the request header the policy writes, and the CEL of its value. A header the
+// policy "set"s replaces the client's; one it "add"s sits after it.
 func (d *Decider) readHeader(p gateway.Object) error {
-	set, _, _ := unstructured.NestedSlice(p.Object, "spec", "traffic", "transformation", "request", "set")
-	for _, e := range set {
-		entry, _ := e.(map[string]any)
-		d.header, _ = entry["name"].(string)
-		expr, _ := entry["value"].(string)
-		progs, err := compile([]string{expr})
-		if err != nil {
-			return err
+	for _, mode := range []string{"set", "add"} {
+		entries, _, _ := unstructured.NestedSlice(p.Object, "spec", "traffic", "transformation", "request", mode)
+		for _, e := range entries {
+			entry, _ := e.(map[string]any)
+			d.header, _ = entry["name"].(string)
+			d.headerAppends = mode == "add"
+			expr, _ := entry["value"].(string)
+			progs, err := compile([]string{expr})
+			if err != nil {
+				return err
+			}
+			d.headerExpr = progs[0]
 		}
-		d.headerExpr = progs[0]
 	}
 	return nil
 }
@@ -237,11 +244,15 @@ func (d *Decider) List(tok gatewaytest.Token, offered []string) []string {
 // Routes implements gatewaytest.Decider: a route reaches the backend, which fronts the server.
 func (d *Decider) Routes(server string) bool { return d.routed && d.servers[server] }
 
-// CallerHeader implements gatewaytest.Decider. The policy sets the header, so what the client sent
-// is replaced and never read.
-func (d *Decider) CallerHeader(tok gatewaytest.Token, _ string) string {
+// CallerHeader implements gatewaytest.Decider. A policy that sets the header replaces what the
+// client sent, which is never read; one that only adds it leaves the client's value first, and the
+// backend reads that.
+func (d *Decider) CallerHeader(tok gatewaytest.Token, clientSent string) string {
 	if !d.admitted(tok) || d.header != gateway.CallerHeader || d.headerExpr == nil {
 		return ""
+	}
+	if d.headerAppends && clientSent != "" {
+		return clientSent
 	}
 	out, _, err := d.headerExpr.Eval(map[string]any{"jwt": map[string]any{"sub": tok.Subject},
 		"mcp": map[string]any{}})
