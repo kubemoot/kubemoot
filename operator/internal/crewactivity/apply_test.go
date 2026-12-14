@@ -1,6 +1,7 @@
 package crewactivity
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
@@ -32,7 +33,7 @@ func TestAThreadIsOpenFromItsStartToItsClose(t *testing.T) {
 		t.Fatalf("open %v", s.OpenThreads)
 	}
 	Apply(&s, message(bus.DiscussionMessageMessageTypeThreadClose, threadOne, "coordinator"), base.Add(time.Minute))
-	if len(s.OpenThreads) != 1 || s.OpenThreads[0] != threadTwo {
+	if len(s.OpenThreads) != 1 || s.OpenThreads[0].ID != threadTwo {
 		t.Fatalf("open %v", s.OpenThreads)
 	}
 	if !s.LastActivityTime.Time.Equal(base.Add(time.Minute)) {
@@ -88,8 +89,12 @@ func TestLastActivityNeverMovesBack(t *testing.T) {
 	}
 }
 
+func retiring() kubemootv1alpha1.CrewStatus {
+	return kubemootv1alpha1.CrewStatus{Retirement: &kubemootv1alpha1.CrewRetirementStatus{ThreadID: retireID, RequestedAt: metav1.NewTime(base)}}
+}
+
 func TestOnlyTheRetireThreadRecordsTheWriteup(t *testing.T) {
-	s := kubemootv1alpha1.CrewStatus{Retirement: &kubemootv1alpha1.CrewRetirementStatus{ThreadID: retireID, RequestedAt: metav1.NewTime(base)}}
+	s := retiring()
 	if Apply(&s, message(bus.DiscussionMessageMessageTypeSynthesis, threadOne, "coordinator"), base) {
 		t.Fatal("another thread's synthesis is not the write-up")
 	}
@@ -105,6 +110,25 @@ func TestOnlyTheRetireThreadRecordsTheWriteup(t *testing.T) {
 	}
 }
 
+func TestTheWriteupThreadIsNeverTheCrewsActivity(t *testing.T) {
+	s := retiring()
+	for _, k := range []bus.DiscussionMessageMessageType{bus.DiscussionMessageMessageTypeThreadStart,
+		bus.DiscussionMessageMessageTypeSynthesis, bus.DiscussionMessageMessageTypeThreadClose} {
+		Apply(&s, message(k, retireID, "coordinator"), base.Add(time.Hour))
+	}
+	if s.LastActivityTime != nil || len(s.OpenThreads) != 0 || s.OpenThreadsOverflow != 0 {
+		t.Fatalf("the write-up counted as activity: %+v", s)
+	}
+}
+
+func TestAnotherThreadAfterTheRequestIsActivity(t *testing.T) {
+	s := retiring()
+	Apply(&s, message(bus.DiscussionMessageMessageTypeThreadStart, threadOne, "gateway"), base.Add(time.Minute))
+	if len(s.OpenThreads) != 1 || s.LastActivityTime == nil || s.Retirement == nil {
+		t.Fatalf("status %+v", s)
+	}
+}
+
 func TestASynthesisWithNoRetirementInProgressIsIgnored(t *testing.T) {
 	var s kubemootv1alpha1.CrewStatus
 	if Apply(&s, message(bus.DiscussionMessageMessageTypeSynthesis, retireID, "coordinator"), base) || s.Retirement != nil {
@@ -112,12 +136,34 @@ func TestASynthesisWithNoRetirementInProgressIsIgnored(t *testing.T) {
 	}
 }
 
-func TestMoreOpenThreadsThanTheSchemaHoldsAreNotRecorded(t *testing.T) {
-	var s kubemootv1alpha1.CrewStatus
-	for i := 0; i < maxOpenThreads+5; i++ {
-		Apply(&s, message(bus.DiscussionMessageMessageTypeThreadStart, string(rune('a'+i%26))+string(rune('a'+i/26))+"x", "g"), base)
+func startMany(s *kubemootv1alpha1.CrewStatus, n int) {
+	for i := 0; i < n; i++ {
+		Apply(s, message(bus.DiscussionMessageMessageTypeThreadStart, fmt.Sprintf("t%d", i), "g"), base)
 	}
-	if len(s.OpenThreads) != maxOpenThreads {
-		t.Fatalf("open threads %d", len(s.OpenThreads))
+}
+
+func TestMoreOpenThreadsThanTheListHoldsAreCountedNotLost(t *testing.T) {
+	var s kubemootv1alpha1.CrewStatus
+	startMany(&s, maxOpenThreads+5)
+	if len(s.OpenThreads) != maxOpenThreads || s.OpenThreadsOverflow != 5 {
+		t.Fatalf("listed %d, overflow %d", len(s.OpenThreads), s.OpenThreadsOverflow)
+	}
+}
+
+func TestClosingAnOverflowThreadCountsItDown(t *testing.T) {
+	var s kubemootv1alpha1.CrewStatus
+	startMany(&s, maxOpenThreads+2)
+	closeThread := func(id string) {
+		Apply(&s, message(bus.DiscussionMessageMessageTypeThreadClose, id, "c"), base.Add(time.Minute))
+	}
+	closeThread(fmt.Sprintf("t%d", maxOpenThreads)) // not in the list: it was an overflow thread
+	if s.OpenThreadsOverflow != 1 {
+		t.Fatalf("overflow %d", s.OpenThreadsOverflow)
+	}
+	closeThread("t0")
+	closeThread("never-seen")
+	closeThread("never-seen-either")
+	if s.OpenThreadsOverflow != 0 || len(s.OpenThreads) != maxOpenThreads-1 {
+		t.Fatalf("listed %d, overflow %d: the count never goes below zero", len(s.OpenThreads), s.OpenThreadsOverflow)
 	}
 }

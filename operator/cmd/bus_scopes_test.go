@@ -45,8 +45,8 @@ func TestEphemeralCrewScopesListOnlyTheEphemeralCrewsThatAreNotGoing(t *testing.
 	if err != nil || len(all) != 2 {
 		t.Fatalf("crewScopes lists every crew that is not going: %v %v", all, err)
 	}
-	got, err := ephemeralCrewScopes(cl)(context.Background())
-	if err != nil || len(got) != 1 || got[0].Crew != "scratch" {
+	got, err := ephemeralCrews(cl)(context.Background())
+	if err != nil || len(got) != 1 || got[0].Scope.Crew != "scratch" {
 		t.Fatalf("got %v %v", got, err)
 	}
 }

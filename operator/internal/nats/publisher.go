@@ -607,6 +607,17 @@ func (p *Publisher) Subscribe(subject string, handler nats.MsgHandler) (*nats.Su
 // Returns (nil, nil) when NATS is not configured. Returns a non-nil
 // subscription only after the consumer is provisioned successfully.
 func (p *Publisher) SubscribeDurable(stream, subject, durable string, handler nats.MsgHandler) (*nats.Subscription, error) {
+	return p.subscribeDurable(stream, subject, durable, nats.DeliverNew(), handler)
+}
+
+// SubscribeDurableSince is SubscribeDurable for a consumer that has none yet: it starts at the given time
+// instead of at the next message, so what was sent before the subscription existed is delivered too. A
+// consumer that exists keeps its own position, whatever the time.
+func (p *Publisher) SubscribeDurableSince(stream, subject, durable string, since time.Time, handler nats.MsgHandler) (*nats.Subscription, error) {
+	return p.subscribeDurable(stream, subject, durable, nats.StartTime(since), handler)
+}
+
+func (p *Publisher) subscribeDurable(stream, subject, durable string, deliver nats.SubOpt, handler nats.MsgHandler) (*nats.Subscription, error) {
 	if p.url == "" {
 		return nil, nil
 	}
@@ -631,7 +642,7 @@ func (p *Publisher) SubscribeDurable(stream, subject, durable string, handler na
 		nats.ManualAck(),
 		nats.AckWait(60*time.Second),
 		nats.MaxDeliver(5),
-		nats.DeliverNew(),
+		deliver,
 	)
 	if err != nil {
 		log.V(1).Info("Failed to create JetStream subscription", "stream", stream, "durable", durable, "error", err)

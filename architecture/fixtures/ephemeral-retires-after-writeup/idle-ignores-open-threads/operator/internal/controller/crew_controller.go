@@ -33,7 +33,9 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
+	"sigs.k8s.io/controller-runtime/pkg/handler"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
+	"sigs.k8s.io/controller-runtime/pkg/source"
 
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
 	kubemootnats "github.com/kubemoot/kubemoot/operator/internal/nats"
@@ -65,6 +67,9 @@ type CrewReconciler struct {
 	// Ledger keeps the entry of each retired crew in the Moot store's audit trail. Nil keeps the
 	// retirement's Event alone.
 	Ledger StoreOf[CrewLedger]
+	// Activity says when the operator has read the backlog of an ephemeral crew's discussion stream. An
+	// ephemeral crew is never retired before. Nil waits for nothing.
+	Activity ActivityState
 	// retire replaces the bus for asking a retiring crew for its write-up in tests.
 	retire retireRequester
 	// now replaces the clock in tests.
@@ -403,7 +408,7 @@ func setCrewCondition(crew *kubemootv1alpha1.Crew, conditionType string, status 
 
 // SetupWithManager sets up the controller with the Manager
 func (r *CrewReconciler) SetupWithManager(mgr ctrl.Manager) error {
-	return ctrl.NewControllerManagedBy(mgr).
+	b := ctrl.NewControllerManagedBy(mgr).
 		For(&kubemootv1alpha1.Crew{}).
 		// The ServiceAccount the crew's agents run as is made again when it is deleted.
 		Owns(&corev1.ServiceAccount{}).
@@ -426,6 +431,10 @@ func (r *CrewReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		).
 		// A rotated image pull secret reaches the crew namespace copies at once.
 		Watches(&corev1.Secret{}, enqueueCrewsForSecret(mgr.GetClient(), r.ConfigCache),
-			builder.WithPredicates(sourceSecretPredicate())).
-		Complete(r)
+			builder.WithPredicates(sourceSecretPredicate()))
+	if r.Activity != nil {
+		// A crew whose status has caught up with its stream is looked at again.
+		b = b.WatchesRawSource(source.Channel(r.Activity.Events(), &handler.EnqueueRequestForObject{}))
+	}
+	return b.Complete(r)
 }

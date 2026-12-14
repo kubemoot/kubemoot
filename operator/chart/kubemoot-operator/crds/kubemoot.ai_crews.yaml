@@ -419,6 +419,7 @@ spec:
                   Purpose is why the crew exists, in a sentence. The operator sets it when it forms an
                   ephemeral crew, and an ephemeral crew needs one. The ledger keeps only its digest.
                 maxLength: 512
+                minLength: 1
                 type: string
               retention:
                 default: {}
@@ -717,13 +718,34 @@ spec:
                 type: integer
               openThreads:
                 description: |-
-                  OpenThreads are the ids of the discussion threads the crew has started and not yet closed.
-                  An ephemeral crew with one is not idle.
+                  OpenThreads are the discussion threads the crew has started and not yet closed. An ephemeral
+                  crew with one is not idle, until the thread is older than the operator's maximum thread age.
                 items:
-                  type: string
+                  description: OpenThread is a discussion thread that has started
+                    and not closed.
+                  properties:
+                    id:
+                      description: ID is the thread id.
+                      type: string
+                    since:
+                      description: Since is when the operator saw the thread open.
+                      format: date-time
+                      type: string
+                  required:
+                  - id
+                  - since
+                  type: object
                 maxItems: 256
                 type: array
-                x-kubernetes-list-type: set
+                x-kubernetes-list-map-keys:
+                - id
+                x-kubernetes-list-type: map
+              openThreadsOverflow:
+                description: |-
+                  OpenThreadsOverflow counts the threads started while OpenThreads was full. While it is above zero
+                  the crew is busy, so a crew with more open threads than the list holds never looks idle.
+                format: int32
+                type: integer
               phase:
                 description: |-
                   Phase is the crew lifecycle: Pending while the coordinator is not yet running,

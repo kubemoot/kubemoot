@@ -27,6 +27,7 @@ import (
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
 	"github.com/kubemoot/kubemoot/operator/internal/busacct"
 	"github.com/kubemoot/kubemoot/operator/internal/controller"
+	"github.com/kubemoot/kubemoot/operator/internal/crewactivity"
 	kubemootnats "github.com/kubemoot/kubemoot/operator/internal/nats"
 	"github.com/kubemoot/kubemoot/operator/pkg/crewscope"
 	"github.com/kubemoot/kubemoot/operator/pkg/natsaccounts"
@@ -144,10 +145,26 @@ func crewScopes(c client.Reader) func(context.Context) ([]crewscope.Scope, error
 	return crewScopesWhere(c, func(*kubemootv1alpha1.Crew) bool { return true })
 }
 
-// ephemeralCrewScopes is crewScopes for the ephemeral crews alone: the ones whose activity the
-// operator records.
-func ephemeralCrewScopes(c client.Reader) func(context.Context) ([]crewscope.Scope, error) {
-	return crewScopesWhere(c, (*kubemootv1alpha1.Crew).IsEphemeral)
+// ephemeralCrews lists the ephemeral crews that are not going, with the time each was formed: the crews
+// whose activity the operator records.
+func ephemeralCrews(c client.Reader) crewactivity.CrewLister {
+	return func(ctx context.Context) ([]crewactivity.Followed, error) {
+		var list kubemootv1alpha1.CrewList
+		if err := c.List(ctx, &list); err != nil {
+			return nil, err
+		}
+		out := make([]crewactivity.Followed, 0, len(list.Items))
+		for i := range list.Items {
+			crew := &list.Items[i]
+			if !crew.DeletionTimestamp.IsZero() || !crew.IsEphemeral() {
+				continue
+			}
+			if s, err := crewscope.New(crew.Namespace, crew.Name); err == nil {
+				out = append(out, crewactivity.Followed{Scope: s, Formed: crew.CreationTimestamp.Time})
+			}
+		}
+		return out, nil
+	}
 }
 
 func crewScopesWhere(

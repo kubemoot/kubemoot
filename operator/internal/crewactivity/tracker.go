@@ -37,11 +37,18 @@ const resyncEvery = 15 * time.Second
 
 // Subscriber is the slice of a namespace's bus connection the tracker uses.
 type Subscriber interface {
-	SubscribeDurable(stream, subject, durable string, handler nats.MsgHandler) (*nats.Subscription, error)
+	SubscribeDurableSince(stream, subject, durable string, since time.Time, handler nats.MsgHandler) (*nats.Subscription, error)
+}
+
+// Followed is an ephemeral crew to follow: its scope, and when it was formed, where a new consumer starts so
+// the gap before the tracker first saw the crew is read too.
+type Followed struct {
+	Scope  crewscope.Scope
+	Formed time.Time
 }
 
 // CrewLister names the ephemeral crews to follow.
-type CrewLister func(ctx context.Context) ([]crewscope.Scope, error)
+type CrewLister func(ctx context.Context) ([]Followed, error)
 
 // Tracker is a leader-elected runnable that follows the discussion stream of each ephemeral crew
 // and records the crew's open threads, last activity and write-up on its status. Writing the status
@@ -56,6 +63,13 @@ type Tracker struct {
 	Now func() time.Time
 	// Resync overrides resyncEvery in tests.
 	Resync time.Duration
+	// CaughtUp is told, for each crew, when its consumer has no message left to read. Nil is a tracker
+	// whose crews never wait.
+	CaughtUp *CaughtUp
+	// pending reads the messages a subscription still has to deliver; nil asks the consumer.
+	pending func(*nats.Subscription) (uint64, error)
+	// pendingAfter reads how many messages follow the one just delivered; nil asks its metadata.
+	pendingAfter func(*nats.Msg) (uint64, error)
 
 	subs map[crewscope.Scope]*nats.Subscription
 }
@@ -104,12 +118,13 @@ func (t *Tracker) sync(ctx context.Context) {
 		return
 	}
 	want := map[crewscope.Scope]bool{}
-	for _, scope := range crews {
+	for _, crew := range crews {
+		scope := crew.Scope
 		want[scope] = true
 		if t.subs[scope] != nil {
 			continue
 		}
-		sub, serr := t.subscribe(ctx, scope)
+		sub, serr := t.subscribe(ctx, scope, crew.Formed)
 		if serr != nil {
 			log.V(1).Info("not following the crew yet", "namespace", scope.Namespace, "crew", scope.Crew, "err", serr.Error())
 			continue
@@ -122,25 +137,74 @@ func (t *Tracker) sync(ctx context.Context) {
 		if !want[scope] {
 			_ = sub.Drain()
 			delete(t.subs, scope)
+			t.reset(scope)
 		}
 	}
 }
 
-func (t *Tracker) subscribe(ctx context.Context, scope crewscope.Scope) (*nats.Subscription, error) {
+func (t *Tracker) subscribe(ctx context.Context, scope crewscope.Scope, formed time.Time) (*nats.Subscription, error) {
 	sub := t.Subscribers(scope.Namespace)
 	if sub == nil {
 		return nil, nil
 	}
 	log := logf.FromContext(ctx).WithName("crew-activity")
-	return sub.SubscribeDurable(bus.DiscussStream(scope.Crew), mesh.Identity{Namespace: scope.Namespace, Crew: scope.Crew}.DiscussWildcard(),
-		DurableName, func(m *nats.Msg) {
+	t.reset(scope)
+	s, err := sub.SubscribeDurableSince(bus.DiscussStream(scope.Crew), mesh.Identity{Namespace: scope.Namespace, Crew: scope.Crew}.DiscussWildcard(),
+		DurableName, formed, func(m *nats.Msg) {
 			if err := t.Record(ctx, m.Subject, m.Data); err != nil {
 				log.V(1).Info("could not record the message; the next one settles the state", "subject", m.Subject, "err", err.Error())
 			}
 			// Ack either way: a message that cannot be recorded now is not made better by a redelivery
 			// storm, and the thread's close, which the crew's state waits on, is its own message.
 			_ = m.Ack()
+			if left, perr := t.messagesAfter(m); perr == nil && left == 0 {
+				t.markCaughtUp(scope)
+			}
 		})
+	if err != nil || (s == nil && t.pending == nil) { // no bus here, or a failed subscription: nothing to read
+		return s, err
+	}
+	// A consumer with nothing to read delivers no message to say so: ask it.
+	if left, perr := t.messagesBehind(s); perr == nil && left == 0 {
+		t.markCaughtUp(scope)
+	}
+	return s, nil
+}
+
+func (t *Tracker) reset(scope crewscope.Scope) {
+	if t.CaughtUp != nil {
+		t.CaughtUp.Reset(scope)
+	}
+}
+
+func (t *Tracker) markCaughtUp(scope crewscope.Scope) {
+	if t.CaughtUp != nil {
+		t.CaughtUp.Mark(scope)
+	}
+}
+
+// messagesAfter is how many messages follow the one just delivered, from its JetStream metadata.
+func (t *Tracker) messagesAfter(m *nats.Msg) (uint64, error) {
+	if t.pendingAfter != nil {
+		return t.pendingAfter(m)
+	}
+	md, err := m.Metadata()
+	if err != nil {
+		return 0, err
+	}
+	return md.NumPending, nil
+}
+
+// messagesBehind is how many messages a consumer has not yet delivered or has delivered and not had acked.
+func (t *Tracker) messagesBehind(s *nats.Subscription) (uint64, error) {
+	if t.pending != nil {
+		return t.pending(s)
+	}
+	info, err := s.ConsumerInfo()
+	if err != nil {
+		return 0, err
+	}
+	return uint64(info.NumAckPending) + info.NumPending, nil
 }
 
 // Record folds one discussion message into the status of the crew its subject names.

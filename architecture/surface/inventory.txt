@@ -182,6 +182,7 @@ chart-value	kubemoot-operator	discussionGateway.tls.enabled
 chart-value	kubemoot-operator	discussionGateway.tls.plainListener
 chart-value	kubemoot-operator	ephemeralCrews
 chart-value	kubemoot-operator	ephemeralCrews.idleWindow
+chart-value	kubemoot-operator	ephemeralCrews.maxThreadAge
 chart-value	kubemoot-operator	ephemeralCrews.writeupSafetyWindow
 chart-value	kubemoot-operator	fitness
 chart-value	kubemoot-operator	fitness.sandboxReadRoles
@@ -926,6 +927,9 @@ crd-field	Crew.status.lastActivityTime
 crd-field	Crew.status.message
 crd-field	Crew.status.observedGeneration
 crd-field	Crew.status.openThreads
+crd-field	Crew.status.openThreads.id
+crd-field	Crew.status.openThreads.since
+crd-field	Crew.status.openThreadsOverflow
 crd-field	Crew.status.phase
 crd-field	Crew.status.ready
 crd-field	Crew.status.retention

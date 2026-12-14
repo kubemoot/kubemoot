@@ -48,6 +48,7 @@ spec:
             {{- end }}
             - --ephemeral-idle-window={{ .Values.ephemeralCrews.idleWindow }}
             - --ephemeral-writeup-safety-window={{ .Values.ephemeralCrews.writeupSafetyWindow }}
+            - --ephemeral-max-thread-age={{ .Values.ephemeralCrews.maxThreadAge }}
             - --fitness-sandbox-read-roles={{ include "kubemoot-operator.fitnessReadRoles" . | fromJsonArray | join "," }}
             - --health-probe-bind-address=:{{ .Values.health.port }}
             - --metrics-bind-address=:{{ .Values.metrics.port }}

@@ -54,7 +54,7 @@ Because the domain is the crew's, a crew must be **portable** across clusters - 
 | Field | Type | Description |
 |-------|------|-------------|
 | `description` | string | Human-readable purpose |
-| `purpose` | string | Why the crew exists, in a sentence (at most 512 characters). The operator sets it when it forms an ephemeral crew, and an ephemeral crew needs one. The ledger keeps its digest |
+| `purpose` | string | Why the crew exists, in a sentence (1 to 512 characters). The operator sets it when it forms an ephemeral crew, and an ephemeral crew needs one. The ledger keeps its digest |
 | `lifecycle` | object | How long the crew lives: `mode`, `idleWindow`, `parent`, `formerHash`. Left out, the crew is standing. See [Lifecycle](#lifecycle) |
 | `discussion` | object | Discussion gateway config (`enabled`, `resources`, `access`) - the HTTP entry point for external clients. Left out, `resources` asks for 5m CPU and 48Mi, may use 128Mi, and has no CPU limit; the operator sets `GOMEMLIMIT` to 90 percent of whatever memory limit applies. See [The door](../moot/#the-door) |
 | `memory` | object | Crew working-memory policy - see below |
@@ -80,7 +80,8 @@ The Moot owns every crew of its namespace. The status of an ephemeral crew adds:
 | Field | Description |
 |-------|-------------|
 | `status.lastActivityTime` | When its last discussion thread settled, as the operator saw it on the bus |
-| `status.openThreads` | The ids of the threads it started and has not closed |
+| `status.openThreads` | The threads it started and has not closed: `id` and `since`. A thread older than the operator's maximum thread age no longer holds the crew busy |
+| `status.openThreadsOverflow` | Open threads past the list's 256 bound. While above zero the crew is busy |
 | `status.retirement` | The retirement in progress: `threadId` of the write-up request, `requestedAt`, `writtenUpAt`, `closedAt`, `ledgerRecordedAt` and the `outcome` (`writeup` or `no-writeup`). Absent while the crew works |
 
 A standing crew records none of these.

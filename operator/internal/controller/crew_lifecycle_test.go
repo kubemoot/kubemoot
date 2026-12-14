@@ -13,6 +13,7 @@ import (
 	"k8s.io/client-go/tools/events"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/event"
 
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
 	"github.com/kubemoot/kubemoot/operator/pkg/secretscreen"
@@ -68,7 +69,7 @@ func at(t time.Time) *metav1.Time { m := metav1.NewTime(t); return &m }
 
 func TestAnEphemeralCrewIsIdleOnlyAfterItsLastThreadSettledForTheWindow(t *testing.T) {
 	window := 10 * time.Minute
-	s := LifecycleSettings{DefaultIdleWindow: window}
+	s := LifecycleSettings{DefaultIdleWindow: window, MaxThreadAge: 2 * time.Hour}
 	cases := []struct {
 		name  string
 		crew  func() *kubemootv1alpha1.Crew
@@ -82,10 +83,10 @@ func TestAnEphemeralCrewIsIdleOnlyAfterItsLastThreadSettledForTheWindow(t *testi
 			lifecycleBase.Add(window), stepAsk, 0},
 		{"a thread is open however old the activity", func() *kubemootv1alpha1.Crew {
 			c := ephemeralCrewAt(lifecycleBase)
-			c.Status.OpenThreads = []string{"t1"}
+			c.Status.OpenThreads = []kubemootv1alpha1.OpenThread{{ID: "t1", Since: metav1.NewTime(lifecycleBase)}}
 			c.Status.LastActivityTime = at(lifecycleBase)
 			return c
-		}, lifecycleBase.Add(24 * time.Hour), stepWait, 0},
+		}, lifecycleBase.Add(time.Hour), stepWait, time.Hour},
 		{"the last turn settled inside the window", func() *kubemootv1alpha1.Crew {
 			c := ephemeralCrewAt(lifecycleBase)
 			c.Status.LastActivityTime = at(lifecycleBase.Add(30 * time.Minute))
@@ -440,5 +441,146 @@ func TestSettingsFallBackToTheBuiltInWindows(t *testing.T) {
 	}
 	if got := (LifecycleSettings{WriteupSafetyWindow: time.Minute}).safetyWindow(); got != time.Minute {
 		t.Fatalf("got %v", got)
+	}
+}
+
+// fakeActivity is the tracker's word on whether a crew's status is current.
+type fakeActivity struct{ caughtUp bool }
+
+func (f *fakeActivity) Is(string, string) bool            { return f.caughtUp }
+func (f *fakeActivity) Events() <-chan event.GenericEvent { return nil }
+
+func TestACrewWhoseStatusHasNotCaughtUpWithTheBusIsLeftAlone(t *testing.T) {
+	// After a restart the status is as old as its last write and a backlog of settle signals may wait.
+	crew := ephemeralCrewAt(lifecycleBase)
+	crew.Status.LastActivityTime = at(lifecycleBase)
+	sc := newLifecycleScene(t, crew)
+	act := &fakeActivity{}
+	sc.r.Activity = act
+	sc.now = lifecycleBase.Add(24 * time.Hour)
+	if after := sc.step(t); after != 0 || len(sc.asker.asked) != 0 || sc.crew(t).Status.Retirement != nil {
+		t.Fatalf("a crew behind the bus is neither asked nor ended: %v %v", after, sc.asker.asked)
+	}
+	act.caughtUp = true
+	sc.step(t)
+	if len(sc.asker.asked) != 1 {
+		t.Fatalf("once it has caught up, the idle crew is asked: %v", sc.asker.asked)
+	}
+}
+
+func TestActivityAfterTheAskCancelsTheRetirementAndSaysSo(t *testing.T) {
+	sc := newLifecycleScene(t, ephemeralCrewAt(lifecycleBase))
+	sc.now = lifecycleBase.Add(10 * time.Minute)
+	sc.step(t) // asked
+	c := sc.crew(t)
+	c.Status.LastActivityTime = at(sc.now.Add(time.Minute)) // a person came back
+	if err := sc.r.Status().Update(context.Background(), c); err != nil {
+		t.Fatal(err)
+	}
+	sc.now = sc.now.Add(2 * time.Minute)
+	sc.step(t)
+	if got := sc.crew(t); got.Status.Retirement != nil {
+		t.Fatalf("the retirement is cancelled: %+v", got.Status.Retirement)
+	}
+	var saw bool
+	for len(sc.rec.Events) > 0 {
+		saw = saw || strings.Contains(<-sc.rec.Events, reasonRetireCancelled)
+	}
+	if !saw {
+		t.Fatal("the cancellation is an Event")
+	}
+	if len(sc.ledger.entries) != 0 {
+		t.Fatalf("a crew that was used is not in the ledger: %v", sc.ledger.entries)
+	}
+}
+
+func TestTheWriteupThreadAloneNeverCancelsTheRetirement(t *testing.T) {
+	sc := newLifecycleScene(t, ephemeralCrewAt(lifecycleBase))
+	sc.now = lifecycleBase.Add(10 * time.Minute)
+	sc.step(t)
+	c := sc.crew(t)
+	c.Status.LastActivityTime = at(lifecycleBase.Add(5 * time.Minute)) // before the ask
+	c.Status.Retirement.WrittenUpAt = at(sc.now)
+	if err := sc.r.Status().Update(context.Background(), c); err != nil {
+		t.Fatal(err)
+	}
+	sc.step(t)
+	if len(sc.ledger.entries) != 1 {
+		t.Fatalf("the answered retirement ends: %v", sc.ledger.entries)
+	}
+}
+
+func TestAnOpenThreadHoldsTheCrewOnlyUpToTheMaxThreadAge(t *testing.T) {
+	s := LifecycleSettings{DefaultIdleWindow: time.Minute, MaxThreadAge: 2 * time.Hour}
+	crew := ephemeralCrewAt(lifecycleBase)
+	crew.Status.OpenThreads = []kubemootv1alpha1.OpenThread{{ID: "lost", Since: metav1.NewTime(lifecycleBase)}}
+	crew.Status.LastActivityTime = at(lifecycleBase)
+	if d := decideLifecycle(crew, s, lifecycleBase.Add(119*time.Minute)); d.step != stepWait || d.stale != 0 {
+		t.Fatalf("a young thread holds the crew: %+v", d)
+	}
+	if d := decideLifecycle(crew, s, lifecycleBase.Add(121*time.Minute)); d.step != stepAsk || d.stale != 1 {
+		t.Fatalf("an old thread is taken as lost and counted: %+v", d)
+	}
+}
+
+func TestMoreThreadsThanTheListHoldsKeepTheCrewBusy(t *testing.T) {
+	s := LifecycleSettings{DefaultIdleWindow: time.Minute, MaxThreadAge: 2 * time.Hour}
+	crew := ephemeralCrewAt(lifecycleBase)
+	crew.Status.OpenThreadsOverflow = 3
+	crew.Status.LastActivityTime = at(lifecycleBase)
+	if d := decideLifecycle(crew, s, lifecycleBase.Add(time.Hour)); d.step != stepWait {
+		t.Fatalf("overflow reads as busy: %+v", d)
+	}
+}
+
+func TestAStaleThreadIsAWarningEvent(t *testing.T) {
+	crew := ephemeralCrewAt(lifecycleBase)
+	crew.Status.OpenThreads = []kubemootv1alpha1.OpenThread{{ID: "lost", Since: metav1.NewTime(lifecycleBase)}}
+	crew.Status.LastActivityTime = at(lifecycleBase)
+	sc := newLifecycleScene(t, crew)
+	sc.r.Lifecycle.MaxThreadAge = time.Hour
+	sc.now = lifecycleBase.Add(3 * time.Hour)
+	sc.step(t)
+	e := <-sc.rec.Events
+	if !strings.Contains(e, "Warning") || !strings.Contains(e, reasonStaleThread) {
+		t.Fatalf("got %q", e)
+	}
+}
+
+func TestMaxThreadAgeFallsBackToTheBuiltInDefault(t *testing.T) {
+	if (LifecycleSettings{}).maxThreadAge() != DefaultMaxThreadAge || (LifecycleSettings{MaxThreadAge: time.Minute}).maxThreadAge() != time.Minute {
+		t.Fatal("the age is the setting, else the default")
+	}
+}
+
+func TestTheCrewsStatusWriteKeepsWhatTheTrackerRecorded(t *testing.T) {
+	crew := ephemeralCrewAt(lifecycleBase)
+	crew.Status.LastActivityTime = at(lifecycleBase.Add(time.Minute))
+	crew.Status.OpenThreads = []kubemootv1alpha1.OpenThread{{ID: "t1", Since: metav1.NewTime(lifecycleBase)}}
+	crew.Status.OpenThreadsOverflow = 2
+	sc := newLifecycleScene(t, crew)
+	read := sc.crew(t)
+	if _, err := sc.r.updateAssessedStatus(context.Background(), read, crewAssessment{phase: "Ready", ready: true}); err != nil {
+		t.Fatal(err)
+	}
+	got := sc.crew(t).Status
+	if got.LastActivityTime == nil || len(got.OpenThreads) != 1 || got.OpenThreadsOverflow != 2 || got.Phase != "Ready" {
+		t.Fatalf("the assessment keeps the tracker's fields: %+v", got)
+	}
+}
+
+func TestACrewStatusWriteOverATrackerWriteConflictsInsteadOfOverwriting(t *testing.T) {
+	sc := newLifecycleScene(t, ephemeralCrewAt(lifecycleBase))
+	stale := sc.crew(t)
+	fresh := sc.crew(t)
+	fresh.Status.LastActivityTime = at(lifecycleBase.Add(time.Minute)) // the tracker wrote after the read
+	if err := sc.r.Status().Update(context.Background(), fresh); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sc.r.updateAssessedStatus(context.Background(), stale, crewAssessment{phase: "Ready", ready: true}); !apierrors.IsConflict(err) {
+		t.Fatalf("a stale status write is refused, so the tracker's activity is never lost: %v", err)
+	}
+	if sc.crew(t).Status.LastActivityTime == nil {
+		t.Fatal("the tracker's write stands")
 	}
 }
