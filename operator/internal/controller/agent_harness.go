@@ -172,7 +172,7 @@ func (r *AgentReconciler) buildContract(ctx context.Context, agent *kubemootv1al
 		},
 	}
 	if name, port, ok := r.findCrewGateway(ctx, agent.Namespace); ok {
-		c.Tools.Gateway = fmt.Sprintf("http://%s.%s:%d", name, agent.Namespace, port)
+		c.Tools.Gateway = r.toolEndpoint(name, agent.Namespace, port)
 		if r.ToolAuthz.Enabled() {
 			c.Tools.TokenFile = toolGatewayTokenFile
 		}

@@ -190,8 +190,8 @@ func (a *App) doors() (*modeldoor.Door, *toolsdoor.Door) {
 	m := modeldoor.New(modeldoor.Config{Namespace: a.c.Identity.Namespace, Crew: a.c.Identity.Crew,
 		Agent: a.c.Identity.Agent, Aliases: a.aliases, Phase: a2a.PhaseEvaluating, RequireTurn: true},
 		a.placer, a.reg, a.met)
-	t := toolsdoor.New(toolsdoor.Config{Gateway: a.c.Tools.Gateway, Enabled: a.c.Tools.Enabled,
-		Disabled: a.c.Tools.Disabled, RequireTurn: true}, a.reg, a.met)
+	t := toolsdoor.New(toolsdoor.Config{Gateway: a.c.Tools.Gateway, TokenFile: a.c.Tools.TokenFile,
+		Enabled: a.c.Tools.Enabled, Disabled: a.c.Tools.Disabled, RequireTurn: true}, a.reg, a.met)
 	return m, t
 }
 
