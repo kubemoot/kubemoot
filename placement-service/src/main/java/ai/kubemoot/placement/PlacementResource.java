@@ -66,12 +66,14 @@ public class PlacementResource {
     private final TicketTable table;
     private final ObjectMapper mapper;
     private final MeterRegistry registry;
+    private final MootBudgetMeter budget;
     private final Map<String, Timer> timers = new ConcurrentHashMap<>();
     private final Map<String, Counter> counters = new ConcurrentHashMap<>();
 
     @Inject
     public PlacementResource(PlacementEngine engine, CapacityVersion capacity, TicketTable table,
-                             ObjectMapper mapper, MeterRegistry registry) {
+                             ObjectMapper mapper, MeterRegistry registry, MootBudgetMeter budget) {
+        this.budget = budget;
         this.engine = engine;
         this.capacity = capacity;
         this.table = table;
@@ -83,6 +85,11 @@ public class PlacementResource {
     @Path("/place")
     public Response place(JsonNode body) {
         return timed("place", () -> {
+            var exhausted = budget.check(body.path(WireFields.NAMESPACE).asText(""));
+            if (exhausted.isPresent()) {
+                count("place", WireFields.BUDGET_EXHAUSTED);
+                return Response.status(Response.Status.CONFLICT).entity(budgetRefusal(exhausted.get())).build();
+            }
             Result result = engine.place(parse(body));
             count("place", result.reply() != null ? "placed" : result.refusal().code());
             if (result.reply() != null) {
@@ -159,8 +166,12 @@ public class PlacementResource {
     public Response outcomes(JsonNode body) {
         return timed("outcomes", () -> {
             String model = body.hasNonNull(WireFields.MODEL) ? body.path(WireFields.MODEL).asText() : null;
-            engine.outcome(body.path(WireFields.SERVER).asText(""), model, body.path("durationMs").asLong(0L),
-                    body.path("ok").asBoolean(true));
+            long durationMs = body.path("durationMs").asLong(0L);
+            engine.outcome(body.path(WireFields.SERVER).asText(""), model, durationMs, body.path("ok").asBoolean(true));
+            budget.record(body.path(WireFields.NAMESPACE).asText(""),
+                    Math.max(0L, body.path(WireFields.PROMPT_TOKENS).asLong(0L))
+                            + Math.max(0L, body.path(WireFields.COMPLETION_TOKENS).asLong(0L)),
+                    Math.max(0L, durationMs));
             return Response.noContent().build();
         });
     }
@@ -253,5 +264,19 @@ public class PlacementResource {
         } catch (IllegalArgumentException e) {
             throw new ErrorMappers.InvalidRequestException(e.getMessage());
         }
+    }
+
+    /** The refusal body of a call the Moot's budget stops: the dimension, the figures and when the window resets. */
+    private ObjectNode budgetRefusal(MootBudgetLedger.Exhausted e) {
+        String resets = java.time.Instant.ofEpochMilli(e.resetsAtMs()).toString();
+        ObjectNode n = mapper.createObjectNode();
+        n.put("code", WireFields.BUDGET_EXHAUSTED);
+        n.put(WireFields.REASON, "the Moot's " + e.dimension() + " budget is used (" + e.used() + " of "
+                + e.limit() + "); the window resets at " + resets);
+        n.put(WireFields.DIMENSION, e.dimension());
+        n.put(WireFields.USED, e.used());
+        n.put(WireFields.LIMIT, e.limit());
+        n.put(WireFields.RESETS_AT, resets);
+        return n;
     }
 }

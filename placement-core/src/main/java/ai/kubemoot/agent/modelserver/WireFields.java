@@ -12,5 +12,16 @@ public final class WireFields {
     public static final String REASON = "reason";
     public static final String PREDICTED = "predicted";
 
+    /** The refusal code of a call a Moot's budget stops, with the figures its body carries. */
+    public static final String BUDGET_EXHAUSTED = "budget_exhausted";
+    public static final String DIMENSION = "dimension";
+    public static final String USED = "used";
+    public static final String LIMIT = "limit";
+    public static final String RESETS_AT = "resetsAt";
+    /** The namespace and the model server's token counts a finished call reports. */
+    public static final String NAMESPACE = "namespace";
+    public static final String PROMPT_TOKENS = "promptTokens";
+    public static final String COMPLETION_TOKENS = "completionTokens";
+
     private WireFields() {}
 }
