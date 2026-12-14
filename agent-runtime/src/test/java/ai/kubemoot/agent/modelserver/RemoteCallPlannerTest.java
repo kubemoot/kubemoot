@@ -245,6 +245,22 @@ class RemoteCallPlannerTest {
                 "a lost outcome is a call's use that never reached the budget");
     }
 
+    @Test
+    void anOutcomeReportTheFullQueueDropsIsCountedLostAsQueueFull() throws Exception {
+        server.on("POST", "/placement/v1/outcomes", new Reply(204, "", 60_000));
+        var arrived = server.expectArrivals(1);
+        planner.recordUnplacedUsage(100, true, new CallUsage(1, 1));
+        assertTrue(FakePlacementServer.await(arrived));
+
+        // the one reporting thread is busy with the held report; more reports than the queue holds are offered
+        for (int i = 0; i < 2_100; i++) {
+            planner.recordUnplacedUsage(100, true, new CallUsage(1, 1));
+        }
+
+        assertTrue(registry.counter("kubemoot_placement_reports_lost_total", "why", "queue_full").count() >= 1.0,
+                "a report the full queue rejects never reached the budget, and is counted");
+    }
+
     private void awaitCount(String why, double expected) throws InterruptedException {
         for (int i = 0; i < 200 && registry.counter("kubemoot_placement_reports_lost_total", "why", why)
                 .count() < expected; i++) {
