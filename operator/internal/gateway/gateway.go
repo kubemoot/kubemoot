@@ -13,6 +13,16 @@ You may obtain a copy of the License at
 // resources and a Renderer turns it into the objects that product serves; the operator applies
 // them and knows nothing else about the product. A second product is a second Renderer. The
 // conformance suite in gatewaytest says what any Renderer must give.
+//
+// The package is stable and mostly concrete: five packages import it (the operator's main, the
+// controller, the agentgateway renderer and its test decider, the conformance suite) and it imports
+// no Kubemoot package. Counting its eleven declared types, one is an interface (Renderer), so A is
+// about 0.09 and I is 0 (0.17 if k8s.io/apimachinery counts as a dependency), which puts D' at 0.74
+// to 0.91. That is a deliberate exception to D' <= 0.3, as for workspacetools: the package is the
+// data contract (Input and its parts) that the controller fills and every renderer reads, and an
+// interface per struct would add nothing a second renderer needs. The behaviour a second product
+// replaces is already the one interface, Renderer; splitting the helpers (names, caller list,
+// issuer) into sub-packages would leave this package's own numbers as they are.
 package gateway
 
 import (
