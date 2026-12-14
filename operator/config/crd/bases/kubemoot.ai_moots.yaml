@@ -100,9 +100,158 @@ spec:
                 type: object
               crews:
                 description: |-
-                  Crews is the policy for the crews that form in the namespace. Reserved for the crew pool
-                  and its limits.
+                  Crews is the policy for the crews that form in the namespace: the pool of agent templates
+                  a formation may recruit from, the limits on count, depth and budget, and whether the Moot
+                  may form crews on its own. Absent, the built-in defaults of EffectiveCrews apply: formation
+                  off, no template selected, no budget.
+                properties:
+                  formation:
+                    description: Formation says whether the Moot may form crews on
+                      its own, and who approves each one.
+                    properties:
+                      approval:
+                        description: |-
+                          Approval is who approves each formation: nobody, the person whose question caused it, or a
+                          person with update on the Moot. Unset: asker.
+                        enum:
+                        - none
+                        - asker
+                        - admin
+                        type: string
+                      enabled:
+                        default: false
+                        description: Enabled lets the Moot form crews on its own.
+                          Off by default.
+                        type: boolean
+                    type: object
+                  limits:
+                    description: Limits bound the crews of the namespace and the model
+                      use they cause.
+                    properties:
+                      budget:
+                        description: |-
+                          Budget is what the namespace's model calls may use per window, counted by the placement
+                          service. Unset: nothing is limited, and use is still metered.
+                        properties:
+                          acceleratorSeconds:
+                            description: |-
+                              AcceleratorSeconds is the seconds of model call time per window: the time each call held its
+                              placement ticket on a server, concurrent calls each counted. Unset: not limited.
+                            format: int64
+                            minimum: 1
+                            type: integer
+                          tokens:
+                            description: |-
+                              Tokens is the prompt plus completion tokens per window, as the model servers count them. Unset:
+                              tokens are not limited.
+                            format: int64
+                            minimum: 1
+                            type: integer
+                          window:
+                            description: |-
+                              Window is the length of the budget window: it starts at the first metered call after the last
+                              window ended. Unset: 24h.
+                            type: string
+                        type: object
+                        x-kubernetes-validations:
+                        - message: window is from 1m to 720h
+                          rule: '!has(self.window) || (duration(self.window) >= duration(''1m'')
+                            && duration(self.window) <= duration(''720h''))'
+                      maxAgentsPerCrew:
+                        description: |-
+                          MaxAgentsPerCrew is the most agents a formed crew may hold. It gates formation and recruits
+                          only. Unset: 8.
+                        format: int32
+                        maximum: 64
+                        minimum: 1
+                        type: integer
+                      maxCrews:
+                        description: |-
+                          MaxCrews is the most crews the Moot holds at once, standing crews counted. It gates the
+                          formation of ephemeral crews only: a standing crew is declared by an installer and never refused.
+                          Unset: 8.
+                        format: int32
+                        maximum: 256
+                        minimum: 0
+                        type: integer
+                      maxDepth:
+                        description: |-
+                          MaxDepth is the longest parent chain of ephemeral crews (spec.lifecycle.parent). 1 means the
+                          Moot forms crews and no crew forms a sub-crew. Unset: 2.
+                        format: int32
+                        maximum: 5
+                        minimum: 1
+                        type: integer
+                    type: object
+                  pool:
+                    description: Pool says which agent templates a formation may recruit
+                      from.
+                    properties:
+                      templates:
+                        description: |-
+                          Templates selects the Agents flagged spec.template: true in the Moot's namespace that may be
+                          recruited, by the labels they carry. An empty selector ({}) matches every template; unset
+                          matches none.
+                        properties:
+                          matchExpressions:
+                            description: matchExpressions is a list of label selector
+                              requirements. The requirements are ANDed.
+                            items:
+                              description: |-
+                                A label selector requirement is a selector that contains values, a key, and an operator that
+                                relates the key and values.
+                              properties:
+                                key:
+                                  description: key is the label key that the selector
+                                    applies to.
+                                  type: string
+                                operator:
+                                  description: |-
+                                    operator represents a key's relationship to a set of values.
+                                    Valid operators are In, NotIn, Exists and DoesNotExist.
+                                  type: string
+                                values:
+                                  description: |-
+                                    values is an array of string values. If the operator is In or NotIn,
+                                    the values array must be non-empty. If the operator is Exists or DoesNotExist,
+                                    the values array must be empty. This array is replaced during a strategic
+                                    merge patch.
+                                  items:
+                                    type: string
+                                  type: array
+                                  x-kubernetes-list-type: atomic
+                              required:
+                              - key
+                              - operator
+                              type: object
+                            type: array
+                            x-kubernetes-list-type: atomic
+                          matchLabels:
+                            additionalProperties:
+                              type: string
+                            description: |-
+                              matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels
+                              map is equivalent to an element of matchExpressions, whose key field is "key", the
+                              operator is "In", and the values array contains only "value". The requirements are ANDed.
+                            type: object
+                        type: object
+                        x-kubernetes-map-type: atomic
+                    type: object
                 type: object
+                x-kubernetes-validations:
+                - message: a budget needs tokens or acceleratorSeconds; leave budget
+                    out to meter without limiting
+                  rule: '!has(self.limits) || !has(self.limits.budget) || has(self.limits.budget.tokens)
+                    || has(self.limits.budget.acceleratorSeconds)'
+                - message: 'formation.enabled needs pool.templates: a Moot that may
+                    form crews but names no template can never form one'
+                  rule: '!has(self.formation) || !has(self.formation.enabled) || !self.formation.enabled
+                    || (has(self.pool) && has(self.pool.templates))'
+                - message: 'maxDepth above 1 needs formation.enabled: sub-crews exist
+                    only where the Moot forms crews'
+                  rule: '!has(self.limits) || !has(self.limits.maxDepth) || self.limits.maxDepth
+                    <= 1 || (has(self.formation) && has(self.formation.enabled) &&
+                    self.formation.enabled)'
               door:
                 description: Door is who may ask, for every crew of the namespace.
                 properties:
@@ -874,6 +1023,35 @@ spec:
                       type: string
                     type: array
                 type: object
+              budget:
+                description: |-
+                  Budget is the budget window as the placement service's meter holds it. The operator writes
+                  it from the meter; the placement service never writes status.
+                properties:
+                  acceleratorSecondsUsed:
+                    description: AcceleratorSecondsUsed is the seconds of model call
+                      time counted in this window.
+                    format: int64
+                    type: integer
+                  tokensUsed:
+                    description: TokensUsed is the prompt and completion tokens the
+                      model servers reported in this window.
+                    format: int64
+                    type: integer
+                  windowEnd:
+                    description: WindowEnd is when the current window ends and the
+                      figures start again.
+                    format: date-time
+                    type: string
+                  windowStart:
+                    description: WindowStart is when the current window began. Unset
+                      until the first metered call.
+                    format: date-time
+                    type: string
+                required:
+                - acceleratorSecondsUsed
+                - tokensUsed
+                type: object
               bus:
                 description: Bus is the namespace's NATS account as the operator signed
                   it.
@@ -1010,6 +1188,46 @@ spec:
                   describes.
                 format: int64
                 type: integer
+              pool:
+                description: Pool counts the namespace's crews and agents against
+                  the limits of spec.crews.
+                properties:
+                  agents:
+                    description: Agents is the namespace's agents that are not templates.
+                    format: int32
+                    type: integer
+                  crews:
+                    description: Crews is every crew of the namespace now, standing
+                      and ephemeral.
+                    format: int32
+                    type: integer
+                  deepestChain:
+                    description: DeepestChain is the longest parent chain among the
+                      ephemeral crews (1 for a crew with no parent).
+                    format: int32
+                    type: integer
+                  ephemeralCrews:
+                    description: EphemeralCrews is the crews of the namespace that
+                      are ephemeral.
+                    format: int32
+                    type: integer
+                  podsRemaining:
+                    description: PodsRemaining is the pods the namespace's ResourceQuota
+                      still allows. Unset when no quota covers pods.
+                    format: int32
+                    type: integer
+                  templates:
+                    description: Templates is the agents flagged template that the
+                      pool selects.
+                    format: int32
+                    type: integer
+                required:
+                - agents
+                - crews
+                - deepestChain
+                - ephemeralCrews
+                - templates
+                type: object
             type: object
         type: object
         x-kubernetes-validations:

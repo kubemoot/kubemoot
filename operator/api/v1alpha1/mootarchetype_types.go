@@ -32,6 +32,7 @@ import (
 //
 // CrewSchedulingPolicy.spec.rules[].phase is validated against the active
 // archetype's Phases at admission time.
+// +kubebuilder:validation:XValidation:rule="!has(self.recruit) || !has(self.recruit.when) || self.recruit.when != 'gap' || (has(self.recruit.signal) && has(self.signals) && self.signals.exists(s, s.name == self.recruit.signal))",message="recruit.when gap needs recruit.signal, and it must name an entry of spec.signals"
 type MootArchetypeSpec struct {
 	// Description is the human-readable explanation of this archetype.
 	// +optional
@@ -74,6 +75,12 @@ type MootArchetypeSpec struct {
 	// implies sequential progression through Phases in declaration order.
 	// +optional
 	StateMachine *ArchetypeStateMachine `json:"stateMachine,omitempty"`
+
+	// Recruit declares when the coordinator may ask for more help. Absent means when: never.
+	// The archetype says when recruiting is allowed; the Moot (spec.crews) says whether it may
+	// happen and how much.
+	// +optional
+	Recruit *ArchetypeRecruit `json:"recruit,omitempty"`
 }
 
 // ArchetypePhase declares one phase by name plus optional metadata.
@@ -262,6 +269,53 @@ type ArchetypeReview struct {
 	// "always"; the field has no CRD default, so an archetype that sets none sets no variable.
 	// +optional
 	When ReviewWhen `json:"when,omitempty"`
+}
+
+// RecruitWhen says when the coordinator may ask for more help.
+// +kubebuilder:validation:Enum=never;gap
+type RecruitWhen string
+
+// RecruitScope says what a recruit request asks for.
+// +kubebuilder:validation:Enum=agent;crew
+type RecruitScope string
+
+const (
+	// RecruitWhenNever: the coordinator never asks for more help.
+	RecruitWhenNever RecruitWhen = "never"
+	// RecruitWhenGap: the coordinator may ask when the discussion signals a capability gap.
+	RecruitWhenGap RecruitWhen = "gap"
+	// RecruitScopeAgent asks for one more agent.
+	RecruitScopeAgent RecruitScope = "agent"
+	// RecruitScopeCrew asks for a sub-crew.
+	RecruitScopeCrew RecruitScope = "crew"
+)
+
+// ArchetypeRecruit declares when and how the coordinator may ask for more help.
+type ArchetypeRecruit struct {
+	// When is never (the default) or gap: the coordinator may ask for more help when the
+	// discussion signals a capability gap.
+	// +kubebuilder:default=never
+	// +optional
+	When RecruitWhen `json:"when,omitempty"`
+
+	// Signal is the name of the archetype signal that carries the request. Required when when is
+	// gap, and it names an entry of spec.signals.
+	// +kubebuilder:validation:MaxLength=32
+	// +optional
+	Signal string `json:"signal,omitempty"`
+
+	// Scope is whether a request is for one more agent or for a sub-crew. Unset: agent.
+	// +kubebuilder:default=agent
+	// +optional
+	Scope RecruitScope `json:"scope,omitempty"`
+
+	// MaxPerDiscussion is the requests honored per discussion. A request past it is not forwarded
+	// and the signal is answered as declined. Unset: 1.
+	// +kubebuilder:validation:Minimum=0
+	// +kubebuilder:validation:Maximum=4
+	// +kubebuilder:default=1
+	// +optional
+	MaxPerDiscussion *int32 `json:"maxPerDiscussion,omitempty"`
 }
 
 // RatifyRoster says who ratifies the draft.

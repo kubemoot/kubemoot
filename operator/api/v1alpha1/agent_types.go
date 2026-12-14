@@ -285,7 +285,16 @@ type HarnessSpec struct {
 // +kubebuilder:validation:XValidation:rule="!has(self.harness) || self.harness.mode != 'sidecar' || has(self.harness.image) || (has(self.harness.name) && self.harness.name == 'goose') || (has(self.deployment) && has(self.deployment.image))",message="harness.mode sidecar needs the harness image: set harness.image or deployment.image, or name the harness goose"
 // +kubebuilder:validation:XValidation:rule="!has(self.harness) || !has(self.harness.concurrency) || self.harness.concurrency <= 1 || self.harness.mode == 'sidecar'",message="harness.concurrency above 1 needs harness.mode sidecar"
 // +kubebuilder:validation:XValidation:rule="!has(self.harness) || !has(self.harness.nativeTools) || self.harness.nativeTools == 'none' || self.harness.mode == 'sidecar'",message="harness.nativeTools other than none needs harness.mode sidecar"
+// +kubebuilder:validation:XValidation:rule="has(self.template) == has(oldSelf.template) && (!has(self.template) || self.template == oldSelf.template)",message="template is immutable: flipping a live agent into a template would stop its pod, and flipping a template into a live agent would start one no crew asked for"
 type AgentSpec struct {
+	// Template marks the Agent as a template a Moot may recruit from (spec.crews.pool.templates).
+	// A template is dormant: it gets no Deployment, Service or pod, publishes no resume, counts
+	// toward no crew's agents, and reports Template=True. It is selected by the labels it carries
+	// and belongs to the Moot's namespace like any Agent. It cannot change after the Agent is made.
+	// +kubebuilder:default=false
+	// +optional
+	Template bool `json:"template,omitempty"`
+
 	// Type is the agent type (chat, task, workflow)
 	// +kubebuilder:validation:Enum=chat;task;workflow
 	// +kubebuilder:default=chat

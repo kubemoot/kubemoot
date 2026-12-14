@@ -979,6 +979,14 @@ spec:
                   KUBEMOOT_MODEL_TEMPERATURE env var.
                 pattern: ^((0|1)(\.[0-9]+)?|2(\.0+)?)?$
                 type: string
+              template:
+                default: false
+                description: |-
+                  Template marks the Agent as a template a Moot may recruit from (spec.crews.pool.templates).
+                  A template is dormant: it gets no Deployment, Service or pod, publishes no resume, counts
+                  toward no crew's agents, and reports Template=True. It is selected by the labels it carries
+                  and belongs to the Moot's namespace like any Agent. It cannot change after the Agent is made.
+                type: boolean
               think:
                 description: |-
                   Think controls whether the model emits a reasoning chain before
@@ -1057,6 +1065,11 @@ spec:
             - message: harness.nativeTools other than none needs harness.mode sidecar
               rule: '!has(self.harness) || !has(self.harness.nativeTools) || self.harness.nativeTools
                 == ''none'' || self.harness.mode == ''sidecar'''
+            - message: 'template is immutable: flipping a live agent into a template
+                would stop its pod, and flipping a template into a live agent would
+                start one no crew asked for'
+              rule: has(self.template) == has(oldSelf.template) && (!has(self.template)
+                || self.template == oldSelf.template)
           status:
             description: AgentStatus defines the observed state of Agent
             properties:
