@@ -59,6 +59,26 @@ kubectl krew install kmoot
 The plugin is listed in the krew index after its first krew-index pull request merges. Until then,
 install it from the release archive above. Shorten the command with `alias km='kubectl kmoot'` if you like.
 
+### Demo or production
+
+`kubectl kmoot install --mode demo|production` chooses the install mode; the default is `demo`.
+
+- **Demo** is for a first look: anonymous callers may ask the hello crew, and the dashboard is readable without signing in.
+- **Production** installs the chart's [hardened production profile](../../operating/hardened-production-profile/)
+  (`global.mode=production`): no anonymous callers, the hello Moot included; Kubernetes token authentication on the
+  crew liaison; network policies on NATS monitoring and the model servers; and the broad conversation grants shipped
+  unbound.
+
+The interactive install asks for the mode with demo preselected, and `--yes` takes demo. The plan, the dry run and
+the install record show the mode, and `--rerun` continues with the recorded one. Set the mode only with `--mode`:
+`--set global.mode` and a `-f` values file that sets it are refused.
+
+In production, `--ask` asks as an identified caller, the way `kubectl kmoot conversation ask` does: your
+kubeconfig's bearer token, a ServiceAccount token it mints, or a saved sign-in. A kubeconfig that holds only a
+client certificate (kind's default) has none of these; the installer then says how to ask as an identified caller,
+with `--token-service-account NAMESPACE/NAME` or `kubectl kmoot login`. The installer does not bind the access
+grants a person needs in production; grant them as the hardened production profile describes.
+
 ---
 
 ## Prerequisites
