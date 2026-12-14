@@ -2447,7 +2447,7 @@ func (r *MCPGatewayReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	// including the kubemoot.ai/core-mcp offer, and do not bump the generation.
 	specChangedOnly := builder.WithPredicates(predicate.Or(predicate.GenerationChangedPredicate{}, predicate.LabelChangedPredicate{}))
 
-	return ctrl.NewControllerManagedBy(mgr).
+	b := ctrl.NewControllerManagedBy(mgr).
 		For(&kubemootv1alpha1.MCPGateway{}).
 		Owns(&appsv1.Deployment{}).
 		Owns(&corev1.Service{}).
@@ -2478,24 +2478,6 @@ func (r *MCPGatewayReconciler) SetupWithManager(mgr ctrl.Manager) error {
 			handler.EnqueueRequestsFromMapFunc(r.findGatewaysInNamespace),
 			specChangedOnly,
 		).
-		// Watch the Agents, the Crew and the ServiceAccounts: the tool gateway allows each caller
-		// the tools its agents declare, so an added, edited or removed agent or account reaches the
-		// rules on the reconcile this starts, and a removed account is refused at once.
-		Watches(
-			&kubemootv1alpha1.Agent{},
-			handler.EnqueueRequestsFromMapFunc(r.findGatewaysInNamespace),
-			specChangedOnly,
-		).
-		Watches(
-			&kubemootv1alpha1.Crew{},
-			handler.EnqueueRequestsFromMapFunc(r.findGatewaysInNamespace),
-			specChangedOnly,
-		).
-		Watches(
-			&corev1.ServiceAccount{},
-			handler.EnqueueRequestsFromMapFunc(r.findGatewaysInNamespace),
-			builder.WithPredicates(accountAddedOrRemoved()),
-		).
 		// Watch MCPCatalogs — same spec-change-only filter.
 		Watches(
 			&kubemootv1alpha1.MCPCatalog{},
@@ -2511,9 +2493,35 @@ func (r *MCPGatewayReconciler) SetupWithManager(mgr ctrl.Manager) error {
 				func() client.ObjectList { return &kubemootv1alpha1.MCPGatewayList{} },
 				"mcpgateway"),
 		).
-		Named("mcpgateway").
-		WithOptions(controller.Options{MaxConcurrentReconciles: 1}).
-		Complete(r)
+		Named("mcpgateway")
+	// With tool authorization off the gateway controller watches exactly what it did before it
+	// existed: a flag that is off adds no watch and no reconcile.
+	if r.ToolAuthz.Enabled() {
+		b = r.watchToolCallers(b, specChangedOnly)
+	}
+	return b.WithOptions(controller.Options{MaxConcurrentReconciles: 1}).Complete(r)
+}
+
+// watchToolCallers adds the watches that keep the tool gateway's rules current: the tool gateway
+// allows each caller the tools its agents declare, so an added, edited or removed agent or account
+// reaches the rules on the reconcile this starts, and a removed account is refused at once.
+func (r *MCPGatewayReconciler) watchToolCallers(b *builder.Builder, specChangedOnly builder.WatchesOption) *builder.Builder {
+	return b.
+		Watches(
+			&kubemootv1alpha1.Agent{},
+			handler.EnqueueRequestsFromMapFunc(r.findGatewaysInNamespace),
+			specChangedOnly,
+		).
+		Watches(
+			&kubemootv1alpha1.Crew{},
+			handler.EnqueueRequestsFromMapFunc(r.findGatewaysInNamespace),
+			specChangedOnly,
+		).
+		Watches(
+			&corev1.ServiceAccount{},
+			handler.EnqueueRequestsFromMapFunc(r.findGatewaysInNamespace),
+			builder.WithPredicates(accountAddedOrRemoved()),
+		)
 }
 
 // gatewayLogLevelEnv returns the Spring env var that sets the kubemoot gateway log level;
