@@ -65,9 +65,9 @@ check "a directory with no export fails" "1" "$(status_of bash "$reg" serve "${r
 check "trust succeeds" "0" "$(status_of bash "$reg" trust kubemoot)"
 check "every node gets the hosts file" "2" "$(grep -c '^docker exec -i kubemoot-.* tee /etc/containerd/certs.d/localhost:5001/hosts.toml$' "$LOG")"
 check "the gateway of the kind network is where the nodes pull from" "yes" \
-  "$(node_config localhost:5001 172.18.0.1:5001 | grep -q 'host."http://172.18.0.1:5001"' && echo yes || echo no)"
+  "$(grep -q 'host."http://172.18.0.1:5001"' <<<"$(node_config localhost:5001 172.18.0.1:5001)" && echo yes || echo no)"
 check "the hosts file keeps the name the chart uses as the server" "yes" \
-  "$(node_config localhost:5001 g:5001 | grep -q '^server = "http://localhost:5001"' && echo yes || echo no)"
+  "$(grep -q '^server = "http://localhost:5001"' <<<"$(node_config localhost:5001 g:5001)" && echo yes || echo no)"
 check "no cluster name is a usage error" "1" "$(status_of bash "$reg" trust)"
 check "an unknown mode is a usage error" "64" "$(bash "$reg" nope >/dev/null 2>&1 && echo 0 || echo "$?")"
 

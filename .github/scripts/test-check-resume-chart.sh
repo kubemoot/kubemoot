@@ -15,7 +15,7 @@ expect() { # name want(0|1) root
   got=$?
   if [ "$got" -eq "$2" ]; then echo "ok   $1"; else echo "FAIL $1: want exit $2, got $got"; sed 's/^/       /' "${work}/out"; fails=$((fails + 1)); fi
 }
-copy() { rm -rf "${work}/t"; mkdir -p "${work}/t/.github"; cp -r "${repo}/.github/workflows" "${work}/t/.github/"; cp -r "${repo}/.github/scripts" "${work}/t/.github/"; }
+copy() { rm -rf "${work}/t"; mkdir -p "${work}/t/.github"; cp -R "${repo}/.github/workflows" "${work}/t/.github/"; cp -R "${repo}/.github/scripts" "${work}/t/.github/"; }
 
 expect "the repository's workflows resume the chart" 0 "$repo"
 

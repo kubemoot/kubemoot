@@ -27,7 +27,7 @@ trap 'rm -rf "$work"' EXIT
 new_repo() {
   local dir="$work/$1"
   mkdir -p "$dir/vllm/charts"
-  cp -r "$repo_root/vllm/charts/kubemoot-vllm" "$dir/vllm/charts/"
+  cp -R "$repo_root/vllm/charts/kubemoot-vllm" "$dir/vllm/charts/"
   git -C "$dir" init -q
   git -C "$dir" -c user.name=t -c user.email=t@example.com add -A
   git -C "$dir" -c user.name=t -c user.email=t@example.com commit -q -m "chart"

@@ -28,7 +28,7 @@ link_flags() {
 
 # is_static BINARY: true when the Go build info records a build with cgo off.
 is_static() {
-  "${GO:-go}" version -m "$1" | grep -qx $'\tbuild\tCGO_ENABLED=0'
+  grep -qx $'\tbuild\tCGO_ENABLED=0' <<<"$("${GO:-go}" version -m "$1")"
 }
 
 main() {

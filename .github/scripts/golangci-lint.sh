@@ -13,7 +13,7 @@ fi
 
 bin="$(go env GOPATH)/bin/golangci-lint"
 # Reuse an installed binary of the pinned version (a warm self-hosted runner).
-if ! "${bin}" version 2>/dev/null | grep -q "version ${version#v} "; then
+if ! grep -q "version ${version#v} " <<<"$("${bin}" version 2>/dev/null)"; then
   go install "github.com/golangci/golangci-lint/v2/cmd/golangci-lint@${version}"
 fi
 "${bin}" run ./...

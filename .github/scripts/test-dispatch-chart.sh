@@ -45,7 +45,7 @@ jobs=0 gated=0
 for f in "${repo}"/.github/workflows/release*.yaml; do
   grep -q '^  resume-chart:$' "$f" || continue
   jobs=$((jobs + 1))
-  awk '/^  resume-chart:$/{f=1;next} f&&/^  [A-Za-z0-9_-]+:/{exit} f' "$f" | grep -qxF "$gate" && gated=$((gated + 1))
+  grep -qxF "$gate" <<<"$(awk '/^  resume-chart:$/{f=1;next} f&&/^  [A-Za-z0-9_-]+:/{exit} f' "$f")" && gated=$((gated + 1))
 done
 check "every resume-chart job carries the workflow_dispatch gate" "$jobs" "$gated"
 check "there are resume-chart jobs to gate" 1 "$([ "$jobs" -gt 0 ] && echo 1 || echo 0)"
