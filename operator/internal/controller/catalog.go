@@ -148,14 +148,22 @@ func byListedName(server *aiv1alpha1.ModelServer, facts []catalogFacts, models m
 			out[name] = m
 		}
 	}
+	addSpellings(out, listed, models)
+	return out
+}
+
+// addSpellings adds each Model written differently from its listed name (phi4-mini for
+// phi4-mini:latest) under the listed name, unless a Model already holds that name.
+func addSpellings(out map[string]*aiv1alpha1.Model, listed map[string]string, models map[string]*aiv1alpha1.Model) {
 	for name, m := range models {
-		if as, ok := listed[aiv1alpha1.NormalizeModelName(name)]; ok && as != name {
-			if _, taken := out[as]; !taken {
-				out[as] = m
-			}
+		as, ok := listed[aiv1alpha1.NormalizeModelName(name)]
+		if !ok || as == name {
+			continue
+		}
+		if _, taken := out[as]; !taken {
+			out[as] = m
 		}
 	}
-	return out
 }
 
 // isListedAs reports whether the engine lists the model under some spelling.
