@@ -79,7 +79,8 @@ class ToolRouterTest {
         @SuppressWarnings("unchecked")
         Map<String, Object> result = (Map<String, Object>) handle(new ToolRouter(manager, meta), "tools/list", Map.of()).result();
         assertEquals(List.of(
-            Map.of("name", "echo", "description", "", "inputSchema", Map.of()),
+            Map.of("name", "echo", "description", "", "inputSchema", Map.of(),
+                "_meta", Map.of("kubemoot.ai/server", "s1", "kubemoot.ai/tool", "echo")),
             Map.of("name", "search_tools", "description", "find", "inputSchema", Map.of("a", 1))),
             result.get("tools"));
     }
