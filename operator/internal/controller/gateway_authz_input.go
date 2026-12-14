@@ -66,7 +66,7 @@ func (r *MCPGatewayReconciler) buildAuthzInput(ctx context.Context, gw *kubemoot
 // MCP transport it serves.
 func gatewayBackend(gw *kubemootv1alpha1.MCPGateway) gateway.Backend {
 	return gateway.Backend{
-		Host: gw.Name + "." + gw.Namespace + ".svc.cluster.local", Port: gatewayToolPort(gw),
+		Service: gw.Name, Host: gw.Name + "." + gw.Namespace + ".svc.cluster.local", Port: gatewayToolPort(gw),
 		Path: streamablePath, Transport: gateway.TransportSSE,
 	}
 }

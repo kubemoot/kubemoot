@@ -46,6 +46,9 @@ type Object = *unstructured.Unstructured
 type Renderer interface {
 	// Name names the product, for logs and status.
 	Name() string
+	// ServiceName is the name of the Service in front of the product's proxy, in the Input's
+	// namespace and on the Input's Port: the host an agent calls for its tools.
+	ServiceName(in Input) string
 	// ProxySelector is the label set of the pods that serve the product's proxy for the gateway the
 	// Input names. Only these pods may reach the Backend's tool port.
 	ProxySelector(in Input) map[string]string
@@ -83,8 +86,11 @@ type Input struct {
 
 // Backend is where the product sends every call.
 type Backend struct {
-	Host string
-	Port int32
+	// Service is the name of the Backend's Kubernetes Service in the Input's namespace. The REST
+	// route that lists one person's tools reaches it there; empty leaves that route out.
+	Service string
+	Host    string
+	Port    int32
 	// Path is the Backend's MCP path, empty for /mcp.
 	Path string
 	// Transport is the MCP transport the Backend serves: TransportSSE for the Kubemoot gateway.

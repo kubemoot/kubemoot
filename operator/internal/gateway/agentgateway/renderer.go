@@ -42,6 +42,9 @@ const (
 	mcpPath = "/mcp"
 	// RoutePath is the path prefix the proxy routes to the backend.
 	RoutePath = mcpPath
+	// PersonToolsPath is the REST route that lists one person's tools. It is no MCP request, so the
+	// proxy passes it to the backend's Service after the same token check and caller header.
+	PersonToolsPath = "/tools/for-caller"
 
 	// JWKSPort is the port the JWKS proxy serves on and JWKSPath the document the gateway reads.
 	JWKSPort = int32(8001)
@@ -129,6 +132,9 @@ func (r *Renderer) Render(in gateway.Input) ([]gateway.Object, error) {
 	return append(out, jwks...), nil
 }
 
+// ServiceName implements gateway.Renderer.
+func (*Renderer) ServiceName(in gateway.Input) string { return GatewayName(in.Name) }
+
 // ProxySelector implements gateway.Renderer.
 func (*Renderer) ProxySelector(in gateway.Input) map[string]string {
 	return map[string]string{ProxyLabel: in.Name}
@@ -203,12 +209,19 @@ func toAny(m map[string]string) map[string]any {
 }
 
 func newRoute(in gateway.Input) gateway.Object {
+	rules := []any{map[string]any{
+		"matches":     []any{map[string]any{"path": map[string]any{"type": "PathPrefix", valueKey: RoutePath}}},
+		"backendRefs": []any{map[string]any{keyGroup: Group, kindKey: kindBackend, nameKey: backendName(in)}},
+	}}
+	if in.Backend.Service != "" {
+		rules = append(rules, map[string]any{
+			"matches":     []any{map[string]any{"path": map[string]any{"type": "Exact", valueKey: PersonToolsPath}}},
+			"backendRefs": []any{map[string]any{nameKey: in.Backend.Service, "port": int64(in.Backend.Port)}},
+		})
+	}
 	return object(routeGVK, in.Namespace, GatewayName(in.Name), nil, map[string]any{
 		"parentRefs": []any{map[string]any{nameKey: GatewayName(in.Name)}},
-		"rules": []any{map[string]any{
-			"matches":     []any{map[string]any{"path": map[string]any{"type": "PathPrefix", valueKey: RoutePath}}},
-			"backendRefs": []any{map[string]any{keyGroup: Group, kindKey: kindBackend, nameKey: backendName(in)}},
-		}},
+		"rules":      rules,
 	})
 }
 

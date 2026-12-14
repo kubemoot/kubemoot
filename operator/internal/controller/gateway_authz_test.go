@@ -49,6 +49,8 @@ type stubRenderer struct{ renders int }
 
 func (*stubRenderer) Name() string { return "stub" }
 
+func (*stubRenderer) ServiceName(in gateway.Input) string { return in.Name + "-proxy" }
+
 func (*stubRenderer) ProxySelector(in gateway.Input) map[string]string {
 	return map[string]string{"kubemoot.ai/tool-proxy": in.Name}
 }
