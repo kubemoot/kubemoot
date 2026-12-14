@@ -138,6 +138,7 @@ func TestRenderedObjects(t *testing.T) {
 		{kindPolicy, testGateway + "-authn"}, {kindPolicy, testGateway + "-" + testServer + "-authz"},
 		{"Deployment", agentgateway.JWKSName(testGateway)}, {"Service", agentgateway.JWKSName(testGateway)},
 		{"ServiceAccount", agentgateway.JWKSName(testGateway)}, {"NetworkPolicy", agentgateway.JWKSName(testGateway)},
+		{"NetworkPolicy", testGateway + "-tools-ingress"},
 	} {
 		if find(objs, want[0], want[1]) == nil {
 			t.Errorf("no %s named %s", want[0], want[1])
@@ -281,4 +282,20 @@ func TestRenderIsPure(t *testing.T) {
 
 func equalObjects(a, b gateway.Object) bool {
 	return a.GetKind() == b.GetKind() && a.GetName() == b.GetName() && strings.EqualFold(a.GetNamespace(), b.GetNamespace())
+}
+
+func TestOnlyTheNamespacesPodsReachTheProxy(t *testing.T) {
+	np := find(render(t, input()), "NetworkPolicy", testGateway+"-tools-ingress")
+	sel, _, _ := unstructured.NestedStringMap(np.Object, "spec", "podSelector", "matchLabels")
+	if sel[agentgateway.ProxyLabel] != testGateway {
+		t.Errorf("the policy selects %v", sel)
+	}
+	ingress, _, _ := unstructured.NestedSlice(np.Object, "spec", "ingress")
+	from := ingress[0].(map[string]any)["from"].([]any)
+	if len(ingress) != 1 || len(from) != 1 {
+		t.Fatalf("ingress = %v", ingress)
+	}
+	if _, hasNamespace := from[0].(map[string]any)["namespaceSelector"]; hasNamespace {
+		t.Error("the policy admits another namespace")
+	}
 }

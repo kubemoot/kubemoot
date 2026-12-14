@@ -30,3 +30,14 @@ dependencies:
     version: ">=0.0.0-0"
     repository: file://../../../dashboard/charts/kubemoot-dashboard
     condition: dashboard.enabled
+# Per-call tool authorization runs through agentgateway (Linux Foundation, Apache-2.0), installed
+# with this chart when toolGateway.enabled is true. Its version is pinned here and its images by
+# digest in values.yaml; Kubemoot reaches it only through the renderer seam of the operator.
+  - name: agentgateway-crds
+    version: v1.8.1
+    repository: oci://cr.agentgateway.dev/charts
+    condition: toolGateway.enabled
+  - name: agentgateway
+    version: v1.8.1
+    repository: oci://cr.agentgateway.dev/charts
+    condition: toolGateway.enabled

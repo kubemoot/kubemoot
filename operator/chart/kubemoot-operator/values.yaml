@@ -230,6 +230,37 @@ security:
     # lets a workload reach the internet outside the private ranges; these stay blocked too.
     clusterCIDRs: []
 
+# Per-call tool authorization. Every tool call is checked at agentgateway against the caller's
+# ServiceAccount token (audience kubemoot-mcp-gateway) and the tools its agents declare, and a
+# tool outside the list is refused and hidden from tools/list. Off by default: agents reach
+# tools through the Java MCP gateway until their runtime calls through agentgateway.
+# Needs the Gateway API CRDs (standard channel, v1) on the cluster; docs/reference/mcpgateway-guide.md
+# has the install notes. The operator renders the Gateway, HTTPRoute, backends and policies
+# of each MCPGateway, and the images below are pinned by digest.
+toolGateway:
+  enabled: false
+  # The issuer of the cluster's ServiceAccount tokens. Empty: the operator reads it from its own token.
+  issuer: ""
+  # The proxy that serves only /openid/ of the API server (the token signing keys) to agentgateway.
+  # Bound to system:service-account-issuer-discovery, one per MCPGateway namespace.
+  jwksProxyImage: registry.k8s.io/kubectl@sha256:0bb95b2a450875fc8ceaea2f9987a99fe27c228846e2e00b93b65ebb0d59034e
+
+# Values of the agentgateway subchart (installed when toolGateway.enabled), images pinned by digest.
+agentgateway:
+  controller:
+    image:
+      tag: "v1.8.1@sha256:3020537a8a54041b7fdfe011e1510d24956056ca82788beb72e9e2643f465813"
+  proxy:
+    image:
+      tag: "v1.8.1@sha256:d6298255637ec9712b02287d7eb097dc419dd2093b0946567714b51838b9b695"
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 256Mi
+
 # Gateway API configuration for crew discussion HTTPRoutes
 gateway:
   enabled: false

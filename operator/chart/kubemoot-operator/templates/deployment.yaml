@@ -52,6 +52,12 @@ spec:
             {{- if .Values.webhook.enabled }}
             - --webhook-cert-path=/tmp/k8s-webhook-server/serving-certs
             {{- end }}
+            {{- if .Values.toolGateway.enabled }}
+            - --tool-authz-jwks-image={{ .Values.toolGateway.jwksProxyImage }}
+            {{- with .Values.toolGateway.issuer }}
+            - --tool-authz-issuer={{ . }}
+            {{- end }}
+            {{- end }}
             {{- if .Values.reportsAPI.enabled }}
             - --reports-api-bind-address=:{{ .Values.reportsAPI.port }}
             - --reports-api-cert-path=/tmp/k8s-reports-api/serving-certs
