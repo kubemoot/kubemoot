@@ -26,6 +26,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class ToolSearchServiceScopedTest {
 
     private static final int INDEXED = 400;
+    /** The most one request returns, as a query service that caps top_k does; 0 means no cap. */
+    private volatile int cap;
     private final ObjectMapper mapper = new ObjectMapper();
     private final List<Integer> asked = new CopyOnWriteArrayList<>();
     private HttpServer index;
@@ -51,7 +53,7 @@ class ToolSearchServiceScopedTest {
         int topK = request.path("top_k").asInt();
         asked.add(topK);
         List<Map<String, Object>> results = new ArrayList<>();
-        for (int i = 0; i < Math.min(topK, INDEXED); i++) {
+        for (int i = 0; i < Math.min(cap > 0 ? Math.min(topK, cap) : topK, INDEXED); i++) {
             results.add(Map.of("content", "tool " + i, "score", 1.0 - i / 1000.0,
                 "metadata", Map.of("server_name", "srv", "tool_name", "tool-" + i)));
         }
@@ -96,5 +98,40 @@ class ToolSearchServiceScopedTest {
         service.searchTools("q", 4, CallerScope.unrestricted());
 
         assertEquals(List.of(4), asked);
+    }
+
+    @Test
+    void aShortPageFromAQueryServiceThatCapsTopKIsNotTheEnd() {
+        cap = 50;
+        // The cap is 50 and each ask is for more: the allowed tool ranks 30th, inside the first page.
+        assertEquals(1, service.searchTools("q", 3, only("tool-30")).size());
+        asked.clear();
+        cap = 60;
+        // tool-55 sits beyond the first ask of 50: the page is full at 50, so the search asks for more and finds it.
+        assertEquals(1, service.searchTools("q", 3, only("tool-55")).size());
+        assertTrue(asked.size() > 1, asked.toString());
+    }
+
+    @Test
+    void aShortFirstPageIsAskedOnceMoreBeforeTheSearchEnds() {
+        cap = 40;
+        List<ToolSearchResult> found = service.searchTools("q", 3, only("tool-5", "tool-399"));
+
+        assertEquals(1, found.size());
+        assertEquals(2, asked.size(), "the first page was short, the larger ask brought no more: " + asked);
+    }
+
+    @Test
+    void anEmptyPageEndsTheSearchAtOnce() {
+        cap = 0;
+        var empty = new ToolSearchService(emptyIndexProps());
+
+        assertTrue(empty.searchTools("q", 3, only("tool-1")).isEmpty());
+    }
+
+    private McpGatewayProperties emptyIndexProps() {
+        var props = new McpGatewayProperties();
+        props.getToolIndex().setQueryServiceUrl("http://127.0.0.1:1");
+        return props;
     }
 }
