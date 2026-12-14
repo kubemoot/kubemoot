@@ -27,7 +27,7 @@ jobs:
           missing=0
           for c in $(git rev-list --no-merges "$BASE..$HEAD"); do
             author="$(git show -s --format='%an <%ae>' "$c")"
-            if ! git show -s --format='%B' "$c" | grep -qiF "Signed-off-by: $author"; then
+            if ! grep -qiF "Signed-off-by: $author" <<<"$(git show -s --format='%B' "$c")"; then
               echo "::error::commit $(git show -s --format='%h %s' "$c") has no 'Signed-off-by: $author'"
               missing=$((missing + 1))
             fi
