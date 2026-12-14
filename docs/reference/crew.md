@@ -127,7 +127,7 @@ Writing a fact under the same topic and key as an existing one replaces it when 
 ### Lifecycle
 
 - **Crew update** keeps memory.
-- **Crew delete** promotes the crew's facts to the Moot's scope and forgets the rest of its crew scope (the operator's finalizer; a failure keeps the crew and is retried, so a crew never retires with what only it knew. When the Moot's store Deployment has no available replica, or the Moot or its namespace is going, there is nowhere to promote to: the facts are not promoted, the crew's status message and a `MemoryPromotionSkipped` event say so and why, and the crew is deleted).
+- **Crew delete** promotes the crew's facts to the Moot's scope and forgets the rest of its crew scope (the operator's finalizer; a failure keeps the crew and is retried, so a crew never retires with what only it knew. While the Moot's store is starting or restarting the operator waits and promotes once it is available. When the Moot or its namespace is going, the store Deployment is missing, or its rollout exceeded its progress deadline (for example an image that cannot be pulled), there is nowhere to promote to: the facts are not promoted, the crew's status message and a `MemoryPromotionSkipped` event say so and why, and the crew is deleted).
 - **How long a fact is kept** is the store's `factTTL` (and `personFactRetention` for a person's), not the crew's [retention](#retention).
 
 ### `spec.memory` fields
