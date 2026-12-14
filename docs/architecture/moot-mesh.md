@@ -254,13 +254,12 @@ closes that gap with identity, not with a network wall:
   belongs under a sandbox runtime class, which gives it its own kernel boundary. The
   Agent spec has no field for the runtime class yet.
 
-Minting the per-agent NATS users is not built yet (see
-[What is not built yet](#what-is-not-built-yet)). The two ends of the credential path
-exist: the operator mounts an optional Secret named `<agent>-nats` into the sidecar
-only, and sets the contract's `bus.credentialsDir` to where it lands. The sidecar
-reads a `creds` file, or a `user` and `password`, from it. With no Secret the
-directory is empty and the sidecar connects anonymously, which is how a cluster
-without NATS accounts runs today.
+The operator mints a NATS user for each agent in its namespace's account and keeps
+the credential in a Secret (`nats.a.<crew>.<agent>.<component>`; see
+[the bus](../../operating/bus-accounts/)). The sidecar gets its credential through an
+optional Secret volume that the operator mounts into the sidecar only, at the contract's
+`bus.credentialsDir`. The sidecar reads a `creds` file, or a `user` and `password`, from
+it. With no Secret the directory is empty.
 
 ## Observability
 
@@ -319,8 +318,6 @@ as the client. A harness author implements a standard agent card and
 - **A `ContractMismatch` condition.** A harness that speaks a different turn profile
   is logged and kept out of the table, but the Agent's status does not carry a
   condition for it.
-- **Per-agent NATS user minting.** The permission sets are generated; creating the
-  NATS users and their credentials Secrets is not automated.
 - **The injection webhook.** The mesh patch that adds the sidecar is one function the
   Agent controller calls for pods Kubemoot builds. A mutating webhook that joins
   pods Kubemoot did not build to the mesh is planned.

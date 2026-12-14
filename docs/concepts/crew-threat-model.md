@@ -243,9 +243,11 @@ The following paths have no defense today. Do not rely on Kubemoot for them.
 - **Controls that are off.** The admission check, network policies and egress rules, and a
   sandboxed runtime class are all opt-in. A crew installed with defaults has none of
   them, and a workload with no `spec.egress` can connect anywhere the cluster lets it.
-- **Namespace separation is naming.** Message subjects and keys carry the namespace and
-  crew, which keeps crews apart by name and not by an access boundary at the bus. Workspace
-  access does not isolate two agents of one crew from each other's stored results. See
+- **Crews of one namespace share an account.** Each namespace has a NATS account of its own,
+  so one namespace cannot read, list, watch or write another's streams, buckets or messages
+  (see [the bus](../../operating/bus-accounts/)). Inside a namespace the crews' assets are
+  separated by name (`<kind>_<crew>`), and the agents of one crew share the crew's grants.
+  Workspace access does not isolate two agents of one crew from each other's stored results. See
   [Isolation](../isolation/) and the security notes in
   [SECURITY.md](https://github.com/kubemoot/kubemoot/blob/main/SECURITY.md).
 
