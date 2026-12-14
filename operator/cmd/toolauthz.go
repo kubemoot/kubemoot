@@ -13,6 +13,7 @@ package main
 import (
 	"flag"
 	"fmt"
+	"os"
 
 	"github.com/kubemoot/kubemoot/operator/internal/controller"
 	"github.com/kubemoot/kubemoot/operator/internal/gateway"
@@ -55,4 +56,14 @@ func newToolAuthz(f toolAuthzFlags) (*controller.ToolAuthz, error) {
 		Renderer: agentgateway.New(agentgateway.Config{JWKSProxyImage: f.jwksProxyImage}),
 		Issuer:   issuer,
 	}, nil
+}
+
+// mustToolAuthz is newToolAuthz, and the operator does not start when it was asked for and cannot.
+func mustToolAuthz(f toolAuthzFlags) *controller.ToolAuthz {
+	authz, err := newToolAuthz(f)
+	if err != nil {
+		setupLog.Error(err, "Tool call authorization is on but cannot start")
+		os.Exit(1)
+	}
+	return authz
 }
