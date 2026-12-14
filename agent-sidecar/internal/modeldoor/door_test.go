@@ -26,6 +26,9 @@ type fakePlacer struct {
 	asked    []placement.Request
 	released []string
 	reports  []placement.Release
+	outcomes []placement.Outcome
+	// reportErr fails the report of a call that held no ticket.
+	reportErr error
 }
 
 func (f *fakePlacer) Place(_ context.Context, r placement.Request, onQueued func(string)) (placement.Reply, error) {

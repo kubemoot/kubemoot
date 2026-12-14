@@ -174,6 +174,13 @@ func (d *Door) recordWait(c *call, reply placement.Reply, err error, took time.D
 }
 
 func (d *Door) placementFailed(w http.ResponseWriter, c *call, err error) {
+	var budget *placement.ErrBudgetExhausted
+	if errors.As(err, &budget) {
+		// The Moot's limit is the answer: not busy, so no wait and no other server. The reply says so plainly.
+		d.count("budget_exhausted")
+		writeError(w, http.StatusTooManyRequests, "kubemoot_budget_exhausted", budget.Error())
+		return
+	}
 	var noFit *placement.ErrNoFit
 	if errors.As(err, &noFit) {
 		if c.meter != nil {
@@ -242,13 +249,33 @@ func (d *Door) send(w http.ResponseWriter, r *http.Request, c *call, placed plac
 }
 
 func (d *Door) release(placed placement.Reply, ok bool, u usage, took time.Duration) {
-	if placed.Ticket == "" {
-		return
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	_ = d.placer.Release(ctx, placement.Release{Ticket: placed.Ticket, OK: ok, PromptTokens: u.prompt,
-		CompletionTokens: u.completion, DurationMs: took.Milliseconds()})
+	if placed.Ticket == "" {
+		d.reportUnplaced(ctx, ok, u, took)
+		return
+	}
+	err := d.placer.Release(ctx, placement.Release{Ticket: placed.Ticket, Namespace: d.cfg.Namespace, OK: ok,
+		PromptTokens: u.prompt, CompletionTokens: u.completion, DurationMs: took.Milliseconds()})
+	d.noteLost(err)
+}
+
+// reportUnplaced tells the service the usage of a call that held no ticket (it ran on the bound server
+// because the service could not place it), so the Moot's budget still counts it. Only the check before
+// the call was skipped; a report that is lost is counted and accepted.
+func (d *Door) reportUnplaced(ctx context.Context, ok bool, u usage, took time.Duration) {
+	reporter, can := d.placer.(placement.Reporter)
+	if !can {
+		return
+	}
+	d.noteLost(reporter.Report(ctx, placement.Outcome{Namespace: d.cfg.Namespace, OK: ok,
+		PromptTokens: u.prompt, CompletionTokens: u.completion, DurationMs: took.Milliseconds()}))
+}
+
+func (d *Door) noteLost(err error) {
+	if err != nil && d.metrics != nil {
+		d.metrics.ReportLost()
+	}
 }
 
 type usage struct{ prompt, completion int64 }
