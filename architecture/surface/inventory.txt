@@ -137,6 +137,15 @@ chart-value	kubemoot-operator	acceleratorMcp.resources.limits.memory
 chart-value	kubemoot-operator	acceleratorMcp.resources.requests
 chart-value	kubemoot-operator	acceleratorMcp.resources.requests.cpu
 chart-value	kubemoot-operator	acceleratorMcp.resources.requests.memory
+chart-value	kubemoot-operator	access
+chart-value	kubemoot-operator	access.breakGlass
+chart-value	kubemoot-operator	access.breakGlass.bind
+chart-value	kubemoot-operator	access.conversations
+chart-value	kubemoot-operator	access.conversations.bind
+chart-value	kubemoot-operator	access.subjects
+chart-value	kubemoot-operator	access.subjects.[]
+chart-value	kubemoot-operator	access.subjects.[].kind
+chart-value	kubemoot-operator	access.subjects.[].name
 chart-value	kubemoot-operator	affinity
 chart-value	kubemoot-operator	archetypes
 chart-value	kubemoot-operator	archetypes.consent3
@@ -151,6 +160,8 @@ chart-value	kubemoot-operator	coordinator.resume
 chart-value	kubemoot-operator	coordinator.resumeMaxAge
 chart-value	kubemoot-operator	crews
 chart-value	kubemoot-operator	dashboard
+chart-value	kubemoot-operator	dashboard.auth
+chart-value	kubemoot-operator	dashboard.auth.anonymousReadOnly
 chart-value	kubemoot-operator	dashboard.enabled
 chart-value	kubemoot-operator	dashboard.nats
 chart-value	kubemoot-operator	dashboard.nats.auth
@@ -183,6 +194,7 @@ chart-value	kubemoot-operator	global.imageRegistry
 chart-value	kubemoot-operator	global.installCA
 chart-value	kubemoot-operator	global.installCA.configMap
 chart-value	kubemoot-operator	global.installCA.secret
+chart-value	kubemoot-operator	global.mode
 chart-value	kubemoot-operator	goMemLimitPercent
 chart-value	kubemoot-operator	grafana
 chart-value	kubemoot-operator	grafana.dashboards
@@ -571,9 +583,11 @@ chart-value	kubemoot-operator	secretReplication
 chart-value	kubemoot-operator	secretReplication.allowedSourceNamespaces
 chart-value	kubemoot-operator	security
 chart-value	kubemoot-operator	security.networkPolicies
+chart-value	kubemoot-operator	security.networkPolicies.apiServerAddresses
 chart-value	kubemoot-operator	security.networkPolicies.cilium
 chart-value	kubemoot-operator	security.networkPolicies.clusterCIDRs
 chart-value	kubemoot-operator	security.networkPolicies.controlPlaneCIDRs
+chart-value	kubemoot-operator	security.networkPolicies.discoverApiServer
 chart-value	kubemoot-operator	security.networkPolicies.dns
 chart-value	kubemoot-operator	security.networkPolicies.dns.namespace
 chart-value	kubemoot-operator	security.networkPolicies.dns.podLabels
@@ -585,6 +599,11 @@ chart-value	kubemoot-operator	security.networkPolicies.ingress
 chart-value	kubemoot-operator	security.networkPolicies.metricsScraper
 chart-value	kubemoot-operator	security.networkPolicies.metricsScraper.namespace
 chart-value	kubemoot-operator	security.networkPolicies.metricsScraper.podLabels
+chart-value	kubemoot-operator	security.networkPolicies.natsMonitoring
+chart-value	kubemoot-operator	security.networkPolicies.natsMonitoring.allowFrom
+chart-value	kubemoot-operator	security.networkPolicies.natsMonitoring.enabled
+chart-value	kubemoot-operator	security.networkPolicies.natsMonitoring.podLabels
+chart-value	kubemoot-operator	security.networkPolicies.natsMonitoring.podLabels.app.kubernetes.io/name
 chart-value	kubemoot-operator	security.networkPolicies.trustedIngressNamespaces
 chart-value	kubemoot-operator	security.secretUseGrants
 chart-value	kubemoot-operator	security.secretUseGrants.enabled
@@ -618,6 +637,9 @@ chart-value	kubemoot-vllm	metrics.serviceMonitor.interval
 chart-value	kubemoot-vllm	metrics.serviceMonitor.labels
 chart-value	kubemoot-vllm	metrics.serviceMonitor.scrapeTimeout
 chart-value	kubemoot-vllm	models
+chart-value	kubemoot-vllm	networkPolicy
+chart-value	kubemoot-vllm	networkPolicy.allowFrom
+chart-value	kubemoot-vllm	networkPolicy.enabled
 chart-value	kubemoot-vllm	shmSize
 chart-value	kubemoot-vllm	sleepLevel
 chart-value	kubemoot-vllm	template
