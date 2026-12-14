@@ -63,8 +63,42 @@ class ToolControllerCallerScopeTest {
     }
 
     @Test
-    void aMetaToolCallWithNoHeaderSeesNothingWhenACallerHeaderIsConfigured() throws Exception {
-        assertFalse(scopeSeen(controller(true), new HttpHeaders()).allows("wx", "forecast"));
+    void aMetaToolCallWithNoHeaderIsRefusedWhenACallerHeaderIsConfigured() throws Exception {
+        var controller = controller(true);
+        var request = new ToolController.ToolCallRequest(Map.of("query", "q"), null, null);
+        assertUnauthorized(() -> controller.callTool("search_tools", request, new HttpHeaders()).block());
+        verify(meta, org.mockito.Mockito.never()).executeMetaTool(any(), any(), any());
+    }
+
+    @Test
+    void anOrdinaryToolCallRestListAndPersonListWithNoHeaderAreRefusedWhenACallerHeaderIsConfigured() throws Exception {
+        var controller = controller(true);
+        var request = new ToolController.ToolCallRequest(Map.of(), null, null);
+        assertUnauthorized(() -> controller.callTool("forecast", request, new HttpHeaders()).block());
+        assertUnauthorized(() -> controller.listTools(new HttpHeaders()));
+        assertUnauthorized(() -> controller.listToolsForCaller(PERSON, new HttpHeaders()).block());
+    }
+
+    @Test
+    void theOperatorsAdminTokenListsAndCallsWithNoCallerHeader() throws Exception {
+        var props = new McpGatewayProperties();
+        props.getCallers().setHeader("x-kubemoot-caller");
+        var manager = mock(McpClientManager.class);
+        when(manager.getAllTools()).thenReturn(java.util.List.of(
+            new kubemoot.ai.mcpgateway.model.ToolInfo("forecast", "", Map.of(), "wx-id", "wx")));
+        var controller = new ToolController(manager, null, new CallerScopes(props, new ObjectMapper(), "operator-secret"));
+        var headers = new HttpHeaders();
+        headers.setBearerAuth("operator-secret");
+        assertTrue(controller.listTools(headers).count() == 1);
+        var wrong = new HttpHeaders();
+        wrong.setBearerAuth("not-it");
+        assertUnauthorized(() -> controller.listTools(wrong));
+    }
+
+    private static void assertUnauthorized(org.junit.jupiter.api.function.Executable action) {
+        var e = org.junit.jupiter.api.Assertions.assertThrows(
+            org.springframework.web.server.ResponseStatusException.class, action);
+        assertTrue(e.getStatusCode().value() == 401);
     }
 
     @Test
@@ -100,8 +134,10 @@ class ToolControllerCallerScopeTest {
     }
 
     @Test
-    void aPersonsToolListIsEmptyForACallerThatSentNoSubject() throws Exception {
-        assertTrue(forCallerController(true).listToolsForCaller(PERSON, new HttpHeaders()).block().tools().isEmpty());
+    void aPersonsToolListIsEmptyForACallerNotInTheList() throws Exception {
+        var headers = new HttpHeaders();
+        headers.add("x-kubemoot-caller", "system:serviceaccount:crew-a:stranger");
+        assertTrue(forCallerController(true).listToolsForCaller(PERSON, headers).block().tools().isEmpty());
     }
 
     @Test
