@@ -33,6 +33,9 @@ final class PlacementFixture {
     final CapacityVersion capacity = new CapacityVersion(table);
     final PlacementEngine engine;
     final PlacementResource resource;
+    final InMemoryBudgetStore budgetStore = new InMemoryBudgetStore();
+    final long[] now = {System.currentTimeMillis()};
+    final MootBudgetMeter budget = new MootBudgetMeter(() -> budgetStore, M, () -> now[0]);
 
     PlacementFixture() {
         NatsLink link = InMemoryKv.link(Map.of(ServerSelector.STATE_BUCKET, state, DemandBoard.BUCKET, demand));
@@ -40,7 +43,7 @@ final class PlacementFixture {
         engine = new PlacementEngine(selector, tickets, table, link, M,
                 ServiceSettings.forTest("placement-test", Duration.ofSeconds(15), Duration.ofMinutes(10)),
                 new SimpleMeterRegistry());
-        resource = new PlacementResource(engine, capacity, table, M, new SimpleMeterRegistry());
+        resource = new PlacementResource(engine, capacity, table, M, new SimpleMeterRegistry(), budget);
         table.activate();
     }
 
