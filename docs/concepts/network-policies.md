@@ -15,19 +15,19 @@ Kubemoot builds no policy engine for this. It writes standard `NetworkPolicy` ob
 
 ## Turn it on
 
-The feature is off by default. It is a chart value on the operator chart:
+The feature is on by default, in both [install modes](../../operating/hardened-production-profile/). It is a chart value on the operator chart, and `enabled: false` turns it off:
 
 ```yaml
 security:
   networkPolicies:
-    enabled: true
+    enabled: true   # the default
 ```
 
 The cluster needs a CNI that enforces `NetworkPolicy`. The value is cluster-wide: a crew
 author cannot turn it off for one crew, so a crew cannot weaken a platform policy. The full
 list of values is in the [KubemootConfig and chart guide](../../reference/kubemootconfig-guide/#network-policies).
 
-With the flag off the operator creates none of the `km-...` objects below. When you turn it
+The production profile adds two chart-rendered policies outside the crew namespaces: one on the NATS server's monitoring port 8222 and one on the `kubemoot-vllm` model server pod (see [the hardened production profile](../../operating/hardened-production-profile/)). With the flag off the operator creates none of the `km-...` objects below. When you turn it
 off after it was on, the operator deletes the objects it generated and nothing else. One
 policy does not depend on the flag: every MCP gateway gets its `<gateway>-admin` policy, so
 a gateway's tool port is never open to every pod (see [Who may call a gateway](#who-may-call-a-gateway)).

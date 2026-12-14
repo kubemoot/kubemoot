@@ -2,6 +2,10 @@
 {{- $name := printf "%s-liaison" (include "kubemoot-operator.fullname" .) }}
 {{- $secret := .Values.liaison.auth.existingSecret | default (printf "%s-auth" $name) }}
 {{- $host := .Values.liaison.expose.hostname | default .Values.gateway.hostname }}
+{{- $kubeTokens := include "kubemoot-operator.modeBool" (list . .Values.liaison.auth.kubernetesTokens false true) }}
+{{- if and (eq (include "kubemoot-operator.mode" .) "production") (not $kubeTokens) (not .Values.liaison.auth.token) (not .Values.liaison.auth.existingSecret) }}
+{{- fail "global.mode=production: the liaison must not trust a caller by its network position. Set liaison.auth.kubernetesTokens=true (the production default), or liaison.auth.token or liaison.auth.existingSecret, or liaison.enabled=false" }}
+{{- end }}
 {{- $door := and .Values.liaison.signIn.enabled (eq (.Values.liaison.signIn.identity.provider | default "") "oidc") }}
 {{- if and .Values.liaison.signIn.identity.provider (ne .Values.liaison.signIn.identity.provider "oidc") }}
 {{- fail (printf "liaison.signIn.identity.provider must be empty or \"oidc\", got %q" .Values.liaison.signIn.identity.provider) }}
@@ -91,7 +95,7 @@ rules:
   - apiGroups: ["kubemoot.ai"]
     resources: ["crews", "moots"]
     verbs: ["get", "list", "watch"]
-  {{- if or .Values.liaison.auth.kubernetesTokens $accts }}
+  {{- if or $kubeTokens $accts }}
   # Checking callers' Kubernetes tokens, and a Moot door's ServiceAccount token at the account broker.
   - apiGroups: ["authentication.k8s.io"]
     resources: ["tokenreviews"]
@@ -201,13 +205,13 @@ spec:
               value: {{ .Values.liaison.maxInflight | quote }}
             - name: LIAISON_TICKET_TTL_MINUTES
               value: {{ .Values.liaison.ticketTTLMinutes | quote }}
-            {{- if or .Values.liaison.auth.kubernetesTokens .Values.liaison.auth.serviceTokens $door }}
+            {{- if or $kubeTokens .Values.liaison.auth.serviceTokens $door }}
             - name: ACCESS_ENFORCE
               value: "true"
             - name: ACCESS_ALLOW_ANONYMOUS
               value: {{ .Values.liaison.auth.allowAnonymous | quote }}
             {{- end }}
-            {{- if .Values.liaison.auth.kubernetesTokens }}
+            {{- if $kubeTokens }}
             - name: ACCESS_TOKEN_REVIEW
               value: "true"
             {{- end }}

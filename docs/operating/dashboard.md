@@ -116,7 +116,7 @@ A few things do not run as you:
 | The health probe (`/api/health`) | It carries no data and must answer without a session |
 | The namespace scope of a [workshop instance](#a-workshop-instance) | It is the instance's own setting, resolved with that instance's ServiceAccount |
 
-**Which namespaces are checked.** The ServiceAccount lists Crews across the cluster to find the namespaces that hold crews (`rbac.crewNamespaceDiscovery`, on by default; `dashboard.rbac.crewNamespaceDiscovery` in the operator chart), limits them to the namespaces the instance serves, and keeps each one your own token may `get` Crews in. Every list you see is then made namespace by namespace with your token: the Moots, the crews, the conversations. A person with `get` on `crews` in one namespace sees that namespace and no other, with no cluster-wide right. A review that cannot be made counts as no, so the views show nothing rather than everything. With the value turned off the ServiceAccount holds only the TokenReview right and a signed-in person sees no namespace.
+**Which namespaces are checked.** The ServiceAccount lists Crews across the cluster to find the namespaces that hold crews (`rbac.crewNamespaceDiscovery`, which follows the [install mode](../hardened-production-profile/): on in `demo`, off in `production`; `dashboard.rbac.crewNamespaceDiscovery` in the operator chart), limits them to the namespaces the instance serves, and keeps each one your own token may `get` Crews in. Every list you see is then made namespace by namespace with your token: the Moots, the crews, the conversations. A person with `get` on `crews` in one namespace sees that namespace and no other, with no cluster-wide right. A review that cannot be made counts as no, so the views show nothing rather than everything. With the value turned off the ServiceAccount holds only the TokenReview right and a signed-in person sees no namespace.
 
 
 ### Asking a crew
@@ -149,7 +149,7 @@ The **Actions** menu (the hamburger beside the open conversation's status) holds
 
 ### Anonymous read-only viewing
 
-Set `auth.anonymousReadOnly: true` (`dashboard.auth.anonymousReadOnly` in the operator chart) for a public read-only view. A visitor who has not signed in then sees the read views with the dashboard's own ServiceAccount, which the chart grants the read-only access listed under [Access the dashboard needs](#access-the-dashboard-needs). Such a visitor also reads the fitness reports and component status the operator serves, with the dashboard's ServiceAccount token. Such a visitor can never ask or change anything: the asking routes and the gateway routes need a session, and every method but GET, HEAD and OPTIONS is refused. The default is `false`, and then the chart gives the ServiceAccount only the right to create TokenReviews.
+`auth.anonymousReadOnly` (`dashboard.auth.anonymousReadOnly` in the operator chart) gives a public read-only view. Unset, it follows the [install mode](../hardened-production-profile/): on in `demo`, off in `production`; set `true` or `false` to choose for yourself. A visitor who has not signed in then sees the read views with the dashboard's own ServiceAccount, which the chart grants the read-only access listed under [Access the dashboard needs](#access-the-dashboard-needs). Such a visitor also reads the fitness reports and component status the operator serves, with the dashboard's ServiceAccount token. Such a visitor can never ask or change anything: the asking routes and the gateway routes need a session, and every method but GET, HEAD and OPTIONS is refused. The default is `false`, and then the chart gives the ServiceAccount only the right to create TokenReviews.
 
 ### A workshop instance
 
@@ -446,7 +446,7 @@ While people sign in, the dashboard's own ServiceAccount holds one right: `creat
 | `deployments` (apps) | get, list, watch | Operator version in the Kubemoot components panel and on the operator page |
 | All `kubemoot.ai` resources | get, list, watch | Every Kubemoot page |
 
-Every grant is read-only apart from the TokenReview right (and `rbac.crewNamespaceDiscovery`, off by default, adds `list` on `crews` for the ServiceAccount): a test fails if the chart's `ClusterRole` or `Role` holds any other verb than `get`, `list` and `watch`. The server also makes no write to the Kubernetes API or NATS, apart from the short-lived read consumers it opens to read history and list objects. The dashboard never reads or displays Secret values. The container runs as a non-root user with a read-only root filesystem.
+Every grant is read-only apart from the TokenReview right (and `rbac.crewNamespaceDiscovery`, on in `demo` and off in `production`, adds `list` on `crews` for the ServiceAccount): a test fails if the chart's `ClusterRole` or `Role` holds any other verb than `get`, `list` and `watch`. The server also makes no write to the Kubernetes API or NATS, apart from the short-lived read consumers it opens to read history and list objects. The dashboard never reads or displays Secret values. The container runs as a non-root user with a read-only root filesystem.
 
 ### The operator report service
 

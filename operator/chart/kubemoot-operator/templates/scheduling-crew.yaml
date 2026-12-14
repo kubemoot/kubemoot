@@ -43,7 +43,8 @@ spec:
 ---
 # The scheduling namespace's Moot: cluster scoped, named after the namespace this chart creates above
 # (pattern *), which it adopts. It declares the door: who may ask is explicit, and identity is required
-# unless the installer allows anonymous callers.
+# unless the installer allows anonymous callers (schedulingCrew.allowAnonymous, which follows global.mode:
+# anonymous in demo, identity required in production).
 apiVersion: kubemoot.ai/v1alpha1
 kind: Moot
 metadata:
@@ -55,7 +56,7 @@ spec:
   adoptNamespace: true
   door:
     access:
-      allowAnonymous: {{ .Values.schedulingCrew.allowAnonymous | default false }}
+      allowAnonymous: {{ include "kubemoot-operator.modeBool" (list . .Values.schedulingCrew.allowAnonymous true false) | default "false" }}
       {{- with .Values.schedulingCrew.trustedHops }}
       trustedHops:
         {{- toYaml . | nindent 8 }}

@@ -240,9 +240,13 @@ The following paths have no defense today. Do not rely on Kubemoot for them.
 - **Tool servers you do not run.** A remote MCP server can return what it likes, and its
   tool descriptions are read by the model like any other text. The gateway checks
   arguments the model sends, not the text a server returns.
-- **Controls that are off.** The admission check, network policies and egress rules, and a
-  sandboxed runtime class are all opt-in. A crew installed with defaults has none of
-  them, and a workload with no `spec.egress` can connect anywhere the cluster lets it.
+- **Controls that are off.** The admission check, egress rules and a sandboxed runtime
+  class are opt-in, and a workload with no `spec.egress` can connect anywhere the cluster
+  lets it. Network policies are on by default (they need a CNI that enforces them). The
+  [production profile](../../operating/hardened-production-profile/) turns off the
+  conveniences of a first install: anonymous callers, the dashboard's anonymous view and
+  the installer's cross-person and break-glass roles, and it closes NATS's monitoring port
+  and the model servers to anything but Kubemoot.
 - **Crews of one namespace share an account.** Each namespace has a NATS account of its own,
   so one namespace cannot read, list, watch or write another's streams, buckets or messages
   (see [the bus](../../operating/bus-accounts/)). Inside a namespace the crews' assets are

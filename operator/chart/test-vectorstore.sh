@@ -79,7 +79,7 @@ policy="$(q "$out" 'select(.kind == "NetworkPolicy" and .metadata.name == "kubem
 [ "$(q "$policy" '[.spec.ingress[] | select(.ports[].port == 9187) | .ports[].port] | length')" = 1 ] || fail "the scraper reaches more than the metrics port"
 
 # No policy with the flag off or ingress off; Cilium's node-probe policy follows the cilium setting.
-out="$(cnpg)"
+out="$(cnpg --set security.networkPolicies.enabled=false)"
 [ "$(count "$out" '.metadata.name == "kubemoot-vectors-ingress"')" = 0 ] || fail "a policy is rendered with networkPolicies off"
 out="$(cnpg --set security.networkPolicies.enabled=true --set security.networkPolicies.ingress=false)"
 [ "$(count "$out" '.metadata.name == "kubemoot-vectors-ingress"')" = 0 ] || fail "a policy is rendered with ingress off"

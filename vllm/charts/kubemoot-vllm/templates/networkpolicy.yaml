@@ -1,0 +1,44 @@
+{{- /*
+Production profile: vLLM has no authentication, so its ports admit only Kubemoot. The policy renders
+when networkPolicy.enabled is true, or when it is unset and global.mode is "production" (the
+Kubemoot operator chart's install mode; pass the same --set global.mode=production to both charts).
+Admitted: every pod in a namespace that holds a crew (label kubemoot.ai/crew, which the agents,
+the tool servers and the query services run in), the pods of the Kubemoot operator chart in any
+namespace (the operator, the placement service, the accelerator tool server) and networkPolicy.allowFrom
+(for example a Prometheus that scrapes the metrics port). Needs a CNI that enforces NetworkPolicy.
+*/ -}}
+{{- $mode := (.Values.global).mode | default "demo" }}
+{{- if not (has $mode (list "demo" "production")) }}
+{{- fail (printf "global.mode must be demo or production, got %q" $mode) }}
+{{- end }}
+{{- $on := eq $mode "production" }}
+{{- if not (kindIs "invalid" .Values.networkPolicy.enabled) }}{{- $on = .Values.networkPolicy.enabled }}{{- end }}
+{{- if $on }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "kubemoot-vllm.fullname" . }}
+  labels:
+    {{- include "kubemoot-vllm.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "kubemoot-vllm.selectorLabels" . | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchExpressions:
+              - {key: kubemoot.ai/crew, operator: Exists}
+        - namespaceSelector: {}
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: kubemoot-operator
+        {{- with .Values.networkPolicy.allowFrom }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      ports:
+        {{- range $i, $s := include "kubemoot-vllm.servers" $ | fromJsonArray }}
+        - {port: {{ $s.port }}, protocol: TCP}
+        {{- end }}
+{{- end }}
