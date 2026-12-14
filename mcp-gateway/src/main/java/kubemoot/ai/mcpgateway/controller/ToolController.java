@@ -5,7 +5,12 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.http.ResponseEntity;
 import reactor.core.publisher.Mono;
+import reactor.core.scheduler.Schedulers;
+import kubemoot.ai.mcpgateway.authz.Caller;
+import kubemoot.ai.mcpgateway.authz.Refusal;
+import kubemoot.ai.mcpgateway.authz.ToolCallAuthorizer;
 import kubemoot.ai.mcpgateway.model.CallerIdentity;
 import kubemoot.ai.mcpgateway.model.McpMessage;
 import kubemoot.ai.mcpgateway.model.ToolInfo;
@@ -31,12 +36,25 @@ public class ToolController {
 
     private final McpClientManager clientManager;
     private final MetaToolsService metaToolsService;
+    private final ToolCallAuthorizer authorizer;
 
+    @org.springframework.beans.factory.annotation.Autowired
     public ToolController(
             McpClientManager clientManager,
-            @org.springframework.beans.factory.annotation.Autowired(required = false) MetaToolsService metaToolsService) {
+            @org.springframework.beans.factory.annotation.Autowired(required = false) MetaToolsService metaToolsService,
+            ToolCallAuthorizer authorizer) {
         this.clientManager = clientManager;
         this.metaToolsService = metaToolsService;
+        this.authorizer = authorizer;
+    }
+
+    /**
+     * A controller with no authorizer: {@link #callToolAuthorized} refuses every call, and
+     * {@link #callTool} (the routing alone, which the HTTP route never reaches without the
+     * authorization) is what a test of routing exercises.
+     */
+    public ToolController(McpClientManager clientManager, MetaToolsService metaToolsService) {
+        this(clientManager, metaToolsService, null);
     }
 
     /**
@@ -76,7 +94,49 @@ public class ToolController {
     }
 
     /**
-     * Call a tool by name with the provided arguments.
+     * The tool port's call route. The caller is identified from its ServiceAccount token and the
+     * call is allowed only when the crew's policy allows that tool; a refusal is a plain
+     * {@code {"isError":true,"content":"refused: ..."}} with 401, 403 or 503 and the call goes no
+     * further. Meta-tools only search and load tool definitions, so any registered agent may use them.
+     */
+    @PostMapping("/{toolName}/call")
+    public Mono<ResponseEntity<ToolCallResponse>> callToolAuthorized(
+            @PathVariable String toolName,
+            @RequestBody ToolCallRequest request,
+            @RequestHeader(value = "Authorization", required = false) String authorization) {
+        if (authorizer == null) {
+            return Mono.just(refused(new Refusal(503, "refused: this gateway has no call authorizer")));
+        }
+        return Mono.fromCallable(() -> authorizer.identify(authorization))
+            .subscribeOn(Schedulers.boundedElastic())
+            .flatMap(caller -> authorizeAndCall(caller, toolName, request))
+            .onErrorResume(Refusal.class, refusal -> {
+                log.warn("Tool call refused ({}): {}", refusal.status(), refusal.getMessage());
+                return Mono.just(refused(refusal));
+            });
+    }
+
+    private Mono<ResponseEntity<ToolCallResponse>> authorizeAndCall(Caller caller, String toolName, ToolCallRequest request) {
+        if (metaToolsService == null || !metaToolsService.isMetaTool(toolName)) {
+            ToolResolution resolution = clientManager.resolveTool(request.server(), toolName);
+            if (resolution.isFound()) {
+                Map<String, Object> arguments = request.arguments() != null ? request.arguments() : Map.of();
+                try {
+                    authorizer.authorize(caller, resolution.offeredBy().get(0), resolution.toolName(), arguments.keySet());
+                } catch (Refusal refusal) {
+                    return Mono.error(refusal);
+                }
+            }
+        }
+        return callTool(toolName, request).map(ResponseEntity::ok);
+    }
+
+    private static ResponseEntity<ToolCallResponse> refused(Refusal refusal) {
+        return ResponseEntity.status(refusal.status()).body(new ToolCallResponse(true, refusal.getMessage()));
+    }
+
+    /**
+     * Call a tool by name with the provided arguments, once the caller is authorized.
      * Routes the call to the backend MCP server the request names, or to the one server that offers
      * the tool; a name several servers offer is refused rather than routed to one of them.
      *
@@ -84,7 +144,6 @@ public class ToolController {
      * @param request The request containing tool arguments
      * @return The tool call result
      */
-    @PostMapping("/{toolName}/call")
     public Mono<ToolCallResponse> callTool(
             @PathVariable String toolName,
             @RequestBody ToolCallRequest request) {
