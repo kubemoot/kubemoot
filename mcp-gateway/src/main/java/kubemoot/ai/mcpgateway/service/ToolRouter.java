@@ -23,6 +23,10 @@ public class ToolRouter {
     private static final String FIELD_LIST_CHANGED = "listChanged";
     private static final String FIELD_ARGUMENTS = "arguments";
     private static final String FIELD_META = "_meta";
+    /** The keys of a listed tool's {@code _meta}: its server, its name at that server, and whether the server lists per person. */
+    public static final String META_SERVER = "kubemoot.ai/server";
+    public static final String META_TOOL = "kubemoot.ai/tool";
+    public static final String META_PER_PERSON = "kubemoot.ai/perPerson";
     private static final String NOTIFICATION_PREFIX = "notifications/";
 
     private final McpClientManager clientManager;
@@ -95,22 +99,44 @@ public class ToolRouter {
     }
 
     private Mono<McpMessage> handleToolsList(McpMessage request) {
-        List<ToolInfo> tools = new ArrayList<>(ToolNames.exposed(clientManager.getAllTools()));
+        List<ToolInfo> own = clientManager.getAllTools();
+        List<ToolInfo> exposed = ToolNames.exposed(own);
+        List<Map<String, Object>> toolsList = new ArrayList<>(exposed.size());
+        for (int i = 0; i < exposed.size(); i++) {
+            toolsList.add(listed(exposed.get(i), own.get(i)));
+        }
 
         // Add meta-tools if enabled
         if (metaToolsService != null) {
-            tools.addAll(metaToolsService.getMetaTools());
+            metaToolsService.getMetaTools().forEach(tool -> toolsList.add(listed(tool, null)));
         }
 
-        List<Map<String, Object>> toolsList = tools.stream()
-            .map(tool -> Map.<String, Object>of(
-                FIELD_NAME, tool.name(),
-                "description", tool.description() != null ? tool.description() : "",
-                "inputSchema", tool.inputSchema() != null ? tool.inputSchema() : Map.of()
-            ))
-            .toList();
-
         return Mono.just(McpMessage.response(request.id(), Map.of("tools", toolsList)));
+    }
+
+    /**
+     * One tool of the list. A tool of a server also says, in {@code _meta}, which server offers it and
+     * under what name that server knows it, so a client that reads only this list (the tool gateway's
+     * clients do) can scope its tools by server as the REST list lets it.
+     */
+    private static Map<String, Object> listed(ToolInfo tool, ToolInfo own) {
+        var out = new java.util.LinkedHashMap<String, Object>();
+        out.put(FIELD_NAME, tool.name());
+        out.put("description", tool.description() != null ? tool.description() : "");
+        out.put("inputSchema", tool.inputSchema() != null ? tool.inputSchema() : Map.of());
+        if (tool.annotations() != null) {
+            out.put("annotations", tool.annotations());
+        }
+        if (own != null) {
+            var meta = new java.util.LinkedHashMap<String, Object>();
+            meta.put(META_SERVER, own.serverName());
+            meta.put(META_TOOL, own.name());
+            if (own.perPerson()) {
+                meta.put(META_PER_PERSON, true);
+            }
+            out.put(FIELD_META, meta);
+        }
+        return out;
     }
 
     @SuppressWarnings("unchecked")

@@ -71,4 +71,41 @@ class ToolControllerCallerScopeTest {
     void aGatewayWithNoCallerHeaderConfiguredKeepsEveryToolForEveryCaller() throws Exception {
         assertTrue(scopeSeen(controller(false), new HttpHeaders()).isUnrestricted());
     }
+
+    private ToolController forCallerController(boolean scoped) throws Exception {
+        var manager = mock(McpClientManager.class);
+        var all = java.util.List.of(
+            new kubemoot.ai.mcpgateway.model.ToolInfo("forecast", "", Map.of(), "wx-id", "wx"),
+            new kubemoot.ai.mcpgateway.model.ToolInfo("radar", "", Map.of(), "wx-id", "wx"));
+        when(manager.getToolsFor(any())).thenReturn(reactor.core.publisher.Mono.just(all));
+        var props = new McpGatewayProperties();
+        if (scoped) {
+            Path list = dir.resolve("callers.json");
+            Files.writeString(list, "{\"callers\":{\"" + ONE + "\":[{\"server\":\"wx\",\"tool\":\"forecast\"}]}}");
+            props.getCallers().setHeader("x-kubemoot-caller");
+            props.getCallers().setFile(list.toString());
+        }
+        return new ToolController(manager, null, new CallerScopes(props, new ObjectMapper()));
+    }
+
+    private static final Map<String, Object> PERSON = Map.of("conversationId", "c1", "principalId", "p1");
+
+    @Test
+    void aPersonsToolListNamesOnlyWhatTheVerifiedCallerMayUse() throws Exception {
+        var headers = new HttpHeaders();
+        headers.add("x-kubemoot-caller", ONE);
+        var out = forCallerController(true).listToolsForCaller(PERSON, headers).block();
+        assertTrue(out.tools().stream().allMatch(t -> "forecast".equals(t.name())));
+        assertTrue(out.count() == 1);
+    }
+
+    @Test
+    void aPersonsToolListIsEmptyForACallerThatSentNoSubject() throws Exception {
+        assertTrue(forCallerController(true).listToolsForCaller(PERSON, new HttpHeaders()).block().tools().isEmpty());
+    }
+
+    @Test
+    void aGatewayWithNoCallerHeaderListsEveryToolOfThePerson() throws Exception {
+        assertTrue(forCallerController(false).listToolsForCaller(PERSON, new HttpHeaders()).block().count() == 2);
+    }
 }
