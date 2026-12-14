@@ -420,6 +420,9 @@ operator's namespace, next to the servers; a crew's namespace holds none.
 - A chat model the server reports joins the catalog without a Model object. A model that only
   embeds is never admitted.
 - A Model with `spec.disabled: true` keeps its model out.
+- A model created from another (`ollama create`, `FROM <parent>`) that sets its own context, in
+  its Modelfile `num_ctx` or in a Model's `contextLength`, hides its parent from the catalog, so
+  the copy is the one used. The parent returns when the copy is removed.
 - Where a Model and the engine both speak, the Model wins: its `parameters`, `contextLength`,
   `capabilities` and labels replace what the engine reported.
 - A Model written without a tag (`phi4-mini`) is the model Ollama lists as `phi4-mini:latest`: it
@@ -514,7 +517,7 @@ Where each fact comes from:
 |------|--------|------|
 | The model exists | `/api/tags` | the servers found through `serviceRef` or `servers` |
 | Parameter count | `/api/show` (`model_info` `general.parameter_count`, else `details.parameter_size`), asked once per model digest | declared: the `kubemoot-vllm` chart's `parameters`, or a Model's `spec.parameters` |
-| Context window | `/api/show` (`model_info`, `<architecture>.context_length`) | `max_model_len` on `/v1/models` |
+| Context window | The window Ollama serves: the model's own `num_ctx` (`/api/show` `parameters`), else `capacity.contextLength` (`OLLAMA_CONTEXT_LENGTH`), else Ollama's default of 4096; never more than the native `<architecture>.context_length` | `max_model_len` on `/v1/models` |
 | Abilities | `/api/show` `capabilities` (`tools`, `thinking`, `vision`) | declared: the chart's `capabilities`, or a Model's `spec.capabilities` |
 
 Speed and fit are not catalog labels: calibration measures them per server (see

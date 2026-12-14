@@ -148,12 +148,14 @@ func (r *ModelServerReconciler) showModel(ctx context.Context, httpClient *http.
 // details.parameter_size of /api/tags.
 func factsFromOllama(t ollama.ModelInfo, info ollama.ShowInfo, haveShow bool) catalogFacts {
 	f := catalogFacts{Name: t.Name, Present: true, Family: t.Details.Family, Source: aiv1alpha1.CatalogSourceNone,
-		Build: ollamaBuild(t)}
+		Build: ollamaBuild(t), ServedAtServerWindow: true}
 	if haveShow {
 		if info.Family != "" {
 			f.Family = info.Family
 		}
 		f.ContextLength = info.ContextLength
+		f.NumCtx = info.NumCtx
+		f.Parent = info.ParentModel
 		f.Capabilities = info.Capabilities
 		f.Embedding = info.Embedding
 		f.EmbeddingDimensions = info.EmbeddingLength
