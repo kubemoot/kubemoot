@@ -50,10 +50,10 @@ func TestEffectiveCrewsTakesEveryFieldTheMootSets(t *testing.T) {
 		Formation: &MootFormation{Enabled: true, Approval: FormationApprovalAdmin},
 	}
 	got := c.EffectiveCrews()
-	if got.Templates != sel || got.MaxCrews != 3 || got.MaxAgentsPerCrew != 4 || got.MaxDepth != 1 ||
-		got.BudgetWindow != time.Hour || got.Tokens != 1000 || got.AcceleratorSeconds != 60 ||
-		!got.FormationEnabled || got.Approval != FormationApprovalAdmin || !got.Metered() {
-		t.Errorf("policy = %+v", got)
+	want := EffectiveCrewsPolicy{Templates: sel, MaxCrews: 3, MaxAgentsPerCrew: 4, MaxDepth: 1, BudgetWindow: time.Hour,
+		Tokens: 1000, AcceleratorSeconds: 60, FormationEnabled: true, Approval: FormationApprovalAdmin}
+	if got != want || !got.Metered() {
+		t.Errorf("policy = %+v, want %+v", got, want)
 	}
 }
 

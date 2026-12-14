@@ -47,13 +47,18 @@ func TestBudgetKVWithNoBucketReadsNothingAndRefusesAWrite(t *testing.T) {
 	}
 }
 
-func TestBudgetKVWritesLimitsReadsUseAndDeletes(t *testing.T) {
+func budgetBucket(t *testing.T) (BudgetKV, nats.KeyValue) {
+	t.Helper()
 	p, js := jetStreamPublisher(t)
 	bucket, err := js.CreateKeyValue(&nats.KeyValueConfig{Bucket: bus.MootBudgetBucket, History: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
-	kv := BudgetKV{P: p}
+	return BudgetKV{P: p}, bucket
+}
+
+func TestBudgetKVWritesAndReadsLimits(t *testing.T) {
+	kv, bucket := budgetBucket(t)
 	ctx := context.Background()
 	want := bus.MootBudgetLimits{WindowMs: 3_600_000, Tokens: 1000, AcceleratorMs: 60_000}
 	if err := kv.PutLimits(ctx, budgetKVNamespace, want); err != nil {
@@ -68,13 +73,25 @@ func TestBudgetKVWritesLimitsReadsUseAndDeletes(t *testing.T) {
 	if _, ok, _ := kv.Used(ctx, budgetKVNamespace); ok {
 		t.Error("a use appeared that nobody wrote")
 	}
+}
+
+func TestBudgetKVReadsTheUseTheServiceWrote(t *testing.T) {
+	kv, bucket := budgetBucket(t)
 	// The placement service's record, written here as the service writes it.
 	data, _ := json.Marshal(bus.MootBudgetUsed{WindowStart: 9, Tokens: 4, AcceleratorMs: 1500})
 	if _, err := bucket.Put(bus.MootBudgetUsedKey(budgetKVNamespace), data); err != nil {
 		t.Fatal(err)
 	}
-	if got, ok, err := kv.Used(ctx, budgetKVNamespace); err != nil || !ok || got.Tokens != 4 || got.AcceleratorMs != 1500 {
+	if got, ok, err := kv.Used(context.Background(), budgetKVNamespace); err != nil || !ok || got.Tokens != 4 || got.AcceleratorMs != 1500 {
 		t.Errorf("used = %+v ok=%v err=%v", got, ok, err)
+	}
+}
+
+func TestBudgetKVDeletesBothKeysAndToleratesAMissingOne(t *testing.T) {
+	kv, _ := budgetBucket(t)
+	ctx := context.Background()
+	if err := kv.PutLimits(ctx, budgetKVNamespace, bus.MootBudgetLimits{WindowMs: 1, Tokens: 1}); err != nil {
+		t.Fatal(err)
 	}
 	if err := kv.DeleteLimits(ctx, budgetKVNamespace); err != nil {
 		t.Fatal(err)
@@ -82,11 +99,10 @@ func TestBudgetKVWritesLimitsReadsUseAndDeletes(t *testing.T) {
 	if _, ok, _ := kv.Limits(ctx, budgetKVNamespace); ok {
 		t.Error("the limits key survived its deletion")
 	}
-	if err := kv.DeleteUsed(ctx, budgetKVNamespace); err != nil {
-		t.Fatal(err)
-	}
-	if err := kv.DeleteUsed(ctx, budgetKVNamespace); err != nil {
-		t.Errorf("deleting a missing key: %v", err)
+	for i := 0; i < 2; i++ {
+		if err := kv.DeleteUsed(ctx, budgetKVNamespace); err != nil {
+			t.Errorf("delete %d of a use that may be missing: %v", i, err)
+		}
 	}
 }
 

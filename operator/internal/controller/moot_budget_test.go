@@ -92,31 +92,43 @@ func TestBudgetLimitsOfConvertsSecondsToMillisecondsAndSkipsAMootWithNoBudget(t 
 	}
 }
 
-func TestSyncBudgetLimitsWritesOnChangeRemovesOnNoBudgetAndKeepsTheUse(t *testing.T) {
+func syncOnce(t *testing.T, r *MootReconciler, m *kubemootv1alpha1.Moot) {
+	t.Helper()
+	if err := r.syncBudgetLimits(context.Background(), m); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSyncBudgetLimitsWritesOnlyOnChange(t *testing.T) {
 	meter := newFakeMeter()
-	meter.used[budgetNS] = bus.MootBudgetUsed{WindowStart: 5, Tokens: 900}
 	r := &MootReconciler{Meter: meter}
-	ctx := context.Background()
 	m := budgetMoot(1000, 0, time.Hour)
 	for i := 0; i < 3; i++ {
-		if err := r.syncBudgetLimits(ctx, m); err != nil {
-			t.Fatal(err)
-		}
+		syncOnce(t, r, m)
 	}
 	if meter.puts != 1 || meter.limits[budgetNS].Tokens != 1000 {
 		t.Fatalf("an unchanged budget was written %d times: %+v", meter.puts, meter.limits)
 	}
-	// Lowering the limit below the use rewrites the limits and keeps the use and its window.
-	if err := r.syncBudgetLimits(ctx, budgetMoot(500, 0, time.Hour)); err != nil {
-		t.Fatal(err)
-	}
+}
+
+// Lowering the limit below the use rewrites the limits and keeps the use and its window.
+func TestSyncBudgetLimitsKeepsTheUseWhenTheLimitIsLowered(t *testing.T) {
+	meter := newFakeMeter()
+	meter.used[budgetNS] = bus.MootBudgetUsed{WindowStart: 5, Tokens: 900}
+	r := &MootReconciler{Meter: meter}
+	syncOnce(t, r, budgetMoot(1000, 0, time.Hour))
+	syncOnce(t, r, budgetMoot(500, 0, time.Hour))
 	if meter.puts != 2 || meter.limits[budgetNS].Tokens != 500 || meter.used[budgetNS].Tokens != 900 {
 		t.Errorf("limits %+v used %+v puts %d", meter.limits, meter.used, meter.puts)
 	}
-	// A Moot with no budget has no limits key, which the service reads as unmetered.
-	if err := r.syncBudgetLimits(ctx, mootIn(budgetNS)); err != nil {
-		t.Fatal(err)
-	}
+}
+
+// A Moot with no budget has no limits key, which the service reads as unmetered.
+func TestSyncBudgetLimitsRemovesTheKeyWhenTheMootHasNoBudget(t *testing.T) {
+	meter := newFakeMeter()
+	r := &MootReconciler{Meter: meter}
+	syncOnce(t, r, budgetMoot(1000, 0, time.Hour))
+	syncOnce(t, r, mootIn(budgetNS))
 	if _, has := meter.limits[budgetNS]; has {
 		t.Error("the limits of a Moot with no budget were kept")
 	}
@@ -170,21 +182,32 @@ func TestReportBudgetAvailableUntilADimensionReachesItsLimit(t *testing.T) {
 				meter.used[budgetNS] = tc.used
 			}
 			m := reportedMoot(t, budgetMoot(100, 60, time.Hour), meter, now)
-			cond := mootConditionOf(m, kubemootv1alpha1.MootConditionBudget)
 			if tc.exhausted {
-				if cond.Status != metav1.ConditionFalse || cond.Reason != kubemootv1alpha1.MootReasonExhausted ||
-					!strings.Contains(cond.Message, tc.contains) || !strings.Contains(cond.Message, "resets at") {
-					t.Errorf("condition %+v", cond)
-				}
-				if reset := budgetResetIn(m, now); reset <= 0 || reset > time.Hour+time.Minute {
-					t.Errorf("reset in %s", reset)
-				}
+				assertBudgetExhausted(t, m, tc.contains, now)
 				return
 			}
-			if cond.Status != metav1.ConditionTrue || cond.Reason != kubemootv1alpha1.MootReasonAvailable || budgetResetIn(m, now) != 0 {
-				t.Errorf("condition %+v", cond)
-			}
+			assertBudgetAvailable(t, m, now)
 		})
+	}
+}
+
+func assertBudgetExhausted(t *testing.T, m *kubemootv1alpha1.Moot, contains string, now time.Time) {
+	t.Helper()
+	cond := mootConditionOf(m, kubemootv1alpha1.MootConditionBudget)
+	if cond.Status != metav1.ConditionFalse || cond.Reason != kubemootv1alpha1.MootReasonExhausted ||
+		!strings.Contains(cond.Message, contains) || !strings.Contains(cond.Message, "resets at") {
+		t.Errorf("condition %+v", cond)
+	}
+	if reset := budgetResetIn(m, now); reset <= 0 || reset > time.Hour+time.Minute {
+		t.Errorf("reset in %s", reset)
+	}
+}
+
+func assertBudgetAvailable(t *testing.T, m *kubemootv1alpha1.Moot, now time.Time) {
+	t.Helper()
+	cond := mootConditionOf(m, kubemootv1alpha1.MootConditionBudget)
+	if cond.Status != metav1.ConditionTrue || cond.Reason != kubemootv1alpha1.MootReasonAvailable || budgetResetIn(m, now) != 0 {
+		t.Errorf("condition %+v", cond)
 	}
 }
 
@@ -239,22 +262,32 @@ func TestMootReconcileReportsPoolAndBudgetAndDeletesNoCrew(t *testing.T) {
 	if err := c.Get(context.Background(), types.NamespacedName{Name: budgetNS}, got); err != nil {
 		t.Fatal(err)
 	}
-	pool := mootConditionOf(got, kubemootv1alpha1.MootConditionPool)
-	if pool == nil || pool.Status != metav1.ConditionFalse || !strings.Contains(pool.Message, "2 crews, limit 1") {
-		t.Errorf("pool condition %+v", pool)
+	assertOverLimitReport(t, got)
+	crews := &kubemootv1alpha1.CrewList{}
+	if err := c.List(context.Background(), crews); err != nil || len(crews.Items) != 2 {
+		t.Errorf("an over-limit Moot lost crews: %d err %v", len(crews.Items), err)
 	}
-	budget := mootConditionOf(got, kubemootv1alpha1.MootConditionBudget)
-	if budget == nil || budget.Status != metav1.ConditionFalse || budget.Reason != kubemootv1alpha1.MootReasonExhausted {
-		t.Errorf("budget condition %+v", budget)
+}
+
+func assertOverLimitReport(t *testing.T, got *kubemootv1alpha1.Moot) {
+	t.Helper()
+	assertCondition(t, got, kubemootv1alpha1.MootConditionPool, metav1.ConditionFalse, "")
+	if pool := mootConditionOf(got, kubemootv1alpha1.MootConditionPool); pool != nil && !strings.Contains(pool.Message, "2 crews, limit 1") {
+		t.Errorf("pool message %q", pool.Message)
 	}
+	assertCondition(t, got, kubemootv1alpha1.MootConditionBudget, metav1.ConditionFalse, kubemootv1alpha1.MootReasonExhausted)
 	if got.Status.Pool == nil || got.Status.Pool.PodsRemaining == nil || *got.Status.Pool.PodsRemaining != 0 {
 		t.Errorf("pool status %+v", got.Status.Pool)
 	}
 	if ready := mootConditionOf(got, kubemootv1alpha1.MootConditionReady); ready != nil && ready.Status == metav1.ConditionFalse {
 		t.Errorf("Ready followed the pool: %+v", ready)
 	}
-	crews := &kubemootv1alpha1.CrewList{}
-	if err := c.List(context.Background(), crews); err != nil || len(crews.Items) != 2 {
-		t.Errorf("an over-limit Moot lost crews: %d err %v", len(crews.Items), err)
+}
+
+func assertCondition(t *testing.T, m *kubemootv1alpha1.Moot, kind string, status metav1.ConditionStatus, reason string) {
+	t.Helper()
+	c := mootConditionOf(m, kind)
+	if c == nil || c.Status != status || (reason != "" && c.Reason != reason) {
+		t.Errorf("%s condition %+v, want %s %s", kind, c, status, reason)
 	}
 }

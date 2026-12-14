@@ -133,16 +133,17 @@ func (r *MootReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.
 	}
 
 	err := r.updateStatus(ctx, moot)
-	// An exhausted budget clears when its window ends: the end is a deadline the state names.
+	return r.nextReconcile(moot), err
+}
+
+// nextReconcile is when the Moot is looked at again with no change to it. An exhausted budget clears when
+// its window ends, a deadline the state names; the door's certificate is checked and renewed in time.
+func (r *MootReconciler) nextReconcile(moot *kubemootv1alpha1.Moot) ctrl.Result {
 	reset := budgetResetIn(moot, time.Now())
-	if err != nil || !r.runsDoor() || r.GatewayTLS == nil {
-		return ctrl.Result{RequeueAfter: reset}, err
+	if !r.runsDoor() || r.GatewayTLS == nil || (reset > 0 && reset < gatewayCertCheckEvery) {
+		return ctrl.Result{RequeueAfter: reset}
 	}
-	// The door's certificate is checked and renewed in time, apart from any change to the Moot.
-	if reset > 0 && reset < gatewayCertCheckEvery {
-		return ctrl.Result{RequeueAfter: reset}, nil
-	}
-	return ctrl.Result{RequeueAfter: gatewayCertCheckEvery}, nil
+	return ctrl.Result{RequeueAfter: gatewayCertCheckEvery}
 }
 
 // takeNamespace makes the Moot's namespace exist and records it in status before anything is made in it. It
