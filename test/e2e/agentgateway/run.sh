@@ -185,6 +185,21 @@ check "the person's list holds the caller's tools" '"echo"' "${people}"
 absent "and not the others" 'get-env' "${people}"
 check "the list is refused without a token" 'HTTP/401' "$(person none)"
 
+say "two callers' sessions are two upstream sessions"
+# agentgateway must not pool one upstream SSE session across callers: the gateway binds a session to the caller
+# that opened it and answers another caller's message on it with 403. Each of two callers opens its own session
+# through the proxy, and each must be a separate "New SSE client connected" of the gateway, with no refusal.
+sessions() { kubectl -n "${ns}" logs deploy/crew --tail=-1 | grep -c 'New SSE client connected' || true; }
+opened_before="$(sessions)"
+one="$(call crew-a agent-one @ tools/call "$(callp echo '{"message":"one"}')")"
+two="$(call crew-b agent-two @ tools/call "$(callp get-env)")"
+check "the first caller's call works on its own session" 'Echo: one' "${one}"
+check "the second caller's call works on its own session" 'result|PATH|content' "${two}"
+absent "no caller's session was answered as another caller's" '403' "${one}${two}"
+absent "the gateway refused no message for a session another caller opened" 'opened by another caller' "$(kubectl -n "${ns}" logs deploy/crew --tail=-1)"
+opened_after="$(sessions)"
+if [ $(( opened_after - opened_before )) -ge 2 ]; then echo "PASS two callers opened two upstream sessions (${opened_before} to ${opened_after})"; else echo "FAIL two callers opened $(( opened_after - opened_before )) upstream sessions"; failures=$((failures + 1)); fi
+
 say "resources and prompts are not a way around the tool list"
 for method in resources/list prompts/list; do
   answer="$(call crew-a agent-one @ "${method}")"

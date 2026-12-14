@@ -29,6 +29,7 @@ Needs kind (with a CNI that enforces NetworkPolicy, as kindnet does), kubectl, h
 | | `search_tools` names only the verified caller's tools, also when the client sends the caller header itself |
 | | `POST /tools/for-caller` through the proxy lists only the caller's tools, and is 401 without a token |
 | Gateway | a request with no caller header is refused (`GET /tools`, a tool call, `/mcp/messages`); the operator's admin token is let through; a wrong token is not |
+| Sessions | two callers each open an upstream session of their own through the proxy (no pooling), and none is answered as another caller's (no 403) |
 | Methods | `resources/list` and `prompts/list` answer with a token and 401 without; `resources/read` serves no file |
 | Keys | with the JWKS proxy gone and agentgateway's controller and proxy restarted, a token of the cluster issuer keeps working (the controller keeps the last keys in a ConfigMap), a garbage token and a token signed by an unknown key are 401, and the same token works once the keys return |
 | Removal | after the render without a caller, its still-valid token is refused |
