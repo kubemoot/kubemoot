@@ -15,6 +15,7 @@ import java.util.Map;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
@@ -196,5 +197,58 @@ class RemoteCallPlannerTest {
         server.on("POST", "/placement/v1/place", Reply.json(409, "{\"code\":\"no_fit\",\"reason\":\"busy\"}"));
 
         assertTrue(planner.place(request()).isEmpty());
+    }
+
+    @Test
+    void aPlanTheBudgetRefusedIsTheServicesAnswer_notAnOutage() {
+        server.on("POST", "/placement/v1/threads/t5/plan", Reply.json(409, "{\"code\":\"budget_exhausted\","
+                + "\"dimension\":\"tokens\",\"used\":10,\"limit\":10,\"resetsAt\":\"2026-12-14T18:00:00Z\"}"));
+
+        planner.commitPlan("t5", 1L, List.of("qwen3:14b"), () -> Optional.of(request()));
+
+        assertTrue(planner.takeHeld("t5").isEmpty(), "nothing is held, so nothing is taken");
+        assertTrue(server.seen("POST", "/placement/v1/threads/t5/take").isEmpty());
+        assertEquals(0.0, registry.counter("kubemoot_placement_client_unavailable_total", "op", "plan").count(),
+                "a refusal is not an unreachable service");
+    }
+
+    @Test
+    void aCallThatSkippedPlacementReportsItsUsageWithTheNamespaceAndNoServer() throws Exception {
+        server.on("POST", "/placement/v1/outcomes", Reply.noContent());
+        var done = server.expect(2);
+
+        planner.recordUnplacedUsage(700, true, new CallUsage(50, 20));
+        planner.recordUnplacedUsage(300, false, CallUsage.NONE);
+
+        assertTrue(FakePlacementServer.await(done));
+        var bodies = server.seen("POST", "/placement/v1/outcomes").stream().map(FakePlacementServer.Seen::body).toList();
+        var counted = bodies.stream().filter(b -> b.path("durationMs").asInt() == 700).findFirst().orElseThrow();
+        var bare = bodies.stream().filter(b -> b.path("durationMs").asInt() == 300).findFirst().orElseThrow();
+        assertEquals("crew-ns", counted.path("namespace").asText());
+        assertEquals(50, counted.path("promptTokens").asLong());
+        assertEquals(20, counted.path("completionTokens").asLong());
+        assertTrue(counted.path("server").isMissingNode(), "no server was chosen");
+        assertFalse(bare.path("ok").asBoolean());
+        assertTrue(bare.path("promptTokens").isMissingNode(), "no usage reported: nothing is sent");
+    }
+
+    @Test
+    void anOutcomeReportThatCannotBeDeliveredIsCountedLost() throws Exception {
+        server.on("POST", "/placement/v1/outcomes", Reply.json(503, "{}"));
+        var done = server.expect(1);
+
+        planner.recordUnplacedUsage(100, true, new CallUsage(1, 1));
+
+        assertTrue(FakePlacementServer.await(done));
+        awaitCount("unavailable", 1.0);
+        assertEquals(1.0, registry.counter("kubemoot_placement_reports_lost_total", "why", "unavailable").count(),
+                "a lost outcome is a call's use that never reached the budget");
+    }
+
+    private void awaitCount(String why, double expected) throws InterruptedException {
+        for (int i = 0; i < 200 && registry.counter("kubemoot_placement_reports_lost_total", "why", why)
+                .count() < expected; i++) {
+            Thread.sleep(10);
+        }
     }
 }

@@ -36,6 +36,7 @@ import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyDouble;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
@@ -818,6 +819,66 @@ class ChatServiceCapacityTest {
 
         service(null, null, placement).directChat(request(), true, CapacityWait.NONE);
 
-        verify(placement).recordOutcome(eq("ollama-a"), eq(PREFERRED), anyLong(), eq(true), any());
+        verify(placement).recordOutcome(eq("ollama-a"), eq(PREFERRED), anyLong(), eq(true),
+                eq(new ai.kubemoot.agent.modelserver.CallUsage(10, 5)));
+    }
+
+    @Test
+    void serviceDown_aCallOnTheDeclaredEndpointStillReportsItsUsageAfterwards() {
+        poolServesAnyEndpoint(answering("from the declared server"));
+        when(selector.readState()).thenReturn(List.of(server(32_768)));
+        var placement = unreachableService(null);
+
+        service(null, null, placement).directChat(request(), true, CapacityWait.NONE);
+
+        verify(placement).recordUnplacedUsage(anyLong(), eq(true),
+                eq(new ai.kubemoot.agent.modelserver.CallUsage(10, 5)));
+        verify(placement, never()).recordOutcome(anyString(), any(), anyLong(), anyBoolean(), any());
+    }
+
+    @Test
+    void aTriageCallOnTheStaticEndpointStillReportsItsUsageAfterwards() {
+        when(selector.readState()).thenReturn(List.of());
+        when(pool.streamingForEndpoint(any(), anyString(), anyString(), any(), anyInt(), any(), any()))
+                .thenReturn(streamingAnswering("x"));
+        var placement = mock(ai.kubemoot.agent.modelserver.CallPlacement.class);
+
+        service(null, null, placement).triageChatWithTokens("system", "conversation");
+
+        verify(placement).recordUnplacedUsage(anyLong(), eq(true),
+                eq(new ai.kubemoot.agent.modelserver.CallUsage(10, 5)));
+    }
+
+    @Test
+    void aTriageCallThatFailsOnTheStaticEndpointReportsItsDurationWithNoTokens() {
+        when(selector.readState()).thenReturn(List.of());
+        var broken = mock(StreamingChatModel.class);
+        doAnswer(inv -> {
+            StreamingChatResponseHandler handler = inv.getArgument(1);
+            handler.onError(new IllegalStateException("endpoint down"));
+            return null;
+        }).when(broken).chat(any(ChatRequest.class), any(StreamingChatResponseHandler.class));
+        when(pool.streamingForEndpoint(any(), anyString(), anyString(), any(), anyInt(), any(), any()))
+                .thenReturn(broken);
+        var placement = mock(ai.kubemoot.agent.modelserver.CallPlacement.class);
+        var chat = service(null, null, placement);
+
+        assertThrows(java.io.UncheckedIOException.class, () -> chat.triageChatWithTokens("system", "conversation"));
+
+        verify(placement).recordUnplacedUsage(anyLong(), eq(false), eq(ai.kubemoot.agent.modelserver.CallUsage.NONE));
+    }
+
+    @Test
+    void reportedUsage_isTheServersOwnCounts() {
+        assertEquals(new ai.kubemoot.agent.modelserver.CallUsage(120, 30), ChatService.reportedUsage(120, 30));
+        assertTrue(ChatService.reportedUsage(120, 0).reported());
+    }
+
+    @Test
+    void reportedUsage_aCountTheServerDidNotReportAddsNothing() {
+        assertEquals(ai.kubemoot.agent.modelserver.CallUsage.NONE, ChatService.reportedUsage(0, 0));
+        assertFalse(ChatService.reportedUsage(0, 0).reported());
+        assertEquals(ai.kubemoot.agent.modelserver.CallUsage.NONE, ChatService.reportedUsage(-5, -1),
+                "a negative count is no count");
     }
 }

@@ -42,6 +42,7 @@ public class RemoteCallPlanner implements CallPlacement {
     private static final String API = PlacementClient.API_ROOT;
     private static final int REPORT_QUEUE = 2_000;
     private static final long WARN_INTERVAL_MS = 30_000L;
+    private static final String OUTCOMES = "outcomes";
 
     private final PlacementClient client;
     private final ServerSelector selector;
@@ -58,7 +59,12 @@ public class RemoteCallPlanner implements CallPlacement {
                 Thread t = new Thread(r, "placement-reports");
                 t.setDaemon(true);
                 return t;
-            }, new ThreadPoolExecutor.DiscardPolicy());
+            }, (task, pool) -> {
+                // a full queue drops the report, as before, and now says so
+                if (task instanceof Report r) {
+                    r.dropped();
+                }
+            });
     private volatile long lastWarnMs = Stopwatch.monotonicMs() - WARN_INTERVAL_MS;
 
     public RemoteCallPlanner(PlacementClient client, ServerSelector selector, AgentIdentity identity, String policy,
@@ -147,7 +153,13 @@ public class RemoteCallPlanner implements CallPlacement {
         candidates.forEach(cands::add);
         try {
             planned.add(threadId);
-            client.post(threadPath() + threadId + "/plan", body);
+            PlacementClient.Answer answer = client.post(threadPath() + threadId + "/plan", body);
+            if (answer.status() == 409) {
+                // The Moot's budget (or a refusal) is the service's answer, not an outage: nothing is held for
+                // the thread, and the call is placed, and refused, when it is made.
+                planned.remove(threadId);
+                log.info("The plan for thread {} was refused: {}", threadId, refusalCode(answer));
+            }
         } catch (PlacementUnavailableException e) {
             // A plan only saves time at the first call; without it the call is placed when it is made.
             planned.remove(threadId);
@@ -252,7 +264,19 @@ public class RemoteCallPlanner implements CallPlacement {
         if (usage.reported()) {
             body.put(WireFields.PROMPT_TOKENS, usage.promptTokens()).put(WireFields.COMPLETION_TOKENS, usage.completionTokens());
         }
-        report("outcomes", () -> client.post(API + "/outcomes", body));
+        report(OUTCOMES, () -> client.post(API + "/outcomes", body));
+    }
+
+    @Override
+    public void recordUnplacedUsage(long durationMs, boolean ok, CallUsage usage) {
+        // names no server: the service counts it against the namespace's budget and tells no placement stat
+        ObjectNode body = mapper.createObjectNode().put("durationMs", durationMs).put("ok", ok)
+                .put(WireFields.NAMESPACE, identity.namespace());
+        if (usage.reported()) {
+            body.put(WireFields.PROMPT_TOKENS, usage.promptTokens()).put(WireFields.COMPLETION_TOKENS,
+                    usage.completionTokens());
+        }
+        report(OUTCOMES, () -> client.post(API + "/outcomes", body));
     }
 
     @Override
@@ -276,6 +300,10 @@ public class RemoteCallPlanner implements CallPlacement {
         }
     }
 
+    private static String refusalCode(PlacementClient.Answer answer) {
+        return answer.body() == null ? "refused" : answer.body().path("code").asText("refused");
+    }
+
     private PlacementUnavailableException unavailable(String op, String why) {
         var e = new PlacementUnavailableException("placement service " + why);
         warnUnavailable(op, e);
@@ -297,15 +325,46 @@ public class RemoteCallPlanner implements CallPlacement {
         }
     }
 
-    /** Sends a report off the call's path; a failure is counted and dropped. */
+    /**
+     * Sends a report off the call's path; a failure is counted and dropped. A lost report of a finished
+     * call's outcome is also counted in {@code kubemoot_placement_reports_lost_total}: a call's use that never
+     * reached the Moot's budget.
+     */
     private void report(String op, Supplier<PlacementClient.Answer> call) {
-        reports.execute(() -> {
+        reports.execute(new Report(op, call));
+    }
+
+    private void lost(String op, String why) {
+        if (OUTCOMES.equals(op)) {
+            Counter.builder("kubemoot_placement_reports_lost_total")
+                    .description("Reports of a finished call's outcome and usage that never reached the placement service")
+                    .tag("why", why).register(registry).increment();
+        }
+    }
+
+    /** One queued report; when the queue is full it is rejected and counted lost. */
+    private final class Report implements Runnable {
+        private final String op;
+        private final Supplier<PlacementClient.Answer> call;
+
+        Report(String op, Supplier<PlacementClient.Answer> call) {
+            this.op = op;
+            this.call = call;
+        }
+
+        @Override
+        public void run() {
             try {
                 call.get();
             } catch (PlacementUnavailableException e) {
                 warnUnavailable(op, e);
+                lost(op, "unavailable");
             }
-        });
+        }
+
+        void dropped() {
+            lost(op, "queue_full");
+        }
     }
 
     private static String enc(String s) {

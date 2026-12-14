@@ -21,6 +21,7 @@ import ai.kubemoot.agent.tracing.AgentTrace;
 import ai.kubemoot.agent.modelserver.StaticEndpointProber;
 import ai.kubemoot.agent.modelserver.CallObservation;
 import ai.kubemoot.agent.modelserver.CallPlacement;
+import ai.kubemoot.agent.modelserver.CallUsage;
 import ai.kubemoot.agent.modelserver.CallPlanner;
 import ai.kubemoot.agent.modelserver.PlacementFeasibility;
 import ai.kubemoot.agent.modelserver.PlacementUnavailableException;
@@ -489,22 +490,22 @@ public class ChatService {
         // Stays true for any Throwable escaping the loop (timeouts, 5xx, ToolCallFailure
         // with an infrastructure cause, or an Error): the circuit-breaker input.
         boolean callFailed = true;
-        var usage = ai.kubemoot.agent.modelserver.CallUsage.NONE;
+        // counts every request the loop sends, so a loop that fails part way still reports what it used
+        var tally = new ai.kubemoot.agent.modelserver.UsageTally();
         try (var requesterScope = RequesterScope.bind(request.requester());
              var callerScope = CallerScope.bind(request.caller());
              var workspaceScope = WorkspaceScope.bind(threadPrefixOf(request.discussionThreadId()))) {
             ledger = loopLedger(request.discussionThreadId(), toolerRawOutput, readersWindow(pick));
             loopResult = callWithToolLoop(messages,
-                    observed(pick, CallObservation.KIND_TOOL_TURN),
+                    tally.counting(observed(pick, CallObservation.KIND_TOOL_TURN)),
                     serverName, pick.pickReason(), toolerRawOutput, contextLengthOf(pick), ledger);
             callFailed = false;
-            usage = reportedUsage(loopResult.inputTokens(), loopResult.outputTokens());
         } finally {
             // ALWAYS record observed latency, even on ToolCallFailure -
             // the failed-call duration is exactly the signal we need to
             // steer subsequent picks away from the bad server.
             long callDurationMs = callStart.elapsedMs();
-            recordSchedulerOutcome(pick, serverName, callDurationMs, callFailed, usage);
+            recordSchedulerOutcome(pick, serverName, callDurationMs, callFailed, tally.total());
         }
         heartbeatService.recordInference();
 
@@ -2373,7 +2374,7 @@ public class ChatService {
         // This records a failed scheduler outcome for ANY throwable (including Error)
         // without catching Error (S1181) - the throwable propagates untouched.
         boolean callFailed = true;
-        var usage = ai.kubemoot.agent.modelserver.CallUsage.NONE;
+        var usage = CallUsage.NONE;
         try {
             var prompt = promptFor.apply(windowOf(pick));
             var result = invokeSimpleCall(pick, buildSimpleMessages(prompt.system(), prompt.user()),
@@ -2616,13 +2617,13 @@ public class ChatService {
      * Shared post-call scheduler bookkeeping for the JIT-selected server:
      * record observed latency, success/failure for the circuit breaker, the
      * per-(server, model) outcome EMA, the residency overlay on success, and
-     * finally release the held VRAM ticket. No-op for the static-fallback path
-     * (empty serverName). Extracted from directLlmCall and
+     * finally release the held VRAM ticket. For the static-fallback path (empty serverName) only
+     * the call's usage is reported. Extracted from directLlmCall and
      * simpleLlmCallWithTokens, which performed the identical sequence.
      */
     private void recordSchedulerOutcome(MullingPick pick, String serverName,
                                         long callDurationMs, boolean callFailed,
-                                        ai.kubemoot.agent.modelserver.CallUsage usage) {
+                                        CallUsage usage) {
         heartbeatService.recordCallOutcome(!callFailed);
         if (serverName != null && !serverName.isEmpty()) {
             // Observed latency, the circuit breaker (a wedged server is excluded from future picks
@@ -2635,6 +2636,10 @@ public class ChatService {
             if (!callFailed && pick.occupancyMiB() > 0) {
                 callPlanner.recordResidency(serverName, pick.modelName(), pick.occupancyMiB());
             }
+        } else {
+            // A call that skipped placement (a static fallback, no server state) is still counted against
+            // the Moot's budget afterwards: only the check before the call was skipped.
+            callPlanner.recordUnplacedUsage(callDurationMs, !callFailed, usage);
         }
         // Drop the held ticket so the next call sees the freed budget. Fires on EVERY path because
         // the store's expiry is only the safety net; the release is the fast reclaim. See
@@ -2647,8 +2652,8 @@ public class ChatService {
      * the call's token usage carried them (0 when it carried none). Never an estimate: the
      * characters-per-token estimator sizes prompts and stays out of this path.
      */
-    static ai.kubemoot.agent.modelserver.CallUsage reportedUsage(long inputTokens, long outputTokens) {
-        return new ai.kubemoot.agent.modelserver.CallUsage(inputTokens, outputTokens);
+    static CallUsage reportedUsage(long inputTokens, long outputTokens) {
+        return new CallUsage(inputTokens, outputTokens);
     }
 
     /** The most recent simple call's first-token wait; {@link LastSimpleCall#NONE} when there is none. */
@@ -2704,7 +2709,7 @@ public class ChatService {
 
         var start = Stopwatch.start();
         boolean ok = false;
-        var reported = ai.kubemoot.agent.modelserver.CallUsage.NONE;
+        var reported = CallUsage.NONE;
         try {
             var timed = sendTimed(model, messages, timeout, observedCall);
             var usage = timed.response().tokenUsage();
@@ -2830,17 +2835,20 @@ public class ChatService {
     /**
      * Post-triage-call scheduler bookkeeping for a JIT-selected server: record
      * latency, success/failure for the circuit breaker, residency on success, then
-     * release the VRAM ticket. No-op when the static fallback was used (empty
-     * server name). Extracted from triageChatWithTokens's finally block.
+     * release the VRAM ticket. When the static fallback was used (empty server name) only its
+     * usage is reported. Extracted from triageChatWithTokens's finally block.
      */
     private void recordTriageOutcome(TriagePlacement placement, long durMs, boolean ok,
-                                     ai.kubemoot.agent.modelserver.CallUsage usage) {
+                                     CallUsage usage) {
         if (!placement.pickedServer().isEmpty()) {
             // Triage feeds the server's latency and circuit breaker, not the per-model outcome history.
             callPlanner.recordOutcome(placement.pickedServer(), null, durMs, ok, usage);
             if (ok && placement.occupancy() > 0) {
                 callPlanner.recordResidency(placement.pickedServer(), placement.model(), placement.occupancy());
             }
+        } else {
+            // the static triage endpoint skipped placement: its use is still counted against the budget
+            callPlanner.recordUnplacedUsage(durMs, ok, usage);
         }
         placement.ticket().ifPresent(callPlanner::releaseTicket);
     }

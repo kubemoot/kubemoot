@@ -1021,4 +1021,28 @@ class DiscussionOrchestratorHelpersTest {
         assertTrue(answer.contains("No model call was made"), answer);
         assertEquals(FailureCause.BUDGET_EXHAUSTED, state.failureCause);
     }
+
+    @Test
+    void fallbackAfterSynthesisFailure_aBudgetRefusalIsTheAnswerEvenWhenAgentsContributed() {
+        var state = new DiscussionOrchestrator.ThreadState("t-budget-agreed");
+        state.agreeSignals.put("k8s-tooler", "3 pods");
+        var refusal = new ai.kubemoot.agent.modelserver.BudgetExhaustedException("acceleratorSeconds", 60, 60,
+                "2026-12-14T19:00:00Z");
+
+        String answer = orchestrator.fallbackAfterSynthesisFailure(state, new RuntimeException("synthesis", refusal));
+
+        assertTrue(answer.contains("60 of 60") && answer.contains("2026-12-14T19:00:00Z"), answer);
+        assertFalse(answer.contains("toolers found"), answer);
+        assertEquals(FailureCause.BUDGET_EXHAUSTED, state.failureCause);
+    }
+
+    @Test
+    void fallbackAfterSynthesisFailure_aFailureThatIsNotTheBudgetStillListsWhatTheToolersFound() {
+        var state = new DiscussionOrchestrator.ThreadState("t-not-budget");
+        state.agreeSignals.put("k8s-tooler", "3 pods");
+
+        String answer = orchestrator.fallbackAfterSynthesisFailure(state, new RuntimeException("timeout"));
+
+        assertTrue(answer.contains("toolers found"), answer);
+    }
 }
