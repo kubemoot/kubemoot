@@ -19,6 +19,7 @@ import (
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/client-go/tools/events"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
@@ -272,6 +273,33 @@ func TestRemoveBudgetReturnsAFailedDeleteSoTheDeletionRetries(t *testing.T) {
 	}
 	if len(meter.used) != 0 {
 		t.Errorf("the use is gone after the retry: %v", meter.used)
+	}
+}
+
+// A deletion that waits on NATS says so on the Moot, and says nothing when the delete worked.
+func TestRemoveBudgetOfWarnsOnTheMootWhileNATSIsAway(t *testing.T) {
+	meter := newFakeMeter()
+	meter.err = errors.New("nats is away")
+	rec := events.NewFakeRecorder(5)
+	moot := &kubemootv1alpha1.Moot{ObjectMeta: metav1.ObjectMeta{Name: "m"}}
+	r := &MootReconciler{Meter: meter, Recorder: rec}
+
+	if err := r.removeBudgetOf(context.Background(), moot, budgetNS); err == nil {
+		t.Fatal("the failure must still be returned so the deletion retries")
+	}
+	got := <-rec.Events
+	for _, want := range []string{"Warning", reasonBudgetCleanup, "NATS"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("event %q must say %q", got, want)
+		}
+	}
+
+	meter.err = nil
+	if err := r.removeBudgetOf(context.Background(), moot, budgetNS); err != nil {
+		t.Fatal(err)
+	}
+	if len(rec.Events) != 0 {
+		t.Errorf("a delete that worked sends no event: %v", <-rec.Events)
 	}
 }
 

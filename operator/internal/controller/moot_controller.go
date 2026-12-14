@@ -235,7 +235,7 @@ func (r *MootReconciler) removeOwned(ctx context.Context, moot *kubemootv1alpha1
 			return err
 		}
 	}
-	if err := r.removeBudget(ctx, ns); err != nil {
+	if err := r.removeBudgetOf(ctx, moot, ns); err != nil {
 		return err
 	}
 	return r.deleteNamespace(ctx, moot)
