@@ -41,6 +41,7 @@ import (
 	"time"
 
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
+	"github.com/kubemoot/kubemoot/operator/internal/gateway"
 	kubemootnats "github.com/kubemoot/kubemoot/operator/internal/nats"
 	"github.com/kubemoot/kubemoot/operator/internal/retention"
 	"github.com/kubemoot/kubemoot/operator/pkg/claims"
@@ -1297,7 +1298,13 @@ func (r *AgentReconciler) agentGatewayEnvVars(ctx context.Context, agent *kubemo
 	if !ok {
 		return nil
 	}
-	endpoint := fmt.Sprintf("http://%s.%s:%d", gwName, agent.Namespace, gwPort)
+	host := gwName
+	if r.ToolAuthz.Enabled() {
+		// With tool authorization on, an agent calls the product's proxy, which checks its token and
+		// tool and passes the call to the gateway; the gateway admits nothing else.
+		host = r.ToolAuthz.Renderer.ServiceName(gateway.Input{Name: gwName, Namespace: agent.Namespace, Port: gwPort})
+	}
+	endpoint := fmt.Sprintf("http://%s.%s:%d", host, agent.Namespace, gwPort)
 	env := []corev1.EnvVar{
 		{Name: "KUBEMOOT_GATEWAY_ENABLED", Value: valueTrue},
 		{Name: "KUBEMOOT_GATEWAY_ENDPOINT", Value: endpoint},

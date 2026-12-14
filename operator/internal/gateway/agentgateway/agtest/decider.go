@@ -90,6 +90,9 @@ func (d *Decider) readRule(rule map[string]any, policies map[string]gateway.Obje
 		return fmt.Errorf("a route rule has %d matches and %d backends, want one of each", len(matches), len(refs))
 	}
 	path, _, _ := unstructured.NestedString(matches[0].(map[string]any), "path", "value")
+	if path == agentgateway.PersonToolsPath {
+		return nil // a REST route to the backend's Service: no tool is called by it
+	}
 	if path != agentgateway.RoutePath {
 		return fmt.Errorf("a route rule matches %q, want %q", path, agentgateway.RoutePath)
 	}

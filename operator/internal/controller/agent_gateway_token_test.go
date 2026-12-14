@@ -89,3 +89,33 @@ func TestTheEnvNamesTheTokenFileOnlyWhenAuthzIsOn(t *testing.T) {
 		t.Error("the token file is named with authorization off")
 	}
 }
+
+func agentGatewayEnvOf(t *testing.T, authz *ToolAuthz) map[string]string {
+	t.Helper()
+	r := tokenReconciler(t, authz, true)
+	out := map[string]string{}
+	for _, e := range r.agentGatewayEnvVars(context.Background(), authzAgent("a1", nil, nil)) {
+		out[e.Name] = e.Value
+	}
+	return out
+}
+
+func TestWithAuthzOnAnAgentCallsTheProxyAndHoldsTheTokenFile(t *testing.T) {
+	env := agentGatewayEnvOf(t, &ToolAuthz{Renderer: &stubRenderer{}, Issuer: authzIssuer})
+	if env["KUBEMOOT_GATEWAY_ENDPOINT"] != "http://gw-proxy."+authzNS+":8080" {
+		t.Errorf("endpoint = %q, want the proxy's Service", env["KUBEMOOT_GATEWAY_ENDPOINT"])
+	}
+	if env[envToolGatewayTokenFile] != toolGatewayTokenFile {
+		t.Errorf("token file = %q", env[envToolGatewayTokenFile])
+	}
+}
+
+func TestWithAuthzOffAnAgentCallsTheGatewayAsToday(t *testing.T) {
+	env := agentGatewayEnvOf(t, nil)
+	if env["KUBEMOOT_GATEWAY_ENDPOINT"] != "http://gw."+authzNS+":8080" {
+		t.Errorf("endpoint = %q", env["KUBEMOOT_GATEWAY_ENDPOINT"])
+	}
+	if _, ok := env[envToolGatewayTokenFile]; ok {
+		t.Error("a token file is named with no tool authorization")
+	}
+}
