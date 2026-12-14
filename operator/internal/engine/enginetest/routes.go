@@ -59,7 +59,11 @@ func (f *Fake) routes() http.Handler {
 		f.ollamaRoutes(mux)
 	case ProfileOpaque:
 	}
-	return mux
+	// Every request is recorded, including one for a path the profile does not serve.
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		f.record(r)
+		mux.ServeHTTP(w, r)
+	})
 }
 
 // writeJSON answers 200 with v as JSON.
