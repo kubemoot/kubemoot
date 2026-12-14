@@ -55,6 +55,9 @@ const (
 	reasonToolAuthzApplied  = "Applied"
 	reasonProductMissing    = "GatewayProductNotInstalled"
 	reasonToolAuthzFailed   = "ApplyFailed"
+	// reasonProxyLost marks a gateway whose proxy was in force and whose CRDs went missing: the
+	// condition is False but the proxy path stays in force (see toolAuthzActive).
+	reasonProxyLost = "ProxyLost"
 	// toolAuthzNeedsNetworkPolicy is the part of the ready message that says what the proxy's check
 	// depends on: the caller header is a claim any pod that reaches the tool port can make, so it holds
 	// only where the CNI enforces NetworkPolicy and keeps every pod but the proxy off that port.
@@ -99,25 +102,60 @@ func (r *MCPGatewayReconciler) recordToolAuthz(gw *kubemootv1alpha1.MCPGateway, 
 	switch {
 	case err == nil:
 	case meta.IsNoMatchError(err):
-		cond.Status, cond.Reason = metav1.ConditionFalse, reasonProductMissing
-		cond.Message = "the CRDs of " + r.ToolAuthz.Renderer.Name() + " are not installed; no tool call is checked by it, and agents call the gateway directly"
-		if previous == nil || previous.Reason != reasonProductMissing {
-			r.eventToolAuthz(gw, cond.Message)
-		}
-	case previous != nil && previous.Status == metav1.ConditionTrue:
-		// A failed apply (a conflict, an unreachable API server) must not flip the agents and the
-		// network policy back to the unchecked path and restart the gateway: what was applied still holds.
-		cond.Reason, cond.Message = reasonToolAuthzFailed, "the last apply failed and is retried; the objects applied before still hold: "+err.Error()
+		r.recordProductMissing(gw, previous, &cond)
+	case proxyWasInForce(previous):
+		keepAfterFailedApply(previous, &cond, err)
 	default:
 		cond.Status, cond.Reason, cond.Message = metav1.ConditionFalse, reasonToolAuthzFailed, err.Error()
 	}
 	meta.SetStatusCondition(&gw.Status.Conditions, cond)
 }
 
+// keepAfterFailedApply keeps the state of a gateway whose proxy was in force through a failed apply (a
+// conflict, an unreachable API server): it must not flip the agents and the network policy back to
+// the unchecked path and restart the gateway. What was applied still holds, and so does the
+// generation it was applied for.
+func keepAfterFailedApply(previous, cond *metav1.Condition, err error) {
+	cond.Status, cond.Reason = previous.Status, reasonToolAuthzFailed
+	if previous.Reason == reasonProxyLost {
+		cond.Reason = reasonProxyLost
+	}
+	cond.ObservedGeneration = previous.ObservedGeneration
+	cond.Message = "the last apply failed and is retried; the objects applied before still hold: " + err.Error()
+}
+
+// proxyWasInForce reports whether the condition says the proxy is, or was until it went missing, in
+// front of the gateway: the state the tool port stays closed in.
+func proxyWasInForce(c *metav1.Condition) bool {
+	return c != nil && (c.Status == metav1.ConditionTrue || c.Reason == reasonProxyLost)
+}
+
+// recordProductMissing sets the condition for a cluster without the product's CRDs. Before the proxy
+// was ever in force it is a state (agents call the gateway directly, as before). After it was, losing
+// the proxy must not open the direct path: the condition becomes ProxyLost, the network policy and
+// caller scoping stay, agents' tool calls fail until the proxy is back, and an event says so.
+func (r *MCPGatewayReconciler) recordProductMissing(gw *kubemootv1alpha1.MCPGateway, previous, cond *metav1.Condition) {
+	name := r.ToolAuthz.Renderer.Name()
+	cond.Status = metav1.ConditionFalse
+	if proxyWasInForce(previous) {
+		cond.Reason = reasonProxyLost
+		cond.Message = "the CRDs of " + name + " are gone after tool authorization was in force; the tool port stays closed to every pod but the proxy, so agents' tool calls fail until " + name + " is back"
+		if previous.Reason != reasonProxyLost {
+			r.eventToolAuthz(gw, reasonProxyLost, cond.Message)
+		}
+		return
+	}
+	cond.Reason = reasonProductMissing
+	cond.Message = "the CRDs of " + name + " are not installed; no tool call is checked by it, and agents call the gateway directly"
+	if previous == nil || previous.Reason != reasonProductMissing {
+		r.eventToolAuthz(gw, reasonProductMissing, cond.Message)
+	}
+}
+
 // eventToolAuthz tells the gateway's owner that tool authorization is not in force.
-func (r *MCPGatewayReconciler) eventToolAuthz(gw *kubemootv1alpha1.MCPGateway, message string) {
+func (r *MCPGatewayReconciler) eventToolAuthz(gw *kubemootv1alpha1.MCPGateway, reason, message string) {
 	if r.Recorder != nil {
-		r.Recorder.Eventf(gw, nil, corev1.EventTypeWarning, reasonProductMissing, "Reconcile", "%s", message)
+		r.Recorder.Eventf(gw, nil, corev1.EventTypeWarning, reason, "Reconcile", "%s", message)
 	}
 }
 
@@ -125,12 +163,13 @@ func (r *MCPGatewayReconciler) eventToolAuthz(gw *kubemootv1alpha1.MCPGateway, m
 // authorization is on, the gateway is Kubemoot's own and its ToolAuthzReady condition is True. The
 // endpoint agents call, their token and the network policy of the tool port switch together on this,
 // and only once the proxy's objects are applied, so no agent is pointed at a proxy that is not there.
+// Once in force it stays so while the proxy is lost (ProxyLost): the direct path opens only when
+// tool authorization is turned off, never because the proxy went away.
 func toolAuthzActive(authz *ToolAuthz, gw *kubemootv1alpha1.MCPGateway) bool {
 	if !authz.Enabled() || !isKubemootGateway(gw) {
 		return false
 	}
-	cond := meta.FindStatusCondition(gw.Status.Conditions, ConditionToolAuthzReady)
-	return cond != nil && cond.Status == metav1.ConditionTrue
+	return proxyWasInForce(meta.FindStatusCondition(gw.Status.Conditions, ConditionToolAuthzReady))
 }
 
 // applyRendered renders the input and makes the cluster match it.
