@@ -118,7 +118,7 @@ spec:
   tier: smoke
 ```
 
-When the suite starts, the operator reads the ConfigMap `<crewRef>-fitness` in the suite's namespace, which the crew chart ships (one key per scenario, `<name>.adl`), keeps the scenarios that name the tier (every scenario for `full`), orders them by name, and writes them into `spec.scripts` with their text inline. The suite then keeps the text it ran, even if the crew is upgraded and its scenarios change while the suite runs, and every consumer of a suite (the report, the re-judge, `kmctl fitness scenarios`) reads the scripts as usual. `status.tier` records what was resolved:
+When the suite starts, the operator reads the ConfigMap `<crewRef>-fitness` in the suite's namespace, which the crew chart ships (one key per scenario, `<name>.adl`), keeps the scenarios that name the tier (every scenario for `full`), orders them by name, and writes them into `spec.scripts` with their text inline. The suite then keeps the text it ran, even if the crew is upgraded and its scenarios change while the suite runs, and every consumer of a suite (the report, the re-judge, `kubectl kmoot fitness scenarios`) reads the scripts as usual. `status.tier` records what was resolved:
 
 ```yaml
 status:
@@ -251,7 +251,7 @@ A suite reports two separate things about every scenario. They are measured by d
 
 **A trial with no answer passes no gate.** When no discussion was created (the POST did not return 200), no synthesis came back, or the synthesis is exactly the crew's failure reply ("No agent could answer: ..."), every gate of the trial fails, including the deferred gate that waits for the judge. The message says which: `no answer: no conversation was created`, `no answer: no synthesis came back`, or `no answer: a synthesis came back, but it only reports the failure (no_model_available)`. The iteration shows as failed, and the scenario's failure reason in the suite status carries the same cause. A synthesis with real text is always an answer, whatever the agents' signals were (a concern, a block, a stand-aside or a failure beside it): the gates judge it. When the judge crew's own discussion cannot be opened, the judge error names the HTTP status and the reason the gateway gave.
 
-The dashboard, CrewForge and `kmctl fitness get` show them in separate columns, gates passed and failed beside the judge score. Neither number is wrong. Neither is changed to match the other: the scores are the judge's verdict against the references as written, and the gates are the script's own checks. A suite is *clean* when no iteration failed or errored (the gates) and its scores meet your bar (the judge); a client that reports a single verdict should say which of the two it means.
+The dashboard, CrewForge and `kubectl kmoot fitness get` show them in separate columns, gates passed and failed beside the judge score. Neither number is wrong. Neither is changed to match the other: the scores are the judge's verdict against the references as written, and the gates are the script's own checks. A suite is *clean* when no iteration failed or errored (the gates) and its scores meet your bar (the judge); a client that reports a single verdict should say which of the two it means.
 
 **Why a suite did not pass.** The status says it in plain words, by case:
 
@@ -264,7 +264,7 @@ The dashboard, CrewForge and `kmctl fitness get` show them in separate columns, 
 
 ## Results in status
 
-The operator writes a run's results to the suite's status, so any client with read access to `crewfitnesssuites` gets them through the Kubernetes API: `kubectl`, `kmctl`, CrewForge, or a script. The status outlives the per-iteration `CrewFitness` objects, which the operator removes after the run, and the object store retention of the transcripts and judge checkpoint.
+The operator writes a run's results to the suite's status, so any client with read access to `crewfitnesssuites` gets them through the Kubernetes API: `kubectl`, `kubectl kmoot`, CrewForge, or a script. The status outlives the per-iteration `CrewFitness` objects, which the operator removes after the run, and the object store retention of the transcripts and judge checkpoint.
 
 ```yaml
 status:
@@ -571,7 +571,7 @@ Only suite iterations write evidence, and the runner checks that explicitly: a s
 
 ## Pause, resume and stop
 
-Two spec fields control a running suite. `kmctl fitness pause SUITE`, `kmctl fitness resume SUITE` and `kmctl fitness stop SUITE` set them with your own credentials (each needs `patch` on `crewfitnesssuites`, and `stop` asks first unless you pass `--yes`); `kubectl patch` sets the same fields, the dashboard Fitness page shows the `kubectl patch` command for each action, and CrewForge has the same controls.
+Two spec fields control a running suite. `kubectl kmoot fitness pause SUITE`, `kubectl kmoot fitness resume SUITE` and `kubectl kmoot fitness stop SUITE` set them with your own credentials (each needs `patch` on `crewfitnesssuites`, and `stop` asks first unless you pass `--yes`); `kubectl patch` sets the same fields, the dashboard Fitness page shows the `kubectl patch` command for each action, and CrewForge has the same controls.
 
 **Pause** sets `spec.suspend: true`. The iteration in flight finishes and its result is kept; no new iteration starts. The phase stays `Running` until that iteration finishes, then becomes `Paused`. A `Paused` suite puts no load on the crew, which makes it safe to change the crew or the cluster between iterations.
 
@@ -580,10 +580,10 @@ Two spec fields control a running suite. `kmctl fitness pause SUITE`, `kmctl fit
 **Stop** sets `spec.cancel: true`. The operator deletes any iteration in flight (its Job and pod follow through owner references), starts no new iteration, sets `completedAt`, and moves the suite to `Cancelled`. Stop works from `Pending`, `Running`, or `Paused`, takes precedence over `suspend`, and cannot be undone: clearing `cancel` afterwards does not restart the suite. Both fields are ignored once the suite is terminal.
 
 ```bash
-# Pause, resume and stop with kmctl
-kmctl fitness pause homelab-baseline -n crew-homelab-pilot
-kmctl fitness resume homelab-baseline -n crew-homelab-pilot
-kmctl fitness stop homelab-baseline -n crew-homelab-pilot
+# Pause, resume and stop with kmoot
+kubectl kmoot fitness pause homelab-baseline -n crew-homelab-pilot
+kubectl kmoot fitness resume homelab-baseline -n crew-homelab-pilot
+kubectl kmoot fitness stop homelab-baseline -n crew-homelab-pilot
 
 # The same with kubectl: pause
 kubectl patch crewfitnesssuite homelab-baseline -n crew-homelab-pilot \
@@ -676,17 +676,17 @@ On success the condition is `True` with reason `SourceReady` and a message namin
 
 Scenarios are matched by `testRef`, so each `testRef` may appear only once in a re-judge suite. The source run's transcripts are mapped to scenarios through the source suite's `spec.scripts`; if those were edited after the run, the mapping follows the edited list.
 
-### With kmctl
+### With kmoot
 
-`kmctl` has no re-judge flag or command; the `rejudge` block in the manifest is the whole interface.
+`kubectl kmoot` has no re-judge flag or command; the `rejudge` block in the manifest is the whole interface.
 
 ```bash
-kmctl fitness run -f baseline-rejudged.yaml -n crew-homelab-pilot   # apply, wait for Completed
-kmctl fitness get baseline-rejudged -n crew-homelab-pilot
-kmctl fitness download baseline-rejudged -n crew-homelab-pilot      # once judging has finished
+kubectl kmoot fitness run -f baseline-rejudged.yaml -n crew-homelab-pilot   # apply, wait for Completed
+kubectl kmoot fitness get baseline-rejudged -n crew-homelab-pilot
+kubectl kmoot fitness download baseline-rejudged -n crew-homelab-pilot      # once judging has finished
 ```
 
-Any suite, re-judge or not, reaches `Completed` before its judge pass finishes, so `kmctl fitness run` returns before the scores exist. A re-judge suite reaches `Completed` as soon as its transcripts are copied. Until judging ends, the XLSX served is provisional with quality 0; the operator rewrites it with the final scores. `kmctl fitness get` shows the judge progress and scores from `status.judge`. Do not pass `--scenario` for a re-judge suite: it creates a live `CrewFitness` that asks the crew the question.
+Any suite, re-judge or not, reaches `Completed` before its judge pass finishes, so `kubectl kmoot fitness run` returns before the scores exist. A re-judge suite reaches `Completed` as soon as its transcripts are copied. Until judging ends, the XLSX served is provisional with quality 0; the operator rewrites it with the final scores. `kubectl kmoot fitness get` shows the judge progress and scores from `status.judge`. Do not pass `--scenario` for a re-judge suite: it creates a live `CrewFitness` that asks the crew the question.
 
 ## Deleting a suite
 

@@ -50,8 +50,8 @@ never sets it.
   a person verified by a crew's service token can still export, because the report service
   checks that token itself.
 - **Other clients.** A client that reached the report port over plain http (a script in a pod, the
-  API server's service proxy used by `kmctl` before 0.22.0) must use https and trust the CA. `kmctl`
-  0.22.0 and later (kmctl #76) reaches the report service through the aggregated API
+  API server's service proxy used by `kubectl kmoot` before 0.22.0) must use https and trust the CA. `kubectl kmoot`
+  0.22.0 and later (kmoot #76) reaches the report service through the aggregated API
   (`reportsAPI.enabled`) with the caller's own kubeconfig, which needs no CA.
 - **Upgrading.** The operator, dashboard and liaison move together with the chart. While the operator
   pod rolls, a dashboard or liaison that is already on https gets connection failures from the old
@@ -104,7 +104,7 @@ its Service. These callers use it and cannot use the TLS port yet:
 | Caller | Why | Carries a token |
 |---|---|---|
 | The Gateway API route to a crew (Cloudflare, the Cilium Gateway) | The route's backend is port 80; encrypting that hop needs a Gateway API `BackendTLSPolicy` | yes |
-| The API server's service proxy: `kmctl conversation ask`, the quickstart, the coordinator chaos test | The proxy reaches port 80, and the API server does not verify a backend certificate | yes |
+| The API server's service proxy: `kubectl kmoot conversation ask`, the quickstart, the coordinator chaos test | The proxy reaches port 80, and the API server does not verify a backend certificate | yes |
 | The fitness runner | Runs without a caller token | no |
 
 On a cluster that does not encrypt pod traffic these hops are still in the clear. Turn the plain
