@@ -12,7 +12,9 @@ package controller
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"os"
 	"slices"
 	"sort"
 	"strings"
@@ -23,6 +25,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/client-go/tools/events"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/event"
@@ -522,5 +525,70 @@ func TestAccountEventsPassOnlyWhenWhoMayCallChanges(t *testing.T) {
 	}
 	if p.Generic(event.GenericEvent{Object: sa}) {
 		t.Error("a generic event passed")
+	}
+}
+
+func TestTheReadyMessageSaysToolAuthzNeedsACNIThatEnforcesNetworkPolicy(t *testing.T) {
+	r, _ := authzReconciler(t)
+	gw := authzGatewayObject()
+	r.recordToolAuthz(gw, nil)
+	cond := meta.FindStatusCondition(gw.Status.Conditions, ConditionToolAuthzReady)
+	if cond == nil || !strings.Contains(cond.Message, "CNI that enforces NetworkPolicy") {
+		t.Errorf("condition = %+v", cond)
+	}
+}
+
+func TestAFailedApplyAfterReadyKeepsTheProxyInForce(t *testing.T) {
+	r, _ := authzReconciler(t)
+	gw := readyAuthzGateway()
+	r.recordToolAuthz(gw, errors.New("conflict"))
+	cond := meta.FindStatusCondition(gw.Status.Conditions, ConditionToolAuthzReady)
+	if cond == nil || cond.Status != metav1.ConditionTrue || cond.Reason != reasonToolAuthzFailed {
+		t.Errorf("condition = %+v", cond)
+	}
+	if !toolAuthzActive(r.ToolAuthz, gw) {
+		t.Error("a transient failure moved the agents and the tool port off the proxy")
+	}
+	fresh := authzGatewayObject()
+	r.recordToolAuthz(fresh, errors.New("never applied"))
+	if toolAuthzActive(r.ToolAuthz, fresh) {
+		t.Error("a gateway whose first apply failed was switched to the proxy")
+	}
+}
+
+func TestMissingProductCRDsAreAWarningEventOnceNotEveryReconcile(t *testing.T) {
+	r, _ := authzReconciler(t)
+	rec := events.NewFakeRecorder(10)
+	r.Recorder = rec
+	gw := authzGatewayObject()
+	missing := &meta.NoKindMatchError{GroupKind: schema.GroupKind{Group: "gateway.example", Kind: "x"}}
+	r.recordToolAuthz(gw, missing)
+	r.recordToolAuthz(gw, missing)
+	if len(rec.Events) != 1 {
+		t.Fatalf("%d events, want 1", len(rec.Events))
+	}
+	if ev := <-rec.Events; !strings.Contains(ev, reasonProductMissing) {
+		t.Errorf("event = %q", ev)
+	}
+	if toolAuthzActive(r.ToolAuthz, gw) {
+		t.Error("agents were switched to a proxy whose CRDs are missing")
+	}
+}
+
+func TestTheMetaToolNamesAreTheOnesTheJavaGatewayListsAndTheFixtureHolds(t *testing.T) {
+	raw, err := os.ReadFile("../../../testdata/tool-scope.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		MetaTools []string `json:"metaTools"`
+	}
+	if err := json.Unmarshal(raw, &doc); err != nil || len(doc.MetaTools) != 2 {
+		t.Fatalf("tool-scope.json metaTools: %v %v", err, doc.MetaTools)
+	}
+	gw := authzGatewayObject()
+	gw.Spec.MetaTools = &kubemootv1alpha1.MetaToolsConfig{Enabled: true}
+	if got := metaToolNames(gw); !slices.Equal(got, doc.MetaTools) {
+		t.Errorf("the operator allows %v, the fixture the Java gateway is held to names %v", got, doc.MetaTools)
 	}
 }

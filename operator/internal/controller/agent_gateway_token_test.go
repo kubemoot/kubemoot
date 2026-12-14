@@ -23,13 +23,78 @@ import (
 
 func tokenReconciler(t *testing.T, authz *ToolAuthz, withGateway bool) *AgentReconciler {
 	t.Helper()
+	var gws []*kubemootv1alpha1.MCPGateway
+	if withGateway {
+		gws = append(gws, readyGateway("gw", kubemootv1alpha1.ImplementationKubemoot, metav1.ConditionTrue))
+	}
+	return tokenReconcilerWith(t, authz, gws...)
+}
+
+// readyGateway is an MCPGateway of the namespace with the given ToolAuthzReady status ("" for none).
+func readyGateway(name string, impl kubemootv1alpha1.MCPGatewayImplementation, ready metav1.ConditionStatus) *kubemootv1alpha1.MCPGateway {
+	gw := &kubemootv1alpha1.MCPGateway{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: authzNS},
+		Spec: kubemootv1alpha1.MCPGatewaySpec{Port: 8080, Implementation: impl}}
+	if ready != "" {
+		gw.Status.Conditions = []metav1.Condition{{Type: ConditionToolAuthzReady, Status: ready, Reason: reasonToolAuthzApplied}}
+	}
+	return gw
+}
+
+func tokenReconcilerWith(t *testing.T, authz *ToolAuthz, gws ...*kubemootv1alpha1.MCPGateway) *AgentReconciler {
+	t.Helper()
 	scheme := gatewayScheme(t)
 	b := fake.NewClientBuilder().WithScheme(scheme)
-	if withGateway {
-		b = b.WithObjects(&kubemootv1alpha1.MCPGateway{ObjectMeta: metav1.ObjectMeta{Name: "gw", Namespace: authzNS},
-			Spec: kubemootv1alpha1.MCPGatewaySpec{Port: 8080}})
+	for _, gw := range gws {
+		b = b.WithObjects(gw)
 	}
 	return &AgentReconciler{Client: b.Build(), Scheme: scheme, ConfigCache: NewConfigCache(), ToolAuthz: authz}
+}
+
+func TestAnAgentKeepsTheDirectGatewayUntilToolAuthzIsReady(t *testing.T) {
+	on := &ToolAuthz{Renderer: &stubRenderer{}, Issuer: authzIssuer}
+	for name, ready := range map[string]metav1.ConditionStatus{"no condition yet": "", "not ready": metav1.ConditionFalse} {
+		t.Run(name, func(t *testing.T) {
+			r := tokenReconcilerWith(t, on, readyGateway("gw", kubemootv1alpha1.ImplementationKubemoot, ready))
+			route, ok := r.toolRouteOf(context.Background(), authzNS)
+			if !ok || route.viaProxy || route.endpoint != "http://gw."+authzNS+":8080" {
+				t.Errorf("route = %+v ok=%v, want the gateway itself", route, ok)
+			}
+			if r.toolTokenWanted(context.Background(), authzAgent("a1", nil, nil)) {
+				t.Error("a token is given before the proxy is applied")
+			}
+			dest, _ := r.toolGatewayDest(context.Background(), authzNS)
+			if dest.PodLabels[labelComponent] != componentMCPGateway {
+				t.Errorf("egress dest = %+v, want the gateway's pods", dest)
+			}
+		})
+	}
+}
+
+func TestAReadyKubemootGatewayIsChosenOverAnotherImplementationThatSortsFirst(t *testing.T) {
+	on := &ToolAuthz{Renderer: &stubRenderer{}, Issuer: authzIssuer}
+	r := tokenReconcilerWith(t, on,
+		readyGateway("a-forge", kubemootv1alpha1.ImplementationContextForge, ""),
+		readyGateway("z-kubemoot", kubemootv1alpha1.ImplementationKubemoot, metav1.ConditionTrue))
+	route, ok := r.toolRouteOf(context.Background(), authzNS)
+	if !ok || !route.viaProxy || route.endpoint != "http://z-kubemoot-proxy."+authzNS+":8080" {
+		t.Errorf("route = %+v ok=%v, want the proxy of the Kubemoot gateway", route, ok)
+	}
+	if !r.toolTokenWanted(context.Background(), authzAgent("a1", nil, nil)) {
+		t.Error("no token for the agent of a namespace whose Kubemoot gateway is behind the proxy")
+	}
+	dest, ok := r.toolGatewayDest(context.Background(), authzNS)
+	if !ok || dest.PodLabels["kubemoot.ai/tool-proxy"] != "z-kubemoot" || dest.PodLabels[labelComponent] != "" {
+		t.Errorf("egress dest = %+v, want only the proxy's pods", dest)
+	}
+}
+
+func TestANamespaceWhoseOnlyGatewayIsAnotherImplementationStaysDirect(t *testing.T) {
+	on := &ToolAuthz{Renderer: &stubRenderer{}, Issuer: authzIssuer}
+	r := tokenReconcilerWith(t, on, readyGateway("a-forge", kubemootv1alpha1.ImplementationContextForge, metav1.ConditionTrue))
+	route, ok := r.toolRouteOf(context.Background(), authzNS)
+	if !ok || route.viaProxy || route.endpoint != "http://a-forge."+authzNS+":8080" {
+		t.Errorf("route = %+v ok=%v, want the gateway itself", route, ok)
+	}
 }
 
 func TestTheTokenIsProjectedForTheGatewaysAudienceOnly(t *testing.T) {
@@ -127,8 +192,9 @@ func TestTheContractNamesTheSameEndpointAsTheEnvironment(t *testing.T) {
 	} {
 		r := tokenReconciler(t, authz, true)
 		want := agentGatewayEnvOf(t, authz)["KUBEMOOT_GATEWAY_ENDPOINT"]
-		if got := r.toolEndpoint("gw", authzNS, 8080); got != want {
-			t.Errorf("%s: contract endpoint %q, environment %q", name, got, want)
+		route, ok := r.toolRouteOf(context.Background(), authzNS)
+		if !ok || route.endpoint != want {
+			t.Errorf("%s: contract endpoint %q, environment %q", name, route.endpoint, want)
 		}
 	}
 }

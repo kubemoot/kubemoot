@@ -12,8 +12,11 @@ package controller
 
 import (
 	"context"
+	"fmt"
 
 	corev1 "k8s.io/api/core/v1"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	logf "sigs.k8s.io/controller-runtime/pkg/log"
 
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
 	"github.com/kubemoot/kubemoot/operator/internal/gateway"
@@ -48,12 +51,60 @@ func toolGatewayTokenWiring() (corev1.Volume, corev1.VolumeMount) {
 		corev1.VolumeMount{Name: toolGatewayTokenVolume, MountPath: toolGatewayTokenDir, ReadOnly: true}
 }
 
-// toolTokenWanted reports whether an agent is given the tool gateway's token: tool authorization is
-// on and the agent's namespace has a gateway.
-func (r *AgentReconciler) toolTokenWanted(ctx context.Context, agent *kubemootv1alpha1.Agent) bool {
-	if !r.ToolAuthz.Enabled() {
-		return false
+// toolRoute is how an agent of a namespace reaches its tools: the address it calls, whether that is the
+// tool gateway product's proxy and, if so, the labels of the proxy's pods.
+type toolRoute struct {
+	endpoint    string
+	viaProxy    bool
+	proxyLabels map[string]string
+}
+
+// toolRouteOf is the route to the namespace's tools. Without tool authorization, or until the
+// proxy's objects are applied (ToolAuthzReady is True), it is the first gateway of the namespace as
+// it always was. Once they are, it is the proxy in front of the namespace's first Kubemoot gateway
+// (the one the proxy was rendered for: another implementation's gateway has no proxy, whatever its
+// name sorts to). ok is false when the namespace has no gateway.
+func (r *AgentReconciler) toolRouteOf(ctx context.Context, namespace string) (toolRoute, bool) {
+	list := &kubemootv1alpha1.MCPGatewayList{}
+	if err := r.List(ctx, list, client.InNamespace(namespace)); err != nil {
+		logf.FromContext(ctx).V(1).Info("list MCPGateways failed; agent will run without gateway wiring",
+			"namespace", namespace, "err", err)
+		return toolRoute{}, false
 	}
-	_, _, ok := r.findCrewGateway(ctx, agent.Namespace)
-	return ok
+	return r.routeAmong(list.Items, namespace)
+}
+
+func (r *AgentReconciler) routeAmong(items []kubemootv1alpha1.MCPGateway, namespace string) (toolRoute, bool) {
+	if own := selectToolGateway(items); own != nil && toolAuthzActive(r.ToolAuthz, own) {
+		in := gateway.Input{Name: own.Name, Namespace: namespace, Port: gatewayToolPort(own)}
+		host := r.ToolAuthz.Renderer.ServiceName(in)
+		return toolRoute{
+			endpoint:    fmt.Sprintf("http://%s.%s:%d", host, namespace, in.Port),
+			viaProxy:    true,
+			proxyLabels: r.ToolAuthz.Renderer.ProxySelector(in),
+		}, true
+	}
+	gw := selectCrewGateway(items)
+	if gw == nil {
+		return toolRoute{}, false
+	}
+	return toolRoute{endpoint: fmt.Sprintf("http://%s.%s:%d", gw.Name, namespace, gatewayToolPort(gw))}, true
+}
+
+// selectToolGateway picks the namespace's tool gateway from its MCPGateways: the first Kubemoot
+// gateway by name, skipping a terminating one. The tool gateway product fronts only these.
+func selectToolGateway(items []kubemootv1alpha1.MCPGateway) *kubemootv1alpha1.MCPGateway {
+	own := kubemootGatewaysOf(items)
+	copies := make([]kubemootv1alpha1.MCPGateway, len(own))
+	for i := range own {
+		copies[i] = *own[i]
+	}
+	return selectCrewGateway(copies)
+}
+
+// toolTokenWanted reports whether an agent is given the tool gateway's token: its calls go through the
+// proxy, which is the case once tool authorization is on and applied for the namespace's gateway.
+func (r *AgentReconciler) toolTokenWanted(ctx context.Context, agent *kubemootv1alpha1.Agent) bool {
+	route, ok := r.toolRouteOf(ctx, agent.Namespace)
+	return ok && route.viaProxy
 }
