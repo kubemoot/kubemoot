@@ -1298,13 +1298,7 @@ func (r *AgentReconciler) agentGatewayEnvVars(ctx context.Context, agent *kubemo
 	if !ok {
 		return nil
 	}
-	host := gwName
-	if r.ToolAuthz.Enabled() {
-		// With tool authorization on, an agent calls the product's proxy, which checks its token and
-		// tool and passes the call to the gateway; the gateway admits nothing else.
-		host = r.ToolAuthz.Renderer.ServiceName(gateway.Input{Name: gwName, Namespace: agent.Namespace, Port: gwPort})
-	}
-	endpoint := fmt.Sprintf("http://%s.%s:%d", host, agent.Namespace, gwPort)
+	endpoint := r.toolEndpoint(gwName, agent.Namespace, gwPort)
 	env := []corev1.EnvVar{
 		{Name: "KUBEMOOT_GATEWAY_ENABLED", Value: valueTrue},
 		{Name: "KUBEMOOT_GATEWAY_ENDPOINT", Value: endpoint},
@@ -1313,6 +1307,16 @@ func (r *AgentReconciler) agentGatewayEnvVars(ctx context.Context, agent *kubemo
 		env = append(env, corev1.EnvVar{Name: envToolGatewayTokenFile, Value: toolGatewayTokenFile})
 	}
 	return env
+}
+
+// toolEndpoint is the address an agent calls for its tools: the crew gateway, or, with tool authorization
+// on, the product's proxy in front of it, which checks the agent's token and tool and passes the call on.
+func (r *AgentReconciler) toolEndpoint(gwName, namespace string, port int32) string {
+	host := gwName
+	if r.ToolAuthz.Enabled() {
+		host = r.ToolAuthz.Renderer.ServiceName(gateway.Input{Name: gwName, Namespace: namespace, Port: port})
+	}
+	return fmt.Sprintf("http://%s.%s:%d", host, namespace, port)
 }
 
 // crewHasAnalysts reports whether any Agent in the namespace declares

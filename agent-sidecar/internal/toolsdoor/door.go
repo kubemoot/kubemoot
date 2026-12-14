@@ -33,8 +33,12 @@ type Config struct {
 	// RequireTurn refuses a tool call that belongs to no open turn. Listing tools is always allowed.
 	RequireTurn bool
 	Gateway     string
-	Enabled     []string // empty means every tool the gateway lists
-	Disabled    []string
+	// TokenFile is the projected ServiceAccount token the agent presents to the tool gateway's proxy. When
+	// set, Gateway is that proxy and tools are listed and called over its MCP endpoint, which lists only the
+	// tools this agent's account may use; unset, Gateway is the crew gateway and its REST routes are used.
+	TokenFile string
+	Enabled   []string // empty means every tool the gateway lists
+	Disabled  []string
 }
 
 // MissingDeclared returns the declared tools the gateway does not list, or lists under several
@@ -98,6 +102,7 @@ type Door struct {
 	registry *turn.Registry
 	metrics  *obs.Metrics
 	http     *http.Client
+	listed   listedNames
 }
 
 // New returns a tools door. metrics may be nil.
@@ -232,6 +237,9 @@ func requesterMeta(m *turn.Meter) map[string]string {
 
 // List returns the gateway's tools, unfiltered.
 func (d *Door) List(ctx context.Context) ([]GatewayTool, error) {
+	if d.viaProxy() {
+		return d.listProxy(ctx)
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, d.cfg.Gateway+"/tools", nil)
 	if err != nil {
 		return nil, err
@@ -262,6 +270,9 @@ func (d *Door) call(ctx context.Context, server, name string, args json.RawMessa
 		if err := json.Unmarshal(args, &arguments); err != nil {
 			return "", true, err
 		}
+	}
+	if d.viaProxy() {
+		return d.callProxy(ctx, server, name, arguments, meta)
 	}
 	call := map[string]any{"arguments": arguments}
 	if server != "" {
