@@ -58,6 +58,8 @@ const (
 	// toolSmokeListRow is the tool column of a failure that belongs to the server
 	// or the gateway rather than to one tool.
 	toolSmokeListRow = "tools/list"
+	// toolSmokeNoTokenReason is the row's error when the operator has no token to present to the gateway.
+	toolSmokeNoTokenReason = "operator token unavailable: the gateway's admin token Secret cannot be read, so the smoke cannot identify itself to the gateway"
 	// toolSmokeMaxBody bounds how much of a gateway reply the smoke reads.
 	toolSmokeMaxBody = 1 << 20
 )
@@ -175,15 +177,22 @@ func (r *CrewFitnessSuiteReconciler) smokeCrewTools(ctx context.Context, namespa
 	}
 	base := fmt.Sprintf("http://%s.%s.svc:%d", gw.Name, gw.Namespace, gatewayToolPort(gw))
 	hc := r.toolSmokeHTTPClient()
-	if token := r.smokeOperatorToken(ctx, gw); token != "" {
+	token := r.smokeOperatorToken(ctx, gw)
+	if token == "" && gatewayTellsCallersApart(gw) {
+		// The gateway takes the operator by this token once it tells callers apart; sending none would
+		// read its 401 as a failure of every tool. Say what is missing instead.
+		return failEachServer(servers.Items, toolSmokeNoTokenReason), nil
+	}
+	if token != "" {
 		hc = withAdminBearer(hc, token)
 	}
 	return runToolSmoke(ctx, hc, base, servers.Items), nil
 }
 
 // smokeOperatorToken is the gateway's admin token, which the Kubemoot gateway takes for the operator on
-// its tool port when it tells callers apart (tool authorization on). A gateway with no admin port, or
-// whose Secret cannot be read, gives none, and the smoke then calls as it always did.
+// its tool port when it tells callers apart (tool authorization on). A gateway with no admin port (not
+// a Kubemoot gateway) has none to give and the smoke calls it as it always did; a gateway whose Secret
+// cannot be read gives none too, which smokeCrewTools reports as its own row once the gateway needs it.
 func (r *CrewFitnessSuiteReconciler) smokeOperatorToken(ctx context.Context, gw *kubemootv1alpha1.MCPGateway) string {
 	if !gatewayHasAdminPort(gw) {
 		return ""
@@ -193,6 +202,12 @@ func (r *CrewFitnessSuiteReconciler) smokeOperatorToken(ctx context.Context, gw 
 		return ""
 	}
 	return string(secret.Data[gatewayAdminTokenKey])
+}
+
+// gatewayTellsCallersApart reports whether the gateway's tool port needs an identified caller: its
+// ToolAuthzReady condition says the tool proxy is, or was until it was lost, in force.
+func gatewayTellsCallersApart(gw *kubemootv1alpha1.MCPGateway) bool {
+	return proxyWasInForce(meta.FindStatusCondition(gw.Status.Conditions, ConditionToolAuthzReady))
 }
 
 // withAdminBearer returns a copy of the client that presents the token on every request.
