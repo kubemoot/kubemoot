@@ -53,6 +53,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -209,7 +210,11 @@ public class ChatService {
     /** Tool specifications in the order offered to the model, and the executor for each. */
     record ToolSet(List<ToolSpecification> specs, Map<ToolSpecification, ToolExecutor> executors) {
         static ToolSet of(Map<ToolSpecification, ToolExecutor> executors) {
-            return new ToolSet(List.copyOf(executors.keySet()), Map.copyOf(executors));
+            // Sorted by name: the tool list is part of the prompt a cache holds, so it renders the same
+            // whatever order the gateway listed the tools in.
+            var sorted = executors.keySet().stream()
+                    .sorted(Comparator.comparing(ToolSpecification::name)).toList();
+            return new ToolSet(sorted, Map.copyOf(executors));
         }
     }
 
@@ -2875,7 +2880,7 @@ public class ChatService {
         }
     }
 
-    private String buildSystemMessage(String ragContext, String discussionThreadId, String query,
+    String buildSystemMessage(String ragContext, String discussionThreadId, String query,
                                       Requester requester, Principal principal) {
         var sb = new StringBuilder();
         var systemPrompt = loadSystemPrompt();

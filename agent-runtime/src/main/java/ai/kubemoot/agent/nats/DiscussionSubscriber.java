@@ -802,11 +802,10 @@ public class DiscussionSubscriber {
                 .replace("{advisory_technologies}", techList);
     }
 
-    private static final String DEFAULT_TRIAGE_TEMPLATE = """
+    // The per-thread line ({advisory_technologies}) comes last so the rest is the same for every thread.
+    static final String DEFAULT_TRIAGE_TEMPLATE = """
             You are agent '{agent_name}': {agent_description}
             Your available tools: {tool_names}
-
-            The coordinator identified these relevant areas: {advisory_technologies}
 
             Based on the conversation below, could your tools or expertise
             contribute to answering it?
@@ -815,7 +814,9 @@ public class DiscussionSubscriber {
             - CONTRIBUTE - if your tools or knowledge can help answer this question
             - NOTHING_TO_ADD - if this is outside your expertise or you have nothing useful to add
 
-            Do not explain your reasoning. Reply with only one of the above.""";
+            Do not explain your reasoning. Reply with only one of the above.
+
+            The coordinator identified these relevant areas: {advisory_technologies}""";
 
     /**
      * Two-phase evaluation: triage (lightweight model) then mulling (full model).
