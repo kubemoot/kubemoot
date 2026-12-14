@@ -355,6 +355,7 @@ type managerFlags struct {
 	secureMetrics        bool
 	enableHTTP2          bool
 	reports              reportsAPIFlags
+	toolAuthz            toolAuthzFlags
 }
 
 // parseFlags registers and parses all command-line flags.
@@ -396,6 +397,7 @@ func parseFlags() managerFlags {
 	flag.StringVar(&f.reports.certName, "reports-api-cert-name", tlsCertFile,
 		"The name of the report API certificate file.")
 	flag.StringVar(&f.reports.certKey, "reports-api-cert-key", tlsKeyFile, "The name of the report API key file.")
+	registerToolAuthzFlags(&f.toolAuthz)
 	flag.BoolVar(&f.enableHTTP2, "enable-http2", false,
 		"If set, HTTP/2 will be enabled for the metrics and webhook servers")
 	opts := zap.Options{Development: true}
@@ -542,6 +544,11 @@ func runOperator() {
 	busStates := controller.NewBusStates()
 	bus := &controller.BusReconciler{Client: mgr.GetClient(), Bus: busManager, Pool: natsPool, States: busStates}
 	netPol := newNetPolicySync(mgr)
+	toolAuthz, err := newToolAuthz(f.toolAuthz)
+	if err != nil {
+		setupLog.Error(err, "Tool call authorization is on but cannot start")
+		os.Exit(1)
+	}
 
 	// The install CA that signs the serving certificates of the services that carry tokens.
 	installCA := mustAddInstallCA(mgr)
@@ -599,7 +606,7 @@ func runOperator() {
 			Client: mgr.GetClient(), Stores: vectorStores,
 		}).SetupWithManager},
 		{"Agent", (&controller.AgentReconciler{
-			Client: mgr.GetClient(), ConfigCache: configCache, NATS: natsPool, NetPol: netPol,
+			Client: mgr.GetClient(), ConfigCache: configCache, NATS: natsPool, NetPol: netPol, ToolAuthz: toolAuthz,
 			MemoryStore: mootStore[controller.StoreEndpoint](), Recorder: mgr.GetEventRecorder("agent-controller"),
 		}).SetupWithManager},
 		{"Skill", (&controller.SkillReconciler{
@@ -632,7 +639,7 @@ func runOperator() {
 		}).SetupWithManager},
 		{"MCPGateway", (&controller.MCPGatewayReconciler{
 			Client: mgr.GetClient(), APIReader: mgr.GetAPIReader(), Scheme: mgr.GetScheme(),
-			ConfigCache: configCache, NATSPublisher: natsPublisher, NetPol: netPol,
+			ConfigCache: configCache, NATSPublisher: natsPublisher, NetPol: netPol, ToolAuthz: toolAuthz,
 			Recorder: mgr.GetEventRecorder("mcpgateway-controller"),
 		}).SetupWithManager},
 		{"Crew", (&controller.CrewReconciler{

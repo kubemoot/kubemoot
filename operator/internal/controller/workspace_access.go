@@ -205,13 +205,19 @@ func (r *AgentReconciler) workspaceFor(ctx context.Context, agent *kubemootv1alp
 // resolveWorkspace reads the declarations that apply to an Agent and applies them to its tool
 // lists. A Crew that cannot be read is treated as declaring nothing; the next reconcile reads it again.
 func (r *AgentReconciler) resolveWorkspace(ctx context.Context, agent *kubemootv1alpha1.Agent) workspaceResolution {
+	return resolveAgentWorkspace(ctx, r.Client, r.ConfigCache, agent)
+}
+
+// resolveAgentWorkspace is resolveWorkspace for any reader: the tool gateway's caller registry
+// derives each agent's tool lists the same way the agent's own env does.
+func resolveAgentWorkspace(ctx context.Context, c client.Reader, cache *ConfigCache, agent *kubemootv1alpha1.Agent) workspaceResolution {
 	var declared, crewAccess, configAccess kubemootv1alpha1.WorkspaceAccess
 	if agent.Spec.Workspace != nil {
 		declared = agent.Spec.Workspace.Access
 	}
 	if name := agent.Labels[labelCrew]; name != "" {
 		crew := &kubemootv1alpha1.Crew{}
-		err := r.Get(ctx, client.ObjectKey{Namespace: agent.Namespace, Name: name}, crew)
+		err := c.Get(ctx, client.ObjectKey{Namespace: agent.Namespace, Name: name}, crew)
 		switch {
 		case err == nil && crew.Spec.Workspace != nil:
 			crewAccess = crew.Spec.Workspace.DefaultAccess
@@ -220,9 +226,9 @@ func (r *AgentReconciler) resolveWorkspace(ctx context.Context, agent *kubemootv
 		}
 	}
 	engine := kubemootv1alpha1.WorkspaceQueryEngineSQLite
-	if r.ConfigCache != nil {
-		configAccess = r.ConfigCache.GetWorkspaceDefaultAccess()
-		engine = r.ConfigCache.GetWorkspaceQueryEngine()
+	if cache != nil {
+		configAccess = cache.GetWorkspaceDefaultAccess()
+		engine = cache.GetWorkspaceQueryEngine()
 	}
 	d := resolveWorkspaceAccess(declared, crewAccess, configAccess)
 	return workspaceResolution{decision: d, tools: applyWorkspaceAccess(agent.Spec.EnabledTools, agent.Spec.DisabledTools, d, engine)}

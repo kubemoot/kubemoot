@@ -1,0 +1,219 @@
+/*
+Copyright 2026.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+*/
+
+// gateway_authz.go applies what the gateway seam renders. The operator names no gateway product
+// here: a gateway.Renderer turns the live Agents, Crew, MCPServers and ServiceAccounts into
+// objects, and this file creates, updates and removes them. Every reconcile renders again, so
+// the objects follow the resources and nothing outlives them: an object the render no longer
+// returns is deleted, and a gateway with no callers renders a policy that allows no tool.
+package controller
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
+	"sigs.k8s.io/controller-runtime/pkg/event"
+	logf "sigs.k8s.io/controller-runtime/pkg/log"
+	"sigs.k8s.io/controller-runtime/pkg/predicate"
+
+	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
+	"github.com/kubemoot/kubemoot/operator/internal/gateway"
+)
+
+// +kubebuilder:rbac:groups=gateway.networking.k8s.io,resources=gateways;httproutes,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=agentgateway.dev,resources=agentgatewaybackends;agentgatewaypolicies,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=rbac.authorization.k8s.io,resources=clusterrolebindings,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=rbac.authorization.k8s.io,resources=clusterroles,verbs=bind,resourceNames=system:service-account-issuer-discovery
+
+const (
+	// labelToolAuthz and labelToolAuthzNamespace name the MCPGateway an authorization object serves.
+	labelToolAuthz          = "kubemoot.ai/tool-authz"
+	labelToolAuthzNamespace = "kubemoot.ai/tool-authz-namespace"
+	// annotationRenderedHash records the hash of what was rendered, so an object is written only
+	// when the render changed, not each time the API server fills in a default.
+	annotationRenderedHash = "kubemoot.ai/rendered-hash"
+
+	// ConditionToolAuthzReady reports whether the gateway's tool authorization objects are applied.
+	ConditionToolAuthzReady = "ToolAuthzReady"
+	reasonToolAuthzApplied  = "Applied"
+	reasonProductMissing    = "GatewayProductNotInstalled"
+	reasonToolAuthzFailed   = "ApplyFailed"
+)
+
+// ToolAuthz is the tool gateway seam as the operator uses it. A nil value, or one with no Renderer,
+// turns the whole feature off: no object is rendered and no agent gets a token.
+type ToolAuthz struct {
+	Renderer gateway.Renderer
+	// Issuer is the issuer of the cluster's ServiceAccount tokens.
+	Issuer string
+}
+
+// Enabled reports whether tool authorization is on.
+func (a *ToolAuthz) Enabled() bool { return a != nil && a.Renderer != nil }
+
+// syncToolAuthz renders and applies the authorization objects of one gateway and records the
+// outcome as a condition. A cluster without the gateway product's CRDs is a state, not a failure: the
+// condition says so and the gateway otherwise reconciles as before.
+func (r *MCPGatewayReconciler) syncToolAuthz(ctx context.Context, gw *kubemootv1alpha1.MCPGateway,
+	servers []kubemootv1alpha1.MCPServer) error {
+	if !r.ToolAuthz.Enabled() || !isKubemootGateway(gw) {
+		return nil
+	}
+	in, err := r.buildAuthzInput(ctx, gw, servers)
+	if err == nil {
+		err = r.applyRendered(ctx, gw, in)
+	}
+	r.recordToolAuthz(gw, err)
+	return err
+}
+
+func (r *MCPGatewayReconciler) recordToolAuthz(gw *kubemootv1alpha1.MCPGateway, err error) {
+	cond := metav1.Condition{Type: ConditionToolAuthzReady, Status: metav1.ConditionTrue, Reason: reasonToolAuthzApplied,
+		Message: "every tool call is checked by " + r.ToolAuthz.Renderer.Name(), ObservedGeneration: gw.Generation}
+	switch {
+	case err == nil:
+	case meta.IsNoMatchError(err):
+		cond.Status, cond.Reason = metav1.ConditionFalse, reasonProductMissing
+		cond.Message = "the CRDs of " + r.ToolAuthz.Renderer.Name() + " are not installed; no tool call is checked by it"
+	default:
+		cond.Status, cond.Reason, cond.Message = metav1.ConditionFalse, reasonToolAuthzFailed, err.Error()
+	}
+	meta.SetStatusCondition(&gw.Status.Conditions, cond)
+}
+
+// applyRendered renders the input and makes the cluster match it.
+func (r *MCPGatewayReconciler) applyRendered(ctx context.Context, gw *kubemootv1alpha1.MCPGateway, in gateway.Input) error {
+	objs, err := r.ToolAuthz.Renderer.Render(in)
+	if err != nil {
+		return fmt.Errorf("rendering the tool gateway: %w", err)
+	}
+	keep := map[string]bool{}
+	for _, obj := range objs {
+		if err := r.applyOne(ctx, gw, obj); err != nil {
+			return fmt.Errorf("%s %s: %w", obj.GetKind(), obj.GetName(), err)
+		}
+		keep[renderedKey(obj.GroupVersionKind(), obj.GetName())] = true
+	}
+	return r.pruneRendered(ctx, gw, keep)
+}
+
+func renderedKey(gvk schema.GroupVersionKind, name string) string { return gvk.String() + "/" + name }
+
+func authzLabels(gw *kubemootv1alpha1.MCPGateway) map[string]string {
+	return map[string]string{labelManagedBy: managedByValue, labelToolAuthz: gw.Name, labelToolAuthzNamespace: gw.Namespace}
+}
+
+// applyOne creates the object, or updates it when its rendered form changed.
+func (r *MCPGatewayReconciler) applyOne(ctx context.Context, gw *kubemootv1alpha1.MCPGateway, desired gateway.Object) error {
+	hash, err := renderedHash(desired)
+	if err != nil {
+		return err
+	}
+	labels := desired.GetLabels()
+	if labels == nil {
+		labels = map[string]string{}
+	}
+	for k, v := range authzLabels(gw) {
+		labels[k] = v
+	}
+	desired.SetLabels(labels)
+	desired.SetAnnotations(map[string]string{annotationRenderedHash: hash})
+	if desired.GetNamespace() != "" {
+		if err := controllerutil.SetControllerReference(gw, desired, r.Scheme); err != nil {
+			return err
+		}
+	}
+	live := &unstructured.Unstructured{}
+	live.SetGroupVersionKind(desired.GroupVersionKind())
+	err = r.Get(ctx, client.ObjectKeyFromObject(desired), live)
+	switch {
+	case apierrors.IsNotFound(err):
+		return r.Create(ctx, desired)
+	case err != nil:
+		return err
+	case live.GetAnnotations()[annotationRenderedHash] == hash:
+		return nil
+	}
+	desired.SetResourceVersion(live.GetResourceVersion())
+	return r.Update(ctx, desired)
+}
+
+// renderedHash is the hash of an object as rendered, before the operator adds its labels and owner.
+func renderedHash(obj gateway.Object) (string, error) {
+	raw, err := json.Marshal(obj.Object)
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256(raw)
+	return hex.EncodeToString(sum[:]), nil
+}
+
+// pruneRendered deletes every object this gateway's earlier renders made that the latest does not.
+func (r *MCPGatewayReconciler) pruneRendered(ctx context.Context, gw *kubemootv1alpha1.MCPGateway, keep map[string]bool) error {
+	var errs []error
+	for _, gvk := range r.ToolAuthz.Renderer.Kinds() {
+		list := &unstructured.UnstructuredList{}
+		list.SetGroupVersionKind(gvk.GroupVersion().WithKind(gvk.Kind + "List"))
+		if err := r.List(ctx, list, client.MatchingLabels(authzLabels(gw))); err != nil {
+			if meta.IsNoMatchError(err) {
+				continue
+			}
+			errs = append(errs, err)
+			continue
+		}
+		for i := range list.Items {
+			item := &list.Items[i]
+			if keep[renderedKey(gvk, item.GetName())] {
+				continue
+			}
+			if err := r.Delete(ctx, item); client.IgnoreNotFound(err) != nil {
+				errs = append(errs, err)
+			}
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// removeToolAuthz deletes everything the gateway's authorization rendered, on the gateway's deletion. The
+// namespaced objects would follow by owner reference; the cluster-scoped binding would not.
+func (r *MCPGatewayReconciler) removeToolAuthz(ctx context.Context, gw *kubemootv1alpha1.MCPGateway) error {
+	if !r.ToolAuthz.Enabled() {
+		return nil
+	}
+	if err := r.pruneRendered(ctx, gw, map[string]bool{}); err != nil {
+		logf.FromContext(ctx).Error(err, "Removing the tool authorization objects failed", "gateway", gw.Name)
+		return err
+	}
+	return nil
+}
+
+// accountAddedOrRemoved lets a ServiceAccount event through only when an account appears or goes, which is
+// what changes who may call; a changed secret list or label of an account does not.
+func accountAddedOrRemoved() predicate.Predicate {
+	return predicate.Funcs{
+		CreateFunc: func(event.CreateEvent) bool { return true },
+		DeleteFunc: func(event.DeleteEvent) bool { return true },
+		UpdateFunc: func(e event.UpdateEvent) bool {
+			return e.ObjectOld.GetDeletionTimestamp().IsZero() != e.ObjectNew.GetDeletionTimestamp().IsZero()
+		},
+		GenericFunc: func(event.GenericEvent) bool { return false },
+	}
+}
