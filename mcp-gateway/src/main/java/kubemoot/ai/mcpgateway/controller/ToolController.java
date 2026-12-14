@@ -5,6 +5,8 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.bind.annotation.*;
 import reactor.core.publisher.Mono;
 import kubemoot.ai.mcpgateway.model.CallerIdentity;
@@ -55,8 +57,10 @@ public class ToolController {
      * List all available tools from all connected MCP servers.
      */
     @GetMapping
-    public ToolListResponse listTools() {
-        List<ToolInfo> tools = new ArrayList<>(clientManager.getAllTools());
+    public ToolListResponse listTools(@RequestHeader HttpHeaders headers) {
+        CallerScopes.Caller caller = callerScopes.admit(headers).orElseThrow(ToolController::noCaller);
+        List<ToolInfo> tools = new ArrayList<>(clientManager.getAllTools().stream()
+            .filter(t -> caller.scope().allows(t.serverName(), t.name())).toList());
 
         // Add meta-tools if enabled
         if (metaToolsService != null) {
@@ -64,6 +68,16 @@ public class ToolController {
         }
 
         return new ToolListResponse(tools.size(), tools);
+    }
+
+    /** As {@link #listTools(HttpHeaders)}, for a request that names no caller. */
+    public ToolListResponse listTools() {
+        return listTools(new HttpHeaders());
+    }
+
+    /** The refusal for a request on a scoped gateway that names no caller and is not the operator's. */
+    private static ResponseStatusException noCaller() {
+        return new ResponseStatusException(HttpStatus.UNAUTHORIZED, "the request names no caller");
     }
 
     /**
@@ -79,11 +93,15 @@ public class ToolController {
                                                      @RequestHeader HttpHeaders headers) {
         CallerIdentity who = CallerIdentity.from(body);
         if (who == null) {
-            return Mono.error(new org.springframework.web.server.ResponseStatusException(
-                org.springframework.http.HttpStatus.BAD_REQUEST, "conversationId and principalId are required"));
+            return Mono.error(new ResponseStatusException(
+                HttpStatus.BAD_REQUEST, "conversationId and principalId are required"));
         }
         // Behind a tool gateway, the list names only what the verified caller may use.
-        CallerScope scope = callerScopes.forSubject(callerScopes.scoped() ? headers.getFirst(callerScopes.headerName()) : null);
+        var caller = callerScopes.admit(headers);
+        if (caller.isEmpty()) {
+            return Mono.error(noCaller());
+        }
+        CallerScope scope = caller.get().scope();
         return clientManager.getToolsFor(who).map(all -> {
             List<ToolInfo> tools = all.stream().filter(t -> scope.allows(t.serverName(), t.name())).toList();
             log.info("Listed {} tools for a caller", tools.size());
@@ -111,12 +129,16 @@ public class ToolController {
             @RequestBody ToolCallRequest request,
             @RequestHeader HttpHeaders headers) {
 
+        var caller = callerScopes.admit(headers);
+        if (caller.isEmpty()) {
+            return Mono.error(noCaller());
+        }
         Map<String, Object> arguments = request.arguments() != null ? request.arguments() : Map.of();
         log.info("Tool call request: {}", toolName);
 
         // Check if it's a meta-tool
         if (metaToolsService != null && metaToolsService.isMetaTool(toolName)) {
-            return callMetaTool(toolName, arguments, callerScopes.forSubject(headers.getFirst(callerScopes.headerName())));
+            return callMetaTool(toolName, arguments, caller.get().scope());
         }
 
         // The call goes to the server it names, or to the one server that offers the tool; never to a guess

@@ -5,16 +5,23 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import kubemoot.ai.mcpgateway.config.McpGatewayProperties;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpHeaders;
 import org.springframework.stereotype.Service;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 /**
@@ -23,18 +30,36 @@ import java.util.Set;
  * verified, and the caller sees the tools the list file names for that subject: a caller with no
  * header, an unknown subject, a missing list and a list that cannot be read all see none. The list
  * is read again when the file changes, which is how the operator's update reaches a running gateway.
+ *
+ * <p>The header is a claim any pod that reaches the port can make, so it is only as good as the
+ * network rule that makes the tool gateway the port's one client. Where the CNI does not enforce
+ * NetworkPolicy that rule is not there. {@link #admit} therefore refuses a request with no caller
+ * header at all, so a pod that sends nothing gets nothing; a pod that forges the header still
+ * needs a CNI that enforces the policy. The operator, which has no caller header, is recognised
+ * by the gateway's admin token it already holds (no second secret).
  */
 @Service
 public class CallerScopes {
 
     private static final Logger log = LoggerFactory.getLogger(CallerScopes.class);
 
+    private static final String OPERATOR = "operator";
+    private static final String BEARER = "bearer ";
+
     private final String header;
     private final Path file;
     private final ObjectMapper mapper;
+    private final byte[] operatorDigest;
     private volatile Snapshot snapshot = Snapshot.EMPTY;
 
     public CallerScopes(McpGatewayProperties properties, ObjectMapper mapper) {
+        this(properties, mapper, "");
+    }
+
+    @Autowired
+    public CallerScopes(McpGatewayProperties properties, ObjectMapper mapper,
+            @Value("${mcp.gateway.admin.token:}") String operatorToken) {
+        this.operatorDigest = operatorToken == null || operatorToken.isBlank() ? null : digest(operatorToken);
         var callers = properties.getCallers();
         this.header = callers.getHeader() == null ? "" : callers.getHeader().trim();
         this.file = callers.getFile() == null || callers.getFile().isBlank() ? null : Path.of(callers.getFile());
@@ -54,6 +79,45 @@ public class CallerScopes {
     /** The request header that names the caller; empty when callers are not told apart. */
     public String headerName() {
         return header;
+    }
+
+    /** A request's caller: the subject its scope belongs to, and what it may use. */
+    public record Caller(String subject, CallerScope scope) {}
+
+    /**
+     * Who is calling. Without callers the request is let through unrestricted. With callers, a
+     * request that presents the gateway's admin token is the operator and is unrestricted; any
+     * other must carry the caller header, and one that does not is refused (empty).
+     */
+    public Optional<Caller> admit(HttpHeaders headers) {
+        if (!scoped()) {
+            return Optional.of(new Caller("", CallerScope.unrestricted()));
+        }
+        if (isOperator(headers)) {
+            return Optional.of(new Caller(OPERATOR, CallerScope.unrestricted()));
+        }
+        String subject = headers.getFirst(header);
+        if (subject == null || subject.isBlank()) {
+            return Optional.empty();
+        }
+        return Optional.of(new Caller(subject, forSubject(subject)));
+    }
+
+    private boolean isOperator(HttpHeaders headers) {
+        String auth = headers.getFirst(HttpHeaders.AUTHORIZATION);
+        if (operatorDigest == null || auth == null || auth.length() <= BEARER.length()
+                || !auth.regionMatches(true, 0, BEARER, 0, BEARER.length())) {
+            return false;
+        }
+        return MessageDigest.isEqual(operatorDigest, digest(auth.substring(BEARER.length()).trim()));
+    }
+
+    private static byte[] digest(String value) {
+        try {
+            return MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8));
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 is unavailable", e);
+        }
     }
 
     /** The scope of the caller whose subject the tool gateway sent; none when it sent no subject. */
