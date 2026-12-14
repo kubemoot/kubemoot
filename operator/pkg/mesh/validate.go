@@ -158,6 +158,9 @@ func (t Tools) validate() error {
 	if t.Gateway != "" {
 		errs = append(errs, validURL("tools.gateway", t.Gateway))
 	}
+	if t.TokenFile != "" && !strings.HasPrefix(t.TokenFile, "/") {
+		errs = append(errs, fmt.Errorf("tools.tokenFile %q must be an absolute path", t.TokenFile))
+	}
 	switch t.NativeTools {
 	case "", NativeToolsNone, NativeToolsDeclared, NativeToolsAll:
 	default:
