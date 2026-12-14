@@ -13,7 +13,7 @@ import (
 )
 
 func ownerKinds(c *kubemootv1alpha1.Crew) []string {
-	var out []string
+	out := make([]string, 0, len(c.OwnerReferences))
 	for _, o := range c.OwnerReferences {
 		out = append(out, o.Kind+"/"+o.Name)
 	}

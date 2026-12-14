@@ -150,7 +150,9 @@ func ephemeralCrewScopes(c client.Reader) func(context.Context) ([]crewscope.Sco
 	return crewScopesWhere(c, (*kubemootv1alpha1.Crew).IsEphemeral)
 }
 
-func crewScopesWhere(c client.Reader, keep func(*kubemootv1alpha1.Crew) bool) func(context.Context) ([]crewscope.Scope, error) {
+func crewScopesWhere(
+	c client.Reader, keep func(*kubemootv1alpha1.Crew) bool,
+) func(context.Context) ([]crewscope.Scope, error) {
 	return func(ctx context.Context) ([]crewscope.Scope, error) {
 		var list kubemootv1alpha1.CrewList
 		if err := c.List(ctx, &list); err != nil {
