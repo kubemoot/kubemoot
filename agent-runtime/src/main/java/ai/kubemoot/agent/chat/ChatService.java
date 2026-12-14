@@ -99,7 +99,7 @@ public class ChatService {
      * restart window) it asks the static endpoint what it serves through the
      * OpenAI-compatible model list, which every engine answers. Null in unit tests.
      */
-    private final StaticEndpointProber directProber;
+    private final StaticEndpointProber staticProber;
     /** v2 JIT-scheduling: atomic VRAM-footprint claim/release per call. See docs/scheduler.md. */
     private final ai.kubemoot.agent.modelserver.TicketManager ticketManager;
     /**
@@ -250,7 +250,7 @@ public class ChatService {
             ChatModelPool chatModelPool,
             ai.kubemoot.agent.memory.CrewMemory crewMemory,
             ai.kubemoot.agent.modelserver.TicketManager ticketManager,
-            StaticEndpointProber directProber,
+            StaticEndpointProber staticProber,
             ai.kubemoot.agent.modelserver.GpuCapacityWaiter capacityWaiter,
             ai.kubemoot.agent.modelserver.CandidatePolicy candidatePolicy,
             CallPlacement callPlanner,
@@ -266,7 +266,7 @@ public class ChatService {
         this.chatModelPool = chatModelPool;
         this.crewMemory = crewMemory;
         this.ticketManager = ticketManager;
-        this.directProber = directProber;
+        this.staticProber = staticProber;
         this.capacityWaiter = capacityWaiter;
         this.candidatePolicy = candidatePolicy;
         this.callPlanner = callPlanner != null ? callPlanner
@@ -1721,9 +1721,9 @@ public class ChatService {
      *   <li>NATS KV {@code kubemoot_server_state}: the operator publishes
      *       per-model footprints from /api/ps (loaded) and /api/tags (on-disk).
      *       This is the normal, fast path.</li>
-     *   <li>Parameter-count estimate (KvCacheEstimator): when even direct probes
-     *       yield nothing (model not downloaded on any server), fall back to a
-     *       rough bytes-per-parameter estimate so a ballpark fit check is possible.</li>
+     *   <li>Parameter-count estimate (KvCacheEstimator): when no server state holds a
+     *       footprint for the model, fall back to a rough bytes-per-parameter estimate
+     *       so a ballpark fit check is possible.</li>
      * </ol>
      *
      * Shared by the mulling and triage paths so BOTH place via the same scheduler.
@@ -2260,12 +2260,12 @@ public class ChatService {
      * server, readiness unknown. With no prober, the static endpoint is the last resort.
      */
     private java.util.Optional<MullingPick> degradedMullingPick(String modelName, String staticEndpoint) {
-        if (directProber == null) {
-            log.debug("No NATS server state and no directProber - last-resort static endpoint");
+        if (staticProber == null) {
+            log.debug("No NATS server state and no staticProber - last-resort static endpoint");
             return java.util.Optional.of(staticPick(STATIC_FALLBACK + " (nats degraded)", modelName, staticEndpoint));
         }
         var engine = staticEngine();
-        var serving = directProber.serves(engine.chatBaseUrl(staticEndpoint), modelName);
+        var serving = staticProber.serves(engine.chatBaseUrl(staticEndpoint), modelName);
         if (serving != StaticEndpointProber.Serving.SERVES) {
             log.info("No server state ({}): the static endpoint {} does not list {} ({})",
                     noStateReason(), staticEndpoint, modelName, serving);

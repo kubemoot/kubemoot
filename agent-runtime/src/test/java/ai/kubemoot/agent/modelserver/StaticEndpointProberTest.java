@@ -9,7 +9,9 @@ import java.net.InetSocketAddress;
 import java.net.http.HttpClient;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.time.Duration;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -27,6 +29,7 @@ class StaticEndpointProberTest {
     private static final String MODEL = "qwen3:8b";
     private static final String VLLM_MODEL = "Qwen/Qwen3-8B";
     private static final String MODELS_PATH = "/v1/models";
+    private static final String NOTHING_LISTENING = "http://127.0.0.1:1/v1";
 
     private static final String OLLAMA_LIST = """
             {"object":"list","data":[
@@ -136,7 +139,35 @@ class StaticEndpointProberTest {
     void missingInputsAreUnreachableWithoutACall() {
         assertEquals(StaticEndpointProber.Serving.UNREACHABLE, prober().serves(null, MODEL));
         assertEquals(StaticEndpointProber.Serving.UNREACHABLE, prober().serves(" ", MODEL));
-        assertEquals(StaticEndpointProber.Serving.UNREACHABLE, prober().serves("http://127.0.0.1:1/v1", null));
-        assertEquals(StaticEndpointProber.Serving.UNREACHABLE, prober().serves("http://127.0.0.1:1/v1", ""));
+        assertEquals(StaticEndpointProber.Serving.UNREACHABLE, prober().serves(NOTHING_LISTENING, null));
+        assertEquals(StaticEndpointProber.Serving.UNREACHABLE, prober().serves(NOTHING_LISTENING, ""));
+    }
+
+    /**
+     * A server that accepts the call and never answers: the probe gives up when its own timeout
+     * ends, the safety net, and reports the server unreachable. The handler waits on a latch, not a sleep.
+     */
+    @Test
+    void aServerThatNeverAnswersIsUnreachableWhenTheProbeTimesOut() throws Exception {
+        var release = new CountDownLatch(1);
+        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/", exchange -> {
+            try {
+                release.await();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            } finally {
+                exchange.close();
+            }
+        });
+        server.start();
+        String base = "http://127.0.0.1:" + server.getAddress().getPort() + "/v1";
+        var probe = new StaticEndpointProber(new ObjectMapper(), HttpClient.newHttpClient(), Duration.ofMillis(300));
+
+        try {
+            assertEquals(StaticEndpointProber.Serving.UNREACHABLE, probe.serves(base, MODEL));
+        } finally {
+            release.countDown();
+        }
     }
 }
