@@ -192,18 +192,18 @@ check "--since exits 2 when the compare cannot be read" "2" "$(status --since ab
 rm -f "${work}/state/shared.fail-compare"
 
 # Release tags are annotated: the commit is the peeled line.
-printf 'tag1\trefs/tags/v0.18.0\ncomm1\trefs/tags/v0.18.0^{}\ntag2\trefs/tags/v0.18.1-rc.1\ncomm2\trefs/tags/v0.18.1-rc.1^{}\ntag3\trefs/tags/v0.18.1-rc.2\ncomm3\trefs/tags/v0.18.1-rc.2^{}\n' > "${work}/state/kmctl.tags"
+printf 'tag1\trefs/tags/v0.18.0\ncomm1\trefs/tags/v0.18.0^{}\ntag2\trefs/tags/v0.18.1-rc.1\ncomm2\trefs/tags/v0.18.1-rc.1^{}\ntag3\trefs/tags/v0.18.1-rc.2\ncomm3\trefs/tags/v0.18.1-rc.2^{}\n' > "${work}/state/kmoot.tags"
 check "--newest-candidate prints the tag and the commit it points at" "v0.18.1-rc.2 comm3" "$(run --newest-candidate kmctl)"
 check "--newest-candidate exits 0" "0" "$(status --newest-candidate kmctl)"
-printf 'tag3\trefs/tags/v0.18.1-rc.2\n' > "${work}/state/kmctl.tags"
+printf 'tag3\trefs/tags/v0.18.1-rc.2\n' > "${work}/state/kmoot.tags"
 check "a lightweight tag is its own commit" "v0.18.1-rc.2 tag3" "$(run --newest-candidate kmctl)"
 check "no candidate after the release exits 1 and prints nothing" "1|" "$(status --newest-candidate kubemoot-docs)|$(run --newest-candidate kubemoot-docs)"
 check "a repository with no release exits 1" "1" "$(status --newest-candidate none-yet)"
 check "--newest-candidate without a repository is a usage error" "64" "$(status --newest-candidate)"
 check "--newest-candidate with two repositories is a usage error" "64" "$(status --newest-candidate kmctl crews)"
-echo 'fatal: unable to access the repository' > "${work}/state/kmctl.fail-tags"
+echo 'fatal: unable to access the repository' > "${work}/state/kmoot.fail-tags"
 check "--newest-candidate exits 2 when the tags cannot be read" "2" "$(status --newest-candidate kmctl)"
-rm -f "${work}/state/kmctl.fail-tags"
+rm -f "${work}/state/kmoot.fail-tags"
 
 [ "$failures" -eq 0 ] || { echo "${failures} failed"; exit 1; }
 echo "all passed"

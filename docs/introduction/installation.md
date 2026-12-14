@@ -17,7 +17,7 @@ its own page:
 
 - **kmoot**, the command-line tool: [install it from the release](https://github.com/kubemoot/kmctl#install)
   (the README holds the commands, with checksum and signature verification for Linux,
-  macOS, and Windows), then see the [kmoot User Guide](../../user-guides/kmctl/).
+  macOS, and Windows), then see the [kmoot User Guide](../../user-guides/kmoot/).
 - **Crews**, packaged as Helm charts, including the reference crew:
   [Crews](../../ecosystem/crews/) and [Pilot](../../ecosystem/pilot/).
 - **CrewForge**, the VS Code extension: [CrewForge](../../ecosystem/crewforge/).

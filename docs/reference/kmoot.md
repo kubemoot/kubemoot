@@ -3,6 +3,7 @@ title: "kmoot Reference"
 weight: 80
 description: "Command reference for the kmoot command-line tool."
 aliases:
+  - /docs/reference/kmctl/
   - /docs/reference/cf-cli/
 ---
 
@@ -10,7 +11,7 @@ aliases:
 Kubemoot's Kubernetes resources, consistent in flag and output style with `kubectl`,
 `istioctl`, and `helm`. The command layout (noun-first resource commands + global
 manifest verbs) is a deliberate design choice; see
-[Command structure](../../user-guides/kmctl/#command-structure) in the user guide.
+[Command structure](../../user-guides/kmoot/#command-structure) in the user guide.
 
 This reference covers the shipped command surface. Commands marked **planned** are
 designed but not yet implemented; all others work today. Check your installed version
@@ -952,7 +953,7 @@ kubectl kmoot completion fish > ~/.config/fish/completions/kmoot.fish
 kubectl kmoot completion powershell | Out-String | Invoke-Expression
 ```
 
-See the [kmoot User Guide](../../user-guides/kmctl/#shell-completion) for
+See the [kmoot User Guide](../../user-guides/kmoot/#shell-completion) for
 full setup instructions per shell.
 
 ---
@@ -1821,7 +1822,7 @@ stderr is a terminal, `NO_COLOR` is unset, and `TERM` is not `dumb`.
 
 ## Related pages
 
-- [kmoot - the CLI](../../ecosystem/kmctl/) - overview and role in the ecosystem
-- [kmoot User Guide](../../user-guides/kmctl/) - quickstart and shell completion; [install kmoot](https://github.com/kubemoot/kmctl#install) from the release
+- [kmoot - the CLI](../../ecosystem/kmoot/) - overview and role in the ecosystem
+- [kmoot User Guide](../../user-guides/kmoot/) - quickstart and shell completion; [install kmoot](https://github.com/kubemoot/kmctl#install) from the release
 - [Build a Crew](../../user-guides/build-a-crew/) - the resource-level workflow `kubectl kmoot` streamlines
 - [CrewForge](../../ecosystem/crewforge/) - the VS Code extension that runs `kubectl kmoot crew init --chart` for its Create Crew command

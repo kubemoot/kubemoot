@@ -35,7 +35,7 @@ The rest of this ecosystem sits on top:
 
 - **[Crews](../crews/)** are what you run on the controller.
 - **[Pilot](../pilot/)** is one reference crew that demonstrates it.
-- **[kmoot](../kmctl/)** is the tool for authoring and operating crews from the
+- **[kmoot](../kmoot/)** is the tool for authoring and operating crews from the
   terminal; [CrewForge](../crewforge/) is the VS Code extension for developing crews, deploying
   them, and talking to them from the editor.
 
