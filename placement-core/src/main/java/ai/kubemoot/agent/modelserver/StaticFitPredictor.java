@@ -67,8 +67,8 @@ public class StaticFitPredictor implements FitPredictor {
 
     /**
      * Single source of truth for the cold-load fit gate, shared by {@link #predict}
-     * (the JIT selection path) and OllamaDirectProber.pickFittingEndpoint (the
-     * NATS-degraded fallback path) so the two cannot diverge. Two gates:
+     * (the JIT selection path) and every other caller that gates a cold-load against
+     * a known accelerator total, so the gates cannot diverge. Two gates:
      *   Gate 1: the model fits the card alone (footprint <= usable).
      *   Gate 2: it fits alongside the OTHER models already resident
      *           (footprint + residentOthers <= usable).

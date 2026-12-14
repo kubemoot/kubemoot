@@ -51,6 +51,7 @@ public class StaticEndpointProber {
 
     private final ObjectMapper objectMapper;
     private final HttpClient httpClient;
+    private final Duration timeout;
 
     @Inject
     public StaticEndpointProber(ObjectMapper objectMapper) {
@@ -59,8 +60,14 @@ public class StaticEndpointProber {
 
     /** For tests: a caller-supplied HttpClient. */
     StaticEndpointProber(ObjectMapper objectMapper, HttpClient httpClient) {
+        this(objectMapper, httpClient, PROBE_TIMEOUT);
+    }
+
+    /** For tests: a caller-supplied HttpClient and the time the probe waits for an answer. */
+    StaticEndpointProber(ObjectMapper objectMapper, HttpClient httpClient, Duration timeout) {
         this.objectMapper = objectMapper;
         this.httpClient = httpClient;
+        this.timeout = timeout;
     }
 
     /**
@@ -98,7 +105,7 @@ public class StaticEndpointProber {
     /** GET and parse as a JSON tree; null on any HTTP or IO failure. */
     private JsonNode getJson(String url) {
         try {
-            var request = HttpRequest.newBuilder().uri(URI.create(url)).timeout(PROBE_TIMEOUT).GET().build();
+            var request = HttpRequest.newBuilder().uri(URI.create(url)).timeout(timeout).GET().build();
             var response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
             if (response.statusCode() != 200) {
                 log.debug("GET {} returned HTTP {}", url, response.statusCode());

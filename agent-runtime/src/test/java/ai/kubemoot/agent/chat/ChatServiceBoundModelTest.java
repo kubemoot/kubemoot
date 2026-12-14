@@ -49,6 +49,7 @@ class ChatServiceBoundModelTest {
 
     private static final String OFFERED = "qwen3:8b";
     private static final String DEFAULT_NAME = "qwen3:32b";
+    private static final String BOUND_ENDPOINT = "http://localhost:11434";
     private static final String EP = "http://ollama-laptop:11434";
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
@@ -173,17 +174,20 @@ class ChatServiceBoundModelTest {
     }
 
     @Test
-    void withNoPlacementServiceTheCallRunsOnTheBoundModelEvenWhenTheEndpointDoesNotListIt() {
-        readinessIsUnknown();
-        var prober = mock(ai.kubemoot.agent.modelserver.StaticEndpointProber.class);
-        when(prober.serves(anyString(), anyString()))
-                .thenReturn(ai.kubemoot.agent.modelserver.StaticEndpointProber.Serving.NOT_LISTED);
-        poolServes("hello");
+    void withNoPlacementServiceTheCallRunsOnTheBoundServerWhenTheEndpointDoesNotListTheModelOrDoesNotAnswer() {
+        for (var serving : List.of(ai.kubemoot.agent.modelserver.StaticEndpointProber.Serving.NOT_LISTED,
+                ai.kubemoot.agent.modelserver.StaticEndpointProber.Serving.UNREACHABLE)) {
+            setUp();
+            readinessIsUnknown();
+            var prober = mock(ai.kubemoot.agent.modelserver.StaticEndpointProber.class);
+            when(prober.serves(anyString(), anyString())).thenReturn(serving);
+            poolServes("hello");
 
-        var result = serviceWithProber(OFFERED, prober).simpleLlmCallWithTokens("system", "question");
+            var result = serviceWithProber(OFFERED, prober).simpleLlmCallWithTokens("system", "question");
 
-        assertEquals(OFFERED, result.modelUse().model(), "unknown readiness is not 'no ready server'");
-        verify(pool).streamingForEndpoint(any(), anyString(), eq(OFFERED), any(), anyInt(), any(), any());
+            assertEquals(OFFERED, result.modelUse().model(), serving + ": unknown readiness is not 'no ready server'");
+            verify(pool).streamingForEndpoint(any(), eq(BOUND_ENDPOINT), eq(OFFERED), any(), anyInt(), any(), any());
+        }
     }
 
     @Test
