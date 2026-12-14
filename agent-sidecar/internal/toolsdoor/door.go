@@ -10,6 +10,8 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
+	"strings"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -33,8 +35,11 @@ type Config struct {
 	// RequireTurn refuses a tool call that belongs to no open turn. Listing tools is always allowed.
 	RequireTurn bool
 	Gateway     string
-	Enabled     []string // empty means every tool the gateway lists
-	Disabled    []string
+	// TokenFile is the projected ServiceAccount token the door presents to the gateway on every request,
+	// read each time because the kubelet renews it. Empty sends none, and the gateway refuses the call.
+	TokenFile string
+	Enabled   []string // empty means every tool the gateway lists
+	Disabled  []string
 }
 
 // MissingDeclared returns the declared tools the gateway does not list, or lists under several
@@ -230,10 +235,28 @@ func requesterMeta(m *turn.Meter) map[string]string {
 	return meta
 }
 
-// List returns the gateway's tools, unfiltered.
+// bearer puts the gateway token on the request. The file is read every time, because the kubelet renews
+// the projected token. With no file configured the request goes without, and the gateway refuses it
+// and says why; a configured file that cannot be read fails the request.
+func (d *Door) bearer(req *http.Request) error {
+	if d.cfg.TokenFile == "" {
+		return nil
+	}
+	token, err := os.ReadFile(d.cfg.TokenFile)
+	if err != nil {
+		return fmt.Errorf("the gateway token file could not be read: %w", err)
+	}
+	req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(string(token)))
+	return nil
+}
+
+// List returns the gateway's tools: those the gateway says this agent's crew may call.
 func (d *Door) List(ctx context.Context) ([]GatewayTool, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, d.cfg.Gateway+"/tools", nil)
 	if err != nil {
+		return nil, err
+	}
+	if err := d.bearer(req); err != nil {
 		return nil, err
 	}
 	resp, err := d.http.Do(req)
@@ -277,6 +300,9 @@ func (d *Door) call(ctx context.Context, server, name string, args json.RawMessa
 		return "", true, err
 	}
 	req.Header.Set("Content-Type", "application/json")
+	if err := d.bearer(req); err != nil {
+		return "", true, err
+	}
 	resp, err := d.http.Do(req)
 	if err != nil {
 		return "", true, err

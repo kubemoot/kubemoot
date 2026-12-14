@@ -114,4 +114,17 @@ class GatewayClientTokenTest {
         assertTrue(result.error().contains("gateway token file could not be read"), result.error());
         assertTrue(authorizations.isEmpty());
     }
+
+    @Test
+    void thePersonsToolListCarriesTheTokenToo() throws Exception {
+        server.createContext("/tools/for-caller", exchange -> {
+            authorizations.add(String.valueOf(exchange.getRequestHeaders().getFirst(AUTHORIZATION)));
+            byte[] bytes = "{\"count\":0,\"tools\":[]}".getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(200, bytes.length);
+            exchange.getResponseBody().write(bytes);
+            exchange.close();
+        });
+        assertTrue(client(file("list-token")).listToolsFor("c", "p").isPresent());
+        assertEquals(List.of("Bearer list-token"), authorizations);
+    }
 }

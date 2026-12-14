@@ -124,12 +124,13 @@ public class GatewayClient {
     public Optional<List<ToolInfo>> listToolsFor(String conversationId, String principalId) {
         try {
             var body = mapper.writeValueAsString(Map.of("conversationId", conversationId, "principalId", principalId));
-            var request = HttpRequest.newBuilder()
+            var builder = HttpRequest.newBuilder()
                     .uri(URI.create(endpoint + "/tools/for-caller"))
                     .timeout(DEFAULT_TIMEOUT)
                     .header("Content-Type", "application/json")
-                    .POST(HttpRequest.BodyPublishers.ofString(body))
-                    .build();
+                    .POST(HttpRequest.BodyPublishers.ofString(body));
+            bearerToken().ifPresent(token -> builder.header("Authorization", "Bearer " + token));
+            var request = builder.build();
             var response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
             if (response.statusCode() < 200 || response.statusCode() >= 300) {
                 log.warn("The gateway could not list one person's tools: HTTP {}", response.statusCode());
