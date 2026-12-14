@@ -76,6 +76,7 @@ func run(people bool) error {
 	mux := http.NewServeMux()
 	mux.Handle("/v1/", h)
 	mux.Handle("/healthz", h)
+	mux.Handle("/readyz", h)
 	mux.HandleFunc("GET /dev/assertion", devAssertion(signer))
 	return (&http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}).Serve(ln)
 }

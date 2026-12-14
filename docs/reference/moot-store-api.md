@@ -94,3 +94,21 @@ Every fact an erasure removes, by conversation, by person, by scope or by id (`P
 Erasing a scope deletes by the scope's prefix and follows no source into another scope. `facts` counts the facts deleted because no source remained, and `sourcesDropped` the links removed from facts that survive. Both write one audit entry. They are idempotent: a retry finishes an erasure that failed half way.
 
 The `conversationId` a fact carries is whatever id the caller wrote. The agent runtime writes the discussion thread id, so a conversation is erased by the ids the gateway used when it recorded the facts.
+
+## Conformance suite
+
+The API is the seam that makes the store replaceable, so the same checks run over HTTP against any store URL: the Go package `moot-store/conformance`. It covers probes and capabilities, each component's operations, crew confinement and promotion, write statuses and modes, the data rule, recall, person scopes and the door's assertion, export per scope, erasure by conversation, person and scope, the forgotten record, conversations, audit, fitness history, trial scopes and the rules for a bad request. Each check is a sub-test, so a failure names the clause it breaks. A replacement or adopted memory service proves it works with Kubemoot by passing it.
+
+Kubemoot runs the suite on each backend: the NATS store in the short tier (`moot-store/conformance`) and the PostgreSQL store in the medium tier (`TestAPIConformance` in `internal/pgstore`, which starts pgvector with testcontainers). `TestSuiteRejectsBrokenStores` proves the suite can fail: twenty stores, each wrong in one way (a refusal that became a success, an erasure that erased nothing, an erased id that can be written again, an export that carries sources, an error that echoes the request), each held to the check meant to catch it.
+
+To run it against a store that is already running, register four callers in it (an agent runtime for each of two crews, the gateway and the operator) and set:
+
+| Variable | Meaning |
+|----------|---------|
+| `KUBEMOOT_CONFORMANCE_STORE_URL` | The store's base URL |
+| `KUBEMOOT_CONFORMANCE_CREW_A`, `KUBEMOOT_CONFORMANCE_CREW_A_TOKEN` | The first crew and its runtime's token |
+| `KUBEMOOT_CONFORMANCE_CREW_B`, `KUBEMOOT_CONFORMANCE_CREW_B_TOKEN` | The second crew and its runtime's token |
+| `KUBEMOOT_CONFORMANCE_GATEWAY_TOKEN`, `KUBEMOOT_CONFORMANCE_OPERATOR_TOKEN` | The Moot-wide components' tokens |
+| `KUBEMOOT_CONFORMANCE_ASSERTION_URL` | Optional. A service that answers `GET <url>?principal=<id>` with the door's assertion for that person. Without it the checks that need an assertion are skipped |
+
+Then run `go test -run TestEndpoint ./conformance/` in `moot-store`. The checks that keep people data need the store's `people` switch on (they are skipped when `GET /v1/capabilities` says it is off). Every check names what it writes with an id of its own and starts from empty scopes for the two crews, so a store that holds earlier data is fine; the suite does erase the two named crews' scopes, so give it crews that hold nothing you need.
