@@ -8,7 +8,7 @@ What runs: the Gateway API CRDs, agentgateway v1.8.1 (images pinned by digest), 
 `bootJar`, mounted from the kind node into a digest-pinned JRE image), the "everything" MCP server, a stand-in for
 the tool index, and two callers in two namespaces with projected tokens for the audience `kubemoot-mcp-gateway`.
 The proxy's objects, the caller list and the NetworkPolicy come from the operator's own code
-(`operator/internal/gateway/agentgateway`, `gateway.CallerListJSON`, `netpol.GatewayToolPortBehindProxy`) through
+(`operator/internal/gateway/agentgateway`, `gateway.CallerListJSON`, `netpol.GatewayToolPort` with the proxy as its first peer) through
 `TestWriteRenderedManifests`.
 
 Needs kind (with a CNI that enforces NetworkPolicy, as kindnet does), kubectl, helm, jq, go and a JDK 25.
@@ -28,6 +28,9 @@ Needs kind (with a CNI that enforces NetworkPolicy, as kindnet does), kubectl, h
 | | the admin port is closed to a pod that is not the operator |
 | | `search_tools` names only the verified caller's tools, also when the client sends the caller header itself |
 | | `POST /tools/for-caller` through the proxy lists only the caller's tools, and is 401 without a token |
+| Gateway | a request with no caller header is refused (`GET /tools`, a tool call, `/mcp/messages`); the operator's admin token is let through; a wrong token is not |
+| Methods | `resources/list` and `prompts/list` answer with a token and 401 without; `resources/read` serves no file |
+| Keys | with the JWKS proxy gone and the proxy restarted, a valid token is refused (fail closed), and works again once the keys return |
 | Removal | after the render without a caller, its still-valid token is refused |
 
 The callers sit in their own namespaces, so the run adds one NetworkPolicy of its own (`callers-to-proxy`): the
