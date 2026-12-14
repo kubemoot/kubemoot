@@ -287,7 +287,7 @@ func (r *AgentReconciler) compileCrewResumes(ctx context.Context, coordinator *k
 	var resumes []AgentResume
 	for i := range agentList.Items {
 		a := &agentList.Items[i]
-		if a.Name == coordinator.Name || isCoordinator(a) {
+		if a.Name == coordinator.Name || isCoordinator(a) || isTemplate(a) {
 			continue
 		}
 		resumes = append(resumes, buildAgentResume(a))

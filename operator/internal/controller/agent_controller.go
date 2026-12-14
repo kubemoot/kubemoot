@@ -198,6 +198,12 @@ func (r *AgentReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 		return ctrl.Result{}, err
 	}
 
+	// A template is dormant: the one thing done for it is its condition. Nothing below this line
+	// builds a workload, so a template never runs.
+	if isTemplate(agent) {
+		return ctrl.Result{}, r.reconcileTemplate(ctx, agent)
+	}
+
 	if changed, err := r.retireRemovedMemoryType(ctx, agent); err != nil || changed {
 		return ctrl.Result{}, err
 	}
@@ -1304,7 +1310,7 @@ func (r *AgentReconciler) crewHasAnalysts(ctx context.Context, namespace string)
 		return false
 	}
 	for i := range list.Items {
-		if list.Items[i].Spec.DiscussRole == "analyst" {
+		if list.Items[i].Spec.DiscussRole == "analyst" && !isTemplate(&list.Items[i]) {
 			return true
 		}
 	}
