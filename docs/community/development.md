@@ -365,6 +365,16 @@ directory of scenarios, then add a release workflow modeled on an existing one u
 directory. The site is built from the `kubemoot-docs` repo with Hugo; `npm install`
 followed by `hugo server` previews it.
 
+## Add a model server
+
+A model server type is one adapter, one registry line and one row in the conformance test. You do not need to learn the scheduler: the adapter contract is on [Model Server Adapters](../../architecture/model-server-adapters/).
+
+1. **Write the adapter** in its own package under `operator/internal/engine/<name>/`, implementing `engine.Adapter` (`Probe`, `Ready`, `Release`) with an `engine.Factory`. `engine/ollama` and `engine/vllm` are the two examples. An engine that publishes no state starts from `enginetest.OpaqueAdapter`.
+2. **Register it** in `DefaultEngines` (`operator/internal/controller/modelserver_engines.go`) under a new `ServerType` constant in `operator/api/v1alpha1/modelserver_types.go`.
+3. **Extend the CRD.** Add the type to the `XValidation` rule on `ModelServerSpec.Type`, to `UnsupportedServerTypeMessage` (keep the two messages identical), and to the field rules that name a type (`endpoint`, `serviceRef` and so on). Run `make generate manifests` in `operator/`.
+4. **Pass the conformance test.** Add a row to `TestAdaptersConform` in `operator/internal/engine/conformance_test.go`, and extend the fake server in `operator/internal/engine/enginetest` if your engine has native endpoints. `go test ./internal/engine/...` must pass every check.
+5. **Update the docs.** Add the engine to [Model Server Adapters](../../architecture/model-server-adapters/) and to the engine table in [Kubemoot Scheduler](../../architecture/scheduler/#the-engine-adapter-seam), in the same pull request.
+
 ## Conventions
 
 A few project rules a reviewer looks for:
