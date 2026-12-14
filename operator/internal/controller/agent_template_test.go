@@ -20,6 +20,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
@@ -45,10 +46,16 @@ func TestTemplateAgentIsDormant(t *testing.T) {
 	key := types.NamespacedName{Name: "tmpl", Namespace: templateNS}
 	for i := 0; i < 2; i++ {
 		res, err := r.Reconcile(ctx, ctrl.Request{NamespacedName: key})
-		if err != nil || res.Requeue || res.RequeueAfter != 0 {
+		if err != nil || !res.IsZero() {
 			t.Fatalf("reconcile %d: %+v %v", i, res, err)
 		}
 	}
+	assertDormant(t, cli, key)
+}
+
+func assertDormant(t *testing.T, cli client.Client, key types.NamespacedName) {
+	t.Helper()
+	ctx := context.Background()
 	got := &kubemootv1alpha1.Agent{}
 	if err := cli.Get(ctx, key, got); err != nil {
 		t.Fatal(err)
@@ -57,17 +64,12 @@ func TestTemplateAgentIsDormant(t *testing.T) {
 	if cond == nil || cond.Status != metav1.ConditionTrue || cond.Reason != reasonDormantTemplate {
 		t.Errorf("condition = %+v", cond)
 	}
-	deployments := &appsv1.DeploymentList{}
-	services := &corev1.ServiceList{}
-	configMaps := &corev1.ConfigMapList{}
-	if err := cli.List(ctx, deployments); err != nil || len(deployments.Items) != 0 {
-		t.Errorf("deployments %d err %v", len(deployments.Items), err)
-	}
-	if err := cli.List(ctx, services); err != nil || len(services.Items) != 0 {
-		t.Errorf("services %d err %v", len(services.Items), err)
-	}
-	if err := cli.List(ctx, configMaps); err != nil || len(configMaps.Items) != 0 {
-		t.Errorf("configmaps %d err %v", len(configMaps.Items), err)
+	for name, list := range map[string]client.ObjectList{
+		"deployments": &appsv1.DeploymentList{}, "services": &corev1.ServiceList{}, "configmaps": &corev1.ConfigMapList{},
+	} {
+		if err := cli.List(ctx, list); err != nil || meta.LenList(list) != 0 {
+			t.Errorf("%s: %d held, err %v", name, meta.LenList(list), err)
+		}
 	}
 }
 

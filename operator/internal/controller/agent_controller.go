@@ -187,6 +187,16 @@ const (
 // +kubebuilder:rbac:groups=core,resources=configmaps,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=node.k8s.io,resources=runtimeclasses,verbs=get;list;watch
 
+// reconcileBeforeWorkload does what an Agent gets before any workload is built, and reports whether that was
+// all: a template gets its condition and nothing else, and an Agent that carried a removed memory type is
+// rewritten and looked at again.
+func (r *AgentReconciler) reconcileBeforeWorkload(ctx context.Context, agent *kubemootv1alpha1.Agent) (bool, error) {
+	if isTemplate(agent) {
+		return true, r.reconcileTemplate(ctx, agent)
+	}
+	return r.retireRemovedMemoryType(ctx, agent)
+}
+
 func (r *AgentReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
 	log := logf.FromContext(ctx)
 
@@ -200,11 +210,7 @@ func (r *AgentReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 
 	// A template is dormant: the one thing done for it is its condition. Nothing below this line
 	// builds a workload, so a template never runs.
-	if isTemplate(agent) {
-		return ctrl.Result{}, r.reconcileTemplate(ctx, agent)
-	}
-
-	if changed, err := r.retireRemovedMemoryType(ctx, agent); err != nil || changed {
+	if handled, err := r.reconcileBeforeWorkload(ctx, agent); err != nil || handled {
 		return ctrl.Result{}, err
 	}
 
