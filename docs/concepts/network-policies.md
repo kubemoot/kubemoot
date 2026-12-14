@@ -120,10 +120,12 @@ starts. A cluster that does not enforce `NetworkPolicy` is unaffected.
 
 With `toolGateway.enabled` (see [per-call tool authorization](../../reference/mcpgateway-guide/#per-call-tool-authorization)), each MCPGateway also gets an agentgateway proxy in its namespace. The network policies are the same in demo and production mode, because the operator renders them with the proxy and they do not follow `global.mode`:
 
-- The proxy's pods carry `app.kubernetes.io/component: mcp-gateway`, so the policies that admit the crew's gateway to each tool server (`km-mcp-<name>-ingress`) and the agents' own egress to the gateway admit the proxy as well.
+- Tool authorization needs a CNI that enforces `NetworkPolicy`. The gateway behind the proxy trusts a caller header that any pod able to reach its tool port could send; only the policy below keeps every pod but the proxy off that port. Without enforcement the check can be gone around.
+- The proxy's pods carry their own component label, `app.kubernetes.io/component: tool-proxy`, so the policies written for the crew gateway's pods (`km-mcp-<name>-ingress`, which admits the gateway to each tool server, and the credential lease port) do not admit the proxy. The namespace's `km-crew-internal` policy covers it like any other pod, and the agents' own egress names the proxy's pods (the proxy's label) in place of the gateway once the proxy is in force.
+- All of this switches on only when the proxy's objects are applied (`ToolAuthzReady` is `True`); before that the policies are those of a crew without the proxy.
 - `<gateway>-admin` also changes: the tool port admits the proxy's pods (and the operator and metrics scraper), no longer the crew's own pods, so the proxy is the only way an agent reaches a tool.
-- `<gateway>-tools-ingress` admits the pods of the crew's own namespace to the proxy, the way the `<gateway>-admin` policy does for the tool port. `km-crew-internal` leaves tool gateways out, so without it no agent reaches the proxy. A caller in another namespace needs a policy you write.
-- `<gateway>-jwks` admits only the proxy's pods to the JWKS proxy, on its one port.
+- `<gateway>-tools-ingress` admits the pods of the crew's own namespace to the proxy, the way the `<gateway>-admin` policy does for the tool port. It holds where the namespace's baseline policy is not generated, and `km-crew-internal` admits the same pods once it is. A caller in another namespace needs a policy you write.
+- `<gateway>-jwks` admits the proxy's pods and agentgateway's controller (the one that fetches the signing keys and hands them to the proxy) to the JWKS proxy, on its one port.
 
 The proxy takes its configuration from the agentgateway controller over xDS, which runs in the operator's namespace; that namespace has no default-deny policy. The proxy's outbound traffic is not restricted by an egress policy today.
 

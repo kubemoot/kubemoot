@@ -140,6 +140,21 @@ check "a direct call from an agent's pod is blocked" '^000$' "$(kubectl -n crew-
 check "a direct call from another pod beside the gateway is blocked" '^000$' "$(admin stranger http://crew.agw-test.svc:8080/tools || true)"
 check "the admin port is closed to a pod that is not the operator" '^000$' "$(admin stranger http://crew.agw-test.svc:8081/admin/tools || true)"
 
+say "the gateway itself refuses a request that names no caller"
+# A port-forward reaches the pod through the kubelet, around the NetworkPolicy, which is how a pod on a
+# cluster whose CNI does not enforce it would reach the port.
+kubectl -n "${ns}" port-forward deploy/crew 18080:8080 >"${work}/pf.log" 2>&1 &
+pf=$!
+trap 'kill "${pf}" 2>/dev/null || true; cleanup' EXIT
+for _ in $(seq 1 30); do curl -s -m 2 -o /dev/null http://127.0.0.1:18080/actuator/health && break; sleep 1; done
+direct() { curl -s -m 10 -o /dev/null -w '%{http_code}' "$@"; }
+check "a request with no caller header is refused" '^401$' "$(direct http://127.0.0.1:18080/tools)"
+check "a tool call with no caller header is refused" '^401$' "$(direct -X POST http://127.0.0.1:18080/tools/echo/call -H 'content-type: application/json' -d '{}')"
+check "the MCP endpoint with no caller header is refused" '^401$' "$(direct -X POST http://127.0.0.1:18080/mcp/messages -H 'content-type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}')"
+check "the operator's admin token is let through with no caller header" '^200$' "$(direct http://127.0.0.1:18080/tools -H 'Authorization: Bearer e2e-admin-token')"
+check "a wrong token is not taken for the operator" '^401$' "$(direct http://127.0.0.1:18080/tools -H 'Authorization: Bearer not-the-token')"
+kill "${pf}" 2>/dev/null || true
+
 say "the search meta-tool names only the verified caller's tools"
 found_one="$(call crew-a agent-one @ tools/call "$(callp search_tools '{"query":"environment"}')")"
 check "a caller with echo finds it" 'echo' "${found_one}"
@@ -162,6 +177,17 @@ check "the person's list holds the caller's tools" '"echo"' "${people}"
 absent "and not the others" 'get-env' "${people}"
 check "the list is refused without a token" 'HTTP/401' "$(person none)"
 
+say "resources and prompts are not a way around the tool list"
+for method in resources/list prompts/list; do
+  answer="$(call crew-a agent-one @ "${method}")"
+  check "${method} is answered for a caller with a token" 'HTTP/[0-9.]+ 200|"result"' "${answer}"
+  absent "${method} names no tool of another caller" 'get-env' "${answer}"
+done
+check "resources/list is refused with no token" '401' "$(call crew-a agent-one - resources/list)"
+check "prompts/list is refused with no token" '401' "$(call crew-a agent-one - prompts/list)"
+read_answer="$(call crew-a agent-one @ resources/read '{"uri":"file:///etc/passwd"}')"
+absent "resources/read serves no file" 'root:' "${read_answer}"
+
 say "a removed caller is refused after the render without it"
 token_two="$(kubectl -n crew-b exec agent-two -- cat /var/run/secrets/mcp/token)"
 check "the caller works before its removal" 'HTTP/[0-9.]+ 200' "$(call crew-b agent-two "${token_two}" "${list}")"
@@ -177,6 +203,27 @@ say "an expired token is refused"
 left=$(( mortal_at + 600 + 90 - $(date +%s) ))
 [ "${left}" -gt 0 ] && { echo "waiting ${left}s for the 10 minute token to expire"; sleep "${left}"; }
 check "an expired token is refused" '401' "$(call crew-a agent-one "${mortal}" "${list}")"
+
+say "the signing keys are unreachable: the proxy fails closed"
+# A restarted proxy has no cached keys, so with the JWKS proxy gone it cannot verify any token. It must
+# refuse a valid token, never let it through unchecked.
+kubectl -n "${ns}" scale deploy/crew-jwks --replicas=0 >/dev/null
+kubectl -n "${ns}" delete pod -l kubemoot.ai/tool-proxy=crew --wait=true >/dev/null
+kubectl -n "${ns}" wait --for=condition=Programmed gateway/crew-tools --timeout=120s >/dev/null || true
+sleep 5
+fresh="$(kubectl -n crew-a create token agent-one --audience="${audience}" --duration=10m)"
+closed="$(call crew-a agent-one "${fresh}" "${list}" || true)"
+absent "a valid token is not admitted while the keys cannot be read" 'HTTP/[0-9.]+ 200' "${closed}"
+absent "and no tool is listed" '"echo"' "${closed}"
+kubectl -n "${ns}" scale deploy/crew-jwks --replicas=1 >/dev/null
+kubectl -n "${ns}" rollout status deploy/crew-jwks --timeout=120s >/dev/null
+reopened=""
+for _ in $(seq 1 40); do
+  reopened="$(call crew-a agent-one "${fresh}" "${list}" || true)"
+  grep -qE 'HTTP/[0-9.]+ 200' <<<"${reopened}" && break
+  sleep 5
+done
+check "the same token works again once the keys are reachable" 'HTTP/[0-9.]+ 200' "${reopened}"
 
 echo "failures: ${failures}"
 [ "${failures}" -eq 0 ]
