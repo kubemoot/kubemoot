@@ -62,7 +62,7 @@ func New(l Labels, policy string) *Metrics {
 	m.doorRequests = counter(c, "kubemoot_sidecar_door_requests_total",
 		"Requests to the model and tools doors, by door and result", "door", "result")
 	m.reportsLost = prometheus.NewCounter(prometheus.CounterOpts{Name: "kubemoot_sidecar_usage_reports_lost_total",
-		Help: "Reports of a finished model call's usage that never reached the placement service",
+		Help:        "Reports of a finished model call's usage that never reached the placement service",
 		ConstLabels: c})
 	m.subscribed = prometheus.NewGauge(prometheus.GaugeOpts{Name: "kubemoot_sidecar_subscribed",
 		Help: "1 while the sidecar receives the crew's discussion, 0 while it waits for its consumer", ConstLabels: c})
