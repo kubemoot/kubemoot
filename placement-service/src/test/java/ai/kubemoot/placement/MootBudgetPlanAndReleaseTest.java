@@ -125,6 +125,28 @@ class MootBudgetPlanAndReleaseTest {
     }
 
     @Test
+    void aRepeatedReleaseThatNamesTheNamespaceStillCountsOnce() {
+        f.budgetStore.putLimits("crew-ns", "{\"windowMs\":3600000,\"tokens\":1000}");
+        String ticket = placeTicket();
+        ObjectNode release = M.createObjectNode().put("ticket", ticket).put("namespace", "crew-ns")
+                .put("promptTokens", 7);
+
+        f.resource.release(release);
+        f.resource.release(release);
+
+        assertTrue(f.budgetStore.text(USED).contains("\"tokens\":7"), f.budgetStore.text(USED));
+    }
+
+    @Test
+    void aReleaseOfAnUnknownTicketThatNamesNoNamespaceCountsNothing() {
+        f.budgetStore.putLimits("crew-ns", "{\"windowMs\":3600000,\"tokens\":1000}");
+
+        f.resource.release(M.createObjectNode().put("ticket", "never-held").put("promptTokens", 9));
+
+        assertNull(f.budgetStore.text(USED));
+    }
+
+    @Test
     void aReleaseThatReportsNoUsageAddsNothing() {
         f.budgetStore.putLimits("crew-ns", "{\"windowMs\":3600000,\"tokens\":1000}");
         String ticket = placeTicket();

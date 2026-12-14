@@ -111,11 +111,17 @@ public class PlacementResource {
     public Response release(JsonNode body) {
         return timed("release", () -> {
             String ticket = body.path("ticket").asText("");
-            // the release is the call's report: its usage counts against the namespace that claimed the ticket
-            String claimant = owners.released(ticket).orElse(body.path(WireFields.NAMESPACE).asText(""));
+            // the release is the call's report: its usage counts against the namespace that claimed the ticket,
+            // once: a repeated release, or one of a ticket this process never held, counts only when the caller
+            // names the namespace and the ticket was not released here before
+            boolean already = owners.wasReleased(ticket);
+            String named = body.path(WireFields.NAMESPACE).asText("");
+            String claimant = owners.released(ticket).orElse(named);
             boolean held = engine.release(ticket);
             count("release", held ? "released" : "unknown");
-            recordUsage(claimant, body);
+            if (held || (!named.isEmpty() && !already)) {
+                recordUsage(claimant, body);
+            }
             return Response.noContent().build();
         });
     }

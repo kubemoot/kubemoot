@@ -21,6 +21,13 @@ final class TicketOwners {
         }
     };
 
+    private final Map<String, Boolean> gone = new LinkedHashMap<>() {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<String, Boolean> eldest) {
+            return size() > MAX_OWNERS;
+        }
+    };
+
     /** Notes that {@code namespace} holds {@code ticketId}. A blank id or namespace is not noted. */
     synchronized void claimed(String ticketId, String namespace) {
         if (ticketId != null && !ticketId.isEmpty() && namespace != null && !namespace.isEmpty()) {
@@ -28,9 +35,17 @@ final class TicketOwners {
         }
     }
 
-    /** The namespace that held {@code ticketId}, forgotten as it is read. */
+    /** The namespace that held {@code ticketId}, forgotten as it is read; the id is remembered as released. */
     synchronized Optional<String> released(String ticketId) {
+        if (ticketId != null && !ticketId.isEmpty()) {
+            gone.put(ticketId, Boolean.TRUE);
+        }
         return Optional.ofNullable(owners.remove(ticketId));
+    }
+
+    /** Whether {@code ticketId} was released here already, so a repeated release is not counted again. */
+    synchronized boolean wasReleased(String ticketId) {
+        return gone.containsKey(ticketId);
     }
 
     synchronized int size() {
