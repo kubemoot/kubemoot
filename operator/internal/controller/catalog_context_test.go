@@ -166,3 +166,11 @@ func TestFactsFromOllamaCarryTheServedWindowInputs(t *testing.T) {
 		t.Errorf("a model whose /api/show failed is still served at the server's window: %+v", f)
 	}
 }
+
+func TestParentWithItsOwnModelObjectIsNotHidden(t *testing.T) {
+	facts := []catalogFacts{ollamaFact(ctxBase, ctxNative, 0, ""), ollamaFact(ctxDerived, ctxNative, 8192, ctxBase)}
+	got := buildCatalog(serverWithContext(0), facts, map[string]*aiv1alpha1.Model{ctxBase: {}})
+	if len(got) != 2 {
+		t.Errorf("entries = %v, a parent a Model names explicitly must stay", entryNames(got))
+	}
+}
