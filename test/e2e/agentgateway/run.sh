@@ -50,7 +50,9 @@ check() { # name expected-pattern actual
 say "cluster"
 ( cd "${root}/mcp-gateway" && ./gradlew bootJar -q --console=plain >/dev/null )
 mkdir -p "${work}/jar"
-cp "${root}"/mcp-gateway/build/libs/mcp-gateway-*.jar "${work}/jar/gateway.jar"
+# bootJar's output, not the plain library jar that a build leaves beside it.
+boot="$(find "${root}/mcp-gateway/build/libs" -name 'mcp-gateway-*.jar' ! -name '*-plain.jar' | head -1)"
+cp "${boot}" "${work}/jar/gateway.jar"
 cat > "${work}/kind.yaml" <<KIND
 kind: Cluster
 apiVersion: kind.x-k8s.io/v1alpha4
@@ -118,8 +120,14 @@ call() {
 list='tools/list'
 callp() { printf '{"name":"%s","arguments":%s}' "$1" "${2:-{\}}"; }
 absent() { # name text: the text names no such tool
-  if grep -q -- "$2" <<<"$3"; then echo "FAIL $1: found $2"; failures=$((failures + 1)); else echo "PASS $1"; fi
+  if grep -qE -- "$2" <<<"$3"; then echo "FAIL $1: found $2"; failures=$((failures + 1)); else echo "PASS $1"; fi
 }
+
+# The proxy answers a valid token only once it holds the signing keys: wait for that state, then check.
+for _ in $(seq 1 60); do
+  grep -qE 'HTTP/[0-9.]+ 200' <<<"$(call crew-a agent-one @ "${list}" || true)" && break
+  sleep 3
+done
 
 say "conformance"
 check "an allowed call works through the proxy and the gateway" 'Echo: hi' "$(call crew-a agent-one @ tools/call "$(callp echo '{"message":"hi"}')")"
@@ -205,20 +213,26 @@ left=$(( mortal_at + 600 + 90 - $(date +%s) ))
 check "an expired token is refused" '401' "$(call crew-a agent-one "${mortal}" "${list}")"
 
 say "the signing keys are unreachable: the proxy fails closed"
-# A restarted proxy has no cached keys, so with the JWKS proxy gone it cannot verify any token. It must
-# refuse a valid token, never let it through unchecked.
+# agentgateway's controller fetches the keys and hands them to the proxy, so a restarted proxy gets the
+# controller's copy. Restarting the controller too, with the JWKS proxy gone, leaves nothing that has the
+# keys: it must refuse a valid token, never let it through unchecked.
 kubectl -n "${ns}" scale deploy/crew-jwks --replicas=0 >/dev/null
+kubectl -n "${ns}" wait --for=delete pod -l app.kubernetes.io/name=crew-jwks --timeout=120s >/dev/null
+kubectl -n agentgateway-system delete pod --all --wait=true >/dev/null
+kubectl -n agentgateway-system rollout status deploy/agentgateway --timeout=180s >/dev/null
 kubectl -n "${ns}" delete pod -l kubemoot.ai/tool-proxy=crew --wait=true >/dev/null
 kubectl -n "${ns}" wait --for=condition=Programmed gateway/crew-tools --timeout=120s >/dev/null || true
-sleep 5
+sleep 10
 fresh="$(kubectl -n crew-a create token agent-one --audience="${audience}" --duration=10m)"
 closed="$(call crew-a agent-one "${fresh}" "${list}" || true)"
+echo "answer while the keys are down: $(head -c 500 <<<"${closed}" | tr '\n' ' ')"
 absent "a valid token is not admitted while the keys cannot be read" 'HTTP/[0-9.]+ 200' "${closed}"
 absent "and no tool is listed" '"echo"' "${closed}"
+check "a garbage token is still refused while the keys cannot be read" '401' "$(call crew-a agent-one not.a.token "${list}")"
 kubectl -n "${ns}" scale deploy/crew-jwks --replicas=1 >/dev/null
 kubectl -n "${ns}" rollout status deploy/crew-jwks --timeout=120s >/dev/null
 reopened=""
-for _ in $(seq 1 40); do
+for _ in $(seq 1 90); do
   reopened="$(call crew-a agent-one "${fresh}" "${list}" || true)"
   grep -qE 'HTTP/[0-9.]+ 200' <<<"${reopened}" && break
   sleep 5
