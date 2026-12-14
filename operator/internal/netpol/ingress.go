@@ -303,6 +303,22 @@ func ciliumPolicy(name, namespace string, spec map[string]any) *unstructured.Uns
 	return u
 }
 
+// ToolPortPeersBehindProxy are the callers of a crew gateway's tool port when a tool gateway product
+// stands in front of it: the proxy's own pods (selected by proxy, in the gateway's namespace), the
+// operator namespace and the metrics scraper. The crew's other pods are not callers: an agent that
+// reached the port would go around the proxy's check of who it is and which tool it may use.
+func ToolPortPeersBehindProxy(c Config, proxy map[string]string) []networkingv1.NetworkPolicyPeer {
+	metrics := c.metricsPeers()
+	peers := make([]networkingv1.NetworkPolicyPeer, 0, 2+len(metrics))
+	peers = append(peers, networkingv1.NetworkPolicyPeer{PodSelector: podsWith(proxy)}, c.operatorNamespacePeer())
+	return append(peers, metrics...)
+}
+
+// GatewayToolPortBehindProxy is GatewayToolPort for a gateway that only the proxy may call.
+func GatewayToolPortBehindProxy(c Config, port int32, proxy map[string]string) networkingv1.NetworkPolicyIngressRule {
+	return networkingv1.NetworkPolicyIngressRule{From: ToolPortPeersBehindProxy(c, proxy), Ports: []networkingv1.NetworkPolicyPort{tcpPort(port)}}
+}
+
 // GatewayToolPort is the ingress rule of a crew gateway's tool port: the crew's own
 // namespace, the operator, and the metrics scraper. It is the tool port rule of every
 // gateway's -admin policy, whether or not the network policy flag is on.

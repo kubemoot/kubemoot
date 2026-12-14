@@ -269,6 +269,7 @@ func (r *MCPGatewayReconciler) addAccessToDeployment(ctx context.Context, gatewa
 	if err := r.applyCredentialBroker(ctx, gateway, d); err != nil {
 		return fmt.Errorf("credential broker: %w", err)
 	}
+	r.applyCallerScope(gateway, d)
 	return nil
 }
 
