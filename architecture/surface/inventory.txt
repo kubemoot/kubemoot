@@ -2801,6 +2801,7 @@ go-route	operator	GET /conversation-export/{namespace}/{crew}
 go-route	operator	GET /memory-export/{namespace}/{crew}
 go-route	operator	GET /moots
 go-route	operator	GET /report/{namespace}/{name}
+go-route	operator	POST /collective_rpc
 go-route	operator	POST /memory-import/{namespace}/{crew}
 go-route	operator	PUT /memory/{namespace}/{crew}/facts/{topic}/{key}
 go-route	query-service-go	/
