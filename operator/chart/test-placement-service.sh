@@ -65,8 +65,8 @@ vp() { yq -N "select(.kind == \"ValidatingAdmissionPolicy\" and .metadata.name =
 for needle in "app.kubernetes.io/component'] == 'placement-service'" "kubemoot.ai/placement-role" "== 'leader'" "object.spec == oldObject.spec"; do
   grep -qF -- "$needle" <<<"$(vp '.spec.validations[].expression')" || fail "the policy lacks a check on: $needle"
 done
-[ "$(yq -N 'select(.kind == "ValidatingAdmissionPolicyBinding") | .spec.policyName' <<<"$vapout")" = "$name-role-label" ] || fail "the binding names the wrong policy"
-[ "$(yq -N 'select(.kind == "ValidatingAdmissionPolicyBinding") | .spec.validationActions[0]' <<<"$vapout")" = Deny ] || fail "the binding does not deny"
+[ "$(yq -N "select(.kind == \"ValidatingAdmissionPolicyBinding\" and .metadata.name == \"$name-role-label\") | .spec.policyName" <<<"$vapout")" = "$name-role-label" ] || fail "the binding names the wrong policy"
+[ "$(yq -N "select(.kind == \"ValidatingAdmissionPolicyBinding\" and .metadata.name == \"$name-role-label\") | .spec.validationActions[0]" <<<"$vapout")" = Deny ] || fail "the binding does not deny"
 [ -z "$(yq -N "select((.kind == \"ClusterRole\" or .kind == \"ClusterRoleBinding\") and .metadata.name == \"$name\") | .kind" <<<"$out")" ] \
   || fail "cluster-wide RBAC rendered for the placement service"
 [ "$(yq -N 'select(.kind == "KubemootConfig") | .spec.defaults.scheduler.placementService.enabled' <<<"$out")" = true ] || fail "agents are not pointed at the placement service"
