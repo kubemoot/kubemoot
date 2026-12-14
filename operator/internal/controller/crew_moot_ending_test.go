@@ -29,8 +29,8 @@ import (
 )
 
 // A Moot's deletion never waits on its own store: a crew retiring while its Moot or namespace is going
-// does not promote its facts, a crew of a live Moot whose store has no replica does not either, and a crew whose
-// store is up but failing keeps retrying.
+// does not promote its facts, a crew whose store is gone or gave up rolling out does not either, and a crew whose
+// store is starting, or up but failing, keeps retrying.
 var _ = Describe("Crew deletion while its Moot is going", func() {
 	ctx := context.Background()
 	const crewName = "retiring"
@@ -90,7 +90,7 @@ var _ = Describe("Crew deletion while its Moot is going", func() {
 	}
 
 	// storeDeployment makes the Moot store's Deployment with the given number of available replicas.
-	storeDeployment := func(ns string, available int32) {
+	storeDeployment := func(ns string, available int32, conds ...appsv1.DeploymentCondition) {
 		labels := map[string]string{"app": MootStoreName}
 		dep := &appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Name: MootStoreName, Namespace: ns},
 			Spec: appsv1.DeploymentSpec{Selector: &metav1.LabelSelector{MatchLabels: labels},
@@ -99,6 +99,7 @@ var _ = Describe("Crew deletion while its Moot is going", func() {
 		Expect(k8sClient.Create(ctx, dep)).To(Succeed())
 		dep.Status.Replicas = 1
 		dep.Status.ReadyReplicas = available
+		dep.Status.Conditions = conds
 		dep.Status.AvailableReplicas = available
 		Expect(k8sClient.Status().Update(ctx, dep)).To(Succeed())
 	}
@@ -119,10 +120,25 @@ var _ = Describe("Crew deletion while its Moot is going", func() {
 		Expect(sawEvent(rec, "MemoryPromotionFailed")).To(BeTrue())
 	})
 
-	It("skips promotion, says why on the Crew and finishes when the store has no available replica", func() {
+	exceeded := appsv1.DeploymentCondition{Type: appsv1.DeploymentProgressing, Status: corev1.ConditionFalse,
+		Reason: "ProgressDeadlineExceeded"}
+	starting := appsv1.DeploymentCondition{Type: appsv1.DeploymentProgressing, Status: corev1.ConditionTrue,
+		Reason: "ReplicaSetUpdated"}
+
+	It("keeps retrying while the store is starting with no available replica", func() {
+		const ns = "ending-store-starting"
+		r, store, _ := scene(ns, true)
+		storeDeployment(ns, 0, starting)
+		res := retire(r, ns)
+		Expect(res.RequeueAfter).To(BeNumerically(">", 0))
+		Expect(crewGone(ns)).To(BeFalse(), "a store that is still coming up gets the facts once it is available")
+		Expect(store.calls).To(ContainElement("promote " + crewName))
+	})
+
+	It("skips promotion, says why on the Crew and finishes when the store's rollout exceeded its deadline", func() {
 		const ns = "ending-store-down"
 		r, store, rec := scene(ns, true)
-		storeDeployment(ns, 0)
+		storeDeployment(ns, 0, exceeded)
 		retire(r, ns)
 		Expect(crewGone(ns)).To(BeTrue(), "a store that never came up must not hold the crew")
 		Expect(store.calls).To(BeEmpty(), "a store with no replica is never asked")
@@ -132,14 +148,14 @@ var _ = Describe("Crew deletion while its Moot is going", func() {
 	It("records the skipped promotion in the Crew status while the crew is held", func() {
 		const ns = "ending-store-down-status"
 		r, _, _ := scene(ns, true)
-		storeDeployment(ns, 0)
+		storeDeployment(ns, 0, exceeded)
 		held := &aiv1alpha1.Crew{}
 		key := types.NamespacedName{Name: crewName, Namespace: ns}
 		Expect(k8sClient.Get(ctx, key, held)).To(Succeed())
 		held.Finalizers = append(held.Finalizers, "test/hold")
 		Expect(k8sClient.Update(ctx, held)).To(Succeed())
 		retire(r, ns)
-		Expect(crewMessage(ns)).To(And(ContainSubstring("not moved"), ContainSubstring("no available replica")))
+		Expect(crewMessage(ns)).To(And(ContainSubstring("not moved"), ContainSubstring("progress deadline")))
 		Expect(k8sClient.Get(ctx, key, held)).To(Succeed())
 		held.Finalizers = nil
 		Expect(k8sClient.Update(ctx, held)).To(Succeed())

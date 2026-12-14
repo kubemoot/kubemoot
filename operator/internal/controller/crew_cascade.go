@@ -131,10 +131,11 @@ type CrewRetirement interface {
 	EraseCrew(ctx context.Context, crew string) error
 }
 
-// mootEnding says why the Moot of the crew's namespace is going, or "" while it is live: it no longer
-// exists, it has a deletion timestamp, its namespace is terminating or gone, or its store has no
-// available replica. Its store goes with it (or is not up), so a crew that retires then has nowhere to promote its facts, and waiting on the store would
-// hold the crew, and so the Moot's deletion, forever.
+// mootEnding says why the Moot of the crew's namespace is going, or "" while it is live. Reasons: the
+// Moot no longer exists or has a deletion timestamp, its namespace is terminating or gone, or its store
+// can never come up (see storeDown). Its store goes with a going Moot, so a crew that retires then has
+// nowhere to promote its facts, and waiting on the store would hold the crew, and so the Moot's
+// deletion, forever.
 func (r *CrewReconciler) mootEnding(ctx context.Context, namespace string) (string, error) {
 	moot, err := mootOf(ctx, r.Client, namespace)
 	if err != nil {
@@ -158,10 +159,12 @@ func (r *CrewReconciler) mootEnding(ctx context.Context, namespace string) (stri
 	return r.storeDown(ctx, namespace)
 }
 
-// storeDown says why the Moot's store cannot take facts now, or "" while its Deployment has an available
-// replica. A store that is not up (its image cannot be pulled, it was never created) has nowhere to
-// promote to, and waiting on it would hold the crew, and so the Moot's deletion, forever. It is decided
-// by the Deployment's state, never by elapsed time.
+// storeDown says why the Moot's store can never take facts, or "" while it may still come up. Only a
+// terminal state counts: its Deployment is missing, or its rollout gave up (Progressing is False with
+// reason ProgressDeadlineExceeded, which a pod stuck on an image pull reaches). A store that is merely
+// starting or restarting (first rollout, node drain, rolling update) has no available replica for a
+// while, and skipping then would lose the crew's facts, so the retirement retries until it is
+// available. The decision reads the Deployment's state, never elapsed time.
 func (r *CrewReconciler) storeDown(ctx context.Context, namespace string) (string, error) {
 	dep := &appsv1.Deployment{}
 	switch err := r.Get(ctx, client.ObjectKey{Namespace: namespace, Name: MootStoreName}, dep); {
@@ -169,10 +172,21 @@ func (r *CrewReconciler) storeDown(ctx context.Context, namespace string) (strin
 		return "the Moot's store does not exist", nil
 	case err != nil:
 		return "", err
-	case dep.Status.AvailableReplicas < 1:
-		return "the Moot's store has no available replica", nil
+	case rolloutGaveUp(dep):
+		return "the Moot's store did not come up (its rollout exceeded its progress deadline)", nil
 	}
 	return "", nil
+}
+
+// rolloutGaveUp reports whether the Deployment's rollout has failed for good: Progressing is False with
+// reason ProgressDeadlineExceeded.
+func rolloutGaveUp(dep *appsv1.Deployment) bool {
+	for _, c := range dep.Status.Conditions {
+		if c.Type == appsv1.DeploymentProgressing {
+			return c.Status == corev1.ConditionFalse && c.Reason == "ProgressDeadlineExceeded"
+		}
+	}
+	return false
 }
 
 // retireCrewMemory writes up a retiring crew: its facts move to the Moot's memory, where every crew
