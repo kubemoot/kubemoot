@@ -1110,8 +1110,7 @@ public class McpClientManager {
      * across the gateway, and the reply carries the caller's id again: callers choose
      * ids independently (a timestamp, or a client's own counter starting at 1), and a
      * backend that sees two in-flight requests with one id on a session answers only
-     * one of them. A tools/call has its argument values coerced to the tool's declared
-     * input schema types first (see {@link ToolArgumentCoercion}). A tools/call that breaks
+     * one of them. A tools/call that breaks
      * one of the server's argument rules (see {@link ArgumentRules}) is answered with the
      * rule's message as a tool error and is not forwarded.
      */
@@ -1132,7 +1131,7 @@ public class McpClientManager {
         if (refusal != null) {
             return Mono.just(refusal);
         }
-        McpMessage request = ToolArgumentCoercion.coerceCall(original, serverTools.get(serverId));
+        McpMessage request = original;
         CallerCredentialConfig perPerson = callerCredentials.get(serverId);
         ServerRegistration target = servers.get(serverId);
         boolean isCall = METHOD_TOOLS_CALL.equals(request.method());

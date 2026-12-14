@@ -228,33 +228,13 @@ After a failed connect the gateway holds back the next call-started connect by a
 
 When a streamable HTTP server answers a call on a session the gateway holds with `404` (the MCP transport's answer for an unknown session), `400`, or `401`, the call did not run: the gateway opens a new session and sends the call once more. A `500` is what an MCP gateway in front of a restarted server answers instead of `404`. It does not say whether the call ran, so the gateway opens a new session for the next call and sends again only a read of the server's catalog; a `tools/call` returns the error to the caller and is never sent twice. A second failure is returned to the caller.
 
-## Tool Argument Types
-
-A model often sends an argument in the wrong JSON type: a number as a string (`"n_items": "8"`) or a list as one comma-separated string (`"content_types": "books,videos,courses"`). A tool server that validates its input rejects the call, the agent retries, and the repeated error text crowds the context. The gateway knows each tool's input schema from `tools/list`, so before it forwards a `tools/call` it converts an argument to the type the schema declares when the conversion loses nothing:
-
-| Schema wants | Value sent | Forwarded as |
-|--------------|-----------|--------------|
-| `integer` | a numeric string such as `"8"` or `"8.0"`, or an integral decimal such as `8.0` | the integer `8` |
-| `number` | a numeric string such as `"0.25"` | the number `0.25` |
-| `boolean` | `"true"` or `"false"` in any letter case | the boolean |
-| array of strings (items have no `format`, `enum` or `const`) | a comma-separated string `"a, b"` | `["a", "b"]` |
-| array | a single value | a one-item array, the item itself coerced to the item type |
-
-Objects and arrays are walked recursively, so nested properties and array items are converted by their own schemas. An optional parameter declared as `anyOf` or `oneOf` of one type and `null` is treated as that type. A schema that resolves no type (a `$ref`, an `allOf`, or an `anyOf` with more than one non-null branch) is not converted. Whitespace around each item is trimmed when a string is split.
-
-Everything else is sent as the model wrote it and the tool server's error comes back unchanged: a decimal for an integer (`"8.5"`), a number that would lose precision, `"yes"` or `"1"` for a boolean, an empty string, a string that starts with `[` or `{`, a list with an empty element (`"a,,b"`), and a value that matches no declared type. A property the schema does not declare is not touched. A property marked `writeOnly`, `format: password`, `secret: true` or `x-secret: true` is never converted, and neither is anything inside it.
-
-The conversion applies to every route into a tool server (the MCP endpoint and `POST /tools/{name}/call`), because it runs where the gateway forwards the call. Each conversion is logged at debug with the tool and field name (for example `opts.deep`, or `tags[]` for an array item) and never the value.
-
-The MCP Java SDK and the JSON Schema validator it uses (networknt) only validate arguments; the validator's loose-type mode accepts a mismatched type without changing the value that is sent, so the tool server would still reject it. The gateway keeps the conversion in `ToolArgumentCoercion`.
-
 ## Tool Argument Rules
 
 A model sometimes sends an argument the tool server will always refuse, and a description alone does not stop it: the server rejects the call, the agent retries the same shape, and the question goes unanswered. A parameter override on the MCPServer can carry `rules`, each a regular expression and the message the model should get back (see [ToolOverride](../mcpserver-guide/#tooloverride)). Before the gateway forwards a `tools/call`, it searches the call's string argument for each rule of that parameter, in order. The first match ends the call: the gateway answers with a tool error (`isError: true`) whose text is the rule's message, and the tool server never sees the call.
 
 - A pattern is searched anywhere in the argument. Anchor it with `^` and `$` to match all of it.
 - Only a top-level string argument is checked. An absent, empty, or non-string argument never matches, and strings inside an object or array are not scanned; the tool server's own validation still answers for them.
-- The check runs on what the model sent, before [argument types](#tool-argument-types) are converted.
+- The check runs on what the model sent.
 - It runs where the gateway forwards the call, so every route into a tool server (the MCP endpoint and `POST /tools/{name}/call`) is covered by the one evaluator.
 - The gateway matches with RE2 (the re2j library), the dialect the operator validates when the MCPServer is written, so a pattern the operator accepted always compiles and matching time is linear in the argument (no catastrophic backtracking). If a rule still cannot be used (a gateway registered directly with a bad pattern), it fails closed: it refuses every string value of its parameter with its own message, is logged at error, and is counted in the `mcpgateway.argument_rules.invalid` metric. The server and its other tools keep working.
 - Several parameters with rules are checked in the order the override lists them; the first rule that matches answers.
