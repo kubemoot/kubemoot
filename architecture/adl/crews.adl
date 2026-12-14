@@ -114,7 +114,8 @@ DESCRIPTION A Moot's pool, limits and budget decide what may form and what may b
 # A limit lowered under a running crew changes what may form next. Stopping a crew in the middle of its work loses the work, and a token count taken from an estimate lets a Moot spend what it never measured.
 PATHS operator/api/v1alpha1/moot_types.go operator/api/v1alpha1/moot_pool_types.go operator/internal/controller/moot_pool.go operator/chart/kubemoot-operator/templates placement-service/src/main/java/ai/kubemoot/placement agent-runtime/src/main/java/ai/kubemoot/agent/chat
 DEFINE FILE pool admission file AS operator/internal/controller/moot_pool.go
-DEFINE FILE placement budget meter files AS placement-service/src/main/java/ai/kubemoot/placement/MootBudgetMeter.java placement-service/src/main/java/ai/kubemoot/placement/MootBudgetLedger.java
+DEFINE FILE placement budget meter AS placement-service/src/main/java/ai/kubemoot/placement/MootBudgetMeter.java
+DEFINE FILE placement budget ledger AS placement-service/src/main/java/ai/kubemoot/placement/MootBudgetLedger.java
 DEFINE FILE placement budget store AS placement-service/src/main/java/ai/kubemoot/placement/NatsBudgetStore.java
 DEFINE FILE pool files AS operator/internal/controller/moot_pool.go operator/internal/controller/moot_pool_status.go operator/internal/controller/moot_budget.go
 NEVER [pool-limits-never-stop-crews] the code of a Moot's pool, limits and budget stops, deletes, scales or suspends a crew, an agent or a Deployment that already runs, because a limit is passed or lowered, so a limit only decides what may form next
@@ -141,7 +142,7 @@ NEVER [ephemeral-crews-only-by-operator/binding-does-not-deny] the ValidatingAdm
 NEVER [budget-counts-server-usage-only] a Moot's token budget counts a token that its model server did not report, so no estimate, characters-per-token ratio or tokenizer count reaches the meter
 NEVER [budget-counts-server-usage-only/usage-from-estimate] the function reportedUsage of ChatService builds the usage from anything but the two counts it is given, for example by calling charsPerToken, PromptSize or an estimate
 NEVER [budget-counts-server-usage-only/meter-estimates] the code of the placement service's budget meter counts a token from an estimate: it uses a characters-per-token ratio, a tokenizer or the length of text as a token count
-WHEN the tree holds no placement budget meter file, neither the meter nor the ledger THEN [budget-counts-server-usage-only/nothing-read] the rule fails with this case, because nothing was checked
+WHEN the tree holds no placement budget ledger, the file that adds the counts, THEN [budget-counts-server-usage-only/nothing-read] the rule fails with this case, because nothing was checked
 
 NEVER [budget-refusal-is-explicit] a call a Moot's budget stops is dropped, waited out, retried, placed elsewhere or reported as another cause, because the refusal is a plain answer to the asker naming the dimension, the figures and the reset time
 NEVER [budget-refusal-is-explicit/ticket-before-check] the place function of PlacementResource calls engine.place before it asks the budget, so a refused call claims a ticket
