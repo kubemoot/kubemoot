@@ -300,6 +300,44 @@ spec:
                 - message: 'spec.discussion.identity moved to the Moot: set spec.door.identity
                     on the namespace''s Moot'
                   rule: '!has(self.identity)'
+              lifecycle:
+                description: |-
+                  Lifecycle says how long the crew lives. Absent, the crew is standing: kept until
+                  someone deletes it.
+                properties:
+                  formerHash:
+                    description: |-
+                      FormerHash is the SHA-256 digest, in hexadecimal, of the principal that asked for the crew.
+                      The operator sets it when it forms the crew. The principal itself is never stored.
+                    pattern: ^[0-9a-f]{64}$
+                    type: string
+                  idleWindow:
+                    description: |-
+                      IdleWindow is how long an ephemeral crew has no open discussion thread and its last turn
+                      settled before it retires. Unset, the operator's default applies (15 minutes).
+                    type: string
+                  mode:
+                    default: standing
+                    description: Mode is standing (the default) or ephemeral. It cannot
+                      change after the crew is made.
+                    enum:
+                    - standing
+                    - ephemeral
+                    type: string
+                  parent:
+                    description: |-
+                      Parent is the crew that formed this one as a sub-crew, in the same namespace. The parent
+                      owns the sub-crew, so the sub-crew goes when its parent does.
+                    maxLength: 63
+                    type: string
+                type: object
+                x-kubernetes-validations:
+                - message: idleWindow applies to an ephemeral crew only
+                  rule: '!has(self.idleWindow) || self.mode == ''ephemeral'''
+                - message: formerHash applies to an ephemeral crew only
+                  rule: '!has(self.formerHash) || self.mode == ''ephemeral'''
+                - message: parent applies to an ephemeral crew only
+                  rule: '!has(self.parent) || self.mode == ''ephemeral'''
               memory:
                 description: |-
                   Memory configures the crew's working memory — facts the crew learns at
@@ -376,6 +414,12 @@ spec:
                   It is refused, like spec.discussion.access.
                 type: object
                 x-kubernetes-preserve-unknown-fields: true
+              purpose:
+                description: |-
+                  Purpose is why the crew exists, in a sentence. The operator sets it when it forms an
+                  ephemeral crew, and an ephemeral crew needs one. The ledger keeps only its digest.
+                maxLength: 512
+                type: string
               retention:
                 default: {}
                 description: |-
@@ -464,6 +508,14 @@ spec:
             - message: 'spec.network moved to the Moot: set spec.door.network on the
                 namespace''s Moot'
               rule: '!has(self.network)'
+            - message: 'spec.lifecycle.mode cannot change: a standing crew never becomes
+                ephemeral, and an ephemeral crew is never kept by editing it'
+              rule: (has(self.lifecycle) && self.lifecycle.mode == 'ephemeral') ==
+                (has(oldSelf.lifecycle) && oldSelf.lifecycle.mode == 'ephemeral')
+            - message: 'an ephemeral crew has a purpose: the ledger records why it
+                was formed'
+              rule: '!(has(self.lifecycle) && self.lifecycle.mode == ''ephemeral'')
+                || has(self.purpose)'
           status:
             description: CrewStatus defines the observed state of Crew
             properties:
@@ -649,6 +701,12 @@ spec:
                   DiscussionEndpoint is the HTTP endpoint for the discussion gateway
                   Clients POST here to start discussions and GET SSE streams
                 type: string
+              lastActivityTime:
+                description: |-
+                  LastActivityTime is when the crew's last discussion thread settled, as the operator saw it
+                  on the bus. Only an ephemeral crew records it: it is the start of the idle window.
+                format: date-time
+                type: string
               message:
                 description: Message provides additional status information
                 type: string
@@ -657,6 +715,15 @@ spec:
                   describes.
                 format: int64
                 type: integer
+              openThreads:
+                description: |-
+                  OpenThreads are the ids of the discussion threads the crew has started and not yet closed.
+                  An ephemeral crew with one is not idle.
+                items:
+                  type: string
+                maxItems: 256
+                type: array
+                x-kubernetes-list-type: set
               phase:
                 description: |-
                   Phase is the crew lifecycle: Pending while the coordinator is not yet running,
@@ -699,6 +766,46 @@ spec:
                     - memory
                     - other
                     type: object
+                type: object
+              retirement:
+                description: |-
+                  Retirement is the retirement of an ephemeral crew in progress: the write-up request and its
+                  answer. Absent while the crew works.
+                properties:
+                  closedAt:
+                    description: ClosedAt is when the request's thread closed, with
+                      or without an answer.
+                    format: date-time
+                    type: string
+                  ledgerRecordedAt:
+                    description: LedgerRecordedAt is when the ledger entry was written.
+                      The crew is deleted after it.
+                    format: date-time
+                    type: string
+                  outcome:
+                    description: Outcome is writeup or no-writeup, set when the retirement
+                      ends.
+                    enum:
+                    - writeup
+                    - no-writeup
+                    type: string
+                  requestedAt:
+                    description: RequestedAt is when the operator asked.
+                    format: date-time
+                    type: string
+                  threadId:
+                    description: |-
+                      ThreadID is the discussion thread the operator opened on the crew's coordinator channel to
+                      ask for the write-up.
+                    type: string
+                  writtenUpAt:
+                    description: WrittenUpAt is when the crew's coordinator answered
+                      the request with its synthesis.
+                    format: date-time
+                    type: string
+                required:
+                - requestedAt
+                - threadId
                 type: object
               revisions:
                 description: |-

@@ -76,8 +76,12 @@ func MootNamespace(m *Moot) string {
 }
 
 // MootCrewLifetimeStanding is the lifetime of a Crew declared by an installer: it is kept until
-// someone deletes it. Every Crew is standing today.
-const MootCrewLifetimeStanding = "standing"
+// someone deletes it.
+const MootCrewLifetimeStanding = string(CrewLifecycleStanding)
+
+// MootCrewLifetimeEphemeral is the lifetime of a Crew the operator formed for a purpose: it retires
+// when it has been idle for its idle window.
+const MootCrewLifetimeEphemeral = string(CrewLifecycleEphemeral)
 
 // MootStoreBackend names where a Moot's durable state lives.
 // +kubebuilder:validation:Enum=nats
@@ -307,9 +311,9 @@ type MootCrewStatus struct {
 	// Name is the Crew's name.
 	Name string `json:"name"`
 
-	// Lifetime is how long the Crew lives: standing, kept until someone deletes it. Every
-	// Crew is standing today.
-	// +kubebuilder:validation:Enum=standing
+	// Lifetime is how long the Crew lives: standing, kept until someone deletes it, or
+	// ephemeral, retired when idle.
+	// +kubebuilder:validation:Enum=standing;ephemeral
 	Lifetime string `json:"lifetime"`
 }
 

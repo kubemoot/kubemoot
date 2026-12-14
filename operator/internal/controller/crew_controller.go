@@ -59,6 +59,16 @@ type CrewReconciler struct {
 	// namespace that retires has its facts promoted to the Moot, and what is left of its scope
 	// forgotten, before its assets go. Nil keeps no memory in a store and promotes nothing.
 	MemoryStore StoreOf[CrewRetirement]
+	// Lifecycle holds the defaults of ephemeral crews: the idle window and the write-up safety window.
+	// The zero value takes the defaults.
+	Lifecycle LifecycleSettings
+	// Ledger keeps the entry of each retired crew in the Moot store's audit trail. Nil keeps the
+	// retirement's Event alone.
+	Ledger StoreOf[CrewLedger]
+	// retire replaces the bus for asking a retiring crew for its write-up in tests.
+	retire retireRequester
+	// now replaces the clock in tests.
+	now func() time.Time
 	// assets replaces NATS for the removal of a deleted crew's streams and buckets in tests.
 	assets crewAssetRemover
 	// heartbeats replaces the crew's agent state bucket for reading the agents' heartbeats in tests.
@@ -110,6 +120,9 @@ func (r *CrewReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.
 	if err != nil {
 		return ctrl.Result{}, err
 	}
+	if err := r.reconcileOwners(ctx, crew, moot); err != nil {
+		return ctrl.Result{}, err
+	}
 	if err := r.ensureAgentServiceAccount(ctx, crew); err != nil {
 		return r.updateStatus(ctx, crew, "Error", false, fmt.Sprintf("Failed to reconcile the agents' ServiceAccount: %v", err))
 	}
@@ -131,9 +144,26 @@ func (r *CrewReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.
 
 	r.reconcileCrewSettings(crew, moot)
 	r.reconcileContext(crew, agents.Items)
-	return r.withContextRefresh(crew, func() (ctrl.Result, error) {
+	result, err := r.withContextRefresh(crew, func() (ctrl.Result, error) {
 		return r.updateAssessedStatus(ctx, crew, assessCrew(agents.Items, coordinatorName))
 	})
+	if err != nil {
+		return result, err
+	}
+	return r.withLifecycle(ctx, crew, result)
+}
+
+// withLifecycle takes an ephemeral crew a step toward retirement after its status is written, and
+// combines the requeue with the status step's: the sooner one wins.
+func (r *CrewReconciler) withLifecycle(ctx context.Context, crew *kubemootv1alpha1.Crew, result ctrl.Result) (ctrl.Result, error) {
+	next, err := r.reconcileLifecycle(ctx, crew)
+	if err != nil {
+		return next, err
+	}
+	if next.RequeueAfter > 0 && (result.RequeueAfter == 0 || next.RequeueAfter < result.RequeueAfter) {
+		result.RequeueAfter = next.RequeueAfter
+	}
+	return result, nil
 }
 
 // ensureFinalizer adds the crew's finalizer when it is missing. It reports handled when it did or

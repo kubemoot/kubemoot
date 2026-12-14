@@ -60,6 +60,7 @@ import (
 	"github.com/kubemoot/kubemoot/operator/internal/vectorstore"
 	kubemootwebhook "github.com/kubemoot/kubemoot/operator/internal/webhook"
 	"github.com/kubemoot/kubemoot/operator/pkg/identity"
+	"github.com/kubemoot/kubemoot/operator/internal/crewactivity"
 	"github.com/kubemoot/kubemoot/operator/pkg/mootstore"
 	// +kubebuilder:scaffold:imports
 )
@@ -186,6 +187,13 @@ func mustAddRunnables(
 			Publishers:    func(ns string) notifications.DurableSubscriber { return pool.In(ns) },
 			Crews:         crewScopes(mgr.GetClient()),
 			DashboardBase: os.Getenv("KUBEMOOT_DASHBOARD_BASE"),
+		}},
+		// Records the open threads, last activity and write-up of each ephemeral crew from its settle
+		// signals on the bus, on the crew's status. Leader-elected so one operator pod writes.
+		{"crew activity tracker", &crewactivity.Tracker{
+			Client:      mgr.GetClient(),
+			Subscribers: func(ns string) crewactivity.Subscriber { return pool.In(ns) },
+			Crews:       ephemeralCrewScopes(mgr.GetClient()),
 		}},
 		// Removes the Kubernetes MCP bindings earlier releases made: the cluster-wide one, and
 		// the per-namespace ones made from namespace labels. Crew charts grant that access now.
@@ -348,6 +356,8 @@ type managerFlags struct {
 	webhookCertKey       string
 	enableLeaderElection bool
 	sandboxReadRoles     string
+	idleWindow           time.Duration
+	writeupWindow        time.Duration
 	leaseDuration        time.Duration
 	renewDeadline        time.Duration
 	retryPeriod          time.Duration
@@ -378,6 +388,10 @@ func parseFlags() managerFlags {
 		"How often clients should poll the lease.")
 	flag.BoolVar(&f.secureMetrics, "metrics-secure", true,
 		"If set, the metrics endpoint is served securely via HTTPS. Use --metrics-secure=false to use HTTP instead.")
+	flag.DurationVar(&f.idleWindow, "ephemeral-idle-window", controller.DefaultIdleWindow,
+		"How long an ephemeral crew with no idleWindow of its own is idle (no open thread, its last turn settled) before it retires.")
+	flag.DurationVar(&f.writeupWindow, "ephemeral-writeup-safety-window", controller.DefaultWriteupSafetyWindow,
+		"The longest the operator waits for a retiring crew's write-up before it ends the retirement as no-writeup. A safety net.")
 	flag.StringVar(&f.sandboxReadRoles, "fitness-sandbox-read-roles", "view",
 		"Comma-separated ClusterRoles a CrewFitnessSuite may name in spec.sandboxReadRole. The chart renders it from "+
 			"the same value as the ClusterRole that lets the operator bind them.")
@@ -638,7 +652,8 @@ func runOperator() {
 		{"Crew", (&controller.CrewReconciler{
 			Client: mgr.GetClient(), Scheme: mgr.GetScheme(), ConfigCache: configCache, NATS: natsPool,
 			Recorder: mgr.GetEventRecorder("crew-controller"), NetPol: netPol,
-			MemoryStore: mootStore[controller.CrewRetirement](),
+			MemoryStore: mootStore[controller.CrewRetirement](), Ledger: mootStore[controller.CrewLedger](),
+			Lifecycle: controller.LifecycleSettings{DefaultIdleWindow: f.idleWindow, WriteupSafetyWindow: f.writeupWindow},
 		}).SetupWithManager},
 		{"MCPCatalog", (&controller.MCPCatalogReconciler{
 			Client: mgr.GetClient(), Scheme: mgr.GetScheme(),

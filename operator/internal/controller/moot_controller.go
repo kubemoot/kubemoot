@@ -318,7 +318,7 @@ func (r *MootReconciler) patchStatus(ctx context.Context, moot, base *kubemootv1
 	return client.IgnoreNotFound(r.Status().Patch(ctx, moot, client.MergeFrom(base)))
 }
 
-// listCrews returns the namespace's Crews by name. Every Crew is standing today.
+// listCrews returns the namespace's Crews by name, each with its lifetime.
 func (r *MootReconciler) listCrews(ctx context.Context, namespace string) ([]kubemootv1alpha1.MootCrewStatus, error) {
 	list := &kubemootv1alpha1.CrewList{}
 	if err := r.List(ctx, list, client.InNamespace(namespace)); err != nil {
@@ -331,7 +331,7 @@ func (r *MootReconciler) listCrews(ctx context.Context, namespace string) ([]kub
 		}
 		crews = append(crews, kubemootv1alpha1.MootCrewStatus{
 			Name:     list.Items[i].Name,
-			Lifetime: kubemootv1alpha1.MootCrewLifetimeStanding,
+			Lifetime: string(list.Items[i].LifecycleMode()),
 		})
 	}
 	sort.Slice(crews, func(i, j int) bool { return crews[i].Name < crews[j].Name })
