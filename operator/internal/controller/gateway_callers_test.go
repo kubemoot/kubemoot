@@ -22,11 +22,13 @@ import (
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	discoveryv1 "k8s.io/api/discovery/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/event"
 
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
 )
@@ -94,7 +96,8 @@ func callersReconciler(t *testing.T, rt http.RoundTripper, objs ...client.Object
 		ObjectMeta: metav1.ObjectMeta{Name: adminTestSecret, Namespace: callersNS},
 		Data:       map[string][]byte{gatewayAdminTokenKey: []byte(callersAdmin)},
 	}
-	cl := fake.NewClientBuilder().WithScheme(gatewayScheme(t)).WithObjects(append(objs, secret)...).Build()
+	ready := gatewaySlice("gw-default", callersGatewayName, map[string]bool{"10.0.0.1": true})
+	cl := fake.NewClientBuilder().WithScheme(gatewayScheme(t)).WithObjects(append(objs, secret, ready)...).Build()
 	return &MCPGatewayReconciler{Client: cl, Scheme: gatewayScheme(t), ConfigCache: NewConfigCache(),
 		HTTPClient: &http.Client{Transport: rt}}
 }
@@ -167,7 +170,7 @@ func TestCallersAreSentToTheAdminPortWithTheAdminToken(t *testing.T) {
 	if err := r.syncCallerRegistry(context.Background(), adminTestGatewayIn()); err != nil {
 		t.Fatal(err)
 	}
-	if rec.urls[0] != "PUT http://gw.crew-a.svc:8081/admin/callers" || rec.auth[0] != "Bearer "+callersAdmin {
+	if rec.urls[0] != "PUT http://10.0.0.1:8081/admin/callers" || rec.auth[0] != "Bearer "+callersAdmin {
 		t.Errorf("push = %s with %q", rec.urls[0], rec.auth[0])
 	}
 }
@@ -358,5 +361,156 @@ func TestConcurrentPushesRenderTheSameBody(t *testing.T) {
 		if body != rec.bodies[0] {
 			t.Fatalf("the same state rendered two bodies:\n%s\n%s", rec.bodies[0], body)
 		}
+	}
+}
+
+func hasMount(c corev1.Container, name string) bool {
+	return slices.ContainsFunc(c.VolumeMounts, func(m corev1.VolumeMount) bool { return m.Name == name })
+}
+
+func TestASidecarAgentOfANamespaceWithAGatewayGivesTheSidecarTheToken(t *testing.T) {
+	gw := &kubemootv1alpha1.MCPGateway{ObjectMeta: metav1.ObjectMeta{Name: "gw", Namespace: testNS1}}
+	r, _ := harnessReconciler(t, gw)
+	agent := sidecarAgent()
+	mulling, triage := harnessPick(testModelID, "rig0"), harnessPick("qwen3:4b", "rig1")
+	d, err := r.buildSidecarDeployment(context.Background(), agent, mulling, triage, "notes-reader-policy", "h1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	volume, _ := toolGatewayTokenWiring()
+	spec := d.Spec.Template.Spec
+	if !slices.ContainsFunc(spec.Volumes, func(v corev1.Volume) bool { return v.Name == volume.Name }) {
+		t.Errorf("the pod lacks the gateway token volume: %+v", spec.Volumes)
+	}
+	if len(spec.InitContainers) != 1 || !hasMount(spec.InitContainers[0], volume.Name) {
+		t.Errorf("the sidecar does not mount the token: %+v", spec.InitContainers)
+	}
+	for _, c := range spec.Containers {
+		if hasMount(c, volume.Name) {
+			t.Errorf("the harness container must not hold the gateway token: %s", c.Name)
+		}
+	}
+	if got := r.buildContract(context.Background(), agent, mulling, triage).Tools.TokenFile; got != toolGatewayTokenFile {
+		t.Errorf("the contract names the token file %q", got)
+	}
+}
+
+const callersGatewayName = "gw"
+
+// gatewaySlice is an EndpointSlice of the gateway Service holding one endpoint per address, ready or not.
+func gatewaySlice(name, service string, addresses map[string]bool) *discoveryv1.EndpointSlice {
+	slice := &discoveryv1.EndpointSlice{
+		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: callersNS,
+			Labels: map[string]string{discoveryv1.LabelServiceName: service}},
+		AddressType: discoveryv1.AddressTypeIPv4,
+	}
+	for address, ready := range addresses {
+		slice.Endpoints = append(slice.Endpoints, discoveryv1.Endpoint{Addresses: []string{address},
+			Conditions: discoveryv1.EndpointConditions{Ready: &ready}})
+	}
+	return slice
+}
+
+func (p *pushes) targets() []string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	out := make([]string, 0, len(p.urls))
+	for _, u := range p.urls {
+		out = append(out, strings.TrimSuffix(strings.TrimPrefix(u, "PUT http://"), "/admin/callers"))
+	}
+	slices.Sort(out)
+	return out
+}
+
+func replaceSlice(t *testing.T, r *MCPGatewayReconciler, addresses map[string]bool) {
+	t.Helper()
+	ctx := context.Background()
+	live := &discoveryv1.EndpointSlice{}
+	if err := r.Get(ctx, types.NamespacedName{Namespace: callersNS, Name: "gw-default"}, live); err != nil {
+		t.Fatal(err)
+	}
+	live.Endpoints = gatewaySlice("", "", addresses).Endpoints
+	if err := r.Update(ctx, live); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestEveryReadyGatewayPodIsPushedTheRegistryAndANotReadyOneIsSkipped(t *testing.T) {
+	rec := &pushes{}
+	r := callersReconciler(t, rec, callersAgent("reader", nil))
+	replaceSlice(t, r, map[string]bool{"10.0.0.1": true, "10.0.0.2": true, "10.0.0.3": false})
+	if err := r.syncCallerRegistry(context.Background(), adminTestGatewayIn()); err != nil {
+		t.Fatal(err)
+	}
+	if got := rec.targets(); !slices.Equal(got, []string{"10.0.0.1:8081", "10.0.0.2:8081"}) {
+		t.Errorf("pushed to %v, want both ready pods and not the unready one", got)
+	}
+}
+
+// A replica that was not ready is pushed to on the reconcile its slice change starts: the push is the state.
+func TestAPodThatBecomesReadyIsPushedTheRegistry(t *testing.T) {
+	rec := &pushes{}
+	r := callersReconciler(t, rec, callersAgent("reader", nil))
+	gw := adminTestGatewayIn()
+	replaceSlice(t, r, map[string]bool{"10.0.0.1": true, "10.0.0.2": false})
+	if err := r.syncCallerRegistry(context.Background(), gw); err != nil {
+		t.Fatal(err)
+	}
+	if got := rec.targets(); !slices.Equal(got, []string{"10.0.0.1:8081"}) {
+		t.Fatalf("before the second pod is ready: %v", got)
+	}
+	replaceSlice(t, r, map[string]bool{"10.0.0.1": true, "10.0.0.2": true})
+	rec.mu.Lock()
+	rec.urls = nil
+	rec.mu.Unlock()
+	if err := r.syncCallerRegistry(context.Background(), gw); err != nil {
+		t.Fatal(err)
+	}
+	if got := rec.targets(); !slices.Equal(got, []string{"10.0.0.1:8081", "10.0.0.2:8081"}) {
+		t.Errorf("the new ready pod was not pushed to: %v", got)
+	}
+}
+
+func TestOneRefusingPodDoesNotKeepTheOthersFromTheRegistry(t *testing.T) {
+	rec := &pushes{status: http.StatusBadGateway}
+	r := callersReconciler(t, rec, callersAgent("reader", nil))
+	replaceSlice(t, r, map[string]bool{"10.0.0.1": true, "10.0.0.2": true})
+	if err := r.syncCallerRegistry(context.Background(), adminTestGatewayIn()); err == nil {
+		t.Error("a failed push is an error, so the reconcile is retried")
+	}
+	if len(rec.targets()) != 2 {
+		t.Errorf("every ready pod was tried: %v", rec.targets())
+	}
+}
+
+func TestAnEndpointSliceEventStartsAReconcileOnlyWhenAPodBecomesReady(t *testing.T) {
+	notReady := gatewaySlice("s", callersGatewayName, map[string]bool{"10.0.0.1": false})
+	ready := gatewaySlice("s", callersGatewayName, map[string]bool{"10.0.0.1": true})
+	twoReady := gatewaySlice("s", callersGatewayName, map[string]bool{"10.0.0.1": true, "10.0.0.2": true})
+	p := gatewayEndpointsBecameReady()
+	checks := []struct {
+		name string
+		got  bool
+		want bool
+	}{
+		{"created with a ready pod", p.Create(event.CreateEvent{Object: ready}), true},
+		{"created with none ready", p.Create(event.CreateEvent{Object: notReady}), false},
+		{"a pod became ready", p.Update(event.UpdateEvent{ObjectOld: notReady, ObjectNew: ready}), true},
+		{"a second pod became ready", p.Update(event.UpdateEvent{ObjectOld: ready, ObjectNew: twoReady}), true},
+		{"nothing changed", p.Update(event.UpdateEvent{ObjectOld: ready, ObjectNew: ready}), false},
+		{"a pod stopped being ready", p.Update(event.UpdateEvent{ObjectOld: ready, ObjectNew: notReady}), false},
+		{"deleted", p.Delete(event.DeleteEvent{Object: ready}), false},
+	}
+	for _, c := range checks {
+		if c.got != c.want {
+			t.Errorf("%s: %v, want %v", c.name, c.got, c.want)
+		}
+	}
+	r := &MCPGatewayReconciler{}
+	if got := r.gatewayForEndpointSlice(context.Background(), ready); len(got) != 1 || got[0].Name != callersGatewayName || got[0].Namespace != callersNS {
+		t.Errorf("mapped to %v", got)
+	}
+	if got := r.gatewayForEndpointSlice(context.Background(), &discoveryv1.EndpointSlice{}); got != nil {
+		t.Errorf("a slice of no Service maps to nothing: %v", got)
 	}
 }

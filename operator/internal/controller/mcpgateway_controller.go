@@ -30,6 +30,7 @@ import (
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	discoveryv1 "k8s.io/api/discovery/v1"
 	networkingv1 "k8s.io/api/networking/v1"
 	"k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
@@ -97,6 +98,9 @@ type MCPGatewayReconciler struct {
 // +kubebuilder:rbac:groups=core,resources=secrets,verbs=get;list;watch;create;update
 // +kubebuilder:rbac:groups=networking.k8s.io,resources=networkpolicies,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=core,resources=configmaps,verbs=get;list;watch
+// +kubebuilder:rbac:groups=discovery.k8s.io,resources=endpointslices,verbs=get;list;watch
+// +kubebuilder:rbac:groups=rbac.authorization.k8s.io,resources=clusterroles;clusterrolebindings,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=authentication.k8s.io,resources=tokenreviews,verbs=create
 
 // Reconcile handles MCPGateway reconciliation
 func (r *MCPGatewayReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
@@ -2486,6 +2490,14 @@ func (r *MCPGatewayReconciler) SetupWithManager(mgr ctrl.Manager) error {
 			&kubemootv1alpha1.Crew{},
 			handler.EnqueueRequestsFromMapFunc(r.findGatewaysInNamespace),
 			specChangedOnly,
+		).
+		// Watch the gateway Service's EndpointSlices: a pod that becomes ready (a restart, a new
+		// replica) is pushed the caller registry on the reconcile this starts, and refuses every
+		// call until then.
+		Watches(
+			&discoveryv1.EndpointSlice{},
+			handler.EnqueueRequestsFromMapFunc(r.gatewayForEndpointSlice),
+			builder.WithPredicates(gatewayEndpointsBecameReady()),
 		).
 		// Watch MCPCatalogs — same spec-change-only filter.
 		Watches(

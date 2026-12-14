@@ -18,18 +18,27 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"slices"
+	"sort"
+	"strconv"
 
 	corev1 "k8s.io/api/core/v1"
+	discoveryv1 "k8s.io/api/discovery/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
+	"sigs.k8s.io/controller-runtime/pkg/event"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
+	"sigs.k8s.io/controller-runtime/pkg/predicate"
+	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
 )
@@ -155,10 +164,14 @@ func compareStrings(a, b string) int {
 	return 0
 }
 
-// syncCallerRegistry replaces the gateway's caller registry with the one the namespace's Agents
-// declare now. It runs on every reconcile, and the Agent and Crew watches run a reconcile on every
-// change, so an edit of enabledTools reaches the gateway without a restart; a gateway that
-// restarted has no registry until the next reconcile pushes it, and refuses every call meanwhile.
+// syncCallerRegistry replaces the caller registry of every ready gateway pod with the one the
+// namespace's Agents declare now. It runs on every reconcile; the Agent and Crew watches start one
+// on every change, so an edit of enabledTools reaches the gateway without a restart, and the
+// EndpointSlice watch starts one when a gateway pod becomes ready, so a pod that restarted or a
+// replica that was added is given the registry the moment it can take it. A pod that has none
+// refuses every call until its push lands. Each ready pod is pushed to by its own address, because
+// the Service would reach only one of them; a pod that is not ready is skipped, and is pushed to
+// when its slice says it is ready.
 func (r *MCPGatewayReconciler) syncCallerRegistry(ctx context.Context, gateway *kubemootv1alpha1.MCPGateway) error {
 	if !gatewayHasAdminPort(gateway) {
 		return nil
@@ -175,7 +188,27 @@ func (r *MCPGatewayReconciler) syncCallerRegistry(ctx context.Context, gateway *
 	if err != nil {
 		return err
 	}
-	url := fmt.Sprintf("http://%s.%s.svc:%d%s", gateway.Name, gateway.Namespace, gatewayAdminPort(gateway), gatewayCallersPath)
+	addresses, err := r.readyGatewayAddresses(ctx, gateway)
+	if err != nil {
+		return err
+	}
+	var failures []error
+	for _, address := range addresses {
+		url := fmt.Sprintf("http://%s%s", net.JoinHostPort(address, strconv.Itoa(int(gatewayAdminPort(gateway)))), gatewayCallersPath)
+		if err := r.putCallers(ctx, url, token, body); err != nil {
+			failures = append(failures, fmt.Errorf("pod %s: %w", address, err))
+		}
+	}
+	if len(failures) > 0 {
+		return errors.Join(failures...)
+	}
+	logf.FromContext(ctx).V(1).Info("Pushed the caller registry", "gateway", gateway.Name,
+		"callers", len(registry.Callers), "pods", len(addresses))
+	return nil
+}
+
+// putCallers sends one registry to one gateway pod; a refusal is an error.
+func (r *MCPGatewayReconciler) putCallers(ctx context.Context, url, token string, body []byte) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPut, url, bytes.NewReader(body))
 	if err != nil {
 		return err
@@ -191,8 +224,68 @@ func (r *MCPGatewayReconciler) syncCallerRegistry(ctx context.Context, gateway *
 		detail, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
 		return fmt.Errorf("the gateway refused the callers: %s %s", resp.Status, detail)
 	}
-	logf.FromContext(ctx).V(1).Info("Pushed the caller registry", "gateway", gateway.Name, "callers", len(registry.Callers))
 	return nil
+}
+
+// readyGatewayAddresses are the addresses of the gateway Service's ready endpoints, sorted and
+// without repeats. An endpoint that does not state readiness counts as ready, as Kubernetes
+// defines it; a terminating one reports not ready.
+func (r *MCPGatewayReconciler) readyGatewayAddresses(ctx context.Context, gateway *kubemootv1alpha1.MCPGateway) ([]string, error) {
+	list := &discoveryv1.EndpointSliceList{}
+	if err := r.List(ctx, list, client.InNamespace(gateway.Namespace),
+		client.MatchingLabels{discoveryv1.LabelServiceName: gateway.Name}); err != nil {
+		return nil, fmt.Errorf("listing the gateway's endpoints: %w", err)
+	}
+	return readySliceAddresses(list.Items), nil
+}
+
+func readySliceAddresses(list []discoveryv1.EndpointSlice) []string {
+	seen := map[string]bool{}
+	var out []string
+	for i := range list {
+		for _, ep := range list[i].Endpoints {
+			if ep.Conditions.Ready != nil && !*ep.Conditions.Ready {
+				continue
+			}
+			for _, address := range ep.Addresses {
+				if !seen[address] {
+					seen[address] = true
+					out = append(out, address)
+				}
+			}
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// gatewayEndpointsBecameReady lets an EndpointSlice event through only when the set of ready
+// addresses changed, so a pod that became ready is pushed to and routine slice updates are not.
+func gatewayEndpointsBecameReady() predicate.Predicate {
+	ready := func(o client.Object) []string {
+		if slice, ok := o.(*discoveryv1.EndpointSlice); ok {
+			return readySliceAddresses([]discoveryv1.EndpointSlice{*slice})
+		}
+		return nil
+	}
+	return predicate.Funcs{
+		CreateFunc:  func(e event.CreateEvent) bool { return len(ready(e.Object)) > 0 },
+		DeleteFunc:  func(event.DeleteEvent) bool { return false },
+		GenericFunc: func(event.GenericEvent) bool { return false },
+		UpdateFunc: func(e event.UpdateEvent) bool {
+			before, after := ready(e.ObjectOld), ready(e.ObjectNew)
+			return len(after) > 0 && !slices.Equal(before, after)
+		},
+	}
+}
+
+// gatewayForEndpointSlice maps a slice of a Service to the gateway of the same name in its namespace.
+func (r *MCPGatewayReconciler) gatewayForEndpointSlice(_ context.Context, obj client.Object) []reconcile.Request {
+	name := obj.GetLabels()[discoveryv1.LabelServiceName]
+	if name == "" {
+		return nil
+	}
+	return []reconcile.Request{{NamespacedName: types.NamespacedName{Namespace: obj.GetNamespace(), Name: name}}}
 }
 
 // gatewayTokenReviewName names the ClusterRole and binding that let one gateway check callers' tokens.
