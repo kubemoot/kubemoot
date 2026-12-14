@@ -25,16 +25,23 @@ import java.util.concurrent.ConcurrentHashMap;
 public class TokenReviewVerifier implements WorkloadVerifier {
 
     private static final String USER_PREFIX = "system:serviceaccount:";
-    private static final int MAX_ENTRIES = 4096;
+    private static final int DEFAULT_MAX_ENTRIES = 4096;
 
     private final TokenReviewer reviewer;
     private final String audience;
     private final ObjectMapper mapper;
     private final Clock clock;
     private final Duration ceiling;
+    private final int maxEntries;
     private final Map<String, Entry> verified = new ConcurrentHashMap<>();
 
     public TokenReviewVerifier(TokenReviewer reviewer, String audience, ObjectMapper mapper, Clock clock, Duration ceiling) {
+        this(reviewer, audience, mapper, clock, ceiling, DEFAULT_MAX_ENTRIES);
+    }
+
+    TokenReviewVerifier(TokenReviewer reviewer, String audience, ObjectMapper mapper, Clock clock, Duration ceiling,
+                        int maxEntries) {
+        this.maxEntries = maxEntries;
         this.reviewer = reviewer;
         this.audience = audience;
         this.mapper = mapper;
@@ -94,13 +101,19 @@ public class TokenReviewVerifier implements WorkloadVerifier {
         if (!until.isAfter(now)) {
             return;
         }
-        if (verified.size() >= MAX_ENTRIES) {
-            verified.values().removeIf(entry -> !now.isBefore(entry.until()));
-            if (verified.size() >= MAX_ENTRIES) {
-                verified.clear();
-            }
+        if (verified.size() >= maxEntries) {
+            makeRoom(now);
         }
         verified.put(key, new Entry(identity, until));
+    }
+
+    /** Drops the entries that expired, then, if the cache is still full, the one that expires first; never the whole cache. */
+    private void makeRoom(Instant now) {
+        verified.values().removeIf(entry -> !now.isBefore(entry.until()));
+        while (verified.size() >= maxEntries) {
+            verified.entrySet().stream().min(java.util.Comparator.comparing(e -> e.getValue().until()))
+                .ifPresentOrElse(oldest -> verified.remove(oldest.getKey()), verified::clear);
+        }
     }
 
     /** The {@code exp} claim of a token the API server has already accepted, or null when it has none. */

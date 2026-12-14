@@ -1,5 +1,6 @@
 package kubemoot.ai.mcpgateway.service;
 
+import kubemoot.ai.mcpgateway.authz.TestAuthorizers;
 import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
@@ -105,7 +106,7 @@ class CallerCredentialRequiredTest {
         broker = broker();
         properties.getCredentialBroker().setUrl(base(broker));
         manager = new McpClientManager(properties, WebClient.builder(), mapper);
-        controller = new ToolController(manager, null);
+        controller = new ToolController(manager, null, TestAuthorizers.anyCaller());
         rootLevel = root.getLevel();
         root.setLevel(Level.TRACE);
         logs.start();

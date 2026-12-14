@@ -1,5 +1,6 @@
 package kubemoot.ai.mcpgateway.service;
 
+import kubemoot.ai.mcpgateway.authz.TestAuthorizers;
 import kubemoot.ai.mcpgateway.model.McpMessage;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -20,7 +21,7 @@ import static org.mockito.Mockito.when;
 class ToolRouterMetaTest {
 
     private final McpClientManager manager = mock(McpClientManager.class);
-    private final ToolRouter router = new ToolRouter(manager, null);
+    private final ToolRouter router = new ToolRouter(manager, null, TestAuthorizers.anyCaller());
 
     private McpMessage forwardedFor(Object meta) {
         when(manager.resolveTool(null, "t")).thenReturn(ToolResolution.found("s1", "t", "s1"));
@@ -29,7 +30,7 @@ class ToolRouterMetaTest {
         params.put("name", "t");
         params.put("arguments", Map.of());
         params.put("_meta", meta);
-        router.handleRequest(McpMessage.request(1, "tools/call", params)).block();
+        router.handleRequest(McpMessage.request(1, "tools/call", params), TestAuthorizers.BEARER).block();
         var captor = ArgumentCaptor.forClass(McpMessage.class);
         verify(manager).forwardRequest(eq("s1"), captor.capture(), any());
         return captor.getValue();

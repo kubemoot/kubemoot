@@ -164,4 +164,33 @@ class TokenReviewVerifierTest {
         }
         assertEquals(0, wrong.get());
     }
+
+    @Test
+    void aFullCacheDropsTheExpiredThenTheOldestAndKeepsTheRest() throws Exception {
+        TokenReviewVerifier verifier = new TokenReviewVerifier(answering(accepted(USER)), AUDIENCE, mapper, clock,
+            Duration.ofSeconds(600), 3);
+        String first = jwt(T0.plusSeconds(100));
+        String second = jwt(T0.plusSeconds(200));
+        String third = jwt(T0.plusSeconds(300));
+        verifier.verify(first);
+        verifier.verify(second);
+        verifier.verify(third);
+        assertEquals(3, verifier.cached());
+
+        verifier.verify(jwt(T0.plusSeconds(400)));
+        assertEquals(3, verifier.cached(), "one entry made room, the cache was not cleared");
+        int before = reviews.get();
+        verifier.verify(second);
+        verifier.verify(third);
+        assertEquals(before, reviews.get(), "the later-expiring entries are still remembered");
+        verifier.verify(first);
+        assertEquals(before + 1, reviews.get(), "the one that expires first was the one dropped");
+
+        now = T0.plusSeconds(250);
+        verifier.verify(jwt(T0.plusSeconds(500)));
+        assertEquals(3, verifier.cached(), "the expired entry made the room, so the two live ones stayed");
+        int reviewed = reviews.get();
+        verifier.verify(third);
+        assertEquals(reviewed, reviews.get());
+    }
 }

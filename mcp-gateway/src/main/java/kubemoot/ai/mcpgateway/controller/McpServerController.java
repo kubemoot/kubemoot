@@ -70,11 +70,12 @@ public class McpServerController {
     @PostMapping(value = "/messages", consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
     public Mono<McpMessage> handleMessage(
             @RequestParam(value = "sessionId", required = false) String sessionId,
-            @RequestBody McpMessage request) {
+            @RequestBody McpMessage request,
+            @RequestHeader(value = "Authorization", required = false) String authorization) {
 
         log.debug("Received MCP message: method={}, id={}", request.method(), request.id());
 
-        return toolRouter.handleRequest(request)
+        return toolRouter.handleRequest(request, authorization)
             .doOnNext(response -> {
                 // If there's an active SSE session, also send the response via SSE
                 if (sessionId != null && clientSinks.containsKey(sessionId)) {

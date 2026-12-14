@@ -7,7 +7,6 @@ import org.slf4j.LoggerFactory;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.http.ResponseEntity;
 import reactor.core.publisher.Mono;
-import reactor.core.scheduler.Schedulers;
 import kubemoot.ai.mcpgateway.authz.Caller;
 import kubemoot.ai.mcpgateway.authz.Refusal;
 import kubemoot.ai.mcpgateway.authz.ToolCallAuthorizer;
@@ -48,19 +47,21 @@ public class ToolController {
         this.authorizer = authorizer;
     }
 
+
     /**
-     * A controller with no authorizer: {@link #callToolAuthorized} refuses every call, and
-     * {@link #callTool} (the routing alone, which the HTTP route never reaches without the
-     * authorization) is what a test of routing exercises.
+     * The tools the caller may call, from all connected MCP servers. The caller is identified from
+     * its ServiceAccount token, and a listing reveals only what its crew's policy would let it call.
      */
-    public ToolController(McpClientManager clientManager, MetaToolsService metaToolsService) {
-        this(clientManager, metaToolsService, null);
+    @GetMapping
+    public Mono<ResponseEntity<Object>> listToolsAuthorized(
+            @RequestHeader(value = "Authorization", required = false) String authorization) {
+        return listed(authorization, () -> Mono.just(listTools()));
     }
 
     /**
-     * List all available tools from all connected MCP servers.
+     * Lists the tools of every connected server, whoever asks: the routing alone, which the HTTP
+     * route reaches only through {@link #listToolsAuthorized}.
      */
-    @GetMapping
     public ToolListResponse listTools() {
         List<ToolInfo> tools = new ArrayList<>(clientManager.getAllTools());
 
@@ -81,7 +82,14 @@ public class ToolController {
      * A body without both ids is refused: the shared list is {@code GET /tools}, not a fallback here.
      */
     @PostMapping("/for-caller")
-    public Mono<ToolListResponse> listToolsForCaller(@RequestBody Map<String, Object> body) {
+    public Mono<ResponseEntity<Object>> listToolsForCallerAuthorized(
+            @RequestBody Map<String, Object> body,
+            @RequestHeader(value = "Authorization", required = false) String authorization) {
+        return listed(authorization, () -> listToolsForCaller(body));
+    }
+
+    /** The person's tool list, whoever asks: the routing alone, which the HTTP route reaches only through the authorized method. */
+    public Mono<ToolListResponse> listToolsForCaller(Map<String, Object> body) {
         CallerIdentity who = CallerIdentity.from(body);
         if (who == null) {
             return Mono.error(new org.springframework.web.server.ResponseStatusException(
@@ -107,8 +115,7 @@ public class ToolController {
         if (authorizer == null) {
             return Mono.just(refused(new Refusal(503, "refused: this gateway has no call authorizer")));
         }
-        return Mono.fromCallable(() -> authorizer.identify(authorization))
-            .subscribeOn(Schedulers.boundedElastic())
+        return authorizer.identifyAsync(authorization)
             .flatMap(caller -> authorizeAndCall(caller, toolName, request))
             .onErrorResume(Refusal.class, refusal -> {
                 log.warn("Tool call refused ({}): {}", refusal.status(), refusal.getMessage());
@@ -129,6 +136,31 @@ public class ToolController {
             }
         }
         return callTool(toolName, request).map(ResponseEntity::ok);
+    }
+
+    /** Identifies the caller, lists, and keeps only the tools the caller may call (and the meta-tools). */
+    private Mono<ResponseEntity<Object>> listed(String authorization, java.util.function.Supplier<Mono<ToolListResponse>> list) {
+        if (authorizer == null) {
+            return Mono.just(refusedList(new Refusal(503, "refused: this gateway has no call authorizer")));
+        }
+        return authorizer.identifyAsync(authorization)
+            .flatMap(caller -> list.get().map(all -> {
+                List<ToolInfo> tools = authorizer.visible(caller, all.tools(), metaToolNames());
+                return ResponseEntity.ok((Object) new ToolListResponse(tools.size(), tools));
+            }))
+            .onErrorResume(Refusal.class, refusal -> {
+                log.warn("Tool list refused ({}): {}", refusal.status(), refusal.getMessage());
+                return Mono.just(refusedList(refusal));
+            });
+    }
+
+    private java.util.Set<String> metaToolNames() {
+        return metaToolsService == null ? java.util.Set.of()
+            : metaToolsService.getMetaTools().stream().map(ToolInfo::name).collect(java.util.stream.Collectors.toSet());
+    }
+
+    private static ResponseEntity<Object> refusedList(Refusal refusal) {
+        return ResponseEntity.status(refusal.status()).body(new ToolCallResponse(true, refusal.getMessage()));
     }
 
     private static ResponseEntity<ToolCallResponse> refused(Refusal refusal) {

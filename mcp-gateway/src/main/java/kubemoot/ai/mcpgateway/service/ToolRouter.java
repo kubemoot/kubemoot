@@ -5,6 +5,9 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import reactor.core.publisher.Mono;
+import kubemoot.ai.mcpgateway.authz.Caller;
+import kubemoot.ai.mcpgateway.authz.Refusal;
+import kubemoot.ai.mcpgateway.authz.ToolCallAuthorizer;
 import kubemoot.ai.mcpgateway.model.CallerIdentity;
 import kubemoot.ai.mcpgateway.model.McpMessage;
 import kubemoot.ai.mcpgateway.model.ToolInfo;
@@ -24,17 +27,30 @@ public class ToolRouter {
     private static final String FIELD_ARGUMENTS = "arguments";
     private static final String FIELD_META = "_meta";
 
+    /** The JSON-RPC error codes of a refused call: the HTTP status of the refusal, as the MCP endpoint cannot carry it. */
+    static final int ERROR_UNAUTHENTICATED = -32001;
+    static final int ERROR_FORBIDDEN = -32003;
+    static final int ERROR_UNAVAILABLE = -32002;
+
     private final McpClientManager clientManager;
     private final MetaToolsService metaToolsService;
+    private final ToolCallAuthorizer authorizer;
 
     public ToolRouter(
             McpClientManager clientManager,
-            @Autowired(required = false) MetaToolsService metaToolsService) {
+            @Autowired(required = false) MetaToolsService metaToolsService,
+            ToolCallAuthorizer authorizer) {
         this.clientManager = clientManager;
         this.metaToolsService = metaToolsService;
+        this.authorizer = authorizer;
     }
 
-    public Mono<McpMessage> handleRequest(McpMessage request) {
+    /**
+     * Routes one MCP request. A tool call and a tool listing need the caller's ServiceAccount token
+     * (the {@code Authorization} header of the message); the authorizer is the one {@code POST
+     * /tools/{tool}/call} uses, so the two routes cannot differ.
+     */
+    public Mono<McpMessage> handleRequest(McpMessage request, String authorization) {
         String method = request.method();
 
         if (method == null) {
@@ -44,14 +60,37 @@ public class ToolRouter {
         return switch (method) {
             case "initialize" -> handleInitialize(request);
             case "initialized" -> handleInitialized(request);
-            case "tools/list" -> handleToolsList(request);
-            case "tools/call" -> handleToolsCall(request);
+            case "tools/list" -> authorized(request, authorization, this::handleToolsList);
+            case "tools/call" -> authorized(request, authorization, this::handleToolsCall);
             case "resources/list" -> handleResourcesList(request);
             case "resources/read" -> handleResourcesRead(request);
             case "prompts/list" -> handlePromptsList(request);
             case "prompts/get" -> handlePromptsGet(request);
             default -> Mono.just(McpMessage.error(request.id(), -32601, "Method not found: " + method));
         };
+    }
+
+    /** Identifies the caller, then runs the handler; a refusal is a JSON-RPC error that says why. */
+    private Mono<McpMessage> authorized(McpMessage request, String authorization,
+                                        java.util.function.BiFunction<McpMessage, Caller, Mono<McpMessage>> handler) {
+        if (authorizer == null) {
+            return Mono.just(refused(request, new Refusal(503, "refused: this gateway has no call authorizer")));
+        }
+        return authorizer.identifyAsync(authorization)
+            .flatMap(caller -> handler.apply(request, caller))
+            .onErrorResume(Refusal.class, refusal -> {
+                log.warn("MCP {} refused ({}): {}", request.method(), refusal.status(), refusal.getMessage());
+                return Mono.just(refused(request, refusal));
+            });
+    }
+
+    private static McpMessage refused(McpMessage request, Refusal refusal) {
+        int code = switch (refusal.status()) {
+            case 401 -> ERROR_UNAUTHENTICATED;
+            case 403 -> ERROR_FORBIDDEN;
+            default -> ERROR_UNAVAILABLE;
+        };
+        return McpMessage.error(request.id(), code, refusal.getMessage());
     }
 
     private Mono<McpMessage> handleInitialize(McpMessage request) {
@@ -78,8 +117,9 @@ public class ToolRouter {
         return Mono.just(McpMessage.response(request.id(), Map.of()));
     }
 
-    private Mono<McpMessage> handleToolsList(McpMessage request) {
-        List<ToolInfo> tools = new ArrayList<>(ToolNames.exposed(clientManager.getAllTools()));
+    private Mono<McpMessage> handleToolsList(McpMessage request, Caller caller) {
+        List<ToolInfo> offered = authorizer.visible(caller, clientManager.getAllTools(), java.util.Set.of());
+        List<ToolInfo> tools = new ArrayList<>(ToolNames.exposed(offered));
 
         // Add meta-tools if enabled
         if (metaToolsService != null) {
@@ -98,7 +138,7 @@ public class ToolRouter {
     }
 
     @SuppressWarnings("unchecked")
-    private Mono<McpMessage> handleToolsCall(McpMessage request) {
+    private Mono<McpMessage> handleToolsCall(McpMessage request, Caller caller) {
         Map<String, Object> params = request.params();
         if (params == null || !params.containsKey(FIELD_NAME)) {
             return Mono.just(McpMessage.error(request.id(), -32602, "Invalid params: missing tool name"));
@@ -125,6 +165,11 @@ public class ToolRouter {
         ToolResolution resolution = resolve(toolName);
         if (!resolution.isFound()) {
             return Mono.just(McpMessage.error(request.id(), -32602, resolution.failure()));
+        }
+        try {
+            authorizer.authorize(caller, resolution.offeredBy().get(0), resolution.toolName(), arguments.keySet());
+        } catch (Refusal refusal) {
+            return Mono.error(refusal);
         }
 
         // Forward to the one server the tool came from, under the name that server knows it by

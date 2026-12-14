@@ -1,5 +1,6 @@
 package kubemoot.ai.mcpgateway.service;
 
+import kubemoot.ai.mcpgateway.authz.TestAuthorizers;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpExchange;
@@ -52,8 +53,8 @@ class ToolScopingTest {
     @BeforeEach
     void start() throws IOException {
         manager = new McpClientManager(properties, WebClient.builder(), mapper);
-        controller = new ToolController(manager, null);
-        router = new ToolRouter(manager, null);
+        controller = new ToolController(manager, null, TestAuthorizers.anyCaller());
+        router = new ToolRouter(manager, null, TestAuthorizers.anyCaller());
         shared = new Backend(SHARED, List.of(SEARCH, "shared_only"));
         person = new Backend(PERSON, List.of(SEARCH, "person_only"));
         manager.registerServer(SHARED, shared.url(), "http");
@@ -113,7 +114,7 @@ class ToolScopingTest {
     @Test
     void theMcpEndpointPrefixesOnlyTheNamesTwoServersShare() {
         @SuppressWarnings("unchecked")
-        var result = (Map<String, Object>) router.handleRequest(McpMessage.request(1, "tools/list", Map.of()))
+        var result = (Map<String, Object>) router.handleRequest(McpMessage.request(1, "tools/list", Map.of()), TestAuthorizers.BEARER)
             .block(WAIT).result();
         @SuppressWarnings("unchecked")
         var names = ((List<Map<String, Object>>) result.get("tools")).stream().map(t -> (String) t.get("name")).toList();
@@ -126,7 +127,7 @@ class ToolScopingTest {
     @Test
     void thePrefixIsRemovedBeforeTheCallReachesTheServer() {
         var reply = router.handleRequest(McpMessage.request(2, "tools/call",
-            Map.of("name", PERSON + "__" + SEARCH, "arguments", Map.of()))).block(WAIT);
+            Map.of("name", PERSON + "__" + SEARCH, "arguments", Map.of())), TestAuthorizers.BEARER).block(WAIT);
 
         assertEquals(null, reply.error());
         assertEquals(List.of(SEARCH), person.called, "the server was called by its own tool name");
@@ -136,7 +137,7 @@ class ToolScopingTest {
     @Test
     void theMcpEndpointRefusesABareNameTwoServersOffer() {
         var reply = router.handleRequest(McpMessage.request(3, "tools/call",
-            Map.of("name", SEARCH, "arguments", Map.of()))).block(WAIT);
+            Map.of("name", SEARCH, "arguments", Map.of())), TestAuthorizers.BEARER).block(WAIT);
 
         assertEquals(-32602, reply.error().code());
         assertTrue(shared.called.isEmpty() && person.called.isEmpty());

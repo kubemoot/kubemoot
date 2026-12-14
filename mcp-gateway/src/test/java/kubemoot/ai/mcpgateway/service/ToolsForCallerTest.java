@@ -1,5 +1,6 @@
 package kubemoot.ai.mcpgateway.service;
 
+import kubemoot.ai.mcpgateway.authz.TestAuthorizers;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpExchange;
@@ -75,7 +76,7 @@ class ToolsForCallerTest {
         broker = broker();
         properties.getCredentialBroker().setUrl("http://127.0.0.1:" + broker.getAddress().getPort());
         manager = new McpClientManager(properties, WebClient.builder(), mapper);
-        controller = new ToolController(manager, null);
+        controller = new ToolController(manager, null, TestAuthorizers.anyCaller());
         leaseStatus.put("conv-alice", 200);
         leaseToken.put("conv-alice", "ALICE-TOKEN");
         leaseStatus.put("conv-bob", 200);

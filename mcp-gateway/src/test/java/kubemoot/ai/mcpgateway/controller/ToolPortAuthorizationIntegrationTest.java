@@ -24,8 +24,12 @@ class ToolPortAuthorizationIntegrationTest {
     private int toolPort;
 
     private HttpResponse<String> post(String path, String authorization) throws Exception {
+        return post(path, authorization, BODY);
+    }
+
+    private HttpResponse<String> post(String path, String authorization, String body) throws Exception {
         HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + toolPort + path))
-            .header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofString(BODY));
+            .header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofString(body));
         if (authorization != null) {
             builder.header("Authorization", authorization);
         }
@@ -53,5 +57,16 @@ class ToolPortAuthorizationIntegrationTest {
         HttpRequest put = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + toolPort + "/admin/callers"))
             .header("Content-Type", "application/json").PUT(HttpRequest.BodyPublishers.ofString("{\"callers\":[]}")).build();
         assertEquals(404, HttpClient.newHttpClient().send(put, HttpResponse.BodyHandlers.discarding()).statusCode());
+    }
+
+    @Test
+    void theMcpEndpointAndTheListingsRefuseACallerWithNoToken() throws Exception {
+        var mcp = post("/mcp/messages", null, "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"search\"}}");
+        assertEquals(200, mcp.statusCode());
+        assertTrue(mcp.body().contains("-32001") && mcp.body().contains("refused: "), mcp.body());
+
+        HttpRequest get = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + toolPort + "/tools")).GET().build();
+        assertEquals(401, HttpClient.newHttpClient().send(get, HttpResponse.BodyHandlers.discarding()).statusCode());
+        assertEquals(401, post("/tools/for-caller", null, "{\"conversationId\":\"c\",\"principalId\":\"p\"}").statusCode());
     }
 }

@@ -20,6 +20,7 @@ import static org.mockito.Mockito.when;
 class McpServerControllerTest {
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
+    private static final String AUTH = "Bearer t";
 
     private final ToolRouter router = mock(ToolRouter.class);
     private final McpServerController controller = new McpServerController(router, MAPPER);
@@ -41,12 +42,12 @@ class McpServerControllerTest {
     void aReplyIsAlsoSentOnTheOpenSession() throws Exception {
         McpMessage request = McpMessage.request(1, "tools/list", Map.of());
         McpMessage reply = McpMessage.response(1, Map.of("tools", java.util.List.of()));
-        when(router.handleRequest(request)).thenReturn(Mono.just(reply));
+        when(router.handleRequest(request, AUTH)).thenReturn(Mono.just(reply));
 
         var events = controller.connectSse().replay().autoConnect();
         String session = sessionIdIn(events.blockFirst());
 
-        assertEquals(reply, controller.handleMessage(session, request).block());
+        assertEquals(reply, controller.handleMessage(session, request, AUTH).block());
 
         var second = events.skip(1).blockFirst();
         assertEquals("message", second.event());
@@ -57,13 +58,13 @@ class McpServerControllerTest {
     void aReplyWithoutASessionOrForAnotherSessionIsReturnedAndNotStreamedToAnOpenOne() {
         McpMessage request = McpMessage.request(2, "initialize", Map.of());
         McpMessage reply = McpMessage.response(2, Map.of());
-        when(router.handleRequest(request)).thenReturn(Mono.just(reply));
+        when(router.handleRequest(request, AUTH)).thenReturn(Mono.just(reply));
 
         StepVerifier.create(controller.connectSse())
             .expectNextMatches(event -> "endpoint".equals(event.event()))
             .then(() -> {
-                assertEquals(reply, controller.handleMessage(null, request).block());
-                assertEquals(reply, controller.handleMessage("no-such-session", request).block());
+                assertEquals(reply, controller.handleMessage(null, request, AUTH).block());
+                assertEquals(reply, controller.handleMessage("no-such-session", request, AUTH).block());
             })
             .expectNoEvent(Duration.ofMillis(200))
             .thenCancel()

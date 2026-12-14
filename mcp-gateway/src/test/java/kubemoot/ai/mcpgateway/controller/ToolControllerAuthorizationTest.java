@@ -9,6 +9,7 @@ import kubemoot.ai.mcpgateway.authz.WorkloadVerifier;
 import kubemoot.ai.mcpgateway.controller.ToolController.ToolCallRequest;
 import kubemoot.ai.mcpgateway.controller.ToolController.ToolCallResponse;
 import kubemoot.ai.mcpgateway.model.McpMessage;
+import kubemoot.ai.mcpgateway.model.ToolInfo;
 import kubemoot.ai.mcpgateway.service.McpClientManager;
 import kubemoot.ai.mcpgateway.service.MetaToolsService;
 import kubemoot.ai.mcpgateway.service.ToolResolution;
@@ -105,7 +106,7 @@ class ToolControllerAuthorizationTest {
 
     @Test
     void aControllerBuiltWithoutAnAuthorizerRefusesEveryCall() {
-        controller = new ToolController(manager, meta);
+        controller = new ToolController(manager, meta, null);
         assertRefused(call(SEARCH, CREW_AUTH), 503, "no call authorizer");
     }
 
@@ -139,5 +140,52 @@ class ToolControllerAuthorizationTest {
         assertEquals(403, call("read", CREW_AUTH).getStatusCode().value());
         registry.replace(new ObjectMapper().readTree(REGISTRY.replace("[\"search\"]", "[\"search\",\"read\"]")));
         assertEquals(200, call("read", CREW_AUTH).getStatusCode().value());
+    }
+
+    // ---- listings reveal only what the caller may call ----------------------------------------
+
+    private static ToolInfo tool(String name) {
+        return new ToolInfo(name, "d", Map.of(), "id", SERVER);
+    }
+
+    private static List<String> names(ResponseEntity<Object> reply) {
+        return ((ToolController.ToolListResponse) reply.getBody()).tools().stream().map(ToolInfo::name).toList();
+    }
+
+    @Test
+    void theSharedListHoldsOnlyTheToolsTheCallerMayCall() {
+        when(manager.getAllTools()).thenReturn(List.of(tool(SEARCH), tool("delete")));
+        var reply = controller.listToolsAuthorized(CREW_AUTH).block(WAIT);
+        assertEquals(200, reply.getStatusCode().value());
+        assertEquals(List.of(SEARCH), names(reply));
+    }
+
+    @Test
+    void aPersonsListHoldsOnlyTheToolsTheCallerMayCall() {
+        when(manager.getToolsFor(any())).thenReturn(Mono.just(List.of(tool(SEARCH), tool("delete"))));
+        var reply = controller.listToolsForCallerAuthorized(Map.of("conversationId", "c", "principalId", "p"), CREW_AUTH).block(WAIT);
+        assertEquals(List.of(SEARCH), names(reply));
+    }
+
+    @Test
+    void aListingWithNoTokenAnUnknownAccountOrNoRegistryIsRefused() throws Exception {
+        for (String listing : List.of("shared", "person")) {
+            assertEquals(401, listing(listing, null).getStatusCode().value(), listing);
+            assertEquals(401, listing(listing, "Bearer an-api-server-token").getStatusCode().value(), listing);
+        }
+        registry.replace(new ObjectMapper().readTree("{\"callers\":[]}"));
+        assertEquals(403, listing("shared", CREW_AUTH).getStatusCode().value());
+        controller = new ToolController(manager, meta, new ToolCallAuthorizer(token -> {
+            throw new AssertionError("nothing is checked without a registry");
+        }, new CallerRegistry(), new ToolListPolicy()));
+        assertEquals(503, listing("person", CREW_AUTH).getStatusCode().value());
+        verify(manager, never()).getAllTools();
+    }
+
+    private ResponseEntity<Object> listing(String which, String authorization) {
+        return ("shared".equals(which)
+            ? controller.listToolsAuthorized(authorization)
+            : controller.listToolsForCallerAuthorized(Map.of("conversationId", "c", "principalId", "p"), authorization))
+            .block(WAIT);
     }
 }

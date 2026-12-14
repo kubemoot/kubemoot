@@ -1,5 +1,10 @@
 package kubemoot.ai.mcpgateway.authz;
 
+import kubemoot.ai.mcpgateway.model.ToolInfo;
+import reactor.core.publisher.Mono;
+import reactor.core.scheduler.Schedulers;
+
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 
@@ -45,6 +50,26 @@ public class ToolCallAuthorizer {
         Optional<Caller> caller = registry.lookup(who.namespace(), who.serviceAccount());
         return caller.orElseThrow(() -> new Refusal(403, "refused: ServiceAccount " + who.namespace() + "/"
                 + who.serviceAccount() + " is not an agent of a crew this gateway serves"));
+    }
+
+    /** {@link #identify} off the request thread, because a token review is a blocking call. */
+    public Mono<Caller> identifyAsync(String authorization) {
+        return Mono.fromCallable(() -> identify(authorization)).subscribeOn(Schedulers.boundedElastic());
+    }
+
+    /**
+     * The tools of {@code tools} the caller may call: a listing reveals only what the policy would
+     * allow, judged without arguments (a listing has none). The meta-tool names in {@code keep} stay.
+     */
+    public List<ToolInfo> visible(Caller caller, List<ToolInfo> tools, Set<String> keep) {
+        return tools.stream()
+                .filter(tool -> keep.contains(tool.name()) || offers(caller, tool.serverName(), tool.name()))
+                .toList();
+    }
+
+    /** Whether the policy lets the caller call this tool of this server. */
+    public boolean offers(Caller caller, String server, String tool) {
+        return policy.decide(new ToolCallPolicy.Request(caller, server, tool, Set.of())).allowed();
     }
 
     /**
