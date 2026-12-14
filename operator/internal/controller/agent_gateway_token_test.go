@@ -119,3 +119,16 @@ func TestWithAuthzOffAnAgentCallsTheGatewayAsToday(t *testing.T) {
 		t.Error("a token file is named with no tool authorization")
 	}
 }
+
+func TestTheContractNamesTheSameEndpointAsTheEnvironment(t *testing.T) {
+	for name, authz := range map[string]*ToolAuthz{
+		"on":  {Renderer: &stubRenderer{}, Issuer: authzIssuer},
+		"off": nil,
+	} {
+		r := tokenReconciler(t, authz, true)
+		want := agentGatewayEnvOf(t, authz)["KUBEMOOT_GATEWAY_ENDPOINT"]
+		if got := r.toolEndpoint("gw", authzNS, 8080); got != want {
+			t.Errorf("%s: contract endpoint %q, environment %q", name, got, want)
+		}
+	}
+}
