@@ -1,0 +1,20 @@
+package controller
+
+// SetupWithManager registers the reconciler.
+func (r *AgentReconciler) SetupWithManager(mgr ctrl.Manager) error {
+	r.Scheme = mgr.GetScheme()
+	return ctrl.NewControllerManagedBy(mgr).
+		For(&kubemootv1alpha1.Agent{}).
+		Owns(&appsv1.Deployment{}).
+		Watches(
+			&kubemootv1alpha1.Model{},
+			enqueueAgentsOnModelChange(mgr.GetClient()),
+			builder.WithPredicates(modelBindingChanged()),
+		).
+		Watches(
+			&kubemootv1alpha1.MCPGateway{},
+			enqueueNamespaceAgents[*kubemootv1alpha1.MCPGateway](mgr.GetClient(), "MCPGateway"),
+			builder.WithPredicates(gatewayWiringChanged()),
+		).
+		Complete(r)
+}
