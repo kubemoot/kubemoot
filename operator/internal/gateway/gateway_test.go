@@ -26,7 +26,8 @@ const (
 
 func valid() gateway.Input {
 	return gateway.Input{Name: "gw", Namespace: okName, Port: 8080, Issuer: okIssue,
-		Servers: []gateway.Server{{Name: "s", Host: "h", Port: 1}},
+		Backend: gateway.Backend{Host: "gw.crew-a.svc", Port: 8080, Transport: gateway.TransportSSE},
+		Servers: []gateway.Server{{Name: "s", Host: "h", Port: 1, Tools: []string{"t"}}},
 		Callers: []gateway.Caller{{Namespace: okName, ServiceAccount: "a",
 			Grants: []gateway.Grant{{Server: "s", Rules: []gateway.ToolRule{{Names: []string{"t"}}}}}}}}
 }
@@ -39,16 +40,19 @@ func TestValidateAcceptsAWellFormedInput(t *testing.T) {
 
 func TestValidateRefuses(t *testing.T) {
 	mutate := map[string]func(*gateway.Input){
-		"empty name":          func(in *gateway.Input) { in.Name = "" },
-		"upper case name":     func(in *gateway.Input) { in.Namespace = "Crew" },
-		"no issuer":           func(in *gateway.Input) { in.Issuer = "" },
-		"server without host": func(in *gateway.Input) { in.Servers[0].Host = "" },
-		"server bad name":     func(in *gateway.Input) { in.Servers[0].Name = "a b" },
-		"caller bad account":  func(in *gateway.Input) { in.Callers[0].ServiceAccount = "A" },
-		"unknown server":      func(in *gateway.Input) { in.Callers[0].Grants[0].Server = "zzz" },
-		"tool with a quote":   func(in *gateway.Input) { in.Callers[0].Grants[0].Rules[0].Names = []string{`"`} },
-		"tool with newline":   func(in *gateway.Input) { in.Callers[0].Grants[0].Rules[0].Names = []string{"a\nb"} },
-		"empty tool name":     func(in *gateway.Input) { in.Callers[0].Grants[0].Rules[0].Names = []string{""} },
+		"empty name":           func(in *gateway.Input) { in.Name = "" },
+		"upper case name":      func(in *gateway.Input) { in.Namespace = "Crew" },
+		"no issuer":            func(in *gateway.Input) { in.Issuer = "" },
+		"no backend host":      func(in *gateway.Input) { in.Backend.Host = "" },
+		"no backend port":      func(in *gateway.Input) { in.Backend.Port = 0 },
+		"meta-tool with space": func(in *gateway.Input) { in.MetaTools = []string{"a b"} },
+		"server without host":  func(in *gateway.Input) { in.Servers[0].Host = "" },
+		"server bad name":      func(in *gateway.Input) { in.Servers[0].Name = "a b" },
+		"caller bad account":   func(in *gateway.Input) { in.Callers[0].ServiceAccount = "A" },
+		"unknown server":       func(in *gateway.Input) { in.Callers[0].Grants[0].Server = "zzz" },
+		"tool with a quote":    func(in *gateway.Input) { in.Callers[0].Grants[0].Rules[0].Names = []string{`"`} },
+		"tool with newline":    func(in *gateway.Input) { in.Callers[0].Grants[0].Rules[0].Names = []string{"a\nb"} },
+		"empty tool name":      func(in *gateway.Input) { in.Callers[0].Grants[0].Rules[0].Names = []string{""} },
 	}
 	for name, fn := range mutate {
 		t.Run(name, func(t *testing.T) {

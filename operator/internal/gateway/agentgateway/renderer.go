@@ -9,15 +9,15 @@ You may obtain a copy of the License at
 */
 
 // Package agentgateway is the one place that names agentgateway's API group and kinds. It renders a
-// gateway.Input as a Gateway API Gateway and HTTPRoute, one AgentgatewayBackend per MCP server, one
-// AgentgatewayPolicy that checks the callers' ServiceAccount tokens, and one that allows each
-// caller only its tools, plus the small proxy that lets the gateway read the cluster's signing keys.
+// gateway.Input as a Gateway API Gateway and HTTPRoute, one AgentgatewayBackend (the Kubemoot
+// gateway, the one MCP server every call is routed to), one AgentgatewayPolicy that checks the
+// callers' ServiceAccount tokens and tells the backend who called, and one that allows each caller
+// only its tools, plus the small proxy that lets the gateway read the cluster's signing keys.
 // Everything is built as unstructured objects, so the operator takes no dependency on
 // agentgateway's Go module and a change of its API is a change to this package alone.
 package agentgateway
 
 import (
-	"cmp"
 	"fmt"
 	"slices"
 	"sort"
@@ -38,10 +38,10 @@ const (
 	Version = "v1alpha1"
 	// GatewayClassName is the class agentgateway's controller serves.
 	GatewayClassName = "agentgateway"
-	// mcpPath is where a server and the gateway serve streamable HTTP.
+	// mcpPath is where the proxy serves MCP and where the backend is reached unless it says otherwise.
 	mcpPath = "/mcp"
-	// RoutePrefix is the path prefix of a server on the gateway: /mcp/<server>.
-	RoutePrefix = mcpPath + "/"
+	// RoutePath is the path prefix the proxy routes to the backend.
+	RoutePath = mcpPath
 
 	// JWKSPort is the port the JWKS proxy serves on and JWKSPath the document the gateway reads.
 	JWKSPort = int32(8001)
@@ -71,6 +71,7 @@ const (
 	kindKey         = "kind"
 	specKey         = "spec"
 	nameKey         = "name"
+	valueKey        = "value"
 )
 
 // Config is what the renderer is given at start.
@@ -122,18 +123,15 @@ func (r *Renderer) Render(in gateway.Input) ([]gateway.Object, error) {
 	if r.cfg.JWKSProxyImage == "" {
 		return nil, fmt.Errorf("no JWKS proxy image is configured")
 	}
-	servers := slices.Clone(in.Servers)
-	slices.SortFunc(servers, func(a, b gateway.Server) int { return cmp.Compare(a.Name, b.Name) })
-	out := []gateway.Object{newGateway(in), newRoute(in, servers), newJWTPolicy(in), newProxyIngress(in)}
-	for i := range servers {
-		out = append(out, newBackend(in, servers[i]))
-		if servers[i].TLS {
-			out = append(out, newTLSPolicy(in, servers[i]))
-		}
-		out = append(out, newAuthzPolicy(in, servers[i]))
-	}
-	out = append(out, r.jwksObjects(in)...)
-	return out, nil
+	jwks := r.jwksObjects(in)
+	out := make([]gateway.Object, 0, 6+len(jwks))
+	out = append(out, newGateway(in), newRoute(in), newJWTPolicy(in), newProxyIngress(in), newBackend(in), newAuthzPolicy(in))
+	return append(out, jwks...), nil
+}
+
+// ProxySelector implements gateway.Renderer.
+func (*Renderer) ProxySelector(in gateway.Input) map[string]string {
+	return map[string]string{ProxyLabel: in.Name}
 }
 
 // bounded keeps a generated name a valid DNS label: past 63 characters it truncates and adds a hash.
@@ -204,65 +202,56 @@ func toAny(m map[string]string) map[string]any {
 	return out
 }
 
-func newRoute(in gateway.Input, servers []gateway.Server) gateway.Object {
-	rules := make([]any, 0, len(servers))
-	for _, s := range servers {
-		rules = append(rules, map[string]any{
-			"matches": []any{map[string]any{"path": map[string]any{"type": "PathPrefix", "value": RoutePrefix + s.Name}}},
-			"filters": []any{map[string]any{"type": "URLRewrite", "urlRewrite": map[string]any{
-				"path": map[string]any{"type": "ReplacePrefixMatch", "replacePrefixMatch": mcpPath}}}},
-			"backendRefs": []any{map[string]any{keyGroup: Group, kindKey: kindBackend, nameKey: backendName(in, s)}},
-		})
-	}
+func newRoute(in gateway.Input) gateway.Object {
 	return object(routeGVK, in.Namespace, GatewayName(in.Name), nil, map[string]any{
 		"parentRefs": []any{map[string]any{nameKey: GatewayName(in.Name)}},
-		"rules":      rules,
+		"rules": []any{map[string]any{
+			"matches":     []any{map[string]any{"path": map[string]any{"type": "PathPrefix", valueKey: RoutePath}}},
+			"backendRefs": []any{map[string]any{keyGroup: Group, kindKey: kindBackend, nameKey: backendName(in)}},
+		}},
 	})
 }
 
-func backendName(in gateway.Input, s gateway.Server) string { return bounded(in.Name + "-" + s.Name) }
+func backendName(in gateway.Input) string { return bounded(in.Name + "-mcp") }
 
-func newBackend(in gateway.Input, s gateway.Server) gateway.Object {
-	static := map[string]any{"host": s.Host, "port": int64(s.Port), keyProtocol: protocolOf(s), "path": pathOf(s)}
-	if s.TLS {
-		static["policies"] = map[string]any{"tls": map[string]any{}}
-	}
-	return object(backendGVK, in.Namespace, backendName(in, s), nil, map[string]any{
-		"mcp": map[string]any{"targets": []any{map[string]any{nameKey: s.Name, "static": static}}},
+// newBackend is the one MCP backend: the Kubemoot gateway, which combines the servers. It is
+// reached over the transport the gateway serves, which is not the product's default.
+func newBackend(in gateway.Input) gateway.Object {
+	static := map[string]any{"host": in.Backend.Host, "port": int64(in.Backend.Port),
+		keyProtocol: protocolOf(in.Backend), "path": pathOf(in.Backend)}
+	return object(backendGVK, in.Namespace, backendName(in), nil, map[string]any{
+		"mcp": map[string]any{"targets": []any{map[string]any{nameKey: "mcp-gateway", "static": static}}},
 	})
 }
 
-func protocolOf(s gateway.Server) string {
-	if s.Transport == gateway.TransportSSE {
+func protocolOf(b gateway.Backend) string {
+	if b.Transport == gateway.TransportSSE {
 		return gateway.TransportSSE
 	}
 	return gateway.TransportStreamableHTTP
 }
 
-func pathOf(s gateway.Server) string {
-	if s.Path == "" {
+func pathOf(b gateway.Backend) string {
+	if b.Path == "" {
 		return mcpPath
 	}
-	return s.Path
+	return b.Path
 }
 
-func targetBackend(in gateway.Input, s gateway.Server) []any {
-	return []any{map[string]any{keyGroup: Group, kindKey: kindBackend, nameKey: backendName(in, s)}}
-}
-
-func newTLSPolicy(in gateway.Input, s gateway.Server) gateway.Object {
-	return object(policyGVK, in.Namespace, bounded(backendName(in, s)+"-tls"), nil, map[string]any{
-		keyTargetRefs: targetBackend(in, s),
-		"backend":     map[string]any{"tls": map[string]any{}},
-	})
+func targetBackend(in gateway.Input) []any {
+	return []any{map[string]any{keyGroup: Group, kindKey: kindBackend, nameKey: backendName(in)}}
 }
 
 // newJWTPolicy checks every call's token on the Gateway: Strict refuses a call with no token, a
-// token of another audience or issuer, a bad signature and an expired token.
+// token of another audience or issuer, a bad signature and an expired token. It then sets the
+// caller header from the verified subject, replacing what the client sent, so the backend learns
+// who is calling from the one party it trusts.
 func newJWTPolicy(in gateway.Input) gateway.Object {
 	return object(policyGVK, in.Namespace, bounded(in.Name+"-authn"), nil, map[string]any{
 		keyTargetRefs: []any{map[string]any{keyGroup: groupGatewayAPI, kindKey: "Gateway", nameKey: GatewayName(in.Name)}},
-		"traffic": map[string]any{"jwtAuthentication": map[string]any{
+		"traffic": map[string]any{"transformation": map[string]any{"request": map[string]any{
+			"set": []any{map[string]any{nameKey: gateway.CallerHeader, valueKey: "jwt.sub"}},
+		}}, "jwtAuthentication": map[string]any{
 			"mode": "Strict",
 			"providers": []any{map[string]any{
 				"issuer":    in.Issuer,
@@ -279,14 +268,14 @@ func newJWTPolicy(in gateway.Input) gateway.Object {
 // JWKSName is the name of the JWKS proxy's Deployment, Service and ServiceAccount.
 func JWKSName(gatewayName string) string { return bounded(gatewayName + "-jwks") }
 
-// newAuthzPolicy allows each caller its tools on one backend. A call outside the rules is refused
+// newAuthzPolicy allows each caller its tools on the backend. A call outside the rules is refused
 // and a tool listing shows only the tools the caller may call. A backend with no rule allows nothing.
-func newAuthzPolicy(in gateway.Input, s gateway.Server) gateway.Object {
-	return object(policyGVK, in.Namespace, bounded(backendName(in, s)+"-authz"), nil, map[string]any{
-		keyTargetRefs: targetBackend(in, s),
+func newAuthzPolicy(in gateway.Input) gateway.Object {
+	return object(policyGVK, in.Namespace, bounded(backendName(in)+"-authz"), nil, map[string]any{
+		keyTargetRefs: targetBackend(in),
 		"backend": map[string]any{"mcp": map[string]any{"authorization": map[string]any{
 			"action": "Allow",
-			"policy": map[string]any{"matchExpressions": toAnySlice(Expressions(in.Callers, s.Name))},
+			"policy": map[string]any{"matchExpressions": toAnySlice(Expressions(in))},
 		}}},
 	})
 }
@@ -299,54 +288,33 @@ func toAnySlice(in []string) []any {
 	return out
 }
 
-// Expressions are the CEL rules of one server, sorted so the same callers always give the same
-// text. No rule at all is the one rule that matches nothing.
-func Expressions(callers []gateway.Caller, server string) []string {
-	set := map[string]bool{}
-	for _, c := range callers {
-		for _, g := range c.Grants {
-			if g.Server != server {
-				continue
-			}
-			for _, r := range g.Rules {
-				if expr, ok := ruleExpression(c.Subject(), r); ok {
-					set[expr] = true
-				}
-			}
+// Expressions are the CEL rules of the backend, one for each caller that may use a tool, sorted so
+// the same input always gives the same text. The names are those the backend lists: a tool's own name,
+// or server__tool where two servers share it. No rule at all is the one rule that matches nothing.
+func Expressions(in gateway.Input) []string {
+	out := make([]string, 0, len(in.Callers))
+	for _, c := range in.Callers {
+		if expr, ok := callerExpression(c.Subject(), in.AllowedNames(c)); ok {
+			out = append(out, expr)
 		}
 	}
-	out := make([]string, 0, len(set))
-	for e := range set {
-		out = append(out, e)
-	}
 	sort.Strings(out)
+	out = slices.Compact(out)
 	if len(out) == 0 {
 		return []string{RuleDenyAll}
 	}
 	return out
 }
 
-func ruleExpression(subject string, r gateway.ToolRule) (string, bool) {
-	names := slices.Clone(r.Names)
-	slices.Sort(names)
-	names = slices.Compact(names)
+func callerExpression(subject string, names []string) (string, bool) {
 	who := "jwt.sub == " + quote(subject)
-	switch {
-	case r.All && len(names) == 0:
-		return who, true
-	case r.All:
-		return who + " && !(mcp.tool.name in [" + strings.Join(quoteAll(names), ", ") + "])", true
-	case len(names) == 0:
+	switch len(names) {
+	case 0:
 		return "", false
+	case 1:
+		return who + " && mcp.tool.name == " + quote(names[0]), true
 	}
-	terms := make([]string, len(names))
-	for i, n := range names {
-		terms[i] = "mcp.tool.name == " + quote(n)
-	}
-	if len(terms) == 1 {
-		return who + " && " + terms[0], true
-	}
-	return who + " && (" + strings.Join(terms, " || ") + ")", true
+	return who + " && mcp.tool.name in [" + strings.Join(quoteAll(names), ", ") + "]", true
 }
 
 // quote writes a CEL string literal. Subjects and tool names are validated to hold no character
