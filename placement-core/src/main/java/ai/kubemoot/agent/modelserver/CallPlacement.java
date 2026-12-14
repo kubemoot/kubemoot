@@ -73,6 +73,16 @@ public interface CallPlacement {
         recordOutcome(server, model, durationMs, ok);
     }
 
+    /**
+     * The usage of a call that skipped placement (the declared server, a static fallback or a pick made
+     * with no server state), reported afterwards so it still counts against the Moot's budget. Only the
+     * check before such a call is skipped, never the count after it. A placement that keeps no budget
+     * ignores it.
+     */
+    default void recordUnplacedUsage(long durationMs, boolean ok, CallUsage usage) {
+        // a placement with no budget keeps nothing to count
+    }
+
     /** The server failed the caller before a call could start (for example the model would not wake). */
     void recordFailure(String server);
 

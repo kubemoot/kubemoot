@@ -28,6 +28,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
@@ -40,7 +41,8 @@ import java.util.function.Supplier;
  *       with a refusal code: {@code kubemoot_no_fit} (busy, wait for a capacity change),
  *       {@code model-too-large}, {@code no-server-has-model}, {@code prompt-too-large} (no wait
  *       will place it).</li>
- *   <li>{@code POST /release}: gives a ticket back.</li>
+ *   <li>{@code POST /release}: gives a ticket back, with the call's token counts and duration, which count
+ *       against the budget of the namespace that claimed it.</li>
  *   <li>{@code POST /threads/{id}/plan}, {@code POST /threads/{id}/take}, {@code DELETE /threads/{id}}:
  *       the plan made when the coordinator selects an agent for a thread, handed to its first call, or
  *       released when the thread ends.</li>
@@ -69,6 +71,7 @@ public class PlacementResource {
     private final MootBudgetMeter budget;
     private final Map<String, Timer> timers = new ConcurrentHashMap<>();
     private final Map<String, Counter> counters = new ConcurrentHashMap<>();
+    private final TicketOwners owners = new TicketOwners();
 
     @Inject
     public PlacementResource(PlacementEngine engine, CapacityVersion capacity, TicketTable table,
@@ -85,14 +88,15 @@ public class PlacementResource {
     @Path("/place")
     public Response place(JsonNode body) {
         return timed("place", () -> {
-            var exhausted = budget.check(body.path(WireFields.NAMESPACE).asText(""));
-            if (exhausted.isPresent()) {
-                count("place", WireFields.BUDGET_EXHAUSTED);
-                return Response.status(Response.Status.CONFLICT).entity(budgetRefusal(exhausted.get())).build();
+            Optional<Response> refused = budgetRefusal("place", body.path(WireFields.NAMESPACE).asText(""));
+            if (refused.isPresent()) {
+                return refused.get();
             }
-            Result result = engine.place(parse(body));
+            PlaceRequest request = parse(body);
+            Result result = engine.place(request);
             count("place", result.reply() != null ? "placed" : result.refusal().code());
             if (result.reply() != null) {
+                owners.claimed(result.reply().ticket().ticketId(), request.identity().namespace());
                 return Response.ok(PlacementWire.replyJson(mapper, result.reply())).build();
             }
             return Response.status(Response.Status.CONFLICT)
@@ -104,8 +108,12 @@ public class PlacementResource {
     @Path("/release")
     public Response release(JsonNode body) {
         return timed("release", () -> {
-            boolean held = engine.release(body.path("ticket").asText(""));
+            String ticket = body.path("ticket").asText("");
+            // the release is the call's report: its usage counts against the namespace that claimed the ticket
+            String claimant = owners.released(ticket).orElse(body.path(WireFields.NAMESPACE).asText(""));
+            boolean held = engine.release(ticket);
             count("release", held ? "released" : "unknown");
+            recordUsage(claimant, body);
             return Response.noContent().build();
         });
     }
@@ -115,6 +123,11 @@ public class PlacementResource {
     public Response plan(@PathParam("threadId") String threadId, JsonNode body) {
         return timed("plan", () -> {
             PlaceRequest base = parse(body);
+            // a plan claims a ticket and can start a model load, so a Moot over budget plans nothing
+            Optional<Response> refused = budgetRefusal("plan", base.identity().namespace());
+            if (refused.isPresent()) {
+                return refused.get();
+            }
             PlaceRequest request = new PlaceRequest(base.identity(), threadId, base.phase(), base.policy(),
                     base.models(), base.promptTokens(), base.mayUnload());
             List<String> candidates = new ArrayList<>();
@@ -127,9 +140,19 @@ public class PlacementResource {
     @POST
     @Path("/threads/{threadId}/take")
     public Response take(@PathParam("threadId") String threadId, JsonNode body) {
-        return timed("take", () -> engine.take(PlacementWire.identityFrom(body), threadId)
-                .map(r -> Response.ok(PlacementWire.replyJson(mapper, r)).build())
-                .orElseGet(() -> Response.noContent().build()));
+        return timed("take", () -> {
+            AgentIdentity identity = PlacementWire.identityFrom(body);
+            Optional<Response> refused = budgetRefusal("take", identity.namespace());
+            if (refused.isPresent()) {
+                // the plan was made while the budget stood: its claim is given back, and the call is placed (and refused) afresh
+                engine.releaseThread(identity, threadId);
+                return refused.get();
+            }
+            return engine.take(identity, threadId).map(r -> {
+                owners.claimed(r.ticket().ticketId(), identity.namespace());
+                return Response.ok(PlacementWire.replyJson(mapper, r)).build();
+            }).orElseGet(() -> Response.noContent().build());
+        });
     }
 
     @DELETE
@@ -167,11 +190,12 @@ public class PlacementResource {
         return timed("outcomes", () -> {
             String model = body.hasNonNull(WireFields.MODEL) ? body.path(WireFields.MODEL).asText() : null;
             long durationMs = body.path("durationMs").asLong(0L);
-            engine.outcome(body.path(WireFields.SERVER).asText(""), model, durationMs, body.path("ok").asBoolean(true));
-            budget.record(body.path(WireFields.NAMESPACE).asText(""),
-                    Math.max(0L, body.path(WireFields.PROMPT_TOKENS).asLong(0L))
-                            + Math.max(0L, body.path(WireFields.COMPLETION_TOKENS).asLong(0L)),
-                    Math.max(0L, durationMs));
+            String server = body.path(WireFields.SERVER).asText("");
+            if (!server.isEmpty()) {
+                // a report from a call that skipped placement names no server: it only counts against the budget
+                engine.outcome(server, model, durationMs, body.path("ok").asBoolean(true));
+            }
+            recordUsage(body.path(WireFields.NAMESPACE).asText(""), body);
             return Response.noContent().build();
         });
     }
@@ -266,8 +290,24 @@ public class PlacementResource {
         }
     }
 
+    /** Adds the usage in a call report (the server's token counts and the call's duration) to the namespace's budget. */
+    private void recordUsage(String namespace, JsonNode report) {
+        budget.record(namespace,
+                Math.max(0L, report.path(WireFields.PROMPT_TOKENS).asLong(0L))
+                        + Math.max(0L, report.path(WireFields.COMPLETION_TOKENS).asLong(0L)),
+                Math.max(0L, report.path("durationMs").asLong(0L)));
+    }
+
+    /** The 409 that stops a call or a plan of a namespace whose budget has run out; empty when it may go on. */
+    private Optional<Response> budgetRefusal(String op, String namespace) {
+        return budget.check(namespace).map(e -> {
+            count(op, WireFields.BUDGET_EXHAUSTED);
+            return Response.status(Response.Status.CONFLICT).entity(budgetRefusalBody(e)).build();
+        });
+    }
+
     /** The refusal body of a call the Moot's budget stops: the dimension, the figures and when the window resets. */
-    private ObjectNode budgetRefusal(MootBudgetLedger.Exhausted e) {
+    private ObjectNode budgetRefusalBody(MootBudgetLedger.Exhausted e) {
         String resets = java.time.Instant.ofEpochMilli(e.resetsAtMs()).toString();
         ObjectNode n = mapper.createObjectNode();
         n.put("code", WireFields.BUDGET_EXHAUSTED);

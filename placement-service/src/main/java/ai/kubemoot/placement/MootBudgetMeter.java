@@ -2,6 +2,9 @@ package ai.kubemoot.placement;
 
 import ai.kubemoot.placement.MootBudgetLedger.Exhausted;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
 import org.slf4j.Logger;
@@ -24,22 +27,29 @@ public class MootBudgetMeter {
     private final Supplier<BudgetStore> store;
     private final ObjectMapper mapper;
     private final java.util.function.LongSupplier clock;
+    private final MeterRegistry registry;
 
     @Inject
-    public MootBudgetMeter(NatsConnection nats, ObjectMapper mapper) {
+    public MootBudgetMeter(NatsConnection nats, ObjectMapper mapper, MeterRegistry registry) {
         this(() -> {
             try {
                 return new NatsBudgetStore(nats.require());
             } catch (IOException e) {
                 throw new IllegalStateException(e.getMessage(), e);
             }
-        }, mapper, System::currentTimeMillis);
+        }, mapper, System::currentTimeMillis, registry);
     }
 
     MootBudgetMeter(Supplier<BudgetStore> store, ObjectMapper mapper, java.util.function.LongSupplier clock) {
+        this(store, mapper, clock, new SimpleMeterRegistry());
+    }
+
+    MootBudgetMeter(Supplier<BudgetStore> store, ObjectMapper mapper, java.util.function.LongSupplier clock,
+                    MeterRegistry registry) {
         this.store = store;
         this.mapper = mapper;
         this.clock = clock;
+        this.registry = registry;
     }
 
     /** The dimension of {@code namespace}'s budget that has run out now, or empty. */
@@ -63,6 +73,10 @@ public class MootBudgetMeter {
         try {
             new MootBudgetLedger(store.get(), mapper).record(namespace, tokens, acceleratorMs, clock.getAsLong());
         } catch (IOException | RuntimeException e) {
+            // the call's use is lost, and the count says so: a Moot can run past its limit by what was lost
+            Counter.builder("kubemoot_moot_budget_dropped_writes_total")
+                    .description("Finished calls whose use could not be added to a Moot's budget")
+                    .register(registry).increment();
             log.warn("The use of {} could not be added to its budget: {}", namespace, e.getMessage());
         }
     }

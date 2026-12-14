@@ -108,4 +108,32 @@ class MootBudgetMeterTest {
 
         assertEquals(200, f.resource.place(body("triager")).getStatus());
     }
+
+    @Test
+    void aWriteThatCannotLandIsCountedAsDropped_andNeverFailsTheCall() {
+        var registry = new io.micrometer.core.instrument.simple.SimpleMeterRegistry();
+        BudgetStore stuck = new BudgetStore() {
+            @Override
+            public java.util.Optional<Entry> get(String key) {
+                return key.endsWith(".limits") ? java.util.Optional.of(new Entry(
+                        "{\"windowMs\":3600000,\"tokens\":100}".getBytes(java.nio.charset.StandardCharsets.UTF_8), 1L))
+                        : java.util.Optional.empty();
+            }
+
+            @Override
+            public boolean create(String key, byte[] value) {
+                return false;
+            }
+
+            @Override
+            public boolean update(String key, byte[] value, long revision) {
+                return false;
+            }
+        };
+        var meter = new MootBudgetMeter(() -> stuck, M, () -> f.now[0], registry);
+
+        meter.record("crew-ns", 5, 5);
+
+        assertEquals(1.0, registry.get("kubemoot_moot_budget_dropped_writes_total").counter().count());
+    }
 }

@@ -4,9 +4,13 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.Optional;
+import java.util.concurrent.locks.ReentrantLock;
 
 /**
  * The meter of one Moot's budget. The operator writes {@code <namespace>.limits}; this class reads it and
@@ -17,6 +21,9 @@ import java.util.Optional;
  * {@code windowMs} later, a known time the refusal names. A call is refused once a dimension's use has
  * reached its limit; the call that crosses it was already placed, so use can pass the limit by what calls
  * in flight add (a soft limit). Tokens are only what the model server reported.
+ *
+ * <p>Callers in this process take a per-namespace lock before the compare-and-set loop, so they queue
+ * instead of colliding; the compare-and-set still guards against a second replica or a leader switch.</p>
  */
 final class MootBudgetLedger {
 
@@ -31,6 +38,10 @@ final class MootBudgetLedger {
     private static final String F_ACCELERATOR_MS = "acceleratorMs";
     private static final int MAX_ATTEMPTS = 64;
     private static final long BACKOFF_STEP_NANOS = 50_000L;
+    private static final int STRIPES = 64;
+    private static final Logger log = LoggerFactory.getLogger(MootBudgetLedger.class);
+    /** One lock per stripe of namespaces, shared by every ledger of this process. */
+    private static final ReentrantLock[] LOCKS = newLocks();
 
     /** A refused call: the dimension that ran out, what was used, the limit, and when the window resets. */
     record Exhausted(String dimension, long used, long limit, long resetsAtMs) {}
@@ -41,6 +52,18 @@ final class MootBudgetLedger {
 
     private final BudgetStore store;
     private final ObjectMapper mapper;
+
+    private static ReentrantLock[] newLocks() {
+        ReentrantLock[] locks = new ReentrantLock[STRIPES];
+        for (int i = 0; i < STRIPES; i++) {
+            locks[i] = new ReentrantLock();
+        }
+        return locks;
+    }
+
+    private static ReentrantLock lockFor(String namespace) {
+        return LOCKS[Math.floorMod(namespace.hashCode(), STRIPES)];
+    }
 
     MootBudgetLedger(BudgetStore store, ObjectMapper mapper) {
         this.store = store;
@@ -84,9 +107,20 @@ final class MootBudgetLedger {
         if (addTokens == 0 && addAcceleratorMs == 0) {
             return;
         }
+        ReentrantLock lock = lockFor(namespace);
+        lock.lock();
+        try {
+            addUnderLock(namespace, limits.get(), addTokens, addAcceleratorMs, nowMs);
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    private void addUnderLock(String namespace, Limits limits, long addTokens, long addAcceleratorMs, long nowMs)
+            throws IOException {
         for (int attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
             Optional<Entry> held = used(namespace);
-            Used current = held.map(Entry::used).filter(u -> live(u, limits.get(), nowMs))
+            Used current = held.map(Entry::used).filter(u -> live(u, limits, nowMs))
                     .orElse(new Used(nowMs, 0, 0));
             byte[] next = encode(new Used(current.windowStart(), current.tokens() + addTokens,
                     current.acceleratorMs() + addAcceleratorMs));
@@ -135,6 +169,7 @@ final class MootBudgetLedger {
         try {
             return mapper.readTree(value);
         } catch (IOException e) {
+            log.warn("A budget record could not be read and is treated as empty: {}", e.getMessage());
             return mapper.createObjectNode();
         }
     }
