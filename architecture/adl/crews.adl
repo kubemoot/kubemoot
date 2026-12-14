@@ -73,3 +73,21 @@ NEVER [uninstall-removes-objects-first/hook-resources-linger] the hook's Service
 NEVER [uninstall-removes-objects-first/runs-on-upgrade] the hook's Job, ServiceAccount, ClusterRole or binding is annotated with any phase besides pre-delete (an install or upgrade phase too), so the cleanup could run when the chart is installed or upgraded and delete every kubemoot.ai object
 NEVER [uninstall-removes-objects-first/pod-not-hardened] the hook's pod may run as root, has a writable root filesystem, keeps a capability or leaves out the RuntimeDefault seccomp profile
 NEVER [uninstall-removes-objects-first/crd-not-granted] a CRD the chart ships names a kubemoot.ai kind that the hook's ClusterRole does not list, so the hook cannot delete its objects and the uninstall waits on them
+
+DEFINE COMPONENT model-changes-reach-agents
+DESCRIPTION A change to a Model reaches every Agent bound to it, and a Model written without a tag is the model its server lists as latest
+# An agent's binding and candidate list are derived from the Models it can see. Without a watch that carries every kind of Model change to the agents, an edited Model, a pull that completes or a catalog change leaves each agent on its old binding until an unrelated change, and a Model written without a tag waits forever for a name its server never lists, so it shows as Pulling.
+# The cases read the source production-code of adl/sources.adl.
+DEFINE FILE agent controller AS operator/internal/controller/agent_controller.go
+DEFINE FILE model propagation AS operator/internal/controller/model_propagation.go
+DEFINE FILE model reconciler AS operator/internal/controller/model_controller.go
+DEFINE FILE model names AS operator/api/v1alpha1/modelserver_types.go
+ASSERT [model-changes-reach-agents] a Model that is edited, finishes a pull or changes in the catalog is carried to the Agents bound to it: the Agent controller watches Models and its handler enqueues the Agents of the Model's namespace, the predicate passes a change of the Model's spec, labels, readiness and deletion, and a Model written without a tag is the model its server lists as latest because every comparison of a model name goes through SameModel, which compares by NormalizeModelName
+NEVER [model-changes-reach-agents/no-model-watch] the function SetupWithManager of the agent controller has no Watches on the Model kind, so a changed Model reaches no Agent until an unrelated change or the resync
+NEVER [model-changes-reach-agents/wrong-handler] the handler of the Model watch is not enqueueNamespaceAgents, the handler that enqueues every Agent of the Model's namespace, so a Model event reaches only some of the Agents that can be bound to it or none
+NEVER [model-changes-reach-agents/wrong-predicate] the Model watch is given no predicate or one other than modelBindingChanged, so a pull completing or a changed label can be dropped before it reaches an Agent
+NEVER [model-changes-reach-agents/predicate-drops-change] the function modelBindingChanged of the model propagation file no longer compares one of the Model's spec, its labels, its status ready flag or its deletion timestamp, so that kind of change does not reach the Agents
+NEVER [model-changes-reach-agents/raw-name-compare] the function getOllamaModelInfo or isModelLoaded of the model reconciler compares the name a server lists with the Model's name without SameModel (an equals sign, a not equals sign or an equal-fold comparison), so a Model written without a tag never matches the latest model its server lists
+NEVER [model-changes-reach-agents/same-model-not-normalized] the function SameModel of the model names file compares its two names without passing both through NormalizeModelName
+NEVER [model-changes-reach-agents/untagged-not-latest] the function NormalizeModelName of the model names file does not give a name without a tag the tag latest
+ASSERT [model-changes-reach-agents/watch-anywhere] the Model watch may stand anywhere in SetupWithManager, and its handler and its predicate may be on the lines after the kind
