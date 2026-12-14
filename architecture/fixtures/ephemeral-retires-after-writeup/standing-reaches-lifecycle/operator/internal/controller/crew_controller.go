@@ -115,12 +115,9 @@ func (r *CrewReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.
 	if err := r.reconcileNamespaceLabel(ctx, crew); err != nil {
 		return ctrl.Result{}, err
 	}
-	// Every crew has a Moot: the namespace's, made here with secure defaults when it has none.
-	moot, err := ensureMoot(ctx, r.Client, crew.Namespace)
+	// Every crew has a Moot, which owns it.
+	moot, err := r.ensureOwningMoot(ctx, crew)
 	if err != nil {
-		return ctrl.Result{}, err
-	}
-	if err := r.reconcileOwners(ctx, crew, moot); err != nil {
 		return ctrl.Result{}, err
 	}
 	if err := r.ensureAgentServiceAccount(ctx, crew); err != nil {
@@ -164,6 +161,16 @@ func (r *CrewReconciler) withLifecycle(ctx context.Context, crew *kubemootv1alph
 		result.RequeueAfter = next.RequeueAfter
 	}
 	return result, nil
+}
+
+// ensureOwningMoot returns the namespace's Moot, made with secure defaults when it has none, and makes
+// it, and the parent crew of a sub-crew, the owners of the crew.
+func (r *CrewReconciler) ensureOwningMoot(ctx context.Context, crew *kubemootv1alpha1.Crew) (*kubemootv1alpha1.Moot, error) {
+	moot, err := ensureMoot(ctx, r.Client, crew.Namespace)
+	if err != nil {
+		return nil, err
+	}
+	return moot, r.reconcileOwners(ctx, crew, moot)
 }
 
 // ensureFinalizer adds the crew's finalizer when it is missing. It reports handled when it did or

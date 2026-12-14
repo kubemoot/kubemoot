@@ -335,11 +335,13 @@ func TestEndingARetirementThatWasNeverRequestedIsRefused(t *testing.T) {
 	}
 }
 
-func TestALedgerEntryIsIdsTheStoreAcceptsAndNeverTheFormerOrThePurposeInClear(t *testing.T) {
-	const principal = "alice@example.org"
-	e := ledgerEntry{Crew: lifecycleCrew, Purpose: lifecyclePurpose, FormedAt: lifecycleBase,
+func ledgerFixture(principal string) ledgerEntry {
+	return ledgerEntry{Crew: lifecycleCrew, Purpose: lifecyclePurpose, FormedAt: lifecycleBase,
 		RetiredAt: lifecycleBase.Add(time.Hour), FormerHash: kubemootv1alpha1.HashFormer(principal), Outcome: "writeup"}
-	objects := e.objects()
+}
+
+func TestALedgerEntryIsIdsTheStoreAccepts(t *testing.T) {
+	objects := ledgerFixture("alice@example.org").objects()
 	if len(objects) > 32 {
 		t.Fatalf("the store takes 32 objects, got %d", len(objects))
 	}
@@ -348,16 +350,24 @@ func TestALedgerEntryIsIdsTheStoreAcceptsAndNeverTheFormerOrThePurposeInClear(t 
 			t.Errorf("object %q is not an id the audit trail accepts", o)
 		}
 	}
-	joined := strings.Join(objects, " ")
-	if _, found := secretscreen.Find(joined); found {
-		t.Errorf("the store would refuse the entry as a credential: %s", joined)
+	if _, found := secretscreen.Find(strings.Join(objects, " ")); found {
+		t.Errorf("the store would refuse the entry as a credential: %v", objects)
 	}
+}
+
+func TestALedgerEntryKeepsNeitherTheFormerNorThePurposeInClear(t *testing.T) {
+	const principal = "alice@example.org"
+	joined := strings.Join(ledgerFixture(principal).objects(), " ")
 	if strings.Contains(joined, principal) || strings.Contains(joined, "quotes") {
 		t.Errorf("the principal and the purpose are digests, not text: %s", joined)
 	}
 	if !strings.Contains(joined, "former-sha256:"+kubemootv1alpha1.HashFormer(principal)) {
 		t.Errorf("the former's hash is kept: %s", joined)
 	}
+}
+
+func TestACrewFormedWithNoFormerHasNoFormerId(t *testing.T) {
+	e := ledgerFixture("x")
 	e.FormerHash = ""
 	for _, o := range e.objects() {
 		if strings.HasPrefix(o, ledgerKeyFormer) {
@@ -378,7 +388,8 @@ func (f *fakeBus) Publish(subject string, payload interface{}) error {
 	return nil
 }
 
-func TestTheRetireRequestIsAThreadStartOnTheCoordinatorsChannelWithTheCrewsPurpose(t *testing.T) {
+func requestOf(t *testing.T) recordedPublish {
+	t.Helper()
 	b := &fakeBus{}
 	req := busRetireRequester{publisherIn: func(ns string) busPublisher {
 		if ns != lifecycleNS {
@@ -389,19 +400,35 @@ func TestTheRetireRequestIsAThreadStartOnTheCoordinatorsChannelWithTheCrewsPurpo
 	if err := req.RequestWriteup(ephemeralCrewAt(lifecycleBase), "thread-1", lifecycleBase); err != nil {
 		t.Fatal(err)
 	}
-	if len(b.sent) != 1 || b.sent[0].subject != "kubemoot.discuss."+lifecycleNS+"."+lifecycleCrew+".broadcast.thread-1" {
+	if len(b.sent) != 1 {
 		t.Fatalf("sent %+v", b.sent)
 	}
-	m := b.sent[0].payload
+	return b.sent[0]
+}
+
+func TestTheRetireRequestIsAThreadStartOnTheCoordinatorsChannel(t *testing.T) {
+	sent := requestOf(t)
+	if sent.subject != "kubemoot.discuss."+lifecycleNS+"."+lifecycleCrew+".broadcast.thread-1" {
+		t.Fatalf("subject %s", sent.subject)
+	}
+	m := sent.payload
 	if m["messageType"] != "thread_start" || m["threadId"] != "thread-1" || m["agentName"] != retireSender {
 		t.Fatalf("message %v", m)
 	}
+}
+
+func TestTheRetireRequestIsADLWithThePurposeAndAddressedToTheCrew(t *testing.T) {
+	sent := requestOf(t)
+	m := sent.payload
 	if text, _ := m["content"].(string); !strings.Contains(text, lifecyclePurpose) || !strings.HasPrefix(text, "DEFINE COMPONENT") {
 		t.Fatalf("the request is ADL and carries the purpose: %v", m["content"])
 	}
 	if meta, _ := m["metadata"].(map[string]any); meta["crew"] != lifecycleCrew || meta["namespace"] != lifecycleNS {
 		t.Fatalf("the request is addressed to the crew: %v", m["metadata"])
 	}
+}
+
+func TestWithNoBusTheRetireRequestIsANoOp(t *testing.T) {
 	if err := (busRetireRequester{}).RequestWriteup(ephemeralCrewAt(lifecycleBase), "x", lifecycleBase); err != nil {
 		t.Fatalf("with no bus the request is a no-op: %v", err)
 	}

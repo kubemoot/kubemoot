@@ -51,6 +51,7 @@ import (
 	aiv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
 	"github.com/kubemoot/kubemoot/operator/internal/busacct"
 	"github.com/kubemoot/kubemoot/operator/internal/controller"
+	"github.com/kubemoot/kubemoot/operator/internal/crewactivity"
 	kubemootnats "github.com/kubemoot/kubemoot/operator/internal/nats"
 	"github.com/kubemoot/kubemoot/operator/internal/netpol"
 	"github.com/kubemoot/kubemoot/operator/internal/notifications"
@@ -60,7 +61,6 @@ import (
 	"github.com/kubemoot/kubemoot/operator/internal/vectorstore"
 	kubemootwebhook "github.com/kubemoot/kubemoot/operator/internal/webhook"
 	"github.com/kubemoot/kubemoot/operator/pkg/identity"
-	"github.com/kubemoot/kubemoot/operator/internal/crewactivity"
 	"github.com/kubemoot/kubemoot/operator/pkg/mootstore"
 	// +kubebuilder:scaffold:imports
 )
@@ -389,9 +389,11 @@ func parseFlags() managerFlags {
 	flag.BoolVar(&f.secureMetrics, "metrics-secure", true,
 		"If set, the metrics endpoint is served securely via HTTPS. Use --metrics-secure=false to use HTTP instead.")
 	flag.DurationVar(&f.idleWindow, "ephemeral-idle-window", controller.DefaultIdleWindow,
-		"How long an ephemeral crew with no idleWindow of its own is idle (no open thread, its last turn settled) before it retires.")
+		"How long an ephemeral crew with no idleWindow of its own is idle before it retires "+
+			"(no open thread, its last turn settled).")
 	flag.DurationVar(&f.writeupWindow, "ephemeral-writeup-safety-window", controller.DefaultWriteupSafetyWindow,
-		"The longest the operator waits for a retiring crew's write-up before it ends the retirement as no-writeup. A safety net.")
+		"The longest the operator waits for a retiring crew's write-up before it ends the retirement "+
+			"as no-writeup. A safety net.")
 	flag.StringVar(&f.sandboxReadRoles, "fitness-sandbox-read-roles", "view",
 		"Comma-separated ClusterRoles a CrewFitnessSuite may name in spec.sandboxReadRole. The chart renders it from "+
 			"the same value as the ClusterRole that lets the operator bind them.")
