@@ -263,10 +263,21 @@ func (r *CrewReconciler) retireMemoryUnlessMootEnds(ctx context.Context, crew *k
 	}
 	if why != "" {
 		logf.FromContext(ctx).Info("Skipping the promotion of the Crew's facts", "crew", crew.Name, "reason", why)
-		r.note(crew, "MemoryPromotionSkipped", "The crew's facts were not moved to the Moot's memory: "+why+".")
+		msg := "The crew's facts were not moved to the Moot's memory: " + why + "."
+		r.note(crew, "MemoryPromotionSkipped", msg)
+		r.recordSkippedPromotion(ctx, crew, msg)
 		return nil
 	}
 	return r.retireCrewMemory(ctx, crew)
+}
+
+// recordSkippedPromotion puts the skipped promotion on the Crew's status message. The crew is going, so a
+// failed write is only logged.
+func (r *CrewReconciler) recordSkippedPromotion(ctx context.Context, crew *kubemootv1alpha1.Crew, msg string) {
+	crew.Status.Message = msg
+	if err := r.Status().Update(ctx, crew); err != nil {
+		logf.FromContext(ctx).Info("Could not record the skipped promotion on the Crew status", "crew", crew.Name, "error", err.Error())
+	}
 }
 
 // bindsServiceAccount reports whether the binding names the service account.

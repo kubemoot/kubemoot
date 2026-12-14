@@ -20,6 +20,7 @@ import (
 	"context"
 	"fmt"
 
+	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/errors"
 	utilerrors "k8s.io/apimachinery/pkg/util/errors"
@@ -131,8 +132,8 @@ type CrewRetirement interface {
 }
 
 // mootEnding says why the Moot of the crew's namespace is going, or "" while it is live: it no longer
-// exists, it has a deletion timestamp, or its namespace is terminating or gone. Its store goes with
-// it, so a crew that retires then has nowhere to promote its facts, and waiting on the store would
+// exists, it has a deletion timestamp, its namespace is terminating or gone, or its store has no
+// available replica. Its store goes with it (or is not up), so a crew that retires then has nowhere to promote its facts, and waiting on the store would
 // hold the crew, and so the Moot's deletion, forever.
 func (r *CrewReconciler) mootEnding(ctx context.Context, namespace string) (string, error) {
 	moot, err := mootOf(ctx, r.Client, namespace)
@@ -153,6 +154,23 @@ func (r *CrewReconciler) mootEnding(ctx context.Context, namespace string) (stri
 		return "", err
 	case !ns.DeletionTimestamp.IsZero() || ns.Status.Phase == corev1.NamespaceTerminating:
 		return "the namespace is terminating", nil
+	}
+	return r.storeDown(ctx, namespace)
+}
+
+// storeDown says why the Moot's store cannot take facts now, or "" while its Deployment has an available
+// replica. A store that is not up (its image cannot be pulled, it was never created) has nowhere to
+// promote to, and waiting on it would hold the crew, and so the Moot's deletion, forever. It is decided
+// by the Deployment's state, never by elapsed time.
+func (r *CrewReconciler) storeDown(ctx context.Context, namespace string) (string, error) {
+	dep := &appsv1.Deployment{}
+	switch err := r.Get(ctx, client.ObjectKey{Namespace: namespace, Name: MootStoreName}, dep); {
+	case errors.IsNotFound(err):
+		return "the Moot's store does not exist", nil
+	case err != nil:
+		return "", err
+	case dep.Status.AvailableReplicas < 1:
+		return "the Moot's store has no available replica", nil
 	}
 	return "", nil
 }
