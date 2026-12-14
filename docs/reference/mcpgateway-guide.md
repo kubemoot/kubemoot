@@ -36,8 +36,8 @@ The `kubemoot` gateway serves two ports.
 
 | Port | Serves | Who can call it |
 |------|--------|-----------------|
-| Tool port (`spec.port`, 8080) | Tool calls, the MCP endpoints, and the read-only tool lists `GET /admin/tools`, `GET /admin/servers/{id}/tools` and `GET /admin/search/tools` | Every pod, as before. Agents and their sidecars read the tool list here |
-| Admin port (8081) | Registration and removal of MCP servers (`POST /admin/servers`, `DELETE /admin/servers/{id}`), the server list, and the feedback scrape (`/admin/feedback`) | The operator only |
+| Tool port (`spec.port`, 8080) | Tool calls, the MCP endpoints, and the read-only tool lists `GET /admin/tools`, `GET /admin/servers/{id}/tools` and `GET /admin/search/tools` | The network policy admits the crew's namespace and the operator. A tool call also needs an agent's ServiceAccount token and a tool in its crew's lists ([the gateway authorizes each tool call](#the-gateway-authorizes-each-tool-call)) |
+| Admin port (8081) | Registration and removal of MCP servers (`POST /admin/servers`, `DELETE /admin/servers/{id}`), the server list, the caller registry (`PUT /admin/callers`) and the feedback scrape (`/admin/feedback`) | The operator only |
 
 `/mcp/messages` stays on the tool port by design: tool calls are the crew's normal path. Admin paths are normalized before they are matched (decoded, slashes collapsed, path parameters and trailing slash removed), and ambiguous encodings are refused with 400.
 
@@ -52,6 +52,30 @@ The operator generates the token, one per MCPGateway:
 To rotate the token, delete the Secret: the operator creates a new one, and because a short fingerprint of the token (never the token) sits on the pod template as an annotation, the gateway pods roll onto it. The operator sends no registration request while it cannot read the token, and retries. If you set `spec.port` to 8081, the admin port moves to 8082.
 
 Existing gateways need no action. On the first reconcile after the operator upgrade, the operator adds the Secret, the NetworkPolicy, the admin port on the Deployment and Service, and the gateway pods roll to the image that serves the admin port. Run the operator and the gateway image from the same release; an older gateway image does not serve the admin port, so registration fails until it is replaced. The ContextForge implementation keeps its own single port and `adminAPISecretRef` token. It has no `redisURL`, and an apply that sets it is refused by strict field validation; remove it before upgrading, see [Upgrading to the removed Redis fields](../../introduction/installation/#upgrading-to-the-removed-redis-fields).
+
+## The gateway authorizes each tool call
+
+The `kubemoot` gateway identifies the caller of every `POST /tools/{name}/call` and checks the call against the crew's tool lists before any tool server sees it. The agent is not the only place `enabledTools` and `disabledTools` are enforced: a compromised or prompt-injected agent, or any other pod the network admits, goes through the same check.
+
+- **Who is calling.** The agent runtime sends the ServiceAccount token projected for the audience `kubemoot-mcp-gateway` as `Authorization: Bearer <token>` on every call, and re-reads the file as the kubelet renews it. The gateway asks the API server for a TokenReview of that token for that audience and takes the ServiceAccount from the answer. A token for any other audience (the API server's, the Moot store's) is refused. A verified token is remembered, by its hash, for at most 60 seconds or until its own expiry, so a burst of calls costs one review.
+- **Which crews it serves.** The operator derives a caller registry from the Agents of the gateway's namespace (each agent's ServiceAccount, its crew, its `enabledTools` and `disabledTools` as the agent's own environment holds them, workspace access applied) and sends it to the admin port (`PUT /admin/callers`) on every reconcile. An Agent or Crew edit starts a reconcile, so a change of `enabledTools` reaches the gateway on its next call with no restart. The agents of one crew share the crew's ServiceAccount, so a tool is allowed when any agent of the account may call it. An agent that runs as the namespace's `default` ServiceAccount is not admitted: the account names no crew.
+- **What is refused.** The call is refused with a plain JSON body, `{"isError":true,"content":"refused: ..."}`, that says what was refused and why:
+
+| Status | Case |
+|--------|------|
+| 401 | No bearer token, or a token not valid for the audience `kubemoot-mcp-gateway` |
+| 403 | A valid ServiceAccount that is not an agent of a crew this gateway serves |
+| 403 | A tool outside the account's tool lists (the policy's reason names the tool, the server and the crew) |
+| 503 | The gateway has no caller registry yet (it starts refusing everything until the operator sends one), or the API server could not be asked. The gateway fails closed: there is no allow-all fallback |
+
+- **The policy seam.** The decision is made by a `ToolCallPolicy`: input the verified caller, its crew, the server and tool, and the names of the arguments (never their values); output allow or deny with a reason. The default policy is the tool lists alone. A policy engine is a second implementation behind the same interface.
+- **Identity seam.** The caller is found by a `WorkloadVerifier`. The ServiceAccount token checked by TokenReview is the implementation today; another source of workload identity replaces it without touching the policy.
+- **Meta-tools.** `search_tools` and `load_tools` only search and load tool definitions, so any registered agent may call them. The lists apply to the tools they load.
+- **Upgrade.** An agent pod from a release before this check sends no token, and its calls are refused. The operator rolls each agent's Deployment on upgrade (the token volume and `KUBEMOOT_GATEWAY_TOKEN_FILE` are part of the pod template), so no action is needed beyond the upgrade itself.
+- **RBAC.** The gateway runs as its own ServiceAccount, `<gateway>-credential-broker`, and the operator binds it to a ClusterRole `mcp-gateway-<namespace>-<gateway>-tokenreview` that holds one rule: `create` on `tokenreviews` in `authentication.k8s.io`. The gateway reads no Kubernetes resource. The operator removes the role and binding with the gateway.
+- **Networking.** Unchanged. The check works with network policies on or off. With egress policies in `Declared` mode, a gateway that is restricted (it fronts an external server) keeps a rule to the API server for the TokenReview.
+
+The GET routes (`GET /tools`, `POST /tools/for-caller`, the read-only `/admin` tool lists) and the `/mcp` endpoints are not part of this check yet.
 
 ## Implementations
 
