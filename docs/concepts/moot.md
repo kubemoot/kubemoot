@@ -56,7 +56,7 @@ Its spec has the sections below. They are declared, validated and documented, an
 | `store` | Where durable state lives |
 | `bus` | The namespace's NATS account: storage cap and account policy |
 | `archetype` | The consensus archetype crews use unless they name their own |
-| `crews` | Policy over the crews that form in the namespace |
+| `crews` | The pool of agent templates, the limits on crews, agents, depth and budget, and whether the Moot forms crews on its own. A limit decides what may form next and never stops a running crew. See [Moot](../../reference/moot/#pool-limits-and-the-budget) |
 
 As each section is wired, the setting moves from the crew to the Moot and the crew keeps only what narrows it.
 

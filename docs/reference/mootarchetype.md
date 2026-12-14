@@ -71,6 +71,7 @@ spec:
 | `recheck` | object | no | The clarifying-question round. See [Recheck](#recheck). When absent, a thread may have one question. |
 | `stateMachine` | object | no | The legal phase transitions. See [State machine](#state-machine). When absent, progression is sequential in the order the phases are declared. |
 | `review` | object | no | Which analysts the coordinator convenes for review. See [Review](#review). When absent, every analyst reviews. |
+| `recruit` | object | no | Whether an agent may ask the crew to recruit a specialist during a discussion: `when` (`never`, the default, or `gap`), `signal` (the declared signal that asks; required for `gap`), `scope` (`agent`, the default, or `crew`) and `maxPerDiscussion` (0 to 4, default 1). It only declares the request: a recruit forms only when the Moot allows formation ([Moot](../moot/#pool-limits-and-the-budget)). |
 | `ratify` | object | no | Whether the contributors ratify the coordinator's draft before it is released, and how. See [Ratify](#ratify). Ratification is opt-in and experimental: when absent, they do not. |
 
 ### Phases

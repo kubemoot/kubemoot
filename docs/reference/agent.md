@@ -107,6 +107,10 @@ A RAGSource's search tool is listed here as `<source>_search`, for example `kube
 
 Scheduling tools (`set_reminder`, `schedule_followup`, `list_scheduled`, `cancel_scheduled`) are provided by the `scheduling-mcp` MCP server, see [Agent Self-Scheduling](../architecture/scheduling.md). Add a dedicated Tooler Agent CR for them rather than enabling on every agent.
 
+### `spec.template`
+
+`true` makes the Agent a dormant template: the operator builds no Deployment, Service or ConfigMap for it, it offers no resume to the coordinator and it counts as no crew's analyst. Its `Template` condition is `True`. A Moot copies a template into a crew it forms when the Moot's `spec.crews.pool.templates` selects it. Default `false`, and the value cannot change after the Agent is created.
+
 ### `spec.workspace.access`
 Optional. What the agent may do with the discussion's workspace, the scratch data the agents of one discussion share (see [Discussion artifact store](../../concepts/workspace/#workspace-access)). One of:
 
