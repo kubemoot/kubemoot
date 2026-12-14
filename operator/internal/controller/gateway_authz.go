@@ -79,6 +79,9 @@ func (r *MCPGatewayReconciler) syncToolAuthz(ctx context.Context, gw *kubemootv1
 	if err == nil {
 		err = r.applyRendered(ctx, gw, in)
 	}
+	if err == nil {
+		err = r.applyCallerList(ctx, gw, in)
+	}
 	r.recordToolAuthz(gw, err)
 	return err
 }

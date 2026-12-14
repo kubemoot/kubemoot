@@ -230,11 +230,23 @@ func (r *MCPGatewayReconciler) toolPortConfig() netpol.Config {
 	return cfg
 }
 
+// toolPortRule is the tool port's ingress rule. With tool authorization on, only the product's proxy
+// pods may call the port: the proxy checks who calls and which tool, and an agent that reached
+// the port itself would go around that check. The Kubemoot gateway trusts the caller header the
+// proxy sets (see gatewayCallerEnv) only because of this rule.
+func (r *MCPGatewayReconciler) toolPortRule(gateway *kubemootv1alpha1.MCPGateway) networkingv1.NetworkPolicyIngressRule {
+	port := gatewayToolPort(gateway)
+	if !r.gatewayBehindProxy(gateway) {
+		return netpol.GatewayToolPort(r.toolPortConfig(), port)
+	}
+	return netpol.GatewayToolPortBehindProxy(r.toolPortConfig(), port, r.proxySelector(gateway))
+}
+
 // buildAdminNetworkPolicy admits the tool port to the crew's namespace, the operator, and
 // the metrics scraper, and the admin port to the operator only.
 func (r *MCPGatewayReconciler) buildAdminNetworkPolicy(gateway *kubemootv1alpha1.MCPGateway) *networkingv1.NetworkPolicy {
 	tcp := corev1.ProtocolTCP
-	rules := []networkingv1.NetworkPolicyIngressRule{netpol.GatewayToolPort(r.toolPortConfig(), gatewayToolPort(gateway))}
+	rules := []networkingv1.NetworkPolicyIngressRule{r.toolPortRule(gateway)}
 	if gatewayHasAdminPort(gateway) {
 		adminPort := intstr.FromInt32(gatewayAdminPort(gateway))
 		rules = append(rules, networkingv1.NetworkPolicyIngressRule{
