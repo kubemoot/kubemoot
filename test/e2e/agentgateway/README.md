@@ -30,7 +30,7 @@ Needs kind (with a CNI that enforces NetworkPolicy, as kindnet does), kubectl, h
 | | `POST /tools/for-caller` through the proxy lists only the caller's tools, and is 401 without a token |
 | Gateway | a request with no caller header is refused (`GET /tools`, a tool call, `/mcp/messages`); the operator's admin token is let through; a wrong token is not |
 | Methods | `resources/list` and `prompts/list` answer with a token and 401 without; `resources/read` serves no file |
-| Keys | with the JWKS proxy gone and the proxy restarted, a valid token is refused (fail closed), and works again once the keys return |
+| Keys | with the JWKS proxy gone and agentgateway's controller and proxy restarted, a valid token is refused (fail closed), and works again once the keys return |
 | Removal | after the render without a caller, its still-valid token is refused |
 
 The callers sit in their own namespaces, so the run adds one NetworkPolicy of its own (`callers-to-proxy`): the
@@ -62,3 +62,13 @@ Two things the first runs showed, now fixed in the renderer and the script:
 - agentgateway's controller (not its proxy) fetches the signing keys from the JWKS proxy. The JWKS proxy's policy
   admitted the proxy pods only, so with an enforcing CNI no token could be verified. It now admits the controller.
 - the removal render passed its switch as a command word instead of an environment assignment.
+
+## Known failure: the keys-unreachable check
+
+The last section of `run.sh` scales the JWKS proxy to zero, waits for its pod to go, restarts agentgateway's
+controller and the proxy, and expects a valid token to be refused. In the run of 2026-12-14 the proxy still
+admitted the valid token (HTTP 200 and the tool list), so "a valid token is not admitted while the keys
+cannot be read" and "and no tool is listed" fail. Every other check passes. The two checks stay failing until
+agentgateway's behaviour with no reachable signing keys is understood: it either keeps keys across a
+controller restart or does not refuse without them. The added check that a garbage token is still refused in
+that state tells the two apart.
