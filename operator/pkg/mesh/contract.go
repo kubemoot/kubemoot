@@ -159,9 +159,13 @@ type Placement struct {
 // Tools says which tools the harness may use and where they come from.
 type Tools struct {
 	// Gateway is the crew's MCP gateway. Empty means the agent has no tools.
-	Gateway  string   `json:"gateway,omitempty"`
-	Enabled  []string `json:"enabled,omitempty"`
-	Disabled []string `json:"disabled,omitempty"`
+	Gateway string `json:"gateway,omitempty"`
+	// TokenFile is the projected ServiceAccount token (audience kubemoot-mcp-gateway) the sidecar presents on every
+	// gateway call, read from the file each time because the kubelet renews it. The gateway identifies the agent's
+	// crew from it and refuses a call without it.
+	TokenFile string   `json:"tokenFile,omitempty"`
+	Enabled   []string `json:"enabled,omitempty"`
+	Disabled  []string `json:"disabled,omitempty"`
 	// NativeTools is recorded for the dashboard and the receipt; the harness image applies it.
 	NativeTools NativeTools `json:"nativeTools,omitempty"`
 }
