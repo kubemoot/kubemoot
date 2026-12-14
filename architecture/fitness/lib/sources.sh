@@ -116,11 +116,13 @@ arch_read_rendered_chart() {
 }
 
 # _arch_render_copy <chart-dir> <tmp-dir> [helm template flags...]: renders a copy of the chart made in tmp-dir. A file://
-# dependency is relative to the chart, so the copy names it by the absolute path of the original.
+# dependency is relative to the chart, so the copy names it by the absolute path of the original. A Chart.lock left in the
+# original by an earlier helm dependency build names the relative path, so the copy drops it and builds its own.
 _arch_render_copy() {
   local src out
   src="$(cd "$1" && pwd)"
-  cp -r "${src}" "$2/chart"
+  cp -R "${src}" "$2/chart"
+  rm -f "$2/chart/Chart.lock"
   sed -i -E "s#(repository:[[:space:]]*[\"']?file://)([^/\"'][^\"']*)#\\1${src}/\\2#" "$2/chart/Chart.yaml"
   helm dependency build "$2/chart" >/dev/null 2>&1 || return 1
   out="$(helm template check "$2/chart" "${@:3}")" || return 1
