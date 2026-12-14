@@ -149,6 +149,6 @@ NEVER [budget-keys-single-writer/placement-writes-limits] placement service code
 NEVER [budget-keys-single-writer/used-written-without-compare] NatsBudgetStore writes a key with put, or with a call other than create and update at a revision, so two replicas can overwrite each other
 
 NEVER [template-is-dormant] an Agent flagged spec.template runs: it gets no Deployment, Service or ConfigMap, offers no resume to the coordinator and counts as no crew's analyst
-NEVER [template-is-dormant/builds-a-workload] the Reconcile function of the agent controller reaches the code that builds a workload before it returns for an Agent that isTemplate, or never tests isTemplate
+NEVER [template-is-dormant/builds-a-workload] the Reconcile function of the agent controller reaches the code that builds a workload before it returns for an Agent that isTemplate, or never tests isTemplate (directly or in a function it calls first)
 NEVER [template-is-dormant/resume-lists-a-template] compileCrewResumes does not skip an Agent that isTemplate, so the coordinator is offered a template as a specialist
 NEVER [template-is-dormant/analyst-count-takes-a-template] crewHasAnalysts counts an analyst Agent that isTemplate
