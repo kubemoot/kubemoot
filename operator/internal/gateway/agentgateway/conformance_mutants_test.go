@@ -41,64 +41,70 @@ func token(audience string) gatewaytest.Token {
 }
 
 func TestMutantsAreSeen(t *testing.T) {
-	t.Run("a rule that matches everything lets another tool through", func(t *testing.T) {
-		d := mutantDecider(t, func(o gateway.Object) {
-			if o.GetKind() == kindPolicy && o.GetName() == testGateway+"-mcp-authz" {
-				_ = unstructured.SetNestedStringSlice(o.Object, []string{"true"}, "spec", "backend", "mcp", "authorization", "policy", "matchExpressions")
-			}
-		})
-		if !d.Call(token(gateway.Audience), "rm-rf") {
-			t.Error("the decider did not see an allow-all rule")
+	t.Run("a rule that matches everything lets another tool through", mutantAllowAll)
+	t.Run("a policy for another audience admits a token for it", mutantOtherAudience)
+	t.Run("a policy that adds the caller header instead of setting it lets a client name itself", mutantAppendedHeader)
+	t.Run("a render that keeps a removed caller still admits its token", mutantRemovedCallerKept)
+}
+
+func mutantAllowAll(t *testing.T) {
+	d := mutantDecider(t, func(o gateway.Object) {
+		if o.GetKind() == kindPolicy && o.GetName() == testGateway+"-mcp-authz" {
+			_ = unstructured.SetNestedStringSlice(o.Object, []string{"true"}, "spec", "backend", "mcp", "authorization", "policy", "matchExpressions")
 		}
 	})
-	t.Run("a policy for another audience admits a token for it", func(t *testing.T) {
-		d := mutantDecider(t, func(o gateway.Object) {
-			if o.GetKind() == kindPolicy && o.GetName() == testGateway+"-authn" {
-				_ = unstructured.SetNestedSlice(o.Object, []any{map[string]any{
-					"issuer": testIssuer, "audiences": []any{"https://kubernetes.default.svc"}}},
-					"spec", "traffic", "jwtAuthentication", "providers")
-			}
-		})
-		if !d.Call(token("https://kubernetes.default.svc"), "echo") {
-			t.Error("the decider did not see the changed audience")
-		}
-		if d.Call(token(gateway.Audience), "echo") {
-			t.Error("the decider admitted the audience the mutant no longer lists")
+	if !d.Call(token(gateway.Audience), "rm-rf") {
+		t.Error("the decider did not see an allow-all rule")
+	}
+}
+
+func mutantOtherAudience(t *testing.T) {
+	d := mutantDecider(t, func(o gateway.Object) {
+		if o.GetKind() == kindPolicy && o.GetName() == testGateway+"-authn" {
+			_ = unstructured.SetNestedSlice(o.Object, []any{map[string]any{
+				"issuer": testIssuer, "audiences": []any{"https://kubernetes.default.svc"}}},
+				"spec", "traffic", "jwtAuthentication", "providers")
 		}
 	})
-	t.Run("a policy that adds the caller header instead of setting it lets a client name itself", func(t *testing.T) {
-		d := mutantDecider(t, func(o gateway.Object) {
-			if o.GetKind() == kindPolicy && o.GetName() == testGateway+"-authn" {
-				request, _, _ := unstructured.NestedMap(o.Object, "spec", "traffic", "transformation", "request")
-				request["add"] = request["set"]
-				delete(request, "set")
-				_ = unstructured.SetNestedMap(o.Object, request, "spec", "traffic", "transformation", "request")
-			}
-		})
-		const forged = "system:serviceaccount:crew-a:someone-else"
-		if got := d.CallerHeader(token(gateway.Audience), forged); got != forged {
-			t.Errorf("the decider did not see the appended header: backend told %q", got)
+	if !d.Call(token("https://kubernetes.default.svc"), "echo") {
+		t.Error("the decider did not see the changed audience")
+	}
+	if d.Call(token(gateway.Audience), "echo") {
+		t.Error("the decider admitted the audience the mutant no longer lists")
+	}
+}
+
+func mutantAppendedHeader(t *testing.T) {
+	d := mutantDecider(t, func(o gateway.Object) {
+		if o.GetKind() == kindPolicy && o.GetName() == testGateway+"-authn" {
+			request, _, _ := unstructured.NestedMap(o.Object, "spec", "traffic", "transformation", "request")
+			request["add"] = request["set"]
+			delete(request, "set")
+			_ = unstructured.SetNestedMap(o.Object, request, "spec", "traffic", "transformation", "request")
 		}
 	})
-	t.Run("a render that keeps a removed caller still admits its token", func(t *testing.T) {
-		two := input(caller(gateway.ToolRule{Names: []string{"echo"}}))
-		stale := render(t, two)
-		removed := two
-		removed.Callers = nil
-		d, err := agtest.Decide(stale, removed)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !d.Call(token(gateway.Audience), "echo") {
-			t.Error("the decider did not see the stale policy admit the removed caller")
-		}
-		fresh := render(t, removed)
-		clean, err := agtest.Decide(fresh, removed)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if clean.Call(token(gateway.Audience), "echo") {
-			t.Error("a render of the input without the caller still admits it")
-		}
-	})
+	const forged = "system:serviceaccount:crew-a:someone-else"
+	if got := d.CallerHeader(token(gateway.Audience), forged); got != forged {
+		t.Errorf("the decider did not see the appended header: backend told %q", got)
+	}
+}
+
+func mutantRemovedCallerKept(t *testing.T) {
+	two := input(caller(gateway.ToolRule{Names: []string{"echo"}}))
+	removed := two
+	removed.Callers = nil
+	stale, err := agtest.Decide(render(t, two), removed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !stale.Call(token(gateway.Audience), "echo") {
+		t.Error("the decider did not see the stale policy admit the removed caller")
+	}
+	clean, err := agtest.Decide(render(t, removed), removed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if clean.Call(token(gateway.Audience), "echo") {
+		t.Error("a render of the input without the caller still admits it")
+	}
 }
