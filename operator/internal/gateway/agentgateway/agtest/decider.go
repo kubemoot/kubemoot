@@ -9,15 +9,14 @@ You may obtain a copy of the License at
 */
 
 // Package agtest decides what the objects the agentgateway renderer produced would do with a call,
-// by reading them the way the proxy does: the route names the backend of a server, the Gateway's
-// JWT policy admits a token, and the backend's policy rules are CEL evaluated over the token's
-// subject and the tool's name. It is test support for the conformance suite and the renderer's own
+// by reading them the way the proxy does: the route names the one backend, the Gateway's
+// JWT policy admits a token and sets the caller header, and the backend's policy rules are CEL
+// evaluated over the token's subject and the tool's name. It is test support for the conformance suite and the renderer's own
 // tests, and it checks the objects only: the kind test runs the same cases against a real proxy.
 package agtest
 
 import (
 	"fmt"
-	"strings"
 	"testing"
 
 	"github.com/google/cel-go/cel"
@@ -35,7 +34,7 @@ func Case(image string) gatewaytest.Case {
 		Renderer: agentgateway.New(agentgateway.Config{JWKSProxyImage: image}),
 		Decide: func(t *testing.T, objs []gateway.Object, in gateway.Input) gatewaytest.Decider {
 			t.Helper()
-			d, err := Decide(objs)
+			d, err := Decide(objs, in)
 			if err != nil {
 				t.Fatalf("reading the rendered objects: %v", err)
 			}
@@ -49,13 +48,22 @@ type Decider struct {
 	issuer    string
 	audiences []string
 	strict    bool
-	// backends maps a server name to the CEL rules of its backend.
-	backends map[string][]cel.Program
+	// header and headerExpr are the caller header the Gateway sets, and the CEL that gives its value.
+	header     string
+	headerExpr cel.Program
+	// rules are the CEL rules of the one backend, nil when no route reaches it.
+	rules  []cel.Program
+	routed bool
+	// servers are the servers the input fronts.
+	servers map[string]bool
 }
 
-// Decide reads the objects of one render.
-func Decide(objs []gateway.Object) (*Decider, error) {
-	d := &Decider{backends: map[string][]cel.Program{}}
+// Decide reads the objects of one render, made for the input.
+func Decide(objs []gateway.Object, in gateway.Input) (*Decider, error) {
+	d := &Decider{servers: map[string]bool{}}
+	for _, s := range in.Servers {
+		d.servers[s.Name] = true
+	}
 	byKind := map[string][]gateway.Object{}
 	for _, o := range objs {
 		byKind[o.GetKind()] = append(byKind[o.GetKind()], o)
@@ -82,9 +90,11 @@ func (d *Decider) readRule(rule map[string]any, policies map[string]gateway.Obje
 		return fmt.Errorf("a route rule has %d matches and %d backends, want one of each", len(matches), len(refs))
 	}
 	path, _, _ := unstructured.NestedString(matches[0].(map[string]any), "path", "value")
-	server := strings.TrimPrefix(path, agentgateway.RoutePrefix)
+	if path != agentgateway.RoutePath {
+		return fmt.Errorf("a route rule matches %q, want %q", path, agentgateway.RoutePath)
+	}
+	d.routed = true
 	backend, _ := refs[0].(map[string]any)["name"].(string)
-	d.backends[server] = nil
 	policy, ok := policies[backend]
 	if !ok {
 		return nil // a backend with no policy allows no tool in this reading: it has no rule
@@ -94,7 +104,7 @@ func (d *Decider) readRule(rule map[string]any, policies map[string]gateway.Obje
 	if err != nil {
 		return err
 	}
-	d.backends[server] = progs
+	d.rules = progs
 	return nil
 }
 
@@ -120,6 +130,9 @@ func (d *Decider) readJWT(policies []gateway.Object) error {
 		if !found {
 			continue
 		}
+		if err := d.readHeader(p); err != nil {
+			return err
+		}
 		d.strict = jwt["mode"] == "Strict"
 		providers, _ := jwt["providers"].([]any)
 		if len(providers) != 1 {
@@ -134,6 +147,22 @@ func (d *Decider) readJWT(policies []gateway.Object) error {
 		return nil
 	}
 	return fmt.Errorf("no token policy was rendered")
+}
+
+// readHeader reads the request header the policy sets, and the CEL of its value.
+func (d *Decider) readHeader(p gateway.Object) error {
+	set, _, _ := unstructured.NestedSlice(p.Object, "spec", "traffic", "transformation", "request", "set")
+	for _, e := range set {
+		entry, _ := e.(map[string]any)
+		d.header, _ = entry["name"].(string)
+		expr, _ := entry["value"].(string)
+		progs, err := compile([]string{expr})
+		if err != nil {
+			return err
+		}
+		d.headerExpr = progs[0]
+	}
+	return nil
 }
 
 func compile(exprs []string) ([]cel.Program, error) {
@@ -175,19 +204,15 @@ func (d *Decider) admitted(tok gatewaytest.Token) bool {
 }
 
 // Call implements gatewaytest.Decider.
-func (d *Decider) Call(tok gatewaytest.Token, server, tool string) bool {
-	if !d.admitted(tok) {
-		return false
-	}
-	progs, ok := d.backends[server]
-	if !ok {
+func (d *Decider) Call(tok gatewaytest.Token, name string) bool {
+	if !d.admitted(tok) || !d.routed {
 		return false
 	}
 	vars := map[string]any{
 		"jwt": map[string]any{"sub": tok.Subject},
-		"mcp": map[string]any{"tool": map[string]any{"name": tool}},
+		"mcp": map[string]any{"tool": map[string]any{"name": name}},
 	}
-	for _, p := range progs {
+	for _, p := range d.rules {
 		if out, _, err := p.Eval(vars); err == nil && out.Value() == true {
 			return true
 		}
@@ -196,18 +221,30 @@ func (d *Decider) Call(tok gatewaytest.Token, server, tool string) bool {
 }
 
 // List implements gatewaytest.Decider.
-func (d *Decider) List(tok gatewaytest.Token, server string, offered []string) []string {
+func (d *Decider) List(tok gatewaytest.Token, offered []string) []string {
 	var out []string
-	for _, tool := range offered {
-		if d.Call(tok, server, tool) {
-			out = append(out, tool)
+	for _, name := range offered {
+		if d.Call(tok, name) {
+			out = append(out, name)
 		}
 	}
 	return out
 }
 
-// Routes implements gatewaytest.Decider.
-func (d *Decider) Routes(server string) bool {
-	_, ok := d.backends[server]
-	return ok
+// Routes implements gatewaytest.Decider: a route reaches the backend, which fronts the server.
+func (d *Decider) Routes(server string) bool { return d.routed && d.servers[server] }
+
+// CallerHeader implements gatewaytest.Decider. The policy sets the header, so what the client sent
+// is replaced and never read.
+func (d *Decider) CallerHeader(tok gatewaytest.Token, _ string) string {
+	if !d.admitted(tok) || d.header != gateway.CallerHeader || d.headerExpr == nil {
+		return ""
+	}
+	out, _, err := d.headerExpr.Eval(map[string]any{"jwt": map[string]any{"sub": tok.Subject},
+		"mcp": map[string]any{}})
+	if err != nil {
+		return ""
+	}
+	v, _ := out.Value().(string)
+	return v
 }

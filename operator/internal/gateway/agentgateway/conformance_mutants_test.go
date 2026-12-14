@@ -24,11 +24,12 @@ import (
 // with one safety property broken, and the decider the suite relies on must let the call through.
 func mutantDecider(t *testing.T, mutate func(gateway.Object)) *agtest.Decider {
 	t.Helper()
-	objs := render(t, input(caller(gateway.ToolRule{Names: []string{"echo"}})))
+	in := input(caller(gateway.ToolRule{Names: []string{"echo"}}))
+	objs := render(t, in)
 	for _, o := range objs {
 		mutate(o)
 	}
-	d, err := agtest.Decide(objs)
+	d, err := agtest.Decide(objs, in)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -42,11 +43,11 @@ func token(audience string) gatewaytest.Token {
 func TestMutantsAreSeen(t *testing.T) {
 	t.Run("a rule that matches everything lets another tool through", func(t *testing.T) {
 		d := mutantDecider(t, func(o gateway.Object) {
-			if o.GetKind() == kindPolicy && o.GetName() == testGateway+"-"+testServer+"-authz" {
+			if o.GetKind() == kindPolicy && o.GetName() == testGateway+"-mcp-authz" {
 				_ = unstructured.SetNestedStringSlice(o.Object, []string{"true"}, "spec", "backend", "mcp", "authorization", "policy", "matchExpressions")
 			}
 		})
-		if !d.Call(token(gateway.Audience), testServer, "rm-rf") {
+		if !d.Call(token(gateway.Audience), "rm-rf") {
 			t.Error("the decider did not see an allow-all rule")
 		}
 	})
@@ -58,10 +59,10 @@ func TestMutantsAreSeen(t *testing.T) {
 					"spec", "traffic", "jwtAuthentication", "providers")
 			}
 		})
-		if !d.Call(token("https://kubernetes.default.svc"), testServer, "echo") {
+		if !d.Call(token("https://kubernetes.default.svc"), "echo") {
 			t.Error("the decider did not see the changed audience")
 		}
-		if d.Call(token(gateway.Audience), testServer, "echo") {
+		if d.Call(token(gateway.Audience), "echo") {
 			t.Error("the decider admitted the audience the mutant no longer lists")
 		}
 	})

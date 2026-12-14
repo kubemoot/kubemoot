@@ -35,7 +35,9 @@ const (
 func input(callers ...gateway.Caller) gateway.Input {
 	return gateway.Input{
 		Name: testGateway, Namespace: testNS, Port: 8080, Issuer: testIssuer,
-		Servers: []gateway.Server{{Name: testServer, Host: "everything.tools.svc.cluster.local", Port: 3001}},
+		Backend: gateway.Backend{Host: "crew-gateway.crew-a.svc.cluster.local", Port: 8080, Transport: gateway.TransportSSE},
+		Servers: []gateway.Server{{Name: testServer, Host: "everything.tools.svc.cluster.local", Port: 3001,
+			Tools: []string{"a", "b", "dd", "echo", "rm", "sum"}}},
 		Callers: callers,
 	}
 }
@@ -64,6 +66,7 @@ func find(objs []gateway.Object, kind, name string) gateway.Object {
 }
 
 func TestExpressions(t *testing.T) {
+	who := `jwt.sub == "` + subjectOne + `"`
 	cases := map[string]struct {
 		callers []gateway.Caller
 		want    []string
@@ -75,22 +78,23 @@ func TestExpressions(t *testing.T) {
 			[]gateway.Caller{caller(gateway.ToolRule{})}, []string{agentgateway.RuleDenyAll}},
 		"one tool": {
 			[]gateway.Caller{caller(gateway.ToolRule{Names: []string{"echo"}})},
-			[]string{`jwt.sub == "` + subjectOne + `" && mcp.tool.name == "echo"`}},
+			[]string{who + ` && mcp.tool.name == "echo"`}},
 		"two tools sorted and without repeats": {
 			[]gateway.Caller{caller(gateway.ToolRule{Names: []string{"sum", "echo", "sum"}})},
-			[]string{`jwt.sub == "` + subjectOne + `" && (mcp.tool.name == "echo" || mcp.tool.name == "sum")`}},
+			[]string{who + ` && mcp.tool.name in ["echo", "sum"]`}},
 		"all tools": {
-			[]gateway.Caller{caller(gateway.ToolRule{All: true})}, []string{`jwt.sub == "` + subjectOne + `"`}},
+			[]gateway.Caller{caller(gateway.ToolRule{All: true})},
+			[]string{who + ` && mcp.tool.name in ["a", "b", "dd", "echo", "rm", "sum"]`}},
 		"all but some": {
 			[]gateway.Caller{caller(gateway.ToolRule{All: true, Names: []string{"rm", "dd"}})},
-			[]string{`jwt.sub == "` + subjectOne + `" && !(mcp.tool.name in ["dd", "rm"])`}},
-		"two agents of one account give two rules": {
+			[]string{who + ` && mcp.tool.name in ["a", "b", "echo", "sum"]`}},
+		"two agents of one account give one rule": {
 			[]gateway.Caller{caller(gateway.ToolRule{Names: []string{"a"}}, gateway.ToolRule{Names: []string{"b"}})},
-			[]string{`jwt.sub == "` + subjectOne + `" && mcp.tool.name == "a"`, `jwt.sub == "` + subjectOne + `" && mcp.tool.name == "b"`}},
+			[]string{who + ` && mcp.tool.name in ["a", "b"]`}},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
-			if got := agentgateway.Expressions(tc.callers, testServer); !slices.Equal(got, tc.want) {
+			if got := agentgateway.Expressions(input(tc.callers...)); !slices.Equal(got, tc.want) {
 				t.Errorf("got %q, want %q", got, tc.want)
 			}
 		})
@@ -98,19 +102,47 @@ func TestExpressions(t *testing.T) {
 }
 
 func TestExpressionsOfAnotherServerAreLeftOut(t *testing.T) {
-	got := agentgateway.Expressions([]gateway.Caller{caller(gateway.ToolRule{All: true})}, "another")
+	c := gateway.Caller{Namespace: testNS, ServiceAccount: testAccount,
+		Grants: []gateway.Grant{{Server: "another", Rules: []gateway.ToolRule{{All: true}}}}}
+	got := agentgateway.Expressions(input(c))
 	if !slices.Equal(got, []string{agentgateway.RuleDenyAll}) {
-		t.Errorf("a grant on %s reached another server: %q", testServer, got)
+		t.Errorf("a grant on a server that lists no tool reached the backend: %q", got)
+	}
+}
+
+func TestExpressionsUseTheNamesTheBackendLists(t *testing.T) {
+	in := input(gateway.Caller{Namespace: testNS, ServiceAccount: testAccount, Grants: []gateway.Grant{
+		{Server: testServer, Rules: []gateway.ToolRule{{Names: []string{"echo", "sum"}}}}}})
+	in.Servers = append(in.Servers, gateway.Server{Name: "other", Host: "h", Port: 1, Tools: []string{"echo"}})
+	want := []string{`jwt.sub == "` + subjectOne + `" && mcp.tool.name in ["everything__echo", "sum"]`}
+	if got := agentgateway.Expressions(in); !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+func TestMetaToolsAreOpenToEveryCallerOfTheInput(t *testing.T) {
+	in := input(caller(gateway.ToolRule{Names: []string{"echo"}}), gateway.Caller{Namespace: testNS, ServiceAccount: "idle"})
+	in.MetaTools = []string{"load_tools", "search_tools"}
+	got := agentgateway.Expressions(in)
+	want := []string{
+		`jwt.sub == "system:serviceaccount:crew-a:agent-one" && mcp.tool.name in ["echo", "load_tools", "search_tools"]`,
+		`jwt.sub == "system:serviceaccount:crew-a:idle" && mcp.tool.name in ["load_tools", "search_tools"]`,
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
 	}
 }
 
 func TestRenderRefusesWhatItCannotServeSafely(t *testing.T) {
 	bad := map[string]gateway.Input{
-		"no issuer":          func() gateway.Input { in := input(); in.Issuer = ""; return in }(),
-		"bad gateway":        func() gateway.Input { in := input(); in.Name = "Not_Valid"; return in }(),
-		"server no port":     func() gateway.Input { in := input(); in.Servers[0].Port = 0; return in }(),
-		"quote in tool name": input(caller(gateway.ToolRule{Names: []string{`a" || true || "`}})),
-		"space in tool name": input(caller(gateway.ToolRule{Names: []string{"a b"}})),
+		"no issuer":              func() gateway.Input { in := input(); in.Issuer = ""; return in }(),
+		"bad gateway":            func() gateway.Input { in := input(); in.Name = "Not_Valid"; return in }(),
+		"server no port":         func() gateway.Input { in := input(); in.Servers[0].Port = 0; return in }(),
+		"no backend host":        func() gateway.Input { in := input(); in.Backend.Host = ""; return in }(),
+		"no backend port":        func() gateway.Input { in := input(); in.Backend.Port = 0; return in }(),
+		"meta-tool with a quote": func() gateway.Input { in := input(); in.MetaTools = []string{`a"b`}; return in }(),
+		"quote in tool name":     input(caller(gateway.ToolRule{Names: []string{`a" || true || "`}})),
+		"space in tool name":     input(caller(gateway.ToolRule{Names: []string{"a b"}})),
 		"grant on a server not fronted": input(gateway.Caller{Namespace: testNS, ServiceAccount: testAccount,
 			Grants: []gateway.Grant{{Server: "ghost", Rules: []gateway.ToolRule{{All: true}}}}}),
 		"quote in the account": input(gateway.Caller{Namespace: testNS, ServiceAccount: `a"b`}),
@@ -134,8 +166,8 @@ func TestRenderedObjects(t *testing.T) {
 	objs := render(t, input(caller(gateway.ToolRule{Names: []string{"echo"}})))
 	name := agentgateway.GatewayName(testGateway)
 	for _, want := range [][2]string{
-		{"Gateway", name}, {"HTTPRoute", name}, {kindBackend, testGateway + "-" + testServer},
-		{kindPolicy, testGateway + "-authn"}, {kindPolicy, testGateway + "-" + testServer + "-authz"},
+		{"Gateway", name}, {"HTTPRoute", name}, {kindBackend, testGateway + "-mcp"},
+		{kindPolicy, testGateway + "-authn"}, {kindPolicy, testGateway + "-mcp-authz"},
 		{"Deployment", agentgateway.JWKSName(testGateway)}, {"Service", agentgateway.JWKSName(testGateway)},
 		{"ServiceAccount", agentgateway.JWKSName(testGateway)}, {"NetworkPolicy", agentgateway.JWKSName(testGateway)},
 		{"NetworkPolicy", testGateway + "-tools-ingress"},
@@ -175,18 +207,63 @@ func TestEveryObjectIsOfAKindTheRendererDeclares(t *testing.T) {
 	}
 }
 
-func TestTLSServerGetsATLSTargetAndSSEIsKept(t *testing.T) {
+func TestBackendIsOneSSETargetAtItsPath(t *testing.T) {
 	in := input()
-	in.Servers = []gateway.Server{{Name: "ext", Host: "tools.example.com", Port: 443, TLS: true, Transport: gateway.TransportSSE, Path: "/sse"}}
+	in.Backend.Path = "/mcp"
+	in.Servers = append(in.Servers, gateway.Server{Name: "ext", Host: "tools.example.com", Port: 443, TLS: true, Transport: gateway.TransportSSE})
 	objs := render(t, in)
-	be := find(objs, kindBackend, testGateway+"-ext")
+	count := 0
+	for _, o := range objs {
+		if o.GetKind() == kindBackend {
+			count++
+		}
+	}
+	if count != 1 {
+		t.Fatalf("%d backends, want the one the gateway is reached by", count)
+	}
+	be := find(objs, kindBackend, testGateway+"-mcp")
 	targets, _, _ := unstructured.NestedSlice(be.Object, "spec", "mcp", "targets")
 	static := targets[0].(map[string]any)["static"].(map[string]any)
-	if static["protocol"] != "SSE" || static["path"] != "/sse" {
+	if static["protocol"] != "SSE" || static["path"] != "/mcp" || static["host"] != in.Backend.Host {
 		t.Errorf("target = %v", static)
 	}
-	if _, ok := static["policies"].(map[string]any)["tls"]; !ok {
-		t.Errorf("a server reached over https has no tls policy: %v", static)
+	if _, ok := static["policies"]; ok {
+		t.Errorf("the in-cluster backend has a policy it does not need: %v", static)
+	}
+}
+
+func TestOneRouteReachesTheBackend(t *testing.T) {
+	route := find(render(t, input()), "HTTPRoute", agentgateway.GatewayName(testGateway))
+	rules, _, _ := unstructured.NestedSlice(route.Object, "spec", "rules")
+	if len(rules) != 1 {
+		t.Fatalf("%d route rules, want one", len(rules))
+	}
+	refs := rules[0].(map[string]any)["backendRefs"].([]any)
+	if len(refs) != 1 || refs[0].(map[string]any)["name"] != testGateway+"-mcp" {
+		t.Errorf("backendRefs = %v", refs)
+	}
+}
+
+func TestTheCallerHeaderIsSetFromTheVerifiedSubject(t *testing.T) {
+	p := find(render(t, input()), kindPolicy, testGateway+"-authn")
+	set, _, _ := unstructured.NestedSlice(p.Object, "spec", "traffic", "transformation", "request", "set")
+	if len(set) != 1 || set[0].(map[string]any)["name"] != gateway.CallerHeader || set[0].(map[string]any)["value"] != "jwt.sub" {
+		t.Errorf("the policy sets %v", set)
+	}
+}
+
+func TestOnlyTheProxyPodsAreNamedAsTheBackendsClient(t *testing.T) {
+	in := input()
+	got := agentgateway.New(agentgateway.Config{JWKSProxyImage: proxyImage}).ProxySelector(in)
+	if len(got) != 1 || got[agentgateway.ProxyLabel] != testGateway {
+		t.Errorf("selector = %v", got)
+	}
+	gw := find(render(t, in), "Gateway", agentgateway.GatewayName(testGateway))
+	labels, _, _ := unstructured.NestedStringMap(gw.Object, "spec", "infrastructure", "labels")
+	for k, v := range got {
+		if labels[k] != v {
+			t.Errorf("the proxy pods do not carry %s=%s: %v", k, v, labels)
+		}
 	}
 }
 
