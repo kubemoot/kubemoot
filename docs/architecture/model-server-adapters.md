@@ -54,12 +54,12 @@ Everything beyond the model list: loaded sizes, request counts, cache use, conte
 
 An opaque server answers the OpenAI-compatible API and publishes no engine state the adapter reads: no usable metrics, no sleep or wake, no way to load or unload a model on request. llama.cpp's `llama-server`, LM Studio and LocalAI are in this class until an adapter of their own reads their metrics. The scheduler treats it as fixed capacity:
 
-- **Capacity is declared, not read.** The memory and parallelism the scheduler uses come from the `ModelServer`'s `scheduling` settings, as for any server Kubemoot cannot measure. The adapter reports no accelerator memory in use.
+- **Capacity is declared, not read.** The memory and parallelism the scheduler uses come from the `ModelServer`'s `scheduling` settings, as for any server Kubemoot cannot measure. The adapter reports no accelerator memory in use. `TestOpaqueServerIsPlacedByDeclaredCapacity` (`operator/internal/controller/modelserver_opaque_capacity_test.go`) shows it: a probe with `LoadedKnown` false leaves the capacity untouched, and `buildServerState` publishes `spec.scheduling.memoryMiB` as the budget with no loaded models.
 - **Every listed model is awake.** `GET /v1/models` is the model list, and each model it lists is ready to answer now.
 - **No load or unload.** `Ready` and `Release` do nothing and send no request. A model switch never waits on it.
 - **No engine state.** Request counts, cache use and sleep state stay unknown. The agents' placement tickets, which count the calls each agent has in flight, keep the live counts.
 
-`enginetest.OpaqueAdapter` is the reference for this class. It is test support, not registered for any type. A generic OpenAI-compatible server type (kubemoot issue 729) starts from it and adds what a deployment needs, such as the API key.
+`enginetest.OpaqueAdapter` is the reference for this class. It is test support, not registered for any type. A generic OpenAI-compatible server type ([kubemoot issue 729](https://github.com/kubemoot/kubemoot/issues/729)) starts from it and adds what a deployment needs, such as the API key.
 
 An engine that is OpenAI-compatible and also reports state, such as OpenVINO Model Server on `/metrics`, is not opaque. Its adapter publishes the counts it can read and passes the same conformance test as a full engine.
 
@@ -80,9 +80,12 @@ The Kubernetes Gateway API Inference Extension defines a Model Server Protocol: 
 | Malformed metrics | unparseable `/metrics` | error, or the counts unknown |
 | Engine state | counts 3 running, 2 waiting, cache 0.25 | read exactly when the row says the engine publishes them, unknown otherwise |
 | Slow response | the probe's request is held | cancelling the caller ends the probe with an error |
-| Lifecycle | `Ready`, `Release`, then a model that is missing | state follows `awake` then not awake and a missing model fails, or a fixed-capacity adapter sends no request at all |
+| Probe is read-only | any server | every request a probe sends is a GET |
+| Lifecycle | `Ready`, `Release`, then a model that is missing | state follows `awake` then not awake and a missing model fails, or a fixed-capacity adapter sends no request at all, even for a model it does not list |
 
-The fake server serves `/v1/models` and `/v1/chat/completions` (text, tool calls and server-sent-event streaming) for every profile. `ProfileVLLM` adds the health, sleep and metrics endpoints, `ProfileOllama` adds `/api/ps`, `/api/tags` and `/api/generate`, and `ProfileOpaque` adds nothing. A test changes the engine state with `Update`, injects a failure for a path or for all paths, makes a request slow with `Hold`, and waits on a state with `WaitFor`. Nothing paces a test with a sleep.
+The fake server serves `/v1/models` and `/v1/chat/completions` (text, tool calls and server-sent-event streaming) for every profile. `ProfileVLLM` adds the health, sleep and metrics endpoints, `ProfileOllama` adds `/api/ps`, `/api/tags` and `/api/generate`, and `ProfileOpaque` adds nothing. `TestConformanceRejectsBrokenAdapters` proves the suite can fail: it runs each check against small broken adapters (zero counts on malformed metrics, a missing model reported awake, a probe that ignores its context, a fixed-capacity adapter that calls the server, an empty snapshot, a probe that writes) and against cases that declare `Lifecycle` or `RequestCounts` wrongly, and asserts each fails for its own reason. `enginetest` is test support only: `TestEnginetestIsNotImportedByProductionCode` fails when any non-test file imports it (the linter configuration does not enable depguard, so this test is the enforcement).
+
+A test changes the engine state with `Update`, injects a failure for a path or for all paths, makes a request slow with `Hold`, and waits on a state with `WaitFor`. Nothing paces a test with a sleep.
 
 ## Adding an engine
 

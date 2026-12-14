@@ -28,38 +28,46 @@ import (
 // TestAdaptersConform is the adapter conformance suite. Adding a model server
 // type means adding one row here and passing it; see docs/architecture/model-server-adapters.md.
 func TestAdaptersConform(t *testing.T) {
-	enginetest.Run(t, []enginetest.Case{
-		{
-			Name:          "vllm",
-			Profile:       enginetest.ProfileVLLM,
-			Factory:       vllm.Factory,
-			ProbePath:     "/health",
-			RequestCounts: true,
-			Lifecycle:     true,
-			Spec: func(endpoint string, models []string) aiv1alpha1.ModelServerSpec {
-				spec := aiv1alpha1.ModelServerSpec{Type: aiv1alpha1.ServerTypeVLLM}
-				for _, m := range models {
-					spec.Servers = append(spec.Servers, aiv1alpha1.VLLMServer{Model: m, Endpoint: endpoint})
-				}
-				return spec
-			},
+	enginetest.Run(t, []enginetest.Case{vllmCase(), ollamaCase(), opaqueCase()})
+}
+
+func vllmCase() enginetest.Case {
+	return enginetest.Case{
+		Name:          "vllm",
+		Profile:       enginetest.ProfileVLLM,
+		Factory:       vllm.Factory,
+		ProbePath:     "/health",
+		RequestCounts: true,
+		Lifecycle:     true,
+		Spec: func(endpoint string, models []string) aiv1alpha1.ModelServerSpec {
+			spec := aiv1alpha1.ModelServerSpec{Type: aiv1alpha1.ServerTypeVLLM}
+			for _, m := range models {
+				spec.Servers = append(spec.Servers, aiv1alpha1.VLLMServer{Model: m, Endpoint: endpoint})
+			}
+			return spec
 		},
-		{
-			Name:      "ollama",
-			Profile:   enginetest.ProfileOllama,
-			Factory:   ollama.Factory,
-			ProbePath: "/api/ps",
-			Lifecycle: true,
-			Spec:      endpointSpec(aiv1alpha1.ServerTypeOllama),
-		},
-		{
-			Name:      "opaque OpenAI-compatible",
-			Profile:   enginetest.ProfileOpaque,
-			Factory:   enginetest.NewOpaque,
-			ProbePath: "/v1/models",
-			Spec:      endpointSpec(""),
-		},
-	})
+	}
+}
+
+func ollamaCase() enginetest.Case {
+	return enginetest.Case{
+		Name:      "ollama",
+		Profile:   enginetest.ProfileOllama,
+		Factory:   ollama.Factory,
+		ProbePath: "/api/ps",
+		Lifecycle: true,
+		Spec:      endpointSpec(aiv1alpha1.ServerTypeOllama),
+	}
+}
+
+func opaqueCase() enginetest.Case {
+	return enginetest.Case{
+		Name:      "opaque OpenAI-compatible",
+		Profile:   enginetest.ProfileOpaque,
+		Factory:   enginetest.NewOpaque,
+		ProbePath: "/v1/models",
+		Spec:      endpointSpec(""),
+	}
 }
 
 // endpointSpec points a server of one type at its endpoint.

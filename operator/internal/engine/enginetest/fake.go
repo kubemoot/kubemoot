@@ -169,10 +169,9 @@ func (f *Fake) gateFor(path string) chan struct{} {
 	return f.gates[path]
 }
 
-// serve wraps a handler with the recording, the held gate and the injected failure.
+// serve wraps a handler with the held gate and the injected failure.
 func (f *Fake) serve(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		f.record(r)
 		if gate := f.gateFor(r.URL.Path); gate != nil {
 			select {
 			case <-gate:
