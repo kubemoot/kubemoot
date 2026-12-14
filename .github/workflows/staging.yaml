@@ -278,7 +278,7 @@ jobs:
         run: |
           mkdir -p "coverage/${{ matrix.project }}/build/reports/jacoco/test" "coverage/${{ matrix.project }}/build/classes/java"
           cp "${{ matrix.project }}/build/reports/jacoco/test/jacocoTestReport.xml" "coverage/${{ matrix.project }}/build/reports/jacoco/test/" || true
-          cp -r "${{ matrix.project }}/build/classes/java/main" "coverage/${{ matrix.project }}/build/classes/java/main"
+          cp -R "${{ matrix.project }}/build/classes/java/main" "coverage/${{ matrix.project }}/build/classes/java/main"
 
       - name: Upload the coverage report
         if: ${{ !cancelled() && (inputs.medium_tests || inputs.long_tests) }}

@@ -31,7 +31,7 @@ jobs:
         id: tag
         run: |
           RUNNER_VERSION=$(sed -n 's|^FROM ghcr.io/actions/actions-runner:\([^ @]*\).*|\1|p' arc-runner-image/Dockerfile | head -n 1)
-          if ! echo "${RUNNER_VERSION}" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+          if ! grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' <<<"${RUNNER_VERSION}"; then
             echo "::error file=arc-runner-image/Dockerfile::expected FROM ghcr.io/actions/actions-runner:<X.Y.Z>, got '${RUNNER_VERSION}'"
             exit 1
           fi
