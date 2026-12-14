@@ -77,7 +77,7 @@ access:
   subjects:
     - kind: Group
       name: system:masters
-  # kubemoot-conversation-reader and kubemoot-conversation-controller (kmctl --all, the
+  # kubemoot-conversation-reader and kubemoot-conversation-controller (kubectl kmoot --all, the
   # dashboard's All callers): every caller's conversations, audited with a stated reason.
   # Unset: bound in demo, not in production.
   conversations:
