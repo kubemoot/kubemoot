@@ -1,5 +1,6 @@
 {
-  "description": "Tool lists per server and what each reader of the scoping rule must make of them. Per case: listed (the gateway's tools, by server), enabled and disabled (an Agent's lists: tool, or server/tool), exposed (model-facing name -> the server/tool a call goes to), ambiguous (each bare enabled entry that several servers offer -> those servers, sorted) and all (the names with no lists, as the gateway's MCP endpoint lists them). The Java runtime, the Go sidecar, the operator and the gateway all read this file.",
+  "description": "Tool lists per server and what each reader of the scoping rule must make of them. Per case: listed (the gateway's tools, by server), enabled and disabled (an Agent's lists: tool, or server/tool), exposed (model-facing name -> the server/tool a call goes to), ambiguous (each bare enabled entry that several servers offer -> those servers, sorted) and all (the names with no lists, as the gateway's MCP endpoint lists them). metaTools is the names of the gateway's own search and load tools: the gateway lists them and the operator allows every caller them. The Java runtime, the Go sidecar, the operator and the gateway all read this file.",
+  "metaTools": ["search_tools", "load_tools"],
   "cases": [
     {
       "name": "two servers share one name, nothing declared",

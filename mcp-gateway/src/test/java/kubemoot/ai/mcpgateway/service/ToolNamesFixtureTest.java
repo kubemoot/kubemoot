@@ -33,4 +33,17 @@ class ToolNamesFixtureTest {
             assertEquals(want, got, c.path("name").asText());
         }
     }
+
+    @Test
+    void theGatewaysOwnToolsAreNamedAsTheFixtureTheOperatorAllowsThem() throws IOException {
+        JsonNode doc = new ObjectMapper().readTree(Files.readString(Path.of("..", "testdata", "tool-scope.json")));
+        var want = new ArrayList<String>();
+        doc.path("metaTools").forEach(n -> want.add(n.asText()));
+        var service = new MetaToolsService(null, null, new kubemoot.ai.mcpgateway.config.McpGatewayProperties(),
+            new ObjectMapper(), org.springframework.web.reactive.function.client.WebClient.builder());
+        var got = new ArrayList<String>();
+        service.getMetaTools().forEach(t -> got.add(t.name()));
+        assertEquals(want, got);
+        want.forEach(name -> org.junit.jupiter.api.Assertions.assertTrue(service.isMetaTool(name), name));
+    }
 }
