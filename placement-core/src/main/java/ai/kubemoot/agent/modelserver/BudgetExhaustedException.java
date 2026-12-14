@@ -51,7 +51,7 @@ public class BudgetExhaustedException extends IllegalStateException {
     }
 
     private static String label(String dimension) {
-        return WireFields.TOKENS.equals(dimension) ? "token" : "accelerator-time";
+        return WireFields.TOKENS.equals(dimension) ? "token" : "call-seconds";
     }
 
     /** True when {@code e} or one of its causes is a {@link BudgetExhaustedException}. */

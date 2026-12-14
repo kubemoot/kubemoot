@@ -128,7 +128,7 @@ type ErrBudgetExhausted struct {
 
 // Error is the answer the caller reads: the figures, when the window resets, and that no model call was made.
 func (e *ErrBudgetExhausted) Error() string {
-	label := "accelerator-time"
+	label := "call-seconds"
 	if e.Dimension == DimensionTokens {
 		label = "token"
 	}
