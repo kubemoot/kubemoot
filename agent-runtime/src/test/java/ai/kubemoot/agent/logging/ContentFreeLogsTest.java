@@ -64,7 +64,7 @@ class ContentFreeLogsTest {
         var gateway = mock(AgentProperties.Gateway.class);
         when(props.gateway()).thenReturn(gateway);
         when(gateway.endpoint()).thenReturn(Optional.of(endpoint));
-        return new GatewayClient(props, MAPPER);
+        return new GatewayClient(props, MAPPER, ai.kubemoot.agent.mcp.McpClientService.ProxyTools::new);
     }
 
     private String gatewayToolCall(int status, String body) throws IOException {
