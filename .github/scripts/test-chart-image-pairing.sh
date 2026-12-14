@@ -179,12 +179,12 @@ cd "$here"
 while read -r image; do
   workflow="$real/.github/workflows/$(component_workflow "$image")"
   check "real workflow of ${image} has a path filter" yes \
-    "$(workflow_push_paths <"$workflow" | grep -q . && echo yes || echo no)"
+    "$(grep -q . <<<"$(workflow_push_paths <"$workflow")" && echo yes || echo no)"
   check "real workflow of ${image} publishes the tag prefix the chart reads" 1 \
     "$(grep -c "tag_prefix: \"$(component_tag_prefix "$image")\"" "$workflow")"
 done < <(stamped_images "$real/operator/chart/kubemoot-operator/values.yaml")
 check "the operator release has a path filter" yes \
-  "$(workflow_push_paths <"$real/.github/workflows/release.yaml" | grep -q . && echo yes || echo no)"
+  "$(grep -q . <<<"$(workflow_push_paths <"$real/.github/workflows/release.yaml")" && echo yes || echo no)"
 check "the operator release publishes the tag prefix the chart reads" 1 \
   "$(grep -c "tag_prefix: \"$(component_tag_prefix kubemoot-operator)\"" "$real/.github/workflows/release.yaml")"
 check "the dashboard release publishes the tag prefix the chart reads" 1 \

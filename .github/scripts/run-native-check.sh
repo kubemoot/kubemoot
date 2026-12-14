@@ -76,7 +76,7 @@ judge_tool() {
 # judge_chat JSON: fails unless the /chat answer carries the stub's text and the summed prompt token count.
 judge_chat() {
   local tokens
-  printf '%s' "$1" | grep -q "$CHAT_ANSWER" \
+  grep -q "$CHAT_ANSWER" <<<"$1" \
     || fail "the native binary's chat answer does not hold the model's text ${CHAT_ANSWER}: ${1:-no answer}"
   tokens="$(printf '%s' "$1" | grep -o '"inputTokens":[0-9]*' | head -n 1 | cut -d: -f2 || true)"
   [ "${tokens:-0}" -eq "$WANT_INPUT_TOKENS" ] \

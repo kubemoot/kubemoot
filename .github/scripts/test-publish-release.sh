@@ -576,7 +576,7 @@ check "and no candidate left" 0 "$(tar -xzOf "$tgz" 2>/dev/null | grep -c -- '-r
 cd "${root}/repo"
 git checkout -q main
 mkdir -p vllm/charts
-cp -r "${repo_root}/vllm/charts/kubemoot-vllm" vllm/charts/
+cp -R "${repo_root}/vllm/charts/kubemoot-vllm" vllm/charts/
 git add vllm
 git commit -q -m "feat(vllm): the kubemoot-vllm chart"
 vllm_commit=$(git rev-parse HEAD)
