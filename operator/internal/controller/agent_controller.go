@@ -41,7 +41,6 @@ import (
 	"time"
 
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
-	"github.com/kubemoot/kubemoot/operator/internal/gateway"
 	kubemootnats "github.com/kubemoot/kubemoot/operator/internal/nats"
 	"github.com/kubemoot/kubemoot/operator/internal/retention"
 	"github.com/kubemoot/kubemoot/operator/pkg/claims"
@@ -1294,29 +1293,18 @@ func (r *AgentReconciler) agentDiscussRoleEnvVars(ctx context.Context, agent *ku
 // Without this, agents fall through to direct mode with an empty server list and
 // report "0 tools".
 func (r *AgentReconciler) agentGatewayEnvVars(ctx context.Context, agent *kubemootv1alpha1.Agent) []corev1.EnvVar {
-	gwName, gwPort, ok := r.findCrewGateway(ctx, agent.Namespace)
+	route, ok := r.toolRouteOf(ctx, agent.Namespace)
 	if !ok {
 		return nil
 	}
-	endpoint := r.toolEndpoint(gwName, agent.Namespace, gwPort)
 	env := []corev1.EnvVar{
 		{Name: "KUBEMOOT_GATEWAY_ENABLED", Value: valueTrue},
-		{Name: "KUBEMOOT_GATEWAY_ENDPOINT", Value: endpoint},
+		{Name: "KUBEMOOT_GATEWAY_ENDPOINT", Value: route.endpoint},
 	}
-	if r.ToolAuthz.Enabled() {
+	if route.viaProxy {
 		env = append(env, corev1.EnvVar{Name: envToolGatewayTokenFile, Value: toolGatewayTokenFile})
 	}
 	return env
-}
-
-// toolEndpoint is the address an agent calls for its tools: the crew gateway, or, with tool authorization
-// on, the product's proxy in front of it, which checks the agent's token and tool and passes the call on.
-func (r *AgentReconciler) toolEndpoint(gwName, namespace string, port int32) string {
-	host := gwName
-	if r.ToolAuthz.Enabled() {
-		host = r.ToolAuthz.Renderer.ServiceName(gateway.Input{Name: gwName, Namespace: namespace, Port: port})
-	}
-	return fmt.Sprintf("http://%s.%s:%d", host, namespace, port)
 }
 
 // crewHasAnalysts reports whether any Agent in the namespace declares

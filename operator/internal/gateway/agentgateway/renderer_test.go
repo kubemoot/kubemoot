@@ -186,7 +186,7 @@ func TestRenderedObjects(t *testing.T) {
 func TestGatewayPodsCarryTheLabelsThatAdmitThem(t *testing.T) {
 	gw := find(render(t, input()), "Gateway", agentgateway.GatewayName(testGateway))
 	labels, _, _ := unstructured.NestedStringMap(gw.Object, "spec", "infrastructure", "labels")
-	if labels["app.kubernetes.io/component"] != "mcp-gateway" || labels[agentgateway.ProxyLabel] != testGateway {
+	if labels["app.kubernetes.io/component"] != "tool-proxy" || labels[agentgateway.ProxyLabel] != testGateway {
 		t.Errorf("proxy pod labels = %v", labels)
 	}
 }

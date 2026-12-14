@@ -84,11 +84,8 @@ func (r *AgentReconciler) agentEgressDefaults(ctx context.Context, agent *kubemo
 		return nil, nil, err
 	}
 	dests = append(dests, placement...)
-	if _, port, ok := r.findCrewGateway(ctx, agent.Namespace); ok {
-		dests = append(dests, netpol.Dest{
-			SameNamespace: true, Port: port,
-			PodLabels: map[string]string{labelComponent: componentMCPGateway},
-		})
+	if dest, ok := r.toolGatewayDest(ctx, agent.Namespace); ok {
+		dests = append(dests, dest)
 	}
 	if r.MemoryStore.of(agent.Namespace) != nil {
 		dests = append(dests, netpol.MootStoreDest(MootStorePort))
@@ -174,4 +171,26 @@ func uniqueStrings(values ...string) []string {
 		}
 	}
 	return out
+}
+
+// toolGatewayDest is where an agent may reach its tools: the crew gateway's pods or, once the tool
+// gateway product's proxy is in front of them, the proxy's pods, which carry a component label of
+// their own. The agent has no business calling the gateway behind the proxy then.
+func (r *AgentReconciler) toolGatewayDest(ctx context.Context, namespace string) (netpol.Dest, bool) {
+	list := &kubemootv1alpha1.MCPGatewayList{}
+	if err := r.List(ctx, list, client.InNamespace(namespace)); err != nil {
+		return netpol.Dest{}, false
+	}
+	route, ok := r.routeAmong(list.Items, namespace)
+	if !ok {
+		return netpol.Dest{}, false
+	}
+	if route.viaProxy {
+		own := selectToolGateway(list.Items)
+		return netpol.Dest{SameNamespace: true, Port: gatewayToolPort(own), PodLabels: route.proxyLabels}, true
+	}
+	return netpol.Dest{
+		SameNamespace: true, Port: gatewayToolPort(selectCrewGateway(list.Items)),
+		PodLabels: map[string]string{labelComponent: componentMCPGateway},
+	}, true
 }

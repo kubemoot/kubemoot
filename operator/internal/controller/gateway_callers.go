@@ -42,9 +42,11 @@ const (
 	callersVolume    = "callers"
 )
 
-// gatewayBehindProxy reports whether the product's proxy stands in front of this gateway.
+// gatewayBehindProxy reports whether the product's proxy stands in front of this gateway: the
+// proxy's objects are applied (ToolAuthzReady is True), so the tool port may be closed to every
+// other pod. Before that the gateway stays as it was and the agents call it directly.
 func (r *MCPGatewayReconciler) gatewayBehindProxy(gw *kubemootv1alpha1.MCPGateway) bool {
-	return r.ToolAuthz.Enabled() && isKubemootGateway(gw)
+	return toolAuthzActive(r.ToolAuthz, gw)
 }
 
 // proxySelector is the label set of the proxy pods that may call the gateway.

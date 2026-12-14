@@ -53,10 +53,11 @@ const (
 	// DiscoveryRole is the ClusterRole the JWKS proxy is bound to; it reads only the discovery documents.
 	DiscoveryRole = "system:service-account-issuer-discovery"
 
-	// ComponentLabelValue is the pod label value that makes the proxy pods match the network
-	// policies that already admit the Java gateway's pods to the MCP servers and the agents to the gateway.
+	// componentKey and componentVal are the component label of the proxy's pods. The proxy has its
+	// own component, not the Java gateway's: the policies that admit the Java gateway's pods to the
+	// MCP servers and to the credential lease port must not admit the proxy.
 	componentKey = "app.kubernetes.io/component"
-	componentVal = "mcp-gateway"
+	componentVal = "tool-proxy"
 	// namespaceNameLabel names a namespace, and controllerLabel and controllerLabelValue mark the pods of
 	// agentgateway's controller (the labels its chart gives them).
 	namespaceNameLabel   = "kubernetes.io/metadata.name"
@@ -66,6 +67,14 @@ const (
 	ProxyLabel = "kubemoot.ai/tool-proxy"
 	// RuleDenyAll is the rule of a backend nobody may call: no caller, no tool.
 	RuleDenyAll = "false"
+
+	// keyPort, keyPolicyTypes, keyFrom, keyIngress and policyIngress are the field names and value
+	// of the NetworkPolicies and ports the renderer writes.
+	keyPort        = "port"
+	keyPolicyTypes = "policyTypes"
+	keyFrom        = "from"
+	keyIngress     = "ingress"
+	policyIngress  = "Ingress"
 
 	groupGatewayAPI = "gateway.networking.k8s.io"
 	kindBackend     = "AgentgatewayBackend"
@@ -190,8 +199,8 @@ func newGateway(in gateway.Input) gateway.Object {
 		"gatewayClassName": GatewayClassName,
 		"infrastructure":   map[string]any{"labels": toAny(proxyLabels(in))},
 		"listeners": []any{map[string]any{
-			nameKey: "http", "port": int64(in.Port), keyProtocol: "HTTP",
-			"allowedRoutes": map[string]any{"namespaces": map[string]any{"from": "Same"}},
+			nameKey: "http", keyPort: int64(in.Port), keyProtocol: "HTTP",
+			"allowedRoutes": map[string]any{"namespaces": map[string]any{keyFrom: "Same"}},
 		}},
 	})
 }
@@ -204,8 +213,8 @@ func newGateway(in gateway.Input) gateway.Object {
 func newProxyIngress(in gateway.Input) gateway.Object {
 	return object(netpolGVK, in.Namespace, bounded(in.Name+"-tools-ingress"), nil, map[string]any{
 		keyPodSelector: map[string]any{keyMatchLabels: toAny(map[string]string{ProxyLabel: in.Name})},
-		"policyTypes":  []any{"Ingress"},
-		"ingress":      []any{map[string]any{"from": []any{map[string]any{keyPodSelector: map[string]any{}}}}},
+		keyPolicyTypes: []any{policyIngress},
+		keyIngress:     []any{map[string]any{keyFrom: []any{map[string]any{keyPodSelector: map[string]any{}}}}},
 	})
 }
 
@@ -225,7 +234,7 @@ func newRoute(in gateway.Input) gateway.Object {
 	if in.Backend.Service != "" {
 		rules = append(rules, map[string]any{
 			"matches":     []any{map[string]any{"path": map[string]any{"type": "Exact", valueKey: PersonToolsPath}}},
-			"backendRefs": []any{map[string]any{nameKey: in.Backend.Service, "port": int64(in.Backend.Port)}},
+			"backendRefs": []any{map[string]any{nameKey: in.Backend.Service, keyPort: int64(in.Backend.Port)}},
 		})
 	}
 	return object(routeGVK, in.Namespace, GatewayName(in.Name), nil, map[string]any{
@@ -239,7 +248,7 @@ func backendName(in gateway.Input) string { return bounded(in.Name + "-mcp") }
 // newBackend is the one MCP backend: the Kubemoot gateway, which combines the servers. It is
 // reached over the transport the gateway serves, which is not the product's default.
 func newBackend(in gateway.Input) gateway.Object {
-	static := map[string]any{"host": in.Backend.Host, "port": int64(in.Backend.Port),
+	static := map[string]any{"host": in.Backend.Host, keyPort: int64(in.Backend.Port),
 		keyProtocol: protocolOf(in.Backend), "path": pathOf(in.Backend)}
 	return object(backendGVK, in.Namespace, backendName(in), nil, map[string]any{
 		"mcp": map[string]any{"targets": []any{map[string]any{nameKey: "mcp-gateway", "static": static}}},
@@ -279,7 +288,7 @@ func newJWTPolicy(in gateway.Input) gateway.Object {
 				"issuer":    in.Issuer,
 				"audiences": []any{gateway.Audience},
 				"jwks": map[string]any{"remote": map[string]any{
-					"backendRef": map[string]any{nameKey: JWKSName(in.Name), "port": int64(JWKSPort)},
+					"backendRef": map[string]any{nameKey: JWKSName(in.Name), keyPort: int64(JWKSPort)},
 					"jwksPath":   jwksPath,
 				}},
 			}},

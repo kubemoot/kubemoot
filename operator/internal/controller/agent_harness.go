@@ -171,9 +171,9 @@ func (r *AgentReconciler) buildContract(ctx context.Context, agent *kubemootv1al
 			SkillsDir:        meshcontract.SkillsDir,
 		},
 	}
-	if name, port, ok := r.findCrewGateway(ctx, agent.Namespace); ok {
-		c.Tools.Gateway = r.toolEndpoint(name, agent.Namespace, port)
-		if r.ToolAuthz.Enabled() {
+	if route, ok := r.toolRouteOf(ctx, agent.Namespace); ok {
+		c.Tools.Gateway = route.endpoint
+		if route.viaProxy {
 			c.Tools.TokenFile = toolGatewayTokenFile
 		}
 	}
