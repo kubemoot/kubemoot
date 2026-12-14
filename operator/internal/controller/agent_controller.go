@@ -74,6 +74,9 @@ type AgentReconciler struct {
 	client.Client
 	Scheme      *runtime.Scheme
 	ConfigCache *ConfigCache
+	// ToolAuthz is the tool gateway seam; when it is on, an agent of a namespace with a gateway
+	// is given the token it presents on every tool call. Nil turns it off.
+	ToolAuthz *ToolAuthz
 	// NATSPublisher publishes crew resumes to NATS KV for embedding-based triage
 	// selection (resume_sync.go). Nil in tests / when NATS is unconfigured — the
 	// resume sync is a no-op and the agent-runtime degrades to keyword selection.
@@ -872,6 +875,13 @@ func (r *AgentReconciler) buildDeployment(ctx context.Context, agent *kubemootv1
 		volumeMounts = append(volumeMounts, mount)
 	}
 
+	// The tool gateway's token, for an agent of a namespace that has one: the runtime presents it on every tool call.
+	if r.toolTokenWanted(ctx, agent) {
+		volume, mount := toolGatewayTokenWiring()
+		volumes = append(volumes, volume)
+		volumeMounts = append(volumeMounts, mount)
+	}
+
 	d := &appsv1.Deployment{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      agent.Name,
@@ -1300,10 +1310,14 @@ func (r *AgentReconciler) agentGatewayEnvVars(ctx context.Context, agent *kubemo
 		return nil
 	}
 	endpoint := fmt.Sprintf("http://%s.%s:%d", gwName, agent.Namespace, gwPort)
-	return []corev1.EnvVar{
+	env := []corev1.EnvVar{
 		{Name: "KUBEMOOT_GATEWAY_ENABLED", Value: valueTrue},
 		{Name: "KUBEMOOT_GATEWAY_ENDPOINT", Value: endpoint},
 	}
+	if r.ToolAuthz.Enabled() {
+		env = append(env, corev1.EnvVar{Name: envToolGatewayTokenFile, Value: toolGatewayTokenFile})
+	}
+	return env
 }
 
 // crewHasAnalysts reports whether any Agent in the namespace declares

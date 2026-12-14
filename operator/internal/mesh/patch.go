@@ -72,6 +72,10 @@ type SidecarPatch struct {
 	// SidecarEnv is extra environment for the sidecar itself, such as the switch that tells the
 	// harness who is asking.
 	SidecarEnv []corev1.EnvVar
+	// ExtraVolumes and SidecarMounts add volumes to the pod and mounts to the sidecar alone, such
+	// as the projected token the sidecar presents to the tool gateway.
+	ExtraVolumes  []corev1.Volume
+	SidecarMounts []corev1.VolumeMount
 }
 
 // ApplySidecar joins the pod to the mesh: it adds the sidecar as a native sidecar container
@@ -116,7 +120,7 @@ func volumes(p SidecarPatch) []corev1.Volume {
 			Secret: &corev1.SecretVolumeSource{SecretName: p.NATSCredentialsSecret, Optional: &optional},
 		}})
 	}
-	return out
+	return append(out, p.ExtraVolumes...)
 }
 
 // configMapVolume is a ConfigMap volume; an optional one never blocks the pod from starting.
@@ -138,7 +142,7 @@ func mounts(p SidecarPatch) []corev1.VolumeMount {
 	if p.NATSCredentialsSecret != "" {
 		out = append(out, corev1.VolumeMount{Name: volumeNATS, MountPath: meshcontract.NATSCredentialsDir, ReadOnly: true})
 	}
-	return out
+	return append(out, p.SidecarMounts...)
 }
 
 func sidecarContainer(p SidecarPatch) corev1.Container {

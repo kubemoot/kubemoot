@@ -173,6 +173,9 @@ func (r *AgentReconciler) buildContract(ctx context.Context, agent *kubemootv1al
 	}
 	if name, port, ok := r.findCrewGateway(ctx, agent.Namespace); ok {
 		c.Tools.Gateway = fmt.Sprintf("http://%s.%s:%d", name, agent.Namespace, port)
+		if r.ToolAuthz.Enabled() {
+			c.Tools.TokenFile = toolGatewayTokenFile
+		}
 	}
 	if r.ConfigCache != nil {
 		if otlp := r.ConfigCache.GetOTelCollectorEndpoint(); otlp != "" {
@@ -328,6 +331,11 @@ func (r *AgentReconciler) buildSidecarDeployment(ctx context.Context, agent *kub
 	}
 	patch := r.sidecarPatch(agent, policyCMName)
 	patch.SidecarEnv = append(agentIdentityEnv(r.mootOfNamespace(ctx, agent.Namespace)), r.claimsSourcedEnvVars(ctx, agent.Namespace)...)
+	if r.toolTokenWanted(ctx, agent) {
+		volume, mount := toolGatewayTokenWiring()
+		patch.ExtraVolumes = append(patch.ExtraVolumes, volume)
+		patch.SidecarMounts = append(patch.SidecarMounts, mount)
+	}
 	if err := applySidecar(&tmpl, harnessContainerName, patch); err != nil {
 		return nil, fmt.Errorf("joining the pod to the Moot Mesh: %w", err)
 	}
