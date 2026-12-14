@@ -832,7 +832,7 @@ kubemootConfig:
       # it (the ImageVolume feature: Kubernetes 1.35 or later, containerd 2.1 or CRI-O 1.31).
       # The extension image must match the PostgreSQL major version and the operating system.
       image: ghcr.io/cloudnative-pg/postgresql:18-minimal-trixie@sha256:84dec7a9ef8f378ce785742f66dd5659ebcae8674c062298e74d8d3672dfebab
-      pgvectorImage: ghcr.io/cloudnative-pg/pgvector:0.8.7-18-trixie@sha256:839782c9574f3a4a637beefeb8a02ae15e2ca5172e28e22ebeed156b3217f3fa
+      pgvectorImage: ghcr.io/cloudnative-pg/pgvector:0.8.7-18-trixie@sha256:15b5b18ae018529f6b68045affa6cbeb36bbda63079451a215e51b3ae85b64a7
       resources: {}
       # Where CloudNativePG's own operator runs, so the network policy admits it to the
       # instances (security.networkPolicies).
