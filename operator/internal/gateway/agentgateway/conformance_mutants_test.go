@@ -66,4 +66,39 @@ func TestMutantsAreSeen(t *testing.T) {
 			t.Error("the decider admitted the audience the mutant no longer lists")
 		}
 	})
+	t.Run("a policy that adds the caller header instead of setting it lets a client name itself", func(t *testing.T) {
+		d := mutantDecider(t, func(o gateway.Object) {
+			if o.GetKind() == kindPolicy && o.GetName() == testGateway+"-authn" {
+				request, _, _ := unstructured.NestedMap(o.Object, "spec", "traffic", "transformation", "request")
+				request["add"] = request["set"]
+				delete(request, "set")
+				_ = unstructured.SetNestedMap(o.Object, request, "spec", "traffic", "transformation", "request")
+			}
+		})
+		const forged = "system:serviceaccount:crew-a:someone-else"
+		if got := d.CallerHeader(token(gateway.Audience), forged); got != forged {
+			t.Errorf("the decider did not see the appended header: backend told %q", got)
+		}
+	})
+	t.Run("a render that keeps a removed caller still admits its token", func(t *testing.T) {
+		two := input(caller(gateway.ToolRule{Names: []string{"echo"}}))
+		stale := render(t, two)
+		removed := two
+		removed.Callers = nil
+		d, err := agtest.Decide(stale, removed)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !d.Call(token(gateway.Audience), "echo") {
+			t.Error("the decider did not see the stale policy admit the removed caller")
+		}
+		fresh := render(t, removed)
+		clean, err := agtest.Decide(fresh, removed)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if clean.Call(token(gateway.Audience), "echo") {
+			t.Error("a render of the input without the caller still admits it")
+		}
+	})
 }
