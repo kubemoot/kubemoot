@@ -13,6 +13,7 @@ package crewactivity
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -55,6 +56,9 @@ type CrewLister func(ctx context.Context) ([]Followed, error)
 // wakes the crew's reconcile, which decides what the state means: the tracker decides nothing.
 type Tracker struct {
 	Client client.Client
+	// Reader reads the crew straight from the API server, so the retirement the operator just recorded is
+	// seen before the cache is. Nil reads through Client.
+	Reader client.Reader
 	// Subscribers returns the subscriber of a namespace's account.
 	Subscribers func(namespace string) Subscriber
 	// Crews lists the ephemeral crews to follow.
@@ -122,7 +126,9 @@ func (t *Tracker) sync(ctx context.Context) {
 		scope := crew.Scope
 		want[scope] = true
 		if t.subs[scope] != nil {
-			continue
+			if t.inspect(scope, t.subs[scope]) {
+				continue
+			}
 		}
 		sub, serr := t.subscribe(ctx, scope, crew.Formed)
 		if serr != nil {
@@ -147,20 +153,9 @@ func (t *Tracker) subscribe(ctx context.Context, scope crewscope.Scope, formed t
 	if sub == nil {
 		return nil, nil
 	}
-	log := logf.FromContext(ctx).WithName("crew-activity")
 	t.reset(scope)
 	s, err := sub.SubscribeDurableSince(bus.DiscussStream(scope.Crew), mesh.Identity{Namespace: scope.Namespace, Crew: scope.Crew}.DiscussWildcard(),
-		DurableName, formed, func(m *nats.Msg) {
-			if err := t.Record(ctx, m.Subject, m.Data); err != nil {
-				log.V(1).Info("could not record the message; the next one settles the state", "subject", m.Subject, "err", err.Error())
-			}
-			// Ack either way: a message that cannot be recorded now is not made better by a redelivery
-			// storm, and the thread's close, which the crew's state waits on, is its own message.
-			_ = m.Ack()
-			if left, perr := t.messagesAfter(m); perr == nil && left == 0 {
-				t.markCaughtUp(scope)
-			}
-		})
+		DurableName, formed, func(m *nats.Msg) { t.handle(ctx, scope, m) })
 	if err != nil || (s == nil && t.pending == nil) { // no bus here, or a failed subscription: nothing to read
 		return s, err
 	}
@@ -169,6 +164,24 @@ func (t *Tracker) subscribe(ctx context.Context, scope crewscope.Scope, formed t
 		t.markCaughtUp(scope)
 	}
 	return s, nil
+}
+
+// handle records one delivered message. A message that cannot be recorded now is redelivered and leaves the crew
+// behind; one no redelivery can fix is skipped. The crew is caught up when the message was the last pending one.
+func (t *Tracker) handle(ctx context.Context, scope crewscope.Scope, m *nats.Msg) {
+	log := logf.FromContext(ctx).WithName("crew-activity")
+	if err := t.Record(ctx, m.Subject, m.Data); err != nil {
+		if !errors.Is(err, errUnreadable) {
+			log.V(1).Info("could not record the message; it is redelivered", "subject", m.Subject, "err", err.Error())
+			_ = m.Nak()
+			return
+		}
+		log.V(1).Info("skipping a message that cannot be read", "subject", m.Subject, "err", err.Error())
+	}
+	_ = m.Ack()
+	if left, err := t.messagesAfter(m); err == nil && left == 0 {
+		t.markCaughtUp(scope)
+	}
 }
 
 func (t *Tracker) reset(scope crewscope.Scope) {
@@ -181,6 +194,27 @@ func (t *Tracker) markCaughtUp(scope crewscope.Scope) {
 	if t.CaughtUp != nil {
 		t.CaughtUp.Mark(scope)
 	}
+}
+
+// inspect looks at a crew's live subscription and says whether it still serves. A consumer deleted on the server
+// no longer delivers: the subscription is dropped, the crew is marked behind, and the caller subscribes again.
+// A consumer with nothing left to read marks the crew caught up, which also covers a message the server gave up
+// redelivering.
+func (t *Tracker) inspect(scope crewscope.Scope, sub *nats.Subscription) bool {
+	left, err := t.messagesBehind(sub)
+	if err != nil {
+		if errors.Is(err, nats.ErrConsumerNotFound) || errors.Is(err, nats.ErrBadSubscription) {
+			_ = sub.Unsubscribe()
+			delete(t.subs, scope)
+			t.reset(scope)
+			return false
+		}
+		return true
+	}
+	if left == 0 {
+		t.markCaughtUp(scope)
+	}
+	return true
 }
 
 // messagesAfter is how many messages follow the one just delivered, from its JetStream metadata.
@@ -207,21 +241,31 @@ func (t *Tracker) messagesBehind(s *nats.Subscription) (uint64, error) {
 	return uint64(info.NumAckPending) + info.NumPending, nil
 }
 
+// errUnreadable marks a message no redelivery can fix: it is skipped, never retried.
+var errUnreadable = errors.New("unreadable message")
+
+func (t *Tracker) reader() client.Reader {
+	if t.Reader != nil {
+		return t.Reader
+	}
+	return t.Client
+}
+
 // Record folds one discussion message into the status of the crew its subject names.
 func (t *Tracker) Record(ctx context.Context, subject string, data []byte) error {
 	var msg bus.DiscussionMessage
 	if err := json.Unmarshal(data, &msg); err != nil {
-		return fmt.Errorf("decode: %w", err)
+		return fmt.Errorf("%w: decode: %w", errUnreadable, err)
 	}
 	discussion, err := crewscope.ParseDiscussSubject(subject)
 	if err != nil {
-		return fmt.Errorf("subject: %w", err)
+		return fmt.Errorf("%w: subject: %w", errUnreadable, err)
 	}
 	at := t.sentAt(&msg)
 	return retry.RetryOnConflict(retry.DefaultRetry, func() error {
 		crew := &kubemootv1alpha1.Crew{}
 		key := client.ObjectKey{Namespace: discussion.Namespace, Name: discussion.Crew}
-		if err := t.Client.Get(ctx, key, crew); err != nil {
+		if err := t.reader().Get(ctx, key, crew); err != nil {
 			return client.IgnoreNotFound(err)
 		}
 		if !crew.IsEphemeral() || !Apply(&crew.Status, &msg, at) {

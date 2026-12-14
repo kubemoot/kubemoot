@@ -27,6 +27,9 @@ import (
 // humanSender is the agent name of a person's message: only a person's reply reopens a thread.
 const humanSender = "human"
 
+// RetireSender is who sends the write-up request: the platform, no agent.
+const RetireSender = "kubemoot"
+
 // maxOpenThreads is the schema's bound on status.openThreads. A thread beyond it is counted in
 // status.openThreadsOverflow, which keeps the crew busy: a crew with more open threads than the list holds
 // never looks idle.
@@ -45,6 +48,9 @@ func Apply(status *kubemootv1alpha1.CrewStatus, msg *bus.DiscussionMessage, at t
 	}
 	switch msg.MessageType {
 	case bus.DiscussionMessageMessageTypeThreadStart:
+		if isRetireRequest(msg) {
+			return false // the operator's own request is never the crew's use, whether or not the status shows it yet
+		}
 		return open(status, msg.ThreadID, at)
 	case bus.DiscussionMessageMessageTypeReply:
 		if msg.AgentName == humanSender {
@@ -54,6 +60,14 @@ func Apply(status *kubemootv1alpha1.CrewStatus, msg *bus.DiscussionMessage, at t
 		return settle(status, msg.ThreadID, at)
 	}
 	return false
+}
+
+// RetireKind is the metadata kind that marks the operator's write-up request.
+const RetireKind = "retire"
+
+// isRetireRequest says whether a thread_start is the operator's write-up request, by its metadata.
+func isRetireRequest(msg *bus.DiscussionMessage) bool {
+	return msg.AgentName == RetireSender && msg.Metadata["kind"] == RetireKind
 }
 
 // applyRetireThread records how the write-up request was answered: its synthesis, and the close of its thread.
@@ -97,10 +111,9 @@ func settle(status *kubemootv1alpha1.CrewStatus, thread string, at time.Time) bo
 		status.OpenThreads = slices.Delete(status.OpenThreads, i, i+1)
 		return true
 	}
-	if status.OpenThreadsOverflow > 0 {
-		status.OpenThreadsOverflow--
-		return true
-	}
+	// A close for a thread not in the list changes no count: it may be a late or redelivered close, and the
+	// overflow holds no ids to tell it from a thread past the list's bound. The overflow ends by the maximum
+	// thread age instead.
 	return changed
 }
 
