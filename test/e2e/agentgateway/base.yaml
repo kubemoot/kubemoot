@@ -1,0 +1,87 @@
+# The callers and the tool server of run.sh: the MCP "everything" server, and two agents whose pods
+# hold a projected ServiceAccount token for the audience kubemoot-mcp-gateway. Images are pinned by digest.
+apiVersion: v1
+kind: Namespace
+metadata: {name: tools}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: everything, namespace: tools}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: everything}}
+  template:
+    metadata: {labels: {app: everything}}
+    spec:
+      containers:
+      - name: mcp
+        image: docker.io/library/node@sha256:35531c52ce27b6575d69755c73e65d4468dba93a25644eed56dc12879cae9213
+        command: ["sh", "-c", "npx -y @modelcontextprotocol/server-everything@2.4.1 streamableHttp"]
+        env: [{name: PORT, value: "3001"}, {name: HOST, value: "0.0.0.0"}]
+        ports: [{containerPort: 3001}]
+        resources:
+          requests: {cpu: 100m, memory: 128Mi}
+          limits: {cpu: 500m, memory: 512Mi}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: everything, namespace: tools}
+spec:
+  selector: {app: everything}
+  ports: [{port: 3001, targetPort: 3001}]
+---
+apiVersion: v1
+kind: Namespace
+metadata: {name: crew-a}
+---
+apiVersion: v1
+kind: Namespace
+metadata: {name: crew-b}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: agent-one, namespace: crew-a}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: agent-two, namespace: crew-b}
+---
+apiVersion: v1
+kind: Pod
+metadata: {name: agent-one, namespace: crew-a}
+spec:
+  serviceAccountName: agent-one
+  automountServiceAccountToken: false
+  containers:
+  - name: c
+    image: docker.io/curlimages/curl@sha256:c1fe1679c34d9784c1b0d1e5f62ac0a79fca01fb6377cdd33e90473c6f9f9a69
+    command: ["sleep", "86400"]
+    resources:
+      requests: {cpu: 10m, memory: 16Mi}
+      limits: {cpu: 100m, memory: 64Mi}
+    volumeMounts: [{name: mcp, mountPath: /var/run/secrets/mcp, readOnly: true}]
+  volumes:
+  - name: mcp
+    projected:
+      sources:
+      - serviceAccountToken: {audience: kubemoot-mcp-gateway, expirationSeconds: 600, path: token}
+---
+apiVersion: v1
+kind: Pod
+metadata: {name: agent-two, namespace: crew-b}
+spec:
+  serviceAccountName: agent-two
+  automountServiceAccountToken: false
+  containers:
+  - name: c
+    image: docker.io/curlimages/curl@sha256:c1fe1679c34d9784c1b0d1e5f62ac0a79fca01fb6377cdd33e90473c6f9f9a69
+    command: ["sleep", "86400"]
+    resources:
+      requests: {cpu: 10m, memory: 16Mi}
+      limits: {cpu: 100m, memory: 64Mi}
+    volumeMounts: [{name: mcp, mountPath: /var/run/secrets/mcp, readOnly: true}]
+  volumes:
+  - name: mcp
+    projected:
+      sources:
+      - serviceAccountToken: {audience: kubemoot-mcp-gateway, expirationSeconds: 600, path: token}

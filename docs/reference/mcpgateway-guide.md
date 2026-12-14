@@ -393,6 +393,57 @@ Nowhere except the one upstream request. It is not in a log line, an exception m
 | `mcp.gateway.credential-broker.timeout` | `3s` | How long a lease may take |
 | `mcp.gateway.credential-broker.call-timeout` | `2m` | Safety net for one upstream call made with a person's token |
 
+## Per-call tool authorization
+
+The Java gateway's tool port does not identify its caller: any pod the network admits may call any tool. Per-call tool authorization closes that. Kubemoot adopts [agentgateway](https://agentgateway.dev) (Linux Foundation, Apache-2.0) as the proxy that checks every tool call, and the operator renders its objects from the declarations you already write. It is off by default (`toolGateway.enabled: false`).
+
+### What a call has to pass
+
+An agent calls `/mcp/<server>` on the Service `<gateway>-tools` of its namespace with its projected ServiceAccount token. The token is for the audience `kubemoot-mcp-gateway`, so it cannot be replayed against the API server or another service.
+
+| Call | Answer |
+|------|--------|
+| A tool on the caller's list | Passes |
+| A tool outside the caller's list | Refused, and the tool is not in `tools/list` |
+| No token, a garbage token, a token for another audience or another issuer, an expired token | 401 |
+| A caller no Agent declares, or whose ServiceAccount was deleted | Refused: the operator drops its rule at the next render, which the deletion starts |
+| A gateway with no callers | Every tool is refused: no rule renders as a rule that matches nothing |
+
+Refusal reasons appear in the proxy's logs. An agent sees only the status.
+
+### What the operator renders
+
+For each MCPGateway of implementation `kubemoot`, in its namespace and owned by it:
+
+- a Gateway `<gateway>-tools` and an HTTPRoute, one path `/mcp/<server>` per MCPServer;
+- one AgentgatewayBackend per MCPServer (in-cluster server, bridge or external endpoint, over StreamableHTTP or SSE);
+- one AgentgatewayPolicy that checks the token (Strict mode, the cluster's issuer, the audience, the cluster's signing keys), and one per backend with a CEL rule for each ServiceAccount;
+- the JWKS proxy: a Deployment bound to the ClusterRole `system:service-account-issuer-discovery`, started with `kubectl proxy` limited to `/openid/`, with resource limits, a restricted security context and an image pinned by digest. The API server serves the signing keys to a caller with a credential only, and agentgateway fetches them without one;
+- NetworkPolicies: the JWKS proxy admits only the proxy's pods, and the proxy admits the pods of its own namespace.
+
+The caller list is built from the live Agents and the ServiceAccounts of the namespace on every reconcile, and a change of an Agent, a Crew, an MCPServer or a ServiceAccount starts one. An agent's tools are its `enabledTools` and `disabledTools` after the Crew's workspace access. An entry written `server/tool` names its server. A bare name counts on the one server whose status lists the tool; a bare name two servers offer is given to neither, as for the agent itself. An empty `enabledTools` is every tool but the disabled ones. Two agents of one crew share the crew's ServiceAccount, so a tool is allowed when any of them may call it. An agent that runs as the namespace's `default` account is never admitted.
+
+The condition `ToolAuthzReady` on the MCPGateway reports the outcome, including a cluster that does not have agentgateway's CRDs.
+
+### The seam
+
+Kubemoot does not name agentgateway outside one package. `operator/internal/gateway` defines the input (gateway, servers, callers with their tools) and the `Renderer` interface; `operator/internal/gateway/agentgateway` is the one renderer. The rule `tool-gateway-behind-seam` fails a change that names agentgateway's API group, its kinds or its Go module anywhere else. A second product (ToolHive, or the Kubernetes SIG's AccessPolicy when it matures) is a second renderer that passes `operator/internal/gateway/gatewaytest`: an allowed call works, a tool outside the list is refused, `tools/list` is filtered, no token, a wrong audience, a wrong issuer and an expired token are refused, a removed caller is refused after the next render, and no callers means no tools.
+
+### Install
+
+The operator chart installs agentgateway (`agentgateway-crds` and `agentgateway`, version v1.8.1, images pinned by digest in the chart's values) as dependencies when `toolGateway.enabled` is true:
+
+```yaml
+toolGateway:
+  enabled: true
+```
+
+The cluster needs the Gateway API CRDs (standard channel, v1) first; agentgateway's chart does not install them. The operator reads the issuer of the cluster's tokens from its own token. Set `toolGateway.issuer` when the issuer is not the one the operator's token carries. agentgateway's resources are v1alpha1, which is why the version is pinned.
+
+### Not yet through the proxy
+
+The agent runtime and the sidecar still call the Java gateway's REST tool routes. Both get the projected token (its path is in `KUBEMOOT_GATEWAY_TOKEN_FILE` and the mesh contract's `tools.tokenFile`) when authorization is on. Until they call `/mcp/<server>` through the proxy, the proxy checks nothing an agent sends. The Java gateway also serves per-person credentials, tool overrides, argument rules, the tool index and the meta-tools, which agentgateway does not.
+
 ## Connections to MCP servers
 
 A hosted MCP server's edge closes connections that sit idle, and a request sent on a connection the remote side already closed fails with "Connection reset by peer". The gateway keeps its HTTP connections to MCP servers in one pool that drops a connection before that happens:
