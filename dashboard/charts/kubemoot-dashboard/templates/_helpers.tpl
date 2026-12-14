@@ -292,3 +292,29 @@ global.installCA.configMap when it sets one, else this chart's own value.
 {{- $fromGlobal := dig "installCA" "configMap" "" $global -}}
 {{- $fromGlobal | default .Values.installCA.configMap -}}
 {{- end }}
+
+{{/*
+The install mode: global.mode, "demo" (the default) or "production". The operator chart sets it once
+for itself and this subchart. An explicit value of a setting that follows the mode wins over it.
+*/}}
+{{- define "kubemoot-dashboard.mode" -}}
+{{- $m := (.Values.global).mode | default "demo" -}}
+{{- if not (has $m (list "demo" "production")) -}}
+{{- fail (printf "global.mode must be demo or production, got %q" $m) -}}
+{{- end -}}
+{{- $m -}}
+{{- end }}
+
+{{/* Anonymous read-only viewing: true in demo, false in production, unless auth.anonymousReadOnly is set. Renders "true" or nothing. */}}
+{{- define "kubemoot-dashboard.anonymousReadOnly" -}}
+{{- $on := eq (include "kubemoot-dashboard.mode" .) "demo" -}}
+{{- if not (kindIs "invalid" .Values.auth.anonymousReadOnly) -}}{{- $on = .Values.auth.anonymousReadOnly -}}{{- end -}}
+{{- if $on -}}true{{- end -}}
+{{- end }}
+
+{{/* Crew namespace discovery: true in demo, false in production, unless rbac.crewNamespaceDiscovery is set. Renders "true" or nothing. */}}
+{{- define "kubemoot-dashboard.crewNamespaceDiscovery" -}}
+{{- $on := eq (include "kubemoot-dashboard.mode" .) "demo" -}}
+{{- if not (kindIs "invalid" .Values.rbac.crewNamespaceDiscovery) -}}{{- $on = .Values.rbac.crewNamespaceDiscovery -}}{{- end -}}
+{{- if $on -}}true{{- end -}}
+{{- end }}

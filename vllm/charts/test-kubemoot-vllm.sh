@@ -212,6 +212,23 @@ rejects "is not a count such as" -f "$example" --set 'models[0].parameters=big'
 rejects "is not a count such as" -f "$example" --set 'models[0].parameters=14'
 rejects "is not one of tool-calling, reasoning, vision" -f "$example" --set 'models[0].capabilities[0]=flying'
 
+# ---- the install mode (global.mode) ----------------------------------------
+# demo and unset: no network policy. production: one policy that admits only Kubemoot on the model ports.
+for demo in "" "--set global.mode=demo"; do
+  # shellcheck disable=SC2086
+  [ "$(get "$(render -f "$example" $demo)" NetworkPolicy .kind)" = "" ] || fail "demo rendered a NetworkPolicy"
+done
+prod="$(render -f "$example" --set global.mode=production)"
+[ "$(get "$prod" NetworkPolicy '.spec.policyTypes[0]')" = "Ingress" ] || fail "production renders no ingress policy"
+[ "$(get "$prod" NetworkPolicy '.spec.ingress[0].from | length')" = "2" ] || fail "production admits other than crew namespaces and the operator chart"
+[ "$(get "$prod" NetworkPolicy '.spec.ingress[0].ports | length')" = "$(get "$prod" Service '.spec.ports | length')" ] || fail "the policy ports differ from the Service's"
+[ "$(get "$prod" NetworkPolicy '.spec.podSelector.matchLabels["app.kubernetes.io/instance"]')" = "vg" ] || fail "the policy selects other pods than the release's"
+# An explicit value beats the mode, in both directions; allowFrom adds a peer.
+[ "$(get "$(render -f "$example" --set global.mode=production --set networkPolicy.enabled=false)" NetworkPolicy .kind)" = "" ] || fail "explicit false lost to production"
+[ "$(get "$(render -f "$example" --set networkPolicy.enabled=true)" NetworkPolicy .kind)" = "NetworkPolicy" ] || fail "explicit true lost to demo"
+[ "$(get "$(render -f "$example" --set global.mode=production --set 'networkPolicy.allowFrom[0].namespaceSelector.matchLabels.team=obs')" NetworkPolicy '.spec.ingress[0].from | length')" = "3" ] || fail "allowFrom is not added"
+rejects "global.mode must be demo or production" -f "$example" --set global.mode=strict
+
 # ---- the launcher ------------------------------------------------------------
 python3 -B -I "$here/launcher_test.py" >/dev/null 2>&1 || { python3 -B -I "$here/launcher_test.py" 2>&1 | tail -30; fail "launcher tests failed"; }
 

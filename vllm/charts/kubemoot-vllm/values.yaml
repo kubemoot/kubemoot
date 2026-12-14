@@ -122,3 +122,14 @@ metrics:
 #       - --gpu-memory-utilization=0.95
 #       - --max-model-len=16384
 models: []
+
+# A network policy on the server's pod (production profile). Unset (null) follows global.mode,
+# the install mode the Kubemoot operator chart documents (docs/operating/hardened-production-profile.md):
+# off in demo, on in production. Install this chart with the same --set global.mode=production.
+# An explicit true or false wins in either mode. vLLM has no authentication, so the policy admits
+# only Kubemoot: pods in the namespaces that hold crews and the operator chart's pods.
+networkPolicy:
+  enabled: null
+  # Further peers admitted to the model ports, as NetworkPolicy "from" entries
+  # (for example a Prometheus namespace).
+  allowFrom: []

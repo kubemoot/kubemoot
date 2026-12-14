@@ -3,6 +3,18 @@
 replicaCount: 1
 
 global:
+  # The install mode: demo (the default) or production. One choice that sets a group of
+  # defaults; each setting below that says "unset follows the mode" keeps any value you give it,
+  # in either mode. demo is the quickstart and a first install: easy to use, with the access an
+  # installer expects (the cross-person conversation and break-glass bus roles bound to
+  # access.subjects, a Moot that allows anonymous callers, the dashboard readable without signing
+  # in). production is the hardened profile for a security team: those grants are shipped
+  # unbound, the dashboard and the Moot refuse anonymous callers, the liaison requires a token
+  # or Kubernetes token auth, and NATS's monitoring port and the model servers get network
+  # policies. docs/operating/hardened-production-profile.md lists each default, what it costs
+  # and how to grant the access a person needs. The key sits under global so the dashboard
+  # subchart and the kubemoot-vllm chart (install it with the same --set global.mode=...) read it.
+  mode: demo
   # Registry and namespace prefixed to every Kubemoot image below (operator,
   # components, test runner). Public releases are published to GHCR. A private
   # mirror sets this to its own registry, e.g. harbor.example.com/kubemoot, and
@@ -54,6 +66,26 @@ fitness:
 # sees the models that crew runs on. An install that must hide it sets false.
 catalog:
   readableByAuthenticated: true
+
+# Who the install binds its two audited cross-person roles to. Both roles always ship; whether
+# they are bound follows the mode (unset), or the value you give. In demo, the installer holds
+# them: the subjects below, by default the group system:masters that a kind or kubeadm admin
+# belongs to (a cluster-admin already passes every RBAC check, so this changes nothing there and
+# only makes the grant visible). In production nobody holds them until you bind them.
+access:
+  # Subjects the roles bind to when bound: [{kind: User|Group|ServiceAccount, name, namespace}].
+  subjects:
+    - kind: Group
+      name: system:masters
+  # kubemoot-conversation-reader and kubemoot-conversation-controller (kmctl --all, the
+  # dashboard's All callers): every caller's conversations, audited with a stated reason.
+  # Unset: bound in demo, not in production.
+  conversations:
+    bind: null
+  # The break-glass BusAccess role (<release>-kubemoot-operator-bus-breakglass): a one-hour
+  # credential to one namespace's bus. Unset: bound in demo, not in production.
+  breakGlass:
+    bind: null
 
 # The operator caches every kind it watches, so memory grows with the cluster: raise requests and the limit together. No CPU limit, so start-up bursts are not throttled.
 resources:
@@ -149,9 +181,24 @@ security:
   # Needs a CNI that enforces NetworkPolicy. docs/concepts/network-policies.md lists what
   # each CNI enforces.
   networkPolicies:
-    enabled: false
+    # On in both modes. Set false to turn them all off (the operator then deletes what it generated).
+    enabled: true
     # The ingress set. Applies only with enabled: true.
     ingress: true
+    # Production defaults (unset follows the mode: off in demo, on in production), each rendered by this
+    # chart as plain NetworkPolicy objects and needing a CNI that enforces them.
+    #   natsMonitoring: the NATS server's HTTP monitoring port 8222 admits only this release's
+    #     pods (the operator and the dashboard) and the pods of the NATS namespace, and every
+    #     other NATS port stays open as before. The namespace comes from nats.url.
+    #   modelServers: see the kubemoot-vllm chart, which renders the policy for its own pod
+    #     when it gets the same global.mode.
+    natsMonitoring:
+      enabled: null
+      # Labels of the NATS server pods (the upstream nats chart's).
+      podLabels:
+        app.kubernetes.io/name: nats
+      # Further peers allowed to reach port 8222, as NetworkPolicy "from" entries.
+      allowFrom: []
     egress:
       # Off: no egress policy. Declared: restrict only the workloads that set spec.egress.
       mode: "Off"
@@ -502,7 +549,8 @@ schedulingCrew:
   # token with get on the Crew (kmoot sends your kubeconfig's token). true lets any caller
   # that can reach the crew ask, as the anonymous caller (the namespace's Moot,
   # spec.door.access.allowAnonymous).
-  allowAnonymous: false
+  # Unset (null) follows the mode: true in demo, false in production. An explicit value wins.
+  allowAnonymous: null
   # Doors that sign people in and may say who is asking, such as the crew liaison with a hop
   # key: the Moot's spec.door.access.trustedHops, each {name, publicKeys: [<PEM public key>]}.
   # Empty trusts no door. With one, set askers (the rule that decides which of those people may
@@ -572,7 +620,10 @@ liaison:
     # caller's token is passed to the crew's gateway, and a ticket can be read only by the
     # caller who asked. A shared token above still works and acts as an anonymous caller.
     # Off, the liaison behaves as it always has.
-    kubernetesTokens: false
+    # Unset (null) follows the mode: false in demo, true in production. In production the render
+    # fails unless this is on or a token (token or existingSecret) is set, so /mcp never
+    # trusts the caller's network position.
+    kubernetesTokens: null
     # With kubernetesTokens on, accept a caller that sends no token as anonymous.
     allowAnonymous: false
     # Services whose acceptance of a person's own bearer token proves who that person is, so a
@@ -1084,7 +1135,13 @@ dashboard:
     # live feed and no stored data, so it finds the namespaces that hold crews by listing Crews (it
     # lists namespaces, not data). Each namespace is then checked with the signed-in person's own
     # token, and every list the person sees is made in one such namespace with that token.
-    crewNamespaceDiscovery: true
+    # Unset (null) follows the mode: true in demo, false in production (a person then sees the
+    # namespaces their own RBAC lets them list). An explicit value wins.
+    crewNamespaceDiscovery: null
+  # Dashboard sign-in follows the same mode. auth.anonymousReadOnly is unset (true in demo, false
+  # in production); auth.trustedProxy stays off in both unless you turn it on or set auth.oidc.enabled.
+  auth:
+    anonymousReadOnly: null
   # The dashboard's NATS user: "observer" of the cluster account. The operator makes the Secret
   # in the dashboard's namespace. The observer may subscribe to the namespaces' live feed
   # (from.>) and its own reply prefix, and holds no JetStream grant: everything else the

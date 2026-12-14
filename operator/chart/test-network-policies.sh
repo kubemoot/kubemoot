@@ -20,9 +20,13 @@ want() { # want <rendered> <name> <value>
   [ "$got" = "$3" ] || fail "$2 is '$got', want '$3'"
 }
 
-# Flag off (the default): the operator is told nothing, so it creates nothing.
-out="$(render kubemoot-operator)"
-grep -q 'KUBEMOOT_NETPOL' <<<"$out" && fail "default render sets network policy variables"
+# On by default, in both install modes.
+want "$(render kubemoot-operator)" KUBEMOOT_NETPOL_ENABLED true
+want "$(render kubemoot-operator --set global.mode=production)" KUBEMOOT_NETPOL_ENABLED true
+
+# Flag off: the operator is told nothing, so it creates nothing.
+out="$(render kubemoot-operator --set security.networkPolicies.enabled=false)"
+grep -q 'KUBEMOOT_NETPOL' <<<"$out" && fail "a render with the flag off sets network policy variables"
 
 # Flag on, defaults: ingress on, egress off, Cilium auto, kube-dns.
 out="$(render kubemoot-operator --set security.networkPolicies.enabled=true)"

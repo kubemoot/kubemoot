@@ -14,3 +14,34 @@ rules:
   - apiGroups: ["kubemoot.ai"]
     resources: ["crews/conversations"]
     verbs: ["get", "list"]
+{{- if include "kubemoot-operator.modeBool" (list . .Values.access.conversations.bind true false) }}
+---
+# Demo mode (or access.conversations.bind=true): the installer's subjects (access.subjects) hold both
+# cross-person conversation roles. Production ships them unbound; bind them as
+# docs/operating/hardened-production-profile.md shows.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ include "kubemoot-operator.fullname" . }}-conversation-access
+  labels:
+    {{- include "kubemoot-operator.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: kubemoot-conversation-reader
+subjects:
+  {{- include "kubemoot-operator.accessSubjects" . | nindent 2 }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ include "kubemoot-operator.fullname" . }}-conversation-control
+  labels:
+    {{- include "kubemoot-operator.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: kubemoot-conversation-controller
+subjects:
+  {{- include "kubemoot-operator.accessSubjects" . | nindent 2 }}
+{{- end }}

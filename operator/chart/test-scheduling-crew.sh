@@ -154,8 +154,14 @@ window="$(render "${servers[@]}" --set schedulingCrew.retention.conversationWind
 [ "$(get "$window" Crew kubemoot-scheduling .spec.retention.conversations.window)" = "36h" ] || fail "schedulingCrew.retention.conversationWindow does not reach the crew"
 
 # Who may ask is explicit: identity is required unless the installer allows anonymous callers.
-[ "$(get "$out" Moot kubemoot-scheduling .spec.door.access.allowAnonymous)" = "false" ] \
-  || fail "the namespace's door does not require identity by default"
+# The default follows the install mode: anonymous in demo, identity required in production.
+[ "$(get "$out" Moot kubemoot-scheduling .spec.door.access.allowAnonymous)" = "true" ] \
+  || fail "the demo mode's door does not allow anonymous callers"
+prodmode="$(render "${servers[@]}" --set global.mode=production)"
+[ "$(get "$prodmode" Moot kubemoot-scheduling .spec.door.access.allowAnonymous)" = "false" ] \
+  || fail "the namespace's door does not require identity in production"
+[ "$(get "$(render "${servers[@]}" --set global.mode=production --set schedulingCrew.allowAnonymous=true)" Moot kubemoot-scheduling .spec.door.access.allowAnonymous)" = "true" ] \
+  || fail "an explicit allowAnonymous lost to production"
 [ "$(get "$out" Crew kubemoot-scheduling '.spec.discussion | has("access")')" = "false" ] \
   || fail "the crew carries an access block: it moved to the Moot"
 anon="$(render "${servers[@]}" --set schedulingCrew.allowAnonymous=true)"
@@ -186,6 +192,6 @@ acc="$(moot_access "$trusted")"
 [ "$(yq '.trustedHops[0].publicKeys | length' <<<"$acc")" = 1 ] || fail "the hop's public key is lost"
 [ "$(yq '.askers | has("anySignedIn")' <<<"$acc")" = true ] || fail "askers did not reach the Moot"
 [ "$(yq '.hashKeySecretRef.name' <<<"$acc")" = hash ] || fail "hashKeySecretRef did not reach the Moot"
-[ "$(yq '.allowAnonymous' <<<"$acc")" = false ] || fail "listing a hop changed allowAnonymous"
+[ "$(yq '.allowAnonymous' <<<"$acc")" = true ] || fail "listing a hop changed allowAnonymous (demo mode: anonymous)"
 
 echo "PASS: scheduling crew render tests"
