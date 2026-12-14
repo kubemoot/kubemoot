@@ -6,7 +6,7 @@ import { gateRequest, parseAsk, proxyGateway, refusal } from '#lib/server/gatewa
  *
  * Asks the crew a question as the signed-in person: a new conversation, or a follow-up when
  * the body names a conversationId. The question goes to the crew's discussion gateway with the
- * person's own bearer token, exactly as kmctl sends it, so the gateway's access rules and
+ * person's own bearer token, exactly as kmoot sends it, so the gateway's access rules and
  * ownership apply and the conversation belongs to the person. The gateway's refusals (401, 403,
  * 404 for a conversation that is not theirs) come back with the same status.
  */

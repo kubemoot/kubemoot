@@ -2,7 +2,7 @@
 The dashboard map: for each kind of Kubemoot object, the path of the shipped dashboard or
 panel that shows its runtime data, with the variables the path takes. Paths only; the base
 address of the dashboard product is each UI's own setting (CrewForge, the Kubemoot
-dashboard and kmctl read this one ConfigMap and follow its paths, so they cannot drift).
+dashboard and kmoot read this one ConfigMap and follow its paths, so they cannot drift).
 The dashboard uids and panel ids it names are the ones in dashboards/*.json.
 */ -}}
 {{- if .Values.grafana.dashboards.enabled }}

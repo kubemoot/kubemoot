@@ -49,7 +49,7 @@ spec:
             - name: OLLAMA_KEEP_ALIVE
               value: "1h"        # keep the model resident between discussion phases
             - name: OLLAMA_CONTEXT_LENGTH
-              value: "8192"      # the window every model is served at (Ollama's default is 4096); kmctl declares the same 8192 for the CPU model
+              value: "8192"      # the window every model is served at (Ollama's default is 4096); kmoot declares the same 8192 for the CPU model
           resources:
             requests:
               cpu: 500m       # a scheduling floor only; no CPU limit, so inference uses every idle core

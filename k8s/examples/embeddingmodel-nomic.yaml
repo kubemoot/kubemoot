@@ -1,6 +1,6 @@
 # EmbeddingModel example using nomic-embed-text
 # Requires: a ModelServer pointing to Ollama that has nomic-embed-text, or a Model
-# (kmctl model add) that asks for it on one
+# (kubectl kmoot model add) that asks for it on one
 #
 # Usage:
 #   kubectl apply -f embeddingmodel-nomic.yaml

@@ -27,11 +27,11 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('the Crews page', () => {
-	it('has a ... menu on every crew card and no kmctl hint', async () => {
+	it('has a ... menu on every crew card and no kmoot hint', async () => {
 		render(Page);
 		await screen.findByText('alpha');
 		expect(screen.getAllByRole('button', { name: /^Actions for / })).toHaveLength(2);
-		expect(document.body.textContent).not.toContain('kmctl');
+		expect(document.body.textContent).not.toContain('kmoot');
 		expect(document.body.textContent).not.toContain('Remove a crew');
 	});
 

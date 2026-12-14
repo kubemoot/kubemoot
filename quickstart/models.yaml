@@ -1,5 +1,5 @@
 # Models Kubemoot suggests, with the memory each uses. This is a suggestion, not a limit:
-# kmctl install also accepts any model name you type. The list comes with the Kubemoot release.
+# kubectl kmoot install also accepts any model name you type. The list comes with the Kubemoot release.
 #
 # overheadGB:      the model server's own memory on top of the model, in GB (the same for every model)
 # ollama:          the Ollama tag
@@ -9,10 +9,10 @@
 #                  repositories are about 6, 10 and 19 GB for the 8B, 14B and 32B models
 # contextGBPer16k: the KV cache of 16384 tokens at f16, in GB: 2 x layers x kvHeads x headDim x 2 bytes x 16384
 # downloads:       what a CPU install downloads besides the chat model: an `image` (its compressed size on
-#                  amd64) or a `model` (an Ollama model); sizeGB is in GB. kmctl and the README table read these.
+#                  amd64) or a `model` (an Ollama model); sizeGB is in GB. kmoot and the README table read these.
 # tested:          true once a Kubemoot crew has been tested on the model
 #
-# kmctl estimates the memory a model uses as sizeGB + contextGBPer16k x (context / 16384) + overheadGB.
+# kmoot estimates the memory a model uses as sizeGB + contextGBPer16k x (context / 16384) + overheadGB.
 overheadGB: 0.5
 downloads:
   - image: ollama/ollama

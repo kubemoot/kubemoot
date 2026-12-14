@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 
 // The dashboard is read-only, so no browser code may send a request that changes state.
 // A fetch with a POST, PUT, PATCH or DELETE method, or a method held in a variable that
-// cannot be judged here, fails this test; a write belongs in kmctl, CrewForge or kubectl.
+// cannot be judged here, fails this test; a write belongs in kmoot, CrewForge or kubectl.
 
 const SRC = fileURLToPath(new URL('.', import.meta.url));
 const WRITE_METHOD = /method:\s*['"`](POST|PUT|PATCH|DELETE)['"`]/i;

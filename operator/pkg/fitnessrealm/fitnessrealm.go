@@ -10,7 +10,7 @@ You may obtain a copy of the License at
 
 // Package fitnessrealm decides whether two fitness runs ran on the same realm.
 // It is pure: it reads the RealmSnapshot a suite records in status and returns
-// digests, differences, and resource notes, so the operator, kmctl, and any other
+// digests, differences, and resource notes, so the operator, kmoot, and any other
 // client that reads the status agree on what "comparable" means.
 package fitnessrealm
 

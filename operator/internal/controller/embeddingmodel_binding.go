@@ -146,7 +146,7 @@ func embeddingCandidateBefore(em *aiv1alpha1.EmbeddingModel, a, b embeddingCandi
 
 // noServerMessage tells the cluster owner what to add when no server has the model.
 func noServerMessage(em *aiv1alpha1.EmbeddingModel, skipped []string) string {
-	msg := fmt.Sprintf("No ready ModelServer has embedding model %s. Serve it from a ModelServer (the catalog lists it once the server answers), or add a Model for %s to a server that downloads models (kmctl model add) and the operator downloads it there",
+	msg := fmt.Sprintf("No ready ModelServer has embedding model %s. Serve it from a ModelServer (the catalog lists it once the server answers), or add a Model for %s to a server that downloads models (kubectl kmoot model add) and the operator downloads it there",
 		em.Spec.Model, em.Spec.Model)
 	if len(skipped) > 0 {
 		msg += "; skipped for vector size: " + strings.Join(skipped, "; ")

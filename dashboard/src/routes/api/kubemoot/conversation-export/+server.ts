@@ -64,7 +64,7 @@ function requestedIds(url: URL): string[] | null {
 export const GET: RequestHandler = async ({ url }) => {
 	const scope = tryCrewScope(url.searchParams.get('namespace'), url.searchParams.get('crew'));
 	if (!scope) return fail('a valid namespace and crew are required', 400);
-	if (url.searchParams.has('allowUnscreened')) return fail('an unscreened export is not available here; use kmctl', 400);
+	if (url.searchParams.has('allowUnscreened')) return fail('an unscreened export is not available here; use kubectl kmoot', 400);
 	const ids = requestedIds(url);
 	if (!ids) return fail(`id is required: one to ${MAX_EXPORT_IDS} conversation ids of letters, digits, - or _`, 400);
 	const denied = await guardNamespace(scope.namespace);
