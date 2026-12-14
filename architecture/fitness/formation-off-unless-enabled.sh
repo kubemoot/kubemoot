@@ -2,7 +2,7 @@
 # Rule: formation-off-unless-enabled
 # ADL: ASSERT [formation-off-unless-enabled] a Moot forms no crew on its own unless its spec.crews.formation.enabled is true: the field defaults to false, an unset policy is read as formation off, and admission refuses first on that before it reads anything else
 # Generated from adl/ by prompts/generate-fitness.md. Regenerate; never hand-edit.
-# Engine: arch_read_production_code and arch_scan (for the kubebuilder markers, which are comments), judged by awk and grep over the pool types and the pool admission file.
+# Engine: arch_read_production_code and arch_scan (kubebuilder markers are comments), judged by awk and grep over the pool types and the pool admission file.
 set -uo pipefail
 # shellcheck source=lib/lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/lib.sh"
@@ -25,20 +25,22 @@ code=""
 if ! code="$(arch_read_production_code)"; then code=""; fi
 types="$(file_text "${code}" "${types_path}")"
 pool="$(file_text "${code}" "${pool_path}")"
-# The comments are kept for the kubebuilder markers, which are comment lines.
+# Comments are kept for the kubebuilder markers, which are comment lines.
 marked="$(file_text "$(arch_scan '.' '' keep '*.go')" "${types_path}")"
+
+# formation-off-unless-enabled/nothing-read: with no types file or no admission file nothing was checked, and the other cases are not judged.
 if [ -z "${types}" ] || [ -z "${pool}" ]; then
-  arch_fail "the tree holds no ${types_path} or no ${pool_path}, so nothing can be checked"
+  arch_fail nothing-read "the tree holds no ${types_path} or no ${pool_path}, so nothing can be checked"
   arch_done
-  exit 0
+  exit $?
 fi
 
-# default-on: the kubebuilder default of Enabled in MootFormation is true.
-marker="$(awk '/^type MootFormation struct/ { on = 1 } on && /\+kubebuilder:default=/ { m = $0 } on && /^[[:space:]]*Enabled[[:space:]]/ { print m; exit }' <<<"${marked}")"
+# formation-off-unless-enabled/default-on: the kubebuilder default of Enabled in MootFormation is true.
+marker="$(awk '/^type MootFormation struct/ { on = 1 } on && /^[[:space:]]*$/ { m = "" } on && /\+kubebuilder:default=/ { m = $0 } on && /^[[:space:]]*Enabled[[:space:]]/ { print m; exit }' <<<"${marked}")"
 if grep -qE 'default=true' <<<"${marker}"; then
   arch_fail default-on "the Enabled field of MootFormation in ${types_path} defaults to true: ${marker}"
 fi
-# default-on: EffectiveCrews gives FormationEnabled the value true other than by copying Formation.Enabled.
+# formation-off-unless-enabled/default-on: EffectiveCrews gives FormationEnabled true only by copying Formation.Enabled.
 effective="$(func_body "${types}" EffectiveCrews)"
 if [ -z "${effective}" ]; then
   arch_fail default-on "EffectiveCrews is not in ${types_path}, so the default of FormationEnabled cannot be checked"
@@ -46,13 +48,13 @@ elif grep -qE 'FormationEnabled[[:space:]]*(:=|=|:)[[:space:]]*true' <<<"${effec
   arch_fail default-on "EffectiveCrews in ${types_path} gives FormationEnabled the value true"
 fi
 
-# not-checked-first: the first entry of formationChecks is checkFormationEnabled.
+# formation-off-unless-enabled/not-checked-first: the first entry of formationChecks is checkFormationEnabled.
 first="$(awk '/^var formationChecks/ { on = 1; next } on && NF { gsub(/[[:space:],]/, ""); print; exit }' <<<"${pool}")"
 if [ "${first}" != checkFormationEnabled ]; then
   arch_fail not-checked-first "the first entry of formationChecks in ${pool_path} is '${first}', not checkFormationEnabled"
 fi
 
-# check-not-run: AdmitFormation loops over the whole formationChecks list and never leaves or skips a check.
+# formation-off-unless-enabled/check-not-run: AdmitFormation loops over the whole formationChecks list and never leaves or skips a check.
 admit="$(func_body "${pool}" AdmitFormation)"
 if ! grep -qE 'range[[:space:]]+formationChecks' <<<"${admit}"; then
   arch_fail check-not-run "AdmitFormation in ${pool_path} does not loop over formationChecks"
