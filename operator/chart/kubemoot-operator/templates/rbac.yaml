@@ -47,6 +47,19 @@ rules:
   verbs:
   - create
 - apiGroups:
+  - agentgateway.dev
+  resources:
+  - agentgatewaybackends
+  - agentgatewaypolicies
+  verbs:
+  - create
+  - delete
+  - get
+  - list
+  - patch
+  - update
+  - watch
+- apiGroups:
   - apps
   resources:
   - deployments
@@ -104,6 +117,7 @@ rules:
 - apiGroups:
   - gateway.networking.k8s.io
   resources:
+  - gateways
   - httproutes
   verbs:
   - create
@@ -270,6 +284,14 @@ rules:
   - patch
   - update
   - watch
+- apiGroups:
+  - rbac.authorization.k8s.io
+  resourceNames:
+  - system:service-account-issuer-discovery
+  resources:
+  - clusterroles
+  verbs:
+  - bind
 - apiGroups:
   - rbac.authorization.k8s.io
   resources:

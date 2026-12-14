@@ -78,6 +78,9 @@ type MCPGatewayReconciler struct {
 	// NetPol narrows the gateway's tool port to the crew's namespace when the network
 	// policy flag is on. Nil leaves the tool port open to every pod.
 	NetPol *NetPolicySync
+	// ToolAuthz is the tool gateway seam: the product that checks every tool call and the issuer
+	// of the tokens it checks. Nil turns it off.
+	ToolAuthz *ToolAuthz
 }
 
 // +kubebuilder:rbac:groups=kubemoot.ai,resources=mcpgateways,verbs=get;list;watch;create;update;patch;delete
@@ -163,6 +166,11 @@ func (r *MCPGatewayReconciler) registerAndReport(ctx context.Context, gateway *k
 		return r.failRegistration(ctx, gateway, err)
 	}
 	r.syncToolInventory(ctx, gateway, mcpServers, registeredServers)
+	if err := r.syncToolAuthz(ctx, gateway, mcpServers); err != nil && !meta.IsNoMatchError(err) {
+		logf.FromContext(ctx).Error(err, "Applying the tool authorization objects failed; they are applied again")
+		_, _ = r.updateStatusFromDeployment(ctx, gateway, deployment, registeredServers)
+		return ctrl.Result{}, err
+	}
 	return r.updateStatusFromDeployment(ctx, gateway, deployment, registeredServers)
 }
 
@@ -1266,7 +1274,11 @@ func (r *MCPGatewayReconciler) handleDeletion(ctx context.Context, gateway *kube
 
 	log.Info("Handling MCPGateway deletion", "name", gateway.Name)
 
-	// Deployment and Service will be garbage collected via owner references
+	// Deployment and Service will be garbage collected via owner references; the cluster-scoped
+	// binding of the tool gateway's JWKS proxy is not.
+	if err := r.removeToolAuthz(ctx, gateway); err != nil {
+		return ctrl.Result{}, err
+	}
 
 	// Remove finalizer
 	if err := removeFinalizer(ctx, r.Client, gateway, mcpGatewayFinalizer); err != nil {
@@ -2464,6 +2476,24 @@ func (r *MCPGatewayReconciler) SetupWithManager(mgr ctrl.Manager) error {
 			&kubemootv1alpha1.Moot{},
 			handler.EnqueueRequestsFromMapFunc(r.findGatewaysInNamespace),
 			specChangedOnly,
+		).
+		// Watch the Agents, the Crew and the ServiceAccounts: the tool gateway allows each caller
+		// the tools its agents declare, so an added, edited or removed agent or account reaches the
+		// rules on the reconcile this starts, and a removed account is refused at once.
+		Watches(
+			&kubemootv1alpha1.Agent{},
+			handler.EnqueueRequestsFromMapFunc(r.findGatewaysInNamespace),
+			specChangedOnly,
+		).
+		Watches(
+			&kubemootv1alpha1.Crew{},
+			handler.EnqueueRequestsFromMapFunc(r.findGatewaysInNamespace),
+			specChangedOnly,
+		).
+		Watches(
+			&corev1.ServiceAccount{},
+			handler.EnqueueRequestsFromMapFunc(r.findGatewaysInNamespace),
+			builder.WithPredicates(accountAddedOrRemoved()),
 		).
 		// Watch MCPCatalogs — same spec-change-only filter.
 		Watches(
