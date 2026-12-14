@@ -1,0 +1,59 @@
+{{- /*
+Production profile (global.mode, or security.networkPolicies.natsMonitoring.enabled=true): the NATS
+server's HTTP monitoring port 8222 has no authentication, so only this release's pods (the operator,
+which reads it for scale to zero, and the dashboard's NATS page) and the pods of the NATS namespace
+reach it. Every other port stays open to everyone, as before: a policy that selects a pod denies
+all its other ingress, so the first rule re-admits ports 1 to 8221 and 8223 to 65535. The
+namespace is the one nats.url names (nats.<service>.<namespace>.svc...). Needs a CNI that enforces
+NetworkPolicy; the upstream nats chart's pods carry the labels in ...natsMonitoring.podLabels.
+*/ -}}
+{{- $np := .Values.security.networkPolicies }}
+{{- if and .Values.nats.enabled $np.enabled (include "kubemoot-operator.modeBool" (list . $np.natsMonitoring.enabled false true)) }}
+{{- $host := regexReplaceAll "^[a-z]+://([^:/,]+).*$" (.Values.nats.url | default "") "${1}" }}
+{{- $parts := splitList "." $host }}
+{{- if lt (len $parts) 3 }}
+{{- fail (printf "security.networkPolicies.natsMonitoring needs nats.url to name the service as <service>.<namespace>.svc, got %q" .Values.nats.url) }}
+{{- end }}
+{{- $natsNS := index $parts 1 }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "kubemoot-operator.fullname" . }}-nats-monitoring
+  namespace: {{ $natsNS }}
+  labels:
+    {{- include "kubemoot-operator.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- toYaml $np.natsMonitoring.podLabels | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    # Every port but the monitoring port, from anywhere, as without the policy.
+    - ports:
+        - {port: 1, endPort: 8221, protocol: TCP}
+        - {port: 8223, endPort: 65535, protocol: TCP}
+    # The monitoring port: the NATS namespace's own pods, this release's operator and dashboard.
+    - from:
+        - podSelector: {}
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Release.Namespace }}
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/instance: {{ .Release.Name }}
+              app.kubernetes.io/name: {{ include "kubemoot-operator.name" . }}
+        {{- if .Values.dashboard.enabled }}
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Release.Namespace }}
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/instance: {{ .Release.Name }}
+              app.kubernetes.io/name: {{ .Values.dashboard.nameOverride | default "dashboard" }}
+        {{- end }}
+        {{- with $np.natsMonitoring.allowFrom }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      ports:
+        - {port: 8222, protocol: TCP}
+{{- end }}

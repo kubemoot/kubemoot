@@ -376,7 +376,8 @@ subjects:
   name: {{ include "kubemoot-operator.serviceAccountName" . }}
   namespace: {{ .Release.Namespace }}
 ---
-# Break-glass access to one namespace's NATS account is a BusAccess. Nobody holds this by default:
+# Break-glass access to one namespace's NATS account is a BusAccess. In production nobody holds this by default
+# (in demo access.subjects do):
 # bind it (to a person or a group) for the people who may troubleshoot a namespace's bus. The
 # credential it yields lives at most an hour and every issue is an Event and a log line.
 apiVersion: rbac.authorization.k8s.io/v1
@@ -396,3 +397,20 @@ rules:
   - list
   - watch
   - delete
+{{- if include "kubemoot-operator.modeBool" (list . .Values.access.breakGlass.bind true false) }}
+---
+# Demo mode (or access.breakGlass.bind=true): the installer's subjects (access.subjects) hold the
+# break-glass role. Production ships it unbound.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ include "kubemoot-operator.fullname" . }}-bus-breakglass
+  labels:
+    {{- include "kubemoot-operator.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ include "kubemoot-operator.fullname" . }}-bus-breakglass
+subjects:
+  {{- include "kubemoot-operator.accessSubjects" . | nindent 2 }}
+{{- end }}

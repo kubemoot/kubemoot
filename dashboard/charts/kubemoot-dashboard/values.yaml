@@ -34,7 +34,10 @@ rbac:
   # person's own token may `get` Crews there (a SelfSubjectAccessReview), and every list a person
   # sees is made in one such namespace with their token. Off, the ServiceAccount holds only the
   # TokenReview right and a signed-in person sees no namespace.
-  crewNamespaceDiscovery: true
+  # Unset (null) follows the install mode, global.mode (set once on the operator chart): on in demo,
+  # off in production, where a person sees the namespaces their own RBAC lets them list. An
+  # explicit true or false wins in either mode.
+  crewNamespaceDiscovery: null
   # Sign-in needs only the right to create TokenReviews, which the chart always grants. This
   # ClusterRole, for reading Kubemoot CRDs and K8s resources, is created only when
   # auth.anonymousReadOnly is true: signed-in people read with their own token. Every rule
@@ -89,7 +92,9 @@ auth:
   # false: no one sees anything before signing in. true: a visitor who has not signed in sees
   # the read views with the dashboard's own ServiceAccount (the chart then creates the read-only
   # ClusterRole below) and can never ask or change anything.
-  anonymousReadOnly: false
+  # Unset (null) follows the install mode, global.mode (default demo): true in demo, false in
+  # production. An explicit true or false wins in either mode.
+  anonymousReadOnly: null
   # The public origin people reach the dashboard at, for example https://dashboard.example.com.
   # Every sign-in, sign-out and ask must carry an Origin header equal to the origin the dashboard
   # expects. Set this behind a proxy that ends TLS (it becomes adapter-node's ORIGIN and wins).

@@ -428,10 +428,23 @@ nats:
 
 Both are off by default. The names every component reads, what each component covers and what it does not are in [Connecting to NATS with TLS and credentials](../../operating/nats-connection/). To encrypt what NATS stores, see [Encryption at rest](../../operating/data-ownership/#encryption-at-rest).
 
+### Choose the install mode: demo or production
+
+One value, `global.mode`, sets a group of security defaults. `demo` (the default) is for the quickstart and a first install: easy to start, with the installer holding the audited cross-person roles, a Moot that accepts anonymous callers and a dashboard readable without signing in. `production` is the hardened profile: those grants ship unbound, callers must identify themselves, and NATS's monitoring port and the model servers get network policies. Every setting stays overridable on its own, and an explicit value wins over the mode.
+
+```bash
+helm upgrade --install kubemoot-operator \
+  oci://ghcr.io/kubemoot/charts/kubemoot-operator \
+  --namespace kubemoot --create-namespace \
+  --set global.mode=production
+```
+
+[The hardened production profile](../../operating/hardened-production-profile/) lists each default, what it costs and how to grant a person the access they need.
+
 ### Optional: the dashboard
 
 The operator chart carries the [dashboard](../../operating/dashboard/) as an optional
-subchart. It is off by default. You sign in to the dashboard with a Kubernetes token and it acts as
+subchart. It is off by default, and anonymous read-only viewing follows [the install mode](../../operating/hardened-production-profile/) (on in `demo`, off in `production`). You sign in to the dashboard with a Kubernetes token and it acts as
 you, so your own RBAC decides what it shows and what you can change. To install it with the operator:
 
 ```bash
@@ -613,7 +626,7 @@ spec:
       allowAnonymous: true
 ```
 
-The operator chart's scheduling crew takes the same choice as `schedulingCrew.allowAnonymous` (default `false`).
+The operator chart's scheduling crew takes the same choice as `schedulingCrew.allowAnonymous`; unset, it follows [the install mode](../../operating/hardened-production-profile/) (anonymous in `demo`, identity required in `production`).
 
 
 ### Kubernetes MCP servers get their access from the crew chart

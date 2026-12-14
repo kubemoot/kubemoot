@@ -449,3 +449,45 @@ fitness.sandboxReadRoles. The single source: the bind right (fitness-fixtures-rb
 {{- define "kubemoot-operator.fitnessReadRoles" -}}
 {{- concat (list "view") (.Values.fitness.sandboxReadRoles | default list) | uniq | toJson -}}
 {{- end }}
+
+{{/*
+The install mode: global.mode, "demo" (the default) or "production". It sets the group of defaults
+documented in docs/operating/hardened-production-profile.md. A setting that holds an explicit value
+(anything but null) keeps it in either mode. The key lives under global so the dashboard subchart
+reads the same value.
+*/}}
+{{- define "kubemoot-operator.mode" -}}
+{{- $m := (.Values.global).mode | default "demo" -}}
+{{- if not (has $m (list "demo" "production")) -}}
+{{- fail (printf "global.mode must be demo or production, got %q" $m) -}}
+{{- end -}}
+{{- $m -}}
+{{- end }}
+
+{{/*
+A boolean setting that the mode decides unless it is set. Call with (list $ <explicit value> <demo> <production>).
+Renders "true" or nothing. An explicit false wins over the mode, as an explicit true does.
+*/}}
+{{- define "kubemoot-operator.modeBool" -}}
+{{- $root := index . 0 -}}
+{{- $explicit := index . 1 -}}
+{{- $mode := include "kubemoot-operator.mode" $root -}}
+{{- $on := ternary (index . 3) (index . 2) (eq $mode "production") -}}
+{{- if not (kindIs "invalid" $explicit) -}}{{- $on = $explicit -}}{{- end -}}
+{{- if $on -}}true{{- end -}}
+{{- end }}
+
+{{/* The subjects access.subjects names, as RBAC subjects (apiGroup set for User and Group). */}}
+{{- define "kubemoot-operator.accessSubjects" -}}
+{{- range .Values.access.subjects }}
+{{- if eq .kind "ServiceAccount" }}
+- kind: ServiceAccount
+  name: {{ required "access.subjects: a ServiceAccount needs a namespace" .name }}
+  namespace: {{ required "access.subjects: a ServiceAccount needs a namespace" .namespace }}
+{{- else }}
+- apiGroup: rbac.authorization.k8s.io
+  kind: {{ required "access.subjects: kind is User, Group or ServiceAccount" .kind }}
+  name: {{ required "access.subjects: every subject needs a name" .name }}
+{{- end }}
+{{- end }}
+{{- end }}

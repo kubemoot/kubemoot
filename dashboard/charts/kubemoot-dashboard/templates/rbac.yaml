@@ -27,7 +27,7 @@ subjects:
   - kind: ServiceAccount
     name: {{ include "kubemoot-dashboard.serviceAccountName" . }}
     namespace: {{ .Release.Namespace }}
-{{- if .Values.rbac.crewNamespaceDiscovery }}
+{{- if include "kubemoot-dashboard.crewNamespaceDiscovery" . }}
 ---
 # Which namespaces hold crews: the dashboard checks each with the signed-in person's own token.
 apiVersion: rbac.authorization.k8s.io/v1
@@ -56,7 +56,7 @@ subjects:
     name: {{ include "kubemoot-dashboard.serviceAccountName" . }}
     namespace: {{ .Release.Namespace }}
 {{- end }}
-{{- if .Values.auth.anonymousReadOnly }}
+{{- if include "kubemoot-dashboard.anonymousReadOnly" . }}
 ---
 # Anonymous read-only viewing: a visitor who has not signed in sees the read views with this
 # ServiceAccount, so it can read what those views show.
