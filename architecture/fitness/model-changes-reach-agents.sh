@@ -2,7 +2,7 @@
 # Rule: model-changes-reach-agents
 # ADL: ASSERT [model-changes-reach-agents] a Model that is edited, finishes a pull or changes in the catalog is carried to the Agents bound to it: the Agent controller watches Models and its handler enqueues the Agents of the Model's namespace, the predicate passes a change of the Model's spec, labels, readiness and deletion, and a Model written without a tag is the model its server lists as latest because every comparison of a model name goes through SameModel, which compares by NormalizeModelName
 # Generated from adl/ by prompts/generate-fitness.md. Regenerate; never hand-edit.
-# Engine: awk over the bodies of the named Go functions and over the Model watch of SetupWithManager, read through arch_read_production_code and judged with grep.
+# Engine: awk over the bodies of the named Go functions and over the Model watch of SetupWithManager, read through arch_read_production_code and judged with grep; a tree missing one of the four files fails nothing-read alone.
 set -uo pipefail
 # shellcheck source=lib/lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/lib.sh"
@@ -56,10 +56,16 @@ check_handler() {
     arch_fail wrong-handler "the Model watch in ${agent} does not use enqueueNamespaceAgents as its handler"
 }
 
-# wrong-predicate
+# wrong-predicate: the Model watch carries one WithPredicates option, and its one argument is modelBindingChanged alone.
 check_predicate() {
-  grep -qE 'WithPredicates\([[:space:]]*modelBindingChanged\(\)[[:space:]]*\)' <<<"${WATCH}" ||
-    arch_fail wrong-predicate "the Model watch in ${agent} is given no predicate or one other than modelBindingChanged"
+  local options
+  options="$(grep -oE 'WithPredicates[[:space:]]*\(' <<<"${WATCH}" | wc -l)"
+  if [ "${options}" -ne 1 ]; then
+    arch_fail wrong-predicate "the Model watch in ${agent} has ${options} WithPredicates options, and wants exactly one"
+    return 0
+  fi
+  grep -qE 'WithPredicates[[:space:]]*\([[:space:]]*modelBindingChanged[[:space:]]*\([[:space:]]*\)[[:space:]]*\)' <<<"${WATCH}" ||
+    arch_fail wrong-predicate "the Model watch in ${agent} is given a predicate other than modelBindingChanged alone"
 }
 
 # predicate-drops-change
@@ -96,6 +102,18 @@ check_untagged() {
   grep -q 'latest' <<<"${BODY}" || arch_fail untagged-not-latest "NormalizeModelName in ${names} does not give a name without a tag the tag latest"
 }
 
+# nothing-read: a tree without one of the four files was not checked; no other case is judged.
+check_nothing_read() {
+  local f missing=0
+  for f in "${agent}" "${propagation}" "${reconciler}" "${names}"; do
+    [ -n "$(file_lines "${f}")" ] && continue
+    arch_fail nothing-read "${f} is missing or holds no code, so nothing was checked"
+    missing=1
+  done
+  return "${missing}"
+}
+
+check_nothing_read || arch_done
 check_watch
 if [ -n "${WATCH}" ]; then
   check_handler
