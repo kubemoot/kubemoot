@@ -134,3 +134,23 @@ ASSERT [dashboards-through-the-map/own-chart-helper] a name that only begins wit
 ASSERT [dashboards-through-the-map/outside-dashboard] a chart library named outside the dashboard directory is not this rule's concern, because its scope is the
     Kubemoot dashboard
 ASSERT [dashboards-through-the-map/comments-not-read] a comment line that names a chart library or a dashboard API is not a use of it
+
+DEFINE COMPONENT tool-gateway-seam
+DESCRIPTION Every tool call is authorized at one gateway product, which Kubemoot reaches only through the renderer seam, so a failed or superseded product is a new renderer and not a rewrite
+# The operator derives an input from MCPGateway, MCPServer, Crew and Agent, and one package renders it into the product's objects (the tool gateway seam of docs/concepts/the-table-and-the-harnesses.md).
+# Code that names the product's API anywhere else makes leaving it a rewrite.
+# The cases read the sources production-code, dependency-files and chart-files of adl/sources.adl. The chart-template case skips two paths: the chart's Chart.yaml, which installs the product as a dependency and so names its registry,
+# and templates/rbac.yaml, the operator's generated ClusterRole, which names the API group in the rule that lets the renderer's objects be applied.
+DEFINE ADAPTER renderer AS operator/internal/gateway/agentgateway
+DEFINE PRODUCT gateway product AS agentgateway: its API group, agentgateway.dev, its kinds AgentgatewayBackend, AgentgatewayPolicy and AgentgatewayParameters, and its Go modules, the ones of the agentgateway organization under github.com
+NEVER [tool-gateway-behind-seam] code or a chart outside the renderer package names the gateway product's API
+NEVER [tool-gateway-behind-seam/api-group-in-code] production code outside the renderer package names the product's API group, in any form: a Go, Java, Kotlin, Python or TypeScript line, a string, a scheme or an apiVersion
+NEVER [tool-gateway-behind-seam/kind-in-code] production code outside the renderer package names one of the product's kinds, as a string, a type or a GroupVersionKind
+NEVER [tool-gateway-behind-seam/go-module] a dependency file names the product's Go module, so the operator takes the product's types as a dependency
+NEVER [tool-gateway-behind-seam/chart-template] a chart's templates or values name the product's API group or one of its kinds, apart from the two paths above
+WHEN the tree holds no renderer package, or no production code, THEN [tool-gateway-behind-seam/nothing-read] the rule fails with this case, because nothing was checked
+ASSERT [tool-gateway-behind-seam/renderer-package] the renderer package names the product's API group and kinds, because it is the one place that does
+ASSERT [tool-gateway-behind-seam/our-package-name] a line that uses the renderer package by its Go name, an import of it, a call of its New or a use of its Config, names no API group or kind, because the package is Kubemoot's and not the product's
+ASSERT [tool-gateway-behind-seam/chart-dependency] the chart's Chart.yaml names the product's registry as a dependency, because that is how the product is installed
+ASSERT [tool-gateway-behind-seam/comments-not-read] a comment line that names the product's API group or a kind is not a use of it
+ASSERT [tool-gateway-behind-seam/tests-not-read] a test file that names the product's API group or a kind is not production code

@@ -1,0 +1,2 @@
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayPolicy

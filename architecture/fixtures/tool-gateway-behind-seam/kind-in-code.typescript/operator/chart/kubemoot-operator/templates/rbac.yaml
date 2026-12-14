@@ -1,0 +1,4 @@
+rules:
+  - apiGroups: [agentgateway.dev]
+    resources: [agentgatewaypolicies]
+    verbs: [get]
