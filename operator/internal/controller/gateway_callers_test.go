@@ -164,7 +164,7 @@ func TestRegistryAppliesTheWorkspaceAccessTheAgentsOwnEnvAppliesToo(t *testing.T
 func TestCallersAreSentToTheAdminPortWithTheAdminToken(t *testing.T) {
 	rec := &pushes{}
 	r := callersReconciler(t, rec, callersAgent("reader", nil))
-	if err := r.syncCallerRegistry(context.Background(), adminTestGatewayIn(callersNS)); err != nil {
+	if err := r.syncCallerRegistry(context.Background(), adminTestGatewayIn()); err != nil {
 		t.Fatal(err)
 	}
 	if rec.urls[0] != "PUT http://gw.crew-a.svc:8081/admin/callers" || rec.auth[0] != "Bearer "+callersAdmin {
@@ -172,9 +172,9 @@ func TestCallersAreSentToTheAdminPortWithTheAdminToken(t *testing.T) {
 	}
 }
 
-func adminTestGatewayIn(ns string) *kubemootv1alpha1.MCPGateway {
+func adminTestGatewayIn() *kubemootv1alpha1.MCPGateway {
 	gw := adminTestGW()
-	gw.Namespace = ns
+	gw.Namespace = callersNS
 	return gw
 }
 
@@ -185,7 +185,7 @@ func TestAnEnabledToolsEditReachesTheGatewayOnTheNextReconcile(t *testing.T) {
 	agent := callersAgent("reader", func(a *kubemootv1alpha1.Agent) { a.Spec.EnabledTools = []string{toolSearch} })
 	rec := &pushes{}
 	r := callersReconciler(t, rec, agent)
-	gw := adminTestGatewayIn(callersNS)
+	gw := adminTestGatewayIn()
 	if err := r.syncCallerRegistry(ctx, gw); err != nil {
 		t.Fatal(err)
 	}
@@ -213,7 +213,7 @@ func TestAnAgentRemovedFromTheNamespaceLeavesTheRegistry(t *testing.T) {
 	ctx := context.Background()
 	rec := &pushes{}
 	r := callersReconciler(t, rec, callersAgent("reader", nil))
-	gw := adminTestGatewayIn(callersNS)
+	gw := adminTestGatewayIn()
 	if err := r.Delete(ctx, callersAgent("reader", nil)); err != nil {
 		t.Fatal(err)
 	}
@@ -228,7 +228,7 @@ func TestAnAgentRemovedFromTheNamespaceLeavesTheRegistry(t *testing.T) {
 func TestAGatewayThatRefusesTheCallersIsAnError(t *testing.T) {
 	rec := &pushes{status: http.StatusForbidden}
 	r := callersReconciler(t, rec, callersAgent("reader", nil))
-	if err := r.syncCallerRegistry(context.Background(), adminTestGatewayIn(callersNS)); err == nil {
+	if err := r.syncCallerRegistry(context.Background(), adminTestGatewayIn()); err == nil {
 		t.Error("a refused push is reported, so the reconcile is retried")
 	}
 }
@@ -236,7 +236,7 @@ func TestAGatewayThatRefusesTheCallersIsAnError(t *testing.T) {
 func TestOnlyAKubemootGatewayTakesCallers(t *testing.T) {
 	rec := &pushes{}
 	r := callersReconciler(t, rec, callersAgent("reader", nil))
-	gw := adminTestGatewayIn(callersNS)
+	gw := adminTestGatewayIn()
 	gw.Spec.Implementation = kubemootv1alpha1.ImplementationContextForge
 	if err := r.syncCallerRegistry(context.Background(), gw); err != nil || len(rec.bodies) != 0 {
 		t.Errorf("a gateway of another implementation was pushed to: %v %v", err, rec.bodies)
@@ -246,15 +246,29 @@ func TestOnlyAKubemootGatewayTakesCallers(t *testing.T) {
 func TestTheGatewayMayCreateTokenReviewsAndNothingElse(t *testing.T) {
 	ctx := context.Background()
 	r := callersReconciler(t, nil)
-	gw := adminTestGatewayIn(callersNS)
+	gw := adminTestGatewayIn()
 	for range 2 {
 		if err := r.ensureGatewayTokenReview(ctx, gw); err != nil {
 			t.Fatal(err)
 		}
 	}
 	name := gatewayTokenReviewName(gw)
+	assertTokenReviewRole(t, r, name)
+	assertTokenReviewBinding(t, r, name, gw)
+	for range 2 {
+		if err := r.deleteGatewayTokenReview(ctx, gw); err != nil {
+			t.Fatalf("deleting must not fail, even twice: %v", err)
+		}
+	}
+	if err := r.Get(ctx, types.NamespacedName{Name: name}, &rbacv1.ClusterRole{}); err == nil {
+		t.Error("the role outlived the gateway")
+	}
+}
+
+func assertTokenReviewRole(t *testing.T, r *MCPGatewayReconciler, name string) {
+	t.Helper()
 	role := &rbacv1.ClusterRole{}
-	if err := r.Get(ctx, types.NamespacedName{Name: name}, role); err != nil {
+	if err := r.Get(context.Background(), types.NamespacedName{Name: name}, role); err != nil {
 		t.Fatal(err)
 	}
 	rule := role.Rules[0]
@@ -262,29 +276,24 @@ func TestTheGatewayMayCreateTokenReviewsAndNothingElse(t *testing.T) {
 		!slices.Equal(rule.Resources, []string{"tokenreviews"}) || !slices.Equal(rule.Verbs, []string{"create"}) {
 		t.Errorf("rules = %+v", role.Rules)
 	}
+}
+
+func assertTokenReviewBinding(t *testing.T, r *MCPGatewayReconciler, name string, gw *kubemootv1alpha1.MCPGateway) {
+	t.Helper()
 	binding := &rbacv1.ClusterRoleBinding{}
-	if err := r.Get(ctx, types.NamespacedName{Name: name}, binding); err != nil {
+	if err := r.Get(context.Background(), types.NamespacedName{Name: name}, binding); err != nil {
 		t.Fatal(err)
 	}
 	if binding.RoleRef.Name != name || len(binding.Subjects) != 1 ||
 		binding.Subjects[0].Name != credentialBrokerAccountName(gw.Name) || binding.Subjects[0].Namespace != callersNS {
 		t.Errorf("binding = %+v", binding)
 	}
-	if err := r.deleteGatewayTokenReview(ctx, gw); err != nil {
-		t.Fatal(err)
-	}
-	if err := r.deleteGatewayTokenReview(ctx, gw); err != nil {
-		t.Errorf("deleting twice must not fail: %v", err)
-	}
-	if err := r.Get(ctx, types.NamespacedName{Name: name}, role); err == nil {
-		t.Error("the role outlived the gateway")
-	}
 }
 
 func TestTheGatewayRunsAsItsOwnAccountWithoutAServerThatLeases(t *testing.T) {
 	ctx := context.Background()
 	r := callersReconciler(t, nil)
-	gw := adminTestGatewayIn(callersNS)
+	gw := adminTestGatewayIn()
 	d := &appsv1.Deployment{Spec: appsv1.DeploymentSpec{Template: corev1.PodTemplateSpec{
 		Spec: corev1.PodSpec{Containers: []corev1.Container{{Name: "gateway"}}}}}}
 	if err := r.applyCredentialBroker(ctx, gw, d); err != nil {
@@ -333,7 +342,7 @@ func TestConcurrentPushesRenderTheSameBody(t *testing.T) {
 	r := callersReconciler(t, rec, callersAgent("a", nil), callersAgent("b", func(a *kubemootv1alpha1.Agent) {
 		a.Spec.EnabledTools = []string{toolSearch}
 	}))
-	gw := adminTestGatewayIn(callersNS)
+	gw := adminTestGatewayIn()
 	var wg sync.WaitGroup
 	for range 8 {
 		wg.Add(1)

@@ -40,7 +40,8 @@ const (
 	gatewayAudience = "kubemoot-mcp-gateway"
 	// toolGatewayTokenDir and toolGatewayTokenFile are where an agent finds that token.
 	toolGatewayTokenDir  = "/var/run/secrets/kubemoot-mcp-gateway"
-	toolGatewayTokenFile = toolGatewayTokenDir + "/token"
+	toolGatewayTokenName = "token"
+	toolGatewayTokenFile = toolGatewayTokenDir + "/" + toolGatewayTokenName
 	// toolGatewayTokenVolume is the projected volume of the token.
 	toolGatewayTokenVolume = "mcp-gateway-token"
 	// toolGatewayTokenSeconds is the token's lifetime; the kubelet renews it and the runtime re-reads the file.
@@ -61,7 +62,7 @@ func toolGatewayTokenWiring() (corev1.Volume, corev1.VolumeMount) {
 			Name: toolGatewayTokenVolume,
 			VolumeSource: corev1.VolumeSource{Projected: &corev1.ProjectedVolumeSource{
 				Sources: []corev1.VolumeProjection{{ServiceAccountToken: &corev1.ServiceAccountTokenProjection{
-					Audience: gatewayAudience, ExpirationSeconds: &seconds, Path: "token",
+					Audience: gatewayAudience, ExpirationSeconds: &seconds, Path: toolGatewayTokenName,
 				}}},
 			}},
 		},
