@@ -42,9 +42,12 @@ charts_of_rule() {
   arch_statements | awk -F'\t' '$4 == "" && $5 ~ /^DEFINE CHART / { sub(/^.* AS /, "", $5); print $5 }'
 }
 
-# all_listeners: the listeners of every chart of the rule, or of the recorded render. Fails when no chart rendered.
+# all_listeners: renders every chart of the rule, or reads the recorded render. Sets LISTENERS (the listeners of the charts that
+# rendered, sorted), RENDERED (how many rendered) and UNRENDERABLE (the charts that are in the tree and did not render).
 all_listeners() {
-  local chart flags flaglines render any=0 charts found=""
+  local chart flags flaglines flag render charts found=""
+  RENDERED=0
+  UNRENDERABLE=""
   charts="$(charts_of_rule)"
   while IFS= read -r chart; do
     flags=()
@@ -53,17 +56,25 @@ all_listeners() {
       [[ -z "${flag}" ]] || flags+=("${flag}")
     done <<<"${flaglines}"
     if render="$(arch_read_rendered_chart "${chart}" "${flags[@]}")"; then
-      any=1
+      RENDERED=$((RENDERED + 1))
       found+="$(listeners_of_render <<<"${render}")"$'\n'
+    elif [[ -f "${chart}/Chart.yaml" ]]; then
+      UNRENDERABLE+="${chart} "
     fi
   done <<<"${charts}"
-  [[ "${any}" -eq 1 ]] || return 1
-  sort -u <<<"${found}"
+  LISTENERS="$(sort -u <<<"${found}")"
+}
+
+# statements_of_tree: the ADL statements of the architecture directory of the tree when it holds one, and of this repository otherwise.
+statements_of_tree() {
+  local dir="${ROOT}/architecture/adl"
+  [[ -d "${dir}" ]] || dir="${ARCH_DIR}/adl"
+  awk -f "${ARCH_DIR}/fitness/lib/adl.awk" "${dir}"/*.adl
 }
 
 # declared <kind>: the ports the ADL declares for a kind of definition (IDENTIFIED, GAP or PROBE), one "<component> <port>" per line.
 declared() {
-  arch_statements | awk -F'\t' -v kind="DEFINE $1 " '
+  statements_of_tree | awk -F'\t' -v kind="DEFINE $1 " '
     $4 == "" && index($5, kind) == 1 {
       line = substr($5, length(kind) + 1)
       split(line, parts, " AS ")
@@ -82,16 +93,28 @@ unclassified_listeners() {
   grep -vxF -f <(printf '%s\n' "${known}") <<<"$1" || true
 }
 
-# zero-trust/nothing-read: no chart rendered, so the other cases are not judged.
-if ! listeners="$(all_listeners)"; then
-  arch_fail nothing-read "the tree renders no chart: it has neither a rendered.yaml nor a chart of the rule, or helm could not render it"
+# zero-trust/lists-empty: a reader that finds no identified listener would make every verdict misleading, and the other cases are not judged.
+identified="$(declared IDENTIFIED)"
+if [[ -z "${identified}" ]]; then
+  arch_fail lists-empty "the identified listeners read empty, so the lists of adl/security.adl are not being read"
   arch_done
 fi
 
-# zero-trust/unclassified-listener. A listener in the identified listeners is allowed (zero-trust/identified), and a listener in the
+# zero-trust/unrenderable and zero-trust/nothing-read: a chart in the tree that does not render was not checked, and a tree that renders
+# no chart checked nothing.
+all_listeners
+for chart in ${UNRENDERABLE}; do
+  arch_fail unrenderable "${chart} does not render, so it was not checked"
+done
+if [[ "${RENDERED}" -eq 0 ]]; then
+  [[ -n "${UNRENDERABLE}" ]] || arch_fail nothing-read "the tree renders no chart: it has neither a rendered.yaml nor a chart of the rule"
+  arch_done
+fi
+
+# zero-trust/unclassified-listener. A listener in the identified listeners is allowed (zero-trust/identified), a listener in the
 # known gaps is allowed while its card is open (zero-trust/known-gap), and a port in the probe-only listeners is allowed without
 # authentication (zero-trust/probe-only): all three are what unclassified_listeners leaves out.
-unclassified="$(unclassified_listeners "${listeners}")"
+unclassified="$(unclassified_listeners "${LISTENERS}")"
 while IFS= read -r listener; do
   [[ -z "${listener}" ]] || arch_fail unclassified-listener "${listener% *} port ${listener##* } is a listener in none of the identified listeners, the known gaps and the probe-only listeners of adl/security.adl"
 done <<<"${unclassified}"

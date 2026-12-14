@@ -43,10 +43,17 @@ operator_listeners() {
     | unique[]'
 }
 
+# statements_of_tree: the ADL statements of the architecture directory of the recording when it holds one, and of this repository otherwise.
+statements_of_tree() {
+  local dir="${src}/architecture/adl"
+  [[ -n "${src}" && -d "${dir}" ]] || dir="${ARCH_DIR}/adl"
+  awk -f "${ARCH_DIR}/fitness/lib/adl.awk" "${dir}"/*.adl
+}
+
 # declared <kind>: the words the ADL declares after "ports" for a kind of definition (IDENTIFIED, GAP or PROBE), one
 # "<component> <word>" per line.
 declared() {
-  arch_statements | awk -F'\t' -v kind="DEFINE $1 " '
+  statements_of_tree | awk -F'\t' -v kind="DEFINE $1 " '
     $4 == "" && index($5, kind) == 1 {
       line = substr($5, length(kind) + 1)
       split(line, parts, " AS ")
@@ -56,6 +63,19 @@ declared() {
       for (i = 2; i <= n; i++) print parts[1] " " words[i]
     }'
 }
+
+# zero-trust-live/lists-empty: a reader that finds no identified listener would make every verdict misleading, and the other cases are not judged.
+identified="$(declared IDENTIFIED)"
+if [[ "${FAILURES}" -eq 0 && -z "${identified}" ]]; then
+  arch_fail lists-empty "the identified listeners read empty, so the lists of adl/security.adl are not being read"
+fi
+
+# zero-trust-live/no-operator-service: a list that holds no Service the operator created leaves nothing to judge.
+if [[ "${FAILURES}" -eq 0 ]]; then
+  count="$(jq -r '[.items[] | select(.metadata.labels["app.kubernetes.io/managed-by"] == "kubemoot-operator")] | length' "${work}/services.json")" ||
+    arch_fail unreadable "the services list is not readable JSON (jq said the above)"
+  [[ "${count:-0}" -gt 0 ]] || arch_fail no-operator-service "the services list holds no Service that the operator created, so there is nothing to judge"
+fi
 
 # zero-trust-live/unclassified-operator-listener. A listener in the identified listeners, the known gaps or the probe-only
 # listeners is allowed (zero-trust-live/listed-listener): it is what the comparison leaves out.
