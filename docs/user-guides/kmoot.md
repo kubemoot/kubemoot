@@ -276,6 +276,66 @@ recent conversations, so each press opens a short port-forward to the crew's gat
 a little slower than completing a name kmoot reads from the Kubernetes API, and it needs the
 same permissions as `kubectl kmoot conversation`.
 
+### Complete `kubectl kmoot`
+
+Typing `kubectl kmoot <Tab>` is completed by kubectl, not by a script you source for kmoot. kubectl
+must have its own completion loaded, and it runs an executable named `kubectl_complete-kmoot` from
+your PATH to ask kmoot for the choices.
+
+```bash
+# bash, in ~/.bashrc:
+source <(kubectl completion bash)
+```
+
+```zsh
+# zsh, in ~/.zshrc, after compinit:
+source <(kubectl completion zsh)
+```
+
+The download script links `kubectl_complete-kmoot` to `kubectl-kmoot` in `$HOME/.kmoot/bin`, so
+nothing more is needed when `$HOME/.kmoot/bin` is on your PATH. With krew, make the link once, next to
+the `kubectl-kmoot` that krew put on your PATH (krew's own entry is a link, and a link to it works):
+
+```bash
+ln -s "$(command -v kubectl-kmoot)" "$(dirname "$(command -v kubectl-kmoot)")/kubectl_complete-kmoot"
+```
+
+The binary answers as kubectl's completion helper when it is started under that name; it does
+nothing different under any other. fish and PowerShell use kubectl's completion the same way
+(`kubectl completion fish | source`, `kubectl completion powershell | Out-String | Invoke-Expression`).
+
+### The `km` alias
+
+```zsh
+# zsh, in ~/.zshrc, after the kubectl completion line:
+alias km='kubectl kmoot'
+```
+
+zsh completes through an alias by itself while the option `complete_aliases` is off, which is the
+default.
+
+```bash
+# bash, in ~/.bashrc, after the kubectl completion line:
+km() { kubectl kmoot "$@"; }
+__start_km() {
+  local -a COMP_WORDS=(kubectl kmoot "${COMP_WORDS[@]:1}")
+  local COMP_CWORD=$((COMP_CWORD + 1))
+  local COMP_LINE="kubectl kmoot${COMP_LINE#km}"
+  local COMP_POINT=$((COMP_POINT + 11))
+  __start_kubectl
+}
+complete -o default -F __start_km km
+```
+
+bash does not complete through an alias, and `complete -F __start_kubectl km` fails because the
+alias adds an argument; the wrapper puts `kubectl kmoot` in front of the words kubectl's function
+reads (the `11` is the extra length of `kubectl kmoot` over `km`).
+
+### Scripts for the binary itself
+
+`kubectl kmoot completion <shell>` stays for people who run the binary directly. The sections
+below install its scripts.
+
 ### bash
 
 ```bash
