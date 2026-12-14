@@ -138,4 +138,37 @@ class DiscussionOrchestratorPromptOrderTest {
         assertTrue(prompt.contains("Agent resumes (pre-selected by semantic relevance):\n" + CATALOG));
         assertTrue(prompt.contains("- Technologies: none"));
     }
+
+    // --- conversation context ---
+
+    private static final String PRIOR = "Q: prior question\nA: prior answer\n\n";
+
+    private DiscussionOrchestrator.ThreadState threadWithHistory() {
+        orchestrator.recordConversationTurn("c-1", "prior question", "prior answer", "t-0", false);
+        var state = thread();
+        state.conversationId = "c-1";
+        return state;
+    }
+
+    @Test
+    void theReasoningPromptPutsTheConversationAfterTheCatalogAndBeforeTheQuestion() {
+        String context = "Previous conversation turns (for follow-up context):\n" + PRIOR;
+        String prompt = orchestrator.buildReasoningSelectPrompt(QUESTION_A, CATALOG, threadWithHistory());
+        assertTrue(prompt.indexOf(CATALOG) < prompt.indexOf(context));
+        assertTrue(prompt.indexOf(context) < prompt.indexOf("User question: "));
+        String before = context + reasoningBefore(QUESTION_A);
+        assertEquals(sortedLines(before), sortedLines(prompt));
+    }
+
+    @Test
+    void theTriagePromptPutsTheConversationAfterTheResumesAndBeforeTheQuestion() {
+        String context = "Previous conversation:\n" + PRIOR;
+        String prompt = orchestrator.buildTriagePrompt(QUESTION_A, List.of("kubernetes"), "wisdom of " + QUESTION_A,
+                CATALOG, threadWithHistory(), false);
+        assertTrue(prompt.indexOf(CATALOG) < prompt.indexOf(context));
+        assertTrue(prompt.indexOf(context) < prompt.indexOf("User question: "));
+        String before = triageBefore(QUESTION_A, "kubernetes");
+        int at = before.indexOf("User question: ");
+        assertEquals(sortedLines(before.substring(0, at) + context + before.substring(at)), sortedLines(prompt));
+    }
 }
