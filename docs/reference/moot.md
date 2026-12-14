@@ -112,6 +112,8 @@ The answer is a `MootList` (`apiVersion: reports.kubemoot.ai/v1alpha1`) whose `i
 
 ## Deleting
 
+The Moot owns each crew in its namespace, standing or ephemeral, by an owner reference the operator sets on the crew. A crew with a parent crew has that owner too. The owner reference is the garbage collector's backstop: a crew the finalizer's first step has not yet deleted goes with its Moot, and each crew's own finalizer still runs. That finalizer retires the crew's agents, promotes its facts to the Moot's memory when the Moot is live and its store is up (it skips the promotion, and says so in an Event, when the Moot or namespace is going or the store is gone), removes the crew's streams and buckets, and releases the crew.
+
 Deleting a project is RBAC on its Moot: whoever may `delete` the Moot resource deletes the project, and the operator carries it out in the finalizer `kubemoot.ai/moot-finalizer`, in order, each step waiting on state:
 
 1. It deletes the namespace's crews and waits until none is left (`Ready` is `False` with the reason `DeletingCrews`). A retiring crew promotes its facts through the store, so the door and the store keep serving until the last crew has gone.

@@ -12,9 +12,9 @@ package controller
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"time"
+
+	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
 )
 
 // ledgerAction is the action name of a retired crew's entry in the Moot store's audit trail, the
@@ -51,19 +51,13 @@ type ledgerEntry struct {
 	Outcome    string
 }
 
-// sha256Hex is the SHA-256 of a text, in hexadecimal.
-func sha256Hex(text string) string {
-	sum := sha256.Sum256([]byte(text))
-	return hex.EncodeToString(sum[:])
-}
-
 // objects are the entry's ids for the audit trail. The purpose is stored as its digest: the
 // trail holds ids, never text, and the readable purpose is on the crew's Event. A crew formed
 // with no former has no former id.
 func (e ledgerEntry) objects() []string {
 	out := []string{
 		ledgerKeyCrew + e.Crew,
-		ledgerKeyPurpose + sha256Hex(e.Purpose),
+		ledgerKeyPurpose + kubemootv1alpha1.Digest(e.Purpose),
 		ledgerKeyFormed + e.FormedAt.UTC().Format(time.RFC3339),
 		ledgerKeyRetired + e.RetiredAt.UTC().Format(time.RFC3339),
 		ledgerKeyOutcome + e.Outcome,

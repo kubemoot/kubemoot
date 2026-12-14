@@ -19,6 +19,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/event"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
@@ -29,6 +30,8 @@ import (
 const (
 	// DefaultIdleWindow is how long an ephemeral crew that sets no idleWindow is idle before it retires.
 	DefaultIdleWindow = 15 * time.Minute
+	// DefaultMaxThreadAge is how long an open thread holds an ephemeral crew non-idle at most.
+	DefaultMaxThreadAge = 2 * time.Hour
 	// DefaultWriteupSafetyWindow is the longest the operator waits for a retiring crew's write-up. It
 	// is a safety net: the normal path ends when the request's thread closes.
 	DefaultWriteupSafetyWindow = 30 * time.Minute
@@ -42,6 +45,8 @@ const (
 	reasonCrewRetired     = "CrewRetired"
 	reasonRetiredNoWrite  = "CrewRetiredWithoutWriteup"
 	reasonLedgerFailed    = "LedgerWriteFailed"
+	reasonRetireCancelled = "RetirementCancelled"
+	reasonStaleThread     = "StaleOpenThread"
 )
 
 // LifecycleSettings are the operator's defaults for ephemeral crews. A zero value takes the defaults.
@@ -50,6 +55,16 @@ type LifecycleSettings struct {
 	DefaultIdleWindow time.Duration
 	// WriteupSafetyWindow ends a retirement whose write-up never came.
 	WriteupSafetyWindow time.Duration
+	// MaxThreadAge bounds how long an open thread holds a crew non-idle. A thread older than it is
+	// taken as lost, with a warning Event. A safety net: the normal path is the thread's close.
+	MaxThreadAge time.Duration
+}
+
+func (s LifecycleSettings) maxThreadAge() time.Duration {
+	if s.MaxThreadAge > 0 {
+		return s.MaxThreadAge
+	}
+	return DefaultMaxThreadAge
 }
 
 // idleWindow is the crew's idle window: its own, else the operator's default.
@@ -70,6 +85,15 @@ func (s LifecycleSettings) safetyWindow() time.Duration {
 	return DefaultWriteupSafetyWindow
 }
 
+// ActivityState says whether the operator has read all that a crew's discussion stream held, so that what the
+// crew's status says of its activity can be trusted.
+type ActivityState interface {
+	// Is reports whether the crew's status has caught up with its stream.
+	Is(namespace, name string) bool
+	// Events wakes the Crew controller for a crew that has caught up.
+	Events() <-chan event.GenericEvent
+}
+
 // retireRequester asks a crew's coordinator channel for the write-up.
 type retireRequester interface {
 	RequestWriteup(crew *kubemootv1alpha1.Crew, threadID string, at time.Time) error
@@ -85,22 +109,31 @@ const (
 	stepAsk
 	// stepEnd: the retirement is decided; record it and delete the crew.
 	stepEnd
+	// stepCancel: the crew was used after the write-up was asked for; it is not retiring after all.
+	stepCancel
 )
 
 type lifecycleDecision struct {
 	step    lifecycleStep
 	after   time.Duration
 	outcome string
+	// stale counts open threads older than the maximum thread age, which hold the crew no longer.
+	stale int
 }
 
 // decideLifecycle reads the crew's state and says what comes next. Idle is a state: no open
 // thread, and the last turn settled before the window. The deadline it returns is only when to look again.
+// The caller has checked that the crew's status has caught up with the bus.
 func decideLifecycle(crew *kubemootv1alpha1.Crew, s LifecycleSettings, now time.Time) lifecycleDecision {
+	busy := busyState(crew, s, now)
 	if ret := crew.Status.Retirement; ret != nil {
+		if ret.LedgerRecordedAt == nil && usedAfter(crew, ret, busy) {
+			return lifecycleDecision{step: stepCancel}
+		}
 		return decideRetirement(ret, s, now)
 	}
-	if len(crew.Status.OpenThreads) > 0 {
-		return lifecycleDecision{step: stepWait}
+	if busy.live {
+		return lifecycleDecision{step: stepWait, after: busy.until.Sub(now), stale: busy.stale}
 	}
 	if crew.Spec.Purpose == "" {
 		return lifecycleDecision{step: stepEnd, outcome: kubemootv1alpha1.CrewOutcomeNoWriteup}
@@ -110,9 +143,48 @@ func decideLifecycle(crew *kubemootv1alpha1.Crew, s LifecycleSettings, now time.
 		since = last.Time
 	}
 	if due := since.Add(s.idleWindow(crew)); now.Before(due) {
-		return lifecycleDecision{step: stepWait, after: due.Sub(now)}
+		return lifecycleDecision{step: stepWait, after: due.Sub(now), stale: busy.stale}
 	}
-	return lifecycleDecision{step: stepAsk}
+	return lifecycleDecision{step: stepAsk, stale: busy.stale}
+}
+
+// busyness is what the crew's open threads say: whether any holds the crew non-idle now, until when the
+// youngest does, and how many are older than the maximum thread age.
+type busyness struct {
+	live  bool
+	until time.Time
+	stale int
+}
+
+// busyState counts a thread as holding the crew until it is older than the maximum thread age. Threads
+// past the list's bound are counted by the overflow, which holds the crew for the same age from its last
+// activity, so a busy crew never looks idle, and one whose close was lost does not stay busy forever.
+func busyState(crew *kubemootv1alpha1.Crew, s LifecycleSettings, now time.Time) busyness {
+	var b busyness
+	hold := func(since time.Time) {
+		if end := since.Add(s.maxThreadAge()); now.Before(end) {
+			if !b.live || end.Before(b.until) {
+				b.until = end
+			}
+			b.live = true
+		} else {
+			b.stale++
+		}
+	}
+	for _, t := range crew.Status.OpenThreads {
+		hold(t.Since.Time)
+	}
+	if crew.Status.OpenThreadsOverflow > 0 && crew.Status.LastActivityTime != nil {
+		hold(crew.Status.LastActivityTime.Time)
+	}
+	return b
+}
+
+// usedAfter says whether the crew did anything but write up since the operator asked it to: a thread is
+// open, or one started or settled after the request. The write-up thread itself is never counted.
+func usedAfter(crew *kubemootv1alpha1.Crew, ret *kubemootv1alpha1.CrewRetirementStatus, b busyness) bool {
+	last := crew.Status.LastActivityTime
+	return b.live || (last != nil && last.After(ret.RequestedAt.Time))
 }
 
 // decideRetirement ends a retirement when the request's thread answered or closed, and on the safety
@@ -158,15 +230,36 @@ func (r *CrewReconciler) reconcileLifecycle(ctx context.Context, crew *kubemootv
 	if !crew.IsEphemeral() || !r.lifecycleActive() {
 		return ctrl.Result{}, nil
 	}
+	if r.Activity != nil && !r.Activity.Is(crew.Namespace, crew.Name) {
+		// The status is as old as its last write until the tracker has read the crew's backlog: decide nothing.
+		// The tracker wakes the crew when it has.
+		return ctrl.Result{}, nil
+	}
 	now := r.clock()
 	d := decideLifecycle(crew, r.Lifecycle, now)
+	if d.stale > 0 {
+		r.warn(crew, reasonStaleThread, fmt.Sprintf("%d open thread(s) are older than the maximum thread age and no longer hold the crew busy.", d.stale))
+	}
 	switch d.step {
+	case stepCancel:
+		return r.cancelRetirement(ctx, crew)
 	case stepAsk:
 		return r.askWriteup(ctx, crew, now)
 	case stepEnd:
 		return r.endRetirement(ctx, crew, d.outcome, now)
 	}
 	return ctrl.Result{RequeueAfter: d.after}, nil
+}
+
+// cancelRetirement drops a retirement of a crew that was used after the write-up was asked for. The crew
+// goes back to working, and idles again by its own state.
+func (r *CrewReconciler) cancelRetirement(ctx context.Context, crew *kubemootv1alpha1.Crew) (ctrl.Result, error) {
+	crew.Status.Retirement = nil
+	if err := r.Status().Update(ctx, crew); err != nil {
+		return ctrl.Result{}, err
+	}
+	r.note(crew, reasonRetireCancelled, "The crew was used after its write-up was asked for, so it is not retiring.")
+	return requeueNow(), nil
 }
 
 // askWriteup records the request on the crew, then publishes it on the crew's coordinator channel.

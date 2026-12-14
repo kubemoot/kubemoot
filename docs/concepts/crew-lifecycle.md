@@ -15,6 +15,15 @@ The mode cannot change after the crew exists. A crew that declares no `spec.life
 
 ## Owners
 
+A Moot owns its crews' lifecycle: it forms and retires ephemeral crews, adopts standing ones, and takes all of them with it when it is deleted.
+
+| | Created by | Updated by | Deleted by |
+|---|---|---|---|
+| Ephemeral crew | The operator, for the Moot (the assembler forms it) | The operator | The operator at retirement, or garbage collection with the Moot |
+| Standing crew | A person (kubectl apply, CrewForge) | A person | A person, or garbage collection with the Moot |
+
+Like a ReplicaSet adopting Pods whose labels match, the Moot holds an owner reference to every crew in its namespace, so deleting the Moot cascades while each crew's finalizer still runs. Unlike a Deployment, a Moot keeps no template or replica count, and an ephemeral crew is made for one purpose and retired when idle after its write-up, closer to a Job.
+
 The Moot owns each crew in its namespace, so deleting the Moot removes its crews. A sub-crew names its parent in `spec.lifecycle.parent` (a crew of the same namespace), and the parent owns it next to the Moot: the sub-crew goes when its parent does. A parent that does not exist, or that names itself, leaves the Moot as the only owner. Nothing is deleted for a missing parent.
 
 ## Idle is a state
@@ -28,7 +37,9 @@ The operator reads the discussion stream of each ephemeral crew, through a durab
 | `thread_start`, or a person's `reply` | The thread is added to `status.openThreads`, and `status.lastActivityTime` moves to the message's time |
 | `thread_close` | The thread is removed from `status.openThreads`, and `status.lastActivityTime` moves to the message's time |
 
-Writing the status wakes the crew's reconcile. The reconcile reads the state and either waits or acts. While a thread is open it does nothing. When none is open it requeues at `lastActivityTime` (or the crew's creation, when it has never been used) plus the window, and looks again then. Nothing polls and no timer decides the flow: the requeue is only when to look at the state again, and a new thread resets it.
+Writing the status wakes the crew's reconcile. The reconcile reads the state and either waits or acts. It does nothing at all for a crew whose status has not caught up with its stream: the tracker's consumer for a crew starts at the crew's creation, so the first messages count, and the crew is marked caught up once the consumer has no message left to read. After an operator restart the status is as old as its last write and a backlog may be waiting, so the crew is not asked or retired until the backlog is read, and reading it wakes the reconcile. While a thread is open it does nothing. When none is open it requeues at `lastActivityTime` (or the crew's creation, when it has never been used) plus the window, and looks again then. Nothing polls and no timer decides the flow: the requeue is only when to look at the state again, and a new thread resets it.
+
+A thread holds the crew only up to a maximum thread age (chart value `ephemeralCrews.maxThreadAge`, default 2 hours). This is a safety net for a thread whose close was lost: a thread older than it no longer holds the crew, and the operator records a Warning Event. More than 256 open threads do not make a busy crew look idle: the count past the list's bound is kept in `status.openThreadsOverflow`, and while it is above zero the crew is busy.
 
 Without a bus the operator sees no thread, so it never calls a crew idle: an ephemeral crew is retired only where the operator can know it is unused.
 
@@ -37,7 +48,7 @@ Without a bus the operator sees no thread, so it never calls a crew idle: an eph
 When the window has passed the operator asks the crew to write up, then deletes the Crew.
 
 1. **Ask.** The operator publishes a `thread_start` on the crew's coordinator channel (`broadcast`), sent by `kubemoot`, whose text is an ADL request: the crew is retiring, say what you learned that a colleague on this project should know, keep a fact you want kept in the crew's memory. The crew's coordinator takes it up like any thread started from outside. The request is recorded in `status.retirement` first, so it is never made twice.
-2. **Wait for state.** The write-up is answered when the request's thread gets its synthesis (`status.retirement.writtenUpAt`). If the thread closes without one (`closedAt` with no `writtenUpAt`), the crew did not write up. The operator waits for either. A safety window (chart value `ephemeralCrews.writeupSafetyWindow`, default 30 minutes) ends a retirement whose thread neither answered nor closed. The normal path never reaches it.
+2. **Wait for state.** The write-up is answered when the request's thread gets its synthesis (`status.retirement.writtenUpAt`). If the thread closes without one (`closedAt` with no `writtenUpAt`), the crew did not write up. The operator waits for either. A safety window (chart value `ephemeralCrews.writeupSafetyWindow`, default 30 minutes) ends a retirement whose thread neither answered nor closed. The normal path never reaches it. If the crew is used after the request (a thread opens or settles that is not the write-up's own), the retirement is cancelled: `status.retirement` is cleared and a `RetirementCancelled` Event records it. The write-up's own thread never counts as use.
 3. **End.** The outcome is `writeup` when the thread was answered and `no-writeup` otherwise. `no-writeup` is a failure signal: it is kept in the ledger and raised as a warning Event. The operator writes the ledger entry, then deletes the Crew.
 
 Retiring deletes the Crew and nothing else, so the finalizer's promotion of the crew's facts to the Moot's memory still runs, and a fact the crew kept in its memory during the write-up reaches the Moot. The write-up adds to that promotion and replaces nothing. The operator never deletes a crew's agents, Deployments or assets by hand.
@@ -65,6 +76,7 @@ The readable purpose is on the crew's retirement Event, which Kubernetes keeps f
 | `spec.lifecycle.idleWindow` | The Crew | The operator's default |
 | `ephemeralCrews.idleWindow` / `--ephemeral-idle-window` | Chart value / operator flag | 15 minutes |
 | `ephemeralCrews.writeupSafetyWindow` / `--ephemeral-writeup-safety-window` | Chart value / operator flag | 30 minutes |
+| `ephemeralCrews.maxThreadAge` / `--ephemeral-max-thread-age` | Chart value / operator flag | 2 hours |
 
 The Moot sets no default or cap for the idle window.
 

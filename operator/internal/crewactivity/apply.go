@@ -27,17 +27,22 @@ import (
 // humanSender is the agent name of a person's message: only a person's reply reopens a thread.
 const humanSender = "human"
 
-// maxOpenThreads is the schema's bound on status.openThreads. A thread beyond it is not recorded:
-// the crew has more open threads than anyone reads, and it is busy either way.
+// maxOpenThreads is the schema's bound on status.openThreads. A thread beyond it is counted in
+// status.openThreadsOverflow, which keeps the crew busy: a crew with more open threads than the list holds
+// never looks idle.
 const maxOpenThreads = 256
 
 // Apply folds one discussion message into the crew's status and reports whether the status changed.
 // at is when the message was sent. Only the messages that open or settle a thread matter: a thread
-// opens on thread_start and on a person's reply, and settles on thread_close. The synthesis of the
-// retire request's thread is the crew's write-up. Redelivery is harmless: the open set and the
-// timestamps absorb a message that is applied twice.
+// opens on thread_start and on a person's reply, and settles on thread_close. The write-up request's own
+// thread is not the crew's activity: its messages are recorded as the retirement's answer and never as an
+// open thread or a settled turn. Redelivery is harmless: the open set and the timestamps absorb a message
+// that is applied twice.
 func Apply(status *kubemootv1alpha1.CrewStatus, msg *bus.DiscussionMessage, at time.Time) bool {
 	at = at.Truncate(time.Second) // a status time keeps whole seconds, so redelivery finds the same value
+	if ret := status.Retirement; ret != nil && ret.ThreadID == msg.ThreadID {
+		return applyRetireThread(ret, msg, at)
+	}
 	switch msg.MessageType {
 	case bus.DiscussionMessageMessageTypeThreadStart:
 		return open(status, msg.ThreadID, at)
@@ -47,43 +52,56 @@ func Apply(status *kubemootv1alpha1.CrewStatus, msg *bus.DiscussionMessage, at t
 		}
 	case bus.DiscussionMessageMessageTypeThreadClose:
 		return settle(status, msg.ThreadID, at)
-	case bus.DiscussionMessageMessageTypeSynthesis:
-		return answer(status, msg.ThreadID, at)
 	}
 	return false
 }
 
+// applyRetireThread records how the write-up request was answered: its synthesis, and the close of its thread.
+func applyRetireThread(ret *kubemootv1alpha1.CrewRetirementStatus, msg *bus.DiscussionMessage, at time.Time) bool {
+	t := metav1.NewTime(at)
+	switch msg.MessageType {
+	case bus.DiscussionMessageMessageTypeSynthesis:
+		if ret.WrittenUpAt == nil {
+			ret.WrittenUpAt = &t
+			return true
+		}
+	case bus.DiscussionMessageMessageTypeThreadClose:
+		if ret.ClosedAt == nil {
+			ret.ClosedAt = &t
+			return true
+		}
+	}
+	return false
+}
+
+func openIndex(status *kubemootv1alpha1.CrewStatus, thread string) int {
+	return slices.IndexFunc(status.OpenThreads, func(o kubemootv1alpha1.OpenThread) bool { return o.ID == thread })
+}
+
 func open(status *kubemootv1alpha1.CrewStatus, thread string, at time.Time) bool {
 	changed := touch(status, at)
-	if thread != "" && !slices.Contains(status.OpenThreads, thread) && len(status.OpenThreads) < maxOpenThreads {
-		status.OpenThreads = append(status.OpenThreads, thread)
-		changed = true
+	if thread == "" || openIndex(status, thread) >= 0 {
+		return changed
 	}
-	return changed
+	if len(status.OpenThreads) < maxOpenThreads {
+		status.OpenThreads = append(status.OpenThreads, kubemootv1alpha1.OpenThread{ID: thread, Since: metav1.NewTime(at)})
+	} else {
+		status.OpenThreadsOverflow++
+	}
+	return true
 }
 
 func settle(status *kubemootv1alpha1.CrewStatus, thread string, at time.Time) bool {
 	changed := touch(status, at)
-	if i := slices.Index(status.OpenThreads, thread); i >= 0 {
+	if i := openIndex(status, thread); i >= 0 {
 		status.OpenThreads = slices.Delete(status.OpenThreads, i, i+1)
-		changed = true
+		return true
 	}
-	if ret := status.Retirement; ret != nil && ret.ThreadID == thread && ret.ClosedAt == nil {
-		t := metav1.NewTime(at)
-		ret.ClosedAt = &t
-		changed = true
+	if status.OpenThreadsOverflow > 0 {
+		status.OpenThreadsOverflow--
+		return true
 	}
 	return changed
-}
-
-func answer(status *kubemootv1alpha1.CrewStatus, thread string, at time.Time) bool {
-	ret := status.Retirement
-	if ret == nil || ret.ThreadID != thread || ret.WrittenUpAt != nil {
-		return false
-	}
-	t := metav1.NewTime(at)
-	ret.WrittenUpAt = &t
-	return true
 }
 
 // touch moves the last activity forward, never back, and reports whether it moved.

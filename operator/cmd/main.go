@@ -139,7 +139,7 @@ func mustAddBrokerCertificate(mgr ctrl.Manager, installCA *controller.InstallCA)
 // and exiting on any failure.
 func mustAddRunnables(
 	mgr ctrl.Manager, pool *kubemootnats.Pool, bm *busacct.Manager, reports reportsAPIFlags,
-	installCA *controller.InstallCA,
+	installCA *controller.InstallCA, crewCaughtUp *crewactivity.CaughtUp,
 ) {
 	natsPublisher := pool.Cluster()
 	kube, err := kubernetes.NewForConfig(mgr.GetConfig())
@@ -193,7 +193,8 @@ func mustAddRunnables(
 		{"crew activity tracker", &crewactivity.Tracker{
 			Client:      mgr.GetClient(),
 			Subscribers: func(ns string) crewactivity.Subscriber { return pool.In(ns) },
-			Crews:       ephemeralCrewScopes(mgr.GetClient()),
+			Crews:       ephemeralCrews(mgr.GetClient()),
+			CaughtUp:    crewCaughtUp,
 		}},
 		// Removes the Kubernetes MCP bindings earlier releases made: the cluster-wide one, and
 		// the per-namespace ones made from namespace labels. Crew charts grant that access now.
@@ -358,6 +359,7 @@ type managerFlags struct {
 	sandboxReadRoles     string
 	idleWindow           time.Duration
 	writeupWindow        time.Duration
+	maxThreadAge         time.Duration
 	leaseDuration        time.Duration
 	renewDeadline        time.Duration
 	retryPeriod          time.Duration
@@ -394,6 +396,8 @@ func parseFlags() managerFlags {
 	flag.DurationVar(&f.writeupWindow, "ephemeral-writeup-safety-window", controller.DefaultWriteupSafetyWindow,
 		"The longest the operator waits for a retiring crew's write-up before it ends the retirement "+
 			"as no-writeup. A safety net.")
+	flag.DurationVar(&f.maxThreadAge, "ephemeral-max-thread-age", controller.DefaultMaxThreadAge,
+		"The longest an open discussion thread holds an ephemeral crew non-idle (a safety net for a lost close).")
 	flag.StringVar(&f.sandboxReadRoles, "fitness-sandbox-read-roles", "view",
 		"Comma-separated ClusterRoles a CrewFitnessSuite may name in spec.sandboxReadRole. The chart renders it from "+
 			"the same value as the ClusterRole that lets the operator bind them.")
@@ -553,6 +557,7 @@ func runOperator() {
 	// The bus: the operator signs one NATS account per namespace and one for the cluster-wide
 	// services, and reaches each through a connection of its own. No-op when NATS_URL is not set.
 	busManager, natsPool, closeBus := mustSetupBus(mgr)
+	crewCaughtUp := crewactivity.NewCaughtUp()
 	defer closeBus()
 	natsPublisher := natsPool.Cluster()
 	busStates := controller.NewBusStates()
@@ -655,7 +660,9 @@ func runOperator() {
 			Client: mgr.GetClient(), Scheme: mgr.GetScheme(), ConfigCache: configCache, NATS: natsPool,
 			Recorder: mgr.GetEventRecorder("crew-controller"), NetPol: netPol,
 			MemoryStore: mootStore[controller.CrewRetirement](), Ledger: mootStore[controller.CrewLedger](),
-			Lifecycle: controller.LifecycleSettings{DefaultIdleWindow: f.idleWindow, WriteupSafetyWindow: f.writeupWindow},
+			Lifecycle: controller.LifecycleSettings{DefaultIdleWindow: f.idleWindow, WriteupSafetyWindow: f.writeupWindow,
+				MaxThreadAge: f.maxThreadAge},
+			Activity: crewCaughtUp,
 		}).SetupWithManager},
 		{"MCPCatalog", (&controller.MCPCatalogReconciler{
 			Client: mgr.GetClient(), Scheme: mgr.GetScheme(),
@@ -682,7 +689,7 @@ func runOperator() {
 	// +kubebuilder:scaffold:builder
 
 	f.reports.http2 = f.enableHTTP2
-	mustAddRunnables(mgr, natsPool, busManager, f.reports, installCA)
+	mustAddRunnables(mgr, natsPool, busManager, f.reports, installCA, crewCaughtUp)
 	mustAddModelLifecycleServer(mgr, natsPublisher, modelServers)
 
 	// Register validating webhooks

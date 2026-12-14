@@ -26,6 +26,14 @@ const (
 	standingOne = "pilot"
 )
 
+var formedAt = base.Add(-time.Hour)
+
+func followed(formed time.Time) CrewLister {
+	return func(context.Context) ([]Followed, error) {
+		return []Followed{{Scope: crewscope.Scope{Namespace: trackedNS, Crew: trackedCrew}, Formed: formed}}, nil
+	}
+}
+
 func subjectOf(crew, thread string) string {
 	return fmt.Sprintf("kubemoot.discuss.%s.%s.broadcast.%s", trackedNS, crew, thread)
 }
@@ -155,7 +163,7 @@ func TestTheTrackerIsIdleWithoutABus(t *testing.T) {
 }
 
 func TestSyncFollowsTheCrewsListedAndNothingWhenTheListFails(t *testing.T) {
-	tr := &Tracker{Subscribers: func(string) Subscriber { return nil }, Crews: func(context.Context) ([]crewscope.Scope, error) {
+	tr := &Tracker{Subscribers: func(string) Subscriber { return nil }, Crews: func(context.Context) ([]Followed, error) {
 		return nil, fmt.Errorf("api down")
 	}}
 	tr.subs = map[crewscope.Scope]*nats.Subscription{}
@@ -168,10 +176,11 @@ func TestSyncFollowsTheCrewsListedAndNothingWhenTheListFails(t *testing.T) {
 type fakeSubscriber struct {
 	stream, subject, durable string
 	handler                  nats.MsgHandler
+	since                    time.Time
 }
 
-func (f *fakeSubscriber) SubscribeDurable(stream, subject, durable string, h nats.MsgHandler) (*nats.Subscription, error) {
-	f.stream, f.subject, f.durable, f.handler = stream, subject, durable, h
+func (f *fakeSubscriber) SubscribeDurableSince(stream, subject, durable string, since time.Time, h nats.MsgHandler) (*nats.Subscription, error) {
+	f.stream, f.subject, f.durable, f.handler, f.since = stream, subject, durable, h, since
 	return nil, nil
 }
 
@@ -179,9 +188,7 @@ func TestTheTrackerFollowsACrewsDiscussionThroughOneStableDurable(t *testing.T) 
 	tr, cl := trackerOf(t, crewOf(trackedCrew, true))
 	sub := &fakeSubscriber{}
 	tr.Subscribers = func(string) Subscriber { return sub }
-	tr.Crews = func(context.Context) ([]crewscope.Scope, error) {
-		return []crewscope.Scope{{Namespace: trackedNS, Crew: trackedCrew}}, nil
-	}
+	tr.Crews = followed(formedAt)
 	tr.subs = map[crewscope.Scope]*nats.Subscription{}
 	tr.sync(context.Background())
 	if sub.durable != DurableName || sub.stream != bus.DiscussStream(trackedCrew) ||
@@ -198,8 +205,82 @@ func TestTheTrackerFollowsACrewsDiscussionThroughOneStableDurable(t *testing.T) 
 func TestNoSubscriberForANamespaceFollowsNothing(t *testing.T) {
 	tr, _ := trackerOf(t)
 	tr.Subscribers = func(string) Subscriber { return nil }
-	sub, err := tr.subscribe(context.Background(), crewscope.Scope{Namespace: trackedNS, Crew: trackedCrew})
+	sub, err := tr.subscribe(context.Background(), crewscope.Scope{Namespace: trackedNS, Crew: trackedCrew}, formedAt)
 	if sub != nil || err != nil {
 		t.Fatalf("got %v %v", sub, err)
+	}
+}
+
+func TestANewCrewsConsumerStartsAtTheCrewsCreation(t *testing.T) {
+	tr, _ := trackerOf(t, crewOf(trackedCrew, true))
+	sub := &fakeSubscriber{}
+	tr.Subscribers = func(string) Subscriber { return sub }
+	tr.Crews = followed(formedAt)
+	tr.subs = map[crewscope.Scope]*nats.Subscription{}
+	tr.sync(context.Background())
+	if !sub.since.Equal(formedAt) {
+		t.Fatalf("the consumer starts at %v, not at the crew's creation %v: the first messages would be missed", sub.since, formedAt)
+	}
+}
+
+func catchUpTracker(t *testing.T, pending uint64, after uint64) (*Tracker, *fakeSubscriber, *CaughtUp) {
+	t.Helper()
+	tr, _ := trackerOf(t, crewOf(trackedCrew, true))
+	sub := &fakeSubscriber{}
+	cu := NewCaughtUp()
+	tr.Subscribers = func(string) Subscriber { return sub }
+	tr.Crews = followed(formedAt)
+	tr.CaughtUp = cu
+	tr.pending = func(*nats.Subscription) (uint64, error) { return pending, nil }
+	tr.pendingAfter = func(*nats.Msg) (uint64, error) { return after, nil }
+	tr.subs = map[crewscope.Scope]*nats.Subscription{}
+	return tr, sub, cu
+}
+
+func TestACrewWithABacklogIsNotCaughtUpUntilTheBacklogIsRead(t *testing.T) {
+	tr, sub, cu := catchUpTracker(t, 2, 1)
+	tr.sync(context.Background())
+	if cu.Is(trackedNS, trackedCrew) {
+		t.Fatal("a backlog is unread: the status cannot be trusted")
+	}
+	sub.handler(&nats.Msg{Subject: subjectOf(trackedCrew, threadOne), Data: wire("thread_start", threadOne, "2026-12-14T10:00:00Z")})
+	if cu.Is(trackedNS, trackedCrew) {
+		t.Fatal("a message with another behind it is not the end of the backlog")
+	}
+	tr.pendingAfter = func(*nats.Msg) (uint64, error) { return 0, nil }
+	sub.handler(&nats.Msg{Subject: subjectOf(trackedCrew, threadOne), Data: wire("thread_close", threadOne, "2026-12-14T10:01:00Z")})
+	if !cu.Is(trackedNS, trackedCrew) {
+		t.Fatal("the last message of the backlog catches the crew up")
+	}
+	select {
+	case e := <-cu.Events():
+		if e.Object.GetName() != trackedCrew {
+			t.Fatalf("woke %v", e.Object)
+		}
+	default:
+		t.Fatal("catching up wakes the crew's reconcile")
+	}
+}
+
+func TestACrewWithNothingToReadIsCaughtUpAtOnce(t *testing.T) {
+	tr, _, cu := catchUpTracker(t, 0, 0)
+	tr.sync(context.Background())
+	if !cu.Is(trackedNS, trackedCrew) {
+		t.Fatal("an empty consumer has nothing to wait for")
+	}
+	cu.Mark(crewscope.Scope{Namespace: trackedNS, Crew: trackedCrew}) // again: no second wake
+	if len(cu.Events()) != 1 {
+		t.Fatalf("wakes %d", len(cu.Events()))
+	}
+}
+
+func TestACrewThatStopsBeingFollowedIsNotCaughtUp(t *testing.T) {
+	tr, _, cu := catchUpTracker(t, 0, 0)
+	tr.sync(context.Background())
+	tr.Crews = func(context.Context) ([]Followed, error) { return nil, nil }
+	tr.subs[crewscope.Scope{Namespace: trackedNS, Crew: trackedCrew}] = &nats.Subscription{}
+	tr.sync(context.Background())
+	if cu.Is(trackedNS, trackedCrew) {
+		t.Fatal("a crew that is not followed is not known to be current")
 	}
 }

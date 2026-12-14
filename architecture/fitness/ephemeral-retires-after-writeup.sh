@@ -57,11 +57,14 @@ check_end_without_answer() {
   done
 }
 
-# idle-ignores-open-threads
+# idle-ignores-open-threads: decideLifecycle waits on busy.live before it asks, and busyState reads both the open threads and their overflow.
 check_idle_reads_open_threads() {
   need idle-ignores-open-threads "${lifecycle}" decideLifecycle || return 0
-  before 'OpenThreads' 'stepAsk' "${BODY}" ||
-    arch_fail idle-ignores-open-threads "decideLifecycle in ${lifecycle} returns stepAsk without reading OpenThreads first"
+  before 'busy.live' 'stepAsk' "${BODY}" ||
+    arch_fail idle-ignores-open-threads "decideLifecycle in ${lifecycle} returns stepAsk without waiting on busy.live first"
+  need idle-ignores-open-threads "${lifecycle}" busyState || return 0
+  grep -qF 'Status.OpenThreads {' <<<"${BODY}" && grep -qF 'OpenThreadsOverflow' <<<"${BODY}" ||
+    arch_fail idle-ignores-open-threads "busyState in ${lifecycle} does not read both the open threads and their overflow"
 }
 
 # ledger-after-delete

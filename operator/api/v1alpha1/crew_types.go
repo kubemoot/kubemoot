@@ -295,6 +295,7 @@ type CrewSpec struct {
 
 	// Purpose is why the crew exists, in a sentence. The operator sets it when it forms an
 	// ephemeral crew, and an ephemeral crew needs one. The ledger keeps only its digest.
+	// +kubebuilder:validation:MinLength=1
 	// +kubebuilder:validation:MaxLength=512
 	// +optional
 	Purpose string `json:"purpose,omitempty"`
@@ -406,11 +407,15 @@ func (c *Crew) LifecycleMode() CrewLifecycleMode {
 	return CrewLifecycleStanding
 }
 
-// HashFormer is the digest of a principal that goes into spec.lifecycle.formerHash and the ledger.
-func HashFormer(principal string) string {
-	sum := sha256.Sum256([]byte(principal))
+// Digest is the SHA-256 of a text in hexadecimal: the one hash of what the ledger keeps of a crew, its
+// former and its purpose.
+func Digest(text string) string {
+	sum := sha256.Sum256([]byte(text))
 	return hex.EncodeToString(sum[:])
 }
+
+// HashFormer is the digest of a principal that goes into spec.lifecycle.formerHash and the ledger.
+func HashFormer(principal string) string { return Digest(principal) }
 
 // CrewClaims is the crew's setting for claims that point to their sources.
 type CrewClaims struct {
@@ -650,17 +655,31 @@ type CrewStatus struct {
 	// +optional
 	LastActivityTime *metav1.Time `json:"lastActivityTime,omitempty"`
 
-	// OpenThreads are the ids of the discussion threads the crew has started and not yet closed.
-	// An ephemeral crew with one is not idle.
+	// OpenThreads are the discussion threads the crew has started and not yet closed. An ephemeral
+	// crew with one is not idle, until the thread is older than the operator's maximum thread age.
 	// +kubebuilder:validation:MaxItems=256
-	// +listType=set
+	// +listType=map
+	// +listMapKey=id
 	// +optional
-	OpenThreads []string `json:"openThreads,omitempty"`
+	OpenThreads []OpenThread `json:"openThreads,omitempty"`
+
+	// OpenThreadsOverflow counts the threads started while OpenThreads was full. While it is above zero
+	// the crew is busy, so a crew with more open threads than the list holds never looks idle.
+	// +optional
+	OpenThreadsOverflow int32 `json:"openThreadsOverflow,omitempty"`
 
 	// Retirement is the retirement of an ephemeral crew in progress: the write-up request and its
 	// answer. Absent while the crew works.
 	// +optional
 	Retirement *CrewRetirementStatus `json:"retirement,omitempty"`
+}
+
+// OpenThread is a discussion thread that has started and not closed.
+type OpenThread struct {
+	// ID is the thread id.
+	ID string `json:"id"`
+	// Since is when the operator saw the thread open.
+	Since metav1.Time `json:"since"`
 }
 
 // The outcomes of a retirement.
