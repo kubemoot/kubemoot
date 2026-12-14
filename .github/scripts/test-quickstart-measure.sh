@@ -26,7 +26,7 @@ plan_with() {
 
 check "defaults: one copy, no scaffold, no measurement" \
   'matrix={"copy":[1]} repeat=1 candidate=false measure=false scaffold=false' "$(plan_with)"
-check "a published chart with a kmctl ref is a measurement with the check" \
+check "a published chart with a kmoot ref is a measurement with the check" \
   'matrix={"copy":[1]} repeat=1 candidate=false measure=true scaffold=true' "$(plan_with KMCTL_REF=agent/variant)"
 check "repeat makes copies and a measurement, with no scaffold check on a published chart" \
   'matrix={"copy":[1,2,3]} repeat=3 candidate=false measure=true scaffold=false' "$(plan_with REPEAT=3)"
@@ -40,8 +40,8 @@ check "an empty repeat is 1" 'matrix={"copy":[1]} repeat=1 candidate=false measu
 for bad in 0 11 -1 2.5 abc; do
   check "repeat ${bad} is refused" invalid "$(plan_with "REPEAT=${bad}")"
 done
-check "a kmctl ref with a space is refused" invalid "$(plan_with "KMCTL_REF=a b")"
-check "a kmctl ref starting with a dash is refused" invalid "$(plan_with KMCTL_REF=--upload-pack=x)"
+check "a kmoot ref with a space is refused" invalid "$(plan_with "KMCTL_REF=a b")"
+check "a kmoot ref starting with a dash is refused" invalid "$(plan_with KMCTL_REF=--upload-pack=x)"
 check "a candidate run that is not a number is refused" invalid "$(plan_with CANDIDATE_RUN=abc)"
 check "a candidate run with a chart version is refused" invalid "$(plan_with CANDIDATE_RUN=1 CHART_VERSION=0.9.0)"
 
@@ -61,7 +61,7 @@ check "no check wanted: the quickstart is the verdict" "2|PASS|0.97.0|quickstart
   "$(v QUICKSTART=success BUILD=skipped SCAFFOLD=skipped WANT_SCAFFOLD=false LOG="$log")"
 check "a failed quickstart fails the copy" "2|FAIL|0.97.0|the quickstart did not complete (failure), so the scaffolded-crew check did not run" \
   "$(v QUICKSTART=failure BUILD=skipped SCAFFOLD=skipped WANT_SCAFFOLD=true LOG="$log")"
-check "a kmctl build that failed fails the copy" "2|FAIL|0.97.0|kmctl could not be built (failure)" \
+check "a kmoot build that failed fails the copy" "2|FAIL|0.97.0|kmoot could not be built (failure)" \
   "$(v QUICKSTART=success BUILD=failure SCAFFOLD=skipped WANT_SCAFFOLD=true LOG="$log")"
 check "a check that never ran fails the copy" "2|FAIL|0.97.0|the scaffolded-crew check did not run (skipped)" \
   "$(v QUICKSTART=success BUILD=success SCAFFOLD=skipped WANT_SCAFFOLD=true LOG="$log")"
@@ -76,7 +76,7 @@ t() { (unset REPEAT KMCTL_REF CANDIDATE_RUN CANDIDATE_TAG CHART_VERSION; for kv 
 summary="$(t REPEAT=3 KMCTL_REF=agent/variant)"
 check "tally counts passes" "1" "$(grep -c '^| passes | 1 |$' <<<"$summary")"
 check "tally counts fails, a missing verdict included" "1" "$(grep -c '^| fails | 2 |$' <<<"$summary")"
-check "tally names the kmctl ref" "1" "$(grep -c '^| kmctl ref | agent/variant |$' <<<"$summary")"
+check "tally names the kmoot ref" "1" "$(grep -c '^| kmoot ref | agent/variant |$' <<<"$summary")"
 check "tally names what was tested" "1" "$(grep -c '^| tested | 0.97.0 (the published chart) |$' <<<"$summary")"
 check "tally lists the failing copy with its reason" "1" "$(grep -c '^- copy 2: named 0 real pod(s) by full name; invented 3$' <<<"$summary")"
 check "tally lists the copy that has no verdict" "1" "$(grep -c '^- copy 3: no verdict' <<<"$summary")"

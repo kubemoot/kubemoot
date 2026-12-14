@@ -1,4 +1,4 @@
-# Least-privilege RBAC for the kmctl dogfood e2e (Tier 3).
+# Least-privilege RBAC for the kmoot dogfood e2e (Tier 3).
 #
 # The ARC runners share a no-permission ServiceAccount, so we do NOT bind to it
 # (that would grant every CI job crew CRUD). Instead: a dedicated ServiceAccount

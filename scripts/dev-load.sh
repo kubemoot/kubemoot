@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Try a change to a Go component in a local kind cluster that `kmctl install` made, in one to
+# Try a change to a Go component in a local kind cluster that `kubectl kmoot install` made, in one to
 # two minutes: build the image with ko, load it into the kind nodes, point the deployment at
 # it and wait for the rollout. No registry, no Dockerfile, no push to main.
 #
 # Usage: scripts/dev-load.sh COMPONENT [--kind-name NAME] [--namespace NS] [--timeout 3m]
 #   COMPONENT     one of the components in the table below
 #   --kind-name   the kind cluster (default kubemoot, the name `kind create cluster` gives
-#                 `kmctl install` clusters)
+#                 `kubectl kmoot install` clusters)
 #   --namespace   the namespace the operator chart is installed in (default kubemoot)
 #   --timeout     how long `kubectl rollout status` waits (default 3m), a safety net
 #
@@ -32,7 +32,7 @@ KO_BASE_IMAGE="gcr.io/distroless/static:nonroot"
 
 # The Go components the operator chart deploys as a fixed Deployment.
 # Columns: component|module dir|main package|deployment|container
-# The deployment name is the chart's fullname for the release kmctl install uses
+# The deployment name is the chart's fullname for the release kubectl kmoot install uses
 # (kubemoot-operator). Neither component needs kodata: the operator's one go:embed (the OMPI
 # JSON schemas) is compiled into the binary.
 TABLE="operator|operator|./cmd|kubemoot-operator|manager

@@ -1,7 +1,7 @@
 # Export Candidate: the release candidate of the Kubemoot operator chart, pulled from Harbor
 # and kept as a workflow artifact. One implementation for every caller that needs the
 # candidate outside the cluster: Publish Release's candidate quickstart (tarballs), its dry
-# run's rehearsal of the released path (OCI layouts) and kmctl's Staging. Harbor is reachable
+# run's rehearsal of the released path (OCI layouts) and kmoot's Staging. Harbor is reachable
 # only from the homelab runners, so the job runs on them; the caller passes the Harbor
 # credentials it holds as secrets, and no secret is stored here.
 #

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Runs the coordinator chaos test on a throwaway kind cluster: creates the cluster with its
-# own kubeconfig, installs Kubemoot and the quickstart "hello" crew with `kmctl install`,
+# own kubeconfig, installs Kubemoot and the quickstart "hello" crew with `kubectl kmoot install`,
 # turns the coordinator protections on, runs the protected matrix, turns them off,
 # runs the control matrix, and deletes the cluster.
 #
@@ -9,12 +9,12 @@
 # against the default kubeconfig would unset the current context of whatever cluster you
 # were using; this script cannot do that.
 #
-# Requires: kind, kubectl, helm, go, python3, kmctl (with `kmctl install`; set KMCTL to its path) and a
+# Requires: kind, kubectl, helm, go, python3, kmoot (with `kubectl kmoot install`; set KMOOT_BIN to its path) and a
 # container runtime kind can use.
 #
 # Environment (all optional):
 #   CLUSTER_NAME        kind cluster name; must start with "kubemoot-chaos" (default kubemoot-chaos)
-#   KMCTL               the kmctl binary (default: kmctl on PATH)
+#   KMOOT_BIN               the kmoot binary (default: kmoot on PATH)
 #   KUBEMOOT_IMAGE_TAG  tag of Kubemoot images you already loaded into the cluster with
 #                       `kind load docker-image` (set as the chart's image tag); unset uses the
 #                       chart's released images, which must contain the coordinator log, resume
@@ -36,8 +36,8 @@ case "$CLUSTER_NAME" in
   kubemoot-chaos*) ;;
   *) echo "kind.sh: CLUSTER_NAME must start with kubemoot-chaos (got $CLUSTER_NAME)" >&2; exit 2 ;;
 esac
-KMCTL="${KMCTL:-kmctl}"
-for tool in kind kubectl helm go python3 "$KMCTL"; do
+KMOOT_BIN="${KMOOT_BIN:-kmoot}"
+for tool in kind kubectl helm go python3 "$KMOOT_BIN"; do
   command -v "$tool" >/dev/null 2>&1 || { echo "kind.sh: missing tool: $tool" >&2; exit 2; }
 done
 
@@ -87,7 +87,7 @@ step "build the driver"
 step "create kind cluster $CLUSTER_NAME (kubeconfig $KUBECONFIG)"
 kind create cluster --name "$CLUSTER_NAME" --kubeconfig "$KUBECONFIG" --wait 120s
 
-step "install Kubemoot and the $CREW crew with kmctl install"
+step "install Kubemoot and the $CREW crew with kubectl kmoot install"
 # The chart of this checkout and the installer manifests next to it.
 install_args=(--plain --yes --context "$CONTEXT" --model-server cpu
   --chart "$ROOT/operator/chart/kubemoot-operator" --manifests "$ROOT/quickstart")
@@ -101,7 +101,7 @@ if [ -n "${KUBEMOOT_IMAGE_TAG:-}" ]; then
     --set "kubemootConfig.images.agentRuntime=agent-runtime:$KUBEMOOT_IMAGE_TAG"
     --set "kubemootConfig.images.discussionGateway=discussion-gateway:$KUBEMOOT_IMAGE_TAG")
 fi
-"$KMCTL" install "${install_args[@]}"
+"$KMOOT_BIN" install "${install_args[@]}"
 
 rc=0
 run() {
