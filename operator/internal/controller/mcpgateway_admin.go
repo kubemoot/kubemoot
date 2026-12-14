@@ -237,9 +237,9 @@ func (r *MCPGatewayReconciler) toolPortConfig() netpol.Config {
 func (r *MCPGatewayReconciler) toolPortRule(gateway *kubemootv1alpha1.MCPGateway) networkingv1.NetworkPolicyIngressRule {
 	port := gatewayToolPort(gateway)
 	if !r.gatewayBehindProxy(gateway) {
-		return netpol.GatewayToolPort(r.toolPortConfig(), port)
+		return netpol.GatewayToolPort(r.toolPortConfig(), port, netpol.CrewPeer())
 	}
-	return netpol.GatewayToolPortBehindProxy(r.toolPortConfig(), port, r.proxySelector(gateway))
+	return netpol.GatewayToolPort(r.toolPortConfig(), port, netpol.PodPeer(r.proxySelector(gateway)))
 }
 
 // buildAdminNetworkPolicy admits the tool port to the crew's namespace, the operator, and
