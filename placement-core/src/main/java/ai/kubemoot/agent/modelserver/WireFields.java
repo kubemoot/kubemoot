@@ -14,6 +14,9 @@ public final class WireFields {
 
     /** The refusal code of a call a Moot's budget stops, with the figures its body carries. */
     public static final String BUDGET_EXHAUSTED = "budget_exhausted";
+    /** The dimension names a refusal carries. */
+    public static final String TOKENS = "tokens";
+    public static final String ACCELERATOR_SECONDS = "acceleratorSeconds";
     public static final String DIMENSION = "dimension";
     public static final String USED = "used";
     public static final String LIMIT = "limit";

@@ -156,4 +156,45 @@ class RemoteCallPlannerTest {
     void theModeIsTheConfiguredPolicy() {
         assertEquals(PlacementMode.SHADOW, planner.mode());
     }
+
+    @Test
+    void anOutcomeCarriesTheNamespaceAndOnlyTheTokensTheServerReported() throws Exception {
+        server.on("POST", "/placement/v1/outcomes", Reply.noContent());
+        var done = server.expect(2);
+
+        planner.recordOutcome("rig0", "qwen3:14b", 900, true, new CallUsage(120, 30));
+        planner.recordOutcome("rig0", "qwen3:14b", 800, true, CallUsage.NONE);
+
+        assertTrue(FakePlacementServer.await(done));
+        var bodies = server.seen("POST", "/placement/v1/outcomes").stream().map(FakePlacementServer.Seen::body).toList();
+        var reported = bodies.stream().filter(b -> b.path("durationMs").asInt() == 900).findFirst().orElseThrow();
+        var silent = bodies.stream().filter(b -> b.path("durationMs").asInt() == 800).findFirst().orElseThrow();
+        assertEquals("crew-ns", reported.path("namespace").asText());
+        assertEquals(120, reported.path("promptTokens").asLong());
+        assertEquals(30, reported.path("completionTokens").asLong());
+        assertTrue(silent.path("promptTokens").isMissingNode(), "no usage reported: nothing is sent, never an estimate");
+        assertTrue(silent.path("completionTokens").isMissingNode());
+    }
+
+    @Test
+    void aBudgetRefusalIsAnExplicitFailure_notBusyAndNotAnEmptyPlacement() {
+        server.on("POST", "/placement/v1/place", Reply.json(409, "{\"code\":\"budget_exhausted\","
+                + "\"reason\":\"used\",\"dimension\":\"tokens\",\"used\":1000,\"limit\":1000,"
+                + "\"resetsAt\":\"2026-12-14T18:00:00Z\"}"));
+
+        var e = assertThrows(BudgetExhaustedException.class, () -> planner.place(request()));
+
+        assertEquals("tokens", e.dimension());
+        assertEquals(1000, e.used());
+        assertEquals("2026-12-14T18:00:00Z", e.resetsAt());
+        assertTrue(e.answer().contains("2026-12-14T18:00:00Z") && e.answer().contains("No model call was made"));
+        assertEquals(1, server.seen("POST", "/placement/v1/place").size(), "it is not retried");
+    }
+
+    @Test
+    void anotherRefusalStillMeansNoRoom() {
+        server.on("POST", "/placement/v1/place", Reply.json(409, "{\"code\":\"no_fit\",\"reason\":\"busy\"}"));
+
+        assertTrue(planner.place(request()).isEmpty());
+    }
 }

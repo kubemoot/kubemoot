@@ -4,6 +4,7 @@ import ai.kubemoot.agent.util.Stopwatch;
 import ai.kubemoot.agent.logging.LogContent;
 import ai.kubemoot.agent.modelserver.PlacementWire.PlaceReply;
 import ai.kubemoot.agent.modelserver.PlacementWire.PlaceRequest;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.micrometer.core.instrument.Counter;
@@ -87,6 +88,13 @@ public class RemoteCallPlanner implements CallPlacement {
         PlaceRequest wire = PlaceRequest.of(identity, "", "", policy, request);
         PlacementClient.Answer answer = guarded("place",
                 () -> client.post(API + "/place", PlacementWire.requestJson(mapper, wire)));
+        if (answer.status() == 409 && answer.body() != null
+                && WireFields.BUDGET_EXHAUSTED.equals(answer.body().path("code").asText())) {
+            // The Moot's limit is the answer: not busy, so no wait, no retry and no other server.
+            JsonNode b = answer.body();
+            throw new BudgetExhaustedException(b.path(WireFields.DIMENSION).asText(), b.path(WireFields.USED).asLong(),
+                    b.path(WireFields.LIMIT).asLong(), b.path(WireFields.RESETS_AT).asText());
+        }
         if (answer.status() == 409 && answer.body() != null) {
             // Busy, or a refusal waiting cannot cure: the caller's own checks (the same code the
             // service ran) tell the two apart, exactly as for an in-process placement that found no room.
@@ -228,13 +236,21 @@ public class RemoteCallPlanner implements CallPlacement {
 
     @Override
     public void recordOutcome(String server, String model, long durationMs, boolean ok) {
+        recordOutcome(server, model, durationMs, ok, CallUsage.NONE);
+    }
+
+    @Override
+    public void recordOutcome(String server, String model, long durationMs, boolean ok, CallUsage usage) {
         if (server == null || server.isEmpty()) {
             return;
         }
         ObjectNode body = mapper.createObjectNode().put(WireKeys.SERVER, server).put("durationMs", durationMs)
-                .put("ok", ok);
+                .put("ok", ok).put(WireFields.NAMESPACE, identity.namespace());
         if (model != null) {
             body.put(WireKeys.MODEL, model);
+        }
+        if (usage.reported()) {
+            body.put(WireFields.PROMPT_TOKENS, usage.promptTokens()).put(WireFields.COMPLETION_TOKENS, usage.completionTokens());
         }
         report("outcomes", () -> client.post(API + "/outcomes", body));
     }

@@ -489,6 +489,7 @@ public class ChatService {
         // Stays true for any Throwable escaping the loop (timeouts, 5xx, ToolCallFailure
         // with an infrastructure cause, or an Error): the circuit-breaker input.
         boolean callFailed = true;
+        var usage = ai.kubemoot.agent.modelserver.CallUsage.NONE;
         try (var requesterScope = RequesterScope.bind(request.requester());
              var callerScope = CallerScope.bind(request.caller());
              var workspaceScope = WorkspaceScope.bind(threadPrefixOf(request.discussionThreadId()))) {
@@ -497,12 +498,13 @@ public class ChatService {
                     observed(pick, CallObservation.KIND_TOOL_TURN),
                     serverName, pick.pickReason(), toolerRawOutput, contextLengthOf(pick), ledger);
             callFailed = false;
+            usage = reportedUsage(loopResult.inputTokens(), loopResult.outputTokens());
         } finally {
             // ALWAYS record observed latency, even on ToolCallFailure -
             // the failed-call duration is exactly the signal we need to
             // steer subsequent picks away from the bad server.
             long callDurationMs = callStart.elapsedMs();
-            recordSchedulerOutcome(pick, serverName, callDurationMs, callFailed);
+            recordSchedulerOutcome(pick, serverName, callDurationMs, callFailed, usage);
         }
         heartbeatService.recordInference();
 
@@ -2371,15 +2373,17 @@ public class ChatService {
         // This records a failed scheduler outcome for ANY throwable (including Error)
         // without catching Error (S1181) - the throwable propagates untouched.
         boolean callFailed = true;
+        var usage = ai.kubemoot.agent.modelserver.CallUsage.NONE;
         try {
             var prompt = promptFor.apply(windowOf(pick));
             var result = invokeSimpleCall(pick, buildSimpleMessages(prompt.system(), prompt.user()),
                     prompt.maxOutputTokens());
             callFailed = false;
+            usage = reportedUsage(result.inputTokens(), result.outputTokens());
             return result;
         } finally {
             long callDurationMs = callStart.elapsedMs();
-            recordSchedulerOutcome(pick, serverName, callDurationMs, callFailed);
+            recordSchedulerOutcome(pick, serverName, callDurationMs, callFailed, usage);
         }
     }
 
@@ -2617,13 +2621,14 @@ public class ChatService {
      * simpleLlmCallWithTokens, which performed the identical sequence.
      */
     private void recordSchedulerOutcome(MullingPick pick, String serverName,
-                                        long callDurationMs, boolean callFailed) {
+                                        long callDurationMs, boolean callFailed,
+                                        ai.kubemoot.agent.modelserver.CallUsage usage) {
         heartbeatService.recordCallOutcome(!callFailed);
         if (serverName != null && !serverName.isEmpty()) {
             // Observed latency, the circuit breaker (a wedged server is excluded from future picks
             // for a cooldown, faster than the operator's 30s probe) and the per-(server, model)
             // outcome history the ranking weighs.
-            callPlanner.recordOutcome(serverName, pick.modelName(), callDurationMs, !callFailed);
+            callPlanner.recordOutcome(serverName, pick.modelName(), callDurationMs, !callFailed, usage);
             // Residency overlay (anti-thrash): on success the model just ran on this server, so it
             // is resident now. Record it immediately so other agents see it without waiting for
             // the ~30s probe.
@@ -2635,6 +2640,15 @@ public class ChatService {
         // the store's expiry is only the safety net; the release is the fast reclaim. See
         // docs/architecture/scheduler.md "two-layer release guarantee".
         pick.ticket().ifPresent(callPlanner::releaseTicket);
+    }
+
+    /**
+     * The usage a finished call reports to the Moot's budget: the model server's own token counts, as
+     * the call's token usage carried them (0 when it carried none). Never an estimate: the
+     * characters-per-token estimator sizes prompts and stays out of this path.
+     */
+    static ai.kubemoot.agent.modelserver.CallUsage reportedUsage(long inputTokens, long outputTokens) {
+        return new ai.kubemoot.agent.modelserver.CallUsage(inputTokens, outputTokens);
     }
 
     /** The most recent simple call's first-token wait; {@link LastSimpleCall#NONE} when there is none. */
@@ -2690,16 +2704,18 @@ public class ChatService {
 
         var start = Stopwatch.start();
         boolean ok = false;
+        var reported = ai.kubemoot.agent.modelserver.CallUsage.NONE;
         try {
             var timed = sendTimed(model, messages, timeout, observedCall);
             var usage = timed.response().tokenUsage();
             ok = true;
+            reported = reportedUsage(inputTokens(usage), outputTokens(usage));
             return new SimpleLlmResult(timed.response().aiMessage().text(), inputTokens(usage), outputTokens(usage))
                     .ranOn(new ModelUse(placement.model(), placement.pickedServer(), placement.call()));
         } catch (RuntimeException e) {
             throw new java.io.UncheckedIOException("Triage call failed: " + e.getMessage(), new IOException(e));
         } finally {
-            recordTriageOutcome(placement, start.elapsedMs(), ok);
+            recordTriageOutcome(placement, start.elapsedMs(), ok, reported);
         }
     }
 
@@ -2817,10 +2833,11 @@ public class ChatService {
      * release the VRAM ticket. No-op when the static fallback was used (empty
      * server name). Extracted from triageChatWithTokens's finally block.
      */
-    private void recordTriageOutcome(TriagePlacement placement, long durMs, boolean ok) {
+    private void recordTriageOutcome(TriagePlacement placement, long durMs, boolean ok,
+                                     ai.kubemoot.agent.modelserver.CallUsage usage) {
         if (!placement.pickedServer().isEmpty()) {
             // Triage feeds the server's latency and circuit breaker, not the per-model outcome history.
-            callPlanner.recordOutcome(placement.pickedServer(), null, durMs, ok);
+            callPlanner.recordOutcome(placement.pickedServer(), null, durMs, ok, usage);
             if (ok && placement.occupancy() > 0) {
                 callPlanner.recordResidency(placement.pickedServer(), placement.model(), placement.occupancy());
             }
