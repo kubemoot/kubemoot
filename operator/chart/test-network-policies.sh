@@ -24,6 +24,14 @@ want() { # want <rendered> <name> <value>
 want "$(render kubemoot-operator)" KUBEMOOT_NETPOL_ENABLED true
 want "$(render kubemoot-operator --set global.mode=production)" KUBEMOOT_NETPOL_ENABLED true
 
+# The API server's addresses join the control plane ranges as single-address ranges, in both modes; a render
+# without cluster access (helm template) finds none and adds nothing.
+want "$(render kubemoot-operator)" KUBEMOOT_NETPOL_CONTROL_PLANE_CIDRS ""
+out="$(render kubemoot-operator --set 'security.networkPolicies.apiServerAddresses={172.18.0.3,fd00::1}' --set 'security.networkPolicies.controlPlaneCIDRs={10.0.0.0/8}')"
+want "$out" KUBEMOOT_NETPOL_CONTROL_PLANE_CIDRS "10.0.0.0/8,172.18.0.3/32,fd00::1/128"
+out="$(render kubemoot-operator --set global.mode=production --set 'security.networkPolicies.apiServerAddresses={172.18.0.3}')"
+want "$out" KUBEMOOT_NETPOL_CONTROL_PLANE_CIDRS "172.18.0.3/32"
+
 # Flag off: the operator is told nothing, so it creates nothing.
 out="$(render kubemoot-operator --set security.networkPolicies.enabled=false)"
 grep -q 'KUBEMOOT_NETPOL' <<<"$out" && fail "a render with the flag off sets network policy variables"
