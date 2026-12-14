@@ -5,6 +5,8 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.codec.ServerSentEvent;
 import org.springframework.web.bind.annotation.*;
@@ -12,6 +14,7 @@ import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 import reactor.core.publisher.Sinks;
 import kubemoot.ai.mcpgateway.model.McpMessage;
+import kubemoot.ai.mcpgateway.service.CallerScopes;
 import kubemoot.ai.mcpgateway.service.ToolRouter;
 
 import java.time.Duration;
@@ -24,14 +27,23 @@ import java.util.concurrent.ConcurrentHashMap;
 public class McpServerController {
 
     private static final Logger log = LoggerFactory.getLogger(McpServerController.class);
+    private static final String MESSAGES_PATH = "/mcp/messages";
 
     private final ToolRouter toolRouter;
     private final ObjectMapper objectMapper;
     private final Map<String, Sinks.Many<ServerSentEvent<String>>> clientSinks = new ConcurrentHashMap<>();
 
+    private final CallerScopes callerScopes;
+
     public McpServerController(ToolRouter toolRouter, ObjectMapper objectMapper) {
+        this(toolRouter, objectMapper, CallerScopes.unscoped());
+    }
+
+    @Autowired
+    public McpServerController(ToolRouter toolRouter, ObjectMapper objectMapper, CallerScopes callerScopes) {
         this.toolRouter = toolRouter;
         this.objectMapper = objectMapper;
+        this.callerScopes = callerScopes;
     }
 
     @GetMapping(produces = MediaType.TEXT_EVENT_STREAM_VALUE)
@@ -42,18 +54,11 @@ public class McpServerController {
         Sinks.Many<ServerSentEvent<String>> sink = Sinks.many().multicast().onBackpressureBuffer();
         clientSinks.put(clientId, sink);
 
-        // Send initial connection event with endpoint info
-        try {
-            Map<String, Object> endpointInfo = Map.of(
-                "endpoint", "/mcp/messages?sessionId=" + clientId
-            );
-            sink.tryEmitNext(ServerSentEvent.<String>builder()
-                .event("endpoint")
-                .data(objectMapper.writeValueAsString(endpointInfo))
-                .build());
-        } catch (JsonProcessingException e) {
-            log.error("Failed to serialize endpoint info: {}", LogContent.reason(e));
-        }
+        // The MCP SSE transport's endpoint event carries the URI itself as its data, not a JSON object.
+        sink.tryEmitNext(ServerSentEvent.<String>builder()
+            .event("endpoint")
+            .data(MESSAGES_PATH + "?sessionId=" + clientId)
+            .build());
 
         return sink.asFlux()
             .mergeWith(keepAlive())
@@ -67,14 +72,23 @@ public class McpServerController {
             });
     }
 
+    /** As {@link #handleMessage(String, HttpHeaders, McpMessage)}, for a message that names no caller. */
+    public Mono<McpMessage> handleMessage(String sessionId, McpMessage request) {
+        return handleMessage(sessionId, new HttpHeaders(), request);
+    }
+
     @PostMapping(value = "/messages", consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
     public Mono<McpMessage> handleMessage(
             @RequestParam(value = "sessionId", required = false) String sessionId,
+            @RequestHeader HttpHeaders headers,
             @RequestBody McpMessage request) {
 
         log.debug("Received MCP message: method={}, id={}", request.method(), request.id());
 
-        return toolRouter.handleRequest(request)
+        // The caller header is read only when one is configured; the operator configures it together
+        // with the network rule that makes the tool gateway this port's only client.
+        var scope = callerScopes.forSubject(callerScopes.scoped() ? headers.getFirst(callerScopes.headerName()) : null);
+        return toolRouter.handleRequest(request, scope)
             .doOnNext(response -> {
                 // If there's an active SSE session, also send the response via SSE
                 if (sessionId != null && clientSinks.containsKey(sessionId)) {

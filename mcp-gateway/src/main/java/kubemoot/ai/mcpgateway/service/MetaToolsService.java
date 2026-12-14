@@ -138,16 +138,26 @@ public class MetaToolsService {
      * @param arguments The tool arguments
      * @return JSON string with the result
      */
-    @SuppressWarnings("unchecked")
     public String executeMetaTool(String toolName, Map<String, Object> arguments) {
+        return executeMetaTool(toolName, arguments, CallerScope.unrestricted());
+    }
+
+    /**
+     * As {@link #executeMetaTool(String, Map)}, for a caller that may use only the tools {@code scope}
+     * allows: a search names no other tool, and a load counts and lists no other.
+     */
+    @SuppressWarnings("unchecked")
+    public String executeMetaTool(String toolName, Map<String, Object> arguments, CallerScope scope) {
         try {
             Object result = switch (toolName) {
                 case TOOL_SEARCH -> searchTools(
                     (String) arguments.get(FIELD_QUERY),
-                    arguments.get("top_k") instanceof Number n ? n.intValue() : 10
+                    arguments.get("top_k") instanceof Number n ? n.intValue() : 10,
+                    scope
                 );
                 case TOOL_LOAD -> loadTools(
-                    (List<String>) arguments.get(FIELD_SERVERS)
+                    (List<String>) arguments.get(FIELD_SERVERS),
+                    scope
                 );
                 default -> throw new IllegalArgumentException("Unknown meta-tool: " + toolName);
             };
@@ -162,7 +172,7 @@ public class MetaToolsService {
      * Search for tools using semantic search.
      * If no results found and discovery is enabled, triggers the discovery agent.
      */
-    private Object searchTools(String query, int topK) {
+    private Object searchTools(String query, int topK, CallerScope scope) {
         if (toolSearchService == null) {
             return Map.of(
                 FIELD_ERROR, "Tool search not available",
@@ -174,7 +184,9 @@ public class MetaToolsService {
         LogContent.debug(log, "Meta-tool search_tools query: {}", query);
 
         int effectiveTopK = topK > 0 ? topK : properties.getMetaTools().getMaxResultsPerSearch();
-        List<ToolSearchResult> results = toolSearchService.searchTools(query, effectiveTopK);
+        List<ToolSearchResult> results = scope.isUnrestricted()
+            ? toolSearchService.searchTools(query, effectiveTopK)
+            : toolSearchService.searchTools(query, effectiveTopK, scope);
 
         // If no results and discovery is enabled, trigger the discovery agent
         if (results.isEmpty() && discoveryClient != null) {
@@ -225,7 +237,7 @@ public class MetaToolsService {
     /**
      * Load tools from specified MCP servers.
      */
-    private Object loadTools(List<String> serverNames) {
+    private Object loadTools(List<String> serverNames, CallerScope scope) {
         if (serverNames == null || serverNames.isEmpty()) {
             return Map.of(FIELD_ERROR, "No servers specified");
         }
@@ -235,8 +247,8 @@ public class MetaToolsService {
         Map<String, Object> results = new HashMap<>();
         for (String serverName : serverNames) {
             try {
-                List<ToolInfo> tools = clientManager.getToolsForServer(serverName);
-                if (tools != null && !tools.isEmpty()) {
+                List<ToolInfo> tools = usable(clientManager.getToolsForServer(serverName), scope);
+                if (!tools.isEmpty()) {
                     results.put(serverName, Map.of(
                         FIELD_STATUS, "loaded",
                         "toolCount", tools.size(),
@@ -257,5 +269,13 @@ public class MetaToolsService {
         }
 
         return Map.of(FIELD_SERVERS, results);
+    }
+
+    /** The tools of a server the caller may use; a server the caller may use none of looks like one with no tools. */
+    private static List<ToolInfo> usable(List<ToolInfo> tools, CallerScope scope) {
+        if (tools == null) {
+            return List.of();
+        }
+        return tools.stream().filter(t -> scope.allows(t.serverName(), t.name())).toList();
     }
 }
