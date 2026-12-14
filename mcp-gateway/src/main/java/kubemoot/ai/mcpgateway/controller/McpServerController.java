@@ -7,6 +7,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
 import org.springframework.http.MediaType;
 import org.springframework.http.codec.ServerSentEvent;
 import org.springframework.web.bind.annotation.*;
@@ -33,6 +35,9 @@ public class McpServerController {
     private final ObjectMapper objectMapper;
     private final Map<String, Sinks.Many<ServerSentEvent<String>>> clientSinks = new ConcurrentHashMap<>();
 
+    /** The caller each SSE session was opened by: a message for the session must come from the same one. */
+    private final Map<String, String> sessionSubjects = new ConcurrentHashMap<>();
+
     private final CallerScopes callerScopes;
 
     public McpServerController(ToolRouter toolRouter, ObjectMapper objectMapper) {
@@ -46,10 +51,20 @@ public class McpServerController {
         this.callerScopes = callerScopes;
     }
 
-    @GetMapping(produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    /** As {@link #connectSse(HttpHeaders)}, for a client that names no caller. */
     public Flux<ServerSentEvent<String>> connectSse() {
+        return connectSse(new HttpHeaders());
+    }
+
+    @GetMapping(produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    public Flux<ServerSentEvent<String>> connectSse(@RequestHeader HttpHeaders headers) {
+        var caller = callerScopes.admit(headers);
+        if (caller.isEmpty()) {
+            return Flux.error(noCaller());
+        }
         String clientId = UUID.randomUUID().toString();
         log.info("New SSE client connected: {}", clientId);
+        sessionSubjects.put(clientId, caller.get().subject());
 
         Sinks.Many<ServerSentEvent<String>> sink = Sinks.many().multicast().onBackpressureBuffer();
         clientSinks.put(clientId, sink);
@@ -65,10 +80,12 @@ public class McpServerController {
             .doOnCancel(() -> {
                 log.info("SSE client disconnected: {}", clientId);
                 clientSinks.remove(clientId);
+                sessionSubjects.remove(clientId);
             })
             .doOnTerminate(() -> {
                 log.info("SSE stream terminated for client: {}", clientId);
                 clientSinks.remove(clientId);
+                sessionSubjects.remove(clientId);
             });
     }
 
@@ -87,8 +104,16 @@ public class McpServerController {
 
         // The caller header is read only when one is configured; the operator configures it together
         // with the network rule that makes the tool gateway this port's only client.
-        var scope = callerScopes.forSubject(callerScopes.scoped() ? headers.getFirst(callerScopes.headerName()) : null);
-        return toolRouter.handleRequest(request, scope)
+        var caller = callerScopes.admit(headers);
+        if (caller.isEmpty()) {
+            return Mono.error(noCaller());
+        }
+        String opener = sessionId == null ? null : sessionSubjects.get(sessionId);
+        if (opener != null && !opener.equals(caller.get().subject())) {
+            return Mono.error(new ResponseStatusException(HttpStatus.FORBIDDEN,
+                "the session was opened by another caller"));
+        }
+        return toolRouter.handleRequest(request, caller.get().scope())
             .doOnNext(response -> {
                 // If there's an active SSE session, also send the response via SSE
                 if (sessionId != null && clientSinks.containsKey(sessionId)) {
@@ -105,6 +130,10 @@ public class McpServerController {
                     }
                 }
             });
+    }
+
+    private static ResponseStatusException noCaller() {
+        return new ResponseStatusException(HttpStatus.UNAUTHORIZED, "the request names no caller");
     }
 
     private Flux<ServerSentEvent<String>> keepAlive() {

@@ -74,10 +74,14 @@ class McpServerControllerTest {
     }
 
     private McpServerController scopedController(java.nio.file.Path list) {
+        return scopedController(list, "");
+    }
+
+    private McpServerController scopedController(java.nio.file.Path list, String operatorToken) {
         var props = new kubemoot.ai.mcpgateway.config.McpGatewayProperties();
         props.getCallers().setHeader("x-kubemoot-caller");
         props.getCallers().setFile(list.toString());
-        return new McpServerController(router, MAPPER, new kubemoot.ai.mcpgateway.service.CallerScopes(props, MAPPER));
+        return new McpServerController(router, MAPPER, new kubemoot.ai.mcpgateway.service.CallerScopes(props, MAPPER, operatorToken));
     }
 
     private static final String LIST = "{\"callers\":{\"system:serviceaccount:crew-a:agent-one\":"
@@ -107,10 +111,53 @@ class McpServerControllerTest {
     }
 
     @Test
-    void aMessageWithNoCallerHeaderSeesNoToolWhenOneIsConfigured(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) throws Exception {
+    void aMessageWithNoCallerHeaderIsRefusedWhenOneIsConfigured(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) throws Exception {
         java.nio.file.Path list = dir.resolve("callers.json");
         java.nio.file.Files.writeString(list, LIST);
-        assertFalse(seen(scopedController(list), new org.springframework.http.HttpHeaders()).get().allows("wx", "forecast"));
+        var controller = scopedController(list);
+        var none = new org.springframework.http.HttpHeaders();
+        var message = McpMessage.request(5, "tools/call", Map.of());
+        assertStatus(401, () -> controller.handleMessage(null, none, message).block());
+        assertStatus(401, () -> controller.connectSse(none).blockFirst());
+        org.mockito.Mockito.verifyNoInteractions(router);
+    }
+
+    @Test
+    void theOperatorsAdminTokenIsAdmittedWithNoCallerHeader(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) throws Exception {
+        java.nio.file.Path list = dir.resolve("callers.json");
+        java.nio.file.Files.writeString(list, LIST);
+        var headers = new org.springframework.http.HttpHeaders();
+        headers.setBearerAuth("operator-secret");
+        var scope = seen(scopedController(list, "operator-secret"), headers).get();
+        assertTrue(scope.isUnrestricted());
+        var wrong = new org.springframework.http.HttpHeaders();
+        wrong.setBearerAuth("another");
+        assertStatus(401, () -> seen(scopedController(list, "operator-secret"), wrong));
+    }
+
+    @Test
+    void aSessionIsBoundToTheCallerThatOpenedIt(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) throws Exception {
+        java.nio.file.Path list = dir.resolve("callers.json");
+        java.nio.file.Files.writeString(list, LIST);
+        var controller = scopedController(list);
+        var opener = new org.springframework.http.HttpHeaders();
+        opener.add("x-kubemoot-caller", "system:serviceaccount:crew-a:agent-one");
+        var other = new org.springframework.http.HttpHeaders();
+        other.add("x-kubemoot-caller", "system:serviceaccount:crew-a:agent-two");
+        var events = controller.connectSse(opener).replay().autoConnect();
+        String endpoint = events.blockFirst().data();
+        String session = endpoint.substring(endpoint.indexOf("sessionId=") + "sessionId=".length());
+        McpMessage request = McpMessage.request(5, "tools/list", Map.of());
+        when(router.handleRequest(eq(request), any())).thenReturn(Mono.just(McpMessage.response(5, Map.of())));
+
+        assertStatus(403, () -> controller.handleMessage(session, other, request).block());
+        assertEquals(McpMessage.response(5, Map.of()), controller.handleMessage(session, opener, request).block());
+    }
+
+    private static void assertStatus(int status, org.junit.jupiter.api.function.Executable action) {
+        var e = org.junit.jupiter.api.Assertions.assertThrows(
+            org.springframework.web.server.ResponseStatusException.class, action);
+        assertEquals(status, e.getStatusCode().value());
     }
 
     @Test
