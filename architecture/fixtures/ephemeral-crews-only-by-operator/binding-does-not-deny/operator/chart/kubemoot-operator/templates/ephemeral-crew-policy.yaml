@@ -1,0 +1,51 @@
+{{- if .Capabilities.APIVersions.Has "admissionregistration.k8s.io/v1/ValidatingAdmissionPolicy" }}
+{{- /*
+  Only the operator may create or change an ephemeral Crew (spec.lifecycle.mode: ephemeral). An
+  ephemeral crew is one a Moot forms for a purpose, past its pool: the operator counts it against the
+  Moot's limits (spec.crews) and records who asked. CEL on the CRD cannot see the caller, so without
+  this policy a person with create on Crews could mint an ephemeral crew past the pool by writing one.
+  A standing crew is declared by an installer through RBAC and is not touched.
+
+  An update that leaves spec unchanged (the operator's finalizer and metadata writes) is skipped, so
+  the policy never blocks a crew that already exists until its spec changes. failurePolicy Fail: a
+  policy that cannot be evaluated refuses, it never lets the write through.
+
+  Rendered only where the cluster serves ValidatingAdmissionPolicy (Kubernetes 1.30 and later). Below
+  that the operator's own formation checks (AdmitFormation) still refuse its own formations, and the
+  person-forming path is open there (docs/introduction/installation.md).
+*/ -}}
+{{- $operatorUser := printf "system:serviceaccount:%s:%s" .Release.Namespace (include "kubemoot-operator.serviceAccountName" .) }}
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: kubemoot-ephemeral-crews
+  labels:
+    {{- include "kubemoot-operator.labels" . | nindent 4 }}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["kubemoot.ai"]
+        apiVersions: ["v1alpha1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["crews"]
+  matchConditions:
+    - name: ephemeral-crew
+      expression: "has(object.spec.lifecycle) && has(object.spec.lifecycle.mode) && object.spec.lifecycle.mode == 'ephemeral'"
+    - name: spec-changed
+      expression: "request.operation == 'CREATE' || object.spec != oldObject.spec"
+  validations:
+    - expression: {{ printf "request.userInfo.username == '%s'" $operatorUser | toJson }}
+      reason: Forbidden
+      message: "only the Kubemoot operator creates or changes an ephemeral Crew: a Moot forms it within its pool and limits (spec.crews). Declare a standing crew instead, or let the Moot form the crew."
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: kubemoot-ephemeral-crews
+  labels:
+    {{- include "kubemoot-operator.labels" . | nindent 4 }}
+spec:
+  policyName: kubemoot-ephemeral-crews
+  validationActions: ["Warn"]
+{{- end }}
