@@ -63,7 +63,7 @@ check "images: the core check runs on the list" "1" \
 # install-args: the same flags for both, the registry apart.
 check "install-args: GHCR" "--version 1.2.3 --source oci://ghcr.io/kubemoot --manifests quickstart" \
   "$(REGISTRY=ghcr.io/kubemoot VERSION=1.2.3 bash "${here}/quickstart-released.sh" install-args | paste -sd' ')"
-check "install-args: the rehearsal's registry, plain HTTP with kmctl's insecure flag" "--version 1.2.3-rc.4 --source oci+http://localhost:5001/kubemoot --manifests quickstart --insecure-registry" \
+check "install-args: the rehearsal's registry, plain HTTP with kmoot's insecure flag" "--version 1.2.3-rc.4 --source oci+http://localhost:5001/kubemoot --manifests quickstart --insecure-registry" \
   "$(REGISTRY=localhost:5001/kubemoot VERSION=1.2.3-rc.4 bash "${here}/quickstart-released.sh" install-args | paste -sd' ')"
 check "install-args: GHCR gets no insecure flag" "0" "$(REGISTRY=ghcr.io/kubemoot VERSION=1.2.3 bash "${here}/quickstart-released.sh" install-args | grep -c insecure)"
 check "install-args without a version fails" "1" "$(REGISTRY=x bash "${here}/quickstart-released.sh" install-args >/dev/null 2>&1 && echo 0 || echo 1)"

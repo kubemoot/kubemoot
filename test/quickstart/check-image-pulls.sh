@@ -2,9 +2,9 @@
 # Fail fast, with the pod and image named, when any pod in the cluster cannot pull an image.
 # A component whose image is not loaded into kind (and has no public package) sits in
 # ImagePullBackOff while the install reports success, and shows only later as a hang (a crew
-# finalizer waiting on a store that never ran). Run it right after `kmctl install`.
+# finalizer waiting on a store that never ran). Run it right after `kubectl kmoot install`.
 #
-# It reads state, not time: a container waiting on a pull failure is reported at once. kmctl install
+# It reads state, not time: a container waiting on a pull failure is reported at once. kubectl kmoot install
 # ends when the crew is Ready, which does not wait for every pod, so a private package may still be
 # ContainerCreating when it returns; the script waits until no container is creating or initializing
 # (a pull failure then shows as ErrImagePull or ImagePullBackOff). PULL_WAIT_SECONDS (default 300) is

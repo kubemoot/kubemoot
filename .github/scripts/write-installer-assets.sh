@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Add the installer manifests to the GitHub Release of Kubemoot's own release, as assets, so
-# kmctl install fetches exactly the manifests that belong to the chart it installs:
+# kubectl kmoot install fetches exactly the manifests that belong to the chart it installs:
 #   installer-manifests.tar.gz   the quickstart manifests (the NATS chart pin, NATS and operator values, the Ollama
-#                                manifest, the suggested models, the starter crew), at the paths kmctl reads
+#                                manifest, the suggested models, the starter crew), at the paths kmoot reads
 #   checksums.txt                SHA-256 of the tarball
 # Both are listed in assets.tsv for create-github-releases.sh. sign-installer-assets.sh makes the same
-# two files in the signing job and signs checksums.txt, the way kmctl's release signs its own (cosign
+# two files in the signing job and signs checksums.txt, the way kmoot's release signs its own (cosign
 # sign-blob, keyless); attach-installer-signature.sh adds that signature to the release files once the
 # two checksums.txt are byte-identical, which the reproducible tarball guarantees.
 #

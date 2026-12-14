@@ -8,7 +8,7 @@
 # Usage:
 #   quickstart-released.sh choose        the chart under test, as step outputs
 #   quickstart-released.sh images        the component images the chart pins (stdout)
-#   quickstart-released.sh install-args  the registry flags of `kmctl install`, one per line
+#   quickstart-released.sh install-args  the registry flags of `kubectl kmoot install`, one per line
 #   quickstart-released.sh check-verdict a rehearsal ran and passed: VERDICTS is exactly one PASS
 #                                        for "rehearsal chart VERSION" (the Quickstart workflow's verdicts output)
 #
@@ -76,11 +76,11 @@ images() {
     | bash "${here}/quickstart-images.sh"
 }
 
-# install_args: the flags that make `kmctl install` take the chart and the images from REGISTRY.
-# kmctl takes --version with --manifests only from a named registry (--source), because the
+# install_args: the flags that make `kubectl kmoot install` take the chart and the images from REGISTRY.
+# kmoot takes --version with --manifests only from a named registry (--source), because the
 # GitHub Release that carries the manifests does not exist yet when Publish Release runs this.
 # A registry on this machine (the rehearsal's) speaks plain HTTP: helm needs --plain-http even
-# for localhost, which kmctl adds only with --insecure-registry and an oci+http:// source.
+# for localhost, which kmoot adds only with --insecure-registry and an oci+http:// source.
 install_args() {
   local scheme="oci" insecure=()
   if [ -n "$(plain_http_flag)" ]; then scheme="oci+http" insecure=(--insecure-registry); fi

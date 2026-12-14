@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs the kmctl and kubectl commands the documentation prints against the cluster the install test
+# Runs the kubectl commands (`kubectl kmoot` among them) the documentation prints against the cluster the install test
 # just built, so a command that no longer works fails before the release that would ship it.
 #
 # The commands come from the install page and the After You Install page of a kubemoot-docs checkout,
@@ -7,7 +7,7 @@
 # opt out with <!-- not-run: REASON --> is not run and is listed in the job summary with its reason.
 # Each command runs in order, with set -e semantics, no globbing and no terminal; the first failure stops the
 # run and names the page and line. The timeout only stops a hung command; a command is not expected to hit it.
-# Defense in depth: the docs are another repository's text, so a command that does not start with kmctl or
+# Defense in depth: the docs are another repository's text, so a command that does not start with
 # kubectl, or that holds a shell metacharacter (; & | ` $ ( ) < >) or a newline, is refused and never run,
 # whatever the extractor said.
 #
@@ -16,7 +16,7 @@
 #   DOC_PAGES            pages to run, relative to DOCS_DIR (default: the install and next-steps pages)
 #   DOC_COMMAND_TIMEOUT  per-command safety net (default 15m)
 #   DOCS_SHA             the docs commit the pages come from, printed in the job summary
-# Needs kmctl and kubectl on the PATH and the kubeconfig the install used. Sourced (by the tests), it
+# Needs kubectl and the kubectl-kmoot plugin on the PATH and the kubeconfig the install used. Sourced (by the tests), it
 # defines the functions only.
 set -euo pipefail
 
@@ -32,10 +32,10 @@ write_summary() {
   printf '%s\n' "${summary_lines[@]}" >>"$GITHUB_STEP_SUMMARY"
 }
 
-# runnable COMMAND: a kmctl or kubectl command with no shell metacharacter and one line.
+# runnable COMMAND: a kubectl command (the kmoot plugin runs as `kubectl kmoot`) with no shell metacharacter and one line.
 runnable() {
   local metacharacters="[;&|\`\$()<>]"
-  [[ "$1" =~ ^(kmctl|kubectl)([[:space:]]|$) ]] || return 1
+  [[ "$1" =~ ^kubectl([[:space:]]|$) ]] || return 1
   [[ ! "$1" =~ $metacharacters && "$1" != *$'\n'* ]]
 }
 
@@ -43,8 +43,8 @@ runnable() {
 run_one() {
   local where="$1" command="$2" status=0
   if ! runnable "$command"; then
-    echo "::error title=A documented command was refused::${where}: not a plain kmctl or kubectl command: ${command}"
-    note "- REFUSED at ${where}: not a plain kmctl or kubectl command, not run: \`${command}\`"
+    echo "::error title=A documented command was refused::${where}: not a plain kubectl command: ${command}"
+    note "- REFUSED at ${where}: not a plain kubectl command, not run: \`${command}\`"
     return 1
   fi
   echo "--- ${where}: ${command}"
@@ -90,7 +90,7 @@ main() {
     note "- the extractor failed"
     return 1
   }
-  [ -n "$records" ] || { echo "run-doc-commands: the pages hold no kmctl or kubectl command; the extractor or the pages changed" >&2; return 1; }
+  [ -n "$records" ] || { echo "run-doc-commands: the pages hold no kubectl command; the extractor or the pages changed" >&2; return 1; }
   run_records "$records"
 }
 

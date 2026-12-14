@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# The first crew you make works: scaffold the crew `kmctl crew init` writes, install it on the
+# The first crew you make works: scaffold the crew `kubectl kmoot crew init` writes, install it on the
 # quickstart cluster, wait for it by state, ask it about its own namespace, and check the
 # answer against the cluster.
 #
-# Run it after `kmctl install`, on the same cluster (it needs the operator and the catalog
+# Run it after `kubectl kmoot install`, on the same cluster (it needs the operator and the catalog
 # model the quickstart installs; the scaffold ships no Models). quickstart.yaml runs it
-# against a release candidate, with a kmctl candidate built by kmctl-ref.sh.
+# against a release candidate, with a kmoot candidate built by kmctl-ref.sh.
 #
 # The check proves the crew answers from real tool output and invents nothing, which is
 # what a release gate is for (how completely a model lists things is the fitness suite's
@@ -14,10 +14,10 @@
 # guess without calling its tool) and names no pod that does not exist. One ask, no retry;
 # a miss fails with the answer and what was expected.
 #
-# Requires: kubectl (pointed at the cluster), kmctl (KMCTL, default: on PATH).
+# Requires: kubectl (pointed at the cluster), kmoot (KMOOT_BIN, default: on PATH).
 #
 # Environment (all optional):
-#   KMCTL           the kmctl binary (default: kmctl)
+#   KMOOT_BIN           the kmoot binary (default: kubectl-kmoot)
 #   CREW            name of the scaffolded crew (default: starter-guide)
 #   MEMBERS         specialists beside the coordinator (default: 1, the scaffold's default)
 #   QUESTION        what to ask (default: names every pod in the crew's namespace)
@@ -27,7 +27,7 @@
 # The waits poll Kubernetes status; the timeouts only stop a run that will never finish.
 set -euo pipefail
 
-KMCTL="${KMCTL:-kmctl}"
+KMOOT_BIN="${KMOOT_BIN:-kubectl-kmoot}"
 CREW="${CREW:-starter-guide}"
 MEMBERS="${MEMBERS:-1}"
 NS="crew-${CREW}"
@@ -108,20 +108,20 @@ make_workdir() {
 }
 
 main() {
-  need kubectl; need "$KMCTL"
+  need kubectl; need "$KMOOT_BIN"
   local answer_file
   make_workdir
 
-  step "1/4 Scaffold the crew with $("$KMCTL" version 2>&1 | head -n 1)"
+  step "1/4 Scaffold the crew with $("$KMOOT_BIN" version 2>&1 | head -n 1)"
   # The Kubernetes-reading starter, named for its Moot so the namespace is $NS. Init writes the
   # crew's directory, its access/ directory and $CREW-moot.yaml beside it, and changes no cluster.
-  "$KMCTL" crew init "$CREW" --archetype=kubernetes-reader --members "$MEMBERS" --moot "$NS" --no-input --dir "$work"
+  "$KMOOT_BIN" crew init "$CREW" --archetype=kubernetes-reader --members "$MEMBERS" --moot "$NS" --no-input --dir "$work"
 
   step "2/4 Install it in namespace $NS, which its Moot makes"
   # The steps are the ones init prints and the docs give: create the Moot only when it does not
-  # exist, wait for the namespace it makes, apply access/, then kmctl apply the crew. The Moot init
+  # exist, wait for the namespace it makes, apply access/, then kubectl kmoot apply the crew. The Moot init
   # wrote lets anonymous callers ask, which this local, single-user kind cluster needs (its kubeconfig
-  # signs in with a client certificate, so kmctl has no bearer token to present).
+  # signs in with a client certificate, so kmoot has no bearer token to present).
   kubectl get moot "$NS" >/dev/null 2>&1 || kubectl create -f "$work/$CREW-moot.yaml"
   if ! kubectl wait --for=jsonpath="{.status.namespace}=$NS" "moot/$NS" --timeout="${READY_TIMEOUT}s"; then
     echo "scaffolded-crew: the Moot did not take namespace $NS" >&2
@@ -129,7 +129,7 @@ main() {
     diagnose; exit 1
   fi
   kubectl apply -f "$work/$CREW/access"
-  "$KMCTL" apply -f "$work/$CREW"
+  "$KMOOT_BIN" apply -f "$work/$CREW"
 
   step "3/4 Wait for the crew, by state (phase Ready and CapacityAvailable True)"
   wait_for_crew
@@ -142,8 +142,8 @@ main() {
 
   step "4/4 Ask: $QUESTION"
   answer_file="$work/answer.txt"
-  if ! "$KMCTL" conversation ask "$CREW" "$QUESTION" --quiet -n "$NS" --timeout "$ASK_TIMEOUT" > "$answer_file"; then
-    echo "scaffolded-crew: kmctl conversation ask failed" >&2
+  if ! "$KMOOT_BIN" conversation ask "$CREW" "$QUESTION" --quiet -n "$NS" --timeout "$ASK_TIMEOUT" > "$answer_file"; then
+    echo "scaffolded-crew: kubectl kmoot conversation ask failed" >&2
     diagnose; exit 1
   fi
   printf '\n--- answer ---\n%s\n--------------\n' "$(cat "$answer_file")"

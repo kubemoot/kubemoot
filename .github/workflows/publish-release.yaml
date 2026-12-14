@@ -30,7 +30,7 @@
 #               given the file, then published, since releases are immutable once
 #               published (.github/scripts/create-github-releases.sh), with the JSON Schemas of
 #               the CRDs as assets (.github/scripts/write-schema-assets.sh), and the installer
-#               manifests kmctl install downloads, with checksums.txt and its keyless cosign
+#               manifests kubectl kmoot install downloads, with checksums.txt and its keyless cosign
 #               signature (write-installer-assets.sh, the sign-installer job)
 #   dispatch    asks kubemoot/crews, kubemoot/kmctl and kubemoot/vscode-crewforge to build
 #               new candidates, which take the finals just published (repository_dispatch
@@ -63,7 +63,7 @@
 # reuses the artifact while it exists; after a day, or when the cause was in the exported
 # bytes, re-run all jobs or dispatch again, which exports the candidate afresh.
 # Candidate mode (the candidate input) publishes the chosen candidate X.Y.Z-rc.N for testing,
-# not as a release, so kmctl install --version X.Y.Z-rc.N works on any machine before the
+# not as a release, so kubectl kmoot install --version X.Y.Z-rc.N works on any machine before the
 # final exists (laptops never pull from Harbor). The same jobs run, with these differences:
 #   publish     copies each image by digest to the release registry under its own candidate
 #               version X.Y.Z-rc.N (never the final), pushes the chart packaged at X.Y.Z-rc.N
@@ -647,7 +647,7 @@ jobs:
       - name: Add the CRD schemas to the release files
         run: bash .github/scripts/write-schema-assets.sh release-files release-source/operator "operator-chart-v${CHART_VERSION}"
 
-      # The installer manifests kmctl install downloads, with checksums.txt over them and the
+      # The installer manifests kubectl kmoot install downloads, with checksums.txt over them and the
       # schemas; signed below when the release is written (a dry run signs nothing).
       - name: Add the installer manifests to the release files
         run: bash .github/scripts/write-installer-assets.sh release-files release-source "operator-chart-v${CHART_VERSION}"
@@ -675,8 +675,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: bash .github/scripts/create-github-releases.sh release-files provenance
 
-  # The crew charts, kmctl and CrewForge are released with Kubemoot: a new Kubemoot release
-  # asks each for a new candidate (the crews and kmctl build it against the finals just
+  # The crew charts, kmoot and CrewForge are released with Kubemoot: a new Kubemoot release
+  # asks each for a new candidate (the crews and kmoot build it against the finals just
   # published), and publishing those candidates is a Publish Release run in each repository.
   # A dry run dispatches nothing and says what it would dispatch. Only a GitHub API call,
   # with a release bot installation token (contents write on each repository); the job's own token needs nothing.
@@ -702,7 +702,7 @@ jobs:
         with:
           app-id: ${{ vars.RELEASE_APP_ID }}
           private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
-          repositories: crews,kmctl,vscode-crewforge
+          repositories: crews,kmoot,vscode-crewforge
           permission-contents: write
 
       - name: Dispatch the candidate builds

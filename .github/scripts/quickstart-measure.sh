@@ -3,7 +3,7 @@
 # copies, write each copy's verdict and tally the verdicts.
 #
 # A measurement runs the quickstart and the scaffolded-crew check REPEAT times, each copy on
-# its own hosted runner and its own kind cluster, against one kmctl ref (a branch or tag).
+# its own hosted runner and its own kind cluster, against one kmoot ref (a branch or tag).
 # A crew that fails the check is a measurement, not a CI failure: the copy records a verdict
 # and the tally counts it. Only invalid inputs fail the run.
 #
@@ -31,7 +31,7 @@ inputs_error() {
     echo "repeat must be a whole number from 1 to ${MAX_REPEAT}, got '${repeat}'"; return 0
   fi
   if [ -n "$ref" ] && ! [[ "$ref" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ ]]; then
-    echo "kmctl_ref must be a kmctl branch or tag name, got '${ref}'"; return 0
+    echo "kmctl_ref must be a kmoot branch or tag name, got '${ref}'"; return 0
   fi
   if [ -n "$run" ] && ! [[ "$run" =~ ^[0-9]+$ ]]; then
     echo "candidate_run must be a workflow run id (digits), got '${run}'"; return 0
@@ -82,7 +82,7 @@ reason_of() {
 }
 
 # verdict: "COPY<TAB>PASS|FAIL<TAB>SUBJECT<TAB>REASON". The verdict is the scaffolded-crew
-# check's; a copy whose quickstart or kmctl build did not finish has no verdict from the
+# check's; a copy whose quickstart or kmoot build did not finish has no verdict from the
 # check and counts as a failure with that reason.
 verdict() {
   local copy="${COPY:?COPY required}" subject="${SUBJECT:-}" result=PASS reason=""
@@ -91,7 +91,7 @@ verdict() {
   elif [ "${WANT_SCAFFOLD:-false}" != true ]; then
     reason="quickstart only, no scaffolded-crew check"
   elif [ "${BUILD:-}" != success ]; then
-    result=FAIL reason="kmctl could not be built (${BUILD:-no outcome})"
+    result=FAIL reason="kmoot could not be built (${BUILD:-no outcome})"
   elif [ "${SCAFFOLD:-}" = failure ]; then
     result=FAIL reason="$(reason_of "${LOG:-/nonexistent}")"
   elif [ "${SCAFFOLD:-}" != success ]; then
@@ -130,7 +130,7 @@ tally() {
   done
   printf '### Quickstart measurement\n\n'
   printf '| | |\n|---|---|\n'
-  printf '| kmctl ref | %s |\n' "${ref:-$([ "${CANDIDATE_TAG:-}${CANDIDATE_RUN:-}" ] && echo 'the newest kmctl release candidate' || echo 'none, no scaffolded-crew check')}"
+  printf '| kmoot ref | %s |\n' "${ref:-$([ "${CANDIDATE_TAG:-}${CANDIDATE_RUN:-}" ] && echo 'the newest kmoot release candidate' || echo 'none, no scaffolded-crew check')}"
   printf '| tested | %s (%s) |\n' "${subject:-unknown}" "$source"
   printf '| repeat | %s |\n| passes | %s |\n| fails | %s |\n' "$repeat" "$passes" "$fails"
   if [ -n "$failing" ]; then printf '\nFailing copies:\n\n%s' "$failing"; fi
