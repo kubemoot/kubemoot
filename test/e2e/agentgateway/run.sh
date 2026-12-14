@@ -212,23 +212,37 @@ left=$(( mortal_at + 600 + 90 - $(date +%s) ))
 [ "${left}" -gt 0 ] && { echo "waiting ${left}s for the 10 minute token to expire"; sleep "${left}"; }
 check "an expired token is refused" '401' "$(call crew-a agent-one "${mortal}" "${list}")"
 
-say "the signing keys are unreachable: the proxy fails closed"
-# agentgateway's controller fetches the keys and hands them to the proxy, so a restarted proxy gets the
-# controller's copy. Restarting the controller too, with the JWKS proxy gone, leaves nothing that has the
-# keys: it must refuse a valid token, never let it through unchecked.
+say "the signing keys are unreachable: the last keys held are kept"
+# agentgateway's controller fetches the keys, keeps the last good set in a ConfigMap (jwks-store-*) and hands
+# it to the proxy, so neither a restarted proxy nor a restarted controller needs the JWKS proxy to hold keys.
+# With the JWKS proxy gone and both restarted, a token of the cluster issuer keeps working (the last known
+# keys) and a token that key set does not vouch for is still refused.
+b64url() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
+forge() { # a token with the claims the policy checks, signed by a key the cluster never issued
+  local key="${work}/forged.pem" now head claims
+  openssl genrsa -out "${key}" 2048 2>/dev/null
+  now="$(date +%s)"
+  head="$(printf '{"alg":"RS256","typ":"JWT","kid":"unknown-key"}' | b64url)"
+  claims="$(printf '{"iss":"%s","aud":["%s"],"sub":"system:serviceaccount:crew-a:agent-one","iat":%s,"exp":%s}' "${issuer}" "${audience}" "${now}" "$((now + 600))" | b64url)"
+  printf '%s.%s.%s' "${head}" "${claims}" "$(printf '%s.%s' "${head}" "${claims}" | openssl dgst -sha256 -sign "${key}" | b64url)"
+}
 kubectl -n "${ns}" scale deploy/crew-jwks --replicas=0 >/dev/null
 kubectl -n "${ns}" wait --for=delete pod -l app.kubernetes.io/name=crew-jwks --timeout=120s >/dev/null
 kubectl -n agentgateway-system delete pod --all --wait=true >/dev/null
 kubectl -n agentgateway-system rollout status deploy/agentgateway --timeout=180s >/dev/null
 kubectl -n "${ns}" delete pod -l kubemoot.ai/tool-proxy=crew --wait=true >/dev/null
 kubectl -n "${ns}" wait --for=condition=Programmed gateway/crew-tools --timeout=120s >/dev/null || true
-sleep 10
 fresh="$(kubectl -n crew-a create token agent-one --audience="${audience}" --duration=10m)"
-closed="$(call crew-a agent-one "${fresh}" "${list}" || true)"
-echo "answer while the keys are down: $(head -c 500 <<<"${closed}" | tr '\n' ' ')"
-absent "a valid token is not admitted while the keys cannot be read" 'HTTP/[0-9.]+ 200' "${closed}"
-absent "and no tool is listed" '"echo"' "${closed}"
+kept=""
+for _ in $(seq 1 30); do
+  kept="$(call crew-a agent-one "${fresh}" "${list}" || true)"
+  grep -qE 'HTTP/[0-9.]+ 200' <<<"${kept}" && break
+  sleep 3
+done
+check "the controller keeps the last keys in a ConfigMap" 'jwks-store' "$(kubectl -n agentgateway-system get cm -o name)"
+check "a token of the cluster issuer keeps working while the keys are unreachable" 'HTTP/[0-9.]+ 200' "${kept}"
 check "a garbage token is still refused while the keys cannot be read" '401' "$(call crew-a agent-one not.a.token "${list}")"
+check "a token signed by an unknown key is refused while the keys cannot be read" '401' "$(call crew-a agent-one "$(forge)" "${list}")"
 kubectl -n "${ns}" scale deploy/crew-jwks --replicas=1 >/dev/null
 kubectl -n "${ns}" rollout status deploy/crew-jwks --timeout=120s >/dev/null
 reopened=""
@@ -237,7 +251,7 @@ for _ in $(seq 1 90); do
   grep -qE 'HTTP/[0-9.]+ 200' <<<"${reopened}" && break
   sleep 5
 done
-check "the same token works again once the keys are reachable" 'HTTP/[0-9.]+ 200' "${reopened}"
+check "the same token works once the keys are reachable again" 'HTTP/[0-9.]+ 200' "${reopened}"
 
 echo "failures: ${failures}"
 [ "${failures}" -eq 0 ]
