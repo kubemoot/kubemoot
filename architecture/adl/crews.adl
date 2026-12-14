@@ -153,5 +153,6 @@ NEVER [budget-keys-single-writer/used-written-without-compare] the placement ser
 
 NEVER [template-is-dormant] an Agent flagged spec.template runs: it gets no Deployment, Service or ConfigMap, offers no resume to the coordinator and counts as no crew's analyst
 NEVER [template-is-dormant/builds-a-workload] the agent controller reaches the code that builds a workload (a Deployment, a Service or a ConfigMap) before it returns for an Agent that is a template, or never asks whether the Agent is a template before it does
+ASSERT [template-is-dormant/check-in-a-helper] the template check may sit in a helper that the reconcile calls before it builds any workload, and the reconcile then returns for an Agent the helper reports as handled: the check is not required to be in the body of Reconcile itself
 NEVER [template-is-dormant/resume-lists-a-template] compileCrewResumes does not skip an Agent that isTemplate, so the coordinator is offered a template as a specialist
 NEVER [template-is-dormant/analyst-count-takes-a-template] crewHasAnalysts counts an analyst Agent that isTemplate

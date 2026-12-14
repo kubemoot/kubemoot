@@ -4,10 +4,9 @@ public class PlacementResource {
 
     public Response place(JsonNode body) {
         return timed("place", () -> {
-            var exhausted = budget.check(body.path(WireFields.NAMESPACE).asText(""));
-            if (exhausted.isPresent()) {
-                count("place", WireFields.BUDGET_EXHAUSTED);
-                return Response.status(Response.Status.CONFLICT).entity(budgetRefusal(exhausted.get())).build();
+            Optional<Response> refused = budgetRefusal("place", body.path(WireFields.NAMESPACE).asText(""));
+            if (refused.isPresent()) {
+                return refused.get();
             }
             Result result = engine.place(parse(body));
             count("place", result.reply() != null ? "placed" : result.refusal().code());
@@ -19,8 +18,16 @@ public class PlacementResource {
         });
     }
 
+    /** The 409 that stops a call or a plan of a namespace whose budget has run out; empty when it may go on. */
+    private Optional<Response> budgetRefusal(String op, String namespace) {
+        return budget.check(namespace).map(e -> {
+            count(op, WireFields.BUDGET_EXHAUSTED);
+            return Response.status(Response.Status.CONFLICT).entity(budgetRefusalBody(e)).build();
+        });
+    }
+
     /** The refusal body of a call the Moot's budget stops: the dimension, the figures and when the window resets. */
-    private ObjectNode budgetRefusal(MootBudgetLedger.Exhausted e) {
+    private ObjectNode budgetRefusalBody(MootBudgetLedger.Exhausted e) {
         String resets = java.time.Instant.ofEpochMilli(e.resetsAtMs()).toString();
         ObjectNode n = mapper.createObjectNode();
         n.put("code", WireFields.BUDGET_EXHAUSTED);
