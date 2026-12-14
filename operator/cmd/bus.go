@@ -141,6 +141,16 @@ func newBusPool(m *busacct.Manager) *kubemootnats.Pool {
 
 // crewScopes lists every crew of the cluster, for the runnables that read each crew's own bucket.
 func crewScopes(c client.Reader) func(context.Context) ([]crewscope.Scope, error) {
+	return crewScopesWhere(c, func(*kubemootv1alpha1.Crew) bool { return true })
+}
+
+// ephemeralCrewScopes is crewScopes for the ephemeral crews alone: the ones whose activity the
+// operator records.
+func ephemeralCrewScopes(c client.Reader) func(context.Context) ([]crewscope.Scope, error) {
+	return crewScopesWhere(c, (*kubemootv1alpha1.Crew).IsEphemeral)
+}
+
+func crewScopesWhere(c client.Reader, keep func(*kubemootv1alpha1.Crew) bool) func(context.Context) ([]crewscope.Scope, error) {
 	return func(ctx context.Context) ([]crewscope.Scope, error) {
 		var list kubemootv1alpha1.CrewList
 		if err := c.List(ctx, &list); err != nil {
@@ -148,7 +158,7 @@ func crewScopes(c client.Reader) func(context.Context) ([]crewscope.Scope, error
 		}
 		out := make([]crewscope.Scope, 0, len(list.Items))
 		for i := range list.Items {
-			if !list.Items[i].DeletionTimestamp.IsZero() {
+			if !list.Items[i].DeletionTimestamp.IsZero() || !keep(&list.Items[i]) {
 				continue
 			}
 			if s, err := crewscope.New(list.Items[i].Namespace, list.Items[i].Name); err == nil {

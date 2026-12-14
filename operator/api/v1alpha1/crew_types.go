@@ -17,6 +17,9 @@ limitations under the License.
 package v1alpha1
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+
 	corev1 "k8s.io/api/core/v1"
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -283,10 +286,23 @@ func (a *DiscussionAccess) AnonymousAllowed() bool {
 // CrewSpec defines the desired state of Crew
 // +kubebuilder:validation:XValidation:rule="!has(self.connectedAccounts)",message="spec.connectedAccounts moved to the Moot: set spec.door.connectedAccounts on the namespace's Moot"
 // +kubebuilder:validation:XValidation:rule="!has(self.network)",message="spec.network moved to the Moot: set spec.door.network on the namespace's Moot"
+// +kubebuilder:validation:XValidation:rule="(has(self.lifecycle) && self.lifecycle.mode == 'ephemeral') == (has(oldSelf.lifecycle) && oldSelf.lifecycle.mode == 'ephemeral')",message="spec.lifecycle.mode cannot change: a standing crew never becomes ephemeral, and an ephemeral crew is never kept by editing it"
+// +kubebuilder:validation:XValidation:rule="!(has(self.lifecycle) && self.lifecycle.mode == 'ephemeral') || has(self.purpose)",message="an ephemeral crew has a purpose: the ledger records why it was formed"
 type CrewSpec struct {
 	// Description is a human-readable description of the crew's purpose
 	// +optional
 	Description string `json:"description,omitempty"`
+
+	// Purpose is why the crew exists, in a sentence. The operator sets it when it forms an
+	// ephemeral crew, and an ephemeral crew needs one. The ledger keeps only its digest.
+	// +kubebuilder:validation:MaxLength=512
+	// +optional
+	Purpose string `json:"purpose,omitempty"`
+
+	// Lifecycle says how long the crew lives. Absent, the crew is standing: kept until
+	// someone deletes it.
+	// +optional
+	Lifecycle *CrewLifecycle `json:"lifecycle,omitempty"`
 
 	// Discussion configures the crew's discussion gateway
 	// +optional
@@ -334,6 +350,66 @@ type CrewSpec struct {
 	// +kubebuilder:validation:items:XPreserveUnknownFields
 	// +optional
 	RemovedConnectedAccounts []apiextensionsv1.JSON `json:"connectedAccounts,omitempty"`
+}
+
+// CrewLifecycleMode is how long a crew lives.
+// +kubebuilder:validation:Enum=standing;ephemeral
+type CrewLifecycleMode string
+
+const (
+	// CrewLifecycleStanding is a crew kept until someone deletes it. It is the default.
+	CrewLifecycleStanding CrewLifecycleMode = "standing"
+	// CrewLifecycleEphemeral is a crew the operator forms for a purpose and retires, by writing up
+	// and deleting it, once it has been idle for its idle window.
+	CrewLifecycleEphemeral CrewLifecycleMode = "ephemeral"
+)
+
+// CrewLifecycle is how long a crew lives and what it leaves behind. The only ending of an
+// ephemeral crew is discard: its write-up, then the crew's deletion.
+// +kubebuilder:validation:XValidation:rule="!has(self.idleWindow) || self.mode == 'ephemeral'",message="idleWindow applies to an ephemeral crew only"
+// +kubebuilder:validation:XValidation:rule="!has(self.formerHash) || self.mode == 'ephemeral'",message="formerHash applies to an ephemeral crew only"
+// +kubebuilder:validation:XValidation:rule="!has(self.parent) || self.mode == 'ephemeral'",message="parent applies to an ephemeral crew only"
+type CrewLifecycle struct {
+	// Mode is standing (the default) or ephemeral. It cannot change after the crew is made.
+	// +kubebuilder:default=standing
+	// +optional
+	Mode CrewLifecycleMode `json:"mode,omitempty"`
+
+	// IdleWindow is how long an ephemeral crew has no open discussion thread and its last turn
+	// settled before it retires. Unset, the operator's default applies (15 minutes).
+	// +optional
+	IdleWindow *metav1.Duration `json:"idleWindow,omitempty"`
+
+	// Parent is the crew that formed this one as a sub-crew, in the same namespace. The parent
+	// owns the sub-crew, so the sub-crew goes when its parent does.
+	// +kubebuilder:validation:MaxLength=63
+	// +optional
+	Parent string `json:"parent,omitempty"`
+
+	// FormerHash is the SHA-256 digest, in hexadecimal, of the principal that asked for the crew.
+	// The operator sets it when it forms the crew. The principal itself is never stored.
+	// +kubebuilder:validation:Pattern=`^[0-9a-f]{64}$`
+	// +optional
+	FormerHash string `json:"formerHash,omitempty"`
+}
+
+// IsEphemeral reports whether the crew is ephemeral. Safe on nil: a crew with no lifecycle is standing.
+func (c *Crew) IsEphemeral() bool {
+	return c != nil && c.Spec.Lifecycle != nil && c.Spec.Lifecycle.Mode == CrewLifecycleEphemeral
+}
+
+// LifecycleMode is the crew's mode: standing unless it declares otherwise.
+func (c *Crew) LifecycleMode() CrewLifecycleMode {
+	if c.IsEphemeral() {
+		return CrewLifecycleEphemeral
+	}
+	return CrewLifecycleStanding
+}
+
+// HashFormer is the digest of a principal that goes into spec.lifecycle.formerHash and the ledger.
+func HashFormer(principal string) string {
+	sum := sha256.Sum256([]byte(principal))
+	return hex.EncodeToString(sum[:])
 }
 
 // CrewClaims is the crew's setting for claims that point to their sources.
@@ -568,6 +644,58 @@ type CrewStatus struct {
 	// while no agent has reported.
 	// +optional
 	Context *CrewContextStatus `json:"context,omitempty"`
+
+	// LastActivityTime is when the crew's last discussion thread settled, as the operator saw it
+	// on the bus. Only an ephemeral crew records it: it is the start of the idle window.
+	// +optional
+	LastActivityTime *metav1.Time `json:"lastActivityTime,omitempty"`
+
+	// OpenThreads are the ids of the discussion threads the crew has started and not yet closed.
+	// An ephemeral crew with one is not idle.
+	// +kubebuilder:validation:MaxItems=256
+	// +listType=set
+	// +optional
+	OpenThreads []string `json:"openThreads,omitempty"`
+
+	// Retirement is the retirement of an ephemeral crew in progress: the write-up request and its
+	// answer. Absent while the crew works.
+	// +optional
+	Retirement *CrewRetirementStatus `json:"retirement,omitempty"`
+}
+
+// The outcomes of a retirement.
+const (
+	// CrewOutcomeWriteup: the crew wrote up before it retired.
+	CrewOutcomeWriteup = "writeup"
+	// CrewOutcomeNoWriteup: the crew retired without a write-up. It is a failure signal the ledger keeps.
+	CrewOutcomeNoWriteup = "no-writeup"
+)
+
+// CrewRetirementStatus is where an ephemeral crew's retirement stands.
+type CrewRetirementStatus struct {
+	// ThreadID is the discussion thread the operator opened on the crew's coordinator channel to
+	// ask for the write-up.
+	ThreadID string `json:"threadId"`
+
+	// RequestedAt is when the operator asked.
+	RequestedAt metav1.Time `json:"requestedAt"`
+
+	// WrittenUpAt is when the crew's coordinator answered the request with its synthesis.
+	// +optional
+	WrittenUpAt *metav1.Time `json:"writtenUpAt,omitempty"`
+
+	// ClosedAt is when the request's thread closed, with or without an answer.
+	// +optional
+	ClosedAt *metav1.Time `json:"closedAt,omitempty"`
+
+	// LedgerRecordedAt is when the ledger entry was written. The crew is deleted after it.
+	// +optional
+	LedgerRecordedAt *metav1.Time `json:"ledgerRecordedAt,omitempty"`
+
+	// Outcome is writeup or no-writeup, set when the retirement ends.
+	// +kubebuilder:validation:Enum=writeup;no-writeup
+	// +optional
+	Outcome string `json:"outcome,omitempty"`
 }
 
 // CrewAgentStatus is what the operator observed of one agent of the crew.

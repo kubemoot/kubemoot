@@ -237,6 +237,15 @@ gateway:
   namespace: default
   hostname: kubemoot.example.com
 
+# Ephemeral crews: crews the operator forms for a purpose and retires once they are idle.
+ephemeralCrews:
+  # How long an ephemeral crew that sets no spec.lifecycle.idleWindow has no open discussion thread
+  # and its last turn settled before it retires.
+  idleWindow: 15m
+  # The longest the operator waits for a retiring crew's write-up before it ends the retirement as
+  # no-writeup. A safety net: the normal path ends when the write-up's thread closes.
+  writeupSafetyWindow: 30m
+
 # Leader election for HA
 leaderElection:
   enabled: true

@@ -968,10 +968,11 @@ spec:
                   properties:
                     lifetime:
                       description: |-
-                        Lifetime is how long the Crew lives: standing, kept until someone deletes it. Every
-                        Crew is standing today.
+                        Lifetime is how long the Crew lives: standing, kept until someone deletes it, or
+                        ephemeral, retired when idle.
                       enum:
                       - standing
+                      - ephemeral
                       type: string
                     name:
                       description: Name is the Crew's name.
