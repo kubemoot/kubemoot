@@ -545,6 +545,25 @@ func TestAStaleThreadIsAWarningEvent(t *testing.T) {
 	if !strings.Contains(e, "Warning") || !strings.Contains(e, reasonStaleThread) {
 		t.Fatalf("got %q", e)
 	}
+	if got := sc.crew(t).Status.OpenThreads; len(got) != 0 {
+		t.Fatalf("the lost thread is dropped from the status, so the warning is made once: %v", got)
+	}
+	sc.step(t)
+	for len(sc.rec.Events) > 0 {
+		if strings.Contains(<-sc.rec.Events, reasonStaleThread) {
+			t.Fatal("the warning repeated")
+		}
+	}
+}
+
+func TestDroppingStaleThreadsClearsAnOldOverflowToo(t *testing.T) {
+	crew := ephemeralCrewAt(lifecycleBase)
+	crew.Status.OpenThreadsOverflow = 4
+	crew.Status.LastActivityTime = at(lifecycleBase)
+	dropStaleThreads(crew, LifecycleSettings{MaxThreadAge: time.Hour}, lifecycleBase.Add(2*time.Hour))
+	if crew.Status.OpenThreadsOverflow != 0 {
+		t.Fatalf("overflow %d", crew.Status.OpenThreadsOverflow)
+	}
 }
 
 func TestMaxThreadAgeFallsBackToTheBuiltInDefault(t *testing.T) {

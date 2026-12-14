@@ -23,6 +23,7 @@ import (
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
+	"github.com/kubemoot/kubemoot/operator/internal/crewactivity"
 	"github.com/kubemoot/kubemoot/operator/pkg/crewscope"
 	"github.com/kubemoot/kubemoot/operator/pkg/mesh"
 )
@@ -37,7 +38,7 @@ const (
 	DefaultWriteupSafetyWindow = 30 * time.Minute
 
 	// retireSender is the agent name of the retire request on the bus: the platform asks, no agent does.
-	retireSender = "kubemoot"
+	retireSender = crewactivity.RetireSender
 	// ledgerRetry is how soon a failed ledger write is tried again.
 	ledgerRetry = 5 * time.Second
 
@@ -145,6 +146,22 @@ func decideLifecycle(crew *kubemootv1alpha1.Crew, s LifecycleSettings, now time.
 	return lifecycleDecision{step: stepAsk, stale: busy.stale}
 }
 
+// dropStaleThreads removes the open threads older than the maximum thread age from the status, and the overflow
+// when the crew's last activity is that old.
+func dropStaleThreads(crew *kubemootv1alpha1.Crew, s LifecycleSettings, now time.Time) {
+	limit := now.Add(-s.maxThreadAge())
+	kept := crew.Status.OpenThreads[:0]
+	for _, t := range crew.Status.OpenThreads {
+		if t.Since.After(limit) {
+			kept = append(kept, t)
+		}
+	}
+	crew.Status.OpenThreads = kept
+	if last := crew.Status.LastActivityTime; crew.Status.OpenThreadsOverflow > 0 && last != nil && !last.After(limit) {
+		crew.Status.OpenThreadsOverflow = 0
+	}
+}
+
 // busyness is what the crew's open threads say: whether any holds the crew non-idle now, until when the
 // youngest does, and how many are older than the maximum thread age.
 type busyness struct {
@@ -235,7 +252,12 @@ func (r *CrewReconciler) reconcileLifecycle(ctx context.Context, crew *kubemootv
 	now := r.clock()
 	d := decideLifecycle(crew, r.Lifecycle, now)
 	if d.stale > 0 {
-		r.warn(crew, reasonStaleThread, fmt.Sprintf("%d open thread(s) are older than the maximum thread age and no longer hold the crew busy.", d.stale))
+		// Drop what was taken as lost, so the warning is made once and a late close is harmless.
+		dropStaleThreads(crew, r.Lifecycle, now)
+		if err := r.Status().Update(ctx, crew); err != nil {
+			return ctrl.Result{}, err
+		}
+		r.warn(crew, reasonStaleThread, fmt.Sprintf("%d open thread(s) were older than the maximum thread age and were dropped: they no longer hold the crew busy.", d.stale))
 	}
 	switch d.step {
 	case stepCancel:
@@ -363,7 +385,7 @@ func (b busRetireRequester) RequestWriteup(crew *kubemootv1alpha1.Crew, threadID
 		"channel":     mesh.BroadcastChannel,
 		"timestamp":   at.UTC().Format(time.RFC3339),
 		"metadata": map[string]any{
-			"kind": "retire", "crew": crew.Name, "namespace": crew.Namespace,
+			"kind": crewactivity.RetireKind, "crew": crew.Name, "namespace": crew.Namespace,
 		},
 	})
 }

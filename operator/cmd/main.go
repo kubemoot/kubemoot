@@ -192,6 +192,7 @@ func mustAddRunnables(
 		// signals on the bus, on the crew's status. Leader-elected so one operator pod writes.
 		{"crew activity tracker", &crewactivity.Tracker{
 			Client:      mgr.GetClient(),
+			Reader:      mgr.GetAPIReader(),
 			Subscribers: func(ns string) crewactivity.Subscriber { return pool.In(ns) },
 			Crews:       ephemeralCrews(mgr.GetClient()),
 			CaughtUp:    crewCaughtUp,

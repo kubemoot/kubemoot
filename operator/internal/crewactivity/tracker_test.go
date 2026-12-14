@@ -284,3 +284,88 @@ func TestACrewThatStopsBeingFollowedIsNotCaughtUp(t *testing.T) {
 		t.Fatal("a crew that is not followed is not known to be current")
 	}
 }
+
+// failingReader fails its first reads, then reads through.
+type failingReader struct {
+	client.Reader
+	failures int
+}
+
+func (f *failingReader) Get(ctx context.Context, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+	if f.failures > 0 {
+		f.failures--
+		return fmt.Errorf("api unavailable")
+	}
+	return f.Reader.Get(ctx, key, obj, opts...)
+}
+
+func TestAMessageThatFailsToRecordIsNotCaughtUpUntilItIsRecorded(t *testing.T) {
+	tr, sub, cu := catchUpTracker(t, 1, 0)
+	tr.Reader = &failingReader{Reader: tr.Client, failures: 1}
+	tr.sync(context.Background())
+	msg := &nats.Msg{Subject: subjectOf(trackedCrew, threadOne), Data: wire("thread_start", threadOne, "2026-12-14T10:00:00Z")}
+	sub.handler(msg)
+	if cu.Is(trackedNS, trackedCrew) {
+		t.Fatal("a message that was not recorded must not mark the crew caught up")
+	}
+	sub.handler(msg) // the redelivery
+	if !cu.Is(trackedNS, trackedCrew) {
+		t.Fatal("recorded, and the last one: caught up")
+	}
+	if got := read(t, tr.Client, trackedCrew); len(got.Status.OpenThreads) != 1 {
+		t.Fatalf("the status has the thread: %+v", got.Status)
+	}
+}
+
+func TestAnUnreadableMessageIsSkippedNotRetried(t *testing.T) {
+	tr, sub, cu := catchUpTracker(t, 1, 0)
+	tr.sync(context.Background())
+	sub.handler(&nats.Msg{Subject: "bad", Data: []byte("{")})
+	if !cu.Is(trackedNS, trackedCrew) {
+		t.Fatal("no redelivery can fix it, so it does not hold the crew behind")
+	}
+}
+
+func TestTheRetireRequestRecordedBeforeTheCacheSeesTheRetirementDoesNotCancelIt(t *testing.T) {
+	crew := crewOf(trackedCrew, true)
+	crew.Status.Retirement = &kubemootv1alpha1.CrewRetirementStatus{ThreadID: retireID, RequestedAt: metav1.NewTime(base)}
+	tr, cl := trackerOf(t, crew)
+	stale := crewOf(trackedCrew, true) // what the cache still holds: no retirement
+	staleClient, _ := trackerOf(t, stale)
+	tr.Client = &splitClient{Client: cl, reads: staleClient.Client}
+	tr.Reader = cl // the API reader sees the retirement
+	data, _ := json.Marshal(map[string]any{"messageId": "m", "threadId": retireID, "agentName": RetireSender,
+		"messageType": "thread_start", "timestamp": "2026-12-14T10:00:00Z", "metadata": map[string]any{"kind": RetireKind}})
+	if err := tr.Record(context.Background(), subjectOf(trackedCrew, retireID), data); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(t, cl, trackedCrew); got.Status.LastActivityTime != nil || len(got.Status.OpenThreads) != 0 {
+		t.Fatalf("the request counted as the crew's use: %+v", got.Status)
+	}
+}
+
+// splitClient reads from a stale cache and writes to the real one.
+type splitClient struct {
+	client.Client
+	reads client.Reader
+}
+
+func (s *splitClient) Get(ctx context.Context, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+	return s.reads.Get(ctx, key, obj, opts...)
+}
+
+func TestAConsumerDeletedOnTheServerIsFollowedAgain(t *testing.T) {
+	tr, sub, cu := catchUpTracker(t, 0, 0)
+	live := &nats.Subscription{}
+	scope := crewscope.Scope{Namespace: trackedNS, Crew: trackedCrew}
+	tr.subs[scope] = live
+	cu.Mark(scope)
+	tr.pending = func(*nats.Subscription) (uint64, error) { return 0, nats.ErrConsumerNotFound }
+	tr.sync(context.Background())
+	if sub.handler == nil || tr.subs[scope] == live {
+		t.Fatal("the dead subscription is dropped and the crew subscribed again")
+	}
+	if cu.Is(trackedNS, trackedCrew) {
+		t.Fatal("a crew whose consumer was lost is behind until its new consumer is read")
+	}
+}

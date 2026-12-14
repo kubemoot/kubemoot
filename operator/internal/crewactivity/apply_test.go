@@ -150,20 +150,26 @@ func TestMoreOpenThreadsThanTheListHoldsAreCountedNotLost(t *testing.T) {
 	}
 }
 
-func TestClosingAnOverflowThreadCountsItDown(t *testing.T) {
+func TestACloseForAnUnknownThreadChangesNoCount(t *testing.T) {
 	var s kubemootv1alpha1.CrewStatus
 	startMany(&s, maxOpenThreads+2)
-	closeThread := func(id string) {
+	for _, id := range []string{"never-seen", "t0", "t0"} { // a late close, a real one, a redelivered one
 		Apply(&s, message(bus.DiscussionMessageMessageTypeThreadClose, id, "c"), base.Add(time.Minute))
 	}
-	closeThread(fmt.Sprintf("t%d", maxOpenThreads)) // not in the list: it was an overflow thread
-	if s.OpenThreadsOverflow != 1 {
-		t.Fatalf("overflow %d", s.OpenThreadsOverflow)
+	if s.OpenThreadsOverflow != 2 || len(s.OpenThreads) != maxOpenThreads-1 {
+		t.Fatalf("listed %d, overflow %d: only a listed thread's close removes it", len(s.OpenThreads), s.OpenThreadsOverflow)
 	}
-	closeThread("t0")
-	closeThread("never-seen")
-	closeThread("never-seen-either")
-	if s.OpenThreadsOverflow != 0 || len(s.OpenThreads) != maxOpenThreads-1 {
-		t.Fatalf("listed %d, overflow %d: the count never goes below zero", len(s.OpenThreads), s.OpenThreadsOverflow)
+}
+
+func TestTheRetireRequestIsNeverTheCrewsActivity(t *testing.T) {
+	var s kubemootv1alpha1.CrewStatus // the status does not show the retirement yet
+	m := message(bus.DiscussionMessageMessageTypeThreadStart, retireID, RetireSender)
+	m.Metadata = bus.DiscussionMessageMetadata{"kind": RetireKind}
+	if Apply(&s, m, base) || s.LastActivityTime != nil || len(s.OpenThreads) != 0 {
+		t.Fatalf("the operator's request counted as use: %+v", s)
+	}
+	m.AgentName = "scout" // an agent that claims the kind is not the operator
+	if !Apply(&s, m, base) {
+		t.Fatal("only the operator's own request is exempt")
 	}
 }
