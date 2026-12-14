@@ -4536,8 +4536,13 @@ public class DiscussionOrchestrator {
      * context, the user question, and the capability catalog, plus a one-line reminder
      * of the JSON shape. Output is parsed via readTree (never records/readValue).
      */
-    private String buildReasoningSelectPrompt(String userQuery, String resumes, ThreadState state) {
+    String buildReasoningSelectPrompt(String userQuery, String resumes, ThreadState state) {
         var sb = new StringBuilder();
+
+        // The capability catalog is the same for every call of the crew, so it leads: a prompt
+        // cache holds it across questions. What changes per call follows it.
+        sb.append("Available crew (capability catalog; toolers gather data, [analyst] agents cross-check in review):\n");
+        sb.append(resumes).append("\n\n");
 
         // Conversation context so the coordinator can resolve follow-up references.
         var context = buildConversationContext(state.conversationId);
@@ -4550,8 +4555,6 @@ public class DiscussionOrchestrator {
         }
 
         sb.append("User question: \"").append(userQuery).append(QUOTE_BLANK_LINE);
-        sb.append("Available crew (capability catalog; toolers gather data, [analyst] agents cross-check in review):\n");
-        sb.append(resumes).append("\n\n");
         // Output-shape reminder ONLY. How to select and what the brief must contain are
         // defined in your system prompt (the coordinator PromptModule).
         sb.append("Follow your instructions and respond with one JSON object, no markdown fences:\n");
@@ -4572,9 +4575,15 @@ public class DiscussionOrchestrator {
      * {"technologies": [...], "layers": [...], "wisdom": "..."} contract.
      * Kept to preserve fallback channel classification and runTriage input.
      */
-    private String buildLegacyAdvisoryPrompt(String userQuery, ThreadState state) {
+    String buildLegacyAdvisoryPrompt(String userQuery, ThreadState state) {
         var sb = new StringBuilder();
         sb.append("Given this user query provide a brief advisory.\n\n");
+        // The fixed guidance leads, ahead of the follow-up context and the query, so a prompt
+        // cache holds it across questions.
+        sb.append("Questions may span multiple layers — this is normal, not ambiguous. ");
+        sb.append("Include all relevant layers so every tooler can contribute their piece.\n\n");
+        sb.append("If this is a follow-up question that references prior answers, ");
+        sb.append("expand the technologies list to include ALL domains touched by the full conversation.\n\n");
 
         // Include conversation context so advisory understands follow-up references
         var context = buildConversationContext(state.conversationId);
@@ -4587,10 +4596,6 @@ public class DiscussionOrchestrator {
         }
 
         sb.append("User query: \"").append(userQuery).append(QUOTE_BLANK_LINE);
-        sb.append("Questions may span multiple layers — this is normal, not ambiguous. ");
-        sb.append("Include all relevant layers so every tooler can contribute their piece.\n\n");
-        sb.append("If this is a follow-up question that references prior answers, ");
-        sb.append("expand the technologies list to include ALL domains touched by the full conversation.\n\n");
         sb.append("Respond in JSON only, no markdown fences:\n");
         sb.append("{\"technologies\": [\"tech1\", \"tech2\"], \"layers\": [\"layer1\", \"layer2\"], ");
         sb.append("\"wisdom\": \"Brief advisory explaining how layers relate\"}");
@@ -4956,11 +4961,20 @@ public class DiscussionOrchestrator {
      * When semanticPreFiltered is true, the prompt notes that resumes were pre-selected
      * by semantic relevance to help the LLM focus on the best candidates.
      */
-    private String buildTriagePrompt(String userQuery, List<String> technologies,
+    String buildTriagePrompt(String userQuery, List<String> technologies,
                                       String wisdom, String resumes, ThreadState state,
                                       boolean semanticPreFiltered) {
         var sb = new StringBuilder();
         sb.append("Select which tooler agents should form the subcommittee for this discussion.\n\n");
+
+        // The resumes are the crew's own catalog (unless a semantic pre-filter chose them for this
+        // question), so they lead: a prompt cache holds them across questions.
+        if (semanticPreFiltered) {
+            sb.append("Agent resumes (pre-selected by semantic relevance):\n");
+        } else {
+            sb.append("Available agent resumes:\n");
+        }
+        sb.append(resumes).append("\n\n");
 
         // Include conversation context for follow-up awareness
         var context = buildConversationContext(state.conversationId);
@@ -4976,12 +4990,6 @@ public class DiscussionOrchestrator {
         sb.append("Advisory:\n");
         sb.append("- Technologies: ").append(technologies != null ? String.join(", ", technologies) : "none").append("\n");
         sb.append("- Wisdom: ").append(wisdom != null ? wisdom : "").append("\n\n");
-        if (semanticPreFiltered) {
-            sb.append("Agent resumes (pre-selected by semantic relevance):\n");
-        } else {
-            sb.append("Available agent resumes:\n");
-        }
-        sb.append(resumes).append("\n\n");
         sb.append("Select agents whose tools or expertise match the question. ");
         sb.append("Respond in JSON only, no markdown fences:\n");
         sb.append("{\"agents\": [{\"name\": \"agent-name\", \"confidence\": 0.9, ");

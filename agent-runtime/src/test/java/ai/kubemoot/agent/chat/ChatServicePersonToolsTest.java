@@ -149,9 +149,9 @@ class ChatServicePersonToolsTest {
     void theToolNamesForACallerAreThatCallersAndTheSharedNamesForNone() {
         var service = service();
 
-        assertEquals(List.of(SEARCH, "get_pods"), service.getToolNames(person("conv-bob", BOB)));
-        assertEquals(List.of(SEARCH, ASK, "get_pods"), service.getToolNames(person("conv-alice", ALICE)));
-        assertEquals(List.of(SEARCH, ASK, "get_pods"), service.getToolNames((Caller) null));
+        assertEquals(List.of("get_pods", SEARCH), service.getToolNames(person("conv-bob", BOB)));
+        assertEquals(List.of(ASK, "get_pods", SEARCH), service.getToolNames(person("conv-alice", ALICE)));
+        assertEquals(List.of(ASK, "get_pods", SEARCH), service.getToolNames((Caller) null));
     }
 
     @Test
@@ -159,6 +159,6 @@ class ChatServicePersonToolsTest {
         var service = service();
         service.directChat(ask(person("conv-bob", BOB)), true);
 
-        assertEquals(List.of(SEARCH, ASK, "get_pods"), service.getToolNames());
+        assertEquals(List.of(ASK, "get_pods", SEARCH), service.getToolNames());
     }
 }
