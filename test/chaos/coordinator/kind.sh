@@ -9,12 +9,12 @@
 # against the default kubeconfig would unset the current context of whatever cluster you
 # were using; this script cannot do that.
 #
-# Requires: kind, kubectl, helm, go, python3, kmoot (with `kubectl kmoot install`; set KMOOT_BIN to its path) and a
+# Requires: kind, kubectl, helm, go, python3, kubectl-kmoot (with `kubectl kmoot install`; set KMOOT_BIN to its path) and a
 # container runtime kind can use.
 #
 # Environment (all optional):
 #   CLUSTER_NAME        kind cluster name; must start with "kubemoot-chaos" (default kubemoot-chaos)
-#   KMOOT_BIN               the kmoot binary (default: kmoot on PATH)
+#   KMOOT_BIN           the kmoot plugin binary (default: kubectl-kmoot on PATH)
 #   KUBEMOOT_IMAGE_TAG  tag of Kubemoot images you already loaded into the cluster with
 #                       `kind load docker-image` (set as the chart's image tag); unset uses the
 #                       chart's released images, which must contain the coordinator log, resume
@@ -36,7 +36,7 @@ case "$CLUSTER_NAME" in
   kubemoot-chaos*) ;;
   *) echo "kind.sh: CLUSTER_NAME must start with kubemoot-chaos (got $CLUSTER_NAME)" >&2; exit 2 ;;
 esac
-KMOOT_BIN="${KMOOT_BIN:-kmoot}"
+KMOOT_BIN="${KMOOT_BIN:-kubectl-kmoot}"
 for tool in kind kubectl helm go python3 "$KMOOT_BIN"; do
   command -v "$tool" >/dev/null 2>&1 || { echo "kind.sh: missing tool: $tool" >&2; exit 2; }
 done
