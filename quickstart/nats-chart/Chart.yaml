@@ -1,4 +1,4 @@
-# The NATS chart the installer deploys, pinned (OpenSSF Pinned-Dependencies). kmctl install reads the
+# The NATS chart the installer deploys, pinned (OpenSSF Pinned-Dependencies). kubectl kmoot install reads the
 # version below from this file, which Publish Release ships in installer-manifests.tar.gz, and installs
 # exactly that chart. This file is not a chart anyone installs: it exists so Renovate (the helmv3
 # manager, renovate.json) proposes bumps like any other dependency, and a bump runs through
@@ -7,7 +7,7 @@
 # chart's version is its server's version (since 2.12), so the check reads the minor from it.
 apiVersion: v2
 name: kubemoot-quickstart-nats
-description: Pins the upstream NATS chart that kmctl install deploys
+description: Pins the upstream NATS chart that kubectl kmoot install deploys
 type: application
 version: 0.0.0
 appVersion: "0.0.0"

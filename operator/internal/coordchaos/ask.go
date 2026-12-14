@@ -21,7 +21,7 @@ import (
 )
 
 // GatewayAsker asks a crew through its discussion gateway, reached through the API
-// server's service proxy: the path kmctl conversation ask and the quickstart use. The
+// server's service proxy: the path kubectl kmoot conversation ask and the quickstart use. The
 // asker therefore sees what a person sees, and "one answer delivered" is counted on the
 // stream the person's client reads.
 type GatewayAsker struct {

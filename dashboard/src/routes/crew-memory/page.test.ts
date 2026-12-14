@@ -22,7 +22,7 @@ beforeEach(() => {
 });
 
 describe('crew memory page', () => {
-	it('with no facts: one disabled Export with the reason, the empty line, and no kmctl rows', async () => {
+	it('with no facts: one disabled Export with the reason, the empty line, and no kmoot rows', async () => {
 		answerWith([]);
 		const { container } = render(Page);
 		await screen.findByText(/This crew has not learned any facts yet/);
@@ -31,17 +31,17 @@ describe('crew memory page', () => {
 		expect(button.getAttribute('aria-disabled')).toBe('true');
 		await fireEvent.focus(button);
 		expect((await screen.findAllByRole('tooltip')).map((t) => t.textContent)).toContain('Nothing to export: this crew has not learned any facts yet');
-		expect(container.textContent).not.toMatch(/kmctl/);
+		expect(container.textContent).not.toMatch(/kmoot/);
 	});
 
-	it('with facts: one Export link that downloads, no Download button, no kmctl rows', async () => {
+	it('with facts: one Export link that downloads, no Download button, no kmoot rows', async () => {
 		answerWith([fact]);
 		const { container } = render(Page);
 		await waitFor(() => expect(screen.getByRole('link', { name: 'Export' })).toBeTruthy());
 		expect(screen.getAllByRole('link', { name: /Export/ })).toHaveLength(1);
 		expect(screen.queryByText('Download')).toBeNull();
 		expect(screen.getByRole('link', { name: 'Export' }).getAttribute('download')).toBe('homelab-pilot-memory-ompi.zip');
-		expect(container.textContent).not.toMatch(/kmctl memory/);
+		expect(container.textContent).not.toMatch(/kubectl kmoot memory/);
 	});
 
 	it('shows Last used as a local date and time, with no tooltip on the cell', async () => {

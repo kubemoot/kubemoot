@@ -1,7 +1,7 @@
 // A crew's conversations as its door lists them, and the turns of one as the door reads them. The
 // dashboard's own bus credential sees only the live feed, so a conversation that began before the
 // page opened, and its first question, come from the door as the signed-in person (the same
-// answers kmctl shows). The list entries and the opened turns are turned into thread-shaped
+// answers kmoot shows). The list entries and the opened turns are turned into thread-shaped
 // stand-ins here, so the Conversations page lists and reads them like any thread; a conversation
 // the live feed shows in full is left to the feed.
 

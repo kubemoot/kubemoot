@@ -153,7 +153,7 @@ func TestAZipTooLargeForAToolResultIsNotReturnedAndTheManifestSaysSo(t *testing.
 	defer f.srv.Close()
 	res, out, _ := exportService(t, f).ExportConversation(context.Background(), nil,
 		ExportConversationInput{Crew: testCrew, ConversationIDs: []string{convID}})
-	if res != nil || out.Delivered || !strings.Contains(out.Note, "kmctl conversation export") || out.Manifest["turns"] == nil ||
+	if res != nil || out.Delivered || !strings.Contains(out.Note, "kubectl kmoot conversation export") || out.Manifest["turns"] == nil ||
 		strings.Join(f.calls, ",") != "zip,report" {
 		t.Errorf("res = %v, output = %+v", res, out)
 	}

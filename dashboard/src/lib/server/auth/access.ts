@@ -72,7 +72,7 @@ function writeDecision(input: AccessInput): Decision {
 		return {
 			action: 'deny',
 			status: 405,
-			error: 'This dashboard is read-only: use kmctl, CrewForge or kubectl to make changes.',
+			error: 'This dashboard is read-only: use kubectl kmoot, CrewForge or kubectl to make changes.',
 			extra: { readOnly: true, method: input.method }
 		};
 	}

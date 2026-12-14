@@ -46,10 +46,10 @@ describe('a fitness run row menu', () => {
 		expect(download.getAttribute('href')).toBe('/api/kubemoot/crewfitnesssuites/crew-a/gate-run/artifact');
 	});
 
-	it('replaces the kmctl delete hint and the scattered report icons', async () => {
+	it('replaces the kubectl kmoot delete hint and the scattered report icons', async () => {
 		render(Page);
 		await screen.findByText('gate-run');
-		expect(document.body.textContent).not.toContain('kmctl delete');
+		expect(document.body.textContent).not.toContain('kubectl kmoot delete');
 		expect(screen.queryByLabelText('Copy suite details')).toBeNull();
 	});
 

@@ -43,11 +43,11 @@ describe('DiscussionMenu', () => {
 		expect(screen.queryByRole('menu')).toBeNull();
 	});
 
-	it('omits download when there is no conversation, and never offers a kmctl command', async () => {
+	it('omits download when there is no conversation, and never offers a kmoot command', async () => {
 		render(DiscussionMenu, { ...base(), downloadHref: null });
 		await fireEvent.click(trigger());
 		expect(screen.queryByText('Download conversation')).toBeNull();
-		expect(screen.queryByText(/kmctl/)).toBeNull();
+		expect(screen.queryByText(/kmoot/)).toBeNull();
 	});
 
 	it('moves with the arrow keys, wraps, and closes on Escape back to the button', async () => {

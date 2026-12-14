@@ -20,7 +20,7 @@ import (
 
 // addFinalizer adds a finalizer with a merge patch that carries only
 // metadata.finalizers. Controllers never write a user's spec: a full Update
-// re-sends every spec field and takes field ownership from the chart or kmctl
+// re-sends every spec field and takes field ownership from the chart or kmoot
 // that applied the object, so their next server-side apply conflicts. The
 // optimistic lock keeps a concurrent finalizer change from being overwritten.
 func addFinalizer(ctx context.Context, c client.Client, obj client.Object, finalizer string) error {

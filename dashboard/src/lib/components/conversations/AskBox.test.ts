@@ -52,11 +52,11 @@ describe('AskBox', () => {
 		expect((await screen.findByRole('alert')).textContent).toContain('permission');
 	});
 
-	it('asks for a crew when none is selected, with no field and no kmctl text', () => {
+	it('asks for a crew when none is selected, with no field and no kmoot text', () => {
 		render(AskBox, { scope: null, fetchFn: mockFetch() });
 		expect(screen.getByText(/Select a crew in the top bar/)).toBeTruthy();
 		expect(screen.queryByLabelText('Your question')).toBeNull();
-		expect(document.body.textContent).not.toContain('kmctl');
+		expect(document.body.textContent).not.toContain('kmoot');
 	});
 
 	it('fills the field with a question to edit and focuses it with the cursor at the end', async () => {

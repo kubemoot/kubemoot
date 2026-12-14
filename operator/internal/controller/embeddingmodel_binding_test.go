@@ -194,7 +194,7 @@ func TestEmbeddingBinding_NoServerNamesTheModelAndClearsTheEndpoint(t *testing.T
 		t.Errorf("status = %+v, want not ready with no bound server and no endpoint", got.Status)
 	}
 	c := boundCondition(t, got)
-	if c.Status != metav1.ConditionFalse || c.Reason != reasonNoServer || !strings.Contains(c.Message, embedTestModel) || !strings.Contains(c.Message, "kmctl model add") {
+	if c.Status != metav1.ConditionFalse || c.Reason != reasonNoServer || !strings.Contains(c.Message, embedTestModel) || !strings.Contains(c.Message, "kubectl kmoot model add") {
 		t.Errorf("Bound condition = %+v, want NoServer naming the model and what to add", c)
 	}
 	if empty.pulls.Load() != 0 {

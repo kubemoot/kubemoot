@@ -34,7 +34,7 @@ import java.util.function.LongSupplier;
  *
  * <ul>
  *   <li><b>Write-behind.</b> Each change to the table is queued and written to the bucket by one
- *       thread, so a claim never waits for NATS. The dashboard, kmctl and the scheduler read the
+ *       thread, so a claim never waits for NATS. The dashboard, kmoot and the scheduler read the
  *       bucket, and keep working, a few milliseconds behind.</li>
  *   <li><b>Recovery.</b> At start the mirror follows the bucket from its beginning and takes in every
  *       entry the previous leader left, so a handover loses no ticket.</li>

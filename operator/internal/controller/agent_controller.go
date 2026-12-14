@@ -1172,7 +1172,7 @@ func baseAgentEnvVars(agent *kubemootv1alpha1.Agent, crew string, seed modelChoi
 	// Crew chart version (provenance): the crew Helm chart stamps
 	// kubemoot.ai/crew-version on every CR via its labels helper. Surface it to the
 	// runtime so the coordinator can record which crew VERSION produced a thread.
-	// Absent for hand-applied (e.g. kmctl-scaffolded) crews - omit then.
+	// Absent for hand-applied (e.g. kmoot-scaffolded) crews - omit then.
 	if crewVersion := agent.Labels[crewVersionLabel]; crewVersion != "" {
 		env = append(env, corev1.EnvVar{Name: "KUBEMOOT_CREW_VERSION", Value: crewVersion})
 	}

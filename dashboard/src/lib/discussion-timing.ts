@@ -1,7 +1,7 @@
 // Timing, tokens, and placement of a discussion's messages for the Discussions view:
 // how long after the thread started each message came, how long each agent spent in
 // triage and evaluation before its signal, and the thread's summary. Step durations
-// are derived the way kmctl derives them, so the two tools agree: triage runs from an
+// are derived the way kmoot derives them, so the two tools agree: triage runs from an
 // agent's triaging message to its evaluating message (or to its signal when it never
 // evaluated), and evaluation from its evaluating message to its signal. Fields a
 // message does not carry stay undefined; nothing is shown as zero in their place.
@@ -37,7 +37,7 @@ export const LEGACY_SIGNALS: Readonly<Record<string, string>> = {
 };
 
 /**
- * The order signal kinds are listed in a summary, the same order kmctl's summary
+ * The order signal kinds are listed in a summary, the same order kmoot's summary
  * uses; other kinds follow alphabetically.
  */
 const SIGNAL_ORDER = ['agree', 'concern', 'block', 'failure', 'stand_aside'];

@@ -101,12 +101,12 @@ describe('an open conversation', () => {
 		expect(bubbles[1].querySelector('.markdown ol')).toBeTruthy();
 	});
 
-	it('has one actions menu and no kmctl box, text button or details toggle', async () => {
+	it('has one actions menu and no kmoot box, text button or details toggle', async () => {
 		const { container } = render(Page);
 		await waitFor(() => expect(container.querySelectorAll('.card').length).toBe(3));
 		await fireEvent.click(container.querySelector('.card') as HTMLElement);
 		expect(screen.getAllByRole('button', { name: 'Conversation actions' })).toHaveLength(1);
-		expect(container.textContent).not.toMatch(/kmctl|from a terminal/i);
+		expect(container.textContent).not.toMatch(/kmoot|from a terminal/i);
 		expect(screen.queryByText('Details')).toBeNull();
 		expect(screen.queryByRole('link', { name: 'Discussion' })).toBeNull();
 		expect(screen.queryByRole('link', { name: 'Download' })).toBeNull();
@@ -222,7 +222,7 @@ describe('starting a conversation', () => {
 		await fireEvent.click(screen.getByRole('button', { name: '+ New' }));
 		expect(await screen.findByText('New conversation with Demo')).toBeTruthy();
 		expect(screen.getByLabelText('Your question')).toBeTruthy();
-		expect(container.textContent).not.toMatch(/kmctl|terminal/i);
+		expect(container.textContent).not.toMatch(/kmoot|terminal/i);
 	});
 
 	it('says there is no crew to ask when none is chosen (a person who may read no Moot)', async () => {

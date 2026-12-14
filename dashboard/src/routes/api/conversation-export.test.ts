@@ -76,7 +76,7 @@ describe('conversation export route', () => {
 	it.each(['allowUnscreened=true', 'allowUnscreened='])('refuses %s without asking the operator', async (flag) => {
 		const res = await get(`namespace=pilot&crew=c&id=a&${flag}`);
 		expect(res.status).toBe(400);
-		expect((await res.json()).error).toContain('kmctl');
+		expect((await res.json()).error).toContain('kmoot');
 		expect(mocks.fetch).not.toHaveBeenCalled();
 	});
 

@@ -154,7 +154,7 @@ describe('callGateway', () => {
 		expect(fetchMock).not.toHaveBeenCalled();
 	});
 
-	it('sends the signed-in caller bearer token, exactly as kmctl does', async () => {
+	it('sends the signed-in caller bearer token, exactly as kmoot does', async () => {
 		await asCaller(() => callGateway('ns', 'pilot', '/api/v1/discussions/pilot', { method: 'POST', body: { message: 'hi' } }));
 		const [url, init] = fetchMock.mock.calls[0];
 		expect(url).toContain('moot-door.ns.svc');
