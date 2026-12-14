@@ -297,7 +297,7 @@ func TestABudgetRefusalIsItsOwnError_neverANoFit(t *testing.T) {
 	if budget.Dimension != DimensionAccelerator || budget.Used != 60 || budget.Limit != 60 || budget.ResetsAt != "2026-12-14T18:00:00Z" {
 		t.Errorf("%+v", budget)
 	}
-	if want := "This Moot has used its accelerator-time budget for this window (60 of 60). The window resets at 2026-12-14T18:00:00Z. No model call was made for this question."; budget.Error() != want {
+	if want := "This Moot has used its call-seconds budget for this window (60 of 60). The window resets at 2026-12-14T18:00:00Z. No model call was made for this question."; budget.Error() != want {
 		t.Errorf("the answer %q", budget.Error())
 	}
 }
