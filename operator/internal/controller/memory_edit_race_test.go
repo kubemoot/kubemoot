@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	appsv1 "k8s.io/api/apps/v1"
 	authorizationv1 "k8s.io/api/authorization/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -86,6 +87,9 @@ func raceScheme(t *testing.T) *runtime.Scheme {
 	if err := corev1.AddToScheme(s); err != nil {
 		t.Fatal(err)
 	}
+	if err := appsv1.AddToScheme(s); err != nil {
+		t.Fatal(err)
+	}
 	return s
 }
 
@@ -97,7 +101,7 @@ func TestAMemoryWriteRacingACrewDeleteLeavesNothingBehind(t *testing.T) {
 	crew.Finalizers = []string{crewFinalizer}
 	moot := mootIn("ns")
 	c := fake.NewClientBuilder().WithScheme(raceScheme(t)).
-		WithObjects(moot, crew, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "ns"}}).Build()
+		WithObjects(moot, crew, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "ns"}}, availableStore("ns")).Build()
 	srv := &ReportServer{Auth: recordingAuth{asked: &[]authorizationv1.ResourceAttributes{}}, Client: c, Edit: fixedStore[MemoryEditor](store)}
 	r := &CrewReconciler{Client: c, Scheme: c.Scheme(), ConfigCache: NewConfigCache(), MemoryStore: fixedStore[CrewRetirement](store)}
 
@@ -147,4 +151,10 @@ func TestAMemoryWriteChecksTheCrewThroughTheAPIReaderAndRefusesAGoingCrew(t *tes
 	if rec := edit(s, http.MethodPut, factPath, bodyX, goodToken); rec.Code != http.StatusNotFound {
 		t.Errorf("a Crew that is being deleted takes no new write: %d", rec.Code)
 	}
+}
+
+// availableStore is the Moot store's Deployment of a namespace with one available replica: a live store.
+func availableStore(namespace string) *appsv1.Deployment {
+	return &appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Name: MootStoreName, Namespace: namespace},
+		Status: appsv1.DeploymentStatus{Replicas: 1, AvailableReplicas: 1}}
 }

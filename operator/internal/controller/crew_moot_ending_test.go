@@ -17,6 +17,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -28,7 +29,8 @@ import (
 )
 
 // A Moot's deletion never waits on its own store: a crew retiring while its Moot or namespace is going
-// does not promote its facts, and a crew of a live Moot whose store is down keeps retrying.
+// does not promote its facts, a crew of a live Moot whose store has no replica does not either, and a crew whose
+// store is up but failing keeps retrying.
 var _ = Describe("Crew deletion while its Moot is going", func() {
 	ctx := context.Background()
 	const crewName = "retiring"
@@ -87,14 +89,69 @@ var _ = Describe("Crew deletion while its Moot is going", func() {
 		}
 	}
 
+	// storeDeployment makes the Moot store's Deployment with the given number of available replicas.
+	storeDeployment := func(ns string, available int32) {
+		labels := map[string]string{"app": MootStoreName}
+		dep := &appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Name: MootStoreName, Namespace: ns},
+			Spec: appsv1.DeploymentSpec{Selector: &metav1.LabelSelector{MatchLabels: labels},
+				Template: corev1.PodTemplateSpec{ObjectMeta: metav1.ObjectMeta{Labels: labels},
+					Spec: corev1.PodSpec{Containers: []corev1.Container{{Name: "store", Image: "store:test"}}}}}}
+		Expect(k8sClient.Create(ctx, dep)).To(Succeed())
+		dep.Status.Replicas = 1
+		dep.Status.ReadyReplicas = available
+		dep.Status.AvailableReplicas = available
+		Expect(k8sClient.Status().Update(ctx, dep)).To(Succeed())
+	}
+	crewMessage := func(ns string) string {
+		crew := &aiv1alpha1.Crew{}
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Name: crewName, Namespace: ns}, crew)).To(Succeed())
+		return crew.Status.Message
+	}
+
 	It("keeps retrying while the Moot is live and its store is unavailable", func() {
 		const ns = "ending-live"
 		r, store, rec := scene(ns, true)
+		storeDeployment(ns, 1) // the store is up but its promotion fails: worth the wait
 		res := retire(r, ns)
 		Expect(res.RequeueAfter).To(BeNumerically(">", 0))
 		Expect(crewGone(ns)).To(BeFalse(), "a live Moot's store coming back is worth the wait")
 		Expect(store.calls).To(ContainElement("promote " + crewName))
 		Expect(sawEvent(rec, "MemoryPromotionFailed")).To(BeTrue())
+	})
+
+	It("skips promotion, says why on the Crew and finishes when the store has no available replica", func() {
+		const ns = "ending-store-down"
+		r, store, rec := scene(ns, true)
+		storeDeployment(ns, 0)
+		retire(r, ns)
+		Expect(crewGone(ns)).To(BeTrue(), "a store that never came up must not hold the crew")
+		Expect(store.calls).To(BeEmpty(), "a store with no replica is never asked")
+		Expect(sawEvent(rec, "MemoryPromotionSkipped")).To(BeTrue())
+	})
+
+	It("records the skipped promotion in the Crew status while the crew is held", func() {
+		const ns = "ending-store-down-status"
+		r, _, _ := scene(ns, true)
+		storeDeployment(ns, 0)
+		held := &aiv1alpha1.Crew{}
+		key := types.NamespacedName{Name: crewName, Namespace: ns}
+		Expect(k8sClient.Get(ctx, key, held)).To(Succeed())
+		held.Finalizers = append(held.Finalizers, "test/hold")
+		Expect(k8sClient.Update(ctx, held)).To(Succeed())
+		retire(r, ns)
+		Expect(crewMessage(ns)).To(And(ContainSubstring("not moved"), ContainSubstring("no available replica")))
+		Expect(k8sClient.Get(ctx, key, held)).To(Succeed())
+		held.Finalizers = nil
+		Expect(k8sClient.Update(ctx, held)).To(Succeed())
+	})
+
+	It("skips promotion and finishes when the store Deployment does not exist", func() {
+		const ns = "ending-store-missing"
+		r, store, rec := scene(ns, true)
+		retire(r, ns)
+		Expect(crewGone(ns)).To(BeTrue())
+		Expect(store.calls).To(BeEmpty())
+		Expect(sawEvent(rec, "MemoryPromotionSkipped")).To(BeTrue())
 	})
 
 	It("skips promotion and finishes when the Moot has a deletion timestamp", func() {
