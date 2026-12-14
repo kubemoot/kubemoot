@@ -14,11 +14,14 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+
+	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
 )
 
 func smokeSuiteReconciler(t *testing.T, objs ...*corev1.Secret) *CrewFitnessSuiteReconciler {
@@ -63,5 +66,46 @@ func TestTheToolSmokeCallsAsBeforeWhenThereIsNoTokenToPresent(t *testing.T) {
 	noAdmin.Spec.Implementation = "contextforge"
 	if got := smokeSuiteReconciler(t).smokeOperatorToken(context.Background(), noAdmin); got != "" {
 		t.Errorf("token = %q for a gateway with no admin port", got)
+	}
+}
+
+func scopedSmokeGateway(t *testing.T) *kubemootv1alpha1.MCPGateway {
+	t.Helper()
+	gw := authzGatewayObject()
+	gw.Status.Conditions = []metav1.Condition{{Type: ConditionToolAuthzReady, Status: metav1.ConditionTrue, Reason: reasonToolAuthzApplied}}
+	return gw
+}
+
+func TestTheToolSmokeReportsAMissingOperatorTokenInsteadOfReadingA401AsAToolFailure(t *testing.T) {
+	ctx := context.Background()
+	servers := []kubemootv1alpha1.MCPServer{{ObjectMeta: metav1.ObjectMeta{Name: "files", Namespace: authzNS}}}
+	scoped := scopedSmokeGateway(t)
+	r := smokeSuiteReconciler(t)
+	if !gatewayTellsCallersApart(scoped) || gatewayTellsCallersApart(authzGatewayObject()) {
+		t.Fatal("a gateway tells callers apart exactly when its proxy is in force")
+	}
+	if r.smokeOperatorToken(ctx, scoped) != "" {
+		t.Fatal("the fixture must have no token")
+	}
+	rows := failEachServer(servers, toolSmokeNoTokenReason)
+	if len(rows) != 1 || rows[0].Tool != toolSmokeListRow || !strings.Contains(rows[0].Error, "operator token unavailable") {
+		t.Errorf("rows = %+v", rows)
+	}
+}
+
+func TestTheToolSmokeOfAScopedGatewayWithNoTokenSecretNeverCallsTheGateway(t *testing.T) {
+	scoped := scopedSmokeGateway(t)
+	srv := smokeServer("files", smokeInput("t"))
+	srv.Namespace = authzNS
+	scoped.Namespace = authzNS
+	called := false
+	handler := http.HandlerFunc(func(http.ResponseWriter, *http.Request) { called = true })
+	r := gateReconciler(t, handler, &srv, scoped)
+	rows, err := r.smokeCrewTools(context.Background(), authzNS)
+	if err != nil || len(rows) != 1 || !strings.Contains(rows[0].Error, "operator token unavailable") {
+		t.Fatalf("rows = %+v err = %v", rows, err)
+	}
+	if called {
+		t.Error("the smoke called the gateway with no token")
 	}
 }
