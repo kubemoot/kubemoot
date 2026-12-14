@@ -2796,13 +2796,18 @@ go-route	moot-store	GET /readyz
 go-route	moot-store	GET /v1/capabilities
 go-route	operator	DELETE /memory/{namespace}/{crew}
 go-route	operator	DELETE /memory/{namespace}/{crew}/facts/{topic}/{key}
+go-route	operator	DELETE /moot-memory/{namespace}
+go-route	operator	DELETE /moot-memory/{namespace}/facts/{topic}/{key}
 go-route	operator	GET /componentstatuses
 go-route	operator	GET /conversation-export/{namespace}/{crew}
 go-route	operator	GET /memory-export/{namespace}/{crew}
+go-route	operator	GET /moot-memory-export/{namespace}
 go-route	operator	GET /moots
 go-route	operator	GET /report/{namespace}/{name}
 go-route	operator	POST /memory-import/{namespace}/{crew}
+go-route	operator	POST /moot-memory-import/{namespace}
 go-route	operator	PUT /memory/{namespace}/{crew}/facts/{topic}/{key}
+go-route	operator	PUT /moot-memory/{namespace}/facts/{topic}/{key}
 go-route	query-service-go	/
 go-route	query-service-go	/health
 go-route	query-service-go	/metrics
