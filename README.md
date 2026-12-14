@@ -134,7 +134,7 @@ own cluster with an accelerator-backed model server, see
 ## Ecosystem
 
 Kubemoot is the operator at the center of a small ecosystem: [Homelab
-Pilot](docs/ecosystem/pilot.md) is the reference crew, [`kubectl kmoot`](docs/ecosystem/kmctl.md) is the CLI,
+Pilot](docs/ecosystem/pilot.md) is the reference crew, [`kubectl kmoot`](docs/ecosystem/kmoot.md) is the CLI,
 [CrewForge](https://kubemoot.org/docs/ecosystem/crewforge/) is the VS Code extension for browsing crews and
 talking to them from the editor, and [crews](docs/ecosystem/crews.md) covers other
 packaged crews. See [docs/ecosystem/](docs/ecosystem/) for the full picture.

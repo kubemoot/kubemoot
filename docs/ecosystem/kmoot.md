@@ -3,6 +3,7 @@ title: "kmoot - the CLI"
 weight: 50
 description: "The command-line tool for working with crews and Kubemoot."
 aliases:
+  - /docs/ecosystem/kmctl/
   - /docs/ecosystem/cf-cli/
 ---
 
@@ -18,7 +19,7 @@ ships a working command set covering cluster inspection, crew scaffolding, resou
 management, live conversation, fitness suite execution, and shell completion. Check
 your installed version with `kubectl kmoot version`, and see the GitHub Releases page for the
 latest. A small set of subcommands is still planned and marked as such in the
-[reference page](../../reference/kmctl/).
+[reference page](../../reference/kmoot/).
 
 ## The role it plays
 
@@ -125,6 +126,6 @@ use the [Kubemoot dashboard](../../operating/dashboard/).
 
 ## Install
 
-See the [kmoot User Guide](../../user-guides/kmctl/) for install steps, a
+See the [kmoot User Guide](../../user-guides/kmoot/) for install steps, a
 runnable quickstart, and shell-completion setup. For the full command reference and
-flag details, see [kmoot Reference](../../reference/kmctl/).
+flag details, see [kmoot Reference](../../reference/kmoot/).
