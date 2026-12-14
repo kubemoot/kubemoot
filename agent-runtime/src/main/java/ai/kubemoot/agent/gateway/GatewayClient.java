@@ -9,10 +9,14 @@ import org.slf4j.LoggerFactory;
 
 import jakarta.annotation.PostConstruct;
 import jakarta.enterprise.context.ApplicationScoped;
+import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
@@ -202,12 +206,13 @@ public class GatewayClient {
 
         try {
             var body = mapper.writeValueAsString(callBody(server, arguments, meta));
-            var request = HttpRequest.newBuilder()
+            var builder = HttpRequest.newBuilder()
                     .uri(URI.create(endpoint + "/tools/" + toolName + "/call"))
                     .timeout(DEFAULT_TIMEOUT)
                     .header("Content-Type", "application/json")
-                    .POST(HttpRequest.BodyPublishers.ofString(body))
-                    .build();
+                    .POST(HttpRequest.BodyPublishers.ofString(body));
+            bearerToken().ifPresent(token -> builder.header("Authorization", "Bearer " + token));
+            var request = builder.build();
 
             var response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
             if (response.statusCode() < 200 || response.statusCode() >= 300) {
@@ -236,6 +241,23 @@ public class GatewayClient {
             LogContent.debug(log, "Tool call {} failure detail", toolName, e);
             String detail = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
             return new ToolCallResult(toolName, false, null, "Gateway error: " + detail);
+        }
+    }
+
+    /**
+     * The gateway token, read from its file on every call: the kubelet renews the projected token, so
+     * a copy kept in memory would expire. Empty when no file is configured, and the gateway then
+     * refuses the call and says so. A configured file that cannot be read fails the call.
+     */
+    private Optional<String> bearerToken() throws IOException {
+        var file = gatewayConfig.tokenFile();
+        if (file == null || file.isEmpty()) {
+            return Optional.empty();
+        }
+        try {
+            return Optional.of(Files.readString(Path.of(file.get()), StandardCharsets.UTF_8).strip());
+        } catch (IOException e) {
+            throw new IOException("the gateway token file could not be read (" + e.getClass().getSimpleName() + ")", e);
         }
     }
 

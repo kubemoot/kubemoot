@@ -397,6 +397,13 @@ public interface AgentProperties {
 
         Optional<String> endpoint();
 
+        /**
+         * The projected ServiceAccount token (audience kubemoot-mcp-gateway) the runtime presents on every
+         * tool call, re-read from the file each time because the kubelet renews it. The gateway
+         * identifies the agent's crew from it and refuses a call without it.
+         */
+        Optional<String> tokenFile();
+
         @WithDefault("30s")
         String healthCheckInterval();
 
