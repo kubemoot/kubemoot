@@ -121,3 +121,35 @@ func TestShowReadsTheEmbeddingLength(t *testing.T) {
 		t.Errorf("info = %+v err = %v, want no embedding length when absent", info, err)
 	}
 }
+
+func TestShowReadsTheModelfileNumCtxAndParent(t *testing.T) {
+	body := `{"details":{"family":"qwen3","parent_model":"qwen3:8b"},
+ "parameters":"temperature 0.7\nnum_ctx                        8192\nstop \"<|im_end|>\"",
+ "model_info":{"general.architecture":"qwen3","qwen3.context_length":40960}}`
+	srv := showServer(t, http.StatusOK, body, nil)
+	info, err := Show(context.Background(), srv.Client(), srv.URL, "qwen3:8b-kubemoot")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.NumCtx != 8192 || info.ParentModel != "qwen3:8b" || info.ContextLength != 40960 {
+		t.Errorf("info = %+v, want num_ctx 8192, parent qwen3:8b, native 40960", info)
+	}
+}
+
+func TestNumCtxOfCases(t *testing.T) {
+	for in, want := range map[string]int{
+		"":                      0,
+		"temperature 0.7":       0,
+		"num_ctx 4096":          4096,
+		"stop x\nnum_ctx\t2048": 2048,
+		"num_ctx abc":           0,
+		"num_ctx -5":            0,
+		"num_ctx 0":             0,
+		"num_ctx 4096 extra":    0,
+		"num_ctxx 4096":         0,
+	} {
+		if got := numCtxOf(in); got != want {
+			t.Errorf("numCtxOf(%q) = %d, want %d", in, got, want)
+		}
+	}
+}

@@ -22,6 +22,8 @@ import (
 	"encoding/json"
 	"math"
 	"net/http"
+	"strconv"
+	"strings"
 
 	aiv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
 )
@@ -52,6 +54,12 @@ type ShowInfo struct {
 	Family string
 	// ContextLength is <architecture>.context_length from model_info, 0 when absent.
 	ContextLength int
+	// ParentModel is details.parent_model: the model this one was created from
+	// ("" for a pulled model).
+	ParentModel string
+	// NumCtx is the num_ctx the model's own Modelfile sets (a PARAMETER line in the
+	// "parameters" text), the window Ollama serves it at; 0 when the Modelfile sets none.
+	NumCtx int
 	// EmbeddingLength is <architecture>.embedding_length from model_info: the
 	// vector size of an embedding model, 0 when absent.
 	EmbeddingLength int32
@@ -69,7 +77,10 @@ type showResponse struct {
 	Details struct {
 		Family        string `json:"family"`
 		ParameterSize string `json:"parameter_size"`
+		ParentModel   string `json:"parent_model"`
 	} `json:"details"`
+	// Parameters is the Modelfile's PARAMETER lines as text, one "name value" per line.
+	Parameters   string         `json:"parameters"`
 	ModelInfo    map[string]any `json:"model_info"`
 	Capabilities []string       `json:"capabilities"`
 }
@@ -105,6 +116,8 @@ func showInfoOf(r showResponse) ShowInfo {
 	info := ShowInfo{
 		ParameterSize:  r.Details.ParameterSize,
 		Family:         r.Details.Family,
+		ParentModel:    r.Details.ParentModel,
+		NumCtx:         numCtxOf(r.Parameters),
 		ParameterCount: int64Of(r.ModelInfo["general.parameter_count"]),
 	}
 	if arch, ok := r.ModelInfo["general.architecture"].(string); ok && arch != "" {
@@ -113,6 +126,23 @@ func showInfoOf(r showResponse) ShowInfo {
 	}
 	info.Capabilities, info.Embedding = abilitiesOf(r.Capabilities)
 	return info
+}
+
+// keyNumCtx is the Modelfile parameter that sets the window Ollama serves a model at.
+const keyNumCtx = "num_ctx"
+
+// numCtxOf reads num_ctx from /api/show's parameters text, one "name value" per line;
+// 0 when absent or not a positive whole number.
+func numCtxOf(parameters string) int {
+	for _, line := range strings.Split(parameters, "\n") {
+		fields := strings.Fields(line)
+		if len(fields) == 2 && fields[0] == keyNumCtx {
+			if n, err := strconv.Atoi(fields[1]); err == nil && n > 0 {
+				return n
+			}
+		}
+	}
+	return 0
 }
 
 // int64Of reads a JSON number (decoded as float64) as an integer; 0 for anything else.

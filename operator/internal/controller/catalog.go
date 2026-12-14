@@ -58,6 +58,15 @@ type catalogFacts struct {
 	Build *aiv1alpha1.ModelBuild
 	// Serving is how the model is served, when the engine's declaration says.
 	Serving *aiv1alpha1.ModelServing
+	// ServedAtServerWindow is true for an engine that serves a request at its own window,
+	// not at the model's native ContextLength (Ollama): the entry's context is then the
+	// window the server serves, see servedContext.
+	ServedAtServerWindow bool
+	// NumCtx is the window the model's own definition sets (an Ollama Modelfile num_ctx),
+	// 0 when it sets none. It is the model's declared context.
+	NumCtx int
+	// Parent is the model this one was created from, "" for a pulled model.
+	Parent string
 }
 
 // catalogModelName is the name a Model's model has on the server's engine: the
@@ -116,10 +125,11 @@ func buildCatalog(server *aiv1alpha1.ModelServer, facts []catalogFacts, models m
 			byName[name] = catalogFacts{Name: name, Source: aiv1alpha1.CatalogSourceNone}
 		}
 	}
+	hidden := hiddenParents(byName, models)
 	var out []aiv1alpha1.CatalogModel
 	for name, f := range byName {
 		m := models[name]
-		if f.Embedding || (m != nil && m.Spec.Disabled) {
+		if f.Embedding || (m != nil && m.Spec.Disabled) || hidden[name] {
 			continue
 		}
 		out = append(out, mergeEntry(server, f, m))
@@ -136,7 +146,7 @@ func mergeEntry(server *aiv1alpha1.ModelServer, f catalogFacts, m *aiv1alpha1.Mo
 		Present:        f.Present,
 		Source:         f.Source,
 		ParameterCount: f.ParameterCount,
-		ContextLength:  f.ContextLength,
+		ContextLength:  servedContext(server, f),
 		Capabilities:   normalizeAbilities(f.Capabilities),
 		Build:          f.Build,
 		Serving:        f.Serving,
