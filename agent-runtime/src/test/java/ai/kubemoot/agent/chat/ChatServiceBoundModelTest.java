@@ -163,7 +163,7 @@ class ChatServiceBoundModelTest {
                 "java.io.IOException: no placement service is configured, so the call runs on the model server this agent is bound to"));
     }
 
-    private ChatService serviceWithProber(String boundModel, ai.kubemoot.agent.modelserver.OllamaDirectProber prober) {
+    private ChatService serviceWithProber(String boundModel, ai.kubemoot.agent.modelserver.StaticEndpointProber prober) {
         var mcp = mock(McpClientService.class);
         when(mcp.getToolSpecifications()).thenReturn(Map.of());
         return new ChatService(mock(ChatModel.class), mock(RagClient.class), mcp, mock(DiscussionOrchestrator.class),
@@ -173,15 +173,31 @@ class ChatServiceBoundModelTest {
     }
 
     @Test
-    void withNoPlacementServiceTheCallRunsOnTheBoundModelEvenWhenNoProbeFindsAnEndpoint() {
+    void withNoPlacementServiceTheCallRunsOnTheBoundModelEvenWhenTheEndpointDoesNotListIt() {
         readinessIsUnknown();
-        var prober = mock(ai.kubemoot.agent.modelserver.OllamaDirectProber.class);
-        when(prober.pickFittingEndpoint(any(), any(), anyString(), anyLong())).thenReturn(null);
+        var prober = mock(ai.kubemoot.agent.modelserver.StaticEndpointProber.class);
+        when(prober.serves(anyString(), anyString()))
+                .thenReturn(ai.kubemoot.agent.modelserver.StaticEndpointProber.Serving.NOT_LISTED);
         poolServes("hello");
 
         var result = serviceWithProber(OFFERED, prober).simpleLlmCallWithTokens("system", "question");
 
         assertEquals(OFFERED, result.modelUse().model(), "unknown readiness is not 'no ready server'");
+        verify(pool).streamingForEndpoint(any(), anyString(), eq(OFFERED), any(), anyInt(), any(), any());
+    }
+
+    @Test
+    void withNoPlacementServiceTheCallRunsOnTheEndpointThatListsTheModel() {
+        readinessIsUnknown();
+        var prober = mock(ai.kubemoot.agent.modelserver.StaticEndpointProber.class);
+        when(prober.serves(anyString(), eq(OFFERED)))
+                .thenReturn(ai.kubemoot.agent.modelserver.StaticEndpointProber.Serving.SERVES);
+        poolServes("hello");
+
+        var result = serviceWithProber(OFFERED, prober).simpleLlmCallWithTokens("system", "question");
+
+        assertEquals(OFFERED, result.modelUse().model());
+        verify(prober).serves(anyString(), eq(OFFERED));
         verify(pool).streamingForEndpoint(any(), anyString(), eq(OFFERED), any(), anyInt(), any(), any());
     }
 

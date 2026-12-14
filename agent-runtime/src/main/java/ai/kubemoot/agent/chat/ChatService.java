@@ -18,7 +18,7 @@ import ai.kubemoot.agent.nats.DiscussionOrchestrator;
 import ai.kubemoot.agent.modelserver.CandidatePolicy;
 import ai.kubemoot.agent.modelserver.ChatModelPool;
 import ai.kubemoot.agent.tracing.AgentTrace;
-import ai.kubemoot.agent.modelserver.OllamaDirectProber;
+import ai.kubemoot.agent.modelserver.StaticEndpointProber;
 import ai.kubemoot.agent.modelserver.CallObservation;
 import ai.kubemoot.agent.modelserver.CallPlacement;
 import ai.kubemoot.agent.modelserver.CallPlanner;
@@ -95,13 +95,11 @@ public class ChatService {
     private final ServerSelector serverSelector;
     private final ChatModelPool chatModelPool;
     /**
-     * NATS-independent fallback prober. When the KV bucket yields no footprint
-     * for a model (NATS stalled, operator restart window), this prober self-fetches
-     * /api/tags and /api/ps directly from each server's HTTP endpoint so the
-     * VRAM fit-gate can still refuse oversized models. Null in unit tests that
-     * supply null for serverSelector. See [[JIT Fit-Gate Degraded Mode Can Spill]].
+     * NATS-independent fallback prober. With no server state (NATS stalled, operator
+     * restart window) it asks the static endpoint what it serves through the
+     * OpenAI-compatible model list, which every engine answers. Null in unit tests.
      */
-    private final OllamaDirectProber directProber;
+    private final StaticEndpointProber directProber;
     /** v2 JIT-scheduling: atomic VRAM-footprint claim/release per call. See docs/scheduler.md. */
     private final ai.kubemoot.agent.modelserver.TicketManager ticketManager;
     /**
@@ -252,7 +250,7 @@ public class ChatService {
             ChatModelPool chatModelPool,
             ai.kubemoot.agent.memory.CrewMemory crewMemory,
             ai.kubemoot.agent.modelserver.TicketManager ticketManager,
-            OllamaDirectProber directProber,
+            StaticEndpointProber directProber,
             ai.kubemoot.agent.modelserver.GpuCapacityWaiter capacityWaiter,
             ai.kubemoot.agent.modelserver.CandidatePolicy candidatePolicy,
             CallPlacement callPlanner,
@@ -1723,13 +1721,6 @@ public class ChatService {
      *   <li>NATS KV {@code kubemoot_server_state}: the operator publishes
      *       per-model footprints from /api/ps (loaded) and /api/tags (on-disk).
      *       This is the normal, fast path.</li>
-     *   <li>Direct HTTP self-fetch ({@link OllamaDirectProber}): when NATS returns
-     *       nothing (stalled, operator restart window), probe each server's
-     *       /api/ps and /api/tags directly at decision time. This makes the
-     *       fit-gate NATS-INDEPENDENT — a stalled NATS cannot
-     *       degrade the gate into a spill. Prefers an
-     *       observed warm footprint (/api/ps) over the on-disk proxy (/api/tags).
-     *       See [[JIT Fit-Gate Degraded Mode Can Spill]].</li>
      *   <li>Parameter-count estimate (KvCacheEstimator): when even direct probes
      *       yield nothing (model not downloaded on any server), fall back to a
      *       rough bytes-per-parameter estimate so a ballpark fit check is possible.</li>
@@ -1746,17 +1737,6 @@ public class ChatService {
                 .max()
                 .orElse(0L);
         if (fp > 0) return fp;
-
-        // KV returned nothing - self-fetch directly from server endpoints.
-        // This is the fix for the NATS-stall degraded path.
-        if (directProber != null) {
-            String staticEp = ModelBinding.staticEndpoint(properties);
-            long direct = directProber.resolveFootprintMiB(states, staticEp, modelName);
-            if (direct > 0) {
-                log.info("Self-fetch footprint for model {}: {}MiB ({})", modelName, direct, noStateReason());
-                return direct;
-            }
-        }
 
         // Last resort: parameter-count estimate from model name.
         return ai.kubemoot.agent.modelserver.KvCacheEstimator.estimateColdOccupancyMiB(modelName);
@@ -2010,7 +1990,7 @@ public class ChatService {
             // Readiness is unknown, not "no server is ready": when no direct probe finds a fitting
             // endpoint, the call runs on the server this agent is bound to.
             String endpoint = ModelBinding.staticEndpoint(properties);
-            return degradedMullingPick(preferred, endpoint, resolveOccupancyMiB(states, preferred))
+            return degradedMullingPick(preferred, endpoint)
                     .or(() -> {
                         log.warn("Readiness unknown ({}): the call runs on the bound server {}", noStateReason(), endpoint);
                         return java.util.Optional.of(staticPick(STATIC_FALLBACK + " (readiness unknown)", preferred, endpoint));
@@ -2272,40 +2252,28 @@ public class ChatService {
     }
 
     /**
-     * Placement with no server state in NATS (degraded window). The direct
-     * prober checks each endpoint for one that passes the VRAM fit gate; it is
-     * used when found. Empty when none fits: without server VRAM data the
-     * runtime cannot tell a busy cluster from a model that never fits, so the
-     * caller treats it as busy and waits for server state to return. With no
-     * prober, the static endpoint is the last resort. See [[JIT Fit-Gate Degraded
-     * Mode Can Spill]].
+     * Placement with no server state in NATS (degraded window). The prober asks the
+     * static endpoint, through the OpenAI-compatible model list, whether it serves the
+     * model; the pick is that endpoint, with no fit gate (the list carries no memory
+     * figure and there is no server state to compare one with). Empty when the endpoint
+     * does not list the model or does not answer: the caller then runs on the bound
+     * server, readiness unknown. With no prober, the static endpoint is the last resort.
      */
-    private java.util.Optional<MullingPick> degradedMullingPick(String modelName, String staticEndpoint,
-                                                                long coldLoadFootprintMiB) {
+    private java.util.Optional<MullingPick> degradedMullingPick(String modelName, String staticEndpoint) {
         if (directProber == null) {
             log.debug("No NATS server state and no directProber - last-resort static endpoint");
             return java.util.Optional.of(staticPick(STATIC_FALLBACK + " (nats degraded)", modelName, staticEndpoint));
         }
-        String fittingEndpoint = directProber.pickFittingEndpoint(
-                java.util.List.of(), staticEndpoint, modelName, coldLoadFootprintMiB);
-        if (fittingEndpoint == null) {
-            log.info("No server state ({}): directProber found no fitting endpoint for {} (coldLoad {}MiB) - waiting for capacity",
-                    noStateReason(), modelName, coldLoadFootprintMiB);
+        var engine = staticEngine();
+        var serving = directProber.serves(engine.chatBaseUrl(staticEndpoint), modelName);
+        if (serving != StaticEndpointProber.Serving.SERVES) {
+            log.info("No server state ({}): the static endpoint {} does not list {} ({})",
+                    noStateReason(), staticEndpoint, modelName, serving);
             return java.util.Optional.empty();
         }
-        log.info("No server state ({}): fit pick endpoint={} model={} coldLoad={}MiB (direct probe)",
-                noStateReason(), fittingEndpoint, modelName, coldLoadFootprintMiB);
-        // Without server state the engine is the static endpoint's declared one.
-        ChatModel degradedModel = chatModelPool.forEndpoint(
-                staticEngine(),
-                fittingEndpoint,
-                modelName,
-                agentTemperature(),
-                properties.model().maxTokens(),
-                java.time.Duration.ofMinutes(5),
-                properties.model().think().orElse(null));
-        return java.util.Optional.of(new MullingPick(degradedModel, "", java.util.Optional.empty(),
-                STATIC_FALLBACK + " (nats degraded, fit-gated)", modelName, fittingEndpoint, coldLoadFootprintMiB));
+        log.info("No server state ({}): the static endpoint {} lists {}", noStateReason(), staticEndpoint, modelName);
+        return java.util.Optional.of(staticPick(STATIC_FALLBACK + " (nats degraded, endpoint lists the model)",
+                modelName, staticEndpoint));
     }
 
     /** Build the MullingPick for a server the scheduler chose and a ticket it claimed. */

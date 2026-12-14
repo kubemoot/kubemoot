@@ -41,7 +41,7 @@ The placement service holds the classes for this, shared with the agent runtime 
 
 `placement-core/src/main/java/ai/kubemoot/agent/modelserver/ServerSelector.java`
 
-On every call, `ServerSelector.pickAndClaim(modelName, occupancy)` reads all candidate states from the `kubemoot_server_state` KV bucket (a 200ms in-memory cache absorbs Tooler fan-out bursts), then runs the feasibility filter and weighted cost below and claims a VRAM ticket against the winner. `pickAndClaimWarm` does the same restricted to servers where the model is already warm (resident or loading) with a free slot, which is how the runtime tries a candidate model without loading it. Both return empty when no server has room; the mulling path then waits for capacity (see [Waiting for accelerator capacity](#waiting-for-accelerator-capacity)). When NATS has no server state at all, the runtime probes the servers directly and falls back to its static endpoint only when no prober is available.
+On every call, `ServerSelector.pickAndClaim(modelName, occupancy)` reads all candidate states from the `kubemoot_server_state` KV bucket (a 200ms in-memory cache absorbs Tooler fan-out bursts), then runs the feasibility filter and weighted cost below and claims a VRAM ticket against the winner. `pickAndClaimWarm` does the same restricted to servers where the model is already warm (resident or loading) with a free slot, which is how the runtime tries a candidate model without loading it. Both return empty when no server has room; the mulling path then waits for capacity (see [Waiting for accelerator capacity](#waiting-for-accelerator-capacity)). When NATS has no server state at all, the runtime asks its static endpoint for `GET /v1/models`, which every OpenAI-compatible server answers, and runs on that endpoint when it lists the model. The call runs on the bound server in every case; the list only labels the pick. There is no fit gate on this path: the model list carries no memory figure and there is no server state to compare one with.
 
 #### Model occupancy (counted once, KV-inclusive)
 
@@ -209,7 +209,7 @@ Two exits give up with `stand_aside` and `metadata.reason = "accelerator-busy"`:
 
 The limit is a safety net for a lost wake-up, not the normal exit. If the KV watch cannot be established, the agent stands aside with `accelerator-busy` at once rather than wait without a wake source. Calls that cannot wait do not: a coordinator's advisory and synthesis calls fall back to the static endpoint, and triage calls use the static triage endpoint.
 
-With no server state in NATS, the direct prober checks each endpoint; when none fits, the runtime cannot tell busy from too large, so it waits, and the server-state watch wakes it when state returns.
+With no server state in NATS, the runtime checks the static endpoint through `GET /v1/models` only. Neither Ollama nor vLLM reports memory there, so this path has no fit gate and an engine-specific call (`/api/ps`) stays in the operator's engine adapter; the call runs on the bound server, and the server-state watch returns it to normal placement when state returns.
 
 A cold load onto free memory needs room beside the models already resident. When idle residents stand in the way, the queue-or-unload decision releases them on demand, so a wait no longer depends on the server's keep-alive.
 

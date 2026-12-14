@@ -1574,7 +1574,7 @@ class ChatServiceToolLoopTest {
                 // null TicketManager = v2 VRAM-headroom ticket claim/release
                 // skipped in tests (footprint=0 → pickMullingChatModel falls
                 // back to static chatModel anyway, ticket release is no-op).
-                // null OllamaDirectProber = NATS-independent self-fetch skipped
+                // null StaticEndpointProber = the degraded-path model-list probe skipped
                 // in tests (serverSelector is null so the JIT path never runs).
                 null, null, null, null, null, null, null, null, null
         );
