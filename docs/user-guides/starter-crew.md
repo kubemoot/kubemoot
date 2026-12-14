@@ -165,4 +165,4 @@ PromptModule changes what that specialist gathers and reports in the same way; s
 - [Compose a Crew](../compose-a-crew/) - the design decisions behind the lineup.
 - [Build a Crew](../build-a-crew/) - the resources a crew is made of.
 - [Define Fitness Functions](../define-fitness-functions/) - write scenarios of your own.
-- [kmoot reference](../../reference/kmctl/#kubectl-kmoot-crew-init) - every `kubectl kmoot crew init` flag.
+- [kmoot reference](../../reference/kmoot/#kubectl-kmoot-crew-init) - every `kubectl kmoot crew init` flag.

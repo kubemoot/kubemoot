@@ -2,14 +2,16 @@
 title: "kmoot User Guide"
 weight: 50
 description: "Install kmoot, scaffold and deploy your first crew, and set up shell completion."
+aliases:
+  - /docs/user-guides/kmctl/
 ---
 
 `kubectl kmoot` is the command-line tool for Kubemoot. This guide covers installation, a
 runnable quickstart that walks through the core workflow, and shell-completion setup.
 
-For the complete command reference, see [kmoot Reference](../../reference/kmctl/).
+For the complete command reference, see [kmoot Reference](../../reference/kmoot/).
 For an overview of `kubectl kmoot`'s role in the ecosystem, see
-[kmoot - the CLI](../../ecosystem/kmctl/).
+[kmoot - the CLI](../../ecosystem/kmoot/).
 
 ---
 
@@ -49,6 +51,7 @@ Then check the install with `kubectl kmoot version`.
 
 ### Krew
 
+<!-- not-run: the krew index lists kmoot after the first release, so this install cannot run before it -->
 ```bash
 kubectl krew install kmoot
 ```
@@ -234,7 +237,7 @@ Your kubeconfig identity needs `get` on services, `list` on pods, and `create` o
 and `--conversation-id <id>` (the ID the first `ask` prints) to continue the same
 conversation.
 
-Your kubeconfig's bearer token goes with each request, so a crew that verifies who is asking keeps your conversations for you. If your kubeconfig signs in with a client certificate, name a ServiceAccount with `--token-service-account NAMESPACE/NAME`; see [who kmoot is at the gateway](../../reference/kmctl/#who-kmoot-is-at-the-gateway).
+Your kubeconfig's bearer token goes with each request, so a crew that verifies who is asking keeps your conversations for you. If your kubeconfig signs in with a client certificate, name a ServiceAccount with `--token-service-account NAMESPACE/NAME`; see [who kmoot is at the gateway](../../reference/kmoot/#who-kmoot-is-at-the-gateway).
 
 `ask` also sends this machine's time zone and local date and time with the question, so the crew's tools use your date and not the date where the cluster runs. kmoot reads the zone from `TZ`, then `/etc/localtime`, then `/etc/timezone`; when none names a known zone it sends the local date and time alone.
 
@@ -416,7 +419,7 @@ shows as stopped, not as an answer.
 
 `delete` asks first and prints what it erased from each store. To act on another
 caller's conversation, bind the `kubemoot-conversation-controller` role and add
-`--reason "<why>"`. See the [reference](../../reference/kmctl/#kubectl-kmoot-conversation-stop-pause-and-resume).
+`--reason "<why>"`. See the [reference](../../reference/kmoot/#kubectl-kmoot-conversation-stop-pause-and-resume).
 
 ### Run a fitness suite and wait for completion
 
@@ -473,8 +476,8 @@ kubectl kmoot fitness --help
 
 ## Related pages
 
-- [kmoot Reference](../../reference/kmctl/) - full command and flag reference
-- [kmoot - the CLI](../../ecosystem/kmctl/) - overview and ecosystem role
+- [kmoot Reference](../../reference/kmoot/) - full command and flag reference
+- [kmoot - the CLI](../../ecosystem/kmoot/) - overview and ecosystem role
 - [Build a Crew](../build-a-crew/) - resource-level crew authoring
 - [Define Fitness Functions](../define-fitness-functions/) - fitness suite authoring
 - [Develop a crew in VS Code](../../ecosystem/crewforge/develop-a-crew/) - scaffolding,
