@@ -234,3 +234,18 @@ func TestANewCrewIsRefusedWhileAnAgentOutsideItRunsAsItsAccount(t *testing.T) {
 		t.Error("a Crew webhook with no reader refuses, as the Agent webhook does")
 	}
 }
+
+// A template is dormant: its account is never in use, so it does not hold a new Crew's account.
+func TestATemplateOnACrewsAccountDoesNotBlockTheNewCrew(t *testing.T) {
+	newCrew := &aiv1alpha1.Crew{ObjectMeta: metav1.ObjectMeta{Name: "scout", Namespace: memberNS}}
+	tmpl := namedAgent("pilot", "scout-agents")
+	tmpl.Spec.Template = true
+	if _, err := (&CrewValidator{Agents: agentsRunningAs(t, tmpl)}).ValidateCreate(context.Background(), newCrew); err != nil {
+		t.Fatalf("a template runs nothing, yet the Crew was refused: %v", err)
+	}
+	live := namedAgent("pilot", "scout-agents")
+	live.Name = "runner"
+	if _, err := (&CrewValidator{Agents: agentsRunningAs(t, tmpl, live)}).ValidateCreate(context.Background(), newCrew); err == nil {
+		t.Fatal("a running agent on the account still refuses the Crew")
+	}
+}

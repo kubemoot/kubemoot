@@ -12,11 +12,11 @@ package controller
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	logf "sigs.k8s.io/controller-runtime/pkg/log"
 
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
 	"github.com/kubemoot/kubemoot/operator/pkg/bus"
@@ -49,8 +49,8 @@ func budgetLimitsOf(p kubemootv1alpha1.EffectiveCrewsPolicy) (bus.MootBudgetLimi
 		AcceleratorMs: p.AcceleratorSeconds * msPerSecond}, true
 }
 
-// syncBudgetLimits makes the meter hold exactly the limits the Moot declares: written when they differ, removed
-// when the Moot has no budget. Nothing is stopped or reset: a lowered limit takes effect at the next call the
+// syncBudgetLimits makes the meter hold exactly the limits the Moot declares: written when they differ (the first
+// write clears any use an earlier Moot left), removed when the Moot has no budget. Nothing is stopped or reset: a lowered limit takes effect at the next call the
 // placement service places, and the window and the use it holds are kept.
 func (r *MootReconciler) syncBudgetLimits(ctx context.Context, moot *kubemootv1alpha1.Moot) error {
 	want, metered := budgetLimitsOf(moot.EffectiveCrews())
@@ -62,10 +62,23 @@ func (r *MootReconciler) syncBudgetLimits(ctx context.Context, moot *kubemootv1a
 	switch {
 	case !metered && has:
 		return r.Meter.DeleteLimits(ctx, ns)
-	case metered && (!has || held != want):
+	case metered && !has:
+		return r.startBudget(ctx, ns, want)
+	case metered && held != want:
 		return r.Meter.PutLimits(ctx, ns, want)
 	}
 	return nil
+}
+
+// startBudget writes the first limits of a namespace. A use record found before any limits were written
+// belongs to an earlier Moot of the namespace (the placement service can recreate it after the operator
+// deleted both keys), so it is removed first: a new Moot starts with nothing used. Until the limits exist the
+// meter counts nothing, so no use is lost between the two writes.
+func (r *MootReconciler) startBudget(ctx context.Context, ns string, want bus.MootBudgetLimits) error {
+	if err := r.Meter.DeleteUsed(ctx, ns); err != nil {
+		return fmt.Errorf("clearing a use record left by an earlier Moot: %w", err)
+	}
+	return r.Meter.PutLimits(ctx, ns, want)
 }
 
 // reportBudget sets status.budget and the Budget condition from the meter. A reconciler with no meter (a
@@ -111,7 +124,7 @@ func exhaustedDimension(used bus.MootBudgetUsed, l bus.MootBudgetLimits) string 
 		return fmt.Sprintf("tokens: %d used of %d", used.Tokens, l.Tokens)
 	}
 	if l.AcceleratorMs > 0 && used.AcceleratorMs >= l.AcceleratorMs {
-		return fmt.Sprintf("acceleratorSeconds: %d used of %d", used.AcceleratorMs/msPerSecond, l.AcceleratorMs/msPerSecond)
+		return fmt.Sprintf("accelerator call-seconds: %d used of %d", used.AcceleratorMs/msPerSecond, l.AcceleratorMs/msPerSecond)
 	}
 	return ""
 }
@@ -149,16 +162,21 @@ func mootConditionOf(moot *kubemootv1alpha1.Moot, t string) *metav1.Condition {
 	return nil
 }
 
-// removeBudget deletes a deleted Moot's meter keys. A failure is logged and never blocks the Moot's deletion.
-func (r *MootReconciler) removeBudget(ctx context.Context, namespace string) {
+// removeBudget deletes a deleted Moot's meter keys. Both deletes are tried and a failure is returned, so the
+// Moot's deletion retries: the deletes are idempotent, and a use record left behind would be inherited by a
+// later Moot of the same namespace.
+func (r *MootReconciler) removeBudget(ctx context.Context, namespace string) error {
 	if r.Meter == nil {
-		return
+		return nil
 	}
-	log := logf.FromContext(ctx)
-	if err := r.Meter.DeleteLimits(ctx, namespace); err != nil {
-		log.Error(err, "could not delete the budget limits of a deleted Moot", "namespace", namespace)
+	return errors.Join(
+		wrapBudgetErr("deleting the budget limits", r.Meter.DeleteLimits(ctx, namespace)),
+		wrapBudgetErr("deleting the budget use", r.Meter.DeleteUsed(ctx, namespace)))
+}
+
+func wrapBudgetErr(what string, err error) error {
+	if err == nil {
+		return nil
 	}
-	if err := r.Meter.DeleteUsed(ctx, namespace); err != nil {
-		log.Error(err, "could not delete the budget use of a deleted Moot", "namespace", namespace)
-	}
+	return fmt.Errorf("%s of a deleted Moot: %w", what, err)
 }

@@ -1,7 +1,7 @@
 package controller
 
 // compileCrewResumes lists the crew's tooler agents and builds one resume
-// each (the coordinator itself is excluded — it is the selector, not a
+// each (the coordinator itself is excluded - it is the selector, not a
 // candidate). Sorted by name so the hash is deterministic. A failed list is an error, never an empty
 // crew: the empty record tells the coordinator it is alone.
 func (r *AgentReconciler) compileCrewResumes(ctx context.Context, coordinator *kubemootv1alpha1.Agent, crewName string) ([]AgentResume, error) {

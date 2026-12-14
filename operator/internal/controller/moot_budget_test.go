@@ -114,6 +114,7 @@ func TestSyncBudgetLimitsWritesOnlyOnChange(t *testing.T) {
 // Lowering the limit below the use rewrites the limits and keeps the use and its window.
 func TestSyncBudgetLimitsKeepsTheUseWhenTheLimitIsLowered(t *testing.T) {
 	meter := newFakeMeter()
+	meter.limits[budgetNS] = bus.MootBudgetLimits{WindowMs: time.Hour.Milliseconds(), Tokens: 2000}
 	meter.used[budgetNS] = bus.MootBudgetUsed{WindowStart: 5, Tokens: 900}
 	r := &MootReconciler{Meter: meter}
 	syncOnce(t, r, budgetMoot(1000, 0, time.Hour))
@@ -140,6 +141,12 @@ func TestSyncBudgetLimitsReturnsTheMeterError(t *testing.T) {
 	if err := (&MootReconciler{Meter: meter}).syncBudgetLimits(context.Background(), budgetMoot(1, 0, time.Hour)); err == nil {
 		t.Error("a failed read of the limits was swallowed")
 	}
+}
+
+// holdLimitsOf makes the meter already hold the limits the Moot declares, as it does once a Moot has run.
+func holdLimitsOf(meter *fakeMeter, m *kubemootv1alpha1.Moot) {
+	l, _ := budgetLimitsOf(m.EffectiveCrews())
+	meter.limits[budgetNS] = l
 }
 
 func reportedMoot(t *testing.T, m *kubemootv1alpha1.Moot, meter *fakeMeter, now time.Time) *kubemootv1alpha1.Moot {
@@ -172,7 +179,7 @@ func TestReportBudgetAvailableUntilADimensionReachesItsLimit(t *testing.T) {
 		{"room in both", bus.MootBudgetUsed{WindowStart: start, Tokens: 10, AcceleratorMs: 1000}, true, false, ""},
 		{"tokens at the limit", bus.MootBudgetUsed{WindowStart: start, Tokens: 100}, true, true, "tokens: 100 used of 100"},
 		{"tokens past the limit", bus.MootBudgetUsed{WindowStart: start, Tokens: 130}, true, true, "tokens: 130 used of 100"},
-		{"accelerator seconds at the limit", bus.MootBudgetUsed{WindowStart: start, AcceleratorMs: 60_000}, true, true, "acceleratorSeconds: 60 used of 60"},
+		{"accelerator seconds at the limit", bus.MootBudgetUsed{WindowStart: start, AcceleratorMs: 60_000}, true, true, "accelerator call-seconds: 60 used of 60"},
 		{"a window that has ended is reset", bus.MootBudgetUsed{WindowStart: now.Add(-2 * time.Hour).UnixMilli(), Tokens: 500}, true, false, ""},
 	}
 	for _, tc := range tests {
@@ -181,6 +188,7 @@ func TestReportBudgetAvailableUntilADimensionReachesItsLimit(t *testing.T) {
 			if tc.has {
 				meter.used[budgetNS] = tc.used
 			}
+			holdLimitsOf(meter, budgetMoot(100, 60, time.Hour))
 			m := reportedMoot(t, budgetMoot(100, 60, time.Hour), meter, now)
 			if tc.exhausted {
 				assertBudgetExhausted(t, m, tc.contains, now)
@@ -214,6 +222,7 @@ func assertBudgetAvailable(t *testing.T, m *kubemootv1alpha1.Moot, now time.Time
 func TestReportBudgetFiguresReachStatus(t *testing.T) {
 	meter := newFakeMeter()
 	meter.used[budgetNS] = bus.MootBudgetUsed{WindowStart: 1_000_000, Tokens: 42, AcceleratorMs: 7_500}
+	holdLimitsOf(meter, budgetMoot(100, 0, time.Hour))
 	m := reportedMoot(t, budgetMoot(100, 0, time.Hour), meter, time.UnixMilli(1_000_100))
 	b := m.Status.Budget
 	if b == nil || b.TokensUsed != 42 || b.AcceleratorSecondsUsed != 7 || b.WindowStart.UnixMilli() != 1_000_000 ||
@@ -233,13 +242,80 @@ func TestRemoveBudgetDeletesBothKeysAndNeverBlocks(t *testing.T) {
 	meter := newFakeMeter()
 	meter.limits[budgetNS] = bus.MootBudgetLimits{WindowMs: 1}
 	meter.used[budgetNS] = bus.MootBudgetUsed{Tokens: 1}
-	(&MootReconciler{Meter: meter}).removeBudget(context.Background(), budgetNS)
+	if err := (&MootReconciler{Meter: meter}).removeBudget(context.Background(), budgetNS); err != nil {
+		t.Fatal(err)
+	}
 	if len(meter.limits)+len(meter.used) != 0 {
 		t.Errorf("keys left: %v %v", meter.limits, meter.used)
 	}
+	if err := (&MootReconciler{}).removeBudget(context.Background(), budgetNS); err != nil {
+		t.Errorf("a reconciler with no meter has nothing to delete: %v", err)
+	}
+}
+
+// A delete that fails is returned so the Moot's deletion retries; the deletes are idempotent.
+func TestRemoveBudgetReturnsAFailedDeleteSoTheDeletionRetries(t *testing.T) {
+	meter := newFakeMeter()
+	meter.used[budgetNS] = bus.MootBudgetUsed{Tokens: 1}
 	meter.err = errors.New("nats is away")
-	(&MootReconciler{Meter: meter}).removeBudget(context.Background(), budgetNS) // must return
-	(&MootReconciler{}).removeBudget(context.Background(), budgetNS)
+	err := (&MootReconciler{Meter: meter}).removeBudget(context.Background(), budgetNS)
+	if err == nil || !strings.Contains(err.Error(), "nats is away") {
+		t.Fatalf("the failure must be returned, got %v", err)
+	}
+
+	meter.err = nil
+	if err := (&MootReconciler{Meter: meter}).removeBudget(context.Background(), budgetNS); err != nil {
+		t.Fatal(err)
+	}
+	if err := (&MootReconciler{Meter: meter}).removeBudget(context.Background(), budgetNS); err != nil {
+		t.Errorf("deleting again is harmless: %v", err)
+	}
+	if len(meter.used) != 0 {
+		t.Errorf("the use is gone after the retry: %v", meter.used)
+	}
+}
+
+// The placement service can recreate <ns>.used after the operator deleted both keys. A Moot created later
+// in the same namespace must not inherit it.
+func TestANewMootInARecreatedNamespaceStartsWithNothingUsed(t *testing.T) {
+	meter := newFakeMeter()
+	meter.used[budgetNS] = bus.MootBudgetUsed{WindowStart: 1_000_000, Tokens: 90, AcceleratorMs: 5_000}
+	m := reportedMoot(t, budgetMoot(100, 0, time.Hour), meter, time.UnixMilli(1_000_100))
+	if _, left := meter.used[budgetNS]; left {
+		t.Errorf("the earlier Moot's use survived: %+v", meter.used[budgetNS])
+	}
+	if b := m.Status.Budget; b == nil || b.TokensUsed != 0 {
+		t.Errorf("status.budget = %+v, want nothing used", b)
+	}
+	if _, ok := meter.limits[budgetNS]; !ok {
+		t.Error("the limits are written after the use is cleared")
+	}
+}
+
+// A Moot whose limits are already held keeps its use: only the first write of the limits clears it.
+func TestChangingTheLimitsOfARunningMootKeepsItsUse(t *testing.T) {
+	meter := newFakeMeter()
+	meter.limits[budgetNS] = bus.MootBudgetLimits{WindowMs: time.Hour.Milliseconds(), Tokens: 100}
+	meter.used[budgetNS] = bus.MootBudgetUsed{WindowStart: 1_000_000, Tokens: 40}
+	reportedMoot(t, budgetMoot(500, 0, time.Hour), meter, time.UnixMilli(1_000_100))
+	if meter.used[budgetNS].Tokens != 40 {
+		t.Errorf("a changed limit must not reset the window: %+v", meter.used[budgetNS])
+	}
+}
+
+// A failed clearing writes no limits, so the meter counts nothing until it is retried.
+func TestAFailedClearOfAnEarlierUseWritesNoLimits(t *testing.T) {
+	meter := newFakeMeter()
+	meter.used[budgetNS] = bus.MootBudgetUsed{Tokens: 90}
+	meter.err = errors.New("nats is away")
+	m := budgetMoot(100, 0, time.Hour)
+	err := (&MootReconciler{Meter: meter}).syncBudgetLimits(context.Background(), m)
+	if err == nil {
+		t.Fatal("expected the failure")
+	}
+	if len(meter.limits) != 0 {
+		t.Errorf("limits were written despite the failure: %v", meter.limits)
+	}
 }
 
 // The Moot controller reports the pool and the budget on one reconcile, and keeps Ready out of it.
@@ -247,10 +323,12 @@ func TestMootReconcileReportsPoolAndBudgetAndDeletesNoCrew(t *testing.T) {
 	m := budgetMoot(10, 0, time.Hour)
 	m.Name, m.Generation = budgetNS, 1
 	m.Spec.Crews.Limits.MaxCrews = poolPtr(int32(1))
+	m.Spec.Crews.Formation = &kubemootv1alpha1.MootFormation{Enabled: true}
 	crew1, crew2 := mootCrew("one"), mootCrew("two")
 	crew1.Namespace, crew2.Namespace = budgetNS, budgetNS
 	meter := newFakeMeter()
 	meter.used[budgetNS] = bus.MootBudgetUsed{WindowStart: time.Now().UnixMilli(), Tokens: 10}
+	holdLimitsOf(meter, m)
 	quota := poolQuota(3, 3)
 	quota.Namespace = budgetNS
 	c := mootFakeClient(t, m, crew1, crew2, quota)

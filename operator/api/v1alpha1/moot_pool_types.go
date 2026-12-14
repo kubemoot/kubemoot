@@ -51,7 +51,7 @@ const (
 // MootCrews is the policy over the namespace's crews: the pool a formation draws from, the limits
 // on it and whether the Moot may form crews at all. Every field is optional; EffectiveCrews says what
 // an unset one means.
-// +kubebuilder:validation:XValidation:rule="!has(self.limits) || !has(self.limits.budget) || has(self.limits.budget.tokens) || has(self.limits.budget.acceleratorSeconds)",message="a budget needs tokens or acceleratorSeconds; leave budget out to meter without limiting"
+// +kubebuilder:validation:XValidation:rule="!has(self.limits) || !has(self.limits.budget) || has(self.limits.budget.tokens) || has(self.limits.budget.acceleratorSeconds)",message="a budget needs tokens or acceleratorSeconds; leave budget out for an unmetered Moot"
 // +kubebuilder:validation:XValidation:rule="!has(self.formation) || !has(self.formation.enabled) || !self.formation.enabled || (has(self.pool) && has(self.pool.templates))",message="formation.enabled needs pool.templates: a Moot that may form crews but names no template can never form one"
 // +kubebuilder:validation:XValidation:rule="!has(self.limits) || !has(self.limits.maxDepth) || self.limits.maxDepth <= 1 || (has(self.formation) && has(self.formation.enabled) && self.formation.enabled)",message="maxDepth above 1 needs formation.enabled: sub-crews exist only where the Moot forms crews"
 type MootCrews struct {
@@ -102,7 +102,7 @@ type MootLimits struct {
 	MaxDepth *int32 `json:"maxDepth,omitempty"`
 
 	// Budget is what the namespace's model calls may use per window, counted by the placement
-	// service. Unset: nothing is limited, and use is still metered.
+	// service. Unset: unmetered, so nothing is limited and nothing is counted.
 	// +optional
 	Budget *MootBudget `json:"budget,omitempty"`
 }
@@ -122,8 +122,8 @@ type MootBudget struct {
 	// +optional
 	Tokens *int64 `json:"tokens,omitempty"`
 
-	// AcceleratorSeconds is the seconds of model call time per window: the time each call held its
-	// placement ticket on a server, concurrent calls each counted. Unset: not limited.
+	// AcceleratorSeconds is the call-seconds per window: the seconds of model call time, counted for each
+	// call from the time it ran on a server, so concurrent calls each add their own seconds. Unset: not limited.
 	// +kubebuilder:validation:Minimum=1
 	// +optional
 	AcceleratorSeconds *int64 `json:"acceleratorSeconds,omitempty"`
@@ -246,6 +246,6 @@ type MootBudgetStatus struct {
 	WindowEnd *metav1.Time `json:"windowEnd,omitempty"`
 	// TokensUsed is the prompt and completion tokens the model servers reported in this window.
 	TokensUsed int64 `json:"tokensUsed"`
-	// AcceleratorSecondsUsed is the seconds of model call time counted in this window.
+	// AcceleratorSecondsUsed is the call-seconds counted in this window.
 	AcceleratorSecondsUsed int64 `json:"acceleratorSecondsUsed"`
 }

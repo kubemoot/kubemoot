@@ -41,15 +41,15 @@ func keywordCrew(ctx context.Context, c client.Client, keyword string) (*kubemoo
 // the smallest window the model servers declare for any model an agent of the judge
 // crew may run. Zero when none declares one, which leaves the document uncut.
 func judgeCrewWindow(ctx context.Context, c client.Client, crew *kubemootv1alpha1.Crew) int {
-	agents := &kubemootv1alpha1.AgentList{}
-	if err := c.List(ctx, agents, client.InNamespace(crew.Namespace), client.MatchingLabels{labelCrew: crew.Name}); err != nil {
+	agents, err := liveAgents(ctx, c, client.InNamespace(crew.Namespace), client.MatchingLabels{labelCrew: crew.Name})
+	if err != nil {
 		logf.FromContext(ctx).Error(err, "deferred judge: listing the judge crew's agents failed", "crew", crew.Name)
 		return 0
 	}
 	reader := &AgentReconciler{Client: c}
 	smallest := 0
-	for i := range agents.Items {
-		smallest = smallerWindow(smallest, agentWindow(ctx, reader, &agents.Items[i]))
+	for i := range agents {
+		smallest = smallerWindow(smallest, agentWindow(ctx, reader, &agents[i]))
 	}
 	return smallest
 }

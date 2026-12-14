@@ -12,6 +12,7 @@ package controller
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -20,6 +21,8 @@ import (
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
 )
@@ -264,5 +267,67 @@ func TestPoolStatusCountsAndTheConditionNamesTheFigures(t *testing.T) {
 	setPoolCondition(m, st, poolMoot(nil).EffectiveCrews())
 	if cond := mootConditionOf(m, kubemootv1alpha1.MootConditionPool); cond.Status != metav1.ConditionTrue || cond.Reason != kubemootv1alpha1.MootReasonWithinLimits {
 		t.Errorf("within limits: %+v", cond)
+	}
+}
+
+// A Moot from before the limits existed can hold more crews than the default maxCrews. With formation off the
+// limits gate nothing, so the condition reports the counts and says so; it is no refusal.
+func TestPoolConditionIsInformationalWhileFormationIsOff(t *testing.T) {
+	st := &kubemootv1alpha1.MootPoolStatus{Crews: 12, DeepestChain: 4}
+	m := mootIn(poolNS) // no spec.crews: formation off, maxCrews 8, maxDepth 2
+	setPoolCondition(m, st, m.EffectiveCrews())
+	cond := mootConditionOf(m, kubemootv1alpha1.MootConditionPool)
+	if cond.Status != metav1.ConditionTrue || cond.Reason != kubemootv1alpha1.MootReasonFormationOff ||
+		!strings.Contains(cond.Message, "12 crews, limit 8") || !strings.Contains(cond.Message, "formation is off") {
+		t.Errorf("condition = %+v", cond)
+	}
+}
+
+// Turning formation on makes the same counts a real refusal.
+func TestPoolConditionIsOverLimitOnceFormationIsOn(t *testing.T) {
+	st := &kubemootv1alpha1.MootPoolStatus{Crews: 12}
+	m := poolMoot(nil)
+	setPoolCondition(m, st, m.EffectiveCrews())
+	cond := mootConditionOf(m, kubemootv1alpha1.MootConditionPool)
+	if cond.Status != metav1.ConditionFalse || cond.Reason != kubemootv1alpha1.MootReasonOverLimit {
+		t.Errorf("condition = %+v", cond)
+	}
+}
+
+// A read that fails now is a state that can change: the formation is deferred, never refused for good.
+func TestAReadThatFailsDefersTheFormationInsteadOfRefusingIt(t *testing.T) {
+	failing := interceptor.Funcs{
+		Get: func(context.Context, client.WithWatch, client.ObjectKey, client.Object, ...client.GetOption) error {
+			return errors.New("apiserver unavailable")
+		},
+		List: func(context.Context, client.WithWatch, client.ObjectList, ...client.ListOption) error {
+			return errors.New("apiserver unavailable")
+		},
+	}
+	moot := poolMoot(nil)
+	req := FormationRequest{Definition: poolDefinition, Template: poolTemplate, Agents: 1}
+	for name, check := range map[string]formationCheck{
+		"definition read": checkDefinitionExists,
+		"baseline read":   checkDefinitionBaseline,
+		"template read":   checkTemplateInPool,
+		"crew list":       checkCrewCount,
+		"quota read":      checkQuotaHeadroom,
+	} {
+		t.Run(name, func(t *testing.T) {
+			v := &poolView{moot: moot, policy: moot.EffectiveCrews(), req: req,
+				reader: fake.NewClientBuilder().WithScheme(scopeTestScheme(t)).WithInterceptorFuncs(failing).Build()}
+			d := check(context.Background(), v)
+			if d == nil || !d.Deferred || !strings.Contains(d.Message, "apiserver unavailable") {
+				t.Fatalf("decision = %+v, want a deferred refusal naming the error", d)
+			}
+		})
+	}
+}
+
+// A state that is settled stays a refusal: a missing definition does not come back by waiting.
+func TestAMissingDefinitionIsStillARefusalNotADeferral(t *testing.T) {
+	d := admit(t, poolMoot(nil), FormationRequest{Definition: "nothing", Agents: 1})
+	if d.Allowed || d.Deferred || d.Reason != ReasonDefinitionMissing {
+		t.Errorf("decision = %+v", d)
 	}
 }

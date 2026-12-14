@@ -158,8 +158,8 @@ func (r *MootReconciler) storeCallers(ctx context.Context, moot *kubemootv1alpha
 	if err := r.List(ctx, crews, client.InNamespace(moot.Status.Namespace)); err != nil {
 		return nil, nil, err
 	}
-	agents := &kubemootv1alpha1.AgentList{}
-	if err := r.List(ctx, agents, client.InNamespace(moot.Status.Namespace)); err != nil {
+	agents, err := liveAgents(ctx, r, client.InNamespace(moot.Status.Namespace))
+	if err != nil {
 		return nil, nil, err
 	}
 	callers := []storeCaller{
@@ -171,7 +171,7 @@ func (r *MootReconciler) storeCallers(ctx context.Context, moot *kubemootv1alpha
 		names = append(names, crews.Items[i].Name)
 	}
 	sort.Strings(names)
-	agentCallers, shared := agentRuntimeCallers(moot.Status.Namespace, names, explicitAgentAccounts(agents.Items))
+	agentCallers, shared := agentRuntimeCallers(moot.Status.Namespace, names, explicitAgentAccounts(agents))
 	return slices.Concat(callers, agentCallers), shared, nil
 }
 

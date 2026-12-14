@@ -62,7 +62,8 @@ const (
 	// namespace the Moot may not take or to a name that is not a namespace name.
 	MootConditionNamespaceAvailable = "NamespaceAvailable"
 	// MootConditionPool reports the namespace's crews against spec.crews.limits: True with reason
-	// MootReasonWithinLimits, False with reason MootReasonOverLimit and the figures. An over-limit
+	// MootReasonWithinLimits, False with reason MootReasonOverLimit and the figures (only while formation is
+	// on: with formation off it is True with reason MootReasonFormationOff and the counts). An over-limit
 	// Moot is a working Moot that cannot grow, so Ready does not follow it.
 	MootConditionPool = "Pool"
 	// MootConditionBudget reports the budget window: True with reason MootReasonAvailable (a budget
@@ -75,6 +76,9 @@ const (
 const (
 	MootReasonWithinLimits = "WithinLimits"
 	MootReasonOverLimit    = "OverLimit"
+	// MootReasonFormationOff is the reason of a Pool condition that reports the counts only: formation is
+	// off, so the limits gate nothing and a count over them is no refusal.
+	MootReasonFormationOff = "FormationOff"
 	MootReasonAvailable    = "Available"
 	MootReasonUnmetered    = "Unmetered"
 	MootReasonExhausted    = "Exhausted"

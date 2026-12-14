@@ -178,12 +178,12 @@ func (r *AgentReconciler) withOnboardingHint(ctx context.Context, agent *kubemoo
 	if agent.Spec.DiscussRole != roleCoordinator {
 		return ctx, nil
 	}
-	list := &kubemootv1alpha1.AgentList{}
-	if err := r.List(ctx, list, client.InNamespace(agent.Namespace)); err != nil {
+	list, err := liveAgents(ctx, r, client.InNamespace(agent.Namespace))
+	if err != nil {
 		return ctx, fmt.Errorf("listing the crew's agents for the onboarding hint: %w", err)
 	}
-	for i := range list.Items {
-		if kindOnboardingAgent.in(internalAgentKinds(&list.Items[i])) {
+	for i := range list {
+		if kindOnboardingAgent.in(internalAgentKinds(&list[i])) {
 			return context.WithValue(ctx, onboardingHintKey{}, true), nil
 		}
 	}

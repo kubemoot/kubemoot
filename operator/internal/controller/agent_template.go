@@ -17,6 +17,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
 )
@@ -30,6 +31,17 @@ const (
 
 // isTemplate reports whether the Agent is a dormant template. Safe on nil.
 func isTemplate(a *kubemootv1alpha1.Agent) bool { return a != nil && a.Spec.Template }
+
+// liveAgents lists the Agents that run, in the namespace and under the options given: templates are left out.
+// Every list that decides running work (accounts, rosters, hints) reads agents through this, so a dormant
+// template is never counted as an agent that runs.
+func liveAgents(ctx context.Context, c client.Reader, opts ...client.ListOption) ([]kubemootv1alpha1.Agent, error) {
+	list := &kubemootv1alpha1.AgentList{}
+	if err := c.List(ctx, list, opts...); err != nil {
+		return nil, err
+	}
+	return kubemootv1alpha1.LiveAgents(list.Items), nil
+}
 
 // reconcileTemplate is all the controller does for a template Agent: it records that the Agent is
 // dormant. A template gets no Deployment, Service, ConfigMap or pod and publishes no resume: the

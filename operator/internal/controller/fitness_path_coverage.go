@@ -236,6 +236,7 @@ func (r *CrewFitnessSuiteReconciler) loadAgentThinking(ctx context.Context, suit
 		return
 	}
 	seen := map[string]bool{}
+	agents.Items = kubemootv1alpha1.LiveAgents(agents.Items)
 	for i := range agents.Items {
 		th := thinkingSetting(agents.Items[i].Spec.Think)
 		pc.thinking[agents.Items[i].Name] = th

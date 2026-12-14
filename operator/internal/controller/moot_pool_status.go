@@ -69,10 +69,16 @@ func poolStatusOf(crews []kubemootv1alpha1.Crew, agents []kubemootv1alpha1.Agent
 	return st
 }
 
-// setPoolCondition is True while the namespace is within its limits and False, with the figures, when it holds
-// more crews than maxCrews or a deeper chain than maxDepth.
+// setPoolCondition is True while the namespace is within its limits and, while formation is on, False with the
+// figures when it holds more crews than maxCrews or a deeper chain than maxDepth. With formation off it is True
+// with the counts alone.
 func setPoolCondition(moot *kubemootv1alpha1.Moot, st *kubemootv1alpha1.MootPoolStatus, p kubemootv1alpha1.EffectiveCrewsPolicy) {
 	switch {
+	case !p.FormationEnabled:
+		// The limits gate the formation of crews. With formation off nothing is refused, so a Moot that holds
+		// more crews than the default limit (a Moot from before the limits existed) is not "over" anything.
+		setMootCondition(moot, kubemootv1alpha1.MootConditionPool, metav1.ConditionTrue, kubemootv1alpha1.MootReasonFormationOff,
+			fmt.Sprintf("%d crews, limit %d; formation is off, so the limits gate nothing", st.Crews, p.MaxCrews))
 	case st.Crews > p.MaxCrews:
 		setMootCondition(moot, kubemootv1alpha1.MootConditionPool, metav1.ConditionFalse, kubemootv1alpha1.MootReasonOverLimit,
 			fmt.Sprintf("%d crews, limit %d: no crew is formed until the count is under the limit; nothing is stopped", st.Crews, p.MaxCrews))
