@@ -8,7 +8,8 @@
     "kubemoot_server_tickets": ["watch", "write"],
     "kubemoot_model_demand": ["watch", "write"],
     "kubemoot_placement_leader": ["watch", "write"],
-    "kubemoot_server_state": ["watch", "write"]
+    "kubemoot_server_state": ["watch", "write"],
+    "kubemoot_moot_budget": ["watch", "write"]
   },
   "subscribe": ["_INBOX.cluster.placement.>"]
 }

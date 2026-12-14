@@ -1,0 +1,336 @@
+/*
+Copyright 2026.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+*/
+
+package controller
+
+import (
+	"context"
+	"fmt"
+
+	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/labels"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
+)
+
+// The reasons AdmitFormation refuses with. Each refusal has one constant.
+const (
+	// ReasonFormationOff: the Moot may not form crews on its own (spec.crews.formation.enabled is not true).
+	ReasonFormationOff = "FormationOff"
+	// ReasonMootDeleting: the Moot is being deleted.
+	ReasonMootDeleting = "MootDeleting"
+	// ReasonDefinitionMissing: the request names no crew definition, or the namespace holds none by that name.
+	ReasonDefinitionMissing = "DefinitionMissing"
+	// ReasonNoBaseline: the crew definition has no recorded fitness baseline.
+	ReasonNoBaseline = "NoBaseline"
+	// ReasonTemplateMissing: a template the request names does not exist.
+	ReasonTemplateMissing = "TemplateMissing"
+	// ReasonTemplateNotInPool: the template exists but the pool's selector does not select it.
+	ReasonTemplateNotInPool = "TemplateNotInPool"
+	// ReasonOverMaxCrews: the Moot holds as many crews as spec.crews.limits.maxCrews allows.
+	ReasonOverMaxCrews = "OverMaxCrews"
+	// ReasonOverMaxAgents: the crew would hold more agents than maxAgentsPerCrew allows.
+	ReasonOverMaxAgents = "OverMaxAgents"
+	// ReasonOverMaxDepth: the crew would sit deeper in a parent chain than maxDepth allows.
+	ReasonOverMaxDepth = "OverMaxDepth"
+	// ReasonQuotaHeadroom: the namespace's ResourceQuota has not the pods the crew needs. The request waits.
+	ReasonQuotaHeadroom = "QuotaHeadroom"
+	// ReasonNeedsApproval: the formation fits every limit and waits for the person the approval mode names.
+	ReasonNeedsApproval = "NeedsApproval"
+	// ReasonAdmitted: the formation fits every limit and needs no approval.
+	ReasonAdmitted = "Admitted"
+)
+
+// resourcePods is the ResourceQuota resource that bounds pods.
+const resourcePods corev1.ResourceName = "pods"
+
+// FormationRequest is what a formation asks the pool for.
+type FormationRequest struct {
+	// Definition is the name of the standing Crew (possibly dormant) the crew is formed from.
+	Definition string
+	// Template is the name of the template Agent a recruit copies, when the request names one.
+	Template string
+	// Agents is how many agents the crew would hold (and so how many pods it needs).
+	Agents int32
+	// Parent is the crew that forms this one as a sub-crew; empty when the Moot forms it.
+	Parent string
+}
+
+// Decision is the answer of AdmitFormation. It never creates anything.
+type Decision struct {
+	// Allowed is true when the formation fits every limit.
+	Allowed bool
+	// NeedsApproval is true when Allowed and the approval mode asks a person first.
+	NeedsApproval bool
+	// Approval is the approval mode in force.
+	Approval kubemootv1alpha1.FormationApproval
+	// Deferred is true when the refusal is for a state that can change (quota headroom): the request stays a
+	// request and is asked again, rather than failing.
+	Deferred bool
+	// Reason is one of the Reason constants above.
+	Reason string
+	// Message says why, with the figures.
+	Message string
+}
+
+// poolView is what the checks read: the policy, the Moot's crews and, when asked, its quota.
+type poolView struct {
+	moot   *kubemootv1alpha1.Moot
+	policy kubemootv1alpha1.EffectiveCrewsPolicy
+	req    FormationRequest
+	crews  []kubemootv1alpha1.Crew
+	reader client.Reader
+}
+
+// formationCheck is one test a formation passes. It returns nil to let the formation go on, or the
+// refusal.
+type formationCheck func(ctx context.Context, v *poolView) *Decision
+
+// formationChecks run in order, and the first refusal is the answer. The approval mode is last: a formation
+// that fails any limit is never put to a person.
+var formationChecks = []formationCheck{
+	checkFormationEnabled,
+	checkMootLive,
+	checkDefinitionExists,
+	checkDefinitionBaseline,
+	checkTemplateInPool,
+	checkCrewCount,
+	checkAgentCount,
+	checkDepth,
+	checkQuotaHeadroom,
+}
+
+// AdmitFormation answers whether the Moot may form a crew now: the formation is on, the crew definition
+// has a fitness baseline, the template is in the pool, the limits hold and the namespace's quota has the pods.
+// It reads the cluster and creates nothing: the assembler calls it, and what it forms is its own work.
+func AdmitFormation(ctx context.Context, c client.Reader, moot *kubemootv1alpha1.Moot, req FormationRequest) Decision {
+	v := &poolView{moot: moot, policy: moot.EffectiveCrews(), req: req, reader: c}
+	for _, check := range formationChecks {
+		if refusal := check(ctx, v); refusal != nil {
+			refusal.Approval = v.policy.Approval
+			return *refusal
+		}
+	}
+	return approvalDecision(v.policy.Approval)
+}
+
+// approvalDecision is the answer for a formation that passed every check.
+func approvalDecision(mode kubemootv1alpha1.FormationApproval) Decision {
+	if mode == kubemootv1alpha1.FormationApprovalNone {
+		return Decision{Allowed: true, Approval: mode, Reason: ReasonAdmitted, Message: "the formation fits the pool"}
+	}
+	return Decision{Allowed: true, NeedsApproval: true, Approval: mode, Reason: ReasonNeedsApproval,
+		Message: fmt.Sprintf("the formation fits the pool and waits for approval (%s)", mode)}
+}
+
+func refuse(reason, format string, args ...any) *Decision {
+	return &Decision{Reason: reason, Message: fmt.Sprintf(format, args...)}
+}
+
+func checkFormationEnabled(_ context.Context, v *poolView) *Decision {
+	if v.policy.FormationEnabled {
+		return nil
+	}
+	return refuse(ReasonFormationOff, "Moot %s does not form crews on its own: spec.crews.formation.enabled is not true", v.moot.Name)
+}
+
+func checkMootLive(_ context.Context, v *poolView) *Decision {
+	if v.moot.DeletionTimestamp.IsZero() {
+		return nil
+	}
+	return refuse(ReasonMootDeleting, "Moot %s is being deleted", v.moot.Name)
+}
+
+func checkDefinitionExists(ctx context.Context, v *poolView) *Decision {
+	if v.req.Definition == "" {
+		return refuse(ReasonDefinitionMissing, "the request names no crew definition")
+	}
+	crew := &kubemootv1alpha1.Crew{}
+	err := v.reader.Get(ctx, client.ObjectKey{Namespace: v.moot.Status.Namespace, Name: v.req.Definition}, crew)
+	if apierrors.IsNotFound(err) {
+		return refuse(ReasonDefinitionMissing, "crew definition %s does not exist in namespace %s", v.req.Definition, v.moot.Status.Namespace)
+	}
+	if err != nil {
+		return refuse(ReasonDefinitionMissing, "crew definition %s could not be read: %v", v.req.Definition, err)
+	}
+	return nil
+}
+
+// checkDefinitionBaseline refuses a definition with no recorded fitness baseline: assembly waits until fitness
+// can measure what is formed.
+func checkDefinitionBaseline(ctx context.Context, v *poolView) *Decision {
+	ok, err := hasFitnessBaseline(ctx, v.reader, v.moot.Status.Namespace, v.req.Definition)
+	if err != nil {
+		return refuse(ReasonNoBaseline, "the fitness record of crew definition %s could not be read: %v", v.req.Definition, err)
+	}
+	if ok {
+		return nil
+	}
+	return refuse(ReasonNoBaseline, "crew definition %s has no fitness baseline: no CrewFitnessSuite of it has completed", v.req.Definition)
+}
+
+func checkTemplateInPool(ctx context.Context, v *poolView) *Decision {
+	if v.req.Template == "" {
+		return nil
+	}
+	tmpl := &kubemootv1alpha1.Agent{}
+	err := v.reader.Get(ctx, client.ObjectKey{Namespace: v.moot.Status.Namespace, Name: v.req.Template}, tmpl)
+	if apierrors.IsNotFound(err) || (err == nil && !tmpl.Spec.Template) {
+		return refuse(ReasonTemplateMissing, "template %s does not exist in namespace %s", v.req.Template, v.moot.Status.Namespace)
+	}
+	if err != nil {
+		return refuse(ReasonTemplateMissing, "template %s could not be read: %v", v.req.Template, err)
+	}
+	if !templateSelected(v.policy.Templates, tmpl) {
+		return refuse(ReasonTemplateNotInPool, "template %s is not selected by spec.crews.pool.templates", v.req.Template)
+	}
+	return nil
+}
+
+func checkCrewCount(ctx context.Context, v *poolView) *Decision {
+	crews, err := liveCrews(ctx, v.reader, v.moot.Status.Namespace)
+	if err != nil {
+		return refuse(ReasonOverMaxCrews, "the crews of namespace %s could not be listed: %v", v.moot.Status.Namespace, err)
+	}
+	v.crews = crews
+	if int32(len(crews)) >= v.policy.MaxCrews {
+		return refuse(ReasonOverMaxCrews, "%d crews, limit %d (standing crews count)", len(crews), v.policy.MaxCrews)
+	}
+	return nil
+}
+
+func checkAgentCount(_ context.Context, v *poolView) *Decision {
+	if v.req.Agents > v.policy.MaxAgentsPerCrew {
+		return refuse(ReasonOverMaxAgents, "%d agents, limit %d per crew", v.req.Agents, v.policy.MaxAgentsPerCrew)
+	}
+	return nil
+}
+
+func checkDepth(_ context.Context, v *poolView) *Decision {
+	depth := crewDepth(v.crews, v.req.Parent) + 1
+	if v.req.Parent == "" {
+		depth = 1
+	}
+	if depth > v.policy.MaxDepth {
+		return refuse(ReasonOverMaxDepth, "a crew under %s would sit %d deep, limit %d", v.req.Parent, depth, v.policy.MaxDepth)
+	}
+	return nil
+}
+
+func checkQuotaHeadroom(ctx context.Context, v *poolView) *Decision {
+	remaining, covered, err := podsRemaining(ctx, v.reader, v.moot.Status.Namespace)
+	if err != nil {
+		return refuse(ReasonQuotaHeadroom, "the ResourceQuota of namespace %s could not be read: %v", v.moot.Status.Namespace, err)
+	}
+	if !covered || remaining >= v.req.Agents {
+		return nil
+	}
+	d := refuse(ReasonQuotaHeadroom, "the crew needs %d pods and the quota of namespace %s allows %d more", v.req.Agents, v.moot.Status.Namespace, remaining)
+	d.Deferred = true
+	return d
+}
+
+// liveCrews lists the namespace's crews that are not being deleted.
+func liveCrews(ctx context.Context, c client.Reader, namespace string) ([]kubemootv1alpha1.Crew, error) {
+	list := &kubemootv1alpha1.CrewList{}
+	if err := c.List(ctx, list, client.InNamespace(namespace)); err != nil {
+		return nil, err
+	}
+	live := make([]kubemootv1alpha1.Crew, 0, len(list.Items))
+	for i := range list.Items {
+		if list.Items[i].DeletionTimestamp.IsZero() {
+			live = append(live, list.Items[i])
+		}
+	}
+	return live, nil
+}
+
+// crewDepth is the length of the parent chain that ends at the named crew: 1 for a crew with no parent, and 0 for
+// a name that is no crew. A chain that loops stops at the first repeat.
+func crewDepth(crews []kubemootv1alpha1.Crew, name string) int32 {
+	byName := make(map[string]*kubemootv1alpha1.Crew, len(crews))
+	for i := range crews {
+		byName[crews[i].Name] = &crews[i]
+	}
+	seen := map[string]bool{}
+	var depth int32
+	for cur := byName[name]; cur != nil && !seen[cur.Name]; cur = byName[parentOf(cur)] {
+		seen[cur.Name] = true
+		depth++
+	}
+	return depth
+}
+
+func parentOf(c *kubemootv1alpha1.Crew) string {
+	if c.Spec.Lifecycle == nil {
+		return ""
+	}
+	return c.Spec.Lifecycle.Parent
+}
+
+// templateSelected reports whether the selector selects the template Agent. A nil selector selects none
+// and an empty one selects every template, as in Kubernetes.
+func templateSelected(sel *metav1.LabelSelector, tmpl *kubemootv1alpha1.Agent) bool {
+	if sel == nil {
+		return false
+	}
+	s, err := metav1.LabelSelectorAsSelector(sel)
+	return err == nil && s.Matches(labels.Set(tmpl.Labels))
+}
+
+// hasFitnessBaseline reports whether the crew definition has a recorded fitness baseline: a CrewFitnessSuite
+// of the crew that has run to completion with at least one iteration, its judge pass (when it has one) done.
+// A suite that is still running, failed or cancelled records no baseline.
+func hasFitnessBaseline(ctx context.Context, c client.Reader, namespace, crew string) (bool, error) {
+	suites := &kubemootv1alpha1.CrewFitnessSuiteList{}
+	if err := c.List(ctx, suites, client.InNamespace(namespace)); err != nil {
+		return false, err
+	}
+	for i := range suites.Items {
+		if suites.Items[i].Spec.CrewRef == crew && suiteRecordsBaseline(&suites.Items[i]) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func suiteRecordsBaseline(s *kubemootv1alpha1.CrewFitnessSuite) bool {
+	st := &s.Status
+	if st.Phase != kubemootv1alpha1.CrewFitnessSuitePhaseCompleted || st.IterationsCompleted < 1 {
+		return false
+	}
+	return st.Judge == nil || st.Judge.Phase == kubemootv1alpha1.FitnessJudgePhaseComplete
+}
+
+// podsRemaining is the fewest pods any ResourceQuota of the namespace still allows, and false when no
+// quota covers pods.
+func podsRemaining(ctx context.Context, c client.Reader, namespace string) (int32, bool, error) {
+	quotas := &corev1.ResourceQuotaList{}
+	if err := c.List(ctx, quotas, client.InNamespace(namespace)); err != nil {
+		return 0, false, err
+	}
+	var least int32
+	var covered bool
+	for i := range quotas.Items {
+		hard, ok := quotas.Items[i].Status.Hard[resourcePods]
+		if !ok {
+			continue
+		}
+		used := quotas.Items[i].Status.Used[resourcePods]
+		left := int32(max(hard.Value()-used.Value(), 0))
+		if !covered || left < least {
+			least, covered = left, true
+		}
+	}
+	return least, covered, nil
+}

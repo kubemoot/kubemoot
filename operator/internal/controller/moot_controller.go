@@ -92,6 +92,12 @@ type MootReconciler struct {
 	// Data deletes what the Moot keeps outside its namespace when the Moot is deleted. Nil deletes
 	// nothing outside the namespace (a test with no bus).
 	Data MootDataRemover
+	// Meter is the budget meter's bucket: the operator writes each Moot's limits and reads its use. Nil
+	// meters nothing (a status-only test).
+	Meter BudgetMeter
+	// MeterChanged carries one event per namespace whose use the placement service wrote; the Moot's
+	// status.budget follows it. Nil watches nothing.
+	MeterChanged <-chan event.GenericEvent
 }
 
 // +kubebuilder:rbac:groups=kubemoot.ai,resources=moots,verbs=get;list;watch;create;update;patch
@@ -103,6 +109,7 @@ type MootReconciler struct {
 // +kubebuilder:rbac:groups=kubemoot.ai,resources=agents,verbs=get;list;watch
 // +kubebuilder:rbac:groups=core,resources=configmaps,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=core,resources=pods,verbs=get;list;watch
+// +kubebuilder:rbac:groups=core,resources=resourcequotas,verbs=get;list;watch
 
 // Reconcile brings a Moot's status up to date.
 func (r *MootReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
@@ -126,10 +133,15 @@ func (r *MootReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.
 	}
 
 	err := r.updateStatus(ctx, moot)
+	// An exhausted budget clears when its window ends: the end is a deadline the state names.
+	reset := budgetResetIn(moot, time.Now())
 	if err != nil || !r.runsDoor() || r.GatewayTLS == nil {
-		return ctrl.Result{}, err
+		return ctrl.Result{RequeueAfter: reset}, err
 	}
 	// The door's certificate is checked and renewed in time, apart from any change to the Moot.
+	if reset > 0 && reset < gatewayCertCheckEvery {
+		return ctrl.Result{RequeueAfter: reset}, nil
+	}
 	return ctrl.Result{RequeueAfter: gatewayCertCheckEvery}, nil
 }
 
@@ -222,6 +234,7 @@ func (r *MootReconciler) removeOwned(ctx context.Context, moot *kubemootv1alpha1
 			return err
 		}
 	}
+	r.removeBudget(ctx, ns)
 	return r.deleteNamespace(ctx, moot)
 }
 
@@ -297,6 +310,10 @@ func (r *MootReconciler) updateStatus(ctx context.Context, moot *kubemootv1alpha
 	moot.Status.Crews = crews
 	setMootConditions(moot, r.runsDoor(), r.runsStore())
 	r.reportBus(moot)
+	if err := r.reportPool(ctx, moot); err != nil {
+		return err
+	}
+	budgetErr := r.reportBudget(ctx, moot, time.Now())
 	var doorErr, storeErr error
 	if r.runsDoor() {
 		doorErr = r.reconcileDoor(ctx, moot)
@@ -307,7 +324,7 @@ func (r *MootReconciler) updateStatus(ctx context.Context, moot *kubemootv1alpha
 	if err := r.patchStatus(ctx, moot, base); err != nil {
 		return err
 	}
-	return errors.Join(doorErr, storeErr)
+	return errors.Join(doorErr, storeErr, budgetErr)
 }
 
 // patchStatus writes the status when it differs from what was stored.
@@ -419,6 +436,7 @@ func (r *MootReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Watches(&kubemootv1alpha1.MCPServer{}, enqueueMootOfNamespaceObject(mgr.GetClient())).
 		Watches(&kubemootv1alpha1.MCPGateway{}, enqueueMootOfNamespaceObject(mgr.GetClient())).
 		Watches(&corev1.Namespace{}, r.enqueueMootsOfNamespace(mgr.GetClient())).
+		Watches(&corev1.ResourceQuota{}, enqueueMootOfNamespaceObject(mgr.GetClient())).
 		Watches(&corev1.Pod{}, enqueueMootOfNamespaceObject(mgr.GetClient()),
 			builder.WithPredicates(mootWorkloadPodChanged())).
 		Watches(&corev1.Secret{}, enqueueMootOfNamespaceObject(mgr.GetClient()),
@@ -433,6 +451,9 @@ func (r *MootReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	}
 	if r.Bus != nil {
 		b = b.WatchesRawSource(source.Channel(r.Bus.Changed, mootOfNamespaceEvent(mgr.GetClient())))
+	}
+	if r.MeterChanged != nil {
+		b = b.WatchesRawSource(source.Channel(r.MeterChanged, mootOfNamespaceEvent(mgr.GetClient())))
 	}
 	return b.Named("moot").Complete(r)
 }

@@ -351,6 +351,8 @@ func ensureClusterKV(ctx context.Context, js jetstream.JetStream, lim ClusterLim
 		{name: bus.PerformanceBucket, history: 1, maxValue: int32(32 * kib), maxBytes: 64 * mib},
 		{name: bus.QualityBucket, history: 1, maxValue: int32(8 * kib), maxBytes: 16 * mib},
 		{name: bus.CalibrationBucket, history: 1, maxValue: int32(4 * kib), maxBytes: 4 * mib},
+		// The Moot budget meter: two small keys per Moot, the limits (operator) and the use (placement service).
+		{name: bus.MootBudgetBucket, history: 1, maxValue: 1024, maxBytes: 1 * mib},
 		{name: "kubemoot_placement_leader", ttl: lim.PlacementLease, history: 1, maxValue: 1024, maxBytes: 1 * mib},
 		{name: "kubemoot_server_state", history: 1, maxBytes: 4 * mib},
 		// The liaison's three buckets (crew-liaison/internal/tokenstore): a sealed record is far smaller than 16KiB,
