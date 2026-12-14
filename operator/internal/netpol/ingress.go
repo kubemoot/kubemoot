@@ -103,13 +103,23 @@ func (c Config) metricsPeers() []networkingv1.NetworkPolicyPeer {
 	return []networkingv1.NetworkPolicyPeer{peer}
 }
 
-// ToolPortPeers are the callers of a crew gateway's tool port: the crew's own namespace,
-// the operator namespace, and the metrics scraper.
-func ToolPortPeers(c Config) []networkingv1.NetworkPolicyPeer {
+// ToolPortPeers are the callers of a crew gateway's tool port: first, the operator namespace, and
+// the metrics scraper. first is the crew's own namespace for a gateway its agents call, or the
+// pods of a tool gateway product's proxy for one that only the proxy may call (an agent that
+// reached the port would go around the proxy's check of who it is and which tool it may use).
+func ToolPortPeers(c Config, first networkingv1.NetworkPolicyPeer) []networkingv1.NetworkPolicyPeer {
 	metrics := c.metricsPeers()
 	peers := make([]networkingv1.NetworkPolicyPeer, 0, 2+len(metrics))
-	peers = append(peers, sameNamespacePeer(), c.operatorNamespacePeer())
+	peers = append(peers, first, c.operatorNamespacePeer())
 	return append(peers, metrics...)
+}
+
+// CrewPeer is the pods of the policy's own namespace, the crew's.
+func CrewPeer() networkingv1.NetworkPolicyPeer { return sameNamespacePeer() }
+
+// PodPeer is the pods the labels select in the policy's own namespace.
+func PodPeer(labels map[string]string) networkingv1.NetworkPolicyPeer {
+	return networkingv1.NetworkPolicyPeer{PodSelector: podsWith(labels)}
 }
 
 // Baseline is the default-deny ingress policy of a crew namespace plus the policy that lets
@@ -132,7 +142,7 @@ func Baseline(c Config, namespace string) []client.Object {
 			Operator: metav1.LabelSelectorOpDoesNotExist,
 		}},
 	}, networkingv1.PolicyTypeIngress)
-	internal.Spec.Ingress = []networkingv1.NetworkPolicyIngressRule{{From: ToolPortPeers(c)}}
+	internal.Spec.Ingress = []networkingv1.NetworkPolicyIngressRule{{From: ToolPortPeers(c, sameNamespacePeer())}}
 	return []client.Object{deny, internal}
 }
 
@@ -270,7 +280,7 @@ func DiscussionGatewayLeaseIngress(c Config, namespace string) []client.Object {
 			}},
 			Ports: tcpPorts(DiscussionGatewayLeasePort),
 		},
-		{From: ToolPortPeers(c), Ports: tcpPorts(gatewayPorts(c)...)},
+		{From: ToolPortPeers(c, sameNamespacePeer()), Ports: tcpPorts(gatewayPorts(c)...)},
 	}
 	return []client.Object{policy}
 }
@@ -303,25 +313,9 @@ func ciliumPolicy(name, namespace string, spec map[string]any) *unstructured.Uns
 	return u
 }
 
-// ToolPortPeersBehindProxy are the callers of a crew gateway's tool port when a tool gateway product
-// stands in front of it: the proxy's own pods (selected by proxy, in the gateway's namespace), the
-// operator namespace and the metrics scraper. The crew's other pods are not callers: an agent that
-// reached the port would go around the proxy's check of who it is and which tool it may use.
-func ToolPortPeersBehindProxy(c Config, proxy map[string]string) []networkingv1.NetworkPolicyPeer {
-	metrics := c.metricsPeers()
-	peers := make([]networkingv1.NetworkPolicyPeer, 0, 2+len(metrics))
-	peers = append(peers, networkingv1.NetworkPolicyPeer{PodSelector: podsWith(proxy)}, c.operatorNamespacePeer())
-	return append(peers, metrics...)
-}
-
-// GatewayToolPortBehindProxy is GatewayToolPort for a gateway that only the proxy may call.
-func GatewayToolPortBehindProxy(c Config, port int32, proxy map[string]string) networkingv1.NetworkPolicyIngressRule {
-	return networkingv1.NetworkPolicyIngressRule{From: ToolPortPeersBehindProxy(c, proxy), Ports: []networkingv1.NetworkPolicyPort{tcpPort(port)}}
-}
-
-// GatewayToolPort is the ingress rule of a crew gateway's tool port: the crew's own
-// namespace, the operator, and the metrics scraper. It is the tool port rule of every
-// gateway's -admin policy, whether or not the network policy flag is on.
-func GatewayToolPort(c Config, port int32) networkingv1.NetworkPolicyIngressRule {
-	return networkingv1.NetworkPolicyIngressRule{From: ToolPortPeers(c), Ports: []networkingv1.NetworkPolicyPort{tcpPort(port)}}
+// GatewayToolPort is the ingress rule of a crew gateway's tool port: first (see ToolPortPeers),
+// the operator, and the metrics scraper. It is the tool port rule of every gateway's -admin
+// policy, whether or not the network policy flag is on.
+func GatewayToolPort(c Config, port int32, first networkingv1.NetworkPolicyPeer) networkingv1.NetworkPolicyIngressRule {
+	return networkingv1.NetworkPolicyIngressRule{From: ToolPortPeers(c, first), Ports: []networkingv1.NetworkPolicyPort{tcpPort(port)}}
 }

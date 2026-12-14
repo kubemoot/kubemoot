@@ -104,7 +104,7 @@ func toolPortPolicy(t *testing.T, in gateway.Input) gateway.Object {
 			PodSelector: metav1.LabelSelector{MatchLabels: map[string]string{"app": in.Name}},
 			PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeIngress},
 			Ingress: []networkingv1.NetworkPolicyIngressRule{
-				netpol.GatewayToolPortBehindProxy(cfg, in.Port, proxy),
+				netpol.GatewayToolPort(cfg, in.Port, netpol.PodPeer(proxy)),
 				{
 					From: []networkingv1.NetworkPolicyPeer{{PodSelector: &metav1.LabelSelector{
 						MatchLabels: map[string]string{"role": "operator-stand-in"}}}},
