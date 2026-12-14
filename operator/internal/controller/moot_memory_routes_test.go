@@ -222,3 +222,40 @@ func failListing() interceptor.Funcs {
 		return errors.New("the API server is not reachable")
 	}}
 }
+
+func TestAnImportNamingAnotherNamespaceWritesOnlyToThePathsMoot(t *testing.T) {
+	foreign := newMemStore(storeFacts()...)
+	fs, _ := emptyMootServer(foreign)
+	fs.Client = fake.NewClientBuilder().WithScheme(editScheme()).WithObjects(mootIn("other")).Build()
+	archive := callEmptyMoot(fs, http.MethodGet, "/moot-memory-export/other", "", goodToken)
+	if archive.Code != http.StatusOK {
+		t.Fatalf("export: %d %s", archive.Code, archive.Body)
+	}
+	target := newMemStore()
+	var asked []string
+	s, _ := emptyMootServer(target)
+	s.Edit = func(namespace string) MemoryEditor { asked = append(asked, namespace); return target }
+	rep := reportOf(t, callEmptyMoot(s, http.MethodPost, emptyMootImport, archive.Body.String(), goodToken))
+	if rep.Namespace != "ns" || rep.Counts.Accepted != 3 || len(target.facts) != 3 {
+		t.Errorf("report %+v, %d facts", rep, len(target.facts))
+	}
+	for _, ns := range asked {
+		if ns != "ns" {
+			t.Errorf("the store of namespace %q was used for an import into ns", ns)
+		}
+	}
+	if len(foreign.audits) != 0 || foreign.writes != 0 {
+		t.Errorf("the namespace the bundle names was written to")
+	}
+}
+
+func TestTheMootExportOfANamespaceNoMootOwnsIsNotFound(t *testing.T) {
+	s, _ := emptyMootServer(newMemStore(storeFacts()...))
+	s.Client = fake.NewClientBuilder().WithScheme(editScheme()).Build()
+	if rec := callEmptyMoot(s, http.MethodGet, emptyMootExport, "", goodToken); rec.Code != http.StatusNotFound {
+		t.Errorf("status %d, want 404", rec.Code)
+	}
+	if rec := callEmptyMoot(s, http.MethodGet, emptyMootExport, "", ""); rec.Code != http.StatusUnauthorized {
+		t.Errorf("anonymous: %d, want 401", rec.Code)
+	}
+}

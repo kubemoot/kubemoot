@@ -90,6 +90,7 @@ func (s *ReportServer) editAccess(r *http.Request) (authorizationv1.ResourceAttr
 		Namespace: scope.Namespace, Verb: verbUpdate, Group: kubemootv1alpha1.GroupVersion.Group, Resource: crewsResource, Name: scope.Crew,
 	}
 	if kind == mootstore.ScopeMoot {
+		// The read is of the manager's cached client, so an unauthenticated request costs no API server call.
 		// Who owns the namespace is read here, before the caller is known, so a failure or a namespace no Moot
 		// owns must not be answered: it would tell an anonymous caller which namespaces hold a Moot. Either
 		// way the access names the namespace as the Moot's name, which only a rule that grants every Moot

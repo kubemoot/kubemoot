@@ -97,6 +97,9 @@ func (s *ReportServer) serveMemoryExport(w http.ResponseWriter, r *http.Request)
 		http.Error(w, "crew memory export is not available", http.StatusServiceUnavailable)
 		return
 	}
+	if mootOnly(r) && !s.mootExists(w, r, scope.Namespace) {
+		return
+	}
 	ref, exportScope := scope.Crew, scope
 	if kind == mootstore.ScopeMoot {
 		ref, exportScope = "", crewscope.Scope{Namespace: scope.Namespace}
