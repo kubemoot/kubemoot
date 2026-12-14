@@ -702,7 +702,7 @@ jobs:
         with:
           app-id: ${{ vars.RELEASE_APP_ID }}
           private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
-          repositories: crews,kmoot,vscode-crewforge
+          repositories: crews,kmctl,vscode-crewforge
           permission-contents: write
 
       - name: Dispatch the candidate builds
