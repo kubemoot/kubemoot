@@ -68,14 +68,10 @@ public class StaticEndpointProber {
      * example {@code http://host:8000/v1}) lists {@code model}. Never throws.
      */
     public Serving serves(String chatBaseUrl, String model) {
-        if (chatBaseUrl == null || chatBaseUrl.isBlank() || model == null || model.isBlank()) {
+        if (isBlank(chatBaseUrl) || isBlank(model)) {
             return Serving.UNREACHABLE;
         }
-        int end = chatBaseUrl.length();
-        while (end > 0 && chatBaseUrl.charAt(end - 1) == '/') {
-            end--;
-        }
-        JsonNode body = getJson(chatBaseUrl.substring(0, end) + "/models");
+        JsonNode body = getJson(trimTrailingSlashes(chatBaseUrl) + "/models");
         if (body == null || !body.path("data").isArray()) {
             return Serving.UNREACHABLE;
         }
@@ -85,6 +81,18 @@ public class StaticEndpointProber {
             }
         }
         return Serving.NOT_LISTED;
+    }
+
+    private static boolean isBlank(String value) {
+        return value == null || value.isBlank();
+    }
+
+    private static String trimTrailingSlashes(String url) {
+        int end = url.length();
+        while (end > 0 && url.charAt(end - 1) == '/') {
+            end--;
+        }
+        return url.substring(0, end);
     }
 
     /** GET and parse as a JSON tree; null on any HTTP or IO failure. */
