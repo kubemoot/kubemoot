@@ -818,6 +818,6 @@ class ChatServiceCapacityTest {
 
         service(null, null, placement).directChat(request(), true, CapacityWait.NONE);
 
-        verify(placement).recordOutcome(eq("ollama-a"), eq(PREFERRED), anyLong(), eq(true));
+        verify(placement).recordOutcome(eq("ollama-a"), eq(PREFERRED), anyLong(), eq(true), any());
     }
 }

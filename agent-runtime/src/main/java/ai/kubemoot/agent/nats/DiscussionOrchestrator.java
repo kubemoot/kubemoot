@@ -3883,6 +3883,12 @@ public class DiscussionOrchestrator {
      */
     String fallbackAfterSynthesisFailure(ThreadState state, Exception failure) {
         state.synthesisPromptTooLarge = isPromptTooLarge(failure);
+        var exhausted = ai.kubemoot.agent.modelserver.BudgetExhaustedException.from(failure);
+        if (exhausted != null && state.agreeSignals.isEmpty()) {
+            // the Moot's own limit: name it with its figures and the reset time, never "no agent contributed"
+            state.failureCause = FailureCause.BUDGET_EXHAUSTED;
+            return exhausted.answer();
+        }
         if (state.agreeSignals.isEmpty() && NoModelAvailableException.causes(failure)) {
             // the coordinator's own call found no model anywhere: name that, never "no agent contributed"
             state.failureCause = FailureCause.NO_MODEL_AVAILABLE;

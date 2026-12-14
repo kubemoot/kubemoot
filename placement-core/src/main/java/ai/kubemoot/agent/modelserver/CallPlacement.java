@@ -65,6 +65,14 @@ public interface CallPlacement {
      */
     void recordOutcome(String server, String model, long durationMs, boolean ok);
 
+    /**
+     * A finished call with the token counts its model server reported, which count against the Moot's
+     * budget. A placement that keeps no budget ignores {@code usage}.
+     */
+    default void recordOutcome(String server, String model, long durationMs, boolean ok, CallUsage usage) {
+        recordOutcome(server, model, durationMs, ok);
+    }
+
     /** The server failed the caller before a call could start (for example the model would not wake). */
     void recordFailure(String server);
 

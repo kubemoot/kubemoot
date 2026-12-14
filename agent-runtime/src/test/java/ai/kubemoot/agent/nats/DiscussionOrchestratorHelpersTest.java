@@ -1008,4 +1008,17 @@ class DiscussionOrchestratorHelpersTest {
         loneDeclared.declaredSignals.put("a", "no_data: nothing");
         assertFalse(DiscussionOrchestrator.evaluationDisagrees(loneDeclared), "a lone declared kind is not disagreement");
     }
+
+    @Test
+    void fallbackAfterSynthesisFailure_aBudgetRefusalIsAnsweredWithFiguresAndTheResetTime() {
+        var state = new DiscussionOrchestrator.ThreadState("t-budget");
+        var refusal = new ai.kubemoot.agent.modelserver.BudgetExhaustedException("tokens", 1000, 1000,
+                "2026-12-14T18:00:00Z");
+
+        String answer = orchestrator.fallbackAfterSynthesisFailure(state, new RuntimeException("synthesis", refusal));
+
+        assertTrue(answer.contains("1000 of 1000") && answer.contains("2026-12-14T18:00:00Z"), answer);
+        assertTrue(answer.contains("No model call was made"), answer);
+        assertEquals(FailureCause.BUDGET_EXHAUSTED, state.failureCause);
+    }
 }
