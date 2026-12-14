@@ -22,7 +22,21 @@ A person's own memory is not served here. It belongs to the person, who exports 
 
 **On the operator's report service (the dashboard).** The same handlers answer on the plain path with a bearer token: `GET /memory-export/{namespace}/{crew}`, `PUT` and `DELETE /memory/{namespace}/{crew}/facts/{topic}/{key}`, and `DELETE /memory/{namespace}/{crew}`, and `POST /memory-import/{namespace}/{crew}`.
 
-`{crew}` is always the crew's name, also for the Moot's scope (it names the crew the request came through and must be a valid crew name). The scope is the query parameter `scope=crew` (the default) or `scope=moot`.
+`{crew}` is the crew's name, also for the Moot's scope on these routes (it names the crew the request came through and must be a valid crew name). The scope is the query parameter `scope=crew` (the default) or `scope=moot`. A Moot with no crews has no crew to name: it has its own routes, below.
+
+### A Moot with no crews
+
+The Moot's memory outlives every crew, so it is reachable by the Moot's namespace alone, with no crew in the path. The same handlers answer, on the same listeners, behind the same gate: a bearer token checked by TokenReview on the report service, or the caller the API server forwarded on the aggregated API, then a SubjectAccessReview. No new listener and no port: nothing here trusts a caller's network position. The scope is always the Moot's: a `scope` parameter may only repeat `moot`, and `scope=crew` or `scope=person` answers 400, so these routes never reach a crew's or a person's memory.
+
+| Operation | Report service | Aggregated path under `/apis/reports.kubemoot.ai/v1alpha1` | Access checked |
+|-----------|----------------|-------------------------------------------------------------|----------------|
+| Export | `GET /moot-memory-export/{namespace}` | `GET /namespaces/{namespace}/moot-memory-export` | `get` Crews in `{namespace}`: the right that makes the Moot theirs in the Moot list, since a Moot with no crews has no Crew to get by name |
+| Import | `POST /moot-memory-import/{namespace}` | `POST /namespaces/{namespace}/moot-memory-import` | `update` the one Moot that owns `{namespace}`, by name |
+| Write | `PUT /moot-memory/{namespace}/facts/{topic}/{key}` | `PUT /namespaces/{namespace}/moot-memory/{topic}/{key}` | the same |
+| Delete one fact | `DELETE /moot-memory/{namespace}/facts/{topic}/{key}` | `DELETE /namespaces/{namespace}/moot-memory/{topic}/{key}` | the same |
+| Clear | `DELETE /moot-memory/{namespace}` | `DELETE /namespaces/{namespace}/moot-memory` | the same |
+
+The query parameters, bodies, answers, receipts and audit entries are the crew routes' (`report=true`, `dryRun`, `mode`, and the rest). A namespace that no Moot owns answers 404 only to a caller who passed the access check, so an anonymous caller learns nothing about which namespaces hold a Moot; a Moot whose owner cannot be read answers 503. A client that renames a Moot with no crews exports with the first route, imports into the new Moot's with the second once that Moot is Ready, compares the counts of the receipt with the export's `memories`, and only then deletes the old Moot.
 
 ## Authorization
 

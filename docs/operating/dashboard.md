@@ -458,6 +458,8 @@ The dashboard reads the component status, the fitness report download, and the c
 | `/memory-export/{namespace}/{crew}` | `get` the Crew in that namespace |
 | `POST /memory-import/{namespace}/{crew}` | `update` the Crew in that namespace (`update` the one Moot that owns the namespace, by name, with `scope=moot`: the cluster-scoped `moots` resource, which the "Moot owner" role grants); see the [memory API](../../reference/memory-api/#import) |
 | `PUT` or `DELETE /memory/{namespace}/{crew}/facts/{topic}/{key}`, `DELETE /memory/{namespace}/{crew}` | `update` the Crew in that namespace (`update` the one Moot that owns the namespace with `scope=moot`); see the [memory API](../../reference/memory-api/) |
+| `/moot-memory-export/{namespace}` | `get` Crews in that namespace, the right that makes the Moot theirs in the Moot list: the Moot's own memory, for a Moot with no crews; see the [memory API](../../reference/memory-api/#a-moot-with-no-crews) |
+| `POST /moot-memory-import/{namespace}`, `PUT` or `DELETE /moot-memory/{namespace}/facts/{topic}/{key}`, `DELETE /moot-memory/{namespace}` | `update` the one Moot that owns the namespace, by name, as the same `scope=moot` routes above |
 | `/conversation-export/{namespace}/{crew}?id=...` | `get` the Crew in that namespace; see [Taking a conversation away](../data-ownership/#taking-a-conversation-away) |
 | `/componentstatuses` | `list` ModelServers in all namespaces |
 | `/moots` (the Moot list) | `list` `moots` in the `reports.kubemoot.ai` group, then `get` Crews in each Moot's namespace: only the Moots whose namespace the caller may view are listed; see [Listing Moots as a person](../../reference/moot/#listing-moots-as-a-person) |
@@ -475,6 +477,9 @@ With `reportsAPI.enabled: true` (off by default) the operator serves the same en
 | `/namespaces/{namespace}/crews/{crew}/memory-export` | `/memory-export/{namespace}/{crew}` |
 | `POST /namespaces/{namespace}/crews/{crew}/memory-import` | `/memory-import/{namespace}/{crew}` |
 | `PUT`, `DELETE /namespaces/{namespace}/crews/{crew}/memory/{topic}/{key}`, `DELETE /namespaces/{namespace}/crews/{crew}/memory` | the memory edit routes of the [memory API](../../reference/memory-api/) |
+| `/namespaces/{namespace}/moot-memory-export` | `/moot-memory-export/{namespace}` |
+| `POST /namespaces/{namespace}/moot-memory-import` | `/moot-memory-import/{namespace}` |
+| `PUT`, `DELETE /namespaces/{namespace}/moot-memory/{topic}/{key}`, `DELETE /namespaces/{namespace}/moot-memory` | `/moot-memory/{namespace}/facts/{topic}/{key}`, `/moot-memory/{namespace}` |
 | `/namespaces/{namespace}/crews/{crew}/conversation-export?id=...` | `/conversation-export/{namespace}/{crew}` |
 | `/namespaces/{namespace}/crewfitnesssuites/{suite}/report` | `/report/{namespace}/{suite}` |
 | `/componentstatuses` | `/componentstatuses` |
