@@ -63,9 +63,10 @@ public class ToolSearchService {
      * As {@link #searchTools(String, int)}, naming only the tools the caller may use. The index
      * knows nothing of callers and has no offset, so a scoped search asks for more than {@code topK},
      * keeps those the caller may use and, while fewer than {@code topK} are allowed and the index
-     * still returned a full page, asks again for twice as many. It stops at {@code topK} allowed
-     * results, when the index answers with fewer than it was asked for (it is exhausted), or at
-     * {@link #SCOPED_MAX_FETCH} (a safety net).
+     * still has more, asks again for twice as many. A page shorter than asked is not by itself the
+     * end, because the query service may cap {@code top_k}: the search stops when a larger ask brings
+     * no more results than the smaller one did (the index is exhausted, or the cap was reached), on an
+     * empty page, at {@code topK} allowed results, or at {@link #SCOPED_MAX_FETCH} (a safety net).
      */
     public List<ToolSearchResult> searchTools(String query, int topK, CallerScope scope) {
         int wanted = topK > 0 ? topK : properties.getMetaTools().getMaxResultsPerSearch();
@@ -73,16 +74,19 @@ public class ToolSearchService {
             return fetchTools(query, wanted);
         }
         int fetch = Math.max(wanted * SCOPED_OVERFETCH, SCOPED_MIN_FETCH);
+        int previousSize = -1;
         while (true) {
             List<ToolSearchResult> page = fetchTools(query, fetch);
             List<ToolSearchResult> allowed = page.stream()
                 .filter(r -> scope.allows(r.serverName(), r.toolName()))
                 .limit(wanted)
                 .toList();
-            boolean exhausted = page.size() < fetch || fetch >= SCOPED_MAX_FETCH;
+            boolean exhausted = page.isEmpty() || fetch >= SCOPED_MAX_FETCH
+                || (page.size() < fetch && page.size() <= previousSize);
             if (allowed.size() >= wanted || exhausted) {
                 return allowed;
             }
+            previousSize = page.size();
             fetch = Math.min(fetch * 2, SCOPED_MAX_FETCH);
         }
     }
