@@ -32,9 +32,31 @@ rules:
   - apiGroups: ["apps"]
     resources: ["deployments"]
     verbs: ["get", "list", "watch"]
-  # Every Kubemoot kind, read only.
+  # Every Kubemoot kind, read only, each by name (the list is checked against the shipped CRDs).
   - apiGroups: ["kubemoot.ai"]
-    resources: ["*"]
+    resources:
+      - agents
+      - busaccesses
+      - crewfitnesses
+      - crewfitnesssuites
+      - crews
+      - crewschedulingpolicies
+      - embeddingmodels
+      - kubemootconfigs
+      - mcpcatalogs
+      - mcpgateways
+      - mcpqualitypolicies
+      - mcpserverreports
+      - mcpservers
+      - models
+      - modelservers
+      - mootarchetypes
+      - moots
+      - notificationsinks
+      - promptmodules
+      - ragsources
+      - rerankmodels
+      - skills
     verbs: ["get", "list", "watch"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
