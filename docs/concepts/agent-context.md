@@ -513,5 +513,6 @@ planned. Until then, memory is stored as Kubemoot's own JSON record.
   conversation and thread vocabulary.
 - [The Table and the Harnesses](../the-table-and-the-harnesses/) - the layer above the
   single-agent loop.
+- [Prompt assembly](../../architecture/prompt-assembly/) - the order of each call's parts, stable first.
 - [The workspace](../workspace/) - the workspace mechanism.
 - [Crew reference](../../reference/crew/) - the `spec.memory` fields.
