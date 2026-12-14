@@ -68,9 +68,33 @@ rbac:
       - apiGroups: ["apps"]
         resources: ["deployments"]
         verbs: ["get", "list", "watch"]
-      # Kubemoot CRDs - read all
+      # Kubemoot CRDs - each kind by name, never a wildcard (a wildcard would also grant the
+      # crews/conversations subresource, the separate audited kubemoot-conversation-reader grant).
+      # A test in operator/chart/test-dashboard-subchart.sh checks this list against the shipped CRDs.
       - apiGroups: ["kubemoot.ai"]
-        resources: ["*"]
+        resources:
+          - agents
+          - busaccesses
+          - crewfitnesses
+          - crewfitnesssuites
+          - crews
+          - crewschedulingpolicies
+          - embeddingmodels
+          - kubemootconfigs
+          - mcpcatalogs
+          - mcpgateways
+          - mcpqualitypolicies
+          - mcpserverreports
+          - mcpservers
+          - models
+          - modelservers
+          - mootarchetypes
+          - moots
+          - notificationsinks
+          - promptmodules
+          - ragsources
+          - rerankmodels
+          - skills
         verbs: ["get", "list", "watch"]
 
 # Where the dashboard reads how busy each accelerator is and how much accelerator memory is in
