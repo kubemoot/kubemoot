@@ -839,8 +839,9 @@ class ChatServiceCapacityTest {
     @Test
     void aTriageCallOnTheStaticEndpointStillReportsItsUsageAfterwards() {
         when(selector.readState()).thenReturn(List.of());
+        var answering = streamingAnswering("x");
         when(pool.streamingForEndpoint(any(), anyString(), anyString(), any(), anyInt(), any(), any()))
-                .thenReturn(streamingAnswering("x"));
+                .thenReturn(answering);
         var placement = mock(ai.kubemoot.agent.modelserver.CallPlacement.class);
 
         service(null, null, placement).triageChatWithTokens("system", "conversation");
