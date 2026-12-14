@@ -402,10 +402,35 @@ func TestDiscussionGatewayIngressWithoutPeersAdmitsNoOutsider(t *testing.T) {
 func TestGatewayToolPort(t *testing.T) {
 	cfg := testConfig()
 	cfg.Metrics = PodRef{Namespace: testScraperNS}
-	rule := GatewayToolPort(cfg, 8080)
+	rule := GatewayToolPort(cfg, 8080, CrewPeer())
 	eq(t, "peers", len(rule.From), 3)
 	eq(t, "port", rule.Ports[0].Port.IntVal, int32(8080))
 	eq(t, "the policy's own namespace first", rule.From[0], networkingv1.NetworkPolicyPeer{PodSelector: &metav1.LabelSelector{}})
+}
+
+func TestGatewayToolPortBehindAProxyAdmitsTheProxyNotTheCrew(t *testing.T) {
+	cfg := testConfig()
+	cfg.Metrics = PodRef{Namespace: testScraperNS}
+	proxy := map[string]string{"kubemoot.ai/tool-proxy": "crew-gw"}
+	rule := GatewayToolPort(cfg, 8080, PodPeer(proxy))
+	eq(t, "peers", len(rule.From), 3)
+	eq(t, "port", rule.Ports[0].Port.IntVal, int32(8080))
+	eq(t, "the proxy's pods first", rule.From[0], networkingv1.NetworkPolicyPeer{PodSelector: &metav1.LabelSelector{MatchLabels: proxy}})
+	for _, peer := range rule.From {
+		if peer.PodSelector != nil && len(peer.PodSelector.MatchLabels) == 0 && peer.NamespaceSelector == nil {
+			t.Errorf("a peer admits every pod of the namespace: %+v", peer)
+		}
+	}
+}
+
+func TestToolPortPeersTakeTheFirstPeerAndKeepTheRest(t *testing.T) {
+	cfg := testConfig()
+	first := PodPeer(map[string]string{"a": "b"})
+	peers := ToolPortPeers(cfg, first)
+	eq(t, "first peer", peers[0], first)
+	eq(t, "operator namespace second", peers[1], cfg.operatorNamespacePeer())
+	eq(t, "no metrics scraper, two peers", len(peers), 2)
+	eq(t, "crew peer is the whole namespace", CrewPeer(), networkingv1.NetworkPolicyPeer{PodSelector: &metav1.LabelSelector{}})
 }
 
 func egressWorkload(rules *kubemootv1alpha1.EgressRules) Workload {
