@@ -91,6 +91,18 @@ class McpClientManagerArgumentRulesTest {
     }
 
     @Test
+    void aStringArgumentForAnIntegerParameterReachesTheServerUnchanged() {
+        ServerRegistration server = registered(overrides("[<>]"));
+
+        call(server, Map.of("limit", "8"));
+
+        assertEquals(1, calls.size());
+        JsonNode limit = calls.get(0).path("params").path("arguments").path("limit");
+        assertTrue(limit.isTextual(), "the gateway does not coerce the string to a number");
+        assertEquals("8", limit.asText());
+    }
+
+    @Test
     void aBadPatternFailsClosedForItsParameterOnly() {
         ServerRegistration server = registered(overrides("("));
 
