@@ -592,3 +592,78 @@ func TestTheMetaToolNamesAreTheOnesTheJavaGatewayListsAndTheFixtureHolds(t *test
 		t.Errorf("the operator allows %v, the fixture the Java gateway is held to names %v", got, doc.MetaTools)
 	}
 }
+
+func missingProductError() error {
+	return &meta.NoKindMatchError{GroupKind: schema.GroupKind{Group: "gateway.example", Kind: "x"}}
+}
+
+func TestLosingTheProxyAfterItWasInForceKeepsTheToolPortClosed(t *testing.T) {
+	r, _ := authzReconciler(t)
+	rec := events.NewFakeRecorder(10)
+	r.Recorder = rec
+	gw := readyAuthzGateway()
+	r.recordToolAuthz(gw, missingProductError())
+	r.recordToolAuthz(gw, missingProductError())
+	cond := meta.FindStatusCondition(gw.Status.Conditions, ConditionToolAuthzReady)
+	if cond == nil || cond.Status != metav1.ConditionFalse || cond.Reason != reasonProxyLost {
+		t.Fatalf("condition = %+v", cond)
+	}
+	if !strings.Contains(cond.Message, "tool calls fail") {
+		t.Errorf("message does not say why: %q", cond.Message)
+	}
+	if !toolAuthzActive(r.ToolAuthz, gw) || !r.gatewayBehindProxy(gw) {
+		t.Error("losing the proxy opened the direct path to the tool port")
+	}
+	if len(rec.Events) != 1 {
+		t.Fatalf("%d events, want one Warning", len(rec.Events))
+	}
+	if ev := <-rec.Events; !strings.Contains(ev, reasonProxyLost) || !strings.Contains(ev, "Warning") {
+		t.Errorf("event = %q", ev)
+	}
+}
+
+func TestAFailedApplyWhileTheProxyIsLostStaysLostAndKeepsItsGeneration(t *testing.T) {
+	r, _ := authzReconciler(t)
+	gw := readyAuthzGateway()
+	r.recordToolAuthz(gw, missingProductError())
+	gw.Generation++
+	r.recordToolAuthz(gw, errors.New("conflict"))
+	cond := meta.FindStatusCondition(gw.Status.Conditions, ConditionToolAuthzReady)
+	if cond == nil || cond.Reason != reasonProxyLost || !toolAuthzActive(r.ToolAuthz, gw) {
+		t.Fatalf("condition = %+v", cond)
+	}
+	if cond.ObservedGeneration == gw.Generation {
+		t.Errorf("a failed apply claimed generation %d", gw.Generation)
+	}
+}
+
+func TestAFailedApplyAfterReadyKeepsThePreviousObservedGeneration(t *testing.T) {
+	r, _ := authzReconciler(t)
+	gw := readyAuthzGateway()
+	before := meta.FindStatusCondition(gw.Status.Conditions, ConditionToolAuthzReady).ObservedGeneration
+	gw.Generation = before + 3
+	r.recordToolAuthz(gw, errors.New("conflict"))
+	if got := meta.FindStatusCondition(gw.Status.Conditions, ConditionToolAuthzReady).ObservedGeneration; got != before {
+		t.Errorf("observedGeneration = %d, want %d", got, before)
+	}
+}
+
+func TestTheProxyComingBackAfterItWasLostIsReadyAgain(t *testing.T) {
+	r, _ := authzReconciler(t)
+	gw := readyAuthzGateway()
+	r.recordToolAuthz(gw, missingProductError())
+	r.recordToolAuthz(gw, nil)
+	cond := meta.FindStatusCondition(gw.Status.Conditions, ConditionToolAuthzReady)
+	if cond == nil || cond.Status != metav1.ConditionTrue || cond.Reason != reasonToolAuthzApplied {
+		t.Errorf("condition = %+v", cond)
+	}
+}
+
+func TestTurningToolAuthorizationOffOpensTheDirectPathEvenWhenTheProxyWasLost(t *testing.T) {
+	r, _ := authzReconciler(t)
+	gw := readyAuthzGateway()
+	r.recordToolAuthz(gw, missingProductError())
+	if toolAuthzActive(&ToolAuthz{}, gw) || toolAuthzActive(nil, gw) {
+		t.Error("with tool authorization off the gateway stayed behind the proxy")
+	}
+}
