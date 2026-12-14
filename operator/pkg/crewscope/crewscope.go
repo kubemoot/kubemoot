@@ -55,6 +55,10 @@ func New(namespace, crew string) (Scope, error) {
 	return Scope{Namespace: namespace, Crew: crew}, nil
 }
 
+// ValidNamespace validates a namespace as a single NATS token, for a request that names the Moot's namespace
+// and no crew.
+func ValidNamespace(namespace string) error { return validToken("namespace", namespace) }
+
 // DiscussSubject is kubemoot.discuss.<ns>.<crew>.<channel>.<thread>.
 func (s Scope) DiscussSubject(channel, thread string) string {
 	return mesh.Identity{Namespace: s.Namespace, Crew: s.Crew}.DiscussSubject(channel, thread)

@@ -98,6 +98,15 @@ func crewAccess(scope crewscope.Scope) authorizationv1.ResourceAttributes {
 	}
 }
 
+// mootViewAccess is the access an export of the Moot's own memory equals when the request names no crew: get
+// the crews of the Moot's namespace, the right that makes a Moot theirs to see in the Moot list. A Moot with
+// no crews has none to get by name, so the right is the namespace's, not one crew's.
+func mootViewAccess(namespace string) authorizationv1.ResourceAttributes {
+	return authorizationv1.ResourceAttributes{
+		Namespace: namespace, Verb: verbGet, Group: kubemootv1alpha1.GroupVersion.Group, Resource: crewsResource,
+	}
+}
+
 // suiteAccess is the access a fitness report equals: get that CrewFitnessSuite. The
 // report path names the suite, so the report is as readable as the suite it is built from.
 func suiteAccess(namespace, name string) authorizationv1.ResourceAttributes {

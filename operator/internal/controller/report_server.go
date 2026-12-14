@@ -497,6 +497,14 @@ func (s *ReportServer) routeTable() []reportRoute {
 		// The Moots the caller may see: those whose namespace they may get crews in (serveMoots).
 		{"GET /moots", mootListAccess, s.serveMoots, false},
 		{"GET /memory-export/{namespace}/{crew}", memoryExportAccess, s.serveMemoryExport, false},
+		// The Moot's own memory, named by its namespace alone, so a Moot with no crews can be exported,
+		// imported into and edited. The caller is identified by the same bearer token and authorized by the
+		// same review as every route here: get the namespace's crews to read, update the Moot to change.
+		{"GET /moot-memory-export/{namespace}", memoryExportAccess, s.serveMemoryExport, false},
+		{"PUT /moot-memory/{namespace}/facts/{topic}/{key}", s.editAccess, s.serveMemoryWrite, false},
+		{"DELETE /moot-memory/{namespace}/facts/{topic}/{key}", s.editAccess, s.serveMemoryDelete, false},
+		{"DELETE /moot-memory/{namespace}", s.editAccess, s.serveMemoryClear, false},
+		{"POST /moot-memory-import/{namespace}", s.editAccess, s.serveMemoryImport, false},
 		{"PUT /memory/{namespace}/{crew}/facts/{topic}/{key}", s.editAccess, s.serveMemoryWrite, false},
 		{"DELETE /memory/{namespace}/{crew}/facts/{topic}/{key}", s.editAccess, s.serveMemoryDelete, false},
 		{"DELETE /memory/{namespace}/{crew}", s.editAccess, s.serveMemoryClear, false},

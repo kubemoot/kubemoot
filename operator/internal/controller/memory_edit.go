@@ -78,26 +78,26 @@ const mootsResource = "moots"
 // role grants it on one Moot). It is stricter than an export's get, because an edit changes what every
 // agent of the scope recalls.
 func (s *ReportServer) editAccess(r *http.Request) (authorizationv1.ResourceAttributes, error) {
-	scope, err := crewscope.New(r.PathValue("namespace"), r.PathValue("crew"))
+	scope, err := requestCrewScope(r)
 	if err != nil {
 		return authorizationv1.ResourceAttributes{}, err
 	}
-	kind, ok := exportScopeOf(r.URL.Query().Get("scope"))
+	kind, ok := requestScopeKind(r)
 	if !ok {
 		return authorizationv1.ResourceAttributes{}, fmt.Errorf("scope is crew or moot; a person's memory is the person's, through the door")
 	}
 	attrs := authorizationv1.ResourceAttributes{
-		Namespace: scope.Namespace, Verb: "update", Group: kubemootv1alpha1.GroupVersion.Group, Resource: crewsResource, Name: scope.Crew,
+		Namespace: scope.Namespace, Verb: verbUpdate, Group: kubemootv1alpha1.GroupVersion.Group, Resource: crewsResource, Name: scope.Crew,
 	}
 	if kind == mootstore.ScopeMoot {
-		moot, err := mootOf(r.Context(), s.Client, scope.Namespace)
-		if err != nil {
-			return authorizationv1.ResourceAttributes{}, err
+		// Who owns the namespace is read here, before the caller is known, so a failure or a namespace no Moot
+		// owns must not be answered: it would tell an anonymous caller which namespaces hold a Moot. Either
+		// way the access names the namespace as the Moot's name, which only a rule that grants every Moot
+		// admits, and editTarget answers 404 or 503 once the caller is.
+		attrs.Namespace, attrs.Resource, attrs.Name = "", mootsResource, scope.Namespace
+		if moot, err := mootOf(r.Context(), s.Client, scope.Namespace); err == nil && moot != nil {
+			attrs.Name = moot.Name
 		}
-		if moot == nil {
-			return authorizationv1.ResourceAttributes{}, fmt.Errorf("no Moot owns namespace %s", scope.Namespace)
-		}
-		attrs.Namespace, attrs.Resource, attrs.Name = "", mootsResource, moot.Name
 	}
 	return attrs, nil
 }
@@ -106,16 +106,32 @@ func (s *ReportServer) editAccess(r *http.Request) (authorizationv1.ResourceAttr
 // request itself and returns false.
 func (s *ReportServer) editTarget(w http.ResponseWriter, r *http.Request) (MemoryEditor, string, string, bool) {
 	namespace, crew := r.PathValue("namespace"), r.PathValue("crew")
-	kind, _ := exportScopeOf(r.URL.Query().Get("scope")) // validated by editAccess
+	kind, _ := requestScopeKind(r) // validated by editAccess
 	editor := s.Edit.of(namespace)
 	if editor == nil {
 		http.Error(w, "crew memory editing is not available", http.StatusServiceUnavailable)
 		return nil, "", "", false
 	}
 	if kind == mootstore.ScopeMoot {
-		return editor, kind, "", true
+		return editor, kind, "", s.mootExists(w, r, namespace)
 	}
 	return editor, kind, crew, true
+}
+
+// mootExists answers the request itself when no Moot owns the namespace (404) or the owner cannot be read
+// (503), after the caller has been checked.
+func (s *ReportServer) mootExists(w http.ResponseWriter, r *http.Request, namespace string) bool {
+	moot, err := mootOf(r.Context(), s.Client, namespace)
+	switch {
+	case err != nil:
+		reportLog.Error(err, "could not read the Moot of a memory edit", "namespace", namespace)
+		http.Error(w, "the Moot could not be read", http.StatusServiceUnavailable)
+	case moot == nil:
+		http.Error(w, "no Moot owns that namespace", http.StatusNotFound)
+	default:
+		return true
+	}
+	return false
 }
 
 // crewScopeExists is the state check of a write at write time: a crew's scope is written only while its

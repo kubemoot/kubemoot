@@ -80,15 +80,16 @@ func memoryExportReport(scope crewscope.Scope, kind string, exp ompi.Export) Mem
 // is refused. It is served behind gate: the caller must present a bearer token whose identity may get
 // the Crew.
 func (s *ReportServer) serveMemoryExport(w http.ResponseWriter, r *http.Request) {
-	scope, _ := crewscope.New(r.PathValue("namespace"), r.PathValue("crew")) // validated by memoryExportAccess
+	scope, _ := requestCrewScope(r) // validated by memoryExportAccess
 	q := r.URL.Query()
 	if q.Has("allowUnscreened") {
 		http.Error(w, "an unscreened export is not available here; use kmctl", http.StatusBadRequest)
 		return
 	}
-	kind, ok := exportScopeOf(q.Get("scope"))
+	kind, ok := requestScopeKind(r)
 	if !ok {
-		http.Error(w, "scope is crew or moot; a person's memory is exported through the door", http.StatusBadRequest)
+		http.Error(w, "scope is crew or moot (moot on a route with no crew); a person's memory is exported through the door",
+			http.StatusBadRequest)
 		return
 	}
 	store := s.Memory.of(scope.Namespace)
@@ -162,9 +163,36 @@ func failExport(w http.ResponseWriter, scope crewscope.Scope, cause error, messa
 
 // memoryExportAccess is the access a memory export equals: get the Crew it is of.
 func memoryExportAccess(r *http.Request) (authorizationv1.ResourceAttributes, error) {
-	scope, err := crewscope.New(r.PathValue("namespace"), r.PathValue("crew"))
+	scope, err := requestCrewScope(r)
 	if err != nil {
 		return authorizationv1.ResourceAttributes{}, err
 	}
+	if mootOnly(r) {
+		return mootViewAccess(scope.Namespace), nil
+	}
 	return crewAccess(scope), nil
+}
+
+// mootOnly reports whether a request is for the Moot's memory alone: its route names no crew, so the
+// memory is reachable on a Moot that has none.
+func mootOnly(r *http.Request) bool { return r.PathValue("crew") == "" }
+
+// requestCrewScope is the namespace and crew a request names. A Moot-only route names no crew, and its
+// scope carries the namespace alone.
+func requestCrewScope(r *http.Request) (crewscope.Scope, error) {
+	if mootOnly(r) {
+		namespace := r.PathValue("namespace")
+		return crewscope.Scope{Namespace: namespace}, crewscope.ValidNamespace(namespace)
+	}
+	return crewscope.New(r.PathValue("namespace"), r.PathValue("crew"))
+}
+
+// requestScopeKind is the memory scope a request names. A Moot-only route is the Moot's whatever the
+// scope parameter, which may only repeat it; a crew route reads the parameter (the crew's by default).
+func requestScopeKind(r *http.Request) (string, bool) {
+	param := r.URL.Query().Get("scope")
+	if mootOnly(r) {
+		return mootstore.ScopeMoot, param == "" || param == mootstore.ScopeMoot
+	}
+	return exportScopeOf(param)
 }

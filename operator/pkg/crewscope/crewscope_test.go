@@ -158,3 +158,14 @@ func TestAPersonIDThatIsNotAKeySegmentIsInvalid(t *testing.T) {
 		}
 	}
 }
+
+func TestValidNamespaceAcceptsOneTokenAndRefusesTheRest(t *testing.T) {
+	if err := ValidNamespace("team-a"); err != nil {
+		t.Errorf("a DNS label: %v", err)
+	}
+	for _, bad := range []string{"", "a.b", "a b", "a*", "a>"} {
+		if err := ValidNamespace(bad); err == nil {
+			t.Errorf("%q passed as a namespace", bad)
+		}
+	}
+}
