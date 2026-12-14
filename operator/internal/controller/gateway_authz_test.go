@@ -49,6 +49,10 @@ type stubRenderer struct{ renders int }
 
 func (*stubRenderer) Name() string { return "stub" }
 
+func (*stubRenderer) ProxySelector(in gateway.Input) map[string]string {
+	return map[string]string{"kubemoot.ai/tool-proxy": in.Name}
+}
+
 func (*stubRenderer) Kinds() []schema.GroupVersionKind {
 	return []schema.GroupVersionKind{{Version: "v1", Kind: "ConfigMap"}, {Group: "rbac.authorization.k8s.io", Version: "v1", Kind: "ClusterRole"}}
 }

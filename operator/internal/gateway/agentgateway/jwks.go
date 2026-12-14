@@ -57,7 +57,7 @@ func (r *Renderer) jwksObjects(in gateway.Input) []gateway.Object {
 						"allowPrivilegeEscalation": false, "readOnlyRootFilesystem": true,
 						"capabilities": map[string]any{"drop": []any{"ALL"}},
 					},
-					"env":            []any{map[string]any{nameKey: "HOME", "value": "/tmp"}},
+					"env":            []any{map[string]any{nameKey: "HOME", valueKey: "/tmp"}},
 					"volumeMounts":   []any{map[string]any{nameKey: "tmp", "mountPath": "/tmp"}},
 					"readinessProbe": map[string]any{"tcpSocket": map[string]any{"port": port}},
 				}},

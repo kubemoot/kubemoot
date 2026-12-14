@@ -37,6 +37,9 @@ const (
 	defaultAgentAccount = "default"
 
 	streamablePath = "/mcp"
+	// metaToolSearch and metaToolLoad are the names of the gateway's own tools (MetaToolsService.java).
+	metaToolSearch = "search_tools"
+	metaToolLoad   = "load_tools"
 	ssePath        = "/sse"
 	schemeHTTPS    = "https"
 )
@@ -55,8 +58,25 @@ func (r *MCPGatewayReconciler) buildAuthzInput(ctx context.Context, gw *kubemoot
 	}
 	return gateway.Input{
 		Name: gw.Name, Namespace: gw.Namespace, Port: port, Issuer: r.ToolAuthz.Issuer,
-		Servers: fronted, Callers: callers,
+		Backend: gatewayBackend(gw), Servers: fronted, Callers: callers, MetaTools: metaToolNames(gw),
 	}, nil
+}
+
+// gatewayBackend is where the product sends every call: the Kubemoot gateway's tool port, over the
+// MCP transport it serves.
+func gatewayBackend(gw *kubemootv1alpha1.MCPGateway) gateway.Backend {
+	return gateway.Backend{
+		Host: gw.Name + "." + gw.Namespace + ".svc.cluster.local", Port: gatewayToolPort(gw),
+		Path: streamablePath, Transport: gateway.TransportSSE,
+	}
+}
+
+// metaToolNames are the gateway's own tools, listed to every caller when the gateway enables them.
+func metaToolNames(gw *kubemootv1alpha1.MCPGateway) []string {
+	if gw.Spec.MetaTools == nil || !gw.Spec.MetaTools.Enabled {
+		return nil
+	}
+	return []string{metaToolSearch, metaToolLoad}
 }
 
 // authzServers are the servers the proxy can reach: those with a Service or an external endpoint. A
@@ -73,6 +93,27 @@ func authzServers(servers []kubemootv1alpha1.MCPServer) []gateway.Server {
 }
 
 func authzServer(m *kubemootv1alpha1.MCPServer) (gateway.Server, bool) {
+	s, ok := authzServerAddress(m)
+	s.Tools = offeredTools(m)
+	return s, ok
+}
+
+// offeredTools are the tools a ready server lists, as the gateway reported them in its status.
+func offeredTools(m *kubemootv1alpha1.MCPServer) []string {
+	if !m.Status.Ready {
+		return nil
+	}
+	out := make([]string, 0, len(m.Status.Tools))
+	for _, t := range m.Status.Tools {
+		if gateway.ValidToolName(t.Name) {
+			out = append(out, t.Name)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+func authzServerAddress(m *kubemootv1alpha1.MCPServer) (gateway.Server, bool) {
 	sse := m.Spec.Transport == kubemootv1alpha1.TransportSSE || m.Spec.Transport == kubemootv1alpha1.TransportStdio
 	transport, path := gateway.TransportStreamableHTTP, streamablePath
 	if sse {

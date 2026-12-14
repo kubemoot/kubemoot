@@ -33,6 +33,10 @@ const (
 	TransportSSE            = "SSE"
 	// ServiceAccountSubjectPrefix starts the subject of every ServiceAccount token.
 	ServiceAccountSubjectPrefix = "system:serviceaccount:"
+	// CallerHeader is the request header the gateway product sets from the verified token's subject
+	// on every call it forwards to the Backend, replacing any value the client sent. The Backend
+	// trusts it only because the product is its only client (see Renderer.ProxySelector).
+	CallerHeader = "x-kubemoot-caller"
 )
 
 // Object is one object a renderer asks the operator to apply.
@@ -42,6 +46,9 @@ type Object = *unstructured.Unstructured
 type Renderer interface {
 	// Name names the product, for logs and status.
 	Name() string
+	// ProxySelector is the label set of the pods that serve the product's proxy for the gateway the
+	// Input names. Only these pods may reach the Backend's tool port.
+	ProxySelector(in Input) map[string]string
 	// Render returns every object that serves the Input. It is pure: the same Input gives the same
 	// objects, and it holds no state. An Input that cannot be served safely is an error, never a
 	// gateway that allows more than the Input does.
@@ -61,14 +68,34 @@ type Input struct {
 	Port int32
 	// Issuer is the issuer of the cluster's ServiceAccount tokens.
 	Issuer string
-	// Servers are the MCP servers the gateway fronts.
+	// Backend is the one MCP server every call is routed to: the Kubemoot gateway, which fronts
+	// Servers and keeps what a gateway product does not do (per-person credentials, argument rules,
+	// the tool index).
+	Backend Backend
+	// Servers are the MCP servers the Backend fronts, with the tools each offers.
 	Servers []Server
+	// MetaTools are the names of the Backend's own tools (search and load), which every caller may
+	// use. The Backend lists only the caller's tools in them.
+	MetaTools []string
 	// Callers are the ServiceAccounts that may call tools, and which tools each may call.
 	Callers []Caller
 }
 
-// Server is one MCP server behind the gateway.
+// Backend is where the product sends every call.
+type Backend struct {
+	Host string
+	Port int32
+	// Path is the Backend's MCP path, empty for /mcp.
+	Path string
+	// Transport is the MCP transport the Backend serves: TransportSSE for the Kubemoot gateway.
+	Transport string
+}
+
+// Server is one MCP server behind the Backend.
 type Server struct {
+	// Tools are the tool names the server offers, as the Backend lists them for it. A server whose
+	// tools are not known grants nothing by "all tools", because a rule names only tools.
+	Tools []string
 	// Name is the MCPServer's name, and the path segment callers use: /mcp/<name>.
 	Name string
 	// Host and Port reach the server. Path is its MCP path, empty for /mcp.
@@ -123,12 +150,12 @@ func (in Input) Validate() error {
 	if in.Issuer == "" {
 		return fmt.Errorf("gateway %s/%s has no token issuer", in.Namespace, in.Name)
 	}
-	names := map[string]bool{}
-	for _, s := range in.Servers {
-		if !dnsLabel.MatchString(s.Name) || s.Host == "" || s.Port <= 0 {
-			return fmt.Errorf("server %q has no valid name, host or port", s.Name)
-		}
-		names[s.Name] = true
+	if err := in.validateBackend(); err != nil {
+		return err
+	}
+	names, err := in.serverNames()
+	if err != nil {
+		return err
 	}
 	for _, c := range in.Callers {
 		if err := c.validate(names); err != nil {
@@ -136,6 +163,29 @@ func (in Input) Validate() error {
 		}
 	}
 	return nil
+}
+
+func (in Input) validateBackend() error {
+	if in.Backend.Host == "" || in.Backend.Port <= 0 {
+		return fmt.Errorf("gateway %s/%s has no backend host or port", in.Namespace, in.Name)
+	}
+	for _, m := range in.MetaTools {
+		if !ValidToolName(m) {
+			return fmt.Errorf("meta-tool %q is not a name a rule can hold", m)
+		}
+	}
+	return nil
+}
+
+func (in Input) serverNames() (map[string]bool, error) {
+	names := map[string]bool{}
+	for _, s := range in.Servers {
+		if !dnsLabel.MatchString(s.Name) || s.Host == "" || s.Port <= 0 {
+			return nil, fmt.Errorf("server %q has no valid name, host or port", s.Name)
+		}
+		names[s.Name] = true
+	}
+	return names, nil
 }
 
 func (c Caller) validate(servers map[string]bool) error {

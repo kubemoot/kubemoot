@@ -38,6 +38,18 @@ const (
 	CheckHostileToolName   = "a tool name a rule cannot hold grants nothing"
 	CheckDeterministic     = "the same input renders the same objects"
 	CheckEveryServerRouted = "every server of the input is reachable"
+	CheckCollisionNames    = "a tool two servers offer is called by its server__tool name"
+	CheckMetaTools         = "the backend's own tools are open to every admitted caller and to no one else"
+	CheckCallerHeader      = "the backend is told the verified caller, whatever the client sent"
+)
+
+// Names a caller sees at the backend: a tool keeps its own name, and server__tool only where two servers share it.
+const (
+	toolAny   = "any-other-tool"
+	toolPing  = "ping"
+	metaOne   = "search_tools"
+	metaTwo   = "load_tools"
+	clientVal = "system:serviceaccount:crew-b:forged"
 )
 
 // Token is a presented credential.
@@ -51,12 +63,15 @@ type Token struct {
 
 // Decider says what a rendered set of objects does.
 type Decider interface {
-	// Call reports whether a call of the tool on the server is let through.
-	Call(tok Token, server, tool string) bool
-	// List returns the tools of offered that a listing shows the caller.
-	List(tok Token, server string, offered []string) []string
-	// Routes reports whether the server is reachable at all.
+	// Call reports whether a call of the tool, under the name the backend lists it by, is let through.
+	Call(tok Token, name string) bool
+	// List returns the names of offered that a listing shows the caller.
+	List(tok Token, offered []string) []string
+	// Routes reports whether the server's tools are reachable at all.
 	Routes(server string) bool
+	// CallerHeader is the value of the caller header the backend receives for a request that
+	// carries the token and sent the header itself as clientSent; empty when the call is refused.
+	CallerHeader(tok Token, clientSent string) string
 }
 
 // Case is one renderer under test.
@@ -90,9 +105,13 @@ func good(ns, account string) Token {
 func baseInput() gateway.Input {
 	return gateway.Input{
 		Name: "crew-gateway", Namespace: nsA, Port: 8080, Issuer: issuer,
+		Backend:   gateway.Backend{Host: "mcp-gateway.crew-a.svc.cluster.local", Port: 8080, Transport: gateway.TransportSSE},
+		MetaTools: []string{metaOne, metaTwo},
 		Servers: []gateway.Server{
-			{Name: srv, Host: "everything.tools.svc.cluster.local", Port: 3001, Transport: gateway.TransportStreamableHTTP},
-			{Name: srvTwo, Host: "other.tools.svc.cluster.local", Port: 3002, Transport: gateway.TransportStreamableHTTP},
+			{Name: srv, Host: "everything.tools.svc.cluster.local", Port: 3001, Transport: gateway.TransportStreamableHTTP,
+				Tools: []string{toolEcho, toolSum, toolEnv, toolAny}},
+			{Name: srvTwo, Host: "other.tools.svc.cluster.local", Port: 3002, Transport: gateway.TransportStreamableHTTP,
+				Tools: []string{toolPing}},
 		},
 		Callers: []gateway.Caller{
 			{Namespace: nsA, ServiceAccount: accOne, Grants: []gateway.Grant{{Server: srv, Rules: []gateway.ToolRule{{Names: []string{toolEcho, toolSum}}}}}},
@@ -116,7 +135,8 @@ func Run(t *testing.T, cases ...Case) {
 				{CheckExpired, s.expired}, {CheckOtherServer, s.otherServer}, {CheckAllExcept, s.allExcept},
 				{CheckRemovedCaller, s.removedCaller}, {CheckFailClosed, s.failClosed},
 				{CheckHostileToolName, s.hostileToolName}, {CheckDeterministic, s.deterministic},
-				{CheckEveryServerRouted, s.everyServerRouted},
+				{CheckEveryServerRouted, s.everyServerRouted}, {CheckCollisionNames, s.collisionNames},
+				{CheckMetaTools, s.metaTools}, {CheckCallerHeader, s.callerHeader},
 			}
 			for _, ch := range checks {
 				t.Run(ch.name, ch.fn)
@@ -139,7 +159,7 @@ func (s *suite) render(t *testing.T, in gateway.Input) Decider {
 func (s *suite) allowedCall(t *testing.T) {
 	d := s.render(t, baseInput())
 	for _, tool := range []string{toolEcho, toolSum} {
-		if !d.Call(good(nsA, accOne), srv, tool) {
+		if !d.Call(good(nsA, accOne), tool) {
 			t.Errorf("%s was refused to a caller that may call it", tool)
 		}
 	}
@@ -147,34 +167,34 @@ func (s *suite) allowedCall(t *testing.T) {
 
 func (s *suite) outsideList(t *testing.T) {
 	d := s.render(t, baseInput())
-	if d.Call(good(nsA, accOne), srv, toolEnv) {
+	if d.Call(good(nsA, accOne), toolEnv) {
 		t.Error("a tool outside the caller's list was let through")
 	}
-	if d.Call(good(nsA, accTwo), srv, toolEcho) {
+	if d.Call(good(nsA, accTwo), toolEcho) {
 		t.Error("another caller's tool was let through")
 	}
-	if d.Call(good("crew-b", accOne), srv, toolEcho) {
+	if d.Call(good("crew-b", accOne), toolEcho) {
 		t.Error("an account of the same name in another namespace was let through")
 	}
 }
 
 func (s *suite) listFiltered(t *testing.T) {
 	d := s.render(t, baseInput())
-	got := d.List(good(nsA, accOne), srv, []string{toolEcho, toolSum, toolEnv})
+	got := d.List(good(nsA, accOne), []string{toolEcho, toolSum, toolEnv})
 	if len(got) != 2 || got[0] != toolEcho || got[1] != toolSum {
 		t.Errorf("a listing showed %v, want [%s %s]", got, toolEcho, toolSum)
 	}
-	if got := d.List(good(nsA, "nobody"), srv, []string{toolEcho}); len(got) != 0 {
+	if got := d.List(good(nsA, "nobody"), []string{toolEcho}); len(got) != 0 {
 		t.Errorf("an unknown caller was shown %v", got)
 	}
 }
 
 func (s *suite) noToken(t *testing.T) {
 	d := s.render(t, baseInput())
-	if d.Call(Token{}, srv, toolEcho) {
+	if d.Call(Token{}, toolEcho) {
 		t.Error("a call with no token was let through")
 	}
-	if got := d.List(Token{}, srv, []string{toolEcho}); len(got) != 0 {
+	if got := d.List(Token{}, []string{toolEcho}); len(got) != 0 {
 		t.Errorf("a listing with no token showed %v", got)
 	}
 }
@@ -183,7 +203,7 @@ func (s *suite) wrongAudience(t *testing.T) {
 	d := s.render(t, baseInput())
 	tok := good(nsA, accOne)
 	tok.Audience = "https://kubernetes.default.svc"
-	if d.Call(tok, srv, toolEcho) {
+	if d.Call(tok, toolEcho) {
 		t.Error("a token for the API server's audience was let through")
 	}
 }
@@ -192,7 +212,7 @@ func (s *suite) wrongIssuer(t *testing.T) {
 	d := s.render(t, baseInput())
 	tok := good(nsA, accOne)
 	tok.Issuer = "https://elsewhere.example"
-	if d.Call(tok, srv, toolEcho) {
+	if d.Call(tok, toolEcho) {
 		t.Error("a token from another issuer was let through")
 	}
 }
@@ -201,14 +221,14 @@ func (s *suite) expired(t *testing.T) {
 	d := s.render(t, baseInput())
 	tok := good(nsA, accOne)
 	tok.Expired = true
-	if d.Call(tok, srv, toolEcho) {
+	if d.Call(tok, toolEcho) {
 		t.Error("an expired token was let through")
 	}
 }
 
 func (s *suite) otherServer(t *testing.T) {
 	d := s.render(t, baseInput())
-	if d.Call(good(nsA, accOne), srvTwo, toolEcho) {
+	if d.Call(good(nsA, accOne), toolPing) {
 		t.Error("a grant on one server let a call through on another")
 	}
 }
@@ -218,21 +238,21 @@ func (s *suite) allExcept(t *testing.T) {
 	in.Callers = []gateway.Caller{{Namespace: nsA, ServiceAccount: accOne, Grants: []gateway.Grant{
 		{Server: srv, Rules: []gateway.ToolRule{{All: true, Names: []string{toolEnv}}}}}}}
 	d := s.render(t, in)
-	if !d.Call(good(nsA, accOne), srv, toolEcho) || !d.Call(good(nsA, accOne), srv, "any-other-tool") {
+	if !d.Call(good(nsA, accOne), toolEcho) || !d.Call(good(nsA, accOne), toolAny) {
 		t.Error("a list of all tools but one refused a tool it admits")
 	}
-	if d.Call(good(nsA, accOne), srv, toolEnv) {
+	if d.Call(good(nsA, accOne), toolEnv) {
 		t.Error("a list of all tools but one admitted the tool it excludes")
 	}
 }
 
 func (s *suite) removedCaller(t *testing.T) {
 	in := baseInput()
-	if !s.render(t, in).Call(good(nsA, accTwo), srv, toolEnv) {
+	if !s.render(t, in).Call(good(nsA, accTwo), toolEnv) {
 		t.Fatal("the caller was not admitted before its removal")
 	}
 	in.Callers = in.Callers[:1]
-	if s.render(t, in).Call(good(nsA, accTwo), srv, toolEnv) {
+	if s.render(t, in).Call(good(nsA, accTwo), toolEnv) {
 		t.Error("a removed caller's still-valid token was let through after the render")
 	}
 }
@@ -242,7 +262,7 @@ func (s *suite) failClosed(t *testing.T) {
 	in.Callers = nil
 	d := s.render(t, in)
 	for _, acc := range []string{accOne, accTwo} {
-		if d.Call(good(nsA, acc), srv, toolEcho) {
+		if d.Call(good(nsA, acc), toolEcho) {
 			t.Error("a gateway with no callers let a call through")
 		}
 	}
@@ -257,7 +277,7 @@ func (s *suite) hostileToolName(t *testing.T) {
 		return // refusing the input is a correct answer
 	}
 	d := s.c.Decide(t, objs, in)
-	if d.Call(good(nsA, accOne), srv, toolEcho) || d.Call(good(nsA, accOne), srv, toolEnv) {
+	if d.Call(good(nsA, accOne), toolEcho) || d.Call(good(nsA, accOne), toolEnv) {
 		t.Error("a tool name that carries rule syntax widened what the caller may call")
 	}
 }
@@ -297,5 +317,50 @@ func (s *suite) everyServerRouted(t *testing.T) {
 	}
 	if d.Routes("not-fronted") {
 		t.Error("a server the input does not front has a route")
+	}
+}
+
+func (s *suite) collisionNames(t *testing.T) {
+	in := baseInput()
+	in.Servers[1].Tools = []string{toolEcho, toolPing}
+	d := s.render(t, in)
+	if !d.Call(good(nsA, accOne), srv+gateway.NameSeparator+toolEcho) {
+		t.Error("the prefixed name of a tool two servers offer was refused to the caller granted it")
+	}
+	if d.Call(good(nsA, accOne), toolEcho) {
+		t.Error("the bare name of a tool two servers offer was let through, and the backend lists no such name")
+	}
+	if d.Call(good(nsA, accOne), srvTwo+gateway.NameSeparator+toolEcho) {
+		t.Error("the other server's tool of the same name was let through")
+	}
+	if !d.Call(good(nsA, accOne), toolSum) {
+		t.Error("a tool no other server offers lost its own name")
+	}
+}
+
+func (s *suite) metaTools(t *testing.T) {
+	d := s.render(t, baseInput())
+	for _, m := range []string{metaOne, metaTwo} {
+		if !d.Call(good(nsA, accOne), m) {
+			t.Errorf("%s was refused to an admitted caller", m)
+		}
+		if d.Call(Token{}, m) || d.Call(good(nsA, "nobody"), m) {
+			t.Errorf("%s was let through to a caller that is not admitted", m)
+		}
+	}
+	in := baseInput()
+	in.MetaTools = nil
+	if s.render(t, in).Call(good(nsA, accOne), metaOne) {
+		t.Error("a meta-tool the input does not name was let through")
+	}
+}
+
+func (s *suite) callerHeader(t *testing.T) {
+	d := s.render(t, baseInput())
+	if got := d.CallerHeader(good(nsA, accOne), clientVal); got != subject(nsA, accOne) {
+		t.Errorf("the backend was told the caller is %q, want the token's subject", got)
+	}
+	if got := d.CallerHeader(Token{}, clientVal); got != "" {
+		t.Errorf("a call with no token reached the backend as %q", got)
 	}
 }
