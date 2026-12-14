@@ -115,17 +115,20 @@ DESCRIPTION A Moot's pool, limits and budget decide what may form and what may b
 PATHS operator/api/v1alpha1/moot_types.go operator/api/v1alpha1/moot_pool_types.go operator/internal/controller/moot_pool.go operator/chart/kubemoot-operator/templates placement-service/src/main/java/ai/kubemoot/placement agent-runtime/src/main/java/ai/kubemoot/agent/chat
 DEFINE FILE pool files AS operator/internal/controller/moot_pool.go operator/internal/controller/moot_pool_status.go operator/internal/controller/moot_budget.go
 NEVER [pool-limits-never-stop-crews] the code of a Moot's pool, limits and budget stops, deletes, scales or suspends a crew, an agent or a Deployment that already runs, because a limit is passed or lowered, so a limit only decides what may form next
-NEVER [pool-limits-never-stop-crews/deletes-a-workload] a pool file calls Delete on a client, or deletes a Crew, an Agent or a Deployment
-NEVER [pool-limits-never-stop-crews/scales-or-suspends] a pool file assigns Replicas, a Suspend flag or a retirement to a Crew, an Agent or a Deployment
+NEVER [pool-limits-never-stop-crews/deletes-a-workload] a pool file deletes a workload: a Crew, an Agent or a Deployment. Removing a key of the budget meter is not deleting a workload
+NEVER [pool-limits-never-stop-crews/scales-or-suspends] a pool file changes how many replicas a workload has, suspends a workload, or marks a crew for retirement
+WHEN the tree holds none of the pool files THEN [pool-limits-never-stop-crews/nothing-read] the rule fails with this case, because nothing was checked
 
 ASSERT [formation-off-unless-enabled] a Moot forms no crew on its own unless its spec.crews.formation.enabled is true: the field defaults to false, an unset policy is read as formation off, and admission refuses first on that before it reads anything else
 NEVER [formation-off-unless-enabled/default-on] the kubebuilder default of the Enabled field of MootFormation is true, or EffectiveCrews gives FormationEnabled the value true outside the branch that copies Formation.Enabled
-NEVER [formation-off-unless-enabled/not-checked-first] the first entry of the formationChecks list of the pool admission file is not checkFormationEnabled, so a Moot that never turned formation on is put through other checks first
-NEVER [formation-off-unless-enabled/check-not-run] AdmitFormation does not loop over the whole formationChecks list, so a check of the list is skipped
+NEVER [formation-off-unless-enabled/not-checked-first] the admission of a formation does not ask whether formation is on before it asks anything else, so a Moot that never turned formation on is put through other checks first
+NEVER [formation-off-unless-enabled/check-not-run] the admission of a formation does not run every test it holds, in order, so a test is skipped and a refusal that should come is never asked
+WHEN the tree holds no pool admission file or no pool types file THEN [formation-off-unless-enabled/nothing-read] the rule fails with this case, because nothing was checked
 
 ASSERT [formation-needs-measured-definition] a Moot forms a crew only from a crew definition that has a fitness baseline, a CrewFitnessSuite of that crew that has completed with at least one iteration, and a definition with none is refused
-NEVER [formation-needs-measured-definition/baseline-check-missing] the formationChecks list of the pool admission file does not name checkDefinitionBaseline
+NEVER [formation-needs-measured-definition/baseline-check-missing] the tests the admission of a formation runs do not include the one that asks for a fitness baseline of the crew definition
 NEVER [formation-needs-measured-definition/baseline-not-a-finished-suite] suiteRecordsBaseline counts a suite as a baseline without testing that its Phase is CrewFitnessSuitePhaseCompleted and its IterationsCompleted is at least one, or hasFitnessBaseline counts a suite that does not name the crew in CrewRef
+WHEN the tree holds no pool admission file THEN [formation-needs-measured-definition/nothing-read] the rule fails with this case, because nothing was checked
 
 NEVER [ephemeral-crews-only-by-operator] a person or a service other than the operator creates or changes an ephemeral Crew, because the chart's ValidatingAdmissionPolicy admits an ephemeral Crew only from the operator's ServiceAccount and refuses when it cannot decide
 NEVER [ephemeral-crews-only-by-operator/policy-fails-open] the ValidatingAdmissionPolicy of the ephemeral crew policy template does not set failurePolicy to Fail
@@ -134,21 +137,21 @@ NEVER [ephemeral-crews-only-by-operator/binding-does-not-deny] the ValidatingAdm
 
 NEVER [budget-counts-server-usage-only] a Moot's token budget counts a token that its model server did not report, so no estimate, characters-per-token ratio or tokenizer count reaches the meter
 NEVER [budget-counts-server-usage-only/usage-from-estimate] the function reportedUsage of ChatService builds the usage from anything but the two counts it is given, for example by calling charsPerToken, PromptSize or an estimate
-NEVER [budget-counts-server-usage-only/meter-estimates] a file of the placement service's budget meter (MootBudgetLedger or MootBudgetMeter) names charsPerToken, a tokenizer or an estimate, or counts the length of text as tokens
+NEVER [budget-counts-server-usage-only/meter-estimates] the code of the placement service's budget meter counts a token from an estimate: it uses a characters-per-token ratio, a tokenizer or the length of text as a token count
 
 NEVER [budget-refusal-is-explicit] a call a Moot's budget stops is dropped, waited out, retried, placed elsewhere or reported as another cause, because the refusal is a plain answer to the asker naming the dimension, the figures and the reset time
 NEVER [budget-refusal-is-explicit/ticket-before-check] the place function of PlacementResource calls engine.place before it asks the budget, so a refused call claims a ticket
-NEVER [budget-refusal-is-explicit/refusal-without-figures] the function budgetRefusal of PlacementResource leaves out the code budget_exhausted or one of DIMENSION, USED, LIMIT and RESETS_AT
+NEVER [budget-refusal-is-explicit/refusal-without-figures] the refusal the placement service answers a call the budget stops leaves out its refusal code, or one of the dimension that ran out, the figure used, the limit and the time the window resets
 NEVER [budget-refusal-is-explicit/client-waits-or-retries] the place function of RemoteCallPlanner does not throw BudgetExhaustedException for a 409 whose code is budget_exhausted, so the caller reads it as no room and waits or tries again
 NEVER [budget-refusal-is-explicit/no-failure-cause] the FailureCause enum of the agent runtime has no BUDGET_EXHAUSTED entry, so a refused agent is reported as another cause
 
-NEVER [budget-keys-single-writer] a key of the kubemoot_moot_budget bucket is written by anyone but its one writer: the operator writes the limits key of a namespace, the placement service writes its used key by compare and set, and nothing else writes either
+NEVER [budget-keys-single-writer] a key of the kubemoot_moot_budget bucket is written by anyone but its one writer: the operator writes the limits key of a namespace, the placement service writes its used key by compare and set, and nothing else writes either; removing a key when its Moot is deleted is not writing it
 NEVER [budget-keys-single-writer/operator-writes-used] operator code outside tests puts, creates or updates the key made by MootBudgetUsedKey
 ASSERT [budget-keys-single-writer/operator-deletes-used] the operator deleting the used key of a namespace with DeleteUsed when its Moot is deleted is allowed: it ends the count and adds none
 NEVER [budget-keys-single-writer/placement-writes-limits] placement service code outside tests writes a key that ends in .limits
-NEVER [budget-keys-single-writer/used-written-without-compare] NatsBudgetStore writes a key with put, or with a call other than create and update at a revision, so two replicas can overwrite each other
+NEVER [budget-keys-single-writer/used-written-without-compare] the placement service's store of the budget writes a key without comparing, by any call other than a create that fails when the key exists or an update at the revision it read, so two replicas can overwrite each other
 
 NEVER [template-is-dormant] an Agent flagged spec.template runs: it gets no Deployment, Service or ConfigMap, offers no resume to the coordinator and counts as no crew's analyst
-NEVER [template-is-dormant/builds-a-workload] the Reconcile function of the agent controller reaches the code that builds a workload before it returns for an Agent that isTemplate, or never tests isTemplate (directly or in a function it calls first)
+NEVER [template-is-dormant/builds-a-workload] the agent controller reaches the code that builds a workload (a Deployment, a Service or a ConfigMap) before it returns for an Agent that is a template, or never asks whether the Agent is a template before it does
 NEVER [template-is-dormant/resume-lists-a-template] compileCrewResumes does not skip an Agent that isTemplate, so the coordinator is offered a template as a specialist
 NEVER [template-is-dormant/analyst-count-takes-a-template] crewHasAnalysts counts an analyst Agent that isTemplate
