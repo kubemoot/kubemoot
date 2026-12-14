@@ -298,14 +298,16 @@ func listOllamaTags(ctx context.Context, httpClient *http.Client, endpoint strin
 	return ollama.ListTags(ctx, httpClient, endpoint)
 }
 
-// getOllamaModelInfo retrieves model info from Ollama; nil means the model is absent.
+// getOllamaModelInfo retrieves model info from Ollama; nil means the model is absent. An untagged
+// name is name:latest, which is how Ollama lists it, so a Model written without a tag finds its
+// download instead of pulling and waiting for a name that never appears.
 func (r *ModelReconciler) getOllamaModelInfo(ctx context.Context, httpClient *http.Client, endpoint, modelName string) (*OllamaModelInfo, error) {
 	models, err := listOllamaTags(ctx, httpClient, endpoint)
 	if err != nil {
 		return nil, err
 	}
 	for _, m := range models {
-		if m.Name == modelName {
+		if aiv1alpha1.SameModel(m.Name, modelName) {
 			return &m, nil
 		}
 	}
@@ -326,7 +328,7 @@ func (r *ModelReconciler) isModelLoaded(ctx context.Context, httpClient *http.Cl
 		return false, err
 	}
 	for _, m := range running {
-		if m.Name == modelName {
+		if aiv1alpha1.SameModel(m.Name, modelName) {
 			return true, nil
 		}
 	}

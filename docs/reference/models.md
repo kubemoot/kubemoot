@@ -422,6 +422,12 @@ operator's namespace, next to the servers; a crew's namespace holds none.
 - A Model with `spec.disabled: true` keeps its model out.
 - Where a Model and the engine both speak, the Model wins: its `parameters`, `contextLength`,
   `capabilities` and labels replace what the engine reported.
+- A Model written without a tag (`phi4-mini`) is the model Ollama lists as `phi4-mini:latest`: it
+  finds its download, joins that entry, and reaches `Available` once pulled, instead of staying
+  `Pulling` for a name Ollama never lists.
+- An edit to a Model, or to the catalog it joins, reaches the agents that use it: the operator
+  re-reconciles them and rewrites their model binding. While the edited model is still pulling
+  the agents keep their current model, and they move to it when it is ready.
 - A Model whose model the server does not have is listed with `present: false`. For an
   Ollama server the operator downloads it.
 
