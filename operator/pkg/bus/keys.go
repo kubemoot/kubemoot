@@ -161,3 +161,50 @@ func ModelLifecycleSubject(server string) string {
 func isLetterOrDigit(u uint16) bool {
 	return (u >= 'a' && u <= 'z') || (u >= 'A' && u <= 'Z') || (u >= '0' && u <= '9')
 }
+
+// MootBudgetBucket is the NATS KV bucket of the Moot budget meter, in the cluster-scope KUBEMOOT
+// account. Two keys per Moot, each with one writer: the operator writes <namespace>.limits (the
+// limits and the window length, from the Moot), and the placement service writes <namespace>.used
+// (what the window has used, by compare-and-set).
+const MootBudgetBucket = "kubemoot_moot_budget"
+
+// The key suffixes of a Moot's budget entries.
+const (
+	// MootBudgetLimitsSuffix ends the key the operator writes.
+	MootBudgetLimitsSuffix = "limits"
+	// MootBudgetUsedSuffix ends the key the placement service writes.
+	MootBudgetUsedSuffix = "used"
+)
+
+// MootBudgetLimitsKey is the key of a Moot's limits: <namespace>.limits. A namespace name has no dot, so the
+// key is unambiguous.
+func MootBudgetLimitsKey(namespace string) string { return namespace + "." + MootBudgetLimitsSuffix }
+
+// MootBudgetUsedKey is the key of a Moot's use in the current window: <namespace>.used.
+func MootBudgetUsedKey(namespace string) string { return namespace + "." + MootBudgetUsedSuffix }
+
+// MootBudgetNamespace is the namespace a budget key belongs to, and false for a key that is not one.
+func MootBudgetNamespace(key string) (string, bool) {
+	ns, suffix, ok := strings.Cut(key, ".")
+	return ns, ok && ns != "" && (suffix == MootBudgetLimitsSuffix || suffix == MootBudgetUsedSuffix)
+}
+
+// MootBudgetLimits is the value of <namespace>.limits. A figure of 0 means that dimension is not limited.
+type MootBudgetLimits struct {
+	// WindowMs is the length of the budget window in milliseconds.
+	WindowMs int64 `json:"windowMs"`
+	// Tokens is the prompt plus completion tokens per window; 0 is not limited.
+	Tokens int64 `json:"tokens,omitempty"`
+	// AcceleratorMs is the milliseconds of model call time per window; 0 is not limited.
+	AcceleratorMs int64 `json:"acceleratorMs,omitempty"`
+}
+
+// MootBudgetUsed is the value of <namespace>.used: the use in the window that began at WindowStart.
+type MootBudgetUsed struct {
+	// WindowStart is when the window began, in epoch milliseconds.
+	WindowStart int64 `json:"windowStart"`
+	// Tokens is the prompt and completion tokens the model servers reported in the window.
+	Tokens int64 `json:"tokens"`
+	// AcceleratorMs is the milliseconds of model call time counted in the window.
+	AcceleratorMs int64 `json:"acceleratorMs"`
+}

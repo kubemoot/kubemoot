@@ -562,6 +562,8 @@ func runOperator() {
 	defer closeBus()
 	natsPublisher := natsPool.Cluster()
 	busStates := controller.NewBusStates()
+	budgetKV := kubemootnats.BudgetKV{P: natsPublisher}
+	budgetEvents := mustAddBudgetWatcher(mgr, budgetKV)
 	bus := &controller.BusReconciler{Client: mgr.GetClient(), Bus: busManager, Pool: natsPool, States: busStates}
 	netPol := newNetPolicySync(mgr)
 
@@ -643,6 +645,8 @@ func runOperator() {
 			MemoryStore:        mootStore[controller.StoreEndpoint](),
 			Store:              mootStoreConfig(),
 			Data:               mootDataRemover(mgr.GetClient(), busManager, natsPool),
+			Meter:              budgetKV,
+			MeterChanged:       budgetEvents,
 		}).SetupWithManager},
 		{"Bus", bus.SetupWithManager},
 		{"BusCluster", (&controller.ClusterBusReconciler{

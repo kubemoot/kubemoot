@@ -43,6 +43,14 @@ rules:
   - ""
   resources:
   - resourcequotas
+  verbs:
+  - create
+  - get
+  - list
+  - watch
+- apiGroups:
+  - ""
+  resources:
   - serviceaccounts/token
   verbs:
   - create
