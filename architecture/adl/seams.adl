@@ -108,7 +108,7 @@ ASSERT [seam-table-has-rule/several-rules] a Kept by cell may name more than one
 DEFINE COMPONENT dashboards-seam
 DESCRIPTION Visual runtime data comes from one dashboard system, reached by URL through the dashboard map the operator chart publishes
 # A UI that draws its own time-series chart, or calls a dashboard product's API, forks the one place where visual data is kept. This function checks this
-# repository only: CrewForge (vscode-crewforge) and kmctl follow the same map and keep their own check in their own repositories.
+# repository only: CrewForge (vscode-crewforge) and kmoot follow the same map and keep their own check in their own repositories.
 # The cases read the sources dependency-files and production-code of adl/sources.adl, restricted to the dashboard directory, and the dashboard map.
 DEFINE SCOPE dashboard AS dashboard
 DEFINE MAP dashboard map AS operator/chart/kubemoot-operator/dashboard-map

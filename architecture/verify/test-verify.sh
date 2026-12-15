@@ -31,7 +31,7 @@ adl "${work}/ok" "${head_lines}
 ASSERT [one] a rule
 WHEN [two] a state THEN an action
 NEVER [three] a thing
-CHECKED IN kmctl"
+CHECKED IN kmoot"
 expect "lint accepts every keyword" pass bash "${arch}/verify/lint-adl.sh" "${work}/ok" "${repo}"
 adl "${work}/dup" "${head_lines}
 ASSERT [one] a rule
