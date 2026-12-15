@@ -66,7 +66,7 @@ jobs:
         uses: ./.github/actions/install-kubectl
 
       - name: Set up the build helpers
-        uses: kubemoot/release-actions/setup@df8fd44de5cc8147156705bee07a67a928b56512 # release-actions main (kubemoot/release-actions#46)
+        uses: kubemoot/release-actions/setup@5e9dcd5a5221d94fb6bd43ad3940ca40e5f88d14 # release-actions main (kubemoot/release-actions#48)
 
       - name: Build and push with Buildah
         env:
@@ -98,7 +98,7 @@ jobs:
     if: github.ref == 'refs/heads/main' && inputs.arm64
     permissions:
       contents: read
-    uses: kubemoot/release-actions/.github/workflows/build-arm64-image.yaml@df8fd44de5cc8147156705bee07a67a928b56512 # release-actions main (kubemoot/release-actions#46)
+    uses: kubemoot/release-actions/.github/workflows/build-arm64-image.yaml@5e9dcd5a5221d94fb6bd43ad3940ca40e5f88d14 # release-actions main (kubemoot/release-actions#48)
     with:
       name: ${{ inputs.name }}
       context: ${{ inputs.context }}
@@ -111,7 +111,7 @@ jobs:
     if: github.ref == 'refs/heads/main' && inputs.arm64
     permissions:
       contents: read
-    uses: kubemoot/release-actions/.github/workflows/index-arm64-image.yaml@df8fd44de5cc8147156705bee07a67a928b56512 # release-actions main (kubemoot/release-actions#46)
+    uses: kubemoot/release-actions/.github/workflows/index-arm64-image.yaml@5e9dcd5a5221d94fb6bd43ad3940ca40e5f88d14 # release-actions main (kubemoot/release-actions#48)
     with:
       name: ${{ inputs.name }}
       sha256: ${{ needs.build-image-arm64.outputs.sha256 }}
