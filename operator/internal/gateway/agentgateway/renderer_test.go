@@ -232,6 +232,20 @@ func TestBackendIsOneSSETargetAtItsPath(t *testing.T) {
 	}
 }
 
+func TestBackendDefaultsToStreamableHTTPAtTheDefaultPath(t *testing.T) {
+	for name, transport := range map[string]string{"unset": "", "explicit": gateway.TransportStreamableHTTP} {
+		in := input()
+		in.Backend.Transport = transport
+		in.Backend.Path = ""
+		be := find(render(t, in), kindBackend, testGateway+"-mcp")
+		targets, _, _ := unstructured.NestedSlice(be.Object, "spec", "mcp", "targets")
+		static := targets[0].(map[string]any)["static"].(map[string]any)
+		if static["protocol"] != gateway.TransportStreamableHTTP || static["path"] != "/mcp" {
+			t.Errorf("%s transport: target = %v, want StreamableHTTP at /mcp", name, static)
+		}
+	}
+}
+
 func TestOneMCPRouteReachesTheBackend(t *testing.T) {
 	route := find(render(t, input()), "HTTPRoute", agentgateway.GatewayName(testGateway))
 	rules, _, _ := unstructured.NestedSlice(route.Object, "spec", "rules")
