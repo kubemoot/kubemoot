@@ -8,6 +8,8 @@ on:
       - '!query-service/**.md'
       - '.github/scripts/retag-image.sh'
       - '.github/workflows/build-dockerfile-image.yaml'
+      - '.github/scripts/dispatch-chart.sh'
+      - '.github/scripts/retry-lost-build-pod.sh'
   workflow_dispatch:
     inputs:
       force_release:

@@ -9,6 +9,10 @@ on:
       - '.github/scripts/retag-image.sh'
       - '.github/scripts/java-toolchain-version.sh'
       - '.github/workflows/build-boot-jar-image.yaml'
+      - '.github/scripts/arm64-prepare-jar.sh'
+      - '.github/scripts/arm64-prepare-lib.sh'
+      - '.github/scripts/dispatch-chart.sh'
+      - '.github/scripts/retry-lost-build-pod.sh'
   workflow_dispatch:
     inputs:
       force_release:

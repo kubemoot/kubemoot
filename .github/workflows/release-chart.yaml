@@ -76,6 +76,15 @@ on:
     branches: [main]
     paths:
       - 'test/quickstart/**'
+      - '.github/scripts/chart-components.sh'
+      - '.github/scripts/chart-image-pairing.sh'
+      - '.github/scripts/chart-sources.sh'
+      - '.github/scripts/push-token.sh'
+      - '.github/scripts/release-chart-lib.sh'
+      - '.github/scripts/release-operator-chart.sh'
+      - '.github/scripts/report-held-chart.sh'
+      - '.github/scripts/run-state.sh'
+      - '.github/scripts/wait-for-operator-chart.sh'
   workflow_dispatch:
     inputs:
       force_release:

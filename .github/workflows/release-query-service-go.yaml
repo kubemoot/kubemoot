@@ -9,6 +9,11 @@ on:
       - '.github/scripts/retag-image.sh'
       - '.github/scripts/go-build-static.sh'
       - '.github/workflows/build-go-binary-image.yaml'
+      - '.github/scripts/arm64-prepare-go.sh'
+      - '.github/scripts/arm64-prepare-lib.sh'
+      - '.github/scripts/dispatch-chart.sh'
+      - '.github/scripts/golangci-lint.sh'
+      - '.github/scripts/retry-lost-build-pod.sh'
   workflow_dispatch:
     inputs:
       force_release:
