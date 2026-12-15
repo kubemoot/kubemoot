@@ -337,6 +337,34 @@ built from before publishing. Staging takes no ref input: it stages the commit t
 a branch runs in its own cache scope and never in main's. To stage a commit that is not a branch tip,
 push a branch or tag at it and pass that to `--ref`.
 
+## Images for amd64 and arm64
+
+Every Kubemoot component image is a multi-arch index of `linux/amd64` and `linux/arm64`. A
+push to main builds the two halves on different machines and joins them in the cluster:
+
+- The amd64 half is built in the cluster, as before, and pushed to Harbor as `<sha>-amd64`.
+- The arm64 half is built natively on GitHub's free hosted arm64 runner (`ubuntu-24.04-arm`).
+  That job has `contents: read`, no secret and no registry value. It hands the image to the
+  next job as a workflow artifact.
+- An `index` job on the in-cluster runner pushes the arm64 image as `<sha>-arm64`, checks both
+  halves, writes the index as `:<sha>` and `:latest`, and prints its digest. Harbor never
+  receives a push from outside the cluster.
+
+A failed arm64 build fails the `index` job, so the component's release does not happen. Native
+images (agent-runtime, placement-service) are compiled on the arm64 runner itself, because
+GraalVM does not cross-compile. Publish Release copies the index by digest and signs it and
+both platform manifests; it refuses a candidate that lacks either platform.
+
+Checks that keep this true, all in `.github/scripts`:
+
+- `check-arm64-jobs.sh` (short, part of `scripts/verify.sh`): every hosted arm64 job holds no
+  secret, every action is pinned, and every image workflow has its arm64 half and index.
+- `check-multiarch.sh` (medium, in Staging): every image the operator chart pins lists both
+  platforms. `check-multiarch.exceptions` lists images the quickstart does not run that may stay
+  single-platform, each with a reason; an image the quickstart runs cannot be listed.
+- The candidate quickstart and its rehearsal run on both architectures: `export-candidate.yaml`
+  takes `platform: linux/arm64` and `quickstart.yaml` takes `runner: ubuntu-24.04-arm`.
+
 ## Other repositories
 
 **kmoot** requires Go 1.27+:

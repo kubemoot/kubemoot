@@ -345,6 +345,43 @@ jobs:
     if: inputs.lint
     uses: ./.github/workflows/ci-release-scripts.yaml
 
+  # Every image the operator chart pins is a multi-arch index of linux/amd64 and linux/arm64
+  # (check-multiarch.sh): the Kubemoot images as Harbor holds their newest main build (":latest" is
+  # written by the index step only, so it is always an index), the third-party images as their
+  # registries publish them. Needs Harbor, so it runs in-cluster.
+  multiarch:
+    needs: plan
+    if: inputs.medium_tests
+    runs-on: homelab-runners
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install crane
+        run: bash .github/scripts/install-crane.sh
+
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: 'v3.19.0'
+
+      - name: Log in to Harbor
+        env:
+          REGISTRY: ${{ vars.REGISTRY }}
+          HARBOR_USERNAME: ${{ secrets.HARBOR_USERNAME }}
+          HARBOR_PASSWORD: ${{ secrets.HARBOR_PASSWORD }}
+        run: echo "${HARBOR_PASSWORD}" | crane auth login --insecure "${REGISTRY}" -u "${HARBOR_USERNAME}" --password-stdin
+
+      - name: Check that every pinned image lists both platforms
+        env:
+          REGISTRY: ${{ vars.REGISTRY }}
+        run: |
+          export MULTIARCH_TAG=latest MULTIARCH_REWRITE="ghcr.io/kubemoot=${REGISTRY}/kubemoot" CRANE_FLAGS=--insecure
+          bash .github/scripts/check-multiarch.sh
+
   # The shell tests marked medium or long (a test with no marker is short and runs in the Short CI).
   shell-tests:
     needs: plan
@@ -549,7 +586,7 @@ jobs:
 
   # Records the verdict on the commit. A full run records "staging"; a subset "staging/partial".
   record:
-    needs: [plan, operator, go-modules, java, dashboard, chart, release-scripts, shell-tests, fuzz, codeql, sonar, crew-smoke, identity, isolation, grok-build, public-safety]
+    needs: [plan, operator, go-modules, java, dashboard, chart, release-scripts, multiarch, shell-tests, fuzz, codeql, sonar, crew-smoke, identity, isolation, grok-build, public-safety]
     if: always()
     runs-on: ubuntu-latest
     permissions:

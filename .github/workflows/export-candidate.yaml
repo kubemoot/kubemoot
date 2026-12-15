@@ -16,6 +16,8 @@
 #   format           tarball (default: images/N.tar, loaded into kind by the candidate quickstart)
 #                    or oci (images/N, an OCI layout of the whole index, which keeps every pinned
 #                    digest: served from a registry by the rehearsal)
+#   platform         linux/amd64 (default) or linux/arm64: with format tarball, the platform child of each
+#                    multi-arch image to pull (the arm64 install test); format oci keeps the whole index
 #   artifact         the name of the workflow artifact that holds the export (required)
 #   registry         the Harbor host; empty: the caller's vars.REGISTRY
 #   ref              the kubemoot/kubemoot commit whose scripts run; empty: its default branch
@@ -42,6 +44,11 @@ on:
         description: 'tarball (images/N.tar) or oci (images/N, an OCI layout that keeps every digest).'
         required: false
         default: tarball
+        type: string
+      platform:
+        description: 'linux/amd64 or linux/arm64: the platform child pulled with format tarball.'
+        required: false
+        default: linux/amd64
         type: string
       artifact:
         description: 'Name of the workflow artifact that holds the export.'
@@ -150,6 +157,7 @@ jobs:
           REGISTRY: ${{ inputs.registry || vars.REGISTRY }}
           OUT_DIR: export
           IMAGE_FORMAT: ${{ inputs.format }}
+          PLATFORM: ${{ inputs.platform }}
         run: bash .github/scripts/export-quickstart-candidate.sh
 
       - name: Resolve the candidate commit

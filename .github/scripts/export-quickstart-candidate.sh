@@ -22,6 +22,9 @@
 #   IMAGE_FORMAT tarball (default: images/N.tar, which the candidate quickstart loads into kind) or
 #                oci (images/N, an OCI layout of the whole index, not one platform, so each pinned digest
 #                survives: the rehearsal serves it from a registry, quickstart-rehearsal-registry.sh)
+#   PLATFORM     linux/amd64 (default) or linux/arm64: with IMAGE_FORMAT=tarball, the platform child of each
+#                multi-arch index to pull (the arm64 install test passes linux/arm64); ignored for oci,
+#                which keeps the whole index
 #   RELEASE_LIB  release-lib.sh of kubemoot/release-actions (its actions set it)
 # Tested by test-export-quickstart-candidate.sh.
 set -euo pipefail
@@ -43,8 +46,13 @@ harbor_ref() {
 }
 
 main() {
-  local out="${OUT_DIR:-quickstart-candidate}" point chart_rc version rendered ref source_ref n=0 suffix="" pull_flags=(--insecure --platform linux/amd64)
+  local out="${OUT_DIR:-quickstart-candidate}" point chart_rc version rendered ref source_ref n=0 suffix="" pull_flags=()
   : "${REGISTRY:?REGISTRY required}"
+  case "${PLATFORM:-linux/amd64}" in
+    linux/amd64 | linux/arm64) ;;
+    *) die "PLATFORM must be linux/amd64 or linux/arm64, got '${PLATFORM}'" ;;
+  esac
+  pull_flags=(--insecure --platform "${PLATFORM:-linux/amd64}")
   case "${IMAGE_FORMAT:-tarball}" in
     tarball) suffix=".tar" ;;
     # Whole index, no --platform: a platform pull of an index holds another manifest and so another
