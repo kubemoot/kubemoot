@@ -62,12 +62,12 @@ func (r *MCPGatewayReconciler) buildAuthzInput(ctx context.Context, gw *kubemoot
 	}, nil
 }
 
-// gatewayBackend is where the product sends every call: the Kubemoot gateway's tool port, over the
-// MCP transport it serves.
+// gatewayBackend is where the product sends every call: the Kubemoot gateway's tool port, over
+// Streamable HTTP (the transport the gateway serves through the MCP SDK, and the product's default).
 func gatewayBackend(gw *kubemootv1alpha1.MCPGateway) gateway.Backend {
 	return gateway.Backend{
 		Service: gw.Name, Host: gw.Name + "." + gw.Namespace + ".svc.cluster.local", Port: gatewayToolPort(gw),
-		Path: streamablePath, Transport: gateway.TransportSSE,
+		Path: streamablePath, Transport: gateway.TransportStreamableHTTP,
 	}
 }
 

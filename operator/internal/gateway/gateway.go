@@ -103,7 +103,8 @@ type Backend struct {
 	Port    int32
 	// Path is the Backend's MCP path, empty for /mcp.
 	Path string
-	// Transport is the MCP transport the Backend serves: TransportSSE for the Kubemoot gateway.
+	// Transport is the MCP transport the Backend serves: TransportStreamableHTTP for the Kubemoot
+	// gateway (it still serves TransportSSE, for a Backend that only speaks that).
 	Transport string
 }
 

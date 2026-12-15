@@ -246,7 +246,8 @@ func newRoute(in gateway.Input) gateway.Object {
 func backendName(in gateway.Input) string { return bounded(in.Name + "-mcp") }
 
 // newBackend is the one MCP backend: the Kubemoot gateway, which combines the servers. It is
-// reached over the transport the gateway serves, which is not the product's default.
+// reached over the transport the gateway serves: Streamable HTTP, or SSE for a Backend that
+// only speaks that.
 func newBackend(in gateway.Input) gateway.Object {
 	static := map[string]any{"host": in.Backend.Host, keyPort: int64(in.Backend.Port),
 		keyProtocol: protocolOf(in.Backend), "path": pathOf(in.Backend)}
