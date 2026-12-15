@@ -93,7 +93,7 @@ func TestBudgetLimitsOfConvertsSecondsToMillisecondsAndSkipsAMootWithNoBudget(t 
 	}
 }
 
-func syncOnce(t *testing.T, r *MootReconciler, m *kubemootv1alpha1.Moot) {
+func syncBudgetOnce(t *testing.T, r *MootReconciler, m *kubemootv1alpha1.Moot) {
 	t.Helper()
 	if err := r.syncBudgetLimits(context.Background(), m); err != nil {
 		t.Fatal(err)
@@ -105,7 +105,7 @@ func TestSyncBudgetLimitsWritesOnlyOnChange(t *testing.T) {
 	r := &MootReconciler{Meter: meter}
 	m := budgetMoot(1000, 0, time.Hour)
 	for i := 0; i < 3; i++ {
-		syncOnce(t, r, m)
+		syncBudgetOnce(t, r, m)
 	}
 	if meter.puts != 1 || meter.limits[budgetNS].Tokens != 1000 {
 		t.Fatalf("an unchanged budget was written %d times: %+v", meter.puts, meter.limits)
@@ -118,8 +118,8 @@ func TestSyncBudgetLimitsKeepsTheUseWhenTheLimitIsLowered(t *testing.T) {
 	meter.limits[budgetNS] = bus.MootBudgetLimits{WindowMs: time.Hour.Milliseconds(), Tokens: 2000}
 	meter.used[budgetNS] = bus.MootBudgetUsed{WindowStart: 5, Tokens: 900}
 	r := &MootReconciler{Meter: meter}
-	syncOnce(t, r, budgetMoot(1000, 0, time.Hour))
-	syncOnce(t, r, budgetMoot(500, 0, time.Hour))
+	syncBudgetOnce(t, r, budgetMoot(1000, 0, time.Hour))
+	syncBudgetOnce(t, r, budgetMoot(500, 0, time.Hour))
 	if meter.puts != 2 || meter.limits[budgetNS].Tokens != 500 || meter.used[budgetNS].Tokens != 900 {
 		t.Errorf("limits %+v used %+v puts %d", meter.limits, meter.used, meter.puts)
 	}
@@ -129,8 +129,8 @@ func TestSyncBudgetLimitsKeepsTheUseWhenTheLimitIsLowered(t *testing.T) {
 func TestSyncBudgetLimitsRemovesTheKeyWhenTheMootHasNoBudget(t *testing.T) {
 	meter := newFakeMeter()
 	r := &MootReconciler{Meter: meter}
-	syncOnce(t, r, budgetMoot(1000, 0, time.Hour))
-	syncOnce(t, r, mootIn(budgetNS))
+	syncBudgetOnce(t, r, budgetMoot(1000, 0, time.Hour))
+	syncBudgetOnce(t, r, mootIn(budgetNS))
 	if _, has := meter.limits[budgetNS]; has {
 		t.Error("the limits of a Moot with no budget were kept")
 	}
