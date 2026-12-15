@@ -51,6 +51,25 @@ case "${args[0]}" in
     dst="${args[2]}"; src="${args[1]}"
     echo "${src#*@}" > "$GHCR_STATE/$(echo "$dst" | tr '/:' '__')" ;;
   tag) exit 0 ;;
+  manifest)
+    # A candidate in Harbor is a multi-arch index of two platform manifests, derived from its
+    # name; HARBOR_SINGLE=<name> makes that image a single-platform manifest, HARBOR_AMD_ONLY=<name>
+    # an index of amd64 alone, HARBOR_NO_MANIFEST=1 makes every read fail.
+    ref="${args[1]}"
+    [ -z "${HARBOR_NO_MANIFEST:-}" ] || exit 1
+    case "$ref" in
+      harbor.test/kubemoot/*)
+        name="${ref#harbor.test/kubemoot/}"; name="${name%%[@:]*}"
+        child() { echo "sha256:$(echo "${name}$1" | sha256sum | cut -d' ' -f1)"; }
+        if [ "${HARBOR_SINGLE:-}" = "$name" ]; then
+          echo '{"schemaVersion":2,"layers":[]}'
+        elif [ "${HARBOR_AMD_ONLY:-}" = "$name" ]; then
+          printf '{"schemaVersion":2,"manifests":[{"digest":"%s","platform":{"os":"linux","architecture":"amd64"}}]}\n' "$(child amd64)"
+        else
+          printf '{"schemaVersion":2,"manifests":[{"digest":"%s","platform":{"os":"linux","architecture":"amd64"}},{"digest":"%s","platform":{"os":"linux","architecture":"arm64"}}]}\n' "$(child amd64)" "$(child arm64)"
+        fi ;;
+      *) exit 1 ;;
+    esac ;;
 esac
 EOF
 # cosign stub: a signature is a file in SIGNED_STATE named for the reference; verify
@@ -342,6 +361,27 @@ check "notes list the feature" 1 "$(grep -c '^- Stream tokens (' "${root}/out-dr
 check "notes stop at the candidate" 0 "$(grep -c 'later work' "${root}/out-dry/notes.md" || true)"
 
 # 7. Unexpected inputs to the release.
+# A candidate that lacks a platform is refused before anything is copied or signed.
+: > "$LOG"
+HARBOR_SINGLE=kubemoot-operator DRY_RUN=true RC_TAG="$cand" run_publish single && status=0 || status=$?
+check "a candidate that is a single-platform manifest is refused" 1 "$status"
+check "with the platform it lacks named" 1 "$(grep -c 'kubemoot-operator@sha256:.* lists \[\] and no linux/amd64' "${root}/run-single.log")"
+check "and nothing is copied" 0 "$(grep -c '^crane copy' "$LOG" || true)"
+: > "$LOG"
+HARBOR_AMD_ONLY=agent-runtime DRY_RUN=true RC_TAG="$cand" run_publish amdonly && status=0 || status=$?
+check "an index with amd64 alone is refused" 1 "$status"
+check "naming arm64 as the missing platform" 1 "$(grep -c 'agent-runtime@sha256:.* lists \[linux/amd64\] and no linux/arm64' "${root}/run-amdonly.log")"
+check "and nothing is copied or signed" 0 "$(grep -cE '^(crane copy|cosign sign)' "$LOG" || true)"
+HARBOR_NO_MANIFEST=1 DRY_RUN=true RC_TAG="$cand" run_publish nomanifest && status=0 || status=$?
+check "an unreadable candidate manifest is refused" 1 "$status"
+cp "${here}/check-multiarch.exceptions" "${root}/exceptions.keep"
+printf 'agent-runtime|test exception\n' >> "${here}/check-multiarch.exceptions"
+HARBOR_SINGLE=agent-runtime DRY_RUN=true RC_TAG="$cand" run_publish excepted && status=0 || status=$?
+cp "${root}/exceptions.keep" "${here}/check-multiarch.exceptions"
+check "an image the exceptions file lists may stay single-platform" 0 "$status"
+check "and has no platform manifests to attest" 0 "$(grep -c "^sign ghcr.test/kubemoot/agent-runtime@.* (dry run: child of " "${root}/run-excepted.log" || true)"
+: > "$LOG"
+
 DRY_RUN=true RC_TAG=v9.9.9-rc.1 run_publish badtag && status=0 || status=$?
 check "refuses an unknown tag" 1 "$status"
 DRY_RUN=true RC_TAG=v0.343.40 run_publish final && status=0 || status=$?
@@ -387,10 +427,10 @@ for target in agent-runtime charts/kubemoot-operator; do
 done
 check "a chart signing failure comes after the chart push" 2 "$(grep -c '^helm push' "$LOG")"
 check "signs an image an earlier release published when it carries no signature" 1 \
-  "$(grep -c '^cosign sign --yes ghcr.test/kubemoot/mcp-gateway@' "$LOG")"
+  "$(grep -c '^cosign sign --yes --recursive ghcr.test/kubemoot/mcp-gateway@' "$LOG")"
 check "a rerun does not sign again what the failed run signed" 0 \
-  "$(grep -c '^cosign sign --yes ghcr.test/kubemoot/kubemoot-operator@' "$LOG" || true)"
-check "but still records it for the provenance" 1 \
+  "$(grep -c '^cosign sign --yes --recursive ghcr.test/kubemoot/kubemoot-operator@' "$LOG" || true)"
+check "but still records it for the provenance, with its two platform manifests" 3 \
   "$(grep -c '^ghcr.test/kubemoot/kubemoot-operator	' "${root}/out-signfail-kubemoot-operator/subjects.tsv")"
 rm -rf "$GHCR_STATE" "$SIGNED_STATE"; mv "${root}/ghcr-held" "$GHCR_STATE"; mkdir -p "$SIGNED_STATE"
 # mcp-gateway, published by an earlier release, carries that release's signature.
@@ -457,13 +497,13 @@ check "pushes the chart to the release registry only" "1|1" \
 check "leaves the candidate chart in Harbor as it was" 1 "$(tar -xzOf "${HARBOR_STATE}/kubemoot-operator-${rc_version}.tgz" kubemoot-operator/Chart.yaml | grep -c '^version: 0.92.582-rc.0$')"
 check "the published candidate chart is in the release registry" 1 "$([ -f "$ghcr_chart" ] && echo 1 || echo 0)"
 check "creates no tag" "$tags_before" "$(git ls-remote --tags origin | wc -l | tr -d ' ')"
-csigned="$(sed -nE 's#^cosign sign --yes ghcr.test/kubemoot/([a-z-]+@sha256:[0-9a-f]+)$#\1#p' "$LOG" | sort)"
+csigned="$(sed -nE 's#^cosign sign --yes --recursive ghcr.test/kubemoot/([a-z-]+@sha256:[0-9a-f]+)$#\1#p' "$LOG" | sort)"
 ccopied="$(sed -nE 's#^crane copy --insecure harbor.test/kubemoot/([a-z-]+@sha256:[0-9a-f]+) .*#\1#p' "$LOG" | grep -v '^mcp-gateway@' | sort)"
 # mcp-gateway carries a signature already (planted above, as an earlier release's): not signed again.
 check "signs every image it copied, by digest, as for a final" "$ccopied" "$csigned"
 check "signs the chart by digest" 1 \
-  "$(grep -cx "cosign sign --yes ghcr.test/kubemoot/charts/kubemoot-operator@$(cat "$ghcr_chart")" "$LOG")"
-check "records every signed artifact for the provenance" "$(($(grep -c '^image ' "${root}/run-candreal.log") + 1))" \
+  "$(grep -cx "cosign sign --yes --recursive ghcr.test/kubemoot/charts/kubemoot-operator@$(cat "$ghcr_chart")" "$LOG")"
+check "records every signed artifact for the provenance: each image's index and two platform manifests, and the chart" "$(($(grep -c '^image ' "${root}/run-candreal.log") * 3 + 1))" \
   "$(wc -l < "${root}/out-candreal/subjects.tsv" | tr -d ' ')"
 check "outputs the candidate's version as the chart version" "${rc_version}" "$(sed -n 's/^chart_version=//p' "${root}/gh-publish-candreal")"
 check "maps the provenance to the candidate's release" "$(awk -F'\t' -v t="$cand" -v v="$rc_version" '{ print t "|kubemoot_" v ".intoto.jsonl|" $1 "|" $2 }' "${root}/out-candreal/subjects.tsv")" \
@@ -502,21 +542,31 @@ check "copies by digest" 7 "$(grep '^crane copy' "$LOG" | grep -c '@sha256:')"
 check "pushes the chart to both registries" 2 "$(grep -c '^helm push' "$LOG")"
 check "logs cosign in to the release registry" 1 "$(grep -c '^cosign login ghcr.test -u u --password-stdin$' "$LOG")"
 copied="$(sed -nE 's#^crane copy --insecure harbor.test/kubemoot/([a-z-]+@sha256:[0-9a-f]+) .*#\1#p' "$LOG" | sort)"
-signed="$(sed -nE 's#^cosign sign --yes ghcr.test/kubemoot/([a-z-]+@sha256:[0-9a-f]+)$#\1#p' "$LOG" | sort)"
+signed="$(sed -nE 's#^cosign sign --yes --recursive ghcr.test/kubemoot/([a-z-]+@sha256:[0-9a-f]+)$#\1#p' "$LOG" | sort)"
 check "signs every image it publishes, by the digest it copied" "$copied" "$signed"
 check "signs seven images" 7 "$(wc -l <<<"$signed" | tr -d ' ')"
-check "does not sign again an image signed by an earlier release" 0 "$(grep -c '^cosign sign --yes ghcr.test/kubemoot/mcp-gateway@' "$LOG" || true)"
+check "does not sign again an image signed by an earlier release" 0 "$(grep -c '^cosign sign --yes --recursive ghcr.test/kubemoot/mcp-gateway@' "$LOG" || true)"
 check "nor records it for the provenance" 0 "$(grep -c 'mcp-gateway' "${root}/out-real/subjects.tsv" || true)"
 check "signs the chart by the digest the release registry holds" 1 \
-  "$(grep -cx "cosign sign --yes ghcr.test/kubemoot/charts/kubemoot-operator@$(cat "${GHCR_STATE}/ghcr.test_kubemoot_charts_kubemoot-operator_0.92.582")" "$LOG")"
+  "$(grep -cx "cosign sign --yes --recursive ghcr.test/kubemoot/charts/kubemoot-operator@$(cat "${GHCR_STATE}/ghcr.test_kubemoot_charts_kubemoot-operator_0.92.582")" "$LOG")"
 check "signs nothing by tag" 0 "$(grep '^cosign sign' "$LOG" | grep -vc '@sha256:' || true)"
-check "records each signed artifact for the provenance" 8 "$(wc -l < "${root}/out-real/subjects.tsv" | tr -d ' ')"
-check "outputs them as the attest matrix" "8|ghcr.test/kubemoot/charts/kubemoot-operator" \
+check "records each signed artifact for the provenance: seven images of three digests, and the chart" 22 "$(wc -l < "${root}/out-real/subjects.tsv" | tr -d ' ')"
+check "outputs them as the attest matrix" "22|ghcr.test/kubemoot/charts/kubemoot-operator" \
   "$(sed -n 's/^subjects=//p' "${root}/gh-publish-real" | python3 -c 'import json,sys; s=json.load(sys.stdin); print(len(s), s[-1]["name"], sep="|")')"
 check "maps every signed artifact's provenance to the one GitHub Release" \
   "$(awk -F'\t' '{ print "operator-chart-v0.92.582|kubemoot_0.92.582.intoto.jsonl|" $1 "|" $2 }' "${root}/out-real/subjects.tsv")" \
   "$(tr '\t' '|' < "${root}/out-real/provenance.tsv")"
 
+# 8a. A multi-arch image: the index and each platform manifest are recorded, one attestation each,
+# and an image that lacks a platform is refused before anything is copied.
+op_index="$(crane digest --insecure harbor.test/kubemoot/kubemoot-operator:0.343.41-rc.2)"
+op_children="$(crane manifest --insecure "harbor.test/kubemoot/kubemoot-operator@${op_index}" | jq -r '.manifests[].digest' | sort)"
+check "the operator image's subjects are its index and its two platform manifests" "$(printf '%s\n' "$op_index" "$op_children" | sort | paste -sd' ')" \
+  "$(awk -F'\t' '$1 == "ghcr.test/kubemoot/kubemoot-operator" { print $2 }' "${root}/out-real/subjects.tsv" | sort | paste -sd' ')"
+check "an index lists two platform manifests" 2 "$(wc -l <<<"$op_children" | tr -d ' ')"
+check "the platform manifests differ from the index" 0 "$(grep -c "^${op_index}\$" <<<"$op_children" || true)"
+check "the dry run lists each platform manifest it would attest" 2 \
+  "$(grep -c "^sign ghcr.test/kubemoot/kubemoot-operator@sha256:.* (dry run: child of " "${root}/run-dry.log")"
 # 8b. The dashboard assets on their own: a broken dashboard stops the run, a chart
 # without dashboards attaches none, and a rerun leaves no stale file behind.
 dash_assets() {
@@ -670,7 +720,7 @@ check "the dispatch script sends kubemoot-published" "1" \
   "$(grep -cE '^EVENT_TYPE="kubemoot-published"$' .github/scripts/dispatch-clients.sh)"
 check "the dispatch targets are the crews, kmctl and CrewForge" "1" \
   "$(grep -cE '^\[ "\$\{#repos\[@\]\}" -gt 0 \] \|\| repos=\(crews kmctl vscode-crewforge\)$' .github/scripts/dispatch-clients.sh)"
-dispatch_job="$(awk '$0 == "  dispatch:" {on=1; print; next} on && /^  [a-z][a-z-]*:/ {exit} on' .github/workflows/publish-release.yaml)"
+dispatch_job="$(awk '$0 == "  dispatch:" {on=1; print; next} on && /^  [a-z][a-z0-9-]*:/ {exit} on' .github/workflows/publish-release.yaml)"
 check "the dispatch job runs dispatch-clients.sh" "1" "$(grep -cE 'bash \.github/scripts/dispatch-clients\.sh' <<<"$dispatch_job")"
 check "the dispatch job passes the dry-run input" "1" \
   "$(grep -cE '^[[:space:]]+DRY_RUN: \$\{\{ inputs\.dry_run \}\}$' <<<"$dispatch_job")"
@@ -681,9 +731,9 @@ check "no workflow dispatches kubemoot-published by other means" "0" \
   "$(grep -cE 'event-type: kubemoot-published|repository-dispatch' .github/workflows/publish-release.yaml || true)"
 # Publishing takes the candidate the quickstart passed, and needs that pass.
 check "publish releases the candidate the quickstart tested" "1|1" \
-  "$(grep -cE '^[[:space:]]+needs: \[candidate, quickstart-candidate\]$' .github/workflows/publish-release.yaml)|$(grep -cE 'RC_TAG: \$\{\{ needs\.candidate\.outputs\.rc_tag \}\}' .github/workflows/publish-release.yaml)"
+  "$(grep -cE '^[[:space:]]+needs: \[candidate, quickstart-candidate, quickstart-candidate-arm64\]$' .github/workflows/publish-release.yaml)|$(grep -cE 'RC_TAG: \$\{\{ needs\.candidate\.outputs\.rc_tag \}\}' .github/workflows/publish-release.yaml)"
 # The quickstart gate: the shape of the jobs, not only their presence.
-job_block() { awk -v j="  $1:" '$0 == j {on=1; print; next} on && /^  [a-z][a-z-]*:/ {exit} on' .github/workflows/publish-release.yaml; }
+job_block() { awk -v j="  $1:" '$0 == j {on=1; print; next} on && /^  [a-z][a-z0-9-]*:/ {exit} on' .github/workflows/publish-release.yaml; }
 check "the candidate job runs on the homelab runner, from main only, and not when resuming" "1|1" \
   "$(job_block candidate | grep -cE "^    if: github.ref == 'refs/heads/main' && inputs.resume_run == ''$")|$(grep -cE '^    runs-on: homelab-runners$' .github/workflows/export-candidate.yaml)"
 # The export is the shared export-candidate.yaml: the candidate job calls it (its runner is the called job's).
@@ -702,7 +752,16 @@ check "no workflow reads a GHCR secret" "" "$(grep -n 'secrets.GHCR' .github/wor
 check "the jobs that push to GHCR hold packages: write, the rest do not" "1|1|0" \
   "$(job_block publish | grep -c 'packages: write')|$(job_block attest | grep -c 'packages: write')|$(job_block release | grep -c 'packages')"
 check "publish runs from main after the quickstart on the candidate" "1|1" \
-  "$(job_block publish | grep -cE "^    if: github.ref == 'refs/heads/main'$")|$(job_block publish | grep -cE '^    needs: \[candidate, quickstart-candidate\]$')"
+  "$(job_block publish | grep -cE "^    if: github.ref == 'refs/heads/main'$")|$(job_block publish | grep -cE '^    needs: \[candidate, quickstart-candidate, quickstart-candidate-arm64\]$')"
+# The arm64 install of the same candidate gates publishing like the amd64 one.
+check "the arm64 export pulls the arm64 platform of the same candidate" "1|1|1" \
+  "$(job_block candidate-arm64 | grep -cE '^    uses: ./.github/workflows/export-candidate.yaml$')|$(job_block candidate-arm64 | grep -cE '^      platform: linux/arm64$')|$(job_block candidate-arm64 | grep -cE '^      rc_tag: \$\{\{ needs\.candidate\.outputs\.rc_tag \}\}$')"
+check "the arm64 quickstart runs the arm64 export on the hosted arm64 runner" "1|1" \
+  "$(job_block quickstart-candidate-arm64 | grep -cE '^      candidate_artifact: quickstart-candidate-arm64$')|$(job_block quickstart-candidate-arm64 | grep -cE '^      runner: ubuntu-24.04-arm$')"
+check "the arm64 rehearsal runs on the hosted arm64 runner, in a dry run only" "1|1" \
+  "$(job_block quickstart-rehearsal-arm64 | grep -cE '^      runner: ubuntu-24.04-arm$')|$(job_block quickstart-rehearsal-arm64 | grep -cE '^    if: \$\{\{ inputs.dry_run \}\}$')"
+check "the dry-run status requires the arm64 jobs" "1" \
+  "$(job_block dry-run-status | grep -c 'required: .*quickstart-candidate-arm64 .*quickstart-rehearsal-arm64')"
 check "the post-publish quickstart still runs after publish, not in a dry run" "1|1" \
   "$(job_block quickstart | grep -cE '^    needs: publish$')|$(job_block quickstart | grep -cE '^    if: \$\{\{ !inputs.dry_run \}\}$')"
 check "the GitHub Release still waits for the post-publish quickstart (or a resume that checked it)" "1|1|1" \
