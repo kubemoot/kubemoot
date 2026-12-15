@@ -11,6 +11,7 @@ import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
 import java.time.Instant;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -95,5 +96,45 @@ class CallerScopesTest {
     @Test
     void theHeaderNameIsTrimmedAndReported() throws IOException {
         assertTrue(scopes(" " + HEADER + " ", write(LIST)).headerName().equals(HEADER));
+    }
+
+    @Test
+    void theAdminTokenIsTheOperatorWithASubjectNoHeaderCanCarry() {
+        var props = new McpGatewayProperties();
+        props.getCallers().setHeader(HEADER);
+        CallerScopes scopes = new CallerScopes(props, new ObjectMapper(), "admin-secret");
+        var headers = new org.springframework.http.HttpHeaders();
+        headers.setBearerAuth("admin-secret");
+
+        CallerScopes.Caller operator = scopes.admit(headers).orElseThrow();
+
+        assertEquals(CallerScopes.OPERATOR_SUBJECT, operator.subject());
+        assertTrue(operator.scope().isUnrestricted());
+        assertTrue(CallerScopes.OPERATOR_SUBJECT.indexOf('\u0000') >= 0, "a NUL no HTTP header value can carry");
+    }
+
+    @Test
+    void aHeaderThatClaimsTheOperatorsSubjectIsRefused() {
+        var props = new McpGatewayProperties();
+        props.getCallers().setHeader(HEADER);
+        CallerScopes scopes = new CallerScopes(props, new ObjectMapper(), "admin-secret");
+        var headers = new org.springframework.http.HttpHeaders();
+        headers.set(HEADER, CallerScopes.OPERATOR_SUBJECT);
+
+        assertTrue(scopes.admit(headers).isEmpty());
+    }
+
+    @Test
+    void aCallerNamedOperatorIsAnOrdinaryCallerWithNoToolsNotTheOperator() {
+        var props = new McpGatewayProperties();
+        props.getCallers().setHeader(HEADER);
+        CallerScopes scopes = new CallerScopes(props, new ObjectMapper(), "admin-secret");
+        var headers = new org.springframework.http.HttpHeaders();
+        headers.set(HEADER, "operator");
+
+        CallerScopes.Caller caller = scopes.admit(headers).orElseThrow();
+
+        assertFalse(caller.scope().isUnrestricted());
+        assertFalse(CallerScopes.OPERATOR_SUBJECT.equals(caller.subject()));
     }
 }
