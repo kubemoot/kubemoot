@@ -94,7 +94,7 @@ jobs:
         uses: ./.github/actions/install-kubectl
 
       - name: Set up the build helpers
-        uses: kubemoot/release-actions/setup@879120fdb540926e99e9489c3d07ee75c0ec1340 # release-actions agent/arm64
+        uses: kubemoot/release-actions/setup@f57c3ff81586d14b09bd44ba63ffc2fe5c8dc63c # release-actions agent/arm64
 
       - name: Check the inputs
         env:
@@ -152,108 +152,28 @@ jobs:
             --env "BP_OCI_REVISION=${SHA}" \
             "${app}" "${REGISTRY}/${IMAGE_NAME}"
 
+  # The arm64 half: the shared hosted job of kubemoot/release-actions (native arm64, main only, no
+  # secret). This repository keeps only its prepare script.
   build-image-arm64:
-    # Hosted, native arm64: no emulation, no registry credential, no secret.
     if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-24.04-arm
     permissions:
       contents: read
+    uses: kubemoot/release-actions/.github/workflows/build-arm64-image.yaml@f57c3ff81586d14b09bd44ba63ffc2fe5c8dc63c # release-actions agent/arm64
+    with:
+      name: ${{ inputs.name }}
+      go-version-file: ${{ inputs.arm64_go_version_file }}
+      prepare: .github/scripts/arm64-prepare-paketo.sh
+      prepare-args: --context ${{ inputs.context }} --builder ${{ inputs.builder }} --run-image ${{ inputs.run_image }} --license ${{ inputs.license }} --executables ${{ inputs.executables }} --buildpacks ${{ inputs.buildpacks }}${{ inputs.artifact != '' && format(' --artifact {0}', inputs.artifact) || '' }}${{ inputs.arm64_stage != '' && format(' --stage {0}', inputs.arm64_stage) || '' }}
 
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Check the inputs
-        env:
-          NAME: ${{ inputs.name }}
-          CONTEXT: ${{ inputs.context }}
-          EXECUTABLES: ${{ inputs.executables }}
-          BUILDPACKS: ${{ inputs.buildpacks }}
-          ARTIFACT: ${{ inputs.artifact }}
-          STAGE: ${{ inputs.arm64_stage }}
-          GO_VERSION_FILE: ${{ inputs.arm64_go_version_file }}
-        run: |
-          [[ "${NAME}" =~ ^[a-z0-9][a-z0-9-]*$ ]] || { echo "::error::bad image name: ${NAME}"; exit 1; }
-          [[ "${CONTEXT}" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ ]] || { echo "::error::bad context: ${CONTEXT}"; exit 1; }
-          [ -f "${CONTEXT}/buildpacks.env" ] || { echo "::error::${CONTEXT}/buildpacks.env not found"; exit 1; }
-          [[ "${EXECUTABLES}" =~ ^[A-Za-z0-9._/\ -]*$ ]] || { echo "::error::bad executables: ${EXECUTABLES}"; exit 1; }
-          [[ "${BUILDPACKS}" =~ ^[A-Za-z0-9._/\ -]*$ ]] || { echo "::error::bad buildpacks: ${BUILDPACKS}"; exit 1; }
-          [[ "${STAGE}" =~ ^([A-Za-z0-9][A-Za-z0-9._/-]*)?$ ]] || { echo "::error::bad arm64_stage: ${STAGE}"; exit 1; }
-          [[ "${GO_VERSION_FILE}" =~ ^([A-Za-z0-9][A-Za-z0-9._/-]*)?$ ]] || { echo "::error::bad arm64_go_version_file: ${GO_VERSION_FILE}"; exit 1; }
-          if [ -n "${ARTIFACT}" ] && [ -z "${STAGE}" ]; then
-            echo "::error::${NAME} packages the files of the amd64 artifact ${ARTIFACT}; arm64_stage must name the script that builds them for arm64"
-            exit 1
-          fi
-          [ -z "${STAGE}" ] || [ -f "${STAGE}" ] || { echo "::error::arm64_stage ${STAGE} not found"; exit 1; }
-
-      - name: Set up Go
-        if: inputs.arm64_go_version_file != ''
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: ${{ inputs.arm64_go_version_file }}
-          cache: false
-
-      - name: Set up the arm64 build tools
-        uses: ./.github/actions/arm64-tools
-
-      - name: Stage the application directory
-        env:
-          CONTEXT: ${{ inputs.context }}
-          STAGE: ${{ inputs.arm64_stage }}
-          GOTOOLCHAIN: local
-        run: |
-          mkdir -p "${RUNNER_TEMP}/app"
-          cp -a "${CONTEXT}/." "${RUNNER_TEMP}/app/"
-          [ -z "${STAGE}" ] || bash "${STAGE}" "${RUNNER_TEMP}/app"
-
-      - name: Build the arm64 image with Paketo buildpacks
-        env:
-          SHA: ${{ github.sha }}
-          EXECUTABLES: ${{ inputs.executables }}
-          BUILDER: ${{ inputs.builder }}
-          RUN_IMAGE: ${{ inputs.run_image }}
-          BUILDPACKS: ${{ inputs.buildpacks }}
-          LICENSE: ${{ inputs.license }}
-        run: |
-          app="${RUNNER_TEMP}/app"
-          for path in ${EXECUTABLES}; do
-            [ -f "${app}/${path}" ] || { echo "::error::no file to make executable: ${path}"; exit 1; }
-            chmod 0755 "${app}/${path}"
-          done
-          mapfile -t args < <(bash .github/scripts/paketo-build-args.sh "${app}/buildpacks.env")
-          for id in ${BUILDPACKS}; do args+=(--buildpack "${id}"); done
-          bash "${BUILD_IMAGE_DIR}/build-image-arm64.sh" --sha "${SHA}" \
-            --builder "${BUILDER}" --run-image "${RUN_IMAGE}" \
-            "${args[@]}" \
-            --env BP_OCI_SOURCE=https://github.com/kubemoot/kubemoot \
-            --env "BP_OCI_LICENSES=${LICENSE}" \
-            --env "BP_OCI_REVISION=${SHA}" \
-            "${app}" "${RUNNER_TEMP}/arm64-image"
-
-      - name: Keep the arm64 image for the index
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: ${{ inputs.name }}-arm64-image
-          path: ${{ runner.temp }}/arm64-image/image.tar
-          if-no-files-found: error
-          retention-days: 1
-
-  # In-cluster: pushes the arm64 half to Harbor and writes the index of both halves. Runs
-  # only when both builds succeeded.
+  # In-cluster: verifies the arm64 artifact, pushes it to Harbor and writes the index of both
+  # halves. Runs only when both builds succeeded, so a failed arm64 build fails the release.
   index:
     needs: [build-image, build-image-arm64]
     if: github.ref == 'refs/heads/main'
-    runs-on: homelab-runners
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Push the arm64 half and write the index
-        uses: ./.github/actions/push-arm64-image
-        with:
-          artifact: ${{ inputs.name }}-arm64-image
-          repository: ${{ env.IMAGE_NAME }}
-          registry: ${{ vars.REGISTRY }}
-          username: ${{ secrets.HARBOR_USERNAME }}
-          password: ${{ secrets.HARBOR_PASSWORD }}
+    permissions:
+      contents: read
+    uses: kubemoot/release-actions/.github/workflows/index-arm64-image.yaml@f57c3ff81586d14b09bd44ba63ffc2fe5c8dc63c # release-actions agent/arm64
+    with:
+      name: ${{ inputs.name }}
+      sha256: ${{ needs.build-image-arm64.outputs.sha256 }}
+    secrets: inherit

@@ -62,7 +62,7 @@ jobs:
         uses: ./.github/actions/install-kubectl
 
       - name: Set up the build helpers
-        uses: kubemoot/release-actions/setup@879120fdb540926e99e9489c3d07ee75c0ec1340 # release-actions agent/arm64
+        uses: kubemoot/release-actions/setup@f57c3ff81586d14b09bd44ba63ffc2fe5c8dc63c # release-actions agent/arm64
 
       - name: Fetch the tested binary
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -105,98 +105,28 @@ jobs:
             --env "BP_OCI_REVISION=${SHA}" \
             "${RUNNER_TEMP}/app" "${REGISTRY}/${IMAGE_NAME}"
 
+  # The arm64 half: the shared hosted job of kubemoot/release-actions (native arm64, main only, no
+  # secret). This repository keeps only its prepare script.
   build-image-arm64:
-    # Hosted, native arm64: no emulation, no registry credential, no secret.
     if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-24.04-arm
     permissions:
       contents: read
+    uses: kubemoot/release-actions/.github/workflows/build-arm64-image.yaml@f57c3ff81586d14b09bd44ba63ffc2fe5c8dc63c # release-actions agent/arm64
+    with:
+      name: ${{ inputs.name }}
+      go-version-file: ${{ inputs.module }}/go.mod
+      prepare: .github/scripts/arm64-prepare-go.sh
+      prepare-args: --module ${{ inputs.module }} --package ${{ inputs.package }} --binary ${{ inputs.binary }}${{ inputs.version-var != '' && format(' --version-var {0}', inputs.version-var) || '' }}
 
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Check the inputs
-        env:
-          NAME: ${{ inputs.name }}
-          BINARY: ${{ inputs.binary }}
-          MODULE: ${{ inputs.module }}
-          PACKAGE: ${{ inputs.package }}
-          VERSION_VAR: ${{ inputs.version-var }}
-        run: |
-          [[ "${NAME}" =~ ^[a-z0-9][a-z0-9-]*$ ]] || { echo "::error::bad image name: ${NAME}"; exit 1; }
-          [[ "${BINARY}" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || { echo "::error::bad binary name: ${BINARY}"; exit 1; }
-          [[ "${MODULE}" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ ]] || { echo "::error::bad module: ${MODULE}"; exit 1; }
-          [[ "${PACKAGE}" =~ ^[A-Za-z0-9./_-]+$ ]] || { echo "::error::bad package: ${PACKAGE}"; exit 1; }
-          [[ "${VERSION_VAR}" =~ ^([A-Za-z0-9_./-]+\.[A-Za-z_][A-Za-z0-9_]*)?$ ]] || { echo "::error::bad version-var: ${VERSION_VAR}"; exit 1; }
-          [ -f "${MODULE}/go.mod" ] || { echo "::error::${MODULE}/go.mod not found"; exit 1; }
-
-      - name: Set up Go
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: ${{ inputs.module }}/go.mod
-          cache: false
-
-      - name: Set up the arm64 build tools
-        uses: ./.github/actions/arm64-tools
-
-      # The same build as the amd64 binary's test job, natively on arm64: CGO off, static.
-      - name: Build the static arm64 binary
-        env:
-          GOTOOLCHAIN: local
-          MODULE: ${{ inputs.module }}
-          PACKAGE: ${{ inputs.package }}
-          BINARY: ${{ inputs.binary }}
-          VERSION_VAR: ${{ inputs.version-var }}
-        run: |
-          mkdir -p "${RUNNER_TEMP}/app"
-          stamp=()
-          [ -z "${VERSION_VAR}" ] || stamp=(--x "${VERSION_VAR}=${GITHUB_SHA::8}")
-          out="${RUNNER_TEMP}/app/${BINARY}"
-          cd "${MODULE}"
-          bash "${GITHUB_WORKSPACE}/.github/scripts/go-build-static.sh" --goarch arm64 \
-            ${stamp[@]+"${stamp[@]}"} "${out}" "${PACKAGE}"
-          chmod 0755 "${out}"
-
-      - name: Build the arm64 image with Paketo buildpacks
-        env:
-          SHA: ${{ github.sha }}
-          BINARY: ${{ inputs.binary }}
-        run: |
-          bash "${BUILD_IMAGE_DIR}/build-image-arm64.sh" --sha "${SHA}" \
-            --builder builder-java-tiny --run-image run-static \
-            --buildpack paketo-buildpacks/procfile --buildpack paketo-buildpacks/image-labels \
-            --env "BP_PROCFILE_DEFAULT_PROCESS=/workspace/${BINARY}" \
-            --env BP_DIRECT_PROCESS=true \
-            --env BP_OCI_SOURCE=https://github.com/kubemoot/kubemoot \
-            --env BP_OCI_LICENSES=Apache-2.0 \
-            --env "BP_OCI_REVISION=${SHA}" \
-            "${RUNNER_TEMP}/app" "${RUNNER_TEMP}/arm64-image"
-
-      - name: Keep the arm64 image for the index
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: ${{ inputs.name }}-arm64-image
-          path: ${{ runner.temp }}/arm64-image/image.tar
-          if-no-files-found: error
-          retention-days: 1
-
-  # In-cluster: pushes the arm64 half to Harbor and writes the index of both halves. Runs
-  # only when both builds succeeded.
+  # In-cluster: verifies the arm64 artifact, pushes it to Harbor and writes the index of both
+  # halves. Runs only when both builds succeeded, so a failed arm64 build fails the release.
   index:
     needs: [build-image, build-image-arm64]
     if: github.ref == 'refs/heads/main'
-    runs-on: homelab-runners
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Push the arm64 half and write the index
-        uses: ./.github/actions/push-arm64-image
-        with:
-          artifact: ${{ inputs.name }}-arm64-image
-          repository: ${{ env.IMAGE_NAME }}
-          registry: ${{ vars.REGISTRY }}
-          username: ${{ secrets.HARBOR_USERNAME }}
-          password: ${{ secrets.HARBOR_PASSWORD }}
+    permissions:
+      contents: read
+    uses: kubemoot/release-actions/.github/workflows/index-arm64-image.yaml@f57c3ff81586d14b09bd44ba63ffc2fe5c8dc63c # release-actions agent/arm64
+    with:
+      name: ${{ inputs.name }}
+      sha256: ${{ needs.build-image-arm64.outputs.sha256 }}
+    secrets: inherit

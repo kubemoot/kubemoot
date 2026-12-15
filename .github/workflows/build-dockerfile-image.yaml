@@ -66,7 +66,7 @@ jobs:
         uses: ./.github/actions/install-kubectl
 
       - name: Set up the build helpers
-        uses: kubemoot/release-actions/setup@879120fdb540926e99e9489c3d07ee75c0ec1340 # release-actions agent/arm64
+        uses: kubemoot/release-actions/setup@f57c3ff81586d14b09bd44ba63ffc2fe5c8dc63c # release-actions agent/arm64
 
       - name: Build and push with Buildah
         env:
@@ -92,61 +92,27 @@ jobs:
           bash .github/scripts/retry-lost-build-pod.sh -- \
             "${BUILD_IMAGE_DIR}/build-image-buildah.sh" "${args[@]}" "${CONTEXT}" "${REGISTRY}/kubemoot/${NAME}"
 
+  # The arm64 half: the shared hosted job of kubemoot/release-actions (native arm64, main only, no
+  # secret). This repository keeps only its prepare script.
   build-image-arm64:
-    # Hosted, native arm64: no emulation, no registry credential, no secret.
     if: github.ref == 'refs/heads/main' && inputs.arm64
-    runs-on: ubuntu-24.04-arm
     permissions:
       contents: read
+    uses: kubemoot/release-actions/.github/workflows/build-arm64-image.yaml@f57c3ff81586d14b09bd44ba63ffc2fe5c8dc63c # release-actions agent/arm64
+    with:
+      name: ${{ inputs.name }}
+      context: ${{ inputs.context }}
+      build-args: --dockerfile ${{ inputs.file }} --label org.opencontainers.image.source=https://github.com/kubemoot/kubemoot --label org.opencontainers.image.revision=${{ github.sha }}${{ inputs.license != '' && format(' --label org.opencontainers.image.licenses={0}', inputs.license) || '' }}
 
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Set up the arm64 build tools
-        uses: ./.github/actions/arm64-tools
-
-      - name: Build the arm64 image with docker
-        env:
-          SHA: ${{ github.sha }}
-          NAME: ${{ inputs.name }}
-          CONTEXT: ${{ inputs.context }}
-          FILE: ${{ inputs.file }}
-          LICENSE: ${{ inputs.license }}
-        run: |
-          [[ "${NAME}" =~ ^[a-z0-9][a-z0-9-]*$ ]] || { echo "::error::bad image name: ${NAME}"; exit 1; }
-          args=(
-            --sha "${SHA}" --dockerfile "${FILE}"
-            --label org.opencontainers.image.source=https://github.com/kubemoot/kubemoot
-            --label "org.opencontainers.image.revision=${SHA}"
-          )
-          [ -z "${LICENSE}" ] || args+=(--label "org.opencontainers.image.licenses=${LICENSE}")
-          bash "${BUILD_IMAGE_DIR}/build-image-arm64.sh" "${args[@]}" "${CONTEXT}" "${RUNNER_TEMP}/arm64-image"
-
-      - name: Keep the arm64 image for the index
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: ${{ inputs.name }}-arm64-image
-          path: ${{ runner.temp }}/arm64-image/image.tar
-          if-no-files-found: error
-          retention-days: 1
-
-  # In-cluster: pushes the arm64 half to Harbor and writes the index of both halves. Runs
-  # only when both builds succeeded.
+  # In-cluster: verifies the arm64 artifact, pushes it to Harbor and writes the index of both
+  # halves. Runs only when both builds succeeded, so a failed arm64 build fails the release.
   index:
     needs: [build-image, build-image-arm64]
     if: github.ref == 'refs/heads/main' && inputs.arm64
-    runs-on: homelab-runners
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Push the arm64 half and write the index
-        uses: ./.github/actions/push-arm64-image
-        with:
-          artifact: ${{ inputs.name }}-arm64-image
-          repository: kubemoot/${{ inputs.name }}
-          registry: ${{ vars.REGISTRY }}
-          username: ${{ secrets.HARBOR_USERNAME }}
-          password: ${{ secrets.HARBOR_PASSWORD }}
+    permissions:
+      contents: read
+    uses: kubemoot/release-actions/.github/workflows/index-arm64-image.yaml@f57c3ff81586d14b09bd44ba63ffc2fe5c8dc63c # release-actions agent/arm64
+    with:
+      name: ${{ inputs.name }}
+      sha256: ${{ needs.build-image-arm64.outputs.sha256 }}
+    secrets: inherit
