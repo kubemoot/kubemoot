@@ -240,6 +240,22 @@ class McpServerControllerTest {
     }
 
     @Test
+    void aJunkSessionHeaderDoesNotHideAnSseSessionAnotherCallerOpened() throws Exception {
+        HttpRequest request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/mcp"))
+            .header("Accept", "text/event-stream").header(CALLER_HEADER, ONE).GET().build();
+        HttpResponse<java.io.InputStream> stream = HttpClient.newHttpClient()
+            .send(request, HttpResponse.BodyHandlers.ofInputStream());
+        try (var reader = new java.io.BufferedReader(new java.io.InputStreamReader(stream.body()))) {
+            reader.readLine();
+            String endpoint = reader.readLine().replace("data:", "").trim();
+
+            assertEquals(403, post(endpoint, TWO, null, "junk-session", INITIALIZE).statusCode(),
+                "the session named in the query is checked whatever the header says");
+            assertEquals(200, post(endpoint, ONE, null, "junk-session", INITIALIZE).statusCode(), "the opener is served");
+        }
+    }
+
+    @Test
     void aToolCallOverStreamableHttpAndOverSseReachesTheBackend() {
         McpSyncClient viaHttp = streamable(ONE);
         viaHttp.initialize();
