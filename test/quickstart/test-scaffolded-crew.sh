@@ -5,7 +5,7 @@
 #
 # Run it after `kubectl kmoot install`, on the same cluster (it needs the operator and the catalog
 # model the quickstart installs; the scaffold ships no Models). quickstart.yaml runs it
-# against a release candidate, with a kmoot candidate built by kmctl-ref.sh.
+# against a release candidate, with a kmoot candidate built by kmoot-ref.sh.
 #
 # The check proves the crew answers from real tool output and invents nothing, which is
 # what a release gate is for (how completely a model lists things is the fitness suite's

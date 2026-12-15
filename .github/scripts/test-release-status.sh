@@ -59,7 +59,7 @@ run() { PATH="${work}/bin:${PATH}" bash "${here}/release-status.sh" "$@" 2>&1; }
 status() { if PATH="${work}/bin:${PATH}" bash "${here}/release-status.sh" "$@" >/dev/null 2>&1; then echo 0; else echo $?; fi; }
 
 repo kubemoot operator-chart-v0.94.0 2 'feat: a\nchore: b' $'operator-chart-v0.94.0\noperator-chart-v0.94.1-rc.2\noperator-chart-v0.94.1-rc.10\noperator-chart-v0.93.0-rc.3'
-repo kmctl v0.18.0 3 'feat!: rename\nfix: x\ndocs: y' $'v0.18.0\nv0.18.1-rc.1'
+repo kmoot v0.18.0 3 'feat!: rename\nfix: x\ndocs: y' $'v0.18.0\nv0.18.1-rc.1'
 repo kubemoot-docs v0.5.0 0 '' ''
 printf '' > "${work}/state/crews.tags"
 
@@ -71,14 +71,14 @@ check "a repository with no candidate says none" \
   "kubemoot-docs: released v0.5.0; main is 0 commit(s) ahead, 0 user-facing; newest candidate none" \
   "$(run kubemoot-docs)"
 
-out="$(run kmctl || true)"
+out="$(run kmoot || true)"
 check "an unpublished breaking change is named" "1" "$(grep -c 'UNPUBLISHED BREAKING: feat!: rename' <<<"$out")"
 check "the breaking line counts the user-facing commits" "1" \
-  "$(grep -c 'kmctl: released v0.18.0; main is 3 commit(s) ahead, 2 user-facing; newest candidate v0.18.1-rc.1' <<<"$out")"
-check "an unpublished breaking change exits 1" "1" "$(status kmctl)"
-check "one breaking repository among clean ones exits 1" "1" "$(status kubemoot kmctl kubemoot-docs)"
+  "$(grep -c 'kmoot: released v0.18.0; main is 3 commit(s) ahead, 2 user-facing; newest candidate v0.18.1-rc.1' <<<"$out")"
+check "an unpublished breaking change exits 1" "1" "$(status kmoot)"
+check "one breaking repository among clean ones exits 1" "1" "$(status kubemoot kmoot kubemoot-docs)"
 check "the report still lists the repositories after a breaking one" "1" \
-  "$(run kmctl kubemoot-docs | grep -c '^kubemoot-docs: released')"
+  "$(run kmoot kubemoot-docs | grep -c '^kubemoot-docs: released')"
 
 check "a scoped breaking prefix counts" "1" \
   "$( repo scoped v1.0.0 1 'fix(api)!: drop a field' 'v1.0.0'; run scoped | grep -c UNPUBLISHED )"
@@ -108,13 +108,13 @@ echo 'fatal: unable to access' > "${work}/state/flaky.fail-tags"
 check "a failing tag listing is UNKNOWN" "1" "$(run flaky | grep -c 'flaky: UNKNOWN, could not read the tags: fatal')"
 rm -f "${work}/state/flaky.fail-tags"
 echo 'gh: HTTP 500' > "${work}/state/flaky.fail-compare"
-check "breaking plus unknown exits 3" "3" "$(status kmctl flaky)"
+check "breaking plus unknown exits 3" "3" "$(status kmoot flaky)"
 check "an unknown repository does not hide the others" "1" "$(run flaky kubemoot-docs | grep -c '^kubemoot-docs: released')"
 check "the closing lines name both problems" "1|1" \
-  "$(run kmctl flaky | grep -c 'unpublished breaking changes')|$(run kmctl flaky | grep -c 'could not read some repositories')"
+  "$(run kmoot flaky | grep -c 'unpublished breaking changes')|$(run kmoot flaky | grep -c 'could not read some repositories')"
 rm -f "${work}/state/flaky.fail-compare"
 check "a healthy repository after the failures exits 0" "0" "$(status flaky)"
-md="$(run --markdown kmctl kubemoot-docs || true)"
+md="$(run --markdown kmoot kubemoot-docs || true)"
 check "markdown lists a repository as a bullet" "1" "$(grep -c '^- kubemoot-docs: released v0.5.0' <<<"$md")"
 check "markdown nests the breaking change" "1" "$(grep -c '^  - UNPUBLISHED BREAKING: feat!: rename' <<<"$md")"
 
@@ -169,7 +169,7 @@ check "a 403 rate limit exits 2" "2" "$(status limited)"
 rm -f "${work}/state/limited.fail-releases-latest"
 echo 'fatal: unable to access the repository' > "${work}/state/limited.fail-tags"
 check "a failing git ls-remote exits 2" "2" "$(status limited)"
-check "a failing git ls-remote with a breaking repository exits 3" "3" "$(status kmctl limited)"
+check "a failing git ls-remote with a breaking repository exits 3" "3" "$(status kmoot limited)"
 rm -f "${work}/state/limited.fail-tags"
 
 # --since SHA REPO and --newest-candidate REPO: one line, for the release preflight.
@@ -192,18 +192,18 @@ check "--since exits 2 when the compare cannot be read" "2" "$(status --since ab
 rm -f "${work}/state/shared.fail-compare"
 
 # Release tags are annotated: the commit is the peeled line.
-printf 'tag1\trefs/tags/v0.18.0\ncomm1\trefs/tags/v0.18.0^{}\ntag2\trefs/tags/v0.18.1-rc.1\ncomm2\trefs/tags/v0.18.1-rc.1^{}\ntag3\trefs/tags/v0.18.1-rc.2\ncomm3\trefs/tags/v0.18.1-rc.2^{}\n' > "${work}/state/kmctl.tags"
-check "--newest-candidate prints the tag and the commit it points at" "v0.18.1-rc.2 comm3" "$(run --newest-candidate kmctl)"
-check "--newest-candidate exits 0" "0" "$(status --newest-candidate kmctl)"
-printf 'tag3\trefs/tags/v0.18.1-rc.2\n' > "${work}/state/kmctl.tags"
-check "a lightweight tag is its own commit" "v0.18.1-rc.2 tag3" "$(run --newest-candidate kmctl)"
+printf 'tag1\trefs/tags/v0.18.0\ncomm1\trefs/tags/v0.18.0^{}\ntag2\trefs/tags/v0.18.1-rc.1\ncomm2\trefs/tags/v0.18.1-rc.1^{}\ntag3\trefs/tags/v0.18.1-rc.2\ncomm3\trefs/tags/v0.18.1-rc.2^{}\n' > "${work}/state/kmoot.tags"
+check "--newest-candidate prints the tag and the commit it points at" "v0.18.1-rc.2 comm3" "$(run --newest-candidate kmoot)"
+check "--newest-candidate exits 0" "0" "$(status --newest-candidate kmoot)"
+printf 'tag3\trefs/tags/v0.18.1-rc.2\n' > "${work}/state/kmoot.tags"
+check "a lightweight tag is its own commit" "v0.18.1-rc.2 tag3" "$(run --newest-candidate kmoot)"
 check "no candidate after the release exits 1 and prints nothing" "1|" "$(status --newest-candidate kubemoot-docs)|$(run --newest-candidate kubemoot-docs)"
 check "a repository with no release exits 1" "1" "$(status --newest-candidate none-yet)"
 check "--newest-candidate without a repository is a usage error" "64" "$(status --newest-candidate)"
-check "--newest-candidate with two repositories is a usage error" "64" "$(status --newest-candidate kmctl crews)"
-echo 'fatal: unable to access the repository' > "${work}/state/kmctl.fail-tags"
-check "--newest-candidate exits 2 when the tags cannot be read" "2" "$(status --newest-candidate kmctl)"
-rm -f "${work}/state/kmctl.fail-tags"
+check "--newest-candidate with two repositories is a usage error" "64" "$(status --newest-candidate kmoot crews)"
+echo 'fatal: unable to access the repository' > "${work}/state/kmoot.fail-tags"
+check "--newest-candidate exits 2 when the tags cannot be read" "2" "$(status --newest-candidate kmoot)"
+rm -f "${work}/state/kmoot.fail-tags"
 
 [ "$failures" -eq 0 ] || { echo "${failures} failed"; exit 1; }
 echo "all passed"

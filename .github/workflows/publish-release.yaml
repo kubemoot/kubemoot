@@ -32,7 +32,7 @@
 #               the CRDs as assets (.github/scripts/write-schema-assets.sh), and the installer
 #               manifests kubectl kmoot install downloads, with checksums.txt and its keyless cosign
 #               signature (write-installer-assets.sh, the sign-installer job)
-#   dispatch    asks kubemoot/crews, kubemoot/kmctl and kubemoot/vscode-crewforge to build
+#   dispatch    asks kubemoot/crews, kubemoot/kmoot and kubemoot/vscode-crewforge to build
 #               new candidates, which take the finals just published (repository_dispatch
 #               kubemoot-published; a dry run only lists them,
 #               .github/scripts/dispatch-clients.sh); publishing them stays a Publish Release run in each
@@ -755,7 +755,7 @@ jobs:
         with:
           app-id: ${{ vars.RELEASE_APP_ID }}
           private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
-          repositories: crews,kmctl,vscode-crewforge
+          repositories: crews,kmoot,vscode-crewforge
           permission-contents: write
 
       - name: Dispatch the candidate builds

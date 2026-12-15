@@ -13,7 +13,7 @@
 #   quickstart-measure.sh tally VERDICT_DIR    the run summary (markdown, stdout)
 #   quickstart-measure.sh verdicts VERDICT_DIR "RESULT:SUBJECT" per copy, joined by "|" (a workflow output)
 #
-# Environment (plan, tally): REPEAT (default 1), KMCTL_REF, CANDIDATE_RUN, CANDIDATE_TAG
+# Environment (plan, tally): REPEAT (default 1), KMOOT_REF, CANDIDATE_RUN, CANDIDATE_TAG
 # (Publish Release's call), CHART_VERSION, GITHUB_OUTPUT (plan).
 # Environment (verdict): COPY, SUBJECT (what was tested), QUICKSTART, BUILD, SCAFFOLD (the
 # outcomes of those steps), WANT_SCAFFOLD (true when the check was expected), LOG (the
@@ -25,13 +25,13 @@ MAX_REPEAT=10
 
 # inputs_error: the first reason the inputs are invalid, empty when they are valid.
 inputs_error() {
-  local repeat="${REPEAT:-1}" ref="${KMCTL_REF:-}" run="${CANDIDATE_RUN:-}"
+  local repeat="${REPEAT:-1}" ref="${KMOOT_REF:-}" run="${CANDIDATE_RUN:-}"
   [ -n "$repeat" ] || repeat=1
   if ! [[ "$repeat" =~ ^[0-9]+$ ]] || [ "$repeat" -lt 1 ] || [ "$repeat" -gt "$MAX_REPEAT" ]; then
     echo "repeat must be a whole number from 1 to ${MAX_REPEAT}, got '${repeat}'"; return 0
   fi
   if [ -n "$ref" ] && ! [[ "$ref" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ ]]; then
-    echo "kmctl_ref must be a kmoot branch or tag name, got '${ref}'"; return 0
+    echo "kmoot_ref must be a kmoot branch or tag name, got '${ref}'"; return 0
   fi
   if [ -n "$run" ] && ! [[ "$run" =~ ^[0-9]+$ ]]; then
     echo "candidate_run must be a workflow run id (digits), got '${run}'"; return 0
@@ -53,7 +53,7 @@ matrix_json() {
 }
 
 plan() {
-  local err repeat="${REPEAT:-1}" ref="${KMCTL_REF:-}" candidate=false measure=false scaffold=false
+  local err repeat="${REPEAT:-1}" ref="${KMOOT_REF:-}" candidate=false measure=false scaffold=false
   err="$(inputs_error)"
   if [ -n "$err" ]; then echo "quickstart: invalid input: ${err}" >&2; return 1; fi
   [ -n "$repeat" ] || repeat=1
@@ -102,7 +102,7 @@ verdict() {
 
 # tally VERDICT_DIR: the run summary. An invalid input fails; a failing copy does not.
 tally() {
-  local dir="$1" err repeat="${REPEAT:-1}" ref="${KMCTL_REF:-}" source passes=0 fails=0 subject="" i
+  local dir="$1" err repeat="${REPEAT:-1}" ref="${KMOOT_REF:-}" source passes=0 fails=0 subject="" i
   local all="" failing="" line copy result subj reason
   [ -n "$repeat" ] || repeat=1
   err="$(inputs_error)"

@@ -44,7 +44,7 @@ GRACE_HOURS="${RELEASE_STATUS_MIN_AGE_HOURS:-0}"
 case "$GRACE_HOURS" in
   ''|*[!0-9]*) echo "release-status: RELEASE_STATUS_MIN_AGE_HOURS must be a whole number, got '${GRACE_HOURS}'" >&2; exit 64 ;;
 esac
-[ "$mode" != report ] || [ "${#repos[@]}" -gt 0 ] || repos=(kubemoot crews kmctl vscode-crewforge kubemoot-docs release-actions)
+[ "$mode" != report ] || [ "${#repos[@]}" -gt 0 ] || repos=(kubemoot crews kmoot vscode-crewforge kubemoot-docs release-actions)
 
 # The commits that carry a user-facing conventional prefix, from subjects on stdin.
 count_user_facing() {

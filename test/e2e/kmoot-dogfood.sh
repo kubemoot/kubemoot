@@ -20,7 +20,7 @@
 set -euo pipefail
 
 SCAFFOLD_NAME="dogfood"
-SCAFFOLD_NS="kmctl-dogfood-$$-$(date +%s)"
+SCAFFOLD_NS="kmoot-dogfood-$$-$(date +%s)"
 WORKDIR="$(mktemp -d)"
 # The two waits below measure the crew and its models. Both are reference values in seconds;
 # the cluster's time scale (KubemootConfig spec.timeScale) multiplies them.
@@ -53,7 +53,7 @@ cleanup() {
 trap cleanup EXIT
 
 echo "== idempotency: sweep orphaned scaffold namespaces from prior aborted runs =="
-kubectl get ns -o name 2>/dev/null | grep '^namespace/kmctl-dogfood-' | grep -v "$SCAFFOLD_NS" \
+kubectl get ns -o name 2>/dev/null | grep '^namespace/kmoot-dogfood-' | grep -v "$SCAFFOLD_NS" \
   | xargs -r -n1 kubectl delete --ignore-not-found --wait=false 2>/dev/null || true
 
 echo "== preflight: cluster reachable + Kubemoot installed =="

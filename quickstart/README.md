@@ -34,15 +34,15 @@ the model download, the `hello` crew, and one question through the crew's discus
 [quickstart.yaml](../.github/workflows/quickstart.yaml) checks the path on every release: on a fresh
 kind cluster it runs `kubectl kmoot install --plain` with flags and `--manifests quickstart` (this checkout's
 files, so the files and the chart are tested together), using a kmoot built from source by
-`test/quickstart/kmctl-ref.sh newest` (the newest kmoot release candidate while one is newer than the last
+`test/quickstart/kmoot-ref.sh newest` (the newest kmoot release candidate while one is newer than the last
 final, otherwise the final), because Kubemoot publishes before kmoot. The download script is tested in the
-kmctl repository. Then
+kmoot repository. Then
 `test/quickstart/ask-crew.sh`, which asks the crew a question, checks the answer (Paris) and has
 `check-placement.sh` prove the scheduler placed every model call (no server, or a reason that says
 "static", fails). A second install must refuse the cluster, and `kubectl kmoot uninstall` must leave no CRD, Helm
 release or namespace. Publish Release runs the same job on the release candidate, then
 `test/quickstart/test-scaffolded-crew.sh`, which scaffolds the crew `kubectl kmoot crew init` writes (with the kmoot
-release candidate built by `kmctl-ref.sh`), installs it, asks which pods run in its namespace and checks
+release candidate built by `kmoot-ref.sh`), installs it, asks which pods run in its namespace and checks
 the answer against `kubectl get pods`. On every change to these manifests, the chart or the CRDs, CI also
 installs the checkout's CRDs on a kind cluster and has the API server validate the manifests and the
 chart's rendering, so the manifests and the chart on `main` cannot drift apart.
