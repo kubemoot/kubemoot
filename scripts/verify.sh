@@ -183,6 +183,8 @@ verify_release_scripts() {
   scripts/dev-load.test.sh
   shellcheck -x .github/scripts/*.sh harness-shim/*.sh scripts/check-neutral-names.sh scripts/check-neutral-names.test.sh scripts/dev-load.sh scripts/dev-load.test.sh scripts/verify.sh k8s/tests/job/*.sh k8s/tests/lib.test.sh k8s/tests/lib-modelserver.sh k8s/tests/lib-ask.sh k8s/tests/lib-timescale.sh k8s/tests/ask.test.sh k8s/tests/timescale.test.sh
   bash .github/scripts/check-release-paths.sh
+  # Every hosted arm64 job holds no secret, and every image workflow has its arm64 half and index.
+  bash .github/scripts/check-arm64-jobs.sh
   # Every workflow and composite action is linted with actionlint (.github/actionlint.yaml names
   # the self-hosted runner label), at a pinned version.
   go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
