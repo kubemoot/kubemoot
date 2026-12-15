@@ -207,6 +207,14 @@ setup; commit_file "${TEST_DIR}/run.sh" "fixed" "test: fix the install test"; ru
 check "a chart run created before the component release finished does not count as its start" 1 "$(DEADLINE=0 run)"
 check "so the wait is still for the chart release to start" 1 "$(grep -m1 -c 'has not started the chart release yet' "${work}/out")"
 
+setup; commit_file "${TEST_DIR}/run.sh" "fixed" "test: fix the install test"; runs release-indexer.yaml completed:push:head:05; CONCLUSION=failure runs release-chart.yaml completed:workflow_run:older:06
+check "a failed chart run the component release started fails at once, even for an older commit" 1 "$(run)"
+check "naming the run" 1 "$(grep -c 'the chart release the component release started failed: https://runs.test/release-chart.yaml/' "${work}/out")"
+
+setup; commit_file "${TEST_DIR}/run.sh" "fixed" "test: fix the install test"; runs release-indexer.yaml completed:push:head:05; echo "HTTP 500" > "${work}/state/release-indexer.yaml.error"
+check "an unreadable component run fails fast, not as a wait" 1 "$(run)"
+check "naming the cause" 1 "$(grep -c 'could not read the component release runs' "${work}/out")"
+
 setup; commit_file "${TEST_DIR}/run.sh" "fixed" "test: fix the install test"; runs release-indexer.yaml completed:push:head:05; runs release-chart.yaml completed:workflow_run:older:06
 check "a chart run created after it that builds an older commit is not this commit's release: waits for the next" 1 "$(DEADLINE=0 run)"
 check "without claiming the chart release has not started" 0 "$(grep -c 'has not started the chart release yet' "${work}/out")"

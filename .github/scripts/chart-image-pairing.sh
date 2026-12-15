@@ -164,7 +164,7 @@ stale_pin_records() {
 }
 
 # pin_records_text RECORDS: the records of stale_pin_records without the kind column.
-pin_records_text() { printf '%s\n' "$1" | sed 's/^[a-z]*\t//'; }
+pin_records_text() { printf '%s\n' "$1" | cut -f2-; }
 
 # stale_pins COMMIT PINS: stale_pin_records without the kind column, the lines a person reads.
 stale_pins() {

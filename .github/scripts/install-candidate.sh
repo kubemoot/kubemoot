@@ -72,11 +72,13 @@ component_finished() {
 # newest_component_finished: "conclusion updatedAt url" of the newest finished component release run (any
 # component the chart pins) that builds the checked-out commit, nothing when there is none.
 newest_component_finished() {
-  local name found
-  while read -r name; do
+  local name found all=""
+  # Collected in this shell, not piped, so an unreadable run fails the function instead of a subshell.
+  for name in $(components); do
     found=$(component_finished "$name") || return 1
-    [ -z "$found" ] || echo "$found"
-  done < <(components) | sort -k2 | tail -n 1
+    [ -z "$found" ] || all+="${found}"$'\n'
+  done
+  [ -z "$all" ] || sort -k2 <<<"${all%$'\n'}" | tail -n 1
 }
 
 # component_verdict NAME: wait, or fail, for a component whose sources moved past its newest candidate.
@@ -114,6 +116,16 @@ chart_started_since() {
   echo no
 }
 
+# chart_failed_since ROWS TIME: the url of a finished chart run that a component release started (event workflow_run)
+# at or after TIME and that failed (failure, timed_out or startup_failure), whatever commit it built; nothing otherwise.
+chart_failed_since() {
+  local status conclusion event sha created url
+  while read -r status conclusion event sha created url; do
+    if [ "$event" != workflow_run ] || [ "$status" != completed ] || [ "$created" \< "$2" ]; then continue; fi
+    case "$conclusion" in failure | timed_out | startup_failure) echo "$url"; return 0 ;; esac
+  done <<<"$1"
+}
+
 # chart_verdict: the chart candidate is behind this commit. Wait for a chart release that is running or still to
 # start; fail when the chart release for this commit (or a newer one) finished and left the candidate behind.
 chart_verdict() {
@@ -128,6 +140,10 @@ chart_verdict() {
   esac
   comp=$(newest_component_finished) || { echo "fail could not read the component release runs"; return; }
   read -r conclusion updated url <<<"$comp"
+  if [ "$conclusion" = success ] && [ -n "$(chart_failed_since "$rows" "$updated")" ]; then
+    echo "fail the chart release the component release started failed: $(chart_failed_since "$rows" "$updated")"
+    return
+  fi
   if [ "$conclusion" = success ] && [ "$(chart_started_since "$rows" "$updated")" = no ]; then
     echo "wait the component release ${url} succeeded and has not started the chart release yet"
     return
