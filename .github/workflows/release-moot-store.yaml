@@ -8,8 +8,6 @@ on:
       - '!moot-store/**.md'
       - '.github/scripts/arm64-prepare-go.sh'
       - '.github/scripts/arm64-prepare-lib.sh'
-      - '.github/scripts/dispatch-chart.sh'
-      - '.github/scripts/golangci-lint.sh'
       - '.github/scripts/retry-lost-build-pod.sh'
       # Operator packages this image is built from (check-release-paths.sh keeps this list whole).
       - 'operator/api/v1alpha1/**'

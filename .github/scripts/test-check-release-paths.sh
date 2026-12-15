@@ -92,11 +92,11 @@ script_repo() {
   build_repo "$repo"
   mkdir -p "${repo}/.github/scripts"
   local s w="${repo}/.github/workflows"
-  for s in direct prep lib viacalled commented; do : > "${repo}/.github/scripts/${s}.sh"; done
+  for s in direct prep lib viacalled commented golangci-lint; do : > "${repo}/.github/scripts/${s}.sh"; done
   # shellcheck disable=SC2016  # the fixture text holds literal ${...} expressions
   printf '#!/usr/bin/env bash\nhere="$(dirname "$0")"\n# shellcheck source=lib.sh\nsource "${here}/lib.sh"\n' > "${repo}/.github/scripts/prep.sh"
   # shellcheck disable=SC2016  # the fixture text holds literal ${...} expressions
-  printf 'on:\n  workflow_call:\njobs:\n  t:\n    steps:\n      - run: bash .github/scripts/direct.sh\n  b:\n    uses: ./.github/workflows/build.yaml\n    with:\n      prepare: .github/scripts/prep.sh\n      other: ${{ inputs.x }}\n' > "${w}/ci-comp.yaml"
+  printf 'on:\n  workflow_call:\njobs:\n  t:\n    steps:\n      - run: bash .github/scripts/direct.sh\n      - run: bash .github/scripts/golangci-lint.sh\n  b:\n    uses: ./.github/workflows/build.yaml\n    with:\n      prepare: .github/scripts/prep.sh\n      other: ${{ inputs.x }}\n' > "${w}/ci-comp.yaml"
   # shellcheck disable=SC2016  # the fixture text holds literal ${...} expressions
   printf 'on:\n  workflow_call:\njobs:\n  b:\n    steps:\n      # bash .github/scripts/commented.sh\n      - run: |\n          bash .github/scripts/viacalled.sh\n          x=${{ inputs.prepare }}\n' > "${w}/build.yaml"
   workflow comp "'comp/**'" "'operator/pkg/a/**'" "'operator/pkg/b/**'" "'operator/go.mod'" "'operator/go.sum'" "$@"
@@ -128,6 +128,8 @@ check "with: input script missing" "1" "$(miss prep)"
 repo="${work}/scripts-sourced"; script_repo "'.github/scripts/direct.sh'" "'.github/scripts/prep.sh'" "'.github/scripts/viacalled.sh'"
 out="$(run)"
 check "sourced library missing" "1" "$(miss lib)"
+check "a listed non-shaping script is not required" "0" "$(grep -c 'golangci-lint' <<<"$out")"
+check "the list hides no unlisted script" "1" "$(miss lib)"
 check "commented and expression refs are skipped" "0" "$(grep -c 'commented\|inputs' <<<"$out")"
 
 # No release workflow, and a filter that cannot be read.

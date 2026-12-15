@@ -25,6 +25,19 @@ root="$(cd "${1:-.}" && pwd)"
 operator_module="github.com/kubemoot/kubemoot/operator"
 missing=0
 
+# Scripts that check or notify and shape no published artifact: a change to one must not rebuild
+# an image, so the release filter need not cover it. One per line: NAME  reason.
+non_shaping_scripts="golangci-lint.sh  lint only, and it runs on every pull request
+dispatch-chart.sh  tells the chart release to run; the chart's own filter covers its build
+report-held-chart.sh  makes a held chart candidate visible, builds nothing
+wait-for-operator-chart.sh  waits for Flux to apply a chart, publishes nothing
+run-state.sh  decides whether to start a release workflow, builds nothing"
+
+# non_shaping SCRIPT: true when the repository-relative SCRIPT is in the list above.
+non_shaping() {
+  grep -qE "^${1##*/}[[:space:]]" <<<"$non_shaping_scripts"
+}
+
 # covered PATTERNS FILE: true when the release filter includes the repository-relative FILE.
 covered() {
   [ -n "$(touches_filter "$1" "$2")" ]
@@ -144,6 +157,7 @@ check_release_scripts() {
   done < <(reachable_workflows "${workflows_dir}/release-${component}.yaml")
   while read -r script; do
     [ -n "$script" ] || continue
+    ! non_shaping "$script" || continue
     covered "$patterns" "$script" || report "$component" "$script"
   done < <(script_closure "$(sort -u <<<"$refs" | grep -v '^$' || true)" | sort -u)
 }
